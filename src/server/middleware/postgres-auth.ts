@@ -159,6 +159,7 @@ export async function verifyPostgresApiKey(
   if (!hasRequiredScopes(scopes, requiredScopes)) {
     return null;
   }
+  recordKeyUse(pool, row.id);
   return {
     apiKeyId: row.id,
     teamId: row.team_id,
@@ -179,4 +180,16 @@ function hasRequiredScopes(grantedScopes: string[], requiredScopes: string[]): b
     return true;
   }
   return requiredScopes.every(scope => grantedScopes.includes(scope));
+}
+
+// Stamps last_used_at at most once a minute per key, so a busy key costs one
+// write a minute, not one per request. Never blocks or fails the request.
+function recordKeyUse(pool: PostgresPool, apiKeyId: string): void {
+  Promise.resolve().then(() => pool.query(
+    `UPDATE api_keys SET last_used_at = now()
+     WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')`,
+    [apiKeyId],
+  )).catch(error => {
+    logger.debug('HTTP', 'could not record API key use', { apiKeyId }, error);
+  });
 }

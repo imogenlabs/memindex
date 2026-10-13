@@ -278,6 +278,9 @@ CREATE INDEX IF NOT EXISTS idx_agent_events_platform_source
 CREATE INDEX IF NOT EXISTS idx_server_sessions_platform_source
   ON server_sessions(team_id, project_id, platform_source, started_at)
   WHERE platform_source IS NOT NULL;
+-- AMEM-16 — when each API key last authenticated. "server keys" lists it;
+-- it was read but never created. Idempotent so existing DBs upgrade in place.
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;
 ALTER TABLE observations ADD COLUMN IF NOT EXISTS content_search TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', content)) STORED;
 ALTER TABLE observations DROP CONSTRAINT IF EXISTS observations_generation_key_key;
 ALTER TABLE observation_generation_jobs DROP CONSTRAINT IF EXISTS observation_generation_jobs_source_type_source_id_job_type_key;
