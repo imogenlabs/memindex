@@ -18,7 +18,8 @@ describe('windowsHide regression coverage (#2900)', () => {
     );
     expectWindowsHideNear(
       readSource('src', 'services', 'infrastructure', 'WorktreeAdoption.ts'),
-      /spawnSync\('git',\s*\['-C',\s*cwd,\s*\.\.\.args\],\s*\{[\s\S]*?timeout:\s*GIT_TIMEOUT_MS,[\s\S]*?windowsHide:\s*true/s
+      // Async since AMEM-5: the timeout is a timer that kills git.
+      /spawn\('git',\s*\['-C',\s*cwd,\s*\.\.\.args\],\s*\{[\s\S]*?windowsHide:\s*true[\s\S]*?setTimeout\([\s\S]*?child\.kill\([\s\S]*?GIT_TIMEOUT_MS/s
     );
     expectWindowsHideNear(
       readSource('src', 'services', 'worker-service.ts'),
