@@ -160,12 +160,12 @@ describe('SessionStore', () => {
     expect(before?.memory_session_id).toBeNull();
 
     // Identity registration is the gate that runs before storeObservations.
-    store.ensureMemorySessionIdRegistered(sdkId, memoryId, 37742);
+    store.ensureMemorySessionIdRegistered(sdkId, memoryId, 38742);
 
     const after = store.getSessionById(sdkId);
     expect(after?.memory_session_id).toBe(memoryId);
     const portRow = store.db.prepare('SELECT worker_port FROM sdk_sessions WHERE id = ?').get(sdkId) as { worker_port: number | null };
-    expect(portRow.worker_port).toBe(37742);
+    expect(portRow.worker_port).toBe(38742);
 
     // Only AFTER identity is set can an observation be accepted into the table.
     const result = store.storeObservation(memoryId, 'test-project', {

@@ -14,7 +14,7 @@ import {
 // process, so the liveness half of the check always passes.
 
 function tokenlessRecordForThisProcess(): PidInfo {
-  return { pid: process.pid, port: 37777, startedAt: new Date().toISOString() };
+  return { pid: process.pid, port: 38777, startedAt: new Date().toISOString() };
 }
 
 function linuxProbe(readCommandLine: (pid: number) => string): WorkerCommandLineProbe {
@@ -54,7 +54,7 @@ describe('verifyWorkerPidFileOwnership: token-less worker PID records (#4270)', 
 
   it('rejects a dead PID without reading a command line', () => {
     const readCommandLine = mock(() => WORKER_COMMAND_LINE);
-    const deadRecord: PidInfo = { pid: 2147483647, port: 37777, startedAt: new Date().toISOString() };
+    const deadRecord: PidInfo = { pid: 2147483647, port: 38777, startedAt: new Date().toISOString() };
     expect(verifyWorkerPidFileOwnership(deadRecord, linuxProbe(readCommandLine))).toBe(false);
     expect(readCommandLine).not.toHaveBeenCalled();
   });

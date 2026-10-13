@@ -172,7 +172,7 @@ Review your provider/Chroma configuration in `~/.agent-mem/settings.json` and `~
 Agent Mem requires:
 
 - **File System:** Read/write to `~/.agent-mem/` and `~/.claude/plugins/`
-- **Network:** HTTP server on localhost (default port 37777)
+- **Network:** HTTP server on localhost (default port 38777)
 - **Process Management:** Spawn worker processes, manage PIDs
 
 No elevated privileges (root/administrator) are required.

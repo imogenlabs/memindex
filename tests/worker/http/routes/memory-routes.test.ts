@@ -15,7 +15,7 @@ mock.module('../../../../src/shared/paths.js', () => ({
   getPackageRoot: () => '/tmp/test',
 }));
 mock.module('../../../../src/shared/worker-utils.js', () => ({
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
 }));
 
 afterAll(() => {

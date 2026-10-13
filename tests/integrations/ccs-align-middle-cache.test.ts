@@ -207,13 +207,13 @@ describe('CCS Align middle cache', () => {
       lastRunAt: now.toISOString(),
       lastObservationId: 12345,
       healthPath: '/api/health',
-      workerPort: 37700,
+      workerPort: 38700,
     });
 
     const cursor = readCursor(cursorPath);
     expect(cursor?.lastObservationId).toBe(12345);
     expect(cursor?.healthPath).toBe('/api/health');
-    expect(cursor?.workerPort).toBe(37700);
+    expect(cursor?.workerPort).toBe(38700);
   });
 
   it('dedupe body key excludes the date so line bodies compare stably', () => {

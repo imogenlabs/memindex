@@ -171,17 +171,17 @@ describe('cmem memory credential retention', () => {
       (port: number) => (ports.includes(port) ? 'observer' : 'free' as const);
 
     it('moves the host observer off the default worker port when needed', () => {
-      expect(resolveHostObserverPort('37777', {} as NodeJS.ProcessEnv, observerOn(37778))).toBe('37778');
-      expect(resolveHostObserverPort('37742', {} as NodeJS.ProcessEnv, observerOn(37777, 37778))).toBe('37777');
-      expect(resolveHostObserverPort('37777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, observerOn(39999))).toBe('39999');
+      expect(resolveHostObserverPort('38777', {} as NodeJS.ProcessEnv, observerOn(38778))).toBe('38778');
+      expect(resolveHostObserverPort('38742', {} as NodeJS.ProcessEnv, observerOn(38777, 38778))).toBe('38777');
+      expect(resolveHostObserverPort('38777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, observerOn(39999))).toBe('39999');
     });
 
     it('builds an openrouter-compatible host observer configuration', () => {
       expect(buildHostObserverSettings('grok-bot', {
-        AGENT_MEM_WORKER_PORT: '37777',
-      }, {} as NodeJS.ProcessEnv, observerOn(37778))).toEqual({
+        AGENT_MEM_WORKER_PORT: '38777',
+      }, {} as NodeJS.ProcessEnv, observerOn(38778))).toEqual({
         AGENT_MEM_PROVIDER: 'openrouter',
-        AGENT_MEM_OPENROUTER_BASE_URL: 'http://127.0.0.1:37778/v1',
+        AGENT_MEM_OPENROUTER_BASE_URL: 'http://127.0.0.1:38778/v1',
         AGENT_MEM_OPENROUTER_MODEL: 'grok-bot',
         AGENT_MEM_OPENROUTER_API_KEY: 'host-observer-local',
       });

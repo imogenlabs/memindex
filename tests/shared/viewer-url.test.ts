@@ -15,17 +15,17 @@ describe('viewerBaseUrl', () => {
   });
 
   it('falls back to loopback when no public URL is configured', () => {
-    expect(viewerBaseUrl(37742, '')).toBe('http://localhost:37742');
-    expect(viewerBaseUrl('37742', undefined)).toBe('http://localhost:37742');
+    expect(viewerBaseUrl(38742, '')).toBe('http://localhost:38742');
+    expect(viewerBaseUrl('38742', undefined)).toBe('http://localhost:38742');
   });
 
   it('uses the configured public URL without a trailing slash', () => {
-    expect(viewerBaseUrl(37700, ' https://37700.host.alice.example/ ')).toBe('https://37700.host.alice.example');
+    expect(viewerBaseUrl(38700, ' https://38700.host.alice.example/ ')).toBe('https://38700.host.alice.example');
   });
 
   it('lets the env var win over the settings value', () => {
     process.env.AGENT_MEM_PUBLIC_URL = 'https://from-env.example';
-    expect(viewerBaseUrl(37700, 'https://from-settings.example')).toBe('https://from-env.example');
+    expect(viewerBaseUrl(38700, 'https://from-settings.example')).toBe('https://from-env.example');
   });
 
   it('puts the observer-health restart link on the same base as the viewer', () => {
@@ -33,7 +33,7 @@ describe('viewerBaseUrl', () => {
     // copy must be taken while no public URL is configured.
     expect(workerRestartUrl()).toMatch(/^http:\/\/localhost:\d+\/restart$/);
 
-    process.env.AGENT_MEM_PUBLIC_URL = 'https://37700.host.alice.example/';
-    expect(workerRestartUrl()).toBe('https://37700.host.alice.example/restart');
+    process.env.AGENT_MEM_PUBLIC_URL = 'https://38700.host.alice.example/';
+    expect(workerRestartUrl()).toBe('https://38700.host.alice.example/restart');
   });
 });

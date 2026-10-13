@@ -1086,7 +1086,7 @@ function resolveClaudeAuthMethod(): 'subscription' | 'api-key' | 'gateway' {
   return 'subscription';
 }
 
-const DEFAULT_SERVER_RUNTIME_BASE_URL = 'http://127.0.0.1:37877';
+const DEFAULT_SERVER_RUNTIME_BASE_URL = 'http://127.0.0.1:38877';
 
 function requireSupportedRuntime(selectedIDEs: string[], runtime: RuntimeId): void {
   if (runtime === 'server' && selectedIDEs.some(id => id === 'pi' || id === 'dsh')) {

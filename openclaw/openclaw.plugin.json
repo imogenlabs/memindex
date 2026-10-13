@@ -30,7 +30,7 @@
       },
       "workerPort": {
         "type": "number",
-        "default": 37777,
+        "default": 38777,
         "description": "Port for Agent Mem worker service"
       },
       "workerHost": {

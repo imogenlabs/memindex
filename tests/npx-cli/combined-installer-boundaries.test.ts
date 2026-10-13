@@ -149,7 +149,7 @@ beforeEach(() => {
       AGENT_MEM_OPENROUTER_API_KEY: 'owned-personal-provider-key',
       AGENT_MEM_OPENROUTER_BASE_URL: 'https://provider.example.invalid/api',
       AGENT_MEM_RUNTIME: 'worker',
-      AGENT_MEM_SERVER_URL: 'http://127.0.0.1:37878',
+      AGENT_MEM_SERVER_URL: 'http://127.0.0.1:38878',
       AGENT_MEM_SERVER_API_KEY: 'keep-server-key',
       AGENT_MEM_SERVER_PROJECT_ID: 'keep-server-project',
       AGENT_MEM_WORKER_AUTOSTART: 'false',
@@ -216,11 +216,11 @@ describe('combined public installer runtime boundary', () => {
     expect(bootstrapCalls).toBe(0); expect(httpCalls).toBe(0); expect(taskBatches).toBe(1);
   });
   it('retains server setup for a supported host', async () => {
-    await expect(runInstallCommand({ ide: 'opencode', runtime: 'server-beta', provider: 'claude', serverUrl: 'http://127.0.0.1:37879' }))
+    await expect(runInstallCommand({ ide: 'opencode', runtime: 'server-beta', provider: 'claude', serverUrl: 'http://127.0.0.1:38879' }))
       .rejects.toThrow('OWNED_TASK_BOUNDARY');
     const saved = JSON.parse(readFileSync(settingsPath, 'utf8'));
     expect(saved.env.AGENT_MEM_RUNTIME).toBe('server');
-    expect(saved.env.AGENT_MEM_SERVER_URL).toBe('http://127.0.0.1:37879');
+    expect(saved.env.AGENT_MEM_SERVER_URL).toBe('http://127.0.0.1:38879');
     expect(saved.env.AGENT_MEM_PROVIDER).toBe('openrouter');
     expect(bootstrapCalls).toBe(1); expect(httpCalls).toBe(0);
   });

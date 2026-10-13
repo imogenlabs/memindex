@@ -490,7 +490,7 @@ Add CSS for `.card-merged-badge` — subtle secondary chip style (muted color, s
 
 ### Verification
 
-- After adoption, open viewer at `http://localhost:37777`, select the parent project. Merged observations show both their origin worktree name AND the "merged →" badge.
+- After adoption, open viewer at `http://localhost:38777`, select the parent project. Merged observations show both their origin worktree name AND the "merged →" badge.
 - Worktree view (if still addressable) shows no badge (badge only renders when `merged_into_project` is set; a worktree viewing its own observations would not see it, since in that view `merged_into_project` is the PARENT name, not the current project).
 - Hover tooltip shows full target project name.
 

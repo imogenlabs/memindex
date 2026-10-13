@@ -14,7 +14,7 @@ import { SPOOL_NUDGE_TIMEOUT_MS } from '../../../src/cli/spool-hook-event.js';
 // `bun test tests` run, other files' module mocks, `?fresh` worker-utils
 // imports and the process-wide settings memos (hook-settings, worker-utils port
 // cache) leaked into this file: the handler skipped spooling, or every nudge
-// went to the default port 37777 (a live worker on a dev machine) instead of
+// went to the default port 38777 (a live worker on a dev machine) instead of
 // the black hole below. A child process has none of that state.
 const HOOK_WALL_TIME_BUDGET_MS = 200;
 // Whole hook up to process.exit: handler + hookCommand settling the nudge

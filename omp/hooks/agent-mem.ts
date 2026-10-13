@@ -85,7 +85,7 @@ function setting(settings: Record<string, unknown>, key: string, fallback: strin
 
 function resolveWorkerBase(): string {
   const settings = readAgentMemSettings();
-  const defaultPort = String(37700 + ((process.getuid?.() ?? 77) % 100));
+  const defaultPort = String(38700 + ((process.getuid?.() ?? 77) % 100));
   const port = setting(settings, "AGENT_MEM_WORKER_PORT", defaultPort);
   const host = setting(settings, "AGENT_MEM_WORKER_HOST", "127.0.0.1");
   const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;

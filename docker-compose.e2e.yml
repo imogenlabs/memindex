@@ -12,7 +12,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      E2E_BASE_URL: http://agent-mem-server:37877
+      E2E_BASE_URL: http://agent-mem-server:38877
       E2E_REDIS_HOST: valkey
       E2E_REDIS_PORT: 6379
       E2E_POSTGRES_HOST: postgres

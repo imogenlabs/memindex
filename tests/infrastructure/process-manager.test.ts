@@ -83,7 +83,7 @@ describe('ProcessManager', () => {
     });
 
     it('writePidFile lands in the isolated dir', () => {
-      writePidFile({ pid: 4242, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: 4242, port: 38777, startedAt: new Date().toISOString() });
       expect(existsSync(PID_FILE)).toBe(true);
       expect(readPidFile()!.pid).toBe(4242);
     });
@@ -93,7 +93,7 @@ describe('ProcessManager', () => {
     it('should create file with PID info', () => {
       const testInfo: PidInfo = {
         pid: 12345,
-        port: 37777,
+        port: 38777,
         startedAt: new Date().toISOString()
       };
 
@@ -102,19 +102,19 @@ describe('ProcessManager', () => {
       expect(existsSync(PID_FILE)).toBe(true);
       const content = JSON.parse(readFileSync(PID_FILE, 'utf-8'));
       expect(content.pid).toBe(12345);
-      expect(content.port).toBe(37777);
+      expect(content.port).toBe(38777);
       expect(content.startedAt).toBe(testInfo.startedAt);
     });
 
     it('should overwrite existing PID file', () => {
       const firstInfo: PidInfo = {
         pid: 11111,
-        port: 37777,
+        port: 38777,
         startedAt: '2024-01-01T00:00:00.000Z'
       };
       const secondInfo: PidInfo = {
         pid: 22222,
-        port: 37888,
+        port: 38888,
         startedAt: '2024-01-02T00:00:00.000Z'
       };
 
@@ -123,7 +123,7 @@ describe('ProcessManager', () => {
 
       const content = JSON.parse(readFileSync(PID_FILE, 'utf-8'));
       expect(content.pid).toBe(22222);
-      expect(content.port).toBe(37888);
+      expect(content.port).toBe(38888);
     });
   });
 
@@ -165,7 +165,7 @@ describe('ProcessManager', () => {
     it('should delete existing file', () => {
       const testInfo: PidInfo = {
         pid: 99999,
-        port: 37777,
+        port: 38777,
         startedAt: new Date().toISOString()
       };
       writePidFile(testInfo);
@@ -189,7 +189,7 @@ describe('ProcessManager', () => {
   // delete a live successor's PID file.
   describe('removePidFileIfOwner', () => {
     it('deletes the file when the recorded pid matches the expected owner (even if alive)', () => {
-      writePidFile({ pid: process.pid, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: process.pid, port: 38777, startedAt: new Date().toISOString() });
 
       removePidFileIfOwner(process.pid);
 
@@ -197,7 +197,7 @@ describe('ProcessManager', () => {
     });
 
     it('deletes the file when the recorded pid is dead, regardless of owner match', () => {
-      writePidFile({ pid: 2147483647, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: 2147483647, port: 38777, startedAt: new Date().toISOString() });
 
       removePidFileIfOwner(null);
 
@@ -207,7 +207,7 @@ describe('ProcessManager', () => {
     it('spares the file when the recorded pid is a live, different process (restart successor)', () => {
       // This test process stands in for the live successor; pid 1 (init,
       // never this process) stands in for the worker the caller shut down.
-      writePidFile({ pid: process.pid, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: process.pid, port: 38777, startedAt: new Date().toISOString() });
 
       removePidFileIfOwner(1);
 
@@ -231,7 +231,7 @@ describe('ProcessManager', () => {
       // ever deletes its own file, while this helper may clean dead
       // leftovers. The divergence is safe: a pid-less file can't belong to a
       // live successor (writePidFile always records a pid).
-      writeFileSync(PID_FILE, JSON.stringify({ port: 37777 }));
+      writeFileSync(PID_FILE, JSON.stringify({ port: 38777 }));
 
       removePidFileIfOwner(null);
 
@@ -579,7 +579,7 @@ describe('ProcessManager', () => {
     const supported = process.platform === 'linux' || process.platform === 'darwin';
 
     it.if(supported)('auto-captures a startToken when writing for the current process', () => {
-      writePidFile({ pid: process.pid, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: process.pid, port: 38777, startedAt: new Date().toISOString() });
       const persisted = readPidFile();
       expect(persisted).not.toBeNull();
       expect(typeof persisted!.startToken).toBe('string');
@@ -588,13 +588,13 @@ describe('ProcessManager', () => {
 
     it('preserves a caller-supplied startToken verbatim', () => {
       const provided = 'caller-supplied-token-xyz';
-      writePidFile({ pid: process.pid, port: 37777, startedAt: new Date().toISOString(), startToken: provided });
+      writePidFile({ pid: process.pid, port: 38777, startedAt: new Date().toISOString(), startToken: provided });
       const persisted = readPidFile();
       expect(persisted!.startToken).toBe(provided);
     });
 
     it('omits startToken when the target PID has no readable token (dead PID)', () => {
-      writePidFile({ pid: 2147483647, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: 2147483647, port: 38777, startedAt: new Date().toISOString() });
       const persisted = readPidFile();
       expect(persisted).not.toBeNull();
       expect(persisted!.startToken).toBeUndefined();
@@ -611,7 +611,7 @@ describe('ProcessManager', () => {
     it('returns false when the PID is not alive', () => {
       expect(verifyPidFileOwnership({
         pid: 2147483647,
-        port: 37777,
+        port: 38777,
         startedAt: new Date().toISOString(),
         startToken: 'anything'
       })).toBe(false);
@@ -620,7 +620,7 @@ describe('ProcessManager', () => {
     it('returns true when no startToken is stored (back-compat with older PID files)', () => {
       expect(verifyPidFileOwnership({
         pid: process.pid,
-        port: 37777,
+        port: 38777,
         startedAt: new Date().toISOString()
         // intentionally no startToken
       })).toBe(true);
@@ -631,7 +631,7 @@ describe('ProcessManager', () => {
       expect(token).not.toBeNull();
       expect(verifyPidFileOwnership({
         pid: process.pid,
-        port: 37777,
+        port: 38777,
         startedAt: new Date().toISOString(),
         startToken: token!
       })).toBe(true);
@@ -640,7 +640,7 @@ describe('ProcessManager', () => {
     it.if(supported)('returns false when the stored token does not match (PID reused)', () => {
       expect(verifyPidFileOwnership({
         pid: process.pid,
-        port: 37777,
+        port: 38777,
         startedAt: new Date().toISOString(),
         startToken: 'token-from-a-different-incarnation'
       })).toBe(false);
@@ -653,7 +653,7 @@ describe('ProcessManager', () => {
       expect(commandLine).not.toContain('worker-service.cjs');
       writeFileSync(PID_FILE, JSON.stringify({
         pid: process.pid,
-        port: 37777,
+        port: 38777,
         startedAt: new Date().toISOString()
       }));
 
@@ -675,7 +675,7 @@ describe('ProcessManager', () => {
         if (!worker.pid) throw new Error('Worker test process did not receive a PID');
         writeFileSync(PID_FILE, JSON.stringify({
           pid: worker.pid,
-          port: 37777,
+          port: 38777,
           startedAt: new Date().toISOString()
         }));
 
@@ -697,7 +697,7 @@ describe('ProcessManager', () => {
     it('should remove PID file when process is dead', () => {
       const staleInfo: PidInfo = {
         pid: 2147483647,
-        port: 37777,
+        port: 38777,
         startedAt: '2024-01-01T00:00:00.000Z'
       };
       writePidFile(staleInfo);
@@ -711,7 +711,7 @@ describe('ProcessManager', () => {
     it('should keep PID file when process is alive', () => {
       const liveInfo: PidInfo = {
         pid: process.pid,
-        port: 37777,
+        port: 38777,
         startedAt: new Date().toISOString()
       };
       writePidFile(liveInfo);
@@ -731,7 +731,7 @@ describe('ProcessManager', () => {
 
   describe('isPidFileRecent', () => {
     it('should return true for a recently written PID file', () => {
-      writePidFile({ pid: process.pid, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: process.pid, port: 38777, startedAt: new Date().toISOString() });
 
       expect(isPidFileRecent(15000)).toBe(true);
     });
@@ -743,7 +743,7 @@ describe('ProcessManager', () => {
     });
 
     it('should return false for a very short threshold on a real file', () => {
-      writePidFile({ pid: process.pid, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: process.pid, port: 38777, startedAt: new Date().toISOString() });
 
       expect(isPidFileRecent(-1)).toBe(false);
     });
@@ -751,7 +751,7 @@ describe('ProcessManager', () => {
 
   describe('touchPidFile', () => {
     it('should update mtime of existing PID file', async () => {
-      writePidFile({ pid: process.pid, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: process.pid, port: 38777, startedAt: new Date().toISOString() });
 
       await new Promise(r => setTimeout(r, 50));
 

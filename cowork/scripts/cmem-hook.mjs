@@ -315,7 +315,7 @@ function viewerPort() {
     const p = Number(st.AGENT_MEM_WORKER_PORT ?? st.workerPort ?? st.worker_port ?? st.port ?? (st.worker && st.worker.port));
     if (Number.isFinite(p) && p > 0) return p;
   } catch { /* no local settings — use default formula */ }
-  try { return 37700 + ((process.getuid?.() ?? 0) % 100); } catch { return 37700; }
+  try { return 38700 + ((process.getuid?.() ?? 0) % 100); } catch { return 38700; }
 }
 
 // Local-first: an agent on a machine with a local agent-mem install never

@@ -25,7 +25,7 @@ mock.module('../../../src/services/worker-service.js', () => ({
 
 mock.module('../../../src/shared/worker-utils.js', () => ({
   ...realWorkerUtilsSnapshot,
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
 }));
 
 mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({

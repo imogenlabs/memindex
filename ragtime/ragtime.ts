@@ -12,7 +12,7 @@ const CONFIG = {
   pluginPath: process.env.RAGTIME_PLUGIN_PATH ||
     path.join(process.cwd(), "plugin"),
 
-  workerPort: parseInt(process.env.AGENT_MEM_WORKER_PORT || "37777", 10),
+  workerPort: parseInt(process.env.AGENT_MEM_WORKER_PORT || "38777", 10),
 
   transcriptMaxAgeHours: parseInt(process.env.RAGTIME_TRANSCRIPT_MAX_AGE || "24", 10),
 

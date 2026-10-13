@@ -55,7 +55,7 @@ This is the most comprehensive test. It:
 1. Uses the official `ghcr.io/openclaw/openclaw:main` Docker image
 2. Installs the plugin via `openclaw plugins install` (same as a real user)
 3. Enables the plugin via `openclaw plugins enable`
-4. Starts a mock agent-mem worker on port 37777
+4. Starts a mock agent-mem worker on port 38777
 5. Starts the OpenClaw gateway with plugin config
 6. Verifies the plugin loads, connects to SSE, and processes events
 
@@ -110,10 +110,10 @@ node /app/mock-worker.js &
 Verify it's running:
 
 ```bash
-curl -s http://localhost:37777/health
+curl -s http://localhost:38777/health
 # → {"status":"ok"}
 
-curl -s --max-time 3 http://localhost:37777/stream
+curl -s --max-time 3 http://localhost:38777/stream
 # → data: {"type":"connected","message":"Mock worker SSE stream"}
 # → data: {"type":"new_observation","observation":{...}}
 ```
@@ -138,7 +138,7 @@ cat > /home/node/.openclaw/openclaw.json << 'EOF'
       "agent-mem": {
         "enabled": true,
         "config": {
-          "workerPort": 37777,
+          "workerPort": 38777,
           "observationFeed": {
             "enabled": true,
             "channel": "telegram",
@@ -157,7 +157,7 @@ node openclaw.mjs gateway --allow-unconfigured --verbose --token e2e-test-token
 **Expected in gateway logs:**
 - `[agent-mem] OpenClaw plugin loaded — v1.0.0`
 - `[agent-mem] Observation feed starting — channel: telegram, target: test-chat-id-12345`
-- `[agent-mem] Connecting to SSE stream at http://localhost:37777/stream`
+- `[agent-mem] Connecting to SSE stream at http://localhost:38777/stream`
 - `[agent-mem] Connected to SSE stream`
 
 #### 5. Run automated verification (optional)
@@ -177,7 +177,7 @@ For testing with a real agent-mem worker and real messaging channel:
 ### Prerequisites
 
 - OpenClaw gateway installed and configured
-- Agent Mem worker running on port 37777
+- Agent Mem worker running on port 38777
 - Plugin built: `cd openclaw && npm run build`
 
 ### 1. Install the plugin
@@ -204,7 +204,7 @@ Edit `~/.openclaw/openclaw.json` to add plugin config:
       "agent-mem": {
         "enabled": true,
         "config": {
-          "workerPort": 37777,
+          "workerPort": 38777,
           "observationFeed": {
             "enabled": true,
             "channel": "telegram",
@@ -255,7 +255,7 @@ The plugin was built against the wrong API. Ensure `src/index.ts` uses `api.logg
 - **Fix:** Start the worker: `cd /path/to/agent-mem && npm run build-and-sync`
 
 ### Port mismatch
-- **Fix:** Ensure `workerPort` in config matches the worker's actual port (default: 37777)
+- **Fix:** Ensure `workerPort` in config matches the worker's actual port (default: 38777)
 
 ### Channel not configured
 - **Symptom:** `Observation feed misconfigured — channel or target missing`

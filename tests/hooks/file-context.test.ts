@@ -71,9 +71,9 @@ mock.module('../../src/shared/worker-utils.js', () => ({
     return realWorkerUtilsSnapshot.executeWithWorkerFallback(url, method, body, options);
   },
   ensureWorkerRunning: () => Promise.resolve(true),
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
   workerHttpRequest: (apiPath: string, options?: any) => {
-    const url = `http://127.0.0.1:37777${apiPath}`;
+    const url = `http://127.0.0.1:38777${apiPath}`;
     return globalThis.fetch(url, {
       method: options?.method ?? 'GET',
       headers: options?.headers,

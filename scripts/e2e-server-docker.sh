@@ -27,7 +27,7 @@ COMPOSE=(docker compose -p "$PROJECT_NAME" "${COMPOSE_FILES[@]}")
 SERVER_SCRIPT="/opt/agent-mem/scripts/server-service.cjs"
 # server-service.cjs has its own `server api-key create|list|revoke`
 # subtree backed by Postgres (NOT the SQLite worker-service tree).
-SERVER_HEALTH_URL="http://127.0.0.1:37877/healthz"
+SERVER_HEALTH_URL="http://127.0.0.1:38877/healthz"
 
 cd "$ROOT_DIR"
 

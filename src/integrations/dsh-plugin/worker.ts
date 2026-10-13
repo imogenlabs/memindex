@@ -22,7 +22,7 @@ import { dedupeObservations, dedupeRenderedTable } from './dedupe.js'
 
 /** Resolved client limits. */
 export interface WorkerLimits {
-  /** Worker base URL, e.g. `http://127.0.0.1:37700`. */
+  /** Worker base URL, e.g. `http://127.0.0.1:38700`. */
   baseUrl: string
   /** Per-request timeout in milliseconds. */
   timeoutMs: number

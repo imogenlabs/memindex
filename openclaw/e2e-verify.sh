@@ -95,20 +95,20 @@ node /app/mock-worker.js &
 MOCK_PID=$!
 
 for i in $(seq 1 10); do
-  if curl -sf http://localhost:37777/health > /dev/null 2>&1; then
+  if curl -sf http://localhost:38777/health > /dev/null 2>&1; then
     break
   fi
   sleep 0.5
 done
 
-if curl -sf http://localhost:37777/health > /dev/null 2>&1; then
+if curl -sf http://localhost:38777/health > /dev/null 2>&1; then
   pass "Mock worker health check passed"
 else
   fail "Mock worker health check failed"
   kill $MOCK_PID 2>/dev/null || true
 fi
 
-SSE_TEST=$(curl -s --max-time 2 http://localhost:37777/stream 2>/dev/null || true)
+SSE_TEST=$(curl -s --max-time 2 http://localhost:38777/stream 2>/dev/null || true)
 if echo "$SSE_TEST" | grep -q "connected"; then
   pass "SSE stream returns connected event"
 else
@@ -136,7 +136,7 @@ cat > /home/node/.openclaw/openclaw.json << 'EOFCONFIG'
       "agent-mem": {
         "enabled": true,
         "config": {
-          "workerPort": 37777,
+          "workerPort": 38777,
           "observationFeed": {
             "enabled": true,
             "channel": "telegram",

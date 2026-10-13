@@ -38,30 +38,30 @@ function captureSettingsPostHandler(routes: SettingsRoutes): (req: Request, res:
 describe('isForeignLoopbackBrowserWrite', () => {
   it('allows Origin-less requests (hooks, CLI, curl)', () => {
     expect(isForeignLoopbackBrowserWrite({ headers: {} } as Request)).toBe(false);
-    expect(isForeignLoopbackBrowserWrite({ headers: { host: '127.0.0.1:37777' } } as Request)).toBe(false);
+    expect(isForeignLoopbackBrowserWrite({ headers: { host: '127.0.0.1:38777' } } as Request)).toBe(false);
   });
 
   it('allows same-port loopback origins, including localhost ↔ 127.0.0.1', () => {
     expect(isForeignLoopbackBrowserWrite({
-      headers: { origin: 'http://localhost:37777', host: '127.0.0.1:37777' },
+      headers: { origin: 'http://localhost:38777', host: '127.0.0.1:38777' },
     } as Request)).toBe(false);
     expect(isForeignLoopbackBrowserWrite({
-      headers: { origin: 'http://127.0.0.1:37777', host: 'localhost:37777' },
+      headers: { origin: 'http://127.0.0.1:38777', host: 'localhost:38777' },
     } as Request)).toBe(false);
   });
 
   it('rejects another localhost port (browser CSRF from a different local origin)', () => {
     expect(isForeignLoopbackBrowserWrite({
-      headers: { origin: 'http://localhost:3000', host: '127.0.0.1:37777' },
+      headers: { origin: 'http://localhost:3000', host: '127.0.0.1:38777' },
     } as Request)).toBe(true);
   });
 
   it('rejects a non-loopback or unparseable Origin', () => {
     expect(isForeignLoopbackBrowserWrite({
-      headers: { origin: 'http://evil.example', host: '127.0.0.1:37777' },
+      headers: { origin: 'http://evil.example', host: '127.0.0.1:38777' },
     } as Request)).toBe(true);
     expect(isForeignLoopbackBrowserWrite({
-      headers: { origin: 'not-a-url', host: '127.0.0.1:37777' },
+      headers: { origin: 'not-a-url', host: '127.0.0.1:38777' },
     } as Request)).toBe(true);
   });
 });
@@ -146,7 +146,7 @@ describe('SettingsRoutes — CLAUDE_CODE_PATH is not HTTP-writable', () => {
       path: '/api/settings',
       params: {},
       query: {},
-      headers: { origin: 'http://localhost:3000', host: '127.0.0.1:37777' },
+      headers: { origin: 'http://localhost:3000', host: '127.0.0.1:38777' },
     } as unknown as Request, res as Response);
 
     expect(statusSpy).toHaveBeenCalledWith(403);

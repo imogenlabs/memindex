@@ -97,7 +97,7 @@ mock.module('../../src/services/telemetry/cli-telemetry.js', () => ({
 
 /**
  * A port the OS just handed out and nothing holds, so no path in this test can
- * target the default worker port (37700 + uid % 100), which is the machine's
+ * target the default worker port (38700 + uid % 100), which is the machine's
  * real worker whenever one runs. Nothing binds it for real: the port probes
  * above are mocked, so it is never raced either.
  */

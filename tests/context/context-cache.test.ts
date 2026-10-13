@@ -548,7 +548,7 @@ mock.module('../../src/shared/worker-utils.js', () => ({
     workerCalls.push(path);
     return path.includes('colors=true') ? 'LIVE COLORED' : 'LIVE CONTEXT';
   },
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
   isWorkerFallback: () => false,
   consumeWorkerOutageNotice: async () => null,
 }));

@@ -34,15 +34,15 @@ As of this sign-off, the repo (package, plugin, marketplace) is at **13.24.5** (
 
 ## Prerequisites
 
-The agent-mem worker must be running locally. This seat talks to the **local worker** (per-UID port ~`37700`), never the cloud CMEM MCP — cloud `observation:<base64>` ids are a different API and must not be mixed in.
+The agent-mem worker must be running locally. This seat talks to the **local worker** (per-UID port ~`38700`), never the cloud CMEM MCP — cloud `observation:<base64>` ids are a different API and must not be mixed in.
 
-**Resolve the worker port** once and reuse `$WORKER_PORT` in every curl below. This snippet is copied from the `timeline-report` skill and honors `AGENT_MEM_WORKER_PORT` → `~/.agent-mem/settings.json` → the per-UID default `37700 + (uid % 100)`:
+**Resolve the worker port** once and reuse `$WORKER_PORT` in every curl below. This snippet is copied from the `timeline-report` skill and honors `AGENT_MEM_WORKER_PORT` → `~/.agent-mem/settings.json` → the per-UID default `38700 + (uid % 100)`:
 
 ```bash
-WORKER_PORT="${AGENT_MEM_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(37700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.agent-mem','settings.json'),'utf-8'));process.stdout.write(String(s.AGENT_MEM_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
+WORKER_PORT="${AGENT_MEM_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(38700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.agent-mem','settings.json'),'utf-8'));process.stdout.write(String(s.AGENT_MEM_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
 ```
 
-Do **not** hardcode port `37777` — ports are per-UID.
+Do **not** hardcode port `38777` — ports are per-UID.
 
 ## Settings
 
@@ -181,7 +181,7 @@ It **never throws** into the caller — a broken write path is logged and swallo
 Write `~/.agent-mem/ccs-align/<viewerId>/cursor.json` so the next hour does not re-pull the whole diary:
 
 ```json
-{ "lastRunAt": "…", "lastObservationId": 12345, "healthPath": "/api/health", "workerPort": 37700 }
+{ "lastRunAt": "…", "lastObservationId": 12345, "healthPath": "/api/health", "workerPort": 38700 }
 ```
 
 Use `writeCursor` from the helper (atomic temp + rename).

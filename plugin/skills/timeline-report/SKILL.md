@@ -25,10 +25,10 @@ The agent-mem worker must be running. The project must have agent-mem observatio
 **Resolve the worker port** (do this once at the start and reuse `$WORKER_PORT` in every curl call below):
 
 ```bash
-WORKER_PORT="${AGENT_MEM_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(37700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.agent-mem','settings.json'),'utf-8'));process.stdout.write(String(s.AGENT_MEM_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
+WORKER_PORT="${AGENT_MEM_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(38700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.agent-mem','settings.json'),'utf-8'));process.stdout.write(String(s.AGENT_MEM_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
 ```
 
-This honors `AGENT_MEM_WORKER_PORT` env, then `~/.agent-mem/settings.json`, then falls back to the per-UID default `37700 + (uid % 100)` — matching how the worker itself picks its port. Required for multi-account setups (#2101) and any user who has overridden the default port (#2103).
+This honors `AGENT_MEM_WORKER_PORT` env, then `~/.agent-mem/settings.json`, then falls back to the per-UID default `38700 + (uid % 100)` — matching how the worker itself picks its port. Required for multi-account setups (#2101) and any user who has overridden the default port (#2103).
 
 ## Workflow
 

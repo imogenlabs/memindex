@@ -54,7 +54,7 @@ const personalSettings = {
   AGENT_MEM_OPENROUTER_BASE_URL: 'https://provider.example.invalid/api',
   AGENT_MEM_GEMINI_API_KEY: 'owned-personal-gemini-key',
   AGENT_MEM_RUNTIME: 'worker',
-  AGENT_MEM_SERVER_URL: 'http://127.0.0.1:37878',
+  AGENT_MEM_SERVER_URL: 'http://127.0.0.1:38878',
   AGENT_MEM_SERVER_API_KEY: 'keep-server-key',
   AGENT_MEM_SERVER_PROJECT_ID: 'keep-server-project',
   AGENT_MEM_CLOUD_SYNC_TOKEN: 'keep-account-token',

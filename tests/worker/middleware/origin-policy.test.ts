@@ -74,24 +74,24 @@ const defaultPolicy: WorkerOriginPolicy = { allowedOrigins: [], workerHost: '127
 describe('DNS-rebinding Host check', () => {
   it('lets hooks, curl and the local viewer through (IP and localhost Hosts)', async () => {
     const port = await workerApp(defaultPolicy);
-    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, 'app.localhost:37777']) {
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, 'app.localhost:38777']) {
       expect((await request(port, { headers: { Host: host } })).status).toBe(200);
     }
   });
 
   it('lets LAN access by IP address through without checking the socket peer', async () => {
     const port = await workerApp(defaultPolicy);
-    expect((await request(port, { headers: { Host: '192.168.1.20:37777' } })).status).toBe(200);
+    expect((await request(port, { headers: { Host: '192.168.1.20:38777' } })).status).toBe(200);
   });
 
   it('lets containers reach the host worker as host.docker.internal', async () => {
     const port = await workerApp(defaultPolicy);
-    expect((await request(port, { headers: { Host: 'host.docker.internal:37777' } })).status).toBe(200);
+    expect((await request(port, { headers: { Host: 'host.docker.internal:38777' } })).status).toBe(200);
   });
 
   it('refuses a rebound request that carries an untrusted DNS name, with a JSON 403 that says how to allow it', async () => {
     const port = await workerApp(defaultPolicy);
-    const response = await request(port, { headers: { Host: 'evil.example:37777' } });
+    const response = await request(port, { headers: { Host: 'evil.example:38777' } });
     expect(response.status).toBe(403);
     const body = JSON.parse(response.body);
     expect(body.error).toBe('Forbidden');
@@ -103,19 +103,19 @@ describe('DNS-rebinding Host check', () => {
     const port = await workerApp(defaultPolicy);
     const response = await request(port, {
       method: 'POST',
-      headers: { Host: 'evil.example:37777', Origin: 'http://evil.example:37777' },
+      headers: { Host: 'evil.example:38777', Origin: 'http://evil.example:38777' },
     });
     expect(response.status).toBe(403);
   });
 
   it('trusts AGENT_MEM_WORKER_HOST and the hosts of allowlisted origins', async () => {
     const port = await workerApp({
-      allowedOrigins: ['http://mybox.local:37777'],
+      allowedOrigins: ['http://mybox.local:38777'],
       workerHost: 'worker.lan',
     });
-    expect((await request(port, { headers: { Host: 'worker.lan:37777' } })).status).toBe(200);
-    expect((await request(port, { headers: { Host: 'mybox.local:37777' } })).status).toBe(200);
-    expect((await request(port, { headers: { Host: 'other.lan:37777' } })).status).toBe(403);
+    expect((await request(port, { headers: { Host: 'worker.lan:38777' } })).status).toBe(200);
+    expect((await request(port, { headers: { Host: 'mybox.local:38777' } })).status).toBe(200);
+    expect((await request(port, { headers: { Host: 'other.lan:38777' } })).status).toBe(403);
   });
 });
 
@@ -124,17 +124,17 @@ describe('worker CORS', () => {
     const port = await workerApp(defaultPolicy);
     const response = await request(port, {
       method: 'POST',
-      headers: { Host: '192.168.1.20:37777', Origin: 'http://192.168.1.20:37777' },
+      headers: { Host: '192.168.1.20:38777', Origin: 'http://192.168.1.20:38777' },
     });
     expect(response.status).toBe(200);
-    expect(response.headers['access-control-allow-origin']).toBe('http://192.168.1.20:37777');
+    expect(response.headers['access-control-allow-origin']).toBe('http://192.168.1.20:38777');
   });
 
   it('refuses a different origin with a JSON 403', async () => {
     const port = await workerApp(defaultPolicy);
     const response = await request(port, {
       method: 'POST',
-      headers: { Host: '192.168.1.20:37777', Origin: 'http://192.168.1.99:37777' },
+      headers: { Host: '192.168.1.20:38777', Origin: 'http://192.168.1.99:38777' },
     });
     expect(response.status).toBe(403);
     expect(JSON.parse(response.body)).toEqual({ error: 'Forbidden', message: 'CORS not allowed' });
@@ -211,7 +211,7 @@ describe('browser deletes', () => {
     for (const [host, origin] of [
       [`localhost:${port}`, `http://localhost:${port}`],
       [`127.0.0.1:${port}`, `http://127.0.0.1:${port}`],
-      ['192.168.1.20:37777', 'http://192.168.1.20:37777'],
+      ['192.168.1.20:38777', 'http://192.168.1.20:38777'],
     ]) {
       const response = await request(port, { method: 'DELETE', path: '/api/observation/2', headers: { Host: host, Origin: origin } });
       expect(response.status).toBe(200);
@@ -229,32 +229,32 @@ describe('browser deletes', () => {
 
   it('lets an allowlisted origin delete, such as the AGENT_MEM_PUBLIC_URL viewer behind a port-forward', async () => {
     const deleted: string[] = [];
-    const policy = buildWorkerOriginPolicy({ AGENT_MEM_PUBLIC_URL: 'https://37700.host.example' });
+    const policy = buildWorkerOriginPolicy({ AGENT_MEM_PUBLIC_URL: 'https://38700.host.example' });
     const port = await workerAppWithDelete(policy, deleted);
     const response = await request(port, {
       method: 'DELETE',
       path: '/api/observation/4',
-      headers: { Host: `127.0.0.1:${port}`, Origin: 'https://37700.host.example' },
+      headers: { Host: `127.0.0.1:${port}`, Origin: 'https://38700.host.example' },
     });
     expect(response.status).toBe(200);
     expect(deleted).toEqual(['4']);
   });
 
   it('decides "own page" from the Origin and Host alone', () => {
-    expect(isOwnPageOrigin('http://localhost:37777', 'localhost:37777', defaultPolicy)).toBe(true);
-    expect(isOwnPageOrigin('http://localhost:37777', '127.0.0.1:37777', defaultPolicy)).toBe(true);
-    expect(isOwnPageOrigin('http://[::1]:37777', '[::1]:37777', defaultPolicy)).toBe(true);
-    expect(isOwnPageOrigin('http://localhost:3000', 'localhost:37777', defaultPolicy)).toBe(false);
-    expect(isOwnPageOrigin('http://localhost:37777', undefined, defaultPolicy)).toBe(false);
-    expect(isOwnPageOrigin('not a url', 'localhost:37777', defaultPolicy)).toBe(false);
+    expect(isOwnPageOrigin('http://localhost:38777', 'localhost:38777', defaultPolicy)).toBe(true);
+    expect(isOwnPageOrigin('http://localhost:38777', '127.0.0.1:38777', defaultPolicy)).toBe(true);
+    expect(isOwnPageOrigin('http://[::1]:38777', '[::1]:38777', defaultPolicy)).toBe(true);
+    expect(isOwnPageOrigin('http://localhost:3000', 'localhost:38777', defaultPolicy)).toBe(false);
+    expect(isOwnPageOrigin('http://localhost:38777', undefined, defaultPolicy)).toBe(false);
+    expect(isOwnPageOrigin('not a url', 'localhost:38777', defaultPolicy)).toBe(false);
   });
 });
 
 describe('settings', () => {
   it('parses AGENT_MEM_ALLOWED_ORIGINS into exact, lowercased origins', () => {
-    expect(parseAllowedOriginsSetting(' https://App.Example.com/, http://mybox.local:37777 ,, ')).toEqual([
+    expect(parseAllowedOriginsSetting(' https://App.Example.com/, http://mybox.local:38777 ,, ')).toEqual([
       'https://app.example.com',
-      'http://mybox.local:37777',
+      'http://mybox.local:38777',
     ]);
   });
 
@@ -262,9 +262,9 @@ describe('settings', () => {
     const policy = buildWorkerOriginPolicy({
       AGENT_MEM_ALLOWED_ORIGINS: '',
       AGENT_MEM_WORKER_HOST: '127.0.0.1',
-      AGENT_MEM_PUBLIC_URL: 'https://37700.host.example/',
+      AGENT_MEM_PUBLIC_URL: 'https://38700.host.example/',
     });
-    expect(policy.allowedOrigins).toEqual(['https://37700.host.example']);
+    expect(policy.allowedOrigins).toEqual(['https://38700.host.example']);
   });
 });
 

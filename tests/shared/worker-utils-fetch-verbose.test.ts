@@ -65,7 +65,7 @@ describe('worker-utils fetch verbose diagnostics', () => {
     }) as unknown as typeof fetch;
 
     const workerUtils = await import('../../src/shared/worker-utils.js');
-    await workerUtils.fetchWithTimeout('http://127.0.0.1:37777/api/health', { method: 'GET' }, 1000);
+    await workerUtils.fetchWithTimeout('http://127.0.0.1:38777/api/health', { method: 'GET' }, 1000);
 
     expect(inits).toHaveLength(1);
     expect(inits[0].verbose).toBeUndefined();
@@ -81,7 +81,7 @@ describe('worker-utils fetch verbose diagnostics', () => {
     }) as unknown as typeof fetch;
 
     const workerUtils = await import('../../src/shared/worker-utils.js');
-    await workerUtils.fetchWithTimeout('http://127.0.0.1:37777/api/health', { method: 'GET' }, 1000);
+    await workerUtils.fetchWithTimeout('http://127.0.0.1:38777/api/health', { method: 'GET' }, 1000);
 
     expect(inits).toHaveLength(1);
     expect(inits[0].verbose).toBe(true);
@@ -148,11 +148,11 @@ describe('worker-utils fetch verbose diagnostics', () => {
     try {
       const workerUtils = await import('../../src/shared/worker-utils.js');
       await expect(
-        workerUtils.fetchWithTimeout('http://127.0.0.1:37777/api/sessions/init', { method: 'POST' }, 1000),
+        workerUtils.fetchWithTimeout('http://127.0.0.1:38777/api/sessions/init', { method: 'POST' }, 1000),
       ).rejects.toBe(failure);
 
       const diagnostic = stderr.join('');
-      expect(diagnostic).toContain('[agent-mem] fetch verbose: POST http://127.0.0.1:37777/api/sessions/init');
+      expect(diagnostic).toContain('[agent-mem] fetch verbose: POST http://127.0.0.1:38777/api/sessions/init');
       expect(diagnostic).toContain('The socket connection was closed unexpectedly');
       expect(diagnostic).toContain('UND_ERR_SOCKET');
       expect(diagnostic).toContain('socket hang up');
@@ -161,7 +161,7 @@ describe('worker-utils fetch verbose diagnostics', () => {
       const warnCall = warnSpy.mock.calls.find((call) => call[1] === 'Worker IPC fetch failed');
       expect(warnCall).toBeDefined();
       expect(warnCall?.[2]).toEqual({
-        url: 'http://127.0.0.1:37777/api/sessions/init',
+        url: 'http://127.0.0.1:38777/api/sessions/init',
         method: 'POST',
       });
       expect(typeof warnCall?.[3]).toBe('string');

@@ -9,7 +9,7 @@ import { probeChromaDiagnostics, treeSitterCliCheck } from '../../src/npx-cli/co
 // block (#3362). These rows are optional: a missing, malformed or unreachable
 // payload must never produce a row or change the worker's own status.
 
-const WORKER_URL = 'http://127.0.0.1:37777';
+const WORKER_URL = 'http://127.0.0.1:38777';
 const OVERRIDES = ['onnxruntime>=1.20', 'protobuf<7', 'chromadb==1.5.9'];
 
 let fetchSpy: ReturnType<typeof spyOn> | null = null;

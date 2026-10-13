@@ -28,46 +28,46 @@ function close(server: http.Server): Promise<void> {
 
 describe('host observer port resolution', () => {
   it('moves candidates off the worker port, including a numeric worker port', () => {
-    expect(hostObserverCandidatePorts('37777', {} as NodeJS.ProcessEnv)).toEqual([37778]);
-    expect(hostObserverCandidatePorts(37777, {} as NodeJS.ProcessEnv)).toEqual([37778]);
-    expect(hostObserverCandidatePorts('37742', {} as NodeJS.ProcessEnv)).toEqual([37777, 37778]);
-    expect(hostObserverCandidatePorts('37777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv)).toEqual([39999]);
+    expect(hostObserverCandidatePorts('38777', {} as NodeJS.ProcessEnv)).toEqual([38778]);
+    expect(hostObserverCandidatePorts(38777, {} as NodeJS.ProcessEnv)).toEqual([38778]);
+    expect(hostObserverCandidatePorts('38742', {} as NodeJS.ProcessEnv)).toEqual([38777, 38778]);
+    expect(hostObserverCandidatePorts('38777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv)).toEqual([39999]);
   });
 
   it('persists a live OpenAI-compatible observer instead of a dead URL', () => {
-    const probe = (port: number) => (port === 37778 ? 'observer' : 'free' as const);
-    expect(resolveHostObserverPort('37777', {} as NodeJS.ProcessEnv, probe)).toBe('37778');
-    expect(resolveHostObserverPort(37777, {} as NodeJS.ProcessEnv, probe)).toBe('37778');
+    const probe = (port: number) => (port === 38778 ? 'observer' : 'free' as const);
+    expect(resolveHostObserverPort('38777', {} as NodeJS.ProcessEnv, probe)).toBe('38778');
+    expect(resolveHostObserverPort(38777, {} as NodeJS.ProcessEnv, probe)).toBe('38778');
   });
 
   it('fails install resolution when nothing OpenAI-compatible is listening', () => {
-    expect(() => resolveHostObserverPort('37777', {} as NodeJS.ProcessEnv, () => 'free')).toThrow(
+    expect(() => resolveHostObserverPort('38777', {} as NodeJS.ProcessEnv, () => 'free')).toThrow(
       /No OpenAI-compatible host observer is listening/,
     );
   });
 
   it('never persists an occupied non-observer port', () => {
-    expect(() => resolveHostObserverPort('37777', {} as NodeJS.ProcessEnv, () => 'occupied')).toThrow(
+    expect(() => resolveHostObserverPort('38777', {} as NodeJS.ProcessEnv, () => 'occupied')).toThrow(
       /No OpenAI-compatible host observer is listening/,
     );
   });
 
   it('fails when AGENT_MEM_HOST_OBSERVER_PORT is occupied by a non-observer', () => {
     expect(() =>
-      resolveHostObserverPort('37777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, () => 'occupied'),
+      resolveHostObserverPort('38777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, () => 'occupied'),
     ).toThrow(/AGENT_MEM_HOST_OBSERVER_PORT=39999 is occupied/);
   });
 
   it('fails when AGENT_MEM_HOST_OBSERVER_PORT has no listener', () => {
     expect(() =>
-      resolveHostObserverPort('37777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, () => 'free'),
+      resolveHostObserverPort('38777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, () => 'free'),
     ).toThrow(/AGENT_MEM_HOST_OBSERVER_PORT=39999 has nothing listening/);
   });
 
   it('uses an explicit override after confirming an observer is listening', () => {
     expect(
       resolveHostObserverPort(
-        '37777',
+        '38777',
         { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv,
         () => 'observer',
       ),
@@ -77,13 +77,13 @@ describe('host observer port resolution', () => {
   it('builds host settings only after a probe succeeds', () => {
     const updates = buildHostObserverSettings(
       'grok-bot',
-      { AGENT_MEM_WORKER_PORT: '37777' },
+      { AGENT_MEM_WORKER_PORT: '38777' },
       {} as NodeJS.ProcessEnv,
-      (port) => (port === 37778 ? 'observer' : 'free'),
+      (port) => (port === 38778 ? 'observer' : 'free'),
     );
     expect(updates).toEqual({
       AGENT_MEM_PROVIDER: 'openrouter',
-      AGENT_MEM_OPENROUTER_BASE_URL: 'http://127.0.0.1:37778/v1',
+      AGENT_MEM_OPENROUTER_BASE_URL: 'http://127.0.0.1:38778/v1',
       AGENT_MEM_OPENROUTER_MODEL: 'grok-bot',
       AGENT_MEM_OPENROUTER_API_KEY: 'host-observer-local',
     });

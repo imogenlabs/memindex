@@ -193,7 +193,7 @@ interface AgentMemPluginConfig {
 }
 
 const MAX_SSE_BUFFER_SIZE = 1024 * 1024; 
-const DEFAULT_WORKER_PORT = 37777;
+const DEFAULT_WORKER_PORT = 38777;
 const DEFAULT_WORKER_HOST = "127.0.0.1";
 
 const EMOJI_POOL = [

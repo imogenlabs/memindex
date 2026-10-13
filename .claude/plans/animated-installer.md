@@ -236,7 +236,7 @@ Build a beautiful, animated CLI installer for agent-mem using `@clack/prompts` (
 1. **`src/steps/settings.ts`** — Settings wizard:
    - `p.confirm()`: "Use default settings?" (recommended) — if yes, skip detailed config
    - If customizing, use `p.group()` for:
-     - **Worker port**: `p.text()` with default 37777, validate 1024-65535
+     - **Worker port**: `p.text()` with default 38777, validate 1024-65535
      - **Data directory**: `p.text()` with default `~/.agent-mem`
      - **Context observations**: `p.text()` with default 50, validate 1-200
      - **Log level**: `p.select()` — DEBUG, INFO (default), WARN, ERROR

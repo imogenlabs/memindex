@@ -237,7 +237,7 @@ describe("hook claude <event> is Claude Code (#2835)", () => {
 describe('isWorkerUnavailableError', () => {
   describe('transport failures → true (graceful)', () => {
     it('should classify ECONNREFUSED as worker unavailable', () => {
-      const error = new Error('connect ECONNREFUSED 127.0.0.1:37777');
+      const error = new Error('connect ECONNREFUSED 127.0.0.1:38777');
       expect(isWorkerUnavailableError(error)).toBe(true);
     });
 
@@ -252,7 +252,7 @@ describe('isWorkerUnavailableError', () => {
     });
 
     it('should classify ETIMEDOUT as worker unavailable', () => {
-      const error = new Error('connect ETIMEDOUT 127.0.0.1:37777');
+      const error = new Error('connect ETIMEDOUT 127.0.0.1:38777');
       expect(isWorkerUnavailableError(error)).toBe(true);
     });
 

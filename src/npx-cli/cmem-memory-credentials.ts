@@ -4,7 +4,7 @@ import type { SettingsDefaults } from '../shared/SettingsDefaultsManager.js';
 import { isCmemGatewayUrl } from '../shared/cmem-gateway.js';
 import { CMEM_PRO_BASE_URL, CMEM_PRO_MODEL } from './cmem-pro-costs.js';
 
-export const HOST_OBSERVER_DEFAULT_PORT = '37777';
+export const HOST_OBSERVER_DEFAULT_PORT = '38777';
 export const HOST_OBSERVER_DUMMY_API_KEY = 'host-observer-local';
 
 export type HostObserverPortStatus = 'observer' | 'occupied' | 'free';
@@ -167,7 +167,7 @@ export function hostObserverCandidatePorts(
   const configured = parsePort(env.AGENT_MEM_HOST_OBSERVER_PORT);
   if (configured != null) return [configured];
 
-  const preferred = parsePort(HOST_OBSERVER_DEFAULT_PORT) ?? 37777;
+  const preferred = parsePort(HOST_OBSERVER_DEFAULT_PORT) ?? 38777;
   const fallback = preferred + 1;
   return [preferred, fallback].filter((port) => worker == null || port !== worker);
 }

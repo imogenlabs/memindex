@@ -23,7 +23,7 @@ export function resolveHarnessWorkerUrl(): string {
     process.env[key] || (typeof settings[key] === 'string' && settings[key] ? String(settings[key]) : fallback);
   const configuredHost = setting('AGENT_MEM_WORKER_HOST', '127.0.0.1');
   const host = configuredHost === 'localhost' ? '127.0.0.1' : configuredHost;
-  const port = setting('AGENT_MEM_WORKER_PORT', String(37700 + ((process.getuid?.() ?? 77) % 100)));
+  const port = setting('AGENT_MEM_WORKER_PORT', String(38700 + ((process.getuid?.() ?? 77) % 100)));
   return 'http://' + (host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host) + ':' + port;
 }
 

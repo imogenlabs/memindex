@@ -781,21 +781,21 @@ describe("isConnectionRefusedError (worker-down warning suppression)", () => {
   it("recognizes undici's fetch failed with cause ECONNREFUSED", () => {
     const undiciRefusal = new TypeError("fetch failed");
     (undiciRefusal as { cause?: unknown }).cause = Object.assign(
-      new Error("connect ECONNREFUSED 127.0.0.1:37777"),
+      new Error("connect ECONNREFUSED 127.0.0.1:38777"),
       { code: "ECONNREFUSED" }
     );
     expect(isConnectionRefusedError(undiciRefusal)).toBe(true);
   });
 
   it("recognizes a legacy message-embedded ECONNREFUSED", () => {
-    expect(isConnectionRefusedError(new Error("connect ECONNREFUSED 127.0.0.1:37777"))).toBe(true);
+    expect(isConnectionRefusedError(new Error("connect ECONNREFUSED 127.0.0.1:38777"))).toBe(true);
   });
 
   it("recognizes a refusal nested in an AggregateError (happy-eyeballs dual-stack connect)", () => {
     const aggregate = new AggregateError(
       [
-        Object.assign(new Error("connect ECONNRESET ::1:37777"), { code: "ECONNRESET" }),
-        Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:37777"), { code: "ECONNREFUSED" }),
+        Object.assign(new Error("connect ECONNRESET ::1:38777"), { code: "ECONNRESET" }),
+        Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:38777"), { code: "ECONNREFUSED" }),
       ],
       "all attempts failed",
     );

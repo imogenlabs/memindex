@@ -25,7 +25,7 @@ import { acquireSpawnLock } from '../src/shared/worker-spawn-gate';
 // worker, PID file, or port (the old refused-port test raced other processes
 // for the released port).
 
-const PORT = 37777;
+const PORT = 38777;
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {

@@ -533,7 +533,7 @@ function findFreePort(): Promise<number> {
 
 /** agent-mem's default worker port (SettingsDefaultsManager): the eval never uses it. */
 function defaultWorkerPort(): number {
-  return 37700 + ((process.getuid?.() ?? 77) % 100);
+  return 38700 + ((process.getuid?.() ?? 77) % 100);
 }
 
 function armSettings(arm: EvalArm): Record<string, unknown> {

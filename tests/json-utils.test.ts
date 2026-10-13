@@ -130,11 +130,11 @@ describe('JSON Utils', () => {
 
     it('parses string that already starts with U+FEFF', () => {
       const filePath = join(tempDir, 'feff.json');
-      writeFileSync(filePath, '\uFEFF' + JSON.stringify({ port: 37777 }), 'utf-8');
+      writeFileSync(filePath, '\uFEFF' + JSON.stringify({ port: 38777 }), 'utf-8');
 
       const result = readJsonSafe<{ port: number }>(filePath, { port: 0 });
 
-      expect(result.port).toBe(37777);
+      expect(result.port).toBe(38777);
     });
   });
 });

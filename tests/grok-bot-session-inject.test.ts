@@ -347,7 +347,7 @@ describe('mtime-stable rewrite', () => {
         stateFile: path.join(root, 'state.json'),
       };
 
-      const fetchInjectFn = async () => ({ url: 'http://127.0.0.1:37700/api/context/inject?projects=cmem_work_orifice', body });
+      const fetchInjectFn = async () => ({ url: 'http://127.0.0.1:38700/api/context/inject?projects=cmem_work_orifice', body });
       const first = await refreshAgent(cfg, ORIFICE, { fetchInjectFn });
       expect(first.status).toBe('written');
       expect(first.factLines).toBe(9);

@@ -17,7 +17,7 @@ npx agent-mem install --ide grok-bot
 
 Do **not** pass `--provider host` unless you want the loopback shim. With no `--provider`, this is the CMEM Pro path:
 
-- Worker on `127.0.0.1:<port>` (default `37700 + uid%100`). Do not restart if healthy.
+- Worker on `127.0.0.1:<port>` (default `38700 + uid%100`). Do not restart if healthy.
 - Transcript watcher per Grok Bot agent (`platformSource=grok-bot`)
 - Observer via CMEM Pro: `AGENT_MEM_PROVIDER=openrouter`, `AGENT_MEM_OPENROUTER_BASE_URL=https://cmem.ai/api/inference/v1`, `AGENT_MEM_OPENROUTER_MODEL=cmem-observer`, API key from installer OAuth (`cm_pro` memory key)
 - Interactive installer pre-selects CMEM Pro

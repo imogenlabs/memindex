@@ -154,7 +154,7 @@ Configure agent-mem's MCP server in Cursor for search tools:
 
 ### 2. Web Viewer
 
-Access context manually at `http://localhost:37777`
+Access context manually at `http://localhost:38777`
 
 ### 3. Manual Request
 

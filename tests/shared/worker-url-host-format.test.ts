@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative, sep } from 'path';
 
 // A AGENT_MEM_WORKER_HOST of `::1` (or `::`) must be bracketed in a URL:
-// `http://::1:37777` does not parse, so fetch() throws before it connects.
+// `http://::1:38777` does not parse, so fetch() throws before it connects.
 // formatHostForUrl (src/shared/worker-url.ts) does that; this guard keeps every
 // worker URL built from a host value going through it.
 

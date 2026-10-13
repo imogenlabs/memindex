@@ -29,12 +29,12 @@ function quarantinedFiles(): string[] {
 function expectQuarantinedThenSaved(originalBytes: string): void {
   writeFileSync(settingsPath, originalBytes, 'utf-8');
 
-  expect(mergeSettings({ AGENT_MEM_WORKER_PORT: '37779' }, settingsPath)).toBe(true);
+  expect(mergeSettings({ AGENT_MEM_WORKER_PORT: '38779' }, settingsPath)).toBe(true);
 
   const quarantined = quarantinedFiles();
   expect(quarantined).toHaveLength(1);
   expect(readFileSync(join(tempDir, quarantined[0]), 'utf-8')).toBe(originalBytes);
-  expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))).toEqual({ AGENT_MEM_WORKER_PORT: '37779' });
+  expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))).toEqual({ AGENT_MEM_WORKER_PORT: '38779' });
 }
 
 describe('mergeSettings: unreadable settings.json is quarantined, never reset', () => {
@@ -175,13 +175,13 @@ describe('mergeSettings: env-array routing boundary', () => {
     const original = { env: ['sentinel'], theme: 'dark' };
     writeFileSync(settingsPath, JSON.stringify(original), 'utf-8');
 
-    const result = mergeSettings({ AGENT_MEM_WORKER_PORT: '37779' }, settingsPath);
+    const result = mergeSettings({ AGENT_MEM_WORKER_PORT: '38779' }, settingsPath);
 
     expect(result).toBe(true);
     const written = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(written.env).toEqual(['sentinel']);
     expect(written.theme).toBe('dark');
-    expect(written.AGENT_MEM_WORKER_PORT).toBe('37779');
+    expect(written.AGENT_MEM_WORKER_PORT).toBe('38779');
   });
 });
 
@@ -189,11 +189,11 @@ describe('mergeSettings: missing-file creation', () => {
   it('creates the parent directory and writes a flat settings document when no file or parent exists', () => {
     const deepPath = join(tempDir, 'nested', 'subdir', 'settings.json');
 
-    const result = mergeSettings({ AGENT_MEM_WORKER_PORT: '37779' }, deepPath);
+    const result = mergeSettings({ AGENT_MEM_WORKER_PORT: '38779' }, deepPath);
 
     expect(result).toBe(true);
     const written = JSON.parse(readFileSync(deepPath, 'utf-8'));
-    expect(written.AGENT_MEM_WORKER_PORT).toBe('37779');
+    expect(written.AGENT_MEM_WORKER_PORT).toBe('38779');
   });
 
   it('returns false when the settings parent cannot be created or written', () => {
@@ -201,7 +201,7 @@ describe('mergeSettings: missing-file creation', () => {
     writeFileSync(blockedParent, 'not a directory', 'utf-8');
     const blockedPath = join(blockedParent, 'settings.json');
 
-    expect(mergeSettings({ AGENT_MEM_WORKER_PORT: '37779' }, blockedPath)).toBe(false);
+    expect(mergeSettings({ AGENT_MEM_WORKER_PORT: '38779' }, blockedPath)).toBe(false);
     expect(readFileSync(blockedParent, 'utf-8')).toBe('not a directory');
   });
 });

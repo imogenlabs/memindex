@@ -36,7 +36,7 @@ describe('sessionInitContextHandler composite', () => {
   // Both handlers are stubbed with what they return when the worker is down,
   // so the test never touches a real port: worker-utils caches the port and
   // worker liveness per process, so an earlier test file decides what a live
-  // call would reach (CI hit 127.0.0.1:37777, not CLOSED_PORT).
+  // call would reach (CI hit 127.0.0.1:38777, not CLOSED_PORT).
   it('resolves against an unreachable worker and returns hookSpecificOutput', async () => {
     const handler = getEventHandler('session-init-context');
     const input: NormalizedHookInput = {

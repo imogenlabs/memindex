@@ -57,7 +57,7 @@ mock.module('../../../../src/utils/project-name.js', () => ({
 mock.module('../../../../src/shared/worker-utils.js', () => ({
   ...realWorkerUtilsSnapshot,
   executeWithWorkerFallback: async () => 'context from worker',
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
   isWorkerFallback: () => false,
 }));
 

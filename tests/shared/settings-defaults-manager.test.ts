@@ -1053,14 +1053,14 @@ describe('SettingsDefaultsManager', () => {
   describe('get', () => {
     it('should return default value for key', () => {
       expect(SettingsDefaultsManager.get('AGENT_MEM_MODEL')).toBe('claude-haiku-4-5-20251001');
-      const expectedPort = String(37700 + ((process.getuid?.() ?? 77) % 100));
+      const expectedPort = String(38700 + ((process.getuid?.() ?? 77) % 100));
       expect(SettingsDefaultsManager.get('AGENT_MEM_WORKER_PORT')).toBe(expectedPort);
     });
   });
 
   describe('getInt', () => {
     it('should return integer value for numeric string', () => {
-      const expectedPort = 37700 + ((process.getuid?.() ?? 77) % 100);
+      const expectedPort = 38700 + ((process.getuid?.() ?? 77) % 100);
       expect(SettingsDefaultsManager.getInt('AGENT_MEM_WORKER_PORT')).toBe(expectedPort);
       expect(SettingsDefaultsManager.getInt('AGENT_MEM_CONTEXT_OBSERVATIONS')).toBe(50);
     });
@@ -1191,7 +1191,7 @@ describe('SettingsDefaultsManager', () => {
       const defaults = SettingsDefaultsManager.getAllDefaults();
 
       const fileSettings = {
-        AGENT_MEM_WORKER_PORT: '22222', // Different from default 37777
+        AGENT_MEM_WORKER_PORT: '22222', // Different from default 38777
       };
       writeFileSync(settingsPath, JSON.stringify(fileSettings));
 
@@ -1199,7 +1199,7 @@ describe('SettingsDefaultsManager', () => {
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-      const expectedDefault = String(37700 + ((process.getuid?.() ?? 77) % 100));
+      const expectedDefault = String(38700 + ((process.getuid?.() ?? 77) % 100));
       expect(defaults.AGENT_MEM_WORKER_PORT).toBe(expectedDefault); 
       expect(result.AGENT_MEM_WORKER_PORT).toBe('33333'); 
     });

@@ -39,7 +39,7 @@ function mockSettingsDefaults(): Record<string, string> {
     AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: mockFolderClaudeMdEnabled,
     AGENT_MEM_QUEUE_ENGINE: 'sqlite',
     AGENT_MEM_WELCOME_HINT_ENABLED: 'true',
-    AGENT_MEM_WORKER_PORT: '37777',
+    AGENT_MEM_WORKER_PORT: '38777',
     ...extraMockSettings,
   };
 }
@@ -79,7 +79,7 @@ mock.module('../../../src/services/integrations/GrokBotIndexWriter.js', () => ({
 }));
 
 mock.module('../../../src/shared/worker-utils.js', () => ({
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
 }));
 
 mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({

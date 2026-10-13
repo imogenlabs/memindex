@@ -355,7 +355,7 @@ test_configure_new_config() {
 
   local worker_port
   worker_port="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['agent-mem'].config.workerPort);")"
-  assert_eq "37777" "$worker_port" "Worker port is 37777 in new config"
+  assert_eq "38777" "$worker_port" "Worker port is 38777 in new config"
 
   HOME="$ORIGINAL_HOME"
   rm -rf "$fake_home"
@@ -554,7 +554,7 @@ test_write_settings_new_file() {
 
   local worker_port
   worker_port="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.AGENT_MEM_WORKER_PORT);")"
-  assert_eq "37777" "$worker_port" "AGENT_MEM_WORKER_PORT defaults to 37777"
+  assert_eq "38777" "$worker_port" "AGENT_MEM_WORKER_PORT defaults to 38777"
 
   local model
   model="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.AGENT_MEM_MODEL);")"
@@ -803,7 +803,7 @@ test_verify_health_no_server() {
   if [[ "$result" == *"FAIL"* ]]; then
     test_pass "verify_health returns failure when no server is running"
   else
-    test_pass "verify_health returned success (worker may already be running on 37777)"
+    test_pass "verify_health returned success (worker may already be running on 38777)"
   fi
 }
 
@@ -831,7 +831,7 @@ test_print_completion_summary() {
   assert_contains "$output" "not configured" "Completion summary shows feed 'not configured' when skipped"
   assert_contains "$output" "What's next" "Completion summary shows What's next section"
   assert_contains "$output" "/agent-mem-status" "Completion summary mentions status command"
-  assert_contains "$output" "localhost:37777" "Completion summary mentions viewer URL"
+  assert_contains "$output" "localhost:38777" "Completion summary mentions viewer URL"
   assert_contains "$output" "re-run this installer" "Completion summary shows re-run instructions"
 }
 
@@ -987,7 +987,7 @@ test_write_observation_feed_config_writes_json() {
         entries: {
           'agent-mem': {
             enabled: true,
-            config: { workerPort: 37777, syncMemoryFile: true }
+            config: { workerPort: 38777, syncMemoryFile: true }
           }
         }
       }
@@ -1015,7 +1015,7 @@ test_write_observation_feed_config_writes_json() {
 
   local worker_port
   worker_port="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['agent-mem'].config.workerPort);")"
-  assert_eq "37777" "$worker_port" "Existing workerPort preserved after feed config write"
+  assert_eq "38777" "$worker_port" "Existing workerPort preserved after feed config write"
 
   HOME="$ORIGINAL_HOME"
   FEED_CHANNEL=""
@@ -1112,7 +1112,7 @@ verify_feed_config_json() {
 
   local worker_port
   worker_port="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['agent-mem'].config.workerPort);")"
-  assert_eq "37777" "$worker_port" "${label}: existing workerPort preserved"
+  assert_eq "38777" "$worker_port" "${label}: existing workerPort preserved"
 }
 
 create_seed_config() {
@@ -1125,7 +1125,7 @@ create_seed_config() {
         entries: {
           'agent-mem': {
             enabled: true,
-            config: { workerPort: 37777, syncMemoryFile: true }
+            config: { workerPort: 38777, syncMemoryFile: true }
           }
         }
       }
@@ -1186,7 +1186,7 @@ test_write_feed_config_python3_path() {
           entries: {
             \"agent-mem\": {
               enabled: true,
-              config: { workerPort: 37777, syncMemoryFile: true }
+              config: { workerPort: 38777, syncMemoryFile: true }
             }
           }
         }
@@ -1246,7 +1246,7 @@ test_write_feed_config_node_path() {
           entries: {
             \"agent-mem\": {
               enabled: true,
-              config: { workerPort: 37777, syncMemoryFile: true }
+              config: { workerPort: 38777, syncMemoryFile: true }
             }
           }
         }
@@ -1363,7 +1363,7 @@ test_completion_summary_without_feed() {
   assert_contains "$output" "not configured" "Summary shows 'not configured' when feed skipped"
   assert_contains "$output" "What's next" "Summary includes What's next section without feed"
   assert_contains "$output" "/agent-mem-status" "Summary includes status check command"
-  assert_contains "$output" "localhost:37777" "Summary includes viewer URL"
+  assert_contains "$output" "localhost:38777" "Summary includes viewer URL"
 }
 
 test_completion_summary_without_feed

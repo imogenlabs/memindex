@@ -56,7 +56,7 @@ mock.module('../../../src/shared/worker-utils.js', () => ({
     calls.push(args);
     return 'context from worker';
   },
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
   isWorkerFallback: () => workerUnreachable,
   consumeWorkerOutageNotice: async (sessionId: string | undefined) => {
     outageNoticeRequests.push(sessionId);

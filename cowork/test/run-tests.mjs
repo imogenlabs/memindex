@@ -259,7 +259,7 @@ check('no stdout', out.trim() === '');
 received = [];
 mkdirSync(join(unpairedHome, '.agent-mem'), { recursive: true });
 writeFileSync(join(unpairedHome, '.agent-mem/settings.json'), JSON.stringify({
-  AGENT_MEM_CLOUD_SYNC_TOKEN: 'cm_test_fallback', AGENT_MEM_CLOUD_SYNC_USER_ID: 'u-1', AGENT_MEM_WORKER_PORT: '37777',
+  AGENT_MEM_CLOUD_SYNC_TOKEN: 'cm_test_fallback', AGENT_MEM_CLOUD_SYNC_USER_ID: 'u-1', AGENT_MEM_WORKER_PORT: '38777',
 }));
 await new Promise((resolve) => {
   const child = execFile(process.execPath, [join(blankPlugin, 'scripts/cmem-hook.mjs'), 'observation'], {

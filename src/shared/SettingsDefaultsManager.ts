@@ -398,14 +398,14 @@ export class SettingsDefaultsManager {
     AGENT_MEM_MODEL: 'claude-haiku-4-5-20251001',
     AGENT_MEM_CONTEXT_OBSERVATIONS: '50',
     AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES: 'false',
-    AGENT_MEM_WORKER_PORT: String(37700 + ((process.getuid?.() ?? 77) % 100)),
+    AGENT_MEM_WORKER_PORT: String(38700 + ((process.getuid?.() ?? 77) % 100)),
     AGENT_MEM_WORKER_HOST: '127.0.0.1',
     AGENT_MEM_ALLOWED_ORIGINS: '',  // Comma-separated browser origins allowed to call the worker
                                      // cross-origin besides http://localhost:* / http://127.0.0.1:*.
                                      // Their host names also pass the DNS-rebinding Host check.
     AGENT_MEM_PUBLIC_URL: '',  // Browser-reachable base for the live-view URL when the
                                 // worker runs behind a port-forward (e.g.
-                                // https://37700.host.<user>.<domain>). Empty => localhost.
+                                // https://38700.host.<user>.<domain>). Empty => localhost.
     AGENT_MEM_API_TIMEOUT_MS: String(getTimeout(HOOK_TIMEOUTS.API_REQUEST)),
     AGENT_MEM_SESSION_INIT_TIMEOUT_MS: String(defaultSessionInitRequestTimeoutMs()),  // 10s; 7s on Windows, whose hook start-up the budget never sees
     // Worker idle exit (opt-in; minimum 60): after this many seconds with no
@@ -610,16 +610,16 @@ export class SettingsDefaultsManager {
     AGENT_MEM_REDIS_HOST: '127.0.0.1',
     AGENT_MEM_REDIS_PORT: '6379',
     AGENT_MEM_REDIS_MODE: 'external',
-    AGENT_MEM_QUEUE_REDIS_PREFIX: `agent_mem_${process.env.AGENT_MEM_WORKER_PORT ?? String(37700 + ((process.getuid?.() ?? 77) % 100))}`,
+    AGENT_MEM_QUEUE_REDIS_PREFIX: `agent_mem_${process.env.AGENT_MEM_WORKER_PORT ?? String(38700 + ((process.getuid?.() ?? 77) % 100))}`,
     AGENT_MEM_AUTH_MODE: 'api-key',
     AGENT_MEM_RUNTIME: 'worker',
     // Phase 1a (cmem-sdk rename): canonical server settings keys. Hooks read
     // these first; the legacy `*_BETA_*` defaults below remain so existing
     // settings.json files still resolve correctly.
-    AGENT_MEM_SERVER_URL: `http://127.0.0.1:${process.env.AGENT_MEM_SERVER_PORT ?? String(37877 + ((process.getuid?.() ?? 77) % 100))}`,  // Default server runtime URL — UID-derived for multi-account isolation
+    AGENT_MEM_SERVER_URL: `http://127.0.0.1:${process.env.AGENT_MEM_SERVER_PORT ?? String(38877 + ((process.getuid?.() ?? 77) % 100))}`,  // Default server runtime URL — UID-derived for multi-account isolation
     AGENT_MEM_SERVER_API_KEY: '',                          // Local hook API key, populated by installer when runtime=server
     AGENT_MEM_SERVER_PROJECT_ID: '',                       // Default Postgres project_id used by hooks when runtime=server
-    AGENT_MEM_SERVER_BETA_URL: `http://127.0.0.1:${process.env.AGENT_MEM_SERVER_PORT ?? String(37877 + ((process.getuid?.() ?? 77) % 100))}`,  // Legacy server-beta runtime URL — UID-derived for multi-account isolation
+    AGENT_MEM_SERVER_BETA_URL: `http://127.0.0.1:${process.env.AGENT_MEM_SERVER_PORT ?? String(38877 + ((process.getuid?.() ?? 77) % 100))}`,  // Legacy server-beta runtime URL — UID-derived for multi-account isolation
     AGENT_MEM_SERVER_BETA_API_KEY: '',                     // Legacy local hook API key (read as fallback when AGENT_MEM_SERVER_API_KEY unset)
     AGENT_MEM_SERVER_BETA_PROJECT_ID: '',                  // Legacy Postgres project_id (read as fallback when AGENT_MEM_SERVER_PROJECT_ID unset)
     AGENT_MEM_DEDUP_ENABLED: 'false',                      // #3038 — opt-in; Tier-0 exact auto-merge + Tier-1 review-only candidates

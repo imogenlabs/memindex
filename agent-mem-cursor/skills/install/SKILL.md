@@ -19,7 +19,7 @@ Starts the local worker. Hooks already ship with this plugin. MCP `agent-mem-loc
 Observer:
 
 - Remote inference (typical): leave provider as openrouter / cmem.ai (`AGENT_MEM_OPENROUTER_BASE_URL=https://cmem.ai/api/inference/v1`)
-- Local host-login: `--provider host` (loopback shim; never bind the worker port — on macOS the worker is often 37777, so the shim uses 37778)
+- Local host-login: `--provider host` (loopback shim; never bind the worker port — on macOS the worker is often 38777, so the shim uses 38778)
 
 ## Remote worker
 

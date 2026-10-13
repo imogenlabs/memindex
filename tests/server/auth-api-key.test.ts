@@ -128,7 +128,7 @@ describe('server API key auth', () => {
     const req: any = {
       ip: '127.0.0.1',
       socket: {},
-      header: (name: string) => name.toLowerCase() === 'host' ? '127.0.0.1:37777' : undefined,
+      header: (name: string) => name.toLowerCase() === 'host' ? '127.0.0.1:38777' : undefined,
     };
     const res: any = {
       status: () => res,
@@ -149,7 +149,7 @@ describe('server API key auth', () => {
     const req: any = {
       ip: '127.0.0.1',
       socket: { remoteAddress: '127.0.0.1' },
-      header: (name: string) => name.toLowerCase() === 'host' ? 'localhost:37777' : undefined,
+      header: (name: string) => name.toLowerCase() === 'host' ? 'localhost:38777' : undefined,
     };
     const res: any = {
       statusCode: 200,
@@ -204,7 +204,7 @@ describe('server API key auth', () => {
     const req: any = {
       ip: '::1',
       socket: { remoteAddress: '::1' },
-      header: (name: string) => name.toLowerCase() === 'host' ? '[::1]:37777' : undefined,
+      header: (name: string) => name.toLowerCase() === 'host' ? '[::1]:38777' : undefined,
     };
     const res: any = {
       status: () => res,
@@ -228,7 +228,7 @@ describe('server API key auth', () => {
       const req: any = {
         ip: '127.0.0.1',
         socket: { remoteAddress: '127.0.0.1' },
-        header: (name: string) => name.toLowerCase() === 'host' ? 'localhost:37777' : undefined,
+        header: (name: string) => name.toLowerCase() === 'host' ? 'localhost:38777' : undefined,
       };
       const res: any = {
         statusCode: 200,

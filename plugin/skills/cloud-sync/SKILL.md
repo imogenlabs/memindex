@@ -25,7 +25,7 @@ this conversation.
 Resolve the worker port and query the always-registered status route:
 
 ```bash
-PORT="${AGENT_MEM_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(37700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.agent-mem','settings.json'),'utf-8'));process.stdout.write(String(s.AGENT_MEM_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
+PORT="${AGENT_MEM_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(38700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.agent-mem','settings.json'),'utf-8'));process.stdout.write(String(s.AGENT_MEM_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
 curl -s "http://127.0.0.1:${PORT}/api/sync/status"
 ```
 

@@ -48,7 +48,7 @@ This integration connects agent-mem's persistent memory system to Cursor's hook 
        ▼
 ┌─────────────────────────────────────┐
 │   Agent Mem Worker Service         │
-│   (Port 37777)                      │
+│   (Port 38777)                      │
 │  ┌────────────────────────────────┐ │
 │  │ /api/sessions/init            │ │
 │  │ /api/sessions/observations    │ │
@@ -169,7 +169,7 @@ session-summary.sh
 
 ### Worker Settings
 Located in `~/.agent-mem/settings.json`:
-- `AGENT_MEM_WORKER_PORT` (default: 37777)
+- `AGENT_MEM_WORKER_PORT` (default: 38777)
 - `AGENT_MEM_WORKER_HOST` (default: 127.0.0.1)
 
 ### Hook Settings
@@ -234,7 +234,7 @@ Located in `hooks.json`:
 
 3. **Test context retrieval**:
    ```bash
-   curl "http://127.0.0.1:37777/api/context/inject?project=test"
+   curl "http://127.0.0.1:38777/api/context/inject?project=test"
    ```
 
 ### Integration Testing
@@ -242,7 +242,7 @@ Located in `hooks.json`:
 1. Enable hooks in Cursor
 2. Submit a prompt
 3. Execute some tools
-4. Check web viewer: `http://localhost:37777`
+4. Check web viewer: `http://localhost:38777`
 5. Verify observations appear in database
 
 ## Troubleshooting

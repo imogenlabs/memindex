@@ -26,32 +26,32 @@ const SAMPLE_NETSTAT = [
   '',
   '  Proto  Local Address          Foreign Address        State           PID',
   '  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1100',
-  '  TCP    127.0.0.1:37777        0.0.0.0:0              LISTENING       57824',
-  '  TCP    127.0.0.1:37777        127.0.0.1:54321        ESTABLISHED     9999',
-  '  TCP    127.0.0.1:37778        0.0.0.0:0              LISTENING       22040',
-  '  TCP    [::1]:37777            [::]:0                 LISTENING       57824',
+  '  TCP    127.0.0.1:38777        0.0.0.0:0              LISTENING       57824',
+  '  TCP    127.0.0.1:38777        127.0.0.1:54321        ESTABLISHED     9999',
+  '  TCP    127.0.0.1:38778        0.0.0.0:0              LISTENING       22040',
+  '  TCP    [::1]:38777            [::]:0                 LISTENING       57824',
   '  TCP    [::]:37001             [::]:0                 LISTENING       4',
-  '  UDP    0.0.0.0:37777          *:*                                    57824',
+  '  UDP    0.0.0.0:38777          *:*                                    57824',
 ].join('\r\n');
 
 describe('parseNetstatListeningPids', () => {
   it('extracts every LISTENING owner for the exact port', () => {
-    const owners = parseNetstatListeningPids(SAMPLE_NETSTAT, 37777);
+    const owners = parseNetstatListeningPids(SAMPLE_NETSTAT, 38777);
     // IPv4 + IPv6 listeners dedupe to one owner PID.
     expect(owners).toEqual([57824]);
   });
 
   it('ignores other ports, non-LISTENING states and UDP rows', () => {
-    const owners = parseNetstatListeningPids(SAMPLE_NETSTAT, 37777);
+    const owners = parseNetstatListeningPids(SAMPLE_NETSTAT, 38777);
     expect(owners).not.toContain(1100); // different port
-    expect(owners).not.toContain(22040); // 37778
+    expect(owners).not.toContain(22040); // 38778
     expect(owners).not.toContain(9999); // ESTABLISHED, not a listener
     expect(owners).not.toContain(4); // 37001
   });
 
   it('returns an empty list when nothing listens on the port', () => {
     expect(parseNetstatListeningPids(SAMPLE_NETSTAT, 39999)).toEqual([]);
-    expect(parseNetstatListeningPids('', 37777)).toEqual([]);
+    expect(parseNetstatListeningPids('', 38777)).toEqual([]);
   });
 });
 
@@ -181,7 +181,7 @@ function ghostDeps(overrides: {
 
 describe('reclaimGhostListeningPort decision branches', () => {
   it('resolves to not-supported off Windows (never touches a process)', async () => {
-    const result = await reclaimGhostListeningPort(37777, {
+    const result = await reclaimGhostListeningPort(38777, {
       isWin32: () => false,
       readOwnedWorker: () => null,
       listOwners: async () => {
@@ -193,20 +193,20 @@ describe('reclaimGhostListeningPort decision branches', () => {
 
   it('reports netstat-unreadable when the owner list cannot be read', async () => {
     const { deps: testDeps } = ghostDeps({ owners: null });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result.reclaimed).toBe(false);
     expect((result as { reason: string }).reason).toBe('netstat-unreadable');
   });
 
   it('reports no-listener when nothing is bound to the port', async () => {
     const { deps: testDeps } = ghostDeps({ owners: [] });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'no-listener', killedPids: [] });
   });
 
   it('reports table-unreadable when the process table cannot be enumerated', async () => {
     const { deps: testDeps } = ghostDeps({ owners: [DEAD_OWNER], table: null });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect((result as { reason: string }).reason).toBe('table-unreadable');
   });
 
@@ -214,7 +214,7 @@ describe('reclaimGhostListeningPort decision branches', () => {
     // readOwnedWorker returns null (ghostDeps default), so a live owner our PID
     // file does not claim keeps the owner-alive refusal.
     const { deps: testDeps, killed } = ghostDeps({ owners: [LIVE_OWNER] });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'owner-alive', killedPids: [] });
     expect(killed).toEqual([]);
   });
@@ -234,7 +234,7 @@ describe('reclaimGhostListeningPort decision branches', () => {
         { pid: 4001, ppid: 1, name: 'explorer.exe' },
       ],
     });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result.reclaimed).toBe(true);
     expect((result as { killedPids: number[] }).killedPids).toEqual([3004, 3003, 3002, 3001]);
     expect(killed.map(entry => entry.pid)).toEqual([3004, 3003, 3002, 3001]);
@@ -254,7 +254,7 @@ describe('reclaimGhostListeningPort decision branches', () => {
         { pid: 5002, ppid: 5001, name: 'node.exe', token: 't-node' },
       ],
     });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'no-chroma-descendants', killedPids: [] });
     expect(killed).toEqual([]);
   });
@@ -282,7 +282,7 @@ describe('reclaimGhostListeningPort decision branches', () => {
       ],
       dataDir: 'C:/Users/test/.agent-mem',
     });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result.reclaimed).toBe(true);
     // 6201 (uvx) is reachable by the walk; 6301/6302 (chroma-mcp/python)
     // only by the data-dir scan — all three are legitimate targets.
@@ -299,7 +299,7 @@ describe('reclaimGhostListeningPort decision branches', () => {
       ],
       dataDir: null,
     });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result.reclaimed).toBe(false);
     expect(killed).toEqual([]);
   });
@@ -313,7 +313,7 @@ describe('reclaimGhostListeningPort decision branches', () => {
       ],
       killFails: true,
     });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result.reclaimed).toBe(false);
     expect((result as { reason: string }).reason).toBe('kill-failed');
     expect(killed).toEqual([]); // failed on the first target (deepest leaf)
@@ -325,7 +325,7 @@ describe('reclaimGhostListeningPort decision branches', () => {
       table: [{ pid: 3001, ppid: DEAD_OWNER, name: 'uvx.exe', token: 't-uvx' }],
       afterOwners: [42], // something else still owns the port after the kill
     });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result.reclaimed).toBe(false);
     expect((result as { reason: string }).reason).toBe('still-bound');
     expect(killed.map(entry => entry.pid)).toEqual([3001]);
@@ -339,7 +339,7 @@ describe('reclaimGhostListeningPort decision branches', () => {
         { pid: 3101, ppid: DEAD_OWNER_2, name: 'python.exe', token: 't-b' },
       ],
     });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result.reclaimed).toBe(true);
     expect(killed.map(entry => entry.pid).sort((a, b) => a - b)).toEqual([3001, 3101]);
   });
@@ -388,7 +388,7 @@ function wedgedDeps(overrides: WedgedOverrides = {}): {
     deps: {
       isWin32: () => overrides.isWin32 ?? false,
       readOwnedWorker: () => (overrides.owned === undefined
-        ? { pid: WEDGED_WORKER_PID, port: 37777, startedAt, startToken: WEDGED_WORKER_TOKEN }
+        ? { pid: WEDGED_WORKER_PID, port: 38777, startedAt, startToken: WEDGED_WORKER_TOKEN }
         : overrides.owned),
       now: () => NOW_MS,
       sleep: async (ms: number) => { sleeps.push(ms); },
@@ -424,7 +424,7 @@ function wedgedDeps(overrides: WedgedOverrides = {}): {
 describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
   it('reclaims a wedged worker we own on POSIX: graceful tree-kill pinned to the recorded start token', async () => {
     const { deps: testDeps, killed, healthProbes, sleeps } = wedgedDeps({ isWin32: false });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: true, killedPids: [WEDGED_WORKER_PID] });
     expect(killed).toEqual([
       { pid: WEDGED_WORKER_PID, signalMode: 'graceful', expectedStartToken: WEDGED_WORKER_TOKEN },
@@ -436,14 +436,14 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
 
   it('reclaims a wedged worker we own on Windows too', async () => {
     const { deps: testDeps, killed } = wedgedDeps({ isWin32: true });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result.reclaimed).toBe(true);
     expect(killed.map(k => k.pid)).toEqual([WEDGED_WORKER_PID]);
   });
 
   it('never kills a young worker (boot / migration grace) and does not even probe it', async () => {
     const { deps: testDeps, killed, healthProbes } = wedgedDeps({ ageSeconds: 30 });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'owner-booting', killedPids: [] });
     expect(killed).toEqual([]);
     expect(healthProbes()).toBe(0);
@@ -451,16 +451,16 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
 
   it('never kills when the PID file has no parseable startedAt', async () => {
     const { deps: testDeps, killed } = wedgedDeps({
-      owned: { pid: WEDGED_WORKER_PID, port: 37777, startedAt: 'not-a-date', startToken: WEDGED_WORKER_TOKEN },
+      owned: { pid: WEDGED_WORKER_PID, port: 38777, startedAt: 'not-a-date', startToken: WEDGED_WORKER_TOKEN },
     });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect((result as { reason: string }).reason).toBe('owner-booting');
     expect(killed).toEqual([]);
   });
 
   it('stands down when the worker answers the second health re-probe', async () => {
     const { deps: testDeps, killed } = wedgedDeps({ healthAnswers: [false, true] });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'owner-responding', killedPids: [] });
     expect(killed).toEqual([]);
   });
@@ -469,23 +469,23 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
     const { deps: testDeps, killed } = wedgedDeps({
       identity: { startToken: 'Thu Oct  1 09:00:00 2026', cmdline: 'bun worker-service.cjs --daemon' },
     });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'owner-identity-mismatch', killedPids: [] });
     expect(killed).toEqual([]);
   });
 
   it('never kills a process whose command line is not a agent-mem worker', async () => {
     const { deps: testDeps, killed } = wedgedDeps({
-      identity: { startToken: WEDGED_WORKER_TOKEN, cmdline: '/usr/bin/python3 -m http.server 37777' },
+      identity: { startToken: WEDGED_WORKER_TOKEN, cmdline: '/usr/bin/python3 -m http.server 38777' },
     });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect((result as { reason: string }).reason).toBe('owner-identity-mismatch');
     expect(killed).toEqual([]);
   });
 
   it('never kills when the identity read came back empty (PID reissued mid-read)', async () => {
     const { deps: testDeps, killed } = wedgedDeps({ identity: { startToken: null, cmdline: null } });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect((result as { reason: string }).reason).toBe('owner-identity-mismatch');
     expect(killed).toEqual([]);
   });
@@ -494,7 +494,7 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
     // The wedged path defers to the ghost-listener logic, which on POSIX has
     // nothing to reclaim — the live foreign owner is never signalled.
     const { deps: testDeps, killed } = wedgedDeps({ isWin32: false, listenersBefore: [4242] });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'not-supported', killedPids: [] });
     expect(killed).toEqual([]);
   });
@@ -505,27 +505,27 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
     // live foreign pid) and needs the process table.
     testDeps.listOwners = async () => [process.pid];
     testDeps.readTable = async () => [];
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'owner-alive', killedPids: [] });
     expect(killed).toEqual([]);
   });
 
   it('refuses to kill when the port owner cannot be read (lsof / netstat unavailable)', async () => {
     const { deps: testDeps, killed } = wedgedDeps({ listenersBefore: null });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'netstat-unreadable', killedPids: [] });
     expect(killed).toEqual([]);
   });
 
   it('reports kill-failed when the wedged worker cannot be killed', async () => {
     const { deps: testDeps } = wedgedDeps({ killFails: true });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'kill-failed', killedPids: [] });
   });
 
   it('reports still-bound when the port survives the kill', async () => {
     const { deps: testDeps } = wedgedDeps({ listenersAfter: [WEDGED_WORKER_PID] });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'still-bound', killedPids: [WEDGED_WORKER_PID] });
   });
 
@@ -536,7 +536,7 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
       isWin32: false,
       owned: { pid: WEDGED_WORKER_PID, port: 40000, startedAt: '2026-09-30T00:00:00.000Z' },
     });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect((result as { reason: string }).reason).toBe('not-supported');
     expect(killed).toEqual([]);
     expect(healthProbes()).toBe(0);
@@ -544,7 +544,7 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
 
   it('does not apply when no worker PID file is ours (falls through)', async () => {
     const { deps: testDeps, killed } = wedgedDeps({ isWin32: false, owned: null });
-    const result = await reclaimGhostListeningPort(37777, testDeps);
+    const result = await reclaimGhostListeningPort(38777, testDeps);
     expect((result as { reason: string }).reason).toBe('not-supported');
     expect(killed).toEqual([]);
   });
@@ -553,7 +553,7 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
 describe('reclaimGhostListeningPort under a hook deadline (UserPromptSubmit, 15 s host cap)', () => {
   it('declines before probing or killing when the budget left cannot cover a reclaim', async () => {
     const { deps: testDeps, killed, healthProbes } = wedgedDeps({ isWin32: false });
-    const result = await reclaimGhostListeningPort(37777, { ...testDeps, deadlineAt: NOW_MS + 3_000 });
+    const result = await reclaimGhostListeningPort(38777, { ...testDeps, deadlineAt: NOW_MS + 3_000 });
     expect(result).toEqual({ reclaimed: false, reason: 'out-of-budget', killedPids: [] });
     expect(healthProbes()).toBe(0);
     expect(killed).toEqual([]);
@@ -561,7 +561,7 @@ describe('reclaimGhostListeningPort under a hook deadline (UserPromptSubmit, 15 
 
   it('declines the Windows ghost path before reading netstat when the budget is short', async () => {
     const { deps: testDeps, killed } = ghostDeps({ table: [] });
-    const result = await reclaimGhostListeningPort(37777, {
+    const result = await reclaimGhostListeningPort(38777, {
       ...testDeps,
       now: () => NOW_MS,
       deadlineAt: NOW_MS + 2_000,
@@ -576,7 +576,7 @@ describe('reclaimGhostListeningPort under a hook deadline (UserPromptSubmit, 15 
   it('cuts every process read to what is left of the budget', async () => {
     const { deps: testDeps } = wedgedDeps({ isWin32: false });
     const caps: Array<number | undefined> = [];
-    const result = await reclaimGhostListeningPort(37777, {
+    const result = await reclaimGhostListeningPort(38777, {
       ...testDeps,
       deadlineAt: NOW_MS + 20_000,
       listOwners: async (port, capMs) => {
@@ -597,7 +597,7 @@ describe('reclaimGhostListeningPort under a hook deadline (UserPromptSubmit, 15 
     let nowCalls = 0;
     // The budget check and the age read see the start; by the kill, 4 s are left.
     const now = () => (++nowCalls <= 2 ? NOW_MS : NOW_MS + 16_000);
-    const result = await reclaimGhostListeningPort(37777, { ...testDeps, now, deadlineAt: NOW_MS + 20_000 });
+    const result = await reclaimGhostListeningPort(38777, { ...testDeps, now, deadlineAt: NOW_MS + 20_000 });
     expect(result).toEqual({ reclaimed: false, reason: 'out-of-budget', killedPids: [] });
     expect(killed).toEqual([]);
   });
@@ -616,7 +616,7 @@ describe('reclaimGhostListeningPort under a hook deadline (UserPromptSubmit, 15 
     });
     let clock = NOW_MS;
     const killed: number[] = [];
-    const result = await reclaimGhostListeningPort(37777, {
+    const result = await reclaimGhostListeningPort(38777, {
       ...testDeps,
       now: () => clock,
       // Enough to start (9.5 s), and for one kill; after it 5 s are left, under the 5.5 s a kill needs.
@@ -632,7 +632,7 @@ describe('reclaimGhostListeningPort under a hook deadline (UserPromptSubmit, 15 
 
   it('keeps the unbounded reclaim for callers without a deadline', async () => {
     const { deps: testDeps, killed } = wedgedDeps({ isWin32: false });
-    const result = await reclaimGhostListeningPort(37777, { ...testDeps, deadlineAt: null });
+    const result = await reclaimGhostListeningPort(38777, { ...testDeps, deadlineAt: null });
     expect(result.reclaimed).toBe(true);
     expect(killed.map((kill) => kill.pid)).toEqual([WEDGED_WORKER_PID]);
   });

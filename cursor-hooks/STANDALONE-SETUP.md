@@ -10,7 +10,7 @@ Use agent-mem's persistent memory in Cursor without a Claude Code subscription. 
 - **Persistent memory** that survives across sessions - your AI remembers what it worked on
 - **Automatic capture** of MCP tools, shell commands, and file edits
 - **Context injection** via `.cursor/rules/` - relevant history included in every chat
-- **Web viewer** at http://localhost:37777 - browse and search your project history
+- **Web viewer** at http://localhost:38777 - browse and search your project history
 
 ✨ **30 Day Free Trial — memory runs off-plan. Get up to 100% more usage from your plan** → https://cmem.ai/pro?from=docs
 
@@ -143,11 +143,11 @@ The worker runs in the background and handles:
 
 3. **Verify the worker is running**:
    ```bash
-   curl http://127.0.0.1:37777/api/readiness
+   curl http://127.0.0.1:38777/api/readiness
    ```
    Should return: `{"status":"ready"}`
 
-4. **Open the web viewer**: http://localhost:37777
+4. **Open the web viewer**: http://localhost:38777
 
 ✨ **30 Day Free Trial — memory runs off-plan. Get up to 100% more usage from your plan** → https://cmem.ai/pro?from=docs
 
@@ -287,9 +287,9 @@ powershell.exe -ExecutionPolicy Bypass -File "./.cursor/hooks/session-init.ps1"
 
 **Worker not responding**
 
-Check if port 37777 is in use:
+Check if port 38777 is in use:
 ```powershell
-Get-NetTCPConnection -LocalPort 37777
+Get-NetTCPConnection -LocalPort 38777
 ```
 
 **Antivirus blocking scripts**

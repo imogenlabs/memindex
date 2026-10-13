@@ -60,14 +60,14 @@ curl -fsSL https://bun.sh/install | bash
 
 ### Step 2: Get the Worker Running
 
-The agent-mem worker is an HTTP service on port 37777. It stores observations, generates summaries, and serves the context timeline. The plugin talks to it over HTTP — it doesn't matter where the worker is running, just that it's reachable on localhost:37777.
+The agent-mem worker is an HTTP service on port 38777. It stores observations, generates summaries, and serves the context timeline. The plugin talks to it over HTTP — it doesn't matter where the worker is running, just that it's reachable on localhost:38777.
 
 #### Check if it's already running
 
 If this machine also runs Claude Code with agent-mem installed, the worker may already be running:
 
 ```bash
-curl http://localhost:37777/api/health
+curl http://localhost:38777/api/health
 ```
 
 **Got `{"status":"ok"}`?** The worker is already running. Skip to Step 3.
@@ -85,7 +85,7 @@ npm run worker:restart
 
 Verify:
 ```bash
-curl http://localhost:37777/api/health
+curl http://localhost:38777/api/health
 ```
 
 **Got `{"status":"ok"}`?** You're set. Skip to Step 3.
@@ -103,7 +103,7 @@ npm run worker:start
 
 Verify:
 ```bash
-curl http://localhost:37777/api/health
+curl http://localhost:38777/api/health
 ```
 
 **Got `{"status":"ok"}`?** You're set. Move to Step 3.
@@ -111,7 +111,7 @@ curl http://localhost:37777/api/health
 **Still not working?** Debug steps:
 - Check that bun is installed: `bun --version`
 - Check the worker status: `npm run worker:status`
-- Check if something else is using port 37777: `lsof -i :37777`
+- Check if something else is using port 38777: `lsof -i :38777`
 - Check logs: `npm run worker:logs` (if available)
 - Try running it directly to see errors: `bun plugin/scripts/worker-service.cjs start`
 
@@ -127,7 +127,7 @@ Add the `agent-mem` plugin to your OpenClaw gateway configuration:
       "config": {
         "project": "my-project",
         "syncMemoryFile": true,
-        "workerPort": 37777
+        "workerPort": 38777
       }
     }
   }
@@ -142,7 +142,7 @@ Add the `agent-mem` plugin to your OpenClaw gateway configuration:
 
 - **`syncMemoryFileExclude`** (string[], default: `[]`) — Agent IDs excluded from automatic context injection. Useful for agents that curate their own memory. Observations are still recorded for excluded agents.
 
-- **`workerPort`** (number, default: `37777`) — The port where the agent-mem worker service is listening. Only change this if you configured the worker to use a different port.
+- **`workerPort`** (number, default: `38777`) — The port where the agent-mem worker service is listening. Only change this if you configured the worker to use a different port.
 
 ---
 
@@ -151,7 +151,7 @@ Add the `agent-mem` plugin to your OpenClaw gateway configuration:
 Restart your OpenClaw gateway so it picks up the new plugin configuration. After restart, check the gateway logs for:
 
 ```
-[agent-mem] OpenClaw plugin loaded — v1.0.0 (worker: 127.0.0.1:37777)
+[agent-mem] OpenClaw plugin loaded — v1.0.0 (worker: 127.0.0.1:38777)
 ```
 
 If you see this, the plugin is loaded. You can also verify by running `/agent_mem_status` in any OpenClaw chat:
@@ -159,7 +159,7 @@ If you see this, the plugin is loaded. You can also verify by running `/agent_me
 ```
 Agent Mem Worker Status
 Status: ok
-Port: 37777
+Port: 38777
 Active sessions: 0
 Observation feed: disconnected
 ```
@@ -177,9 +177,9 @@ Have an agent do some work. The plugin automatically records observations throug
 
 All of this happens automatically. No additional configuration needed.
 
-To verify it's working, check the worker's viewer UI at http://localhost:37777 to see observations appearing after the agent runs.
+To verify it's working, check the worker's viewer UI at http://localhost:38777 to see observations appearing after the agent runs.
 
-You can also check the worker's viewer UI at http://localhost:37777 to see observations appearing in real time.
+You can also check the worker's viewer UI at http://localhost:38777 to see observations appearing in real time.
 
 ## Step 6: Set Up the Observation Feed (Streaming to a Channel)
 
@@ -305,7 +305,7 @@ Your complete plugin config should now look like this (using Telegram as an exam
       "config": {
         "project": "my-project",
         "syncMemoryFile": true,
-        "workerPort": 37777,
+        "workerPort": 38777,
         "observationFeed": {
           "enabled": true,
           "channel": "telegram",
@@ -323,7 +323,7 @@ Restart the gateway. Check the logs for these three lines in order:
 
 ```
 [agent-mem] Observation feed starting — channel: telegram, target: 123456789
-[agent-mem] Connecting to SSE stream at http://localhost:37777/stream
+[agent-mem] Connecting to SSE stream at http://localhost:38777/stream
 [agent-mem] Connected to SSE stream
 ```
 
@@ -355,7 +355,7 @@ Output:
 ```
 Agent Mem Worker Status
 Status: ok
-Port: 37777
+Port: 38777
 Active sessions: 2
 Observation feed: connected
 ```
@@ -382,7 +382,7 @@ OpenClaw Gateway
   └── gateway_start ────────→ Reset session tracking + context cache
                     │
                     ▼
-         Agent Mem Worker (localhost:37777)
+         Agent Mem Worker (localhost:38777)
            ├── POST /api/sessions/init
            ├── POST /api/sessions/observations
            ├── POST /api/sessions/summarize
@@ -417,17 +417,17 @@ A background service connects to the worker's SSE stream and forwards `new_obser
 
 | Problem | What to check |
 |---------|---------------|
-| Worker health check fails | Is bun installed? (`bun --version`). Is something else on port 37777? (`lsof -i :37777`). Try running directly: `bun plugin/scripts/worker-service.cjs start` |
+| Worker health check fails | Is bun installed? (`bun --version`). Is something else on port 38777? (`lsof -i :38777`). Try running directly: `bun plugin/scripts/worker-service.cjs start` |
 | Worker started from Claude Code install but not responding | Check `cd ~/.claude/plugins/marketplaces/agent-mem && npm run worker:status`. May need `npm run worker:restart`. |
 | Worker started from cloned repo but not responding | Check `cd /path/to/agent-mem && npm run worker:status`. Make sure you ran `npm install && npm run build` first. |
 | No context in agent system prompt | Check that `syncMemoryFile` is not set to `false`. Check that the agent's ID is not in `syncMemoryFileExclude`. Verify the worker is running and has observations. |
-| Observations not being recorded | Check gateway logs for `[agent-mem]` messages. The worker must be running and reachable on localhost:37777. |
+| Observations not being recorded | Check gateway logs for `[agent-mem]` messages. The worker must be running and reachable on localhost:38777. |
 | Feed shows `disconnected` | Worker's `/stream` endpoint not reachable. Check `workerPort` matches the actual worker port. |
 | Feed shows `reconnecting` | Connection dropped. The plugin auto-reconnects — wait up to 30 seconds. |
 | `Unknown channel type` in logs | The channel plugin (e.g., telegram) isn't loaded on your gateway. Make sure the channel is configured and running. |
 | `Observation feed disabled` in logs | Set `observationFeed.enabled` to `true` in your config. |
 | `Observation feed misconfigured` in logs | Both `observationFeed.channel` and `observationFeed.to` are required. |
-| No messages in channel despite `connected` | The feed only sends processed observations, not raw tool usage. There's a 1-2 second delay. Make sure the worker is actually processing observations (check http://localhost:37777). |
+| No messages in channel despite `connected` | The feed only sends processed observations, not raw tool usage. There's a 1-2 second delay. Make sure the worker is actually processing observations (check http://localhost:38777). |
 
 ## Full Config Reference
 
@@ -439,7 +439,7 @@ A background service connects to the worker's SSE stream and forwards `new_obser
       "config": {
         "project": "openclaw",
         "syncMemoryFile": true,
-        "workerPort": 37777,
+        "workerPort": 38777,
         "observationFeed": {
           "enabled": false,
           "channel": "telegram",
@@ -456,7 +456,7 @@ A background service connects to the worker's SSE stream and forwards `new_obser
 | `project` | string | `"openclaw"` | Project name scoping observations in the database |
 | `syncMemoryFile` | boolean | `true` | Inject observation context into agent system prompt |
 | `syncMemoryFileExclude` | string[] | `[]` | Agent IDs excluded from context injection |
-| `workerPort` | number | `37777` | Agent Mem worker service port |
+| `workerPort` | number | `38777` | Agent Mem worker service port |
 | `observationFeed.enabled` | boolean | `false` | Stream observations to a messaging channel |
 | `observationFeed.channel` | string | — | Channel type: `telegram`, `discord`, `slack`, `signal`, `whatsapp`, `line` |
 | `observationFeed.to` | string | — | Target chat/channel/user ID |

@@ -256,7 +256,7 @@ export function loadConfig(env = process.env) {
     agentIds,
     /** `agentId=projA,projB;agentId2=projC` — overrides transcript-watch.json. */
     projectsByAgent: parseProjectMap(pick('AGENT_MEM_GROK_BOT_INJECT_PROJECTS_BY_AGENT')),
-    workerPort: String(pick('AGENT_MEM_WORKER_PORT') ?? 37700).trim(),
+    workerPort: String(pick('AGENT_MEM_WORKER_PORT') ?? 38700).trim(),
     /**
      * Unset by default. The house read rule is "do not silently drop other
      * hosts unless the user asked for grok-only memory", and passing

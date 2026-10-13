@@ -39,7 +39,7 @@ describe('HealthMonitor', () => {
       
       const spy = spyOn(net, 'createServer').mockImplementation(createServerMock as any);
 
-      const result = await isPortInUse(37777);
+      const result = await isPortInUse(38777);
 
       expect(result).toBe(true);
       expect(net.createServer).toHaveBeenCalled();
@@ -86,10 +86,10 @@ describe('HealthMonitor', () => {
 
       const spy = spyOn(net, 'createServer').mockImplementation(createServerMock as any);
 
-      const result = await isPortInUse(37777);
+      const result = await isPortInUse(38777);
 
       expect(result).toBe(false);
-      expect(listenMock).toHaveBeenCalledWith(37777, '127.0.0.2');
+      expect(listenMock).toHaveBeenCalledWith(38777, '127.0.0.2');
 
       spy.mockRestore();
     });
@@ -111,7 +111,7 @@ describe('HealthMonitor', () => {
 
       const spy = spyOn(net, 'createServer').mockImplementation(createServerMock as any);
 
-      const result = await isPortInUse(37777);
+      const result = await isPortInUse(38777);
 
       expect(result).toBe(true);
 
@@ -129,7 +129,7 @@ describe('HealthMonitor', () => {
       const spy = spyOn(net, 'createServer').mockImplementation(createServerMock as any);
 
       const start = Date.now();
-      const result = await isPortInUse(37777, 50);
+      const result = await isPortInUse(38777, 50);
       const elapsed = Date.now() - start;
 
       expect(result).toBe(true);
@@ -158,7 +158,7 @@ describe('HealthMonitor', () => {
 
         const netSpy = spyOn(net, 'createServer').mockImplementation(createServerMock as any);
 
-        const result = await isPortInUse(37777);
+        const result = await isPortInUse(38777);
 
         expect(result).toBe(true);
         expect(global.fetch).toHaveBeenCalled();
@@ -200,7 +200,7 @@ describe('HealthMonitor', () => {
         const netSpy = spyOn(net, 'createServer').mockImplementation(createServerMock as any);
         restoreNet = () => netSpy.mockRestore();
 
-        const result = await isPortInUse(37777);
+        const result = await isPortInUse(38777);
 
         expect(inits.length).toBeGreaterThan(0);
         expect(inits[0]?.signal).toBeInstanceOf(AbortSignal);
@@ -278,7 +278,7 @@ describe('HealthMonitor', () => {
       for (const testCase of cases) {
         const { server, close } = mockServer(testCase.event, testCase.value);
         const spy = spyOn(net, 'createServer').mockImplementation(() => server as any);
-        expect(await classifyPortOccupancy(37777, 100)).toBe(testCase.expected);
+        expect(await classifyPortOccupancy(38777, 100)).toBe(testCase.expected);
         if (testCase.expected === 'free') expect(close).toHaveBeenCalledTimes(1);
         spy.mockRestore();
       }
@@ -288,10 +288,10 @@ describe('HealthMonitor', () => {
       const { server } = mockServer('error', { code: 'EADDRNOTAVAIL' });
       const spy = spyOn(net, 'createServer').mockImplementation(() => server as any);
       try {
-        expect(await probePortBind(37777, 100)).toEqual({ occupancy: 'unbindable', bindErrorCode: 'EADDRNOTAVAIL' });
+        expect(await probePortBind(38777, 100)).toEqual({ occupancy: 'unbindable', bindErrorCode: 'EADDRNOTAVAIL' });
         // Nothing holds the port: a worker that tries to listen fails with
         // that errno, which the daemon reports as a boot failure.
-        expect(await isPortInUse(37777, 100)).toBe(false);
+        expect(await isPortInUse(38777, 100)).toBe(false);
       } finally {
         spy.mockRestore();
       }
@@ -306,7 +306,7 @@ describe('HealthMonitor', () => {
     it('treats close failure and synchronous listen failure as indeterminate', async () => {
       const closeFailure = mockServer('listening', undefined, new Error('close failed'));
       const closeSpy = spyOn(net, 'createServer').mockImplementation(() => closeFailure.server as any);
-      expect(await classifyPortOccupancy(37777, 100)).toBe('indeterminate');
+      expect(await classifyPortOccupancy(38777, 100)).toBe('indeterminate');
       expect(closeFailure.close).toHaveBeenCalledTimes(1);
       closeSpy.mockRestore();
 
@@ -316,7 +316,7 @@ describe('HealthMonitor', () => {
         close: mock(() => {}),
       };
       const listenSpy = spyOn(net, 'createServer').mockImplementation(() => listenFailure as any);
-      expect(await classifyPortOccupancy(37777, 100)).toBe('indeterminate');
+      expect(await classifyPortOccupancy(38777, 100)).toBe('indeterminate');
       expect(listenFailure.close).toHaveBeenCalledTimes(1);
       listenSpy.mockRestore();
     });
@@ -357,7 +357,7 @@ describe('HealthMonitor', () => {
         close,
       };
       const createServerSpy = spyOn(net, 'createServer').mockImplementation(() => server as any);
-      expect(await classifyPortOccupancy(37777, 5)).toBe('indeterminate');
+      expect(await classifyPortOccupancy(38777, 5)).toBe('indeterminate');
       await new Promise(resolve => setTimeout(resolve, 30));
       expect(close).toHaveBeenCalledTimes(2);
       createServerSpy.mockRestore();
@@ -365,7 +365,7 @@ describe('HealthMonitor', () => {
 
     it('bounds synchronous throws, timeout, and zero budget', async () => {
       const throwSpy = spyOn(net, 'createServer').mockImplementation(() => { throw new Error('setup failed'); });
-      expect(await classifyPortOccupancy(37777, 100)).toBe('indeterminate');
+      expect(await classifyPortOccupancy(38777, 100)).toBe('indeterminate');
       throwSpy.mockRestore();
 
       const timeoutServer = {
@@ -374,9 +374,9 @@ describe('HealthMonitor', () => {
         close: mock(() => {}),
       };
       const timeoutSpy = spyOn(net, 'createServer').mockImplementation(() => timeoutServer as any);
-      expect(await classifyPortOccupancy(37777, 10)).toBe('indeterminate');
+      expect(await classifyPortOccupancy(38777, 10)).toBe('indeterminate');
       expect(timeoutServer.close).toHaveBeenCalledTimes(1);
-      expect(await classifyPortOccupancy(37777, 0)).toBe('indeterminate');
+      expect(await classifyPortOccupancy(38777, 0)).toBe('indeterminate');
       timeoutSpy.mockRestore();
     });
   });
@@ -452,7 +452,7 @@ describe('HealthMonitor', () => {
       } as unknown as Response));
 
       const start = Date.now();
-      const result = await waitForHealth(37777, 5000);
+      const result = await waitForHealth(38777, 5000);
       const elapsed = Date.now() - start;
 
       expect(result).toBe(true);
@@ -508,7 +508,7 @@ describe('HealthMonitor', () => {
         } as unknown as Response);
       });
 
-      const result = await waitForHealth(37777, 5000);
+      const result = await waitForHealth(38777, 5000);
 
       expect(result).toBe(true);
       expect(callCount).toBeGreaterThanOrEqual(3);
@@ -522,11 +522,11 @@ describe('HealthMonitor', () => {
       } as unknown as Response));
       global.fetch = fetchMock;
 
-      await waitForHealth(37777, 1000);
+      await waitForHealth(38777, 1000);
 
       const calls = fetchMock.mock.calls;
       expect(calls.length).toBeGreaterThan(0);
-      expect(calls[0][0]).toBe('http://127.0.0.1:37777/api/health');
+      expect(calls[0][0]).toBe('http://127.0.0.1:38777/api/health');
     });
 
     it('should honor configured worker host when polling health', async () => {
@@ -538,9 +538,9 @@ describe('HealthMonitor', () => {
       } as unknown as Response));
       global.fetch = fetchMock;
 
-      await waitForHealth(37777, 1000);
+      await waitForHealth(38777, 1000);
 
-      expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.2:37777/api/health');
+      expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.2:38777/api/health');
     });
 
     it('should normalize a localhost worker host to 127.0.0.1 when polling health', async () => {
@@ -555,9 +555,9 @@ describe('HealthMonitor', () => {
       } as unknown as Response));
       global.fetch = fetchMock;
 
-      await waitForHealth(37777, 1000);
+      await waitForHealth(38777, 1000);
 
-      expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:37777/api/health');
+      expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:38777/api/health');
     });
 
     it('should use default timeout when not specified', async () => {
@@ -567,7 +567,7 @@ describe('HealthMonitor', () => {
         text: () => Promise.resolve('')
       } as unknown as Response));
 
-      const result = await waitForHealth(37777);
+      const result = await waitForHealth(38777);
 
       expect(result).toBe(true);
     });
@@ -582,10 +582,10 @@ describe('HealthMonitor', () => {
       } as unknown as Response));
       global.fetch = fetchMock;
 
-      const version = await getRunningWorkerVersion(37777);
+      const version = await getRunningWorkerVersion(38777);
 
       expect(version).toBe('13.10.1');
-      expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:37777/api/health');
+      expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:38777/api/health');
     });
 
     it('assumes match when the worker version is unavailable', async () => {
@@ -604,7 +604,7 @@ describe('HealthMonitor', () => {
         text: () => Promise.resolve(JSON.stringify({ version: '13.11.0' }))
       } as unknown as Response));
 
-      const result = await checkVersionMatch(37777, null);
+      const result = await checkVersionMatch(38777, null);
 
       expect(result.matches).toBe(true);
       expect(result.pluginVersion).toBe('unknown');
@@ -618,7 +618,7 @@ describe('HealthMonitor', () => {
         text: () => Promise.resolve(JSON.stringify({ version: '13.11.0' }))
       } as unknown as Response));
 
-      const result = await checkVersionMatch(37777, '13.12.0');
+      const result = await checkVersionMatch(38777, '13.12.0');
 
       expect(result.matches).toBe(false);
       expect(result.pluginVersion).toBe('13.12.0');
@@ -632,7 +632,7 @@ describe('HealthMonitor', () => {
         text: () => Promise.resolve(JSON.stringify({ version: '13.12.0' }))
       } as unknown as Response));
 
-      const result = await checkVersionMatch(37777, '13.12.0');
+      const result = await checkVersionMatch(38777, '13.12.0');
 
       expect(result.matches).toBe(true);
       expect(result.pluginVersion).toBe('13.12.0');
@@ -670,7 +670,7 @@ describe('HealthMonitor', () => {
       const spy = spyOn(net, 'createServer').mockImplementation(createServerMock as any);
 
       const start = Date.now();
-      const result = await waitForPortFree(37777, 1500);
+      const result = await waitForPortFree(38777, 1500);
       const elapsed = Date.now() - start;
 
       expect(result).toBe(false);
@@ -691,7 +691,7 @@ describe('HealthMonitor', () => {
       const spy = spyOn(net, 'createServer').mockImplementation(createServerMock as any);
 
       const start = Date.now();
-      const result = await waitForPortFree(37777, 50);
+      const result = await waitForPortFree(38777, 50);
       const elapsed = Date.now() - start;
 
       expect(result).toBe(false);
@@ -717,13 +717,13 @@ describe('HealthMonitor', () => {
 
       try {
         const start = Date.now();
-        const result = await waitForPortFree(37777, 50);
+        const result = await waitForPortFree(38777, 50);
         const elapsed = Date.now() - start;
 
         expect(result).toBe(false);
         expect(elapsed).toBeLessThan(1000);
         // Host-agnostic: AGENT_MEM_WORKER_HOST may be localhost or ::1 on the runner.
-        expect(String(fetchMock.mock.calls[0][0])).toEndWith(':37777/api/health');
+        expect(String(fetchMock.mock.calls[0][0])).toEndWith(':38777/api/health');
         expect(net.createServer).toHaveBeenCalled();
       } finally {
         spy.mockRestore();
@@ -746,7 +746,7 @@ describe('HealthMonitor', () => {
         close: mock((cb: Function) => cb())
       } as any));
 
-      const result = await waitForPortFree(37777, 5000);
+      const result = await waitForPortFree(38777, 5000);
 
       expect(result).toBe(true);
       expect(callCount).toBeGreaterThanOrEqual(3);

@@ -34,7 +34,7 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
 const workerCallLog: Array<{ path: string; options: any }> = [];
 mock.module('../../../src/shared/worker-utils.js', () => ({
   ensureWorkerRunning: () => Promise.resolve(true),
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
   workerHttpRequest: (apiPath: string, options?: any) => {
     workerCallLog.push({ path: apiPath, options });
     throw new Error(

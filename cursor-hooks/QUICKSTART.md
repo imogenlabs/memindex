@@ -66,7 +66,7 @@ Restart Cursor to load the hooks.
 1. Open Cursor Settings → Hooks tab
 2. You should see the hooks listed
 3. Submit a prompt in Cursor
-4. Check the web viewer: http://localhost:37777
+4. Check the web viewer: http://localhost:38777
 5. You should see observations appearing
 
 ## What Gets Captured
@@ -79,7 +79,7 @@ Restart Cursor to load the hooks.
 ## Accessing Memory
 
 ### Via Web Viewer
-- Open http://localhost:37777
+- Open http://localhost:38777
 - Browse sessions, observations, and summaries
 - Search your project history
 
@@ -97,14 +97,14 @@ Restart Cursor to load the hooks.
 - Check Hooks output channel in Cursor
 
 **Worker not responding?**
-- Check if worker is running: `curl http://127.0.0.1:37777/api/readiness`
+- Check if worker is running: `curl http://127.0.0.1:38777/api/readiness`
 - Check logs: `tail -f ~/.agent-mem/logs/worker-$(date +%Y-%m-%d).log`
 - Restart worker: `bun run worker:restart`
 
 **Observations not saving?**
 - Check worker logs for errors
 - Verify session was initialized in web viewer
-- Test API directly: `curl -X POST http://127.0.0.1:37777/api/sessions/observations ...`
+- Test API directly: `curl -X POST http://127.0.0.1:38777/api/sessions/observations ...`
 
 ## Next Steps
 

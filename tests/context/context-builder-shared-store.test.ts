@@ -40,7 +40,7 @@ const { ModeManager } = await import('../../src/services/domain/ModeManager.js')
 const serverRuntime = () => ({
   runtime: 'server' as const,
   projectId: 'demo-project',
-  serverBaseUrl: 'http://memory.example:37878',
+  serverBaseUrl: 'http://memory.example:38878',
   client: {
     contextObservations: async (request: Record<string, unknown>, options?: Record<string, unknown>) => {
       contextCalls.push(request);

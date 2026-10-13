@@ -29,7 +29,7 @@
 | 3571 | #3610 plan-22 | commented | Pinned chroma-mcp, mutation deadlines, watermarks — plan-22's fix list in one branch. |
 | 3564 | #3605 plan-17 | commented | Windows bash->node->bun console flash; same 4 files as #3403, better base. |
 | 3562 | #2785 plan-12 | commented | New AGENT_MEM_SKIP_BASH_PATTERNS filtering knob. |
-| 3558 | #3603 plan-15 | commented | Worker exits 0 without binding 37777, no signal at all. |
+| 3558 | #3603 plan-15 | commented | Worker exits 0 without binding 38777, no signal at all. |
 | 3556 | #3611 plan-23 | commented | New OMP hooks adapter; third hand-rolled copy of the same conventions. |
 
 ## Next-PR candidates

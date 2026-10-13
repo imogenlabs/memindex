@@ -83,13 +83,13 @@ describe('Server', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Origin: 'http://localhost:37777',
+          Origin: 'http://localhost:38777',
         },
         body: JSON.stringify({ ok: true }),
       });
 
       expect(response.status).toBe(200);
-      expect(response.headers.get('access-control-allow-origin')).toBe('http://localhost:37777');
+      expect(response.headers.get('access-control-allow-origin')).toBe('http://localhost:38777');
 
       const body = await response.json();
       expect(body.bodyParsed).toBe(false);

@@ -132,7 +132,7 @@ describe('GracefulShutdown', () => {
         })
       };
 
-      writePidFile({ pid: 12345, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: 12345, port: 38777, startedAt: new Date().toISOString() });
       expect(existsSync(PID_FILE)).toBe(true);
 
       const config: GracefulShutdownConfig = {
@@ -168,7 +168,7 @@ describe('GracefulShutdown', () => {
 
       // Phase 5 (worker-restart plan): the shutdown cascade deletes the PID
       // file only when this process owns it (recorded pid === process.pid).
-      writePidFile({ pid: process.pid, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: process.pid, port: 38777, startedAt: new Date().toISOString() });
       expect(existsSync(PID_FILE)).toBe(true);
 
       const config: GracefulShutdownConfig = {
@@ -189,7 +189,7 @@ describe('GracefulShutdown', () => {
       // A restart successor has already written its own PID file by the time
       // the dying worker's cascade runs — the dying worker must not clobber
       // it (Phase 5, worker-restart plan).
-      writePidFile({ pid: 99999, port: 37777, startedAt: new Date().toISOString() });
+      writePidFile({ pid: 99999, port: 38777, startedAt: new Date().toISOString() });
       expect(existsSync(PID_FILE)).toBe(true);
 
       const config: GracefulShutdownConfig = {
