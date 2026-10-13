@@ -25,7 +25,7 @@ function isDoNotTrackSet(env: NodeJS.ProcessEnv): boolean {
 }
 
 /** Which layer of the precedence chain decided the consent outcome. */
-export type TelemetryConsentSource = 'DO_NOT_TRACK' | 'env' | 'config' | 'default';
+export type TelemetryConsentSource = 'DO_NOT_TRACK' | 'env' | 'no-key' | 'config' | 'default';
 
 export type TelemetryConsentExplanation = {
   enabled: boolean;
@@ -52,6 +52,10 @@ export function explainTelemetryConsent(
   if (override === '0' || override === 'false' || override === 'off') {
     return { enabled: false, source: 'env' };
   }
+  // Agent Mem ships no analytics key: nothing is sent unless the person running
+  // it supplies their own. Never upstream's project (AMEM-24).
+  if (!env.AGENT_MEM_TELEMETRY_KEY) return { enabled: false, source: 'no-key' };
+
   if (override === '1' || override === 'true' || override === 'on') {
     return { enabled: true, source: 'env' };
   }
@@ -59,7 +63,8 @@ export function explainTelemetryConsent(
   if (config?.enabled === true) return { enabled: true, source: 'config' };
   if (config?.enabled === false) return { enabled: false, source: 'config' };
 
-  return { enabled: true, source: 'default' };
+  // Off unless someone turns it on (AMEM-24).
+  return { enabled: false, source: 'default' };
 }
 
 /**

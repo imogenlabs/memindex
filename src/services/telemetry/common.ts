@@ -11,17 +11,15 @@ declare const __DEFAULT_PACKAGE_VERSION__: string;
 const packageVersion =
   typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
 
-/**
- * Publishable PostHog project token (phc_...). Publishable tokens are safe to
- * embed: the capture endpoints are public POST-only ingestion.
- * `AGENT_MEM_TELEMETRY_KEY` always overrides this constant.
- */
-export const TELEMETRY_PUBLIC_KEY = 'phc_BKJAeNbpj932N9qEiU6qhutZEiu6LLfRpXfTbLM9MLaG';
-
 export const DEFAULT_TELEMETRY_HOST = 'https://us.i.posthog.com';
 
+/**
+ * The analytics project key, from AGENT_MEM_TELEMETRY_KEY only. There is no
+ * built-in key: upstream's was removed (AMEM-24). Consent is never granted
+ * without a key (consent.ts), so senders only reach this with one set.
+ */
 export function getTelemetryApiKey(): string {
-  return process.env.AGENT_MEM_TELEMETRY_KEY || TELEMETRY_PUBLIC_KEY;
+  return process.env.AGENT_MEM_TELEMETRY_KEY ?? '';
 }
 
 export function getTelemetryHost(): string {

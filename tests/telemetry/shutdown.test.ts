@@ -31,6 +31,7 @@ const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
   'AGENT_MEM_DATA_DIR',
   'AGENT_MEM_TELEMETRY',
+  'AGENT_MEM_TELEMETRY_KEY',
   'AGENT_MEM_TELEMETRY_DEBUG',
   'DO_NOT_TRACK',
 ];
@@ -40,6 +41,8 @@ beforeAll(() => {
   tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-shutdown-test-'));
   process.env.AGENT_MEM_DATA_DIR = tempDir;
   process.env.AGENT_MEM_TELEMETRY = '1';
+  // Agent Mem has no built-in analytics key; sending needs one (AMEM-24).
+  process.env.AGENT_MEM_TELEMETRY_KEY = 'phc_test_key_for_tests';
   delete process.env.AGENT_MEM_TELEMETRY_DEBUG;
   delete process.env.DO_NOT_TRACK;
   __resetTelemetryForTests();

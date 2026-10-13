@@ -1,8 +1,10 @@
 /**
  * `npx agent-mem telemetry [status|enable|disable]` — manage anonymous usage
- * analytics. Telemetry is ON by default (opt-out): anonymous events only,
- * identified by a random install UUID. Turn it off anytime with
- * `telemetry disable`, AGENT_MEM_TELEMETRY=0, or DO_NOT_TRACK=1.
+ * analytics. Telemetry is OFF unless turned on (AMEM-24), and Agent Mem ships
+ * no analytics key: nothing is sent until AGENT_MEM_TELEMETRY_KEY is set and
+ * telemetry is enabled. Anonymous events only, identified by a random install
+ * UUID. Turn it off anytime with `telemetry disable`, AGENT_MEM_TELEMETRY=0,
+ * or DO_NOT_TRACK=1.
  *
  * Full privacy documentation: https://docs.claude-mem.ai/telemetry
  */
@@ -111,8 +113,9 @@ const EVENT_NAMES = [
 const SOURCE_LABELS: Record<TelemetryConsentSource, string> = {
   DO_NOT_TRACK: 'DO_NOT_TRACK environment variable',
   env: 'AGENT_MEM_TELEMETRY environment variable',
+  'no-key': 'no AGENT_MEM_TELEMETRY_KEY set (Agent Mem ships no analytics key, so nothing is sent)',
   config: 'telemetry.json config file',
-  default: 'default (on — no opt-out recorded)',
+  default: 'default (off — nothing recorded turns it on)',
 };
 
 function printTelemetryUsage(): void {

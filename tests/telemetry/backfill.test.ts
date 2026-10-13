@@ -160,8 +160,9 @@ beforeEach(() => {
   tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-backfill-'));
   process.env.AGENT_MEM_DATA_DIR = tempDir;
   process.env.AGENT_MEM_TELEMETRY = '1';
+  // Agent Mem has no built-in analytics key; sending needs one (AMEM-24).
+  process.env.AGENT_MEM_TELEMETRY_KEY = 'phc_test_key_for_tests';
   delete process.env.AGENT_MEM_TELEMETRY_DEBUG;
-  delete process.env.AGENT_MEM_TELEMETRY_KEY;
   delete process.env.AGENT_MEM_TELEMETRY_HOST;
   delete process.env.DO_NOT_TRACK;
   postHogConstructorCalls.length = 0;

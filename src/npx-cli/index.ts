@@ -44,7 +44,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx agent-mem restart')}              Restart worker service
   ${styleText('cyan', 'npx agent-mem status')}               Show worker status
   ${styleText('cyan', 'npx agent-mem doctor')}               Diagnose install/runtime health (bun, uv, worker)
-  ${styleText('cyan', 'npx agent-mem telemetry status|enable|disable')}   Manage anonymous telemetry (on by default, opt-out)
+  ${styleText('cyan', 'npx agent-mem telemetry status|enable|disable')}   Manage anonymous telemetry (off unless turned on with your own key)
   ${styleText('cyan', 'npx agent-mem server start')}         Start server service
   ${styleText('cyan', 'npx agent-mem server stop')}          Stop server service
   ${styleText('cyan', 'npx agent-mem server restart')}       Restart server service
