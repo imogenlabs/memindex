@@ -484,7 +484,7 @@ for fn in find_openclaw check_openclaw install_plugin configure_memory_slot; do
   fi
 done
 
-assert_contains "$AGENT_MEM_REPO" "github.com/smashingtags/agent-mem" "AGENT_MEM_REPO points to correct repository"
+assert_contains "$AGENT_MEM_REPO" "github.com/thedotmack/claude-mem" "AGENT_MEM_REPO points to correct repository"
 
 for fn in setup_ai_provider write_settings mask_api_key; do
   if declare -f "$fn" &>/dev/null; then
