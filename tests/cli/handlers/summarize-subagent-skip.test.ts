@@ -15,26 +15,26 @@ const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
   SettingsDefaultsManager: {
     get: (key: string) => {
-      if (key === 'CLAUDE_MEM_DATA_DIR') return join(homedir(), '.claude-mem');
+      if (key === 'AGENT_MEM_DATA_DIR') return join(homedir(), '.agent-mem');
       return '';
     },
     getInt: () => 0,
-    loadFromFile: () => ({ CLAUDE_MEM_EXCLUDED_PROJECTS: '' }),
+    loadFromFile: () => ({ AGENT_MEM_EXCLUDED_PROJECTS: '' }),
   },
 }));
 
 // loadFromFileOnce() module-caches its result, so mocking SettingsDefaultsManager
 // alone is not enough — an earlier test may have already cached real settings.
 // Mock hook-settings directly so shouldTrackProject() always sees a string
-// CLAUDE_MEM_EXCLUDED_PROJECTS regardless of global mock/cache state.
+// AGENT_MEM_EXCLUDED_PROJECTS regardless of global mock/cache state.
 mock.module('../../../src/shared/hook-settings.js', () => ({
-  loadFromFileOnce: () => ({ CLAUDE_MEM_EXCLUDED_PROJECTS: '' }),
+  loadFromFileOnce: () => ({ AGENT_MEM_EXCLUDED_PROJECTS: '' }),
 }));
 
 const workerCallLog: Array<{ path: string; options: any }> = [];
 mock.module('../../../src/shared/worker-utils.js', () => ({
   ensureWorkerRunning: () => Promise.resolve(true),
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
   workerHttpRequest: (apiPath: string, options?: any) => {
     workerCallLog.push({ path: apiPath, options });
     throw new Error(

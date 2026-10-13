@@ -12,13 +12,13 @@ mock.module('../../src/services/worker-service.js', () => ({
 
 // Snapshot worker-utils before the stub below replaces it, and restore it in
 // afterAll (see the ModeManager note): left in place, the getWorkerPort-only
-// stub hands 37777 to every later file that reads the worker port.
+// stub hands 38777 to every later file that reads the worker port.
 import * as realWorkerUtilsModule from '../../src/shared/worker-utils.js';
 
 const realWorkerUtilsSnapshot = { ...realWorkerUtilsModule };
 
 mock.module('../../src/shared/worker-utils.js', () => ({
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
 }));
 
 // Capture the real exports before mock.module mutates the live namespace, then

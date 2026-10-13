@@ -6,9 +6,9 @@ import { spawnSync } from 'child_process';
 import { buildShellCommand, buildCodexWindowsCommand } from '../../src/build/hook-shell-template.js';
 
 const flags = [
-  'CLAUDE_MEM_DISABLE_TOOL_HOOKS',
-  'CLAUDE_MEM_DISABLE_OBSERVATION',
-  'CLAUDE_MEM_DISABLE_FILE_CONTEXT',
+  'AGENT_MEM_DISABLE_TOOL_HOOKS',
+  'AGENT_MEM_DISABLE_OBSERVATION',
+  'AGENT_MEM_DISABLE_FILE_CONTEXT',
 ];
 
 function probe(event: string, flag: string, windows = false, value?: string) {
@@ -46,10 +46,10 @@ function probe(event: string, flag: string, windows = false, value?: string) {
 
 for (const windows of [false, true]) {
   for (const [event, flag] of [
-    ['file-context', 'CLAUDE_MEM_DISABLE_FILE_CONTEXT'],
-    ['observation', 'CLAUDE_MEM_DISABLE_OBSERVATION'],
-    ['file-context', 'CLAUDE_MEM_DISABLE_TOOL_HOOKS'],
-    ['observation', 'CLAUDE_MEM_DISABLE_TOOL_HOOKS'],
+    ['file-context', 'AGENT_MEM_DISABLE_FILE_CONTEXT'],
+    ['observation', 'AGENT_MEM_DISABLE_OBSERVATION'],
+    ['file-context', 'AGENT_MEM_DISABLE_TOOL_HOOKS'],
+    ['observation', 'AGENT_MEM_DISABLE_TOOL_HOOKS'],
   ]) {
     for (const value of ['1', '0', 'true', '', undefined]) {
       test(`launcher ${event} ${flag}=${value ?? '<unset>'} windows=${windows}`, () => {
@@ -63,8 +63,8 @@ for (const windows of [false, true]) {
   }
 }
 test('does not skip an unrelated tool hook', () => {
-  expect(probe('observation', 'CLAUDE_MEM_DISABLE_FILE_CONTEXT', false, '1').started).toBe(true);
+  expect(probe('observation', 'AGENT_MEM_DISABLE_FILE_CONTEXT', false, '1').started).toBe(true);
 });
 test('does not skip SessionStart context', () => {
-  expect(probe('context', 'CLAUDE_MEM_DISABLE_TOOL_HOOKS', false, '1').started).toBe(true);
+  expect(probe('context', 'AGENT_MEM_DISABLE_TOOL_HOOKS', false, '1').started).toBe(true);
 });

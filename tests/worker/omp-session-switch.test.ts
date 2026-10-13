@@ -9,7 +9,7 @@ for (const timing of ['settled','delayed']) {
   let child:ReturnType<typeof Bun.spawn>|undefined;
   let timer:ReturnType<typeof setTimeout>|undefined;
   try{
-   child=Bun.spawn([process.execPath,'tests/fixtures/omp/session-switch.ts',event,timing],{env:{...process.env,CLAUDE_MEM_DATA_DIR:dataDir},stdout:'pipe',stderr:'pipe'});
+   child=Bun.spawn([process.execPath,'tests/fixtures/omp/session-switch.ts',event,timing],{env:{...process.env,AGENT_MEM_DATA_DIR:dataDir},stdout:'pipe',stderr:'pipe'});
    const exit=await Promise.race([child.exited,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Owned OMP fixture exceeded 8 seconds')),8000)})]);
    const out=await new Response(child.stdout).text()+await new Response(child.stderr).text();
    expect(exit,out).toBe(0);

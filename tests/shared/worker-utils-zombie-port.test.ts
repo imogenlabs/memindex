@@ -97,7 +97,7 @@ mock.module('../../src/services/telemetry/cli-telemetry.js', () => ({
 
 /**
  * A port the OS just handed out and nothing holds, so no path in this test can
- * target the default worker port (37700 + uid % 100), which is the machine's
+ * target the default worker port (38700 + uid % 100), which is the machine's
  * real worker whenever one runs. Nothing binds it for real: the port probes
  * above are mocked, so it is never raced either.
  */
@@ -138,14 +138,14 @@ function installFetchMock(): void {
 
 describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
   const originalFetch = global.fetch;
-  const originalDataDir = process.env.CLAUDE_MEM_DATA_DIR;
-  const originalWorkerPort = process.env.CLAUDE_MEM_WORKER_PORT;
+  const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
+  const originalWorkerPort = process.env.AGENT_MEM_WORKER_PORT;
   let tempDataDir: string;
 
   beforeEach(async () => {
-    tempDataDir = mkdtempSync(join(tmpdir(), 'claude-mem-zombie-port-'));
-    process.env.CLAUDE_MEM_DATA_DIR = tempDataDir;
-    process.env.CLAUDE_MEM_WORKER_PORT = String(await freePort());
+    tempDataDir = mkdtempSync(join(tmpdir(), 'agent-mem-zombie-port-'));
+    process.env.AGENT_MEM_DATA_DIR = tempDataDir;
+    process.env.AGENT_MEM_WORKER_PORT = String(await freePort());
     spawnCalls.length = 0;
     failLoudDiagnostics.length = 0;
     portOccupied = true;
@@ -156,14 +156,14 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
   afterEach(() => {
     global.fetch = originalFetch;
     if (originalDataDir === undefined) {
-      delete process.env.CLAUDE_MEM_DATA_DIR;
+      delete process.env.AGENT_MEM_DATA_DIR;
     } else {
-      process.env.CLAUDE_MEM_DATA_DIR = originalDataDir;
+      process.env.AGENT_MEM_DATA_DIR = originalDataDir;
     }
     if (originalWorkerPort === undefined) {
-      delete process.env.CLAUDE_MEM_WORKER_PORT;
+      delete process.env.AGENT_MEM_WORKER_PORT;
     } else {
-      process.env.CLAUDE_MEM_WORKER_PORT = originalWorkerPort;
+      process.env.AGENT_MEM_WORKER_PORT = originalWorkerPort;
     }
     rmSync(tempDataDir, { recursive: true, force: true });
     mock.restore();
@@ -188,7 +188,7 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
 
     const workerUtils = await importWorkerUtilsFresh();
     // Every probe below targets the port this test was handed, never a live worker's.
-    expect(workerUtils.getWorkerPort()).toBe(Number(process.env.CLAUDE_MEM_WORKER_PORT));
+    expect(workerUtils.getWorkerPort()).toBe(Number(process.env.AGENT_MEM_WORKER_PORT));
     const result = await workerUtils.ensureWorkerRunning();
 
     expect(result).toBe(true);
@@ -220,11 +220,11 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
     const diagnostic = failLoudDiagnostics.find(line => line.includes('consecutive hooks'));
     expect(diagnostic).toBeDefined();
     expect(diagnostic).toContain(String(workerUtils.getWorkerPort()));
-    expect(diagnostic).toContain('CLAUDE_MEM_WORKER_PORT');
+    expect(diagnostic).toContain('AGENT_MEM_WORKER_PORT');
 
     // The user-visible notice (a synchronous hook's systemMessage) names the fix too.
     const notice = await workerUtils.consumeWorkerOutageNotice('session-zombie-port');
     expect(notice).toContain(String(workerUtils.getWorkerPort()));
-    expect(notice).toContain('CLAUDE_MEM_WORKER_PORT');
+    expect(notice).toContain('AGENT_MEM_WORKER_PORT');
   }, 30000);
 });

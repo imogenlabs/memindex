@@ -128,7 +128,7 @@ describe('every HTTP generator start opens a new generation (#3479)', () => {
   let previousObserveBarePrompts: string | undefined;
 
   beforeEach(() => {
-    previousObserveBarePrompts = process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS;
+    previousObserveBarePrompts = process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS;
     spies = [
       spyOn(ModeManager, 'getInstance').mockImplementation(() => ({
         getActiveMode: () => mockMode,
@@ -143,8 +143,8 @@ describe('every HTTP generator start opens a new generation (#3479)', () => {
   });
 
   afterEach(() => {
-    if (previousObserveBarePrompts === undefined) delete process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS;
-    else process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS = previousObserveBarePrompts;
+    if (previousObserveBarePrompts === undefined) delete process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS;
+    else process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS = previousObserveBarePrompts;
     for (const spy of spies) spy.mockRestore();
     mock.restore();
   });
@@ -160,8 +160,8 @@ describe('every HTTP generator start opens a new generation (#3479)', () => {
 
   for (const [failureKind, failurePoint, exitCategory] of cases) {
     it(`${RESTARTS} ${exitCategory} restarts failing at ${failurePoint} leave exactly one generation`, async () => {
-      // Only a separate init request (CLAUDE_MEM_OBSERVE_BARE_PROMPTS=true) can fail on its own.
-      process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS = failurePoint === 'init' ? 'true' : 'false';
+      // Only a separate init request (AGENT_MEM_OBSERVE_BARE_PROMPTS=true) can fail on its own.
+      process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS = failurePoint === 'init' ? 'true' : 'false';
       const sessionManager = makeSessionManager();
       const finalizeSession = mock(() => Promise.resolve());
       const provider = new FailingProvider({} as never, sessionManager as never, failureKind, failurePoint);

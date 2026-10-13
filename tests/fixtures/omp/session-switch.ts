@@ -10,7 +10,7 @@ import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsMan
 
 const eventName=process.argv[2];
 const delayed=process.argv[3]==='delayed';
-const dataDir=process.env.CLAUDE_MEM_DATA_DIR!;
+const dataDir=process.env.AGENT_MEM_DATA_DIR!;
 const cwd=join(dataDir,'owned-project');mkdirSync(cwd,{recursive:true});
 const store=new SessionStore(':memory:');
 const db:any={getSessionStore:()=>store,getSessionById:(id:number)=>store.getSessionById(id),getChromaSync:()=>null,getCloudSync:()=>null};
@@ -33,12 +33,12 @@ const server=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request){
  if(path==='/api/sessions/summarize')return Response.json(await ingestSummarize({contentSessionId:body.contentSessionId,platformSource:body.platformSource,lastAssistantMessage:body.last_assistant_message}));
  throw new Error(`Unexpected route ${path}`);
 }});
-writeFileSync(join(dataDir,'settings.json'),JSON.stringify({...SettingsDefaultsManager.getAllDefaults(),CLAUDE_MEM_WORKER_PORT:String(server.port),CLAUDE_MEM_WORKER_HOST:'127.0.0.1',CLAUDE_MEM_OBSERVE_BARE_PROMPTS:'false'}));
+writeFileSync(join(dataDir,'settings.json'),JSON.stringify({...SettingsDefaultsManager.getAllDefaults(),AGENT_MEM_WORKER_PORT:String(server.port),AGENT_MEM_WORKER_HOST:'127.0.0.1',AGENT_MEM_OBSERVE_BARE_PROMPTS:'false'}));
 const hooks=new Map<string,Function>();
 const nowSpy=spyOn(Date,'now').mockReturnValue(1_795_000_000_000);
 async function waitFor(path:string,count:number){const deadline=performance.now()+3000;while(requests.filter(r=>r.path===path).length<count&&performance.now()<deadline)await Bun.sleep(5);assert.equal(requests.filter(r=>r.path===path).length,count);await Bun.sleep(5)}
 try{
- const {default:register}=await import(process.env.CLAUDE_MEM_OMP_MODULE || '../../../omp/hooks/claude-mem.ts');
+ const {default:register}=await import(process.env.AGENT_MEM_OMP_MODULE || '../../../omp/hooks/agent-mem.ts');
  register({on(name:string,handler:Function){hooks.set(name,handler)}} as any);
  await hooks.get('session_start')?.({}, {cwd});
  await hooks.get('before_agent_start')?.({prompt:'first owned prompt'},{cwd});

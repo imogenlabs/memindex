@@ -9,7 +9,7 @@ const versionCheckSource = readFileSync(VERSION_CHECK_SCRIPT, 'utf-8');
 
 function runVersionCheck(root: string) {
   const env = { ...process.env, CLAUDE_PLUGIN_ROOT: root };
-  delete env.CLAUDE_MEM_CODEX_HOOK;
+  delete env.AGENT_MEM_CODEX_HOOK;
 
   return spawnSync('node', [VERSION_CHECK_SCRIPT], {
     encoding: 'utf-8',

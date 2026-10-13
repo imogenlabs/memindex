@@ -130,7 +130,7 @@ describe('getProjectName', () => {
     });
   });
 
-  describe('#3194 — an explicit claude-mem marker names a non-git project', () => {
+  describe('#3194 — an explicit agent-mem marker names a non-git project', () => {
     let tmp: string;
     let markedParent: string;
     let markedSub: string;
@@ -145,7 +145,7 @@ describe('getProjectName', () => {
       markedParent = join(tmp, 'home-project');
       markedSub = join(markedParent, 'automation');
       mkdirSync(markedSub, { recursive: true });
-      writeFileSync(join(markedParent, '.claude-mem-project'), '');
+      writeFileSync(join(markedParent, '.agent-mem-project'), '');
     });
 
     afterAll(async () => {
@@ -153,7 +153,7 @@ describe('getProjectName', () => {
       rmSync(tmp, { recursive: true, force: true });
     });
 
-    it('a subdir under a .claude-mem-project root resolves to the root basename', () => {
+    it('a subdir under a .agent-mem-project root resolves to the root basename', () => {
       expect(getProjectName(markedSub)).toBe('home-project');
       expect(getProjectName(markedParent)).toBe('home-project');
     });
@@ -169,13 +169,13 @@ describe('getProjectName', () => {
       expect(getProjectContext(markedParent).allProjects).toEqual(['home-project']);
     });
 
-    it('accepts the existing .claude-mem.json project file as a marker', async () => {
+    it('accepts the existing .agent-mem.json project file as a marker', async () => {
       const { mkdirSync, writeFileSync } = await import('fs');
       const { join } = await import('path');
       const app = join(tmp, 'projects', 'json-app');
       const nested = join(app, 'src');
       mkdirSync(nested, { recursive: true });
-      writeFileSync(join(app, '.claude-mem.json'), '{}\n');
+      writeFileSync(join(app, '.agent-mem.json'), '{}\n');
       expect(getProjectName(nested)).toBe('json-app');
     });
 
@@ -236,10 +236,10 @@ describe('getProjectName', () => {
       const fakeHome = join(tmp, 'fake-home');
       const notes = join(fakeHome, 'notes');
       mkdirSync(notes, { recursive: true });
-      // A ~/.claude-mem.json would otherwise fold every non-git directory under
+      // A ~/.agent-mem.json would otherwise fold every non-git directory under
       // $HOME into one bucket named after the user.
-      writeFileSync(join(fakeHome, '.claude-mem.json'), '{}\n');
-      writeFileSync(join(fakeHome, '.claude-mem-project'), '');
+      writeFileSync(join(fakeHome, '.agent-mem.json'), '{}\n');
+      writeFileSync(join(fakeHome, '.agent-mem-project'), '');
 
       const resolved = resolveInChild(notes, { HOME: fakeHome, CLAUDE_CONFIG_DIR: join(fakeHome, '.claude') });
       expect(resolved).toEqual({ name: 'notes', allProjects: ['notes'] });
@@ -251,12 +251,12 @@ describe('getProjectName', () => {
       const fakeTmp = join(tmp, 'fake-tmp');
       const scratch = join(fakeTmp, 'scratch');
       mkdirSync(scratch, { recursive: true });
-      writeFileSync(join(fakeTmp, '.claude-mem-project'), '');
+      writeFileSync(join(fakeTmp, '.agent-mem-project'), '');
 
       const fakeConfig = join(tmp, 'fake-config');
-      const pluginDir = join(fakeConfig, 'plugins', 'cache', 'thedotmack', 'claude-mem', '13.0.0');
+      const pluginDir = join(fakeConfig, 'plugins','cache','agent-mem','agent-mem', '13.0.0');
       mkdirSync(join(pluginDir, 'scripts'), { recursive: true });
-      writeFileSync(join(pluginDir, '.claude-mem.json'), '{}\n');
+      writeFileSync(join(pluginDir, '.agent-mem.json'), '{}\n');
 
       const env = { TMPDIR: fakeTmp, CLAUDE_CONFIG_DIR: fakeConfig };
       expect(resolveInChild(scratch, env)).toEqual({ name: 'scratch', allProjects: ['scratch'] });
@@ -525,7 +525,7 @@ describe('getProjectContext', () => {
   });
 });
 
-describe('parseOriginUrlToSlug — CLAUDE_MEM_PROJECT_NAME_SOURCE=git-remote', () => {
+describe('parseOriginUrlToSlug — AGENT_MEM_PROJECT_NAME_SOURCE=git-remote', () => {
   it('parses scp-style ssh URLs', () => {
     expect(parseOriginUrlToSlug('git@github.com:thedotmack/claude-mem.git')).toBe('thedotmack/claude-mem');
   });
@@ -590,7 +590,7 @@ describe('parseOriginUrlToSlug — CLAUDE_MEM_PROJECT_NAME_SOURCE=git-remote', (
 });
 
 describe('#2827 — git-remote project names', () => {
-  const SOURCE_ENV = 'CLAUDE_MEM_PROJECT_NAME_SOURCE';
+  const SOURCE_ENV = 'AGENT_MEM_PROJECT_NAME_SOURCE';
   const savedSource = process.env[SOURCE_ENV];
   let tmp: string;
   let repo: string;

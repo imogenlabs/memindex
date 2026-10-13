@@ -9,7 +9,7 @@ import {
   buildAntigravityHooksConfig,
   describeAntigravityHooks,
   mergeHooksIntoConfig,
-  removeClaudeMemHooks,
+  removeAgentMemHooks,
 } from '../src/services/integrations/AntigravityCliHooksInstaller.js';
 
 const INSTALLER_PATH = 'src/services/integrations/AntigravityCliHooksInstaller.ts';
@@ -85,32 +85,32 @@ describe('AntigravityCliHooksInstaller - hooks.json target (not settings.json)',
   });
 
   it('writes the rules/context placeholder to the plural, home-relative .agents/rules path', () => {
-    expect(src).toContain("path.join(homedir(), '.agents', 'rules', 'claude-mem-context.md')");
+    expect(src).toContain("path.join(homedir(), '.agents', 'rules', 'agent-mem-context.md')");
   });
 });
 
 // Issue #4196: the pre-fix installer wrote top-level EVENT keys, wrapped every
-// event in a {matcher, hooks} group, tagged each handler with name:'claude-mem',
+// event in a {matcher, hooks} group, tagged each handler with name:'agent-mem',
 // and used timeout:10000. agy's builtin `agy-customizations/docs/hooks.md`
 // (verified against 1.2.13) requires top-level HOOK names, grouped shape only
 // for PreToolUse/PostToolUse, flat handler arrays for the rest, and timeout in
 // seconds. These tests assert the real JSON shape (not source strings).
 describe('AntigravityCliHooksInstaller - agy hooks.json schema (issue #4196)', () => {
   const BUN = '/usr/local/bin/bun';
-  const WORKER = '/home/u/.claude/plugins/marketplaces/thedotmack/plugin/scripts/worker-service.cjs';
+  const WORKER = '/home/u/.claude/plugins/marketplaces/agent-mem/plugin/scripts/worker-service.cjs';
   const config = buildAntigravityHooksConfig(BUN, WORKER) as Record<string, any>;
-  const claudeMem = config['claude-mem'];
+  const agentMem = config['agent-mem'];
 
-  it('nests every event under the "claude-mem" hook name (not event names)', () => {
-    expect(Object.keys(config)).toEqual(['claude-mem']);
+  it('nests every event under the "agent-mem" hook name (not event names)', () => {
+    expect(Object.keys(config)).toEqual(['agent-mem']);
     for (const event of ['PreInvocation', 'PreToolUse', 'PostToolUse', 'PostInvocation', 'Stop']) {
-      expect(Array.isArray(claudeMem[event])).toBe(true);
+      expect(Array.isArray(agentMem[event])).toBe(true);
     }
   });
 
   it('uses the grouped (matcher + hooks) shape only for PreToolUse/PostToolUse', () => {
     for (const event of ['PreToolUse', 'PostToolUse']) {
-      const groups = claudeMem[event];
+      const groups = agentMem[event];
       expect(groups).toHaveLength(1);
       expect(groups[0].matcher).toBe('*');
       expect(Array.isArray(groups[0].hooks)).toBe(true);
@@ -120,7 +120,7 @@ describe('AntigravityCliHooksInstaller - agy hooks.json schema (issue #4196)', (
 
   it('uses flat handler arrays for PreInvocation/PostInvocation/Stop', () => {
     for (const event of ['PreInvocation', 'PostInvocation', 'Stop']) {
-      const handlers = claudeMem[event];
+      const handlers = agentMem[event];
       expect(handlers).toHaveLength(1);
       expect(handlers[0].command).toContain('hook antigravity-cli');
       expect(handlers[0].matcher).toBeUndefined();
@@ -130,11 +130,11 @@ describe('AntigravityCliHooksInstaller - agy hooks.json schema (issue #4196)', (
 
   it('writes timeout in seconds (agy default 30), never the old 10000', () => {
     const handlers = [
-      claudeMem.PreInvocation[0],
-      claudeMem.PreToolUse[0].hooks[0],
-      claudeMem.PostToolUse[0].hooks[0],
-      claudeMem.PostInvocation[0],
-      claudeMem.Stop[0],
+      agentMem.PreInvocation[0],
+      agentMem.PreToolUse[0].hooks[0],
+      agentMem.PostToolUse[0].hooks[0],
+      agentMem.PostInvocation[0],
+      agentMem.Stop[0],
     ];
     for (const handler of handlers) {
       expect(handler.timeout).toBe(30);
@@ -144,39 +144,39 @@ describe('AntigravityCliHooksInstaller - agy hooks.json schema (issue #4196)', (
   });
 
   it('keeps the hook name on the top-level key, not on individual handlers', () => {
-    expect(claudeMem.PreInvocation[0].name).toBeUndefined();
-    expect(claudeMem.PreToolUse[0].hooks[0].name).toBeUndefined();
+    expect(agentMem.PreInvocation[0].name).toBeUndefined();
+    expect(agentMem.PreToolUse[0].hooks[0].name).toBeUndefined();
   });
 });
 
 describe('AntigravityCliHooksInstaller - merge/uninstall migrate and preserve', () => {
   const BUN = '/usr/local/bin/bun';
-  const WORKER = '/home/u/.claude/plugins/marketplaces/thedotmack/plugin/scripts/worker-service.cjs';
+  const WORKER = '/home/u/.claude/plugins/marketplaces/agent-mem/plugin/scripts/worker-service.cjs';
 
-  it('preserves other named hooks and replaces claude-mem idempotently', () => {
+  it('preserves other named hooks and replaces agent-mem idempotently', () => {
     const existing = {
       'lint-checker': { PostToolUse: [{ matcher: 'run_command', hooks: [{ command: './lint.sh' }] }] },
-      'claude-mem': { PreInvocation: [{ command: 'stale-command' }] },
+      'agent-mem': { PreInvocation: [{ command: 'stale-command' }] },
     } as unknown as Parameters<typeof mergeHooksIntoConfig>[0];
 
     const merged = mergeHooksIntoConfig(existing, buildAntigravityHooksConfig(BUN, WORKER)) as Record<string, any>;
 
     expect(merged['lint-checker']).toEqual(existing['lint-checker']);
-    expect(merged['claude-mem'].PreInvocation).toHaveLength(1);
-    expect(merged['claude-mem'].PreInvocation[0].command).not.toBe('stale-command');
+    expect(merged['agent-mem'].PreInvocation).toHaveLength(1);
+    expect(merged['agent-mem'].PreInvocation[0].command).not.toBe('stale-command');
 
     const twice = mergeHooksIntoConfig(
       merged as unknown as Parameters<typeof mergeHooksIntoConfig>[0],
       buildAntigravityHooksConfig(BUN, WORKER),
     ) as Record<string, any>;
-    expect(twice['claude-mem'].PreInvocation).toHaveLength(1);
-    expect(twice['claude-mem'].PreToolUse).toHaveLength(1);
+    expect(twice['agent-mem'].PreInvocation).toHaveLength(1);
+    expect(twice['agent-mem'].PreToolUse).toHaveLength(1);
   });
 
-  it('migrates legacy event-keyed claude-mem entries and keeps others', () => {
+  it('migrates legacy event-keyed agent-mem entries and keeps others', () => {
     const existing = {
-      PreInvocation: [{ matcher: '*', hooks: [{ name: 'claude-mem', type: 'command', command: 'old', timeout: 10000 }] }],
-      PreToolUse: [{ matcher: '*', hooks: [{ name: 'claude-mem', type: 'command', command: 'old' }] }],
+      PreInvocation: [{ matcher: '*', hooks: [{ name: 'agent-mem', type: 'command', command: 'old', timeout: 10000 }] }],
+      PreToolUse: [{ matcher: '*', hooks: [{ name: 'agent-mem', type: 'command', command: 'old' }] }],
       'other-tool': { Stop: [{ command: './other.sh' }] },
     } as unknown as Parameters<typeof mergeHooksIntoConfig>[0];
 
@@ -185,22 +185,22 @@ describe('AntigravityCliHooksInstaller - merge/uninstall migrate and preserve', 
     expect(merged.PreInvocation).toBeUndefined();
     expect(merged.PreToolUse).toBeUndefined();
     expect(merged['other-tool']).toEqual(existing['other-tool']);
-    expect(merged['claude-mem'].PreInvocation).toHaveLength(1);
+    expect(merged['agent-mem'].PreInvocation).toHaveLength(1);
   });
 
-  it('uninstall removes only claude-mem (named + legacy) and keeps other hooks', () => {
+  it('uninstall removes only agent-mem (named + legacy) and keeps other hooks', () => {
     const config = {
       'lint-checker': { PostToolUse: [{ matcher: 'run_command', hooks: [{ command: './lint.sh' }] }] },
-      'claude-mem': {
+      'agent-mem': {
         PreInvocation: [{ command: 'a' }],
         PreToolUse: [{ matcher: '*', hooks: [{ command: 'b' }] }],
       },
-      PreToolUse: [{ matcher: '*', hooks: [{ name: 'claude-mem', command: 'c' }, { name: 'other', command: 'd' }] }],
-    } as unknown as Parameters<typeof removeClaudeMemHooks>[0];
+      PreToolUse: [{ matcher: '*', hooks: [{ name: 'agent-mem', command: 'c' }, { name: 'other', command: 'd' }] }],
+    } as unknown as Parameters<typeof removeAgentMemHooks>[0];
 
-    const { config: cleaned, removed } = removeClaudeMemHooks(config) as { config: Record<string, any>; removed: number };
+    const { config: cleaned, removed } = removeAgentMemHooks(config) as { config: Record<string, any>; removed: number };
 
-    expect(cleaned['claude-mem']).toBeUndefined();
+    expect(cleaned['agent-mem']).toBeUndefined();
     expect(cleaned['lint-checker']).toEqual((config as Record<string, any>)['lint-checker']);
     expect(cleaned.PreToolUse).toHaveLength(1);
     expect(cleaned.PreToolUse[0].hooks).toHaveLength(1);
@@ -211,13 +211,13 @@ describe('AntigravityCliHooksInstaller - merge/uninstall migrate and preserve', 
 
 describe('AntigravityCliHooksInstaller - status sees leftover legacy hooks (issue #4196)', () => {
   const BUN = '/usr/local/bin/bun';
-  const WORKER = '/home/u/.claude/plugins/marketplaces/thedotmack/plugin/scripts/worker-service.cjs';
+  const WORKER = '/home/u/.claude/plugins/marketplaces/agent-mem/plugin/scripts/worker-service.cjs';
 
-  it('counts legacy claude-mem handlers next to a current install, without touching the config', () => {
+  it('counts legacy agent-mem handlers next to a current install, without touching the config', () => {
     const config = {
       ...buildAntigravityHooksConfig(BUN, WORKER),
-      PreToolUse: [{ matcher: '*', hooks: [{ name: 'claude-mem', command: 'old' }, { name: 'other', command: 'keep' }] }],
-      Stop: [{ matcher: '*', hooks: [{ name: 'claude-mem', command: 'old', timeout: 10000 }] }],
+      PreToolUse: [{ matcher: '*', hooks: [{ name: 'agent-mem', command: 'old' }, { name: 'other', command: 'keep' }] }],
+      Stop: [{ matcher: '*', hooks: [{ name: 'agent-mem', command: 'old', timeout: 10000 }] }],
     } as unknown as Parameters<typeof describeAntigravityHooks>[0];
 
     const { installedEvents, legacyHandlerCount } = describeAntigravityHooks(config);
@@ -228,7 +228,7 @@ describe('AntigravityCliHooksInstaller - status sees leftover legacy hooks (issu
     expect((config as Record<string, any>).Stop).toHaveLength(1);
   });
 
-  it("does not count another tool's top-level event arrays as claude-mem leftovers", () => {
+  it("does not count another tool's top-level event arrays as agent-mem leftovers", () => {
     const config = {
       Stop: [{ matcher: '*', hooks: [{ name: 'other', command: './other.sh' }] }],
     } as unknown as Parameters<typeof describeAntigravityHooks>[0];

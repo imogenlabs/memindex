@@ -8,7 +8,7 @@ import {
  * `Add-Type -Namespace N -Name X` generates the C# class `N.X`. C# rejects a class that
  * declares a member of its own name with CS0542, "member names cannot be the same as
  * their enclosing type". The shim was `-Name CredRead` declaring `public static extern
- * bool CredRead(...)`, so the type never compiled, `[ClaudeMem.CredRead]::CredRead(...)`
+ * bool CredRead(...)`, so the type never compiled, `[AgentMem.CredRead]::CredRead(...)`
  * threw on every call, and both `-ErrorAction SilentlyContinue` and the script-level
  * `$ErrorActionPreference` swallowed it — the Windows keychain path was dead code that
  * reported itself as "no stored credential".
@@ -42,7 +42,7 @@ describe('Windows credential shim', () => {
 
   it('references the type it actually declares', () => {
     const typeName = declaredTypeName(script);
-    const references = [...script.matchAll(/\[ClaudeMem\.(\w+)[\]+]/g)].map((m) => m[1]);
+    const references = [...script.matchAll(/\[AgentMem\.(\w+)[\]+]/g)].map((m) => m[1]);
 
     expect(references.length).toBeGreaterThan(0);
     for (const reference of references) {

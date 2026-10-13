@@ -25,7 +25,7 @@ describe('Gemini region restriction', () => {
       expect(err.kind).toBe('auth_invalid');
       expect(err.code).toBe('location_unsupported');
       expect(err.message).toContain('not available in this region');
-      expect(err.action).toContain('CLAUDE_MEM_PROVIDER');
+      expect(err.action).toContain('AGENT_MEM_PROVIDER');
     });
 
     it(`sends one request and parks no key of a multi-key pool (${status})`, async () => {

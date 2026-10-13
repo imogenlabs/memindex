@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Test harness for claude-mem-cowork hooks. Mock cmem.ai server + assertions.
+// Test harness for agent-mem-cowork hooks. Mock cmem.ai server + assertions.
 import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, rmSync, readFileSync, writeFileSync, statSync, mkdirSync, appendFileSync, mkdtempSync, cpSync } from 'node:fs';
@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const PLUGIN_DIR = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const HOOK = PLUGIN_DIR + '/scripts/cmem-hook.mjs';
-// hermetic HOME so the suite never touches the real ~/.claude-mem
+// hermetic HOME so the suite never touches the real ~/.agent-mem
 const TESTHOME = mkdtempSync(join(tmpdir(), 'owned-cmem-testhome-'));
-const SPOOL = TESTHOME + '/.claude-mem/cowork-spool.jsonl';
+const SPOOL = TESTHOME + '/.agent-mem/cowork-spool.jsonl';
 let received = [];
 let mode = 'full'; // 'full' | 'no-hooks-endpoints' (404s, mcp only)
 
@@ -37,7 +37,7 @@ const server = http.createServer((req, res) => {
         res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'sess-1' });
         const rowsJson = JSON.stringify({ freshness: 'now', rows: [
           { kind: 'observation', project: 'cmem_work_root', title: 'Root obs A', snippet: 'root detail' },
-          { kind: 'observation', project: 'claude-mem/other', title: 'Other obs', snippet: 'nope' }
+          { kind: 'observation', project: 'agent-mem/other', title: 'Other obs', snippet: 'nope' }
         ]});
         return res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: rowsJson }] } }));
       }
@@ -51,7 +51,7 @@ const server = http.createServer((req, res) => {
 function run(event, stdinObj, env = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile(process.execPath, [HOOK, event], {
-      env: { ...process.env, HOME: TESTHOME, USERPROFILE: TESTHOME, CLAUDE_CONFIG_DIR: TESTHOME + '/.claude', CLAUDE_MEM_DATA_DIR: TESTHOME + '/.claude-mem', CMEM_API_BASE: `http://127.0.0.1:${PORT}`, CMEM_API_KEY: 'test-key-1234', CMEM_USER_ID: 'test-user', CMEM_SYNC_HUB_URL: '', CLAUDE_MEM_WORKER_PORT: '1', ...env },
+      env: { ...process.env, HOME: TESTHOME, USERPROFILE: TESTHOME, CLAUDE_CONFIG_DIR: TESTHOME + '/.claude', AGENT_MEM_DATA_DIR: TESTHOME + '/.agent-mem', CMEM_API_BASE: `http://127.0.0.1:${PORT}`, CMEM_API_KEY: 'test-key-1234', CMEM_USER_ID: 'test-user', CMEM_SYNC_HUB_URL: '', AGENT_MEM_WORKER_PORT: '1', ...env },
       encoding: 'utf8', timeout: 45000
     }, (err, stdout) => err && err.code !== 0 && err.killed ? reject(err) : resolve({ out: stdout, code: err?.code || 0 }));
     child.stdin.end(typeof stdinObj === 'string' ? stdinObj : stdinObj ? JSON.stringify(stdinObj) : '');
@@ -184,7 +184,7 @@ received = [];
 let out = (await run('context', { session_id: 's1', cwd: '/home/claude', source: 'startup' })).out;
 let j = JSON.parse(out);
 check('hookSpecificOutput.SessionStart', j.hookSpecificOutput?.hookEventName === 'SessionStart');
-check('context block wrapped', j.hookSpecificOutput?.additionalContext.includes('<claude-mem-context') && j.hookSpecificOutput.additionalContext.includes('Parity gate'));
+check('context block wrapped', j.hookSpecificOutput?.additionalContext.includes('<agent-mem-context') && j.hookSpecificOutput.additionalContext.includes('Parity gate'));
 check('session-start also ingested', received.some(r => r.url.startsWith('/api/hooks/ingest') && r.body?.event === 'session-start' || (r.body?.batch || []).some?.(e => e.event === 'session-start')));
 
 // ---- 5. agent-context updatedInput ----
@@ -193,9 +193,9 @@ received = [];
 out = (await run('agent-context', { session_id: 's1', tool_name: 'Agent', tool_input: { description: 'fix bug', prompt: 'Fix the trial funnel installer bug' } })).out;
 j = JSON.parse(out);
 check('updatedInput present', !!j.hookSpecificOutput?.updatedInput);
-check('prompt prepended + original kept', j.hookSpecificOutput?.updatedInput.prompt.startsWith('<claude-mem-context') && j.hookSpecificOutput.updatedInput.prompt.endsWith('Fix the trial funnel installer bug'));
+check('prompt prepended + original kept', j.hookSpecificOutput?.updatedInput.prompt.startsWith('<agent-mem-context') && j.hookSpecificOutput.updatedInput.prompt.endsWith('Fix the trial funnel installer bug'));
 check('other input fields preserved', j.hookSpecificOutput?.updatedInput.description === 'fix bug');
-out = (await run('agent-context', { session_id: 's1', tool_name: 'Agent', tool_input: { prompt: '<claude-mem-context>already</claude-mem-context> do it' } })).out;
+out = (await run('agent-context', { session_id: 's1', tool_name: 'Agent', tool_input: { prompt: '<agent-mem-context>already</agent-mem-context> do it' } })).out;
 check('no double-injection', out.trim() === '');
 
 // ---- 5b. the spawned agent's prompt is cleaned before it is sent as the context query ----
@@ -255,11 +255,11 @@ out = (await new Promise((resolve) => {
 })).out;
 check('no requests without key', received.length === 0);
 check('no stdout', out.trim() === '');
-// 7b: ~/.claude-mem/settings.json fallback supplies credentials when config is blank
+// 7b: ~/.agent-mem/settings.json fallback supplies credentials when config is blank
 received = [];
-mkdirSync(join(unpairedHome, '.claude-mem'), { recursive: true });
-writeFileSync(join(unpairedHome, '.claude-mem/settings.json'), JSON.stringify({
-  CLAUDE_MEM_CLOUD_SYNC_TOKEN: 'cm_test_fallback', CLAUDE_MEM_CLOUD_SYNC_USER_ID: 'u-1', CLAUDE_MEM_WORKER_PORT: '37777',
+mkdirSync(join(unpairedHome, '.agent-mem'), { recursive: true });
+writeFileSync(join(unpairedHome, '.agent-mem/settings.json'), JSON.stringify({
+  AGENT_MEM_CLOUD_SYNC_TOKEN: 'cm_test_fallback', AGENT_MEM_CLOUD_SYNC_USER_ID: 'u-1', AGENT_MEM_WORKER_PORT: '38777',
 }));
 await new Promise((resolve) => {
   const child = execFile(process.execPath, [join(blankPlugin, 'scripts/cmem-hook.mjs'), 'observation'], {
@@ -269,7 +269,7 @@ await new Promise((resolve) => {
   child.stdin.end(JSON.stringify({ session_id: 's1', tool_name: 'Write', tool_use_id: 'tu_9b' }));
 });
 const fb = received.find(r => r.url.startsWith('/api/hooks/ingest'));
-check('~/.claude-mem/settings.json fallback used', fb?.auth === 'Bearer cm_test_fallback');
+check('~/.agent-mem/settings.json fallback used', fb?.auth === 'Bearer cm_test_fallback');
 
 // ---- 8. server down → spool, then flush ----
 console.log('\n[8] spool + flush');
@@ -277,7 +277,7 @@ rmSync(SPOOL, { force: true });
 await run('observation', { session_id: 's2', tool_name: 'Bash', tool_use_id: 'tu_10', tool_input: { command: 'ls' } }, { CMEM_API_BASE: 'http://127.0.0.1:1' });
 check('failed POST spooled', existsSync(SPOOL) && readFileSync(SPOOL, 'utf8').includes('tu_10'));
 check('spool is user-only (0600)', existsSync(SPOOL) && (statSync(SPOOL).mode & 0o777) === 0o600, (statSync(SPOOL).mode & 0o777).toString(8));
-check('spool lives under $HOME/.claude-mem (per-user, not shared /tmp)', SPOOL === TESTHOME + '/.claude-mem/cowork-spool.jsonl' && existsSync(TESTHOME + '/.claude-mem'));
+check('spool lives under $HOME/.agent-mem (per-user, not shared /tmp)', SPOOL === TESTHOME + '/.agent-mem/cowork-spool.jsonl' && existsSync(TESTHOME + '/.agent-mem'));
 received = [];
 await run('observation', { session_id: 's2', tool_name: 'Bash', tool_use_id: 'tu_11', tool_input: { command: 'pwd' } });
 const gotBatch = received.some(r => r.body?.batch?.some(e => e.payload?.tool_use_id === 'tu_10'));
@@ -287,7 +287,7 @@ check('spool cleared', !existsSync(SPOOL) || readFileSync(SPOOL, 'utf8').trim() 
 // ---- 8b. spool replay order ----
 console.log('\n[8b] spool replay order');
 rmSync(SPOOL, { force: true });
-mkdirSync(TESTHOME + '/.claude-mem', { recursive: true });
+mkdirSync(TESTHOME + '/.agent-mem', { recursive: true });
 // file order NEW-then-OLD (what a failed-flush merge race can produce)
 appendFileSync(SPOOL, JSON.stringify({ v: 1, platform: 'cowork', event: 'observation', project: 'cmem_work_root', session_id: 's2', ts: 2000, payload: { tool_use_id: 'tu_newer' } }) + '\n');
 appendFileSync(SPOOL, JSON.stringify({ v: 1, platform: 'cowork', event: 'observation', project: 'cmem_work_root', session_id: 's2', ts: 1000, payload: { tool_use_id: 'tu_older' } }) + '\n');
@@ -342,25 +342,25 @@ check('project is NOT a setting — env override ignored', received[0]?.body.pro
 // ---- 9c. local-first: an enabled plugin registered in installed_plugins.json
 // with its hook and worker files means no cloud context read, worker up or down ----
 console.log('\n[9c] local-first context');
-const LOCAL_PLUGIN = TESTHOME + '/.claude/plugins/cache/thedotmack/claude-mem/13.30.0';
+const LOCAL_PLUGIN = TESTHOME + '/.claude/plugins/cache/agent-mem/agent-mem/13.30.0';
 mkdirSync(LOCAL_PLUGIN + '/hooks', { recursive: true });
 mkdirSync(LOCAL_PLUGIN + '/scripts', { recursive: true });
 writeFileSync(LOCAL_PLUGIN + '/hooks/hooks.json', '{}');
 writeFileSync(LOCAL_PLUGIN + '/scripts/worker-service.cjs', '// owned injector fixture');
-writeFileSync(TESTHOME + '/.claude/settings.json', JSON.stringify({ enabledPlugins: { 'claude-mem@thedotmack': true } }));
-writeFileSync(TESTHOME + '/.claude/plugins/installed_plugins.json', JSON.stringify({ version: 2, plugins: { 'claude-mem@thedotmack': [{ installPath: LOCAL_PLUGIN }] } }));
+writeFileSync(TESTHOME + '/.claude/settings.json', JSON.stringify({ enabledPlugins: { 'agent-mem@agent-mem': true } }));
+writeFileSync(TESTHOME + '/.claude/plugins/installed_plugins.json', JSON.stringify({ version: 2, plugins: { 'agent-mem@agent-mem': [{ installPath: LOCAL_PLUGIN }] } }));
 received = [];
-// run() points CLAUDE_MEM_WORKER_PORT at port 1, so the local worker is down (a cold start)
+// run() points AGENT_MEM_WORKER_PORT at port 1, so the local worker is down (a cold start)
 const localStart = await run('context', { session_id: 's9', cwd: '/home/claude', source: 'startup' });
-check('no /api/hooks/context request when claude-mem is installed locally', !received.some(r => r.url.startsWith('/api/hooks/context')));
-check('no cloud context block injected', !localStart.out.includes('claude-mem-context'), localStart.out.slice(0, 120));
+check('no /api/hooks/context request when agent-mem is installed locally', !received.some(r => r.url.startsWith('/api/hooks/context')));
+check('no cloud context block injected', !localStart.out.includes('agent-mem-context'), localStart.out.slice(0, 120));
 received = [];
 await run('agent-context', { session_id: 's9', cwd: '/home/claude', tool_input: { prompt: 'find the auth bug' } });
 check('agent prompts skip the cloud read too', !received.some(r => r.url.startsWith('/api/hooks/context') || r.url.startsWith('/api/mcp')));
 rmSync(TESTHOME + '/.claude', { recursive: true, force: true });
 received = [];
 const cloudStart = await run('context', { session_id: 's10', cwd: '/home/claude', source: 'startup' });
-check('without a local install the cloud context is still read', received.some(r => r.url.startsWith('/api/hooks/context')) && cloudStart.out.includes('claude-mem-context'));
+check('without a local install the cloud context is still read', received.some(r => r.url.startsWith('/api/hooks/context')) && cloudStart.out.includes('agent-mem-context'));
 
 // ---- 10. malformed stdin never crashes ----
 console.log('\n[10] resilience');

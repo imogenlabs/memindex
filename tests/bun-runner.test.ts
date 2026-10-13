@@ -331,7 +331,7 @@ describe('bun-runner.js spawn: no cmd.exe for .exe targets (#3196)', () => {
       writeFileSync(join(projectDir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { moduleSuffixes: ['.native', ''] } }));
       writeFileSync(
         join(scriptsDir, 'report-cwd.js'),
-        'console.log(JSON.stringify({ cwd: process.cwd(), launch: process.env.CLAUDE_MEM_HOOK_ORIGINAL_CWD }));\n',
+        'console.log(JSON.stringify({ cwd: process.cwd(), launch: process.env.AGENT_MEM_HOOK_ORIGINAL_CWD }));\n',
       );
       // Launched with node, as the hooks do: launching the runner itself with
       // Bun from the project would read that tsconfig before the runner runs.

@@ -1,5 +1,5 @@
 {
-  "name": "@claude-mem/dsh",
+  "name": "@agent-mem/dsh",
   "version": "13.37.0",
   "private": true,
   "description": "First-party DeepSeek Harness memory integration, based on Bleed00/dsh-claude-mem",

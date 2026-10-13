@@ -90,7 +90,7 @@ function okResponse(body: Record<string, unknown>): Promise<Response> {
 
 describe('Windows orphaned-listener wedge after the version recycle (#3416)', () => {
   const originalFetch = global.fetch;
-  const originalScript = process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
+  const originalScript = process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
   let scriptDir: string;
 
   beforeEach(() => {
@@ -100,10 +100,10 @@ describe('Windows orphaned-listener wedge after the version recycle (#3416)', ()
     successorUp = false;
     portAfterKill = 'occupied';
     versionMatch = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION };
-    scriptDir = mkdtempSync(join(tmpdir(), 'claude-mem-port-wedge-'));
+    scriptDir = mkdtempSync(join(tmpdir(), 'agent-mem-port-wedge-'));
     const scriptPath = join(scriptDir, 'worker-service.cjs');
     writeFileSync(scriptPath, '');
-    process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = scriptPath;
+    process.env.AGENT_MEM_WORKER_SCRIPT_PATH = scriptPath;
     global.fetch = mock((url: string | URL | Request) => {
       // The wedged port refuses connections once the stale worker is gone —
       // exactly what was observed.
@@ -120,8 +120,8 @@ describe('Windows orphaned-listener wedge after the version recycle (#3416)', ()
 
   afterEach(() => {
     global.fetch = originalFetch;
-    if (originalScript === undefined) delete process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
-    else process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = originalScript;
+    if (originalScript === undefined) delete process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
+    else process.env.AGENT_MEM_WORKER_SCRIPT_PATH = originalScript;
     rmSync(scriptDir, { recursive: true, force: true });
   });
 

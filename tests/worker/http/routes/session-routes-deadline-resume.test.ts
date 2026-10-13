@@ -230,7 +230,7 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
 
   describe('unattended resume cap on the cmem gateway (plan tokens)', () => {
     const GATEWAY_ENV_KEYS = [
-      'CLAUDE_MEM_PROVIDER', 'CLAUDE_MEM_OPENROUTER_BASE_URL', 'CMEM_PRO_ORIGIN', 'CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER',
+      'AGENT_MEM_PROVIDER', 'AGENT_MEM_OPENROUTER_BASE_URL', 'CMEM_PRO_ORIGIN', 'AGENT_MEM_QUOTA_FALLBACK_PROVIDER',
     ] as const;
     let savedEnv: Record<string, string | undefined>;
 
@@ -251,8 +251,8 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
 
     it('stops re-arming after the cap on the gateway; a hook-driven start still drains the work', async () => {
       // Settings apply env overrides last, so this pins memory on the gateway.
-      process.env.CLAUDE_MEM_PROVIDER = 'openrouter';
-      process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = 'https://cmem.ai/api/inference/v1';
+      process.env.AGENT_MEM_PROVIDER = 'openrouter';
+      process.env.AGENT_MEM_OPENROUTER_BASE_URL = 'https://cmem.ai/api/inference/v1';
       const harness = makeHarness(MAX_UNATTENDED_GATEWAY_RESUMES + 1);
       await harness.startInitial();
 
@@ -280,9 +280,9 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     it('caps unattended resumes when the gateway serves as the opt-in quota fallback', async () => {
       // Memory's own provider is Gemini, but the gateway can take the work as
       // the quota fallback: every unattended resume there spends plan tokens too.
-      process.env.CLAUDE_MEM_PROVIDER = 'gemini';
-      process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = 'https://cmem.ai/api/inference/v1';
-      process.env.CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER = 'openrouter';
+      process.env.AGENT_MEM_PROVIDER = 'gemini';
+      process.env.AGENT_MEM_OPENROUTER_BASE_URL = 'https://cmem.ai/api/inference/v1';
+      process.env.AGENT_MEM_QUOTA_FALLBACK_PROVIDER = 'openrouter';
       const harness = makeHarness(MAX_UNATTENDED_GATEWAY_RESUMES + 1);
       await harness.startInitial();
 
@@ -299,8 +299,8 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     });
 
     it('keeps resuming a user-owned OpenRouter key past the gateway cap', async () => {
-      process.env.CLAUDE_MEM_PROVIDER = 'openrouter';
-      process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+      process.env.AGENT_MEM_PROVIDER = 'openrouter';
+      process.env.AGENT_MEM_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
       const harness = makeHarness(MAX_UNATTENDED_GATEWAY_RESUMES + 1);
       await harness.startInitial();
 
@@ -346,8 +346,8 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     }
 
     it('shares one budget between transport and rate-limit resumes; spent, the breaker takes over', async () => {
-      process.env.CLAUDE_MEM_PROVIDER = 'openrouter';
-      process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = 'https://cmem.ai/api/inference/v1';
+      process.env.AGENT_MEM_PROVIDER = 'openrouter';
+      process.env.AGENT_MEM_OPENROUTER_BASE_URL = 'https://cmem.ai/api/inference/v1';
       const harness = makeHarness(MAX_UNATTENDED_GATEWAY_RESUMES + 5);
       const rateLimited = () => new ClassifiedProviderError('Rate limited by the gateway', {
         kind: 'rate_limit',
@@ -376,8 +376,8 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     });
 
     it('counts the move to the Anthropic plan after a cmem fallback against the same budget', async () => {
-      process.env.CLAUDE_MEM_PROVIDER = 'openrouter';
-      process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = 'https://cmem.ai/api/inference/v1';
+      process.env.AGENT_MEM_PROVIDER = 'openrouter';
+      process.env.AGENT_MEM_OPENROUTER_BASE_URL = 'https://cmem.ai/api/inference/v1';
       const harness = makeHarness(0);
       const allowanceSpent = () => new ClassifiedProviderError('Your memory allowance is used up', {
         kind: 'quota_exhausted',
@@ -402,8 +402,8 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     });
 
     it('keeps the periodic sweep off a session whose unattended gateway resumes are spent', () => {
-      process.env.CLAUDE_MEM_PROVIDER = 'openrouter';
-      process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = 'https://cmem.ai/api/inference/v1';
+      process.env.AGENT_MEM_PROVIDER = 'openrouter';
+      process.env.AGENT_MEM_OPENROUTER_BASE_URL = 'https://cmem.ai/api/inference/v1';
       const harness = makeHarness(0);
       const sessionDbId = harness.session.sessionDbId;
       harness.session.pausedReason = 'quota';
@@ -415,7 +415,7 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
       expect(harness.sessionManager.getResumableSessionIds(true)).toEqual([sessionDbId]);
 
       // Off the gateway the budget does not apply.
-      process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+      process.env.AGENT_MEM_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
       expect(harness.sessionManager.getResumableSessionIds()).toEqual([sessionDbId]);
     });
   });

@@ -1,4 +1,4 @@
-"""A small claude-mem-shaped SQLite DB for tests: real table and column names (SessionStore.ts base DDL,
+"""A small agent-mem-shaped SQLite DB for tests: real table and column names (SessionStore.ts base DDL,
 verified against the live DB with `.schema` on 2026-09-25), only the columns the rollup reads."""
 import sqlite3
 

@@ -14,7 +14,7 @@ import type { PostgresAgentEvent } from '../../../src/storage/postgres/agent-eve
 // builder feeds — so these tests fail if the two ever disagree again.
 
 const budget = () =>
-  Number.parseInt(process.env.CLAUDE_MEM_SUMMARY_INPUT_BUDGET_BYTES ?? '', 10) || 600_000;
+  Number.parseInt(process.env.AGENT_MEM_SUMMARY_INPUT_BUDGET_BYTES ?? '', 10) || 600_000;
 
 const eventOf = (id: number, payload: string): PostgresAgentEvent => ({
   id: `evt-${id}`,

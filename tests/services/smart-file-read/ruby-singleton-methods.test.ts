@@ -24,7 +24,7 @@ describe('Ruby singleton method outlines', () => {
   }, 120000);
 
   test('native batched search discovers the class method', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'claude-mem-ruby-singleton-'));
+    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-ruby-singleton-'));
     try {
       writeFileSync(join(dir, 'counter.rb'), SOURCE);
       const result = await searchCodebase(dir, 'reset');
@@ -40,7 +40,7 @@ test('distinguishes the same-named instance and singleton method', async () => {
   expect(unfoldSymbol(source, 'owned.rb', 'reset')).toContain(':instance');
   expect(unfoldSymbol(source, 'owned.rb', 'self.reset')).toContain(':singleton');
   expect(unfoldSymbol(source, 'owned.rb', 'self.reset')).not.toContain(':instance');
-  const dir = mkdtempSync(join(tmpdir(), 'claude-mem-ruby-identities-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-ruby-identities-'));
   try {
     writeFileSync(join(dir, 'owned.rb'), source);
     const result = await searchCodebase(dir, 'reset');
@@ -50,7 +50,7 @@ test('distinguishes the same-named instance and singleton method', async () => {
 
 test('explicit receivers inside a class retain their actual receiver identity', async () => {
   const source = 'class Counter\n  def Counter.reset\n    :explicit\n  end\n  def Other.reset\n    :other\n  end\nend';
-  const dir = mkdtempSync(join(tmpdir(), 'claude-mem-ruby-explicit-owner-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-ruby-explicit-owner-'));
   try {
     writeFileSync(join(dir, 'owned.rb'), source);
     const result = await searchCodebase(dir, 'reset');
@@ -62,7 +62,7 @@ test('explicit receivers inside a class retain their actual receiver identity', 
 
 test('search identities round trip same-named instance and explicit singleton methods', async () => {
   const source = 'class Counter\n  def reset\n    :instance\n  end\n  def Counter.reset\n    :explicit_singleton\n  end\nend';
-  const dir = mkdtempSync(join(tmpdir(), 'claude-mem-ruby-instance-singleton-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-ruby-instance-singleton-'));
   try {
     writeFileSync(join(dir, 'owned.rb'), source);
     const result = await searchCodebase(dir, 'reset');
@@ -79,7 +79,7 @@ test('search identities round trip same-named instance and explicit singleton me
 }, 120000);
 
 test('a class name query matches the class, not every method under it', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'claude-mem-ruby-class-query-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-ruby-class-query-'));
   try {
     writeFileSync(join(dir, 'counter.rb'), SOURCE);
     const result = await searchCodebase(dir, 'Counter');
@@ -89,7 +89,7 @@ test('a class name query matches the class, not every method under it', async ()
 
 test('methods defined inside class << self are class methods', async () => {
   const source = 'class Counter\n  class << self\n    def build\n      :built\n    end\n  end\nend';
-  const dir = mkdtempSync(join(tmpdir(), 'claude-mem-ruby-singleton-class-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-ruby-singleton-class-'));
   try {
     writeFileSync(join(dir, 'counter.rb'), source);
     const result = await searchCodebase(dir, 'build');
@@ -100,7 +100,7 @@ test('methods defined inside class << self are class methods', async () => {
 
 test('a class opened inside class << self keeps its own instance methods', async () => {
   const source = 'class Counter\n  class << self\n    class Builder\n      def run\n        :run\n      end\n    end\n  end\nend';
-  const dir = mkdtempSync(join(tmpdir(), 'claude-mem-ruby-singleton-nested-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-ruby-singleton-nested-'));
   try {
     writeFileSync(join(dir, 'counter.rb'), source);
     const result = await searchCodebase(dir, 'run');
@@ -111,7 +111,7 @@ test('a class opened inside class << self keeps its own instance methods', async
 
 test('partial qualified Ruby queries retain their exact owner and method kind', async () => {
   const source = 'class Counter\n  def reset\n    :instance\n  end\n  def self.reset\n    :singleton\n  end\nend\nclass Other\n  def reset\n    :other\n  end\nend';
-  const dir = mkdtempSync(join(tmpdir(), 'claude-mem-ruby-qualified-prefix-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-ruby-qualified-prefix-'));
   try {
     writeFileSync(join(dir, 'owned.rb'), source);
     for (const [query, expected] of [['Counter#res', 'Counter#reset'], ['Counter.res', 'Counter.reset']]) {
@@ -141,7 +141,7 @@ class Other
     :other
   end
 end`;
-  const dir = mkdtempSync(join(tmpdir(), 'claude-mem-ruby-comment-owner-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-ruby-comment-owner-'));
   try {
     writeFileSync(join(dir, 'owned.rb'), source);
     for (const [query, expected] of [['Counter#res', 'Counter#reset'], ['Counter.res', 'Counter.reset']]) {

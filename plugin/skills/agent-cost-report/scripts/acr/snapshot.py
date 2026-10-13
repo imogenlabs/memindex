@@ -1,4 +1,4 @@
-"""Read-only snapshot of the claude-mem SQLite database (plan Phase 1.3).
+"""Read-only snapshot of the agent-mem SQLite database (plan Phase 1.3).
 
 The live DB runs in WAL mode (src/services/sqlite/connection.ts:53-55), so a plain file copy
 is wrong; the sqlite3 backup API is used instead. The live connection is opened with
@@ -7,16 +7,16 @@ is wrong; the sqlite3 backup API is used instead. The live connection is opened 
 import os
 import sqlite3
 
-DB_FILE = "claude-mem.db"
+DB_FILE = "agent-mem.db"
 SNAPSHOT_FILE = "snapshot.db"
 
 
 def data_dir(env=None):
-    """Mirrors src/shared/paths.ts:20-66: $CLAUDE_MEM_DATA_DIR if set, else ~/.claude-mem.
+    """Mirrors src/shared/paths.ts:20-66: $AGENT_MEM_DATA_DIR if set, else ~/.agent-mem.
     settings.json is never consulted."""
     env = os.environ if env is None else env
-    d = env.get("CLAUDE_MEM_DATA_DIR")
-    return os.path.expanduser(d) if d else os.path.expanduser(os.path.join("~", ".claude-mem"))
+    d = env.get("AGENT_MEM_DATA_DIR")
+    return os.path.expanduser(d) if d else os.path.expanduser(os.path.join("~", ".agent-mem"))
 
 
 def db_path(env=None):
@@ -27,8 +27,8 @@ def snapshot(outdir, live=None):
     """Copy the live DB into <outdir>/snapshot.db via the backup API; return the snapshot path."""
     live = live or db_path()
     if not os.path.exists(live):
-        raise FileNotFoundError(f"claude-mem database not found at {live} "
-                                f"(set CLAUDE_MEM_DATA_DIR if it lives elsewhere)")
+        raise FileNotFoundError(f"agent-mem database not found at {live} "
+                                f"(set AGENT_MEM_DATA_DIR if it lives elsewhere)")
     os.makedirs(outdir, exist_ok=True)
     snap = os.path.join(outdir, SNAPSHOT_FILE)
     for ext in ("", "-wal", "-shm", "-journal"):  # drop a stale snapshot from an earlier run

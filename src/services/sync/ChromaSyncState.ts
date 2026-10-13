@@ -31,7 +31,7 @@ export interface ProjectWatermarks {
 const ZERO: ProjectWatermarks = { observations: 0, summaries: 0, prompts: 0 };
 
 function statePath(): string {
-  const dataDir = SettingsDefaultsManager.get('CLAUDE_MEM_DATA_DIR');
+  const dataDir = SettingsDefaultsManager.get('AGENT_MEM_DATA_DIR');
   return join(dataDir, 'chroma-sync-state.json');
 }
 

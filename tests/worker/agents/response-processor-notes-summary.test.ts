@@ -13,7 +13,7 @@ describe('notes-only summary replies', () => {
   it('stores the notes and confirms the real queued summary', async () => {
     settingsSpy.mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      CLAUDE_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
+      AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
     }));
     const store = new SessionStore(':memory:');
     const dbManager = {

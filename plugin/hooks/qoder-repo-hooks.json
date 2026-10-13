@@ -12,10 +12,10 @@
               "context"
             ],
             "env": {
-              "CLAUDE_MEM_CODEX_HOOK": "1"
+              "AGENT_MEM_CODEX_HOOK": "1"
             },
             "timeout": 180,
-            "statusMessage": "Loading claude-mem context"
+            "statusMessage": "Loading agent-mem context"
           }
         ]
       }
@@ -31,7 +31,7 @@
               "session-init"
             ],
             "env": {
-              "CLAUDE_MEM_CODEX_HOOK": "1"
+              "AGENT_MEM_CODEX_HOOK": "1"
             },
             "timeout": 15
           }
@@ -50,7 +50,7 @@
               "file-context"
             ],
             "env": {
-              "CLAUDE_MEM_CODEX_HOOK": "1"
+              "AGENT_MEM_CODEX_HOOK": "1"
             },
             "timeout": 15
           }
@@ -68,7 +68,7 @@
               "observation"
             ],
             "env": {
-              "CLAUDE_MEM_CODEX_HOOK": "1"
+              "AGENT_MEM_CODEX_HOOK": "1"
             },
             "timeout": 15
           }
@@ -86,7 +86,7 @@
               "summarize"
             ],
             "env": {
-              "CLAUDE_MEM_CODEX_HOOK": "1"
+              "AGENT_MEM_CODEX_HOOK": "1"
             },
             "timeout": 30
           }

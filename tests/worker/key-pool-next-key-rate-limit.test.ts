@@ -14,10 +14,10 @@ import { ClassifiedProviderError } from '../../src/services/worker/provider-erro
 // lasts until key one frees, so the session resumes then.
 
 const ENV_KEYS = [
-  'CLAUDE_MEM_GEMINI_API_KEY', 'CLAUDE_MEM_GEMINI_API_KEYS', 'CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED',
-  'CLAUDE_MEM_OPENROUTER_API_KEY', 'CLAUDE_MEM_OPENROUTER_API_KEYS', 'CLAUDE_MEM_OPENROUTER_BASE_URL',
-  'CLAUDE_MEM_OPENAI_COMPAT_PRESET', 'CLAUDE_MEM_OPENAI_COMPAT_BASE_URL', 'CLAUDE_MEM_OPENAI_COMPAT_MODEL',
-  'CLAUDE_MEM_OPENAI_COMPAT_API_KEY', 'CLAUDE_MEM_OPENAI_COMPAT_API_KEYS',
+  'AGENT_MEM_GEMINI_API_KEY', 'AGENT_MEM_GEMINI_API_KEYS', 'AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED',
+  'AGENT_MEM_OPENROUTER_API_KEY', 'AGENT_MEM_OPENROUTER_API_KEYS', 'AGENT_MEM_OPENROUTER_BASE_URL',
+  'AGENT_MEM_OPENAI_COMPAT_PRESET', 'AGENT_MEM_OPENAI_COMPAT_BASE_URL', 'AGENT_MEM_OPENAI_COMPAT_MODEL',
+  'AGENT_MEM_OPENAI_COMPAT_API_KEY', 'AGENT_MEM_OPENAI_COMPAT_API_KEYS',
 ];
 
 type Reply = 'throttled' | 'spent' | 'ok';
@@ -37,9 +37,9 @@ const CASES: Array<{
   {
     name: 'Gemini',
     env: {
-      CLAUDE_MEM_GEMINI_API_KEY: 'gemini-key-one',
-      CLAUDE_MEM_GEMINI_API_KEYS: 'gemini-key-two',
-      CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED: 'false',
+      AGENT_MEM_GEMINI_API_KEY: 'gemini-key-one',
+      AGENT_MEM_GEMINI_API_KEYS: 'gemini-key-two',
+      AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED: 'false',
     },
     keyOf: url => new URL(url).searchParams.get('key') ?? '',
     respond: reply => reply === 'ok'
@@ -52,8 +52,8 @@ const CASES: Array<{
   {
     name: 'OpenRouter',
     env: {
-      CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-or-key-one',
-      CLAUDE_MEM_OPENROUTER_API_KEYS: 'sk-or-key-two',
+      AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-key-one',
+      AGENT_MEM_OPENROUTER_API_KEYS: 'sk-or-key-two',
     },
     keyOf: (_url, init) => String((init?.headers as Record<string, string>)?.Authorization ?? '').replace('Bearer ', ''),
     respond: reply => reply === 'ok'
@@ -66,10 +66,10 @@ const CASES: Array<{
   {
     name: 'openai-compatible',
     env: {
-      CLAUDE_MEM_OPENAI_COMPAT_BASE_URL: 'https://api.example.test/v1',
-      CLAUDE_MEM_OPENAI_COMPAT_MODEL: 'example-model',
-      CLAUDE_MEM_OPENAI_COMPAT_API_KEY: 'compat-key-one',
-      CLAUDE_MEM_OPENAI_COMPAT_API_KEYS: 'compat-key-two',
+      AGENT_MEM_OPENAI_COMPAT_BASE_URL: 'https://api.example.test/v1',
+      AGENT_MEM_OPENAI_COMPAT_MODEL: 'example-model',
+      AGENT_MEM_OPENAI_COMPAT_API_KEY: 'compat-key-one',
+      AGENT_MEM_OPENAI_COMPAT_API_KEYS: 'compat-key-two',
     },
     keyOf: (_url, init) => String((init?.headers as Record<string, string>)?.Authorization ?? '').replace('Bearer ', ''),
     respond: reply => reply === 'ok'

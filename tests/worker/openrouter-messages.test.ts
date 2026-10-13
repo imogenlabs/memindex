@@ -19,8 +19,8 @@ describe('OpenRouterProvider conversation normalization', () => {
   beforeEach(() => {
     settingsSpy = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      CLAUDE_MEM_OPENROUTER_API_KEY: 'test-api-key',
-      CLAUDE_MEM_OPENROUTER_MODEL: 'cohere/north-mini-code:free',
+      AGENT_MEM_OPENROUTER_API_KEY: 'test-api-key',
+      AGENT_MEM_OPENROUTER_MODEL: 'cohere/north-mini-code:free',
     }));
 
     provider = new TestOpenRouterProvider({} as DatabaseManager, {} as SessionManager);
@@ -73,8 +73,8 @@ describe('OpenRouterProvider request guard', () => {
   it('posts at least one message even when history is blank', async () => {
     settingsSpy = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      CLAUDE_MEM_OPENROUTER_API_KEY: 'test-api-key',
-      CLAUDE_MEM_OPENROUTER_MODEL: 'cohere/north-mini-code:free',
+      AGENT_MEM_OPENROUTER_API_KEY: 'test-api-key',
+      AGENT_MEM_OPENROUTER_MODEL: 'cohere/north-mini-code:free',
     }));
 
     const provider = new TestOpenRouterProvider({} as DatabaseManager, {} as SessionManager);

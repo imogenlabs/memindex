@@ -21,7 +21,7 @@
 // for the timer — the free poll for the active device.
 //
 // LIVE UPDATES — SUPABASE REALTIME (plan Phase 11): when enabled
-// (CLAUDE_MEM_CLOUD_SYNC_WS, default on; 'false' disables live updates) the
+// (AGENT_MEM_CLOUD_SYNC_WS, default on; 'false' disables live updates) the
 // client fetches short-lived Realtime credentials from
 // POST {hub}/v1/sync/realtime-token, opens one Bun-native WebSocket to the
 // Supabase Realtime endpoint (Phoenix protocol vsn 1.0.0 — no npm client) and
@@ -174,13 +174,13 @@ interface PhoenixFrame {
 }
 
 export interface SyncClientOptions {
-  /** Sync hub base URL (CLAUDE_MEM_CLOUD_SYNC_HUB_URL). */
+  /** Sync hub base URL (AGENT_MEM_CLOUD_SYNC_HUB_URL). */
   hubUrl: string;
   token: string;
   userId: string;
   /** MUST be the CloudSync-resolved device id (single identity source). */
   deviceId: string;
-  /** Human-readable Hub device label (CLAUDE_MEM_CLOUD_SYNC_DEVICE_NAME). */
+  /** Human-readable Hub device label (AGENT_MEM_CLOUD_SYNC_DEVICE_NAME). */
   deviceName?: string;
   /** Injectable for tests; defaults to globalThis.fetch. */
   fetchImpl?: typeof fetch;
@@ -218,7 +218,7 @@ export interface SyncClientOptions {
   /** Injectable clock (tests). */
   now?: () => number;
   /**
-   * Live-updates gate (CLAUDE_MEM_CLOUD_SYNC_WS ≠ 'false'): subscribe to the
+   * Live-updates gate (AGENT_MEM_CLOUD_SYNC_WS ≠ 'false'): subscribe to the
    * Supabase Realtime channel. Defaults to enabled; forced off when no
    * WebSocket implementation is available. Disabled ⇒ HTTP polling only.
    */
@@ -357,7 +357,7 @@ export class SyncClient {
   constructor(apply: SyncApply, options: SyncClientOptions) {
     const hubUrl = (options.hubUrl ?? '').trim().replace(/\/+$/, '');
     if (!hubUrl) {
-      throw new Error('SyncClient requires a non-empty hubUrl (CLAUDE_MEM_CLOUD_SYNC_HUB_URL)');
+      throw new Error('SyncClient requires a non-empty hubUrl (AGENT_MEM_CLOUD_SYNC_HUB_URL)');
     }
     if (!options.deviceId) {
       // Same fail-closed posture as CloudSync/SyncApply: pulling without an
@@ -443,7 +443,7 @@ export class SyncClient {
    * X-Sync-Mode hint from CloudSync's push responses (setSyncModeListener
    * wiring in the worker). Intentionally ignored: the Supabase server stamps
    * `poll` on every response to switch OFF the retired hub WebSocket in old
-   * clients. Realtime is governed only by CLAUDE_MEM_CLOUD_SYNC_WS and by
+   * clients. Realtime is governed only by AGENT_MEM_CLOUD_SYNC_WS and by
    * realtime-token availability, so the header must not disable it.
    */
   onSyncModeHint(_mode: string | null): void {

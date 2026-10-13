@@ -48,14 +48,14 @@ afterAll(() => {
 describe('ChromaSync embedding function setting', () => {
   it('sends chroma-mcp\'s own default function when the setting is absent or default', async () => {
     await new ChromaSync('project').ensureCollectionExists();
-    settingsForTest = { CLAUDE_MEM_CHROMA_EMBEDDING_FUNCTION: 'default' };
+    settingsForTest = { AGENT_MEM_CHROMA_EMBEDDING_FUNCTION: 'default' };
     await new ChromaSync('project').ensureCollectionExists();
 
     expect(createCalls.map(call => call.embedding_function_name)).toEqual(['default', 'default']);
   });
 
   it('forwards a configured function to collection creation', async () => {
-    settingsForTest = { CLAUDE_MEM_CHROMA_EMBEDDING_FUNCTION: 'openai' };
+    settingsForTest = { AGENT_MEM_CHROMA_EMBEDDING_FUNCTION: 'openai' };
 
     await new ChromaSync('project').ensureCollectionExists();
 
@@ -66,7 +66,7 @@ describe('ChromaSync embedding function setting', () => {
   it('rejects a name the pinned chroma-mcp does not know instead of failing every write', async () => {
     // chroma-mcp 0.2.6 has no 'multilingual' function: sending it makes every
     // chroma_create_collection call raise, even for an existing collection.
-    settingsForTest = { CLAUDE_MEM_CHROMA_EMBEDDING_FUNCTION: 'multilingual' };
+    settingsForTest = { AGENT_MEM_CHROMA_EMBEDDING_FUNCTION: 'multilingual' };
 
     await expect(new ChromaSync('project').ensureCollectionExists()).rejects.toThrow(
       'is not an embedding function chroma-mcp supports'

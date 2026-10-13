@@ -33,7 +33,7 @@ mock.module('../../../src/shared/worker-utils.js', () => ({
     calls.push(args);
     return 'injected context';
   },
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
   isWorkerFallback: () => false,
 }));
 
@@ -76,7 +76,7 @@ describe('userMessageHandler excluded-project gate', () => {
     expect(calls[0]?.[0]).toBe(
       '/api/context/inject?projects=home-project&colors=true&platformSource=claude',
     );
-    expect(result.systemMessage).toContain('Claude-Mem Context Loaded');
+    expect(result.systemMessage).toContain('Agent Mem Context Loaded');
     expect(result.systemMessage).toContain('injected context');
   });
 });

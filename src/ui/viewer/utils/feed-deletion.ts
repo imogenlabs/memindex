@@ -35,7 +35,7 @@ export async function deleteFeedItem(
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   const response = await fetchImpl(`${DELETE_ENDPOINTS[itemType]}/${id}`, { method: 'DELETE' }).catch(() => {
-    throw new Error('Not deleted: the claude-mem worker could not be reached.');
+    throw new Error('Not deleted: the agent-mem worker could not be reached.');
   });
   if (!response.ok) {
     throw new Error(describeDeleteFailure(response.status));

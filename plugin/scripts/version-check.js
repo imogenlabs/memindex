@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Installs that still set upstream CLAUDE_MEM_* variables keep working: AGENT_MEM_* wins, the legacy name fills a gap.
+for (const k of Object.keys(process.env)) { const n = 'AGENT_MEM_' + k.slice(11); if (k.startsWith('CLAUDE_MEM_') && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { spawnSync } from 'child_process';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
@@ -119,7 +121,7 @@ function findMissingDependencies(pluginRoot) {
     // looks tree-scoped but is not: `paths` seeds Node's lookup, which then
     // walks every ancestor directory and always consults the global folders
     // ($HOME/.node_modules, $PREFIX/lib/node). Plugin roots live at
-    // ~/.claude/plugins/cache/thedotmack/claude-mem/<version>/, so a copy of a
+    // ~/.claude/plugins/cache/agent-mem/agent-mem/<version>/, so a copy of a
     // dependency anywhere above them - or installed globally - would satisfy
     // the probe and let this guard report a gutted tree as complete, silently
     // reintroducing the very bug it exists to catch (gh #3872 review).
@@ -342,7 +344,7 @@ if (!ROOT) process.exit(0);
 const missingDependencies = ensurePluginDependencies(ROOT);
 
 function emitUpgradeHint(message) {
-  if (process.env.CLAUDE_MEM_CODEX_HOOK === '1') {
+  if (process.env.AGENT_MEM_CODEX_HOOK === '1') {
     console.log(JSON.stringify({
       hookSpecificOutput: {
         hookEventName: 'SessionStart',
@@ -378,7 +380,7 @@ try {
   if (missingDependencies.length > 0) {
     // The only state worth a hint: modules are still missing after the install
     // attempt, so the worker would crash. Name them (#3092).
-    emitUpgradeHint(`claude-mem: plugin dependencies missing (${formatMissing(missingDependencies)}) - run: npx claude-mem@latest install`);
+    emitUpgradeHint(`agent-mem: plugin dependencies missing (${formatMissing(missingDependencies)}) - run: npx agent-mem@latest install`);
   } else if (
     typeof pkg.version === 'string'
     && (!existsSync(markerPath) || readInstallMarkerVersion(markerPath) !== pkg.version)
@@ -393,6 +395,6 @@ try {
     }
   }
 } catch {
-  emitUpgradeHint('claude-mem: install marker unreadable - run: npx claude-mem@latest install');
+  emitUpgradeHint('agent-mem: install marker unreadable - run: npx agent-mem@latest install');
 }
 process.exit(0);

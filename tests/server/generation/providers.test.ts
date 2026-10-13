@@ -620,7 +620,7 @@ describe('OpenRouterObservationProvider', () => {
   });
 
   it('retries the exact token-field compatibility response', async () => {
-    const issueReport = readFileSync(new URL('../../fixtures/claude-mem-issue-3712.md', import.meta.url), 'utf8');
+    const issueReport = readFileSync(new URL('../../fixtures/agent-mem-issue-3712.md', import.meta.url), 'utf8');
     const compatibilityError = issueReport.match(/Unsupported parameter:[\s\S]*?instead\./)?.[0] ?? '';
     const requests: RequestInit[] = [];
     const responses = [
@@ -664,7 +664,7 @@ describe('OpenRouterObservationProvider', () => {
   // with text/event-stream, which response.json() cannot read, so every server
   // job failed. The worker sends stream:false since #3668; the server now does
   // too, except to the cmem gateway, which never streams unasked. `stream` is
-  // protected from CLAUDE_MEM_OPENROUTER_EXTRA_BODY, so this was the only fix.
+  // protected from AGENT_MEM_OPENROUTER_EXTRA_BODY, so this was the only fix.
   it('asks for one JSON body (stream:false), except from the cmem gateway', async () => {
     const bodyFor = async (baseUrl?: string): Promise<Record<string, unknown>> => {
       let body: Record<string, unknown> = {};
@@ -772,7 +772,7 @@ describe('OpenRouterObservationProvider', () => {
     const result = await provider.generate(makeContext());
 
     const body = JSON.parse(String(capturing.lastInit?.body)) as { model?: string };
-    const workerDefault = SettingsDefaultsManager.getAllDefaults().CLAUDE_MEM_OPENROUTER_MODEL;
+    const workerDefault = SettingsDefaultsManager.getAllDefaults().AGENT_MEM_OPENROUTER_MODEL;
     expect(body.model).toBe(workerDefault);
     expect(body.model).not.toBe('anthropic/claude-3.5-sonnet');
     expect(result.modelId).toBe(workerDefault);

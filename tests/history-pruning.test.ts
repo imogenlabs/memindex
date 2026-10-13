@@ -225,8 +225,8 @@ describe('observer requests across a long generation', () => {
       }) as never),
       spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
         ...SettingsDefaultsManager.getAllDefaults(),
-        CLAUDE_MEM_TIER_ROUTING_ENABLED: 'false',
-        CLAUDE_MEM_OBSERVER_CONTEXT_WINDOW: '200000',
+        AGENT_MEM_TIER_ROUTING_ENABLED: 'false',
+        AGENT_MEM_OBSERVER_CONTEXT_WINDOW: '200000',
       })),
     ];
   });

@@ -122,7 +122,7 @@ function remappedProjects(dbPath: string): string[] {
 
 describe('orphaned worktree adoption (#2864)', () => {
   it('adopts observations whose worktree directory no longer exists', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2864-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'parent-repo');
     const worktree = path.join(tempRoot, 'gone-wt');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -131,7 +131,7 @@ describe('orphaned worktree adoption (#2864)', () => {
 
     // A worktree that did real work, then was cleaned up after its branch merged.
     git(mainRepo, 'worktree', 'add', '-b', 'gone', worktree);
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSession(store, 'content-gone', 'parent-repo/gone-wt', 'memory-gone');
     const obsId = seedObservation(store, 'memory-gone', 'parent-repo/gone-wt');
@@ -147,7 +147,7 @@ describe('orphaned worktree adoption (#2864)', () => {
   }, 30_000);
 
   it('reports which orphans it adopted rather than folding them silently', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2864-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'parent-repo');
     const worktree = path.join(tempRoot, 'reported-wt');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -155,7 +155,7 @@ describe('orphaned worktree adoption (#2864)', () => {
     initRepo(mainRepo);
 
     git(mainRepo, 'worktree', 'add', '-b', 'reported', worktree);
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSession(store, 'content-reported', 'parent-repo/reported-wt', 'memory-reported');
     seedObservation(store, 'memory-reported', 'parent-repo/reported-wt');
@@ -176,7 +176,7 @@ describe('orphaned worktree adoption (#2864)', () => {
   // already-adopted keys too, or the retry it promises never happens and the
   // vector metadata stays stale forever.
   it('still collects Chroma targets for an already-adopted orphan', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2864-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'parent-repo');
     const worktree = path.join(tempRoot, 'retry-wt');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -184,7 +184,7 @@ describe('orphaned worktree adoption (#2864)', () => {
     initRepo(mainRepo);
 
     git(mainRepo, 'worktree', 'add', '-b', 'retry', worktree);
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSession(store, 'content-retry', 'parent-repo/retry-wt', 'memory-retry');
     seedObservation(store, 'memory-retry', 'parent-repo/retry-wt');
@@ -209,7 +209,7 @@ describe('orphaned worktree adoption (#2864)', () => {
   }, 30_000);
 
   it('adopts an orphan even when its branch was never merged', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2864-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'parent-repo');
     const worktree = path.join(tempRoot, 'abandoned-wt');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -221,7 +221,7 @@ describe('orphaned worktree adoption (#2864)', () => {
     git(worktree, 'add', 'unmerged.txt');
     git(worktree, 'commit', '-m', 'unmerged work');
 
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSession(store, 'content-abandoned', 'parent-repo/abandoned-wt', 'memory-abandoned');
     const obsId = seedObservation(store, 'memory-abandoned', 'parent-repo/abandoned-wt');
@@ -239,13 +239,13 @@ describe('orphaned worktree adoption (#2864)', () => {
   // Nested submodules key on their path under the superproject
   // (`outer/alpha/shared`), so a composite key is not always one level deep.
   it('adopts a deeper composite key whose checkout is gone', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2864-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'parent-repo');
     const dataDirectory = path.join(tempRoot, 'data');
     mkdirSync(dataDirectory, { recursive: true });
     initRepo(mainRepo);
 
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSession(store, 'content-nested', 'parent-repo/vendor/shared', 'memory-nested');
     const obsId = seedObservation(store, 'memory-nested', 'parent-repo/vendor/shared');
@@ -258,7 +258,7 @@ describe('orphaned worktree adoption (#2864)', () => {
   }, 30_000);
 
   it('leaves a live worktree with an unmerged branch alone', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2864-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'parent-repo');
     const worktree = path.join(tempRoot, 'live-wt');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -270,7 +270,7 @@ describe('orphaned worktree adoption (#2864)', () => {
     git(worktree, 'add', 'wip.txt');
     git(worktree, 'commit', '-m', 'wip');
 
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSession(store, 'content-live', 'parent-repo/live-wt', 'memory-live');
     const obsId = seedObservation(store, 'memory-live', 'parent-repo/live-wt');
@@ -283,13 +283,13 @@ describe('orphaned worktree adoption (#2864)', () => {
   }, 30_000);
 
   it('does not treat a same-prefix sibling project as an orphan of the parent', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2864-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'my_app');
     const dataDirectory = path.join(tempRoot, 'data');
     mkdirSync(dataDirectory, { recursive: true });
     initRepo(mainRepo);
 
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     // `_` is a LIKE wildcard: an unescaped `my_app/%` pattern also matches
     // `myXapp/...`, which belongs to a different repo entirely.
@@ -304,7 +304,7 @@ describe('orphaned worktree adoption (#2864)', () => {
   }, 30_000);
 
   it('adopts a deleted worktree whose sessions recorded their checkout', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2864-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'parent-repo');
     const worktree = path.join(tempRoot, 'recorded-wt');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -312,7 +312,7 @@ describe('orphaned worktree adoption (#2864)', () => {
     initRepo(mainRepo);
     git(mainRepo, 'worktree', 'add', '-b', 'recorded', worktree);
 
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSessionWithCheckout(store, 'content-recorded', 'parent-repo/recorded-wt', 'memory-recorded', worktree);
     const obsId = seedObservation(store, 'memory-recorded', 'parent-repo/recorded-wt');
@@ -327,12 +327,12 @@ describe('orphaned worktree adoption (#2864)', () => {
     expect(mergedInto(dbPath, obsId)).toBe('parent-repo');
   }, 30_000);
 
-  // #2827 — with CLAUDE_MEM_PROJECT_NAME_SOURCE=git-remote, another repository's
+  // #2827 — with AGENT_MEM_PROJECT_NAME_SOURCE=git-remote, another repository's
   // `org/repo` slug has exactly the shape of a composite key under a repository
   // whose folder is named after the org. Its recorded checkout still exists and
   // resolves to a different project, so the sweep must leave it alone.
   it('leaves another repository\'s git-remote slug alone when a repository here is named after its org', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2827-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2827-orphan-'));
     const orgNamedRepo = path.join(tempRoot, 'acme');
     const apiRepo = path.join(tempRoot, 'api');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -341,10 +341,10 @@ describe('orphaned worktree adoption (#2864)', () => {
     initRepo(apiRepo);
     git(apiRepo, 'remote', 'add', 'origin', 'git@github.com:acme/api.git');
 
-    const savedNameSource = process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE;
-    process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE = 'git-remote';
+    const savedNameSource = process.env.AGENT_MEM_PROJECT_NAME_SOURCE;
+    process.env.AGENT_MEM_PROJECT_NAME_SOURCE = 'git-remote';
     try {
-      const dbPath = path.join(dataDirectory, 'claude-mem.db');
+      const dbPath = path.join(dataDirectory, 'agent-mem.db');
       const store = new SessionStore(dbPath);
       seedSessionWithCheckout(store, 'content-api', 'acme/api', 'memory-api', apiRepo);
       const apiObsId = seedObservation(store, 'memory-api', 'acme/api');
@@ -357,8 +357,8 @@ describe('orphaned worktree adoption (#2864)', () => {
       expect(result.orphanedWorktrees).toEqual([]);
       expect(mergedInto(dbPath, apiObsId)).toBeNull();
     } finally {
-      if (savedNameSource === undefined) delete process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE;
-      else process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE = savedNameSource;
+      if (savedNameSource === undefined) delete process.env.AGENT_MEM_PROJECT_NAME_SOURCE;
+      else process.env.AGENT_MEM_PROJECT_NAME_SOURCE = savedNameSource;
     }
   }, 30_000);
 
@@ -367,7 +367,7 @@ describe('orphaned worktree adoption (#2864)', () => {
   // the repository's folder-based key (which the repository keeps reading), and
   // the rows the repository writes under its slug are left alone.
   it('folds a deleted worktree\'s folder-based rows into the repository in git-remote mode', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2827-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2827-orphan-'));
     const mainRepo = path.join(tempRoot, 'widgets');
     const worktree = path.join(tempRoot, 'widgets-feature');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -376,7 +376,7 @@ describe('orphaned worktree adoption (#2864)', () => {
     git(mainRepo, 'remote', 'add', 'origin', 'git@github.com:acme/widgets.git');
     git(mainRepo, 'worktree', 'add', '-b', 'feature', worktree);
 
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSessionWithCheckout(store, 'content-pre', 'widgets/widgets-feature', 'memory-pre', worktree);
     const preSwitchObsId = seedObservation(store, 'memory-pre', 'widgets/widgets-feature');
@@ -387,8 +387,8 @@ describe('orphaned worktree adoption (#2864)', () => {
     git(mainRepo, 'worktree', 'remove', '--force', worktree);
     git(mainRepo, 'worktree', 'prune');
 
-    const savedNameSource = process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE;
-    process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE = 'git-remote';
+    const savedNameSource = process.env.AGENT_MEM_PROJECT_NAME_SOURCE;
+    process.env.AGENT_MEM_PROJECT_NAME_SOURCE = 'git-remote';
     try {
       const result = await adoptMergedWorktrees({ repoPath: mainRepo, dataDirectory });
 
@@ -397,37 +397,37 @@ describe('orphaned worktree adoption (#2864)', () => {
       expect(mergedInto(dbPath, preSwitchObsId)).toBe('widgets');
       expect(mergedInto(dbPath, slugObsId)).toBeNull();
     } finally {
-      if (savedNameSource === undefined) delete process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE;
-      else process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE = savedNameSource;
+      if (savedNameSource === undefined) delete process.env.AGENT_MEM_PROJECT_NAME_SOURCE;
+      else process.env.AGENT_MEM_PROJECT_NAME_SOURCE = savedNameSource;
     }
   }, 30_000);
 
   // #2827 — a repository whose slug sits under its own folder key (`acme/acme`
   // in folder `acme`) keeps writing that key; the sweep must not stamp it.
   it('never adopts the key the repository itself writes under git-remote naming', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2827-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2827-orphan-'));
     const mainRepo = path.join(tempRoot, 'acme');
     const dataDirectory = path.join(tempRoot, 'data');
     mkdirSync(dataDirectory, { recursive: true });
     initRepo(mainRepo);
     git(mainRepo, 'remote', 'add', 'origin', 'https://github.com/acme/acme.git');
 
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSessionWithCheckout(store, 'content-own', 'acme/acme', 'memory-own', mainRepo);
     const ownObsId = seedObservation(store, 'memory-own', 'acme/acme');
     store.close();
 
-    const savedNameSource = process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE;
-    process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE = 'git-remote';
+    const savedNameSource = process.env.AGENT_MEM_PROJECT_NAME_SOURCE;
+    process.env.AGENT_MEM_PROJECT_NAME_SOURCE = 'git-remote';
     try {
       const result = await adoptMergedWorktrees({ repoPath: mainRepo, dataDirectory });
 
       expect(result.orphanedWorktrees).toEqual([]);
       expect(mergedInto(dbPath, ownObsId)).toBeNull();
     } finally {
-      if (savedNameSource === undefined) delete process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE;
-      else process.env.CLAUDE_MEM_PROJECT_NAME_SOURCE = savedNameSource;
+      if (savedNameSource === undefined) delete process.env.AGENT_MEM_PROJECT_NAME_SOURCE;
+      else process.env.AGENT_MEM_PROJECT_NAME_SOURCE = savedNameSource;
     }
   }, 30_000);
 
@@ -435,13 +435,13 @@ describe('orphaned worktree adoption (#2864)', () => {
   // adopts its own orphans and the remap syncs here; adopting them locally could
   // fold another device's slug-named repository into a same-named folder.
   it('leaves a key holding only rows synced from another device to that device', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2827-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2827-orphan-'));
     const mainRepo = path.join(tempRoot, 'acme');
     const dataDirectory = path.join(tempRoot, 'data');
     mkdirSync(dataDirectory, { recursive: true });
     initRepo(mainRepo);
 
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSession(store, 'content-replica', 'acme/web', 'memory-replica');
     const replicaObsId = seedObservation(store, 'memory-replica', 'acme/web');
@@ -466,7 +466,7 @@ describe('orphaned worktree adoption (#2864)', () => {
   // branch must not be "adopted" onto the repo key itself: that would stamp the
   // repo's own rows as merged into themselves and re-push every one of them.
   it('folds a live Codex worktree\'s pre-collapse rows into the repo without touching the repo\'s own rows', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2864-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'app');
     const codexWorktree = path.join(tempRoot, 'codex', 'worktrees', 'c3d4', 'app');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -475,7 +475,7 @@ describe('orphaned worktree adoption (#2864)', () => {
     initRepo(mainRepo);
     git(mainRepo, 'worktree', 'add', '-b', 'codex-live', codexWorktree);
 
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSessionWithCheckout(store, 'content-doubled', 'app/app', 'memory-doubled', codexWorktree);
     const doubledObsId = seedObservation(store, 'memory-doubled', 'app/app');
@@ -502,7 +502,7 @@ describe('orphaned worktree adoption (#2864)', () => {
   // `<repo>/<repo>`. Once that worktree is deleted the sweep must still fold the
   // rows into the repo, non-destructively, and queue the remap for cloud sync.
   it('adopts a deleted Codex worktree keyed <repo>/<repo> and queues the remap for sync', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-2864-orphan-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'app');
     const codexWorktree = path.join(tempRoot, 'codex', 'worktrees', 'a1b2', 'app');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -511,7 +511,7 @@ describe('orphaned worktree adoption (#2864)', () => {
     initRepo(mainRepo);
 
     git(mainRepo, 'worktree', 'add', '-b', 'codex-task', codexWorktree);
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSession(store, 'content-codex', 'app/app', 'memory-codex');
     const obsId = seedObservation(store, 'memory-codex', 'app/app');
@@ -550,7 +550,7 @@ describe('orphaned worktree adoption (#2864)', () => {
 describe('adoption only trusts a gone checkout for folder-derived keys (gate P1-2)', () => {
   for (const keySource of ['git-remote', 'environment'] as const) {
     it(`leaves a deleted clone's ${keySource} key alone, stamps nothing and queues no remap`, async () => {
-      tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-gate-p12-'));
+      tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-gate-p12-'));
       const orgNamedRepo = path.join(tempRoot, 'acme');
       const apiClone = path.join(tempRoot, 'api');
       const dataDirectory = path.join(tempRoot, 'data');
@@ -559,7 +559,7 @@ describe('adoption only trusts a gone checkout for folder-derived keys (gate P1-
       initRepo(apiClone);
       git(apiClone, 'remote', 'add', 'origin', 'git@github.com:acme/api.git');
 
-      const dbPath = path.join(dataDirectory, 'claude-mem.db');
+      const dbPath = path.join(dataDirectory, 'agent-mem.db');
       const store = new SessionStore(dbPath);
       // The folder repo `acme` has a session, so the boot sweep discovers it.
       seedSessionWithCheckout(store, 'content-acme', 'acme', 'memory-acme', orgNamedRepo, 'path');
@@ -579,7 +579,7 @@ describe('adoption only trusts a gone checkout for folder-derived keys (gate P1-
   }
 
   it('still folds a deleted worktree whose key was folder-derived', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-gate-p12-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-gate-p12-'));
     const mainRepo = path.join(tempRoot, 'acme');
     const worktree = path.join(tempRoot, 'api');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -587,7 +587,7 @@ describe('adoption only trusts a gone checkout for folder-derived keys (gate P1-
     initRepo(mainRepo);
     git(mainRepo, 'worktree', 'add', '-b', 'api-work', worktree);
 
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSessionWithCheckout(store, 'content-acme', 'acme', 'memory-acme', mainRepo, 'path');
     seedSessionWithCheckout(store, 'content-wt', 'acme/api', 'memory-wt', worktree, 'path');
@@ -608,13 +608,13 @@ describe('adoption only trusts a gone checkout for folder-derived keys (gate P1-
   // reported one) have an unknown writer and are left alone; older rows can
   // only carry folder-derived keys and are still folded.
   it('folds keys without a recorded checkout only when their rows predate checkout recording', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-gate-p12-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-gate-p12-'));
     const mainRepo = path.join(tempRoot, 'acme');
     const dataDirectory = path.join(tempRoot, 'data');
     mkdirSync(dataDirectory, { recursive: true });
     initRepo(mainRepo);
 
-    const dbPath = path.join(dataDirectory, 'claude-mem.db');
+    const dbPath = path.join(dataDirectory, 'agent-mem.db');
     const store = new SessionStore(dbPath);
     seedSession(store, 'content-recent', 'acme/imported', 'memory-recent');
     const recentObsId = seedObservation(store, 'memory-recent', 'acme/imported', Date.now());

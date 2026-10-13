@@ -4,7 +4,7 @@ interface WelcomeCardProps {
   onDismiss: () => void;
 }
 
-const STORAGE_KEY = 'claude-mem-welcome-dismissed-v3';
+const STORAGE_KEY = 'agent-mem-welcome-dismissed-v3';
 const EXPLAINER_URL = '/api/onboarding/explainer';
 const DOCS_URL = 'https://docs.claude-mem.ai';
 
@@ -187,7 +187,7 @@ export function WelcomeCard({ onDismiss }: WelcomeCardProps) {
 
         <header className="welcome-modal-header">
           <img className="welcome-modal-logo" src="claude-mem-logo-stylized.png" alt="" width="96" height="96" />
-          <h2 id="welcome-modal-title">Welcome to claude-mem</h2>
+          <h2 id="welcome-modal-title">Welcome to agent-mem</h2>
           <p>Persistent memory for Claude Code.</p>
         </header>
 

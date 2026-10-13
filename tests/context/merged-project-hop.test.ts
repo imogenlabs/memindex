@@ -13,7 +13,7 @@ const childScript = `
   import { generateContext } from './src/services/context/ContextBuilder.ts';
   import { ModeManager } from './src/services/domain/ModeManager.ts';
   ModeManager.getInstance().loadMode('code');
-  const store = new SessionStore(process.env.CLAUDE_MEM_DATA_DIR + '/claude-mem.db');
+  const store = new SessionStore(process.env.AGENT_MEM_DATA_DIR + '/agent-mem.db');
   const seed = (memoryId, project, title, epoch, mergedInto) => {
     const sessionDbId = store.createSDKSession('content-' + memoryId, project, 'prompt');
     store.ensureMemorySessionIdRegistered(sessionDbId, memoryId);
@@ -35,15 +35,15 @@ const childScript = `
 
 describe('SessionStart reads one hop of a merge chain (gate P2-4)', () => {
   it('includes rows merged into a project that was itself merged into this one', () => {
-    const dataDir = mkdtempSync(join(tmpdir(), 'claude-mem-merge-hop-'));
+    const dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-merge-hop-'));
     try {
       const result = Bun.spawnSync(['bun', '-e', childScript], {
         cwd: repoRoot,
         env: {
           ...process.env,
-          CLAUDE_MEM_DATA_DIR: dataDir,
+          AGENT_MEM_DATA_DIR: dataDir,
           CLAUDE_CONFIG_DIR: dataDir,
-          CLAUDE_MEM_MODES_DIR: join(repoRoot, 'plugin', 'modes'),
+          AGENT_MEM_MODES_DIR: join(repoRoot, 'plugin', 'modes'),
         },
       });
       if (result.exitCode !== 0) {

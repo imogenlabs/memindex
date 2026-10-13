@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Installs that still set upstream CLAUDE_MEM_* variables keep working: AGENT_MEM_* wins, the legacy name fills a gap.
+for (const k of Object.keys(process.env)) { const n = 'AGENT_MEM_' + k.slice(11); if (k.startsWith('CLAUDE_MEM_') && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { spawnSync, spawn } from 'child_process';
 import { existsSync, readFileSync, mkdirSync, appendFileSync, writeFileSync } from 'fs';
 import { join, dirname, resolve } from 'path';
@@ -123,7 +125,7 @@ function isPluginDisabledInClaudeSettings() {
     return Boolean(
       settings &&
       settings.enabledPlugins &&
-      settings.enabledPlugins['claude-mem@thedotmack'] === false
+      settings.enabledPlugins['agent-mem@agent-mem'] === false
     );
   } catch {
     return false;
@@ -186,7 +188,7 @@ const stdinData = await collectStdin();
 const spawnOptions = {
   stdio: ['pipe', 'inherit', 'inherit'],
   windowsHide: true,
-  env: Object.assign({}, process.env, { CLAUDE_MEM_HOOK_ORIGINAL_CWD: process.cwd() }),
+  env: Object.assign({}, process.env, { AGENT_MEM_HOOK_ORIGINAL_CWD: process.cwd() }),
   cwd: tmpdir()
 };
 
@@ -230,7 +232,7 @@ if (child.stdin) {
       // Issue #2188: empty/missing stdin previously masked by `|| '{}'` fallback,
       // which silently hid WSL bash failures (e.g. hooks invoked under a broken
       // shell that never piped a payload). Surface the failure mode instead.
-      const dataDir = process.env.CLAUDE_MEM_DATA_DIR || join(homedir(), '.claude-mem');
+      const dataDir = process.env.AGENT_MEM_DATA_DIR || join(homedir(), '.agent-mem');
       const payloadType = stdinData === null
         ? 'null (no data event or stream error)'
         : stdinData === undefined

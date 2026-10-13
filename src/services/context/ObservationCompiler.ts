@@ -80,7 +80,7 @@ export function queryObservationsMulti(
   config: ContextConfig,
   platformSource?: string
 ): LocalObservation[] {
-  // Opt-in ACT-R ranking (CLAUDE_MEM_REINFORCE_ALPHA > 0): fetch a wider
+  // Opt-in ACT-R ranking (AGENT_MEM_REINFORCE_ALPHA > 0): fetch a wider
   // recency pool and let re-confirmed older observations climb into the
   // window. With alpha = 0 the pool is exactly the configured count and the
   // rows come back as queried, i.e. the N most recent.

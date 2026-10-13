@@ -57,20 +57,20 @@ describe('buildNoOpResult', () => {
 
 describe('hookCommand tool-hook disable (#3106)', () => {
   afterEach(() => {
-    delete process.env.CLAUDE_MEM_DISABLE_TOOL_HOOKS;
-    delete process.env.CLAUDE_MEM_DISABLE_OBSERVATION;
-    delete process.env.CLAUDE_MEM_DISABLE_FILE_CONTEXT;
+    delete process.env.AGENT_MEM_DISABLE_TOOL_HOOKS;
+    delete process.env.AGENT_MEM_DISABLE_OBSERVATION;
+    delete process.env.AGENT_MEM_DISABLE_FILE_CONTEXT;
   });
 
-  it('exits success without reading stdin when CLAUDE_MEM_DISABLE_TOOL_HOOKS=1', async () => {
-    process.env.CLAUDE_MEM_DISABLE_TOOL_HOOKS = '1';
+  it('exits success without reading stdin when AGENT_MEM_DISABLE_TOOL_HOOKS=1', async () => {
+    process.env.AGENT_MEM_DISABLE_TOOL_HOOKS = '1';
     // No stdin JSON is provided; a disabled early-return must not hang on readJsonFromStdin.
     const code = await hookCommand('claude-code', 'observation', { skipExit: true });
     expect(code).toBe(HOOK_EXIT_CODES.SUCCESS);
   });
 
-  it('also no-ops file-context when CLAUDE_MEM_DISABLE_TOOL_HOOKS=1', async () => {
-    process.env.CLAUDE_MEM_DISABLE_TOOL_HOOKS = '1';
+  it('also no-ops file-context when AGENT_MEM_DISABLE_TOOL_HOOKS=1', async () => {
+    process.env.AGENT_MEM_DISABLE_TOOL_HOOKS = '1';
     const code = await hookCommand('claude-code', 'file-context', { skipExit: true });
     expect(code).toBe(HOOK_EXIT_CODES.SUCCESS);
   });
@@ -152,11 +152,11 @@ describe('isNonBlockingHookInputError', () => {
 });
 
 describe('hookCommand catch-all never blocks (#3161, plan-17 step 2)', () => {
-  const originalTelemetry = process.env.CLAUDE_MEM_TELEMETRY;
+  const originalTelemetry = process.env.AGENT_MEM_TELEMETRY;
 
   afterEach(() => {
-    if (originalTelemetry === undefined) delete process.env.CLAUDE_MEM_TELEMETRY;
-    else process.env.CLAUDE_MEM_TELEMETRY = originalTelemetry;
+    if (originalTelemetry === undefined) delete process.env.AGENT_MEM_TELEMETRY;
+    else process.env.AGENT_MEM_TELEMETRY = originalTelemetry;
   });
 
   // Exit 2 used to answer these: UserPromptSubmit dropped the prompt,
@@ -164,7 +164,7 @@ describe('hookCommand catch-all never blocks (#3161, plan-17 step 2)', () => {
   for (const event of ['context', 'session-init', 'observation', 'file-context', 'summarize', 'session-end']) {
     it(`answers an unexpected ${event} handler error with the no-op envelope and exit 0`, async () => {
       // The catch-all awaits hook_failed telemetry; keep it off the network.
-      process.env.CLAUDE_MEM_TELEMETRY = '0';
+      process.env.AGENT_MEM_TELEMETRY = '0';
       const executeSpy = spyOn(getEventHandler(event), 'execute').mockImplementation(async () => {
         throw new TypeError('unexpected handler bug');
       });
@@ -184,7 +184,7 @@ describe('hookCommand catch-all never blocks (#3161, plan-17 step 2)', () => {
         expect(exitCode).toBe(HOOK_EXIT_CODES.SUCCESS);
         expect(executeSpy).toHaveBeenCalledTimes(1);
         expect(stdout).toEqual([JSON.stringify(claudeCodeAdapter.formatOutput(buildNoOpResult(event)))]);
-        expect(stderr.join('')).toContain('claude-mem: hook error, continuing without memory: unexpected handler bug');
+        expect(stderr.join('')).toContain('agent-mem: hook error, continuing without memory: unexpected handler bug');
       } finally {
         process.stderr.write = realStderrWrite;
         executeSpy.mockRestore();
@@ -237,7 +237,7 @@ describe("hook claude <event> is Claude Code (#2835)", () => {
 describe('isWorkerUnavailableError', () => {
   describe('transport failures → true (graceful)', () => {
     it('should classify ECONNREFUSED as worker unavailable', () => {
-      const error = new Error('connect ECONNREFUSED 127.0.0.1:37777');
+      const error = new Error('connect ECONNREFUSED 127.0.0.1:38777');
       expect(isWorkerUnavailableError(error)).toBe(true);
     });
 
@@ -252,7 +252,7 @@ describe('isWorkerUnavailableError', () => {
     });
 
     it('should classify ETIMEDOUT as worker unavailable', () => {
-      const error = new Error('connect ETIMEDOUT 127.0.0.1:37777');
+      const error = new Error('connect ETIMEDOUT 127.0.0.1:38777');
       expect(isWorkerUnavailableError(error)).toBe(true);
     });
 

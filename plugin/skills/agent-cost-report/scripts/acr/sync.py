@@ -10,7 +10,7 @@ import shutil
 
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))     # plugin/skills/agent-cost-report
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(SKILL_DIR)))                      # the checkout holding plugin/
-MIRRORS = ("claude-mem-cursor", "claude-mem-grok-bot", "cowork", "openclaw")
+MIRRORS = ("agent-mem-cursor", "agent-mem-grok-bot", "cowork", "openclaw")
 HOUSE_COPY = os.path.expanduser("~/agent-data/workflows/agent-cost-report")
 CHECKSUMS = "CHECKSUMS.txt"
 SKIP_DIRS = {"__pycache__", ".chrome-profile"}

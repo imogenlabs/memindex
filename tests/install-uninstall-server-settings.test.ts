@@ -7,25 +7,25 @@ import { SERVER_RUNTIME_SETTINGS_KEYS } from '../src/npx-cli/commands/server-run
 
 describe('clearServerRuntimeSettings', () => {
   it('includes the rotation retry marker in server cleanup', () => {
-    expect(SERVER_RUNTIME_SETTINGS_KEYS).toContain('CLAUDE_MEM_SERVER_PREVIOUS_API_KEY_ID');
+    expect(SERVER_RUNTIME_SETTINGS_KEYS).toContain('AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID');
   });
 
   it('removes server keys from nested env while preserving root peers', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'claude-mem-uninstall-settings-'));
+    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-uninstall-settings-'));
     const settingsPath = join(dir, 'settings.json');
     try {
       writeFileSync(settingsPath, JSON.stringify({
         theme: 'dark',
         permissions: { defaultMode: 'auto' },
         env: {
-          CLAUDE_MEM_SERVER_API_KEY: 'cmem_old',
-          CLAUDE_MEM_SERVER_PROJECT_ID: 'project-old',
+          AGENT_MEM_SERVER_API_KEY: 'cmem_old',
+          AGENT_MEM_SERVER_PROJECT_ID: 'project-old',
           KEEP_ME: 'yes',
         },
       }));
 
       clearServerRuntimeSettings(
-        ['CLAUDE_MEM_SERVER_API_KEY', 'CLAUDE_MEM_SERVER_PROJECT_ID'],
+        ['AGENT_MEM_SERVER_API_KEY', 'AGENT_MEM_SERVER_PROJECT_ID'],
         settingsPath,
       );
 
@@ -39,13 +39,13 @@ describe('clearServerRuntimeSettings', () => {
   });
 
   it('reports refusal and preserves bytes for an invalid document', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'claude-mem-uninstall-settings-'));
+    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-uninstall-settings-'));
     const settingsPath = join(dir, 'settings.json');
-    const original = '{"CLAUDE_MEM_SERVER_API_KEY":"cmem_old"';
+    const original = '{"AGENT_MEM_SERVER_API_KEY":"cmem_old"';
     try {
       writeFileSync(settingsPath, original);
 
-      expect(clearServerRuntimeSettings(['CLAUDE_MEM_SERVER_API_KEY'], settingsPath)).toBe(false);
+      expect(clearServerRuntimeSettings(['AGENT_MEM_SERVER_API_KEY'], settingsPath)).toBe(false);
       expect(readFileSync(settingsPath, 'utf-8')).toBe(original);
     } finally {
       rmSync(dir, { recursive: true, force: true });

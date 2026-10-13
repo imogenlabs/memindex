@@ -39,7 +39,7 @@ export interface SyncAuthFailure {
 export const SYNC_AUTH_MESSAGES: Record<SyncAuthCode, string> = {
   invalid_token:
     'Cloud sync is paused: this device\'s sync token is no longer valid (connecting another machine can rotate it). '
-    + 'Reconnect at https://cmem.ai (Connect), then restart claude-mem. Your local memories are safe.',
+    + 'Reconnect at https://cmem.ai (Connect), then restart agent-mem. Your local memories are safe.',
   subscription_inactive:
     'Cloud sync is paused: your CMEM Pro trial or subscription is not active. '
     + 'Renew at https://cmem.ai/pro and sync resumes on its own within the hour. Your local memories are safe.',
@@ -182,6 +182,6 @@ export function renderSyncHealthWarning(state: SyncHealthState | null, nowMs: nu
     `⚠ Cloud sync has been failing${since} (${state.consecutiveFailures} attempt${state.consecutiveFailures === 1 ? '' : 's'}). `
       + 'New memories are saved locally and queued; they upload once the sync server accepts them.'
       + detail,
-    'Details: /api/sync/status on the claude-mem worker.',
+    'Details: /api/sync/status on the agent-mem worker.',
   ].join('\n');
 }

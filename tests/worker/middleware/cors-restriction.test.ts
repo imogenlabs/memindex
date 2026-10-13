@@ -18,13 +18,13 @@ describe('CORS Restriction', () => {
     });
 
     it('allows localhost with port', () => {
-      expect(isAllowedOrigin('http://localhost:37777')).toBe(true);
+      expect(isAllowedOrigin('http://localhost:38777')).toBe(true);
       expect(isAllowedOrigin('http://localhost:3000')).toBe(true);
       expect(isAllowedOrigin('http://localhost:8080')).toBe(true);
     });
 
     it('allows 127.0.0.1 with port', () => {
-      expect(isAllowedOrigin('http://127.0.0.1:37777')).toBe(true);
+      expect(isAllowedOrigin('http://127.0.0.1:38777')).toBe(true);
       expect(isAllowedOrigin('http://127.0.0.1:3000')).toBe(true);
     });
   });
@@ -37,7 +37,7 @@ describe('CORS Restriction', () => {
     });
 
     it('blocks HTTPS localhost (not typically used for local dev)', () => {
-      expect(isAllowedOrigin('https://localhost:37777')).toBe(false);
+      expect(isAllowedOrigin('https://localhost:38777')).toBe(false);
     });
 
     it('blocks localhost-like domains (subdomain attacks)', () => {
@@ -96,7 +96,7 @@ describe('CORS Restriction', () => {
       const response = await fetch(`http://127.0.0.1:${testPort}/api/settings`, {
         method: 'OPTIONS',
         headers: {
-          'Origin': 'http://localhost:37777',
+          'Origin': 'http://localhost:38777',
           'Access-Control-Request-Method': 'PUT',
         },
       });
@@ -110,7 +110,7 @@ describe('CORS Restriction', () => {
       const response = await fetch(`http://127.0.0.1:${testPort}/api/settings`, {
         method: 'OPTIONS',
         headers: {
-          'Origin': 'http://localhost:37777',
+          'Origin': 'http://localhost:38777',
           'Access-Control-Request-Method': 'PATCH',
         },
       });
@@ -124,7 +124,7 @@ describe('CORS Restriction', () => {
       const response = await fetch(`http://127.0.0.1:${testPort}/api/settings`, {
         method: 'OPTIONS',
         headers: {
-          'Origin': 'http://localhost:37777',
+          'Origin': 'http://localhost:38777',
           'Access-Control-Request-Method': 'DELETE',
         },
       });
@@ -138,7 +138,7 @@ describe('CORS Restriction', () => {
       const response = await fetch(`http://127.0.0.1:${testPort}/api/settings`, {
         method: 'OPTIONS',
         headers: {
-          'Origin': 'http://localhost:37777',
+          'Origin': 'http://localhost:38777',
           'Access-Control-Request-Method': 'POST',
           'Access-Control-Request-Headers': 'Content-Type',
         },
@@ -153,7 +153,7 @@ describe('CORS Restriction', () => {
       const response = await fetch(`http://127.0.0.1:${testPort}/api/settings`, {
         method: 'OPTIONS',
         headers: {
-          'Origin': 'http://localhost:37777',
+          'Origin': 'http://localhost:38777',
           'Access-Control-Request-Method': 'POST',
           'Access-Control-Request-Headers': 'Authorization',
         },
@@ -168,7 +168,7 @@ describe('CORS Restriction', () => {
       const response = await fetch(`http://127.0.0.1:${testPort}/api/settings`, {
         method: 'OPTIONS',
         headers: {
-          'Origin': 'http://localhost:37777',
+          'Origin': 'http://localhost:38777',
           'Access-Control-Request-Method': 'POST',
           'Access-Control-Request-Headers': 'Content-Type',
         },
@@ -176,7 +176,7 @@ describe('CORS Restriction', () => {
 
       expect([200, 204]).toContain(response.status);
       const origin = response.headers.get('access-control-allow-origin');
-      expect(origin).toBe('http://localhost:37777');
+      expect(origin).toBe('http://localhost:38777');
     });
 
     it('preflight from external origin omits allow-origin header', async () => {

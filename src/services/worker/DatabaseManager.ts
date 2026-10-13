@@ -34,9 +34,9 @@ export class DatabaseManager {
     // CloudSync's ack path, so an install without a CloudSync must not
     // produce mutation ops either — they would accumulate forever.
     const cloudSyncConfigured =
-      settings.CLAUDE_MEM_CLOUD_SYNC_TOKEN !== '' &&
-      settings.CLAUDE_MEM_CLOUD_SYNC_USER_ID !== '' &&
-      settings.CLAUDE_MEM_CLOUD_SYNC_HUB_URL.trim() !== '';
+      settings.AGENT_MEM_CLOUD_SYNC_TOKEN !== '' &&
+      settings.AGENT_MEM_CLOUD_SYNC_USER_ID !== '' &&
+      settings.AGENT_MEM_CLOUD_SYNC_HUB_URL.trim() !== '';
 
     // The launch schema is SyncHub-native. SessionStore marks any pre-launch
     // local corpus as a nonqueued baseline once; only subsequent writes enter
@@ -44,11 +44,11 @@ export class DatabaseManager {
     this.sessionStore = new SessionStore(this.db, { syncOpsEnabled: cloudSyncConfigured });
     this.sessionSearch = new SessionSearch(this.db);
 
-    const chromaEnabled = settings.CLAUDE_MEM_CHROMA_ENABLED !== 'false';
+    const chromaEnabled = settings.AGENT_MEM_CHROMA_ENABLED !== 'false';
     if (chromaEnabled) {
-      this.chromaSync = new ChromaSync('claude-mem');
+      this.chromaSync = new ChromaSync('agent-mem');
     } else {
-      logger.info('DB', 'Chroma disabled via CLAUDE_MEM_CHROMA_ENABLED=false, using SQLite-only search');
+      logger.info('DB', 'Chroma disabled via AGENT_MEM_CHROMA_ENABLED=false, using SQLite-only search');
     }
 
     // Inactive installs get null so the write-site `getCloudSync()?.notify()`
@@ -62,7 +62,7 @@ export class DatabaseManager {
       purgeUndrainableSyncOutbox(this.db);
     }
 
-    purgeLinkedToolUses(this.db, resolveToolUsesRetentionDays(settings.CLAUDE_MEM_TOOL_USES_RETENTION_DAYS));
+    purgeLinkedToolUses(this.db, resolveToolUsesRetentionDays(settings.AGENT_MEM_TOOL_USES_RETENTION_DAYS));
 
     logger.info('DB', 'Database initialized (shared connection)');
   }

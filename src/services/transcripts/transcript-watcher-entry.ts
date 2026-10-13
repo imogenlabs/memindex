@@ -1,3 +1,4 @@
+import '../../shared/env-compat.js';
 import { runTranscriptCommand } from './cli.js';
 
 const subcommand = process.argv[2];

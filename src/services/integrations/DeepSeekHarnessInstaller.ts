@@ -7,7 +7,7 @@ import { writeJsonFileAtomic, readJsonFileWithBom } from '../../shared/atomic-js
 import { buildSpawnSyncInvocation, lookupWindowsCommand, spawnHidden } from '../../shared/spawn.js';
 import type { TranscriptSchema, TranscriptWatchConfig } from '../transcripts/types.js';
 
-const PACKAGE_NAME = '@claude-mem/dsh';
+const PACKAGE_NAME = '@agent-mem/dsh';
 const WATCH_NAME = 'dsh';
 const PROFILE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 function markerPath(): string { return join(DATA_DIR, 'integrations', 'dsh.json'); }
@@ -21,11 +21,11 @@ function readInstallState(): { profiles: string[] } {
 }
 export function dshWatchConfigPath(): string {
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-  return expandHome(settings.CLAUDE_MEM_TRANSCRIPTS_CONFIG_PATH);
+  return expandHome(settings.AGENT_MEM_TRANSCRIPTS_CONFIG_PATH);
 }
 export function findDshPackage(): string | null {
   const roots = [MARKETPLACE_ROOT];
-  if (process.env.CLAUDE_MEM_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
+  if (process.env.AGENT_MEM_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
   for (const root of roots) {
     const dir = join(root, 'dsh');
     if (existsSync(join(dir, 'package.json')) && existsSync(join(dir, 'lib', 'index.js'))) return dir;
@@ -51,7 +51,7 @@ export function installDshTranscriptWatch(packageDir: string): void {
     if (config.watches.some(watch => watch.name === WATCH_NAME)) throw new Error('A different watch already uses the name dsh.');
     config.schemas ??= {};
     config.schemas.dsh ??= schema;
-    const watch = { name: WATCH_NAME, path: sessions, schema: 'dsh', startAtEnd: true, managedBy: 'claude-mem' };
+    const watch = { name: WATCH_NAME, path: sessions, schema: 'dsh', startAtEnd: true, managedBy: 'agent-mem' };
     config.watches.push(watch);
   }
   writeJsonFileAtomic(dshWatchConfigPath(), config);
@@ -59,7 +59,7 @@ export function installDshTranscriptWatch(packageDir: string): void {
 export function uninstallDshTranscriptWatch(): void {
   if (!existsSync(dshWatchConfigPath())) return;
   const config = readWatchConfig();
-  config.watches = config.watches.filter(watch => !(watch.name === WATCH_NAME && (watch as typeof watch & { managedBy?: string }).managedBy === 'claude-mem'));
+  config.watches = config.watches.filter(watch => !(watch.name === WATCH_NAME && (watch as typeof watch & { managedBy?: string }).managedBy === 'agent-mem'));
   // A schema may be used by a user-managed watch; it is harmless to keep it.
   writeJsonFileAtomic(dshWatchConfigPath(), config);
 }
@@ -122,12 +122,12 @@ export async function installDeepSeekHarness(profile = 'web'): Promise<number> {
   try {
     installDshTranscriptWatch(packageDir);
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    if (settings.CLAUDE_MEM_TRANSCRIPTS_ENABLED === 'false') {
-      console.error('DSH recall installed, but automatic capture is disabled by CLAUDE_MEM_TRANSCRIPTS_ENABLED=false.');
+    if (settings.AGENT_MEM_TRANSCRIPTS_ENABLED === 'false') {
+      console.error('DSH recall installed, but automatic capture is disabled by AGENT_MEM_TRANSCRIPTS_ENABLED=false.');
       return 2;
     }
     console.log('DSH memory installed in profile ' + profile + '. Context and search use the native plugin; the worker captures transcripts once.');
-    console.log('Restart DSH to load the plugin. Start or restart the claude-mem worker to pick up the transcript watch.');
+    console.log('Restart DSH to load the plugin. Start or restart the agent-mem worker to pick up the transcript watch.');
     return 0;
   } catch (error) {
     console.error('DSH plugin installed, but transcript setup is incomplete: ' + String(error));

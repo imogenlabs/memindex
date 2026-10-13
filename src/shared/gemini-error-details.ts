@@ -87,7 +87,7 @@ export function parseGeminiErrorDetails(bodyText: string): GeminiErrorDetails {
 export const GEMINI_REGION_REFUSAL_CODE = 'location_unsupported';
 
 export const GEMINI_REGION_REFUSAL_ACTION =
-  'The Gemini API does not serve this region. Set CLAUDE_MEM_PROVIDER to another provider.';
+  'The Gemini API does not serve this region. Set AGENT_MEM_PROVIDER to another provider.';
 
 export function isGeminiRegionRefusal(status: number | undefined, bodyText: string): boolean {
   return (status === 400 || status === 403) && bodyText.toLowerCase().includes('location is not supported');

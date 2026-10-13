@@ -32,8 +32,8 @@ describe('getUvxBinDirs installer env-var honouring', () => {
     expect(dirs).toContain(join('/home/tester/.xdgdata', '..', 'bin'));
   });
 
-  it('honours the CLAUDE_MEM_CHROMA_UVX_PATH override', () => {
-    const dirs = getUvxBinDirs(opts({ CLAUDE_MEM_CHROMA_UVX_PATH: '/custom/bin' }));
+  it('honours the AGENT_MEM_CHROMA_UVX_PATH override', () => {
+    const dirs = getUvxBinDirs(opts({ AGENT_MEM_CHROMA_UVX_PATH: '/custom/bin' }));
     expect(dirs).toContain('/custom/bin');
   });
 

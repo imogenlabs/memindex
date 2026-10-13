@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const loggerUrl = pathToFileURL(fileURLToPath(new URL('../../src/utils/logger.ts', import.meta.url))).href;
 
 function runLogger(mode: 'repaired' | 'happy' | 'persistent') {
-  const root = mkdtempSync(join(tmpdir(), 'claude-mem-logger-recovery-'));
+  const root = mkdtempSync(join(tmpdir(), 'agent-mem-logger-recovery-'));
   try {
     const home = join(root, 'home');
     mkdirSync(home);
@@ -19,7 +19,7 @@ function runLogger(mode: 'repaired' | 'happy' | 'persistent') {
       import { logger } from ${JSON.stringify(loggerUrl)};
       import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
       import { join } from 'node:path';
-      const data = process.env.CLAUDE_MEM_DATA_DIR!;
+      const data = process.env.AGENT_MEM_DATA_DIR!;
       const mode = process.env.LOGGER_TEST_MODE;
       if (mode !== 'happy') writeFileSync(data, 'owned blocking file');
       logger.info('SYSTEM', 'logger-owned-first');
@@ -44,9 +44,9 @@ function runLogger(mode: 'repaired' | 'happy' | 'persistent') {
         TEMP: root,
         TMP: root,
         ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
-        CLAUDE_MEM_DATA_DIR: join(root, 'data'),
-        CLAUDE_MEM_TELEMETRY_ENABLED: 'false',
-        CLAUDE_MEM_TRACE_ENABLED: 'false',
+        AGENT_MEM_DATA_DIR: join(root, 'data'),
+        AGENT_MEM_TELEMETRY_ENABLED: 'false',
+        AGENT_MEM_TRACE_ENABLED: 'false',
         LOGGER_TEST_MODE: mode,
       },
       encoding: 'utf8',

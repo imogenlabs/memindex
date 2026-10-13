@@ -57,7 +57,7 @@ describe('FTS bloat reclaim', () => {
   let db: Database | null = null;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), 'claude-mem-fts-'));
+    tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-fts-'));
   });
 
   afterEach(() => {

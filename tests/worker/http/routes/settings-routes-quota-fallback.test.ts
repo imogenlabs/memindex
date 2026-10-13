@@ -46,7 +46,7 @@ describe('SettingsRoutes — quota fallback keys', () => {
   beforeEach(() => {
     priorSettingsContent = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf-8') : undefined;
     handler = captureSettingsPostHandler(new SettingsRoutes({} as any));
-    writeFileSync(settingsPath, JSON.stringify({ CLAUDE_MEM_PROVIDER: 'gemini' }));
+    writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_PROVIDER: 'gemini' }));
   });
 
   afterEach(() => {
@@ -59,29 +59,29 @@ describe('SettingsRoutes — quota fallback keys', () => {
 
   it('saves both keys from the viewer', () => {
     const { jsonSpy } = post(handler, {
-      CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER: 'claude',
-      CLAUDE_MEM_QUOTA_FALLBACK_MODEL: 'claude-haiku-4-5-20251001',
+      AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'claude',
+      AGENT_MEM_QUOTA_FALLBACK_MODEL: 'claude-haiku-4-5-20251001',
     });
     expect(jsonSpy).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(persisted.CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER).toBe('claude');
-    expect(persisted.CLAUDE_MEM_QUOTA_FALLBACK_MODEL).toBe('claude-haiku-4-5-20251001');
+    expect(persisted.AGENT_MEM_QUOTA_FALLBACK_PROVIDER).toBe('claude');
+    expect(persisted.AGENT_MEM_QUOTA_FALLBACK_MODEL).toBe('claude-haiku-4-5-20251001');
   });
 
   it('turns the fallback off with an empty value', () => {
-    post(handler, { CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER: 'claude' });
-    const { jsonSpy } = post(handler, { CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER: '' });
+    post(handler, { AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'claude' });
+    const { jsonSpy } = post(handler, { AGENT_MEM_QUOTA_FALLBACK_PROVIDER: '' });
     expect(jsonSpy).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
-    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER).toBe('');
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_QUOTA_FALLBACK_PROVIDER).toBe('');
   });
 
   it('rejects an unknown fallback provider and leaves the file alone', () => {
     const before = readFileSync(settingsPath, 'utf-8');
-    const { jsonSpy, statusSpy } = post(handler, { CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER: 'anthropic' });
+    const { jsonSpy, statusSpy } = post(handler, { AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'anthropic' });
     expect(statusSpy).toHaveBeenCalledWith(400);
     expect(jsonSpy).toHaveBeenCalledWith({
       success: false,
-      error: 'CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER must be "claude" (or empty, the default), "gemini", "openrouter", "openai-compatible", or "off"',
+      error: 'AGENT_MEM_QUOTA_FALLBACK_PROVIDER must be "claude" (or empty, the default), "gemini", "openrouter", "openai-compatible", or "off"',
     });
     expect(readFileSync(settingsPath, 'utf-8')).toBe(before);
   });

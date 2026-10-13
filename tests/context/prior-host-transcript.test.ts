@@ -11,7 +11,7 @@ const fixture = String.raw`
   import { generateContextWithStats } from './src/services/context/ContextBuilder.ts';
   import { ModeManager } from './src/services/domain/ModeManager.ts';
   ModeManager.getInstance().loadMode('code');
-  const store = new SessionStore(join(process.env.CLAUDE_MEM_DATA_DIR, 'claude-mem.db'));
+  const store = new SessionStore(join(process.env.AGENT_MEM_DATA_DIR, 'agent-mem.db'));
   const config = { observationTypes: new Set(['discovery']), observationConcepts: new Set(['how-it-works']), totalObservationCount: 10, mainAgentOnly: false, showLastMessage: true };
   const cwd = '/owned/project';
   const transcriptDir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', cwdToDashed(cwd));
@@ -37,10 +37,10 @@ describe('prior session transcript uses the observed host identity', () => {
     const dir = mkdtempSync(join(tmpdir(), 'prior-host-transcript-'));
     try {
       mkdirSync(join(dir, 'data'));
-      writeFileSync(join(dir, 'data', 'settings.json'), JSON.stringify({ CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE: 'true' }));
+      writeFileSync(join(dir, 'data', 'settings.json'), JSON.stringify({ AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE: 'true' }));
       const run = Bun.spawnSync([process.execPath, '-e', fixture], {
         cwd: join(import.meta.dir, '../..'),
-        env: { ...process.env, CLAUDE_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') },
+        env: { ...process.env, AGENT_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') },
         stdout: 'pipe', stderr: 'pipe',
       });
       if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));

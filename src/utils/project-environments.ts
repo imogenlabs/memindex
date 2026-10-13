@@ -4,8 +4,8 @@ import { logger } from './logger.js';
 
 /**
  * A named environment: several directories that share one memory bucket
- * (CLAUDE_MEM_PROJECT_ENVIRONMENTS). Patterns use the same glob rules as
- * CLAUDE_MEM_EXCLUDED_PROJECTS (`*`, `**`, `?`, leading `~`; a pattern also
+ * (AGENT_MEM_PROJECT_ENVIRONMENTS). Patterns use the same glob rules as
+ * AGENT_MEM_EXCLUDED_PROJECTS (`*`, `**`, `?`, leading `~`; a pattern also
  * matches a folder's name on its own), and `dir/**` covers `dir` itself.
  */
 export interface ProjectEnvironment {
@@ -25,7 +25,7 @@ export function parseProjectEnvironments(raw: unknown): ProjectEnvironment[] {
     try {
       value = JSON.parse(value);
     } catch (error: unknown) {
-      logger.warn('PROJECT_NAME', 'CLAUDE_MEM_PROJECT_ENVIRONMENTS is not valid JSON; ignoring it', {
+      logger.warn('PROJECT_NAME', 'AGENT_MEM_PROJECT_ENVIRONMENTS is not valid JSON; ignoring it', {
         error: error instanceof Error ? error.message : String(error),
       });
       return [];
@@ -33,7 +33,7 @@ export function parseProjectEnvironments(raw: unknown): ProjectEnvironment[] {
   }
   if (!Array.isArray(value)) {
     if (value !== undefined && value !== null) {
-      logger.warn('PROJECT_NAME', 'CLAUDE_MEM_PROJECT_ENVIRONMENTS must be an array; ignoring it', {});
+      logger.warn('PROJECT_NAME', 'AGENT_MEM_PROJECT_ENVIRONMENTS must be an array; ignoring it', {});
     }
     return [];
   }

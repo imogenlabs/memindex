@@ -13,7 +13,7 @@ import {
 import { SettingsRoutes } from '../../src/services/worker/http/routes/SettingsRoutes.js';
 import { logger } from '../../src/utils/logger.js';
 
-// CLAUDE_MEM_OPENROUTER_REASONING_EFFORT (#3001, #2995): a typed reasoning
+// AGENT_MEM_OPENROUTER_REASONING_EFFORT (#3001, #2995): a typed reasoning
 // control for openrouter.ai. Unset sends nothing; it never reaches a custom
 // gateway or the cmem gateway, and never overrides a wrap-up's own control.
 
@@ -45,7 +45,7 @@ describe('buildOpenRouterRequestBody reasoning effort', () => {
     }
   });
 
-  it('wins over a reasoning field in CLAUDE_MEM_OPENROUTER_EXTRA_BODY, keeping the rest of it', () => {
+  it('wins over a reasoning field in AGENT_MEM_OPENROUTER_EXTRA_BODY, keeping the rest of it', () => {
     const body = buildOpenRouterRequestBody({
       ...base,
       apiUrl: OPENROUTER_URL,
@@ -87,12 +87,12 @@ describe('parseOpenRouterReasoningEffort', () => {
 
 describe('resolveOpenRouterConfig reads the reasoning effort', () => {
   const ENV_KEYS = [
-    'CLAUDE_MEM_OPENROUTER_API_KEY',
-    'CLAUDE_MEM_OPENROUTER_BASE_URL',
-    'CLAUDE_MEM_OPENROUTER_MODEL',
-    'CLAUDE_MEM_OPENROUTER_REASONING_EFFORT',
+    'AGENT_MEM_OPENROUTER_API_KEY',
+    'AGENT_MEM_OPENROUTER_BASE_URL',
+    'AGENT_MEM_OPENROUTER_MODEL',
+    'AGENT_MEM_OPENROUTER_REASONING_EFFORT',
     'OPENROUTER_BASE_URL',
-    'CLAUDE_MEM_ENV_FILE',
+    'AGENT_MEM_ENV_FILE',
     'CMEM_PRO_ORIGIN',
   ];
   let tempDir: string;
@@ -108,7 +108,7 @@ describe('resolveOpenRouterConfig reads the reasoning effort', () => {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
-    process.env.CLAUDE_MEM_ENV_FILE = join(tempDir, '.env');
+    process.env.AGENT_MEM_ENV_FILE = join(tempDir, '.env');
   });
 
   afterEach(() => {
@@ -120,17 +120,17 @@ describe('resolveOpenRouterConfig reads the reasoning effort', () => {
   });
 
   const writeSettings = (settings: Record<string, unknown>) =>
-    writeFileSync(settingsPath, JSON.stringify({ CLAUDE_MEM_PROVIDER: 'openrouter', ...settings }));
+    writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_PROVIDER: 'openrouter', ...settings }));
 
   it('carries a valid value', () => {
-    writeSettings({ CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-or-v1-personal', CLAUDE_MEM_OPENROUTER_REASONING_EFFORT: 'minimal' });
+    writeSettings({ AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-v1-personal', AGENT_MEM_OPENROUTER_REASONING_EFFORT: 'minimal' });
     expect(resolveOpenRouterConfig(settingsPath).reasoningEffort).toBe('minimal');
   });
 
   it('ignores an invalid value with one warning, never throwing on a status poll', () => {
     const warn = spyOn(logger, 'warn').mockImplementation(() => {});
     try {
-      writeSettings({ CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-or-v1-personal', CLAUDE_MEM_OPENROUTER_REASONING_EFFORT: 'turbo' });
+      writeSettings({ AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-v1-personal', AGENT_MEM_OPENROUTER_REASONING_EFFORT: 'turbo' });
       expect(resolveOpenRouterConfig(settingsPath).reasoningEffort).toBeUndefined();
       expect(resolveOpenRouterConfig(settingsPath).reasoningEffort).toBeUndefined();
       expect(warn.mock.calls.filter(call => String(call[1]).includes('REASONING_EFFORT')).length).toBe(1);
@@ -141,10 +141,10 @@ describe('resolveOpenRouterConfig reads the reasoning effort', () => {
 
   it('attaches nothing for the cmem gateway tuple', () => {
     writeSettings({
-      CLAUDE_MEM_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
-      CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
-      CLAUDE_MEM_OPENROUTER_MODEL: 'cmem-observer',
-      CLAUDE_MEM_OPENROUTER_REASONING_EFFORT: 'none',
+      AGENT_MEM_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
+      AGENT_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
+      AGENT_MEM_OPENROUTER_MODEL: 'cmem-observer',
+      AGENT_MEM_OPENROUTER_REASONING_EFFORT: 'none',
     });
     expect(resolveOpenRouterConfig(settingsPath).reasoningEffort).toBeUndefined();
   });
@@ -159,7 +159,7 @@ describe('the viewer reasoning-effort select', () => {
     expect(values).toEqual(['', ...OPENROUTER_REASONING_EFFORTS]);
   });
 
-  it('is hidden for the claude-mem observer, which sets its own reasoning policy', () => {
+  it('is hidden for the agent-mem observer, which sets its own reasoning policy', () => {
     const gate = modal.lastIndexOf('{!observerManagesBaseUrl && (', modal.indexOf('label="Reasoning effort"'));
     expect(gate).toBeGreaterThan(-1);
     expect(modal.indexOf('label="Reasoning effort"') - gate).toBeLessThan(200);
@@ -169,7 +169,7 @@ describe('the viewer reasoning-effort select', () => {
 describe('the settings API validates the reasoning effort', () => {
   const validate = (value: string) => (new SettingsRoutes({} as never) as unknown as {
     validateSettings(settings: unknown): { valid: boolean; error?: string };
-  }).validateSettings({ CLAUDE_MEM_OPENROUTER_REASONING_EFFORT: value });
+  }).validateSettings({ AGENT_MEM_OPENROUTER_REASONING_EFFORT: value });
 
   it('accepts empty and the documented values', () => {
     for (const value of ['', 'none', 'minimal', 'low', 'medium', 'high']) expect(validate(value).valid).toBe(true);

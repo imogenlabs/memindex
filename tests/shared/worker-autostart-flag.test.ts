@@ -14,7 +14,7 @@ import { DATA_DIR } from '../../src/shared/paths.js';
 import { isWorkerAutostartDisabled } from '../../src/shared/worker-autostart.js';
 
 /**
- * CLAUDE_MEM_WORKER_AUTOSTART=false: the worker is managed externally. Hooks
+ * AGENT_MEM_WORKER_AUTOSTART=false: the worker is managed externally. Hooks
  * must still USE a running worker, must never launch, kill or recycle one, and
  * a down worker must not feed the fail-loud counter.
  */
@@ -121,17 +121,17 @@ function hookFailureCount(): number {
 
 describe('isWorkerAutostartDisabled', () => {
   it('is disabled only by an explicit false', () => {
-    expect(isWorkerAutostartDisabled({ CLAUDE_MEM_WORKER_AUTOSTART: 'false' })).toBe(true);
-    expect(isWorkerAutostartDisabled({ CLAUDE_MEM_WORKER_AUTOSTART: ' FALSE ' })).toBe(true);
-    expect(isWorkerAutostartDisabled({ CLAUDE_MEM_WORKER_AUTOSTART: 'true' })).toBe(false);
-    expect(isWorkerAutostartDisabled({ CLAUDE_MEM_WORKER_AUTOSTART: '' })).toBe(false);
+    expect(isWorkerAutostartDisabled({ AGENT_MEM_WORKER_AUTOSTART: 'false' })).toBe(true);
+    expect(isWorkerAutostartDisabled({ AGENT_MEM_WORKER_AUTOSTART: ' FALSE ' })).toBe(true);
+    expect(isWorkerAutostartDisabled({ AGENT_MEM_WORKER_AUTOSTART: 'true' })).toBe(false);
+    expect(isWorkerAutostartDisabled({ AGENT_MEM_WORKER_AUTOSTART: '' })).toBe(false);
     expect(isWorkerAutostartDisabled({})).toBe(false);
   });
 });
 
-describe('CLAUDE_MEM_WORKER_AUTOSTART opt-out in the hook path', () => {
+describe('AGENT_MEM_WORKER_AUTOSTART opt-out in the hook path', () => {
   const originalFetch = global.fetch;
-  const originalScript = process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
+  const originalScript = process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
   let scriptDir: string;
 
   beforeEach(() => {
@@ -141,10 +141,10 @@ describe('CLAUDE_MEM_WORKER_AUTOSTART opt-out in the hook path', () => {
     versionMatch = { matches: true, pluginVersion: '13.4.1', workerVersion: '13.4.1' };
     spawnCalls.length = 0;
     killCalls.length = 0;
-    scriptDir = mkdtempSync(join(tmpdir(), 'claude-mem-autostart-'));
+    scriptDir = mkdtempSync(join(tmpdir(), 'agent-mem-autostart-'));
     const scriptPath = join(scriptDir, 'worker-service.cjs');
     writeFileSync(scriptPath, '');
-    process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = scriptPath;
+    process.env.AGENT_MEM_WORKER_SCRIPT_PATH = scriptPath;
     global.fetch = mock((url: string | URL | Request) => {
       if (!workerUp) return Promise.reject(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }));
       const u = typeof url === 'string' ? url : url.toString();
@@ -158,13 +158,13 @@ describe('CLAUDE_MEM_WORKER_AUTOSTART opt-out in the hook path', () => {
 
   afterEach(() => {
     global.fetch = originalFetch;
-    if (originalScript === undefined) delete process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
-    else process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = originalScript;
+    if (originalScript === undefined) delete process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
+    else process.env.AGENT_MEM_WORKER_SCRIPT_PATH = originalScript;
     rmSync(scriptDir, { recursive: true, force: true });
   });
 
   it('still uses a worker that is already running', async () => {
-    settings = { CLAUDE_MEM_WORKER_AUTOSTART: 'false' };
+    settings = { AGENT_MEM_WORKER_AUTOSTART: 'false' };
     const workerUtils = await importWorkerUtilsFresh();
 
     expect(await workerUtils.ensureWorkerAliveOnce()).toBe(true);
@@ -172,7 +172,7 @@ describe('CLAUDE_MEM_WORKER_AUTOSTART opt-out in the hook path', () => {
   });
 
   it('never lazy-spawns, and a down worker skips quietly without feeding the fail-loud counter', async () => {
-    settings = { CLAUDE_MEM_WORKER_AUTOSTART: 'false' };
+    settings = { AGENT_MEM_WORKER_AUTOSTART: 'false' };
     workerUp = false;
     const before = hookFailureCount();
     const workerUtils = await importWorkerUtilsFresh();
@@ -186,7 +186,7 @@ describe('CLAUDE_MEM_WORKER_AUTOSTART opt-out in the hook path', () => {
   });
 
   it('never recycles a mismatched worker it did not start; it uses it as is', async () => {
-    settings = { CLAUDE_MEM_WORKER_AUTOSTART: 'false' };
+    settings = { AGENT_MEM_WORKER_AUTOSTART: 'false' };
     versionMatch = { matches: false, pluginVersion: '13.4.1', workerVersion: '13.3.0' };
     const workerUtils = await importWorkerUtilsFresh();
 
@@ -196,7 +196,7 @@ describe('CLAUDE_MEM_WORKER_AUTOSTART opt-out in the hook path', () => {
   });
 
   it('bounds the readiness wait on a mismatched external worker by the hook budget (#3434)', async () => {
-    settings = { CLAUDE_MEM_WORKER_AUTOSTART: 'false' };
+    settings = { AGENT_MEM_WORKER_AUTOSTART: 'false' };
     versionMatch = { matches: false, pluginVersion: '13.4.1', workerVersion: '13.3.0' };
     workerReady = false;
     const workerUtils = await importWorkerUtilsFresh();

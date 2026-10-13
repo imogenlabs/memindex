@@ -15,7 +15,7 @@ export const userMessageHandler: EventHandler = {
   async execute(input: NormalizedHookInput): Promise<HookResult> {
     const cwd = input.cwd ?? process.cwd();
     // Same exclusion gate as SessionStart / file-context / capture. #3511
-    // closed after the SessionStart path honored CLAUDE_MEM_EXCLUDED_PROJECTS,
+    // closed after the SessionStart path honored AGENT_MEM_EXCLUDED_PROJECTS,
     // but UserPromptSubmit still fetched and bannered context for excluded dirs.
     if (!shouldTrackProject(cwd)) {
       return { exitCode: HOOK_EXIT_CODES.SUCCESS };
@@ -46,7 +46,7 @@ export const userMessageHandler: EventHandler = {
     // like the old stderr write, but inside the HookResult contract). This
     // handler MUST stay pure — no process.stderr.write / console.* / process.exit.
     const bannerText =
-      "\n\n" + String.fromCodePoint(0x1F4DD) + " Claude-Mem Context Loaded\n\n" +
+      "\n\n" + String.fromCodePoint(0x1F4DD) + " Agent Mem Context Loaded\n\n" +
       output +
       "\n\n" + String.fromCodePoint(0x1F4A1) + " Wrap any message with <private> ... </private> to prevent storing sensitive information.\n" +
       "\n" + String.fromCodePoint(0x1F4AC) + " Community https://discord.gg/J4wttp9vDu" +

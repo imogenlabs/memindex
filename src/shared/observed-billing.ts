@@ -6,7 +6,7 @@ import { parseJsonWithBom } from './atomic-json.js';
 
 /**
  * Billing posture of the OBSERVED Claude Code session (the user's IDE session,
- * not the observer claude-mem uses to write observations).
+ * not the observer agent-mem uses to write observations).
  *
  * Closed set, kept low-cardinality for telemetry. `max`/`pro`/`team`/`enterprise`
  * come from `oauthAccount.organizationType` with the `claude_` prefix stripped;

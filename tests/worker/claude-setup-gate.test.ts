@@ -285,7 +285,7 @@ describe('Claude setup-required generator gate', () => {
     let shim: string;
 
     beforeEach(() => {
-      dir = mkdtempSync(join(tmpdir(), 'claude-mem-shim-'));
+      dir = mkdtempSync(join(tmpdir(), 'agent-mem-shim-'));
       shim = join(dir, 'claude.cmd');
       writeFileSync(shim, '@echo off\r\n');
       findClaudeExecutableImpl = () => shim;

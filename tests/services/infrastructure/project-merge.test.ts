@@ -1,4 +1,4 @@
-// plan-20 step 2 — `claude-mem project merge <from> <into>` folds one project's
+// plan-20 step 2 — `agent-mem project merge <from> <into>` folds one project's
 // memory into another without rewriting any row, and the fold travels to every
 // device through cloud sync as a remap_project op.
 import { afterAll, afterEach, describe, expect, it, mock } from 'bun:test';
@@ -54,10 +54,10 @@ function seed(store: SessionStore, memoryId: string, project: string): number {
 }
 
 function freshDatabase(): { dataDirectory: string; dbPath: string } {
-  tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-project-merge-'));
+  tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-project-merge-'));
   const dataDirectory = path.join(tempRoot, 'data');
   mkdirSync(dataDirectory, { recursive: true });
-  return { dataDirectory, dbPath: path.join(dataDirectory, 'claude-mem.db') };
+  return { dataDirectory, dbPath: path.join(dataDirectory, 'agent-mem.db') };
 }
 
 describe('project merge (plan-20)', () => {

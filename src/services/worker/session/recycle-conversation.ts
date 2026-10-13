@@ -11,7 +11,7 @@
  * claimed batch goes back to pending, the outgrown conversation is dropped, and
  * the next captured tool call opens a fresh generation seeded with the
  * session's own observations. No turn is "trimmed" and no gap is invented:
- * continuity rides on the observations claude-mem has already written.
+ * continuity rides on the observations agent-mem has already written.
  */
 
 import { randomUUID } from 'crypto';
@@ -106,14 +106,14 @@ export function openObserverGeneration(session: ActiveSession, initPrompt: strin
 
 /**
  * Whether a generator sends its init prompt as a request of its own
- * (CLAUDE_MEM_OBSERVE_BARE_PROMPTS). The init prompt carries the user's
+ * (AGENT_MEM_OBSERVE_BARE_PROMPTS). The init prompt carries the user's
  * request and no tool call, so the observer has nothing to record and nearly
  * always answers <skip_summary reason="noise" />: a full prefill for a
  * nine-token reply. Off by default: the prompt opens the generation and goes
  * out with the first tool event or summary, in that event's one request.
  */
 export function observesBarePrompts(): boolean {
-  return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).CLAUDE_MEM_OBSERVE_BARE_PROMPTS === 'true';
+  return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).AGENT_MEM_OBSERVE_BARE_PROMPTS === 'true';
 }
 
 /**

@@ -28,7 +28,7 @@ describe('TranscriptWatcher missing files', () => {
   let loggerSpies: ReturnType<typeof spyOn>[] = [];
 
   beforeEach(() => {
-    tmpRoot = join(tmpdir(), `claude-mem-transcript-missing-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    tmpRoot = join(tmpdir(), `agent-mem-transcript-missing-${Date.now()}-${Math.random().toString(16).slice(2)}`);
     mkdirSync(tmpRoot, { recursive: true });
     loggerSpies = [
       spyOn(logger, 'info').mockImplementation(() => {}),

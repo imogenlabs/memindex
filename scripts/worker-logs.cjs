@@ -10,7 +10,7 @@ const CHUNK_SIZE = 64 * 1024;
 
 function todaysLogPath() {
   const stamp = new Date().toISOString().slice(0, 10);
-  return path.join(resolveDataDir(), 'logs', `claude-mem-${stamp}.log`);
+  return path.join(resolveDataDir(), 'logs', `agent-mem-${stamp}.log`);
 }
 
 function readAt(fd, position, length) {

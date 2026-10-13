@@ -7,7 +7,7 @@
  * because the refusal was never classified, every later tool call re-sent an
  * over-ceiling prompt that could not succeed.
  *
- * The fix is NOT to trim the transcript. claude-mem already has a compressed
+ * The fix is NOT to trim the transcript. agent-mem already has a compressed
  * representation of a session: the observations it has been writing all along.
  * So the conversation runs in bounded *generations* — when one approaches the
  * ceiling it is retired and a fresh one starts, seeded with the session's own

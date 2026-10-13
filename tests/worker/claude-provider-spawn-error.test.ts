@@ -167,7 +167,7 @@ describe('ClaudeProvider startSession spawn-error classification', () => {
     const status = getDependencyStatus('claude_cli');
     expect(status?.executablePath).toBe('/mock/codex.cmd');
     expect(status?.executableFingerprint).toBeDefined();
-    expect(status?.remediation).toContain('CLAUDE_MEM_PROVIDER to codex');
+    expect(status?.remediation).toContain('AGENT_MEM_PROVIDER to codex');
   });
 
   it('rethrows an already-classified error untouched (an observer-dir failure keeps its code)', async () => {

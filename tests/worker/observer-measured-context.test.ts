@@ -134,9 +134,9 @@ beforeEach(() => {
     }) as never),
     spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      CLAUDE_MEM_TIER_ROUTING_ENABLED: 'false',
+      AGENT_MEM_TIER_ROUTING_ENABLED: 'false',
       // A known 200k window keeps the budget at the 400k-char default.
-      CLAUDE_MEM_OBSERVER_CONTEXT_WINDOW: '200000',
+      AGENT_MEM_OBSERVER_CONTEXT_WINDOW: '200000',
     })),
     spyOn(logger, 'debug').mockImplementation(() => {}),
     spyOn(logger, 'info').mockImplementation(() => {}),
@@ -198,9 +198,9 @@ describe('an HTTP provider feeds prompt_tokens into the budget', () => {
     // Only a separate init request has a reading of its own.
     spies[1].mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      CLAUDE_MEM_TIER_ROUTING_ENABLED: 'false',
-      CLAUDE_MEM_OBSERVER_CONTEXT_WINDOW: '200000',
-      CLAUDE_MEM_OBSERVE_BARE_PROMPTS: 'true',
+      AGENT_MEM_TIER_ROUTING_ENABLED: 'false',
+      AGENT_MEM_OBSERVER_CONTEXT_WINDOW: '200000',
+      AGENT_MEM_OBSERVE_BARE_PROMPTS: 'true',
     }));
     const session = makeSession();
     const queue = makeQueue(session, [observation(0), observation(1)]);

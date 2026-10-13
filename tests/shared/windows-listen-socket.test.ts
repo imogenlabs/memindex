@@ -40,7 +40,7 @@ describe('windows-listen-socket — HANDLE_FLAG_INHERIT clear (#3300)', () => {
   it('prevents a Windows child from keeping the port after the parent exits', async () => {
     if (process.platform !== 'win32') return;
 
-    const tempDir = mkdtempSync(join(tmpdir(), 'claude-mem-listen-inherit-'));
+    const tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-listen-inherit-'));
     const markerPath = join(tempDir, 'marker.json');
     const scriptPath = join(tempDir, 'parent.mjs');
 

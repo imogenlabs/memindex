@@ -1,11 +1,11 @@
 {
-  "id": "claude-mem",
-  "name": "Claude-Mem (Persistent Memory)",
-  "description": "OpenClaw plugin for Claude-Mem. Records observations from embedded runner sessions and streams them to messaging channels.",
+  "id": "agent-mem",
+  "name": "Agent Mem (Persistent Memory)",
+  "description": "OpenClaw plugin for Agent Mem. Records observations from embedded runner sessions and streams them to messaging channels.",
   "kind": "memory",
   "version": "13.37.0",
   "license": "Apache-2.0",
-  "author": "thedotmack",
+  "author": "agent-mem",
   "homepage": "https://claude-mem.ai",
   "skills": [
     "skills/make-plan",
@@ -30,13 +30,13 @@
       },
       "workerPort": {
         "type": "number",
-        "default": 37777,
-        "description": "Port for Claude-Mem worker service"
+        "default": 38777,
+        "description": "Port for Agent Mem worker service"
       },
       "workerHost": {
         "type": "string",
         "default": "127.0.0.1",
-        "description": "Hostname for Claude-Mem worker service. Set to host.docker.internal when the gateway runs in Docker and the worker runs on the host."
+        "description": "Hostname for Agent Mem worker service. Set to host.docker.internal when the gateway runs in Docker and the worker runs on the host."
       },
       "project": {
         "type": "string",

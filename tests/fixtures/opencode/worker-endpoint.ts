@@ -7,8 +7,8 @@ import { ingestObservation, setIngestContext } from '../../../src/services/worke
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 const scenario=process.argv[2];
 const host=scenario.startsWith('ipv6')?'::1':scenario==='default'?'127.0.0.1':'0.0.0.0';
-if(scenario.endsWith('-env')||scenario==='env-over-file')process.env.CLAUDE_MEM_WORKER_HOST=host;
-else delete process.env.CLAUDE_MEM_WORKER_HOST;
+if(scenario.endsWith('-env')||scenario==='env-over-file')process.env.AGENT_MEM_WORKER_HOST=host;
+else delete process.env.AGENT_MEM_WORKER_HOST;
 const store=new SessionStore(':memory:');
 const db:any={getSessionStore:()=>store,getSessionById:(id:number)=>store.getSessionById(id),getChromaSync:()=>null,getCloudSync:()=>null};
 const manager=new SessionManager(db);
@@ -20,12 +20,12 @@ const server=Bun.serve({hostname:host,port:0,async fetch(request){
  const body:any=await request.json();posts++;
  return Response.json(await ingestObservation({contentSessionId:body.contentSessionId,toolName:body.tool_name,toolInput:body.tool_input,toolResponse:body.tool_response,cwd:body.cwd,platformSource:body.platform_source}));
 }});
-writeFileSync(join(process.env.CLAUDE_MEM_DATA_DIR!,'settings.json'),JSON.stringify({...SettingsDefaultsManager.getAllDefaults(),CLAUDE_MEM_WORKER_PORT:String(server.port),CLAUDE_MEM_WORKER_HOST:scenario==='env-over-file'?'127.0.0.1':host,CLAUDE_MEM_OBSERVE_BARE_PROMPTS:'false'}));
+writeFileSync(join(process.env.AGENT_MEM_DATA_DIR!,'settings.json'),JSON.stringify({...SettingsDefaultsManager.getAllDefaults(),AGENT_MEM_WORKER_PORT:String(server.port),AGENT_MEM_WORKER_HOST:scenario==='env-over-file'?'127.0.0.1':host,AGENT_MEM_OBSERVE_BARE_PROMPTS:'false'}));
 try{
- const {default:definition}=await import(process.env.CLAUDE_MEM_OPENCODE_MODULE || '../../../src/integrations/opencode-plugin/index.ts');
+ const {default:definition}=await import(process.env.AGENT_MEM_OPENCODE_MODULE || '../../../src/integrations/opencode-plugin/index.ts');
  // V1 hosts (1.3.4+) read `server`; V2 reads `id` + `setup`. This fixture
  // exercises the V1 hook contract.
- const hooks=await definition.server({client:{},project:{},directory:process.env.CLAUDE_MEM_DATA_DIR!,worktree:process.env.CLAUDE_MEM_DATA_DIR!,serverUrl:new URL('http://127.0.0.1'),$:null});
+ const hooks=await definition.server({client:{},project:{},directory:process.env.AGENT_MEM_DATA_DIR!,worktree:process.env.AGENT_MEM_DATA_DIR!,serverUrl:new URL('http://127.0.0.1'),$:null});
  await hooks['tool.execute.after']({tool:'ownedTool',sessionID:'owned-endpoint-session',callID:'owned-call',args:{owned:true}},{title:'owned',output:'owned output',metadata:{}});
  const output={system:[] as string[]};await hooks['experimental.chat.system.transform']({sessionID:'owned-endpoint-session'},output);
  const sessions:any[]=store.db.query('SELECT content_session_id,platform_source FROM sdk_sessions').all();

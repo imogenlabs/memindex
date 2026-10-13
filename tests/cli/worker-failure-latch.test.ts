@@ -15,7 +15,7 @@ interface PersistedFailureState {
 }
 
 function createStateDir(state: PersistedFailureState): string {
-  const dataDir = mkdtempSync(join(tmpdir(), 'claude-mem-hook-failure-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-hook-failure-'));
   testDirs.push(dataDir);
   const statePath = join(dataDir, 'state', 'hook-failures.json');
   mkdirSync(dirname(statePath), { recursive: true });
@@ -36,10 +36,10 @@ function recordFailure(dataDir: string, threshold: number): ReturnType<typeof Bu
     cwd: REPO_ROOT,
     env: {
       ...process.env,
-      CLAUDE_MEM_DATA_DIR: dataDir,
+      AGENT_MEM_DATA_DIR: dataDir,
       CLAUDE_CONFIG_DIR: dataDir,
-      CLAUDE_MEM_HOOK_FAIL_LOUD_THRESHOLD: String(threshold),
-      CLAUDE_MEM_TELEMETRY: '0',
+      AGENT_MEM_HOOK_FAIL_LOUD_THRESHOLD: String(threshold),
+      AGENT_MEM_TELEMETRY: '0',
     },
   });
 }
@@ -53,9 +53,9 @@ function resetFailureState(dataDir: string): ReturnType<typeof Bun.spawnSync> {
     cwd: REPO_ROOT,
     env: {
       ...process.env,
-      CLAUDE_MEM_DATA_DIR: dataDir,
+      AGENT_MEM_DATA_DIR: dataDir,
       CLAUDE_CONFIG_DIR: dataDir,
-      CLAUDE_MEM_TELEMETRY: '0',
+      AGENT_MEM_TELEMETRY: '0',
     },
   });
 }
@@ -75,7 +75,7 @@ describe('worker-unreachable fail-loud latch', () => {
     const first = recordFailure(dataDir, 3);
     expect(first.exitCode).toBe(0);
     expect(new TextDecoder().decode(first.stderr)).toContain(
-      'claude-mem worker unreachable for 5 consecutive hooks'
+      'agent-mem worker unreachable for 5 consecutive hooks'
     );
     expect(readState(dataDir)).toMatchObject({
       consecutiveFailures: 5,
@@ -84,7 +84,7 @@ describe('worker-unreachable fail-loud latch', () => {
 
     const second = recordFailure(dataDir, 3);
     expect(second.exitCode).toBe(0);
-    expect(new TextDecoder().decode(second.stderr)).not.toContain('claude-mem worker unreachable');
+    expect(new TextDecoder().decode(second.stderr)).not.toContain('agent-mem worker unreachable');
     expect(readState(dataDir)).toMatchObject({
       consecutiveFailures: 6,
       thresholdTripped: true,
@@ -111,10 +111,10 @@ describe('worker-unreachable fail-loud latch', () => {
       cwd: REPO_ROOT,
       env: {
         ...process.env,
-        CLAUDE_MEM_DATA_DIR: dataDir,
+        AGENT_MEM_DATA_DIR: dataDir,
         CLAUDE_CONFIG_DIR: dataDir,
-        CLAUDE_MEM_HOOK_FAIL_LOUD_THRESHOLD: '3',
-        CLAUDE_MEM_TELEMETRY: '0',
+        AGENT_MEM_HOOK_FAIL_LOUD_THRESHOLD: '3',
+        AGENT_MEM_TELEMETRY: '0',
       },
       stdout: 'pipe' as const,
       stderr: 'pipe' as const,
@@ -128,7 +128,7 @@ describe('worker-unreachable fail-loud latch', () => {
     const errors = await Promise.all(workers.map(worker => new Response(worker.stderr).text()));
 
     expect(exits.filter(exit => exit === 0)).toHaveLength(6);
-    expect(errors.join('').match(/claude-mem worker unreachable/g)?.length).toBe(1);
+    expect(errors.join('').match(/agent-mem worker unreachable/g)?.length).toBe(1);
     const state = readState(dataDir);
     expect(state.thresholdTripped).toBe(true);
     expect(state.consecutiveFailures).toBeGreaterThanOrEqual(3);
@@ -145,8 +145,8 @@ describe('worker-unreachable fail-loud latch', () => {
 
     expect(first.exitCode).toBe(0);
     expect(second.exitCode).toBe(0);
-    expect(new TextDecoder().decode(first.stderr)).not.toContain('claude-mem worker unreachable');
-    expect(new TextDecoder().decode(second.stderr)).not.toContain('claude-mem worker unreachable');
+    expect(new TextDecoder().decode(first.stderr)).not.toContain('agent-mem worker unreachable');
+    expect(new TextDecoder().decode(second.stderr)).not.toContain('agent-mem worker unreachable');
     expect(readState(dataDir)).toEqual({ consecutiveFailures: 2, lastFailureAt: 1 });
   });
 
@@ -168,9 +168,9 @@ describe('worker-unreachable fail-loud latch', () => {
       cwd: REPO_ROOT,
       env: {
         ...process.env,
-        CLAUDE_MEM_DATA_DIR: dataDir,
+        AGENT_MEM_DATA_DIR: dataDir,
         CLAUDE_CONFIG_DIR: dataDir,
-        CLAUDE_MEM_TELEMETRY: '0',
+        AGENT_MEM_TELEMETRY: '0',
       },
       stdout: 'pipe',
       stderr: 'pipe',
@@ -195,7 +195,7 @@ describe('worker-unreachable fail-loud latch', () => {
     const thresholdFailure = recordFailure(dataDir, 2);
     expect(thresholdFailure.exitCode).toBe(0);
     expect(new TextDecoder().decode(thresholdFailure.stderr)).toContain(
-      'claude-mem worker unreachable for 2 consecutive hooks'
+      'agent-mem worker unreachable for 2 consecutive hooks'
     );
   });
 });

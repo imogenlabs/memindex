@@ -16,7 +16,7 @@ import { readOwnedWorkerPidInfo, verifyWorkerPidFileOwnership, type PidInfo } fr
  *   that failed. `ownerPid` is the verified PID-file owner now on the port,
  *   when there is one.
  * - `port-held-by-other-process`: something accepts connections on the port,
- *   but no live claude-mem worker owns it and it never accepted a shutdown.
+ *   but no live agent-mem worker owns it and it never accepted a shutdown.
  */
 export type ShutdownBlocker =
   | { kind: 'worker-still-running'; pid: number | null }
@@ -24,7 +24,7 @@ export type ShutdownBlocker =
   | { kind: 'port-held-by-other-process' };
 
 export type ShutdownResult =
-  /** No claude-mem worker was running on the port, or the targeted one exited and freed it. */
+  /** No agent-mem worker was running on the port, or the targeted one exited and freed it. */
   | { stopped: true; workerWasRunning: boolean }
   | { stopped: false; workerWasRunning: boolean; blocker: ShutdownBlocker };
 
@@ -33,7 +33,7 @@ export type PortProbeResult = 'open' | 'refused' | 'no-answer';
 
 /** The evidence sources, injectable so tests never touch real ports or PIDs. */
 export interface ShutdownProbes {
-  /** The live, verified claude-mem worker that owns the PID file, or null. Read again at the deadline. */
+  /** The live, verified agent-mem worker that owns the PID file, or null. Read again at the deadline. */
   readOwnedWorker: () => PidInfo | null;
   /** Whether that worker's process is still alive (it may exit while we wait). */
   isOwnedWorkerAlive: (worker: PidInfo) => boolean;
@@ -83,7 +83,7 @@ const DEFAULT_PROBES: ShutdownProbes = {
 };
 
 /**
- * Stop the claude-mem worker on `port` and wait until it is gone.
+ * Stop the agent-mem worker on `port` and wait until it is gone.
  *
  * Liveness comes from the ownership record (the worker PID file plus its start
  * token, plan-15), not from network error classes: HTTP timeouts, resets and
@@ -165,7 +165,7 @@ export async function shutdownWorkerAndWait(
   }
   // The targeted worker is gone, yet the port answers: whoever holds it now
   // is a different process. Name it only when the PID file verifies a new
-  // claude-mem worker on this port.
+  // agent-mem worker on this port.
   const currentOwner = readOwnedWorkerOnPort();
   return {
     workerWasRunning: true,

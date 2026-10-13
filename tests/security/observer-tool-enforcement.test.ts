@@ -118,7 +118,7 @@ describe('Observer/KnowledgeAgent SDK tool enforcement (hardened-options)', () =
       const result = await callCanUseTool(
         { ...BASE_INPUT, sessionDbId: 42, contentSessionId: 'cs-1', project: 'demo' },
         'Write',
-        { file_path: '/tmp/CLAUDE_MEM_PWNED.txt', content: 'pwned' }
+        { file_path: '/tmp/AGENT_MEM_PWNED.txt', content: 'pwned' }
       );
       expect(result.behavior).toBe('deny');
 
@@ -237,7 +237,7 @@ describe('F1: the empty tool list reaches the Claude CLI', () => {
   it.skipIf(process.platform === 'win32')(
     'the spawned Observer argv carries --tools= (SDK serialization -> spawn factory -> child argv)',
     async () => {
-      const fakeCliDir = mkdtempSync(join(tmpdir(), 'claude-mem-fake-cli-'));
+      const fakeCliDir = mkdtempSync(join(tmpdir(), 'agent-mem-fake-cli-'));
       const argvOutPath = join(fakeCliDir, 'argv.txt');
       const fakeCliPath = join(fakeCliDir, 'claude');
       // A stand-in `claude` that records its argv, one token per line, and exits.

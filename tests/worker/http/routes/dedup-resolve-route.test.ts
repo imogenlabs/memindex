@@ -12,7 +12,7 @@ let store: SessionStore;
 let server: Server;
 let endpoint: string;
 let candidateId: number;
-const previousEnabled = process.env.CLAUDE_MEM_DEDUP_ENABLED;
+const previousEnabled = process.env.AGENT_MEM_DEDUP_ENABLED;
 
 beforeAll(async () => {
   const app = express();
@@ -28,12 +28,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  if (previousEnabled === undefined) delete process.env.CLAUDE_MEM_DEDUP_ENABLED;
-  else process.env.CLAUDE_MEM_DEDUP_ENABLED = previousEnabled;
+  if (previousEnabled === undefined) delete process.env.AGENT_MEM_DEDUP_ENABLED;
+  else process.env.AGENT_MEM_DEDUP_ENABLED = previousEnabled;
 });
 
 beforeEach(() => {
-  process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
+  process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
   store = new SessionStore(':memory:');
   const id = store.createSDKSession('c-p', 'p', 'prompt');
   store.updateMemorySessionId(id, 'm-p');
@@ -85,7 +85,7 @@ describe('POST /api/dedup/candidates/:id/resolve', () => {
   });
 
   it('returns 409 while dedup is disabled and leaves the candidate pending', async () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'false';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'false';
     const response = await resolve(candidateId, { status: 'distinct' });
     expect(response.status).toBe(409);
     expect((await response.json() as { error: string }).error).toBe('dedup_disabled');

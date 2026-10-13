@@ -8,35 +8,35 @@ import { contextHandler } from '../../../src/cli/handlers/context.js';
 import { hasInjected, markInjected } from '../../../src/shared/kimi-context-gate.js';
 import type { NormalizedHookInput } from '../../../src/cli/types.js';
 
-const ORIGINAL_PORT = process.env.CLAUDE_MEM_WORKER_PORT;
+const ORIGINAL_PORT = process.env.AGENT_MEM_WORKER_PORT;
 const CLOSED_PORT = '65432';
 
 describe('sessionInitContextHandler composite', () => {
   let dataDir: string;
-  const origDataDir = process.env.CLAUDE_MEM_DATA_DIR;
+  const origDataDir = process.env.AGENT_MEM_DATA_DIR;
 
   beforeAll(() => {
-    process.env.CLAUDE_MEM_WORKER_PORT = CLOSED_PORT;
-    // hermetic gate markers: never touch the real ~/.claude-mem state dir
+    process.env.AGENT_MEM_WORKER_PORT = CLOSED_PORT;
+    // hermetic gate markers: never touch the real ~/.agent-mem state dir
     dataDir = mkdtempSync(join(tmpdir(), 'kimi-gate-composite-'));
-    process.env.CLAUDE_MEM_DATA_DIR = dataDir;
+    process.env.AGENT_MEM_DATA_DIR = dataDir;
   });
 
   afterAll(() => {
     if (ORIGINAL_PORT === undefined) {
-      delete process.env.CLAUDE_MEM_WORKER_PORT;
+      delete process.env.AGENT_MEM_WORKER_PORT;
     } else {
-      process.env.CLAUDE_MEM_WORKER_PORT = ORIGINAL_PORT;
+      process.env.AGENT_MEM_WORKER_PORT = ORIGINAL_PORT;
     }
-    if (origDataDir === undefined) delete process.env.CLAUDE_MEM_DATA_DIR;
-    else process.env.CLAUDE_MEM_DATA_DIR = origDataDir;
+    if (origDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
+    else process.env.AGENT_MEM_DATA_DIR = origDataDir;
     rmSync(dataDir, { recursive: true, force: true });
   });
 
   // Both handlers are stubbed with what they return when the worker is down,
   // so the test never touches a real port: worker-utils caches the port and
   // worker liveness per process, so an earlier test file decides what a live
-  // call would reach (CI hit 127.0.0.1:37777, not CLOSED_PORT).
+  // call would reach (CI hit 127.0.0.1:38777, not CLOSED_PORT).
   it('resolves against an unreachable worker and returns hookSpecificOutput', async () => {
     const handler = getEventHandler('session-init-context');
     const input: NormalizedHookInput = {
@@ -128,7 +128,7 @@ describe('sessionInitContextHandler composite', () => {
 
 describe('sessionInitContextHandler once-per-session gating (kimi)', () => {
   let dataDir: string;
-  const origDataDir = process.env.CLAUDE_MEM_DATA_DIR;
+  const origDataDir = process.env.AGENT_MEM_DATA_DIR;
 
   const plainInitResult = {
     continue: true as const,
@@ -137,12 +137,12 @@ describe('sessionInitContextHandler once-per-session gating (kimi)', () => {
 
   beforeEach(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'kimi-gate-handler-'));
-    process.env.CLAUDE_MEM_DATA_DIR = dataDir;
+    process.env.AGENT_MEM_DATA_DIR = dataDir;
   });
 
   afterEach(() => {
-    if (origDataDir === undefined) delete process.env.CLAUDE_MEM_DATA_DIR;
-    else process.env.CLAUDE_MEM_DATA_DIR = origDataDir;
+    if (origDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
+    else process.env.AGENT_MEM_DATA_DIR = origDataDir;
     rmSync(dataDir, { recursive: true, force: true });
   });
 

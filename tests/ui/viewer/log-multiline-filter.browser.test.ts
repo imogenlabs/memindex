@@ -10,7 +10,7 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
 
 for (const truncated of [false, true]) {
   (chrome ? it : it.skip)(`filters ${truncated ? 'a real 1,000-line tail starting inside' : 'complete'} multiline logger records`, async () => {
-    const owned = mkdtempSync(join(tmpdir(), 'claude-mem-log-filter-'));
+    const owned = mkdtempSync(join(tmpdir(), 'agent-mem-log-filter-'));
     const profile = join(owned, 'browser');
     let child: ReturnType<typeof Bun.spawn> | undefined;
     let server: ReturnType<typeof Bun.serve> | undefined;
@@ -19,8 +19,8 @@ for (const truncated of [false, true]) {
       // Load the real logger in its own process with paths isolated before any import.
       const emit = Bun.spawn([process.execPath, '--eval', `
         const { mkdirSync, writeFileSync } = await import('node:fs');
-        mkdirSync(process.env.CLAUDE_MEM_DATA_DIR, { recursive: true });
-        writeFileSync(process.env.CLAUDE_MEM_DATA_DIR + '/settings.json', JSON.stringify({ CLAUDE_MEM_LOG_LEVEL: 'DEBUG' }));
+        mkdirSync(process.env.AGENT_MEM_DATA_DIR, { recursive: true });
+        writeFileSync(process.env.AGENT_MEM_DATA_DIR + '/settings.json', JSON.stringify({ AGENT_MEM_LOG_LEVEL: 'DEBUG' }));
         const { logger } = await import(${JSON.stringify(resolve(import.meta.dir, '../../../src/utils/logger.ts'))});
         logger.debug('WORKER', 'OWNED_DEBUG', undefined, { payload: ${truncated} ? Array.from({ length: 1100 }, () => 'OWNED_DEBUG_PAYLOAD') : 'OWNED_DEBUG_PAYLOAD' });
         const error = new Error('OWNED_ERROR');
@@ -30,11 +30,11 @@ for (const truncated of [false, true]) {
         if (${truncated}) {
           const { readdirSync } = await import('node:fs');
           const { readLastLines } = await import(${JSON.stringify(resolve(import.meta.dir, '../../../src/services/worker/http/routes/LogsRoutes.ts'))});
-          const dir = process.env.CLAUDE_MEM_DATA_DIR + '/logs';
+          const dir = process.env.AGENT_MEM_DATA_DIR + '/logs';
           process.stdout.write(JSON.stringify(readLastLines(dir + '/' + readdirSync(dir)[0], 1000).lines));
         }
       `], { env: { ...process.env, CLAUDE_CONFIG_DIR: join(owned, 'config'),
-        CLAUDE_MEM_DATA_DIR: join(owned, 'data') }, stdout: 'pipe', stderr: 'pipe' });
+        AGENT_MEM_DATA_DIR: join(owned, 'data') }, stdout: 'pipe', stderr: 'pipe' });
       expect(await emit.exited).toBe(0);
       const logDir = join(owned, 'data', 'logs');
       const logs = truncated

@@ -139,7 +139,7 @@ describe('ContextCacheService invalidation', () => {
   };
 
   beforeEach(async () => {
-    tempDir = mkdtempSync(join(tmpdir(), 'claude-mem-context-cache-'));
+    tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-context-cache-'));
     renders = [];
     renderCount = 0;
     renderGate = null;
@@ -521,14 +521,14 @@ mock.module('../../src/shared/hook-settings.js', () => ({
   ...realHookSettingsSnapshot,
   loadFromFileOnce: () => ({
     ...realHookSettingsSnapshot.loadFromFileOnce(),
-    CLAUDE_MEM_CONTEXT_SHOW_TERMINAL_OUTPUT: String(showTerminalOutput),
-    CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE: String(showLastMessage),
-    CLAUDE_MEM_SESSION_START_INCLUDE_ALL_SOURCES: 'false',
-    CLAUDE_MEM_PROVIDER: 'codex',
-    CLAUDE_MEM_PRO_FALLBACK_AT: '',
-    CLAUDE_MEM_PRO_PLAN: '',
-    CLAUDE_MEM_EXCLUDED_PROJECTS: '',
-    CLAUDE_MEM_MEMORY_INSTRUCTIONS_ENABLED: 'true',
+    AGENT_MEM_CONTEXT_SHOW_TERMINAL_OUTPUT: String(showTerminalOutput),
+    AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE: String(showLastMessage),
+    AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES: 'false',
+    AGENT_MEM_PROVIDER: 'codex',
+    AGENT_MEM_PRO_FALLBACK_AT: '',
+    AGENT_MEM_PRO_PLAN: '',
+    AGENT_MEM_EXCLUDED_PROJECTS: '',
+    AGENT_MEM_MEMORY_INSTRUCTIONS_ENABLED: 'true',
   }),
 }));
 
@@ -548,7 +548,7 @@ mock.module('../../src/shared/worker-utils.js', () => ({
     workerCalls.push(path);
     return path.includes('colors=true') ? 'LIVE COLORED' : 'LIVE CONTEXT';
   },
-  getWorkerPort: () => 37777,
+  getWorkerPort: () => 38777,
   isWorkerFallback: () => false,
   consumeWorkerOutageNotice: async () => null,
 }));
@@ -682,7 +682,7 @@ const childScript = `
   const cwd = process.env.HOOK_CWD;
   const projects = getProjectContext(cwd).allProjects;
   const primary = projects[projects.length - 1];
-  const store = new SessionStore(process.env.CLAUDE_MEM_DATA_DIR + '/claude-mem.db');
+  const store = new SessionStore(process.env.AGENT_MEM_DATA_DIR + '/agent-mem.db');
   const sessionDbId = store.createSDKSession('content-e2e', primary, 'prompt');
   store.ensureMemorySessionIdRegistered(sessionDbId, 'memory-e2e');
   store.storeObservations('memory-e2e', primary, [{
@@ -746,19 +746,19 @@ const childScript = `
 
 describe('precomputed context end to end', () => {
   it('serves exactly what the live route sends, and keeps it fresh', async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), 'claude-mem-context-cache-e2e-'));
+    const dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-context-cache-e2e-'));
     const hookCwd = mkdtempSync(join(tmpdir(), 'cmem-cache-e2e-project-'));
     try {
       writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({
-        CLAUDE_MEM_CONTEXT_SHOW_TERMINAL_OUTPUT: 'true',
-        CLAUDE_MEM_WORKER_PORT: '1',
-        CLAUDE_MEM_PROVIDER: 'codex',
-        CLAUDE_MEM_CHROMA_ENABLED: 'false',
-        CLAUDE_MEM_MEMORY_INSTRUCTIONS_ENABLED: 'true',
+        AGENT_MEM_CONTEXT_SHOW_TERMINAL_OUTPUT: 'true',
+        AGENT_MEM_WORKER_PORT: '1',
+        AGENT_MEM_PROVIDER: 'codex',
+        AGENT_MEM_CHROMA_ENABLED: 'false',
+        AGENT_MEM_MEMORY_INSTRUCTIONS_ENABLED: 'true',
       }));
       const child = Bun.spawn(['bun', '-e', childScript], {
         cwd: process.cwd(),
-        env: { ...process.env, CLAUDE_MEM_DATA_DIR: dataDir, HOOK_CWD: hookCwd, DO_NOT_TRACK: '1' },
+        env: { ...process.env, AGENT_MEM_DATA_DIR: dataDir, HOOK_CWD: hookCwd, DO_NOT_TRACK: '1' },
         stdout: 'pipe',
         stderr: 'pipe',
       });

@@ -119,7 +119,7 @@ describe('JSON Utils', () => {
 
     it('parses UTF-8 BOM prefixed JSON (Windows PowerShell 5.1)', () => {
       const filePath = join(tempDir, 'settings.json');
-      const payload = { CLAUDE_MEM_MODEL: 'bom-model', nested: { ok: true } };
+      const payload = { AGENT_MEM_MODEL: 'bom-model', nested: { ok: true } };
       // EF BB BF is the UTF-8 BOM PowerShell 5.1 writes; decode becomes U+FEFF.
       writeFileSync(filePath, Buffer.from([0xEF, 0xBB, 0xBF, ...Buffer.from(JSON.stringify(payload), 'utf-8')]));
 
@@ -130,11 +130,11 @@ describe('JSON Utils', () => {
 
     it('parses string that already starts with U+FEFF', () => {
       const filePath = join(tempDir, 'feff.json');
-      writeFileSync(filePath, '\uFEFF' + JSON.stringify({ port: 37777 }), 'utf-8');
+      writeFileSync(filePath, '\uFEFF' + JSON.stringify({ port: 38777 }), 'utf-8');
 
       const result = readJsonSafe<{ port: number }>(filePath, { port: 0 });
 
-      expect(result.port).toBe(37777);
+      expect(result.port).toBe(38777);
     });
   });
 });

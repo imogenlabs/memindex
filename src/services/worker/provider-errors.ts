@@ -13,7 +13,7 @@ export type ProviderErrorClass =
 
 /**
  * Code on the `transient` error withRetry throws when a request outlives its
- * per-attempt deadline (CLAUDE_MEM_LLM_TIMEOUT_MS). The request was abandoned by
+ * per-attempt deadline (AGENT_MEM_LLM_TIMEOUT_MS). The request was abandoned by
  * us, not failed by the backend — which may still have completed and billed it —
  * so it is kept countable apart from network faults: as the
  * `transport:deadline_exceeded` abort reason, the `deadline_exceeded` telemetry

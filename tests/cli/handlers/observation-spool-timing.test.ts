@@ -14,7 +14,7 @@ import { SPOOL_NUDGE_TIMEOUT_MS } from '../../../src/cli/spool-hook-event.js';
 // `bun test tests` run, other files' module mocks, `?fresh` worker-utils
 // imports and the process-wide settings memos (hook-settings, worker-utils port
 // cache) leaked into this file: the handler skipped spooling, or every nudge
-// went to the default port 37777 (a live worker on a dev machine) instead of
+// went to the default port 38777 (a live worker on a dev machine) instead of
 // the black hole below. A child process has none of that state.
 const HOOK_WALL_TIME_BUDGET_MS = 200;
 // Whole hook up to process.exit: handler + hookCommand settling the nudge
@@ -58,7 +58,7 @@ interface HookTiming {
 
 /** Run the observation hook once in a fresh process pointed at `workerPort`. */
 async function timeObservationHookInChild(workerPort: number): Promise<HookTiming> {
-  const dataDir = mkdtempSync(join(tmpdir(), 'claude-mem-hook-spool-timing-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-hook-spool-timing-'));
   tempDataDirs.push(dataDir);
   const source = `
     const { observationHandler } = await import(${JSON.stringify(moduleUrl('src/cli/handlers/observation.ts'))});
@@ -87,10 +87,10 @@ async function timeObservationHookInChild(workerPort: number): Promise<HookTimin
     cwd: REPO_ROOT,
     env: {
       ...process.env,
-      CLAUDE_MEM_DATA_DIR: dataDir,
-      CLAUDE_MEM_WORKER_PORT: String(workerPort),
-      CLAUDE_MEM_WORKER_HOST: '127.0.0.1',
-      CLAUDE_MEM_TELEMETRY: '0',
+      AGENT_MEM_DATA_DIR: dataDir,
+      AGENT_MEM_WORKER_PORT: String(workerPort),
+      AGENT_MEM_WORKER_HOST: '127.0.0.1',
+      AGENT_MEM_TELEMETRY: '0',
     },
     stdout: 'pipe',
     stderr: 'pipe',

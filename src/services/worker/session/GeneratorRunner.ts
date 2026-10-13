@@ -73,7 +73,7 @@ export interface GeneratorRunnerDependencies {
  * The provider pauses on it: it aborts the controller, so the finally books
  * the turn once as aborted and the buffered work survives, and the catch
  * keeps transient pauses out of the ledger. But nothing was stored. A
- * backend that is always slower than CLAUDE_MEM_LLM_TIMEOUT_MS would store
+ * backend that is always slower than AGENT_MEM_LLM_TIMEOUT_MS would store
  * nothing and never raise the session-start warning. The error's own code
  * and remedy (raise the deadline) let the warning say what to do, and age it
  * into a last-known note once nothing has re-tested it
@@ -468,7 +468,7 @@ export async function startGeneratorWithProvider(
         recordObserverFailure(provider, {
           message: 'Your organization has disabled Claude subscription access for Claude Code',
           kind: 'auth_invalid',
-          action: 'Set ANTHROPIC_API_KEY in ~/.claude-mem/.env, or ask your organization admin to enable subscription access',
+          action: 'Set ANTHROPIC_API_KEY in ~/.agent-mem/.env, or ask your organization admin to enable subscription access',
         });
       }
       if (reason !== null) {

@@ -160,8 +160,8 @@ describe('session_summaries v7 rebuild keeps post-v7 columns (#3890)', () => {
   });
 
   function makeTempDbPath(): string {
-    tempDir = mkdtempSync(path.join(tmpdir(), 'claude-mem-v7-columns-'));
-    return path.join(tempDir, 'claude-mem.db');
+    tempDir = mkdtempSync(path.join(tmpdir(), 'agent-mem-v7-columns-'));
+    return path.join(tempDir, 'agent-mem.db');
   }
 
   it('carries discovery_tokens, its values and its default over the UNIQUE-constraint rebuild', () => {

@@ -52,10 +52,10 @@ export interface CreateServerServiceOptions {
 // Phase 10 — env validation. Server in Docker requires explicit, complete
 // configuration. Missing pieces fail fast at startup rather than silently
 // degrading. Required env when running in Docker:
-//   - CLAUDE_MEM_SERVER_DATABASE_URL  (Postgres)
-//   - CLAUDE_MEM_QUEUE_ENGINE=bullmq  (no in-memory queue in Docker)
-//   - CLAUDE_MEM_REDIS_URL            (BullMQ requires Redis/Valkey)
-//   - CLAUDE_MEM_AUTH_MODE != local-dev (auth must be real in Docker)
+//   - AGENT_MEM_SERVER_DATABASE_URL  (Postgres)
+//   - AGENT_MEM_QUEUE_ENGINE=bullmq  (no in-memory queue in Docker)
+//   - AGENT_MEM_REDIS_URL            (BullMQ requires Redis/Valkey)
+//   - AGENT_MEM_AUTH_MODE != local-dev (auth must be real in Docker)
 // `local-dev` bypass is only valid on a developer's loopback; in Docker the
 // container is reachable via service-to-service networking and exposed ports,
 // so the loopback assumption is invalid.
@@ -74,7 +74,7 @@ export interface ServerEnvValidationResult {
 }
 
 export function detectDockerEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env.CLAUDE_MEM_DOCKER === '1' || env.CLAUDE_MEM_DOCKER === 'true') return true;
+  if (env.AGENT_MEM_DOCKER === '1' || env.AGENT_MEM_DOCKER === 'true') return true;
   // /.dockerenv is the canonical Docker marker; existsSync is cheap.
   try {
     if (existsSync('/.dockerenv')) return true;
@@ -91,57 +91,57 @@ export function validateServerEnv(
   const isDocker = options.isDocker ?? detectDockerEnvironment(env);
   const errors: string[] = [];
 
-  const runtime = (env.CLAUDE_MEM_RUNTIME ?? '').trim();
+  const runtime = (env.AGENT_MEM_RUNTIME ?? '').trim();
   if (!runtime) {
     // Warn but allow — defaulted to 'worker' upstream; we log a warning so
     // operators know the server runtime is active here.
     if (isDocker) {
-      logger.warn('SYSTEM', 'CLAUDE_MEM_RUNTIME unset; server container assumes runtime=server');
+      logger.warn('SYSTEM', 'AGENT_MEM_RUNTIME unset; server container assumes runtime=server');
     }
   } else if (runtime !== 'server' && runtime !== 'server-beta' && isDocker) {
     // Phase 1a (cmem-sdk rename): accept both the canonical `server` and the
     // legacy `server-beta` literal so existing operator configs keep working.
     errors.push(
-      `CLAUDE_MEM_RUNTIME=${runtime} is invalid in Docker; the server image only runs CLAUDE_MEM_RUNTIME=server (or legacy CLAUDE_MEM_RUNTIME=server-beta).`,
+      `AGENT_MEM_RUNTIME=${runtime} is invalid in Docker; the server image only runs AGENT_MEM_RUNTIME=server (or legacy AGENT_MEM_RUNTIME=server-beta).`,
     );
   }
 
-  const authMode = (env.CLAUDE_MEM_AUTH_MODE ?? 'api-key').trim();
+  const authMode = (env.AGENT_MEM_AUTH_MODE ?? 'api-key').trim();
   if (isDocker) {
     if (authMode === 'local-dev') {
       errors.push(
-        'CLAUDE_MEM_AUTH_MODE=local-dev is not allowed in Docker. Set CLAUDE_MEM_AUTH_MODE=api-key and create a key with `claude-mem server api-key create`.',
+        'AGENT_MEM_AUTH_MODE=local-dev is not allowed in Docker. Set AGENT_MEM_AUTH_MODE=api-key and create a key with `agent-mem server api-key create`.',
       );
     }
     if (
-      env.CLAUDE_MEM_ALLOW_LOCAL_DEV_BYPASS === '1'
-      || env.CLAUDE_MEM_ALLOW_LOCAL_DEV_BYPASS === 'true'
+      env.AGENT_MEM_ALLOW_LOCAL_DEV_BYPASS === '1'
+      || env.AGENT_MEM_ALLOW_LOCAL_DEV_BYPASS === 'true'
     ) {
       errors.push(
-        'CLAUDE_MEM_ALLOW_LOCAL_DEV_BYPASS is not allowed in Docker. Loopback bypass cannot be enforced inside a container; remove the variable.',
+        'AGENT_MEM_ALLOW_LOCAL_DEV_BYPASS is not allowed in Docker. Loopback bypass cannot be enforced inside a container; remove the variable.',
       );
     }
   }
 
-  const queueEngine = (env.CLAUDE_MEM_QUEUE_ENGINE ?? '').trim().toLowerCase();
+  const queueEngine = (env.AGENT_MEM_QUEUE_ENGINE ?? '').trim().toLowerCase();
   if (isDocker) {
     if (!queueEngine) {
-      errors.push('CLAUDE_MEM_QUEUE_ENGINE is required in Docker; set it to "bullmq".');
+      errors.push('AGENT_MEM_QUEUE_ENGINE is required in Docker; set it to "bullmq".');
     } else if (queueEngine !== 'bullmq') {
       errors.push(
-        `CLAUDE_MEM_QUEUE_ENGINE=${queueEngine} is not allowed in Docker. Only "bullmq" is supported (no in-process queues across container boundaries).`,
+        `AGENT_MEM_QUEUE_ENGINE=${queueEngine} is not allowed in Docker. Only "bullmq" is supported (no in-process queues across container boundaries).`,
       );
     }
   }
 
-  const hasDatabaseUrl = Boolean((env.CLAUDE_MEM_SERVER_DATABASE_URL ?? '').trim());
+  const hasDatabaseUrl = Boolean((env.AGENT_MEM_SERVER_DATABASE_URL ?? '').trim());
   if (!hasDatabaseUrl) {
-    errors.push('CLAUDE_MEM_SERVER_DATABASE_URL is required to start the server (Postgres connection string).');
+    errors.push('AGENT_MEM_SERVER_DATABASE_URL is required to start the server (Postgres connection string).');
   }
 
-  const hasRedisUrl = Boolean((env.CLAUDE_MEM_REDIS_URL ?? '').trim());
+  const hasRedisUrl = Boolean((env.AGENT_MEM_REDIS_URL ?? '').trim());
   if (queueEngine === 'bullmq' && !hasRedisUrl) {
-    errors.push('CLAUDE_MEM_REDIS_URL is required when CLAUDE_MEM_QUEUE_ENGINE=bullmq.');
+    errors.push('AGENT_MEM_REDIS_URL is required when AGENT_MEM_QUEUE_ENGINE=bullmq.');
   }
 
   if (errors.length > 0) {
@@ -195,12 +195,12 @@ export async function createServerService(
   const bootstrap = await initializePostgres(pool, options.bootstrapSchema ?? true);
   const queueManager = options.queueManager ?? buildQueueManager();
   const generationDisabled = options.generationDisabled
-    ?? (process.env.CLAUDE_MEM_GENERATION_DISABLED === '1'
-      || process.env.CLAUDE_MEM_GENERATION_DISABLED === 'true');
+    ?? (process.env.AGENT_MEM_GENERATION_DISABLED === '1'
+      || process.env.AGENT_MEM_GENERATION_DISABLED === 'true');
   const generationWorkerManager = options.generationWorkerManager
     ?? (generationDisabled
       ? new DisabledServerGenerationWorkerManager(
-          'CLAUDE_MEM_GENERATION_DISABLED is set; this server runs HTTP only. A separate `claude-mem server worker start` process consumes the BullMQ queues.',
+          'AGENT_MEM_GENERATION_DISABLED is set; this server runs HTTP only. A separate `agent-mem server worker start` process consumes the BullMQ queues.',
         )
       : await buildGenerationWorkerManager(pool, queueManager, options.generationProvider));
   const graph: ServerServiceGraph = {
@@ -212,7 +212,7 @@ export async function createServerService(
       pool,
       bootstrap,
     },
-    authMode: options.authMode ?? parseAuthMode(process.env.CLAUDE_MEM_AUTH_MODE),
+    authMode: options.authMode ?? parseAuthMode(process.env.AGENT_MEM_AUTH_MODE),
     queueManager,
     generationWorkerManager,
   };
@@ -231,13 +231,13 @@ async function buildGenerationWorkerManager(
 ): Promise<ServerGenerationWorkerManager> {
   if (!(queueManager instanceof ActiveServerQueueManager)) {
     return new DisabledServerGenerationWorkerManager(
-      'queue manager is disabled; set CLAUDE_MEM_QUEUE_ENGINE=bullmq to enable provider generation.',
+      'queue manager is disabled; set AGENT_MEM_QUEUE_ENGINE=bullmq to enable provider generation.',
     );
   }
   const provider = injectedProvider ?? await buildServerGenerationProviderFromEnv();
   if (!provider) {
     return new DisabledServerGenerationWorkerManager(
-      'no server generation provider configured; set CLAUDE_MEM_SERVER_PROVIDER and the matching API key to enable.',
+      'no server generation provider configured; set AGENT_MEM_SERVER_PROVIDER and the matching API key to enable.',
     );
   }
   return new ActiveServerGenerationWorkerManager({
@@ -248,7 +248,7 @@ async function buildGenerationWorkerManager(
 }
 
 async function buildServerGenerationProviderFromEnv(): Promise<ServerGenerationProvider | null> {
-  const provider = (process.env.CLAUDE_MEM_SERVER_PROVIDER ?? '').trim().toLowerCase();
+  const provider = (process.env.AGENT_MEM_SERVER_PROVIDER ?? '').trim().toLowerCase();
   if (!provider) return null;
   try {
     return await instantiateServerGenerationProvider(provider);
@@ -270,17 +270,17 @@ async function buildServerGenerationProviderFromEnv(): Promise<ServerGenerationP
  * lost silently. Unset keeps the 4096 default, so behavior is unchanged.
  */
 export function resolveServerMaxOutputTokens(): number | undefined {
-  const raw = process.env.CLAUDE_MEM_SERVER_MAX_OUTPUT_TOKENS;
+  const raw = process.env.AGENT_MEM_SERVER_MAX_OUTPUT_TOKENS;
   if (!raw) return undefined;
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed <= 0) {
-    logger.warn('SYSTEM', 'server: ignoring invalid CLAUDE_MEM_SERVER_MAX_OUTPUT_TOKENS', { value: raw });
+    logger.warn('SYSTEM', 'server: ignoring invalid AGENT_MEM_SERVER_MAX_OUTPUT_TOKENS', { value: raw });
     return undefined;
   }
   return parsed;
 }
 
-// Helpers handed to a CLAUDE_MEM_CUSTOM_PROVIDER_MODULE factory (see
+// Helpers handed to a AGENT_MEM_CUSTOM_PROVIDER_MODULE factory (see
 // loadCustomServerGenerationProvider below) so a custom provider can reuse
 // this server's own Anthropic HTTP client, prompt construction, and error
 // classification instead of reimplementing them — all three are internal,
@@ -304,7 +304,7 @@ export interface CustomServerGenerationProviderHelpers {
   buildServerGenerationPrompt: typeof buildServerGenerationPrompt;
   ClaudeObservationProvider: typeof ClaudeObservationProvider;
   ServerClassifiedProviderError: typeof ServerClassifiedProviderError;
-  /** CLAUDE_MEM_SERVER_MAX_OUTPUT_TOKENS, resolved exactly as the built-in providers read it. */
+  /** AGENT_MEM_SERVER_MAX_OUTPUT_TOKENS, resolved exactly as the built-in providers read it. */
   maxOutputTokens: number | undefined;
 }
 
@@ -312,7 +312,7 @@ type CustomServerGenerationProviderFactory = (
   helpers: CustomServerGenerationProviderHelpers,
 ) => ServerGenerationProvider;
 
-// CLAUDE_MEM_SERVER_PROVIDER=custom + CLAUDE_MEM_CUSTOM_PROVIDER_MODULE=<path>
+// AGENT_MEM_SERVER_PROVIDER=custom + AGENT_MEM_CUSTOM_PROVIDER_MODULE=<path>
 // dynamically loads an operator-supplied ServerGenerationProvider instead of
 // one of the built-in providers above — for deployments whose credential
 // model this codebase can't anticipate (e.g. a host application that stores
@@ -336,13 +336,13 @@ type CustomServerGenerationProviderFactory = (
 // full createServerService() (Postgres + queue setup), which is expensive
 // to stand up just to exercise the module-loading logic itself.
 export async function loadCustomServerGenerationProvider(): Promise<ServerGenerationProvider | null> {
-  const modulePath = (process.env.CLAUDE_MEM_CUSTOM_PROVIDER_MODULE ?? '').trim();
+  const modulePath = (process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE ?? '').trim();
   if (!modulePath) {
-    logger.warn('SYSTEM', 'server: CLAUDE_MEM_SERVER_PROVIDER=custom requires CLAUDE_MEM_CUSTOM_PROVIDER_MODULE');
+    logger.warn('SYSTEM', 'server: AGENT_MEM_SERVER_PROVIDER=custom requires AGENT_MEM_CUSTOM_PROVIDER_MODULE');
     return null;
   }
   if (!isAbsolute(modulePath)) {
-    logger.warn('SYSTEM', 'server: CLAUDE_MEM_CUSTOM_PROVIDER_MODULE must be an absolute path; generation disabled', { modulePath });
+    logger.warn('SYSTEM', 'server: AGENT_MEM_CUSTOM_PROVIDER_MODULE must be an absolute path; generation disabled', { modulePath });
     return null;
   }
   const moduleSha256 = createHash('sha256').update(readFileSync(modulePath)).digest('hex');
@@ -357,7 +357,7 @@ export async function loadCustomServerGenerationProvider(): Promise<ServerGenera
       : null
   ) as CustomServerGenerationProviderFactory | null;
   if (!factory) {
-    logger.warn('SYSTEM', 'server: CLAUDE_MEM_CUSTOM_PROVIDER_MODULE does not export a createProvider(helpers) factory', { modulePath });
+    logger.warn('SYSTEM', 'server: AGENT_MEM_CUSTOM_PROVIDER_MODULE does not export a createProvider(helpers) factory', { modulePath });
     return null;
   }
   return factory({
@@ -372,16 +372,16 @@ export async function loadCustomServerGenerationProvider(): Promise<ServerGenera
 /** Exported for tests. */
 export async function instantiateServerGenerationProvider(provider: string): Promise<ServerGenerationProvider | null> {
   if (provider === 'claude' || provider === 'anthropic') {
-    const apiKey = process.env.ANTHROPIC_API_KEY ?? process.env.CLAUDE_MEM_ANTHROPIC_API_KEY ?? '';
+    const apiKey = process.env.ANTHROPIC_API_KEY ?? process.env.AGENT_MEM_ANTHROPIC_API_KEY ?? '';
     if (!apiKey) return null;
     const opts: { apiKey: string; model?: string; maxOutputTokens?: number } = { apiKey };
-    if (process.env.CLAUDE_MEM_SERVER_MODEL) opts.model = process.env.CLAUDE_MEM_SERVER_MODEL;
+    if (process.env.AGENT_MEM_SERVER_MODEL) opts.model = process.env.AGENT_MEM_SERVER_MODEL;
     const maxOutputTokens = resolveServerMaxOutputTokens();
     if (maxOutputTokens !== undefined) opts.maxOutputTokens = maxOutputTokens;
     return new ClaudeObservationProvider(opts);
   }
   if (provider === 'gemini') {
-    const configuredKey = process.env.GEMINI_API_KEY ?? process.env.CLAUDE_MEM_GEMINI_API_KEY ?? '';
+    const configuredKey = process.env.GEMINI_API_KEY ?? process.env.AGENT_MEM_GEMINI_API_KEY ?? '';
     // The shared cmem key lock: a cm_pro_ account key is never sent to Google.
     const [apiKey] = keysForEndpoint(GEMINI_API_URL, configuredKey ? [configuredKey] : []);
     if (!apiKey) {
@@ -389,15 +389,15 @@ export async function instantiateServerGenerationProvider(provider: string): Pro
       return null;
     }
     const opts: { apiKey: string; model?: string; maxOutputTokens?: number } = { apiKey };
-    if (process.env.CLAUDE_MEM_SERVER_MODEL) opts.model = process.env.CLAUDE_MEM_SERVER_MODEL;
+    if (process.env.AGENT_MEM_SERVER_MODEL) opts.model = process.env.AGENT_MEM_SERVER_MODEL;
     const maxOutputTokens = resolveServerMaxOutputTokens();
     if (maxOutputTokens !== undefined) opts.maxOutputTokens = maxOutputTokens;
     return new GeminiObservationProvider(opts);
   }
   if (provider === 'openrouter') {
-    const configuredKey = process.env.OPENROUTER_API_KEY ?? process.env.CLAUDE_MEM_OPENROUTER_API_KEY ?? '';
+    const configuredKey = process.env.OPENROUTER_API_KEY ?? process.env.AGENT_MEM_OPENROUTER_API_KEY ?? '';
     // #2382/#2590/#2622/#2393 — optional OpenAI-compatible base URL.
-    const baseUrl = process.env.CLAUDE_MEM_OPENROUTER_BASE_URL ?? process.env.OPENROUTER_BASE_URL;
+    const baseUrl = process.env.AGENT_MEM_OPENROUTER_BASE_URL ?? process.env.OPENROUTER_BASE_URL;
     // The shared cmem key lock: a cm_pro_ key only with the gateway, and the
     // gateway only with a cm_pro_ key.
     const [apiKey] = keysForEndpoint(resolveOpenRouterChatCompletionsUrl(baseUrl), configuredKey ? [configuredKey] : []);
@@ -406,11 +406,11 @@ export async function instantiateServerGenerationProvider(provider: string): Pro
       return null;
     }
     const opts: { apiKey: string; model?: string; baseUrl?: string; maxOutputTokens?: number; extraBody?: Record<string, unknown> } = { apiKey };
-    if (process.env.CLAUDE_MEM_SERVER_MODEL) opts.model = process.env.CLAUDE_MEM_SERVER_MODEL;
+    if (process.env.AGENT_MEM_SERVER_MODEL) opts.model = process.env.AGENT_MEM_SERVER_MODEL;
     if (baseUrl) opts.baseUrl = baseUrl;
     const maxOutputTokens = resolveServerMaxOutputTokens();
     if (maxOutputTokens !== undefined) opts.maxOutputTokens = maxOutputTokens;
-    const { extraBody, warning } = parseOpenRouterExtraBody(process.env.CLAUDE_MEM_OPENROUTER_EXTRA_BODY);
+    const { extraBody, warning } = parseOpenRouterExtraBody(process.env.AGENT_MEM_OPENROUTER_EXTRA_BODY);
     if (warning) logger.warn('SYSTEM', `server: ${warning}`);
     if (extraBody) opts.extraBody = extraBody;
     return new OpenRouterObservationProvider(opts);
@@ -422,7 +422,7 @@ export async function instantiateServerGenerationProvider(provider: string): Pro
 }
 
 // Queue manager selection is fail-fast on misconfiguration. If the user
-// explicitly opts into BullMQ via CLAUDE_MEM_QUEUE_ENGINE=bullmq we build
+// explicitly opts into BullMQ via AGENT_MEM_QUEUE_ENGINE=bullmq we build
 // the active manager; any error there throws so the runtime does not
 // silently fall back to a disabled queue. Default behavior (sqlite engine
 // or no opt-in) keeps the disabled boundary so worker-era runtimes stay
@@ -431,7 +431,7 @@ function buildQueueManager(): ServerQueueManager {
   const config = getRedisQueueConfig();
   if (config.engine !== 'bullmq') {
     return new DisabledServerQueueManager(
-      `Queue engine is "${config.engine}"; set CLAUDE_MEM_QUEUE_ENGINE=bullmq to activate the server queue manager.`,
+      `Queue engine is "${config.engine}"; set AGENT_MEM_QUEUE_ENGINE=bullmq to activate the server queue manager.`,
     );
   }
   return new ActiveServerQueueManager(config);

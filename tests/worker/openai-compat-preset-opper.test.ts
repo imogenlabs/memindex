@@ -7,11 +7,11 @@ import { resolveOpenAICompatPreset } from '../../src/shared/openai-compat-preset
 // Opper as a preset of the openai-compatible provider.
 
 const ENV_KEYS = [
-  'CLAUDE_MEM_OPENAI_COMPAT_PRESET',
-  'CLAUDE_MEM_OPENAI_COMPAT_API_KEY',
-  'CLAUDE_MEM_OPENAI_COMPAT_API_KEYS',
-  'CLAUDE_MEM_OPENAI_COMPAT_BASE_URL',
-  'CLAUDE_MEM_OPENAI_COMPAT_MODEL',
+  'AGENT_MEM_OPENAI_COMPAT_PRESET',
+  'AGENT_MEM_OPENAI_COMPAT_API_KEY',
+  'AGENT_MEM_OPENAI_COMPAT_API_KEYS',
+  'AGENT_MEM_OPENAI_COMPAT_BASE_URL',
+  'AGENT_MEM_OPENAI_COMPAT_MODEL',
 ] as const;
 
 describe('Opper preset', () => {
@@ -41,8 +41,8 @@ describe('Opper preset', () => {
     });
 
     it('appends /chat/completions to the versioned compat base', () => {
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_PRESET = 'opper';
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_API_KEY = 'opper-fixture';
+      process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'opper';
+      process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'opper-fixture';
 
       const config = resolveOpenAICompatConfig();
       expect(config.apiUrl).toBe('https://api.opper.ai/v3/compat/chat/completions');
@@ -51,9 +51,9 @@ describe('Opper preset', () => {
     });
 
     it('passes a route-pinning provider/model id through verbatim', () => {
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_PRESET = 'opper';
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_API_KEY = 'opper-fixture';
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_MODEL = 'aws/claude-haiku-4-5-eu';
+      process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'opper';
+      process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'opper-fixture';
+      process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'aws/claude-haiku-4-5-eu';
 
       expect(resolveOpenAICompatConfig().model).toBe('aws/claude-haiku-4-5-eu');
     });

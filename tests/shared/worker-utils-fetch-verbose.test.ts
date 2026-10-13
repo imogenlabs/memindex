@@ -11,49 +11,49 @@ import '../../src/shared/paths.js';
 describe('isWorkerFetchVerboseEnabled', () => {
   it('stays off when unset, empty, or an explicit falsey value', () => {
     expect(isWorkerFetchVerboseEnabled({})).toBe(false);
-    expect(isWorkerFetchVerboseEnabled({ CLAUDE_MEM_FETCH_VERBOSE: '' })).toBe(false);
-    expect(isWorkerFetchVerboseEnabled({ CLAUDE_MEM_FETCH_VERBOSE: '0' })).toBe(false);
-    expect(isWorkerFetchVerboseEnabled({ CLAUDE_MEM_FETCH_VERBOSE: 'false' })).toBe(false);
-    expect(isWorkerFetchVerboseEnabled({ CLAUDE_MEM_FETCH_VERBOSE: 'off' })).toBe(false);
-    expect(isWorkerFetchVerboseEnabled({ CLAUDE_MEM_FETCH_VERBOSE: 'no' })).toBe(false);
+    expect(isWorkerFetchVerboseEnabled({ AGENT_MEM_FETCH_VERBOSE: '' })).toBe(false);
+    expect(isWorkerFetchVerboseEnabled({ AGENT_MEM_FETCH_VERBOSE: '0' })).toBe(false);
+    expect(isWorkerFetchVerboseEnabled({ AGENT_MEM_FETCH_VERBOSE: 'false' })).toBe(false);
+    expect(isWorkerFetchVerboseEnabled({ AGENT_MEM_FETCH_VERBOSE: 'off' })).toBe(false);
+    expect(isWorkerFetchVerboseEnabled({ AGENT_MEM_FETCH_VERBOSE: 'no' })).toBe(false);
   });
 
   it('accepts 1/true/on/yes in any case', () => {
-    expect(isWorkerFetchVerboseEnabled({ CLAUDE_MEM_FETCH_VERBOSE: '1' })).toBe(true);
-    expect(isWorkerFetchVerboseEnabled({ CLAUDE_MEM_FETCH_VERBOSE: 'true' })).toBe(true);
-    expect(isWorkerFetchVerboseEnabled({ CLAUDE_MEM_FETCH_VERBOSE: 'TRUE' })).toBe(true);
-    expect(isWorkerFetchVerboseEnabled({ CLAUDE_MEM_FETCH_VERBOSE: 'on' })).toBe(true);
-    expect(isWorkerFetchVerboseEnabled({ CLAUDE_MEM_FETCH_VERBOSE: 'Yes' })).toBe(true);
+    expect(isWorkerFetchVerboseEnabled({ AGENT_MEM_FETCH_VERBOSE: '1' })).toBe(true);
+    expect(isWorkerFetchVerboseEnabled({ AGENT_MEM_FETCH_VERBOSE: 'true' })).toBe(true);
+    expect(isWorkerFetchVerboseEnabled({ AGENT_MEM_FETCH_VERBOSE: 'TRUE' })).toBe(true);
+    expect(isWorkerFetchVerboseEnabled({ AGENT_MEM_FETCH_VERBOSE: 'on' })).toBe(true);
+    expect(isWorkerFetchVerboseEnabled({ AGENT_MEM_FETCH_VERBOSE: 'Yes' })).toBe(true);
   });
 });
 
 describe('worker-utils fetch verbose diagnostics', () => {
   const originalFetch = global.fetch;
-  const originalVerbose = process.env.CLAUDE_MEM_FETCH_VERBOSE;
-  const originalDataDir = process.env.CLAUDE_MEM_DATA_DIR;
+  const originalVerbose = process.env.AGENT_MEM_FETCH_VERBOSE;
+  const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
   let tempDir: string;
 
   beforeEach(() => {
     tempDir = join(tmpdir(), `worker-fetch-verbose-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tempDir, { recursive: true });
-    process.env.CLAUDE_MEM_DATA_DIR = tempDir;
-    delete process.env.CLAUDE_MEM_FETCH_VERBOSE;
+    process.env.AGENT_MEM_DATA_DIR = tempDir;
+    delete process.env.AGENT_MEM_FETCH_VERBOSE;
     mock.restore();
   });
 
   afterEach(() => {
     mock.restore();
     global.fetch = originalFetch;
-    if (originalVerbose === undefined) delete process.env.CLAUDE_MEM_FETCH_VERBOSE;
-    else process.env.CLAUDE_MEM_FETCH_VERBOSE = originalVerbose;
-    if (originalDataDir === undefined) delete process.env.CLAUDE_MEM_DATA_DIR;
-    else process.env.CLAUDE_MEM_DATA_DIR = originalDataDir;
+    if (originalVerbose === undefined) delete process.env.AGENT_MEM_FETCH_VERBOSE;
+    else process.env.AGENT_MEM_FETCH_VERBOSE = originalVerbose;
+    if (originalDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
+    else process.env.AGENT_MEM_DATA_DIR = originalDataDir;
     rmSync(tempDir, { recursive: true, force: true });
   });
 
   function writeSettings(): void {
     const settings = SettingsDefaultsManager.getAllDefaults();
-    settings.CLAUDE_MEM_DATA_DIR = tempDir;
+    settings.AGENT_MEM_DATA_DIR = tempDir;
     writeFileSync(join(tempDir, 'settings.json'), JSON.stringify(settings, null, 2), 'utf-8');
   }
 
@@ -65,15 +65,15 @@ describe('worker-utils fetch verbose diagnostics', () => {
     }) as unknown as typeof fetch;
 
     const workerUtils = await import('../../src/shared/worker-utils.js');
-    await workerUtils.fetchWithTimeout('http://127.0.0.1:37777/api/health', { method: 'GET' }, 1000);
+    await workerUtils.fetchWithTimeout('http://127.0.0.1:38777/api/health', { method: 'GET' }, 1000);
 
     expect(inits).toHaveLength(1);
     expect(inits[0].verbose).toBeUndefined();
     expect(inits[0].method).toBe('GET');
   });
 
-  it('merges verbose:true into fetchWithTimeout when CLAUDE_MEM_FETCH_VERBOSE=1', async () => {
-    process.env.CLAUDE_MEM_FETCH_VERBOSE = '1';
+  it('merges verbose:true into fetchWithTimeout when AGENT_MEM_FETCH_VERBOSE=1', async () => {
+    process.env.AGENT_MEM_FETCH_VERBOSE = '1';
     const inits: Array<RequestInit & { verbose?: boolean }> = [];
     global.fetch = mock((_url: string | URL | Request, init?: RequestInit) => {
       inits.push(init ?? {});
@@ -81,7 +81,7 @@ describe('worker-utils fetch verbose diagnostics', () => {
     }) as unknown as typeof fetch;
 
     const workerUtils = await import('../../src/shared/worker-utils.js');
-    await workerUtils.fetchWithTimeout('http://127.0.0.1:37777/api/health', { method: 'GET' }, 1000);
+    await workerUtils.fetchWithTimeout('http://127.0.0.1:38777/api/health', { method: 'GET' }, 1000);
 
     expect(inits).toHaveLength(1);
     expect(inits[0].verbose).toBe(true);
@@ -90,7 +90,7 @@ describe('worker-utils fetch verbose diagnostics', () => {
   });
 
   it('merges verbose:true into workerHttpRequest when the timeout path is skipped', async () => {
-    process.env.CLAUDE_MEM_FETCH_VERBOSE = 'true';
+    process.env.AGENT_MEM_FETCH_VERBOSE = 'true';
     writeSettings();
     const inits: Array<RequestInit & { verbose?: boolean }> = [];
     global.fetch = mock((_url: string | URL | Request, init?: RequestInit) => {
@@ -123,7 +123,7 @@ describe('worker-utils fetch verbose diagnostics', () => {
   });
 
   it('rethrows fetch failures and emits the nested cause chain when verbose is on', async () => {
-    process.env.CLAUDE_MEM_FETCH_VERBOSE = '1';
+    process.env.AGENT_MEM_FETCH_VERBOSE = '1';
     const cause3 = new Error('read ECONNRESET');
     const cause2 = Object.assign(new Error('socket hang up'), { code: 'ECONNRESET', cause: cause3 });
     const cause1 = Object.assign(new Error('The socket connection was closed unexpectedly'), {
@@ -148,11 +148,11 @@ describe('worker-utils fetch verbose diagnostics', () => {
     try {
       const workerUtils = await import('../../src/shared/worker-utils.js');
       await expect(
-        workerUtils.fetchWithTimeout('http://127.0.0.1:37777/api/sessions/init', { method: 'POST' }, 1000),
+        workerUtils.fetchWithTimeout('http://127.0.0.1:38777/api/sessions/init', { method: 'POST' }, 1000),
       ).rejects.toBe(failure);
 
       const diagnostic = stderr.join('');
-      expect(diagnostic).toContain('[claude-mem] fetch verbose: POST http://127.0.0.1:37777/api/sessions/init');
+      expect(diagnostic).toContain('[agent-mem] fetch verbose: POST http://127.0.0.1:38777/api/sessions/init');
       expect(diagnostic).toContain('The socket connection was closed unexpectedly');
       expect(diagnostic).toContain('UND_ERR_SOCKET');
       expect(diagnostic).toContain('socket hang up');
@@ -161,7 +161,7 @@ describe('worker-utils fetch verbose diagnostics', () => {
       const warnCall = warnSpy.mock.calls.find((call) => call[1] === 'Worker IPC fetch failed');
       expect(warnCall).toBeDefined();
       expect(warnCall?.[2]).toEqual({
-        url: 'http://127.0.0.1:37777/api/sessions/init',
+        url: 'http://127.0.0.1:38777/api/sessions/init',
         method: 'POST',
       });
       expect(typeof warnCall?.[3]).toBe('string');

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Plan-24 step 4, test-matrix row "server | SessionStart hook": with
-// CLAUDE_MEM_RUNTIME=server and the worker port held by an unrelated listener,
+// AGENT_MEM_RUNTIME=server and the worker port held by an unrelated listener,
 // session-start context comes back from the shared server in under 5 s, and no
 // local worker is started or probed (#2991, #3227).
 //
@@ -88,12 +88,12 @@ function startFakeServer(): string {
 
 function writeSettings(serverBaseUrl: string, overrides: Record<string, string> = {}): void {
   writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({
-    CLAUDE_MEM_RUNTIME: 'server',
-    CLAUDE_MEM_SERVER_URL: serverBaseUrl,
-    CLAUDE_MEM_SERVER_API_KEY: 'cmem_test_key',
-    CLAUDE_MEM_SERVER_PROJECT_ID: 'server-project-1',
-    CLAUDE_MEM_WORKER_PORT: String(workerPort),
-    CLAUDE_MEM_CONTEXT_SHOW_TERMINAL_OUTPUT: 'true',
+    AGENT_MEM_RUNTIME: 'server',
+    AGENT_MEM_SERVER_URL: serverBaseUrl,
+    AGENT_MEM_SERVER_API_KEY: 'cmem_test_key',
+    AGENT_MEM_SERVER_PROJECT_ID: 'server-project-1',
+    AGENT_MEM_WORKER_PORT: String(workerPort),
+    AGENT_MEM_CONTEXT_SHOW_TERMINAL_OUTPUT: 'true',
     ...overrides,
   }, null, 2));
 }
@@ -116,14 +116,14 @@ function startHangingServer(): string {
   return `http://127.0.0.1:${fakeServer.port}`;
 }
 
-// The parent test process may carry the developer's CLAUDE_MEM_* overrides;
+// The parent test process may carry the developer's AGENT_MEM_* overrides;
 // settings for the hook come only from the temp settings.json.
 function hookEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith('CLAUDE_MEM_')) env[key] = value;
+    if (value !== undefined && !key.startsWith('AGENT_MEM_')) env[key] = value;
   }
-  env.CLAUDE_MEM_DATA_DIR = dataDir;
+  env.AGENT_MEM_DATA_DIR = dataDir;
   env.CLAUDE_CONFIG_DIR = join(rootDir, 'claude-config');
   env.DO_NOT_TRACK = '1';
   return env;
@@ -250,12 +250,12 @@ describe('SessionStart in server runtime (plan-24 step 4)', () => {
     expect('query' in request.body).toBe(false);
     expect(request.body.folderProjects).toEqual([projectName]);
     expect(request.body.platformSource).toBe('claude');
-    // CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY defaults on: subagent rows stay out.
+    // AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY defaults on: subagent rows stay out.
     expect(request.body.excludeSubagents).toBe(true);
   }, 30_000);
 
-  it('asks the server for subagent rows too when CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY is false', async () => {
-    writeSettings(startFakeServer(), { CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY: 'false' });
+  it('asks the server for subagent rows too when AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY is false', async () => {
+    writeSettings(startFakeServer(), { AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY: 'false' });
 
     const result = await runWorkerService(['hook', 'claude-code', 'context'], sessionStartInput());
 

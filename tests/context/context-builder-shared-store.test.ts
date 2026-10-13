@@ -40,7 +40,7 @@ const { ModeManager } = await import('../../src/services/domain/ModeManager.js')
 const serverRuntime = () => ({
   runtime: 'server' as const,
   projectId: 'demo-project',
-  serverBaseUrl: 'http://memory.example:37878',
+  serverBaseUrl: 'http://memory.example:38878',
   client: {
     contextObservations: async (request: Record<string, unknown>, options?: Record<string, unknown>) => {
       contextCalls.push(request);
@@ -140,7 +140,7 @@ describe('the shared store as a row source', () => {
     expect(contextCalls[0].platformSource).toBe('claude');
   });
 
-  it('asks the store to leave subagent rows out exactly when CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY is on', async () => {
+  it('asks the store to leave subagent rows out exactly when AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY is on', async () => {
     await fetchServerContextRows(serverRuntime(), rowsRequest({
       config: { totalObservationCount: 20, sessionCount: 10, mainAgentOnly: true },
     }));

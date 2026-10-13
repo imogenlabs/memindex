@@ -14,44 +14,44 @@ import { HOOK_TIMEOUTS, defaultSessionInitRequestTimeoutMs, maxSessionInitReques
 // point the env var is the per-RUN temp dir pinned by the preload tripwire
 // (tests/preload.ts), so paths.ts freezes on a stable, isolated dir that
 // outlives this file. worker-utils itself is unaffected: it resolves its
-// settings path at call time via SettingsDefaultsManager.get('CLAUDE_MEM_DATA_DIR').
+// settings path at call time via SettingsDefaultsManager.get('AGENT_MEM_DATA_DIR').
 import '../../src/shared/paths.js';
 
 describe('worker-utils API timeout resolution', () => {
   const originalFetch = global.fetch;
   let tempDir: string;
   let settingsPath: string;
-  const originalDataDir = process.env.CLAUDE_MEM_DATA_DIR;
-  const originalTimeout = process.env.CLAUDE_MEM_API_TIMEOUT_MS;
-  const originalSessionInitTimeout = process.env.CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS;
+  const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
+  const originalTimeout = process.env.AGENT_MEM_API_TIMEOUT_MS;
+  const originalSessionInitTimeout = process.env.AGENT_MEM_SESSION_INIT_TIMEOUT_MS;
 
   beforeEach(() => {
     tempDir = join(tmpdir(), `worker-timeout-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tempDir, { recursive: true });
     settingsPath = join(tempDir, 'settings.json');
-    process.env.CLAUDE_MEM_DATA_DIR = tempDir;
-    delete process.env.CLAUDE_MEM_API_TIMEOUT_MS;
-    delete process.env.CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS;
+    process.env.AGENT_MEM_DATA_DIR = tempDir;
+    delete process.env.AGENT_MEM_API_TIMEOUT_MS;
+    delete process.env.AGENT_MEM_SESSION_INIT_TIMEOUT_MS;
     mock.restore();
   });
 
   afterEach(() => {
     mock.restore();
     global.fetch = originalFetch;
-    if (originalDataDir === undefined) delete process.env.CLAUDE_MEM_DATA_DIR;
-    else process.env.CLAUDE_MEM_DATA_DIR = originalDataDir;
-    if (originalTimeout === undefined) delete process.env.CLAUDE_MEM_API_TIMEOUT_MS;
-    else process.env.CLAUDE_MEM_API_TIMEOUT_MS = originalTimeout;
-    if (originalSessionInitTimeout === undefined) delete process.env.CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS;
-    else process.env.CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS = originalSessionInitTimeout;
+    if (originalDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
+    else process.env.AGENT_MEM_DATA_DIR = originalDataDir;
+    if (originalTimeout === undefined) delete process.env.AGENT_MEM_API_TIMEOUT_MS;
+    else process.env.AGENT_MEM_API_TIMEOUT_MS = originalTimeout;
+    if (originalSessionInitTimeout === undefined) delete process.env.AGENT_MEM_SESSION_INIT_TIMEOUT_MS;
+    else process.env.AGENT_MEM_SESSION_INIT_TIMEOUT_MS = originalSessionInitTimeout;
     rmSync(tempDir, { recursive: true, force: true });
   });
 
   function writeSettings(timeout: string): void {
     const settings = SettingsDefaultsManager.getAllDefaults();
-    settings.CLAUDE_MEM_DATA_DIR = tempDir;
-    settings.CLAUDE_MEM_API_TIMEOUT_MS = timeout;
-    settings.CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS = '12000';
+    settings.AGENT_MEM_DATA_DIR = tempDir;
+    settings.AGENT_MEM_API_TIMEOUT_MS = timeout;
+    settings.AGENT_MEM_SESSION_INIT_TIMEOUT_MS = '12000';
     writeFileSync(settingsPath, JSON.stringify(settings, null, 2), 'utf-8');
   }
 
@@ -65,7 +65,7 @@ describe('worker-utils API timeout resolution', () => {
 
   it('prefers env timeout over settings.json', async () => {
     writeSettings('45000');
-    process.env.CLAUDE_MEM_API_TIMEOUT_MS = '1200';
+    process.env.AGENT_MEM_API_TIMEOUT_MS = '1200';
 
     const workerUtils = await import('../../src/shared/worker-utils.js');
     workerUtils.clearPortCache();
@@ -75,7 +75,7 @@ describe('worker-utils API timeout resolution', () => {
 
   it('warns and falls back to default when env timeout is invalid', async () => {
     writeSettings('45000');
-    process.env.CLAUDE_MEM_API_TIMEOUT_MS = '999999';
+    process.env.AGENT_MEM_API_TIMEOUT_MS = '999999';
 
     const workerUtils = await import('../../src/shared/worker-utils.js');
     const loggerModule = await import('../../src/utils/logger.js');
@@ -84,11 +84,11 @@ describe('worker-utils API timeout resolution', () => {
     workerUtils.clearPortCache();
 
     expect(workerUtils.getWorkerApiRequestTimeoutMs()).toBe(
-      parseInt(SettingsDefaultsManager.getAllDefaults().CLAUDE_MEM_API_TIMEOUT_MS, 10)
+      parseInt(SettingsDefaultsManager.getAllDefaults().AGENT_MEM_API_TIMEOUT_MS, 10)
     );
     expect(warnSpy).toHaveBeenCalledWith(
       'SYSTEM',
-      'Invalid CLAUDE_MEM_API_TIMEOUT_MS, using default',
+      'Invalid AGENT_MEM_API_TIMEOUT_MS, using default',
       expect.objectContaining({ value: '999999', min: 500, max: 300000 })
     );
   });
@@ -126,9 +126,9 @@ describe('worker-utils API timeout resolution', () => {
 
   it('uses the session-init settings timeout independently from the general API timeout (#3434)', async () => {
     const settings = SettingsDefaultsManager.getAllDefaults();
-    settings.CLAUDE_MEM_DATA_DIR = tempDir;
-    settings.CLAUDE_MEM_API_TIMEOUT_MS = '45000';
-    settings.CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS = '9000';
+    settings.AGENT_MEM_DATA_DIR = tempDir;
+    settings.AGENT_MEM_API_TIMEOUT_MS = '45000';
+    settings.AGENT_MEM_SESSION_INIT_TIMEOUT_MS = '9000';
     writeFileSync(settingsPath, JSON.stringify(settings, null, 2), 'utf-8');
 
     const workerUtils = await import('../../src/shared/worker-utils.js');
@@ -137,12 +137,12 @@ describe('worker-utils API timeout resolution', () => {
     expect(workerUtils.getSessionInitRequestTimeoutMs()).toBe(9000);
   });
 
-  it('prefers CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS env over settings.json (#3434)', async () => {
+  it('prefers AGENT_MEM_SESSION_INIT_TIMEOUT_MS env over settings.json (#3434)', async () => {
     const settings = SettingsDefaultsManager.getAllDefaults();
-    settings.CLAUDE_MEM_DATA_DIR = tempDir;
-    settings.CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS = '9000';
+    settings.AGENT_MEM_DATA_DIR = tempDir;
+    settings.AGENT_MEM_SESSION_INIT_TIMEOUT_MS = '9000';
     writeFileSync(settingsPath, JSON.stringify(settings, null, 2), 'utf-8');
-    process.env.CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS = '1500';
+    process.env.AGENT_MEM_SESSION_INIT_TIMEOUT_MS = '1500';
 
     const workerUtils = await import('../../src/shared/worker-utils.js');
     workerUtils.clearPortCache();
@@ -152,8 +152,8 @@ describe('worker-utils API timeout resolution', () => {
 
   it('does not scale the session-init default above the host hook cap on Windows (#3434)', async () => {
     const settings = SettingsDefaultsManager.getAllDefaults();
-    settings.CLAUDE_MEM_DATA_DIR = tempDir;
-    settings.CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS = String(HOOK_TIMEOUTS.SESSION_INIT_REQUEST);
+    settings.AGENT_MEM_DATA_DIR = tempDir;
+    settings.AGENT_MEM_SESSION_INIT_TIMEOUT_MS = String(HOOK_TIMEOUTS.SESSION_INIT_REQUEST);
     writeFileSync(settingsPath, JSON.stringify(settings, null, 2), 'utf-8');
 
     const workerUtils = await import('../../src/shared/worker-utils.js');
@@ -167,8 +167,8 @@ describe('worker-utils API timeout resolution', () => {
     // A settings.json seeded while 10 s was the default everywhere, or a user
     // override: on Windows the hook's start-up and exit leave only 7 s.
     const settings = SettingsDefaultsManager.getAllDefaults();
-    settings.CLAUDE_MEM_DATA_DIR = tempDir;
-    settings.CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS = '10000';
+    settings.AGENT_MEM_DATA_DIR = tempDir;
+    settings.AGENT_MEM_SESSION_INIT_TIMEOUT_MS = '10000';
     writeFileSync(settingsPath, JSON.stringify(settings, null, 2), 'utf-8');
     const workerUtils = await import('../../src/shared/worker-utils.js');
     const originalPlatform = process.platform;
@@ -187,7 +187,7 @@ describe('worker-utils API timeout resolution', () => {
 
   it('rejects session-init overrides that exceed the host hook cap (#3434)', async () => {
     writeSettings('45000');
-    process.env.CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS = String(HOOK_TIMEOUTS.SESSION_INIT_HOOK_CAP + 1000);
+    process.env.AGENT_MEM_SESSION_INIT_TIMEOUT_MS = String(HOOK_TIMEOUTS.SESSION_INIT_HOOK_CAP + 1000);
 
     const workerUtils = await import('../../src/shared/worker-utils.js');
     const loggerModule = await import('../../src/utils/logger.js');
@@ -198,7 +198,7 @@ describe('worker-utils API timeout resolution', () => {
     expect(workerUtils.getSessionInitRequestTimeoutMs()).toBe(defaultSessionInitRequestTimeoutMs());
     expect(warnSpy).toHaveBeenCalledWith(
       'SYSTEM',
-      'Invalid CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS, using default',
+      'Invalid AGENT_MEM_SESSION_INIT_TIMEOUT_MS, using default',
       expect.objectContaining({
         value: String(HOOK_TIMEOUTS.SESSION_INIT_HOOK_CAP + 1000),
         max: HOOK_TIMEOUTS.SESSION_INIT_REQUEST_MAX,

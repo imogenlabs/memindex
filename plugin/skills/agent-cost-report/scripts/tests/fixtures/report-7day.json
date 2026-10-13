@@ -739,7 +739,7 @@
    "observer_tokens": 12000,
    "platform": "claude",
    "productive_cost": 0.09,
-   "project": "claude-mem",
+   "project": "agent-mem",
    "recommended_action": "",
    "recovery_cost": 0.0,
    "risk_exposure": "none",
@@ -861,7 +861,7 @@
    "observer_tokens": 20000,
    "platform": "claude",
    "productive_cost": 2.44,
-   "project": "claude-mem",
+   "project": "agent-mem",
    "recommended_action": "",
    "recovery_cost": 0.0,
    "risk_exposure": "none",
@@ -1184,7 +1184,7 @@
    "-w-p": 1
   },
   "count": 1,
-  "note": "transcripts on this box that matched no sdk_sessions row (work claude-mem never saw); counted in the totals above",
+  "note": "transcripts on this box that matched no sdk_sessions row (work agent-mem never saw); counted in the totals above",
   "sessions": [
    {
     "calls": 1,
@@ -1224,10 +1224,10 @@
     "evidence_ids": [
      4
     ],
-    "key": "claude-mem#4125",
+    "key": "agent-mem#4125",
     "kind": "pr",
     "linked_sessions": [],
-    "project": "claude-mem",
+    "project": "agent-mem",
     "sessions": [
      "cs1"
     ],

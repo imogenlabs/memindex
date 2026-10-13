@@ -1,11 +1,11 @@
 {
-  "name": "claude-mem-local",
+  "name": "agent-mem-local",
   "interface": {
-    "displayName": "claude-mem (local)"
+    "displayName": "agent-mem (local)"
   },
   "plugins": [
     {
-      "name": "claude-mem",
+      "name": "agent-mem",
       "source": {
         "source": "local",
         "path": "./plugin"

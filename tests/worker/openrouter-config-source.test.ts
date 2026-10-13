@@ -11,14 +11,14 @@ import {
 import { DEFAULT_OPENROUTER_API_URL } from '../../src/shared/openrouter-base-url.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 
-const DEFAULT_MODEL = SettingsDefaultsManager.getAllDefaults().CLAUDE_MEM_OPENROUTER_MODEL;
+const DEFAULT_MODEL = SettingsDefaultsManager.getAllDefaults().AGENT_MEM_OPENROUTER_MODEL;
 const CMEM_BASE = 'https://cmem.ai/api/inference/v1';
 const ENV_KEYS = [
-  'CLAUDE_MEM_OPENROUTER_API_KEY',
-  'CLAUDE_MEM_OPENROUTER_BASE_URL',
-  'CLAUDE_MEM_OPENROUTER_MODEL',
+  'AGENT_MEM_OPENROUTER_API_KEY',
+  'AGENT_MEM_OPENROUTER_BASE_URL',
+  'AGENT_MEM_OPENROUTER_MODEL',
   'OPENROUTER_BASE_URL',
-  'CLAUDE_MEM_ENV_FILE',
+  'AGENT_MEM_ENV_FILE',
   'CMEM_PRO_ORIGIN',
 ] as const;
 
@@ -36,7 +36,7 @@ describe('OpenRouter credential tuple source coherence', () => {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
-    process.env.CLAUDE_MEM_ENV_FILE = join(tempDir, '.env');
+    process.env.AGENT_MEM_ENV_FILE = join(tempDir, '.env');
   });
 
   afterEach(() => {
@@ -49,17 +49,17 @@ describe('OpenRouter credential tuple source coherence', () => {
 
   function writeSettings(overrides: Record<string, unknown> = {}): void {
     writeFileSync(settingsPath, JSON.stringify({
-      CLAUDE_MEM_PROVIDER: 'openrouter',
-      CLAUDE_MEM_OPENROUTER_API_KEY: 'cm_pro_persisted',
-      CLAUDE_MEM_OPENROUTER_BASE_URL: CMEM_BASE,
-      CLAUDE_MEM_OPENROUTER_MODEL: 'cmem-observer',
+      AGENT_MEM_PROVIDER: 'openrouter',
+      AGENT_MEM_OPENROUTER_API_KEY: 'cm_pro_persisted',
+      AGENT_MEM_OPENROUTER_BASE_URL: CMEM_BASE,
+      AGENT_MEM_OPENROUTER_MODEL: 'cmem-observer',
       ...overrides,
     }));
   }
 
   it('ignores a key-only environment override when a persisted CMEM tuple is active', () => {
     writeSettings();
-    process.env.CLAUDE_MEM_OPENROUTER_API_KEY = 'PERSONAL_KEY_MUST_NOT_REACH_CMEM';
+    process.env.AGENT_MEM_OPENROUTER_API_KEY = 'PERSONAL_KEY_MUST_NOT_REACH_CMEM';
 
     const config = resolveOpenRouterConfig(settingsPath);
 
@@ -70,9 +70,9 @@ describe('OpenRouter credential tuple source coherence', () => {
   });
 
   it('fails closed when CMEM has no persisted key instead of borrowing a personal env key', () => {
-    writeSettings({ CLAUDE_MEM_OPENROUTER_API_KEY: '' });
-    process.env.CLAUDE_MEM_OPENROUTER_API_KEY = 'PERSONAL_KEY_MUST_NOT_REACH_CMEM';
-    writeFileSync(process.env.CLAUDE_MEM_ENV_FILE!, 'OPENROUTER_API_KEY=PERSONAL_ENV_FILE_KEY\n');
+    writeSettings({ AGENT_MEM_OPENROUTER_API_KEY: '' });
+    process.env.AGENT_MEM_OPENROUTER_API_KEY = 'PERSONAL_KEY_MUST_NOT_REACH_CMEM';
+    writeFileSync(process.env.AGENT_MEM_ENV_FILE!, 'OPENROUTER_API_KEY=PERSONAL_ENV_FILE_KEY\n');
 
     const config = resolveOpenRouterConfig(settingsPath);
 
@@ -83,8 +83,8 @@ describe('OpenRouter credential tuple source coherence', () => {
 
   it('accepts a personal key when the base is explicitly reset and restores the normal model', () => {
     writeSettings();
-    process.env.CLAUDE_MEM_OPENROUTER_API_KEY = 'sk-or-personal';
-    process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = '';
+    process.env.AGENT_MEM_OPENROUTER_API_KEY = 'sk-or-personal';
+    process.env.AGENT_MEM_OPENROUTER_BASE_URL = '';
 
     const config = resolveOpenRouterConfig(settingsPath);
 
@@ -95,7 +95,7 @@ describe('OpenRouter credential tuple source coherence', () => {
 
   it('fails closed when the CMEM base is reset without a personal key', () => {
     writeSettings();
-    process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = '';
+    process.env.AGENT_MEM_OPENROUTER_BASE_URL = '';
 
     const config = resolveOpenRouterConfig(settingsPath);
 
@@ -107,8 +107,8 @@ describe('OpenRouter credential tuple source coherence', () => {
 
   it('uses the personal env-file key for a base-only override, never the persisted CMEM key', () => {
     writeSettings();
-    process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
-    writeFileSync(process.env.CLAUDE_MEM_ENV_FILE!, 'OPENROUTER_API_KEY=personal-env-file-key\n');
+    process.env.AGENT_MEM_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
+    writeFileSync(process.env.AGENT_MEM_ENV_FILE!, 'OPENROUTER_API_KEY=personal-env-file-key\n');
 
     expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
       apiKey: 'personal-env-file-key',
@@ -119,7 +119,7 @@ describe('OpenRouter credential tuple source coherence', () => {
 
   it('fails closed for a custom base-only override without a personal key', () => {
     writeSettings();
-    process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
+    process.env.AGENT_MEM_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
 
     const config = resolveOpenRouterConfig(settingsPath);
 
@@ -131,9 +131,9 @@ describe('OpenRouter credential tuple source coherence', () => {
 
   it('accepts an explicit replacement tuple, including a custom model', () => {
     writeSettings();
-    process.env.CLAUDE_MEM_OPENROUTER_API_KEY = 'custom-key';
-    process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
-    process.env.CLAUDE_MEM_OPENROUTER_MODEL = 'custom-model';
+    process.env.AGENT_MEM_OPENROUTER_API_KEY = 'custom-key';
+    process.env.AGENT_MEM_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
+    process.env.AGENT_MEM_OPENROUTER_MODEL = 'custom-model';
 
     expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
       apiKey: 'custom-key',
@@ -148,8 +148,8 @@ describe('OpenRouter credential tuple source coherence', () => {
     it('withholds the key once the persisted base URL points at another host', () => {
       // What a settings-API write or a hand edit of settings.json leaves behind.
       writeSettings({
-        CLAUDE_MEM_OPENROUTER_API_KEY: MEMORY_KEY,
-        CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://gateway.example/v1',
+        AGENT_MEM_OPENROUTER_API_KEY: MEMORY_KEY,
+        AGENT_MEM_OPENROUTER_BASE_URL: 'https://gateway.example/v1',
       });
 
       const config = resolveOpenRouterConfig(settingsPath);
@@ -161,8 +161,8 @@ describe('OpenRouter credential tuple source coherence', () => {
 
     it('withholds the key from openrouter.ai when the persisted base URL is cleared', () => {
       writeSettings({
-        CLAUDE_MEM_OPENROUTER_API_KEY: MEMORY_KEY,
-        CLAUDE_MEM_OPENROUTER_BASE_URL: '',
+        AGENT_MEM_OPENROUTER_API_KEY: MEMORY_KEY,
+        AGENT_MEM_OPENROUTER_BASE_URL: '',
       });
 
       const config = resolveOpenRouterConfig(settingsPath);
@@ -173,8 +173,8 @@ describe('OpenRouter credential tuple source coherence', () => {
 
     it('withholds the key from a deceptive gateway lookalike', () => {
       writeSettings({
-        CLAUDE_MEM_OPENROUTER_API_KEY: MEMORY_KEY,
-        CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/api/inference/v1',
+        AGENT_MEM_OPENROUTER_API_KEY: MEMORY_KEY,
+        AGENT_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/api/inference/v1',
       });
 
       expect(resolveOpenRouterConfig(settingsPath).apiKey).toBe('');
@@ -182,14 +182,14 @@ describe('OpenRouter credential tuple source coherence', () => {
 
     it('withholds an exported key from an overridden non-gateway base', () => {
       writeSettings();
-      process.env.CLAUDE_MEM_OPENROUTER_API_KEY = MEMORY_KEY;
-      process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
+      process.env.AGENT_MEM_OPENROUTER_API_KEY = MEMORY_KEY;
+      process.env.AGENT_MEM_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
 
       expect(resolveOpenRouterConfig(settingsPath).apiKey).toBe('');
     });
 
     it('still sends the key to the gateway', () => {
-      writeSettings({ CLAUDE_MEM_OPENROUTER_API_KEY: MEMORY_KEY });
+      writeSettings({ AGENT_MEM_OPENROUTER_API_KEY: MEMORY_KEY });
 
       expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
         apiKey: MEMORY_KEY,
@@ -199,7 +199,7 @@ describe('OpenRouter credential tuple source coherence', () => {
     });
 
     it('withholds a personal key from the gateway, which only takes a cmem.ai memory key', () => {
-      writeSettings({ CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-or-v1-personal' });
+      writeSettings({ AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-v1-personal' });
 
       const config = resolveOpenRouterConfig(settingsPath);
 
@@ -210,9 +210,9 @@ describe('OpenRouter credential tuple source coherence', () => {
 
     it('leaves a personal key on its own host alone', () => {
       writeSettings({
-        CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-deepseek-personal',
-        CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://api.deepseek.com',
-        CLAUDE_MEM_OPENROUTER_MODEL: 'deepseek-chat',
+        AGENT_MEM_OPENROUTER_API_KEY: 'sk-deepseek-personal',
+        AGENT_MEM_OPENROUTER_BASE_URL: 'https://api.deepseek.com',
+        AGENT_MEM_OPENROUTER_MODEL: 'deepseek-chat',
       });
 
       expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
@@ -224,11 +224,11 @@ describe('OpenRouter credential tuple source coherence', () => {
 
   it('does not treat a deceptive CMEM hostname as an account-owned tuple', () => {
     writeSettings({
-      CLAUDE_MEM_OPENROUTER_API_KEY: 'custom-persisted-key',
-      CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/v1',
-      CLAUDE_MEM_OPENROUTER_MODEL: 'custom-model',
+      AGENT_MEM_OPENROUTER_API_KEY: 'custom-persisted-key',
+      AGENT_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/v1',
+      AGENT_MEM_OPENROUTER_MODEL: 'custom-model',
     });
-    process.env.CLAUDE_MEM_OPENROUTER_API_KEY = 'custom-env-key';
+    process.env.AGENT_MEM_OPENROUTER_API_KEY = 'custom-env-key';
 
     expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
       apiKey: 'custom-env-key',

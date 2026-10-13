@@ -22,7 +22,7 @@ import { getMcpServerAbsolutePath } from '../../src/services/integrations/instal
 import { logger } from '../../src/utils/logger.js';
 
 // Checked-in host contract (plan-23 step 1): the OpenCode local-MCP entry
-// schema the installer must emit. `mcp.claude-mem` is validated against it
+// schema the installer must emit. `mcp.agent-mem` is validated against it
 // below so a drift from the host's real schema fails CI, not a user install.
 const OPENCODE_MCP_FIXTURE_PATH = join(import.meta.dir, '../../fixtures/hosts/opencode-mcp.json');
 const opencodeMcpFixture = JSON.parse(
@@ -31,10 +31,10 @@ const opencodeMcpFixture = JSON.parse(
   entry: {
     allowed_keys: string[];
     required_keys: string[];
-    type: { accepted_values: string[]; claude_mem_value: string };
+    type: { accepted_values: string[]; agent_mem_value: string };
     command: { min_items: number };
   };
-  claude_mem_entry: { key: string; type: string; command: string[] };
+  agent_mem_entry: { key: string; type: string; command: string[] };
 };
 
 describe('OpenCode installer config registration', () => {
@@ -57,22 +57,22 @@ describe('OpenCode installer config registration', () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it('adds claude-mem to an existing plugin array', () => {
+  it('adds agent-mem to an existing plugin array', () => {
     const config = addOpenCodePluginReference({
       plugin: ['context-mode'],
       mcp: { context7: { enabled: true } },
     });
 
-    expect(config.plugin).toEqual(['context-mode', './plugins/claude-mem.js']);
+    expect(config.plugin).toEqual(['context-mode', './plugins/agent-mem.js']);
     expect(config.mcp).toEqual({ context7: { enabled: true } });
   });
 
-  it('does not duplicate an existing claude-mem plugin reference', () => {
+  it('does not duplicate an existing agent-mem plugin reference', () => {
     const config = addOpenCodePluginReference({
-      plugin: ['context-mode', './plugins/claude-mem.js'],
+      plugin: ['context-mode', './plugins/agent-mem.js'],
     });
 
-    expect(config.plugin).toEqual(['context-mode', './plugins/claude-mem.js']);
+    expect(config.plugin).toEqual(['context-mode', './plugins/agent-mem.js']);
   });
 
   it('preserves an existing single-string plugin entry', () => {
@@ -80,12 +80,12 @@ describe('OpenCode installer config registration', () => {
       plugin: 'context-mode',
     });
 
-    expect(config.plugin).toEqual(['context-mode', './plugins/claude-mem.js']);
+    expect(config.plugin).toEqual(['context-mode', './plugins/agent-mem.js']);
   });
 
-  it('removes only claude-mem from plugin entries', () => {
+  it('removes only agent-mem from plugin entries', () => {
     const config = removeOpenCodePluginReference({
-      plugin: ['context-mode', './plugins/claude-mem.js'],
+      plugin: ['context-mode', './plugins/agent-mem.js'],
       provider: { openai: { models: {} } },
     });
 
@@ -101,9 +101,9 @@ describe('OpenCode installer config registration', () => {
 
     const config = JSON.parse(readFileSync(getOpenCodeConfigPath(), 'utf-8'));
     expect(config.$schema).toBe('https://opencode.ai/config.json');
-    expect(config.plugin).toEqual(['./plugins/claude-mem.js']);
-    expect(config.mcp?.['claude-mem']).toMatchObject({ type: 'local' });
-    const mcpCommand = config.mcp['claude-mem'].command as string[];
+    expect(config.plugin).toEqual(['./plugins/agent-mem.js']);
+    expect(config.mcp?.['agent-mem']).toMatchObject({ type: 'local' });
+    const mcpCommand = config.mcp['agent-mem'].command as string[];
     expect(mcpCommand[0]).toBe(process.execPath);
     expect(mcpCommand[1]).toBe(getMcpServerAbsolutePath());
   });
@@ -119,16 +119,16 @@ describe('OpenCode installer config registration', () => {
 
     expect(result).toBe(0);
     const config = JSON.parse(readFileSync(getOpenCodeConfigPath(), 'utf-8'));
-    expect(config.plugin).toEqual(['context-mode', './plugins/claude-mem.js']);
+    expect(config.plugin).toEqual(['context-mode', './plugins/agent-mem.js']);
     expect(config.provider).toEqual({ openai: { models: {} } });
-    expect(config.mcp?.['claude-mem']).toMatchObject({ type: 'local' });
+    expect(config.mcp?.['agent-mem']).toMatchObject({ type: 'local' });
   });
 
   it('removes the plugin reference from opencode.json during deregistration', () => {
     writeFileSync(getOpenCodeConfigPath(), JSON.stringify({
       $schema: 'https://opencode.ai/config.json',
-      plugin: ['context-mode', './plugins/claude-mem.js'],
-      mcp: { 'claude-mem': { type: 'local', command: ['node', '/x/mcp-server.cjs'] } },
+      plugin: ['context-mode', './plugins/agent-mem.js'],
+      mcp: { 'agent-mem': { type: 'local', command: ['node', '/x/mcp-server.cjs'] } },
     }), 'utf-8');
 
     const result = deregisterOpenCodePluginFromConfig();
@@ -139,26 +139,26 @@ describe('OpenCode installer config registration', () => {
     expect('mcp' in config).toBe(false);
   });
 
-  it('adds the claude-mem MCP entry while preserving other MCP servers', () => {
+  it('adds the agent-mem MCP entry while preserving other MCP servers', () => {
     const config = addOpenCodeMcpReference({
       $schema: 'https://opencode.ai/config.json',
-      plugin: ['./plugins/claude-mem.js'],
+      plugin: ['./plugins/agent-mem.js'],
       mcp: { context7: { enabled: true } },
     });
 
     expect(config.mcp).toMatchObject({ context7: { enabled: true } });
-    expect(config.mcp?.['claude-mem']).toMatchObject({ type: 'local' });
-    const mcpCommand = (config.mcp?.['claude-mem'] as { command: string[] }).command;
+    expect(config.mcp?.['agent-mem']).toMatchObject({ type: 'local' });
+    const mcpCommand = (config.mcp?.['agent-mem'] as { command: string[] }).command;
     expect(mcpCommand[0]).toBe(process.execPath);
     expect(mcpCommand[1]).toBe(getMcpServerAbsolutePath());
   });
 
-  it('is idempotent for an already-registered claude-mem MCP entry', () => {
+  it('is idempotent for an already-registered agent-mem MCP entry', () => {
     const config: { $schema: string; plugin: string[]; mcp: Record<string, unknown> } = {
       $schema: 'https://opencode.ai/config.json',
-      plugin: ['./plugins/claude-mem.js'],
+      plugin: ['./plugins/agent-mem.js'],
       mcp: {
-        'claude-mem': { type: 'local', command: [process.execPath, getMcpServerAbsolutePath()!] },
+        'agent-mem': { type: 'local', command: [process.execPath, getMcpServerAbsolutePath()!] },
         context7: { enabled: true },
       },
     };
@@ -166,11 +166,11 @@ describe('OpenCode installer config registration', () => {
     expect(addOpenCodeMcpReference(config)).toBe(config);
   });
 
-  it('removes only the claude-mem MCP entry, preserving other servers', () => {
+  it('removes only the agent-mem MCP entry, preserving other servers', () => {
     const config = removeOpenCodeMcpReference({
-      plugin: ['./plugins/claude-mem.js'],
+      plugin: ['./plugins/agent-mem.js'],
       mcp: {
-        'claude-mem': { type: 'local', command: ['node', '/x/mcp-server.cjs'] },
+        'agent-mem': { type: 'local', command: ['node', '/x/mcp-server.cjs'] },
         context7: { enabled: true },
       },
     });
@@ -180,8 +180,8 @@ describe('OpenCode installer config registration', () => {
 
   it('drops the mcp block when it becomes empty', () => {
     const config = removeOpenCodeMcpReference({
-      plugin: ['./plugins/claude-mem.js'],
-      mcp: { 'claude-mem': { type: 'local', command: ['node', '/x/mcp-server.cjs'] } },
+      plugin: ['./plugins/agent-mem.js'],
+      mcp: { 'agent-mem': { type: 'local', command: ['node', '/x/mcp-server.cjs'] } },
     });
 
     expect('mcp' in config).toBe(false);
@@ -202,7 +202,7 @@ describe('OpenCode installer leaves the global AGENTS.md to the user', () => {
 
   beforeEach(() => {
     tempDir = join(tmpdir(), `opencode-context-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-    const marketplacePluginPath = join(tempDir, 'plugins', 'marketplaces', 'thedotmack', 'dist', 'opencode-plugin', 'index.js');
+    const marketplacePluginPath = join(tempDir, 'plugins', 'marketplaces', 'agent-mem', 'dist', 'opencode-plugin', 'index.js');
     mkdirSync(join(marketplacePluginPath, '..'), { recursive: true });
     writeFileSync(marketplacePluginPath, 'export default {}\n', 'utf-8');
 
@@ -247,7 +247,7 @@ describe('OpenCode installer leaves the global AGENTS.md to the user', () => {
   it("strips the block an older install wrote and keeps the user's own instructions", async () => {
     writeFileSync(
       getOpenCodeAgentsMdPath(),
-      '# My rules\n\nAlways run the tests.\n\n<claude-mem-context>\n# Memory Context from Past Sessions\n\nstale memory\n</claude-mem-context>\n',
+      '# My rules\n\nAlways run the tests.\n\n<agent-mem-context>\n# Memory Context from Past Sessions\n\nstale memory\n</agent-mem-context>\n',
       'utf-8',
     );
 
@@ -256,27 +256,27 @@ describe('OpenCode installer leaves the global AGENTS.md to the user', () => {
     const agentsMd = readFileSync(getOpenCodeAgentsMdPath(), 'utf-8');
     expect(agentsMd).toContain('# My rules');
     expect(agentsMd).toContain('Always run the tests.');
-    expect(agentsMd).not.toContain('claude-mem-context');
+    expect(agentsMd).not.toContain('agent-mem-context');
     expect(agentsMd).not.toContain('stale memory');
   });
 
   it('strips only the old block when the user text mentions a closing tag before it', async () => {
     writeFileSync(
       getOpenCodeAgentsMdPath(),
-      '# My rules\n\nNever edit the </claude-mem-context> tag by hand.\n\n<claude-mem-context>\nstale memory\n</claude-mem-context>\n',
+      '# My rules\n\nNever edit the </agent-mem-context> tag by hand.\n\n<agent-mem-context>\nstale memory\n</agent-mem-context>\n',
       'utf-8',
     );
 
     expect(await installOpenCodeIntegration()).toBe(0);
 
     expect(readFileSync(getOpenCodeAgentsMdPath(), 'utf-8'))
-      .toBe('# My rules\n\nNever edit the </claude-mem-context> tag by hand.\n');
+      .toBe('# My rules\n\nNever edit the </agent-mem-context> tag by hand.\n');
   });
 
   it('removes the file when the old block was all it held', async () => {
     writeFileSync(
       getOpenCodeAgentsMdPath(),
-      '# Claude-Mem Memory Context\n\n<claude-mem-context>\n*No context yet. Complete your first session and context will appear here.*\n</claude-mem-context>\n',
+      '# Agent Mem Memory Context\n\n<agent-mem-context>\n*No context yet. Complete your first session and context will appear here.*\n</agent-mem-context>\n',
       'utf-8',
     );
 
@@ -290,13 +290,13 @@ describe('OpenCode MCP entry host contract (plan-23 step 1)', () => {
   it('emits an entry that satisfies the checked-in OpenCode schema fixture', () => {
     const output = addOpenCodeMcpReference({
       $schema: 'https://opencode.ai/config.json',
-      plugin: ['./plugins/claude-mem.js'],
+      plugin: ['./plugins/agent-mem.js'],
     });
 
-    const entry = (output.mcp as Record<string, unknown>)[opencodeMcpFixture.claude_mem_entry.key] as
+    const entry = (output.mcp as Record<string, unknown>)[opencodeMcpFixture.agent_mem_entry.key] as
       | Record<string, unknown>
       | undefined;
-    expect(entry, 'installer must emit the claude-mem MCP entry').toBeTruthy();
+    expect(entry, 'installer must emit the agent-mem MCP entry').toBeTruthy();
 
     const schema = opencodeMcpFixture.entry;
 
@@ -311,7 +311,7 @@ describe('OpenCode MCP entry host contract (plan-23 step 1)', () => {
     }
 
     // Transport is the fixture's canonical local-server value.
-    expect(entry!.type).toBe(schema.type.claude_mem_value);
+    expect(entry!.type).toBe(schema.type.agent_mem_value);
     expect(schema.type.accepted_values).toContain(entry!.type);
 
     // command is an argv array with at least the node + script pair, both absolute.
@@ -323,7 +323,7 @@ describe('OpenCode MCP entry host contract (plan-23 step 1)', () => {
   });
 });
 
-// OpenCode 2 loads plugins/claude-mem.js from its plugin directory itself and
+// OpenCode 2 loads plugins/agent-mem.js from its plugin directory itself and
 // drops a configured plugin path that is a file, warning "configured plugin
 // path must be a directory" on every start (#4578). OpenCode 1 keeps the
 // `plugin` entry every install has written.
@@ -333,9 +333,9 @@ describe('OpenCode installer per OpenCode version', () => {
 
   beforeEach(() => {
     tempDir = join(tmpdir(), `opencode-version-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
-    const bundle = join(tempDir, 'claude', 'plugins', 'marketplaces', 'thedotmack', 'dist', 'opencode-plugin', 'index.js');
+    const bundle = join(tempDir, 'claude', 'plugins', 'marketplaces', 'agent-mem', 'dist', 'opencode-plugin', 'index.js');
     mkdirSync(join(bundle, '..'), { recursive: true });
-    writeFileSync(bundle, 'export default { id: "claude-mem" };\n', 'utf-8');
+    writeFileSync(bundle, 'export default { id: "agent-mem" };\n', 'utf-8');
     mkdirSync(join(tempDir, 'opencode'), { recursive: true });
     previous = {
       OPENCODE_CONFIG_DIR: process.env.OPENCODE_CONFIG_DIR,
@@ -368,13 +368,13 @@ describe('OpenCode installer per OpenCode version', () => {
   it('installs for OpenCode 2 without a plugin entry and removes the one an earlier install wrote', () => {
     writeFileSync(getOpenCodeConfigPath(), JSON.stringify({
       $schema: 'https://opencode.ai/config.json',
-      plugin: ['context-mode', './plugins/claude-mem.js'],
-      plugins: ['./plugins/claude-mem.js', 'another-v2-plugin'],
+      plugin: ['context-mode', './plugins/agent-mem.js'],
+      plugins: ['./plugins/agent-mem.js', 'another-v2-plugin'],
     }), 'utf-8');
 
     expect(installOpenCodePlugin([2, 0, 23])).not.toBe(1);
 
-    expect(readFileSync(getInstalledPluginPath(), 'utf-8')).toContain('claude-mem');
+    expect(readFileSync(getInstalledPluginPath(), 'utf-8')).toContain('agent-mem');
     const config = readConfig();
     expect(config.plugin).toEqual(['context-mode']);
     expect(config.plugins).toEqual(['another-v2-plugin']);
@@ -390,11 +390,11 @@ describe('OpenCode installer per OpenCode version', () => {
 
   it('keeps the plugin entry for OpenCode 1, and when no OpenCode CLI answers', () => {
     expect(installOpenCodePlugin([1, 18, 35])).not.toBe(1);
-    expect(readConfig().plugin).toEqual(['./plugins/claude-mem.js']);
+    expect(readConfig().plugin).toEqual(['./plugins/agent-mem.js']);
 
     rmSync(getOpenCodeConfigPath());
     expect(installOpenCodePlugin(null)).not.toBe(1);
-    expect(readConfig().plugin).toEqual(['./plugins/claude-mem.js']);
+    expect(readConfig().plugin).toEqual(['./plugins/agent-mem.js']);
   });
 
   it('warns that OpenCode older than 1.3.4 cannot load the plugin', () => {

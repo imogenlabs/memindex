@@ -285,20 +285,20 @@ beforeEach(() => {
   liveSessions = [];
   // These tests pace the generator's separate init turn; the default, where
   // the init prompt rides on the first observation, has its own describe below.
-  previousObserveBarePrompts = process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS;
-  process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS = 'true';
+  previousObserveBarePrompts = process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS;
+  process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS = 'true';
 });
 
 afterEach(() => {
   // Release any generator still parked on the pacer so nothing outlives the test.
   for (const session of liveSessions) session.abortController.abort();
-  if (previousObserveBarePrompts === undefined) delete process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS;
-  else process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS = previousObserveBarePrompts;
+  if (previousObserveBarePrompts === undefined) delete process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS;
+  else process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS = previousObserveBarePrompts;
 });
 
 describe('Claude observer feed pacing without a separate init turn (the default)', () => {
   it('sends the init prompt with the first observation and still holds every claim until it is answered', async () => {
-    process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS = 'false';
+    process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS = 'false';
     const h = createHarness(200);
     liveSessions.push(h.session);
     const run = h.provider.startSession(h.session);

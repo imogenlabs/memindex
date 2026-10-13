@@ -1,5 +1,5 @@
 {
-  "name": "claude-mem",
+  "name": "agent-mem",
   "version": "13.37.0",
   "description": "Memory compression system for Claude Code - persist context across sessions",
   "keywords": [
@@ -15,19 +15,22 @@
     "typescript",
     "nodejs"
   ],
-  "author": "Alex Newman",
+  "author": "Michael Ashley",
+  "contributors": [
+    "Alex Newman (original claude-mem author) <https://github.com/thedotmack/claude-mem>"
+  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/thedotmack/claude-mem.git"
+    "url": "https://github.com/smashingtags/agent-mem.git"
   },
-  "homepage": "https://github.com/thedotmack/claude-mem#readme",
+  "homepage": "https://github.com/smashingtags/agent-mem#readme",
   "bugs": {
-    "url": "https://github.com/thedotmack/claude-mem/issues"
+    "url": "https://github.com/smashingtags/agent-mem/issues"
   },
   "type": "module",
   "bin": {
-    "claude-mem": "./dist/npx-cli/index.js"
+    "agent-mem": "./dist/npx-cli/index.js"
   },
   "exports": {
     "./modes/*": "./plugin/modes/*"
@@ -70,7 +73,7 @@
     "sync-marketplace": "node scripts/sync-marketplace.cjs",
     "sync-marketplace:force": "node scripts/sync-marketplace.cjs --force",
     "build:binaries": "node scripts/build-worker-binary.js",
-    "build:cli-binary": "bun build --compile --minify ./src/services/worker-service.ts --outfile plugin/scripts/claude-mem",
+    "build:cli-binary": "bun build --compile --minify ./src/services/worker-service.ts --outfile plugin/scripts/agent-mem",
     "worker:logs": "node scripts/worker-logs.cjs",
     "worker:tail": "node scripts/worker-logs.cjs --follow",
     "changelog:generate": "node scripts/generate-changelog.js",
@@ -132,7 +135,7 @@
     "@better-auth/api-key": "^1.6.16",
     "better-auth": "^1.6.16"
   },
-  "//dependencies-note": "Only deps that survive the bundler as a live `import`/`require` in a shipped artifact live here — better-auth (+ api-key) is the server-runtime auth surface, externalized from the worker bundle deliberately (see scripts/build-hooks.js). Everything else (express, bullmq, ioredis, react, react-dom, dompurify, @clack/prompts, ansi-to-html, posthog-node, shell-quote, pg, zod, @modelcontextprotocol/sdk, @anthropic-ai/claude-agent-sdk) is esbuild-inlined into the worker/server/npx bundles (or, for zod's plugin runtime copy, resolved from plugin/package.json's own dependency), so it is a build-time devDependency and is not downloaded by consumers of the `claude-mem` package.",
+  "//dependencies-note": "Only deps that survive the bundler as a live `import`/`require` in a shipped artifact live here — better-auth (+ api-key) is the server-runtime auth surface, externalized from the worker bundle deliberately (see scripts/build-hooks.js). Everything else (express, bullmq, ioredis, react, react-dom, dompurify, @clack/prompts, ansi-to-html, posthog-node, shell-quote, pg, zod, @modelcontextprotocol/sdk, @anthropic-ai/claude-agent-sdk) is esbuild-inlined into the worker/server/npx bundles (or, for zod's plugin runtime copy, resolved from plugin/package.json's own dependency), so it is a build-time devDependency and is not downloaded by consumers of the `agent-mem` package.",
   "overrides": {
     "tmp": "^0.2.7",
     "shell-quote": "$shell-quote"

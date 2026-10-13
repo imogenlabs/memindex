@@ -116,7 +116,7 @@ let sync: ChromaSync;
 describe('ChromaSync.queryChroma adaptive post-filtering', () => {
   beforeEach(() => {
     calls = [];
-    sync = new ChromaSync('claude-mem');
+    sync = new ChromaSync('agent-mem');
   });
 
   it('does not send a where clause to chroma for a non-selective filter', async () => {
@@ -206,7 +206,7 @@ describe('ChromaSync.queryChroma adaptive post-filtering', () => {
 describe('ChromaSync.queryChroma with the dual-project $or scoping', () => {
   beforeEach(() => {
     calls = [];
-    sync = new ChromaSync('claude-mem');
+    sync = new ChromaSync('agent-mem');
   });
 
   it('evaluates the $or project clause client-side, including merged projects', async () => {
@@ -301,7 +301,7 @@ describe('ChromaSync.queryChroma selectivity memo', () => {
 
   beforeEach(() => {
     calls = [];
-    sync = new ChromaSync('claude-mem');
+    sync = new ChromaSync('agent-mem');
   });
 
   it('stops paying for the over-fetch once a filter is known to be selective', async () => {

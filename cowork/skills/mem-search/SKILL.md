@@ -2,16 +2,16 @@
 name: mem-search
 description: >
   This skill should be used when the user asks to "search memory", "what do you
-  remember about X", "check claude-mem", "mem search", "find past observations",
+  remember about X", "check agent-mem", "mem search", "find past observations",
   "what did we do last session", or wants prior-session context about a project,
-  decision, file, or task. Searches the user's Claude-Mem (cmem.ai) memory.
+  decision, file, or task. Searches the user's Agent Mem (cmem.ai) memory.
 metadata:
   version: "0.1.0"
 ---
 
-# Claude-Mem Search (Cowork)
+# Agent Mem Search (Cowork)
 
-Search the user's persistent Claude-Mem memory on cmem.ai. Memory contains
+Search the user's persistent Agent Mem memory on cmem.ai. Memory contains
 timestamped observations synthesized from past sessions across all their
 agents (Claude Code, Cowork, Codex, and others).
 
@@ -25,7 +25,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/cmem-hook.mjs" search "your query" --limit 2
 
 ## Progressive search method
 
-Follow claude-mem's Index → Timeline → Transcript discipline — cheap passes
+Follow agent-mem's Index → Timeline → Transcript discipline — cheap passes
 first, expensive detail only for confirmed hits:
 
 1. **Index pass** — run 1–3 broad keyword searches (project names, file names,

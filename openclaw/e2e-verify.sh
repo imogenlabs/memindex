@@ -26,22 +26,22 @@ section() {
 section "Phase 1: Plugin Discovery"
 
 PLUGIN_LIST=$(node /app/openclaw.mjs plugins list 2>&1)
-if echo "$PLUGIN_LIST" | grep -q "claude-mem"; then
+if echo "$PLUGIN_LIST" | grep -q "agent-mem"; then
   pass "Plugin appears in 'plugins list'"
 else
   fail "Plugin NOT found in 'plugins list'"
   echo "$PLUGIN_LIST"
 fi
 
-PLUGIN_INFO=$(node /app/openclaw.mjs plugins info claude-mem 2>&1 || true)
-if echo "$PLUGIN_INFO" | grep -qi "claude-mem"; then
-  pass "Plugin info shows claude-mem details"
+PLUGIN_INFO=$(node /app/openclaw.mjs plugins info agent-mem 2>&1 || true)
+if echo "$PLUGIN_INFO" | grep -qi "agent-mem"; then
+  pass "Plugin info shows agent-mem details"
 else
   fail "Plugin info failed"
   echo "$PLUGIN_INFO"
 fi
 
-if echo "$PLUGIN_LIST" | grep -A1 "claude-mem" | grep -qi "enabled\|loaded"; then
+if echo "$PLUGIN_LIST" | grep -A1 "agent-mem" | grep -qi "enabled\|loaded"; then
   pass "Plugin is enabled"
 else
   if echo "$PLUGIN_INFO" | grep -qi "enabled\|loaded"; then
@@ -64,7 +64,7 @@ section "Phase 2: Plugin Files"
 
 EXTENSIONS_DIR="/home/node/.openclaw/extensions/openclaw-plugin"
 if [ ! -d "$EXTENSIONS_DIR" ]; then
-  EXTENSIONS_DIR="/home/node/.openclaw/extensions/claude-mem"
+  EXTENSIONS_DIR="/home/node/.openclaw/extensions/agent-mem"
   if [ ! -d "$EXTENSIONS_DIR" ]; then
     FOUND_DIR=$(find /home/node/.openclaw/extensions/ -name "openclaw.plugin.json" -exec dirname {} \; 2>/dev/null | head -1 || true)
     if [ -n "$FOUND_DIR" ]; then
@@ -90,25 +90,25 @@ done
 
 section "Phase 3: Mock Worker + Plugin Integration"
 
-echo "  Starting mock claude-mem worker..."
+echo "  Starting mock agent-mem worker..."
 node /app/mock-worker.js &
 MOCK_PID=$!
 
 for i in $(seq 1 10); do
-  if curl -sf http://localhost:37777/health > /dev/null 2>&1; then
+  if curl -sf http://localhost:38777/health > /dev/null 2>&1; then
     break
   fi
   sleep 0.5
 done
 
-if curl -sf http://localhost:37777/health > /dev/null 2>&1; then
+if curl -sf http://localhost:38777/health > /dev/null 2>&1; then
   pass "Mock worker health check passed"
 else
   fail "Mock worker health check failed"
   kill $MOCK_PID 2>/dev/null || true
 fi
 
-SSE_TEST=$(curl -s --max-time 2 http://localhost:37777/stream 2>/dev/null || true)
+SSE_TEST=$(curl -s --max-time 2 http://localhost:38777/stream 2>/dev/null || true)
 if echo "$SSE_TEST" | grep -q "connected"; then
   pass "SSE stream returns connected event"
 else
@@ -130,13 +130,13 @@ cat > /home/node/.openclaw/openclaw.json << 'EOFCONFIG'
   },
   "plugins": {
     "slots": {
-      "memory": "claude-mem"
+      "memory": "agent-mem"
     },
     "entries": {
-      "claude-mem": {
+      "agent-mem": {
         "enabled": true,
         "config": {
-          "workerPort": 37777,
+          "workerPort": 38777,
           "observationFeed": {
             "enabled": true,
             "channel": "telegram",
@@ -166,10 +166,10 @@ else
   cat "$GATEWAY_LOG" 2>/dev/null | tail -30
 fi
 
-if grep -qi "claude-mem" "$GATEWAY_LOG" 2>/dev/null; then
-  pass "Gateway log mentions claude-mem plugin"
+if grep -qi "agent-mem" "$GATEWAY_LOG" 2>/dev/null; then
+  pass "Gateway log mentions agent-mem plugin"
 else
-  fail "Gateway log does not mention claude-mem"
+  fail "Gateway log does not mention agent-mem"
   echo "  Gateway log (last 20 lines):"
   tail -20 "$GATEWAY_LOG" 2>/dev/null
 fi

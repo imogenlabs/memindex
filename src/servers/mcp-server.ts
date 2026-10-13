@@ -1,3 +1,4 @@
+import '../shared/env-compat.js';
 
 declare const __DEFAULT_PACKAGE_VERSION__: string;
 const packageVersion = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
@@ -111,7 +112,7 @@ async function callWorker(endpoint: string, opts: WorkerCallOptions = {}): Promi
 
   try {
     // The worker can exit while this server runs (idle exit, a crash,
-    // `claude-mem stop`); a refused connection starts it once and resends.
+    // `agent-mem stop`); a refused connection starts it once and resends.
     return await withWorkerRestartOnRefusedConnection(
       () => requestWorker(endpoint, opts),
       startWorkerAfterRefusedConnection,
@@ -161,8 +162,8 @@ async function requestWorker(endpoint: string, opts: WorkerCallOptions): Promise
 
 /**
  * Start the worker after it refused a tool call. Same rule as startup: with
- * CLAUDE_MEM_RUNTIME=server the MCP server never starts it, and
- * ensureWorkerStarted itself honors CLAUDE_MEM_WORKER_AUTOSTART=false.
+ * AGENT_MEM_RUNTIME=server the MCP server never starts it, and
+ * ensureWorkerStarted itself honors AGENT_MEM_WORKER_AUTOSTART=false.
  */
 async function startWorkerAfterRefusedConnection(): Promise<boolean> {
   if (selectRuntime() === 'server') return false;
@@ -186,7 +187,7 @@ async function verifyWorkerConnection(): Promise<boolean> {
 // event-insert + outbox + enqueue logic on the MCP side.
 //
 // We deliberately resolve the runtime per-call (cheap; reads cached
-// settings) so the user can flip CLAUDE_MEM_RUNTIME without restarting
+// settings) so the user can flip AGENT_MEM_RUNTIME without restarting
 // the MCP server.
 type ServerToolContext = ServerRuntimeContext;
 
@@ -224,7 +225,7 @@ function resolveServerToolContext(): ServerResolution | null {
 
 function formatToolError(error: unknown): { content: Array<{ type: 'text'; text: string }>; isError: true } {
   if (isServerClientError(error)) {
-    const text = error.kind === 'transport' && error.message.includes(' requires CLAUDE_MEM_RUNTIME=server.')
+    const text = error.kind === 'transport' && error.message.includes(' requires AGENT_MEM_RUNTIME=server.')
       ? error.message : serverFailureText(error.kind, error.status);
     return { content: mcpTextResult(text).content, isError: true };
   }
@@ -242,7 +243,7 @@ function requireServerForObservationTool(toolName: string): ServerAvailable {
   if (!resolution) {
     throw new ServerClientError(
       'transport',
-      `${toolName} requires CLAUDE_MEM_RUNTIME=server. Current runtime is "worker"; use mem_search for worker-mode memory access.`,
+      `${toolName} requires AGENT_MEM_RUNTIME=server. Current runtime is "worker"; use mem_search for worker-mode memory access.`,
     );
   }
   if (!resolution.available) {
@@ -506,7 +507,7 @@ const tools = [
     handler: async (args: any) => {
       try {
         if (selectRuntime() === 'server') {
-          throw new ProgressiveSearchError('unsupported_runtime', 'Use the hosted claude-mem MCP connection for server memory, or select worker runtime for local mem_search.');
+          throw new ProgressiveSearchError('unsupported_runtime', 'Use the hosted agent-mem MCP connection for server memory, or select worker runtime for local mem_search.');
         }
         const checkout = currentCheckout();
         const body = { ...withCheckoutProjects(args ?? {}, checkout), searchScope: checkout.allProjects.join(',') };
@@ -526,7 +527,7 @@ const tools = [
   },
   {
     name: 'save_memory',
-    description: 'Save an explicit durable note, decision, correction or handoff into worker-mode claude-mem. Use this for your own note taking after searching with mem_search for duplicates. Include project when the note belongs to a specific project. Server runtime uses observation_add to write to the selected server.',
+    description: 'Save an explicit durable note, decision, correction or handoff into worker-mode agent-mem. Use this for your own note taking after searching with mem_search for duplicates. Include project when the note belongs to a specific project. Server runtime uses observation_add to write to the selected server.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -743,7 +744,7 @@ Use mem_search for every memory search. Guided mode returns readable mem-search 
     inputSchema: {
       type: 'object',
       properties: {
-        project: { type: 'string', description: 'Project name, e.g. claude-mem/night-parsnip' },
+        project: { type: 'string', description: 'Project name, e.g. agent-mem/night-parsnip' },
         projects: {
           oneOf: [
             { type: 'array', items: { type: 'string' } },
@@ -767,7 +768,7 @@ Use mem_search for every memory search. Guided mode returns readable mem-search 
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: { type: 'string', description: 'Project id (falls back to CLAUDE_MEM_SERVER_PROJECT_ID)' },
+        projectId: { type: 'string', description: 'Project id (falls back to AGENT_MEM_SERVER_PROJECT_ID)' },
         serverSessionId: { type: 'string', description: 'Optional server_session_id to attach the observation to' },
         kind: { type: 'string', description: 'Observation kind (default: manual)' },
         content: { type: 'string', description: 'Observation content (required)' },
@@ -1072,7 +1073,7 @@ Use mem_search for every memory search. Guided mode returns readable mem-search 
 
 const server = new Server(
   {
-    name: 'claude-mem',
+    name: 'agent-mem',
     version: packageVersion,
   },
   {
@@ -1083,7 +1084,7 @@ const server = new Server(
 );
 
 function workStateEnabled(): boolean {
-  return isWorkStateEnabled(loadFromFileOnce().CLAUDE_MEM_WORK_STATE_ENABLED);
+  return isWorkStateEnabled(loadFromFileOnce().AGENT_MEM_WORK_STATE_ENABLED);
 }
 
 server.setRequestHandler(ListToolsRequestSchema, async () => {
@@ -1110,7 +1111,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
   if ((WORK_STATE_TOOL_NAMES as readonly string[]).includes(tool.name) && !workStateEnabled()) {
     return {
-      content: [{ type: 'text' as const, text: 'Work state is turned off (CLAUDE_MEM_WORK_STATE_ENABLED=false).' }],
+      content: [{ type: 'text' as const, text: 'Work state is turned off (AGENT_MEM_WORK_STATE_ENABLED=false).' }],
       isError: true
     };
   }
@@ -1189,13 +1190,13 @@ process.on('SIGINT', cleanup);
 function detectMissingMarketplaceMarker(): void {
   const home = homedir();
   const marketplaceCandidates = [
-    resolve(home, '.claude', 'plugins', 'marketplaces', 'thedotmack'),
-    resolve(home, '.config', 'claude', 'plugins', 'marketplaces', 'thedotmack'),
+    resolve(home, '.claude', 'plugins', 'marketplaces', 'agent-mem'),
+    resolve(home, '.config', 'claude', 'plugins', 'marketplaces', 'agent-mem'),
   ];
   const present = marketplaceCandidates.some(p => p && existsSync(p));
   const cacheCandidates = [
-    resolve(home, '.claude', 'plugins', 'cache', 'thedotmack', 'claude-mem'),
-    resolve(home, '.config', 'claude', 'plugins', 'cache', 'thedotmack', 'claude-mem'),
+    resolve(home, '.claude', 'plugins','cache','agent-mem','agent-mem'),
+    resolve(home, '.config', 'claude', 'plugins','cache','agent-mem','agent-mem'),
   ];
   const cachePresent = cacheCandidates.some(p => p && existsSync(p));
   const cacheRoot = cacheCandidates[0];
@@ -1203,7 +1204,7 @@ function detectMissingMarketplaceMarker(): void {
   if (!present && cachePresent) {
     logger.error(
       'SYSTEM',
-      'claude-mem MCP started but no marketplace directory was found at ~/.claude/plugins/marketplaces/thedotmack or the XDG equivalent. The IDE plugin loader needs that directory to fire claude-mem hooks (SessionStart, PostToolUse, Stop, etc.). Without it, MCP search will work but no new memories will be captured. To self-heal, run: node ~/.claude/plugins/cache/thedotmack/claude-mem/*/scripts/smart-install.js (or reinstall the plugin from the marketplace).',
+      'agent-mem MCP started but no marketplace directory was found at ~/.claude/plugins/marketplaces/agent-mem or the XDG equivalent. The IDE plugin loader needs that directory to fire agent-mem hooks (SessionStart, PostToolUse, Stop, etc.). Without it, MCP search will work but no new memories will be captured. To self-heal, run: node ~/.claude/plugins/cache/agent-mem/agent-mem/*/scripts/smart-install.js (or reinstall the plugin from the marketplace).',
       { marketplaceCandidates, cacheRoot }
     );
   }
@@ -1221,14 +1222,14 @@ async function main() {
   const transport = new StdioServerTransport();
   attachStdioLifecycle();
   await server.connect(transport);
-  logger.info('SYSTEM', 'Claude-mem search server started');
+  logger.info('SYSTEM', 'Agent Mem search server started');
 
   checkMarketplaceMarker();
 
   startParentHeartbeat();
 
   setTimeout(async () => {
-    // Phase 8 — when CLAUDE_MEM_RUNTIME=server (or legacy `server-beta`,
+    // Phase 8 — when AGENT_MEM_RUNTIME=server (or legacy `server-beta`,
     // normalized to `'server'` by selectRuntime), MCP must NOT auto-start
     // the worker. observation_* tools talk to the server runtime directly;
     // the legacy worker-backed tools (search/timeline/get_observations)

@@ -140,7 +140,7 @@ const sessionStartFixture = String.raw`
   import { generateContextWithStats } from './src/services/context/ContextBuilder.ts';
   import { ModeManager } from './src/services/domain/ModeManager.ts';
   ModeManager.getInstance().loadMode('code');
-  const store = new SessionStore(join(process.env.CLAUDE_MEM_DATA_DIR, 'claude-mem.db'));
+  const store = new SessionStore(join(process.env.AGENT_MEM_DATA_DIR, 'agent-mem.db'));
   for (let index = 0; index < 251; index++) {
     const project = 'app/wt-' + index;
     const memorySessionId = 'adopted-observer-' + index;
@@ -163,7 +163,7 @@ describe('SessionStart past 250 adopted project keys', () => {
     try {
       const run = Bun.spawnSync([process.execPath, '-e', sessionStartFixture], {
         cwd: join(import.meta.dir, '../..'),
-        env: { ...process.env, CLAUDE_MEM_DATA_DIR: dir, CLAUDE_CONFIG_DIR: join(dir, 'config') },
+        env: { ...process.env, AGENT_MEM_DATA_DIR: dir, CLAUDE_CONFIG_DIR: join(dir, 'config') },
         stdout: 'pipe', stderr: 'pipe',
       });
       if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));

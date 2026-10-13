@@ -884,7 +884,7 @@ export async function processAgentResponse(
     agentId: context.pendingAgentId,
   });
 
-  // Optional brainbeat webhook (off unless CLAUDE_MEM_GROK_BOT_WEBHOOK_URL is set).
+  // Optional brainbeat webhook (off unless AGENT_MEM_GROK_BOT_WEBHOOK_URL is set).
   // Like the alerts above, only newly stored rows fire (a dedup merge re-confirms one that already did).
   void notifyGrokBotBrainbeat({
     observations: fresh.observations,
@@ -1105,7 +1105,7 @@ async function syncAndBroadcastObservations(
   }
 
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-  const settingValue: unknown = settings.CLAUDE_MEM_FOLDER_CLAUDEMD_ENABLED;
+  const settingValue: unknown = settings.AGENT_MEM_FOLDER_CLAUDEMD_ENABLED;
   const folderClaudeMdEnabled = settingValue === 'true' || settingValue === true;
 
   if (folderClaudeMdEnabled) {

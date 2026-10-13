@@ -46,7 +46,7 @@ describe('server-owned sqlite storage boundary', () => {
     const openAiKey = 'sk-ABCDEFGHIJ1234567890abcdef';
     const loadSpy = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      CLAUDE_MEM_REDACT_ENABLED: 'true',
+      AGENT_MEM_REDACT_ENABLED: 'true',
     }));
     _resetRedactionConfigCache();
     try {
@@ -100,8 +100,8 @@ describe('server-owned sqlite storage boundary', () => {
       const auth = new AuthRepository(db);
 
       const project = projects.create({
-        name: 'Claude Mem',
-        rootPath: '/tmp/claude-mem',
+        name: 'Agent Mem',
+        rootPath: '/tmp/agent-mem',
         metadata: { source: 'test' }
       });
       const session = sessions.create({

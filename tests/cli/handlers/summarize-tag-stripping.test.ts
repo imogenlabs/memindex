@@ -17,16 +17,16 @@ const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
   SettingsDefaultsManager: {
     get: (key: string) => {
-      if (key === 'CLAUDE_MEM_DATA_DIR') return join(homedir(), '.claude-mem');
+      if (key === 'AGENT_MEM_DATA_DIR') return join(homedir(), '.agent-mem');
       return '';
     },
     getInt: () => 0,
-    loadFromFile: () => ({ CLAUDE_MEM_EXCLUDED_PROJECTS: '' }),
+    loadFromFile: () => ({ AGENT_MEM_EXCLUDED_PROJECTS: '' }),
   },
 }));
 
 mock.module('../../../src/shared/hook-settings.js', () => ({
-  loadFromFileOnce: () => ({ CLAUDE_MEM_EXCLUDED_PROJECTS: '' }),
+  loadFromFileOnce: () => ({ AGENT_MEM_EXCLUDED_PROJECTS: '' }),
 }));
 
 let mockExtractedMessage: string = '';
@@ -135,7 +135,7 @@ describe('summarizeHandler — privacy tag stripping', () => {
 
   it('summarizes a Claude Code turn that continued after another plugin blocked the stop', async () => {
     // Claude Code sends stop_hook_active: true once ANY Stop hook blocked the
-    // stop. claude-mem's never does, so the turn Claude kept working on still
+    // stop. agent-mem's never does, so the turn Claude kept working on still
     // needs its summary (and the advisor capture that runs before it).
     const { claudeCodeAdapter } = await import('../../../src/cli/adapters/claude-code.js');
     const { summarizeHandler } = await import('../../../src/cli/handlers/summarize.js');
@@ -237,7 +237,7 @@ describe('summarizeHandler — privacy tag stripping', () => {
 
   const taggedPayloads: Array<[string, string]> = [
     ['<private>', '<private>SECRET-PRIVATE</private>'],
-    ['<claude-mem-context>', '<claude-mem-context>SECRET-CTX</claude-mem-context>'],
+    ['<agent-mem-context>', '<agent-mem-context>SECRET-CTX</agent-mem-context>'],
     ['<system-instruction>', '<system-instruction>SECRET-SI-DASH</system-instruction>'],
     ['<system_instruction>', '<system_instruction>SECRET-SI-UNDER</system_instruction>'],
     ['<persisted-output>', '<persisted-output>SECRET-PO</persisted-output>'],

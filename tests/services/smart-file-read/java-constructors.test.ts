@@ -27,7 +27,7 @@ describe('Java constructor outlines', () => {
   }, 120000);
 
   test('native batched search includes the constructor result', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'claude-mem-java-constructor-'));
+    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-java-constructor-'));
     try {
       writeFileSync(join(dir, 'Counter.java'), SOURCE);
       const result = await searchCodebase(dir, 'Counter');

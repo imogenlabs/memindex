@@ -1,8 +1,8 @@
 /**
- * Local HTTP client for the claude-mem worker. Self-contained: reimplements the
+ * Local HTTP client for the agent-mem worker. Self-contained: reimplements the
  * small deadline/timeout helpers locally so this package has no
  * `@deepseek-ai/dsh-timeout` dependency.
- * @module dsh-claude-mem/worker
+ * @module dsh-agent-mem/worker
  */
 
 import { MemError } from './types.js'
@@ -22,7 +22,7 @@ import { dedupeObservations, dedupeRenderedTable } from './dedupe.js'
 
 /** Resolved client limits. */
 export interface WorkerLimits {
-  /** Worker base URL, e.g. `http://127.0.0.1:37700`. */
+  /** Worker base URL, e.g. `http://127.0.0.1:38700`. */
   baseUrl: string
   /** Per-request timeout in milliseconds. */
   timeoutMs: number
@@ -64,7 +64,7 @@ function timeoutOf(x: AbortSignal, code: string): TimeoutReason | undefined {
 }
 
 /**
- * The local claude-mem worker HTTP client. The worker is a separate process;
+ * The local agent-mem worker HTTP client. The worker is a separate process;
  * network availability fails loudly at execution time.
  */
 export class WorkerClient {
@@ -121,7 +121,7 @@ export class WorkerClient {
     const query = new URLSearchParams()
     if (projects) query.set('projects', projects)
     // The checkout travels with a project override too, so the worker can
-    // still apply CLAUDE_MEM_EXCLUDED_PROJECTS to it.
+    // still apply AGENT_MEM_EXCLUDED_PROJECTS to it.
     if (cwd) query.set('cwd', cwd)
     if (request.platformSource !== undefined) query.set('platformSource', request.platformSource)
     if (request.full !== undefined) query.set('full', String(request.full))

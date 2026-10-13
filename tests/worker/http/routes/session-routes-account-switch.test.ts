@@ -1,6 +1,6 @@
 // Every reader that decides whether requests wait must ask the same question:
 // does this cooldown withhold requests from the Claude account selected now?
-// Only admission asked it (#4272). After CLAUDE_MEM_CLAUDE_CONFIG_DIR moved from
+// Only admission asked it (#4272). After AGENT_MEM_CLAUDE_CONFIG_DIR moved from
 // an exhausted account A to account B, the resume sweep (#4110) held B's
 // backlog behind A's breaker for up to 30 minutes, and SessionStart told B that
 // capture was paused. The first two cases are the Wave 1+2 gate reviewer's repro.

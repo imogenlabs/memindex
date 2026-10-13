@@ -18,7 +18,7 @@ const contextCase = kind.startsWith('context-');
 const writeControl = kind === 'write-control';
 const cleanup: Array<() => void | Promise<unknown>> = [];
 try {
-  const cwd = join(process.env.CLAUDE_MEM_DATA_DIR!, 'owned-project');
+  const cwd = join(process.env.AGENT_MEM_DATA_DIR!, 'owned-project');
   mkdirSync(join(cwd, 'src'), { recursive: true });
   const relativePath = 'src/owned.ts';
   const absolutePath = join(cwd, relativePath);
@@ -41,9 +41,9 @@ try {
     tool_call_id: `owned-call-${kind}`, tool_output: readFileSync(absolutePath, 'utf8'),
   });
   const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
-    ...SettingsDefaultsManager.getAllDefaults(), CLAUDE_MEM_GEMINI_API_KEY: 'owned-fixture-key',
-    CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED: 'false', CLAUDE_MEM_OBSERVE_BARE_PROMPTS: 'false',
-    CLAUDE_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
+    ...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_GEMINI_API_KEY: 'owned-fixture-key',
+    AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED: 'false', AGENT_MEM_OBSERVE_BARE_PROMPTS: 'false',
+    AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
   }));
   cleanup.push(() => settings.mockRestore());
   const mode = ModeManager.getInstance() as any;

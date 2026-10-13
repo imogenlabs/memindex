@@ -6,7 +6,7 @@ import { createProcessRegistry } from '../../src/supervisor/process-registry.js'
 import { removeOwnedPidFile, runShutdownCascade } from '../../src/supervisor/shutdown.js';
 
 function makeTempDir(): string {
-  return path.join(tmpdir(), `claude-mem-shutdown-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  return path.join(tmpdir(), `agent-mem-shutdown-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 }
 
 const tempDirs: string[] = [];
@@ -31,7 +31,7 @@ describe('supervisor shutdown cascade', () => {
 
     writeFileSync(pidFilePath, JSON.stringify({
       pid: process.pid,
-      port: 37777,
+      port: 38777,
       startedAt: new Date().toISOString()
     }));
 
@@ -161,7 +161,7 @@ describe('supervisor shutdown cascade', () => {
     // A successor (NOT this process) already owns the PID file.
     const successorContent = JSON.stringify({
       pid: 99999847,
-      port: 37777,
+      port: 38777,
       startedAt: new Date().toISOString()
     });
     writeFileSync(pidFilePath, successorContent);
@@ -238,7 +238,7 @@ describe('removeOwnedPidFile (owner guard, Phase 5)', () => {
 
   it('deletes the file when the recorded pid is the current process', () => {
     const pidFilePath = makePidFilePath();
-    writeFileSync(pidFilePath, JSON.stringify({ pid: process.pid, port: 37777, startedAt: new Date().toISOString() }));
+    writeFileSync(pidFilePath, JSON.stringify({ pid: process.pid, port: 38777, startedAt: new Date().toISOString() }));
 
     removeOwnedPidFile(pidFilePath, process.pid);
 
@@ -247,7 +247,7 @@ describe('removeOwnedPidFile (owner guard, Phase 5)', () => {
 
   it('leaves the file when the recorded pid belongs to another process', () => {
     const pidFilePath = makePidFilePath();
-    writeFileSync(pidFilePath, JSON.stringify({ pid: 99999847, port: 37777, startedAt: new Date().toISOString() }));
+    writeFileSync(pidFilePath, JSON.stringify({ pid: 99999847, port: 38777, startedAt: new Date().toISOString() }));
 
     removeOwnedPidFile(pidFilePath, process.pid);
 
@@ -265,7 +265,7 @@ describe('removeOwnedPidFile (owner guard, Phase 5)', () => {
 
   it('leaves a pid-less JSON file in place (no recorded owner)', () => {
     const pidFilePath = makePidFilePath();
-    writeFileSync(pidFilePath, JSON.stringify({ port: 37777 }));
+    writeFileSync(pidFilePath, JSON.stringify({ port: 38777 }));
 
     removeOwnedPidFile(pidFilePath, process.pid);
 

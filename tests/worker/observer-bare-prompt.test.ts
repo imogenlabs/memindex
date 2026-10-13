@@ -124,8 +124,8 @@ describe('a bare user prompt does not cost an observer call', () => {
   }
 
   beforeEach(() => {
-    previousSetting = process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS;
-    delete process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS;
+    previousSetting = process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS;
+    delete process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS;
 
     // The real mode, so the init prompt carries the real <user_request> block.
     const realMode = ModeManager.getInstance().loadMode('code');
@@ -151,14 +151,14 @@ describe('a bare user prompt does not cost an observer call', () => {
   });
 
   afterEach(() => {
-    if (previousSetting === undefined) delete process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS;
-    else process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS = previousSetting;
+    if (previousSetting === undefined) delete process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS;
+    else process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS = previousSetting;
     modeManagerSpy.mockRestore();
     mock.restore();
   });
 
-  it('defaults CLAUDE_MEM_OBSERVE_BARE_PROMPTS to false', () => {
-    expect(SettingsDefaultsManager.getAllDefaults().CLAUDE_MEM_OBSERVE_BARE_PROMPTS).toBe('false');
+  it('defaults AGENT_MEM_OBSERVE_BARE_PROMPTS to false', () => {
+    expect(SettingsDefaultsManager.getAllDefaults().AGENT_MEM_OBSERVE_BARE_PROMPTS).toBe('false');
   });
 
   it('sends nothing for a prompt with no tool event behind it', async () => {
@@ -213,8 +213,8 @@ describe('a bare user prompt does not cost an observer call', () => {
     expect(userText(provider.requests[2])).toContain('<summary>');
   });
 
-  it('CLAUDE_MEM_OBSERVE_BARE_PROMPTS=true restores the call per prompt', async () => {
-    process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS = 'true';
+  it('AGENT_MEM_OBSERVE_BARE_PROMPTS=true restores the call per prompt', async () => {
+    process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS = 'true';
     const provider = new RecordingProvider(dbManager, sessionManagerYielding([readEvent('src/router.ts')]));
     const session = makeSession();
 
@@ -264,8 +264,8 @@ describe('a bare user prompt does not cost an observer call', () => {
       expect(prompts[0]).toContain('<summary>');
     });
 
-    it('CLAUDE_MEM_OBSERVE_BARE_PROMPTS=true restores the separate prompt turn', async () => {
-      process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS = 'true';
+    it('AGENT_MEM_OBSERVE_BARE_PROMPTS=true restores the separate prompt turn', async () => {
+      process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS = 'true';
       const { prompts } = await feed([readEvent('src/router.ts')]);
 
       expect(prompts).toHaveLength(2);

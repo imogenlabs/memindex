@@ -24,7 +24,7 @@
 | 3368 | #3606 plan-18 | commented | Empty-response classification on both worker and server paths; needs one shared classifier with #3467/#3460/#3635/#3624. |
 | 3352 | #3606 plan-18 | commented | Prompt-side anti-repetition; complementary to write-time dedup (#3063). |
 | 3339 | #3606 plan-18 | **closed** | Superseded by #3868, a strict superset (bounds OpenRouter history and re-anchors the schema), current against main. |
-| 3323 | #2785 plan-12 | commented | CLAUDE_MEM_PUBLIC_URL honored only by the server runtime; worker viewer URLs still hardcode localhost. |
+| 3323 | #2785 plan-12 | commented | AGENT_MEM_PUBLIC_URL honored only by the server runtime; worker viewer URLs still hardcode localhost. |
 | 3322 | #2785 plan-12 | commented | Missed by the August pass — routed now; Endless Mode net-new, stale since July. |
 | 3321 | #3607 plan-19 | commented | where.exe argv resolution in findClaudeExecutable/ProcessManager. |
 | 3316 | #3605 plan-17 | commented | Console-window opt-out; escape hatch, not the cure. |

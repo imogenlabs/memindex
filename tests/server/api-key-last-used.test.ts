@@ -16,7 +16,7 @@ import { listServerApiKeys } from '../../src/server/runtime/ServerService.js';
 import { logger } from '../../src/utils/logger.js';
 import { createIsolatedSchema, newApiKey, poolForSchema } from '../sdk/pg-isolation.js';
 
-const testDatabaseUrl = process.env.CLAUDE_MEM_TEST_POSTGRES_URL;
+const testDatabaseUrl = process.env.AGENT_MEM_TEST_POSTGRES_URL;
 const q = (n: string) => `"${n.replaceAll('"', '""')}"`;
 
 async function lastUsed(client: PostgresPoolClient, id: string): Promise<Date | null> {
@@ -35,7 +35,7 @@ async function waitFor<T>(read: () => Promise<T>, done: (v: T) => boolean): Prom
 
 describe('API key last use (AMEM-16)', () => {
   if (!testDatabaseUrl) {
-    it.skip('requires CLAUDE_MEM_TEST_POSTGRES_URL', () => {});
+    it.skip('requires AGENT_MEM_TEST_POSTGRES_URL', () => {});
     return;
   }
 

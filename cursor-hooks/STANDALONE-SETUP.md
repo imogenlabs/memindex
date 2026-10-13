@@ -1,20 +1,20 @@
-# Claude-Mem for Cursor (No Claude Code Required)
+# Agent Mem for Cursor (No Claude Code Required)
 
 > **Persistent AI Memory for Cursor - Runs Off-Plan**
 
 ## Overview
 
-Use claude-mem's persistent memory in Cursor without a Claude Code subscription. Choose Gemini or OpenRouter to keep memory work off your Claude plan.
+Use agent-mem's persistent memory in Cursor without a Claude Code subscription. Choose Gemini or OpenRouter to keep memory work off your Claude plan.
 
 **What You Get**:
 - **Persistent memory** that survives across sessions - your AI remembers what it worked on
 - **Automatic capture** of MCP tools, shell commands, and file edits
 - **Context injection** via `.cursor/rules/` - relevant history included in every chat
-- **Web viewer** at http://localhost:37777 - browse and search your project history
+- **Web viewer** at http://localhost:38777 - browse and search your project history
 
 ✨ **30 Day Free Trial — memory runs off-plan. Get up to 100% more usage from your plan** → https://cmem.ai/pro?from=docs
 
-**Why This Matters**: Every Cursor session starts fresh. Claude-mem bridges that gap - your AI agent builds cumulative knowledge about your codebase, decisions, and patterns over time.
+**Why This Matters**: Every Cursor session starts fresh. Agent Mem bridges that gap - your AI agent builds cumulative knowledge about your codebase, decisions, and patterns over time.
 
 ## Prerequisites
 
@@ -32,12 +32,12 @@ Use claude-mem's persistent memory in Cursor without a Claude Code subscription.
 - Git
 - PowerShell 5.1+ (included with Windows 10/11)
 
-## Step 1: Clone Claude-Mem
+## Step 1: Clone Agent Mem
 
 ```bash
 # Clone the repository
 git clone https://github.com/thedotmack/claude-mem.git
-cd claude-mem
+cd agent-mem
 
 # Install dependencies
 bun install
@@ -48,7 +48,7 @@ bun run build
 
 ## Step 2: Configure Provider (Choose One)
 
-Since you don't have Claude Code, you need to configure an AI provider for claude-mem's summarization engine.
+Since you don't have Claude Code, you need to configure an AI provider for agent-mem's summarization engine.
 
 ### Option A: Gemini (Recommended - No Billing Required)
 
@@ -56,15 +56,15 @@ Gemini lets you create an API key without enabling billing. Request limits vary 
 
 ```bash
 # Create settings directory
-mkdir -p ~/.claude-mem
+mkdir -p ~/.agent-mem
 
 # Create settings file
-cat > ~/.claude-mem/settings.json << 'EOF'
+cat > ~/.agent-mem/settings.json << 'EOF'
 {
-  "CLAUDE_MEM_PROVIDER": "gemini",
-  "CLAUDE_MEM_GEMINI_API_KEY": "YOUR_GEMINI_API_KEY",
-  "CLAUDE_MEM_GEMINI_MODEL": "gemini-2.5-flash-lite",
-  "CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED": true
+  "AGENT_MEM_PROVIDER": "gemini",
+  "AGENT_MEM_GEMINI_API_KEY": "YOUR_GEMINI_API_KEY",
+  "AGENT_MEM_GEMINI_MODEL": "gemini-2.5-flash-lite",
+  "AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED": true
 }
 EOF
 ```
@@ -76,11 +76,11 @@ EOF
 OpenRouter provides access to many models, including free options.
 
 ```bash
-mkdir -p ~/.claude-mem
-cat > ~/.claude-mem/settings.json << 'EOF'
+mkdir -p ~/.agent-mem
+cat > ~/.agent-mem/settings.json << 'EOF'
 {
-  "CLAUDE_MEM_PROVIDER": "openrouter",
-  "CLAUDE_MEM_OPENROUTER_API_KEY": "YOUR_OPENROUTER_API_KEY"
+  "AGENT_MEM_PROVIDER": "openrouter",
+  "AGENT_MEM_OPENROUTER_API_KEY": "YOUR_OPENROUTER_API_KEY"
 }
 EOF
 ```
@@ -88,7 +88,7 @@ EOF
 **Get your API key**: https://openrouter.ai/keys
 
 **Free models available** (ids change; check https://openrouter.ai/models):
-- `cohere/north-mini-code:free` (claude-mem's default)
+- `cohere/north-mini-code:free` (agent-mem's default)
 - `poolside/laguna-xs-2.1:free`
 
 ### Option C: Claude API (If You Have API Access)
@@ -96,10 +96,10 @@ EOF
 If you have Anthropic API credits but not a Claude Code subscription:
 
 ```bash
-mkdir -p ~/.claude-mem
-cat > ~/.claude-mem/settings.json << 'EOF'
+mkdir -p ~/.agent-mem
+cat > ~/.agent-mem/settings.json << 'EOF'
 {
-  "CLAUDE_MEM_PROVIDER": "claude",
+  "AGENT_MEM_PROVIDER": "claude",
   "ANTHROPIC_API_KEY": "YOUR_ANTHROPIC_API_KEY"
 }
 EOF
@@ -108,7 +108,7 @@ EOF
 ## Step 3: Install Cursor Hooks
 
 ```bash
-# From the claude-mem repo directory (recommended - all projects)
+# From the agent-mem repo directory (recommended - all projects)
 bun run cursor:install -- user
 
 # Or for project-level only:
@@ -143,11 +143,11 @@ The worker runs in the background and handles:
 
 3. **Verify the worker is running**:
    ```bash
-   curl http://127.0.0.1:37777/api/readiness
+   curl http://127.0.0.1:38777/api/readiness
    ```
    Should return: `{"status":"ready"}`
 
-4. **Open the web viewer**: http://localhost:37777
+4. **Open the web viewer**: http://localhost:38777
 
 ✨ **30 Day Free Trial — memory runs off-plan. Get up to 100% more usage from your plan** → https://cmem.ai/pro?from=docs
 
@@ -164,14 +164,14 @@ The worker runs in the background and handles:
 
 Verify your settings file exists and has valid credentials:
 ```bash
-cat ~/.claude-mem/settings.json
+cat ~/.agent-mem/settings.json
 ```
 
 ### Worker not starting
 
 Check logs:
 ```bash
-tail -f ~/.claude-mem/logs/worker-$(date +%Y-%m-%d).log
+tail -f ~/.agent-mem/logs/worker-$(date +%Y-%m-%d).log
 ```
 
 ### Hooks not executing
@@ -226,18 +226,18 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 ```powershell
 # Clone and build
 git clone https://github.com/thedotmack/claude-mem.git
-cd claude-mem
+cd agent-mem
 bun install
 bun run build
 
 # Configure provider (Gemini example)
-$settingsDir = "$env:USERPROFILE\.claude-mem"
+$settingsDir = "$env:USERPROFILE\.agent-mem"
 New-Item -ItemType Directory -Force -Path $settingsDir
 
 @"
 {
-  "CLAUDE_MEM_PROVIDER": "gemini",
-  "CLAUDE_MEM_GEMINI_API_KEY": "YOUR_GEMINI_API_KEY"
+  "AGENT_MEM_PROVIDER": "gemini",
+  "AGENT_MEM_GEMINI_API_KEY": "YOUR_GEMINI_API_KEY"
 }
 "@ | Out-File -FilePath "$settingsDir\settings.json" -Encoding UTF8
 
@@ -287,9 +287,9 @@ powershell.exe -ExecutionPolicy Bypass -File "./.cursor/hooks/session-init.ps1"
 
 **Worker not responding**
 
-Check if port 37777 is in use:
+Check if port 38777 is in use:
 ```powershell
-Get-NetTCPConnection -LocalPort 37777
+Get-NetTCPConnection -LocalPort 38777
 ```
 
 **Antivirus blocking scripts**

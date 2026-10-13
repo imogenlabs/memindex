@@ -8,7 +8,7 @@ The research figures in the plan were measured on 2026-09-25 around 4 PM PT, bef
 
 | Number | Rebuilt (today) | Reference script, re-run today | Research (Sep 25 4 PM) | Tolerance | Verdict |
 |---|---|---|---|---|---|
-| sessions (claude-mem) | 98 | 98 | 80 | ±2 | exact vs reference |
+| sessions (agent-mem) | 98 | 98 | 80 | ±2 | exact vs reference |
 | real-work sessions | 65 | 65 | 47 | ±2 | exact |
 | projects | 31 | 31 | 23 | ±1 | exact |
 | devices | 3 | 3 | 3 | exact | exact |
@@ -23,12 +23,12 @@ The research figures in the plan were measured on 2026-09-25 around 4 PM PT, bef
 
 Drift against the Sep 25 research numbers is entirely data growth after the research snapshot (Sep 25 continued for another eight hours, plus this rebuild's own sessions); the rule set reproduces the reference script to the cent on the same data. Fresh prices (fetched 2026-09-26): OpenRouter now lists an explicit 1-hour cache-write price for `anthropic/claude-fable-5.1` equal to the old 2× input rule, so the fresh-price run gives the same headline.
 
-In addition to the 98 claude-mem sessions, 12 transcripts on the box match no claude-mem session (Codex rollouts and scratch sessions). They are counted in the totals (as before) and, new in this rebuild, appear as their own line items (`transcript_only_sessions`, status `in_progress`, outcome unknown), so line items, ribbon, sidebar and hero reconcile: Σ line items = $284.03 = $216.68 + $67.35.
+In addition to the 98 agent-mem sessions, 12 transcripts on the box match no agent-mem session (Codex rollouts and scratch sessions). They are counted in the totals (as before) and, new in this rebuild, appear as their own line items (`transcript_only_sessions`, status `in_progress`, outcome unknown), so line items, ribbon, sidebar and hero reconcile: Σ line items = $284.03 = $216.68 + $67.35.
 
 ## 8.2 Other scopes
 
 - `--session <one session with a transcript>`: 1 line item, $27.55, renders.
-- `--project claude-mem --start 2026-09-18 --end 2026-09-26`: 28 sessions (worktrees included), $92.07 estimated, 2 wins, renders.
+- `--project agent-mem --start 2026-09-18 --end 2026-09-26`: 28 sessions (worktrees included), $92.07 estimated, 2 wins, renders.
 - default window on 2026-09-26: `start_pt=2026-09-19`, `end_exclusive_pt=2026-09-26`, `partial_last_day=false` (G3: last 7 full PT days, today excluded).
 
 ## 8.3 Anti-pattern greps
@@ -62,7 +62,7 @@ All pass: `discovery_tokens` only on observer (note-taker) lines; "Measured prov
 
 `mistakes_estimated_usd = $30.75` = Σ line-item `wasted_cost` = ribbon `data-waste-usd` = Σ `timeline.mistakes_by_day.usd` (to the cent, after largest-remainder rounding across line items). High figure $32.30 ≥ low. Wins: 3 merged PRs, cost status `unmeasured`, timeline dot counts sum to 3. Every `#win-` and `#mistakes-` link resolves to a Details entry.
 
-**Wins gap (plan 2.8 expected ±3 of 20):** GitHub lists 14 merged `thedotmack/claude-mem` PRs for Sep 18–25 (`gh pr list --state merged`, read-only). Box transcripts contain merge commands for only three PRs in other repos; the 14 claude-mem merges were done off-box (Alex's Mac or auto-merge), and only #4125 and #4128 have ship observations. So the plan's two sources see 3 wins. Adding a read-only `gh pr list --state merged` source would close the gap; that is a scope decision for Alex, not made here.
+**Wins gap (plan 2.8 expected ±3 of 20):** GitHub lists 14 merged `thedotmack/claude-mem` PRs for Sep 18–25 (`gh pr list --state merged`, read-only). Box transcripts contain merge commands for only three PRs in other repos; the 14 agent-mem merges were done off-box (Alex's Mac or auto-merge), and only #4125 and #4128 have ship observations. So the plan's two sources see 3 wins. Adding a read-only `gh pr list --state merged` source would close the gap; that is a scope decision for Alex, not made here.
 
 ## 8.7 Comparison with Frustration Arc's last 7 days
 
@@ -77,7 +77,7 @@ Frustration Arc (`/workspace/frustration-arc/costs.md`): 13 episodes, 8 unmeasur
 | E067 2026-09-18 22:51 fake_or_invented (also jargon, ignored) | 22:51 | P7 false done | pattern differs (tie between P6 and P7 phrases resolved to P7) |
 | E091 2026-09-19 23:50 overengineering (also fake) | 23:48 episode start | P4 over-engineering | yes |
 
-6 of 6 found; 5 of 6 match a Frustration Arc category (≥5 required). All 6 are Alex-typed Mac prompts synced into the box's claude-mem, so they are `unmeasured` without the Phase 5 Mac export (Frustration Arc: 8 of 13 unmeasured). Three extra episodes were found that Frustration Arc did not list: two on Sep 18 (11:35 and 23:13, both long relayed briefs the tagger still treats as human) and two short "stop" messages on Sep 19 23:21–23:25 (P12 unclear). M01–M07 (Sep 21–25) are outside the report's sources (rebuilt from rule files and an agent-written transcript; the R2 filter drops relayed text and R1 retention is missing) and are not counted, as the plan specifies. Low dollars: all found episodes are unmeasured, so the Mac share of the mistakes line is "unmeasured", never $0; the $30.75 low figure comes from box-side detector hits (tool errors, jargon follow-ups, false-done candidates) that Frustration Arc's study did not cover.
+6 of 6 found; 5 of 6 match a Frustration Arc category (≥5 required). All 6 are Alex-typed Mac prompts synced into the box's agent-mem, so they are `unmeasured` without the Phase 5 Mac export (Frustration Arc: 8 of 13 unmeasured). Three extra episodes were found that Frustration Arc did not list: two on Sep 18 (11:35 and 23:13, both long relayed briefs the tagger still treats as human) and two short "stop" messages on Sep 19 23:21–23:25 (P12 unclear). M01–M07 (Sep 21–25) are outside the report's sources (rebuilt from rule files and an agent-written transcript; the R2 filter drops relayed text and R1 retention is missing) and are not counted, as the plan specifies. Low dollars: all found episodes are unmeasured, so the Mac share of the mistakes line is "unmeasured", never $0; the $30.75 low figure comes from box-side detector hits (tool errors, jargon follow-ups, false-done candidates) that Frustration Arc's study did not cover.
 
 ## 8.8 Re-verification after the PR #4238 review fixes (2026-09-26 06:05 PT, head 5d173e6 + `--help` fix)
 

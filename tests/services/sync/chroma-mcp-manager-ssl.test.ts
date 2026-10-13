@@ -134,8 +134,8 @@ function expectLauncherPrefixBeforeMode(args: string[], mode: 'http' | 'persiste
 }
 
 async function assertSslFlag(sslSetting: string | undefined, expectedValue: string) {
-  currentSettings = { CLAUDE_MEM_CHROMA_MODE: 'remote' };
-  if (sslSetting !== undefined) currentSettings.CLAUDE_MEM_CHROMA_SSL = sslSetting;
+  currentSettings = { AGENT_MEM_CHROMA_MODE: 'remote' };
+  if (sslSetting !== undefined) currentSettings.AGENT_MEM_CHROMA_SSL = sslSetting;
 
   await mgr.callTool('chroma_list_collections', {});
 
@@ -157,21 +157,21 @@ describe('ChromaMcpManager SSL flag regression (#1286)', () => {
     mgr = ChromaMcpManager.getInstance();
   });
 
-  it('emits --ssl false when CLAUDE_MEM_CHROMA_SSL=false', async () => {
+  it('emits --ssl false when AGENT_MEM_CHROMA_SSL=false', async () => {
     await assertSslFlag('false', 'false');
   });
 
-  it('emits --ssl true when CLAUDE_MEM_CHROMA_SSL=true', async () => {
+  it('emits --ssl true when AGENT_MEM_CHROMA_SSL=true', async () => {
     await assertSslFlag('true', 'true');
   });
 
-  it('defaults --ssl false when CLAUDE_MEM_CHROMA_SSL is not set', async () => {
+  it('defaults --ssl false when AGENT_MEM_CHROMA_SSL is not set', async () => {
     await assertSslFlag(undefined, 'false');
   });
 
   it('omits --ssl entirely in local mode', async () => {
     currentSettings = {
-      CLAUDE_MEM_CHROMA_MODE: 'local',
+      AGENT_MEM_CHROMA_MODE: 'local',
     };
 
     await mgr.callTool('chroma_list_collections', {});
@@ -185,13 +185,13 @@ describe('ChromaMcpManager SSL flag regression (#1286)', () => {
   });
 
   it('pins chromadb exactly once before --from in remote and local modes', async () => {
-    currentSettings = { CLAUDE_MEM_CHROMA_MODE: 'remote' };
+    currentSettings = { AGENT_MEM_CHROMA_MODE: 'remote' };
     await mgr.callTool('chroma_list_collections', {});
     expectLauncherPrefixBeforeMode(capturedTransportOpts!.args, 'http');
 
     await ChromaMcpManager.reset();
     capturedTransportOpts = null;
-    currentSettings = { CLAUDE_MEM_CHROMA_MODE: 'local' };
+    currentSettings = { AGENT_MEM_CHROMA_MODE: 'local' };
     mgr = ChromaMcpManager.getInstance();
     await mgr.callTool('chroma_list_collections', {});
     expectLauncherPrefixBeforeMode(capturedTransportOpts!.args, 'persistent');
@@ -203,7 +203,7 @@ describe('ChromaMcpManager SSL flag regression (#1286)', () => {
     for (const [mode, clientType] of [['remote', 'http'], ['local', 'persistent']] as const) {
       await ChromaMcpManager.reset();
       capturedTransportOpts = null;
-      currentSettings = { CLAUDE_MEM_CHROMA_MODE: mode };
+      currentSettings = { AGENT_MEM_CHROMA_MODE: mode };
       mgr = ChromaMcpManager.getInstance();
       await mgr.callTool('chroma_list_collections', {});
 

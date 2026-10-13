@@ -22,7 +22,7 @@ function runHook(event, input, env) {
   });
 }
 
-// The rule: an agent on a machine with a local claude-mem install never reads
+// The rule: an agent on a machine with a local agent-mem install never reads
 // cmem.ai context, and an agent with no local install reads the cloud. The
 // install is an enabled plugin registered in installed_plugins.json with its
 // hook and worker files. The worker's health never decides it.
@@ -53,7 +53,7 @@ for (const scenario of cases) {
     const home = mkdtempSync(join(tmpdir(), 'owned-cowork-injector-'));
     const configDir = join(home, 'claude-config');
     mkdirSync(configDir);
-    const plugin = join(configDir, 'plugins/cache/thedotmack/claude-mem/13.30.0');
+    const plugin = join(configDir, 'plugins/cache/agent-mem/agent-mem/13.30.0');
     if (scenario.cache) mkdirSync(plugin, { recursive: true });
     if (scenario.files || scenario.registered) {
       mkdirSync(join(plugin, 'hooks'), { recursive: true });
@@ -64,13 +64,13 @@ for (const scenario of cases) {
     // An uninstall drops the registry entry, and Claude Code stamps the cache copy it no longer loads.
     if (scenario.orphaned) writeFileSync(join(plugin, '.orphaned_at'), String(Date.now()));
     if (scenario.registered) {
-      writeFileSync(join(configDir, 'plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'claude-mem@thedotmack': [{ installPath: plugin }] } }));
+      writeFileSync(join(configDir, 'plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'agent-mem@agent-mem': [{ installPath: plugin }] } }));
     }
     if (scenario.settings) writeFileSync(join(configDir, 'settings.json'), JSON.stringify(scenario.settings));
     if (scenario.malformedSettings) writeFileSync(join(configDir, 'settings.json'), '{"enabledPlugins": ');
     if (scenario.enabled !== undefined) {
       writeFileSync(join(configDir, 'settings.json'), (scenario.bom ? '\uFEFF' : '') + JSON.stringify({
-        enabledPlugins: { 'claude-mem@thedotmack': scenario.enabled },
+        enabledPlugins: { 'agent-mem@agent-mem': scenario.enabled },
       }));
     }
     const cloudRequests = [];
@@ -97,7 +97,7 @@ for (const scenario of cases) {
       if (scenario.worker === 'down') await close(worker);
       const env = {
         ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: configDir,
-        CLAUDE_MEM_DATA_DIR: join(home, '.claude-mem'), CLAUDE_MEM_WORKER_PORT: String(workerPort),
+        AGENT_MEM_DATA_DIR: join(home, '.agent-mem'), AGENT_MEM_WORKER_PORT: String(workerPort),
         CMEM_API_BASE: `http://127.0.0.1:${cloudPort}`, CMEM_API_KEY: 'owned-fixture-key',
         CMEM_USER_ID: 'owned-fixture-user', CMEM_SYNC_HUB_URL: `http://127.0.0.1:${cloudPort}`,
       };

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Installs that still set upstream CLAUDE_MEM_* variables keep working: AGENT_MEM_* wins, the legacy name fills a gap.
+for (const k of Object.keys(process.env)) { const n = 'AGENT_MEM_' + k.slice(11); if (k.startsWith('CLAUDE_MEM_') && process.env[n] === undefined) process.env[n] = process.env[k]; }
 
 import {
   chmodSync,
@@ -90,13 +92,14 @@ function readJson(filePath, label = filePath) {
 }
 
 function resolveDataDir() {
-  if (process.env.CLAUDE_MEM_DATA_DIR) return expandHome(process.env.CLAUDE_MEM_DATA_DIR);
-  const defaultDir = path.join(homedir(), '.claude-mem');
+  if (process.env.AGENT_MEM_DATA_DIR) return expandHome(process.env.AGENT_MEM_DATA_DIR);
+  const defaultDir = path.join(homedir(), '.agent-mem');
   const defaultSettings = path.join(defaultDir, 'settings.json');
   if (!existsSync(defaultSettings)) return defaultDir;
-  const parsed = readJson(defaultSettings, 'claude-mem settings');
+  const parsed = readJson(defaultSettings, 'agent-mem settings');
   const flat = parsed.env && typeof parsed.env === 'object' ? parsed.env : parsed;
-  return flat.CLAUDE_MEM_DATA_DIR ? expandHome(flat.CLAUDE_MEM_DATA_DIR) : defaultDir;
+  const configured = flat.AGENT_MEM_DATA_DIR || flat.CLAUDE_MEM_DATA_DIR;
+  return configured ? expandHome(configured) : defaultDir;
 }
 
 function deepMerge(base, override) {
@@ -238,17 +241,18 @@ atomicWriteJson(destinationPath, draft);
 let settings = {};
 let settingsBackup = null;
 if (existsSync(settingsPath)) {
-  const parsed = readJson(settingsPath, 'claude-mem settings');
+  const parsed = readJson(settingsPath, 'agent-mem settings');
   settings = parsed.env && typeof parsed.env === 'object' ? parsed.env : parsed;
+  for (const key of Object.keys(settings)) { const next = 'AGENT_MEM_' + key.slice(11); if (key.startsWith('CLAUDE_MEM_') && settings[next] === undefined) settings[next] = settings[key]; }
   settingsBackup = `${settingsPath}.backup-${backupStamp}`;
   copyFileSync(settingsPath, settingsBackup);
   chmodSync(settingsBackup, 0o600);
 }
-if (!args['no-activate']) settings.CLAUDE_MEM_MODE = modeId;
+if (!args['no-activate']) settings.AGENT_MEM_MODE = modeId;
 if (telegramTypes.length > 0 || telegramConcepts.length > 0) {
-  settings.CLAUDE_MEM_TELEGRAM_ENABLED = 'true';
-  settings.CLAUDE_MEM_TELEGRAM_TRIGGER_TYPES = mergeCsv(settings.CLAUDE_MEM_TELEGRAM_TRIGGER_TYPES, telegramTypes);
-  settings.CLAUDE_MEM_TELEGRAM_TRIGGER_CONCEPTS = mergeCsv(settings.CLAUDE_MEM_TELEGRAM_TRIGGER_CONCEPTS, telegramConcepts);
+  settings.AGENT_MEM_TELEGRAM_ENABLED = 'true';
+  settings.AGENT_MEM_TELEGRAM_TRIGGER_TYPES = mergeCsv(settings.AGENT_MEM_TELEGRAM_TRIGGER_TYPES, telegramTypes);
+  settings.AGENT_MEM_TELEGRAM_TRIGGER_CONCEPTS = mergeCsv(settings.AGENT_MEM_TELEGRAM_TRIGGER_CONCEPTS, telegramConcepts);
 }
 atomicWriteJson(settingsPath, settings);
 

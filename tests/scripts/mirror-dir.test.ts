@@ -45,7 +45,7 @@ describe('mirrorDirectory', () => {
   let dest: string;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'claude-mem-mirror-'));
+    root = mkdtempSync(join(tmpdir(), 'agent-mem-mirror-'));
     source = join(root, 'source');
     dest = join(root, 'dest');
     mkdirSync(source, { recursive: true });
@@ -278,7 +278,7 @@ describe('marketplace sync excludes', () => {
   let dest: string;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'claude-mem-mirror-excludes-'));
+    root = mkdtempSync(join(tmpdir(), 'agent-mem-mirror-excludes-'));
     source = join(root, 'source');
     dest = join(root, 'dest');
     mkdirSync(source, { recursive: true });

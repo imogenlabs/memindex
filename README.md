@@ -6,7 +6,9 @@ Your agent forgets everything when a session ends. Agent Mem remembers it. It wa
 
 It works with Claude Code and Codex.
 
-> **Status:** private, and being renamed. The code is complete and runs today, but the rename is not finished, so there is no Agent Mem install yet. Install steps go here when the rename ships.
+> **Status:** private. The rename is done: the plugin is `agent-mem`, memory lives in `~/.agent-mem`, and the worker listens on port 38777. There is no Agent Mem install yet; install steps go here when it ships.
+>
+> Agent Mem is built on [claude-mem](https://github.com/thedotmack/claude-mem) by Alex Newman (Apache-2.0). See `NOTICE`.
 
 ## What it does
 

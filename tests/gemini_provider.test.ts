@@ -100,20 +100,20 @@ describe('GeminiProvider', () => {
 
     loadFromFileSpy = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      CLAUDE_MEM_GEMINI_API_KEY: 'test-api-key',
-      CLAUDE_MEM_GEMINI_MODEL: 'gemini-flash-latest',
-      CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED: rateLimitingEnabled,
-      CLAUDE_MEM_DATA_DIR: '/tmp/claude-mem-test',
+      AGENT_MEM_GEMINI_API_KEY: 'test-api-key',
+      AGENT_MEM_GEMINI_MODEL: 'gemini-flash-latest',
+      AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED: rateLimitingEnabled,
+      AGENT_MEM_DATA_DIR: '/tmp/agent-mem-test',
       // These tests drive the request shape and its failures through the
       // generator's separate init request.
-      CLAUDE_MEM_OBSERVE_BARE_PROMPTS: 'true',
+      AGENT_MEM_OBSERVE_BARE_PROMPTS: 'true',
     }));
 
     getSpy = spyOn(SettingsDefaultsManager, 'get').mockImplementation((key: string) => {
-      if (key === 'CLAUDE_MEM_GEMINI_API_KEY') return 'test-api-key';
-      if (key === 'CLAUDE_MEM_GEMINI_MODEL') return 'gemini-flash-latest';
-      if (key === 'CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED') return rateLimitingEnabled;
-      if (key === 'CLAUDE_MEM_DATA_DIR') return '/tmp/claude-mem-test';
+      if (key === 'AGENT_MEM_GEMINI_API_KEY') return 'test-api-key';
+      if (key === 'AGENT_MEM_GEMINI_MODEL') return 'gemini-flash-latest';
+      if (key === 'AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED') return rateLimitingEnabled;
+      if (key === 'AGENT_MEM_DATA_DIR') return '/tmp/agent-mem-test';
       return SettingsDefaultsManager.getAllDefaults()[key as keyof ReturnType<typeof SettingsDefaultsManager.getAllDefaults>] ?? '';
     });
 

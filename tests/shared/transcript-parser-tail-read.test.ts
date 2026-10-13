@@ -71,7 +71,7 @@ describe('transcript-parser tail read', () => {
   let path: string;
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'claude-mem-tail-'));
+    dir = mkdtempSync(join(tmpdir(), 'agent-mem-tail-'));
     path = join(dir, 'transcript.jsonl');
   });
 

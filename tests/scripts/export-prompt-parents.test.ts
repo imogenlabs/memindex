@@ -29,8 +29,8 @@ const fixture = String.raw`
   const listener = app.listen(0, '127.0.0.1');
   await new Promise(resolve => listener.once('listening',resolve));
   const port = listener.address().port;
-  writeFileSync(join(process.env.CLAUDE_MEM_DATA_DIR, 'settings.json'),JSON.stringify({CLAUDE_MEM_WORKER_PORT:String(port)}));
-  const output=join(process.env.CLAUDE_MEM_DATA_DIR,'export.json');
+  writeFileSync(join(process.env.AGENT_MEM_DATA_DIR, 'settings.json'),JSON.stringify({AGENT_MEM_WORKER_PORT:String(port)}));
+  const output=join(process.env.AGENT_MEM_DATA_DIR,'export.json');
   try {
     for (const promptIds of [[0], [-1], [1.5], ['1'], [Number.MAX_SAFE_INTEGER + 1]]) {
       const invalid = await fetch('http://127.0.0.1:' + port + '/api/sdk-sessions/batch', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({memorySessionIds:[],promptIds})});
@@ -50,11 +50,11 @@ const fixture = String.raw`
 `;
 
 for (const registered of [true, false]) it('exports prompt parents through HTTP import with ' + (registered ? 'registered' : 'null') + ' memory IDs', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'claude-mem-prompt-export-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-prompt-export-'));
   try {
     const child = Bun.spawnSync([process.execPath, '-e', fixture], {
       cwd: join(import.meta.dir, '../..'),
-      env: { ...process.env, CLAUDE_MEM_DATA_DIR: dir, CLAUDE_CONFIG_DIR: join(dir, 'config'), CLAUDE_MEM_EXPORT_MEMORIES_NO_MAIN: '1', REGISTER_MEMORY: registered ? '1' : '0' },
+      env: { ...process.env, AGENT_MEM_DATA_DIR: dir, CLAUDE_CONFIG_DIR: join(dir, 'config'), AGENT_MEM_EXPORT_MEMORIES_NO_MAIN: '1', REGISTER_MEMORY: registered ? '1' : '0' },
       stdout: 'pipe', stderr: 'pipe',
     });
     if(child.exitCode !== 0) throw new Error(new TextDecoder().decode(child.stderr));
@@ -68,7 +68,7 @@ for (const registered of [true, false]) it('exports prompt parents through HTTP 
 
 
 it('exports 65535 prompts through the real batch route with bounded combined bindings', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'claude-mem-large-prompt-export-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-large-prompt-export-'));
   const large = String.raw`
     import express from 'express';
     import { writeFileSync, readFileSync } from 'node:fs';
@@ -99,9 +99,9 @@ it('exports 65535 prompts through the real batch route with bounded combined bin
     new DataRoutes({}, {getSessionStore:()=>source,getChromaSync:()=>null}, {}, {}, {}, Date.now()).setupRoutes(app);
     const listener = app.listen(0, '127.0.0.1');
     await new Promise(resolve => listener.once('listening', resolve));
-    writeFileSync(join(process.env.CLAUDE_MEM_DATA_DIR, 'settings.json'), JSON.stringify({CLAUDE_MEM_WORKER_PORT:String(listener.address().port)}));
+    writeFileSync(join(process.env.AGENT_MEM_DATA_DIR, 'settings.json'), JSON.stringify({AGENT_MEM_WORKER_PORT:String(listener.address().port)}));
     try {
-      const output = join(process.env.CLAUDE_MEM_DATA_DIR, 'export.json');
+      const output = join(process.env.AGENT_MEM_DATA_DIR, 'export.json');
       await exportMemories('needle', output, 'export-project');
       const data = JSON.parse(readFileSync(output, 'utf8'));
       // A second mixed lookup puts both reference types in the same batch and
@@ -111,7 +111,7 @@ it('exports 65535 prompts through the real batch route with bounded combined bin
     } finally { await new Promise(resolve=>listener.close(resolve));source.close(); }
   `;
   try {
-    const child = Bun.spawnSync([process.execPath, '-e', large], { cwd:join(import.meta.dir,'../..'),env:{...process.env,CLAUDE_MEM_DATA_DIR:dir,CLAUDE_CONFIG_DIR:join(dir,'config'),CLAUDE_MEM_EXPORT_MEMORIES_NO_MAIN:'1'},stdout:'pipe',stderr:'pipe' });
+    const child = Bun.spawnSync([process.execPath, '-e', large], { cwd:join(import.meta.dir,'../..'),env:{...process.env,AGENT_MEM_DATA_DIR:dir,CLAUDE_CONFIG_DIR:join(dir,'config'),AGENT_MEM_EXPORT_MEMORIES_NO_MAIN:'1'},stdout:'pipe',stderr:'pipe' });
     if (child.exitCode !== 0) throw Error(new TextDecoder().decode(child.stderr));
     const actual = JSON.parse(new TextDecoder().decode(child.stdout).trim().split('\n').at(-1)!);
     expect(actual.promptCount).toBe(65535);

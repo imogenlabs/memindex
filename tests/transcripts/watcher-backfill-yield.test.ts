@@ -32,7 +32,7 @@ describe('TranscriptWatcher backfill', () => {
 
   beforeEach(() => {
     sessionInitCalls.length = 0;
-    tmpRoot = join(tmpdir(), `claude-mem-transcript-backfill-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    tmpRoot = join(tmpdir(), `agent-mem-transcript-backfill-${Date.now()}-${Math.random().toString(16).slice(2)}`);
     mkdirSync(tmpRoot, { recursive: true });
     loggerSpies = [
       spyOn(logger, 'info').mockImplementation(() => {}),

@@ -51,7 +51,7 @@ describe('pulled row revisions reach Chroma', () => {
       try {
         const run = Bun.spawnSync([process.execPath, '-e', fixture], {
           cwd: join(import.meta.dir, '../../..'),
-          env: { ...process.env, CLAUDE_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config'), REVISION_KIND: kind },
+          env: { ...process.env, AGENT_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config'), REVISION_KIND: kind },
           stdout: 'pipe', stderr: 'pipe',
         });
         if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));

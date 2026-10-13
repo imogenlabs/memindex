@@ -52,15 +52,15 @@ let tempRoot: string | undefined;
 let savedChromaEnabled: string | undefined;
 
 beforeEach(() => {
-  savedChromaEnabled = process.env.CLAUDE_MEM_CHROMA_ENABLED;
-  delete process.env.CLAUDE_MEM_CHROMA_ENABLED;
+  savedChromaEnabled = process.env.AGENT_MEM_CHROMA_ENABLED;
+  delete process.env.AGENT_MEM_CHROMA_ENABLED;
   managerRequests = 0;
   chromaCalls.length = 0;
 });
 
 afterEach(() => {
-  if (savedChromaEnabled === undefined) delete process.env.CLAUDE_MEM_CHROMA_ENABLED;
-  else process.env.CLAUDE_MEM_CHROMA_ENABLED = savedChromaEnabled;
+  if (savedChromaEnabled === undefined) delete process.env.AGENT_MEM_CHROMA_ENABLED;
+  else process.env.AGENT_MEM_CHROMA_ENABLED = savedChromaEnabled;
   if (tempRoot) rmSync(tempRoot, { recursive: true, force: true });
   tempRoot = undefined;
 });
@@ -76,7 +76,7 @@ interface Fixture {
 }
 
 function fixture(chromaEnabled: 'false' | 'true'): Fixture {
-  tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-merged-chroma-'));
+  tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-merged-chroma-'));
   const mainRepo = path.join(tempRoot, targetProject);
   const worktree = path.join(tempRoot, 'feature-worktree');
   const dataDirectory = path.join(tempRoot, 'data');
@@ -92,7 +92,7 @@ function fixture(chromaEnabled: 'false' | 'true'): Fixture {
   git('commit', '-m', 'base');
   git('worktree', 'add', '-b', 'feature', worktree);
 
-  const dbPath = path.join(dataDirectory, 'claude-mem.db');
+  const dbPath = path.join(dataDirectory, 'agent-mem.db');
   const store = new SessionStore(dbPath);
   const sessionId = store.createSDKSession('content-feature', sourceProject, 'prompt');
   store.ensureMemorySessionIdRegistered(sessionId, 'memory-feature');
@@ -129,7 +129,7 @@ function fixture(chromaEnabled: 'false' | 'true'): Fixture {
 
 function writeSettings(dataDirectory: string, chromaEnabled: 'false' | 'true'): void {
   writeFileSync(path.join(dataDirectory, 'settings.json'), JSON.stringify({
-    CLAUDE_MEM_CHROMA_ENABLED: chromaEnabled
+    AGENT_MEM_CHROMA_ENABLED: chromaEnabled
   }));
 }
 
@@ -215,7 +215,7 @@ for (const operation of operations) {
 
     it('lets the disabling environment variable override enabled file settings', async () => {
       const data = fixture('true');
-      process.env.CLAUDE_MEM_CHROMA_ENABLED = 'false';
+      process.env.AGENT_MEM_CHROMA_ENABLED = 'false';
       const result = await operation.run(data);
 
       expect(mergedCounts(result)).toEqual([1, 1]);
@@ -228,7 +228,7 @@ for (const operation of operations) {
 
     it('lets the enabling environment variable override disabled file settings', async () => {
       const data = fixture('false');
-      process.env.CLAUDE_MEM_CHROMA_ENABLED = 'true';
+      process.env.AGENT_MEM_CHROMA_ENABLED = 'true';
       const result = await operation.run(data);
 
       expect(mergedCounts(result)).toEqual([1, 1]);

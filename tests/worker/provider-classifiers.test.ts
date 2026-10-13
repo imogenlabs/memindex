@@ -423,7 +423,7 @@ describe('classifyOpenRouterError', () => {
     expect(err.kind).toBe('unrecoverable');
     expect(err.code).toBe('model_unavailable');
     expect(err.message).toBe(`OpenRouter model unavailable (status ${status}): ${message}`);
-    expect(err.action).toContain('CLAUDE_MEM_OPENROUTER_MODEL');
+    expect(err.action).toContain('AGENT_MEM_OPENROUTER_MODEL');
     expect(err.url).toBe('https://openrouter.ai/models');
     expect(err.requestId).toBe('req-1');
   });
@@ -497,7 +497,7 @@ describe('classifyOpenRouterError', () => {
         error: {
           code: 'key_invalid',
           message: "This CMEM Pro key isn't recognized.",
-          action: 'Run `npx claude-mem pro-setup` to re-link this machine, or copy a fresh key from your dashboard.',
+          action: 'Run `npx agent-mem pro-setup` to re-link this machine, or copy a fresh key from your dashboard.',
           url: 'https://cmem.ai/dashboard',
           request_id: 'req-401',
         },
@@ -507,7 +507,7 @@ describe('classifyOpenRouterError', () => {
     expect(err.kind).toBe('auth_invalid');
     expect(err.code).toBe('key_invalid');
     expect(err.message).toBe("This CMEM Pro key isn't recognized.");
-    expect(err.action).toContain('npx claude-mem pro-setup');
+    expect(err.action).toContain('npx agent-mem pro-setup');
     expect(err.url).toBe('https://cmem.ai/dashboard');
     expect(err.requestId).toBe('req-401');
   });
@@ -573,7 +573,7 @@ describe('classifyOpenRouterError', () => {
         error: {
           code: 'upstream_unavailable',
           message: 'The observer model is temporarily unavailable.',
-          action: 'claude-mem retries automatically. If this lasts more than an hour, email support@cmem.ai with the request id.',
+          action: 'agent-mem retries automatically. If this lasts more than an hour, email support@cmem.ai with the request id.',
           request_id: 'req-503',
         },
       }),
@@ -593,7 +593,7 @@ describe('classifyOpenRouterError', () => {
         error: {
           code: 'bad_request',
           message: "The observer sent a request the gateway couldn't parse.",
-          action: 'This is a claude-mem bug — please open an issue with the request id.',
+          action: 'This is a agent-mem bug — please open an issue with the request id.',
           url: 'https://github.com/thedotmack/claude-mem/issues',
           request_id: 'req-400',
         },
@@ -603,7 +603,7 @@ describe('classifyOpenRouterError', () => {
     expect(err.kind).toBe('unrecoverable');
     expect(err.code).toBe('bad_request');
     expect(err.message).toBe("The observer sent a request the gateway couldn't parse.");
-    expect(err.action).toBe('This is a claude-mem bug — please open an issue with the request id.');
+    expect(err.action).toBe('This is a agent-mem bug — please open an issue with the request id.');
     expect(err.url).toBe('https://github.com/thedotmack/claude-mem/issues');
     expect(err.requestId).toBe('req-400');
   });
@@ -798,7 +798,7 @@ describe('classifyClaudeError', () => {
   });
 
   it('classifies "Invalid API key" message as auth_invalid', () => {
-    const err = classifyClaudeError(new Error('Invalid API key: configure ~/.claude-mem/.env'));
+    const err = classifyClaudeError(new Error('Invalid API key: configure ~/.agent-mem/.env'));
     expect(err.kind).toBe('auth_invalid');
   });
 
@@ -835,7 +835,7 @@ describe('classifyClaudeError', () => {
   it('classifies too-old Claude CLI finder errors as setup_required', () => {
     const err = classifyClaudeError(
       new Error(
-        'Every Claude CLI found is too old for claude-mem (each rejects flags the memory agent passes on every spawn)'
+        'Every Claude CLI found is too old for agent-mem (each rejects flags the memory agent passes on every spawn)'
       )
     );
     expect(err.kind).toBe('setup_required');

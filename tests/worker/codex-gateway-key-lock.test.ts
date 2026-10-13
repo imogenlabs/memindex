@@ -38,29 +38,29 @@ describe('Codex never carries the cmem gateway key', () => {
 
   beforeEach(() => {
     prior = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf-8') : undefined;
-    savedProvider = process.env.CLAUDE_MEM_PROVIDER;
-    delete process.env.CLAUDE_MEM_PROVIDER;
+    savedProvider = process.env.AGENT_MEM_PROVIDER;
+    delete process.env.AGENT_MEM_PROVIDER;
     // A Pro install: memory on the gateway, with its account-delivered key.
     writeFileSync(settingsPath, JSON.stringify({
-      CLAUDE_MEM_PROVIDER: 'openrouter',
-      CLAUDE_MEM_OPENROUTER_BASE_URL: GATEWAY_URL,
-      CLAUDE_MEM_OPENROUTER_API_KEY: CMEM_KEY,
+      AGENT_MEM_PROVIDER: 'openrouter',
+      AGENT_MEM_OPENROUTER_BASE_URL: GATEWAY_URL,
+      AGENT_MEM_OPENROUTER_API_KEY: CMEM_KEY,
     }));
   });
 
   afterEach(() => {
     if (prior === undefined) rmSync(settingsPath, { force: true });
     else writeFileSync(settingsPath, prior, 'utf-8');
-    if (savedProvider === undefined) delete process.env.CLAUDE_MEM_PROVIDER;
-    else process.env.CLAUDE_MEM_PROVIDER = savedProvider;
+    if (savedProvider === undefined) delete process.env.AGENT_MEM_PROVIDER;
+    else process.env.AGENT_MEM_PROVIDER = savedProvider;
   });
 
-  it('gives the app-server child no claude-mem or provider credential from the environment', () => {
+  it('gives the app-server child no agent-mem or provider credential from the environment', () => {
     const env = buildCodexAppServerEnv({
       PATH: '/usr/bin',
       HOME: '/home/user',
-      CLAUDE_MEM_OPENROUTER_API_KEY: CMEM_KEY,
-      CLAUDE_MEM_OPENROUTER_BASE_URL: GATEWAY_URL,
+      AGENT_MEM_OPENROUTER_API_KEY: CMEM_KEY,
+      AGENT_MEM_OPENROUTER_BASE_URL: GATEWAY_URL,
       OPENROUTER_API_KEY: CMEM_KEY,
       OPENAI_API_KEY: CMEM_KEY,
       ANTHROPIC_API_KEY: CMEM_KEY,
@@ -69,11 +69,11 @@ describe('Codex never carries the cmem gateway key', () => {
     expect(Object.keys(env).sort()).toEqual(['CODEX_HOME', 'HOME', 'PATH']);
   });
 
-  it('sends no claude-mem credential with a Codex request, whatever the gateway settings hold', async () => {
+  it('sends no agent-mem credential with a Codex request, whatever the gateway settings hold', async () => {
     writeFileSync(settingsPath, JSON.stringify({
-      CLAUDE_MEM_PROVIDER: 'codex',
-      CLAUDE_MEM_OPENROUTER_BASE_URL: GATEWAY_URL,
-      CLAUDE_MEM_OPENROUTER_API_KEY: CMEM_KEY,
+      AGENT_MEM_PROVIDER: 'codex',
+      AGENT_MEM_OPENROUTER_BASE_URL: GATEWAY_URL,
+      AGENT_MEM_OPENROUTER_API_KEY: CMEM_KEY,
     }));
     const provider = new CodexProvider(null as any, null as any) as any;
     const config = provider.getConfig();
@@ -86,16 +86,16 @@ describe('Codex never carries the cmem gateway key', () => {
   });
 
   it('selecting Codex in the viewer keeps the gateway configuration untouched for a switch back', () => {
-    const json = postSettings({ CLAUDE_MEM_PROVIDER: 'codex', CLAUDE_MEM_CODEX_MODEL: 'gpt-6-luna' });
+    const json = postSettings({ AGENT_MEM_PROVIDER: 'codex', AGENT_MEM_CODEX_MODEL: 'gpt-6-luna' });
     expect(json).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     const flat = { ...persisted, ...(persisted.env ?? {}) };
-    expect(flat.CLAUDE_MEM_PROVIDER).toBe('codex');
-    expect(flat.CLAUDE_MEM_OPENROUTER_BASE_URL).toBe(GATEWAY_URL);
-    expect(flat.CLAUDE_MEM_OPENROUTER_API_KEY).toBe(CMEM_KEY);
+    expect(flat.AGENT_MEM_PROVIDER).toBe('codex');
+    expect(flat.AGENT_MEM_OPENROUTER_BASE_URL).toBe(GATEWAY_URL);
+    expect(flat.AGENT_MEM_OPENROUTER_API_KEY).toBe(CMEM_KEY);
     // The key was not copied into any Codex setting.
     for (const [key, value] of Object.entries(flat)) {
-      if (key.startsWith('CLAUDE_MEM_CODEX_')) expect(value).not.toBe(CMEM_KEY);
+      if (key.startsWith('AGENT_MEM_CODEX_')) expect(value).not.toBe(CMEM_KEY);
     }
   });
 
@@ -105,8 +105,8 @@ describe('Codex never carries the cmem gateway key', () => {
     expect(start).toBeGreaterThan(-1);
     const branch = installSource.slice(start, installSource.indexOf("return 'codex';", start));
     const written = branch.slice(branch.indexOf('mergeSettings({'), branch.indexOf('});', branch.indexOf('mergeSettings({')));
-    expect(written).toContain("CLAUDE_MEM_PROVIDER: 'codex'");
-    expect(written).toContain('CLAUDE_MEM_CODEX_MODEL');
+    expect(written).toContain("AGENT_MEM_PROVIDER: 'codex'");
+    expect(written).toContain('AGENT_MEM_CODEX_MODEL');
     expect(written).not.toMatch(/OPENROUTER|PRO_|API_KEY|BASE_URL/);
   });
 });

@@ -8,8 +8,8 @@ import { formatHostForUrl } from '../src/shared/worker-url.js';
 const workerSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
 // loadFromFile already applies env overrides and normalizes 'localhost' to
 // 127.0.0.1 (#2992); a raw process.env read here would bypass both.
-const WORKER_HOST = workerSettings.CLAUDE_MEM_WORKER_HOST;
-const WORKER_PORT = process.env.CLAUDE_MEM_WORKER_PORT || workerSettings.CLAUDE_MEM_WORKER_PORT;
+const WORKER_HOST = workerSettings.AGENT_MEM_WORKER_HOST;
+const WORKER_PORT = process.env.AGENT_MEM_WORKER_PORT || workerSettings.AGENT_MEM_WORKER_PORT;
 const WORKER_URL = `http://${formatHostForUrl(WORKER_HOST)}:${WORKER_PORT}`;
 
 async function importMemories(inputFile: string) {
@@ -37,7 +37,7 @@ async function importMemories(inputFile: string) {
     }
   } catch (error) {
     console.error(`❌ Worker not running at ${WORKER_URL}`);
-    console.error('   Please ensure the claude-mem worker is running.');
+    console.error('   Please ensure the agent-mem worker is running.');
     process.exit(1);
   }
 

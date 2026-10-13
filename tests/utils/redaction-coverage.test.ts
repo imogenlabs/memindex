@@ -36,25 +36,25 @@ describe('an unreadable settings.json does not silently turn redaction off', () 
   });
 
   it('keeps the built-in patterns on when the broken file still asks for redaction', () => {
-    const config = getRedactionConfig(settingsFile('{"CLAUDE_MEM_REDACT_ENABLED": "true",, }'));
+    const config = getRedactionConfig(settingsFile('{"AGENT_MEM_REDACT_ENABLED": "true",, }'));
     expect(config.enabled).toBe(true);
     expect(config.disabledBuiltinPatterns).toEqual([]);
   });
 
   it('stays off when the broken file never asked for it', () => {
-    expect(getRedactionConfig(settingsFile('{"CLAUDE_MEM_LOG_LEVEL": "INFO",, }')).enabled).toBe(false);
+    expect(getRedactionConfig(settingsFile('{"AGENT_MEM_LOG_LEVEL": "INFO",, }')).enabled).toBe(false);
   });
 
   it('keeps the last configuration that loaded, custom patterns included, when the file breaks later', () => {
     setSystemTime(new Date('2026-10-01T00:00:00.000Z'));
     const customPatterns = [{ name: 'internal', regex: 'INTERNAL-[0-9]{4}' }];
     const path = settingsFile(JSON.stringify({
-      CLAUDE_MEM_REDACT_ENABLED: 'true',
-      CLAUDE_MEM_REDACT_CUSTOM_PATTERNS: JSON.stringify(customPatterns),
+      AGENT_MEM_REDACT_ENABLED: 'true',
+      AGENT_MEM_REDACT_CUSTOM_PATTERNS: JSON.stringify(customPatterns),
     }));
     expect(getRedactionConfig(path).customPatterns).toEqual(customPatterns);
 
-    writeFileSync(path, '{ "CLAUDE_MEM_LOG_LEVEL": ');
+    writeFileSync(path, '{ "AGENT_MEM_LOG_LEVEL": ');
     setSystemTime(new Date('2026-10-01T00:00:10.000Z')); // past the 5 s config cache
     const config = getRedactionConfig(path);
     expect(config.enabled).toBe(true);
@@ -62,7 +62,7 @@ describe('an unreadable settings.json does not silently turn redaction off', () 
   });
 
   it('still honors a readable file that leaves redaction off', () => {
-    expect(getRedactionConfig(settingsFile(JSON.stringify({ CLAUDE_MEM_REDACT_ENABLED: 'false' }))).enabled).toBe(false);
+    expect(getRedactionConfig(settingsFile(JSON.stringify({ AGENT_MEM_REDACT_ENABLED: 'false' }))).enabled).toBe(false);
   });
 });
 
@@ -93,7 +93,7 @@ describe('tool summaries in logs are redacted while redaction is on', () => {
   beforeEach(() => {
     loadSpy = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      CLAUDE_MEM_REDACT_ENABLED: 'true',
+      AGENT_MEM_REDACT_ENABLED: 'true',
     }));
     _resetRedactionConfigCache();
   });

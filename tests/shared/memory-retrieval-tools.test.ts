@@ -2,9 +2,9 @@ import { describe, expect, it } from 'bun:test';
 import { isRecursiveMemoryTool, isExplicitMemoryWrite } from '../../src/shared/memory-retrieval-tools.js';
 import { observationHandler } from '../../src/cli/handlers/observation.js';
 
-describe('claude-mem retrieval and explicit note classifiers', () => {
+describe('agent-mem retrieval and explicit note classifiers', () => {
   it('excludes normalized MCP retrieval names and native mem_search', () => {
-    for (const name of ['mem_search', 'get_summaries', 'mcp__mcp_search__mem_search', 'mcp__mcp-search__get_observations', 'mcp__plugin_claude-mem_mcp-search__mem_search', 'mcp__claude_mem_remote__get_summaries']) {
+    for (const name of ['mem_search', 'get_summaries', 'mcp__mcp_search__mem_search', 'mcp__mcp-search__get_observations', 'mcp__plugin_agent-mem_mcp-search__mem_search', 'mcp__agent_mem_remote__get_summaries']) {
       expect(isRecursiveMemoryTool(name)).toBe(true);
       expect(isExplicitMemoryWrite(name)).toBe(false);
     }

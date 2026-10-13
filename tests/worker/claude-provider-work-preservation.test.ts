@@ -324,16 +324,16 @@ beforeEach(() => {
   resetQuotaCooldownsForTesting();
   resetDependencyStatusesForTesting();
   // A separate init turn makes "init failed" and "between turns" expressible.
-  previousObserveBarePrompts = process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS;
-  process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS = 'true';
+  previousObserveBarePrompts = process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS;
+  process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS = 'true';
 });
 
 afterEach(() => {
   // Release any generator still parked (on the pacer, or in the drain) so
   // nothing outlives the probe that left it there.
   for (const session of liveSessions) session.abortController.abort();
-  if (previousObserveBarePrompts === undefined) delete process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS;
-  else process.env.CLAUDE_MEM_OBSERVE_BARE_PROMPTS = previousObserveBarePrompts;
+  if (previousObserveBarePrompts === undefined) delete process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS;
+  else process.env.AGENT_MEM_OBSERVE_BARE_PROMPTS = previousObserveBarePrompts;
 });
 
 describe('work preservation — a failed result frame', () => {

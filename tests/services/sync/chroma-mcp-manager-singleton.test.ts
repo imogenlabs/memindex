@@ -28,7 +28,7 @@ const realSdkClientStdioSnapshot = { ...realSdkClientStdio };
 const realSdkClientIndexSnapshot = { ...realSdkClientIndex };
 const realChildProcess = require('node:child_process');
 const realProcessPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
-const originalPrewarmTimeout = process.env.CLAUDE_MEM_CHROMA_PREWARM_TIMEOUT_MS;
+const originalPrewarmTimeout = process.env.AGENT_MEM_CHROMA_PREWARM_TIMEOUT_MS;
 const originalUvCacheDir = process.env.UV_CACHE_DIR;
 const tempRoots: string[] = [];
 let mockedChromaDir = '';
@@ -36,7 +36,7 @@ let mockedCombinedCertPath = '';
 let mockedSettings: Record<string, string> = {};
 
 function resetMockedChromaPaths(): void {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'claude-mem-chroma-manager-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'agent-mem-chroma-manager-'));
   tempRoots.push(root);
   mockedChromaDir = path.join(root, 'chroma');
   mockedCombinedCertPath = path.join(root, 'combined-certs.pem');
@@ -162,8 +162,8 @@ mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
     get: () => '',
     getInt: () => 0,
     loadFromFile: () => ({
-      CLAUDE_MEM_CHROMA_MAX_PENDING_MUTATIONS: '5000',
-      CLAUDE_MEM_CHROMA_MUTATION_TIMEOUT_MS: '600000',
+      AGENT_MEM_CHROMA_MAX_PENDING_MUTATIONS: '5000',
+      AGENT_MEM_CHROMA_MUTATION_TIMEOUT_MS: '600000',
       ...mockedSettings,
     }),
   },
@@ -343,9 +343,9 @@ afterAll(() => {
   ChromaMcpManager.setUvxAvailabilityProbeForTesting(null);
   process.kill = realProcessKill;
   if (originalPrewarmTimeout === undefined) {
-    delete process.env.CLAUDE_MEM_CHROMA_PREWARM_TIMEOUT_MS;
+    delete process.env.AGENT_MEM_CHROMA_PREWARM_TIMEOUT_MS;
   } else {
-    process.env.CLAUDE_MEM_CHROMA_PREWARM_TIMEOUT_MS = originalPrewarmTimeout;
+    process.env.AGENT_MEM_CHROMA_PREWARM_TIMEOUT_MS = originalPrewarmTimeout;
   }
   if (originalUvCacheDir === undefined) {
     delete process.env.UV_CACHE_DIR;
@@ -404,9 +404,9 @@ function resetState(): void {
   ChromaMcpManager.setUvxAvailabilityProbeForTesting(() => true);
   resetDependencyStatusesForTesting();
   if (originalPrewarmTimeout === undefined) {
-    delete process.env.CLAUDE_MEM_CHROMA_PREWARM_TIMEOUT_MS;
+    delete process.env.AGENT_MEM_CHROMA_PREWARM_TIMEOUT_MS;
   } else {
-    process.env.CLAUDE_MEM_CHROMA_PREWARM_TIMEOUT_MS = originalPrewarmTimeout;
+    process.env.AGENT_MEM_CHROMA_PREWARM_TIMEOUT_MS = originalPrewarmTimeout;
   }
   if (realProcessPlatform) {
     Object.defineProperty(process, 'platform', realProcessPlatform);
@@ -424,7 +424,7 @@ async function waitForCondition(predicate: () => boolean): Promise<void> {
 }
 
 function chromaWriterLockPath(): string {
-  return path.join(mockedChromaDir, '.claude-mem-chroma-writer.lock');
+  return path.join(mockedChromaDir, '.agent-mem-chroma-writer.lock');
 }
 
 function writeChromaWriterLock(pid: number, ownerId: string): void {
@@ -439,7 +439,7 @@ function writeChromaWriterLock(pid: number, ownerId: string): void {
 }
 
 function chromaStoreRecordPath(): string {
-  return path.join(mockedChromaDir, '.claude-mem-chroma-store.json');
+  return path.join(mockedChromaDir, '.agent-mem-chroma-store.json');
 }
 
 function writeChromaStoreRecord(partial: Record<string, unknown>): void {
@@ -449,7 +449,7 @@ function writeChromaStoreRecord(partial: Record<string, unknown>): void {
     chromaMcpVersion: '0.2.6',
     depOverrides: ['onnxruntime>=1.20', 'protobuf<7'],
     clientType: 'persistent',
-    claudeMemVersion: '0.0.0-dev',
+    agentMemVersion: '0.0.0-dev',
     updatedAt: new Date().toISOString(),
     ...partial,
   }, null, 2));
@@ -586,7 +586,7 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
 
   it('extends only mutation request timeouts and honors the configured bound', async () => {
     mockedSettings = {
-      CLAUDE_MEM_CHROMA_MUTATION_TIMEOUT_MS: '900000',
+      AGENT_MEM_CHROMA_MUTATION_TIMEOUT_MS: '900000',
     };
     const mgr = ChromaMcpManager.getInstance();
     const calls: Array<{ name?: string; timeout?: number }> = [];
@@ -706,7 +706,7 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
 
   it('never restarts chroma-mcp on a read timeout while a remote-mode write is in flight', async () => {
     mockedSettings = {
-      CLAUDE_MEM_CHROMA_MODE: 'remote',
+      AGENT_MEM_CHROMA_MODE: 'remote',
     };
     const mgr = ChromaMcpManager.getInstance();
     await mgr.callTool('chroma_list_collections', { limit: 1 });
@@ -780,7 +780,7 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
 
   it('bounds the pending mutation queue and leaves rejected writes for backfill', async () => {
     mockedSettings = {
-      CLAUDE_MEM_CHROMA_MAX_PENDING_MUTATIONS: '2',
+      AGENT_MEM_CHROMA_MAX_PENDING_MUTATIONS: '2',
     };
     const mgr = ChromaMcpManager.getInstance();
     const mutationReleases: Array<() => void> = [];
@@ -1059,7 +1059,7 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
   });
 
   it('stop() during a hanging prewarm does not record uvx unavailable or apply reconnect backoff', async () => {
-    process.env.CLAUDE_MEM_CHROMA_PREWARM_TIMEOUT_MS = '25';
+    process.env.AGENT_MEM_CHROMA_PREWARM_TIMEOUT_MS = '25';
     prewarmSpawnBehavior = 'timeout';
     prewarmKillEmitsClose = false;
     const mgr = ChromaMcpManager.getInstance();
@@ -1125,7 +1125,7 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     const pendingCall = mgr.callTool('chroma_list_collections', { limit: 1 });
     await waitForCondition(() => prewarmSpawnCalls.length === 1 && releasePendingPrewarm !== null);
 
-    writeChromaStoreRecord({ writerEpoch: 2, claudeMemVersion: '13.99.0' });
+    writeChromaStoreRecord({ writerEpoch: 2, agentMemVersion: '13.99.0' });
     releasePendingPrewarm?.();
 
     await expect(pendingCall).rejects.toThrow(/epoch 2.*epoch 1/);
@@ -1217,7 +1217,7 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
   });
 
   it('uses the configured prewarm timeout before constructing transport and kills the prewarm tree', async () => {
-    process.env.CLAUDE_MEM_CHROMA_PREWARM_TIMEOUT_MS = '5';
+    process.env.AGENT_MEM_CHROMA_PREWARM_TIMEOUT_MS = '5';
     prewarmSpawnBehavior = 'timeout';
     prewarmStdout = 'prewarm stdout before hang';
     prewarmStderr = 'prewarm stderr before hang';
@@ -1621,7 +1621,7 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
 
   it('preserves remote mutation concurrency', async () => {
     mockedSettings = {
-      CLAUDE_MEM_CHROMA_MODE: 'remote',
+      AGENT_MEM_CHROMA_MODE: 'remote',
     };
     const mgr = ChromaMcpManager.getInstance();
     const mutationReleases: Array<() => void> = [];
@@ -1654,8 +1654,8 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
 
   it('[reproduction] Newer-epoch store record refuses the local writer', async () => {
     // Seed a record stamped with epoch 2 (strictly above the shipped CHROMA_WRITER_EPOCH = 1).
-    // Record JSON: {"writerEpoch":2,"claudeMemVersion":"13.99.0",...}
-    writeChromaStoreRecord({ writerEpoch: 2, claudeMemVersion: '13.99.0', chromadbVersion: '1.6.0' });
+    // Record JSON: {"writerEpoch":2,"agentMemVersion":"13.99.0",...}
+    writeChromaStoreRecord({ writerEpoch: 2, agentMemVersion: '13.99.0', chromadbVersion: '1.6.0' });
     const mgr = ChromaMcpManager.getInstance();
 
     await expect(mgr.callTool('chroma_list_collections', { limit: 1 }))
@@ -1761,7 +1761,7 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
 
   it('Record write failure logs and continues without aborting the connection', async () => {
     // Block the temp-file path so writeFileSync throws EISDIR.
-    mkdirSync(path.join(mockedChromaDir, '.claude-mem-chroma-store.json.tmp'), { recursive: true });
+    mkdirSync(path.join(mockedChromaDir, '.agent-mem-chroma-store.json.tmp'), { recursive: true });
     const mgr = ChromaMcpManager.getInstance();
 
     await mgr.callTool('chroma_list_collections', { limit: 1 });
@@ -1798,7 +1798,7 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
   });
 
   it('Remote Chroma mode writes and reads no store record', async () => {
-    mockedSettings = { CLAUDE_MEM_CHROMA_MODE: 'remote' };
+    mockedSettings = { AGENT_MEM_CHROMA_MODE: 'remote' };
     const mgr = ChromaMcpManager.getInstance();
 
     await mgr.callTool('chroma_list_collections', { limit: 1 });
@@ -1874,8 +1874,8 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
     expect(record.chromadbVersion).toBe('1.5.9');
     expect(record.depOverrides).toContain(`chromadb==${record.chromadbVersion}`);
     expect(record.clientType).toBe('persistent');
-    expect(typeof record.claudeMemVersion).toBe('string');
-    expect(record.claudeMemVersion.length).toBeGreaterThan(0);
+    expect(typeof record.agentMemVersion).toBe('string');
+    expect(record.agentMemVersion.length).toBeGreaterThan(0);
   });
 });
 

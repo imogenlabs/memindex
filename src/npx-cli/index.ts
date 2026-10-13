@@ -1,3 +1,4 @@
+import '../shared/env-compat.js';
 import { parseArgs, styleText } from 'node:util';
 import { readPluginVersion } from './utils/paths.js';
 import type { InstallOptions } from './commands/install.js';
@@ -5,7 +6,7 @@ import { resolveInstallerProviderChoice } from './installer-provider-choice.js';
 
 const args = process.argv.slice(2);
 const firstArg = args[0]?.toLowerCase() ?? '';
-// If the first token is a flag (e.g. `npx claude-mem --provider claude`),
+// If the first token is a flag (e.g. `npx agent-mem --provider claude`),
 // treat the invocation as `install` with those flags. Help/version flags are
 // handled directly so they don't get swallowed by the install path.
 const HELP_OR_VERSION_FLAGS = new Set(['-h', '--help', '-v', '--version']);
@@ -18,49 +19,49 @@ function printHelp(): void {
   const version = readPluginVersion();
 
   console.log(`
-${styleText('bold', 'claude-mem')} v${version} — persistent memory for AI coding assistants
+${styleText('bold', 'agent-mem')} v${version} — persistent memory for AI coding assistants
 
 ${styleText('bold', 'Install Commands')} (no Bun required):
-  ${styleText('cyan', 'npx claude-mem')}                     Interactive install
-  ${styleText('cyan', 'npx claude-mem install')}              Interactive install
-  ${styleText('cyan', 'npx claude-mem install --ide <id>')}   Install for specific IDE
-  ${styleText('cyan', 'npx claude-mem install --ide dsh --dsh-profile <name>')}   Install DeepSeek Harness (default profile: web)
-  ${styleText('cyan', 'npx claude-mem install --provider claude|codex|gemini|openrouter|host')}   Set LLM provider (optional non-interactively; a fresh install defaults to claude)
-  ${styleText('cyan', 'npx claude-mem install --model <id>')}   Set Claude or Codex model (when provider=claude|codex)
-  ${styleText('cyan', 'npx claude-mem install --no-auto-start')}   Skip worker auto-start at the end
-  ${styleText('cyan', 'npx claude-mem install --disable-auto-memory')}   Explicitly disable Claude Code native auto-memory
-  ${styleText('cyan', 'npx claude-mem install --runtime worker|server')}   Select runtime non-interactively (server prints the docker compose command for pg+redis without running it, and provisions a hook API key only when CLAUDE_MEM_SERVER_DATABASE_URL is set; otherwise set CLAUDE_MEM_SERVER_DATABASE_URL before running npx claude-mem server keys rotate once Postgres is up)
-  ${styleText('cyan', 'npx claude-mem install --runtime server --server-url <url>')}   Point the server runtime at a specific base URL
-  ${styleText('cyan', 'npx claude-mem repair')}                Repair runtime (re-runs Bun/uv setup and bun install in plugin cache)
-  ${styleText('cyan', 'npx claude-mem prune [--dry-run] [--keep <n>]')}   Remove superseded plugin cache versions (keeps newest 2 + live worker + registered install)
-  ${styleText('cyan', 'npx claude-mem update')}               Update to latest version
-  ${styleText('cyan', 'npx claude-mem uninstall')}            Remove plugin and configs
-  ${styleText('cyan', 'npx claude-mem version')}              Print version
+  ${styleText('cyan', 'npx agent-mem')}                     Interactive install
+  ${styleText('cyan', 'npx agent-mem install')}              Interactive install
+  ${styleText('cyan', 'npx agent-mem install --ide <id>')}   Install for specific IDE
+  ${styleText('cyan', 'npx agent-mem install --ide dsh --dsh-profile <name>')}   Install DeepSeek Harness (default profile: web)
+  ${styleText('cyan', 'npx agent-mem install --provider claude|codex|gemini|openrouter|host')}   Set LLM provider (optional non-interactively; a fresh install defaults to claude)
+  ${styleText('cyan', 'npx agent-mem install --model <id>')}   Set Claude or Codex model (when provider=claude|codex)
+  ${styleText('cyan', 'npx agent-mem install --no-auto-start')}   Skip worker auto-start at the end
+  ${styleText('cyan', 'npx agent-mem install --disable-auto-memory')}   Explicitly disable Claude Code native auto-memory
+  ${styleText('cyan', 'npx agent-mem install --runtime worker|server')}   Select runtime non-interactively (server prints the docker compose command for pg+redis without running it, and provisions a hook API key only when AGENT_MEM_SERVER_DATABASE_URL is set; otherwise set AGENT_MEM_SERVER_DATABASE_URL before running npx agent-mem server keys rotate once Postgres is up)
+  ${styleText('cyan', 'npx agent-mem install --runtime server --server-url <url>')}   Point the server runtime at a specific base URL
+  ${styleText('cyan', 'npx agent-mem repair')}                Repair runtime (re-runs Bun/uv setup and bun install in plugin cache)
+  ${styleText('cyan', 'npx agent-mem prune [--dry-run] [--keep <n>]')}   Remove superseded plugin cache versions (keeps newest 2 + live worker + registered install)
+  ${styleText('cyan', 'npx agent-mem update')}               Update to latest version
+  ${styleText('cyan', 'npx agent-mem uninstall')}            Remove plugin and configs
+  ${styleText('cyan', 'npx agent-mem version')}              Print version
 
 ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed plugin):
-  ${styleText('cyan', 'npx claude-mem start')}                Start worker service
-  ${styleText('cyan', 'npx claude-mem stop')}                 Stop worker service
-  ${styleText('cyan', 'npx claude-mem restart')}              Restart worker service
-  ${styleText('cyan', 'npx claude-mem status')}               Show worker status
-  ${styleText('cyan', 'npx claude-mem doctor')}               Diagnose install/runtime health (bun, uv, worker)
-  ${styleText('cyan', 'npx claude-mem telemetry status|enable|disable')}   Manage anonymous telemetry (on by default, opt-out)
-  ${styleText('cyan', 'npx claude-mem server start')}         Start server service
-  ${styleText('cyan', 'npx claude-mem server stop')}          Stop server service
-  ${styleText('cyan', 'npx claude-mem server restart')}       Restart server service
-  ${styleText('cyan', 'npx claude-mem server status')}        Show server status
-  ${styleText('cyan', 'npx claude-mem server api-key create|list|revoke')}   Manage API keys
-  ${styleText('cyan', 'npx claude-mem worker start|stop|restart|status')}    Worker compatibility aliases
-  ${styleText('cyan', 'npx claude-mem search <query>')}       Search observations
-  ${styleText('cyan', 'npx claude-mem mcp')}                    Start the stdio MCP server
-  ${styleText('cyan', 'npx claude-mem hook cursor <event>')}    Run Cursor hook forwarding
-  ${styleText('cyan', 'npx claude-mem adopt [--dry-run] [--branch <name>]')}    Stamp merged worktrees into parent project
-  ${styleText('cyan', 'npx claude-mem cleanup [--dry-run]')}    Run one-time v12.4.3 pollution cleanup (or preview counts)
-  ${styleText('cyan', 'npx claude-mem project merge <from> <into> [--dry-run]')}    Fold one project's memory into another (non-destructive, syncs)
-  ${styleText('cyan', 'npx claude-mem transcript watch')}     Start transcript watcher
-  ${styleText('cyan', 'npx claude-mem antigravity-cli install|status|uninstall')}   Manage Antigravity CLI hooks + MCP config
-  ${styleText('cyan', 'npx claude-mem kimi install|status|uninstall')}   Manage Kimi Code CLI hooks + MCP config
-  ${styleText('cyan', 'npx claude-mem t3code status|uninstall [--settings <path>]')}   Inspect or disable T3 Code provider plugins
-  ${styleText('cyan', 'npx claude-mem pi install|status|uninstall')}   Manage the native Pi extension
+  ${styleText('cyan', 'npx agent-mem start')}                Start worker service
+  ${styleText('cyan', 'npx agent-mem stop')}                 Stop worker service
+  ${styleText('cyan', 'npx agent-mem restart')}              Restart worker service
+  ${styleText('cyan', 'npx agent-mem status')}               Show worker status
+  ${styleText('cyan', 'npx agent-mem doctor')}               Diagnose install/runtime health (bun, uv, worker)
+  ${styleText('cyan', 'npx agent-mem telemetry status|enable|disable')}   Manage anonymous telemetry (on by default, opt-out)
+  ${styleText('cyan', 'npx agent-mem server start')}         Start server service
+  ${styleText('cyan', 'npx agent-mem server stop')}          Stop server service
+  ${styleText('cyan', 'npx agent-mem server restart')}       Restart server service
+  ${styleText('cyan', 'npx agent-mem server status')}        Show server status
+  ${styleText('cyan', 'npx agent-mem server api-key create|list|revoke')}   Manage API keys
+  ${styleText('cyan', 'npx agent-mem worker start|stop|restart|status')}    Worker compatibility aliases
+  ${styleText('cyan', 'npx agent-mem search <query>')}       Search observations
+  ${styleText('cyan', 'npx agent-mem mcp')}                    Start the stdio MCP server
+  ${styleText('cyan', 'npx agent-mem hook cursor <event>')}    Run Cursor hook forwarding
+  ${styleText('cyan', 'npx agent-mem adopt [--dry-run] [--branch <name>]')}    Stamp merged worktrees into parent project
+  ${styleText('cyan', 'npx agent-mem cleanup [--dry-run]')}    Run one-time v12.4.3 pollution cleanup (or preview counts)
+  ${styleText('cyan', 'npx agent-mem project merge <from> <into> [--dry-run]')}    Fold one project's memory into another (non-destructive, syncs)
+  ${styleText('cyan', 'npx agent-mem transcript watch')}     Start transcript watcher
+  ${styleText('cyan', 'npx agent-mem antigravity-cli install|status|uninstall')}   Manage Antigravity CLI hooks + MCP config
+  ${styleText('cyan', 'npx agent-mem kimi install|status|uninstall')}   Manage Kimi Code CLI hooks + MCP config
+  ${styleText('cyan', 'npx agent-mem t3code status|uninstall [--settings <path>]')}   Inspect or disable T3 Code provider plugins
+  ${styleText('cyan', 'npx agent-mem pi install|status|uninstall')}   Manage the native Pi extension
 
 ${styleText('bold', 'IDE Identifiers')}:
   claude-code, cursor, grok-bot, opencode, openclaw, omp, pi, dsh,
@@ -229,8 +230,8 @@ async function main(): Promise<void> {
       const options = { settingsPath: values.settings };
       if (args[1] === 'status') process.exit(t3CodeStatus(options));
       if (args[1] === 'uninstall') process.exit(uninstallT3Code(options));
-      console.error('Usage: npx claude-mem t3code status|uninstall [--settings <path>]');
-      console.error('Install with: npx claude-mem install --ide t3code');
+      console.error('Usage: npx agent-mem t3code status|uninstall [--settings <path>]');
+      console.error('Install with: npx agent-mem install --ide t3code');
       process.exit(1);
       break;
     }
@@ -241,7 +242,7 @@ async function main(): Promise<void> {
       const code = action === 'install' ? installPiExtension()
         : action === 'uninstall' ? uninstallPiExtension()
         : action === 'status' ? piExtensionStatus() : 1;
-      if (!['install', 'uninstall', 'status'].includes(action ?? '')) console.error('Usage: npx claude-mem pi install|status|uninstall');
+      if (!['install', 'uninstall', 'status'].includes(action ?? '')) console.error('Usage: npx agent-mem pi install|status|uninstall');
       process.exitCode = code;
       break;
     }
@@ -303,7 +304,7 @@ async function main(): Promise<void> {
         runTranscriptWatchCommand();
       } else {
         console.error(styleText('red', `Unknown transcript subcommand: ${subCommand ?? '(none)'}`));
-        console.error(`Usage: npx claude-mem transcript watch`);
+        console.error(`Usage: npx agent-mem transcript watch`);
         process.exit(1);
       }
       break;
@@ -316,7 +317,7 @@ async function main(): Promise<void> {
         runMemoryIngestCommand(args.slice(2));
       } else {
         console.error(styleText('red', `Unknown memory subcommand: ${subCommand ?? '(none)'}`));
-        console.error(`Usage: npx claude-mem memory ingest [--source <dir> | --all] [--dry-run] [--require-cwd]`);
+        console.error(`Usage: npx agent-mem memory ingest [--source <dir> | --all] [--dry-run] [--require-cwd]`);
         process.exit(1);
       }
       break;
@@ -324,7 +325,7 @@ async function main(): Promise<void> {
 
     default: {
       console.error(styleText('red', `Unknown command: ${command}`));
-      console.error(`Run ${styleText('bold', 'npx claude-mem --help')} for usage information.`);
+      console.error(`Run ${styleText('bold', 'npx agent-mem --help')} for usage information.`);
       process.exit(1);
     }
   }

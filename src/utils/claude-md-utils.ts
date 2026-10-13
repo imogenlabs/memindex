@@ -18,7 +18,7 @@ const CLAUDE_LOCAL_MD_FILENAME = 'CLAUDE.local.md';
 
 export function getTargetFilename(settings?: ReturnType<typeof SettingsDefaultsManager.loadFromFile>): string {
   const s = settings ?? SettingsDefaultsManager.loadFromFile(SETTINGS_PATH);
-  return s.CLAUDE_MEM_FOLDER_USE_LOCAL_MD === 'true' ? CLAUDE_LOCAL_MD_FILENAME : CLAUDE_MD_FILENAME;
+  return s.AGENT_MEM_FOLDER_USE_LOCAL_MD === 'true' ? CLAUDE_LOCAL_MD_FILENAME : CLAUDE_MD_FILENAME;
 }
 
 function hasConsecutiveDuplicateSegments(resolvedPath: string): boolean {
@@ -230,31 +230,31 @@ export async function updateFolderClaudeMdFiles(
   projectRoot?: string
 ): Promise<void> {
   const settings = SettingsDefaultsManager.loadFromFile(SETTINGS_PATH);
-  const limit = parseInt(settings.CLAUDE_MEM_CONTEXT_OBSERVATIONS, 10) || 50;
+  const limit = parseInt(settings.AGENT_MEM_CONTEXT_OBSERVATIONS, 10) || 50;
   const targetFilename = getTargetFilename(settings);
 
   let folderMdExcludePaths: string[] = [];
   try {
-    const parsed = JSON.parse(settings.CLAUDE_MEM_FOLDER_MD_EXCLUDE || '[]');
+    const parsed = JSON.parse(settings.AGENT_MEM_FOLDER_MD_EXCLUDE || '[]');
     if (Array.isArray(parsed)) {
       folderMdExcludePaths = parsed.filter((p): p is string => typeof p === 'string');
     }
   } catch {
-    logger.warn('FOLDER_INDEX', 'Failed to parse CLAUDE_MEM_FOLDER_MD_EXCLUDE setting');
+    logger.warn('FOLDER_INDEX', 'Failed to parse AGENT_MEM_FOLDER_MD_EXCLUDE setting');
   }
 
   // #2400 — deny-list of glob patterns where an empty/skeleton CLAUDE.md must
-  // NOT be injected. Unlike CLAUDE_MEM_FOLDER_MD_EXCLUDE (which excludes the
+  // NOT be injected. Unlike AGENT_MEM_FOLDER_MD_EXCLUDE (which excludes the
   // folder entirely), this only suppresses injection when the generated content
   // is empty/skeleton; folders with real activity still get a CLAUDE.md.
   let skeletonDenylistPatterns: string[] = [];
   try {
-    const parsed = JSON.parse(settings.CLAUDE_MEM_FOLDER_MD_SKELETON_DENYLIST || '[]');
+    const parsed = JSON.parse(settings.AGENT_MEM_FOLDER_MD_SKELETON_DENYLIST || '[]');
     if (Array.isArray(parsed)) {
       skeletonDenylistPatterns = parsed.filter((p): p is string => typeof p === 'string');
     }
   } catch {
-    logger.warn('FOLDER_INDEX', 'Failed to parse CLAUDE_MEM_FOLDER_MD_SKELETON_DENYLIST setting');
+    logger.warn('FOLDER_INDEX', 'Failed to parse AGENT_MEM_FOLDER_MD_SKELETON_DENYLIST setting');
   }
 
   const foldersWithActiveClaudeMd = new Set<string>();

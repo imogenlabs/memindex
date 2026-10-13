@@ -5,7 +5,7 @@ import { mock } from 'bun:test';
 import express from 'express';
 
 const source = (file: string) => resolve(import.meta.dir, '../../../src', file);
-const dataDir = process.env.CLAUDE_MEM_DATA_DIR!;
+const dataDir = process.env.AGENT_MEM_DATA_DIR!;
 const project = 'manual-source-scoping';
 const documents = new Map<string, { text: string; metadata: Record<string, any> }>();
 
@@ -59,7 +59,7 @@ const { saveMemory } = await import(source('services/memory/save-memory.ts'));
 const dbPath = join(dataDir, 'memory.db');
 const store = new SessionStore(dbPath);
 const search = new SessionSearch(store.db);
-const sync = new ChromaSync('claude-mem');
+const sync = new ChromaSync('agent-mem');
 const writes: Promise<void>[] = [];
 const realSync = sync.syncObservation.bind(sync);
 sync.syncObservation = (...args: Parameters<typeof realSync>) => {

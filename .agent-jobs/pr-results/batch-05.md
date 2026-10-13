@@ -24,7 +24,7 @@
 | 2810 | #3611 plan-23 | commented | Codex internal-prompt filter belongs in the Codex adapter, not shared tag-stripping. |
 | 2770 | #3609 plan-21 | **closed** | Parent issue #2769 closed NOT_PLANNED; two of its files deleted from main; step 3 solves the join defect differently. |
 | 2741 | #2785 plan-12 | commented | Subagent observation skip (child #2736). |
-| 2737 | #3608 plan-20 | commented | Named environments + five path.basename bypass fixes; diverges from the .claude-mem-project marker shape. |
+| 2737 | #3608 plan-20 | commented | Named environments + five path.basename bypass fixes; diverges from the .agent-mem-project marker shape. |
 | 2616 | #2785 plan-12 | commented | Opt-in secret redaction; product decision pending. |
 | 2598 | #3605 plan-17 | **closed** | Superseded by merged #3453 (7234951f2), which deleted the $SHELL -lc prelude from hooks.json and the template. |
 | 2583 | #2785 plan-12 | commented | New PreCompact hook; hand-edits generated hooks.json, opt-in semantics inverted. |

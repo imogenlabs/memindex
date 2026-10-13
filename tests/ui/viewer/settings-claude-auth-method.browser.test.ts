@@ -12,7 +12,7 @@ if (process.env.CI && !chrome) {
   throw new Error('CI requires Chrome or Chromium for the native settings-save regression tests.');
 }
 
-(chrome ? it : it.skip)('shows, changes and saves CLAUDE_MEM_CLAUDE_AUTH_METHOD from both Claude branches (#4598)', async () => {
+(chrome ? it : it.skip)('shows, changes and saves AGENT_MEM_CLAUDE_AUTH_METHOD from both Claude branches (#4598)', async () => {
     let posted: any;
     const bundle = await build({
       write: false, bundle: true, platform: 'browser', format: 'iife',
@@ -43,11 +43,11 @@ if (process.env.CI && !chrome) {
         posted = await request.json();
         return Response.json({ success: true });
       }
-      if (path === '/api/settings') return Response.json({ CLAUDE_MEM_PROVIDER: 'claude', CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER: 'claude', CLAUDE_MEM_CLAUDE_AUTH_METHOD: 'api-key' });
+      if (path === '/api/settings') return Response.json({ AGENT_MEM_PROVIDER: 'claude', AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'claude', AGENT_MEM_CLAUDE_AUTH_METHOD: 'api-key' });
       if (path === '/api/projects') return Response.json({ projects: [], sources: [], projectsBySource: {} });
       return new Response('<style>' + styles + '</style><div id="root"></div><script src="/fixture.js"></script>', { headers: { 'Content-Type': 'text/html' } });
     } });
-    const profile = mkdtempSync(join(tmpdir(), 'claude-mem-auth-method-'));
+    const profile = mkdtempSync(join(tmpdir(), 'agent-mem-auth-method-'));
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu',
       '--disable-background-networking', '--no-first-run', '--remote-debugging-port=0',
       `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
@@ -121,7 +121,7 @@ if (process.env.CI && !chrome) {
         if (Date.now() > deadline) throw new Error('Save did not reach owned endpoint');
         await Bun.sleep(10);
       }
-      expect({ loaded, changed, saved: posted.CLAUDE_MEM_CLAUDE_AUTH_METHOD }).toEqual({
+      expect({ loaded, changed, saved: posted.AGENT_MEM_CLAUDE_AUTH_METHOD }).toEqual({
         loaded: { values: ['api-key', 'api-key'], labels: ['Claude (uses an API key)', 'Claude (uses an API key)'] },
         changed: { values: ['gateway', 'gateway'], labels: ['Claude (via a gateway)', 'Claude (via a gateway)'] },
         saved: 'gateway',

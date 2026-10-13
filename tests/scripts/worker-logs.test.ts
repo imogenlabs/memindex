@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 /**
- * Tests for the `tail -n 50 ~/.claude-mem/logs/claude-mem-$(date -u +%F).log`
+ * Tests for the `tail -n 50 ~/.agent-mem/logs/agent-mem-$(date -u +%F).log`
  * replacement. `tail`, `date +%F` and `~` are all bash-only, so this is what
  * makes `npm run worker:logs` work in native PowerShell.
  *
@@ -31,9 +31,9 @@ describe('worker-logs', () => {
   let logPath: string;
 
   beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), 'claude-mem-worker-logs-'));
-    mkdirSync(join(home, '.claude-mem', 'logs'), { recursive: true });
-    logPath = join(home, '.claude-mem', 'logs', `claude-mem-${logStamp()}.log`);
+    home = mkdtempSync(join(tmpdir(), 'agent-mem-worker-logs-'));
+    mkdirSync(join(home, '.agent-mem', 'logs'), { recursive: true });
+    logPath = join(home, '.agent-mem', 'logs', `agent-mem-${logStamp()}.log`);
   });
 
   afterEach(() => {
@@ -47,7 +47,7 @@ describe('worker-logs', () => {
     return spawnSync('node', [...nodeArgs, SCRIPT], {
       encoding: 'utf-8',
       // os.homedir() reads HOME on POSIX and USERPROFILE on Windows.
-      env: { ...process.env, CLAUDE_MEM_DATA_DIR: '', HOME: home, USERPROFILE: home, TZ: 'UTC', ...overrides },
+      env: { ...process.env, AGENT_MEM_DATA_DIR: '', HOME: home, USERPROFILE: home, TZ: 'UTC', ...overrides },
     });
   }
 
@@ -117,21 +117,21 @@ describe('worker-logs', () => {
 
   function customLog(dataDir: string): void {
     mkdirSync(join(dataDir, 'logs'), { recursive: true });
-    writeFileSync(join(dataDir, 'logs', `claude-mem-${logStamp()}.log`), 'custom worker log\n');
+    writeFileSync(join(dataDir, 'logs', `agent-mem-${logStamp()}.log`), 'custom worker log\n');
     writeFileSync(logPath, 'stale default log\n');
   }
 
   it('reads the effective environment data directory', () => {
     const custom = join(home, 'custom-data');
     customLog(custom);
-    const result = run([], { CLAUDE_MEM_DATA_DIR: custom });
+    const result = run([], { AGENT_MEM_DATA_DIR: custom });
     expect(result.status).toBe(0);
     expect(result.stdout).toBe('custom worker log\n');
   });
 
   it('expands a home-relative environment data directory', () => {
     customLog(join(home, 'custom-data'));
-    const result = run([], { CLAUDE_MEM_DATA_DIR: '~/custom-data' });
+    const result = run([], { AGENT_MEM_DATA_DIR: '~/custom-data' });
     expect(result.status).toBe(0);
     expect(result.stdout).toBe('custom worker log\n');
   });
@@ -139,7 +139,7 @@ describe('worker-logs', () => {
   it('reads a BOM-prefixed flat settings data directory', () => {
     const custom = join(home, 'custom-data');
     customLog(custom);
-    writeFileSync(join(home, '.claude-mem', 'settings.json'), '\uFEFF' + JSON.stringify({ CLAUDE_MEM_DATA_DIR: custom }));
+    writeFileSync(join(home, '.agent-mem', 'settings.json'), '\uFEFF' + JSON.stringify({ AGENT_MEM_DATA_DIR: custom }));
     const result = run();
     expect(result.status).toBe(0);
     expect(result.stdout).toBe('custom worker log\n');
@@ -147,7 +147,7 @@ describe('worker-logs', () => {
 
   it('uses the nested settings target over stale root copies', () => {
     customLog(join(home, 'custom-data'));
-    writeFileSync(join(home, '.claude-mem', 'settings.json'), JSON.stringify({ CLAUDE_MEM_DATA_DIR: join(home, 'stale-data'), env: { CLAUDE_MEM_DATA_DIR: '~/custom-data' } }));
+    writeFileSync(join(home, '.agent-mem', 'settings.json'), JSON.stringify({ AGENT_MEM_DATA_DIR: join(home, 'stale-data'), env: { AGENT_MEM_DATA_DIR: '~/custom-data' } }));
     const result = run();
     expect(result.status).toBe(0);
     expect(result.stdout).toBe('custom worker log\n');
@@ -156,15 +156,15 @@ describe('worker-logs', () => {
   it('preserves environment precedence over settings', () => {
     const custom = join(home, 'custom-data');
     customLog(custom);
-    writeFileSync(join(home, '.claude-mem', 'settings.json'), JSON.stringify({ env: { CLAUDE_MEM_DATA_DIR: join(home, 'stale-data') } }));
-    const result = run([], { CLAUDE_MEM_DATA_DIR: custom });
+    writeFileSync(join(home, '.agent-mem', 'settings.json'), JSON.stringify({ env: { AGENT_MEM_DATA_DIR: join(home, 'stale-data') } }));
+    const result = run([], { AGENT_MEM_DATA_DIR: custom });
     expect(result.status).toBe(0);
     expect(result.stdout).toBe('custom worker log\n');
   });
 
   it('retains the default directory for invalid settings documents', () => {
     writeFileSync(logPath, 'default worker log\n');
-    writeFileSync(join(home, '.claude-mem', 'settings.json'), '[]');
+    writeFileSync(join(home, '.agent-mem', 'settings.json'), '[]');
     const result = run();
     expect(result.status).toBe(0);
     expect(result.stdout).toBe('default worker log\n');
@@ -177,7 +177,7 @@ describe('worker-logs', () => {
     writeFileSync(logPath, 'old line 1\n');
 
     const child = spawn('node', [SCRIPT, '--follow'], {
-      env: { ...process.env, CLAUDE_MEM_DATA_DIR: '', HOME: home, USERPROFILE: home, TZ: 'UTC' },
+      env: { ...process.env, AGENT_MEM_DATA_DIR: '', HOME: home, USERPROFILE: home, TZ: 'UTC' },
     });
     let output = '';
     child.stdout.on('data', (chunk) => { output += chunk; });

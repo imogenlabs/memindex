@@ -19,11 +19,11 @@ import { DisabledServerQueueManager } from '../../src/server/runtime/types.js';
 import { logger } from '../../src/utils/logger.js';
 import { newApiKey, createIsolatedSchema, poolForSchema, dropSchema } from '../sdk/pg-isolation.js';
 
-const testDatabaseUrl = process.env.CLAUDE_MEM_TEST_POSTGRES_URL;
+const testDatabaseUrl = process.env.AGENT_MEM_TEST_POSTGRES_URL;
 
 describe('POST /v1/context recency mode (no query)', () => {
   if (!testDatabaseUrl) {
-    it.skip('requires CLAUDE_MEM_TEST_POSTGRES_URL', () => {});
+    it.skip('requires AGENT_MEM_TEST_POSTGRES_URL', () => {});
     return;
   }
 
@@ -317,7 +317,7 @@ describe('POST /v1/context recency mode (no query)', () => {
       'seat diary note',
       'main agent decision',
     ]);
-    // Opted out (CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY=false): everything comes back.
+    // Opted out (AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY=false): everything comes back.
     expect((await context({ folderProjects: ['delta'], excludeSubagents: false })).contents).toHaveLength(4);
     expect((await context({ folderProjects: ['delta'] })).contents).toHaveLength(4);
   });

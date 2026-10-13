@@ -4,7 +4,7 @@ import type { SettingsDefaults } from '../shared/SettingsDefaultsManager.js';
 import { isCmemGatewayUrl } from '../shared/cmem-gateway.js';
 import { CMEM_PRO_BASE_URL, CMEM_PRO_MODEL } from './cmem-pro-costs.js';
 
-export const HOST_OBSERVER_DEFAULT_PORT = '37777';
+export const HOST_OBSERVER_DEFAULT_PORT = '38777';
 export const HOST_OBSERVER_DUMMY_API_KEY = 'host-observer-local';
 
 export type HostObserverPortStatus = 'observer' | 'occupied' | 'free';
@@ -164,10 +164,10 @@ export function hostObserverCandidatePorts(
   env: NodeJS.ProcessEnv = process.env,
 ): number[] {
   const worker = parsePort(typeof workerPort === 'number' ? workerPort : nonEmptyString(workerPort));
-  const configured = parsePort(env.CLAUDE_MEM_HOST_OBSERVER_PORT);
+  const configured = parsePort(env.AGENT_MEM_HOST_OBSERVER_PORT);
   if (configured != null) return [configured];
 
-  const preferred = parsePort(HOST_OBSERVER_DEFAULT_PORT) ?? 37777;
+  const preferred = parsePort(HOST_OBSERVER_DEFAULT_PORT) ?? 38777;
   const fallback = preferred + 1;
   return [preferred, fallback].filter((port) => worker == null || port !== worker);
 }
@@ -192,26 +192,26 @@ export function resolveCmemMemoryCredentials(
     };
   }
 
-  const stagedKey = nonEmptyString(settings.CLAUDE_MEM_PRO_MEMORY_KEY);
+  const stagedKey = nonEmptyString(settings.AGENT_MEM_PRO_MEMORY_KEY);
   if (stagedKey) {
     return {
       memoryKey: stagedKey,
-      memoryBaseUrl: nonEmptyString(settings.CLAUDE_MEM_PRO_MEMORY_BASE_URL) ?? CMEM_PRO_BASE_URL,
-      memoryModel: nonEmptyString(settings.CLAUDE_MEM_PRO_MEMORY_MODEL) ?? CMEM_PRO_MODEL,
+      memoryBaseUrl: nonEmptyString(settings.AGENT_MEM_PRO_MEMORY_BASE_URL) ?? CMEM_PRO_BASE_URL,
+      memoryModel: nonEmptyString(settings.AGENT_MEM_PRO_MEMORY_MODEL) ?? CMEM_PRO_MODEL,
       source: 'staged',
       // A staged key moved out of a failed configured slot retains the marker;
       // a newly delivered key clears it in completeCmemTrialPairing.
-      clearFallback: !nonEmptyString(settings.CLAUDE_MEM_PRO_FALLBACK_AT),
+      clearFallback: !nonEmptyString(settings.AGENT_MEM_PRO_FALLBACK_AT),
     };
   }
 
-  const configuredKey = nonEmptyString(settings.CLAUDE_MEM_OPENROUTER_API_KEY);
-  const configuredBaseUrl = nonEmptyString(settings.CLAUDE_MEM_OPENROUTER_BASE_URL);
+  const configuredKey = nonEmptyString(settings.AGENT_MEM_OPENROUTER_API_KEY);
+  const configuredBaseUrl = nonEmptyString(settings.AGENT_MEM_OPENROUTER_BASE_URL);
   if (configuredKey && configuredBaseUrl && isCmemGatewayUrl(configuredBaseUrl)) {
     return {
       memoryKey: configuredKey,
       memoryBaseUrl: configuredBaseUrl,
-      memoryModel: nonEmptyString(settings.CLAUDE_MEM_OPENROUTER_MODEL) ?? CMEM_PRO_MODEL,
+      memoryModel: nonEmptyString(settings.AGENT_MEM_OPENROUTER_MODEL) ?? CMEM_PRO_MODEL,
       source: 'configured',
       // Merely rerunning install is not evidence that a rejected key is funded
       // again. Keep fallback active until fresh material or a gateway probe.
@@ -230,28 +230,28 @@ export function resolveHostObserverPort(
   probe: HostObserverPortProbe = probeHostObserverPortSync,
 ): string {
   const worker = parsePort(typeof workerPort === 'number' ? workerPort : nonEmptyString(workerPort));
-  const configuredRaw = nonEmptyString(env.CLAUDE_MEM_HOST_OBSERVER_PORT);
+  const configuredRaw = nonEmptyString(env.AGENT_MEM_HOST_OBSERVER_PORT);
   if (configuredRaw) {
     const configured = parsePort(configuredRaw);
     if (configured == null) {
       throw new HostObserverUnavailableError(
-        `CLAUDE_MEM_HOST_OBSERVER_PORT=${configuredRaw} is not a valid port. Set it to the port your OpenAI-compatible observer already listens on.`,
+        `AGENT_MEM_HOST_OBSERVER_PORT=${configuredRaw} is not a valid port. Set it to the port your OpenAI-compatible observer already listens on.`,
       );
     }
     if (worker != null && configured === worker) {
       throw new HostObserverUnavailableError(
-        `CLAUDE_MEM_HOST_OBSERVER_PORT=${configured} is the claude-mem worker port. Point it at your OpenAI-compatible observer instead.`,
+        `AGENT_MEM_HOST_OBSERVER_PORT=${configured} is the agent-mem worker port. Point it at your OpenAI-compatible observer instead.`,
       );
     }
     const status = probe(configured);
     if (status === 'observer') return String(configured);
     if (status === 'occupied') {
       throw new HostObserverUnavailableError(
-        `CLAUDE_MEM_HOST_OBSERVER_PORT=${configured} is occupied by a process that is not an OpenAI-compatible observer. Stop that process or point CLAUDE_MEM_HOST_OBSERVER_PORT at your observer.`,
+        `AGENT_MEM_HOST_OBSERVER_PORT=${configured} is occupied by a process that is not an OpenAI-compatible observer. Stop that process or point AGENT_MEM_HOST_OBSERVER_PORT at your observer.`,
       );
     }
     throw new HostObserverUnavailableError(
-      `CLAUDE_MEM_HOST_OBSERVER_PORT=${configured} has nothing listening. Start your OpenAI-compatible observer on that port, then rerun with --provider host.`,
+      `AGENT_MEM_HOST_OBSERVER_PORT=${configured} has nothing listening. Start your OpenAI-compatible observer on that port, then rerun with --provider host.`,
     );
   }
 
@@ -262,7 +262,7 @@ export function resolveHostObserverPort(
   }
 
   throw new HostObserverUnavailableError(
-    `No OpenAI-compatible host observer is listening on 127.0.0.1:${candidates.join(' or ') || HOST_OBSERVER_DEFAULT_PORT}. Host mode uses an observer you already run; claude-mem does not start one. Start your observer, then rerun with --provider host. If it uses another port, set CLAUDE_MEM_HOST_OBSERVER_PORT.`,
+    `No OpenAI-compatible host observer is listening on 127.0.0.1:${candidates.join(' or ') || HOST_OBSERVER_DEFAULT_PORT}. Host mode uses an observer you already run; agent-mem does not start one. Start your observer, then rerun with --provider host. If it uses another port, set AGENT_MEM_HOST_OBSERVER_PORT.`,
   );
 }
 
@@ -272,15 +272,15 @@ export function buildHostObserverSettings(
   env: NodeJS.ProcessEnv = process.env,
   probe?: HostObserverPortProbe,
 ): Record<string, string> {
-  const workerPort = parsePort(settings.CLAUDE_MEM_WORKER_PORT)
-    ?? nonEmptyString(settings.CLAUDE_MEM_WORKER_PORT)
+  const workerPort = parsePort(settings.AGENT_MEM_WORKER_PORT)
+    ?? nonEmptyString(settings.AGENT_MEM_WORKER_PORT)
     ?? undefined;
   const port = resolveHostObserverPort(workerPort, env, probe ?? probeHostObserverPortSync);
   return {
-    CLAUDE_MEM_PROVIDER: 'openrouter',
-    CLAUDE_MEM_OPENROUTER_BASE_URL: `http://127.0.0.1:${port}/v1`,
-    CLAUDE_MEM_OPENROUTER_MODEL: observerModel,
-    CLAUDE_MEM_OPENROUTER_API_KEY: HOST_OBSERVER_DUMMY_API_KEY,
+    AGENT_MEM_PROVIDER: 'openrouter',
+    AGENT_MEM_OPENROUTER_BASE_URL: `http://127.0.0.1:${port}/v1`,
+    AGENT_MEM_OPENROUTER_MODEL: observerModel,
+    AGENT_MEM_OPENROUTER_API_KEY: HOST_OBSERVER_DUMMY_API_KEY,
   };
 }
 
@@ -288,14 +288,14 @@ export function buildCmemActivationSettings(
   credentials: ResolvedCmemMemoryCredentials,
 ): Record<string, string> {
   return {
-    CLAUDE_MEM_PROVIDER: 'openrouter',
-    CLAUDE_MEM_OPENROUTER_BASE_URL: credentials.memoryBaseUrl,
-    CLAUDE_MEM_OPENROUTER_MODEL: credentials.memoryModel,
-    CLAUDE_MEM_OPENROUTER_API_KEY: credentials.memoryKey,
-    CLAUDE_MEM_PRO_MEMORY_KEY: '',
-    CLAUDE_MEM_PRO_MEMORY_BASE_URL: '',
-    CLAUDE_MEM_PRO_MEMORY_MODEL: '',
-    ...(credentials.clearFallback ? { CLAUDE_MEM_PRO_FALLBACK_AT: '' } : {}),
+    AGENT_MEM_PROVIDER: 'openrouter',
+    AGENT_MEM_OPENROUTER_BASE_URL: credentials.memoryBaseUrl,
+    AGENT_MEM_OPENROUTER_MODEL: credentials.memoryModel,
+    AGENT_MEM_OPENROUTER_API_KEY: credentials.memoryKey,
+    AGENT_MEM_PRO_MEMORY_KEY: '',
+    AGENT_MEM_PRO_MEMORY_BASE_URL: '',
+    AGENT_MEM_PRO_MEMORY_MODEL: '',
+    ...(credentials.clearFallback ? { AGENT_MEM_PRO_FALLBACK_AT: '' } : {}),
   };
 }
 
@@ -308,25 +308,25 @@ export function buildCmemActivationSettings(
 export function buildAnthropicMaxLocalSettings(
   settings: SettingsLike,
 ): Record<string, string> {
-  const activeBaseUrl = nonEmptyString(settings.CLAUDE_MEM_OPENROUTER_BASE_URL);
+  const activeBaseUrl = nonEmptyString(settings.AGENT_MEM_OPENROUTER_BASE_URL);
   const activeProviderIsCmem = Boolean(activeBaseUrl && isCmemGatewayUrl(activeBaseUrl));
 
   return {
-    CLAUDE_MEM_PROVIDER: 'claude',
-    CLAUDE_MEM_CLAUDE_AUTH_METHOD: 'subscription',
-    CLAUDE_MEM_CLOUD_SYNC_TOKEN: '',
-    CLAUDE_MEM_CLOUD_SYNC_USER_ID: '',
-    CLAUDE_MEM_CLOUD_SYNC_HUB_URL: '',
-    CLAUDE_MEM_CLOUD_SYNC_DEVICE_ID: '',
-    CLAUDE_MEM_CLOUD_SYNC_DEVICE_NAME: '',
-    CLAUDE_MEM_PRO_MEMORY_KEY: '',
-    CLAUDE_MEM_PRO_MEMORY_BASE_URL: '',
-    CLAUDE_MEM_PRO_MEMORY_MODEL: '',
+    AGENT_MEM_PROVIDER: 'claude',
+    AGENT_MEM_CLAUDE_AUTH_METHOD: 'subscription',
+    AGENT_MEM_CLOUD_SYNC_TOKEN: '',
+    AGENT_MEM_CLOUD_SYNC_USER_ID: '',
+    AGENT_MEM_CLOUD_SYNC_HUB_URL: '',
+    AGENT_MEM_CLOUD_SYNC_DEVICE_ID: '',
+    AGENT_MEM_CLOUD_SYNC_DEVICE_NAME: '',
+    AGENT_MEM_PRO_MEMORY_KEY: '',
+    AGENT_MEM_PRO_MEMORY_BASE_URL: '',
+    AGENT_MEM_PRO_MEMORY_MODEL: '',
     ...(activeProviderIsCmem
       ? {
-          CLAUDE_MEM_OPENROUTER_API_KEY: '',
-          CLAUDE_MEM_OPENROUTER_BASE_URL: '',
-          CLAUDE_MEM_OPENROUTER_MODEL: '',
+          AGENT_MEM_OPENROUTER_API_KEY: '',
+          AGENT_MEM_OPENROUTER_BASE_URL: '',
+          AGENT_MEM_OPENROUTER_MODEL: '',
         }
       : {}),
   };
@@ -342,26 +342,26 @@ export function buildPersonalOpenRouterSettings(
   settings: SettingsLike,
   defaultOpenRouterModel: string,
 ): Record<string, string> {
-  let stagedKey = nonEmptyString(settings.CLAUDE_MEM_PRO_MEMORY_KEY) ?? '';
-  let stagedBaseUrl = nonEmptyString(settings.CLAUDE_MEM_PRO_MEMORY_BASE_URL) ?? '';
-  let stagedModel = nonEmptyString(settings.CLAUDE_MEM_PRO_MEMORY_MODEL) ?? '';
+  let stagedKey = nonEmptyString(settings.AGENT_MEM_PRO_MEMORY_KEY) ?? '';
+  let stagedBaseUrl = nonEmptyString(settings.AGENT_MEM_PRO_MEMORY_BASE_URL) ?? '';
+  let stagedModel = nonEmptyString(settings.AGENT_MEM_PRO_MEMORY_MODEL) ?? '';
 
-  const configuredKey = nonEmptyString(settings.CLAUDE_MEM_OPENROUTER_API_KEY);
-  const configuredBaseUrl = nonEmptyString(settings.CLAUDE_MEM_OPENROUTER_BASE_URL);
+  const configuredKey = nonEmptyString(settings.AGENT_MEM_OPENROUTER_API_KEY);
+  const configuredBaseUrl = nonEmptyString(settings.AGENT_MEM_OPENROUTER_BASE_URL);
   if (!stagedKey && configuredKey && configuredBaseUrl && isCmemGatewayUrl(configuredBaseUrl)) {
     stagedKey = configuredKey;
     stagedBaseUrl = configuredBaseUrl;
-    stagedModel = nonEmptyString(settings.CLAUDE_MEM_OPENROUTER_MODEL) ?? CMEM_PRO_MODEL;
+    stagedModel = nonEmptyString(settings.AGENT_MEM_OPENROUTER_MODEL) ?? CMEM_PRO_MODEL;
   }
 
   return {
-    CLAUDE_MEM_PROVIDER: 'openrouter',
-    CLAUDE_MEM_OPENROUTER_API_KEY: apiKey.trim(),
-    CLAUDE_MEM_OPENROUTER_BASE_URL: '',
-    CLAUDE_MEM_OPENROUTER_MODEL: defaultOpenRouterModel,
-    CLAUDE_MEM_PRO_MEMORY_KEY: stagedKey,
-    CLAUDE_MEM_PRO_MEMORY_BASE_URL: stagedBaseUrl,
-    CLAUDE_MEM_PRO_MEMORY_MODEL: stagedModel,
+    AGENT_MEM_PROVIDER: 'openrouter',
+    AGENT_MEM_OPENROUTER_API_KEY: apiKey.trim(),
+    AGENT_MEM_OPENROUTER_BASE_URL: '',
+    AGENT_MEM_OPENROUTER_MODEL: defaultOpenRouterModel,
+    AGENT_MEM_PRO_MEMORY_KEY: stagedKey,
+    AGENT_MEM_PRO_MEMORY_BASE_URL: stagedBaseUrl,
+    AGENT_MEM_PRO_MEMORY_MODEL: stagedModel,
   };
 }
 
@@ -376,9 +376,9 @@ export function buildNonInteractiveOpenRouterSettings(
   settings: SettingsLike,
   defaultOpenRouterModel: string,
 ): Record<string, string> {
-  const configuredBaseUrl = nonEmptyString(settings.CLAUDE_MEM_OPENROUTER_BASE_URL);
+  const configuredBaseUrl = nonEmptyString(settings.AGENT_MEM_OPENROUTER_BASE_URL);
   if (!configuredBaseUrl || !isCmemGatewayUrl(configuredBaseUrl)) {
-    return { CLAUDE_MEM_PROVIDER: 'openrouter' };
+    return { AGENT_MEM_PROVIDER: 'openrouter' };
   }
 
   return buildPersonalOpenRouterSettings('', settings, defaultOpenRouterModel);

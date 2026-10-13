@@ -16,7 +16,7 @@ describe('installer absolute plugin paths',()=>{
     process.chdir(root);process.env.CLAUDE_PLUGIN_ROOT='./owned-plugin';
     const serverPath=getMcpServerAbsolutePath(); const workerPath=getWorkerServiceAbsolutePath();
     const config=join(root,'owned-config.json');writeMcpJsonConfig(config,serverPath!);
-    const entry=JSON.parse(readFileSync(config,'utf8')).mcpServers['claude-mem'];
+    const entry=JSON.parse(readFileSync(config,'utf8')).mcpServers['agent-mem'];
     const launched=spawnSync(entry.command,entry.args,{cwd:join(root,'host-cwd'),encoding:'utf8'});
     expect(launched.status).toBe(0);expect(launched.stdout).toBe('OWNED MCP RUNNING');
     expect(isAbsolute(serverPath!)).toBe(true);expect(isAbsolute(workerPath!)).toBe(true);

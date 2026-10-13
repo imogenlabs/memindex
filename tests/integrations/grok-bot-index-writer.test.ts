@@ -98,7 +98,7 @@ describe('mergeIndexObservations', () => {
   it('lists seat rows first, then fills from house rows without duplicating IDs', () => {
     const seat = [obs(5, 'Seat stale', 1_000, 'cmem_work_prioritizer')];
     const house = [
-      obs(80, 'House newest', 8_000, 'claude-mem'),
+      obs(80, 'House newest', 8_000, 'agent-mem'),
       obs(79, 'House previous', 7_900, 'worker'),
       obs(5, 'Seat stale', 1_000, 'cmem_work_prioritizer'),
     ];
@@ -109,14 +109,14 @@ describe('mergeIndexObservations', () => {
 
   it('keeps seat rows ahead of newer house rows, each list newest first', () => {
     const seat = [obs(2, 'Seat older', 100), obs(3, 'Seat newer', 200)];
-    const house = [obs(90, 'House a', 9_000, 'claude-mem'), obs(91, 'House b', 9_100, 'claude-mem')];
+    const house = [obs(90, 'House a', 9_000, 'agent-mem'), obs(91, 'House b', 9_100, 'agent-mem')];
     const merged = mergeIndexObservations(seat, house, 80);
     expect(merged.map(row => row.id)).toEqual([3, 2, 91, 90]);
   });
 
   it('seat rows that reach the window leave no room for house rows', () => {
     const seat = Array.from({ length: 80 }, (_, i) => obs(i + 1, `Seat ${i + 1}`, i + 1));
-    const house = Array.from({ length: 50 }, (_, i) => obs(1_000 + i, `House ${i}`, 100_000 + i, 'claude-mem'));
+    const house = Array.from({ length: 50 }, (_, i) => obs(1_000 + i, `House ${i}`, 100_000 + i, 'agent-mem'));
     const merged = mergeIndexObservations(seat, house, 80);
     expect(merged).toHaveLength(80);
     expect(merged.every(row => row.id <= 80)).toBe(true);
@@ -126,7 +126,7 @@ describe('mergeIndexObservations', () => {
 
   it('caps the seat itself at the window, dropping its oldest rows', () => {
     const seat = Array.from({ length: 100 }, (_, i) => obs(i + 1, `Seat ${i + 1}`, i + 1));
-    const merged = mergeIndexObservations(seat, [obs(999, 'House', 999_999, 'claude-mem')], 80);
+    const merged = mergeIndexObservations(seat, [obs(999, 'House', 999_999, 'agent-mem')], 80);
     expect(merged).toHaveLength(80);
     expect(merged[0].id).toBe(100);
     expect(merged[merged.length - 1].id).toBe(21);
@@ -137,7 +137,7 @@ describe('mergeIndexObservations', () => {
     const seat = Array.from({ length: 78 }, (_, i) => obs(i + 1, `Seat ${i + 1}`, i + 1));
     const house = [
       obs(78, 'Seat 78', 78),
-      ...Array.from({ length: 5 }, (_, i) => obs(500 + i, `House ${i}`, 50_000 + i, 'claude-mem')),
+      ...Array.from({ length: 5 }, (_, i) => obs(500 + i, `House ${i}`, 50_000 + i, 'agent-mem')),
     ];
     const merged = mergeIndexObservations(seat, house, 80);
     expect(merged).toHaveLength(80);
@@ -209,7 +209,7 @@ describe('formatIndexFactLines', () => {
       expect(match).not.toBeNull();
       expect(match![1]).toBe('2026-09-16');
       expect(match![2].length).toBeLessThanOrEqual(HOST_MAX_FACT_CHARS);
-      expect(line).toContain('[episode] [claude-mem]');
+      expect(line).toContain('[episode] [agent-mem]');
     }
     expect(lines[0]).toContain('cmem_work_prioritizer');
     expect(lines[0]).toContain('house fill');
@@ -226,9 +226,9 @@ describe('formatIndexFactLines', () => {
       standingLine: standing,
     });
     expect(lines.length).toBe(3);
-    expect(lines[0]).toBe('- (2026-09-16) [episode] [claude-mem] Before ending a turn, run the self-save skill.');
+    expect(lines[0]).toBe('- (2026-09-16) [episode] [agent-mem] Before ending a turn, run the self-save skill.');
     expect(HOST_MEMORY_FACT_LINE.test(lines[0])).toBe(true);
-    expect(lines[1]).toContain('Claude-Mem timeline index for cmem_work_prioritizer');
+    expect(lines[1]).toContain('Agent Mem timeline index for cmem_work_prioritizer');
   });
 
   it('caps a long standing line under the host fact limit', () => {
@@ -247,7 +247,7 @@ describe('formatIndexFactLines', () => {
     const base = formatIndexFactLines(rows, { primaryProject: 'p', now: NOW });
     expect(formatIndexFactLines(rows, { primaryProject: 'p', now: NOW, standingLine: '' })).toEqual(base);
     expect(formatIndexFactLines(rows, { primaryProject: 'p', now: NOW, standingLine: '  \n ' })).toEqual(base);
-    expect(base[0]).toContain('Claude-Mem timeline index');
+    expect(base[0]).toContain('Agent Mem timeline index');
   });
 
   it('rewrites the inject when the standing line is added, changed or removed', () => {
@@ -333,10 +333,10 @@ describe('untrusted title hardening', () => {
 });
 
 describe('path guards', () => {
-  it('targets zz-claude-mem-inject.md and refuses profile.md', () => {
+  it('targets zz-agent-mem-inject.md and refuses profile.md', () => {
     const root = '/home/box/agent-data';
     const filePath = injectLogPath(root, PRIORITIZER);
-    expect(filePath).toBe(`/home/box/agent-data/agents/${PRIORITIZER}/memory/log/zz-claude-mem-inject.md`);
+    expect(filePath).toBe(`/home/box/agent-data/agents/${PRIORITIZER}/memory/log/zz-agent-mem-inject.md`);
     expect(AGENT_ID_RE.test(PRIORITIZER)).toBe(true);
     expect(() => assertSafeInjectPath(root, PRIORITIZER, path.join(root, 'agents', PRIORITIZER, 'memory', 'log', 'profile.md')))
       .toThrow(/profile\.md/);
@@ -358,7 +358,7 @@ describe('refreshSeatIndex live write', () => {
       { id: PRIORITIZER, name: 'Prioritizer', projects: ['cmem_work_prioritizer'] },
       queries(
         [obs(5, 'Seat only', 1_000)],
-        [obs(80, 'House newest', 8_000, 'claude-mem'), obs(5, 'Seat only', 1_000)],
+        [obs(80, 'House newest', 8_000, 'agent-mem'), obs(5, 'Seat only', 1_000)],
       ),
       NOW,
     );
@@ -378,7 +378,7 @@ describe('refreshSeatIndex live write', () => {
       { id: PRIORITIZER, name: 'Prioritizer', projects: ['cmem_work_prioritizer'] },
       queries(
         [obs(6, 'Seat grew', 9_000), obs(5, 'Seat only', 1_000)],
-        [obs(81, 'Even newer house', 9_500, 'claude-mem'), obs(6, 'Seat grew', 9_000), obs(5, 'Seat only', 1_000)],
+        [obs(81, 'Even newer house', 9_500, 'agent-mem'), obs(6, 'Seat grew', 9_000), obs(5, 'Seat only', 1_000)],
       ),
       NOW,
     );
@@ -393,7 +393,7 @@ describe('refreshSeatIndex live write', () => {
       { id: PRIORITIZER, name: 'Prioritizer', projects: ['cmem_work_prioritizer'] },
       queries(
         [obs(6, 'Seat grew', 9_000), obs(5, 'Seat only', 1_000)],
-        [obs(81, 'Even newer house', 9_500, 'claude-mem'), obs(6, 'Seat grew', 9_000), obs(5, 'Seat only', 1_000)],
+        [obs(81, 'Even newer house', 9_500, 'agent-mem'), obs(6, 'Seat grew', 9_000), obs(5, 'Seat only', 1_000)],
       ),
       NOW,
     );
@@ -408,7 +408,7 @@ describe('refreshSeatIndex live write', () => {
     const result = refreshSeatIndex(
       makeCfg(root),
       { id: PRIORITIZER, name: 'Prioritizer', projects: ['cmem_work_prioritizer'] },
-      queries(seatRows, [obs(900, 'Busy house', 900_000, 'claude-mem')]),
+      queries(seatRows, [obs(900, 'Busy house', 900_000, 'agent-mem')]),
       NOW,
     );
     expect(result.status).toBe('written');
@@ -499,21 +499,21 @@ describe('checkGrokBotIndexSettings', () => {
   it('flags standing line and project map edits so idle seats refresh', () => {
     const settingsPath = path.join(tempRoot(), 'settings.json');
     const write = (extra: Record<string, string>) => writeFileSync(settingsPath, JSON.stringify({
-      CLAUDE_MEM_GROK_BOT_INJECT_ENABLED: 'false',
+      AGENT_MEM_GROK_BOT_INJECT_ENABLED: 'false',
       ...extra,
     }));
     write({});
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(false); // first read only records
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(false);
-    write({ CLAUDE_MEM_GROK_BOT_INJECT_STANDING_LINE: 'Use the self-save skill.' });
+    write({ AGENT_MEM_GROK_BOT_INJECT_STANDING_LINE: 'Use the self-save skill.' });
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(true);
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(false);
     write({
-      CLAUDE_MEM_GROK_BOT_INJECT_STANDING_LINE: 'Use the self-save skill.',
-      CLAUDE_MEM_GROK_BOT_INJECT_PROJECTS_BY_AGENT: `${ORIFICE}=Orifice`,
+      AGENT_MEM_GROK_BOT_INJECT_STANDING_LINE: 'Use the self-save skill.',
+      AGENT_MEM_GROK_BOT_INJECT_PROJECTS_BY_AGENT: `${ORIFICE}=Orifice`,
     });
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(true);
-    write({ CLAUDE_MEM_GROK_BOT_INJECT_PROJECTS_BY_AGENT: `${ORIFICE}=Orifice` });
+    write({ AGENT_MEM_GROK_BOT_INJECT_PROJECTS_BY_AGENT: `${ORIFICE}=Orifice` });
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(true); // cleared line
   });
 });
@@ -524,9 +524,9 @@ describe('loadGrokBotIndexConfig', () => {
     writeFileSync(settingsPath, '{}');
     const cfg = loadGrokBotIndexConfig(settingsPath, {
       ...process.env,
-      CLAUDE_MEM_GROK_BOT_INJECT_ENABLED: undefined,
-      CLAUDE_MEM_GROK_BOT_INJECT_AGENT_IDS: undefined,
-      CLAUDE_MEM_GROK_BOT_INJECT_FALLBACK: undefined,
+      AGENT_MEM_GROK_BOT_INJECT_ENABLED: undefined,
+      AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS: undefined,
+      AGENT_MEM_GROK_BOT_INJECT_FALLBACK: undefined,
       GROK_BOT_AGENT_DATA: '/tmp/agent-data-does-not-need-to-exist',
     });
     expect(cfg.enabled).toBe(true);
@@ -540,11 +540,11 @@ describe('loadGrokBotIndexConfig', () => {
   it('loads the standing line trimmed with whitespace collapsed', () => {
     const settingsPath = path.join(tempRoot(), 'settings.json');
     writeFileSync(settingsPath, JSON.stringify({
-      CLAUDE_MEM_GROK_BOT_INJECT_STANDING_LINE: '  Run   the\nself-save skill.  ',
+      AGENT_MEM_GROK_BOT_INJECT_STANDING_LINE: '  Run   the\nself-save skill.  ',
     }));
     const cfg = loadGrokBotIndexConfig(settingsPath, {
       ...process.env,
-      CLAUDE_MEM_GROK_BOT_INJECT_STANDING_LINE: undefined,
+      AGENT_MEM_GROK_BOT_INJECT_STANDING_LINE: undefined,
       GROK_BOT_AGENT_DATA: '/tmp/agent-data-does-not-need-to-exist',
     });
     expect(cfg.standingLine).toBe('Run the self-save skill.');
@@ -552,10 +552,10 @@ describe('loadGrokBotIndexConfig', () => {
 
   it('can be turned off without touching Claude Code hooks', () => {
     const settingsPath = path.join(tempRoot(), 'settings.json');
-    writeFileSync(settingsPath, JSON.stringify({ CLAUDE_MEM_GROK_BOT_INJECT_ENABLED: 'false' }));
+    writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_GROK_BOT_INJECT_ENABLED: 'false' }));
     const cfg = loadGrokBotIndexConfig(settingsPath, {
       ...process.env,
-      CLAUDE_MEM_GROK_BOT_INJECT_ENABLED: 'false',
+      AGENT_MEM_GROK_BOT_INJECT_ENABLED: 'false',
     });
     expect(cfg.enabled).toBe(false);
   });

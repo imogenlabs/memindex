@@ -41,7 +41,7 @@ type ServerRow = Record<string, unknown>;
  * is capped at the route's SERVER_CONTEXT_MAX_LIMIT.
  * That cap also bounds `full` mode, which asks for everything.
  *
- * `config.mainAgentOnly` (CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY) asks the server to
+ * `config.mainAgentOnly` (AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY) asks the server to
  * leave out rows generated from subagent events, as the SQLite read does.
  * `timeoutMs` bounds the request; a hook passes what its host's limit leaves.
  */

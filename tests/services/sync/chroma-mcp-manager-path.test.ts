@@ -58,7 +58,7 @@ type ChromaPathInternals = {
 
 const getUvxPreflightEnv = (ChromaMcpManager as unknown as ChromaPathInternals).getUvxPreflightEnv;
 const originalPath = process.env.PATH;
-const originalOverride = process.env.CLAUDE_MEM_CHROMA_UVX_PATH;
+const originalOverride = process.env.AGENT_MEM_CHROMA_UVX_PATH;
 const fsRuntime = require('node:fs');
 const originalExistsSync = fsRuntime.existsSync;
 fsRuntime.existsSync = (candidate: string) => existingDirs.has(candidate);
@@ -69,7 +69,7 @@ function setPlatform(platform: NodeJS.Platform): void {
 
 function setPath(value: string): void {
   delete process.env.Path;
-  delete process.env.CLAUDE_MEM_CHROMA_UVX_PATH;
+  delete process.env.AGENT_MEM_CHROMA_UVX_PATH;
   process.env.PATH = value;
 }
 
@@ -86,8 +86,8 @@ beforeEach(() => {
 afterAll(() => {
   if (originalPath === undefined) delete process.env.PATH;
   else process.env.PATH = originalPath;
-  if (originalOverride === undefined) delete process.env.CLAUDE_MEM_CHROMA_UVX_PATH;
-  else process.env.CLAUDE_MEM_CHROMA_UVX_PATH = originalOverride;
+  if (originalOverride === undefined) delete process.env.AGENT_MEM_CHROMA_UVX_PATH;
+  else process.env.AGENT_MEM_CHROMA_UVX_PATH = originalOverride;
   if (realProcessPlatform) {
     Object.defineProperty(process, 'platform', realProcessPlatform);
   }
@@ -170,11 +170,11 @@ describe('ChromaMcpManager uvx path from settings.json (#4195)', () => {
     fsRuntime.writeFileSync(uvxExe, '');
     existingDirs.add(uvxExe);
     existingDirs.add(uvxDir);
-    mockSettings.CLAUDE_MEM_CHROMA_UVX_PATH = uvxExe;
+    mockSettings.AGENT_MEM_CHROMA_UVX_PATH = uvxExe;
   });
 
   afterEach(() => {
-    delete mockSettings.CLAUDE_MEM_CHROMA_UVX_PATH;
+    delete mockSettings.AGENT_MEM_CHROMA_UVX_PATH;
     fsRuntime.rmSync(uvxDir, { recursive: true, force: true });
   });
 
@@ -276,7 +276,7 @@ describe('ChromaMcpManager uv build scratch sweep (#4108)', () => {
   }
 
   beforeEach(() => {
-    cacheRoot = nodeFs.mkdtempSync(path.join(realOs.tmpdir(), 'claude-mem-uv-cache-'));
+    cacheRoot = nodeFs.mkdtempSync(path.join(realOs.tmpdir(), 'agent-mem-uv-cache-'));
     buildsDir = path.join(cacheRoot, 'builds-v0');
     nodeFs.mkdirSync(buildsDir, { recursive: true });
   });

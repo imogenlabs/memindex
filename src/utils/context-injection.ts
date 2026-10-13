@@ -3,8 +3,12 @@ import path from 'path';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { toBmpSafe } from './bmp-safe.js';
 
-export const CONTEXT_TAG_OPEN = '<claude-mem-context>';
-export const CONTEXT_TAG_CLOSE = '</claude-mem-context>';
+export const CONTEXT_TAG_OPEN = '<agent-mem-context>';
+export const CONTEXT_TAG_CLOSE = '</agent-mem-context>';
+
+// Blocks written by upstream claude-mem are still found, and replaced in place by the new tag.
+const LEGACY_CONTEXT_TAG_OPEN = '<claude-mem-context>';
+const LEGACY_CONTEXT_TAG_CLOSE = '</claude-mem-context>';
 
 /**
  * Where the managed context block sits in `content`, from its opening tag
@@ -18,11 +22,16 @@ export const CONTEXT_TAG_CLOSE = '</claude-mem-context>';
  * swallow the user's text between it and the block.
  */
 export function findContextBlockRange(content: string): { start: number; end: number } | null {
-  const firstOpen = content.indexOf(CONTEXT_TAG_OPEN);
+  return findBlockRange(content, CONTEXT_TAG_OPEN, CONTEXT_TAG_CLOSE)
+    ?? findBlockRange(content, LEGACY_CONTEXT_TAG_OPEN, LEGACY_CONTEXT_TAG_CLOSE);
+}
+
+function findBlockRange(content: string, open: string, closeTag: string): { start: number; end: number } | null {
+  const firstOpen = content.indexOf(open);
   if (firstOpen === -1) return null;
-  const close = content.indexOf(CONTEXT_TAG_CLOSE, firstOpen + CONTEXT_TAG_OPEN.length);
+  const close = content.indexOf(closeTag, firstOpen + open.length);
   if (close === -1) return null;
-  return { start: content.lastIndexOf(CONTEXT_TAG_OPEN, close), end: close + CONTEXT_TAG_CLOSE.length };
+  return { start: content.lastIndexOf(open, close), end: close + closeTag.length };
 }
 
 export function injectContextIntoMarkdownFile(

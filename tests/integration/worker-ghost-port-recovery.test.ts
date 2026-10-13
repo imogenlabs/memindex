@@ -47,8 +47,8 @@
  * FAILS: skipping those would pass the gate without exercising recovery.
  *
  * Requires the same isolation contract as the other chroma gates:
- * CLAUDE_MEM_DATA_DIR set in the environment before this process starts, and
- * CLAUDE_MEM_TEST_CHROMA=1 to opt in (skipped otherwise).
+ * AGENT_MEM_DATA_DIR set in the environment before this process starts, and
+ * AGENT_MEM_TEST_CHROMA=1 to opt in (skipped otherwise).
  */
 
 import { describe, it, expect, afterEach } from 'bun:test';
@@ -68,7 +68,7 @@ import {
 } from './helpers/process-tree.js';
 import { classifyPostKillState } from './helpers/ghost-state.js';
 
-const RUN_GATE = process.env.CLAUDE_MEM_TEST_CHROMA === '1';
+const RUN_GATE = process.env.AGENT_MEM_TEST_CHROMA === '1';
 
 // The ghost scenario is Windows-only (inheritable socket handles). This file
 // is also wired into the Linux chroma job for parity — there it must SKIP
@@ -355,10 +355,10 @@ async function startFixture(): Promise<FixtureHandle> {
   );
 }
 
-function assertIsolatedDataDir(): void {  const dataDir = process.env.CLAUDE_MEM_DATA_DIR;
+function assertIsolatedDataDir(): void {  const dataDir = process.env.AGENT_MEM_DATA_DIR;
   if (!dataDir) {
     throw new Error(
-      'CLAUDE_MEM_DATA_DIR must be set before starting this process — refusing to run the ghost recovery gate against the default data dir'
+      'AGENT_MEM_DATA_DIR must be set before starting this process — refusing to run the ghost recovery gate against the default data dir'
     );
   }
   fs.mkdirSync(dataDir, { recursive: true });

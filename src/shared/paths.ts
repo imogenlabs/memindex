@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
 import { readJsonFileWithBom } from './atomic-json.js';
+import { withLegacySettingKeys } from './env-compat.js';
 import { settingsTarget } from './settings-document.js';
 import { expandHome } from './expand-home.js';
 
@@ -19,19 +20,19 @@ function getDirname(): string {
 const _dirname = getDirname();
 
 export function resolveDataDir(): string {
-  if (process.env.CLAUDE_MEM_DATA_DIR) {
-    return expandHome(process.env.CLAUDE_MEM_DATA_DIR);
+  if (process.env.AGENT_MEM_DATA_DIR) {
+    return expandHome(process.env.AGENT_MEM_DATA_DIR);
   }
 
-  const defaultDataDir = join(homedir(), '.claude-mem');
+  const defaultDataDir = join(homedir(), '.agent-mem');
   const settingsPath = join(defaultDataDir, 'settings.json');
   try {
     if (existsSync(settingsPath)) {
       const raw = readJsonFileWithBom<unknown>(settingsPath);
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return defaultDataDir;
-      const settings = settingsTarget(raw as Record<string, unknown>);
-      if (typeof settings.CLAUDE_MEM_DATA_DIR === 'string' && settings.CLAUDE_MEM_DATA_DIR) {
-        return expandHome(settings.CLAUDE_MEM_DATA_DIR);
+      const settings = withLegacySettingKeys(settingsTarget(raw as Record<string, unknown>));
+      if (typeof settings.AGENT_MEM_DATA_DIR === 'string' && settings.AGENT_MEM_DATA_DIR) {
+        return expandHome(settings.AGENT_MEM_DATA_DIR);
       }
     }
   } catch {
@@ -50,16 +51,16 @@ export const DATA_DIR = resolveDataDir();
 export const DEFAULT_CLAUDE_CONFIG_DIR = join(homedir(), '.claude');
 export const CLAUDE_CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || DEFAULT_CLAUDE_CONFIG_DIR;
 
-export const MARKETPLACE_ROOT = join(CLAUDE_CONFIG_DIR, 'plugins', 'marketplaces', 'thedotmack');
+export const MARKETPLACE_ROOT = join(CLAUDE_CONFIG_DIR, 'plugins', 'marketplaces', 'agent-mem');
 
 export const LOGS_DIR = join(DATA_DIR, 'logs');
 export const USER_SETTINGS_PATH = join(DATA_DIR, 'settings.json');
-export const DB_FILENAME = 'claude-mem.db';
+export const DB_FILENAME = 'agent-mem.db';
 
 /**
  * Database path resolved at CALL time. `DB_PATH` freezes `DATA_DIR` at import,
  * which is right for long-lived processes but wrong for anything that must
- * honor a `CLAUDE_MEM_DATA_DIR` set after this module was loaded.
+ * honor a `AGENT_MEM_DATA_DIR` set after this module was loaded.
  */
 export function resolveDbPath(): string {
   return join(resolveDataDir(), DB_FILENAME);

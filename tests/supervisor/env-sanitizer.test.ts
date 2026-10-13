@@ -146,7 +146,7 @@ describe('sanitizeEnv', () => {
     expect(result.HOME).toBe('/home/user');
   });
 
-  it('preserves CLAUDE_CODE_PATH, the documented env form of the claude-mem setting, across daemon spawns', () => {
+  it('preserves CLAUDE_CODE_PATH, the documented env form of the agent-mem setting, across daemon spawns', () => {
     const result = sanitizeEnv({
       CLAUDE_CODE_PATH: 'C:\\Users\\me\\.local\\bin\\claude.exe',
       CLAUDE_CODE_ENTRYPOINT: 'cli',

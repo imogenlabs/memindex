@@ -16,16 +16,23 @@ export function normalizeRuntimeFlag(value: string | undefined): InstallRuntimeI
   return null;
 }
 
-// Phase 1d back-compat: also clear the legacy CLAUDE_MEM_SERVER_BETA_*
+// Phase 1d back-compat: also clear the legacy AGENT_MEM_SERVER_BETA_*
 // settings keys so an uninstall fully tears down installs done before the
 // rename.
+const SERVER_RUNTIME_KEYS = [
+  'AGENT_MEM_RUNTIME',
+  'AGENT_MEM_SERVER_URL',
+  'AGENT_MEM_SERVER_API_KEY',
+  'AGENT_MEM_SERVER_PROJECT_ID',
+  'AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID',
+  'AGENT_MEM_SERVER_BETA_URL',
+  'AGENT_MEM_SERVER_BETA_API_KEY',
+  'AGENT_MEM_SERVER_BETA_PROJECT_ID',
+];
+
+// Settings written by upstream claude-mem use CLAUDE_MEM_* names, which the
+// loader still honors, so uninstall clears those too.
 export const SERVER_RUNTIME_SETTINGS_KEYS: readonly string[] = Object.freeze([
-  'CLAUDE_MEM_RUNTIME',
-  'CLAUDE_MEM_SERVER_URL',
-  'CLAUDE_MEM_SERVER_API_KEY',
-  'CLAUDE_MEM_SERVER_PROJECT_ID',
-  'CLAUDE_MEM_SERVER_PREVIOUS_API_KEY_ID',
-  'CLAUDE_MEM_SERVER_BETA_URL',
-  'CLAUDE_MEM_SERVER_BETA_API_KEY',
-  'CLAUDE_MEM_SERVER_BETA_PROJECT_ID',
+  ...SERVER_RUNTIME_KEYS,
+  ...SERVER_RUNTIME_KEYS.map((key) => key.replace(/^AGENT_MEM_/, 'CLAUDE_MEM_')),
 ]);

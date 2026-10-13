@@ -13,21 +13,21 @@ it('updates an existing commented plugin table and keeps hashes inside quoted ID
   expect(Bun.TOML.parse(output)).toEqual({ plugins: { 'fixture#plugin': { enabled: true } } });
 });
 
-it('removes a commented legacy claude-mem server table', () => {
-  const input = '[mcp_servers."mcp-search"] # installed legacy server\ncommand = "bun"\nargs = ["claude-mem/mcp-server.cjs"]\n[mcp_servers.other] # unrelated\ncommand = "other-server"\n';
+it('removes a commented legacy agent-mem server table', () => {
+  const input = '[mcp_servers."mcp-search"] # installed legacy server\ncommand = "bun"\nargs = ["agent-mem/mcp-server.cjs"]\n[mcp_servers.other] # unrelated\ncommand = "other-server"\n';
   const output = removeLegacyCodexMcpSearchConfig(input);
   expect(Bun.TOML.parse(output)).toEqual({ mcp_servers: { other: { command: 'other-server' } } });
 });
 
 it('preserves a commented sibling table while removing the legacy table', () => {
-  const input = '[mcp_servers."mcp-search"]\nargs = ["claude-mem/mcp-server.cjs"]\n[mcp_servers.other] # unrelated\ncommand = "other-server"\n';
+  const input = '[mcp_servers."mcp-search"]\nargs = ["agent-mem/mcp-server.cjs"]\n[mcp_servers.other] # unrelated\ncommand = "other-server"\n';
   expect(Bun.TOML.parse(removeLegacyCodexMcpSearchConfig(input))).toEqual({ mcp_servers: { other: { command: 'other-server' } } });
 });
 
 for (const delimiter of ['"""', "'''"]) {
   it(`preserves feature and legacy-server examples inside ${delimiter} instructions`, () => {
-    const instructions = '[features] # example\nhooks = false\n[mcp_servers."mcp-search"] # example\nargs = ["claude-mem/example"]';
-    const input = `developer_instructions = ${delimiter}\n${instructions}\n${delimiter}\n[features] # real table\nhooks = false\n[mcp_servers."mcp-search"] # real legacy server\nargs = ["claude-mem/mcp-server.cjs"]\n[mcp_servers.other]\ncommand = "other-server"\n`;
+    const instructions = '[features] # example\nhooks = false\n[mcp_servers."mcp-search"] # example\nargs = ["agent-mem/example"]';
+    const input = `developer_instructions = ${delimiter}\n${instructions}\n${delimiter}\n[features] # real table\nhooks = false\n[mcp_servers."mcp-search"] # real legacy server\nargs = ["agent-mem/mcp-server.cjs"]\n[mcp_servers.other]\ncommand = "other-server"\n`;
     const enabled = setTomlFeatureEnabled(input, 'hooks', true);
     const parsed = Bun.TOML.parse(enabled) as any;
     expect(parsed.developer_instructions).toBe(instructions + '\n');

@@ -6,9 +6,9 @@ import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManage
 import { logger } from '../../src/utils/logger.js';
 
 // Adapters rename host tools to the shared vocabulary (OpenCode's `read`
-// arrives as `Read`), so CLAUDE_MEM_SKIP_TOOLS has to match without regard to
+// arrives as `Read`), so AGENT_MEM_SKIP_TOOLS has to match without regard to
 // case. Otherwise a user's lowercase entry silently stops applying.
-describe('CLAUDE_MEM_SKIP_TOOLS matches tool names case-insensitively', () => {
+describe('AGENT_MEM_SKIP_TOOLS matches tool names case-insensitively', () => {
   let store: SessionStore | undefined;
   let queued: Array<{ sessionDbId: number; data: unknown }>;
   let spies: ReturnType<typeof spyOn>[] = [];
@@ -23,7 +23,7 @@ describe('CLAUDE_MEM_SKIP_TOOLS matches tool names case-insensitively', () => {
       spyOn(logger, 'dataIn').mockImplementation(() => {}),
       spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
         ...SettingsDefaultsManager.getAllDefaults(),
-        CLAUDE_MEM_SKIP_TOOLS: skipToolsSetting,
+        AGENT_MEM_SKIP_TOOLS: skipToolsSetting,
       })),
     ];
     skipToolsSetting = ' read , bash ';
@@ -50,9 +50,9 @@ describe('CLAUDE_MEM_SKIP_TOOLS matches tool names case-insensitively', () => {
   const payload = (toolName: string) => ({
     contentSessionId: `content-session-${toolName}`,
     toolName,
-    toolInput: { filePath: '/workspace/claude-mem/src/owned.ts' },
+    toolInput: { filePath: '/workspace/agent-mem/src/owned.ts' },
     toolResponse: 'ok',
-    cwd: '/workspace/claude-mem',
+    cwd: '/workspace/agent-mem',
     platformSource: 'opencode',
     toolUseId: `tool-${toolName}`,
   });
@@ -79,7 +79,7 @@ describe('CLAUDE_MEM_SKIP_TOOLS matches tool names case-insensitively', () => {
 
   it('matches a default entry against a host that names the tool in lowercase', async () => {
     // The default list names TodoWrite; OpenCode's own todo tool is `todowrite`.
-    skipToolsSetting = SettingsDefaultsManager.getAllDefaults().CLAUDE_MEM_SKIP_TOOLS;
+    skipToolsSetting = SettingsDefaultsManager.getAllDefaults().AGENT_MEM_SKIP_TOOLS;
 
     expect(await ingestObservation(payload('todowrite'))).toEqual(skipped);
     expect(queued).toHaveLength(0);

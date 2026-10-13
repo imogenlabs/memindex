@@ -89,7 +89,7 @@ describe('a resumed subagent-only tail learns the marker from the first line', (
     prompts.length = 0;
     commands.length = 0;
     cwds.length = 0;
-    tmpRoot = join(tmpdir(), `claude-mem-subagent-resume-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    tmpRoot = join(tmpdir(), `agent-mem-subagent-resume-${Date.now()}-${Math.random().toString(16).slice(2)}`);
     rolloutCwd = join(tmpRoot, 'repo');
     mkdirSync(rolloutCwd, { recursive: true });
     filePath = join(tmpRoot, `rollout-2026-09-30T20-47-09-${SESSION_ID}.jsonl`);

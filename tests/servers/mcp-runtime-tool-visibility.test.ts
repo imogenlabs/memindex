@@ -62,7 +62,7 @@ describe('MCP runtime-aware tool visibility', () => {
     expect(mcpServerSrc).not.toContain('tools.map(tool => ({');
   });
 
-  it('hides the work_state tools when CLAUDE_MEM_WORK_STATE_ENABLED=false (#4606)', () => {
+  it('hides the work_state tools when AGENT_MEM_WORK_STATE_ENABLED=false (#4606)', () => {
     const names = new Set(withoutDisabledWorkStateTools(getAdvertisedMcpToolsForRuntime(allTools, 'worker'), false).map(tool => tool.name));
 
     for (const toolName of WORK_STATE_TOOL_NAMES) {

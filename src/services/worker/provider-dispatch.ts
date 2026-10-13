@@ -8,13 +8,13 @@
  *
  * Trial-expiry fallback (plan 2026-08-26 Phase 6): when the selected
  * openrouter config points at the cmem.ai gateway AND a terminal gateway
- * rejection has been recorded (CLAUDE_MEM_PRO_FALLBACK_AT non-empty), dispatch
+ * rejection has been recorded (AGENT_MEM_PRO_FALLBACK_AT non-empty), dispatch
  * returns 'claude' during a cooldown — memory runs on the user's Anthropic
  * plan, as the installer promised. It then permits a periodic gateway probe
  * so subscribing can recover automatically. User-owned openrouter.ai (or any
  * non-gateway) base URLs ignore the fallback marker entirely.
  *
- * Provider fallback (CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER, default 'claude' —
+ * Provider fallback (AGENT_MEM_QUOTA_FALLBACK_PROVIDER, default 'claude' —
  * the Anthropic plan): while the selected provider's breaker holds because it
  * cannot serve (a spent allowance, a rate limit or over-capacity refusal that
  * outlasted its retries, an outage or repeated unusable replies — see
@@ -100,11 +100,11 @@ export interface ProviderSelection {
   fallbackFrom?: SelectableProvider | null;
 }
 
-/** What CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER may name. */
+/** What AGENT_MEM_QUOTA_FALLBACK_PROVIDER may name. */
 export const QUOTA_FALLBACK_PROVIDERS = ['claude', 'gemini', 'openrouter', 'openai-compatible'] as const;
 export type QuotaFallbackProvider = typeof QUOTA_FALLBACK_PROVIDERS[number];
 
-/** The CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER value that turns the fallback off. */
+/** The AGENT_MEM_QUOTA_FALLBACK_PROVIDER value that turns the fallback off. */
 export const QUOTA_FALLBACK_OFF = 'off';
 
 /**
@@ -115,7 +115,7 @@ export const QUOTA_FALLBACK_OFF = 'off';
  */
 export function readQuotaFallbackProvider(): QuotaFallbackProvider | null {
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-  const raw = String(settings.CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER ?? '').trim();
+  const raw = String(settings.AGENT_MEM_QUOTA_FALLBACK_PROVIDER ?? '').trim();
   if (raw === '') return 'claude';
   return (QUOTA_FALLBACK_PROVIDERS as readonly string[]).includes(raw) ? raw as QuotaFallbackProvider : null;
 }
@@ -131,10 +131,10 @@ export function readQuotaFallbackProvider(): QuotaFallbackProvider | null {
  */
 function gatewayFallbackState(): 'not-refusing' | 'refusing' | 'probe' {
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-  if (!settings.CLAUDE_MEM_PRO_FALLBACK_AT || !isCmemGatewayUrl(settings.CLAUDE_MEM_OPENROUTER_BASE_URL)) {
+  if (!settings.AGENT_MEM_PRO_FALLBACK_AT || !isCmemGatewayUrl(settings.AGENT_MEM_OPENROUTER_BASE_URL)) {
     return 'not-refusing';
   }
-  return shouldUseCmemFallback(settings.CLAUDE_MEM_PRO_FALLBACK_AT) ? 'refusing' : 'probe';
+  return shouldUseCmemFallback(settings.AGENT_MEM_PRO_FALLBACK_AT) ? 'refusing' : 'probe';
 }
 
 /**
@@ -324,9 +324,9 @@ export function getSelectedProvider(): SelectableProvider {
   if (isOpenRouterSelected() && isOpenRouterAvailable()) {
     const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
     if (
-      settings.CLAUDE_MEM_PRO_FALLBACK_AT
-      && isCmemGatewayUrl(settings.CLAUDE_MEM_OPENROUTER_BASE_URL)
-      && staysOnClaudeInFallback(settings.CLAUDE_MEM_PRO_FALLBACK_AT)
+      settings.AGENT_MEM_PRO_FALLBACK_AT
+      && isCmemGatewayUrl(settings.AGENT_MEM_OPENROUTER_BASE_URL)
+      && staysOnClaudeInFallback(settings.AGENT_MEM_PRO_FALLBACK_AT)
     ) {
       return 'claude';
     }
@@ -392,8 +392,8 @@ export function selectProviderForGenerator(): ProviderSelection {
   if (isCodexSelected()) return selectWithQuotaFallback('codex');
   if (isOpenRouterSelected() && isOpenRouterAvailable()) {
     const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-    if (settings.CLAUDE_MEM_PRO_FALLBACK_AT && isCmemGatewayUrl(settings.CLAUDE_MEM_OPENROUTER_BASE_URL)) {
-      if (staysOnClaudeInFallback(settings.CLAUDE_MEM_PRO_FALLBACK_AT)) {
+    if (settings.AGENT_MEM_PRO_FALLBACK_AT && isCmemGatewayUrl(settings.AGENT_MEM_OPENROUTER_BASE_URL)) {
+      if (staysOnClaudeInFallback(settings.AGENT_MEM_PRO_FALLBACK_AT)) {
         return { provider: 'claude', gatewayProbeClaimId: null };
       }
       // Window elapsed: exactly one caller re-probes the gateway, the rest stay
@@ -461,10 +461,10 @@ export function recordCmemFallbackIfEligible(
     return false;
   }
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  if (!isCmemGatewayUrl(settings.CLAUDE_MEM_OPENROUTER_BASE_URL)) {
+  if (!isCmemGatewayUrl(settings.AGENT_MEM_OPENROUTER_BASE_URL)) {
     return false;
   }
-  if (rejection === null && !settings.CLAUDE_MEM_PRO_FALLBACK_AT) {
+  if (rejection === null && !settings.AGENT_MEM_PRO_FALLBACK_AT) {
     // The re-probe's claim, but a gateway response already cleared the marker:
     // an ordinary failure of a gateway that serves the account again.
     return false;
@@ -472,7 +472,7 @@ export function recordCmemFallbackIfEligible(
   // Already falling back — another generator's rejection armed the window.
   // Handled, but rewriting settings.json would restart the window and race
   // every other writer of the file.
-  if (shouldUseCmemFallback(settings.CLAUDE_MEM_PRO_FALLBACK_AT)) {
+  if (shouldUseCmemFallback(settings.AGENT_MEM_PRO_FALLBACK_AT)) {
     return true;
   }
   const detail = isClassified(error) ? { kind: error.kind, ...(error.code ? { code: error.code } : {}) } : {};

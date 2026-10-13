@@ -128,7 +128,7 @@ describe('server API key auth', () => {
     const req: any = {
       ip: '127.0.0.1',
       socket: {},
-      header: (name: string) => name.toLowerCase() === 'host' ? '127.0.0.1:37777' : undefined,
+      header: (name: string) => name.toLowerCase() === 'host' ? '127.0.0.1:38777' : undefined,
     };
     const res: any = {
       status: () => res,
@@ -149,7 +149,7 @@ describe('server API key auth', () => {
     const req: any = {
       ip: '127.0.0.1',
       socket: { remoteAddress: '127.0.0.1' },
-      header: (name: string) => name.toLowerCase() === 'host' ? 'localhost:37777' : undefined,
+      header: (name: string) => name.toLowerCase() === 'host' ? 'localhost:38777' : undefined,
     };
     const res: any = {
       statusCode: 200,
@@ -176,7 +176,7 @@ describe('server API key auth', () => {
       socket: { remoteAddress: '127.0.0.1' },
       header: (name: string) => {
         const normalized = name.toLowerCase();
-        if (normalized === 'host') return 'claude-mem.example.com';
+        if (normalized === 'host') return 'agent-mem.example.com';
         if (normalized === 'x-forwarded-for') return '203.0.113.10';
         return undefined;
       },
@@ -204,7 +204,7 @@ describe('server API key auth', () => {
     const req: any = {
       ip: '::1',
       socket: { remoteAddress: '::1' },
-      header: (name: string) => name.toLowerCase() === 'host' ? '[::1]:37777' : undefined,
+      header: (name: string) => name.toLowerCase() === 'host' ? '[::1]:38777' : undefined,
     };
     const res: any = {
       status: () => res,
@@ -221,14 +221,14 @@ describe('server API key auth', () => {
   });
 
   it('middleware defaults to API-key auth when auth mode is not explicitly set', () => {
-    const originalAuthMode = process.env.CLAUDE_MEM_AUTH_MODE;
-    delete process.env.CLAUDE_MEM_AUTH_MODE;
+    const originalAuthMode = process.env.AGENT_MEM_AUTH_MODE;
+    delete process.env.AGENT_MEM_AUTH_MODE;
     try {
       const middleware = requireServerAuth(() => db);
       const req: any = {
         ip: '127.0.0.1',
         socket: { remoteAddress: '127.0.0.1' },
-        header: (name: string) => name.toLowerCase() === 'host' ? 'localhost:37777' : undefined,
+        header: (name: string) => name.toLowerCase() === 'host' ? 'localhost:38777' : undefined,
       };
       const res: any = {
         statusCode: 200,
@@ -252,9 +252,9 @@ describe('server API key auth', () => {
       expect(res.body).toMatchObject({ error: 'Unauthorized' });
     } finally {
       if (originalAuthMode === undefined) {
-        delete process.env.CLAUDE_MEM_AUTH_MODE;
+        delete process.env.AGENT_MEM_AUTH_MODE;
       } else {
-        process.env.CLAUDE_MEM_AUTH_MODE = originalAuthMode;
+        process.env.AGENT_MEM_AUTH_MODE = originalAuthMode;
       }
     }
   });

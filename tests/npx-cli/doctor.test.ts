@@ -5,11 +5,11 @@ import { join } from 'path';
 
 import { probeChromaDiagnostics, treeSitterCliCheck } from '../../src/npx-cli/commands/doctor.js';
 
-// `npx claude-mem doctor` reads the worker's /api/admin/doctor `health.chroma`
+// `npx agent-mem doctor` reads the worker's /api/admin/doctor `health.chroma`
 // block (#3362). These rows are optional: a missing, malformed or unreachable
 // payload must never produce a row or change the worker's own status.
 
-const WORKER_URL = 'http://127.0.0.1:37777';
+const WORKER_URL = 'http://127.0.0.1:38777';
 const OVERRIDES = ['onnxruntime>=1.20', 'protobuf<7', 'chromadb==1.5.9'];
 
 let fetchSpy: ReturnType<typeof spyOn> | null = null;
@@ -88,7 +88,7 @@ describe('npx doctor Chroma diagnostics', () => {
       count: 0,
       lastExit: null,
       collectionDrop: {
-        collection: 'cm__claude-mem',
+        collection: 'cm__agent-mem',
         droppedAt: '2026-09-30T10:00:00.000Z',
         documentCount: 48213,
         error: 'Failed to apply logs to the hnsw segment writer',
@@ -99,7 +99,7 @@ describe('npx doctor Chroma diagnostics', () => {
 
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ name: 'Chroma collection', status: 'warn', required: false });
-    expect(rows[0].detail).toContain('cm__claude-mem had a corrupt HNSW segment and was dropped at 2026-09-30T10:00:00.000Z (48213 documents)');
+    expect(rows[0].detail).toContain('cm__agent-mem had a corrupt HNSW segment and was dropped at 2026-09-30T10:00:00.000Z (48213 documents)');
     expect(rows[0].detail).toContain('rebuilt from SQLite');
   });
 
@@ -152,6 +152,6 @@ describe.skipIf(process.platform === 'win32')('npx doctor tree-sitter CLI row', 
   it('warns with the repair hint when the executable is missing', async () => {
     const row = await treeSitterCliCheck(root);
     expect(row).toMatchObject({ status: 'warn', required: false });
-    expect(row.detail).toContain('npx claude-mem repair');
+    expect(row.detail).toContain('npx agent-mem repair');
   });
 });

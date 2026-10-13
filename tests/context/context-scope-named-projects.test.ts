@@ -13,7 +13,7 @@ const fixture = String.raw`
   import { generateContextWithStats } from './src/services/context/ContextBuilder.ts';
   import { ModeManager } from './src/services/domain/ModeManager.ts';
   ModeManager.getInstance().loadMode('code');
-  const store = new SessionStore(join(process.env.CLAUDE_MEM_DATA_DIR, 'claude-mem.db'));
+  const store = new SessionStore(join(process.env.AGENT_MEM_DATA_DIR, 'agent-mem.db'));
   const session = store.createSDKSession('named-host', 'named-project', 'prompt');
   store.updateMemorySessionId(session, 'named-observer');
   store.storeObservation('named-observer', 'named-project', { type: 'discovery', title: 'NAMED_PROJECT_ROW', subtitle: null, narrative: 'n', facts: [], concepts: ['how-it-works'], files_read: [], files_modified: [] }, 1);
@@ -37,7 +37,7 @@ describe('context rendered for named projects', () => {
       chmodSync(join(bin, 'git'), 0o755);
       const run = Bun.spawnSync([process.execPath, '-e', fixture], {
         cwd: join(import.meta.dir, '../..'),
-        env: { ...process.env, RECORDING_GIT_DIR: bin, CHECKOUT: join(dir, 'checkout'), CLAUDE_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') },
+        env: { ...process.env, RECORDING_GIT_DIR: bin, CHECKOUT: join(dir, 'checkout'), AGENT_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') },
         stdout: 'pipe', stderr: 'pipe',
       });
       if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));

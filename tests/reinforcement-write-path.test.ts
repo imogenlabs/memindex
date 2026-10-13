@@ -126,20 +126,20 @@ describe('reinforcement on the write path', () => {
 // site; reinforcement reuses that site rather than adding a duplicate path.
 describe('reinforcement at the near-duplicate dedup merge site', () => {
   let store: SessionStore;
-  const savedDedupEnabled = process.env.CLAUDE_MEM_DEDUP_ENABLED;
+  const savedDedupEnabled = process.env.AGENT_MEM_DEDUP_ENABLED;
   const day1 = Date.parse('2026-06-10T12:00:00Z');
   const day2 = Date.parse('2026-06-12T12:00:00Z');
 
   beforeEach(() => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
     store = new SessionStore(':memory:');
     makeSession(store, 's1', 'c1');
     makeSession(store, 's2', 'c2');
   });
   afterEach(() => {
     store.db.close();
-    if (savedDedupEnabled === undefined) delete process.env.CLAUDE_MEM_DEDUP_ENABLED;
-    else process.env.CLAUDE_MEM_DEDUP_ENABLED = savedDedupEnabled;
+    if (savedDedupEnabled === undefined) delete process.env.AGENT_MEM_DEDUP_ENABLED;
+    else process.env.AGENT_MEM_DEDUP_ENABLED = savedDedupEnabled;
   });
 
   it('a Tier-0 merge from another session on a later day re-confirms the canonical row', () => {

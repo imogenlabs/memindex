@@ -18,7 +18,7 @@
 | 3625 | #3606 plan-18 | commented | OpenAI-compatible history compaction; conversation-window.ts gone from main so no bound exists. |
 | 3624 | #3606 plan-18 | commented | Confirm-only-on-storage; main still confirms prose and drops the batch. |
 | 3623 | #2785 plan-12 | commented | Net-new OpenCode Zen/Go provider; carries plan-23 files + regenerated bundles it should shed. |
-| 3621 | #3611 plan-23 | commented | OpenCode installer never writes an mcp["claude-mem"] block. |
+| 3621 | #3611 plan-23 | commented | OpenCode installer never writes an mcp["agent-mem"] block. |
 | 3620 | #3606 plan-18 | commented | finish_reason: length unread; truncated observation reported as model failure. |
 | 3619 | #3606 plan-18 | commented | Assistant reply double-pushed (live at OpenAICompatibleProvider.ts:234 + ResponseProcessor.ts:311). |
 | 3617 | #2785 plan-12 | commented | The plan-master/skill docs PR itself; only clean-mergeable PR in the batch. |
@@ -28,8 +28,8 @@
 | 3581 | #2785 plan-12 | commented | Net-new OrcaRouter provider; only open OrcaRouter PR. |
 | 3571 | #3610 plan-22 | commented | Pinned chroma-mcp, mutation deadlines, watermarks — plan-22's fix list in one branch. |
 | 3564 | #3605 plan-17 | commented | Windows bash->node->bun console flash; same 4 files as #3403, better base. |
-| 3562 | #2785 plan-12 | commented | New CLAUDE_MEM_SKIP_BASH_PATTERNS filtering knob. |
-| 3558 | #3603 plan-15 | commented | Worker exits 0 without binding 37777, no signal at all. |
+| 3562 | #2785 plan-12 | commented | New AGENT_MEM_SKIP_BASH_PATTERNS filtering knob. |
+| 3558 | #3603 plan-15 | commented | Worker exits 0 without binding 38777, no signal at all. |
 | 3556 | #3611 plan-23 | commented | New OMP hooks adapter; third hand-rolled copy of the same conventions. |
 
 ## Next-PR candidates

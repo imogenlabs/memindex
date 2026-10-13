@@ -1,6 +1,6 @@
 // R5-3: a transcript turn whose session has no known working directory is
 // skipped, never keyed to the worker's own directory (process.cwd(), which is
-// ~/.claude-mem). Hosts that report the directory once, on the session's first
+// ~/.agent-mem). Hosts that report the directory once, on the session's first
 // line (DeepSeek Harness), keep it across a watcher restart through the watch
 // state, and the summarize request carries it for the worker's exclusion check.
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
@@ -110,7 +110,7 @@ describe('transcript turns need a known working directory (R5-3)', () => {
     capturedSessionIds.length = 0;
     ingested.length = 0;
     captureOrder.length = 0;
-    tmpRoot = join(tmpdir(), `claude-mem-session-cwd-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    tmpRoot = join(tmpdir(), `agent-mem-session-cwd-${Date.now()}-${Math.random().toString(16).slice(2)}`);
     mkdirSync(tmpRoot, { recursive: true });
     loggerSpies = [
       spyOn(logger, 'info').mockImplementation(() => {}),
@@ -264,7 +264,7 @@ describe('transcript turns need a known working directory (R5-3)', () => {
         return format === 'jsonl' ? Buffer.from(text) : zstdCompressSync(Buffer.from(text));
       };
       const turn = (callId: string, legacy: boolean) => [
-        { type: 'user/message', data: { source: { kind: 'plugin:claude-mem' }, content: [{ type: 'text', text: 'Injected memory' }] } },
+        { type: 'user/message', data: { source: { kind: 'plugin:agent-mem' }, content: [{ type: 'text', text: 'Injected memory' }] } },
         { type: 'user/message', data: { source: { kind: 'runtime-context' }, content: [{ type: 'text', text: 'Host policy' }] } },
         { type: 'user/message', data: { source: { kind: 'skill-catalog' }, content: [{ type: 'text', text: 'Available skills' }] } },
         { type: 'user/message', data: { content: [{ type: 'text', text: 'Read the file' }, { type: 'text', text: 'and report it' }] } },

@@ -1,14 +1,16 @@
 # Agent Mem
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-13)
+> ## ▶ START HERE — CURRENT STATE (2026-10-13, after AMEM-3)
 >
 > We took over claude-mem (upstream thedotmack/claude-mem) because upstream releases kept breaking our sessions.
 > This repo is that code, run by us as **Agent Mem**. Jira project **AMEM**, board 558, epic **AMEM-1**.
-> **Imported:** claude-mem v13.37.0 (AMEM-2). **Renamed so far:** the README only (AMEM-3, at QA). The code, plugin,
-> data folder and settings still say claude-mem. **Next:** AMEM-4 copies memories over and switches Claude Code and Codex
-> to our build; AMEM-5 stops git calls blocking the worker.
+> **Imported:** claude-mem v13.37.0 (AMEM-2). **Renamed:** the code, plugin, marketplace, data folder (`~/.agent-mem`) and
+> ports (worker 38777, server 38877) now say Agent Mem (AMEM-3). Settings and environment variables are `AGENT_MEM_*`;
+> the old `CLAUDE_MEM_*` names still work as a fallback (`src/shared/env-compat.ts`). **Next:** AMEM-4 copies memories over
+> and switches Claude Code and Codex to our build; AMEM-5 stops git calls blocking the worker.
 > **The claude-mem you are running right now is upstream's**, installed at `~/.claude/plugins/marketplaces/thedotmack/`,
-> data in `~/.claude-mem/`. Until AMEM-4 lands, this repo is not what your session runs.
+> data in `~/.claude-mem/`, worker on port 37777. This build installs beside it (`agent-mem` plugin, `~/.agent-mem`, port 38777)
+> and cannot collide with it. Until AMEM-4 lands, this repo is not what your session runs.
 > GitHub `smashingtags/agent-mem` (private), mirrored to Forgejo `michael/agent-mem` every 8 hours.
 
 ## Do not break the memory you are running on

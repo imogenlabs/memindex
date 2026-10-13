@@ -3,20 +3,20 @@
 // Phase 7 — Local API key bootstrap for the server runtime.
 //
 // When the operator selects `runtime: "server"` during install (or via
-// the `claude-mem server keys rotate` command), we provision a local hook
+// the `agent-mem server keys rotate` command), we provision a local hook
 // API key against the local Postgres so hooks can authenticate to /v1/*.
 //
 // Bootstrapping flow:
-//   1. Connect to Postgres (CLAUDE_MEM_SERVER_DATABASE_URL).
+//   1. Connect to Postgres (AGENT_MEM_SERVER_DATABASE_URL).
 //   2. Find or create a "local-hook" team and project so the api_key has
 //      proper tenant scope.
 //   3. Generate a `cmem_<random>` key, hash with SHA-256, insert into
 //      `api_keys` with the scopes the /v1 routes actually require:
 //      memories:read and memories:write.
-//   4. Persist the plaintext key to ~/.claude-mem/settings.json under
-//      `CLAUDE_MEM_SERVER_API_KEY` (the new canonical key after the
+//   4. Persist the plaintext key to ~/.agent-mem/settings.json under
+//      `AGENT_MEM_SERVER_API_KEY` (the new canonical key after the
 //      server-beta → server rename). Reads in `runtime-selector.ts`
-//      dual-accept the legacy `CLAUDE_MEM_SERVER_BETA_*` keys, but writes
+//      dual-accept the legacy `AGENT_MEM_SERVER_BETA_*` keys, but writes
 //      from this bootstrapper use the new canonical names going forward.
 //      Then chmod that file to 0600 so only the owner can read it.
 //
@@ -165,13 +165,13 @@ export function persistServerSettings(
   values: { apiKey: string; projectId: string; serverBaseUrl?: string; previousApiKeyId?: string | null },
 ): boolean {
   const updates: Record<string, unknown> = {
-    CLAUDE_MEM_SERVER_API_KEY: values.apiKey,
-    CLAUDE_MEM_SERVER_PROJECT_ID: values.projectId,
+    AGENT_MEM_SERVER_API_KEY: values.apiKey,
+    AGENT_MEM_SERVER_PROJECT_ID: values.projectId,
   };
-  if (values.serverBaseUrl) updates.CLAUDE_MEM_SERVER_URL = values.serverBaseUrl;
-  if (values.previousApiKeyId) updates.CLAUDE_MEM_SERVER_PREVIOUS_API_KEY_ID = values.previousApiKeyId;
+  if (values.serverBaseUrl) updates.AGENT_MEM_SERVER_URL = values.serverBaseUrl;
+  if (values.previousApiKeyId) updates.AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID = values.previousApiKeyId;
   const result = updateSettingsDocument(settingsPath, updates, {}, target => {
-    if (!values.previousApiKeyId) delete target.CLAUDE_MEM_SERVER_PREVIOUS_API_KEY_ID;
+    if (!values.previousApiKeyId) delete target.AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID;
   });
   if (result.status === 'refused') {
     logger.warn('HOOK', 'Could not persist server settings; leaving existing credentials unchanged.', { settingsPath }, result.error instanceof Error ? result.error : undefined);
@@ -191,7 +191,7 @@ export interface ServerKeyRotationState {
 
 /**
  * What `server keys rotate` finds in settings.json. Only an explicit
- * CLAUDE_MEM_SERVER_PREVIOUS_API_KEY_ID means an earlier rotation saved its new
+ * AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID means an earlier rotation saved its new
  * key but could not revoke the old one; that run finishes the revocation and
  * mints nothing. The current key's own id is never a pending revocation: an
  * ordinary rotation revokes it only after its replacement is saved.
@@ -200,10 +200,10 @@ export function readServerKeyRotationState(flat: Record<string, unknown> | null 
   const nonEmpty = (value: unknown): string | null =>
     typeof value === 'string' && value.length > 0 ? value : null;
   return {
-    pendingRevocationKeyId: nonEmpty(flat?.CLAUDE_MEM_SERVER_PREVIOUS_API_KEY_ID),
-    // The canonical key first, then the pre-rename CLAUDE_MEM_SERVER_BETA_* name.
-    currentApiKey: nonEmpty(flat?.CLAUDE_MEM_SERVER_API_KEY ?? flat?.CLAUDE_MEM_SERVER_BETA_API_KEY),
-    currentProjectId: nonEmpty(flat?.CLAUDE_MEM_SERVER_PROJECT_ID ?? flat?.CLAUDE_MEM_SERVER_BETA_PROJECT_ID),
+    pendingRevocationKeyId: nonEmpty(flat?.AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID),
+    // The canonical key first, then the pre-rename AGENT_MEM_SERVER_BETA_* name.
+    currentApiKey: nonEmpty(flat?.AGENT_MEM_SERVER_API_KEY ?? flat?.AGENT_MEM_SERVER_BETA_API_KEY),
+    currentProjectId: nonEmpty(flat?.AGENT_MEM_SERVER_PROJECT_ID ?? flat?.AGENT_MEM_SERVER_BETA_PROJECT_ID),
   };
 }
 
@@ -249,7 +249,7 @@ function buildPoolFromEnv(): PostgresPool {
   const config = parsePostgresConfig({ requireDatabaseUrl: true });
   if (!config) {
     throw new Error(
-      'Cannot bootstrap server API key: CLAUDE_MEM_SERVER_DATABASE_URL is not set.',
+      'Cannot bootstrap server API key: AGENT_MEM_SERVER_DATABASE_URL is not set.',
     );
   }
   return createPostgresPool(config);

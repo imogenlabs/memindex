@@ -20,8 +20,8 @@ afterEach(() => {
 });
 
 function open(): { store: SessionStore; dbPath: string } {
-  tempRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-cwd-migration-'));
-  const dbPath = path.join(tempRoot, 'claude-mem.db');
+  tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-cwd-migration-'));
+  const dbPath = path.join(tempRoot, 'agent-mem.db');
   return { store: new SessionStore(dbPath), dbPath };
 }
 

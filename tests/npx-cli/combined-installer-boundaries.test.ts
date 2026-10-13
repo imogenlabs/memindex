@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os';
 // Import-time TTY/settings constants and module mocks require a fresh process.
 // The ordinary full-suite test spawns this same file once; the child retains
 // every fixture case without leaking its mocks into sibling suites.
-if (process.env.CLAUDE_MEM_INSTALLER_FIXTURE_CHILD !== import.meta.path) {
+if (process.env.AGENT_MEM_INSTALLER_FIXTURE_CHILD !== import.meta.path) {
   describe('isolated installer fixture', () => {
     it('passes every case in a fresh Bun process', () => {
       const child = Bun.spawnSync({
         cmd: [process.execPath, 'test', '--timeout', '10000', import.meta.path],
         cwd: join(import.meta.dir, '..', '..'),
-        env: { ...process.env, CLAUDE_MEM_INSTALLER_FIXTURE_CHILD: import.meta.path },
+        env: { ...process.env, AGENT_MEM_INSTALLER_FIXTURE_CHILD: import.meta.path },
         stdout: 'pipe', stderr: 'pipe', timeout: 45_000,
       });
       if (child.stdout) process.stdout.write(child.stdout);
@@ -40,7 +40,7 @@ if (originalOsDefault) {
 }
 mock.module('os', () => scopedOs);
 mock.module('node:os', () => scopedOs);
-const keys = ['CLAUDE_MEM_DATA_DIR', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'DSH_HOME', 'PATH', 'CLAUDE_MEM_SERVER_DATABASE_URL'];
+const keys = ['AGENT_MEM_DATA_DIR', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'DSH_HOME', 'PATH', 'AGENT_MEM_SERVER_DATABASE_URL'];
 const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
 const priorTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
 Object.defineProperty(process.stdin, 'isTTY', { configurable: true, value: true });
@@ -50,12 +50,12 @@ const dshDir = join(fixture, 'dsh');
 const bin = join(fixture, 'bin');
 mkdirSync(data, { recursive: true });
 mkdirSync(bin, { recursive: true });
-process.env.CLAUDE_MEM_DATA_DIR = data;
+process.env.AGENT_MEM_DATA_DIR = data;
 process.env.CLAUDE_CONFIG_DIR = join(fixture, 'claude');
 process.env.PI_CODING_AGENT_DIR = piDir;
 process.env.DSH_HOME = dshDir;
 process.env.PATH = bin + (process.platform === 'win32' ? ';' : ':') + (process.platform === 'win32' ? previous.PATH : '/usr/bin:/bin');
-process.env.CLAUDE_MEM_SERVER_DATABASE_URL = 'postgresql://owned-test.invalid/never-contacted';
+process.env.AGENT_MEM_SERVER_DATABASE_URL = 'postgresql://owned-test.invalid/never-contacted';
 
 // Bun's child_process default environment retains the startup PATH. Delegate
 // real command detection with this fixture's current environment instead.
@@ -145,14 +145,14 @@ beforeEach(() => {
     theme: 'keep-peer',
     env: {
       ...SettingsDefaultsManager.getAllDefaults(),
-      CLAUDE_MEM_PROVIDER: 'openrouter',
-      CLAUDE_MEM_OPENROUTER_API_KEY: 'owned-personal-provider-key',
-      CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://provider.example.invalid/api',
-      CLAUDE_MEM_RUNTIME: 'worker',
-      CLAUDE_MEM_SERVER_URL: 'http://127.0.0.1:37878',
-      CLAUDE_MEM_SERVER_API_KEY: 'keep-server-key',
-      CLAUDE_MEM_SERVER_PROJECT_ID: 'keep-server-project',
-      CLAUDE_MEM_WORKER_AUTOSTART: 'false',
+      AGENT_MEM_PROVIDER: 'openrouter',
+      AGENT_MEM_OPENROUTER_API_KEY: 'owned-personal-provider-key',
+      AGENT_MEM_OPENROUTER_BASE_URL: 'https://provider.example.invalid/api',
+      AGENT_MEM_RUNTIME: 'worker',
+      AGENT_MEM_SERVER_URL: 'http://127.0.0.1:38878',
+      AGENT_MEM_SERVER_API_KEY: 'keep-server-key',
+      AGENT_MEM_SERVER_PROJECT_ID: 'keep-server-project',
+      AGENT_MEM_WORKER_AUTOSTART: 'false',
     },
   }, null, 2) + '\n');
   writeFileSync(settingsPath, original, { mode: 0o600 });
@@ -209,19 +209,19 @@ describe('combined public installer runtime boundary', () => {
     await expect(runInstallCommand({ provider: 'claude', dshProfile: 'review' })).rejects.toThrow('OWNED_TASK_BOUNDARY');
     const saved = JSON.parse(readFileSync(settingsPath, 'utf8'));
     expect(saved.theme).toBe('keep-peer');
-    expect(saved.env.CLAUDE_MEM_RUNTIME).toBe('worker');
-    expect(saved.env.CLAUDE_MEM_PROVIDER).toBe('openrouter');
-    expect(saved.env.CLAUDE_MEM_OPENROUTER_API_KEY).toBe('owned-personal-provider-key');
-    expect(saved.env.CLAUDE_MEM_SERVER_API_KEY).toBe('keep-server-key');
+    expect(saved.env.AGENT_MEM_RUNTIME).toBe('worker');
+    expect(saved.env.AGENT_MEM_PROVIDER).toBe('openrouter');
+    expect(saved.env.AGENT_MEM_OPENROUTER_API_KEY).toBe('owned-personal-provider-key');
+    expect(saved.env.AGENT_MEM_SERVER_API_KEY).toBe('keep-server-key');
     expect(bootstrapCalls).toBe(0); expect(httpCalls).toBe(0); expect(taskBatches).toBe(1);
   });
   it('retains server setup for a supported host', async () => {
-    await expect(runInstallCommand({ ide: 'opencode', runtime: 'server-beta', provider: 'claude', serverUrl: 'http://127.0.0.1:37879' }))
+    await expect(runInstallCommand({ ide: 'opencode', runtime: 'server-beta', provider: 'claude', serverUrl: 'http://127.0.0.1:38879' }))
       .rejects.toThrow('OWNED_TASK_BOUNDARY');
     const saved = JSON.parse(readFileSync(settingsPath, 'utf8'));
-    expect(saved.env.CLAUDE_MEM_RUNTIME).toBe('server');
-    expect(saved.env.CLAUDE_MEM_SERVER_URL).toBe('http://127.0.0.1:37879');
-    expect(saved.env.CLAUDE_MEM_PROVIDER).toBe('openrouter');
+    expect(saved.env.AGENT_MEM_RUNTIME).toBe('server');
+    expect(saved.env.AGENT_MEM_SERVER_URL).toBe('http://127.0.0.1:38879');
+    expect(saved.env.AGENT_MEM_PROVIDER).toBe('openrouter');
     expect(bootstrapCalls).toBe(1); expect(httpCalls).toBe(0);
   });
 });

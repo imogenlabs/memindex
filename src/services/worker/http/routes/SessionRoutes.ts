@@ -118,7 +118,7 @@ export class SessionRoutes extends BaseRouteHandler {
     if (this.claudeSelfHealTriggered) return true;
 
     if (!canAttemptClaudeCliSelfHeal()) {
-      logger.warn('SESSION', 'Claude CLI present but unspawnable; self-heal restart budget exhausted — leaving in setup_required (restart claude-mem manually / verify the CLI)', {
+      logger.warn('SESSION', 'Claude CLI present but unspawnable; self-heal restart budget exhausted — leaving in setup_required (restart agent-mem manually / verify the CLI)', {
         sessionId: sessionDbId,
         source,
         attemptsInWindow: claudeCliSelfHealAttemptsInWindow(),
@@ -634,7 +634,7 @@ export class SessionRoutes extends BaseRouteHandler {
     tool_use_id: z.string().optional(),
     toolUseId: z.string().optional(),
     // Receipt join keys (frozen 2026-09-06). Pure pass-through onto tool_uses;
-    // Claude-Mem never derives them and stores no cost field of its own.
+    // Agent Mem never derives them and stores no cost field of its own.
     or_generation_id: z.string().optional(),
     orGenerationId: z.string().optional(),
     or_session_id: z.string().optional(),
@@ -776,7 +776,7 @@ export class SessionRoutes extends BaseRouteHandler {
     // hooks do, before they call): skip before any session row exists.
     if (checkoutContext) {
       const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-      if (isProjectExcluded(checkoutCwd, settings.CLAUDE_MEM_EXCLUDED_PROJECTS)) {
+      if (isProjectExcluded(checkoutCwd, settings.AGENT_MEM_EXCLUDED_PROJECTS)) {
         res.json({ skipped: true, reason: 'project_excluded' });
         return;
       }
@@ -1026,7 +1026,7 @@ export class SessionRoutes extends BaseRouteHandler {
 
   private async applyTierRouting(session: NonNullable<ReturnType<typeof this.sessionManager.getSession>>): Promise<void> {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    if (settings.CLAUDE_MEM_TIER_ROUTING_ENABLED === 'false') {
+    if (settings.AGENT_MEM_TIER_ROUTING_ENABLED === 'false') {
       session.modelOverride = undefined;
       return;
     }
@@ -1046,7 +1046,7 @@ export class SessionRoutes extends BaseRouteHandler {
     );
 
     if (hasSummarize) {
-      const summaryModel = settings.CLAUDE_MEM_TIER_SUMMARY_MODEL;
+      const summaryModel = settings.AGENT_MEM_TIER_SUMMARY_MODEL;
       if (summaryModel) {
         session.modelOverride = summaryModel;
         logger.debug('SESSION', `Tier routing: summary model`, {
@@ -1054,7 +1054,7 @@ export class SessionRoutes extends BaseRouteHandler {
         });
       }
     } else if (allSimple) {
-      const simpleModel = settings.CLAUDE_MEM_TIER_SIMPLE_MODEL;
+      const simpleModel = settings.AGENT_MEM_TIER_SIMPLE_MODEL;
       if (simpleModel) {
         session.modelOverride = simpleModel;
         logger.debug('SESSION', `Tier routing: simple model`, {
@@ -1067,10 +1067,10 @@ export class SessionRoutes extends BaseRouteHandler {
   }
 
   /**
-   * On a quota-fallback run, run Claude on CLAUDE_MEM_QUOTA_FALLBACK_MODEL.
+   * On a quota-fallback run, run Claude on AGENT_MEM_QUOTA_FALLBACK_MODEL.
    * Applied after tier routing so it wins for this run only; a deliberate
    * Claude-primary run, or an empty setting, keeps whatever tier routing and
-   * CLAUDE_MEM_MODEL chose. Only ClaudeProvider reads modelOverride, which is
+   * AGENT_MEM_MODEL chose. Only ClaudeProvider reads modelOverride, which is
    * why the setting does nothing for any other fallback.
    */
   private applyQuotaFallbackModel(
@@ -1079,7 +1079,7 @@ export class SessionRoutes extends BaseRouteHandler {
     fallbackFrom: SelectableProvider | null,
   ): void {
     if (fallbackFrom === null || provider !== 'claude') return;
-    const model = (SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).CLAUDE_MEM_QUOTA_FALLBACK_MODEL ?? '').trim();
+    const model = (SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).AGENT_MEM_QUOTA_FALLBACK_MODEL ?? '').trim();
     if (!model) return;
     session.modelOverride = model;
     logger.info('SESSION', 'Quota fallback run uses the configured fallback model', {

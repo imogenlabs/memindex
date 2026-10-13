@@ -15,18 +15,18 @@ describe('ChromaSyncState atomic persistence', () => {
   let previousDataDir: string | undefined;
 
   beforeEach(() => {
-    previousDataDir = process.env.CLAUDE_MEM_DATA_DIR;
-    dataDir = mkdtempSync(join(tmpdir(), 'claude-mem-state-atomic-'));
-    process.env.CLAUDE_MEM_DATA_DIR = dataDir;
+    previousDataDir = process.env.AGENT_MEM_DATA_DIR;
+    dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-state-atomic-'));
+    process.env.AGENT_MEM_DATA_DIR = dataDir;
     ChromaSyncState.resetCacheForTests();
   });
 
   afterEach(() => {
     ChromaSyncState.resetCacheForTests();
     if (previousDataDir === undefined) {
-      delete process.env.CLAUDE_MEM_DATA_DIR;
+      delete process.env.AGENT_MEM_DATA_DIR;
     } else {
-      process.env.CLAUDE_MEM_DATA_DIR = previousDataDir;
+      process.env.AGENT_MEM_DATA_DIR = previousDataDir;
     }
   });
 

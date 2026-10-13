@@ -115,7 +115,7 @@ describe('configureKimiMcp', () => {
     expect(configureKimiMcp()).toBe(0);
   });
 
-  test('uninstall removes only the mcp-search entry claude-mem wrote', () => {
+  test('uninstall removes only the mcp-search entry agent-mem wrote', () => {
     const home = makeScratchHome();
     writeFileSync(path.join(home, 'mcp.json'), JSON.stringify({ mcpServers: { context7: { url: 'https://mcp.context7.com/mcp' } } }, null, 2));
     expect(configureKimiMcp()).toBe(0);

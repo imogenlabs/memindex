@@ -15,7 +15,7 @@ const kind = process.argv[2];
 const cleanup: Array<() => void | Promise<unknown>> = [];
 let port = 0;
 try {
- const cwd = join(process.env.CLAUDE_MEM_DATA_DIR!, 'owned-project'); mkdirSync(join(cwd,'src'),{recursive:true});
+ const cwd = join(process.env.AGENT_MEM_DATA_DIR!, 'owned-project'); mkdirSync(join(cwd,'src'),{recursive:true});
  const oldRelative = 'src/owned.ts'; const newRelative = kind === 'patch-move' ? 'src/moved.ts' : oldRelative;
  const filePath = join(cwd,oldRelative); writeFileSync(filePath,'old\n');
  if (kind === 'patch-move') renameSync(filePath,join(cwd,newRelative));
@@ -25,8 +25,8 @@ try {
    : kind === 'edit' ? { filePath,oldString:'old',newString:'new' } : kind === 'write' ? { filePath,content:'new\n' } : { filePath,offset:1,limit:3 };
  const originalArgs = JSON.stringify(args);
  const settings = spyOn(SettingsDefaultsManager,'loadFromFile').mockImplementation(()=>({...SettingsDefaultsManager.getAllDefaults(),
-  CLAUDE_MEM_WORKER_PORT:String(port),CLAUDE_MEM_GEMINI_API_KEY:'owned-key',CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED:'false',
-  CLAUDE_MEM_OBSERVE_BARE_PROMPTS:'false',CLAUDE_MEM_FOLDER_CLAUDEMD_ENABLED:'false'})); cleanup.push(()=>settings.mockRestore());
+  AGENT_MEM_WORKER_PORT:String(port),AGENT_MEM_GEMINI_API_KEY:'owned-key',AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED:'false',
+  AGENT_MEM_OBSERVE_BARE_PROMPTS:'false',AGENT_MEM_FOLDER_CLAUDEMD_ENABLED:'false'})); cleanup.push(()=>settings.mockRestore());
  const mode = ModeManager.getInstance() as any; const priorMode=mode.activeMode,priorId=mode.activeModeId;
  cleanup.push(()=>{mode.activeMode=priorMode;mode.activeModeId=priorId});mode.loadMode('code');
  const store = new SessionStore(':memory:');cleanup.push(()=>store.close());
@@ -42,8 +42,8 @@ try {
   }
   return Response.json({candidates:[{content:{parts:[{text:'<observation><type>discovery</type><title>Owned OpenCode tool</title></observation>'}]}}],usageMetadata:{promptTokenCount:100,candidatesTokenCount:20,totalTokenCount:120}});
  }});port=server.port;cleanup.push(()=>server.stop(true));
- writeFileSync(join(process.env.CLAUDE_MEM_DATA_DIR!, 'settings.json'), JSON.stringify({
-  ...SettingsDefaultsManager.getAllDefaults(), CLAUDE_MEM_WORKER_PORT: String(port),
+ writeFileSync(join(process.env.AGENT_MEM_DATA_DIR!, 'settings.json'), JSON.stringify({
+  ...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_WORKER_PORT: String(port),
  }));
  const pluginPath = process.argv[3] ?? new URL('../../../src/integrations/opencode-plugin/index.js', import.meta.url).href;
  const {default:definition}=await import(pluginPath);

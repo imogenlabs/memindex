@@ -1,7 +1,7 @@
 /**
  * The `mem-search` runtime skill: guidance for the model on the three-layer
  * memory search workflow (search → filter → fetch) over the `mem_*` tools.
- * @module dsh-claude-mem/skill
+ * @module dsh-agent-mem/skill
  */
 
 

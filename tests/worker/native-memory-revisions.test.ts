@@ -14,9 +14,9 @@ it('preserves changed native notes with title dedup enabled and still skips exac
       cwd: join(import.meta.dir, '../..'),
       env: {
         ...process.env,
-        CLAUDE_MEM_DATA_DIR: dataDir,
+        AGENT_MEM_DATA_DIR: dataDir,
         CLAUDE_CONFIG_DIR: join(dataDir, 'claude'),
-        CLAUDE_MEM_DEDUP_ENABLED: 'true',
+        AGENT_MEM_DEDUP_ENABLED: 'true',
       },
       stdout: 'pipe', stderr: 'pipe',
     });

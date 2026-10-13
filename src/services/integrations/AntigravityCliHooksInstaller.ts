@@ -95,9 +95,9 @@ const ANTIGRAVITY_MCP_CONFIG_PATHS = [
 // instead, which a live install test (Phase C) proved wrong: it writes into
 // whatever directory the installer happens to run from rather than the
 // user's actual global rules directory.
-const RULES_CONTEXT_PATH = path.join(homedir(), '.agents', 'rules', 'claude-mem-context.md');
+const RULES_CONTEXT_PATH = path.join(homedir(), '.agents', 'rules', 'agent-mem-context.md');
 
-const HOOK_NAME = 'claude-mem';
+const HOOK_NAME = 'agent-mem';
 // agy hook timeouts are in SECONDS ("Execution timeout in seconds. Defaults to
 // 30"). The pre-#4196 installer wrote 10000 here as if it were milliseconds,
 // which agy read as ~2.7 hours instead of 10 seconds. The limit itself lives in
@@ -109,7 +109,7 @@ const HOOK_TIMEOUT_SECONDS = ANTIGRAVITY_HOOK_TIMEOUT_MS / 1000;
 const ANTIGRAVITY_GROUPED_EVENTS = new Set<string>(['PreToolUse', 'PostToolUse']);
 
 // The 5 hook events `agy` 1.2.1 actually fires (issue #4057), mapped to
-// claude-mem's internal handlers:
+// agent-mem's internal handlers:
 //   - PreInvocation  → context     (inject memory before the agent runs; the
 //                                    adapter emits `injectSteps` on this path)
 //   - PreToolUse     → observation (records tool intent; adapter emits
@@ -196,8 +196,8 @@ function createHookHandler(
   };
 }
 
-// Build the canonical agy hooks.json fragment for claude-mem. Top-level key is
-// the hook NAME (`claude-mem`); each event uses the shape agy expects — grouped
+// Build the canonical agy hooks.json fragment for agent-mem. Top-level key is
+// the hook NAME (`agent-mem`); each event uses the shape agy expects — grouped
 // (matcher + hooks) for PreToolUse/PostToolUse, flat handler arrays for
 // PreInvocation/PostInvocation/Stop. Exported for the schema contract tests
 // (issue #4196).
@@ -271,8 +271,8 @@ function writeAntigravityHooksConfig(hooksConfig: AntigravityHooksConfig): void 
   writeFileSync(GEMINI_HOOKS_CONFIG_PATH, JSON.stringify(hooksConfig, null, 2) + '\n');
 }
 
-// Merge claude-mem's named hook into an existing hooks.json, preserving other
-// named hooks the user or other tools registered. For the `claude-mem` hook the
+// Merge agent-mem's named hook into an existing hooks.json, preserving other
+// named hooks the user or other tools registered. For the `agent-mem` hook the
 // event dimensions we own are replaced (idempotent re-installs), while any
 // other event keys on that named hook are left intact.
 function mergeNamedHook(
@@ -292,7 +292,7 @@ function mergeNamedHook(
 }
 
 // Remove entries written by the pre-#4196 event-keyed layout (top-level keys are
-// event names, handlers carry `name: 'claude-mem'`). Returns the number of
+// event names, handlers carry `name: 'agent-mem'`). Returns the number of
 // handlers removed. The new layout never has arrays at the top level, so an
 // Array value is unambiguously legacy.
 export function stripLegacyEventHooks(config: AntigravityHooksConfig): number {
@@ -327,7 +327,7 @@ export function mergeHooksIntoConfig(
 ): AntigravityHooksConfig {
   const config: AntigravityHooksConfig = { ...existingConfig };
 
-  // Migrate any legacy event-keyed claude-mem entries first so the old and new
+  // Migrate any legacy event-keyed agent-mem entries first so the old and new
   // layouts never coexist after an upgrade. stripLegacyEventHooks replaces the
   // affected top-level keys, so the caller's object is left untouched.
   stripLegacyEventHooks(config);
@@ -340,8 +340,8 @@ export function mergeHooksIntoConfig(
 }
 
 function setupGeminiMdContextSection(): void {
-  const contextTag = '<claude-mem-context>';
-  const contextEndTag = '</claude-mem-context>';
+  const contextTag = '<agent-mem-context>';
+  const contextEndTag = '</agent-mem-context>';
   const placeholder = `${contextTag}
 # Memory Context from Past Sessions
 
@@ -381,7 +381,7 @@ function registerAntigravityMcp(): void {
   const mcpServerPath = getMcpServerAbsolutePath();
   if (!mcpServerPath) {
     console.error('Could not find MCP server script');
-    console.error('   Expected at: ~/.claude/plugins/marketplaces/thedotmack/plugin/scripts/mcp-server.cjs');
+    console.error('   Expected at: ~/.claude/plugins/marketplaces/agent-mem/plugin/scripts/mcp-server.cjs');
     throw new Error('MCP server script not found');
   }
 
@@ -398,12 +398,12 @@ function setupRulesContextFile(): void {
 }
 
 export async function installAntigravityCliHooks(): Promise<number> {
-  console.log('\nInstalling Claude-Mem Antigravity CLI hooks + MCP...\n');
+  console.log('\nInstalling Agent Mem Antigravity CLI hooks + MCP...\n');
 
   const workerServicePath = findWorkerServicePath();
   if (!workerServicePath) {
     console.error('Could not find worker-service.cjs');
-    console.error('   Expected at: ~/.claude/plugins/marketplaces/thedotmack/plugin/scripts/worker-service.cjs');
+    console.error('   Expected at: ~/.claude/plugins/marketplaces/agent-mem/plugin/scripts/worker-service.cjs');
     return 1;
   }
 
@@ -430,7 +430,7 @@ MCP config installed to:
 Using unified CLI: bun worker-service.cjs hook antigravity-cli <event>
 
 Next steps:
-  1. Start claude-mem worker: claude-mem start
+  1. Start agent-mem worker: agent-mem start
   2. Restart Antigravity CLI (agy) to load the hooks
   3. Memory will be captured automatically during sessions
 
@@ -472,15 +472,15 @@ function readMcpConfigTolerantly(mcpConfigPath: string): Record<string, any> {
   return readJsonSafe<Record<string, any>>(mcpConfigPath, {});
 }
 
-function removeClaudeMemFromMcpConfig(mcpConfigPath: string): boolean {
+function removeAgentMemFromMcpConfig(mcpConfigPath: string): boolean {
   if (!existsSync(mcpConfigPath)) return false;
 
   const config = readMcpConfigTolerantly(mcpConfigPath);
-  if (!config.mcpServers || !('claude-mem' in config.mcpServers)) {
+  if (!config.mcpServers || !('agent-mem' in config.mcpServers)) {
     return false;
   }
 
-  delete config.mcpServers['claude-mem'];
+  delete config.mcpServers['agent-mem'];
   writeFileSync(mcpConfigPath, JSON.stringify(config, null, 2) + '\n');
   return true;
 }
@@ -489,7 +489,7 @@ function removeContextTagBlock(filePath: string): boolean {
   if (!existsSync(filePath)) return false;
 
   let content = readFileSync(filePath, 'utf-8');
-  const contextRegex = /\n?<claude-mem-context>[\s\S]*?<\/claude-mem-context>\n?/;
+  const contextRegex = /\n?<agent-mem-context>[\s\S]*?<\/agent-mem-context>\n?/;
   if (!contextRegex.test(content)) return false;
 
   content = content.replace(contextRegex, '');
@@ -498,7 +498,7 @@ function removeContextTagBlock(filePath: string): boolean {
 }
 
 export function uninstallAntigravityCliHooks(): number {
-  console.log('\nUninstalling Claude-Mem Antigravity CLI hooks + MCP...\n');
+  console.log('\nUninstalling Agent Mem Antigravity CLI hooks + MCP...\n');
 
   try {
     removeAntigravityHooksFromHooksConfig();
@@ -510,9 +510,9 @@ export function uninstallAntigravityCliHooks(): number {
     }
 
     for (const mcpConfigPath of ANTIGRAVITY_MCP_CONFIG_PATHS) {
-      const removed = removeClaudeMemFromMcpConfig(mcpConfigPath);
+      const removed = removeAgentMemFromMcpConfig(mcpConfigPath);
       if (removed) {
-        console.log(`  Removed claude-mem entry from ${mcpConfigPath}`);
+        console.log(`  Removed agent-mem entry from ${mcpConfigPath}`);
       }
     }
 
@@ -545,10 +545,10 @@ function removeAntigravityHooksFromHooksConfig(): void {
     return;
   }
 
-  const { config: cleanedConfig, removed: removedCount } = removeClaudeMemHooks(config);
+  const { config: cleanedConfig, removed: removedCount } = removeAgentMemHooks(config);
 
   writeAntigravityHooksConfig(cleanedConfig);
-  console.log(`  Removed ${removedCount} claude-mem hook(s) from ${GEMINI_HOOKS_CONFIG_PATH}`);
+  console.log(`  Removed ${removedCount} agent-mem hook(s) from ${GEMINI_HOOKS_CONFIG_PATH}`);
 
   if (removeContextTagBlock(GEMINI_MD_PATH)) {
     console.log(`  Removed context section from ${GEMINI_MD_PATH}`);
@@ -584,7 +584,7 @@ function removeAntigravityHooksFromSettings(): void {
   }
 
   writeAntigravitySettings(settings);
-  console.log(`  Removed ${removedCount} claude-mem hook(s) from ${GEMINI_SETTINGS_PATH}`);
+  console.log(`  Removed ${removedCount} agent-mem hook(s) from ${GEMINI_SETTINGS_PATH}`);
 
   if (removeContextTagBlock(GEMINI_MD_PATH)) {
     console.log(`  Removed context section from ${GEMINI_MD_PATH}`);
@@ -613,10 +613,10 @@ function countNamedHookHandlers(namedHook: AntigravityNamedHook): number {
   return count;
 }
 
-// Remove every claude-mem trace from hooks.json — the named `claude-mem` hook
+// Remove every agent-mem trace from hooks.json — the named `agent-mem` hook
 // plus any legacy event-keyed entries — while preserving other hooks/handlers.
 // Exported for tests (issue #4196).
-export function removeClaudeMemHooks(
+export function removeAgentMemHooks(
   config: AntigravityHooksConfig,
 ): { config: AntigravityHooksConfig; removed: number } {
   const result: AntigravityHooksConfig = { ...config };
@@ -633,10 +633,10 @@ export function removeClaudeMemHooks(
   return { config: result, removed };
 }
 
-// What `status` reports for a hooks.json: the events the named `claude-mem`
-// hook covers, and how many claude-mem handlers a pre-#4196 install left under
+// What `status` reports for a hooks.json: the events the named `agent-mem`
+// hook covers, and how many agent-mem handlers a pre-#4196 install left under
 // top-level event keys. Other tools' entries there are not counted, because
-// re-running install only migrates claude-mem's. Exported for tests (#4196).
+// re-running install only migrates agent-mem's. Exported for tests (#4196).
 export function describeAntigravityHooks(
   config: AntigravityHooksConfig,
 ): { installedEvents: string[]; legacyHandlerCount: number } {
@@ -657,12 +657,12 @@ export function describeAntigravityHooks(
 }
 
 export function checkAntigravityCliHooksStatus(): number {
-  console.log('\nClaude-Mem Antigravity CLI Status\n');
+  console.log('\nAgent Mem Antigravity CLI Status\n');
 
   if (!existsSync(GEMINI_HOOKS_CONFIG_PATH)) {
     console.log('Antigravity CLI hooks.json: Not found');
     console.log(`  Expected at: ${GEMINI_HOOKS_CONFIG_PATH}\n`);
-    console.log('No hooks installed. Run: claude-mem install --ide antigravity\n');
+    console.log('No hooks installed. Run: agent-mem install --ide antigravity\n');
     return 0;
   }
 
@@ -680,7 +680,7 @@ export function checkAntigravityCliHooksStatus(): number {
 
   if (installedEvents.length === 0) {
     console.log('Hooks: Not installed');
-    console.log('Run: claude-mem install --ide antigravity\n');
+    console.log('Run: agent-mem install --ide antigravity\n');
   } else {
     console.log(`Hooks config: ${GEMINI_HOOKS_CONFIG_PATH}`);
     console.log(`Mode: Unified CLI (bun worker-service.cjs hook antigravity-cli)`);
@@ -691,19 +691,19 @@ export function checkAntigravityCliHooksStatus(): number {
     }
   }
 
-  // A pre-#4196 install leaves claude-mem under top-level event keys, which agy
+  // A pre-#4196 install leaves agent-mem under top-level event keys, which agy
   // ignores. Point at the migration whenever any are left, including next to a
   // current install.
   if (legacyHandlerCount > 0) {
-    console.log(`Legacy hooks: ${legacyHandlerCount} pre-#4196 event-keyed claude-mem hook(s) found. Re-run install to migrate them.\n`);
+    console.log(`Legacy hooks: ${legacyHandlerCount} pre-#4196 event-keyed agent-mem hook(s) found. Re-run install to migrate them.\n`);
   }
 
   if (existsSync(GEMINI_MD_PATH)) {
     const mdContent = readFileSync(GEMINI_MD_PATH, 'utf-8');
-    if (mdContent.includes('<claude-mem-context>')) {
+    if (mdContent.includes('<agent-mem-context>')) {
       console.log(`Context (GEMINI.md): Active (${GEMINI_MD_PATH})`);
     } else {
-      console.log('Context (GEMINI.md): exists but missing claude-mem section');
+      console.log('Context (GEMINI.md): exists but missing agent-mem section');
     }
   } else {
     console.log('Context (GEMINI.md): No GEMINI.md found');
@@ -716,8 +716,8 @@ export function checkAntigravityCliHooksStatus(): number {
       continue;
     }
     const config = readMcpConfigTolerantly(mcpConfigPath);
-    const hasEntry = Boolean(config.mcpServers?.['claude-mem']);
-    console.log(`MCP config (${mcpConfigPath}): ${hasEntry ? 'claude-mem registered' : 'found, but no claude-mem entry'}`);
+    const hasEntry = Boolean(config.mcpServers?.['agent-mem']);
+    console.log(`MCP config (${mcpConfigPath}): ${hasEntry ? 'agent-mem registered' : 'found, but no agent-mem entry'}`);
   }
 
   console.log('');
@@ -737,19 +737,19 @@ export async function handleAntigravityCliCommand(subcommand: string, _args: str
 
     default:
       console.log(`
-Claude-Mem Antigravity CLI Integration
+Agent Mem Antigravity CLI Integration
 
-Usage: claude-mem antigravity-cli <command>
+Usage: agent-mem antigravity-cli <command>
 
 Commands:
   install             Install hooks into ~/.gemini/config/hooks.json + MCP config
-  uninstall           Remove claude-mem hooks/MCP entries (preserves other config)
+  uninstall           Remove agent-mem hooks/MCP entries (preserves other config)
   status              Check installation status
 
 Examples:
-  claude-mem antigravity-cli install     # Install hooks + MCP
-  claude-mem antigravity-cli status      # Check if installed
-  claude-mem antigravity-cli uninstall   # Remove hooks + MCP
+  agent-mem antigravity-cli install     # Install hooks + MCP
+  agent-mem antigravity-cli status      # Check if installed
+  agent-mem antigravity-cli uninstall   # Remove hooks + MCP
 
 For more info: https://docs.claude-mem.ai/antigravity-cli/setup
       `);

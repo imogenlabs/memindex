@@ -46,7 +46,7 @@ import {
   type ProcessIdentity,
 } from './helpers/process-tree.js';
 
-const RUN_GATE = process.env.CLAUDE_MEM_TEST_CHROMA === '1';
+const RUN_GATE = process.env.AGENT_MEM_TEST_CHROMA === '1';
 
 /**
  * This gate drives the PRODUCTION recycle, which kills whatever owns the real
@@ -56,10 +56,10 @@ const RUN_GATE = process.env.CLAUDE_MEM_TEST_CHROMA === '1';
  * the environment — refuse to run otherwise rather than trusting the caller.
  */
 function assertIsolatedDataDir(): void {
-  const dataDir = process.env.CLAUDE_MEM_DATA_DIR;
+  const dataDir = process.env.AGENT_MEM_DATA_DIR;
   if (!dataDir) {
     throw new Error(
-      'CLAUDE_MEM_DATA_DIR must be set before starting this process — refusing to run the recycle gate against the default data dir'
+      'AGENT_MEM_DATA_DIR must be set before starting this process — refusing to run the recycle gate against the default data dir'
     );
   }
   fs.mkdirSync(dataDir, { recursive: true });
@@ -87,7 +87,7 @@ function bunExecutable(): string {
 
 async function startFixture(): Promise<FixtureHandle> {
   const child = spawn(bunExecutable(), ['run', FIXTURE], {
-    // Inherit CLAUDE_MEM_DATA_DIR from the harness. DATA_DIR is resolved at
+    // Inherit AGENT_MEM_DATA_DIR from the harness. DATA_DIR is resolved at
     // module-import time, so it MUST arrive through the environment — setting
     // it after import would silently point at the real home dir.
     env: { ...process.env },

@@ -100,10 +100,10 @@ describe('error taxonomy', () => {
       phase: 'dependency-install',
     });
     expect(cat.id).toBe('tree-sitter-cli-cache-provisioning-failed');
-    const remediation = cat.remediation({ platform: 'win32', dataDir: 'C:\\temp\\claude-mem' });
-    expect(remediation).toContain('npx claude-mem repair');
-    expect(remediation).toContain('C:\\temp\\claude-mem/last-install-error.json');
-    expect(remediation).toContain('CLAUDE_MEM_INSTALL_TIMEOUT_MS');
+    const remediation = cat.remediation({ platform: 'win32', dataDir: 'C:\\temp\\agent-mem' });
+    expect(remediation).toContain('npx agent-mem repair');
+    expect(remediation).toContain('C:\\temp\\agent-mem/last-install-error.json');
+    expect(remediation).toContain('AGENT_MEM_INSTALL_TIMEOUT_MS');
   });
 
   it('defaults unknown errors to ABORT (fail-loud)', () => {
@@ -128,13 +128,13 @@ describe('installerError decision logic', () => {
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'cm-installer-'));
-    prevDataDir = process.env.CLAUDE_MEM_DATA_DIR;
-    process.env.CLAUDE_MEM_DATA_DIR = home;
+    prevDataDir = process.env.AGENT_MEM_DATA_DIR;
+    process.env.AGENT_MEM_DATA_DIR = home;
   });
 
   afterEach(() => {
-    if (prevDataDir === undefined) delete process.env.CLAUDE_MEM_DATA_DIR;
-    else process.env.CLAUDE_MEM_DATA_DIR = prevDataDir;
+    if (prevDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
+    else process.env.AGENT_MEM_DATA_DIR = prevDataDir;
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -244,7 +244,7 @@ describe('npm install EALLOWSCRIPTS', () => {
   });
 
   it.skipIf(process.platform === 'win32')('never hands an inherited allow-scripts value to the npm it spawns', async () => {
-    const binDir = mkdtempSync(join(tmpdir(), 'claude-mem-fake-npm-'));
+    const binDir = mkdtempSync(join(tmpdir(), 'agent-mem-fake-npm-'));
     const saved = {
       PATH: process.env.PATH,
       lower: process.env.npm_config_allow_scripts,
@@ -358,18 +358,18 @@ describe('cross-IDE failure matrix (11 IDEs x 4 scenarios)', () => {
 
   let prevMatrixDataDir: string | undefined;
   beforeEach(() => {
-    prevMatrixDataDir = process.env.CLAUDE_MEM_DATA_DIR;
-    process.env.CLAUDE_MEM_DATA_DIR = mkdtempSync(join(tmpdir(), 'cm-matrix-'));
+    prevMatrixDataDir = process.env.AGENT_MEM_DATA_DIR;
+    process.env.AGENT_MEM_DATA_DIR = mkdtempSync(join(tmpdir(), 'cm-matrix-'));
   });
   afterEach(() => {
-    const dir = process.env.CLAUDE_MEM_DATA_DIR;
+    const dir = process.env.AGENT_MEM_DATA_DIR;
     if (dir) rmSync(dir, { recursive: true, force: true });
     // Restore (not delete): the preload tripwire (tests/preload.ts) pins a
     // per-run default temp dir, and unconditionally deleting the env var
-    // would expose later test files to the real ~/.claude-mem fallback in
+    // would expose later test files to the real ~/.agent-mem fallback in
     // call-time resolvers.
-    if (prevMatrixDataDir === undefined) delete process.env.CLAUDE_MEM_DATA_DIR;
-    else process.env.CLAUDE_MEM_DATA_DIR = prevMatrixDataDir;
+    if (prevMatrixDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
+    else process.env.AGENT_MEM_DATA_DIR = prevMatrixDataDir;
   });
 
   it('produces 48 cells (12 IDEs x 4 scenarios)', () => {

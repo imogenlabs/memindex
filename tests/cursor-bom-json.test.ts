@@ -12,11 +12,11 @@ function withFile(run: (file: string) => void) {
 test('adding Cursor MCP preserves existing BOM-prefixed configuration', () => withFile(file => {
   const existing = { mcpServers: { other: { command: 'node', args: ['other.cjs'] } }, custom: true };
   writeFileSync(file, '\uFEFF' + JSON.stringify(existing));
-  configureCursorMcp(file, '/claude-mem.cjs');
+  configureCursorMcp(file, '/agent-mem.cjs');
   const result = JSON.parse(readFileSync(file, 'utf8'));
   expect(result.mcpServers.other).toEqual(existing.mcpServers.other);
   expect(result.custom).toBe(true);
-  expect(result.mcpServers['claude-mem'].args).toEqual(['/claude-mem.cjs']);
+  expect(result.mcpServers['agent-mem'].args).toEqual(['/agent-mem.cjs']);
 }));
 
 test('registering a workspace preserves BOM-prefixed existing registrations', () => withFile(file => {

@@ -175,7 +175,7 @@ describe("OpenCode V2 plugin definition", () => {
     // Schema.Struct({ id: Schema.String, setup: ... }) — id must be a string.
     expect(typeof definition).toBe("object");
     expect(typeof definition.id).toBe("string");
-    expect(definition.id).toBe("claude-mem");
+    expect(definition.id).toBe("agent-mem");
     expect(typeof definition.setup).toBe("function");
     // V1 (1.3.4+) reads this instead; V2 ignores it.
     expect(typeof definition.server).toBe("function");
@@ -196,7 +196,7 @@ describe("OpenCode V2 hook registration", () => {
   });
 
   it("covers every capture path the V1 adapter binds", async () => {
-    // Each V1 hook must have a V2 counterpart. A missing one means claude-mem
+    // Each V1 hook must have a V2 counterpart. A missing one means agent-mem
     // silently stops capturing that kind of activity under V2.
     const { ctx, hooks } = createV2Context();
     await setupV2(ctx);
@@ -229,7 +229,7 @@ describe("OpenCode V2 hook registration", () => {
 
     expect(tools.length).toBe(1);
     const tool = tools[0];
-    expect(tool.name).toBe("claude_mem_search");
+    expect(tool.name).toBe("agent_mem_search");
     expect(typeof tool.description).toBe("string");
     // JSON Schema object with a required `query`, matching the V1 zod arg.
     const input = tool.input as { type: string; properties: Record<string, unknown>; required: string[] };
@@ -736,7 +736,7 @@ describe("OpenCode V2 callbacks drive the worker", () => {
 
     expect(event.system).toEqual([
       { type: "text", text: "base prompt" },
-      { type: "text", text: "<claude-mem-context>\n# memory context\n</claude-mem-context>" },
+      { type: "text", text: "<agent-mem-context>\n# memory context\n</agent-mem-context>" },
     ]);
     const [inject] = worker.to("/api/context/inject");
     expect(inject.url.searchParams.get("cwd")).toBe("/work/project");
@@ -750,11 +750,11 @@ describe("OpenCode V2 callbacks drive the worker", () => {
     await host.call("session.context", event);
     await host.call("session.context", event);
 
-    expect(event.system.filter((part) => part.text?.startsWith("<claude-mem-context>"))).toHaveLength(1);
+    expect(event.system.filter((part) => part.text?.startsWith("<agent-mem-context>"))).toHaveLength(1);
     expect(event.system[0]).toEqual({ type: "text", text: "base prompt" });
   });
 
-  it("answers claude_mem_search through the worker's search endpoint", async () => {
+  it("answers agent_mem_search through the worker's search endpoint", async () => {
     worker.restore();
     worker = recordWorkerRequests((url) =>
       url.pathname === "/api/search/observations"

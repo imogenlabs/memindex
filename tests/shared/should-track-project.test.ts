@@ -11,7 +11,7 @@ const realHookSettingsSnapshot = { ...realHookSettings };
 
 // Mock loadFromFileOnce to avoid real file I/O and settings-dependent results
 mock.module('../../src/shared/hook-settings.js', () => ({
-  loadFromFileOnce: () => ({ CLAUDE_MEM_EXCLUDED_PROJECTS: '' }),
+  loadFromFileOnce: () => ({ AGENT_MEM_EXCLUDED_PROJECTS: '' }),
 }));
 
 afterAll(() => {
@@ -23,8 +23,8 @@ const { shouldTrackProject } = await import('../../src/shared/should-track-proje
 
 const PLUGINS_DIR_NAME = 'plugins';
 const PLUGIN_CACHE_DIR_NAME = 'cache';
-const CLAUDE_MEM_PLUGIN_OWNER = 'thedotmack';
-const CLAUDE_MEM_PLUGIN_NAME = 'claude-mem';
+const AGENT_MEM_PLUGIN_OWNER = 'agent-mem';
+const AGENT_MEM_PLUGIN_NAME = 'agent-mem';
 const PLUGIN_VERSION_DIR_NAME = '13.12.4';
 const PLUGIN_RUNTIME_DIR_NAME = 'plugin';
 const PLUGIN_SCRIPTS_DIR_NAME = 'scripts';
@@ -33,15 +33,15 @@ describe('shouldTrackProject — path normalization', () => {
   let savedInternal: string | undefined;
 
   beforeEach(() => {
-    savedInternal = process.env.CLAUDE_MEM_INTERNAL;
-    delete process.env.CLAUDE_MEM_INTERNAL;
+    savedInternal = process.env.AGENT_MEM_INTERNAL;
+    delete process.env.AGENT_MEM_INTERNAL;
   });
 
   afterEach(() => {
     if (savedInternal !== undefined) {
-      process.env.CLAUDE_MEM_INTERNAL = savedInternal;
+      process.env.AGENT_MEM_INTERNAL = savedInternal;
     } else {
-      delete process.env.CLAUDE_MEM_INTERNAL;
+      delete process.env.AGENT_MEM_INTERNAL;
     }
   });
 
@@ -65,8 +65,8 @@ describe('shouldTrackProject — path normalization', () => {
       CLAUDE_CONFIG_DIR,
       PLUGINS_DIR_NAME,
       PLUGIN_CACHE_DIR_NAME,
-      CLAUDE_MEM_PLUGIN_OWNER,
-      CLAUDE_MEM_PLUGIN_NAME,
+      AGENT_MEM_PLUGIN_OWNER,
+      AGENT_MEM_PLUGIN_NAME,
       PLUGIN_VERSION_DIR_NAME,
     );
 
@@ -86,8 +86,8 @@ describe('shouldTrackProject — path normalization', () => {
     expect(shouldTrackProject(unrelated)).toBe(true);
   });
 
-  it('returns false when CLAUDE_MEM_INTERNAL is set', () => {
-    process.env.CLAUDE_MEM_INTERNAL = '1';
+  it('returns false when AGENT_MEM_INTERNAL is set', () => {
+    process.env.AGENT_MEM_INTERNAL = '1';
     expect(shouldTrackProject('/any/path')).toBe(false);
   });
 });

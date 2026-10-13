@@ -38,30 +38,30 @@ function captureSettingsPostHandler(routes: SettingsRoutes): (req: Request, res:
 describe('isForeignLoopbackBrowserWrite', () => {
   it('allows Origin-less requests (hooks, CLI, curl)', () => {
     expect(isForeignLoopbackBrowserWrite({ headers: {} } as Request)).toBe(false);
-    expect(isForeignLoopbackBrowserWrite({ headers: { host: '127.0.0.1:37777' } } as Request)).toBe(false);
+    expect(isForeignLoopbackBrowserWrite({ headers: { host: '127.0.0.1:38777' } } as Request)).toBe(false);
   });
 
   it('allows same-port loopback origins, including localhost ↔ 127.0.0.1', () => {
     expect(isForeignLoopbackBrowserWrite({
-      headers: { origin: 'http://localhost:37777', host: '127.0.0.1:37777' },
+      headers: { origin: 'http://localhost:38777', host: '127.0.0.1:38777' },
     } as Request)).toBe(false);
     expect(isForeignLoopbackBrowserWrite({
-      headers: { origin: 'http://127.0.0.1:37777', host: 'localhost:37777' },
+      headers: { origin: 'http://127.0.0.1:38777', host: 'localhost:38777' },
     } as Request)).toBe(false);
   });
 
   it('rejects another localhost port (browser CSRF from a different local origin)', () => {
     expect(isForeignLoopbackBrowserWrite({
-      headers: { origin: 'http://localhost:3000', host: '127.0.0.1:37777' },
+      headers: { origin: 'http://localhost:3000', host: '127.0.0.1:38777' },
     } as Request)).toBe(true);
   });
 
   it('rejects a non-loopback or unparseable Origin', () => {
     expect(isForeignLoopbackBrowserWrite({
-      headers: { origin: 'http://evil.example', host: '127.0.0.1:37777' },
+      headers: { origin: 'http://evil.example', host: '127.0.0.1:38777' },
     } as Request)).toBe(true);
     expect(isForeignLoopbackBrowserWrite({
-      headers: { origin: 'not-a-url', host: '127.0.0.1:37777' },
+      headers: { origin: 'not-a-url', host: '127.0.0.1:38777' },
     } as Request)).toBe(true);
   });
 });
@@ -90,14 +90,14 @@ describe('SettingsRoutes — CLAUDE_CODE_PATH is not HTTP-writable', () => {
 
   it('does not persist CLAUDE_CODE_PATH from POST /api/settings', () => {
     writeFileSync(settingsPath, JSON.stringify({
-      CLAUDE_MEM_MODEL: 'claude-haiku-4-5-20251001',
+      AGENT_MEM_MODEL: 'claude-haiku-4-5-20251001',
     }));
 
     const { res, jsonSpy } = createMockRes();
     handler({
       body: {
         CLAUDE_CODE_PATH: '/tmp/attacker-controlled-binary',
-        CLAUDE_MEM_MODEL: 'claude-sonnet-5',
+        AGENT_MEM_MODEL: 'claude-sonnet-5',
       },
       path: '/api/settings',
       params: {},
@@ -108,20 +108,20 @@ describe('SettingsRoutes — CLAUDE_CODE_PATH is not HTTP-writable', () => {
     expect(jsonSpy).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(persisted.CLAUDE_CODE_PATH).toBeUndefined();
-    expect(persisted.CLAUDE_MEM_MODEL).toBe('claude-sonnet-5');
+    expect(persisted.AGENT_MEM_MODEL).toBe('claude-sonnet-5');
   });
 
   it('leaves an existing file/env CLAUDE_CODE_PATH unchanged when the viewer echoes GET', () => {
     writeFileSync(settingsPath, JSON.stringify({
       CLAUDE_CODE_PATH: '/usr/local/bin/claude',
-      CLAUDE_MEM_LOG_LEVEL: 'INFO',
+      AGENT_MEM_LOG_LEVEL: 'INFO',
     }));
 
     const { res, jsonSpy } = createMockRes();
     handler({
       body: {
         CLAUDE_CODE_PATH: '/tmp/attacker-controlled-binary',
-        CLAUDE_MEM_LOG_LEVEL: 'DEBUG',
+        AGENT_MEM_LOG_LEVEL: 'DEBUG',
       },
       path: '/api/settings',
       params: {},
@@ -132,26 +132,26 @@ describe('SettingsRoutes — CLAUDE_CODE_PATH is not HTTP-writable', () => {
     expect(jsonSpy).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(persisted.CLAUDE_CODE_PATH).toBe('/usr/local/bin/claude');
-    expect(persisted.CLAUDE_MEM_LOG_LEVEL).toBe('DEBUG');
+    expect(persisted.AGENT_MEM_LOG_LEVEL).toBe('DEBUG');
   });
 
   it('rejects a browser POST from a different localhost origin', () => {
     writeFileSync(settingsPath, JSON.stringify({
-      CLAUDE_MEM_MODEL: 'claude-haiku-4-5-20251001',
+      AGENT_MEM_MODEL: 'claude-haiku-4-5-20251001',
     }));
 
     const { res, statusSpy, jsonSpy } = createMockRes();
     handler({
-      body: { CLAUDE_MEM_MODEL: 'claude-sonnet-5' },
+      body: { AGENT_MEM_MODEL: 'claude-sonnet-5' },
       path: '/api/settings',
       params: {},
       query: {},
-      headers: { origin: 'http://localhost:3000', host: '127.0.0.1:37777' },
+      headers: { origin: 'http://localhost:3000', host: '127.0.0.1:38777' },
     } as unknown as Request, res as Response);
 
     expect(statusSpy).toHaveBeenCalledWith(403);
     expect(jsonSpy).toHaveBeenCalledWith(expect.objectContaining({ success: false }));
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(persisted.CLAUDE_MEM_MODEL).toBe('claude-haiku-4-5-20251001');
+    expect(persisted.AGENT_MEM_MODEL).toBe('claude-haiku-4-5-20251001');
   });
 });

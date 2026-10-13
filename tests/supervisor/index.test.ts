@@ -6,7 +6,7 @@ import { validateWorkerPidFile, type ValidateWorkerPidStatus } from '../../src/s
 import { captureProcessStartToken } from '../../src/supervisor/process-registry.js';
 
 function makeTempDir(): string {
-  const dir = path.join(tmpdir(), `claude-mem-index-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const dir = path.join(tmpdir(), `agent-mem-index-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -48,7 +48,7 @@ describe('validateWorkerPidFile', () => {
     const pidFilePath = path.join(tempDir, 'worker.pid');
     writeFileSync(pidFilePath, JSON.stringify({
       pid: 2147483647,
-      port: 37777,
+      port: 38777,
       startedAt: new Date().toISOString()
     }));
 
@@ -65,7 +65,7 @@ describe('validateWorkerPidFile', () => {
     // which the test runner's command line does not.
     writeFileSync(pidFilePath, JSON.stringify({
       pid: process.pid,
-      port: 37777,
+      port: 38777,
       startedAt: new Date().toISOString(),
       startToken: captureProcessStartToken(process.pid) ?? undefined
     }));
@@ -81,7 +81,7 @@ describe('validateWorkerPidFile', () => {
     const pidFilePath = path.join(tempDir, 'worker.pid');
     writeFileSync(pidFilePath, JSON.stringify({
       pid: process.pid,
-      port: 37777,
+      port: 38777,
       startedAt: new Date().toISOString(),
       startToken: 'token-from-a-different-incarnation'
     }));
