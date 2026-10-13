@@ -2138,8 +2138,9 @@ export async function completeCmemTrialPairing(
 }
 
 /**
- * Final step of the install flow: tell the user telemetry is on by default
- * (opt-out) and let them decide. Asked ONCE — a telemetry.json with a recorded
+ * Final step of the install flow: offer telemetry, off unless they say yes
+ * (AMEM-24). Skipped entirely when no AGENT_MEM_TELEMETRY_KEY is set, because
+ * Agent Mem ships no analytics key and nothing could be sent. Asked ONCE — a telemetry.json with a recorded
  * enabled decision means the user already chose, and we never re-nag. An
  * installId-only config (written by the worker's ID bootstrap) does NOT count
  * as a decision. Respects DO_NOT_TRACK (skip entirely: they already answered),
@@ -2148,6 +2149,7 @@ export async function completeCmemTrialPairing(
 async function promptTelemetryOptIn(): Promise<void> {
   if (!isInteractive) return;
   if (process.env.CI) return;
+  if (!process.env.AGENT_MEM_TELEMETRY_KEY) return;
   const dnt = process.env.DO_NOT_TRACK;
   if (dnt !== undefined && dnt !== '' && dnt !== '0' && dnt !== 'false') return;
   const existing = loadTelemetryConfig();
@@ -2158,8 +2160,8 @@ async function promptTelemetryOptIn(): Promise<void> {
     + 'Details: https://docs.claude-mem.ai/telemetry · Change anytime: agent-mem telemetry disable',
   ));
   const consent = await p.confirm({
-    message: 'Share anonymized usage data with CMEM? It is on by default and helps us make the product better.',
-    initialValue: true,
+    message: 'Share anonymized usage data? It is off unless you say yes.',
+    initialValue: false,
   });
   if (p.isCancel(consent)) return;
 

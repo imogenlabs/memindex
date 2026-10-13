@@ -12,6 +12,7 @@ import { __resetTelemetryForTests } from '../../src/services/telemetry/telemetry
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
   'AGENT_MEM_TELEMETRY',
+  'AGENT_MEM_TELEMETRY_KEY',
   'AGENT_MEM_TELEMETRY_DEBUG',
   'DO_NOT_TRACK',
 ];
@@ -31,6 +32,7 @@ describe('skill_invoked telemetry', () => {
   beforeEach(() => {
     for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
     process.env.AGENT_MEM_TELEMETRY = '1';
+    process.env.AGENT_MEM_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key since AMEM-24
     delete process.env.AGENT_MEM_TELEMETRY_DEBUG;
     delete process.env.DO_NOT_TRACK;
 
@@ -171,6 +173,7 @@ describe('skill_invoked from session-init slash prompts', () => {
   beforeEach(async () => {
     for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
     process.env.AGENT_MEM_TELEMETRY = '1';
+    process.env.AGENT_MEM_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key since AMEM-24
     delete process.env.AGENT_MEM_TELEMETRY_DEBUG;
     delete process.env.DO_NOT_TRACK;
 

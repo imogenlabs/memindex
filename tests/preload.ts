@@ -30,10 +30,10 @@ if (!process.env.AGENT_MEM_DATA_DIR) {
  *     process, so a per-file mock.module registers too late once any earlier
  *     test file has touched those modules — the cached telemetry module keeps
  *     the real PostHog binding.
- *  2. Telemetry consent is default-on and the publishable key ships in the
- *     code, so without this mock a full-suite run constructs a REAL PostHog
- *     client and can flush fabricated test events into production analytics
- *     (flushAt: 20 / flushInterval: 10s vs a ~25s suite).
+ *  2. Telemetry tests turn consent on with a fake key, so without this mock a
+ *     full-suite run would construct a REAL PostHog client and try to flush
+ *     fabricated test events (flushAt: 20 / flushInterval: 10s vs a ~25s
+ *     suite). Since AMEM-24 telemetry is off by default and no key ships.
  *
  * Tests assert against these recorded calls — see
  * tests/telemetry/telemetry-client.test.ts.
