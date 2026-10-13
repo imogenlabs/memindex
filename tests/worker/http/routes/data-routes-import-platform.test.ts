@@ -67,7 +67,7 @@ describe('DataRoutes import platform scoping', () => {
         sessions: [
           {
             content_session_id: contentSessionId,
-            memory_session_id: 'agent-memory',
+            memory_session_id: 'claude-memory',
             project: 'claude-project',
             platform_source: 'claude',
             user_prompt: 'claude prompt',

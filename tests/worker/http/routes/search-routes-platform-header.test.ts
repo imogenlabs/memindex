@@ -152,8 +152,8 @@ describe('SearchRoutes platform-source headers', () => {
 
     try {
       const claudeSessionDbId = store.createSDKSession('recent-claude-content', project, 'CLAUDE_RECENT_PROMPT', undefined, 'claude');
-      store.ensureMemorySessionIdRegistered(claudeSessionDbId, 'recent-agent-memory');
-      store.storeObservation('recent-agent-memory', project, {
+      store.ensureMemorySessionIdRegistered(claudeSessionDbId, 'recent-claude-memory');
+      store.storeObservation('recent-claude-memory', project, {
         type: 'discovery',
         title: 'CLAUDE_RECENT_OBS',
         subtitle: null,

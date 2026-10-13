@@ -59,7 +59,7 @@ for (const registered of [true, false]) it('exports prompt parents through HTTP 
     });
     if(child.exitCode !== 0) throw new Error(new TextDecoder().decode(child.stderr));
     const actual = JSON.parse(new TextDecoder().decode(child.stdout).trim().split('\n').at(-1)!);
-    expect(actual).toEqual({ parentCount:2,parents:registered?['agent-memory','cursor-memory']:[null,null],promptCount:2,rows:[
+    expect(actual).toEqual({ parentCount:2,parents:registered?['claude-memory','cursor-memory']:[null,null],promptCount:2,rows:[
       {prompt_text:'claude needle',project:'export-project',platform_source:'claude'},
       {prompt_text:'cursor needle',project:'export-project',platform_source:'cursor'},
     ] });

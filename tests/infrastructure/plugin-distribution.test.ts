@@ -283,7 +283,7 @@ describe('Plugin Distribution - Codex Marketplace', () => {
 describe('Plugin Distribution - Cursor Marketplace', () => {
   it('ships independent Cursor and Grok Bot marketplace entries', () => {
     const marketplace = readJson('.cursor-plugin/marketplace.json');
-    expect(marketplace.owner.name).toBe('Alex Newman');
+    expect(marketplace.owner.name).toBe('Michael Ashley');
     expect(marketplace.plugins.map((plugin: any) => plugin.name)).toEqual([
       'agent-mem-cursor',
       'agent-mem-grok-bot',

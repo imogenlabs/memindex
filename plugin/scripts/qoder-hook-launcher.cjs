@@ -7,7 +7,7 @@ const path = require('path');
 const event = process.argv[2];
 const allowed = new Set(['context', 'session-init', 'file-context', 'observation', 'summarize']);
 if (!allowed.has(event)) {
-  process.stderr.write('claude-mem: unknown Qoder hook event\n');
+  process.stderr.write('agent-mem: unknown Qoder hook event\n');
   process.exit(1);
 }
 
@@ -16,7 +16,7 @@ const pluginRoot = path.dirname(scripts);
 const childEnv = {
   ...process.env,
   CLAUDE_PLUGIN_ROOT: pluginRoot,
-  CLAUDE_MEM_CODEX_HOOK: '1',
+  AGENT_MEM_CODEX_HOOK: '1',
 };
 
 function dependencyClosureComplete(root) {
@@ -52,7 +52,7 @@ function dependencyClosureComplete(root) {
 }
 
 function emitNoop(reason) {
-  process.stderr.write(`claude-mem: ${reason}; continuing without memory\n`);
+  process.stderr.write(`agent-mem: ${reason}; continuing without memory\n`);
   const output = { continue: true, suppressOutput: true };
   if (event === 'context') {
     output.hookSpecificOutput = {
@@ -73,7 +73,7 @@ if (event === 'context') {
     {
       stdio: ['ignore', 'ignore', 'inherit'],
       windowsHide: true,
-      env: { ...childEnv, CLAUDE_MEM_CODEX_HOOK: '0' },
+      env: { ...childEnv, AGENT_MEM_CODEX_HOOK: '0' },
     },
   );
   if (setup.error || (setup.status != null && setup.status !== 0)) {

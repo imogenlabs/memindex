@@ -240,7 +240,7 @@ describe('isSameProcessName (Chroma writer lock, #4239)', () => {
   it('matches a Linux comm name truncated to 15 characters', () => {
     // `ps -o comm=` on Linux never reports more than 15 characters, so a live
     // writer with a longer executable name must still match its lock.
-    expect(isSameProcessName('agent-mem-work', 'agent-mem-worker', 'linux')).toBe(true);
+    expect(isSameProcessName('agent-mem-worke', 'agent-mem-worker', 'linux')).toBe(true);
     expect(isSameProcessName('python3', 'bun', 'linux')).toBe(false);
   });
 
