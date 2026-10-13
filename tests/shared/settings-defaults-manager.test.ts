@@ -576,8 +576,8 @@ describe('SettingsDefaultsManager', () => {
 
         const installer = readFileSync(new URL('../../openclaw/install.sh', import.meta.url), 'utf-8');
         const installerModels = [
-          // settings defaults and the openrouter provider override
-          ...installer.matchAll(/AGENT_MEM_OPENROUTER_MODEL(?::| =) '([^']+)'/g),
+          // settings defaults and the openrouter provider override (the installer still installs upstream's CLAUDE_MEM_* plugin)
+          ...installer.matchAll(/(?:AGENT|CLAUDE)_MEM_OPENROUTER_MODEL(?::| =) '([^']+)'/g),
           // completion summary
           ...installer.matchAll(/provider_display="OpenRouter \(([^)]+)\)"/g),
         ].map((match) => match[1]);
