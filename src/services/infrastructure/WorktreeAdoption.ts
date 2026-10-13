@@ -1,7 +1,7 @@
 
 import path from 'path';
 import { existsSync } from 'fs';
-import { spawnSync } from 'child_process';
+import { spawn } from 'child_process';
 import { logger } from '../../utils/logger.js';
 import { getPathModeProjectContext, getProjectContext } from '../../utils/project-name.js';
 import { ChromaSync, MergedIntoProjectTarget } from '../sync/ChromaSync.js';
@@ -63,43 +63,71 @@ class DryRunRollback extends Error {
   }
 }
 
-function gitRun(cwd: string, args: string[]): GitCommandResult {
+// Asynchronous on purpose: a synchronous git call froze the whole worker,
+// health checks included, for up to GIT_TIMEOUT_MS per call, and sessions
+// killed and restarted it in a loop (AMEM-5, upstream #4741).
+function gitRun(cwd: string, args: string[]): Promise<GitCommandResult> {
+  const command = `git -C ${cwd} ${args.join(' ')}`;
   const startTime = Date.now();
-  const r = spawnSync('git', ['-C', cwd, ...args], {
-    encoding: 'utf8',
-    timeout: GIT_TIMEOUT_MS,
-    windowsHide: true
+  return new Promise(resolve => {
+    let settled = false;
+    let timedOut = false;
+    let stdout = '';
+    let stderr = '';
+    const finish = (result: GitCommandResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const duration = Date.now() - startTime;
+      if (duration > 1000) {
+        logger.debug('GIT', `Slow git operation: ${command} took ${duration}ms`);
+      }
+      resolve(result);
+    };
+
+    const child = spawn('git', ['-C', cwd, ...args], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true
+    });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+    }, GIT_TIMEOUT_MS);
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
+    child.stdout?.on('data', chunk => { stdout += chunk; });
+    child.stderr?.on('data', chunk => { stderr += chunk; });
+
+    child.once('error', error => {
+      logger.warn('GIT', `Git operation failed: ${command}`, { error: error.message, timedOut: false });
+      finish({ status: null, stdout: '', error });
+    });
+    child.once('close', (status, signal) => {
+      if (timedOut) {
+        const error = Object.assign(new Error(`git timed out after ${GIT_TIMEOUT_MS}ms`), { name: 'ETIMEDOUT' });
+        logger.warn('GIT', `Git operation failed: ${command}`, { error: error.message, timedOut: true });
+        finish({ status: null, stdout: '', error });
+        return;
+      }
+      if (status !== 0) {
+        logger.debug('GIT', `Git returned non-zero exit code ${status ?? signal}: ${command}`, {
+          stderr: stderr.trim()
+        });
+        finish({ status, stdout: '', error: undefined });
+        return;
+      }
+      finish({ status, stdout: stdout.trim(), error: undefined });
+    });
   });
-  const duration = Date.now() - startTime;
-  
-  if (duration > 1000) {
-    logger.debug('GIT', `Slow git operation: git -C ${cwd} ${args.join(' ')} took ${duration}ms`);
-  }
-
-  if (r.error) {
-    logger.warn('GIT', `Git operation failed: git -C ${cwd} ${args.join(' ')}`, {
-      error: r.error.message,
-      timedOut: r.error.name === 'ETIMEDOUT' || (r.status === null && r.signal === 'SIGTERM')
-    });
-    return { status: r.status, stdout: '', error: r.error };
-  }
-
-  if (r.status !== 0) {
-    logger.debug('GIT', `Git returned non-zero exit code ${r.status}: git -C ${cwd} ${args.join(' ')}`, {
-      stderr: r.stderr?.toString().trim()
-    });
-    return { status: r.status, stdout: '', error: undefined };
-  }
-  return { status: r.status, stdout: (r.stdout ?? '').trim(), error: undefined };
 }
 
-function gitCapture(cwd: string, args: string[]): string | null {
-  const result = gitRun(cwd, args);
+async function gitCapture(cwd: string, args: string[]): Promise<string | null> {
+  const result = await gitRun(cwd, args);
   return result.status === 0 ? result.stdout : null;
 }
 
-function resolveMainRepoPath(cwd: string): string | null {
-  const commonDir = gitCapture(cwd, [
+async function resolveMainRepoPath(cwd: string): Promise<string | null> {
+  const commonDir = await gitCapture(cwd, [
     'rev-parse',
     '--path-format=absolute',
     '--git-common-dir'
@@ -124,8 +152,8 @@ function resolveMainRepoPath(cwd: string): string | null {
   return existsSync(mainRoot) ? mainRoot : null;
 }
 
-function listWorktrees(mainRepo: string): WorktreeEntry[] {
-  const raw = gitCapture(mainRepo, ['worktree', 'list', '--porcelain']);
+async function listWorktrees(mainRepo: string): Promise<WorktreeEntry[]> {
+  const raw = await gitCapture(mainRepo, ['worktree', 'list', '--porcelain']);
   if (!raw) return [];
 
   const entries: WorktreeEntry[] = [];
@@ -303,8 +331,8 @@ function wasWrittenUnderRepository(
  * like a deleted worktree to the orphan sweep. Existence-filtered, so a deleted
  * submodule is still adopted (#2842).
  */
-function listSubmodulePaths(mainRepo: string): string[] {
-  const raw = gitCapture(mainRepo, ['submodule', 'status', '--recursive']);
+async function listSubmodulePaths(mainRepo: string): Promise<string[]> {
+  const raw = await gitCapture(mainRepo, ['submodule', 'status', '--recursive']);
   if (!raw) return [];
 
   const paths: string[] = [];
@@ -319,18 +347,18 @@ function listSubmodulePaths(mainRepo: string): string[] {
   return paths;
 }
 
-function resolveCandidateOids(mainRepo: string): Set<string> {
+async function resolveCandidateOids(mainRepo: string): Promise<Set<string>> {
   const oids = new Set<string>();
   for (const ref of ['HEAD', 'origin/HEAD', 'origin/main', 'origin/master']) {
-    const result = gitRun(mainRepo, ['rev-parse', '--verify', `${ref}^{commit}`]);
+    const result = await gitRun(mainRepo, ['rev-parse', '--verify', `${ref}^{commit}`]);
     if (result.status === 0 && result.stdout) oids.add(result.stdout);
   }
   return oids;
 }
 
-export function hasProvenAncestry(mainRepo: string, worktreeHead: string, candidateOids: Set<string>): boolean {
+export async function hasProvenAncestry(mainRepo: string, worktreeHead: string, candidateOids: Set<string>): Promise<boolean> {
   for (const candidateOid of candidateOids) {
-    const result = gitRun(mainRepo, ['merge-base', '--is-ancestor', worktreeHead, candidateOid]);
+    const result = await gitRun(mainRepo, ['merge-base', '--is-ancestor', worktreeHead, candidateOid]);
     if (result.status === 0 && !result.error) return true;
     // Status 1 is a known negative. Spawn failures and other statuses remain
     // conservative by simply leaving this worktree unselected.
@@ -348,7 +376,7 @@ export async function adoptMergedWorktrees(opts: {
   const dryRun = opts.dryRun ?? false;
   const startCwd = opts.repoPath ?? process.cwd();
 
-  const mainRepo = resolveMainRepoPath(startCwd);
+  const mainRepo = await resolveMainRepoPath(startCwd);
   // Worktree and submodule composites (`<repo>/<worktree>`) are folder-based
   // keys, so the sweep works on the repository's folder-based key whatever
   // names the repository now: with a git-remote slug (#2827), rows a worktree
@@ -382,7 +410,7 @@ export async function adoptMergedWorktrees(opts: {
     return result;
   }
 
-  const allWorktrees = listWorktrees(mainRepo);
+  const allWorktrees = await listWorktrees(mainRepo);
   const childWorktrees = allWorktrees.filter(w => w.path !== mainRepo);
   result.scannedWorktrees = childWorktrees.length;
 
@@ -390,14 +418,19 @@ export async function adoptMergedWorktrees(opts: {
   if (opts.onlyBranch) {
     targets = childWorktrees.filter(w => w.branch === opts.onlyBranch);
   } else {
-    const candidateOids = resolveCandidateOids(mainRepo);
-    targets = childWorktrees.filter(w =>
-      w.head !== null &&
-      // A branch at the current parent tip is a valid existing worktree;
-      // detached exact-tip checkouts are fresh inspection worktrees.
-      (w.branch !== null || !candidateOids.has(w.head)) &&
-      hasProvenAncestry(mainRepo, w.head, candidateOids)
-    );
+    const candidateOids = await resolveCandidateOids(mainRepo);
+    targets = [];
+    for (const w of childWorktrees) {
+      if (
+        w.head !== null &&
+        // A branch at the current parent tip is a valid existing worktree;
+        // detached exact-tip checkouts are fresh inspection worktrees.
+        (w.branch !== null || !candidateOids.has(w.head)) &&
+        await hasProvenAncestry(mainRepo, w.head, candidateOids)
+      ) {
+        targets.push(w);
+      }
+    }
   }
 
   result.mergedBranches = targets
@@ -491,7 +524,7 @@ export async function adoptMergedWorktrees(opts: {
     // Every key a live checkout writes, folder-based and current (a slug can
     // sit under the folder key's prefix: `acme/acme`), plus the repository's
     // own current key: the sweep never adopts what a live checkout still writes.
-    const liveCheckouts = [...childWorktrees.map(w => w.path), ...listSubmodulePaths(mainRepo)];
+    const liveCheckouts = [...childWorktrees.map(w => w.path), ...(await listSubmodulePaths(mainRepo))];
     const liveWorktreeProjects = new Set([
       currentProject,
       ...liveCheckouts.flatMap(checkout => [
@@ -662,7 +695,7 @@ export async function adoptMergedWorktreesForAllKnownRepos(opts: {
   const uniqueParents = new Set<string>();
   for (const cwd of recordedCwds) {
     if (!existsSync(cwd)) continue;
-    const mainRepo = resolveMainRepoPath(cwd);
+    const mainRepo = await resolveMainRepoPath(cwd);
     if (mainRepo) uniqueParents.add(mainRepo);
   }
 
