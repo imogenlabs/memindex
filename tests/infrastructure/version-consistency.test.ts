@@ -44,15 +44,15 @@ describe('Version Consistency', () => {
     expect(marketplaceJson.plugins).toBeDefined();
     expect(marketplaceJson.plugins.length).toBeGreaterThan(0);
     
-    const claudeMemPlugin = marketplaceJson.plugins.find((p: any) => p.name === 'claude-mem');
-    expect(claudeMemPlugin).toBeDefined();
-    expect(claudeMemPlugin.version).toBe(rootVersion);
+    const agentMemPlugin = marketplaceJson.plugins.find((p: any) => p.name === 'agent-mem');
+    expect(agentMemPlugin).toBeDefined();
+    expect(agentMemPlugin.version).toBe(rootVersion);
   });
 
 
   for (const pluginPath of [
-    'claude-mem-cursor/.cursor-plugin/plugin.json',
-    'claude-mem-grok-bot/.cursor-plugin/plugin.json',
+    'agent-mem-cursor/.cursor-plugin/plugin.json',
+    'agent-mem-grok-bot/.cursor-plugin/plugin.json',
   ]) {
     it(`should have matching version in ${pluginPath}`, () => {
       const manifestPath = path.join(projectRoot, pluginPath);
@@ -69,8 +69,8 @@ describe('Version Consistency', () => {
 
     const marketplaceJson = JSON.parse(readFileSync(marketplaceJsonPath, 'utf-8'));
     expect(marketplaceJson.plugins.map((plugin: any) => plugin.name)).toEqual([
-      'claude-mem-cursor',
-      'claude-mem-grok-bot',
+      'agent-mem-cursor',
+      'agent-mem-grok-bot',
     ]);
   });
 

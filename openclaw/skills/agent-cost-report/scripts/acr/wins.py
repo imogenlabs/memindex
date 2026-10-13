@@ -305,7 +305,7 @@ def build(files, s_ms, e_ms, ship_obs, sessions_by_cs, rows_by_cs, ratio, days, 
     total = round(sum(w["usd"] for w in items if w["usd"] is not None), 2) if linked else None
     block = dict(items=out, cost_status="session_linked" if linked else "unmeasured", attribution_method=ATTRIBUTION if linked else None,
                  unattributed_usd=None, total_attributed_usd=total, praise_n=len(praise), dropped=dropped, gh_unconfirmed=gh_unconfirmed,
-                 sources=dict(transcripts="box transcripts (gh pr merge / npm publish / release / tag push)", ship_observations="claude-mem ship observations",
+                 sources=dict(transcripts="box transcripts (gh pr merge / npm publish / release / tag push)", ship_observations="agent-mem ship observations",
                               **{GH_SOURCE: dict(label="GitHub merged PRs (read-only gh pr list)", repos={r: v for r, v in gh_status.items()},
                                                  status=("ok" if gh_status and all(v["status"] == "ok" for v in gh_status.values()) else "unavailable" if gh_status else "off"),
                                                  found=sum(v["found"] or 0 for v in gh_status.values()) if gh_status else 0)}),

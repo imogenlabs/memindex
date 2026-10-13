@@ -43,12 +43,12 @@ describe('install --runtime server help text (#4131)', () => {
     expect(helpLine).toContain('prints the docker compose command');
   });
 
-  it('says an API key is provisioned only when CLAUDE_MEM_SERVER_DATABASE_URL is set', () => {
-    expect(functionBody('maybeBootstrapServerApiKey')).toContain('if (!process.env.CLAUDE_MEM_SERVER_DATABASE_URL)');
+  it('says an API key is provisioned only when AGENT_MEM_SERVER_DATABASE_URL is set', () => {
+    expect(functionBody('maybeBootstrapServerApiKey')).toContain('if (!process.env.AGENT_MEM_SERVER_DATABASE_URL)');
 
     expect(helpLine).not.toContain('generates an API key');
-    expect(explanation).toContain('only when CLAUDE_MEM_SERVER_DATABASE_URL is set');
-    expect(explanation).toContain('set CLAUDE_MEM_SERVER_DATABASE_URL before running npx claude-mem server keys rotate');
+    expect(explanation).toContain('only when AGENT_MEM_SERVER_DATABASE_URL is set');
+    expect(explanation).toContain('set AGENT_MEM_SERVER_DATABASE_URL before running npx agent-mem server keys rotate');
   });
 
   it('does not claim to inject the IDE MCP config, which the installer only prints', () => {

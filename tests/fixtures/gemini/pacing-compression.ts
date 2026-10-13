@@ -14,7 +14,7 @@ const db: any = { getSessionStore: () => store, getSessionById: (id: number) => 
 const manager = new SessionManager(db);
 const id = store.createSDKSession('owned-pacing-compression', 'owned-project', 'Inspect owned file');
 const session = manager.initializeSession(id);
-for (let index = 0; index < 2; index++) manager.queueObservation(id, { tool_name: 'Read', tool_input: { file_path: `owned-${index}.ts` }, tool_response: index === 1 && oversized ? 'owned payload '.repeat(2500) : 'owned text', prompt_number: 1, cwd: process.env.CLAUDE_MEM_DATA_DIR! });
+for (let index = 0; index < 2; index++) manager.queueObservation(id, { tool_name: 'Read', tool_input: { file_path: `owned-${index}.ts` }, tool_response: index === 1 && oversized ? 'owned payload '.repeat(2500) : 'owned text', prompt_number: 1, cwd: process.env.AGENT_MEM_DATA_DIR! });
 const mode = ModeManager.getInstance() as any;
 const oldMode = mode.activeMode, oldModeId = mode.activeModeId;
 mode.loadMode('code');
@@ -31,7 +31,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) 
   observations.push(performance.now());
   return Response.json({ candidates: [{ content: { parts: [{ text: `<observation><type>discovery</type><title>Owned pacing ${observations.length}</title></observation>` }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, totalTokenCount: 120 } });
 }});
-const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({ ...SettingsDefaultsManager.getAllDefaults(), CLAUDE_MEM_GEMINI_API_KEY: 'owned-key', CLAUDE_MEM_GEMINI_MODEL: 'gemini-flash-lite-latest', CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED: String(enabled), CLAUDE_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '500', CLAUDE_MEM_OBSERVE_BARE_PROMPTS: 'false', CLAUDE_MEM_FOLDER_CLAUDEMD_ENABLED: 'false' }));
+const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({ ...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_GEMINI_API_KEY: 'owned-key', AGENT_MEM_GEMINI_MODEL: 'gemini-flash-lite-latest', AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED: String(enabled), AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '500', AGENT_MEM_OBSERVE_BARE_PROMPTS: 'false', AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false' }));
 const realFetch = globalThis.fetch;
 const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
   assert.ok(String(input).startsWith('https://generativelanguage.googleapis.com/'));

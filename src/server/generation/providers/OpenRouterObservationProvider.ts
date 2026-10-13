@@ -35,7 +35,7 @@ export interface OpenRouterObservationProviderOptions {
   siteUrl?: string;
   appName?: string;
   /**
-   * CLAUDE_MEM_OPENROUTER_EXTRA_BODY, parsed: provider-specific request fields
+   * AGENT_MEM_OPENROUTER_EXTRA_BODY, parsed: provider-specific request fields
    * merged into every request, under the worker's rules (protected fields
    * stay, never sent to the cmem gateway).
    */
@@ -72,7 +72,7 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
     // Without one, use the worker's OpenRouter default: the old hard-coded
     // 'anthropic/claude-3.5-sonnet' left OpenRouter's catalog, so every
     // unconfigured server-runtime request was rejected.
-    this.model = options.model ?? SettingsDefaultsManager.getAllDefaults().CLAUDE_MEM_OPENROUTER_MODEL;
+    this.model = options.model ?? SettingsDefaultsManager.getAllDefaults().AGENT_MEM_OPENROUTER_MODEL;
     this.apiUrl = resolveOpenRouterChatCompletionsUrl(options.baseUrl);
     this.maxOutputTokens = options.maxOutputTokens ?? 4096;
     this.siteUrl = options.siteUrl ?? OPENROUTER_APP_URL;

@@ -93,7 +93,7 @@ describe('readUsageSummary (bun child, read-only)', () => {
   function makeDb(schema: 'current' | 'no-tokens' | 'empty-file'): string {
     const dir = mkdtempSync(join(tmpdir(), 'cmem-usage-summary-'));
     dirs.push(dir);
-    const path = join(dir, 'claude-mem.db');
+    const path = join(dir, 'agent-mem.db');
     const db = new Database(path);
     if (schema !== 'empty-file') {
       db.run(`CREATE TABLE observations (
@@ -126,7 +126,7 @@ describe('readUsageSummary (bun child, read-only)', () => {
   const read = (dbPath: string) => readUsageSummary({ dbPath, bunPath: process.execPath, nowMs: NOW });
 
   it('returns null when the DB or bun is missing', async () => {
-    expect(await readUsageSummary({ dbPath: '/nonexistent/claude-mem.db', bunPath: process.execPath, nowMs: NOW })).toBeNull();
+    expect(await readUsageSummary({ dbPath: '/nonexistent/agent-mem.db', bunPath: process.execPath, nowMs: NOW })).toBeNull();
     const path = makeDb('current');
     expect(await readUsageSummary({ dbPath: path, bunPath: null, nowMs: NOW })).toBeNull();
   });

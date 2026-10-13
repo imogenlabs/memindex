@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os';
 // Import-time TTY/settings constants and module mocks require a fresh process.
 // The ordinary full-suite test spawns this same file once; the child retains
 // every fixture case without leaking its mocks into sibling suites.
-if (process.env.CLAUDE_MEM_INSTALLER_FIXTURE_CHILD !== import.meta.path) {
+if (process.env.AGENT_MEM_INSTALLER_FIXTURE_CHILD !== import.meta.path) {
   describe('isolated installer fixture', () => {
     it('passes every case in a fresh Bun process', () => {
       const child = Bun.spawnSync({
         cmd: [process.execPath, 'test', '--timeout', '10000', import.meta.path],
         cwd: join(import.meta.dir, '..', '..'),
-        env: { ...process.env, CLAUDE_MEM_INSTALLER_FIXTURE_CHILD: import.meta.path },
+        env: { ...process.env, AGENT_MEM_INSTALLER_FIXTURE_CHILD: import.meta.path },
         stdout: 'pipe', stderr: 'pipe', timeout: 45_000,
       });
       if (child.stdout) process.stdout.write(child.stdout);
@@ -26,10 +26,10 @@ if (process.env.CLAUDE_MEM_INSTALLER_FIXTURE_CHILD !== import.meta.path) {
 // install.ts caches isInteractive at import: set false before every public import.
 const fixture = mkdtempSync(join(tmpdir(), 'cmem-combined-install-non-tty-'));
 const keys = [
-  'CLAUDE_MEM_DATA_DIR', 'CLAUDE_CONFIG_DIR', 'CLAUDE_MEM_ENV_FILE',
-  'PI_CODING_AGENT_DIR', 'DSH_HOME', 'PATH', 'CLAUDE_MEM_SERVER_DATABASE_URL',
-  'CLAUDE_MEM_OPENROUTER_API_KEY', 'CLAUDE_MEM_OPENROUTER_API_KEYS',
-  'CLAUDE_MEM_OPENROUTER_BASE_URL', 'CLAUDE_MEM_GEMINI_API_KEY', 'CLAUDE_MEM_GEMINI_API_KEYS',
+  'AGENT_MEM_DATA_DIR', 'CLAUDE_CONFIG_DIR', 'AGENT_MEM_ENV_FILE',
+  'PI_CODING_AGENT_DIR', 'DSH_HOME', 'PATH', 'AGENT_MEM_SERVER_DATABASE_URL',
+  'AGENT_MEM_OPENROUTER_API_KEY', 'AGENT_MEM_OPENROUTER_API_KEYS',
+  'AGENT_MEM_OPENROUTER_BASE_URL', 'AGENT_MEM_GEMINI_API_KEY', 'AGENT_MEM_GEMINI_API_KEYS',
 ];
 const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
 const priorTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
@@ -38,29 +38,29 @@ const data = join(fixture, 'data');
 const bin = join(fixture, 'bin');
 mkdirSync(data, { recursive: true });
 mkdirSync(bin, { recursive: true });
-process.env.CLAUDE_MEM_DATA_DIR = data;
+process.env.AGENT_MEM_DATA_DIR = data;
 process.env.CLAUDE_CONFIG_DIR = join(fixture, 'claude');
-process.env.CLAUDE_MEM_ENV_FILE = join(data, '.env');
+process.env.AGENT_MEM_ENV_FILE = join(data, '.env');
 process.env.PI_CODING_AGENT_DIR = join(fixture, 'pi');
 process.env.DSH_HOME = join(fixture, 'dsh');
 process.env.PATH = bin + (process.platform === 'win32' ? ';' : ':')
   + (process.platform === 'win32' ? previous.PATH : '/usr/bin:/bin');
-process.env.CLAUDE_MEM_SERVER_DATABASE_URL = 'postgresql://owned-test.invalid/never-contacted';
+process.env.AGENT_MEM_SERVER_DATABASE_URL = 'postgresql://owned-test.invalid/never-contacted';
 for (const key of keys.slice(7)) delete process.env[key];
 const settingsPath = join(data, 'settings.json');
 const personalSettings = {
-  CLAUDE_MEM_PROVIDER: 'openrouter',
-  CLAUDE_MEM_OPENROUTER_API_KEY: 'owned-personal-openrouter-key',
-  CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://provider.example.invalid/api',
-  CLAUDE_MEM_GEMINI_API_KEY: 'owned-personal-gemini-key',
-  CLAUDE_MEM_RUNTIME: 'worker',
-  CLAUDE_MEM_SERVER_URL: 'http://127.0.0.1:37878',
-  CLAUDE_MEM_SERVER_API_KEY: 'keep-server-key',
-  CLAUDE_MEM_SERVER_PROJECT_ID: 'keep-server-project',
-  CLAUDE_MEM_CLOUD_SYNC_TOKEN: 'keep-account-token',
-  CLAUDE_MEM_CLOUD_SYNC_USER_ID: 'keep-account-user',
-  CLAUDE_MEM_CLOUD_SYNC_HUB_URL: 'https://sync.example.invalid',
-  CLAUDE_MEM_WORKER_AUTOSTART: 'false',
+  AGENT_MEM_PROVIDER: 'openrouter',
+  AGENT_MEM_OPENROUTER_API_KEY: 'owned-personal-openrouter-key',
+  AGENT_MEM_OPENROUTER_BASE_URL: 'https://provider.example.invalid/api',
+  AGENT_MEM_GEMINI_API_KEY: 'owned-personal-gemini-key',
+  AGENT_MEM_RUNTIME: 'worker',
+  AGENT_MEM_SERVER_URL: 'http://127.0.0.1:37878',
+  AGENT_MEM_SERVER_API_KEY: 'keep-server-key',
+  AGENT_MEM_SERVER_PROJECT_ID: 'keep-server-project',
+  AGENT_MEM_CLOUD_SYNC_TOKEN: 'keep-account-token',
+  AGENT_MEM_CLOUD_SYNC_USER_ID: 'keep-account-user',
+  AGENT_MEM_CLOUD_SYNC_HUB_URL: 'https://sync.example.invalid',
+  AGENT_MEM_WORKER_AUTOSTART: 'false',
 };
 // Provision valid personal credentials before imports; imports may seed/migrate
 // owned settings or write markers. Command assertions begin after those imports.

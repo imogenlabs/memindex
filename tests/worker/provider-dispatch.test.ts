@@ -44,18 +44,18 @@ const PERSONAL_KEY = 'sk-or-test-key';
  * The dispatch predicates read settings via SettingsDefaultsManager, which
  * applies process.env overrides LAST — so pinning env vars (empty string
  * included) fully controls the outcome regardless of the temp data dir's
- * settings file. Preload (tests/preload.ts) already pins CLAUDE_MEM_DATA_DIR
- * to a per-run temp dir, so no real ~/.claude-mem I/O happens here.
+ * settings file. Preload (tests/preload.ts) already pins AGENT_MEM_DATA_DIR
+ * to a per-run temp dir, so no real ~/.agent-mem I/O happens here.
  */
 const ENV_KEYS = [
-  'CLAUDE_MEM_PROVIDER',
-  'CLAUDE_MEM_OPENROUTER_API_KEY',
-  'CLAUDE_MEM_OPENROUTER_BASE_URL',
-  'CLAUDE_MEM_PRO_FALLBACK_AT',
-  'CLAUDE_MEM_GEMINI_API_KEY',
+  'AGENT_MEM_PROVIDER',
+  'AGENT_MEM_OPENROUTER_API_KEY',
+  'AGENT_MEM_OPENROUTER_BASE_URL',
+  'AGENT_MEM_PRO_FALLBACK_AT',
+  'AGENT_MEM_GEMINI_API_KEY',
   'CMEM_PRO_ORIGIN',
-  'CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER',
-  'CLAUDE_MEM_QUOTA_FALLBACK_MODEL',
+  'AGENT_MEM_QUOTA_FALLBACK_PROVIDER',
+  'AGENT_MEM_QUOTA_FALLBACK_MODEL',
 ] as const;
 
 describe('provider-dispatch', () => {
@@ -77,16 +77,16 @@ describe('provider-dispatch', () => {
   });
 
   function pinOpenRouterEnv(overrides: Record<string, string> = {}): void {
-    process.env.CLAUDE_MEM_PROVIDER = 'openrouter';
-    process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = CMEM_GATEWAY_BASE;
-    process.env.CLAUDE_MEM_PRO_FALLBACK_AT = '';
+    process.env.AGENT_MEM_PROVIDER = 'openrouter';
+    process.env.AGENT_MEM_OPENROUTER_BASE_URL = CMEM_GATEWAY_BASE;
+    process.env.AGENT_MEM_PRO_FALLBACK_AT = '';
     for (const [key, value] of Object.entries(overrides)) {
       process.env[key] = value;
     }
     // Each endpoint with its own kind of key: the cmem memory key only goes to
     // the gateway, and the gateway only takes a cmem memory key.
-    if (!('CLAUDE_MEM_OPENROUTER_API_KEY' in overrides)) {
-      process.env.CLAUDE_MEM_OPENROUTER_API_KEY = isCmemGatewayUrl(process.env.CLAUDE_MEM_OPENROUTER_BASE_URL)
+    if (!('AGENT_MEM_OPENROUTER_API_KEY' in overrides)) {
+      process.env.AGENT_MEM_OPENROUTER_API_KEY = isCmemGatewayUrl(process.env.AGENT_MEM_OPENROUTER_BASE_URL)
         ? CMEM_MEMORY_KEY
         : PERSONAL_KEY;
     }
@@ -99,48 +99,48 @@ describe('provider-dispatch', () => {
     });
 
     it('returns claude when the fallback marker is set on a cmem-gateway config', () => {
-      pinOpenRouterEnv({ CLAUDE_MEM_PRO_FALLBACK_AT: new Date().toISOString() });
+      pinOpenRouterEnv({ AGENT_MEM_PRO_FALLBACK_AT: new Date().toISOString() });
       expect(getSelectedProvider()).toBe('claude');
     });
 
     it('allows a gateway recovery probe after the fallback cooldown', () => {
       pinOpenRouterEnv({
-        CLAUDE_MEM_PRO_FALLBACK_AT: new Date(Date.now() - CMEM_FALLBACK_RETRY_MS - 1).toISOString(),
+        AGENT_MEM_PRO_FALLBACK_AT: new Date(Date.now() - CMEM_FALLBACK_RETRY_MS - 1).toISOString(),
       });
       expect(getSelectedProvider()).toBe('openrouter');
     });
 
     it('ignores the fallback marker entirely for a user-owned openrouter.ai key', () => {
       pinOpenRouterEnv({
-        CLAUDE_MEM_OPENROUTER_BASE_URL: '',
-        CLAUDE_MEM_PRO_FALLBACK_AT: '2026-08-26T12:00:00.000Z',
+        AGENT_MEM_OPENROUTER_BASE_URL: '',
+        AGENT_MEM_PRO_FALLBACK_AT: '2026-08-26T12:00:00.000Z',
       });
       expect(getSelectedProvider()).toBe('openrouter');
 
       pinOpenRouterEnv({
-        CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
-        CLAUDE_MEM_PRO_FALLBACK_AT: '2026-08-26T12:00:00.000Z',
+        AGENT_MEM_OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
+        AGENT_MEM_PRO_FALLBACK_AT: '2026-08-26T12:00:00.000Z',
       });
       expect(getSelectedProvider()).toBe('openrouter');
     });
 
     it('ignores the fallback marker for deceptive cmem.ai hostname prefixes', () => {
       pinOpenRouterEnv({
-        CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/api/inference/v1',
-        CLAUDE_MEM_PRO_FALLBACK_AT: '2026-08-26T12:00:00.000Z',
+        AGENT_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/api/inference/v1',
+        AGENT_MEM_PRO_FALLBACK_AT: '2026-08-26T12:00:00.000Z',
       });
       expect(getSelectedProvider()).toBe('openrouter');
     });
 
     it('falls through to claude when openrouter is selected but has no key', () => {
-      pinOpenRouterEnv({ CLAUDE_MEM_OPENROUTER_API_KEY: '' });
+      pinOpenRouterEnv({ AGENT_MEM_OPENROUTER_API_KEY: '' });
       expect(getSelectedProvider()).toBe('claude');
     });
 
     it('returns claude for the default provider selection', () => {
-      process.env.CLAUDE_MEM_PROVIDER = 'claude';
-      process.env.CLAUDE_MEM_GEMINI_API_KEY = '';
-      process.env.CLAUDE_MEM_OPENROUTER_API_KEY = '';
+      process.env.AGENT_MEM_PROVIDER = 'claude';
+      process.env.AGENT_MEM_GEMINI_API_KEY = '';
+      process.env.AGENT_MEM_OPENROUTER_API_KEY = '';
       expect(getSelectedProvider()).toBe('claude');
     });
   });
@@ -159,13 +159,13 @@ describe('provider-dispatch', () => {
     }
 
     it('keeps every caller on claude, claim-free, while the fallback window is fresh', () => {
-      pinOpenRouterEnv({ CLAUDE_MEM_PRO_FALLBACK_AT: new Date().toISOString() });
+      pinOpenRouterEnv({ AGENT_MEM_PRO_FALLBACK_AT: new Date().toISOString() });
       const selections = Array.from({ length: 5 }, select);
       expect(selections).toEqual(Array.from({ length: 5 }, () => ({ provider: 'claude', gatewayProbeClaimId: null })));
     });
 
     it('admits exactly one of N concurrent callers once the window elapses', () => {
-      pinOpenRouterEnv({ CLAUDE_MEM_PRO_FALLBACK_AT: elapsedFallbackAt() });
+      pinOpenRouterEnv({ AGENT_MEM_PRO_FALLBACK_AT: elapsedFallbackAt() });
       const selections = Array.from({ length: 10 }, select);
 
       const probes = selections.filter(selection => selection.provider === 'openrouter');
@@ -175,7 +175,7 @@ describe('provider-dispatch', () => {
     });
 
     it('re-admits a caller only after the probe releases its own claim', () => {
-      pinOpenRouterEnv({ CLAUDE_MEM_PRO_FALLBACK_AT: elapsedFallbackAt() });
+      pinOpenRouterEnv({ AGENT_MEM_PRO_FALLBACK_AT: elapsedFallbackAt() });
       const probe = select();
       expect(probe.provider).toBe('openrouter');
       expect(probe.gatewayProbeClaimId).not.toBeNull();
@@ -192,7 +192,7 @@ describe('provider-dispatch', () => {
     });
 
     it('lets a stale probe be taken over, so a lost claim cannot wedge the gateway shut', () => {
-      pinOpenRouterEnv({ CLAUDE_MEM_PRO_FALLBACK_AT: elapsedFallbackAt() });
+      pinOpenRouterEnv({ AGENT_MEM_PRO_FALLBACK_AT: elapsedFallbackAt() });
       const probe = select();
       expect(probe.provider).toBe('openrouter');
 
@@ -207,7 +207,7 @@ describe('provider-dispatch', () => {
     });
 
     it('stays on claude, claim-free, while an openrouter breaker outlives the fallback window, then probes', () => {
-      pinOpenRouterEnv({ CLAUDE_MEM_PRO_FALLBACK_AT: elapsedFallbackAt() });
+      pinOpenRouterEnv({ AGENT_MEM_PRO_FALLBACK_AT: elapsedFallbackAt() });
       // The start gate would refuse any gateway run while this breaker is live.
       const armedAt = Date.now() - 20 * 60_000;
       // The full quota cooldown: a rate limit's short window cannot outlive
@@ -226,8 +226,8 @@ describe('provider-dispatch', () => {
 
     it('takes no claim for a user-owned openrouter.ai key', () => {
       pinOpenRouterEnv({
-        CLAUDE_MEM_OPENROUTER_BASE_URL: '',
-        CLAUDE_MEM_PRO_FALLBACK_AT: elapsedFallbackAt(),
+        AGENT_MEM_OPENROUTER_BASE_URL: '',
+        AGENT_MEM_PRO_FALLBACK_AT: elapsedFallbackAt(),
       });
       expect(Array.from({ length: 3 }, select)).toEqual(
         Array.from({ length: 3 }, () => ({ provider: 'openrouter', gatewayProbeClaimId: null })),
@@ -282,8 +282,8 @@ describe('provider-dispatch', () => {
       expect(recordCmemFallbackIfEligible(error, null, settingsPath)).toBe(true);
 
       const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-      expect(persisted.CLAUDE_MEM_PRO_FALLBACK_AT).not.toBe('');
-      expect(Number.isNaN(Date.parse(persisted.CLAUDE_MEM_PRO_FALLBACK_AT))).toBe(false);
+      expect(persisted.AGENT_MEM_PRO_FALLBACK_AT).not.toBe('');
+      expect(Number.isNaN(Date.parse(persisted.AGENT_MEM_PRO_FALLBACK_AT))).toBe(false);
     });
 
     it('stores the gateway\'s own message and link with the marker, for the session-start notice', () => {
@@ -303,37 +303,37 @@ describe('provider-dispatch', () => {
       expect(recordCmemFallbackIfEligible(error, null, settingsPath)).toBe(true);
 
       const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-      expect(persisted.CLAUDE_MEM_PRO_FALLBACK_MESSAGE).toBe("You've used your $30 CMEM Pro inference allowance for this billing cycle.");
-      expect(persisted.CLAUDE_MEM_PRO_FALLBACK_ACTION).toBe('It resets at the start of your next billing cycle.');
-      expect(persisted.CLAUDE_MEM_PRO_FALLBACK_URL).toBe('https://cmem.ai/dashboard');
+      expect(persisted.AGENT_MEM_PRO_FALLBACK_MESSAGE).toBe("You've used your $30 CMEM Pro inference allowance for this billing cycle.");
+      expect(persisted.AGENT_MEM_PRO_FALLBACK_ACTION).toBe('It resets at the start of your next billing cycle.');
+      expect(persisted.AGENT_MEM_PRO_FALLBACK_URL).toBe('https://cmem.ai/dashboard');
     });
 
     it('stores no words for a legacy (no-envelope) 402, so the notice stays plan-neutral', () => {
       pinOpenRouterEnv();
       writeFileSync(settingsPath, JSON.stringify({
-        CLAUDE_MEM_PRO_FALLBACK_MESSAGE: 'stale words from an earlier fallback',
-        CLAUDE_MEM_PRO_FALLBACK_ACTION: 'stale action',
-        CLAUDE_MEM_PRO_FALLBACK_URL: 'https://cmem.ai/stale',
+        AGENT_MEM_PRO_FALLBACK_MESSAGE: 'stale words from an earlier fallback',
+        AGENT_MEM_PRO_FALLBACK_ACTION: 'stale action',
+        AGENT_MEM_PRO_FALLBACK_URL: 'https://cmem.ai/stale',
       }));
       const error = classifyOpenRouterError({ status: 402, bodyText: 'Payment required', cause: new Error('upstream 402') });
 
       expect(recordCmemFallbackIfEligible(error, null, settingsPath)).toBe(true);
 
       const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-      expect(persisted.CLAUDE_MEM_PRO_FALLBACK_MESSAGE).toBe('');
-      expect(persisted.CLAUDE_MEM_PRO_FALLBACK_ACTION).toBe('');
-      expect(persisted.CLAUDE_MEM_PRO_FALLBACK_URL).toBe('');
+      expect(persisted.AGENT_MEM_PRO_FALLBACK_MESSAGE).toBe('');
+      expect(persisted.AGENT_MEM_PRO_FALLBACK_ACTION).toBe('');
+      expect(persisted.AGENT_MEM_PRO_FALLBACK_URL).toBe('');
     });
 
     it('does not rewrite the marker while the fallback window is already running', () => {
       const armedAt = new Date(Date.now() - 60_000).toISOString();
       pinOpenRouterEnv();
-      delete process.env.CLAUDE_MEM_PRO_FALLBACK_AT;
-      writeFileSync(settingsPath, JSON.stringify({ CLAUDE_MEM_PRO_FALLBACK_AT: armedAt }));
+      delete process.env.AGENT_MEM_PRO_FALLBACK_AT;
+      writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_PRO_FALLBACK_AT: armedAt }));
 
       // Consumed as handled — another generator's rejection already switched it.
       expect(recordCmemFallbackIfEligible(gatewayError(402, 'allowance_exhausted'), null, settingsPath)).toBe(true);
-      expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).CLAUDE_MEM_PRO_FALLBACK_AT).toBe(armedAt);
+      expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_PRO_FALLBACK_AT).toBe(armedAt);
     });
 
     it('records the fallback for a key_invalid gateway rejection', () => {
@@ -358,20 +358,20 @@ describe('provider-dispatch', () => {
     });
 
     it('never triggers for a user-owned openrouter.ai key running dry', () => {
-      pinOpenRouterEnv({ CLAUDE_MEM_OPENROUTER_BASE_URL: '' });
+      pinOpenRouterEnv({ AGENT_MEM_OPENROUTER_BASE_URL: '' });
       expect(recordCmemFallbackIfEligible(gatewayError(402, 'allowance_exhausted'), null, settingsPath)).toBe(false);
 
-      pinOpenRouterEnv({ CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1' });
+      pinOpenRouterEnv({ AGENT_MEM_OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1' });
       expect(recordCmemFallbackIfEligible(gatewayError(402, 'allowance_exhausted'), null, settingsPath)).toBe(false);
     });
 
     it('never triggers for deceptive cmem.ai hostname prefixes', () => {
       pinOpenRouterEnv({
-        CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/api/inference/v1',
+        AGENT_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/api/inference/v1',
       });
       expect(recordCmemFallbackIfEligible(gatewayError(402, 'allowance_exhausted'), null, settingsPath)).toBe(false);
       const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-      expect(persisted.CLAUDE_MEM_PRO_FALLBACK_AT).toBe('');
+      expect(persisted.AGENT_MEM_PRO_FALLBACK_AT).toBe('');
     });
 
     it('records the fallback for subscription_inactive — a lapsed, cancelled, or unpaid trial', () => {
@@ -380,7 +380,7 @@ describe('provider-dispatch', () => {
       expect(error.kind).toBe('auth_invalid');
 
       expect(recordCmemFallbackIfEligible(error, null, settingsPath)).toBe(true);
-      expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).CLAUDE_MEM_PRO_FALLBACK_AT).not.toBe('');
+      expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_PRO_FALLBACK_AT).not.toBe('');
     });
 
     it.each([401, 403])('records the fallback for a %i the gateway sent without an envelope (an edge or WAF page)', (status) => {
@@ -390,7 +390,7 @@ describe('provider-dispatch', () => {
       expect(error.code).toBeUndefined();
 
       expect(recordCmemFallbackIfEligible(error, null, settingsPath)).toBe(true);
-      expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).CLAUDE_MEM_PRO_FALLBACK_AT).not.toBe('');
+      expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_PRO_FALLBACK_AT).not.toBe('');
     });
 
     it('ignores non-terminal gateway errors (rate limits, transient upstream failures)', () => {
@@ -405,10 +405,10 @@ describe('provider-dispatch', () => {
     let spies: Array<ReturnType<typeof spyOn>>;
 
     function pinGeminiPrimary(fallback: string, overrides: Record<string, string> = {}): void {
-      process.env.CLAUDE_MEM_PROVIDER = 'gemini';
-      process.env.CLAUDE_MEM_GEMINI_API_KEY = 'gemini-test-key';
-      process.env.CLAUDE_MEM_OPENROUTER_API_KEY = '';
-      process.env.CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER = fallback;
+      process.env.AGENT_MEM_PROVIDER = 'gemini';
+      process.env.AGENT_MEM_GEMINI_API_KEY = 'gemini-test-key';
+      process.env.AGENT_MEM_OPENROUTER_API_KEY = '';
+      process.env.AGENT_MEM_QUOTA_FALLBACK_PROVIDER = fallback;
       for (const [key, value] of Object.entries(overrides)) {
         process.env[key] = value;
       }
@@ -448,12 +448,12 @@ describe('provider-dispatch', () => {
 
     it('with the fallback turned off, every primary is unchanged', () => {
       const primaries = [
-        ['gemini', { CLAUDE_MEM_PROVIDER: 'gemini', CLAUDE_MEM_GEMINI_API_KEY: 'gemini-test-key', CLAUDE_MEM_OPENROUTER_API_KEY: '' }],
-        ['openrouter', { CLAUDE_MEM_PROVIDER: 'openrouter', CLAUDE_MEM_OPENROUTER_API_KEY: PERSONAL_KEY, CLAUDE_MEM_OPENROUTER_BASE_URL: '' }],
-        ['claude', { CLAUDE_MEM_PROVIDER: 'claude', CLAUDE_MEM_GEMINI_API_KEY: '', CLAUDE_MEM_OPENROUTER_API_KEY: '' }],
+        ['gemini', { AGENT_MEM_PROVIDER: 'gemini', AGENT_MEM_GEMINI_API_KEY: 'gemini-test-key', AGENT_MEM_OPENROUTER_API_KEY: '' }],
+        ['openrouter', { AGENT_MEM_PROVIDER: 'openrouter', AGENT_MEM_OPENROUTER_API_KEY: PERSONAL_KEY, AGENT_MEM_OPENROUTER_BASE_URL: '' }],
+        ['claude', { AGENT_MEM_PROVIDER: 'claude', AGENT_MEM_GEMINI_API_KEY: '', AGENT_MEM_OPENROUTER_API_KEY: '' }],
       ] as const;
       for (const [provider, env] of primaries) {
-        Object.assign(process.env, env, { CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER: 'off' });
+        Object.assign(process.env, env, { AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'off' });
         recordQuotaExhausted(provider, 'Allowance spent');
         expect(selectProviderForGenerator()).toEqual({ provider, gatewayProbeClaimId: null });
         expect(getSelectedProvider()).toBe(provider);
@@ -483,7 +483,7 @@ describe('provider-dispatch', () => {
     });
 
     it('skips a fallback whose own key was refused', () => {
-      pinGeminiPrimary('openrouter', { CLAUDE_MEM_OPENROUTER_API_KEY: PERSONAL_KEY, CLAUDE_MEM_OPENROUTER_BASE_URL: '' });
+      pinGeminiPrimary('openrouter', { AGENT_MEM_OPENROUTER_API_KEY: PERSONAL_KEY, AGENT_MEM_OPENROUTER_BASE_URL: '' });
       recordAuthCooldown('openrouter', 'User not found');
       recordQuotaExhausted('gemini', 'Daily limit reached');
       expect(selectProviderForGenerator().provider).toBe('gemini');
@@ -491,15 +491,15 @@ describe('provider-dispatch', () => {
 
     it('skips the cmem gateway as a fallback only inside its trial-expiry window', () => {
       pinGeminiPrimary('openrouter', {
-        CLAUDE_MEM_OPENROUTER_BASE_URL: CMEM_GATEWAY_BASE,
-        CLAUDE_MEM_OPENROUTER_API_KEY: CMEM_MEMORY_KEY,
-        CLAUDE_MEM_PRO_FALLBACK_AT: new Date().toISOString(),
+        AGENT_MEM_OPENROUTER_BASE_URL: CMEM_GATEWAY_BASE,
+        AGENT_MEM_OPENROUTER_API_KEY: CMEM_MEMORY_KEY,
+        AGENT_MEM_PRO_FALLBACK_AT: new Date().toISOString(),
       });
       recordQuotaExhausted('gemini', 'Daily limit reached');
       expect(selectProviderForGenerator()).toEqual({ provider: 'gemini', gatewayProbeClaimId: null });
       expect(quotaFallbackTarget('gemini')).toBeNull();
       // With the gateway serving the account again, it is a fallback like any other.
-      process.env.CLAUDE_MEM_PRO_FALLBACK_AT = '';
+      process.env.AGENT_MEM_PRO_FALLBACK_AT = '';
       expect(selectProviderForGenerator()).toEqual({ provider: 'openrouter', gatewayProbeClaimId: null, fallbackFrom: 'gemini' });
     });
 
@@ -507,9 +507,9 @@ describe('provider-dispatch', () => {
       // One subscription_inactive must not disqualify the gateway forever:
       // once the marker's window elapses, exactly one caller tries it again.
       pinGeminiPrimary('openrouter', {
-        CLAUDE_MEM_OPENROUTER_BASE_URL: CMEM_GATEWAY_BASE,
-        CLAUDE_MEM_OPENROUTER_API_KEY: CMEM_MEMORY_KEY,
-        CLAUDE_MEM_PRO_FALLBACK_AT: new Date(Date.now() - 2 * CMEM_FALLBACK_RETRY_MS).toISOString(),
+        AGENT_MEM_OPENROUTER_BASE_URL: CMEM_GATEWAY_BASE,
+        AGENT_MEM_OPENROUTER_API_KEY: CMEM_MEMORY_KEY,
+        AGENT_MEM_PRO_FALLBACK_AT: new Date(Date.now() - 2 * CMEM_FALLBACK_RETRY_MS).toISOString(),
       });
       recordQuotaExhausted('gemini', 'Daily limit reached');
       expect(quotaFallbackTarget('gemini')).toBe('openrouter');
@@ -546,7 +546,7 @@ describe('provider-dispatch', () => {
     });
 
     it('stays on the primary when the fallback has no credentials', () => {
-      pinGeminiPrimary('openrouter', { CLAUDE_MEM_OPENROUTER_API_KEY: '' });
+      pinGeminiPrimary('openrouter', { AGENT_MEM_OPENROUTER_API_KEY: '' });
       recordQuotaExhausted('gemini', 'Daily limit reached');
       expect(selectProviderForGenerator().provider).toBe('gemini');
     });
@@ -568,7 +568,7 @@ describe('provider-dispatch', () => {
       pinGeminiPrimary('anthropic');
       recordQuotaExhausted('gemini', 'Daily limit reached');
       expect(selectProviderForGenerator().provider).toBe('gemini');
-      process.env.CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER = ' claude ';
+      process.env.AGENT_MEM_QUOTA_FALLBACK_PROVIDER = ' claude ';
       expect(selectProviderForGenerator().provider).toBe('claude');
     });
 
@@ -583,9 +583,9 @@ describe('provider-dispatch', () => {
     });
 
     it('leaves the cmem-gateway fallback branch untouched', () => {
-      pinOpenRouterEnv({ CLAUDE_MEM_PRO_FALLBACK_AT: new Date().toISOString() });
-      process.env.CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER = 'gemini';
-      process.env.CLAUDE_MEM_GEMINI_API_KEY = 'gemini-test-key';
+      pinOpenRouterEnv({ AGENT_MEM_PRO_FALLBACK_AT: new Date().toISOString() });
+      process.env.AGENT_MEM_QUOTA_FALLBACK_PROVIDER = 'gemini';
+      process.env.AGENT_MEM_GEMINI_API_KEY = 'gemini-test-key';
       recordQuotaExhausted('claude', 'Weekly limit reached');
       expect(selectProviderForGenerator()).toEqual({ provider: 'claude', gatewayProbeClaimId: null });
       expect(getSelectedProvider()).toBe('claude');
@@ -640,7 +640,7 @@ describe('provider-dispatch', () => {
     });
 
     it('does not claim both are exhausted when the fallback simply cannot serve', () => {
-      pinGeminiPrimary('openrouter', { CLAUDE_MEM_OPENROUTER_API_KEY: '' });
+      pinGeminiPrimary('openrouter', { AGENT_MEM_OPENROUTER_API_KEY: '' });
       recordQuotaExhausted('gemini', 'Daily limit reached');
       selectProviderForGenerator();
       expect(quotaFallbackLines()).toEqual(['Primary in quota cooldown and the quota fallback cannot serve; capture waits until it clears']);

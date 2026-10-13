@@ -35,7 +35,7 @@ describe('install flow wiring', () => {
   });
 
   it('never runs the blocking OAuth login for a persisted non-interactive provider', () => {
-    // A non-TTY run that reused CLAUDE_MEM_PROVIDER=openrouter|gemini from
+    // A non-TTY run that reused AGENT_MEM_PROVIDER=openrouter|gemini from
     // settings must not enter requireInstallerOAuthLogin: it would open a
     // browser in an agent shell and poll until the pairing expires.
     const gateStart = source.indexOf('let oauthPairing: InstallerOAuthPairing | null = null;');
@@ -71,6 +71,6 @@ describe('install flow wiring', () => {
   });
 
   it('refuses CMEM Pro enrollment without a pairing', () => {
-    expect(source).toContain("throw new Error('CMEM Pro requires a signed-in claude-mem account.');");
+    expect(source).toContain("throw new Error('CMEM Pro requires a signed-in agent-mem account.');");
   });
 });

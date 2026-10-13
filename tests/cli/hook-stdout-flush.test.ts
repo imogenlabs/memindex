@@ -16,7 +16,7 @@ let fixtureDir: string;
 let fixturePath: string;
 
 beforeAll(async () => {
-  fixtureDir = mkdtempSync(join(tmpdir(), 'claude-mem-hook-stdout-'));
+  fixtureDir = mkdtempSync(join(tmpdir(), 'agent-mem-hook-stdout-'));
   const entrypoint = join(fixtureDir, 'fixture.ts');
   writeFileSync(entrypoint, `
     import { writeSync } from 'node:fs';

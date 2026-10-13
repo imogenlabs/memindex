@@ -98,7 +98,7 @@ describe.if(isPosix)('the #3378 invariant is enforced, not just documented', () 
   it("'immediate' never delivers SIGTERM to the root", async () => {
     const marker = path.join(
       os.tmpdir(),
-      `claude-mem-sigterm-marker-${process.pid}-${Date.now()}`
+      `agent-mem-sigterm-marker-${process.pid}-${Date.now()}`
     );
 
     const child = spawn(
@@ -131,7 +131,7 @@ describe.if(isPosix)('the #3378 invariant is enforced, not just documented', () 
     // reason (trap syntax, tmpdir perms) would make the test above vacuous.
     const marker = path.join(
       os.tmpdir(),
-      `claude-mem-sigterm-control-${process.pid}-${Date.now()}`
+      `agent-mem-sigterm-control-${process.pid}-${Date.now()}`
     );
 
     const child = spawn(

@@ -110,9 +110,9 @@ describe('transcript watcher config', () => {
     ],
   });
   const watchSettings = (overrides: Partial<CodexWatchSettings> = {}): CodexWatchSettings => ({
-    CLAUDE_MEM_CODEX_TRANSCRIPT_INGESTION: 'false',
-    CLAUDE_MEM_CODEX_SUBAGENT_INGESTION: 'false',
-    CLAUDE_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'false',
+    AGENT_MEM_CODEX_TRANSCRIPT_INGESTION: 'false',
+    AGENT_MEM_CODEX_SUBAGENT_INGESTION: 'false',
+    AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'false',
     ...overrides,
   });
 
@@ -128,7 +128,7 @@ describe('transcript watcher config', () => {
   });
 
   it('scopes the native Codex watch to subagent rollouts when opted in', () => {
-    const result = scopeNativeHookBackedCodexWatches(codexWatchConfig(), watchSettings({ CLAUDE_MEM_CODEX_SUBAGENT_INGESTION: 'true' }));
+    const result = scopeNativeHookBackedCodexWatches(codexWatchConfig(), watchSettings({ AGENT_MEM_CODEX_SUBAGENT_INGESTION: 'true' }));
     expect(result.scoped).toBe(1);
     expect(result.removed).toBe(0);
     expect(result.config.watches.map(watch => watch.name)).toEqual(['codex', 'custom']);
@@ -141,8 +141,8 @@ describe('transcript watcher config', () => {
 
   it('keeps it removed when subagent observations are switched off (#2736), even when opted in', () => {
     const result = scopeNativeHookBackedCodexWatches(codexWatchConfig(), watchSettings({
-      CLAUDE_MEM_CODEX_SUBAGENT_INGESTION: 'true',
-      CLAUDE_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'true',
+      AGENT_MEM_CODEX_SUBAGENT_INGESTION: 'true',
+      AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'true',
     }));
     expect(result.removed).toBe(1);
     expect(result.scoped).toBe(0);
@@ -150,9 +150,9 @@ describe('transcript watcher config', () => {
   });
 
   it('leaves every watch untouched under the full-ingestion opt-in', () => {
-    for (const overrides of [{}, { CLAUDE_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'true' }, { CLAUDE_MEM_CODEX_SUBAGENT_INGESTION: 'true' }]) {
+    for (const overrides of [{}, { AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'true' }, { AGENT_MEM_CODEX_SUBAGENT_INGESTION: 'true' }]) {
       const result = scopeNativeHookBackedCodexWatches(codexWatchConfig(), watchSettings({
-        CLAUDE_MEM_CODEX_TRANSCRIPT_INGESTION: 'true',
+        AGENT_MEM_CODEX_TRANSCRIPT_INGESTION: 'true',
         ...overrides,
       }));
       expect(result.scoped).toBe(0);
@@ -163,7 +163,7 @@ describe('transcript watcher config', () => {
   });
 
   it('ships with Codex subagent capture off', () => {
-    expect(SettingsDefaultsManager.getAllDefaults().CLAUDE_MEM_CODEX_SUBAGENT_INGESTION).toBe('false');
+    expect(SettingsDefaultsManager.getAllDefaults().AGENT_MEM_CODEX_SUBAGENT_INGESTION).toBe('false');
   });
 });
 

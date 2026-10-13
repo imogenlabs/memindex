@@ -475,7 +475,7 @@ describe('Hook Lifecycle - stderr Suppression (#1181)', () => {
     const handler = getEventHandler('unknown-event-type');
     await handler.execute({ sessionId: 'test', cwd: '/tmp' });
 
-    const dispatcherStderr = stderrOutput.filter(s => s.includes('[claude-mem] Unknown event'));
+    const dispatcherStderr = stderrOutput.filter(s => s.includes('[agent-mem] Unknown event'));
     expect(dispatcherStderr).toHaveLength(0);
   });
 });
@@ -514,6 +514,6 @@ describe('hookCommand - stderr discipline (plan 01 / #2292)', () => {
     expect(hookCommandSource).toContain("exitGraceful");
     // plan-17 step 2: no hook path exits 2 any more.
     expect(hookCommandSource).not.toContain("emitBlockingError");
-    expect(hookCommandSource).not.toContain("console.error(`[claude-mem]");
+    expect(hookCommandSource).not.toContain("console.error(`[agent-mem]");
   });
 });

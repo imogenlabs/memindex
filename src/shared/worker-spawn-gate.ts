@@ -22,7 +22,7 @@ import { logger } from '../utils/logger.js';
  *   must never make a hook FAIL, only wait for the holder's worker.
  * - Staleness is judged by the lock file's mtime (statSync().mtimeMs), never
  *   by clock values stored in the file content. A lock whose holder PID is
- *   dead is also broken even when mtime is still fresh (claude-mem#3300) —
+ *   dead is also broken even when mtime is still fresh (agent-mem#3300) —
  *   a dead holder can never open the port, and Windows file indexers can
  *   keep refreshing mtime so the 60s breaker alone never fires.
  * - The dying worker's restart handoff (src/services/worker-shutdown.ts) is
@@ -44,10 +44,10 @@ const SPAWN_LOCK_REFRESH_MS = SPAWN_LOCK_STALE_MS / 3;
 const SPAWN_LOCK_RETRY_MS = 250;
 
 /**
- * Resolved at call time (resolveDataDir consults CLAUDE_MEM_DATA_DIR / the
+ * Resolved at call time (resolveDataDir consults AGENT_MEM_DATA_DIR / the
  * settings file on each call) rather than binding paths.ts's import-time
  * DATA_DIR const, so every launcher — and the test suite, which points
- * CLAUDE_MEM_DATA_DIR at a temp dir — agrees on the same lock path.
+ * AGENT_MEM_DATA_DIR at a temp dir — agrees on the same lock path.
  */
 function getSpawnLockPath(): string {
   return join(resolveDataDir(), 'spawn.lock');

@@ -25,7 +25,7 @@ function markerPath(sessionId: string): string {
     ? sessionId
     : `sha256-${createHash('sha256').update(sessionId).digest('hex')}`;
   // resolveDataDir() is consulted per call (not cached at module load) so
-  // CLAUDE_MEM_DATA_DIR overrides work in tests and relocated installs.
+  // AGENT_MEM_DATA_DIR overrides work in tests and relocated installs.
   return join(resolveDataDir(), 'state', GATE_DIR_NAME, name);
 }
 

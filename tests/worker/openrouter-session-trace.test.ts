@@ -51,10 +51,10 @@ const base = {
 function expectedTrace(kind: ObserverRequestLabel['kind'], traceId?: string) {
   return {
     ...(traceId === undefined ? {} : { trace_id: traceId }),
-    trace_name: 'claude-mem observer',
+    trace_name: 'agent-mem observer',
     generation_name: kind,
     // Stamped by the build; '0.0.0-dev' when run from source.
-    claude_mem_version: expect.stringMatching(/^\d+\.\d+\.\d+/),
+    agent_mem_version: expect.stringMatching(/^\d+\.\d+\.\d+/),
   };
 }
 
@@ -79,9 +79,9 @@ beforeEach(() => {
     }) as never),
     spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      CLAUDE_MEM_TIER_ROUTING_ENABLED: 'false',
+      AGENT_MEM_TIER_ROUTING_ENABLED: 'false',
       // A known window: no catalog fetch, and a 400k-char generation budget.
-      CLAUDE_MEM_OBSERVER_CONTEXT_WINDOW: '200000',
+      AGENT_MEM_OBSERVER_CONTEXT_WINDOW: '200000',
     })),
     spyOn(logger, 'debug').mockImplementation(() => {}),
     spyOn(logger, 'info').mockImplementation(() => {}),

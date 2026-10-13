@@ -13,7 +13,7 @@ function makeObservationItem(type: string, overrides: Partial<Observation> = {})
     id: 1,
     memory_session_id: 'mem-1',
     content_session_id: 'sess-1',
-    project: 'claude-mem',
+    project: 'agent-mem',
     platform_source: 'claude',
     type,
     title: 'Title',
@@ -36,7 +36,7 @@ function makeSummaryItem(overrides: Partial<Summary> = {}): FeedItem {
   return {
     id: 2,
     session_id: 'sess-1',
-    project: 'claude-mem',
+    project: 'agent-mem',
     platform_source: 'claude',
     created_at_epoch: 1735689600000,
     ...overrides,
@@ -48,7 +48,7 @@ function makePromptItem(overrides: Partial<UserPrompt> = {}): FeedItem {
   return {
     id: 3,
     content_session_id: 'sess-1',
-    project: 'claude-mem',
+    project: 'agent-mem',
     platform_source: 'claude',
     prompt_number: 1,
     prompt_text: 'do the thing',

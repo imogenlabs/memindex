@@ -85,17 +85,17 @@ async function importWorkerUtilsFresh() {
 
 describe('ensureWorkerRunning — unhealthy port guard', () => {
   const originalFetch = global.fetch;
-  const originalDataDir = process.env.CLAUDE_MEM_DATA_DIR;
-  const originalScript = process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
+  const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
+  const originalScript = process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
   let dataDir: string;
   let scriptPath: string;
 
   beforeEach(() => {
-    dataDir = mkdtempSync(join(tmpdir(), 'claude-mem-unhealthy-port-'));
+    dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-unhealthy-port-'));
     scriptPath = join(dataDir, 'worker-service.cjs');
     writeFileSync(scriptPath, '');
-    process.env.CLAUDE_MEM_DATA_DIR = dataDir;
-    process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = scriptPath;
+    process.env.AGENT_MEM_DATA_DIR = dataDir;
+    process.env.AGENT_MEM_WORKER_SCRIPT_PATH = scriptPath;
     spawnCalls.length = 0;
     spawnLaunchCaps.length = 0;
     reclaimDeadlines.length = 0;
@@ -114,10 +114,10 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
   afterEach(() => {
     global.fetch = originalFetch;
     rmSync(dataDir, { recursive: true, force: true });
-    if (originalDataDir === undefined) delete process.env.CLAUDE_MEM_DATA_DIR;
-    else process.env.CLAUDE_MEM_DATA_DIR = originalDataDir;
-    if (originalScript === undefined) delete process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
-    else process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = originalScript;
+    if (originalDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
+    else process.env.AGENT_MEM_DATA_DIR = originalDataDir;
+    if (originalScript === undefined) delete process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
+    else process.env.AGENT_MEM_WORKER_SCRIPT_PATH = originalScript;
     mock.restore();
   });
 
@@ -196,7 +196,7 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
     // The killed worker's port binds free again (the release check after the
     // kill is a bind probe since #3416; the recycle path skips the pre-spawn gate).
     occupancy = 'free';
-    delete process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
+    delete process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
     const workerUtils = await importWorkerUtilsFresh();
     ownedPidInfo = { pid: 4242, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
     let nowCalls = 0;
@@ -308,7 +308,7 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
       expect(spawnCalls).toHaveLength(0);
       expect(reclaimCalls).toHaveLength(0);
       const gateError = errorSpy.mock.calls.find(([, message]) => String(message).includes('cannot be bound'));
-      expect(gateError?.[2]).toMatchObject({ fix: expect.stringContaining('CLAUDE_MEM_WORKER_PORT') });
+      expect(gateError?.[2]).toMatchObject({ fix: expect.stringContaining('AGENT_MEM_WORKER_PORT') });
     } finally {
       errorSpy.mockRestore();
     }

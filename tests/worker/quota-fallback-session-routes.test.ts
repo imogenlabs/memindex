@@ -19,20 +19,20 @@ const { SessionRoutes } = await import('../../src/services/worker/http/routes/Se
  * provider dispatch returns, so it restarts the work wherever it can run.
  */
 const ENV_KEYS = [
-  'CLAUDE_MEM_PROVIDER',
-  'CLAUDE_MEM_GEMINI_API_KEY',
-  'CLAUDE_MEM_OPENROUTER_API_KEY',
-  'CLAUDE_MEM_OPENROUTER_BASE_URL',
-  'CLAUDE_MEM_PRO_FALLBACK_AT',
-  'CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER',
-  'CLAUDE_MEM_QUOTA_FALLBACK_MODEL',
-  'CLAUDE_MEM_TIER_ROUTING_ENABLED',
+  'AGENT_MEM_PROVIDER',
+  'AGENT_MEM_GEMINI_API_KEY',
+  'AGENT_MEM_OPENROUTER_API_KEY',
+  'AGENT_MEM_OPENROUTER_BASE_URL',
+  'AGENT_MEM_PRO_FALLBACK_AT',
+  'AGENT_MEM_QUOTA_FALLBACK_PROVIDER',
+  'AGENT_MEM_QUOTA_FALLBACK_MODEL',
+  'AGENT_MEM_TIER_ROUTING_ENABLED',
 ] as const;
 
 const GEMINI_WITH_CLAUDE_FALLBACK = {
-  CLAUDE_MEM_PROVIDER: 'gemini',
-  CLAUDE_MEM_GEMINI_API_KEY: 'gemini-test-key',
-  CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER: 'claude',
+  AGENT_MEM_PROVIDER: 'gemini',
+  AGENT_MEM_GEMINI_API_KEY: 'gemini-test-key',
+  AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'claude',
 };
 
 function makeSession(): ActiveSession {
@@ -112,7 +112,7 @@ describe('quota fallback in SessionRoutes', () => {
   let spies: Array<ReturnType<typeof spyOn>>;
 
   function pin(env: Record<string, string>): void {
-    Object.assign(process.env, { CLAUDE_MEM_OPENROUTER_API_KEY: '', CLAUDE_MEM_TIER_ROUTING_ENABLED: 'false' }, env);
+    Object.assign(process.env, { AGENT_MEM_OPENROUTER_API_KEY: '', AGENT_MEM_TIER_ROUTING_ENABLED: 'false' }, env);
   }
 
   /** Run the periodic sweep, as the worker does once a minute, and let any start it schedules run. */
@@ -235,7 +235,7 @@ describe('quota fallback in SessionRoutes', () => {
   });
 
   it('with the fallback turned off, a quota pause waits out its cooldown', async () => {
-    pin({ CLAUDE_MEM_PROVIDER: 'gemini', CLAUDE_MEM_GEMINI_API_KEY: 'gemini-test-key', CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER: 'off' });
+    pin({ AGENT_MEM_PROVIDER: 'gemini', AGENT_MEM_GEMINI_API_KEY: 'gemini-test-key', AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'off' });
     const session = makeSession();
     let geminiStarts = 0;
     let claudeStarts = 0;
@@ -258,12 +258,12 @@ describe('quota fallback in SessionRoutes', () => {
     // quota fallback rule, so the sweep finds Claude's fresh breaker and starts
     // nothing: the quota fallback never routes around the cmem branch.
     pin({
-      CLAUDE_MEM_PROVIDER: 'openrouter',
-      CLAUDE_MEM_OPENROUTER_API_KEY: 'cm_pro_test-key',  // the gateway only takes a cm_pro_ key (#4276)
-      CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
-      CLAUDE_MEM_PRO_FALLBACK_AT: new Date().toISOString(),
-      CLAUDE_MEM_GEMINI_API_KEY: 'gemini-test-key',
-      CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER: 'gemini',
+      AGENT_MEM_PROVIDER: 'openrouter',
+      AGENT_MEM_OPENROUTER_API_KEY: 'cm_pro_test-key',  // the gateway only takes a cm_pro_ key (#4276)
+      AGENT_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
+      AGENT_MEM_PRO_FALLBACK_AT: new Date().toISOString(),
+      AGENT_MEM_GEMINI_API_KEY: 'gemini-test-key',
+      AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'gemini',
     });
     const session = makeSession();
     let geminiStarts = 0;
@@ -331,7 +331,7 @@ describe('quota fallback in SessionRoutes', () => {
   });
 
   it('runs the configured fallback model on a fallback run', async () => {
-    pin({ ...GEMINI_WITH_CLAUDE_FALLBACK, CLAUDE_MEM_QUOTA_FALLBACK_MODEL: 'claude-haiku-4-5-20251001' });
+    pin({ ...GEMINI_WITH_CLAUDE_FALLBACK, AGENT_MEM_QUOTA_FALLBACK_MODEL: 'claude-haiku-4-5-20251001' });
     recordQuotaExhausted('gemini', 'Daily limit reached');
     const session = makeSession();
     let modelAtStart: string | undefined = 'not started';
@@ -362,10 +362,10 @@ describe('quota fallback in SessionRoutes', () => {
 
   it('never applies the fallback model outside the fallback path', async () => {
     pin({
-      CLAUDE_MEM_PROVIDER: 'claude',
-      CLAUDE_MEM_GEMINI_API_KEY: '',
-      CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER: 'gemini',
-      CLAUDE_MEM_QUOTA_FALLBACK_MODEL: 'claude-haiku-4-5-20251001',
+      AGENT_MEM_PROVIDER: 'claude',
+      AGENT_MEM_GEMINI_API_KEY: '',
+      AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'gemini',
+      AGENT_MEM_QUOTA_FALLBACK_MODEL: 'claude-haiku-4-5-20251001',
     });
     const session = makeSession();
     let modelAtStart: string | undefined = 'not started';

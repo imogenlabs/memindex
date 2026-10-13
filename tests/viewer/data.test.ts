@@ -7,7 +7,7 @@ function makeObservation(overrides: Partial<Observation> = {}): Observation {
     id: 1,
     memory_session_id: 'mem-1',
     content_session_id: 'sess-1',
-    project: 'claude-mem',
+    project: 'agent-mem',
     platform_source: 'claude',
     type: 'discovery',
     title: 'Title',
@@ -29,7 +29,7 @@ function makeSummary(overrides: Partial<Summary> = {}): Summary {
   return {
     id: 1,
     session_id: 'sess-1',
-    project: 'claude-mem',
+    project: 'agent-mem',
     platform_source: 'claude',
     created_at_epoch: 1000,
     ...overrides,
@@ -40,7 +40,7 @@ function makePrompt(overrides: Partial<UserPrompt> = {}): UserPrompt {
   return {
     id: 1,
     content_session_id: 'sess-1',
-    project: 'claude-mem',
+    project: 'agent-mem',
     platform_source: 'claude',
     prompt_number: 1,
     prompt_text: 'hello',

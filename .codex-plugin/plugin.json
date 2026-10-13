@@ -1,13 +1,13 @@
 {
-  "name": "claude-mem",
+  "name": "agent-mem",
   "version": "13.37.0",
   "description": "Memory compression system for Claude Code - persist context across sessions",
   "author": {
-    "name": "Alex Newman",
-    "url": "https://github.com/thedotmack"
+    "name": "Michael Ashley",
+    "url": "https://github.com/smashingtags"
   },
-  "homepage": "https://github.com/thedotmack/claude-mem#readme",
-  "repository": "https://github.com/thedotmack/claude-mem",
+  "homepage": "https://github.com/smashingtags/agent-mem#readme",
+  "repository": "https://github.com/smashingtags/agent-mem",
   "license": "Apache-2.0",
   "keywords": [
     "claude",
@@ -26,10 +26,10 @@
   "mcpServers": "./plugin/.mcp.json",
   "hooks": "./plugin/hooks/codex-hooks.json",
   "interface": {
-    "displayName": "claude-mem",
+    "displayName": "Agent Mem",
     "shortDescription": "Persistent memory and context compression across coding sessions.",
-    "longDescription": "claude-mem captures coding-session activity, compresses it into reusable observations, and injects relevant context back into future Claude Code and Codex-compatible sessions.",
-    "developerName": "Alex Newman",
+    "longDescription": "agent-mem captures coding-session activity, compresses it into reusable observations, and injects relevant context back into future Claude Code and Codex-compatible sessions.",
+    "developerName": "Michael Ashley",
     "category": "Productivity",
     "capabilities": [
       "Interactive",

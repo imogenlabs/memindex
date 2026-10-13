@@ -1,4 +1,4 @@
-// Adapted from Bleed00/dsh-claude-mem, Apache-2.0; see dsh/LICENSE.
+// Adapted from Bleed00/dsh-agent-mem, Apache-2.0; see dsh/LICENSE.
 import { describe, expect, it, mock, afterEach } from 'bun:test'
 import { WorkerClient } from '../../src/integrations/dsh-plugin/worker.js'
 

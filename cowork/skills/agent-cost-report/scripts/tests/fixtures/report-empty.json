@@ -508,7 +508,7 @@
  "unmatched_transcripts": {
   "by_dir": {},
   "count": 0,
-  "note": "transcripts on this box that matched no sdk_sessions row (work claude-mem never saw); counted in the totals above",
+  "note": "transcripts on this box that matched no sdk_sessions row (work agent-mem never saw); counted in the totals above",
   "sessions": [],
   "tokens": 0,
   "usd": 0

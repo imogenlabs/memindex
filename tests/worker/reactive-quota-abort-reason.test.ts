@@ -402,7 +402,7 @@ describe('a deadline pause stays visible in telemetry and observer health', () =
     expect(health.lastErrorKind).toBe('transient');
     expect(health.lastErrorCode).toBe(DEADLINE_EXCEEDED_CODE);
     expect(health.lastErrorMessage).toContain('per-attempt deadline');
-    expect(health.lastErrorAction).toContain('CLAUDE_MEM_LLM_TIMEOUT_MS');
+    expect(health.lastErrorAction).toContain('AGENT_MEM_LLM_TIMEOUT_MS');
 
     // Still a pause: the buffered work survives for the next generator.
     expect(finalizeSession).not.toHaveBeenCalled();
@@ -426,7 +426,7 @@ describe('a deadline pause stays visible in telemetry and observer health', () =
     const lastErrorAt = health!.lastErrorAt!;
     const fresh = renderObserverHealthWarning(health!, lastErrorAt + 60_000);
     expect(fresh).toContain("can't save memories right now");
-    expect(fresh).toContain('What to do: Raise CLAUDE_MEM_LLM_TIMEOUT_MS');
+    expect(fresh).toContain('What to do: Raise AGENT_MEM_LLM_TIMEOUT_MS');
     const aged = renderObserverHealthWarning(health!, lastErrorAt + OBSERVER_QUOTA_FAILURE_STALE_AFTER_MS);
     expect(aged).toContain('last failed with requests running past their deadline');
     expect(aged).not.toContain("can't save memories right now");

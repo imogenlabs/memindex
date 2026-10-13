@@ -60,7 +60,7 @@ report exposes. Routing notes worth keeping:
   cascaded into the children via `ON UPDATE CASCADE`, which is why the guard before the storage call never
   helped. Its two *unfixed* asks — a non-`auth:`/`quota:` throw finalizing the session instead of pausing
   it, and no backoff on an unrefreshable credential retried for 10.5 h — went to plan-18.
-- **#4065** raises a cross-cutting ask (warn on any unknown `CLAUDE_MEM_*` key in settings.json) that also
+- **#4065** raises a cross-cutting ask (warn on any unknown `AGENT_MEM_*` key in settings.json) that also
   retires plan-20's decorative-config finding. Whichever plan ships the settings registry first owns it.
 - **#3897** carries an open A/B the reporter and a commenter both raised. Recommendation recorded on the
   master: ship **(A)** a provisional/`unverified` marker (prompt + validator, lands in plan-18) before
@@ -153,7 +153,7 @@ of a cluster's fix, it is named rather than duplicated.
    not a close: **#3564 vs #3403** (exec-form node launchers, identical), **#3416 / #3408 / #3309** (Windows
    port reclaim), **#3410 / #3310** (context-filter routes).
 4. **#4050 is in the wrong repo** — "FACE CARD", a standalone ~10k-line Next.js app under `facecard/` that
-   shares nothing with claude-mem. Commented, not closed; it is someone's real work and deserves a word
+   shares nothing with agent-mem. Commented, not closed; it is someone's real work and deserves a word
    from you rather than a silent close.
 5. **#3763 needs an answer from you** (see above) — which model powers hosted `cmem-observer`, and whether
    pre-subscription memories can be imported.

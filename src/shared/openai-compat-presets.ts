@@ -3,7 +3,7 @@
 /**
  * Endpoint presets for the `openai-compatible` provider.
  *
- * WHY THIS IS NOT JUST CLAUDE_MEM_OPENROUTER_BASE_URL. That setting already
+ * WHY THIS IS NOT JUST AGENT_MEM_OPENROUTER_BASE_URL. That setting already
  * turns the OpenRouter client into a generic OpenAI-compatible client, and it
  * is how people reach DeepSeek and LM Studio today. But it does so by riding
  * inside the OpenRouter provider, which carries three things that belong to
@@ -11,7 +11,7 @@
  *
  *   1. `HTTP-Referer` / `X-Title` attribution headers, which are sent to
  *      whatever host the base URL names. Pointing that at NVIDIA means
- *      claude-mem's OpenRouter leaderboard identity is announced to NVIDIA.
+ *      agent-mem's OpenRouter leaderboard identity is announced to NVIDIA.
  *   2. `usage: { include: true }`, gated on the URL containing `openrouter.ai`
  *      — one special case that has to keep growing per endpoint.
  *   3. The cmem-gateway tuple locking in `resolveOpenRouterConfig`: a
@@ -24,7 +24,7 @@
  *
  * So a third-party endpoint gets its own provider id and its own settings,
  * built on the same `OpenAICompatibleProvider` scaffolding. Nothing about the
- * OpenRouter path changes, and `CLAUDE_MEM_OPENROUTER_BASE_URL` keeps working
+ * OpenRouter path changes, and `AGENT_MEM_OPENROUTER_BASE_URL` keeps working
  * for anyone already using it.
  *
  * A preset is only a default base URL plus a default model — everything a
@@ -40,7 +40,7 @@ export interface OpenAICompatPreset {
   /** OpenAI-compatible base URL. Empty for `custom`. */
   baseUrl: string;
   /**
-   * Model used when CLAUDE_MEM_OPENAI_COMPAT_MODEL is unset. Empty when there
+   * Model used when AGENT_MEM_OPENAI_COMPAT_MODEL is unset. Empty when there
    * is no sensible default (a local server serves whatever the user loaded).
    */
   defaultModel: string;
@@ -199,7 +199,7 @@ export const OPENAI_COMPAT_PRESETS: readonly OpenAICompatPreset[] = [
     baseUrl: '',
     defaultModel: '',
     requiresApiKey: false,
-    hint: 'Set CLAUDE_MEM_OPENAI_COMPAT_BASE_URL and _MODEL by hand.',
+    hint: 'Set AGENT_MEM_OPENAI_COMPAT_BASE_URL and _MODEL by hand.',
   },
 ] as const;
 

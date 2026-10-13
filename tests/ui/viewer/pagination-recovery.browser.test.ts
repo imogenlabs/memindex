@@ -30,7 +30,7 @@ for (const scenario of ['partial', 'empty-timeline', 'empty-session']) {
         import React from 'react';
         import { createRoot } from 'react-dom/client';
         import { App } from './src/ui/viewer/App';
-        localStorage.setItem('claude-mem-welcome-dismissed', 'true');
+        localStorage.setItem('agent-mem-welcome-dismissed', 'true');
         if (${JSON.stringify(scenario)} === 'empty-session') location.hash = '#/sessions/claude/owned-session';
         let settled = 0;
         const originalFetch = window.fetch.bind(window);
@@ -105,7 +105,7 @@ for (const scenario of ['partial', 'empty-timeline', 'empty-session']) {
       if (url.pathname === '/result') { report(await request.json()); return new Response('received'); }
       return Response.json({});
     } });
-    const profile = mkdtempSync(join(tmpdir(), 'claude-mem-pagination-browser-'));
+    const profile = mkdtempSync(join(tmpdir(), 'agent-mem-pagination-browser-'));
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run', `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
     let timeout: ReturnType<typeof setTimeout>;
     try {

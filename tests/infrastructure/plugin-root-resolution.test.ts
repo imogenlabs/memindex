@@ -16,7 +16,7 @@ import { marketplaceManifestCheck, pluginRootCheck } from '../../src/npx-cli/com
 describe('resolvePluginRoot (shared worker-script oracle)', () => {
   let base: string;
   let roots: WorkerScriptSearchRoots;
-  const savedOverride = process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
+  const savedOverride = process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
   const savedPluginRoot = process.env.CLAUDE_PLUGIN_ROOT;
 
   /** A plugin root with a worker script; `deps` are declared, `installed` get node_modules entries. */
@@ -25,7 +25,7 @@ describe('resolvePluginRoot (shared worker-script oracle)', () => {
     writeFileSync(join(root, 'scripts', 'worker-service.cjs'), '// fake worker\n');
     const deps = options.deps ?? [];
     writeFileSync(join(root, 'package.json'), JSON.stringify({
-      name: 'claude-mem-plugin',
+      name: 'agent-mem-plugin',
       dependencies: Object.fromEntries(deps.map((dep) => [dep, '*'])),
     }));
     for (const dep of options.installed ?? deps) {
@@ -46,20 +46,20 @@ describe('resolvePluginRoot (shared worker-script oracle)', () => {
   }
 
   beforeEach(() => {
-    base = mkdtempSync(join(tmpdir(), 'claude-mem-plugin-root-'));
+    base = mkdtempSync(join(tmpdir(), 'agent-mem-plugin-root-'));
     roots = {
-      cacheRoot: join(base, 'cache', 'thedotmack', 'claude-mem'),
-      marketplaceRoot: join(base, 'marketplaces', 'thedotmack'),
+      cacheRoot: join(base, 'cache', 'agent-mem', 'agent-mem'),
+      marketplaceRoot: join(base, 'marketplaces', 'agent-mem'),
       cwd: join(base, 'project'),
     };
-    delete process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
+    delete process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
     delete process.env.CLAUDE_PLUGIN_ROOT;
   });
 
   afterEach(() => {
     rmSync(base, { recursive: true, force: true });
-    if (savedOverride === undefined) delete process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
-    else process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = savedOverride;
+    if (savedOverride === undefined) delete process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
+    else process.env.AGENT_MEM_WORKER_SCRIPT_PATH = savedOverride;
     if (savedPluginRoot === undefined) delete process.env.CLAUDE_PLUGIN_ROOT;
     else process.env.CLAUDE_PLUGIN_ROOT = savedPluginRoot;
   });
@@ -105,10 +105,10 @@ describe('resolvePluginRoot (shared worker-script oracle)', () => {
     expect(resolvePluginRoot(roots)?.root).toBe(cache);
   });
 
-  it('honors the CLAUDE_MEM_WORKER_SCRIPT_PATH override', () => {
+  it('honors the AGENT_MEM_WORKER_SCRIPT_PATH override', () => {
     writePluginRoot(cacheVersionDir('13.14.0'));
     const devRoot = writePluginRoot(join(base, 'dev', 'plugin'));
-    process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = join(devRoot, 'scripts', 'worker-service.cjs');
+    process.env.AGENT_MEM_WORKER_SCRIPT_PATH = join(devRoot, 'scripts', 'worker-service.cjs');
     expect(resolvePluginRoot(roots)).toEqual({ root: devRoot, version: null, missingDependencies: [] });
   });
 });
@@ -117,7 +117,7 @@ describe('findMissingPluginDependencies', () => {
   let root: string;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'claude-mem-closure-'));
+    root = mkdtempSync(join(tmpdir(), 'agent-mem-closure-'));
   });
 
   afterEach(() => {
@@ -176,15 +176,15 @@ describe('doctor plugin rows', () => {
     const row = pluginRootCheck({ root: '/x', version: '1.0.0', missingDependencies: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] });
     expect(row.status).toBe('fail');
     expect(row.detail).toContain('missing a, b, c, d, e, +2 more');
-    expect(row.detail).toContain('npx claude-mem repair');
+    expect(row.detail).toContain('npx agent-mem repair');
   });
 
   it('fails with the install hint when nothing is installed', () => {
-    expect(pluginRootCheck(null)).toMatchObject({ status: 'fail', detail: 'run `npx claude-mem install`' });
+    expect(pluginRootCheck(null)).toMatchObject({ status: 'fail', detail: 'run `npx agent-mem install`' });
   });
 
   it('warns, without failing doctor, when the marketplace manifest is missing', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'claude-mem-manifest-'));
+    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-manifest-'));
     try {
       expect(marketplaceManifestCheck(dir)).toMatchObject({ status: 'warn', required: false });
       mkdirSync(join(dir, '.claude-plugin'), { recursive: true });

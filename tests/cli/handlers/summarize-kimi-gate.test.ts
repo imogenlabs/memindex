@@ -12,16 +12,16 @@ import { hasInjected, markInjected } from '../../../src/shared/kimi-context-gate
 
 describe('summarizeHandler — kimi context-gate clearing', () => {
   let dataDir: string;
-  const origEnv = process.env.CLAUDE_MEM_DATA_DIR;
+  const origEnv = process.env.AGENT_MEM_DATA_DIR;
 
   beforeEach(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'kimi-gate-summarize-'));
-    process.env.CLAUDE_MEM_DATA_DIR = dataDir;
+    process.env.AGENT_MEM_DATA_DIR = dataDir;
   });
 
   afterEach(() => {
-    if (origEnv === undefined) delete process.env.CLAUDE_MEM_DATA_DIR;
-    else process.env.CLAUDE_MEM_DATA_DIR = origEnv;
+    if (origEnv === undefined) delete process.env.AGENT_MEM_DATA_DIR;
+    else process.env.AGENT_MEM_DATA_DIR = origEnv;
     rmSync(dataDir, { recursive: true, force: true });
   });
 

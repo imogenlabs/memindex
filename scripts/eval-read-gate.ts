@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * File Read Gate eval: gate ON against gate OFF, through real claude-mem
+ * File Read Gate eval: gate ON against gate OFF, through real agent-mem
  * workers and real Claude Code. What it proves and how to read the results:
  * evals/read-gate/README.md.
  *
@@ -52,10 +52,10 @@ const scratchDirectory = path.join(repoRoot, '.scratch', 'read-gate-eval');
 export const FIXTURE_RELATIVE_PATH = 'src/shipping/rate-calculator.ts';
 export const LARGE_FIXTURE_RELATIVE_PATH = 'src/shipping/carrier-tariffs.ts';
 /** The gate's deny reason starts with this line; the suite's trace graders match it too. */
-export const READ_GATE_DENY_MARKER = 'Full-file Read blocked by claude-mem';
+export const READ_GATE_DENY_MARKER = 'Full-file Read blocked by agent-mem';
 const EVAL_PROJECT_NAME = 'read-gate-eval';
 
-const MCP_SEARCH_TOOL_PREFIX = 'mcp__plugin_claude-mem_mcp-search__';
+const MCP_SEARCH_TOOL_PREFIX = 'mcp__plugin_agent-mem_mcp-search__';
 export const SMART_OUTLINE_TOOL = `${MCP_SEARCH_TOOL_PREFIX}smart_outline`;
 export const SMART_UNFOLD_TOOL = `${MCP_SEARCH_TOOL_PREFIX}smart_unfold`;
 export const GET_OBSERVATIONS_TOOL = `${MCP_SEARCH_TOOL_PREFIX}get_observations`;
@@ -74,20 +74,20 @@ const LARGE_FIXTURE_CASE_NAMES: readonly string[] = [CASE_GATE_ON_LARGE_FILE, CA
 const ANSWER_GRADERS = ['answer-rate', 'answer-minimum'];
 const EDIT_GRADERS = ['edited', 'old-value-gone'];
 
-// Every tool claude-mem's MCP server registers (src/servers/mcp-server.ts).
-const CLAUDE_MEM_MCP_TOOL_NAMES = [
+// Every tool agent-mem's MCP server registers (src/servers/mcp-server.ts).
+const AGENT_MEM_MCP_TOOL_NAMES = [
   'important_workflow', 'search', 'timeline', 'get_observations', 'get_tool_uses',
   'work_state_write', 'work_state_read', 'session_start_context',
   'observation_add', 'observation_record_event', 'observation_search', 'observation_context',
   'observation_generation_status', 'smart_search', 'smart_unfold', 'smart_outline',
   'build_corpus', 'list_corpora', 'prime_corpus', 'query_corpus', 'rebuild_corpus', 'reprime_corpus',
 ];
-// CLAUDE_MEM_SKIP_TOOLS matches exact tool names. It lists claude-mem's defaults
+// AGENT_MEM_SKIP_TOOLS matches exact tool names. It lists agent-mem's defaults
 // plus every tool an eval session can call, so no run queues observer work.
 const SKIPPED_TOOL_NAMES = [
   'ListMcpResourcesTool', 'SlashCommand', 'Skill', 'TodoWrite', 'AskUserQuestion',
   'Read', 'Edit', 'Write', 'NotebookEdit', 'Glob', 'Grep', 'ToolSearch', 'Task', 'Agent', 'TaskStop',
-  ...CLAUDE_MEM_MCP_TOOL_NAMES.map(name => `${MCP_SEARCH_TOOL_PREFIX}${name}`),
+  ...AGENT_MEM_MCP_TOOL_NAMES.map(name => `${MCP_SEARCH_TOOL_PREFIX}${name}`),
 ];
 
 const SEED_SUBCOMMAND = '--seed-observation-database';
@@ -531,28 +531,28 @@ function findFreePort(): Promise<number> {
   });
 }
 
-/** claude-mem's default worker port (SettingsDefaultsManager): the eval never uses it. */
+/** agent-mem's default worker port (SettingsDefaultsManager): the eval never uses it. */
 function defaultWorkerPort(): number {
   return 37700 + ((process.getuid?.() ?? 77) % 100);
 }
 
 function armSettings(arm: EvalArm): Record<string, unknown> {
   return {
-    CLAUDE_MEM_WORKER_PORT: String(arm.port),
+    AGENT_MEM_WORKER_PORT: String(arm.port),
     // This script starts the arm's worker; hooks and the MCP server must never launch another.
-    CLAUDE_MEM_WORKER_AUTOSTART: 'false',
+    AGENT_MEM_WORKER_AUTOSTART: 'false',
     // Eval runs work in <sandbox>/home/cwd and the pre-flight in <arm>/preflight/home/cwd;
     // these patterns make every one of them the project the observations were seeded into.
-    CLAUDE_MEM_PROJECT_ENVIRONMENTS: [{ name: EVAL_PROJECT_NAME, patterns: ['**/home/cwd', '**/home/cwd/**'] }],
-    CLAUDE_MEM_FILE_READ_GATE_ENABLED: arm.gateEnabled ? 'true' : 'false',
-    CLAUDE_MEM_SKIP_TOOLS: SKIPPED_TOOL_NAMES.join(','),
-    CLAUDE_MEM_SEMANTIC_INJECT: 'false',
+    AGENT_MEM_PROJECT_ENVIRONMENTS: [{ name: EVAL_PROJECT_NAME, patterns: ['**/home/cwd', '**/home/cwd/**'] }],
+    AGENT_MEM_FILE_READ_GATE_ENABLED: arm.gateEnabled ? 'true' : 'false',
+    AGENT_MEM_SKIP_TOOLS: SKIPPED_TOOL_NAMES.join(','),
+    AGENT_MEM_SEMANTIC_INJECT: 'false',
     // Search falls back to SQLite, and no chroma-mcp process starts per arm.
-    CLAUDE_MEM_CHROMA_ENABLED: 'false',
-    CLAUDE_MEM_LOG_LEVEL: 'DEBUG',
+    AGENT_MEM_CHROMA_ENABLED: 'false',
+    AGENT_MEM_LOG_LEVEL: 'DEBUG',
     // The default lives under the real HOME; a missing file keeps the arm's
     // worker from ingesting transcripts you watch day to day.
-    CLAUDE_MEM_TRANSCRIPTS_CONFIG_PATH: path.join(arm.dataDirectory, 'transcript-watch.json'),
+    AGENT_MEM_TRANSCRIPTS_CONFIG_PATH: path.join(arm.dataDirectory, 'transcript-watch.json'),
   };
 }
 
@@ -564,7 +564,7 @@ async function createEvalArm(name: ArmName, runDirectory: string, portsTaken: nu
   while (port === defaultWorkerPort() || portsTaken.includes(port)) port = await findFreePort();
   const arm: EvalArm = { name, gateEnabled: name === 'on', directory, dataDirectory, port };
   fs.writeFileSync(path.join(dataDirectory, 'settings.json'), `${JSON.stringify(armSettings(arm), null, 2)}\n`);
-  // An eval is not an install; keep it out of claude-mem's usage analytics.
+  // An eval is not an install; keep it out of agent-mem's usage analytics.
   fs.writeFileSync(path.join(dataDirectory, 'telemetry.json'), `${JSON.stringify({
     enabled: false,
     installId: 'read-gate-eval',
@@ -573,21 +573,21 @@ async function createEvalArm(name: ArmName, runDirectory: string, portsTaken: nu
   return arm;
 }
 
-/** The parent environment without CLAUDE_MEM_*: env overrides settings.json, so none of your own configuration may reach an eval worker. */
-function environmentWithoutClaudeMemSettings(): Record<string, string> {
+/** The parent environment without AGENT_MEM_*: env overrides settings.json, so none of your own configuration may reach an eval worker. */
+function environmentWithoutAgentMemSettings(): Record<string, string> {
   const environment: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith('CLAUDE_MEM_')) environment[key] = value;
+    if (value !== undefined && !key.startsWith('AGENT_MEM_')) environment[key] = value;
   }
   return environment;
 }
 
 /**
- * The real HOME stays, as in the other eval workers: every path claude-mem
- * keeps state in comes from CLAUDE_MEM_DATA_DIR and the arm's settings.json.
+ * The real HOME stays, as in the other eval workers: every path agent-mem
+ * keeps state in comes from AGENT_MEM_DATA_DIR and the arm's settings.json.
  */
 function workerEnvironment(arm: EvalArm): Record<string, string> {
-  return { ...environmentWithoutClaudeMemSettings(), CLAUDE_MEM_DATA_DIR: arm.dataDirectory };
+  return { ...environmentWithoutAgentMemSettings(), AGENT_MEM_DATA_DIR: arm.dataDirectory };
 }
 
 function runWorkerCommand(arm: EvalArm, command: 'start' | 'stop', extraEnvironment: Record<string, string> = {}): string {
@@ -606,7 +606,7 @@ function runWorkerCommand(arm: EvalArm, command: 'start' | 'stop', extraEnvironm
 function startWorker(arm: EvalArm): void {
   // settings.json says AUTOSTART=false so the eval's hooks never launch a worker;
   // this one launch is the script's own.
-  const output = runWorkerCommand(arm, 'start', { CLAUDE_MEM_WORKER_AUTOSTART: 'true' });
+  const output = runWorkerCommand(arm, 'start', { AGENT_MEM_WORKER_AUTOSTART: 'true' });
   if (!output.includes('"status":"ready"')) {
     throw new Error(`worker start (gate ${arm.name}) did not report ready: ${output.trim()}`);
   }
@@ -866,8 +866,8 @@ interface SeedObservation {
 }
 
 /**
- * Seeds once, in a child process: SessionStore's module resolves claude-mem's
- * data dir from CLAUDE_MEM_DATA_DIR when it loads, so this process never
+ * Seeds once, in a child process: SessionStore's module resolves agent-mem's
+ * data dir from AGENT_MEM_DATA_DIR when it loads, so this process never
  * imports it, and the child's environment names the seed directory. Both arms
  * get a copy of the one database, so their observation IDs match.
  */
@@ -875,19 +875,19 @@ function seedObservationDatabases(runDirectory: string, arms: EvalArm[]): Seeded
   const seedDirectory = path.join(runDirectory, 'seed');
   fs.mkdirSync(seedDirectory, { recursive: true });
   const result = spawnSync(process.execPath, [import.meta.path, SEED_SUBCOMMAND, seedDirectory], {
-    env: { ...environmentWithoutClaudeMemSettings(), CLAUDE_MEM_DATA_DIR: seedDirectory },
+    env: { ...environmentWithoutAgentMemSettings(), AGENT_MEM_DATA_DIR: seedDirectory },
     encoding: 'utf8',
     timeout: 120_000,
   });
   if (result.status !== 0) {
     throw new Error(`Seeding observations failed (exit ${result.status}): ${result.stderr || result.stdout || result.error?.message}`);
   }
-  const seedDatabasePath = path.join(seedDirectory, 'claude-mem.db');
+  const seedDatabasePath = path.join(seedDirectory, 'agent-mem.db');
   const walPath = `${seedDatabasePath}-wal`;
   if (fs.existsSync(walPath) && fs.statSync(walPath).size > 0) {
     throw new Error(`The seed database left unflushed writes in ${walPath}`);
   }
-  for (const arm of arms) fs.copyFileSync(seedDatabasePath, path.join(arm.dataDirectory, 'claude-mem.db'));
+  for (const arm of arms) fs.copyFileSync(seedDatabasePath, path.join(arm.dataDirectory, 'agent-mem.db'));
   return JSON.parse(fs.readFileSync(path.join(seedDirectory, SEEDED_OBSERVATIONS_FILE), 'utf8')) as SeededObservation[];
 }
 
@@ -895,13 +895,13 @@ function seedObservationDatabases(runDirectory: string, arms: EvalArm[]): Seeded
 async function seedObservationDatabase(seedDirectory: string | undefined): Promise<void> {
   if (!seedDirectory) throw new Error(`${SEED_SUBCOMMAND} needs the seed directory`);
   const resolvedSeedDirectory = path.resolve(seedDirectory);
-  if (process.env.CLAUDE_MEM_DATA_DIR !== resolvedSeedDirectory) {
-    throw new Error(`Refusing to seed: CLAUDE_MEM_DATA_DIR is ${process.env.CLAUDE_MEM_DATA_DIR ?? 'unset'}, not ${resolvedSeedDirectory}`);
+  if (process.env.AGENT_MEM_DATA_DIR !== resolvedSeedDirectory) {
+    throw new Error(`Refusing to seed: AGENT_MEM_DATA_DIR is ${process.env.AGENT_MEM_DATA_DIR ?? 'unset'}, not ${resolvedSeedDirectory}`);
   }
   const { DB_PATH } = await import('../src/shared/paths.js');
-  const expectedDatabasePath = path.join(resolvedSeedDirectory, 'claude-mem.db');
+  const expectedDatabasePath = path.join(resolvedSeedDirectory, 'agent-mem.db');
   if (DB_PATH !== expectedDatabasePath) {
-    throw new Error(`Refusing to seed: claude-mem resolved its database to ${DB_PATH}, not ${expectedDatabasePath}`);
+    throw new Error(`Refusing to seed: agent-mem resolved its database to ${DB_PATH}, not ${expectedDatabasePath}`);
   }
   const { SessionStore } = await import('../src/services/sqlite/SessionStore.js');
   const observations = JSON.parse(fs.readFileSync(seedObservationsPath, 'utf8')) as SeedObservation[];
@@ -967,7 +967,7 @@ function listFiles(directory: string): string[] {
   });
 }
 
-/** The eval sandbox's layout: HOME with ~/.claude-mem linked to the arm's data dir, and both fixtures in HOME/cwd dated 2026-01-01. */
+/** The eval sandbox's layout: HOME with ~/.agent-mem linked to the arm's data dir, and both fixtures in HOME/cwd dated 2026-01-01. */
 function prepareHookWorkspace(arm: EvalArm): HookWorkspace {
   const home = path.join(arm.directory, 'preflight', 'home');
   const cwd = path.join(home, 'cwd');
@@ -975,7 +975,7 @@ function prepareHookWorkspace(arm: EvalArm): HookWorkspace {
   fs.cpSync(fixtureDirectory, cwd, { recursive: true });
   fs.cpSync(largeFixtureDirectory, cwd, { recursive: true });
   for (const file of listFiles(cwd)) fs.utimesSync(file, FIXTURE_MTIME, FIXTURE_MTIME);
-  fs.symlinkSync(arm.dataDirectory, path.join(home, '.claude-mem'));
+  fs.symlinkSync(arm.dataDirectory, path.join(home, '.agent-mem'));
   return {
     home,
     cwd,
@@ -1182,7 +1182,7 @@ function runPluginEval(options: RunnerOptions, outputDirectory: string): number 
   const result = spawnSync('claude', evalArguments, {
     cwd: repoRoot,
     stdio: 'inherit',
-    env: environmentWithoutClaudeMemSettings(),
+    env: environmentWithoutAgentMemSettings(),
   });
   if (result.error) throw new Error(`Could not run claude: ${result.error.message}`);
   return result.status ?? 1;

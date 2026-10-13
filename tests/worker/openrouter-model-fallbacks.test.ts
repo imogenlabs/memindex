@@ -12,17 +12,17 @@ import { DEFAULT_OPENROUTER_API_URL, isOpenRouterApiUrl } from '../../src/shared
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 
 const ENV_KEYS = [
-  'CLAUDE_MEM_OPENROUTER_API_KEY',
-  'CLAUDE_MEM_OPENROUTER_BASE_URL',
-  'CLAUDE_MEM_OPENROUTER_MODEL',
+  'AGENT_MEM_OPENROUTER_API_KEY',
+  'AGENT_MEM_OPENROUTER_BASE_URL',
+  'AGENT_MEM_OPENROUTER_MODEL',
   'OPENROUTER_BASE_URL',
-  'CLAUDE_MEM_ENV_FILE',
+  'AGENT_MEM_ENV_FILE',
   'CMEM_PRO_ORIGIN',
 ] as const;
 
 const MESSAGES = [{ role: 'user' as const, content: 'hi' }];
 
-describe('CLAUDE_MEM_OPENROUTER_MODEL as a fallback list', () => {
+describe('AGENT_MEM_OPENROUTER_MODEL as a fallback list', () => {
   let tempDir: string;
   let settingsPath: string;
   let savedEnv: Record<string, string | undefined>;
@@ -36,7 +36,7 @@ describe('CLAUDE_MEM_OPENROUTER_MODEL as a fallback list', () => {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
-    process.env.CLAUDE_MEM_ENV_FILE = join(tempDir, '.env');
+    process.env.AGENT_MEM_ENV_FILE = join(tempDir, '.env');
   });
 
   afterEach(() => {
@@ -49,8 +49,8 @@ describe('CLAUDE_MEM_OPENROUTER_MODEL as a fallback list', () => {
 
   const write = (model: unknown): void => {
     writeFileSync(settingsPath, JSON.stringify({
-      CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-or-personal',
-      CLAUDE_MEM_OPENROUTER_MODEL: model,
+      AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-personal',
+      AGENT_MEM_OPENROUTER_MODEL: model,
     }));
   };
 
@@ -88,7 +88,7 @@ describe('CLAUDE_MEM_OPENROUTER_MODEL as a fallback list', () => {
   });
 
   it('falls back to the shipped default for an empty or unusable setting', () => {
-    const shipped = SettingsDefaultsManager.getAllDefaults().CLAUDE_MEM_OPENROUTER_MODEL;
+    const shipped = SettingsDefaultsManager.getAllDefaults().AGENT_MEM_OPENROUTER_MODEL;
     for (const raw of [[], '', '   ', ',,', 42]) {
       write(raw);
       const config = resolveOpenRouterConfig(settingsPath);

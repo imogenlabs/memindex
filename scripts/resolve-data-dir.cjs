@@ -22,7 +22,7 @@ function expandHome(filePath, platform = process.platform, home = homedir()) {
 function classifySettingsDocument(document) {
   const env = document.env;
   return env !== null && typeof env === 'object' && !Array.isArray(env)
-    && Object.keys(env).some(key => key.startsWith('CLAUDE_MEM_')) ? 'nested' : 'flat';
+    && Object.keys(env).some(key => key.startsWith('AGENT_MEM_')) ? 'nested' : 'flat';
 }
 
 function settingsTarget(document) {
@@ -42,18 +42,18 @@ function readJsonFileWithBom(filepath) {
 }
 
 function resolveDataDir() {
-  if (process.env.CLAUDE_MEM_DATA_DIR) {
-    return expandHome(process.env.CLAUDE_MEM_DATA_DIR);
+  if (process.env.AGENT_MEM_DATA_DIR) {
+    return expandHome(process.env.AGENT_MEM_DATA_DIR);
   }
-  const defaultDataDir = join(homedir(), '.claude-mem');
+  const defaultDataDir = join(homedir(), '.agent-mem');
   const settingsPath = join(defaultDataDir, 'settings.json');
   try {
     if (existsSync(settingsPath)) {
       const raw = readJsonFileWithBom(settingsPath);
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return defaultDataDir;
       const settings = settingsTarget(raw);
-      if (typeof settings.CLAUDE_MEM_DATA_DIR === 'string' && settings.CLAUDE_MEM_DATA_DIR) {
-        return expandHome(settings.CLAUDE_MEM_DATA_DIR);
+      if (typeof settings.AGENT_MEM_DATA_DIR === 'string' && settings.AGENT_MEM_DATA_DIR) {
+        return expandHome(settings.AGENT_MEM_DATA_DIR);
       }
     }
   } catch {

@@ -1,5 +1,5 @@
 /**
- * `npx claude-mem doctor` — a minimal diagnostic that probes every layer an
+ * `npx agent-mem doctor` — a minimal diagnostic that probes every layer an
  * operator would otherwise check by hand (#2548). Read-only: it never mutates
  * state. Exits 0 when all REQUIRED checks pass, 1 otherwise, so it is CI/script
  * friendly.
@@ -143,7 +143,7 @@ function chromaDiagnosticChecks(chroma: ChromaCrashState): CheckResult[] {
       name: 'Chroma prewarm',
       status: 'warn',
       detail: chroma.prewarm.state === 'stopped'
-        ? `stopped after ${chroma.prewarm.consecutiveFailures} consecutive uvx failures — fix uv or free disk space, then run \`npx claude-mem restart\``
+        ? `stopped after ${chroma.prewarm.consecutiveFailures} consecutive uvx failures — fix uv or free disk space, then run \`npx agent-mem restart\``
         : `paused after ${chroma.prewarm.consecutiveFailures} consecutive uvx failures; retrying with a growing cooldown`,
       required: false,
     });
@@ -183,7 +183,7 @@ async function probeChromaCensus(): Promise<CheckResult> {
       return {
         name,
         status: 'warn',
-        detail: `${detail} — orphans are reaped at the next worker start (claude-mem worker restart)`,
+        detail: `${detail} — orphans are reaped at the next worker start (agent-mem worker restart)`,
         required: false,
       };
     }
@@ -204,7 +204,7 @@ const MISSING_DEPENDENCIES_SHOWN = 5;
 export function pluginRootCheck(resolution: PluginRootResolution | null): CheckResult {
   const name = 'Plugin installed';
   if (!resolution) {
-    return { name, status: 'fail', detail: 'run `npx claude-mem install`', required: true };
+    return { name, status: 'fail', detail: 'run `npx agent-mem install`', required: true };
   }
   const where = resolution.version ? `${resolution.root} (v${resolution.version})` : resolution.root;
   const missing = resolution.missingDependencies;
@@ -216,7 +216,7 @@ export function pluginRootCheck(resolution: PluginRootResolution | null): CheckR
   return {
     name,
     status: 'fail',
-    detail: `${where} — missing ${shown}${more} — run \`npx claude-mem repair\``,
+    detail: `${where} — missing ${shown}${more} — run \`npx agent-mem repair\``,
     required: true,
   };
 }
@@ -230,7 +230,7 @@ export async function treeSitterCliCheck(pluginRoot: string): Promise<CheckResul
     : {
         name,
         status: 'warn',
-        detail: `missing or unusable at ${binaryPath} — smart_search/smart_outline disabled; run \`npx claude-mem repair\``,
+        detail: `missing or unusable at ${binaryPath} — smart_search/smart_outline disabled; run \`npx agent-mem repair\``,
         required: false,
       };
 }
@@ -243,7 +243,7 @@ export function marketplaceManifestCheck(marketplaceDir: string): CheckResult {
     : {
         name: 'Marketplace manifest',
         status: 'warn',
-        detail: 'missing — Claude Code may not find the plugin; run `npx claude-mem install`',
+        detail: 'missing — Claude Code may not find the plugin; run `npx agent-mem install`',
         required: false,
       };
 }
@@ -297,10 +297,10 @@ export async function runDoctorCommand(): Promise<void> {
   const marketplaceDetail = marketplaceCurrent
     ? 'node_modules and install marker present'
     : !depsPresent
-      ? 'node_modules missing — run `npx claude-mem repair`'
+      ? 'node_modules missing — run `npx agent-mem repair`'
       : !markerPresent
         ? 'node_modules present; no npx install marker (normal for marketplace/dev installs)'
-        : 'install marker stale — run `npx claude-mem repair`';
+        : 'install marker stale — run `npx agent-mem repair`';
   const marketplaceStatus: CheckStatus = !installed
     ? 'warn'
     : marketplaceCurrent
@@ -325,7 +325,7 @@ export async function runDoctorCommand(): Promise<void> {
   const workerHost = getWorkerHost({ readOnly: true });
   const workerPort = String(getWorkerPort({ readOnly: true }));
   let workerStatus: CheckStatus = 'fail';
-  let workerDetail = `no response at http://${formatHostForUrl(workerHost)}:${workerPort} — start with \`npx claude-mem start\``;
+  let workerDetail = `no response at http://${formatHostForUrl(workerHost)}:${workerPort} — start with \`npx agent-mem start\``;
   let chromaChecks: CheckResult[] = [];
   try {
     const worker = await probeWorkerHealth(workerHost, workerPort);
@@ -343,7 +343,7 @@ export async function runDoctorCommand(): Promise<void> {
   });
   checks.push(...chromaChecks);
 
-  // 6. Windows Git Bash reachability. All claude-mem hooks run via
+  // 6. Windows Git Bash reachability. All agent-mem hooks run via
   // `"shell": "bash"`; on Windows, Claude Code resolves that through Git for
   // Windows with no WSL fallback. No-op on macOS/Linux.
   if (IS_WINDOWS) {
@@ -384,7 +384,7 @@ export async function runDoctorCommand(): Promise<void> {
   // parsed directly rather than through ProcessRegistry, whose initialize() prunes and persists.
   checks.push(await probeChromaCensus());
 
-  console.log(styleText('bold', '\nclaude-mem doctor\n'));
+  console.log(styleText('bold', '\nagent-mem doctor\n'));
   for (const c of checks) {
     console.log(`  ${icon(c.status)} ${c.name.padEnd(22)} ${styleText('dim', c.detail)}`);
   }

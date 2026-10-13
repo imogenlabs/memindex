@@ -335,14 +335,14 @@ export class WorkerService implements WorkerRef {
 
     // Observation TV remote broadcast secret. Must be read from settings.json —
     // SettingsDefaultsManager.get() only consults process.env and DEFAULTS, so a
-    // token written to ~/.claude-mem/settings.json would be invisible to it.
+    // token written to ~/.agent-mem/settings.json would be invisible to it.
     // Whitespace-only is OFF, not a secret equal to a space.
     // RESOLUTION POINT: the token is the single switch. It is passed to the
     // Server below as `remoteReadOnly`, and only when it is non-empty — so a
     // token-less install constructs an options object identical to today's and
     // the read-only guard is never mounted.
     const workerSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    const tvToken = (workerSettings.CLAUDE_MEM_TV_TOKEN ?? '').trim();
+    const tvToken = (workerSettings.AGENT_MEM_TV_TOKEN ?? '').trim();
     this.tvToken = tvToken;
 
     this.server = new Server({
@@ -374,7 +374,7 @@ export class WorkerService implements WorkerRef {
         new BetterAuthRoutes(() => this.dbManager.getConnection()),
       ],
       ...(tvToken ? { remoteReadOnly: { getToken: () => tvToken } } : {}),
-      // Browser access: same-host and CLAUDE_MEM_ALLOWED_ORIGINS for CORS, plus
+      // Browser access: same-host and AGENT_MEM_ALLOWED_ORIGINS for CORS, plus
       // the DNS-rebinding Host check. Read once at boot; restart to change it.
       originPolicy: buildWorkerOriginPolicy(workerSettings),
     });
@@ -395,49 +395,49 @@ export class WorkerService implements WorkerRef {
   }
 
   /**
-   * Opt-in idle exit (CLAUDE_MEM_IDLE_EXIT_SEC, default '0' = never): after
+   * Opt-in idle exit (AGENT_MEM_IDLE_EXIT_SEC, default '0' = never): after
    * the window elapses with no session activity or running generator, no
    * queued work, no open or recent request and no AI interaction, the worker
-   * shuts itself down through the same graceful sequence as `claude-mem stop`
+   * shuts itself down through the same graceful sequence as `agent-mem stop`
    * (reason 'idle').
    *
    * Never armed where nothing would start the worker again: with
-   * CLAUDE_MEM_WORKER_AUTOSTART=false hooks and the MCP server never launch
+   * AGENT_MEM_WORKER_AUTOSTART=false hooks and the MCP server never launch
    * one (and a clean exit 0 is not restarted by an on-failure process
    * manager), and a running transcript watcher is the only capture for the
    * hosts it watches.
    */
   private startIdleExitMonitor(settings: ReturnType<typeof SettingsDefaultsManager.loadFromFile>): void {
-    const configuredIdleExitMs = parseIdleExitMs(settings.CLAUDE_MEM_IDLE_EXIT_SEC);
+    const configuredIdleExitMs = parseIdleExitMs(settings.AGENT_MEM_IDLE_EXIT_SEC);
     if (configuredIdleExitMs === null) {
-      logger.warn('SYSTEM', 'Ignoring invalid CLAUDE_MEM_IDLE_EXIT_SEC (expected a non-negative integer of seconds)', {
-        value: settings.CLAUDE_MEM_IDLE_EXIT_SEC,
+      logger.warn('SYSTEM', 'Ignoring invalid AGENT_MEM_IDLE_EXIT_SEC (expected a non-negative integer of seconds)', {
+        value: settings.AGENT_MEM_IDLE_EXIT_SEC,
       });
       return;
     }
     if (configuredIdleExitMs === 0) return;
     if (isWorkerAutostartDisabled(settings)) {
-      logger.warn('SYSTEM', 'Idle exit stays off: CLAUDE_MEM_WORKER_AUTOSTART=false, so nothing would start the worker again', {
-        value: settings.CLAUDE_MEM_IDLE_EXIT_SEC,
+      logger.warn('SYSTEM', 'Idle exit stays off: AGENT_MEM_WORKER_AUTOSTART=false, so nothing would start the worker again', {
+        value: settings.AGENT_MEM_IDLE_EXIT_SEC,
       });
       return;
     }
     if (this.transcriptWatcher !== null) {
       logger.warn('SYSTEM', 'Idle exit stays off: transcript watches are active, and only a running worker captures them', {
-        value: settings.CLAUDE_MEM_IDLE_EXIT_SEC,
+        value: settings.AGENT_MEM_IDLE_EXIT_SEC,
       });
       return;
     }
     if (this.memoryFileWatcher != null) {
       logger.warn('SYSTEM', 'Idle exit stays off: memory-file watches are active, and only a running worker captures them', {
-        value: settings.CLAUDE_MEM_IDLE_EXIT_SEC,
+        value: settings.AGENT_MEM_IDLE_EXIT_SEC,
       });
       return;
     }
     let idleExitMs = configuredIdleExitMs;
     if (idleExitMs < MIN_IDLE_EXIT_MS) {
-      logger.warn('SYSTEM', 'CLAUDE_MEM_IDLE_EXIT_SEC is below the 60 s minimum; using 60', {
-        value: settings.CLAUDE_MEM_IDLE_EXIT_SEC,
+      logger.warn('SYSTEM', 'AGENT_MEM_IDLE_EXIT_SEC is below the 60 s minimum; using 60', {
+        value: settings.AGENT_MEM_IDLE_EXIT_SEC,
       });
       idleExitMs = MIN_IDLE_EXIT_MS;
     }
@@ -557,7 +557,7 @@ export class WorkerService implements WorkerRef {
     this.server.registerRoutes(new WorkStateRoutes(this.dbManager));
     this.server.registerRoutes(new SettingsRoutes(this.settingsManager));
     this.server.registerRoutes(new LogsRoutes());
-    this.server.registerRoutes(new MemoryRoutes(this.dbManager, 'claude-mem'));
+    this.server.registerRoutes(new MemoryRoutes(this.dbManager, 'agent-mem'));
     this.server.registerRoutes(new MemoryIngestRoutes(this.dbManager));
     this.server.registerRoutes(new DedupRoutes(this.dbManager));
     this.server.registerRoutes(new ServerV1Routes({
@@ -655,10 +655,10 @@ export class WorkerService implements WorkerRef {
       });
     } else if (host !== '127.0.0.1' && host !== '::1' && host !== '::ffff:127.0.0.1' && host !== 'localhost') {
       // Warn, do not refuse to bind: docs/docker.md tells people to set
-      // CLAUDE_MEM_WORKER_HOST=0.0.0.0, and refusing would break that install.
+      // AGENT_MEM_WORKER_HOST=0.0.0.0, and refusing would break that install.
       logger.warn(
         'SECURITY',
-        'Worker bound to a non-loopback host with no CLAUDE_MEM_TV_TOKEN — the full worker API, including provider API keys via GET /api/settings, is reachable from the network',
+        'Worker bound to a non-loopback host with no AGENT_MEM_TV_TOKEN — the full worker API, including provider API keys via GET /api/settings, is reachable from the network',
         { host }
       );
     }
@@ -696,7 +696,7 @@ export class WorkerService implements WorkerRef {
 
       const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
 
-      const modeId = settings.CLAUDE_MEM_MODE;
+      const modeId = settings.AGENT_MEM_MODE;
       ModeManager.getInstance().loadMode(modeId);
       logger.info('SYSTEM', `Mode loaded: ${modeId}`);
 
@@ -720,18 +720,18 @@ export class WorkerService implements WorkerRef {
       // provisionTreeSitterCliForPluginRoot for why the worker does it.
       const pluginRoot = path.dirname(__dirname);
       provisionTreeSitterCliForPluginRoot(pluginRoot).catch(error => {
-        logger.warn('SYSTEM', 'tree-sitter CLI provisioning failed: smart_search, smart_outline and smart_unfold cannot parse, and the File Read Gate stays off, until the next worker start retries (or npx claude-mem repair)', { pluginRoot }, error instanceof Error ? error : new Error(String(error)));
+        logger.warn('SYSTEM', 'tree-sitter CLI provisioning failed: smart_search, smart_outline and smart_unfold cannot parse, and the File Read Gate stays off, until the next worker start retries (or npx agent-mem repair)', { pluginRoot }, error instanceof Error ? error : new Error(String(error)));
       });
 
       logger.info('WORKER', 'Checking for one-time CWD remap...');
       runOneTimeCwdRemap();
 
-      const chromaEnabled = settings.CLAUDE_MEM_CHROMA_ENABLED !== 'false';
+      const chromaEnabled = settings.AGENT_MEM_CHROMA_ENABLED !== 'false';
       if (chromaEnabled) {
         this.chromaMcpManager = ChromaMcpManager.getInstance();
         logger.info('SYSTEM', 'ChromaMcpManager initialized (lazy - connects on first use)');
       } else {
-        logger.info('SYSTEM', 'Chroma disabled via CLAUDE_MEM_CHROMA_ENABLED=false, skipping ChromaMcpManager');
+        logger.info('SYSTEM', 'Chroma disabled via AGENT_MEM_CHROMA_ENABLED=false, skipping ChromaMcpManager');
       }
 
       logger.info('WORKER', 'Initializing database manager...');
@@ -789,15 +789,15 @@ export class WorkerService implements WorkerRef {
           chromaSync: this.dbManager.getChromaSync(),
         });
         this.syncClient = new SyncClient(syncApply, {
-          hubUrl: settings.CLAUDE_MEM_CLOUD_SYNC_HUB_URL,
-          token: settings.CLAUDE_MEM_CLOUD_SYNC_TOKEN,
-          userId: settings.CLAUDE_MEM_CLOUD_SYNC_USER_ID,
+          hubUrl: settings.AGENT_MEM_CLOUD_SYNC_HUB_URL,
+          token: settings.AGENT_MEM_CLOUD_SYNC_TOKEN,
+          userId: settings.AGENT_MEM_CLOUD_SYNC_USER_ID,
           deviceId: pullDeviceId,
-          deviceName: settings.CLAUDE_MEM_CLOUD_SYNC_DEVICE_NAME,
+          deviceName: settings.AGENT_MEM_CLOUD_SYNC_DEVICE_NAME,
           isSessionActive: () => this.sessionManager.getActiveSessionCount() > 0,
           // Advisory WebSocket (plan Phase 4): enabled by default alongside
-          // the hub URL; CLAUDE_MEM_CLOUD_SYNC_WS='false' pins HTTP-only.
-          wsEnabled: settings.CLAUDE_MEM_CLOUD_SYNC_WS !== 'false',
+          // the hub URL; AGENT_MEM_CLOUD_SYNC_WS='false' pins HTTP-only.
+          wsEnabled: settings.AGENT_MEM_CLOUD_SYNC_WS !== 'false',
           // While the socket is live, pushes debounce at the fast tier —
           // fan-out makes the push the delivery (Phase 4 task 3).
           onSocketLiveChange: (live) => cloudSyncForPull.setFastDebounce(live),
@@ -871,8 +871,8 @@ export class WorkerService implements WorkerRef {
       const buildLifecycleProps = (): Record<string, unknown> => {
         const props: Record<string, unknown> = {
           runtime_mode: 'worker',
-          provider: settings.CLAUDE_MEM_PROVIDER,
-          mode: settings.CLAUDE_MEM_MODE,
+          provider: settings.AGENT_MEM_PROVIDER,
+          mode: settings.AGENT_MEM_MODE,
         };
         try {
           const row = this.dbManager.getConnection()
@@ -922,9 +922,9 @@ export class WorkerService implements WorkerRef {
 
       await this.startTranscriptWatcher(settings);
       try {
-        const roots = parseMemoryWatchRoots(settings.CLAUDE_MEM_MEMORY_WATCH_ROOTS);
+        const roots = parseMemoryWatchRoots(settings.AGENT_MEM_MEMORY_WATCH_ROOTS);
         if (roots.length) {
-          this.memoryFileWatcher = new MemoryFileWatcher(roots, input => saveMemory(this.dbManager, 'claude-mem', input));
+          this.memoryFileWatcher = new MemoryFileWatcher(roots, input => saveMemory(this.dbManager, 'agent-mem', input));
           this.memoryFileWatcher.start();
         }
       } catch (error) {
@@ -1023,13 +1023,13 @@ export class WorkerService implements WorkerRef {
   }
 
   private async startTranscriptWatcher(settings: ReturnType<typeof SettingsDefaultsManager.loadFromFile>): Promise<void> {
-    const transcriptsEnabled = settings.CLAUDE_MEM_TRANSCRIPTS_ENABLED !== 'false';
+    const transcriptsEnabled = settings.AGENT_MEM_TRANSCRIPTS_ENABLED !== 'false';
     if (!transcriptsEnabled) {
-      logger.info('TRANSCRIPT', 'Transcript watcher disabled via CLAUDE_MEM_TRANSCRIPTS_ENABLED=false');
+      logger.info('TRANSCRIPT', 'Transcript watcher disabled via AGENT_MEM_TRANSCRIPTS_ENABLED=false');
       return;
     }
 
-    const configPath = settings.CLAUDE_MEM_TRANSCRIPTS_CONFIG_PATH || DEFAULT_CONFIG_PATH;
+    const configPath = settings.AGENT_MEM_TRANSCRIPTS_CONFIG_PATH || DEFAULT_CONFIG_PATH;
     const resolvedConfigPath = expandHomePath(configPath);
 
     if (!existsSync(resolvedConfigPath)) {
@@ -1058,14 +1058,14 @@ export class WorkerService implements WorkerRef {
     if (scoped > 0) {
       logger.info('TRANSCRIPT', 'Scoped Codex transcript watch to subagent sessions; native hooks own top-level sessions', {
         scoped,
-        enabledBy: 'CLAUDE_MEM_CODEX_SUBAGENT_INGESTION=true',
-        skipSetting: 'CLAUDE_MEM_SKIP_SUBAGENT_OBSERVATIONS=true',
+        enabledBy: 'AGENT_MEM_CODEX_SUBAGENT_INGESTION=true',
+        skipSetting: 'AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS=true',
       });
     }
     if (removed > 0) {
       logger.info('TRANSCRIPT', 'Skipped Codex transcript watch: native hooks own top-level sessions; Codex subagent capture is opt-in', {
         removed,
-        subagentOptInSetting: 'CLAUDE_MEM_CODEX_SUBAGENT_INGESTION=true',
+        subagentOptInSetting: 'AGENT_MEM_CODEX_SUBAGENT_INGESTION=true',
       });
     }
 
@@ -1290,7 +1290,7 @@ function runServerServiceCli(command: string, extraArgs: string[] = []): void {
       serverScript = legacyScript;
     } else {
       console.error(`Server script not found at: ${serverScript}`);
-      console.error('Rebuild or reinstall claude-mem so server-service.cjs is available.');
+      console.error('Rebuild or reinstall agent-mem so server-service.cjs is available.');
       process.exit(1);
     }
   }
@@ -1300,7 +1300,7 @@ function runServerServiceCli(command: string, extraArgs: string[] = []): void {
     windowsHide: true,
     // Strip host CLI bleed-through (CLAUDE_CODE_*, including EFFORT_LEVEL) and
     // Anthropic credentials before handing env to the spawned daemon. The
-    // daemon re-reads its own credentials from ~/.claude-mem/.env. See
+    // daemon re-reads its own credentials from ~/.agent-mem/.env. See
     // env-isolation discipline (#2357 / #2375).
     env: sanitizeEnv(process.env),
   });
@@ -1438,7 +1438,7 @@ async function main() {
     // exit(0) and no trace — indistinguishable from a crash, and only
     // discoverable by reverse-engineering the bundle. One INFO line turns
     // "memory mysteriously stopped" into an obvious cause.
-    logger.info('SYSTEM', 'Worker not starting: claude-mem is disabled in Claude settings (enabledPlugins["claude-mem@thedotmack"] === false). Re-enable the plugin to resume memory capture.', {
+    logger.info('SYSTEM', 'Worker not starting: agent-mem is disabled in Claude settings (enabledPlugins["agent-mem@agent-mem"] === false). Re-enable the plugin to resume memory capture.', {
       command: command ?? '(none)',
       configDir: process.env.CLAUDE_CONFIG_DIR || '~/.claude',
     });
@@ -1449,7 +1449,7 @@ async function main() {
 
   function exitWithStatus(status: 'ready' | 'error', message?: string): never {
     const output = buildStatusOutput(status, message, {
-      includeSuppressOutput: process.env.CLAUDE_MEM_CODEX_HOOK !== '1',
+      includeSuppressOutput: process.env.AGENT_MEM_CODEX_HOOK !== '1',
     });
     console.log(JSON.stringify(output));
     process.exit(0);
@@ -1730,7 +1730,7 @@ async function main() {
       const platform = process.argv[3];
       const event = process.argv[4];
       if (!platform || !event) {
-        console.error('Usage: claude-mem hook <platform> <event>');
+        console.error('Usage: agent-mem hook <platform> <event>');
         console.error('Platforms: claude-code, codex, cursor, antigravity-cli, raw');
         console.error('Events: context, session-init, observation, summarize, user-message');
         process.exit(1);
@@ -1851,7 +1851,7 @@ async function main() {
     case '--daemon':
     default: {
       // Before anything below spawns a child (the reclaim probes, the
-      // supervisor, chroma-mcp), stand in claude-mem's data dir rather than
+      // supervisor, chroma-mcp), stand in agent-mem's data dir rather than
       // whatever cwd this daemon was launched with (#3706; EPERM on
       // cross-spawn's chdir-back from an ACL-locked cwd).
       pinDaemonWorkingDirectory();
@@ -1995,7 +1995,7 @@ export function formatDependencyHealthHint(health: WorkerHealthSnapshot): string
     return `${status.dependency}: ${status.kind}`;
   });
 
-  return `  Dependencies: degraded (${labels.join(', ')}). Run npx claude-mem doctor or open Settings for remediation.`;
+  return `  Dependencies: degraded (${labels.join(', ')}). Run npx agent-mem doctor or open Settings for remediation.`;
 }
 
 /**
@@ -2024,7 +2024,7 @@ async function fetchWorkerHealth(port: number, timeoutMs: number): Promise<Worke
  * hand keeps the output consistent with what `status` just reported.
  */
 function printQueueStatusIfBullMq(health: WorkerHealthSnapshot): void {
-  if (SettingsDefaultsManager.get('CLAUDE_MEM_QUEUE_ENGINE').trim().toLowerCase() !== 'bullmq') {
+  if (SettingsDefaultsManager.get('AGENT_MEM_QUEUE_ENGINE').trim().toLowerCase() !== 'bullmq') {
     return;
   }
   const redis = health.queue?.redis;
@@ -2033,11 +2033,11 @@ function printQueueStatusIfBullMq(health: WorkerHealthSnapshot): void {
   }
   const target = `${redis.host ?? 'unknown'}:${redis.port ?? 'unknown'}`;
   const suffix = redis.status === 'ok' ? '' : ` (${redis.error ?? 'unhealthy'})`;
-  console.log(`  Queue: BullMQ Redis ${redis.status ?? 'unknown'} at ${target} [${redis.mode ?? 'external'}, prefix=${redis.prefix ?? 'claude_mem'}]${suffix}`);
+  console.log(`  Queue: BullMQ Redis ${redis.status ?? 'unknown'} at ${target} [${redis.mode ?? 'external'}, prefix=${redis.prefix ?? 'agent_mem'}]${suffix}`);
 }
 
 const isMainModule = typeof require !== 'undefined' && typeof module !== 'undefined'
-  ? require.main === module || !module.parent || process.env.CLAUDE_MEM_MANAGED === 'true'
+  ? require.main === module || !module.parent || process.env.AGENT_MEM_MANAGED === 'true'
   : (Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href)
     || process.argv[1]?.endsWith('worker-service')
     || process.argv[1]?.endsWith('worker-service.cjs')

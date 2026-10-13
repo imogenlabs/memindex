@@ -47,12 +47,12 @@ describe('GET /api/settings masks every secret shape', () => {
   });
 
   const STORED = {
-    CLAUDE_MEM_PROVIDER: 'openrouter',
-    CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-or-v1-singleSECRET0001',
-    CLAUDE_MEM_OPENROUTER_API_KEYS: ['sk-or-v1-arraySECRET0002', 'sk-or-v1-arraySECRET0003'],
-    CLAUDE_MEM_GEMINI_API_KEYS: 'AIza-listSECRET0004,AIza-listSECRET0005',
-    CLAUDE_MEM_OPENAI_COMPAT_API_KEYS: 'nvapi-lineSECRET0006\nnvapi-lineSECRET0007',
-    CLAUDE_MEM_OPENAI_COMPAT_API_KEY: 'nvapi-singleSECRET0008',
+    AGENT_MEM_PROVIDER: 'openrouter',
+    AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-v1-singleSECRET0001',
+    AGENT_MEM_OPENROUTER_API_KEYS: ['sk-or-v1-arraySECRET0002', 'sk-or-v1-arraySECRET0003'],
+    AGENT_MEM_GEMINI_API_KEYS: 'AIza-listSECRET0004,AIza-listSECRET0005',
+    AGENT_MEM_OPENAI_COMPAT_API_KEYS: 'nvapi-lineSECRET0006\nnvapi-lineSECRET0007',
+    AGENT_MEM_OPENAI_COMPAT_API_KEY: 'nvapi-singleSECRET0008',
   };
 
   it('never returns a stored key in cleartext, whether a string, a comma or newline list, or an array', () => {
@@ -71,20 +71,20 @@ describe('GET /api/settings masks every secret shape', () => {
     expect(posted.status()).toBe(200);
 
     const after = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(after.CLAUDE_MEM_OPENROUTER_API_KEY).toBe(STORED.CLAUDE_MEM_OPENROUTER_API_KEY);
-    expect(after.CLAUDE_MEM_OPENROUTER_API_KEYS).toEqual(STORED.CLAUDE_MEM_OPENROUTER_API_KEYS);
-    expect(after.CLAUDE_MEM_GEMINI_API_KEYS).toBe(STORED.CLAUDE_MEM_GEMINI_API_KEYS);
-    expect(after.CLAUDE_MEM_OPENAI_COMPAT_API_KEYS).toBe(STORED.CLAUDE_MEM_OPENAI_COMPAT_API_KEYS);
-    expect(after.CLAUDE_MEM_OPENAI_COMPAT_API_KEY).toBe(STORED.CLAUDE_MEM_OPENAI_COMPAT_API_KEY);
+    expect(after.AGENT_MEM_OPENROUTER_API_KEY).toBe(STORED.AGENT_MEM_OPENROUTER_API_KEY);
+    expect(after.AGENT_MEM_OPENROUTER_API_KEYS).toEqual(STORED.AGENT_MEM_OPENROUTER_API_KEYS);
+    expect(after.AGENT_MEM_GEMINI_API_KEYS).toBe(STORED.AGENT_MEM_GEMINI_API_KEYS);
+    expect(after.AGENT_MEM_OPENAI_COMPAT_API_KEYS).toBe(STORED.AGENT_MEM_OPENAI_COMPAT_API_KEYS);
+    expect(after.AGENT_MEM_OPENAI_COMPAT_API_KEY).toBe(STORED.AGENT_MEM_OPENAI_COMPAT_API_KEY);
   });
 
   it('still takes a real replacement pool from the viewer', () => {
     writeFileSync(settingsPath, JSON.stringify(STORED));
     const routes = handlers();
     const got = call(routes['GET /api/settings']).payload;
-    call(routes['POST /api/settings'], { ...got, CLAUDE_MEM_OPENROUTER_API_KEYS: 'sk-or-v1-new1,sk-or-v1-new2' });
+    call(routes['POST /api/settings'], { ...got, AGENT_MEM_OPENROUTER_API_KEYS: 'sk-or-v1-new1,sk-or-v1-new2' });
 
     const after = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(after.CLAUDE_MEM_OPENROUTER_API_KEYS).toBe('sk-or-v1-new1,sk-or-v1-new2');
+    expect(after.AGENT_MEM_OPENROUTER_API_KEYS).toBe('sk-or-v1-new1,sk-or-v1-new2');
   });
 });

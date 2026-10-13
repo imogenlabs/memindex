@@ -56,14 +56,14 @@ function findGitRepoRoot(dir: string): string | null {
 }
 
 /**
- * Explicit claude-mem project-root markers (#3194, plan-20 step 1). Outside a
+ * Explicit agent-mem project-root markers (#3194, plan-20 step 1). Outside a
  * git repo, the nearest ancestor holding one names the project, so launches
- * from any of its subdirectories share one key. Only explicit claude-mem files
+ * from any of its subdirectories share one key. Only explicit agent-mem files
  * count: generic manifests (package.json, CLAUDE.md, ...) sit in home
  * directories and nested packages, and treating them as roots would silently
  * re-key memory users already have.
  */
-const PROJECT_ROOT_MARKERS = ['.claude-mem-project', '.claude-mem.json'] as const;
+const PROJECT_ROOT_MARKERS = ['.agent-mem-project', '.agent-mem.json'] as const;
 
 /** Upper bound on the marker walk; real directory trees are far shallower. */
 const MAX_MARKER_WALK_DEPTH = 64;
@@ -145,7 +145,7 @@ function projectNameFromSource(cwd: string, nameSource: string): string {
   return basename;
 }
 
-const PROJECT_NAME_SOURCE_SETTING = 'CLAUDE_MEM_PROJECT_NAME_SOURCE';
+const PROJECT_NAME_SOURCE_SETTING = 'AGENT_MEM_PROJECT_NAME_SOURCE';
 
 /**
  * Identity settings, read live. Hooks are short-lived, but the worker resolves
@@ -180,20 +180,20 @@ function readIdentitySettings(): SettingsDefaults {
 }
 
 function useGitRemoteProjectNames(): boolean {
-  const source = process.env[PROJECT_NAME_SOURCE_SETTING] ?? readIdentitySettings().CLAUDE_MEM_PROJECT_NAME_SOURCE;
+  const source = process.env[PROJECT_NAME_SOURCE_SETTING] ?? readIdentitySettings().AGENT_MEM_PROJECT_NAME_SOURCE;
   return String(source ?? 'path').trim().toLowerCase() === 'git-remote';
 }
 
-const PROJECT_ENVIRONMENTS_SETTING = 'CLAUDE_MEM_PROJECT_ENVIRONMENTS';
+const PROJECT_ENVIRONMENTS_SETTING = 'AGENT_MEM_PROJECT_ENVIRONMENTS';
 let environmentsCache: { raw: unknown; environments: ProjectEnvironment[] } | null = null;
 
 /**
- * Named environments (CLAUDE_MEM_PROJECT_ENVIRONMENTS, env wins), read live
+ * Named environments (AGENT_MEM_PROJECT_ENVIRONMENTS, env wins), read live
  * like the other identity settings and re-parsed only when the raw value
  * changes, so an invalid value warns once rather than on every resolution.
  */
 export function loadProjectEnvironments(): ProjectEnvironment[] {
-  const raw = process.env[PROJECT_ENVIRONMENTS_SETTING] ?? readIdentitySettings().CLAUDE_MEM_PROJECT_ENVIRONMENTS;
+  const raw = process.env[PROJECT_ENVIRONMENTS_SETTING] ?? readIdentitySettings().AGENT_MEM_PROJECT_ENVIRONMENTS;
   if (!environmentsCache || environmentsCache.raw !== raw) {
     environmentsCache = { raw, environments: parseProjectEnvironments(raw) };
   }
@@ -286,7 +286,7 @@ export function getProjectName(
 
   // #2663 — inside a repo, the git root names the project so the name is stable
   // across subdirectories and worktrees (or, opt-in, the origin slug: #2827).
-  // #3194 — outside one, the nearest claude-mem marker root does; otherwise the
+  // #3194 — outside one, the nearest agent-mem marker root does; otherwise the
   // cwd basename.
   const repoRoot = findGitRepoRoot(expanded);
   const slug = repoRoot ? gitRemoteProjectSlug(repoRoot) : null;
@@ -401,7 +401,7 @@ function withPrimaryKey(context: ProjectContext, primary: string, keySource: Pro
 }
 
 /**
- * The folder-based identity (CLAUDE_MEM_PROJECT_NAME_SOURCE=path), whatever
+ * The folder-based identity (AGENT_MEM_PROJECT_NAME_SOURCE=path), whatever
  * names the checkout now. Worktree and submodule composites only exist in this
  * mode, so worktree adoption works on these keys; every other mode keeps them
  * readable (#2827).

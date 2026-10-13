@@ -49,7 +49,7 @@ describe('ingestObservation dual-write to tool_uses', () => {
     toolName: 'Read',
     toolInput: { file_path: '/tmp/a.ts' },
     toolResponse: { ok: true },
-    cwd: '/workspace/claude-mem',
+    cwd: '/workspace/agent-mem',
     toolUseId: 'toolu_dual_01',
     ...overrides,
   });
@@ -101,9 +101,9 @@ describe('ingestObservation dual-write to tool_uses', () => {
     expect(row.or_session_id).toBe('job:content-session-1');
   });
 
-  it('does not back up or re-observe claude-mem\'s own disclosure tools (no recursion)', async () => {
+  it('does not back up or re-observe agent-mem\'s own disclosure tools (no recursion)', async () => {
     await ingestObservation(payload({
-      toolName: 'mcp__claude-mem__get_tool_uses',
+      toolName: 'mcp__agent-mem__get_tool_uses',
       toolUseId: 'toolu_recursive',
     }));
 
@@ -112,7 +112,7 @@ describe('ingestObservation dual-write to tool_uses', () => {
   });
 
   it('does not back up or re-observe new progressive tools under normalized MCP names', async () => {
-    for (const toolName of ['mem_search', 'mcp__mcp_search__mem_search', 'mcp__mcp-search__mem_search', 'mcp__claude_mem_remote__get_summaries']) {
+    for (const toolName of ['mem_search', 'mcp__mcp_search__mem_search', 'mcp__mcp-search__mem_search', 'mcp__agent_mem_remote__get_summaries']) {
       const result = await ingestObservation(payload({ toolName }));
       expect(result).toEqual({ ok: true, status: 'skipped', reason: 'memory_retrieval' });
     }

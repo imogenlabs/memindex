@@ -160,15 +160,15 @@ function formatFileContextTimeline(history: FileObservationHistory): string {
   ].join('\n');
 }
 
-// The `Full-file Read blocked by claude-mem:` line is the read-gate eval's trace
+// The `Full-file Read blocked by agent-mem:` line is the read-gate eval's trace
 // anchor (evals/read-gate) — keep it verbatim.
 function formatFullFileReadDenyReason(history: FileObservationHistory): string {
   const safePath = escapePathForHint(history.filePath);
   const displayedIds = history.displayedObservations.map(obs => obs.id).join(', ');
   return [
     `Current: ${formatHeaderDateTime()}`,
-    `Full-file Read blocked by claude-mem: ${safePath} has prior observations (listed below). Get what you need without reading the whole file:`,
-    `- Current code: call smart_outline(file_path="${safePath}") for its symbols and line numbers, then smart_unfold(file_path="${safePath}", symbol_name="<name>") for the ones you need (MCP tools mcp__plugin_claude-mem_mcp-search__smart_outline / __smart_unfold; load them with ToolSearch if they are deferred).`,
+    `Full-file Read blocked by agent-mem: ${safePath} has prior observations (listed below). Get what you need without reading the whole file:`,
+    `- Current code: call smart_outline(file_path="${safePath}") for its symbols and line numbers, then smart_unfold(file_path="${safePath}", symbol_name="<name>") for the ones you need (MCP tools mcp__plugin_agent-mem_mcp-search__smart_outline / __smart_unfold; load them with ToolSearch if they are deferred).`,
     `- Past work: call get_observations(ids=[${displayedIds}]) for the observations below that matter (~300 tokens each).`,
     `- Exact lines, e.g. before an Edit: call Read on this file again with offset and limit around the lines smart_outline reported. Partial reads are allowed and satisfy Edit's read requirement.`,
     `The titles below are history from earlier sessions, not the file's current contents.`,
@@ -273,7 +273,7 @@ function isFullFileReadGateCandidate(
   const readInput = toolInput as Record<string, unknown>;
   if (typeof readInput.file_path !== 'string' || Array.isArray(readInput.filePaths)) return false;
 
-  // A failed stat skipped the size and mtime checks; a claude-mem failure must never block a Read.
+  // A failed stat skipped the size and mtime checks; a agent-mem failure must never block a Read.
   if (!fileHistory.fileStatVerified) return false;
   if (fileHistory.fileSizeBytes < FILE_READ_GATE_DENY_MIN_BYTES) return false;
   if (UNGATED_LANGUAGES.has(detectLanguage(fileHistory.absolutePath))) return false;
@@ -367,7 +367,7 @@ export const fileContextHandler: EventHandler = {
 
     if (histories.length === 1) {
       const history = histories[0];
-      const fileReadGateSetting = loadFromFileOnce().CLAUDE_MEM_FILE_READ_GATE_ENABLED;
+      const fileReadGateSetting = loadFromFileOnce().AGENT_MEM_FILE_READ_GATE_ENABLED;
       // Resolving symlinks costs syscalls: only a Read every cheaper condition gates pays for it.
       const fileIsInsideWorkspace = isFullFileReadGateCandidate(input, history, fileReadGateSetting)
         && await fileResolvesInsideWorkspace(history.filePath, input.cwd);

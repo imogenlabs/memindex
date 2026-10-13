@@ -28,7 +28,7 @@ const restore = option('--restore');
 if (restore) {
   const directory = path.resolve(restore);
   const manifest = json(path.join(directory, 'manifest.json'));
-  if (manifest.kind !== 'claude-mem-progressive-local-activation-v1') fail('Unrecognized backup manifest');
+  if (manifest.kind !== 'agent-mem-progressive-local-activation-v1') fail('Unrecognized backup manifest');
   // Check EVERY affected file before restoring any of them.
   for (const entry of manifest.files) {
     safeTarget(entry.target);
@@ -60,11 +60,11 @@ const home = homedir();
 const claudeConfig = option('--claude-config-dir') || process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
 const codexHome = option('--codex-dir') || process.env.CODEX_HOME || path.join(home, '.codex');
 const targets = [
-  { root: path.join(claudeConfig, 'plugins/marketplaces/thedotmack/plugin'), instructions: path.join(claudeConfig, 'CLAUDE.md') },
+  { root: path.join(claudeConfig, 'plugins/marketplaces/agent-mem/plugin'), instructions: path.join(claudeConfig, 'CLAUDE.md') },
   { root: path.join(claudeConfig, `plugins/cache/thedotmack/claude-mem/${version}`), instructions: path.join(claudeConfig, 'CLAUDE.md') },
-  { root: path.join(codexHome, `plugins/cache/claude-mem-local/claude-mem/${version}`), instructions: path.join(codexHome, 'AGENTS.md') },
+  { root: path.join(codexHome, `plugins/cache/agent-mem-local/agent-mem/${version}`), instructions: path.join(codexHome, 'AGENTS.md') },
 ].filter(target => existsSync(target.root));
-if (targets.length === 0) fail('No supported installed claude-mem plugin found for this version');
+if (targets.length === 0) fail('No supported installed agent-mem plugin found for this version');
 const artifacts = ['scripts/worker-service.cjs', 'scripts/mcp-server.cjs', 'hooks/hooks.json', 'hooks/codex-hooks.json', 'skills/mem-search/SKILL.md'];
 const changes = [];
 const addChange = (target, bytes) => {
@@ -76,17 +76,17 @@ const addChange = (target, bytes) => {
 for (const { root } of targets) {
   if (!statSync(root).isDirectory()) fail(`Plugin target must be a directory: ${root}`);
   const manifest = json(path.join(root, '.claude-plugin/plugin.json'));
-  if (manifest.name !== 'claude-mem' || manifest.version !== version) fail(`Plugin/version mismatch: ${root}`);
+  if (manifest.name !== 'agent-mem' || manifest.version !== version) fail(`Plugin/version mismatch: ${root}`);
   for (const artifact of artifacts) {
     const bytes = readFileSync(path.join(source, artifact));
-    if (artifact.endsWith('worker-service.cjs') && (!bytes.includes(Buffer.from('claude-mem-retrieved-data')) || !bytes.includes(Buffer.from('sourceFingerprint')))) fail('Build the progressive worker with the native-memory bridge before activation');
+    if (artifact.endsWith('worker-service.cjs') && (!bytes.includes(Buffer.from('agent-mem-retrieved-data')) || !bytes.includes(Buffer.from('sourceFingerprint')))) fail('Build the progressive worker with the native-memory bridge before activation');
     if (artifact.endsWith('mcp-server.cjs') && (!bytes.includes(Buffer.from('mem_search')) || !bytes.includes(Buffer.from('save_memory')))) fail('Build MCP mem_search/save_memory tools before activation');
     addChange(path.join(root, artifact), bytes);
   }
 }
 
-const start = '<!-- claude-mem-memory-instructions:start -->';
-const end = '<!-- claude-mem-memory-instructions:end -->';
+const start = '<!-- agent-mem-memory-instructions:start -->';
+const end = '<!-- agent-mem-memory-instructions:end -->';
 const instructionSource = readFileSync(path.resolve(source, '../src/shared/memory-instructions.ts'), 'utf8');
 const instructions = instructionSource.match(/MEMORY_PLUGIN_INSTRUCTIONS = `([\s\S]*?)`;/)?.[1];
 if (!instructions) fail('Could not read the versioned memory instruction text');
@@ -102,20 +102,20 @@ for (const file of new Set(targets.map(target => target.instructions))) {
 // The explicit CLI override wins; otherwise use the worker's tested directory
 // resolver, including flat/nested settings redirects and home-relative paths.
 const explicitDataDir = option('--memory-data-dir');
-if (explicitDataDir) process.env.CLAUDE_MEM_DATA_DIR = explicitDataDir;
+if (explicitDataDir) process.env.AGENT_MEM_DATA_DIR = explicitDataDir;
 const settingsFile = path.join(resolveDataDir(), 'settings.json');
 const settings = existsSync(settingsFile) ? json(settingsFile) : {};
 const container = settingsTarget(settings);
 const memoryRoot = path.join(workspace, '.claude/memory');
-const configured = container.CLAUDE_MEM_MEMORY_WATCH_ROOTS;
+const configured = container.AGENT_MEM_MEMORY_WATCH_ROOTS;
 const roots = configured ? JSON.parse(configured) : [];
 if (!Array.isArray(roots)) fail('Existing memory watch roots are not an array');
 if (roots.some(root => root.path === memoryRoot && root.project !== project.trim())) fail('Dedicated folder is already assigned to another project');
 if (!roots.some(root => root.path === memoryRoot && root.project === project.trim())) roots.push({ path: memoryRoot, project: project.trim() });
 if (roots.length > 8) fail('The native-memory bridge supports at most 8 roots');
-container.CLAUDE_MEM_MEMORY_WATCH_ROOTS = JSON.stringify(roots);
-container.CLAUDE_MEM_MEMORY_SEARCH_HOOK_ENABLED = 'true';
-container.CLAUDE_MEM_MEMORY_INSTRUCTIONS_ENABLED = 'true';
+container.AGENT_MEM_MEMORY_WATCH_ROOTS = JSON.stringify(roots);
+container.AGENT_MEM_MEMORY_SEARCH_HOOK_ENABLED = 'true';
+container.AGENT_MEM_MEMORY_INSTRUCTIONS_ENABLED = 'true';
 addChange(settingsFile, Buffer.from(JSON.stringify(settings, null, 2) + '\n'));
 
 console.log(`Local progressive memory ${args.includes('--apply') ? 'activation' : 'dry run'}\nVersion: ${version}\nProject: ${project.trim()}\nNote folder: ${memoryRoot}\nWorker restart: caller-controlled\nFiles to change (${changes.length}):\n${changes.map(change => `- ${change.target}`).join('\n') || '- none'}`);
@@ -130,7 +130,7 @@ const files = changes.map((change, index) => {
   if (backup) writeFileSync(path.join(directory, backup), change.original, { mode: 0o600 });
   return { target: change.target, backup, mode: change.mode, originalHash: change.original ? hash(change.original) : null, appliedHash: hash(change.bytes) };
 });
-const manifest = { kind: 'claude-mem-progressive-local-activation-v1', version, createdAt: new Date().toISOString(), memoryRoot, project: project.trim(), files };
+const manifest = { kind: 'agent-mem-progressive-local-activation-v1', version, createdAt: new Date().toISOString(), memoryRoot, project: project.trim(), files };
 atomicWrite(path.join(directory, 'manifest.json'), Buffer.from(JSON.stringify(manifest, null, 2)));
 mkdirSync(memoryRoot, { recursive: true });
 for (const change of changes) {

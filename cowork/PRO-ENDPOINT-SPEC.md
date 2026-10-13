@@ -1,4 +1,4 @@
-# claude-mem-pro: Cowork hook endpoints — drop-in spec
+# agent-mem-pro: Cowork hook endpoints — drop-in spec
 
 Two endpoints let hook-based clients that can't run the local worker (Cowork
 cloud containers, CI, any remote harness) stream raw tool-use fragments to the
@@ -7,7 +7,7 @@ server-side; this is deliberately the same shape as the local pipeline so the
 existing worker code path can be reused.
 
 Client reference implementation: `scripts/cmem-hook.mjs` in the
-`claude-mem-cowork` plugin (this package).
+`agent-mem-cowork` plugin (this package).
 
 ---
 
@@ -81,7 +81,7 @@ rate → `429`; client spools and retries later — both are safe to return.
 ## 2) GET /api/hooks/context
 
 Compiles the injection block server-side (client caps at ~6 KB and wraps in
-`<claude-mem-context>` tags itself — return plain text/markdown, no wrapper).
+`<agent-mem-context>` tags itself — return plain text/markdown, no wrapper).
 
 ```
 GET /api/hooks/context?project=cowork&scope=session-start

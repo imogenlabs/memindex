@@ -157,12 +157,12 @@ describe('redactSensitive robustness', () => {
     expect(result.counts.aws_access_key).toBe(500);
   });
 
-  it("redacts claude-mem's own server and Pro keys", () => {
+  it("redacts agent-mem's own server and Pro keys", () => {
     const serverKey = 'cmem_' + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v';
-    const input = `CLAUDE_MEM_SERVER_API_KEY=${serverKey} pro=cm_pro_abcDEF123456xyz`;
+    const input = `AGENT_MEM_SERVER_API_KEY=${serverKey} pro=cm_pro_abcDEF123456xyz`;
     const result = redactSensitive(input, { enabled: true });
     expect(result.redacted).toBe(
-      "CLAUDE_MEM_SERVER_API_KEY=<redacted type='claude_mem_key'/> pro=<redacted type='claude_mem_key'/>",
+      "AGENT_MEM_SERVER_API_KEY=<redacted type='agent_mem_key'/> pro=<redacted type='agent_mem_key'/>",
     );
   });
 
@@ -184,18 +184,18 @@ describe('redactSensitive robustness', () => {
 describe('loadRedactionConfig', () => {
   function settingsFrom(overrides: Record<string, string>): any {
     return {
-      CLAUDE_MEM_REDACT_ENABLED: 'false',
-      CLAUDE_MEM_REDACT_DISABLED_BUILTINS: '',
-      CLAUDE_MEM_REDACT_CUSTOM_PATTERNS: '[]',
-      CLAUDE_MEM_REDACT_LOG_MATCHES: 'false',
+      AGENT_MEM_REDACT_ENABLED: 'false',
+      AGENT_MEM_REDACT_DISABLED_BUILTINS: '',
+      AGENT_MEM_REDACT_CUSTOM_PATTERNS: '[]',
+      AGENT_MEM_REDACT_LOG_MATCHES: 'false',
       ...overrides,
     };
   }
 
   it('parses enabled and logMatches as booleans', () => {
     const cfg = loadRedactionConfig(settingsFrom({
-      CLAUDE_MEM_REDACT_ENABLED: 'true',
-      CLAUDE_MEM_REDACT_LOG_MATCHES: 'true',
+      AGENT_MEM_REDACT_ENABLED: 'true',
+      AGENT_MEM_REDACT_LOG_MATCHES: 'true',
     }));
     expect(cfg.enabled).toBe(true);
     expect(cfg.logMatches).toBe(true);
@@ -203,21 +203,21 @@ describe('loadRedactionConfig', () => {
 
   it('splits CSV of disabled built-ins', () => {
     const cfg = loadRedactionConfig(settingsFrom({
-      CLAUDE_MEM_REDACT_DISABLED_BUILTINS: 'jwt, slack_token ,  ',
+      AGENT_MEM_REDACT_DISABLED_BUILTINS: 'jwt, slack_token ,  ',
     }));
     expect(cfg.disabledBuiltinPatterns).toEqual(['jwt', 'slack_token']);
   });
 
   it('parses customPatterns as JSON', () => {
     const cfg = loadRedactionConfig(settingsFrom({
-      CLAUDE_MEM_REDACT_CUSTOM_PATTERNS: '[{"name":"foo","regex":"bar"}]',
+      AGENT_MEM_REDACT_CUSTOM_PATTERNS: '[{"name":"foo","regex":"bar"}]',
     }));
     expect(cfg.customPatterns).toEqual([{ name: 'foo', regex: 'bar' }]);
   });
 
   it('falls back to empty list on malformed customPatterns JSON', () => {
     const cfg = loadRedactionConfig(settingsFrom({
-      CLAUDE_MEM_REDACT_CUSTOM_PATTERNS: '{not valid json',
+      AGENT_MEM_REDACT_CUSTOM_PATTERNS: '{not valid json',
     }));
     expect(cfg.customPatterns).toEqual([]);
   });

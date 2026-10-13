@@ -16,16 +16,16 @@ export function normalizeRuntimeFlag(value: string | undefined): InstallRuntimeI
   return null;
 }
 
-// Phase 1d back-compat: also clear the legacy CLAUDE_MEM_SERVER_BETA_*
+// Phase 1d back-compat: also clear the legacy AGENT_MEM_SERVER_BETA_*
 // settings keys so an uninstall fully tears down installs done before the
 // rename.
 export const SERVER_RUNTIME_SETTINGS_KEYS: readonly string[] = Object.freeze([
-  'CLAUDE_MEM_RUNTIME',
-  'CLAUDE_MEM_SERVER_URL',
-  'CLAUDE_MEM_SERVER_API_KEY',
-  'CLAUDE_MEM_SERVER_PROJECT_ID',
-  'CLAUDE_MEM_SERVER_PREVIOUS_API_KEY_ID',
-  'CLAUDE_MEM_SERVER_BETA_URL',
-  'CLAUDE_MEM_SERVER_BETA_API_KEY',
-  'CLAUDE_MEM_SERVER_BETA_PROJECT_ID',
+  'AGENT_MEM_RUNTIME',
+  'AGENT_MEM_SERVER_URL',
+  'AGENT_MEM_SERVER_API_KEY',
+  'AGENT_MEM_SERVER_PROJECT_ID',
+  'AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID',
+  'AGENT_MEM_SERVER_BETA_URL',
+  'AGENT_MEM_SERVER_BETA_API_KEY',
+  'AGENT_MEM_SERVER_BETA_PROJECT_ID',
 ]);

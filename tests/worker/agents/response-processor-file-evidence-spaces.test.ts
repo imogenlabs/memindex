@@ -23,13 +23,13 @@ describe('captured file paths containing edge whitespace', () => {
   });
 
   it('stores the queued Write under its exact path for file context lookup', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'claude-mem-edge-path-'));
+    const directory = mkdtempSync(join(tmpdir(), 'agent-mem-edge-path-'));
     const filePath = join(directory, 'file.ts ');
     writeFileSync(filePath, 'export const value = 1;');
     expect(existsSync(filePath)).toBe(true);
     expect(existsSync(filePath.trim())).toBe(false);
     const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
-      ...SettingsDefaultsManager.getAllDefaults(), CLAUDE_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
+      ...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
     }));
     const mode = ModeManager.getInstance() as unknown as { activeMode: unknown; activeModeId: unknown; loadMode(id: string): unknown };
     const priorMode = mode.activeMode;

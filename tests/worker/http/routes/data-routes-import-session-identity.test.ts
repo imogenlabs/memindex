@@ -72,7 +72,7 @@ describe('memory import into an existing content session', () => {
     return response.json();
   }
 
-  it.each([null, 'local-memory', 'exported-claude-memory'])('restores searchable memories without replacing local state (memory id=%s)', async (localMemoryId) => {
+  it.each([null, 'local-memory', 'exported-agent-memory'])('restores searchable memories without replacing local state (memory id=%s)', async (localMemoryId) => {
     const payload = exportedMemory();
     const sessionId = store.createSDKSession(contentId, project, 'Local prompt', 'Local title');
     const localPromptId = store.saveUserPrompt(contentId, 1, 'Local prompt', sessionId);
@@ -147,7 +147,7 @@ describe('memory import into an existing content session', () => {
       { platform_source: 'cursor', prompt_number: 2 },
     ]);
     expect(syncObservation.mock.calls.map(call => [call[1], call[6]])).toEqual([
-      ['local-claude-memory', 'claude'], ['local-cursor-memory', 'cursor'],
+      ['local-agent-memory', 'claude'], ['local-cursor-memory', 'cursor'],
     ]);
     expect(store.db.query('SELECT count(*) AS n FROM sdk_sessions').get()).toEqual({ n: 2 });
     expect(store.db.query('PRAGMA foreign_key_check').all()).toEqual([]);

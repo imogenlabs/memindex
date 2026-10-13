@@ -86,10 +86,10 @@ describe('Windows #3521 — hidden daemon spawn contract', () => {
     const args = buildWindowsHiddenDaemonPowerShellArgs(
       String.raw`C:\bun\bun.exe`,
       String.raw`C:\plugin\worker-service.cjs`,
-      String.raw`C:\Users\Test\.claude-mem`,
+      String.raw`C:\Users\Test\.agent-mem`,
     );
     const decoded = Buffer.from(args[4], 'base64').toString('utf16le');
-    expect(decoded).toContain(String.raw`-WorkingDirectory 'C:\Users\Test\.claude-mem'`);
+    expect(decoded).toContain(String.raw`-WorkingDirectory 'C:\Users\Test\.agent-mem'`);
   });
 
   it('routes the hook lazy-spawn paths through spawnDetachedWorkerDaemon, never a raw detached spawn', () => {

@@ -123,7 +123,7 @@ describe('installer worker shutdown — ambiguous HTTP result, decided by the PI
     });
   });
 
-  it('reports a foreign listener, not a stuck worker, when no claude-mem worker owns the open port', async () => {
+  it('reports a foreign listener, not a stuck worker, when no agent-mem worker owns the open port', async () => {
     fetchRejects(timedOut());
     await expect(shutdownWorkerAndWait(PORT, 0, probes({ owned: null, port: ['open'] }))).resolves.toEqual({
       workerWasRunning: false,
@@ -260,25 +260,25 @@ describe('probeLoopbackPort', () => {
 });
 
 describe('installer reaction to a port that is not free', () => {
-  it('aborts on a claude-mem worker that will not stop, naming its PID', () => {
+  it('aborts on a agent-mem worker that will not stop, naming its PID', () => {
     const failure = workerShutdownFailure({ kind: 'worker-still-running', pid: 4242 }, PORT);
     expect(failure.severity).toBe(ErrorSeverity.ABORT);
     expect(failure.cause).toContain('PID 4242');
-    expect(failure.remediation).toContain('npx claude-mem stop');
+    expect(failure.remediation).toContain('npx agent-mem stop');
     expect(failure.remediation).toContain('4242');
   });
 
   it('only warns when the port was taken again after the worker stopped, and prints no kill command', () => {
     const failure = workerShutdownFailure({ kind: 'port-rebound', ownerPid: null }, PORT);
     expect(failure.severity).toBe(ErrorSeverity.WARN_CONTINUE);
-    expect(failure.remediation).toContain('npx claude-mem restart');
+    expect(failure.remediation).toContain('npx agent-mem restart');
     expect(failure.remediation).not.toMatch(/taskkill|\bkill\b/);
   });
 
   it('aborts without a kill command for a worker identified only by its HTTP answers', () => {
     const failure = workerShutdownFailure({ kind: 'worker-still-running', pid: null }, PORT);
     expect(failure.severity).toBe(ErrorSeverity.ABORT);
-    expect(failure.remediation).toContain('npx claude-mem stop');
+    expect(failure.remediation).toContain('npx agent-mem stop');
     expect(failure.remediation).not.toMatch(/taskkill|\bkill\b/);
   });
 
@@ -293,7 +293,7 @@ describe('installer reaction to a port that is not free', () => {
     const failure = workerShutdownFailure({ kind: 'port-held-by-other-process' }, PORT);
     expect(failure.severity).toBe(ErrorSeverity.WARN_CONTINUE);
     expect(failure.cause).toContain(`Port ${PORT}`);
-    expect(failure.remediation).toContain('CLAUDE_MEM_WORKER_PORT');
+    expect(failure.remediation).toContain('AGENT_MEM_WORKER_PORT');
   });
 });
 
@@ -308,14 +308,14 @@ function fakeStop(result: ShutdownResult | Error) {
 }
 
 describe('installer pre-overwrite stop — never aborts before sign-in without a live worker', () => {
-  const originalAutostart = process.env.CLAUDE_MEM_WORKER_AUTOSTART;
+  const originalAutostart = process.env.AGENT_MEM_WORKER_AUTOSTART;
   afterEach(() => {
-    if (originalAutostart === undefined) delete process.env.CLAUDE_MEM_WORKER_AUTOSTART;
-    else process.env.CLAUDE_MEM_WORKER_AUTOSTART = originalAutostart;
+    if (originalAutostart === undefined) delete process.env.AGENT_MEM_WORKER_AUTOSTART;
+    else process.env.AGENT_MEM_WORKER_AUTOSTART = originalAutostart;
   });
 
-  it('leaves an externally managed worker running (CLAUDE_MEM_WORKER_AUTOSTART=false) and warns once', async () => {
-    process.env.CLAUDE_MEM_WORKER_AUTOSTART = 'false';
+  it('leaves an externally managed worker running (AGENT_MEM_WORKER_AUTOSTART=false) and warns once', async () => {
+    process.env.AGENT_MEM_WORKER_AUTOSTART = 'false';
     const { stop, calls } = fakeStop({ workerWasRunning: true, stopped: true });
     const summary = createInstallSummary();
 
@@ -324,7 +324,7 @@ describe('installer pre-overwrite stop — never aborts before sign-in without a
 
     expect(calls).toEqual([]);
     expect(summary.warnings).toHaveLength(1);
-    expect(summary.warnings[0].message).toContain('CLAUDE_MEM_WORKER_AUTOSTART=false');
+    expect(summary.warnings[0].message).toContain('AGENT_MEM_WORKER_AUTOSTART=false');
   });
 
   it('warns and continues when the port was taken again after the worker stopped', async () => {
@@ -359,17 +359,17 @@ describe('installer pre-overwrite stop — never aborts before sign-in without a
 });
 
 describe('installer holds the spawn lock from the stop through the overwrite', () => {
-  const originalDataDir = process.env.CLAUDE_MEM_DATA_DIR;
+  const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
   let dataDir: string;
 
   beforeEach(() => {
-    dataDir = mkdtempSync(join(tmpdir(), 'claude-mem-install-lock-'));
-    process.env.CLAUDE_MEM_DATA_DIR = dataDir;
+    dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-install-lock-'));
+    process.env.AGENT_MEM_DATA_DIR = dataDir;
   });
 
   afterEach(() => {
-    if (originalDataDir === undefined) delete process.env.CLAUDE_MEM_DATA_DIR;
-    else process.env.CLAUDE_MEM_DATA_DIR = originalDataDir;
+    if (originalDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
+    else process.env.AGENT_MEM_DATA_DIR = originalDataDir;
     rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -426,7 +426,7 @@ describe('uninstall reaction to the worker stop (shares the helper)', () => {
     })).toEqual({ level: 'warn', message: 'Worker service (PID 4242) did not confirm shutdown; continuing uninstall cleanup.' });
   });
 
-  it('does not blame claude-mem for a foreign listener', () => {
+  it('does not blame agent-mem for a foreign listener', () => {
     expect(uninstallShutdownNotice({
       workerWasRunning: false,
       stopped: false,
@@ -445,7 +445,7 @@ describe('uninstall reaction to the worker stop (shares the helper)', () => {
       blocker: { kind: 'port-rebound', ownerPid: 5151 },
     })).toEqual({
       level: 'warn',
-      message: 'Worker service stopped, but another claude-mem worker (PID 5151) took its port again; continuing uninstall cleanup.',
+      message: 'Worker service stopped, but another agent-mem worker (PID 5151) took its port again; continuing uninstall cleanup.',
     });
   });
 });

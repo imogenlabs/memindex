@@ -33,7 +33,7 @@ interface FakeCodexOptions {
 function createFakeCodex(options: FakeCodexOptions = {}): FakeCodex {
   const instructionSources = options.instructionSources ?? [];
   const mode = options.mode ?? 'normal';
-  const root = mkdtempSync(join(tmpdir(), 'claude-mem-fake-codex-'));
+  const root = mkdtempSync(join(tmpdir(), 'agent-mem-fake-codex-'));
   const executable = join(root, 'codex');
   const trace = join(root, 'trace.jsonl');
   const authHome = join(root, 'native-codex-home');
@@ -260,9 +260,9 @@ describe('CodexAppServerClient configuration', () => {
       PATH: '/usr/bin', HOME: '/home/tester', CODEX_HOME: '/home/tester/.codex', LANG: 'C.UTF-8',
       OPENROUTER_API_KEY: 'secret', OPENAI_API_KEY: 'secret', ANTHROPIC_API_KEY: 'secret',
       SSH_AUTH_SOCK: '/tmp/agent.sock', CUSTOM_TOKEN: 'secret',
-    }, '/tmp/claude-mem-private-codex');
+    }, '/tmp/agent-mem-private-codex');
 
-    expect(env).toEqual({ PATH: '/usr/bin', HOME: '/home/tester', CODEX_HOME: '/tmp/claude-mem-private-codex', LANG: 'C.UTF-8' });
+    expect(env).toEqual({ PATH: '/usr/bin', HOME: '/home/tester', CODEX_HOME: '/tmp/agent-mem-private-codex', LANG: 'C.UTF-8' });
   });
 });
 

@@ -10,22 +10,22 @@ allowed-tools:
   - Read
   - Write
   - AskUserQuestion
-  - mcp__plugin_claude-mem_mcp-search__search
-  - mcp__plugin_claude-mem_mcp-search__timeline
-  - mcp__plugin_claude-mem_mcp-search__get_observations
+  - mcp__plugin_agent-mem_mcp-search__search
+  - mcp__plugin_agent-mem_mcp-search__timeline
+  - mcp__plugin_agent-mem_mcp-search__get_observations
 ---
 
 # Agent Cost Report
 
-**Claude-Mem / Claude Code skill.** Runtime is the `scripts/` pipeline (transcripts → tokens → dollars → Timing-style report) plus a progressive Mem Search review pass that confirms the drafted labels. The Notion draft is SPEC history only — never the product, never the runtime, never the ship vehicle.
+**Agent Mem / Claude Code skill.** Runtime is the `scripts/` pipeline (transcripts → tokens → dollars → Timing-style report) plus a progressive Mem Search review pass that confirms the drafted labels. The Notion draft is SPEC history only — never the product, never the runtime, never the ship vehicle.
 
 Resolve the absolute directory containing this `SKILL.md`; all helper paths are relative to that directory. `${CLAUDE_SKILL_DIR}` is the shortcut: `python3 "${CLAUDE_SKILL_DIR}/scripts/acr.py" …`. Python 3.9+ standard library only, with IANA timezone data for `America/Los_Angeles`; no pip installs. `tzdata` is the only exception to the no-pip-installs rule, and only when `acr.py` exits saying that timezone data is unavailable (stock Windows Python ships none): show the user the lines it printed and ask (AskUserQuestion) before installing it. On a yes, run the line for your shell (the plain quoted line in Bash or cmd, the `PowerShell:` line in PowerShell), then rerun the failed command. Setting `PYTHONTZPATH` instead needs no install. The look lives in `scripts/acr/render.py`, never here.
 
 ## Purpose
 
-Turn Claude-Mem activity into a **manager-readable cost and failure report**.
+Turn Agent Mem activity into a **manager-readable cost and failure report**.
 
-Product idea: a reusable skill that searches Claude-Mem via Mem Search, reconstructs real units of work, assigns cost and failure categories, and renders a printable report.
+Product idea: a reusable skill that searches Agent Mem via Mem Search, reconstructs real units of work, assigns cost and failure categories, and renders a printable report.
 
 ## Insight north star
 
@@ -47,7 +47,7 @@ The headline is dollars, to two decimals, labeled. The dollars come from Claude 
 - After a real Mem session dig when leadership needs outcome economics
 - Sample / ship packs that need self-contained HTML + JSON + CSV + evidence
 
-Memory dig mechanics: the claude-mem `mem-search` skill (progressive recall).
+Memory dig mechanics: the agent-mem `mem-search` skill (progressive recall).
 
 ## Default scope (ALWAYS)
 
@@ -58,7 +58,7 @@ Memory dig mechanics: the claude-mem `mem-search` skill (progressive recall).
 
 ## Progressive Mem Search (ALWAYS)
 
-Follow the claude-mem `mem-search` three layers. Keep spend light.
+Follow the agent-mem `mem-search` three layers. Keep spend light.
 
 1. **Search** — get an index of IDs (titles, types, token hints).
 2. **Timeline** — only around anchors you care about.
@@ -229,13 +229,13 @@ Each of these needs Alex's explicit go; the report shows the honest fallback unt
 
 ## Keeping copies in sync
 
-The plugin directory is the source of truth. `python3 scripts/acr.py sync-check` compares `SKILL.md`, `CHECKSUMS.txt` and `scripts/**` against the house copy (`~/agent-data/workflows/agent-cost-report/`) and the four mirror plugins (`claude-mem-cursor`, `claude-mem-grok-bot`, `cowork`, `openclaw`, each under `skills/agent-cost-report/`) and exits 1 on drift; `--write` copies plugin → destinations and re-checks (G2). `CHECKSUMS.txt` is `sha256sum -c` compatible.
+The plugin directory is the source of truth. `python3 scripts/acr.py sync-check` compares `SKILL.md`, `CHECKSUMS.txt` and `scripts/**` against the house copy (`~/agent-data/workflows/agent-cost-report/`) and the four mirror plugins (`agent-mem-cursor`, `agent-mem-grok-bot`, `cowork`, `openclaw`, each under `skills/agent-cost-report/`) and exits 1 on drift; `--write` copies plugin → destinations and re-checks (G2). `CHECKSUMS.txt` is `sha256sum -c` compatible.
 
 ## Related
 
-- claude-mem `mem-search` skill — progressive recall
+- agent-mem `mem-search` skill — progressive recall
 - `plans/2026-09-25-agent-cost-report-weekly.md` — the rebuild plan, decisions G1–G16, and the verification targets
 
 ## Creed
 
-**Claude-Mem skill · outcomes first · estimates labeled · most recent by default · rework under failure_type · progressive recall · HTML is canonical · humans see what the agent did and why it cost money.**
+**Agent Mem skill · outcomes first · estimates labeled · most recent by default · rework under failure_type · progressive recall · HTML is canonical · humans see what the agent did and why it cost money.**

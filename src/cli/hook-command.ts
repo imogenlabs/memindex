@@ -141,7 +141,7 @@ export async function hookCommand(rawPlatform: string, event: string, options: H
 
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error('HOOK', `Hook error: ${errorMessage}`, {}, error instanceof Error ? error : undefined);
-    // plan-17 step 2 (#3161): an unexpected claude-mem error never blocks the
+    // plan-17 step 2 (#3161): an unexpected agent-mem error never blocks the
     // user. This path used to exit 2, which Claude Code reads as "block":
     // UserPromptSubmit dropped the prompt, PreToolUse denied the tool, and Stop
     // re-woke the agent in a loop. Every event now gets the no-op envelope and
@@ -159,7 +159,7 @@ export async function hookCommand(rawPlatform: string, event: string, options: H
         threshold_tripped: false,
       });
     }
-    emitDiagnostic(`claude-mem: hook error, continuing without memory: ${errorMessage}\n`);
+    emitDiagnostic(`agent-mem: hook error, continuing without memory: ${errorMessage}\n`);
     emitModelContext(adapter, buildNoOpResult(event));
     await exitGraceful(options);
     return HOOK_EXIT_CODES.SUCCESS;

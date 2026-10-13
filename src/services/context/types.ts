@@ -54,7 +54,7 @@ export interface ContextConfig {
   mainAgentOnly: boolean;
   /**
    * ACT-R reinforcement weight for observation selection
-   * (CLAUDE_MEM_REINFORCE_ALPHA). Absent or 0 = off: the N most recent.
+   * (AGENT_MEM_REINFORCE_ALPHA). Absent or 0 = off: the N most recent.
    */
   reinforcementAlpha?: number;
 

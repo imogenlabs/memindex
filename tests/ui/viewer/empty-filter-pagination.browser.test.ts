@@ -83,7 +83,7 @@ for (const mode of ['more', 'exhausted', 'loading'] as const) {
       if (path === '/result') { resolveReport(await request.json()); return new Response('received'); }
       return new Response('not found', { status: 404 });
     } });
-    const profile = mkdtempSync(join(tmpdir(), 'claude-mem-empty-filter-browser-'));
+    const profile = mkdtempSync(join(tmpdir(), 'agent-mem-empty-filter-browser-'));
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu',
       '--disable-background-networking', '--no-first-run', `--user-data-dir=${profile}`, server.url.href],
       { stdout: 'ignore', stderr: 'ignore' });
@@ -178,7 +178,7 @@ for (const mode of ['more', 'exhausted', 'loading'] as const) {
     if (path === '/result') { resolveReport(await request.json()); return new Response('received'); }
     return new Response('not found', { status: 404 });
   } });
-  const profile = mkdtempSync(join(tmpdir(), 'claude-mem-late-sentinel-browser-'));
+  const profile = mkdtempSync(join(tmpdir(), 'agent-mem-late-sentinel-browser-'));
   const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu',
     '--disable-background-networking', '--no-first-run', `--user-data-dir=${profile}`, server.url.href],
     { stdout: 'ignore', stderr: 'ignore' });

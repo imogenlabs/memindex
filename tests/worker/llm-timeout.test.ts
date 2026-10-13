@@ -8,7 +8,7 @@ import { DEFAULT_LLM_TIMEOUT_MS, SettingsDefaultsManager } from '../../src/share
 import { FIELD_OPTIMIZE_TIMEOUT_MS } from '../../src/services/worker/field-optimizer.js';
 
 // Every resolve reads a settings file; point it at a scratch one so the tests
-// never see (or seed) the real ~/.claude-mem/settings.json.
+// never see (or seed) the real ~/.agent-mem/settings.json.
 let settingsDir: string;
 let settingsPath: string;
 
@@ -44,44 +44,44 @@ describe('resolveLlmTimeoutMs', () => {
   // and a persisted value wins over the default — without the migration the
   // raise would never reach those installs.
   it('moves an install seeded with the old 30s default onto the new deadline', () => {
-    writeSettings({ CLAUDE_MEM_LLM_TIMEOUT_MS: '30000' });
+    writeSettings({ AGENT_MEM_LLM_TIMEOUT_MS: '30000' });
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(DEFAULT_LLM_TIMEOUT_MS);
-    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).CLAUDE_MEM_LLM_TIMEOUT_MS)
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_LLM_TIMEOUT_MS)
       .toBe(String(DEFAULT_LLM_TIMEOUT_MS));
   });
 
   it('keeps an explicitly chosen shorter deadline', () => {
-    writeSettings({ CLAUDE_MEM_LLM_TIMEOUT_MS: '15000' });
+    writeSettings({ AGENT_MEM_LLM_TIMEOUT_MS: '15000' });
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(15_000);
   });
 
   // The key was env-only, so a value in settings.json — where every other
-  // CLAUDE_MEM_* setting lives — had no effect at all.
+  // AGENT_MEM_* setting lives — had no effect at all.
   it('reads settings.json when the env var is unset', () => {
-    writeSettings({ CLAUDE_MEM_LLM_TIMEOUT_MS: '120000' });
+    writeSettings({ AGENT_MEM_LLM_TIMEOUT_MS: '120000' });
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(120_000);
   });
 
   it('lets the env var override settings.json', () => {
-    writeSettings({ CLAUDE_MEM_LLM_TIMEOUT_MS: '120000' });
-    expect(resolveLlmTimeoutMs({ CLAUDE_MEM_LLM_TIMEOUT_MS: '45000' }, settingsPath)).toBe(45_000);
+    writeSettings({ AGENT_MEM_LLM_TIMEOUT_MS: '120000' });
+    expect(resolveLlmTimeoutMs({ AGENT_MEM_LLM_TIMEOUT_MS: '45000' }, settingsPath)).toBe(45_000);
   });
 
   it('validates a settings.json value like an env value', () => {
-    writeSettings({ CLAUDE_MEM_LLM_TIMEOUT_MS: '90000ms' });
+    writeSettings({ AGENT_MEM_LLM_TIMEOUT_MS: '90000ms' });
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(DEFAULT_LLM_TIMEOUT_MS);
   });
 
   // loadFromFile returns JSON values as-is, so a bare number used to reach
   // .trim() and throw before the retry loop started.
   it('honors a numeric settings.json value like its string form', () => {
-    writeSettings({ CLAUDE_MEM_LLM_TIMEOUT_MS: 90000 });
+    writeSettings({ AGENT_MEM_LLM_TIMEOUT_MS: 90000 });
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(90_000);
   });
 
   it('falls back without throwing on an out-of-range number or a non-string, non-number value', () => {
     for (const value of [300001, 499, true]) {
-      writeSettings({ CLAUDE_MEM_LLM_TIMEOUT_MS: value });
+      writeSettings({ AGENT_MEM_LLM_TIMEOUT_MS: value });
       expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(DEFAULT_LLM_TIMEOUT_MS);
     }
   });
@@ -89,23 +89,23 @@ describe('resolveLlmTimeoutMs', () => {
   // String([90000]) is "90000", so an array used to pass the integer check.
   it('falls back on an array or an object value', () => {
     for (const value of [[90000], { ms: 90000 }]) {
-      writeSettings({ CLAUDE_MEM_LLM_TIMEOUT_MS: value });
+      writeSettings({ AGENT_MEM_LLM_TIMEOUT_MS: value });
       expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(DEFAULT_LLM_TIMEOUT_MS);
     }
   });
 
   it('takes a value inside the shared 500..300000 bounds', () => {
-    expect(resolveLlmTimeoutMs({ CLAUDE_MEM_LLM_TIMEOUT_MS: '90000' }, settingsPath)).toBe(90_000);
-    expect(resolveLlmTimeoutMs({ CLAUDE_MEM_LLM_TIMEOUT_MS: '500' }, settingsPath)).toBe(500);
-    expect(resolveLlmTimeoutMs({ CLAUDE_MEM_LLM_TIMEOUT_MS: '300000' }, settingsPath)).toBe(300_000);
+    expect(resolveLlmTimeoutMs({ AGENT_MEM_LLM_TIMEOUT_MS: '90000' }, settingsPath)).toBe(90_000);
+    expect(resolveLlmTimeoutMs({ AGENT_MEM_LLM_TIMEOUT_MS: '500' }, settingsPath)).toBe(500);
+    expect(resolveLlmTimeoutMs({ AGENT_MEM_LLM_TIMEOUT_MS: '300000' }, settingsPath)).toBe(300_000);
   });
 
   it('falls back to the default rather than trusting a value out of range', () => {
     // A zero or a negative would disable the deadline; a huge one would park a
     // worker for hours. Both keep the default, matching the other
-    // CLAUDE_MEM_*_TIMEOUT_MS settings.
+    // AGENT_MEM_*_TIMEOUT_MS settings.
     for (const value of ['0', '-1', '499', '300001', 'abc', '', '90000ms']) {
-      expect(resolveLlmTimeoutMs({ CLAUDE_MEM_LLM_TIMEOUT_MS: value }, settingsPath)).toBe(DEFAULT_LLM_TIMEOUT_MS);
+      expect(resolveLlmTimeoutMs({ AGENT_MEM_LLM_TIMEOUT_MS: value }, settingsPath)).toBe(DEFAULT_LLM_TIMEOUT_MS);
     }
   });
 });
@@ -129,47 +129,47 @@ describe('resolveFieldOptimizeTimeoutMs', () => {
   // settings module); this stops it drifting from the shipped default.
   it('falls back to the same value the settings default ships', () => {
     expect(String(FIELD_OPTIMIZE_TIMEOUT_MS)).toBe(
-      SettingsDefaultsManager.getAllDefaults().CLAUDE_MEM_FIELD_OPTIMIZE_TIMEOUT_MS,
+      SettingsDefaultsManager.getAllDefaults().AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS,
     );
   });
 
   it('moves an install seeded with the old 30s budget onto the new default', () => {
-    writeSettings({ CLAUDE_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '30000' });
+    writeSettings({ AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '30000' });
     expect(resolveFieldOptimizeTimeoutMs({}, settingsPath)).toBe(180_000);
-    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).CLAUDE_MEM_FIELD_OPTIMIZE_TIMEOUT_MS).toBe('180000');
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS).toBe('180000');
   });
 
   it('keeps an explicitly chosen shorter budget', () => {
-    writeSettings({ CLAUDE_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '15000' });
+    writeSettings({ AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '15000' });
     expect(resolveFieldOptimizeTimeoutMs({}, settingsPath)).toBe(15_000);
   });
 
   it('reads settings.json when the env var is unset', () => {
-    writeSettings({ CLAUDE_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '120000' });
+    writeSettings({ AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '120000' });
     expect(resolveFieldOptimizeTimeoutMs({}, settingsPath)).toBe(120_000);
   });
 
   it('lets the env var override settings.json', () => {
-    writeSettings({ CLAUDE_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '120000' });
-    expect(resolveFieldOptimizeTimeoutMs({ CLAUDE_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '45000' }, settingsPath)).toBe(45_000);
+    writeSettings({ AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '120000' });
+    expect(resolveFieldOptimizeTimeoutMs({ AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '45000' }, settingsPath)).toBe(45_000);
   });
 
   it('honors a numeric settings.json value and rejects a typo', () => {
-    writeSettings({ CLAUDE_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: 90000 });
+    writeSettings({ AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: 90000 });
     expect(resolveFieldOptimizeTimeoutMs({}, settingsPath)).toBe(90_000);
-    writeSettings({ CLAUDE_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '90000ms' });
+    writeSettings({ AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '90000ms' });
     expect(resolveFieldOptimizeTimeoutMs({}, settingsPath)).toBe(180_000);
   });
 
   it('falls back to the default rather than trusting a value out of range', () => {
     for (const value of ['0', '-1', '499', '300001', 'abc', '', '90000ms']) {
-      expect(resolveFieldOptimizeTimeoutMs({ CLAUDE_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: value }, settingsPath)).toBe(180_000);
+      expect(resolveFieldOptimizeTimeoutMs({ AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: value }, settingsPath)).toBe(180_000);
     }
   });
 
   // The two deadlines are independent knobs: setting one must not move the other.
-  it('resolves independently of CLAUDE_MEM_LLM_TIMEOUT_MS', () => {
-    writeSettings({ CLAUDE_MEM_LLM_TIMEOUT_MS: '120000' });
+  it('resolves independently of AGENT_MEM_LLM_TIMEOUT_MS', () => {
+    writeSettings({ AGENT_MEM_LLM_TIMEOUT_MS: '120000' });
     expect(resolveFieldOptimizeTimeoutMs({}, settingsPath)).toBe(180_000);
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(120_000);
   });
@@ -225,9 +225,9 @@ describe('per-attempt deadline', () => {
     ).catch((err: unknown) => err);
 
     expect(isClassified(error) && error.code).toBe(DEADLINE_EXCEEDED_CODE);
-    expect(isClassified(error) && error.action).toContain('Raise CLAUDE_MEM_LLM_TIMEOUT_MS');
+    expect(isClassified(error) && error.action).toContain('Raise AGENT_MEM_LLM_TIMEOUT_MS');
     // The remedy lives in the action alone, so the warning does not print it twice.
-    expect((error as Error).message).not.toContain('Raise CLAUDE_MEM_LLM_TIMEOUT_MS');
+    expect((error as Error).message).not.toContain('Raise AGENT_MEM_LLM_TIMEOUT_MS');
   });
 
   // Whenever the env var is set it wins over settings.json (an unusable value
@@ -240,21 +240,21 @@ describe('per-attempt deadline', () => {
       }),
       { label: 'probe', perAttemptTimeoutMs: 20, maxRetries: 0 },
     ).catch((err: unknown) => err);
-    const prior = process.env.CLAUDE_MEM_LLM_TIMEOUT_MS;
+    const prior = process.env.AGENT_MEM_LLM_TIMEOUT_MS;
     try {
-      delete process.env.CLAUDE_MEM_LLM_TIMEOUT_MS;
+      delete process.env.AGENT_MEM_LLM_TIMEOUT_MS;
       const fromSettings = await expire();
-      expect(isClassified(fromSettings) && fromSettings.action).toContain('in ~/.claude-mem/settings.json');
+      expect(isClassified(fromSettings) && fromSettings.action).toContain('in ~/.agent-mem/settings.json');
       expect(isClassified(fromSettings) && fromSettings.action).not.toContain('environment');
 
-      process.env.CLAUDE_MEM_LLM_TIMEOUT_MS = '120000';
+      process.env.AGENT_MEM_LLM_TIMEOUT_MS = '120000';
       const fromEnv = await expire();
-      expect(isClassified(fromEnv) && fromEnv.action).toContain('Raise CLAUDE_MEM_LLM_TIMEOUT_MS');
-      expect(isClassified(fromEnv) && fromEnv.action).toContain('set in your environment, which overrides ~/.claude-mem/settings.json');
-      expect(isClassified(fromEnv) && fromEnv.action).not.toContain('in ~/.claude-mem/settings.json');
+      expect(isClassified(fromEnv) && fromEnv.action).toContain('Raise AGENT_MEM_LLM_TIMEOUT_MS');
+      expect(isClassified(fromEnv) && fromEnv.action).toContain('set in your environment, which overrides ~/.agent-mem/settings.json');
+      expect(isClassified(fromEnv) && fromEnv.action).not.toContain('in ~/.agent-mem/settings.json');
     } finally {
-      if (prior === undefined) delete process.env.CLAUDE_MEM_LLM_TIMEOUT_MS;
-      else process.env.CLAUDE_MEM_LLM_TIMEOUT_MS = prior;
+      if (prior === undefined) delete process.env.AGENT_MEM_LLM_TIMEOUT_MS;
+      else process.env.AGENT_MEM_LLM_TIMEOUT_MS = prior;
     }
   });
 

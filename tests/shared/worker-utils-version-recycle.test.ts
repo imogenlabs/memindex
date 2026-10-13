@@ -124,8 +124,8 @@ function installFetchMock(): void {
 
 describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () => {
   const originalFetch = global.fetch;
-  const originalDataDir = process.env.CLAUDE_MEM_DATA_DIR;
-  const originalScriptPath = process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
+  const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
+  const originalScriptPath = process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
   let scriptPath: string;
   let tempDataDir: string;
   let killSpy: ReturnType<typeof spyOn>;
@@ -135,12 +135,12 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
   beforeEach(() => {
     // The lazy-spawn goes through the spawn gate (worker-spawn-gate.ts),
     // which writes <DATA_DIR>/spawn.lock — point DATA_DIR at a temp dir so
-    // the test never touches the real ~/.claude-mem lock.
-    tempDataDir = mkdtempSync(join(tmpdir(), 'claude-mem-version-recycle-'));
-    process.env.CLAUDE_MEM_DATA_DIR = tempDataDir;
+    // the test never touches the real ~/.agent-mem lock.
+    tempDataDir = mkdtempSync(join(tmpdir(), 'agent-mem-version-recycle-'));
+    process.env.AGENT_MEM_DATA_DIR = tempDataDir;
     scriptPath = join(tempDataDir, 'worker-service.cjs');
     writeFileSync(scriptPath, '// stale worker bundle\n');
-    process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = scriptPath;
+    process.env.AGENT_MEM_WORKER_SCRIPT_PATH = scriptPath;
     installFetchMock();
     spawnCalls.length = 0;
     versionMatchCalls.length = 0;
@@ -163,12 +163,12 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     killSpy.mockRestore();
     global.fetch = originalFetch;
     if (originalDataDir === undefined) {
-      delete process.env.CLAUDE_MEM_DATA_DIR;
+      delete process.env.AGENT_MEM_DATA_DIR;
     } else {
-      process.env.CLAUDE_MEM_DATA_DIR = originalDataDir;
+      process.env.AGENT_MEM_DATA_DIR = originalDataDir;
     }
-    if (originalScriptPath === undefined) delete process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
-    else process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = originalScriptPath;
+    if (originalScriptPath === undefined) delete process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
+    else process.env.AGENT_MEM_WORKER_SCRIPT_PATH = originalScriptPath;
     rmSync(tempDataDir, { recursive: true, force: true });
     mock.restore();
   });

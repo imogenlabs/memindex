@@ -58,7 +58,7 @@ import { paidSendBudgetForClaimedBatch } from './paid-send-budget.js';
 /**
  * Module-scoped guard so the "effort parameter" hint only fires once per
  * worker process. The underlying cause (a leaked CLAUDE_CODE_EFFORT_LEVEL in
- * ~/.claude-mem/.env, see #2357) is environmental — re-logging it on every
+ * ~/.agent-mem/.env, see #2357) is environmental — re-logging it on every
  * SDK call would spam the logs without adding signal.
  *
  * Exported solely for tests to reset the latch between cases.
@@ -184,7 +184,7 @@ export function classifyClaudeError(err: unknown): ClassifiedProviderError {
       logger.warn(
         'SDK',
         'Anthropic API rejected request with HTTP 400: this model does not support the `effort` parameter. ' +
-          'CLAUDE_CODE_EFFORT_LEVEL is likely leaking into the SDK subprocess env via ~/.claude-mem/.env — ' +
+          'CLAUDE_CODE_EFFORT_LEVEL is likely leaking into the SDK subprocess env via ~/.agent-mem/.env — ' +
           'remove it or scope it to models that support effort. See https://github.com/thedotmack/claude-mem/issues/2357.',
         { status: 400 }
       );
@@ -249,7 +249,7 @@ export class ClaudeProvider {
   private conversationMaxChars(session: ActiveSession): number {
     return windowAwareConversationMaxChars(
       resolveConversationMaxChars(
-        SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).CLAUDE_MEM_OBSERVER_MAX_CONVERSATION_CHARS
+        SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).AGENT_MEM_OBSERVER_MAX_CONVERSATION_CHARS
       ),
       session.observerContextWindowTokens,
     );
@@ -358,12 +358,12 @@ export class ClaudeProvider {
     // (OAuth failure, abort, query() throwing). release() is idempotent.
     //
     // #2756: pass a thunk, not a frozen number — re-reads settings on every
-    // recheck so raising CLAUDE_MEM_MAX_CONCURRENT_AGENTS releases an
+    // recheck so raising AGENT_MEM_MAX_CONCURRENT_AGENTS releases an
     // already-parked waiter without a worker restart. sessionId lets
     // SessionRoutes detect via isSessionParkedForSlot() whether this session
     // is parked here (vs. mid-response) when the selected provider changes.
     const slotReservation = await waitForSlot(
-      () => parseInt(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).CLAUDE_MEM_MAX_CONCURRENT_AGENTS, 10) || 2,
+      () => parseInt(SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).AGENT_MEM_MAX_CONCURRENT_AGENTS, 10) || 2,
       session.abortController.signal,
       session.sessionDbId
     );
@@ -411,7 +411,7 @@ export class ClaudeProvider {
           contentSessionId: session.contentSessionId,
           project: session.project,
           model: modelId,
-          env: isolatedEnv,  // Use isolated credentials from ~/.claude-mem/.env, not process.env
+          env: isolatedEnv,  // Use isolated credentials from ~/.agent-mem/.env, not process.env
           pathToClaudeCodeExecutable: claudePath,
           abortController: session.abortController,
           ...(shouldResume && session.memorySessionId ? { resume: session.memorySessionId } : {}),
@@ -627,7 +627,7 @@ export class ClaudeProvider {
             message.error === 'authentication_failed' &&
             /^Invalid API key(?: · (?:Fix external API key|Please run \/login))?$/.test(textContent.trim())
           ) {
-            throw new Error('Invalid API key: check your API key configuration in ~/.claude-mem/settings.json or ~/.claude-mem/.env');
+            throw new Error('Invalid API key: check your API key configuration in ~/.agent-mem/settings.json or ~/.agent-mem/.env');
           }
 
           // The frame names the model that served the turn (an alias such as
@@ -1228,11 +1228,11 @@ export class ClaudeProvider {
     const settingsPath = paths.settings();
     const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
     // Resolve $TIER:<fast|smart|simple|summary> aliases at request time (#2289).
-    return resolveTierAlias(settings.CLAUDE_MEM_MODEL, settings);
+    return resolveTierAlias(settings.AGENT_MEM_MODEL, settings);
   }
 
   private getSummaryModelId(): string {
     const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-    return resolveSummaryTierModel(resolveTierAlias(settings.CLAUDE_MEM_MODEL, settings), settings);
+    return resolveSummaryTierModel(resolveTierAlias(settings.AGENT_MEM_MODEL, settings), settings);
   }
 }

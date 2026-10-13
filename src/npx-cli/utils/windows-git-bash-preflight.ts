@@ -1,5 +1,5 @@
 /**
- * Windows-only preflight for claude-mem's hooks.
+ * Windows-only preflight for agent-mem's hooks.
  *
  * Every hook in plugin/hooks/hooks.json declares `"shell": "bash"`. On
  * Windows, Claude Code resolves that through a closed chain — verified
@@ -9,7 +9,7 @@
  *   2. C:\Program Files\Git\bin\bash.exe
  *   3. C:\Program Files (x86)\Git\bin\bash.exe
  *   4. `git` resolved on PATH, then ../../bin/bash.exe relative to it
- *   5. null — Claude Code throws, and every claude-mem hook throws with it
+ *   5. null — Claude Code throws, and every agent-mem hook throws with it
  *
  * Step 4 here deliberately checks EVERY `git` hit on PATH, not just the first:
  * Git for Windows puts both mingw64\bin\git.exe and cmd\git.exe on PATH, and
@@ -20,7 +20,7 @@
  *
  * A Windows user who satisfied Claude Code's own requirements via PowerShell
  * (no Git for Windows at all) hits step 5 with a raw, unbranded error. This
- * module replicates the same chain so claude-mem can detect that case ahead
+ * module replicates the same chain so agent-mem can detect that case ahead
  * of time and say so plainly. It does not change hook behavior — see #3605.
  */
 
@@ -34,7 +34,7 @@ export const STANDARD_GIT_BASH_PATHS = [
 ];
 
 export const GIT_BASH_REMEDIATION =
-  'Git Bash not found. claude-mem hooks require bash, and Claude Code resolves it via Git for ' +
+  'Git Bash not found. agent-mem hooks require bash, and Claude Code resolves it via Git for ' +
   'Windows on Windows. Install Git for Windows (https://git-scm.com/download/win), or if bash is ' +
   'installed somewhere non-standard, set CLAUDE_CODE_GIT_BASH_PATH to the full path of bash.exe.';
 
@@ -52,7 +52,7 @@ const defaultProbe: GitBashProbe = {
 
 export interface GitBashPreflightResult {
   ok: boolean;
-  /** bash.exe path claude-mem expects Claude Code to resolve, when found. */
+  /** bash.exe path agent-mem expects Claude Code to resolve, when found. */
   resolvedPath?: string;
   detail: string;
 }

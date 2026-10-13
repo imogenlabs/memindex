@@ -11,15 +11,15 @@ import {
 
 const PLUGINS_DIR_NAME = 'plugins';
 const PLUGIN_CACHE_DIR_NAME = 'cache';
-const CLAUDE_MEM_PLUGIN_OWNER = 'thedotmack';
-const CLAUDE_MEM_PLUGIN_NAME = 'claude-mem';
+const AGENT_MEM_PLUGIN_OWNER = 'thedotmack';
+const AGENT_MEM_PLUGIN_NAME = 'agent-mem';
 const PLUGIN_RUNTIME_DIR_NAME = 'plugin';
 const PLUGIN_CACHE_ROOT = join(
   CLAUDE_CONFIG_DIR,
   PLUGINS_DIR_NAME,
   PLUGIN_CACHE_DIR_NAME,
-  CLAUDE_MEM_PLUGIN_OWNER,
-  CLAUDE_MEM_PLUGIN_NAME,
+  AGENT_MEM_PLUGIN_OWNER,
+  AGENT_MEM_PLUGIN_NAME,
 );
 const PLUGIN_MARKETPLACE_PLUGIN_ROOT = join(MARKETPLACE_ROOT, PLUGIN_RUNTIME_DIR_NAME);
 
@@ -32,7 +32,7 @@ function isWithin(child: string, parent: string): boolean {
 }
 
 export function shouldTrackProject(cwd: string): boolean {
-  if (process.env.CLAUDE_MEM_INTERNAL === '1') return false;
+  if (process.env.AGENT_MEM_INTERNAL === '1') return false;
   if (!cwd) return true;
   if (isWithin(cwd, OBSERVER_SESSIONS_DIR)) {
     return false;
@@ -41,7 +41,7 @@ export function shouldTrackProject(cwd: string): boolean {
     return false;
   }
   const settings = loadFromFileOnce();
-  return !isProjectExcluded(cwd, settings.CLAUDE_MEM_EXCLUDED_PROJECTS);
+  return !isProjectExcluded(cwd, settings.AGENT_MEM_EXCLUDED_PROJECTS);
 }
 
 export function shouldEmitProjectRow(project: string | null | undefined): boolean {

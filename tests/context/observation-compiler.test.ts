@@ -275,7 +275,7 @@ describe('context compiler platform scoping', () => {
       seed(store, {
         project: 'context-worktree',
         contentSessionId: 'worktree-claude',
-        memorySessionId: 'worktree-claude-memory',
+        memorySessionId: 'worktree-agent-memory',
         platformSource: 'claude',
         title: 'WORKTREE_CLAUDE_OBS',
         summaryRequest: 'WORKTREE_CLAUDE_SUMMARY',
@@ -438,9 +438,9 @@ describe('queryObservationsNewest house feed', () => {
         files_modified: [],
       }, 1, 0, 1_700_000_000_000);
 
-      const house = store.createSDKSession('house-content', 'claude-mem', 'house', undefined, 'claude');
+      const house = store.createSDKSession('house-content', 'agent-mem', 'house', undefined, 'claude');
       store.ensureMemorySessionIdRegistered(house, 'house-mem');
-      store.storeObservation('house-mem', 'claude-mem', {
+      store.storeObservation('house-mem', 'agent-mem', {
         type: 'discovery',
         title: 'HOUSE_NEWEST',
         subtitle: null,

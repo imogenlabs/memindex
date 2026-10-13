@@ -30,7 +30,7 @@ try {
   const settings = SettingsDefaultsManager.loadFromFile;
   cleanup.push(() => { SettingsDefaultsManager.loadFromFile = settings; });
   SettingsDefaultsManager.loadFromFile = () => ({ ...SettingsDefaultsManager.getAllDefaults(),
-    CLAUDE_MEM_MODEL: kind === 'override' ? 'claude-haiku-4-5-20251001' : requestedModel, CLAUDE_MEM_OBSERVE_BARE_PROMPTS: 'false', CLAUDE_MEM_FOLDER_CLAUDEMD_ENABLED: 'false' });
+    AGENT_MEM_MODEL: kind === 'override' ? 'claude-haiku-4-5-20251001' : requestedModel, AGENT_MEM_OBSERVE_BARE_PROMPTS: 'false', AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false' });
   const mode = ModeManager.getInstance() as unknown as { activeMode: unknown; activeModeId: unknown; loadMode(id: string): unknown };
   const priorMode = mode.activeMode, priorId = mode.activeModeId;
   cleanup.push(() => { mode.activeMode = priorMode; mode.activeModeId = priorId; });

@@ -52,20 +52,20 @@ function stubCompletedAppServerTurns(provider: any, contents: Array<string | nul
 let savedProvider: string | undefined;
 let savedMaxConcurrentAgents: string | undefined;
 beforeEach(() => {
-  savedProvider = process.env.CLAUDE_MEM_PROVIDER;
-  savedMaxConcurrentAgents = process.env.CLAUDE_MEM_CODEX_MAX_CONCURRENT_AGENTS;
-  process.env.CLAUDE_MEM_CODEX_MAX_CONCURRENT_AGENTS = '2';
-  process.env.CLAUDE_MEM_PROVIDER = 'codex';
+  savedProvider = process.env.AGENT_MEM_PROVIDER;
+  savedMaxConcurrentAgents = process.env.AGENT_MEM_CODEX_MAX_CONCURRENT_AGENTS;
+  process.env.AGENT_MEM_CODEX_MAX_CONCURRENT_AGENTS = '2';
+  process.env.AGENT_MEM_PROVIDER = 'codex';
   resetQuotaCooldownsForTesting();
   clearDependencyStatus('codex_cli');
 });
 afterEach(() => {
   resetQuotaCooldownsForTesting();
   clearDependencyStatus('codex_cli');
-  if (savedProvider === undefined) delete process.env.CLAUDE_MEM_PROVIDER;
-  else process.env.CLAUDE_MEM_PROVIDER = savedProvider;
-  if (savedMaxConcurrentAgents === undefined) delete process.env.CLAUDE_MEM_CODEX_MAX_CONCURRENT_AGENTS;
-  else process.env.CLAUDE_MEM_CODEX_MAX_CONCURRENT_AGENTS = savedMaxConcurrentAgents;
+  if (savedProvider === undefined) delete process.env.AGENT_MEM_PROVIDER;
+  else process.env.AGENT_MEM_PROVIDER = savedProvider;
+  if (savedMaxConcurrentAgents === undefined) delete process.env.AGENT_MEM_CODEX_MAX_CONCURRENT_AGENTS;
+  else process.env.AGENT_MEM_CODEX_MAX_CONCURRENT_AGENTS = savedMaxConcurrentAgents;
 });
 
 let nextSessionId = 710;
@@ -320,11 +320,11 @@ describe('Codex provider integration', () => {
 
   it('accepts Codex settings without changing the default provider or pinning a model', () => {
     const defaults = SettingsDefaultsManager.getAllDefaults();
-    expect(defaults.CLAUDE_MEM_PROVIDER).toBe('claude');
-    expect(defaults.CLAUDE_MEM_CODEX_MODEL).toBe('');
-    expect(defaults.CLAUDE_MEM_CODEX_REASONING_EFFORT).toBe('low');
+    expect(defaults.AGENT_MEM_PROVIDER).toBe('claude');
+    expect(defaults.AGENT_MEM_CODEX_MODEL).toBe('');
+    expect(defaults.AGENT_MEM_CODEX_REASONING_EFFORT).toBe('low');
     const routes = Object.create(SettingsRoutes.prototype) as any;
-    expect(routes.validateSettings({ CLAUDE_MEM_PROVIDER: 'codex' }).valid).toBe(true);
+    expect(routes.validateSettings({ AGENT_MEM_PROVIDER: 'codex' }).valid).toBe(true);
   });
 
   for (const [kind, pause] of [
@@ -504,14 +504,14 @@ describe('Codex provider integration', () => {
     const provider = new CodexProvider(null as any, null as any) as any;
     const turn = mock(async () => ({ content: 'ok' }));
     for (const client of provider.appServer.clients) client.runTurn = turn;
-    const savedTimeout = process.env.CLAUDE_MEM_LLM_TIMEOUT_MS;
-    process.env.CLAUDE_MEM_LLM_TIMEOUT_MS = '45000';
+    const savedTimeout = process.env.AGENT_MEM_LLM_TIMEOUT_MS;
+    process.env.AGENT_MEM_LLM_TIMEOUT_MS = '45000';
     try {
       await provider.query([{ role: 'user', content: 'input' }], config);
       await provider.query([{ role: 'user', content: 'condense' }], config, undefined, 9000);
     } finally {
-      if (savedTimeout === undefined) delete process.env.CLAUDE_MEM_LLM_TIMEOUT_MS;
-      else process.env.CLAUDE_MEM_LLM_TIMEOUT_MS = savedTimeout;
+      if (savedTimeout === undefined) delete process.env.AGENT_MEM_LLM_TIMEOUT_MS;
+      else process.env.AGENT_MEM_LLM_TIMEOUT_MS = savedTimeout;
     }
     expect((turn.mock.calls[0] as any)[0].timeoutMs).toBe(45000);
     expect((turn.mock.calls[1] as any)[0].timeoutMs).toBe(9000);

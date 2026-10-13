@@ -11,37 +11,37 @@ import '../../src/shared/paths.js';
 describe('getViewerBaseUrl', () => {
   let tempDir: string;
   let settingsPath: string;
-  const originalDataDir = process.env.CLAUDE_MEM_DATA_DIR;
-  const originalPublicUrl = process.env.CLAUDE_MEM_PUBLIC_URL;
+  const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
+  const originalPublicUrl = process.env.AGENT_MEM_PUBLIC_URL;
 
   beforeEach(() => {
     tempDir = join(tmpdir(), `worker-viewer-url-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tempDir, { recursive: true });
     settingsPath = join(tempDir, 'settings.json');
-    process.env.CLAUDE_MEM_DATA_DIR = tempDir;
-    delete process.env.CLAUDE_MEM_PUBLIC_URL;
+    process.env.AGENT_MEM_DATA_DIR = tempDir;
+    delete process.env.AGENT_MEM_PUBLIC_URL;
     mock.restore();
   });
 
   afterEach(() => {
     mock.restore();
-    if (originalDataDir === undefined) delete process.env.CLAUDE_MEM_DATA_DIR;
-    else process.env.CLAUDE_MEM_DATA_DIR = originalDataDir;
-    if (originalPublicUrl === undefined) delete process.env.CLAUDE_MEM_PUBLIC_URL;
-    else process.env.CLAUDE_MEM_PUBLIC_URL = originalPublicUrl;
+    if (originalDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
+    else process.env.AGENT_MEM_DATA_DIR = originalDataDir;
+    if (originalPublicUrl === undefined) delete process.env.AGENT_MEM_PUBLIC_URL;
+    else process.env.AGENT_MEM_PUBLIC_URL = originalPublicUrl;
     rmSync(tempDir, { recursive: true, force: true });
   });
 
   function writeSettings(publicUrl: string): void {
     const settings = SettingsDefaultsManager.getAllDefaults();
-    settings.CLAUDE_MEM_DATA_DIR = tempDir;
-    settings.CLAUDE_MEM_PUBLIC_URL = publicUrl;
+    settings.AGENT_MEM_DATA_DIR = tempDir;
+    settings.AGENT_MEM_PUBLIC_URL = publicUrl;
     writeFileSync(settingsPath, JSON.stringify(settings, null, 2), 'utf-8');
   }
 
-  it('prefers the CLAUDE_MEM_PUBLIC_URL env var over settings.json', async () => {
+  it('prefers the AGENT_MEM_PUBLIC_URL env var over settings.json', async () => {
     writeSettings('https://from-settings.example');
-    process.env.CLAUDE_MEM_PUBLIC_URL = 'https://from-env.example';
+    process.env.AGENT_MEM_PUBLIC_URL = 'https://from-env.example';
 
     const workerUtils = await import('../../src/shared/worker-utils.js');
     workerUtils.clearPortCache();

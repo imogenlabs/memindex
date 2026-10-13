@@ -37,7 +37,7 @@ def add_period_args(p):
     g.add_argument("--start", metavar="YYYY-MM-DD", help="first PT day (default: --end minus 7 days)")
     g.add_argument("--end", metavar="YYYY-MM-DD", help="exclusive PT end day (default: today, so today is excluded)")
     g.add_argument("--session", metavar="CONTENT_SESSION_ID", help="one session only; no period filter")
-    g.add_argument("--project", metavar="NAME", help="restrict to one claude-mem project (joined in rollup)")
+    g.add_argument("--project", metavar="NAME", help="restrict to one agent-mem project (joined in rollup)")
 
 
 def cmd_collect(args):

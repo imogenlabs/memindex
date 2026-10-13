@@ -24,7 +24,7 @@ type ParityCase = {
 };
 
 const CASES: ParityCase[] = [
-  { name: 'no settings file', expected: home => join(home, '.claude-mem') },
+  { name: 'no settings file', expected: home => join(home, '.agent-mem') },
   {
     name: 'an absolute environment directory',
     dataDirEnv: home => join(home, 'env-data'),
@@ -37,30 +37,30 @@ const CASES: ParityCase[] = [
   },
   {
     name: 'BOM-prefixed flat settings',
-    settings: home => '\uFEFF' + JSON.stringify({ CLAUDE_MEM_DATA_DIR: join(home, 'flat-data') }),
+    settings: home => '\uFEFF' + JSON.stringify({ AGENT_MEM_DATA_DIR: join(home, 'flat-data') }),
     expected: home => join(home, 'flat-data'),
   },
   {
     name: 'nested settings over a stale root copy',
-    settings: home => JSON.stringify({ CLAUDE_MEM_DATA_DIR: join(home, 'stale-data'), env: { CLAUDE_MEM_DATA_DIR: '~/nested-data' } }),
+    settings: home => JSON.stringify({ AGENT_MEM_DATA_DIR: join(home, 'stale-data'), env: { AGENT_MEM_DATA_DIR: '~/nested-data' } }),
     expected: home => join(home, 'nested-data'),
   },
   {
     name: 'the environment over settings',
     dataDirEnv: home => join(home, 'env-data'),
-    settings: home => JSON.stringify({ env: { CLAUDE_MEM_DATA_DIR: join(home, 'stale-data') } }),
+    settings: home => JSON.stringify({ env: { AGENT_MEM_DATA_DIR: join(home, 'stale-data') } }),
     expected: home => join(home, 'env-data'),
   },
-  { name: 'an array settings document', settings: () => '[]', expected: home => join(home, '.claude-mem') },
-  { name: 'corrupt settings JSON', settings: () => '{"CLAUDE_MEM_DATA_DIR": ', expected: home => join(home, '.claude-mem') },
+  { name: 'an array settings document', settings: () => '[]', expected: home => join(home, '.agent-mem') },
+  { name: 'corrupt settings JSON', settings: () => '{"AGENT_MEM_DATA_DIR": ', expected: home => join(home, '.agent-mem') },
 ];
 
 describe('scripts/resolve-data-dir.cjs matches resolveDataDir() in src/shared/paths.ts', () => {
   let home: string;
 
   beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), 'claude-mem-data-dir-parity-'));
-    mkdirSync(join(home, '.claude-mem'), { recursive: true });
+    home = mkdtempSync(join(tmpdir(), 'agent-mem-data-dir-parity-'));
+    mkdirSync(join(home, '.agent-mem'), { recursive: true });
   });
 
   afterEach(() => {
@@ -70,8 +70,8 @@ describe('scripts/resolve-data-dir.cjs matches resolveDataDir() in src/shared/pa
   function resolveThrough(command: string, script: string, dataDirEnv: string | undefined): string {
     // os.homedir() reads HOME on POSIX and USERPROFILE on Windows.
     const env: Record<string, string | undefined> = { ...process.env, HOME: home, USERPROFILE: home };
-    delete env.CLAUDE_MEM_DATA_DIR;
-    if (dataDirEnv !== undefined) env.CLAUDE_MEM_DATA_DIR = dataDirEnv;
+    delete env.AGENT_MEM_DATA_DIR;
+    if (dataDirEnv !== undefined) env.AGENT_MEM_DATA_DIR = dataDirEnv;
     const result = spawnSync(command, ['-e', script], { env, encoding: 'utf-8' });
     expect(result.status, result.stderr).toBe(0);
     return result.stdout;
@@ -80,7 +80,7 @@ describe('scripts/resolve-data-dir.cjs matches resolveDataDir() in src/shared/pa
   for (const parityCase of CASES) {
     it(`resolves ${parityCase.name} the same way`, () => {
       if (parityCase.settings) {
-        writeFileSync(join(home, '.claude-mem', 'settings.json'), parityCase.settings(home));
+        writeFileSync(join(home, '.agent-mem', 'settings.json'), parityCase.settings(home));
       }
       const dataDirEnv = parityCase.dataDirEnv?.(home);
 

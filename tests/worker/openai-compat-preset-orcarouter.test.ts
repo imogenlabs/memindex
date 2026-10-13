@@ -7,11 +7,11 @@ import { resolveOpenAICompatPreset } from '../../src/shared/openai-compat-preset
 // OrcaRouter as a preset of the openai-compatible provider (#3581).
 
 const ENV_KEYS = [
-  'CLAUDE_MEM_OPENAI_COMPAT_PRESET',
-  'CLAUDE_MEM_OPENAI_COMPAT_API_KEY',
-  'CLAUDE_MEM_OPENAI_COMPAT_API_KEYS',
-  'CLAUDE_MEM_OPENAI_COMPAT_BASE_URL',
-  'CLAUDE_MEM_OPENAI_COMPAT_MODEL',
+  'AGENT_MEM_OPENAI_COMPAT_PRESET',
+  'AGENT_MEM_OPENAI_COMPAT_API_KEY',
+  'AGENT_MEM_OPENAI_COMPAT_API_KEYS',
+  'AGENT_MEM_OPENAI_COMPAT_BASE_URL',
+  'AGENT_MEM_OPENAI_COMPAT_MODEL',
 ] as const;
 
 describe('OrcaRouter preset', () => {
@@ -41,8 +41,8 @@ describe('OrcaRouter preset', () => {
     });
 
     it('uses the preset endpoint and default model', () => {
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_PRESET = 'orcarouter';
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_API_KEY = 'sk-orca-fixture';
+      process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'orcarouter';
+      process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'sk-orca-fixture';
 
       const config = resolveOpenAICompatConfig();
       expect(config.apiUrl).toBe('https://api.orcarouter.ai/v1/chat/completions');
@@ -51,9 +51,9 @@ describe('OrcaRouter preset', () => {
     });
 
     it('passes a provider-scoped model id through verbatim', () => {
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_PRESET = 'orcarouter';
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_API_KEY = 'sk-orca-fixture';
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_MODEL = 'anthropic/claude-haiku-4.5';
+      process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'orcarouter';
+      process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'sk-orca-fixture';
+      process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'anthropic/claude-haiku-4.5';
 
       expect(resolveOpenAICompatConfig().model).toBe('anthropic/claude-haiku-4.5');
     });

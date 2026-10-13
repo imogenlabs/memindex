@@ -205,7 +205,7 @@ describe('classifyClaudeError — observer working directory', () => {
   });
 
   it('keeps the CLI "Path ... does not exist" result transient', () => {
-    const err = new Error('Claude Code returned an error result: Path "/home/u/.claude-mem/observer-sessions/1" does not exist');
+    const err = new Error('Claude Code returned an error result: Path "/home/u/.agent-mem/observer-sessions/1" does not exist');
     expect(classifyClaudeError(err).kind).toBe('transient');
   });
 

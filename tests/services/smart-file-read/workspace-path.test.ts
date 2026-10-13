@@ -5,9 +5,9 @@ import { join } from 'path';
 import { resolveWithinWorkspace } from '../../../src/services/smart-file-read/workspace-path.js';
 
 describe('resolveWithinWorkspace (#3861)', () => {
-  const workspace = join(tmpdir(), `claude-mem-ws-${process.pid}-${Date.now()}`);
+  const workspace = join(tmpdir(), `agent-mem-ws-${process.pid}-${Date.now()}`);
   const insideFile = join(workspace, 'src', 'app.ts');
-  const outsideDir = join(tmpdir(), `claude-mem-outside-${process.pid}-${Date.now()}`);
+  const outsideDir = join(tmpdir(), `agent-mem-outside-${process.pid}-${Date.now()}`);
   const outsideFile = join(outsideDir, 'secret.txt');
   const escapeLink = join(workspace, 'escape-link');
 

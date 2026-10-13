@@ -1,8 +1,8 @@
 /**
- * Opt-in idle exit (CLAUDE_MEM_IDLE_EXIT_SEC): after the window elapses with
+ * Opt-in idle exit (AGENT_MEM_IDLE_EXIT_SEC): after the window elapses with
  * no session activity, no queued work, no open or recent requests and no AI
  * interaction, the worker shuts itself down through the same graceful
- * sequence as `claude-mem stop` (reason 'idle').
+ * sequence as `agent-mem stop` (reason 'idle').
  *
  * Own module for the same reason as worker-shutdown.ts: worker-service.ts
  * drags in a very large dependency graph (isMainModule bootstrap,
@@ -29,7 +29,7 @@
 import { logger } from '../../utils/logger.js';
 
 /**
- * The shortest idle window the worker accepts; CLAUDE_MEM_IDLE_EXIT_SEC
+ * The shortest idle window the worker accepts; AGENT_MEM_IDLE_EXIT_SEC
  * values from 1 to 59 are raised to it. The monitor checks every 30 s, so a
  * shorter window means nothing, and it would cold-boot the worker on nearly
  * every prompt.
@@ -93,7 +93,7 @@ export class IdleExitMonitor {
   }
 
   start(): void {
-    // Disabled (CLAUDE_MEM_IDLE_EXIT_SEC=0) never arms; the worker's wiring
+    // Disabled (AGENT_MEM_IDLE_EXIT_SEC=0) never arms; the worker's wiring
     // also never constructs the monitor for 0, so this is belt-and-suspenders.
     if (this.deps.idleExitMs <= 0) return;
     if (this.timer !== null) return;
@@ -154,7 +154,7 @@ export class IdleExitMonitor {
     const idleMs = now - this.lastActivityAt;
 
     // DEBUG, not INFO: one line per 30 s tick is 2,880 lines a day. "Why
-    // isn't my worker exiting?" is answered with CLAUDE_MEM_LOG_LEVEL=DEBUG.
+    // isn't my worker exiting?" is answered with AGENT_MEM_LOG_LEVEL=DEBUG.
     logger.debug('SYSTEM', 'Idle-exit check', {
       idleMs,
       idleExitMs: this.deps.idleExitMs,
@@ -184,7 +184,7 @@ export class IdleExitMonitor {
 }
 
 /**
- * Parse CLAUDE_MEM_IDLE_EXIT_SEC. Returns milliseconds for a valid value, 0
+ * Parse AGENT_MEM_IDLE_EXIT_SEC. Returns milliseconds for a valid value, 0
  * for an absent/empty value (the seeded default '0' means "never"), or null
  * when the value is present but not a non-negative integer of seconds whose
  * millisecond value is a safe integer (`1e308` would be Infinity ms and never

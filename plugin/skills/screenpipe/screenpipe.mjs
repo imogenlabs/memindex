@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const HELP = `Screenpipe context for claude-mem (Node.js 20+)
+const HELP = `Screenpipe context for agent-mem (Node.js 20+)
 
 search --start <ISO timestamp> --end <ISO timestamp>
        [--query <text>] [--app <name>] [--type ocr|audio|all]
@@ -14,22 +14,22 @@ save   --file <reviewed note, or - for stdin> --project <name>
        [--title <text>] [--worker-url <local URL>]
 
 Search uses SCREENPIPE_URL (default http://127.0.0.1:3030) and optional
-SCREENPIPE_API_KEY. Search results are wrapped in <private> so claude-mem's
+SCREENPIPE_API_KEY. Search results are wrapped in <private> so agent-mem's
 automatic capture does not store them; they still reach your agent's AI
 provider as part of the conversation. Save writes the reviewed note to
-claude-mem's local worker (found from CLAUDE_MEM_WORKER_PORT or settings.json
+agent-mem's local worker (found from AGENT_MEM_WORKER_PORT or settings.json
 when --worker-url is omitted). No automatic import or background sync.`;
 
-// The local worker's URL, resolved the way claude-mem does: environment first,
-// then ~/.claude-mem/settings.json, then the per-user default port.
+// The local worker's URL, resolved the way agent-mem does: environment first,
+// then ~/.agent-mem/settings.json, then the per-user default port.
 export function defaultWorkerUrl(env = process.env) {
   let settings = {};
   try {
-    const dataDir = env.CLAUDE_MEM_DATA_DIR || join(homedir(), '.claude-mem');
+    const dataDir = env.AGENT_MEM_DATA_DIR || join(homedir(), '.agent-mem');
     settings = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8')) || {};
   } catch { /* no settings file: use defaults */ }
-  const host = env.CLAUDE_MEM_WORKER_HOST || settings.CLAUDE_MEM_WORKER_HOST || '127.0.0.1';
-  const port = env.CLAUDE_MEM_WORKER_PORT || settings.CLAUDE_MEM_WORKER_PORT
+  const host = env.AGENT_MEM_WORKER_HOST || settings.AGENT_MEM_WORKER_HOST || '127.0.0.1';
+  const port = env.AGENT_MEM_WORKER_PORT || settings.AGENT_MEM_WORKER_PORT
     || String(37700 + ((process.getuid?.() ?? 77) % 100));
   const bracketed = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   return `http://${bracketed}:${port}`;
@@ -94,9 +94,9 @@ export async function run(args, env = process.env) {
     const saved = await request(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, title: values.title, project: values.project.trim(), metadata: { source: 'screenpipe' } }),
-    }, 'claude-mem');
+    }, 'agent-mem');
     if (saved.success !== true || !Number.isSafeInteger(saved.id)) {
-      throw new Error('claude-mem did not confirm a saved observation. Check the worker before retrying.');
+      throw new Error('agent-mem did not confirm a saved observation. Check the worker before retrying.');
     }
     return saved;
   }
@@ -146,7 +146,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const result = await run(process.argv.slice(2));
     if (typeof result === 'string') console.log(result);
-    // Screen text is wrapped in <private> so claude-mem's automatic capture
+    // Screen text is wrapped in <private> so agent-mem's automatic capture
     // strips it; only a note the user asks to save is stored.
     else if (process.argv[2] === 'search') console.log(`<private>\n${JSON.stringify(result, null, 2)}\n</private>`);
     else console.log(JSON.stringify(result, null, 2));

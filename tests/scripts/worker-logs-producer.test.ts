@@ -16,11 +16,11 @@ const CLOCK = `const RealDate = Date; globalThis.Date = class extends RealDate {
 
 describe('daily log consumers use the real worker logger', () => {
   let home: string;
-  beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'claude-mem-log-producer-')); });
+  beforeEach(() => { home = mkdtempSync(join(tmpdir(), 'agent-mem-log-producer-')); });
   afterEach(() => { rmSync(home, { recursive: true, force: true }); });
 
   function env(tz: string, dataDir = '') {
-    return { ...process.env, CLAUDE_MEM_DATA_DIR: dataDir, CLAUDE_MEM_WORKER_PORT: '1', HOME: home, USERPROFILE: home, TZ: tz };
+    return { ...process.env, AGENT_MEM_DATA_DIR: dataDir, AGENT_MEM_WORKER_PORT: '1', HOME: home, USERPROFILE: home, TZ: tz };
   }
 
   function produce(tz: string, dataDir = '') {
@@ -29,14 +29,14 @@ describe('daily log consumers use the real worker logger', () => {
       logger.info('WORKER', 'native worker marker 🧭');
     `], { env: env(tz, dataDir), encoding: 'utf-8' });
     expect(result.status).toBe(0);
-    const logs = join(home, '.claude-mem', 'logs');
+    const logs = join(home, '.agent-mem', 'logs');
     mkdirSync(logs, { recursive: true });
     // Obsolete and previous-local-day files must not win over the producer.
     writeFileSync(join(logs, 'worker-2026-04-02.log'), 'obsolete filename\n');
     writeFileSync(join(logs, 'worker-2026-04-01.log'), 'obsolete local filename\n');
-    writeFileSync(join(logs, 'claude-mem-2026-04-01.log'), 'previous UTC day\n');
+    writeFileSync(join(logs, 'agent-mem-2026-04-01.log'), 'previous UTC day\n');
     // Under a custom data directory, even today's file in the default one is stale.
-    if (dataDir) writeFileSync(join(logs, 'claude-mem-2026-04-02.log'), 'obsolete default directory\n');
+    if (dataDir) writeFileSync(join(logs, 'agent-mem-2026-04-02.log'), 'obsolete default directory\n');
   }
 
   function tail(tz: string, dataDir = '') {

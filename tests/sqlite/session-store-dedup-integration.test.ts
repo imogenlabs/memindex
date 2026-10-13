@@ -3,7 +3,7 @@ import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { mainAgentRowSql } from '../../src/shared/subagent-predicate.js';
 
-const ENV_KEYS = ['CLAUDE_MEM_DEDUP_ENABLED', 'CLAUDE_MEM_DEDUP_MIN_PROJECT_DOCS'] as const;
+const ENV_KEYS = ['AGENT_MEM_DEDUP_ENABLED', 'AGENT_MEM_DEDUP_MIN_PROJECT_DOCS'] as const;
 const saved: Record<string, string | undefined> = {};
 
 function obs(title: string, narrative = 'n') {
@@ -30,13 +30,13 @@ describe('storeObservation dedup integration (#3038)', () => {
   const candCount = () => (store.db.prepare('SELECT COUNT(*) c FROM observation_dedup_candidates').get() as any).c;
 
   it('Tier-0 keeps main-agent and subagent rows apart, so main-agent work never hides in a subagent row (#3310)', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
     const t = Date.now();
     const sub = store.storeObservation(session('s1'), 'p', { ...obs('Fixed the flaky test'), agent_id: 'agent-1', agent_type: 'Explore' }, 1, 0, t);
     const main = store.storeObservation(session('s2'), 'p', obs('fixed the flaky test.'), 1, 0, t + 1000);
     expect(main.id).not.toBe(sub.id);
     expect(main.mergedIntoExisting).toBe(false);
-    // What SessionStart reads with CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY=true.
+    // What SessionStart reads with AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY=true.
     const mainAgentIds = (store.db.prepare(`SELECT id FROM observations o WHERE ${mainAgentRowSql('o')}`).all() as { id: number }[]).map(r => r.id);
     expect(mainAgentIds).toEqual([main.id]);
 
@@ -48,7 +48,7 @@ describe('storeObservation dedup integration (#3038)', () => {
   });
 
   it('Tier-0: collapses a normalized-equal title across sessions and bumps occurrence_count', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
     const t = Date.now();
     const a = store.storeObservation(session('s1'), 'p', obs('On-Demand Checkpoint.'), 1, 0, t);
     const b = store.storeObservation(session('s2'), 'p', obs('on demand checkpoint'), 1, 0, t + 1000);
@@ -59,7 +59,7 @@ describe('storeObservation dedup integration (#3038)', () => {
   });
 
   it('neither a Tier-0 merge NOR a content_hash retry grows token_df/doc_count (maintenance = real inserts only)', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
     const t = Date.now();
     store.storeObservation(session('s1'), 'p', obs('On-Demand Checkpoint.'), 1, 0, t);
     const doc0 = (store.db.prepare("SELECT doc_count FROM dedup_meta WHERE project='p'").get() as any).doc_count;
@@ -79,7 +79,7 @@ describe('storeObservation dedup integration (#3038)', () => {
   });
 
   it('Tier-0: does NOT collapse the same normalized title across DIFFERENT projects', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
     const t = Date.now();
     store.storeObservation(session('s1', 'p1'), 'p1', obs('Same Title'), 1, 0, t);
     store.storeObservation(session('s2', 'p2'), 'p2', obs('Same Title'), 1, 0, t + 1000);
@@ -88,7 +88,7 @@ describe('storeObservation dedup integration (#3038)', () => {
   });
 
   it('disabled (default): normalized-equal cross-session titles both insert (byte-identical legacy behavior)', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'false';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'false';
     const t = Date.now();
     store.storeObservation(session('s1'), 'p', obs('On-Demand Checkpoint.'), 1, 0, t);
     store.storeObservation(session('s2'), 'p', obs('on demand checkpoint'), 1, 0, t + 1000);
@@ -97,8 +97,8 @@ describe('storeObservation dedup integration (#3038)', () => {
   });
 
   it('Tier-1: persists a review-only candidate for a reorder near-dup once the corpus is warm', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
-    process.env.CLAUDE_MEM_DEDUP_MIN_PROJECT_DOCS = '2';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
+    process.env.AGENT_MEM_DEDUP_MIN_PROJECT_DOCS = '2';
     const mem = session('s1');
     let t = Date.now();
     store.storeObservation(mem, 'p', obs('alpha bravo charlie delta'), 1, 0, t++);
@@ -114,7 +114,7 @@ describe('storeObservation dedup integration (#3038)', () => {
   });
 
   it('storeObservations batch: collapses an intra-batch normalized-equal pair to one row', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
     const mem = session('s1');
     const res = store.storeObservations(mem, 'p', [obs('Foo Bar!'), obs('foo bar'), obs('Distinct One')], null, 1, 0, Date.now());
     expect(res.observationIds[0]).toBe(res.observationIds[1]); // the pair collapsed to one id
@@ -124,7 +124,7 @@ describe('storeObservation dedup integration (#3038)', () => {
   });
 
   it('storeObservations batch: disabled leaves legacy behavior (no collapse, no candidates)', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'false';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'false';
     const mem = session('s1');
     store.storeObservations(mem, 'p', [obs('Foo Bar!'), obs('foo bar')], null, 1, 0, Date.now());
     expect(rowCount()).toBe(2);
@@ -132,8 +132,8 @@ describe('storeObservation dedup integration (#3038)', () => {
   });
 
   it('cold-start: below MIN_PROJECT_DOCS, Tier-1 is skipped (no candidates) but Tier-0 still merges', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
-    process.env.CLAUDE_MEM_DEDUP_MIN_PROJECT_DOCS = '10';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
+    process.env.AGENT_MEM_DEDUP_MIN_PROJECT_DOCS = '10';
     const mem = session('s1');
     let t = Date.now();
     const r1 = store.storeObservation(mem, 'p', obs('build the worker service module'), 1, 0, t++);
@@ -145,7 +145,7 @@ describe('storeObservation dedup integration (#3038)', () => {
   });
 
   it('Tier-0 is platform-scoped: a Codex observation never merges into a Claude row', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
     const t = Date.now();
     const claude = store.storeObservation(session('s1', 'p', 'claude'), 'p', obs('On-Demand Checkpoint.'), 1, 0, t);
     const codex = store.storeObservation(session('s2', 'p', 'codex'), 'p', obs('on demand checkpoint'), 1, 0, t + 1000);
@@ -159,7 +159,7 @@ describe('storeObservation dedup integration (#3038)', () => {
   });
 
   it('flags each merged item so callers can skip the fanout (Chroma, SSE, alerts) for it', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
     const t = Date.now();
     store.storeObservation(session('s1'), 'p', obs('Checkpoint written'), 1, 0, t);
     const res = store.storeObservations(session('s2'), 'p', [obs('New fact'), obs('checkpoint written'), obs('new fact!')], null, 1, 0, t + 1000);
@@ -169,7 +169,7 @@ describe('storeObservation dedup integration (#3038)', () => {
   });
 
   it('a content_hash retry is not reported as a merge', () => {
-    process.env.CLAUDE_MEM_DEDUP_ENABLED = 'true';
+    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
     const mem = session('s1');
     const t = Date.now();
     const first = store.storeObservation(mem, 'p', obs('Checkpoint written'), 1, 0, t);
@@ -178,12 +178,12 @@ describe('storeObservation dedup integration (#3038)', () => {
     expect(retry.mergedIntoExisting).toBe(false);
   });
 
-  it('honors CLAUDE_MEM_DEDUP_ENABLED from settings.json, not only the environment', () => {
-    delete process.env.CLAUDE_MEM_DEDUP_ENABLED;
+  it('honors AGENT_MEM_DEDUP_ENABLED from settings.json, not only the environment', () => {
+    delete process.env.AGENT_MEM_DEDUP_ENABLED;
     expect(store.isDedupEnabled()).toBe(false);
     const load = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      CLAUDE_MEM_DEDUP_ENABLED: 'true',
+      AGENT_MEM_DEDUP_ENABLED: 'true',
     }));
     try {
       expect(store.isDedupEnabled()).toBe(true);

@@ -6,15 +6,15 @@ import { ChromaSyncState } from '../../../src/services/sync/ChromaSyncState.js';
 let dataDir: string;
 let previous: string | undefined;
 beforeEach(() => {
-  previous = process.env.CLAUDE_MEM_DATA_DIR;
+  previous = process.env.AGENT_MEM_DATA_DIR;
   dataDir = mkdtempSync(join(tmpdir(), 'cm-state-shape-'));
-  process.env.CLAUDE_MEM_DATA_DIR = dataDir;
+  process.env.AGENT_MEM_DATA_DIR = dataDir;
   ChromaSyncState.resetCacheForTests();
 });
 afterEach(() => {
   ChromaSyncState.resetCacheForTests();
-  if (previous === undefined) delete process.env.CLAUDE_MEM_DATA_DIR;
-  else process.env.CLAUDE_MEM_DATA_DIR = previous;
+  if (previous === undefined) delete process.env.AGENT_MEM_DATA_DIR;
+  else process.env.AGENT_MEM_DATA_DIR = previous;
   rmSync(dataDir, { recursive: true, force: true });
 });
 describe('semantic index checkpoint shape recovery', () => {

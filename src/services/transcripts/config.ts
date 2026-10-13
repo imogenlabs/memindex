@@ -47,7 +47,7 @@ export const CODEX_SUBAGENT_SOURCE = { path: 'payload.source.subagent.thread_spa
 
 export type CodexWatchSettings = Pick<
   SettingsDefaults,
-  'CLAUDE_MEM_CODEX_TRANSCRIPT_INGESTION' | 'CLAUDE_MEM_CODEX_SUBAGENT_INGESTION' | 'CLAUDE_MEM_SKIP_SUBAGENT_OBSERVATIONS'
+  'AGENT_MEM_CODEX_TRANSCRIPT_INGESTION' | 'AGENT_MEM_CODEX_SUBAGENT_INGESTION' | 'AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS'
 >;
 
 /**
@@ -55,23 +55,23 @@ export type CodexWatchSettings = Pick<
  * codex transcript watch is removed by default: nothing is captured twice.
  *
  * The hooks never fire for the subagent threads Codex spawns. Capturing those
- * from their rollouts is opt-in (CLAUDE_MEM_CODEX_SUBAGENT_INGESTION): every
+ * from their rollouts is opt-in (AGENT_MEM_CODEX_SUBAGENT_INGESTION): every
  * tool call of every subagent turn is an observer request, spend that did not
  * exist before #3655 and that lands on the gateway allowance or the user's own
  * plan. Opted in, the watch stays on, scoped to subagent rollouts only, unless
  * subagent observations are switched off altogether
- * (CLAUDE_MEM_SKIP_SUBAGENT_OBSERVATIONS, #2736). With the explicit
+ * (AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS, #2736). With the explicit
  * full-ingestion opt-in the watch is left untouched and ingests every session.
  */
 export function scopeNativeHookBackedCodexWatches(
   config: TranscriptWatchConfig,
   settings: CodexWatchSettings,
 ): { config: TranscriptWatchConfig; scoped: number; removed: number } {
-  if (settings.CLAUDE_MEM_CODEX_TRANSCRIPT_INGESTION === 'true') {
+  if (settings.AGENT_MEM_CODEX_TRANSCRIPT_INGESTION === 'true') {
     return { config, scoped: 0, removed: 0 };
   }
-  const captureSubagents = settings.CLAUDE_MEM_CODEX_SUBAGENT_INGESTION === 'true'
-    && settings.CLAUDE_MEM_SKIP_SUBAGENT_OBSERVATIONS !== 'true';
+  const captureSubagents = settings.AGENT_MEM_CODEX_SUBAGENT_INGESTION === 'true'
+    && settings.AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS !== 'true';
 
   let scoped = 0;
   let removed = 0;

@@ -43,7 +43,7 @@ describe('Kimi bookkeeping tools are skipped for Kimi sessions only', () => {
     toolName,
     toolInput: { task_id: 'bg-1' },
     toolResponse: 'still running',
-    cwd: '/workspace/claude-mem',
+    cwd: '/workspace/agent-mem',
     platformSource,
     toolUseId: `tool-${platformSource}-${toolName}`,
   });
@@ -67,8 +67,8 @@ describe('Kimi bookkeeping tools are skipped for Kimi sessions only', () => {
     expect(queued).toHaveLength(1);
   });
 
-  it('leaves the global CLAUDE_MEM_SKIP_TOOLS default unchanged', () => {
-    const skipTools = SettingsDefaultsManager.getAllDefaults().CLAUDE_MEM_SKIP_TOOLS.split(',');
+  it('leaves the global AGENT_MEM_SKIP_TOOLS default unchanged', () => {
+    const skipTools = SettingsDefaultsManager.getAllDefaults().AGENT_MEM_SKIP_TOOLS.split(',');
     expect(skipTools).not.toContain('TaskOutput');
     expect(skipTools).not.toContain('CronList');
   });

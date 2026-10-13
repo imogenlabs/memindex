@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function fixture(dependencies: Record<string, string> = {}): string {
-  const root = mkdtempSync(path.join(tmpdir(), 'claude-mem-qoder-launcher-'));
+  const root = mkdtempSync(path.join(tmpdir(), 'agent-mem-qoder-launcher-'));
   temporaryRoots.push(root);
   const scripts = path.join(root, 'scripts');
   mkdirSync(scripts, { recursive: true });
@@ -116,7 +116,7 @@ describe('Qoder MCP launcher execution', () => {
 
   for (const layout of ['bundled', 'repository'] as const) {
     it(`starts mcp-server.cjs from the ${layout} layout`, () => {
-      const root = mkdtempSync(path.join(tmpdir(), `claude-mem-qoder-mcp-${layout}-`));
+      const root = mkdtempSync(path.join(tmpdir(), `agent-mem-qoder-mcp-${layout}-`));
       temporaryRoots.push(root);
       const pluginRoot = layout === 'repository' ? path.join(root, 'plugin') : root;
       mkdirSync(path.join(pluginRoot, 'scripts'), { recursive: true });

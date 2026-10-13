@@ -7,7 +7,7 @@
  * directly. The real end-to-end path — worker killed out-of-band, chroma
  * sidecar chain holding the inherited socket, launcher reclaims and starts —
  * is the Windows integration gate (tests/integration/worker-ghost-port-recovery
- * .test.ts, CLAUDE_MEM_TEST_CHROMA=1 in the windows workflow).
+ * .test.ts, AGENT_MEM_TEST_CHROMA=1 in the windows workflow).
  */
 
 import { describe, it, expect } from 'bun:test';
@@ -75,30 +75,30 @@ describe('isChromaSidecarName', () => {
 });
 
 describe('chromaCmdlineMatchesDataDir', () => {
-  const DATA = 'C:/Users/test/.claude-mem';
+  const DATA = 'C:/Users/test/.agent-mem';
 
   it('matches the chroma-mcp persistent command line, backslash or forward slash', () => {
     expect(chromaCmdlineMatchesDataDir(
-      '"chroma-mcp.exe" --client-type persistent --data-dir C:/Users/test/.claude-mem/chroma',
+      '"chroma-mcp.exe" --client-type persistent --data-dir C:/Users/test/.agent-mem/chroma',
       DATA
     )).toBe(true);
     expect(chromaCmdlineMatchesDataDir(
-      '"chroma-mcp.exe" --client-type persistent --data-dir C:\\Users\\test\\.claude-mem\\chroma',
+      '"chroma-mcp.exe" --client-type persistent --data-dir C:\\Users\\test\\.agent-mem\\chroma',
       DATA
     )).toBe(true);
   });
 
   it('matches case-insensitively (Windows paths are case-insensitive)', () => {
     expect(chromaCmdlineMatchesDataDir(
-      '--data-dir c:/USERS/Test/.claude-mem/chroma',
+      '--data-dir c:/USERS/Test/.agent-mem/chroma',
       DATA
     )).toBe(true);
   });
 
   it('handles a double-quoted data-dir value containing spaces', () => {
     expect(chromaCmdlineMatchesDataDir(
-      '--data-dir "C:/Users/Test User/.claude-mem/chroma"',
-      'C:/Users/Test User/.claude-mem'
+      '--data-dir "C:/Users/Test User/.agent-mem/chroma"',
+      'C:/Users/Test User/.agent-mem'
     )).toBe(true);
   });
 
@@ -107,9 +107,9 @@ describe('chromaCmdlineMatchesDataDir', () => {
       '--data-dir C:/Users/test/other-install/chroma',
       DATA
     )).toBe(false);
-    // Prefix lookalike: .claude-mem-other must not match .claude-mem
+    // Prefix lookalike: .agent-mem-other must not match .agent-mem
     expect(chromaCmdlineMatchesDataDir(
-      '--data-dir C:/Users/test/.claude-mem-other/chroma',
+      '--data-dir C:/Users/test/.agent-mem-other/chroma',
       DATA
     )).toBe(false);
     expect(chromaCmdlineMatchesDataDir('python.exe --version', DATA)).toBe(false);
@@ -271,16 +271,16 @@ describe('reclaimGhostListeningPort decision branches', () => {
         // 6202 (uv) and 6203 (uvx of a SECOND generation) both died; the table
         // keeps no rows for them, and 6301's ppid points at the dead 6202.
         { pid: 6301, ppid: 6202, name: 'chroma-mcp.exe', token: 't-cm',
-          cmdline: '"chroma-mcp.exe" --client-type persistent --data-dir C:/Users/test/.claude-mem/chroma' },
+          cmdline: '"chroma-mcp.exe" --client-type persistent --data-dir C:/Users/test/.agent-mem/chroma' },
         { pid: 6302, ppid: 6301, name: 'python.exe', token: 't-py',
-          cmdline: '"python.exe" "chroma-mcp.exe" --client-type persistent --data-dir C:/Users/test/.claude-mem/chroma' },
+          cmdline: '"python.exe" "chroma-mcp.exe" --client-type persistent --data-dir C:/Users/test/.agent-mem/chroma' },
         // Another install's chroma on the same machine must NOT be touched.
         { pid: 6401, ppid: 1, name: 'chroma-mcp.exe', token: 't-other',
-          cmdline: '"chroma-mcp.exe" --client-type persistent --data-dir C:/Users/other/.claude-mem/chroma' },
+          cmdline: '"chroma-mcp.exe" --client-type persistent --data-dir C:/Users/other/.agent-mem/chroma' },
         // A sidecar-named process with no data-dir argument is not evidence.
         { pid: 6402, ppid: 1, name: 'python.exe', token: 't-nodir', cmdline: 'python.exe -m http.server' },
       ],
-      dataDir: 'C:/Users/test/.claude-mem',
+      dataDir: 'C:/Users/test/.agent-mem',
     });
     const result = await reclaimGhostListeningPort(37777, testDeps);
     expect(result.reclaimed).toBe(true);
@@ -352,7 +352,7 @@ describe('reclaimGhostListeningPort decision branches', () => {
  * not Windows-specific and the owner is alive, so it runs before the netstat /
  * sidecar logic and on every platform — and it kills only on evidence: past its
  * boot grace, silent on two spaced health probes, the LISTEN owner of the port,
- * the recorded start token, and a claude-mem worker command line.
+ * the recorded start token, and a agent-mem worker command line.
  */
 const NOW_MS = Date.parse('2026-09-30T12:00:00.000Z');
 const WEDGED_WORKER_PID = 51000;
@@ -407,7 +407,7 @@ function wedgedDeps(overrides: WedgedOverrides = {}): {
       },
       readIdentity: async () => overrides.identity ?? {
         startToken: WEDGED_WORKER_TOKEN,
-        cmdline: '/Users/me/.bun/bin/bun /Users/me/.claude/plugins/claude-mem/scripts/worker-service.cjs --daemon',
+        cmdline: '/Users/me/.bun/bin/bun /Users/me/.claude/plugins/agent-mem/scripts/worker-service.cjs --daemon',
       },
       // The ghost path must never be reached when the wedged path applies.
       readTable: async () => {
@@ -474,7 +474,7 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
     expect(killed).toEqual([]);
   });
 
-  it('never kills a process whose command line is not a claude-mem worker', async () => {
+  it('never kills a process whose command line is not a agent-mem worker', async () => {
     const { deps: testDeps, killed } = wedgedDeps({
       identity: { startToken: WEDGED_WORKER_TOKEN, cmdline: '/usr/bin/python3 -m http.server 37777' },
     });

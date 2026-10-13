@@ -4,7 +4,7 @@ import { getRedactionConfig, redactSensitive } from './redaction.js';
 
 const TAG_NAMES = [
   'private',
-  'claude-mem-context',
+  'agent-mem-context',
   'system_instruction',
   'system-instruction',
   'persisted-output',
@@ -43,7 +43,7 @@ export function stripTags(input: string): { stripped: string; counts: Record<Tag
     });
   }
 
-  // The single choke point for opt-in secret redaction (CLAUDE_MEM_REDACT_*):
+  // The single choke point for opt-in secret redaction (AGENT_MEM_REDACT_*):
   // every capture path (tool I/O and tool_uses, prompts incl. prompt storage,
   // assistant messages, server-beta events) strips tags through here, so no
   // site can be missed. A no-op while redaction is disabled.
@@ -99,7 +99,7 @@ export function isInternalProtocolPayload(text: string): boolean {
 /**
  * The openings of the prompts Codex and the Codex app send, through the same
  * UserPromptSubmit hook as a user turn, for their own helper threads. Each
- * became a claude-mem session and spent observer tokens on Codex's internals.
+ * became a agent-mem session and spent observer tokens on Codex's internals.
  * Each pattern is the helper's own opening line, never a phrase a person
  * would type.
  */

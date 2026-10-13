@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import registerClaudeMemHook from '../omp/hooks/claude-mem.ts';
+import registerAgentMemHook from '../omp/hooks/agent-mem.ts';
 
 type HookHandler = (...args: unknown[]) => unknown;
 
@@ -96,17 +96,17 @@ async function closeBreaker(handlers: Record<string, HookHandler>): Promise<void
 
 function registerHook(): Record<string, HookHandler> {
   const handlers: Record<string, HookHandler> = {};
-  registerClaudeMemHook({
+  registerAgentMemHook({
     on(event, handler) {
       handlers[event] = handler as HookHandler;
     },
-  } as unknown as Parameters<typeof registerClaudeMemHook>[0]);
+  } as unknown as Parameters<typeof registerAgentMemHook>[0]);
   return handlers;
 }
 
-const ENV_KEYS = ['CLAUDE_MEM_DATA_DIR', 'CLAUDE_MEM_WORKER_PORT', 'CLAUDE_MEM_WORKER_HOST'] as const;
+const ENV_KEYS = ['AGENT_MEM_DATA_DIR', 'AGENT_MEM_WORKER_PORT', 'AGENT_MEM_WORKER_HOST'] as const;
 
-describe('OMP Claude Mem hook', () => {
+describe('OMP Agent Mem hook', () => {
   const originalFetch = globalThis.fetch;
   const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string>> = {};
   let dataDir: string;
@@ -115,9 +115,9 @@ describe('OMP Claude Mem hook', () => {
     for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
     // Each test reads settings.json from its own data dir.
     dataDir = mkdtempSync(join(tmpdir(), 'omp-hook-data-'));
-    process.env.CLAUDE_MEM_DATA_DIR = dataDir;
-    delete process.env.CLAUDE_MEM_WORKER_PORT;
-    delete process.env.CLAUDE_MEM_WORKER_HOST;
+    process.env.AGENT_MEM_DATA_DIR = dataDir;
+    delete process.env.AGENT_MEM_WORKER_PORT;
+    delete process.env.AGENT_MEM_WORKER_HOST;
   });
 
   afterEach(() => {
@@ -165,8 +165,8 @@ describe('OMP Claude Mem hook', () => {
 
   it('reads the worker port and host from settings.json', async () => {
     writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({
-      CLAUDE_MEM_WORKER_PORT: '45678',
-      CLAUDE_MEM_WORKER_HOST: '127.0.0.2',
+      AGENT_MEM_WORKER_PORT: '45678',
+      AGENT_MEM_WORKER_HOST: '127.0.0.2',
     }));
     const requests: CapturedRequest[] = [];
     installFetchCapture(requests);
@@ -181,7 +181,7 @@ describe('OMP Claude Mem hook', () => {
 
   it('reads settings nested under env, and lets the environment win', async () => {
     writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({
-      env: { CLAUDE_MEM_WORKER_PORT: '45679' },
+      env: { AGENT_MEM_WORKER_PORT: '45679' },
     }));
     const requests: CapturedRequest[] = [];
     installFetchCapture(requests);
@@ -192,7 +192,7 @@ describe('OMP Claude Mem hook', () => {
     await drainMicrotasks();
     expect(requests[0]?.url.host).toBe('127.0.0.1:45679');
 
-    process.env.CLAUDE_MEM_WORKER_PORT = '45680';
+    process.env.AGENT_MEM_WORKER_PORT = '45680';
     await handlers.session_shutdown?.();
     await handlers.session_start?.();
     await handlers.before_agent_start?.({ prompt: 'p' }, { cwd: '/tmp/omp-port' });
@@ -590,22 +590,22 @@ describe('OMP Claude Mem hook', () => {
 
   it('installs into the agent dir OMP reads, honouring PI_CODING_AGENT_DIR', async () => {
     const agentDir = mkdtempSync(join(tmpdir(), 'omp-agent-dir-'));
-    const saved = { agent: process.env.PI_CODING_AGENT_DIR, dev: process.env.CLAUDE_MEM_DEV_HOOK_SOURCE };
+    const saved = { agent: process.env.PI_CODING_AGENT_DIR, dev: process.env.AGENT_MEM_DEV_HOOK_SOURCE };
     process.env.PI_CODING_AGENT_DIR = agentDir;
-    process.env.CLAUDE_MEM_DEV_HOOK_SOURCE = '1'; // resolve the hook from this checkout
+    process.env.AGENT_MEM_DEV_HOOK_SOURCE = '1'; // resolve the hook from this checkout
     try {
       const { installOmpHooks, uninstallOmpHooks } = await import('../src/services/integrations/OmpHooksInstaller.js');
-      const destination = join(agentDir, 'hooks', 'pre', 'claude-mem.ts');
+      const destination = join(agentDir, 'hooks', 'pre', 'agent-mem.ts');
 
       expect(await installOmpHooks()).toBe(0);
-      expect(readFileSync(destination, 'utf-8')).toContain('export default function claudeMemBridge');
+      expect(readFileSync(destination, 'utf-8')).toContain('export default function agentMemBridge');
       expect(uninstallOmpHooks()).toBe(0);
       expect(existsSync(destination)).toBe(false);
     } finally {
       if (saved.agent === undefined) delete process.env.PI_CODING_AGENT_DIR;
       else process.env.PI_CODING_AGENT_DIR = saved.agent;
-      if (saved.dev === undefined) delete process.env.CLAUDE_MEM_DEV_HOOK_SOURCE;
-      else process.env.CLAUDE_MEM_DEV_HOOK_SOURCE = saved.dev;
+      if (saved.dev === undefined) delete process.env.AGENT_MEM_DEV_HOOK_SOURCE;
+      else process.env.AGENT_MEM_DEV_HOOK_SOURCE = saved.dev;
       rmSync(agentDir, { recursive: true, force: true });
     }
   });

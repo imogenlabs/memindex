@@ -2,7 +2,7 @@
  * Foreign-Python isolation for uvx-spawned children (#3552).
  *
  * `uvx --python 3.13` builds its own ephemeral environment, but CPython still
- * honours the ambient interpreter variables it inherits. When claude-mem's
+ * honours the ambient interpreter variables it inherits. When agent-mem's
  * worker is started from an activated venv or a conda shell, the chroma-mcp
  * child inherits that foreign prefix and imports the OUTER interpreter's
  * site-packages on top of uv's. The usual result is a numpy ABI clash

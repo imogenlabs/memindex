@@ -67,7 +67,7 @@ describe('SessionStart observation selection with ACT-R reinforcement', () => {
     store = undefined;
   });
 
-  it('with CLAUDE_MEM_REINFORCE_ALPHA off returns exactly the N-most-recent query, row for row', () => {
+  it('with AGENT_MEM_REINFORCE_ALPHA off returns exactly the N-most-recent query, row for row', () => {
     store = seededStore();
     const legacy = queryObservationsNewest(store, config(0), {
       limit: 4,

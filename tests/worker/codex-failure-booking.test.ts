@@ -169,11 +169,11 @@ describe('a Codex setup failure reaches observer-health', () => {
     const health = readObserverHealth(healthPath);
     expect(health?.lastErrorProvider).toBe('codex');
     expect(health?.lastErrorKind).toBe('setup_required');
-    expect(health?.lastErrorAction).toContain('CLAUDE_MEM_CODEX_REASONING_EFFORT');
+    expect(health?.lastErrorAction).toContain('AGENT_MEM_CODEX_REASONING_EFFORT');
     // Not a blip: the codex_cli gate allows one recheck per five minutes, so
     // waiting for the failure threshold would hide the remedy for a quarter hour.
     expect(isObserverUnhealthy(health)).toBe(true);
-    expect(getDependencyStatus('codex_cli')?.remediation).toContain('CLAUDE_MEM_CODEX_REASONING_EFFORT');
+    expect(getDependencyStatus('codex_cli')?.remediation).toContain('AGENT_MEM_CODEX_REASONING_EFFORT');
     expect(session.pausedReason).toBe('setup_required');
     expect(finalizeSession).not.toHaveBeenCalled();
   });

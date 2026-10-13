@@ -9,7 +9,7 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : null);
 
 (chrome ? it : it.skip)('turns every chip on when Select all is clicked with only some chips on', async () => {
-  const owned = mkdtempSync(join(tmpdir(), 'claude-mem-log-select-all-'));
+  const owned = mkdtempSync(join(tmpdir(), 'agent-mem-log-select-all-'));
   const profile = join(owned, 'browser');
   let child: ReturnType<typeof Bun.spawn> | undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;

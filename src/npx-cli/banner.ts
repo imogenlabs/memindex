@@ -35,7 +35,7 @@ function getFrames(): string[] {
     frames = raw.split(FRAME_SEP).filter(Boolean);
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
-    console.warn('claude-mem: banner frame decoding failed, skipping banner:', err);
+    console.warn('agent-mem: banner frame decoding failed, skipping banner:', err);
     frames = [];
   }
   return frames;
@@ -204,7 +204,7 @@ function writeTaglineRow(text: string, width: number, color: boolean): string {
 export function isBannerEnabled(): boolean {
   if (!process.stdout.isTTY) return false;
   if (process.env.CI) return false;
-  if (process.env.CLAUDE_MEM_NO_BANNER) return false;
+  if (process.env.AGENT_MEM_NO_BANNER) return false;
   return true;
 }
 

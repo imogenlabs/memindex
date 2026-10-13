@@ -24,7 +24,7 @@ const ADVISOR_CALLS_PER_REQUEST = 50;
 
 /**
  * Opt-in capture of the turn's `advisor` tool calls
- * (CLAUDE_MEM_CAPTURE_ADVISOR_CALLS). The advisor is a server-side tool
+ * (AGENT_MEM_CAPTURE_ADVISOR_CALLS). The advisor is a server-side tool
  * (server_tool_use in the transcript), so PostToolUse never fires for it and
  * the Stop hook's scan of the transcript's tail is the only capture point.
  * currentTurnOnly keeps each Stop from re-sending the session's history; the
@@ -39,7 +39,7 @@ function recordAdvisorCalls(
   platformSource: string,
 ): void {
   if (!transcriptPath) return;
-  if (loadFromFileOnce().CLAUDE_MEM_CAPTURE_ADVISOR_CALLS !== 'true') return;
+  if (loadFromFileOnce().AGENT_MEM_CAPTURE_ADVISOR_CALLS !== 'true') return;
   if (resolveRuntimeContext().runtime === 'server') return;
 
   const calls = extractAdvisorCalls(transcriptPath, { currentTurnOnly: true });

@@ -12,7 +12,7 @@
 //   - the generator surfaces terminal outcomes as a bullmq UnrecoverableError
 //     subclass so BullMQ fails the job immediately instead of retry fan-out.
 //
-// These tests deliberately run without CLAUDE_MEM_TEST_POSTGRES_URL: the
+// These tests deliberately run without AGENT_MEM_TEST_POSTGRES_URL: the
 // empty-response path must return before any pool usage, which the poisoned
 // pool below enforces for real.
 

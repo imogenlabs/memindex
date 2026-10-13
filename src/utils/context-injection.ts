@@ -3,8 +3,8 @@ import path from 'path';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { toBmpSafe } from './bmp-safe.js';
 
-export const CONTEXT_TAG_OPEN = '<claude-mem-context>';
-export const CONTEXT_TAG_CLOSE = '</claude-mem-context>';
+export const CONTEXT_TAG_OPEN = '<agent-mem-context>';
+export const CONTEXT_TAG_CLOSE = '</agent-mem-context>';
 
 /**
  * Where the managed context block sits in `content`, from its opening tag

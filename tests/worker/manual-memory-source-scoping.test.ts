@@ -12,8 +12,8 @@ for (const mode of ['http', 'watcher']) {
       // Keep the transport and integration mocks out of the main test process.
       child = Bun.spawn([process.execPath, 'tests/fixtures/worker/manual-memory-source-scoping.ts', mode], {
         cwd: join(import.meta.dir, '../..'),
-        env: { ...process.env, CLAUDE_MEM_DATA_DIR: dataDir, CLAUDE_CONFIG_DIR: join(dataDir, 'claude'),
-          CLAUDE_MEM_DEDUP_ENABLED: 'false' },
+        env: { ...process.env, AGENT_MEM_DATA_DIR: dataDir, CLAUDE_CONFIG_DIR: join(dataDir, 'claude'),
+          AGENT_MEM_DEDUP_ENABLED: 'false' },
         stdout: 'pipe', stderr: 'pipe',
       });
       const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);

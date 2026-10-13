@@ -1,5 +1,5 @@
 /**
- * `npx claude-mem prune` — remove superseded plugin cache versions. Auto-update
+ * `npx agent-mem prune` — remove superseded plugin cache versions. Auto-update
  * keeps every version ever installed under the plugin cache, one runnable
  * old-version worker source per release, which wastes disk and lets a stale
  * worker act on the shared database (#4105). The installer prunes on every
@@ -24,7 +24,7 @@ import {
   resolvePruneProtection,
 } from '../utils/prune-cache.js';
 
-const USAGE = 'Usage: npx claude-mem prune [--dry-run] [--keep <n>]';
+const USAGE = 'Usage: npx agent-mem prune [--dry-run] [--keep <n>]';
 
 interface PruneArgs {
   dryRun: boolean;
@@ -67,7 +67,7 @@ export async function runPruneCommand(argv: string[] = []): Promise<void> {
   const { dryRun, keepCount } = parseArgs(argv);
   const root = pluginCacheRootDirectory();
 
-  console.log(styleText('bold', '\nclaude-mem prune\n'));
+  console.log(styleText('bold', '\nagent-mem prune\n'));
   console.log(`  ${styleText('dim', 'Cache root:')} ${root}`);
   console.log(`  ${styleText('dim', 'Keeping:')}   newest ${keepCount} usable version(s)`);
 

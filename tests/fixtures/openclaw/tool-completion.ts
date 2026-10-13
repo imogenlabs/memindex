@@ -15,7 +15,7 @@ const kind = process.argv[2];
 const cleanup: Array<() => void | Promise<unknown>> = [];
 let port = 0;
 try {
- const cwd = join(process.env.CLAUDE_MEM_DATA_DIR!, 'owned-project'); mkdirSync(join(cwd,'src'),{recursive:true});
+ const cwd = join(process.env.AGENT_MEM_DATA_DIR!, 'owned-project'); mkdirSync(join(cwd,'src'),{recursive:true});
  const relative = 'src/owned.ts'; const filePath = join(cwd,relative);
  const operation = ['read','string-result','canonical-read'].includes(kind) ? 'read' : kind;
  writeFileSync(filePath,operation === 'read' ? 'old\n' : 'new\n');
@@ -25,8 +25,8 @@ try {
  if(kind === 'canonical-read') {params.path=join(cwd,'src/ignored.ts');(params as any).file_path=filePath;}
  const originalParams = JSON.stringify(params);
  const settings = spyOn(SettingsDefaultsManager,'loadFromFile').mockImplementation(()=>({...SettingsDefaultsManager.getAllDefaults(),
-  CLAUDE_MEM_WORKER_PORT:String(port),CLAUDE_MEM_GEMINI_API_KEY:'owned-key',CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED:'false',
-  CLAUDE_MEM_OBSERVE_BARE_PROMPTS:'false',CLAUDE_MEM_FOLDER_CLAUDEMD_ENABLED:'false'})); cleanup.push(()=>settings.mockRestore());
+  AGENT_MEM_WORKER_PORT:String(port),AGENT_MEM_GEMINI_API_KEY:'owned-key',AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED:'false',
+  AGENT_MEM_OBSERVE_BARE_PROMPTS:'false',AGENT_MEM_FOLDER_CLAUDEMD_ENABLED:'false'})); cleanup.push(()=>settings.mockRestore());
  const mode = ModeManager.getInstance() as any; const priorMode=mode.activeMode,priorId=mode.activeModeId;
  cleanup.push(()=>{mode.activeMode=priorMode;mode.activeModeId=priorId});mode.loadMode('code');
  const store = new SessionStore(':memory:');cleanup.push(()=>store.close());
@@ -44,7 +44,7 @@ try {
   }
   return Response.json({candidates:[{content:{parts:[{text:'<observation><type>discovery</type><title>Owned OpenClaw tool</title></observation>'}]}}],usageMetadata:{promptTokenCount:100,candidatesTokenCount:20,totalTokenCount:120}});
  }});port=server.port;cleanup.push(()=>server.stop(true));
- const {default:register}=await import(process.env.CLAUDE_MEM_OPENCLAW_MODULE || '../../../openclaw/src/index.ts');
+ const {default:register}=await import(process.env.AGENT_MEM_OPENCLAW_MODULE || '../../../openclaw/src/index.ts');
  const hooks = new Map<string,Function>();
  register({id:'owned',name:'owned',source:'owned',config:{},pluginConfig:{workerPort:port,workerHost:'127.0.0.1',syncMemoryFile:false},
   logger:{info(){},warn(){},error(){}},runtime:{channel:{}},registerService(){},registerCommand(){},on(name:string,callback:Function){hooks.set(name,callback)}} as any);

@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 for (const pollDelay of [0, 650]) it(`follows a burst with bounded native reads and byte-exact UTF-8 output (${pollDelay ? 'delayed snapshot delivery' : 'native delivery'})`, async () => {
-  const home=mkdtempSync(join(tmpdir(),'claude-mem-follow-chunks-'));
+  const home=mkdtempSync(join(tmpdir(),'agent-mem-follow-chunks-'));
   const stamp=new Date().toISOString().slice(0,10);
-  const log=join(home,'.claude-mem','logs',`claude-mem-${stamp}.log`);
-  mkdirSync(join(home,'.claude-mem','logs'),{recursive:true});
+  const log=join(home,'.agent-mem','logs',`agent-mem-${stamp}.log`);
+  mkdirSync(join(home,'.agent-mem','logs'),{recursive:true});
   writeFileSync(log,'before\n');
   const preload=join(home,'trace.cjs');
   // Observe actual filesystem calls; every read still executes the native
@@ -32,7 +32,7 @@ for (const pollDelay of [0, 650]) it(`follows a burst with bounded native reads 
     fs.closeSync=function(fd){owned.delete(fd);return close.call(this,fd);};
   `);
   const child=spawn('node',['--require',preload,join(import.meta.dir,'../../scripts/worker-logs.cjs'),'--follow'],{
-    env:{...process.env,HOME:home,USERPROFILE:home,CLAUDE_MEM_DATA_DIR:'',TZ:'UTC',OWNED_LOG_PATH:log,OWNED_POLL_DELAY_MS:String(pollDelay),OWNED_FIRST_BURST_SIZE:String(Buffer.byteLength('before\n'+'€ captured\n'.repeat(200000)))},
+    env:{...process.env,HOME:home,USERPROFILE:home,AGENT_MEM_DATA_DIR:'',TZ:'UTC',OWNED_LOG_PATH:log,OWNED_POLL_DELAY_MS:String(pollDelay),OWNED_FIRST_BURST_SIZE:String(Buffer.byteLength('before\n'+'€ captured\n'.repeat(200000)))},
   });
   child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
   let output='',trace='';child.stdout.on('data',chunk=>{output+=chunk});child.stderr.on('data',chunk=>{trace+=chunk});

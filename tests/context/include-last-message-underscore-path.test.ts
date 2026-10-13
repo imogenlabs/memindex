@@ -36,9 +36,9 @@ describe('cwdToDashed — non-alphanumeric components', () => {
     const { cwdToDashed } = await import('../../src/services/context/ObservationCompiler.js');
     // Space, the emoji's two surrogate halves, then "/": four dashes in a row.
     expect(cwdToDashed('/Users/jane/my repo 🧠/x')).toBe('-Users-jane-my-repo----x');
-    // The shape of a Superset worktree checkout: `.../worktrees/claude-mem 🧠/<name>`.
-    expect(cwdToDashed('/Users/jane/.superset/worktrees/claude-mem 🧠/pollen-direction')).toBe(
-      '-Users-jane--superset-worktrees-claude-mem----pollen-direction',
+    // The shape of a Superset worktree checkout: `.../worktrees/agent-mem 🧠/<name>`.
+    expect(cwdToDashed('/Users/jane/.superset/worktrees/agent-mem 🧠/pollen-direction')).toBe(
+      '-Users-jane--superset-worktrees-agent-mem----pollen-direction',
     );
   });
 
@@ -60,7 +60,7 @@ const transcriptLookupFixture = String.raw`
   const onDiskNameByCwd = {
     '/Users/john.doe/some-project': '-Users-john-doe-some-project',
     '/Users/jane/my_project': '-Users-jane-my-project',
-    '/Users/jane/.superset/worktrees/claude-mem \u{1F9E0}/pollen-direction': '-Users-jane--superset-worktrees-claude-mem----pollen-direction',
+    '/Users/jane/.superset/worktrees/agent-mem \u{1F9E0}/pollen-direction': '-Users-jane--superset-worktrees-agent-mem----pollen-direction',
   };
   const assistantMessageByOnDiskName = {};
   for (const [cwd, onDiskName] of Object.entries(onDiskNameByCwd)) {
@@ -78,11 +78,11 @@ const transcriptLookupFixture = String.raw`
 
 describe('getPriorSessionMessages — cwds Claude Code encodes', () => {
   it('finds the prior transcript for dotted, underscored, and space-and-emoji cwds', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'claude-mem-cwd-encoding-'));
+    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-cwd-encoding-'));
     try {
       const run = Bun.spawnSync([process.execPath, '-e', transcriptLookupFixture], {
         cwd: join(import.meta.dir, '../..'),
-        env: { ...process.env, CLAUDE_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') },
+        env: { ...process.env, AGENT_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') },
         stdout: 'pipe', stderr: 'pipe',
       });
       if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));
@@ -90,8 +90,8 @@ describe('getPriorSessionMessages — cwds Claude Code encodes', () => {
       expect(found).toEqual({
         '-Users-john-doe-some-project': 'Prior reply stored in -Users-john-doe-some-project',
         '-Users-jane-my-project': 'Prior reply stored in -Users-jane-my-project',
-        '-Users-jane--superset-worktrees-claude-mem----pollen-direction':
-          'Prior reply stored in -Users-jane--superset-worktrees-claude-mem----pollen-direction',
+        '-Users-jane--superset-worktrees-agent-mem----pollen-direction':
+          'Prior reply stored in -Users-jane--superset-worktrees-agent-mem----pollen-direction',
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });

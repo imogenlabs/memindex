@@ -295,7 +295,7 @@ function classifyCwdForRemap(cwd: string): CwdClassification {
 export function runOneTimeCwdRemap(dataDirectory?: string): void {
   const effectiveDataDir = dataDirectory ?? DATA_DIR;
   const markerPath = path.join(effectiveDataDir, CWD_REMAP_MARKER_FILENAME);
-  const dbPath = path.join(effectiveDataDir, 'claude-mem.db');
+  const dbPath = path.join(effectiveDataDir, 'agent-mem.db');
 
   if (existsSync(markerPath)) {
     logger.debug('SYSTEM', 'cwd-remap marker exists, skipping');
@@ -435,7 +435,7 @@ function executeCwdRemap(dbPath: string, effectiveDataDir: string, markerPath: s
  * until the user found and killed bun.exe (#3706). POSIX allows the rename but still
  * pins the directory against unmount. On Linux an inherited cwd that is later deleted (a
  * removed git worktree) also makes every child spawn fail with ENOENT, the second
- * trigger of the #3290 wedge. claude-mem's own data directory always exists by the time
+ * trigger of the #3290 wedge. agent-mem's own data directory always exists by the time
  * a daemon starts and is never a directory the user is reorganising.
  */
 export function daemonWorkingDirectory(): string {
@@ -621,7 +621,7 @@ export function buildWindowsHiddenDaemonPowerShellArgs(
 
 /**
  * Spawn the worker as a background daemon without a visible console, with its
- * cwd pinned to claude-mem's data dir (daemonWorkingDirectory, #3706).
+ * cwd pinned to agent-mem's data dir (daemonWorkingDirectory, #3706).
  *
  * Windows: Start-Process -WindowStyle Hidden via powershell argv (sync,
  * bounded by WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS, or by `launchCapMs` when
@@ -722,7 +722,7 @@ export function spawnDaemon(
 
   const env = sanitizeEnv({
     ...process.env,
-    CLAUDE_MEM_WORKER_PORT: String(port),
+    AGENT_MEM_WORKER_PORT: String(port),
     ...extraEnv
   });
 

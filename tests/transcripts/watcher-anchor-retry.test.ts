@@ -83,7 +83,7 @@ describe('TranscriptWatcher retries a failed turn from its own record', () => {
   beforeEach(() => {
     recorded.length = 0;
     failOnce.clear();
-    tmpRoot = join(tmpdir(), `claude-mem-anchor-retry-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    tmpRoot = join(tmpdir(), `agent-mem-anchor-retry-${Date.now()}-${Math.random().toString(16).slice(2)}`);
     mkdirSync(tmpRoot, { recursive: true });
     statePath = join(tmpRoot, 'state.json');
     loggerSpies = [
@@ -248,7 +248,7 @@ describe('TranscriptWatcher startAtEnd discovery (R5-8)', () => {
   beforeEach(() => {
     recorded.length = 0;
     failOnce.clear();
-    tmpRoot = join(tmpdir(), `claude-mem-start-at-end-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    tmpRoot = join(tmpdir(), `agent-mem-start-at-end-${Date.now()}-${Math.random().toString(16).slice(2)}`);
     mkdirSync(tmpRoot, { recursive: true });
     statePath = join(tmpRoot, 'state.json');
     loggerSpies = [

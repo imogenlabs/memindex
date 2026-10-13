@@ -9,18 +9,18 @@ const source = (file: string) => pathToFileURL(join(repoRoot, 'src', file)).href
 const sandboxes: string[] = [];
 afterEach(() => { for (const root of sandboxes.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
-// `claude-mem generate` rewrites the managed block of each folder's CLAUDE.md.
+// `agent-mem generate` rewrites the managed block of each folder's CLAUDE.md.
 // A closing tag in the user's own text before the block was taken for the end
 // of the block, so every run copied the text between them again and kept the
 // old block.
-describe('claude-mem generate pairs the context tags of an existing CLAUDE.md', () => {
+describe('agent-mem generate pairs the context tags of an existing CLAUDE.md', () => {
   it('replaces only the block when a closing tag comes before it, and stays the same across runs', () => {
     const root = mkdtempSync(join(tmpdir(), 'claude-md-tags-')); sandboxes.push(root);
     const project = join(root, 'project'); const data = join(root, 'data');
     mkdirSync(join(project, 'src'), { recursive: true }); mkdirSync(data);
     writeFileSync(join(project, 'src', 'direct.ts'), 'export {};');
-    const userText = '# Notes\n\nThe </claude-mem-context> tag closes the memory block.\n\n';
-    writeFileSync(join(project, 'src', 'CLAUDE.md'), `${userText}<claude-mem-context>\nstale memory\n</claude-mem-context>\n`);
+    const userText = '# Notes\n\nThe </agent-mem-context> tag closes the memory block.\n\n';
+    writeFileSync(join(project, 'src', 'CLAUDE.md'), `${userText}<agent-mem-context>\nstale memory\n</agent-mem-context>\n`);
     for (const args of [['init', '-q'], ['add', 'src/direct.ts']]) {
       const git = Bun.spawnSync(['git', ...args], { cwd: project }); expect(git.exitCode).toBe(0);
     }
@@ -42,10 +42,10 @@ describe('claude-mem generate pairs the context tags of an existing CLAUDE.md', 
         const code = await generateClaudeMd(false);
         if (code !== 0) { process.exitCode = code; break; }
       }
-    `], { cwd: project, env: { ...process.env, CLAUDE_MEM_DATA_DIR: data, CLAUDE_CONFIG_DIR: data, CLAUDE_MEM_TELEMETRY: '0' } });
+    `], { cwd: project, env: { ...process.env, AGENT_MEM_DATA_DIR: data, CLAUDE_CONFIG_DIR: data, AGENT_MEM_TELEMETRY: '0' } });
     expect(child.exitCode).toBe(0);
     const claudeMd = readFileSync(join(project, 'src', 'CLAUDE.md'), 'utf8');
-    expect(claudeMd.startsWith(`${userText}<claude-mem-context>\n`)).toBe(true);
+    expect(claudeMd.startsWith(`${userText}<agent-mem-context>\n`)).toBe(true);
     expect(claudeMd.split('tag closes the memory block').length).toBe(2);
     expect(claudeMd).toContain('Fresh direct child');
     expect(claudeMd).not.toContain('stale memory');

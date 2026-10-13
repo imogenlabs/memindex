@@ -6,30 +6,30 @@
  * Both the worker-runtime provider (src/services/worker/OpenRouterProvider.ts)
  * and the server-runtime provider
  * (src/server/generation/providers/OpenRouterObservationProvider.ts) use this
- * to turn the optional CLAUDE_MEM_OPENROUTER_BASE_URL setting into a concrete
+ * to turn the optional AGENT_MEM_OPENROUTER_BASE_URL setting into a concrete
  * `/chat/completions` endpoint. This makes the OpenRouter client a generic
  * OpenAI-compatible client.
  *
- * Closes #2382 (CLAUDE_MEM_OPENROUTER_BASE_URL), #2590 (custom provider with
+ * Closes #2382 (AGENT_MEM_OPENROUTER_BASE_URL), #2590 (custom provider with
  * configurable API base URL), #2622 (DeepSeek — OpenAI-compatible), and #2393
  * (LM Studio local model — OpenAI-compatible). Combined with the existing
- * CLAUDE_MEM_OPENROUTER_MODEL setting (passed verbatim), a user points the base
+ * AGENT_MEM_OPENROUTER_MODEL setting (passed verbatim), a user points the base
  * URL at any OpenAI-compatible endpoint and selects an arbitrary model id.
  *
- * Usage examples (set CLAUDE_MEM_PROVIDER=openrouter, then):
+ * Usage examples (set AGENT_MEM_PROVIDER=openrouter, then):
  *
  *   DeepSeek:
- *     CLAUDE_MEM_OPENROUTER_BASE_URL = https://api.deepseek.com
- *     CLAUDE_MEM_OPENROUTER_MODEL    = deepseek-chat
- *     OPENROUTER_API_KEY (in ~/.claude-mem/.env) = <deepseek key>
+ *     AGENT_MEM_OPENROUTER_BASE_URL = https://api.deepseek.com
+ *     AGENT_MEM_OPENROUTER_MODEL    = deepseek-chat
+ *     OPENROUTER_API_KEY (in ~/.agent-mem/.env) = <deepseek key>
  *
  *   LM Studio (local, no key required):
- *     CLAUDE_MEM_OPENROUTER_BASE_URL = http://localhost:1234/v1
- *     CLAUDE_MEM_OPENROUTER_MODEL    = <any local model id>
+ *     AGENT_MEM_OPENROUTER_BASE_URL = http://localhost:1234/v1
+ *     AGENT_MEM_OPENROUTER_MODEL    = <any local model id>
  *
  *   Generic OpenAI-compatible endpoint:
- *     CLAUDE_MEM_OPENROUTER_BASE_URL = https://my-gateway.example.com/v1
- *     CLAUDE_MEM_OPENROUTER_MODEL    = <model id>
+ *     AGENT_MEM_OPENROUTER_BASE_URL = https://my-gateway.example.com/v1
+ *     AGENT_MEM_OPENROUTER_MODEL    = <model id>
  */
 
 import { logger } from '../utils/logger.js';
@@ -54,7 +54,7 @@ let lastWarnedBaseUrl: string | null = null;
 function warnUnusableBaseUrl(value: string): void {
   if (lastWarnedBaseUrl === value) return;
   lastWarnedBaseUrl = value;
-  logger.warn('SDK', 'CLAUDE_MEM_OPENROUTER_BASE_URL is not an http(s) URL; requests to it will fail until it is fixed', { baseUrl: value });
+  logger.warn('SDK', 'AGENT_MEM_OPENROUTER_BASE_URL is not an http(s) URL; requests to it will fail until it is fixed', { baseUrl: value });
 }
 
 /**

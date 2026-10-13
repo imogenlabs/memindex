@@ -68,25 +68,25 @@ async function postBrainbeat(url: string, headers: Record<string, string>, body:
 
 /**
  * Grok Bot "brainbeat": POST each observation that matches the Grok Bot
- * awareness triggers (CLAUDE_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES/CONCEPTS, the
+ * awareness triggers (AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES/CONCEPTS, the
  * same needles the awareness pusher delivers to seats as files) to
- * CLAUDE_MEM_GROK_BOT_WEBHOOK_URL. Off while that URL is empty, and independent
+ * AGENT_MEM_GROK_BOT_WEBHOOK_URL. Off while that URL is empty, and independent
  * of every Telegram setting. Fire-and-forget: the POSTs run concurrently, each
  * bounded by BRAINBEAT_TIMEOUT_MS; redirects are refused; a failure is logged
  * with the receiver's origin and a log-safe reason only, and never thrown.
  */
 export async function notifyGrokBotBrainbeat(input: GrokBotBrainbeatInput): Promise<void> {
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-  const webhookUrl = (settings.CLAUDE_MEM_GROK_BOT_WEBHOOK_URL ?? '').trim();
+  const webhookUrl = (settings.AGENT_MEM_GROK_BOT_WEBHOOK_URL ?? '').trim();
   if (!webhookUrl) return;
 
-  const triggerTypes = splitCsv(settings.CLAUDE_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES);
-  const triggerConcepts = splitCsv(settings.CLAUDE_MEM_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS);
+  const triggerTypes = splitCsv(settings.AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES);
+  const triggerConcepts = splitCsv(settings.AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS);
   if (triggerTypes.length === 0 && triggerConcepts.length === 0) return;
 
   const headers: Record<string, string> = { 'content-type': 'application/json' };
-  const sharedSecret = (settings.CLAUDE_MEM_GROK_BOT_WEBHOOK_SECRET ?? '').trim();
-  if (sharedSecret) headers['x-claude-mem-shared-secret'] = sharedSecret;
+  const sharedSecret = (settings.AGENT_MEM_GROK_BOT_WEBHOOK_SECRET ?? '').trim();
+  if (sharedSecret) headers['x-agent-mem-shared-secret'] = sharedSecret;
 
   const posts = input.observations.flatMap((observation, index) => {
     const matchedType = triggerTypes.includes(observation.type);
@@ -95,7 +95,7 @@ export async function notifyGrokBotBrainbeat(input: GrokBotBrainbeatInput): Prom
 
     const observationId = input.observationIds[index];
     const body = JSON.stringify({
-      event: 'claude_mem.brainbeat',
+      event: 'agent_mem.brainbeat',
       observation_id: observationId,
       type: observation.type,
       title: observation.title,

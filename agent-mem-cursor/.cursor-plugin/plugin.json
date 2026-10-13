@@ -1,0 +1,38 @@
+{
+  "name": "agent-mem-cursor",
+  "version": "13.37.0",
+  "description": "Persistent memory for Cursor. Hooks ingest tool use; MCP searches past sessions. Works with a local worker or a remote cmem.ai worker, and a local host-login observer or remote inference.",
+  "author": {
+    "name": "Michael Ashley"
+  },
+  "homepage": "https://github.com/thedotmack/claude-mem",
+  "repository": "https://github.com/smashingtags/agent-mem",
+  "license": "Apache-2.0",
+  "keywords": [
+    "agent-mem",
+    "memory",
+    "cursor",
+    "mcp",
+    "cmem"
+  ],
+  "category": "MCP",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "mcpServers": "./mcp.json",
+  "variables": {
+    "type": "object",
+    "properties": {
+      "AGENT_MEM_MCP_URL": {
+        "type": "string",
+        "title": "Remote MCP URL",
+        "description": "Leave empty for a local worker (stdio). Set to https://cmem.ai/api/mcp (or your server) for remote."
+      },
+      "AGENT_MEM_MCP_TOKEN": {
+        "type": "string",
+        "title": "Remote MCP token",
+        "description": "Bearer token for remote MCP. Unused for local worker."
+      }
+    },
+    "required": []
+  }
+}

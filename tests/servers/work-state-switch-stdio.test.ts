@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
-// #4606: behavioral check of CLAUDE_MEM_WORK_STATE_ENABLED through the real stdio
+// #4606: behavioral check of AGENT_MEM_WORK_STATE_ENABLED through the real stdio
 // transport. A stub worker records every request, so the test sees whether a
 // work_state_* call reached the worker, not only what the server answered.
 async function withServer(
@@ -24,11 +24,11 @@ async function withServer(
   const server = app.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   const { port } = server.address() as { port: number };
-  const dataDir = mkdtempSync(join(tmpdir(), 'claude-mem-work-state-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-work-state-'));
   // A switch exported in the developer's shell must not leak into the child:
   // each test sets the value it means to check.
   const inherited = { ...process.env };
-  delete inherited.CLAUDE_MEM_WORK_STATE_ENABLED;
+  delete inherited.AGENT_MEM_WORK_STATE_ENABLED;
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [join(import.meta.dir, '..', '..', 'src', 'servers', 'mcp-server.ts')],
@@ -36,11 +36,11 @@ async function withServer(
     stderr: 'pipe',
     env: {
       ...inherited,
-      CLAUDE_MEM_DATA_DIR: dataDir,
-      CLAUDE_MEM_WORKER_PORT: String(port),
-      CLAUDE_MEM_WORKER_HOST: '127.0.0.1',
-      CLAUDE_MEM_WORKER_AUTOSTART: 'false',
-      CLAUDE_MEM_RUNTIME: 'worker',
+      AGENT_MEM_DATA_DIR: dataDir,
+      AGENT_MEM_WORKER_PORT: String(port),
+      AGENT_MEM_WORKER_HOST: '127.0.0.1',
+      AGENT_MEM_WORKER_AUTOSTART: 'false',
+      AGENT_MEM_RUNTIME: 'worker',
       ...env,
     } as Record<string, string>,
   });
@@ -62,9 +62,9 @@ const workStateCalls = [
   { name: 'work_state_read', arguments: { list: 'switch-fixture' } },
 ];
 
-describe('CLAUDE_MEM_WORK_STATE_ENABLED over stdio (#4606)', () => {
+describe('AGENT_MEM_WORK_STATE_ENABLED over stdio (#4606)', () => {
   it('turned off: tools/list hides both work_state tools and tools/call rejects them without reaching the worker', async () => {
-    await withServer({ CLAUDE_MEM_WORK_STATE_ENABLED: 'false' }, async (client, workStateHits) => {
+    await withServer({ AGENT_MEM_WORK_STATE_ENABLED: 'false' }, async (client, workStateHits) => {
       const names = (await client.listTools()).tools.map(tool => tool.name);
       expect(names).not.toContain('work_state_write');
       expect(names).not.toContain('work_state_read');
@@ -74,7 +74,7 @@ describe('CLAUDE_MEM_WORK_STATE_ENABLED over stdio (#4606)', () => {
         const result = await client.callTool(call) as CallToolResult;
         expect(result.isError).toBe(true);
         const text = result.content.filter(block => block.type === 'text').map(block => block.text).join('\n');
-        expect(text).toContain('Work state is turned off (CLAUDE_MEM_WORK_STATE_ENABLED=false).');
+        expect(text).toContain('Work state is turned off (AGENT_MEM_WORK_STATE_ENABLED=false).');
       }
       expect(workStateHits()).toEqual([]);
     });

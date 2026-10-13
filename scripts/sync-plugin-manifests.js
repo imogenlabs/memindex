@@ -15,8 +15,8 @@ const bundledQoderPluginPath = path.join(rootDir, 'plugin', '.qoder-plugin', 'pl
 const claudePluginPath = path.join(rootDir, '.claude-plugin', 'plugin.json');
 const bundledClaudePluginPath = path.join(rootDir, 'plugin', '.claude-plugin', 'plugin.json');
 const cursorPluginPaths = [
-  path.join(rootDir, 'claude-mem-cursor', '.cursor-plugin', 'plugin.json'),
-  path.join(rootDir, 'claude-mem-grok-bot', '.cursor-plugin', 'plugin.json'),
+  path.join(rootDir, 'agent-mem-cursor', '.cursor-plugin', 'plugin.json'),
+  path.join(rootDir, 'agent-mem-grok-bot', '.cursor-plugin', 'plugin.json'),
 ];
 
 function readJson(filePath) {

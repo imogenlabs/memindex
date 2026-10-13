@@ -12,7 +12,7 @@ let tempRoot: string;
 let slugRepo: string;
 
 beforeAll(() => {
-  tempRoot = realpathSync(mkdtempSync(path.join(tmpdir(), 'claude-mem-semantic-projects-')));
+  tempRoot = realpathSync(mkdtempSync(path.join(tmpdir(), 'agent-mem-semantic-projects-')));
   slugRepo = path.join(tempRoot, 'api');
   mkdirSync(slugRepo, { recursive: true });
   execFileSync('git', ['init', '-q', slugRepo], { stdio: 'ignore' });
@@ -25,20 +25,20 @@ afterAll(() => {
 
 describe('sessionInitHandler semantic injection reads every key of the checkout (gate P2-5)', () => {
   it('sends the checkout\'s keys with the semantic query', () => {
-    const env: Record<string, string | undefined> = { ...process.env, CLAUDE_MEM_PROJECT_NAME_SOURCE: 'git-remote' };
-    delete env.CLAUDE_MEM_INTERNAL;
+    const env: Record<string, string | undefined> = { ...process.env, AGENT_MEM_PROJECT_NAME_SOURCE: 'git-remote' };
+    delete env.AGENT_MEM_INTERNAL;
     delete env.CLAUDE_PROJECT_DIR;
-    delete env.CLAUDE_MEM_PROJECT_ENVIRONMENTS;
+    delete env.AGENT_MEM_PROJECT_ENVIRONMENTS;
     const script = `
       const semanticBodies = [];
       const { sessionInitHandler, setSessionInitDependenciesForTesting } = await import('./src/cli/handlers/session-init.ts');
       setSessionInitDependenciesForTesting({
         loadFromFileOnce: () => ({
-          CLAUDE_MEM_EXCLUDED_PROJECTS: '',
-          CLAUDE_MEM_RUNTIME: 'worker',
-          CLAUDE_MEM_SEMANTIC_INJECT: 'true',
-          CLAUDE_MEM_SEMANTIC_INJECT_LIMIT: '5',
-          CLAUDE_MEM_SEMANTIC_INJECT_FORMAT: 'index',
+          AGENT_MEM_EXCLUDED_PROJECTS: '',
+          AGENT_MEM_RUNTIME: 'worker',
+          AGENT_MEM_SEMANTIC_INJECT: 'true',
+          AGENT_MEM_SEMANTIC_INJECT_LIMIT: '5',
+          AGENT_MEM_SEMANTIC_INJECT_FORMAT: 'index',
         }),
         resolveRuntimeContext: () => ({ runtime: 'worker' }),
         shouldTrackProject: () => true,

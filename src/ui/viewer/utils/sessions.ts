@@ -91,7 +91,7 @@ export function describeSessionDeleteFailure(status: number): string {
 export async function deleteSession(ref: SessionRef, fetchImpl: typeof fetch = fetch): Promise<void> {
   const url = `${API_ENDPOINTS.SESSIONS}/${encodeURIComponent(ref.platformSource)}/${encodeURIComponent(ref.contentSessionId)}`;
   const response = await fetchImpl(url, { method: 'DELETE' }).catch(() => {
-    throw new Error('Not deleted: the claude-mem worker could not be reached.');
+    throw new Error('Not deleted: the agent-mem worker could not be reached.');
   });
   if (!response.ok) {
     throw new Error(describeSessionDeleteFailure(response.status));

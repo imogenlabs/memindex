@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { resolveServerMaxOutputTokens } from '../../../src/server/runtime/create-server-service.js';
 import { OpenRouterObservationProvider } from '../../../src/server/generation/providers/OpenRouterObservationProvider.js';
 
-const KEY = 'CLAUDE_MEM_SERVER_MAX_OUTPUT_TOKENS';
+const KEY = 'AGENT_MEM_SERVER_MAX_OUTPUT_TOKENS';
 
 afterEach(() => {
   delete process.env[KEY];

@@ -15,7 +15,7 @@ function seed(db: Database, toolUseId: string, ageDays: number, observationId: n
   const id = upsertToolUse(db, {
     toolUseId,
     contentSessionId: 'content-session-a',
-    project: 'claude-mem',
+    project: 'agent-mem',
     toolName: 'Read',
     toolInput: '{"file_path":"/tmp/a.ts"}',
     toolResponse: '{"ok":true}',

@@ -144,7 +144,7 @@ export function isFuzzyReady(db: Database, project: string, minDocs: number): bo
 export function backfillProjectDedup(db: Database, project: string, maxRows: number = Number.POSITIVE_INFINITY): number {
   const total = (db.prepare('SELECT COUNT(*) c FROM observations WHERE project = ?').get(project) as { c: number }).c;
   if (total > maxRows) {
-    logger.warn('DEDUP', `Skipping dedup backfill for project ${project}: ${total} rows exceeds cap ${maxRows} (CLAUDE_MEM_DEDUP_MAX_BACKFILL_ROWS)`);
+    logger.warn('DEDUP', `Skipping dedup backfill for project ${project}: ${total} rows exceeds cap ${maxRows} (AGENT_MEM_DEDUP_MAX_BACKFILL_ROWS)`);
     return 0;
   }
   // NOTE: dedup_meta.deleted_since_rebuild / last_rebuild_doc_count are reset here and are

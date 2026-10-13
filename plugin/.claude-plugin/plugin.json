@@ -1,11 +1,11 @@
 {
-  "name": "claude-mem",
+  "name": "agent-mem",
   "version": "13.37.0",
   "description": "Memory compression system for Claude Code - persist context across sessions",
   "author": {
-    "name": "Alex Newman"
+    "name": "Michael Ashley"
   },
-  "repository": "https://github.com/thedotmack/claude-mem",
+  "repository": "https://github.com/smashingtags/agent-mem",
   "license": "Apache-2.0",
   "keywords": [
     "claude",
@@ -20,5 +20,5 @@
     "typescript",
     "nodejs"
   ],
-  "homepage": "https://github.com/thedotmack/claude-mem#readme"
+  "homepage": "https://github.com/smashingtags/agent-mem#readme"
 }

@@ -14,8 +14,8 @@ it('selects a live agent when the configured UUID has different casing', () => {
     writeFileSync(settings, '{}');
     const config = loadGrokBotIndexConfig(settings, {
       GROK_BOT_AGENT_DATA: root,
-      CLAUDE_MEM_GROK_BOT_INJECT_AGENT_IDS: id.toUpperCase(),
-      CLAUDE_MEM_TRANSCRIPTS_CONFIG_PATH: join(root, 'watch.json'),
+      AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS: id.toUpperCase(),
+      AGENT_MEM_TRANSCRIPTS_CONFIG_PATH: join(root, 'watch.json'),
     });
     expect(config.agentIdsAuto).toBe(false);
     expect(resolveIndexSeats(config).map(seat => seat.id)).toEqual([id]);

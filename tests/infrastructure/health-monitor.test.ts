@@ -14,14 +14,14 @@ import { logger } from '../../src/utils/logger.js';
 
 describe('HealthMonitor', () => {
   const originalFetch = global.fetch;
-  const originalWorkerHost = process.env.CLAUDE_MEM_WORKER_HOST;
+  const originalWorkerHost = process.env.AGENT_MEM_WORKER_HOST;
 
   afterEach(() => {
     global.fetch = originalFetch;
     if (originalWorkerHost === undefined) {
-      delete process.env.CLAUDE_MEM_WORKER_HOST;
+      delete process.env.AGENT_MEM_WORKER_HOST;
     } else {
-      process.env.CLAUDE_MEM_WORKER_HOST = originalWorkerHost;
+      process.env.AGENT_MEM_WORKER_HOST = originalWorkerHost;
     }
   });
 
@@ -71,7 +71,7 @@ describe('HealthMonitor', () => {
     });
 
     it('should honor configured worker host when probing port occupancy', async () => {
-      process.env.CLAUDE_MEM_WORKER_HOST = '127.0.0.2';
+      process.env.AGENT_MEM_WORKER_HOST = '127.0.0.2';
       const closeMock = mock((cb: Function) => cb());
       const listenMock = mock(() => {});
       const createServerMock = mock(() => ({
@@ -299,7 +299,7 @@ describe('HealthMonitor', () => {
 
     it('binds a real address that is not this machine\'s as unbindable', async () => {
       // TEST-NET-1 (RFC 5737) is never a local address: bind() fails with EADDRNOTAVAIL.
-      process.env.CLAUDE_MEM_WORKER_HOST = '192.0.2.1';
+      process.env.AGENT_MEM_WORKER_HOST = '192.0.2.1';
       expect(await probePortBind(37988, 1000)).toEqual({ occupancy: 'unbindable', bindErrorCode: 'EADDRNOTAVAIL' });
     });
 
@@ -322,7 +322,7 @@ describe('HealthMonitor', () => {
     });
 
     it('uses a real local listener to distinguish occupied from free', async () => {
-      process.env.CLAUDE_MEM_WORKER_HOST = '127.0.0.1';
+      process.env.AGENT_MEM_WORKER_HOST = '127.0.0.1';
       const server = net.createServer();
       await new Promise<void>((resolve, reject) => {
         server.once('error', reject);
@@ -530,7 +530,7 @@ describe('HealthMonitor', () => {
     });
 
     it('should honor configured worker host when polling health', async () => {
-      process.env.CLAUDE_MEM_WORKER_HOST = '127.0.0.2';
+      process.env.AGENT_MEM_WORKER_HOST = '127.0.0.2';
       const fetchMock = mock(() => Promise.resolve({
         ok: true,
         status: 200,
@@ -547,7 +547,7 @@ describe('HealthMonitor', () => {
       // 'localhost' resolves IPv6-first on modern Windows while the worker
       // binds a single family, so SettingsDefaultsManager pins it to the
       // IPv4 loopback (#2992) — the poll URL must reflect that.
-      process.env.CLAUDE_MEM_WORKER_HOST = 'localhost';
+      process.env.AGENT_MEM_WORKER_HOST = 'localhost';
       const fetchMock = mock(() => Promise.resolve({
         ok: true,
         status: 200,
@@ -722,7 +722,7 @@ describe('HealthMonitor', () => {
 
         expect(result).toBe(false);
         expect(elapsed).toBeLessThan(1000);
-        // Host-agnostic: CLAUDE_MEM_WORKER_HOST may be localhost or ::1 on the runner.
+        // Host-agnostic: AGENT_MEM_WORKER_HOST may be localhost or ::1 on the runner.
         expect(String(fetchMock.mock.calls[0][0])).toEndWith(':37777/api/health');
         expect(net.createServer).toHaveBeenCalled();
       } finally {

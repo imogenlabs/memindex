@@ -198,12 +198,12 @@ describe('getCurrentWorkerPid — old-pid capture before shutdown', () => {
 });
 
 describe('restart verification against an IPv6 worker host', () => {
-  const originalHost = process.env.CLAUDE_MEM_WORKER_HOST;
+  const originalHost = process.env.AGENT_MEM_WORKER_HOST;
   let server: http.Server | null = null;
 
   afterEach(async () => {
-    if (originalHost === undefined) delete process.env.CLAUDE_MEM_WORKER_HOST;
-    else process.env.CLAUDE_MEM_WORKER_HOST = originalHost;
+    if (originalHost === undefined) delete process.env.AGENT_MEM_WORKER_HOST;
+    else process.env.AGENT_MEM_WORKER_HOST = originalHost;
     clearPortCache();
     await new Promise<void>(resolve => (server ? server.close(() => resolve()) : resolve()));
     server = null;
@@ -217,7 +217,7 @@ describe('restart verification against an IPv6 worker host', () => {
     await new Promise<void>(resolve => server!.listen(0, '::1', () => resolve()));
     const port = (server.address() as AddressInfo).port;
 
-    process.env.CLAUDE_MEM_WORKER_HOST = '::1';
+    process.env.AGENT_MEM_WORKER_HOST = '::1';
     clearPortCache();
 
     expect(await getCurrentWorkerPid(port, 2000)).toBe(OLD_PID);

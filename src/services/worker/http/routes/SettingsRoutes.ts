@@ -28,31 +28,31 @@ const updateSettingsSchema = z.object({}).passthrough();
 
 // GET /api/settings has no auth. Mask known secrets before they leave the
 // process. Explicit allowlist — a /API_KEY|_TOKEN|SECRET/i regex also matches
-// CLAUDE_MEM_CONTEXT_SHOW_READ_TOKENS / SHOW_WORK_TOKENS (boolean display
+// AGENT_MEM_CONTEXT_SHOW_READ_TOKENS / SHOW_WORK_TOKENS (boolean display
 // prefs) and corrupts them on every GET (#3680 / #3861).
 const SECRET_SETTING_KEYS = new Set([
-  'CLAUDE_MEM_GEMINI_API_KEY',
+  'AGENT_MEM_GEMINI_API_KEY',
   // The rotation pools hold credentials exactly like the singular keys above.
   // Leaving them out would mask the primary key and hand back every rotation
   // key in cleartext from an unauthenticated GET.
-  'CLAUDE_MEM_GEMINI_API_KEYS',
-  'CLAUDE_MEM_OPENROUTER_API_KEY',
-  'CLAUDE_MEM_OPENROUTER_API_KEYS',
-  'CLAUDE_MEM_OPENAI_COMPAT_API_KEY',
-  'CLAUDE_MEM_OPENAI_COMPAT_API_KEYS',
-  'CLAUDE_MEM_CHROMA_API_KEY',
-  'CLAUDE_MEM_CLOUD_SYNC_TOKEN',
-  'CLAUDE_MEM_TELEGRAM_BOT_TOKEN',
-  'CLAUDE_MEM_TELEGRAM_WRAPUP_ROUTES',
-  'CLAUDE_MEM_SERVER_API_KEY',
-  'CLAUDE_MEM_SERVER_BETA_API_KEY',
-  'CLAUDE_MEM_TV_TOKEN',
-  'CLAUDE_MEM_PRO_MEMORY_KEY',
-  'CLAUDE_MEM_REDIS_URL',
+  'AGENT_MEM_GEMINI_API_KEYS',
+  'AGENT_MEM_OPENROUTER_API_KEY',
+  'AGENT_MEM_OPENROUTER_API_KEYS',
+  'AGENT_MEM_OPENAI_COMPAT_API_KEY',
+  'AGENT_MEM_OPENAI_COMPAT_API_KEYS',
+  'AGENT_MEM_CHROMA_API_KEY',
+  'AGENT_MEM_CLOUD_SYNC_TOKEN',
+  'AGENT_MEM_TELEGRAM_BOT_TOKEN',
+  'AGENT_MEM_TELEGRAM_WRAPUP_ROUTES',
+  'AGENT_MEM_SERVER_API_KEY',
+  'AGENT_MEM_SERVER_BETA_API_KEY',
+  'AGENT_MEM_TV_TOKEN',
+  'AGENT_MEM_PRO_MEMORY_KEY',
+  'AGENT_MEM_REDIS_URL',
   // Brainbeat webhook: the shared secret, and the URL (it can carry userinfo
   // or query tokens). Both are file/env only — never on the POST whitelist.
-  'CLAUDE_MEM_GROK_BOT_WEBHOOK_SECRET',
-  'CLAUDE_MEM_GROK_BOT_WEBHOOK_URL',
+  'AGENT_MEM_GROK_BOT_WEBHOOK_SECRET',
+  'AGENT_MEM_GROK_BOT_WEBHOOK_URL',
 ]);
 
 function maskSecretString(value: string): string {
@@ -119,8 +119,8 @@ function withoutEnvironmentEchoes(posted: Record<string, unknown>, settingsPath:
 // the HTTP write list below, this set keeps it from being persisted via POST.
 const FILE_ONLY_SETTING_KEYS = new Set([
   'CLAUDE_CODE_PATH',
-  'CLAUDE_MEM_CODEX_PATH',
-  'CLAUDE_MEM_CHROMA_UVX_PATH',
+  'AGENT_MEM_CODEX_PATH',
+  'AGENT_MEM_CHROMA_UVX_PATH',
 ]);
 
 const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -233,59 +233,59 @@ export class SettingsRoutes extends BaseRouteHandler {
     // GET and an unchanged mask is skipped on POST. Observation TV / Chroma /
     // Telegram / CloudSync / Redis tokens remain file/env only.
     //
-    // Executable spawn paths (CLAUDE_CODE_PATH, CLAUDE_MEM_CODEX_PATH,
-    // CLAUDE_MEM_CHROMA_UVX_PATH) are also
+    // Executable spawn paths (CLAUDE_CODE_PATH, AGENT_MEM_CODEX_PATH,
+    // AGENT_MEM_CHROMA_UVX_PATH) are also
     // file/env only: each value is a binary the worker spawns, so it must not be
     // HTTP-writable.
     const settingKeys = [
-      'CLAUDE_MEM_MODEL',
-      'CLAUDE_MEM_CONTEXT_OBSERVATIONS',
-      'CLAUDE_MEM_SESSION_START_INCLUDE_ALL_SOURCES',
-      'CLAUDE_MEM_WORKER_PORT',
-      'CLAUDE_MEM_WORKER_HOST',
-      'CLAUDE_MEM_PROVIDER',
-      'CLAUDE_MEM_CODEX_MODEL',
-      'CLAUDE_MEM_CODEX_REASONING_EFFORT',
-      'CLAUDE_MEM_CLAUDE_AUTH_METHOD',
-      'CLAUDE_MEM_GEMINI_API_KEY',
-      'CLAUDE_MEM_GEMINI_API_KEYS',
-      'CLAUDE_MEM_GEMINI_MODEL',
-      'CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED',
-      'CLAUDE_MEM_OPENROUTER_API_KEY',
-      'CLAUDE_MEM_OPENROUTER_API_KEYS',
-      'CLAUDE_MEM_OPENROUTER_BASE_URL',
-      'CLAUDE_MEM_OPENROUTER_MODEL',
-      'CLAUDE_MEM_OPENROUTER_SITE_URL',
-      'CLAUDE_MEM_OPENROUTER_APP_NAME',
+      'AGENT_MEM_MODEL',
+      'AGENT_MEM_CONTEXT_OBSERVATIONS',
+      'AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES',
+      'AGENT_MEM_WORKER_PORT',
+      'AGENT_MEM_WORKER_HOST',
+      'AGENT_MEM_PROVIDER',
+      'AGENT_MEM_CODEX_MODEL',
+      'AGENT_MEM_CODEX_REASONING_EFFORT',
+      'AGENT_MEM_CLAUDE_AUTH_METHOD',
+      'AGENT_MEM_GEMINI_API_KEY',
+      'AGENT_MEM_GEMINI_API_KEYS',
+      'AGENT_MEM_GEMINI_MODEL',
+      'AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED',
+      'AGENT_MEM_OPENROUTER_API_KEY',
+      'AGENT_MEM_OPENROUTER_API_KEYS',
+      'AGENT_MEM_OPENROUTER_BASE_URL',
+      'AGENT_MEM_OPENROUTER_MODEL',
+      'AGENT_MEM_OPENROUTER_SITE_URL',
+      'AGENT_MEM_OPENROUTER_APP_NAME',
       // The openai-compatible endpoint, as the viewer edits it. Its key stays
-      // file/env only (CLAUDE_MEM_OPENAI_COMPAT_API_KEY / OPENAI_COMPAT_API_KEY).
-      'CLAUDE_MEM_OPENAI_COMPAT_PRESET',
-      'CLAUDE_MEM_OPENAI_COMPAT_BASE_URL',
-      'CLAUDE_MEM_OPENAI_COMPAT_MODEL',
-      'CLAUDE_MEM_OPENROUTER_REASONING_EFFORT',
-      'CLAUDE_MEM_OBSERVER_CONTEXT_WINDOW',
-      'CLAUDE_MEM_OBSERVER_MAX_OUTPUT_TOKENS',
-      'CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER',
-      'CLAUDE_MEM_QUOTA_FALLBACK_MODEL',
-      'CLAUDE_MEM_DATA_DIR',
-      'CLAUDE_MEM_LOG_LEVEL',
-      'CLAUDE_MEM_PYTHON_VERSION',
-      'CLAUDE_MEM_CLAUDE_CONFIG_DIR',
-      'CLAUDE_MEM_OBSERVER_CLAUDE_CONFIG_DIR',
-      'CLAUDE_MEM_CONTEXT_SHOW_READ_TOKENS',
-      'CLAUDE_MEM_CONTEXT_SHOW_WORK_TOKENS',
-      'CLAUDE_MEM_CONTEXT_SHOW_SAVINGS_AMOUNT',
-      'CLAUDE_MEM_CONTEXT_SHOW_SAVINGS_PERCENT',
-      'CLAUDE_MEM_CONTEXT_OBSERVATION_TYPES',
-      'CLAUDE_MEM_CONTEXT_OBSERVATION_CONCEPTS',
-      'CLAUDE_MEM_CONTEXT_FULL_COUNT',
-      'CLAUDE_MEM_CONTEXT_FULL_FIELD',
-      'CLAUDE_MEM_CONTEXT_SESSION_COUNT',
-      'CLAUDE_MEM_CONTEXT_SHOW_LAST_SUMMARY',
-      'CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE',
-      'CLAUDE_MEM_FILE_READ_GATE_ENABLED',
-      'CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY',
-      'CLAUDE_MEM_FOLDER_CLAUDEMD_ENABLED',
+      // file/env only (AGENT_MEM_OPENAI_COMPAT_API_KEY / OPENAI_COMPAT_API_KEY).
+      'AGENT_MEM_OPENAI_COMPAT_PRESET',
+      'AGENT_MEM_OPENAI_COMPAT_BASE_URL',
+      'AGENT_MEM_OPENAI_COMPAT_MODEL',
+      'AGENT_MEM_OPENROUTER_REASONING_EFFORT',
+      'AGENT_MEM_OBSERVER_CONTEXT_WINDOW',
+      'AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS',
+      'AGENT_MEM_QUOTA_FALLBACK_PROVIDER',
+      'AGENT_MEM_QUOTA_FALLBACK_MODEL',
+      'AGENT_MEM_DATA_DIR',
+      'AGENT_MEM_LOG_LEVEL',
+      'AGENT_MEM_PYTHON_VERSION',
+      'AGENT_MEM_CLAUDE_CONFIG_DIR',
+      'AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR',
+      'AGENT_MEM_CONTEXT_SHOW_READ_TOKENS',
+      'AGENT_MEM_CONTEXT_SHOW_WORK_TOKENS',
+      'AGENT_MEM_CONTEXT_SHOW_SAVINGS_AMOUNT',
+      'AGENT_MEM_CONTEXT_SHOW_SAVINGS_PERCENT',
+      'AGENT_MEM_CONTEXT_OBSERVATION_TYPES',
+      'AGENT_MEM_CONTEXT_OBSERVATION_CONCEPTS',
+      'AGENT_MEM_CONTEXT_FULL_COUNT',
+      'AGENT_MEM_CONTEXT_FULL_FIELD',
+      'AGENT_MEM_CONTEXT_SESSION_COUNT',
+      'AGENT_MEM_CONTEXT_SHOW_LAST_SUMMARY',
+      'AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE',
+      'AGENT_MEM_FILE_READ_GATE_ENABLED',
+      'AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY',
+      'AGENT_MEM_FOLDER_CLAUDEMD_ENABLED',
     ];
 
     // Every rule runs inside the settings-document boundary's mutate callback,
@@ -336,7 +336,7 @@ export class SettingsRoutes extends BaseRouteHandler {
   });
 
   private validateSettings(settings: any): { valid: boolean; error?: string } {
-    for (const key of ['CLAUDE_MEM_CODEX_MODEL', 'CLAUDE_MEM_CODEX_REASONING_EFFORT'] as const) {
+    for (const key of ['AGENT_MEM_CODEX_MODEL', 'AGENT_MEM_CODEX_REASONING_EFFORT'] as const) {
       if (settings[key] !== undefined && typeof settings[key] !== 'string') {
         return { valid: false, error: `${key} must be a string` };
       }
@@ -345,108 +345,108 @@ export class SettingsRoutes extends BaseRouteHandler {
     // An effort Codex does not know fails every Codex request, and the
     // app-server takes any string. Like every rule here, it sees only the
     // values this save changes (settingsChangedBy).
-    const codexEffort = settings.CLAUDE_MEM_CODEX_REASONING_EFFORT;
+    const codexEffort = settings.AGENT_MEM_CODEX_REASONING_EFFORT;
     if (typeof codexEffort === 'string' && codexEffort.trim() && !isCodexReasoningEffort(codexEffort.trim())) {
       return {
         valid: false,
-        error: `CLAUDE_MEM_CODEX_REASONING_EFFORT must be empty (Codex's default) or one of: ${CODEX_REASONING_EFFORTS.join(', ')}`,
+        error: `AGENT_MEM_CODEX_REASONING_EFFORT must be empty (Codex's default) or one of: ${CODEX_REASONING_EFFORTS.join(', ')}`,
       };
     }
 
-    if (settings.CLAUDE_MEM_PROVIDER) {
+    if (settings.AGENT_MEM_PROVIDER) {
     const validProviders = ['claude', 'gemini', 'openrouter', 'codex', 'openai-compatible'];
-    if (!validProviders.includes(settings.CLAUDE_MEM_PROVIDER)) {
-      return { valid: false, error: 'CLAUDE_MEM_PROVIDER must be "claude", "gemini", "openrouter", "codex", or "openai-compatible"' };
+    if (!validProviders.includes(settings.AGENT_MEM_PROVIDER)) {
+      return { valid: false, error: 'AGENT_MEM_PROVIDER must be "claude", "gemini", "openrouter", "codex", or "openai-compatible"' };
       }
     }
 
     // Empty is valid: it means the default, the Anthropic plan. 'off' turns it off.
-    if (settings.CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER) {
+    if (settings.AGENT_MEM_QUOTA_FALLBACK_PROVIDER) {
       // The names provider-dispatch's QUOTA_FALLBACK_PROVIDERS accepts, plus QUOTA_FALLBACK_OFF.
       const validFallbacks = ['claude', 'gemini', 'openrouter', 'openai-compatible', 'off'];
-      if (!validFallbacks.includes(settings.CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER)) {
-        return { valid: false, error: 'CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER must be "claude" (or empty, the default), "gemini", "openrouter", "openai-compatible", or "off"' };
+      if (!validFallbacks.includes(settings.AGENT_MEM_QUOTA_FALLBACK_PROVIDER)) {
+        return { valid: false, error: 'AGENT_MEM_QUOTA_FALLBACK_PROVIDER must be "claude" (or empty, the default), "gemini", "openrouter", "openai-compatible", or "off"' };
       }
     }
 
-    if (settings.CLAUDE_MEM_CLAUDE_AUTH_METHOD) {
+    if (settings.AGENT_MEM_CLAUDE_AUTH_METHOD) {
       const validClaudeAuthMethods = ['subscription', 'api-key', 'gateway', 'cli'];
-      if (!validClaudeAuthMethods.includes(settings.CLAUDE_MEM_CLAUDE_AUTH_METHOD)) {
-        return { valid: false, error: 'CLAUDE_MEM_CLAUDE_AUTH_METHOD must be "subscription", "api-key", "gateway", or "cli"' };
+      if (!validClaudeAuthMethods.includes(settings.AGENT_MEM_CLAUDE_AUTH_METHOD)) {
+        return { valid: false, error: 'AGENT_MEM_CLAUDE_AUTH_METHOD must be "subscription", "api-key", "gateway", or "cli"' };
       }
     }
 
-    if (settings.CLAUDE_MEM_GEMINI_MODEL) {
+    if (settings.AGENT_MEM_GEMINI_MODEL) {
       const validGeminiModels = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-3-flash-preview'];
-      if (!validGeminiModels.includes(settings.CLAUDE_MEM_GEMINI_MODEL)) {
-        return { valid: false, error: 'CLAUDE_MEM_GEMINI_MODEL must be one of: gemini-flash-latest, gemini-flash-lite-latest, gemini-3.5-flash, gemini-3.1-flash-lite, gemini-3-flash-preview' };
+      if (!validGeminiModels.includes(settings.AGENT_MEM_GEMINI_MODEL)) {
+        return { valid: false, error: 'AGENT_MEM_GEMINI_MODEL must be one of: gemini-flash-latest, gemini-flash-lite-latest, gemini-3.5-flash, gemini-3.1-flash-lite, gemini-3-flash-preview' };
       }
     }
 
-    if (settings.CLAUDE_MEM_CONTEXT_OBSERVATIONS !== undefined) {
-      const obsCount = parseContextCountValue(settings.CLAUDE_MEM_CONTEXT_OBSERVATIONS);
+    if (settings.AGENT_MEM_CONTEXT_OBSERVATIONS !== undefined) {
+      const obsCount = parseContextCountValue(settings.AGENT_MEM_CONTEXT_OBSERVATIONS);
       if (obsCount === undefined || obsCount < 1 || obsCount > 200) {
-        return { valid: false, error: 'CLAUDE_MEM_CONTEXT_OBSERVATIONS must be between 1 and 200' };
+        return { valid: false, error: 'AGENT_MEM_CONTEXT_OBSERVATIONS must be between 1 and 200' };
       }
     }
 
     // Empty = resolve the window automatically. Otherwise whole tokens, at
     // least the floor the resolver would clamp a smaller value up to.
-    if (settings.CLAUDE_MEM_OBSERVER_CONTEXT_WINDOW) {
-      const raw = String(settings.CLAUDE_MEM_OBSERVER_CONTEXT_WINDOW).trim();
+    if (settings.AGENT_MEM_OBSERVER_CONTEXT_WINDOW) {
+      const raw = String(settings.AGENT_MEM_OBSERVER_CONTEXT_WINDOW).trim();
       if (!/^\d+$/.test(raw) || Number(raw) < MIN_CONTEXT_WINDOW_TOKENS) {
-        return { valid: false, error: `CLAUDE_MEM_OBSERVER_CONTEXT_WINDOW must be empty (automatic) or a whole number of tokens, at least ${MIN_CONTEXT_WINDOW_TOKENS}` };
+        return { valid: false, error: `AGENT_MEM_OBSERVER_CONTEXT_WINDOW must be empty (automatic) or a whole number of tokens, at least ${MIN_CONTEXT_WINDOW_TOKENS}` };
       }
     }
 
     // A whole number of tokens inside the bounds the resolver accepts; anything
     // else would silently fall back to the default at request time.
-    if (settings.CLAUDE_MEM_OBSERVER_MAX_OUTPUT_TOKENS !== undefined) {
-      const raw = String(settings.CLAUDE_MEM_OBSERVER_MAX_OUTPUT_TOKENS).trim();
+    if (settings.AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS !== undefined) {
+      const raw = String(settings.AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS).trim();
       const { min, max } = OBSERVER_MAX_OUTPUT_TOKENS_BOUNDS;
       if (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max) {
-        return { valid: false, error: `CLAUDE_MEM_OBSERVER_MAX_OUTPUT_TOKENS must be a whole number of tokens between ${min} and ${max}` };
+        return { valid: false, error: `AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS must be a whole number of tokens between ${min} and ${max}` };
       }
     }
 
-    if (settings.CLAUDE_MEM_SESSION_START_INCLUDE_ALL_SOURCES !== undefined
-      && !['true', 'false'].includes(settings.CLAUDE_MEM_SESSION_START_INCLUDE_ALL_SOURCES)) {
-      return { valid: false, error: 'CLAUDE_MEM_SESSION_START_INCLUDE_ALL_SOURCES must be "true" or "false"' };
+    if (settings.AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES !== undefined
+      && !['true', 'false'].includes(settings.AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES)) {
+      return { valid: false, error: 'AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES must be "true" or "false"' };
     }
 
-    if (settings.CLAUDE_MEM_WORKER_PORT) {
-      const port = parseInt(settings.CLAUDE_MEM_WORKER_PORT, 10);
+    if (settings.AGENT_MEM_WORKER_PORT) {
+      const port = parseInt(settings.AGENT_MEM_WORKER_PORT, 10);
       if (isNaN(port) || port < 1024 || port > 65535) {
-        return { valid: false, error: 'CLAUDE_MEM_WORKER_PORT must be between 1024 and 65535' };
+        return { valid: false, error: 'AGENT_MEM_WORKER_PORT must be between 1024 and 65535' };
       }
     }
 
-    if (settings.CLAUDE_MEM_WORKER_HOST) {
-      const host = settings.CLAUDE_MEM_WORKER_HOST;
+    if (settings.AGENT_MEM_WORKER_HOST) {
+      const host = settings.AGENT_MEM_WORKER_HOST;
       // Loopback, plus the documented bind-all addresses used by Observation TV
       // and Docker (docs/public/configuration.mdx). Arbitrary IPv4 used to be
       // accepted and would expose the unauthenticated worker API on that NIC.
       const validHostPattern = /^(127\.0\.0\.1|0\.0\.0\.0|::1|::|localhost)$/;
       if (!validHostPattern.test(host)) {
-        return { valid: false, error: 'CLAUDE_MEM_WORKER_HOST must be a loopback address (127.0.0.1, ::1, localhost) or a bind-all address (0.0.0.0, ::) for Observation TV / Docker' };
+        return { valid: false, error: 'AGENT_MEM_WORKER_HOST must be a loopback address (127.0.0.1, ::1, localhost) or a bind-all address (0.0.0.0, ::) for Observation TV / Docker' };
       }
     }
 
-    if (settings.CLAUDE_MEM_LOG_LEVEL) {
+    if (settings.AGENT_MEM_LOG_LEVEL) {
       const validLevels = ['DEBUG', 'INFO', 'WARN', 'ERROR', 'SILENT'];
-      if (!validLevels.includes(settings.CLAUDE_MEM_LOG_LEVEL.toUpperCase())) {
-        return { valid: false, error: 'CLAUDE_MEM_LOG_LEVEL must be one of: DEBUG, INFO, WARN, ERROR, SILENT' };
+      if (!validLevels.includes(settings.AGENT_MEM_LOG_LEVEL.toUpperCase())) {
+        return { valid: false, error: 'AGENT_MEM_LOG_LEVEL must be one of: DEBUG, INFO, WARN, ERROR, SILENT' };
       }
     }
 
-    if (settings.CLAUDE_MEM_PYTHON_VERSION) {
+    if (settings.AGENT_MEM_PYTHON_VERSION) {
       const pythonVersionRegex = /^3\.\d{1,2}$/;
-      if (!pythonVersionRegex.test(settings.CLAUDE_MEM_PYTHON_VERSION)) {
-        return { valid: false, error: 'CLAUDE_MEM_PYTHON_VERSION must be in format "3.X" or "3.XX" (e.g., "3.13")' };
+      if (!pythonVersionRegex.test(settings.AGENT_MEM_PYTHON_VERSION)) {
+        return { valid: false, error: 'AGENT_MEM_PYTHON_VERSION must be in format "3.X" or "3.XX" (e.g., "3.13")' };
       }
     }
 
-    // #2753 — CLAUDE_MEM_CLAUDE_CONFIG_DIR controls which keychain identity's
+    // #2753 — AGENT_MEM_CLAUDE_CONFIG_DIR controls which keychain identity's
     // OAuth token gets read (oauth-token.ts's deriveMacKeychainServiceName)
     // and which CLAUDE_CONFIG_DIR gets stamped onto every spawned SDK
     // subprocess (EnvManager.ts's buildIsolatedEnv), so — unlike most of this
@@ -455,33 +455,33 @@ export class SettingsRoutes extends BaseRouteHandler {
     // "fall through to default" sentinel); a present value must be a
     // non-empty-after-trim string so a type-confused payload (number, array,
     // object) can't reach path.join/createHash downstream.
-    if (settings.CLAUDE_MEM_CLAUDE_CONFIG_DIR !== undefined && settings.CLAUDE_MEM_CLAUDE_CONFIG_DIR !== '') {
-      if (typeof settings.CLAUDE_MEM_CLAUDE_CONFIG_DIR !== 'string' || !settings.CLAUDE_MEM_CLAUDE_CONFIG_DIR.trim()) {
-        return { valid: false, error: 'CLAUDE_MEM_CLAUDE_CONFIG_DIR must be a non-empty path string, or "" to use the default' };
+    if (settings.AGENT_MEM_CLAUDE_CONFIG_DIR !== undefined && settings.AGENT_MEM_CLAUDE_CONFIG_DIR !== '') {
+      if (typeof settings.AGENT_MEM_CLAUDE_CONFIG_DIR !== 'string' || !settings.AGENT_MEM_CLAUDE_CONFIG_DIR.trim()) {
+        return { valid: false, error: 'AGENT_MEM_CLAUDE_CONFIG_DIR must be a non-empty path string, or "" to use the default' };
       }
     }
 
-    // #4689 — same shape guard as CLAUDE_MEM_CLAUDE_CONFIG_DIR: the value is
+    // #4689 — same shape guard as AGENT_MEM_CLAUDE_CONFIG_DIR: the value is
     // stamped verbatim onto the SDK subprocess env (EnvManager's
     // buildIsolatedEnv), so a type-confused payload must not reach the child.
     if (
-      settings.CLAUDE_MEM_OBSERVER_CLAUDE_CONFIG_DIR !== undefined &&
-      settings.CLAUDE_MEM_OBSERVER_CLAUDE_CONFIG_DIR !== ''
+      settings.AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR !== undefined &&
+      settings.AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR !== ''
     ) {
-      if (typeof settings.CLAUDE_MEM_OBSERVER_CLAUDE_CONFIG_DIR !== 'string' || !settings.CLAUDE_MEM_OBSERVER_CLAUDE_CONFIG_DIR.trim()) {
-        return { valid: false, error: 'CLAUDE_MEM_OBSERVER_CLAUDE_CONFIG_DIR must be a non-empty path string, or "" to keep transcripts beside the credential profile' };
+      if (typeof settings.AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR !== 'string' || !settings.AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR.trim()) {
+        return { valid: false, error: 'AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR must be a non-empty path string, or "" to keep transcripts beside the credential profile' };
       }
     }
 
     const booleanSettings = [
-      'CLAUDE_MEM_CONTEXT_SHOW_READ_TOKENS',
-      'CLAUDE_MEM_CONTEXT_SHOW_WORK_TOKENS',
-      'CLAUDE_MEM_CONTEXT_SHOW_SAVINGS_AMOUNT',
-      'CLAUDE_MEM_CONTEXT_SHOW_SAVINGS_PERCENT',
-      'CLAUDE_MEM_CONTEXT_SHOW_LAST_SUMMARY',
-      'CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE',
-      'CLAUDE_MEM_FILE_READ_GATE_ENABLED',
-      'CLAUDE_MEM_CONTEXT_MAIN_AGENT_ONLY',
+      'AGENT_MEM_CONTEXT_SHOW_READ_TOKENS',
+      'AGENT_MEM_CONTEXT_SHOW_WORK_TOKENS',
+      'AGENT_MEM_CONTEXT_SHOW_SAVINGS_AMOUNT',
+      'AGENT_MEM_CONTEXT_SHOW_SAVINGS_PERCENT',
+      'AGENT_MEM_CONTEXT_SHOW_LAST_SUMMARY',
+      'AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE',
+      'AGENT_MEM_FILE_READ_GATE_ENABLED',
+      'AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY',
     ];
 
     for (const key of booleanSettings) {
@@ -490,65 +490,65 @@ export class SettingsRoutes extends BaseRouteHandler {
       }
     }
 
-    if (settings.CLAUDE_MEM_CONTEXT_FULL_COUNT !== undefined) {
-      const count = parseContextCountValue(settings.CLAUDE_MEM_CONTEXT_FULL_COUNT);
+    if (settings.AGENT_MEM_CONTEXT_FULL_COUNT !== undefined) {
+      const count = parseContextCountValue(settings.AGENT_MEM_CONTEXT_FULL_COUNT);
       if (count === undefined || count < 0 || count > 20) {
-        return { valid: false, error: 'CLAUDE_MEM_CONTEXT_FULL_COUNT must be between 0 and 20' };
+        return { valid: false, error: 'AGENT_MEM_CONTEXT_FULL_COUNT must be between 0 and 20' };
       }
     }
 
-    if (settings.CLAUDE_MEM_CONTEXT_SESSION_COUNT !== undefined) {
-      const count = parseContextCountValue(settings.CLAUDE_MEM_CONTEXT_SESSION_COUNT);
+    if (settings.AGENT_MEM_CONTEXT_SESSION_COUNT !== undefined) {
+      const count = parseContextCountValue(settings.AGENT_MEM_CONTEXT_SESSION_COUNT);
       if (count === undefined || count < 1 || count > 50) {
-        return { valid: false, error: 'CLAUDE_MEM_CONTEXT_SESSION_COUNT must be between 1 and 50' };
+        return { valid: false, error: 'AGENT_MEM_CONTEXT_SESSION_COUNT must be between 1 and 50' };
       }
     }
 
-    if (settings.CLAUDE_MEM_CONTEXT_FULL_FIELD) {
-      if (!['narrative', 'facts'].includes(settings.CLAUDE_MEM_CONTEXT_FULL_FIELD)) {
-        return { valid: false, error: 'CLAUDE_MEM_CONTEXT_FULL_FIELD must be "narrative" or "facts"' };
+    if (settings.AGENT_MEM_CONTEXT_FULL_FIELD) {
+      if (!['narrative', 'facts'].includes(settings.AGENT_MEM_CONTEXT_FULL_FIELD)) {
+        return { valid: false, error: 'AGENT_MEM_CONTEXT_FULL_FIELD must be "narrative" or "facts"' };
       }
     }
 
-    if (settings.CLAUDE_MEM_OPENROUTER_REASONING_EFFORT
-      && !parseOpenRouterReasoningEffort(settings.CLAUDE_MEM_OPENROUTER_REASONING_EFFORT)) {
-      return { valid: false, error: `CLAUDE_MEM_OPENROUTER_REASONING_EFFORT must be empty or one of: ${OPENROUTER_REASONING_EFFORTS.join(', ')}` };
+    if (settings.AGENT_MEM_OPENROUTER_REASONING_EFFORT
+      && !parseOpenRouterReasoningEffort(settings.AGENT_MEM_OPENROUTER_REASONING_EFFORT)) {
+      return { valid: false, error: `AGENT_MEM_OPENROUTER_REASONING_EFFORT must be empty or one of: ${OPENROUTER_REASONING_EFFORTS.join(', ')}` };
     }
 
-    if (settings.CLAUDE_MEM_OPENROUTER_SITE_URL) {
+    if (settings.AGENT_MEM_OPENROUTER_SITE_URL) {
       try {
-        new URL(settings.CLAUDE_MEM_OPENROUTER_SITE_URL);
+        new URL(settings.AGENT_MEM_OPENROUTER_SITE_URL);
       } catch (error) {
-        logger.debug('SETTINGS', 'Invalid URL format', { url: settings.CLAUDE_MEM_OPENROUTER_SITE_URL, error: error instanceof Error ? error.message : String(error) });
-        return { valid: false, error: 'CLAUDE_MEM_OPENROUTER_SITE_URL must be a valid URL' };
+        logger.debug('SETTINGS', 'Invalid URL format', { url: settings.AGENT_MEM_OPENROUTER_SITE_URL, error: error instanceof Error ? error.message : String(error) });
+        return { valid: false, error: 'AGENT_MEM_OPENROUTER_SITE_URL must be a valid URL' };
       }
     }
 
-    if (settings.CLAUDE_MEM_OPENROUTER_BASE_URL) {
-      if (!isHttpUrl(settings.CLAUDE_MEM_OPENROUTER_BASE_URL)) {
-        logger.debug('SETTINGS', 'Invalid OpenRouter base URL protocol', { url: settings.CLAUDE_MEM_OPENROUTER_BASE_URL });
-        return { valid: false, error: 'CLAUDE_MEM_OPENROUTER_BASE_URL must be an HTTP(S) URL' };
+    if (settings.AGENT_MEM_OPENROUTER_BASE_URL) {
+      if (!isHttpUrl(settings.AGENT_MEM_OPENROUTER_BASE_URL)) {
+        logger.debug('SETTINGS', 'Invalid OpenRouter base URL protocol', { url: settings.AGENT_MEM_OPENROUTER_BASE_URL });
+        return { valid: false, error: 'AGENT_MEM_OPENROUTER_BASE_URL must be an HTTP(S) URL' };
       }
     }
 
     // No preset-id check: the viewer posts the whole settings object, so a
     // hand-edited unknown preset would 400 every later save, and the worker
     // already reads an unknown preset as `custom`.
-    if (settings.CLAUDE_MEM_OPENAI_COMPAT_BASE_URL && !isHttpUrl(settings.CLAUDE_MEM_OPENAI_COMPAT_BASE_URL)) {
-      return { valid: false, error: 'CLAUDE_MEM_OPENAI_COMPAT_BASE_URL must be an HTTP(S) URL' };
+    if (settings.AGENT_MEM_OPENAI_COMPAT_BASE_URL && !isHttpUrl(settings.AGENT_MEM_OPENAI_COMPAT_BASE_URL)) {
+      return { valid: false, error: 'AGENT_MEM_OPENAI_COMPAT_BASE_URL must be an HTTP(S) URL' };
     }
 
-    if (settings.CLAUDE_MEM_CLOUD_SYNC_CONTENT_BATCH_SIZE) {
-      const batch = parseInt(settings.CLAUDE_MEM_CLOUD_SYNC_CONTENT_BATCH_SIZE, 10);
+    if (settings.AGENT_MEM_CLOUD_SYNC_CONTENT_BATCH_SIZE) {
+      const batch = parseInt(settings.AGENT_MEM_CLOUD_SYNC_CONTENT_BATCH_SIZE, 10);
       if (isNaN(batch) || batch < 1 || batch > 500) {
-        return { valid: false, error: 'CLAUDE_MEM_CLOUD_SYNC_CONTENT_BATCH_SIZE must be between 1 and 500' };
+        return { valid: false, error: 'AGENT_MEM_CLOUD_SYNC_CONTENT_BATCH_SIZE must be between 1 and 500' };
       }
     }
 
-    if (settings.CLAUDE_MEM_CLOUD_SYNC_REQUEST_TIMEOUT_MS) {
-      const timeoutMs = parseInt(settings.CLAUDE_MEM_CLOUD_SYNC_REQUEST_TIMEOUT_MS, 10);
+    if (settings.AGENT_MEM_CLOUD_SYNC_REQUEST_TIMEOUT_MS) {
+      const timeoutMs = parseInt(settings.AGENT_MEM_CLOUD_SYNC_REQUEST_TIMEOUT_MS, 10);
       if (isNaN(timeoutMs) || timeoutMs < 5000 || timeoutMs > 180000) {
-        return { valid: false, error: 'CLAUDE_MEM_CLOUD_SYNC_REQUEST_TIMEOUT_MS must be between 5000 and 180000' };
+        return { valid: false, error: 'AGENT_MEM_CLOUD_SYNC_REQUEST_TIMEOUT_MS must be between 5000 and 180000' };
       }
     }
 

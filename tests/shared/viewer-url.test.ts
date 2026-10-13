@@ -3,15 +3,15 @@ import { viewerBaseUrl } from '../../src/shared/viewer-url.js';
 import { workerRestartUrl } from '../../src/shared/observer-health.js';
 
 describe('viewerBaseUrl', () => {
-  const originalPublicUrl = process.env.CLAUDE_MEM_PUBLIC_URL;
+  const originalPublicUrl = process.env.AGENT_MEM_PUBLIC_URL;
 
   beforeEach(() => {
-    delete process.env.CLAUDE_MEM_PUBLIC_URL;
+    delete process.env.AGENT_MEM_PUBLIC_URL;
   });
 
   afterEach(() => {
-    if (originalPublicUrl === undefined) delete process.env.CLAUDE_MEM_PUBLIC_URL;
-    else process.env.CLAUDE_MEM_PUBLIC_URL = originalPublicUrl;
+    if (originalPublicUrl === undefined) delete process.env.AGENT_MEM_PUBLIC_URL;
+    else process.env.AGENT_MEM_PUBLIC_URL = originalPublicUrl;
   });
 
   it('falls back to loopback when no public URL is configured', () => {
@@ -24,7 +24,7 @@ describe('viewerBaseUrl', () => {
   });
 
   it('lets the env var win over the settings value', () => {
-    process.env.CLAUDE_MEM_PUBLIC_URL = 'https://from-env.example';
+    process.env.AGENT_MEM_PUBLIC_URL = 'https://from-env.example';
     expect(viewerBaseUrl(37700, 'https://from-settings.example')).toBe('https://from-env.example');
   });
 
@@ -33,7 +33,7 @@ describe('viewerBaseUrl', () => {
     // copy must be taken while no public URL is configured.
     expect(workerRestartUrl()).toMatch(/^http:\/\/localhost:\d+\/restart$/);
 
-    process.env.CLAUDE_MEM_PUBLIC_URL = 'https://37700.host.alice.example/';
+    process.env.AGENT_MEM_PUBLIC_URL = 'https://37700.host.alice.example/';
     expect(workerRestartUrl()).toBe('https://37700.host.alice.example/restart');
   });
 });

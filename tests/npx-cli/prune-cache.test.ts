@@ -91,7 +91,7 @@ describe('prunePluginCache', () => {
   });
 
   it('removes superseded version directories on disk and keeps the newest', () => {
-    root = mkdtempSync(join(tmpdir(), 'claude-mem-prune-'));
+    root = mkdtempSync(join(tmpdir(), 'agent-mem-prune-'));
     for (const version of ['13.20.0', '13.24.0', '13.25.0', '13.25.1']) {
       mkdirSync(join(root, version));
     }
@@ -106,14 +106,14 @@ describe('prunePluginCache', () => {
   });
 
   it('returns an empty result when the cache root does not exist', () => {
-    root = join(tmpdir(), 'claude-mem-prune-missing-does-not-exist');
+    root = join(tmpdir(), 'agent-mem-prune-missing-does-not-exist');
     const result = prunePluginCache({ cacheRoot: root, keepCount: 2 });
     expect(result.removed).toEqual([]);
     expect(result.kept).toEqual([]);
   });
 
   it('prunes an orphaned newest directory and keeps usable rollback versions', () => {
-    root = mkdtempSync(join(tmpdir(), 'claude-mem-prune-orphan-'));
+    root = mkdtempSync(join(tmpdir(), 'agent-mem-prune-orphan-'));
     for (const version of ['13.24.0', '13.25.0', '13.26.0']) {
       mkdirSync(join(root, version));
     }
@@ -131,11 +131,11 @@ describe('prunePluginCache', () => {
 
 describe('prunePluginCache — never deletes the install that can still start a worker', () => {
   let root: string;
-  const originalOverride = process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
+  const originalOverride = process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
 
   afterEach(() => {
-    if (originalOverride === undefined) delete process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH;
-    else process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = originalOverride;
+    if (originalOverride === undefined) delete process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
+    else process.env.AGENT_MEM_WORKER_SCRIPT_PATH = originalOverride;
     if (root && existsSync(root)) rmSync(root, { recursive: true, force: true });
   });
 
@@ -143,7 +143,7 @@ describe('prunePluginCache — never deletes the install that can still start a 
     // The installer prunes right after copying 13.26.0 and before "Setting up
     // runtime" installs its dependencies; 13.25.0 is a failed earlier install.
     // Keeping just the newest two deleted 13.24.0, the only copy that could run.
-    root = mkdtempSync(join(tmpdir(), 'claude-mem-prune-working-'));
+    root = mkdtempSync(join(tmpdir(), 'agent-mem-prune-working-'));
     writeCacheVersion(root, '13.26.0', false);
     writeCacheVersion(root, '13.25.0', false);
     writeCacheVersion(root, '13.24.0', true);
@@ -156,10 +156,10 @@ describe('prunePluginCache — never deletes the install that can still start a 
   });
 
   it('keeps the version the worker resolver picks, even outside the newest two', () => {
-    root = mkdtempSync(join(tmpdir(), 'claude-mem-prune-resolved-'));
+    root = mkdtempSync(join(tmpdir(), 'agent-mem-prune-resolved-'));
     for (const version of ['13.20.0', '13.24.0', '13.25.0', '13.25.1']) writeCacheVersion(root, version, true);
     // resolveWorkerScript() honors this override first: every launcher spawns it.
-    process.env.CLAUDE_MEM_WORKER_SCRIPT_PATH = join(root, '13.20.0', 'scripts', 'worker-service.cjs');
+    process.env.AGENT_MEM_WORKER_SCRIPT_PATH = join(root, '13.20.0', 'scripts', 'worker-service.cjs');
 
     const result = prunePluginCache({ cacheRoot: root, keepCount: 2 });
 
@@ -168,7 +168,7 @@ describe('prunePluginCache — never deletes the install that can still start a 
   });
 
   it('protects nothing extra for a resolver pick outside the cache', () => {
-    root = mkdtempSync(join(tmpdir(), 'claude-mem-prune-outside-'));
+    root = mkdtempSync(join(tmpdir(), 'agent-mem-prune-outside-'));
     writeCacheVersion(root, '13.25.0', false);
     const outside = { scriptPath: join(tmpdir(), 'elsewhere', '13.20.0', 'scripts', 'worker-service.cjs'), version: '13.20.0' };
     // No cache copy is complete, so the newest installed one stands in.
@@ -184,7 +184,7 @@ describe('planPluginCachePrune', () => {
   });
 
   it('reads .orphaned_at markers from disk and previews the same removals', () => {
-    root = mkdtempSync(join(tmpdir(), 'claude-mem-prune-plan-'));
+    root = mkdtempSync(join(tmpdir(), 'agent-mem-prune-plan-'));
     for (const version of ['13.24.0', '13.25.0', '13.26.0']) {
       mkdirSync(join(root, version));
     }
@@ -206,25 +206,25 @@ describe('readRegisteredCacheVersions', () => {
   });
 
   function writeRegistry(contents: string): string {
-    root = mkdtempSync(join(tmpdir(), 'claude-mem-prune-registry-'));
+    root = mkdtempSync(join(tmpdir(), 'agent-mem-prune-registry-'));
     const registryPath = join(root, 'installed_plugins.json');
     writeFileSync(registryPath, contents);
     return registryPath;
   }
 
-  it('returns the cache directory names claude-mem is registered at', () => {
+  it('returns the cache directory names agent-mem is registered at', () => {
     const registryPath = writeRegistry(JSON.stringify({
       version: 2,
       plugins: {
-        'claude-mem@thedotmack': [{ scope: 'user', installPath: '/home/u/.claude/plugins/cache/thedotmack/claude-mem/13.20.0', version: '13.20.0' }],
+        'agent-mem@agent-mem': [{ scope: 'user', installPath: '/home/u/.claude/plugins/cache/thedotmack/claude-mem/13.20.0', version: '13.20.0' }],
         'other@someone': [{ installPath: '/home/u/.claude/plugins/cache/someone/other/9.9.9' }],
       },
     }));
     expect(readRegisteredCacheVersions(registryPath)).toEqual(['13.20.0']);
   });
 
-  it('returns nothing when the registry is missing or has no claude-mem entry', () => {
-    expect(readRegisteredCacheVersions(join(tmpdir(), 'claude-mem-no-such-registry.json'))).toEqual([]);
+  it('returns nothing when the registry is missing or has no agent-mem entry', () => {
+    expect(readRegisteredCacheVersions(join(tmpdir(), 'agent-mem-no-such-registry.json'))).toEqual([]);
     expect(readRegisteredCacheVersions(writeRegistry(JSON.stringify({ version: 2, plugins: {} })))).toEqual([]);
   });
 
@@ -237,7 +237,7 @@ describe('readRegisteredCacheVersions', () => {
     // Downgrade with the worker stopped: Claude Code loads 13.20.0, which is
     // outside the newest-2 budget. Deleting it would break the registered install.
     const registryPath = writeRegistry(JSON.stringify({
-      plugins: { 'claude-mem@thedotmack': [{ installPath: join(root, 'cache', '13.20.0') }] },
+      plugins: { 'agent-mem@agent-mem': [{ installPath: join(root, 'cache', '13.20.0') }] },
     }));
     const cacheRoot = join(root, 'cache');
     for (const version of ['13.20.0', '13.24.0', '13.25.0', '13.25.1']) {

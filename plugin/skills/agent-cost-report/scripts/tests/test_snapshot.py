@@ -10,17 +10,17 @@ from acr import snapshot
 
 class DbPath(unittest.TestCase):
     def test_env_override(self):
-        self.assertEqual(snapshot.db_path({"CLAUDE_MEM_DATA_DIR": "/data/mem"}), "/data/mem/claude-mem.db")
+        self.assertEqual(snapshot.db_path({"AGENT_MEM_DATA_DIR": "/data/mem"}), "/data/mem/agent-mem.db")
 
-    def test_default_is_home_claude_mem(self):
-        self.assertEqual(snapshot.db_path({}), os.path.expanduser("~/.claude-mem/claude-mem.db"))
-        self.assertEqual(snapshot.db_path({"CLAUDE_MEM_DATA_DIR": ""}), os.path.expanduser("~/.claude-mem/claude-mem.db"))
+    def test_default_is_home_agent_mem(self):
+        self.assertEqual(snapshot.db_path({}), os.path.expanduser("~/.agent-mem/agent-mem.db"))
+        self.assertEqual(snapshot.db_path({"AGENT_MEM_DATA_DIR": ""}), os.path.expanduser("~/.agent-mem/agent-mem.db"))
 
 
 class Backup(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="acr-snap-")
-        self.live = os.path.join(self.tmp, "live", "claude-mem.db")
+        self.live = os.path.join(self.tmp, "live", "agent-mem.db")
         os.makedirs(os.path.dirname(self.live))
         db = sqlite3.connect(self.live)
         db.execute("PRAGMA journal_mode=WAL")
@@ -48,11 +48,11 @@ class Backup(unittest.TestCase):
         self.assertEqual(snap, snap2)
 
     def test_env_resolution_used_when_live_not_given(self):
-        os.environ["CLAUDE_MEM_DATA_DIR"] = os.path.dirname(self.live)
+        os.environ["AGENT_MEM_DATA_DIR"] = os.path.dirname(self.live)
         try:
             snap = snapshot.snapshot(os.path.join(self.tmp, "out2"))
         finally:
-            del os.environ["CLAUDE_MEM_DATA_DIR"]
+            del os.environ["AGENT_MEM_DATA_DIR"]
         self.assertTrue(os.path.exists(snap))
 
     def test_missing_db_is_a_clear_error(self):

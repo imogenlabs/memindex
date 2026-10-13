@@ -1,7 +1,7 @@
 /**
  * Duplicate collapse for memory query results.
  *
- * The claude-mem worker can persist the same observation many times (e.g. a
+ * The agent-mem worker can persist the same observation many times (e.g. a
  * boilerplate "media prompt session initiated" record re-emitted every turn,
  * or a re-run tool result), differing only by `id` / `memory_session_id` /
  * timestamps. Those near-identical rows flood search output and burn tokens,
@@ -11,7 +11,7 @@
  * (`narrative`, `title`, `facts`, `subtitle`, `text`) — never from identity or
  * position fields (`id`, session id, timestamps, hashes), so two observations
  * that merely share a generated title but differ in narrative are KEPT.
- * @module dsh-claude-mem/dedupe
+ * @module dsh-agent-mem/dedupe
  */
 
 import type { MemObservation } from './types.js'

@@ -1,5 +1,5 @@
 // R5-5: the npx CLI runs the worker script from the plugin root, so
-// `npx claude-mem memory ingest` must pass the directory the user ran it in,
+// `npx agent-mem memory ingest` must pass the directory the user ran it in,
 // as `adopt` does. Before, the default source was the plugin root's memory dir
 // and every run failed with "source not found".
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
@@ -12,7 +12,7 @@ import * as workerUtils from '../../src/shared/worker-utils.js';
 import * as setupRuntime from '../../src/npx-cli/install/setup-runtime.js';
 import { runMemoryIngestCommand } from '../../src/npx-cli/commands/runtime.js';
 
-describe('npx claude-mem memory ingest', () => {
+describe('npx agent-mem memory ingest', () => {
   const spies: Array<{ mockRestore(): void }> = [];
   let pluginRoot: string | undefined;
 
@@ -23,7 +23,7 @@ describe('npx claude-mem memory ingest', () => {
   });
 
   it('passes the directory the user ran it in as --cwd (R5-5)', () => {
-    pluginRoot = mkdtempSync(join(tmpdir(), 'claude-mem-plugin-root-'));
+    pluginRoot = mkdtempSync(join(tmpdir(), 'agent-mem-plugin-root-'));
     const workerScript = join(pluginRoot, 'scripts', 'worker-service.cjs');
     mkdirSync(join(pluginRoot, 'scripts'));
     writeFileSync(workerScript, '');

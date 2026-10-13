@@ -16,7 +16,7 @@ describe('JSON null observation capture', () => {
       import { mkdirSync, writeFileSync, readdirSync, readFileSync } from 'node:fs';
       import { join } from 'node:path';
       import { pathToFileURL } from 'node:url';
-      const data = process.env.CLAUDE_MEM_DATA_DIR;
+      const data = process.env.AGENT_MEM_DATA_DIR;
       mkdirSync(data, { recursive: true });
       const requests = [];
       const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(request) {
@@ -24,8 +24,8 @@ describe('JSON null observation capture', () => {
         return new Response('{}', { headers: { 'content-type': 'application/json' } });
       } });
       writeFileSync(join(data, 'settings.json'), JSON.stringify({
-        CLAUDE_MEM_RUNTIME: 'worker', CLAUDE_MEM_WORKER_HOST: '127.0.0.1',
-        CLAUDE_MEM_WORKER_PORT: String(server.port), CLAUDE_MEM_LOG_LEVEL: 'ERROR',
+        AGENT_MEM_RUNTIME: 'worker', AGENT_MEM_WORKER_HOST: '127.0.0.1',
+        AGENT_MEM_WORKER_PORT: String(server.port), AGENT_MEM_LOG_LEVEL: 'ERROR',
       }));
       try {
         const load = path => import(pathToFileURL(join(process.env.SOURCE, path)).href);
@@ -62,8 +62,8 @@ describe('JSON null observation capture', () => {
         cwd: fixture,
         env: {
           HOME: home, PATH: dirname(process.execPath), SOURCE: sourceRoot,
-          CLAUDE_MEM_DATA_DIR: join(home, 'data'), CLAUDE_MEM_TELEMETRY: '0',
-          CLAUDE_MEM_TELEMETRY_ERRORS: '0', DO_NOT_TRACK: '1',
+          AGENT_MEM_DATA_DIR: join(home, 'data'), AGENT_MEM_TELEMETRY: '0',
+          AGENT_MEM_TELEMETRY_ERRORS: '0', DO_NOT_TRACK: '1',
           BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0',
           ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
         },

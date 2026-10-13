@@ -13,9 +13,9 @@ import { OpenRouterObservationProvider } from '../../../src/server/generation/pr
 const CM_KEY = 'cm_pro_0123456789abcdef01234567';
 const GATEWAY = 'https://cmem.ai/api/inference/v1';
 const ENV_KEYS = [
-  'GEMINI_API_KEY', 'CLAUDE_MEM_GEMINI_API_KEY',
-  'OPENROUTER_API_KEY', 'CLAUDE_MEM_OPENROUTER_API_KEY',
-  'CLAUDE_MEM_OPENROUTER_BASE_URL', 'OPENROUTER_BASE_URL',
+  'GEMINI_API_KEY', 'AGENT_MEM_GEMINI_API_KEY',
+  'OPENROUTER_API_KEY', 'AGENT_MEM_OPENROUTER_API_KEY',
+  'AGENT_MEM_OPENROUTER_BASE_URL', 'OPENROUTER_BASE_URL',
   'CMEM_PRO_ORIGIN',
 ];
 
@@ -60,7 +60,7 @@ describe('server runtime providers go through the cmem key lock', () => {
 
   it('sends a cm_pro_ key to the cmem gateway', async () => {
     process.env.OPENROUTER_API_KEY = CM_KEY;
-    process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = GATEWAY;
+    process.env.AGENT_MEM_OPENROUTER_BASE_URL = GATEWAY;
     const provider = await instantiateServerGenerationProvider('openrouter');
     expect(provider).toBeInstanceOf(OpenRouterObservationProvider);
     expect(keyOf(provider)).toBe(CM_KEY);
@@ -68,7 +68,7 @@ describe('server runtime providers go through the cmem key lock', () => {
 
   it('never sends a personal key to the cmem gateway', async () => {
     process.env.OPENROUTER_API_KEY = 'sk-or-v1-personal';
-    process.env.CLAUDE_MEM_OPENROUTER_BASE_URL = GATEWAY;
+    process.env.AGENT_MEM_OPENROUTER_BASE_URL = GATEWAY;
     expect(await instantiateServerGenerationProvider('openrouter')).toBeNull();
   });
 

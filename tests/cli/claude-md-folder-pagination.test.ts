@@ -15,7 +15,7 @@ describe('CLAUDE.md direct-child pagination', () => {
     const project = join(root, 'project'); const data = join(root, 'data');
     mkdirSync(join(project, 'src'), { recursive: true }); mkdirSync(data);
     writeFileSync(join(project, 'src', 'direct.ts'), 'export {};');
-    writeFileSync(join(data, 'settings.json'), JSON.stringify({ CLAUDE_MEM_CONTEXT_OBSERVATIONS: '1' }));
+    writeFileSync(join(data, 'settings.json'), JSON.stringify({ AGENT_MEM_CONTEXT_OBSERVATIONS: '1' }));
     for (const args of [['init', '-q'], ['add', 'src/direct.ts']]) {
       const git = Bun.spawnSync(['git', ...args], { cwd: project }); expect(git.exitCode).toBe(0);
     }
@@ -37,7 +37,7 @@ describe('CLAUDE.md direct-child pagination', () => {
         }, 1, 0, 100 + i);
       }
       store.close(); process.exitCode = await generateClaudeMd(false);
-    `], { cwd: project, env: { ...process.env, CLAUDE_MEM_DATA_DIR: data, CLAUDE_CONFIG_DIR: data, CLAUDE_MEM_TELEMETRY: '0' } });
+    `], { cwd: project, env: { ...process.env, AGENT_MEM_DATA_DIR: data, CLAUDE_CONFIG_DIR: data, AGENT_MEM_TELEMETRY: '0' } });
     expect(child.exitCode).toBe(0);
     const context = readFileSync(join(project, 'src', 'CLAUDE.md'), 'utf8');
     expect(context).toContain('Wanted direct child');

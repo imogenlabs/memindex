@@ -117,7 +117,7 @@ describe('TranscriptWatcher with a failed anchor (#3653)', () => {
 
   beforeEach(() => {
     sessionInitCalls.length = 0;
-    tmpRoot = mkdtempSync(join(tmpdir(), 'claude-mem-anchor-watch-'));
+    tmpRoot = mkdtempSync(join(tmpdir(), 'agent-mem-anchor-watch-'));
   });
 
   afterEach(() => {

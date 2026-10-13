@@ -3,12 +3,12 @@ import { getRedisQueueConfig } from '../../../src/server/queue/redis-config.js';
 
 for (const scheme of ['redis', 'rediss']) {
   it(`passes an unbracketed IPv6 address to the ${scheme} socket connector`, () => {
-    const keys = ['CLAUDE_MEM_QUEUE_ENGINE', 'CLAUDE_MEM_REDIS_MODE', 'CLAUDE_MEM_REDIS_URL'];
+    const keys = ['AGENT_MEM_QUEUE_ENGINE', 'AGENT_MEM_REDIS_MODE', 'AGENT_MEM_REDIS_URL'];
     const prior = keys.map(key => process.env[key]);
     try {
-      process.env.CLAUDE_MEM_QUEUE_ENGINE = 'bullmq';
-      process.env.CLAUDE_MEM_REDIS_MODE = 'external';
-      process.env.CLAUDE_MEM_REDIS_URL = `${scheme}://[::1]:6380/2`;
+      process.env.AGENT_MEM_QUEUE_ENGINE = 'bullmq';
+      process.env.AGENT_MEM_REDIS_MODE = 'external';
+      process.env.AGENT_MEM_REDIS_URL = `${scheme}://[::1]:6380/2`;
       const config = getRedisQueueConfig();
       expect(config.connection.host).toBe('::1');
       expect(config.host).toBe('[::1]');

@@ -14,16 +14,16 @@ import { logger } from '../../src/utils/logger.js';
 
 let savedProvider: string | undefined;
 beforeEach(() => {
-  savedProvider = process.env.CLAUDE_MEM_PROVIDER;
-  process.env.CLAUDE_MEM_PROVIDER = 'codex';
+  savedProvider = process.env.AGENT_MEM_PROVIDER;
+  process.env.AGENT_MEM_PROVIDER = 'codex';
   resetQuotaCooldownsForTesting();
   clearDependencyStatus('codex_cli');
 });
 afterEach(() => {
   resetQuotaCooldownsForTesting();
   clearDependencyStatus('codex_cli');
-  if (savedProvider === undefined) delete process.env.CLAUDE_MEM_PROVIDER;
-  else process.env.CLAUDE_MEM_PROVIDER = savedProvider;
+  if (savedProvider === undefined) delete process.env.AGENT_MEM_PROVIDER;
+  else process.env.AGENT_MEM_PROVIDER = savedProvider;
 });
 
 function withInfo(message: string, codexErrorInfo: unknown): Error {
@@ -34,9 +34,9 @@ describe('a request Codex refuses the same way every time is setup, not a blip',
   const cases: Array<[string, Error, RegExp]> = [
     ['an effort an older app-server rejects (RPC -32602)',
       new Error('Codex app-server RPC error -32602: Invalid request: unknown variant `max`, expected one of `minimal`, `low`, `medium`, `high`'),
-      /CLAUDE_MEM_CODEX_REASONING_EFFORT/],
+      /AGENT_MEM_CODEX_REASONING_EFFORT/],
     ['parameters the app-server cannot take (RPC -32602)',
-      new Error('Codex app-server RPC error -32602: Invalid params: missing field `threadId`'), /CLAUDE_MEM_CODEX_REASONING_EFFORT/],
+      new Error('Codex app-server RPC error -32602: Invalid params: missing field `threadId`'), /AGENT_MEM_CODEX_REASONING_EFFORT/],
     ['a request the app-server cannot take (RPC -32600)',
       new Error('Codex app-server RPC error -32600: Invalid request'), /update the Codex CLI/i],
     ['a method an older CLI lacks (RPC -32601)',
@@ -47,13 +47,13 @@ describe('a request Codex refuses the same way every time is setup, not a blip',
       new Error("Codex app-server exited with code 2 signal null: error: unrecognized subcommand 'app-server'"), /update the Codex CLI/i],
     ['a model the plan does not serve (badRequest)',
       withInfo("Codex app-server turn failed: The 'gpt-x' model is not supported when using Codex with a ChatGPT account.", 'badRequest'),
-      /CLAUDE_MEM_CODEX_MODEL/],
+      /AGENT_MEM_CODEX_MODEL/],
     ['an effort the API refuses (HTTP 400)',
       withInfo("Codex app-server turn failed: Invalid value: 'bogus'. Supported values are: 'low', 'medium', and 'high'.", { httpConnectionFailed: { httpStatusCode: 400 } }),
-      /CLAUDE_MEM_CODEX_REASONING_EFFORT/],
+      /AGENT_MEM_CODEX_REASONING_EFFORT/],
     ['a model the API does not know (HTTP 404)',
       withInfo('Codex app-server turn failed: The model `gpt-x` does not exist', { responseStreamConnectionFailed: { httpStatusCode: 404 } }),
-      /CLAUDE_MEM_CODEX_MODEL/],
+      /AGENT_MEM_CODEX_MODEL/],
     ['instruction sources the observer cannot switch off',
       Object.assign(new Error('Codex app-server loaded unexpected instruction sources: /etc/codex/AGENTS.md'), { code: CODEX_ISOLATION_UNATTESTED_CODE }),
       /Codex configuration/],
@@ -184,7 +184,7 @@ describe('an effort Codex refuses is neither retried in place nor paused as a tr
     expect(thrown?.kind).toBe('setup_required');
     expect(turnStarts).toBe(1);
     // Armed before the app-server queue moves on, with the remedy for this cause.
-    expect(getDependencyStatus('codex_cli')?.remediation).toContain('CLAUDE_MEM_CODEX_REASONING_EFFORT');
+    expect(getDependencyStatus('codex_cli')?.remediation).toContain('AGENT_MEM_CODEX_REASONING_EFFORT');
 
     const session = { sessionDbId: 1, abortController: new AbortController(), cumulativeInputTokens: 0, cumulativeOutputTokens: 0 } as unknown as ActiveSession;
     expect(() => provider.handleSessionError(thrown, session)).toThrow();

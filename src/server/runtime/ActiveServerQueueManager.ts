@@ -16,7 +16,7 @@ import type {
 } from './types.js';
 
 // ActiveServerQueueManager owns one ServerJobQueue per generation kind.
-// It is wired in only when CLAUDE_MEM_QUEUE_ENGINE=bullmq is set; otherwise
+// It is wired in only when AGENT_MEM_QUEUE_ENGINE=bullmq is set; otherwise
 // create-server-service.ts keeps the disabled adapter in place.
 //
 // This boundary intentionally does not start any Worker processors here.
@@ -26,7 +26,7 @@ import type {
 
 const QUEUE_KINDS: ServerGenerationJobKind[] = ['event', 'summary'];
 
-/** Per-lane upper bound for CLAUDE_MEM_SERVER_GENERATION_CONCURRENCY. */
+/** Per-lane upper bound for AGENT_MEM_SERVER_GENERATION_CONCURRENCY. */
 export const MAX_SERVER_GENERATION_CONCURRENCY_PER_LANE = 64;
 
 /**
@@ -54,17 +54,17 @@ export const MAX_SERVER_GENERATION_CONCURRENCY_PER_LANE = 64;
  * Unset keeps 1, so behaviour is unchanged unless a deployment opts in.
  */
 export function resolveServerGenerationConcurrency(): number | undefined {
-  const raw = process.env.CLAUDE_MEM_SERVER_GENERATION_CONCURRENCY;
+  const raw = process.env.AGENT_MEM_SERVER_GENERATION_CONCURRENCY;
   if (!raw) return undefined;
   const parsed = Number(raw);
   if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-    logger.warn('SYSTEM', 'server: ignoring invalid CLAUDE_MEM_SERVER_GENERATION_CONCURRENCY', {
+    logger.warn('SYSTEM', 'server: ignoring invalid AGENT_MEM_SERVER_GENERATION_CONCURRENCY', {
       value: raw,
     });
     return undefined;
   }
   if (parsed > MAX_SERVER_GENERATION_CONCURRENCY_PER_LANE) {
-    logger.warn('SYSTEM', 'server: clamping CLAUDE_MEM_SERVER_GENERATION_CONCURRENCY to the per-lane cap', {
+    logger.warn('SYSTEM', 'server: clamping AGENT_MEM_SERVER_GENERATION_CONCURRENCY to the per-lane cap', {
       value: raw,
       cap: MAX_SERVER_GENERATION_CONCURRENCY_PER_LANE,
     });
@@ -85,7 +85,7 @@ export class ActiveServerQueueManager implements ServerQueueManager {
   ) {
     if (config.engine !== 'bullmq') {
       throw new Error(
-        `ActiveServerQueueManager requires CLAUDE_MEM_QUEUE_ENGINE=bullmq (got ${config.engine}); ` +
+        `ActiveServerQueueManager requires AGENT_MEM_QUEUE_ENGINE=bullmq (got ${config.engine}); ` +
           'do not instantiate when bullmq is not selected.',
       );
     }

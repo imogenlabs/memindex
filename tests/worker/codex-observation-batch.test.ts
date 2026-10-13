@@ -14,7 +14,7 @@ function observation(m: PendingMessageWithId) {
 }
 function harness(count = 8, chars = 32000) {
   SettingsDefaultsManager.loadFromFile = (() => ({ ...SettingsDefaultsManager.getAllDefaults(),
-    CLAUDE_MEM_CODEX_OBSERVATION_BATCH_SIZE: String(count), CLAUDE_MEM_CODEX_OBSERVATION_BATCH_MAX_CHARS: String(chars),
+    AGENT_MEM_CODEX_OBSERVATION_BATCH_SIZE: String(count), AGENT_MEM_CODEX_OBSERVATION_BATCH_MAX_CHARS: String(chars),
   })) as any;
   const manager = new SessionManager(null as any);
   const session: any = { sessionDbId: 1, contentSessionId: 'test', memorySessionId: 'test',

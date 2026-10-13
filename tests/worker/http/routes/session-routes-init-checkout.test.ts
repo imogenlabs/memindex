@@ -141,7 +141,7 @@ describe('session-init keys a checkout-only host with the shared resolver (#3803
   it('keys a linked worktree as parent/leaf and records the checkout as path-derived', async () => {
     // What `git worktree add` leaves on disk: a `.git` FILE pointing into the
     // parent repository's .git/worktrees directory.
-    fixtureRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-init-checkout-'));
+    fixtureRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-init-checkout-'));
     const parentRepo = path.join(fixtureRoot, 'parent-repo');
     mkdirSync(path.join(parentRepo, '.git', 'worktrees', 'leaf-worktree'), { recursive: true });
     const worktreeDir = path.join(fixtureRoot, 'leaf-worktree');
@@ -185,15 +185,15 @@ describe('session-init keys a checkout-only host with the shared resolver (#3803
   // hooks do), so the route skips an excluded checkout before creating a row
   // (#3556, the OMP hook).
   it('creates no session for a checkout the user excluded', async () => {
-    fixtureRoot = mkdtempSync(path.join(tmpdir(), 'claude-mem-init-excluded-'));
-    process.env.CLAUDE_MEM_EXCLUDED_PROJECTS = path.basename(fixtureRoot);
+    fixtureRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-init-excluded-'));
+    process.env.AGENT_MEM_EXCLUDED_PROJECTS = path.basename(fixtureRoot);
     try {
       const response = await postInit({ contentSessionId: 'init-excluded', prompt: 'secret work', cwd: fixtureRoot });
 
       expect(await response.json()).toEqual({ skipped: true, reason: 'project_excluded' });
       expect(store!.db.prepare('SELECT COUNT(*) AS n FROM sdk_sessions').get()).toEqual({ n: 0 });
     } finally {
-      delete process.env.CLAUDE_MEM_EXCLUDED_PROJECTS;
+      delete process.env.AGENT_MEM_EXCLUDED_PROJECTS;
     }
   });
 });

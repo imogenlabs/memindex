@@ -45,14 +45,14 @@ export function sanitizeMacOsKeychainAccount(username: string): string {
 /**
  * #2753 — resolve the effective CLAUDE_CONFIG_DIR for the keychain lookup +
  * SDK subprocess env, honoring the precedence: the
- * CLAUDE_MEM_CLAUDE_CONFIG_DIR setting > process.env.CLAUDE_CONFIG_DIR >
+ * AGENT_MEM_CLAUDE_CONFIG_DIR setting > process.env.CLAUDE_CONFIG_DIR >
  * default (~/.claude). `paths.CLAUDE_CONFIG_DIR` already folds in
  * process.env/default, so once the setting is empty this just returns that.
  *
  * The setting is human-typed (settings.json, or POSTed through the settings
  * HTTP route), so a leading `~` is expanded the same way every other
  * user-typed path setting in this codebase already is (CLAUDE_CODE_PATH via
- * SettingsRoutes, CLAUDE_MEM_DATA_DIR via paths.ts's resolveDataDir) —
+ * SettingsRoutes, AGENT_MEM_DATA_DIR via paths.ts's resolveDataDir) —
  * otherwise a literal `~` reaches sha256() unexpanded in
  * deriveMacKeychainServiceName, producing a suffix that never matches the
  * real keychain entry Claude Code stores under the expanded absolute path.
@@ -291,7 +291,7 @@ export function buildWindowsCredentialScript(username: string): string {
     $ErrorActionPreference = 'SilentlyContinue'
     $candidates = @('Claude Code-credentials', 'Claude Code:credentials', 'Claude Code-credentials:${psSafeUsername}')
     try {
-      Add-Type -Namespace ClaudeMem -Name CredApi -MemberDefinition @"
+      Add-Type -Namespace AgentMem -Name CredApi -MemberDefinition @"
       [DllImport("Advapi32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
       public static extern bool CredRead(string target, uint type, uint reservedFlag, out IntPtr CredentialPtr);
       [DllImport("Advapi32.dll", SetLastError=true)]
@@ -311,12 +311,12 @@ export function buildWindowsCredentialScript(username: string): string {
     }
     foreach ($t in $candidates) {
       $ptr = [IntPtr]::Zero
-      $ok = [ClaudeMem.CredApi]::CredRead($t, 1, 0, [ref]$ptr)
+      $ok = [AgentMem.CredApi]::CredRead($t, 1, 0, [ref]$ptr)
       if ($ok) {
-        $cred = [System.Runtime.InteropServices.Marshal]::PtrToStructure($ptr, [Type][ClaudeMem.CredApi+CREDENTIAL])
+        $cred = [System.Runtime.InteropServices.Marshal]::PtrToStructure($ptr, [Type][AgentMem.CredApi+CREDENTIAL])
         $bytes = New-Object byte[] $cred.CredentialBlobSize
         [System.Runtime.InteropServices.Marshal]::Copy($cred.CredentialBlob, $bytes, 0, $cred.CredentialBlobSize)
-        [ClaudeMem.CredApi]::CredFree($ptr) | Out-Null
+        [AgentMem.CredApi]::CredFree($ptr) | Out-Null
         [System.Text.Encoding]::Unicode.GetString($bytes)
         exit 0
       }
@@ -629,7 +629,7 @@ export async function readClaudeOAuthToken(
   // once per call. Its config dir locates `.credentials.json` on every
   // platform; only the macOS keychain also derives a service name from it.
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-  const credentialProfile = resolveClaudeCredentialProfile(settings.CLAUDE_MEM_CLAUDE_CONFIG_DIR);
+  const credentialProfile = resolveClaudeCredentialProfile(settings.AGENT_MEM_CLAUDE_CONFIG_DIR);
 
   const storedResult = await readStoredClaudeCredential(credentialProfile, execImpl);
   if (storedResult.kind === 'present') return storedResult;

@@ -463,7 +463,7 @@ export class TranscriptEventProcessor {
   /**
    * A turn of a session whose working directory is not known yet is skipped.
    * The worker's own directory is not a stand-in: it would key the prompt or
-   * observation to the worker's own data dir (`.claude-mem`) and check project
+   * observation to the worker's own data dir (`.agent-mem`) and check project
    * exclusions against it. Once the session or its file reports a directory,
    * its turns go through.
    */

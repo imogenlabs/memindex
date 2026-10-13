@@ -6,7 +6,7 @@ import { validateWorkerPidFile, type ValidateWorkerPidStatus } from '../../src/s
 import { captureProcessStartToken } from '../../src/supervisor/process-registry.js';
 
 function makeTempDir(): string {
-  const dir = path.join(tmpdir(), `claude-mem-index-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const dir = path.join(tmpdir(), `agent-mem-index-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   mkdirSync(dir, { recursive: true });
   return dir;
 }

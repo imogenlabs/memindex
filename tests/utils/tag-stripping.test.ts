@@ -27,14 +27,14 @@ describe('Tag Stripping Utilities', () => {
         expect(result).toBe('public content  more public');
       });
 
-      it('should strip single <claude-mem-context> tag', () => {
-        const input = 'public content <claude-mem-context>injected context</claude-mem-context> more public';
+      it('should strip single <agent-mem-context> tag', () => {
+        const input = 'public content <agent-mem-context>injected context</agent-mem-context> more public';
         const result = stripMemoryTags(input);
         expect(result).toBe('public content  more public');
       });
 
       it('should strip both tag types in mixed content', () => {
-        const input = '<private>secret</private> public <claude-mem-context>context</claude-mem-context> end';
+        const input = '<private>secret</private> public <agent-mem-context>context</agent-mem-context> end';
         const result = stripMemoryTags(input);
         expect(result).toBe('public  end');
       });
@@ -53,8 +53,8 @@ describe('Tag Stripping Utilities', () => {
         expect(result).toBe('middle  end');
       });
 
-      it('should strip multiple <claude-mem-context> blocks', () => {
-        const input = '<claude-mem-context>ctx1</claude-mem-context><claude-mem-context>ctx2</claude-mem-context> content';
+      it('should strip multiple <agent-mem-context> blocks', () => {
+        const input = '<agent-mem-context>ctx1</agent-mem-context><agent-mem-context>ctx2</agent-mem-context> content';
         const result = stripMemoryTags(input);
         expect(result).toBe('content');
       });
@@ -62,12 +62,12 @@ describe('Tag Stripping Utilities', () => {
       it('should handle many interleaved tags', () => {
         let input = 'start';
         for (let i = 0; i < 10; i++) {
-          input += ` <private>p${i}</private> <claude-mem-context>c${i}</claude-mem-context>`;
+          input += ` <private>p${i}</private> <agent-mem-context>c${i}</agent-mem-context>`;
         }
         input += ' end';
         const result = stripMemoryTags(input);
         expect(result).not.toContain('<private>');
-        expect(result).not.toContain('<claude-mem-context>');
+        expect(result).not.toContain('<agent-mem-context>');
         expect(result).toContain('start');
         expect(result).toContain('end');
       });
@@ -81,7 +81,7 @@ describe('Tag Stripping Utilities', () => {
       });
 
       it('should return empty string for entirely context-tagged prompt', () => {
-        const input = '<claude-mem-context>all is context</claude-mem-context>';
+        const input = '<agent-mem-context>all is context</agent-mem-context>';
         const result = stripMemoryTags(input);
         expect(result).toBe('');
       });
@@ -98,7 +98,7 @@ describe('Tag Stripping Utilities', () => {
       });
 
       it('should handle whitespace-only after stripping', () => {
-        const input = '<private>content</private>   <claude-mem-context>more</claude-mem-context>';
+        const input = '<private>content</private>   <agent-mem-context>more</agent-mem-context>';
         const result = stripMemoryTags(input);
         expect(result).toBe('');
       });
@@ -137,13 +137,13 @@ end`;
         expect(result).toBe('public\n\nend');
       });
 
-      it('should strip multiline content within <claude-mem-context> tags', () => {
+      it('should strip multiline content within <agent-mem-context> tags', () => {
         const input = `start
-<claude-mem-context>
+<agent-mem-context>
 # Recent Activity
 - Item 1
 - Item 2
-</claude-mem-context>
+</agent-mem-context>
 finish`;
         const result = stripMemoryTags(input);
         expect(result).toBe('start\n\nfinish');
@@ -191,9 +191,9 @@ finish`;
         expect(parsed.content).toBe(' public');
       });
 
-      it('should strip claude-mem-context tags from JSON', () => {
+      it('should strip agent-mem-context tags from JSON', () => {
         const jsonContent = JSON.stringify({
-          data: '<claude-mem-context>injected</claude-mem-context> real data'
+          data: '<agent-mem-context>injected</agent-mem-context> real data'
         });
         const result = stripMemoryTags(jsonContent);
         const parsed = JSON.parse(result);
@@ -212,7 +212,7 @@ finish`;
 
       it('should handle tool_response with tags', () => {
         const toolResponse = {
-          output: 'result <claude-mem-context>context data</claude-mem-context>',
+          output: 'result <agent-mem-context>context data</agent-mem-context>',
           status: 'success'
         };
         const result = stripMemoryTags(JSON.stringify(toolResponse));
@@ -331,7 +331,7 @@ after`;
     });
 
     it('should strip <system-reminder> mixed with other tag types', () => {
-      const input = '<system-reminder>reminder</system-reminder> public <private>secret</private> <claude-mem-context>ctx</claude-mem-context> end';
+      const input = '<system-reminder>reminder</system-reminder> public <private>secret</private> <agent-mem-context>ctx</agent-mem-context> end';
       const result = stripMemoryTags(input);
       expect(result).toBe('public   end');
     });
@@ -356,10 +356,10 @@ after`;
 <system-reminder>
 Contents of /path/to/CLAUDE.md:
 
-<claude-mem-context>
+<agent-mem-context>
 # Recent Activity
 - Item 1
-</claude-mem-context>
+</agent-mem-context>
 </system-reminder>
 after`;
       const result = stripMemoryTags(input);
@@ -367,7 +367,7 @@ after`;
     });
 
     it('should strip realistic tool result with nested CLAUDE.md content', () => {
-      const input = `Here is the file content.\n\n<system-reminder>\nContents of /project/src/CLAUDE.md:\n\n<claude-mem-context>\n# Recent Activity\n\n### Dec 14, 2025\n| ID | Time | Title |\n|-----|------|-------|\n| #123 | 11:30 PM | Some observation |\n</claude-mem-context>\n</system-reminder>`;
+      const input = `Here is the file content.\n\n<system-reminder>\nContents of /project/src/CLAUDE.md:\n\n<agent-mem-context>\n# Recent Activity\n\n### Dec 14, 2025\n| ID | Time | Title |\n|-----|------|-------|\n| #123 | 11:30 PM | Some observation |\n</agent-mem-context>\n</system-reminder>`;
       const result = stripMemoryTags(input);
       expect(result).toBe('Here is the file content.');
     });
@@ -485,7 +485,7 @@ after`;
       const input = {
         a: 'keep <private>drop-1</private>',
         list: ['<private>drop-2</private>', 'plain'],
-        nested: { deep: { value: 'x<claude-mem-context>drop-3</claude-mem-context>' }, n: 3, ok: true, nil: null },
+        nested: { deep: { value: 'x<agent-mem-context>drop-3</agent-mem-context>' }, n: 3, ok: true, nil: null },
       };
       const output = stripMemoryTagsFromJsonStrings(input);
       expect(JSON.stringify(output)).not.toMatch(/drop-\d/);

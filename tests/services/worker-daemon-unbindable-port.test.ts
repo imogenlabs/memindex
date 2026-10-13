@@ -33,18 +33,18 @@ describe('worker daemon on a host and port the system will not bind', () => {
     // Precondition: a host that allows non-local binds (ip_nonlocal_bind=1)
     // would let a real daemon boot here, so stop before spawning one.
     expect(await bindErrorCode('192.0.2.1', 37988)).toBe('EADDRNOTAVAIL');
-    const dataDir = mkdtempSync(join(tmpdir(), 'claude-mem-unbindable-'));
+    const dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-unbindable-'));
     try {
       const result = spawnSync('bun', [WORKER_SERVICE, '--daemon'], {
         encoding: 'utf-8',
         timeout: 60_000,
         env: {
           ...process.env,
-          CLAUDE_MEM_DATA_DIR: dataDir,
+          AGENT_MEM_DATA_DIR: dataDir,
           // TEST-NET-1 (RFC 5737) is never an address of this machine, so
           // bind() fails with EADDRNOTAVAIL on every platform.
-          CLAUDE_MEM_WORKER_HOST: '192.0.2.1',
-          CLAUDE_MEM_WORKER_PORT: '37988',
+          AGENT_MEM_WORKER_HOST: '192.0.2.1',
+          AGENT_MEM_WORKER_PORT: '37988',
           DO_NOT_TRACK: '1',
         },
       });

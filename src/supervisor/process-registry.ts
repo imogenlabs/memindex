@@ -163,7 +163,7 @@ export function verifyWorkerPidFileOwnership(
 
 /**
  * The verified-owner PID info from the worker PID file, or null when the file
- * is missing, unparseable, or names a process that is not a live claude-mem
+ * is missing, unparseable, or names a process that is not a live agent-mem
  * worker. Read-only sibling of validateWorkerPidFile for callers that need
  * the pid itself (the hook's stale-worker kill in shared/worker-utils.ts, the
  * installer's cache prune and pre-overwrite stop). Lives here, beside
@@ -723,7 +723,7 @@ export function isSessionParkedForSlot(sessionId: number | string): boolean {
  *
  * `maxConcurrent` may be a plain number (frozen for this call) or a thunk
  * that is re-read on every recheck — pass a thunk so a mid-wait settings
- * change (raising CLAUDE_MEM_MAX_CONCURRENT_AGENTS) can release an
+ * change (raising AGENT_MEM_MAX_CONCURRENT_AGENTS) can release an
  * already-parked waiter without a worker restart (#2756). `sessionId`, when
  * provided, lets callers (SessionRoutes) detect via isSessionParkedForSlot()
  * whether this specific session is currently parked here, to distinguish a

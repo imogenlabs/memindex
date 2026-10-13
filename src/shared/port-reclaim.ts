@@ -12,7 +12,7 @@
  *      below never sees it — it is handled first, before the Windows gate.
  *      It kills only on evidence: the worker is past its boot grace, fails two
  *      spaced health re-probes, owns the LISTEN socket, still carries the start
- *      token our PID file recorded, and its command line is a claude-mem worker.
+ *      token our PID file recorded, and its command line is a agent-mem worker.
  *      This is a backstop; an in-process wedge watchdog is the root fix.
  *
  *   2. A GHOST listener (Windows only) — the rest of this module. Detailed
@@ -456,7 +456,7 @@ export interface ProcessIdentity {
   cmdline: string | null;
 }
 
-/** A claude-mem worker daemon's command line names its bundle. */
+/** A agent-mem worker daemon's command line names its bundle. */
 const WORKER_CMDLINE_PATTERN = /worker-service/i;
 
 /** Health re-probes before a wedged verdict: two probes, spaced apart. */
@@ -536,14 +536,14 @@ interface WedgedReclaimDeps {
  * Killing a live process from a spawn path needs evidence, all of it gathered
  * before anything is signalled:
  *   1. Age: the PID file's startedAt is older than the wedged-uptime grace
- *      (CLAUDE_MEM_WEDGED_WORKER_UPTIME_S). A booting or migrating worker can
+ *      (AGENT_MEM_WEDGED_WORKER_UPTIME_S). A booting or migrating worker can
  *      block its event loop for seconds; the daemon duplicate gate waits only
  *      ~3s, so without this a slow boot would be killed, and killed again.
  *   2. Silence: two /api/health re-probes, spaced apart, both fail. The
  *      verdict never rests on a single timeout or on how long a caller waited.
  *   3. Identity: the PID is a LISTEN owner of this port, it still carries the
  *      start token our PID file recorded, and its command line is a
- *      claude-mem worker (the command-line check comes from quinnmacro's
+ *      agent-mem worker (the command-line check comes from quinnmacro's
  *      #3408). That token is handed to killProcessTree, which revalidates it
  *      before every signal, so a PID reissued mid-reclaim is never signalled.
  */

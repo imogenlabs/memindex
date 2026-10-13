@@ -1,19 +1,19 @@
 ---
 name: ccs-align
-description: Run the CCS Align seat's hourly breathing cycle — prove the local claude-mem worker is healthy, pull needle observations through search → timeline → get_observations, land them in a seat-owned middle cache via atomic grab → append → filter exclude-marks → replace, manage exclude marks, and walk house → project → seat rules to detect conflicts (SHADOW_HOUSE, DENY_ALLOW, DRIFT, CLOCK_HEADER) with an append-only rules-report.md. Use when asked to run CCS Align, breathe the alignment seat, refresh the middle cache, exclude or restore an observation, walk rules, check rules conflicts, or check the Worker Watch board.
+description: Run the CCS Align seat's hourly breathing cycle — prove the local agent-mem worker is healthy, pull needle observations through search → timeline → get_observations, land them in a seat-owned middle cache via atomic grab → append → filter exclude-marks → replace, manage exclude marks, and walk house → project → seat rules to detect conflicts (SHADOW_HOUSE, DENY_ALLOW, DRIFT, CLOCK_HEADER) with an append-only rules-report.md. Use when asked to run CCS Align, breathe the alignment seat, refresh the middle cache, exclude or restore an observation, walk rules, check rules conflicts, or check the Worker Watch board.
 ---
 
 # CCS Align — Worker Watch seat (Phases 0–2 shipped; Phase 3 = verify / sign-off)
 
-CCS Align is a **standing seat**, not a bird's-eye planner. Its one job, once an hour: talk to the **local** claude-mem worker, pull recent needle observations through the existing three-layer disclosure ladder, and land them in a **seat-owned middle cache** using grab → append → replace.
+CCS Align is a **standing seat**, not a bird's-eye planner. Its one job, once an hour: talk to the **local** agent-mem worker, pull recent needle observations through the existing three-layer disclosure ladder, and land them in a **seat-owned middle cache** using grab → append → replace.
 
 This skill implements the Phase 0 breathing slice, Phase 1 exclude marks, and Phase 2 rules alignment from the plan of record, `plans/2026-09-09-ccs-align.md`. Phases 0–2 are **shipped and merged** ([#3934](https://github.com/thedotmack/claude-mem/pull/3934), [#3935](https://github.com/thedotmack/claude-mem/pull/3935), [#3936](https://github.com/thedotmack/claude-mem/pull/3936)); Phase 3 is **verify / sign-off** (this loop) — no new product surface. It is **not** a context compiler, **not** Focus/mouth, and **not** Grok Memory Phase 2. When you speak to the human, address them as **Alex**.
 
 ## What is implemented (Phases 0–2 shipped)
 
-- **Phase 0 — Breathing slice** ([#3934](https://github.com/thedotmack/claude-mem/pull/3934)): health check → `search` → `timeline` → `get_observations` → append records to `~/.claude-mem/ccs-align/<viewerId>/middle.jsonl` (atomic, deduped).
+- **Phase 0 — Breathing slice** ([#3934](https://github.com/thedotmack/claude-mem/pull/3934)): health check → `search` → `timeline` → `get_observations` → append records to `~/.agent-mem/ccs-align/<viewerId>/middle.jsonl` (atomic, deduped).
 - **Phase 1 — Exclude marks** ([#3935](https://github.com/thedotmack/claude-mem/pull/3935)): mark observations (and linked tool-use ids) as excluded from the compiled middle cache. "Purge" means the compiled `middle.jsonl` no longer contains the record — the diary / SQLite stay authoritative. Unmarking + rebuild restores the observation. `DELETE /api/observation/:id` is **forbidden**.
-- **Phase 2 — Rules alignment** ([#3936](https://github.com/thedotmack/claude-mem/pull/3936)): walk house → project → seat layers, detect conflicts (`SHADOW_HOUSE`, `DENY_ALLOW`, `DRIFT`, `CLOCK_HEADER`), emit an append-only `rules-report.md`. Optionally dry-run/apply `SHADOW_HOUSE` leaf patches when `CLAUDE_MEM_CCS_ALIGN_PATCH_SHADOWS=true`. Runs every 6th hour of the hourly Worker Watch cycle (D4). This is a **checklist**, not a parser — no `.cas` compiler.
+- **Phase 2 — Rules alignment** ([#3936](https://github.com/thedotmack/claude-mem/pull/3936)): walk house → project → seat layers, detect conflicts (`SHADOW_HOUSE`, `DENY_ALLOW`, `DRIFT`, `CLOCK_HEADER`), emit an append-only `rules-report.md`. Optionally dry-run/apply `SHADOW_HOUSE` leaf patches when `AGENT_MEM_CCS_ALIGN_PATCH_SHADOWS=true`. Runs every 6th hour of the hourly Worker Watch cycle (D4). This is a **checklist**, not a parser — no `.cas` compiler.
 - **Phase 3 — Verify / sign-off** (this loop): re-run the regression tests and anti-pattern greps, prove the boundary (a scripted cycle dedupes, an exclude drops from the middle cache but not the diary, the rules report is produced or a MISS is recorded), and keep the skill + plan honest about what this seat is not. Phase 3 adds **no** new runtime behavior.
 - **Does not:** delete history, write `profile.md`, write LFG/Orifice `[awareness]` logs (that seam belongs to [#3931](https://github.com/thedotmack/claude-mem/pull/3931)), add a sixth `processAgentResponse` consumer, restart the worker, run a per-turn drip update, enforce Focus/mouth/standing rules, or copy house text into seats.
 
@@ -34,26 +34,26 @@ As of this sign-off, the repo (package, plugin, marketplace) is at **13.24.5** (
 
 ## Prerequisites
 
-The claude-mem worker must be running locally. This seat talks to the **local worker** (per-UID port ~`37700`), never the cloud CMEM MCP — cloud `observation:<base64>` ids are a different API and must not be mixed in.
+The agent-mem worker must be running locally. This seat talks to the **local worker** (per-UID port ~`37700`), never the cloud CMEM MCP — cloud `observation:<base64>` ids are a different API and must not be mixed in.
 
-**Resolve the worker port** once and reuse `$WORKER_PORT` in every curl below. This snippet is copied from the `timeline-report` skill and honors `CLAUDE_MEM_WORKER_PORT` → `~/.claude-mem/settings.json` → the per-UID default `37700 + (uid % 100)`:
+**Resolve the worker port** once and reuse `$WORKER_PORT` in every curl below. This snippet is copied from the `timeline-report` skill and honors `AGENT_MEM_WORKER_PORT` → `~/.agent-mem/settings.json` → the per-UID default `37700 + (uid % 100)`:
 
 ```bash
-WORKER_PORT="${CLAUDE_MEM_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(37700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.claude-mem','settings.json'),'utf-8'));process.stdout.write(String(s.CLAUDE_MEM_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
+WORKER_PORT="${AGENT_MEM_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(37700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.agent-mem','settings.json'),'utf-8'));process.stdout.write(String(s.AGENT_MEM_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
 ```
 
 Do **not** hardcode port `37777` — ports are per-UID.
 
 ## Settings
 
-Defaults live in `SettingsDefaultsManager.ts`; override in `~/.claude-mem/settings.json`:
+Defaults live in `SettingsDefaultsManager.ts`; override in `~/.agent-mem/settings.json`:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `CLAUDE_MEM_CCS_ALIGN_ENABLED` | `true` | Master switch for the seat. |
-| `CLAUDE_MEM_CCS_ALIGN_VIEWER_IDS` | `ccs-align` | Comma-separated viewer ids the seat maintains a cache for. |
-| `CLAUDE_MEM_CCS_ALIGN_TRIGGER_TYPES` | `decision,bugfix,security_alert,sensitive` | Needle observation types to pull (copied from #3931's list, D6). |
-| `CLAUDE_MEM_CCS_ALIGN_PATCH_SHADOWS` | `false` | Phase 2 rules-shadow patch gate. When `true`, the rules walker removes `SHADOW_HOUSE` duplicate lines from leaf files (atomic temp+rename). Default **off** — report-only. |
+| `AGENT_MEM_CCS_ALIGN_ENABLED` | `true` | Master switch for the seat. |
+| `AGENT_MEM_CCS_ALIGN_VIEWER_IDS` | `ccs-align` | Comma-separated viewer ids the seat maintains a cache for. |
+| `AGENT_MEM_CCS_ALIGN_TRIGGER_TYPES` | `decision,bugfix,security_alert,sensitive` | Needle observation types to pull (copied from #3931's list, D6). |
+| `AGENT_MEM_CCS_ALIGN_PATCH_SHADOWS` | `false` | Phase 2 rules-shadow patch gate. When `true`, the rules walker removes `SHADOW_HOUSE` duplicate lines from leaf files (atomic temp+rename). Default **off** — report-only. |
 
 Pilot viewer id is `ccs-align`. The seat **may read** LFG observations (agent id `521e962d-2ec3-4488-bfbc-54d5209ce118`) as a project filter, but **must not write** LFG/Orifice monthly logs or any `profile.md`.
 
@@ -96,7 +96,7 @@ If health cannot be proven (e.g. no live worker in a cloud VM), record a **MISS*
 
 The disclosure order is **`search` → `timeline` → `get_observations`**. Never jump straight to `get_observations`, and do **not** call `get_tool_uses` in Phase 0 (that is Phase 1).
 
-1. **`search`** with the needle `obs_type` list (`CLAUDE_MEM_CCS_ALIGN_TRIGGER_TYPES`), `limit` ≤ 20, optionally scoped by `project`. Use the cursor's `lastObservationId` to avoid re-pulling the whole diary.
+1. **`search`** with the needle `obs_type` list (`AGENT_MEM_CCS_ALIGN_TRIGGER_TYPES`), `limit` ≤ 20, optionally scoped by `project`. Use the cursor's `lastObservationId` to avoid re-pulling the whole diary.
 
    ```bash
    curl -sS "http://127.0.0.1:${WORKER_PORT}/api/search?query=*&type=decision&limit=20&format=json"
@@ -123,7 +123,7 @@ The MCP twins are `search` → `timeline` → `get_observations`. Worker `get_ob
 Land the observations with the seat helper `src/services/integrations/CcsAlignMiddleCache.ts`
 (`landObservationsInMiddleCache`). It copies the #3931 atomic primitive
 (`appendAwarenessLineAtomic` + `awarenessLineBody`) with exactly three changes:
-the tag is `[ccs-align]`, the path root is `~/.claude-mem/ccs-align/<viewerId>/`,
+the tag is `[ccs-align]`, the path root is `~/.agent-mem/ccs-align/<viewerId>/`,
 and the file is `middle.jsonl`.
 
 Phase 1 adds an exclude-marks filter inside the atomic pipeline:
@@ -149,7 +149,7 @@ Each line of `middle.jsonl` is one record. The shape is **locked** for Phase 0 (
   "type": "decision",
   "title": "…",
   "created_at": "2026-09-09T00:00:00.000Z",
-  "project": "claude-mem",
+  "project": "agent-mem",
   "agent_id": null,
   "source": "worker",
   "line": "- 2026-09-09 [ccs-align] decision — «…»"
@@ -178,7 +178,7 @@ It **never throws** into the caller — a broken write path is logged and swallo
 
 ### Step 5 — Update the cursor
 
-Write `~/.claude-mem/ccs-align/<viewerId>/cursor.json` so the next hour does not re-pull the whole diary:
+Write `~/.agent-mem/ccs-align/<viewerId>/cursor.json` so the next hour does not re-pull the whole diary:
 
 ```json
 { "lastRunAt": "…", "lastObservationId": 12345, "healthPath": "/api/health", "workerPort": 37700 }
@@ -196,7 +196,7 @@ Roll status **up** to the Prioritizer. Only speak to Alex on red: worker down, a
 
 ### Exclude-marks file
 
-Each viewer has `~/.claude-mem/ccs-align/<viewerId>/exclude-marks.json`:
+Each viewer has `~/.agent-mem/ccs-align/<viewerId>/exclude-marks.json`:
 
 ```json
 {
@@ -246,8 +246,8 @@ The observation reappears in `middle.jsonl` on the next cycle because the diary 
 
 Each viewer's middle cache is independent:
 
-- `~/.claude-mem/ccs-align/viewer-a/middle.jsonl`
-- `~/.claude-mem/ccs-align/viewer-b/middle.jsonl`
+- `~/.agent-mem/ccs-align/viewer-a/middle.jsonl`
+- `~/.agent-mem/ccs-align/viewer-b/middle.jsonl`
 
 Observations landed for viewer A never appear in viewer B's compiled file. Exclude marks for viewer A do not affect viewer B. This implements the Secure Isolated Awareness property: inject a unique eval token into viewer A's cache → run viewer B → assert A's token never appears in B's compiled file.
 
@@ -319,18 +319,18 @@ On a box with no agent-data tree, the report records `MISS: house-box paths` and
 
 | Code | Pattern | Agency |
 |---|---|---|
-| `SHADOW_HOUSE` | Leaf file contains a line that also exists at house (or starts with `House rule`) | Dry-run remove-from-leaf; apply only if `CLAUDE_MEM_CCS_ALIGN_PATCH_SHADOWS=true` |
+| `SHADOW_HOUSE` | Leaf file contains a line that also exists at house (or starts with `House rule`) | Dry-run remove-from-leaf; apply only if `AGENT_MEM_CCS_ALIGN_PATCH_SHADOWS=true` |
 | `DENY_ALLOW` | Same bucket allow at one layer, deny at another | Report only |
 | `DRIFT` | House text changed; leaf still has old wording (partial prefix match) | Report only |
 | `CLOCK_HEADER` | Top-of-prompt clock / "current time is" in a profile | Report only (house rule: no clock in the prefix) |
 
 ### Rules report
 
-Output: `~/.claude-mem/ccs-align/<viewerId>/rules-report.md` — dated, append-only sections. Each run appends a new section with a timestamp, a table of conflicts, any MISS entries, and a patches-applied count. Status rolls **up** to Prioritizer (never peer spam).
+Output: `~/.agent-mem/ccs-align/<viewerId>/rules-report.md` — dated, append-only sections. Each run appends a new section with a timestamp, a table of conflicts, any MISS entries, and a patches-applied count. Status rolls **up** to Prioritizer (never peer spam).
 
 ### Limited patch (D8 default off)
 
-When `CLAUDE_MEM_CCS_ALIGN_PATCH_SHADOWS=true`:
+When `AGENT_MEM_CCS_ALIGN_PATCH_SHADOWS=true`:
 
 1. Only `SHADOW_HOUSE` conflicts are patched — never `DENY_ALLOW`, `DRIFT`, or `CLOCK_HEADER`.
 2. The would-be diff is written into the report **before** any patch is applied.
@@ -348,10 +348,10 @@ import {
 } from '../../src/services/integrations/CcsAlignRulesWalker.js';
 
 // Discover paths on the current box
-const paths = discoverLayerPaths({ project: 'claude-mem' });
+const paths = discoverLayerPaths({ project: 'agent-mem' });
 
 const config: RulesWalkerConfig = {
-  dataRoot: '~/.claude-mem',
+  dataRoot: '~/.agent-mem',
   viewerId: 'ccs-align',
   patchShadows: false,  // report-only by default
   housePaths: paths.housePaths,
@@ -428,7 +428,7 @@ rg -n "CCS_ALIGN_PATCH_SHADOWS" plugin/skills/ccs-align/SKILL.md
 Live-box checks (house, not CI — a cloud VM may have no live worker; record a MISS if so):
 
 - `curl -sS "http://127.0.0.1:$WORKER_PORT/api/health"` returns `status: ok`
-- After one cycle, `~/.claude-mem/ccs-align/ccs-align/middle.jsonl` exists
+- After one cycle, `~/.agent-mem/ccs-align/ccs-align/middle.jsonl` exists
 - A second cycle with the same observations does **not** grow the file (dedupe)
 - Mark observation N → next cycle drops N from `middle.jsonl`
 - SQLite / `GET /api/observation/N` still returns the row (diary is authoritative)

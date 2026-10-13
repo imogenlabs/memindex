@@ -27,12 +27,12 @@ describe('OpenRouter app identity', () => {
   });
 
   it('sends the title as the display name', () => {
-    expect(OPENROUTER_APP_TITLE).toBe('Claude-Mem');
+    expect(OPENROUTER_APP_TITLE).toBe('Agent Mem');
   });
 });
 
 describe('openRouterAttributionHeaders', () => {
-  it('falls back to the claude-mem app identity when unconfigured', () => {
+  it('falls back to the agent-mem app identity when unconfigured', () => {
     const h = openRouterAttributionHeaders(undefined, undefined);
     expect(h['HTTP-Referer']).toBe(OPENROUTER_APP_URL);
     expect(h['X-OpenRouter-Title']).toBe(OPENROUTER_APP_TITLE);

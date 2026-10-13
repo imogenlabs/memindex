@@ -6,10 +6,10 @@ import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManage
 import { loadContextConfig } from '../../src/services/context/ContextConfigLoader.js';
 import { ModeManager } from '../../src/services/domain/ModeManager.js';
 
-const TYPES_KEY = 'CLAUDE_MEM_CONTEXT_OBSERVATION_TYPES';
-const CONCEPTS_KEY = 'CLAUDE_MEM_CONTEXT_OBSERVATION_CONCEPTS';
+const TYPES_KEY = 'AGENT_MEM_CONTEXT_OBSERVATION_TYPES';
+const CONCEPTS_KEY = 'AGENT_MEM_CONTEXT_OBSERVATION_CONCEPTS';
 
-describe('CLAUDE_MEM_CONTEXT_OBSERVATION_TYPES / _CONCEPTS reach the injection query', () => {
+describe('AGENT_MEM_CONTEXT_OBSERVATION_TYPES / _CONCEPTS reach the injection query', () => {
   let modeTypes: string[];
   let modeConcepts: string[];
 
@@ -29,7 +29,7 @@ describe('CLAUDE_MEM_CONTEXT_OBSERVATION_TYPES / _CONCEPTS reach the injection q
   // before any consumer could read it.
   describe('SettingsDefaultsManager.loadFromFile', () => {
     it('preserves the observation filter keys written to settings.json', () => {
-      const dir = mkdtempSync(join(tmpdir(), 'claude-mem-settings-'));
+      const dir = mkdtempSync(join(tmpdir(), 'agent-mem-settings-'));
       const settingsPath = join(dir, 'settings.json');
       writeFileSync(
         settingsPath,
@@ -79,7 +79,7 @@ describe('CLAUDE_MEM_CONTEXT_OBSERVATION_TYPES / _CONCEPTS reach the injection q
       expect([...config.observationConcepts].sort()).toEqual([...modeConcepts].sort());
     });
 
-    // A CLAUDE_MEM_MODE switch leaves the previous mode's ids in settings;
+    // A AGENT_MEM_MODE switch leaves the previous mode's ids in settings;
     // matching none of them used to inject "0 obs" over a full database.
     it('falls back to the active mode lists when every configured id belongs to another mode', () => {
       process.env[TYPES_KEY] = 'case-holding,issue-pattern';

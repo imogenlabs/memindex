@@ -13,9 +13,9 @@ const PLUGIN_SKILLS_DIR = join(PROJECT_ROOT, 'plugin/skills');
 
 const MEM_SEARCH_COPIES = [
   'plugin/skills/mem-search/SKILL.md',
-  'claude-mem-cursor/skills/mem-search/SKILL.md',
+  'agent-mem-cursor/skills/mem-search/SKILL.md',
   'cowork/skills/mem-search/SKILL.md',
-  'claude-mem-grok-bot/skills/mem-search/SKILL.md',
+  'agent-mem-grok-bot/skills/mem-search/SKILL.md',
 ];
 
 function pluginSkillIdsOnDisk(): string[] {
@@ -41,7 +41,7 @@ describe('FIRST_PARTY_SKILL_IDS pinned to plugin/skills/', () => {
       skill_id: 'mem-search',
       skill_source: 'first_party',
     });
-    expect(classifySkillId('claude-mem:mem-search')).toEqual({
+    expect(classifySkillId('agent-mem:mem-search')).toEqual({
       skill_id: 'mem-search',
       skill_source: 'first_party',
     });
@@ -71,15 +71,15 @@ describe('classifySkillId', () => {
     });
   });
 
-  it('strips a claude-mem: prefix', () => {
-    expect(classifySkillId('claude-mem:make-plan')).toEqual({
+  it('strips a agent-mem: prefix', () => {
+    expect(classifySkillId('agent-mem:make-plan')).toEqual({
       skill_id: 'make-plan',
       skill_source: 'first_party',
     });
   });
 
-  it('lowercases and accepts CLAUDE-MEM:DO', () => {
-    expect(classifySkillId('CLAUDE-MEM:DO')).toEqual({
+  it('lowercases and accepts AGENT-MEM:DO', () => {
+    expect(classifySkillId('AGENT-MEM:DO')).toEqual({
       skill_id: 'do',
       skill_source: 'first_party',
     });
@@ -128,7 +128,7 @@ describe('firstPartySkillFromSlashPrompt', () => {
   it('returns the first-party id for a leading /skill token', () => {
     expect(firstPartySkillFromSlashPrompt('/mem-search how did we do auth?')).toBe('mem-search');
     expect(firstPartySkillFromSlashPrompt('/make-plan')).toBe('make-plan');
-    expect(firstPartySkillFromSlashPrompt('  /claude-mem:do\nnext line')).toBe('do');
+    expect(firstPartySkillFromSlashPrompt('  /agent-mem:do\nnext line')).toBe('do');
   });
 
   it('emits nothing (null) for unknown /foo and non-slash prompts', () => {

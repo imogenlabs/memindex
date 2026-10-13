@@ -37,9 +37,9 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'private_key_pem', regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/g },
   { name: 'stripe_key',      regex: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24,}\b/g },
   { name: 'google_api_key',  regex: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  // claude-mem's own credentials: server API keys (`cmem_` + 43 base64url
+  // agent-mem's own credentials: server API keys (`cmem_` + 43 base64url
   // chars, server-bootstrap.ts createRawApiKey) and cmem.ai Pro memory keys.
-  { name: 'claude_mem_key',  regex: /\bcmem_[A-Za-z0-9_-]{32,}|\bcm_pro_[A-Za-z0-9_-]{8,}/g },
+  { name: 'agent_mem_key',  regex: /\bcmem_[A-Za-z0-9_-]{32,}|\bcm_pro_[A-Za-z0-9_-]{8,}/g },
 ];
 
 // Measured in UTF-16 code units (string.length). Bounds the regex work per
@@ -111,10 +111,10 @@ export function hasRedactionMarker(text: string): boolean {
 }
 
 interface RedactionSettings {
-  CLAUDE_MEM_REDACT_ENABLED: string;
-  CLAUDE_MEM_REDACT_DISABLED_BUILTINS: string;
-  CLAUDE_MEM_REDACT_CUSTOM_PATTERNS: string;
-  CLAUDE_MEM_REDACT_LOG_MATCHES: string;
+  AGENT_MEM_REDACT_ENABLED: string;
+  AGENT_MEM_REDACT_DISABLED_BUILTINS: string;
+  AGENT_MEM_REDACT_CUSTOM_PATTERNS: string;
+  AGENT_MEM_REDACT_LOG_MATCHES: string;
   [key: string]: string;
 }
 
@@ -123,12 +123,12 @@ function safeParseCustomPatterns(raw: string): { name: string; regex: string }[]
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) {
-      logger.warn('REDACT', 'CLAUDE_MEM_REDACT_CUSTOM_PATTERNS is not a JSON array, ignoring');
+      logger.warn('REDACT', 'AGENT_MEM_REDACT_CUSTOM_PATTERNS is not a JSON array, ignoring');
       return [];
     }
     return parsed.filter((p) => p && typeof p.name === 'string' && typeof p.regex === 'string');
   } catch (error) {
-    logger.warn('REDACT', 'failed to parse CLAUDE_MEM_REDACT_CUSTOM_PATTERNS as JSON',
+    logger.warn('REDACT', 'failed to parse AGENT_MEM_REDACT_CUSTOM_PATTERNS as JSON',
       undefined, error instanceof Error ? error : new Error(String(error)));
     return [];
   }
@@ -140,13 +140,13 @@ export function loadRedactionConfig(settings: Partial<RedactionSettings>): Redac
   // drop a key) cannot crash the worker. `enabled` defaults to false, which
   // is also the documented user-facing default.
   return {
-    enabled: settings.CLAUDE_MEM_REDACT_ENABLED === 'true',
-    disabledBuiltinPatterns: (settings.CLAUDE_MEM_REDACT_DISABLED_BUILTINS ?? '')
+    enabled: settings.AGENT_MEM_REDACT_ENABLED === 'true',
+    disabledBuiltinPatterns: (settings.AGENT_MEM_REDACT_DISABLED_BUILTINS ?? '')
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),
-    customPatterns: safeParseCustomPatterns(settings.CLAUDE_MEM_REDACT_CUSTOM_PATTERNS ?? '[]'),
-    logMatches: settings.CLAUDE_MEM_REDACT_LOG_MATCHES === 'true',
+    customPatterns: safeParseCustomPatterns(settings.AGENT_MEM_REDACT_CUSTOM_PATTERNS ?? '[]'),
+    logMatches: settings.AGENT_MEM_REDACT_LOG_MATCHES === 'true',
   };
 }
 
@@ -163,7 +163,7 @@ let warnedUnreadableSettings = false;
 
 const BUILTINS_ONLY: RedactionConfig = { enabled: true, disabledBuiltinPatterns: [], customPatterns: [], logMatches: false };
 // How a settings.json that no longer parses can still show it asked for redaction.
-const REDACTION_REQUESTED_IN_RAW = /"CLAUDE_MEM_REDACT_ENABLED"\s*:\s*"true"/;
+const REDACTION_REQUESTED_IN_RAW = /"AGENT_MEM_REDACT_ENABLED"\s*:\s*"true"/;
 
 function readSettingsText(settingsPath: string): string | null {
   if (!existsSync(settingsPath)) return null;
@@ -193,11 +193,11 @@ function isUnreadableSettings(text: string | null): text is string {
  * defaults, and the default is redaction off. When the user had asked for
  * redaction (the last configuration that loaded, or the broken file's own
  * text), keep redacting instead: with that last configuration, or the
- * built-in patterns. An explicit CLAUDE_MEM_REDACT_ENABLED=false in the
+ * built-in patterns. An explicit AGENT_MEM_REDACT_ENABLED=false in the
  * environment still wins.
  */
 function configForUnreadableSettings(settingsPath: string, text: string, loaded: RedactionConfig): RedactionConfig {
-  if (process.env.CLAUDE_MEM_REDACT_ENABLED === 'false') return loaded;
+  if (process.env.AGENT_MEM_REDACT_ENABLED === 'false') return loaded;
   const requested = lastLoadedConfig?.enabled === true || REDACTION_REQUESTED_IN_RAW.test(text);
   if (!requested) return loaded;
   if (!warnedUnreadableSettings) {

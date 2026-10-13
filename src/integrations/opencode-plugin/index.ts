@@ -22,7 +22,7 @@
  */
 
 import { createV1Hooks, type OpenCodePluginContextV1 } from "./v1.js";
-import { CLAUDE_MEM_PLUGIN_ID, setupV2, type OpenCodePluginContextV2 } from "./v2.js";
+import { AGENT_MEM_PLUGIN_ID, setupV2, type OpenCodePluginContextV2 } from "./v2.js";
 
 /** V1 entry point: OpenCode 1.3.4+ calls this and uses the hooks it returns. */
 async function server(ctx: OpenCodePluginContextV1) {
@@ -34,4 +34,4 @@ async function setup(ctx: OpenCodePluginContextV2) {
   return setupV2(ctx);
 }
 
-export default { id: CLAUDE_MEM_PLUGIN_ID, server, setup };
+export default { id: AGENT_MEM_PLUGIN_ID, server, setup };

@@ -30,13 +30,13 @@ const outageNoticeRequests: Array<string | undefined> = [];
 
 mock.module('../../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => ({
-    CLAUDE_MEM_CONTEXT_SHOW_TERMINAL_OUTPUT: String(showTerminalOutput),
-    CLAUDE_MEM_SESSION_START_INCLUDE_ALL_SOURCES: String(includeAllSources),
-    CLAUDE_MEM_PROVIDER: provider,
-    CLAUDE_MEM_QUOTA_FALLBACK_PROVIDER: quotaFallbackProvider,
-    CLAUDE_MEM_PRO_FALLBACK_AT: proFallbackAt,
-    CLAUDE_MEM_OPENROUTER_BASE_URL: openRouterBaseUrl,
-    CLAUDE_MEM_MEMORY_INSTRUCTIONS_ENABLED: memoryInstructions,
+    AGENT_MEM_CONTEXT_SHOW_TERMINAL_OUTPUT: String(showTerminalOutput),
+    AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES: String(includeAllSources),
+    AGENT_MEM_PROVIDER: provider,
+    AGENT_MEM_QUOTA_FALLBACK_PROVIDER: quotaFallbackProvider,
+    AGENT_MEM_PRO_FALLBACK_AT: proFallbackAt,
+    AGENT_MEM_OPENROUTER_BASE_URL: openRouterBaseUrl,
+    AGENT_MEM_MEMORY_INSTRUCTIONS_ENABLED: memoryInstructions,
   }),
 }));
 
@@ -60,7 +60,7 @@ mock.module('../../../src/shared/worker-utils.js', () => ({
   isWorkerFallback: () => workerUnreachable,
   consumeWorkerOutageNotice: async (sessionId: string | undefined) => {
     outageNoticeRequests.push(sessionId);
-    return 'claude-mem worker unreachable for 3 consecutive hooks';
+    return 'agent-mem worker unreachable for 3 consecutive hooks';
   },
 }));
 
@@ -309,7 +309,7 @@ describe('contextHandler SessionStart path', () => {
       });
 
       expect(result.hookSpecificOutput?.additionalContext).toBe('');
-      expect(result.systemMessage).toBe('claude-mem worker unreachable for 3 consecutive hooks');
+      expect(result.systemMessage).toBe('agent-mem worker unreachable for 3 consecutive hooks');
       expect(outageNoticeRequests).toEqual(['session-outage']);
     } finally {
       workerUnreachable = false;

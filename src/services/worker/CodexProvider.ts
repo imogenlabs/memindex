@@ -92,7 +92,7 @@ const CODEX_SERVER_FAULT = /RPC error -(?:32603|32700)\b/;
 const MAX_TRACKED_FAULT_SESSIONS = 256;
 
 const CODEX_REQUEST_REMEDY =
-  'Check CLAUDE_MEM_CODEX_MODEL and CLAUDE_MEM_CODEX_REASONING_EFFORT in ~/.claude-mem/settings.json '
+  'Check AGENT_MEM_CODEX_MODEL and AGENT_MEM_CODEX_REASONING_EFFORT in ~/.agent-mem/settings.json '
   + "(leave them empty for Codex's defaults) and update the Codex CLI.";
 
 const CODEX_ISOLATION_REMEDY =
@@ -207,7 +207,7 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
   /** Per session: app-server faults since its last served request (see query). */
   private readonly serverFaultsBySession = new Map<number, number>();
   private readonly appServer = new CodexAppServerPool(boundedInteger(
-    SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).CLAUDE_MEM_CODEX_MAX_CONCURRENT_AGENTS, 2, 8,
+    SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).AGENT_MEM_CODEX_MAX_CONCURRENT_AGENTS, 2, 8,
   ));
 
   async close(): Promise<void> {
@@ -216,16 +216,16 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
 
   protected getConfig(): CodexConfig {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    const codexPath = settings.CLAUDE_MEM_CODEX_PATH.trim() || 'codex';
+    const codexPath = settings.AGENT_MEM_CODEX_PATH.trim() || 'codex';
     if (process.platform === 'win32' && /[\0\r\n&|<>()^%!\"]/.test(codexPath)) {
-      throw new Error('CLAUDE_MEM_CODEX_PATH contains unsafe shell characters');
+      throw new Error('AGENT_MEM_CODEX_PATH contains unsafe shell characters');
     }
     return {
       // The shared lifecycle expects a credential marker; auth stays in Codex CLI.
       apiKey: 'codex-subscription',
-      model: settings.CLAUDE_MEM_CODEX_MODEL.trim(),
+      model: settings.AGENT_MEM_CODEX_MODEL.trim(),
       codexPath,
-      reasoningEffort: settings.CLAUDE_MEM_CODEX_REASONING_EFFORT.trim() || null,
+      reasoningEffort: settings.AGENT_MEM_CODEX_REASONING_EFFORT.trim() || null,
     };
   }
 
@@ -246,8 +246,8 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
    */
   protected override observationTurnPrompt(session: ActiveSession, first: PendingMessageWithId, prompt: ObservationPromptParts): string {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    const count = boundedInteger(settings.CLAUDE_MEM_CODEX_OBSERVATION_BATCH_SIZE, 8, 32);
-    const configuredChars = boundedInteger(settings.CLAUDE_MEM_CODEX_OBSERVATION_BATCH_MAX_CHARS, 32_000, 128_000);
+    const count = boundedInteger(settings.AGENT_MEM_CODEX_OBSERVATION_BATCH_SIZE, 8, 32);
+    const configuredChars = boundedInteger(settings.AGENT_MEM_CODEX_OBSERVATION_BATCH_MAX_CHARS, 32_000, 128_000);
     const maxChars = configuredChars >= 4_000 ? configuredChars : 32_000;
     let combined = boundObservationPrompt(prompt, maxChars, observationMetadata(first));
     for (let size = 1; size < count; size++) {
@@ -291,7 +291,7 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
   /**
    * One request on the persistent app-server. `signal` (a field condensation
    * racing its own deadline) is honoured alongside the session's, and the
-   * per-attempt deadline is the observer's CLAUDE_MEM_LLM_TIMEOUT_MS unless
+   * per-attempt deadline is the observer's AGENT_MEM_LLM_TIMEOUT_MS unless
    * the caller passes its own (the field pass does).
    */
   protected async query(
@@ -306,7 +306,7 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
       : signal ?? config.signal;
     const timeoutMs = perAttemptTimeoutMs ?? resolveLlmTimeoutMs();
     const prompt = [
-      'You are the claude-mem memory compression worker. Use only the supplied conversation; do not call tools.',
+      'You are the agent-mem memory compression worker. Use only the supplied conversation; do not call tools.',
       'Follow the latest user request: XML for observations/summaries, plain text for payload compression.',
       ...history.map(message => `${message.role.toUpperCase()}:\n${message.content}`),
     ].join('\n\n');
@@ -405,5 +405,5 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
 }
 
 export function isCodexSelected(): boolean {
-  return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).CLAUDE_MEM_PROVIDER === 'codex';
+  return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).AGENT_MEM_PROVIDER === 'codex';
 }

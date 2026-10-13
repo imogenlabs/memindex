@@ -5,16 +5,16 @@ const SESSION_INIT_REQUEST_TIMEOUT_MS = 12000;
 describe('sessionInitHandler request timeout', () => {
   it('passes the dedicated session-init timeout to the worker request (#3434)', () => {
     const env = { ...process.env };
-    delete env.CLAUDE_MEM_INTERNAL;
+    delete env.AGENT_MEM_INTERNAL;
     const script = `
       const workerCallLog = [];
       const { sessionInitHandler, setSessionInitDependenciesForTesting } = await import('./src/cli/handlers/session-init.ts');
       setSessionInitDependenciesForTesting({
         loadFromFileOnce: () => ({
-          CLAUDE_MEM_EXCLUDED_PROJECTS: '',
-          CLAUDE_MEM_RUNTIME: 'worker',
-          CLAUDE_MEM_SEMANTIC_INJECT: 'false',
-          CLAUDE_MEM_SEMANTIC_INJECT_LIMIT: '5',
+          AGENT_MEM_EXCLUDED_PROJECTS: '',
+          AGENT_MEM_RUNTIME: 'worker',
+          AGENT_MEM_SEMANTIC_INJECT: 'false',
+          AGENT_MEM_SEMANTIC_INJECT_LIMIT: '5',
         }),
         resolveRuntimeContext: () => ({ runtime: 'worker' }),
         shouldTrackProject: () => true,
@@ -53,16 +53,16 @@ describe('sessionInitHandler request timeout', () => {
 
   it('passes the dedicated session-init timeout to the server runtime request (#3434)', () => {
     const env = { ...process.env };
-    delete env.CLAUDE_MEM_INTERNAL;
+    delete env.AGENT_MEM_INTERNAL;
     const script = `
       const serverCalls = [];
       const { sessionInitHandler, setSessionInitDependenciesForTesting } = await import('./src/cli/handlers/session-init.ts');
       setSessionInitDependenciesForTesting({
         loadFromFileOnce: () => ({
-          CLAUDE_MEM_EXCLUDED_PROJECTS: '',
-          CLAUDE_MEM_RUNTIME: 'server',
-          CLAUDE_MEM_SEMANTIC_INJECT: 'false',
-          CLAUDE_MEM_SEMANTIC_INJECT_LIMIT: '5',
+          AGENT_MEM_EXCLUDED_PROJECTS: '',
+          AGENT_MEM_RUNTIME: 'server',
+          AGENT_MEM_SEMANTIC_INJECT: 'false',
+          AGENT_MEM_SEMANTIC_INJECT_LIMIT: '5',
         }),
         resolveRuntimeContext: () => ({
           runtime: 'server',
@@ -110,7 +110,7 @@ describe('sessionInitHandler request timeout', () => {
 
   it('keeps Codex bounded startup but caps its request at the prompt budget (#3434)', () => {
     const env = { ...process.env };
-    delete env.CLAUDE_MEM_INTERNAL;
+    delete env.AGENT_MEM_INTERNAL;
     const script = `
       const workerCalls = [];
       let budgetMs = 500;
@@ -118,10 +118,10 @@ describe('sessionInitHandler request timeout', () => {
       const { sessionInitHandler, setSessionInitDependenciesForTesting } = await import('./src/cli/handlers/session-init.ts');
       setSessionInitDependenciesForTesting({
         loadFromFileOnce: () => ({
-          CLAUDE_MEM_EXCLUDED_PROJECTS: '',
-          CLAUDE_MEM_RUNTIME: 'worker',
-          CLAUDE_MEM_SEMANTIC_INJECT: 'false',
-          CLAUDE_MEM_SEMANTIC_INJECT_LIMIT: '5',
+          AGENT_MEM_EXCLUDED_PROJECTS: '',
+          AGENT_MEM_RUNTIME: 'worker',
+          AGENT_MEM_SEMANTIC_INJECT: 'false',
+          AGENT_MEM_SEMANTIC_INJECT_LIMIT: '5',
         }),
         resolveRuntimeContext: () => ({ runtime: 'worker' }),
         shouldTrackProject: () => true,
@@ -176,7 +176,7 @@ describe('sessionInitHandler request timeout', () => {
 
   it('does not reset the full timeout budget after server fallback (#3434)', () => {
     const env = { ...process.env };
-    delete env.CLAUDE_MEM_INTERNAL;
+    delete env.AGENT_MEM_INTERNAL;
     const fallbackTimeoutMs = 8000;
     const script = `
       const workerCalls = [];
@@ -185,10 +185,10 @@ describe('sessionInitHandler request timeout', () => {
       const { ServerClientError } = await import('./src/services/hooks/server-client.ts');
       setSessionInitDependenciesForTesting({
         loadFromFileOnce: () => ({
-          CLAUDE_MEM_EXCLUDED_PROJECTS: '',
-          CLAUDE_MEM_RUNTIME: 'server',
-          CLAUDE_MEM_SEMANTIC_INJECT: 'false',
-          CLAUDE_MEM_SEMANTIC_INJECT_LIMIT: '5',
+          AGENT_MEM_EXCLUDED_PROJECTS: '',
+          AGENT_MEM_RUNTIME: 'server',
+          AGENT_MEM_SEMANTIC_INJECT: 'false',
+          AGENT_MEM_SEMANTIC_INJECT_LIMIT: '5',
         }),
         resolveRuntimeContext: () => ({
           runtime: 'server',

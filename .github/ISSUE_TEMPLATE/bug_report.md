@@ -19,14 +19,14 @@ assignees: ''
 
 ```bash
 # Navigate to the plugin directory
-cd ~/.claude/plugins/marketplaces/thedotmack
+cd ~/.claude/plugins/marketplaces/agent-mem
 
 # Run the bug report tool
 npm run bug-report
 ```
 
 **Plugin Paths:**
-- **macOS/Linux**: `~/.claude/plugins/marketplaces/thedotmack`
+- **macOS/Linux**: `~/.claude/plugins/marketplaces/agent-mem`
 - **Windows**: `%USERPROFILE%\.claude\plugins\marketplaces\thedotmack`
 
 **Features:**
@@ -54,15 +54,15 @@ A clear description of what the bug is.
 What you expected to happen.
 
 ### Environment
-- **Claude-mem version**:
+- **Agent Mem version**:
 - **Claude Code version**:
 - **OS**:
 - **Platform**:
 
 ### Logs
 Worker logs are located at:
-- **Path**: `~/.claude-mem/logs/claude-mem-YYYY-MM-DD.log`
-- **Example**: `~/.claude-mem/logs/claude-mem-2025-12-14.log`
+- **Path**: `~/.agent-mem/logs/agent-mem-YYYY-MM-DD.log`
+- **Example**: `~/.agent-mem/logs/agent-mem-2025-12-14.log`
 
 Please paste relevant log entries (last 50 lines or error messages):
 

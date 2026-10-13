@@ -3,7 +3,7 @@ transcript files and window as the Phase 1 collector, building ordered turns per
 every user turn human | bot | unknown (prerequisite R2, plan 0.5), finding frustration episodes,
 and pricing wasted turns with the Phase 1 rate() table in integer micro-dollars.
 
-Sources: box Claude Code transcripts (agent turns plus tagged user turns) and claude-mem
+Sources: box Claude Code transcripts (agent turns plus tagged user turns) and agent-mem
 `user_prompts` rows (local and replica, tagged). Grok Bot chats stay "unavailable" (R1).
 Field names were verified on box transcripts 2026-09-25 (plan 2B.7): assistant lines carry
 `message.content[] {type: text|tool_use {id, name, input}}`, user lines carry
@@ -32,12 +32,12 @@ INPUT_KEEP = 1500
 HEADLESS = ("sdk-cli", "sdk-ts")
 
 # Frustration Arc markers (MI:7) plus the agent markers in plan 2B.1 and the relay/automation
-# prefixes seen in claude-mem user_prompts on this box (2026-09-26 probe).
+# prefixes seen in agent-mem user_prompts on this box (2026-09-26 probe).
 BOT_MARKERS = re.compile(
     r"^\s*(STEER from Alex|HOUSE LOCK|\[SAND_HIDDEN_PROMPT\]|<system-reminder>|<timestamp>|<cross-session-message|<command-|<local-command|"
     r"\[Request interrupted|MAKE-PLAN\b|make-plan ONLY|# make-plan|Branch: [\w/.-]+ \(this worktree|"
     r"\[Cross-session idle notice\]|\[Group chat:|\[Artifact comment|Agent sweep|AJ email check|Quiet overnight|"
-    r"You name new code workspaces|You are\b|/do\b|/make-plan\b|/loop\b|/claude-mem:|/ccs-|/[a-z][\w-]*:[a-z][\w-]*\b|"
+    r"You name new code workspaces|You are\b|/do\b|/make-plan\b|/loop\b|/agent-mem:|/ccs-|/[a-z][\w-]*:[a-z][\w-]*\b|"
     r"(STEER|RESET|CORRECTION) from Alex|Resuming after|\[SYSTEM NOTIFICATION|<task-notification>|<pasted_content)"
     r"|^.{0,200}\bAlex (asked|said|wants|greened|approved)\b"            # third-person relays of Alex are agent-written
     r"|^(?=.{400,})[^\n]{0,300}\bYou are (a|an|the|in|one|running|working)\b", re.I | re.S)   # long briefs that address the agent
@@ -189,7 +189,7 @@ def tag_user_turns(S):
 
 
 def tag_prompt_row(text):
-    """A claude-mem user_prompts row is human only when it passes the marker filter."""
+    """A agent-mem user_prompts row is human only when it passes the marker filter."""
     return "bot" if BOT_MARKERS.search(text or "") else "human"
 
 
@@ -211,7 +211,7 @@ def turn_cost(turns):
     return sum(T["x1e6"] or 0 for T in turns)
 
 
-# ---- human messages: transcripts first, claude-mem user_prompts only for sessions without a box transcript ----
+# ---- human messages: transcripts first, agent-mem user_prompts only for sessions without a box transcript ----
 def load_prompt_rows(db, scope):
     cols = "content_session_id, prompt_text, created_at_epoch, coalesce(origin_device_id,'local')"
     if scope.kind == "session":

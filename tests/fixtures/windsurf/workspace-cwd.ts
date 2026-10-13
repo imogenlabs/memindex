@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { mock } from 'bun:test';
 
 // Replace only the installer home lookup. Every written file belongs to this child.
-const dataDir = process.env.CLAUDE_MEM_DATA_DIR!;
+const dataDir = process.env.AGENT_MEM_DATA_DIR!;
 const ownedHome = join(dataDir, 'home');
 let workspace = join(dataDir, 'workspace');
 const pluginRoot = join(dataDir, 'plugin');
@@ -19,9 +19,9 @@ mock.module('os', () => ({ ...os, homedir: () => ownedHome }));
 symlinkSync(process.execPath, join(ownedHome, '.bun', 'bin', 'bun'));
 process.env.CLAUDE_PLUGIN_ROOT = pluginRoot;
 const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('owned context') });
-process.env.CLAUDE_MEM_WORKER_HOST = '127.0.0.1';
-process.env.CLAUDE_MEM_WORKER_PORT = String(server.port);
-writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ CLAUDE_MEM_OBSERVE_BARE_PROMPTS: 'false' }));
+process.env.AGENT_MEM_WORKER_HOST = '127.0.0.1';
+process.env.AGENT_MEM_WORKER_PORT = String(server.port);
+writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ AGENT_MEM_OBSERVE_BARE_PROMPTS: 'false' }));
 // The installed absolute command loads the actual adapter and spooling handler.
 writeFileSync(join(pluginRoot, 'scripts', 'worker-service.cjs'), `
 (async () => {

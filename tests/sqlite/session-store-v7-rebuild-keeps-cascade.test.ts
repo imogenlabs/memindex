@@ -209,8 +209,8 @@ describe('session_summaries ON UPDATE CASCADE survives v7 rebuild (#3849)', () =
   });
 
   function makeTempDbPath(): string {
-    tempDir = mkdtempSync(path.join(tmpdir(), 'claude-mem-v7-cascade-'));
-    return path.join(tempDir, 'claude-mem.db');
+    tempDir = mkdtempSync(path.join(tmpdir(), 'agent-mem-v7-cascade-'));
+    return path.join(tempDir, 'agent-mem.db');
   }
 
   it('v7 rebuild after v21 is already stamped still leaves ON UPDATE CASCADE', () => {

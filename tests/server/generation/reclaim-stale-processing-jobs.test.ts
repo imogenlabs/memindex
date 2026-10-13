@@ -16,14 +16,14 @@ import { quoteIdentifier } from '../../sdk/pg-isolation.js';
 // A worker that dies mid-job leaves its outbox row in `processing`. These
 // tests hold that state open (a backdated lock) and check the sweep returns
 // the row to the queue, or fails it once its attempts are spent. Postgres-
-// gated; skipped without CLAUDE_MEM_TEST_POSTGRES_URL.
+// gated; skipped without AGENT_MEM_TEST_POSTGRES_URL.
 
-const testDatabaseUrl = process.env.CLAUDE_MEM_TEST_POSTGRES_URL;
+const testDatabaseUrl = process.env.AGENT_MEM_TEST_POSTGRES_URL;
 const STALE_AFTER_MS = 15 * 60 * 1000;
 
 describe('reclaimStaleProcessingJobs', () => {
   if (!testDatabaseUrl) {
-    it.skip('requires CLAUDE_MEM_TEST_POSTGRES_URL', () => {});
+    it.skip('requires AGENT_MEM_TEST_POSTGRES_URL', () => {});
     return;
   }
 

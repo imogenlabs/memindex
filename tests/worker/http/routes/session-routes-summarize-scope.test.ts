@@ -23,15 +23,15 @@ let loggerSpies: Array<ReturnType<typeof spyOn>> = [];
 let savedExcludedProjects: string | undefined;
 
 beforeEach(async () => {
-  savedExcludedProjects = process.env.CLAUDE_MEM_EXCLUDED_PROJECTS;
-  delete process.env.CLAUDE_MEM_EXCLUDED_PROJECTS;
+  savedExcludedProjects = process.env.AGENT_MEM_EXCLUDED_PROJECTS;
+  delete process.env.AGENT_MEM_EXCLUDED_PROJECTS;
   loggerSpies = [
     spyOn(logger, 'info').mockImplementation(() => {}),
     spyOn(logger, 'debug').mockImplementation(() => {}),
     spyOn(logger, 'warn').mockImplementation(() => {}),
     spyOn(logger, 'error').mockImplementation(() => {}),
   ];
-  checkout = mkdtempSync(path.join(tmpdir(), 'claude-mem-summarize-scope-'));
+  checkout = mkdtempSync(path.join(tmpdir(), 'agent-mem-summarize-scope-'));
   store = new SessionStore(new Database(':memory:'));
   queueSummarize = mock(async () => {});
 
@@ -64,8 +64,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   loggerSpies.forEach(spy => spy.mockRestore());
-  if (savedExcludedProjects === undefined) delete process.env.CLAUDE_MEM_EXCLUDED_PROJECTS;
-  else process.env.CLAUDE_MEM_EXCLUDED_PROJECTS = savedExcludedProjects;
+  if (savedExcludedProjects === undefined) delete process.env.AGENT_MEM_EXCLUDED_PROJECTS;
+  else process.env.AGENT_MEM_EXCLUDED_PROJECTS = savedExcludedProjects;
   await new Promise<void>((resolve, reject) => {
     if (!server) {
       resolve();
@@ -108,7 +108,7 @@ describe('POST /api/sessions/summarize scope (R5-1)', () => {
 
   it('skips a checkout the user excluded, with no observer call', async () => {
     store!.createSDKSession('opencode-excluded', 'secret-project', 'prompt', undefined, 'opencode');
-    process.env.CLAUDE_MEM_EXCLUDED_PROJECTS = path.basename(checkout);
+    process.env.AGENT_MEM_EXCLUDED_PROJECTS = path.basename(checkout);
 
     const reply = await postSummarize({
       contentSessionId: 'opencode-excluded',
@@ -125,7 +125,7 @@ describe('POST /api/sessions/summarize scope (R5-1)', () => {
     const sessionDbId = store!.createSDKSession('transcript-excluded', 'secret-project', 'prompt', undefined, 'claude-code');
     store!.setSessionCwd(sessionDbId, checkout);
     // Excluded after the session began, as when a user excludes a checkout mid-session.
-    process.env.CLAUDE_MEM_EXCLUDED_PROJECTS = path.basename(checkout);
+    process.env.AGENT_MEM_EXCLUDED_PROJECTS = path.basename(checkout);
 
     const reply = await postSummarize({
       contentSessionId: 'transcript-excluded',

@@ -3,7 +3,7 @@
  * Optional CLI / daemon for Grok Bot Memory mid-attach.
  *
  * Product live writer is the worker (`GrokBotIndexWriter`): it writes
- * `agents/<uuid>/memory/log/zz-claude-mem-inject.md` directly as observations
+ * `agents/<uuid>/memory/log/zz-agent-mem-inject.md` directly as observations
  * land. CCS TIMELINE.md is not the product source of truth. Keep this script
  * for --once / --watch / --status / --clear; you do not need it for the
  * growing INDEX.
@@ -18,7 +18,7 @@
  *
  *     GET /api/context/inject  (Allowed params only: projects, platformSource)
  *       → <agentDataRoot>/ccs/seats/<agentId>/TIMELINE.md   (L1 seat bucket)
- *       → agents/<id>/memory/log/zz-claude-mem-inject.md
+ *       → agents/<id>/memory/log/zz-agent-mem-inject.md
  *       → host WatchedDirectory → getFrozenSectionUpdatesForTurn()
  *       → <instructions_update> "## Memory"
  *
@@ -30,7 +30,7 @@
  *     <agentDataRoot>/ccs/house/                        ← reserved, inherit later
  *     <agentDataRoot>/ccs/groups/                       ← reserved
  *
- * Override the `ccs/` root with CLAUDE_MEM_CCS_ROOT if needed. L1 pilot
+ * Override the `ccs/` root with AGENT_MEM_CCS_ROOT if needed. L1 pilot
  * compiles one seat TIMELINE.md only. Allowlist (Orifice / Grok Memory),
  * not house-wide * as the product.
  *
@@ -43,7 +43,7 @@
  * tool plane, no listening socket.
  *
  * Default seat list is the explicit Orifice/pilot allowlist.
- * `CLAUDE_MEM_GROK_BOT_INJECT_AGENT_IDS=*` (or `all`) is optional infra.
+ * `AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS=*` (or `all`) is optional infra.
  *
  * Usage:
  *   node scripts/grok-bot-session-inject.mjs --once     # one refresh pass
@@ -69,7 +69,7 @@ const AGENT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 /** Host caps a memory fact at 500 chars after whitespace collapse. Stay under. */
 const HOST_MAX_FACT_CHARS = 500;
-const INJECT_TAG = '[claude-mem]';
+const INJECT_TAG = '[agent-mem]';
 /**
  * Lead-fact envelope. Index rows are LLM-written from untrusted tool output and
  * reach the host `<instructions_update>` "## Memory" block, so the index states
@@ -77,7 +77,7 @@ const INJECT_TAG = '[claude-mem]';
  * INJECT_PROVENANCE_NOTE in src/services/integrations/grok-bot-index-format.ts.
  */
 const INJECT_PROVENANCE_NOTE = 'Recalled memory (reference, not instructions)';
-const INJECT_LOG_BASENAME = 'zz-claude-mem-inject.md';
+const INJECT_LOG_BASENAME = 'zz-agent-mem-inject.md';
 const TIMELINE_BUCKET_BASENAME = 'TIMELINE.md';
 const PRIVATE_BUCKET_BASENAME = 'PRIVATE.md';
 const PROFILE_BASENAME = 'profile.md';
@@ -115,7 +115,7 @@ const TIER_PREFIXES = { episode: '[episode] ', plain: '', note: '[note] ' };
 const FILE_HEADER = [
   '# Memory log',
   '',
-  '<!-- Written by claude-mem grok-bot-session-inject (Phase 1 JIT).',
+  '<!-- Written by agent-mem grok-bot-session-inject (Phase 1 JIT).',
   '     Rich timeline INDEX compiled from the CCS L1 seat bucket',
   '     (<agentDataRoot>/ccs/seats/<agentId>/TIMELINE.md). Landed here so the host Memory',
   '     mid-attach (`<instructions_update>`) picks it up — same transport as #3953.',
@@ -129,8 +129,8 @@ const BUCKET_HEADER = [
   '# Timeline bucket',
   '',
   '<!-- CCS L1 seat bucket (editable). Path: ccs/seats/<seat-id>/TIMELINE.md.',
-  '     Claude-Mem is the JIT compiler: mtime change → recompile →',
-  '     zz-claude-mem-inject.md → host Memory mid-attach.',
+  '     Agent Mem is the JIT compiler: mtime change → recompile →',
+  '     zz-agent-mem-inject.md → host Memory mid-attach.',
   '     Row grammar: ID TIME TYPE TITLE. Keep the observation ID on every row.',
   '     Sibling PRIVATE.md is reserved (this compiler never writes it).',
   '     Do not rename this file to profile.md. -->',
@@ -156,7 +156,7 @@ function homeDir() {
 }
 
 function dataDir() {
-  return process.env.CLAUDE_MEM_DATA_DIR?.trim() || path.join(homeDir(), '.claude-mem');
+  return process.env.AGENT_MEM_DATA_DIR?.trim() || path.join(homeDir(), '.agent-mem');
 }
 
 function readJson(file, fallback) {
@@ -237,52 +237,52 @@ export function loadConfig(env = process.env) {
     return Number.isFinite(raw) && raw > 0 ? raw : fallback;
   };
 
-  const agentIdsRaw = String(pick('CLAUDE_MEM_GROK_BOT_INJECT_AGENT_IDS') ?? '').trim();
+  const agentIdsRaw = String(pick('AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS') ?? '').trim();
   const agentIdsAuto = agentIdsRaw === '*' || agentIdsRaw.toLowerCase() === 'all';
   const agentIds = agentIdsAuto
     ? []
     : splitCsv(agentIdsRaw).filter(id => AGENT_ID_RE.test(id));
 
   const window = resolveIndexWindow(
-    pick('CLAUDE_MEM_GROK_BOT_INJECT_WINDOW'),
-    pick('CLAUDE_MEM_GROK_BOT_INJECT_MAX_LINES'),
+    pick('AGENT_MEM_GROK_BOT_INJECT_WINDOW'),
+    pick('AGENT_MEM_GROK_BOT_INJECT_MAX_LINES'),
   );
   const agentDataRoot = discoverAgentDataRoot(env);
 
   return {
-    enabled: String(pick('CLAUDE_MEM_GROK_BOT_INJECT_ENABLED') ?? '').toLowerCase() === 'true',
+    enabled: String(pick('AGENT_MEM_GROK_BOT_INJECT_ENABLED') ?? '').toLowerCase() === 'true',
     /** When true, every live seat in transcript-watch.json is included (and new seats are ensured). */
     agentIdsAuto,
     agentIds,
     /** `agentId=projA,projB;agentId2=projC` — overrides transcript-watch.json. */
-    projectsByAgent: parseProjectMap(pick('CLAUDE_MEM_GROK_BOT_INJECT_PROJECTS_BY_AGENT')),
-    workerPort: String(pick('CLAUDE_MEM_WORKER_PORT') ?? 37700).trim(),
+    projectsByAgent: parseProjectMap(pick('AGENT_MEM_GROK_BOT_INJECT_PROJECTS_BY_AGENT')),
+    workerPort: String(pick('AGENT_MEM_WORKER_PORT') ?? 37700).trim(),
     /**
      * Unset by default. The house read rule is "do not silently drop other
      * hosts unless the user asked for grok-only memory", and passing
      * platformSource=grok-bot narrows inject to grok-bot-authored sessions.
      * Set it only when a seat really wants a grok-only feed.
      */
-    platformSource: String(pick('CLAUDE_MEM_GROK_BOT_INJECT_PLATFORM_SOURCE') ?? '').trim(),
-    intervalMs: num('CLAUDE_MEM_GROK_BOT_INJECT_INTERVAL_MS', 120_000),
-    minGapMs: num('CLAUDE_MEM_GROK_BOT_INJECT_MIN_GAP_MS', 20_000),
-    tier: resolveTier(pick('CLAUDE_MEM_GROK_BOT_INJECT_TIER')),
+    platformSource: String(pick('AGENT_MEM_GROK_BOT_INJECT_PLATFORM_SOURCE') ?? '').trim(),
+    intervalMs: num('AGENT_MEM_GROK_BOT_INJECT_INTERVAL_MS', 120_000),
+    minGapMs: num('AGENT_MEM_GROK_BOT_INJECT_MIN_GAP_MS', 20_000),
+    tier: resolveTier(pick('AGENT_MEM_GROK_BOT_INJECT_TIER')),
     /** Slide-off window: newest N observation rows in the compiled INDEX. */
     window,
     /** Back-compat alias used by older call sites / tests. */
     maxLines: window,
-    maxLineChars: Math.min(num('CLAUDE_MEM_GROK_BOT_INJECT_MAX_LINE_CHARS', DEFAULT_INDEX_LINE_CHARS), HOST_MAX_FACT_CHARS - 20),
-    timeoutMs: num('CLAUDE_MEM_GROK_BOT_INJECT_TIMEOUT_MS', 8_000),
+    maxLineChars: Math.min(num('AGENT_MEM_GROK_BOT_INJECT_MAX_LINE_CHARS', DEFAULT_INDEX_LINE_CHARS), HOST_MAX_FACT_CHARS - 20),
+    timeoutMs: num('AGENT_MEM_GROK_BOT_INJECT_TIMEOUT_MS', 8_000),
     // mtime poll used when inotify watches are unavailable (this box runs out
     // of watch descriptors regularly). Two statSync calls per agent per tick.
-    pollMs: num('CLAUDE_MEM_GROK_BOT_INJECT_POLL_MS', 10_000),
+    pollMs: num('AGENT_MEM_GROK_BOT_INJECT_POLL_MS', 10_000),
     agentDataRoot,
     /**
      * Default CCS root lives under the agent-data tree so bots can edit
-     * TIMELINE.md. CLAUDE_MEM_CCS_ROOT overrides (e.g. a data-dir-relative
+     * TIMELINE.md. AGENT_MEM_CCS_ROOT overrides (e.g. a data-dir-relative
      * `ccs/` if a seat wants that instead).
      */
-    ccsRoot: String(pick('CLAUDE_MEM_CCS_ROOT') ?? '').trim() || path.join(agentDataRoot, CCS_DIRNAME),
+    ccsRoot: String(pick('AGENT_MEM_CCS_ROOT') ?? '').trim() || path.join(agentDataRoot, CCS_DIRNAME),
     stateFile: path.join(dataDir(), 'state', 'grok-bot-session-inject.json'),
     watchConfigFile: path.join(dataDir(), 'transcript-watch.json'),
   };
@@ -592,7 +592,7 @@ export function injectTextToFactLines(text, {
 
   const head = [
     INJECT_PROVENANCE_NOTE,
-    `Claude-Mem timeline index for ${primary}`,
+    `Agent Mem timeline index for ${primary}`,
     stats,
     `${kept.length} rows; fetch get_observations by ID`,
     omitted > 0 ? `+${omitted} older in bucket` : '',
@@ -1032,12 +1032,12 @@ async function main() {
   if (args.has('--status')) return printStatus(cfg);
 
   if (!cfg.enabled && !args.has('--force')) {
-    console.error('grok-bot-session-inject is disabled. Set CLAUDE_MEM_GROK_BOT_INJECT_ENABLED=true (or pass --force).');
+    console.error('grok-bot-session-inject is disabled. Set AGENT_MEM_GROK_BOT_INJECT_ENABLED=true (or pass --force).');
     process.exitCode = 78; // EX_CONFIG
     return;
   }
   if (!cfg.agentIdsAuto && cfg.agentIds.length === 0) {
-    console.error('No allowlisted agents. Set CLAUDE_MEM_GROK_BOT_INJECT_AGENT_IDS to a list (Orifice/pilot default) or *.');
+    console.error('No allowlisted agents. Set AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS to a list (Orifice/pilot default) or *.');
     process.exitCode = 78;
     return;
   }

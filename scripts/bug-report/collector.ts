@@ -11,7 +11,7 @@ const execAsync = promisify(exec);
 
 export interface SystemDiagnostics {
   versions: {
-    claudeMem: string;
+    agentMem: string;
     claudeCode: string;
     node: string;
     bun: string;
@@ -168,7 +168,7 @@ async function getDatabaseInfo(
   dataDir: string
 ): Promise<{ exists: boolean; size?: number }> {
   try {
-    const dbPath = path.join(dataDir, "claude-mem.db");
+    const dbPath = path.join(dataDir, "agent-mem.db");
     const stats = await fs.stat(dbPath);
     return { exists: true, size: stats.size };
   } catch (error) {
@@ -180,7 +180,7 @@ async function getTableCounts(
   dataDir: string
 ): Promise<{ observations: number; sessions: number; summaries: number } | undefined> {
   try {
-    const dbPath = path.join(dataDir, "claude-mem.db");
+    const dbPath = path.join(dataDir, "agent-mem.db");
     await fs.stat(dbPath);
 
     const query =
@@ -208,7 +208,7 @@ export async function collectDiagnostics(
   options: { includeLogs?: boolean } = {}
 ): Promise<SystemDiagnostics> {
   const homeDir = os.homedir();
-  // The worker's own data directory (CLAUDE_MEM_DATA_DIR from the environment
+  // The worker's own data directory (AGENT_MEM_DATA_DIR from the environment
   // or settings), the same directory USER_SETTINGS_PATH points into.
   const dataDir = DATA_DIR;
   const pluginPath = path.join(
@@ -216,12 +216,12 @@ export async function collectDiagnostics(
     ".claude",
     "plugins",
     "marketplaces",
-    "thedotmack"
+    "agent-mem"
   );
   const cwd = process.cwd();
-  const isDevMode = cwd.includes("claude-mem") && !cwd.includes(".claude");
+  const isDevMode = cwd.includes("agent-mem") && !cwd.includes(".claude");
 
-  const [claudeMem, claudeCode, bun, osVersion] = await Promise.all([
+  const [agentMem, claudeCode, bun, osVersion] = await Promise.all([
     getClaudememVersion(),
     getClaudeCodeVersion(),
     getBunVersion(),
@@ -229,7 +229,7 @@ export async function collectDiagnostics(
   ]);
 
   const versions = {
-    claudeMem,
+    agentMem,
     claudeCode,
     node: process.version,
     bun,
@@ -252,8 +252,8 @@ export async function collectDiagnostics(
   const workerSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
   // loadFromFile already applies env overrides and normalizes 'localhost' to
   // 127.0.0.1 (#2992); a raw process.env read here would bypass both.
-  const workerHost = workerSettings.CLAUDE_MEM_WORKER_HOST;
-  const configuredWorkerPort = process.env.CLAUDE_MEM_WORKER_PORT || workerSettings.CLAUDE_MEM_WORKER_PORT;
+  const workerHost = workerSettings.AGENT_MEM_WORKER_HOST;
+  const configuredWorkerPort = process.env.AGENT_MEM_WORKER_PORT || workerSettings.AGENT_MEM_WORKER_PORT;
   const workerPort = typeof pidInfo?.port === "number"
     ? pidInfo.port
     : parseInt(configuredWorkerPort, 10);
@@ -278,7 +278,7 @@ export async function collectDiagnostics(
 
   if (options.includeLogs !== false) {
     const today = new Date().toISOString().split("T")[0];
-    const workerLogPath = path.join(dataDir, "logs", `claude-mem-${today}.log`);
+    const workerLogPath = path.join(dataDir, "logs", `agent-mem-${today}.log`);
     const silentLogPath = path.join(dataDir, "silent.log");
 
     [workerLog, silentLog] = await Promise.all([
@@ -297,7 +297,7 @@ export async function collectDiagnostics(
     getTableCounts(dataDir),
   ]);
   const database = {
-    path: sanitizePath(path.join(dataDir, "claude-mem.db")),
+    path: sanitizePath(path.join(dataDir, "agent-mem.db")),
     exists: dbInfo.exists,
     size: dbInfo.size,
     counts: tableCounts,
@@ -325,7 +325,7 @@ export function formatDiagnostics(diagnostics: SystemDiagnostics): string {
   let output = "";
 
   output += "## Environment\n\n";
-  output += `- **Claude-mem**: ${diagnostics.versions.claudeMem}\n`;
+  output += `- **Agent Mem**: ${diagnostics.versions.agentMem}\n`;
   output += `- **Claude Code**: ${diagnostics.versions.claudeCode}\n`;
   output += `- **Node.js**: ${diagnostics.versions.node}\n`;
   output += `- **Bun**: ${diagnostics.versions.bun}\n`;
@@ -374,11 +374,11 @@ export function formatDiagnostics(diagnostics: SystemDiagnostics): string {
   if (diagnostics.config.settings) {
     output += "- **Key Settings**:\n";
     const keySettings = [
-      "CLAUDE_MEM_MODEL",
-      "CLAUDE_MEM_WORKER_PORT",
-      "CLAUDE_MEM_WORKER_HOST",
-      "CLAUDE_MEM_LOG_LEVEL",
-      "CLAUDE_MEM_CONTEXT_OBSERVATIONS",
+      "AGENT_MEM_MODEL",
+      "AGENT_MEM_WORKER_PORT",
+      "AGENT_MEM_WORKER_HOST",
+      "AGENT_MEM_LOG_LEVEL",
+      "AGENT_MEM_CONTEXT_OBSERVATIONS",
     ];
     for (const key of keySettings) {
       if (diagnostics.config.settings[key]) {

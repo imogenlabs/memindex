@@ -13,7 +13,7 @@ import type { TelegramWrapupFormatterInput } from '../../../../src/services/inte
  * request to any host but the cmem gateway.
  *
  * The credential tuple lock only covered ENVIRONMENT overrides. The settings
- * API (the viewer) writes CLAUDE_MEM_OPENROUTER_BASE_URL straight into
+ * API (the viewer) writes AGENT_MEM_OPENROUTER_BASE_URL straight into
  * settings.json, and the viewer posts the masked key back unchanged — so a
  * base-URL edit left the cm_pro key paired with the new host, and the next
  * request carried it there. These tests make the edit through the real POST
@@ -25,12 +25,12 @@ const MEMORY_KEY = 'cm_pro_0123456789abcdef01234567';
 const PERSONAL_KEY = 'sk-or-v1-personal-test-key';
 
 const ENV_KEYS = [
-  'CLAUDE_MEM_PROVIDER',
-  'CLAUDE_MEM_OPENROUTER_API_KEY',
-  'CLAUDE_MEM_OPENROUTER_BASE_URL',
-  'CLAUDE_MEM_OPENROUTER_MODEL',
-  'CLAUDE_MEM_PRO_FALLBACK_AT',
-  'CLAUDE_MEM_GEMINI_API_KEY',
+  'AGENT_MEM_PROVIDER',
+  'AGENT_MEM_OPENROUTER_API_KEY',
+  'AGENT_MEM_OPENROUTER_BASE_URL',
+  'AGENT_MEM_OPENROUTER_MODEL',
+  'AGENT_MEM_PRO_FALLBACK_AT',
+  'AGENT_MEM_GEMINI_API_KEY',
   'CMEM_PRO_ORIGIN',
   'OPENROUTER_BASE_URL',
 ] as const;
@@ -87,11 +87,11 @@ describe('the cmem memory key stays with the cmem gateway', () => {
     }
 
     writeFileSync(settingsPath, JSON.stringify({
-      CLAUDE_MEM_PROVIDER: 'openrouter',
-      CLAUDE_MEM_OPENROUTER_BASE_URL: GATEWAY_BASE_URL,
-      CLAUDE_MEM_OPENROUTER_MODEL: 'cmem-observer',
-      CLAUDE_MEM_OPENROUTER_API_KEY: MEMORY_KEY,
-      CLAUDE_MEM_PRO_FALLBACK_AT: '',
+      AGENT_MEM_PROVIDER: 'openrouter',
+      AGENT_MEM_OPENROUTER_BASE_URL: GATEWAY_BASE_URL,
+      AGENT_MEM_OPENROUTER_MODEL: 'cmem-observer',
+      AGENT_MEM_OPENROUTER_API_KEY: MEMORY_KEY,
+      AGENT_MEM_PRO_FALLBACK_AT: '',
     }, null, 2), 'utf-8');
 
     requests = [];
@@ -130,12 +130,12 @@ describe('the cmem memory key stays with the cmem gateway', () => {
     // Exactly what the viewer's Save does: the edited field plus the masked
     // key echoed back from GET, which the API treats as "unchanged".
     postSettings({
-      CLAUDE_MEM_OPENROUTER_BASE_URL: newBaseUrl,
-      CLAUDE_MEM_OPENROUTER_API_KEY: viewerMask(MEMORY_KEY),
+      AGENT_MEM_OPENROUTER_BASE_URL: newBaseUrl,
+      AGENT_MEM_OPENROUTER_API_KEY: viewerMask(MEMORY_KEY),
     });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(persisted.CLAUDE_MEM_OPENROUTER_BASE_URL).toBe(newBaseUrl);
-    expect(persisted.CLAUDE_MEM_OPENROUTER_API_KEY).toBe(MEMORY_KEY);
+    expect(persisted.AGENT_MEM_OPENROUTER_BASE_URL).toBe(newBaseUrl);
+    expect(persisted.AGENT_MEM_OPENROUTER_API_KEY).toBe(MEMORY_KEY);
 
     const provider = new OpenRouterProvider({} as any, {} as any);
     await expect(provider.formatTelegramWrapup(wrapupInput)).rejects.toThrow('OpenRouter API key not configured');
@@ -147,7 +147,7 @@ describe('the cmem memory key stays with the cmem gateway', () => {
   });
 
   it('still reaches the gateway with the memory key when the base URL is untouched', async () => {
-    postSettings({ CLAUDE_MEM_OPENROUTER_API_KEY: viewerMask(MEMORY_KEY) });
+    postSettings({ AGENT_MEM_OPENROUTER_API_KEY: viewerMask(MEMORY_KEY) });
 
     const provider = new OpenRouterProvider({} as any, {} as any);
     await expect(provider.formatTelegramWrapup(wrapupInput)).resolves.toBe('• wrapped up');
@@ -157,17 +157,17 @@ describe('the cmem memory key stays with the cmem gateway', () => {
 
   it('never sends a personal key to the gateway after a settings-API base-URL change', async () => {
     writeFileSync(settingsPath, JSON.stringify({
-      CLAUDE_MEM_PROVIDER: 'openrouter',
-      CLAUDE_MEM_OPENROUTER_BASE_URL: '',
-      CLAUDE_MEM_OPENROUTER_MODEL: 'some/model',
-      CLAUDE_MEM_OPENROUTER_API_KEY: PERSONAL_KEY,
+      AGENT_MEM_PROVIDER: 'openrouter',
+      AGENT_MEM_OPENROUTER_BASE_URL: '',
+      AGENT_MEM_OPENROUTER_MODEL: 'some/model',
+      AGENT_MEM_OPENROUTER_API_KEY: PERSONAL_KEY,
     }, null, 2), 'utf-8');
 
     // The viewer pairs the stored personal key (posted back masked) with the
     // gateway's base URL.
     postSettings({
-      CLAUDE_MEM_OPENROUTER_BASE_URL: GATEWAY_BASE_URL,
-      CLAUDE_MEM_OPENROUTER_API_KEY: viewerMask(PERSONAL_KEY),
+      AGENT_MEM_OPENROUTER_BASE_URL: GATEWAY_BASE_URL,
+      AGENT_MEM_OPENROUTER_API_KEY: viewerMask(PERSONAL_KEY),
     });
 
     const provider = new OpenRouterProvider({} as any, {} as any);
@@ -176,14 +176,14 @@ describe('the cmem memory key stays with the cmem gateway', () => {
   });
 
   it('never sends a personal key to the gateway (existing tuple lock)', async () => {
-    process.env.CLAUDE_MEM_OPENROUTER_API_KEY = PERSONAL_KEY;
+    process.env.AGENT_MEM_OPENROUTER_API_KEY = PERSONAL_KEY;
     const provider = new OpenRouterProvider({} as any, {} as any);
 
     await provider.formatTelegramWrapup(wrapupInput);
     expect(requests).toEqual([{ url: `${GATEWAY_BASE_URL}/chat/completions`, authorization: `Bearer ${MEMORY_KEY}` }]);
 
     // Gateway tuple with no stored key: fail closed rather than borrow it.
-    postSettings({ CLAUDE_MEM_OPENROUTER_API_KEY: '' });
+    postSettings({ AGENT_MEM_OPENROUTER_API_KEY: '' });
     requests = [];
     await expect(provider.formatTelegramWrapup(wrapupInput)).rejects.toThrow('OpenRouter API key not configured');
     expect(requests).toEqual([]);

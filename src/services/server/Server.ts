@@ -188,7 +188,7 @@ export class Server {
    * Counted per request, deliberately NOT per socket. Under Bun the server's
    * 'connection' event yields wrapper objects with undefined addresses that
    * never emit 'close', so a socket tally reads as permanently busy on a Bun
-   * install (the runtime claude-mem ships on) while the OS shows no
+   * install (the runtime agent-mem ships on) while the OS shows no
    * connections at all. A request settles on its response's 'finish' or
    * 'close', or its socket's 'close', the event Bun emits when a streaming
    * client disconnects (SSEBroadcaster.addClient relies on the same one).
@@ -439,7 +439,7 @@ export class Server {
         version: BUILT_IN_VERSION,
         workerPath: this.options.workerPath,
         uptime: getUptimeSeconds(this.startTime),
-        managed: process.env.CLAUDE_MEM_MANAGED === 'true',
+        managed: process.env.AGENT_MEM_MANAGED === 'true',
         hasIpc: typeof process.send === 'function',
         platform: process.platform,
         pid: process.pid,
@@ -504,7 +504,7 @@ export class Server {
 
     this.app.post('/api/admin/restart', requireLocalhost, async (_req: Request, res: Response) => {
       const isWindowsManaged = process.platform === 'win32' &&
-        process.env.CLAUDE_MEM_MANAGED === 'true' &&
+        process.env.AGENT_MEM_MANAGED === 'true' &&
         process.send;
 
       if (isWindowsManaged) {
@@ -522,7 +522,7 @@ export class Server {
       // anything else stays 'stop'.
       const shutdownReason: 'stop' | 'restart' = req.query.reason === 'restart' ? 'restart' : 'stop';
       const isWindowsManaged = process.platform === 'win32' &&
-        process.env.CLAUDE_MEM_MANAGED === 'true' &&
+        process.env.AGENT_MEM_MANAGED === 'true' &&
         process.send;
 
       if (isWindowsManaged) {

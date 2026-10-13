@@ -16,5 +16,5 @@ using npm with `--ignore-scripts --legacy-peer-deps`, set
 `node scripts/vendor-dsh-sdk.js`. Review source, provenance, license texts and
 the regenerated helper together. The generator inlines the SDK's own manifest
 version so a bundled relative manifest read cannot accidentally use the
-Claude-Mem package version. Run typecheck, native bundle tests and a clean
+Agent Mem package version. Run typecheck, native bundle tests and a clean
 marketplace dependency install before accepting an update.

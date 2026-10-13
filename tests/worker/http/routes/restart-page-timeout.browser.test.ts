@@ -14,7 +14,7 @@ if (process.env.CI && !chrome) throw new Error('CI requires Chrome for restart r
 
 for (const stalled of ['post', 'health', 'health-body', 'readiness', 'no-successor'] as const) {
   (chrome ? it : it.skip)(`restart page recovers after a stalled ${stalled} request`, async () => {
-    const owned=mkdtempSync(join(tmpdir(),'claude-mem-restart-timeout-'));
+    const owned=mkdtempSync(join(tmpdir(),'agent-mem-restart-timeout-'));
     let child:ReturnType<typeof Bun.spawn>|undefined;
     let timer:ReturnType<typeof setTimeout>|undefined;
     let markReady!:()=>void;

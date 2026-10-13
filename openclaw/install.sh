@@ -178,8 +178,8 @@ check_port_37777() {
   return 1
 }
 
-is_claude_mem_installed() {
-  if find_claude_mem_install_dir 2>/dev/null; then
+is_agent_mem_installed() {
+  if find_agent_mem_install_dir 2>/dev/null; then
     return 0
   fi
   return 1
@@ -316,7 +316,7 @@ print_banner() {
   echo -e "${COLOR_MAGENTA}${COLOR_BOLD}"
   cat << 'BANNER'
    ┌─────────────────────────────────────────┐
-   │    claude-mem  ×  OpenClaw              │
+   │    agent-mem  ×  OpenClaw              │
    │    Persistent Memory Plugin Installer   │
    └─────────────────────────────────────────┘
 BANNER
@@ -534,7 +534,7 @@ check_openclaw() {
   if ! find_openclaw; then
     error "OpenClaw gateway not found"
     error ""
-    error "The claude-mem plugin requires an OpenClaw gateway to be installed."
+    error "The agent-mem plugin requires an OpenClaw gateway to be installed."
     error "Please install OpenClaw first:"
     error ""
     error "  npm install -g openclaw"
@@ -555,8 +555,8 @@ run_openclaw() {
   fi
 }
 
-CLAUDE_MEM_REPO="https://github.com/thedotmack/claude-mem.git"
-CLAUDE_MEM_BRANCH="${CLI_BRANCH:-main}"
+AGENT_MEM_REPO="https://github.com/thedotmack/claude-mem.git"
+AGENT_MEM_BRANCH="${CLI_BRANCH:-main}"
 PLUGIN_FRESHLY_INSTALLED=""
 
 resolve_extension_dir() {
@@ -566,7 +566,7 @@ resolve_extension_dir() {
     existing_path="$(node -e "
       try {
         const c = require('$oc_config');
-        const p = c?.plugins?.installs?.['claude-mem']?.installPath;
+        const p = c?.plugins?.installs?.['agent-mem']?.installPath;
         if (p) console.log(p);
       } catch {}
     " 2>/dev/null)" || true
@@ -579,7 +579,7 @@ resolve_extension_dir() {
       try {
         const c = require('$oc_config');
         const paths = c?.plugins?.load?.paths || [];
-        const p = paths.find(p => p.endsWith('/claude-mem'));
+        const p = paths.find(p => p.endsWith('/agent-mem'));
         if (p) console.log(p);
       } catch {}
     " 2>/dev/null)" || true
@@ -588,19 +588,19 @@ resolve_extension_dir() {
       return
     fi
   fi
-  echo "${HOME}/.openclaw/extensions/claude-mem"
+  echo "${HOME}/.openclaw/extensions/agent-mem"
 }
 
-CLAUDE_MEM_EXTENSION_DIR=""
+AGENT_MEM_EXTENSION_DIR=""
 
 install_plugin() {
   check_git
 
-  CLAUDE_MEM_EXTENSION_DIR="$(resolve_extension_dir)"
+  AGENT_MEM_EXTENSION_DIR="$(resolve_extension_dir)"
 
-  local existing_plugin_dir="$CLAUDE_MEM_EXTENSION_DIR"
+  local existing_plugin_dir="$AGENT_MEM_EXTENSION_DIR"
   if [[ -d "$existing_plugin_dir" ]]; then
-    info "Removing existing claude-mem plugin at ${existing_plugin_dir}..."
+    info "Removing existing agent-mem plugin at ${existing_plugin_dir}..."
     rm -rf "$existing_plugin_dir"
   fi
 
@@ -608,23 +608,23 @@ install_plugin() {
   build_dir="$(mktemp -d)"
   register_cleanup_dir "$build_dir"
 
-  info "Cloning claude-mem repository (branch: ${CLAUDE_MEM_BRANCH})..."
-  if ! git clone --depth 1 --branch "$CLAUDE_MEM_BRANCH" "$CLAUDE_MEM_REPO" "$build_dir/claude-mem" 2>&1; then
-    error "Failed to clone claude-mem repository"
+  info "Cloning agent-mem repository (branch: ${AGENT_MEM_BRANCH})..."
+  if ! git clone --depth 1 --branch "$AGENT_MEM_BRANCH" "$AGENT_MEM_REPO" "$build_dir/agent-mem" 2>&1; then
+    error "Failed to clone agent-mem repository"
     error "Check your internet connection and try again."
     exit 1
   fi
 
-  local plugin_src="${build_dir}/claude-mem/openclaw"
+  local plugin_src="${build_dir}/agent-mem/openclaw"
 
   info "Building TypeScript plugin..."
   if ! (cd "$plugin_src" && NODE_ENV=development npm install --ignore-scripts 2>&1 && npx tsc 2>&1); then
-    error "Failed to build the claude-mem OpenClaw plugin"
+    error "Failed to build the agent-mem OpenClaw plugin"
     error "Make sure Node.js and npm are installed."
     exit 1
   fi
 
-  local installable_dir="${build_dir}/claude-mem-installable"
+  local installable_dir="${build_dir}/agent-mem-installable"
   mkdir -p "${installable_dir}/dist"
 
   cp "${plugin_src}/dist/index.js" "${installable_dir}/dist/"
@@ -633,7 +633,7 @@ install_plugin() {
 
   INSTALLER_PACKAGE_DIR="$installable_dir" node -e "
     const pkg = {
-      name: 'claude-mem',
+      name: 'agent-mem',
       version: '1.0.0',
       type: 'module',
       main: 'dist/index.js',
@@ -649,20 +649,20 @@ install_plugin() {
       const fs = require('fs');
       const configPath = process.env.INSTALLER_CONFIG_FILE;
       const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      const entry = config?.plugins?.entries?.['claude-mem'];
-      const allowHasClaudeMem = Array.isArray(config?.plugins?.allow) && config.plugins.allow.includes('claude-mem');
-      if (entry || config?.plugins?.slots?.memory === 'claude-mem' || allowHasClaudeMem) {
+      const entry = config?.plugins?.entries?.['agent-mem'];
+      const allowHasAgentMem = Array.isArray(config?.plugins?.allow) && config.plugins.allow.includes('agent-mem');
+      if (entry || config?.plugins?.slots?.memory === 'agent-mem' || allowHasAgentMem) {
         // Save the config block so we can restore it after install
         process.stdout.write(JSON.stringify(entry?.config || {}));
         // Remove the stale entry so OpenClaw CLI can run
-        if (entry) delete config.plugins.entries['claude-mem'];
+        if (entry) delete config.plugins.entries['agent-mem'];
         // Also remove stale allowlist reference — this alone can block ALL CLI commands
         if (Array.isArray(config?.plugins?.allow)) {
-          config.plugins.allow = config.plugins.allow.filter((x) => x !== 'claude-mem');
+          config.plugins.allow = config.plugins.allow.filter((x) => x !== 'agent-mem');
         }
         // Also remove the slot reference — if the slot points to a plugin
         // that isn't in entries, OpenClaw's config validator rejects ALL commands
-        if (config?.plugins?.slots?.memory === 'claude-mem') {
+        if (config?.plugins?.slots?.memory === 'agent-mem') {
           delete config.plugins.slots.memory;
         }
         fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
@@ -670,17 +670,17 @@ install_plugin() {
     " 2>/dev/null) || true
   fi
 
-  info "Installing claude-mem plugin into OpenClaw..."
+  info "Installing agent-mem plugin into OpenClaw..."
   if ! run_openclaw plugins install "$installable_dir" 2>&1; then
-    error "Failed to install claude-mem plugin"
+    error "Failed to install agent-mem plugin"
     error "Try manually: ${OPENCLAW_PATH} plugins install <path>"
     exit 1
   fi
 
-  info "Enabling claude-mem plugin..."
-  if ! run_openclaw plugins enable claude-mem 2>&1; then
-    error "Failed to enable claude-mem plugin"
-    error "Try manually: ${OPENCLAW_PATH} plugins enable claude-mem"
+  info "Enabling agent-mem plugin..."
+  if ! run_openclaw plugins enable agent-mem 2>&1; then
+    error "Failed to enable agent-mem plugin"
+    error "Try manually: ${OPENCLAW_PATH} plugins enable agent-mem"
     exit 1
   fi
 
@@ -691,15 +691,15 @@ install_plugin() {
       const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
       if (!config.plugins) config.plugins = {};
       if (!Array.isArray(config.plugins.allow)) config.plugins.allow = [];
-      if (!config.plugins.allow.includes('claude-mem')) {
-        config.plugins.allow.push('claude-mem');
+      if (!config.plugins.allow.includes('agent-mem')) {
+        config.plugins.allow.push('agent-mem');
         fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
-        console.log('Added claude-mem to plugins.allow');
+        console.log('Added agent-mem to plugins.allow');
       } else {
-        console.log('claude-mem already in plugins.allow');
+        console.log('agent-mem already in plugins.allow');
       }
     " 2>&1; then
-      warn "Failed to write plugins.allow — claude-mem may need manual allowlisting"
+      warn "Failed to write plugins.allow — agent-mem may need manual allowlisting"
     fi
   else
     info "OpenClaw config not yet materialized; will ensure allowlist in post-install"
@@ -710,10 +710,10 @@ install_plugin() {
         const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
         if (!config.plugins) config.plugins = {};
         if (!Array.isArray(config.plugins.allow)) config.plugins.allow = [];
-        if (!config.plugins.allow.includes('claude-mem')) {
-          config.plugins.allow.push('claude-mem');
+        if (!config.plugins.allow.includes('agent-mem')) {
+          config.plugins.allow.push('agent-mem');
           fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
-          console.log('Added claude-mem to plugins.allow (post-materialization)');
+          console.log('Added agent-mem to plugins.allow (post-materialization)');
         }
       " 2>&1; then
         warn "Failed to write plugins.allow after materialization — configure manually"
@@ -728,17 +728,17 @@ install_plugin() {
       const configPath = process.env.INSTALLER_CONFIG_FILE;
       const savedConfig = JSON.parse(process.env.INSTALLER_SAVED_CONFIG);
       const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      if (config?.plugins?.entries?.['claude-mem']) {
-        config.plugins.entries['claude-mem'].config = savedConfig;
+      if (config?.plugins?.entries?.['agent-mem']) {
+        config.plugins.entries['agent-mem'].config = savedConfig;
         fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
       }
     " 2>/dev/null || warn "Could not restore previous plugin config — configure manually"
   fi
 
-  success "claude-mem plugin installed and enabled"
+  success "agent-mem plugin installed and enabled"
 
-  local extension_dir="$CLAUDE_MEM_EXTENSION_DIR"
-  local repo_root="${build_dir}/claude-mem"
+  local extension_dir="$AGENT_MEM_EXTENSION_DIR"
+  local repo_root="${build_dir}/agent-mem"
 
   if [[ -d "$extension_dir" && -d "${repo_root}/plugin" ]]; then
     info "Copying core plugin files to ${extension_dir}..."
@@ -770,13 +770,13 @@ configure_memory_slot() {
   mkdir -p "$config_dir"
 
   if [[ ! -f "$config_file" ]]; then
-    info "Creating OpenClaw configuration with claude-mem memory slot..."
+    info "Creating OpenClaw configuration with agent-mem memory slot..."
     INSTALLER_CONFIG_FILE="$config_file" node -e "
       const config = {
         plugins: {
-          slots: { memory: 'claude-mem' },
+          slots: { memory: 'agent-mem' },
           entries: {
-            'claude-mem': {
+            'agent-mem': {
               enabled: true,
               config: {
                 workerPort: 37777,
@@ -788,11 +788,11 @@ configure_memory_slot() {
       };
       require('fs').writeFileSync(process.env.INSTALLER_CONFIG_FILE, JSON.stringify(config, null, 2));
     "
-    success "Created ${config_file} with memory slot set to claude-mem"
+    success "Created ${config_file} with memory slot set to agent-mem"
     return 0
   fi
 
-  info "Updating OpenClaw configuration to use claude-mem memory slot..."
+  info "Updating OpenClaw configuration to use agent-mem memory slot..."
 
   INSTALLER_CONFIG_FILE="$config_file" node -e "
     const fs = require('fs');
@@ -804,12 +804,12 @@ configure_memory_slot() {
     if (!config.plugins.slots) config.plugins.slots = {};
     if (!config.plugins.entries) config.plugins.entries = {};
 
-    // Set memory slot to claude-mem
-    config.plugins.slots.memory = 'claude-mem';
+    // Set memory slot to agent-mem
+    config.plugins.slots.memory = 'agent-mem';
 
-    // Ensure claude-mem entry exists and is enabled
-    if (!config.plugins.entries['claude-mem']) {
-      config.plugins.entries['claude-mem'] = {
+    // Ensure agent-mem entry exists and is enabled
+    if (!config.plugins.entries['agent-mem']) {
+      config.plugins.entries['agent-mem'] = {
         enabled: true,
         config: {
           workerPort: 37777,
@@ -817,12 +817,12 @@ configure_memory_slot() {
         }
       };
     } else {
-      config.plugins.entries['claude-mem'].enabled = true;
+      config.plugins.entries['agent-mem'].enabled = true;
       // Remove unrecognized keys that cause OpenClaw config validation errors
       const allowedKeys = new Set(['enabled', 'config']);
-      for (const key of Object.keys(config.plugins.entries['claude-mem'])) {
+      for (const key of Object.keys(config.plugins.entries['agent-mem'])) {
         if (!allowedKeys.has(key)) {
-          delete config.plugins.entries['claude-mem'][key];
+          delete config.plugins.entries['agent-mem'][key];
         }
       }
     }
@@ -830,7 +830,7 @@ configure_memory_slot() {
     fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
   "
 
-  success "Memory slot set to claude-mem in ${config_file}"
+  success "Memory slot set to agent-mem in ${config_file}"
 }
 
 AI_PROVIDER=""
@@ -868,7 +868,7 @@ setup_ai_provider() {
         if [[ -n "$AI_PROVIDER_API_KEY" ]]; then
           success "Selected via --provider: Gemini (API key set via --api-key)"
         else
-          warn "Selected via --provider: Gemini (no API key — add later in ~/.claude-mem/settings.json)"
+          warn "Selected via --provider: Gemini (no API key — add later in ~/.agent-mem/settings.json)"
         fi
         ;;
       openrouter)
@@ -877,7 +877,7 @@ setup_ai_provider() {
         if [[ -n "$AI_PROVIDER_API_KEY" ]]; then
           success "Selected via --provider: OpenRouter (API key set via --api-key)"
         else
-          warn "Selected via --provider: OpenRouter (no API key — add later in ~/.claude-mem/settings.json)"
+          warn "Selected via --provider: OpenRouter (no API key — add later in ~/.agent-mem/settings.json)"
         fi
         ;;
       *)
@@ -895,7 +895,7 @@ setup_ai_provider() {
     return 0
   fi
 
-  echo -e "  Choose your AI provider for claude-mem:"
+  echo -e "  Choose your AI provider for agent-mem:"
   echo ""
   echo -e "  ${COLOR_BOLD}1)${COLOR_RESET} Claude Max Plan ${COLOR_GREEN}(recommended)${COLOR_RESET}"
   echo -e "     Uses your existing subscription, no API key needed"
@@ -926,7 +926,7 @@ setup_ai_provider() {
         read_tty -rs AI_PROVIDER_API_KEY
         echo ""
         if [[ -z "$AI_PROVIDER_API_KEY" ]]; then
-          warn "No API key provided — you can add it later in ~/.claude-mem/settings.json"
+          warn "No API key provided — you can add it later in ~/.agent-mem/settings.json"
         else
           success "Gemini API key set ($(mask_api_key "$AI_PROVIDER_API_KEY"))"
         fi
@@ -939,7 +939,7 @@ setup_ai_provider() {
         read_tty -rs AI_PROVIDER_API_KEY
         echo ""
         if [[ -z "$AI_PROVIDER_API_KEY" ]]; then
-          warn "No API key provided — you can add it later in ~/.claude-mem/settings.json"
+          warn "No API key provided — you can add it later in ~/.agent-mem/settings.json"
         else
           success "OpenRouter API key set ($(mask_api_key "$AI_PROVIDER_API_KEY"))"
         fi
@@ -953,7 +953,7 @@ setup_ai_provider() {
 }
 
 write_settings() {
-  local settings_dir="${HOME}/.claude-mem"
+  local settings_dir="${HOME}/.agent-mem"
   local settings_file="${settings_dir}/settings.json"
 
   mkdir -p "$settings_dir"
@@ -971,51 +971,51 @@ write_settings() {
 
     // All defaults from SettingsDefaultsManager.ts
     const defaults = {
-      CLAUDE_MEM_MODEL: 'claude-sonnet-5',
-      CLAUDE_MEM_CONTEXT_OBSERVATIONS: '50',
-      CLAUDE_MEM_WORKER_PORT: '37777',
-      CLAUDE_MEM_WORKER_HOST: '127.0.0.1',
-      CLAUDE_MEM_SKIP_TOOLS: 'ListMcpResourcesTool,SlashCommand,Skill,TodoWrite,AskUserQuestion',
-      CLAUDE_MEM_PROVIDER: 'claude',
-      CLAUDE_MEM_CLAUDE_AUTH_METHOD: 'cli',
-      CLAUDE_MEM_GEMINI_API_KEY: '',
-      CLAUDE_MEM_GEMINI_MODEL: 'gemini-2.5-flash-lite',
-      CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED: 'true',
-      CLAUDE_MEM_OPENROUTER_API_KEY: '',
-      CLAUDE_MEM_OPENROUTER_MODEL: 'cohere/north-mini-code:free',
-      CLAUDE_MEM_OPENROUTER_SITE_URL: '',
-      CLAUDE_MEM_OPENROUTER_APP_NAME: 'claude-mem',
-      CLAUDE_MEM_DATA_DIR: path.join(homedir, '.claude-mem'),
-      CLAUDE_MEM_LOG_LEVEL: 'INFO',
-      CLAUDE_MEM_PYTHON_VERSION: '3.13',
+      AGENT_MEM_MODEL: 'claude-sonnet-5',
+      AGENT_MEM_CONTEXT_OBSERVATIONS: '50',
+      AGENT_MEM_WORKER_PORT: '37777',
+      AGENT_MEM_WORKER_HOST: '127.0.0.1',
+      AGENT_MEM_SKIP_TOOLS: 'ListMcpResourcesTool,SlashCommand,Skill,TodoWrite,AskUserQuestion',
+      AGENT_MEM_PROVIDER: 'claude',
+      AGENT_MEM_CLAUDE_AUTH_METHOD: 'cli',
+      AGENT_MEM_GEMINI_API_KEY: '',
+      AGENT_MEM_GEMINI_MODEL: 'gemini-2.5-flash-lite',
+      AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED: 'true',
+      AGENT_MEM_OPENROUTER_API_KEY: '',
+      AGENT_MEM_OPENROUTER_MODEL: 'cohere/north-mini-code:free',
+      AGENT_MEM_OPENROUTER_SITE_URL: '',
+      AGENT_MEM_OPENROUTER_APP_NAME: 'agent-mem',
+      AGENT_MEM_DATA_DIR: path.join(homedir, '.agent-mem'),
+      AGENT_MEM_LOG_LEVEL: 'INFO',
+      AGENT_MEM_PYTHON_VERSION: '3.13',
       CLAUDE_CODE_PATH: '',
-      CLAUDE_MEM_MODE: 'code',
-      CLAUDE_MEM_CONTEXT_SHOW_READ_TOKENS: 'true',
-      CLAUDE_MEM_CONTEXT_SHOW_WORK_TOKENS: 'true',
-      CLAUDE_MEM_CONTEXT_SHOW_SAVINGS_AMOUNT: 'true',
-      CLAUDE_MEM_CONTEXT_SHOW_SAVINGS_PERCENT: 'true',
-      CLAUDE_MEM_CONTEXT_OBSERVATION_TYPES: 'bugfix,feature,refactor,discovery,decision,change',
-      CLAUDE_MEM_CONTEXT_OBSERVATION_CONCEPTS: 'how-it-works,why-it-exists,what-changed,problem-solution,gotcha,pattern,trade-off',
-      CLAUDE_MEM_CONTEXT_FULL_COUNT: '5',
-      CLAUDE_MEM_CONTEXT_FULL_FIELD: 'narrative',
-      CLAUDE_MEM_CONTEXT_SESSION_COUNT: '10',
-      CLAUDE_MEM_CONTEXT_SHOW_LAST_SUMMARY: 'true',
-      CLAUDE_MEM_CONTEXT_SHOW_LAST_MESSAGE: 'false',
-      CLAUDE_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
-      CLAUDE_MEM_EXCLUDED_PROJECTS: '',
-      CLAUDE_MEM_FOLDER_MD_EXCLUDE: '[]'
+      AGENT_MEM_MODE: 'code',
+      AGENT_MEM_CONTEXT_SHOW_READ_TOKENS: 'true',
+      AGENT_MEM_CONTEXT_SHOW_WORK_TOKENS: 'true',
+      AGENT_MEM_CONTEXT_SHOW_SAVINGS_AMOUNT: 'true',
+      AGENT_MEM_CONTEXT_SHOW_SAVINGS_PERCENT: 'true',
+      AGENT_MEM_CONTEXT_OBSERVATION_TYPES: 'bugfix,feature,refactor,discovery,decision,change',
+      AGENT_MEM_CONTEXT_OBSERVATION_CONCEPTS: 'how-it-works,why-it-exists,what-changed,problem-solution,gotcha,pattern,trade-off',
+      AGENT_MEM_CONTEXT_FULL_COUNT: '5',
+      AGENT_MEM_CONTEXT_FULL_FIELD: 'narrative',
+      AGENT_MEM_CONTEXT_SESSION_COUNT: '10',
+      AGENT_MEM_CONTEXT_SHOW_LAST_SUMMARY: 'true',
+      AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE: 'false',
+      AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
+      AGENT_MEM_EXCLUDED_PROJECTS: '',
+      AGENT_MEM_FOLDER_MD_EXCLUDE: '[]'
     };
 
     // Build provider-specific overrides safely from environment variables
-    const overrides = { CLAUDE_MEM_PROVIDER: provider };
+    const overrides = { AGENT_MEM_PROVIDER: provider };
     if (provider === 'claude') {
-      overrides.CLAUDE_MEM_CLAUDE_AUTH_METHOD = 'cli';
+      overrides.AGENT_MEM_CLAUDE_AUTH_METHOD = 'cli';
     } else if (provider === 'gemini') {
-      overrides.CLAUDE_MEM_GEMINI_API_KEY = apiKey;
-      overrides.CLAUDE_MEM_GEMINI_MODEL = 'gemini-2.5-flash-lite';
+      overrides.AGENT_MEM_GEMINI_API_KEY = apiKey;
+      overrides.AGENT_MEM_GEMINI_MODEL = 'gemini-2.5-flash-lite';
     } else if (provider === 'openrouter') {
-      overrides.CLAUDE_MEM_OPENROUTER_API_KEY = apiKey;
-      overrides.CLAUDE_MEM_OPENROUTER_MODEL = 'cohere/north-mini-code:free';
+      overrides.AGENT_MEM_OPENROUTER_API_KEY = apiKey;
+      overrides.AGENT_MEM_OPENROUTER_MODEL = 'cohere/north-mini-code:free';
     }
 
     const settings = Object.assign(defaults, overrides);
@@ -1045,21 +1045,21 @@ write_settings() {
   success "Settings written to ${settings_file}"
 }
 
-CLAUDE_MEM_INSTALL_DIR=""
+AGENT_MEM_INSTALL_DIR=""
 
-find_claude_mem_install_dir() {
+find_agent_mem_install_dir() {
   local resolved_dir
   resolved_dir="$(resolve_extension_dir)"
   local -a search_paths=(
     "$resolved_dir"
-    "${HOME}/.openclaw/extensions/claude-mem"
-    "${HOME}/.claude/plugins/marketplaces/thedotmack"
-    "${HOME}/.openclaw/plugins/claude-mem"
+    "${HOME}/.openclaw/extensions/agent-mem"
+    "${HOME}/.claude/plugins/marketplaces/agent-mem"
+    "${HOME}/.openclaw/plugins/agent-mem"
   )
 
   for candidate in "${search_paths[@]}"; do
     if [[ -f "${candidate}/plugin/scripts/worker-service.cjs" ]]; then
-      CLAUDE_MEM_INSTALL_DIR="$candidate"
+      AGENT_MEM_INSTALL_DIR="$candidate"
       return 0
     fi
   done
@@ -1073,13 +1073,13 @@ find_claude_mem_install_dir() {
       local found
       found="$(find "$root" -name "worker-service.cjs" -path "*/plugin/scripts/*" 2>/dev/null | head -n 1)" || true
       if [[ -n "$found" ]]; then
-        CLAUDE_MEM_INSTALL_DIR="${found%/plugin/scripts/worker-service.cjs}"
+        AGENT_MEM_INSTALL_DIR="${found%/plugin/scripts/worker-service.cjs}"
         return 0
       fi
     fi
   done
 
-  CLAUDE_MEM_INSTALL_DIR=""
+  AGENT_MEM_INSTALL_DIR=""
   return 1
 }
 
@@ -1092,20 +1092,20 @@ WORKER_REPORTED_PID=""
 WORKER_UPTIME=""
 
 start_worker() {
-  info "Starting claude-mem worker service..."
+  info "Starting agent-mem worker service..."
 
-  if ! find_claude_mem_install_dir; then
-    error "Cannot find claude-mem plugin installation directory"
+  if ! find_agent_mem_install_dir; then
+    error "Cannot find agent-mem plugin installation directory"
     error "Expected worker-service.cjs in one of:"
-    error "  ~/.openclaw/extensions/claude-mem/plugin/scripts/"
-    error "  ~/.claude/plugins/marketplaces/thedotmack/plugin/scripts/"
+    error "  ~/.openclaw/extensions/agent-mem/plugin/scripts/"
+    error "  ~/.claude/plugins/marketplaces/agent-mem/plugin/scripts/"
     error ""
     error "Try reinstalling the plugin and re-running this installer."
     return 1
   fi
 
-  local worker_script="${CLAUDE_MEM_INSTALL_DIR}/plugin/scripts/worker-service.cjs"
-  local log_dir="${HOME}/.claude-mem/logs"
+  local worker_script="${AGENT_MEM_INSTALL_DIR}/plugin/scripts/worker-service.cjs"
+  local log_dir="${HOME}/.agent-mem/logs"
   local log_date
   log_date="$(date +%Y-%m-%d)"
   local log_file="${log_dir}/worker-${log_date}.log"
@@ -1119,12 +1119,12 @@ start_worker() {
     fi
   fi
 
-  CLAUDE_MEM_WORKER_PORT=37777 nohup "$BUN_PATH" "$worker_script" \
+  AGENT_MEM_WORKER_PORT=37777 nohup "$BUN_PATH" "$worker_script" \
     >> "$log_file" 2>&1 &
   WORKER_PID=$!
 
-  local pid_file="${HOME}/.claude-mem/worker.pid"
-  mkdir -p "${HOME}/.claude-mem"
+  local pid_file="${HOME}/.agent-mem/worker.pid"
+  mkdir -p "${HOME}/.agent-mem"
   INSTALLER_PID_FILE="$pid_file" INSTALLER_WORKER_PID="$WORKER_PID" node -e "
     const info = {
       pid: parseInt(process.env.INSTALLER_WORKER_PID, 10),
@@ -1173,7 +1173,7 @@ verify_health() {
     warn "Worker health check timed out after ${max_attempts} attempts"
     warn "The worker may still be starting up. Check status with:"
     warn "  curl http://127.0.0.1:37777/api/health"
-    warn "  Or check logs: ~/.claude-mem/logs/"
+    warn "  Or check logs: ~/.agent-mem/logs/"
     return 1
   fi
 
@@ -1206,7 +1206,7 @@ setup_observation_feed() {
   echo ""
   echo -e "  ${COLOR_BOLD}Real-Time Observation Feed${COLOR_RESET}"
   echo ""
-  echo "  claude-mem can stream AI-compressed observations to a messaging"
+  echo "  agent-mem can stream AI-compressed observations to a messaging"
   echo "  channel in real time. Every time an agent learns something,"
   echo "  you'll see it in your chat."
   echo ""
@@ -1214,7 +1214,7 @@ setup_observation_feed() {
   if [[ "$NON_INTERACTIVE" == "true" ]]; then
     info "Non-interactive mode: skipping observation feed setup"
     info "Configure later in ~/.openclaw/openclaw.json under"
-    info "  plugins.entries.claude-mem.config.observationFeed"
+    info "  plugins.entries.agent-mem.config.observationFeed"
     return 0
   fi
 
@@ -1228,7 +1228,7 @@ setup_observation_feed() {
     info "Skipped observation feed setup."
     info "You can configure it later by re-running this installer or"
     info "editing ~/.openclaw/openclaw.json under"
-    info "  plugins.entries.claude-mem.config.observationFeed"
+    info "  plugins.entries.agent-mem.config.observationFeed"
     return 0
   fi
 
@@ -1340,9 +1340,9 @@ write_observation_feed_config() {
     jq --arg channel "$FEED_CHANNEL" --arg target "$FEED_TARGET_ID" '
       .plugins //= {} |
       .plugins.entries //= {} |
-      .plugins.entries["claude-mem"] //= {"enabled": true, "config": {}} |
-      .plugins.entries["claude-mem"].config //= {} |
-      .plugins.entries["claude-mem"].config.observationFeed = {
+      .plugins.entries["agent-mem"] //= {"enabled": true, "config": {}} |
+      .plugins.entries["agent-mem"].config //= {} |
+      .plugins.entries["agent-mem"].config.observationFeed = {
         "enabled": true,
         "channel": $channel,
         "to": $target
@@ -1363,9 +1363,9 @@ with open(config_path) as f:
 
 config.setdefault('plugins', {})
 config['plugins'].setdefault('entries', {})
-config['plugins']['entries'].setdefault('claude-mem', {'enabled': True, 'config': {}})
-config['plugins']['entries']['claude-mem'].setdefault('config', {})
-config['plugins']['entries']['claude-mem']['config']['observationFeed'] = {
+config['plugins']['entries'].setdefault('agent-mem', {'enabled': True, 'config': {}})
+config['plugins']['entries']['agent-mem'].setdefault('config', {})
+config['plugins']['entries']['agent-mem']['config']['observationFeed'] = {
     'enabled': True,
     'channel': channel,
     'to': target_id
@@ -1388,14 +1388,14 @@ with open(config_path, 'w') as f:
 
       if (!config.plugins) config.plugins = {};
       if (!config.plugins.entries) config.plugins.entries = {};
-      if (!config.plugins.entries['claude-mem']) {
-        config.plugins.entries['claude-mem'] = { enabled: true, config: {} };
+      if (!config.plugins.entries['agent-mem']) {
+        config.plugins.entries['agent-mem'] = { enabled: true, config: {} };
       }
-      if (!config.plugins.entries['claude-mem'].config) {
-        config.plugins.entries['claude-mem'].config = {};
+      if (!config.plugins.entries['agent-mem'].config) {
+        config.plugins.entries['agent-mem'].config = {};
       }
 
-      config.plugins.entries['claude-mem'].config.observationFeed = {
+      config.plugins.entries['agent-mem'].config.observationFeed = {
         enabled: true,
         channel: channel,
         to: targetId
@@ -1414,9 +1414,9 @@ with open(config_path, 'w') as f:
   echo ""
   info "Restart your OpenClaw gateway to activate the observation feed."
   info "You should see these log lines:"
-  echo "  [claude-mem] Observation feed starting — channel: ${FEED_CHANNEL}, target: ${FEED_TARGET_ID}"
+  echo "  [agent-mem] Observation feed starting — channel: ${FEED_CHANNEL}, target: ${FEED_TARGET_ID}"
   echo ""
-  info "After restarting, run /claude-mem-feed in any OpenClaw chat to verify"
+  info "After restarting, run /agent-mem-feed in any OpenClaw chat to verify"
   info "the feed is connected."
 }
 
@@ -1440,9 +1440,9 @@ print_completion_summary() {
   echo -e "  ${COLOR_GREEN}✓${COLOR_RESET}  OpenClaw gateway detected"
 
   if [[ -n "$WORKER_VERSION" ]]; then
-    echo -e "  ${COLOR_GREEN}✓${COLOR_RESET}  claude-mem v${COLOR_BOLD}${WORKER_VERSION}${COLOR_RESET} installed and running"
+    echo -e "  ${COLOR_GREEN}✓${COLOR_RESET}  agent-mem v${COLOR_BOLD}${WORKER_VERSION}${COLOR_RESET} installed and running"
   else
-    echo -e "  ${COLOR_GREEN}✓${COLOR_RESET}  claude-mem plugin installed and enabled"
+    echo -e "  ${COLOR_GREEN}✓${COLOR_RESET}  agent-mem plugin installed and enabled"
   fi
 
   echo -e "  ${COLOR_GREEN}✓${COLOR_RESET}  Memory slot configured"
@@ -1453,7 +1453,7 @@ print_completion_summary() {
     echo -e "  ${COLOR_GREEN}✓${COLOR_RESET}  AI provider: ${COLOR_BOLD}${provider_display}${COLOR_RESET}"
   fi
 
-  echo -e "  ${COLOR_GREEN}✓${COLOR_RESET}  Settings written to ~/.claude-mem/settings.json"
+  echo -e "  ${COLOR_GREEN}✓${COLOR_RESET}  Settings written to ~/.agent-mem/settings.json"
 
   if [[ -n "$WORKER_PID" ]] && kill -0 "$WORKER_PID" 2>/dev/null; then
     echo -e "  ${COLOR_GREEN}✓${COLOR_RESET}  Worker running on port ${COLOR_BOLD}37777${COLOR_RESET} (PID: ${WORKER_PID})"
@@ -1462,7 +1462,7 @@ print_completion_summary() {
     uptime_formatted="$(format_uptime_ms "$WORKER_UPTIME")"
     echo -e "  ${COLOR_GREEN}✓${COLOR_RESET}  Worker running on port ${COLOR_BOLD}37777${COLOR_RESET} (PID: ${WORKER_REPORTED_PID}, uptime: ${uptime_formatted})"
   else
-    echo -e "  ${COLOR_YELLOW}⚠${COLOR_RESET}  Worker may not be running — check logs at ~/.claude-mem/logs/"
+    echo -e "  ${COLOR_YELLOW}⚠${COLOR_RESET}  Worker may not be running — check logs at ~/.agent-mem/logs/"
   fi
 
   if [[ "$WORKER_INITIALIZED" != "true" ]] && { [[ -n "$WORKER_REPORTED_PID" ]] || { [[ -n "$WORKER_PID" ]] && kill -0 "$WORKER_PID" 2>/dev/null; }; }; then
@@ -1474,17 +1474,17 @@ print_completion_summary() {
   else
     echo -e "  ${COLOR_YELLOW}─${COLOR_RESET}  Observation feed: not configured (optional)"
     echo -e "     Configure later in ~/.openclaw/openclaw.json under"
-    echo -e "     plugins.entries.claude-mem.config.observationFeed"
+    echo -e "     plugins.entries.agent-mem.config.observationFeed"
   fi
 
   echo ""
   echo -e "  ${COLOR_BOLD}What's next?${COLOR_RESET}"
   echo ""
   echo -e "  ${COLOR_CYAN}1.${COLOR_RESET} Restart your OpenClaw gateway to load the plugin"
-  echo -e "  ${COLOR_CYAN}2.${COLOR_RESET} Verify with ${COLOR_BOLD}/claude-mem-status${COLOR_RESET} in any OpenClaw chat"
+  echo -e "  ${COLOR_CYAN}2.${COLOR_RESET} Verify with ${COLOR_BOLD}/agent-mem-status${COLOR_RESET} in any OpenClaw chat"
   echo -e "  ${COLOR_CYAN}3.${COLOR_RESET} Check the viewer UI at ${COLOR_BOLD}http://localhost:37777${COLOR_RESET}"
   if [[ "$FEED_CONFIGURED" == "true" ]]; then
-    echo -e "  ${COLOR_CYAN}4.${COLOR_RESET} Run ${COLOR_BOLD}/claude-mem-feed${COLOR_RESET} to check feed status"
+    echo -e "  ${COLOR_CYAN}4.${COLOR_RESET} Run ${COLOR_BOLD}/agent-mem-feed${COLOR_RESET} to check feed status"
   fi
   echo ""
   echo -e "  ${COLOR_BOLD}To re-run this installer:${COLOR_RESET}"
@@ -1517,10 +1517,10 @@ main() {
   check_openclaw
 
   echo ""
-  info "${COLOR_BOLD}[3/8]${COLOR_RESET} Installing claude-mem plugin..."
+  info "${COLOR_BOLD}[3/8]${COLOR_RESET} Installing agent-mem plugin..."
 
-  if [[ "$UPGRADE_MODE" == "true" ]] && is_claude_mem_installed; then
-    success "claude-mem already installed at ${CLAUDE_MEM_INSTALL_DIR}"
+  if [[ "$UPGRADE_MODE" == "true" ]] && is_agent_mem_installed; then
+    success "agent-mem already installed at ${AGENT_MEM_INSTALL_DIR}"
     info "Upgrade mode: skipping clone/build/register, updating settings only"
   else
     install_plugin
@@ -1546,8 +1546,8 @@ main() {
     info "Checking if the existing service is healthy..."
     if verify_health; then
       local expected_version=""
-      if [[ -n "$CLAUDE_MEM_INSTALL_DIR" ]] || find_claude_mem_install_dir; then
-        expected_version="$(INSTALLER_PKG="${CLAUDE_MEM_INSTALL_DIR}/package.json" node -e "
+      if [[ -n "$AGENT_MEM_INSTALL_DIR" ]] || find_agent_mem_install_dir; then
+        expected_version="$(INSTALLER_PKG="${AGENT_MEM_INSTALL_DIR}/package.json" node -e "
           try { process.stdout.write(JSON.parse(require('fs').readFileSync(process.env.INSTALLER_PKG, 'utf8')).version || ''); }
           catch(e) {}
         " 2>/dev/null)" || true
@@ -1584,7 +1584,7 @@ main() {
             kill "$WORKER_REPORTED_PID" 2>/dev/null || true
             sleep 1
           fi
-          local pid_file="${HOME}/.claude-mem/worker.pid"
+          local pid_file="${HOME}/.agent-mem/worker.pid"
           if [[ -f "$pid_file" ]]; then
             local file_pid
             file_pid="$(INSTALLER_PID_FILE="$pid_file" node -e "
@@ -1629,14 +1629,14 @@ main() {
     else
       warn "Port 37777 is occupied but not responding to health checks"
       warn "Another process may be using this port. Stop it and re-run the installer,"
-      warn "or change CLAUDE_MEM_WORKER_PORT in ~/.claude-mem/settings.json"
+      warn "or change AGENT_MEM_WORKER_PORT in ~/.agent-mem/settings.json"
     fi
   else
     if start_worker; then
       verify_health || true
     else
       warn "Worker startup failed — you can start it manually later"
-      warn "  cd ~/.openclaw/extensions/claude-mem && bun plugin/scripts/worker-service.cjs"
+      warn "  cd ~/.openclaw/extensions/agent-mem && bun plugin/scripts/worker-service.cjs"
     fi
   fi
 

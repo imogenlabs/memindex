@@ -21,9 +21,9 @@ export interface ProjectMergeResult {
 class DryRunRollback extends Error {}
 
 /**
- * `claude-mem project merge <from> <into>` (plan-20 step 2): fold the memory
+ * `agent-mem project merge <from> <into>` (plan-20 step 2): fold the memory
  * stored under project `from` into project `into`, e.g. the old per-folder keys
- * of directories a CLAUDE_MEM_PROJECT_ENVIRONMENTS entry now groups.
+ * of directories a AGENT_MEM_PROJECT_ENVIRONMENTS entry now groups.
  *
  * Nothing is rewritten. Rows keep their `project` and are stamped
  * `merged_into_project = into`, the alias every read path already honors, the
@@ -64,9 +64,9 @@ export async function mergeProjectInto(opts: {
 
   // Resolved at call time, like resolveDbPath's other callers: the same
   // database for the worker and the CLI, and one a test can point elsewhere.
-  const dbPath = opts.dataDirectory ? path.join(opts.dataDirectory, 'claude-mem.db') : resolveDbPath();
+  const dbPath = opts.dataDirectory ? path.join(opts.dataDirectory, 'agent-mem.db') : resolveDbPath();
   if (!existsSync(dbPath)) {
-    throw new Error(`No claude-mem database at ${dbPath}`);
+    throw new Error(`No agent-mem database at ${dbPath}`);
   }
 
   const chromaTargets: MergedIntoProjectTarget[] = [];
@@ -116,10 +116,10 @@ export async function mergeProjectInto(opts: {
   if (
     !dryRun &&
     chromaTargets.length > 0 &&
-    SettingsDefaultsManager.loadFromFile(path.join(path.dirname(dbPath), 'settings.json')).CLAUDE_MEM_CHROMA_ENABLED !== 'false'
+    SettingsDefaultsManager.loadFromFile(path.join(path.dirname(dbPath), 'settings.json')).AGENT_MEM_CHROMA_ENABLED !== 'false'
   ) {
     try {
-      await new ChromaSync('claude-mem').updateMergedIntoProject(chromaTargets, into);
+      await new ChromaSync('agent-mem').updateMergedIntoProject(chromaTargets, into);
       result.chromaUpdates = chromaTargets.length;
     } catch (error) {
       result.chromaFailed = chromaTargets.length;
@@ -139,7 +139,7 @@ export async function mergeProjectInto(opts: {
 const WORKER_MERGE_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
- * `claude-mem project merge` from the CLI. The running worker holds the Chroma
+ * `agent-mem project merge` from the CLI. The running worker holds the Chroma
  * writer lock, so a merge run in this process could update SQLite but never
  * Chroma: with a worker up, the merge runs inside it (POST /api/projects/merge).
  * This process runs it only when no worker answers (it is then the only

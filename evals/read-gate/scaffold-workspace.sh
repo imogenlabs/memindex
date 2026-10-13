@@ -7,7 +7,7 @@
 # 1. Copies the fixture project into the workspace and dates every file
 #    2026-01-01, older than the seeded observations: the gate skips a file
 #    modified after its newest observation.
-# 2. Links this run's ~/.claude-mem to the arm's data directory. Hooks, the MCP
+# 2. Links this run's ~/.agent-mem to the arm's data directory. Hooks, the MCP
 #    server and the arm's worker then share one data dir, as in a real install,
 #    and nothing reaches a worker on the default port.
 set -euo pipefail
@@ -24,11 +24,11 @@ if [ ! -f "$data_dir_file" ]; then
   echo "No read-gate eval is running ($data_dir_file is missing). Run: npm run eval:read-gate" >&2
   exit 1
 fi
-if [ -e "$HOME/.claude-mem" ] || [ -L "$HOME/.claude-mem" ]; then
-  echo "$HOME/.claude-mem already exists; refusing to replace it" >&2
+if [ -e "$HOME/.agent-mem" ] || [ -L "$HOME/.agent-mem" ]; then
+  echo "$HOME/.agent-mem already exists; refusing to replace it" >&2
   exit 1
 fi
 
 cp -R "$suite_dir/$fixture/." .
 find . -type f -exec touch -t 202601010000 {} +
-ln -s "$(cat "$data_dir_file")" "$HOME/.claude-mem"
+ln -s "$(cat "$data_dir_file")" "$HOME/.agent-mem"

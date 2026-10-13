@@ -71,7 +71,7 @@ class Merge(unittest.TestCase):
 
     def mac_export(self, cs="mac-local-cs2", mid="m2", n=1, inp=50000):
         rows = [dict(src="claude-code", session=cs, sidechain=False, model="claude-fable-5-1", ts=tr.ts(tr.ms(1, 8.3 + i * 0.1)), input=inp, output=1000, cache_write=0, cache_write_1h=0, cache_write_5m=0, cache_read=0, cost_usd_reported=None, device="mac") for i in range(n)]
-        return dict(device="mac", host_label="alex-mbp", exported_at_pt="x", window=tr.W.block(), rows=rows, sessions={mid: dict(content_session_id=cs, project="claude-mem/wt", started_at_epoch=tr.ms(1, 8))})
+        return dict(device="mac", host_label="alex-mbp", exported_at_pt="x", window=tr.W.block(), rows=rows, sessions={mid: dict(content_session_id=cs, project="agent-mem/wt", started_at_epoch=tr.ms(1, 8))})
 
     def test_merge_flips_extrapolated_to_measured(self):
         before = self.build(); li0 = {li["session_ids"][0]: li for li in before["line_items"]}

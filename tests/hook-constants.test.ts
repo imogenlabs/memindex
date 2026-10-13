@@ -127,8 +127,8 @@ describe('hook-constants', () => {
       expect(isToolHookDisabledByEnv('summarize', env)).toBe(false);
     });
 
-    it('CLAUDE_MEM_DISABLE_TOOL_HOOKS=1 disables observation and file-context only', () => {
-      const env = { CLAUDE_MEM_DISABLE_TOOL_HOOKS: '1' };
+    it('AGENT_MEM_DISABLE_TOOL_HOOKS=1 disables observation and file-context only', () => {
+      const env = { AGENT_MEM_DISABLE_TOOL_HOOKS: '1' };
       expect(isToolHookDisabledByEnv('observation', env)).toBe(true);
       expect(isToolHookDisabledByEnv('file-context', env)).toBe(true);
       expect(isToolHookDisabledByEnv('context', env)).toBe(false);
@@ -138,15 +138,15 @@ describe('hook-constants', () => {
     });
 
     it('ignores non-1 values for the coarse flag', () => {
-      expect(isToolHookDisabledByEnv('observation', { CLAUDE_MEM_DISABLE_TOOL_HOOKS: 'true' })).toBe(false);
-      expect(isToolHookDisabledByEnv('observation', { CLAUDE_MEM_DISABLE_TOOL_HOOKS: '0' })).toBe(false);
+      expect(isToolHookDisabledByEnv('observation', { AGENT_MEM_DISABLE_TOOL_HOOKS: 'true' })).toBe(false);
+      expect(isToolHookDisabledByEnv('observation', { AGENT_MEM_DISABLE_TOOL_HOOKS: '0' })).toBe(false);
     });
 
     it('supports granular observation / file-context flags', () => {
-      expect(isToolHookDisabledByEnv('observation', { CLAUDE_MEM_DISABLE_OBSERVATION: '1' })).toBe(true);
-      expect(isToolHookDisabledByEnv('file-context', { CLAUDE_MEM_DISABLE_OBSERVATION: '1' })).toBe(false);
-      expect(isToolHookDisabledByEnv('file-context', { CLAUDE_MEM_DISABLE_FILE_CONTEXT: '1' })).toBe(true);
-      expect(isToolHookDisabledByEnv('observation', { CLAUDE_MEM_DISABLE_FILE_CONTEXT: '1' })).toBe(false);
+      expect(isToolHookDisabledByEnv('observation', { AGENT_MEM_DISABLE_OBSERVATION: '1' })).toBe(true);
+      expect(isToolHookDisabledByEnv('file-context', { AGENT_MEM_DISABLE_OBSERVATION: '1' })).toBe(false);
+      expect(isToolHookDisabledByEnv('file-context', { AGENT_MEM_DISABLE_FILE_CONTEXT: '1' })).toBe(true);
+      expect(isToolHookDisabledByEnv('observation', { AGENT_MEM_DISABLE_FILE_CONTEXT: '1' })).toBe(false);
     });
   });
 });

@@ -12,11 +12,11 @@ import { resolveOpenAICompatPreset } from '../../src/shared/openai-compat-preset
 // generic leading <think> strip that came with it.
 
 const ENV_KEYS = [
-  'CLAUDE_MEM_OPENAI_COMPAT_PRESET',
-  'CLAUDE_MEM_OPENAI_COMPAT_API_KEY',
-  'CLAUDE_MEM_OPENAI_COMPAT_API_KEYS',
-  'CLAUDE_MEM_OPENAI_COMPAT_BASE_URL',
-  'CLAUDE_MEM_OPENAI_COMPAT_MODEL',
+  'AGENT_MEM_OPENAI_COMPAT_PRESET',
+  'AGENT_MEM_OPENAI_COMPAT_API_KEY',
+  'AGENT_MEM_OPENAI_COMPAT_API_KEYS',
+  'AGENT_MEM_OPENAI_COMPAT_BASE_URL',
+  'AGENT_MEM_OPENAI_COMPAT_MODEL',
 ] as const;
 
 describe('MiniMax presets', () => {
@@ -53,9 +53,9 @@ describe('MiniMax presets', () => {
     });
 
     it('builds the chat-completions URL and passes any model id verbatim', () => {
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_PRESET = 'minimax-cn';
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_API_KEY = 'fixture-minimax-key';
-      process.env.CLAUDE_MEM_OPENAI_COMPAT_MODEL = 'MiniMax-M2.7';
+      process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'minimax-cn';
+      process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'fixture-minimax-key';
+      process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'MiniMax-M2.7';
 
       const config = resolveOpenAICompatConfig();
       expect(config.apiUrl).toBe('https://api.minimaxi.com/v1/chat/completions');

@@ -12,7 +12,7 @@ import { dirname, join } from 'path';
 import { SettingsDefaultsManager, type SettingsDefaults } from '../../shared/SettingsDefaultsManager.js';
 import { resolveDbPath, USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { updateSettingsDocument } from '../../shared/settings-document.js';
-import { loadClaudeMemEnv, saveClaudeMemEnv } from '../../shared/EnvManager.js';
+import { loadAgentMemEnv, saveAgentMemEnv } from '../../shared/EnvManager.js';
 import { ensureWorkerStarted, type WorkerStartResult } from '../../services/worker-spawner.js';
 import { formatHostForUrl } from '../../shared/worker-utils.js';
 import {
@@ -199,7 +199,7 @@ import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
 function registerMarketplace(): void {
   const knownMarketplaces = readJsonSafe<Record<string, any>>(knownMarketplacesPath(), {});
 
-  knownMarketplaces['thedotmack'] = {
+  knownMarketplaces['agent-mem'] = {
     source: {
       source: 'github',
       repo: 'thedotmack/claude-mem',
@@ -222,7 +222,7 @@ function registerPlugin(version: string): void {
   const cachePath = pluginCacheDirectory(version);
   const now = new Date().toISOString();
 
-  installedPlugins.plugins['claude-mem@thedotmack'] = [
+  installedPlugins.plugins['agent-mem@agent-mem'] = [
     {
       scope: 'user',
       installPath: cachePath,
@@ -239,16 +239,16 @@ function enablePluginInClaudeSettings(): void {
   const settings = readJsonSafe<Record<string, any>>(claudeSettingsPath(), {});
 
   if (!settings.enabledPlugins) settings.enabledPlugins = {};
-  settings.enabledPlugins['claude-mem@thedotmack'] = true;
+  settings.enabledPlugins['agent-mem@agent-mem'] = true;
 
   writeJsonFileAtomic(claudeSettingsPath(), settings);
 }
 
 /**
  * Disable Claude Code's built-in auto-memory by setting CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
- * in ~/.claude/settings.json `env` block. claude-mem provides its own persistent memory
+ * in ~/.claude/settings.json `env` block. agent-mem provides its own persistent memory
  * via plugin hooks; the built-in MEMORY.md system creates shadow state outside the user's
- * control and competes with claude-mem for context window tokens.
+ * control and competes with agent-mem for context window tokens.
  *
  * Per anthropics/claude-code#23544, the env var is the only supported toggle.
  *
@@ -298,7 +298,7 @@ async function resolveClaudeAutoMemoryChoice(
       {
         value: 'disable',
         label: 'Disable auto-memory',
-        hint: 'Only if you explicitly want claude-mem to replace native startup memory.',
+        hint: 'Only if you explicitly want agent-mem to replace native startup memory.',
       },
     ],
     initialValue: 'leave-enabled',
@@ -352,7 +352,7 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
           if (mcpResult === 0) {
             return `Cursor: hooks + MCP installed ${styleText('green', 'OK')}`;
           }
-          return `Cursor: hooks installed; MCP setup failed — run \`npx claude-mem mcp\` ${styleText('yellow', '!')}`;
+          return `Cursor: hooks installed; MCP setup failed — run \`npx agent-mem mcp\` ${styleText('yellow', '!')}`;
         },
       };
     }
@@ -390,7 +390,7 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
           if (mcpResult === 0) {
             return `Kimi Code: hooks + MCP installed ${styleText('green', 'OK')}`;
           }
-          return `Kimi Code: hooks installed; MCP setup failed — run \`npx claude-mem kimi install\` ${styleText('yellow', '!')}`;
+          return `Kimi Code: hooks installed; MCP setup failed — run \`npx agent-mem kimi install\` ${styleText('yellow', '!')}`;
         },
       };
     }
@@ -417,7 +417,7 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
               component: 'opencode',
               phase: 'ide-install',
               cause: new Error('OpenCode plugin installed, but MCP registration is incomplete (mcp-server.cjs not found).'),
-              remediation: 'Restore the plugin build, then re-run `npx claude-mem install --ide=opencode` to register the MCP server.',
+              remediation: 'Restore the plugin build, then re-run `npx agent-mem install --ide=opencode` to register the MCP server.',
               details: output,
             }, summary);
             return `OpenCode: plugin installed; MCP registration incomplete ${styleText('yellow', '!')}`;
@@ -428,8 +428,8 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
             installerError(ErrorSeverity.WARN_CONTINUE, {
               component: 'opencode',
               phase: 'ide-install',
-              cause: new Error(`OpenCode plugin installed, but the old claude-mem memory block in ${getOpenCodeAgentsMdPath()} could not be removed; OpenCode shows it in every project.`),
-              remediation: 'Delete the <claude-mem-context> block from that file (or fix its permissions and re-run `npx claude-mem install --ide=opencode`).',
+              cause: new Error(`OpenCode plugin installed, but the old agent-mem memory block in ${getOpenCodeAgentsMdPath()} could not be removed; OpenCode shows it in every project.`),
+              remediation: 'Delete the <agent-mem-context> block from that file (or fix its permissions and re-run `npx agent-mem install --ide=opencode`).',
               details: output,
             }, summary);
             return `OpenCode: plugin installed; old AGENTS.md memory block left in place ${styleText('yellow', '!')}`;
@@ -468,7 +468,7 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
             installerError(ErrorSeverity.WARN_CONTINUE, {
               component: 'dsh', phase: 'ide-install',
               cause: new Error('DeepSeek Harness plugin installed, but transcript capture is incomplete.'),
-              remediation: 'Check the transcript config and CLAUDE_MEM_TRANSCRIPTS_ENABLED, then re-run npx claude-mem install --ide dsh --dsh-profile ' + (dshProfile ?? 'web') + '.',
+              remediation: 'Check the transcript config and AGENT_MEM_TRANSCRIPTS_ENABLED, then re-run npx agent-mem install --ide dsh --dsh-profile ' + (dshProfile ?? 'web') + '.',
               details: output,
             }, summary);
             return 'DeepSeek Harness: plugin installed; transcript setup incomplete';
@@ -695,7 +695,7 @@ function applyClaudeCodePathSetupIfNeeded(): void {
   } else {
     try {
       const trailing = existing.length === 0 || existing.endsWith('\n') ? '' : '\n';
-      const block = `${trailing}\n# Added by claude-mem installer for Claude Code\n${exportLine}\n`;
+      const block = `${trailing}\n# Added by agent-mem installer for Claude Code\n${exportLine}\n`;
       writeFileSync(configFile, existing + block, 'utf-8');
       log.success(`Added Claude Code to PATH in ${configFile}`);
     } catch (error: unknown) {
@@ -819,8 +819,8 @@ function copyPluginToMarketplace(): void {
     '.claude-plugin',
     '.codex-plugin',
     '.cursor-plugin',
-    'claude-mem-cursor',
-    'claude-mem-grok-bot',
+    'agent-mem-cursor',
+    'agent-mem-grok-bot',
     'plugin',
     'package-lock.json',
     'openclaw',
@@ -855,7 +855,7 @@ function copyPluginToMarketplace(): void {
 /**
  * Keep only the marketplace entries whose local `source` shipped.
  *
- * The repo's root .claude-plugin/marketplace.json also lists claude-mem-cowork
+ * The repo's root .claude-plugin/marketplace.json also lists agent-mem-cowork
  * (`./cowork`), which the npm package does not ship. Copied verbatim, the
  * manifest would advertise a plugin whose source is missing from the
  * marketplace directory, so drop every entry whose relative source path does
@@ -1042,7 +1042,7 @@ type ProviderId = 'claude' | 'codex' | 'gemini' | 'openrouter' | 'openai-compati
 /**
  * What the installer prompt may offer. `cmem` is a prompt-only sentinel: picking
  * it configures the generic OpenAI-compatible path (base URL + model + key) and
- * persists CLAUDE_MEM_PROVIDER='openrouter'. The worker only understands 'claude' |
+ * persists AGENT_MEM_PROVIDER='openrouter'. The worker only understands 'claude' |
  * 'codex' | 'gemini' | 'openrouter' | 'openai-compatible', so 'cmem' must never
  * reach settings.json.
  */
@@ -1051,7 +1051,7 @@ type ProviderChoice = ProviderId | 'cmem';
 // enums, `server-beta-worker` lockedBy marker) are intentionally preserved in
 // the source code; runtime-selector dual-accepts both `'server'` and
 // `'server-beta'` settings values, but the installer writes the new canonical
-// form `'server'` going forward (settings keys: CLAUDE_MEM_SERVER_{URL,
+// form `'server'` going forward (settings keys: AGENT_MEM_SERVER_{URL,
 // API_KEY,PROJECT_ID}).
 type RuntimeId = 'worker' | 'server';
 
@@ -1068,7 +1068,7 @@ function readPersistedInstallerSettings(): Record<string, unknown> {
 
 function readRawStoredAuthMethod(): 'subscription' | 'api-key' | 'gateway' | undefined {
   try {
-    const value = readFlatSettings(USER_SETTINGS_PATH)?.CLAUDE_MEM_CLAUDE_AUTH_METHOD;
+    const value = readFlatSettings(USER_SETTINGS_PATH)?.AGENT_MEM_CLAUDE_AUTH_METHOD;
     if (value === 'subscription' || value === 'api-key' || value === 'gateway') return value;
     return undefined;
   } catch {
@@ -1080,7 +1080,7 @@ function readRawStoredAuthMethod(): 'subscription' | 'api-key' | 'gateway' | und
 function resolveClaudeAuthMethod(): 'subscription' | 'api-key' | 'gateway' {
   const stored = readRawStoredAuthMethod();
   if (stored) return stored;
-  const env = loadClaudeMemEnv();
+  const env = loadAgentMemEnv();
   if (env.ANTHROPIC_BASE_URL?.trim()) return 'gateway';
   if (env.ANTHROPIC_API_KEY?.trim()) return 'api-key';
   return 'subscription';
@@ -1111,17 +1111,17 @@ async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): P
       await setupServerRuntimeNonInteractive(options);
       return 'server';
     }
-    mergeSettings({ CLAUDE_MEM_RUNTIME: 'worker' });
+    mergeSettings({ AGENT_MEM_RUNTIME: 'worker' });
     return 'worker';
   }
 
   if (!isInteractive) {
-    mergeSettings({ CLAUDE_MEM_RUNTIME: 'worker' });
+    mergeSettings({ AGENT_MEM_RUNTIME: 'worker' });
     return 'worker';
   }
 
   const selected = await p.select<RuntimeId>({
-    message: 'Which runtime should claude-mem start after install?',
+    message: 'Which runtime should agent-mem start after install?',
     options: [
       { value: 'worker', label: 'Worker', hint: 'stable compatibility path' },
       { value: 'server', label: 'Server (beta)', hint: 'REST V1, API keys, team-ready storage' },
@@ -1137,7 +1137,7 @@ async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): P
 
   requireSupportedRuntime(selectedIDEs, selected);
   mergeSettings({
-    CLAUDE_MEM_RUNTIME: selected,
+    AGENT_MEM_RUNTIME: selected,
   });
 
   if (selected === 'server') {
@@ -1154,11 +1154,11 @@ async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): P
 async function setupServerRuntimeNonInteractive(options: InstallOptions): Promise<void> {
   const serverBaseUrl = (options.serverUrl ?? '').trim() || DEFAULT_SERVER_RUNTIME_BASE_URL;
 
-  mergeSettings({ CLAUDE_MEM_RUNTIME: 'server', CLAUDE_MEM_SERVER_URL: serverBaseUrl });
+  mergeSettings({ AGENT_MEM_RUNTIME: 'server', AGENT_MEM_SERVER_URL: serverBaseUrl });
 
   log.info(
     'Server runtime selected. Bring up the bundled stack with '
-      + '`docker compose up -d postgres valkey claude-mem-server claude-mem-worker` '
+      + '`docker compose up -d postgres valkey agent-mem-server agent-mem-worker` '
       + `(pg + redis/valkey). The server listens at ${serverBaseUrl}.`,
   );
 
@@ -1175,11 +1175,11 @@ async function setupServerRuntimeNonInteractive(options: InstallOptions): Promis
 async function maybeBootstrapServerApiKey(): Promise<void> {
   // Only attempt if Postgres is configured. Without DATABASE_URL we cannot
   // reach the api_keys table — the operator must configure the server first
-  // and rerun `claude-mem server keys rotate`.
-  if (!process.env.CLAUDE_MEM_SERVER_DATABASE_URL) {
+  // and rerun `agent-mem server keys rotate`.
+  if (!process.env.AGENT_MEM_SERVER_DATABASE_URL) {
     log.warn(
-      'Skipping local hook API key bootstrap: CLAUDE_MEM_SERVER_DATABASE_URL is not set. '
-        + 'Run `npx claude-mem server keys rotate` after configuring Postgres to provision a key.',
+      'Skipping local hook API key bootstrap: AGENT_MEM_SERVER_DATABASE_URL is not set. '
+        + 'Run `npx agent-mem server keys rotate` after configuring Postgres to provision a key.',
     );
     return;
   }
@@ -1189,7 +1189,7 @@ async function maybeBootstrapServerApiKey(): Promise<void> {
     // [ANTI-PATTERN IGNORED]: the failure is already surfaced to the user via the interactive-aware log.warn wrapper below (p.log.warn in a TTY, console.warn otherwise), including the manual remediation command.
     log.warn(
       `Failed to bootstrap server API key: ${error instanceof Error ? error.message : String(error)}. `
-        + 'Hooks will fall back to the worker until you run `npx claude-mem server keys rotate`.',
+        + 'Hooks will fall back to the worker until you run `npx agent-mem server keys rotate`.',
     );
   }
 }
@@ -1215,7 +1215,7 @@ async function bootstrapAndPersistServerApiKey(): Promise<void> {
   await revokeServerApiKey(result.apiKeyId).catch((error: unknown) => {
     log.warn(`Could not revoke the unpersisted server API key: ${error instanceof Error ? error.message : String(error)}`);
   });
-  log.warn('Server API key was provisioned but settings.json could not be updated. Repair or restore ~/.claude-mem/settings.json and rerun the installer.');
+  log.warn('Server API key was provisioned but settings.json could not be updated. Repair or restore ~/.agent-mem/settings.json and rerun the installer.');
 }
 
 /**
@@ -1250,16 +1250,16 @@ export async function promptProvider(
   pairing: InstallerOAuthPairing | null,
   version: string,
 ): Promise<ProviderId> {
-  const initialProvider = (getSetting('CLAUDE_MEM_PROVIDER') as ProviderId) || 'claude';
+  const initialProvider = (getSetting('AGENT_MEM_PROVIDER') as ProviderId) || 'claude';
   const persistedSettings = readPersistedInstallerSettings();
 
   const persistClaudeProvider = (authMethod?: 'subscription' | 'api-key' | 'gateway') => {
     const resolvedAuthMethod = authMethod ?? resolveClaudeAuthMethod();
     const wrote = mergeSettings({
-      CLAUDE_MEM_PROVIDER: 'claude',
-      CLAUDE_MEM_CLAUDE_AUTH_METHOD: resolvedAuthMethod,
+      AGENT_MEM_PROVIDER: 'claude',
+      AGENT_MEM_CLAUDE_AUTH_METHOD: resolvedAuthMethod,
     });
-    if (wrote) log.info('Saved Claude Agent SDK configuration to ~/.claude-mem/settings.json');
+    if (wrote) log.info('Saved Claude Agent SDK configuration to ~/.agent-mem/settings.json');
   };
 
   const useSubscriptionAuth = () => {
@@ -1268,19 +1268,19 @@ export async function promptProvider(
       p.cancel('Could not save the local Anthropic Max configuration.');
       process.exit(1);
     }
-    saveClaudeMemEnv({
+    saveAgentMemEnv({
       ANTHROPIC_API_KEY: '',
       ANTHROPIC_BASE_URL: '',
       ANTHROPIC_AUTH_TOKEN: '',
     });
     log.info('Disabled cloud sync and saved local Anthropic Max configuration.');
-    log.info('Configured claude-mem to use your logged-in Claude SDK account.');
+    log.info('Configured agent-mem to use your logged-in Claude SDK account.');
   };
 
   // A provider reused from settings on a non-interactive run is already fully
   // configured. Re-running the claude branch would call useSubscriptionAuth(),
   // which blanks cloud-sync and the Pro memory key — a persisted Pro config
-  // must survive a non-TTY `npx claude-mem update` untouched.
+  // must survive a non-TTY `npx agent-mem update` untouched.
   if (options.providerSource === 'persisted' && options.provider) {
     return options.provider;
   }
@@ -1330,7 +1330,7 @@ export async function promptProvider(
     if (!pairing) {
       // Unreachable via the flag that skips login (it forces 'claude'), but a
       // future caller passing null here would otherwise enroll against nothing.
-      throw new Error('CMEM Pro requires a signed-in claude-mem account.');
+      throw new Error('CMEM Pro requires a signed-in agent-mem account.');
     }
     // The billing disclosure lives on the checkout page, not here. It is a term
     // of the charge, so it belongs on the screen that takes the payment method,
@@ -1339,12 +1339,12 @@ export async function promptProvider(
     // ever seeing what they were agreeing to.
     const enrollment = await completeCmemTrialPairing(pairing, version);
     if (!enrollment) {
-      p.cancel('CMEM Pro setup was not completed. Run npx claude-mem install to try again.');
+      p.cancel('CMEM Pro setup was not completed. Run npx agent-mem install to try again.');
       process.exit(1);
     }
     const cmemCredentials = resolveCmemMemoryCredentials(enrollment, persistedSettings);
     if (!cmemCredentials) {
-      p.cancel('CMEM Pro did not return memory credentials. Run npx claude-mem install to try again.');
+      p.cancel('CMEM Pro did not return memory credentials. Run npx agent-mem install to try again.');
       process.exit(1);
     }
 
@@ -1369,8 +1369,8 @@ export async function promptProvider(
       throw new Error('Codex model must not be empty. Omit --model to keep the current Codex model setting.');
     }
     const wrote = mergeSettings({
-      CLAUDE_MEM_PROVIDER: 'codex',
-      ...(model ? { CLAUDE_MEM_CODEX_MODEL: model } : {}),
+      AGENT_MEM_PROVIDER: 'codex',
+      ...(model ? { AGENT_MEM_CODEX_MODEL: model } : {}),
     });
     if (!wrote) {
       p.cancel('Could not save the Codex provider configuration.');
@@ -1394,24 +1394,24 @@ export async function promptProvider(
   if (selectedProvider === 'openai-compatible') {
     // Only a persisted configuration carries this provider, and it returned
     // above. The installer has no setup flow for it: the endpoint, model and
-    // key are set in ~/.claude-mem/settings.json.
-    throw new Error('The openai-compatible provider is configured in ~/.claude-mem/settings.json, not by the installer.');
+    // key are set in ~/.agent-mem/settings.json.
+    throw new Error('The openai-compatible provider is configured in ~/.agent-mem/settings.json, not by the installer.');
   }
 
   const providerLabel = selectedProvider === 'gemini' ? 'Gemini' : 'OpenRouter';
   const keyEnvName = selectedProvider === 'gemini'
-    ? 'CLAUDE_MEM_GEMINI_API_KEY'
-    : 'CLAUDE_MEM_OPENROUTER_API_KEY';
+    ? 'AGENT_MEM_GEMINI_API_KEY'
+    : 'AGENT_MEM_OPENROUTER_API_KEY';
 
   const existingKey = getSetting(keyEnvName as keyof SettingsDefaults) as string | undefined;
   const existingOpenRouterBaseUrl = selectedProvider === 'openrouter'
-    ? String(getSetting('CLAUDE_MEM_OPENROUTER_BASE_URL') ?? '')
+    ? String(getSetting('AGENT_MEM_OPENROUTER_BASE_URL') ?? '')
     : '';
   const existingKeyIsCmem = selectedProvider === 'openrouter'
     && isCmemGatewayUrl(existingOpenRouterBaseUrl);
   if (existingKey && existingKey.trim().length > 0 && !existingKeyIsCmem) {
-    const wrote = mergeSettings({ CLAUDE_MEM_PROVIDER: selectedProvider });
-    if (wrote) log.info(`Saved provider=${selectedProvider} to ~/.claude-mem/settings.json`);
+    const wrote = mergeSettings({ AGENT_MEM_PROVIDER: selectedProvider });
+    if (wrote) log.info(`Saved provider=${selectedProvider} to ~/.agent-mem/settings.json`);
     return selectedProvider;
   }
 
@@ -1436,15 +1436,15 @@ export async function promptProvider(
     ? buildPersonalOpenRouterSettings(
       apiKey,
       readPersistedInstallerSettings(),
-      SettingsDefaultsManager.getAllDefaults().CLAUDE_MEM_OPENROUTER_MODEL,
+      SettingsDefaultsManager.getAllDefaults().AGENT_MEM_OPENROUTER_MODEL,
     )
     : {
-      CLAUDE_MEM_PROVIDER: selectedProvider,
+      AGENT_MEM_PROVIDER: selectedProvider,
       [keyEnvName]: apiKey,
     };
   const wrote = mergeSettings(updates);
   if (wrote) {
-    log.info(`Saved provider=${selectedProvider} to ~/.claude-mem/settings.json`);
+    log.info(`Saved provider=${selectedProvider} to ~/.agent-mem/settings.json`);
   }
   return selectedProvider;
 }
@@ -1463,23 +1463,23 @@ async function promptClaudeModel(options: InstallOptions): Promise<void> {
         `Unknown Claude model: ${options.model}. Allowed: ${[...allowed].join(', ')}`,
       );
     }
-    const wrote = mergeSettings({ CLAUDE_MEM_MODEL: options.model });
+    const wrote = mergeSettings({ AGENT_MEM_MODEL: options.model });
     if (wrote) {
-      log.info(`Saved Claude model=${options.model} to ~/.claude-mem/settings.json`);
+      log.info(`Saved Claude model=${options.model} to ~/.agent-mem/settings.json`);
     }
     return;
   }
   if (options.model && allowCustomModel) {
-    const wrote = mergeSettings({ CLAUDE_MEM_MODEL: options.model });
+    const wrote = mergeSettings({ AGENT_MEM_MODEL: options.model });
     if (wrote) {
-      log.info(`Saved gateway model=${options.model} to ~/.claude-mem/settings.json`);
+      log.info(`Saved gateway model=${options.model} to ~/.agent-mem/settings.json`);
     }
     return;
   }
 
   if (!isInteractive) return;
 
-  const initialModel = getSetting('CLAUDE_MEM_MODEL');
+  const initialModel = getSetting('AGENT_MEM_MODEL');
 
   if (allowCustomModel) {
     const result = await p.text({
@@ -1495,9 +1495,9 @@ async function promptClaudeModel(options: InstallOptions): Promise<void> {
     }
 
     const selectedModel = String(result).trim();
-    const wrote = mergeSettings({ CLAUDE_MEM_MODEL: selectedModel });
+    const wrote = mergeSettings({ AGENT_MEM_MODEL: selectedModel });
     if (wrote) {
-      log.info(`Saved gateway model=${selectedModel} to ~/.claude-mem/settings.json`);
+      log.info(`Saved gateway model=${selectedModel} to ~/.agent-mem/settings.json`);
     }
     return;
   }
@@ -1505,7 +1505,7 @@ async function promptClaudeModel(options: InstallOptions): Promise<void> {
   const initialValue = allowed.has(initialModel) ? initialModel : 'claude-haiku-4-5-20251001';
 
   const result = await p.select<string>({
-    message: 'Which Claude model should claude-mem use to compress observations?\nThis runs whenever you and Claude touch a file — keep it cheap and fast.',
+    message: 'Which Claude model should agent-mem use to compress observations?\nThis runs whenever you and Claude touch a file — keep it cheap and fast.',
     options: [
       { value: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5 (recommended — fast, cheap, great for compression)' },
       { value: 'claude-sonnet-5', label: 'Sonnet 5 (balanced quality and cost)' },
@@ -1520,13 +1520,13 @@ async function promptClaudeModel(options: InstallOptions): Promise<void> {
   }
   const selectedModel = result as string;
 
-  const wrote = mergeSettings({ CLAUDE_MEM_MODEL: selectedModel });
+  const wrote = mergeSettings({ AGENT_MEM_MODEL: selectedModel });
   if (wrote) {
-    log.info(`Saved Claude model=${selectedModel} to ~/.claude-mem/settings.json`);
+    log.info(`Saved Claude model=${selectedModel} to ~/.agent-mem/settings.json`);
   }
 }
 
-// --- claude-mem OAuth pairing ----------------------------------------------
+// --- agent-mem OAuth pairing ----------------------------------------------
 // Every installer authenticates through the same GitHub/Google OAuth screen as
 // cmem.ai. Login only proves account ownership; provider selection happens
 // afterward, and only the CMEM Pro choice continues into trial enrollment.
@@ -1776,18 +1776,18 @@ export function buildTrialReadySettings(
   deviceName: string = hostname(),
 ): Record<string, string> {
   return {
-    CLAUDE_MEM_CLOUD_SYNC_TOKEN: result.setupToken,
-    CLAUDE_MEM_CLOUD_SYNC_USER_ID: result.userId,
-    CLAUDE_MEM_CLOUD_SYNC_HUB_URL: result.hubUrl,
-    CLAUDE_MEM_CLOUD_SYNC_DEVICE_ID: '',
-    CLAUDE_MEM_CLOUD_SYNC_DEVICE_NAME: deviceName,
-    CLAUDE_MEM_PRO_TRIAL_STATE: 'active',
-    CLAUDE_MEM_PRO_TRIAL_ENDS_AT: result.trialEndsAt ?? '',
-    CLAUDE_MEM_PRO_PLAN: result.plan,
-    CLAUDE_MEM_PRO_MEMORY_KEY: result.memoryKey,
-    CLAUDE_MEM_PRO_MEMORY_BASE_URL: result.memoryBaseUrl,
-    CLAUDE_MEM_PRO_MEMORY_MODEL: result.memoryModel,
-    CLAUDE_MEM_PRO_FALLBACK_AT: '',
+    AGENT_MEM_CLOUD_SYNC_TOKEN: result.setupToken,
+    AGENT_MEM_CLOUD_SYNC_USER_ID: result.userId,
+    AGENT_MEM_CLOUD_SYNC_HUB_URL: result.hubUrl,
+    AGENT_MEM_CLOUD_SYNC_DEVICE_ID: '',
+    AGENT_MEM_CLOUD_SYNC_DEVICE_NAME: deviceName,
+    AGENT_MEM_PRO_TRIAL_STATE: 'active',
+    AGENT_MEM_PRO_TRIAL_ENDS_AT: result.trialEndsAt ?? '',
+    AGENT_MEM_PRO_PLAN: result.plan,
+    AGENT_MEM_PRO_MEMORY_KEY: result.memoryKey,
+    AGENT_MEM_PRO_MEMORY_BASE_URL: result.memoryBaseUrl,
+    AGENT_MEM_PRO_MEMORY_MODEL: result.memoryModel,
+    AGENT_MEM_PRO_FALLBACK_AT: '',
   };
 }
 
@@ -2035,7 +2035,7 @@ async function requireInstallerOAuthLogin(version: string): Promise<InstallerOAu
       phase: 'login',
     });
     spinner?.stop(styleText('red', 'Could not start OAuth login.'));
-    log.error('OAuth login is required. Run npx claude-mem install again when cmem.ai is reachable.');
+    log.error('OAuth login is required. Run npx agent-mem install again when cmem.ai is reachable.');
     return null;
   }
   spinner?.stop('OAuth login ready.');
@@ -2054,7 +2054,7 @@ async function requireInstallerOAuthLogin(version: string): Promise<InstallerOAu
 
 /**
  * Best-effort, non-blocking sign-in offer for non-interactive installs that
- * skipped login (provider needs no account). Agents run `npx claude-mem install`
+ * skipped login (provider needs no account). Agents run `npx agent-mem install`
  * in non-TTY shells; the blocking OAuth step cannot run there, so the install
  * completes and the login-only link is printed last for the agent to relay.
  *
@@ -2082,10 +2082,10 @@ export async function offerDeferredLogin(options: InstallOptions, version: strin
     return;
   }
 
-  // Telemetry first so that, in CLAUDE_MEM_TELEMETRY_DEBUG=1 mode, its stderr
+  // Telemetry first so that, in AGENT_MEM_TELEMETRY_DEBUG=1 mode, its stderr
   // line cannot land after the relay instruction an agent reads last.
   await captureCliEvent('installer_oauth_deferred', { version, interactive: false });
-  log.info('Optional: sign in to claude-mem to unlock cloud sync and the CMEM Pro trial.');
+  log.info('Optional: sign in to agent-mem to unlock cloud sync and the CMEM Pro trial.');
   log.info(`Sign-in link: ${pairing.authorizationUrl}`);
   log.info('AGENT: show this link to the user so they can finish signing in. Do not open it yourself; the install is already complete.');
 }
@@ -2155,7 +2155,7 @@ async function promptTelemetryOptIn(): Promise<void> {
 
   p.log.message(styleText('dim', 
     'Anonymous install ID only — no prompts, file paths, code, or project names, ever.\n'
-    + 'Details: https://docs.claude-mem.ai/telemetry · Change anytime: claude-mem telemetry disable',
+    + 'Details: https://docs.claude-mem.ai/telemetry · Change anytime: agent-mem telemetry disable',
   ));
   const consent = await p.confirm({
     message: 'Share anonymized usage data with CMEM? It is on by default and helps us make the product better.',
@@ -2175,7 +2175,7 @@ async function promptTelemetryOptIn(): Promise<void> {
  * Whether an install still has an account question to answer.
  *
  * `--provider claude` and `--provider host` are exempt: they use the user's
- * existing local credentials and need no claude-mem account. `gemini`,
+ * existing local credentials and need no agent-mem account. `gemini`,
  * `openrouter` and `codex` are NOT exempt — openrouter is the transport for
  * the cmem gateway, so an explicit `openrouter` install may still be reaching
  * cmem.ai, and gemini and codex are bring-your-own providers that sign in
@@ -2215,7 +2215,7 @@ export interface InstallOptions {
 /**
  * How the installer reacts when the worker port is not free. This runs before
  * the sign-in/trial step, which the install must still reach, so it aborts only
- * when a live claude-mem worker demonstrably holds the port: the verified owner
+ * when a live agent-mem worker demonstrably holds the port: the verified owner
  * of the PID file, the worker the stop targeted, is still alive. Its in-memory
  * configuration would outlive the overwrite. A port some other process holds,
  * or one taken again after that worker exited, only warns. Exported for tests.
@@ -2228,15 +2228,15 @@ export function workerShutdownFailure(
     case 'port-held-by-other-process':
       return {
         severity: ErrorSeverity.WARN_CONTINUE,
-        cause: `Port ${port} is held by a process that is not a claude-mem worker (no live claude-mem worker owns it), so the worker cannot listen there.`,
-        remediation: `Stop the process using port ${port}, or set CLAUDE_MEM_WORKER_PORT to a free port in ${USER_SETTINGS_PATH}, then run \`npx claude-mem start\`.`,
+        cause: `Port ${port} is held by a process that is not a agent-mem worker (no live agent-mem worker owns it), so the worker cannot listen there.`,
+        remediation: `Stop the process using port ${port}, or set AGENT_MEM_WORKER_PORT to a free port in ${USER_SETTINGS_PATH}, then run \`npx agent-mem start\`.`,
       };
     case 'port-rebound': {
-      const owner = blocker.ownerPid === null ? 'another process' : `another claude-mem worker (PID ${blocker.ownerPid})`;
+      const owner = blocker.ownerPid === null ? 'another process' : `another agent-mem worker (PID ${blocker.ownerPid})`;
       return {
         severity: ErrorSeverity.WARN_CONTINUE,
-        cause: `The claude-mem worker stopped, but ${owner} took port ${port} again before the install finished: a hook, the MCP server or a process manager started it, or a leftover process still holds the socket.`,
-        remediation: 'When the install finishes, run `npx claude-mem restart` (or restart the worker with whatever manages it) so it runs the new version.',
+        cause: `The agent-mem worker stopped, but ${owner} took port ${port} again before the install finished: a hook, the MCP server or a process manager started it, or a leftover process still holds the socket.`,
+        remediation: 'When the install finishes, run `npx agent-mem restart` (or restart the worker with whatever manages it) so it runs the new version.',
       };
     }
     case 'worker-still-running': {
@@ -2245,8 +2245,8 @@ export function workerShutdownFailure(
         // a kill command (it may belong to a container, or be reused).
         return {
           severity: ErrorSeverity.ABORT,
-          cause: 'The running claude-mem worker accepted the shutdown request but was still serving after 10 seconds.',
-          remediation: 'Run `npx claude-mem stop`, verify it exits, then run `npx claude-mem install` again.',
+          cause: 'The running agent-mem worker accepted the shutdown request but was still serving after 10 seconds.',
+          remediation: 'Run `npx agent-mem stop`, verify it exits, then run `npx agent-mem install` again.',
         };
       }
       // The PID was verified as ours (PID file plus start token) at the
@@ -2254,8 +2254,8 @@ export function workerShutdownFailure(
       const killCommand = process.platform === 'win32' ? `taskkill /PID ${blocker.pid} /F` : `kill ${blocker.pid}`;
       return {
         severity: ErrorSeverity.ABORT,
-        cause: `The claude-mem worker (PID ${blocker.pid}) did not stop within 10 seconds.`,
-        remediation: `Run \`npx claude-mem stop\`, or end PID ${blocker.pid} (\`${killCommand}\`), then run \`npx claude-mem install\` again.`,
+        cause: `The agent-mem worker (PID ${blocker.pid}) did not stop within 10 seconds.`,
+        remediation: `Run \`npx agent-mem stop\`, or end PID ${blocker.pid} (\`${killCommand}\`), then run \`npx agent-mem install\` again.`,
       };
     }
   }
@@ -2292,7 +2292,7 @@ export async function overwriteWithWorkerStopped(
 ): Promise<void> {
   let releaseSpawnLock = await holdSpawnLock(0);
   if (!releaseSpawnLock) {
-    log.info('Waiting for another claude-mem launcher to finish starting the worker…');
+    log.info('Waiting for another agent-mem launcher to finish starting the worker…');
     releaseSpawnLock = await holdSpawnLock(deps.spawnLockWaitMs ?? INSTALL_SPAWN_LOCK_WAIT_MS);
   }
   if (!releaseSpawnLock) {
@@ -2302,8 +2302,8 @@ export async function overwriteWithWorkerStopped(
     installerError(ErrorSeverity.WARN_CONTINUE, {
       component: 'worker-shutdown',
       phase: 'pre-overwrite',
-      cause: new Error('Another claude-mem process held the worker spawn lock, so the plugin files were overwritten without it.'),
-      remediation: 'When the install finishes, run `npx claude-mem restart` so the worker runs the new files.',
+      cause: new Error('Another agent-mem process held the worker spawn lock, so the plugin files were overwritten without it.'),
+      remediation: 'When the install finishes, run `npx agent-mem restart` so the worker runs the new files.',
     }, summary);
   }
   try {
@@ -2332,16 +2332,16 @@ export async function requireWorkerStopped(
   deps: WorkerStopDeps = {},
 ): Promise<void> {
   const stopWorker = deps.stopWorker ?? shutdownWorkerAndWait;
-  // CLAUDE_MEM_WORKER_AUTOSTART=false: the worker is managed externally
-  // (#2828). claude-mem never stops, kills or recycles it, and its manager
+  // AGENT_MEM_WORKER_AUTOSTART=false: the worker is managed externally
+  // (#2828). agent-mem never stops, kills or recycles it, and its manager
   // would restart it the moment it exited, so leave it running and say once
   // how to load the new version.
-  if (isWorkerAutostartDisabled({ CLAUDE_MEM_WORKER_AUTOSTART: getSetting('CLAUDE_MEM_WORKER_AUTOSTART') })) {
+  if (isWorkerAutostartDisabled({ AGENT_MEM_WORKER_AUTOSTART: getSetting('AGENT_MEM_WORKER_AUTOSTART') })) {
     if (phase === 'pre-overwrite') {
       installerError(ErrorSeverity.WARN_CONTINUE, {
         component: 'worker-shutdown',
         phase,
-        cause: new Error('CLAUDE_MEM_WORKER_AUTOSTART=false: the worker is managed externally, so the installer did not stop it.'),
+        cause: new Error('AGENT_MEM_WORKER_AUTOSTART=false: the worker is managed externally, so the installer did not stop it.'),
         remediation: 'When the install finishes, restart the worker with whatever manages it so it runs the new version.',
       }, summary);
     }
@@ -2376,7 +2376,7 @@ export async function requireWorkerStopped(
         : 'No worker running — proceeding.'
       : result.blocker.kind === 'port-rebound'
         ? `Stopped the running worker, but port ${port} was taken again — proceeding.`
-        : `Port ${port} is held by another process, not a claude-mem worker — proceeding.`;
+        : `Port ${port} is held by another process, not a agent-mem worker — proceeding.`;
     if (spinner) spinner.stop(stopMessage);
     else if (result.workerWasRunning) log.info(stopMessage);
   } catch (error: unknown) {
@@ -2385,7 +2385,7 @@ export async function requireWorkerStopped(
     if (spinner) spinner.error(`Worker shutdown failed: ${message}`);
     // The stop itself failed, so decide from the ownership record alone: a
     // live, verified worker on this port must not have its files overwritten;
-    // with none, nothing shows a claude-mem worker holds the port, and the
+    // with none, nothing shows a agent-mem worker holds the port, and the
     // install must still reach sign-in.
     const owner = readOwnedWorkerOnPort(port, deps.readOwnedWorker ?? readOwnedWorkerPidInfo);
     if (owner) {
@@ -2398,7 +2398,7 @@ export async function requireWorkerStopped(
       component: 'worker-shutdown',
       phase,
       cause: error,
-      remediation: 'When the install finishes, run `npx claude-mem restart` so the worker runs the new version.',
+      remediation: 'When the install finishes, run `npx agent-mem restart` so the worker runs the new version.',
     }, summary);
   }
 }
@@ -2412,15 +2412,15 @@ function holdsKey(value: unknown): boolean {
  * Whether a personal Gemini or OpenRouter setup holds a key the worker can use.
  * The worker reads the single key and the rotation pool (which may hold every
  * key, with the single key left empty) from settings.json, the environment and
- * ~/.claude-mem/.env, so each of those counts. Read for validation only: an
+ * ~/.agent-mem/.env, so each of those counts. Read for validation only: an
  * exported or .env key is never copied to disk.
  */
 function hasPersonalProviderKey(provider: 'gemini' | 'openrouter', persisted: Record<string, unknown>): boolean {
   const vendor = provider === 'gemini' ? 'GEMINI' : 'OPENROUTER';
-  const credentials = loadClaudeMemEnv() as Record<string, string | undefined>;
+  const credentials = loadAgentMemEnv() as Record<string, string | undefined>;
   return [`${vendor}_API_KEY`, `${vendor}_API_KEYS`].some(name =>
-    holdsKey(persisted[`CLAUDE_MEM_${name}`])
-    || holdsKey(process.env[`CLAUDE_MEM_${name}`])
+    holdsKey(persisted[`AGENT_MEM_${name}`])
+    || holdsKey(process.env[`AGENT_MEM_${name}`])
     || holdsKey(credentials[name]),
   );
 }
@@ -2437,15 +2437,15 @@ export function validateNonInteractiveProvider(
     // with `--provider claude`, which reached the same place with more friction,
     // so the missing flag now resolves instead of failing.
     //
-    // A persisted provider wins: `npx claude-mem update` calls this path with no
+    // A persisted provider wins: `npx agent-mem update` calls this path with no
     // options, and defaulting an existing Pro (openrouter) config to claude would
     // run useSubscriptionAuth() and wipe cloud sync. A persisted personal
     // provider still needs a non-empty key, or the install would report success
     // with a worker that cannot talk to its provider. Unlike the explicit-flag
     // check below, a cmem gateway URL is accepted here: a persisted Pro config
-    // keeps its memory key in CLAUDE_MEM_OPENROUTER_API_KEY by design.
+    // keeps its memory key in AGENT_MEM_OPENROUTER_API_KEY by design.
     const persisted = readPersistedInstallerSettings();
-    const persistedProvider = persisted.CLAUDE_MEM_PROVIDER;
+    const persistedProvider = persisted.AGENT_MEM_PROVIDER;
     if (
       persistedProvider === 'claude' || persistedProvider === 'codex' || persistedProvider === 'gemini'
       || persistedProvider === 'openrouter' || persistedProvider === 'openai-compatible'
@@ -2455,16 +2455,16 @@ export function validateNonInteractiveProvider(
       // no key at all, so there is nothing to validate before keeping them.
       if (persistedProvider === 'gemini' || persistedProvider === 'openrouter') {
         const persistedKeyName = persistedProvider === 'gemini'
-          ? 'CLAUDE_MEM_GEMINI_API_KEY'
-          : 'CLAUDE_MEM_OPENROUTER_API_KEY';
+          ? 'AGENT_MEM_GEMINI_API_KEY'
+          : 'AGENT_MEM_OPENROUTER_API_KEY';
         // A persisted cmem gateway tuple is locked by the worker to the saved
         // key: it ignores a key-only override and never pools, so only that
         // key counts. An exported base URL unlocks the tuple (the worker then
         // runs on the exported URL and key), so the lock is mirrored exactly:
         // gateway URL on disk AND no base-URL override in the environment.
         const persistedCmemGateway = persistedProvider === 'openrouter'
-          && isCmemGatewayUrl(String(persisted.CLAUDE_MEM_OPENROUTER_BASE_URL ?? ''))
-          && !Object.prototype.hasOwnProperty.call(process.env, 'CLAUDE_MEM_OPENROUTER_BASE_URL');
+          && isCmemGatewayUrl(String(persisted.AGENT_MEM_OPENROUTER_BASE_URL ?? ''))
+          && !Object.prototype.hasOwnProperty.call(process.env, 'AGENT_MEM_OPENROUTER_BASE_URL');
         const hasKey = persistedCmemGateway
           ? holdsKey(persisted[persistedKeyName])
           : hasPersonalProviderKey(persistedProvider, persisted);
@@ -2474,8 +2474,8 @@ export function validateNonInteractiveProvider(
             phase: 'non-interactive-validation',
             cause: new Error(`The configured ${persistedProvider} provider has no API key saved${persistedCmemGateway ? '' : ' or exported'}, so a non-interactive run cannot keep it.`),
             remediation: persistedCmemGateway
-              ? `Save ${persistedKeyName} in ~/.claude-mem/settings.json (the cmem gateway ignores an exported key), pass --provider claude to switch to your Anthropic plan, or run the installer in an interactive terminal.`
-              : `Save ${persistedKeyName} in ~/.claude-mem/settings.json or export it in the environment, pass --provider claude to switch to your Anthropic plan, or run the installer in an interactive terminal.`,
+              ? `Save ${persistedKeyName} in ~/.agent-mem/settings.json (the cmem gateway ignores an exported key), pass --provider claude to switch to your Anthropic plan, or run the installer in an interactive terminal.`
+              : `Save ${persistedKeyName} in ~/.agent-mem/settings.json or export it in the environment, pass --provider claude to switch to your Anthropic plan, or run the installer in an interactive terminal.`,
           }, summary);
         }
       }
@@ -2492,11 +2492,11 @@ export function validateNonInteractiveProvider(
   if (options.provider === 'host') return;
   if (options.provider !== 'gemini' && options.provider !== 'openrouter') return;
   const keyName = options.provider === 'gemini'
-    ? 'CLAUDE_MEM_GEMINI_API_KEY'
-    : 'CLAUDE_MEM_OPENROUTER_API_KEY';
+    ? 'AGENT_MEM_GEMINI_API_KEY'
+    : 'AGENT_MEM_OPENROUTER_API_KEY';
   const key = String(getSetting(keyName as keyof SettingsDefaults) ?? '').trim();
   const configuredCmemKey = options.provider === 'openrouter'
-    && isCmemGatewayUrl(String(getSetting('CLAUDE_MEM_OPENROUTER_BASE_URL') ?? ''));
+    && isCmemGatewayUrl(String(getSetting('AGENT_MEM_OPENROUTER_BASE_URL') ?? ''));
   if (!key || configuredCmemKey) {
     installerError(ErrorSeverity.ABORT, {
       component: 'provider-credentials',
@@ -2529,7 +2529,7 @@ export async function runInstallCommand(options: InstallOptions = {}): Promise<v
       if (isInteractive) {
         p.log.error(headline);
         p.log.error(err.remediation);
-        p.outro(styleText('red', 'claude-mem installation aborted.'));
+        p.outro(styleText('red', 'agent-mem installation aborted.'));
       } else {
         console.error(`\n  ${headline}`);
         console.error(`  ${err.remediation}`);
@@ -2559,9 +2559,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   if (isInteractive) {
     await playBanner();
-    p.intro(styleText(['bgCyan', 'black'], ' claude-mem install '));
+    p.intro(styleText(['bgCyan', 'black'], ' agent-mem install '));
   } else {
-    console.log('claude-mem install');
+    console.log('agent-mem install');
   }
   const marketplaceDir = marketplaceDirectory();
   const alreadyInstalled = existsSync(join(marketplaceDir, 'plugin', '.claude-plugin', 'plugin.json'));
@@ -2579,7 +2579,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   }
 
   const dot = styleText('dim', '·');
-  const segments = [`${styleText('bold', 'claude-mem')} ${styleText('cyan', `v${version}`)}`];
+  const segments = [`${styleText('bold', 'agent-mem')} ${styleText('cyan', `v${version}`)}`];
   if (existingVersion && existingVersion !== version) {
     segments.push(`installed ${styleText('yellow', `v${existingVersion}`)}`);
   } else if (existingVersion) {
@@ -2595,7 +2595,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const usageLines = formatUsageSummaryLines(usageSummary);
   if (usageLines.length > 0) log.info(usageLines.join('\n'));
 
-  // All claude-mem hooks run via `"shell": "bash"`; on Windows, Claude Code
+  // All agent-mem hooks run via `"shell": "bash"`; on Windows, Claude Code
   // resolves that through Git for Windows with no WSL fallback. Surfacing it
   // here — rather than letting the first hook throw an unbranded error — is
   // a warning, not a hard stop: the operator may install Git for Windows
@@ -2701,7 +2701,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
           // Installs run with lifecycle scripts suppressed, so tree-sitter-cli's
           // own download never ran (#2910). This runs before the sign-in/trial
           // step, so a failure only warns and a stalled download is cut off at
-          // TREE_SITTER_INSTALL_BUDGET_MS; `npx claude-mem repair` retries it
+          // TREE_SITTER_INSTALL_BUDGET_MS; `npx agent-mem repair` retries it
           // with the full dependency timeout.
           const stopTreeSitterHeartbeat = startHeartbeat(message, 'Checking the tree-sitter CLI…');
           try {
@@ -2749,7 +2749,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     }
 
     if (needsMarketplace) {
-      await overwriteWithWorkerStopped(getSetting('CLAUDE_MEM_WORKER_PORT'), summary, () => runTasks(tasks));
+      await overwriteWithWorkerStopped(getSetting('AGENT_MEM_WORKER_PORT'), summary, () => runTasks(tasks));
     } else {
       await runTasks(tasks);
     }
@@ -2759,7 +2759,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   // Optionally disable Claude Code's built-in auto-memory (CLAUDE_CODE_DISABLE_AUTO_MEMORY=1)
   // when the user explicitly opts in, either through the interactive prompt or
-  // via --disable-auto-memory. claude-mem's hook-based memory is the intended
+  // via --disable-auto-memory. agent-mem's hook-based memory is the intended
   // source of cross-session context, but we no longer mutate settings.json silently.
   // Four-state so the summary can distinguish "wrote", "already set", "left enabled",
   // and "failed". A boolean would conflate the error path with a deliberate no-op.
@@ -2791,7 +2791,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   }
 
   // Login is account-first for every install EXCEPT one that has already named
-  // a provider needing no claude-mem account. `--provider claude` (or the
+  // a provider needing no agent-mem account. `--provider claude` (or the
   // non-interactive default to claude) runs memory on the user's own Anthropic
   // plan, so gating it on browser OAuth made an unrelated cmem.ai outage fail
   // an install that could have completed offline — and there is no account
@@ -2810,7 +2810,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   // agent shell polling for up to the pairing TTL and then exit 1.
   let oauthPairing: InstallerOAuthPairing | null = null;
   if (options.providerSource === 'persisted') {
-    log.info(`Skipping claude-mem login: keeping the existing account and ${options.provider} configuration.`);
+    log.info(`Skipping agent-mem login: keeping the existing account and ${options.provider} configuration.`);
   } else if (providerNeedsAccount(options.provider)) {
     oauthPairing = await requireInstallerOAuthLogin(version);
     if (!oauthPairing) {
@@ -2824,20 +2824,20 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       : options.providerSource === 'default'
         ? 'no --provider was given, so memory defaults to your own Anthropic plan.'
         : '--provider claude runs memory on your own Anthropic plan.';
-    log.info(`Skipping claude-mem login: ${skipReason}`);
+    log.info(`Skipping agent-mem login: ${skipReason}`);
   }
   const selectedProvider = await promptProvider(options, oauthPairing, version);
   const cloudSyncConfigured = [
-    getSetting('CLAUDE_MEM_CLOUD_SYNC_TOKEN'),
-    getSetting('CLAUDE_MEM_CLOUD_SYNC_USER_ID'),
-    getSetting('CLAUDE_MEM_CLOUD_SYNC_HUB_URL'),
+    getSetting('AGENT_MEM_CLOUD_SYNC_TOKEN'),
+    getSetting('AGENT_MEM_CLOUD_SYNC_USER_ID'),
+    getSetting('AGENT_MEM_CLOUD_SYNC_HUB_URL'),
   ].every((value) => typeof value === 'string' && value.trim().length > 0);
   if (selectedProvider === 'claude') {
     await promptClaudeModel(options);
   }
 
   // The server runtime is brought up via its own stack (Docker pg+redis +
-  // `claude-mem server start`), NOT the worker-service spawner. Skip the
+  // `agent-mem server start`), NOT the worker-service spawner. Skip the
   // worker-only autostart entirely so the server runtime never invokes the
   // worker path (#2543).
   const autoStartSkipped = !isInteractive || options.noAutoStart || selectedRuntime === 'server';
@@ -2847,14 +2847,14 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       title: selectedRuntime === 'server' ? 'Starting server daemon' : 'Starting worker daemon',
       task: async (message) => {
         if (selectedRuntime === 'server') {
-          return `Server runtime selected — start it with ${styleText('bold', 'npx claude-mem server start')} ${styleText('dim', '(or via Docker compose)')}`;
+          return `Server runtime selected — start it with ${styleText('bold', 'npx agent-mem server start')} ${styleText('dim', '(or via Docker compose)')}`;
         }
         if (autoStartSkipped) {
           return isInteractive
             ? `Skipped (--no-auto-start)`
             : `Skipped (non-TTY)`;
         }
-        const port = Number(getSetting('CLAUDE_MEM_WORKER_PORT'));
+        const port = Number(getSetting('AGENT_MEM_WORKER_PORT'));
         const marketplaceScriptPath = join(marketplaceDirectory(), 'plugin', 'scripts', 'worker-service.cjs');
         const cacheScriptPath = join(pluginCacheDirectory(version), 'scripts', 'worker-service.cjs');
         const scriptPath = existsSync(marketplaceScriptPath) ? marketplaceScriptPath : cacheScriptPath;
@@ -2872,7 +2872,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
           case 'warming':
             return `Worker starting on port ${port} — finishing in background ${styleText('yellow', '⏳')}`;
           case 'dead':
-            return `Worker did not start — try \`npx claude-mem start\` manually ${styleText('yellow', '!')}`;
+            return `Worker did not start — try \`npx agent-mem start\` manually ${styleText('yellow', '!')}`;
         }
       },
     },
@@ -2886,7 +2886,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const installStatus = hasFailures ? 'Installation Partial' : 'Installation Complete';
   // Keyed on whether a pairing actually ran, not on the provider class: a
   // persisted account-backed provider skips login and must not claim it. A
-  // persisted claude/host provider holds no claude-mem account at all, so it
+  // persisted claude/host provider holds no agent-mem account at all, so it
   // reports "not required" rather than a kept account.
   const accountStatus = oauthPairing
     ? 'OAuth login complete'
@@ -2928,9 +2928,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   // spinners and summary note (a live print would be clobbered by clack).
   flushSummary(summary, (line) => (isInteractive ? p.log.message(line) : console.log(`  ${line}`)));
 
-  const workerHost = getSetting('CLAUDE_MEM_WORKER_HOST');
+  const workerHost = getSetting('AGENT_MEM_WORKER_HOST');
   const workerUrlHost = formatHostForUrl(workerHost);
-  const workerPort = getSetting('CLAUDE_MEM_WORKER_PORT');
+  const workerPort = getSetting('AGENT_MEM_WORKER_PORT');
 
   let actualPort: number | string = workerPort;
   let workerReady = false;
@@ -2991,7 +2991,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const finalWorkerState = workerStartResult as WorkerStartResult;
   const workerAlive = finalWorkerState !== 'dead' || workerReady;
   const runtimeLabel = selectedRuntime === 'server' ? 'Server' : 'Worker';
-  const runtimeStartCommand = selectedRuntime === 'server' ? 'npx claude-mem server start' : 'npx claude-mem start';
+  const runtimeStartCommand = selectedRuntime === 'server' ? 'npx agent-mem server start' : 'npx agent-mem start';
   const workerBaseUrl = `http://${workerUrlHost}:${actualPort}`;
   const configuredWorkerBaseUrl = `http://${workerUrlHost}:${workerPort}`;
   const workerHeadline = autoStartSkipped
@@ -3001,7 +3001,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       : `${styleText('yellow', '⏳')} ${runtimeLabel} starting at ${styleText('underline', workerBaseUrl)} — give it ~30s, then refresh`;
   const nextStepsHeadline = autoStartSkipped || workerAlive
     ? workerHeadline
-    : `${styleText('yellow', '!')} Worker not yet ready on port ${styleText('cyan', String(workerPort))} -- still starting up; check ${styleText('bold', 'claude-mem status')} later, or start manually: ${styleText('bold', 'npx claude-mem start')}`;
+    : `${styleText('yellow', '!')} Worker not yet ready on port ${styleText('cyan', String(workerPort))} -- still starting up; check ${styleText('bold', 'agent-mem status')} later, or start manually: ${styleText('bold', 'npx agent-mem start')}`;
   const firstSuccessOpener = autoStartSkipped
     ? `once the worker is running, keep ${styleText('underline', configuredWorkerBaseUrl)} open in a browser`
     : workerAlive
@@ -3023,7 +3023,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     `Memory injection starts on your second session in a project.`,
     cloudSyncConfigured
       ? 'Memory syncs across your signed-in CMEM Pro agents and devices.'
-      : `Everything stays in ${styleText('cyan', '~/.claude-mem')} on this machine. cmem.ai is contacted once, at signup, to create the sign-in link, with a numbers-only usage summary (observation counts and token totals, no prompts, paths, or project names); nothing else is sent to cmem.ai (telemetry is separate: npx claude-mem telemetry).`,
+      : `Everything stays in ${styleText('cyan', '~/.agent-mem')} on this machine. cmem.ai is contacted once, at signup, to create the sign-in link, with a numbers-only usage summary (observation counts and token totals, no prompts, paths, or project names); nothing else is sent to cmem.ai (telemetry is separate: npx agent-mem telemetry).`,
     ...(cloudSyncConfigured ? [] : [`${PRO_TRIAL_PITCH}: ${styleText('underline', proTrialUrl('installer'))}`]),
     ``,
     `${styleText('dim', `Optional: ${'/learn-codebase'} ingests a whole repo up front (~5 min)   ·   How it works: /how-it-works`)}`,
@@ -3035,18 +3035,18 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     // the product is installed and working, never as a gate in front of it.
     await promptTelemetryOptIn();
     if (failedIDEs.length > 0) {
-      p.outro(styleText('yellow', 'claude-mem installed with some IDE setup failures.'));
+      p.outro(styleText('yellow', 'agent-mem installed with some IDE setup failures.'));
     } else {
-      p.outro(styleText('green', 'claude-mem installed successfully!'));
+      p.outro(styleText('green', 'agent-mem installed successfully!'));
     }
   } else {
     console.log('\n  Next Steps');
     nextSteps.forEach(l => console.log(`  ${l}`));
     if (failedIDEs.length > 0) {
-      console.log('\nclaude-mem installed with some IDE setup failures.');
+      console.log('\nagent-mem installed with some IDE setup failures.');
       process.exitCode = 1;
     } else {
-      console.log('\nclaude-mem installed successfully!');
+      console.log('\nagent-mem installed successfully!');
     }
     // Last line of a non-interactive install so an agent relaying the output
     // sees the link after the success line. Nothing here may change the exit
@@ -3085,9 +3085,9 @@ async function runRepairCommandInner(summary: InstallSummary): Promise<void> {
   let uvVersion = 'unknown';
 
   if (isInteractive) {
-    p.intro(styleText(['bgCyan', 'black'], ' claude-mem repair '));
+    p.intro(styleText(['bgCyan', 'black'], ' agent-mem repair '));
   } else {
-    console.log('claude-mem repair');
+    console.log('agent-mem repair');
   }
   log.info(`Version: ${styleText('cyan', version)}`);
 
@@ -3138,9 +3138,9 @@ async function runRepairCommandInner(summary: InstallSummary): Promise<void> {
   flushSummary(summary, (line) => (isInteractive ? p.log.message(line) : console.log(`  ${line}`)));
 
   if (isInteractive) {
-    p.outro(styleText('green', 'claude-mem repair complete.'));
+    p.outro(styleText('green', 'agent-mem repair complete.'));
   } else {
-    console.log('claude-mem repair complete.');
+    console.log('agent-mem repair complete.');
   }
 }
 
@@ -3156,7 +3156,7 @@ export async function runRepairCommand(): Promise<void> {
       if (isInteractive) {
         p.log.error(headline);
         p.log.error(err.remediation);
-        p.outro(styleText('red', 'claude-mem repair aborted.'));
+        p.outro(styleText('red', 'agent-mem repair aborted.'));
       } else {
         console.error(`\n  ${headline}`);
         console.error(`  ${err.remediation}`);

@@ -12,7 +12,7 @@ import * as realInstallPathsModule from '../../src/services/integrations/install
 const realInstallPathsSnapshot = { ...realInstallPathsModule };
 
 // Force the MCP server script to be unresolvable, so addOpenCodeMcpReference
-// returns the config without a claude-mem MCP entry — the condition that must
+// returns the config without a agent-mem MCP entry — the condition that must
 // produce a user-visible warning and a partial-install result.
 mock.module('../../src/services/integrations/install-paths.js', () => ({
   ...realInstallPathsSnapshot,
@@ -83,27 +83,27 @@ describe('OpenCode installer missing-MCP-script warning', () => {
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
 
     // The plugin is still registered, the unrelated MCP server is preserved,
-    // but no claude-mem MCP entry is written.
-    expect(config.plugin).toEqual(['context-mode', './plugins/claude-mem.js']);
+    // but no agent-mem MCP entry is written.
+    expect(config.plugin).toEqual(['context-mode', './plugins/agent-mem.js']);
     expect(config.mcp).toEqual({ context7: { enabled: true } });
-    expect('claude-mem' in config.mcp).toBe(false);
+    expect('agent-mem' in config.mcp).toBe(false);
 
     expectUserVisibleWarning();
   });
 
-  it('warns when a stale claude-mem entry is retained because its script no longer exists', async () => {
+  it('warns when a stale agent-mem entry is retained because its script no longer exists', async () => {
     const { registerOpenCodePluginInConfig, OPENCODE_MCP_REGISTRATION_INCOMPLETE } = await import(
       '../../src/services/integrations/OpenCodeInstaller.js'
     );
 
-    // The config already carries a claude-mem entry whose command points at a
+    // The config already carries a agent-mem entry whose command points at a
     // build that has since been removed. Resolution now fails, so the installer
     // cannot refresh it — but it must not stay silent.
     writeFileSync(join(tempDir, 'opencode.json'), JSON.stringify({
       $schema: 'https://opencode.ai/config.json',
-      plugin: ['./plugins/claude-mem.js'],
+      plugin: ['./plugins/agent-mem.js'],
       mcp: {
-        'claude-mem': {
+        'agent-mem': {
           type: 'local',
           command: [process.execPath, join(tempDir, 'removed-build', 'mcp-server.cjs')],
         },
@@ -117,7 +117,7 @@ describe('OpenCode installer missing-MCP-script warning', () => {
     // The stale entry is left untouched (never corrupt user config), but the
     // missing-script warning must fire because no usable entry remains.
     const config = JSON.parse(readFileSync(join(tempDir, 'opencode.json'), 'utf-8'));
-    expect(config.mcp['claude-mem']).toEqual({
+    expect(config.mcp['agent-mem']).toEqual({
       type: 'local',
       command: [process.execPath, join(tempDir, 'removed-build', 'mcp-server.cjs')],
     });
@@ -131,16 +131,16 @@ describe('OpenCode installer missing-MCP-script warning', () => {
     );
 
     // The retained command points at an existing but unrelated JavaScript file.
-    // The installer cannot verify it is claude-mem's MCP server, so it must warn
+    // The installer cannot verify it is agent-mem's MCP server, so it must warn
     // rather than accept the entry as proof of a working registration.
     const unrelatedScript = join(tempDir, 'unrelated.js');
-    writeFileSync(unrelatedScript, 'console.log("not claude-mem");\n', 'utf-8');
+    writeFileSync(unrelatedScript, 'console.log("not agent-mem");\n', 'utf-8');
 
     writeFileSync(join(tempDir, 'opencode.json'), JSON.stringify({
       $schema: 'https://opencode.ai/config.json',
-      plugin: ['./plugins/claude-mem.js'],
+      plugin: ['./plugins/agent-mem.js'],
       mcp: {
-        'claude-mem': {
+        'agent-mem': {
           type: 'local',
           command: [process.execPath, unrelatedScript],
         },

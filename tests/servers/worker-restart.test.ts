@@ -40,7 +40,7 @@ describe('withWorkerRestartOnRefusedConnection (MCP callWorker)', () => {
   });
 
   it('reports the refused connection when the worker may not be started', async () => {
-    // CLAUDE_MEM_RUNTIME=server, CLAUDE_MEM_WORKER_AUTOSTART=false, or a boot that failed.
+    // AGENT_MEM_RUNTIME=server, AGENT_MEM_WORKER_AUTOSTART=false, or a boot that failed.
     const port = await closedLoopbackPort();
     const sendRequest = mock(async () => fetch(`http://127.0.0.1:${port}/api/search`));
     const startWorker = mock(async () => false);

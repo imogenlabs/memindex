@@ -10,7 +10,7 @@ export const HOOK_TIMEOUTS = {
   API_REQUEST: 30000,         // Hook API calls should outlive health probes but stay below hook caps
   SESSION_INIT_HOOK_CAP: SESSION_INIT_HOOK_CAP_MS,
   SESSION_INIT_REQUEST: 10000, // POSIX default for the whole session-init round-trip (plan-17 step 3): the cap minus the hook's own overhead; never Windows-scaled up
-  SESSION_INIT_REQUEST_MAX: SESSION_INIT_HOOK_CAP_MS - 1000, // Upper bound for CLAUDE_MEM_SESSION_INIT_TIMEOUT_MS: process-exit margin below the cap
+  SESSION_INIT_REQUEST_MAX: SESSION_INIT_HOOK_CAP_MS - 1000, // Upper bound for AGENT_MEM_SESSION_INIT_TIMEOUT_MS: process-exit margin below the cap
   HOOK_READINESS_WAIT: 10000, // Per-hook wait for an already-starting worker to finish DB/search init
   POST_SPAWN_WAIT: 15000,     // Wait for daemon to start after spawn (starts in <1s on Linux, 6-8s on macOS with Chroma)
   READINESS_WAIT: 30000,      // Wait for DB + search init after spawn (typically <5s)
@@ -24,14 +24,14 @@ export const HOOK_TIMEOUTS = {
  * reclaim (port-reclaim.ts) may treat a silent listener as WEDGED instead of
  * still booting. Hooks no longer use it: they read GET /api/ready, which
  * reports failure or goes silent instead. Override with
- * CLAUDE_MEM_WEDGED_WORKER_UPTIME_S.
+ * AGENT_MEM_WEDGED_WORKER_UPTIME_S.
  */
 export const WEDGED_WORKER_UPTIME_DEFAULT_S = 300;
 export const WEDGED_WORKER_UPTIME_BOUNDS_S = { min: 60, max: 86400 } as const;
 
-/** CLAUDE_MEM_WEDGED_WORKER_UPTIME_S when valid, else the default. Never throws. */
+/** AGENT_MEM_WEDGED_WORKER_UPTIME_S when valid, else the default. Never throws. */
 export function readWedgedWorkerUptimeSeconds(env: NodeJS.ProcessEnv = process.env): number {
-  const parsed = Number.parseInt(env.CLAUDE_MEM_WEDGED_WORKER_UPTIME_S ?? '', 10);
+  const parsed = Number.parseInt(env.AGENT_MEM_WEDGED_WORKER_UPTIME_S ?? '', 10);
   return Number.isFinite(parsed)
     && parsed >= WEDGED_WORKER_UPTIME_BOUNDS_S.min
     && parsed <= WEDGED_WORKER_UPTIME_BOUNDS_S.max
@@ -40,7 +40,7 @@ export function readWedgedWorkerUptimeSeconds(env: NodeJS.ProcessEnv = process.e
 }
 
 // Hooks only ever exit 0: Claude Code reads exit 2 as "block", and a
-// claude-mem failure must never block the user (plan-17 step 2).
+// agent-mem failure must never block the user (plan-17 step 2).
 export const HOOK_EXIT_CODES = {
   SUCCESS: 0,
 } as const;
@@ -59,12 +59,12 @@ function isEnvFlagOn(value: string | undefined): boolean {
  * When set, observation / file-context exit 0 in hookCommand before any stdin
  * or worker work, so users can turn off tool-call capture without editing the
  * shipped hooks.json. It does not stop the Windows console window: bash starts
- * the hook process before claude-mem runs (#3605). SessionStart /
+ * the hook process before agent-mem runs (#3605). SessionStart /
  * UserPromptSubmit / Stop stay active.
  *
- * - CLAUDE_MEM_DISABLE_TOOL_HOOKS=1 — both tool hooks
- * - CLAUDE_MEM_DISABLE_OBSERVATION=1 — PostToolUse observation only
- * - CLAUDE_MEM_DISABLE_FILE_CONTEXT=1 — PreToolUse file-context only
+ * - AGENT_MEM_DISABLE_TOOL_HOOKS=1 — both tool hooks
+ * - AGENT_MEM_DISABLE_OBSERVATION=1 — PostToolUse observation only
+ * - AGENT_MEM_DISABLE_FILE_CONTEXT=1 — PreToolUse file-context only
  */
 export function isToolHookDisabledByEnv(
   event: string,
@@ -73,13 +73,13 @@ export function isToolHookDisabledByEnv(
   if (!(TOOL_HOOK_EVENTS as readonly string[]).includes(event)) {
     return false;
   }
-  if (isEnvFlagOn(env.CLAUDE_MEM_DISABLE_TOOL_HOOKS)) {
+  if (isEnvFlagOn(env.AGENT_MEM_DISABLE_TOOL_HOOKS)) {
     return true;
   }
-  if (event === 'observation' && isEnvFlagOn(env.CLAUDE_MEM_DISABLE_OBSERVATION)) {
+  if (event === 'observation' && isEnvFlagOn(env.AGENT_MEM_DISABLE_OBSERVATION)) {
     return true;
   }
-  if (event === 'file-context' && isEnvFlagOn(env.CLAUDE_MEM_DISABLE_FILE_CONTEXT)) {
+  if (event === 'file-context' && isEnvFlagOn(env.AGENT_MEM_DISABLE_FILE_CONTEXT)) {
     return true;
   }
   return false;

@@ -30,7 +30,7 @@ import { resolveConfigDirProfileKey } from '../../../../src/shared/EnvManager.js
 import { getProjectContext } from '../../../../src/utils/project-name.js';
 import { buildWorkStateContextSection } from '../../../../src/services/context/sections/WorkStateRenderer.js';
 
-// The route reads the ledger from paths.dataDir() (CLAUDE_MEM_DATA_DIR, set to a
+// The route reads the ledger from paths.dataDir() (AGENT_MEM_DATA_DIR, set to a
 // per-run temp dir by tests/preload.ts), so write it there for the health case.
 const observerHealthPath = join(realPaths.paths.dataDir(), OBSERVER_HEALTH_FILENAME);
 
@@ -101,14 +101,14 @@ describe('SearchRoutes Welcome Hint', () => {
     generateContextStub.mockClear();
     workStateEntriesStub.mockClear();
     workStateEntriesStub.mockImplementation(() => []);
-    delete process.env.CLAUDE_MEM_WELCOME_HINT_ENABLED;
+    delete process.env.AGENT_MEM_WELCOME_HINT_ENABLED;
   });
 
   afterEach(() => {
     loggerSpies.forEach(spy => spy.mockRestore());
-    delete process.env.CLAUDE_MEM_WELCOME_HINT_ENABLED;
-    delete process.env.CLAUDE_MEM_WORK_STATE_ENABLED;
-    delete process.env.CLAUDE_MEM_WORKER_PORT;
+    delete process.env.AGENT_MEM_WELCOME_HINT_ENABLED;
+    delete process.env.AGENT_MEM_WORK_STATE_ENABLED;
+    delete process.env.AGENT_MEM_WORKER_PORT;
     if (existsSync(observerHealthPath)) rmSync(observerHealthPath, { force: true });
   });
 
@@ -129,7 +129,7 @@ describe('SearchRoutes Welcome Hint', () => {
 
     expect(res.send).toHaveBeenCalledTimes(1);
     const body = (res.send as any).mock.calls[0][0] as string;
-    expect(body).toContain('# claude-mem status');
+    expect(body).toContain('# agent-mem status');
     expect(body).toContain('/learn-codebase');
     expect(body).toContain('http://localhost:');
     expect(body).toContain('Memory injection starts on your second session in a project.');
@@ -166,13 +166,13 @@ describe('SearchRoutes Welcome Hint', () => {
 
     expect(res.send).toHaveBeenCalledTimes(1);
     const body = (res.send as any).mock.calls[0][0] as string;
-    expect(body).toContain("claude-mem can't save memories right now");
+    expect(body).toContain("agent-mem can't save memories right now");
     expect(body).toContain('What to do: It resets on the 1st. Upgrade or add credits to keep going now.');
-    expect(body).toContain('# claude-mem status');
+    expect(body).toContain('# agent-mem status');
     expect(body).toContain('disappears once the first observation lands');
     // Hint first, warning second — same order as normal context, so the
     // warning is the last thing on screen rather than the first thing scrolled off.
-    expect(body.indexOf('# claude-mem status')).toBeLessThan(body.indexOf('What to do:'));
+    expect(body.indexOf('# agent-mem status')).toBeLessThan(body.indexOf('What to do:'));
     expect(generateContextStub).not.toHaveBeenCalled();
   });
 
@@ -209,9 +209,9 @@ describe('SearchRoutes Welcome Hint', () => {
     const body = (res.send as any).mock.calls[0][0] as string;
     expect(body).toContain('paused while a provider quota cooldown is active');
     expect(body).toContain('This is not a failure');
-    expect(body).toContain('# claude-mem status');
+    expect(body).toContain('# agent-mem status');
     expect(body).not.toContain("can't save memories");
-    expect(body.indexOf('# claude-mem status')).toBeLessThan(body.indexOf('quota cooldown'));
+    expect(body.indexOf('# agent-mem status')).toBeLessThan(body.indexOf('quota cooldown'));
     expect(generateContextStub).not.toHaveBeenCalled();
   });
 
@@ -234,8 +234,8 @@ describe('SearchRoutes Welcome Hint', () => {
     expect(res.send).toHaveBeenCalledWith(`${EMPTY_WORK_STATE_SECTION}\n\nCONTEXT_FROM_GENERATOR`);
   });
 
-  it('skips the welcome hint when CLAUDE_MEM_WELCOME_HINT_ENABLED=false', async () => {
-    process.env.CLAUDE_MEM_WELCOME_HINT_ENABLED = 'false';
+  it('skips the welcome hint when AGENT_MEM_WELCOME_HINT_ENABLED=false', async () => {
+    process.env.AGENT_MEM_WELCOME_HINT_ENABLED = 'false';
 
     const routes = new SearchRoutes(mockSearchManager);
     const handler = captureContextInjectHandler(routes);
@@ -337,12 +337,12 @@ describe('SearchRoutes Welcome Hint', () => {
     await new Promise(resolve => setImmediate(resolve));
 
     const body = (emptyRes.send as any).mock.calls[0][0] as string;
-    expect(body).toContain('# claude-mem status');
+    expect(body).toContain('# agent-mem status');
     expect(generateContextStub).not.toHaveBeenCalled();
   });
 
   it('uses the request-local worker port env override in the welcome hint URL', async () => {
-    process.env.CLAUDE_MEM_WORKER_PORT = '43210';
+    process.env.AGENT_MEM_WORKER_PORT = '43210';
 
     const routes = new SearchRoutes(mockSearchManager);
     const handler = captureContextInjectHandler(routes);
@@ -403,13 +403,13 @@ describe('SearchRoutes Welcome Hint', () => {
       const body = (res.send as any).mock.calls[0][0] as string;
       expect(body).toStartWith('# Work state: your to-do lists and working state');
       expect(body).toContain('  - [todo] publish');
-      expect(body.indexOf('Still open:')).toBeLessThan(body.indexOf('# claude-mem status'));
+      expect(body.indexOf('Still open:')).toBeLessThan(body.indexOf('# agent-mem status'));
     });
 
     // #4606: a host that tracks work its own way can turn the section off, so
     // the agent is not told to use a to-do tool instead of the host's.
-    it('leaves the work state out when CLAUDE_MEM_WORK_STATE_ENABLED=false', async () => {
-      process.env.CLAUDE_MEM_WORK_STATE_ENABLED = 'false';
+    it('leaves the work state out when AGENT_MEM_WORK_STATE_ENABLED=false', async () => {
+      process.env.AGENT_MEM_WORK_STATE_ENABLED = 'false';
       countQueryStub = mock(() => ({ count: 7 }));
       prepareStub = mock(() => ({ get: countQueryStub }));
       mockSessionStore = { db: { prepare: prepareStub }, getWorkStateEntries: workStateEntriesStub };
@@ -425,8 +425,8 @@ describe('SearchRoutes Welcome Hint', () => {
       expect(generateContextStub).toHaveBeenCalledWith(expect.objectContaining({ reserveChars: 0 }), false);
     });
 
-    it('leaves the work state out of the welcome hint when CLAUDE_MEM_WORK_STATE_ENABLED=false', async () => {
-      process.env.CLAUDE_MEM_WORK_STATE_ENABLED = 'false';
+    it('leaves the work state out of the welcome hint when AGENT_MEM_WORK_STATE_ENABLED=false', async () => {
+      process.env.AGENT_MEM_WORK_STATE_ENABLED = 'false';
       workStateEntriesStub.mockImplementation(releaseEntries);
       const handler = captureContextInjectHandler(new SearchRoutes(mockSearchManager));
       const res = createMockRes();
@@ -435,7 +435,7 @@ describe('SearchRoutes Welcome Hint', () => {
       await new Promise(resolve => setImmediate(resolve));
 
       const body = (res.send as any).mock.calls[0][0] as string;
-      expect(body).toStartWith('# claude-mem status');
+      expect(body).toStartWith('# agent-mem status');
       expect(body).not.toContain('work_state_write');
     });
 
@@ -474,7 +474,7 @@ describe('SearchRoutes Welcome Hint', () => {
     });
 
     afterEach(() => {
-      delete process.env.CLAUDE_MEM_EXCLUDED_PROJECTS;
+      delete process.env.AGENT_MEM_EXCLUDED_PROJECTS;
       rmSync(checkout, { recursive: true, force: true });
     });
 
@@ -492,7 +492,7 @@ describe('SearchRoutes Welcome Hint', () => {
     });
 
     it('injects nothing for a checkout the user excluded', async () => {
-      process.env.CLAUDE_MEM_EXCLUDED_PROJECTS = basename(checkout);
+      process.env.AGENT_MEM_EXCLUDED_PROJECTS = basename(checkout);
       const handler = captureContextInjectHandler(new SearchRoutes(searchManagerWithObservations() as any));
       const res = createMockRes();
 
@@ -504,7 +504,7 @@ describe('SearchRoutes Welcome Hint', () => {
     });
 
     it('injects nothing for an excluded checkout even when the host names another project', async () => {
-      process.env.CLAUDE_MEM_EXCLUDED_PROJECTS = basename(checkout);
+      process.env.AGENT_MEM_EXCLUDED_PROJECTS = basename(checkout);
       const handler = captureContextInjectHandler(new SearchRoutes(searchManagerWithObservations() as any));
       const res = createMockRes();
 

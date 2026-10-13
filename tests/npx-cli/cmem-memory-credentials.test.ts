@@ -13,9 +13,9 @@ import {
 import { CMEM_PRO_BASE_URL, CMEM_PRO_MODEL } from '../../src/npx-cli/cmem-pro-costs.js';
 
 const configuredCmemSettings = {
-  CLAUDE_MEM_OPENROUTER_API_KEY: 'cm_pro_configured',
-  CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
-  CLAUDE_MEM_OPENROUTER_MODEL: 'configured-observer',
+  AGENT_MEM_OPENROUTER_API_KEY: 'cm_pro_configured',
+  AGENT_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
+  AGENT_MEM_OPENROUTER_MODEL: 'configured-observer',
 };
 
 describe('cmem memory credential retention', () => {
@@ -29,10 +29,10 @@ describe('cmem memory credential retention', () => {
         },
         {
           ...configuredCmemSettings,
-          CLAUDE_MEM_PRO_MEMORY_KEY: 'cm_pro_staged',
-          CLAUDE_MEM_PRO_MEMORY_BASE_URL: 'https://staged.cmem.example/v1',
-          CLAUDE_MEM_PRO_MEMORY_MODEL: 'staged-observer',
-          CLAUDE_MEM_PRO_FALLBACK_AT: '2026-08-26T20:00:00.000Z',
+          AGENT_MEM_PRO_MEMORY_KEY: 'cm_pro_staged',
+          AGENT_MEM_PRO_MEMORY_BASE_URL: 'https://staged.cmem.example/v1',
+          AGENT_MEM_PRO_MEMORY_MODEL: 'staged-observer',
+          AGENT_MEM_PRO_FALLBACK_AT: '2026-08-26T20:00:00.000Z',
         },
       );
 
@@ -48,9 +48,9 @@ describe('cmem memory credential retention', () => {
     it('prefers staged one-shot credentials over an older configured gateway key', () => {
       const resolved = resolveCmemMemoryCredentials(null, {
         ...configuredCmemSettings,
-        CLAUDE_MEM_PRO_MEMORY_KEY: '  cm_pro_staged  ',
-        CLAUDE_MEM_PRO_MEMORY_BASE_URL: '  https://cmem.ai/staged/v1  ',
-        CLAUDE_MEM_PRO_MEMORY_MODEL: '  staged-observer  ',
+        AGENT_MEM_PRO_MEMORY_KEY: '  cm_pro_staged  ',
+        AGENT_MEM_PRO_MEMORY_BASE_URL: '  https://cmem.ai/staged/v1  ',
+        AGENT_MEM_PRO_MEMORY_MODEL: '  staged-observer  ',
       });
 
       expect(resolved).toEqual({
@@ -64,9 +64,9 @@ describe('cmem memory credential retention', () => {
 
     it('uses CMEM defaults when staged endpoint metadata is absent', () => {
       const resolved = resolveCmemMemoryCredentials(null, {
-        CLAUDE_MEM_PRO_MEMORY_KEY: 'cm_pro_staged',
-        CLAUDE_MEM_PRO_MEMORY_BASE_URL: '  ',
-        CLAUDE_MEM_PRO_MEMORY_MODEL: '',
+        AGENT_MEM_PRO_MEMORY_KEY: 'cm_pro_staged',
+        AGENT_MEM_PRO_MEMORY_BASE_URL: '  ',
+        AGENT_MEM_PRO_MEMORY_MODEL: '',
       });
 
       expect(resolved).toEqual({
@@ -102,9 +102,9 @@ describe('cmem memory credential retention', () => {
 
       for (const baseUrl of rejectedBaseUrls) {
         expect(resolveCmemMemoryCredentials(null, {
-          CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-or-personal',
-          CLAUDE_MEM_OPENROUTER_BASE_URL: baseUrl,
-          CLAUDE_MEM_OPENROUTER_MODEL: 'personal-model',
+          AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-personal',
+          AGENT_MEM_OPENROUTER_BASE_URL: baseUrl,
+          AGENT_MEM_OPENROUTER_MODEL: 'personal-model',
         })).toBeNull();
       }
     });
@@ -113,23 +113,23 @@ describe('cmem memory credential retention', () => {
   describe('buildCmemActivationSettings', () => {
     it('moves staged credentials into the active slot and clears every staging field', () => {
       const credentials = resolveCmemMemoryCredentials(null, {
-        CLAUDE_MEM_PRO_MEMORY_KEY: 'cm_pro_staged',
-        CLAUDE_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/staged/v1',
-        CLAUDE_MEM_PRO_MEMORY_MODEL: 'staged-observer',
+        AGENT_MEM_PRO_MEMORY_KEY: 'cm_pro_staged',
+        AGENT_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/staged/v1',
+        AGENT_MEM_PRO_MEMORY_MODEL: 'staged-observer',
       });
       expect(credentials).not.toBeNull();
 
       const updates = buildCmemActivationSettings(credentials!);
 
       expect(updates).toEqual({
-        CLAUDE_MEM_PROVIDER: 'openrouter',
-        CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai/staged/v1',
-        CLAUDE_MEM_OPENROUTER_MODEL: 'staged-observer',
-        CLAUDE_MEM_OPENROUTER_API_KEY: 'cm_pro_staged',
-        CLAUDE_MEM_PRO_MEMORY_KEY: '',
-        CLAUDE_MEM_PRO_MEMORY_BASE_URL: '',
-        CLAUDE_MEM_PRO_MEMORY_MODEL: '',
-        CLAUDE_MEM_PRO_FALLBACK_AT: '',
+        AGENT_MEM_PROVIDER: 'openrouter',
+        AGENT_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai/staged/v1',
+        AGENT_MEM_OPENROUTER_MODEL: 'staged-observer',
+        AGENT_MEM_OPENROUTER_API_KEY: 'cm_pro_staged',
+        AGENT_MEM_PRO_MEMORY_KEY: '',
+        AGENT_MEM_PRO_MEMORY_BASE_URL: '',
+        AGENT_MEM_PRO_MEMORY_MODEL: '',
+        AGENT_MEM_PRO_FALLBACK_AT: '',
       });
       expect(Object.values(updates).filter(value => value === 'cm_pro_staged')).toHaveLength(1);
     });
@@ -137,31 +137,31 @@ describe('cmem memory credential retention', () => {
     it('does not clear fallback merely because an existing configured key is reused', () => {
       const credentials = resolveCmemMemoryCredentials(null, {
         ...configuredCmemSettings,
-        CLAUDE_MEM_PRO_FALLBACK_AT: '2026-08-26T20:00:00.000Z',
+        AGENT_MEM_PRO_FALLBACK_AT: '2026-08-26T20:00:00.000Z',
       });
       expect(credentials?.source).toBe('configured');
       expect(credentials?.clearFallback).toBe(false);
 
       const updates = buildCmemActivationSettings(credentials!);
 
-      expect(updates).not.toHaveProperty('CLAUDE_MEM_PRO_FALLBACK_AT');
-      expect(updates.CLAUDE_MEM_OPENROUTER_API_KEY).toBe('cm_pro_configured');
+      expect(updates).not.toHaveProperty('AGENT_MEM_PRO_FALLBACK_AT');
+      expect(updates.AGENT_MEM_OPENROUTER_API_KEY).toBe('cm_pro_configured');
       expect(Object.values(updates).filter(value => value === 'cm_pro_configured')).toHaveLength(1);
     });
 
     it('preserves fallback for a staged key moved out of a rejected configured slot', () => {
       const credentials = resolveCmemMemoryCredentials(null, {
-        CLAUDE_MEM_PRO_MEMORY_KEY: 'cm_pro_failed',
-        CLAUDE_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
-        CLAUDE_MEM_PRO_MEMORY_MODEL: 'cmem-observer',
-        CLAUDE_MEM_PRO_FALLBACK_AT: '2026-08-26T20:00:00.000Z',
+        AGENT_MEM_PRO_MEMORY_KEY: 'cm_pro_failed',
+        AGENT_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
+        AGENT_MEM_PRO_MEMORY_MODEL: 'cmem-observer',
+        AGENT_MEM_PRO_FALLBACK_AT: '2026-08-26T20:00:00.000Z',
       });
       expect(credentials?.source).toBe('staged');
       expect(credentials?.clearFallback).toBe(false);
 
       const updates = buildCmemActivationSettings(credentials!);
 
-      expect(updates).not.toHaveProperty('CLAUDE_MEM_PRO_FALLBACK_AT');
+      expect(updates).not.toHaveProperty('AGENT_MEM_PRO_FALLBACK_AT');
     });
   });
 
@@ -173,17 +173,17 @@ describe('cmem memory credential retention', () => {
     it('moves the host observer off the default worker port when needed', () => {
       expect(resolveHostObserverPort('37777', {} as NodeJS.ProcessEnv, observerOn(37778))).toBe('37778');
       expect(resolveHostObserverPort('37742', {} as NodeJS.ProcessEnv, observerOn(37777, 37778))).toBe('37777');
-      expect(resolveHostObserverPort('37777', { CLAUDE_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, observerOn(39999))).toBe('39999');
+      expect(resolveHostObserverPort('37777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, observerOn(39999))).toBe('39999');
     });
 
     it('builds an openrouter-compatible host observer configuration', () => {
       expect(buildHostObserverSettings('grok-bot', {
-        CLAUDE_MEM_WORKER_PORT: '37777',
+        AGENT_MEM_WORKER_PORT: '37777',
       }, {} as NodeJS.ProcessEnv, observerOn(37778))).toEqual({
-        CLAUDE_MEM_PROVIDER: 'openrouter',
-        CLAUDE_MEM_OPENROUTER_BASE_URL: 'http://127.0.0.1:37778/v1',
-        CLAUDE_MEM_OPENROUTER_MODEL: 'grok-bot',
-        CLAUDE_MEM_OPENROUTER_API_KEY: 'host-observer-local',
+        AGENT_MEM_PROVIDER: 'openrouter',
+        AGENT_MEM_OPENROUTER_BASE_URL: 'http://127.0.0.1:37778/v1',
+        AGENT_MEM_OPENROUTER_MODEL: 'grok-bot',
+        AGENT_MEM_OPENROUTER_API_KEY: 'host-observer-local',
       });
     });
   });
@@ -192,42 +192,42 @@ describe('cmem memory credential retention', () => {
     it('turns off old cloud sync and removes CMEM credentials on a local switch', () => {
       expect(buildAnthropicMaxLocalSettings({
         ...configuredCmemSettings,
-        CLAUDE_MEM_CLOUD_SYNC_TOKEN: 'sync-secret',
-        CLAUDE_MEM_CLOUD_SYNC_USER_ID: 'user-id',
-        CLAUDE_MEM_CLOUD_SYNC_HUB_URL: 'https://sync.cmem.ai',
-        CLAUDE_MEM_CLOUD_SYNC_DEVICE_ID: 'device-id',
-        CLAUDE_MEM_CLOUD_SYNC_DEVICE_NAME: 'old-device',
-        CLAUDE_MEM_PRO_MEMORY_KEY: 'cm_pro_staged',
-        CLAUDE_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
-        CLAUDE_MEM_PRO_MEMORY_MODEL: 'cmem-observer',
+        AGENT_MEM_CLOUD_SYNC_TOKEN: 'sync-secret',
+        AGENT_MEM_CLOUD_SYNC_USER_ID: 'user-id',
+        AGENT_MEM_CLOUD_SYNC_HUB_URL: 'https://sync.cmem.ai',
+        AGENT_MEM_CLOUD_SYNC_DEVICE_ID: 'device-id',
+        AGENT_MEM_CLOUD_SYNC_DEVICE_NAME: 'old-device',
+        AGENT_MEM_PRO_MEMORY_KEY: 'cm_pro_staged',
+        AGENT_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
+        AGENT_MEM_PRO_MEMORY_MODEL: 'cmem-observer',
       })).toEqual({
-        CLAUDE_MEM_PROVIDER: 'claude',
-        CLAUDE_MEM_CLAUDE_AUTH_METHOD: 'subscription',
-        CLAUDE_MEM_CLOUD_SYNC_TOKEN: '',
-        CLAUDE_MEM_CLOUD_SYNC_USER_ID: '',
-        CLAUDE_MEM_CLOUD_SYNC_HUB_URL: '',
-        CLAUDE_MEM_CLOUD_SYNC_DEVICE_ID: '',
-        CLAUDE_MEM_CLOUD_SYNC_DEVICE_NAME: '',
-        CLAUDE_MEM_PRO_MEMORY_KEY: '',
-        CLAUDE_MEM_PRO_MEMORY_BASE_URL: '',
-        CLAUDE_MEM_PRO_MEMORY_MODEL: '',
-        CLAUDE_MEM_OPENROUTER_API_KEY: '',
-        CLAUDE_MEM_OPENROUTER_BASE_URL: '',
-        CLAUDE_MEM_OPENROUTER_MODEL: '',
+        AGENT_MEM_PROVIDER: 'claude',
+        AGENT_MEM_CLAUDE_AUTH_METHOD: 'subscription',
+        AGENT_MEM_CLOUD_SYNC_TOKEN: '',
+        AGENT_MEM_CLOUD_SYNC_USER_ID: '',
+        AGENT_MEM_CLOUD_SYNC_HUB_URL: '',
+        AGENT_MEM_CLOUD_SYNC_DEVICE_ID: '',
+        AGENT_MEM_CLOUD_SYNC_DEVICE_NAME: '',
+        AGENT_MEM_PRO_MEMORY_KEY: '',
+        AGENT_MEM_PRO_MEMORY_BASE_URL: '',
+        AGENT_MEM_PRO_MEMORY_MODEL: '',
+        AGENT_MEM_OPENROUTER_API_KEY: '',
+        AGENT_MEM_OPENROUTER_BASE_URL: '',
+        AGENT_MEM_OPENROUTER_MODEL: '',
       });
     });
 
     it('does not erase an unrelated personal OpenRouter key', () => {
       const updates = buildAnthropicMaxLocalSettings({
-        CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-or-personal',
-        CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
-        CLAUDE_MEM_OPENROUTER_MODEL: 'personal-model',
+        AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-personal',
+        AGENT_MEM_OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
+        AGENT_MEM_OPENROUTER_MODEL: 'personal-model',
       });
 
-      expect(updates).not.toHaveProperty('CLAUDE_MEM_OPENROUTER_API_KEY');
-      expect(updates).not.toHaveProperty('CLAUDE_MEM_OPENROUTER_BASE_URL');
-      expect(updates).not.toHaveProperty('CLAUDE_MEM_OPENROUTER_MODEL');
-      expect(updates.CLAUDE_MEM_CLOUD_SYNC_TOKEN).toBe('');
+      expect(updates).not.toHaveProperty('AGENT_MEM_OPENROUTER_API_KEY');
+      expect(updates).not.toHaveProperty('AGENT_MEM_OPENROUTER_BASE_URL');
+      expect(updates).not.toHaveProperty('AGENT_MEM_OPENROUTER_MODEL');
+      expect(updates.AGENT_MEM_CLOUD_SYNC_TOKEN).toBe('');
     });
   });
 
@@ -240,13 +240,13 @@ describe('cmem memory credential retention', () => {
       );
 
       expect(updates).toEqual({
-        CLAUDE_MEM_PROVIDER: 'openrouter',
-        CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-or-personal',
-        CLAUDE_MEM_OPENROUTER_BASE_URL: '',
-        CLAUDE_MEM_OPENROUTER_MODEL: 'openrouter/default-model',
-        CLAUDE_MEM_PRO_MEMORY_KEY: 'cm_pro_configured',
-        CLAUDE_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
-        CLAUDE_MEM_PRO_MEMORY_MODEL: 'configured-observer',
+        AGENT_MEM_PROVIDER: 'openrouter',
+        AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-personal',
+        AGENT_MEM_OPENROUTER_BASE_URL: '',
+        AGENT_MEM_OPENROUTER_MODEL: 'openrouter/default-model',
+        AGENT_MEM_PRO_MEMORY_KEY: 'cm_pro_configured',
+        AGENT_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
+        AGENT_MEM_PRO_MEMORY_MODEL: 'configured-observer',
       });
       expect(Object.values(updates).filter(value => value === 'cm_pro_configured')).toHaveLength(1);
       expect(Object.values(updates).filter(value => value === 'sk-or-personal')).toHaveLength(1);
@@ -257,19 +257,19 @@ describe('cmem memory credential retention', () => {
         'sk-or-personal',
         {
           ...configuredCmemSettings,
-          CLAUDE_MEM_PRO_MEMORY_KEY: 'cm_pro_one_shot',
-          CLAUDE_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/new/v1',
-          CLAUDE_MEM_PRO_MEMORY_MODEL: 'new-observer',
+          AGENT_MEM_PRO_MEMORY_KEY: 'cm_pro_one_shot',
+          AGENT_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/new/v1',
+          AGENT_MEM_PRO_MEMORY_MODEL: 'new-observer',
         },
         'openrouter/default-model',
       );
 
-      expect(updates.CLAUDE_MEM_OPENROUTER_API_KEY).toBe('sk-or-personal');
-      expect(updates.CLAUDE_MEM_OPENROUTER_BASE_URL).toBe('');
-      expect(updates.CLAUDE_MEM_OPENROUTER_MODEL).toBe('openrouter/default-model');
-      expect(updates.CLAUDE_MEM_PRO_MEMORY_KEY).toBe('cm_pro_one_shot');
-      expect(updates.CLAUDE_MEM_PRO_MEMORY_BASE_URL).toBe('https://cmem.ai/new/v1');
-      expect(updates.CLAUDE_MEM_PRO_MEMORY_MODEL).toBe('new-observer');
+      expect(updates.AGENT_MEM_OPENROUTER_API_KEY).toBe('sk-or-personal');
+      expect(updates.AGENT_MEM_OPENROUTER_BASE_URL).toBe('');
+      expect(updates.AGENT_MEM_OPENROUTER_MODEL).toBe('openrouter/default-model');
+      expect(updates.AGENT_MEM_PRO_MEMORY_KEY).toBe('cm_pro_one_shot');
+      expect(updates.AGENT_MEM_PRO_MEMORY_BASE_URL).toBe('https://cmem.ai/new/v1');
+      expect(updates.AGENT_MEM_PRO_MEMORY_MODEL).toBe('new-observer');
       expect(Object.values(updates).filter(value => value === 'cm_pro_one_shot')).toHaveLength(1);
       expect(Object.values(updates)).not.toContain('cm_pro_configured');
     });
@@ -278,18 +278,18 @@ describe('cmem memory credential retention', () => {
       const updates = buildPersonalOpenRouterSettings(
         'sk-or-replacement',
         {
-          CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-or-existing',
-          CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/api/inference/v1',
-          CLAUDE_MEM_OPENROUTER_MODEL: 'evil-model',
+          AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-existing',
+          AGENT_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/api/inference/v1',
+          AGENT_MEM_OPENROUTER_MODEL: 'evil-model',
         },
         'openrouter/default-model',
       );
 
-      expect(updates.CLAUDE_MEM_OPENROUTER_BASE_URL).toBe('');
-      expect(updates.CLAUDE_MEM_OPENROUTER_MODEL).toBe('openrouter/default-model');
-      expect(updates.CLAUDE_MEM_PRO_MEMORY_KEY).toBe('');
-      expect(updates.CLAUDE_MEM_PRO_MEMORY_BASE_URL).toBe('');
-      expect(updates.CLAUDE_MEM_PRO_MEMORY_MODEL).toBe('');
+      expect(updates.AGENT_MEM_OPENROUTER_BASE_URL).toBe('');
+      expect(updates.AGENT_MEM_OPENROUTER_MODEL).toBe('openrouter/default-model');
+      expect(updates.AGENT_MEM_PRO_MEMORY_KEY).toBe('');
+      expect(updates.AGENT_MEM_PRO_MEMORY_BASE_URL).toBe('');
+      expect(updates.AGENT_MEM_PRO_MEMORY_MODEL).toBe('');
     });
   });
 
@@ -301,23 +301,23 @@ describe('cmem memory credential retention', () => {
       );
 
       expect(updates).toEqual({
-        CLAUDE_MEM_PROVIDER: 'openrouter',
-        CLAUDE_MEM_OPENROUTER_API_KEY: '',
-        CLAUDE_MEM_OPENROUTER_BASE_URL: '',
-        CLAUDE_MEM_OPENROUTER_MODEL: 'openrouter/default-model',
-        CLAUDE_MEM_PRO_MEMORY_KEY: 'cm_pro_configured',
-        CLAUDE_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
-        CLAUDE_MEM_PRO_MEMORY_MODEL: 'configured-observer',
+        AGENT_MEM_PROVIDER: 'openrouter',
+        AGENT_MEM_OPENROUTER_API_KEY: '',
+        AGENT_MEM_OPENROUTER_BASE_URL: '',
+        AGENT_MEM_OPENROUTER_MODEL: 'openrouter/default-model',
+        AGENT_MEM_PRO_MEMORY_KEY: 'cm_pro_configured',
+        AGENT_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
+        AGENT_MEM_PRO_MEMORY_MODEL: 'configured-observer',
       });
     });
 
     it('leaves personal and custom OpenRouter configuration untouched', () => {
       expect(buildNonInteractiveOpenRouterSettings({
-        CLAUDE_MEM_OPENROUTER_API_KEY: 'sk-or-existing',
-        CLAUDE_MEM_OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
-        CLAUDE_MEM_OPENROUTER_MODEL: 'existing-model',
+        AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-existing',
+        AGENT_MEM_OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
+        AGENT_MEM_OPENROUTER_MODEL: 'existing-model',
       }, 'openrouter/default-model')).toEqual({
-        CLAUDE_MEM_PROVIDER: 'openrouter',
+        AGENT_MEM_PROVIDER: 'openrouter',
       });
     });
   });

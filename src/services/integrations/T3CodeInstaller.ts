@@ -12,8 +12,8 @@ import { readJsonFileWithBom, writeJsonFileAtomic } from '../../shared/atomic-js
 import { buildSpawnSyncInvocation, lookupWindowsCommand } from '../../shared/spawn.js';
 import { disableCodexPluginForHome, installCodexPluginForHome } from './CodexCliInstaller.js';
 
-const CLAUDE_PLUGIN = 'claude-mem@thedotmack';
-const CODEX_PLUGIN = 'claude-mem@claude-mem-local';
+const CLAUDE_PLUGIN = 'agent-mem@agent-mem';
+const CODEX_PLUGIN = 'agent-mem@agent-mem-local';
 type Driver = 'codex' | 'claudeAgent';
 type Document = Record<string, unknown>;
 
@@ -52,7 +52,7 @@ function expandPath(value: string): string {
 
 export function t3CodeSettingsPath(options: T3CodeOptions = {}): string {
   const env = options.environment ?? process.env;
-  const override = options.settingsPath ?? env.CLAUDE_MEM_T3CODE_SETTINGS_PATH;
+  const override = options.settingsPath ?? env.AGENT_MEM_T3CODE_SETTINGS_PATH;
   if (override) return resolve(expandPath(override));
   const base = expandPath(env.T3CODE_HOME?.trim() || join(homedir(), '.t3'));
   return resolve(base, 'userdata', 'settings.json');
@@ -151,8 +151,8 @@ export function assertT3CodePluginLoading(provider: T3CodeProvider): void {
       throw new Error(`T3 Code provider ${provider.id} disables plugin MCP or hooks in launchArgs. Remove that override in T3 Code Settings, then reinstall.`);
     }
   } else if (args.some((arg, index) => (arg === '--disable' && args[index + 1] === 'hooks') || arg === '--disable=hooks'
-    || /^(?:features\.hooks|plugins\."?claude-mem@(?:claude-mem-local|thedotmack)"?\.enabled)\s*=\s*false$/.test(arg.replace(/^(?:--config|-c)=/, '')))) {
-    throw new Error(`T3 Code provider ${provider.id} disables Claude-Mem in launchArgs. Remove that override in T3 Code Settings, then reinstall.`);
+    || /^(?:features\.hooks|plugins\."?agent-mem@(?:agent-mem-local|thedotmack)"?\.enabled)\s*=\s*false$/.test(arg.replace(/^(?:--config|-c)=/, '')))) {
+    throw new Error(`T3 Code provider ${provider.id} disables Agent Mem in launchArgs. Remove that override in T3 Code Settings, then reinstall.`);
   }
 }
 
@@ -199,12 +199,12 @@ function pluginEnabled(provider: T3CodeProvider, requireHooks = true): boolean {
 function pluginAssetsPresent(provider: T3CodeProvider, spawn: NonNullable<T3CodeOptions['spawn']>): boolean {
   let pluginPath: string | undefined;
   if (provider.driver === 'codex') {
-    const plugins = JSON.parse(runProvider(provider, ['plugin', 'list', '--marketplace', 'claude-mem-local', '--json'], spawn));
+    const plugins = JSON.parse(runProvider(provider, ['plugin', 'list', '--marketplace', 'agent-mem-local', '--json'], spawn));
     if (!isRecord(plugins) || !Array.isArray(plugins.installed)) return false;
     const plugin = plugins.installed.find(value => isRecord(value) && value.pluginId === CODEX_PLUGIN && value.installed === true);
     if (!isRecord(plugin) || typeof plugin.version !== 'string' || !isRecord(plugin.marketplaceSource) || typeof plugin.marketplaceSource.source !== 'string') return false;
     if (!existsSync(join(plugin.marketplaceSource.source, '.agents', 'plugins', 'marketplace.json'))) return false;
-    pluginPath = join(provider.homePath, 'plugins', 'cache', 'claude-mem-local', 'claude-mem', plugin.version);
+    pluginPath = join(provider.homePath, 'plugins', 'cache', 'agent-mem-local', 'agent-mem', plugin.version);
   } else {
     const marketplaces = join(provider.homePath, 'plugins', 'known_marketplaces.json');
     if (!existsSync(marketplaces)) return false;
@@ -230,7 +230,7 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
   try {
     const root = resolve(marketplaceRoot);
     for (const file of ['.claude-plugin/marketplace.json', 'plugin/.claude-plugin/plugin.json', 'plugin/scripts/worker-service.cjs', 'plugin/scripts/mcp-server.cjs']) {
-      if (!existsSync(join(root, file))) throw new Error(`Claude-Mem plugin bundle is missing ${file}; rerun the main installer.`);
+      if (!existsSync(join(root, file))) throw new Error(`Agent Mem plugin bundle is missing ${file}; rerun the main installer.`);
     }
     const providers = discoverT3CodeProviders(t3CodeSettingsPath(options), options.environment);
     if (providers.length === 0) throw new Error('No enabled Codex or Claude Code provider found in T3 Code settings.');
@@ -255,7 +255,7 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
             runProvider(provider, ['plugin', 'marketplace', 'add', root], spawn);
           } else if (marketplace.installLocation !== root
             && (!isRecord(marketplace.source) || (marketplace.source.repo !== 'thedotmack/claude-mem' && marketplace.source.path !== root))) {
-            throw new Error('The thedotmack marketplace points to another source. Repair its registration with the main Claude-Mem installer.');
+            throw new Error('The thedotmack marketplace points to another source. Repair its registration with the main Agent Mem installer.');
           } else if (marketplace.installLocation !== root) {
             // Keep other marketplace entries and installed plugins intact while
             // redirecting this provider to the bundle validated above.
@@ -273,16 +273,16 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
         console.error(`T3 Code ${provider.id}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    console.log('Restart T3 Code and start a new thread. Trust Claude-Mem hooks if your provider prompts for approval.');
+    console.log('Restart T3 Code and start a new thread. Trust Agent Mem hooks if your provider prompts for approval.');
     return failed ? 1 : 0;
   } catch (error) {
     console.error(`T3 Code setup failed: ${error instanceof Error ? error.message : String(error)}`);
-    console.error('Open T3 Code once to create its settings. For a custom server, set CLAUDE_MEM_T3CODE_SETTINGS_PATH to its settings.json.');
+    console.error('Open T3 Code once to create its settings. For a custom server, set AGENT_MEM_T3CODE_SETTINGS_PATH to its settings.json.');
     return 1;
   }
 }
 
-/** Disable only Claude-Mem; native homes may also be shared with the CLI. */
+/** Disable only Agent Mem; native homes may also be shared with the CLI. */
 export function uninstallT3Code(options: T3CodeOptions = {}): number {
   const file = t3CodeSettingsPath(options);
   if (!existsSync(file)) return 0;
@@ -297,7 +297,7 @@ export function uninstallT3Code(options: T3CodeOptions = {}): number {
         writeJsonFileAtomic(settingsPath, settings);
       }
     }
-    console.log('Claude-Mem disabled in T3 Code provider homes. Restart T3 Code.');
+    console.log('Agent Mem disabled in T3 Code provider homes. Restart T3 Code.');
     return 0;
   } catch (error) {
     console.error(`T3 Code removal failed: ${error instanceof Error ? error.message : String(error)}`);

@@ -87,10 +87,10 @@ jobs:
         shell: pwsh
         run: |
           $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'log-home'
-          $logs = Join-Path $env:USERPROFILE '.claude-mem\logs'
+          $logs = Join-Path $env:USERPROFILE '.agent-mem\logs'
           New-Item -ItemType Directory -Force -Path $logs | Out-Null
           $stamp = [DateTime]::UtcNow.ToString('yyyy-MM-dd')
-          Set-Content -Path (Join-Path $logs "claude-mem-$stamp.log") -Value (1..60 | ForEach-Object { "line $_" })
+          Set-Content -Path (Join-Path $logs "agent-mem-$stamp.log") -Value (1..60 | ForEach-Object { "line $_" })
 
           $out = node scripts/worker-logs.cjs
           if ($out.Count -ne 50) { throw "expected 50 lines, got $($out.Count)" }
@@ -111,12 +111,12 @@ jobs:
     timeout-minutes: 25
     env:
       # Opt in to the gated suites; they are skipped everywhere else.
-      CLAUDE_MEM_TEST_CHROMA: '1'
-      CLAUDE_MEM_TEST_CHROMA_POLLUTED_ENV: '1'
+      AGENT_MEM_TEST_CHROMA: '1'
+      AGENT_MEM_TEST_CHROMA_POLLUTED_ENV: '1'
       # Production default is 120s, which a cold uvx resolve + chromadb build
       # blows straight through on a CI runner. 600s is the accepted maximum
       # (CHROMA_PREWARM_TIMEOUT_BOUNDS in ChromaMcpManager.ts).
-      CLAUDE_MEM_CHROMA_PREWARM_TIMEOUT_MS: '600000'
+      AGENT_MEM_CHROMA_PREWARM_TIMEOUT_MS: '600000'
     steps:
       - uses: actions/checkout@v4
 
@@ -168,7 +168,7 @@ jobs:
           $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
           & $bun test tests/shared/kill-process-tree-identity.test.ts --timeout 120000
 
-      # CLAUDE_MEM_DATA_DIR is set per-step, not on the job.
+      # AGENT_MEM_DATA_DIR is set per-step, not on the job.
       #
       # `runner` is not a valid context in `jobs.<id>.env` (only github, needs,
       # strategy, matrix, vars, secrets, inputs are), so a job-level
@@ -183,7 +183,7 @@ jobs:
       - name: Chroma lifecycle round-trip (+ hostile Python env)
         shell: pwsh
         env:
-          CLAUDE_MEM_DATA_DIR: ${{ runner.temp }}\claude-mem-data
+          AGENT_MEM_DATA_DIR: ${{ runner.temp }}\agent-mem-data
         run: |
           $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
           # Bun's per-test default timeout is 5s; a cold Chroma build needs far
@@ -196,7 +196,7 @@ jobs:
       - name: Worker-recycle orphan gate (#3482)
         shell: pwsh
         env:
-          CLAUDE_MEM_DATA_DIR: ${{ runner.temp }}\claude-mem-data
+          AGENT_MEM_DATA_DIR: ${{ runner.temp }}\agent-mem-data
         run: |
           $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
           & $bun test tests/integration/worker-recycle-orphans.test.ts --timeout 600000
@@ -209,7 +209,7 @@ jobs:
       - name: Ghost-listener recovery gate (#3603)
         shell: pwsh
         env:
-          CLAUDE_MEM_DATA_DIR: ${{ runner.temp }}\claude-mem-ghost-data
+          AGENT_MEM_DATA_DIR: ${{ runner.temp }}\agent-mem-ghost-data
         run: |
           $bun = Join-Path $env:USERPROFILE '.bun\\bin\\bun.exe'
           & $bun test tests/integration/worker-ghost-port-recovery.test.ts --timeout 600000

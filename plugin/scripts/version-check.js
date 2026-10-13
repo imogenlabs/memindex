@@ -342,7 +342,7 @@ if (!ROOT) process.exit(0);
 const missingDependencies = ensurePluginDependencies(ROOT);
 
 function emitUpgradeHint(message) {
-  if (process.env.CLAUDE_MEM_CODEX_HOOK === '1') {
+  if (process.env.AGENT_MEM_CODEX_HOOK === '1') {
     console.log(JSON.stringify({
       hookSpecificOutput: {
         hookEventName: 'SessionStart',
@@ -378,7 +378,7 @@ try {
   if (missingDependencies.length > 0) {
     // The only state worth a hint: modules are still missing after the install
     // attempt, so the worker would crash. Name them (#3092).
-    emitUpgradeHint(`claude-mem: plugin dependencies missing (${formatMissing(missingDependencies)}) - run: npx claude-mem@latest install`);
+    emitUpgradeHint(`agent-mem: plugin dependencies missing (${formatMissing(missingDependencies)}) - run: npx agent-mem@latest install`);
   } else if (
     typeof pkg.version === 'string'
     && (!existsSync(markerPath) || readInstallMarkerVersion(markerPath) !== pkg.version)
@@ -393,6 +393,6 @@ try {
     }
   }
 } catch {
-  emitUpgradeHint('claude-mem: install marker unreadable - run: npx claude-mem@latest install');
+  emitUpgradeHint('agent-mem: install marker unreadable - run: npx agent-mem@latest install');
 }
 process.exit(0);

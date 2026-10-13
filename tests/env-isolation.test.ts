@@ -24,15 +24,15 @@ const { findViolations } = requireCjs('../scripts/check-spawn-env-discipline.cjs
  * must not inject the user's Anthropic OAuth token onto a custom gateway URL
  * (which would be a token leak to a third party).
  *
- * Redirect EnvManager to a per-suite temp file via CLAUDE_MEM_ENV_FILE so
- * the user's real ~/.claude-mem/.env is never read or mutated even if a test
+ * Redirect EnvManager to a per-suite temp file via AGENT_MEM_ENV_FILE so
+ * the user's real ~/.agent-mem/.env is never read or mutated even if a test
  * fails mid-flight. envFilePath() resolves the override on every call, so
  * this works regardless of the order other tests imported the module.
  */
 
-const TEST_DATA_DIR = fs.mkdtempSync(join(tmpdir(), 'claude-mem-env-isolation-'));
+const TEST_DATA_DIR = fs.mkdtempSync(join(tmpdir(), 'agent-mem-env-isolation-'));
 const TEST_ENV_FILE = join(TEST_DATA_DIR, '.env');
-const ORIGINAL_ENV_FILE = process.env.CLAUDE_MEM_ENV_FILE;
+const ORIGINAL_ENV_FILE = process.env.AGENT_MEM_ENV_FILE;
 
 const ORIGINAL_BASE_URL = process.env.ANTHROPIC_BASE_URL;
 const ORIGINAL_API_KEY = process.env.ANTHROPIC_API_KEY;
@@ -78,16 +78,16 @@ function restoreOriginalEnv(): void {
 describe('Issue #2375: ANTHROPIC_BASE_URL env-var isolation', () => {
   beforeAll(() => {
     fs.mkdirSync(TEST_DATA_DIR, { recursive: true, mode: 0o700 });
-    process.env.CLAUDE_MEM_ENV_FILE = TEST_ENV_FILE;
+    process.env.AGENT_MEM_ENV_FILE = TEST_ENV_FILE;
     expect(envFilePath()).toBe(TEST_ENV_FILE);
   });
 
   afterAll(() => {
     fs.rmSync(TEST_DATA_DIR, { recursive: true, force: true });
     if (ORIGINAL_ENV_FILE === undefined) {
-      delete process.env.CLAUDE_MEM_ENV_FILE;
+      delete process.env.AGENT_MEM_ENV_FILE;
     } else {
-      process.env.CLAUDE_MEM_ENV_FILE = ORIGINAL_ENV_FILE;
+      process.env.AGENT_MEM_ENV_FILE = ORIGINAL_ENV_FILE;
     }
   });
 
@@ -113,7 +113,7 @@ describe('Issue #2375: ANTHROPIC_BASE_URL env-var isolation', () => {
     expect(result.ANTHROPIC_BASE_URL).toBeUndefined();
   });
 
-  it('~/.claude-mem/.env BASE_URL + AUTH_TOKEN reaches isolatedEnv', () => {
+  it('~/.agent-mem/.env BASE_URL + AUTH_TOKEN reaches isolatedEnv', () => {
     // User intentionally configured a gateway with a gateway-appropriate
     // auth token. Both must be re-injected into isolatedEnv.
     fs.writeFileSync(
@@ -244,7 +244,7 @@ describe('spawn-env discipline (CI guard)', () => {
 /**
  * #2753 — buildIsolatedEnv() must stamp the EFFECTIVE CLAUDE_CONFIG_DIR onto
  * the isolated env it hands to the SDK subprocess (precedence: the
- * CLAUDE_MEM_CLAUDE_CONFIG_DIR setting > process.env.CLAUDE_CONFIG_DIR >
+ * AGENT_MEM_CLAUDE_CONFIG_DIR setting > process.env.CLAUDE_CONFIG_DIR >
  * default), while never touching the WORKER's own module-level
  * paths.CLAUDE_CONFIG_DIR / MARKETPLACE_ROOT constants.
  *
@@ -263,14 +263,14 @@ describe('spawn-env discipline (CI guard)', () => {
  * SettingsDefaultsManager.loadFromFile is a static method — spyOn mutates
  * the class object every importer (including EnvManager.ts) calls through,
  * so mocking it here is observed by buildIsolatedEnv() without touching the
- * real ~/.claude-mem/settings.json. Always restored in afterEach.
+ * real ~/.agent-mem/settings.json. Always restored in afterEach.
  */
 describe('#2753: buildIsolatedEnv resolves CLAUDE_CONFIG_DIR for the SDK subprocess only', () => {
   let loadFromFileSpy: ReturnType<typeof spyOn> | undefined;
 
   function stubConfigDirSetting(value: string): void {
     loadFromFileSpy = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(
-      () => ({ ...SettingsDefaultsManager.getAllDefaults(), CLAUDE_MEM_CLAUDE_CONFIG_DIR: value }) as any
+      () => ({ ...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_CLAUDE_CONFIG_DIR: value }) as any
     );
   }
 
@@ -279,7 +279,7 @@ describe('#2753: buildIsolatedEnv resolves CLAUDE_CONFIG_DIR for the SDK subproc
     loadFromFileSpy = undefined;
   });
 
-  it('the CLAUDE_MEM_CLAUDE_CONFIG_DIR setting wins over the frozen CLAUDE_CONFIG_DIR fallback', () => {
+  it('the AGENT_MEM_CLAUDE_CONFIG_DIR setting wins over the frozen CLAUDE_CONFIG_DIR fallback', () => {
     stubConfigDirSetting('/tmp/from-setting');
 
     const result = buildIsolatedEnv();
@@ -411,7 +411,7 @@ describe('#2753: buildIsolatedEnv resolves CLAUDE_CONFIG_DIR for the SDK subproc
   // worker's own no-trailing-slash value elsewhere (and, for the darwin
   // keychain lookup, fail the default-vs-suffixed comparison in
   // deriveMacKeychainServiceName).
-  it('strips a trailing separator from a CLAUDE_MEM_CLAUDE_CONFIG_DIR setting before stamping it onto the subprocess env', () => {
+  it('strips a trailing separator from a AGENT_MEM_CLAUDE_CONFIG_DIR setting before stamping it onto the subprocess env', () => {
     stubConfigDirSetting('/tmp/from-setting-with-slash/');
 
     const result = buildIsolatedEnv();
