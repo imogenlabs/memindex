@@ -8,6 +8,13 @@
 
 set -euo pipefail
 
+# Compose files written for upstream claude-mem set CLAUDE_MEM_*; honor them
+# when the AGENT_MEM_* twin is not set.
+for legacy in $(compgen -e | grep '^CLAUDE_MEM_' || true); do
+  current="AGENT_MEM_${legacy#CLAUDE_MEM_}"
+  [[ -n "${!current+x}" ]] || export "$current=${!legacy}"
+done
+
 mkdir -p "$HOME/.claude" "$HOME/.agent-mem"
 
 if [[ -n "${AGENT_MEM_CREDENTIALS_FILE:-}" ]]; then
