@@ -9,18 +9,21 @@ const TIMEOUT_MS = 5_000;
 
 /** Resolve the same per-user address as the worker, including persisted settings. */
 export function resolveHarnessWorkerUrl(): string {
-  const dataDir = expandHome(process.env.AGENT_MEM_DATA_DIR || join(homedir(), '.agent-mem'));
+  const legacyOf = (key: string): string => key.replace(/^AGENT_MEM_/, 'CLAUDE_MEM_');
+  const dataDir = expandHome(process.env.AGENT_MEM_DATA_DIR || process.env.CLAUDE_MEM_DATA_DIR || join(homedir(), '.agent-mem'));
   let settings: Record<string, unknown> = {};
   try {
     const document = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
     const nested = document?.env;
     settings = nested && typeof nested === 'object' && !Array.isArray(nested)
-      && Object.keys(nested).some(key => key.startsWith('AGENT_MEM_')) ? nested : document ?? {};
+      && Object.keys(nested).some(key => key.startsWith('AGENT_MEM_') || key.startsWith('CLAUDE_MEM_')) ? nested : document ?? {};
   } catch {
     // Settings are optional; environment overrides and per-user defaults remain usable.
   }
+  const stored = (key: string): string =>
+    typeof settings[key] === 'string' && settings[key] ? String(settings[key]) : '';
   const setting = (key: string, fallback: string): string =>
-    process.env[key] || (typeof settings[key] === 'string' && settings[key] ? String(settings[key]) : fallback);
+    process.env[key] || process.env[legacyOf(key)] || stored(key) || stored(legacyOf(key)) || fallback;
   const configuredHost = setting('AGENT_MEM_WORKER_HOST', '127.0.0.1');
   const host = configuredHost === 'localhost' ? '127.0.0.1' : configuredHost;
   const port = setting('AGENT_MEM_WORKER_PORT', String(38700 + ((process.getuid?.() ?? 77) % 100)));

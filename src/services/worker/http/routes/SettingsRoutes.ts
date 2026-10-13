@@ -13,6 +13,7 @@ import { validateBody } from '../middleware/validateBody.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { clearPortCache } from '../../../../shared/worker-utils.js';
 import { snapshotDependencyHealth } from '../../../../shared/dependency-health.js';
+import { withLegacySettingKeys } from '../../../../shared/env-compat.js';
 import { ensureSettingsDocument, updateSettingsDocument } from '../../../../shared/settings-document.js';
 import { isHttpUrl } from '../../../../shared/openrouter-base-url.js';
 import { parseContextCountValue } from '../../../../shared/context-count.js';
@@ -292,6 +293,9 @@ export class SettingsRoutes extends BaseRouteHandler {
     // which sees the CURRENT on-disk settings (flat, or the env block of a
     // wrapped document) and refuses — without writing — a corrupt file.
     const result = updateSettingsDocument(settingsPath, {}, SettingsDefaultsManager.getAllDefaults(), target => {
+      // A file written by upstream claude-mem keeps its CLAUDE_MEM_* keys: bring them
+      // under their AGENT_MEM_* names first so a posted mask is compared with the real secret.
+      Object.assign(target, withLegacySettingKeys(target));
       for (const key of settingKeys) {
         if (FILE_ONLY_SETTING_KEYS.has(key)) continue;
         if (posted[key] === undefined) continue;

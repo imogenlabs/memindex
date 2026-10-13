@@ -60,8 +60,6 @@ WORKDIR /home/node
 # entrypoint. Mode selection happens via AGENT_MEM_CONTAINER_MODE
 # (server | worker | shell). `docker run ... bash` works because shell mode
 # falls through to "$@".
-ENV AGENT_MEM_CONTAINER_MODE=server
-ENV AGENT_MEM_RUNTIME=server-beta
 
 ENTRYPOINT ["/usr/local/bin/agent-mem-entrypoint"]
 CMD []

@@ -114,7 +114,7 @@ services:
       # #2558 — REDIS_URL fallback: default to the in-stack valkey service so the
       # var is not a brittle hard requirement; override AGENT_MEM_REDIS_URL to
       # point at an external Redis.
-      AGENT_MEM_REDIS_URL: ${AGENT_MEM_REDIS_URL:-redis://valkey:6379}
+      AGENT_MEM_REDIS_URL: ${AGENT_MEM_REDIS_URL:-${CLAUDE_MEM_REDIS_URL:-redis://valkey:6379}}
       AGENT_MEM_REDIS_MODE: docker
       AGENT_MEM_SERVER_DATABASE_URL: postgres://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
       AGENT_MEM_AUTH_MODE: api-key
@@ -157,7 +157,7 @@ services:
       AGENT_MEM_DATA_DIR: /data/agent-mem
       AGENT_MEM_QUEUE_ENGINE: bullmq
       # #2558 — REDIS_URL fallback (see server service above).
-      AGENT_MEM_REDIS_URL: ${AGENT_MEM_REDIS_URL:-redis://valkey:6379}
+      AGENT_MEM_REDIS_URL: ${AGENT_MEM_REDIS_URL:-${CLAUDE_MEM_REDIS_URL:-redis://valkey:6379}}
       AGENT_MEM_REDIS_MODE: docker
       AGENT_MEM_SERVER_DATABASE_URL: postgres://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
       AGENT_MEM_AUTH_MODE: api-key
@@ -165,9 +165,9 @@ services:
       # Provider configuration. ANTHROPIC_API_KEY (or
       # AGENT_MEM_ANTHROPIC_API_KEY) is required for real generation; the
       # worker stays running but never produces observations without one.
-      AGENT_MEM_SERVER_PROVIDER: ${AGENT_MEM_SERVER_PROVIDER:-claude}
+      AGENT_MEM_SERVER_PROVIDER: ${AGENT_MEM_SERVER_PROVIDER:-${CLAUDE_MEM_SERVER_PROVIDER:-claude}}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      AGENT_MEM_ANTHROPIC_API_KEY: ${AGENT_MEM_ANTHROPIC_API_KEY:-}
+      AGENT_MEM_ANTHROPIC_API_KEY: ${AGENT_MEM_ANTHROPIC_API_KEY:-${CLAUDE_MEM_ANTHROPIC_API_KEY:-}}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
     volumes:

@@ -24,7 +24,7 @@ function expandHome(filePath, platform = process.platform, home = homedir()) {
 function classifySettingsDocument(document) {
   const env = document.env;
   return env !== null && typeof env === 'object' && !Array.isArray(env)
-    && Object.keys(env).some(key => key.startsWith('AGENT_MEM_')) ? 'nested' : 'flat';
+    && Object.keys(env).some(key => key.startsWith('AGENT_MEM_') || key.startsWith('CLAUDE_MEM_')) ? 'nested' : 'flat';
 }
 
 function settingsTarget(document) {
@@ -54,8 +54,9 @@ function resolveDataDir() {
       const raw = readJsonFileWithBom(settingsPath);
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return defaultDataDir;
       const settings = settingsTarget(raw);
-      if (typeof settings.AGENT_MEM_DATA_DIR === 'string' && settings.AGENT_MEM_DATA_DIR) {
-        return expandHome(settings.AGENT_MEM_DATA_DIR);
+      const configured = settings.AGENT_MEM_DATA_DIR || settings.CLAUDE_MEM_DATA_DIR;
+      if (typeof configured === 'string' && configured) {
+        return expandHome(configured);
       }
     }
   } catch {

@@ -270,9 +270,9 @@ function jsArray(values: string[]): string {
   return `[${values.map(jsSingleQuoted).join(',')}]`;
 }
 
-/** An opt-out variable under its Agent Mem name and the upstream claude-mem name it replaced. */
-function optOutNames(variable: string): string[] {
-  return [variable, variable.replace(/^AGENT_MEM_/, 'CLAUDE_MEM_')];
+/** The upstream claude-mem name an Agent Mem opt-out variable replaced. */
+function legacyName(variable: string): string {
+  return variable.replace(/^AGENT_MEM_/, 'CLAUDE_MEM_');
 }
 
 /** Match only runtime tool-hook commands, preserving all other lifecycle hooks. */
@@ -294,7 +294,7 @@ export function buildCodexWindowsCommand(
 ): string {
   const optOutVariable = toolHookOptOutVariable(workerArgs);
   const parts = [
-    ...(optOutVariable ? [`if(${[...optOutNames('AGENT_MEM_DISABLE_TOOL_HOOKS'), ...optOutNames(optOutVariable)].map((name) => `process.env.${name}==='1'`).join('||')})process.exit(0);`] : []),
+    ...(optOutVariable ? [`if(${['AGENT_MEM_DISABLE_TOOL_HOOKS', optOutVariable].map((name) => `(process.env.${name}??process.env.${legacyName(name)})==='1'`).join('||')})process.exit(0);`] : []),
     "const fs=require('fs'),p=require('path'),o=require('os'),c=require('child_process');",
     "const h=o.homedir();",
     "const C=process.env.CLAUDE_CONFIG_DIR||p.join(h,'.claude');",
@@ -341,7 +341,7 @@ export function buildShellCommand(options: ShellTemplateOptions): string {
   const parts: string[] = [];
   const optOutVariable = toolHookOptOutVariable(options.trailingCommand);
   if (optOutVariable) {
-    const tests = [...optOutNames('AGENT_MEM_DISABLE_TOOL_HOOKS'), ...optOutNames(optOutVariable)].map((name) => `[ "\${${name}:-}" = 1 ]`);
+    const tests = ['AGENT_MEM_DISABLE_TOOL_HOOKS', optOutVariable].map((name) => `[ "\${${name}:-\${${legacyName(name)}:-}}" = 1 ]`);
     parts.push(`if ${tests.join(' || ')}; then exit 0; fi;`);
   }
 

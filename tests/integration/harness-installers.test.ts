@@ -310,7 +310,7 @@ describe('first-party harness installers', () => {
     expect(license.startsWith(readFileSync('LICENSE', 'utf8'))).toBe(true);
     expect(license).toContain('Copyright 2026 Bleed00');
     expect(notice).toContain(readFileSync('NOTICE', 'utf8'));
-    expect(notice).toContain('Derived from Bleed00/dsh-agent-mem');
+    expect(notice).toContain('Derived from Bleed00/dsh-claude-mem');
     expect(readFileSync('dsh/THIRD-PARTY-LICENSES.txt', 'utf8')).toContain('Redistribution and use in source and binary forms');
     expect(createHash('sha256').update(readFileSync('dsh/THIRD-PARTY-LICENSES.txt')).digest('hex')).toBe('5a850b89b19926b4a19200f2caecd17acca490de05274b6496c39f10edac12a7');
     const files = JSON.parse(readFileSync('dsh/package.json', 'utf8')).files;

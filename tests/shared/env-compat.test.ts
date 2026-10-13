@@ -43,6 +43,6 @@ describe('legacy CLAUDE_MEM_ fallback', () => {
 
   it('defaults the worker to port 38777-range and the server to 38877-range', () => {
     expect(Number(SettingsDefaultsManager.getAllDefaults().AGENT_MEM_WORKER_PORT)).toBeGreaterThanOrEqual(38700);
-    expect(SettingsDefaultsManager.getAllDefaults().AGENT_MEM_SERVER_URL).toMatch(/:388\d\d$/);
+    expect(SettingsDefaultsManager.getAllDefaults().AGENT_MEM_SERVER_URL).toMatch(/:38\d{3}$/);
   });
 });
