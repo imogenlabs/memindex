@@ -6,7 +6,6 @@
 
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import pg from 'pg';
-import { randomUUID } from 'crypto';
 import {
   bootstrapServerPostgresSchema,
   createPostgresStorageRepositories,
@@ -15,7 +14,7 @@ import {
 import { verifyPostgresApiKey } from '../../src/server/middleware/postgres-auth.js';
 import { listServerApiKeys } from '../../src/server/runtime/ServerService.js';
 import { logger } from '../../src/utils/logger.js';
-import { newApiKey } from '../sdk/pg-isolation.js';
+import { createIsolatedSchema, newApiKey, poolForSchema } from '../sdk/pg-isolation.js';
 
 const testDatabaseUrl = process.env.CLAUDE_MEM_TEST_POSTGRES_URL;
 const q = (n: string) => `"${n.replaceAll('"', '""')}"`;
@@ -49,13 +48,10 @@ describe('API key last use (AMEM-16)', () => {
 
   beforeEach(async () => {
     spies = ['info', 'warn', 'error', 'debug'].map((m) => spyOn(logger, m as 'info').mockImplementation(() => {}));
-    pool = new pg.Pool({ connectionString: testDatabaseUrl });
+    schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_lastused');
+    pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();
-    schemaName = `cm_lastused_${randomUUID().replaceAll('-', '_')}`;
-    await client.query(`CREATE SCHEMA ${q(schemaName)}`);
-    await client.query(`SET search_path TO ${q(schemaName)}`);
     await bootstrapServerPostgresSchema(client);
-    pool.on('connect', (c) => { c.query(`SET search_path TO ${q(schemaName)}`).catch(() => {}); });
     const storage = createPostgresStorageRepositories(client);
     const team = await storage.teams.create({ name: 'team' });
     const key = newApiKey();
