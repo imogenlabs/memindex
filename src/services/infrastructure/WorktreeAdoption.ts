@@ -89,9 +89,16 @@ function gitRun(cwd: string, args: string[]): Promise<GitCommandResult> {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true
     });
+    // Settle on the timer itself: a helper git started can keep the output
+    // pipes open after git dies, so 'close' may never come.
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGTERM');
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      const error = Object.assign(new Error(`git timed out after ${GIT_TIMEOUT_MS}ms`), { name: 'ETIMEDOUT' });
+      logger.warn('GIT', `Git operation failed: ${command}`, { error: error.message, timedOut: true });
+      finish({ status: null, stdout: '', error });
     }, GIT_TIMEOUT_MS);
     child.stdout?.setEncoding('utf8');
     child.stderr?.setEncoding('utf8');
@@ -103,12 +110,7 @@ function gitRun(cwd: string, args: string[]): Promise<GitCommandResult> {
       finish({ status: null, stdout: '', error });
     });
     child.once('close', (status, signal) => {
-      if (timedOut) {
-        const error = Object.assign(new Error(`git timed out after ${GIT_TIMEOUT_MS}ms`), { name: 'ETIMEDOUT' });
-        logger.warn('GIT', `Git operation failed: ${command}`, { error: error.message, timedOut: true });
-        finish({ status: null, stdout: '', error });
-        return;
-      }
+      if (timedOut) return;
       if (status !== 0) {
         logger.debug('GIT', `Git returned non-zero exit code ${status ?? signal}: ${command}`, {
           stderr: stderr.trim()
