@@ -98,7 +98,8 @@ function resolveDataDir() {
   if (!existsSync(defaultSettings)) return defaultDir;
   const parsed = readJson(defaultSettings, 'agent-mem settings');
   const flat = parsed.env && typeof parsed.env === 'object' ? parsed.env : parsed;
-  return flat.AGENT_MEM_DATA_DIR ? expandHome(flat.AGENT_MEM_DATA_DIR) : defaultDir;
+  const configured = flat.AGENT_MEM_DATA_DIR || flat.CLAUDE_MEM_DATA_DIR;
+  return configured ? expandHome(configured) : defaultDir;
 }
 
 function deepMerge(base, override) {
@@ -242,6 +243,7 @@ let settingsBackup = null;
 if (existsSync(settingsPath)) {
   const parsed = readJson(settingsPath, 'agent-mem settings');
   settings = parsed.env && typeof parsed.env === 'object' ? parsed.env : parsed;
+  for (const key of Object.keys(settings)) { const next = 'AGENT_MEM_' + key.slice(11); if (key.startsWith('CLAUDE_MEM_') && settings[next] === undefined) settings[next] = settings[key]; }
   settingsBackup = `${settingsPath}.backup-${backupStamp}`;
   copyFileSync(settingsPath, settingsBackup);
   chmodSync(settingsBackup, 0o600);

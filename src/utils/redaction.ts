@@ -163,7 +163,7 @@ let warnedUnreadableSettings = false;
 
 const BUILTINS_ONLY: RedactionConfig = { enabled: true, disabledBuiltinPatterns: [], customPatterns: [], logMatches: false };
 // How a settings.json that no longer parses can still show it asked for redaction.
-const REDACTION_REQUESTED_IN_RAW = /"AGENT_MEM_REDACT_ENABLED"\s*:\s*"true"/;
+const REDACTION_REQUESTED_IN_RAW = /"(?:AGENT|CLAUDE)_MEM_REDACT_ENABLED"\s*:\s*"true"/;
 
 function readSettingsText(settingsPath: string): string | null {
   if (!existsSync(settingsPath)) return null;

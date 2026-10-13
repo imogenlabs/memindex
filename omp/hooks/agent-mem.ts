@@ -65,12 +65,12 @@ const REQUEST_TIMEOUT_MS = 5_000;
  * that block holds AGENT_MEM_* keys, else at the root. Empty on any error.
  */
 function readAgentMemSettings(): Record<string, unknown> {
-  const dataDir = process.env.AGENT_MEM_DATA_DIR || join(homedir(), ".agent-mem");
+  const dataDir = process.env.AGENT_MEM_DATA_DIR || process.env.CLAUDE_MEM_DATA_DIR || join(homedir(), ".agent-mem");
   try {
     const doc = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8").replace(/^﻿/, ""));
     const env = doc?.env;
     const nested = env !== null && typeof env === "object" && !Array.isArray(env)
-      && Object.keys(env).some(key => key.startsWith("AGENT_MEM_"));
+      && Object.keys(env).some(key => key.startsWith("AGENT_MEM_") || key.startsWith("CLAUDE_MEM_"));
     return nested ? env : (doc ?? {});
   } catch {
     return {};
@@ -79,9 +79,10 @@ function readAgentMemSettings(): Record<string, unknown> {
 
 /** Env wins over settings.json, which wins over agent-mem's own default. */
 function setting(settings: Record<string, unknown>, key: string, fallback: string): string {
-  const fromEnv = process.env[key];
+  const legacyKey = key.replace(/^AGENT_MEM_/, "CLAUDE_MEM_");
+  const fromEnv = process.env[key] || process.env[legacyKey];
   if (fromEnv) return fromEnv;
-  const fromFile = settings[key];
+  const fromFile = settings[key] || settings[legacyKey];
   return typeof fromFile === "string" && fromFile ? fromFile : fallback;
 }
 

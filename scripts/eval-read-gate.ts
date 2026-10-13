@@ -577,7 +577,7 @@ async function createEvalArm(name: ArmName, runDirectory: string, portsTaken: nu
 function environmentWithoutAgentMemSettings(): Record<string, string> {
   const environment: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith('AGENT_MEM_')) environment[key] = value;
+    if (value !== undefined && !key.startsWith('AGENT_MEM_') && !key.startsWith('CLAUDE_MEM_')) environment[key] = value;
   }
   return environment;
 }

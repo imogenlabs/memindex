@@ -43,7 +43,8 @@ function resolveDataDir() {
   if (!existsSync(defaultSettings)) return defaultDir;
   const parsed = readJson(defaultSettings);
   const flat = parsed.env && typeof parsed.env === 'object' ? parsed.env : parsed;
-  return flat.AGENT_MEM_DATA_DIR ? expandHome(flat.AGENT_MEM_DATA_DIR) : defaultDir;
+  const configured = flat.AGENT_MEM_DATA_DIR || flat.CLAUDE_MEM_DATA_DIR;
+  return configured ? expandHome(configured) : defaultDir;
 }
 
 function splitCsv(value) {
@@ -148,6 +149,8 @@ const dataDir = resolveDataDir();
 const settingsPath = path.join(dataDir, 'settings.json');
 let settings = existsSync(settingsPath) ? readJson(settingsPath) : {};
 if (settings.env && typeof settings.env === 'object') settings = settings.env;
+// Settings written by upstream claude-mem use CLAUDE_MEM_* keys; adopt them under their AGENT_MEM_* names.
+for (const key of Object.keys(settings)) { const next = 'AGENT_MEM_' + key.slice(11); if (key.startsWith('CLAUDE_MEM_') && settings[next] === undefined) settings[next] = settings[key]; }
 
 try {
   let token = process.env.AGENT_MEM_TELEGRAM_BOT_TOKEN ?? '';
