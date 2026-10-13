@@ -1,33 +1,186 @@
-# Claude-Mem: AI Development Instructions
+# Agent Mem
 
-Claude-mem is a Claude Code plugin providing persistent memory across sessions. It captures tool usage, compresses observations using the Claude Agent SDK, and injects relevant context into future sessions.
+> ## ▶ START HERE — CURRENT STATE (2026-10-13)
+>
+> We took over claude-mem (upstream thedotmack/claude-mem) because upstream releases kept breaking our sessions.
+> This repo is that code, run by us as **Agent Mem**. Jira project **AMEM**, board 558, epic **AMEM-1**.
+> **Imported:** claude-mem v13.37.0 (AMEM-2). **Renamed so far:** the README only (AMEM-3, at QA). The code, plugin,
+> data folder and settings still say claude-mem. **Next:** AMEM-4 copies memories over and switches Claude Code and Codex
+> to our build; AMEM-5 stops git calls blocking the worker.
+> **The claude-mem you are running right now is upstream's**, installed at `~/.claude/plugins/marketplaces/thedotmack/`,
+> data in `~/.claude-mem/`. Until AMEM-4 lands, this repo is not what your session runs.
+> GitHub `smashingtags/agent-mem` (private), mirrored to Forgejo `michael/agent-mem` every 8 hours.
 
-## Build
+## Do not break the memory you are running on
+
+- **Never run `npm run build-and-sync`, `npm run dev`, or `npm run sync-marketplace` before AMEM-4.** They copy this
+  build over the live install at `~/.claude/plugins/marketplaces/thedotmack/` and restart its worker. That is the
+  switchover AMEM-4 does on purpose, with a backup and a way back.
+- **Never edit the installed plugin's files or hooks to "fix" it.** On 2026-10-13 a hook that rewrote claude-mem's
+  `hooks.json` timeouts on every start caused the "timed out after 3s" failures (MISTAKES.md). Fix the cause here, ship it.
+- Never touch `~/.claude-mem/` (the live database and vector store) from a test. Tests use their own temp data folder.
+
+## Build and test
 
 ```bash
-npm run build-and-sync        # Build, sync to marketplace, restart worker
+npm install
+npm run typecheck      # tsc for the worker and the viewer; this is the type gate
+npm run build          # writes plugin/ in this repo only
+npm test               # bun test tests
 ```
 
-## File Locations
+Narrower suites: `npm run test:sqlite`, `test:agents`, `test:search`, `test:context`, `test:infra`, `test:server`.
+Needs Node 20+, Bun and uv.
 
-- **Source**: `<project-root>/src/`
-- **Built Plugin**: `<project-root>/plugin/`
-- **Installed Plugin**: `~/.claude/plugins/marketplaces/thedotmack/`
-- **Database**: `~/.claude-mem/claude-mem.db`
-- **Chroma**: `~/.claude-mem/chroma/`
+## Where things are
 
-## Requirements
+- Source: `src/`. Worker service: `src/services/worker-service.ts`.
+- Built plugin: `plugin/` (hooks, scripts, skills, `.claude-plugin`).
+- Other agent adapters: `.codex-plugin/`, `cursor-hooks/`, `openclaw/`, `pi/`, `omp/`, `dsh/`.
+- Docs: `docs/` (architecture: `docs/architecture-overview.md`, hooks: `docs/native-harness-integrations.md`).
+- `CHANGELOG.md` is upstream's history, generated. Do not hand-edit it.
 
-- **Bun** (all platforms - auto-installed if missing)
-- **uv** (all platforms - auto-installed if missing, provides Python for Chroma)
-- Node.js
+## Rules for this repo
 
-## Documentation
+- Ticket first: every change has an AMEM story in the running sprint. Branch `AMEM-N-slug`, commit `AMEM-N: subject`.
+- Integration branch is `main`. Push a branch, open a PR, merge on green.
+- Upstream code we keep keeps its Apache 2.0 notice (`NOTICE`). Never remove it.
+- Customer-facing words follow the README: plain English, no internal names, no version numbers.
+- Agent work rules (batching, local review before push, one GitHub round): `/Volumes/Workspace/_tools/AGENT-RULES.md`.
 
-**Public Docs**: https://docs.claude-mem.ai (Mintlify)
-**Source**: `docs/public/` - MDX files, edit `docs.json` for navigation
-**Deploy**: Auto-deploys from GitHub on push to main
+<!-- CANON:BEGIN — generated from deploy-pipeline/canon/ by tools/gen-agent-md.py. Do not edit between these markers; edit canon/*.md instead. -->
 
-## Important
+> The following section is generated. Source: `deploy-pipeline/canon/`. Do not hand-edit.
 
-No need to edit the changelog ever, it's generated automatically.
+# SDLC — Agent Operating Rules
+
+Ground truth for how work gets done in this tenant. Full references live in `confluence-export/ENGOPS/` (Operating Manual, Ticket Authoring Contract, DoR/DoD, Story Authoring, Operator Runbook).
+
+## The gate (before any code)
+When work is described — feature, bugfix, refactor, anything touching code — the FIRST action is Jira, not code:
+1. Find or create the Epic.
+2. Ensure an active sprint exists. If none is running, create a single-day one (start today, end today; name `PROJECT YYYY-MM-DD <topic>`, ≤30 chars) and do not start it yet. If one IS running, use it — adding work to the running sprint is the normal flow. Never start a second while one is in progress.
+3. Create the Story with the full template (below). Apply Story Points (leaf-only).
+4. Move the issue INTO the sprint. If the sprint has not started, do it before starting — issues added after a sprint starts are flagged as unplanned scope. If a sprint is already running, put the work in it; that is the normal flow and the alternative is starting work outside a sprint, which is not allowed.
+5. Start the sprint. Transition the issue to In Progress.
+6. Create a branch `KEY-short-slug`. Only now write code.
+
+## Sprint lifecycle
+
+Corrected 2026-08-28 (EOS-1585) after enforcement hooks encoded a stricter reading than the
+real rule and left no legal way to work a ticket. Michael's own words:
+
+> "You **can** create multiple sprints at one time. If the work isn't completed in that sprint,
+> that sprint should still complete. That work should be brought into a new sprint, and that
+> sprint should **not be started yet** until you're ready to work it. It's fine to have multiple
+> sprints ready, but it's only fine to have **one in progress** at a time."
+
+- **Single-day sprints** (start = end = today).
+- **No work starts that is not in a sprint.** In Progress requires an active sprint.
+- **Putting work into the running sprint is the normal flow**, not an intrusion. It is audited,
+  not blocked.
+- At the end of the day, whatever did not finish is **moved out into a NEW sprint**, and the old
+  sprint **still completes**. A sprint ending with unfinished work is the cycle working.
+- The new sprint stays **unstarted** until you are ready to work it. Put the carried-over work in
+  before starting it.
+- **Create** as many sprints as useful; **start** only one. Seven sprints running at once, each
+  half done, is the failure this rule exists to prevent — not the existence of future sprints.
+- **Closing a sprint is Michael's**, and a sprint can only close once nothing incomplete remains
+  in it.
+- Agent transitions to **QA (51) only**, then stops. Michael verifies → QA Passed (61) → resolution → Done (41).
+- Agent never self-transitions to QA Passed or Done unless Michael explicitly directs it.
+
+## Documentation moves with the work (enforced)
+Michael, 2026-08-26: *"bake in a rule after every sprint all documentation is updated"* — said
+right after *"stale CLAUDE.md, READMEs, docs.mjashley.com, INFRASTRUCTURE.md keep costing us
+because you let them go stale by doing work and not updating them."*
+
+A doc that says "latest release vX" was TRUE when it was written. Nothing breaks when it stops
+being true, nobody gets an error, and the next person reads it and believes it. Rot with no
+symptom is the same shape as a guard that can never fire.
+
+**Before a ticket goes to QA, update what the work made untrue:**
+- the project `CLAUDE.md` START HERE block — it says to replace it, so replace it
+- `README.md` "Current Version" and any "latest release" claim
+- runbooks whose steps the work changed
+- `deploy-pipeline/INFRASTRUCTURE.md` when hosts, IPs, versions or roles moved
+- the wiki source when a documented procedure changed
+
+**In `deploy-pipeline`, a documentation change lands on `main` in the same turn it is made
+(Michael, 2026-09-16, INFRA-242: "when I tell you to update the infrastructure.md, I expect it to be
+updated, pushed, and read the next time I open a Claude Code instance").** Edit, commit,
+`git push origin main`, then `git fetch && git log -1 origin/main` to prove it landed. There is no
+docs PR queue: on 2026-09-16 seven doc PRs had sat 13 days while newer sessions rewrote the same file
+through fresh PRs, the runner layout that failed that day existed only in a conflicting PR, and README
+named v2.3.24 as the newest tag when v2.3.51 was. A PR in that repo is only for a canon RULE change,
+and the agent merges it the same turn once the repo's checks pass. Before ending any session that
+touched a box, a release or a runner: grep `README.md` and `INFRASTRUCTURE.md` for the release name and
+every host touched, fix what is now false, push. If a doc PR already exists for the same file, rebase or
+close it in the same turn; never open a second PR on the same file. INFRA-242 adds the freshness gate
+that fails the repo when either file names a release that is not the newest tag.
+
+**Enforced, not merely written down.** `~/.claude/hooks/docs-updated-gate.py` blocks the QA
+transition (id 51) when the repos touched during the window carry commits but no documentation
+commit. It fires on the QA transition rather than on sprint close because `sprint-gate.sh` already
+refuses sprint close outright — a hook there would be inert by construction, which is the exact
+failure it exists to prevent.
+
+It matches the id on every route: keen, twg, a python or bash heredoc, and curl in either quoting
+form. That last one is not a detail. Until 2026-08-28 (EOS-1536) the gate matched only the tidy
+single-quoted payload, and one written inside double quotes — which is how the agent actually
+writes it — reaches the shell with the inner quotes backslash-escaped. The gate saw the endpoint,
+missed the id, and returned green: **it had never once been able to fire on the common route**, and
+`INFRASTRUCTURE.md` spent that time claiming a superseded release was current. The fix is to
+unescape a copy of the command before matching, so the meaning is checked rather than the quoting.
+`done-evidence-gate.py`, `jira-dor-gate.py` and `one-active-sprint-gate.py` carried the same hole;
+all four now normalise first.
+
+Two rules for any gate written here follow from that: a guard that cannot fire is
+indistinguishable from a guard with nothing to report, so **fire every new gate against the broken
+case before keeping it** — and match the ACTION, never one spelling of it.
+
+In `eightly-os`, `scripts/check-doc-freshness.py` runs in CI and fails when a doc names a release
+that is not the newest tag, or carries a "current state" block older than that tag. A record that
+is SUPPOSED to age — an audit, a post-mortem, a handoff — opts out at the site with
+`<!-- doc-freshness: historical -->`.
+
+Do not phrase a claim as current when the checker cannot see it. What a remote box is running is
+not knowable from a repo, so say how to ask the box instead of writing a version down once.
+
+## Story description template (DoR rejects missing headers)
+`## User Story` · `## Context` · `## Acceptance Criteria` (≥1 `- [ ]` item) · `## Out of Scope` · `## Dependencies` · `## Test Plan`
+
+## Story Points — leaf-only rule
+Points live on leaves, never on both parent and children. Atomic Story: points on the Story. Composite Story (with Sub-tasks): Story empty, points on every Sub-task. Epic: always empty. Linear scale: 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 5, 8.
+
+## Transition gates
+- Backlog → Selected for Dev: DoR (AC headers, points placement, Epic Link, Assignee, ≥1 label).
+- In Progress → QA: completion comment + commit SHA; CI green.
+- QA → QA Passed: QA checklist (fail → Flopped).
+- QA Passed → Done: docs updated, rollback path documented. The Done transition shows the Resolve Issue Screen, so set the **resolution** when closing (a validator blocks Done without one).
+
+## Completion comment (before QA)
+What changed (1–3 bullets) · AC checklist (checked) · evidence (screenshots/curl) · deploy SHA · rollback command.
+
+## Branch & commit conventions
+One ticket = one branch = one PR. Branch `KEY-short-slug`. Commit `KEY: imperative subject`. Push feature branches and open PRs; do not merge to main without Michael's approval. If scope grows, split the ticket first.
+
+## Tooling
+Two CLIs, both authenticated off the same Atlassian API token. **keen** (`~/repos/keen/bin/keen`) stays the default driver for SDLC mechanics — bulk-create with `keen issue create-bulk --stdin --agent` takes a plain JSON array and 50 issues in one call. **twg** (`~/.local/bin/twg`, Atlassian's own CLI) is the better tool for cross-app context (GitHub PRs ↔ Jira ↔ Confluence in one query), for agent-token control (`--select`, `--agent-fields`, `--output-summary`), and when a description must keep literal `##` headers past the DoR gate (`--description-format plain`). Never call `twg login` from an agent — it stalls on a TTY it will never get. MCP Atlassian tools for single reads/comments only — never write loops. Tenant facts (cloud id, fields, transition/issue-type IDs, repo→project map, twg specifics) are in `jira-tenant.md`.
+
+## How agent work runs (Michael, 2026-10-12/13)
+
+These rules exist because the day was being spent waiting on builds and review rounds while the board grew. They hold in every session until Michael changes them.
+
+- **Launch bar.** Before a launch, fix only what loses data, opens a security hole, or stops a box installing, booting or updating. Everything else goes to the After Launch sprint and is fixed while on sale.
+- **Do not go looking for bugs.** No walks, sweeps or audits while a backlog exists. A new ticket is opened only when a box actually breaks or loses data; anything else found goes into an existing ticket's comments.
+- **The running sprint takes nothing new.** It holds only work that can close that day. Findings go to Before Launch or After Launch.
+- **Trigger, never wait.** If a proof depends on a scheduled job (backup, Shelver, update), run it now through the product. Never leave a ticket open waiting for a nightly run.
+- **One PR per batch of tickets**, one commit per ticket, so a batch costs one build.
+- **Review locally until clean, then push once.** Before pushing, run `codex review --base <integration branch>` at high effort on the machine, fix everything, and repeat until a round finds nothing (max 5). Local rounds cost minutes and no runner. Never push to fix one finding at a time.
+- **One review round on GitHub.** Whatever it finds is fixed in the same PR, or added to an existing ticket. No second round.
+- **Text-only changes skip the full build** (the CI path classifier does this; keep it that way).
+- **A ticket closes only on proof from a real box** (or, where a box cannot provoke the case, on the named tests), posted to the ticket.
+- The working checklist agents follow is `docs/agent-rules.md` in this repo.
+
+<!-- CANON:END -->

@@ -1,0 +1,11 @@
+[mcp_servers.serena]
+command = "/Users/theclaw/.local/bin/serena"
+args = [
+    "start-mcp-server",
+    "--transport",
+    "stdio",
+    "--project",
+    "/Volumes/Workspace/repos/agent-mem",
+    "--context",
+    "ide-assistant",
+]
