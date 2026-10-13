@@ -10,6 +10,7 @@ import { parseArgs } from 'util';
 import { Server, type RouteHandler } from '../../services/server/Server.js';
 import { paths } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
+import { holdProcessOpen } from './hold-process-open.js';
 import {
   captureProcessStartToken,
   isPidAlive,
@@ -827,6 +828,9 @@ export async function runServerGenerationWorker(): Promise<void> {
   });
   console.log(JSON.stringify({ status: 'worker-running', runtime: SERVER_RUNTIME, pid: process.pid }));
 
+  // BullMQ workers run in the background; this keeps the process alive even
+  // when they hold no open handle, until a stop signal arrives.
+  const release = holdProcessOpen();
   let stopping = false;
   const shutdown = async () => {
     if (stopping) return;
@@ -834,15 +838,12 @@ export async function runServerGenerationWorker(): Promise<void> {
     try {
       await service.stop();
     } finally {
+      release();
       process.exit(0);
     }
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
-
-  // Block forever — Workers run in background via BullMQ. Without this the
-  // process would exit and BullMQ jobs would never be consumed.
-  await new Promise<void>(() => {});
 }
 
 function getServerPort(): number {
