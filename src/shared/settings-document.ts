@@ -52,6 +52,21 @@ export function withoutStaleRootCopies(document: SettingsDocument): SettingsDocu
   return Object.fromEntries(Object.entries(document).filter(([key]) => !key.startsWith('AGENT_MEM_')));
 }
 
+/**
+ * A settings file written by upstream claude-mem keeps its CLAUDE_MEM_* keys.
+ * Every write moves them under their AGENT_MEM_* names (an AGENT_MEM_ key that
+ * is already set wins), so a later clear or delete cannot leave the legacy copy
+ * behind to be read back through the fallback.
+ */
+function adoptLegacyKeys(target: SettingsDocument): void {
+  for (const key of Object.keys(target)) {
+    if (!key.startsWith('CLAUDE_MEM_')) continue;
+    const current = 'AGENT_MEM_' + key.slice('CLAUDE_MEM_'.length);
+    if (target[current] === undefined) target[current] = target[key];
+    delete target[key];
+  }
+}
+
 function cloneDocument(document: SettingsDocument): SettingsDocument {
   return JSON.parse(JSON.stringify(document)) as SettingsDocument;
 }
@@ -110,6 +125,7 @@ export function updateSettingsDocument(
   if (!isRecord(cloned)) return { status: 'refused', error: new Error('settings seed must be an object') };
   const document = withoutStaleRootCopies(cloned);
   const target = settingsTarget(document);
+  adoptLegacyKeys(target);
   Object.assign(target, updates);
   mutate?.(target);
   if (loaded.exists && JSON.stringify(document) === JSON.stringify(loaded.document)) {

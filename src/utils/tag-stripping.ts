@@ -5,6 +5,7 @@ import { getRedactionConfig, redactSensitive } from './redaction.js';
 const TAG_NAMES = [
   'private',
   'agent-mem-context',
+  'claude-mem-context',
   'system_instruction',
   'system-instruction',
   'persisted-output',

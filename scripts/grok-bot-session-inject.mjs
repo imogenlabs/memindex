@@ -233,7 +233,7 @@ function discoverAgentDataRoot(env) {
 export function loadConfig(env = process.env) {
   const settings = readJson(path.join(dataDir(), 'settings.json'), {});
   const local = readJson(path.join(dataDir(), 'grok-bot-session-inject.json'), {});
-  const pick = key => env[key] ?? local[key] ?? settings[key];
+  const pick = key => env[key] ?? local[key] ?? settings[key] ?? settings[key.replace(/^AGENT_MEM_/, 'CLAUDE_MEM_')];
   const num = (key, fallback) => {
     const raw = Number(pick(key));
     return Number.isFinite(raw) && raw > 0 ? raw : fallback;

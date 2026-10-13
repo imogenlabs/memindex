@@ -46,3 +46,19 @@ describe('legacy CLAUDE_MEM_ fallback', () => {
     expect(SettingsDefaultsManager.getAllDefaults().AGENT_MEM_SERVER_URL).toMatch(/:38\d{3}$/);
   });
 });
+
+describe('settings writes adopt legacy keys', () => {
+  it('moves CLAUDE_MEM_ keys under AGENT_MEM_ names so a delete cannot leave one behind', async () => {
+    const { updateSettingsDocument } = await import('../../src/shared/settings-document.js');
+    const dir = mkdtempSync(join(tmpdir(), 'env-compat-write-'));
+    try {
+      const file = join(dir, 'settings.json');
+      writeFileSync(file, JSON.stringify({ CLAUDE_MEM_SERVER_PREVIOUS_API_KEY_ID: 'old', CLAUDE_MEM_MODE: 'code' }));
+      const result = updateSettingsDocument(file, {}, {}, (target) => { delete target.AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID; });
+      expect(result.status).toBe('updated');
+      expect(result.document).toEqual({ AGENT_MEM_MODE: 'code' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

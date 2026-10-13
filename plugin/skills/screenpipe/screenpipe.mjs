@@ -30,8 +30,8 @@ export function defaultWorkerUrl(env = process.env) {
     const dataDir = env.AGENT_MEM_DATA_DIR || join(homedir(), '.agent-mem');
     settings = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8')) || {};
   } catch { /* no settings file: use defaults */ }
-  const host = env.AGENT_MEM_WORKER_HOST || settings.AGENT_MEM_WORKER_HOST || '127.0.0.1';
-  const port = env.AGENT_MEM_WORKER_PORT || settings.AGENT_MEM_WORKER_PORT
+  const host = env.AGENT_MEM_WORKER_HOST || settings.AGENT_MEM_WORKER_HOST || settings.CLAUDE_MEM_WORKER_HOST || '127.0.0.1';
+  const port = env.AGENT_MEM_WORKER_PORT || settings.AGENT_MEM_WORKER_PORT || settings.CLAUDE_MEM_WORKER_PORT
     || String(38700 + ((process.getuid?.() ?? 77) % 100));
   const bracketed = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   return `http://${bracketed}:${port}`;

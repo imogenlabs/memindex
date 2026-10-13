@@ -9,7 +9,7 @@ interface CountRow { count: number }
 interface StatusRow { status: string; count: number }
 
 function resolveDbPath(): string {
-  const dataDir = process.env.AGENT_MEM_DATA_DIR || join(homedir(), '.agent-mem');
+  const dataDir = process.env.AGENT_MEM_DATA_DIR || process.env.CLAUDE_MEM_DATA_DIR || join(homedir(), '.agent-mem');
   return join(dataDir, 'agent-mem.db');
 }
 

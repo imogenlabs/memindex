@@ -16,7 +16,8 @@ try {
     if (existsSync(settingsPath)) {
       try {
         const settings = JSON.parse(readFileSync(settingsPath, "utf-8"));
-        if (settings.AGENT_MEM_DATA_DIR) dataDir = settings.AGENT_MEM_DATA_DIR;
+        const configured = settings.AGENT_MEM_DATA_DIR || settings.CLAUDE_MEM_DATA_DIR;
+        if (configured) dataDir = configured;
       } catch { /* use default */ }
     }
   }
