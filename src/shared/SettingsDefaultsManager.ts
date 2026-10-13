@@ -5,6 +5,7 @@ import { homedir, hostname } from 'os';
 import { HOOK_TIMEOUTS, defaultSessionInitRequestTimeoutMs, getTimeout } from './hook-constants.js';
 import { parseJsonWithBom, writeJsonFileAtomic } from './atomic-json.js';
 import { isOpenRouterApiUrl } from './openrouter-base-url.js';
+import { withLegacySettingKeys } from './env-compat.js';
 import { settingsTarget, withoutStaleRootCopies } from './settings-document.js';
 
 // A fresh settings.json is seeded with EVERY default (see loadFromFile), and
@@ -704,8 +705,11 @@ export class SettingsDefaultsManager {
 
       // Where agent-mem's keys live: the same rule every settings writer uses
       // (settings-document.ts), so a value written anywhere is read back here.
-      let flatSettings: Record<string, any> = settingsTarget(settings);
-      const hasNestedEnv = flatSettings !== settings;
+      const settingsRoot: Record<string, any> = settingsTarget(settings);
+      const hasNestedEnv = settingsRoot !== settings;
+      // Settings files written by upstream claude-mem use CLAUDE_MEM_* keys; they
+      // fill in any AGENT_MEM_* key the file does not set.
+      let flatSettings: Record<string, any> = withLegacySettingKeys(settingsRoot);
       // Stale root AGENT_MEM_* copies beside a wrapped document are not the
       // user's peers: they are never kept, and never block the flatten below.
       const writableRoot = withoutStaleRootCopies(settings);

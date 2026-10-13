@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Installs that still set upstream CLAUDE_MEM_* variables keep working: AGENT_MEM_* wins, the legacy name fills a gap.
+for (const k of Object.keys(process.env)) { const n = 'AGENT_MEM_' + k.slice(11); if (k.startsWith('CLAUDE_MEM_') && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { spawnSync, spawn } from 'child_process';
 import { existsSync, readFileSync, mkdirSync, appendFileSync, writeFileSync } from 'fs';
 import { join, dirname, resolve } from 'path';

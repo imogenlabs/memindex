@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
 import { readJsonFileWithBom } from './atomic-json.js';
+import { withLegacySettingKeys } from './env-compat.js';
 import { settingsTarget } from './settings-document.js';
 import { expandHome } from './expand-home.js';
 
@@ -29,7 +30,7 @@ export function resolveDataDir(): string {
     if (existsSync(settingsPath)) {
       const raw = readJsonFileWithBom<unknown>(settingsPath);
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return defaultDataDir;
-      const settings = settingsTarget(raw as Record<string, unknown>);
+      const settings = withLegacySettingKeys(settingsTarget(raw as Record<string, unknown>));
       if (typeof settings.AGENT_MEM_DATA_DIR === 'string' && settings.AGENT_MEM_DATA_DIR) {
         return expandHome(settings.AGENT_MEM_DATA_DIR);
       }

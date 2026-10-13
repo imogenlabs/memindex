@@ -1,3 +1,4 @@
+import '../shared/env-compat.js';
 
 import path from 'path';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'fs';

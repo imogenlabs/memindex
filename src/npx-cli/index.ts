@@ -1,3 +1,4 @@
+import '../shared/env-compat.js';
 import { parseArgs, styleText } from 'node:util';
 import { readPluginVersion } from './utils/paths.js';
 import type { InstallOptions } from './commands/install.js';

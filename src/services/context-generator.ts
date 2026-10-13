@@ -1,3 +1,4 @@
+import '../shared/env-compat.js';
 import { logger } from '../utils/logger.js';
 
 export { generateContext, generateContextWithStats } from './context/ContextBuilder.js';

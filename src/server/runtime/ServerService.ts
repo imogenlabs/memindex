@@ -1,3 +1,4 @@
+import '../../shared/env-compat.js';
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Application } from 'express';

@@ -9,6 +9,7 @@ import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand } from '../../shared/spawn.js';
 import { IS_WINDOWS } from '../utils/paths.js';
 import { readJsonFileWithBom } from '../../shared/atomic-json.js';
+import { withLegacySettingKeys } from '../../shared/env-compat.js';
 import { settingsTarget } from '../../shared/settings-document.js';
 import { getUvxBinDirs } from '../../shared/uvx-bin-dirs.js';
 import { ensureTreeSitterCliBinary } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
@@ -49,7 +50,7 @@ function userHasOptedOutOfVectorSearch(): boolean {
   }
   if (!raw || typeof raw !== 'object') return false;
   if (Array.isArray(raw)) return false;
-  const value = settingsTarget(raw as Record<string, unknown>).AGENT_MEM_DISABLE_VECTOR_SEARCH;
+  const value = withLegacySettingKeys(settingsTarget(raw as Record<string, unknown>)).AGENT_MEM_DISABLE_VECTOR_SEARCH;
   return value === true || value === 'true' || value === '1';
 }
 

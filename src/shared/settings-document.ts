@@ -34,7 +34,7 @@ const SETTINGS_FILE_MODE = 0o600;
  */
 export function classifySettingsDocument(document: SettingsDocument): 'flat' | 'nested' {
   const env = document.env;
-  return isRecord(env) && Object.keys(env).some(key => key.startsWith('AGENT_MEM_')) ? 'nested' : 'flat';
+  return isRecord(env) && Object.keys(env).some(key => key.startsWith('AGENT_MEM_') || key.startsWith('CLAUDE_MEM_')) ? 'nested' : 'flat';
 }
 
 export function settingsTarget(document: SettingsDocument): SettingsDocument {

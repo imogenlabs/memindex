@@ -1,3 +1,5 @@
+// Installs that still set upstream CLAUDE_MEM_* variables keep working: AGENT_MEM_* wins, the legacy name fills a gap.
+for (const k of Object.keys(process.env)) { const n = 'AGENT_MEM_' + k.slice(11); if (k.startsWith('CLAUDE_MEM_') && process.env[n] === undefined) process.env[n] = process.env[k]; }
 // The worker's data-directory rule (resolveDataDir in src/shared/paths.ts) for
 // standalone Node scripts such as worker-logs.cjs, which run without a build.
 //
