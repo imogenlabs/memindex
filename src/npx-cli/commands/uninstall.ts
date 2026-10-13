@@ -213,7 +213,7 @@ function removeStrayAgentMemPaths(): number {
     }
   }
 
-  const pluginDataDir = join(home, '.claude', 'plugins', 'data', 'agent-mem-thedotmack');
+  const pluginDataDir = join(home, '.claude', 'plugins', 'data', 'agent-mem-agent-mem');
   if (existsSync(pluginDataDir)) {
     try {
       rmSync(pluginDataDir, { recursive: true, force: true });

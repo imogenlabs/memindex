@@ -27,7 +27,7 @@ npm run bug-report
 
 **Plugin Paths:**
 - **macOS/Linux**: `~/.claude/plugins/marketplaces/agent-mem`
-- **Windows**: `%USERPROFILE%\.claude\plugins\marketplaces\thedotmack`
+- **Windows**: `%USERPROFILE%\.claude\plugins\marketplaces\agent-mem`
 
 **Features:**
 - 🌎 Auto-translates any language to English

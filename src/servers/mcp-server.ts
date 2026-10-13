@@ -1203,7 +1203,7 @@ function detectMissingMarketplaceMarker(): void {
   if (!present && cachePresent) {
     logger.error(
       'SYSTEM',
-      'agent-mem MCP started but no marketplace directory was found at ~/.claude/plugins/marketplaces/agent-mem or the XDG equivalent. The IDE plugin loader needs that directory to fire agent-mem hooks (SessionStart, PostToolUse, Stop, etc.). Without it, MCP search will work but no new memories will be captured. To self-heal, run: node ~/.claude/plugins/cache/thedotmack/claude-mem/*/scripts/smart-install.js (or reinstall the plugin from the marketplace).',
+      'agent-mem MCP started but no marketplace directory was found at ~/.claude/plugins/marketplaces/agent-mem or the XDG equivalent. The IDE plugin loader needs that directory to fire agent-mem hooks (SessionStart, PostToolUse, Stop, etc.). Without it, MCP search will work but no new memories will be captured. To self-heal, run: node ~/.claude/plugins/cache/agent-mem/agent-mem/*/scripts/smart-install.js (or reinstall the plugin from the marketplace).',
       { marketplaceCandidates, cacheRoot }
     );
   }

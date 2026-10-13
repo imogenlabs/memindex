@@ -53,7 +53,7 @@ for (const scenario of cases) {
     const home = mkdtempSync(join(tmpdir(), 'owned-cowork-injector-'));
     const configDir = join(home, 'claude-config');
     mkdirSync(configDir);
-    const plugin = join(configDir, 'plugins/cache/thedotmack/claude-mem/13.30.0');
+    const plugin = join(configDir, 'plugins/cache/agent-mem/agent-mem/13.30.0');
     if (scenario.cache) mkdirSync(plugin, { recursive: true });
     if (scenario.files || scenario.registered) {
       mkdirSync(join(plugin, 'hooks'), { recursive: true });

@@ -182,7 +182,7 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
         mcpExtraCandidates: ['$PWD/plugin', '$PWD'],
         mcpExtraCacheRoots: [
           '$HOME/.codex/plugins/cache/agent-mem-local/agent-mem',
-          '$HOME/.codex/plugins/cache/thedotmack/claude-mem',
+          '$HOME/.codex/plugins/cache/agent-mem/agent-mem',
         ],
       }),
     },
@@ -877,7 +877,7 @@ async function buildHooks() {
     if (!mcpSearchCommand.includes('.codex/plugins/cache/agent-mem-local/agent-mem')) {
       throw new Error('plugin/.mcp.json mcp-search launcher must include Codex cache fallback for hosts that do not inject PLUGIN_ROOT');
     }
-    if (!mcpSearchCommand.includes('plugins/cache/thedotmack/claude-mem')) {
+    if (!mcpSearchCommand.includes('plugins/cache/agent-mem/agent-mem')) {
       throw new Error('plugin/.mcp.json mcp-search launcher must include Claude cache fallback for hosts that do not inject PLUGIN_ROOT');
     }
     console.log('✓ All required distribution files present');

@@ -274,7 +274,7 @@ describe('Plugin Distribution - Codex Marketplace', () => {
     const command = mcp.mcpServers['mcp-search'].args.join(' ');
 
     expect(command).toContain('.codex/plugins/cache/agent-mem-local/agent-mem');
-    expect(command).toContain('plugins/cache/thedotmack/claude-mem');
+    expect(command).toContain('plugins/cache/agent-mem/agent-mem');
     expect(command).toContain('agent-mem: mcp server not found');
   });
 });
@@ -329,7 +329,7 @@ describe('Plugin Distribution - hooks.json Integrity', () => {
   });
 
   it('should try cache path before marketplaces fallback in all hook commands (#1533)', () => {
-    const cachePath = '$_C/plugins/cache/thedotmack/claude-mem';
+    const cachePath = '$_C/plugins/cache/agent-mem/agent-mem';
     const marketplacesPath = '$_C/plugins/marketplaces/agent-mem/plugin';
 
     for (const command of commandHooksFrom('plugin/hooks/hooks.json')) {
@@ -364,14 +364,14 @@ describe('Plugin Distribution - Startup Root Resolution', () => {
     expect(command).toContain('CLAUDE_PLUGIN_ROOT');
     expect(command).toContain('PLUGIN_ROOT');
     expect(command).toContain('plugins/marketplaces/agent-mem/plugin');
-    expect(command).toContain('plugins/cache/thedotmack/claude-mem');
+    expect(command).toContain('plugins/cache/agent-mem/agent-mem');
     expect(command).toContain('mcp-server.cjs');
     expect(command).toMatch(/require\(p\.resolve\(R,'scripts',["']mcp-server\.cjs["']\)\)/);
     expect(command).not.toContain('child_process');
     expect(command).not.toContain('.spawn(');
     // No bare absolute "/scripts/..." path leaks through.
     expect(command).not.toContain('"/scripts/mcp-server.cjs"');
-    expect(command.indexOf('plugins/cache/thedotmack/claude-mem')).toBeLessThan(
+    expect(command.indexOf('plugins/cache/agent-mem/agent-mem')).toBeLessThan(
       command.indexOf('plugins/marketplaces/agent-mem/plugin')
     );
   });
@@ -382,10 +382,10 @@ describe('Plugin Distribution - Startup Root Resolution', () => {
       expect(command).toContain('export PATH=');
       expect(command).toContain('while IFS= read -r _R');
       expect(command).toContain('$_C/plugins/marketplaces/agent-mem/plugin');
-      expect(command).toContain('$_C/plugins/cache/thedotmack/claude-mem');
+      expect(command).toContain('$_C/plugins/cache/agent-mem/agent-mem');
       expect(command).toContain('[ -f "$_Q/scripts/');
       expect(command).toContain('command -v cygpath');
-      expect(command.indexOf('$_C/plugins/cache/thedotmack/claude-mem')).toBeLessThan(
+      expect(command.indexOf('$_C/plugins/cache/agent-mem/agent-mem')).toBeLessThan(
         command.indexOf('$_C/plugins/marketplaces/agent-mem/plugin')
       );
     }
@@ -396,7 +396,7 @@ describe('Plugin Distribution - Startup Root Resolution', () => {
       expect(command).toContain('${CLAUDE_CONFIG_DIR:-$HOME/.claude}');
       expect(command).toContain('while IFS= read -r _R');
       expect(command).toContain('$_C/plugins/marketplaces/agent-mem/plugin');
-      expect(command).toContain('$_C/plugins/cache/thedotmack/claude-mem');
+      expect(command).toContain('$_C/plugins/cache/agent-mem/agent-mem');
       expect(command).toContain('[ -f "$_Q/scripts/');
       expect(command).not.toContain('$HOME/.claude/plugins/');
     }
@@ -689,7 +689,7 @@ const MCP_EXPECTED = buildShellCommand({
   mcpExtraCandidates: ['$PWD/plugin', '$PWD'],
   mcpExtraCacheRoots: [
     '$HOME/.codex/plugins/cache/agent-mem-local/agent-mem',
-    '$HOME/.codex/plugins/cache/thedotmack/claude-mem',
+    '$HOME/.codex/plugins/cache/agent-mem/agent-mem',
   ],
 });
 

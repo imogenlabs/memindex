@@ -46,9 +46,9 @@ if (args[1] === 'marketplace' && args[2] === 'add') {
 }
 if (args[1] === 'add' || args[1] === 'install') {
   const known = JSON.parse(fs.readFileSync(path.join(home, 'plugins', 'known_marketplaces.json')));
-  const root = known.thedotmack.installLocation;
+  const root = known['agent-mem'].installLocation;
   const version = JSON.parse(fs.readFileSync(path.join(root, 'plugin', '.claude-plugin', 'plugin.json'))).version;
-  const marketplace = args[1] === 'add' ? 'agent-mem-local' : 'thedotmack';
+  const marketplace = args[1] === 'add' ? 'agent-mem-local' : 'agent-mem';
   const cache = path.join(home, 'plugins', 'cache', marketplace, 'agent-mem', version);
   for (const file of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.mcp.json', 'scripts/worker-service.cjs', 'scripts/mcp-server.cjs', 'hooks/hooks.json', 'hooks/codex-hooks.json']) {
     const target = path.join(cache, file);
@@ -253,15 +253,15 @@ describe('T3 Code native plugin installation', () => {
     mkdirSync(plugins, { recursive: true });
     writeFileSync(settingsPath, JSON.stringify({ providers: { claudeAgent: { binaryPath: command, homePath } } }));
     writeFileSync(join(plugins, 'known_marketplaces.json'), JSON.stringify({
-      thedotmack: { source: { source: 'github', repo: 'thedotmack/claude-mem' }, installLocation: join(directory, 'old-bundle') },
+      'agent-mem': { source: { source: 'github', repo: 'smashingtags/agent-mem' }, installLocation: join(directory, 'old-bundle') },
       other: { installLocation: '/keep-other-marketplace' },
     }));
     const logSpy = spyOn(console, 'log').mockImplementation(() => {});
     try {
       expect(await installT3Code(repository, { settingsPath, environment: { ...process.env, T3_TEST_DRIVER: 'claude' } })).toBe(0);
       const known = JSON.parse(readFileSync(join(plugins, 'known_marketplaces.json'), 'utf-8'));
-      expect(known.thedotmack.installLocation).toBe(repository);
-      expect(known.thedotmack.source).toEqual({ source: 'directory', path: repository });
+      expect(known['agent-mem'].installLocation).toBe(repository);
+      expect(known['agent-mem'].source).toEqual({ source: 'directory', path: repository });
       expect(known.other).toEqual({ installLocation: '/keep-other-marketplace' });
       const environment = { ...process.env, T3_TEST_DRIVER: 'claude' };
       expect(t3CodeStatus({ settingsPath, environment })).toBe(0);
@@ -276,7 +276,7 @@ describe('T3 Code native plugin installation', () => {
     mkdirSync(join(homePath, 'plugins'), { recursive: true });
     writeFileSync(settingsPath, JSON.stringify({ providers: { claudeAgent: { homePath } } }));
     writeFileSync(join(homePath, 'settings.json'), '{"enabledPlugins":{"agent-mem@agent-mem":true}}');
-    writeFileSync(join(homePath, 'plugins', 'known_marketplaces.json'), JSON.stringify({ thedotmack: { installLocation: repository } }));
+    writeFileSync(join(homePath, 'plugins', 'known_marketplaces.json'), JSON.stringify({ 'agent-mem': { installLocation: repository } }));
     const spawn = () => ({ status: 0, stdout: JSON.stringify([{ id: 'agent-mem@agent-mem', scope: 'user', installPath: join(directory, 'deleted-cache'), readFromFolder: join(repository, 'plugin') }]), stderr: '', pid: 0, output: [], signal: null });
     const logSpy = spyOn(console, 'log').mockImplementation(() => {});
     try { expect(t3CodeStatus({ settingsPath, spawn })).toBe(0); }

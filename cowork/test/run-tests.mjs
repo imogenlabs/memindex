@@ -342,7 +342,7 @@ check('project is NOT a setting — env override ignored', received[0]?.body.pro
 // ---- 9c. local-first: an enabled plugin registered in installed_plugins.json
 // with its hook and worker files means no cloud context read, worker up or down ----
 console.log('\n[9c] local-first context');
-const LOCAL_PLUGIN = TESTHOME + '/.claude/plugins/cache/thedotmack/claude-mem/13.30.0';
+const LOCAL_PLUGIN = TESTHOME + '/.claude/plugins/cache/agent-mem/agent-mem/13.30.0';
 mkdirSync(LOCAL_PLUGIN + '/hooks', { recursive: true });
 mkdirSync(LOCAL_PLUGIN + '/scripts', { recursive: true });
 writeFileSync(LOCAL_PLUGIN + '/hooks/hooks.json', '{}');

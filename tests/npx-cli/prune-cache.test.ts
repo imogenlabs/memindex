@@ -216,7 +216,7 @@ describe('readRegisteredCacheVersions', () => {
     const registryPath = writeRegistry(JSON.stringify({
       version: 2,
       plugins: {
-        'agent-mem@agent-mem': [{ scope: 'user', installPath: '/home/u/.claude/plugins/cache/thedotmack/claude-mem/13.20.0', version: '13.20.0' }],
+        'agent-mem@agent-mem': [{ scope: 'user', installPath: '/home/u/.claude/plugins/cache/agent-mem/agent-mem/13.20.0', version: '13.20.0' }],
         'other@someone': [{ installPath: '/home/u/.claude/plugins/cache/someone/other/9.9.9' }],
       },
     }));

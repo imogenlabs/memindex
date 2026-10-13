@@ -202,7 +202,7 @@ function registerMarketplace(): void {
   knownMarketplaces['agent-mem'] = {
     source: {
       source: 'github',
-      repo: 'thedotmack/claude-mem',
+      repo: 'smashingtags/agent-mem',
     },
     installLocation: marketplaceDirectory(),
     lastUpdated: new Date().toISOString(),

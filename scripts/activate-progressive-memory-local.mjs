@@ -61,7 +61,7 @@ const claudeConfig = option('--claude-config-dir') || process.env.CLAUDE_CONFIG_
 const codexHome = option('--codex-dir') || process.env.CODEX_HOME || path.join(home, '.codex');
 const targets = [
   { root: path.join(claudeConfig, 'plugins/marketplaces/agent-mem/plugin'), instructions: path.join(claudeConfig, 'CLAUDE.md') },
-  { root: path.join(claudeConfig, `plugins/cache/thedotmack/claude-mem/${version}`), instructions: path.join(claudeConfig, 'CLAUDE.md') },
+  { root: path.join(claudeConfig, `plugins/cache/agent-mem/agent-mem/${version}`), instructions: path.join(claudeConfig, 'CLAUDE.md') },
   { root: path.join(codexHome, `plugins/cache/agent-mem-local/agent-mem/${version}`), instructions: path.join(codexHome, 'AGENTS.md') },
 ].filter(target => existsSync(target.root));
 if (targets.length === 0) fail('No supported installed agent-mem plugin found for this version');

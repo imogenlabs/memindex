@@ -148,7 +148,7 @@ describe('inline bootstrap resolvers stay in lockstep', () => {
     mcpExtraCandidates: ['$PWD/plugin', '$PWD'],
     mcpExtraCacheRoots: [
       '$HOME/.codex/plugins/cache/agent-mem-local/agent-mem',
-      '$HOME/.codex/plugins/cache/thedotmack/claude-mem',
+      '$HOME/.codex/plugins/cache/agent-mem/agent-mem',
     ],
   });
   const codexWindowsCommand = buildCodexWindowsCommand(['hook', 'codex', 'context']);

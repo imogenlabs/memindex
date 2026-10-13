@@ -555,7 +555,7 @@ run_openclaw() {
   fi
 }
 
-AGENT_MEM_REPO="https://github.com/thedotmack/claude-mem.git"
+AGENT_MEM_REPO="https://github.com/smashingtags/agent-mem.git"
 AGENT_MEM_BRANCH="${CLI_BRANCH:-main}"
 PLUGIN_FRESHLY_INSTALLED=""
 

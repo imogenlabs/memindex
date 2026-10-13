@@ -124,7 +124,7 @@ function candidateBlock(options: ShellTemplateOptions): string {
   }
 
   const extraCacheRoots = isMcp && options.mcpExtraCacheRoots ? options.mcpExtraCacheRoots : [];
-  const allGlobs = [...extraCacheRoots, '$_C/plugins/cache/thedotmack/claude-mem']
+  const allGlobs = [...extraCacheRoots, '$_C/plugins/cache/agent-mem/agent-mem']
     .map((root) => `"${root}"/[0-9]*/`)
     .join(' ');
   // Cache dirs ranked by VERSION descending (zero-padded major.minor.patch
@@ -224,7 +224,7 @@ function buildMcpNodeLauncher(options: ShellTemplateOptions): string {
   const candidates = (options.mcpExtraCandidates ?? []).map(shTokenToNode);
   const cacheRoots = [
     ...(options.mcpExtraCacheRoots ?? []),
-    '$_C/plugins/cache/thedotmack/claude-mem',
+    '$_C/plugins/cache/agent-mem/agent-mem',
   ].map(shTokenToNode);
   const marketplace = shTokenToNode('$_C/plugins/marketplaces/agent-mem/plugin');
   const require = JSON.stringify(options.requireFile);

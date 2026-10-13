@@ -8,7 +8,7 @@ import {
 
 const PLUGINS_DIR_NAME = 'plugins';
 const PLUGIN_CACHE_DIR_NAME = 'cache';
-const AGENT_MEM_PLUGIN_OWNER = 'thedotmack';
+const AGENT_MEM_PLUGIN_OWNER = 'agent-mem';
 const AGENT_MEM_PLUGIN_NAME = 'agent-mem';
 const PLUGIN_VERSION_DIR_NAME = '13.12.4';
 

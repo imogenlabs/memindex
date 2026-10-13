@@ -102,14 +102,14 @@ describe('writeTrimmedMarketplaceManifest', () => {
 
     expect(pluginNames()).toEqual(['agent-mem']);
     const manifest = JSON.parse(readFileSync(manifestPath(), 'utf-8'));
-    expect(manifest.name).toBe('thedotmack');
+    expect(manifest.name).toBe('agent-mem');
     expect(manifest.plugins[0].source).toBe('./plugin');
   });
 
   it('keeps an entry once its source directory ships, and keeps non-path sources', () => {
     mkdirSync(path.join(marketplaceDir, 'cowork'), { recursive: true });
     writeFileSync(manifestPath(), JSON.stringify({
-      name: 'thedotmack',
+      name: 'agent-mem',
       plugins: [
         { name: 'agent-mem', source: './plugin' },
         { name: 'agent-mem-cowork', source: './cowork' },

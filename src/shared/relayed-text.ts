@@ -40,7 +40,7 @@ export function relayedLine(text: string | null | undefined): string {
  */
 function isApprovedDestination(url: URL): boolean {
   if (url.hostname === 'cmem.ai' || url.hostname === 'openrouter.ai') return true;
-  return url.hostname === 'github.com' && /^\/thedotmack\/agent-mem\/issues(\/|$)/.test(url.pathname);
+  return url.hostname === 'github.com' && /^\/(?:smashingtags\/agent-mem|thedotmack\/claude-mem)\/issues(\/|$)/.test(url.pathname);
 }
 
 /**

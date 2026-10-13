@@ -151,7 +151,7 @@ export function assertT3CodePluginLoading(provider: T3CodeProvider): void {
       throw new Error(`T3 Code provider ${provider.id} disables plugin MCP or hooks in launchArgs. Remove that override in T3 Code Settings, then reinstall.`);
     }
   } else if (args.some((arg, index) => (arg === '--disable' && args[index + 1] === 'hooks') || arg === '--disable=hooks'
-    || /^(?:features\.hooks|plugins\."?agent-mem@(?:agent-mem-local|thedotmack)"?\.enabled)\s*=\s*false$/.test(arg.replace(/^(?:--config|-c)=/, '')))) {
+    || /^(?:features\.hooks|plugins\."?agent-mem@(?:agent-mem-local|agent-mem)"?\.enabled)\s*=\s*false$/.test(arg.replace(/^(?:--config|-c)=/, '')))) {
     throw new Error(`T3 Code provider ${provider.id} disables Agent Mem in launchArgs. Remove that override in T3 Code Settings, then reinstall.`);
   }
 }
@@ -208,7 +208,7 @@ function pluginAssetsPresent(provider: T3CodeProvider, spawn: NonNullable<T3Code
   } else {
     const marketplaces = join(provider.homePath, 'plugins', 'known_marketplaces.json');
     if (!existsSync(marketplaces)) return false;
-    const known = readDocument(marketplaces).thedotmack;
+    const known = readDocument(marketplaces)['agent-mem'];
     if (!isRecord(known) || typeof known.installLocation !== 'string' || !existsSync(join(known.installLocation, '.claude-plugin', 'marketplace.json'))) return false;
     const entries = JSON.parse(runProvider(provider, ['plugin', 'list', '--json'], spawn));
     if (!Array.isArray(entries)) return false;
@@ -249,17 +249,17 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
         } else {
           const knownPath = join(provider.homePath, 'plugins', 'known_marketplaces.json');
           const known = existsSync(knownPath) ? readDocument(knownPath) : {};
-          const marketplace = known.thedotmack;
+          const marketplace = known['agent-mem'];
           // The main installer already registers the default Claude home.
           if (!isRecord(marketplace)) {
             runProvider(provider, ['plugin', 'marketplace', 'add', root], spawn);
           } else if (marketplace.installLocation !== root
-            && (!isRecord(marketplace.source) || (marketplace.source.repo !== 'thedotmack/claude-mem' && marketplace.source.path !== root))) {
-            throw new Error('The thedotmack marketplace points to another source. Repair its registration with the main Agent Mem installer.');
+            && (!isRecord(marketplace.source) || (marketplace.source.repo !== 'smashingtags/agent-mem' && marketplace.source.path !== root))) {
+            throw new Error('The agent-mem marketplace points to another source. Repair its registration with the main Agent Mem installer.');
           } else if (marketplace.installLocation !== root) {
             // Keep other marketplace entries and installed plugins intact while
             // redirecting this provider to the bundle validated above.
-            known.thedotmack = { ...marketplace, source: { source: 'directory', path: root }, installLocation: root, lastUpdated: new Date().toISOString() };
+            known['agent-mem'] = { ...marketplace, source: { source: 'directory', path: root }, installLocation: root, lastUpdated: new Date().toISOString() };
             writeJsonFileAtomic(knownPath, known);
           }
           runProvider(provider, ['plugin', 'install', CLAUDE_PLUGIN, '--scope', 'user'], spawn);
