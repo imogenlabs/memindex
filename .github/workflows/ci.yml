@@ -66,6 +66,52 @@ jobs:
   # descendants re-parent to init instead of surviving a single-PID
   # TerminateProcess). Running the gate here — not only on the Windows job —
   # means the regression is proven on the runner every PR already uses.
+  postgres-tests:
+    # AMEM-20: these test files skip themselves without a database, and no
+    # other job gives them one, so until now they never ran in CI. Files are
+    # found by search, so a new Postgres test is picked up without editing this.
+    name: postgres-backed tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agent_mem_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d agent_mem_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      AGENT_MEM_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/agent_mem_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run every test that needs Postgres
+        run: |
+          mapfile -t files < <(grep -rl --include='*.test.ts' 'AGENT_MEM_TEST_POSTGRES_URL' tests | sort)
+          echo "Postgres-backed test files: ${#files[@]}"
+          printf '%s\n' "${files[@]}"
+          if [ "${#files[@]}" -eq 0 ]; then echo "found no Postgres tests; the search is broken" >&2; exit 1; fi
+          bun test "${files[@]}"
+
   chroma-recycle-gate:
     name: chroma round-trip · worker-recycle orphan gate
     runs-on: ubuntu-latest

@@ -24,7 +24,7 @@ import { DisabledServerQueueManager } from '../../src/server/runtime/types.js';
 import { requireRateLimit, requireMonthlyQuota } from '../../src/server/middleware/rate-limit.js';
 import { meterRequests } from '../../src/server/middleware/usage-metering.js';
 import { logger } from '../../src/utils/logger.js';
-import { quoteIdentifier, newApiKey } from '../sdk/pg-isolation.js';
+import { createIsolatedSchema, newApiKey, poolForSchema, quoteIdentifier } from '../sdk/pg-isolation.js';
 
 const testDatabaseUrl = process.env.AGENT_MEM_TEST_POSTGRES_URL;
 
@@ -61,13 +61,11 @@ describe('paid-readiness (usage metering, rate limit, quota)', () => {
     loggerSpies = ['info', 'warn', 'error', 'debug'].map((m) =>
       spyOn(logger, m as 'info').mockImplementation(() => {}),
     );
-    pool = new pg.Pool({ connectionString: testDatabaseUrl });
+    // Every pooled connection starts in this test's schema (AMEM-20).
+    schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_paid');
+    pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();
-    schemaName = `cm_paid_${randomUUID().replaceAll('-', '_')}`;
-    await client.query(`CREATE SCHEMA ${quoteIdentifier(schemaName)}`);
-    await client.query(`SET search_path TO ${quoteIdentifier(schemaName)}`);
     await bootstrapServerPostgresSchema(client);
-    pool.on('connect', (c) => { c.query(`SET search_path TO ${quoteIdentifier(schemaName)}`).catch(() => {}); });
     storage = createPostgresStorageRepositories(client);
     const team = await storage.teams.create({ name: 'team' });
     const project = await storage.projects.create({ teamId: team.id, name: 'p' });
@@ -149,9 +147,14 @@ describe('paid-readiness (usage metering, rate limit, quota)', () => {
     const c = fakeCtx({ apiKeyId, teamId, projectId });
     mw(c.req, c.res, c.next);
     expect(c.out.nexted).toBe(true); // never blocks
-    await new Promise((r) => setTimeout(r, 100)); // let the background insert land
-    const n = await pool.query(`SELECT count(*)::int AS n FROM usage_events WHERE team_id = $1 AND kind = 'request'`, [teamId]);
-    expect(n.rows[0]?.n).toBe(1);
+    // The insert runs in the background; wait for it rather than guessing a delay.
+    let n = 0;
+    for (let i = 0; i < 100 && n === 0; i++) {
+      const r = await pool.query(`SELECT count(*)::int AS n FROM usage_events WHERE team_id = $1 AND kind = 'request'`, [teamId]);
+      n = r.rows[0]?.n ?? 0;
+      if (n === 0) await new Promise((r) => setTimeout(r, 20));
+    }
+    expect(n).toBe(1);
   });
 
   it('GET /v1/usage returns the team usage (array-middleware wiring works)', async () => {

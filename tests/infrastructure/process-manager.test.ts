@@ -673,6 +673,13 @@ describe('ProcessManager', () => {
           worker.once('error', reject);
         });
         if (!worker.pid) throw new Error('Worker test process did not receive a PID');
+        // 'spawn' can fire before the child has exec'd, while /proc still shows
+        // the parent's command line; wait until it names the worker (AMEM-22).
+        const cmdline = `/proc/${worker.pid}/cmdline`;
+        for (let i = 0; i < 100 && !readFileSync(cmdline, 'utf-8').includes('worker-service.cjs'); i++) {
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        expect(readFileSync(cmdline, 'utf-8')).toContain('worker-service.cjs');
         writeFileSync(PID_FILE, JSON.stringify({
           pid: worker.pid,
           port: 38777,
