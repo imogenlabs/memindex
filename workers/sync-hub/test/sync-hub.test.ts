@@ -1413,7 +1413,8 @@ describe("per-user device admission bound", () => {
 		expect((await metadata(userId)).devices.map((device) => device.device_id)).toEqual(["known-device"]);
 	});
 
-	it("concurrent status probes create zero devices and cannot exhaust admission", async () => {
+	// 240 requests: the default 5 s is not enough on a 2-CPU CI runner (AMEM-22).
+	it("concurrent status probes create zero devices and cannot exhaust admission", { timeout: 30_000 }, async () => {
 		const userId = "device-cap-concurrent";
 		const probes = await Promise.all(Array.from({ length: 80 }, (_, index) => {
 			const device = `device-${String(index).padStart(2, "0")}`;
@@ -1421,7 +1422,7 @@ describe("per-user device admission bound", () => {
 				headers: clientHeaders(userId, device, `Test ${index}`),
 			});
 		}));
-		expect(probes.every((response) => response.status === 200)).toBe(true);
+		expect(probes.map((response) => response.status).filter((code) => code !== 200)).toEqual([]);
 		expect((await metadata(userId)).devices).toEqual([]);
 
 		const admissions = await Promise.all(Array.from({ length: 80 }, (_, index) => {
@@ -1450,17 +1451,20 @@ describe("per-user device admission bound", () => {
 		expect((await metadata(userId)).devices).toHaveLength(MAX_DEVICES_PER_USER);
 	});
 
-	it("keeps existing devices writable/readable while new admitting paths are rejected at the cap", { timeout: 20_000 }, async () => {
+	it("keeps existing devices writable/readable while new admitting paths are rejected at the cap", { timeout: 60_000 }, async () => {
 		const userId = "device-cap-http-paths";
-		// 64 serial SELF fetches plus a push-path drain can exceed vitest's
-		// default 5s under CI suite load (Path A tests do not change this
-		// product path). Admit in parallel; keep a 20s ceiling.
-		const admits = await Promise.all(Array.from({ length: MAX_DEVICES_PER_USER }, (_, index) =>
-			SELF.fetch(`${base}/v1/sync/changes?since=0`, {
+		// Admit one at a time. All 64 at once overloaded the hub on a 2-CPU CI
+		// runner and a few came back non-200, failing a test about the cap, not
+		// about concurrency (AMEM-22); concurrent admission has its own test above.
+		const admitStatuses: number[] = [];
+		for (let index = 0; index < MAX_DEVICES_PER_USER; index++) {
+			const response = await SELF.fetch(`${base}/v1/sync/changes?since=0`, {
 				headers: clientHeaders(userId, `device-${index}`, `Named ${index}`),
-			}),
-		));
-		expect(admits.every((response) => response.status === 200)).toBe(true);
+			});
+			admitStatuses.push(response.status);
+			await response.body?.cancel();
+		}
+		expect(admitStatuses.filter((code) => code !== 200)).toEqual([]);
 
 		const existingStatus = await SELF.fetch(`${base}/v1/sync/status`, {
 			headers: clientHeaders(userId, "device-0", "Changed by client"),
