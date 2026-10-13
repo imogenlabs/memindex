@@ -47,6 +47,9 @@ describe('worktree adoption with a slow git', () => {
       const started = Date.now();
       const result = await adoptMergedWorktrees({ repoPath: ${JSON.stringify(dir)}, dataDirectory: ${JSON.stringify(dir)} });
       clearInterval(ticker);
+      // A freeze that lasts the whole run allows no tick at all, so count the
+      // time since the last tick too.
+      worstGap = Math.max(worstGap, Date.now() - last);
       console.log(JSON.stringify({ worstGap, elapsed: Date.now() - started, scanned: result.scannedWorktrees, merged: result.mergedBranches }));
     `;
     const child = spawnSync(process.execPath, ['-e', script], {
