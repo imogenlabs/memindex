@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-const { closeSync, fstatSync, openSync, readSync, watchFile, unwatchFile } = require('fs');
+const { closeSync, fstatSync, openSync, readSync } = require('fs');
 const path = require('path');
 const { resolveDataDir } = require('./resolve-data-dir.cjs');
 
@@ -112,13 +112,18 @@ if (follow) {
     } finally { reading = false; }
   }
 
-  watchFile(logPath, { interval: POLL_INTERVAL_MS }, (current) => {
-    if (current.size === offset && current.ino === followedIdentity.ino && current.dev === followedIdentity.dev) return;
+  // Poll by opening the path and stat'ing the descriptor, rather than using
+  // fs.watchFile. watchFile takes its baseline stat asynchronously after it is
+  // called, so anything that happened between the initial read above and that
+  // baseline (an append, or a rotation to a same-size file) was folded into the
+  // baseline and never reported. drain() compares against the identity and
+  // offset of what was actually printed, so it has no such gap.
+  const timer = setInterval(() => {
     pending = true;
     drain().catch(error => {
       console.error(`Cannot follow worker log ${logPath}: ${error.message}`);
       process.exitCode = 1;
-      unwatchFile(logPath);
+      clearInterval(timer);
     });
-  });
+  }, POLL_INTERVAL_MS);
 }

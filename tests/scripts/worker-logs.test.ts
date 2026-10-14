@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { spawn, spawnSync } from 'child_process';
-import { closeSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, writeFileSync, writeSync } from 'fs';
+import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, renameSync, rmSync, writeFileSync, writeSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -205,4 +205,39 @@ describe('worker-logs', () => {
       child.kill();
     }
   }, 40_000); // waits above end as soon as the line arrives; the caps only matter on a slow runner (AMEM-22)
+
+  // AMEM-22: fs.watchFile takes its baseline stat asynchronously. A rotation
+  // (or append) landing between the initial read and that baseline was folded
+  // into the baseline and never reported. Delaying watchFile makes the window
+  // wide enough to hit every time; the follower must not depend on it.
+  it('sees a rotation and an append that land before any watcher baseline exists', async () => {
+    writeFileSync(logPath, 'old line 1\n');
+    const preload = join(home, 'delay-watchfile.cjs');
+    writeFileSync(preload, "const fs = require('fs'); const w = fs.watchFile; fs.watchFile = (...a) => { setTimeout(() => w(...a), 3000); };\n");
+
+    const child = spawn('node', ['-r', preload, SCRIPT, '--follow'], {
+      env: { ...process.env, MEMINDEX_DATA_DIR: '', HOME: home, USERPROFILE: home, TZ: 'UTC' },
+    });
+    let output = '';
+    child.stdout.on('data', (chunk) => { output += chunk; });
+
+    const waitFor = async (predicate: () => boolean, timeoutMs: number): Promise<boolean> => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (predicate()) return true;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return predicate();
+    };
+
+    try {
+      expect(await waitFor(() => output.includes('old line 1'), 15_000)).toBe(true);
+      renameSync(logPath, `${logPath}.1`);
+      writeFileSync(logPath, 'new line A\n');
+      appendFileSync(logPath, 'new line B\n');
+      expect(await waitFor(() => output.includes('new line A') && output.includes('new line B'), 2_500)).toBe(true);
+    } finally {
+      child.kill();
+    }
+  }, 40_000);
 });
