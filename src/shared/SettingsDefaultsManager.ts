@@ -519,9 +519,9 @@ export class SettingsDefaultsManager {
     MEMINDEX_TELEGRAM_WRAPUP_ROUTES: '{}', // JSON project-to-Telegram-route map; entries may carry bot-token overrides.
     MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert,sensitive',
     MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS: '',
-    MEMINDEX_GROK_BOT_AWARENESS_ENABLED: 'true',
-    // Pilot agents: LFG + Orifice. Empty list = no writes.
-    MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: '521e962d-2ec3-4488-bfbc-54d5209ce118,95601360-61f7-4fd9-bb3a-2c976b2b85c0',
+    MEMINDEX_GROK_BOT_AWARENESS_ENABLED: 'false',
+    // Off by default; opt-in by setting the enable flag and agent IDs.
+    MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: '',
     MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'decision,bugfix,security_alert,sensitive',
     MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: '',
     // Optional brainbeat webhook: awareness-trigger matches are POSTed here
@@ -529,8 +529,8 @@ export class SettingsDefaultsManager {
     MEMINDEX_GROK_BOT_WEBHOOK_URL: '',
     MEMINDEX_GROK_BOT_WEBHOOK_SECRET: '',
     // Live Grok Bot Memory INDEX. Worker writes zz-memindex-inject.md as
-    // observations land. Default on; no-op when no Grok Bot seats exist.
-    MEMINDEX_GROK_BOT_INJECT_ENABLED: 'true',
+    // observations land. Default off; no-op when no Grok Bot seats exist.
+    MEMINDEX_GROK_BOT_INJECT_ENABLED: 'false',
     MEMINDEX_GROK_BOT_INJECT_AGENT_IDS: '*',
     MEMINDEX_GROK_BOT_INJECT_TIER: 'episode',
     MEMINDEX_GROK_BOT_INJECT_WINDOW: '80',
@@ -540,7 +540,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_GROK_BOT_INJECT_MAX_LINE_CHARS: '160',
     MEMINDEX_GROK_BOT_INJECT_DEBOUNCE_MS: '1500',
     MEMINDEX_GROK_BOT_INJECT_STANDING_LINE: '',
-    MEMINDEX_CCS_ALIGN_ENABLED: 'true',
+    MEMINDEX_CCS_ALIGN_ENABLED: 'false',
     MEMINDEX_CCS_ALIGN_VIEWER_IDS: 'ccs-align',
     // Copy of the Grok needle list (D6). Same episodic needles, seat-owned cache.
     MEMINDEX_CCS_ALIGN_TRIGGER_TYPES: 'decision,bugfix,security_alert,sensitive',
