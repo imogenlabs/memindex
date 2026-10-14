@@ -43,6 +43,7 @@ function buildStubQueues(): {
   const queues = new Map<ServerGenerationJobKind, ServerJobQueue<ServerGenerationJobPayload>>();
   queues.set('event', make('event'));
   queues.set('summary', make('summary'));
+  queues.set('reindex', make('reindex'));
   return { queues, closedNames };
 }
 
@@ -55,14 +56,14 @@ describe('ActiveServerQueueManager', () => {
     expect(() => new ActiveServerQueueManager(sqliteConfig)).toThrow(/MEMINDEX_QUEUE_ENGINE=bullmq/);
   });
 
-  it('reports active health with both lanes when constructed against bullmq', () => {
+  it('reports active health with every lane when constructed against bullmq', () => {
     const { queues } = buildStubQueues();
     const manager = new ActiveServerQueueManager(bullmqConfig, queues);
     const health = manager.getHealth();
     expect(health.status).toBe('active');
     expect(health.details?.engine).toBe('bullmq');
     const lanes = health.details?.lanes as Array<{ kind: string; name: string }> | undefined;
-    expect(lanes?.map((l) => l.kind).sort()).toEqual(['event', 'summary']);
+    expect(lanes?.map((l) => l.kind).sort()).toEqual(['event', 'reindex', 'summary']);
   });
 
   it('exposes per-kind queues via getQueue', () => {
@@ -70,13 +71,14 @@ describe('ActiveServerQueueManager', () => {
     const manager = new ActiveServerQueueManager(bullmqConfig, queues);
     expect(manager.getQueue('event')).toBe(queues.get('event'));
     expect(manager.getQueue('summary')).toBe(queues.get('summary'));
+    expect(manager.getQueue('reindex')).toBe(queues.get('reindex'));
   });
 
   it('closes every queue on close() and reports errored health afterwards', async () => {
     const { queues, closedNames } = buildStubQueues();
     const manager = new ActiveServerQueueManager(bullmqConfig, queues);
     await manager.close();
-    expect(closedNames.sort()).toEqual(['event', 'summary']);
+    expect(closedNames.sort()).toEqual(['event', 'reindex', 'summary']);
     expect(manager.getHealth().status).toBe('errored');
   });
 });

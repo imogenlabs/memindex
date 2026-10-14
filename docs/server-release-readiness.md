@@ -143,8 +143,8 @@ Collected from Phase 4–12 commit messages:
 2. **Stalled event live integration test** — deferred (needs Redis). Unit-level coverage exists.
 3. **Storing `request_id` on the observations row itself** — out of scope per Phase 1 schema; not required.
 4. **Redundant `generation_job.queued` audit_log row** — already covered by `observation_generation_job_events` lifecycle log per Phase 1 schema split. Compat adapters set `actor_id=null` but propagate `api_key_id`.
-5. **Semantic context injection (UserPromptSubmit hook)** — stays worker-only; server-beta does not yet expose `/v1/context/semantic`. Hook fallback to worker remains intact.
-6. **ModeManager** — uses stable fallback observation type list; summary and reindex queue lanes not yet wired in server-beta.
+5. ~~**Semantic context injection (UserPromptSubmit hook)**~~ — **closed by AMEM-9.** In server mode the hook calls `POST /v1/context` with a query and injects the result; no worker is involved (a dedicated `/v1/context/semantic` route was not added: `/v1/context` already ranks by relevance when given a query).
+6. **ModeManager** — uses stable fallback observation type list. ~~Summary and reindex queue lanes not yet wired~~ — **closed by AMEM-9.** The summary lane was already wired (`ActiveServerGenerationWorkerManager`); the reindex lane (`server_beta_reindex`, `POST /v1/observations/:id/reindex`) is new, and both are covered by `tests/server/generation/reindex-and-summary-lanes.test.ts`.
 7. **Pre-existing baseline test failures** — 45 unchanged from `main`; tracked separately, not blocking server-beta independence.
 8. **Pre-existing typecheck errors** — 24 unchanged from `main`; all in legacy worker / shared modules, none in `src/server/`.
 
@@ -159,6 +159,5 @@ Collected from Phase 4–12 commit messages:
 ### After merge
 
 - Open a follow-up ticket for the deferred live Redis integration tests (items 1, 2 above) once a Redis service is available in CI.
-- Open a follow-up ticket for `/v1/context/semantic` to remove the last UserPromptSubmit-hook → worker dependency (item 5).
 - Open a follow-up ticket to clear the pre-existing baseline test failures and the 24 typecheck errors in legacy worker / shared paths (independent of server-beta).
 - Schedule a production smoke deploy using the Phase 10 Docker compose stack.

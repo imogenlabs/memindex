@@ -24,7 +24,7 @@ import type {
 // `start(kind, processor)` once provider generation is ready. Until then,
 // the queues exist as transports for `enqueueOutbox` to publish into.
 
-const QUEUE_KINDS: ServerGenerationJobKind[] = ['event', 'summary'];
+const QUEUE_KINDS: ServerGenerationJobKind[] = ['event', 'summary', 'reindex'];
 
 /** Per-lane upper bound for MEMINDEX_SERVER_GENERATION_CONCURRENCY. */
 export const MAX_SERVER_GENERATION_CONCURRENCY_PER_LANE = 64;
@@ -44,9 +44,10 @@ export const MAX_SERVER_GENERATION_CONCURRENCY_PER_LANE = 64;
  * time it existed. Every job completed. Every health check passed. The memory was
  * simply hours behind the work it described.
  *
- * The value applies PER LANE. There are two lanes, `event` and `summary`, and
- * each gets its own BullMQ worker with this concurrency, so N allows up to 2N
- * provider calls in flight from one generation process. Size it against the
+ * The value applies PER LANE. There are three lanes, `event`, `summary` and `reindex`,
+ * and each gets its own BullMQ worker with this concurrency. `event` and
+ * `summary` call the provider, so N allows up to 2N provider calls in flight
+ * from one generation process. Size it against the
  * provider's rate limit with that in mind. A value above
  * MAX_SERVER_GENERATION_CONCURRENCY_PER_LANE is clamped with a warning, so a typo
  * cannot open an unbounded number of provider calls.

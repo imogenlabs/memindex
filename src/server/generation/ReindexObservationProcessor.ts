@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import type { Job } from 'bullmq';
+import {
+  PostgresObservationGenerationJobEventsRepository,
+  PostgresObservationGenerationJobRepository,
+} from '../../storage/postgres/generation-jobs.js';
+import { PostgresObservationRepository } from '../../storage/postgres/observations.js';
+import { withPostgresTransaction, type PostgresPool } from '../../storage/postgres/pool.js';
+import { logger } from '../../utils/logger.js';
+import {
+  ReindexObservationJobSchema,
+  type ServerGenerationJobPayload,
+} from '../jobs/types.js';
+import { markGenerationFailed } from './processGeneratedResponse.js';
+
+export interface ReindexObservationProcessorOptions {
+  pool: PostgresPool;
+  workerId?: string;
+}
+
+export interface ReindexOutcome {
+  jobId: string;
+  status: 'completed' | 'skipped' | 'failed';
+  reindexed: number;
+}
+
+/**
+ * Worker for the `reindex` lane. The BullMQ payload only says which outbox row
+ * to run; team, project and observation come from that Postgres row, never from
+ * the payload, so a tampered payload cannot reach another tenant's data.
+ */
+export class ReindexObservationProcessor {
+  constructor(private readonly options: ReindexObservationProcessorOptions) {}
+
+  async process(job: Job<ServerGenerationJobPayload>): Promise<ReindexOutcome> {
+    const payload = ReindexObservationJobSchema.parse(job.data);
+    const pool = this.options.pool;
+    const workerId = this.options.workerId ?? 'server-reindex-worker';
+
+    const row = await new PostgresObservationGenerationJobRepository(pool).getByIdForScope({
+      id: payload.generation_job_id,
+      projectId: payload.project_id,
+      teamId: payload.team_id,
+    });
+    // No row under the payload's own scope: stale, deleted, or aimed at someone
+    // else's job. Nothing to do and nothing to leak.
+    if (!row || row.sourceType !== 'observation_reindex') {
+      logger.info('SYSTEM', 'reindex job row not found in payload scope; nothing to do', {
+        generationJobId: payload.generation_job_id,
+      });
+      return { jobId: payload.generation_job_id, status: 'skipped', reindexed: 0 };
+    }
+    if (row.sourceId !== payload.observation_id) {
+      await markGenerationFailed({
+        pool, job: row, workerId,
+        reason: 'reindex payload observation_id does not match the outbox row',
+        classification: 'scope_mismatch',
+        retryable: false,
+      });
+      throw new Error('reindex payload observation_id does not match the outbox row');
+    }
+    if (row.status !== 'queued') {
+      return { jobId: row.id, status: 'skipped', reindexed: 0 };
+    }
+
+    const processing = await new PostgresObservationGenerationJobRepository(pool).transitionStatus({
+      id: row.id, projectId: row.projectId, teamId: row.teamId,
+      status: 'processing', lockedBy: workerId,
+    });
+    if (!processing) return { jobId: row.id, status: 'skipped', reindexed: 0 };
+
+    const found = await new PostgresObservationRepository(pool).reindexForScope({
+      id: row.sourceId, projectId: row.projectId, teamId: row.teamId,
+    });
+    if (!found) {
+      await markGenerationFailed({
+        pool, job: processing, workerId,
+        reason: 'observation no longer exists',
+        classification: 'source_missing',
+        retryable: false,
+      });
+      return { jobId: row.id, status: 'failed', reindexed: 0 };
+    }
+
+    await withPostgresTransaction(pool, async (client) => {
+      const done = await new PostgresObservationGenerationJobRepository(client).transitionStatus({
+        id: row.id, projectId: row.projectId, teamId: row.teamId, status: 'completed',
+      });
+      await new PostgresObservationGenerationJobEventsRepository(client).append({
+        generationJobId: row.id, projectId: row.projectId, teamId: row.teamId,
+        eventType: 'completed', statusAfter: 'completed',
+        attempt: done?.attempts ?? processing.attempts,
+        details: { workerId, observationId: row.sourceId },
+      });
+    });
+    return { jobId: row.id, status: 'completed', reindexed: 1 };
+  }
+}

@@ -7,7 +7,8 @@ import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { DEFAULT_PROVIDER_GENERATE_TIMEOUT_MS, ProviderObservationGenerator } from '../generation/ProviderObservationGenerator.js';
 import { reclaimStaleProcessingJobs } from '../generation/reclaimStaleProcessingJobs.js';
 import type { ServerGenerationProvider } from '../generation/providers/shared/types.js';
-import type { ServerGenerationJobPayload } from '../jobs/types.js';
+import { ReindexObservationProcessor } from '../generation/ReindexObservationProcessor.js';
+import type { ServerGenerationJobKind, ServerGenerationJobPayload } from '../jobs/types.js';
 import type { ActiveServerQueueManager } from './ActiveServerQueueManager.js';
 import type {
   ServerBoundaryHealth,
@@ -85,12 +86,26 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
     // ProviderObservationGenerator dispatches on job.data.source_type via the
     // outbox row reload inside lockOutbox+process.
     this.options.queueManager.start('summary', dispatcher);
+    // The reindex lane never calls the provider, so it has its own processor
+    // and a slow provider on the other lanes cannot hold it up.
+    const reindexer = new ReindexObservationProcessor({ pool: this.options.pool, workerId: this.workerId });
+    this.options.queueManager.start('reindex', async (job: Job<ServerGenerationJobPayload>) => {
+      try {
+        return await reindexer.process(job);
+      } catch (error) {
+        logger.warn('SYSTEM', 'observation reindex failed', {
+          jobId: job.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
+    });
 
     // Phase 12 — audit stalled events directly. Phase 11's audit chain now
     // covers the operator and provider lifecycle; stalled jobs come from
     // BullMQ runtime not the HTTP boundary, so we wire them in here. Best-
     // effort: a missing/unscoped audit MUST NOT crash the worker.
-    for (const lane of ['event', 'summary'] as const) {
+    for (const lane of ['event', 'summary', 'reindex'] as const) {
       try {
         const queue = this.options.queueManager.getQueue(lane);
         queue.observe({
@@ -152,7 +167,7 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
   // outbox row by BullMQ jobId (== bullmq_job_id column) so team/project
   // scope is correct on the audit row even when the original API key
   // metadata is unavailable (BullMQ retries can outlive a session).
-  private async auditStalledJob(bullmqJobId: string, lane: 'event' | 'summary'): Promise<void> {
+  private async auditStalledJob(bullmqJobId: string, lane: ServerGenerationJobKind): Promise<void> {
     try {
       await this.writeStalledJobAuditRow(bullmqJobId, lane);
     } catch (error) {
@@ -167,7 +182,7 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
   // `generation_job.stalled` audit row scoped to that row's team/project.
   private async writeStalledJobAuditRow(
     bullmqJobId: string,
-    lane: 'event' | 'summary',
+    lane: ServerGenerationJobKind,
   ): Promise<void> {
     const result = await this.options.pool.query<{
       id: string;
