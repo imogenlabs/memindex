@@ -5,9 +5,12 @@ jobs:
     runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
     steps:
       - run: |
+          set +e
+          hostname
+          which lsof; echo lsof-rc=$?; pgrep --version
           echo "--env names"; env | cut -d= -f1 | sort | tr '\n' ' '; echo
           echo "LANG=$LANG LC_ALL=$LC_ALL"; locale 2>&1 | head -3
-          which pgrep lsof uv; pgrep --version; lsof -v 2>&1 | head -2
+          which pgrep lsof uv; lsof -v 2>&1 | head -2
           cat /proc/self/status | grep -i -E "^(Name|NSpid)"; mount | grep -E " /proc " ; cat /proc/mounts | grep proc
           sleep 30 &
           S=$!
