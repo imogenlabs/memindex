@@ -50,8 +50,11 @@ On top of that:
 - **`plugin/`** copied to `/opt/memindex` — the locally-built plugin tree
 - **`/home/node/.claude`** and **`/home/node/.memindex`** — pre-created mount points
 
-Layer ordering is deliberate: plugin files are copied **after** the `npm install`
-layer so iterating on the plugin doesn't bust the CLI install cache.
+Layer ordering is deliberate: plugin files are copied **after** the global
+`npm install -g` layer so iterating on the plugin doesn't bust the CLI install
+cache. The plugin's own dependencies are then installed with
+`bun install --frozen-lockfile --production` from the `plugin/bun.lock` that ships
+in `plugin/`, so the image always gets the versions the plugin was built with.
 
 ## Pinning versions
 

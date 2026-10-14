@@ -20,6 +20,15 @@ describe('Version Consistency', () => {
     rootVersion = packageJson.version;
   });
 
+  it('should have matching version in package-lock.json', () => {
+    const lockPath = path.join(projectRoot, 'package-lock.json');
+    expect(existsSync(lockPath)).toBe(true);
+
+    const lock = JSON.parse(readFileSync(lockPath, 'utf-8'));
+    expect(lock.version).toBe(rootVersion);
+    expect(lock.packages[''].version).toBe(rootVersion);
+  });
+
   it('should have matching version in plugin/package.json', () => {
     const pluginPackageJsonPath = path.join(projectRoot, 'plugin/package.json');
     expect(existsSync(pluginPackageJsonPath)).toBe(true);

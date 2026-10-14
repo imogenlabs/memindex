@@ -1414,7 +1414,9 @@ describe("per-user device admission bound", () => {
 	});
 
 	// 240 requests: the default 5 s is not enough on a 2-CPU CI runner (AMEM-22).
-	it("concurrent status probes create zero devices and cannot exhaust admission", { timeout: 30_000 }, async () => {
+	// The limit is only a backstop against a hang; the test ends as soon as the
+	// requests do, so a generous one costs nothing on a fast machine.
+	it("concurrent status probes create zero devices and cannot exhaust admission", { timeout: 120_000 }, async () => {
 		const userId = "device-cap-concurrent";
 		const probes = await Promise.all(Array.from({ length: 80 }, (_, index) => {
 			const device = `device-${String(index).padStart(2, "0")}`;
@@ -1451,7 +1453,7 @@ describe("per-user device admission bound", () => {
 		expect((await metadata(userId)).devices).toHaveLength(MAX_DEVICES_PER_USER);
 	});
 
-	it("keeps existing devices writable/readable while new admitting paths are rejected at the cap", { timeout: 60_000 }, async () => {
+	it("keeps existing devices writable/readable while new admitting paths are rejected at the cap", { timeout: 120_000 }, async () => {
 		const userId = "device-cap-http-paths";
 		// Admit one at a time. All 64 at once overloaded the hub on a 2-CPU CI
 		// runner and a few came back non-200, failing a test about the cap, not
@@ -1549,8 +1551,30 @@ describe("fail-soft Durable Object errors", () => {
 		};
 	}
 
-	it("returns 503 Retry-After when the websocket upgrade stub throws", async () => {
+	// This test sends a real bearer token through authentication, which asks the
+	// mocked verify endpoint. When the test before it left the runtime busy, that
+	// check answered "503 token verification unreachable" (no Retry-After) and the
+	// test failed on a header it was never about (AMEM-22). Wait until the front
+	// Worker answers this user's token with 200; the verdict is then cached, so the
+	// request below does not depend on the verify endpoint at all.
+	async function waitUntilTokenIsAccepted(userId: string): Promise<void> {
+		let lastStatus = 0;
+		const deadline = Date.now() + 90_000;
+		while (Date.now() < deadline) {
+			const probe = await SELF.fetch("https://sync-hub.test/v1/sync/status", {
+				headers: { Authorization: `Bearer valid-for:${userId}`, "X-User-Id": userId, "X-Device-Id": "dev-a" },
+			});
+			lastStatus = probe.status;
+			await probe.body?.cancel();
+			if (lastStatus === 200) return;
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		throw new Error(`sync-hub never accepted the test token (last status ${lastStatus})`);
+	}
+
+	it("returns 503 Retry-After when the websocket upgrade stub throws", { timeout: 120_000 }, async () => {
 		await env.AUTH_CACHE.delete(KILL_SWITCH_KEY);
+		await waitUntilTokenIsAccepted("user-ws-failsoft");
 		const ctx = createExecutionContext();
 		const response = await worker.fetch(
 			new Request("https://sync-hub.test/v1/sync/ws", {
