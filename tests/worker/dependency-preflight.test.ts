@@ -26,8 +26,8 @@ describe('worker dependency preflight', () => {
 
     const snapshot = runWorkerDependencyPreflight({
       settings: {
-        AGENT_MEM_PROVIDER: 'gemini',
-        AGENT_MEM_CHROMA_ENABLED: 'true',
+        MEMINDEX_PROVIDER: 'gemini',
+        MEMINDEX_CHROMA_ENABLED: 'true',
       },
       classifyClaudeError: classifier,
       findClaudeExecutable: () => {
@@ -55,8 +55,8 @@ describe('worker dependency preflight', () => {
 
     const snapshot = runWorkerDependencyPreflight({
       settings: {
-        AGENT_MEM_PROVIDER: 'gemini',
-        AGENT_MEM_CHROMA_ENABLED: 'true',
+        MEMINDEX_PROVIDER: 'gemini',
+        MEMINDEX_CHROMA_ENABLED: 'true',
       },
       classifyClaudeError: classifier,
       findClaudeExecutable: () => {
@@ -80,9 +80,9 @@ describe('worker dependency preflight', () => {
 
     const snapshot = runWorkerDependencyPreflight({
       settings: {
-        AGENT_MEM_PROVIDER: 'gemini',
-        AGENT_MEM_CHROMA_ENABLED: 'true',
-        AGENT_MEM_CHROMA_UVX_PATH: settingsUvx,
+        MEMINDEX_PROVIDER: 'gemini',
+        MEMINDEX_CHROMA_ENABLED: 'true',
+        MEMINDEX_CHROMA_UVX_PATH: settingsUvx,
       },
       classifyClaudeError: classifier,
       env: { PATH: 'C:\\Windows\\System32' },
@@ -101,8 +101,8 @@ describe('worker dependency preflight', () => {
 
     runWorkerDependencyPreflight({
       settings: {
-        AGENT_MEM_PROVIDER: 'openrouter',
-        AGENT_MEM_CHROMA_ENABLED: 'false',
+        MEMINDEX_PROVIDER: 'openrouter',
+        MEMINDEX_CHROMA_ENABLED: 'false',
       },
       classifyClaudeError: classifier,
       findClaudeExecutable: () => {
@@ -121,8 +121,8 @@ describe('worker dependency preflight', () => {
   it('records Claude CLI setup_required when Claude is selected and discovery fails', () => {
     runWorkerDependencyPreflight({
       settings: {
-        AGENT_MEM_PROVIDER: 'claude',
-        AGENT_MEM_CHROMA_ENABLED: 'false',
+        MEMINDEX_PROVIDER: 'claude',
+        MEMINDEX_CHROMA_ENABLED: 'false',
       },
       classifyClaudeError: classifier,
       findClaudeExecutable: () => {

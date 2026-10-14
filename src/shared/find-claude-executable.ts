@@ -4,7 +4,7 @@
  * Used by SDKAgent and KnowledgeAgent to locate a working Claude Code CLI.
  *
  * Every candidate is probed with the CAPABILITY PROBE — `--permission-mode
- * dontAsk --version` — not just `--version`. agent-mem passes
+ * dontAsk --version` — not just `--version`. memindex passes
  * `--permission-mode dontAsk` on every Observer/KnowledgeAgent spawn (see
  * buildHardenedSdkOptions in src/sdk/hardened-options.ts), and CLIs older than
  * the 2.1.x line reject it with "argument 'dontAsk' is invalid" and exit 1
@@ -141,7 +141,7 @@ function looksLikeDesktopAppPath(candidatePath: string): boolean {
 }
 
 type ProbeResult =
-  /** Runs and accepts every flag agent-mem passes. */
+  /** Runs and accepts every flag memindex passes. */
   | { kind: 'capable'; version: string }
   /** Runs (`--version` works) but rejects the capability flags — too old. */
   | { kind: 'incompatible'; version: string; detail: string }
@@ -395,7 +395,7 @@ function describeConfiguredPath(rawSetting: string, expandedPath: string): strin
 function updateInstructions(): string {
   return (
     'Update it (`claude update`, or `npm install -g @anthropic-ai/claude-code@latest` for npm installs), ' +
-    'remove stale duplicate installs, or set CLAUDE_CODE_PATH in ~/.agent-mem/settings.json to a current CLI.'
+    'remove stale duplicate installs, or set CLAUDE_CODE_PATH in ~/.memindex/settings.json to a current CLI.'
   );
 }
 
@@ -409,7 +409,7 @@ function updateInstructions(): string {
  *      capability; the newest capable version is returned
  *
  * @param logComponent  Logger {@link Component} tag (e.g. 'SDK', 'WORKER')
- * @throws {Error} when no Claude CLI compatible with agent-mem can be found
+ * @throws {Error} when no Claude CLI compatible with memindex can be found
  */
 export function findClaudeExecutable(logComponent: Component = 'SDK'): string {
   if (cachedResolution && cachedResolution.expiresAtMs > Date.now() && _internals.existsSync(cachedResolution.path)) {
@@ -447,7 +447,7 @@ export function findClaudeExecutable(logComponent: Component = 'SDK'): string {
     }
     if (probe.kind === 'incompatible') {
       throw new Error(
-        `CLAUDE_CODE_PATH is set to ${describedPath} (${probe.version}) but that CLI is too old for agent-mem — ` +
+        `CLAUDE_CODE_PATH is set to ${describedPath} (${probe.version}) but that CLI is too old for memindex — ` +
         `it rejects flags every memory agent spawn requires (${probe.detail}). ${updateInstructions()}`
       );
     }
@@ -510,7 +510,7 @@ export function findClaudeExecutable(logComponent: Component = 'SDK'): string {
       incompatible.push({ path: candidate, version: probe.version, detail: probe.detail });
       logger.warn(
         logComponent,
-        `Skipping "${candidate}" (${probe.version}) — too old for agent-mem: ${probe.detail}`
+        `Skipping "${candidate}" (${probe.version}) — too old for memindex: ${probe.detail}`
       );
       continue;
     }
@@ -561,7 +561,7 @@ export function findClaudeExecutable(logComponent: Component = 'SDK'): string {
       .map((entry) => `  - ${entry.path} (${entry.version}) — ${entry.detail}`)
       .join('\n');
     throw new Error(
-      `Every Claude CLI found is too old for agent-mem (each rejects flags the memory agent passes on every spawn):\n` +
+      `Every Claude CLI found is too old for memindex (each rejects flags the memory agent passes on every spawn):\n` +
       `${lines}\n${updateInstructions()}`
     );
   }
@@ -572,6 +572,6 @@ export function findClaudeExecutable(logComponent: Component = 'SDK'): string {
   throw new Error(
     'Claude executable not found. Please either:\n' +
     '1. Add "claude" to your system PATH, or\n' +
-    '2. Set CLAUDE_CODE_PATH in ~/.agent-mem/settings.json'
+    '2. Set CLAUDE_CODE_PATH in ~/.memindex/settings.json'
   );
 }

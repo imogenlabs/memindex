@@ -62,7 +62,7 @@ afterAll(() => {
 
 describe('ChromaSync merged project hydration', () => {
   it('patches session-summary documents for summary-only adoption', async () => {
-    await new ChromaSync('agent-mem').updateMergedIntoProject(
+    await new ChromaSync('memindex').updateMergedIntoProject(
       [{ docType: 'session_summary', sqliteId: 7 }],
       'parent'
     );
@@ -80,7 +80,7 @@ describe('ChromaSync merged project hydration', () => {
   });
 
   it('does not update a prompt document with a colliding sqlite ID', async () => {
-    await new ChromaSync('agent-mem').updateMergedIntoProject(
+    await new ChromaSync('memindex').updateMergedIntoProject(
       [{ docType: 'session_summary', sqliteId: 7 }],
       'parent'
     );
@@ -91,7 +91,7 @@ describe('ChromaSync merged project hydration', () => {
   });
 
   it('patches observation documents with an observation-typed client filter', async () => {
-    await new ChromaSync('agent-mem').updateMergedIntoProject(
+    await new ChromaSync('memindex').updateMergedIntoProject(
       [{ docType: 'observation', sqliteId: 9 }],
       'parent'
     );
@@ -117,7 +117,7 @@ describe('ChromaSync merged project hydration', () => {
       ]
     };
 
-    await new ChromaSync('agent-mem').updateMergedIntoProject(
+    await new ChromaSync('memindex').updateMergedIntoProject(
       [{ docType: 'observation', sqliteId: 9 }],
       'parent'
     );
@@ -136,7 +136,7 @@ describe('ChromaSync merged project hydration', () => {
       ]
     };
 
-    await new ChromaSync('agent-mem').updateMergedIntoProject(
+    await new ChromaSync('memindex').updateMergedIntoProject(
       [9, 10, 11].map(sqliteId => ({ docType: 'observation' as const, sqliteId })),
       'parent'
     );
@@ -156,7 +156,7 @@ describe('ChromaSync merged project hydration', () => {
       metadatas: [{ sqlite_id: 9, doc_type: 'observation' }]
     };
 
-    await expect(new ChromaSync('agent-mem').updateMergedIntoProject(
+    await expect(new ChromaSync('memindex').updateMergedIntoProject(
       [{ docType: 'observation', sqliteId: 9 }],
       'parent'
     )).rejects.toThrow('Chroma merged-project lookup did not return metadatas for every document ID');

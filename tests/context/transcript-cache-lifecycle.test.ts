@@ -22,7 +22,7 @@ const fixture = String.raw`
   const cwd = '/owned/lifecycle-checkout';
   const transcripts = join(process.env.CLAUDE_CONFIG_DIR, 'projects', cwdToDashed(cwd));
   mkdirSync(transcripts, { recursive: true });
-  const store = new SessionStore(join(process.env.AGENT_MEM_DATA_DIR, 'agent-mem.db'));
+  const store = new SessionStore(join(process.env.MEMINDEX_DATA_DIR, 'memindex.db'));
   for (const [host, observer, epoch] of [['prior-host', 'prior-observer', Date.now() - 60_000], ['active-host', 'active-observer', Date.now()]]) {
     const id = store.createSDKSession(host, 'project', 'prompt');
     store.updateMemorySessionId(id, observer);
@@ -40,7 +40,7 @@ const fixture = String.raw`
   });
   // What a viewer save does (SettingsRoutes): write, note the save, invalidate everything.
   const saveShowLastMessage = async value => {
-    writeFileSync(join(process.env.AGENT_MEM_DATA_DIR, 'settings.json'), JSON.stringify({ AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE: String(value), AGENT_MEM_WELCOME_HINT_ENABLED: 'false' }));
+    writeFileSync(join(process.env.MEMINDEX_DATA_DIR, 'settings.json'), JSON.stringify({ MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE: String(value), MEMINDEX_WELCOME_HINT_ENABLED: 'false' }));
     noteUserSettingsSaved();
     emitContextInvalidation('all', 'settings');
     await cache.flushPendingRenders();
@@ -68,8 +68,8 @@ const fixture = String.raw`
 function run(): any {
   const dir = mkdtempSync(join(tmpdir(), 'transcript-cache-lifecycle-'));
   try {
-    const env: Record<string, string | undefined> = { ...process.env, AGENT_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') };
-    delete env.AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE;
+    const env: Record<string, string | undefined> = { ...process.env, MEMINDEX_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') };
+    delete env.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE;
     const result = Bun.spawnSync([process.execPath, '-e', fixture], { cwd: join(import.meta.dir, '../..'), env, stdout: 'pipe', stderr: 'pipe' });
     if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
     return JSON.parse(new TextDecoder().decode(result.stdout).trim().split('\n').at(-1)!);

@@ -6,7 +6,7 @@ import { runTranscriptCommand } from '../../src/services/transcripts/cli.js';
 import { TranscriptWatcher } from '../../src/services/transcripts/watcher.js';
 import { parseWorkerServiceCommand } from '../../src/services/worker-service.js';
 
-describe('npx agent-mem transcript watch fallback (2450)', () => {
+describe('npx memindex transcript watch fallback (2450)', () => {
   it('parseWorkerServiceCommand routes "transcript <sub>" argv to command=transcript + args=[sub, ...]', () => {
     const parsedWatch = parseWorkerServiceCommand(['transcript', 'watch']);
     expect(parsedWatch.command).toBe('transcript');
@@ -27,7 +27,7 @@ describe('npx agent-mem transcript watch fallback (2450)', () => {
   });
 
   it('runTranscriptCommand("init", …) writes a default config (dispatch target works end-to-end)', async () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), 'agent-mem-transcript-cli-'));
+    const tmpDir = mkdtempSync(join(tmpdir(), 'memindex-transcript-cli-'));
     const configPath = join(tmpDir, 'transcript-watch.json');
     try {
       const exitCode = await runTranscriptCommand('init', ['--config', configPath]);
@@ -43,7 +43,7 @@ describe('npx agent-mem transcript watch fallback (2450)', () => {
 
 describe('transcript watch applies the worker\'s default-off Codex gate', () => {
   it('does not tail the canonical Codex watch with default settings, and says why', async () => {
-    const tmpDir = mkdtempSync(join(tmpdir(), 'agent-mem-transcript-codex-gate-'));
+    const tmpDir = mkdtempSync(join(tmpdir(), 'memindex-transcript-codex-gate-'));
     const configPath = join(tmpDir, 'transcript-watch.json');
     writeFileSync(configPath, JSON.stringify({
       version: 1,
@@ -61,7 +61,7 @@ describe('transcript watch applies the worker\'s default-off Codex gate', () => 
       ]);
       expect(outcome).toBe(1);
       expect(start).not.toHaveBeenCalled();
-      expect(log.mock.calls.flat().join('\n')).toContain('AGENT_MEM_CODEX_SUBAGENT_INGESTION=true');
+      expect(log.mock.calls.flat().join('\n')).toContain('MEMINDEX_CODEX_SUBAGENT_INGESTION=true');
     } finally {
       start.mockRestore();
       log.mockRestore();

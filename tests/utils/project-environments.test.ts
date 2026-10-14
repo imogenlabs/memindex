@@ -67,8 +67,8 @@ describe('matchProjectEnvironment', () => {
   });
 
   it('expands a leading ~ in patterns', () => {
-    const environments = [{ name: 'home-work', patterns: ['~/agent-mem-env-test-nonexistent/**'] }];
-    expect(matchProjectEnvironment(join(homedir(), 'agent-mem-env-test-nonexistent', 'x'), environments)).toBe('home-work');
+    const environments = [{ name: 'home-work', patterns: ['~/memindex-env-test-nonexistent/**'] }];
+    expect(matchProjectEnvironment(join(homedir(), 'memindex-env-test-nonexistent', 'x'), environments)).toBe('home-work');
   });
 
   it('never matches with no environments configured', () => {

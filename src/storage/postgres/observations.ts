@@ -168,7 +168,7 @@ export class PostgresObservationRepository {
   // checkouts named `PasteyPal` and `pasteypal` share one bucket on both
   // runtimes while `École` and `école` stay apart on both.
   //
-  // `excludeSubagents` (AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY) leaves out rows
+  // `excludeSubagents` (MEMINDEX_CONTEXT_MAIN_AGENT_ONLY) leaves out rows
   // generated from a subagent's hook event: one whose payload carries BOTH an
   // agentId and an agentType (src/shared/subagent-predicate.ts). An agent id
   // alone is main-agent work (transcript-watch seats), and rows with no event

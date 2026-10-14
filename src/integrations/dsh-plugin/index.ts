@@ -1,13 +1,13 @@
 /**
- * `dsh-agent-mem` — a DeepSeek Harness plugin integrating agent-mem: query,
- * context injection, manual save, and session lifecycle over a local agent-mem
+ * `dsh-memindex` — a DeepSeek Harness plugin integrating memindex: query,
+ * context injection, manual save, and session lifecycle over a local memindex
  * worker's HTTP API. A single self-contained package (no monorepo-only
  * dependencies), installable from a git clone via `dsh plugin add`.
  *
  * Platform scoping is a SIGNAL, never an enforced restriction: `platformSource`
  * defaults to unset (unfiltered), and `ingest`/`summarize` default to off so a
  * plain mount is read-only against existing memory.
- * @module dsh-agent-mem
+ * @module dsh-memindex
  */
 
 import type { Context } from './sdk-contract.js'
@@ -18,7 +18,7 @@ import { applyMemoryHooks } from './hooks.js'
 import { memSearchSkill } from './skill.js'
 import { resolveHarnessWorkerUrl } from '../harness-worker.js'
 
-export const name = 'agent-mem'
+export const name = 'memindex'
 export const inject = ['tools', 'skills']
 
 /** Environment, persisted settings, then the worker's per-user port default. */
@@ -104,6 +104,6 @@ export function apply(ctx: Context, config: Config): void {
 
 function assertPositiveInteger(field: string, value: number): void {
   if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`agent-mem: ${field} must be a positive integer`)
+    throw new Error(`memindex: ${field} must be a positive integer`)
   }
 }

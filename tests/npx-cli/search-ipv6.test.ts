@@ -25,7 +25,7 @@ async function supportsIpv6Loopback(): Promise<boolean> {
 const ipv6LoopbackSupported = await supportsIpv6Loopback();
 
 async function searchAgainst(host: string, listenHost: string, settingsOnly = false): Promise<void> {
-  const root = mkdtempSync(join(tmpdir(), 'agent-mem-search-ipv6-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-search-ipv6-'));
   const urls: string[] = [];
   const result = { observations: [{ id: 7, title: 'Native search result' }] };
   const server = http.createServer((request, response) => {
@@ -40,17 +40,17 @@ async function searchAgainst(host: string, listenHost: string, settingsOnly = fa
     });
     const port = (server.address() as AddressInfo).port;
     const modulePath = join(import.meta.dir, '../../src/npx-cli/commands/runtime.ts');
-    const env: NodeJS.ProcessEnv = { ...process.env, AGENT_MEM_DATA_DIR: root, CLAUDE_CONFIG_DIR: root,
-      AGENT_MEM_TELEMETRY: '0', DO_NOT_TRACK: '1' };
-    delete env.AGENT_MEM_WORKER_HOST;
-    delete env.AGENT_MEM_WORKER_PORT;
+    const env: NodeJS.ProcessEnv = { ...process.env, MEMINDEX_DATA_DIR: root, CLAUDE_CONFIG_DIR: root,
+      MEMINDEX_TELEMETRY: '0', DO_NOT_TRACK: '1' };
+    delete env.MEMINDEX_WORKER_HOST;
+    delete env.MEMINDEX_WORKER_PORT;
     if (settingsOnly) {
       writeFileSync(join(root, 'settings.json'), JSON.stringify({
-        AGENT_MEM_WORKER_HOST: host, AGENT_MEM_WORKER_PORT: String(port),
+        MEMINDEX_WORKER_HOST: host, MEMINDEX_WORKER_PORT: String(port),
       }));
     } else {
-      env.AGENT_MEM_WORKER_HOST = host;
-      env.AGENT_MEM_WORKER_PORT = String(port);
+      env.MEMINDEX_WORKER_HOST = host;
+      env.MEMINDEX_WORKER_PORT = String(port);
     }
     const child = Bun.spawn({
       cmd: [process.execPath, '-e', `import { runSearchCommand } from ${JSON.stringify(modulePath)};

@@ -1,11 +1,11 @@
-# Agent Mem Rules for Cursor
+# MemIndex Rules for Cursor
 
 ## Automatic Context Injection
 
 The `context-inject.sh` hook **automatically creates and updates** a rules file at:
 
 ```
-.cursor/rules/agent-mem-context.mdc
+.cursor/rules/memindex-context.mdc
 ```
 
 This file:
@@ -17,19 +17,19 @@ This file:
 
 ## Optional: Additional Instructions
 
-If you want to add custom instructions about agent-mem (beyond the auto-injected context), create a separate rules file:
+If you want to add custom instructions about memindex (beyond the auto-injected context), create a separate rules file:
 
-### `.cursor/rules/agent-mem-instructions.mdc`
+### `.cursor/rules/memindex-instructions.mdc`
 
 ```markdown
 ---
 alwaysApply: true
-description: "Instructions for using agent-mem memory system"
+description: "Instructions for using memindex memory system"
 ---
 
 # Memory System Usage
 
-You have access to agent-mem, a persistent memory system. In addition to the auto-injected context above, you can search for more detailed information using MCP tools:
+You have access to memindex, a persistent memory system. In addition to the auto-injected context above, you can search for more detailed information using MCP tools:
 
 ## Available MCP Tools
 
@@ -69,8 +69,8 @@ Never fetch full details without filtering first.
 
 | File | Purpose | Created By |
 |------|---------|------------|
-| `.cursor/rules/agent-mem-context.mdc` | Auto-injected context | Hook (automatic) |
-| `.cursor/rules/agent-mem-instructions.mdc` | MCP tool instructions | You (optional) |
+| `.cursor/rules/memindex-context.mdc` | Auto-injected context | Hook (automatic) |
+| `.cursor/rules/memindex-instructions.mdc` | MCP tool instructions | You (optional) |
 
 ## Git Ignore
 
@@ -78,7 +78,7 @@ If you don't want to commit the auto-generated context file:
 
 ```gitignore
 # .gitignore
-.cursor/rules/agent-mem-context.mdc
+.cursor/rules/memindex-context.mdc
 ```
 
 The instructions file can be committed to share with your team.

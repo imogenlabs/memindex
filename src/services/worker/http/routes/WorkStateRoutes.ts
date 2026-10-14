@@ -62,9 +62,9 @@ export class WorkStateRoutes extends BaseRouteHandler {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
 
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    if (isProjectExcluded(cwd, settings.AGENT_MEM_EXCLUDED_PROJECTS)) {
+    if (isProjectExcluded(cwd, settings.MEMINDEX_EXCLUDED_PROJECTS)) {
       logger.debug('WORKER', 'Work state write skipped for an excluded project', { cwd, list });
-      res.send('Not saved: this project is excluded from agent-mem (AGENT_MEM_EXCLUDED_PROJECTS).');
+      res.send('Not saved: this project is excluded from memindex (MEMINDEX_EXCLUDED_PROJECTS).');
       return;
     }
 

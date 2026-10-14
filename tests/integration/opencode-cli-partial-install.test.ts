@@ -57,7 +57,7 @@ describe('OpenCode CLI install task', () => {
     expect(summary.warnings).toHaveLength(1);
     expect(summary.warnings[0]?.component).toBe('opencode');
     expect(summary.warnings[0]?.message).toContain('AGENTS.md');
-    expect(summary.warnings[0]?.remediation).toContain('<agent-mem-context>');
+    expect(summary.warnings[0]?.remediation).toContain('<memindex-context>');
     expect(line).toContain('old AGENTS.md memory block');
     expect(line).not.toContain('FAIL');
   });

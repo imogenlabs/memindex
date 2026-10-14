@@ -10,16 +10,16 @@ import {
 
 describe('kimi-context-gate', () => {
   let dataDir: string;
-  const origEnv = process.env.AGENT_MEM_DATA_DIR;
+  const origEnv = process.env.MEMINDEX_DATA_DIR;
 
   beforeEach(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'kimi-gate-test-'));
-    process.env.AGENT_MEM_DATA_DIR = dataDir;
+    process.env.MEMINDEX_DATA_DIR = dataDir;
   });
 
   afterEach(() => {
-    if (origEnv === undefined) delete process.env.AGENT_MEM_DATA_DIR;
-    else process.env.AGENT_MEM_DATA_DIR = origEnv;
+    if (origEnv === undefined) delete process.env.MEMINDEX_DATA_DIR;
+    else process.env.MEMINDEX_DATA_DIR = origEnv;
     rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -59,7 +59,7 @@ describe('kimi-context-gate', () => {
     // point DATA_DIR at a regular file: mkdir of the gate dir must fail
     const blocker = join(dataDir, 'blocked');
     writeFileSync(blocker, 'x');
-    process.env.AGENT_MEM_DATA_DIR = blocker;
+    process.env.MEMINDEX_DATA_DIR = blocker;
     expect(hasInjected('session-abc')).toBe(false);
     expect(() => markInjected('session-abc')).not.toThrow();
     expect(() => clearInjected('session-abc')).not.toThrow();

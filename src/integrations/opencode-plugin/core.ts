@@ -4,7 +4,7 @@
  * Everything that decides WHAT gets remembered lives here: worker requests,
  * the OpenCode-session -> content-session mapping, memory-context caching and
  * the search client. The host-specific adapters (`index.ts`) translate their
- * own hook shapes into calls on a `AgentMemCore`, so the v1 and the v2 plugin
+ * own hook shapes into calls on a `MemIndexCore`, so the v1 and the v2 plugin
  * contracts cannot drift apart.
  *
  * Dependency-free (no worker-only imports) so it stays bundle-safe.
@@ -36,7 +36,7 @@ export interface OpenCodeMessageSnapshot {
   parts?: Array<{ type: string; text?: string; ignored?: boolean }>;
 }
 
-/** The bits of the host context agent-mem actually reads. */
+/** The bits of the host context memindex actually reads. */
 export interface CoreContext {
   directory: string;
   client?: OpenCodeClient;
@@ -44,11 +44,11 @@ export interface CoreContext {
 
 function resolveWorkerBaseUrl(): string {
   const settingsPath = join(
-    SettingsDefaultsManager.get("AGENT_MEM_DATA_DIR"),
+    SettingsDefaultsManager.get("MEMINDEX_DATA_DIR"),
     "settings.json",
   );
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  return `http://${formatHostForUrl(settings.AGENT_MEM_WORKER_HOST)}:${settings.AGENT_MEM_WORKER_PORT}`;
+  return `http://${formatHostForUrl(settings.MEMINDEX_WORKER_HOST)}:${settings.MEMINDEX_WORKER_PORT}`;
 }
 
 const WORKER_BASE_URL = resolveWorkerBaseUrl();
@@ -86,12 +86,12 @@ async function postToWorker(fetchImpl: typeof fetch, path: string, payload: stri
       signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      console.warn(`[agent-mem] Worker POST ${path} returned ${response.status}`);
+      console.warn(`[memindex] Worker POST ${path} returned ${response.status}`);
     }
     return false;
   } catch (error: unknown) {
     if (isConnectionRefusedError(error)) return true;
-    console.warn(`[agent-mem] Worker POST ${path} failed: ${errorMessage(error)}`);
+    console.warn(`[memindex] Worker POST ${path} failed: ${errorMessage(error)}`);
     return false;
   }
 }
@@ -117,13 +117,13 @@ async function workerGetText(path: string): Promise<string | null> {
       signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) {
-      console.warn(`[agent-mem] Worker GET ${path} returned ${response.status}`);
+      console.warn(`[memindex] Worker GET ${path} returned ${response.status}`);
       return null;
     }
     return await response.text();
   } catch (error: unknown) {
     if (!isConnectionRefusedError(error)) {
-      console.warn(`[agent-mem] Worker GET ${path} failed: ${errorMessage(error)}`);
+      console.warn(`[memindex] Worker GET ${path} failed: ${errorMessage(error)}`);
     }
     return null;
   }
@@ -238,12 +238,12 @@ async function latestAssistantText(
     }
     return latest?.text ?? "";
   } catch (error: unknown) {
-    console.warn(`[agent-mem] OpenCode message list failed for ${openCodeSessionId}: ${errorMessage(error)}`);
+    console.warn(`[memindex] OpenCode message list failed for ${openCodeSessionId}: ${errorMessage(error)}`);
     return "";
   }
 }
 
-export interface AgentMemCore {
+export interface MemIndexCore {
   /**
    * Capture every tool execution as an observation. This is the primary
    * capture path (#2419). `args` are the tool arguments; OpenCode passes them
@@ -275,11 +275,11 @@ export interface AgentMemCore {
    * re-fetched after a failure window. Returns null/empty when there is none.
    */
   memoryContext(sessionID: string): Promise<string | null>;
-  /** The `agent_mem_search` tool body. */
+  /** The `memindex_search` tool body. */
   search(query: string): Promise<string>;
 }
 
-export function createCore(ctx: CoreContext): AgentMemCore {
+export function createCore(ctx: CoreContext): MemIndexCore {
   function memoryContextFor(openCodeSessionId: string, cwd: string): Promise<string | null> {
     const cached = contextByOpenCodeSessionId.get(openCodeSessionId);
     if (cached && (cached.failedAt === undefined || Date.now() - cached.failedAt < FAILED_CONTEXT_RETRY_MS)) {
@@ -382,7 +382,7 @@ export function createCore(ctx: CoreContext): AgentMemCore {
         `/api/search/observations?query=${encodeURIComponent(query)}&limit=10`,
       );
       if (!text) {
-        return "agent-mem worker is not running. Start it with: npx agent-mem start";
+        return "memindex worker is not running. Start it with: npx memindex start";
       }
       return parseSearchResponse(text, query);
     },

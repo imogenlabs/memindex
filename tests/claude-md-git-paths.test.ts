@@ -5,7 +5,7 @@ import { join } from 'path';
 import { execFileSync } from 'child_process';
 
 function generateForTrackedFile(folder: string, filename: string): string | undefined {
-  const root = mkdtempSync(join(tmpdir(), 'agent-mem-git-paths-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-git-paths-'));
   try {
     const checkout = join(root, 'repo');
     const dataDir = join(root, 'data');
@@ -22,7 +22,7 @@ function generateForTrackedFile(folder: string, filename: string): string | unde
       import { Database } from 'bun:sqlite';
       import { getProjectContext } from ${JSON.stringify(projectModule)};
       import { generateClaudeMd } from ${JSON.stringify(modulePath)};
-      const db = new Database(${JSON.stringify(join(dataDir, 'agent-mem.db'))});
+      const db = new Database(${JSON.stringify(join(dataDir, 'memindex.db'))});
       db.exec('CREATE TABLE observations (id INTEGER, project TEXT, title TEXT, subtitle TEXT, narrative TEXT, facts TEXT, type TEXT, created_at TEXT, created_at_epoch INTEGER, files_modified TEXT, files_read TEXT, discovery_tokens INTEGER)');
       db.prepare('INSERT INTO observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
         1, getProjectContext(process.cwd()).primary, 'Tracked fixture observation', null, null, null,
@@ -34,8 +34,8 @@ function generateForTrackedFile(folder: string, filename: string): string | unde
     const child = Bun.spawnSync({
       cmd: [process.execPath, '-e', source],
       cwd: checkout,
-      env: { ...process.env, AGENT_MEM_DATA_DIR: dataDir, CLAUDE_CONFIG_DIR: join(root, 'config'),
-        AGENT_MEM_TELEMETRY: '0', DO_NOT_TRACK: '1' },
+      env: { ...process.env, MEMINDEX_DATA_DIR: dataDir, CLAUDE_CONFIG_DIR: join(root, 'config'),
+        MEMINDEX_TELEMETRY: '0', DO_NOT_TRACK: '1' },
     });
     expect({ exitCode: child.exitCode, stderr: child.stderr.toString() }).toMatchObject({ exitCode: 0 });
     const output = join(directory, 'CLAUDE.md');

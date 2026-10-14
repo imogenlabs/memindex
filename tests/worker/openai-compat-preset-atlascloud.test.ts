@@ -7,11 +7,11 @@ import { resolveOpenAICompatPreset } from '../../src/shared/openai-compat-preset
 // Atlas Cloud as a preset of the openai-compatible provider.
 
 const ENV_KEYS = [
-  'AGENT_MEM_OPENAI_COMPAT_PRESET',
-  'AGENT_MEM_OPENAI_COMPAT_API_KEY',
-  'AGENT_MEM_OPENAI_COMPAT_API_KEYS',
-  'AGENT_MEM_OPENAI_COMPAT_BASE_URL',
-  'AGENT_MEM_OPENAI_COMPAT_MODEL',
+  'MEMINDEX_OPENAI_COMPAT_PRESET',
+  'MEMINDEX_OPENAI_COMPAT_API_KEY',
+  'MEMINDEX_OPENAI_COMPAT_API_KEYS',
+  'MEMINDEX_OPENAI_COMPAT_BASE_URL',
+  'MEMINDEX_OPENAI_COMPAT_MODEL',
 ] as const;
 
 describe('Atlas Cloud preset', () => {
@@ -41,8 +41,8 @@ describe('Atlas Cloud preset', () => {
     });
 
     it('uses the preset endpoint and default model', () => {
-      process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'atlascloud';
-      process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'apikey-atlas-fixture';
+      process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'atlascloud';
+      process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'apikey-atlas-fixture';
 
       const config = resolveOpenAICompatConfig();
       expect(config.apiUrl).toBe('https://api.atlascloud.ai/v1/chat/completions');
@@ -51,9 +51,9 @@ describe('Atlas Cloud preset', () => {
     });
 
     it('passes a vendor-prefixed model id through verbatim', () => {
-      process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'atlascloud';
-      process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'apikey-atlas-fixture';
-      process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'zai-org/glm-5.3';
+      process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'atlascloud';
+      process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'apikey-atlas-fixture';
+      process.env.MEMINDEX_OPENAI_COMPAT_MODEL = 'zai-org/glm-5.3';
 
       expect(resolveOpenAICompatConfig().model).toBe('zai-org/glm-5.3');
     });

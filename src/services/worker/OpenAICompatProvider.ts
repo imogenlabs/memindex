@@ -75,7 +75,7 @@ interface ChatCompletionResponse {
 
 export interface OpenAICompatConfig {
   apiKey: string;
-  /** Rotation pool: `apiKey` followed by AGENT_MEM_OPENAI_COMPAT_API_KEYS. */
+  /** Rotation pool: `apiKey` followed by MEMINDEX_OPENAI_COMPAT_API_KEYS. */
   apiKeys: string[];
   model: string;
   apiUrl: string;
@@ -85,7 +85,7 @@ export interface OpenAICompatConfig {
    * being called rather than from the preset's name.
    *
    * A preset carries two things that come apart the moment
-   * AGENT_MEM_OPENAI_COMPAT_BASE_URL is set: where to send the request, and
+   * MEMINDEX_OPENAI_COMPAT_BASE_URL is set: where to send the request, and
    * whether that place wants a bearer token. Keeping the preset's answer after
    * its URL has been replaced breaks both directions — `nvidia-nim` pointed at
    * a local server refuses to run without a key it does not need, and `ollama`
@@ -106,7 +106,7 @@ export interface OpenAICompatConfig {
  * told to set one is a clear, fixable message, whereas the alternative is a
  * provider that reports itself available and fails every observation with a
  * 401. A remote server that genuinely needs no auth still works — set
- * AGENT_MEM_OPENAI_COMPAT_API_KEY to any non-empty value.
+ * MEMINDEX_OPENAI_COMPAT_API_KEY to any non-empty value.
  */
 export function isLocalEndpointUrl(rawUrl: string): boolean {
   let host: string;
@@ -237,7 +237,7 @@ export function classifyOpenAICompatError(input: {
     return new ClassifiedProviderError(describe('auth error'), {
       kind: 'auth_invalid',
       cause: input.cause,
-      action: 'Check the API key for this endpoint (AGENT_MEM_OPENAI_COMPAT_API_KEY).',
+      action: 'Check the API key for this endpoint (MEMINDEX_OPENAI_COMPAT_API_KEY).',
     });
   }
 
@@ -298,7 +298,7 @@ export function classifyOpenAICompatError(input: {
     return new ClassifiedProviderError(describe('not found'), {
       kind: 'unrecoverable',
       cause: input.cause,
-      action: 'Verify AGENT_MEM_OPENAI_COMPAT_BASE_URL and _MODEL — a 404 here usually means the base URL is wrong or the endpoint does not serve that model.',
+      action: 'Verify MEMINDEX_OPENAI_COMPAT_BASE_URL and _MODEL — a 404 here usually means the base URL is wrong or the endpoint does not serve that model.',
     });
   }
 
@@ -378,32 +378,32 @@ export function resolveOpenAICompatConfig(
   settingsPath: string = USER_SETTINGS_PATH,
 ): OpenAICompatConfig {
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  const preset = resolveOpenAICompatPreset(settings.AGENT_MEM_OPENAI_COMPAT_PRESET);
+  const preset = resolveOpenAICompatPreset(settings.MEMINDEX_OPENAI_COMPAT_PRESET);
 
-  const configuredBaseUrl = (settings.AGENT_MEM_OPENAI_COMPAT_BASE_URL ?? '').trim();
+  const configuredBaseUrl = (settings.MEMINDEX_OPENAI_COMPAT_BASE_URL ?? '').trim();
   const baseUrl = configuredBaseUrl || preset.baseUrl;
   // Reuses the OpenRouter base-URL normalizer: same job (tolerate a trailing
   // slash, tolerate a base that already names /chat/completions), and one copy
   // of that rule is better than two.
   const apiUrl = baseUrl ? resolveOpenRouterChatCompletionsUrl(baseUrl) : '';
 
-  const configuredModel = (settings.AGENT_MEM_OPENAI_COMPAT_MODEL ?? '').trim();
+  const configuredModel = (settings.MEMINDEX_OPENAI_COMPAT_MODEL ?? '').trim();
   const model = configuredModel || preset.defaultModel;
 
   // One credential name for every endpoint, on purpose: the .env whitelist in
   // EnvManager is a security boundary (#2375), and a per-vendor name would mean
   // widening it for each preset added.
-  const primaryKey = (settings.AGENT_MEM_OPENAI_COMPAT_API_KEY ?? '').trim()
+  const primaryKey = (settings.MEMINDEX_OPENAI_COMPAT_API_KEY ?? '').trim()
     || getCredential('OPENAI_COMPAT_API_KEY')
     || '';
   const configuredKeys = buildKeyPool(
     primaryKey,
-    settings.AGENT_MEM_OPENAI_COMPAT_API_KEYS || getCredential('OPENAI_COMPAT_API_KEYS') || '',
+    settings.MEMINDEX_OPENAI_COMPAT_API_KEYS || getCredential('OPENAI_COMPAT_API_KEYS') || '',
   );
   const apiKeys = keysForEndpoint(apiUrl, configuredKeys);
   if (apiKeys.length < configuredKeys.length && lastWithheldKeyUrl !== apiUrl) {
     lastWithheldKeyUrl = apiUrl;
-    logger.warn('SDK', 'Withholding openai-compatible keys: the cmem gateway takes one cmem.ai memory key (cm_pro_) and never a pool, and a cm_pro_ key never goes to any other host. Set AGENT_MEM_OPENAI_COMPAT_API_KEY to the key this endpoint issued.');
+    logger.warn('SDK', 'Withholding openai-compatible keys: the cmem gateway takes one cmem.ai memory key (cm_pro_) and never a pool, and a cm_pro_ key never goes to any other host. Set MEMINDEX_OPENAI_COMPAT_API_KEY to the key this endpoint issued.');
   }
 
   // The preset's answer only stands while the preset's endpoint does. Once the
@@ -441,18 +441,18 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
     const config = this.getConfig();
     if (!config.apiUrl) {
       return new ClassifiedProviderError(
-        'No OpenAI-compatible endpoint configured. Set AGENT_MEM_OPENAI_COMPAT_PRESET (e.g. nvidia-nim) or AGENT_MEM_OPENAI_COMPAT_BASE_URL.',
+        'No OpenAI-compatible endpoint configured. Set MEMINDEX_OPENAI_COMPAT_PRESET (e.g. nvidia-nim) or MEMINDEX_OPENAI_COMPAT_BASE_URL.',
         { kind: 'setup_required', cause: new Error('missing base URL') },
       );
     }
     if (!config.model) {
       return new ClassifiedProviderError(
-        `No model configured for ${config.preset.label}. Set AGENT_MEM_OPENAI_COMPAT_MODEL to a model id the endpoint serves.`,
+        `No model configured for ${config.preset.label}. Set MEMINDEX_OPENAI_COMPAT_MODEL to a model id the endpoint serves.`,
         { kind: 'setup_required', cause: new Error('missing model') },
       );
     }
     return new ClassifiedProviderError(
-      `API key not configured for ${config.preset.label}. Set AGENT_MEM_OPENAI_COMPAT_API_KEY in settings, or OPENAI_COMPAT_API_KEY in ~/.agent-mem/.env.`,
+      `API key not configured for ${config.preset.label}. Set MEMINDEX_OPENAI_COMPAT_API_KEY in settings, or OPENAI_COMPAT_API_KEY in ~/.memindex/.env.`,
       { kind: 'setup_required', cause: new Error('missing api key') },
     );
   }
@@ -662,5 +662,5 @@ export function isOpenAICompatAvailable(settingsPath: string = paths.settings())
 
 export function isOpenAICompatSelected(settingsPath: string = paths.settings()): boolean {
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  return settings.AGENT_MEM_PROVIDER === 'openai-compatible';
+  return settings.MEMINDEX_PROVIDER === 'openai-compatible';
 }

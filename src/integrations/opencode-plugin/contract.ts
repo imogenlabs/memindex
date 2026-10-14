@@ -1,7 +1,7 @@
 /**
  * OpenCode plugin event contract.
  *
- * These constants and helpers describe the contract between agent-mem's
+ * These constants and helpers describe the contract between memindex's
  * OpenCode plugin and OpenCode's host API. They live OUTSIDE the plugin entry
  * module (`index.ts`) on purpose: OpenCode's plugin loader imports the entry
  * module and treats EVERY export as a plugin factory, requiring each one to
@@ -15,7 +15,7 @@
 /**
  * OpenCode plugin event contract.
  *
- * OpenCode has two plugin contracts and agent-mem implements both. The mapping
+ * OpenCode has two plugin contracts and memindex implements both. The mapping
  * is not mechanical: V2 does not translate a V1 hooks object, so every hook is
  * re-registered through the imperative `ctx.*.hook()` API.
  *
@@ -44,7 +44,7 @@
  *                                                       system prompt; memory context is pushed here
  *
  * The generic `event` hook delivers bus events whose discriminant is
- * `event.type`. The only bus event types agent-mem reacts to are
+ * `event.type`. The only bus event types memindex reacts to are
  * `session.deleted` (forget the session mapping) and `session.idle` (best-effort
  * summarize). Session creation/observation capture is driven by the dedicated
  * `tool.execute.after` / `chat.message` hooks above, not by bus events — that is
@@ -105,7 +105,7 @@ export const REGISTERED_OPENCODE_V2_HOOKS = [
  * The default export's plugin id. V2 reads it from the module and requires it;
  * it is also the handle `opencode.json(c)` uses to disable the plugin.
  */
-export const OPENCODE_PLUGIN_ID = "agent-mem";
+export const OPENCODE_PLUGIN_ID = "memindex";
 
 /**
  * The worker returns Claude-style `{ content: [{ type: 'text', text: '...' }] }`

@@ -32,7 +32,7 @@ export function replaceOwnedFiles(destination: string, files: OwnedFile[]): void
   }
 
   mkdirSync(dirname(destination), { recursive: true });
-  const stage = mkdtempSync(join(dirname(destination), '.agent-mem-files-'));
+  const stage = mkdtempSync(join(dirname(destination), '.memindex-files-'));
   const backup = join(stage, 'previous');
   const applied: { name: string; backedUp: boolean; installed: boolean }[] = [];
   let createdDestination = false;

@@ -15,7 +15,7 @@ export function claudeConfigDirectory(): string {
 }
 
 export function marketplaceDirectory(): string {
-  return join(claudeConfigDirectory(), 'plugins', 'marketplaces', 'agent-mem');
+  return join(claudeConfigDirectory(), 'plugins', 'marketplaces', 'memindex');
 }
 
 export function pluginsDirectory(): string {
@@ -35,7 +35,7 @@ export function claudeSettingsPath(): string {
 }
 
 export function pluginCacheRootDirectory(): string {
-  return join(pluginsDirectory(), 'cache', 'agent-mem', 'agent-mem');
+  return join(pluginsDirectory(), 'cache', 'memindex', 'memindex');
 }
 
 export function pluginCacheDirectory(version: string): string {

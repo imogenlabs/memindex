@@ -6,7 +6,7 @@ import {
   type GitBashProbe,
 } from '../../src/npx-cli/utils/windows-git-bash-preflight.js';
 
-// Windows #3605 (fail-loudly slice) — agent-mem hooks require bash, and on
+// Windows #3605 (fail-loudly slice) — memindex hooks require bash, and on
 // Windows Claude Code resolves it via a closed chain (CLAUDE_CODE_GIT_BASH_PATH
 // -> standard Git for Windows paths -> `git` on PATH -> null, no WSL fallback).
 // This preflight replicates that chain to detect "no Git Bash reachable" ahead

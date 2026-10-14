@@ -204,7 +204,7 @@ describe('ChromaSync watermark gap persistence', () => {
   const project = `watermark-gap-${Date.now()}`;
 
   beforeEach(() => {
-    process.env.AGENT_MEM_DATA_DIR = mkdtempSync(join(tmpdir(), 'agent-mem-watermarks-'));
+    process.env.MEMINDEX_DATA_DIR = mkdtempSync(join(tmpdir(), 'memindex-watermarks-'));
     existingObservationIds = new Set<number>();
     acceptingMutations = true;
     createCollectionCalls = 0;
@@ -523,7 +523,7 @@ describe('ChromaSync watermark gap persistence', () => {
   });
 
   it('stops bootstrapping watermarks once shutdown begins (#4069)', async () => {
-    rmSync(join(process.env.AGENT_MEM_DATA_DIR!, 'chroma-sync-state.json'), { force: true });
+    rmSync(join(process.env.MEMINDEX_DATA_DIR!, 'chroma-sync-state.json'), { force: true });
     expect(ChromaSyncState.exists()).toBe(false);
 
     const base = makeStore(project, [1]);
@@ -717,7 +717,7 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
   const project = `title-only-${Date.now()}`;
 
   beforeEach(() => {
-    process.env.AGENT_MEM_DATA_DIR = mkdtempSync(join(tmpdir(), 'agent-mem-title-only-'));
+    process.env.MEMINDEX_DATA_DIR = mkdtempSync(join(tmpdir(), 'memindex-title-only-'));
     existingObservationIds = new Set<number>();
     acceptingMutations = true;
     createCollectionCalls = 0;
@@ -881,7 +881,7 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
     // abort must not live on the instance.
     const failing = `${project}-failing`;
     ChromaSyncState.replace(failing, { observations: 0, summaries: 0, prompts: 0, pending: {} });
-    const sync = new ChromaSync('agent-mem') as ChromaSync & {
+    const sync = new ChromaSync('memindex') as ChromaSync & {
       addDocuments: (documents: Array<{ id: string; metadata: { project?: unknown } }>) => Promise<number>;
     };
     sync.addDocuments = async (documents) => (documents[0]?.metadata.project === failing ? 0 : documents.length);
@@ -901,7 +901,7 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
 
 describe('ChromaSync backfill project enumeration (#4069)', () => {
   it('backfills projects that only have summaries, only prompts, or an empty project name', async () => {
-    process.env.AGENT_MEM_DATA_DIR = mkdtempSync(join(tmpdir(), 'agent-mem-enumeration-'));
+    process.env.MEMINDEX_DATA_DIR = mkdtempSync(join(tmpdir(), 'memindex-enumeration-'));
     // An existing state file skips the one-time bootstrap from Chroma.
     ChromaSyncState.replace('enumeration-seed', { observations: 0, summaries: 0, prompts: 0 });
     acceptingMutations = true;

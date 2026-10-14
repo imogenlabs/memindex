@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Installs that still set upstream CLAUDE_MEM_* variables keep working: AGENT_MEM_* wins, the legacy name fills a gap.
-for (const k of Object.keys(process.env)) { const n = 'AGENT_MEM_' + k.slice(11); if (k.startsWith('CLAUDE_MEM_') && process.env[n] === undefined) process.env[n] = process.env[k]; }
+// Older AGENT_MEM_* and upstream CLAUDE_MEM_* variables keep working: MEMINDEX_* wins, then AGENT_MEM_*, then CLAUDE_MEM_*.
+for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -37,13 +37,13 @@ function readJson(filePath) {
 }
 
 function resolveDataDir() {
-  if (process.env.AGENT_MEM_DATA_DIR) return expandHome(process.env.AGENT_MEM_DATA_DIR);
-  const defaultDir = path.join(homedir(), '.agent-mem');
+  if (process.env.MEMINDEX_DATA_DIR) return expandHome(process.env.MEMINDEX_DATA_DIR);
+  const defaultDir = path.join(homedir(), '.memindex');
   const defaultSettings = path.join(defaultDir, 'settings.json');
   if (!existsSync(defaultSettings)) return defaultDir;
   const parsed = readJson(defaultSettings);
   const flat = parsed.env && typeof parsed.env === 'object' ? parsed.env : parsed;
-  const configured = flat.AGENT_MEM_DATA_DIR || flat.CLAUDE_MEM_DATA_DIR;
+  const configured = flat.MEMINDEX_DATA_DIR || flat.AGENT_MEM_DATA_DIR || flat.CLAUDE_MEM_DATA_DIR;
   return configured ? expandHome(configured) : defaultDir;
 }
 
@@ -149,14 +149,14 @@ const dataDir = resolveDataDir();
 const settingsPath = path.join(dataDir, 'settings.json');
 let settings = existsSync(settingsPath) ? readJson(settingsPath) : {};
 if (settings.env && typeof settings.env === 'object') settings = settings.env;
-// Settings written by upstream claude-mem use CLAUDE_MEM_* keys; adopt them under their AGENT_MEM_* names.
-for (const key of Object.keys(settings)) { const next = 'AGENT_MEM_' + key.slice(11); if (key.startsWith('CLAUDE_MEM_') && settings[next] === undefined) settings[next] = settings[key]; }
+// Settings written under AGENT_MEM_* or upstream CLAUDE_MEM_* keys: adopt them under their MEMINDEX_* names.
+for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const key of Object.keys(settings)) { const next = 'MEMINDEX_' + key.slice(p.length); if (key.startsWith(p) && settings[next] === undefined) settings[next] = settings[key]; }
 
 try {
-  let token = process.env.AGENT_MEM_TELEGRAM_BOT_TOKEN ?? '';
-  if (!token && settings.AGENT_MEM_TELEGRAM_BOT_TOKEN) {
-    if (await askYesNo('Use the Telegram bot token already saved in agent-mem?')) {
-      token = settings.AGENT_MEM_TELEGRAM_BOT_TOKEN;
+  let token = process.env.MEMINDEX_TELEGRAM_BOT_TOKEN ?? '';
+  if (!token && settings.MEMINDEX_TELEGRAM_BOT_TOKEN) {
+    if (await askYesNo('Use the Telegram bot token already saved in memindex?')) {
+      token = settings.MEMINDEX_TELEGRAM_BOT_TOKEN;
     }
   }
   if (!token) token = await promptLine('Paste the BotFather token (input is hidden): ', { hidden: true });
@@ -164,10 +164,10 @@ try {
   const bot = await telegramCall(token, 'getMe');
   console.log(`Authenticated as @${bot.username ?? bot.first_name}.`);
 
-  let chatId = process.env.AGENT_MEM_TELEGRAM_CHAT_ID ?? '';
-  if (!chatId && settings.AGENT_MEM_TELEGRAM_CHAT_ID) {
-    if (await askYesNo(`Use the saved chat ID ${settings.AGENT_MEM_TELEGRAM_CHAT_ID}?`)) {
-      chatId = settings.AGENT_MEM_TELEGRAM_CHAT_ID;
+  let chatId = process.env.MEMINDEX_TELEGRAM_CHAT_ID ?? '';
+  if (!chatId && settings.MEMINDEX_TELEGRAM_CHAT_ID) {
+    if (await askYesNo(`Use the saved chat ID ${settings.MEMINDEX_TELEGRAM_CHAT_ID}?`)) {
+      chatId = settings.MEMINDEX_TELEGRAM_CHAT_ID;
     }
   }
 
@@ -192,7 +192,7 @@ try {
 
   await telegramCall(token, 'sendMessage', {
     chat_id: chatId,
-    text: '✅ agent-mem Telegram notifications are connected.',
+    text: '✅ memindex Telegram notifications are connected.',
   });
 
   const backupPath = existsSync(settingsPath)
@@ -202,19 +202,19 @@ try {
     copyFileSync(settingsPath, backupPath);
     chmodSync(backupPath, 0o600);
   }
-  settings.AGENT_MEM_TELEGRAM_ENABLED = 'true';
-  settings.AGENT_MEM_TELEGRAM_BOT_TOKEN = token;
-  settings.AGENT_MEM_TELEGRAM_CHAT_ID = chatId;
-  if (types.length > 0) settings.AGENT_MEM_TELEGRAM_TRIGGER_TYPES = mergeCsv(settings.AGENT_MEM_TELEGRAM_TRIGGER_TYPES, types);
-  if (concepts.length > 0) settings.AGENT_MEM_TELEGRAM_TRIGGER_CONCEPTS = mergeCsv(settings.AGENT_MEM_TELEGRAM_TRIGGER_CONCEPTS, concepts);
+  settings.MEMINDEX_TELEGRAM_ENABLED = 'true';
+  settings.MEMINDEX_TELEGRAM_BOT_TOKEN = token;
+  settings.MEMINDEX_TELEGRAM_CHAT_ID = chatId;
+  if (types.length > 0) settings.MEMINDEX_TELEGRAM_TRIGGER_TYPES = mergeCsv(settings.MEMINDEX_TELEGRAM_TRIGGER_TYPES, types);
+  if (concepts.length > 0) settings.MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS = mergeCsv(settings.MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS, concepts);
   atomicWriteJson(settingsPath, settings);
 
   console.log(JSON.stringify({
     ok: true,
     bot: bot.username ?? bot.first_name,
     chatId,
-    triggerTypes: splitCsv(settings.AGENT_MEM_TELEGRAM_TRIGGER_TYPES),
-    triggerConcepts: splitCsv(settings.AGENT_MEM_TELEGRAM_TRIGGER_CONCEPTS),
+    triggerTypes: splitCsv(settings.MEMINDEX_TELEGRAM_TRIGGER_TYPES),
+    triggerConcepts: splitCsv(settings.MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS),
     settingsPath,
     backupPath,
   }, null, 2));

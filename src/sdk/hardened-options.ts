@@ -148,7 +148,7 @@ export function buildHardenedSdkOptions(input: HardenedSdkOptionsInput): Options
     });
     return {
       behavior: 'deny',
-      message: `${input.source} is forbidden from tool use (agent-mem hard lockdown).`,
+      message: `${input.source} is forbidden from tool use (memindex hard lockdown).`,
     };
   };
 

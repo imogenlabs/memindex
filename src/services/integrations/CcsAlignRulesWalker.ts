@@ -9,7 +9,7 @@ import { logger } from '../../utils/logger.js';
 //
 // A periodic walk over house, project, and seat layers to detect conflicts and
 // priority drift. Output is an append-only `rules-report.md`. Limited patch
-// agency on SHADOW_HOUSE only, gated by AGENT_MEM_CCS_ALIGN_PATCH_SHADOWS.
+// agency on SHADOW_HOUSE only, gated by MEMINDEX_CCS_ALIGN_PATCH_SHADOWS.
 //
 // This is a CHECKLIST, not a parser. Fail closed; deny beats allow; write-once
 // at HOUSE; leaf copy shadows. The .cas compiler is NOT shipped here.
@@ -94,17 +94,17 @@ export function loadRulesWalkerConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): RulesWalkerConfig {
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  const dataRoot = env.AGENT_MEM_DATA_DIR
-    ? env.AGENT_MEM_DATA_DIR
-    : (settings.AGENT_MEM_DATA_DIR || path.join(homedir(), '.agent-mem'));
+  const dataRoot = env.MEMINDEX_DATA_DIR
+    ? env.MEMINDEX_DATA_DIR
+    : (settings.MEMINDEX_DATA_DIR || path.join(homedir(), '.memindex'));
 
   const patchShadows = (
-    env.AGENT_MEM_CCS_ALIGN_PATCH_SHADOWS ??
-    settings.AGENT_MEM_CCS_ALIGN_PATCH_SHADOWS ??
+    env.MEMINDEX_CCS_ALIGN_PATCH_SHADOWS ??
+    settings.MEMINDEX_CCS_ALIGN_PATCH_SHADOWS ??
     'false'
   ) === 'true';
 
-  const viewerIds = splitCsv(settings.AGENT_MEM_CCS_ALIGN_VIEWER_IDS);
+  const viewerIds = splitCsv(settings.MEMINDEX_CCS_ALIGN_VIEWER_IDS);
   const viewerId = viewerIds[0] || 'ccs-align';
 
   return {
@@ -640,7 +640,7 @@ export function discoverLayerPaths(opts: {
   seatPaths: string[];
 } {
   const home = homedir();
-  const dataRoot = opts.dataRoot || path.join(home, '.agent-mem');
+  const dataRoot = opts.dataRoot || path.join(home, '.memindex');
 
   const housePaths: string[] = [];
   const projectPaths: string[] = [];

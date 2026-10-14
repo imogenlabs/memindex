@@ -108,7 +108,7 @@ describe('CorpusBuilder recency window', () => {
   });
 });
 
-// With Chroma turned off (AGENT_MEM_CHROMA_ENABLED=false) the orchestrator has no Chroma
+// With Chroma turned off (MEMINDEX_CHROMA_ENABLED=false) the orchestrator has no Chroma
 // strategy. A corpus with a query filter must come from SQLite/FTS5, not build empty (#4284).
 describe('CorpusBuilder without Chroma', () => {
   it('builds a query-filtered corpus from SQLite when Chroma is disabled', async () => {

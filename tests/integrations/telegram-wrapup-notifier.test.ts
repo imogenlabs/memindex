@@ -34,11 +34,11 @@ describe('Telegram wrap-up notifier', () => {
   function settings(overrides: Partial<SettingsDefaults> = {}): SettingsDefaults {
     return {
       ...SettingsDefaultsManager.getAllDefaults(),
-      AGENT_MEM_TELEGRAM_ENABLED: 'true',
-      AGENT_MEM_TELEGRAM_WRAPUPS_ENABLED: 'true',
-      AGENT_MEM_TELEGRAM_BOT_TOKEN: 'default-token',
-      AGENT_MEM_TELEGRAM_CHAT_ID: 'global-chat-that-wrapups-must-ignore',
-      AGENT_MEM_TELEGRAM_WRAPUP_ROUTES: JSON.stringify({
+      MEMINDEX_TELEGRAM_ENABLED: 'true',
+      MEMINDEX_TELEGRAM_WRAPUPS_ENABLED: 'true',
+      MEMINDEX_TELEGRAM_BOT_TOKEN: 'default-token',
+      MEMINDEX_TELEGRAM_CHAT_ID: 'global-chat-that-wrapups-must-ignore',
+      MEMINDEX_TELEGRAM_WRAPUP_ROUTES: JSON.stringify({
         'project-a': {
           chat_id: 'route-chat',
           bot_token: 'route-token',
@@ -268,10 +268,10 @@ describe('Telegram wrap-up notifier', () => {
     storeSummary(memorySessionId, 'project-a');
     const config = settings({
       // The gateway only takes a cmem.ai memory key (a personal key is withheld).
-      AGENT_MEM_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
-      AGENT_MEM_OPENROUTER_MODEL: 'cmem-observer',
-      AGENT_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
-      AGENT_MEM_TIER_SUMMARY_MODEL: '',
+      MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
+      MEMINDEX_OPENROUTER_MODEL: 'cmem-observer',
+      MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
+      MEMINDEX_TIER_SUMMARY_MODEL: '',
     });
     spyOn(SettingsDefaultsManager, 'loadFromFile').mockReturnValue(config);
     // Same choices/message/reasoning/usage envelope as the summary-generator
@@ -324,7 +324,7 @@ describe('Telegram wrap-up notifier', () => {
 
     await expect(deliverSessionWrapup({
       sessionStore: store, sessionDbId, formatSummary, fetchImpl: fetchMock,
-      settings: settings({ AGENT_MEM_TELEGRAM_WRAPUPS_ENABLED: 'false' }),
+      settings: settings({ MEMINDEX_TELEGRAM_WRAPUPS_ENABLED: 'false' }),
     })).resolves.toBe('disabled');
 
     expect(formatSummary).not.toHaveBeenCalled();
@@ -348,7 +348,7 @@ describe('Telegram wrap-up notifier', () => {
 
   it('resolves exact routes, parent-project routes, and rejects unknown projects', () => {
     const config = loadTelegramWrapupConfig(settings({
-      AGENT_MEM_TELEGRAM_WRAPUP_ROUTES: JSON.stringify({
+      MEMINDEX_TELEGRAM_WRAPUP_ROUTES: JSON.stringify({
         'project-a': { chat_id: 'exact-chat', key: 'exact-key' },
         parent: { chat_id: 'parent-chat' },
       }),

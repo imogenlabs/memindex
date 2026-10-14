@@ -164,7 +164,7 @@ const OBS_PROMPT_FIELD_TAIL_RATIO = 0.3;
 // screenshots replays all of it, every time.
 //
 // Stripping generically, on the shape of the content block, rather than by
-// tool name: AGENT_MEM_SKIP_TOOLS needs every screenshot-producing tool
+// tool name: MEMINDEX_SKIP_TOOLS needs every screenshot-producing tool
 // enumerated ahead of time, and it drops the observation entirely instead of
 // keeping the part that has signal.
 const MAX_SANITIZE_DEPTH = 12;

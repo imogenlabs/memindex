@@ -23,19 +23,19 @@ afterAll(() => {
 const { loadContextConfig } = await import('../../src/services/context/ContextConfigLoader.js');
 
 describe('loadContextConfig', () => {
-  it('maps AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY to the mainAgentOnly flag', () => {
+  it('maps MEMINDEX_CONTEXT_MAIN_AGENT_ONLY to the mainAgentOnly flag', () => {
     const loadSpy = spyOn(SettingsDefaultsManager, 'loadFromFile');
 
     try {
       loadSpy.mockReturnValue({
         ...SettingsDefaultsManager.getAllDefaults(),
-        AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY: 'false',
+        MEMINDEX_CONTEXT_MAIN_AGENT_ONLY: 'false',
       });
       expect(loadContextConfig().mainAgentOnly).toBe(false);
 
       loadSpy.mockReturnValue({
         ...SettingsDefaultsManager.getAllDefaults(),
-        AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY: 'true',
+        MEMINDEX_CONTEXT_MAIN_AGENT_ONLY: 'true',
       });
       expect(loadContextConfig().mainAgentOnly).toBe(true);
     } finally {
@@ -43,11 +43,11 @@ describe('loadContextConfig', () => {
     }
   });
 
-  it('reads AGENT_MEM_REINFORCE_ALPHA from settings.json; off unless a positive number', () => {
+  it('reads MEMINDEX_REINFORCE_ALPHA from settings.json; off unless a positive number', () => {
     const loadSpy = spyOn(SettingsDefaultsManager, 'loadFromFile');
     const withAlpha = (value: string) => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      AGENT_MEM_REINFORCE_ALPHA: value,
+      MEMINDEX_REINFORCE_ALPHA: value,
     });
 
     try {
@@ -75,28 +75,28 @@ describe('loadContextConfig', () => {
     try {
       loadSpy.mockReturnValue({
         ...defaults,
-        AGENT_MEM_CONTEXT_OBSERVATIONS: '-1',
-        AGENT_MEM_CONTEXT_FULL_COUNT: '3.5',
-        AGENT_MEM_CONTEXT_SESSION_COUNT: '',
+        MEMINDEX_CONTEXT_OBSERVATIONS: '-1',
+        MEMINDEX_CONTEXT_FULL_COUNT: '3.5',
+        MEMINDEX_CONTEXT_SESSION_COUNT: '',
       });
       const config = loadContextConfig();
       expect([config.totalObservationCount, config.fullObservationCount, config.sessionCount]).toEqual([
-        Number(defaults.AGENT_MEM_CONTEXT_OBSERVATIONS),
-        Number(defaults.AGENT_MEM_CONTEXT_FULL_COUNT),
-        Number(defaults.AGENT_MEM_CONTEXT_SESSION_COUNT),
+        Number(defaults.MEMINDEX_CONTEXT_OBSERVATIONS),
+        Number(defaults.MEMINDEX_CONTEXT_FULL_COUNT),
+        Number(defaults.MEMINDEX_CONTEXT_SESSION_COUNT),
       ]);
       expect(countWarnings()).toEqual([
-        ['CONFIG', 'AGENT_MEM_CONTEXT_OBSERVATIONS must be a whole number >= 0; using the default',
-          { value: '-1', default: defaults.AGENT_MEM_CONTEXT_OBSERVATIONS }],
-        ['CONFIG', 'AGENT_MEM_CONTEXT_FULL_COUNT must be a whole number >= 0; using the default',
-          { value: '3.5', default: defaults.AGENT_MEM_CONTEXT_FULL_COUNT }],
-        ['CONFIG', 'AGENT_MEM_CONTEXT_SESSION_COUNT must be a whole number >= 0; using the default',
-          { value: '', default: defaults.AGENT_MEM_CONTEXT_SESSION_COUNT }],
+        ['CONFIG', 'MEMINDEX_CONTEXT_OBSERVATIONS must be a whole number >= 0; using the default',
+          { value: '-1', default: defaults.MEMINDEX_CONTEXT_OBSERVATIONS }],
+        ['CONFIG', 'MEMINDEX_CONTEXT_FULL_COUNT must be a whole number >= 0; using the default',
+          { value: '3.5', default: defaults.MEMINDEX_CONTEXT_FULL_COUNT }],
+        ['CONFIG', 'MEMINDEX_CONTEXT_SESSION_COUNT must be a whole number >= 0; using the default',
+          { value: '', default: defaults.MEMINDEX_CONTEXT_SESSION_COUNT }],
       ]);
 
       // Valid counts, zero and large values included, load as written without a warning.
       warnSpy.mockClear();
-      loadSpy.mockReturnValue({ ...defaults, AGENT_MEM_CONTEXT_OBSERVATIONS: '0', AGENT_MEM_CONTEXT_SESSION_COUNT: '500' });
+      loadSpy.mockReturnValue({ ...defaults, MEMINDEX_CONTEXT_OBSERVATIONS: '0', MEMINDEX_CONTEXT_SESSION_COUNT: '500' });
       const custom = loadContextConfig();
       expect([custom.totalObservationCount, custom.sessionCount]).toEqual([0, 500]);
       expect(countWarnings()).toEqual([]);

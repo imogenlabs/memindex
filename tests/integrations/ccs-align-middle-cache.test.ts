@@ -38,7 +38,7 @@ function makeObs(overrides: Partial<CcsAlignObservationInput> = {}): CcsAlignObs
     subtitle: 'Phase 0 only',
     facts: ['Write dated fact lines into the seat-owned middle cache'],
     created_at: '2026-09-09T00:00:00.000Z',
-    project: 'agent-mem',
+    project: 'memindex',
     agent_id: null,
     source: 'worker',
     ...overrides,

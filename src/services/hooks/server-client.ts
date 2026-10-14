@@ -193,7 +193,7 @@ export interface ServerContextObservationsRequest {
   // Folder labels (observations.metadata.project) to scope the read to. Omitted
   // or empty means every folder in the server project.
   folderProjects?: string[];
-  // Leave out rows generated from subagent events (AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY).
+  // Leave out rows generated from subagent events (MEMINDEX_CONTEXT_MAIN_AGENT_ONLY).
   excludeSubagents?: boolean;
 }
 
@@ -402,7 +402,7 @@ export class ServerClient {
     if (!this.apiKey || !this.apiKey.trim()) {
       throw new ServerClientError(
         'missing_api_key',
-        'Server API key is not configured (AGENT_MEM_SERVER_API_KEY).',
+        'Server API key is not configured (MEMINDEX_SERVER_API_KEY).',
       );
     }
 

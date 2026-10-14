@@ -211,7 +211,7 @@ const sessionInit = {
     const platformSource = normalizePlatformSource(input.platform);
     const settings = dependencies.loadFromFileOnce();
     const semanticInject =
-      String(settings.AGENT_MEM_SEMANTIC_INJECT).toLowerCase() === 'true';
+      String(settings.MEMINDEX_SEMANTIC_INJECT).toLowerCase() === 'true';
 
     const runtime = dependencies.resolveRuntimeContext();
     const sessionInitStartedAt = Date.now();
@@ -322,7 +322,7 @@ const sessionInit = {
     let additionalContext = '';
 
     if (semanticInject && prompt && prompt.length >= 20 && prompt !== '[media prompt]') {
-      const limit = settings.AGENT_MEM_SEMANTIC_INJECT_LIMIT || '5';
+      const limit = settings.MEMINDEX_SEMANTIC_INJECT_LIMIT || '5';
       const semanticTimeoutMs = remainingSessionInitTimeoutMs(sessionInitStartedAt, sessionInitTimeoutMs);
       if (semanticTimeoutMs < SESSION_INIT_MIN_REMAINING_TIMEOUT_MS) {
         logger.warn('HOOK', 'session-init: skipping semantic injection because the prompt budget is spent', {
@@ -336,7 +336,7 @@ const sessionInit = {
           'POST',
           // Every key this checkout reads, so memory it stored before a re-key
           // (slug, environment, marker) is found too (gate P2-5).
-          { q: prompt, project, projects: projectContext.allProjects, limit, format: settings.AGENT_MEM_SEMANTIC_INJECT_FORMAT, platformSource },
+          { q: prompt, project, projects: projectContext.allProjects, limit, format: settings.MEMINDEX_SEMANTIC_INJECT_FORMAT, platformSource },
           workerSessionInitOptions(platformSource, semanticTimeoutMs),
         );
         if (!dependencies.isWorkerFallback(semanticResult) && semanticResult?.context) {
@@ -403,7 +403,7 @@ function remainingSessionInitTimeoutMs(startedAt: number, timeoutMs: number): nu
  * Codex keeps main's bounded startup (its 20 s hook timeout in
  * codex-hooks.json already covers the 15 s startup wait plus a 2 s request).
  * Its request is still capped at what is left of the prompt budget, so a
- * shorter AGENT_MEM_SESSION_INIT_TIMEOUT_MS bounds Codex requests too.
+ * shorter MEMINDEX_SESSION_INIT_TIMEOUT_MS bounds Codex requests too.
  * Every other host spends the remaining prompt budget on the whole call.
  */
 function workerSessionInitOptions(platformSource: string, budgetLeftMs: number): WorkerFallbackOptions {

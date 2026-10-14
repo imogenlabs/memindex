@@ -17,8 +17,8 @@ import {
   getWorkerServiceAbsolutePath,
 } from './install-paths.js';
 
-export const KIMI_MARKER_BEGIN = '# >>> agent-mem kimi hooks (managed by agent-mem; do not edit) >>>';
-export const KIMI_MARKER_END = '# <<< agent-mem kimi hooks <<<';
+export const KIMI_MARKER_BEGIN = '# >>> memindex kimi hooks (managed by memindex; do not edit) >>>';
+export const KIMI_MARKER_END = '# <<< memindex kimi hooks <<<';
 
 /** Seven rules: the Claude Code hook surface, plus PostToolUseFailure (a failed tool call is still an observation). */
 export function buildKimiHooksBlock(bunPath: string, workerPath: string): string {
@@ -127,7 +127,7 @@ export function configureKimiMcp(): number {
 }
 
 /**
- * Remove the `mcp-search` server from mcp.json, but only the entry agent-mem
+ * Remove the `mcp-search` server from mcp.json, but only the entry memindex
  * wrote (its args point at our mcp-server.cjs): the name is generic, and
  * configureKimiMcp leaves a pre-existing entry of that name alone.
  */
@@ -160,9 +160,9 @@ export function uninstallKimiHooks(): number {
     const next = removeManagedBlock(current);
     if (next !== current) {
       writeFileSync(configPath, next);
-      console.log('  Removed agent-mem hooks from config.toml');
+      console.log('  Removed memindex hooks from config.toml');
     } else {
-      console.log('  No agent-mem hook block found in config.toml');
+      console.log('  No memindex hook block found in config.toml');
     }
     return 0;
   } catch (error) {
@@ -194,7 +194,7 @@ export async function handleKimiCommand(subcommand: string | undefined, _args: s
     case 'status':
       return checkKimiHooksStatus();
     default:
-      console.log('Usage: agent-mem kimi <install|uninstall|status>');
+      console.log('Usage: memindex kimi <install|uninstall|status>');
       return subcommand === undefined || subcommand === 'help' ? 0 : 1;
   }
 }

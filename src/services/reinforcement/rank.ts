@@ -13,7 +13,7 @@ import { ACT_R_DECAY, ageDays, isoDay, parseReinforcementDates } from './strengt
  *
  *   score = ln(1 + age_created^-d + ALPHA * Σ age_reinforcement^-d)
  *
- * ALPHA comes from AGENT_MEM_REINFORCE_ALPHA (settings.json, default 0). With
+ * ALPHA comes from MEMINDEX_REINFORCE_ALPHA (settings.json, default 0). With
  * ALPHA = 0 ranking is off: the candidate pool is exactly the configured count
  * and the selection is the legacy "N most recent", unchanged.
  */

@@ -15,7 +15,7 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
       import React from 'react';
       import { createRoot } from 'react-dom/client';
       import { App } from './src/ui/viewer/App';
-      localStorage.setItem('agent-mem-welcome-dismissed', 'true');
+      localStorage.setItem('memindex-welcome-dismissed', 'true');
       location.hash = '#/sessions/claude/session-a';
       let aStarted = false, aFailed = false, bSettled = 0;
       const originalFetch = window.fetch.bind(window);
@@ -96,7 +96,7 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
     if (url.pathname === '/result') { report(await request.json()); return new Response('received'); }
     return Response.json({});
   } });
-  const profile = mkdtempSync(join(tmpdir(), 'agent-mem-stale-feed-'));
+  const profile = mkdtempSync(join(tmpdir(), 'memindex-stale-feed-'));
   const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-first-run', '--window-size=800,600', `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
   let timeout: ReturnType<typeof setTimeout>;
   try {

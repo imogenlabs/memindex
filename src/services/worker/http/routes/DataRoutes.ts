@@ -711,7 +711,7 @@ export class DataRoutes extends BaseRouteHandler {
   }
 
   /**
-   * `agent-mem project merge <from> <into>` runs here so its Chroma patch can
+   * `memindex project merge <from> <into>` runs here so its Chroma patch can
    * land: this process holds the Chroma writer lock, and a merge run in the CLI
    * process was refused by it (gate P2-4). The merge re-keys memory on every
    * synced device, so other localhost pages may not trigger it.

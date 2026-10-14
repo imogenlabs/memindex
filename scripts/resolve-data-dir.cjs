@@ -1,5 +1,5 @@
-// Installs that still set upstream CLAUDE_MEM_* variables keep working: AGENT_MEM_* wins, the legacy name fills a gap.
-for (const k of Object.keys(process.env)) { const n = 'AGENT_MEM_' + k.slice(11); if (k.startsWith('CLAUDE_MEM_') && process.env[n] === undefined) process.env[n] = process.env[k]; }
+// Older AGENT_MEM_* and upstream CLAUDE_MEM_* variables keep working: MEMINDEX_* wins, then AGENT_MEM_*, then CLAUDE_MEM_*.
+for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 // The worker's data-directory rule (resolveDataDir in src/shared/paths.ts) for
 // standalone Node scripts such as worker-logs.cjs, which run without a build.
 //
@@ -24,7 +24,7 @@ function expandHome(filePath, platform = process.platform, home = homedir()) {
 function classifySettingsDocument(document) {
   const env = document.env;
   return env !== null && typeof env === 'object' && !Array.isArray(env)
-    && Object.keys(env).some(key => key.startsWith('AGENT_MEM_') || key.startsWith('CLAUDE_MEM_')) ? 'nested' : 'flat';
+    && Object.keys(env).some(key => key.startsWith('MEMINDEX_') || key.startsWith('AGENT_MEM_') || key.startsWith('CLAUDE_MEM_')) ? 'nested' : 'flat';
 }
 
 function settingsTarget(document) {
@@ -44,17 +44,17 @@ function readJsonFileWithBom(filepath) {
 }
 
 function resolveDataDir() {
-  if (process.env.AGENT_MEM_DATA_DIR) {
-    return expandHome(process.env.AGENT_MEM_DATA_DIR);
+  if (process.env.MEMINDEX_DATA_DIR) {
+    return expandHome(process.env.MEMINDEX_DATA_DIR);
   }
-  const defaultDataDir = join(homedir(), '.agent-mem');
+  const defaultDataDir = join(homedir(), '.memindex');
   const settingsPath = join(defaultDataDir, 'settings.json');
   try {
     if (existsSync(settingsPath)) {
       const raw = readJsonFileWithBom(settingsPath);
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return defaultDataDir;
       const settings = settingsTarget(raw);
-      const configured = settings.AGENT_MEM_DATA_DIR || settings.CLAUDE_MEM_DATA_DIR;
+      const configured = settings.MEMINDEX_DATA_DIR || settings.AGENT_MEM_DATA_DIR || settings.CLAUDE_MEM_DATA_DIR;
       if (typeof configured === 'string' && configured) {
         return expandHome(configured);
       }

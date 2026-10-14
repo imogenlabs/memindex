@@ -312,18 +312,18 @@ function openDevice(
   existingDir?: string,
   options: { start?: boolean } = {},
 ): Device {
-  const dir = existingDir ?? mkdtempSync(join(tmpdir(), `agent-mem-matrix-supabase-${name}-`));
-  const dbPath = join(dir, 'agent-mem.db');
+  const dir = existingDir ?? mkdtempSync(join(tmpdir(), `memindex-matrix-supabase-${name}-`));
+  const dbPath = join(dir, 'memindex.db');
   const store = new SessionStore(dbPath);
   const gate: NetworkGate = {
     pushesOnline: true, pushAttempts: 0, pullRequests: 0, pullsInFlight: 0, realtimeTokenStatuses: [], received: [], sent: [],
   };
   const cloudSync = new CloudSync(store.db, {
-    AGENT_MEM_CLOUD_SYNC_TOKEN: TOKEN,
-    AGENT_MEM_CLOUD_SYNC_USER_ID: USER_ID,
-    AGENT_MEM_CLOUD_SYNC_HUB_URL: hubUrl,
-    AGENT_MEM_CLOUD_SYNC_DEVICE_ID: DEVICE_IDS[name],
-    AGENT_MEM_CLOUD_SYNC_DEVICE_NAME: `Matrix ${name.toUpperCase()}`,
+    MEMINDEX_CLOUD_SYNC_TOKEN: TOKEN,
+    MEMINDEX_CLOUD_SYNC_USER_ID: USER_ID,
+    MEMINDEX_CLOUD_SYNC_HUB_URL: hubUrl,
+    MEMINDEX_CLOUD_SYNC_DEVICE_ID: DEVICE_IDS[name],
+    MEMINDEX_CLOUD_SYNC_DEVICE_NAME: `Matrix ${name.toUpperCase()}`,
   }, {
     fetchImpl: guardedFetch(gate),
     settingsPath: join(dir, 'settings.json'),

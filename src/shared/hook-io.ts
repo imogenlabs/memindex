@@ -13,7 +13,7 @@
  *  - EXIT_SIGNAL       pure status, no payload (exit 0).
  *
  * Nothing here exits 2. Claude Code treats exit 2 as "block" (a dropped
- * prompt, a denied tool, a re-woken Stop), and agent-mem is an optional
+ * prompt, a denied tool, a re-woken Stop), and memindex is an optional
  * background service, so no failure of its own may block the user
  * (plan-17 step 2).
  *

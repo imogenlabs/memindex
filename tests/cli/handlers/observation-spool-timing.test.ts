@@ -58,7 +58,7 @@ interface HookTiming {
 
 /** Run the observation hook once in a fresh process pointed at `workerPort`. */
 async function timeObservationHookInChild(workerPort: number): Promise<HookTiming> {
-  const dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-hook-spool-timing-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'memindex-hook-spool-timing-'));
   tempDataDirs.push(dataDir);
   const source = `
     const { observationHandler } = await import(${JSON.stringify(moduleUrl('src/cli/handlers/observation.ts'))});
@@ -87,10 +87,10 @@ async function timeObservationHookInChild(workerPort: number): Promise<HookTimin
     cwd: REPO_ROOT,
     env: {
       ...process.env,
-      AGENT_MEM_DATA_DIR: dataDir,
-      AGENT_MEM_WORKER_PORT: String(workerPort),
-      AGENT_MEM_WORKER_HOST: '127.0.0.1',
-      AGENT_MEM_TELEMETRY: '0',
+      MEMINDEX_DATA_DIR: dataDir,
+      MEMINDEX_WORKER_PORT: String(workerPort),
+      MEMINDEX_WORKER_HOST: '127.0.0.1',
+      MEMINDEX_TELEMETRY: '0',
     },
     stdout: 'pipe',
     stderr: 'pipe',

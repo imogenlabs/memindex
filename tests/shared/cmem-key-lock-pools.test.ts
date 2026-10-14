@@ -17,11 +17,11 @@ const CM_A = 'cm_pro_0123456789abcdef01234567';
 const CM_B = 'cm_pro_89abcdef0123456789abcdef';
 
 const ENV_KEYS = [
-  'AGENT_MEM_PROVIDER',
-  'AGENT_MEM_GEMINI_API_KEY', 'AGENT_MEM_GEMINI_API_KEYS', 'AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED',
-  'AGENT_MEM_OPENROUTER_API_KEY', 'AGENT_MEM_OPENROUTER_API_KEYS', 'AGENT_MEM_OPENROUTER_BASE_URL',
-  'AGENT_MEM_OPENAI_COMPAT_PRESET', 'AGENT_MEM_OPENAI_COMPAT_API_KEY', 'AGENT_MEM_OPENAI_COMPAT_API_KEYS',
-  'AGENT_MEM_OPENAI_COMPAT_BASE_URL', 'AGENT_MEM_OPENAI_COMPAT_MODEL',
+  'MEMINDEX_PROVIDER',
+  'MEMINDEX_GEMINI_API_KEY', 'MEMINDEX_GEMINI_API_KEYS', 'MEMINDEX_GEMINI_RATE_LIMITING_ENABLED',
+  'MEMINDEX_OPENROUTER_API_KEY', 'MEMINDEX_OPENROUTER_API_KEYS', 'MEMINDEX_OPENROUTER_BASE_URL',
+  'MEMINDEX_OPENAI_COMPAT_PRESET', 'MEMINDEX_OPENAI_COMPAT_API_KEY', 'MEMINDEX_OPENAI_COMPAT_API_KEYS',
+  'MEMINDEX_OPENAI_COMPAT_BASE_URL', 'MEMINDEX_OPENAI_COMPAT_MODEL',
   'CMEM_PRO_ORIGIN', 'OPENROUTER_BASE_URL',
 ];
 
@@ -58,18 +58,18 @@ describe('every provider pool goes through the lock', () => {
   });
 
   it('openai-compatible on the gateway uses one account key, not a rotation through several', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = GATEWAY;
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'cmem-observer';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = CM_A;
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEYS = CM_B;
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = GATEWAY;
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = 'cmem-observer';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = CM_A;
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEYS = CM_B;
 
     expect(resolveOpenAICompatConfig().apiKeys).toEqual([CM_A]);
   });
 
   it('never sends a cm_pro_ key from the Gemini pool to Google', async () => {
-    process.env.AGENT_MEM_GEMINI_API_KEY = '';
-    process.env.AGENT_MEM_GEMINI_API_KEYS = `${CM_A}\nAIza-real-key`;
-    process.env.AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED = 'false';
+    process.env.MEMINDEX_GEMINI_API_KEY = '';
+    process.env.MEMINDEX_GEMINI_API_KEYS = `${CM_A}\nAIza-real-key`;
+    process.env.MEMINDEX_GEMINI_RATE_LIMITING_ENABLED = 'false';
     const urls: string[] = [];
     globalThis.fetch = (async (url: string) => {
       urls.push(String(url));
@@ -90,20 +90,20 @@ describe('every provider pool goes through the lock', () => {
   });
 
   it('treats a Gemini setup holding only an account key as unconfigured', () => {
-    process.env.AGENT_MEM_GEMINI_API_KEY = CM_A;
-    process.env.AGENT_MEM_GEMINI_API_KEYS = CM_B;
+    process.env.MEMINDEX_GEMINI_API_KEY = CM_A;
+    process.env.MEMINDEX_GEMINI_API_KEYS = CM_B;
     expect(isGeminiAvailable()).toBe(false);
   });
 
   it('keeps OpenRouter as it was: one key on the gateway, no account keys elsewhere', () => {
-    process.env.AGENT_MEM_OPENROUTER_BASE_URL = GATEWAY;
-    process.env.AGENT_MEM_OPENROUTER_API_KEY = CM_A;
-    process.env.AGENT_MEM_OPENROUTER_API_KEYS = CM_B;
+    process.env.MEMINDEX_OPENROUTER_BASE_URL = GATEWAY;
+    process.env.MEMINDEX_OPENROUTER_API_KEY = CM_A;
+    process.env.MEMINDEX_OPENROUTER_API_KEYS = CM_B;
     expect(resolveOpenRouterConfig().apiKeys).toEqual([CM_A]);
 
-    process.env.AGENT_MEM_OPENROUTER_BASE_URL = '';
-    process.env.AGENT_MEM_OPENROUTER_API_KEY = 'sk-or-v1-personal';
-    process.env.AGENT_MEM_OPENROUTER_API_KEYS = `${CM_A},sk-or-v1-second`;
+    process.env.MEMINDEX_OPENROUTER_BASE_URL = '';
+    process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-v1-personal';
+    process.env.MEMINDEX_OPENROUTER_API_KEYS = `${CM_A},sk-or-v1-second`;
     expect(resolveOpenRouterConfig().apiKeys).toEqual(['sk-or-v1-personal', 'sk-or-v1-second']);
   });
 });

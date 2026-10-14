@@ -12,7 +12,7 @@ if (process.env.CI && !chrome) throw new Error('CI requires Chrome for session-l
 
 for (const [scenario, slow] of [['first-page', false], ['older-page', false], ['project-switch', false], ['project-switch', true]] as const) {
   (chrome ? it : it.skip)(`session catalog recovers ${scenario}${slow ? " after slow responses" : ""} failures by explicit retry`, async () => {
-    const owned = mkdtempSync(join(tmpdir(), 'agent-mem-session-retry-'));
+    const owned = mkdtempSync(join(tmpdir(), 'memindex-session-retry-'));
     let child: ReturnType<typeof Bun.spawn> | undefined;
     let server: ReturnType<typeof Bun.serve> | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;

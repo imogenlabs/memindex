@@ -438,9 +438,9 @@ describe('queryObservationsNewest house feed', () => {
         files_modified: [],
       }, 1, 0, 1_700_000_000_000);
 
-      const house = store.createSDKSession('house-content', 'agent-mem', 'house', undefined, 'claude');
+      const house = store.createSDKSession('house-content', 'memindex', 'house', undefined, 'claude');
       store.ensureMemorySessionIdRegistered(house, 'house-mem');
-      store.storeObservation('house-mem', 'agent-mem', {
+      store.storeObservation('house-mem', 'memindex', {
         type: 'discovery',
         title: 'HOUSE_NEWEST',
         subtitle: null,

@@ -11,8 +11,8 @@ describe('assertServerRuntimeForCli — wrong-runtime guard (#2572)', () => {
   it('passes for canonical server runtime with a database URL', () => {
     expect(() =>
       assertServerRuntimeForCli('keys', {
-        AGENT_MEM_RUNTIME: 'server',
-        AGENT_MEM_SERVER_DATABASE_URL: 'postgres://localhost/db',
+        MEMINDEX_RUNTIME: 'server',
+        MEMINDEX_SERVER_DATABASE_URL: 'postgres://localhost/db',
       }),
     ).not.toThrow();
   });
@@ -20,8 +20,8 @@ describe('assertServerRuntimeForCli — wrong-runtime guard (#2572)', () => {
   it('passes for legacy server-beta runtime literal (Phase 1d back-compat)', () => {
     expect(() =>
       assertServerRuntimeForCli('keys', {
-        AGENT_MEM_RUNTIME: 'server-beta',
-        AGENT_MEM_SERVER_DATABASE_URL: 'postgres://localhost/db',
+        MEMINDEX_RUNTIME: 'server-beta',
+        MEMINDEX_SERVER_DATABASE_URL: 'postgres://localhost/db',
       }),
     ).not.toThrow();
   });
@@ -29,7 +29,7 @@ describe('assertServerRuntimeForCli — wrong-runtime guard (#2572)', () => {
   it('passes when runtime is unset but a database URL is present (bare server image)', () => {
     expect(() =>
       assertServerRuntimeForCli('jobs', {
-        AGENT_MEM_SERVER_DATABASE_URL: 'postgres://localhost/db',
+        MEMINDEX_SERVER_DATABASE_URL: 'postgres://localhost/db',
       }),
     ).not.toThrow();
   });
@@ -37,16 +37,16 @@ describe('assertServerRuntimeForCli — wrong-runtime guard (#2572)', () => {
   it('fails CLEARLY when run in a worker-only runtime context', () => {
     expect(() =>
       assertServerRuntimeForCli('keys', {
-        AGENT_MEM_RUNTIME: 'worker',
-        AGENT_MEM_SERVER_DATABASE_URL: 'postgres://localhost/db',
+        MEMINDEX_RUNTIME: 'worker',
+        MEMINDEX_SERVER_DATABASE_URL: 'postgres://localhost/db',
       }),
-    ).toThrow(/server runtime command.*AGENT_MEM_RUNTIME=worker/s);
+    ).toThrow(/server runtime command.*MEMINDEX_RUNTIME=worker/s);
   });
 
   it('fails CLEARLY (actionable) when no database URL is configured', () => {
     expect(() =>
-      assertServerRuntimeForCli('jobs', { AGENT_MEM_RUNTIME: 'server' }),
-    ).toThrow(/AGENT_MEM_SERVER_DATABASE_URL is required/);
+      assertServerRuntimeForCli('jobs', { MEMINDEX_RUNTIME: 'server' }),
+    ).toThrow(/MEMINDEX_SERVER_DATABASE_URL is required/);
   });
 });
 

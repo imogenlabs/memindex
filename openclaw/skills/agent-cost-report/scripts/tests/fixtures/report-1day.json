@@ -541,7 +541,7 @@
    "observer_tokens": 12000,
    "platform": "claude",
    "productive_cost": 0.09,
-   "project": "agent-mem",
+   "project": "memindex",
    "recommended_action": "",
    "recovery_cost": 0.0,
    "risk_exposure": "none",
@@ -746,7 +746,7 @@
    "-w-p": 2
   },
   "count": 2,
-  "note": "transcripts on this box that matched no sdk_sessions row (work agent-mem never saw); counted in the totals above",
+  "note": "transcripts on this box that matched no sdk_sessions row (work memindex never saw); counted in the totals above",
   "sessions": [
    {
     "calls": 1,
@@ -795,10 +795,10 @@
     "evidence_ids": [
      4
     ],
-    "key": "agent-mem#4125",
+    "key": "memindex#4125",
     "kind": "pr",
     "linked_sessions": [],
-    "project": "agent-mem",
+    "project": "memindex",
     "sessions": [
      "cs1"
     ],

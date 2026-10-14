@@ -37,7 +37,7 @@ test('real MCP failed lookups return a 1 KiB hint with the likely correction and
   args: [join(import.meta.dir, '../../../src/servers/mcp-server.ts')],
   cwd: dir,
   env: { ...process.env as Record<string, string>, HOME: dir, USERPROFILE: dir,
-   AGENT_MEM_DATA_DIR: join(dir, 'data'), AGENT_MEM_RUNTIME: 'server', AGENT_MEM_TELEMETRY_ENABLED: 'false' },
+   MEMINDEX_DATA_DIR: join(dir, 'data'), MEMINDEX_RUNTIME: 'server', MEMINDEX_TELEMETRY_ENABLED: 'false' },
   stderr: 'pipe',
  });
  const textOf = (result: Awaited<ReturnType<typeof client.callTool>>) =>

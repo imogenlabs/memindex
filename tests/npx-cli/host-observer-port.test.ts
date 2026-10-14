@@ -31,7 +31,7 @@ describe('host observer port resolution', () => {
     expect(hostObserverCandidatePorts('38777', {} as NodeJS.ProcessEnv)).toEqual([38778]);
     expect(hostObserverCandidatePorts(38777, {} as NodeJS.ProcessEnv)).toEqual([38778]);
     expect(hostObserverCandidatePorts('38742', {} as NodeJS.ProcessEnv)).toEqual([38777, 38778]);
-    expect(hostObserverCandidatePorts('38777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv)).toEqual([39999]);
+    expect(hostObserverCandidatePorts('38777', { MEMINDEX_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv)).toEqual([39999]);
   });
 
   it('persists a live OpenAI-compatible observer instead of a dead URL', () => {
@@ -52,23 +52,23 @@ describe('host observer port resolution', () => {
     );
   });
 
-  it('fails when AGENT_MEM_HOST_OBSERVER_PORT is occupied by a non-observer', () => {
+  it('fails when MEMINDEX_HOST_OBSERVER_PORT is occupied by a non-observer', () => {
     expect(() =>
-      resolveHostObserverPort('38777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, () => 'occupied'),
-    ).toThrow(/AGENT_MEM_HOST_OBSERVER_PORT=39999 is occupied/);
+      resolveHostObserverPort('38777', { MEMINDEX_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, () => 'occupied'),
+    ).toThrow(/MEMINDEX_HOST_OBSERVER_PORT=39999 is occupied/);
   });
 
-  it('fails when AGENT_MEM_HOST_OBSERVER_PORT has no listener', () => {
+  it('fails when MEMINDEX_HOST_OBSERVER_PORT has no listener', () => {
     expect(() =>
-      resolveHostObserverPort('38777', { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, () => 'free'),
-    ).toThrow(/AGENT_MEM_HOST_OBSERVER_PORT=39999 has nothing listening/);
+      resolveHostObserverPort('38777', { MEMINDEX_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv, () => 'free'),
+    ).toThrow(/MEMINDEX_HOST_OBSERVER_PORT=39999 has nothing listening/);
   });
 
   it('uses an explicit override after confirming an observer is listening', () => {
     expect(
       resolveHostObserverPort(
         '38777',
-        { AGENT_MEM_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv,
+        { MEMINDEX_HOST_OBSERVER_PORT: '39999' } as NodeJS.ProcessEnv,
         () => 'observer',
       ),
     ).toBe('39999');
@@ -77,15 +77,15 @@ describe('host observer port resolution', () => {
   it('builds host settings only after a probe succeeds', () => {
     const updates = buildHostObserverSettings(
       'grok-bot',
-      { AGENT_MEM_WORKER_PORT: '38777' },
+      { MEMINDEX_WORKER_PORT: '38777' },
       {} as NodeJS.ProcessEnv,
       (port) => (port === 38778 ? 'observer' : 'free'),
     );
     expect(updates).toEqual({
-      AGENT_MEM_PROVIDER: 'openrouter',
-      AGENT_MEM_OPENROUTER_BASE_URL: 'http://127.0.0.1:38778/v1',
-      AGENT_MEM_OPENROUTER_MODEL: 'grok-bot',
-      AGENT_MEM_OPENROUTER_API_KEY: 'host-observer-local',
+      MEMINDEX_PROVIDER: 'openrouter',
+      MEMINDEX_OPENROUTER_BASE_URL: 'http://127.0.0.1:38778/v1',
+      MEMINDEX_OPENROUTER_MODEL: 'grok-bot',
+      MEMINDEX_OPENROUTER_API_KEY: 'host-observer-local',
     });
   });
 

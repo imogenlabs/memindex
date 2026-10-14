@@ -41,7 +41,7 @@ describe('resolveContextWindowTokens', () => {
 
     loadFromFileSpy = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      AGENT_MEM_OBSERVER_CONTEXT_WINDOW: contextWindowSetting,
+      MEMINDEX_OBSERVER_CONTEXT_WINDOW: contextWindowSetting,
     }));
   });
 

@@ -5,12 +5,12 @@ description: "Anonymous usage analytics — off unless you turn it on with your 
 
 # Telemetry
 
-Agent Mem can collect anonymous usage analytics (via PostHog) to help prioritize fixes and features.
+MemIndex can collect anonymous usage analytics (via PostHog) to help prioritize fixes and features.
 
-**It is off unless you turn it on.** Agent Mem ships no analytics key and sends nothing to anyone, including the claude-mem project it grew from. To collect your own anonymous usage data, set `AGENT_MEM_TELEMETRY_KEY` (and optionally `AGENT_MEM_TELEMETRY_HOST`) to your own PostHog project and run `agent-mem telemetry enable`. Events are anonymous, identified only by a random install UUID, and every analytics property passes a strict whitelist — see [What is collected](#what-is-collected) and [What is NEVER collected](#what-is-never-collected) below. Turning it back off is one command:
+**It is off unless you turn it on.** MemIndex ships no analytics key and sends nothing to anyone, including the claude-mem project it grew from. To collect your own anonymous usage data, set `MEMINDEX_TELEMETRY_KEY` (and optionally `MEMINDEX_TELEMETRY_HOST`) to your own PostHog project and run `memindex telemetry enable`. Events are anonymous, identified only by a random install UUID, and every analytics property passes a strict whitelist — see [What is collected](#what-is-collected) and [What is NEVER collected](#what-is-never-collected) below. Turning it back off is one command:
 
 ```bash
-npx agent-mem telemetry disable
+npx memindex telemetry disable
 ```
 
 The standard [`DO_NOT_TRACK`](https://consoledonottrack.com) environment variable is also honored and overrides everything. The installer asks once at the end of `npx claude-mem install` so the default is never silent for new installs — your answer (either way) is remembered and never re-asked, and the prompt is skipped entirely when `DO_NOT_TRACK` is set or in CI/non-interactive installs.

@@ -16,7 +16,7 @@ const SOURCE = [
 
 describe('smart search to unfold symbol identity', () => {
   test('unfolds the exact qualified method returned by native smart search', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-qualified-unfold-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-qualified-unfold-'));
     try {
       writeFileSync(join(dir, 'methods.js'), SOURCE);
       const result = await searchCodebase(dir, 'run');
@@ -35,7 +35,7 @@ describe('smart search to unfold symbol identity', () => {
 
   test('accepts the full chain returned by search for nested class methods', async () => {
     const source = 'class Outer {\n  create() {\n    class Inner {\n      run() { return "nested"; }\n    }\n  }\n}';
-    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-nested-unfold-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-nested-unfold-'));
     try {
       writeFileSync(join(dir, 'nested.js'), source);
       const result = await searchCodebase(dir, 'run');
@@ -48,7 +48,7 @@ describe('smart search to unfold symbol identity', () => {
 
 test('round trips nested CSS rules and literal dotted selectors independently', async () => {
   const source = 'anonymous.anonymous.foo { color: red; }\n@media screen {\n  @media print {\n    foo { color: blue; }\n  }\n}';
-  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-css-qualified-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memindex-css-qualified-'));
   try {
     writeFileSync(join(dir, 'owned.css'), source);
     const result = await searchCodebase(dir, 'foo');

@@ -32,13 +32,13 @@ describe('SettingsDefaultsManager', () => {
     // loadFromFile applies env overrides on top of file/defaults, so ANY
     // settings-default key present in process.env makes its result diverge
     // from getAllDefaults(). On a dev machine this is not just the
-    // AGENT_MEM_DATA_DIR pinned by the preload tripwire (tests/preload.ts) —
-    // a running agent-mem install also exports e.g. AGENT_MEM_API_TIMEOUT_MS,
+    // MEMINDEX_DATA_DIR pinned by the preload tripwire (tests/preload.ts) —
+    // a running memindex install also exports e.g. MEMINDEX_API_TIMEOUT_MS,
     // which silently broke these tests on contributor boxes while passing in a
     // clean CI env. These tests cover file > defaults behavior on an EXPLICIT
     // settingsPath (no real data-dir I/O), so strip EVERY default key from the
     // env for their duration and restore after — robust to whichever
-    // AGENT_MEM_* vars the host happens to export.
+    // MEMINDEX_* vars the host happens to export.
     savedDefaultKeyEnv = {};
     for (const key of Object.keys(SettingsDefaultsManager.getAllDefaults())) {
       savedDefaultKeyEnv[key] = process.env[key];
@@ -87,7 +87,7 @@ describe('SettingsDefaultsManager', () => {
 
         const content = readFileSync(settingsPath, 'utf-8');
         expect(content).toContain('\n');
-        expect(content).toContain('  "AGENT_MEM_MODEL"');
+        expect(content).toContain('  "MEMINDEX_MODEL"');
       });
 
       it('should write all default keys to the file', () => {
@@ -128,35 +128,35 @@ describe('SettingsDefaultsManager', () => {
     describe('file exists with valid content', () => {
       it('should return parsed content when file has valid JSON', () => {
         const customSettings = {
-          AGENT_MEM_MODEL: 'custom-model',
-          AGENT_MEM_WORKER_PORT: '12345',
+          MEMINDEX_MODEL: 'custom-model',
+          MEMINDEX_WORKER_PORT: '12345',
         };
         writeFileSync(settingsPath, JSON.stringify(customSettings));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_MODEL).toBe('custom-model');
-        expect(result.AGENT_MEM_WORKER_PORT).toBe('12345');
+        expect(result.MEMINDEX_MODEL).toBe('custom-model');
+        expect(result.MEMINDEX_WORKER_PORT).toBe('12345');
       });
 
       it('should merge file settings with defaults for missing keys', () => {
         const partialSettings = {
-          AGENT_MEM_MODEL: 'partial-model',
+          MEMINDEX_MODEL: 'partial-model',
         };
         writeFileSync(settingsPath, JSON.stringify(partialSettings));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
         const defaults = SettingsDefaultsManager.getAllDefaults();
 
-        expect(result.AGENT_MEM_MODEL).toBe('partial-model');
-        expect(result.AGENT_MEM_WORKER_PORT).toBe(defaults.AGENT_MEM_WORKER_PORT);
-        expect(result.AGENT_MEM_WORKER_HOST).toBe(defaults.AGENT_MEM_WORKER_HOST);
-        expect(result.AGENT_MEM_LOG_LEVEL).toBe(defaults.AGENT_MEM_LOG_LEVEL);
+        expect(result.MEMINDEX_MODEL).toBe('partial-model');
+        expect(result.MEMINDEX_WORKER_PORT).toBe(defaults.MEMINDEX_WORKER_PORT);
+        expect(result.MEMINDEX_WORKER_HOST).toBe(defaults.MEMINDEX_WORKER_HOST);
+        expect(result.MEMINDEX_LOG_LEVEL).toBe(defaults.MEMINDEX_LOG_LEVEL);
       });
 
       it('should not modify existing file when loading', () => {
         const customSettings = {
-          AGENT_MEM_MODEL: 'do-not-change',
+          MEMINDEX_MODEL: 'do-not-change',
           CUSTOM_KEY: 'should-persist', // Extra key not in defaults
         };
         writeFileSync(settingsPath, JSON.stringify(customSettings, null, 2));
@@ -170,14 +170,14 @@ describe('SettingsDefaultsManager', () => {
 
       it('should handle all settings keys correctly', () => {
         const fullSettings = SettingsDefaultsManager.getAllDefaults();
-        fullSettings.AGENT_MEM_MODEL = 'all-keys-model';
-        fullSettings.AGENT_MEM_PROVIDER = 'gemini';
+        fullSettings.MEMINDEX_MODEL = 'all-keys-model';
+        fullSettings.MEMINDEX_PROVIDER = 'gemini';
         writeFileSync(settingsPath, JSON.stringify(fullSettings));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_MODEL).toBe('all-keys-model');
-        expect(result.AGENT_MEM_PROVIDER).toBe('gemini');
+        expect(result.MEMINDEX_MODEL).toBe('all-keys-model');
+        expect(result.MEMINDEX_PROVIDER).toBe('gemini');
       });
 
       // Every key is declared `string` and the gates compare against a string
@@ -185,23 +185,23 @@ describe('SettingsDefaultsManager', () => {
       // arrive as that same text (#4630).
       describe('JSON primitives in settings.json', () => {
         it('should read an unquoted boolean false as "false"', () => {
-          writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CHROMA_ENABLED: false }));
+          writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CHROMA_ENABLED: false }));
 
           const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-          expect(result.AGENT_MEM_CHROMA_ENABLED).toBe('false');
+          expect(result.MEMINDEX_CHROMA_ENABLED).toBe('false');
         });
 
         it('should read an unquoted boolean true as "true"', () => {
-          writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_TELEGRAM_ENABLED: true }));
+          writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_TELEGRAM_ENABLED: true }));
 
           const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-          expect(result.AGENT_MEM_TELEGRAM_ENABLED).toBe('true');
+          expect(result.MEMINDEX_TELEGRAM_ENABLED).toBe('true');
         });
 
         it('should leave the file untouched so the user keeps their own spelling', () => {
-          writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CHROMA_ENABLED: false }, null, 2));
+          writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CHROMA_ENABLED: false }, null, 2));
           const originalContent = readFileSync(settingsPath, 'utf-8');
 
           SettingsDefaultsManager.loadFromFile(settingsPath);
@@ -210,27 +210,27 @@ describe('SettingsDefaultsManager', () => {
         });
 
         it('should leave a JSON number alone, as the deadline migrations expect', () => {
-          writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_LLM_TIMEOUT_MS: 90000 }));
+          writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_LLM_TIMEOUT_MS: 90000 }));
 
           const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-          expect(result.AGENT_MEM_LLM_TIMEOUT_MS).toEqual(90000);
+          expect(result.MEMINDEX_LLM_TIMEOUT_MS).toEqual(90000);
         });
 
         it('should pass string values through unchanged', () => {
-          writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CHROMA_ENABLED: 'false' }));
+          writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CHROMA_ENABLED: 'false' }));
 
           const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-          expect(result.AGENT_MEM_CHROMA_ENABLED).toBe('false');
+          expect(result.MEMINDEX_CHROMA_ENABLED).toBe('false');
         });
 
         it('should coerce a boolean nested under the legacy env wrapper', () => {
-          writeFileSync(settingsPath, JSON.stringify({ env: { AGENT_MEM_CHROMA_ENABLED: false } }));
+          writeFileSync(settingsPath, JSON.stringify({ env: { MEMINDEX_CHROMA_ENABLED: false } }));
 
           const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-          expect(result.AGENT_MEM_CHROMA_ENABLED).toBe('false');
+          expect(result.MEMINDEX_CHROMA_ENABLED).toBe('false');
         });
       });
     });
@@ -289,22 +289,22 @@ describe('SettingsDefaultsManager', () => {
       it('should migrate old nested { env: {...} } schema to flat schema', () => {
         const nestedSettings = {
           env: {
-            AGENT_MEM_MODEL: 'nested-model',
-            AGENT_MEM_WORKER_PORT: '54321',
+            MEMINDEX_MODEL: 'nested-model',
+            MEMINDEX_WORKER_PORT: '54321',
           },
         };
         writeFileSync(settingsPath, JSON.stringify(nestedSettings));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_MODEL).toBe('nested-model');
-      expect(result.AGENT_MEM_WORKER_PORT).toBe('54321');
+        expect(result.MEMINDEX_MODEL).toBe('nested-model');
+      expect(result.MEMINDEX_WORKER_PORT).toBe('54321');
     });
 
       it('should auto-migrate file from nested to flat schema', () => {
         const nestedSettings = {
           env: {
-            AGENT_MEM_MODEL: 'migrated-model',
+            MEMINDEX_MODEL: 'migrated-model',
           },
         };
         writeFileSync(settingsPath, JSON.stringify(nestedSettings));
@@ -314,7 +314,7 @@ describe('SettingsDefaultsManager', () => {
         const content = readFileSync(settingsPath, 'utf-8');
         const parsed = JSON.parse(content);
         expect(parsed.env).toBeUndefined();
-        expect(parsed.AGENT_MEM_MODEL).toBe('migrated-model');
+        expect(parsed.MEMINDEX_MODEL).toBe('migrated-model');
       });
 
       it('retains the env wrapper when it has root peers, and reads settings from it', () => {
@@ -322,68 +322,68 @@ describe('SettingsDefaultsManager', () => {
           theme: 'dark',
           permissions: { defaultMode: 'auto' },
           env: {
-            AGENT_MEM_MODEL: 'wrapped-model',
+            MEMINDEX_MODEL: 'wrapped-model',
           },
         };
         writeFileSync(settingsPath, JSON.stringify(wrapped));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_MODEL).toBe('wrapped-model');
+        expect(result.MEMINDEX_MODEL).toBe('wrapped-model');
         expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))).toEqual(wrapped);
       });
 
-      // The old viewer wrote agent-mem's keys at the ROOT of a wrapped document,
+      // The old viewer wrote memindex's keys at the ROOT of a wrapped document,
       // secrets as `****` masks. Reading those copies turned sync off (empty
       // CLOUD_SYNC_*) and handed providers a masked key.
       it('reads the real env values when an old viewer left masked root copies beside a wrapped document', () => {
         const wrapped = {
           theme: 'dark',
-          AGENT_MEM_OPENROUTER_API_KEY: '****',
-          AGENT_MEM_CLOUD_SYNC_TOKEN: '',
-          AGENT_MEM_CLOUD_SYNC_USER_ID: '',
-          AGENT_MEM_CLOUD_SYNC_HUB_URL: '',
+          MEMINDEX_OPENROUTER_API_KEY: '****',
+          MEMINDEX_CLOUD_SYNC_TOKEN: '',
+          MEMINDEX_CLOUD_SYNC_USER_ID: '',
+          MEMINDEX_CLOUD_SYNC_HUB_URL: '',
           env: {
-            AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-v1-real',
-            AGENT_MEM_CLOUD_SYNC_TOKEN: 'sync-token',
-            AGENT_MEM_CLOUD_SYNC_USER_ID: 'user-1',
-            AGENT_MEM_CLOUD_SYNC_HUB_URL: 'https://sync.example',
+            MEMINDEX_OPENROUTER_API_KEY: 'sk-or-v1-real',
+            MEMINDEX_CLOUD_SYNC_TOKEN: 'sync-token',
+            MEMINDEX_CLOUD_SYNC_USER_ID: 'user-1',
+            MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://sync.example',
           },
         };
         writeFileSync(settingsPath, JSON.stringify(wrapped));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
 
-        expect(result.AGENT_MEM_OPENROUTER_API_KEY).toBe('sk-or-v1-real');
-        expect(result.AGENT_MEM_CLOUD_SYNC_TOKEN).toBe('sync-token');
-        expect(result.AGENT_MEM_CLOUD_SYNC_USER_ID).toBe('user-1');
-        expect(result.AGENT_MEM_CLOUD_SYNC_HUB_URL).toBe('https://sync.example');
+        expect(result.MEMINDEX_OPENROUTER_API_KEY).toBe('sk-or-v1-real');
+        expect(result.MEMINDEX_CLOUD_SYNC_TOKEN).toBe('sync-token');
+        expect(result.MEMINDEX_CLOUD_SYNC_USER_ID).toBe('user-1');
+        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.example');
       });
 
       it('flattens an old viewer\'s wrapped document with no real peers, keeping the env values and dropping the stale copies', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_OPENROUTER_API_KEY: '****',
-          env: { AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-v1-real', AGENT_MEM_MODEL: 'env-model' },
+          MEMINDEX_OPENROUTER_API_KEY: '****',
+          env: { MEMINDEX_OPENROUTER_API_KEY: 'sk-or-v1-real', MEMINDEX_MODEL: 'env-model' },
         }));
 
-        expect(SettingsDefaultsManager.loadFromFile(settingsPath, false).AGENT_MEM_OPENROUTER_API_KEY).toBe('sk-or-v1-real');
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath, false).MEMINDEX_OPENROUTER_API_KEY).toBe('sk-or-v1-real');
         expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))).toEqual({
-          AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-v1-real',
-          AGENT_MEM_MODEL: 'env-model',
+          MEMINDEX_OPENROUTER_API_KEY: 'sk-or-v1-real',
+          MEMINDEX_MODEL: 'env-model',
         });
       });
 
-      it('reads root agent-mem keys when the env block beside them only holds Claude Code settings', () => {
+      it('reads root memindex keys when the env block beside them only holds Claude Code settings', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_MODEL: 'root-model',
+          MEMINDEX_MODEL: 'root-model',
           env: { CLAUDE_CODE_PATH: '~/bin/claude' },
         }));
 
-        expect(SettingsDefaultsManager.loadFromFile(settingsPath).AGENT_MEM_MODEL).toBe('root-model');
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath).MEMINDEX_MODEL).toBe('root-model');
       });
 
       it('should not overwrite the settings file when env is an array containing ["sentinel"]', () => {
-        const original = JSON.stringify({ env: ['sentinel'], AGENT_MEM_MODEL: 'keep-me' });
+        const original = JSON.stringify({ env: ['sentinel'], MEMINDEX_MODEL: 'keep-me' });
         writeFileSync(settingsPath, original);
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
@@ -392,8 +392,8 @@ describe('SettingsDefaultsManager', () => {
         const parsed = JSON.parse(after);
         expect(Array.isArray(parsed)).toBe(false);
         expect(parsed.env).toEqual(['sentinel']);
-        expect(parsed.AGENT_MEM_MODEL).toBe('keep-me');
-        expect(result.AGENT_MEM_MODEL).toBe('keep-me');
+        expect(parsed.MEMINDEX_MODEL).toBe('keep-me');
+        expect(result.MEMINDEX_MODEL).toBe('keep-me');
       });
 
       it('should preserve an object-valued env setting across repeated loads', () => {
@@ -401,7 +401,7 @@ describe('SettingsDefaultsManager', () => {
         writeFileSync(settingsPath, JSON.stringify({
           env: {
             env: nestedValue,
-            AGENT_MEM_MODEL: 'nested-model',
+            MEMINDEX_MODEL: 'nested-model',
           },
         }));
 
@@ -417,18 +417,18 @@ describe('SettingsDefaultsManager', () => {
           theme: 'dark',
           permissions: { defaultMode: 'auto' },
           env: {
-            AGENT_MEM_MODEL: 'nested-model',
+            MEMINDEX_MODEL: 'nested-model',
           },
         };
         writeFileSync(settingsPath, JSON.stringify(nestedSettings));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_MODEL).toBe('nested-model');
+        expect(result.MEMINDEX_MODEL).toBe('nested-model');
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
         expect(parsed.theme).toBe('dark');
         expect(parsed.permissions).toEqual({ defaultMode: 'auto' });
-        expect(parsed.env.AGENT_MEM_MODEL).toBe('nested-model');
+        expect(parsed.env.MEMINDEX_MODEL).toBe('nested-model');
       });
     });
 
@@ -438,117 +438,117 @@ describe('SettingsDefaultsManager', () => {
     describe('Telegram trigger types migration', () => {
       it('should migrate the exact legacy default to the current default', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_TELEGRAM_TRIGGER_TYPES: 'security_alert',
+          MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert',
         }));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_TELEGRAM_TRIGGER_TYPES).toBe(
-          SettingsDefaultsManager.getAllDefaults().AGENT_MEM_TELEGRAM_TRIGGER_TYPES
+        expect(result.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe(
+          SettingsDefaultsManager.getAllDefaults().MEMINDEX_TELEGRAM_TRIGGER_TYPES
         );
-        expect(result.AGENT_MEM_TELEGRAM_TRIGGER_TYPES.split(',')).toContain('sensitive');
+        expect(result.MEMINDEX_TELEGRAM_TRIGGER_TYPES.split(',')).toContain('sensitive');
       });
 
       it('should persist the migrated trigger types back to the file', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_TELEGRAM_TRIGGER_TYPES: 'security_alert',
-          AGENT_MEM_TELEGRAM_CHAT_ID: '12345',
+          MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert',
+          MEMINDEX_TELEGRAM_CHAT_ID: '12345',
         }));
 
         SettingsDefaultsManager.loadFromFile(settingsPath);
 
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.AGENT_MEM_TELEGRAM_TRIGGER_TYPES.split(',')).toContain('sensitive');
+        expect(parsed.MEMINDEX_TELEGRAM_TRIGGER_TYPES.split(',')).toContain('sensitive');
         // Unrelated persisted keys survive the rewrite.
-        expect(parsed.AGENT_MEM_TELEGRAM_CHAT_ID).toBe('12345');
+        expect(parsed.MEMINDEX_TELEGRAM_CHAT_ID).toBe('12345');
       });
 
       it('should preserve a customized trigger list', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_TELEGRAM_TRIGGER_TYPES: 'bugfix,decision',
+          MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'bugfix,decision',
         }));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_TELEGRAM_TRIGGER_TYPES).toBe('bugfix,decision');
+        expect(result.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe('bugfix,decision');
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.AGENT_MEM_TELEGRAM_TRIGGER_TYPES).toBe('bugfix,decision');
+        expect(parsed.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe('bugfix,decision');
       });
 
       it('should preserve a customized list that merely contains the legacy value', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_TELEGRAM_TRIGGER_TYPES: 'security_alert,security_note',
+          MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert,security_note',
         }));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_TELEGRAM_TRIGGER_TYPES).toBe('security_alert,security_note');
+        expect(result.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe('security_alert,security_note');
       });
 
       it('should leave an empty opt-out list alone', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_TELEGRAM_TRIGGER_TYPES: '',
+          MEMINDEX_TELEGRAM_TRIGGER_TYPES: '',
         }));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_TELEGRAM_TRIGGER_TYPES).toBe('');
+        expect(result.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe('');
       });
 
       it('should be idempotent across repeated loads', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_TELEGRAM_TRIGGER_TYPES: 'security_alert',
+          MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert',
         }));
 
         const first = SettingsDefaultsManager.loadFromFile(settingsPath);
         const second = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(second.AGENT_MEM_TELEGRAM_TRIGGER_TYPES).toBe(first.AGENT_MEM_TELEGRAM_TRIGGER_TYPES);
+        expect(second.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe(first.MEMINDEX_TELEGRAM_TRIGGER_TYPES);
       });
     });
 
     describe('legacy cloud sync hub URL migration', () => {
       it('rewrites the pinned workers.dev host to sync.cmem.ai and persists', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_CLOUD_SYNC_HUB_URL: 'https://sync-hub.black-pond-afbb.workers.dev',
-          AGENT_MEM_CLOUD_SYNC_TOKEN: 'tok',
+          MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://sync-hub.black-pond-afbb.workers.dev',
+          MEMINDEX_CLOUD_SYNC_TOKEN: 'tok',
         }));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
+        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.AGENT_MEM_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
-        expect(parsed.AGENT_MEM_CLOUD_SYNC_TOKEN).toBe('tok');
+        expect(parsed.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
+        expect(parsed.MEMINDEX_CLOUD_SYNC_TOKEN).toBe('tok');
       });
 
       it('rewrites even when the stored URL has a trailing slash or http scheme', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_CLOUD_SYNC_HUB_URL: 'http://sync-hub.black-pond-afbb.workers.dev/',
+          MEMINDEX_CLOUD_SYNC_HUB_URL: 'http://sync-hub.black-pond-afbb.workers.dev/',
         }));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-        expect(result.AGENT_MEM_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
+        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
       });
 
       it('rewrites the direct production Supabase function URL to sync.cmem.ai', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_CLOUD_SYNC_HUB_URL: 'https://ziczmqtpmaxbornfghye.supabase.co/functions/v1/cmem-sync',
+          MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://ziczmqtpmaxbornfghye.supabase.co/functions/v1/cmem-sync',
         }));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-        expect(result.AGENT_MEM_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
+        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
       });
 
       it('leaves a different hub host untouched', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_CLOUD_SYNC_HUB_URL: 'https://sync.example.test',
+          MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://sync.example.test',
         }));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-        expect(result.AGENT_MEM_CLOUD_SYNC_HUB_URL).toBe('https://sync.example.test');
+        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.example.test');
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.AGENT_MEM_CLOUD_SYNC_HUB_URL).toBe('https://sync.example.test');
+        expect(parsed.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.example.test');
       });
     });
 
@@ -557,7 +557,7 @@ describe('SettingsDefaultsManager', () => {
     // remembered (#3659). Only the openrouter.ai tuple is rewritten.
     describe('retired OpenRouter default model migration', () => {
       const RETIRED = 'xiaomi/mimo-v2-flash:free';
-      const CURRENT = SettingsDefaultsManager.getAllDefaults().AGENT_MEM_OPENROUTER_MODEL;
+      const CURRENT = SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL;
       const CMEM_GATEWAY = 'https://cmem.ai/api/inference/v1';
 
       function migrationWarnings(warnings: string[]): string[] {
@@ -572,12 +572,12 @@ describe('SettingsDefaultsManager', () => {
       // The retired id shipped in all three copies at once; a default changed in
       // one place only would leave the viewer or openclaw installs on a dead id.
       it('keeps the viewer and openclaw installer copies of the default in sync', () => {
-        expect(VIEWER_DEFAULT_SETTINGS.AGENT_MEM_OPENROUTER_MODEL).toBe(CURRENT);
+        expect(VIEWER_DEFAULT_SETTINGS.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
 
         const installer = readFileSync(new URL('../../openclaw/install.sh', import.meta.url), 'utf-8');
         const installerModels = [
           // settings defaults and the openrouter provider override (the installer still installs upstream's CLAUDE_MEM_* plugin)
-          ...installer.matchAll(/(?:AGENT|CLAUDE)_MEM_OPENROUTER_MODEL(?::| =) '([^']+)'/g),
+          ...installer.matchAll(/(?:MEMINDEX|AGENT_MEM|CLAUDE_MEM)_OPENROUTER_MODEL(?::| =) '([^']+)'/g),
           // completion summary
           ...installer.matchAll(/provider_display="OpenRouter \(([^)]+)\)"/g),
         ].map((match) => match[1]);
@@ -585,32 +585,32 @@ describe('SettingsDefaultsManager', () => {
       });
 
       it.each([
-        ['blank', { AGENT_MEM_OPENROUTER_BASE_URL: '' }],
+        ['blank', { MEMINDEX_OPENROUTER_BASE_URL: '' }],
         ['missing', {}],
-        ['openrouter.ai', { AGENT_MEM_OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1' }],
+        ['openrouter.ai', { MEMINDEX_OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1' }],
       ])('moves the retired default to the current one once when the base URL is %s', (_label, baseUrl) => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_PROVIDER: 'openrouter',
-          AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-personal',
-          AGENT_MEM_OPENROUTER_MODEL: RETIRED,
+          MEMINDEX_PROVIDER: 'openrouter',
+          MEMINDEX_OPENROUTER_API_KEY: 'sk-or-personal',
+          MEMINDEX_OPENROUTER_MODEL: RETIRED,
           ...baseUrl,
         }));
 
         const first = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
 
-        expect(first.value.AGENT_MEM_OPENROUTER_MODEL).toBe(CURRENT);
+        expect(first.value.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.AGENT_MEM_OPENROUTER_MODEL).toBe(CURRENT);
+        expect(parsed.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
         // The rest of the tuple survives the rewrite.
-        expect(parsed.AGENT_MEM_OPENROUTER_API_KEY).toBe('sk-or-personal');
-        expect(parsed.AGENT_MEM_PROVIDER).toBe('openrouter');
+        expect(parsed.MEMINDEX_OPENROUTER_API_KEY).toBe('sk-or-personal');
+        expect(parsed.MEMINDEX_PROVIDER).toBe('openrouter');
         const [logLine, ...extra] = migrationWarnings(first.warnings);
         expect(extra).toEqual([]);
         expect(logLine).toContain(`${RETIRED} to ${CURRENT}`);
         expect(logLine).toContain(settingsPath);
 
         const second = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
-        expect(second.value.AGENT_MEM_OPENROUTER_MODEL).toBe(CURRENT);
+        expect(second.value.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
         expect(migrationWarnings(second.warnings)).toEqual([]);
       });
 
@@ -619,37 +619,37 @@ describe('SettingsDefaultsManager', () => {
         // gateway URL: the base-URL gate alone must keep both unwritten.
         for (const model of ['cmem-observer', RETIRED]) {
           const raw = JSON.stringify({
-            AGENT_MEM_PROVIDER: 'openrouter',
-            AGENT_MEM_OPENROUTER_API_KEY: 'cm_pro_test_key_value',
-            AGENT_MEM_OPENROUTER_BASE_URL: CMEM_GATEWAY,
-            AGENT_MEM_OPENROUTER_MODEL: model,
+            MEMINDEX_PROVIDER: 'openrouter',
+            MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_test_key_value',
+            MEMINDEX_OPENROUTER_BASE_URL: CMEM_GATEWAY,
+            MEMINDEX_OPENROUTER_MODEL: model,
           });
           writeFileSync(settingsPath, raw);
 
           const { value, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath, false));
 
-          expect(value.AGENT_MEM_OPENROUTER_MODEL).toBe(model);
+          expect(value.MEMINDEX_OPENROUTER_MODEL).toBe(model);
           expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
           expect(migrationWarnings(warnings)).toEqual([]);
         }
       });
 
-      it('never rewrites the staged AGENT_MEM_PRO_MEMORY_MODEL', () => {
+      it('never rewrites the staged MEMINDEX_PRO_MEMORY_MODEL', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_OPENROUTER_MODEL: RETIRED,
-          AGENT_MEM_OPENROUTER_BASE_URL: '',
-          AGENT_MEM_PRO_MEMORY_KEY: 'cm_pro_staged_key_value',
-          AGENT_MEM_PRO_MEMORY_BASE_URL: CMEM_GATEWAY,
-          AGENT_MEM_PRO_MEMORY_MODEL: RETIRED,
+          MEMINDEX_OPENROUTER_MODEL: RETIRED,
+          MEMINDEX_OPENROUTER_BASE_URL: '',
+          MEMINDEX_PRO_MEMORY_KEY: 'cm_pro_staged_key_value',
+          MEMINDEX_PRO_MEMORY_BASE_URL: CMEM_GATEWAY,
+          MEMINDEX_PRO_MEMORY_MODEL: RETIRED,
         }));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
 
-        expect(result.AGENT_MEM_OPENROUTER_MODEL).toBe(CURRENT);
-        expect(result.AGENT_MEM_PRO_MEMORY_MODEL).toBe(RETIRED);
+        expect(result.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
+        expect(result.MEMINDEX_PRO_MEMORY_MODEL).toBe(RETIRED);
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.AGENT_MEM_PRO_MEMORY_MODEL).toBe(RETIRED);
-        expect(parsed.AGENT_MEM_PRO_MEMORY_BASE_URL).toBe(CMEM_GATEWAY);
+        expect(parsed.MEMINDEX_PRO_MEMORY_MODEL).toBe(RETIRED);
+        expect(parsed.MEMINDEX_PRO_MEMORY_BASE_URL).toBe(CMEM_GATEWAY);
       });
 
       it.each([
@@ -659,14 +659,14 @@ describe('SettingsDefaultsManager', () => {
         'https://gateway.example.com/proxy/openrouter.ai/v1',
       ])('leaves the model alone on the custom endpoint %s', (baseUrl) => {
         const raw = JSON.stringify({
-          AGENT_MEM_OPENROUTER_BASE_URL: baseUrl,
-          AGENT_MEM_OPENROUTER_MODEL: RETIRED,
+          MEMINDEX_OPENROUTER_BASE_URL: baseUrl,
+          MEMINDEX_OPENROUTER_MODEL: RETIRED,
         });
         writeFileSync(settingsPath, raw);
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
 
-        expect(result.AGENT_MEM_OPENROUTER_MODEL).toBe(RETIRED);
+        expect(result.MEMINDEX_OPENROUTER_MODEL).toBe(RETIRED);
         expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
       });
 
@@ -676,28 +676,28 @@ describe('SettingsDefaultsManager', () => {
         ['a comma list led by the retired id', `${RETIRED},vendor/backup-model:free`],
       ])('leaves %s chosen by the user untouched', (_label, model) => {
         const raw = JSON.stringify({
-          AGENT_MEM_OPENROUTER_BASE_URL: '',
-          AGENT_MEM_OPENROUTER_MODEL: model,
+          MEMINDEX_OPENROUTER_BASE_URL: '',
+          MEMINDEX_OPENROUTER_MODEL: model,
         });
         writeFileSync(settingsPath, raw);
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
 
-        expect(result.AGENT_MEM_OPENROUTER_MODEL).toEqual(model as string);
+        expect(result.MEMINDEX_OPENROUTER_MODEL).toEqual(model as string);
         expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
       });
 
       it('keeps the peer root keys of a nested settings file', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          env: { AGENT_MEM_OPENROUTER_MODEL: RETIRED },
+          env: { MEMINDEX_OPENROUTER_MODEL: RETIRED },
           hooks: { SessionStart: [] },
         }));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
 
-        expect(result.AGENT_MEM_OPENROUTER_MODEL).toBe(CURRENT);
+        expect(result.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.env.AGENT_MEM_OPENROUTER_MODEL).toBe(CURRENT);
+        expect(parsed.env.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
         expect(parsed.hooks).toEqual({ SessionStart: [] });
       });
     });
@@ -710,8 +710,8 @@ describe('SettingsDefaultsManager', () => {
     // normal tail runs past 30s, and an abandoned request can still be billed
     // upstream.
     describe.each([
-      ['AGENT_MEM_LLM_TIMEOUT_MS'],
-      ['AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS'],
+      ['MEMINDEX_LLM_TIMEOUT_MS'],
+      ['MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS'],
     ] as const)('raised deadline default migration: %s', (KEY) => {
       const LEGACY = '30000';
       const CURRENT = SettingsDefaultsManager.getAllDefaults()[KEY];
@@ -726,7 +726,7 @@ describe('SettingsDefaultsManager', () => {
 
       it('moves the seeded 30000 to the current default once, with one log line', () => {
         writeFileSync(settingsPath, JSON.stringify({
-          AGENT_MEM_PROVIDER: 'openrouter',
+          MEMINDEX_PROVIDER: 'openrouter',
           [KEY]: LEGACY,
         }));
 
@@ -736,7 +736,7 @@ describe('SettingsDefaultsManager', () => {
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
         expect(parsed[KEY]).toBe(CURRENT);
         // The rest of the file survives the rewrite.
-        expect(parsed.AGENT_MEM_PROVIDER).toBe('openrouter');
+        expect(parsed.MEMINDEX_PROVIDER).toBe('openrouter');
         const [logLine, ...extra] = migrationWarnings(first.warnings);
         expect(extra).toEqual([]);
         expect(logLine).toContain(`30000ms default to ${CURRENT}ms`);
@@ -843,22 +843,22 @@ describe('SettingsDefaultsManager', () => {
     // each with its own log line, and leaves the rest of the file alone.
     it('moves both seeded deadlines in one load', () => {
       writeFileSync(settingsPath, JSON.stringify({
-        AGENT_MEM_PROVIDER: 'openrouter',
-        AGENT_MEM_LLM_TIMEOUT_MS: '30000',
-        AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '30000',
+        MEMINDEX_PROVIDER: 'openrouter',
+        MEMINDEX_LLM_TIMEOUT_MS: '30000',
+        MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: '30000',
       }));
 
       const { value, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath, false));
 
-      expect(value.AGENT_MEM_LLM_TIMEOUT_MS).toBe('180000');
-      expect(value.AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS).toBe('180000');
+      expect(value.MEMINDEX_LLM_TIMEOUT_MS).toBe('180000');
+      expect(value.MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS).toBe('180000');
       const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
       expect(parsed).toEqual({
-        AGENT_MEM_PROVIDER: 'openrouter',
-        AGENT_MEM_LLM_TIMEOUT_MS: '180000',
-        AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS: '180000',
+        MEMINDEX_PROVIDER: 'openrouter',
+        MEMINDEX_LLM_TIMEOUT_MS: '180000',
+        MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: '180000',
       });
-      expect(warnings.filter((line) => line.includes('Migrated AGENT_MEM_'))).toHaveLength(2);
+      expect(warnings.filter((line) => line.includes('Migrated MEMINDEX_'))).toHaveLength(2);
     });
 
     // loadFromFile only carries keys declared in DEFAULTS, so before the Pro
@@ -867,14 +867,14 @@ describe('SettingsDefaultsManager', () => {
     // login flow plan, Phase 4).
     describe('CMEM Pro sign-in keys round-trip', () => {
       const proKeys = {
-        AGENT_MEM_PRO_TRIAL_EMAIL: 'dev@example.com',
-        AGENT_MEM_PRO_TRIAL_AT: '2026-08-26T12:00:00.000Z',
-        AGENT_MEM_PRO_TRIAL_STATE: 'active',
-        AGENT_MEM_PRO_TRIAL_ENDS_AT: '2026-09-02T12:00:00.000Z',
-        AGENT_MEM_PRO_PLAN: 'trial',
-        AGENT_MEM_PRO_MEMORY_KEY: 'cm_pro_staged_test_key',
-        AGENT_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
-        AGENT_MEM_PRO_MEMORY_MODEL: 'cmem-observer',
+        MEMINDEX_PRO_TRIAL_EMAIL: 'dev@example.com',
+        MEMINDEX_PRO_TRIAL_AT: '2026-08-26T12:00:00.000Z',
+        MEMINDEX_PRO_TRIAL_STATE: 'active',
+        MEMINDEX_PRO_TRIAL_ENDS_AT: '2026-09-02T12:00:00.000Z',
+        MEMINDEX_PRO_PLAN: 'trial',
+        MEMINDEX_PRO_MEMORY_KEY: 'cm_pro_staged_test_key',
+        MEMINDEX_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
+        MEMINDEX_PRO_MEMORY_MODEL: 'cmem-observer',
       };
 
       it('should surface all Pro account and staged-memory keys from settings.json', () => {
@@ -882,27 +882,27 @@ describe('SettingsDefaultsManager', () => {
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_PRO_TRIAL_EMAIL).toBe('dev@example.com');
-        expect(result.AGENT_MEM_PRO_TRIAL_AT).toBe('2026-08-26T12:00:00.000Z');
-        expect(result.AGENT_MEM_PRO_TRIAL_STATE).toBe('active');
-        expect(result.AGENT_MEM_PRO_TRIAL_ENDS_AT).toBe('2026-09-02T12:00:00.000Z');
-        expect(result.AGENT_MEM_PRO_PLAN).toBe('trial');
-        expect(result.AGENT_MEM_PRO_MEMORY_KEY).toBe('cm_pro_staged_test_key');
-        expect(result.AGENT_MEM_PRO_MEMORY_BASE_URL).toBe('https://cmem.ai/api/inference/v1');
-        expect(result.AGENT_MEM_PRO_MEMORY_MODEL).toBe('cmem-observer');
+        expect(result.MEMINDEX_PRO_TRIAL_EMAIL).toBe('dev@example.com');
+        expect(result.MEMINDEX_PRO_TRIAL_AT).toBe('2026-08-26T12:00:00.000Z');
+        expect(result.MEMINDEX_PRO_TRIAL_STATE).toBe('active');
+        expect(result.MEMINDEX_PRO_TRIAL_ENDS_AT).toBe('2026-09-02T12:00:00.000Z');
+        expect(result.MEMINDEX_PRO_PLAN).toBe('trial');
+        expect(result.MEMINDEX_PRO_MEMORY_KEY).toBe('cm_pro_staged_test_key');
+        expect(result.MEMINDEX_PRO_MEMORY_BASE_URL).toBe('https://cmem.ai/api/inference/v1');
+        expect(result.MEMINDEX_PRO_MEMORY_MODEL).toBe('cmem-observer');
       });
 
       it('should default all Pro account and staged-memory keys to empty strings', () => {
         const defaults = SettingsDefaultsManager.getAllDefaults();
 
-        expect(defaults.AGENT_MEM_PRO_TRIAL_EMAIL).toBe('');
-        expect(defaults.AGENT_MEM_PRO_TRIAL_AT).toBe('');
-        expect(defaults.AGENT_MEM_PRO_TRIAL_STATE).toBe('');
-        expect(defaults.AGENT_MEM_PRO_TRIAL_ENDS_AT).toBe('');
-        expect(defaults.AGENT_MEM_PRO_PLAN).toBe('');
-        expect(defaults.AGENT_MEM_PRO_MEMORY_KEY).toBe('');
-        expect(defaults.AGENT_MEM_PRO_MEMORY_BASE_URL).toBe('');
-        expect(defaults.AGENT_MEM_PRO_MEMORY_MODEL).toBe('');
+        expect(defaults.MEMINDEX_PRO_TRIAL_EMAIL).toBe('');
+        expect(defaults.MEMINDEX_PRO_TRIAL_AT).toBe('');
+        expect(defaults.MEMINDEX_PRO_TRIAL_STATE).toBe('');
+        expect(defaults.MEMINDEX_PRO_TRIAL_ENDS_AT).toBe('');
+        expect(defaults.MEMINDEX_PRO_PLAN).toBe('');
+        expect(defaults.MEMINDEX_PRO_MEMORY_KEY).toBe('');
+        expect(defaults.MEMINDEX_PRO_MEMORY_BASE_URL).toBe('');
+        expect(defaults.MEMINDEX_PRO_MEMORY_MODEL).toBe('');
       });
 
       it('should keep the Pro keys on disk when loading rewrites the file (nested-schema migration)', () => {
@@ -910,11 +910,11 @@ describe('SettingsDefaultsManager', () => {
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_PRO_TRIAL_STATE).toBe('active');
+        expect(result.MEMINDEX_PRO_TRIAL_STATE).toBe('active');
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.AGENT_MEM_PRO_TRIAL_EMAIL).toBe('dev@example.com');
-        expect(parsed.AGENT_MEM_PRO_PLAN).toBe('trial');
-        expect(parsed.AGENT_MEM_PRO_MEMORY_KEY).toBe('cm_pro_staged_test_key');
+        expect(parsed.MEMINDEX_PRO_TRIAL_EMAIL).toBe('dev@example.com');
+        expect(parsed.MEMINDEX_PRO_PLAN).toBe('trial');
+        expect(parsed.MEMINDEX_PRO_MEMORY_KEY).toBe('cm_pro_staged_test_key');
       });
     });
 
@@ -929,7 +929,7 @@ describe('SettingsDefaultsManager', () => {
 
       it('should ignore unknown keys in file', () => {
         const settingsWithUnknown = {
-          AGENT_MEM_MODEL: 'known-model',
+          MEMINDEX_MODEL: 'known-model',
           UNKNOWN_KEY: 'should-be-ignored',
           ANOTHER_UNKNOWN: 12345,
         };
@@ -937,13 +937,13 @@ describe('SettingsDefaultsManager', () => {
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_MODEL).toBe('known-model');
+        expect(result.MEMINDEX_MODEL).toBe('known-model');
         expect((result as Record<string, unknown>).UNKNOWN_KEY).toBeUndefined();
       });
 
       it('should handle file with BOM', () => {
         const bom = '\uFEFF';
-        const settings = { AGENT_MEM_MODEL: 'bom-model' };
+        const settings = { MEMINDEX_MODEL: 'bom-model' };
         writeFileSync(settingsPath, bom + JSON.stringify(settings));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
@@ -954,13 +954,13 @@ describe('SettingsDefaultsManager', () => {
       it('should read BOM-prefixed flat settings through install helpers', () => {
         writeFileSync(settingsPath, '\uFEFF' + JSON.stringify({
           env: {
-            AGENT_MEM_PROVIDER: 'gemini',
+            MEMINDEX_PROVIDER: 'gemini',
           },
         }));
 
         const result = readFlatSettings(settingsPath);
 
-        expect(result?.AGENT_MEM_PROVIDER).toBe('gemini');
+        expect(result?.MEMINDEX_PROVIDER).toBe('gemini');
       });
 
       it('should create defaults without leaving atomic temp files behind', () => {
@@ -995,7 +995,7 @@ describe('SettingsDefaultsManager', () => {
     });
 
     it('should not write to stdout when migrating a nested-schema file', () => {
-      writeFileSync(settingsPath, JSON.stringify({ env: { AGENT_MEM_MODEL: 'nested-model' } }));
+      writeFileSync(settingsPath, JSON.stringify({ env: { MEMINDEX_MODEL: 'nested-model' } }));
       const stdoutCalls: unknown[][] = [];
       const originalLog = console.log;
       console.log = (...args: unknown[]) => { stdoutCalls.push(args); };
@@ -1020,18 +1020,18 @@ describe('SettingsDefaultsManager', () => {
     it('should include all expected keys', () => {
       const defaults = SettingsDefaultsManager.getAllDefaults();
 
-      expect(defaults.AGENT_MEM_MODEL).toBeDefined();
-      expect(defaults.AGENT_MEM_WORKER_PORT).toBeDefined();
-      expect(defaults.AGENT_MEM_WORKER_HOST).toBeDefined();
+      expect(defaults.MEMINDEX_MODEL).toBeDefined();
+      expect(defaults.MEMINDEX_WORKER_PORT).toBeDefined();
+      expect(defaults.MEMINDEX_WORKER_HOST).toBeDefined();
 
-      expect(defaults.AGENT_MEM_PROVIDER).toBeDefined();
-      expect(defaults.AGENT_MEM_GEMINI_API_KEY).toBeDefined();
-      expect(defaults.AGENT_MEM_OPENROUTER_API_KEY).toBeDefined();
+      expect(defaults.MEMINDEX_PROVIDER).toBeDefined();
+      expect(defaults.MEMINDEX_GEMINI_API_KEY).toBeDefined();
+      expect(defaults.MEMINDEX_OPENROUTER_API_KEY).toBeDefined();
 
-      expect(defaults.AGENT_MEM_DATA_DIR).toBeDefined();
-      expect(defaults.AGENT_MEM_LOG_LEVEL).toBeDefined();
-      expect(defaults.AGENT_MEM_GROK_BOT_WEBHOOK_URL).toBeDefined();
-      expect(defaults.AGENT_MEM_GROK_BOT_WEBHOOK_SECRET).toBeDefined();
+      expect(defaults.MEMINDEX_DATA_DIR).toBeDefined();
+      expect(defaults.MEMINDEX_LOG_LEVEL).toBeDefined();
+      expect(defaults.MEMINDEX_GROK_BOT_WEBHOOK_URL).toBeDefined();
+      expect(defaults.MEMINDEX_GROK_BOT_WEBHOOK_SECRET).toBeDefined();
     });
 
     // #2753 — new key: empty by default (fall through to
@@ -1039,30 +1039,30 @@ describe('SettingsDefaultsManager', () => {
     // resolveEffectiveClaudeConfigDir), overridable via file or env like any
     // other setting (the generic per-key loops in loadFromFile/
     // applyEnvOverrides need no key-specific code).
-    it('AGENT_MEM_CLAUDE_CONFIG_DIR defaults to empty string', () => {
-      expect(SettingsDefaultsManager.getAllDefaults().AGENT_MEM_CLAUDE_CONFIG_DIR).toBe('');
+    it('MEMINDEX_CLAUDE_CONFIG_DIR defaults to empty string', () => {
+      expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_CLAUDE_CONFIG_DIR).toBe('');
     });
 
     it('cloud sync content flush knobs default to 40 ops / 90s', () => {
       const defaults = SettingsDefaultsManager.getAllDefaults();
-      expect(defaults.AGENT_MEM_CLOUD_SYNC_CONTENT_BATCH_SIZE).toBe('40');
-      expect(defaults.AGENT_MEM_CLOUD_SYNC_REQUEST_TIMEOUT_MS).toBe('90000');
+      expect(defaults.MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE).toBe('40');
+      expect(defaults.MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS).toBe('90000');
     });
   });
 
   describe('get', () => {
     it('should return default value for key', () => {
-      expect(SettingsDefaultsManager.get('AGENT_MEM_MODEL')).toBe('claude-haiku-4-5-20251001');
+      expect(SettingsDefaultsManager.get('MEMINDEX_MODEL')).toBe('claude-haiku-4-5-20251001');
       const expectedPort = String(38700 + ((process.getuid?.() ?? 77) % 100));
-      expect(SettingsDefaultsManager.get('AGENT_MEM_WORKER_PORT')).toBe(expectedPort);
+      expect(SettingsDefaultsManager.get('MEMINDEX_WORKER_PORT')).toBe(expectedPort);
     });
   });
 
   describe('getInt', () => {
     it('should return integer value for numeric string', () => {
       const expectedPort = 38700 + ((process.getuid?.() ?? 77) % 100);
-      expect(SettingsDefaultsManager.getInt('AGENT_MEM_WORKER_PORT')).toBe(expectedPort);
-      expect(SettingsDefaultsManager.getInt('AGENT_MEM_CONTEXT_OBSERVATIONS')).toBe(50);
+      expect(SettingsDefaultsManager.getInt('MEMINDEX_WORKER_PORT')).toBe(expectedPort);
+      expect(SettingsDefaultsManager.getInt('MEMINDEX_CONTEXT_OBSERVATIONS')).toBe(50);
     });
   });
 
@@ -1070,142 +1070,142 @@ describe('SettingsDefaultsManager', () => {
     const originalEnv: Record<string, string | undefined> = {};
 
     beforeEach(() => {
-      originalEnv.AGENT_MEM_WORKER_PORT = process.env.AGENT_MEM_WORKER_PORT;
-      originalEnv.AGENT_MEM_MODEL = process.env.AGENT_MEM_MODEL;
-      originalEnv.AGENT_MEM_LOG_LEVEL = process.env.AGENT_MEM_LOG_LEVEL;
+      originalEnv.MEMINDEX_WORKER_PORT = process.env.MEMINDEX_WORKER_PORT;
+      originalEnv.MEMINDEX_MODEL = process.env.MEMINDEX_MODEL;
+      originalEnv.MEMINDEX_LOG_LEVEL = process.env.MEMINDEX_LOG_LEVEL;
     });
 
     afterEach(() => {
-      if (originalEnv.AGENT_MEM_WORKER_PORT === undefined) {
-        delete process.env.AGENT_MEM_WORKER_PORT;
+      if (originalEnv.MEMINDEX_WORKER_PORT === undefined) {
+        delete process.env.MEMINDEX_WORKER_PORT;
       } else {
-        process.env.AGENT_MEM_WORKER_PORT = originalEnv.AGENT_MEM_WORKER_PORT;
+        process.env.MEMINDEX_WORKER_PORT = originalEnv.MEMINDEX_WORKER_PORT;
       }
-      if (originalEnv.AGENT_MEM_MODEL === undefined) {
-        delete process.env.AGENT_MEM_MODEL;
+      if (originalEnv.MEMINDEX_MODEL === undefined) {
+        delete process.env.MEMINDEX_MODEL;
       } else {
-        process.env.AGENT_MEM_MODEL = originalEnv.AGENT_MEM_MODEL;
+        process.env.MEMINDEX_MODEL = originalEnv.MEMINDEX_MODEL;
       }
-      if (originalEnv.AGENT_MEM_LOG_LEVEL === undefined) {
-        delete process.env.AGENT_MEM_LOG_LEVEL;
+      if (originalEnv.MEMINDEX_LOG_LEVEL === undefined) {
+        delete process.env.MEMINDEX_LOG_LEVEL;
       } else {
-        process.env.AGENT_MEM_LOG_LEVEL = originalEnv.AGENT_MEM_LOG_LEVEL;
+        process.env.MEMINDEX_LOG_LEVEL = originalEnv.MEMINDEX_LOG_LEVEL;
       }
     });
 
     it('should prioritize env var over file setting', () => {
       const fileSettings = {
-        AGENT_MEM_WORKER_PORT: '12345',
+        MEMINDEX_WORKER_PORT: '12345',
       };
       writeFileSync(settingsPath, JSON.stringify(fileSettings));
-      process.env.AGENT_MEM_WORKER_PORT = '54321';
+      process.env.MEMINDEX_WORKER_PORT = '54321';
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-        expect(result.AGENT_MEM_WORKER_PORT).toBe('54321');
+        expect(result.MEMINDEX_WORKER_PORT).toBe('54321');
       });
 
     it('keeps a wrapped document with a root peer intact, including a nested setting named env', () => {
       const wrapped = {
         theme: 'dark',
-        env: { env: 'keep-me', AGENT_MEM_MODEL: 'nested-model' },
+        env: { env: 'keep-me', MEMINDEX_MODEL: 'nested-model' },
       };
       writeFileSync(settingsPath, JSON.stringify(wrapped));
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-      expect(result.AGENT_MEM_MODEL).toBe('nested-model');
+      expect(result.MEMINDEX_MODEL).toBe('nested-model');
       expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))).toEqual(wrapped);
     });
 
     it('should prioritize env var over default', () => {
-      process.env.AGENT_MEM_WORKER_PORT = '99999';
+      process.env.MEMINDEX_WORKER_PORT = '99999';
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-      expect(result.AGENT_MEM_WORKER_PORT).toBe('99999');
+      expect(result.MEMINDEX_WORKER_PORT).toBe('99999');
     });
 
-    // #2753 — AGENT_MEM_CLAUDE_CONFIG_DIR is overridable via the file and
-    // via AGENT_MEM_CLAUDE_CONFIG_DIR env, same as any other key (no
+    // #2753 — MEMINDEX_CLAUDE_CONFIG_DIR is overridable via the file and
+    // via MEMINDEX_CLAUDE_CONFIG_DIR env, same as any other key (no
     // key-specific code was added — the generic loops already handle it).
-    it('AGENT_MEM_CLAUDE_CONFIG_DIR: file value is honored, and env overrides the file', () => {
-      const originalConfigDirEnv = process.env.AGENT_MEM_CLAUDE_CONFIG_DIR;
+    it('MEMINDEX_CLAUDE_CONFIG_DIR: file value is honored, and env overrides the file', () => {
+      const originalConfigDirEnv = process.env.MEMINDEX_CLAUDE_CONFIG_DIR;
       try {
-        delete process.env.AGENT_MEM_CLAUDE_CONFIG_DIR;
-        writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CLAUDE_CONFIG_DIR: '/from/file' }));
+        delete process.env.MEMINDEX_CLAUDE_CONFIG_DIR;
+        writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CLAUDE_CONFIG_DIR: '/from/file' }));
 
-        expect(SettingsDefaultsManager.loadFromFile(settingsPath).AGENT_MEM_CLAUDE_CONFIG_DIR).toBe('/from/file');
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath).MEMINDEX_CLAUDE_CONFIG_DIR).toBe('/from/file');
 
-        process.env.AGENT_MEM_CLAUDE_CONFIG_DIR = '/from/env';
-        expect(SettingsDefaultsManager.loadFromFile(settingsPath).AGENT_MEM_CLAUDE_CONFIG_DIR).toBe('/from/env');
+        process.env.MEMINDEX_CLAUDE_CONFIG_DIR = '/from/env';
+        expect(SettingsDefaultsManager.loadFromFile(settingsPath).MEMINDEX_CLAUDE_CONFIG_DIR).toBe('/from/env');
       } finally {
         if (originalConfigDirEnv === undefined) {
-          delete process.env.AGENT_MEM_CLAUDE_CONFIG_DIR;
+          delete process.env.MEMINDEX_CLAUDE_CONFIG_DIR;
         } else {
-          process.env.AGENT_MEM_CLAUDE_CONFIG_DIR = originalConfigDirEnv;
+          process.env.MEMINDEX_CLAUDE_CONFIG_DIR = originalConfigDirEnv;
         }
       }
     });
 
     it('should use file setting when env var is not set', () => {
       const fileSettings = {
-        AGENT_MEM_WORKER_PORT: '11111',
+        MEMINDEX_WORKER_PORT: '11111',
       };
       writeFileSync(settingsPath, JSON.stringify(fileSettings));
-      delete process.env.AGENT_MEM_WORKER_PORT;
+      delete process.env.MEMINDEX_WORKER_PORT;
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-      expect(result.AGENT_MEM_WORKER_PORT).toBe('11111');
+      expect(result.MEMINDEX_WORKER_PORT).toBe('11111');
     });
 
     it('should apply env var override even on file parse error', () => {
       writeFileSync(settingsPath, 'invalid json {{{');
-      process.env.AGENT_MEM_WORKER_PORT = '88888';
+      process.env.MEMINDEX_WORKER_PORT = '88888';
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-      expect(result.AGENT_MEM_WORKER_PORT).toBe('88888');
+      expect(result.MEMINDEX_WORKER_PORT).toBe('88888');
     });
 
     it('should apply multiple env var overrides', () => {
       const fileSettings = {
-        AGENT_MEM_WORKER_PORT: '12345',
-        AGENT_MEM_MODEL: 'file-model',
-        AGENT_MEM_LOG_LEVEL: 'DEBUG',
+        MEMINDEX_WORKER_PORT: '12345',
+        MEMINDEX_MODEL: 'file-model',
+        MEMINDEX_LOG_LEVEL: 'DEBUG',
       };
       writeFileSync(settingsPath, JSON.stringify(fileSettings));
 
-      process.env.AGENT_MEM_WORKER_PORT = '54321';
-      process.env.AGENT_MEM_MODEL = 'env-model';
+      process.env.MEMINDEX_WORKER_PORT = '54321';
+      process.env.MEMINDEX_MODEL = 'env-model';
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-      expect(result.AGENT_MEM_WORKER_PORT).toBe('54321');
-      expect(result.AGENT_MEM_MODEL).toBe('env-model');
-      expect(result.AGENT_MEM_LOG_LEVEL).toBe('DEBUG'); 
+      expect(result.MEMINDEX_WORKER_PORT).toBe('54321');
+      expect(result.MEMINDEX_MODEL).toBe('env-model');
+      expect(result.MEMINDEX_LOG_LEVEL).toBe('DEBUG'); 
     });
 
     it('should document priority: env > file > defaults', () => {
       const defaults = SettingsDefaultsManager.getAllDefaults();
 
       const fileSettings = {
-        AGENT_MEM_WORKER_PORT: '22222', // Different from default 38777
+        MEMINDEX_WORKER_PORT: '22222', // Different from default 38777
       };
       writeFileSync(settingsPath, JSON.stringify(fileSettings));
 
-      process.env.AGENT_MEM_WORKER_PORT = '33333';
+      process.env.MEMINDEX_WORKER_PORT = '33333';
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
       const expectedDefault = String(38700 + ((process.getuid?.() ?? 77) % 100));
-      expect(defaults.AGENT_MEM_WORKER_PORT).toBe(expectedDefault); 
-      expect(result.AGENT_MEM_WORKER_PORT).toBe('33333'); 
+      expect(defaults.MEMINDEX_WORKER_PORT).toBe(expectedDefault); 
+      expect(result.MEMINDEX_WORKER_PORT).toBe('33333'); 
     });
   });
 
-  describe('AGENT_MEM_WORKER_HOST localhost normalization (#2992)', () => {
+  describe('MEMINDEX_WORKER_HOST localhost normalization (#2992)', () => {
     // On modern Windows resolvers 'localhost' resolves IPv6-first while
     // server.listen(port, 'localhost') binds ::1 only, so a 'localhost'
     // host value can put the hook client and the worker on different
@@ -1213,58 +1213,58 @@ describe('SettingsDefaultsManager', () => {
     let originalHostEnv: string | undefined;
 
     beforeEach(() => {
-      originalHostEnv = process.env.AGENT_MEM_WORKER_HOST;
-      delete process.env.AGENT_MEM_WORKER_HOST;
+      originalHostEnv = process.env.MEMINDEX_WORKER_HOST;
+      delete process.env.MEMINDEX_WORKER_HOST;
     });
 
     afterEach(() => {
       if (originalHostEnv === undefined) {
-        delete process.env.AGENT_MEM_WORKER_HOST;
+        delete process.env.MEMINDEX_WORKER_HOST;
       } else {
-        process.env.AGENT_MEM_WORKER_HOST = originalHostEnv;
+        process.env.MEMINDEX_WORKER_HOST = originalHostEnv;
       }
     });
 
     it('should normalize a file value of localhost to 127.0.0.1', () => {
-      writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_WORKER_HOST: 'localhost' }));
+      writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_WORKER_HOST: 'localhost' }));
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-      expect(result.AGENT_MEM_WORKER_HOST).toBe('127.0.0.1');
+      expect(result.MEMINDEX_WORKER_HOST).toBe('127.0.0.1');
     });
 
     it('should normalize an env override of localhost to 127.0.0.1', () => {
-      process.env.AGENT_MEM_WORKER_HOST = 'localhost';
+      process.env.MEMINDEX_WORKER_HOST = 'localhost';
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-      expect(result.AGENT_MEM_WORKER_HOST).toBe('127.0.0.1');
+      expect(result.MEMINDEX_WORKER_HOST).toBe('127.0.0.1');
     });
 
     it('should normalize localhost through get() when set via env', () => {
-      process.env.AGENT_MEM_WORKER_HOST = 'localhost';
+      process.env.MEMINDEX_WORKER_HOST = 'localhost';
 
-      expect(SettingsDefaultsManager.get('AGENT_MEM_WORKER_HOST')).toBe('127.0.0.1');
+      expect(SettingsDefaultsManager.get('MEMINDEX_WORKER_HOST')).toBe('127.0.0.1');
     });
 
     it('should normalize when env overrides are skipped', () => {
-      writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_WORKER_HOST: 'localhost' }));
+      writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_WORKER_HOST: 'localhost' }));
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
 
-      expect(result.AGENT_MEM_WORKER_HOST).toBe('127.0.0.1');
+      expect(result.MEMINDEX_WORKER_HOST).toBe('127.0.0.1');
     });
 
     it('should pass through non-localhost hosts unchanged', () => {
-      writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_WORKER_HOST: '0.0.0.0' }));
+      writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_WORKER_HOST: '0.0.0.0' }));
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-      expect(result.AGENT_MEM_WORKER_HOST).toBe('0.0.0.0');
+      expect(result.MEMINDEX_WORKER_HOST).toBe('0.0.0.0');
     });
 
     it('should not rewrite the settings file when normalizing', () => {
-      const content = JSON.stringify({ AGENT_MEM_WORKER_HOST: 'localhost' }, null, 2);
+      const content = JSON.stringify({ MEMINDEX_WORKER_HOST: 'localhost' }, null, 2);
       writeFileSync(settingsPath, content);
 
       SettingsDefaultsManager.loadFromFile(settingsPath);
@@ -1273,7 +1273,7 @@ describe('SettingsDefaultsManager', () => {
     });
   });
 
-  describe('AGENT_MEM_CHROMA_UVX_PATH (#4195)', () => {
+  describe('MEMINDEX_CHROMA_UVX_PATH (#4195)', () => {
     // `pip install uv` puts uvx.exe in a Python Scripts folder that is not one
     // of uv's own install dirs, so on Windows the setting is the way to pick it.
     const fileUvx = 'C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\Python\\Python313\\Scripts\\uvx.exe';
@@ -1281,39 +1281,39 @@ describe('SettingsDefaultsManager', () => {
     let originalUvxEnv: string | undefined;
 
     beforeEach(() => {
-      originalUvxEnv = process.env.AGENT_MEM_CHROMA_UVX_PATH;
-      delete process.env.AGENT_MEM_CHROMA_UVX_PATH;
+      originalUvxEnv = process.env.MEMINDEX_CHROMA_UVX_PATH;
+      delete process.env.MEMINDEX_CHROMA_UVX_PATH;
     });
 
     afterEach(() => {
       if (originalUvxEnv === undefined) {
-        delete process.env.AGENT_MEM_CHROMA_UVX_PATH;
+        delete process.env.MEMINDEX_CHROMA_UVX_PATH;
       } else {
-        process.env.AGENT_MEM_CHROMA_UVX_PATH = originalUvxEnv;
+        process.env.MEMINDEX_CHROMA_UVX_PATH = originalUvxEnv;
       }
     });
 
     it('defaults to empty, so uv\'s usual install folders are searched', () => {
-      expect(SettingsDefaultsManager.getAllDefaults().AGENT_MEM_CHROMA_UVX_PATH).toBe('');
+      expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_CHROMA_UVX_PATH).toBe('');
     });
 
     it('reads the path from settings.json, spaces included', () => {
-      writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CHROMA_UVX_PATH: fileUvx }));
+      writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CHROMA_UVX_PATH: fileUvx }));
 
-      expect(SettingsDefaultsManager.loadFromFile(settingsPath).AGENT_MEM_CHROMA_UVX_PATH).toBe(fileUvx);
+      expect(SettingsDefaultsManager.loadFromFile(settingsPath).MEMINDEX_CHROMA_UVX_PATH).toBe(fileUvx);
     });
 
     it('lets the environment variable override settings.json', () => {
-      writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CHROMA_UVX_PATH: fileUvx }));
-      process.env.AGENT_MEM_CHROMA_UVX_PATH = envUvx;
+      writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CHROMA_UVX_PATH: fileUvx }));
+      process.env.MEMINDEX_CHROMA_UVX_PATH = envUvx;
 
-      expect(SettingsDefaultsManager.loadFromFile(settingsPath).AGENT_MEM_CHROMA_UVX_PATH).toBe(envUvx);
+      expect(SettingsDefaultsManager.loadFromFile(settingsPath).MEMINDEX_CHROMA_UVX_PATH).toBe(envUvx);
     });
   });
 });
 
 describe('Chroma embedding function default', () => {
   it('keeps chroma-mcp\'s own default so existing installs are unchanged', () => {
-    expect(SettingsDefaultsManager.getAllDefaults().AGENT_MEM_CHROMA_EMBEDDING_FUNCTION).toBe('default');
+    expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_CHROMA_EMBEDDING_FUNCTION).toBe('default');
   });
 });

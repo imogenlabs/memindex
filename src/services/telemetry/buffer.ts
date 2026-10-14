@@ -247,7 +247,7 @@ function computeSessionCompressedRollup(
     outcomes_error: outcomesError,
     outcomes_aborted: outcomesAborted,
     // Subset of outcomes_aborted: requests abandoned at the LLM deadline
-    // (AGENT_MEM_LLM_TIMEOUT_MS). Per-turn abort_reason does not survive the
+    // (MEMINDEX_LLM_TIMEOUT_MS). Per-turn abort_reason does not survive the
     // rollup, and these are the aborts a backend may still have billed.
     outcomes_aborted_deadline_exceeded: outcomesAbortedDeadlineExceeded,
     outcomes_invalid_output: outcomesInvalidOutput,

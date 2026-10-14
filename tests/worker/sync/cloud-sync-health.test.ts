@@ -106,7 +106,7 @@ describe('CloudSync failure handling', () => {
   let healthPath: string;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-sync-health-'));
+    tempDir = mkdtempSync(join(tmpdir(), 'memindex-sync-health-'));
     healthPath = join(tempDir, 'sync-health.json');
     db = new Database(':memory:');
     new SessionStore(db);
@@ -123,11 +123,11 @@ describe('CloudSync failure handling', () => {
 
   function makeSync(fetchImpl: typeof fetch, options: Partial<CloudSyncOptions> = {}): CloudSync {
     return new CloudSync(db, {
-      AGENT_MEM_CLOUD_SYNC_TOKEN: 'test-token-1234',
-      AGENT_MEM_CLOUD_SYNC_USER_ID: 'user-42',
-      AGENT_MEM_CLOUD_SYNC_HUB_URL: 'https://hub.test',
-      AGENT_MEM_CLOUD_SYNC_DEVICE_ID: 'device-fixture',
-      AGENT_MEM_CLOUD_SYNC_DEVICE_NAME: 'test-host',
+      MEMINDEX_CLOUD_SYNC_TOKEN: 'test-token-1234',
+      MEMINDEX_CLOUD_SYNC_USER_ID: 'user-42',
+      MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://hub.test',
+      MEMINDEX_CLOUD_SYNC_DEVICE_ID: 'device-fixture',
+      MEMINDEX_CLOUD_SYNC_DEVICE_NAME: 'test-host',
     }, {
       fetchImpl,
       settingsPath: join(tempDir, 'settings.json'),

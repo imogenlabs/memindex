@@ -1,7 +1,7 @@
 /**
  * Fixture host for worker-recycle-windows.test.ts.
  *
- * Impersonates a STALE-VERSION agent-mem worker that owns a live chroma-mcp
+ * Impersonates a STALE-VERSION memindex worker that owns a live chroma-mcp
  * subprocess tree, which is the exact shape #3482 describes: the worker holds
  * the listening socket, and uvx -> uv -> python hang off it as descendants.
  *

@@ -9,8 +9,8 @@ interface CountRow { count: number }
 interface StatusRow { status: string; count: number }
 
 function resolveDbPath(): string {
-  const dataDir = process.env.AGENT_MEM_DATA_DIR || process.env.CLAUDE_MEM_DATA_DIR || join(homedir(), '.agent-mem');
-  return join(dataDir, 'agent-mem.db');
+  const dataDir = process.env.MEMINDEX_DATA_DIR || process.env.AGENT_MEM_DATA_DIR || process.env.CLAUDE_MEM_DATA_DIR || join(homedir(), '.memindex');
+  return join(dataDir, 'memindex.db');
 }
 
 async function prompt(question: string): Promise<string> {
@@ -34,7 +34,7 @@ async function main() {
 
   if (args.includes('--help') || args.includes('-h')) {
     console.log(`
-Agent Mem Queue Clearer
+MemIndex Queue Clearer
 
 Clear orphaned messages from the pending_messages SQLite table.
 
@@ -54,7 +54,7 @@ Examples:
   bun scripts/clear-pending-queue.ts --all --force
 
 Notes:
-  Operates directly on ~/.agent-mem/agent-mem.db (or \$AGENT_MEM_DATA_DIR).
+  Operates directly on ~/.memindex/memindex.db (or \$MEMINDEX_DATA_DIR).
   Uses SQLite WAL mode so it is safe to run while the worker is running.
 `);
     process.exit(0);
@@ -64,8 +64,8 @@ Notes:
   const clearAll = args.includes('--all');
 
   console.log(clearAll
-    ? '\n=== Agent Mem Queue Clearer (ALL) ===\n'
-    : '\n=== Agent Mem Queue Clearer (Processing) ===\n');
+    ? '\n=== MemIndex Queue Clearer (ALL) ===\n'
+    : '\n=== MemIndex Queue Clearer (Processing) ===\n');
 
   const dbPath = resolveDbPath();
   if (!existsSync(dbPath)) {

@@ -33,7 +33,7 @@ export const ENV_PRESERVE = new Set([
   // back to /tmp, so the child hit that directory and exited 1 on every spawn
   // — the user's only documented escape did nothing.
   'CLAUDE_CODE_TMPDIR',
-  // agent-mem's own setting, not a CLI knob (the CLI never reads it): the
+  // memindex's own setting, not a CLI knob (the CLI never reads it): the
   // path to the claude binary, documented as settable from the file OR the
   // env. Every daemon spawn passes through sanitizeEnv, and the worker reads
   // the env override (SettingsDefaultsManager.applyEnvOverrides), so

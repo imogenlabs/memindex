@@ -96,7 +96,7 @@ describe('RateLimitStore', () => {
 
 describe('isApiKeyAuth', () => {
   it('matches verbose getAuthMethodDescription() output', () => {
-    expect(isApiKeyAuth('API key (from ~/.agent-mem/.env)')).toBe(true);
+    expect(isApiKeyAuth('API key (from ~/.memindex/.env)')).toBe(true);
     expect(isApiKeyAuth('Claude Code OAuth token (read from system keychain at spawn)')).toBe(false);
   });
 
@@ -121,7 +121,7 @@ describe('shouldAbortForQuota — api_key auth', () => {
 
   it('never aborts even at seven_day_opus 0.99', () => {
     store.set({ rateLimitType: 'seven_day_opus', utilization: 0.99 });
-    const decision = shouldAbortForQuota('API key (from ~/.agent-mem/.env)', store, FIXED_NOW);
+    const decision = shouldAbortForQuota('API key (from ~/.memindex/.env)', store, FIXED_NOW);
     expect(decision.abort).toBe(false);
   });
 
@@ -405,7 +405,7 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
   });
 
   // The decision says what kind of stop it is: the provider's own
-  // refusal (`quota_exhausted`) or agent-mem's precautionary guard
+  // refusal (`quota_exhausted`) or memindex's precautionary guard
   // (`quota_guard`). The ledger renders the two differently, so the guard must
   // never be booked as a spent allowance, and a refusal must never be hidden
   // behind an earlier window's precaution.
@@ -444,7 +444,7 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
   });
 });
 
-// Quota is per Claude account. AGENT_MEM_CLAUDE_CONFIG_DIR can move the
+// Quota is per Claude account. MEMINDEX_CLAUDE_CONFIG_DIR can move the
 // observer to another account between spawns, so a snapshot recorded while
 // billing one profile must not abort a generator billing another.
 describe('shouldAbortForQuota — per-account profile scoping', () => {
@@ -541,11 +541,11 @@ describe('shouldAbortForQuota — per-account profile scoping', () => {
 describe('shouldAbortForQuota — configurable thresholds', () => {
   const cliAuth = 'Claude Code OAuth token (read from system keychain at spawn)';
   const THRESHOLD_KEYS = [
-    'AGENT_MEM_QUOTA_THRESHOLD_FIVE_HOUR',
-    'AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY',
-    'AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY_OPUS',
-    'AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY_SONNET',
-    'AGENT_MEM_QUOTA_THRESHOLD_OVERAGE',
+    'MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR',
+    'MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY',
+    'MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_OPUS',
+    'MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_SONNET',
+    'MEMINDEX_QUOTA_THRESHOLD_OVERAGE',
   ];
   let savedEnv: Record<string, string | undefined>;
   beforeEach(() => {
@@ -587,27 +587,27 @@ describe('shouldAbortForQuota — configurable thresholds', () => {
   });
 
   it('a configured threshold replaces the default for its window only', () => {
-    process.env.AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY = '0.99';
+    process.env.MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY = '0.99';
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 0.95), FIXED_NOW).abort).toBe(false);
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 0.99), FIXED_NOW).abort).toBe(true);
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day_opus', 0.93), FIXED_NOW).abort).toBe(true);
   });
 
   it('an unparseable value falls back to the default', () => {
-    process.env.AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY = 'not-a-number';
+    process.env.MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY = 'not-a-number';
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 0.92), FIXED_NOW).abort).toBe(false);
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 0.93), FIXED_NOW).abort).toBe(true);
   });
 
   it("keeps the bounds: '0' stops at any reported utilization, '1' only at full", () => {
-    process.env.AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY = '0';
+    process.env.MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY = '0';
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 0), FIXED_NOW)).toMatchObject({
       abort: true,
       window: 'seven_day',
       reason: 'quota:seven_day utilization 0.0% >= 0%',
     });
 
-    process.env.AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY = '1';
+    process.env.MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY = '1';
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 0.99), FIXED_NOW).abort).toBe(false);
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 1), FIXED_NOW).abort).toBe(true);
   });
@@ -616,7 +616,7 @@ describe('shouldAbortForQuota — configurable thresholds', () => {
   // a negative one would stop the observer at once. `Number('')` is 0, so a
   // blank value must not be read as a threshold of 0 either.
   it.each(['93', '1.5', '-0.1', '0.9x', ''])('%p falls back to the default', (value) => {
-    process.env.AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY = value;
+    process.env.MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY = value;
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 0.92), FIXED_NOW).abort).toBe(false);
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 0.93), FIXED_NOW).abort).toBe(true);
   });
@@ -624,12 +624,12 @@ describe('shouldAbortForQuota — configurable thresholds', () => {
   it('warns once per key about an out-of-range value, naming the key and the 0 to 1 range', () => {
     const warn = spyOn(logger, 'warn').mockImplementation(() => {});
     try {
-      process.env.AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY_SONNET = '92';
+      process.env.MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_SONNET = '92';
       shouldAbortForQuota(cliAuth, storeAt('seven_day_sonnet', 0.5), FIXED_NOW);
       shouldAbortForQuota(cliAuth, storeAt('seven_day_sonnet', 0.5), FIXED_NOW);
 
       const sonnetWarnings = warn.mock.calls.filter(([, message]) =>
-        String(message).includes('AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY_SONNET'));
+        String(message).includes('MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_SONNET'));
       expect(sonnetWarnings).toHaveLength(1);
       expect(String(sonnetWarnings[0][1])).toContain('from 0 to 1');
     } finally {
@@ -638,7 +638,7 @@ describe('shouldAbortForQuota — configurable thresholds', () => {
   });
 
   it('a provider rejection still stops the observer whatever the threshold', () => {
-    process.env.AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY = '1';
+    process.env.MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY = '1';
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 0.5, 'rejected'), FIXED_NOW)).toMatchObject({
       abort: true,
       window: 'seven_day',
@@ -659,8 +659,8 @@ describe('shouldAbortForQuota — configurable thresholds', () => {
 
     it('reads the thresholds with no env override, including a hand-written JSON number', () => {
       writeFileSync(USER_SETTINGS_PATH, JSON.stringify({
-        AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY: '0.99',
-        AGENT_MEM_QUOTA_THRESHOLD_FIVE_HOUR: 0.5,
+        MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY: '0.99',
+        MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR: 0.5,
       }), 'utf-8');
 
       expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 0.95), FIXED_NOW).abort).toBe(false);

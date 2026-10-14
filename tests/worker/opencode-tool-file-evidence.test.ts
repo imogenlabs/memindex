@@ -9,7 +9,7 @@ for (const kind of ['read', 'write', 'edit', 'patch-update', 'patch-move', 'lega
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       child = Bun.spawn([process.execPath, 'tests/fixtures/opencode/tool-file-evidence.ts', kind], {
-        cwd: process.cwd(), env: { ...process.env, AGENT_MEM_DATA_DIR: dataDir, AGENT_MEM_WORKER_HOST: '127.0.0.1' }, stdout: 'pipe', stderr: 'pipe',
+        cwd: process.cwd(), env: { ...process.env, MEMINDEX_DATA_DIR: dataDir, MEMINDEX_WORKER_HOST: '127.0.0.1' }, stdout: 'pipe', stderr: 'pipe',
       });
       const exit = await Promise.race([child.exited, new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('Owned OpenCode fixture exceeded 8 seconds')), 8000);

@@ -84,9 +84,9 @@ export const observationHandler: EventHandler = {
     // `'server-beta'` literal in settings.json and normalizes it to `'server'`.
     if (runtime.runtime === 'server') {
       // Server events never pass through worker ingest, which is where
-      // AGENT_MEM_SKIP_TOOLS applies in worker runtime, so apply it here.
-      if (isToolSkipped(toolName, loadFromFileOnce().AGENT_MEM_SKIP_TOOLS)) {
-        logger.debug('HOOK', 'Server runtime: tool excluded by AGENT_MEM_SKIP_TOOLS', { toolName });
+      // MEMINDEX_SKIP_TOOLS applies in worker runtime, so apply it here.
+      if (isToolSkipped(toolName, loadFromFileOnce().MEMINDEX_SKIP_TOOLS)) {
+        logger.debug('HOOK', 'Server runtime: tool excluded by MEMINDEX_SKIP_TOOLS', { toolName });
         return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
       }
       const event: ServerRecordEventRequest = {

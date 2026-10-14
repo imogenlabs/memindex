@@ -88,7 +88,7 @@ describe('installed harness bundles', () => {
       await events.get('agent/created')({ agent: { session: { id: 'dsh-id', header: { cwd: '/work/checkout' } }, inject(message: any) { injected.push(message); } } });
       expect(injected[0].content[0].text).toBe('Project memory');
       expect(injected[0].role).toBe('user');
-      expect(injected[0].source).toEqual({ kind: 'plugin:agent-mem' });
+      expect(injected[0].source).toEqual({ kind: 'plugin:memindex' });
       expect(typeof injected[0].id).toBe('string');
       expect(requests).toHaveLength(1);
       expect(requests[0].hostname).toBe('remote.example');

@@ -1,6 +1,6 @@
 /**
  * The one "is this a refused connection?" check behind every worker-down
- * decision (HealthMonitor shutdown, installer shutdown, `npx agent-mem search`,
+ * decision (HealthMonitor shutdown, installer shutdown, `npx memindex search`,
  * the OpenCode plugin).
  *
  * A refused connection surfaces differently per runtime, and a
@@ -42,7 +42,7 @@ export function isConnectionRefusedError(error: unknown): boolean {
 /**
  * Bind errors that no other process causes and no wait clears: EACCES (a
  * privileged port, or an address this user may not bind) and EADDRNOTAVAIL
- * (AGENT_MEM_WORKER_HOST is not an address of this machine). No worker can
+ * (MEMINDEX_WORKER_HOST is not an address of this machine). No worker can
  * ever listen there, so every launcher reports it as a boot failure with its
  * errno, never as a busy port or a duplicate worker.
  */
@@ -53,4 +53,4 @@ export function isUnbindablePortError(error: unknown): boolean {
 
 /** What fixes an unbindable worker port; every launcher's report names it. */
 export const UNBINDABLE_PORT_REMEDIATION =
-  'Set AGENT_MEM_WORKER_PORT to a port between 1024 and 65535 and AGENT_MEM_WORKER_HOST to an address of this machine (127.0.0.1 by default) in agent-mem settings';
+  'Set MEMINDEX_WORKER_PORT to a port between 1024 and 65535 and MEMINDEX_WORKER_HOST to an address of this machine (127.0.0.1 by default) in memindex settings';

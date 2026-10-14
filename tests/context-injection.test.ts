@@ -10,7 +10,7 @@ import {
 } from '../src/utils/context-injection';
 
 // Every writer and cleaner of the managed block pairs its tags through this one
-// helper: the inject and folder CLAUDE.md writers, `agent-mem generate`, and
+// helper: the inject and folder CLAUDE.md writers, `memindex generate`, and
 // the Codex and OpenCode AGENTS.md cleanups.
 describe('findContextBlockRange', () => {
   const block = `${CONTEXT_TAG_OPEN}\nold\n${CONTEXT_TAG_CLOSE}`;
@@ -29,6 +29,13 @@ describe('findContextBlockRange', () => {
 
   it('pairs the closing tag with its nearest opening tag, so a dangling one earlier keeps the text after it', () => {
     expect(rangeOf(`Mentions ${CONTEXT_TAG_OPEN} in prose.\n\nKeep this.\n\n${block}\n`)).toBe(block);
+  });
+
+  it('still finds blocks written under the earlier Agent Mem name or by upstream claude-mem', () => {
+    for (const name of ['agent-mem-context', 'claude-mem-context']) {
+      const legacy = `<${name}>\nold\n</${name}>`;
+      expect(rangeOf(`# Notes\n\n${legacy}\n`)).toBe(legacy);
+    }
   });
 
   it('is null without a complete block', () => {
@@ -56,8 +63,8 @@ describe('Context Injection', () => {
 
   describe('tag constants', () => {
     it('exports correct open and close tags', () => {
-      expect(CONTEXT_TAG_OPEN).toBe('<agent-mem-context>');
-      expect(CONTEXT_TAG_CLOSE).toBe('</agent-mem-context>');
+      expect(CONTEXT_TAG_OPEN).toBe('<memindex-context>');
+      expect(CONTEXT_TAG_CLOSE).toBe('</memindex-context>');
     });
   });
 
@@ -97,7 +104,7 @@ describe('Context Injection', () => {
   describe('headerLine support', () => {
     it('prepends headerLine when creating a new file', () => {
       const filePath = join(tempDir, 'AGENTS.md');
-      const headerLine = '# Agent Mem Memory Context';
+      const headerLine = '# MemIndex Memory Context';
 
       injectContextIntoMarkdownFile(filePath, 'context data', headerLine);
 

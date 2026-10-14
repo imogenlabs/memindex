@@ -1,5 +1,5 @@
-// Installs that still set upstream CLAUDE_MEM_* variables keep working: AGENT_MEM_* wins, the legacy name fills a gap.
-for (const k of Object.keys(process.env)) { const n = 'AGENT_MEM_' + k.slice(11); if (k.startsWith('CLAUDE_MEM_') && process.env[n] === undefined) process.env[n] = process.env[k]; }
+// Older AGENT_MEM_* and upstream CLAUDE_MEM_* variables keep working: MEMINDEX_* wins, then AGENT_MEM_*, then CLAUDE_MEM_*.
+for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { parseArgs } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const HELP = `Screenpipe context for agent-mem (Node.js 20+)
+const HELP = `Screenpipe context for memindex (Node.js 20+)
 
 search --start <ISO timestamp> --end <ISO timestamp>
        [--query <text>] [--app <name>] [--type ocr|audio|all]
@@ -16,22 +16,22 @@ save   --file <reviewed note, or - for stdin> --project <name>
        [--title <text>] [--worker-url <local URL>]
 
 Search uses SCREENPIPE_URL (default http://127.0.0.1:3030) and optional
-SCREENPIPE_API_KEY. Search results are wrapped in <private> so agent-mem's
+SCREENPIPE_API_KEY. Search results are wrapped in <private> so memindex's
 automatic capture does not store them; they still reach your agent's AI
 provider as part of the conversation. Save writes the reviewed note to
-agent-mem's local worker (found from AGENT_MEM_WORKER_PORT or settings.json
+memindex's local worker (found from MEMINDEX_WORKER_PORT or settings.json
 when --worker-url is omitted). No automatic import or background sync.`;
 
-// The local worker's URL, resolved the way agent-mem does: environment first,
-// then ~/.agent-mem/settings.json, then the per-user default port.
+// The local worker's URL, resolved the way memindex does: environment first,
+// then ~/.memindex/settings.json, then the per-user default port.
 export function defaultWorkerUrl(env = process.env) {
   let settings = {};
   try {
-    const dataDir = env.AGENT_MEM_DATA_DIR || join(homedir(), '.agent-mem');
+    const dataDir = env.MEMINDEX_DATA_DIR || join(homedir(), '.memindex');
     settings = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8')) || {};
   } catch { /* no settings file: use defaults */ }
-  const host = env.AGENT_MEM_WORKER_HOST || settings.AGENT_MEM_WORKER_HOST || settings.CLAUDE_MEM_WORKER_HOST || '127.0.0.1';
-  const port = env.AGENT_MEM_WORKER_PORT || settings.AGENT_MEM_WORKER_PORT || settings.CLAUDE_MEM_WORKER_PORT
+  const host = env.MEMINDEX_WORKER_HOST || settings.MEMINDEX_WORKER_HOST || settings.AGENT_MEM_WORKER_HOST || settings.CLAUDE_MEM_WORKER_HOST || '127.0.0.1';
+  const port = env.MEMINDEX_WORKER_PORT || settings.MEMINDEX_WORKER_PORT || settings.AGENT_MEM_WORKER_PORT || settings.CLAUDE_MEM_WORKER_PORT
     || String(38700 + ((process.getuid?.() ?? 77) % 100));
   const bracketed = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   return `http://${bracketed}:${port}`;
@@ -96,9 +96,9 @@ export async function run(args, env = process.env) {
     const saved = await request(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, title: values.title, project: values.project.trim(), metadata: { source: 'screenpipe' } }),
-    }, 'agent-mem');
+    }, 'memindex');
     if (saved.success !== true || !Number.isSafeInteger(saved.id)) {
-      throw new Error('agent-mem did not confirm a saved observation. Check the worker before retrying.');
+      throw new Error('memindex did not confirm a saved observation. Check the worker before retrying.');
     }
     return saved;
   }
@@ -148,7 +148,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const result = await run(process.argv.slice(2));
     if (typeof result === 'string') console.log(result);
-    // Screen text is wrapped in <private> so agent-mem's automatic capture
+    // Screen text is wrapped in <private> so memindex's automatic capture
     // strips it; only a note the user asks to save is stored.
     else if (process.argv[2] === 'search') console.log(`<private>\n${JSON.stringify(result, null, 2)}\n</private>`);
     else console.log(JSON.stringify(result, null, 2));

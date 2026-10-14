@@ -38,7 +38,7 @@ export type TelemetryConsentExplanation = {
  *
  * Precedence (first match wins):
  * 1. DO_NOT_TRACK set (truthy) -> always off
- * 2. AGENT_MEM_TELEMETRY env: '0'/'false'/'off' -> off, '1'/'true'/'on' -> on
+ * 2. MEMINDEX_TELEMETRY env: '0'/'false'/'off' -> off, '1'/'true'/'on' -> on
  * 3. telemetry.json config: enabled === true -> on, enabled === false -> off
  * 4. Default: on (opt-out — anonymous events only; see docs.claude-mem.ai/telemetry)
  */
@@ -48,13 +48,13 @@ export function explainTelemetryConsent(
 ): TelemetryConsentExplanation {
   if (isDoNotTrackSet(env)) return { enabled: false, source: 'DO_NOT_TRACK' };
 
-  const override = env.AGENT_MEM_TELEMETRY?.toLowerCase();
+  const override = env.MEMINDEX_TELEMETRY?.toLowerCase();
   if (override === '0' || override === 'false' || override === 'off') {
     return { enabled: false, source: 'env' };
   }
-  // Agent Mem ships no analytics key: nothing is sent unless the person running
+  // MemIndex ships no analytics key: nothing is sent unless the person running
   // it supplies their own. Never upstream's project (AMEM-24).
-  if (!env.AGENT_MEM_TELEMETRY_KEY) return { enabled: false, source: 'no-key' };
+  if (!env.MEMINDEX_TELEMETRY_KEY) return { enabled: false, source: 'no-key' };
 
   if (override === '1' || override === 'true' || override === 'on') {
     return { enabled: true, source: 'env' };
@@ -81,7 +81,7 @@ export function resolveTelemetryConsent(
 /**
  * Error-tracking kill-switch, INDEPENDENT of the analytics consent chain above.
  *
- * `AGENT_MEM_TELEMETRY_ERRORS=0` (or 'false'/'off') disables real exception
+ * `MEMINDEX_TELEMETRY_ERRORS=0` (or 'false'/'off') disables real exception
  * capture ($exception with redacted message/stack) WITHOUT touching analytics:
  * an operator who is fine with anonymous counters but not error text can opt out
  * of just the error path. Defaults ON whenever telemetry consent is on — error
@@ -89,12 +89,12 @@ export function resolveTelemetryConsent(
  * "consent off" already implies "no errors". Pure — no I/O.
  */
 export function isErrorTelemetryEnabled(env: NodeJS.ProcessEnv): boolean {
-  const value = env.AGENT_MEM_TELEMETRY_ERRORS?.toLowerCase();
+  const value = env.MEMINDEX_TELEMETRY_ERRORS?.toLowerCase();
   if (value === '0' || value === 'false' || value === 'off') return false;
   return true;
 }
 
-/** Absolute path of telemetry.json inside the agent-mem data dir. */
+/** Absolute path of telemetry.json inside the memindex data dir. */
 export function getTelemetryConfigPath(): string {
   return join(resolveDataDir(), TELEMETRY_CONFIG_FILENAME);
 }

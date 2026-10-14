@@ -26,7 +26,7 @@ describe('mcp-search tool annotations (#3483)', () => {
   beforeAll(async () => {
     dataDirectory = mkdtempSync(join(tmpdir(), 'mcp-tool-annotations-'));
     // The server must never launch a worker from a test.
-    writeFileSync(join(dataDirectory, 'settings.json'), JSON.stringify({ AGENT_MEM_WORKER_AUTOSTART: 'false' }));
+    writeFileSync(join(dataDirectory, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_AUTOSTART: 'false' }));
     const environment = Object.fromEntries(
       Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
     );
@@ -35,7 +35,7 @@ describe('mcp-search tool annotations (#3483)', () => {
       command: process.execPath,
       args: [MCP_SERVER_PATH],
       cwd: dataDirectory,
-      env: { ...environment, AGENT_MEM_DATA_DIR: dataDirectory },
+      env: { ...environment, MEMINDEX_DATA_DIR: dataDirectory },
     }));
     tools = (await client.listTools()).tools;
   }, 30_000);

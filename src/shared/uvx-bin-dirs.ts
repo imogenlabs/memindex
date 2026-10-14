@@ -26,7 +26,7 @@ function defaultIsFile(filePath: string): boolean {
  */
 export function getUvxBinDirs(options: UvxBinDirOptions = {}): string[] {
   const env = options.env ?? process.env;
-  const override = options.override ?? env.AGENT_MEM_CHROMA_UVX_PATH;
+  const override = options.override ?? env.MEMINDEX_CHROMA_UVX_PATH;
   const homedir = options.homedir ?? os.homedir;
   const platform = options.platform ?? process.platform;
   const isFile = options.isFile ?? defaultIsFile;

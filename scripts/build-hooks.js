@@ -101,7 +101,7 @@ const TRANSCRIPT_WATCHER = {
  */
 // Claude Code's UserPromptSubmit timeout (seconds). It must stay above the
 // session-init budget (HOOK_TIMEOUTS.SESSION_INIT_REQUEST, 10 s by default;
-// AGENT_MEM_SESSION_INIT_TIMEOUT_MS allows up to 14 s) plus hook startup (#3434).
+// MEMINDEX_SESSION_INIT_TIMEOUT_MS allows up to 14 s) plus hook startup (#3434).
 const SESSION_INIT_HOOK_TIMEOUT_SECONDS = 15;
 
 // Claude Code's PreToolUse Read timeout (seconds). The hook is synchronous so
@@ -117,12 +117,12 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
   ];
   const claudeHook = (tail, extra = {}) => buildShellCommand({
     host: 'claude-code', requireFile: 'bun-runner.js', requireFileSecondary: 'worker-service.cjs',
-    trailingCommand: ccTrailing(...tail), notFoundMessage: 'agent-mem: plugin scripts not found', failOpen: true, ...extra,
+    trailingCommand: ccTrailing(...tail), notFoundMessage: 'memindex: plugin scripts not found', failOpen: true, ...extra,
   });
   const codexHook = (tail) => buildShellCommand({
     host: 'codex-cli', requireFile: 'bun-runner.js', requireFileSecondary: 'worker-service.cjs',
-    trailingCommand: ccTrailing(...tail), notFoundMessage: 'agent-mem: plugin scripts not found',
-    extraEnv: { AGENT_MEM_CODEX_HOOK: '1' },
+    trailingCommand: ccTrailing(...tail), notFoundMessage: 'memindex: plugin scripts not found',
+    extraEnv: { MEMINDEX_CODEX_HOOK: '1' },
   });
   const codexHookPair = (tail) => ({
     command: codexHook(tail),
@@ -136,7 +136,7 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
         'Setup.0.0': buildShellCommand({
           host: 'claude-code-setup', requireFile: 'version-check.js',
           trailingCommand: ['node', '"$_P/scripts/version-check.js"'],
-          notFoundMessage: 'agent-mem: version-check.js not found',
+          notFoundMessage: 'memindex: version-check.js not found',
         }),
         // `start` already emits its own single, valid status JSON via
         // buildStatusOutput ({"continue":true,"status":"ready","suppressOutput":true}).
@@ -178,11 +178,11 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
         // The mcp Node launcher derives its module target from requireFile, so
         // no trailingCommand is needed (it is ignored for this host).
         host: 'mcp', requireFile: 'mcp-server.cjs',
-        notFoundMessage: 'agent-mem: mcp server not found',
+        notFoundMessage: 'memindex: mcp server not found',
         mcpExtraCandidates: ['$PWD/plugin', '$PWD'],
         mcpExtraCacheRoots: [
-          '$HOME/.codex/plugins/cache/agent-mem-local/agent-mem',
-          '$HOME/.codex/plugins/cache/agent-mem/agent-mem',
+          '$HOME/.codex/plugins/cache/memindex-local/memindex',
+          '$HOME/.codex/plugins/cache/memindex/memindex',
         ],
       }),
     },
@@ -306,7 +306,7 @@ async function verifyShellTemplateCanonical() {
 }
 
 async function buildHooks() {
-  console.log('🔨 Building agent-mem hooks and worker service...\n');
+  console.log('🔨 Building memindex hooks and worker service...\n');
 
   try {
     const piBuild = preparePiExtensionBuild();
@@ -329,10 +329,10 @@ async function buildHooks() {
 
     console.log('\n📦 Generating plugin package.json...');
     const pluginPackageJson = {
-      name: 'agent-mem-plugin',
+      name: 'memindex-plugin',
       version: version,
       private: true,
-      description: 'Runtime dependencies for agent-mem bundled hooks',
+      description: 'Runtime dependencies for memindex bundled hooks',
       type: 'module',
       dependencies: {
         'zod': '^4.4.3',
@@ -869,16 +869,16 @@ async function buildHooks() {
       }
     }
     const codexMarketplace = JSON.parse(fs.readFileSync('.agents/plugins/marketplace.json', 'utf-8'));
-    const agentMemMarketplaceEntry = (codexMarketplace.plugins ?? []).find((plugin) => plugin.name === 'agent-mem');
-    if (agentMemMarketplaceEntry?.source?.path !== './plugin') {
-      throw new Error('.agents/plugins/marketplace.json must point agent-mem source.path at ./plugin so Codex loads the bundled plugin root');
+    const memIndexMarketplaceEntry = (codexMarketplace.plugins ?? []).find((plugin) => plugin.name === 'memindex');
+    if (memIndexMarketplaceEntry?.source?.path !== './plugin') {
+      throw new Error('.agents/plugins/marketplace.json must point memindex source.path at ./plugin so Codex loads the bundled plugin root');
     }
     const bundledMcp = JSON.parse(fs.readFileSync('plugin/.mcp.json', 'utf-8'));
     const mcpSearchCommand = bundledMcp.mcpServers?.['mcp-search']?.args?.join(' ') ?? '';
-    if (!mcpSearchCommand.includes('.codex/plugins/cache/agent-mem-local/agent-mem')) {
+    if (!mcpSearchCommand.includes('.codex/plugins/cache/memindex-local/memindex')) {
       throw new Error('plugin/.mcp.json mcp-search launcher must include Codex cache fallback for hosts that do not inject PLUGIN_ROOT');
     }
-    if (!mcpSearchCommand.includes('plugins/cache/agent-mem/agent-mem')) {
+    if (!mcpSearchCommand.includes('plugins/cache/memindex/memindex')) {
       throw new Error('plugin/.mcp.json mcp-search launcher must include Claude cache fallback for hosts that do not inject PLUGIN_ROOT');
     }
     console.log('✓ All required distribution files present');

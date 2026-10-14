@@ -44,9 +44,9 @@ export const fileEditHandler: EventHandler = {
     // worker spool only when the failure is transient.
     const runtime = resolveRuntimeContext();
     if (runtime.runtime === 'server') {
-      // Worker ingest applies AGENT_MEM_SKIP_TOOLS; server events bypass it.
-      if (isToolSkipped(FILE_EDIT_TOOL_NAME, loadFromFileOnce().AGENT_MEM_SKIP_TOOLS)) {
-        logger.debug('HOOK', 'Server runtime: file edit excluded by AGENT_MEM_SKIP_TOOLS', { filePath });
+      // Worker ingest applies MEMINDEX_SKIP_TOOLS; server events bypass it.
+      if (isToolSkipped(FILE_EDIT_TOOL_NAME, loadFromFileOnce().MEMINDEX_SKIP_TOOLS)) {
+        logger.debug('HOOK', 'Server runtime: file edit excluded by MEMINDEX_SKIP_TOOLS', { filePath });
         return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
       }
       const event: ServerRecordEventRequest = {

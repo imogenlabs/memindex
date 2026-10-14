@@ -8,7 +8,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { getProjectContext, getProjectName } from '../../src/utils/project-name.js';
 
-const ENVIRONMENTS_ENV = 'AGENT_MEM_PROJECT_ENVIRONMENTS';
+const ENVIRONMENTS_ENV = 'MEMINDEX_PROJECT_ENVIRONMENTS';
 const savedEnvironments = process.env[ENVIRONMENTS_ENV];
 
 let tmp: string;
@@ -73,9 +73,9 @@ describe('#2737 — named environments', () => {
   it('never creates settings.json while resolving a project name', () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'cm-2737-settings-'));
     try {
-      const env: Record<string, string | undefined> = { ...process.env, AGENT_MEM_DATA_DIR: dataDir };
+      const env: Record<string, string | undefined> = { ...process.env, MEMINDEX_DATA_DIR: dataDir };
       delete env[ENVIRONMENTS_ENV];
-      delete env.AGENT_MEM_PROJECT_NAME_SOURCE;
+      delete env.MEMINDEX_PROJECT_NAME_SOURCE;
       const result = Bun.spawnSync({
         cmd: [process.execPath, '--eval', `
           const { getProjectName, getProjectContext } = await import('./src/utils/project-name.ts');
@@ -97,7 +97,7 @@ describe('#2737 — named environments', () => {
 
   it('wins over a git-remote slug, keeping both derived keys readable', () => {
     execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', 'git@github.com:acme/api.git'], { stdio: 'ignore' });
-    const SOURCE_ENV = 'AGENT_MEM_PROJECT_NAME_SOURCE';
+    const SOURCE_ENV = 'MEMINDEX_PROJECT_NAME_SOURCE';
     const savedSource = process.env[SOURCE_ENV];
     process.env[SOURCE_ENV] = 'git-remote';
     try {

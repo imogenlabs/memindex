@@ -92,7 +92,7 @@ export interface RateLimitEntry extends RateLimitInfo {
    * Not part of the SDK payload: the Claude config-dir profile whose
    * credentials produced the snapshot (resolveConfigDirProfileKey). Quota is
    * per account, so a snapshot from one profile must not gate spawns billed to
-   * another after AGENT_MEM_CLAUDE_CONFIG_DIR changes. Absent = unscoped.
+   * another after MEMINDEX_CLAUDE_CONFIG_DIR changes. Absent = unscoped.
    */
   profile?: string;
 }
@@ -372,11 +372,11 @@ export function buildUsageLimitHitProps(
  * the observer draws on it (see RateLimitWindow), so only a refusal counts.
  */
 const UTILIZATION_THRESHOLD_SETTINGS: Partial<Record<RateLimitWindow, keyof SettingsDefaults>> = {
-  five_hour: 'AGENT_MEM_QUOTA_THRESHOLD_FIVE_HOUR',
-  seven_day_opus: 'AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY_OPUS',
-  seven_day_sonnet: 'AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY_SONNET',
-  seven_day: 'AGENT_MEM_QUOTA_THRESHOLD_SEVEN_DAY',
-  overage: 'AGENT_MEM_QUOTA_THRESHOLD_OVERAGE',
+  five_hour: 'MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR',
+  seven_day_opus: 'MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_OPUS',
+  seven_day_sonnet: 'MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_SONNET',
+  seven_day: 'MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY',
+  overage: 'MEMINDEX_QUOTA_THRESHOLD_OVERAGE',
 };
 
 /** Threshold settings already warned about: once per key per process, not per rate_limit_event. */
@@ -418,7 +418,7 @@ const RESET_GRACE_UTILIZATION_FLOOR = 0.85;
 /**
  * Why the guard stopped the observer, for the health ledger and the cooldown
  * notice. `quota_exhausted` is the provider's own refusal; `quota_guard` is
- * agent-mem's precautionary stop (a utilization threshold, the reset
+ * memindex's precautionary stop (a utilization threshold, the reset
  * buffer), taken while the provider was still accepting requests. The
  * SessionStart banner must not call the second one a spent allowance.
  */
@@ -526,7 +526,7 @@ function providerRejection(window: RateLimitWindow, entry: RateLimitEntry): Quot
 }
 
 /**
- * agent-mem's own stop while the provider still accepts requests: the
+ * memindex's own stop while the provider still accepts requests: the
  * window's utilization threshold, or the five-hour reset buffer.
  */
 function localGuard(
@@ -612,7 +612,7 @@ function isOtherProfile(entry: RateLimitEntry, profile: string | undefined): boo
 /**
  * Detects API-key auth from a free-form auth-method label. Matches the
  * verbose strings produced by `getAuthMethodDescription()` (e.g.
- * "API key (from ~/.agent-mem/.env)") as well as concise tokens like
+ * "API key (from ~/.memindex/.env)") as well as concise tokens like
  * "api_key".
  */
 export function isApiKeyAuth(authMethod: string): boolean {

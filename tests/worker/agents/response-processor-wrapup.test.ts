@@ -32,10 +32,10 @@ mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
   ...realSettingsDefaultsSnapshot,
   SettingsDefaultsManager: {
     loadFromFile: () => ({
-      AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
-      AGENT_MEM_TELEGRAM_ENABLED: 'false',
-      AGENT_MEM_GROK_BOT_AWARENESS_ENABLED: 'false',
-      AGENT_MEM_GROK_BOT_INJECT_ENABLED: 'false',
+      MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false',
+      MEMINDEX_TELEGRAM_ENABLED: 'false',
+      MEMINDEX_GROK_BOT_AWARENESS_ENABLED: 'false',
+      MEMINDEX_GROK_BOT_INJECT_ENABLED: 'false',
     }),
   },
 }));

@@ -37,12 +37,12 @@ export function runOneTimeV12_4_3Cleanup(
     return;
   }
 
-  if (process.env.AGENT_MEM_SKIP_CLEANUP_V12_4_3 === '1' && !dryRun) {
-    logger.warn('SYSTEM', 'v12.4.3 cleanup skipped via AGENT_MEM_SKIP_CLEANUP_V12_4_3=1; marker not written');
+  if (process.env.MEMINDEX_SKIP_CLEANUP_V12_4_3 === '1' && !dryRun) {
+    logger.warn('SYSTEM', 'v12.4.3 cleanup skipped via MEMINDEX_SKIP_CLEANUP_V12_4_3=1; marker not written');
     return;
   }
 
-  const dbPath = path.join(effectiveDataDir, 'agent-mem.db');
+  const dbPath = path.join(effectiveDataDir, 'memindex.db');
   if (!existsSync(dbPath)) {
     if (dryRun) {
       logger.info('SYSTEM', 'v12.4.3 cleanup --dry-run: no DB present, nothing to scan', { dbPath });
@@ -169,7 +169,7 @@ function executeCleanup(dbPath: string, effectiveDataDir: string, markerPath: st
   const effectiveBackupsDir = path.join(effectiveDataDir, 'backups');
   mkdirSync(effectiveBackupsDir, { recursive: true });
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
-  backupPath = path.join(effectiveBackupsDir, `agent-mem-pre-12.4.3-${ts}.db`);
+  backupPath = path.join(effectiveBackupsDir, `memindex-pre-12.4.3-${ts}.db`);
 
   const backupDb = new Database(dbPath, { readonly: true });
   let vacuumFailed = false;

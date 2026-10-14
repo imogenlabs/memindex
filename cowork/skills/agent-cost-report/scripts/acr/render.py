@@ -410,7 +410,7 @@ def details(d, open_):
     out.append("<h4>Mistakes by day</h4>")
     if s.get("mistakes_high_usd") is not None:
         out.append(f'<div class="muted">Upper bound: ≈{usd2(s["mistakes_high_usd"])} (adds 60-minute redo windows and project-wide fallback; {esc(s.get("mistakes_high_label", ""))}). '
-                   f'Low figure in the summary: {usd2(s["mistakes_estimated_usd"])} over {s.get("mistakes_turns_n", 0)} turns' + (f', {usd2(s["mistakes_unmatched_usd"])} of it in transcripts with no agent-mem session' if s.get("mistakes_unmatched_usd") else "") + ".</div>")
+                   f'Low figure in the summary: {usd2(s["mistakes_estimated_usd"])} over {s.get("mistakes_turns_n", 0)} turns' + (f', {usd2(s["mistakes_unmatched_usd"])} of it in transcripts with no memindex session' if s.get("mistakes_unmatched_usd") else "") + ".</div>")
     eps = {e["episode_id"]: e for e in b.get("episodes", [])}
     for x in d["timeline"].get("mistakes_by_day", []):
         pats = ", ".join(f"{PAT_SHORT.get(k, k)} {usd2(v)}" for k, v in sorted(x.get("by_pattern", {}).items(), key=lambda kv: -kv[1]))
@@ -454,7 +454,7 @@ def details(d, open_):
                                              f'<span class="id">{esc(li["content_session_id"])}<br>{esc(li["session_ids"][0])}</span>', esc(", ".join(map(str, li["evidence_ids"][:10])) + (" …" if len(li["evidence_ids"]) > 10 else ""))) for li in d["line_items"]]))
     out.append("<h4>Devices</h4>" + _table(["device", "id (short hash)", "sessions", "est. $", "extrapolated $"], [(esc(x["device"]), esc(x["id_hash"]), x["sessions"], usd2(x["agent_estimated_usd"]), usd2(x["extrapolated_usd"])) for x in d["by_device"]]))
     um = d["unmatched_transcripts"]
-    out.append(f'<h4>Unmatched transcripts</h4><div class="muted">{um["count"]} transcript session(s) on this box matched no agent-mem session: {usd2(um["usd"])} {tag("est")}, {um["tokens"]:,} tokens, counted in the totals. {esc(um.get("note") or "")}</div>')
+    out.append(f'<h4>Unmatched transcripts</h4><div class="muted">{um["count"]} transcript session(s) on this box matched no memindex session: {usd2(um["usd"])} {tag("est")}, {um["tokens"]:,} tokens, counted in the totals. {esc(um.get("note") or "")}</div>')
     out.append("<h4>Unpriced models</h4>" + (_table(["model", "role", "calls", "tokens", "reason"], [(esc(x["model"]), esc(x["role"]), x["calls"], f'{x["tokens"]:,}', esc(x["reason"])) for x in d["unpriced_models"]]) if d["unpriced_models"] else '<div class="muted">none</div>'))
     out.append(f'<h4>Labels</h4><div>{d["labels"]["reviewed"]} of {d["labels"]["total"]} labels reviewed; the rest are keyword drafts marked "draft label". Trivial sessions (no observations, no transcript, under a minute): {t.get("trivial_sessions", 0)}.</div>')
     out.append("<h4>Honesty rules</h4><ul><li>Every dollar figure is labeled ESTIMATE, MEASURED, or EXTRAPOLATED with its basis.</li><li>Measured provider spend is never shown as zero when it is unavailable.</li>"

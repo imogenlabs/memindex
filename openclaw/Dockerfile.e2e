@@ -6,26 +6,26 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 RUN npm install -g typescript@5
 
-WORKDIR /tmp/agent-mem-plugin
+WORKDIR /tmp/memindex-plugin
 
 COPY package.json tsconfig.json openclaw.plugin.json ./
 COPY src/ ./src/
 
 RUN NODE_ENV=development npm install && npx tsc
 
-RUN mkdir -p /tmp/agent-mem-installable/dist && \
-    cp dist/index.js /tmp/agent-mem-installable/dist/ && \
-    cp dist/index.d.ts /tmp/agent-mem-installable/dist/ 2>/dev/null || true && \
-    cp openclaw.plugin.json /tmp/agent-mem-installable/ && \
+RUN mkdir -p /tmp/memindex-installable/dist && \
+    cp dist/index.js /tmp/memindex-installable/dist/ && \
+    cp dist/index.d.ts /tmp/memindex-installable/dist/ 2>/dev/null || true && \
+    cp openclaw.plugin.json /tmp/memindex-installable/ && \
     node -e " \
       const pkg = { \
-        name: 'agent-mem', \
+        name: 'memindex', \
         version: '1.0.0', \
         type: 'module', \
         main: 'dist/index.js', \
         openclaw: { extensions: ['./dist/index.js'] } \
       }; \
-      require('fs').writeFileSync('/tmp/agent-mem-installable/package.json', JSON.stringify(pkg, null, 2)); \
+      require('fs').writeFileSync('/tmp/memindex-installable/package.json', JSON.stringify(pkg, null, 2)); \
     "
 
 WORKDIR /app
@@ -33,14 +33,14 @@ USER node
 
 RUN mkdir -p /home/node/.openclaw
 
-RUN node openclaw.mjs plugins install /tmp/agent-mem-installable
+RUN node openclaw.mjs plugins install /tmp/memindex-installable
 
-RUN node openclaw.mjs plugins enable agent-mem
+RUN node openclaw.mjs plugins enable memindex
 
 COPY --chown=node:node e2e-verify.sh /app/e2e-verify.sh
 USER root
 RUN chmod +x /app/e2e-verify.sh && \
-    cp /tmp/agent-mem-plugin/dist/mock-worker.js /app/mock-worker.js
+    cp /tmp/memindex-plugin/dist/mock-worker.js /app/mock-worker.js
 USER node
 
 CMD ["/bin/bash", "/app/e2e-verify.sh"]

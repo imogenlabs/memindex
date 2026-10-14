@@ -77,7 +77,7 @@ const fixture = String.raw`
 function run(kind: string, response: string): any {
   const dir = mkdtempSync(join(tmpdir(), 'sync-lookup-response-'));
   try {
-    const result = Bun.spawnSync([process.execPath, '-e', fixture], { cwd: join(import.meta.dir, '../../..'), env: { ...process.env, AGENT_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config'), REVISION_KIND: kind, LOOKUP_RESPONSE: response }, stdout: 'pipe', stderr: 'pipe' });
+    const result = Bun.spawnSync([process.execPath, '-e', fixture], { cwd: join(import.meta.dir, '../../..'), env: { ...process.env, MEMINDEX_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config'), REVISION_KIND: kind, LOOKUP_RESPONSE: response }, stdout: 'pipe', stderr: 'pipe' });
     if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
     return JSON.parse(new TextDecoder().decode(result.stdout).trim().split('\n').at(-1)!);
   } finally { rmSync(dir, { recursive: true, force: true }); }

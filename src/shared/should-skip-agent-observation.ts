@@ -23,9 +23,9 @@ export type AgentSkipReason = 'subagent_observation' | 'agent_type_excluded';
 
 export interface AgentSkipSettings {
   /** When 'true', skip every subagent observation. */
-  AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS: string;
+  MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: string;
   /** Comma-separated subagent agent_type values to skip (e.g. "workflow-subagent,Explore"). */
-  AGENT_MEM_SKIP_AGENT_TYPES: string;
+  MEMINDEX_SKIP_AGENT_TYPES: string;
 }
 
 export type AgentSkipDecision =
@@ -55,9 +55,9 @@ export function parseSkipAgentTypes(raw: string | undefined | null): Set<string>
  * may drop those.
  *
  * Union semantics for subagent events:
- *   - AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS === 'true' → skip (the robust
+ *   - MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS === 'true' → skip (the robust
  *     lever; independent of the exact type string).
- *   - Else agentType in AGENT_MEM_SKIP_AGENT_TYPES → skip (surgical).
+ *   - Else agentType in MEMINDEX_SKIP_AGENT_TYPES → skip (surgical).
  *
  * Defaults preserve current behavior: with the global toggle off and an empty
  * skip list, this never skips.
@@ -71,11 +71,11 @@ export function shouldSkipAgentObservation(
     return NO_SKIP;
   }
 
-  if (settings.AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS === 'true') {
+  if (settings.MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS === 'true') {
     return { skip: true, reason: 'subagent_observation' };
   }
 
-  if (agentType && parseSkipAgentTypes(settings.AGENT_MEM_SKIP_AGENT_TYPES).has(agentType)) {
+  if (agentType && parseSkipAgentTypes(settings.MEMINDEX_SKIP_AGENT_TYPES).has(agentType)) {
     return { skip: true, reason: 'agent_type_excluded' };
   }
 

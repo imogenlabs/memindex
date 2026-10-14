@@ -52,7 +52,7 @@ function runVersionCheck(pluginRoot: string, fakeBinDir: string): Promise<{ stde
         ...process.env,
         PATH: `${fakeBinDir}:${process.env.PATH ?? ''}`,
         CLAUDE_PLUGIN_ROOT: pluginRoot,
-        AGENT_MEM_DATA_DIR: join(pluginRoot, '.agent-mem'),
+        MEMINDEX_DATA_DIR: join(pluginRoot, '.memindex'),
         CLAUDE_CONFIG_DIR: join(pluginRoot, '.claude'),
       },
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -478,7 +478,7 @@ describe.skipIf(SKIP_NON_UNIX)('version-check Setup-phase ensurePluginDependenci
     // `require.resolve(dep, { paths: [nodeModules] })` reads as tree-scoped but
     // is not: `paths` only seeds Node's lookup, which then walks every ancestor
     // directory and always consults the global folders. Real plugin roots sit
-    // at ~/.claude/plugins/cache/agent-mem/agent-mem/<version>/, so a zod
+    // at ~/.claude/plugins/cache/memindex/memindex/<version>/, so a zod
     // anywhere above them — or installed globally — answered for the plugin's
     // own. The guard reported a gutted tree as complete and skipped repair,
     // silently reinstating the gh #3755 bug it exists to catch.
@@ -563,7 +563,7 @@ describe.skipIf(SKIP_NON_UNIX)('version-check install marker self-heal (#3092)',
 
     expect(code).toBe(0);
     expect(stderr).toContain('plugin dependencies missing (zod');
-    expect(stderr).toContain('npx agent-mem@latest install');
+    expect(stderr).toContain('npx memindex@latest install');
     expect(existsSync(join(pluginRoot, '.install-version'))).toBe(false);
     // The partial tree is preserved (#3972): no forced delete-and-reinstall.
     expect(existsSync(join(pluginRoot, PARTIAL_FETCH_ARTIFACT_REL))).toBe(true);

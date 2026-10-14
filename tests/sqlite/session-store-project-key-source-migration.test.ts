@@ -21,8 +21,8 @@ afterEach(() => {
 });
 
 function open(): { store: SessionStore; dbPath: string } {
-  tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-key-source-migration-'));
-  const dbPath = path.join(tempRoot, 'agent-mem.db');
+  tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-key-source-migration-'));
+  const dbPath = path.join(tempRoot, 'memindex.db');
   return { store: new SessionStore(dbPath), dbPath };
 }
 

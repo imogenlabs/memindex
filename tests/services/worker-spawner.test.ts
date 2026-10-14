@@ -71,7 +71,7 @@ const cliTelemetry = {
 };
 mock.module('../../src/services/telemetry/cli-telemetry.js', () => cliTelemetry);
 const TEST_DATA_DIR = mkdtempSync(join(tmpdir(), 'cmem-spawner-'));
-const ORIGINAL_DATA_DIR = process.env.AGENT_MEM_DATA_DIR;
+const ORIGINAL_DATA_DIR = process.env.MEMINDEX_DATA_DIR;
 
 afterAll(() => {
   mock.module('../../src/services/infrastructure/ProcessManager.js', () => realProcessManagerSnapshot);
@@ -79,8 +79,8 @@ afterAll(() => {
   mock.module('../../src/shared/worker-spawn-gate.js', () => realWorkerSpawnGateSnapshot);
   mock.module('../../src/shared/port-reclaim.js', () => realPortReclaimSnapshot);
   mock.module('../../src/services/telemetry/cli-telemetry.js', () => realCliTelemetrySnapshot);
-  if (ORIGINAL_DATA_DIR === undefined) delete process.env.AGENT_MEM_DATA_DIR;
-  else process.env.AGENT_MEM_DATA_DIR = ORIGINAL_DATA_DIR;
+  if (ORIGINAL_DATA_DIR === undefined) delete process.env.MEMINDEX_DATA_DIR;
+  else process.env.MEMINDEX_DATA_DIR = ORIGINAL_DATA_DIR;
   rmSync(TEST_DATA_DIR, { recursive: true, force: true });
 });
 
@@ -134,9 +134,9 @@ function resetMocks(): void {
   spawnGate.acquireSpawnLock.mockReturnValue(true);
   spawnGate.releaseSpawnLock.mockReset();
   cliTelemetry.captureCliEvent.mockClear();
-  // The spawner reads AGENT_MEM_DATA_DIR at call time, so point it at the
+  // The spawner reads MEMINDEX_DATA_DIR at call time, so point it at the
   // throwaway tree for every test (another suite file may have changed it).
-  process.env.AGENT_MEM_DATA_DIR = TEST_DATA_DIR;
+  process.env.MEMINDEX_DATA_DIR = TEST_DATA_DIR;
   rmSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'), { force: true });
 }
 
@@ -251,7 +251,7 @@ describe('ensureWorkerStarted startup readiness', () => {
     expect(result).toBe('dead');
     expect(processManager.spawnDaemon).not.toHaveBeenCalled();
     expect(getLastWorkerBootFailure()).toContain('EACCES');
-    expect(getLastWorkerBootFailure()).toContain('AGENT_MEM_WORKER_PORT');
+    expect(getLastWorkerBootFailure()).toContain('MEMINDEX_WORKER_PORT');
     const marker = readFileSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'), 'utf-8');
     expect(marker).toContain('cannot be bound');
     expect(marker).toContain('EACCES');
@@ -407,7 +407,7 @@ describe('ensureWorkerStarted validation guards', () => {
   });
 
   it('returns "dead" when workerScriptPath does not exist on disk', async () => {
-    const bogusPath = '/tmp/__agent-mem-test-nonexistent-worker-script.cjs';
+    const bogusPath = '/tmp/__memindex-test-nonexistent-worker-script.cjs';
     const result = await ensureWorkerStarted(39002, bogusPath);
     expect(result).toBe('dead');
   });
@@ -422,7 +422,7 @@ describe('ensureWorkerStarted validation guards', () => {
  */
 describe('Windows spawn cooldown keyed to a proven boot crash (plan-15 step 7)', () => {
   const originalPlatform = process.platform;
-  const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
+  const originalDataDir = process.env.MEMINDEX_DATA_DIR;
   let dataDir: string;
   const marker = () => join(dataDir, '.worker-start-attempted');
 
@@ -431,14 +431,14 @@ describe('Windows spawn cooldown keyed to a proven boot crash (plan-15 step 7)',
     portReclaim.reclaimGhostListeningPort.mockReset();
     portReclaim.reclaimGhostListeningPort.mockResolvedValue({ reclaimed: false, reason: 'not-supported', killedPids: [] });
     dataDir = mkdtempSync(join(tmpdir(), 'cmem-spawn-cooldown-'));
-    process.env.AGENT_MEM_DATA_DIR = dataDir;
+    process.env.MEMINDEX_DATA_DIR = dataDir;
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
   });
 
   afterEach(() => {
     Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
-    if (originalDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
-    else process.env.AGENT_MEM_DATA_DIR = originalDataDir;
+    if (originalDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+    else process.env.MEMINDEX_DATA_DIR = originalDataDir;
     rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -505,25 +505,25 @@ describe('Windows spawn cooldown keyed to a proven boot crash (plan-15 step 7)',
 });
 
 /**
- * AGENT_MEM_WORKER_AUTOSTART=false (#2828): the MCP server and `start` report
+ * MEMINDEX_WORKER_AUTOSTART=false (#2828): the MCP server and `start` report
  * on an externally managed worker but never launch, reclaim or clean up after
  * one. Read from settings.json at call time, so each test writes its own.
  */
-describe('ensureWorkerStarted with AGENT_MEM_WORKER_AUTOSTART=false', () => {
-  const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
+describe('ensureWorkerStarted with MEMINDEX_WORKER_AUTOSTART=false', () => {
+  const originalDataDir = process.env.MEMINDEX_DATA_DIR;
   let dataDir: string;
 
   beforeEach(() => {
     resetMocks();
     portReclaim.reclaimGhostListeningPort.mockReset();
     dataDir = mkdtempSync(join(tmpdir(), 'cmem-spawn-autostart-'));
-    process.env.AGENT_MEM_DATA_DIR = dataDir;
-    writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ AGENT_MEM_WORKER_AUTOSTART: 'false' }));
+    process.env.MEMINDEX_DATA_DIR = dataDir;
+    writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_AUTOSTART: 'false' }));
   });
 
   afterEach(() => {
-    if (originalDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
-    else process.env.AGENT_MEM_DATA_DIR = originalDataDir;
+    if (originalDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+    else process.env.MEMINDEX_DATA_DIR = originalDataDir;
     rmSync(dataDir, { recursive: true, force: true });
   });
 

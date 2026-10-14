@@ -153,14 +153,14 @@ describe('setup-runtime install marker', () => {
       const text = platformBunRemediation();
       expect(text.length).toBeGreaterThan(0);
       expect(text).toContain('Bun');
-      expect(text).toContain('agent-mem install');
+      expect(text).toContain('memindex install');
     });
 
     it('uv remediation is non-empty and references uv install', () => {
       const text = platformUvRemediation();
       expect(text.length).toBeGreaterThan(0);
       expect(text.toLowerCase()).toContain('uv');
-      expect(text).toContain('agent-mem install');
+      expect(text).toContain('memindex install');
     });
   });
 });
@@ -265,13 +265,13 @@ describe('tree-sitter CLI provisioning (#2910)', () => {
 
   beforeEach(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'tree-sitter-provision-'));
-    previousDataDir = process.env.AGENT_MEM_DATA_DIR;
-    process.env.AGENT_MEM_DATA_DIR = join(tempDir, 'data');
+    previousDataDir = process.env.MEMINDEX_DATA_DIR;
+    process.env.MEMINDEX_DATA_DIR = join(tempDir, 'data');
   });
 
   afterEach(() => {
-    if (previousDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
-    else process.env.AGENT_MEM_DATA_DIR = previousDataDir;
+    if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+    else process.env.MEMINDEX_DATA_DIR = previousDataDir;
     rmSync(tempDir, { recursive: true, force: true });
   });
 
@@ -406,7 +406,7 @@ echo 'tree-sitter 0.26.9'
     expect(summary.warnings).toEqual([
       expect.objectContaining({
         component: 'tree-sitter-cli-cache',
-        remediation: expect.stringContaining('npx agent-mem repair'),
+        remediation: expect.stringContaining('npx memindex repair'),
       }),
     ]);
     expect(existsSync(join(tempDir, 'data', 'last-install-error.json'))).toBe(false);

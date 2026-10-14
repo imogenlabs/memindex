@@ -5,13 +5,13 @@ import {
 } from '../../../src/cli/handlers/session-init.js';
 import type { SettingsDefaults } from '../../../src/shared/SettingsDefaultsManager.js';
 
-const OUTAGE_NOTICE = 'agent-mem worker unreachable for 3 consecutive hooks — memory features are degraded, but your prompts are not blocked.';
+const OUTAGE_NOTICE = 'memindex worker unreachable for 3 consecutive hooks — memory features are degraded, but your prompts are not blocked.';
 
 /** Worker down: every worker call falls back, and the notice store answers with `pendingNotice`. */
 function useUnreachableWorker(pendingNotice: string | null): Array<string | undefined> {
   const noticeRequests: Array<string | undefined> = [];
   setSessionInitDependenciesForTesting({
-    loadFromFileOnce: () => ({ AGENT_MEM_SEMANTIC_INJECT: 'false' }) as unknown as SettingsDefaults,
+    loadFromFileOnce: () => ({ MEMINDEX_SEMANTIC_INJECT: 'false' }) as unknown as SettingsDefaults,
     resolveRuntimeContext: () => ({ runtime: 'worker' }),
     shouldTrackProject: () => true,
     executeWithWorkerFallback: async () => ({ continue: true, reason: 'worker_unreachable' }) as never,

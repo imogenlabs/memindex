@@ -12,7 +12,7 @@ import { normalizeSubmittedPrompt } from '../../../src/cli/adapters/claude-code.
 // carry no user text, so the session-init hook stored the `[media prompt]`
 // placeholder for each one: 122 of 141 prompt rows fake in a single reported
 // session, roughly one per tool round. Qwen sends `submitted_prompt` precisely
-// to make the difference, and agent-mem never read it (#4215).
+// to make the difference, and memindex never read it (#4215).
 describe('normalizeSubmittedPrompt', () => {
   it('reports absence when the host does not send the field', () => {
     expect(normalizeSubmittedPrompt({ prompt: 'hello' })).toBeUndefined();
@@ -35,14 +35,14 @@ describe('normalizeSubmittedPrompt', () => {
 });
 
 describe('sessionInitHandler host-submitted prompt', () => {
-  const cwd = join(tmpdir(), 'agent-mem-qwen-session-init-test');
+  const cwd = join(tmpdir(), 'memindex-qwen-session-init-test');
 
   interface WorkerCall { apiPath: string; method: string; body: Record<string, unknown> }
 
   function install(workerCalls: WorkerCall[]): void {
     setSessionInitDependenciesForTesting({
       shouldTrackProject: () => true,
-      loadFromFileOnce: () => ({ AGENT_MEM_SEMANTIC_INJECT: 'false' }),
+      loadFromFileOnce: () => ({ MEMINDEX_SEMANTIC_INJECT: 'false' }),
       resolveRuntimeContext: () => ({ runtime: 'worker' }),
       isWorkerFallback: () => false,
       executeWithWorkerFallback: async (apiPath: string, method: string, body: unknown) => {

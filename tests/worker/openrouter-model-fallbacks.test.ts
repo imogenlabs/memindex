@@ -12,17 +12,17 @@ import { DEFAULT_OPENROUTER_API_URL, isOpenRouterApiUrl } from '../../src/shared
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 
 const ENV_KEYS = [
-  'AGENT_MEM_OPENROUTER_API_KEY',
-  'AGENT_MEM_OPENROUTER_BASE_URL',
-  'AGENT_MEM_OPENROUTER_MODEL',
+  'MEMINDEX_OPENROUTER_API_KEY',
+  'MEMINDEX_OPENROUTER_BASE_URL',
+  'MEMINDEX_OPENROUTER_MODEL',
   'OPENROUTER_BASE_URL',
-  'AGENT_MEM_ENV_FILE',
+  'MEMINDEX_ENV_FILE',
   'CMEM_PRO_ORIGIN',
 ] as const;
 
 const MESSAGES = [{ role: 'user' as const, content: 'hi' }];
 
-describe('AGENT_MEM_OPENROUTER_MODEL as a fallback list', () => {
+describe('MEMINDEX_OPENROUTER_MODEL as a fallback list', () => {
   let tempDir: string;
   let settingsPath: string;
   let savedEnv: Record<string, string | undefined>;
@@ -36,7 +36,7 @@ describe('AGENT_MEM_OPENROUTER_MODEL as a fallback list', () => {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
-    process.env.AGENT_MEM_ENV_FILE = join(tempDir, '.env');
+    process.env.MEMINDEX_ENV_FILE = join(tempDir, '.env');
   });
 
   afterEach(() => {
@@ -49,8 +49,8 @@ describe('AGENT_MEM_OPENROUTER_MODEL as a fallback list', () => {
 
   const write = (model: unknown): void => {
     writeFileSync(settingsPath, JSON.stringify({
-      AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-personal',
-      AGENT_MEM_OPENROUTER_MODEL: model,
+      MEMINDEX_OPENROUTER_API_KEY: 'sk-or-personal',
+      MEMINDEX_OPENROUTER_MODEL: model,
     }));
   };
 
@@ -88,7 +88,7 @@ describe('AGENT_MEM_OPENROUTER_MODEL as a fallback list', () => {
   });
 
   it('falls back to the shipped default for an empty or unusable setting', () => {
-    const shipped = SettingsDefaultsManager.getAllDefaults().AGENT_MEM_OPENROUTER_MODEL;
+    const shipped = SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL;
     for (const raw of [[], '', '   ', ',,', 42]) {
       write(raw);
       const config = resolveOpenRouterConfig(settingsPath);

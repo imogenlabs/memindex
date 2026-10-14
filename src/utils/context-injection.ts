@@ -3,12 +3,15 @@ import path from 'path';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { toBmpSafe } from './bmp-safe.js';
 
-export const CONTEXT_TAG_OPEN = '<agent-mem-context>';
-export const CONTEXT_TAG_CLOSE = '</agent-mem-context>';
+export const CONTEXT_TAG_OPEN = '<memindex-context>';
+export const CONTEXT_TAG_CLOSE = '</memindex-context>';
 
-// Blocks written by upstream claude-mem are still found, and replaced in place by the new tag.
-const LEGACY_CONTEXT_TAG_OPEN = '<claude-mem-context>';
-const LEGACY_CONTEXT_TAG_CLOSE = '</claude-mem-context>';
+// Blocks written under the earlier Agent Mem name or by upstream claude-mem are still found,
+// and replaced in place by the new tag.
+const LEGACY_CONTEXT_TAGS = ['agent-mem-context', 'claude-mem-context'].map(name => ({
+  open: `<${name}>`,
+  close: `</${name}>`,
+}));
 
 /**
  * Where the managed context block sits in `content`, from its opening tag
@@ -22,8 +25,11 @@ const LEGACY_CONTEXT_TAG_CLOSE = '</claude-mem-context>';
  * swallow the user's text between it and the block.
  */
 export function findContextBlockRange(content: string): { start: number; end: number } | null {
-  return findBlockRange(content, CONTEXT_TAG_OPEN, CONTEXT_TAG_CLOSE)
-    ?? findBlockRange(content, LEGACY_CONTEXT_TAG_OPEN, LEGACY_CONTEXT_TAG_CLOSE);
+  return [{ open: CONTEXT_TAG_OPEN, close: CONTEXT_TAG_CLOSE }, ...LEGACY_CONTEXT_TAGS]
+    .reduce<{ start: number; end: number } | null>(
+      (found, tag) => found ?? findBlockRange(content, tag.open, tag.close),
+      null,
+    );
 }
 
 function findBlockRange(content: string, open: string, closeTag: string): { start: number; end: number } | null {

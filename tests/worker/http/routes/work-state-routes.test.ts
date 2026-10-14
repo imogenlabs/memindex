@@ -57,8 +57,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   loggerSpies.forEach(spy => spy.mockRestore());
-  delete process.env.AGENT_MEM_EXCLUDED_PROJECTS;
-  delete process.env.AGENT_MEM_PROJECT_ENVIRONMENTS;
+  delete process.env.MEMINDEX_EXCLUDED_PROJECTS;
+  delete process.env.MEMINDEX_PROJECT_ENVIRONMENTS;
   await new Promise<void>((resolve, reject) => {
     if (!server) {
       resolve();
@@ -158,11 +158,11 @@ describe('WorkStateRoutes', () => {
   });
 
   it('does not save for a project the user excluded', async () => {
-    process.env.AGENT_MEM_EXCLUDED_PROJECTS = basename(checkout);
+    process.env.MEMINDEX_EXCLUDED_PROJECTS = basename(checkout);
 
     const response = await write({ cwd: checkout, list: 'release', fields: { task: 'publish' } });
 
-    expect(await response.text()).toBe('Not saved: this project is excluded from agent-mem (AGENT_MEM_EXCLUDED_PROJECTS).');
+    expect(await response.text()).toBe('Not saved: this project is excluded from memindex (MEMINDEX_EXCLUDED_PROJECTS).');
     expect(store.getWorkStateEntries([project])).toEqual([]);
   });
 
@@ -209,7 +209,7 @@ describe('WorkStateRoutes', () => {
 
   it('closes the same checkout task after its configured project key changes', async () => {
     await write({ cwd: checkout, list: 'release', fields: { task: 'publish', status: 'todo' } });
-    process.env.AGENT_MEM_PROJECT_ENVIRONMENTS = JSON.stringify([{ name: 'configured-project', patterns: [checkout] }]);
+    process.env.MEMINDEX_PROJECT_ENVIRONMENTS = JSON.stringify([{ name: 'configured-project', patterns: [checkout] }]);
     const keys = getProjectContext(checkout).allProjects;
     expect(keys).toContain(project);
     expect(keys).toContain('configured-project');

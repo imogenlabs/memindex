@@ -4,7 +4,7 @@ import { withLegacySettingKeys } from '../../shared/env-compat.js';
 import { settingsTarget } from '../../shared/settings-document.js';
 
 /**
- * Read a agent-mem settings.json as a flat key/value record, unwrapping the
+ * Read a memindex settings.json as a flat key/value record, unwrapping the
  * legacy `env`-nested shape. Returns null when the file is missing or not a
  * JSON object; throws on invalid JSON so callers choose their own recovery.
  */

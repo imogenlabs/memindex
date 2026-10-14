@@ -66,7 +66,7 @@ describe('built local MCP progressive stdio integration', () => {
     const address = server.address() as { port: number };
     const transport = new StdioClientTransport({
       command: 'node', args: [join(process.cwd(), 'plugin/scripts/mcp-server.cjs')], cwd: process.cwd(), stderr: 'pipe',
-      env: { ...process.env, AGENT_MEM_WORKER_PORT: String(address.port), AGENT_MEM_WORKER_HOST: '127.0.0.1', AGENT_MEM_WORKER_AUTOSTART: 'false', AGENT_MEM_RUNTIME: 'worker' } as Record<string, string>,
+      env: { ...process.env, MEMINDEX_WORKER_PORT: String(address.port), MEMINDEX_WORKER_HOST: '127.0.0.1', MEMINDEX_WORKER_AUTOSTART: 'false', MEMINDEX_RUNTIME: 'worker' } as Record<string, string>,
     });
     const client = new Client({ name: 'progressive-stdio-fixture', version: '1' });
     transport.stderr?.on('data', () => {});
@@ -150,7 +150,7 @@ describe('built local MCP progressive stdio integration', () => {
     const address = server.address() as { port: number };
     const transport = new StdioClientTransport({
       command: 'node', args: [join(process.cwd(), 'plugin/scripts/mcp-server.cjs')], cwd: process.cwd(), stderr: 'pipe',
-      env: { ...process.env, AGENT_MEM_RUNTIME: 'server', AGENT_MEM_SERVER_URL: `http://127.0.0.1:${address.port}`, AGENT_MEM_SERVER_API_KEY: 'owned-fixture-key', AGENT_MEM_SERVER_PROJECT_ID: 'project-fixture', AGENT_MEM_WORKER_PORT: String(address.port), AGENT_MEM_WORKER_HOST: '127.0.0.1', AGENT_MEM_WORKER_AUTOSTART: 'false' } as Record<string, string>,
+      env: { ...process.env, MEMINDEX_RUNTIME: 'server', MEMINDEX_SERVER_URL: `http://127.0.0.1:${address.port}`, MEMINDEX_SERVER_API_KEY: 'owned-fixture-key', MEMINDEX_SERVER_PROJECT_ID: 'project-fixture', MEMINDEX_WORKER_PORT: String(address.port), MEMINDEX_WORKER_HOST: '127.0.0.1', MEMINDEX_WORKER_AUTOSTART: 'false' } as Record<string, string>,
     });
     const client = new Client({ name: 'server-model-text-fixture', version: '1' });
     transport.stderr?.on('data', () => {});
@@ -183,7 +183,7 @@ describe('built local MCP progressive stdio integration', () => {
       }
       const unavailable = await client.callTool({ name: 'mem_search', arguments: { query: 'decision' } }) as CallToolResult;
       expect(unavailable.isError).toBe(true);
-      expect(modelText(unavailable)).toContain('hosted agent-mem MCP');
+      expect(modelText(unavailable)).toContain('hosted memindex MCP');
       const note = await client.callTool({ name: 'save_memory', arguments: { text: 'A server-scoped note.' } }) as CallToolResult;
       expect(note.isError).toBe(true);
       expect(modelText(note)).toContain('observation_add');

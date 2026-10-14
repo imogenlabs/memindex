@@ -20,20 +20,20 @@ export interface RedisQueueConfig {
 }
 
 export function getObservationQueueEngineName(): ObservationQueueEngineName {
-  const raw = getQueueSetting('AGENT_MEM_QUEUE_ENGINE').trim().toLowerCase();
+  const raw = getQueueSetting('MEMINDEX_QUEUE_ENGINE').trim().toLowerCase();
   if (raw === 'sqlite' || raw === 'bullmq') {
     return raw;
   }
-  throw new Error(`Invalid AGENT_MEM_QUEUE_ENGINE=${raw}; expected sqlite or bullmq`);
+  throw new Error(`Invalid MEMINDEX_QUEUE_ENGINE=${raw}; expected sqlite or bullmq`);
 }
 
 export function getRedisQueueConfig(): RedisQueueConfig {
   const engine = getObservationQueueEngineName();
-  const mode = normalizeRedisMode(getQueueSetting('AGENT_MEM_REDIS_MODE'));
-  const url = getQueueSetting('AGENT_MEM_REDIS_URL').trim() || null;
-  const host = getQueueSetting('AGENT_MEM_REDIS_HOST').trim() || '127.0.0.1';
-  const port = parseRedisPort(getQueueSetting('AGENT_MEM_REDIS_PORT'));
-  const prefix = sanitizePrefix(getQueueSetting('AGENT_MEM_QUEUE_REDIS_PREFIX'));
+  const mode = normalizeRedisMode(getQueueSetting('MEMINDEX_REDIS_MODE'));
+  const url = getQueueSetting('MEMINDEX_REDIS_URL').trim() || null;
+  const host = getQueueSetting('MEMINDEX_REDIS_HOST').trim() || '127.0.0.1';
+  const port = parseRedisPort(getQueueSetting('MEMINDEX_REDIS_PORT'));
+  const prefix = sanitizePrefix(getQueueSetting('MEMINDEX_QUEUE_REDIS_PREFIX'));
   const connection = url ? connectionFromUrl(url) : connectionFromHost(host, port);
 
   return {
@@ -65,19 +65,19 @@ function normalizeRedisMode(value: string): RedisMode {
   if (normalized === 'external' || normalized === 'managed' || normalized === 'docker') {
     return normalized;
   }
-  throw new Error(`Invalid AGENT_MEM_REDIS_MODE=${value}; expected external, managed, or docker`);
+  throw new Error(`Invalid MEMINDEX_REDIS_MODE=${value}; expected external, managed, or docker`);
 }
 
 function parseRedisPort(value: string): number {
   const port = /^\d+$/.test(value.trim()) ? Number(value.trim()) : NaN;
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-    throw new Error(`Invalid AGENT_MEM_REDIS_PORT=${value}; expected a TCP port`);
+    throw new Error(`Invalid MEMINDEX_REDIS_PORT=${value}; expected a TCP port`);
   }
   return port;
 }
 
 function sanitizePrefix(value: string): string {
-  return (value.trim() || 'agent_mem').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return (value.trim() || 'memindex').replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
 function connectionFromHost(host: string, port: number): RedisOptions {
@@ -93,13 +93,13 @@ function connectionFromHost(host: string, port: number): RedisOptions {
 function connectionFromUrl(rawUrl: string): RedisOptions {
   const parsed = new URL(rawUrl);
   if (parsed.protocol !== 'redis:' && parsed.protocol !== 'rediss:') {
-    throw new Error('AGENT_MEM_REDIS_URL must use redis:// or rediss://');
+    throw new Error('MEMINDEX_REDIS_URL must use redis:// or rediss://');
   }
   const db = parsed.pathname.length > 1
     ? (/^\d+$/.test(parsed.pathname.slice(1)) ? Number(parsed.pathname.slice(1)) : NaN)
     : undefined;
   if (db !== undefined && (!Number.isInteger(db) || db < 0)) {
-    throw new Error(`Invalid Redis database in AGENT_MEM_REDIS_URL: ${parsed.pathname}`);
+    throw new Error(`Invalid Redis database in MEMINDEX_REDIS_URL: ${parsed.pathname}`);
   }
   return {
     host: parsed.hostname.replace(/^\[|\]$/g, '') || '127.0.0.1',

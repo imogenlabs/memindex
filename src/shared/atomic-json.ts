@@ -74,7 +74,7 @@ export function writeJsonFileAtomic(
         // other resolution failures must never turn a link into a regular file.
         if ((realpathErr as NodeJS.ErrnoException).code !== 'ENOENT') throw realpathErr;
         const realpathError = realpathErr instanceof Error ? realpathErr : new Error(String(realpathErr));
-        emitDiagnostic(`agent-mem: realpathSync failed for ${resolved}, resolving symlink manually: ${realpathError.message}\n`);
+        emitDiagnostic(`memindex: realpathSync failed for ${resolved}, resolving symlink manually: ${realpathError.message}\n`);
         const linkTarget = readlinkSync(resolved);
         resolved = resolve(dirname(resolved), linkTarget);
       }
@@ -127,7 +127,7 @@ export function writeJsonFileAtomic(
         fsyncSync(dirFd);
       } catch (dirSyncErr) {
         const dirSyncError = dirSyncErr instanceof Error ? dirSyncErr : new Error(String(dirSyncErr));
-        emitDiagnostic(`agent-mem: directory fsync failed for ${dir}: ${dirSyncError.message}\n`);
+        emitDiagnostic(`memindex: directory fsync failed for ${dir}: ${dirSyncError.message}\n`);
       } finally {
         if (dirFd !== undefined) {
           try { closeSync(dirFd); } catch { /* ignore */ }

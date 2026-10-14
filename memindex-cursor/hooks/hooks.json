@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeSubmitPrompt": [
+      { "command": "npx -y memindex hook cursor session-init" },
+      { "command": "npx -y memindex hook cursor context" }
+    ],
+    "afterMCPExecution": [
+      { "command": "npx -y memindex hook cursor observation" }
+    ],
+    "afterShellExecution": [
+      { "command": "npx -y memindex hook cursor observation" }
+    ],
+    "afterFileEdit": [
+      { "command": "npx -y memindex hook cursor file-edit" }
+    ],
+    "stop": [
+      { "command": "npx -y memindex hook cursor summarize" }
+    ]
+  }
+}

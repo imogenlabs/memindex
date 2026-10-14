@@ -11,7 +11,7 @@
  * Unlike transcripts, memory is ALREADY distilled — each topic file is the same
  * KIND of artifact the observation generator produces. So memory-ingest does NOT
  * run the generation pipeline. It stores each file's prose DIRECTLY as an
- * observation (mechanical store-direct, zero model spend), reusing agent-mem's
+ * observation (mechanical store-direct, zero model spend), reusing memindex's
  * existing `storeObservation` seam (content-hash dedup + Chroma sync).
  *
  * Reads stay inside Claude Code's projects directory: every source is resolved

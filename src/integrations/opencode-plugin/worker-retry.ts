@@ -1,7 +1,7 @@
 /**
  * Retry for capture POSTs that find the worker not listening yet.
  *
- * Nothing in OpenCode starts agent-mem's worker directly: the MCP server
+ * Nothing in OpenCode starts memindex's worker directly: the MCP server
  * OpenCode launches from opencode.json (#3621) starts it through the shared
  * ensureWorkerStarted, which takes a few seconds. A capture POST refused in
  * that window would be lost, so it is retried in the background with growing

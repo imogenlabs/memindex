@@ -59,7 +59,7 @@ const RESTART_PAGE_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Restart agent-mem worker</title>
+<title>Restart memindex worker</title>
 <style>
   :root { color-scheme: light dark; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center;
@@ -78,7 +78,7 @@ const RESTART_PAGE_HTML = `<!doctype html>
 </head>
 <body>
 <main>
-  <h1>Restart the agent-mem memory worker</h1>
+  <h1>Restart the memindex memory worker</h1>
   <p>The memory observer stopped saving. A restart clears almost every outage.</p>
   <button id="go" type="button">Restart worker</button>
   <div id="status" role="status" aria-live="polite"></div>
@@ -144,7 +144,7 @@ const RESTART_PAGE_HTML = `<!doctype html>
     if (await waitForSuccessor(deadlineMs)) {
       status.textContent = 'Memory worker restarted. You can close this tab.';
     } else {
-      status.textContent = 'Still not answering. Run: npx agent-mem doctor';
+      status.textContent = 'Still not answering. Run: npx memindex doctor';
       button.disabled = false;
     }
   });

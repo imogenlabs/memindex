@@ -7,16 +7,16 @@ import { join } from 'path';
  * DATA_DIR is resolved at module import time (src/shared/paths.ts), so the
  * self-heal state file path is locked in the moment stale-spawn-recovery.ts
  * first loads. To isolate state on disk per test file we set
- * AGENT_MEM_DATA_DIR BEFORE the dynamic import below — any static import
+ * MEMINDEX_DATA_DIR BEFORE the dynamic import below — any static import
  * graph that touches paths.ts would defeat this, so only node builtins are
  * statically imported here.
  */
 const TMP_DIR = mkdtempSync(join(tmpdir(), 'cm-selfheal-'));
 // Restored in afterAll: deleting it instead would unpin the preload's temp data
 // dir for every later test file in this run, sending lazily resolved paths to
-// the real ~/.agent-mem.
-const ORIGINAL_DATA_DIR = process.env.AGENT_MEM_DATA_DIR;
-process.env.AGENT_MEM_DATA_DIR = TMP_DIR;
+// the real ~/.memindex.
+const ORIGINAL_DATA_DIR = process.env.MEMINDEX_DATA_DIR;
+process.env.MEMINDEX_DATA_DIR = TMP_DIR;
 
 const {
   canAttemptClaudeCliSelfHeal,
@@ -29,9 +29,9 @@ const {
 
 afterAll(() => {
   if (ORIGINAL_DATA_DIR === undefined) {
-    delete process.env.AGENT_MEM_DATA_DIR;
+    delete process.env.MEMINDEX_DATA_DIR;
   } else {
-    process.env.AGENT_MEM_DATA_DIR = ORIGINAL_DATA_DIR;
+    process.env.MEMINDEX_DATA_DIR = ORIGINAL_DATA_DIR;
   }
   rmSync(TMP_DIR, { recursive: true, force: true });
 });

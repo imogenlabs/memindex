@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { legacyNamesOf } from '../../shared/env-compat.js';
+
 export type InstallRuntimeId = 'worker' | 'server';
 
 /**
@@ -16,23 +18,23 @@ export function normalizeRuntimeFlag(value: string | undefined): InstallRuntimeI
   return null;
 }
 
-// Phase 1d back-compat: also clear the legacy AGENT_MEM_SERVER_BETA_*
+// Phase 1d back-compat: also clear the legacy MEMINDEX_SERVER_BETA_*
 // settings keys so an uninstall fully tears down installs done before the
 // rename.
 const SERVER_RUNTIME_KEYS = [
-  'AGENT_MEM_RUNTIME',
-  'AGENT_MEM_SERVER_URL',
-  'AGENT_MEM_SERVER_API_KEY',
-  'AGENT_MEM_SERVER_PROJECT_ID',
-  'AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID',
-  'AGENT_MEM_SERVER_BETA_URL',
-  'AGENT_MEM_SERVER_BETA_API_KEY',
-  'AGENT_MEM_SERVER_BETA_PROJECT_ID',
+  'MEMINDEX_RUNTIME',
+  'MEMINDEX_SERVER_URL',
+  'MEMINDEX_SERVER_API_KEY',
+  'MEMINDEX_SERVER_PROJECT_ID',
+  'MEMINDEX_SERVER_PREVIOUS_API_KEY_ID',
+  'MEMINDEX_SERVER_BETA_URL',
+  'MEMINDEX_SERVER_BETA_API_KEY',
+  'MEMINDEX_SERVER_BETA_PROJECT_ID',
 ];
 
-// Settings written by upstream claude-mem use CLAUDE_MEM_* names, which the
-// loader still honors, so uninstall clears those too.
+// Settings written under the older AGENT_MEM_* or upstream CLAUDE_MEM_* names,
+// which the loader still honors, so uninstall clears those too.
 export const SERVER_RUNTIME_SETTINGS_KEYS: readonly string[] = Object.freeze([
   ...SERVER_RUNTIME_KEYS,
-  ...SERVER_RUNTIME_KEYS.map((key) => key.replace(/^AGENT_MEM_/, 'CLAUDE_MEM_')),
+  ...SERVER_RUNTIME_KEYS.flatMap(legacyNamesOf),
 ]);

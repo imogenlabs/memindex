@@ -15,10 +15,10 @@ function legacyKey(title: string, platform = 'claude', agent = 'main') {
 
 it('rebuilds old Unicode keys before storage can merge a distinct incoming title', () => {
   const root = mkdtempSync(join(tmpdir(), 'cm-unicode-upgrade-'));
-  const saved = process.env.AGENT_MEM_DEDUP_ENABLED;
+  const saved = process.env.MEMINDEX_DEDUP_ENABLED;
   let store: SessionStore | undefined;
   try {
-    process.env.AGENT_MEM_DEDUP_ENABLED = 'false';
+    process.env.MEMINDEX_DEDUP_ENABLED = 'false';
     const path = join(root, 'memory.db');
     store = new SessionStore(path);
     const sid = store.createSDKSession('original', 'project', 'prompt');
@@ -32,7 +32,7 @@ it('rebuilds old Unicode keys before storage can merge a distinct incoming title
     store.close();
     store = new SessionStore(path);
     expect(store.db.query('SELECT title_norm_key FROM observations WHERE id = ?').get(hindi)).toEqual({ title_norm_key: computeTitleNormKey('project', 'claude', 'कि') });
-    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
+    process.env.MEMINDEX_DEDUP_ENABLED = 'true';
     for (const mem of ['new', 'accent']) {
       const id = store.createSDKSession(mem, 'project', 'prompt'); store.updateMemorySessionId(id, mem);
     }
@@ -46,7 +46,7 @@ it('rebuilds old Unicode keys before storage can merge a distinct incoming title
     expect(store.db.query('SELECT id, title_norm_key, occurrence_count FROM observations ORDER BY id').all()).toEqual(before);
   } finally {
     store?.close(); rmSync(root, { recursive: true, force: true });
-    if (saved === undefined) delete process.env.AGENT_MEM_DEDUP_ENABLED; else process.env.AGENT_MEM_DEDUP_ENABLED = saved;
+    if (saved === undefined) delete process.env.MEMINDEX_DEDUP_ENABLED; else process.env.MEMINDEX_DEDUP_ENABLED = saved;
   }
 });
 

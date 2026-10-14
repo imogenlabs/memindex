@@ -21,7 +21,7 @@ const DEFAULT_CONNECTION_TIMEOUT_MS = 5_000;
 const DEFAULT_STATEMENT_TIMEOUT_MS = 30_000;
 
 export function getPostgresDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string | null {
-  return env.AGENT_MEM_SERVER_DATABASE_URL || null;
+  return env.MEMINDEX_SERVER_DATABASE_URL || null;
 }
 
 export function parsePostgresConfig(options: ParsePostgresConfigOptions = {}): PostgresConfig | null {
@@ -29,17 +29,17 @@ export function parsePostgresConfig(options: ParsePostgresConfigOptions = {}): P
   const connectionString = getPostgresDatabaseUrl(env);
   if (!connectionString) {
     if (options.requireDatabaseUrl) {
-      throw new Error('Postgres requires AGENT_MEM_SERVER_DATABASE_URL');
+      throw new Error('Postgres requires MEMINDEX_SERVER_DATABASE_URL');
     }
     return null;
   }
 
   return {
     connectionString,
-    max: parsePositiveInt(env.AGENT_MEM_POSTGRES_POOL_MAX, DEFAULT_POOL_MAX),
-    idleTimeoutMillis: parsePositiveInt(env.AGENT_MEM_POSTGRES_IDLE_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS),
-    connectionTimeoutMillis: parsePositiveInt(env.AGENT_MEM_POSTGRES_CONNECTION_TIMEOUT_MS, DEFAULT_CONNECTION_TIMEOUT_MS),
-    statementTimeoutMillis: parsePositiveInt(env.AGENT_MEM_POSTGRES_STATEMENT_TIMEOUT_MS, DEFAULT_STATEMENT_TIMEOUT_MS),
+    max: parsePositiveInt(env.MEMINDEX_POSTGRES_POOL_MAX, DEFAULT_POOL_MAX),
+    idleTimeoutMillis: parsePositiveInt(env.MEMINDEX_POSTGRES_IDLE_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS),
+    connectionTimeoutMillis: parsePositiveInt(env.MEMINDEX_POSTGRES_CONNECTION_TIMEOUT_MS, DEFAULT_CONNECTION_TIMEOUT_MS),
+    statementTimeoutMillis: parsePositiveInt(env.MEMINDEX_POSTGRES_STATEMENT_TIMEOUT_MS, DEFAULT_STATEMENT_TIMEOUT_MS),
     ssl: parseSsl(connectionString, env)
   };
 }
@@ -55,10 +55,10 @@ function parsePositiveInt(value: string | undefined, fallback: number): number {
 }
 
 function parseSsl(connectionString: string, env: NodeJS.ProcessEnv): boolean | { rejectUnauthorized: boolean } {
-  if (env.AGENT_MEM_POSTGRES_SSL === 'disable' || env.PGSSLMODE === 'disable') {
+  if (env.MEMINDEX_POSTGRES_SSL === 'disable' || env.PGSSLMODE === 'disable') {
     return false;
   }
-  if (env.AGENT_MEM_POSTGRES_SSL === 'require' || env.PGSSLMODE === 'require') {
+  if (env.MEMINDEX_POSTGRES_SSL === 'require' || env.PGSSLMODE === 'require') {
     return { rejectUnauthorized: false };
   }
 

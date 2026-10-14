@@ -58,7 +58,7 @@ const OTHER_SKILL: SkillClassification = {
  * - Non-strings / empty → other + third_party
  * - Trim + lowercase
  * - Strip a leading `/` so slash tokens and Skill names share a path
- * - If the token contains `:`, keep the last segment (`agent-mem:mem-search`
+ * - If the token contains `:`, keep the last segment (`memindex:mem-search`
  *   and `cowork:mem-search` both become `mem-search`)
  * - Never return the original string
  */

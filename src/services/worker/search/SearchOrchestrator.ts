@@ -127,7 +127,7 @@ export class SearchOrchestrator {
       };
     }
 
-    // No Chroma strategy: Chroma is turned off (AGENT_MEM_CHROMA_ENABLED=false).
+    // No Chroma strategy: Chroma is turned off (MEMINDEX_CHROMA_ENABLED=false).
     // Answer from SQLite/FTS5, as SearchManager.search() does without Chroma,
     // instead of an empty result that reads as "no matches" (#4284). Knowledge
     // corpus builds with a query filter reach this path.

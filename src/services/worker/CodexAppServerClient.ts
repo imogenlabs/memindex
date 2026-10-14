@@ -19,7 +19,7 @@ import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { getSupervisor } from '../../supervisor/index.js';
 import { logger } from '../../utils/logger.js';
 
-const APP_SERVER_WORKDIR_PREFIX = 'agent-mem-codex-app-server-';
+const APP_SERVER_WORKDIR_PREFIX = 'memindex-codex-app-server-';
 const MAX_PROTOCOL_LINE_BYTES = 8 * 1024 * 1024;
 const MAX_STDERR_TAIL_BYTES = 64 * 1024;
 const INTERRUPT_TIMEOUT_MS = 5_000;
@@ -271,7 +271,7 @@ function createPrivateRuntime(nativeCodexHome: string): PrivateRuntime {
     if (!authStat.isFile()) throw codexSetupError(`Codex ChatGPT auth is not a file: ${nativeAuth}`);
     if (process.platform !== 'win32') {
       if (typeof process.getuid === 'function' && authStat.uid !== process.getuid()) {
-        throw codexSetupError(`Codex ChatGPT auth is not owned by the agent-mem worker user: ${nativeAuth}`);
+        throw codexSetupError(`Codex ChatGPT auth is not owned by the memindex worker user: ${nativeAuth}`);
       }
       if ((authStat.mode & 0o077) !== 0) {
         throw codexSetupError(`Codex ChatGPT auth permissions must deny group and other access: ${nativeAuth}`);
@@ -284,7 +284,7 @@ function createPrivateRuntime(nativeCodexHome: string): PrivateRuntime {
       throw codexSetupError(`Cannot read Codex ChatGPT auth: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (!isObject(auth) || (auth.auth_mode !== 'chatgpt' && auth.auth_mode !== 'chatgptAuthTokens')) {
-      throw codexSetupError('agent-mem requires Codex CLI to be logged in with ChatGPT, not an API key');
+      throw codexSetupError('memindex requires Codex CLI to be logged in with ChatGPT, not an API key');
     }
 
     const scopedAuth = join(codexHome, 'auth.json');
@@ -412,10 +412,10 @@ export class CodexAppServerClient {
       runtimeWorkspaceRoots: [workspace],
       approvalPolicy: 'on-request',
       sandbox: 'read-only',
-      serviceName: 'agent-mem',
+      serviceName: 'memindex',
       baseInstructions: '',
       developerInstructions: [
-        'You are the agent-mem memory compression worker.',
+        'You are the memindex memory compression worker.',
         'Use only the supplied text. Do not call tools or inspect the host.',
         'Return the requested text in the JSON content field.',
       ].join(' '),
@@ -677,7 +677,7 @@ export class CodexAppServerClient {
       }
 
       await this.request('initialize', {
-        clientInfo: { name: 'agent_mem', title: 'agent-mem', version: '1' },
+        clientInfo: { name: 'memindex', title: 'memindex', version: '1' },
         capabilities: {
           experimentalApi: true,
           requestAttestation: false,
@@ -797,7 +797,7 @@ export class CodexAppServerClient {
       return;
     }
     if (method.includes('requestApproval')) {
-      this.writeMessage({ id, result: { decision: 'decline', reason: 'agent-mem does not permit tools' } });
+      this.writeMessage({ id, result: { decision: 'decline', reason: 'memindex does not permit tools' } });
       return;
     }
     if (method === 'mcpServer/elicitation/request') {

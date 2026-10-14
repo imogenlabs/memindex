@@ -103,7 +103,7 @@ describe('OpenAICompatibleProvider conversation history', () => {
     } as any));
     loadFromFileSpy = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      AGENT_MEM_TIER_ROUTING_ENABLED: 'false',
+      MEMINDEX_TIER_ROUTING_ENABLED: 'false',
     }));
   });
 

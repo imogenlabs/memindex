@@ -39,11 +39,11 @@ function baseInput(overrides: Record<string, unknown> = {}) {
   return {
     toolUseId: 'toolu_01',
     contentSessionId: 'content-session-a',
-    project: 'agent-mem',
+    project: 'memindex',
     toolName: 'Read',
     toolInput: '{"file_path":"/tmp/a.ts"}',
     toolResponse: '{"ok":true}',
-    cwd: '/workspace/agent-mem',
+    cwd: '/workspace/memindex',
     promptNumber: 3,
     ...overrides,
   } as Parameters<SessionStore['upsertToolUse']>[0];
@@ -131,7 +131,7 @@ describe('SessionStore tool_uses (v51)', () => {
       expect(row.tool_name).toBe('Read');
       expect(row.tool_input).toBe('{"file_path":"/tmp/a.ts"}');
       expect(row.tool_response).toBe('{"ok":true}');
-      expect(row.project).toBe('agent-mem');
+      expect(row.project).toBe('memindex');
       expect(row.platform_source).toBe('claude');
       expect(row.content_hash).toBeTruthy();
       expect(row.observation_id).toBeNull();
@@ -269,7 +269,7 @@ describe('SessionStore tool_uses (v51)', () => {
       store = new SessionStore(new Database(':memory:'));
       const id = store.upsertToolUse(baseInput())!;
 
-      expect(store.getToolUsesByIds([id], { project: 'agent-mem' })).toHaveLength(1);
+      expect(store.getToolUsesByIds([id], { project: 'memindex' })).toHaveLength(1);
       expect(store.getToolUsesByIds([id], { project: 'other-project' })).toHaveLength(0);
     });
 

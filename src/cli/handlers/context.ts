@@ -80,7 +80,7 @@ export const contextHandler: EventHandler = {
 
     const cwd = input.cwd ?? process.cwd();
 
-    // Honor AGENT_MEM_EXCLUDED_PROJECTS on the inject/read path too. The
+    // Honor MEMINDEX_EXCLUDED_PROJECTS on the inject/read path too. The
     // write path (ingestObservation) already skips excluded projects, but the
     // SessionStart summary was injected regardless — so an excluded dir (e.g.
     // "~") still got a context dump on every new session. Suppress it here.
@@ -92,13 +92,13 @@ export const contextHandler: EventHandler = {
     const port = getWorkerPort();
 
     const settings = loadFromFileOnce();
-    const memoryInstructions = settings.AGENT_MEM_MEMORY_INSTRUCTIONS_ENABLED === 'false' ? '' : MEMORY_PLUGIN_INSTRUCTIONS;
+    const memoryInstructions = settings.MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED === 'false' ? '' : MEMORY_PLUGIN_INSTRUCTIONS;
     emptyResult.hookSpecificOutput!.additionalContext = memoryInstructions;
     // Codex already receives the timeline through additionalContext. Repeating
     // it as systemMessage can push SessionStart stdout past Codex's hook-output
     // limit, causing Codex to discard the entire payload (including context).
     const showTerminalOutput =
-      settings.AGENT_MEM_CONTEXT_SHOW_TERMINAL_OUTPUT === 'true'
+      settings.MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT === 'true'
       && input.platform !== 'codex';
 
     const projectsParam = context.allProjects.join(',');
@@ -107,12 +107,12 @@ export const contextHandler: EventHandler = {
       : undefined;
     // Let users share startup memory across harnesses without changing the
     // source-scoped behavior of search and other context requests.
-    const platformSourceParam = input.platform && settings.AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES !== 'true'
+    const platformSourceParam = input.platform && settings.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES !== 'true'
       ? `&platformSource=${encodeURIComponent(normalizedPlatformSource!)}`
       : '';
     // "Include last message" picks the prior session's reply by excluding this
     // one, so the worker gets the session id and SessionStart is answered live.
-    const showLastMessage = settings.AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE === 'true';
+    const showLastMessage = settings.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE === 'true';
     const sessionParam = showLastMessage && input.sessionId ? `&sessionId=${encodeURIComponent(input.sessionId)}` : '';
     const apiPath = `/api/context/inject?projects=${encodeURIComponent(projectsParam)}${platformSourceParam}&cwd=${encodeURIComponent(cwd)}${sessionParam}`;
     const colorApiPath = input.platform === 'claude-code' ? `${apiPath}&colors=true` : apiPath;
@@ -132,7 +132,7 @@ export const contextHandler: EventHandler = {
             ...(platformSourceParam ? { platformSource: normalizedPlatformSource } : {}),
           },
           showTerminalOutput && input.platform === 'claude-code',
-          settings.AGENT_MEM_MODE,
+          settings.MEMINDEX_MODE,
           input.platform,
         )
       : null;
@@ -196,24 +196,24 @@ export const contextHandler: EventHandler = {
     // for a configured Claude route, including the gateway's active fallback.
     const gatewayRole = cmemGatewayRole(settings);
     // Empty is the default fallback, the Anthropic plan (provider-dispatch's readQuotaFallbackProvider).
-    const fallbackSetting = String(settings.AGENT_MEM_QUOTA_FALLBACK_PROVIDER ?? '').trim();
-    const usesClaudeCredentials = (settings.AGENT_MEM_PROVIDER || 'claude') === 'claude'
+    const fallbackSetting = String(settings.MEMINDEX_QUOTA_FALLBACK_PROVIDER ?? '').trim();
+    const usesClaudeCredentials = (settings.MEMINDEX_PROVIDER || 'claude') === 'claude'
       || fallbackSetting === 'claude' || fallbackSetting === ''
-      || (gatewayRole === 'primary' && Boolean(settings.AGENT_MEM_PRO_FALLBACK_AT));
+      || (gatewayRole === 'primary' && Boolean(settings.MEMINDEX_PRO_FALLBACK_AT));
     const staleReason = usesClaudeCredentials ? readStaleMarker() : null;
     if (staleReason) {
       // The observer authenticates with the Claude Code CLI credentials
       // (keychain service "Claude Code-credentials", see oauth-token.ts), not
       // Claude Desktop. Point the remedy at the CLI so the user runs the right
       // login (#4150).
-      const hint = `[agent-mem] Claude Code OAuth token is stale: ${staleReason}\nRun /login in Claude Code (or \`claude auth login\` in a terminal) to refresh it.`;
+      const hint = `[memindex] Claude Code OAuth token is stale: ${staleReason}\nRun /login in Claude Code (or \`claude auth login\` in a terminal) to refresh it.`;
       additionalContext = additionalContext
         ? `${hint}\n\n${additionalContext}`
         : hint;
     }
 
     // Trial-expiry fallback notice (plan 2026-08-26 Phase 6): the worker wrote
-    // AGENT_MEM_PRO_FALLBACK_AT when the cmem gateway terminally rejected the
+    // MEMINDEX_PRO_FALLBACK_AT when the cmem gateway terminally rejected the
     // delivered key, and dispatch now runs memory on the Anthropic plan. Tell
     // the user exactly once (DATA_DIR marker file, oauth-stale pattern); the
     // marker resets whenever the fallback is cleared.
@@ -225,12 +225,12 @@ export const contextHandler: EventHandler = {
     // The gateway as the opt-in quota fallback gets the same notice with its
     // own consequence: dispatch skips it while it turns the account away, and
     // without this the user would never learn why the fallback stopped.
-    const fallbackActive = settings.AGENT_MEM_PRO_FALLBACK_AT !== '' && gatewayRole !== null;
+    const fallbackActive = settings.MEMINDEX_PRO_FALLBACK_AT !== '' && gatewayRole !== null;
     if (fallbackActive && !hasShownProFallbackNotice()) {
       const fallbackNotice = proFallbackNotice({
-        message: settings.AGENT_MEM_PRO_FALLBACK_MESSAGE,
-        action: settings.AGENT_MEM_PRO_FALLBACK_ACTION,
-        url: settings.AGENT_MEM_PRO_FALLBACK_URL,
+        message: settings.MEMINDEX_PRO_FALLBACK_MESSAGE,
+        action: settings.MEMINDEX_PRO_FALLBACK_ACTION,
+        url: settings.MEMINDEX_PRO_FALLBACK_URL,
       }, gatewayRole);
       additionalContext = additionalContext
         ? `${fallbackNotice}\n\n${additionalContext}`
@@ -264,11 +264,11 @@ export const contextHandler: EventHandler = {
     // Days-remaining nicety: while the free trial is active (plan 'trial', an
     // end date stored, no fallback), append the countdown. Computed locally —
     // no network — and display-only: nothing is enabled or disabled by it.
-    const daysLeft = !fallbackActive && settings.AGENT_MEM_PRO_PLAN === 'trial'
-      ? trialDaysRemaining(settings.AGENT_MEM_PRO_TRIAL_ENDS_AT)
+    const daysLeft = !fallbackActive && settings.MEMINDEX_PRO_PLAN === 'trial'
+      ? trialDaysRemaining(settings.MEMINDEX_PRO_TRIAL_ENDS_AT)
       : null;
     const trialDaysLine = daysLeft !== null && daysLeft >= 0
-      ? `agent-mem free trial: ${daysLeft} day${daysLeft === 1 ? '' : 's'} left`
+      ? `memindex free trial: ${daysLeft} day${daysLeft === 1 ? '' : 's'} left`
       : null;
 
     // In server runtime the viewer is served by the server (#2552), not by a

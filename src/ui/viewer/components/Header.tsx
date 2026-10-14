@@ -42,7 +42,7 @@ export function Header({
               </div>
             )}
           </div>
-          <span className="logo-text">agent-mem</span>
+          <span className="logo-text">memindex</span>
         </h1>
         {/* Most people running the free plugin never learn the trial exists.
             It sits beside the logo (not in .status) so it survives the

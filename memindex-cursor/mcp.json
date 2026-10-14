@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "memindex-local": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "memindex",
+        "mcp"
+      ]
+    },
+    "memindex-remote": {
+      "url": "https://cmem.ai/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${MEMINDEX_MCP_TOKEN}"
+      }
+    }
+  }
+}

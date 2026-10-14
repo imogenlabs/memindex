@@ -1,12 +1,12 @@
 /**
  * Installer error taxonomy — the single source of truth for classifying every
- * failure the universal installer (`npx agent-mem install`) can hit, and the
+ * failure the universal installer (`npx memindex install`) can hit, and the
  * remediation we surface for each.
  *
  * Design constraints (see plans/04-installer-transparency.md):
  *  - Fail loud over silent. Unknown errors default to ABORT until classified.
  *  - Remediation strings interpolate the resolved data dir (multi-account safe),
- *    never a hard-coded ~/.agent-mem path.
+ *    never a hard-coded ~/.memindex path.
  *  - There is NO `SILENT` severity.
  */
 
@@ -21,7 +21,7 @@ export enum ErrorSeverity {
 
 export interface RemediationContext {
   platform: NodeJS.Platform;
-  /** Resolved data dir (honors AGENT_MEM_DATA_DIR). */
+  /** Resolved data dir (honors MEMINDEX_DATA_DIR). */
   dataDir: string;
 }
 
@@ -48,13 +48,13 @@ function causeMessage(cause: unknown): string {
 
 const BUN_REMEDIATION = (ctx: RemediationContext): string =>
   ctx.platform === 'win32'
-    ? 'Install Bun manually then re-run `npx agent-mem install`. Windows: `winget install Oven-sh.Bun` (or `powershell -c "irm bun.sh/install.ps1 | iex"`).'
-    : 'Install Bun manually then re-run `npx agent-mem install`. macOS/Linux: `curl -fsSL https://bun.sh/install | bash` (or `brew install oven-sh/bun/bun`).';
+    ? 'Install Bun manually then re-run `npx memindex install`. Windows: `winget install Oven-sh.Bun` (or `powershell -c "irm bun.sh/install.ps1 | iex"`).'
+    : 'Install Bun manually then re-run `npx memindex install`. macOS/Linux: `curl -fsSL https://bun.sh/install | bash` (or `brew install oven-sh/bun/bun`).';
 
 const UV_REMEDIATION = (ctx: RemediationContext): string =>
   ctx.platform === 'win32'
-    ? 'Install uv manually then re-run `npx agent-mem install`. Windows: `winget install astral-sh.uv` (or `powershell -c "irm https://astral.sh/uv/install.ps1 | iex"`).'
-    : 'Install uv manually then re-run `npx agent-mem install`. macOS/Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `brew install uv`).';
+    ? 'Install uv manually then re-run `npx memindex install`. Windows: `winget install astral-sh.uv` (or `powershell -c "irm https://astral.sh/uv/install.ps1 | iex"`).'
+    : 'Install uv manually then re-run `npx memindex install`. macOS/Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `brew install uv`).';
 
 /**
  * The canonical category list. Ordered most-specific-first; `classifyError`
@@ -104,7 +104,7 @@ export const ERROR_CATEGORIES: ErrorCategory[] = [
     severity: ErrorSeverity.ABORT,
     match: (cause) => /\bEALLOWSCRIPTS\b/.test(causeMessage(cause)),
     remediation: () =>
-      'npm refused an `allow-scripts` setting that reached it through the command line or environment (npm 11.16+ accepts it only from package.json or .npmrc). Unset NPM_CONFIG_ALLOW_SCRIPTS in your shell. If ~/.npmrc has an `allow-scripts=` line, older npx versions re-export it to the installer: upgrade npm (`npm install -g npm@latest`) or comment that line out, then re-run `npx agent-mem install`.',
+      'npm refused an `allow-scripts` setting that reached it through the command line or environment (npm 11.16+ accepts it only from package.json or .npmrc). Unset NPM_CONFIG_ALLOW_SCRIPTS in your shell. If ~/.npmrc has an `allow-scripts=` line, older npx versions re-export it to the installer: upgrade npm (`npm install -g npm@latest`) or comment that line out, then re-run `npx memindex install`.',
   },
   {
     // Only `repair` reports this as ABORT; `install` downgrades it to a warning
@@ -114,14 +114,14 @@ export const ERROR_CATEGORIES: ErrorCategory[] = [
     severity: ErrorSeverity.ABORT,
     match: (_cause, ctx) => ctx.component === 'tree-sitter-cli-cache',
     remediation: (ctx) =>
-      `The tree-sitter CLI (used by smart_search and smart_outline) could not be downloaded. Check network access to GitHub releases and re-run \`npx agent-mem repair\`; details are in ${ctx.dataDir}/last-install-error.json. For a timeout, raise AGENT_MEM_INSTALL_TIMEOUT_MS.`,
+      `The tree-sitter CLI (used by smart_search and smart_outline) could not be downloaded. Check network access to GitHub releases and re-run \`npx memindex repair\`; details are in ${ctx.dataDir}/last-install-error.json. For a timeout, raise MEMINDEX_INSTALL_TIMEOUT_MS.`,
   },
   {
     id: 'marketplace-dir-not-writable',
     severity: ErrorSeverity.ABORT,
     match: (cause) => /\b(EACCES|EPERM)\b/.test(causeMessage(cause)),
     remediation: (ctx) =>
-      `Cannot write to the agent-mem data/marketplace directory under ${ctx.dataDir}. Check filesystem permissions or set AGENT_MEM_DATA_DIR to a writable path, then re-run.`,
+      `Cannot write to the memindex data/marketplace directory under ${ctx.dataDir}. Check filesystem permissions or set MEMINDEX_DATA_DIR to a writable path, then re-run.`,
   },
   {
     id: 'plugin-json-corrupt',
@@ -130,7 +130,7 @@ export const ERROR_CATEGORIES: ErrorCategory[] = [
       ctx.component === 'plugin-json' &&
       /Unexpected token|JSON|parse/i.test(causeMessage(cause)),
     remediation: () =>
-      'Existing plugin.json is corrupt. Run `rm -rf ~/.claude/plugins/marketplaces/agent-mem` and re-run `npx agent-mem install`.',
+      'Existing plugin.json is corrupt. Run `rm -rf ~/.claude/plugins/marketplaces/memindex` and re-run `npx memindex install`.',
   },
   {
     id: 'all-ides-failed',
@@ -144,7 +144,7 @@ export const ERROR_CATEGORIES: ErrorCategory[] = [
     severity: ErrorSeverity.FAIL_LOUD_PER_IDE,
     match: (_cause, ctx) => ctx.phase === 'ide-install',
     remediation: () =>
-      'Re-run `npx agent-mem install --ide=<name>` to retry just this IDE. The captured stderr is shown above.',
+      'Re-run `npx memindex install --ide=<name>` to retry just this IDE. The captured stderr is shown above.',
   },
   {
     id: 'path-update-failed',
@@ -165,14 +165,14 @@ export const ERROR_CATEGORIES: ErrorCategory[] = [
     severity: ErrorSeverity.WARN_CONTINUE,
     match: (_cause, ctx) => ctx.component.endsWith('-version-probe'),
     remediation: () =>
-      'Could not verify the tool version after install — the installation is likely OK. Re-run `npx agent-mem install` if features misbehave.',
+      'Could not verify the tool version after install — the installation is likely OK. Re-run `npx memindex install` if features misbehave.',
   },
   {
     id: 'child-process-timeout',
     severity: ErrorSeverity.ABORT,
     match: (cause) => /timed out|ETIMEDOUT|SIGTERM|did not finish/i.test(causeMessage(cause)),
     remediation: () =>
-      'An install command did not finish in time. Check network connectivity. On a slow host, raise the budget with AGENT_MEM_INSTALL_TIMEOUT_MS and re-run.',
+      'An install command did not finish in time. Check network connectivity. On a slow host, raise the budget with MEMINDEX_INSTALL_TIMEOUT_MS and re-run.',
   },
   {
     // Non-interactive runs now default the provider (fresh config -> claude,
@@ -182,7 +182,7 @@ export const ERROR_CATEGORIES: ErrorCategory[] = [
     severity: ErrorSeverity.ABORT,
     match: (_cause, ctx) => ctx.component === 'provider-selection',
     remediation: () =>
-      'Non-interactive installs need a provider. Pass `--provider claude` for local memory on your Anthropic plan, or run `npx agent-mem install` in an interactive terminal.',
+      'Non-interactive installs need a provider. Pass `--provider claude` for local memory on your Anthropic plan, or run `npx memindex install` in an interactive terminal.',
   },
   {
     id: 'provider-credentials-missing',

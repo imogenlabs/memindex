@@ -12,7 +12,7 @@ const script = `
   import { cwdToDashed } from './src/services/context/ObservationCompiler.ts';
   import { ModeManager } from './src/services/domain/ModeManager.ts';
   ModeManager.getInstance().loadMode('code');
-  const store = new SessionStore(process.env.AGENT_MEM_DATA_DIR + '/agent-mem.db');
+  const store = new SessionStore(process.env.MEMINDEX_DATA_DIR + '/memindex.db');
   const session = store.createSDKSession('preview-content', 'preview-test', 'prompt');
   store.ensureMemorySessionIdRegistered(session, 'preview-memory');
   for (let i = 0; i < Number(process.env.PREVIEW_COUNT); i++) {
@@ -43,21 +43,21 @@ function generate(count: number, options: { narrative?: boolean; messageLength?:
   const dataDir = mkdtempSync(join(import.meta.dir, '.preview-4252-'));
   try {
     writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({
-      AGENT_MEM_CONTEXT_OBSERVATIONS: '50',
-      AGENT_MEM_CONTEXT_FULL_COUNT: options.narrative ? '50' : '0',
-      AGENT_MEM_CONTEXT_SESSION_COUNT: '0',
-      AGENT_MEM_CONTEXT_SHOW_LAST_SUMMARY: 'false',
-      AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE: options.messageLength ? 'true' : 'false',
-      AGENT_MEM_CONTEXT_SHOW_READ_TOKENS: 'true',
-      AGENT_MEM_CONTEXT_SHOW_WORK_TOKENS: 'true',
+      MEMINDEX_CONTEXT_OBSERVATIONS: '50',
+      MEMINDEX_CONTEXT_FULL_COUNT: options.narrative ? '50' : '0',
+      MEMINDEX_CONTEXT_SESSION_COUNT: '0',
+      MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY: 'false',
+      MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE: options.messageLength ? 'true' : 'false',
+      MEMINDEX_CONTEXT_SHOW_READ_TOKENS: 'true',
+      MEMINDEX_CONTEXT_SHOW_WORK_TOKENS: 'true',
     }));
     const child = Bun.spawnSync([process.execPath, '-e', script], {
       cwd: process.cwd(),
       env: {
         ...process.env,
-        AGENT_MEM_DATA_DIR: dataDir,
+        MEMINDEX_DATA_DIR: dataDir,
         CLAUDE_CONFIG_DIR: dataDir,
-        AGENT_MEM_MODES_DIR: join(process.cwd(), 'plugin', 'modes'),
+        MEMINDEX_MODES_DIR: join(process.cwd(), 'plugin', 'modes'),
         PREVIEW_COUNT: String(count),
         PREVIEW_NARRATIVE: String(Boolean(options.narrative)),
         PREVIEW_SAME_MINUTE: String(Boolean(options.sameMinute)),

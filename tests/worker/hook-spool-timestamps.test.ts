@@ -11,7 +11,7 @@ it('retrieves delayed observations and a Stop summary on their capture day', asy
     // Optional integration mocks stay in this child rather than leaking to the suite.
     child = Bun.spawn([process.execPath, 'tests/fixtures/worker/hook-spool-timestamps.ts'], {
       cwd: join(import.meta.dir, '../..'),
-      env: { ...process.env, AGENT_MEM_DATA_DIR: dataDir, CLAUDE_CONFIG_DIR: join(dataDir, 'claude') },
+      env: { ...process.env, MEMINDEX_DATA_DIR: dataDir, CLAUDE_CONFIG_DIR: join(dataDir, 'claude') },
       stdout: 'pipe', stderr: 'pipe',
     });
     const exitCode = await Promise.race([child.exited, new Promise<never>((_, reject) => {

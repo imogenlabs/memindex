@@ -12,10 +12,10 @@
               "context"
             ],
             "env": {
-              "AGENT_MEM_CODEX_HOOK": "1"
+              "MEMINDEX_CODEX_HOOK": "1"
             },
             "timeout": 180,
-            "statusMessage": "Loading agent-mem context"
+            "statusMessage": "Loading memindex context"
           }
         ]
       }
@@ -31,7 +31,7 @@
               "session-init"
             ],
             "env": {
-              "AGENT_MEM_CODEX_HOOK": "1"
+              "MEMINDEX_CODEX_HOOK": "1"
             },
             "timeout": 15
           }
@@ -50,7 +50,7 @@
               "file-context"
             ],
             "env": {
-              "AGENT_MEM_CODEX_HOOK": "1"
+              "MEMINDEX_CODEX_HOOK": "1"
             },
             "timeout": 15
           }
@@ -68,7 +68,7 @@
               "observation"
             ],
             "env": {
-              "AGENT_MEM_CODEX_HOOK": "1"
+              "MEMINDEX_CODEX_HOOK": "1"
             },
             "timeout": 15
           }
@@ -86,7 +86,7 @@
               "summarize"
             ],
             "env": {
-              "AGENT_MEM_CODEX_HOOK": "1"
+              "MEMINDEX_CODEX_HOOK": "1"
             },
             "timeout": 30
           }

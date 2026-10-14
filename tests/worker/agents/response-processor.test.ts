@@ -36,10 +36,10 @@ afterAll(() => {
 
 function mockSettingsDefaults(): Record<string, string> {
   return {
-    AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: mockFolderClaudeMdEnabled,
-    AGENT_MEM_QUEUE_ENGINE: 'sqlite',
-    AGENT_MEM_WELCOME_HINT_ENABLED: 'true',
-    AGENT_MEM_WORKER_PORT: '38777',
+    MEMINDEX_FOLDER_CLAUDEMD_ENABLED: mockFolderClaudeMdEnabled,
+    MEMINDEX_QUEUE_ENGINE: 'sqlite',
+    MEMINDEX_WELCOME_HINT_ENABLED: 'true',
+    MEMINDEX_WORKER_PORT: '38777',
     ...extraMockSettings,
   };
 }
@@ -50,17 +50,17 @@ function mockSettingsFromFile(settingsPath?: string, applyEnvOverrides = true): 
     : mockSettingsDefaults();
 
   if (!applyEnvOverrides) {
-    settings.AGENT_MEM_FOLDER_CLAUDEMD_ENABLED = mockFolderClaudeMdEnabled;
+    settings.MEMINDEX_FOLDER_CLAUDEMD_ENABLED = mockFolderClaudeMdEnabled;
     return settings;
   }
 
   for (const key of Object.keys(settings)) {
-    if (key === 'AGENT_MEM_FOLDER_CLAUDEMD_ENABLED') {
+    if (key === 'MEMINDEX_FOLDER_CLAUDEMD_ENABLED') {
       continue;
     }
     settings[key] = process.env[key] ?? settings[key];
   }
-  settings.AGENT_MEM_FOLDER_CLAUDEMD_ENABLED = mockFolderClaudeMdEnabled;
+  settings.MEMINDEX_FOLDER_CLAUDEMD_ENABLED = mockFolderClaudeMdEnabled;
 
   // A test's own settings win over whatever settings.json holds on this machine.
   return { ...settings, ...extraMockSettings };
@@ -148,7 +148,7 @@ describe('ResponseProcessor', () => {
   let dataDirSpy: { mockRestore(): void };
 
   beforeEach(() => {
-    ownedHealthDirectory = mkdtempSync(join(tmpdir(), 'agent-mem-response-health-'));
+    ownedHealthDirectory = mkdtempSync(join(tmpdir(), 'memindex-response-health-'));
     dataDirSpy = spyOn(paths, 'dataDir').mockReturnValue(ownedHealthDirectory);
     resetQuotaCooldownsForTesting();
     expect(readObserverHealth()).toBeNull();
@@ -390,8 +390,8 @@ describe('ResponseProcessor', () => {
         } as StorageResult;
       });
       extraMockSettings = {
-        AGENT_MEM_GROK_BOT_WEBHOOK_URL: 'https://bot.example/hook',
-        AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'discovery',
+        MEMINDEX_GROK_BOT_WEBHOOK_URL: 'https://bot.example/hook',
+        MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'discovery',
       };
       const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 202 }));
       const responseText = `

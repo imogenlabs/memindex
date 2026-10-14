@@ -6,7 +6,7 @@ import { loadWatchState, saveWatchState } from '../../../src/services/transcript
 
 describe('transcript watch state', () => {
   it('creates parent directories and persists offsets', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-state-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-state-'));
     const path = join(dir, 'nested', 'watch-state.json');
     const state = { offsets: { '/tmp/session.jsonl': 42 } };
 
@@ -17,7 +17,7 @@ describe('transcript watch state', () => {
   });
 
   it('leaves no atomic-write temp files after a successful save', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-state-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-state-'));
     const path = join(dir, 'watch-state.json');
 
     saveWatchState(path, { offsets: { '/tmp/session.jsonl': 99 } });
@@ -27,7 +27,7 @@ describe('transcript watch state', () => {
   });
 
   it('replaces an existing state without leaving the old payload', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-state-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-state-'));
     const path = join(dir, 'watch-state.json');
 
     saveWatchState(path, { offsets: { '/tmp/session.jsonl': 1 } });
@@ -40,7 +40,7 @@ describe('transcript watch state', () => {
   });
 
   it('round-trips unicode transcript paths', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-state-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-state-'));
     const path = join(dir, 'watch-state.json');
     const state = { offsets: { '/tmp/项目/会话.jsonl': 128 } };
 
@@ -50,7 +50,7 @@ describe('transcript watch state', () => {
   });
 
   it('still fails safely on malformed persisted state', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-state-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-state-'));
     const path = join(dir, 'watch-state.json');
     writeFileSync(path, '{ "offsets":');
 

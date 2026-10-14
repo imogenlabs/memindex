@@ -17,13 +17,13 @@ describe('Codex legacy AGENTS.md context cleanup', () => {
       const agentsMdPath = join(directory, 'AGENTS.md');
       writeFileSync(
         agentsMdPath,
-        '# My rules\n\nNever edit the </agent-mem-context> tag by hand.\n\n<agent-mem-context>\nstale memory\n</agent-mem-context>\n\n## After\n',
+        '# My rules\n\nNever edit the </memindex-context> tag by hand.\n\n<memindex-context>\nstale memory\n</memindex-context>\n\n## After\n',
       );
 
       readAndStripContextTags(agentsMdPath);
 
       expect(readFileSync(agentsMdPath, 'utf-8'))
-        .toBe('# My rules\n\nNever edit the </agent-mem-context> tag by hand.\n\n## After\n');
+        .toBe('# My rules\n\nNever edit the </memindex-context> tag by hand.\n\n## After\n');
     } finally {
       consoleLog.mockRestore();
       rmSync(directory, { recursive: true, force: true });
@@ -32,40 +32,40 @@ describe('Codex legacy AGENTS.md context cleanup', () => {
 });
 
 describe('Codex CLI installer config repair', () => {
-  it('adds agent-mem plugin enablement when missing', () => {
-    const result = setTomlPluginEnabled('model = "gpt-5.5"\n', 'agent-mem@agent-mem-local', true);
+  it('adds memindex plugin enablement when missing', () => {
+    const result = setTomlPluginEnabled('model = "gpt-5.5"\n', 'memindex@memindex-local', true);
 
-    expect(result).toContain('[plugins."agent-mem@agent-mem-local"]');
+    expect(result).toContain('[plugins."memindex@memindex-local"]');
     expect(result).toContain('enabled = true');
   });
 
   it('updates existing plugin enablement in place', () => {
     const input = [
-      '[plugins."agent-mem@agent-mem"]',
+      '[plugins."memindex@memindex"]',
       'enabled = true',
       '',
-      '[marketplaces.agent-mem-local]',
+      '[marketplaces.memindex-local]',
       'source_type = "git"',
       '',
     ].join('\n');
 
-    const result = setTomlPluginEnabled(input, 'agent-mem@agent-mem', false);
+    const result = setTomlPluginEnabled(input, 'memindex@memindex', false);
 
-    expect(result).toContain('[plugins."agent-mem@agent-mem"]\nenabled = false');
-    expect(result).toContain('[marketplaces.agent-mem-local]');
+    expect(result).toContain('[plugins."memindex@memindex"]\nenabled = false');
+    expect(result).toContain('[marketplaces.memindex-local]');
   });
 
   it('inserts enabled into an existing plugin section without touching the next section', () => {
     const input = [
-      '[plugins."agent-mem@agent-mem-local"]',
+      '[plugins."memindex@memindex-local"]',
       '',
       '[hooks.state]',
       '',
     ].join('\n');
 
-    const result = setTomlPluginEnabled(input, 'agent-mem@agent-mem-local', true);
+    const result = setTomlPluginEnabled(input, 'memindex@memindex-local', true);
 
-    expect(result).toContain('[plugins."agent-mem@agent-mem-local"]\nenabled = true\n');
+    expect(result).toContain('[plugins."memindex@memindex-local"]\nenabled = true\n');
     expect(result).toContain('[hooks.state]');
   });
 
@@ -74,7 +74,7 @@ describe('Codex CLI installer config repair', () => {
       '[features]',
       'shell_snapshot = true',
       '',
-      '[plugins."agent-mem@agent-mem-local"]',
+      '[plugins."memindex@memindex-local"]',
       'enabled = true',
       '',
     ].join('\n');
@@ -82,11 +82,11 @@ describe('Codex CLI installer config repair', () => {
     const result = setTomlFeatureEnabled(input, 'hooks', true);
 
     expect(result).toContain('[features]\nhooks = true\nshell_snapshot = true');
-    expect(result).toContain('[plugins."agent-mem@agent-mem-local"]');
+    expect(result).toContain('[plugins."memindex@memindex-local"]');
     expect(result).not.toContain('codex_hooks');
   });
 
-  it('removes stale legacy agent-mem mcp-search config', () => {
+  it('removes stale legacy memindex mcp-search config', () => {
     const input = [
       'model = "gpt-5.5"',
       '',
@@ -95,9 +95,9 @@ describe('Codex CLI installer config repair', () => {
       '',
       '[mcp_servers.mcp-search]',
       'command = "node"',
-      'args = ["/Users/alexnewman/.codex/plugins/cache/agent-mem-local/agent-mem/12.7.5/scripts/mcp-server.cjs"]',
+      'args = ["/Users/alexnewman/.codex/plugins/cache/memindex-local/memindex/12.7.5/scripts/mcp-server.cjs"]',
       '',
-      '[plugins."agent-mem@agent-mem-local"]',
+      '[plugins."memindex@memindex-local"]',
       'enabled = true',
       '',
     ].join('\n');
@@ -105,16 +105,33 @@ describe('Codex CLI installer config repair', () => {
     const result = removeLegacyCodexMcpSearchConfig(input);
 
     expect(result).toContain('[mcp_servers.playwright]');
-    expect(result).toContain('[plugins."agent-mem@agent-mem-local"]');
+    expect(result).toContain('[plugins."memindex@memindex-local"]');
     expect(result).not.toContain('[mcp_servers.mcp-search]');
     expect(result).not.toContain('12.7.5/scripts/mcp-server.cjs');
+  });
+
+  it('also removes a stale mcp-search entry that still points into an agent-mem install', () => {
+    const input = [
+      '[mcp_servers.mcp-search]',
+      'command = "node"',
+      'args = ["/home/u/.codex/plugins/cache/agent-mem-local/agent-mem/13.0.0/scripts/mcp-server.cjs"]',
+      '',
+      '[features]',
+      'hooks = true',
+      '',
+    ].join('\n');
+
+    const result = removeLegacyCodexMcpSearchConfig(input);
+
+    expect(result).not.toContain('mcp-search');
+    expect(result).toContain('[features]\nhooks = true');
   });
 
   it('removes child tables for the stale legacy mcp-search config', () => {
     const input = [
       '[mcp_servers.mcp-search]',
       'command = "node"',
-      'args = ["/tmp/agent-mem/scripts/mcp-server.cjs"]',
+      'args = ["/tmp/memindex/scripts/mcp-server.cjs"]',
       '',
       '[mcp_servers.mcp-search.tools.search]',
       'approval_mode = "approve"',
@@ -134,7 +151,7 @@ describe('Codex CLI installer config repair', () => {
     const input = [
       '[mcp_servers.mcp-search]',
       'command = "node"',
-      'args = ["/tmp/agent-mem/scripts/mcp-server.cjs"]',
+      'args = ["/tmp/memindex/scripts/mcp-server.cjs"]',
       '',
       '[features]',
       'hooks = true',
@@ -147,7 +164,7 @@ describe('Codex CLI installer config repair', () => {
     expect(result).toStartWith('[features]');
   });
 
-  it('preserves non-agent-mem mcp-search config', () => {
+  it('preserves non-memindex mcp-search config', () => {
     const input = [
       '[mcp_servers.mcp-search]',
       'command = "python"',

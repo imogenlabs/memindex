@@ -30,9 +30,9 @@ try {
         const savedSettings = SettingsDefaultsManager.loadFromFile;
         cleanup.push(() => { SettingsDefaultsManager.loadFromFile = savedSettings; });
         SettingsDefaultsManager.loadFromFile = () => ({
-          ...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_MODEL: 'haiku',
-          AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED: 'false', AGENT_MEM_OBSERVE_BARE_PROMPTS: 'false',
-          AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
+          ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_MODEL: 'haiku',
+          MEMINDEX_GEMINI_RATE_LIMITING_ENABLED: 'false', MEMINDEX_OBSERVE_BARE_PROMPTS: 'false',
+          MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false',
         });
         const mode = ModeManager.getInstance() as unknown as { activeMode: unknown; activeModeId: unknown; loadMode(id: string): unknown };
         const priorMode = mode.activeMode, priorId = mode.activeModeId;

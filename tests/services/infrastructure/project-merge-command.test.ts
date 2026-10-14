@@ -66,10 +66,10 @@ const noWorker: WorkerRequest = async () => {
 };
 
 function seedDatabase(): string {
-  tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-merge-command-'));
+  tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-merge-command-'));
   const dataDirectory = path.join(tempRoot, 'data');
   mkdirSync(dataDirectory, { recursive: true });
-  const store = new SessionStore(path.join(dataDirectory, 'agent-mem.db'));
+  const store = new SessionStore(path.join(dataDirectory, 'memindex.db'));
   const sessionDbId = store.createSDKSession('content-frontend', 'frontend', 'prompt');
   store.ensureMemorySessionIdRegistered(sessionDbId, 'memory-frontend');
   store.importObservation({

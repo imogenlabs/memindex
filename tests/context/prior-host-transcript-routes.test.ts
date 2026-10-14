@@ -24,9 +24,9 @@ const fixture = String.raw`
     const { ServerV1PostgresRoutes } = await import('./src/server/routes/v1/ServerV1PostgresRoutes.ts');
     const { createHash } = await import('node:crypto');
     const schema = 'transcript_' + crypto.randomUUID().replaceAll('-', '_');
-    const admin = new pg.Pool({ connectionString: process.env.AGENT_MEM_TEST_POSTGRES_URL });
+    const admin = new pg.Pool({ connectionString: process.env.MEMINDEX_TEST_POSTGRES_URL });
     await admin.query('CREATE SCHEMA ' + schema);
-    const pool = new pg.Pool({ connectionString: process.env.AGENT_MEM_TEST_POSTGRES_URL, options: '-c search_path=' + schema });
+    const pool = new pg.Pool({ connectionString: process.env.MEMINDEX_TEST_POSTGRES_URL, options: '-c search_path=' + schema });
     cleanup = async () => { await pool.end(); await admin.query('DROP SCHEMA ' + schema + ' CASCADE'); await admin.end(); };
     await bootstrapServerPostgresSchema(pool);
     const repos = createPostgresStorageRepositories(pool);
@@ -41,7 +41,7 @@ const fixture = String.raw`
     const { SessionStore } = await import('./src/services/sqlite/SessionStore.ts');
     const { SearchRoutes } = await import('./src/services/worker/http/routes/SearchRoutes.ts');
     const { ContextCacheService } = await import('./src/services/worker/ContextCacheService.ts');
-    store = new SessionStore(join(process.env.AGENT_MEM_DATA_DIR, 'agent-mem.db'));
+    store = new SessionStore(join(process.env.MEMINDEX_DATA_DIR, 'memindex.db'));
     const session = store.createSDKSession('prior-host', 'project', 'prompt');
     store.updateMemorySessionId(session, 'prior-observer');
     store.storeObservation('prior-observer', 'project', { type: 'discovery', title: 'Observed fact', subtitle: null, narrative: 'An observed fact', facts: [], concepts: ['how-it-works'], files_read: [], files_modified: [] }, 1);
@@ -88,12 +88,12 @@ function run(kind: string, active = false, enabledBy: 'settings' | 'env' = 'sett
   try {
     mkdirSync(join(dir, 'data'));
     writeFileSync(join(dir, 'data', 'settings.json'), JSON.stringify({
-      AGENT_MEM_WELCOME_HINT_ENABLED: 'false',
-      ...(enabledBy === 'settings' ? { AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE: 'true' } : {}),
+      MEMINDEX_WELCOME_HINT_ENABLED: 'false',
+      ...(enabledBy === 'settings' ? { MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE: 'true' } : {}),
     }));
-    const env: Record<string, string | undefined> = { ...process.env, TRANSCRIPT_ROUTE_KIND: kind, TRANSCRIPT_ACTIVE: String(active), AGENT_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') };
-    delete env.AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE;
-    if (enabledBy === 'env') env.AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE = 'true';
+    const env: Record<string, string | undefined> = { ...process.env, TRANSCRIPT_ROUTE_KIND: kind, TRANSCRIPT_ACTIVE: String(active), MEMINDEX_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') };
+    delete env.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE;
+    if (enabledBy === 'env') env.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE = 'true';
     const result = Bun.spawnSync([process.execPath, '-e', fixture], { cwd: join(import.meta.dir, '../..'), env, stdout: 'pipe', stderr: 'pipe' });
     if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
     return JSON.parse(new TextDecoder().decode(result.stdout).trim().split('\n').at(-1)!);
@@ -130,7 +130,7 @@ describe('prior host transcript in production context routes', () => {
     expect(result.text).not.toContain('The active host response.');
     expectCachedWithoutReply(result);
   });
-  (process.env.AGENT_MEM_TEST_POSTGRES_URL ? it : it.skip)('carries the host identity through real Postgres, HTTP, and the server renderer', () => {
+  (process.env.MEMINDEX_TEST_POSTGRES_URL ? it : it.skip)('carries the host identity through real Postgres, HTTP, and the server renderer', () => {
     const result = run('server');
     expect(result.distinct).toBe(true);
     expect(result.host).toBe('prior-host');

@@ -40,7 +40,7 @@ import { isWorkerAutostartDisabled } from '../shared/worker-autostart.js';
 const WINDOWS_SPAWN_COOLDOWN_MS = 2 * 60 * 1000;
 
 function getWorkerSpawnLockPath(): string {
-  return path.join(SettingsDefaultsManager.get('AGENT_MEM_DATA_DIR'), '.worker-start-attempted');
+  return path.join(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR'), '.worker-start-attempted');
 }
 
 /**
@@ -124,7 +124,7 @@ async function recordWorkerBootFailure(
   ].join('\n');
 
   try {
-    const dataDir = SettingsDefaultsManager.get('AGENT_MEM_DATA_DIR');
+    const dataDir = SettingsDefaultsManager.get('MEMINDEX_DATA_DIR');
     const logsDir = path.join(dataDir, 'logs');
     mkdirSync(logsDir, { recursive: true });
     appendFileSync(path.join(logsDir, 'runner-errors.log'), diagnostic + '\n\n');
@@ -179,16 +179,16 @@ export async function ensureWorkerStarted(
     return 'dead';
   }
 
-  // AGENT_MEM_WORKER_AUTOSTART=false: the worker is managed externally. Report
+  // MEMINDEX_WORKER_AUTOSTART=false: the worker is managed externally. Report
   // on it, but never launch, kill or reclaim anything (and leave its PID file
   // alone). Read fresh: this runs in long-lived processes (the MCP server).
-  const settingsPath = path.join(SettingsDefaultsManager.get('AGENT_MEM_DATA_DIR'), 'settings.json');
+  const settingsPath = path.join(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR'), 'settings.json');
   if (isWorkerAutostartDisabled(SettingsDefaultsManager.loadFromFile(settingsPath))) {
     if (await waitForHealth(port, 1000)) {
       const ready = await waitForReadiness(port, getPlatformTimeout(HOOK_TIMEOUTS.READINESS_WAIT));
       return ready ? 'ready' : 'warming';
     }
-    logger.info('SYSTEM', 'AGENT_MEM_WORKER_AUTOSTART=false and no worker is running — not launching one');
+    logger.info('SYSTEM', 'MEMINDEX_WORKER_AUTOSTART=false and no worker is running — not launching one');
     return 'dead';
   }
 
@@ -345,7 +345,7 @@ export async function ensureWorkerStarted(
         logger.error('SYSTEM', 'Failed to spawn worker daemon');
         // The launch itself failed (no Bun runtime, Start-Process refused):
         // as deterministic as a boot crash, so it also starts the cooldown.
-        markWorkerBootCrashed('The worker daemon could not be launched (see the agent-mem log for the spawn error).');
+        markWorkerBootCrashed('The worker daemon could not be launched (see the memindex log for the spawn error).');
         return 'dead';
       }
     } else {

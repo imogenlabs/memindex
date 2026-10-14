@@ -7,9 +7,9 @@ export const SQLITE_JOURNAL_SIZE_LIMIT_BYTES = 4194304;
 /**
  * The highest SessionStore migration version this binary's chain knows — the
  * stamp and the refusal compare schema versions, not the plugin semver
- * (#4602 review). Most agent-mem releases don't touch the schema, so a
+ * (#4602 review). Most memindex releases don't touch the schema, so a
  * semver comparison refused harmless downgrades as full outages: one bad
- * patch rolled back, two hosts sharing ~/.agent-mem on different bundled
+ * patch rolled back, two hosts sharing ~/.memindex on different bundled
  * versions, the plan-16 stale-plugin-dir spawn. Bump this with every new
  * migration; tests/sqlite/session-store-writer-version.test.ts pins it to
  * MAX(version) FROM schema_versions after a fresh open, so a new migration
@@ -53,8 +53,8 @@ export function assertSchemaWriterCompatible(db: Database, latestKnownSchemaVers
     return;
   }
   throw new SchemaNewerThanBinaryError(
-    `SQLite database has schema v${stamp}; this agent-mem knows up to schema v${latestKnownSchemaVersion}. ` +
-    `Upgrade agent-mem before opening this database.`,
+    `SQLite database has schema v${stamp}; this memindex knows up to schema v${latestKnownSchemaVersion}. ` +
+    `Upgrade memindex before opening this database.`,
   );
 }
 

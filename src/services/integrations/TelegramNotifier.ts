@@ -44,21 +44,21 @@ function formatMessage(
 export async function notifyTelegram(input: TelegramNotifyInput): Promise<void> {
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
 
-  if (settings.AGENT_MEM_TELEGRAM_ENABLED !== 'true') {
+  if (settings.MEMINDEX_TELEGRAM_ENABLED !== 'true') {
     return;
   }
-  if (settings.AGENT_MEM_TELEGRAM_OBSERVATION_ALERTS_ENABLED !== 'true') {
+  if (settings.MEMINDEX_TELEGRAM_OBSERVATION_ALERTS_ENABLED !== 'true') {
     return;
   }
 
-  const botToken = settings.AGENT_MEM_TELEGRAM_BOT_TOKEN;
-  const chatId = settings.AGENT_MEM_TELEGRAM_CHAT_ID;
+  const botToken = settings.MEMINDEX_TELEGRAM_BOT_TOKEN;
+  const chatId = settings.MEMINDEX_TELEGRAM_CHAT_ID;
   if (!botToken || !chatId) {
     return;
   }
 
-  const triggerTypes = splitCsv(settings.AGENT_MEM_TELEGRAM_TRIGGER_TYPES);
-  const triggerConcepts = splitCsv(settings.AGENT_MEM_TELEGRAM_TRIGGER_CONCEPTS);
+  const triggerTypes = splitCsv(settings.MEMINDEX_TELEGRAM_TRIGGER_TYPES);
+  const triggerConcepts = splitCsv(settings.MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS);
   if (triggerTypes.length === 0 && triggerConcepts.length === 0) {
     return;
   }

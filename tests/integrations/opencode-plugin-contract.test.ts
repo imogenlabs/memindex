@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as pluginEntry from "../../src/integrations/opencode-plugin/index";
-import AgentMemPlugin from "../../src/integrations/opencode-plugin/index";
+import MemIndexPlugin from "../../src/integrations/opencode-plugin/index";
 import {
   parseSearchResponse,
   REGISTERED_OPENCODE_HOOKS,
@@ -79,7 +79,7 @@ describe("OpenCode plugin event contract", () => {
     // (1.3.4+) reads `server`, V2 reads `id` + `setup`.
     const { buildSync } = await import("esbuild");
     const { OPENCODE_PLUGIN_BUILD_OPTIONS } = await import("../../scripts/opencode-plugin-build-options.js");
-    const dir = mkdtempSync(join(tmpdir(), "agent-mem-opencode-bundle-"));
+    const dir = mkdtempSync(join(tmpdir(), "memindex-opencode-bundle-"));
     const outfile = join(dir, "index.js");
     try {
       buildSync({ ...OPENCODE_PLUGIN_BUILD_OPTIONS, outfile });
@@ -89,7 +89,7 @@ describe("OpenCode plugin event contract", () => {
 
       const definition = bundle.default as Record<string, unknown>;
       expect(typeof definition).toBe("object");
-      expect(definition.id).toBe("agent-mem");
+      expect(definition.id).toBe("memindex");
       expect(typeof definition.server).toBe("function");
       expect(typeof definition.setup).toBe("function");
     } finally {
@@ -101,7 +101,7 @@ describe("OpenCode plugin event contract", () => {
     // Guards the guard: proves the assertion above can actually catch a
     // leaked non-function export, so a future green run is meaningful.
     const { buildSync } = await import("esbuild");
-    const dir = mkdtempSync(join(tmpdir(), "agent-mem-opencode-bundle-neg-"));
+    const dir = mkdtempSync(join(tmpdir(), "memindex-opencode-bundle-neg-"));
     const entry = join(dir, "entry.ts");
     const outfile = join(dir, "index.js");
     try {
@@ -143,18 +143,18 @@ describe("OpenCode plugin event contract", () => {
 
     const source = readFileSync("src/integrations/opencode-plugin/core.ts", "utf8");
     expect(source).toContain('SettingsDefaultsManager.loadFromFile(settingsPath)');
-    expect(source).toContain('settings.AGENT_MEM_WORKER_PORT');
+    expect(source).toContain('settings.MEMINDEX_WORKER_PORT');
   });
 
   it("uses the persisted worker port in OpenCode worker requests", async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "agent-mem-opencode-settings-"));
-    const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
-    const originalPort = process.env.AGENT_MEM_WORKER_PORT;
-    process.env.AGENT_MEM_DATA_DIR = dataDir;
-    delete process.env.AGENT_MEM_WORKER_PORT;
+    const dataDir = mkdtempSync(join(tmpdir(), "memindex-opencode-settings-"));
+    const originalDataDir = process.env.MEMINDEX_DATA_DIR;
+    const originalPort = process.env.MEMINDEX_WORKER_PORT;
+    process.env.MEMINDEX_DATA_DIR = dataDir;
+    delete process.env.MEMINDEX_WORKER_PORT;
     writeFileSync(
       join(dataDir, "settings.json"),
-      JSON.stringify({ AGENT_MEM_WORKER_PORT: "45678" }),
+      JSON.stringify({ MEMINDEX_WORKER_PORT: "45678" }),
     );
 
     const originalFetch = globalThis.fetch;
@@ -182,16 +182,16 @@ describe("OpenCode plugin event contract", () => {
       expect(seenUrls.some((url) => url.startsWith("http://127.0.0.1:45678/"))).toBe(true);
     } finally {
       globalThis.fetch = originalFetch;
-      if (originalDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
-      else process.env.AGENT_MEM_DATA_DIR = originalDataDir;
-      if (originalPort === undefined) delete process.env.AGENT_MEM_WORKER_PORT;
-      else process.env.AGENT_MEM_WORKER_PORT = originalPort;
+      if (originalDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+      else process.env.MEMINDEX_DATA_DIR = originalDataDir;
+      if (originalPort === undefined) delete process.env.MEMINDEX_WORKER_PORT;
+      else process.env.MEMINDEX_WORKER_PORT = originalPort;
       rmSync(dataDir, { recursive: true, force: true });
     }
   });
 
   it("only registers hooks that are part of OpenCode's real contract", async () => {
-    const plugin = await AgentMemPlugin.server(pluginCtx);
+    const plugin = await MemIndexPlugin.server(pluginCtx);
     const hookKeys = Object.keys(plugin);
 
     for (const key of hookKeys) {
@@ -214,7 +214,7 @@ describe("OpenCode plugin event contract", () => {
   });
 
   it("does not register the phantom bus event names as hooks", async () => {
-    const plugin = await AgentMemPlugin.server(pluginCtx);
+    const plugin = await MemIndexPlugin.server(pluginCtx);
     const hookKeys = Object.keys(plugin);
     for (const phantom of PHANTOM_BUS_EVENT_NAMES) {
       expect(hookKeys).not.toContain(phantom);
@@ -243,7 +243,7 @@ describe("OpenCode plugin event contract", () => {
     }) as typeof fetch;
 
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       const toolAfter = plugin["tool.execute.after"];
       await toolAfter(
         {
@@ -285,7 +285,7 @@ describe("OpenCode plugin event contract", () => {
     }) as typeof fetch;
 
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       const expectedPlatformSource = normalizePlatformSource("opencode");
 
       const postHookInvocations: Record<string, () => Promise<void>> = {
@@ -327,7 +327,7 @@ describe("OpenCode plugin event contract", () => {
       }
 
       const postCountBeforeSearchAndDeletion = posts.length;
-      await plugin.tool.agent_mem_search.execute({ query: "auth" });
+      await plugin.tool.memindex_search.execute({ query: "auth" });
       await plugin.event({ event: { type: "session.deleted", properties: { sessionID: "ses_contract_idle" } } });
       expect(requests.filter((request) => request.method === "POST")).toHaveLength(
         postCountBeforeSearchAndDeletion,
@@ -347,7 +347,7 @@ describe("OpenCode plugin event contract", () => {
     }) as typeof fetch;
 
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["tool.execute.after"](
         { tool: "write", sessionID: "ses_precedence", callID: "c2", args: { path: "/input" } },
         { title: "Write", output: "ok", metadata: {}, args: { path: "/output" } },
@@ -369,7 +369,7 @@ describe("OpenCode plugin event contract", () => {
     }) as typeof fetch;
 
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["tool.execute.after"](
         { tool: "read", sessionID: "ses_output_fallback", callID: "c3" },
         { title: "Read", output: "ok", metadata: {}, args: { path: "/fallback" } },
@@ -391,7 +391,7 @@ describe("OpenCode plugin event contract", () => {
     }) as typeof fetch;
 
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["tool.execute.after"](
         { tool: "list", sessionID: "ses_empty_fallback", callID: "c4" },
         { title: "List", output: "ok", metadata: {} },
@@ -416,7 +416,7 @@ describe("OpenCode plugin event contract", () => {
     }) as typeof fetch;
 
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["tool.execute.after"](
         { tool: "read", sessionID: "ses_empty_input", callID: "c5", args: {} },
         { title: "Read", output: "ok", metadata: {}, args: { path: "/output" } },
@@ -445,7 +445,7 @@ describe("OpenCode plugin event contract", () => {
     }) as typeof fetch;
 
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["tool.execute.after"](
         { tool: "edit", sessionID: "ses_args", callID: "c2", args: { filePath: "/a/b.ts" } },
         { title: "Edit", output: "applied", metadata: {} },
@@ -477,7 +477,7 @@ describe("OpenCode plugin entry-module export contract", () => {
     const definition = pluginEntry.default as unknown as Record<string, unknown>;
     expect(typeof definition, "the default export must be a definition object").toBe("object");
     expect(typeof definition.id).toBe("string");
-    expect(definition.id).toBe("agent-mem");
+    expect(definition.id).toBe("memindex");
     expect(typeof definition.server).toBe("function");
     expect(typeof definition.setup).toBe("function");
   });
@@ -505,7 +505,7 @@ describe("OpenCode plugin attribution contract", () => {
   it("sends platform_source=opencode on every worker POST", async () => {
     captureFetch();
     try {
-      const plugin = await AgentMemPlugin.server({
+      const plugin = await MemIndexPlugin.server({
         ...pluginCtx,
         directory: "/tmp/repo",
         worktree: "/tmp/repo",
@@ -547,7 +547,7 @@ describe("OpenCode plugin attribution contract", () => {
     // plugin's observations (tests/worker/http/routes/session-routes-init-checkout.test.ts).
     captureFetch();
     try {
-      const plugin = await AgentMemPlugin.server({
+      const plugin = await MemIndexPlugin.server({
         ...pluginCtx,
         project: { name: "opencode", path: "/tmp/x" },
         directory: "/tmp/my-repo/sub/dir",
@@ -578,7 +578,7 @@ describe("OpenCode plugin attribution contract", () => {
   it("records the real user prompt at session init instead of [media prompt]", async () => {
     captureFetch();
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["chat.message"](
         {},
         {
@@ -658,7 +658,7 @@ describe("OpenCode plugin prompt and worktree contract (#3803)", () => {
   it("records the real user prompt even when a tool ran before it", async () => {
     captureFetch();
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["tool.execute.after"](
         { tool: "read", sessionID: "ses_toolfirst", callID: "c1" },
         { title: "Read", output: "x", metadata: {}, args: {} },
@@ -682,7 +682,7 @@ describe("OpenCode plugin prompt and worktree contract (#3803)", () => {
   it("does not initialize consecutive activity-only calls", async () => {
     captureFetch();
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["tool.execute.after"](
         { tool: "read", sessionID: "ses_lazy", callID: "c1" },
         { title: "Read", output: "x", metadata: {}, args: {} },
@@ -703,7 +703,7 @@ describe("OpenCode plugin prompt and worktree contract (#3803)", () => {
   it("does not initialize an empty user message", async () => {
     captureFetch();
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["chat.message"](
         {},
         {
@@ -721,7 +721,7 @@ describe("OpenCode plugin prompt and worktree contract (#3803)", () => {
   it("summarizes compaction and idle events without initializing a prompt", async () => {
     captureFetch();
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["experimental.session.compacting"]({ sessionID: "ses_summarize_only" });
       await plugin.event({
         event: { type: "session.idle", properties: { sessionID: "ses_summarize_only" } },
@@ -738,7 +738,7 @@ describe("OpenCode plugin prompt and worktree contract (#3803)", () => {
   it("initializes each separate user prompt", async () => {
     captureFetch();
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["chat.message"](
         {},
         {
@@ -825,7 +825,7 @@ describe("isConnectionRefusedError (worker-down warning suppression)", () => {
     const warnings: string[] = [];
     console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(" ")); };
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       const runTool = () => plugin["tool.execute.after"](
         { tool: "read", sessionID: "ses_refused", callID: "c1" },
         { title: "Read", output: "file contents", metadata: {}, args: { path: "/a" } },
@@ -879,7 +879,7 @@ describe("OpenCode plugin lifecycle (#3208)", () => {
     captureRequests(requests, (url) =>
       url.pathname === "/api/context/inject" ? new Response("# memory context", { status: 200 }) : new Response("{}"));
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       const transform = plugin["experimental.chat.system.transform"];
 
       const firstTurn = { system: ["base prompt"] };
@@ -913,7 +913,7 @@ describe("OpenCode plugin lifecycle (#3208)", () => {
     captureRequests(requests, () => (workerUp ? new Response("# late context") : new Response("down", { status: 503 })));
     const injects = () => requests.filter((request) => request.url.pathname === "/api/context/inject").length;
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       const transform = plugin["experimental.chat.system.transform"];
 
       const failed = { system: [] as string[] };
@@ -951,7 +951,7 @@ describe("OpenCode plugin lifecycle (#3208)", () => {
       url.pathname === "/api/context/inject" ? new Response("# memory context", { status: 200 }) : new Response("{}"));
     const injects = () => requests.filter((request) => request.url.pathname === "/api/context/inject").length;
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       const transform = plugin["experimental.chat.system.transform"];
 
       await transform({ sessionID: "ses_ctx_idle" }, { system: [] });
@@ -991,7 +991,7 @@ describe("OpenCode plugin lifecycle (#3208)", () => {
       },
     };
     try {
-      const plugin = await AgentMemPlugin.server({ ...pluginCtx, client });
+      const plugin = await MemIndexPlugin.server({ ...pluginCtx, client });
       await plugin.event({ event: { type: "session.idle", properties: { sessionID: "ses_reply" } } });
       await plugin["experimental.session.compacting"]({ sessionID: "ses_reply" });
 
@@ -1013,13 +1013,13 @@ describe("OpenCode plugin lifecycle (#3208)", () => {
     const requests: Request[] = [];
     captureRequests(requests);
     try {
-      const plugin = await AgentMemPlugin.server(pluginCtx);
+      const plugin = await MemIndexPlugin.server(pluginCtx);
       await plugin["tool.execute.after"](
         { tool: "read", sessionID: "ses_bounded", callID: "c1", args: {} },
         { title: "Read", output: "x", metadata: {} },
       );
       await plugin["experimental.chat.system.transform"]({ sessionID: "ses_bounded" }, { system: [] });
-      await plugin.tool.agent_mem_search.execute({ query: "auth" });
+      await plugin.tool.memindex_search.execute({ query: "auth" });
 
       expect(requests.length).toBeGreaterThanOrEqual(3);
       for (const request of requests) {

@@ -94,7 +94,7 @@ describe('MemoryRoutes — POST /api/memory/save (#2116)', () => {
       getCloudSync: () => null,
     };
 
-    routes = new MemoryRoutes(mockDbManager as any, 'agent-mem');
+    routes = new MemoryRoutes(mockDbManager as any, 'memindex');
   });
 
   afterEach(() => {
@@ -117,7 +117,7 @@ describe('MemoryRoutes — POST /api/memory/save (#2116)', () => {
     const handler = buildHandler();
     const metadata = {
       obsidian_note: 'Atom — Test',
-      agent_mem_version: '12.4.4',
+      memindex_version: '12.4.4',
       custom_key: 'value',
     };
     const { req, res } = createMockReqRes({ text: 'hello', metadata });
@@ -167,8 +167,8 @@ describe('MemoryRoutes — POST /api/memory/save (#2116)', () => {
     const { req, res } = createMockReqRes({ text: 'hello' });
     handler(req as Request, res as Response);
 
-    expect(mockGetOrCreateManualSession).toHaveBeenCalledWith('agent-mem', undefined);
-    expect(storeObservationCalls[0][1]).toBe('agent-mem');
+    expect(mockGetOrCreateManualSession).toHaveBeenCalledWith('memindex', undefined);
+    expect(storeObservationCalls[0][1]).toBe('memindex');
   });
 
   it('honors metadata.platformSource on manual save', () => {
@@ -179,7 +179,7 @@ describe('MemoryRoutes — POST /api/memory/save (#2116)', () => {
     });
     handler(req as Request, res as Response);
 
-    expect(mockGetOrCreateManualSession).toHaveBeenCalledWith('agent-mem', 'cursor');
+    expect(mockGetOrCreateManualSession).toHaveBeenCalledWith('memindex', 'cursor');
   });
 
   it('rejects unknown top-level fields with HTTP 400 (no silent drop)', () => {

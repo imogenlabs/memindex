@@ -43,7 +43,7 @@ function assertIsolatedObserverSessionsDir(): void {
 guardSharedProcessRegistrySingleton('process-registry.test.ts');
 
 function makeTempDir(): string {
-  return path.join(tmpdir(), `agent-mem-supervisor-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  return path.join(tmpdir(), `memindex-supervisor-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 }
 
 const tempDirs: string[] = [];
@@ -590,7 +590,7 @@ describe('supervisor ProcessRegistry', () => {
  * isSessionParkedForSlot against the REAL module singleton (getProcessRegistry()),
  * because waitForSlot is hardcoded to that singleton rather than accepting an
  * injected registry. This is safe re: data isolation: tests/preload.ts pins
- * AGENT_MEM_DATA_DIR to a fresh temp dir for the whole `bun test` run before
+ * MEMINDEX_DATA_DIR to a fresh temp dir for the whole `bun test` run before
  * any module loads. It is NOT the only file touching this singleton's
  * in-memory state, though — tests/worker/http/routes/
  * session-routes-provider-switch.test.ts and tests/worker/http/routes/

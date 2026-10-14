@@ -5,8 +5,8 @@ import { join } from 'path';
 
 /**
  * Data-dir tripwire (Phase 6, worker-restart plan): no test may ever touch the
- * real ~/.agent-mem. src/shared/paths.ts freezes DATA_DIR at first evaluation
- * (env AGENT_MEM_DATA_DIR wins), and module-level consts like ProcessManager's
+ * real ~/.memindex. src/shared/paths.ts freezes DATA_DIR at first evaluation
+ * (env MEMINDEX_DATA_DIR wins), and module-level consts like ProcessManager's
  * PID_FILE inherit that frozen value — so the env var must point at a safe
  * directory BEFORE any module loads. This preload runs first (bunfig.toml
  * [test].preload), so when the env var is unset we pin it to a fresh per-run
@@ -16,8 +16,8 @@ import { join } from 'path';
  * cleanup (an afterAll here could rip the dir out from under frozen module
  * constants while later test files still run).
  */
-if (!process.env.AGENT_MEM_DATA_DIR) {
-  process.env.AGENT_MEM_DATA_DIR = mkdtempSync(join(tmpdir(), 'agent-mem-test-run-'));
+if (!process.env.MEMINDEX_DATA_DIR) {
+  process.env.MEMINDEX_DATA_DIR = mkdtempSync(join(tmpdir(), 'memindex-test-run-'));
 }
 
 /**

@@ -5,14 +5,14 @@ import { paths } from '../../src/shared/paths.js';
 
 /**
  * Drives the real logger.info() and reads back the line it wrote to today's
- * log file under AGENT_MEM_DATA_DIR (pinned to a safe temp dir by
+ * log file under MEMINDEX_DATA_DIR (pinned to a safe temp dir by
  * tests/preload.ts), matching the convention used by other tests that
  * exercise process-wide singletons via their real file output rather than a
  * hand-copied replica of private formatting logic.
  */
 function lastLoggedLineFor(marker: string): string {
   const date = new Date().toISOString().split('T')[0];
-  const logPath = `${paths.logsDir()}/agent-mem-${date}.log`;
+  const logPath = `${paths.logsDir()}/memindex-${date}.log`;
   const content = readFileSync(logPath, 'utf8');
   const lines = content.split('\n').filter(line => line.includes(marker));
   return lines[lines.length - 1];

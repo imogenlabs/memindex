@@ -10,31 +10,31 @@ import * as realWorkerUtils from '../../../src/shared/worker-utils.js';
 const realSettingsSnapshot = { ...realSettingsDefaultsManager };
 const realHookSettingsSnapshot = { ...realHookSettings };
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
-const originalInternalEnv = process.env.AGENT_MEM_INTERNAL;
+const originalInternalEnv = process.env.MEMINDEX_INTERNAL;
 const SESSION_INIT_TIMEOUT_MS = HOOK_TIMEOUTS.SESSION_INIT_REQUEST;
 
 mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
   SettingsDefaultsManager: {
     get: (key: string) => {
-      if (key === 'AGENT_MEM_DATA_DIR') return join(homedir(), '.agent-mem');
+      if (key === 'MEMINDEX_DATA_DIR') return join(homedir(), '.memindex');
       return '';
     },
     getInt: () => 0,
     loadFromFile: () => ({
-      AGENT_MEM_EXCLUDED_PROJECTS: '',
-      AGENT_MEM_RUNTIME: 'worker',
-      AGENT_MEM_SEMANTIC_INJECT: 'true',
-      AGENT_MEM_SEMANTIC_INJECT_LIMIT: '7',
+      MEMINDEX_EXCLUDED_PROJECTS: '',
+      MEMINDEX_RUNTIME: 'worker',
+      MEMINDEX_SEMANTIC_INJECT: 'true',
+      MEMINDEX_SEMANTIC_INJECT_LIMIT: '7',
     }),
   },
 }));
 
 mock.module('../../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => ({
-    AGENT_MEM_EXCLUDED_PROJECTS: '',
-    AGENT_MEM_RUNTIME: 'worker',
-    AGENT_MEM_SEMANTIC_INJECT: 'true',
-    AGENT_MEM_SEMANTIC_INJECT_LIMIT: '7',
+    MEMINDEX_EXCLUDED_PROJECTS: '',
+    MEMINDEX_RUNTIME: 'worker',
+    MEMINDEX_SEMANTIC_INJECT: 'true',
+    MEMINDEX_SEMANTIC_INJECT_LIMIT: '7',
   }),
 }));
 
@@ -59,7 +59,7 @@ import { logger } from '../../../src/utils/logger.js';
 let loggerSpies: ReturnType<typeof spyOn>[] = [];
 
 beforeEach(() => {
-  delete process.env.AGENT_MEM_INTERNAL;
+  delete process.env.MEMINDEX_INTERNAL;
   workerCallLog.length = 0;
   loggerSpies.forEach(spy => spy.mockRestore());
   loggerSpies = [
@@ -73,9 +73,9 @@ beforeEach(() => {
 
 afterAll(() => {
   if (originalInternalEnv === undefined) {
-    delete process.env.AGENT_MEM_INTERNAL;
+    delete process.env.MEMINDEX_INTERNAL;
   } else {
-    process.env.AGENT_MEM_INTERNAL = originalInternalEnv;
+    process.env.MEMINDEX_INTERNAL = originalInternalEnv;
   }
   loggerSpies.forEach(spy => spy.mockRestore());
   mock.module('../../../src/shared/SettingsDefaultsManager.js', () => realSettingsSnapshot);
@@ -86,17 +86,17 @@ afterAll(() => {
 describe('sessionInitHandler semantic injection platform source', () => {
   it('includes normalized platformSource in semantic context request payload', async () => {
     const env = { ...process.env };
-    delete env.AGENT_MEM_INTERNAL;
+    delete env.MEMINDEX_INTERNAL;
     const prompt = 'Please restore the platform-specific context for semantic injection.';
     const script = `
       const workerCallLog = [];
       const { sessionInitHandler, setSessionInitDependenciesForTesting } = await import('./src/cli/handlers/session-init.ts');
       setSessionInitDependenciesForTesting({
         loadFromFileOnce: () => ({
-          AGENT_MEM_EXCLUDED_PROJECTS: '',
-          AGENT_MEM_RUNTIME: 'worker',
-          AGENT_MEM_SEMANTIC_INJECT: 'true',
-          AGENT_MEM_SEMANTIC_INJECT_LIMIT: '7',
+          MEMINDEX_EXCLUDED_PROJECTS: '',
+          MEMINDEX_RUNTIME: 'worker',
+          MEMINDEX_SEMANTIC_INJECT: 'true',
+          MEMINDEX_SEMANTIC_INJECT_LIMIT: '7',
         }),
         resolveRuntimeContext: () => ({ runtime: 'worker' }),
         // Stubbed with its siblings: the real reader touches settings.json,

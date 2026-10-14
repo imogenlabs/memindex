@@ -34,7 +34,7 @@ export { isRecursiveMemoryTool } from '../../shared/memory-retrieval-tools.js';
 export const MAX_TOOL_PAYLOAD_BYTES = 64 * 1024;
 
 /**
- * agent-mem's own read tools, which must never be backed up into this table.
+ * memindex's own read tools, which must never be backed up into this table.
  *
  * `get_tool_uses` RETURNS raw tool bodies. Recording its own PostToolUse would
  * store those bodies a second time, and disclosing them again would store them
@@ -491,7 +491,7 @@ export function toolUsesTableExists(db: Database): boolean {
 }
 
 /**
- * `AGENT_MEM_TOOL_USES_RETENTION_DAYS` as a whole number of days. 0 means keep
+ * `MEMINDEX_TOOL_USES_RETENTION_DAYS` as a whole number of days. 0 means keep
  * forever, and so does anything that is not a plain non-negative integer: a
  * typo in a hand-edited settings.json must never turn into a purge, and must
  * never stop the worker from starting. settings.json is hand-editable JSON, so

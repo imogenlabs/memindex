@@ -2,15 +2,15 @@ import { expect, it } from 'bun:test';
 import { getRedisQueueConfig } from '../../../src/server/queue/redis-config.js';
 
 function configured(port: string, url: string, read: () => void) {
-  const values = { AGENT_MEM_QUEUE_ENGINE: 'bullmq', AGENT_MEM_REDIS_MODE: 'external',
-    AGENT_MEM_REDIS_PORT: port, AGENT_MEM_REDIS_URL: url };
+  const values = { MEMINDEX_QUEUE_ENGINE: 'bullmq', MEMINDEX_REDIS_MODE: 'external',
+    MEMINDEX_REDIS_PORT: port, MEMINDEX_REDIS_URL: url };
   const prior = Object.keys(values).map(key => process.env[key]);
   try { Object.assign(process.env, values); read(); }
   finally { Object.keys(values).forEach((key, i) => prior[i] === undefined ? delete process.env[key] : process.env[key] = prior[i]); }
 }
 it('rejects port text that only begins with a valid integer', () => {
   for (const port of ['6379junk', '6379.5', '6e3']) {
-    configured(port, '', () => expect(() => getRedisQueueConfig()).toThrow('Invalid AGENT_MEM_REDIS_PORT'));
+    configured(port, '', () => expect(() => getRedisQueueConfig()).toThrow('Invalid MEMINDEX_REDIS_PORT'));
   }
 });
 it('rejects fractional or suffixed Redis database paths', () => {

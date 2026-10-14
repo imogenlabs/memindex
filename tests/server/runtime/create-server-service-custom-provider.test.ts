@@ -15,24 +15,24 @@ const FIXTURES_DIR = resolve(import.meta.dir, '../../fixtures/custom-providers')
 const EMPTY_CONTEXT = {} as ServerGenerationContext;
 
 describe('loadCustomServerGenerationProvider', () => {
-  const originalModulePath = process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE;
-  const originalMaxOutputTokens = process.env.AGENT_MEM_SERVER_MAX_OUTPUT_TOKENS;
+  const originalModulePath = process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE;
+  const originalMaxOutputTokens = process.env.MEMINDEX_SERVER_MAX_OUTPUT_TOKENS;
 
   afterEach(() => {
-    if (originalModulePath === undefined) delete process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE;
-    else process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE = originalModulePath;
-    if (originalMaxOutputTokens === undefined) delete process.env.AGENT_MEM_SERVER_MAX_OUTPUT_TOKENS;
-    else process.env.AGENT_MEM_SERVER_MAX_OUTPUT_TOKENS = originalMaxOutputTokens;
+    if (originalModulePath === undefined) delete process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE;
+    else process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE = originalModulePath;
+    if (originalMaxOutputTokens === undefined) delete process.env.MEMINDEX_SERVER_MAX_OUTPUT_TOKENS;
+    else process.env.MEMINDEX_SERVER_MAX_OUTPUT_TOKENS = originalMaxOutputTokens;
   });
 
-  it('returns null when AGENT_MEM_CUSTOM_PROVIDER_MODULE is unset', async () => {
-    delete process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE;
+  it('returns null when MEMINDEX_CUSTOM_PROVIDER_MODULE is unset', async () => {
+    delete process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE;
     expect(await loadCustomServerGenerationProvider()).toBeNull();
   });
 
   it('loads a module authored as a named createProvider export, and passes it the shared helpers', async () => {
-    process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE = resolve(FIXTURES_DIR, 'named-export.mjs');
-    process.env.AGENT_MEM_SERVER_MAX_OUTPUT_TOKENS = '8192';
+    process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE = resolve(FIXTURES_DIR, 'named-export.mjs');
+    process.env.MEMINDEX_SERVER_MAX_OUTPUT_TOKENS = '8192';
     const provider = await loadCustomServerGenerationProvider();
     expect(provider).not.toBeNull();
     const result = await provider!.generate(EMPTY_CONTEXT);
@@ -48,7 +48,7 @@ describe('loadCustomServerGenerationProvider', () => {
   });
 
   it('refuses a relative module path', async () => {
-    process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE = 'tests/fixtures/custom-providers/named-export.mjs';
+    process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE = 'tests/fixtures/custom-providers/named-export.mjs';
     const warn = spyOn(logger, 'warn').mockImplementation(() => {});
     try {
       expect(await loadCustomServerGenerationProvider()).toBeNull();
@@ -60,7 +60,7 @@ describe('loadCustomServerGenerationProvider', () => {
 
   it('logs the resolved module path and its sha256 before loading it', async () => {
     const modulePath = resolve(FIXTURES_DIR, 'default-function-export.mjs');
-    process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE = modulePath;
+    process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE = modulePath;
     const info = spyOn(logger, 'info').mockImplementation(() => {});
     try {
       await loadCustomServerGenerationProvider();
@@ -72,26 +72,26 @@ describe('loadCustomServerGenerationProvider', () => {
   });
 
   it('loads a module authored as a default function export', async () => {
-    process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE = resolve(FIXTURES_DIR, 'default-function-export.mjs');
+    process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE = resolve(FIXTURES_DIR, 'default-function-export.mjs');
     const provider = await loadCustomServerGenerationProvider();
     const result = await provider!.generate(EMPTY_CONTEXT);
     expect(result.rawText).toBe('default-function-export');
   });
 
   it('loads a module authored as a default object export with a createProvider method (CJS interop shape)', async () => {
-    process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE = resolve(FIXTURES_DIR, 'default-object-export.mjs');
+    process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE = resolve(FIXTURES_DIR, 'default-object-export.mjs');
     const provider = await loadCustomServerGenerationProvider();
     const result = await provider!.generate(EMPTY_CONTEXT);
     expect(result.rawText).toBe('default-object-export');
   });
 
   it('returns null (not throw) when the module has no recognizable factory export', async () => {
-    process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE = resolve(FIXTURES_DIR, 'no-factory.mjs');
+    process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE = resolve(FIXTURES_DIR, 'no-factory.mjs');
     expect(await loadCustomServerGenerationProvider()).toBeNull();
   });
 
   it('propagates a module-not-found error (caught and logged one layer up, by buildServerGenerationProviderFromEnv)', async () => {
-    process.env.AGENT_MEM_CUSTOM_PROVIDER_MODULE = resolve(FIXTURES_DIR, 'does-not-exist.mjs');
+    process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE = resolve(FIXTURES_DIR, 'does-not-exist.mjs');
     await expect(loadCustomServerGenerationProvider()).rejects.toThrow();
   });
 });

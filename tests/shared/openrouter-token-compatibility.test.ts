@@ -5,7 +5,7 @@ import {
   isMaxCompletionTokensCompatibilityError,
 } from '../../src/shared/openrouter-token-compatibility.js';
 
-const issueReport = readFileSync(new URL('../fixtures/agent-mem-issue-3712.md', import.meta.url), 'utf8');
+const issueReport = readFileSync(new URL('../fixtures/memindex-issue-3712.md', import.meta.url), 'utf8');
 const compatibilityError = issueReport.match(/Unsupported parameter:[\s\S]*?instead\./)?.[0] ?? '';
 
 function jsonResponse(status: number, body: unknown): Response {

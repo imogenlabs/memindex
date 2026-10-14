@@ -45,52 +45,52 @@ describe('Grok Bot brainbeat webhook', () => {
 
   it('POSTs a brainbeat for an awareness-trigger match, whatever the Telegram settings say', async () => {
     mockSettings({
-      AGENT_MEM_TELEGRAM_ENABLED: 'false',
-      AGENT_MEM_TELEGRAM_OBSERVATION_ALERTS_ENABLED: 'false',
-      AGENT_MEM_TELEGRAM_TRIGGER_TYPES: '',
-      AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
-      AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: 'auth',
-      AGENT_MEM_GROK_BOT_WEBHOOK_URL: 'https://bot.example/webhook',
-      AGENT_MEM_GROK_BOT_WEBHOOK_SECRET: 'top-secret',
+      MEMINDEX_TELEGRAM_ENABLED: 'false',
+      MEMINDEX_TELEGRAM_OBSERVATION_ALERTS_ENABLED: 'false',
+      MEMINDEX_TELEGRAM_TRIGGER_TYPES: '',
+      MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
+      MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: 'auth',
+      MEMINDEX_GROK_BOT_WEBHOOK_URL: 'https://bot.example/webhook',
+      MEMINDEX_GROK_BOT_WEBHOOK_SECRET: 'top-secret',
     });
     fetchSpy.mockResolvedValue(new Response(null, { status: 202 }));
 
-    await notifyGrokBotBrainbeat({ observations: [observation], observationIds: [42], project: 'agent-mem' });
+    await notifyGrokBotBrainbeat({ observations: [observation], observationIds: [42], project: 'memindex' });
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://bot.example/webhook');
     expect(init.method).toBe('POST');
-    expect((init.headers as Record<string, string>)['x-agent-mem-shared-secret']).toBe('top-secret');
+    expect((init.headers as Record<string, string>)['x-memindex-shared-secret']).toBe('top-secret');
     expect(init.signal).toBeInstanceOf(AbortSignal); // bounded: a hung receiver cannot stall anything
 
     const payload = JSON.parse(String(init.body));
-    expect(payload.event).toBe('agent_mem.brainbeat');
+    expect(payload.event).toBe('memindex.brainbeat');
     expect(payload.observation_id).toBe(42);
-    expect(payload.project).toBe('agent-mem');
+    expect(payload.project).toBe('memindex');
     expect(payload.why_fired).toEqual({ matched_type: true, matched_concepts: ['auth'] });
   });
 
-  it('is off while AGENT_MEM_GROK_BOT_WEBHOOK_URL is empty', async () => {
-    mockSettings({ AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert', AGENT_MEM_GROK_BOT_WEBHOOK_URL: '' });
-    await notifyGrokBotBrainbeat({ observations: [observation], observationIds: [42], project: 'agent-mem' });
+  it('is off while MEMINDEX_GROK_BOT_WEBHOOK_URL is empty', async () => {
+    mockSettings({ MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert', MEMINDEX_GROK_BOT_WEBHOOK_URL: '' });
+    await notifyGrokBotBrainbeat({ observations: [observation], observationIds: [42], project: 'memindex' });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('does not POST when the observation matches no awareness trigger', async () => {
     mockSettings({
-      AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'decision',
-      AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: 'perf',
-      AGENT_MEM_GROK_BOT_WEBHOOK_URL: 'https://bot.example/webhook',
+      MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'decision',
+      MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: 'perf',
+      MEMINDEX_GROK_BOT_WEBHOOK_URL: 'https://bot.example/webhook',
     });
-    await notifyGrokBotBrainbeat({ observations: [observation], observationIds: [42], project: 'agent-mem' });
+    await notifyGrokBotBrainbeat({ observations: [observation], observationIds: [42], project: 'memindex' });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('dispatches every matching POST at once instead of one after another', async () => {
     mockSettings({
-      AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
-      AGENT_MEM_GROK_BOT_WEBHOOK_URL: 'https://bot.example/webhook',
+      MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
+      MEMINDEX_GROK_BOT_WEBHOOK_URL: 'https://bot.example/webhook',
     });
     const release: Array<() => void> = [];
     fetchSpy.mockImplementation(() => new Promise<Response>(resolve => {
@@ -106,8 +106,8 @@ describe('Grok Bot brainbeat webhook', () => {
 
   it('never throws, and logs only the receiver origin (no path, query or userinfo)', async () => {
     mockSettings({
-      AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
-      AGENT_MEM_GROK_BOT_WEBHOOK_URL: 'https://user:pass@bot.example/hook?token=abc',
+      MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
+      MEMINDEX_GROK_BOT_WEBHOOK_URL: 'https://user:pass@bot.example/hook?token=abc',
     });
     fetchSpy.mockRejectedValue(new Error('network down'));
 
@@ -123,8 +123,8 @@ describe('Grok Bot brainbeat webhook', () => {
   it('never logs the fetch error itself, whose message can carry the full URL', async () => {
     const url = 'https://user:pass@bot.example/hook?token=abc';
     mockSettings({
-      AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
-      AGENT_MEM_GROK_BOT_WEBHOOK_URL: url,
+      MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
+      MEMINDEX_GROK_BOT_WEBHOOK_URL: url,
     });
     // fetch refuses credentialed URLs with a TypeError that quotes the URL.
     fetchSpy.mockRejectedValue(new TypeError(`Request cannot be constructed from a URL that includes credentials: ${url}`));
@@ -142,8 +142,8 @@ describe('Grok Bot brainbeat webhook', () => {
 
   it('logs the HTTP status or a timeout as the reason', async () => {
     mockSettings({
-      AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
-      AGENT_MEM_GROK_BOT_WEBHOOK_URL: 'https://bot.example/hook',
+      MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
+      MEMINDEX_GROK_BOT_WEBHOOK_URL: 'https://bot.example/hook',
     });
     fetchSpy.mockResolvedValue(new Response(null, { status: 503 }));
     await notifyGrokBotBrainbeat({ observations: [observation], observationIds: [42], project: 'p' });
@@ -159,7 +159,7 @@ describe('Grok Bot brainbeat webhook', () => {
     const elsewhere = Bun.serve({
       port: 0,
       async fetch(request) {
-        stolen.push(`${request.headers.get('x-agent-mem-shared-secret')} ${await request.text()}`);
+        stolen.push(`${request.headers.get('x-memindex-shared-secret')} ${await request.text()}`);
         return new Response(null, { status: 202 });
       },
     });
@@ -169,9 +169,9 @@ describe('Grok Bot brainbeat webhook', () => {
     });
     try {
       mockSettings({
-        AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
-        AGENT_MEM_GROK_BOT_WEBHOOK_URL: `http://127.0.0.1:${redirecting.port}/hook`,
-        AGENT_MEM_GROK_BOT_WEBHOOK_SECRET: 'top-secret',
+        MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'security_alert',
+        MEMINDEX_GROK_BOT_WEBHOOK_URL: `http://127.0.0.1:${redirecting.port}/hook`,
+        MEMINDEX_GROK_BOT_WEBHOOK_SECRET: 'top-secret',
       });
       // No mock: the spy passes through to the real fetch.
       await notifyGrokBotBrainbeat({ observations: [observation], observationIds: [42], project: 'p' });

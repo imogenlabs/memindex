@@ -53,7 +53,7 @@ export function useContextPreview(settings: Settings): UseContextPreviewResult {
 
       setCatalog(nextCatalog);
 
-      const preferredSource = settings.AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES === 'true'
+      const preferredSource = settings.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES === 'true'
         ? null
         : getPreferredSource(nextCatalog);
       setSelectedSource(preferredSource);
@@ -72,10 +72,10 @@ export function useContextPreview(settings: Settings): UseContextPreviewResult {
   }, []);
 
   useEffect(() => {
-    setSelectedSource(settings.AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES === 'true'
+    setSelectedSource(settings.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES === 'true'
       ? null
       : getPreferredSource(catalog));
-  }, [settings.AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES, catalog]);
+  }, [settings.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES, catalog]);
 
   useEffect(() => {
     if (!selectedSource) {

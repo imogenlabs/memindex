@@ -6,17 +6,17 @@
  * CLAUDE_CONFIG_DIR from the SDK child env (#4149), so the child falls back to
  * ~/.claude and persists every internal session transcript into
  * ~/.claude/projects/<munged observer cwd>/ — which tools like Codex then
- * import as user chats. Pointing AGENT_MEM_CLAUDE_CONFIG_DIR at an isolated
+ * import as user chats. Pointing MEMINDEX_CLAUDE_CONFIG_DIR at an isolated
  * dir moves the transcripts, but it is ALSO the credential identity: the
  * keychain lookup switches to a suffixed entry that dir was never logged in
  * with, so the observer runs credential-less (#2753/#4149 coupling).
  *
- * The fix: a transcript-only setting, AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR.
+ * The fix: a transcript-only setting, MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR.
  * When the credential profile is the DEFAULT one and this setting is
  * non-empty, the SDK child env gets CLAUDE_CONFIG_DIR stamped to it (transcript
  * placement only), while the worker keeps resolving credentials from the
  * default profile and injects CLAUDE_CODE_OAUTH_TOKEN at spawn time
- * (buildIsolatedEnvWithFreshOAuth). An explicit AGENT_MEM_CLAUDE_CONFIG_DIR
+ * (buildIsolatedEnvWithFreshOAuth). An explicit MEMINDEX_CLAUDE_CONFIG_DIR
  * profile is untouched: it keeps stamping its own dir (#2753 semantics).
  *
  * These tests pin all three legs the work order calls out:
@@ -42,7 +42,7 @@ import * as childProcess from 'child_process';
 const ORIGINAL_CLAUDE_CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR;
 
 // Must run before any src import freezes paths.CLAUDE_CONFIG_DIR.
-const FROZEN_CONFIG_DIR = join(fs.realpathSync(tmpdir()), 'agent-mem-4689-frozen-config');
+const FROZEN_CONFIG_DIR = join(fs.realpathSync(tmpdir()), 'memindex-4689-frozen-config');
 fs.mkdirSync(FROZEN_CONFIG_DIR, { recursive: true });
 process.env.CLAUDE_CONFIG_DIR = FROZEN_CONFIG_DIR;
 
@@ -55,7 +55,7 @@ const { readClaudeOAuthToken, deriveMacKeychainServiceName, resolveClaudeCredent
 type OAuthTokenResult = Awaited<ReturnType<typeof readClaudeOAuthToken>>;
 const { paths } = await import('../../src/shared/paths.js');
 
-const TRANSCRIPT_DIR = join(FROZEN_CONFIG_DIR, '..', 'agent-mem-4689-transcripts');
+const TRANSCRIPT_DIR = join(FROZEN_CONFIG_DIR, '..', 'memindex-4689-transcripts');
 const KEYCHAIN_SERVICE_NAME = 'Claude Code-credentials';
 
 /**
@@ -99,7 +99,7 @@ const ORIGINAL_ENV = {
   ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
   ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
   ANTHROPIC_AUTH_TOKEN: process.env.ANTHROPIC_AUTH_TOKEN,
-  AGENT_MEM_ENV_FILE: process.env.AGENT_MEM_ENV_FILE,
+  MEMINDEX_ENV_FILE: process.env.MEMINDEX_ENV_FILE,
 };
 
 const ORIGINAL_PLATFORM = process.platform;
@@ -128,14 +128,14 @@ function useDefaultProfile(): void {
 }
 
 beforeEach(() => {
-  tempDir = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'agent-mem-4689-'));
+  tempDir = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'memindex-4689-'));
   settingsPath = join(tempDir, 'settings.json');
   stubSettingsFile({});
   settingsSpy = spyOn(paths, 'settings').mockImplementation(() => settingsPath);
   dataDirSpy = spyOn(paths, 'dataDir').mockImplementation(() => tempDir);
   // .env re-injection must stay out of these tests, and the OAuth-skip
   // predicates must not fire on values an earlier test file left behind.
-  process.env.AGENT_MEM_ENV_FILE = join(tempDir, 'nonexistent.env');
+  process.env.MEMINDEX_ENV_FILE = join(tempDir, 'nonexistent.env');
   delete process.env.ANTHROPIC_BASE_URL;
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.ANTHROPIC_AUTH_TOKEN;
@@ -154,7 +154,7 @@ afterEach(() => {
   setEnvVar('ANTHROPIC_BASE_URL', ORIGINAL_ENV.ANTHROPIC_BASE_URL);
   setEnvVar('ANTHROPIC_API_KEY', ORIGINAL_ENV.ANTHROPIC_API_KEY);
   setEnvVar('ANTHROPIC_AUTH_TOKEN', ORIGINAL_ENV.ANTHROPIC_AUTH_TOKEN);
-  setEnvVar('AGENT_MEM_ENV_FILE', ORIGINAL_ENV.AGENT_MEM_ENV_FILE);
+  setEnvVar('MEMINDEX_ENV_FILE', ORIGINAL_ENV.MEMINDEX_ENV_FILE);
   try {
     fs.rmSync(tempDir, { recursive: true, force: true });
   } catch {
@@ -164,7 +164,7 @@ afterEach(() => {
 
 describe('#4689 — transcript-only CLAUDE_CONFIG_DIR for the SDK child', () => {
   it('stamps the transcript-only dir onto the child env under the default credential profile', () => {
-    stubSettingsFile({ AGENT_MEM_CLAUDE_CONFIG_DIR: '', AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
+    stubSettingsFile({ MEMINDEX_CLAUDE_CONFIG_DIR: '', MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
 
     const result = buildIsolatedEnv();
 
@@ -172,26 +172,26 @@ describe('#4689 — transcript-only CLAUDE_CONFIG_DIR for the SDK child', () => 
   });
 
   it('expands a leading ~ like the sister setting does (settings-file/UI values never pass through a shell)', () => {
-    // The docs example is '~/.agent-mem/observer-claude'. Stamped verbatim,
+    // The docs example is '~/.memindex/observer-claude'. Stamped verbatim,
     // the literal '~' reaches the child and the CLI creates <worker cwd>/~/…
     // (verified with the vendored CLI during review) — and resume breaks as
     // soon as the worker cwd changes. The value must get the same
     // resolveEffectiveClaudeConfigDir normalization as
-    // AGENT_MEM_CLAUDE_CONFIG_DIR: trim → expandTilde → stripTrailingSep.
+    // MEMINDEX_CLAUDE_CONFIG_DIR: trim → expandTilde → stripTrailingSep.
     stubSettingsFile({
-      AGENT_MEM_CLAUDE_CONFIG_DIR: '',
-      AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: '~/.agent-mem/observer-claude',
+      MEMINDEX_CLAUDE_CONFIG_DIR: '',
+      MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: '~/.memindex/observer-claude',
     });
 
     const result = buildIsolatedEnv();
 
-    expect(result.CLAUDE_CONFIG_DIR).toBe(join(homedir(), '.agent-mem', 'observer-claude'));
+    expect(result.CLAUDE_CONFIG_DIR).toBe(join(homedir(), '.memindex', 'observer-claude'));
   });
 
   it('strips trailing path separators like the sister setting does', () => {
     stubSettingsFile({
-      AGENT_MEM_CLAUDE_CONFIG_DIR: '',
-      AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: `${TRANSCRIPT_DIR}/`,
+      MEMINDEX_CLAUDE_CONFIG_DIR: '',
+      MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: `${TRANSCRIPT_DIR}/`,
     });
 
     const result = buildIsolatedEnv();
@@ -200,7 +200,7 @@ describe('#4689 — transcript-only CLAUDE_CONFIG_DIR for the SDK child', () => 
   });
 
   it('leaves CLAUDE_CONFIG_DIR unset when the transcript-only setting is empty (#4149 guard)', () => {
-    stubSettingsFile({ AGENT_MEM_CLAUDE_CONFIG_DIR: '', AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: '' });
+    stubSettingsFile({ MEMINDEX_CLAUDE_CONFIG_DIR: '', MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: '' });
 
     const result = buildIsolatedEnv();
 
@@ -208,18 +208,18 @@ describe('#4689 — transcript-only CLAUDE_CONFIG_DIR for the SDK child', () => 
   });
 
   it('treats a whitespace-only transcript-only setting as unset', () => {
-    stubSettingsFile({ AGENT_MEM_CLAUDE_CONFIG_DIR: '', AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: '   ' });
+    stubSettingsFile({ MEMINDEX_CLAUDE_CONFIG_DIR: '', MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: '   ' });
 
     const result = buildIsolatedEnv();
 
     expect(result.CLAUDE_CONFIG_DIR).toBeUndefined();
   });
 
-  it('an explicit AGENT_MEM_CLAUDE_CONFIG_DIR profile wins: its dir is stamped and the transcript-only setting is ignored (#2753 preserved)', () => {
+  it('an explicit MEMINDEX_CLAUDE_CONFIG_DIR profile wins: its dir is stamped and the transcript-only setting is ignored (#2753 preserved)', () => {
     const profileDir = join(tempDir, 'claude-profile');
     stubSettingsFile({
-      AGENT_MEM_CLAUDE_CONFIG_DIR: profileDir,
-      AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR,
+      MEMINDEX_CLAUDE_CONFIG_DIR: profileDir,
+      MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR,
     });
 
     const result = buildIsolatedEnv();
@@ -229,7 +229,7 @@ describe('#4689 — transcript-only CLAUDE_CONFIG_DIR for the SDK child', () => 
   });
 
   it('keeps the quota/profile key on the default credential identity while transcripts are redirected', () => {
-    stubSettingsFile({ AGENT_MEM_CLAUDE_CONFIG_DIR: '', AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
+    stubSettingsFile({ MEMINDEX_CLAUDE_CONFIG_DIR: '', MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
 
     expect(resolveConfigDirProfileKey()).toBe('default');
   });
@@ -242,7 +242,7 @@ describe('#4689 — transcript-only CLAUDE_CONFIG_DIR for the SDK child', () => 
     // whatever effective dir the profile resolves to — never the
     // transcript-only dir.
     process.env.CLAUDE_CONFIG_DIR = join(tempDir, 'claude-env-profile');
-    stubSettingsFile({ AGENT_MEM_CLAUDE_CONFIG_DIR: '', AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
+    stubSettingsFile({ MEMINDEX_CLAUDE_CONFIG_DIR: '', MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
 
     const result = buildIsolatedEnv();
 
@@ -254,7 +254,7 @@ describe('#4689 — transcript-only CLAUDE_CONFIG_DIR for the SDK child', () => 
 describe('#4689 — credential identity is unaffected by the transcript-only dir', () => {
   it('darwin dispatch still queries the BARE default keychain entry while transcripts are redirected', async () => {
     setPlatform('darwin');
-    stubSettingsFile({ AGENT_MEM_CLAUDE_CONFIG_DIR: '', AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
+    stubSettingsFile({ MEMINDEX_CLAUDE_CONFIG_DIR: '', MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
 
     const profile = resolveClaudeCredentialProfile('');
     expect(profile.explicitConfigDir).toBe(false);
@@ -291,7 +291,7 @@ describe('#4689 — credential identity is unaffected by the transcript-only dir
 
   it('env-fallback still wins when the default keychain entry is missing (the #4689 reporter scenario)', async () => {
     setPlatform('darwin');
-    stubSettingsFile({ AGENT_MEM_CLAUDE_CONFIG_DIR: '', AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
+    stubSettingsFile({ MEMINDEX_CLAUDE_CONFIG_DIR: '', MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
     process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-4689-env-fallback';
 
     const fakeExecImpl = mock((_cmd: string, _args: readonly string[]) => {
@@ -318,7 +318,7 @@ describe('#4689 — buildIsolatedEnvWithFreshOAuth injects a usable credential i
     // branch reads defaultProfileConfigDir(); probeStoredCredential already
     // accounted for whatever a file-based login on this machine provides.)
     setPlatform('aix');
-    stubSettingsFile({ AGENT_MEM_CLAUDE_CONFIG_DIR: '', AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
+    stubSettingsFile({ MEMINDEX_CLAUDE_CONFIG_DIR: '', MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
 
     const result = await buildIsolatedEnvWithFreshOAuth();
 
@@ -340,7 +340,7 @@ describe('#4689 — buildIsolatedEnvWithFreshOAuth injects a usable credential i
     const storedProbe = await probeStoredCredential();
     process.env.CLAUDE_CODE_OAUTH_TOKEN = envToken;
     setPlatform('aix');
-    stubSettingsFile({ AGENT_MEM_CLAUDE_CONFIG_DIR: '', AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR: '' });
+    stubSettingsFile({ MEMINDEX_CLAUDE_CONFIG_DIR: '', MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: '' });
 
     const result = await buildIsolatedEnvWithFreshOAuth();
 

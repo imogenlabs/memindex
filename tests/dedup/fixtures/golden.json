@@ -1,5 +1,5 @@
 {
-  "_comment": "Golden oracle for #3038 near-dup tiering. Cases derived from real-DB validation (spikes over a 7,651-observation agent-mem.db). corpus builds the IDF model; cases assert classifyPair tiers. cosineThreshold/vetoDf mirror the shipped defaults' intent.",
+  "_comment": "Golden oracle for #3038 near-dup tiering. Cases derived from real-DB validation (spikes over a 7,651-observation memindex.db). corpus builds the IDF model; cases assert classifyPair tiers. cosineThreshold/vetoDf mirror the shipped defaults' intent.",
   "cosineThreshold": 0.78,
   "vetoDf": 2,
   "corpus": [

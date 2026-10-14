@@ -13,13 +13,13 @@ const PI_CAPTURE_GUIDANCE =
 const PI_OWNED_FILES = ['index.js', 'package.json', 'LICENSE.txt', 'CLAUDE-MEM-LICENSE.txt', 'CLAUDE-MEM-NOTICE.txt', 'TYPEBOX-LICENSE.txt', 'TYPEBOX-PROVENANCE.json'];
 
 export function piExtensionDirectory(): string {
-  return join(process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent'), 'extensions', 'agent-mem');
+  return join(process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent'), 'extensions', 'memindex');
 }
 export function piExtensionPath(): string { return join(piExtensionDirectory(), 'index.js'); }
 
 export function findPiExtensionSource(): string | null {
   const roots = [MARKETPLACE_ROOT];
-  if (process.env.AGENT_MEM_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
+  if (process.env.MEMINDEX_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
   for (const root of roots) {
     const file = join(root, 'dist', 'pi-extension', 'index.js');
     if (existsSync(file)) return file;
@@ -49,7 +49,7 @@ function piOwnedInputs(source: string): OwnedFile[] {
   }
   return [
     { name: 'index.js', contents: bundle },
-    { name: 'package.json', contents: Buffer.from(JSON.stringify({ name: '@agent-mem/pi', private: true, type: 'module' }) + '\n') },
+    { name: 'package.json', contents: Buffer.from(JSON.stringify({ name: '@memindex/pi', private: true, type: 'module' }) + '\n') },
     ...attributions,
   ];
 }
@@ -57,7 +57,7 @@ function piOwnedInputs(source: string): OwnedFile[] {
 export function installPiExtension(): number {
   const source = findPiExtensionSource();
   if (!source) {
-    console.error('Pi extension bundle is missing. Re-run npx agent-mem install after restoring the package build.');
+    console.error('Pi extension bundle is missing. Re-run npx memindex install after restoring the package build.');
     return 1;
   }
   try {

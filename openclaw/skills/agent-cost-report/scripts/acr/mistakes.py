@@ -295,7 +295,7 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
     alex_known = [e["alex_minutes"] for e in episodes if e["alex_minutes"] is not None]
     unmatched_x1e6 = sum(turn_by_key[k]["x1e6"] or 0 for k in union if next(s for s, S in sessions.items() if k in S["turns"]) not in session_projects)
     spend = dict(mistakes_estimated_usd=costs.usd(low_x1e6), mistakes_label="ESTIMATED", mistakes_basis=MISTAKES_BASIS, mistakes_turns_n=len(union),
-                 mistakes_unmatched_usd=costs.usd(unmatched_x1e6),   # waste inside transcripts that matched no agent-mem session (no line item)
+                 mistakes_unmatched_usd=costs.usd(unmatched_x1e6),   # waste inside transcripts that matched no memindex session (no line item)
                  mistakes_episodes_n=len(episodes), mistakes_unmeasured_n=unmeasured_n, mistakes_alex_minutes=round(sum(alex_known), 1), mistakes_alex_minutes_known_n=len(alex_known),
                  mistakes_high_usd=costs.usd(high_x1e6), mistakes_high_label=UPPER_LABEL)
     block = dict(patterns=pats, outbound=outbound, episodes=[{k: v for k, v in e.items() if k != "wasted_keys"} for e in episodes],

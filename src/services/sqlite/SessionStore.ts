@@ -367,7 +367,7 @@ export class SessionStore {
     }
     // Precomputed exact-normalized-title key for O(1) Tier-0 lookup (SQLite can't
     // express the normalization itself). NON-unique index — dedup stays app-gated
-    // on AGENT_MEM_DEDUP_ENABLED so disabled = byte-identical legacy behavior.
+    // on MEMINDEX_DEDUP_ENABLED so disabled = byte-identical legacy behavior.
     if (!obsCols.some(c => c.name === 'title_norm_key')) {
       this.db.run('ALTER TABLE observations ADD COLUMN title_norm_key TEXT');
     }
@@ -2281,7 +2281,7 @@ export class SessionStore {
   // transcript): it never fires PostToolUse and never enters the observation
   // pipeline, so rows come from the Stop hook's transcript scan (see
   // shared/advisor-transcript.ts) via POST /api/advisor-calls, and only when
-  // AGENT_MEM_CAPTURE_ADVISOR_CALLS is on. The advice is stored in full; the
+  // MEMINDEX_CAPTURE_ADVISOR_CALLS is on. The advice is stored in full; the
   // forwarded context is not (it already lives in the transcript), only a
   // pointer to it (transcript path + byte offset) and the turn's user message.
   // tool_use_id is UNIQUE so replayed scans are no-ops. Local only: not synced.
@@ -3662,13 +3662,13 @@ export class SessionStore {
     // fractional misconfig must not reach the binding as a float (review N1).
     const int = (key: keyof SettingsDefaults, fallback: number): number => Math.trunc(num(key, fallback));
     return {
-      enabled: settings.AGENT_MEM_DEDUP_ENABLED === 'true',
-      cosineThreshold: num('AGENT_MEM_DEDUP_COSINE_THRESHOLD', 0.8),
-      idfVetoDf: int('AGENT_MEM_DEDUP_IDF_VETO_DF', 10),
-      minSharedTokens: int('AGENT_MEM_DEDUP_MIN_SHARED_TOKENS', 2),
-      maxScan: int('AGENT_MEM_DEDUP_MAX_SCAN', 2000),
-      maxBackfillRows: int('AGENT_MEM_DEDUP_MAX_BACKFILL_ROWS', 50000),
-      minProjectDocs: int('AGENT_MEM_DEDUP_MIN_PROJECT_DOCS', 10),
+      enabled: settings.MEMINDEX_DEDUP_ENABLED === 'true',
+      cosineThreshold: num('MEMINDEX_DEDUP_COSINE_THRESHOLD', 0.8),
+      idfVetoDf: int('MEMINDEX_DEDUP_IDF_VETO_DF', 10),
+      minSharedTokens: int('MEMINDEX_DEDUP_MIN_SHARED_TOKENS', 2),
+      maxScan: int('MEMINDEX_DEDUP_MAX_SCAN', 2000),
+      maxBackfillRows: int('MEMINDEX_DEDUP_MAX_BACKFILL_ROWS', 50000),
+      minProjectDocs: int('MEMINDEX_DEDUP_MIN_PROJECT_DOCS', 10),
     };
   }
 
@@ -3709,7 +3709,7 @@ export class SessionStore {
     return this.db.prepare('UPDATE observation_dedup_candidates SET status = ? WHERE id = ?').run(status, id).changes > 0;
   }
 
-  /** #3038 — whether AGENT_MEM_DEDUP_ENABLED is on (settings.json or env). */
+  /** #3038 — whether MEMINDEX_DEDUP_ENABLED is on (settings.json or env). */
   isDedupEnabled(): boolean {
     return this.dedupConfig().enabled;
   }

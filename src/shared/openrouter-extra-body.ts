@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * AGENT_MEM_OPENROUTER_EXTRA_BODY: provider-specific request fields merged
+ * MEMINDEX_OPENROUTER_EXTRA_BODY: provider-specific request fields merged
  * into every OpenRouter-provider request, such as `{"reasoning":{"enabled":false}}`
  * or `{"thinking":{"type":"disabled"}}` for a reasoning model that otherwise
  * spends the output budget thinking and answers with nothing (#2995).
@@ -20,7 +20,7 @@ import { isCmemGatewayUrl } from './cmem-gateway.js';
 
 /**
  * Fields the extra body can never set. `max_tokens` is the observer output cap
- * (AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS) that the #4003 retry reads back as
+ * (MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS) that the #4003 retry reads back as
  * `max_completion_tokens`; `stream` / `stream_options` decide how the reply is
  * read and whether it carries usage.
  */
@@ -58,11 +58,11 @@ export function parseOpenRouterExtraBody(raw: unknown): ParsedExtraBody {
     try {
       parsed = JSON.parse(text);
     } catch {
-      return { warning: 'AGENT_MEM_OPENROUTER_EXTRA_BODY is not valid JSON; ignoring it' };
+      return { warning: 'MEMINDEX_OPENROUTER_EXTRA_BODY is not valid JSON; ignoring it' };
     }
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { warning: 'AGENT_MEM_OPENROUTER_EXTRA_BODY must be a JSON object; ignoring it' };
+    return { warning: 'MEMINDEX_OPENROUTER_EXTRA_BODY must be a JSON object; ignoring it' };
   }
   const entries = Object.entries(parsed as Record<string, unknown>);
   const dropped = entries.map(([key]) => key).filter(key => PROTECTED_EXTRA_BODY_KEYS.includes(key));
@@ -70,7 +70,7 @@ export function parseOpenRouterExtraBody(raw: unknown): ParsedExtraBody {
   return {
     ...(Object.keys(extraBody).length > 0 ? { extraBody } : {}),
     ...(dropped.length > 0
-      ? { warning: `AGENT_MEM_OPENROUTER_EXTRA_BODY cannot set ${dropped.join(', ')}; ignoring ${dropped.length === 1 ? 'that field' : 'those fields'}` }
+      ? { warning: `MEMINDEX_OPENROUTER_EXTRA_BODY cannot set ${dropped.join(', ')}; ignoring ${dropped.length === 1 ? 'that field' : 'those fields'}` }
       : {}),
   };
 }

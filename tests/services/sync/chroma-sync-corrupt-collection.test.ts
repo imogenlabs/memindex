@@ -20,7 +20,7 @@ import { ChromaCorruptCollectionError, ChromaUnavailableError } from '../../../s
 
 const CORRUPT_SEGMENT_ERROR = new Error(
   'chroma-mcp tool "chroma_add_documents" returned error: Error executing tool chroma_add_documents: ' +
-  "Failed to add documents to collection 'cm__agent-mem': Error executing plan: " +
+  "Failed to add documents to collection 'cm__memindex': Error executing plan: " +
   'Error sending backfill request to compactor: Failed to apply logs to the hnsw segment writer'
 );
 
@@ -68,7 +68,7 @@ function makeDoc(id: string) {
 let backfillSweeps = 0;
 
 beforeEach(() => {
-  process.env.AGENT_MEM_DATA_DIR = mkdtempSync(join(tmpdir(), 'agent-mem-corrupt-'));
+  process.env.MEMINDEX_DATA_DIR = mkdtempSync(join(tmpdir(), 'memindex-corrupt-'));
   ChromaSyncState.resetCacheForTests();
   toolCalls = [];
   backfillSweeps = 0;
@@ -98,7 +98,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
     });
     ChromaSyncState.replace('alpha', { observations: 40, summaries: 3, prompts: 7 });
     ChromaSyncState.replace('beta', { observations: 9, summaries: 0, prompts: 0 });
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
 
     // First batch: an ordinary failed write, nothing dropped yet.
     expect(await sync.addDocuments([makeDoc('d1')])).toBe(0);
@@ -113,7 +113,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
     const deleteIndex = toolCalls.findIndex(call => call.tool === 'chroma_delete_collection');
     expect(countIndex).toBeGreaterThan(-1);
     expect(countIndex).toBeLessThan(deleteIndex);
-    expect(ChromaSync.getLastCollectionDrop()).toMatchObject({ collection: 'cm__agent-mem', documentCount: 1234 });
+    expect(ChromaSync.getLastCollectionDrop()).toMatchObject({ collection: 'cm__memindex', documentCount: 1234 });
     // Every project is flagged for a rebuild from zero.
     expect(ChromaSyncState.isRebuildPending('alpha')).toBe(true);
     expect(ChromaSyncState.isRebuildPending('beta')).toBe(true);
@@ -124,7 +124,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
       if (tool === 'chroma_add_documents') throw CORRUPT_SEGMENT_ERROR;
       return {};
     });
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
 
     expect(await sync.addDocuments([makeDoc('same')])).toBe(0);
     expect(await sync.addDocuments([makeDoc('same')])).toBe(0);
@@ -141,7 +141,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
       }
       return {};
     });
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
 
     expect(await sync.addDocuments([makeDoc('d1')])).toBe(0);
     failNext = false;
@@ -157,7 +157,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
       if (tool === 'chroma_add_documents') throw EMBEDDING_RUNTIME_ERROR;
       return {};
     });
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
 
     for (const id of ['d1', 'd2', 'd3', 'd4']) {
       expect(await sync.addDocuments([makeDoc(id)])).toBe(0);
@@ -171,7 +171,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
       if (tool === 'chroma_add_documents') throw new ChromaUnavailableError('chroma-mcp connection in backoff');
       return {};
     });
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
 
     expect(await sync.addDocuments([makeDoc('d1')])).toBe(0);
     expect(await sync.addDocuments([makeDoc('d2')])).toBe(0);
@@ -192,7 +192,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
       if (tool === 'chroma_get_documents') return { ids: ['d1'] };
       return {};
     });
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
 
     expect(await sync.addDocuments([makeDoc('d1'), makeDoc('d2')])).toBe(2);
 
@@ -206,8 +206,8 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
       if (tool === 'chroma_add_documents' && failAdds) throw CORRUPT_SEGMENT_ERROR;
       return {};
     });
-    const writer = new ChromaSync('agent-mem');
-    const sibling = new ChromaSync('agent-mem');
+    const writer = new ChromaSync('memindex');
+    const sibling = new ChromaSync('memindex');
     await sibling.ensureCollectionExists();
 
     await writer.addDocuments([makeDoc('d1')]);
@@ -224,7 +224,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
       if (tool === 'chroma_add_documents') throw CORRUPT_SEGMENT_ERROR;
       return {};
     });
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
 
     await sync.addDocuments([makeDoc('d1')]);
     await expect(sync.addDocuments([makeDoc('d2')])).rejects.toBeInstanceOf(ChromaCorruptCollectionError);
@@ -249,8 +249,8 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
     statics.backfillStore = {};
     ChromaSyncState.replace('alpha', { observations: 40, summaries: 3, prompts: 7 });
     ChromaSyncState.replace('beta', { observations: 9, summaries: 0, prompts: 0 });
-    const writer = new ChromaSync('agent-mem');
-    const sibling = new ChromaSync('agent-mem');
+    const writer = new ChromaSync('memindex');
+    const sibling = new ChromaSync('memindex');
     await sibling.ensureCollectionExists();
 
     await writer.addDocuments([makeDoc('d1')]);
@@ -278,7 +278,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
       }
       return {};
     });
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
 
     await sync.addDocuments([makeDoc('d1')]);
     await expect(sync.addDocuments([makeDoc('d2')])).rejects.toThrow('backoff');
@@ -286,7 +286,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
     await expect(sync.addDocuments([makeDoc('d3')])).rejects.toBeInstanceOf(ChromaCorruptCollectionError);
 
     expect(calls('chroma_delete_collection')).toBe(2);
-    expect(ChromaSync.getLastCollectionDrop()).toMatchObject({ collection: 'cm__agent-mem' });
+    expect(ChromaSync.getLastCollectionDrop()).toMatchObject({ collection: 'cm__memindex' });
   });
 
   it('gives up on a delete that keeps failing after a few attempts, so it never loops', async () => {
@@ -298,7 +298,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
       return {};
     });
     statics.backfillStore = {};
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
 
     await sync.addDocuments([makeDoc('d1')]);
     for (const id of ['d2', 'd3', 'd4']) {
@@ -318,7 +318,7 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
       return {};
     });
     statics.backfillStore = {};
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
 
     await sync.addDocuments([makeDoc('d1')]);
     await expect(sync.addDocuments([makeDoc('d2')])).rejects.toBeInstanceOf(ChromaCorruptCollectionError);
@@ -384,7 +384,7 @@ describe('ChromaSync rebuild after a dropped collection (#3202)', () => {
     ChromaSyncState.replace('proj', { observations: 3, summaries: 0, prompts: 0, rebuildPending: true });
     ChromaSyncState.bump('proj', 'observations', 5);
 
-    const outcome = await new ChromaSync('agent-mem').ensureBackfilled('proj', makeStore('proj', [1, 2, 3, 4, 5]));
+    const outcome = await new ChromaSync('memindex').ensureBackfilled('proj', makeStore('proj', [1, 2, 3, 4, 5]));
 
     expect(outcome).toBe('completed');
     expect(written).toEqual(['obs_1_narrative', 'obs_2_narrative', 'obs_3_narrative', 'obs_4_narrative', 'obs_5_narrative']);
@@ -399,7 +399,7 @@ describe('ChromaSync rebuild after a dropped collection (#3202)', () => {
     });
     ChromaSyncState.replace('proj', { observations: 3, summaries: 0, prompts: 0, rebuildPending: true });
 
-    const outcome = await new ChromaSync('agent-mem').ensureBackfilled('proj', makeStore('proj', [1, 2, 3, 4]));
+    const outcome = await new ChromaSync('memindex').ensureBackfilled('proj', makeStore('proj', [1, 2, 3, 4]));
 
     expect(outcome).toBe('write_failures');
     expect(ChromaSyncState.isRebuildPending('proj')).toBe(true);
@@ -419,7 +419,7 @@ describe('ChromaSync rebuild after a dropped collection (#3202)', () => {
       return {};
     });
     ChromaSyncState.replace('proj', { observations: 3, summaries: 0, prompts: 0, rebuildPending: true });
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
     const store = makeStore('proj', [1, 2, 3, 4, 5]);
 
     const outcome = await sync.ensureBackfilled('proj', store);
@@ -449,7 +449,7 @@ describe('ChromaSync rebuild after a dropped collection (#3202)', () => {
     });
     ChromaSyncState.replace('proj', { observations: 0, summaries: 0, prompts: 0 });
 
-    const outcome = await new ChromaSync('agent-mem').ensureBackfilled('proj', makeStore('proj', [1, 2, 3, 4]));
+    const outcome = await new ChromaSync('memindex').ensureBackfilled('proj', makeStore('proj', [1, 2, 3, 4]));
 
     expect(outcome).toBe('collection_dropped');
     expect(calls('chroma_delete_collection')).toBe(1);

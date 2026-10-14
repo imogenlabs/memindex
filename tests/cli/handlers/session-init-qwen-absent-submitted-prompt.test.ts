@@ -72,7 +72,7 @@ describe('isQwenCodeHookEvent', () => {
 });
 
 describe('sessionInitHandler Qwen sends with no submitted_prompt field', () => {
-  const cwd = join(tmpdir(), 'agent-mem-qwen-absent-field-test');
+  const cwd = join(tmpdir(), 'memindex-qwen-absent-field-test');
   const qwenTranscript = '/home/dot/.qwen/tmp/abc123/chats/session.json';
 
   interface WorkerCall { apiPath: string; method: string; body: Record<string, unknown> }
@@ -82,7 +82,7 @@ describe('sessionInitHandler Qwen sends with no submitted_prompt field', () => {
   function install(workerCalls: WorkerCall[], hookEnvironment: NodeJS.ProcessEnv = {}): void {
     setSessionInitDependenciesForTesting({
       shouldTrackProject: () => true,
-      loadFromFileOnce: () => ({ AGENT_MEM_SEMANTIC_INJECT: 'false' }),
+      loadFromFileOnce: () => ({ MEMINDEX_SEMANTIC_INJECT: 'false' }),
       resolveRuntimeContext: () => ({ runtime: 'worker' }),
       isWorkerFallback: () => false,
       readHookEnvironment: () => hookEnvironment,
@@ -248,7 +248,7 @@ describe('Qwen session prompts through the real session routes', () => {
   it('records a first send without submitted_prompt and skips only the empty ToolResult send', async () => {
     const cleanup: Array<() => void | Promise<unknown>> = [];
     try {
-      const cwd = mkdtempSync(join(tmpdir(), 'agent-mem-qwen-first-send-'));
+      const cwd = mkdtempSync(join(tmpdir(), 'memindex-qwen-first-send-'));
       cleanup.push(() => rmSync(cwd, { recursive: true, force: true }));
       const settings = spyOn(SettingsDefaultsManager, 'loadFromFile')
         .mockImplementation(() => SettingsDefaultsManager.getAllDefaults());
@@ -277,7 +277,7 @@ describe('Qwen session prompts through the real session routes', () => {
       let hookEnvironment: NodeJS.ProcessEnv = { QWEN_PROJECT_DIR: cwd };
       setSessionInitDependenciesForTesting({
         shouldTrackProject: () => true,
-        loadFromFileOnce: () => ({ AGENT_MEM_SEMANTIC_INJECT: 'false' }),
+        loadFromFileOnce: () => ({ MEMINDEX_SEMANTIC_INJECT: 'false' }),
         resolveRuntimeContext: () => ({ runtime: 'worker' }),
         isWorkerFallback: () => false,
         readHookEnvironment: () => hookEnvironment,

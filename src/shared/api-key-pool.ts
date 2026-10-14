@@ -173,7 +173,7 @@ export function shouldRotateKey(err: unknown): boolean {
  *
  * Accepts a newline-, comma-, or whitespace-separated string (all three, mixed
  * — a pasted column and a pasted CSV both work), or an array, since
- * settings.json is hand-edited and `AGENT_MEM_OPENROUTER_MODEL` already
+ * settings.json is hand-edited and `MEMINDEX_OPENROUTER_MODEL` already
  * tolerates both shapes. Blanks are dropped, order is preserved, and repeats
  * are collapsed — a duplicated key would otherwise get two cooldown slots and
  * two doomed requests per sweep.

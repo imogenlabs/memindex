@@ -18,11 +18,11 @@ describe('describeSaveFailure', () => {
       });
       const baseMessage = response.status === 401 ? 'Unauthorized' : response.statusText;
       expect(baseMessage).toBe('Bad Request');
-      expect(reproRaw).toContain('AGENT_MEM_GEMINI_MODEL');
-      expect(baseMessage).not.toContain('AGENT_MEM_GEMINI_MODEL');
+      expect(reproRaw).toContain('MEMINDEX_GEMINI_MODEL');
+      expect(baseMessage).not.toContain('MEMINDEX_GEMINI_MODEL');
       const result = await describeSaveFailure(response);
       expect(result).toBe(
-        '\u2717 Error: AGENT_MEM_GEMINI_MODEL must be one of: gemini-flash-latest, gemini-flash-lite-latest, gemini-3.5-flash, gemini-3.1-flash-lite, gemini-3-flash-preview'
+        '\u2717 Error: MEMINDEX_GEMINI_MODEL must be one of: gemini-flash-latest, gemini-flash-lite-latest, gemini-3.5-flash, gemini-3.1-flash-lite, gemini-3-flash-preview'
       );
     });
 
@@ -80,15 +80,15 @@ describe('describeSaveFailure', () => {
     );
   });
 
-  it('400 {error:"AGENT_MEM_WORKER_PORT must be between 1024 and 65535"} surfaces error (invariants 1-2)', async () => {
-    const body = JSON.stringify({ error: 'AGENT_MEM_WORKER_PORT must be between 1024 and 65535' });
+  it('400 {error:"MEMINDEX_WORKER_PORT must be between 1024 and 65535"} surfaces error (invariants 1-2)', async () => {
+    const body = JSON.stringify({ error: 'MEMINDEX_WORKER_PORT must be between 1024 and 65535' });
     const response = new Response(body, {
       status: 400,
       statusText: 'Bad Request',
       headers: { 'Content-Type': 'application/json' }
     });
     const result = await describeSaveFailure(response);
-    expect(result).toBe('\u2717 Error: AGENT_MEM_WORKER_PORT must be between 1024 and 65535');
+    expect(result).toBe('\u2717 Error: MEMINDEX_WORKER_PORT must be between 1024 and 65535');
   });
 
   it('400 {error:"ValidationError",issues:[...]} formats path and message', async () => {
@@ -281,7 +281,7 @@ describe('describeSaveFailure', () => {
       setIsSaving: value => { saving = value; },
     });
     expect(statuses).toEqual([
-      '\u2717 Error: AGENT_MEM_GEMINI_MODEL must be one of: gemini-flash-latest, gemini-flash-lite-latest, gemini-3.5-flash, gemini-3.1-flash-lite, gemini-3-flash-preview',
+      '\u2717 Error: MEMINDEX_GEMINI_MODEL must be one of: gemini-flash-latest, gemini-flash-lite-latest, gemini-3.5-flash, gemini-3.1-flash-lite, gemini-3-flash-preview',
     ]);
     expect(saving).toBe(false);
   });
@@ -309,7 +309,7 @@ describe('describeSaveFailure', () => {
 
   it('never POSTs the file-only CLAUDE_CODE_PATH, even when GET echoed it into local state', async () => {
     let postedBody = '';
-    await submitSettings({ CLAUDE_CODE_PATH: '/usr/local/bin/claude', AGENT_MEM_MODEL: 'haiku' } as never, {
+    await submitSettings({ CLAUDE_CODE_PATH: '/usr/local/bin/claude', MEMINDEX_MODEL: 'haiku' } as never, {
       fetchImpl: async (_url, init) => {
         postedBody = String(init?.body ?? '');
         return new Response(JSON.stringify({ success: true }), { status: 200 });
@@ -319,14 +319,14 @@ describe('describeSaveFailure', () => {
       setIsSaving: () => {},
       setStatusTimeout: () => {},
     });
-    expect(JSON.parse(postedBody)).toEqual({ AGENT_MEM_MODEL: 'haiku' });
+    expect(JSON.parse(postedBody)).toEqual({ MEMINDEX_MODEL: 'haiku' });
   });
 
   it('POSTs only the keys edited since the tab loaded, so other changes on disk survive (#4597)', async () => {
     const loaded = {
-      AGENT_MEM_CLAUDE_AUTH_METHOD: 'subscription',
-      AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS: '4096',
-      AGENT_MEM_CONTEXT_OBSERVATIONS: '50',
+      MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription',
+      MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS: '4096',
+      MEMINDEX_CONTEXT_OBSERVATIONS: '50',
       CLAUDE_CODE_PATH: '/usr/local/bin/claude',
     };
     const bodies: unknown[] = [];
@@ -342,11 +342,11 @@ describe('describeSaveFailure', () => {
       setStatusTimeout: () => {},
     } as never;
 
-    const edited = { ...loaded, AGENT_MEM_CONTEXT_OBSERVATIONS: '80' };
+    const edited = { ...loaded, MEMINDEX_CONTEXT_OBSERVATIONS: '80' };
     await saveSettings(edited as never, deps, loaded as never);
     await saveSettings(edited as never, deps, edited as never);
 
-    expect(bodies).toEqual([{ AGENT_MEM_CONTEXT_OBSERVATIONS: '80' }, {}]);
+    expect(bodies).toEqual([{ MEMINDEX_CONTEXT_OBSERVATIONS: '80' }, {}]);
     // Local state still holds the whole form, so the next save diffs against it.
     expect(saved).toEqual(edited);
   });

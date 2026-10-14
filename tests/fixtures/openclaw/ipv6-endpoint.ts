@@ -26,10 +26,10 @@ const server = Bun.serve({ hostname: host, port: 0, async fetch(request) {
 }});
 const errors: string[] = [];
 try {
-  const { default: register } = await import(process.env.AGENT_MEM_OPENCLAW_MODULE || '../../../openclaw/src/index.ts');
+  const { default: register } = await import(process.env.MEMINDEX_OPENCLAW_MODULE || '../../../openclaw/src/index.ts');
   const hooks = new Map<string, Function>();
   register({ id: 'owned', name: 'owned', source: 'owned', config: {}, pluginConfig: { workerHost: configuredHost, workerPort: server.port, syncMemoryFile: true }, logger: { info() {}, warn(message: string) { errors.push(message); }, error(message: string) { errors.push(message); } }, runtime: { channel: {} }, registerService() {}, registerCommand() {}, on(name: string, handler: Function) { hooks.set(name, handler); } } as any);
-  const ctx = { sessionKey: 'owned-ipv6-session', agentId: 'owned-agent', workspaceDir: process.env.AGENT_MEM_DATA_DIR! };
+  const ctx = { sessionKey: 'owned-ipv6-session', agentId: 'owned-agent', workspaceDir: process.env.MEMINDEX_DATA_DIR! };
   await hooks.get('before_agent_start')!({ prompt: 'owned IPv6 prompt' }, ctx);
   const context = await hooks.get('before_prompt_build')!({ prompt: 'owned IPv6 prompt', messages: [] }, ctx);
   const sessions = store.db.query('SELECT project,user_prompt FROM sdk_sessions').all();

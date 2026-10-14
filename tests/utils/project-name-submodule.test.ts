@@ -43,7 +43,7 @@ function initRepo(repo: string, branch: string): void {
 }
 
 beforeAll(() => {
-  tempRoot = realpathSync(mkdtempSync(path.join(tmpdir(), 'agent-mem-2842-')));
+  tempRoot = realpathSync(mkdtempSync(path.join(tmpdir(), 'memindex-2842-')));
   superproject = path.join(tempRoot, 'react');
   const child = path.join(tempRoot, 'peerless-origin');
 
@@ -68,7 +68,7 @@ afterAll(() => {
 });
 
 function buildNestedFixture(): { outer: string } {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'agent-mem-2842-nested-')));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'memindex-2842-nested-')));
   const shared = path.join(root, 'shared-origin');
   const alpha = path.join(root, 'alpha-origin');
   const beta = path.join(root, 'beta-origin');

@@ -45,7 +45,7 @@ describe('writer-stamp check waits for a concurrent opener', () => {
   it('waits out a held lock instead of failing with "database is locked"', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'cmem-busy-'));
     dirs.push(dir);
-    const dbPath = path.join(dir, 'agent-mem.db');
+    const dbPath = path.join(dir, 'memindex.db');
     const seed = new Database(dbPath);
     seed.run('PRAGMA journal_mode = DELETE');
     seed.run('CREATE TABLE seed (x)');

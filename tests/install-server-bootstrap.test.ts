@@ -11,7 +11,7 @@ let tempDir: string;
 let settingsPath: string;
 
 beforeEach(() => {
-  tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-server-bootstrap-'));
+  tempDir = mkdtempSync(join(tmpdir(), 'memindex-server-bootstrap-'));
   settingsPath = join(tempDir, 'settings.json');
 });
 
@@ -21,7 +21,7 @@ afterEach(() => {
 
 describe('persistServerSettings: corrupt-document write refusal', () => {
   it('returns false and leaves bytes exact when file has corrupt JSON', () => {
-    const corruptBytes = '{"AGENT_MEM_MODEL":"claude-opus-4-8"';
+    const corruptBytes = '{"MEMINDEX_MODEL":"claude-opus-4-8"';
     writeFileSync(settingsPath, corruptBytes, 'utf-8');
 
     const result = persistServerSettings(settingsPath, VALUES);
@@ -56,8 +56,8 @@ describe('persistServerSettings: non-record write refusal', () => {
 describe('persistServerSettings: flat-record merge preservation', () => {
   it('writes API keys and preserves all unrelated root keys', () => {
     const original = {
-      AGENT_MEM_RUNTIME: 'server',
-      AGENT_MEM_MODEL: 'claude-opus-4-5',
+      MEMINDEX_RUNTIME: 'server',
+      MEMINDEX_MODEL: 'claude-opus-4-5',
       UNRELATED_KEY: 'keep-me',
     };
     writeFileSync(settingsPath, JSON.stringify(original, null, 2), 'utf-8');
@@ -65,10 +65,10 @@ describe('persistServerSettings: flat-record merge preservation', () => {
     persistServerSettings(settingsPath, VALUES);
 
     const written = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(written.AGENT_MEM_SERVER_API_KEY).toBe('cmem_testkey');
-    expect(written.AGENT_MEM_SERVER_PROJECT_ID).toBe('proj-test');
-    expect(written.AGENT_MEM_RUNTIME).toBe('server');
-    expect(written.AGENT_MEM_MODEL).toBe('claude-opus-4-5');
+    expect(written.MEMINDEX_SERVER_API_KEY).toBe('cmem_testkey');
+    expect(written.MEMINDEX_SERVER_PROJECT_ID).toBe('proj-test');
+    expect(written.MEMINDEX_RUNTIME).toBe('server');
+    expect(written.MEMINDEX_MODEL).toBe('claude-opus-4-5');
     expect(written.UNRELATED_KEY).toBe('keep-me');
   });
 });
@@ -79,7 +79,7 @@ describe('persistServerSettings: nested-env merge preservation', () => {
       theme: 'dark',
       permissions: { defaultMode: 'auto' },
       env: {
-        AGENT_MEM_RUNTIME: 'server',
+        MEMINDEX_RUNTIME: 'server',
         EXISTING_VAR: 'keep-me',
       },
     };
@@ -90,16 +90,16 @@ describe('persistServerSettings: nested-env merge preservation', () => {
     const written = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(written.theme).toBe('dark');
     expect(written.permissions).toEqual({ defaultMode: 'auto' });
-    expect(written.env.AGENT_MEM_SERVER_API_KEY).toBe('cmem_testkey');
-    expect(written.env.AGENT_MEM_SERVER_PROJECT_ID).toBe('proj-test');
-    expect(written.env.AGENT_MEM_RUNTIME).toBe('server');
+    expect(written.env.MEMINDEX_SERVER_API_KEY).toBe('cmem_testkey');
+    expect(written.env.MEMINDEX_SERVER_PROJECT_ID).toBe('proj-test');
+    expect(written.env.MEMINDEX_RUNTIME).toBe('server');
     expect(written.env.EXISTING_VAR).toBe('keep-me');
   });
 
   it('keeps API keys in nested env beside unrelated root Claude settings', () => {
     const original = {
       CLAUDE_CODE_MAX_OUTPUT_CHARS: '12000',
-      env: { AGENT_MEM_RUNTIME: 'server' },
+      env: { MEMINDEX_RUNTIME: 'server' },
     };
     writeFileSync(settingsPath, JSON.stringify(original, null, 2), 'utf-8');
 
@@ -107,24 +107,24 @@ describe('persistServerSettings: nested-env merge preservation', () => {
 
     const written = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(written.CLAUDE_CODE_MAX_OUTPUT_CHARS).toBe('12000');
-    expect(written.AGENT_MEM_SERVER_API_KEY).toBeUndefined();
-    expect(written.env.AGENT_MEM_SERVER_API_KEY).toBe('cmem_testkey');
-    expect(written.env.AGENT_MEM_SERVER_PROJECT_ID).toBe('proj-test');
+    expect(written.MEMINDEX_SERVER_API_KEY).toBeUndefined();
+    expect(written.env.MEMINDEX_SERVER_API_KEY).toBe('cmem_testkey');
+    expect(written.env.MEMINDEX_SERVER_PROJECT_ID).toBe('proj-test');
   });
 });
 
 describe('persistServerSettings: env-array routing boundary', () => {
   it('treats {"env":["sentinel"]} as flat; array remains; API keys written at root', () => {
-    const original = { env: ['sentinel'], AGENT_MEM_RUNTIME: 'server' };
+    const original = { env: ['sentinel'], MEMINDEX_RUNTIME: 'server' };
     writeFileSync(settingsPath, JSON.stringify(original), 'utf-8');
 
     persistServerSettings(settingsPath, VALUES);
 
     const written = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(written.env).toEqual(['sentinel']);
-    expect(written.AGENT_MEM_RUNTIME).toBe('server');
-    expect(written.AGENT_MEM_SERVER_API_KEY).toBe('cmem_testkey');
-    expect(written.AGENT_MEM_SERVER_PROJECT_ID).toBe('proj-test');
+    expect(written.MEMINDEX_RUNTIME).toBe('server');
+    expect(written.MEMINDEX_SERVER_API_KEY).toBe('cmem_testkey');
+    expect(written.MEMINDEX_SERVER_PROJECT_ID).toBe('proj-test');
   });
 });
 
@@ -136,18 +136,18 @@ describe('persistServerSettings: missing-file creation', () => {
 
     expect(result).toBe(true);
     const written = JSON.parse(readFileSync(deepPath, 'utf-8'));
-    expect(written.AGENT_MEM_SERVER_API_KEY).toBe('cmem_testkey');
-    expect(written.AGENT_MEM_SERVER_PROJECT_ID).toBe('proj-test');
+    expect(written.MEMINDEX_SERVER_API_KEY).toBe('cmem_testkey');
+    expect(written.MEMINDEX_SERVER_PROJECT_ID).toBe('proj-test');
   });
 });
 
 describe('persistServerSettings: rotation retry marker', () => {
   it('retains the previous key id for a retry and clears it after successful rotation', () => {
     persistServerSettings(settingsPath, { ...VALUES, previousApiKeyId: 'old-key-id' });
-    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID).toBe('old-key-id');
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_SERVER_PREVIOUS_API_KEY_ID).toBe('old-key-id');
 
     persistServerSettings(settingsPath, VALUES);
-    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID).toBeUndefined();
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_SERVER_PREVIOUS_API_KEY_ID).toBeUndefined();
   });
 });
 
@@ -165,17 +165,17 @@ describe('readServerKeyRotationState: only the retry marker resumes a rotation',
     expect(state.currentApiKey).toBe('cmem_testkey');
   });
 
-  it('reads pre-rename AGENT_MEM_SERVER_BETA_* credentials and ignores empty values', () => {
+  it('reads pre-rename MEMINDEX_SERVER_BETA_* credentials and ignores empty values', () => {
     expect(readServerKeyRotationState({
-      AGENT_MEM_SERVER_BETA_API_KEY: 'cmem_beta',
-      AGENT_MEM_SERVER_BETA_PROJECT_ID: 'proj-beta',
-      AGENT_MEM_SERVER_PREVIOUS_API_KEY_ID: '',
+      MEMINDEX_SERVER_BETA_API_KEY: 'cmem_beta',
+      MEMINDEX_SERVER_BETA_PROJECT_ID: 'proj-beta',
+      MEMINDEX_SERVER_PREVIOUS_API_KEY_ID: '',
     })).toEqual({ pendingRevocationKeyId: null, currentApiKey: 'cmem_beta', currentProjectId: 'proj-beta' });
     expect(readServerKeyRotationState(null)).toEqual({ pendingRevocationKeyId: null, currentApiKey: null, currentProjectId: null });
   });
 });
 
-// The installer writes this key into ~/.agent-mem/settings.json and every hook
+// The installer writes this key into ~/.memindex/settings.json and every hook
 // then authenticates with it against the server runtime's /v1 routes. Those
 // routes gate reads on `memories:read` and writes on `memories:write`
 // (ServerV1PostgresRoutes.ts), and hasRequiredScopes() requires exact scope

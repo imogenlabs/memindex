@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Only the latest released version of `agent-mem` receives security updates. Please upgrade to the latest version before reporting a vulnerability.
+Only the latest released version of `memindex` receives security updates. Please upgrade to the latest version before reporting a vulnerability.
 
 | Version | Supported          |
 | ------- | ------------------ |
@@ -11,13 +11,13 @@ Only the latest released version of `agent-mem` receives security updates. Pleas
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in agent-mem, please report it by:
+If you discover a security vulnerability in memindex, please report it by:
 
 1. **DO NOT** create a public GitHub issue, pull request, or discussion
 2. Email **alex@cmem.ai** with details, OR use GitHub's "Report a vulnerability" button under the Security tab to open a private security advisory
 3. Include steps to reproduce, impact assessment, affected version(s), and suggested fixes if possible
 
-**Scope:** This policy covers the `agent-mem` plugin and its bundled components (hooks, worker service, SQLite/Chroma sync, viewer UI, search/planning skills). Issues in upstream dependencies should be reported to those projects directly, but feel free to flag them to us as well.
+**Scope:** This policy covers the `memindex` plugin and its bundled components (hooks, worker service, SQLite/Chroma sync, viewer UI, search/planning skills). Issues in upstream dependencies should be reported to those projects directly, but feel free to flag them to us as well.
 
 We take security seriously, will acknowledge valid reports within 48 hours, and aim to ship a fix in the next release.
 
@@ -25,7 +25,7 @@ We take security seriously, will acknowledge valid reports within 48 hours, and 
 
 ### Command Injection Prevention
 
-Agent Mem executes system commands for git operations and process management. We have implemented comprehensive protections against command injection:
+MemIndex executes system commands for git operations and process management. We have implemented comprehensive protections against command injection:
 
 #### Safe Command Execution
 - **Array-based Arguments:** All commands use array-based arguments to prevent shell interpretation
@@ -54,16 +54,16 @@ All user-controlled inputs are validated using whitelists and strict patterns:
 
 ### Process Management
 
-- **PID File Protection:** Process IDs are stored in user's data directory (`~/.agent-mem/`)
+- **PID File Protection:** Process IDs are stored in user's data directory (`~/.memindex/`)
 - **Port Validation:** Worker port is validated before binding
 - **Health Checks:** Worker health is verified before processing requests
 
 ### Privacy Controls
 
-Agent Mem includes dual-tag system for content privacy:
+MemIndex includes dual-tag system for content privacy:
 
 - `<private>content</private>` - User-level privacy (prevents storage)
-- `<agent-mem-context>content</agent-mem-context>` - System-level tag (prevents recursive storage)
+- `<memindex-context>content</memindex-context>` - System-level tag (prevents recursive storage)
 
 Tags are stripped at the hook layer before data reaches worker/database.
 
@@ -147,31 +147,31 @@ We regularly audit dependencies for vulnerabilities:
 
 ## Data Storage
 
-Agent Mem stores data locally in `~/.agent-mem/`:
+MemIndex stores data locally in `~/.memindex/`:
 
-- **Database:** SQLite3 at `~/.agent-mem/agent-mem.db`
-- **Vector Store:** Chroma at `~/.agent-mem/chroma/`
-- **Logs:** `~/.agent-mem/logs/`
-- **Settings:** `~/.agent-mem/settings.json`
+- **Database:** SQLite3 at `~/.memindex/memindex.db`
+- **Vector Store:** Chroma at `~/.memindex/chroma/`
+- **Logs:** `~/.memindex/logs/`
+- **Settings:** `~/.memindex/settings.json`
 
-All agent-mem state files (database, vector store, logs, settings, supervisor and PID files) are written to the local user directory and are not uploaded by agent-mem itself. Agent Mem does not collect telemetry.
+All memindex state files (database, vector store, logs, settings, supervisor and PID files) are written to the local user directory and are not uploaded by memindex itself. MemIndex does not collect telemetry.
 
-However, by design agent-mem invokes upstream model providers and optional integrations to do its work, so observation/transcript/prompt content can leave the machine through those channels:
+However, by design memindex invokes upstream model providers and optional integrations to do its work, so observation/transcript/prompt content can leave the machine through those channels:
 
 - **Claude Agent SDK** (default summarization/observation path): sends prompts and transcript context to Anthropic's API.
 - **Alternate providers** (`gemini`, `openrouter`): when configured, send the same context to those providers instead.
-- **`openai-compatible` provider**: when configured, sends the same context to whatever OpenAI-compatible endpoint `AGENT_MEM_OPENAI_COMPAT_PRESET` / `AGENT_MEM_OPENAI_COMPAT_BASE_URL` names — a third-party host (NVIDIA NIM, DeepSeek, Groq, Together) or a server on your own machine (Ollama, LM Studio, vLLM). Unlike the OpenRouter path it sends no attribution headers, and it never reuses the OpenRouter or cmem.ai gateway credential.
+- **`openai-compatible` provider**: when configured, sends the same context to whatever OpenAI-compatible endpoint `MEMINDEX_OPENAI_COMPAT_PRESET` / `MEMINDEX_OPENAI_COMPAT_BASE_URL` names — a third-party host (NVIDIA NIM, DeepSeek, Groq, Together) or a server on your own machine (Ollama, LM Studio, vLLM). Unlike the OpenRouter path it sends no attribution headers, and it never reuses the OpenRouter or cmem.ai gateway credential.
 - **Chroma MCP / `chroma-mcp`**: when enabled, computes embeddings via the configured embedding backend, which may be a remote API depending on the user's chroma-mcp configuration.
-- **OAuth / keychain reads**: agent-mem reads the Claude Code OAuth token from the platform-native credential store at spawn time. The token is injected into worker subprocesses but is not transmitted by agent-mem.
+- **OAuth / keychain reads**: memindex reads the Claude Code OAuth token from the platform-native credential store at spawn time. The token is injected into worker subprocesses but is not transmitted by memindex.
 - **GitHub releases / npm registry**: version-check and self-update flows fetch metadata from public registries.
 
-Review your provider/Chroma configuration in `~/.agent-mem/settings.json` and `~/.agent-mem/.env` before sending sensitive content. Use `<private>...</private>` tags to keep specific content out of the local store.
+Review your provider/Chroma configuration in `~/.memindex/settings.json` and `~/.memindex/.env` before sending sensitive content. Use `<private>...</private>` tags to keep specific content out of the local store.
 
 ## Permissions
 
-Agent Mem requires:
+MemIndex requires:
 
-- **File System:** Read/write to `~/.agent-mem/` and `~/.claude/plugins/`
+- **File System:** Read/write to `~/.memindex/` and `~/.claude/plugins/`
 - **Network:** HTTP server on localhost (default port 38777)
 - **Process Management:** Spawn worker processes, manage PIDs
 
@@ -188,7 +188,7 @@ No elevated privileges (root/administrator) are required.
 
 Security patches are released as soon as possible after discovery. Users should:
 
-1. Keep agent-mem updated to the latest version
+1. Keep memindex updated to the latest version
 2. Monitor GitHub releases for security announcements
 3. Review [CHANGELOG.md](./CHANGELOG.md) for security-related changes
 

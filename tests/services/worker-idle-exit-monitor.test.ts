@@ -77,7 +77,7 @@ function makeHarness(overrides: {
 }
 
 describe('IdleExitMonitor — arming', () => {
-  it('never arms or fires when idleExitMs is 0 (the AGENT_MEM_IDLE_EXIT_SEC=0 default)', () => {
+  it('never arms or fires when idleExitMs is 0 (the MEMINDEX_IDLE_EXIT_SEC=0 default)', () => {
     const h = makeHarness({ idleExitMs: 0 });
 
     h.monitor.start();
@@ -279,7 +279,7 @@ describe('IdleExitMonitor — idle decision', () => {
   });
 });
 
-describe('parseIdleExitMs — AGENT_MEM_IDLE_EXIT_SEC parsing', () => {
+describe('parseIdleExitMs — MEMINDEX_IDLE_EXIT_SEC parsing', () => {
   it('maps absent/empty values and 0 to 0 (disabled)', () => {
     expect(parseIdleExitMs(undefined)).toBe(0);
     expect(parseIdleExitMs('')).toBe(0);

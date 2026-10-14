@@ -11,7 +11,7 @@ const SELF = 4242;
 // A realistic table: our own live pair, an orphaned pair reparented to launchd, a pair whose worker
 // died but whose PID has not yet been recycled, an unrelated PID-1 daemon, and a bystander that
 // merely mentions chroma in a path but is not a launch.
-const UVX = 'uvx --with chromadb==1.0.0 chroma-mcp --client-type persistent --data-dir /Users/x/.agent-mem/chroma';
+const UVX = 'uvx --with chromadb==1.0.0 chroma-mcp --client-type persistent --data-dir /Users/x/.memindex/chroma';
 const UV = 'uv tool uvx --with chromadb==1.0.0 chroma-mcp --client-type persistent';
 const PY = '/Users/x/.cache/uv/archive/abc/bin/python3.13 /Users/x/.cache/uv/archive/abc/bin/chroma-mcp --client-type persistent';
 

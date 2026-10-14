@@ -161,7 +161,7 @@ describe('SearchOrchestrator Chroma zero fallback', () => {
 
 /**
  * Regression coverage for #4284: chromaSync is null when Chroma is turned off
- * (AGENT_MEM_CHROMA_ENABLED=false). `executeWithFallback` must then run the
+ * (MEMINDEX_CHROMA_ENABLED=false). `executeWithFallback` must then run the
  * SQLite/FTS5 strategy for queries instead of returning an empty result that
  * reads as "no matches". Before the fix this branch returned
  * `{observations:[], sessions:[], prompts:[]}` for every query, so a

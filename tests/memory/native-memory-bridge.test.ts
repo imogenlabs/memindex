@@ -37,7 +37,7 @@ describe('native memory lookup recognition', () => {
   it('supports explicit local memory searches and never recurses into plugin tools or memory writes', () => {
     expect(memorySearchQuery(hook('memory_search', { query: 'previous deploy' }))).toBe('previous deploy');
     expect(memorySearchQuery(hook('mcp__other__memory_search', { query: 'deploy' }))).toBe('deploy');
-    expect(memorySearchQuery(hook('mcp__agent_mem__memory_search', { query: 'deploy' }))).toBeNull();
+    expect(memorySearchQuery(hook('mcp__memindex__memory_search', { query: 'deploy' }))).toBeNull();
     expect(memorySearchQuery(hook('mcp__mcp_search__mem_search', { query: 'deploy' }))).toBeNull();
     expect(memorySearchQuery(hook('memory', { command: 'create', path: '/memories/new.md' }))).toBeNull();
   });
@@ -55,8 +55,8 @@ describe('native memory lookup recognition', () => {
 describe('memory folder watcher', () => {
   it('preserves edited note narratives with real title dedup enabled, then deduplicates a restarted watcher', () => {
     const root = temp();
-    const previousDedup = process.env.AGENT_MEM_DEDUP_ENABLED;
-    process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
+    const previousDedup = process.env.MEMINDEX_DEDUP_ENABLED;
+    process.env.MEMINDEX_DEDUP_ENABLED = 'true';
     const store = new SessionStore(':memory:');
     const manager = { getConnection: () => store.db, getSessionStore: () => store, getCloudSync: () => null, getChromaSync: () => null };
     const create = () => new MemoryFileWatcher([{ path: root, project: 'snapshot-project' }], note => saveMemory(manager as any, 'fallback', note), 10);
@@ -73,8 +73,8 @@ describe('memory folder watcher', () => {
       expect(store.db.query('SELECT COUNT(*) AS n FROM dedup_meta').get()).toEqual({n:1});
     } finally {
       store.close();
-      if (previousDedup === undefined) delete process.env.AGENT_MEM_DEDUP_ENABLED;
-      else process.env.AGENT_MEM_DEDUP_ENABLED = previousDedup;
+      if (previousDedup === undefined) delete process.env.MEMINDEX_DEDUP_ENABLED;
+      else process.env.MEMINDEX_DEDUP_ENABLED = previousDedup;
     }
   });
 
@@ -95,7 +95,7 @@ describe('memory folder watcher', () => {
     writeFileSync(path.join(root, '.atomic'), 'atomic revision');
     renameSync(path.join(root, '.atomic'), path.join(root, 'lesson.md'));
     writeFileSync(path.join(root, 'second.md'), 'second lesson');
-    writeFileSync(path.join(root, 'MEMORY.md'), '<!-- agent-mem-memory-instructions:start -->\nbridge directions\n<!-- agent-mem-memory-instructions:end -->');
+    writeFileSync(path.join(root, 'MEMORY.md'), '<!-- memindex-memory-instructions:start -->\nbridge directions\n<!-- memindex-memory-instructions:end -->');
     watcher.scan(300);
     watcher.scan(401);
     // Directory enumeration order differs across filesystems. Both new notes

@@ -1,7 +1,7 @@
 /**
  * MCP tool calls reach the worker over HTTP, and the MCP server outlives any
- * one worker: an idle exit (AGENT_MEM_IDLE_EXIT_SEC), a crash or
- * `agent-mem stop` leaves it talking to a closed port. When the worker
+ * one worker: an idle exit (MEMINDEX_IDLE_EXIT_SEC), a crash or
+ * `memindex stop` leaves it talking to a closed port. When the worker
  * refuses the connection, start it once and send the request once more.
  *
  * Only a refused connection is retried. It means no worker received the

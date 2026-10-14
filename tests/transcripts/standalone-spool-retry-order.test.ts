@@ -8,10 +8,10 @@ import { nudgeWorkerToDrainHookSpool, settleHookSpoolNudges } from '../../src/cl
 import { HookSpool } from '../../src/shared/hook-spool.js';
 import * as workerUtils from '../../src/shared/worker-utils.js';
 
-const original = process.env.AGENT_MEM_DATA_DIR;
+const original = process.env.MEMINDEX_DATA_DIR;
 afterEach(async () => {
   await settleHookSpoolNudges();
-  if (original === undefined) delete process.env.AGENT_MEM_DATA_DIR; else process.env.AGENT_MEM_DATA_DIR = original;
+  if (original === undefined) delete process.env.MEMINDEX_DATA_DIR; else process.env.MEMINDEX_DATA_DIR = original;
 });
 const schema = { name: 'spool', sessionIdPath: 'session', events: [
   { name: 'use', match: { path: 'type', equals: 'use' }, action: 'tool_use', fields: { toolId: 'id', toolName: 'name', toolInput: 'input' } },
@@ -22,7 +22,7 @@ const schema = { name: 'spool', sessionIdPath: 'session', events: [
 
 it('retries a disk-rejected result after restart and spools summary behind it', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cm-standalone-retry-'));
-  process.env.AGENT_MEM_DATA_DIR = root;
+  process.env.MEMINDEX_DATA_DIR = root;
   const file = join(root, 'session.jsonl'); const state = join(root, 'state.json');
   const use = JSON.stringify({ session: 's', type: 'use', id: 't', name: 'Read', input: { path: 'a' } }) + '\n';
   writeFileSync(file, use + JSON.stringify({ session: 's', type: 'result', id: 't', output: 'contents' }) + '\n' + JSON.stringify({ session: 's', type: 'end' }) + '\n');
@@ -50,7 +50,7 @@ it('retries a disk-rejected result after restart and spools summary behind it', 
 
 it('retries a transcript file edit whose spool write fails, instead of skipping it', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cm-standalone-edit-'));
-  process.env.AGENT_MEM_DATA_DIR = root;
+  process.env.MEMINDEX_DATA_DIR = root;
   const obstruction = join(root, 'state'); writeFileSync(obstruction, 'blocks spool directory');
   const watch = { name: 'spool', path: '/unused', workspace: '/repo', schema };
   const processor = new TranscriptEventProcessor('spool');
@@ -67,7 +67,7 @@ it('retries a transcript file edit whose spool write fails, instead of skipping 
 });
 
 it('keeps same-session summaries behind a declined observation while other sessions progress', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'cm-spool-order-')); process.env.AGENT_MEM_DATA_DIR = root;
+  const root = mkdtempSync(join(tmpdir(), 'cm-spool-order-')); process.env.MEMINDEX_DATA_DIR = root;
   try {
     const spool = new HookSpool();
     spool.enqueue('observation', { contentSessionId: 'a', platformSource: 'claude', toolName: 'Read', toolInput: null, toolResponse: 'contents', toolUseId: 'a1' });
@@ -83,7 +83,7 @@ it('keeps same-session summaries behind a declined observation while other sessi
 });
 
 it("does not hold a session's observations behind its summary retained for an unknown session", async () => {
-  const root = mkdtempSync(join(tmpdir(), 'cm-spool-unknown-session-')); process.env.AGENT_MEM_DATA_DIR = root;
+  const root = mkdtempSync(join(tmpdir(), 'cm-spool-unknown-session-')); process.env.MEMINDEX_DATA_DIR = root;
   try {
     const spool = new HookSpool();
     // The summary arrives first; the worker does not know the session until an observation creates it.

@@ -18,7 +18,7 @@ describe('redaction at the tag-stripping choke point', () => {
     loadSpy?.mockRestore();
     loadSpy = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      AGENT_MEM_REDACT_ENABLED: enabled ? 'true' : 'false',
+      MEMINDEX_REDACT_ENABLED: enabled ? 'true' : 'false',
     }));
     _resetRedactionConfigCache();
   }
@@ -53,7 +53,7 @@ describe('redaction at the tag-stripping choke point', () => {
     expect(parsed.url).toBe('https://api.example.com');
   });
 
-  it('is a no-op while AGENT_MEM_REDACT_ENABLED is false (the default)', () => {
+  it('is a no-op while MEMINDEX_REDACT_ENABLED is false (the default)', () => {
     useRedactionSetting(false);
     expect(stripMemoryTags(`token ${OPENAI_KEY}`)).toBe(`token ${OPENAI_KEY}`);
   });

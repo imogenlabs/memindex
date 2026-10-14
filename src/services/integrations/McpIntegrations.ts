@@ -7,11 +7,11 @@ import { getMcpServerAbsolutePath, getNodeAbsolutePath } from './install-paths.j
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { injectContextIntoMarkdownFile } from '../../utils/context-injection.js';
 
-export const PLACEHOLDER_CONTEXT = `# agent-mem: Cross-Session Memory
+export const PLACEHOLDER_CONTEXT = `# memindex: Cross-Session Memory
 
 *No context yet. Complete your first session and context will appear here.*
 
-Use agent-mem's MCP search tools for manual memory queries.`;
+Use memindex's MCP search tools for manual memory queries.`;
 
 export function buildMcpServerEntry(mcpServerPath: string): { command: string; args: string[] } {
   return {
@@ -34,7 +34,7 @@ export function writeMcpJsonConfig(
     existingConfig[serversKeyName] = {};
   }
 
-  existingConfig[serversKeyName]['agent-mem'] = buildMcpServerEntry(mcpServerPath);
+  existingConfig[serversKeyName]['memindex'] = buildMcpServerEntry(mcpServerPath);
 
   writeFileSync(configFilePath, JSON.stringify(existingConfig, null, 2) + '\n');
 }
@@ -49,12 +49,12 @@ interface McpInstallerConfig {
 
 function installMcpIntegration(config: McpInstallerConfig): () => Promise<number> {
   return async (): Promise<number> => {
-    console.log(`\nInstalling Agent Mem MCP integration for ${config.ideLabel}...\n`);
+    console.log(`\nInstalling MemIndex MCP integration for ${config.ideLabel}...\n`);
 
     const mcpServerPath = getMcpServerAbsolutePath();
     if (!mcpServerPath) {
       console.error('Could not find MCP server script');
-      console.error('   Expected at: ~/.claude/plugins/marketplaces/agent-mem/plugin/scripts/mcp-server.cjs');
+      console.error('   Expected at: ~/.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
       return 1;
     }
 
@@ -107,7 +107,7 @@ function writeMcpConfigAndContext(
   }
   summaryLines.push('');
   summaryLines.push('Next steps:');
-  summaryLines.push('  1. Start agent-mem worker: npx agent-mem start');
+  summaryLines.push('  1. Start memindex worker: npx memindex start');
   summaryLines.push(`  2. Restart ${config.ideLabel} to pick up the MCP server`);
   summaryLines.push('');
   console.log(summaryLines.join('\n'));
@@ -126,7 +126,7 @@ const ROO_CODE_CONFIG: McpInstallerConfig = {
   ideLabel: 'Roo Code',
   configPath: path.join(process.cwd(), '.roo', 'mcp.json'),
   configKey: 'mcpServers',
-  contextPath: path.join(process.cwd(), '.roo', 'rules', 'agent-mem-context.md'),
+  contextPath: path.join(process.cwd(), '.roo', 'rules', 'memindex-context.md'),
 };
 
 const WARP_CONFIG: McpInstallerConfig = {
@@ -141,15 +141,15 @@ function getGooseConfigPath(): string {
   return path.join(homedir(), '.config', 'goose', 'config.yaml');
 }
 
-function gooseConfigHasAgentMemEntry(yamlContent: string): boolean {
-  return yamlContent.includes('agent-mem:') &&
+function gooseConfigHasMemIndexEntry(yamlContent: string): boolean {
+  return yamlContent.includes('memindex:') &&
     yamlContent.includes('mcpServers:');
 }
 
-function buildGooseAgentMemEntryYaml(mcpServerPath: string, withHeader = false): string {
+function buildGooseMemIndexEntryYaml(mcpServerPath: string, withHeader = false): string {
   return [
     ...(withHeader ? ['mcpServers:'] : []),
-    '  agent-mem:',
+    '  memindex:',
     `    command: ${getNodeAbsolutePath()}`,
     '    args:',
     `      - ${mcpServerPath}`,
@@ -157,12 +157,12 @@ function buildGooseAgentMemEntryYaml(mcpServerPath: string, withHeader = false):
 }
 
 export async function installGooseMcpIntegration(): Promise<number> {
-  console.log('\nInstalling Agent Mem MCP integration for Goose...\n');
+  console.log('\nInstalling MemIndex MCP integration for Goose...\n');
 
   const mcpServerPath = getMcpServerAbsolutePath();
   if (!mcpServerPath) {
     console.error('Could not find MCP server script');
-    console.error('   Expected at: ~/.claude/plugins/marketplaces/agent-mem/plugin/scripts/mcp-server.cjs');
+    console.error('   Expected at: ~/.claude/plugins/marketplaces/memindex/plugin/scripts/mcp-server.cjs');
     return 1;
   }
 
@@ -184,20 +184,20 @@ function mergeGooseYamlConfig(configPath: string, mcpServerPath: string): void {
   if (existsSync(configPath)) {
     let yamlContent = readFileSync(configPath, 'utf-8');
 
-    if (gooseConfigHasAgentMemEntry(yamlContent)) {
-      const agentMemPattern = /( {2}agent-mem:\n(?:.*\n)*?(?= {2}\S|\n\n|^\S|$))/m;
-      const newEntry = buildGooseAgentMemEntryYaml(mcpServerPath) + '\n';
+    if (gooseConfigHasMemIndexEntry(yamlContent)) {
+      const memIndexPattern = /( {2}memindex:\n(?:.*\n)*?(?= {2}\S|\n\n|^\S|$))/m;
+      const newEntry = buildGooseMemIndexEntryYaml(mcpServerPath) + '\n';
 
-      if (!agentMemPattern.test(yamlContent)) {
-        throw new Error('Found mcpServers/agent-mem markers but could not locate a replaceable agent-mem block');
+      if (!memIndexPattern.test(yamlContent)) {
+        throw new Error('Found mcpServers/memindex markers but could not locate a replaceable memindex block');
       }
-      yamlContent = yamlContent.replace(agentMemPattern, newEntry);
+      yamlContent = yamlContent.replace(memIndexPattern, newEntry);
       writeFileSync(configPath, yamlContent);
-      console.log(`  Updated existing agent-mem entry in: ${configPath}`);
+      console.log(`  Updated existing memindex entry in: ${configPath}`);
     } else if (yamlContent.includes('mcpServers:')) {
       const mcpServersIndex = yamlContent.indexOf('mcpServers:');
       const insertionPoint = mcpServersIndex + 'mcpServers:'.length;
-      const newEntry = '\n' + buildGooseAgentMemEntryYaml(mcpServerPath);
+      const newEntry = '\n' + buildGooseMemIndexEntryYaml(mcpServerPath);
 
       yamlContent =
         yamlContent.slice(0, insertionPoint) +
@@ -205,15 +205,15 @@ function mergeGooseYamlConfig(configPath: string, mcpServerPath: string): void {
         yamlContent.slice(insertionPoint);
 
       writeFileSync(configPath, yamlContent);
-      console.log(`  Added agent-mem to existing mcpServers in: ${configPath}`);
+      console.log(`  Added memindex to existing mcpServers in: ${configPath}`);
     } else {
-      const mcpBlock = '\n' + buildGooseAgentMemEntryYaml(mcpServerPath, true) + '\n';
+      const mcpBlock = '\n' + buildGooseMemIndexEntryYaml(mcpServerPath, true) + '\n';
       yamlContent = yamlContent.trimEnd() + '\n' + mcpBlock;
       writeFileSync(configPath, yamlContent);
       console.log(`  Appended mcpServers section to: ${configPath}`);
     }
   } else {
-    const templateContent = buildGooseAgentMemEntryYaml(mcpServerPath, true) + '\n';
+    const templateContent = buildGooseMemIndexEntryYaml(mcpServerPath, true) + '\n';
     writeFileSync(configPath, templateContent);
     console.log(`  Created config with MCP server: ${configPath}`);
   }
@@ -227,7 +227,7 @@ Note: This is an MCP-only integration providing search tools and context.
 Transcript capture is not available for Goose.
 
 Next steps:
-  1. Start agent-mem worker: npx agent-mem start
+  1. Start memindex worker: npx memindex start
   2. Restart Goose to pick up the MCP server
 `);
 }

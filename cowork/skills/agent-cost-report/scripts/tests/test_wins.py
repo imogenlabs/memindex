@@ -87,20 +87,20 @@ class Transcripts(unittest.TestCase):
                        + tool_lines("cs1", S + 3 * H, "gh pr merge 6 --repo o/r", "GraphQL: Pull request not mergeable", is_error=False, tid="t2")
                        + tool_lines("cs1", S + 4 * H, "gh pr merge 7 --repo o/r", "", is_error=True, tid="t3")
                        + tool_lines("cs1", E + H, "gh pr merge 8 --repo o/r", "", tid="t4")
-                       + tool_lines("cs1", S + 5 * H, "npm publish", "npm notice Publishing to https://registry.npmjs.org/\n+ agent-mem@13.25.3", tid="t5")
+                       + tool_lines("cs1", S + 5 * H, "npm publish", "npm notice Publishing to https://registry.npmjs.org/\n+ memindex@13.25.3", tid="t5")
                        + ['{"type":"assistant","message":{"usage":{}}}', "not json"])
         got = list(wins.scan_transcripts([f], S, E))
         self.assertEqual([(c["kind"], c.get("number")) for c in got], [("pr", 5), ("publish", None)])
-        self.assertIn("agent-mem@13.25.3", got[1]["result"])
+        self.assertIn("memindex@13.25.3", got[1]["result"])
 
 
 class Build(Transcripts):
     def sessions(self):
-        return {"cs1": dict(project="agent-mem", memory_session_id="m1", has_transcript=True, observer_tokens=100, cwd="/w/p"),
-                "cs2": dict(project="agent-mem", memory_session_id="m2", has_transcript=False, observer_tokens=1000, cwd=None)}
+        return {"cs1": dict(project="memindex", memory_session_id="m1", has_transcript=True, observer_tokens=100, cwd="/w/p"),
+                "cs2": dict(project="memindex", memory_session_id="m2", has_transcript=False, observer_tokens=1000, cwd=None)}
 
     def ship(self, n=4125, ms=S + 6 * H):
-        return [dict(id=9, title=f"PR #{n} merged to main: x", ts_ms=ms, project="agent-mem", memory_session_id="m1", content_session_id="cs1")]
+        return [dict(id=9, title=f"PR #{n} merged to main: x", ts_ms=ms, project="memindex", memory_session_id="m1", content_session_id="cs1")]
 
     def build(self, files=(), ship_obs=(), rows=None, gh=None, ratio=None, remote=lambda cwd: "o/r", gh_list=None, repos=("o/r",)):
         return wins.build(list(files), S, E, list(ship_obs), self.sessions(), rows or {}, ratio, DAYS, gh=gh or fake_gh({}), remote=remote,
@@ -128,7 +128,7 @@ class Build(Transcripts):
         block, _ = self.build([], self.ship(1), remote=lambda cwd: "thedotmack/claude-mem" if cwd == "/w/p" else None)
         self.assertEqual(block["items"][0]["key"], "thedotmack/claude-mem#1")
         block, _ = self.build([], self.ship(1), remote=lambda cwd: None)
-        self.assertEqual(block["items"][0]["key"], "agent-mem#1")
+        self.assertEqual(block["items"][0]["key"], "memindex#1")
 
     def test_gh_confirmation_window_and_not_merged(self):
         merged_in = iso(S + 7 * H); merged_out = iso(E + 5 * H)
@@ -213,10 +213,10 @@ class Build(Transcripts):
         self.assertEqual(seen[0][:6], ["gh", "pr", "list", "--repo", "o/r", "--state"]); self.assertEqual(seen[0][1:3], ["pr", "list"]); self.assertNotIn("merge", seen[0][2])   # read-only: list, never merge
 
     def test_publish_from_transcript_and_observation_dedup(self):
-        f = self.write("a.jsonl", tool_lines("cs1", S + 2 * H, "npm publish", "npm notice Publishing to https://registry.npmjs.org/\n+ agent-mem@13.25.3"))
-        obs = [dict(id=3, title="agent-mem 13.25.3 published to npm", ts_ms=S + 3 * H, project="agent-mem/wt", memory_session_id="m1", content_session_id="cs1")]
+        f = self.write("a.jsonl", tool_lines("cs1", S + 2 * H, "npm publish", "npm notice Publishing to https://registry.npmjs.org/\n+ memindex@13.25.3"))
+        obs = [dict(id=3, title="memindex 13.25.3 published to npm", ts_ms=S + 3 * H, project="memindex/wt", memory_session_id="m1", content_session_id="cs1")]
         block, _ = self.build([f], obs)
-        self.assertEqual([i["key"] for i in block["items"]], ["agent-mem@13.25.3"]); self.assertEqual(block["items"][0]["kind"], "publish")
+        self.assertEqual([i["key"] for i in block["items"]], ["memindex@13.25.3"]); self.assertEqual(block["items"][0]["kind"], "publish")
 
 
 if __name__ == "__main__":

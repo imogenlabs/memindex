@@ -44,7 +44,7 @@ export function hasClaudeCredentials(): boolean {
   if (hasAnthropicApiKey() || hasAnthropicAuthToken()) return true;
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN) return true;
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-  const profile = resolveClaudeCredentialProfile(settings.AGENT_MEM_CLAUDE_CONFIG_DIR);
+  const profile = resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR);
   // Linux and Windows keep the login in the profile's credentials file; macOS
   // keeps it in the keychain, with the signed-in account recorded in
   // .claude.json (beside an explicit profile, in the home dir for the default).

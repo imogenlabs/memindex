@@ -28,7 +28,7 @@ function runCompletedPairingChild(body: Record<string, unknown>): {
   settings: Record<string, string>;
   settingsMode: number;
 } {
-  const dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-installer-contract-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'memindex-installer-contract-'));
   try {
     const script = `
       globalThis.fetch = async () => new Response(${JSON.stringify(JSON.stringify(body))}, {
@@ -51,8 +51,8 @@ function runCompletedPairingChild(body: Record<string, unknown>): {
       cwd: repoRoot,
       env: {
         ...process.env,
-        AGENT_MEM_DATA_DIR: dataDir,
-        AGENT_MEM_TELEMETRY: '0',
+        MEMINDEX_DATA_DIR: dataDir,
+        MEMINDEX_TELEMETRY: '0',
       },
       stdout: 'pipe',
       stderr: 'pipe',
@@ -83,7 +83,7 @@ function runDeferredLoginChild(
   extraEnv: Record<string, string> = {},
   unsetEnv: string[] = [],
 ): { output: string; exitCode: number } {
-  const dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-installer-deferred-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'memindex-installer-deferred-'));
   try {
     const script = `
       globalThis.fetch = async () => {
@@ -99,8 +99,8 @@ function runDeferredLoginChild(
     `;
     const env: Record<string, string | undefined> = {
       ...process.env,
-      AGENT_MEM_DATA_DIR: dataDir,
-      AGENT_MEM_TELEMETRY: '0',
+      MEMINDEX_DATA_DIR: dataDir,
+      MEMINDEX_TELEMETRY: '0',
       ...extraEnv,
     };
     for (const key of unsetEnv) delete env[key];
@@ -332,7 +332,7 @@ describe('installer trial-ready contract', () => {
     expect(source).toContain('p.multiselect<ProviderChoice>');
     expect(source).not.toContain('promptBrowserLogin');
     expect(source).not.toContain('CMEM_PRO_TRIAL_START_URL');
-    expect(source).not.toContain('AGENT_MEM_ONLINE_OPTIN');
+    expect(source).not.toContain('MEMINDEX_ONLINE_OPTIN');
     expect(source).not.toContain('Your email:');
   });
 
@@ -447,21 +447,21 @@ describe('installer trial-ready contract', () => {
     }, 'test-device');
 
     expect(settings).toEqual({
-      AGENT_MEM_CLOUD_SYNC_TOKEN: 'setup_secret',
-      AGENT_MEM_CLOUD_SYNC_USER_ID: 'user_123',
-      AGENT_MEM_CLOUD_SYNC_HUB_URL: 'https://sync.cmem.ai',
-      AGENT_MEM_CLOUD_SYNC_DEVICE_ID: '',
-      AGENT_MEM_CLOUD_SYNC_DEVICE_NAME: 'test-device',
-      AGENT_MEM_PRO_TRIAL_STATE: 'active',
-      AGENT_MEM_PRO_TRIAL_ENDS_AT: '',
-      AGENT_MEM_PRO_PLAN: 'none',
-      AGENT_MEM_PRO_MEMORY_KEY: 'cm_pro_memory_secret',
-      AGENT_MEM_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
-      AGENT_MEM_PRO_MEMORY_MODEL: 'cmem-observer',
-      AGENT_MEM_PRO_FALLBACK_AT: '',
+      MEMINDEX_CLOUD_SYNC_TOKEN: 'setup_secret',
+      MEMINDEX_CLOUD_SYNC_USER_ID: 'user_123',
+      MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://sync.cmem.ai',
+      MEMINDEX_CLOUD_SYNC_DEVICE_ID: '',
+      MEMINDEX_CLOUD_SYNC_DEVICE_NAME: 'test-device',
+      MEMINDEX_PRO_TRIAL_STATE: 'active',
+      MEMINDEX_PRO_TRIAL_ENDS_AT: '',
+      MEMINDEX_PRO_PLAN: 'none',
+      MEMINDEX_PRO_MEMORY_KEY: 'cm_pro_memory_secret',
+      MEMINDEX_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
+      MEMINDEX_PRO_MEMORY_MODEL: 'cmem-observer',
+      MEMINDEX_PRO_FALLBACK_AT: '',
     });
-    expect(settings).not.toHaveProperty('AGENT_MEM_PROVIDER');
-    expect(settings).not.toHaveProperty('AGENT_MEM_OPENROUTER_API_KEY');
+    expect(settings).not.toHaveProperty('MEMINDEX_PROVIDER');
+    expect(settings).not.toHaveProperty('MEMINDEX_OPENROUTER_API_KEY');
     expect(Object.values(settings).filter((value) => value === 'cm_pro_memory_secret')).toHaveLength(1);
   });
 
@@ -482,9 +482,9 @@ describe('installer trial-ready contract', () => {
     expect(output).not.toContain('PAIRING_SECRET_MUST_NOT_LEAK');
     expect(output).not.toContain('SETUP_TOKEN_MUST_NOT_LEAK');
     expect(output).not.toContain('MEMORY_KEY_MUST_NOT_LEAK');
-    expect(settings.AGENT_MEM_PRO_MEMORY_KEY).toBe('MEMORY_KEY_MUST_NOT_LEAK');
-    expect(settings).not.toHaveProperty('AGENT_MEM_PROVIDER');
-    expect(settings).not.toHaveProperty('AGENT_MEM_OPENROUTER_API_KEY');
+    expect(settings.MEMINDEX_PRO_MEMORY_KEY).toBe('MEMORY_KEY_MUST_NOT_LEAK');
+    expect(settings).not.toHaveProperty('MEMINDEX_PROVIDER');
+    expect(settings).not.toHaveProperty('MEMINDEX_OPENROUTER_API_KEY');
     expect(settingsMode).toBe(0o600);
   });
 
@@ -498,10 +498,10 @@ describe('installer trial-ready contract', () => {
 
     expect(output).toContain('__PAIRING_RESULT__={"plan":"trial","ready":true}');
     expect(output).not.toContain('LEGACY_TOKEN_MUST_NOT_LEAK');
-    expect(settings.AGENT_MEM_CLOUD_SYNC_TOKEN).toBe('LEGACY_TOKEN_MUST_NOT_LEAK');
-    expect(settings.AGENT_MEM_PRO_MEMORY_KEY).toBe('LEGACY_TOKEN_MUST_NOT_LEAK');
-    expect(settings.AGENT_MEM_PRO_MEMORY_BASE_URL).toBe(CMEM_PRO_BASE_URL);
-    expect(settings.AGENT_MEM_PRO_MEMORY_MODEL).toBe(CMEM_PRO_MODEL);
+    expect(settings.MEMINDEX_CLOUD_SYNC_TOKEN).toBe('LEGACY_TOKEN_MUST_NOT_LEAK');
+    expect(settings.MEMINDEX_PRO_MEMORY_KEY).toBe('LEGACY_TOKEN_MUST_NOT_LEAK');
+    expect(settings.MEMINDEX_PRO_MEMORY_BASE_URL).toBe(CMEM_PRO_BASE_URL);
+    expect(settings.MEMINDEX_PRO_MEMORY_MODEL).toBe(CMEM_PRO_MODEL);
   });
 
   it('treats Ctrl+C during required OAuth polling as an incomplete login', () => {
@@ -524,7 +524,7 @@ describe('installer trial-ready contract', () => {
     `;
     const result = Bun.spawnSync([process.execPath, '--eval', script], {
       cwd: repoRoot,
-      env: { ...process.env, AGENT_MEM_TELEMETRY: '0' },
+      env: { ...process.env, MEMINDEX_TELEMETRY: '0' },
       stdout: 'pipe',
       stderr: 'pipe',
     });

@@ -21,8 +21,8 @@ export function getOpenClawExtensionsDirectory(): string {
   return path.join(getOpenClawConfigDirectory(), 'extensions');
 }
 
-export function getOpenClawAgentMemExtensionDirectory(): string {
-  return path.join(getOpenClawExtensionsDirectory(), 'agent-mem');
+export function getOpenClawMemIndexExtensionDirectory(): string {
+  return path.join(getOpenClawExtensionsDirectory(), 'memindex');
 }
 
 export function getOpenClawConfigFilePath(): string {
@@ -32,7 +32,7 @@ export function getOpenClawConfigFilePath(): string {
 const OPENCLAW_MARKETPLACE_ROOTS = [
   path.join(
     process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), '.claude'),
-    'plugins', 'marketplaces', 'agent-mem',
+    'plugins', 'marketplaces', 'memindex',
   ),
   process.cwd(),
 ];
@@ -100,10 +100,10 @@ function registerPluginInOpenClawConfig(
   if (!config.plugins.slots) config.plugins.slots = {};
   if (!config.plugins.entries) config.plugins.entries = {};
 
-  config.plugins.slots.memory = 'agent-mem';
+  config.plugins.slots.memory = 'memindex';
 
-  if (!config.plugins.entries['agent-mem']) {
-    config.plugins.entries['agent-mem'] = {
+  if (!config.plugins.entries['memindex']) {
+    config.plugins.entries['memindex'] = {
       enabled: true,
       config: {
         workerPort,
@@ -112,11 +112,11 @@ function registerPluginInOpenClawConfig(
       },
     };
   } else {
-    config.plugins.entries['agent-mem'].enabled = true;
-    if (!config.plugins.entries['agent-mem'].config) {
-      config.plugins.entries['agent-mem'].config = {};
+    config.plugins.entries['memindex'].enabled = true;
+    if (!config.plugins.entries['memindex'].config) {
+      config.plugins.entries['memindex'].config = {};
     }
-    const existingPluginConfig = config.plugins.entries['agent-mem'].config;
+    const existingPluginConfig = config.plugins.entries['memindex'].config;
     if (existingPluginConfig.workerPort === undefined) existingPluginConfig.workerPort = workerPort;
     if (existingPluginConfig.project === undefined) existingPluginConfig.project = project;
     if (existingPluginConfig.syncMemoryFile === undefined) existingPluginConfig.syncMemoryFile = syncMemoryFile;
@@ -131,11 +131,11 @@ function unregisterPluginFromOpenClawConfig(): void {
 
   const config = readOpenClawConfig();
 
-  if (config.plugins?.entries?.['agent-mem']) {
-    delete config.plugins.entries['agent-mem'];
+  if (config.plugins?.entries?.['memindex']) {
+    delete config.plugins.entries['memindex'];
   }
 
-  if (config.plugins?.slots?.memory === 'agent-mem') {
+  if (config.plugins?.slots?.memory === 'memindex') {
     delete config.plugins.slots.memory;
   }
 
@@ -151,14 +151,14 @@ export function installOpenClawPlugin(): number {
     return 1;
   }
 
-  const extensionDirectory = getOpenClawAgentMemExtensionDirectory();
+  const extensionDirectory = getOpenClawMemIndexExtensionDirectory();
   const destinationDistDirectory = path.join(extensionDirectory, 'dist');
 
   const manifestPath = findPluginManifestPath();
   const skillsDirectory = findPluginSkillsDirectory();
 
   const extensionPackageJson = {
-    name: 'agent-mem',
+    name: 'memindex',
     version: '1.0.0',
     type: 'module',
     main: 'dist/index.js',
@@ -215,7 +215,7 @@ function copyPluginFilesAndRegister(
 export function uninstallOpenClawPlugin(): number {
   let hasErrors = false;
 
-  const extensionDirectory = getOpenClawAgentMemExtensionDirectory();
+  const extensionDirectory = getOpenClawMemIndexExtensionDirectory();
   if (existsSync(extensionDirectory)) {
     try {
       rmSync(extensionDirectory, { recursive: true, force: true });
@@ -240,10 +240,10 @@ export function uninstallOpenClawPlugin(): number {
 }
 
 export function checkOpenClawStatus(): number {
-  console.log('\nAgent Mem OpenClaw Integration Status\n');
+  console.log('\nMemIndex OpenClaw Integration Status\n');
 
   const configDirectory = getOpenClawConfigDirectory();
-  const extensionDirectory = getOpenClawAgentMemExtensionDirectory();
+  const extensionDirectory = getOpenClawMemIndexExtensionDirectory();
   const configFilePath = getOpenClawConfigFilePath();
   const pluginEntryPoint = path.join(extensionDirectory, 'dist', 'index.js');
 
@@ -259,9 +259,9 @@ export function checkOpenClawStatus(): number {
   console.log(`Config (openclaw.json): ${configFilePath}`);
   if (existsSync(configFilePath)) {
     const config = readOpenClawConfig();
-    const isRegistered = config.plugins?.entries?.['agent-mem'] !== undefined;
-    const isEnabled = config.plugins?.entries?.['agent-mem']?.enabled === true;
-    const isMemorySlot = config.plugins?.slots?.memory === 'agent-mem';
+    const isRegistered = config.plugins?.entries?.['memindex'] !== undefined;
+    const isEnabled = config.plugins?.entries?.['memindex']?.enabled === true;
+    const isMemorySlot = config.plugins?.slots?.memory === 'memindex';
 
     console.log(`  Exists: yes`);
     console.log(`  Registered: ${isRegistered ? 'yes' : 'no'}`);
@@ -269,7 +269,7 @@ export function checkOpenClawStatus(): number {
     console.log(`  Memory slot: ${isMemorySlot ? 'yes' : 'no'}`);
 
     if (isRegistered) {
-      const pluginConfig = config.plugins.entries['agent-mem'].config;
+      const pluginConfig = config.plugins.entries['memindex'].config;
       if (pluginConfig) {
         console.log(`  Worker port: ${pluginConfig.workerPort ?? 'default'}`);
         console.log(`  Project: ${pluginConfig.project ?? 'default'}`);
@@ -285,14 +285,14 @@ export function checkOpenClawStatus(): number {
 }
 
 export async function installOpenClawIntegration(): Promise<number> {
-  console.log('\nInstalling Agent Mem for OpenClaw...\n');
+  console.log('\nInstalling MemIndex for OpenClaw...\n');
 
   const pluginResult = installOpenClawPlugin();
   if (pluginResult !== 0) {
     return pluginResult;
   }
 
-  const extensionDirectory = getOpenClawAgentMemExtensionDirectory();
+  const extensionDirectory = getOpenClawMemIndexExtensionDirectory();
 
   console.log(`
 Installation complete!
@@ -301,7 +301,7 @@ Plugin installed to: ${extensionDirectory}
 Config updated: ${getOpenClawConfigFilePath()}
 
 Next steps:
-  1. Start agent-mem worker: npx agent-mem start
+  1. Start memindex worker: npx memindex start
   2. Restart OpenClaw to load the plugin
   3. Memory capture is automatic from then on
 `);

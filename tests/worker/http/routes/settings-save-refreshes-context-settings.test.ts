@@ -21,11 +21,11 @@ describe('settings save refreshes the context settings snapshot', () => {
     priorSettings = existsSync(USER_SETTINGS_PATH) ? readFileSync(USER_SETTINGS_PATH, 'utf-8') : null;
     mkdirSync(dirname(USER_SETTINGS_PATH), { recursive: true });
     writeFileSync(USER_SETTINGS_PATH, JSON.stringify({
-      AGENT_MEM_WELCOME_HINT_ENABLED: 'true',
-      AGENT_MEM_WORKER_PORT: '38111',
+      MEMINDEX_WELCOME_HINT_ENABLED: 'true',
+      MEMINDEX_WORKER_PORT: '38111',
     }));
-    delete process.env.AGENT_MEM_WORKER_PORT;
-    delete process.env.AGENT_MEM_WELCOME_HINT_ENABLED;
+    delete process.env.MEMINDEX_WORKER_PORT;
+    delete process.env.MEMINDEX_WELCOME_HINT_ENABLED;
     clearPortCache();
   });
 
@@ -58,7 +58,7 @@ describe('settings save refreshes the context settings snapshot', () => {
       const response = await fetch(`http://127.0.0.1:${address.port}/api/settings`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ AGENT_MEM_WORKER_PORT: '38222' }),
+        body: JSON.stringify({ MEMINDEX_WORKER_PORT: '38222' }),
       });
       expect(response.status).toBe(200);
     } finally {

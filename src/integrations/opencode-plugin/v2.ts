@@ -33,10 +33,10 @@
  */
 
 import { CONTEXT_TAG_CLOSE, CONTEXT_TAG_OPEN } from "../../utils/context-injection.js";
-import { createCore, type AgentMemCore, type CoreContext } from "./core.js";
+import { createCore, type MemIndexCore, type CoreContext } from "./core.js";
 
 /** The V2 plugin id. Also the handle `opencode.json(c)` uses to disable it. */
-export const AGENT_MEM_PLUGIN_ID = "agent-mem";
+export const MEMINDEX_PLUGIN_ID = "memindex";
 
 export interface V2Registration {
   dispose(): Promise<void>;
@@ -185,7 +185,7 @@ async function consumeBus(
       }
     } catch (error: unknown) {
       if (!signal.aborted) {
-        console.warn(`[agent-mem] OpenCode event stream failed: ${errorMessage(error)}`);
+        console.warn(`[memindex] OpenCode event stream failed: ${errorMessage(error)}`);
       }
     }
     if (!signal.aborted) await waitUnlessAborted(resubscribeDelayMs, signal);
@@ -222,7 +222,7 @@ export function extractResultText(result: unknown): string {
 }
 
 /**
- * Registers every agent-mem hook on a V2 context. Returns a cleanup function
+ * Registers every memindex hook on a V2 context. Returns a cleanup function
  * that disposes every registration, per the V2 lifecycle contract.
  */
 export async function setupV2(
@@ -236,8 +236,8 @@ export async function setupV2(
     client: context.client,
   };
 
-  console.log(`[agent-mem] OpenCode plugin loading (directory: ${ctx.directory})`);
-  const core: AgentMemCore = createCore(ctx);
+  console.log(`[memindex] OpenCode plugin loading (directory: ${ctx.directory})`);
+  const core: MemIndexCore = createCore(ctx);
   const registrations: V2Registration[] = [];
 
   // The sessions this plugin captured a prompt or a tool for, each with the
@@ -338,9 +338,9 @@ export async function setupV2(
     await register(() =>
       transform((editor) => {
         editor.add({
-          name: "agent_mem_search",
+          name: "memindex_search",
           description:
-            "Search agent-mem memory database for past observations, sessions, and context",
+            "Search memindex memory database for past observations, sessions, and context",
           input: {
             type: "object",
             properties: {
@@ -359,7 +359,7 @@ export async function setupV2(
   const summarize = (sessionID: string): void => {
     void core
       .captureSummary(sessionID, { lastAssistantMessage: replyBySessionId.get(sessionID) ?? "" })
-      .catch((error: unknown) => console.warn(`[agent-mem] OpenCode summary failed: ${errorMessage(error)}`));
+      .catch((error: unknown) => console.warn(`[memindex] OpenCode summary failed: ${errorMessage(error)}`));
   };
 
   const onBusEvent = (event: V2BusEvent): void => {

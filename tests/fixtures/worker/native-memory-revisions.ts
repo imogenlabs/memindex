@@ -8,7 +8,7 @@ import { MemoryIngestRoutes } from '../../../src/services/worker/http/routes/Mem
 import { claudeProjectsDir, type MemoryIngestReport } from '../../../src/services/memory/ingest.js';
 import type { DatabaseManager } from '../../../src/services/worker/DatabaseManager.js';
 
-const root = process.env.AGENT_MEM_DATA_DIR!;
+const root = process.env.MEMINDEX_DATA_DIR!;
 const cwd = join(root, 'revision-project');
 mkdirSync(cwd, { recursive: true });
 const project = 'revision-project';
@@ -100,7 +100,7 @@ try {
   assert.equal(search.searchObservations('maxconnections', { project }).length, 2);
 
   // The optional title dedup contract for generated observations still holds.
-  process.env.AGENT_MEM_DEDUP_ENABLED = 'true';
+  process.env.MEMINDEX_DEDUP_ENABLED = 'true';
   function generated(sessionId: string, title: string) {
     const id = store.createSDKSession(`content-${sessionId}`, 'generated-project', 'prompt');
     store.updateMemorySessionId(id, sessionId);

@@ -36,7 +36,7 @@ beforeEach(() => {
     spyOn(logger, 'warn').mockImplementation(() => {}),
     spyOn(logger, 'error').mockImplementation(() => {}),
   ];
-  spoolDir = mkdtempSync(join(tmpdir(), 'agent-mem-hook-spool-drain-'));
+  spoolDir = mkdtempSync(join(tmpdir(), 'memindex-hook-spool-drain-'));
   store = new SessionStore(new Database(':memory:'));
   sessionManager = {
     queueObservation: mock(async () => {}),

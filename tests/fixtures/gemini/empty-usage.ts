@@ -17,7 +17,7 @@ const oldMode = mode.activeMode, oldModeId = mode.activeModeId;
 mode.loadMode('code');
 const barePrompt = scenario === 'init';
 const thinking = ['thought-only', 'text-with-thoughts', 'limit-with-thoughts'].includes(scenario);
-if (!barePrompt) manager.queueObservation(sessionId, { tool_name: 'Read', tool_input: JSON.stringify({file_path:'owned.ts'}), tool_response: 'owned text', prompt_number: 1, cwd: process.env.AGENT_MEM_DATA_DIR! });
+if (!barePrompt) manager.queueObservation(sessionId, { tool_name: 'Read', tool_input: JSON.stringify({file_path:'owned.ts'}), tool_response: 'owned text', prompt_number: 1, cwd: process.env.MEMINDEX_DATA_DIR! });
 let requests = 0;
 let abortTimer: ReturnType<typeof setTimeout> | undefined;
 const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
@@ -30,14 +30,14 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) 
     usageMetadata: {promptTokenCount:120,candidatesTokenCount:scenario==='thought-only'?0:thinking?5:15,...(thinking?{thoughtsTokenCount:scenario==='thought-only'?15:10}:{}),totalTokenCount:135},
   });
 }});
-const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_GEMINI_API_KEY:'owned-key', AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED:'false', AGENT_MEM_OBSERVE_BARE_PROMPTS:barePrompt?'true':'false', AGENT_MEM_FOLDER_CLAUDEMD_ENABLED:'false'}));
+const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_GEMINI_API_KEY:'owned-key', MEMINDEX_GEMINI_RATE_LIMITING_ENABLED:'false', MEMINDEX_OBSERVE_BARE_PROMPTS:barePrompt?'true':'false', MEMINDEX_FOLDER_CLAUDEMD_ENABLED:'false'}));
 const realFetch = globalThis.fetch;
 const fetchSpy = spyOn(globalThis,'fetch').mockImplementation((input,init) => {
   const url=String(input); assert.ok(url.startsWith('https://generativelanguage.googleapis.com/'),`Unexpected endpoint ${url}`);
   return realFetch(`http://127.0.0.1:${server.port}/generate`,init);
 });
 try {
-  const {GeminiProvider: Provider} = process.env.AGENT_MEM_GEMINI_MODULE ? await import(process.env.AGENT_MEM_GEMINI_MODULE) : {GeminiProvider};
+  const {GeminiProvider: Provider} = process.env.MEMINDEX_GEMINI_MODULE ? await import(process.env.MEMINDEX_GEMINI_MODULE) : {GeminiProvider};
   await new Provider(db,manager).startSession(session);
   console.log(JSON.stringify({scenario,requests,input:session.cumulativeInputTokens,output:session.cumulativeOutputTokens,lastUsage:session.lastUsage,lastContextTokens:session.lastContextTokens,pending:manager.getTotalQueueDepth()}));
   assert.equal(requests,1);

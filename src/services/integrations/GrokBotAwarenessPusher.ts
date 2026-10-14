@@ -47,10 +47,10 @@ export function loadGrokBotAwarenessConfig(
 ): GrokBotAwarenessPushConfig {
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
   return {
-    enabled: settings.AGENT_MEM_GROK_BOT_AWARENESS_ENABLED === 'true',
-    agentIds: splitCsv(settings.AGENT_MEM_GROK_BOT_AWARENESS_AGENT_IDS),
-    triggerTypes: splitCsv(settings.AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_TYPES),
-    triggerConcepts: splitCsv(settings.AGENT_MEM_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS),
+    enabled: settings.MEMINDEX_GROK_BOT_AWARENESS_ENABLED === 'true',
+    agentIds: splitCsv(settings.MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS),
+    triggerTypes: splitCsv(settings.MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES),
+    triggerConcepts: splitCsv(settings.MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS),
     agentDataRoot: discoverGrokBotAgentDataRoot(env),
   };
 }

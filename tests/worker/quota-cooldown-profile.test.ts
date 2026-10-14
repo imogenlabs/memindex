@@ -23,7 +23,7 @@ import {
 import { paths, DEFAULT_CLAUDE_CONFIG_DIR } from '../../src/shared/paths.js';
 import { resetDependencyStatusesForTesting } from '../../src/shared/dependency-health.js';
 
-// Quota is per Claude account, and AGENT_MEM_CLAUDE_CONFIG_DIR can move the
+// Quota is per Claude account, and MEMINDEX_CLAUDE_CONFIG_DIR can move the
 // observer to another account between spawns. A 'claude' breaker armed while
 // billing one profile must not pause capture for a different one.
 describe('quota cooldown breaker — per-account claude profile', () => {

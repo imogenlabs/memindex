@@ -7,11 +7,11 @@ import { resolveOpenAICompatPreset } from '../../src/shared/openai-compat-preset
 // iFlytek Spark (Astron MaaS) as a preset of the openai-compatible provider.
 
 const ENV_KEYS = [
-  'AGENT_MEM_OPENAI_COMPAT_PRESET',
-  'AGENT_MEM_OPENAI_COMPAT_API_KEY',
-  'AGENT_MEM_OPENAI_COMPAT_API_KEYS',
-  'AGENT_MEM_OPENAI_COMPAT_BASE_URL',
-  'AGENT_MEM_OPENAI_COMPAT_MODEL',
+  'MEMINDEX_OPENAI_COMPAT_PRESET',
+  'MEMINDEX_OPENAI_COMPAT_API_KEY',
+  'MEMINDEX_OPENAI_COMPAT_API_KEYS',
+  'MEMINDEX_OPENAI_COMPAT_BASE_URL',
+  'MEMINDEX_OPENAI_COMPAT_MODEL',
 ] as const;
 
 describe('iFlytek preset', () => {
@@ -41,8 +41,8 @@ describe('iFlytek preset', () => {
     });
 
     it('appends /chat/completions to the /v2 base', () => {
-      process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'iflytek';
-      process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'maas-fixture';
+      process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'iflytek';
+      process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'maas-fixture';
 
       const config = resolveOpenAICompatConfig();
       expect(config.apiUrl).toBe('https://maas-api.cn-huabei-1.xf-yun.com/v2/chat/completions');
@@ -51,9 +51,9 @@ describe('iFlytek preset', () => {
     });
 
     it('keeps the preset model when a Token Plan base URL is set', () => {
-      process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'iflytek';
-      process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'maas-fixture';
-      process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = 'https://maas-token-api.cn-huabei-1.xf-yun.com/v2';
+      process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'iflytek';
+      process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'maas-fixture';
+      process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = 'https://maas-token-api.cn-huabei-1.xf-yun.com/v2';
 
       const config = resolveOpenAICompatConfig();
       expect(config.apiUrl).toBe('https://maas-token-api.cn-huabei-1.xf-yun.com/v2/chat/completions');

@@ -18,7 +18,7 @@ for (const extension of ['js', 'ts']) {
     }, 120000);
 
     test('native batched search discovers the var function value', async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'agent-mem-var-function-'));
+      const dir = mkdtempSync(join(tmpdir(), 'memindex-var-function-'));
       try {
         writeFileSync(join(dir, `owned.${extension}`), SOURCE);
         const result = await searchCodebase(dir, 'ordinary');

@@ -12,7 +12,7 @@ let folderProject: string;
 let slugRepo: string;
 
 beforeAll(() => {
-  tempRoot = realpathSync(mkdtempSync(path.join(tmpdir(), 'agent-mem-init-checkout-')));
+  tempRoot = realpathSync(mkdtempSync(path.join(tmpdir(), 'memindex-init-checkout-')));
   folderProject = path.join(tempRoot, 'plain-folder');
   slugRepo = path.join(tempRoot, 'api');
   mkdirSync(folderProject, { recursive: true });
@@ -27,19 +27,19 @@ afterAll(() => {
 
 describe('sessionInitHandler sends the checkout and its key source (gate P1-2)', () => {
   it('reports a folder-derived and a git-remote-derived key', () => {
-    const env: Record<string, string | undefined> = { ...process.env, AGENT_MEM_PROJECT_NAME_SOURCE: 'git-remote' };
-    delete env.AGENT_MEM_INTERNAL;
+    const env: Record<string, string | undefined> = { ...process.env, MEMINDEX_PROJECT_NAME_SOURCE: 'git-remote' };
+    delete env.MEMINDEX_INTERNAL;
     delete env.CLAUDE_PROJECT_DIR;
-    delete env.AGENT_MEM_PROJECT_ENVIRONMENTS;
+    delete env.MEMINDEX_PROJECT_ENVIRONMENTS;
     const script = `
       const initBodies = [];
       const { sessionInitHandler, setSessionInitDependenciesForTesting } = await import('./src/cli/handlers/session-init.ts');
       setSessionInitDependenciesForTesting({
         loadFromFileOnce: () => ({
-          AGENT_MEM_EXCLUDED_PROJECTS: '',
-          AGENT_MEM_RUNTIME: 'worker',
-          AGENT_MEM_SEMANTIC_INJECT: 'false',
-          AGENT_MEM_SEMANTIC_INJECT_LIMIT: '5',
+          MEMINDEX_EXCLUDED_PROJECTS: '',
+          MEMINDEX_RUNTIME: 'worker',
+          MEMINDEX_SEMANTIC_INJECT: 'false',
+          MEMINDEX_SEMANTIC_INJECT_LIMIT: '5',
         }),
         resolveRuntimeContext: () => ({ runtime: 'worker' }),
         shouldTrackProject: () => true,

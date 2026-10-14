@@ -4,29 +4,29 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { isConnectionRefusedError } from '../shared/connection-errors.js';
 import { expandHome } from '../shared/expand-home.js';
+import { isMemindexKey, legacyNamesOf } from '../shared/env-compat.js';
 
 const TIMEOUT_MS = 5_000;
 
 /** Resolve the same per-user address as the worker, including persisted settings. */
 export function resolveHarnessWorkerUrl(): string {
-  const legacyOf = (key: string): string => key.replace(/^AGENT_MEM_/, 'CLAUDE_MEM_');
-  const dataDir = expandHome(process.env.AGENT_MEM_DATA_DIR || process.env.CLAUDE_MEM_DATA_DIR || join(homedir(), '.agent-mem'));
+  const dataDir = expandHome(process.env.MEMINDEX_DATA_DIR || process.env.AGENT_MEM_DATA_DIR || process.env.CLAUDE_MEM_DATA_DIR || join(homedir(), '.memindex'));
   let settings: Record<string, unknown> = {};
   try {
     const document = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
     const nested = document?.env;
     settings = nested && typeof nested === 'object' && !Array.isArray(nested)
-      && Object.keys(nested).some(key => key.startsWith('AGENT_MEM_') || key.startsWith('CLAUDE_MEM_')) ? nested : document ?? {};
+      && Object.keys(nested).some(isMemindexKey) ? nested : document ?? {};
   } catch {
     // Settings are optional; environment overrides and per-user defaults remain usable.
   }
   const stored = (key: string): string =>
     typeof settings[key] === 'string' && settings[key] ? String(settings[key]) : '';
   const setting = (key: string, fallback: string): string =>
-    process.env[key] || process.env[legacyOf(key)] || stored(key) || stored(legacyOf(key)) || fallback;
-  const configuredHost = setting('AGENT_MEM_WORKER_HOST', '127.0.0.1');
+    process.env[key] || legacyNamesOf(key).map(name => process.env[name]).find(Boolean) || stored(key) || legacyNamesOf(key).map(stored).find(Boolean) || fallback;
+  const configuredHost = setting('MEMINDEX_WORKER_HOST', '127.0.0.1');
   const host = configuredHost === 'localhost' ? '127.0.0.1' : configuredHost;
-  const port = setting('AGENT_MEM_WORKER_PORT', String(38700 + ((process.getuid?.() ?? 77) % 100)));
+  const port = setting('MEMINDEX_WORKER_PORT', String(38700 + ((process.getuid?.() ?? 77) % 100)));
   return 'http://' + (host.includes(':') && !host.startsWith('[') ? '[' + host + ']' : host) + ':' + port;
 }
 
@@ -35,18 +35,18 @@ let starting: Promise<void> | undefined;
 /** Only start code from the installed marketplace, never the current repository. */
 export function startHarnessWorker(): Promise<void> {
   if (starting) return starting;
-  const root = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'plugins', 'marketplaces', 'agent-mem');
+  const root = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'plugins', 'marketplaces', 'memindex');
   const runner = join(root, 'plugin', 'scripts', 'bun-runner.js');
   const worker = join(root, 'plugin', 'scripts', 'worker-service.cjs');
   if (!existsSync(runner) || !existsSync(worker)) {
-    return Promise.reject(new Error('Run npx agent-mem install to install the worker.'));
+    return Promise.reject(new Error('Run npx memindex install to install the worker.'));
   }
   const attempt = new Promise<void>((resolve, reject) => {
     const child = spawn(process.execPath, [runner, worker, 'start'], {
       stdio: 'ignore', windowsHide: true, timeout: 15_000,
     });
     child.once('error', reject);
-    child.once('close', code => code === 0 ? resolve() : reject(new Error('agent-mem worker could not start')));
+    child.once('close', code => code === 0 ? resolve() : reject(new Error('memindex worker could not start')));
   });
   starting = attempt.finally(() => { starting = undefined; });
   return starting;
@@ -61,7 +61,7 @@ export function createHarnessWorkerClient() {
       try {
         const response = await fetch(baseUrl + '/api/health', { signal: AbortSignal.timeout(TIMEOUT_MS) });
         if (response.ok) return;
-        throw new Error('agent-mem health check returned ' + response.status);
+        throw new Error('memindex health check returned ' + response.status);
       } catch (error) {
         // An HTTP failure belongs to the running server. Only a transport failure starts a worker.
         if (!isConnectionRefusedError(error)) throw error;
@@ -74,7 +74,7 @@ export function createHarnessWorkerClient() {
           ? AbortSignal.any([init.signal, AbortSignal.timeout(TIMEOUT_MS)])
           : AbortSignal.timeout(TIMEOUT_MS),
       });
-      if (!response.ok) throw new Error('agent-mem ' + route + ' returned ' + response.status);
+      if (!response.ok) throw new Error('memindex ' + route + ' returned ' + response.status);
       return response;
     },
     async post(route: string, body: unknown): Promise<Response> {

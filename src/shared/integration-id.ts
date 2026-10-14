@@ -1,5 +1,5 @@
 /**
- * `claude` is what people type for Claude Code: `npx agent-mem install --ide
+ * `claude` is what people type for Claude Code: `npx memindex install --ide
  * claude` and `hook claude <event>`. Canonicalized where an id enters, so every
  * check downstream (IDE validation, the per-host hook limits, the handlers'
  * `platform === 'claude-code'` branches) sees one spelling.

@@ -9,7 +9,7 @@ afterEach(() => {
 });
 
 async function readInChild(content: string, lineCount: number) {
-  const directory = mkdtempSync(join(tmpdir(), 'agent-mem-tail-cap-'));
+  const directory = mkdtempSync(join(tmpdir(), 'memindex-tail-cap-'));
   directories.push(directory);
   const file = join(directory, 'owned.log');
   writeFileSync(file, content);

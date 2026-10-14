@@ -4,13 +4,13 @@ import { ingestObservation, setIngestContext } from '../../../src/services/worke
 import { logger } from '../../../src/utils/logger.js';
 
 // The Bash-pattern skip is a pure early return in ingestObservation, before any
-// database access, so a stub context is enough. AGENT_MEM_SKIP_BASH_PATTERNS is
+// database access, so a stub context is enough. MEMINDEX_SKIP_BASH_PATTERNS is
 // applied through the env override in SettingsDefaultsManager.loadFromFile.
-describe('ingestObservation — AGENT_MEM_SKIP_BASH_PATTERNS', () => {
+describe('ingestObservation — MEMINDEX_SKIP_BASH_PATTERNS', () => {
   let prevPattern: string | undefined;
 
   beforeEach(() => {
-    prevPattern = process.env.AGENT_MEM_SKIP_BASH_PATTERNS;
+    prevPattern = process.env.MEMINDEX_SKIP_BASH_PATTERNS;
     setIngestContext({
       sessionManager: {} as any,
       dbManager: {} as any,
@@ -19,8 +19,8 @@ describe('ingestObservation — AGENT_MEM_SKIP_BASH_PATTERNS', () => {
   });
 
   afterEach(() => {
-    if (prevPattern === undefined) delete process.env.AGENT_MEM_SKIP_BASH_PATTERNS;
-    else process.env.AGENT_MEM_SKIP_BASH_PATTERNS = prevPattern;
+    if (prevPattern === undefined) delete process.env.MEMINDEX_SKIP_BASH_PATTERNS;
+    else process.env.MEMINDEX_SKIP_BASH_PATTERNS = prevPattern;
   });
 
   const bash = (command: string) =>
@@ -32,7 +32,7 @@ describe('ingestObservation — AGENT_MEM_SKIP_BASH_PATTERNS', () => {
     });
 
   it('skips a Bash command that matches the pattern', async () => {
-    process.env.AGENT_MEM_SKIP_BASH_PATTERNS = '^(ls|cat|pwd)\\b';
+    process.env.MEMINDEX_SKIP_BASH_PATTERNS = '^(ls|cat|pwd)\\b';
     const result = await bash('ls -la');
     expect(result).toEqual({ ok: true, status: 'skipped', reason: 'bash_pattern_excluded' });
   });
@@ -40,12 +40,12 @@ describe('ingestObservation — AGENT_MEM_SKIP_BASH_PATTERNS', () => {
   // A command that is not skipped falls through to the database path, which the
   // stub context has no store for. The reject proves the Bash branch let it pass.
   it('does not skip a Bash command that fails to match', async () => {
-    process.env.AGENT_MEM_SKIP_BASH_PATTERNS = '^(ls|cat|pwd)\\b';
+    process.env.MEMINDEX_SKIP_BASH_PATTERNS = '^(ls|cat|pwd)\\b';
     await expect(bash('git commit -m "fix"')).rejects.toThrow();
   });
 
   it('skips a Codex exec_command whose cmd matches the pattern', async () => {
-    process.env.AGENT_MEM_SKIP_BASH_PATTERNS = '^(ls|cat|pwd)\\b';
+    process.env.MEMINDEX_SKIP_BASH_PATTERNS = '^(ls|cat|pwd)\\b';
     const result = await ingestObservation({
       contentSessionId: 'test-session',
       toolName: 'exec_command',
@@ -56,7 +56,7 @@ describe('ingestObservation — AGENT_MEM_SKIP_BASH_PATTERNS', () => {
   });
 
   it('never applies the pattern to non-shell tools', async () => {
-    process.env.AGENT_MEM_SKIP_BASH_PATTERNS = '.*';
+    process.env.MEMINDEX_SKIP_BASH_PATTERNS = '.*';
     await expect(ingestObservation({
       contentSessionId: 'test-session',
       toolName: 'Grep',
@@ -66,13 +66,13 @@ describe('ingestObservation — AGENT_MEM_SKIP_BASH_PATTERNS', () => {
   });
 
   it('ignores an invalid regex instead of dropping the observation', async () => {
-    process.env.AGENT_MEM_SKIP_BASH_PATTERNS = '(unbalanced';
+    process.env.MEMINDEX_SKIP_BASH_PATTERNS = '(unbalanced';
     await expect(bash('ls -la')).rejects.toThrow();
   });
 
   it('warns once for a persistent invalid regex, not on every observation', async () => {
     // A unique value so the module-level compile cache has not seen it yet.
-    process.env.AGENT_MEM_SKIP_BASH_PATTERNS = '(only-warn-once-' + process.pid;
+    process.env.MEMINDEX_SKIP_BASH_PATTERNS = '(only-warn-once-' + process.pid;
     const warnings: string[] = [];
     const original = logger.warn;
     (logger as { warn: typeof logger.warn }).warn = ((_c: unknown, message: string) => {
@@ -84,7 +84,7 @@ describe('ingestObservation — AGENT_MEM_SKIP_BASH_PATTERNS', () => {
     } finally {
       (logger as { warn: typeof logger.warn }).warn = original;
     }
-    const invalidWarnings = warnings.filter(m => m.includes('AGENT_MEM_SKIP_BASH_PATTERNS'));
+    const invalidWarnings = warnings.filter(m => m.includes('MEMINDEX_SKIP_BASH_PATTERNS'));
     expect(invalidWarnings.length).toBe(1);
   });
 });

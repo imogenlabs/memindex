@@ -41,13 +41,13 @@ function cleanupOwnedFixture() {
 }
 
 const oldPath = process.env.PATH;
-const oldTimeout = process.env.AGENT_MEM_INSTALL_TIMEOUT_MS;
+const oldTimeout = process.env.MEMINDEX_INSTALL_TIMEOUT_MS;
 let observationTimer;
 try {
   writeFileSync(fixturePath, `const fs=require('node:fs');\nfs.writeFileSync(${JSON.stringify(pidFile)},String(process.pid));\nconsole.log('owned npm stdout');console.error('owned npm stderr');\nconst mode=process.argv[2];\nif(mode==='success')process.exit(0);else if(mode==='error')process.exit(23);else setInterval(()=>{},100);\n`);
   writeFileSync(join(root, 'npm.cmd'), `@echo off\r\n"${process.execPath}" "${fixturePath}" %*\r\n`);
   process.env.PATH = root + ';' + oldPath;
-  process.env.AGENT_MEM_INSTALL_TIMEOUT_MS = '1000';
+  process.env.MEMINDEX_INSTALL_TIMEOUT_MS = '1000';
   if (mode === 'kill-failure') {
     // Only the utility failure is injected. npm/cmd.exe and the retained pipes are native.
     childProcess.execFile = (command, args, options, callback) => {
@@ -88,6 +88,6 @@ try {
   childProcess.execFile = originalExecFile;
   syncBuiltinESMExports();
   if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
-  if (oldTimeout === undefined) delete process.env.AGENT_MEM_INSTALL_TIMEOUT_MS; else process.env.AGENT_MEM_INSTALL_TIMEOUT_MS = oldTimeout;
+  if (oldTimeout === undefined) delete process.env.MEMINDEX_INSTALL_TIMEOUT_MS; else process.env.MEMINDEX_INSTALL_TIMEOUT_MS = oldTimeout;
   rmSync(root, { recursive: true, force: true });
 }

@@ -3,7 +3,7 @@ import type { Settings } from '../types';
 import { TerminalPreview } from './TerminalPreview';
 import { useContextPreview } from '../hooks/useContextPreview';
 import { DEFAULT_SETTINGS } from '../constants/settings';
-import { isAgentMemObserverBaseUrl } from '../utils/observer-endpoint';
+import { isMemIndexObserverBaseUrl } from '../utils/observer-endpoint';
 import { claudeProviderOptionLabel } from '../utils/claude-auth-method';
 import { OPENAI_COMPAT_PRESET_OPTIONS, openAICompatPresetOption } from '../constants/openai-compat-presets';
 
@@ -144,7 +144,7 @@ export function ContextSettingsModal({
   const [formState, setFormState] = useState<Settings>(settings);
   // From the saved settings, not the form: the field stays editable while a
   // user types any other URL, and read-only for the observer's own endpoint.
-  const observerManagesBaseUrl = isAgentMemObserverBaseUrl(settings.AGENT_MEM_OPENROUTER_BASE_URL);
+  const observerManagesBaseUrl = isMemIndexObserverBaseUrl(settings.MEMINDEX_OPENROUTER_BASE_URL);
 
   useEffect(() => {
     setFormState(settings);
@@ -266,16 +266,16 @@ export function ContextSettingsModal({
                   type="number"
                   min="1"
                   max="200"
-                  value={formState.AGENT_MEM_CONTEXT_OBSERVATIONS || DEFAULT_SETTINGS.AGENT_MEM_CONTEXT_OBSERVATIONS}
-                  onChange={(e) => updateSetting('AGENT_MEM_CONTEXT_OBSERVATIONS', e.target.value || DEFAULT_SETTINGS.AGENT_MEM_CONTEXT_OBSERVATIONS)}
+                  value={formState.MEMINDEX_CONTEXT_OBSERVATIONS || DEFAULT_SETTINGS.MEMINDEX_CONTEXT_OBSERVATIONS}
+                  onChange={(e) => updateSetting('MEMINDEX_CONTEXT_OBSERVATIONS', e.target.value || DEFAULT_SETTINGS.MEMINDEX_CONTEXT_OBSERVATIONS)}
                 />
               </FormField>
               <ToggleSwitch
                 id="session-start-all-sources"
                 label="Include all sources at session start"
                 description="Show observations from Claude, Codex, and other harnesses in startup context"
-                checked={formState.AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES === 'true'}
-                onChange={() => toggleBoolean('AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES')}
+                checked={formState.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES === 'true'}
+                onChange={() => toggleBoolean('MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES')}
               />
               <FormField
                 label="Sessions"
@@ -285,8 +285,8 @@ export function ContextSettingsModal({
                   type="number"
                   min="1"
                   max="50"
-                  value={formState.AGENT_MEM_CONTEXT_SESSION_COUNT || DEFAULT_SETTINGS.AGENT_MEM_CONTEXT_SESSION_COUNT}
-                  onChange={(e) => updateSetting('AGENT_MEM_CONTEXT_SESSION_COUNT', e.target.value || DEFAULT_SETTINGS.AGENT_MEM_CONTEXT_SESSION_COUNT)}
+                  value={formState.MEMINDEX_CONTEXT_SESSION_COUNT || DEFAULT_SETTINGS.MEMINDEX_CONTEXT_SESSION_COUNT}
+                  onChange={(e) => updateSetting('MEMINDEX_CONTEXT_SESSION_COUNT', e.target.value || DEFAULT_SETTINGS.MEMINDEX_CONTEXT_SESSION_COUNT)}
                 />
               </FormField>
             </CollapsibleSection>
@@ -306,8 +306,8 @@ export function ContextSettingsModal({
                     type="number"
                     min="0"
                     max="20"
-                    value={formState.AGENT_MEM_CONTEXT_FULL_COUNT || DEFAULT_SETTINGS.AGENT_MEM_CONTEXT_FULL_COUNT}
-                    onChange={(e) => updateSetting('AGENT_MEM_CONTEXT_FULL_COUNT', e.target.value || DEFAULT_SETTINGS.AGENT_MEM_CONTEXT_FULL_COUNT)}
+                    value={formState.MEMINDEX_CONTEXT_FULL_COUNT || DEFAULT_SETTINGS.MEMINDEX_CONTEXT_FULL_COUNT}
+                    onChange={(e) => updateSetting('MEMINDEX_CONTEXT_FULL_COUNT', e.target.value || DEFAULT_SETTINGS.MEMINDEX_CONTEXT_FULL_COUNT)}
                   />
                 </FormField>
                 <FormField
@@ -315,8 +315,8 @@ export function ContextSettingsModal({
                   tooltip="Which field to expand for full observations"
                 >
                   <select
-                    value={formState.AGENT_MEM_CONTEXT_FULL_FIELD || 'narrative'}
-                    onChange={(e) => updateSetting('AGENT_MEM_CONTEXT_FULL_FIELD', e.target.value)}
+                    value={formState.MEMINDEX_CONTEXT_FULL_FIELD || 'narrative'}
+                    onChange={(e) => updateSetting('MEMINDEX_CONTEXT_FULL_FIELD', e.target.value)}
                   >
                     <option value="narrative">Narrative</option>
                     <option value="facts">Facts</option>
@@ -331,22 +331,22 @@ export function ContextSettingsModal({
                     id="show-read-tokens"
                     label="Read cost"
                     description="Tokens to read this observation"
-                    checked={formState.AGENT_MEM_CONTEXT_SHOW_READ_TOKENS === 'true'}
-                    onChange={() => toggleBoolean('AGENT_MEM_CONTEXT_SHOW_READ_TOKENS')}
+                    checked={formState.MEMINDEX_CONTEXT_SHOW_READ_TOKENS === 'true'}
+                    onChange={() => toggleBoolean('MEMINDEX_CONTEXT_SHOW_READ_TOKENS')}
                   />
                   <ToggleSwitch
                     id="show-work-tokens"
                     label="Work investment"
                     description="Tokens spent creating this observation"
-                    checked={formState.AGENT_MEM_CONTEXT_SHOW_WORK_TOKENS === 'true'}
-                    onChange={() => toggleBoolean('AGENT_MEM_CONTEXT_SHOW_WORK_TOKENS')}
+                    checked={formState.MEMINDEX_CONTEXT_SHOW_WORK_TOKENS === 'true'}
+                    onChange={() => toggleBoolean('MEMINDEX_CONTEXT_SHOW_WORK_TOKENS')}
                   />
                   <ToggleSwitch
                     id="show-savings-amount"
                     label="Savings"
                     description="Total tokens saved by reusing context"
-                    checked={formState.AGENT_MEM_CONTEXT_SHOW_SAVINGS_AMOUNT === 'true'}
-                    onChange={() => toggleBoolean('AGENT_MEM_CONTEXT_SHOW_SAVINGS_AMOUNT')}
+                    checked={formState.MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT === 'true'}
+                    onChange={() => toggleBoolean('MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT')}
                   />
                 </div>
               </div>
@@ -360,29 +360,29 @@ export function ContextSettingsModal({
             >
               <FormField
                 label="AI Provider"
-                tooltip="Choose the provider that generates observations: Claude (via Agent SDK), Gemini (via REST API), OpenRouter (also used by the agent-mem observer), Codex (your ChatGPT subscription), or any OpenAI-compatible endpoint"
+                tooltip="Choose the provider that generates observations: Claude (via Agent SDK), Gemini (via REST API), OpenRouter (also used by the memindex observer), Codex (your ChatGPT subscription), or any OpenAI-compatible endpoint"
               >
                 <select
-                  value={formState.AGENT_MEM_PROVIDER || 'claude'}
-                  onChange={(e) => updateSetting('AGENT_MEM_PROVIDER', e.target.value)}
+                  value={formState.MEMINDEX_PROVIDER || 'claude'}
+                  onChange={(e) => updateSetting('MEMINDEX_PROVIDER', e.target.value)}
                 >
-                  <option value="claude">{claudeProviderOptionLabel(formState.AGENT_MEM_CLAUDE_AUTH_METHOD)}</option>
+                  <option value="claude">{claudeProviderOptionLabel(formState.MEMINDEX_CLAUDE_AUTH_METHOD)}</option>
                   <option value="gemini">Gemini (uses API key)</option>
-                  <option value="openrouter">OpenRouter / agent-mem observer</option>
+                  <option value="openrouter">OpenRouter / memindex observer</option>
                   <option value="codex">Codex (uses your ChatGPT subscription)</option>
                   <option value="openai-compatible">OpenAI-compatible endpoint (BYOK)</option>
                 </select>
               </FormField>
 
-              {formState.AGENT_MEM_PROVIDER === 'claude' && (
+              {formState.MEMINDEX_PROVIDER === 'claude' && (
                 <>
                   <FormField
                     label="Claude Model"
                     tooltip="Claude model used for generating observations"
                   >
                     <select
-                      value={formState.AGENT_MEM_MODEL || 'haiku'}
-                      onChange={(e) => updateSetting('AGENT_MEM_MODEL', e.target.value)}
+                      value={formState.MEMINDEX_MODEL || 'haiku'}
+                      onChange={(e) => updateSetting('MEMINDEX_MODEL', e.target.value)}
                     >
                       <option value="haiku">haiku (fastest)</option>
                       <option value="sonnet">sonnet (balanced)</option>
@@ -391,11 +391,11 @@ export function ContextSettingsModal({
                   </FormField>
                   <FormField
                     label="Claude Auth Method"
-                    tooltip="Records which Claude credential this install uses: your Claude account login (subscription), an ANTHROPIC_API_KEY (api-key), a custom ANTHROPIC_BASE_URL endpoint (gateway), or Claude Code's own credentials (cli). The credential itself comes from ~/.agent-mem/.env: an ANTHROPIC_BASE_URL or ANTHROPIC_API_KEY there is used even when this says subscription. Shared with the Quota Fallback Claude option."
+                    tooltip="Records which Claude credential this install uses: your Claude account login (subscription), an ANTHROPIC_API_KEY (api-key), a custom ANTHROPIC_BASE_URL endpoint (gateway), or Claude Code's own credentials (cli). The credential itself comes from ~/.memindex/.env: an ANTHROPIC_BASE_URL or ANTHROPIC_API_KEY there is used even when this says subscription. Shared with the Quota Fallback Claude option."
                   >
                     <select
-                      value={formState.AGENT_MEM_CLAUDE_AUTH_METHOD || 'subscription'}
-                      onChange={(e) => updateSetting('AGENT_MEM_CLAUDE_AUTH_METHOD', e.target.value)}
+                      value={formState.MEMINDEX_CLAUDE_AUTH_METHOD || 'subscription'}
+                      onChange={(e) => updateSetting('MEMINDEX_CLAUDE_AUTH_METHOD', e.target.value)}
                     >
                       <option value="subscription">subscription (Claude account login)</option>
                       <option value="api-key">api-key (ANTHROPIC_API_KEY)</option>
@@ -406,21 +406,21 @@ export function ContextSettingsModal({
                 </>
               )}
 
-              {formState.AGENT_MEM_PROVIDER === 'codex' && (
+              {formState.MEMINDEX_PROVIDER === 'codex' && (
                 <FormField
                   label="Codex Model"
                   tooltip="Optional model available through your Codex subscription; leave empty for the Codex default. Run codex login before starting the worker."
                 >
                   <input
                     type="text"
-                    value={formState.AGENT_MEM_CODEX_MODEL || ''}
-                    onChange={(e) => updateSetting('AGENT_MEM_CODEX_MODEL', e.target.value)}
+                    value={formState.MEMINDEX_CODEX_MODEL || ''}
+                    onChange={(e) => updateSetting('MEMINDEX_CODEX_MODEL', e.target.value)}
                     placeholder="Codex default (e.g. gpt-6-luna)"
                   />
                 </FormField>
               )}
 
-              {formState.AGENT_MEM_PROVIDER === 'gemini' && (
+              {formState.MEMINDEX_PROVIDER === 'gemini' && (
                 <>
                   <FormField
                     label="Gemini API Key"
@@ -428,8 +428,8 @@ export function ContextSettingsModal({
                   >
                     <input
                       type="password"
-                      value={formState.AGENT_MEM_GEMINI_API_KEY || ''}
-                      onChange={(e) => updateSetting('AGENT_MEM_GEMINI_API_KEY', e.target.value)}
+                      value={formState.MEMINDEX_GEMINI_API_KEY || ''}
+                      onChange={(e) => updateSetting('MEMINDEX_GEMINI_API_KEY', e.target.value)}
                       placeholder="Enter Gemini API key..."
                     />
                   </FormField>
@@ -438,8 +438,8 @@ export function ContextSettingsModal({
                     tooltip="Gemini model used for generating observations"
                   >
                     <select
-                      value={formState.AGENT_MEM_GEMINI_MODEL || 'gemini-flash-latest'}
-                      onChange={(e) => updateSetting('AGENT_MEM_GEMINI_MODEL', e.target.value)}
+                      value={formState.MEMINDEX_GEMINI_MODEL || 'gemini-flash-latest'}
+                      onChange={(e) => updateSetting('MEMINDEX_GEMINI_MODEL', e.target.value)}
                     >
                       <option value="gemini-flash-latest">gemini-flash-latest (default, latest GA Flash)</option>
                       <option value="gemini-flash-lite-latest">gemini-flash-lite-latest (latest GA Flash-Lite)</option>
@@ -453,14 +453,14 @@ export function ContextSettingsModal({
                       id="gemini-rate-limiting"
                       label="Rate Limiting"
                       description="Enable for free tier (10-30 RPM). Disable if you have billing set up (1000+ RPM)."
-                      checked={formState.AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED === 'true'}
-                      onChange={(checked) => updateSetting('AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED', checked ? 'true' : 'false')}
+                      checked={formState.MEMINDEX_GEMINI_RATE_LIMITING_ENABLED === 'true'}
+                      onChange={(checked) => updateSetting('MEMINDEX_GEMINI_RATE_LIMITING_ENABLED', checked ? 'true' : 'false')}
                     />
                   </div>
                 </>
               )}
 
-              {formState.AGENT_MEM_PROVIDER === 'openrouter' && (
+              {formState.MEMINDEX_PROVIDER === 'openrouter' && (
                 <>
                   <FormField
                     label="OpenRouter API Key"
@@ -468,8 +468,8 @@ export function ContextSettingsModal({
                   >
                     <input
                       type="password"
-                      value={formState.AGENT_MEM_OPENROUTER_API_KEY || ''}
-                      onChange={(e) => updateSetting('AGENT_MEM_OPENROUTER_API_KEY', e.target.value)}
+                      value={formState.MEMINDEX_OPENROUTER_API_KEY || ''}
+                      onChange={(e) => updateSetting('MEMINDEX_OPENROUTER_API_KEY', e.target.value)}
                       placeholder="Enter OpenRouter API key..."
                     />
                   </FormField>
@@ -479,21 +479,21 @@ export function ContextSettingsModal({
                   >
                     <input
                       type="text"
-                      value={formState.AGENT_MEM_OPENROUTER_MODEL || DEFAULT_SETTINGS.AGENT_MEM_OPENROUTER_MODEL}
-                      onChange={(e) => updateSetting('AGENT_MEM_OPENROUTER_MODEL', e.target.value)}
-                      placeholder={`e.g., ${DEFAULT_SETTINGS.AGENT_MEM_OPENROUTER_MODEL}`}
+                      value={formState.MEMINDEX_OPENROUTER_MODEL || DEFAULT_SETTINGS.MEMINDEX_OPENROUTER_MODEL}
+                      onChange={(e) => updateSetting('MEMINDEX_OPENROUTER_MODEL', e.target.value)}
+                      placeholder={`e.g., ${DEFAULT_SETTINGS.MEMINDEX_OPENROUTER_MODEL}`}
                     />
                   </FormField>
                   <FormField
                     label="OpenRouter Base URL"
                     tooltip={observerManagesBaseUrl
-                      ? 'Managed by the agent-mem observer. Run npx agent-mem install to use your own endpoint.'
+                      ? 'Managed by the memindex observer. Run npx memindex install to use your own endpoint.'
                       : 'Optional OpenAI-compatible base URL. Leave blank to use openrouter.ai.'}
                   >
                     <input
                       type="text"
-                      value={formState.AGENT_MEM_OPENROUTER_BASE_URL || ''}
-                      onChange={(e) => updateSetting('AGENT_MEM_OPENROUTER_BASE_URL', e.target.value)}
+                      value={formState.MEMINDEX_OPENROUTER_BASE_URL || ''}
+                      onChange={(e) => updateSetting('MEMINDEX_OPENROUTER_BASE_URL', e.target.value)}
                       placeholder="https://openrouter.ai/api/v1"
                       readOnly={observerManagesBaseUrl}
                     />
@@ -504,8 +504,8 @@ export function ContextSettingsModal({
                       tooltip="openrouter.ai models only. None turns reasoning off, for models that spend the output budget thinking. Default sends nothing."
                     >
                       <select
-                        value={formState.AGENT_MEM_OPENROUTER_REASONING_EFFORT || ''}
-                        onChange={(e) => updateSetting('AGENT_MEM_OPENROUTER_REASONING_EFFORT', e.target.value)}
+                        value={formState.MEMINDEX_OPENROUTER_REASONING_EFFORT || ''}
+                        onChange={(e) => updateSetting('MEMINDEX_OPENROUTER_REASONING_EFFORT', e.target.value)}
                       >
                         <option value="">Model default</option>
                         <option value="none">None (reasoning off)</option>
@@ -522,8 +522,8 @@ export function ContextSettingsModal({
                   >
                     <input
                       type="text"
-                      value={formState.AGENT_MEM_OPENROUTER_SITE_URL || ''}
-                      onChange={(e) => updateSetting('AGENT_MEM_OPENROUTER_SITE_URL', e.target.value)}
+                      value={formState.MEMINDEX_OPENROUTER_SITE_URL || ''}
+                      onChange={(e) => updateSetting('MEMINDEX_OPENROUTER_SITE_URL', e.target.value)}
                       placeholder="https://yoursite.com"
                     />
                   </FormField>
@@ -533,32 +533,32 @@ export function ContextSettingsModal({
                   >
                     <input
                       type="text"
-                      value={formState.AGENT_MEM_OPENROUTER_APP_NAME || 'agent-mem'}
-                      onChange={(e) => updateSetting('AGENT_MEM_OPENROUTER_APP_NAME', e.target.value)}
-                      placeholder="agent-mem"
+                      value={formState.MEMINDEX_OPENROUTER_APP_NAME || 'memindex'}
+                      onChange={(e) => updateSetting('MEMINDEX_OPENROUTER_APP_NAME', e.target.value)}
+                      placeholder="memindex"
                     />
                   </FormField>
                 </>
               )}
 
-              {formState.AGENT_MEM_PROVIDER === 'openai-compatible' && (
+              {formState.MEMINDEX_PROVIDER === 'openai-compatible' && (
                 <>
                   <FormField
                     label="Endpoint preset"
                     tooltip="Fills in the base URL and default model; the fields below override it"
                   >
                     <select
-                      value={openAICompatPresetOption(formState.AGENT_MEM_OPENAI_COMPAT_PRESET).id}
-                      onChange={(e) => updateSetting('AGENT_MEM_OPENAI_COMPAT_PRESET', e.target.value)}
+                      value={openAICompatPresetOption(formState.MEMINDEX_OPENAI_COMPAT_PRESET).id}
+                      onChange={(e) => updateSetting('MEMINDEX_OPENAI_COMPAT_PRESET', e.target.value)}
                     >
                       {OPENAI_COMPAT_PRESET_OPTIONS.map(preset => (
                         <option key={preset.id} value={preset.id}>{preset.label}</option>
                       ))}
                     </select>
                   </FormField>
-                  {openAICompatPresetOption(formState.AGENT_MEM_OPENAI_COMPAT_PRESET).note && (
+                  {openAICompatPresetOption(formState.MEMINDEX_OPENAI_COMPAT_PRESET).note && (
                     <span className="toggle-description">
-                      {openAICompatPresetOption(formState.AGENT_MEM_OPENAI_COMPAT_PRESET).note}
+                      {openAICompatPresetOption(formState.MEMINDEX_OPENAI_COMPAT_PRESET).note}
                     </span>
                   )}
                   <FormField
@@ -567,9 +567,9 @@ export function ContextSettingsModal({
                   >
                     <input
                       type="text"
-                      value={formState.AGENT_MEM_OPENAI_COMPAT_BASE_URL || ''}
-                      onChange={(e) => updateSetting('AGENT_MEM_OPENAI_COMPAT_BASE_URL', e.target.value)}
-                      placeholder={openAICompatPresetOption(formState.AGENT_MEM_OPENAI_COMPAT_PRESET).baseUrl || 'https://my-gateway.example.com/v1'}
+                      value={formState.MEMINDEX_OPENAI_COMPAT_BASE_URL || ''}
+                      onChange={(e) => updateSetting('MEMINDEX_OPENAI_COMPAT_BASE_URL', e.target.value)}
+                      placeholder={openAICompatPresetOption(formState.MEMINDEX_OPENAI_COMPAT_PRESET).baseUrl || 'https://my-gateway.example.com/v1'}
                     />
                   </FormField>
                   <FormField
@@ -578,15 +578,15 @@ export function ContextSettingsModal({
                   >
                     <input
                       type="text"
-                      value={formState.AGENT_MEM_OPENAI_COMPAT_MODEL || ''}
-                      onChange={(e) => updateSetting('AGENT_MEM_OPENAI_COMPAT_MODEL', e.target.value)}
-                      placeholder={openAICompatPresetOption(formState.AGENT_MEM_OPENAI_COMPAT_PRESET).defaultModel || 'model id'}
+                      value={formState.MEMINDEX_OPENAI_COMPAT_MODEL || ''}
+                      onChange={(e) => updateSetting('MEMINDEX_OPENAI_COMPAT_MODEL', e.target.value)}
+                      placeholder={openAICompatPresetOption(formState.MEMINDEX_OPENAI_COMPAT_PRESET).defaultModel || 'model id'}
                     />
                   </FormField>
                   <span className="toggle-description">
-                    The API key is set outside the viewer: <code>AGENT_MEM_OPENAI_COMPAT_API_KEY</code> in{' '}
-                    <code>~/.agent-mem/settings.json</code>, or <code>OPENAI_COMPAT_API_KEY</code> in{' '}
-                    <code>~/.agent-mem/.env</code>. Local servers need none.
+                    The API key is set outside the viewer: <code>MEMINDEX_OPENAI_COMPAT_API_KEY</code> in{' '}
+                    <code>~/.memindex/settings.json</code>, or <code>OPENAI_COMPAT_API_KEY</code> in{' '}
+                    <code>~/.memindex/.env</code>. Local servers need none.
                   </span>
                 </>
               )}
@@ -596,26 +596,26 @@ export function ContextSettingsModal({
                 tooltip="While the selected provider cannot serve (allowance spent, rate limited or over capacity past its retries, unavailable, or repeatedly returning unusable replies), send observation work here until it recovers. Claude (your Anthropic plan) is the default and is used only when a Claude login or key exists. Off: work waits for the provider."
               >
                 <select
-                  value={formState.AGENT_MEM_QUOTA_FALLBACK_PROVIDER || 'claude'}
-                  onChange={(e) => updateSetting('AGENT_MEM_QUOTA_FALLBACK_PROVIDER', e.target.value)}
+                  value={formState.MEMINDEX_QUOTA_FALLBACK_PROVIDER || 'claude'}
+                  onChange={(e) => updateSetting('MEMINDEX_QUOTA_FALLBACK_PROVIDER', e.target.value)}
                 >
-                  <option value="claude">{claudeProviderOptionLabel(formState.AGENT_MEM_CLAUDE_AUTH_METHOD)}</option>
+                  <option value="claude">{claudeProviderOptionLabel(formState.MEMINDEX_CLAUDE_AUTH_METHOD)}</option>
                   <option value="off">Off (wait for the provider)</option>
                   <option value="gemini">Gemini (uses API key)</option>
-                  <option value="openrouter">OpenRouter / agent-mem observer</option>
+                  <option value="openrouter">OpenRouter / memindex observer</option>
                   <option value="openai-compatible">OpenAI-compatible endpoint</option>
                 </select>
               </FormField>
 
-              {(formState.AGENT_MEM_QUOTA_FALLBACK_PROVIDER || 'claude') === 'claude' && (
+              {(formState.MEMINDEX_QUOTA_FALLBACK_PROVIDER || 'claude') === 'claude' && (
                 <>
                   <FormField
                     label="Claude Auth Method"
-                    tooltip="The same AGENT_MEM_CLAUDE_AUTH_METHOD setting as the AI Provider's Claude Auth Method. Fallback Claude runs use the same credential, which comes from ~/.agent-mem/.env when an ANTHROPIC_BASE_URL or ANTHROPIC_API_KEY is set there."
+                    tooltip="The same MEMINDEX_CLAUDE_AUTH_METHOD setting as the AI Provider's Claude Auth Method. Fallback Claude runs use the same credential, which comes from ~/.memindex/.env when an ANTHROPIC_BASE_URL or ANTHROPIC_API_KEY is set there."
                   >
                     <select
-                      value={formState.AGENT_MEM_CLAUDE_AUTH_METHOD || 'subscription'}
-                      onChange={(e) => updateSetting('AGENT_MEM_CLAUDE_AUTH_METHOD', e.target.value)}
+                      value={formState.MEMINDEX_CLAUDE_AUTH_METHOD || 'subscription'}
+                      onChange={(e) => updateSetting('MEMINDEX_CLAUDE_AUTH_METHOD', e.target.value)}
                     >
                       <option value="subscription">subscription (Claude account login)</option>
                       <option value="api-key">api-key (ANTHROPIC_API_KEY)</option>
@@ -629,8 +629,8 @@ export function ContextSettingsModal({
                   >
                     <input
                       type="text"
-                      value={formState.AGENT_MEM_QUOTA_FALLBACK_MODEL || ''}
-                      onChange={(e) => updateSetting('AGENT_MEM_QUOTA_FALLBACK_MODEL', e.target.value)}
+                      value={formState.MEMINDEX_QUOTA_FALLBACK_MODEL || ''}
+                      onChange={(e) => updateSetting('MEMINDEX_QUOTA_FALLBACK_MODEL', e.target.value)}
                       placeholder="e.g., claude-haiku-4-5-20251001"
                     />
                   </FormField>
@@ -639,7 +639,7 @@ export function ContextSettingsModal({
 
               <FormField
                 label="Claude Code CLI path"
-                tooltip="Executable path for the Claude Code CLI. File/env only — edit ~/.agent-mem/settings.json or set CLAUDE_CODE_PATH in the environment, then restart the worker."
+                tooltip="Executable path for the Claude Code CLI. File/env only — edit ~/.memindex/settings.json or set CLAUDE_CODE_PATH in the environment, then restart the worker."
               >
                 <input
                   type="text"
@@ -649,7 +649,7 @@ export function ContextSettingsModal({
                   placeholder="Auto-detect (set via settings.json or env)"
                 />
                 <span className="toggle-description">
-                  Read-only here. Set <code>CLAUDE_CODE_PATH</code> in <code>~/.agent-mem/settings.json</code> or the environment.
+                  Read-only here. Set <code>CLAUDE_CODE_PATH</code> in <code>~/.memindex/settings.json</code> or the environment.
                 </span>
               </FormField>
 
@@ -661,8 +661,8 @@ export function ContextSettingsModal({
                   type="number"
                   min="1024"
                   max="65535"
-                  value={formState.AGENT_MEM_WORKER_PORT || DEFAULT_SETTINGS.AGENT_MEM_WORKER_PORT}
-                  onChange={(e) => updateSetting('AGENT_MEM_WORKER_PORT', e.target.value)}
+                  value={formState.MEMINDEX_WORKER_PORT || DEFAULT_SETTINGS.MEMINDEX_WORKER_PORT}
+                  onChange={(e) => updateSetting('MEMINDEX_WORKER_PORT', e.target.value)}
                 />
               </FormField>
 
@@ -671,22 +671,22 @@ export function ContextSettingsModal({
                   id="show-last-summary"
                   label="Include last summary"
                   description="Add previous session's summary to context"
-                  checked={formState.AGENT_MEM_CONTEXT_SHOW_LAST_SUMMARY === 'true'}
-                  onChange={() => toggleBoolean('AGENT_MEM_CONTEXT_SHOW_LAST_SUMMARY')}
+                  checked={formState.MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY === 'true'}
+                  onChange={() => toggleBoolean('MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY')}
                 />
                 <ToggleSwitch
                   id="show-last-message"
                   label="Include last message"
                   description="Add previous session's final message"
-                  checked={formState.AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE === 'true'}
-                  onChange={() => toggleBoolean('AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE')}
+                  checked={formState.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE === 'true'}
+                  onChange={() => toggleBoolean('MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE')}
                 />
                 <ToggleSwitch
                   id="file-read-gate"
                   label="Block full-file reads"
                   description="Send Claude to smart_outline/smart_unfold and past observations instead of reading whole code files of 32 KB and up that have history"
-                  checked={formState.AGENT_MEM_FILE_READ_GATE_ENABLED !== 'false'}
-                  onChange={(checked) => updateSetting('AGENT_MEM_FILE_READ_GATE_ENABLED', checked ? 'true' : 'false')}
+                  checked={formState.MEMINDEX_FILE_READ_GATE_ENABLED !== 'false'}
+                  onChange={(checked) => updateSetting('MEMINDEX_FILE_READ_GATE_ENABLED', checked ? 'true' : 'false')}
                 />
               </div>
             </CollapsibleSection>

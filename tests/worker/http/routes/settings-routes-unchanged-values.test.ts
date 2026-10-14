@@ -47,20 +47,20 @@ describe('a viewer save is judged on what it changes', () => {
   });
 
   for (const [key, value] of [
-    ['AGENT_MEM_QUOTA_FALLBACK_PROVIDER', 'codex'],
-    ['AGENT_MEM_OPENROUTER_REASONING_EFFORT', 'xhigh'],
-    ['AGENT_MEM_OPENROUTER_BASE_URL', 'api.deepseek.com/v1'],
+    ['MEMINDEX_QUOTA_FALLBACK_PROVIDER', 'codex'],
+    ['MEMINDEX_OPENROUTER_REASONING_EFFORT', 'xhigh'],
+    ['MEMINDEX_OPENROUTER_BASE_URL', 'api.deepseek.com/v1'],
   ] as const) {
     it(`saves an unrelated edit while settings.json holds ${key}=${value}`, () => {
       writeFileSync(settingsPath, JSON.stringify({ [key]: value }));
       const routes = handlers();
       const shown = call(routes['GET /api/settings']).payload;
 
-      const saved = call(routes['POST /api/settings'], { ...shown, AGENT_MEM_CONTEXT_OBSERVATIONS: '60' });
+      const saved = call(routes['POST /api/settings'], { ...shown, MEMINDEX_CONTEXT_OBSERVATIONS: '60' });
 
       expect(saved.status()).toBe(200);
       const after = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-      expect(after.AGENT_MEM_CONTEXT_OBSERVATIONS).toBe('60');
+      expect(after.MEMINDEX_CONTEXT_OBSERVATIONS).toBe('60');
       expect(after[key]).toBe(value);
     });
   }
@@ -70,10 +70,10 @@ describe('a viewer save is judged on what it changes', () => {
     const routes = handlers();
     const shown = call(routes['GET /api/settings']).payload;
 
-    const saved = call(routes['POST /api/settings'], { ...shown, AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'codex' });
+    const saved = call(routes['POST /api/settings'], { ...shown, MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'codex' });
 
     expect(saved.status()).toBe(400);
-    expect(String(saved.payload.error)).toContain('AGENT_MEM_QUOTA_FALLBACK_PROVIDER');
+    expect(String(saved.payload.error)).toContain('MEMINDEX_QUOTA_FALLBACK_PROVIDER');
   });
 });
 
@@ -83,7 +83,7 @@ describe('a viewer save is judged on what it changes', () => {
 // whose only source is the environment is neither checked nor written.
 describe('a viewer save never writes an environment override to settings.json', () => {
   const settingsPath = paths.settings();
-  const ENV_KEYS = ['AGENT_MEM_CODEX_REASONING_EFFORT', 'AGENT_MEM_OPENROUTER_MODEL', 'AGENT_MEM_OPENROUTER_API_KEY'];
+  const ENV_KEYS = ['MEMINDEX_CODEX_REASONING_EFFORT', 'MEMINDEX_OPENROUTER_MODEL', 'MEMINDEX_OPENROUTER_API_KEY'];
   let prior: string | undefined;
   let savedEnv: Record<string, string | undefined>;
 
@@ -109,46 +109,46 @@ describe('a viewer save never writes an environment override to settings.json', 
   function saveUnrelatedEdit() {
     const routes = handlers();
     const shown = call(routes['GET /api/settings']).payload;
-    return call(routes['POST /api/settings'], { ...shown, AGENT_MEM_CONTEXT_OBSERVATIONS: '60' });
+    return call(routes['POST /api/settings'], { ...shown, MEMINDEX_CONTEXT_OBSERVATIONS: '60' });
   }
 
   it('does not persist an invalid value set in the environment', () => {
-    writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CODEX_REASONING_EFFORT: 'low' }));
-    process.env.AGENT_MEM_CODEX_REASONING_EFFORT = 'bogus';
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CODEX_REASONING_EFFORT: 'low' }));
+    process.env.MEMINDEX_CODEX_REASONING_EFFORT = 'bogus';
 
     expect(saveUnrelatedEdit().status()).toBe(200);
 
     const after = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(after.AGENT_MEM_CONTEXT_OBSERVATIONS).toBe('60');
-    expect(after.AGENT_MEM_CODEX_REASONING_EFFORT).toBe('low');
+    expect(after.MEMINDEX_CONTEXT_OBSERVATIONS).toBe('60');
+    expect(after.MEMINDEX_CODEX_REASONING_EFFORT).toBe('low');
   });
 
   it('does not write a value that only the environment sets', () => {
     writeFileSync(settingsPath, JSON.stringify({}));
-    process.env.AGENT_MEM_OPENROUTER_MODEL = 'env-only/model';
+    process.env.MEMINDEX_OPENROUTER_MODEL = 'env-only/model';
 
     expect(saveUnrelatedEdit().status()).toBe(200);
 
-    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_OPENROUTER_MODEL).toBeUndefined();
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_OPENROUTER_MODEL).toBeUndefined();
   });
 
   it('keeps the stored key when the environment overrides it (GET shows the masked environment key)', () => {
-    writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-v1-stored-key-1111' }));
-    process.env.AGENT_MEM_OPENROUTER_API_KEY = 'sk-or-v1-environment-key-2222';
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_OPENROUTER_API_KEY: 'sk-or-v1-stored-key-1111' }));
+    process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-v1-environment-key-2222';
 
     expect(saveUnrelatedEdit().status()).toBe(200);
 
-    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_OPENROUTER_API_KEY).toBe('sk-or-v1-stored-key-1111');
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_OPENROUTER_API_KEY).toBe('sk-or-v1-stored-key-1111');
   });
 
   it('still checks and saves a field the user edits while the environment overrides it', () => {
-    writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CODEX_REASONING_EFFORT: 'low' }));
-    process.env.AGENT_MEM_CODEX_REASONING_EFFORT = 'bogus';
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CODEX_REASONING_EFFORT: 'low' }));
+    process.env.MEMINDEX_CODEX_REASONING_EFFORT = 'bogus';
     const routes = handlers();
     const shown = call(routes['GET /api/settings']).payload;
 
-    expect(call(routes['POST /api/settings'], { ...shown, AGENT_MEM_CODEX_REASONING_EFFORT: 'also-bogus' }).status()).toBe(400);
-    expect(call(routes['POST /api/settings'], { ...shown, AGENT_MEM_CODEX_REASONING_EFFORT: 'high' }).status()).toBe(200);
-    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_CODEX_REASONING_EFFORT).toBe('high');
+    expect(call(routes['POST /api/settings'], { ...shown, MEMINDEX_CODEX_REASONING_EFFORT: 'also-bogus' }).status()).toBe(400);
+    expect(call(routes['POST /api/settings'], { ...shown, MEMINDEX_CODEX_REASONING_EFFORT: 'high' }).status()).toBe(200);
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_CODEX_REASONING_EFFORT).toBe('high');
   });
 });

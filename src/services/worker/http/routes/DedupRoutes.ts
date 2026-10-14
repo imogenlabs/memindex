@@ -58,7 +58,7 @@ export class DedupRoutes extends BaseRouteHandler {
     if (id === null) return;
     const store = this.dbManager.getSessionStore();
     if (!store.isDedupEnabled()) {
-      res.status(409).json({ error: 'dedup_disabled', message: 'Set AGENT_MEM_DEDUP_ENABLED=true before resolving dedup candidates.' });
+      res.status(409).json({ error: 'dedup_disabled', message: 'Set MEMINDEX_DEDUP_ENABLED=true before resolving dedup candidates.' });
       return;
     }
     const { status } = req.body as z.infer<typeof resolveCandidateSchema>;
@@ -73,7 +73,7 @@ export class DedupRoutes extends BaseRouteHandler {
     // Scan MUTATES observation rows (title_norm_key) — gate on the feature flag so a
     // disabled install stays byte-identical to legacy behavior.
     if (!this.dbManager.getSessionStore().isDedupEnabled()) {
-      res.status(409).json({ error: 'dedup_disabled', message: 'Set AGENT_MEM_DEDUP_ENABLED=true before running a dedup scan.' });
+      res.status(409).json({ error: 'dedup_disabled', message: 'Set MEMINDEX_DEDUP_ENABLED=true before running a dedup scan.' });
       return;
     }
     if (DedupRoutes.scanInProgress) {

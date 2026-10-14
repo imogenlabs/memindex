@@ -23,11 +23,11 @@ import { DisabledServerQueueManager } from '../../src/server/runtime/types.js';
 import { logger } from '../../src/utils/logger.js';
 import { quoteIdentifier, newApiKey } from '../sdk/pg-isolation.js';
 
-const testDatabaseUrl = process.env.AGENT_MEM_TEST_POSTGRES_URL;
+const testDatabaseUrl = process.env.MEMINDEX_TEST_POSTGRES_URL;
 
 describe('Phase 9 compat adapters', () => {
   if (!testDatabaseUrl) {
-    it.skip('requires AGENT_MEM_TEST_POSTGRES_URL', () => {});
+    it.skip('requires MEMINDEX_TEST_POSTGRES_URL', () => {});
     return;
   }
 

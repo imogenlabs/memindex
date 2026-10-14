@@ -4,9 +4,9 @@
 
 Context is automatically injected via Cursor's **Rules** system:
 
-1. **Install**: `agent-mem cursor install` creates initial context file
+1. **Install**: `memindex cursor install` creates initial context file
 2. **Stop hook**: `session-summary.sh` updates context after each session ends
-3. **Cursor**: Automatically includes `.cursor/rules/agent-mem-context.mdc` in all chats
+3. **Cursor**: Automatically includes `.cursor/rules/memindex-context.mdc` in all chats
 
 **Result**: Context appears at the start of every conversation, just like Claude Code!
 
@@ -15,13 +15,13 @@ Context is automatically injected via Cursor's **Rules** system:
 ### Installation Creates Initial Context
 
 ```bash
-agent-mem cursor install
+memindex cursor install
 ```
 
 This:
 1. Copies hook scripts to `.cursor/hooks/`
 2. Creates `hooks.json` configuration
-3. Fetches existing context from agent-mem and writes to `.cursor/rules/agent-mem-context.mdc`
+3. Fetches existing context from memindex and writes to `.cursor/rules/memindex-context.mdc`
 
 ### Context Updates at Three Points
 
@@ -43,7 +43,7 @@ ensure_worker_running "$worker_port"
 context=$(curl -s ".../api/context/inject?project=...")
 
 # 3. Write to rules file (used immediately by Cursor)
-cat > .cursor/rules/agent-mem-context.mdc << EOF
+cat > .cursor/rules/memindex-context.mdc << EOF
 ---
 alwaysApply: true
 ---
@@ -64,7 +64,7 @@ curl -X POST .../api/sessions/summarize
 context=$(curl -s ".../api/context/inject?project=...")
 
 # 3. Write to rules file for next session
-cat > .cursor/rules/agent-mem-context.mdc << EOF
+cat > .cursor/rules/memindex-context.mdc << EOF
 ---
 alwaysApply: true
 ---
@@ -75,17 +75,17 @@ EOF
 
 ### The Rules File
 
-Located at: `.cursor/rules/agent-mem-context.mdc`
+Located at: `.cursor/rules/memindex-context.mdc`
 
 ```markdown
 ---
 alwaysApply: true
-description: "Agent Mem context from past sessions (auto-updated)"
+description: "MemIndex context from past sessions (auto-updated)"
 ---
 
 # Memory Context from Past Sessions
 
-[Your context from agent-mem appears here]
+[Your context from memindex appears here]
 
 ---
 *Updated after last session.*
@@ -115,11 +115,11 @@ Context updates at **three points**:
 
 ## Project Registry
 
-When you run `agent-mem cursor install`, the project is registered in `~/.agent-mem/cursor-projects.json`. This allows the worker to automatically update your context file whenever a new summary is generated - even if it happens from Claude Code or another IDE working on the same project.
+When you run `memindex cursor install`, the project is registered in `~/.memindex/cursor-projects.json`. This allows the worker to automatically update your context file whenever a new summary is generated - even if it happens from Claude Code or another IDE working on the same project.
 
 To see registered projects:
 ```bash
-cat ~/.agent-mem/cursor-projects.json
+cat ~/.memindex/cursor-projects.json
 ```
 
 ## Comparison with Claude Code
@@ -129,13 +129,13 @@ cat ~/.agent-mem/cursor-projects.json
 | Context injection | ✅ `additionalContext` in hook output | ✅ Auto-updated rules file |
 | Injection timing | Immediate (same prompt) | Before prompt + after summary + after session |
 | Persistence | Session only | File-based (persists across restarts) |
-| Initial setup | Automatic | `agent-mem cursor install` creates initial context |
+| Initial setup | Automatic | `memindex cursor install` creates initial context |
 | MCP tool access | ✅ Full support | ✅ Full support |
 | Web viewer | ✅ Available | ✅ Available |
 
 ## First Session Behavior
 
-When you run `agent-mem cursor install`:
+When you run `memindex cursor install`:
 - If worker is running with existing memory → initial context is generated
 - If no existing memory → placeholder file created
 
@@ -147,7 +147,7 @@ Context is then automatically refreshed:
 
 ### 1. MCP Tools
 
-Configure agent-mem's MCP server in Cursor for search tools:
+Configure memindex's MCP server in Cursor for search tools:
 - `search(query, project, limit)`
 - `timeline(anchor, depth_before, depth_after)`
 - `get_observations(ids)`
@@ -158,16 +158,16 @@ Access context manually at `http://localhost:38777`
 
 ### 3. Manual Request
 
-Ask the agent: "Check agent-mem for any previous work on authentication"
+Ask the agent: "Check memindex for any previous work on authentication"
 
 ## File Location
 
 The context file is created at:
 ```
-<workspace>/.cursor/rules/agent-mem-context.mdc
+<workspace>/.cursor/rules/memindex-context.mdc
 ```
 
 This is version-controlled by default. Add to `.gitignore` if you don't want to commit it:
 ```
-.cursor/rules/agent-mem-context.mdc
+.cursor/rules/memindex-context.mdc
 ```

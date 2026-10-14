@@ -104,7 +104,7 @@ for (const { oldStatus, emptySource, startupDelayMs = 0 } of [
       if (url.pathname === '/result') { report(await request.json()); return new Response('received'); }
       return new Response('Not found', { status: 404 });
     } });
-    const profile = mkdtempSync(join(tmpdir(), 'agent-mem-preview-browser-'));
+    const profile = mkdtempSync(join(tmpdir(), 'memindex-preview-browser-'));
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run', `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
     let timeout: ReturnType<typeof setTimeout>;
     try {

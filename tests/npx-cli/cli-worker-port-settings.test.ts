@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'os';
 import { join, sep } from 'path';
 import { spawnSync } from 'child_process';
 
-// The worker binds the port in ~/.agent-mem/settings.json (getWorkerPort loads
+// The worker binds the port in ~/.memindex/settings.json (getWorkerPort loads
 // the file; an env var of the same name overrides it). doctor, uninstall and the
 // OpenClaw installer read the port through SettingsDefaultsManager.get(), which
 // sees only the env var and the built-in default, so a port set in the file was
@@ -18,24 +18,24 @@ import { spawnSync } from 'child_process';
 // Bun on Linux reads the
 // home dir once at startup, so HOME set here does not move os.homedir(): the
 // OpenClaw install, which writes under it, runs in a child process (below).
-const realSettingsPath = join(homedir(), '.agent-mem', 'settings.json');
-const sandbox = mkdtempSync(join(tmpdir(), 'agent-mem-cli-port-'));
+const realSettingsPath = join(homedir(), '.memindex', 'settings.json');
+const sandbox = mkdtempSync(join(tmpdir(), 'memindex-cli-port-'));
 const savedEnv: Record<string, string | undefined> = {};
 for (const key of [
-  'HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'AGENT_MEM_DATA_DIR',
-  'AGENT_MEM_WORKER_PORT', 'AGENT_MEM_WORKER_HOST',
+  'HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'MEMINDEX_DATA_DIR',
+  'MEMINDEX_WORKER_PORT', 'MEMINDEX_WORKER_HOST',
 ]) {
   savedEnv[key] = process.env[key];
 }
 process.env.HOME = sandbox;
 process.env.USERPROFILE = sandbox;
 process.env.CLAUDE_CONFIG_DIR = join(sandbox, '.claude');
-const sharedPathsSandbox = mkdtempSync(join(tmpdir(), 'agent-mem-shared-paths-'));
-process.env.AGENT_MEM_DATA_DIR = sharedPathsSandbox;
+const sharedPathsSandbox = mkdtempSync(join(tmpdir(), 'memindex-shared-paths-'));
+process.env.MEMINDEX_DATA_DIR = sharedPathsSandbox;
 const { USER_SETTINGS_PATH } = await import('../../src/shared/paths.js');
 process.once('exit', () => rmSync(sharedPathsSandbox, { recursive: true, force: true }));
-process.env.AGENT_MEM_DATA_DIR = join(sandbox, 'data');
-mkdirSync(process.env.AGENT_MEM_DATA_DIR, { recursive: true });
+process.env.MEMINDEX_DATA_DIR = join(sandbox, 'data');
+mkdirSync(process.env.MEMINDEX_DATA_DIR, { recursive: true });
 
 const realShutdownHelperSnapshot = { ...(await import('../../src/services/install/shutdown-helper.js')) };
 const shutdownPorts: Array<number | string> = [];
@@ -58,11 +58,11 @@ const FILE_PORT = '38888';
 const ENV_PORT = '39999';
 
 /**
- * The settings file getWorkerPort() reads (AGENT_MEM_DATA_DIR/settings.json,
+ * The settings file getWorkerPort() reads (MEMINDEX_DATA_DIR/settings.json,
  * resolved at call time), refused unless it is inside the sandbox.
  */
 function sandboxSettingsPath(): string {
-  const settingsPath = join(SettingsDefaultsManager.get('AGENT_MEM_DATA_DIR'), 'settings.json');
+  const settingsPath = join(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR'), 'settings.json');
   if (!settingsPath.startsWith(sandbox + sep)) {
     throw new Error(`refusing to touch a settings file outside the test sandbox: ${settingsPath}`);
   }
@@ -74,14 +74,14 @@ function writeSettings(settings: Record<string, string>): void {
 }
 
 beforeEach(() => {
-  delete process.env.AGENT_MEM_WORKER_PORT;
-  delete process.env.AGENT_MEM_WORKER_HOST;
+  delete process.env.MEMINDEX_WORKER_PORT;
+  delete process.env.MEMINDEX_WORKER_HOST;
   clearPortCache();
 });
 
 afterEach(() => {
-  delete process.env.AGENT_MEM_WORKER_PORT;
-  delete process.env.AGENT_MEM_WORKER_HOST;
+  delete process.env.MEMINDEX_WORKER_PORT;
+  delete process.env.MEMINDEX_WORKER_HOST;
   clearPortCache();
 });
 
@@ -101,16 +101,16 @@ describe('test isolation', () => {
   });
 
   it('refuses a settings path outside the sandbox', () => {
-    const dataDir = process.env.AGENT_MEM_DATA_DIR;
-    process.env.AGENT_MEM_DATA_DIR = join(tmpdir(), 'not-the-sandbox');
+    const dataDir = process.env.MEMINDEX_DATA_DIR;
+    process.env.MEMINDEX_DATA_DIR = join(tmpdir(), 'not-the-sandbox');
     try {
       expect(() => sandboxSettingsPath()).toThrow('outside the test sandbox');
     } finally {
-      process.env.AGENT_MEM_DATA_DIR = dataDir;
+      process.env.MEMINDEX_DATA_DIR = dataDir;
     }
   });
 
-  it('never resolves the real ~/.agent-mem settings file', () => {
+  it('never resolves the real ~/.memindex settings file', () => {
     // Frozen on first import: the shared-paths temp dir when this file runs
     // first, otherwise the per-run temp dir tests/preload.ts pins.
     expect(USER_SETTINGS_PATH).not.toBe(realSettingsPath);
@@ -119,7 +119,7 @@ describe('test isolation', () => {
   });
 });
 
-describe('npx agent-mem doctor probes the worker port from settings.json', () => {
+describe('npx memindex doctor probes the worker port from settings.json', () => {
   const originalFetch = globalThis.fetch;
   let requested: string[] = [];
 
@@ -156,7 +156,7 @@ describe('npx agent-mem doctor probes the worker port from settings.json', () =>
   }
 
   it('uses the port written in settings.json', async () => {
-    writeSettings({ AGENT_MEM_WORKER_PORT: FILE_PORT });
+    writeSettings({ MEMINDEX_WORKER_PORT: FILE_PORT });
 
     await runDoctor();
 
@@ -164,8 +164,8 @@ describe('npx agent-mem doctor probes the worker port from settings.json', () =>
   }, 30_000);
 
   it('lets the environment variable override settings.json', async () => {
-    writeSettings({ AGENT_MEM_WORKER_PORT: FILE_PORT });
-    process.env.AGENT_MEM_WORKER_PORT = ENV_PORT;
+    writeSettings({ MEMINDEX_WORKER_PORT: FILE_PORT });
+    process.env.MEMINDEX_WORKER_PORT = ENV_PORT;
 
     await runDoctor();
 
@@ -182,9 +182,9 @@ describe('npx agent-mem doctor probes the worker port from settings.json', () =>
 
   it('does not rewrite legacy settings or add migration markers', async () => {
     const raw = JSON.stringify({
-      AGENT_MEM_WORKER_PORT: FILE_PORT,
-      AGENT_MEM_OPENROUTER_MODEL: 'xiaomi/mimo-v2-flash:free',
-      AGENT_MEM_LLM_TIMEOUT_MS: '30000',
+      MEMINDEX_WORKER_PORT: FILE_PORT,
+      MEMINDEX_OPENROUTER_MODEL: 'xiaomi/mimo-v2-flash:free',
+      MEMINDEX_LLM_TIMEOUT_MS: '30000',
     });
     writeFileSync(sandboxSettingsPath(), raw);
     const filesBefore = readdirSync(join(sandbox, 'data')).sort();
@@ -197,7 +197,7 @@ describe('npx agent-mem doctor probes the worker port from settings.json', () =>
   }, 30_000);
 });
 
-describe('npx agent-mem uninstall stops the worker on the port from settings.json', () => {
+describe('npx memindex uninstall stops the worker on the port from settings.json', () => {
   // uninstall asks "Are you sure?" on an interactive stdin before it stops the
   // worker; pin non-TTY so the test reaches shutdown when run from a terminal.
   const originalStdinIsTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
@@ -233,14 +233,14 @@ describe('npx agent-mem uninstall stops the worker on the port from settings.jso
   }
 
   it('uses the port written in settings.json', async () => {
-    writeSettings({ AGENT_MEM_WORKER_PORT: FILE_PORT });
+    writeSettings({ MEMINDEX_WORKER_PORT: FILE_PORT });
 
     expect(await portUninstallStops()).toBe(FILE_PORT);
   });
 
   it('lets the environment variable override settings.json', async () => {
-    writeSettings({ AGENT_MEM_WORKER_PORT: FILE_PORT });
-    process.env.AGENT_MEM_WORKER_PORT = ENV_PORT;
+    writeSettings({ MEMINDEX_WORKER_PORT: FILE_PORT });
+    process.env.MEMINDEX_WORKER_PORT = ENV_PORT;
 
     expect(await portUninstallStops()).toBe(ENV_PORT);
   });
@@ -253,7 +253,7 @@ describe('OpenClaw install registers the worker port from settings.json', () => 
 
   beforeAll(() => {
     // A pre-built plugin bundle where the installer looks for one.
-    const dist = join(sandbox, '.claude', 'plugins', 'marketplaces', 'agent-mem', 'openclaw', 'dist');
+    const dist = join(sandbox, '.claude', 'plugins', 'marketplaces', 'memindex', 'openclaw', 'dist');
     mkdirSync(dist, { recursive: true });
     writeFileSync(join(dist, 'index.js'), '');
 
@@ -264,11 +264,11 @@ describe('OpenClaw install registers the worker port from settings.json', () => 
     writeFileSync(childScript, [
       "import { homedir } from 'node:os';",
       "import { pathToFileURL } from 'node:url';",
-      'if (homedir() !== process.env.AGENT_MEM_TEST_SANDBOX_HOME) {',
+      'if (homedir() !== process.env.MEMINDEX_TEST_SANDBOX_HOME) {',
       "  console.error(`refusing to install: home dir ${homedir()} is not the test sandbox`);",
       '  process.exit(3);',
       '}',
-      'const { installOpenClawPlugin } = await import(pathToFileURL(process.env.AGENT_MEM_TEST_INSTALLER).href);',
+      'const { installOpenClawPlugin } = await import(pathToFileURL(process.env.MEMINDEX_TEST_INSTALLER).href);',
       'process.exit(installOpenClawPlugin());',
     ].join('\n'));
   });
@@ -286,36 +286,36 @@ describe('OpenClaw install registers the worker port from settings.json', () => 
       HOME: sandbox,
       USERPROFILE: sandbox,
       CLAUDE_CONFIG_DIR: join(sandbox, '.claude'),
-      AGENT_MEM_DATA_DIR: join(sandbox, 'data'),
-      AGENT_MEM_TEST_SANDBOX_HOME: sandbox,
-      AGENT_MEM_TEST_INSTALLER: installerPath,
+      MEMINDEX_DATA_DIR: join(sandbox, 'data'),
+      MEMINDEX_TEST_SANDBOX_HOME: sandbox,
+      MEMINDEX_TEST_INSTALLER: installerPath,
       // The child has no tests/preload.ts mocks; nothing it might send leaves the machine.
-      AGENT_MEM_TELEMETRY_HOST: 'http://127.0.0.1:9',
+      MEMINDEX_TELEMETRY_HOST: 'http://127.0.0.1:9',
     });
     // cwd is one of the installer's marketplace roots; keep it in the sandbox too.
     const child = spawnSync(process.execPath, [childScript], { cwd: sandbox, env, encoding: 'utf-8' });
     expect({ status: child.status, stderr: child.status === 0 ? '' : child.stderr }).toEqual({ status: 0, stderr: '' });
-    return JSON.parse(readFileSync(openclawConfig, 'utf-8')).plugins.entries['agent-mem'].config;
+    return JSON.parse(readFileSync(openclawConfig, 'utf-8')).plugins.entries['memindex'].config;
   }
 
   it('uses the port written in settings.json', () => {
-    writeSettings({ AGENT_MEM_WORKER_PORT: FILE_PORT });
+    writeSettings({ MEMINDEX_WORKER_PORT: FILE_PORT });
 
     expect(install().workerPort).toBe(Number(FILE_PORT));
   });
 
   it('lets the environment variable override settings.json', () => {
-    writeSettings({ AGENT_MEM_WORKER_PORT: FILE_PORT });
-    process.env.AGENT_MEM_WORKER_PORT = ENV_PORT;
+    writeSettings({ MEMINDEX_WORKER_PORT: FILE_PORT });
+    process.env.MEMINDEX_WORKER_PORT = ENV_PORT;
 
     expect(install().workerPort).toBe(Number(ENV_PORT));
   });
 
   it('keeps a workerPort the user already set in openclaw.json', () => {
-    writeSettings({ AGENT_MEM_WORKER_PORT: FILE_PORT });
+    writeSettings({ MEMINDEX_WORKER_PORT: FILE_PORT });
     mkdirSync(join(sandbox, '.openclaw'), { recursive: true });
     writeFileSync(openclawConfig, JSON.stringify({
-      plugins: { entries: { 'agent-mem': { enabled: true, config: { workerPort: 40001 } } } },
+      plugins: { entries: { 'memindex': { enabled: true, config: { workerPort: 40001 } } } },
     }));
 
     expect(install().workerPort).toBe(40001);

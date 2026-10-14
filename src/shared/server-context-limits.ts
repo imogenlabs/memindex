@@ -3,10 +3,10 @@
 // Row limits for POST /v1/context, shared by the server route that enforces them
 // and the hook-side client that requests them.
 
-/** Most rows one request may ask for: the AGENT_MEM_CONTEXT_OBSERVATIONS range (1-200). */
+/** Most rows one request may ask for: the MEMINDEX_CONTEXT_OBSERVATIONS range (1-200). */
 export const SERVER_CONTEXT_MAX_LIMIT = 200;
 
-/** Rows returned by a query-less (recency) request with no limit: the AGENT_MEM_CONTEXT_OBSERVATIONS default. */
+/** Rows returned by a query-less (recency) request with no limit: the MEMINDEX_CONTEXT_OBSERVATIONS default. */
 export const SERVER_CONTEXT_RECENT_DEFAULT_LIMIT = 50;
 
 /** Rows returned by a relevance (query) request with no limit. */

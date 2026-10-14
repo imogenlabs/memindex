@@ -1,5 +1,5 @@
 {
-  "name": "@openclaw/agent-mem",
+  "name": "@openclaw/memindex",
   "version": "1.0.0",
   "private": true,
   "license": "Apache-2.0",

@@ -2,7 +2,7 @@
  * Lifecycle hooks: drive session-start context injection, optional ingestion
  * on tool result, and optional summarization on turn stop. Platform scoping is
  * a signal, never an enforced restriction.
- * @module dsh-agent-mem/hooks
+ * @module dsh-memindex/hooks
  */
 
 import type { Context } from './sdk-contract.js'
@@ -56,7 +56,7 @@ async function seedSessionContext(worker: WorkerClient, agent: Agent, config: Ho
     if (text.length === 0) return
     const message: UserMessage = createUserMessage({
       content: [{ type: 'text', text }],
-      source: { kind: 'plugin:agent-mem' },
+      source: { kind: 'plugin:memindex' },
     })
     agent.inject(message)
   } catch {

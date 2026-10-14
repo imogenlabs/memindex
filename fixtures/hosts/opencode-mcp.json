@@ -4,19 +4,19 @@
   "versions": ["1.16", "1.17", "1.18"],
   "schema_url": "https://opencode.ai/config.json",
   "entry": {
-    "description": "A single entry under the top-level `mcp` object, keyed by server name (agent-mem uses key `agent-mem`).",
+    "description": "A single entry under the top-level `mcp` object, keyed by server name (memindex uses key `memindex`).",
     "allowed_keys": ["type", "command", "enabled", "environment"],
     "required_keys": ["type", "command"],
     "type": {
-      "description": "Server transport. agent-mem registers a local server launched by the plugin runtime.",
+      "description": "Server transport. memindex registers a local server launched by the plugin runtime.",
       "accepted_values": ["local", "remote"],
-      "agent_mem_value": "local"
+      "memindex_value": "local"
     },
     "command": {
       "description": "Exec argv for a local server. OpenCode performs no ${CLAUDE_PLUGIN_ROOT} substitution, so both elements must be absolute (Rule B in install-paths.ts).",
       "type": "array",
       "min_items": 2,
-      "agent_mem_shape": ["<node-absolute-path>", "<mcp-server.cjs-absolute-path>"]
+      "memindex_shape": ["<node-absolute-path>", "<mcp-server.cjs-absolute-path>"]
     },
     "enabled": {
       "description": "Optional toggle; absent means enabled.",
@@ -27,8 +27,8 @@
       "type": "object"
     }
   },
-  "agent_mem_entry": {
-    "key": "agent-mem",
+  "memindex_entry": {
+    "key": "memindex",
     "type": "local",
     "command": ["<resolved node>", "<resolved mcp-server.cjs>"]
   }

@@ -130,7 +130,7 @@ describe('SearchRoutes platform-source headers', () => {
     callHandler(handlers, '/api/search', makeRequest({
       path: '/api/search',
       query: { query: 'needle', platform_source: 'Codex' },
-      headers: { 'x-agent-mem-platform-source': 'cursor' },
+      headers: { 'x-memindex-platform-source': 'cursor' },
     }), response.res);
     await flushAsyncHandlers();
 

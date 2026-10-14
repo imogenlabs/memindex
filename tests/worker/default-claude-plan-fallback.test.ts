@@ -41,25 +41,25 @@ const CMEM_GATEWAY_BASE = 'https://cmem.ai/api/inference/v1';
 const CMEM_MEMORY_KEY = 'cm_pro_0123456789abcdef01234567';
 
 const ENV_KEYS = [
-  'AGENT_MEM_PROVIDER',
-  'AGENT_MEM_GEMINI_API_KEY',
-  'AGENT_MEM_OPENROUTER_API_KEY',
-  'AGENT_MEM_OPENROUTER_BASE_URL',
-  'AGENT_MEM_PRO_FALLBACK_AT',
+  'MEMINDEX_PROVIDER',
+  'MEMINDEX_GEMINI_API_KEY',
+  'MEMINDEX_OPENROUTER_API_KEY',
+  'MEMINDEX_OPENROUTER_BASE_URL',
+  'MEMINDEX_PRO_FALLBACK_AT',
   'CMEM_PRO_ORIGIN',
-  'AGENT_MEM_QUOTA_FALLBACK_PROVIDER',
-  'AGENT_MEM_QUOTA_FALLBACK_MODEL',
-  'AGENT_MEM_TIER_ROUTING_ENABLED',
+  'MEMINDEX_QUOTA_FALLBACK_PROVIDER',
+  'MEMINDEX_QUOTA_FALLBACK_MODEL',
+  'MEMINDEX_TIER_ROUTING_ENABLED',
 ] as const;
 
 /** Memory on the cmem.ai gateway, the fallback setting left as an install has it. */
 function pinGatewayPrimary(overrides: Record<string, string> = {}): void {
   Object.assign(process.env, {
-    AGENT_MEM_PROVIDER: 'openrouter',
-    AGENT_MEM_OPENROUTER_BASE_URL: CMEM_GATEWAY_BASE,
-    AGENT_MEM_OPENROUTER_API_KEY: CMEM_MEMORY_KEY,
-    AGENT_MEM_PRO_FALLBACK_AT: '',
-    AGENT_MEM_TIER_ROUTING_ENABLED: 'false',
+    MEMINDEX_PROVIDER: 'openrouter',
+    MEMINDEX_OPENROUTER_BASE_URL: CMEM_GATEWAY_BASE,
+    MEMINDEX_OPENROUTER_API_KEY: CMEM_MEMORY_KEY,
+    MEMINDEX_PRO_FALLBACK_AT: '',
+    MEMINDEX_TIER_ROUTING_ENABLED: 'false',
   }, overrides);
 }
 
@@ -109,14 +109,14 @@ describe('default Anthropic-plan fallback: dispatch', () => {
   it('defaults to the Anthropic plan, whether the setting is absent or persisted as "" by an older install', () => {
     pinGatewayPrimary();
     expect(readQuotaFallbackProvider()).toBe('claude');
-    process.env.AGENT_MEM_QUOTA_FALLBACK_PROVIDER = '';
+    process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER = '';
     expect(readQuotaFallbackProvider()).toBe('claude');
-    process.env.AGENT_MEM_QUOTA_FALLBACK_PROVIDER = 'off';
+    process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER = 'off';
     expect(readQuotaFallbackProvider()).toBeNull();
   });
 
   it('moves gateway work to Claude while a rate-limit / over-capacity breaker holds', () => {
-    pinGatewayPrimary({ AGENT_MEM_QUOTA_FALLBACK_PROVIDER: '' });
+    pinGatewayPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: '' });
     recordQuotaExhausted('openrouter', 'The observer is briefly over capacity.', 'rate_limit');
     expect(selectProviderForGenerator()).toEqual({ provider: 'claude', gatewayProbeClaimId: null, fallbackFrom: 'openrouter' });
     expect(getSelectedProvider()).toBe('claude');
@@ -140,14 +140,14 @@ describe('default Anthropic-plan fallback: dispatch', () => {
   });
 
   it("stays on the primary when the fallback is turned 'off'", () => {
-    pinGatewayPrimary({ AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'off' });
+    pinGatewayPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'off' });
     expect(routeAroundUnservableProvider('openrouter', 'upstream 503', 'unavailable')).toBeNull();
     recordQuotaExhausted('openrouter', 'The observer is briefly over capacity.', 'rate_limit');
     expect(selectProviderForGenerator()).toEqual({ provider: 'openrouter', gatewayProbeClaimId: null });
   });
 
   it('never falls back when Claude is the selected provider', () => {
-    Object.assign(process.env, { AGENT_MEM_PROVIDER: 'claude', AGENT_MEM_OPENROUTER_API_KEY: '', AGENT_MEM_GEMINI_API_KEY: '' });
+    Object.assign(process.env, { MEMINDEX_PROVIDER: 'claude', MEMINDEX_OPENROUTER_API_KEY: '', MEMINDEX_GEMINI_API_KEY: '' });
     expect(routeAroundUnservableProvider('claude', 'Anthropic overloaded', 'unavailable')).toBeNull();
     expect(getQuotaCooldown('claude')).toBeNull();
   });
@@ -283,7 +283,7 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
   });
 
   it('a gateway over-capacity refusal past its retries moves the work to Claude at once', async () => {
-    pinGatewayPrimary({ AGENT_MEM_QUOTA_FALLBACK_PROVIDER: '' });
+    pinGatewayPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: '' });
     const run = await runGatewayFailure(overCapacity(), 'rate_limit:rate_limit');
     expect(run.gatewayStarts).toBe(1);
     expect(run.claudeStarts()).toBe(1);
@@ -303,9 +303,9 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
     const original = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf-8') : null;
     try {
       const settings = original ? JSON.parse(original) : {};
-      writeFileSync(settingsPath, JSON.stringify({ ...settings, AGENT_MEM_PRO_FALLBACK_AT: '' }));
+      writeFileSync(settingsPath, JSON.stringify({ ...settings, MEMINDEX_PRO_FALLBACK_AT: '' }));
       pinGatewayPrimary();
-      delete process.env.AGENT_MEM_PRO_FALLBACK_AT; // the marker lives in the file
+      delete process.env.MEMINDEX_PRO_FALLBACK_AT; // the marker lives in the file
       const refused = new ClassifiedProviderError('Your trial has ended.', {
         kind: 'auth_invalid', code: 'subscription_inactive', cause: null,
       });
@@ -374,7 +374,7 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
   });
 
   it("with the fallback 'off', the gateway failure waits as before", async () => {
-    pinGatewayPrimary({ AGENT_MEM_QUOTA_FALLBACK_PROVIDER: 'off' });
+    pinGatewayPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'off' });
     const run = await runGatewayFailure(overCapacity(), 'rate_limit:rate_limit');
     expect(run.claudeStarts()).toBe(0);
   });

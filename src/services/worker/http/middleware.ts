@@ -59,15 +59,15 @@ export function createMiddleware(): RequestHandler[] {
 export interface WorkerOriginPolicy {
   /**
    * Exact origins allowed cross-origin besides `http://localhost:*` and
-   * `http://127.0.0.1:*` (AGENT_MEM_ALLOWED_ORIGINS). Their host names are
+   * `http://127.0.0.1:*` (MEMINDEX_ALLOWED_ORIGINS). Their host names are
    * also trusted by the Host check.
    */
   allowedOrigins: string[];
-  /** AGENT_MEM_WORKER_HOST. Trusted by the Host check when it is a DNS name. */
+  /** MEMINDEX_WORKER_HOST. Trusted by the Host check when it is a DNS name. */
   workerHost: string;
 }
 
-// Parses AGENT_MEM_ALLOWED_ORIGINS: comma-separated full origins. Trailing
+// Parses MEMINDEX_ALLOWED_ORIGINS: comma-separated full origins. Trailing
 // slashes are stripped so `https://a.com/` matches the browser-sent
 // `Origin: https://a.com`.
 export function parseAllowedOriginsSetting(value: string): string[] {
@@ -78,17 +78,17 @@ export function parseAllowedOriginsSetting(value: string): string[] {
 }
 
 /**
- * The worker's policy from its settings. AGENT_MEM_PUBLIC_URL (the viewer's
+ * The worker's policy from its settings. MEMINDEX_PUBLIC_URL (the viewer's
  * published base URL, e.g. a remote sandbox's port-forward) is where the browser
  * loads the viewer from, so its origin is trusted like an allowlisted one.
  */
 export function buildWorkerOriginPolicy(settings: {
-  AGENT_MEM_ALLOWED_ORIGINS?: string;
-  AGENT_MEM_WORKER_HOST?: string;
-  AGENT_MEM_PUBLIC_URL?: string;
+  MEMINDEX_ALLOWED_ORIGINS?: string;
+  MEMINDEX_WORKER_HOST?: string;
+  MEMINDEX_PUBLIC_URL?: string;
 }): WorkerOriginPolicy {
-  const allowedOrigins = parseAllowedOriginsSetting(settings.AGENT_MEM_ALLOWED_ORIGINS ?? '');
-  const publicUrl = (settings.AGENT_MEM_PUBLIC_URL ?? '').trim();
+  const allowedOrigins = parseAllowedOriginsSetting(settings.MEMINDEX_ALLOWED_ORIGINS ?? '');
+  const publicUrl = (settings.MEMINDEX_PUBLIC_URL ?? '').trim();
   if (publicUrl) {
     try {
       allowedOrigins.push(new URL(publicUrl).origin.toLowerCase());
@@ -96,7 +96,7 @@ export function buildWorkerOriginPolicy(settings: {
       // Not a URL: there is no origin to trust.
     }
   }
-  return { allowedOrigins, workerHost: settings.AGENT_MEM_WORKER_HOST ?? '' };
+  return { allowedOrigins, workerHost: settings.MEMINDEX_WORKER_HOST ?? '' };
 }
 
 export function isLocalhostOrigin(origin: string): boolean {
@@ -120,7 +120,7 @@ const LOOPBACK_URL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**
  * Whether a browser Origin is the worker's own page: an allowlisted origin
- * (AGENT_MEM_ALLOWED_ORIGINS, which includes the AGENT_MEM_PUBLIC_URL
+ * (MEMINDEX_ALLOWED_ORIGINS, which includes the MEMINDEX_PUBLIC_URL
  * viewer), the host:port the request was sent to (the viewer at localhost,
  * 127.0.0.1, a LAN address or a trusted machine name), or another loopback
  * name for that same port. Every other page CORS admits, such as any
@@ -167,7 +167,7 @@ export function createForeignPageDeleteGuard(policy: WorkerOriginPolicy): Reques
     logger.warn('SECURITY', 'Refused a DELETE from a page other than the viewer', { origin, method: req.method, path: req.path });
     res.status(403).json({
       error: 'Forbidden',
-      message: 'Deletes are accepted only from the agent-mem viewer itself (or an origin in AGENT_MEM_ALLOWED_ORIGINS), not from other pages.',
+      message: 'Deletes are accepted only from the memindex viewer itself (or an origin in MEMINDEX_ALLOWED_ORIGINS), not from other pages.',
     });
   };
 }
@@ -224,7 +224,7 @@ export function createWorkerHostGuard(policy: WorkerOriginPolicy): RequestHandle
     });
     res.status(403).json({
       error: 'Forbidden',
-      message: `Host "${host}" is not trusted. To reach the worker by this name, add its origin (for example http://${rawHost}) to AGENT_MEM_ALLOWED_ORIGINS and restart the worker.`,
+      message: `Host "${host}" is not trusted. To reach the worker by this name, add its origin (for example http://${rawHost}) to MEMINDEX_ALLOWED_ORIGINS and restart the worker.`,
     });
   };
 }
@@ -287,7 +287,7 @@ export function requireLocalhost(req: Request, res: Response, next: NextFunction
 // Observation TV remote read-only broadcast guard.
 //
 // The worker's HTTP surface has no request authentication; its only defence is
-// the loopback bind. When the operator opens the bind (AGENT_MEM_WORKER_HOST)
+// the loopback bind. When the operator opens the bind (MEMINDEX_WORKER_HOST)
 // so a phone or a spare monitor can watch Observation TV, this guard is the
 // whole security boundary: loopback requests are untouched, and every
 // non-loopback request is default-denied except an exact-match allowlist of

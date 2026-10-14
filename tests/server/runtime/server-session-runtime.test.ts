@@ -13,7 +13,7 @@ import { buildSummaryJobId } from '../../../src/server/runtime/SessionGeneration
 import { processSessionSummaryResponse } from '../../../src/server/generation/processGeneratedResponse.js';
 import { createIsolatedSchema, poolForSchema, quoteIdentifier } from '../../sdk/pg-isolation.js';
 
-const testDatabaseUrl = process.env.AGENT_MEM_TEST_POSTGRES_URL;
+const testDatabaseUrl = process.env.MEMINDEX_TEST_POSTGRES_URL;
 
 describe('SessionGenerationPolicy (pure)', () => {
   it('summary job id is deterministic per server_session_id', () => {
@@ -28,7 +28,7 @@ describe('SessionGenerationPolicy (pure)', () => {
 
 describe('PostgresServerSessionsRepository + Postgres', () => {
   if (!testDatabaseUrl) {
-    it.skip('requires AGENT_MEM_TEST_POSTGRES_URL', () => {});
+    it.skip('requires MEMINDEX_TEST_POSTGRES_URL', () => {});
     return;
   }
 

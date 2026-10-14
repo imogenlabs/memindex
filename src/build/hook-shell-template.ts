@@ -18,7 +18,7 @@
  *   1. ${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}   (host-injected env)
  *   2. (mcp only) $PWD/plugin, $PWD               (repo/dev checkout)
  *   3. cache directories (highest version first, .orphaned_at dirs skipped)
- *   4. $_C/plugins/marketplaces/agent-mem/plugin (marketplace install)
+ *   4. $_C/plugins/marketplaces/memindex/plugin (marketplace install)
  */
 
 export type ShellTemplateHost = 'claude-code' | 'claude-code-setup' | 'codex-cli' | 'mcp';
@@ -38,7 +38,7 @@ export interface ShellTemplateOptions {
    * so mcp callers may omit it.
    */
   trailingCommand?: string[];
-  /** Extra env exports prepended to the trailing command (e.g. AGENT_MEM_CODEX_HOOK=1). */
+  /** Extra env exports prepended to the trailing command (e.g. MEMINDEX_CODEX_HOOK=1). */
   extraEnv?: Record<string, string>;
   /** Optional trailing JSON echoed after the command (e.g. SessionStart continue marker). */
   trailingJson?: object;
@@ -59,6 +59,8 @@ export interface ShellTemplateOptions {
    */
   mcpExtraCacheRoots?: string[];
 }
+
+import { legacyNamesOf } from '../shared/env-compat.js';
 
 // Prepend common tool locations without spawning a login shell on every hook
 // invocation. Setup already used this shape; runtime hooks now match (#3190).
@@ -124,7 +126,7 @@ function candidateBlock(options: ShellTemplateOptions): string {
   }
 
   const extraCacheRoots = isMcp && options.mcpExtraCacheRoots ? options.mcpExtraCacheRoots : [];
-  const allGlobs = [...extraCacheRoots, '$_C/plugins/cache/agent-mem/agent-mem']
+  const allGlobs = [...extraCacheRoots, '$_C/plugins/cache/memindex/memindex']
     .map((root) => `"${root}"/[0-9]*/`)
     .join(' ');
   // Cache dirs ranked by VERSION descending (zero-padded major.minor.patch
@@ -148,7 +150,7 @@ function candidateBlock(options: ShellTemplateOptions): string {
     `printf '%08d%08d%08d%d %s\\n' "\${_M1:-0}" "\${_M2:-0}" "\${_M3:-0}" "$_G" "$_V"; ` +
     `done 2>/dev/null | sort -r | sed 's/^[^ ]* //';`
   );
-  lines.push(`printf '%s\\n' "$_C/plugins/marketplaces/agent-mem/plugin";`);
+  lines.push(`printf '%s\\n' "$_C/plugins/marketplaces/memindex/plugin";`);
 
   // The MCP loop trims a trailing slash inline; the hook loop trims via _R="${_R%/}".
   const trimAssignment = isMcp ? '' : ' _R="${_R%/}";';
@@ -178,7 +180,7 @@ function candidateBlock(options: ShellTemplateOptions): string {
 const CYGPATH_CLAUSE =
   `command -v cygpath >/dev/null 2>&1 && { _W=$(cygpath -w "$_P" 2>/dev/null); [ -n "$_W" ] && _P="$_W"; };`;
 const FAIL_OPEN_EXIT_STATUS_VAR = '_S';
-const FAIL_OPEN_COMMAND_MESSAGE = 'agent-mem: hook command failed';
+const FAIL_OPEN_COMMAND_MESSAGE = 'memindex: hook command failed';
 /** Fail-open hooks degrade to no-memory; fail-loud hooks surface the failure to the host. */
 const FAIL_OPEN_EXIT_CODE = '0';
 const FAIL_LOUD_EXIT_CODE = '1';
@@ -224,9 +226,9 @@ function buildMcpNodeLauncher(options: ShellTemplateOptions): string {
   const candidates = (options.mcpExtraCandidates ?? []).map(shTokenToNode);
   const cacheRoots = [
     ...(options.mcpExtraCacheRoots ?? []),
-    '$_C/plugins/cache/agent-mem/agent-mem',
+    '$_C/plugins/cache/memindex/memindex',
   ].map(shTokenToNode);
-  const marketplace = shTokenToNode('$_C/plugins/marketplaces/agent-mem/plugin');
+  const marketplace = shTokenToNode('$_C/plugins/marketplaces/memindex/plugin');
   const require = JSON.stringify(options.requireFile);
   const notFound = JSON.stringify(`${options.notFoundMessage}\n`);
 
@@ -270,17 +272,17 @@ function jsArray(values: string[]): string {
   return `[${values.map(jsSingleQuoted).join(',')}]`;
 }
 
-/** The upstream claude-mem name an Agent Mem opt-out variable replaced. */
-function legacyName(variable: string): string {
-  return variable.replace(/^AGENT_MEM_/, 'CLAUDE_MEM_');
+/** The variable and the older names it replaced (AGENT_MEM_*, then upstream CLAUDE_MEM_*), in precedence order. */
+function withLegacyNames(variable: string): string[] {
+  return [variable, ...legacyNamesOf(variable)];
 }
 
 /** Match only runtime tool-hook commands, preserving all other lifecycle hooks. */
 function toolHookOptOutVariable(args: string[] | undefined): string | undefined {
   if (!args || args.at(-3) !== 'hook') return undefined;
   const event = args.at(-1);
-  return event === 'observation' ? 'AGENT_MEM_DISABLE_OBSERVATION'
-    : event === 'file-context' ? 'AGENT_MEM_DISABLE_FILE_CONTEXT' : undefined;
+  return event === 'observation' ? 'MEMINDEX_DISABLE_OBSERVATION'
+    : event === 'file-context' ? 'MEMINDEX_DISABLE_FILE_CONTEXT' : undefined;
 }
 
 
@@ -294,13 +296,13 @@ export function buildCodexWindowsCommand(
 ): string {
   const optOutVariable = toolHookOptOutVariable(workerArgs);
   const parts = [
-    ...(optOutVariable ? [`if(${['AGENT_MEM_DISABLE_TOOL_HOOKS', optOutVariable].map((name) => `(process.env.${name}??process.env.${legacyName(name)})==='1'`).join('||')})process.exit(0);`] : []),
+    ...(optOutVariable ? [`if(${['MEMINDEX_DISABLE_TOOL_HOOKS', optOutVariable].map((name) => `(${withLegacyNames(name).map((n) => `process.env.${n}`).join('??')})==='1'`).join('||')})process.exit(0);`] : []),
     "const fs=require('fs'),p=require('path'),o=require('os'),c=require('child_process');",
     "const h=o.homedir();",
     "const C=process.env.CLAUDE_CONFIG_DIR||p.join(h,'.claude');",
     "const roots=[];",
     "for(const v of [process.env.CLAUDE_PLUGIN_ROOT,process.env.PLUGIN_ROOT])if(v)roots.push(v);",
-    "const cache=p.join(C,'plugins','cache','agent-mem','agent-mem');",
+    "const cache=p.join(C,'plugins','cache','memindex','memindex');",
     // S/W mirror compareVersionsDescending in src/shared/worker-utils.ts and
     // the filter skips .orphaned_at-stamped cache dirs, same as
     // cacheWorkerScriptCandidates — every resolver ranking candidates
@@ -308,11 +310,11 @@ export function buildCodexWindowsCommand(
     "const S=n=>{const q=n.split('-')[0].split('.');return[parseInt(q[0],10)||0,parseInt(q[1],10)||0,parseInt(q[2],10)||0]};",
     "const W=(a,b)=>{const x=S(a),y=S(b);return(y[0]-x[0])||(y[1]-x[1])||(y[2]-x[2])||((a.indexOf('-')<0?0:1)-(b.indexOf('-')<0?0:1))||(a<b?1:a>b?-1:0)};",
     "try{roots.push(...fs.readdirSync(cache).filter(n=>{const ch=n.charAt(0);return ch>='0'&&ch<='9'}).map(n=>p.join(cache,n)).filter(r=>{try{return fs.statSync(r).isDirectory()&&!fs.existsSync(p.join(r,'.orphaned_at'))}catch{return false}}).sort((a,b)=>W(p.basename(a),p.basename(b))))}catch{}",
-    "roots.push(p.join(C,'plugins','marketplaces', 'agent-mem','plugin'));",
+    "roots.push(p.join(C,'plugins','marketplaces', 'memindex','plugin'));",
     "let R=null;",
     "for(const k of roots){const r=fs.existsSync(p.join(k,'plugin','scripts'))?p.join(k,'plugin'):k;if(fs.existsSync(p.join(r,'scripts','bun-runner.js'))&&fs.existsSync(p.join(r,'scripts','worker-service.cjs'))){R=r;break}}",
-    "if(!R){process.stderr.write('agent-mem: plugin scripts not found\\n');process.exit(1)}",
-    "const env={...process.env,AGENT_MEM_CODEX_HOOK:'1'};",
+    "if(!R){process.stderr.write('memindex: plugin scripts not found\\n');process.exit(1)}",
+    "const env={...process.env,MEMINDEX_CODEX_HOOK:'1'};",
   ];
 
   parts.push(
@@ -341,7 +343,7 @@ export function buildShellCommand(options: ShellTemplateOptions): string {
   const parts: string[] = [];
   const optOutVariable = toolHookOptOutVariable(options.trailingCommand);
   if (optOutVariable) {
-    const tests = ['AGENT_MEM_DISABLE_TOOL_HOOKS', optOutVariable].map((name) => `[ "\${${name}:-\${${legacyName(name)}:-}}" = 1 ]`);
+    const tests = ['MEMINDEX_DISABLE_TOOL_HOOKS', optOutVariable].map((name) => `[ "${withLegacyNames(name).reduceRight((rest, n) => `\${${n}:-${rest}}`, '')}" = 1 ]`);
     parts.push(`if ${tests.join(' || ')}; then exit 0; fi;`);
   }
 

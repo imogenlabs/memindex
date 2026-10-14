@@ -22,7 +22,7 @@ afterAll(() => {
 });
 
 function makeCacheRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), 'agent-mem-cache-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-cache-'));
   tmpRoots.push(root);
   return root;
 }
@@ -92,7 +92,7 @@ describe('cacheWorkerScriptCandidates', () => {
   });
 
   test('returns an empty list for a missing cache root', () => {
-    expect(cacheWorkerScriptCandidates(join(tmpdir(), 'agent-mem-no-such-cache'))).toEqual([]);
+    expect(cacheWorkerScriptCandidates(join(tmpdir(), 'memindex-no-such-cache'))).toEqual([]);
   });
 });
 
@@ -135,7 +135,7 @@ describe('selectWorkerScript', () => {
 
   test('filters candidates whose script does not exist', () => {
     expect(selectWorkerScript([
-      { scriptPath: join(tmpdir(), 'agent-mem-missing', 'worker-service.cjs'), version: '99.0.0' },
+      { scriptPath: join(tmpdir(), 'memindex-missing', 'worker-service.cjs'), version: '99.0.0' },
     ])).toBeNull();
   });
 });
@@ -144,11 +144,11 @@ describe('inline bootstrap resolvers stay in lockstep', () => {
   const mcpCommand = buildShellCommand({
     host: 'mcp',
     requireFile: 'mcp-server.cjs',
-    notFoundMessage: 'agent-mem: mcp server not found',
+    notFoundMessage: 'memindex: mcp server not found',
     mcpExtraCandidates: ['$PWD/plugin', '$PWD'],
     mcpExtraCacheRoots: [
-      '$HOME/.codex/plugins/cache/agent-mem-local/agent-mem',
-      '$HOME/.codex/plugins/cache/agent-mem/agent-mem',
+      '$HOME/.codex/plugins/cache/memindex-local/memindex',
+      '$HOME/.codex/plugins/cache/memindex/memindex',
     ],
   });
   const codexWindowsCommand = buildCodexWindowsCommand(['hook', 'codex', 'context']);

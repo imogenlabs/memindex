@@ -354,10 +354,10 @@ export class ChromaSync {
     const chromaMcp = ChromaMcpManager.getInstance();
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
     const embeddingFunction =
-      settings.AGENT_MEM_CHROMA_EMBEDDING_FUNCTION || 'default';
+      settings.MEMINDEX_CHROMA_EMBEDDING_FUNCTION || 'default';
     if (!CHROMA_MCP_EMBEDDING_FUNCTIONS.has(embeddingFunction)) {
       throw new Error(
-        `AGENT_MEM_CHROMA_EMBEDDING_FUNCTION="${embeddingFunction}" is not an embedding function chroma-mcp supports ` +
+        `MEMINDEX_CHROMA_EMBEDDING_FUNCTION="${embeddingFunction}" is not an embedding function chroma-mcp supports ` +
         `(${[...CHROMA_MCP_EMBEDDING_FUNCTIONS].join(', ')})`
       );
     }
@@ -462,8 +462,8 @@ export class ChromaSync {
     logger.error('CHROMA_SYNC', 'Chroma collection has a corrupt HNSW segment; dropping it and rebuilding from SQLite', {
       collection: this.collectionName,
       documentCount,
-      chromaMode: settings.AGENT_MEM_CHROMA_MODE || 'local',
-      chromaDataDir: settings.AGENT_MEM_CHROMA_MODE === 'remote' ? undefined : paths.chroma()
+      chromaMode: settings.MEMINDEX_CHROMA_MODE || 'local',
+      chromaDataDir: settings.MEMINDEX_CHROMA_MODE === 'remote' ? undefined : paths.chroma()
     }, cause);
 
     ChromaSyncState.markAllForRebuild();
@@ -1846,9 +1846,9 @@ export class ChromaSync {
   /**
    * Backfill every project that has indexable rows in SQLite (observations,
    * summaries or session-joined prompts) but may be missing from Chroma.
-   * Uses a single shared ChromaSync('agent-mem') instance and Chroma connection.
+   * Uses a single shared ChromaSync('memindex') instance and Chroma connection.
    * Per-project scoping is passed as a parameter to ensureBackfilled(), avoiding
-   * instance state mutation. All documents land in the cm__agent-mem collection
+   * instance state mutation. All documents land in the cm__memindex collection
    * with project scoped via metadata, matching how DatabaseManager and SearchManager operate.
    * Designed to be called fire-and-forget on worker startup.
    *
@@ -1885,7 +1885,7 @@ export class ChromaSync {
   }
 
   private static async sweepAllProjects(store: SessionStore, generation: number): Promise<boolean> {
-    const sync = new ChromaSync('agent-mem');
+    const sync = new ChromaSync('memindex');
     const completed: string[] = [];
     const incomplete: string[] = [];
 

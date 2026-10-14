@@ -130,18 +130,18 @@ function installFetchMock(): void {
 
 describe('worker readiness via GET /api/ready', () => {
   const originalFetch = global.fetch;
-  const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
-  const originalScriptPath = process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
+  const originalDataDir = process.env.MEMINDEX_DATA_DIR;
+  const originalScriptPath = process.env.MEMINDEX_WORKER_SCRIPT_PATH;
   let tempDataDir: string;
   let killSpy: ReturnType<typeof spyOn>;
   let killCalls: Array<{ pid: number; signal: string | number | undefined }>;
 
   beforeEach(() => {
-    tempDataDir = mkdtempSync(join(tmpdir(), 'agent-mem-ready-stream-'));
-    process.env.AGENT_MEM_DATA_DIR = tempDataDir;
+    tempDataDir = mkdtempSync(join(tmpdir(), 'memindex-ready-stream-'));
+    process.env.MEMINDEX_DATA_DIR = tempDataDir;
     const scriptPath = join(tempDataDir, 'worker-service.cjs');
     writeFileSync(scriptPath, '// worker bundle\n');
-    process.env.AGENT_MEM_WORKER_SCRIPT_PATH = scriptPath;
+    process.env.MEMINDEX_WORKER_SCRIPT_PATH = scriptPath;
     fetchLog.length = 0;
     spawnCalls.length = 0;
     wedgedWorkerAlive = true;
@@ -160,10 +160,10 @@ describe('worker readiness via GET /api/ready', () => {
   afterEach(() => {
     killSpy.mockRestore();
     global.fetch = originalFetch;
-    if (originalDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
-    else process.env.AGENT_MEM_DATA_DIR = originalDataDir;
-    if (originalScriptPath === undefined) delete process.env.AGENT_MEM_WORKER_SCRIPT_PATH;
-    else process.env.AGENT_MEM_WORKER_SCRIPT_PATH = originalScriptPath;
+    if (originalDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+    else process.env.MEMINDEX_DATA_DIR = originalDataDir;
+    if (originalScriptPath === undefined) delete process.env.MEMINDEX_WORKER_SCRIPT_PATH;
+    else process.env.MEMINDEX_WORKER_SCRIPT_PATH = originalScriptPath;
     rmSync(tempDataDir, { recursive: true, force: true });
   });
 
@@ -298,7 +298,7 @@ describe('worker readiness via GET /api/ready', () => {
       expect(spawnCalls).toHaveLength(1);
       expect(stormErrors()).toHaveLength(1);
       expect(JSON.stringify(stormErrors()[0])).toContain('SQLITE_CORRUPT');
-      expect(JSON.stringify(stormErrors()[0])).toContain('npx agent-mem doctor');
+      expect(JSON.stringify(stormErrors()[0])).toContain('npx memindex doctor');
 
       // Hook 3: still refused, but the error is not repeated.
       expect(await workerUtils.ensureWorkerRunning()).toBe(false);
@@ -325,7 +325,7 @@ describe('worker readiness via GET /api/ready', () => {
 
       expect(await workerUtils.ensureWorkerRunning()).toBe(false);
       // Reinstall: a new bundle on disk changes the build key.
-      writeFileSync(process.env.AGENT_MEM_WORKER_SCRIPT_PATH!, '// rebuilt worker bundle, different size\n');
+      writeFileSync(process.env.MEMINDEX_WORKER_SCRIPT_PATH!, '// rebuilt worker bundle, different size\n');
       expect(await workerUtils.ensureWorkerRunning()).toBe(false);
       expect(killCalls).toHaveLength(2);
       expect(stormErrors()).toHaveLength(0);

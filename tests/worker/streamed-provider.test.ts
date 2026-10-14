@@ -83,15 +83,15 @@ const sentBody = (mock: ReturnType<typeof createStreamFetchMock>, index = 0) =>
   JSON.parse(String(mock.calls[index].init?.body)) as Record<string, unknown>;
 
 let timers: LiveTimerTracker | null = null;
-const priorLlmTimeout = process.env.AGENT_MEM_LLM_TIMEOUT_MS;
+const priorLlmTimeout = process.env.MEMINDEX_LLM_TIMEOUT_MS;
 
 afterEach(() => {
   resetStreamingEndpointMemoryForTests();
   timers?.restore();
   timers = null;
   (globalThis.fetch as unknown as { mockRestore?: () => void }).mockRestore?.();
-  if (priorLlmTimeout === undefined) delete process.env.AGENT_MEM_LLM_TIMEOUT_MS;
-  else process.env.AGENT_MEM_LLM_TIMEOUT_MS = priorLlmTimeout;
+  if (priorLlmTimeout === undefined) delete process.env.MEMINDEX_LLM_TIMEOUT_MS;
+  else process.env.MEMINDEX_LLM_TIMEOUT_MS = priorLlmTimeout;
 });
 
 describe('OpenRouter secret stream', () => {
@@ -106,7 +106,7 @@ describe('OpenRouter secret stream', () => {
   it('a slow-but-alive stream (pings far past the idle window and the old deadline) succeeds', async () => {
     // The old per-attempt deadline (here its 500ms minimum) is not a
     // wall-clock limit on a stream any more; only silence ends it.
-    process.env.AGENT_MEM_LLM_TIMEOUT_MS = '500';
+    process.env.MEMINDEX_LLM_TIMEOUT_MS = '500';
     timers = trackLiveTimers();
     const mock = installFetch(streamScript([
       { pings: 35, intervalMs: 20, text: ': OPENROUTER PROCESSING\n\n' },

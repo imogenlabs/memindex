@@ -35,7 +35,7 @@ describe('writeTrimmedMarketplacePackageJson', () => {
 
   it('strips devDependencies and trustedDependencies but keeps runtime deps', () => {
     writeRootPackageJson({
-      name: 'agent-mem',
+      name: 'memindex',
       dependencies: { 'better-auth': '^1.6.16', '@better-auth/api-key': '^1.6.16' },
       devDependencies: {
         '@derekstride/tree-sitter-sql': '^0.3.11',
@@ -95,31 +95,31 @@ describe('writeTrimmedMarketplaceManifest', () => {
     return JSON.parse(readFileSync(manifestPath(), 'utf-8')).plugins.map((plugin: { name: string }) => plugin.name);
   }
 
-  it('lists only agent-mem when the real manifest is installed without cowork/', () => {
+  it('lists only memindex when the real manifest is installed without cowork/', () => {
     writeFileSync(manifestPath(), readFileSync(path.join(projectRoot, '.claude-plugin', 'marketplace.json'), 'utf-8'));
 
     writeTrimmedMarketplaceManifest(marketplaceDir);
 
-    expect(pluginNames()).toEqual(['agent-mem']);
+    expect(pluginNames()).toEqual(['memindex']);
     const manifest = JSON.parse(readFileSync(manifestPath(), 'utf-8'));
-    expect(manifest.name).toBe('agent-mem');
+    expect(manifest.name).toBe('memindex');
     expect(manifest.plugins[0].source).toBe('./plugin');
   });
 
   it('keeps an entry once its source directory ships, and keeps non-path sources', () => {
     mkdirSync(path.join(marketplaceDir, 'cowork'), { recursive: true });
     writeFileSync(manifestPath(), JSON.stringify({
-      name: 'agent-mem',
+      name: 'memindex',
       plugins: [
-        { name: 'agent-mem', source: './plugin' },
-        { name: 'agent-mem-cowork', source: './cowork' },
+        { name: 'memindex', source: './plugin' },
+        { name: 'memindex-cowork', source: './cowork' },
         { name: 'remote', source: { source: 'github', repo: 'someone/else' } },
       ],
     }));
 
     writeTrimmedMarketplaceManifest(marketplaceDir);
 
-    expect(pluginNames()).toEqual(['agent-mem', 'agent-mem-cowork', 'remote']);
+    expect(pluginNames()).toEqual(['memindex', 'memindex-cowork', 'remote']);
   });
 
   it('does nothing when the manifest is absent', () => {

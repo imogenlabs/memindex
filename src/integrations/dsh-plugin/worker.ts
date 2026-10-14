@@ -1,8 +1,8 @@
 /**
- * Local HTTP client for the agent-mem worker. Self-contained: reimplements the
+ * Local HTTP client for the memindex worker. Self-contained: reimplements the
  * small deadline/timeout helpers locally so this package has no
  * `@deepseek-ai/dsh-timeout` dependency.
- * @module dsh-agent-mem/worker
+ * @module dsh-memindex/worker
  */
 
 import { MemError } from './types.js'
@@ -64,7 +64,7 @@ function timeoutOf(x: AbortSignal, code: string): TimeoutReason | undefined {
 }
 
 /**
- * The local agent-mem worker HTTP client. The worker is a separate process;
+ * The local memindex worker HTTP client. The worker is a separate process;
  * network availability fails loudly at execution time.
  */
 export class WorkerClient {
@@ -121,7 +121,7 @@ export class WorkerClient {
     const query = new URLSearchParams()
     if (projects) query.set('projects', projects)
     // The checkout travels with a project override too, so the worker can
-    // still apply AGENT_MEM_EXCLUDED_PROJECTS to it.
+    // still apply MEMINDEX_EXCLUDED_PROJECTS to it.
     if (cwd) query.set('cwd', cwd)
     if (request.platformSource !== undefined) query.set('platformSource', request.platformSource)
     if (request.full !== undefined) query.set('full', String(request.full))
