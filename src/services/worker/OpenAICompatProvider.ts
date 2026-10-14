@@ -41,7 +41,7 @@ import { namesPeriodRateLimit } from '../../shared/period-rate-limit.js';
 import { withRetry, parseRetryAfterMs } from './retry.js';
 import { resolveObserverMaxOutputTokens } from './context-window.js';
 import {
-  DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS,
+  resolveStreamIdleTimeoutMs,
   STREAMED_REQUEST_FIELDS,
   resolveStreamLiveness,
   sendChatCompletion,
@@ -511,7 +511,9 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
    * Silence after which a streamed request is given up. An instance field so a
    * test can shorten it; there is no setting for it.
    */
-  protected streamIdleTimeoutMs: number = DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS;
+  protected streamIdleTimeoutMs: number = resolveStreamIdleTimeoutMs(
+    SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS,
+  );
 
   /**
    * POST the request and read its (streamed) reply. A model that only takes

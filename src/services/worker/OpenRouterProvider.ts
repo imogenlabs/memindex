@@ -16,7 +16,7 @@ import { ClassifiedProviderError, rateLimitUntilNextKey } from './provider-error
 import type { PaidSendBudget } from './paid-send-budget.js';
 import { withRetry, parseRetryAfterMs } from './retry.js';
 import {
-  DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS,
+  resolveStreamIdleTimeoutMs,
   STREAMED_REQUEST_FIELDS,
   resolveStreamLiveness,
   sendChatCompletion,
@@ -699,7 +699,9 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
    * Silence after which a streamed request is given up. An instance field so a
    * test can shorten it; there is no setting for it.
    */
-  protected streamIdleTimeoutMs: number = DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS;
+  protected streamIdleTimeoutMs: number = resolveStreamIdleTimeoutMs(
+    SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS,
+  );
 
   /** POST the chat-completions request and read its (streamed) reply. */
   private requestChatCompletion(

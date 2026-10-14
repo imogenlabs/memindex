@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'bun:test';
+import { afterAll, describe, expect, it, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { resolveDataDir } from '../../../src/shared/paths.js';
@@ -52,5 +52,18 @@ describe('isTreeSitterCliAvailable', () => {
     writeFileSync(join(pathBinDir, binaryName), '');
 
     expect(isTreeSitterCliAvailable(binaryName, [join(scratchRoot, 'no-such-dir'), pathBinDir].join(delimiter))).toBe(true);
+  });
+
+  // Upstream issue 4758 (our bug AMEM-39): a binary that is present but cannot run
+  // (glibc older than the one it was built for) still counts as available, so the
+  // File Read Gate sends Claude to smart_* tools that can only fail. Stays
+  // `test.failing` until the check asks the binary to run.
+  test.failing('is false for an existing file that is not a runnable binary', () => {
+    const packageDir = join(scratchRoot, 'node_modules', 'broken-tree-sitter-cli');
+    mkdirSync(packageDir, { recursive: true });
+    const brokenBinary = join(packageDir, binaryName);
+    writeFileSync(brokenBinary, 'this is not an executable');
+
+    expect(isTreeSitterCliAvailable(brokenBinary, '')).toBe(false);
   });
 });
