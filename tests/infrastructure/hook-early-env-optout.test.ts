@@ -11,7 +11,7 @@ const flags = [
   'MEMINDEX_DISABLE_FILE_CONTEXT',
 ];
 
-function probe(event: string, flag: string, windows = false, value?: string) {
+function probe(event: string, flag: string, windows = false, value?: string, extra: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'hook-early-optout-'));
   const marker = join(dir, 'started');
   try {
@@ -36,6 +36,7 @@ function probe(event: string, flag: string, windows = false, value?: string) {
     };
     for (const name of flags) delete env[name];
     if (value !== undefined) env[flag] = value;
+    Object.assign(env, extra);
     const result = spawnSync('/bin/sh', ['-c', command], { env, encoding: 'utf8', timeout: 10000 });
     expect(result.error).toBeUndefined();
     return { status: result.status, stderr: result.stderr, started: existsSync(marker) };
@@ -68,3 +69,25 @@ test('does not skip an unrelated tool hook', () => {
 test('does not skip SessionStart context', () => {
   expect(probe('context', 'MEMINDEX_DISABLE_TOOL_HOOKS', false, '1').started).toBe(true);
 });
+
+// The older names keep working: MEMINDEX_X wins, then AGENT_MEM_X, then CLAUDE_MEM_X.
+for (const windows of [false, true]) {
+  for (const older of [
+    'AGENT_MEM_DISABLE_OBSERVATION',
+    'CLAUDE_MEM_DISABLE_OBSERVATION',
+    'AGENT_MEM_DISABLE_TOOL_HOOKS',
+    'CLAUDE_MEM_DISABLE_TOOL_HOOKS',
+  ]) {
+    test(`older name ${older}=1 still skips the hook windows=${windows}`, () => {
+      expect(probe('observation', older, windows, '1').started).toBe(false);
+    });
+  }
+  test(`MEMINDEX_ beats AGENT_MEM_ windows=${windows}`, () => {
+    const result = probe('observation', 'MEMINDEX_DISABLE_OBSERVATION', windows, '0', { AGENT_MEM_DISABLE_OBSERVATION: '1' });
+    expect(result.started).toBe(true);
+  });
+  test(`AGENT_MEM_ beats CLAUDE_MEM_ windows=${windows}`, () => {
+    const result = probe('observation', 'AGENT_MEM_DISABLE_OBSERVATION', windows, '0', { CLAUDE_MEM_DISABLE_OBSERVATION: '1' });
+    expect(result.started).toBe(true);
+  });
+}
