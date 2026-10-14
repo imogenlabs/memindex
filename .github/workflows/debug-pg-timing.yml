@@ -1,0 +1,54 @@
+name: debug-pg-timing
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres, POSTGRES_DB: memindex_test }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d memindex_test"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      MEMINDEX_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/memindex_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Install Bun
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: npm ci --no-audit --no-fund
+      - name: Commit latency probe
+        run: |
+          echo "runner=$RUNNER_NAME"; df -T /var/lib/docker 2>/dev/null | tail -1
+          cat > "$RUNNER_TEMP/probe.cjs" <<'JS'
+          const pg = require(process.cwd() + '/node_modules/pg');
+          (async () => {
+            for (const mode of ['on', 'off']) {
+              const c = new pg.Client({ connectionString: process.env.MEMINDEX_TEST_POSTGRES_URL, options: `-c synchronous_commit=${mode}` });
+              await c.connect();
+              const ts = [];
+              for (let i = 0; i < 300; i++) {
+                const t = process.hrtime.bigint();
+                await c.query(`CREATE TABLE probe_${mode}_${i} (id int primary key, v text)`);
+                ts.push(Number(process.hrtime.bigint() - t) / 1e6);
+              }
+              ts.sort((a, b) => a - b);
+              const q = p => ts[Math.floor(p * (ts.length - 1))].toFixed(1);
+              console.log(`PROBE synchronous_commit=${mode} 300 autocommit CREATE TABLE ms: p50=${q(.5)} p90=${q(.9)} p99=${q(.99)} max=${q(1)}`);
+              await c.end();
+            }
+          })();
+          JS
+          node "$RUNNER_TEMP/probe.cjs"
+      - name: Failing files x25, default server
+        run: |
+          f=0; for i in $(seq 1 25); do bun test tests/server/runtime/memories-generation-key.test.ts tests/server/generation/summary-starved-input.test.ts >"$RUNNER_TEMP/o.txt" 2>&1 || { f=$((f+1)); echo "FAIL $i"; grep -E "\(fail\)" "$RUNNER_TEMP/o.txt" | head -3; }; done
+          echo "PGFILES on $RUNNER_NAME: $f failures of 25"
+          grep -hE "^\(pass\).*\[[0-9]{4,}" "$RUNNER_TEMP/o.txt" | head -5
