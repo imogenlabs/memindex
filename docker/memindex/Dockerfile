@@ -42,8 +42,12 @@ COPY plugin/ /opt/memindex/
 RUN chown -R node:node /opt/memindex
 
 USER node
+# AMEM-18: install from the lockfile shipped in plugin/ (bun.lock), so the image
+# gets exactly the dependency versions the plugin was built and tested with.
+# The cache goes under /tmp because the node user cannot write to /usr/local/bun.
 RUN cd /opt/memindex \
- && npm install --omit=dev --legacy-peer-deps
+ && BUN_INSTALL_CACHE_DIR=/tmp/bun-cache bun install --frozen-lockfile --production \
+ && rm -rf /tmp/bun-cache
 
 USER root
 RUN mkdir -p /home/node/.claude /home/node/.memindex /data/memindex \

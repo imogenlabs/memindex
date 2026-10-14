@@ -22,12 +22,12 @@ jobs:
         with:
           bun-version: latest
 
-      # The repo intentionally gitignores package-lock.json (.gitignore), so
-      # `cache: 'npm'` and `npm ci` (both require a committed lockfile) cannot
-      # be used here — matches windows.yml / npm-publish.yml, which install the
-      # same way.
+      # AMEM-18: package-lock.json is committed, so every job installs exactly
+      # the versions it records (`npm ci` fails if the lockfile and package.json
+      # disagree). A bare `npm install` re-resolved ranges on every run, which
+      # renamed minified identifiers in the committed bundles.
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       # Plugin installations execute the committed bundles directly. Check
       # them before rebuilding, which would hide a stale published worker or
@@ -43,6 +43,19 @@ jobs:
       # server budget. A bundle that grows past threshold fails here → fails CI.
       - name: Build (includes bundle-size guardrails)
         run: npm run build
+
+      # AMEM-18: plugins run the bundles committed under plugin/, so they must be
+      # exactly what this commit builds. A source change committed without
+      # rebuilding, or a dependency drifting, shows up here as a diff.
+      - name: Committed plugin files match a fresh build
+        run: |
+          if [ -n "$(git status --porcelain -- plugin)" ]; then
+            echo "plugin/ differs from a fresh build of this commit. Run 'npm run build' and commit the result:" >&2
+            git status --short -- plugin >&2
+            git diff --stat -- plugin >&2
+            exit 1
+          fi
+          echo "plugin/ matches a fresh build"
 
       # The in-process server-runtime smoke test (tests/server/server-runtime-smoke.test.ts,
       # #2550) runs here with no Docker: it boots the server HTTP surface in
@@ -81,10 +94,9 @@ jobs:
         with:
           bun-version: latest
 
-      # package-lock.json is gitignored in this repo, so `npm ci` has nothing to
-      # install from; same install step as the Linux job.
+      # Same locked install as the Linux job (AMEM-18).
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       # The npm tarball test needs the generated dist/ entries.
       - name: Build
@@ -134,7 +146,7 @@ jobs:
           bun-version: latest
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Run every test that needs Postgres
         run: |
@@ -173,7 +185,7 @@ jobs:
           cache-python: true
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       # resolveWorkerScript() falls back to <cwd>/plugin/scripts, so the
       # recycle gate's version-mismatch probe needs a built worker present.
@@ -305,7 +317,7 @@ jobs:
           bun-version: latest
 
       - name: Install repository dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Install sync-api dependencies
         working-directory: services/sync-api
@@ -334,9 +346,9 @@ jobs:
         with:
           bun-version: latest
 
-      # See note in the build job: no committed root lockfile, so npm install.
+      # Locked install; see the note in the build job (AMEM-18).
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       # Run the frozen-lockfile drift check against the COMMITTED tree BEFORE
       # `npm run build` regenerates plugin/package.json + plugin/bun.lock (via
@@ -377,9 +389,9 @@ jobs:
         with:
           bun-version: latest
 
-      # See note in the build job: no committed lockfile, so npm install.
+      # Locked install; see the note in the build job (AMEM-18).
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Verify Docker is available
         run: docker compose version
