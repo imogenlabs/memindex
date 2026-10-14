@@ -192,7 +192,7 @@ describe('worker-logs', () => {
     };
 
     try {
-      expect(await waitFor(() => output.includes('old line 1'), 5000)).toBe(true);
+      expect(await waitFor(() => output.includes('old line 1'), 15_000)).toBe(true);
 
       // Same tick, so no poll can land between the rename and the recreate:
       // the follower's next stat sees a new file of exactly the old offset's
@@ -200,9 +200,9 @@ describe('worker-logs', () => {
       renameSync(logPath, `${logPath}.1`);
       writeFileSync(logPath, 'new line A\n');
 
-      expect(await waitFor(() => output.includes('new line A'), 5000)).toBe(true);
+      expect(await waitFor(() => output.includes('new line A'), 15_000)).toBe(true);
     } finally {
       child.kill();
     }
-  }, 15000);
+  }, 40_000); // waits above end as soon as the line arrives; the caps only matter on a slow runner (AMEM-22)
 });

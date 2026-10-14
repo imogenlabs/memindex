@@ -22,7 +22,9 @@ export const SERVER_POSTGRES_TABLES = [
   'observation_sources',
   'observation_generation_job_events',
   'usage_events',
-  'rate_limit_counters'
+  'rate_limit_counters',
+  'hosting_accounts',
+  'hosting_deliveries'
 ] as const;
 
 export async function bootstrapServerPostgresSchema(client: PostgresQueryable): Promise<void> {
@@ -340,4 +342,61 @@ CREATE TABLE IF NOT EXISTS rate_limit_counters (
   PRIMARY KEY (subject_id, window_start)
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limit_counters_window ON rate_limit_counters(window_start);
+
+-- Managed hosting (AMEM-14). One row per purchase. team_id is SET NULL, not
+-- CASCADE: when a team's data is deleted this row stays as the record that it
+-- happened (status 'deleted', buyer email blanked).
+CREATE TABLE IF NOT EXISTS hosting_accounts (
+  id TEXT PRIMARY KEY,
+  team_id TEXT REFERENCES teams(id) ON DELETE SET NULL,
+  order_id TEXT NOT NULL UNIQUE,
+  subscription_id TEXT,
+  email TEXT,
+  variant_id TEXT,
+  test_mode BOOLEAN NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('active', 'cancelling', 'ended', 'deleted')),
+  ends_at TIMESTAMPTZ,
+  ended_at TIMESTAMPTZ,
+  delete_after TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ,
+  email_outcome TEXT,
+  -- LemonSqueezy's own updated_at of the newest event applied, so a late older event cannot undo a newer one.
+  last_event_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_hosting_accounts_subscription ON hosting_accounts(subscription_id);
+CREATE INDEX IF NOT EXISTS idx_hosting_accounts_team ON hosting_accounts(team_id);
+CREATE INDEX IF NOT EXISTS idx_hosting_accounts_delete_after ON hosting_accounts(delete_after) WHERE status = 'ended';
+
+-- Webhook deliveries already acted on. The primary key is what makes a
+-- redelivered webhook do nothing the second time.
+CREATE TABLE IF NOT EXISTS hosting_deliveries (
+  delivery_id TEXT PRIMARY KEY,
+  event_name TEXT NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- A key inserted for a hosting team whose service has ended arrives already
+-- revoked. This closes the race between ending an account and a key being
+-- created at the same moment: FOR SHARE waits for an ending in progress, and an
+-- ending in progress waits for this insert, so no key can slip between the two.
+CREATE OR REPLACE FUNCTION hosting_revoke_key_of_ended_account() RETURNS trigger AS $$
+DECLARE
+  account_status TEXT;
+BEGIN
+  IF NEW.team_id IS NULL OR NEW.revoked_at IS NOT NULL THEN
+    RETURN NEW;
+  END IF;
+  SELECT status INTO account_status FROM hosting_accounts WHERE team_id = NEW.team_id FOR SHARE;
+  IF account_status IN ('ended', 'deleted') THEN
+    NEW.revoked_at := now();
+  END IF;
+  RETURN NEW;
+END
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS trg_hosting_revoke_key_of_ended_account ON api_keys;
+CREATE TRIGGER trg_hosting_revoke_key_of_ended_account
+  BEFORE INSERT ON api_keys
+  FOR EACH ROW EXECUTE FUNCTION hosting_revoke_key_of_ended_account();
 `;

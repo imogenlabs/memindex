@@ -42,6 +42,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# A run that was cancelled (the CI runner kills it) never reaches the trap, so its
+# containers keep port 38877 and the next run on that machine cannot start. Remove
+# what earlier e2e projects on this host left behind; only our own prefix is touched.
+remove_stale_e2e_projects() {
+  local project ids
+  for project in $(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u); do
+    [[ "$project" == memindex-server-e2e-* && "$project" != "$PROJECT_NAME" ]] || continue
+    echo "[e2e] removing leftovers of an earlier run: $project"
+    ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
+    [[ -n "$ids" ]] && docker rm -f $ids >/dev/null 2>&1 || true
+    ids=$(docker network ls -q --filter "label=com.docker.compose.project=$project")
+    [[ -n "$ids" ]] && docker network rm $ids >/dev/null 2>&1 || true
+    ids=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
+    [[ -n "$ids" ]] && docker volume rm $ids >/dev/null 2>&1 || true
+  done
+}
+remove_stale_e2e_projects
+
 wait_for_container_readiness() {
   local deadline=$((SECONDS + 180))
   until "${COMPOSE[@]}" exec -T memindex-server curl -fsS "$SERVER_HEALTH_URL" >/dev/null 2>&1; do

@@ -6,7 +6,16 @@ import type { ActiveSession } from '../../src/services/worker-types.js';
 import type { DatabaseManager } from '../../src/services/worker/DatabaseManager.js';
 import type { StorageResult, WorkerRef } from '../../src/services/worker/agents/types.js';
 
+// Snapshot the real worker-service exports and restore them in afterAll. Left as a
+// one-function stub, later files that import WorkerService, buildStatusOutput or
+// parseWorkerServiceCommand fail with "Export named ... not found" whenever the
+// runner's file order puts them after this one (AMEM-22).
+import * as realWorkerServiceModule from '../../src/services/worker-service.js';
+
+const realWorkerServiceSnapshot = { ...realWorkerServiceModule };
+
 mock.module('../../src/services/worker-service.js', () => ({
+  ...realWorkerServiceSnapshot,
   updateCursorContextForProject: () => Promise.resolve(),
 }));
 
@@ -33,6 +42,7 @@ import * as realModeManagerModule from '../../src/services/domain/ModeManager.js
 const realModeManagerSnapshot = { ...realModeManagerModule };
 
 afterAll(() => {
+  mock.module('../../src/services/worker-service.js', () => realWorkerServiceSnapshot);
   mock.module('../../src/services/domain/ModeManager.js', () => realModeManagerSnapshot);
   mock.module('../../src/shared/worker-utils.js', () => realWorkerUtilsSnapshot);
 });
