@@ -41,13 +41,15 @@ mock.module('../../src/shared/worker-utils.js', () => ({
   workerHttpRequest: async () => new Response(''),
 }));
 
-mock.module('../../src/utils/project-name.js', () => ({
-  getProjectContext: () => ({
+const fakeProjectContext = () => ({
     primary: 'repo-project',
     parent: null,
     isWorktree: false,
     allProjects: ['repo-project'],
-  }),
+  });
+mock.module('../../src/utils/project-name.js', () => ({
+  getProjectContext: fakeProjectContext,
+  getProjectContextAsync: async (cwd?: string) => fakeProjectContext(cwd),
 }));
 
 // A schema that maps the user turn to the `user_message` action — the shape

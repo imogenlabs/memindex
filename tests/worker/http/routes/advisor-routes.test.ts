@@ -37,12 +37,16 @@ describe('POST /api/advisor-calls', () => {
     store.close();
   });
 
-  function ingest(body: Record<string, unknown>): Record<string, unknown> {
+  async function ingest(body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const routes = new AdvisorRoutes({ getSessionStore: () => store } as any);
     const handler = capturePostChain(routes, '/api/advisor-calls');
     const json = mock((payload: unknown) => payload);
     const status = mock(() => ({ json }));
     handler({ path: '/api/advisor-calls', query: {}, body } as any, { json, status } as any);
+    // The handler resolves the project without blocking, so it answers a tick later.
+    for (let waited = 0; json.mock.calls.length === 0 && waited < 2000; waited += 5) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
     return json.mock.calls.at(-1)?.[0] as Record<string, unknown>;
   }
 
@@ -65,8 +69,8 @@ describe('POST /api/advisor-calls', () => {
     transcriptPath: '/work/.claude/transcript.jsonl',
   };
 
-  it('stores the call with its byte offset and the private parts of advice and prompt removed', () => {
-    const result = ingest({
+  it('stores the call with its byte offset and the private parts of advice and prompt removed', async () => {
+    const result = await ingest({
       ...session,
       calls: [call({
         advice: 'Rotate the key <private>sk-live-123</private>before retrying.',
@@ -83,16 +87,16 @@ describe('POST /api/advisor-calls', () => {
     expect(row.project).toBe('advisor-route-project');
   });
 
-  it('drops advice that was entirely private instead of storing an empty row', () => {
-    const result = ingest({ ...session, calls: [call({ advice: '<private>all of it</private>' })] });
+  it('drops advice that was entirely private instead of storing an empty row', async () => {
+    const result = await ingest({ ...session, calls: [call({ advice: '<private>all of it</private>' })] });
 
     expect(result).toMatchObject({ stored: 0, privateOnly: 1 });
     expect(store.getAdvisorCalls(0, 10).items).toHaveLength(0);
   });
 
-  it('treats a replayed tool_use_id as a duplicate', () => {
-    ingest({ ...session, calls: [call()] });
-    const replay = ingest({ ...session, calls: [call({ advice: 'replayed' })] });
+  it('treats a replayed tool_use_id as a duplicate', async () => {
+    await ingest({ ...session, calls: [call()] });
+    const replay = await ingest({ ...session, calls: [call({ advice: 'replayed' })] });
 
     expect(replay).toMatchObject({ stored: 0, duplicates: 1 });
     expect(store.getAdvisorCalls(0, 10).items.map(row => row.advice))

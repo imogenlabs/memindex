@@ -1,11 +1,11 @@
 import path from 'path';
 import { existsSync, realpathSync, statSync } from 'fs';
 import { homedir, tmpdir } from 'os';
-import { execFileSync } from 'child_process';
 import { expandHome } from '../shared/expand-home.js';
 import { CLAUDE_CONFIG_DIR, USER_SETTINGS_PATH } from '../shared/paths.js';
 import { SettingsDefaultsManager, type SettingsDefaults } from '../shared/SettingsDefaultsManager.js';
 import { logger } from './logger.js';
+import { gitRun, gitRunSync, isGitTimeout, type GitCommandResult } from './git-run.js';
 import { detectWorktree, type WorktreeInfo } from './worktree.js';
 import { matchProjectEnvironment, parseProjectEnvironments, type ProjectEnvironment } from './project-environments.js';
 
@@ -39,20 +39,43 @@ export function resolveHookProjectPath(cwd: string | null | undefined): string |
  * invoked from a worktree or a nested subdirectory.
  */
 function findGitRepoRoot(dir: string): string | null {
-  try {
-    const root = execFileSync('git', ['rev-parse', '--show-toplevel'], {
-      cwd: dir,
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      windowsHide: true,
-    }).trim();
-    return root || null;
-  } catch (error: unknown) {
-    const err = error instanceof Error ? error : new Error(String(error));
-    // Not a git repo, git not installed, or dir does not exist — fall back further.
-    logger.debug('PROJECT_NAME', 'git rev-parse failed, falling back to non-git root', { dir }, err);
-    return null;
-  }
+  return repoRootFromGit(dir, gitRunSync(dir, ['rev-parse', '--show-toplevel']));
+}
+
+/**
+ * The worker asks for the same directory on every tool call and transcript
+ * line, and a git process per ask is slow without blocking, so answers are
+ * kept briefly and concurrent asks share one git process. A folder that turns
+ * into a repository is noticed within the lifetime of an entry. A git that
+ * never answers is never kept: the next ask tries again.
+ */
+const GIT_ROOT_CACHE_TTL_MS = 30_000;
+const GIT_ROOT_CACHE_MAX_ENTRIES = 500;
+const gitRootCache = new Map<string, { at: number; answer: Promise<{ root: string | null; kept: boolean }> }>();
+
+/** Same lookup without blocking: the worker uses this one. */
+async function findGitRepoRootAsync(dir: string): Promise<string | null> {
+  const now = Date.now();
+  const cached = gitRootCache.get(dir);
+  if (cached && now - cached.at < GIT_ROOT_CACHE_TTL_MS) return (await cached.answer).root;
+
+  if (gitRootCache.size >= GIT_ROOT_CACHE_MAX_ENTRIES) gitRootCache.clear();
+  const answer = gitRun(dir, ['rev-parse', '--show-toplevel']).then(result => ({
+    root: repoRootFromGit(dir, result),
+    kept: !isGitTimeout(result),
+  }));
+  const entry = { at: now, answer };
+  gitRootCache.set(dir, entry);
+  const { root, kept } = await answer;
+  if (!kept && gitRootCache.get(dir) === entry) gitRootCache.delete(dir);
+  return root;
+}
+
+function repoRootFromGit(dir: string, result: GitCommandResult): string | null {
+  if (result.status === 0 && result.stdout) return result.stdout;
+  // Not a git repo, git not installed, timed out, or dir does not exist — fall back further.
+  logger.debug('PROJECT_NAME', 'git rev-parse failed, falling back to non-git root', { dir }, result.error);
+  return null;
 }
 
 /**
@@ -235,20 +258,10 @@ export function parseOriginUrlToSlug(url: string): string | null {
   return null;
 }
 
-function deriveSlugFromRemote(repoRoot: string): string | null {
-  try {
-    const url = execFileSync('git', ['remote', 'get-url', 'origin'], {
-      cwd: repoRoot,
-      encoding: 'utf-8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      windowsHide: true,
-    }).trim();
-    return parseOriginUrlToSlug(url);
-  } catch (error: unknown) {
-    const err = error instanceof Error ? error : new Error(String(error));
-    logger.debug('PROJECT_NAME', 'No usable origin remote, keeping the path-based name', { repoRoot }, err);
-    return null;
-  }
+function slugFromRemoteResult(repoRoot: string, result: GitCommandResult): string | null {
+  if (result.status === 0 && result.stdout) return parseOriginUrlToSlug(result.stdout);
+  logger.debug('PROJECT_NAME', 'No usable origin remote, keeping the path-based name', { repoRoot }, result.error);
+  return null;
 }
 
 /**
@@ -261,7 +274,18 @@ const remoteSlugByRepoRoot = new Map<string, string | null>();
 function gitRemoteProjectSlug(repoRoot: string): string | null {
   if (!useGitRemoteProjectNames()) return null;
   if (!remoteSlugByRepoRoot.has(repoRoot)) {
-    remoteSlugByRepoRoot.set(repoRoot, deriveSlugFromRemote(repoRoot));
+    remoteSlugByRepoRoot.set(repoRoot, slugFromRemoteResult(repoRoot, gitRunSync(repoRoot, ['remote', 'get-url', 'origin'])));
+  }
+  return remoteSlugByRepoRoot.get(repoRoot) ?? null;
+}
+
+async function gitRemoteProjectSlugAsync(repoRoot: string): Promise<string | null> {
+  if (!useGitRemoteProjectNames()) return null;
+  if (!remoteSlugByRepoRoot.has(repoRoot)) {
+    const result = await gitRun(repoRoot, ['remote', 'get-url', 'origin']);
+    // A timeout says nothing about the remote: do not remember it as "none".
+    if (isGitTimeout(result)) return null;
+    remoteSlugByRepoRoot.set(repoRoot, slugFromRemoteResult(repoRoot, result));
   }
   return remoteSlugByRepoRoot.get(repoRoot) ?? null;
 }
@@ -359,17 +383,40 @@ export function getProjectContext(
   cwd: string | null | undefined,
   platform: NodeJS.Platform = process.platform,
 ): ProjectContext {
-  if (!cwd || cwd.trim() === '') {
-    const fallback = getProjectName(cwd, platform);
-    return { primary: fallback, parent: null, isWorktree: false, isSubmodule: false, allProjects: [fallback], keySource: 'path' };
-  }
-
+  if (!cwd || cwd.trim() === '') return emptyCwdContext(cwd, platform);
   const expandedCwd = expandHome(cwd, platform);
   // One git spawn per resolution: the toplevel both names the project and
-  // anchors worktree detection. #3262 — detectWorktree stats `<dir>/.git`, which
-  // only exists at the worktree root, so a session started in a subdirectory
-  // must detect from the toplevel to get the parent/worktree compound key.
+  // anchors worktree detection.
   const repoRoot = findGitRepoRoot(expandedCwd);
+  const slug = repoRoot ? gitRemoteProjectSlug(repoRoot) : null;
+  return buildProjectContext(cwd, expandedCwd, repoRoot, slug);
+}
+
+/**
+ * getProjectContext for the worker. Same answer, but git runs asynchronously
+ * with a timeout, so a git that hangs costs this one request some time and
+ * never freezes the event loop (health checks included).
+ */
+export async function getProjectContextAsync(
+  cwd: string | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): Promise<ProjectContext> {
+  if (!cwd || cwd.trim() === '') return emptyCwdContext(cwd, platform);
+  const expandedCwd = expandHome(cwd, platform);
+  const repoRoot = await findGitRepoRootAsync(expandedCwd);
+  const slug = repoRoot ? await gitRemoteProjectSlugAsync(repoRoot) : null;
+  return buildProjectContext(cwd, expandedCwd, repoRoot, slug);
+}
+
+function emptyCwdContext(cwd: string | null | undefined, platform: NodeJS.Platform): ProjectContext {
+  const fallback = getProjectName(cwd, platform);
+  return { primary: fallback, parent: null, isWorktree: false, isSubmodule: false, allProjects: [fallback], keySource: 'path' };
+}
+
+function buildProjectContext(cwd: string, expandedCwd: string, repoRoot: string | null, slug: string | null): ProjectContext {
+  // #3262 — detectWorktree stats `<dir>/.git`, which only exists at the
+  // worktree root, so a session started in a subdirectory must detect from the
+  // toplevel to get the parent/worktree compound key.
   const pathContext = getPathProjectContext(cwd, expandedCwd, repoRoot);
 
   // #2827 — opt-in: the origin remote's `org/repo` slug names every checkout of
@@ -378,7 +425,6 @@ export function getProjectContext(
   // so switching modes never hides memory stored before the switch. Only when a
   // slug was actually derived: without one, path mode applies unchanged,
   // worktree compositing included.
-  const slug = repoRoot ? gitRemoteProjectSlug(repoRoot) : null;
   const derivedContext = slug ? withPrimaryKey(pathContext, slug, 'git-remote') : pathContext;
 
   // #2737 — a configured environment wins over every derived name, and the
@@ -412,6 +458,15 @@ export function getPathModeProjectContext(
 ): ProjectContext {
   const expandedCwd = expandHome(cwd, platform);
   return getPathProjectContext(cwd, expandedCwd, findGitRepoRoot(expandedCwd));
+}
+
+/** getPathModeProjectContext for the worker: git runs asynchronously. */
+export async function getPathModeProjectContextAsync(
+  cwd: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<ProjectContext> {
+  const expandedCwd = expandHome(cwd, platform);
+  return getPathProjectContext(cwd, expandedCwd, await findGitRepoRootAsync(expandedCwd));
 }
 
 /** Path-mode identity: git toplevel (worktrees and submodules composite under their parent), marker root, or cwd. */

@@ -9,7 +9,7 @@ import { shouldSkipAgentObservation } from '../../../shared/should-skip-agent-ob
 import { isToolSkipped } from '../../../shared/is-tool-skipped.js';
 import { SettingsDefaultsManager } from '../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../../shared/paths.js';
-import { getProjectContext } from '../../../utils/project-name.js';
+import { getProjectContextAsync } from '../../../utils/project-name.js';
 import { normalizePlatformSource } from '../../../shared/platform-source.js';
 import { PrivacyCheckValidator } from '../validation/PrivacyCheckValidator.js';
 import { captureEvent } from '../../telemetry/telemetry.js';
@@ -143,7 +143,7 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
 
   const platformSource = normalizePlatformSource(payload.platformSource);
   const cwd = typeof payload.cwd === 'string' ? payload.cwd : '';
-  const projectContext = cwd.trim() ? getProjectContext(cwd) : null;
+  const projectContext = cwd.trim() ? await getProjectContextAsync(cwd) : null;
   const project = projectContext?.primary ?? '';
 
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -441,11 +441,11 @@ export type AdvisorCallsIngestResult =
   | { status: 'skipped'; reason: string }
   | { status: 'stored'; stored: number; duplicates: number; privateOnly: number };
 
-export function ingestAdvisorCalls(
+export async function ingestAdvisorCalls(
   payload: AdvisorCallsPayload,
   dbManager: DatabaseManager = requireIngestContext().dbManager,
   handoff: IngestHandoff = {},
-): AdvisorCallsIngestResult {
+): Promise<AdvisorCallsIngestResult> {
   const { contentSessionId, platformSource, cwd, transcriptPath, calls } = payload;
 
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -453,7 +453,7 @@ export function ingestAdvisorCalls(
     return { status: 'skipped', reason: 'project_excluded' };
   }
 
-  const project = typeof cwd === 'string' && cwd.trim() ? getProjectContext(cwd).primary : '';
+  const project = typeof cwd === 'string' && cwd.trim() ? (await getProjectContextAsync(cwd)).primary : '';
 
   const store = dbManager.getSessionStore();
   const sessionDbId = store.createSDKSession(contentSessionId, project, '', undefined, platformSource);

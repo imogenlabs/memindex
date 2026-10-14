@@ -45,8 +45,10 @@ mock.module('../../src/services/worker/http/shared.js', () => ({
     return { ok: true };
   },
 }));
+const fakeProjectContext = () => ({ primary: 'repo', parent: null, isWorktree: false, allProjects: ['repo'] });
 mock.module('../../src/utils/project-name.js', () => ({
-  getProjectContext: () => ({ primary: 'repo', parent: null, isWorktree: false, allProjects: ['repo'] }),
+  getProjectContext: fakeProjectContext,
+  getProjectContextAsync: async (cwd?: string) => fakeProjectContext(cwd),
 }));
 mock.module('../../src/shared/worker-utils.js', () => ({
   ...realWorkerUtilsSnapshot,

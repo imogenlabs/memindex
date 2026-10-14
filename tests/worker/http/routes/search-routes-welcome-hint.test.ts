@@ -483,7 +483,10 @@ describe('SearchRoutes Welcome Hint', () => {
       const res = createMockRes();
 
       handler({ query: { cwd: checkout } } as unknown as Request, res as unknown as Response);
-      await new Promise(resolve => setImmediate(resolve));
+      // The route asks git for the checkout's keys without blocking, so it answers a little later.
+      for (let waited = 0; (generateContextStub as any).mock.calls.length === 0 && waited < 3000; waited += 10) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
 
       expect(res.status).not.toHaveBeenCalledWith(400);
       expect(generateContextStub).toHaveBeenCalledTimes(1);

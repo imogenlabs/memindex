@@ -21,7 +21,7 @@ import { PrivacyCheckValidator } from '../../validation/PrivacyCheckValidator.js
 import { MEDIA_PROMPT_PLACEHOLDER } from '../../../sqlite/prompt-storage.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, ensureObserverSessionsDir } from '../../../../shared/paths.js';
-import { getProjectContext, isProjectKeySource } from '../../../../utils/project-name.js';
+import { getProjectContextAsync, isProjectKeySource } from '../../../../utils/project-name.js';
 import { isProjectExcluded } from '../../../../utils/project-filter.js';
 import { startGeneratorWithProvider } from '../../session/GeneratorRunner.js';
 import { captureEvent } from '../../../telemetry/telemetry.js';
@@ -771,7 +771,7 @@ export class SessionRoutes extends BaseRouteHandler {
     // the same host, so init and capture agree (#3803). A hook that resolved
     // the key itself sends `project` and `projectKeySource`, and those win.
     const checkoutCwd = typeof req.body.cwd === 'string' ? req.body.cwd : '';
-    const checkoutContext = !req.body.project && checkoutCwd.trim() ? getProjectContext(checkoutCwd) : null;
+    const checkoutContext = !req.body.project && checkoutCwd.trim() ? await getProjectContextAsync(checkoutCwd) : null;
     // Such a host cannot check the user's project exclusions either (the CLI
     // hooks do, before they call): skip before any session row exists.
     if (checkoutContext) {

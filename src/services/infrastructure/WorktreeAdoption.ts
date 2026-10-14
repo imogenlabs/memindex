@@ -1,9 +1,9 @@
 
 import path from 'path';
 import { existsSync } from 'fs';
-import { spawn } from 'child_process';
+import { gitRun } from '../../utils/git-run.js';
 import { logger } from '../../utils/logger.js';
-import { getPathModeProjectContext, getProjectContext } from '../../utils/project-name.js';
+import { getPathModeProjectContextAsync, getProjectContextAsync } from '../../utils/project-name.js';
 import { ChromaSync, MergedIntoProjectTarget } from '../sync/ChromaSync.js';
 import { emitRemapProject, hasSyncLane } from '../sync/remap-outbox.js';
 import { paths } from '../../shared/paths.js';
@@ -48,12 +48,6 @@ interface WorktreeEntry {
   head: string | null;
 }
 
-interface GitCommandResult {
-  status: number | null;
-  stdout: string;
-  error: Error | undefined;
-}
-
 const GIT_TIMEOUT_MS = 15000;
 
 class DryRunRollback extends Error {
@@ -63,68 +57,8 @@ class DryRunRollback extends Error {
   }
 }
 
-// Asynchronous on purpose: a synchronous git call froze the whole worker,
-// health checks included, for up to GIT_TIMEOUT_MS per call, and sessions
-// killed and restarted it in a loop (AMEM-5, upstream #4741).
-function gitRun(cwd: string, args: string[]): Promise<GitCommandResult> {
-  const command = `git -C ${cwd} ${args.join(' ')}`;
-  const startTime = Date.now();
-  return new Promise(resolve => {
-    let settled = false;
-    let timedOut = false;
-    let stdout = '';
-    let stderr = '';
-    const finish = (result: GitCommandResult) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      const duration = Date.now() - startTime;
-      if (duration > 1000) {
-        logger.debug('GIT', `Slow git operation: ${command} took ${duration}ms`);
-      }
-      resolve(result);
-    };
-
-    const child = spawn('git', ['-C', cwd, ...args], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true
-    });
-    // Settle on the timer itself: a helper git started can keep the output
-    // pipes open after git dies, so 'close' may never come.
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill('SIGTERM');
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      const error = Object.assign(new Error(`git timed out after ${GIT_TIMEOUT_MS}ms`), { name: 'ETIMEDOUT' });
-      logger.warn('GIT', `Git operation failed: ${command}`, { error: error.message, timedOut: true });
-      finish({ status: null, stdout: '', error });
-    }, GIT_TIMEOUT_MS);
-    child.stdout?.setEncoding('utf8');
-    child.stderr?.setEncoding('utf8');
-    child.stdout?.on('data', chunk => { stdout += chunk; });
-    child.stderr?.on('data', chunk => { stderr += chunk; });
-
-    child.once('error', error => {
-      logger.warn('GIT', `Git operation failed: ${command}`, { error: error.message, timedOut: false });
-      finish({ status: null, stdout: '', error });
-    });
-    child.once('close', (status, signal) => {
-      if (timedOut) return;
-      if (status !== 0) {
-        logger.debug('GIT', `Git returned non-zero exit code ${status ?? signal}: ${command}`, {
-          stderr: stderr.trim()
-        });
-        finish({ status, stdout: '', error: undefined });
-        return;
-      }
-      finish({ status, stdout: stdout.trim(), error: undefined });
-    });
-  });
-}
-
 async function gitCapture(cwd: string, args: string[]): Promise<string | null> {
-  const result = await gitRun(cwd, args);
+  const result = await gitRun(cwd, args, GIT_TIMEOUT_MS);
   return result.status === 0 ? result.stdout : null;
 }
 
@@ -190,14 +124,14 @@ async function listWorktrees(mainRepo: string): Promise<WorktreeEntry[]> {
  * common in repo names, so `my_app/%` would also match another repo's
  * `myXapp/...`.
  */
-function listOrphanProjectKeys(
+async function listOrphanProjectKeys(
   db: import('bun:sqlite').Database,
   parentProject: string,
   liveWorktreeProjects: Set<string>,
   /** False narrows to keys still awaiting adoption, for reporting. */
   includeAlreadyAdopted: boolean,
   writerEvidence: WriterEvidence
-): string[] {
+): Promise<string[]> {
   const prefix = `${parentProject}/`;
   // '0' is the byte after '/', so [prefix, upperBound) is exactly the children.
   const upperBound = `${parentProject}0`;
@@ -219,15 +153,19 @@ function listOrphanProjectKeys(
       WHERE project >= ? AND project < ? ${adoptedClause}`
   ).all(...params) as Array<{ project: string }>;
 
-  return rows
+  const candidates = rows
     .map(r => r.project)
     .filter(project => {
       if (liveWorktreeProjects.has(project)) return false;
       // Nested submodules key on their path under the superproject, so a
       // composite is not always one level deep (#2842).
       return project.length > prefix.length;
-    })
-    .filter(project => wasWrittenUnderRepository(db, project, parentProject, writerEvidence));
+    });
+  const orphans: string[] = [];
+  for (const project of candidates) {
+    if (await wasWrittenUnderRepository(db, project, parentProject, writerEvidence)) orphans.push(project);
+  }
+  return orphans;
 }
 
 /** What this database can tell about who wrote a key (older schemas lack some of it). */
@@ -286,12 +224,12 @@ function readWriterEvidence(
  *   one through sync. Newer rows without a recorded checkout (an import, say)
  *   have an unknown writer and stay where they are.
  */
-function wasWrittenUnderRepository(
+async function wasWrittenUnderRepository(
   db: import('bun:sqlite').Database,
   candidateKey: string,
   parentProject: string,
   evidence: WriterEvidence
-): boolean {
+): Promise<boolean> {
   if (evidence.sessionCwd) {
     const keySource = evidence.sessionKeySource ? 'project_key_source' : 'NULL';
     const checkouts = db.prepare(
@@ -299,12 +237,16 @@ function wasWrittenUnderRepository(
         WHERE project = ? AND cwd IS NOT NULL AND cwd != ''`
     ).all(candidateKey) as Array<{ cwd: string; key_source: string | null }>;
     if (checkouts.length > 0) {
-      return checkouts.every(({ cwd, key_source }) => {
-        if (!existsSync(cwd)) return key_source === null || key_source === 'path';
+      for (const { cwd, key_source } of checkouts) {
+        if (!existsSync(cwd)) {
+          if (key_source === null || key_source === 'path') continue;
+          return false;
+        }
         // Checkouts of this repository (itself, its worktrees and submodules)
         // read its folder-based key in every naming mode.
-        return getProjectContext(cwd).allProjects.includes(parentProject);
-      });
+        if (!(await getProjectContextAsync(cwd)).allProjects.includes(parentProject)) return false;
+      }
+      return true;
     }
   }
 
@@ -352,7 +294,7 @@ async function listSubmodulePaths(mainRepo: string): Promise<string[]> {
 async function resolveCandidateOids(mainRepo: string): Promise<Set<string>> {
   const oids = new Set<string>();
   for (const ref of ['HEAD', 'origin/HEAD', 'origin/main', 'origin/master']) {
-    const result = await gitRun(mainRepo, ['rev-parse', '--verify', `${ref}^{commit}`]);
+    const result = await gitRun(mainRepo, ['rev-parse', '--verify', `${ref}^{commit}`], GIT_TIMEOUT_MS);
     if (result.status === 0 && result.stdout) oids.add(result.stdout);
   }
   return oids;
@@ -360,7 +302,7 @@ async function resolveCandidateOids(mainRepo: string): Promise<Set<string>> {
 
 export async function hasProvenAncestry(mainRepo: string, worktreeHead: string, candidateOids: Set<string>): Promise<boolean> {
   for (const candidateOid of candidateOids) {
-    const result = await gitRun(mainRepo, ['merge-base', '--is-ancestor', worktreeHead, candidateOid]);
+    const result = await gitRun(mainRepo, ['merge-base', '--is-ancestor', worktreeHead, candidateOid], GIT_TIMEOUT_MS);
     if (result.status === 0 && !result.error) return true;
     // Status 1 is a known negative. Spawn failures and other statuses remain
     // conservative by simply leaving this worktree unselected.
@@ -384,8 +326,8 @@ export async function adoptMergedWorktrees(opts: {
   // names the repository now: with a git-remote slug (#2827), rows a worktree
   // wrote before the switch are still folded when it merges or is deleted, into
   // a key the repository keeps reading.
-  const parentProject = mainRepo ? getPathModeProjectContext(mainRepo).primary : '';
-  const currentProject = mainRepo ? getProjectContext(mainRepo).primary : '';
+  const parentProject = mainRepo ? (await getPathModeProjectContextAsync(mainRepo)).primary : '';
+  const currentProject = mainRepo ? (await getProjectContextAsync(mainRepo)).primary : '';
 
   const result: AdoptionResult = {
     repoPath: mainRepo ?? startCwd,
@@ -527,24 +469,26 @@ export async function adoptMergedWorktrees(opts: {
     // sit under the folder key's prefix: `acme/acme`), plus the repository's
     // own current key: the sweep never adopts what a live checkout still writes.
     const liveCheckouts = [...childWorktrees.map(w => w.path), ...(await listSubmodulePaths(mainRepo))];
-    const liveWorktreeProjects = new Set([
-      currentProject,
-      ...liveCheckouts.flatMap(checkout => [
-        getPathModeProjectContext(checkout).primary,
-        getProjectContext(checkout).primary,
-      ]),
-    ]);
+    const liveWorktreeProjects = new Set([currentProject]);
+    for (const checkout of liveCheckouts) {
+      liveWorktreeProjects.add((await getPathModeProjectContextAsync(checkout)).primary);
+      liveWorktreeProjects.add((await getProjectContextAsync(checkout)).primary);
+    }
 
     // `--branch` is a targeted squash-merge escape hatch; no orphan sweep.
     const orphanProjects = opts.onlyBranch
       ? []
-      : listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, true, writerEvidence);
+      : await listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, true, writerEvidence);
     result.orphanedWorktrees = opts.onlyBranch
       ? []
-      : listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, false, writerEvidence);
+      : await listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, false, writerEvidence);
 
+    const targetLabels: Array<{ project: string; label: string }> = [];
+    for (const wt of targets) {
+      targetLabels.push({ project: (await getPathModeProjectContextAsync(wt.path)).primary, label: wt.path });
+    }
     const adoptionTargets: Array<{ project: string; label: string }> = [
-      ...targets.map(wt => ({ project: getPathModeProjectContext(wt.path).primary, label: wt.path })),
+      ...targetLabels,
       ...orphanProjects.map(project => ({ project, label: `${project} (worktree removed)` })),
     ]
       // A worktree named after its repo writes to the repo key itself (#3641);

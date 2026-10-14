@@ -34,7 +34,7 @@ import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsMana
 import { getViewerBaseUrl } from '../../../../shared/worker-utils.js';
 import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
 import { currentUserSettingsSaveCount } from '../../../../shared/context-invalidation.js';
-import { getProjectContext } from '../../../../utils/project-name.js';
+import { getProjectContextAsync } from '../../../../utils/project-name.js';
 import { isProjectExcluded } from '../../../../utils/project-filter.js';
 import type { ObservationSearchResult, SessionSummarySearchResult } from '../../../sqlite/types.js';
 import { captureEvent } from '../../../telemetry/telemetry.js';
@@ -374,7 +374,7 @@ export class SearchRoutes extends BaseRouteHandler {
     // A host that cannot run the project resolver itself (the OMP hook) sends
     // its cwd instead: read the keys the CLI context hook sends for that checkout.
     if (!projectsParam && hostCwd.trim()) {
-      projectsParam = getProjectContext(hostCwd).allProjects.join(',');
+      projectsParam = (await getProjectContextAsync(hostCwd)).allProjects.join(',');
     }
     const forHuman = req.query.colors === 'true';
     const full = req.query.full === 'true';

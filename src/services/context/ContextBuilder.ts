@@ -5,7 +5,7 @@ import { existsSync, unlinkSync } from 'fs';
 import { Database } from 'bun:sqlite';
 import { DB_PATH } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
-import { getProjectContext } from '../../utils/project-name.js';
+import { getProjectContextAsync } from '../../utils/project-name.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { SQLITE_BUSY_TIMEOUT_MS } from '../sqlite/connection.js';
 import { projectReadKeys } from '../sqlite/project-read-keys.js';
@@ -423,13 +423,13 @@ interface ContextScope {
   platformSource: string | undefined;
 }
 
-function resolveContextScope(input: ContextInput | undefined): ContextScope {
+async function resolveContextScope(input: ContextInput | undefined): Promise<ContextScope> {
   const config = loadContextConfig();
   if (input?.includePriorMessage === false) config.showLastMessage = false;
   const cwd = input?.cwd ?? process.cwd();
   // Callers that name the projects (the worker route, the server-runtime hook)
   // need no lookup, and resolving a real cwd runs git on every render.
-  const projects = input?.projects?.length ? input.projects : getProjectContext(cwd).allProjects;
+  const projects = input?.projects?.length ? input.projects : (await getProjectContextAsync(cwd)).allProjects;
   const project = projects[projects.length - 1];
 
   if (input?.full) {
@@ -497,7 +497,7 @@ async function readServerContext(
   input: ContextInput | undefined,
   timeoutMs?: number,
 ): Promise<ServerContextRead> {
-  const scope = resolveContextScope(input);
+  const scope = await resolveContextScope(input);
   // Server ids are UUIDs that no tool can fetch by id (get_observations reads
   // the local SQLite store), so the block prints 8-char display refs and points
   // at observation_search instead (plan-24 step 3).
@@ -569,7 +569,7 @@ export async function generateContextWithStats(
     return generateServerContextWithStats(runtime, input, forHuman);
   }
 
-  const scope = resolveContextScope(input);
+  const scope = await resolveContextScope(input);
   const rawDb = initializeDatabase();
   if (!rawDb) {
     return { text: healthWarningForContext(input, forHuman), stats: null };

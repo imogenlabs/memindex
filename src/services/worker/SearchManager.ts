@@ -7,7 +7,7 @@ import { TimelineService } from './TimelineService.js';
 import type { TimelineItem } from './TimelineService.js';
 import type { ObservationSearchResult, SessionSummarySearchResult, UserPromptSearchResult } from '../sqlite/types.js';
 import { logger } from '../../utils/logger.js';
-import { getProjectContext } from '../../utils/project-name.js';
+import { getProjectContextAsync } from '../../utils/project-name.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { resolveDateBound } from '../../shared/date-bounds.js';
 import { formatDate, formatTime, formatDateTime, formatSystemLocaleDateTime, extractFirstFile, groupByDate, estimateTokens } from '../../shared/timeline-formatting.js';
@@ -1135,7 +1135,7 @@ export class SearchManager {
 
   async getRecentContext(args: any): Promise<any> {
     const normalized = this.normalizeParams(args);
-    const project = normalized.project || getProjectContext(process.cwd()).primary;
+    const project = normalized.project || (await getProjectContextAsync(process.cwd())).primary;
     const parsedLimit = parseInt(String(normalized.limit ?? '3'), 10);
     const limit = parsedLimit > 0 ? parsedLimit : 3;
     const { platformSource } = normalized;

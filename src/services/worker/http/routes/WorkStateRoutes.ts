@@ -6,7 +6,7 @@ import { validateBody } from '../middleware/validateBody.js';
 import { isProjectExcluded } from '../../../../utils/project-filter.js';
 import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
-import { getProjectContext } from '../../../../utils/project-name.js';
+import { getProjectContextAsync } from '../../../../utils/project-name.js';
 import { logger } from '../../../../utils/logger.js';
 import type { WorkStateFields } from '../../../sqlite/work-state.js';
 import {
@@ -57,7 +57,7 @@ export class WorkStateRoutes extends BaseRouteHandler {
     app.get('/api/work-state', this.handleRead.bind(this));
   }
 
-  private handleWrite = this.wrapHandler((req: Request, res: Response): void => {
+  private handleWrite = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     const { cwd, list, fields } = req.body as z.infer<typeof workStateWriteSchema>;
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
 
@@ -68,7 +68,7 @@ export class WorkStateRoutes extends BaseRouteHandler {
       return;
     }
 
-    const checkout = getProjectContext(cwd);
+    const checkout = await getProjectContextAsync(cwd);
     const store = this.dbManager.getSessionStore();
     store.appendWorkStateEntry({ project: checkout.primary, listName: list, fields });
     logger.debug('WORKER', 'Work state entry saved', { project: checkout.primary, list });
@@ -81,7 +81,7 @@ export class WorkStateRoutes extends BaseRouteHandler {
       : `${saved} Nothing in it is open now.`);
   });
 
-  private handleRead = this.wrapHandler((req: Request, res: Response): void => {
+  private handleRead = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     const cwd = typeof req.query.cwd === 'string' ? req.query.cwd.trim() : '';
     if (!cwd) {
       this.badRequest(res, 'cwd is required');
@@ -90,7 +90,7 @@ export class WorkStateRoutes extends BaseRouteHandler {
     const list = typeof req.query.list === 'string' && req.query.list.trim() ? req.query.list.trim() : undefined;
     const includeClosed = req.query.includeClosed === 'true';
 
-    const checkout = getProjectContext(cwd);
+    const checkout = await getProjectContextAsync(cwd);
     const entries = this.dbManager.getSessionStore().getWorkStateEntries(checkout.allProjects, list);
     const lines = renderWorkStateLines(entries, Date.now(), includeClosed);
 

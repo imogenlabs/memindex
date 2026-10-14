@@ -402,7 +402,7 @@ describe('mutation sites', () => {
     } finally {
       db.close();
     }
-  });
+  }, 20_000);
 
     it('adopts branched and detached worktrees proven by a remote commit while preserving negative space', async () => {
     const bareOrigin = join(tempDir, 'origin.git');
@@ -523,7 +523,7 @@ describe('mutation sites', () => {
   // (d) one-time cwd remap — the REAL site, own connection, real git repo
   // classified from pending_messages.cwd.
   // ---------------------------------------------------------------------------
-  it('runOneTimeCwdRemap emits remap_project through its own connection', () => {
+  it('runOneTimeCwdRemap emits remap_project through its own connection', async () => {
     const repo = join(tempDir, 'realproj');
     mkdirSync(repo);
     git(repo, 'init', '-b', 'main');
@@ -549,7 +549,7 @@ describe('mutation sites', () => {
     `).run(ISO);
     store.db.close();
 
-    runOneTimeCwdRemap(dataDir);
+    await runOneTimeCwdRemap(dataDir);
     expect(existsSync(join(dataDir, '.cwd-remap-applied-v1'))).toBe(true);
 
     const db = openConfiguredSqliteDatabase(dbPath);
