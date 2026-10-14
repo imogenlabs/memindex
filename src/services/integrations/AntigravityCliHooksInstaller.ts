@@ -357,6 +357,13 @@ ${contextEndTag}`;
     return;
   }
 
+  // A block written under the earlier Agent Mem name is renamed in place, not duplicated.
+  if (content.includes('<agent-mem-context>')) {
+    mkdirSync(GEMINI_CONFIG_DIR, { recursive: true });
+    writeFileSync(GEMINI_MD_PATH, content.replace(/<(\/?)agent-mem-context>/g, `<$1memindex-context>`));
+    return;
+  }
+
   const separator = content.length > 0 && !content.endsWith('\n') ? '\n\n' : content.length > 0 ? '\n' : '';
   const newContent = content + separator + placeholder + '\n';
 
@@ -489,7 +496,7 @@ function removeContextTagBlock(filePath: string): boolean {
   if (!existsSync(filePath)) return false;
 
   let content = readFileSync(filePath, 'utf-8');
-  const contextRegex = /\n?<memindex-context>[\s\S]*?<\/memindex-context>\n?/;
+  const contextRegex = /\n?<(memindex|agent-mem)-context>[\s\S]*?<\/\1-context>\n?/;
   if (!contextRegex.test(content)) return false;
 
   content = content.replace(contextRegex, '');

@@ -26,7 +26,7 @@ const CODEX_TRANSCRIPT_WATCH_CONFIG_PATH = paths.transcriptsConfig();
 const CODEX_CONFIG_PATH = path.join(CODEX_DIR, 'config.toml');
 const MARKETPLACE_NAME = 'memindex-local';
 const CODEX_PLUGIN_ID = `memindex@${MARKETPLACE_NAME}`;
-const LEGACY_CODEX_PLUGIN_IDS = ['memindex@memindex'];
+const LEGACY_CODEX_PLUGIN_IDS = ['memindex@memindex', 'agent-mem@agent-mem', 'agent-mem@agent-mem-local'];
 const MIN_CODEX_MARKETPLACE_VERSION = '0.128.0';
 const REQUIRED_MARKETPLACE_FILES = [
   path.join('.agents', 'plugins', 'marketplace.json'),
@@ -341,7 +341,7 @@ function isLegacyMcpSearchChildHeader(normalizedHeader: string | null): boolean 
 }
 
 function isMemIndexMcpSearchBlock(block: string): boolean {
-  return /memindex/.test(block);
+  return /memindex|agent-mem/.test(block);
 }
 
 export function removeLegacyCodexMcpSearchConfig(content: string): string {

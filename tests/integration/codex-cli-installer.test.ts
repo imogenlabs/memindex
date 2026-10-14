@@ -110,6 +110,23 @@ describe('Codex CLI installer config repair', () => {
     expect(result).not.toContain('12.7.5/scripts/mcp-server.cjs');
   });
 
+  it('also removes a stale mcp-search entry that still points into an agent-mem install', () => {
+    const input = [
+      '[mcp_servers.mcp-search]',
+      'command = "node"',
+      'args = ["/home/u/.codex/plugins/cache/agent-mem-local/agent-mem/13.0.0/scripts/mcp-server.cjs"]',
+      '',
+      '[features]',
+      'hooks = true',
+      '',
+    ].join('\n');
+
+    const result = removeLegacyCodexMcpSearchConfig(input);
+
+    expect(result).not.toContain('mcp-search');
+    expect(result).toContain('[features]\nhooks = true');
+  });
+
   it('removes child tables for the stale legacy mcp-search config', () => {
     const input = [
       '[mcp_servers.mcp-search]',

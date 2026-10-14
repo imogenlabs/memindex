@@ -49,6 +49,8 @@ function loadConfig() {
   try {
     local = JSON.parse(readFileSync(join(process.env.HOME || '', '.memindex', 'settings.json'), 'utf8'));
   } catch { /* not a memindex host — fine */ }
+  // Settings written under the older AGENT_MEM_* or upstream CLAUDE_MEM_* names still count.
+  for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const key of Object.keys(local)) { const next = 'MEMINDEX_' + key.slice(p.length); if (key.startsWith(p) && local[next] === undefined) local[next] = local[key]; }
   const pick = (...vals) => vals.find(v => typeof v === 'string' && v.trim()) || '';
   const cfg = {
     apiBase: (pick(process.env.CMEM_API_BASE, file.apiBase, local.apiBase) || 'https://cmem.ai').replace(/\/+$/, ''),

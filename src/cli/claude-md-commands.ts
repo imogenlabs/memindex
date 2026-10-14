@@ -432,7 +432,7 @@ function processFilesForCleanup(
 
 function cleanSingleFile(file: string, relativePath: string, dryRun: boolean): 'deleted' | 'cleaned' {
   const content = readFileSync(file, 'utf-8');
-  const stripped = content.replace(/<memindex-context>[\s\S]*?<\/memindex-context>/g, '').trim();
+  const stripped = content.replace(/<(memindex|agent-mem)-context>[\s\S]*?<\/\1-context>/g, '').trim();
 
   if (stripped === '') {
     if (!dryRun) {
@@ -478,7 +478,7 @@ export async function cleanClaudeMd(dryRun: boolean): Promise<number> {
         } else if (entry.name === 'CLAUDE.md') {
           try {
             const content = readFileSync(fullPath, 'utf-8');
-            if (content.includes('<memindex-context>')) {
+            if (/<(?:memindex|agent-mem)-context>/.test(content)) {
               filesToProcess.push(fullPath);
             }
           } catch {

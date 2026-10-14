@@ -497,6 +497,34 @@ describe('path guards', () => {
     );
   });
 
+  it('reads AGENT_MEM_ and CLAUDE_MEM_ keys from both config files, MEMINDEX_ first, then AGENT_MEM_', () => {
+    const data = mkdtempSync(path.join(tmpdir(), 'grok-inject-config-'));
+    const saved = process.env.MEMINDEX_DATA_DIR;
+    process.env.MEMINDEX_DATA_DIR = data;
+    try {
+      writeFileSync(path.join(data, 'grok-bot-session-inject.json'), JSON.stringify({
+        AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS: '11111111-1111-4111-8111-111111111111',
+        CLAUDE_MEM_GROK_BOT_INJECT_AGENT_IDS: '22222222-2222-4222-8222-222222222222',
+      }));
+      writeFileSync(path.join(data, 'settings.json'), JSON.stringify({
+        CLAUDE_MEM_WORKER_PORT: '41001',
+        AGENT_MEM_WORKER_PORT: '41002',
+      }));
+      const cfg = loadConfig({ GROK_BOT_AGENT_DATA: root });
+      expect(cfg.agentIds).toEqual(['11111111-1111-4111-8111-111111111111']);
+      expect(cfg.workerPort).toBe('41002');
+      writeFileSync(path.join(data, 'settings.json'), JSON.stringify({
+        CLAUDE_MEM_WORKER_PORT: '41001',
+        AGENT_MEM_WORKER_PORT: '41002',
+        MEMINDEX_WORKER_PORT: '41003',
+      }));
+      expect(loadConfig({ GROK_BOT_AGENT_DATA: root }).workerPort).toBe('41003');
+    } finally {
+      if (saved === undefined) delete process.env.MEMINDEX_DATA_DIR; else process.env.MEMINDEX_DATA_DIR = saved;
+      rmSync(data, { recursive: true, force: true });
+    }
+  });
+
   it('refuses bucket writes to profile.md, PRIVATE.md, house/, groups/, or another seat', () => {
     expect(() => assertSafeBucketPath(ccs, ORIFICE, path.join(ccs, 'seats', ORIFICE, 'profile.md')))
       .toThrow(/profile\.md/);
