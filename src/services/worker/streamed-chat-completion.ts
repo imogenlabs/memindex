@@ -31,6 +31,22 @@ import { logger } from '../../utils/logger.js';
 /** Silence after which a streamed LLM request is given up (no token, no ping). */
 export const DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS = 90_000;
 
+const MIN_LLM_STREAM_IDLE_TIMEOUT_MS = 1_000;
+
+/**
+ * MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: how long a streamed request may stay
+ * silent. A self-hosted backend that queues requests sends nothing while it
+ * waits, so its operator needs a longer allowance than the default (#4737).
+ * An unusable value keeps the default rather than failing every request.
+ */
+export function resolveStreamIdleTimeoutMs(raw: string | undefined): number {
+  const parsed = Number(raw?.trim());
+  if (!Number.isInteger(parsed) || parsed < MIN_LLM_STREAM_IDLE_TIMEOUT_MS || parsed > MAX_LLM_TIMEOUT_MS) {
+    return DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS;
+  }
+  return parsed;
+}
+
 /** `code` on a streamed reply that broke off after output had started. */
 export const STREAM_INTERRUPTED_CODE = 'stream_interrupted';
 

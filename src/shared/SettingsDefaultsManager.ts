@@ -279,6 +279,7 @@ export interface SettingsDefaults {
   MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE: string;
   MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS: string;
   MEMINDEX_LLM_TIMEOUT_MS: string;
+  MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: string;
   MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: string;
   // Observation TV remote broadcast. EMPTY = OFF: the read-only guard is not
   // mounted and the worker behaves exactly as before. Set (with a non-loopback
@@ -504,6 +505,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE: '40',  // Drain page size; 200-op content pushes timed out under hub projection_busy
     MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS: '90000',  // Content-push AbortSignal; matches hub PROJECTION_LEASE_MS (90s)
     MEMINDEX_LLM_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),  // Per-attempt deadline for non-streamed observer requests (retry.ts); streamed OpenRouter/OpenAI-compatible requests use a 90s idle timeout + 300s cap (streamed-chat-completion.ts)
+    MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: '90000',  // How long a streamed observer request may stay silent before it is given up (streamed-chat-completion.ts). Raise it for a self-hosted backend that queues requests; 1000 to 300000. Restart the worker after changing it
     MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),  // Oversized-field condensation deadline (field-optimizer.ts); a request to the same backend, so the same deadline
     // Observation TV remote broadcast. EMPTY = OFF: the read-only guard is not
     // mounted and the worker behaves exactly as before. Set (with a non-loopback
