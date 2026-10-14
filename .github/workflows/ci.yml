@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
 
+# AMEM-40: a new push replaces the run still going for the same branch, so the one
+# Mac runner is never held by a superseded run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 # AMEM-40: every Linux job asks for visual-baselines. That label sits on the six
 # eightly-ci boxes and the larger gitrunners; the small gitrunner7/9 boxes lack it,
 # and gitrunner7 dropped off GitHub mid-install under the sync-api job.
