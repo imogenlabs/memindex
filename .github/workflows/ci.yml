@@ -18,9 +18,11 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # the bun npm package carries the binary itself.
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       # The repo intentionally gitignores package-lock.json (.gitignore), so
       # `cache: 'npm'` and `npm ci` (both require a committed lockfile) cannot
@@ -83,9 +85,11 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # the bun npm package carries the binary itself.
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       # package-lock.json is gitignored in this repo, so `npm ci` has nothing to
       # install from; same install step as the Linux job.
@@ -135,9 +139,11 @@ jobs:
           node-version: '20'
 
       - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # the bun npm package carries the binary itself.
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
@@ -168,9 +174,11 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # the bun npm package carries the binary itself.
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install uv (with cache)
         uses: astral-sh/setup-uv@v5
@@ -258,10 +266,16 @@ jobs:
           fi
           echo "clean"
 
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
         with:
-          bun-version: latest
+          node-version: 20
+
+      - name: Install Bun
+        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # the bun npm package carries the binary itself.
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install sync-hub dependencies
         working-directory: workers/sync-hub
@@ -306,9 +320,11 @@ jobs:
           node-version: '20'
 
       - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # the bun npm package carries the binary itself.
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Install repository dependencies
         run: npm install --no-audit --no-fund
@@ -336,9 +352,11 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # the bun npm package carries the binary itself.
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       # See note in the build job: no committed root lockfile, so npm install.
       - name: Install dependencies
@@ -379,9 +397,11 @@ jobs:
           node-version: '20'
 
       - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # the bun npm package carries the binary itself.
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       # See note in the build job: no committed lockfile, so npm install.
       - name: Install dependencies
