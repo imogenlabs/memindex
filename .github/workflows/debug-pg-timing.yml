@@ -50,9 +50,29 @@ jobs:
           })();
           JS
           node "$RUNNER_TEMP/probe.cjs"
-      - name: Failing files x25, default server
+      - name: Under disk noise, defaults vs fsync off
         run: |
-          f=0; for i in $(seq 1 25); do bun test tests/server/runtime/memories-generation-key.test.ts tests/server/generation/summary-starved-input.test.ts >"$RUNNER_TEMP/o.txt" 2>&1 || { f=$((f+1)); echo "FAIL $i"; grep -E "\(fail\)" "$RUNNER_TEMP/o.txt" | head -3; }; done
-          echo "PGFILES on $RUNNER_NAME: $f failures of 25"
-          grep -hE "^\(pass\).*\[[0-9]{4,}" "$RUNNER_TEMP/o.txt" | head -5
-# touch
+          noise() { while true; do dd if=/dev/zero of="$RUNNER_TEMP/noise" bs=1M count=300 oflag=sync 2>/dev/null; sync; done; }
+          cat > "$RUNNER_TEMP/tune.cjs" <<'JS'
+          const pg = require(process.cwd() + '/node_modules/pg');
+          (async () => {
+            const c = new pg.Client({ connectionString: process.env.MEMINDEX_TEST_POSTGRES_URL }); await c.connect();
+            for (const q of ["ALTER SYSTEM SET fsync=off", "ALTER SYSTEM SET synchronous_commit=off", "ALTER SYSTEM SET full_page_writes=off", "SELECT pg_reload_conf()"]) await c.query(q);
+            await new Promise(r => setTimeout(r, 500));
+            console.log('TUNED fsync=' + (await c.query('SHOW fsync')).rows[0].fsync);
+            await c.end();
+          })();
+          JS
+          run() {
+            label=$1; f=0; worst=0
+            for i in $(seq 1 12); do
+              bun test tests/server/runtime/memories-generation-key.test.ts tests/server/generation/summary-starved-input.test.ts >"$RUNNER_TEMP/o.txt" 2>&1 || { f=$((f+1)); grep -E "\(fail\)" "$RUNNER_TEMP/o.txt" | head -2; }
+              m=$(grep -oE "^\((pass|fail)\).*\[[0-9.]+ms\]" "$RUNNER_TEMP/o.txt" | grep -oE "[0-9.]+ms\]" | tr -d 'ms]' | sort -n | tail -1); echo "  run $i slowest test ${m}ms"
+            done
+            echo "PGNOISE $label on $RUNNER_NAME: $f failures of 12"
+          }
+          noise & N=$!
+          run "defaults"
+          node "$RUNNER_TEMP/tune.cjs"
+          run "fsync-off"
+          kill $N 2>/dev/null; true
