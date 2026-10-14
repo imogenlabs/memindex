@@ -36,6 +36,7 @@ import {
   type PostgresStorageRepositories,
 } from '../../src/storage/postgres/index.js';
 import { logger } from '../../src/utils/logger.js';
+import { DEFAULT_PLATFORM_SOURCE } from '../../src/shared/platform-source.js';
 import { createIsolatedSchema, dropSchema, newApiKey, poolForSchema } from '../sdk/pg-isolation.js';
 
 const DATABASE_URL = process.env.MEMINDEX_TEST_POSTGRES_URL;
@@ -54,6 +55,8 @@ interface Victim {
   teamId: string;
   projectId: string;
   sessionId: string;
+  /** The session the legacy /api/sessions/* routes resolve from contentSessionId. */
+  compatSessionId: string;
   eventId: string;
   jobId: string;
   observationId: string;
@@ -79,8 +82,8 @@ interface Case {
   write?: boolean;
   /** Statuses the owner sees on their own ids. */
   ownerStatus?: number[];
-  /** The owner's response must contain their own canary (proves the probe can see). */
-  ownerSeesCanary?: boolean;
+  /** What the owner's response must contain (proves the probe can see). */
+  ownerSees?: (own: Victim) => string;
   build: (victim: Victim, attacker: Attacker) => Req[];
 }
 
@@ -123,11 +126,11 @@ const CASES: Record<string, Case> = {
     ],
   },
   'GET /v1/events/:id': {
-    verdict: 'refused', ownerStatus: [200], ownerSeesCanary: true,
+    verdict: 'refused', ownerStatus: [200], ownerSees: own => own.canary,
     build: v => [{ path: `/v1/events/${v.eventId}` }],
   },
   'GET /v1/events/:id/observations': {
-    verdict: 'refused', ownerStatus: [200], ownerSeesCanary: true,
+    verdict: 'refused', ownerStatus: [200], ownerSees: own => own.canary,
     build: v => [{ path: `/v1/events/${v.eventId}/observations` }],
   },
   'GET /v1/teams/:teamId/jobs': {
@@ -160,7 +163,7 @@ const CASES: Record<string, Case> = {
     ],
   },
   'GET /v1/sessions/:id': {
-    verdict: 'refused', ownerStatus: [200], ownerSeesCanary: true,
+    verdict: 'refused', ownerStatus: [200], ownerSees: own => own.canary,
     build: v => [{ path: `/v1/sessions/${v.sessionId}` }],
   },
   'POST /v1/sessions/:id/end': {
@@ -177,18 +180,18 @@ const CASES: Record<string, Case> = {
     ],
   },
   'POST /v1/search': {
-    verdict: 'scoped', projectVerdict: 'refused', ownerStatus: [200], ownerSeesCanary: true,
+    verdict: 'scoped', projectVerdict: 'refused', ownerStatus: [200], ownerSees: own => own.canary,
     build: v => [{ path: '/v1/search', body: { projectId: v.projectId, query: v.canary } }],
   },
   'POST /v1/context': {
-    verdict: 'scoped', projectVerdict: 'refused', ownerStatus: [200], ownerSeesCanary: true,
+    verdict: 'scoped', projectVerdict: 'refused', ownerStatus: [200], ownerSees: own => own.canary,
     build: v => [
       { path: '/v1/context', body: { projectId: v.projectId, query: v.canary } },
       { path: '/v1/context', body: { projectId: v.projectId } },
     ],
   },
   'POST /v1/mcp': {
-    verdict: 'scoped', ownerStatus: [200], ownerSeesCanary: true,
+    verdict: 'scoped', ownerStatus: [200], ownerSees: own => own.canary,
     build: v => [
       mcpCall('search', { projectId: v.projectId, query: v.canary }),
       mcpCall('context', { projectId: v.projectId, query: v.canary }),
@@ -208,14 +211,14 @@ const CASES: Record<string, Case> = {
     build: v => [{ path: `/v1/projects/${v.projectId}/memory` }],
   },
   'POST /api/sessions/observations': {
-    verdict: 'scoped', write: true, ownerStatus: [200, 400],
+    verdict: 'scoped', write: true, ownerStatus: [200], ownerSees: own => own.compatSessionId,
     build: v => [{
       path: '/api/sessions/observations',
       body: { contentSessionId: v.contentSessionId, tool_name: 'Read', tool_input: { note: 'attacker write' } },
     }],
   },
   'POST /api/sessions/summarize': {
-    verdict: 'scoped', write: true, ownerStatus: [200, 400],
+    verdict: 'scoped', write: true, ownerStatus: [200], ownerSees: own => own.compatSessionId,
     build: v => [{ path: '/api/sessions/summarize', body: { contentSessionId: v.contentSessionId } }],
   },
 };
@@ -279,7 +282,18 @@ describe('tenant isolation (AMEM-13)', () => {
   async function seedProject(teamId: string, label: string, name: string, teamKey: string): Promise<Victim> {
     const canary = `canary-${label}-${name}-${randomUUID().slice(0, 8)}`;
     const project = await repos.projects.create({ teamId, name: `${label}-${name}` });
-    const contentSessionId = 'content-session-shared-by-everyone';
+    const contentSessionId = `content-${canary}`;
+    // The legacy routes find a session by contentSessionId as its external id,
+    // under the default platform. Seed exactly that, so the probes have a real
+    // victim session to (fail to) reach.
+    const compat = await repos.sessions.create({
+      projectId: project.id,
+      teamId,
+      externalSessionId: contentSessionId,
+      contentSessionId,
+      platformSource: DEFAULT_PLATFORM_SOURCE,
+      metadata: { note: canary },
+    });
     const session = await repos.sessions.create({
       projectId: project.id,
       teamId,
@@ -305,7 +319,7 @@ describe('tenant isolation (AMEM-13)', () => {
       sourceType: 'agent_event', sourceId: eventJson.event.id,
     });
     return {
-      teamId, projectId: project.id, sessionId: session.id, eventId: eventJson.event.id,
+      teamId, projectId: project.id, sessionId: session.id, compatSessionId: compat.id, eventId: eventJson.event.id,
       jobId: eventJson.generationJob.id, observationId, contentSessionId, canary, generationKey,
     };
   }
@@ -364,13 +378,13 @@ describe('tenant isolation (AMEM-13)', () => {
 
   const ghost = (): Victim => ({
     teamId: `ghost-team-${randomUUID()}`, projectId: `ghost-project-${randomUUID()}`,
-    sessionId: randomUUID(), eventId: randomUUID(), jobId: randomUUID(), observationId: randomUUID(),
-    contentSessionId: 'content-session-shared-by-everyone',
+    sessionId: randomUUID(), compatSessionId: randomUUID(), eventId: randomUUID(), jobId: randomUUID(), observationId: randomUUID(),
+    contentSessionId: `ghost-content-${randomUUID()}`,
     canary: `ghost-canary-${randomUUID()}`, generationKey: `ghost-gk-${randomUUID()}`,
   });
 
   const markersOf = (v: Victim): string[] =>
-    [v.projectId, v.sessionId, v.eventId, v.jobId, v.observationId, v.canary, v.generationKey];
+    [v.projectId, v.sessionId, v.compatSessionId, v.eventId, v.jobId, v.observationId, v.canary, v.generationKey];
 
   // Ids the attacker typed into the request are allowed to come back; anything
   // else of the victim's is a leak.
@@ -558,7 +572,7 @@ describe('tenant isolation (AMEM-13)', () => {
         const res = await http_({ method, ...req, key });
         const okStatus = c.ownerStatus ?? [200, 201];
         if (!okStatus.includes(res.status)) failures.push(`${routeKey} -> ${res.status} for its owner (${req.path})`);
-        else if (c.ownerSeesCanary && !res.text.includes(owner.p1.canary)) {
+        else if (c.ownerSees && !res.text.includes(c.ownerSees(owner.p1))) {
           failures.push(`${routeKey} did not show the owner their own data (${req.path})`);
         }
       }
