@@ -113,7 +113,7 @@ afterAll(() => {
 });
 
 describe('sessionInitHandler server semantic injection', () => {
-  it('starts the server session and skips worker semantic injection in server mode', async () => {
+  it('starts the server session and injects semantic context from the server with no worker', async () => {
     const env = { ...process.env };
     delete env.MEMINDEX_INTERNAL;
     const prompt = 'Please restore platform-aware context for this Cursor session.';
@@ -139,7 +139,7 @@ describe('sessionInitHandler server semantic injection', () => {
             },
             contextObservations: async (input) => {
               serverCalls.contextObservations.push(input);
-              return { observations: [], context: 'server semantic context' };
+              return { observations: [], context: 'server semantic context' + 'x'.repeat(50000) };
             },
           },
         }),
@@ -166,8 +166,16 @@ describe('sessionInitHandler server semantic injection', () => {
       if (start.projectId !== 'server-project-1' || start.externalSessionId !== 'session-server-context' || start.contentSessionId !== 'session-server-context' || start.platformSource !== 'cursor') {
         throw new Error('startSession body mismatch: ' + JSON.stringify(start));
       }
-      if (serverCalls.contextObservations.length !== 0) throw new Error('contextObservations should not be called');
+      if (serverCalls.contextObservations.length !== 1) throw new Error('contextObservations count mismatch: ' + serverCalls.contextObservations.length);
+      const ctx = serverCalls.contextObservations[0];
+      if (ctx.projectId !== 'server-project-1' || ctx.limit !== 7 || ctx.platformSource !== 'cursor' || !ctx.query.includes('restore') || !ctx.query.includes(' or ')) {
+        throw new Error('contextObservations body mismatch: ' + JSON.stringify(ctx));
+      }
       if (!result.continue || !result.suppressOutput) throw new Error('unexpected result ' + JSON.stringify(result));
+      const injected = result.hookSpecificOutput;
+      if (injected?.hookEventName !== 'UserPromptSubmit' || injected?.additionalContext !== ('server semantic context' + 'x'.repeat(50000)).slice(0, 10000)) {
+        throw new Error('server context was not injected: ' + JSON.stringify(result));
+      }
     `;
 
     const result = Bun.spawnSync({
@@ -180,6 +188,45 @@ describe('sessionInitHandler server semantic injection', () => {
 
     expect(new TextDecoder().decode(result.stderr)).toBe('');
     expect(new TextDecoder().decode(result.stdout)).toBe('');
+    expect(result.exitCode).toBe(0);
+  });
+
+  it('still starts the session and returns no context when the server context read fails', async () => {
+    const env = { ...process.env };
+    delete env.MEMINDEX_INTERNAL;
+    const script = `
+      let started = 0;
+      let workerFallbackCalled = false;
+      const { sessionInitHandler, setSessionInitDependenciesForTesting } = await import('./src/cli/handlers/session-init.ts');
+      setSessionInitDependenciesForTesting({
+        loadFromFileOnce: () => ({ MEMINDEX_EXCLUDED_PROJECTS: '', MEMINDEX_RUNTIME: 'server', MEMINDEX_SEMANTIC_INJECT: 'true' }),
+        resolveRuntimeContext: () => ({
+          runtime: 'server',
+          projectId: 'server-project-1',
+          serverBaseUrl: 'http://server.test',
+          client: {
+            startSession: async () => { started++; return { session: { id: 's' } }; },
+            contextObservations: async () => { throw new Error('server down'); },
+          },
+        }),
+        getSessionInitRequestTimeoutMs: () => ${SESSION_INIT_TIMEOUT_MS},
+        shouldTrackProject: () => true,
+        executeWithWorkerFallback: async () => { workerFallbackCalled = true; throw new Error('no worker'); },
+        isWorkerFallback: () => false,
+        logServerFallback: () => {},
+      });
+      const result = await sessionInitHandler.execute({
+        sessionId: 'session-server-context-down',
+        cwd: '/tmp/session-init-server-context-test',
+        platform: 'Cursor CLI',
+        prompt: 'Please restore platform-aware context for this Cursor session.',
+      });
+      if (workerFallbackCalled) throw new Error('worker fallback was called');
+      if (started !== 1) throw new Error('session was not started');
+      if (!result.continue || result.hookSpecificOutput) throw new Error('unexpected result ' + JSON.stringify(result));
+    `;
+    const result = Bun.spawnSync({ cmd: [process.execPath, '--eval', script], cwd: process.cwd(), env, stdout: 'pipe', stderr: 'pipe' });
+    expect(new TextDecoder().decode(result.stderr)).toBe('');
     expect(result.exitCode).toBe(0);
   });
 });

@@ -133,6 +133,25 @@ export class PostgresObservationRepository {
     return row ? mapObservationRow(row) : null;
   }
 
+  // Rewrites the row's own content onto itself so Postgres recomputes the
+  // generated `content_search` tsvector (and its GIN entry), for example after
+  // the text-search configuration changes. `updated_at` is left alone: it is a
+  // ranking tiebreak and a reindex must not reorder results.
+  async reindexForScope(input: {
+    id: string;
+    projectId: string;
+    teamId: string;
+  }): Promise<boolean> {
+    const row = await queryOne<{ id: string }>(
+      this.client,
+      `UPDATE observations SET content = content
+       WHERE id = $1 AND project_id = $2 AND team_id = $3
+       RETURNING id`,
+      [input.id, input.projectId, input.teamId]
+    );
+    return row !== null;
+  }
+
   async listByProject(input: {
     projectId: string;
     teamId: string;

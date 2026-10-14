@@ -3,7 +3,7 @@
 This document enumerates every legacy worker HTTP route under `/api/` and
 records its status in the **Server beta** runtime (Phase 9 onwards).
 
-Each row uses one of three statuses:
+Each row uses one of four statuses:
 
 - `native`     — Server beta has its own implementation under `/v1/*` (or
                 another non-legacy path) and clients should migrate to it.
@@ -11,9 +11,13 @@ Each row uses one of three statuses:
                 the legacy payload into a `/v1/*`-equivalent code path. Adapter
                 response shapes preserve the worker's so existing clients keep
                 working unchanged.
-- `unsupported` — The Server beta runtime intentionally does not serve the
-                route. The reason is documented inline. Clients that need
-                that surface must continue using the legacy worker runtime.
+- `n/a`        — The route does not apply to the server. The reason is in the
+                row. Either the server has a different way to do the same job
+                (named in the row), or the route only makes sense for the local
+                worker (SQLite, Chroma, the viewer, a local settings file).
+                Clients that need that surface keep using the legacy worker.
+- `unsupported` — _(none left)_ Every row now says `native`, `adapter` or
+                `n/a`. This status stays in the legend so old links still read.
 
 The Server beta runtime is selected via `CLAUDE_MEM_RUNTIME=server-beta`. The
 worker runtime remains the default for now.
@@ -50,16 +54,16 @@ replaced by `/v1/info` for Server beta clients.
 
 | Legacy path                        | Native server-beta replacement | Adapter | Status                                |
 | ---------------------------------- | ------------------------------ | ------- | ------------------------------------- |
-| `GET  /api/search`                 | `POST /v1/search`              | _(none)_ | unsupported (legacy GET — see note 1) |
-| `GET  /api/timeline`               | _(none yet)_                   | _(none)_ | unsupported                           |
-| `GET  /api/search/observations`    | `POST /v1/search`              | _(none)_ | unsupported (legacy shape; new clients use `/v1/search`) |
-| `GET  /api/search/by-file`         | _(none yet)_                   | _(none)_ | unsupported                           |
-| `GET  /api/context/recent`         | `POST /v1/context`             | _(none)_ | unsupported (legacy GET shape)        |
-| `GET  /api/context/preview`        | _(none yet)_                   | _(none)_ | unsupported                           |
-| `GET  /api/context/inject`         | _(none yet)_                   | _(none)_ | unsupported                           |
-| `POST /api/context/semantic`       | `POST /v1/context`             | _(none)_ | unsupported                           |
-| `GET  /api/onboarding/explainer`   | _(none yet)_                   | _(none)_ | unsupported                           |
-| `GET  /api/timeline/by-query`      | _(none yet)_                   | _(none)_ | unsupported                           |
+| `GET  /api/search` | `POST /v1/search` | _(none)_ | n/a — MCP `search` and hooks call `/v1/search`; the SQLite response shape is not rebuilt (note 1) |
+| `GET  /api/timeline` | `POST /v1/context` (recency) / `POST /v1/search` | _(none)_ | n/a — anchor/depth timeline walks local SQLite rows; the server answers "recent" and "relevant" instead |
+| `GET  /api/search/observations` | `POST /v1/search` | _(none)_ | n/a — legacy shape; new clients use `/v1/search` |
+| `GET  /api/search/by-file` | _(none)_ | _(none)_ | n/a — file-context hook reads the local checkout; the server stores no file index |
+| `GET  /api/context/recent` | `POST /v1/context` (no `query`) | _(none)_ | native — recency mode; the SessionStart hook uses it |
+| `GET  /api/context/preview` | _(none)_ | _(none)_ | n/a — viewer settings preview; server settings are env vars |
+| `GET  /api/context/inject` | `POST /v1/context` (no `query`) | _(none)_ | native — SessionStart hook reads it through `ServerContextRows` |
+| `POST /api/context/semantic` | `POST /v1/context` (with `query`) | _(none)_ | native (AMEM-9) — the UserPromptSubmit hook calls it in server mode with no worker; ranked by Postgres full-text relevance, `format` is not applied |
+| `GET  /api/onboarding/explainer` | _(none)_ | _(none)_ | n/a — static viewer onboarding text |
+| `GET  /api/timeline/by-query` | `POST /v1/search` | _(none)_ | n/a — same as `/api/timeline` |
 
 > Note 1: legacy `GET /api/search` accepts query-string parameters and
 > returns a denormalized SQLite-shaped result. The Server beta `/v1/search`
@@ -74,16 +78,16 @@ replaced by `/v1/info` for Server beta clients.
 
 | Legacy path             | Native server-beta replacement | Adapter | Status        |
 | ----------------------- | ------------------------------ | ------- | ------------- |
-| `POST /api/memory/save` | `POST /v1/memories`            | _(none)_ | unsupported (legacy schema — new clients use `/v1/memories`) |
+| `POST /api/memory/save` | `POST /v1/memories` | _(none)_ | native — MCP `observation_add` and `/v1/memories`; legacy schema is not rebuilt |
 
 ## Settings and runtime control
 
 | Legacy path                  | Native server-beta replacement | Adapter | Status |
 | ---------------------------- | ------------------------------ | ------- | ------ |
-| `GET  /api/settings`         | _(none — settings are env vars in server-beta)_ | _(none)_ | unsupported |
-| `POST /api/settings`         | _(none — settings are env vars in server-beta)_ | _(none)_ | unsupported |
-| `GET  /api/mcp/status`       | `GET /v1/info`                 | _(none)_ | unsupported (legacy shape) |
-| `POST /api/mcp/toggle`       | _(none — server-beta MCP is always on)_ | _(none)_ | unsupported |
+| `GET  /api/settings` | _(none — settings are env vars in server-beta)_ | _(none)_ | n/a — settings are env vars on the server; there is no mutable settings file |
+| `POST /api/settings` | _(none — settings are env vars in server-beta)_ | _(none)_ | n/a — settings are env vars on the server; there is no mutable settings file |
+| `GET  /api/mcp/status` | `GET /v1/info` | _(none)_ | n/a — the MCP endpoint is `/v1/mcp` and is always on; `/v1/info` reports it |
+| `POST /api/mcp/toggle` | _(none — server-beta MCP is always on)_ | _(none)_ | n/a — the server MCP endpoint cannot be switched off from a client (authorisation is the API key scope) |
 
 Settings in Server beta are environment variables and the API key surface in
 `api_keys`; there is no mutable user-settings JSON file.
@@ -92,27 +96,27 @@ Settings in Server beta are environment variables and the API key surface in
 
 | Legacy path             | Native server-beta replacement      | Adapter | Status                    |
 | ----------------------- | ----------------------------------- | ------- | ------------------------- |
-| `GET  /api/logs`        | _(none — server-beta logs to stdout)_ | _(none)_ | unsupported              |
-| `POST /api/logs/clear`  | _(none — log is append-only stream)_ | _(none)_ | unsupported              |
+| `GET  /api/logs` | _(none — server-beta logs to stdout)_ | _(none)_ | n/a — the server logs to stdout for the container/host to collect |
+| `POST /api/logs/clear` | _(none — log is append-only stream)_ | _(none)_ | n/a — there is no log file to clear |
 
 ## Data viewer (read-only legacy data)
 
 | Legacy path                       | Native server-beta replacement | Adapter | Status                       |
 | --------------------------------- | ------------------------------ | ------- | ---------------------------- |
-| `GET  /api/observations`          | `POST /v1/search` / `/v1/context` | _(none)_ | unsupported (see note 2)   |
-| `GET  /api/summaries`             | _(none yet)_                   | _(none)_ | unsupported (note 2)         |
-| `GET  /api/prompts`               | _(none yet)_                   | _(none)_ | unsupported (note 2)         |
-| `GET  /api/observation/:id`       | _(none yet)_                   | _(none)_ | unsupported                  |
-| `GET  /api/observations/by-file`  | _(none yet)_                   | _(none)_ | unsupported                  |
-| `POST /api/observations/batch`    | _(none yet)_                   | _(none)_ | unsupported                  |
-| `GET  /api/session/:id`           | `GET /v1/sessions/:id`         | _(none)_ | unsupported (legacy shape)   |
-| `POST /api/sdk-sessions/batch`    | _(none yet)_                   | _(none)_ | unsupported                  |
-| `GET  /api/prompt/:id`            | _(none yet)_                   | _(none)_ | unsupported                  |
-| `GET  /api/stats`                 | _(none yet)_                   | _(none)_ | unsupported                  |
-| `GET  /api/projects`              | `GET /v1/projects` (planned)   | _(none)_ | unsupported                  |
-| `GET  /api/processing-status`     | _(none yet)_                   | _(none)_ | unsupported                  |
-| `POST /api/processing`            | _(none yet)_                   | _(none)_ | unsupported                  |
-| `POST /api/import`                | _(none yet)_                   | _(none)_ | unsupported                  |
+| `GET  /api/observations` | `POST /v1/search` / `/v1/context` | _(none)_ | n/a — viewer table shape (note 2); reads go through `/v1/search` and `/v1/context` |
+| `GET  /api/summaries` | `POST /v1/context` (`summaryLimit`) | _(none)_ | n/a — viewer table shape (note 2); summaries are `kind=summary` observations returned by `/v1/context` |
+| `GET  /api/prompts` | _(none)_ | _(none)_ | n/a — viewer only (note 2); prompts are stored as session metadata and events |
+| `GET  /api/observation/:id` | `GET /v1/events/:id/observations` | _(none)_ | n/a — viewer detail view (note 2) |
+| `GET  /api/observations/by-file` | _(none)_ | _(none)_ | n/a — no file index on the server |
+| `POST /api/observations/batch` | `POST /v1/events/batch` | _(none)_ | n/a — server ingestion is events; observations are generated on the queue |
+| `GET  /api/session/:id` | `GET /v1/sessions/:id` | _(none)_ | native — different payload shape; no adapter |
+| `POST /api/sdk-sessions/batch` | _(none)_ | _(none)_ | n/a — viewer batch lookup of worker session rows |
+| `GET  /api/prompt/:id` | _(none)_ | _(none)_ | n/a — viewer only (note 2) |
+| `GET  /api/stats` | `GET /v1/usage` | _(none)_ | n/a — viewer dashboard counts; usage and quota are `/v1/usage` |
+| `GET  /api/projects` | `GET /v1/connect` | _(none)_ | n/a — an API key sees its own team and project only; there is no cross-tenant project list |
+| `GET  /api/processing-status` | `GET /v1/jobs`, `GET /api/health` (queue lane counts) | _(none)_ | native — job state and per-lane counts replace the worker spinner flag |
+| `POST /api/processing` | _(none)_ | _(none)_ | n/a — sets the viewer spinner flag on the worker |
+| `POST /api/import` | `POST /v1/events/batch` | _(none)_ | n/a — server import is event ingestion; there is no SQLite dump to load |
 
 > Note 2: the legacy data viewer routes return SQLite-shaped rows joined
 > across worker-specific tables (e.g. `sdk_sessions.message_id`). Server
@@ -121,7 +125,7 @@ Settings in Server beta are environment variables and the API key surface in
 > with the canonical `/v1/*` API. **Out of scope for Phase 9.** The viewer
 > UI continues to use the worker's `/api/*` data routes for now; in Server
 > beta-only deployments the viewer is expected to call `/v1/*` directly
-> (planned for a follow-up phase). Listed as `unsupported` so that callers
+> (planned for a follow-up phase). Listed as `n/a` so that callers
 > know they MUST run the worker runtime if they need the legacy SQLite
 > data viewer.
 
@@ -129,14 +133,14 @@ Settings in Server beta are environment variables and the API key surface in
 
 | Legacy path                         | Native server-beta replacement | Adapter | Status        |
 | ----------------------------------- | ------------------------------ | ------- | ------------- |
-| `POST /api/corpus`                  | _(none yet)_                   | _(none)_ | unsupported   |
-| `GET  /api/corpus`                  | _(none yet)_                   | _(none)_ | unsupported   |
-| `GET  /api/corpus/:name`            | _(none yet)_                   | _(none)_ | unsupported   |
-| `DELETE /api/corpus/:name`          | _(none yet)_                   | _(none)_ | unsupported   |
-| `POST /api/corpus/:name/rebuild`    | _(none yet)_                   | _(none)_ | unsupported   |
-| `POST /api/corpus/:name/prime`      | _(none yet)_                   | _(none)_ | unsupported   |
-| `POST /api/corpus/:name/query`      | _(none yet)_                   | _(none)_ | unsupported   |
-| `POST /api/corpus/:name/reprime`    | _(none yet)_                   | _(none)_ | unsupported   |
+| `POST /api/corpus` | _(none)_ | _(none)_ | n/a — corpora are a Chroma-backed worker feature; the server is Postgres-only |
+| `GET  /api/corpus` | _(none)_ | _(none)_ | n/a — corpora are a Chroma-backed worker feature; the server is Postgres-only |
+| `GET  /api/corpus/:name` | _(none)_ | _(none)_ | n/a — corpora are a Chroma-backed worker feature; the server is Postgres-only |
+| `DELETE /api/corpus/:name` | _(none)_ | _(none)_ | n/a — corpora are a Chroma-backed worker feature; the server is Postgres-only |
+| `POST /api/corpus/:name/rebuild` | _(none)_ | _(none)_ | n/a — corpora are a Chroma-backed worker feature; the server is Postgres-only |
+| `POST /api/corpus/:name/prime` | _(none)_ | _(none)_ | n/a — corpora are a Chroma-backed worker feature; the server is Postgres-only |
+| `POST /api/corpus/:name/query` | _(none)_ | _(none)_ | n/a — corpora are a Chroma-backed worker feature; the server is Postgres-only |
+| `POST /api/corpus/:name/reprime` | _(none)_ | _(none)_ | n/a — corpora are a Chroma-backed worker feature; the server is Postgres-only |
 
 Corpora are a Chroma-backed worker feature. The Server beta storage layer is
 Postgres-only. Migration of the corpus subsystem to Server beta is out of
@@ -146,7 +150,21 @@ scope for Phase 9.
 
 | Legacy path                | Native server-beta replacement | Adapter | Status      |
 | -------------------------- | ------------------------------ | ------- | ----------- |
-| `GET /api/chroma/status`   | _(none — server-beta is Postgres-only)_ | _(none)_ | unsupported |
+| `GET /api/chroma/status` | _(none — server-beta is Postgres-only)_ | _(none)_ | n/a — the server has no Chroma; search is Postgres full-text |
+
+## Server-only routes (no legacy equivalent)
+
+| Route | What it does | Queue lane |
+| ----- | ------------ | ---------- |
+| `POST /v1/sessions/:id/end` | Ends a session and queues its summary | `summary` (`server_beta_generate_summary`) |
+| `POST /v1/events` | Stores an event and queues observation generation | `event` (`server_beta_generate_event`) |
+| `POST /v1/observations/:id/reindex` (AMEM-9) | Refreshes one observation's search index entry in place; `202` with a `generationJob` to poll on `GET /v1/jobs/:id` | `reindex` (`server_beta_reindex`) |
+
+Reindex needs no model: its worker rewrites the observation's own content so
+Postgres recomputes the generated `content_search` column. It has its own lane
+so a reindex never waits behind a provider call. Like every `/v1` route it is
+scoped by the API key's team and project; another team's observation id answers
+404, a project key aimed at a sibling project answers 403.
 
 ## Anti-pattern guards (referenced in Phase 9)
 

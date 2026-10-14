@@ -6,7 +6,7 @@ import type {
   ObservationGenerationJobStatus
 } from '../../storage/postgres/generation-jobs.js';
 
-export type ServerGenerationJobKind = 'event' | 'summary';
+export type ServerGenerationJobKind = 'event' | 'summary' | 'reindex';
 
 export type ServerGenerationJobStatus = ObservationGenerationJobStatus;
 
@@ -47,19 +47,38 @@ export interface GenerateSessionSummaryJob extends ServerGenerationJob {
   server_session_id: string;
 }
 
+// Refreshes one observation's search index entry in place. No provider call:
+// the lane exists so a bulk or slow reindex never queues behind generation.
+export interface ReindexObservationJob extends ServerGenerationJob {
+  kind: 'reindex';
+  observation_id: string;
+}
+
 export type ServerGenerationJobPayload =
   | GenerateObservationsForEventJob
-  | GenerateSessionSummaryJob;
+  | GenerateSessionSummaryJob
+  | ReindexObservationJob;
 
 export const SERVER_JOB_QUEUE_NAMES: Record<ServerGenerationJobKind, string> = {
   event: 'server_beta_generate_event',
-  summary: 'server_beta_generate_summary'
+  summary: 'server_beta_generate_summary',
+  reindex: 'server_beta_reindex'
 };
 
 export const SERVER_JOB_KIND_PREFIX: Record<ServerGenerationJobKind, string> = {
   event: 'evt',
-  summary: 'sum'
+  summary: 'sum',
+  reindex: 'rdx'
 };
+
+/** The queue lane a given outbox source_type is delivered on. */
+export function laneForSourceType(
+  sourceType: ObservationGenerationJobSourceType,
+): ServerGenerationJobKind {
+  if (sourceType === 'session_summary') return 'summary';
+  if (sourceType === 'observation_reindex') return 'reindex';
+  return 'event';
+}
 
 // Phase 11 — Zod schema validates payloads at the queue boundary so a
 // malformed enqueue is rejected synchronously rather than silently producing
@@ -95,9 +114,15 @@ export const GenerateSessionSummaryJobSchema = baseFieldsSchema.extend({
   server_session_id: z.string().min(1),
 });
 
+export const ReindexObservationJobSchema = baseFieldsSchema.extend({
+  kind: z.literal('reindex'),
+  observation_id: z.string().min(1),
+});
+
 export const ServerGenerationJobPayloadSchema = z.discriminatedUnion('kind', [
   GenerateObservationsForEventJobSchema,
   GenerateSessionSummaryJobSchema,
+  ReindexObservationJobSchema,
 ]);
 
 export class ServerGenerationJobPayloadValidationError extends Error {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { logger } from '../../utils/logger.js';
+import { laneForSourceType, type ServerGenerationJobKind } from '../jobs/types.js';
 import {
   PostgresObservationGenerationJobEventsRepository,
   PostgresObservationGenerationJobRepository,
@@ -24,7 +25,7 @@ export interface ReclaimQueue {
 export interface ReclaimStaleProcessingJobsOptions {
   pool: PostgresQueryable;
   staleAfterMs: number;
-  resolveQueue: (lane: 'event' | 'summary') => ReclaimQueue | null;
+  resolveQueue: (lane: ServerGenerationJobKind) => ReclaimQueue | null;
   limit?: number;
 }
 
@@ -99,7 +100,7 @@ async function republish(
   repo: PostgresObservationGenerationJobRepository,
   options: ReclaimStaleProcessingJobsOptions,
 ): Promise<boolean> {
-  const queue = options.resolveQueue(job.sourceType === 'session_summary' ? 'summary' : 'event');
+  const queue = options.resolveQueue(laneForSourceType(job.sourceType));
   let failure: string | null = null;
   if (!queue || !job.bullmqJobId) {
     failure = !queue ? 'no queue for lane' : 'job has no bullmq_job_id';

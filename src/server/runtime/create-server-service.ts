@@ -234,11 +234,11 @@ async function buildGenerationWorkerManager(
       'queue manager is disabled; set MEMINDEX_QUEUE_ENGINE=bullmq to enable provider generation.',
     );
   }
-  const provider = injectedProvider ?? await buildServerGenerationProviderFromEnv();
+  // No model configured is not "no worker": the reindex lane needs none, and
+  // the endpoint that feeds it is always on.
+  const provider = injectedProvider ?? await buildServerGenerationProviderFromEnv() ?? undefined;
   if (!provider) {
-    return new DisabledServerGenerationWorkerManager(
-      'no server generation provider configured; set MEMINDEX_SERVER_PROVIDER and the matching API key to enable.',
-    );
+    logger.warn('SYSTEM', 'no server generation provider configured; only the reindex lane will run. Set MEMINDEX_SERVER_PROVIDER and the matching API key to enable generation.');
   }
   return new ActiveServerGenerationWorkerManager({
     pool,

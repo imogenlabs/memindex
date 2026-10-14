@@ -124,3 +124,7 @@ Right-to-erasure. Both require **write** scope and are scoped to the caller's te
 
 - `DELETE /v1/memories/:id` — delete a single observation (its sources cascade). `404` if it doesn't exist for the team.
 - `DELETE /v1/projects/:projectId/memory` — purge ALL captured content for a project (observations, agent events, sessions, generation jobs); keeps the project shell. Returns per-table `counts`. `404` if the project doesn't belong to the team. Both are audited (`observation.deleted` / `project.memory_purged`).
+
+## Reindex
+
+- `POST /v1/observations/:id/reindex` — requires **write** scope. Queues a refresh of one observation's search index entry on the server's `reindex` queue lane and answers `202` with a `generationJob`; poll `GET /v1/jobs/:id`. `404` if the observation does not belong to the key's team, `403` if a project-scoped key names another project's observation. Audited as `observation.reindex_requested`.

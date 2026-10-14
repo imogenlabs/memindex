@@ -33,6 +33,9 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PostgresServerSessionsRepository } from '../../../storage/postgres/server-sessions.js';
 import { IngestEventsService, type EnqueueOutcome } from '../../services/IngestEventsService.js';
 import { EndSessionService } from '../../services/EndSessionService.js';
+import { ReindexObservationService } from '../../services/ReindexObservationService.js';
+import { laneForSourceType, type ServerGenerationJobKind } from '../../jobs/types.js';
+import type { ObservationGenerationJobSourceType } from '../../../storage/postgres/generation-jobs.js';
 import { normalizePlatformSource, normalizePlatformSourceOrNull } from '../../../shared/platform-source.js';
 import {
   SERVER_CONTEXT_MAX_LIMIT,
@@ -68,6 +71,7 @@ export interface ServerV1PostgresRoutesOptions {
   // pick up — never claim observations were generated.
   getEventQueue?: () => ReturnType<ActiveServerQueueManager['getQueue']> | null;
   getSummaryQueue?: () => ReturnType<ActiveServerQueueManager['getQueue']> | null;
+  getReindexQueue?: () => ReturnType<ActiveServerQueueManager['getQueue']> | null;
 }
 
 interface BatchPreValidationFailure {
@@ -123,6 +127,7 @@ async function waitForTerminalJob(
 export class ServerV1PostgresRoutes implements RouteHandler {
   private readonly ingestEvents: IngestEventsService;
   private readonly endSession: EndSessionService;
+  private readonly reindexObservation: ReindexObservationService;
 
   constructor(private readonly options: ServerV1PostgresRoutesOptions) {
     this.ingestEvents = new IngestEventsService({
@@ -132,6 +137,10 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     this.endSession = new EndSessionService({
       pool: options.pool,
       resolveSummaryQueue: () => this.resolveQueue('summary') as never,
+    });
+    this.reindexObservation = new ReindexObservationService({
+      pool: options.pool,
+      resolveReindexQueue: () => this.resolveQueue('reindex') as never,
     });
   }
 
@@ -1151,6 +1160,45 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     app.get('/v1/mcp', readAuth, mcpHandler);
 
     // DELETE /v1/memories/:id — forget a single observation (sources cascade).
+    // POST /v1/observations/:id/reindex — refresh one observation's search
+    // index entry on the server's reindex queue lane. 202: the work is queued;
+    // poll GET /v1/jobs/:id. The observation is resolved by id AND the key's
+    // team, and a project-scoped key is held to its own project.
+    app.post('/v1/observations/:id/reindex', writeAuth, this.asyncHandler(async (req, res) => {
+      const teamId = this.requireTeamId(req, res);
+      if (!teamId) return;
+      let result;
+      try {
+        result = await this.reindexObservation.request({
+          observationId: this.routeParam(req.params.id),
+          teamId,
+          apiKeyId: req.authContext?.apiKeyId ?? null,
+          actorId: await this.resolveActorId(req),
+          requestId: req.requestId ?? null,
+          allowedProjectId: req.authContext?.projectId ?? null,
+        });
+      } catch (error) {
+        const err = error instanceof Error ? error : new Error(String(error));
+        logger.warn('SYSTEM', 'observation.reindex failed', { requestId: req.requestId ?? null }, err);
+        this.handleDbError(err, res, 'observation.reindex');
+        return;
+      }
+      if (result.kind === 'not_found') {
+        res.status(404).json({ error: 'NotFound', message: 'Observation not found' });
+        return;
+      }
+      if (result.kind === 'forbidden') {
+        res.status(403).json({ error: 'Forbidden', message: 'API key is scoped to a different project' });
+        return;
+      }
+      await this.auditWrite(req, 'observation.reindex_requested', result.outbox.sourceId, result.outbox.projectId, {
+        generationJobId: result.outbox.id,
+      });
+      res.status(202).json({
+        generationJob: serializeGenerationJob(result.outbox, result.enqueueState),
+      });
+    }));
+
     app.delete('/v1/memories/:id', writeAuth, this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -1223,8 +1271,10 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     }
   }
 
-  private resolveQueue(lane: 'summary' | 'event'): ReturnType<ActiveServerQueueManager['getQueue']> | null {
-    const override = lane === 'summary' ? this.options.getSummaryQueue : this.options.getEventQueue;
+  private resolveQueue(lane: ServerGenerationJobKind): ReturnType<ActiveServerQueueManager['getQueue']> | null {
+    const override = lane === 'summary'
+      ? this.options.getSummaryQueue
+      : lane === 'reindex' ? this.options.getReindexQueue : this.options.getEventQueue;
     if (override) {
       return override();
     }
@@ -1822,7 +1872,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
   // and cancels can publish to the same lane the original ingest used.
   private resolveEventQueueForRetry(row: { source_type: string }):
     { add: (jobId: string, payload: unknown, options?: unknown) => Promise<unknown>; remove: (jobId: string) => Promise<void> } | null {
-    const lane = row.source_type === 'session_summary' ? 'summary' : 'event';
+    const lane = laneForSourceType(row.source_type as ObservationGenerationJobSourceType);
     const queue = this.resolveQueue(lane);
     if (!queue) return null;
     return queue as never;

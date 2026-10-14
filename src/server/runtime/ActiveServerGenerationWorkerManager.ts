@@ -7,7 +7,8 @@ import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { DEFAULT_PROVIDER_GENERATE_TIMEOUT_MS, ProviderObservationGenerator } from '../generation/ProviderObservationGenerator.js';
 import { reclaimStaleProcessingJobs } from '../generation/reclaimStaleProcessingJobs.js';
 import type { ServerGenerationProvider } from '../generation/providers/shared/types.js';
-import type { ServerGenerationJobPayload } from '../jobs/types.js';
+import { ReindexObservationProcessor } from '../generation/ReindexObservationProcessor.js';
+import type { ServerGenerationJobKind, ServerGenerationJobPayload } from '../jobs/types.js';
 import type { ActiveServerQueueManager } from './ActiveServerQueueManager.js';
 import type {
   ServerBoundaryHealth,
@@ -29,7 +30,8 @@ const STALE_LOCK_MULTIPLIER = 3;
 export interface ActiveServerGenerationWorkerManagerOptions {
   pool: PostgresPool;
   queueManager: ActiveServerQueueManager;
-  provider: ServerGenerationProvider;
+  // Absent when no model is configured: only the reindex lane runs then.
+  provider?: ServerGenerationProvider | undefined;
   workerId?: string;
   // Test seam: replace the generator with a stub.
   generatorFactory?: (
@@ -43,20 +45,23 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
   readonly kind = 'generation-worker-manager' as const;
   private started = false;
   private closed = false;
-  private readonly generator: ProviderObservationGenerator;
+  private readonly generator: ProviderObservationGenerator | null;
   private readonly workerId: string;
   private staleSweepTimer: ReturnType<typeof setInterval> | null = null;
   private staleSweepInFlight = false;
 
   constructor(private readonly options: ActiveServerGenerationWorkerManagerOptions) {
     this.workerId = options.workerId ?? `server-${process.pid}`;
-    this.generator = options.generatorFactory
-      ? options.generatorFactory(options.pool, options.provider, this.workerId)
-      : new ProviderObservationGenerator({
-          pool: options.pool,
-          provider: options.provider,
-          workerId: this.workerId,
-        });
+    const provider = options.provider;
+    this.generator = !provider
+      ? null
+      : options.generatorFactory
+        ? options.generatorFactory(options.pool, provider, this.workerId)
+        : new ProviderObservationGenerator({
+            pool: options.pool,
+            provider,
+            workerId: this.workerId,
+          });
   }
 
   /**
@@ -67,9 +72,10 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
    */
   start(): void {
     if (this.started) return;
+    const generator = this.generator;
     const dispatcher = async (job: Job<ServerGenerationJobPayload>) => {
       try {
-        return await this.generator.process(job);
+        return await generator!.process(job);
       } catch (error) {
         logger.warn('SYSTEM', 'observation generator failed', {
           jobId: job.id,
@@ -79,18 +85,32 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
         throw error;
       }
     };
-    this.options.queueManager.start('event', dispatcher);
+    if (generator) this.options.queueManager.start('event', dispatcher);
     // Phase 6: wire the summary lane alongside the event lane. Concurrency
     // defaults to 1 per ServerJobQueue config (per the plan), and the same
     // ProviderObservationGenerator dispatches on job.data.source_type via the
     // outbox row reload inside lockOutbox+process.
-    this.options.queueManager.start('summary', dispatcher);
+    if (generator) this.options.queueManager.start('summary', dispatcher);
+    // The reindex lane never calls the provider, so it has its own processor
+    // and a slow provider on the other lanes cannot hold it up.
+    const reindexer = new ReindexObservationProcessor({ pool: this.options.pool, workerId: this.workerId });
+    this.options.queueManager.start('reindex', async (job: Job<ServerGenerationJobPayload>) => {
+      try {
+        return await reindexer.process(job);
+      } catch (error) {
+        logger.warn('SYSTEM', 'observation reindex failed', {
+          jobId: job.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
+    });
 
     // Phase 12 — audit stalled events directly. Phase 11's audit chain now
     // covers the operator and provider lifecycle; stalled jobs come from
     // BullMQ runtime not the HTTP boundary, so we wire them in here. Best-
     // effort: a missing/unscoped audit MUST NOT crash the worker.
-    for (const lane of ['event', 'summary'] as const) {
+    for (const lane of ['event', 'summary', 'reindex'] as const) {
       try {
         const queue = this.options.queueManager.getQueue(lane);
         queue.observe({
@@ -152,7 +172,7 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
   // outbox row by BullMQ jobId (== bullmq_job_id column) so team/project
   // scope is correct on the audit row even when the original API key
   // metadata is unavailable (BullMQ retries can outlive a session).
-  private async auditStalledJob(bullmqJobId: string, lane: 'event' | 'summary'): Promise<void> {
+  private async auditStalledJob(bullmqJobId: string, lane: ServerGenerationJobKind): Promise<void> {
     try {
       await this.writeStalledJobAuditRow(bullmqJobId, lane);
     } catch (error) {
@@ -167,7 +187,7 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
   // `generation_job.stalled` audit row scoped to that row's team/project.
   private async writeStalledJobAuditRow(
     bullmqJobId: string,
-    lane: 'event' | 'summary',
+    lane: ServerGenerationJobKind,
   ): Promise<void> {
     const result = await this.options.pool.query<{
       id: string;
@@ -199,10 +219,12 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
     return {
       status: this.started ? 'active' : 'disabled',
       reason: this.started
-        ? 'BullMQ Worker attached to event queue with ProviderObservationGenerator'
+        ? (this.generator
+          ? 'BullMQ Worker attached to event queue with ProviderObservationGenerator'
+          : 'BullMQ Worker attached to the reindex lane only; no generation provider configured')
         : 'wired but not started',
       details: {
-        provider: this.options.provider.providerLabel,
+        provider: this.options.provider?.providerLabel ?? null,
         workerId: this.workerId,
       },
     };

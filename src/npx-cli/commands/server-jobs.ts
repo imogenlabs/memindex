@@ -510,7 +510,7 @@ async function collectBullmqCounts(): Promise<Record<string, { waiting: number; 
   if (config.engine !== 'bullmq') {
     throw new Error('MEMINDEX_QUEUE_ENGINE is not "bullmq"');
   }
-  const { SERVER_JOB_QUEUE_NAMES } = await import('../../server/jobs/types.js');
+  const { SERVER_JOB_QUEUE_NAMES, laneForSourceType } = await import('../../server/jobs/types.js');
   const out: Record<string, { waiting: number; active: number; completed: number; failed: number; delayed: number; stalled: number }> = {};
   for (const [kind, name] of Object.entries(SERVER_JOB_QUEUE_NAMES)) {
     const queue = new Queue(name, { connection: config.connection, prefix: config.prefix });
@@ -536,8 +536,8 @@ async function republishToBullmq(sourceType: string, jobId: string, payload: Rec
   const { Queue } = await import('bullmq');
   const config = getRedisQueueConfig();
   if (config.engine !== 'bullmq') return;
-  const { SERVER_JOB_QUEUE_NAMES } = await import('../../server/jobs/types.js');
-  const lane = sourceType === 'session_summary' ? SERVER_JOB_QUEUE_NAMES.summary : SERVER_JOB_QUEUE_NAMES.event;
+  const { SERVER_JOB_QUEUE_NAMES, laneForSourceType } = await import('../../server/jobs/types.js');
+  const lane = SERVER_JOB_QUEUE_NAMES[laneForSourceType(sourceType as never)];
   const queue = new Queue(lane, { connection: config.connection, prefix: config.prefix });
   try {
     try { await queue.remove(jobId); } catch { /* terminal slot may be missing */ }
@@ -552,8 +552,8 @@ async function removeFromBullmq(sourceType: string, jobId: string): Promise<void
   const { Queue } = await import('bullmq');
   const config = getRedisQueueConfig();
   if (config.engine !== 'bullmq') return;
-  const { SERVER_JOB_QUEUE_NAMES } = await import('../../server/jobs/types.js');
-  const lane = sourceType === 'session_summary' ? SERVER_JOB_QUEUE_NAMES.summary : SERVER_JOB_QUEUE_NAMES.event;
+  const { SERVER_JOB_QUEUE_NAMES, laneForSourceType } = await import('../../server/jobs/types.js');
+  const lane = SERVER_JOB_QUEUE_NAMES[laneForSourceType(sourceType as never)];
   const queue = new Queue(lane, { connection: config.connection, prefix: config.prefix });
   try {
     await queue.remove(jobId);

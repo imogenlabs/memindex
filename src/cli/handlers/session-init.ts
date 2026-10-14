@@ -16,6 +16,7 @@ import { HOOK_EXIT_CODES, HOOK_TIMEOUTS } from '../../shared/hook-constants.js';
 import { shouldTrackProject as defaultShouldTrackProject } from '../../shared/should-track-project.js';
 import { loadFromFileOnce as defaultLoadFromFileOnce } from '../../shared/hook-settings.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
+import { SERVER_CONTEXT_MAX_LIMIT } from '../../shared/server-context-limits.js';
 import { isCodexInternalPrompt, isInternalProtocolPayload } from '../../utils/tag-stripping.js';
 import {
   resolveRuntimeContext as defaultResolveRuntimeContext,
@@ -56,6 +57,10 @@ let dependencies = defaultDependencies;
 // that stays inside the host's 15 s hook timeout. The server runtime gets half
 // of it, so a server fallback still leaves the worker path a real share.
 const SESSION_INIT_SERVER_TIMEOUT_DIVISOR = 2;
+const SERVER_SEMANTIC_QUERY_MAX_TERMS = 12;
+// A closed <private> block only, like the memory tag stripper; no settings read.
+const PRIVATE_BLOCK_RE = /<private\b[^>]*>[\s\S]*?<\/private\s*>/gi;
+const SERVER_SEMANTIC_CONTEXT_MAX_CHARS = 10_000;
 const SESSION_INIT_MIN_REMAINING_TIMEOUT_MS = 500;
 const CODEX_SESSION_INIT_REQUEST_TIMEOUT_MS = 2_000;
 
@@ -232,9 +237,16 @@ const sessionInit = {
             Math.floor(sessionInitTimeoutMs / SESSION_INIT_SERVER_TIMEOUT_DIVISOR),
           ),
         );
-        // Server does not currently support the same context-injection
-        // protocol as the worker. Skip semantic injection in server mode
-        // until the server context endpoint exists.
+        const additionalContext = semanticInject
+          ? await readServerSemanticContext(runtime, prompt, projectContext.allProjects, platformSource, settings, sessionInitStartedAt, sessionInitTimeoutMs)
+          : '';
+        if (additionalContext) {
+          return {
+            continue: true,
+            suppressOutput: true,
+            hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext },
+          };
+        }
         return { continue: true, suppressOutput: true };
       } catch (error: unknown) {
         if (isServerClientError(error) && error.isFallbackEligible()) {
@@ -387,6 +399,60 @@ async function startServerSession(
     contentSessionId: sessionId,
     project,
   });
+}
+
+/**
+ * Prompt-relevant memory from the server, with no worker involved. The server's
+ * `/v1/context` ranks by full-text relevance when given a query. Postgres
+ * ANDs every word of a query, so a whole prompt would match almost nothing;
+ * the prompt is cut down to its distinct longer words, joined with "or".
+ * The session is already started by now, so any failure here just means no
+ * injected context on this prompt.
+ */
+export function buildServerSemanticQuery(prompt: string): string | null {
+  // <private> text must never leave the machine, and the server logs the query.
+  const words = prompt.replace(PRIVATE_BLOCK_RE, ' ').toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? [];
+  const distinct = [...new Set(words)].slice(0, SERVER_SEMANTIC_QUERY_MAX_TERMS);
+  return distinct.length > 0 ? distinct.join(' or ') : null;
+}
+
+async function readServerSemanticContext(
+  runtime: ServerRuntimeContext,
+  prompt: string,
+  folderProjects: string[],
+  platformSource: string,
+  settings: { MEMINDEX_SEMANTIC_INJECT_LIMIT?: string },
+  startedAt: number,
+  budgetMs: number,
+): Promise<string> {
+  if (prompt.length < 20 || prompt === '[media prompt]') return '';
+  const query = buildServerSemanticQuery(prompt);
+  if (!query) return '';
+  const timeoutMs = remainingSessionInitTimeoutMs(startedAt, budgetMs);
+  if (timeoutMs < SESSION_INIT_MIN_REMAINING_TIMEOUT_MS) {
+    logger.warn('HOOK', 'session-init: skipping server semantic injection because the prompt budget is spent', {
+      remainingMs: timeoutMs,
+    });
+    return '';
+  }
+  try {
+    const result = await runtime.client.contextObservations({
+      projectId: runtime.projectId,
+      query,
+      limit: Math.min(SERVER_CONTEXT_MAX_LIMIT, parseSemanticInjectLimit(settings.MEMINDEX_SEMANTIC_INJECT_LIMIT || '5')),
+      platformSource,
+      ...(folderProjects.length > 0 ? { folderProjects: folderProjects.slice(0, 20) } : {}),
+    }, { timeoutMs });
+    const count = Array.isArray(result?.observations) ? result.observations.length : 0;
+    logger.debug('HOOK', `Server semantic injection: ${count} observations for prompt`, { count });
+    // /v1/context bounds rows, not text; keep the per-prompt injection small.
+    return typeof result?.context === 'string' ? result.context.slice(0, SERVER_SEMANTIC_CONTEXT_MAX_CHARS) : '';
+  } catch (error) {
+    logger.warn('HOOK', 'session-init: server semantic context unavailable', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return '';
+  }
 }
 
 function parseSemanticInjectLimit(value: string | number): number {
