@@ -59,8 +59,8 @@ jobs:
         # AMEM-40: GitHub's hosted runners ship Chrome and ours do not. Chrome for
         # Testing is downloaded into this job's temp folder and put on PATH.
         run: |
-          npx --yes @puppeteer/browsers@3 install chrome@stable --path "$RUNNER_TEMP/browsers" > "$RUNNER_TEMP/chrome.txt"
-          CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt" | cut -d' ' -f2-)
+          npx --yes @puppeteer/browsers@2 install chrome@stable --path "$RUNNER_TEMP/browsers" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt"
+          CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt")
           mkdir -p "$RUNNER_TEMP/chrome-bin"
           ln -sf "$CHROME" "$RUNNER_TEMP/chrome-bin/google-chrome"
           echo "$RUNNER_TEMP/chrome-bin" >> "$GITHUB_PATH"
@@ -116,8 +116,8 @@ jobs:
         # AMEM-40: GitHub's hosted runners ship Chrome and ours do not. Chrome for
         # Testing is downloaded into this job's temp folder and put on PATH.
         run: |
-          npx --yes @puppeteer/browsers@3 install chrome@stable --path "$RUNNER_TEMP/browsers" > "$RUNNER_TEMP/chrome.txt"
-          CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt" | cut -d' ' -f2-)
+          npx --yes @puppeteer/browsers@2 install chrome@stable --path "$RUNNER_TEMP/browsers" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt"
+          CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt")
           mkdir -p "$RUNNER_TEMP/chrome-bin"
           ln -sf "$CHROME" "$RUNNER_TEMP/chrome-bin/google-chrome"
           echo "$RUNNER_TEMP/chrome-bin" >> "$GITHUB_PATH"
