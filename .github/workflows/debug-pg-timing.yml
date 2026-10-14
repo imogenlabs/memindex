@@ -50,29 +50,31 @@ jobs:
           })();
           JS
           node "$RUNNER_TEMP/probe.cjs"
-      - name: Under disk noise, defaults vs fsync off
+      - name: Whole suite under disk noise, defaults vs fsync off
         run: |
           noise() { while true; do dd if=/dev/zero of="$RUNNER_TEMP/noise" bs=1M count=300 oflag=sync 2>/dev/null; sync; done; }
           cat > "$RUNNER_TEMP/tune.cjs" <<'JS'
           const pg = require(process.cwd() + '/node_modules/pg');
           (async () => {
             const c = new pg.Client({ connectionString: process.env.MEMINDEX_TEST_POSTGRES_URL }); await c.connect();
-            for (const q of ["ALTER SYSTEM SET fsync=off", "ALTER SYSTEM SET synchronous_commit=off", "ALTER SYSTEM SET full_page_writes=off", "SELECT pg_reload_conf()"]) await c.query(q);
+            for (const q of ["ALTER SYSTEM SET log_checkpoints=on", "ALTER SYSTEM SET fsync=" + process.env.FS, "ALTER SYSTEM SET synchronous_commit=" + process.env.FS, "ALTER SYSTEM SET full_page_writes=" + process.env.FS, "SELECT pg_reload_conf()"]) await c.query(q);
             await new Promise(r => setTimeout(r, 500));
             console.log('TUNED fsync=' + (await c.query('SHOW fsync')).rows[0].fsync);
             await c.end();
           })();
           JS
+          mapfile -t files < <(grep -rl --include='*.test.ts' 'MEMINDEX_TEST_POSTGRES_URL' tests | sort)
+          pgc=$(docker ps --filter ancestor=postgres:17 -q | head -1)
           run() {
-            label=$1; f=0; worst=0
-            for i in $(seq 1 12); do
-              bun test tests/server/runtime/memories-generation-key.test.ts tests/server/generation/summary-starved-input.test.ts >"$RUNNER_TEMP/o.txt" 2>&1 || { f=$((f+1)); grep -E "\(fail\)" "$RUNNER_TEMP/o.txt" | head -2; }
-              m=$(grep -oE "^\((pass|fail)\).*\[[0-9.]+ms\]" "$RUNNER_TEMP/o.txt" | grep -oE "[0-9.]+ms\]" | tr -d 'ms]' | sort -n | tail -1); echo "  run $i slowest test ${m}ms"
+            label=$1; f=0
+            for i in 1 2 3; do
+              bun test "${files[@]}" >"$RUNNER_TEMP/o.txt" 2>&1 || { f=$((f+1)); grep -E "\(fail\)|hook timed out" "$RUNNER_TEMP/o.txt" | head -4; }
+              grep -oE "^\((pass|fail)\).*\[[0-9.]+ms\]" "$RUNNER_TEMP/o.txt" | sed -E 's/^(.{0,90}).*\[([0-9.]+)ms\]/\2 \1/' | sort -rn | head -3 | sed 's/^/    slow: /'
             done
-            echo "PGNOISE $label on $RUNNER_NAME: $f failures of 12"
+            echo "PGSUITE $label on $RUNNER_NAME: $f failures of 3"
+            docker logs "$pgc" 2>&1 | grep "checkpoint complete" | sed -E 's/.*(checkpoint complete.*)/    \1/' | cut -c1-200 | tail -4
           }
           noise & N=$!
-          run "defaults"
-          node "$RUNNER_TEMP/tune.cjs"
-          run "fsync-off"
+          FS=on node "$RUNNER_TEMP/tune.cjs"; run "defaults"
+          FS=off node "$RUNNER_TEMP/tune.cjs"; run "fsync-off"
           kill $N 2>/dev/null; true
