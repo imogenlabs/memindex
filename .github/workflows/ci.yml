@@ -8,7 +8,7 @@ on:
 jobs:
   build:
     name: typecheck · build · test · bundle-size
-    runs-on: [self-hosted, linux, x64, docker-build]
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -55,8 +55,20 @@ jobs:
       # Scoped to tests/ because workers/sync-hub/test is a vitest-pool-workers
       # suite (imports cloudflare:test — unresolvable under bun test); it runs
       # in the dedicated sync-hub job below.
+      - name: Install Chrome for the viewer browser tests
+        # AMEM-40: GitHub's hosted runners ship Chrome and ours do not. Chrome for
+        # Testing is downloaded into this job's temp folder and put on PATH.
+        run: |
+          npx --yes @puppeteer/browsers@3 install chrome@stable --path "$RUNNER_TEMP/browsers" > "$RUNNER_TEMP/chrome.txt"
+          CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt" | cut -d' ' -f2-)
+          mkdir -p "$RUNNER_TEMP/chrome-bin"
+          ln -sf "$CHROME" "$RUNNER_TEMP/chrome-bin/google-chrome"
+          echo "$RUNNER_TEMP/chrome-bin" >> "$GITHUB_PATH"
+          "$CHROME" --version
+
       - name: Test
-        run: bun test tests
+        # AMEM-40: 30 s per test is a hang guard; the self-hosted runners are slower than GitHub's.
+        run: bun test tests --timeout 30000
 
       # openclaw's suite lives outside tests/ (openclaw/src/index.test.ts), so
       # the scoped step above no longer reaches it — run it explicitly.
@@ -100,8 +112,19 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Install Chrome for the viewer browser tests
+        # AMEM-40: GitHub's hosted runners ship Chrome and ours do not. Chrome for
+        # Testing is downloaded into this job's temp folder and put on PATH.
+        run: |
+          npx --yes @puppeteer/browsers@3 install chrome@stable --path "$RUNNER_TEMP/browsers" > "$RUNNER_TEMP/chrome.txt"
+          CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt" | cut -d' ' -f2-)
+          mkdir -p "$RUNNER_TEMP/chrome-bin"
+          ln -sf "$CHROME" "$RUNNER_TEMP/chrome-bin/google-chrome"
+          echo "$RUNNER_TEMP/chrome-bin" >> "$GITHUB_PATH"
+          "$CHROME" --version
+
       - name: Test
-        run: bun test tests
+        run: bun test tests --timeout 30000
 
   # #3482 was first characterised as a Windows bug, but a bare SIGKILL on the
   # stale worker orphans the identical uvx -> uv -> python chain on POSIX (the
@@ -283,14 +306,15 @@ jobs:
 
       - name: sync-hub tests (main suite)
         working-directory: workers/sync-hub
-        run: bun run test
+        # AMEM-40: a 30 s hang guard instead of vitest's 5 s default on the slower runners.
+        run: bun run test -- --testTimeout=30000
 
       # The WS + DO tests need their own invocation with --maxWorkers=1
       # --no-isolate (documented @cloudflare/vitest-pool-workers limitation),
       # which is exactly what the test:ws script pins.
       - name: sync-hub tests (WebSocket suite)
         working-directory: workers/sync-hub
-        run: bun run test:ws
+        run: bun run test:ws -- --testTimeout=30000
 
   sync-api:
     name: sync-api (postgres · protocol v2 · matrix e2e)
@@ -406,6 +430,17 @@ jobs:
       # See note in the build job: no committed lockfile, so npm install.
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+
+      - name: Provide the docker compose plugin if the runner lacks it
+        # AMEM-40: some self-hosted runners have Docker without the compose plugin.
+        # Download it for this job only (DOCKER_CONFIG points at the job's temp folder).
+        run: |
+          if docker compose version >/dev/null 2>&1; then exit 0; fi
+          mkdir -p "$RUNNER_TEMP/docker/cli-plugins"
+          if [ -f "$HOME/.docker/config.json" ]; then cp "$HOME/.docker/config.json" "$RUNNER_TEMP/docker/"; fi
+          curl -fsSL -o "$RUNNER_TEMP/docker/cli-plugins/docker-compose" https://github.com/docker/compose/releases/download/v5.6.0/docker-compose-linux-x86_64
+          chmod +x "$RUNNER_TEMP/docker/cli-plugins/docker-compose"
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/docker" >> "$GITHUB_ENV"
 
       - name: Verify Docker is available
         run: docker compose version
