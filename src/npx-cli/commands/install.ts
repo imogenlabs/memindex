@@ -192,7 +192,7 @@ function registerMarketplace(): void {
   knownMarketplaces['memindex'] = {
     source: {
       source: 'github',
-      repo: 'smashingtags/memindex',
+      repo: 'imogenlabs/memindex',
     },
     installLocation: marketplaceDirectory(),
     lastUpdated: new Date().toISOString(),

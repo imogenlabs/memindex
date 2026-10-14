@@ -260,7 +260,11 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
 
   it('spends the caller budget on the version probe, not the standalone health timeout (#3434)', async () => {
     versionMatchResult = { matches: true, pluginVersion: PLUGIN_VERSION, workerVersion: PLUGIN_VERSION };
-    const sessionInitBudgetMs = 400;
+    // Must be below the standalone health timeout (3000 ms) so the assertion can
+    // tell the caller's budget from the default, and large enough that a slow
+    // runner cannot spend it before the version probe starts: under 100 ms left,
+    // ensureWorkerRunning skips the probe and this test sees zero calls (AMEM-22).
+    const sessionInitBudgetMs = 2500;
     const workerUtils = await importWorkerUtilsFresh();
 
     await workerUtils.executeWithWorkerFallback('/api/sessions/init', 'POST', {}, { timeoutMs: sessionInitBudgetMs });
