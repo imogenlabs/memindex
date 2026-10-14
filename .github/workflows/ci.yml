@@ -61,6 +61,38 @@ jobs:
       - name: Test (openclaw)
         run: bun test openclaw
 
+  # AMEM-19: the whole suite on macOS, on every pull request. Michael's daily
+  # machine is a Mac and the Linux job cannot see its differences (BSD tools,
+  # kqueue, Bun's pipe handling, a developer's real login on disk). Kept lean:
+  # no typecheck or size guardrails (the Linux job owns those), just build + tests.
+  macos:
+    name: tests on macOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Bun (worker runtime + test runner)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # package-lock.json is gitignored in this repo, so `npm ci` has nothing to
+      # install from; same install step as the Linux job.
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      # The npm tarball test needs the generated dist/ entries.
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: bun test tests
+
   # #3482 was first characterised as a Windows bug, but a bare SIGKILL on the
   # stale worker orphans the identical uvx -> uv -> python chain on POSIX (the
   # descendants re-parent to init instead of surviving a single-PID

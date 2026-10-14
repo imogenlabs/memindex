@@ -290,6 +290,10 @@ describe('#4689 — credential identity is unaffected by the transcript-only dir
   });
 
   it('env-fallback still wins when the default keychain entry is missing (the #4689 reporter scenario)', async () => {
+    // A valid ~/.claude/.credentials.json on the machine running the suite (any
+    // developer Mac with a Claude login) outranks the env token by design, so ask
+    // what the file branch gives here before deciding what this case must see.
+    const storedProbe = await probeStoredCredential();
     setPlatform('darwin');
     stubSettingsFile({ MEMINDEX_CLAUDE_CONFIG_DIR: '', MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: TRANSCRIPT_DIR });
     process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-4689-env-fallback';
@@ -301,7 +305,10 @@ describe('#4689 — credential identity is unaffected by the transcript-only dir
     const result = await readClaudeOAuthToken(fakeExecImpl);
 
     expect(result.kind).toBe('present');
-    if (result.kind === 'present') {
+    if (result.kind === 'present' && storedProbe.kind === 'present') {
+      expect(result.source).toBe('credentials-file');
+      expect(result.token).toBe(storedProbe.token);
+    } else if (result.kind === 'present') {
       expect(result.source).toBe('env-fallback');
       expect(result.token).toBe('sk-ant-oat01-4689-env-fallback');
     }

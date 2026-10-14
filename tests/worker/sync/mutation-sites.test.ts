@@ -26,7 +26,7 @@ import { runOneTimeCwdRemap } from '../../../src/services/infrastructure/Process
 const ISO = '2026-07-09T00:00:00.000Z';
 
 function git(cwd: string, ...args: string[]): void {
-  const r = spawnSync('git', ['-C', cwd, '-c', 'user.email=test@test', '-c', 'user.name=test', ...args], {
+  const r = spawnSync('git', ['-C', cwd, '-c', 'user.email=test@test', '-c', 'user.name=test', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], {
     encoding: 'utf8',
     timeout: 15000,
   });
@@ -36,7 +36,7 @@ function git(cwd: string, ...args: string[]): void {
 }
 
 function gitOutput(cwd: string, ...args: string[]): string {
-  const r = spawnSync('git', ['-C', cwd, '-c', 'user.email=test@test', '-c', 'user.name=test', ...args], {
+  const r = spawnSync('git', ['-C', cwd, '-c', 'user.email=test@test', '-c', 'user.name=test', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], {
     encoding: 'utf8',
     timeout: 15000,
   });

@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { SettingsRoutes } from '../../../../src/services/worker/http/routes/SettingsRoutes.js';
 import { paths } from '../../../../src/shared/paths.js';
+import { SettingsDefaultsManager } from '../../../../src/shared/SettingsDefaultsManager.js';
 
 describe('SessionStart source scope setting', () => {
   const settingsPath = paths.settings();
@@ -10,6 +11,10 @@ describe('SessionStart source scope setting', () => {
   let postSettings: (req: Request, res: Response) => void;
 
   beforeEach(() => {
+    // Loading a missing settings file writes the defaults, so a rejected POST would
+    // look like it changed a file that did not exist. Start from a settings file that
+    // does, whichever test files ran before this one (or none, when the folder runs alone).
+    SettingsDefaultsManager.loadFromFile(settingsPath);
     previousSettings = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf-8') : undefined;
     const app = {
       get: mock(() => {}),

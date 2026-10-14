@@ -19,7 +19,28 @@ function getDirname(): string {
 
 const _dirname = getDirname();
 
+/**
+ * Test-run tripwire. The test preload sets MEMINDEX_TEST_FORBIDDEN_DATA_DIR to the
+ * developer's real data dir; resolving it then is a test about to write into
+ * someone's live memory, so fail loudly instead. The variable is never set outside
+ * the test preload, so this does nothing in production.
+ */
+function assertNotForbiddenDataDir(dir: string): string {
+  const forbidden = process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR;
+  if (forbidden && dir === forbidden) {
+    throw new Error(
+      `A test resolved the real data folder ${dir}. Point MEMINDEX_DATA_DIR at a temporary directory ` +
+      '(and pass env: process.env to any child process the test starts).'
+    );
+  }
+  return dir;
+}
+
 export function resolveDataDir(): string {
+  return assertNotForbiddenDataDir(resolveDataDirUnchecked());
+}
+
+function resolveDataDirUnchecked(): string {
   if (process.env.MEMINDEX_DATA_DIR) {
     return expandHome(process.env.MEMINDEX_DATA_DIR);
   }

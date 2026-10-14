@@ -71,7 +71,9 @@ for (const key of ['Enter', 'Space'] as const) {
         if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
         return result.result.value;
       };
-      const settle = () => evaluate('new Promise(async resolve => { for(let i=0;i<4;i++) await new Promise(requestAnimationFrame); resolve(true); })');
+      // Timers, not requestAnimationFrame: headless Chrome on macOS never fires rAF for a
+      // page it considers hidden, so the old frame wait hung until the 30s test timeout.
+      const settle = () => evaluate('new Promise(async resolve => { for(let i=0;i<4;i++) await new Promise(r => setTimeout(r, 16)); resolve(true); })');
       const press = async (value: 'Enter' | 'Space' | 'Escape') => {
         const code = value === 'Enter' ? 13 : value === 'Space' ? 32 : 27;
         const event = { key: value === 'Space' ? ' ' : value, code: value,

@@ -79,7 +79,18 @@ describe('SSE transport failure isolation', () => {
       expect(new TextDecoder().decode((await reader.read()).value)).toContain('connected');
       let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
-        const closed = reader.read().then(value => value.done, () => true);
+        // Read until the stream ends or errors. The connected frame can reach the client in
+        // more than one chunk; under a loaded suite its tail ("\n\n") used to be taken for
+        // the close and the test failed with `false`.
+        const closed = (async () => {
+          for (;;) {
+            try {
+              if ((await reader.read()).done) return true;
+            } catch {
+              return true;
+            }
+          }
+        })();
         stream!.emit('error', new Error('owned response failure on a live connection'));
         expect(await Promise.race([closed, new Promise<boolean>((_, reject) => {
           timeout = setTimeout(() => reject(new Error('Failed SSE stream stayed open')), 2000);

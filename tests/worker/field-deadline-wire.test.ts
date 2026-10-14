@@ -6,19 +6,21 @@ import { OpenRouterProvider } from '../../src/services/worker/OpenRouterProvider
 test('field deadline cancels real OpenRouter fetch and prevents retries', async () => {
   let requests = 0;
   let disconnected = false;
-  const server = createServer((req, res) => {
-    requests++;
-    // Do not resume() the body: on older Bun versions that keeps the keep-alive
-    // socket open and `res.on('close')` does not fire within the observation
-    // window. The request's own abort/error and socket-close events are the
-    // event-driven, runtime-agnostic signal that the client disconnected.
-    req.on('error', () => { disconnected = true; });
-    req.on('close', () => { if ((req as any).aborted || (req as any).destroyed) disconnected = true; });
-    req.socket.on('close', () => { disconnected = true; });
-    // Deliberately never send headers: cancellation must reach the socket.
+  // Bun.serve, not node:http: on macOS Bun's node:http server never reports a
+  // client disconnect inside the observation window, while the request's own
+  // abort signal fires on every platform the moment the socket closes.
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    idleTimeout: 0,
+    fetch(req) {
+      requests++;
+      req.signal.addEventListener('abort', () => { disconnected = true; });
+      // Deliberately never send headers: cancellation must reach the socket.
+      return new Promise<Response>(() => {});
+    },
   });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address() as { port: number };
+  const address = { port: server.port };
   const nativeTimeout = globalThis.setTimeout;
   const priorLlmTimeout = process.env.MEMINDEX_LLM_TIMEOUT_MS;
   // Keep the per-attempt deadline alive well past the field deadline so this test
@@ -48,8 +50,7 @@ test('field deadline cancels real OpenRouter fetch and prevents retries', async 
     globalThis.setTimeout = nativeTimeout;
     if (priorLlmTimeout === undefined) delete process.env.MEMINDEX_LLM_TIMEOUT_MS;
     else process.env.MEMINDEX_LLM_TIMEOUT_MS = priorLlmTimeout;
-    server.closeAllConnections();
-    await new Promise<void>(resolve => server.close(() => resolve()));
+    server.stop(true);
   }
 }, 5000);
 
