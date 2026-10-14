@@ -128,9 +128,17 @@ jobs:
           npx --yes @puppeteer/browsers@2 install chrome@stable --path "$RUNNER_TEMP/browsers" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt"
           CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt")
           mkdir -p "$RUNNER_TEMP/chrome-bin"
-          ln -sf "$CHROME" "$RUNNER_TEMP/chrome-bin/google-chrome"
+          # A symlink to the binary inside the .app cannot find its frameworks; a launcher can.
+          printf '#!/bin/sh\nexec "%s" "$@"\n' "$CHROME" > "$RUNNER_TEMP/chrome-bin/google-chrome"
+          chmod +x "$RUNNER_TEMP/chrome-bin/google-chrome"
           echo "$RUNNER_TEMP/chrome-bin" >> "$GITHUB_PATH"
           "$CHROME" --version
+          echo "--- headless smoke"
+          "$RUNNER_TEMP/chrome-bin/google-chrome" --headless --no-sandbox --disable-gpu --no-first-run --user-data-dir="$RUNNER_TEMP/smoke-profile" --dump-dom 'data:text/html,<p id=a>ok</p>' > "$RUNNER_TEMP/smoke.txt" 2>&1 &
+          SMOKE=$!
+          for _ in $(seq 1 40); do kill -0 $SMOKE 2>/dev/null || break; sleep 1; done
+          kill $SMOKE 2>/dev/null || true
+          head -c 2000 "$RUNNER_TEMP/smoke.txt"
 
       - name: Test
         run: bun test tests --timeout 30000
