@@ -360,6 +360,8 @@ CREATE TABLE IF NOT EXISTS hosting_accounts (
   delete_after TIMESTAMPTZ,
   deleted_at TIMESTAMPTZ,
   email_outcome TEXT,
+  -- LemonSqueezy's own updated_at of the newest event applied, so a late older event cannot undo a newer one.
+  last_event_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

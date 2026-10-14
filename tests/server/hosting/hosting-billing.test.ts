@@ -123,6 +123,7 @@ describe('managed hosting purchase (AMEM-14)', () => {
     expect(mailer.sent.at(-1)!.to).toBe(`${bought.orderId}@example.test`);
     expect(bought.text).toContain('claude mcp add --transport http memindex https://memory.example.test/v1/mcp');
     expect(bought.text).toContain(`"confirm": "${bought.teamId}"`);
+    expect(bought.text).toContain(bought.projectId); // the search tools ask for it
 
     const project = (await dbPool.query('SELECT name FROM projects WHERE team_id = $1', [bought.teamId])).rows;
     expect(project.map(p => p.name)).toEqual(['default']);
@@ -231,7 +232,7 @@ describe('managed hosting purchase (AMEM-14)', () => {
     const t = await buy();
     const sub = `s${t.orderId}`;
     await webhook(subscriptionEvent({ event: 'subscription_cancelled', subscriptionId: sub, orderId: t.orderId, endsAt: new Date(now.getTime() + 9 * DAY).toISOString() }));
-    const resumed = await webhook(subscriptionEvent({ event: 'subscription_resumed', subscriptionId: sub, orderId: t.orderId, updatedAt: '2026-10-20T00:00:00Z' }));
+    const resumed = await webhook(subscriptionEvent({ event: 'subscription_resumed', subscriptionId: sub, orderId: t.orderId, updatedAt: '2026-10-14T13:00:00Z' }));
     expect(resumed.json).toEqual({ outcome: 'applied', accountStatus: 'active' });
     expect((await call('GET', '/v1/usage', t.key)).status).toBe(200);
 
@@ -239,6 +240,40 @@ describe('managed hosting purchase (AMEM-14)', () => {
     expect((await call('GET', '/v1/usage', t.key)).status).toBe(200);
     await webhook(orderRefunded(t.orderId, 'refunded'));
     expect((await call('GET', '/v1/usage', t.key)).status).toBe(403);
+  });
+
+  it('a late, older cancellation cannot end a subscription that was resumed after it', async () => {
+    const t = await buy();
+    const sub = `s${t.orderId}`;
+    // the resume (newer) is delivered first, then the older cancellation whose end date is already past
+    const resumed = await webhook(subscriptionEvent({ event: 'subscription_resumed', subscriptionId: sub, orderId: t.orderId, updatedAt: '2026-10-14T12:30:00Z' }));
+    expect(resumed.json).toMatchObject({ outcome: 'applied' });
+    const late = await webhook(subscriptionEvent({
+      event: 'subscription_cancelled', subscriptionId: sub, orderId: t.orderId,
+      updatedAt: '2026-10-14T12:10:00Z', endsAt: '2026-10-14T11:59:45Z',
+    }));
+    expect(late.json).toEqual({ outcome: 'stale' });
+    expect((await call('GET', '/v1/usage', t.key)).status).toBe(200);
+    expect((await dbPool.query('SELECT status FROM hosting_accounts WHERE team_id = $1', [t.teamId])).rows[0].status).toBe('active');
+  });
+
+  it('after the service ends, the old key can still delete the kept data, and does nothing else', async () => {
+    const t = await buy();
+    await repos.observations.create({ projectId: t.projectId, teamId: t.teamId, kind: 'manual', content: 'kept for 30 days' });
+    await webhook(subscriptionEvent({ event: 'subscription_expired', subscriptionId: `s${t.orderId}`, orderId: t.orderId, updatedAt: '2026-10-30T00:00:00Z' }));
+    expect((await call('GET', '/v1/usage', t.key)).status).toBe(403);
+    expect((await call('POST', '/v1/memories', t.key, { projectId: t.projectId, content: 'x' })).status).toBe(403);
+    expect((await call('POST', '/v1/account/delete', t.key, { confirm: 'wrong' })).status).toBe(403);
+    expect(await count('SELECT count(*) AS n FROM observations WHERE team_id = $1', [t.teamId])).toBe(1);
+    expect((await call('POST', '/v1/account/delete', t.key, { confirm: t.teamId })).status).toBe(200);
+    expect(await count('SELECT count(*) AS n FROM observations WHERE team_id = $1', [t.teamId])).toBe(0);
+  });
+
+  it('a key the customer revoked on purpose is not brought back by the delete route', async () => {
+    const t = await buy();
+    await dbPool.query('UPDATE api_keys SET revoked_at = now() WHERE team_id = $1', [t.teamId]);
+    expect((await call('POST', '/v1/account/delete', t.key, { confirm: t.teamId })).status).toBe(403);
+    expect(await count('SELECT count(*) AS n FROM teams WHERE id = $1', [t.teamId])).toBe(1);
   });
 
   it('a lifecycle event for an order that never arrived is not accepted (so it is retried)', async () => {

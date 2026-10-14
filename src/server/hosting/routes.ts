@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import express, { type Application, type Request, type RequestHandler, type Response } from 'express';
+import express, { type Application, type Request, type Response } from 'express';
 import type { RouteHandler } from '../../services/server/Server.js';
 import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { logger } from '../../utils/logger.js';
-import { requirePostgresServerAuth } from '../middleware/postgres-auth.js';
+import { parseBearerToken } from '../middleware/request-auth-helpers.js';
+import { verifyKeyForDeletion } from './deletion-auth.js';
 import { handleLemonWebhook, type WebhookDeps } from './webhook.js';
 import type { HostingStore } from './store.js';
 
@@ -36,7 +37,6 @@ export class HostingWebhookRoutes implements RouteHandler {
 export interface HostingAccountRoutesOptions {
   pool: PostgresPool;
   store: HostingStore;
-  authMode?: string;
   now?: () => Date;
 }
 
@@ -44,34 +44,37 @@ export interface HostingAccountRoutesOptions {
  * POST /v1/account/delete: a customer deletes their own team's data at once.
  * Needs a team-wide key that can write, and the team's own id in the body, so
  * a stolen project key or a stray call cannot do it. Unknown, foreign and
- * wrong ids all get the same answer.
+ * wrong ids all get the same answer. It does its own key check (deletion-auth.ts)
+ * because a customer whose service has ended has revoked keys, and still has
+ * the right to delete what is kept for them.
  */
 export class HostingAccountRoutes implements RouteHandler {
   constructor(private readonly options: HostingAccountRoutesOptions) {}
 
   setupRoutes(app: Application): void {
-    const auth: RequestHandler = requirePostgresServerAuth(this.options.pool, {
-      authMode: this.options.authMode,
-      requiredScopes: ['memories:write'],
-    });
-    app.post('/v1/account/delete', auth, async (req: Request, res: Response) => {
+    app.post('/v1/account/delete', async (req: Request, res: Response) => {
       const refuse = () => res.status(403).json({
         error: 'Forbidden',
         message: 'Deleting an account needs a team-wide key and {"confirm": "<your team id>"}',
       });
-      const ctx = req.authContext;
-      const confirm = (req.body as { confirm?: unknown } | undefined)?.confirm;
-      if (!ctx?.teamId || ctx.projectId !== null || typeof confirm !== 'string' || confirm !== ctx.teamId) {
-        refuse();
+      const rawKey = parseBearerToken(req.header('authorization') ?? '') || req.header('x-api-key')?.trim() || null;
+      if (!rawKey) {
+        res.status(401).json({ error: 'Unauthorized', message: 'Missing API key (Authorization: Bearer <key>)' });
         return;
       }
       try {
-        const deleted = await this.options.store.deleteTeamNow(ctx.teamId, (this.options.now ?? (() => new Date()))());
+        const teamId = await verifyKeyForDeletion(this.options.pool, rawKey);
+        const confirm = (req.body as { confirm?: unknown } | undefined)?.confirm;
+        if (!teamId || typeof confirm !== 'string' || confirm !== teamId) {
+          refuse();
+          return;
+        }
+        const deleted = await this.options.store.deleteTeamNow(teamId, (this.options.now ?? (() => new Date()))());
         if (!deleted) {
           refuse();
           return;
         }
-        logger.info('SYSTEM', 'account deleted at the customer\'s request', { teamId: ctx.teamId });
+        logger.info('SYSTEM', 'account deleted at the customer\'s request', { teamId });
         res.status(200).json({ deleted: true });
       } catch (error) {
         logger.error('SYSTEM', 'account delete failed', {}, error instanceof Error ? error : new Error(String(error)));

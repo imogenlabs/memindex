@@ -225,7 +225,6 @@ export class ServerService {
     server.registerRoutes(new HostingAccountRoutes({
       pool: this.graph.postgres.pool,
       store: hostingStore,
-      authMode: this.graph.authMode === 'disabled' ? 'api-key' : this.graph.authMode,
       now: hostingNow,
     }));
 

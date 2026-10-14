@@ -22,6 +22,7 @@ interface AccountRow {
   id: string;
   team_id: string | null;
   status: string;
+  last_event_at: Date | null;
 }
 
 export class PostgresHostingStore implements HostingStore {
@@ -37,11 +38,11 @@ export class PostgresHostingStore implements HostingStore {
         // new id) still make one team: order_id is unique.
         const accountId = newId();
         const inserted = await client.query(
-          `INSERT INTO hosting_accounts (id, order_id, email, variant_id, test_mode, status)
-           VALUES ($1, $2, $3, $4, $5, 'active')
+          `INSERT INTO hosting_accounts (id, order_id, email, variant_id, test_mode, status, last_event_at)
+           VALUES ($1, $2, $3, $4, $5, 'active', $6)
            ON CONFLICT (order_id) DO NOTHING
            RETURNING id`,
-          [accountId, input.orderId, input.email, input.variantId, input.testMode],
+          [accountId, input.orderId, input.email, input.variantId, input.testMode, input.eventAt],
         );
         if (inserted.rowCount === 0) return { status: 'duplicate' as const };
 
@@ -73,7 +74,7 @@ export class PostgresHostingStore implements HostingStore {
   async applyLifecycle(input: LifecycleInput): Promise<LifecycleOutcome> {
     return withPostgresTransaction(this.pool, async (client) => {
       const found = await client.query<AccountRow>(
-        `SELECT id, team_id, status FROM hosting_accounts
+        `SELECT id, team_id, status, last_event_at FROM hosting_accounts
           WHERE order_id = $1 OR ($2::text IS NOT NULL AND subscription_id = $2)
           ORDER BY (order_id = $1) DESC
           LIMIT 1
@@ -84,6 +85,16 @@ export class PostgresHostingStore implements HostingStore {
       // Not recorded as delivered: the purchase may simply not have landed yet.
       if (!account) return { status: 'unknown_account' as const };
       if (!await claimDelivery(client, input.deliveryId, input.eventName)) return { status: 'duplicate' as const };
+
+      // LemonSqueezy can deliver late and out of order. An event older than one
+      // already applied (a cancellation arriving after the resume that undid
+      // it) must not end a paying customer's service.
+      if (input.eventAt && account.last_event_at && input.eventAt.getTime() < account.last_event_at.getTime()) {
+        return { status: 'stale' as const };
+      }
+      if (input.eventAt) {
+        await client.query('UPDATE hosting_accounts SET last_event_at = $2 WHERE id = $1', [account.id, input.eventAt]);
+      }
 
       let accountStatus = account.status;
       if (input.kind === 'link') {

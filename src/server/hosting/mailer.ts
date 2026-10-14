@@ -71,8 +71,8 @@ export function createMailerFromEnv(env: NodeJS.ProcessEnv = process.env): Maile
  * The welcome email. Plain words, no internal names. The setup steps are the
  * ones in docs/server.md ("Connect Claude Code, Codex or any MCP client").
  */
-export function buildWelcomeEmail(input: { key: string; publicUrl: string; teamId: string; retentionDays: number }): { subject: string; text: string } {
-  const { key, publicUrl, teamId, retentionDays } = input;
+export function buildWelcomeEmail(input: { key: string; publicUrl: string; teamId: string; projectId: string; retentionDays: number }): { subject: string; text: string } {
+  const { key, publicUrl, teamId, projectId, retentionDays } = input;
   const mcpUrl = `${publicUrl}/v1/mcp`;
   return {
     subject: 'Your MemIndex hosting is ready',
@@ -94,6 +94,10 @@ export function buildWelcomeEmail(input: { key: string; publicUrl: string; teamI
       `    http_headers = { Authorization = "Bearer ${key}" }`,
       '',
       'Any other MCP client: use the same address and send the same Authorization header.',
+      '',
+      'Your project id (the search tools ask for it):',
+      '',
+      `    ${projectId}`,
       '',
       'This key can save and search memory. The client gets three tools: search, context and recent.',
       '',

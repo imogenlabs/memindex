@@ -91,7 +91,7 @@ describe('LemonSqueezy signature', () => {
 });
 
 describe('welcome email and mailer', () => {
-  const email = buildWelcomeEmail({ key: 'cmem_abc', publicUrl: 'https://memory.example.test', teamId: 'team-1', retentionDays: 30 });
+  const email = buildWelcomeEmail({ key: 'cmem_abc', publicUrl: 'https://memory.example.test', teamId: 'team-1', projectId: 'project-9', retentionDays: 30 });
 
   it('carries the key, the connect steps, the 30-day rule and how to delete now', () => {
     expect(email.text).toContain('cmem_abc');
@@ -100,6 +100,7 @@ describe('welcome email and mailer', () => {
     expect(email.text).toContain('30 days');
     expect(email.text).toContain('/v1/account/delete');
     expect(email.text).toContain('"confirm": "team-1"');
+    expect(email.text).toContain('project-9'); // the search tools ask for the project id
   });
 
   it('is unconfigured without both the Resend key and the from address', () => {

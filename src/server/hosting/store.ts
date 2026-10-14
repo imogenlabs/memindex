@@ -10,6 +10,7 @@ export interface ProvisionInput {
   deliveryId: string;
   eventName: string;
   orderId: string;
+  eventAt: Date | null;
   email: string;
   variantId: string | null;
   testMode: boolean;
@@ -34,6 +35,8 @@ export interface LifecycleInput {
   eventName: string;
   orderId: string;
   subscriptionId: string | null;
+  /** The provider's own timestamp for this event (its updated_at). */
+  eventAt: Date | null;
   kind: LifecycleKind;
   endsAt: Date | null;
   now: Date;
@@ -43,6 +46,8 @@ export interface LifecycleInput {
 export type LifecycleOutcome =
   | { status: 'applied'; accountStatus: string }
   | { status: 'duplicate' }
+  /** Older than an event already applied: recorded, ignored. */
+  | { status: 'stale' }
   | { status: 'unknown_account' };
 
 export interface HostingStore {

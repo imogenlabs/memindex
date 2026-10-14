@@ -91,12 +91,17 @@ export async function handleLemonWebhook(
     eventName: event,
     orderId: orderIdOf(payload),
     subscriptionId: payload.data.type === 'subscriptions' ? payload.data.id : null,
+    eventAt: parseDate(payload.data.attributes.updated_at),
     kind,
     endsAt: parseDate(payload.data.attributes.ends_at),
     now: deps.now(),
     retentionDays: config.retentionDays,
   });
   if (result.status === 'duplicate') return reply(200, { outcome: 'duplicate' });
+  if (result.status === 'stale') {
+    logger.warn('SYSTEM', 'lifecycle event ignored: older than one already applied', { event });
+    return reply(200, { outcome: 'stale' });
+  }
   if (result.status === 'unknown_account') {
     // The purchase may still be on its way. A non-2xx makes LemonSqueezy try again.
     logger.warn('SYSTEM', 'lifecycle event for an order we have no account for yet', { event });
@@ -126,12 +131,13 @@ async function purchase(
     deliveryId: deliveryIdOf(payload),
     eventName: 'order_created',
     orderId: payload.data.id,
+    eventAt: parseDate(attrs.updated_at),
     email,
     variantId: variant,
     testMode: config.mode === 'test',
     keyHash: key.hash,
-    deliver: ({ teamId }) => {
-      const mail = buildWelcomeEmail({ key: key.raw, publicUrl: config.publicUrl, teamId, retentionDays: config.retentionDays });
+    deliver: ({ teamId, projectId }) => {
+      const mail = buildWelcomeEmail({ key: key.raw, publicUrl: config.publicUrl, teamId, projectId, retentionDays: config.retentionDays });
       return deps.mailer.send({ to: email, ...mail });
     },
   });

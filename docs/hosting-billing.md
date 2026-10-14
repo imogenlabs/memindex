@@ -15,7 +15,8 @@ purchase address answers "not found" and nothing is created.
 2. **The server checks the signature.** It must match the signing secret, over
    the exact bytes LemonSqueezy sent. Anything unsigned or wrongly signed gets
    a 401 and changes nothing.
-3. **The server makes the account.** One team, one project called `default`,
+3. **The server makes the account.** One team, one project called `default`
+   (its id goes in the email, because the search tools ask for it),
    and one API key that can save and search (`memories:read`, `memories:write`).
    Only the key's hash is stored, the same as every other key.
 4. **The server emails the buyer** the key, the Claude Code and Codex connect
@@ -28,7 +29,10 @@ purchase address answers "not found" and nothing is created.
    never prints the key.
 
 If LemonSqueezy delivers the same message twice (it does retry), the second
-one is recognised and does nothing: one team, one key, one email.
+one is recognised and does nothing: one team, one key, one email. If messages
+arrive out of order, each is compared with the time of the newest one already
+applied, and an older one is ignored (a late "cancelled" cannot undo a newer
+"resumed").
 
 ## Cancelling
 
@@ -59,8 +63,11 @@ curl -X POST https://memory.example.com/v1/account/delete \
 The team id is in their welcome email. It cannot be undone. It needs a key for
 the whole team that can write (not a one-project key, not a read-only key), and
 the body must name the key's own team, so no other customer's key can do it and
-a stray call cannot. This route works whether or not billing is on, because
-anyone running a server may want to erase a team. Deleting does not cancel the
+a stray call cannot. After a subscription ends the keys are revoked, but the
+buyer's old key still works on this one route (and only this one) so they can
+delete what is being kept for them; a key they revoked themselves does not
+come back. This route works whether or not billing is on, because anyone
+running a server may want to erase a team. Deleting does not cancel the
 subscription at LemonSqueezy; the buyer does that themselves.
 
 ## The switch and the settings
