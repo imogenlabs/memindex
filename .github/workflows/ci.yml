@@ -388,7 +388,9 @@ jobs:
 
       - name: sync-api unit and protocol tests
         working-directory: services/sync-api
-        run: bun test test
+        # AMEM-22: a 30 s hang guard like the other suites; bun's 5 s default fails the
+        # lock and 64-device tests on the slower self-hosted runners.
+        run: bun test test --timeout 30000
 
       - name: protocol-v2 matrix e2e against local sync-api
         run: bun scripts/sync-matrix-e2e.ts
