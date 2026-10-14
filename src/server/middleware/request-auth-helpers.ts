@@ -42,10 +42,13 @@ export function parseHostWithoutPort(rawHost: string): string {
 }
 
 export function hasForwardedClientHeaders(req: Request): boolean {
+  // Read the raw header map (Node lower-cases the names) rather than req.header(),
+  // so the guard also works on requests that never passed through Express.
+  const headers = req.headers ?? {};
   return Boolean(
-    req.header('forwarded')
-      || req.header('x-forwarded-for')
-      || req.header('x-forwarded-host')
-      || req.header('x-real-ip')
+    headers['forwarded']
+      || headers['x-forwarded-for']
+      || headers['x-forwarded-host']
+      || headers['x-real-ip']
   );
 }
