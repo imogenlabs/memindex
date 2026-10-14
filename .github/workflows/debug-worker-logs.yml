@@ -1,0 +1,31 @@
+name: debug-worker-logs
+on:
+  workflow_dispatch:
+  push:
+    branches: [AMEM-22-worker-logs-rotation]
+    paths: ['.github/workflows/debug-worker-logs.yml']
+jobs:
+  loop:
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Install Bun
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: npm ci --no-audit --no-fund
+      - name: Where are we
+        run: |
+          echo "runner=$RUNNER_NAME"; nproc; uptime
+          df -T "${TMPDIR:-/tmp}"
+          d=$(mktemp -d); echo a > $d/f; stat -c 'ino=%i size=%s mtime=%Y ctime=%Z' $d/f
+          mv $d/f $d/f.1; echo b > $d/f; stat -c 'ino=%i size=%s mtime=%Y ctime=%Z' $d/f $d/f.1
+      - name: Fixed script, whole file x50
+        run: |
+          f=0; for i in $(seq 1 50); do bun test tests/scripts/worker-logs*.test.ts >"$RUNNER_TEMP/o.txt" 2>&1 || { f=$((f+1)); echo "FAIL $i"; grep -vE "^\(pass\)" "$RUNNER_TEMP/o.txt" | head -60; }; done
+          echo "FIXED on $RUNNER_NAME: $f failures of 50"
+          [ "$f" = 0 ]
