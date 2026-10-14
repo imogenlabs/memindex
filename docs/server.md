@@ -13,16 +13,21 @@ and a key. This is free; there is no plan to buy.
 1. Give the server a public address (`MEMINDEX_PUBLIC_URL`, for example
    `https://memory.example.com`) and run it with `MEMINDEX_AUTH_MODE=api-key`.
 2. Make a key for each machine, so you can switch off one without touching the
-   rest:
+   rest. Use the server's own key tool (the Postgres one, not the `npx memindex
+   server api-key` shortcut, which manages a separate local key store). In the
+   Docker stack:
 
    ```sh
-   memindex server api-key create --name "laptop"  --scope memories:read,memories:write
-   memindex server api-key create --name "desktop" --scope memories:read,memories:write
+   SERVER="docker compose exec memindex-server bun /opt/memindex/scripts/server-service.cjs"
+   $SERVER server api-key create --name "laptop"  --scope memories:read,memories:write
+   $SERVER server api-key create --name "desktop" --scope memories:read,memories:write
    ```
 
    The key is shown once. Keep it somewhere safe. Keys made this way land in
    the server's default team and project, so every machine shares one memory.
-   To use a different one, add `--team <id> --project <id>`.
+   To use a different one, add `--team <id> --project <id>`. Each machine needs
+   `memories:write` to save and `memories:read` to search. A key for an MCP
+   client that should only look can be made with `--scope memories:read`.
 3. Add the server to your client. The address is always `<server>/v1/mcp` and
    the key goes in an `Authorization: Bearer` header.
 
@@ -45,8 +50,9 @@ and a key. This is free; there is no plan to buy.
    `GET /v1/connect` (with a key) prints the Claude Code command for your server.
 
 The client gets three tools: `search`, `context` and `recent`. Each takes a
-`projectId`. They are read-only: an MCP key can look at memory but never change
-it. A key limited to one project cannot read another.
+`projectId`. The tools only read; they cannot change memory. (A key that also has
+`memories:write` can still save through the REST API, so give MCP-only clients
+a `memories:read` key.) A key limited to one project cannot read another.
 
 **Two machines, one memory.** Each machine saves its own observations with its
 own key. A memory saved on the laptop is searchable from the desktop as soon as
@@ -57,10 +63,10 @@ and a real MCP client, and fails if either machine cannot see the other within
 60 seconds.
 
 **Turning a machine off.** Find the key's id with
-`memindex server api-key list`, then:
+`$SERVER server api-key list`, then:
 
 ```sh
-memindex server api-key revoke <id>
+$SERVER server api-key revoke <id>
 ```
 
 The very next request with that key is refused, including from an MCP session

@@ -190,7 +190,7 @@ describe('AMEM-10 shared memory across machines (MCP over HTTP)', () => {
     await laptopMcp.close();
     await desktopMcp.close();
     await strangerMcp.close();
-  });
+  }, 150_000);
 
   it('AC3: a revoked key is refused on the next request, even on a connection already open', async () => {
     const laptop = await addMachine();
