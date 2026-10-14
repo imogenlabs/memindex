@@ -8,6 +8,10 @@ thin HTTPS shims: hooks capture tool use and stream raw fragments to cmem.ai,
 where **Pro runs the worker and observer server-side**; compiled observations
 are injected back into every new session and every spawned agent.
 
+> **Note:** this plugin was written for upstream claude-mem's hosted service. MemIndex
+> has no hosted server yet, so the plugin has no default one: until `apiBase` (or
+> `CMEM_API_BASE`) names a server, its hooks do nothing.
+
 ## What it does
 
 | Hook | Event sent / behavior |

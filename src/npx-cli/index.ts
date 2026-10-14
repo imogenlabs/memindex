@@ -2,7 +2,6 @@ import '../shared/env-compat.js';
 import { parseArgs, styleText } from 'node:util';
 import { readPluginVersion } from './utils/paths.js';
 import type { InstallOptions } from './commands/install.js';
-import { resolveInstallerProviderChoice } from './installer-provider-choice.js';
 
 const args = process.argv.slice(2);
 const firstArg = args[0]?.toLowerCase() ?? '';
@@ -99,23 +98,11 @@ function parseInstallOptions(argv: string[]): InstallOptions {
     process.exit(1);
   }
   const ide = flag('ide');
-  let resolvedProvider = provider as InstallOptions['provider'];
-  // Non-TTY grok-bot: CMEM Pro is the user default. The 'cmem' sentinel is
-  // prompt-only (install.ts maps it to openrouter + cmem-observer + OAuth).
-  // Interactive installs still get the CMEM/Claude prompt. `--provider host`
-  // stays an explicit loopback-shim opt-in.
-  if (!resolvedProvider && process.stdin.isTTY !== true) {
-    const implicit = resolveInstallerProviderChoice({ ide });
-    if (implicit) {
-      resolvedProvider = implicit as InstallOptions['provider'];
-    }
-  }
   return {
     ide,
-    provider: resolvedProvider,
-    // Both the explicit flag and the grok-bot implicit cmem default are
-    // explicit product choices; install.ts only defaults when this is unset.
-    providerSource: resolvedProvider ? 'flag' : undefined,
+    provider: provider as InstallOptions['provider'],
+    // install.ts only defaults the provider when the flag is unset.
+    providerSource: provider ? 'flag' : undefined,
     model: flag('model'),
     noAutoStart: values['no-auto-start'] === true,
     disableAutoMemory: values['disable-auto-memory'] === true,

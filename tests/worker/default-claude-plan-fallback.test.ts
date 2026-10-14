@@ -1,8 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, spyOn } from 'bun:test';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
 import type { ActiveSession } from '../../src/services/worker-types.js';
 import { logger } from '../../src/utils/logger.js';
-import { paths } from '../../src/shared/paths.js';
 import {
   RATE_LIMIT_RECHECK_COOLDOWN_MS,
   clearQuotaCooldown,
@@ -37,28 +35,24 @@ const { SessionRoutes } = await import('../../src/services/worker/http/routes/Se
  * last); "unset" reads the temp data dir's settings file, whose default is the
  * Anthropic plan as well.
  */
-const CMEM_GATEWAY_BASE = 'https://cmem.ai/api/inference/v1';
-const CMEM_MEMORY_KEY = 'cm_pro_0123456789abcdef01234567';
+const PERSONAL_KEY = 'sk-or-test-key';
 
 const ENV_KEYS = [
   'MEMINDEX_PROVIDER',
   'MEMINDEX_GEMINI_API_KEY',
   'MEMINDEX_OPENROUTER_API_KEY',
   'MEMINDEX_OPENROUTER_BASE_URL',
-  'MEMINDEX_PRO_FALLBACK_AT',
-  'CMEM_PRO_ORIGIN',
   'MEMINDEX_QUOTA_FALLBACK_PROVIDER',
   'MEMINDEX_QUOTA_FALLBACK_MODEL',
   'MEMINDEX_TIER_ROUTING_ENABLED',
 ] as const;
 
-/** Memory on the cmem.ai gateway, the fallback setting left as an install has it. */
-function pinGatewayPrimary(overrides: Record<string, string> = {}): void {
+/** Memory on openrouter with the user's own key, the fallback setting left as an install has it. */
+function pinOpenRouterPrimary(overrides: Record<string, string> = {}): void {
   Object.assign(process.env, {
     MEMINDEX_PROVIDER: 'openrouter',
-    MEMINDEX_OPENROUTER_BASE_URL: CMEM_GATEWAY_BASE,
-    MEMINDEX_OPENROUTER_API_KEY: CMEM_MEMORY_KEY,
-    MEMINDEX_PRO_FALLBACK_AT: '',
+    MEMINDEX_OPENROUTER_BASE_URL: '',
+    MEMINDEX_OPENROUTER_API_KEY: PERSONAL_KEY,
     MEMINDEX_TIER_ROUTING_ENABLED: 'false',
   }, overrides);
 }
@@ -107,7 +101,7 @@ describe('default Anthropic-plan fallback: dispatch', () => {
   afterAll(() => resetQuotaCooldownsForTesting());
 
   it('defaults to the Anthropic plan, whether the setting is absent or persisted as "" by an older install', () => {
-    pinGatewayPrimary();
+    pinOpenRouterPrimary();
     expect(readQuotaFallbackProvider()).toBe('claude');
     process.env.MEMINDEX_QUOTA_FALLBACK_PROVIDER = '';
     expect(readQuotaFallbackProvider()).toBe('claude');
@@ -115,35 +109,35 @@ describe('default Anthropic-plan fallback: dispatch', () => {
     expect(readQuotaFallbackProvider()).toBeNull();
   });
 
-  it('moves gateway work to Claude while a rate-limit / over-capacity breaker holds', () => {
-    pinGatewayPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: '' });
+  it('moves openrouter work to Claude while a rate-limit / over-capacity breaker holds', () => {
+    pinOpenRouterPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: '' });
     recordQuotaExhausted('openrouter', 'The observer is briefly over capacity.', 'rate_limit');
-    expect(selectProviderForGenerator()).toEqual({ provider: 'claude', gatewayProbeClaimId: null, fallbackFrom: 'openrouter' });
+    expect(selectProviderForGenerator()).toEqual({ provider: 'claude', fallbackFrom: 'openrouter' });
     expect(getSelectedProvider()).toBe('claude');
     expect(warnLines).toContain('Primary cannot serve right now; memory runs on the Anthropic plan (Claude) until it recovers');
   });
 
-  it('moves gateway work to Claude while an outage / unusable-reply breaker holds', () => {
-    pinGatewayPrimary();
+  it('moves openrouter work to Claude while an outage / unusable-reply breaker holds', () => {
+    pinOpenRouterPrimary();
     expect(routeAroundUnservableProvider('openrouter', 'Empty response from OpenRouter', 'unavailable')).toBe('claude');
     expect(getQuotaCooldown('openrouter')?.window).toBe('unavailable');
     expect(selectProviderForGenerator().provider).toBe('claude');
   });
 
   it('stays on the primary, arming nothing, when no Claude login or key exists', () => {
-    pinGatewayPrimary();
+    pinOpenRouterPrimary();
     setClaudeFallbackReadinessForTesting(() => false);
     expect(routeAroundUnservableProvider('openrouter', 'upstream 503', 'unavailable')).toBeNull();
     expect(getQuotaCooldown('openrouter')).toBeNull();
     recordQuotaExhausted('openrouter', 'The observer is briefly over capacity.', 'rate_limit');
-    expect(selectProviderForGenerator()).toEqual({ provider: 'openrouter', gatewayProbeClaimId: null });
+    expect(selectProviderForGenerator()).toEqual({ provider: 'openrouter' });
   });
 
   it("stays on the primary when the fallback is turned 'off'", () => {
-    pinGatewayPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'off' });
+    pinOpenRouterPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'off' });
     expect(routeAroundUnservableProvider('openrouter', 'upstream 503', 'unavailable')).toBeNull();
     recordQuotaExhausted('openrouter', 'The observer is briefly over capacity.', 'rate_limit');
-    expect(selectProviderForGenerator()).toEqual({ provider: 'openrouter', gatewayProbeClaimId: null });
+    expect(selectProviderForGenerator()).toEqual({ provider: 'openrouter' });
   });
 
   it('never falls back when Claude is the selected provider', () => {
@@ -153,11 +147,11 @@ describe('default Anthropic-plan fallback: dispatch', () => {
   });
 
   it('re-probes the primary once the window elapses, and returns to it when it recovers', () => {
-    pinGatewayPrimary();
+    pinOpenRouterPrimary();
     recordQuotaExhausted('openrouter', 'over capacity', 'rate_limit', Date.now() - RATE_LIMIT_RECHECK_COOLDOWN_MS - 1);
     expect(selectProviderForGenerator().provider).toBe('openrouter');
     clearQuotaCooldown('openrouter');
-    expect(selectProviderForGenerator()).toEqual({ provider: 'openrouter', gatewayProbeClaimId: null });
+    expect(selectProviderForGenerator()).toEqual({ provider: 'openrouter' });
   });
 
   it('tells the session start that memory is on the Anthropic plan', () => {
@@ -177,7 +171,7 @@ describe('default Anthropic-plan fallback: dispatch', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The generator lifecycle: a gateway failure moves the buffered work to Claude
+// The generator lifecycle: a primary failure moves the buffered work to Claude
 // at once, with no further hook event.
 // ---------------------------------------------------------------------------
 
@@ -214,7 +208,7 @@ function nextTick(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 5));
 }
 
-/** A gateway generator that pauses on `error`, as the OpenAI-compatible base does. */
+/** A primary generator that pauses on `error`, as the OpenAI-compatible base does. */
 function pausingOn(error: ClassifiedProviderError, abortReason: string, starts: { n: number }) {
   return async (session: ActiveSession): Promise<void> => {
     starts.n += 1;
@@ -259,12 +253,12 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
   afterEach(tearDown);
   afterAll(() => resetQuotaCooldownsForTesting());
 
-  async function runGatewayFailure(error: ClassifiedProviderError, abortReason: string) {
+  async function runPrimaryFailure(error: ClassifiedProviderError, abortReason: string) {
     const session = makeSession();
-    const gatewayStarts = { n: 0 };
+    const primaryStarts = { n: 0 };
     let claudeStarts = 0;
     const routes = buildRoutes(session, {
-      openrouter: pausingOn(error, abortReason, gatewayStarts),
+      openrouter: pausingOn(error, abortReason, primaryStarts),
       claude: async () => { claudeStarts += 1; await hang(); },
     });
     await routes.ensureGeneratorRunning(session.sessionDbId, 'observation');
@@ -272,7 +266,7 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
     await nextTick();
     await nextTick();
     clearTimeout(session.scheduledResumeTimer);
-    return { gatewayStarts: gatewayStarts.n, claudeStarts: () => claudeStarts, session };
+    return { primaryStarts: primaryStarts.n, claudeStarts: () => claudeStarts, session };
   }
 
   const overCapacity = (): ClassifiedProviderError => new ClassifiedProviderError('The observer is briefly over capacity.', {
@@ -282,52 +276,32 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
     kind: 'transient', cause: null,
   });
 
-  it('a gateway over-capacity refusal past its retries moves the work to Claude at once', async () => {
-    pinGatewayPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: '' });
-    const run = await runGatewayFailure(overCapacity(), 'rate_limit:rate_limit');
-    expect(run.gatewayStarts).toBe(1);
+  it('an over-capacity refusal past its retries moves the work to Claude at once', async () => {
+    pinOpenRouterPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: '' });
+    const run = await runPrimaryFailure(overCapacity(), 'rate_limit:rate_limit');
+    expect(run.primaryStarts).toBe(1);
     expect(run.claudeStarts()).toBe(1);
     expect(infoLines).toContain('Generator auto-starting (provider-fallback) using Claude SDK');
     expect(getQuotaCooldown('openrouter')?.window).toBe('rate_limit');
   });
 
-  it('a gateway outage (5xx / network) past its retries moves the work to Claude at once', async () => {
-    pinGatewayPrimary();
-    const run = await runGatewayFailure(upstreamDown(), 'transport:transient');
+  it('an outage (5xx / network) past its retries moves the work to Claude at once', async () => {
+    pinOpenRouterPrimary();
+    const run = await runPrimaryFailure(upstreamDown(), 'transport:transient');
     expect(run.claudeStarts()).toBe(1);
     expect(getQuotaCooldown('openrouter')?.window).toBe('unavailable');
   });
 
-  it('a gateway key refusal moves the work to Claude (the trial-expiry fallback)', async () => {
-    const settingsPath = paths.settings();
-    const original = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf-8') : null;
-    try {
-      const settings = original ? JSON.parse(original) : {};
-      writeFileSync(settingsPath, JSON.stringify({ ...settings, MEMINDEX_PRO_FALLBACK_AT: '' }));
-      pinGatewayPrimary();
-      delete process.env.MEMINDEX_PRO_FALLBACK_AT; // the marker lives in the file
-      const refused = new ClassifiedProviderError('Your trial has ended.', {
-        kind: 'auth_invalid', code: 'subscription_inactive', cause: null,
-      });
-      const run = await runGatewayFailure(refused, 'auth:auth_invalid');
-      expect(run.claudeStarts()).toBe(1);
-      expect(selectProviderForGenerator().provider).toBe('claude');
-    } finally {
-      if (original === null) writeFileSync(settingsPath, '{}');
-      else writeFileSync(settingsPath, original);
-    }
-  });
-
   it('a signed-out Claude fallback is taken out of rotation, and the work returns to the recovered primary', async () => {
-    pinGatewayPrimary();
+    pinOpenRouterPrimary();
     const session = makeSession();
-    let gatewayStarts = 0;
+    let primaryStarts = 0;
     let claudeStarts = 0;
-    let gatewayDown = true;
+    let primaryDown = true;
     const routes = buildRoutes(session, {
       openrouter: async (s) => {
-        gatewayStarts += 1;
-        if (!gatewayDown) { await hang(); return; }
+        primaryStarts += 1;
+        if (!primaryDown) { await hang(); return; }
         s.abortReason = 'transport:transient';
         s.abortController.abort();
         throw upstreamDown();
@@ -342,40 +316,40 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
     await nextTick();
     await session.generatorPromise;
     await nextTick();
-    expect(gatewayStarts).toBe(1);
+    expect(primaryStarts).toBe(1);
     expect(claudeStarts).toBe(1);
 
     // Claude is held for its refused credential, so the next event does not
-    // start it again; the gateway is still held, so nothing starts.
+    // start it again; the primary is still held, so nothing starts.
     expect(getQuotaCooldown('claude')?.cause).toBe('auth');
     expect(selectProviderForGenerator().provider).toBe('openrouter');
     await routes.ensureGeneratorRunning(session.sessionDbId, 'observation');
     await nextTick();
     expect(claudeStarts).toBe(1);
-    expect(gatewayStarts).toBe(1);
+    expect(primaryStarts).toBe(1);
 
-    // The session is not stranded as an auth pause: once the gateway recovers,
+    // The session is not stranded as an auth pause: once the primary recovers,
     // the periodic sweep hands the work back to it.
     expect(session.pausedReason).toBe('provider_switch');
-    gatewayDown = false;
+    primaryDown = false;
     clearQuotaCooldown('openrouter');
     expect(routes.resumePendingSessions('periodic-resume')).toBe(1);
     await nextTick();
-    expect(gatewayStarts).toBe(2);
+    expect(primaryStarts).toBe(2);
     expect(claudeStarts).toBe(1);
   });
 
-  it('with no Claude login, the gateway failure waits as before', async () => {
-    pinGatewayPrimary();
+  it('with no Claude login, the primary failure waits as before', async () => {
+    pinOpenRouterPrimary();
     setClaudeFallbackReadinessForTesting(() => false);
-    const run = await runGatewayFailure(upstreamDown(), 'transport:transient');
+    const run = await runPrimaryFailure(upstreamDown(), 'transport:transient');
     expect(run.claudeStarts()).toBe(0);
     expect(getQuotaCooldown('openrouter')).toBeNull();
   });
 
-  it("with the fallback 'off', the gateway failure waits as before", async () => {
-    pinGatewayPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'off' });
-    const run = await runGatewayFailure(overCapacity(), 'rate_limit:rate_limit');
+  it("with the fallback 'off', the primary failure waits as before", async () => {
+    pinOpenRouterPrimary({ MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'off' });
+    const run = await runPrimaryFailure(overCapacity(), 'rate_limit:rate_limit');
     expect(run.claudeStarts()).toBe(0);
   });
 });
@@ -437,8 +411,8 @@ describe('default Anthropic-plan fallback: unusable replies', () => {
     return { sm, session, confirmSpy };
   }
 
-  it('hands a batch the gateway answered twice without XML to Claude instead of dropping it', async () => {
-    pinGatewayPrimary();
+  it('hands a batch openrouter answered twice without XML to Claude instead of dropping it', async () => {
+    pinOpenRouterPrimary();
     const { sm, session, confirmSpy } = await answerTwice(301);
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(sm.getMessageBuffer().getPendingCount(301)).toBe(1);
@@ -448,7 +422,7 @@ describe('default Anthropic-plan fallback: unusable replies', () => {
   });
 
   it('still drops it when Claude cannot take the work', async () => {
-    pinGatewayPrimary();
+    pinOpenRouterPrimary();
     setClaudeFallbackReadinessForTesting(() => false);
     const { sm, confirmSpy } = await answerTwice(302);
     expect(confirmSpy).toHaveBeenCalledWith(302);

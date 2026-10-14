@@ -468,157 +468,35 @@ describe('classifyOpenRouterError', () => {
     expect(upstream.code).toBeUndefined();
   });
 
-  // --- Gateway taxonomy envelope: { error: { code, message, action, url, request_id } } ---
+  // --- An envelope's own `code` never picks the class: status and body do ---
 
-  it('carries an allowance_exhausted envelope verbatim as quota_exhausted', () => {
-    const message = "You've used your $30 CMEM Pro inference allowance for this billing cycle.";
-    const action = 'It resets at the start of your next billing cycle. Need more before then? Email support@cmem.ai.';
-    const err = classifyOpenRouterError({
+  it('classifies a coded envelope by its status, carrying the upstream message', () => {
+    const quota = classifyOpenRouterError({
       status: 402,
-      bodyText: JSON.stringify({
-        error: { code: 'allowance_exhausted', message, action, url: 'https://cmem.ai/dashboard', request_id: 'abc' },
-      }),
-      cause: new Error('402'),
-      requestId: 'header-id',
-    });
-    expect(err.kind).toBe('quota_exhausted');
-    expect(err.code).toBe('allowance_exhausted');
-    expect(err.message).toBe(message);
-    expect(err.action).toBe(action);
-    expect(err.url).toBe('https://cmem.ai/dashboard');
-    expect(err.requestId).toBe('abc'); // body request_id wins over the header id
-    expect(err.retryAfterMs).toBeUndefined();
-  });
-
-  it('maps a key_invalid envelope (401) to auth_invalid', () => {
-    const err = classifyOpenRouterError({
-      status: 401,
-      bodyText: JSON.stringify({
-        error: {
-          code: 'key_invalid',
-          message: "This CMEM Pro key isn't recognized.",
-          action: 'Run `npx memindex pro-setup` to re-link this machine, or copy a fresh key from your dashboard.',
-          url: 'https://cmem.ai/dashboard',
-          request_id: 'req-401',
-        },
-      }),
-      cause: new Error('401'),
-    });
-    expect(err.kind).toBe('auth_invalid');
-    expect(err.code).toBe('key_invalid');
-    expect(err.message).toBe("This CMEM Pro key isn't recognized.");
-    expect(err.action).toContain('npx memindex pro-setup');
-    expect(err.url).toBe('https://cmem.ai/dashboard');
-    expect(err.requestId).toBe('req-401');
-  });
-
-  it('maps a subscription_inactive envelope (402) to auth_invalid', () => {
-    const err = classifyOpenRouterError({
-      status: 402,
-      bodyText: JSON.stringify({
-        error: {
-          code: 'subscription_inactive',
-          message: 'Your CMEM Pro subscription has ended.',
-          action: 'Resubscribe from the dashboard to turn the observer back on.',
-          url: 'https://cmem.ai/dashboard',
-          request_id: 'req-sub',
-        },
-      }),
-      cause: new Error('402'),
-    });
-    expect(err.kind).toBe('auth_invalid');
-    expect(err.code).toBe('subscription_inactive');
-    expect(err.message).toBe('Your CMEM Pro subscription has ended.');
-    expect(err.action).toBe('Resubscribe from the dashboard to turn the observer back on.');
-    expect(err.requestId).toBe('req-sub');
-  });
-
-  it('maps a rate_limited envelope (429, Retry-After: 60) to rate_limit with retryAfterMs=60000', () => {
-    const err = classifyOpenRouterError({
-      status: 429,
-      bodyText: JSON.stringify({
-        error: {
-          code: 'rate_limited',
-          message: 'Too many observer requests in the last minute.',
-          action: 'Retrying automatically in 60s — nothing to do.',
-          request_id: 'req-429',
-        },
-      }),
-      headers: new Headers({ 'retry-after': '60' }),
-      cause: new Error('429'),
-    });
-    expect(err.kind).toBe('rate_limit');
-    expect(err.code).toBe('rate_limited');
-    expect(err.retryAfterMs).toBe(60_000);
-    expect(err.message).toBe('Too many observer requests in the last minute.');
-    expect(err.action).toBe('Retrying automatically in 60s — nothing to do.');
-    expect(err.url).toBeUndefined();
-    expect(err.requestId).toBe('req-429');
-  });
-
-  it('defaults a rate_limited envelope with no Retry-After header to retryAfterMs=60000', () => {
-    const err = classifyOpenRouterError({
-      status: 429,
-      bodyText: JSON.stringify({ error: { code: 'rate_limited', message: 'Too many.', request_id: 'r' } }),
-      cause: new Error('429'),
-    });
-    expect(err.kind).toBe('rate_limit');
-    expect(err.retryAfterMs).toBe(60_000);
-  });
-
-  it('maps an upstream_unavailable envelope (503) to transient', () => {
-    const err = classifyOpenRouterError({
-      status: 503,
-      bodyText: JSON.stringify({
-        error: {
-          code: 'upstream_unavailable',
-          message: 'The observer model is temporarily unavailable.',
-          action: 'memindex retries automatically. If this lasts more than an hour, email support@cmem.ai with the request id.',
-          request_id: 'req-503',
-        },
-      }),
-      cause: new Error('503'),
-    });
-    expect(err.kind).toBe('transient');
-    expect(err.code).toBe('upstream_unavailable');
-    expect(err.message).toBe('The observer model is temporarily unavailable.');
-    expect(err.action).toContain('email support@cmem.ai');
-    expect(err.requestId).toBe('req-503');
-  });
-
-  it('maps a bad_request envelope (400) to unrecoverable', () => {
-    const err = classifyOpenRouterError({
-      status: 400,
-      bodyText: JSON.stringify({
-        error: {
-          code: 'bad_request',
-          message: "The observer sent a request the gateway couldn't parse.",
-          action: 'This is a memindex bug — please open an issue with the request id.',
-          url: 'https://github.com/thedotmack/claude-mem/issues',
-          request_id: 'req-400',
-        },
-      }),
-      cause: new Error('400'),
-    });
-    expect(err.kind).toBe('unrecoverable');
-    expect(err.code).toBe('bad_request');
-    expect(err.message).toBe("The observer sent a request the gateway couldn't parse.");
-    expect(err.action).toBe('This is a memindex bug — please open an issue with the request id.');
-    expect(err.url).toBe('https://github.com/thedotmack/claude-mem/issues');
-    expect(err.requestId).toBe('req-400');
-  });
-
-  it('falls back to the header request id when the envelope has no request_id', () => {
-    const err = classifyOpenRouterError({
-      status: 402,
-      bodyText: JSON.stringify({ error: { code: 'allowance_exhausted', message: 'Used up.' } }),
+      bodyText: JSON.stringify({ error: { code: 'allowance_exhausted', message: 'Used up.', request_id: 'abc' } }),
       cause: new Error('402'),
       requestId: 'from-header',
     });
-    expect(err.kind).toBe('quota_exhausted');
-    expect(err.requestId).toBe('from-header');
-    expect(err.action).toBeUndefined();
-    expect(err.url).toBeUndefined();
+    expect(quota.kind).toBe('quota_exhausted');
+    expect(quota.message).toBe('OpenRouter quota exhausted (status 402): Used up.');
+    expect(quota.code).toBeUndefined();
+    expect(quota.requestId).toBe('from-header');
+
+    const limited = classifyOpenRouterError({
+      status: 429,
+      bodyText: JSON.stringify({ error: { code: 'rate_limited', message: 'Too many.' } }),
+      cause: new Error('429'),
+    });
+    expect(limited.kind).toBe('rate_limit');
+    expect(limited.retryAfterMs).toBeUndefined();
+
+    const auth = classifyOpenRouterError({
+      status: 401,
+      bodyText: JSON.stringify({ error: { code: 'key_invalid', message: 'No such key.' } }),
+      cause: new Error('401'),
+    });
+    expect(auth.kind).toBe('auth_invalid');
+    expect(auth.code).toBeUndefined();
   });
 
   it('ignores an unknown envelope code and falls through to legacy classification', () => {
@@ -737,12 +615,12 @@ describe('describeProviderError', () => {
       kind: 'quota_exhausted',
       cause: null,
       code: 'allowance_exhausted',
-      action: 'Email support@cmem.ai.',
-      url: 'https://cmem.ai/dashboard',
+      action: 'Email support.',
+      url: 'https://example.com/dashboard',
       requestId: 'abc',
     });
     expect(describeProviderError(err)).toBe(
-      'You have used your allowance. — Email support@cmem.ai. https://cmem.ai/dashboard (req abc)',
+      'You have used your allowance. — Email support. https://example.com/dashboard (req abc)',
     );
   });
 
@@ -753,8 +631,8 @@ describe('describeProviderError', () => {
       .toBe('Msg (req r1)');
     expect(describeProviderError(new ClassifiedProviderError('Msg', { kind: 'transient', cause: null, action: 'Do it.' })))
       .toBe('Msg — Do it.');
-    expect(describeProviderError(new ClassifiedProviderError('Msg', { kind: 'transient', cause: null, url: 'https://cmem.ai/dashboard' })))
-      .toBe('Msg https://cmem.ai/dashboard');
+    expect(describeProviderError(new ClassifiedProviderError('Msg', { kind: 'transient', cause: null, url: 'https://example.com/dashboard' })))
+      .toBe('Msg https://example.com/dashboard');
   });
 
   it('renders legacy classified errors (no structured fields) as message + request id', () => {

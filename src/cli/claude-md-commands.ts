@@ -70,7 +70,8 @@ function getTrackedFolders(workingDir: string): Set<string> {
     output = execSync('git ls-files -z', {
       cwd: workingDir,
       encoding: 'utf-8',
-      maxBuffer: 50 * 1024 * 1024
+      maxBuffer: 50 * 1024 * 1024,
+      timeout: 5000
     });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);

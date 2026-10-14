@@ -2,7 +2,6 @@
 
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'fs';
-import { isMemIndexObserverBaseUrl } from '../../src/ui/viewer/utils/observer-endpoint.js';
 import {
   OPENAI_COMPAT_PRESET_OPTIONS,
   openAICompatPresetOption,
@@ -29,15 +28,20 @@ describe('OpenRouter custom endpoint settings surface (#3188)', () => {
     expect(modalSource).toContain('placeholder="https://openrouter.ai/api/v1"');
   });
 
-  it('keeps the observer in the provider label', () => {
+  it('names the provider plainly', () => {
     const modalSource = readFileSync('src/ui/viewer/components/ContextSettingsModal.tsx', 'utf-8');
-    expect(modalSource).toContain('OpenRouter / memindex observer');
+    expect(modalSource).toContain('<option value="openrouter">OpenRouter</option>');
+    expect(modalSource).not.toContain('memindex observer');
   });
 
-  it('shows the observer\'s own base URL read-only', () => {
+  it('keeps the base URL editable whatever it holds, so a leftover hosted URL can be replaced', () => {
     const modalSource = readFileSync('src/ui/viewer/components/ContextSettingsModal.tsx', 'utf-8');
-    expect(modalSource).toContain('readOnly={observerManagesBaseUrl}');
-    expect(modalSource).toContain('isMemIndexObserverBaseUrl(settings.MEMINDEX_OPENROUTER_BASE_URL)');
+    const field = modalSource.slice(
+      modalSource.indexOf('label="OpenRouter Base URL"'),
+      modalSource.indexOf('</FormField>', modalSource.indexOf('label="OpenRouter Base URL"')),
+    );
+    expect(field).toContain("updateSetting('MEMINDEX_OPENROUTER_BASE_URL'");
+    expect(field).not.toContain('readOnly');
   });
 
   it('allows the worker settings API to persist the base URL', () => {
@@ -51,9 +55,9 @@ describe('OpenRouter custom endpoint settings surface (#3188)', () => {
 describe('openai-compatible settings surface', () => {
   const modalSource = () => readFileSync('src/ui/viewer/components/ContextSettingsModal.tsx', 'utf-8');
 
-  it('lists the provider after the memindex observer, never ahead of it', () => {
+  it('lists the provider after OpenRouter, never ahead of it', () => {
     const source = modalSource();
-    const observer = source.indexOf('<option value="openrouter">OpenRouter / memindex observer</option>');
+    const observer = source.indexOf('<option value="openrouter">OpenRouter</option>');
     const compat = source.indexOf('<option value="openai-compatible">');
     expect(observer).toBeGreaterThan(-1);
     expect(compat).toBeGreaterThan(observer);
@@ -62,7 +66,7 @@ describe('openai-compatible settings surface', () => {
   // Wave 3 gate R4-4: #4216 listed Codex second, above the observer. Before the
   // sweep the select was Claude, Gemini, then the observer; the bring-your-own
   // options added since come after it.
-  it('lists Codex after the memindex observer too, keeping the pre-sweep order ahead of it', () => {
+  it('lists Codex after OpenRouter too, keeping the pre-sweep order ahead of it', () => {
     const source = modalSource();
     const position = (value: string) => source.indexOf(`<option value="${value}">`);
     expect(position('claude')).toBeGreaterThan(-1);
@@ -96,21 +100,5 @@ describe('openai-compatible settings surface', () => {
     expect(openAICompatPresetOption('nvidia-nimm').id).toBe('custom');
     expect(openAICompatPresetOption('').id).toBe('custom');
     expect(openAICompatPresetOption(' NVIDIA-NIM ').id).toBe('nvidia-nim');
-  });
-});
-
-describe('isMemIndexObserverBaseUrl', () => {
-  it('recognizes the observer gateway', () => {
-    expect(isMemIndexObserverBaseUrl('https://cmem.ai/api/inference/v1')).toBe(true);
-    expect(isMemIndexObserverBaseUrl(' https://CMEM.ai/api/inference/v1 ')).toBe(true);
-  });
-
-  it('leaves every other endpoint editable', () => {
-    for (const value of [
-      undefined, '', 'https://openrouter.ai/api/v1', 'https://api.deepseek.com',
-      'http://localhost:1234/v1', 'https://cmem.ai.evil.example/v1', 'not a url',
-    ]) {
-      expect(isMemIndexObserverBaseUrl(value)).toBe(false);
-    }
   });
 });

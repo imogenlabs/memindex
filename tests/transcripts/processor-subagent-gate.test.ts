@@ -46,13 +46,15 @@ mock.module('../../src/services/worker/http/shared.js', () => ({
   },
 }));
 
-mock.module('../../src/utils/project-name.js', () => ({
-  getProjectContext: () => ({
+const fakeProjectContext = () => ({
     primary: 'repo-project',
     parent: null,
     isWorktree: false,
     allProjects: ['repo-project'],
-  }),
+  });
+mock.module('../../src/utils/project-name.js', () => ({
+  getProjectContext: fakeProjectContext,
+  getProjectContextAsync: async (cwd?: string) => fakeProjectContext(cwd),
 }));
 
 const schema: TranscriptSchema = {

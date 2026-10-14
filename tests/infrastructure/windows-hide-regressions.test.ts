@@ -13,13 +13,14 @@ function expectWindowsHideNear(source: string, pattern: RegExp): void {
 describe('windowsHide regression coverage (#2900)', () => {
   it('keeps windowsHide on the remaining live spawn sites', () => {
     expectWindowsHideNear(
-      readSource('src', 'services', 'infrastructure', 'ProcessManager.ts'),
-      /spawnSync\('git',\s*\['-C',\s*cwd,\s*\.\.\.args\],\s*\{[\s\S]*?timeout:\s*5000,[\s\S]*?windowsHide:\s*true/s
+      readSource('src', 'utils', 'git-run.ts'),
+      // Async since AMEM-5: the timeout is a timer that kills git.
+      /spawn\('git',\s*\['-C',\s*cwd,\s*\.\.\.args\],\s*\{[\s\S]*?windowsHide:\s*true[\s\S]*?setTimeout\([\s\S]*?child\.kill\([\s\S]*?timeoutMs/s
     );
     expectWindowsHideNear(
-      readSource('src', 'services', 'infrastructure', 'WorktreeAdoption.ts'),
-      // Async since AMEM-5: the timeout is a timer that kills git.
-      /spawn\('git',\s*\['-C',\s*cwd,\s*\.\.\.args\],\s*\{[\s\S]*?windowsHide:\s*true[\s\S]*?setTimeout\([\s\S]*?child\.kill\([\s\S]*?GIT_TIMEOUT_MS/s
+      readSource('src', 'utils', 'git-run.ts'),
+      // The blocking variant (hook processes only) keeps a hard 5 s cap.
+      /spawnSync\('git',\s*\['-C',\s*cwd,\s*\.\.\.args\],\s*\{[\s\S]*?timeout:\s*Math\.min\(timeoutMs,\s*MAX_SYNC_GIT_TIMEOUT_MS\),[\s\S]*?windowsHide:\s*true/s
     );
     expectWindowsHideNear(
       readSource('src', 'services', 'worker-service.ts'),

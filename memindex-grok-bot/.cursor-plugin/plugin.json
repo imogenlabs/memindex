@@ -1,7 +1,7 @@
 {
   "name": "memindex-grok-bot",
   "version": "13.37.0",
-  "description": "Persistent memory for Grok Bot. No host hooks: transcript watcher plus MCP. Local worker with host-login observer, or remote cmem.ai. Install without Cursor.",
+  "description": "Persistent memory for Grok Bot. No host hooks: transcript watcher plus MCP. Local worker with your own provider or a host-login observer, or a remote MemIndex server you run. Install without Cursor.",
   "author": {
     "name": "Michael Ashley"
   },
@@ -12,8 +12,7 @@
     "memindex",
     "memory",
     "grok-bot",
-    "mcp",
-    "cmem"
+    "mcp"
   ],
   "category": "MCP",
   "skills": "./skills/",
@@ -24,7 +23,7 @@
       "MEMINDEX_MCP_URL": {
         "type": "string",
         "title": "Remote MCP URL",
-        "description": "Leave empty for a local worker (stdio). Set to https://cmem.ai/api/mcp for remote."
+        "description": "Leave empty for a local worker (stdio). Set to your own server's MCP URL for remote."
       },
       "MEMINDEX_MCP_TOKEN": {
         "type": "string",

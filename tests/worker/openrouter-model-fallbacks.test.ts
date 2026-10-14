@@ -17,7 +17,6 @@ const ENV_KEYS = [
   'MEMINDEX_OPENROUTER_MODEL',
   'OPENROUTER_BASE_URL',
   'MEMINDEX_ENV_FILE',
-  'CMEM_PRO_ORIGIN',
 ] as const;
 
 const MESSAGES = [{ role: 'user' as const, content: 'hi' }];

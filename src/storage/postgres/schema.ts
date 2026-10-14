@@ -5,7 +5,7 @@ import type { PostgresQueryable } from './utils.js';
 
 export const SERVER_POSTGRES_SCHEMA_VERSION = 1;
 
-// Phase 1b (cmem-sdk rename): the TS constant is renamed but the table-name
+// Phase 1b (SDK rename): the TS constant is renamed but the table-name
 // strings remain on `server_beta_*` since they are persisted DDL identifiers.
 // Plan §1d will migrate the table names in a coordinated DDL change.
 export const SERVER_POSTGRES_TABLES = [

@@ -335,7 +335,7 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
 
   /**
    * An app-server internal fault is transient: the session resumes on the
-   * transport backoff, which has no cap off the cmem gateway. From the second
+   * transport backoff, which has no cap. From the second
    * in a row for the same session, say at WARN what keeps failing and how many
    * times, so a fault that never clears is not lost among routine retry lines.
    * Counted per session: another session's served request does not hide one

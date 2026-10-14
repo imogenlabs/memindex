@@ -3,7 +3,7 @@ import { ChromaMcpManager } from './ChromaMcpManager.js';
 import { ChromaSyncState, ProjectWatermarks } from './ChromaSyncState.js';
 import { parseStringListField } from './string-list-field.js';
 import { ParsedObservation, ParsedSummary } from '../../sdk/parser.js';
-// cmem-sdk: keep SessionStore + parseFileList off the SDK's import graph.
+// SDK: keep SessionStore + parseFileList off the SDK's import graph.
 // Both come from the SQLite layer (`bun:sqlite`). The SDK never calls the
 // SQLite-only methods of ChromaSync, so a TYPE-ONLY import is sufficient —
 // the value-level use (parseFileList(...)) is loaded lazily inside the
@@ -20,7 +20,7 @@ import { streamRows } from '../sqlite/stream-rows.js';
 
 type SessionStore = SessionStoreType;
 
-// Lazy CJS require so tsup (used by the cmem-sdk build) does not follow
+// Lazy CJS require so tsup (used by the SDK build) does not follow
 // these SQLite-coupled modules into the SDK bundle. Worker/Bun runtime
 // reaches them at first call; the SDK never calls the methods that
 // trigger these loads, so they never load in SDK consumers.
@@ -39,7 +39,7 @@ function loadFilesHelper(): typeof SqliteFilesModule {
   return _filesHelper;
 }
 
-// Exported for cmem-sdk Phase 6: the SDK builds ChromaDocument values from
+// Exported for SDK Phase 6: the SDK builds ChromaDocument values from
 // Postgres observations (UUID id, content string, metadata bag) and calls
 // the now-public addDocuments() to index them. Shape is unchanged.
 export interface ChromaDocument {
@@ -322,7 +322,7 @@ export class ChromaSync {
     this.collectionName = `cm__${sanitized || 'unknown'}`;
   }
 
-  /** Public: cmem-sdk reuses the per-tenant collection name for raw queries. */
+  /** Public: SDK reuses the per-tenant collection name for raw queries. */
   public getCollectionName(): string {
     return this.collectionName;
   }
@@ -336,7 +336,7 @@ export class ChromaSync {
     return ChromaSync.lastCollectionDrop;
   }
 
-  // Public: cmem-sdk requires Chroma at construction. Plan §3 line 192.
+  // Public: SDK requires Chroma at construction. Plan §3 line 192.
   public async ensureCollectionExists(): Promise<void> {
     if (this.collectionEnsuredGeneration === ChromaSync.collectionGeneration) {
       return;
@@ -668,7 +668,7 @@ export class ChromaSync {
    * (#3202): the collection is dropped for a rebuild and this throws
    * ChromaCorruptCollectionError, because retrying such a write never helps.
    *
-   * Visibility: promoted from `private` to `public` for cmem-sdk Phase 6.
+   * Visibility: promoted from `private` to `public` for SDK Phase 6.
    * The SDK indexes Postgres observations into Chroma using this same
    * storage-agnostic document layer — same retry/dedupe semantics, same
    * BATCH_SIZE. SQLite-shaped `syncObservation` is NOT reusable for the

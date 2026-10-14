@@ -49,7 +49,7 @@ async function ingestHookSpoolEntry(entry: HookSpoolEntry, markHandedOff: () => 
       return Date.now() - entry.enqueuedAtEpochMs > HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS ? 'expired' : false;
     }
     case 'advisor_calls':
-      ingestAdvisorCalls(entry.payload, undefined, { markHandedOff });
+      await ingestAdvisorCalls(entry.payload, undefined, { markHandedOff });
       return true;
   }
 }

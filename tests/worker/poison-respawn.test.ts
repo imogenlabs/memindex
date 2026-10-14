@@ -512,7 +512,7 @@ describe('a batch asked for again resumes at once, in a fresh generation (#3624)
     const ensureGeneratorRunning = mock(async () => {});
     const finalizeSession = mock(() => Promise.resolve());
 
-    await startGeneratorWithProvider(session, 'claude', 'observation', null, null, {
+    await startGeneratorWithProvider(session, 'claude', 'observation', null, {
       sessionManager: sm,
       // What ResponseProcessor leaves behind for a rejected reply: the batch
       // back in the queue, the generator stopped with the retry reason.
@@ -548,7 +548,7 @@ describe('a batch asked for again resumes at once, in a fresh generation (#3624)
     const ensureGeneratorRunning = mock(async () => {});
     const finalizeSession = mock(() => Promise.resolve());
 
-    await startGeneratorWithProvider(session, 'claude', 'observation', null, null, {
+    await startGeneratorWithProvider(session, 'claude', 'observation', null, {
       sessionManager: sm,
       // What ResponseProcessor leaves behind after the third drifted reply in a
       // row: the batch was stored and confirmed, the generation ended.

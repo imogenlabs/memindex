@@ -108,7 +108,7 @@ export const ERROR_CATEGORIES: ErrorCategory[] = [
   },
   {
     // Only `repair` reports this as ABORT; `install` downgrades it to a warning
-    // (it runs before the sign-in step, and smart_search is not worth an
+    // (it runs before the provider step, and smart_search is not worth an
     // aborted install), with its own remediation.
     id: 'tree-sitter-cli-cache-provisioning-failed',
     severity: ErrorSeverity.ABORT,

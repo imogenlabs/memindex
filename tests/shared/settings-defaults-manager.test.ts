@@ -507,48 +507,19 @@ describe('SettingsDefaultsManager', () => {
       });
     });
 
-    describe('legacy cloud sync hub URL migration', () => {
-      it('rewrites the pinned workers.dev host to sync.cmem.ai and persists', () => {
-        writeFileSync(settingsPath, JSON.stringify({
-          MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://sync-hub.black-pond-afbb.workers.dev',
-          MEMINDEX_CLOUD_SYNC_TOKEN: 'tok',
-        }));
+    describe('cloud sync hub URL', () => {
+      // MemIndex runs no hub of its own, so a stored hub URL is never moved
+      // anywhere: whatever the user wrote is what sync uses.
+      it.each([
+        'https://sync.example.test',
+        'https://sync-hub.black-pond-afbb.workers.dev',
+      ])('leaves the stored hub URL %s as written', (hubUrl) => {
+        const raw = JSON.stringify({ MEMINDEX_CLOUD_SYNC_HUB_URL: hubUrl, MEMINDEX_CLOUD_SYNC_TOKEN: 'tok' });
+        writeFileSync(settingsPath, raw);
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-
-        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
-        const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
-        expect(parsed.MEMINDEX_CLOUD_SYNC_TOKEN).toBe('tok');
-      });
-
-      it('rewrites even when the stored URL has a trailing slash or http scheme', () => {
-        writeFileSync(settingsPath, JSON.stringify({
-          MEMINDEX_CLOUD_SYNC_HUB_URL: 'http://sync-hub.black-pond-afbb.workers.dev/',
-        }));
-
-        const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
-      });
-
-      it('rewrites the direct production Supabase function URL to sync.cmem.ai', () => {
-        writeFileSync(settingsPath, JSON.stringify({
-          MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://ziczmqtpmaxbornfghye.supabase.co/functions/v1/cmem-sync',
-        }));
-
-        const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.cmem.ai');
-      });
-
-      it('leaves a different hub host untouched', () => {
-        writeFileSync(settingsPath, JSON.stringify({
-          MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://sync.example.test',
-        }));
-
-        const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.example.test');
-        const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.example.test');
+        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe(hubUrl);
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
       });
     });
 
@@ -558,7 +529,6 @@ describe('SettingsDefaultsManager', () => {
     describe('retired OpenRouter default model migration', () => {
       const RETIRED = 'xiaomi/mimo-v2-flash:free';
       const CURRENT = SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL;
-      const CMEM_GATEWAY = 'https://cmem.ai/api/inference/v1';
 
       function migrationWarnings(warnings: string[]): string[] {
         return warnings.filter((line) => line.includes('retired default'));
@@ -614,42 +584,24 @@ describe('SettingsDefaultsManager', () => {
         expect(migrationWarnings(second.warnings)).toEqual([]);
       });
 
-      it('never touches a cmem gateway tuple', () => {
-        // A real gateway tuple (cmem-observer) and the retired id behind the
-        // gateway URL: the base-URL gate alone must keep both unwritten.
-        for (const model of ['cmem-observer', RETIRED]) {
-          const raw = JSON.stringify({
-            MEMINDEX_PROVIDER: 'openrouter',
-            MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_test_key_value',
-            MEMINDEX_OPENROUTER_BASE_URL: CMEM_GATEWAY,
-            MEMINDEX_OPENROUTER_MODEL: model,
-          });
-          writeFileSync(settingsPath, raw);
-
-          const { value, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath, false));
-
-          expect(value.MEMINDEX_OPENROUTER_MODEL).toBe(model);
-          expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
-          expect(migrationWarnings(warnings)).toEqual([]);
-        }
-      });
-
-      it('never rewrites the staged MEMINDEX_PRO_MEMORY_MODEL', () => {
+      it('never rewrites leftover keys from the retired hosted service', () => {
+        const legacy = {
+          MEMINDEX_PRO_MEMORY_KEY: 'parked_key_value',
+          MEMINDEX_PRO_MEMORY_MODEL: RETIRED,
+        };
         writeFileSync(settingsPath, JSON.stringify({
           MEMINDEX_OPENROUTER_MODEL: RETIRED,
           MEMINDEX_OPENROUTER_BASE_URL: '',
-          MEMINDEX_PRO_MEMORY_KEY: 'cm_pro_staged_key_value',
-          MEMINDEX_PRO_MEMORY_BASE_URL: CMEM_GATEWAY,
-          MEMINDEX_PRO_MEMORY_MODEL: RETIRED,
+          ...legacy,
         }));
 
         const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
 
         expect(result.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
-        expect(result.MEMINDEX_PRO_MEMORY_MODEL).toBe(RETIRED);
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+        expect(parsed.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
+        expect(parsed.MEMINDEX_PRO_MEMORY_KEY).toBe(legacy.MEMINDEX_PRO_MEMORY_KEY);
         expect(parsed.MEMINDEX_PRO_MEMORY_MODEL).toBe(RETIRED);
-        expect(parsed.MEMINDEX_PRO_MEMORY_BASE_URL).toBe(CMEM_GATEWAY);
       });
 
       it.each([
@@ -706,7 +658,7 @@ describe('SettingsDefaultsManager', () => {
     // observer request (#4278) and the oversized-field condensation pass, both
     // sent to the same backend. Every settings.json seeded while 30000 was the
     // default holds it on disk, and a persisted value wins over DEFAULTS, so a
-    // raised default would never reach those installs. The cmem.ai gateway's
+    // raised default would never reach those installs. A hosted model's
     // normal tail runs past 30s, and an abandoned request can still be billed
     // upstream.
     describe.each([
@@ -861,60 +813,42 @@ describe('SettingsDefaultsManager', () => {
       expect(warnings.filter((line) => line.includes('Migrated MEMINDEX_'))).toHaveLength(2);
     });
 
-    // loadFromFile only carries keys declared in DEFAULTS, so before the Pro
-    // sign-in keys were declared, an installer-written settings.json lost
-    // them on every load (the round-trip-loss gap fixed by the install-first
-    // login flow plan, Phase 4).
-    describe('CMEM Pro sign-in keys round-trip', () => {
-      const proKeys = {
+    // An install set up against upstream's hosted memory service carries its
+    // MEMINDEX_PRO_* keys. MemIndex no longer declares them, but the file must
+    // still load, and loading must never rewrite or drop them: they are the
+    // user's bytes, and the installer may park a key there.
+    describe('leftover keys from the retired hosted service', () => {
+      const legacyKeys = {
         MEMINDEX_PRO_TRIAL_EMAIL: 'dev@example.com',
-        MEMINDEX_PRO_TRIAL_AT: '2026-08-26T12:00:00.000Z',
         MEMINDEX_PRO_TRIAL_STATE: 'active',
-        MEMINDEX_PRO_TRIAL_ENDS_AT: '2026-09-02T12:00:00.000Z',
         MEMINDEX_PRO_PLAN: 'trial',
-        MEMINDEX_PRO_MEMORY_KEY: 'cm_pro_staged_test_key',
-        MEMINDEX_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
-        MEMINDEX_PRO_MEMORY_MODEL: 'cmem-observer',
+        MEMINDEX_PRO_FALLBACK_AT: '2026-09-02T12:00:00.000Z',
+        MEMINDEX_PRO_MEMORY_KEY: 'parked_test_key',
+        MEMINDEX_PRO_MEMORY_MODEL: 'some-model',
+        MEMINDEX_PROVIDER: 'gemini',
       };
 
-      it('should surface all Pro account and staged-memory keys from settings.json', () => {
-        writeFileSync(settingsPath, JSON.stringify(proKeys));
+      it('loads a file that carries them, without rewriting it', () => {
+        const raw = JSON.stringify(legacyKeys);
+        writeFileSync(settingsPath, raw);
 
-        const result = SettingsDefaultsManager.loadFromFile(settingsPath);
+        const { value: result, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
 
-        expect(result.MEMINDEX_PRO_TRIAL_EMAIL).toBe('dev@example.com');
-        expect(result.MEMINDEX_PRO_TRIAL_AT).toBe('2026-08-26T12:00:00.000Z');
-        expect(result.MEMINDEX_PRO_TRIAL_STATE).toBe('active');
-        expect(result.MEMINDEX_PRO_TRIAL_ENDS_AT).toBe('2026-09-02T12:00:00.000Z');
-        expect(result.MEMINDEX_PRO_PLAN).toBe('trial');
-        expect(result.MEMINDEX_PRO_MEMORY_KEY).toBe('cm_pro_staged_test_key');
-        expect(result.MEMINDEX_PRO_MEMORY_BASE_URL).toBe('https://cmem.ai/api/inference/v1');
-        expect(result.MEMINDEX_PRO_MEMORY_MODEL).toBe('cmem-observer');
+        expect(result.MEMINDEX_PROVIDER).toBe('gemini');
+        expect(Object.keys(result).filter((key) => key.startsWith('MEMINDEX_PRO_'))).toEqual([]);
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+        expect(warnings.filter((line) => line.includes('Failed to load settings'))).toEqual([]);
       });
 
-      it('should default all Pro account and staged-memory keys to empty strings', () => {
-        const defaults = SettingsDefaultsManager.getAllDefaults();
+      it('keeps them on disk when loading rewrites the file (nested-schema migration)', () => {
+        writeFileSync(settingsPath, JSON.stringify({ env: legacyKeys }));
 
-        expect(defaults.MEMINDEX_PRO_TRIAL_EMAIL).toBe('');
-        expect(defaults.MEMINDEX_PRO_TRIAL_AT).toBe('');
-        expect(defaults.MEMINDEX_PRO_TRIAL_STATE).toBe('');
-        expect(defaults.MEMINDEX_PRO_TRIAL_ENDS_AT).toBe('');
-        expect(defaults.MEMINDEX_PRO_PLAN).toBe('');
-        expect(defaults.MEMINDEX_PRO_MEMORY_KEY).toBe('');
-        expect(defaults.MEMINDEX_PRO_MEMORY_BASE_URL).toBe('');
-        expect(defaults.MEMINDEX_PRO_MEMORY_MODEL).toBe('');
-      });
+        SettingsDefaultsManager.loadFromFile(settingsPath);
 
-      it('should keep the Pro keys on disk when loading rewrites the file (nested-schema migration)', () => {
-        writeFileSync(settingsPath, JSON.stringify({ env: proKeys }));
-
-        const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-
-        expect(result.MEMINDEX_PRO_TRIAL_STATE).toBe('active');
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
         expect(parsed.MEMINDEX_PRO_TRIAL_EMAIL).toBe('dev@example.com');
         expect(parsed.MEMINDEX_PRO_PLAN).toBe('trial');
-        expect(parsed.MEMINDEX_PRO_MEMORY_KEY).toBe('cm_pro_staged_test_key');
+        expect(parsed.MEMINDEX_PRO_MEMORY_KEY).toBe('parked_test_key');
       });
     });
 
@@ -1047,6 +981,24 @@ describe('SettingsDefaultsManager', () => {
       const defaults = SettingsDefaultsManager.getAllDefaults();
       expect(defaults.MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE).toBe('40');
       expect(defaults.MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS).toBe('90000');
+    });
+
+    it('a fresh install has cloud sync off and nothing pointing at a hosted service', () => {
+      const defaults = SettingsDefaultsManager.getAllDefaults();
+      // Sync runs only when token, user id and hub URL are all set.
+      expect(defaults.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('');
+      expect(defaults.MEMINDEX_CLOUD_SYNC_TOKEN).toBe('');
+      expect(defaults.MEMINDEX_CLOUD_SYNC_USER_ID).toBe('');
+      expect(Object.keys(defaults).filter((key) => key.startsWith('MEMINDEX_PRO_'))).toEqual([]);
+      for (const [key, value] of Object.entries(defaults)) {
+        expect(`${key}=${value}`).not.toMatch(/cmem\.ai/i);
+      }
+    });
+
+    it('a settings file written on first load has cloud sync off too', () => {
+      const result = SettingsDefaultsManager.loadFromFile(settingsPath);
+      expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('');
+      expect(readFileSync(settingsPath, 'utf-8')).not.toMatch(/cmem\.ai/i);
     });
   });
 

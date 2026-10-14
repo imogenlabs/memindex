@@ -4,7 +4,7 @@ import { fileEditHandler } from '../../cli/handlers/file-edit.js';
 import { ensureWorkerRunning, workerHttpRequest } from '../../shared/worker-utils.js';
 import { DATA_DIR } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
-import { getProjectContext } from '../../utils/project-name.js';
+import { getProjectContextAsync } from '../../utils/project-name.js';
 import { writeAgentsMd } from '../../utils/agents-md-utils.js';
 import { getValueByPath, resolveFieldSpec, resolveFields, matchesRule } from './field-utils.js';
 import { expandHomePath, shouldSuppressNativeCodexAgentsContext } from './config.js';
@@ -249,7 +249,8 @@ export class TranscriptEventProcessor {
     return session.cwd;
   }
 
-  private resolveProject(
+  /** The project this event names without asking git: its own field, or the watch's. */
+  private resolveProjectWithoutGit(
     entry: unknown,
     watch: WatchTarget,
     schema: TranscriptSchema,
@@ -260,9 +261,29 @@ export class TranscriptEventProcessor {
     const fieldSpec = event.fields?.project ?? (schema.projectPath ? { path: schema.projectPath } : undefined);
     const resolved = resolveFieldSpec(fieldSpec, entry, ctx);
     if (typeof resolved === 'string' && resolved.trim()) return resolved;
-    if (watch.project) return watch.project;
-    if (session.cwd) return getProjectContext(session.cwd).primary;
-    return session.project;
+    return watch.project;
+  }
+
+  /**
+   * The project key git gives the session's directory, asked BEFORE this event
+   * touches any session state: git runs without blocking, and waiting for it in
+   * the middle of the event would let another file's events run in between.
+   * Looks at what the session will hold (its directory, or the file's saved
+   * one) and returns undefined whenever the event names its project itself.
+   */
+  private async lookUpProjectFromGit(
+    entry: unknown,
+    watch: WatchTarget,
+    schema: TranscriptSchema,
+    event: SchemaEvent,
+    sessionId: string,
+    file?: TranscriptFileContext
+  ): Promise<string | undefined> {
+    const existing = this.sessions.get(this.getSessionKey(watch, sessionId));
+    const preview = { ...existing, cwd: existing?.cwd ?? file?.cwd } as SessionState;
+    if (this.resolveProjectWithoutGit(entry, watch, schema, event, preview)) return undefined;
+    const cwd = this.resolveCwd(entry, watch, schema, event, preview);
+    return cwd ? (await getProjectContextAsync(cwd)).primary : undefined;
   }
 
   private async handleEvent(
@@ -280,6 +301,7 @@ export class TranscriptEventProcessor {
     }
     if (file) file.sessionId = sessionId;
 
+    const projectFromGit = await this.lookUpProjectFromGit(entry, watch, schema, event, sessionId, file);
     const session = this.getOrCreateSession(watch, sessionId);
     const sessionKey = this.getSessionKey(watch, sessionId);
     if (file) {
@@ -299,7 +321,8 @@ export class TranscriptEventProcessor {
     if (!session.cwd && file?.cwd) session.cwd = file.cwd;
     const cwd = this.resolveCwd(entry, watch, schema, event, session);
     if (cwd) session.cwd = cwd;
-    const project = this.resolveProject(entry, watch, schema, event, session);
+    const project = this.resolveProjectWithoutGit(entry, watch, schema, event, session)
+      ?? (session.cwd ? projectFromGit : session.project);
     if (project) session.project = project;
 
     // Codex writes the subagent marker on the first (session_meta) line, as an
@@ -721,7 +744,7 @@ export class TranscriptEventProcessor {
     const cwd = session.cwd ?? watch.workspace;
     if (!cwd) return;
 
-    const context = getProjectContext(cwd);
+    const context = await getProjectContextAsync(cwd);
     const projectsParam = context.allProjects.join(',');
 
     const contextUrl = `/api/context/inject?projects=${encodeURIComponent(projectsParam)}&platformSource=${encodeURIComponent(session.platformSource)}`;

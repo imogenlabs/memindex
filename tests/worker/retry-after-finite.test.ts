@@ -17,9 +17,9 @@ describe('finite Retry-After hints', () => {
     });
   }
 
-  it('preserves gateway defaults only when the retry header is absent', () => {
+  it('uses a retry header only when it is finite', () => {
     const input = { status: 429, bodyText: JSON.stringify({ error: { code: 'rate_limited' } }), cause: null };
-    expect(classifyOpenRouterError(input).retryAfterMs).toBe(60_000);
+    expect(classifyOpenRouterError(input).retryAfterMs).toBeUndefined();
     expect(classifyOpenRouterError({ ...input, headers: new Headers({ 'Retry-After': 'Infinity' }) }).retryAfterMs).toBeUndefined();
     expect(classifyOpenRouterError({ ...input, headers: new Headers({ 'Retry-After': '12' }) }).retryAfterMs).toBe(12_000);
   });

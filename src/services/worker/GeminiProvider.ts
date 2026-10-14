@@ -12,7 +12,7 @@ import { randomUUID } from 'crypto';
 import { ClassifiedProviderError, rateLimitUntilNextKey, readCappedErrorBody } from './provider-errors.js';
 import type { PaidSendBudget } from './paid-send-budget.js';
 import { buildKeyPool, resolvePoolKeys, retryPolicyForPool, withKeyPool } from '../../shared/api-key-pool.js';
-import { keysForEndpoint } from '../../shared/cmem-gateway.js';
+import { keysForEndpoint } from '../../shared/retired-hosted-memory.js';
 import { withRetry, parseRetryAfterMs } from './retry.js';
 import {
   GEMINI_REGION_REFUSAL_ACTION,
@@ -608,8 +608,8 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
 
 /**
  * The Gemini keys that may be sent: the primary first, then the rotation list,
- * through the shared cmem key lock. Google is never the cmem gateway, so a
- * cm_pro_ key pasted into either setting is dropped rather than sent as ?key=.
+ * through the shared key filter: a key from upstream's retired hosted service,
+ * pasted into either setting, is dropped rather than sent as ?key=.
  */
 function resolveGeminiKeys(settings: ReturnType<typeof SettingsDefaultsManager.loadFromFile>): string[] {
   const primaryKey = settings.MEMINDEX_GEMINI_API_KEY || getCredential('GEMINI_API_KEY') || '';

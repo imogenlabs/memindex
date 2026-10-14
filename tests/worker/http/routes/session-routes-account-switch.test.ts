@@ -60,7 +60,7 @@ describe('cooldown reads after a Claude account switch', () => {
     rmSync(healthPath(), { force: true });
     profile = 'A';
     setClaudeProfileResolverForTesting(() => profile);
-    spyOn(providerDispatch, 'selectProviderForGenerator').mockReturnValue({ provider: 'claude', gatewayProbeClaimId: null });
+    spyOn(providerDispatch, 'selectProviderForGenerator').mockReturnValue({ provider: 'claude' });
     spyOn(providerDispatch, 'getSelectedProvider').mockReturnValue('claude');
   });
 

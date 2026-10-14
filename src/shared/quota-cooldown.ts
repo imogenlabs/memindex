@@ -46,7 +46,7 @@ import {
   recordObserverQuotaCooldown,
 } from './observer-health.js';
 
-export type QuotaProvider = 'claude' | 'gemini' | 'openrouter' | 'codex' | 'openai-compatible' | 'cmem-gateway';
+export type QuotaProvider = 'claude' | 'gemini' | 'openrouter' | 'codex' | 'openai-compatible';
 
 export const QUOTA_COOLDOWN_FILENAME = 'quota-cooldown.json';
 
@@ -60,17 +60,6 @@ interface PersistedQuotaCooldown {
   profile?: string;
   armedAtMs: number;
   cause?: 'auth';
-}
-
-/**
- * The 'cmem-gateway' entry only carries the single post-window re-probe claim
- * (tryAdmitCmemGatewayProbe). Its window is the fallback marker in
- * settings.json, which already survives restarts, and while it stands memory
- * runs on the Anthropic plan — nothing is paused. So it is never persisted
- * here, and never mirrored into observer-health as a cooldown.
- */
-function isClaimOnly(state: QuotaCooldownState): boolean {
-  return state.provider === 'cmem-gateway';
 }
 
 /**
@@ -149,7 +138,6 @@ function persistToDisk(filePath: string = defaultCooldownFilePath()): void {
   try {
     mkdirSync(dirname(filePath), { recursive: true });
     const rows: PersistedQuotaCooldown[] = [...cooldowns.values()]
-      .filter((state) => !isClaimOnly(state))
       .map((state) => ({
         provider: state.provider,
         message: state.message,
@@ -447,31 +435,6 @@ export function tryAdmitQuotaProbe(
 }
 
 /**
- * Claim the cmem gateway's single post-window re-probe (provider-dispatch.ts)
- * with the same claim every breaker hands out: one holder at a time, a stale
- * takeover, and releases scoped to the claim id (`releaseQuotaProbe`).
- *
- * The gateway has no breaker window of its own — the fallback marker in
- * settings.json is its window, and the caller has already found it elapsed —
- * so its entry is armed at the epoch (always elapsed) and exists only for the
- * claim. It is created on first use, never persisted, and never mirrored as a
- * pause (isClaimOnly).
- */
-export function tryAdmitCmemGatewayProbe(nowMs: number = Date.now()): QuotaProbeAdmission {
-  hydrateFromDisk();
-  if (!cooldowns.has('cmem-gateway')) {
-    cooldowns.set('cmem-gateway', {
-      provider: 'cmem-gateway',
-      message: 'cmem.ai gateway re-probe',
-      armedAtMs: 0,
-      probeInFlightSinceMs: null,
-      probeClaimId: null,
-    });
-  }
-  return tryAdmitQuotaProbe('cmem-gateway', nowMs);
-}
-
-/**
  * Release the probe this run claimed, without deciding the breaker's fate.
  *
  * Called on every generator exit: if the probe succeeded the breaker is already
@@ -607,9 +570,9 @@ export function syncObserverHealthQuotaCooldown(
     let latest: QuotaCooldownState | null = null;
     let latestUntil = 0;
     for (const state of cooldowns.values()) {
-      // Neither the gateway's claim holder nor a refused credential is a quota
-      // pause to announce (see isClaimOnly and QuotaCooldownState.cause).
-      if (isClaimOnly(state) || state.cause === 'auth') continue;
+      // A refused credential is not a quota pause to announce
+      // (see QuotaCooldownState.cause).
+      if (state.cause === 'auth') continue;
       const until = state.armedAtMs + (cooldownMs ?? resolveQuotaCooldownMs(state.window));
       if (until <= nowMs) continue;
       if (!latest || until > latestUntil) {

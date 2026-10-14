@@ -164,8 +164,8 @@ describe('Telegram wrap-up provider reuse', () => {
   ])('rejects missing, reasoning-only, or tool-only OpenRouter completions without a retry (%j)', async message => {
     const provider = new OpenRouterProvider({} as never, {} as never);
     spyOn(provider as any, 'getConfig').mockReturnValue({
-      apiKey: 'mock-key', model: 'cmem-observer', fallbackModels: [],
-      apiUrl: 'https://cmem.ai/api/inference/v1/chat/completions',
+      apiKey: 'mock-key', model: 'local-model', fallbackModels: [],
+      apiUrl: 'https://gateway.test/v1/chat/completions',
     });
     const network = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       model: 'deepseek/deepseek-v4-flash-0731',
@@ -210,8 +210,8 @@ describe('Telegram wrap-up provider reuse', () => {
     }), { status: 200 }));
 
     const result = await (provider as any).query([{ role: 'user', content: 'summary prompt' }], {
-      apiKey: 'mock-key', model: 'cmem-observer', fallbackModels: [],
-      apiUrl: 'https://cmem.ai/api/inference/v1/chat/completions',
+      apiKey: 'mock-key', model: 'local-model', fallbackModels: [],
+      apiUrl: 'https://gateway.test/v1/chat/completions',
     });
 
     expect(result).toMatchObject({ content: '', tokensUsed: 20, inputTokens: 12, outputTokens: 8 });

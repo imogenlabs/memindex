@@ -16,8 +16,8 @@ const isRecord = (value: unknown): value is SettingsDocument =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * settings.json carries secrets (API keys, the CMEM Pro setup token, sync
- * tokens), so every write creates it owner-only from the first byte.
+ * settings.json carries secrets (API keys, sync tokens, bot tokens), so every
+ * write creates it owner-only from the first byte.
  */
 const SETTINGS_FILE_MODE = 0o600;
 

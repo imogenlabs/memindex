@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'fs';
-import { OpenRouterProvider } from '../../src/services/worker/OpenRouterProvider.js';
+import { OpenRouterProvider, classifyOpenRouterError } from '../../src/services/worker/OpenRouterProvider.js';
+import { sendChatCompletion } from '../../src/services/worker/streamed-chat-completion.js';
 
 const issueReport = readFileSync(new URL('../fixtures/memindex-issue-3712.md', import.meta.url), 'utf8');
 const compatibilityError = issueReport.match(/Unsupported parameter:[\s\S]*?instead\./)?.[0] ?? '';
@@ -58,8 +59,9 @@ describe('OpenRouterProvider token compatibility', () => {
     }
   });
 
-  // The non-streamed (cmem gateway) request is the one this module calls fetch
-  // for; a streamed request goes through worker-utils' fetchStreamWithIdleTimeout.
+  // A non-streamed request (an endpoint that refused streaming) is the one this
+  // module calls fetch for; a streamed request goes through worker-utils'
+  // fetchStreamWithIdleTimeout.
   it('invokes the runtime fetch with globalThis as its receiver', async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = function (this: typeof globalThis, _input, init) {
@@ -72,13 +74,19 @@ describe('OpenRouterProvider token compatibility', () => {
     } as typeof fetch;
 
     try {
-      const provider = new OpenRouterProvider({} as never, {} as never);
-      const result = await (provider as any).query(
-        [{ role: 'user', content: 'hello' }],
-        { apiKey: 'fake', model: 'gpt-5', fallbackModels: [], apiUrl: 'https://cmem.ai/api/inference/v1/chat/completions' },
-      );
+      const exchange = await sendChatCompletion({
+        url: 'https://gateway.test/v1/chat/completions',
+        headers: { 'Content-Type': 'application/json' },
+        body: { model: 'gpt-5', messages: [{ role: 'user', content: 'hello' }] },
+        maxOutputTokens: 64,
+        signal: new AbortController().signal,
+        liveness: null,
+        label: 'OpenRouter',
+        classify: (input) => classifyOpenRouterError(input),
+      });
 
-      expect(result.content).toBe('ok');
+      expect(exchange.streamed).toBe(false);
+      expect((exchange.body as { choices: Array<{ message: { content: string } }> }).choices[0].message.content).toBe('ok');
     } finally {
       globalThis.fetch = originalFetch;
     }

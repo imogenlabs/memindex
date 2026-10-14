@@ -216,7 +216,7 @@ const sessionInit = {
     const runtime = dependencies.resolveRuntimeContext();
     const sessionInitStartedAt = Date.now();
     const sessionInitTimeoutMs = dependencies.getSessionInitRequestTimeoutMs();
-    // Phase 1a (cmem-sdk rename): `runtime.runtime` is the canonical `'server'`
+    // Phase 1a (SDK rename): `runtime.runtime` is the canonical `'server'`
     // value. Legacy `'server-beta'` is normalized inside `selectRuntime()`.
     if (runtime.runtime === 'server') {
       try {

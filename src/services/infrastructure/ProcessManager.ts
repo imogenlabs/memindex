@@ -10,6 +10,7 @@ import { removeOwnedPidFile } from '../../supervisor/shutdown.js';
 import { getSupervisor, validateWorkerPidFile, type ValidateWorkerPidStatus } from '../../supervisor/index.js';
 import { emitRemapProject, hasSyncLane } from '../sync/remap-outbox.js';
 import { buildWorktreeProjectKey } from '../../utils/project-name.js';
+import { gitRun, isGitTimeout } from '../../utils/git-run.js';
 import { paths } from '../../shared/paths.js';
 import { HOOK_TIMEOUTS, getTimeout } from '../../shared/hook-constants.js';
 
@@ -258,26 +259,28 @@ type CwdClassification =
   | { kind: 'worktree'; project: string }
   | { kind: 'skip' };
 
-function gitQuery(cwd: string, args: string[]): string | null {
-  const r = spawnSync('git', ['-C', cwd, ...args], {
-    encoding: 'utf8',
-    timeout: 5000,
-    windowsHide: true
-  });
-  if (r.status !== 0) return null;
-  return (r.stdout ?? '').trim();
+/**
+ * One git question for the remap. Null means git answered "no" (not a repo,
+ * say). A git that never answers throws, so the remap stops without writing
+ * its marker and runs again at the next start, instead of reading a hung git
+ * as "this folder is not a repository" and skipping its sessions for good.
+ */
+async function gitQuery(cwd: string, args: string[]): Promise<string | null> {
+  const result = await gitRun(cwd, args);
+  if (isGitTimeout(result)) throw new Error(`git did not answer for ${cwd}: ${args.join(' ')}`);
+  return result.status === 0 ? result.stdout : null;
 }
 
-function classifyCwdForRemap(cwd: string): CwdClassification {
+async function classifyCwdForRemap(cwd: string): Promise<CwdClassification> {
   if (!existsSync(cwd)) return { kind: 'skip' };
 
-  const gitDir = gitQuery(cwd, ['rev-parse', '--absolute-git-dir']);
+  const gitDir = await gitQuery(cwd, ['rev-parse', '--absolute-git-dir']);
   if (!gitDir) return { kind: 'skip' };
 
-  const commonDir = gitQuery(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  const commonDir = await gitQuery(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   if (!commonDir) return { kind: 'skip' };
 
-  const toplevel = gitQuery(cwd, ['rev-parse', '--show-toplevel']);
+  const toplevel = await gitQuery(cwd, ['rev-parse', '--show-toplevel']);
   if (!toplevel) return { kind: 'skip' };
   const leaf = path.basename(toplevel);
 
@@ -292,7 +295,7 @@ function classifyCwdForRemap(cwd: string): CwdClassification {
   return { kind: 'worktree', project: buildWorktreeProjectKey(parent, leaf) };
 }
 
-export function runOneTimeCwdRemap(dataDirectory?: string): void {
+export async function runOneTimeCwdRemap(dataDirectory?: string): Promise<void> {
   const effectiveDataDir = dataDirectory ?? DATA_DIR;
   const markerPath = path.join(effectiveDataDir, CWD_REMAP_MARKER_FILENAME);
   const dbPath = path.join(effectiveDataDir, 'memindex.db');
@@ -312,7 +315,7 @@ export function runOneTimeCwdRemap(dataDirectory?: string): void {
   logger.warn('SYSTEM', 'Running one-time cwd-based project remap', { dbPath });
 
   try {
-    executeCwdRemap(dbPath, effectiveDataDir, markerPath);
+    await executeCwdRemap(dbPath, effectiveDataDir, markerPath);
   } catch (err: unknown) {
     if (err instanceof Error) {
       logger.error('SYSTEM', 'cwd-remap failed, marker not written (will retry on next startup)', {}, err);
@@ -322,13 +325,20 @@ export function runOneTimeCwdRemap(dataDirectory?: string): void {
   }
 }
 
-function executeCwdRemap(dbPath: string, effectiveDataDir: string, markerPath: string): void {
+async function executeCwdRemap(dbPath: string, effectiveDataDir: string, markerPath: string): Promise<void> {
   const { Database } = require('bun:sqlite') as typeof import('bun:sqlite');
 
   const probe = new Database(dbPath, { readonly: true });
   const hasPending = probe.prepare(
     "SELECT name FROM sqlite_master WHERE type='table' AND name='pending_messages'"
   ).get() as { name: string } | undefined;
+  const cwdRows = hasPending
+    ? probe.prepare(`
+      SELECT cwd FROM pending_messages
+      WHERE cwd IS NOT NULL AND cwd != ''
+      GROUP BY cwd
+    `).all() as Array<{ cwd: string }>
+    : [];
   probe.close();
 
   if (!hasPending) {
@@ -338,6 +348,11 @@ function executeCwdRemap(dbPath: string, effectiveDataDir: string, markerPath: s
     return;
   }
 
+  // Ask git first, before the backup: a git that never answers stops the remap
+  // here, and a start that retries must not leave a database copy each time.
+  const byCwd = new Map<string, CwdClassification>();
+  for (const { cwd } of cwdRows) byCwd.set(cwd, await classifyCwdForRemap(cwd));
+
   const backup = `${dbPath}.bak-cwd-remap-${Date.now()}`;
   copyFileSync(dbPath, backup);
   logger.info('SYSTEM', 'DB backed up before cwd-remap', { backup });
@@ -346,15 +361,6 @@ function executeCwdRemap(dbPath: string, effectiveDataDir: string, markerPath: s
   const db = new Database(dbPath);
   applySqliteConnectionPragmas(db);
   try {
-    const cwdRows = db.prepare(`
-      SELECT cwd FROM pending_messages
-      WHERE cwd IS NOT NULL AND cwd != ''
-      GROUP BY cwd
-    `).all() as Array<{ cwd: string }>;
-
-    const byCwd = new Map<string, CwdClassification>();
-    for (const { cwd } of cwdRows) byCwd.set(cwd, classifyCwdForRemap(cwd));
-
     const sessionRows = db.prepare(`
       SELECT s.id AS session_id, s.memory_session_id, s.project AS old_project, p.cwd
       FROM sdk_sessions s

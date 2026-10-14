@@ -11,9 +11,8 @@ import type { ActiveSession } from '../../src/services/worker-types.js';
 // OpenRouter's sticky-routing key and PostHog's $ai_session_id) and a `trace`
 // whose `trace_id` is one per observer generation (PostHog's $ai_trace_id),
 // with the request kind as `generation_name` and the client version. Both go
-// to openrouter.ai and to the cmem gateway, which forwards the body there. No
-// other endpoint gets either: strict OpenAI-compatible servers reject unknown
-// body fields. `user` is never sent; the gateway sets it server-side.
+// to openrouter.ai only. No other endpoint gets either: strict
+// OpenAI-compatible servers reject unknown body fields. `user` is never sent.
 
 // bun's mock.module is process-global and sticky; snapshot and restore it.
 const actualContextGenerator = { ...(await import('../../src/services/context-generator.js')) };
@@ -34,7 +33,6 @@ const { resolveOpenAICompatPreset } = await import('../../src/shared/openai-comp
 const { logger } = await import('../../src/utils/logger.js');
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const GATEWAY_URL = 'https://cmem.ai/api/inference/v1/chat/completions';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const OBSERVATION: ObserverRequestLabel = { kind: 'observation', sessionId: 'session-1', generationId: 'generation-1' };
@@ -96,14 +94,12 @@ afterEach(() => {
 });
 
 describe('session_id and trace in the OpenRouter request body', () => {
-  for (const apiUrl of [OPENROUTER_URL, GATEWAY_URL]) {
-    it(`are sent to ${new URL(apiUrl).hostname}, and user is not`, () => {
-      const body = buildOpenRouterRequestBody({ ...base, apiUrl, label: OBSERVATION });
-      expect(body.session_id).toBe('session-1');
-      expect(body.trace).toEqual(expectedTrace('observation', 'generation-1'));
-      expect(body).not.toHaveProperty('user');
-    });
-  }
+  it('are sent to openrouter.ai, and user is not', () => {
+    const body = buildOpenRouterRequestBody({ ...base, apiUrl: OPENROUTER_URL, label: OBSERVATION });
+    expect(body.session_id).toBe('session-1');
+    expect(body.trace).toEqual(expectedTrace('observation', 'generation-1'));
+    expect(body).not.toHaveProperty('user');
+  });
 
   it('are never sent to another endpoint behind the OpenRouter provider', () => {
     for (const apiUrl of [
@@ -111,6 +107,7 @@ describe('session_id and trace in the OpenRouter request body', () => {
       'http://localhost:1234/v1/chat/completions',
       'https://gateway.example/v1/chat/completions',
       'https://openrouter.ai.example.com/api/v1/chat/completions',
+      'https://cmem.ai/api/inference/v1/chat/completions',
     ]) {
       const body = buildOpenRouterRequestBody({ ...base, apiUrl, label: OBSERVATION });
       expect(body).not.toHaveProperty('session_id');
@@ -120,7 +117,7 @@ describe('session_id and trace in the OpenRouter request body', () => {
 
   it('carry no trace_id for the wrap-up, which belongs to no generation', () => {
     const body = buildOpenRouterRequestBody({
-      ...base, apiUrl: GATEWAY_URL, plainText: true, label: { kind: 'telegram_wrapup', sessionId: 'session-1' },
+      ...base, apiUrl: OPENROUTER_URL, plainText: true, label: { kind: 'telegram_wrapup', sessionId: 'session-1' },
     });
     expect(body.session_id).toBe('session-1');
     expect(body.trace).toEqual(expectedTrace('telegram_wrapup'));
@@ -240,7 +237,6 @@ class EndpointProvider extends OpenRouterProvider {
 
 describe('across a history reset', () => {
   const endpoints = [
-    { apiUrl: GATEWAY_URL, apiKey: 'cm_pro_0123456789abcdef01234567' },
     { apiUrl: OPENROUTER_URL, apiKey: 'sk-or-v1-fixture' },
   ];
 

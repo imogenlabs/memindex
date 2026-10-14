@@ -17,7 +17,7 @@ import { ServerClassifiedProviderError } from '../generation/providers/shared/er
 import { GEMINI_API_URL, GeminiObservationProvider } from '../generation/providers/GeminiObservationProvider.js';
 import { OpenRouterObservationProvider } from '../generation/providers/OpenRouterObservationProvider.js';
 import { parseOpenRouterExtraBody } from '../../shared/openrouter-extra-body.js';
-import { keysForEndpoint } from '../../shared/cmem-gateway.js';
+import { isRetiredHostedUrl, keysForEndpoint, RETIRED_HOSTED_NOTICE } from '../../shared/retired-hosted-memory.js';
 import { resolveOpenRouterChatCompletionsUrl } from '../../shared/openrouter-base-url.js';
 import { buildServerGenerationPrompt } from '../generation/providers/shared/prompt-builder.js';
 import type { ServerGenerationProvider } from '../generation/providers/shared/types.js';
@@ -99,7 +99,7 @@ export function validateServerEnv(
       logger.warn('SYSTEM', 'MEMINDEX_RUNTIME unset; server container assumes runtime=server');
     }
   } else if (runtime !== 'server' && runtime !== 'server-beta' && isDocker) {
-    // Phase 1a (cmem-sdk rename): accept both the canonical `server` and the
+    // Accept both the canonical `server` and the
     // legacy `server-beta` literal so existing operator configs keep working.
     errors.push(
       `MEMINDEX_RUNTIME=${runtime} is invalid in Docker; the server image only runs MEMINDEX_RUNTIME=server (or legacy MEMINDEX_RUNTIME=server-beta).`,
@@ -382,10 +382,10 @@ export async function instantiateServerGenerationProvider(provider: string): Pro
   }
   if (provider === 'gemini') {
     const configuredKey = process.env.GEMINI_API_KEY ?? process.env.MEMINDEX_GEMINI_API_KEY ?? '';
-    // The shared cmem key lock: a cm_pro_ account key is never sent to Google.
+    // A key from upstream's retired hosted service is never sent anywhere.
     const [apiKey] = keysForEndpoint(GEMINI_API_URL, configuredKey ? [configuredKey] : []);
     if (!apiKey) {
-      if (configuredKey) logger.warn('SYSTEM', 'server: refusing a cmem.ai memory key (cm_pro_) as the Gemini key; it only works on the cmem gateway');
+      if (configuredKey) logger.warn('SYSTEM', `server: ${RETIRED_HOSTED_NOTICE}`);
       return null;
     }
     const opts: { apiKey: string; model?: string; maxOutputTokens?: number } = { apiKey };
@@ -398,11 +398,15 @@ export async function instantiateServerGenerationProvider(provider: string): Pro
     const configuredKey = process.env.OPENROUTER_API_KEY ?? process.env.MEMINDEX_OPENROUTER_API_KEY ?? '';
     // #2382/#2590/#2622/#2393 — optional OpenAI-compatible base URL.
     const baseUrl = process.env.MEMINDEX_OPENROUTER_BASE_URL ?? process.env.OPENROUTER_BASE_URL;
-    // The shared cmem key lock: a cm_pro_ key only with the gateway, and the
-    // gateway only with a cm_pro_ key.
+    // Upstream's retired hosted service is never called and its keys are never
+    // sent anywhere: either leaves this provider unconfigured.
+    if (isRetiredHostedUrl(baseUrl)) {
+      logger.warn('SYSTEM', `server: ${RETIRED_HOSTED_NOTICE}`);
+      return null;
+    }
     const [apiKey] = keysForEndpoint(resolveOpenRouterChatCompletionsUrl(baseUrl), configuredKey ? [configuredKey] : []);
     if (!apiKey) {
-      if (configuredKey) logger.warn('SYSTEM', 'server: withholding the OpenRouter key: a cmem.ai memory key (cm_pro_) only goes to the cmem gateway, and the gateway only takes one');
+      if (configuredKey) logger.warn('SYSTEM', `server: ${RETIRED_HOSTED_NOTICE}`);
       return null;
     }
     const opts: { apiKey: string; model?: string; baseUrl?: string; maxOutputTokens?: number; extraBody?: Record<string, unknown> } = { apiKey };

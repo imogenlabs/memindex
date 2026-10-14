@@ -66,9 +66,9 @@ export class AdvisorRoutes extends BaseRouteHandler {
     res.json(advisorCall);
   });
 
-  private handleIngestAdvisorCalls = this.wrapHandler((req: Request, res: Response): void => {
+  private handleIngestAdvisorCalls = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     const { contentSessionId, cwd, transcriptPath, calls } = req.body as z.infer<typeof advisorCallsIngestSchema>;
-    res.json(ingestAdvisorCalls({
+    res.json(await ingestAdvisorCalls({
       contentSessionId,
       platformSource: this.getPlatformSourceFromRequest(req),
       cwd,

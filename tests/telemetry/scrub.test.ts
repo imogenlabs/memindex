@@ -78,20 +78,16 @@ describe('scrubProperties', () => {
     });
   });
 
-  it('keeps bounded installer offer experiment properties', () => {
+  it('drops the retired hosted-service offer and trial-poll properties', () => {
     const result = scrubProperties({
       trial_days: 14,
       trial_variant: 'test_14',
       offer_surface: 'installer',
       funnel_source: 'installer',
+      stage: 'awaiting_login',
     });
 
-    expect(result).toEqual({
-      trial_days: 14,
-      trial_variant: 'test_14',
-      offer_surface: 'installer',
-      funnel_source: 'installer',
-    });
+    expect(result).toEqual({});
   });
 
   it('keeps the depth/economics keys with primitive values', () => {

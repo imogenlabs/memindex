@@ -6,13 +6,9 @@
  * selected AND a key exists; else openai-compatible when selected AND fully
  * configured; else claude (silent fall-through, unchanged).
  *
- * Trial-expiry fallback (plan 2026-08-26 Phase 6): when the selected
- * openrouter config points at the cmem.ai gateway AND a terminal gateway
- * rejection has been recorded (MEMINDEX_PRO_FALLBACK_AT non-empty), dispatch
- * returns 'claude' during a cooldown — memory runs on the user's Anthropic
- * plan, as the installer promised. It then permits a periodic gateway probe
- * so subscribing can recover automatically. User-owned openrouter.ai (or any
- * non-gateway) base URLs ignore the fallback marker entirely.
+ * An openrouter setup left pointing at upstream claude-mem's retired hosted
+ * memory service counts as having no usable config: it is never selected and
+ * nothing is sent there. OpenRouterProvider logs the one notice saying so.
  *
  * Provider fallback (MEMINDEX_QUOTA_FALLBACK_PROVIDER, default 'claude' —
  * the Anthropic plan): while the selected provider's breaker holds because it
@@ -21,31 +17,25 @@
  * routeAroundUnservableProvider), every plain return is routed to the
  * fallback, provided it can serve (for Claude: a Claude login or key exists)
  * and is not itself held. Once the window elapses the primary is re-probed and
- * takes the work back. 'off' leaves dispatch waiting on the primary. The
- * cmem-gateway branch keeps its own marker and runs first, untouched.
+ * takes the work back. 'off' leaves dispatch waiting on the primary.
  */
 
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { paths } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
-import { isCmemGatewayUrl, writeProFallbackAt, type ProFallbackNotice } from '../../shared/cmem-gateway.js';
-import { scrubErrorMessage } from '../../shared/observer-health.js';
+import { isRetiredHostedUrl } from '../../shared/retired-hosted-memory.js';
 import { isGeminiAvailable, isGeminiSelected } from './GeminiProvider.js';
 import { isOpenRouterAvailable, isOpenRouterSelected } from './OpenRouterProvider.js';
 import { isOpenAICompatAvailable, isOpenAICompatSelected } from './OpenAICompatProvider.js';
 import { isCodexSelected } from './CodexProvider.js';
-import { isClassified, type ClassifiedProviderError } from './provider-errors.js';
 import { canClaudeServeAsFallback } from '../../shared/claude-fallback-readiness.js';
 import {
   cooldownAppliesToCurrentAccount,
   getQuotaCooldown,
-  isQuotaCooldownActive,
   isQuotaCooldownHolding,
   recordQuotaExhausted,
-  releaseQuotaProbe,
   setQuotaFallbackResolver,
   setUnservableProviderRouter,
-  tryAdmitCmemGatewayProbe,
   type QuotaCooldownState,
   type QuotaProvider,
 } from '../../shared/quota-cooldown.js';
@@ -58,46 +48,29 @@ import {
  */
 export type SelectableProvider = 'claude' | 'gemini' | 'openrouter' | 'codex' | 'openai-compatible';
 
-/** Retry a fallen-back gateway occasionally so a later subscription recovers. */
-export const CMEM_FALLBACK_RETRY_MS = 15 * 60_000;
-
-export function shouldUseCmemFallback(
-  fallbackAt: string | undefined | null,
-  nowMs: number = Date.now(),
-): boolean {
-  const timestamp = Date.parse((fallbackAt ?? '').trim());
-  if (Number.isNaN(timestamp)) return Boolean((fallbackAt ?? '').trim());
-  const age = nowMs - timestamp;
-  return age >= 0 && age < CMEM_FALLBACK_RETRY_MS;
-}
-
-/**
- * While a fallback is recorded, whether memory stays on the Anthropic plan
- * with no gateway re-probe: during the fallback window, and for as long as an
- * openrouter breaker still withholds requests after it. That breaker's start
- * gate refuses every gateway run, so a probe admitted into it would run
- * nothing at all, neither on the gateway nor on Claude.
- */
-function staysOnClaudeInFallback(fallbackAt: string): boolean {
-  return shouldUseCmemFallback(fallbackAt) || isQuotaCooldownActive('openrouter');
-}
-
-/**
- * A dispatch decision, plus any gateway re-probe claim it took.
- *
- * `gatewayProbeClaimId` is non-null only for the single caller admitted to
- * re-probe the cmem gateway after its fallback window elapsed. It must be
- * handed back to `releaseCmemGatewayProbe` when that run ends.
- */
+/** A dispatch decision. */
 export interface ProviderSelection {
   provider: SelectableProvider;
-  gatewayProbeClaimId: number | null;
   /**
    * The provider this selection stands in for when the quota fallback routed
    * around it, else null. Optional so callers and test doubles that build a
    * selection by hand stay valid — read it loosely (`?? null`).
    */
   fallbackFrom?: SelectableProvider | null;
+}
+
+/**
+ * Whether openrouter has a config dispatch may send to. A base URL on the
+ * retired hosted memory service never counts, whatever key sits beside it:
+ * OpenRouterProvider already refuses it and logs the one notice when it
+ * resolves the config, and this guard keeps dispatch from ever choosing it
+ * even if that resolution changes.
+ */
+function isOpenRouterUsable(): boolean {
+  if (!isOpenRouterAvailable()) return false;
+  const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
+  const baseUrl = String(settings.MEMINDEX_OPENROUTER_BASE_URL ?? '').trim() || process.env.OPENROUTER_BASE_URL?.trim() || '';
+  return !isRetiredHostedUrl(baseUrl);
 }
 
 /** What MEMINDEX_QUOTA_FALLBACK_PROVIDER may name. */
@@ -121,35 +94,16 @@ export function readQuotaFallbackProvider(): QuotaFallbackProvider | null {
 }
 
 /**
- * The cmem gateway as the openrouter fallback, by its trial-expiry marker:
- * 'not-refusing' when the endpoint is not the gateway or no marker is set,
- * 'refusing' inside the marker's window (shouldUseCmemFallback), 'probe' once
- * that window has elapsed. The same window and single re-probe the gateway
- * branch gives a gateway primary: a probe that fails re-stamps the marker
- * (recordCmemFallbackIfEligible), one that succeeds clears it, so one refusal
- * never disqualifies the gateway for good.
- */
-function gatewayFallbackState(): 'not-refusing' | 'refusing' | 'probe' {
-  const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-  if (!settings.MEMINDEX_PRO_FALLBACK_AT || !isCmemGatewayUrl(settings.MEMINDEX_OPENROUTER_BASE_URL)) {
-    return 'not-refusing';
-  }
-  return shouldUseCmemFallback(settings.MEMINDEX_PRO_FALLBACK_AT) ? 'refusing' : 'probe';
-}
-
-/**
  * Whether a fallback has what it needs to run. Claude needs a Claude login or
  * key and a CLI that is not failing to start (canClaudeServeAsFallback);
- * without one, work waits on the primary as it always did. The cmem gateway is skipped inside
- * its trial-expiry window; after it, it is available for the single re-probe,
- * which `selectWithQuotaFallback` claims before sending.
+ * without one, work waits on the primary as it always did.
  */
 function isFallbackAvailable(provider: QuotaFallbackProvider): boolean {
   switch (provider) {
     case 'gemini': return isGeminiAvailable();
     case 'openai-compatible': return isOpenAICompatAvailable();
     case 'claude': return canClaudeServeAsFallback();
-    case 'openrouter': return isOpenRouterAvailable() && gatewayFallbackState() !== 'refusing';
+    case 'openrouter': return isOpenRouterUsable();
   }
 }
 
@@ -286,27 +240,18 @@ function noteQuotaFallbackTransition(primary: SelectableProvider, routed: Routed
 }
 
 /**
- * A plain (non-gateway-fallback) selection for a caller about to send. The
- * transition log is kept unless the fallback is turned off.
+ * A selection for a caller about to send. The transition log is kept unless
+ * the fallback is turned off.
  */
 function selectWithQuotaFallback(primary: SelectableProvider): ProviderSelection {
   const nowMs = Date.now();
-  let routed = applyQuotaFallback(primary, nowMs);
-  let gatewayProbeClaimId: number | null = null;
-  // A refusing gateway past its window is re-probed by exactly one caller,
-  // through the claim the gateway branch uses; the rest stay with the held
-  // primary until that probe resolves.
-  if (routed.fallbackFrom !== null && routed.provider === 'openrouter' && gatewayFallbackState() === 'probe') {
-    const admission = tryAdmitCmemGatewayProbe();
-    if (admission.admitted) gatewayProbeClaimId = admission.claimId;
-    else routed = { provider: primary, fallbackFrom: null };
-  }
+  const routed = applyQuotaFallback(primary, nowMs);
   if (readQuotaFallbackProvider() !== null) {
     noteQuotaFallbackTransition(primary, routed, nowMs);
   }
   return routed.fallbackFrom === null
-    ? { provider: routed.provider, gatewayProbeClaimId }
-    : { provider: routed.provider, gatewayProbeClaimId, fallbackFrom: routed.fallbackFrom };
+    ? { provider: routed.provider }
+    : { provider: routed.provider, fallbackFrom: routed.fallbackFrom };
 }
 
 /** Test seam: forget the last logged quota-fallback state. */
@@ -315,23 +260,12 @@ export function resetQuotaFallbackStateForTesting(): void {
 }
 
 /**
- * Read-only dispatch, for diagnostics and status. Never claims a probe, so it
- * is safe to call from anywhere — but a caller about to actually SEND must use
- * `selectProviderForGenerator` instead, or it becomes part of the herd.
+ * Read-only dispatch, for diagnostics and status. A caller about to actually
+ * send uses `selectProviderForGenerator`, which also logs fallback transitions.
  */
 export function getSelectedProvider(): SelectableProvider {
   if (isCodexSelected()) return applyQuotaFallback('codex').provider;
-  if (isOpenRouterSelected() && isOpenRouterAvailable()) {
-    const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-    if (
-      settings.MEMINDEX_PRO_FALLBACK_AT
-      && isCmemGatewayUrl(settings.MEMINDEX_OPENROUTER_BASE_URL)
-      && staysOnClaudeInFallback(settings.MEMINDEX_PRO_FALLBACK_AT)
-    ) {
-      return 'claude';
-    }
-    return applyQuotaFallback('openrouter').provider;
-  }
+  if (isOpenRouterSelected() && isOpenRouterUsable()) return applyQuotaFallback('openrouter').provider;
   if (isGeminiSelected() && isGeminiAvailable()) return applyQuotaFallback('gemini').provider;
   if (isOpenAICompatSelected() && isOpenAICompatAvailable()) return applyQuotaFallback('openai-compatible').provider;
   return applyQuotaFallback('claude').provider;
@@ -345,8 +279,7 @@ export function getSelectedProvider(): SelectableProvider {
  * Read by the session-start notice, through the mirrored cooldown. It asks
  * dispatch rather than `quotaFallbackTarget(held)` because the held provider
  * can be either one: after the fallback hits its own quota while the primary
- * has recovered, capture is back on the primary. It also follows dispatch
- * through the cmem-gateway branch, which ignores the quota fallback rule.
+ * has recovered, capture is back on the primary.
  *
  * Paused work does not need a resume of its own: the periodic sweep
  * (SessionRoutes.resumePendingSessions) paces itself on the provider dispatch
@@ -364,154 +297,16 @@ export function quotaServingProvider(held: QuotaProvider, nowMs: number = Date.n
 // cooldown in observer-health.json. See setQuotaFallbackResolver for why the
 // answer is injected from here rather than imported there.
 setQuotaFallbackResolver(quotaServingProvider);
-setUnservableProviderRouter((provider, message, window, profile) =>
-  provider === 'cmem-gateway' ? null : routeAroundUnservableProvider(provider, message, window, profile));
+setUnservableProviderRouter(routeAroundUnservableProvider);
 
 /**
- * Dispatch for a caller that is about to start a generator, claiming the single
- * post-cooldown gateway re-probe.
- *
- * The expiry check alone is a bare clock read, and the marker it reads is on
- * DISK — so every process parses the same ISO string and computes the same
- * expiry instant. On a busy machine (#3800 saw 28-69 live sessions) they all
- * observe the window elapse together and hit the gateway at once, which is the
- * same burst the quota breaker exists to prevent, relocated. Worse, each of
- * those failures does a read-modify-write of the user's whole settings.json to
- * re-arm the marker, so a concurrent settings edit can be clobbered.
- *
- * Claiming makes it what the comment always said it was: exactly one probe,
- * through the quota breaker's own claim under the DISTINCT 'cmem-gateway' key.
- * That key never had an entry — the marker IS the gateway's window, so nothing
- * armed it — and a key with no entry admits every caller without a claim,
- * which let the whole herd through. `tryAdmitCmemGatewayProbe` creates the
- * entry for its claim alone: quota-cooldown neither persists nor mirrors it,
- * because while the fallback stands memory runs on the Anthropic plan, which
- * is not a pause.
+ * Dispatch for a caller that is about to start a generator. Same rule as
+ * `getSelectedProvider`, plus the quota-fallback transition log.
  */
 export function selectProviderForGenerator(): ProviderSelection {
   if (isCodexSelected()) return selectWithQuotaFallback('codex');
-  if (isOpenRouterSelected() && isOpenRouterAvailable()) {
-    const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-    if (settings.MEMINDEX_PRO_FALLBACK_AT && isCmemGatewayUrl(settings.MEMINDEX_OPENROUTER_BASE_URL)) {
-      if (staysOnClaudeInFallback(settings.MEMINDEX_PRO_FALLBACK_AT)) {
-        return { provider: 'claude', gatewayProbeClaimId: null };
-      }
-      // Window elapsed: exactly one caller re-probes the gateway, the rest stay
-      // on the Anthropic plan until that probe resolves — any failure re-stamps
-      // the marker, a success clears it, and every exit releases the claim.
-      const admission = tryAdmitCmemGatewayProbe();
-      if (!admission.admitted) {
-        return { provider: 'claude', gatewayProbeClaimId: null };
-      }
-      return { provider: 'openrouter', gatewayProbeClaimId: admission.claimId };
-    }
-    return selectWithQuotaFallback('openrouter');
-  }
+  if (isOpenRouterSelected() && isOpenRouterUsable()) return selectWithQuotaFallback('openrouter');
   if (isGeminiSelected() && isGeminiAvailable()) return selectWithQuotaFallback('gemini');
   if (isOpenAICompatSelected() && isOpenAICompatAvailable()) return selectWithQuotaFallback('openai-compatible');
   return selectWithQuotaFallback('claude');
-}
-
-/** Release a gateway re-probe claim taken by `selectProviderForGenerator`. */
-export function releaseCmemGatewayProbe(claimId: number | null): void {
-  releaseQuotaProbe('cmem-gateway', claimId);
-}
-
-/**
- * The gateway saying it has stopped serving this account, which is the
- * fallback's trigger:
- *  - kind 'quota_exhausted' (code allowance_exhausted, or a legacy 402): the
- *    allowance is spent, paid accounts at their monthly cap included;
- *  - kind 'auth_invalid': the gateway refused the key. Code 'key_invalid' (not
- *    recognized), code 'subscription_inactive' (a lapsed, cancelled, or unpaid
- *    trial or plan — the very case the installer's fallback promise is for,
- *    #3687, and the most common way the gateway turns an account away), or a
- *    401/403 with no taxonomy envelope at all (an edge or WAF page). Every
- *    refusal leaves the key unusable here, and an auth cooldown in its place
- *    would leave memory on neither the gateway nor Claude.
- */
-function isTerminalGatewayRejection(error: ClassifiedProviderError): boolean {
-  return error.kind === 'quota_exhausted' || error.kind === 'auth_invalid';
-}
-
-/**
- * Settle a failed OpenRouter run against the cmem trial-expiry fallback.
- * Returns true when memory stays on — or moves to — the Anthropic plan: the
- * caller must then NOT feed the observer-health ledger or arm a breaker (the
- * provider switch is the remedy; there is no outage to warn about).
- *
- *  - A terminal gateway rejection records the fallback, with the gateway's own
- *    words for the session-start notice.
- *  - Any other failure of the single post-window re-probe (this run holds the
- *    claim, and no gateway response has cleared the marker since) re-stamps
- *    it: a rate limit or an upstream outage on the probe would otherwise leave
- *    memory on neither the gateway nor Claude.
- *
- * Anything else — a rate limit or an outage outside a fallback, and every
- * failure on a non-gateway base URL (a personal openrouter.ai key running dry)
- * — is not a fallback; the caller books it like any other failure.
- */
-export function recordCmemFallbackIfEligible(
-  error: unknown,
-  gatewayProbeClaimId: number | null = null,
-  settingsPath: string = paths.settings(),
-): boolean {
-  const rejection = isClassified(error) && isTerminalGatewayRejection(error) ? error : null;
-  if (rejection === null && gatewayProbeClaimId === null) {
-    return false;
-  }
-  const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  if (!isCmemGatewayUrl(settings.MEMINDEX_OPENROUTER_BASE_URL)) {
-    return false;
-  }
-  if (rejection === null && !settings.MEMINDEX_PRO_FALLBACK_AT) {
-    // The re-probe's claim, but a gateway response already cleared the marker:
-    // an ordinary failure of a gateway that serves the account again.
-    return false;
-  }
-  // Already falling back — another generator's rejection armed the window.
-  // Handled, but rewriting settings.json would restart the window and race
-  // every other writer of the file.
-  if (shouldUseCmemFallback(settings.MEMINDEX_PRO_FALLBACK_AT)) {
-    return true;
-  }
-  const detail = isClassified(error) ? { kind: error.kind, ...(error.code ? { code: error.code } : {}) } : {};
-  const fallbackAt = new Date().toISOString();
-  try {
-    // A rejection brings the gateway's words; a failed re-probe only re-stamps,
-    // keeping the words of the rejection that started the fallback.
-    writeProFallbackAt(fallbackAt, settingsPath, rejection ? gatewayNotice(rejection) : undefined);
-  } catch (writeError: unknown) {
-    // The marker could not be persisted, so the failure is NOT handled: return
-    // false, and the caller books it like any other failure rather than
-    // dropping it. This diagnostic explains why the fallback did not arm.
-    logger.warn(
-      'SESSION',
-      'Could not persist the cmem trial-expiry fallback; retaining normal provider failure handling',
-      detail,
-      writeError instanceof Error ? writeError : new Error(String(writeError)),
-    );
-    return false;
-  }
-  logger.info(
-    'SESSION',
-    rejection
-      ? 'Recorded cmem trial-expiry fallback; dispatch switches to the Claude provider'
-      : 'cmem gateway re-probe failed; memory stays on the Claude provider',
-    { ...detail, fallbackAt },
-  );
-  return true;
-}
-
-/**
- * The gateway's own words for a rejection, from its taxonomy envelope. A legacy
- * body carries no code and no words, and the notice then stays plan-neutral.
- */
-function gatewayNotice(error: ClassifiedProviderError): ProFallbackNotice {
-  if (!error.code) return {};
-  return {
-    message: scrubErrorMessage(error.message),
-    ...(error.action ? { action: scrubErrorMessage(error.action) } : {}),
-    ...(error.url ? { url: error.url } : {}),
-  };
 }

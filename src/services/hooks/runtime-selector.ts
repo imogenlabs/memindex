@@ -10,7 +10,7 @@
 // running in server mode can reach the runtime even when no worker
 // is installed.
 //
-// Phase 1a (cmem-sdk rename): the canonical runtime value is `'server'`.
+// Phase 1a (SDK rename): the canonical runtime value is `'server'`.
 // The legacy literal `'server-beta'` is still accepted for back-compat so
 // existing settings.json files and `MEMINDEX_RUNTIME` values keep
 // working. Likewise, new settings keys `MEMINDEX_SERVER_{URL,API_KEY,

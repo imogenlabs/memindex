@@ -8,12 +8,7 @@ import type { OpenRouterProvider } from '../OpenRouterProvider.js';
 import type { OpenAICompatProvider } from '../OpenAICompatProvider.js';
 import type { CodexProvider } from '../CodexProvider.js';
 import type { SessionCompletionHandler } from './SessionCompletionHandler.js';
-import {
-  recordCmemFallbackIfEligible,
-  releaseCmemGatewayProbe,
-  routeAroundUnservableProvider,
-  type SelectableProvider,
-} from '../provider-dispatch.js';
+import { routeAroundUnservableProvider, type SelectableProvider } from '../provider-dispatch.js';
 import { handleGeneratorExit } from './GeneratorExitHandler.js';
 import { normalizeAbortReason } from './abort-reason.js';
 import {
@@ -21,7 +16,6 @@ import {
   RESPONSE_STALL_RESUME_DELAY_MS,
   planRateLimitResume,
   planResponseStallResume,
-  planUnattendedGatewayResume,
 } from './response-pacer.js';
 import { telemetryBuffer } from '../../telemetry/buffer.js';
 import { observerUsageLogFields } from '../observer-usage.js';
@@ -32,7 +26,6 @@ import {
   recordClaudeSetupRequired,
   recordCodexCliSetupRequired,
 } from '../../../shared/dependency-health.js';
-import { canCmemGatewayServe } from '../../../shared/cmem-gateway.js';
 import {
   releaseQuotaProbe,
   recordAuthCooldown,
@@ -137,8 +130,6 @@ export async function startGeneratorWithProvider(
   source: string,
   /** The quota probe this run claimed, or null when it was admitted without one. */
   quotaProbeClaimId: number | null,
-  /** The cmem-gateway re-probe this run claimed, or null when it took none. */
-  gatewayProbeClaimId: number | null,
   deps: GeneratorRunnerDependencies,
 ): Promise<void> {
   const { sessionManager, sdkAgent, geminiAgent, openRouterAgent, codexAgent, openAICompatAgent, workerService,
@@ -207,8 +198,8 @@ export async function startGeneratorWithProvider(
   // then leaves it alone: one failure is booked once.
   let failureBooked = false;
   // Set when the catch decided this paused session resumes on its own: at
-  // once on the Anthropic plan after a cmem fallback, or after a rate limit's
-  // Retry-After. The finally schedules it.
+  // once on the fallback provider, or after a rate limit's Retry-After. The
+  // finally schedules it.
   let scheduledResume: { afterMs: number; source: string } | null = null;
   let generatorPromise: Promise<void>;
 
@@ -281,27 +272,7 @@ export async function startGeneratorWithProvider(
       // ensureGeneratorRunning.
       failureBooked = true;
 
-      // The cmem gateway stopped serving this account, or the post-window
-      // re-probe failed: memory runs on the Anthropic plan — the promised
-      // switch, not an outage — so it is neither booked into the health
-      // ledger nor given a breaker (a 30-min breaker over the marker's 15-min
-      // window would leave memory on neither), and the finally resumes it.
-      if (provider === 'openrouter' && recordCmemFallbackIfEligible(error, gatewayProbeClaimId)) {
-        // Moving the buffered work to the Anthropic plan is itself an
-        // unattended retry, so it draws on the gateway's unattended budget —
-        // a fallback only ever happens with memory on the gateway.
-        if (planUnattendedGatewayResume(session, 'cmem-fallback', true).resume) {
-          scheduledResume = { afterMs: 0, source: 'cmem-fallback' };
-        }
-        // The gateway's words and request id, which its copy asks users to
-        // quote to support.
-        logger.warn('SESSION', 'cmem gateway is not serving this account; memory runs on the Anthropic plan provider', {
-          sessionId: session.sessionDbId,
-          ...(classified ? { kind: classified.kind } : {}),
-          ...(classified?.code ? { code: classified.code } : {}),
-          ...(classified?.requestId ? { requestId: classified.requestId } : {}),
-        }, classified ? describeProviderError(classified) : errorMsg);
-      } else if (classified?.kind === 'transient' && myController.signal.aborted) {
+      if (classified?.kind === 'transient' && myController.signal.aborted) {
         recordDeadlineExpiry(provider, session, classified, sessionManager);
         // The provider PAUSED on a deadline or an upstream fault that outlived
         // its own retries: the batch is kept for the next generator. A fault
@@ -350,7 +321,7 @@ export async function startGeneratorWithProvider(
       } else if (classified) {
         // The single error-level line for a classified provider failure:
         // code, message, action, link, and request id — same words the
-        // gateway sent. Pass the rendered string (not the Error): classified
+        // provider sent. Pass the rendered string (not the Error): classified
         // errors are user-state (quota/auth/rate-limit), not bugs, so the
         // errorSink/captureException isn't fired for them at all.
         logger.error('SESSION', 'Observer failed', {
@@ -405,7 +376,6 @@ export async function startGeneratorWithProvider(
         // This run is over even though it skips finalization, so it must not
         // keep holding the probe.
         releaseQuotaProbe(provider, quotaProbeClaimId);
-        releaseCmemGatewayProbe(gatewayProbeClaimId);
         return;
       }
 
@@ -418,7 +388,7 @@ export async function startGeneratorWithProvider(
       // per-observation request storm the classified path no longer has.
       // A thrown classified error was already booked by the catch, once: it
       // is never re-booked here as a spent allowance (a rate limit is not
-      // one), nor given a breaker over a cmem fallback's window.
+      // one).
       if (normalizedReason === 'quota' && !failureBooked) {
         // Book what actually stopped the observer (quotaPauseForExit): the
         // SessionStart banner must not call a 95% reserve pause a spent
@@ -439,8 +409,7 @@ export async function startGeneratorWithProvider(
       // ledger stays green through a full auth outage — every observation is
       // dropped, yet /api/health and the session-start warning report healthy
       // (#4150). Only that Claude prose path is booked here: a classified auth
-      // error is booked by the .catch with the provider's own words, and the
-      // cmem gateway's key_invalid is the trial-expiry fallback, not an outage.
+      // error is booked by the .catch with the provider's own words.
       // It is booked as the refused credential it is (auth_invalid), so the
       // SessionStart banner shows at once with the /login remedy rather than
       // waiting out the failure threshold and then offering a restart.
@@ -492,7 +461,6 @@ export async function startGeneratorWithProvider(
       // this covers aborts and crashes, so a claim can never outlive its
       // request and wedge the provider shut.
       releaseQuotaProbe(provider, quotaProbeClaimId);
-      releaseCmemGatewayProbe(gatewayProbeClaimId);
 
       await handleGeneratorExit(session, reason, {
         sessionManager: sessionManager,
@@ -511,8 +479,7 @@ export async function startGeneratorWithProvider(
 
       // Paused work that nothing else is guaranteed to pick up resumes on its
       // own — without it, a session's last event (a summarize) stays in RAM:
-      //  - a cmem fallback (or a failed gateway re-probe) moves to the
-      //    Anthropic plan at once;
+      //  - work the fallback provider takes over moves there at once;
       //  - a rate limit that named a Retry-After resumes after it, a bounded
       //    number of times in a row (the catch decided which);
       //  - a recycle reset its batch to pending and dropped the conversation.
@@ -610,15 +577,12 @@ function bookClassifiedFailure(
       // Never a spent allowance: a limit that names a day or longer is
       // classified quota_exhausted by the provider (Gemini's per-day quotaId,
       // OpenRouter's free-models-per-day). The provider already retried in
-      // place, and when it said how long to wait (the gateway envelope always
-      // does; Gemini's body RetryInfo does), the session resumes after that —
+      // place, and when it said how long to wait (a Retry-After header, or
+      // Gemini's body RetryInfo), the session resumes after that —
       // a bounded number of times in a row. With no Retry-After, or once the
       // resumes run out, withhold requests behind the breaker instead of
       // resuming into it; a 'rate_limit' window holds for the short throttle
       // cooldown (resolveQuotaCooldownMs), not the quota one.
-      // On the cmem gateway the resume also draws on the unattended budget it
-      // shares with transport and fallback resumes; once that is spent, the
-      // breaker takes over here too.
       // When the fallback (by default the Anthropic plan) can take the work,
       // the limit already outlasted the provider's in-place retries: hold the
       // provider for the throttle cooldown and move the work there now, rather
@@ -628,8 +592,7 @@ function bookClassifiedFailure(
         break;
       }
       const plan = error.retryAfterMs !== undefined ? planRateLimitResume(session) : null;
-      if (plan?.resume && error.retryAfterMs !== undefined
-        && planUnattendedGatewayResume(session, 'rate-limit', canCmemGatewayServe()).resume) {
+      if (plan?.resume && error.retryAfterMs !== undefined) {
         resume = {
           afterMs: Math.min(Math.max(error.retryAfterMs, 0), QUOTA_EXHAUSTED_RECHECK_COOLDOWN_MS),
           source: 'rate-limit',

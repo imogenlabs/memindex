@@ -725,7 +725,7 @@ export class WorkerService implements WorkerRef {
       });
 
       logger.info('WORKER', 'Checking for one-time CWD remap...');
-      runOneTimeCwdRemap();
+      await runOneTimeCwdRemap();
 
       const chromaEnabled = settings.MEMINDEX_CHROMA_ENABLED !== 'false';
       if (chromaEnabled) {

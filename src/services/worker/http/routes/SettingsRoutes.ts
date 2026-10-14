@@ -48,6 +48,8 @@ const SECRET_SETTING_KEYS = new Set([
   'MEMINDEX_SERVER_API_KEY',
   'MEMINDEX_SERVER_BETA_API_KEY',
   'MEMINDEX_TV_TOKEN',
+  // A key from a retired hosted service, which the installer may park here.
+  // Nothing reads it, but a file that carries it still never echoes it.
   'MEMINDEX_PRO_MEMORY_KEY',
   'MEMINDEX_REDIS_URL',
   // Brainbeat webhook: the shared secret, and the URL (it can carry userinfo

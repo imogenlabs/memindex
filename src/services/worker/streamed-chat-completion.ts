@@ -18,14 +18,11 @@
  * A backend that ignores `stream: true` and answers with one JSON body is read
  * as before. A strict backend that refuses the streaming fields with a 400 (a
  * refusal before work, so free) is resent once without them, and that endpoint
- * is not asked to stream again for the life of the process. The cmem gateway is
- * never asked to stream (it streams nothing upstream) and keeps withRetry's
- * per-attempt deadline.
+ * is not asked to stream again for the life of the process.
  */
 
 import { iterateByteStream, readSseEvents } from '../../shared/sse-reader.js';
 import { fetchStreamWithIdleTimeout } from '../../shared/worker-utils.js';
-import { isCmemGatewayUrl } from '../../shared/cmem-gateway.js';
 import { isMaxCompletionTokensCompatibilityError } from '../../shared/openrouter-token-compatibility.js';
 import { ClassifiedProviderError, MAX_ERROR_BODY_BYTES } from './provider-errors.js';
 import { MAX_LLM_TIMEOUT_MS } from './retry.js';
@@ -63,13 +60,11 @@ export function resetStreamingEndpointMemoryForTests(): void {
 }
 
 /**
- * Whether requests to this endpoint are streamed. The cmem gateway calls its
- * upstream with stream:false and answers with one JSON body after the whole
- * reply, so an idle timer there would only measure its latency. An endpoint
- * that refused the streaming fields earlier in this process is not streamed.
+ * Whether requests to this endpoint are streamed. An endpoint that refused the
+ * streaming fields earlier in this process is not streamed.
  */
 export function streamsChatCompletion(apiUrl: string): boolean {
-  return !isCmemGatewayUrl(apiUrl) && !endpointsThatRefuseStreaming.has(apiUrl);
+  return !endpointsThatRefuseStreaming.has(apiUrl);
 }
 
 function withoutStreamingFields(body: Record<string, unknown>): Record<string, unknown> {

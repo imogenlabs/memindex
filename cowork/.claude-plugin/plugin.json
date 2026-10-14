@@ -1,17 +1,16 @@
 {
   "name": "memindex-cowork",
   "version": "0.1.3",
-  "description": "MemIndex for Cowork: captures tool use via hooks, streams fragments to cmem.ai (Pro runs the observer), and injects observations back into new sessions and spawned agents.",
+  "description": "MemIndex for Cowork: captures tool use via hooks, streams fragments to a server you configure, and injects observations back into new sessions and spawned agents.",
   "author": {
     "name": "CMEM, Inc."
   },
-  "homepage": "https://cmem.ai",
+  "homepage": "https://github.com/smashingtags/memindex",
   "repository": "https://github.com/smashingtags/memindex",
   "license": "PolyForm-Noncommercial-1.0.0",
   "keywords": [
     "memory",
     "memindex",
-    "cmem",
     "observations",
     "cowork"
   ]

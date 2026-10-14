@@ -19,15 +19,13 @@ import { loadFromFileOnce } from '../../shared/hook-settings.js';
 import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { readStaleMarker } from '../../shared/oauth-token.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
-import { proTrialLine } from '../../shared/pro-promo.js';
 import { MEMORY_PLUGIN_INSTRUCTIONS } from '../../shared/memory-instructions.js';
+import { retiredHostedSetupIsSelected, RETIRED_HOSTED_NOTICE } from '../../shared/retired-hosted-memory.js';
 import {
-  cmemGatewayRole,
-  hasShownProFallbackNotice,
-  markProFallbackNoticeShown,
-  proFallbackNotice,
-  trialDaysRemaining,
-} from '../../shared/cmem-gateway.js';
+  clearRetiredHostedNoticeMarker,
+  hasShownRetiredHostedNotice,
+  markRetiredHostedNoticeShown,
+} from '../../shared/retired-hosted-notice.js';
 import { resolveRuntimeContext, type ServerRuntimeContext } from '../../services/hooks/runtime-selector.js';
 import type { ContextInput } from '../../services/context/types.js';
 import { serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
@@ -193,13 +191,11 @@ export const contextHandler: EventHandler = {
     // Marker is written by EnvManager.buildIsolatedEnvWithFreshOAuth() when
     // a previous worker spawn detected an expired keychain entry.
     // Other observer providers do not use Claude credentials. Keep the hint
-    // for a configured Claude route, including the gateway's active fallback.
-    const gatewayRole = cmemGatewayRole(settings);
+    // for a configured Claude route.
     // Empty is the default fallback, the Anthropic plan (provider-dispatch's readQuotaFallbackProvider).
     const fallbackSetting = String(settings.MEMINDEX_QUOTA_FALLBACK_PROVIDER ?? '').trim();
     const usesClaudeCredentials = (settings.MEMINDEX_PROVIDER || 'claude') === 'claude'
-      || fallbackSetting === 'claude' || fallbackSetting === ''
-      || (gatewayRole === 'primary' && Boolean(settings.MEMINDEX_PRO_FALLBACK_AT));
+      || fallbackSetting === 'claude' || fallbackSetting === '';
     const staleReason = usesClaudeCredentials ? readStaleMarker() : null;
     if (staleReason) {
       // The observer authenticates with the Claude Code CLI credentials
@@ -212,30 +208,20 @@ export const contextHandler: EventHandler = {
         : hint;
     }
 
-    // Trial-expiry fallback notice (plan 2026-08-26 Phase 6): the worker wrote
-    // MEMINDEX_PRO_FALLBACK_AT when the cmem gateway terminally rejected the
-    // delivered key, and dispatch now runs memory on the Anthropic plan. Tell
-    // the user exactly once (DATA_DIR marker file, oauth-stale pattern); the
-    // marker resets whenever the fallback is cleared.
-    //
-    // The gateway's own words, stored with the marker, say what happened and
-    // what to do. They enter model context, so proFallbackNotice relays them
-    // as plain bounded lines and keeps only an https cmem.ai link.
-    //
-    // The gateway as the opt-in quota fallback gets the same notice with its
-    // own consequence: dispatch skips it while it turns the account away, and
-    // without this the user would never learn why the fallback stopped.
-    const fallbackActive = settings.MEMINDEX_PRO_FALLBACK_AT !== '' && gatewayRole !== null;
-    if (fallbackActive && !hasShownProFallbackNotice()) {
-      const fallbackNotice = proFallbackNotice({
-        message: settings.MEMINDEX_PRO_FALLBACK_MESSAGE,
-        action: settings.MEMINDEX_PRO_FALLBACK_ACTION,
-        url: settings.MEMINDEX_PRO_FALLBACK_URL,
-      }, gatewayRole);
-      additionalContext = additionalContext
-        ? `${fallbackNotice}\n\n${additionalContext}`
-        : fallbackNotice;
-      markProFallbackNoticeShown();
+    // Settings left over from upstream's hosted memory service, which
+    // MemIndex does not use: say so once, with what to do instead. The marker
+    // is forgotten once the settings are clean, so a later relapse is told too.
+    let retiredHostedNotice = '';
+    if (retiredHostedSetupIsSelected(settings as unknown as Record<string, unknown>)) {
+      if (!hasShownRetiredHostedNotice()) {
+        retiredHostedNotice = `[memindex] ${RETIRED_HOSTED_NOTICE}`;
+        additionalContext = additionalContext
+          ? `${retiredHostedNotice}\n\n${additionalContext}`
+          : retiredHostedNotice;
+        markRetiredHostedNoticeShown();
+      }
+    } else {
+      clearRetiredHostedNoticeMarker();
     }
 
     let coloredTimeline = '';
@@ -261,30 +247,24 @@ export const contextHandler: EventHandler = {
     // back to the plain additionalContext for terminal display.
     const displayContent = coloredTimeline || (platform === 'antigravity-cli' ? additionalContext : '');
 
-    // Days-remaining nicety: while the free trial is active (plan 'trial', an
-    // end date stored, no fallback), append the countdown. Computed locally —
-    // no network — and display-only: nothing is enabled or disabled by it.
-    const daysLeft = !fallbackActive && settings.MEMINDEX_PRO_PLAN === 'trial'
-      ? trialDaysRemaining(settings.MEMINDEX_PRO_TRIAL_ENDS_AT)
-      : null;
-    const trialDaysLine = daysLeft !== null && daysLeft >= 0
-      ? `memindex free trial: ${daysLeft} day${daysLeft === 1 ? '' : 's'} left`
-      : null;
-
     // In server runtime the viewer is served by the server (#2552), not by a
     // local worker, so the link points there.
     const viewerUrl = serverRuntime ? serverRuntime.serverBaseUrl : getViewerBaseUrl(port);
     const systemMessage = showTerminalOutput && displayContent
-      ? `${displayContent}\n\nView Observations Live @ ${viewerUrl}\n${proTrialLine('session-start')}${trialDaysLine ? `\n${trialDaysLine}` : ''}`
+      ? `${displayContent}\n\nView Observations Live @ ${viewerUrl}`
       : undefined;
+    // The terminal copy already carries it when it echoes additionalContext.
+    const userNotice = retiredHostedNotice && !systemMessage?.includes(retiredHostedNotice)
+      ? retiredHostedNotice
+      : '';
 
     return {
       hookSpecificOutput: {
         hookEventName: 'SessionStart',
         additionalContext
       },
-      systemMessage: workerOutageNotice
-        ? [workerOutageNotice, systemMessage].filter(Boolean).join('\n\n')
+      systemMessage: workerOutageNotice || userNotice
+        ? [workerOutageNotice, userNotice, systemMessage].filter(Boolean).join('\n\n')
         : systemMessage
     };
   }

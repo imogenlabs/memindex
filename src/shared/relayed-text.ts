@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Provider and gateway words that memindex relays into model context: the
- * SessionStart fallback notice (cmem-gateway.ts) and the observer-health
- * banner (observer-health.ts). They come from an upstream error body, stored
+ * Provider words that memindex relays into model context: the
+ * observer-health banner (observer-health.ts). They come from an upstream error body, stored
  * in settings.json or observer-health.json, so they are untrusted. Each piece
  * is reduced to one plain, bounded line, and a link is relayed only when it
  * points at an approved destination.
@@ -34,12 +33,12 @@ export function relayedLine(text: string | null | undefined): string {
 }
 
 /**
- * Where a relayed link may point: the cmem.ai site, OpenRouter (whose remedy
- * pages and model list memindex links to), and the memindex issue tracker
+ * Where a relayed link may point: OpenRouter (whose remedy pages and model
+ * list memindex links to), and the memindex issue tracker
  * (plan 2026-08-16 §1.1).
  */
 function isApprovedDestination(url: URL): boolean {
-  if (url.hostname === 'cmem.ai' || url.hostname === 'openrouter.ai') return true;
+  if (url.hostname === 'openrouter.ai') return true;
   return url.hostname === 'github.com' && /^\/(?:smashingtags\/(?:agent-mem|memindex)|thedotmack\/claude-mem)\/issues(\/|$)/.test(url.pathname);
 }
 

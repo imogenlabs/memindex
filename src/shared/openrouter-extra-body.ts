@@ -11,12 +11,8 @@
  *  - it is a JSON object, or it is ignored with a warning — it is read during
  *    status polling, so a typo must never throw;
  *  - it never replaces the fields that carry the conversation, the model
- *    routing, streaming or the output cap (PROTECTED_EXTRA_BODY_KEYS);
- *  - it is never sent to the cmem gateway, which sets its own request policy
- *    on traffic it pays for.
+ *    routing, streaming or the output cap (PROTECTED_EXTRA_BODY_KEYS).
  */
-
-import { isCmemGatewayUrl } from './cmem-gateway.js';
 
 /**
  * Fields the extra body can never set. `max_tokens` is the observer output cap
@@ -78,16 +74,14 @@ export function parseOpenRouterExtraBody(raw: unknown): ParsedExtraBody {
 /**
  * The request body with the extra fields merged over it: they may override
  * ordinary fields such as `temperature` or add vendor ones, but never a
- * protected field, never a wrap-up's output controls, and never on the way to
- * the cmem gateway.
+ * protected field and never a wrap-up's output controls.
  */
 export function withOpenRouterExtraBody(
   body: Record<string, unknown>,
   extraBody: Record<string, unknown> | undefined,
-  apiUrl: string,
   plainText: boolean = false,
 ): Record<string, unknown> {
-  if (!extraBody || isCmemGatewayUrl(apiUrl)) return body;
+  if (!extraBody) return body;
   const merged = { ...body };
   for (const [key, value] of Object.entries(extraBody)) {
     if (PROTECTED_EXTRA_BODY_KEYS.includes(key)) continue;

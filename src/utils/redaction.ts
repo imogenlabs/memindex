@@ -3,6 +3,7 @@ import { logger } from './logger.js';
 import { SettingsDefaultsManager } from '../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../shared/paths.js';
 import { stripUtf8Bom } from '../shared/atomic-json.js';
+import { RETIRED_HOSTED_KEY_PATTERN } from '../shared/retired-hosted-memory.js';
 
 export interface RedactionPattern {
   name: string;
@@ -37,9 +38,11 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'private_key_pem', regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/g },
   { name: 'stripe_key',      regex: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24,}\b/g },
   { name: 'google_api_key',  regex: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  // memindex's own credentials: server API keys (`cmem_` + 43 base64url
-  // chars, server-bootstrap.ts createRawApiKey) and cmem.ai Pro memory keys.
-  { name: 'memindex_key',  regex: /\bcmem_[A-Za-z0-9_-]{32,}|\bcm_pro_[A-Za-z0-9_-]{8,}/g },
+  // MemIndex's own server API key format (`cmem_` + 43 base64url chars,
+  // server-bootstrap.ts createRawApiKey), kept for compatibility with issued
+  // keys; and account keys from upstream's retired hosted service, which old
+  // installs can still carry.
+  { name: 'memindex_key',  regex: new RegExp(`\\bcmem_[A-Za-z0-9_-]{32,}|${RETIRED_HOSTED_KEY_PATTERN.source}`, 'g') },
 ];
 
 // Measured in UTF-16 code units (string.length). Bounds the regex work per

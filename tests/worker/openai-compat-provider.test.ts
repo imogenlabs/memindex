@@ -733,11 +733,11 @@ describe('200 error envelopes are classified by what they report', () => {
 });
 
 /**
- * #4276's key lock covers every provider: an account-owned cm_pro_ key never
- * leaves for a third-party endpoint, and the gateway never gets another key.
+ * Upstream's retired hosted service: its account keys are never sent to any
+ * endpoint, and its host is never called.
  */
-describe('openai-compatible keys go through the cmem key lock', () => {
-  const LOCK_ENV_KEYS = [...ENV_KEYS, 'CMEM_PRO_ORIGIN'];
+describe('openai-compatible and the retired hosted service', () => {
+  const LOCK_ENV_KEYS = [...ENV_KEYS];
   let savedEnv: Record<string, string | undefined>;
 
   beforeEach(() => {
@@ -757,7 +757,7 @@ describe('openai-compatible keys go through the cmem key lock', () => {
     }
   });
 
-  it('withholds a cm_pro_ key from a third-party endpoint', () => {
+  it('withholds a retired account key from a third-party endpoint', () => {
     process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
     process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = '';
     process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'cm_pro_0123456789abcdef01234567';
@@ -768,7 +768,7 @@ describe('openai-compatible keys go through the cmem key lock', () => {
     expect(isOpenAICompatAvailable()).toBe(false);
   });
 
-  it('drops a cm_pro_ key pasted into the rotation list and keeps the endpoint keys', () => {
+  it('drops a retired account key pasted into the rotation list and keeps the endpoint keys', () => {
     process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
     process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = '';
     process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'nvapi-1';
@@ -777,12 +777,12 @@ describe('openai-compatible keys go through the cmem key lock', () => {
     expect(resolveOpenAICompatConfig().apiKeys).toEqual(['nvapi-1', 'nvapi-2']);
   });
 
-  it('never sends a personal key to the cmem gateway', () => {
+  it('refuses the retired host as an endpoint, whatever key comes with it', () => {
     process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'custom';
     process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = 'https://cmem.ai/api/inference/v1';
     process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'nvapi-personal';
 
-    expect(resolveOpenAICompatConfig().apiKeys).toEqual([]);
+    expect(resolveOpenAICompatConfig()).toMatchObject({ apiUrl: '', apiKeys: [] });
     expect(isOpenAICompatAvailable()).toBe(false);
   });
 });

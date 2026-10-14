@@ -3,7 +3,6 @@ import type { Settings } from '../types';
 import { TerminalPreview } from './TerminalPreview';
 import { useContextPreview } from '../hooks/useContextPreview';
 import { DEFAULT_SETTINGS } from '../constants/settings';
-import { isMemIndexObserverBaseUrl } from '../utils/observer-endpoint';
 import { claudeProviderOptionLabel } from '../utils/claude-auth-method';
 import { OPENAI_COMPAT_PRESET_OPTIONS, openAICompatPresetOption } from '../constants/openai-compat-presets';
 
@@ -142,9 +141,6 @@ export function ContextSettingsModal({
   saveStatus
 }: ContextSettingsModalProps) {
   const [formState, setFormState] = useState<Settings>(settings);
-  // From the saved settings, not the form: the field stays editable while a
-  // user types any other URL, and read-only for the observer's own endpoint.
-  const observerManagesBaseUrl = isMemIndexObserverBaseUrl(settings.MEMINDEX_OPENROUTER_BASE_URL);
 
   useEffect(() => {
     setFormState(settings);
@@ -360,7 +356,7 @@ export function ContextSettingsModal({
             >
               <FormField
                 label="AI Provider"
-                tooltip="Choose the provider that generates observations: Claude (via Agent SDK), Gemini (via REST API), OpenRouter (also used by the memindex observer), Codex (your ChatGPT subscription), or any OpenAI-compatible endpoint"
+                tooltip="Choose the provider that generates observations: Claude (via Agent SDK), Gemini (via REST API), OpenRouter (or another OpenAI-compatible base URL), Codex (your ChatGPT subscription), or any OpenAI-compatible endpoint"
               >
                 <select
                   value={formState.MEMINDEX_PROVIDER || 'claude'}
@@ -368,7 +364,7 @@ export function ContextSettingsModal({
                 >
                   <option value="claude">{claudeProviderOptionLabel(formState.MEMINDEX_CLAUDE_AUTH_METHOD)}</option>
                   <option value="gemini">Gemini (uses API key)</option>
-                  <option value="openrouter">OpenRouter / memindex observer</option>
+                  <option value="openrouter">OpenRouter</option>
                   <option value="codex">Codex (uses your ChatGPT subscription)</option>
                   <option value="openai-compatible">OpenAI-compatible endpoint (BYOK)</option>
                 </select>
@@ -486,36 +482,31 @@ export function ContextSettingsModal({
                   </FormField>
                   <FormField
                     label="OpenRouter Base URL"
-                    tooltip={observerManagesBaseUrl
-                      ? 'Managed by the memindex observer. Run npx memindex install to use your own endpoint.'
-                      : 'Optional OpenAI-compatible base URL. Leave blank to use openrouter.ai.'}
+                    tooltip="Optional OpenAI-compatible base URL. Leave blank to use openrouter.ai."
                   >
                     <input
                       type="text"
                       value={formState.MEMINDEX_OPENROUTER_BASE_URL || ''}
                       onChange={(e) => updateSetting('MEMINDEX_OPENROUTER_BASE_URL', e.target.value)}
                       placeholder="https://openrouter.ai/api/v1"
-                      readOnly={observerManagesBaseUrl}
                     />
                   </FormField>
-                  {!observerManagesBaseUrl && (
-                    <FormField
-                      label="Reasoning effort"
-                      tooltip="openrouter.ai models only. None turns reasoning off, for models that spend the output budget thinking. Default sends nothing."
+                  <FormField
+                    label="Reasoning effort"
+                    tooltip="openrouter.ai models only. None turns reasoning off, for models that spend the output budget thinking. Default sends nothing."
+                  >
+                    <select
+                      value={formState.MEMINDEX_OPENROUTER_REASONING_EFFORT || ''}
+                      onChange={(e) => updateSetting('MEMINDEX_OPENROUTER_REASONING_EFFORT', e.target.value)}
                     >
-                      <select
-                        value={formState.MEMINDEX_OPENROUTER_REASONING_EFFORT || ''}
-                        onChange={(e) => updateSetting('MEMINDEX_OPENROUTER_REASONING_EFFORT', e.target.value)}
-                      >
-                        <option value="">Model default</option>
-                        <option value="none">None (reasoning off)</option>
-                        <option value="minimal">Minimal</option>
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high">High</option>
-                      </select>
-                    </FormField>
-                  )}
+                      <option value="">Model default</option>
+                      <option value="none">None (reasoning off)</option>
+                      <option value="minimal">Minimal</option>
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                    </select>
+                  </FormField>
                   <FormField
                     label="Site URL (Optional)"
                     tooltip="Your site URL for OpenRouter analytics (optional)"
@@ -602,7 +593,7 @@ export function ContextSettingsModal({
                   <option value="claude">{claudeProviderOptionLabel(formState.MEMINDEX_CLAUDE_AUTH_METHOD)}</option>
                   <option value="off">Off (wait for the provider)</option>
                   <option value="gemini">Gemini (uses API key)</option>
-                  <option value="openrouter">OpenRouter / memindex observer</option>
+                  <option value="openrouter">OpenRouter</option>
                   <option value="openai-compatible">OpenAI-compatible endpoint</option>
                 </select>
               </FormField>

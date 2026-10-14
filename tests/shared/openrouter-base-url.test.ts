@@ -6,7 +6,7 @@ import {
   isHttpUrl,
   resolveOpenRouterChatCompletionsUrl,
 } from '../../src/shared/openrouter-base-url.js';
-import { isCmemGatewayUrl } from '../../src/shared/cmem-gateway.js';
+import { isRetiredHostedUrl } from '../../src/shared/retired-hosted-memory.js';
 
 const KEYED_BASE_URL = 'https://api.example.com/v1?key=abc';
 const KEYED_CHAT_COMPLETIONS_URL = 'https://api.example.com/v1/chat/completions?key=abc';
@@ -116,32 +116,15 @@ describe('resolveOpenRouterChatCompletionsUrl', () => {
   });
 });
 
-describe('the canonical URL still identifies the cmem gateway', () => {
-  const withOrigin = (origin: string | undefined, run: () => void) => {
-    const saved = process.env.CMEM_PRO_ORIGIN;
-    if (origin === undefined) delete process.env.CMEM_PRO_ORIGIN;
-    else process.env.CMEM_PRO_ORIGIN = origin;
-    try {
-      run();
-    } finally {
-      if (saved === undefined) delete process.env.CMEM_PRO_ORIGIN;
-      else process.env.CMEM_PRO_ORIGIN = saved;
+describe('the retired hosted service is recognized before and after canonicalizing', () => {
+  it('whatever the host case or explicit default port', () => {
+    for (const base of ['https://cmem.ai/api/inference/v1', 'https://CMEM.ai:443/api/inference/v1/']) {
+      expect(isRetiredHostedUrl(base)).toBe(true);
+      expect(isRetiredHostedUrl(resolveOpenRouterChatCompletionsUrl(base))).toBe(true);
     }
-  };
-
-  it('for the production gateway, whatever the host case or explicit default port', () => {
-    withOrigin(undefined, () => {
-      for (const base of ['https://cmem.ai/api/inference/v1', 'https://CMEM.ai:443/api/inference/v1/']) {
-        expect(isCmemGatewayUrl(resolveOpenRouterChatCompletionsUrl(base))).toBe(true);
-      }
-    });
   });
 
-  it('for a dev gateway whose CMEM_PRO_ORIGIN carries a base path', () => {
-    withOrigin('http://localhost:3005/mock', () => {
-      const apiUrl = resolveOpenRouterChatCompletionsUrl('http://localhost:3005/mock/api/inference/v1');
-      expect(apiUrl).toBe('http://localhost:3005/mock/api/inference/v1/chat/completions');
-      expect(isCmemGatewayUrl(apiUrl)).toBe(true);
-    });
+  it('but never a lookalike host', () => {
+    expect(isRetiredHostedUrl(resolveOpenRouterChatCompletionsUrl('https://cmem.ai.evil.example/v1'))).toBe(false);
   });
 });

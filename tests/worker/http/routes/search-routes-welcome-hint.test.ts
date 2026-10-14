@@ -135,6 +135,8 @@ describe('SearchRoutes Welcome Hint', () => {
     expect(body).toContain('Memory injection starts on your second session in a project.');
     expect(body).toContain('disappears once the first observation lands');
     expect(body).not.toContain('Welcome');
+    // No hosted-service promo and no leftover template placeholder.
+    expect(body).not.toMatch(/trial|cmem\.ai|\{pro_trial_line\}/i);
     expect(generateContextStub).not.toHaveBeenCalled();
   });
 
@@ -148,11 +150,11 @@ describe('SearchRoutes Welcome Hint', () => {
       failingSinceAt: 1_754_700_000_000,
       lastErrorAt: 1_754_700_100_000,
       lastErrorMessage: "You've used your $30 monthly allowance.",
-      lastErrorProvider: 'cmem-pro',
+      lastErrorProvider: 'openrouter',
       lastSuccessAt: null,
       lastErrorCode: 'allowance_exhausted',
       lastErrorAction: 'It resets on the 1st. Upgrade or add credits to keep going now.',
-      lastErrorUrl: 'https://cmem.ai/dashboard',
+      lastErrorUrl: 'https://openrouter.ai/settings/credits',
     }));
 
     const routes = new SearchRoutes(mockSearchManager);
@@ -483,7 +485,10 @@ describe('SearchRoutes Welcome Hint', () => {
       const res = createMockRes();
 
       handler({ query: { cwd: checkout } } as unknown as Request, res as unknown as Response);
-      await new Promise(resolve => setImmediate(resolve));
+      // The route asks git for the checkout's keys without blocking, so it answers a little later.
+      for (let waited = 0; (generateContextStub as any).mock.calls.length === 0 && waited < 3000; waited += 10) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
 
       expect(res.status).not.toHaveBeenCalledWith(400);
       expect(generateContextStub).toHaveBeenCalledTimes(1);

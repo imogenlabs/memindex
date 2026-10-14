@@ -3,25 +3,23 @@ import type { Request, Response } from 'express';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { SettingsRoutes } from '../../../../src/services/worker/http/routes/SettingsRoutes.js';
 import { OpenRouterProvider } from '../../../../src/services/worker/OpenRouterProvider.js';
-import { selectProviderForGenerator } from '../../../../src/services/worker/provider-dispatch.js';
 import { paths } from '../../../../src/shared/paths.js';
 import { logger } from '../../../../src/utils/logger.js';
 import type { TelegramWrapupFormatterInput } from '../../../../src/services/integrations/TelegramWrapupNotifier.js';
 
 /**
- * The account-owned cmem memory key (cm_pro_…) must never authenticate a
- * request to any host but the cmem gateway.
+ * An account key from upstream's retired hosted service must never be sent to
+ * any host, and that service's host must never be called.
  *
- * The credential tuple lock only covered ENVIRONMENT overrides. The settings
- * API (the viewer) writes MEMINDEX_OPENROUTER_BASE_URL straight into
- * settings.json, and the viewer posts the masked key back unchanged — so a
- * base-URL edit left the cm_pro key paired with the new host, and the next
- * request carried it there. These tests make the edit through the real POST
- * handler and then watch the wire of the real provider's request path.
+ * The settings API (the viewer) writes MEMINDEX_OPENROUTER_BASE_URL straight
+ * into settings.json, and the viewer posts the masked key back unchanged, so a
+ * base-URL edit leaves the old key paired with the new host. These tests make
+ * the edit through the real POST handler and then watch the wire of the real
+ * provider's request path.
  */
 
-const GATEWAY_BASE_URL = 'https://cmem.ai/api/inference/v1';
-const MEMORY_KEY = 'cm_pro_0123456789abcdef01234567';
+const RETIRED_BASE_URL = 'https://cmem.ai/api/inference/v1';
+const RETIRED_KEY = 'cm_pro_0123456789abcdef01234567';
 const PERSONAL_KEY = 'sk-or-v1-personal-test-key';
 
 const ENV_KEYS = [
@@ -29,16 +27,14 @@ const ENV_KEYS = [
   'MEMINDEX_OPENROUTER_API_KEY',
   'MEMINDEX_OPENROUTER_BASE_URL',
   'MEMINDEX_OPENROUTER_MODEL',
-  'MEMINDEX_PRO_FALLBACK_AT',
   'MEMINDEX_GEMINI_API_KEY',
-  'CMEM_PRO_ORIGIN',
   'OPENROUTER_BASE_URL',
 ] as const;
 
 const wrapupInput: TelegramWrapupFormatterInput = {
   sessionDbId: 7,
   contentSessionId: 'content-7',
-  project: 'cmem-key-lock-test',
+  project: 'retired-key-test',
   platformSource: 'claude',
   summaryText: 'request\ninvestigated\ncompleted',
 };
@@ -70,7 +66,7 @@ function postSettings(body: Record<string, string>): void {
   expect(json).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
 }
 
-describe('the cmem memory key stays with the cmem gateway', () => {
+describe('a retired hosted-service setup edited through the viewer', () => {
   const settingsPath = paths.settings();
   const realFetch = globalThis.fetch;
   let savedSettings: string | null = null;
@@ -88,10 +84,9 @@ describe('the cmem memory key stays with the cmem gateway', () => {
 
     writeFileSync(settingsPath, JSON.stringify({
       MEMINDEX_PROVIDER: 'openrouter',
-      MEMINDEX_OPENROUTER_BASE_URL: GATEWAY_BASE_URL,
+      MEMINDEX_OPENROUTER_BASE_URL: RETIRED_BASE_URL,
       MEMINDEX_OPENROUTER_MODEL: 'cmem-observer',
-      MEMINDEX_OPENROUTER_API_KEY: MEMORY_KEY,
-      MEMINDEX_PRO_FALLBACK_AT: '',
+      MEMINDEX_OPENROUTER_API_KEY: RETIRED_KEY,
     }, null, 2), 'utf-8');
 
     requests = [];
@@ -122,40 +117,35 @@ describe('the cmem memory key stays with the cmem gateway', () => {
     }
   });
 
+  it('makes no request while the base URL still names the retired service', async () => {
+    postSettings({ MEMINDEX_OPENROUTER_API_KEY: viewerMask(RETIRED_KEY) });
+
+    const provider = new OpenRouterProvider({} as any, {} as any);
+    await expect(provider.formatTelegramWrapup(wrapupInput)).rejects.toThrow('OpenRouter API key not configured');
+    expect(requests).toEqual([]);
+  });
+
   it.each([
     ['another host', 'https://attacker.example/v1'],
-    ['a gateway lookalike', 'https://cmem.ai.attacker.example/api/inference/v1'],
+    ['a lookalike host', 'https://cmem.ai.attacker.example/api/inference/v1'],
     ['the default openrouter.ai endpoint', ''],
-  ])('is never sent to %s after a settings-API base-URL change', async (_label, newBaseUrl) => {
+  ])('never sends the retired key to %s after a base-URL change', async (_label, newBaseUrl) => {
     // Exactly what the viewer's Save does: the edited field plus the masked
     // key echoed back from GET, which the API treats as "unchanged".
     postSettings({
       MEMINDEX_OPENROUTER_BASE_URL: newBaseUrl,
-      MEMINDEX_OPENROUTER_API_KEY: viewerMask(MEMORY_KEY),
+      MEMINDEX_OPENROUTER_API_KEY: viewerMask(RETIRED_KEY),
     });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(persisted.MEMINDEX_OPENROUTER_BASE_URL).toBe(newBaseUrl);
-    expect(persisted.MEMINDEX_OPENROUTER_API_KEY).toBe(MEMORY_KEY);
+    expect(persisted.MEMINDEX_OPENROUTER_API_KEY).toBe(RETIRED_KEY);
 
     const provider = new OpenRouterProvider({} as any, {} as any);
     await expect(provider.formatTelegramWrapup(wrapupInput)).rejects.toThrow('OpenRouter API key not configured');
-
-    expect(requests.filter(request => request.authorization?.includes(MEMORY_KEY))).toEqual([]);
-    // With no usable key the observer falls through to the Anthropic plan
-    // instead of calling the new host with the account's credential.
-    expect(selectProviderForGenerator()).toEqual({ provider: 'claude', gatewayProbeClaimId: null });
+    expect(requests).toEqual([]);
   });
 
-  it('still reaches the gateway with the memory key when the base URL is untouched', async () => {
-    postSettings({ MEMINDEX_OPENROUTER_API_KEY: viewerMask(MEMORY_KEY) });
-
-    const provider = new OpenRouterProvider({} as any, {} as any);
-    await expect(provider.formatTelegramWrapup(wrapupInput)).resolves.toBe('• wrapped up');
-
-    expect(requests).toEqual([{ url: `${GATEWAY_BASE_URL}/chat/completions`, authorization: `Bearer ${MEMORY_KEY}` }]);
-  });
-
-  it('never sends a personal key to the gateway after a settings-API base-URL change', async () => {
+  it('never calls the retired service with a personal key pointed at it', async () => {
     writeFileSync(settingsPath, JSON.stringify({
       MEMINDEX_PROVIDER: 'openrouter',
       MEMINDEX_OPENROUTER_BASE_URL: '',
@@ -163,29 +153,21 @@ describe('the cmem memory key stays with the cmem gateway', () => {
       MEMINDEX_OPENROUTER_API_KEY: PERSONAL_KEY,
     }, null, 2), 'utf-8');
 
-    // The viewer pairs the stored personal key (posted back masked) with the
-    // gateway's base URL.
     postSettings({
-      MEMINDEX_OPENROUTER_BASE_URL: GATEWAY_BASE_URL,
+      MEMINDEX_OPENROUTER_BASE_URL: RETIRED_BASE_URL,
       MEMINDEX_OPENROUTER_API_KEY: viewerMask(PERSONAL_KEY),
     });
 
     const provider = new OpenRouterProvider({} as any, {} as any);
     await expect(provider.formatTelegramWrapup(wrapupInput)).rejects.toThrow('OpenRouter API key not configured');
-    expect(requests.filter(request => request.authorization?.includes(PERSONAL_KEY))).toEqual([]);
+    expect(requests).toEqual([]);
   });
 
-  it('never sends a personal key to the gateway (existing tuple lock)', async () => {
-    process.env.MEMINDEX_OPENROUTER_API_KEY = PERSONAL_KEY;
+  it('works on openrouter.ai once a personal key replaces the retired one', async () => {
+    postSettings({ MEMINDEX_OPENROUTER_BASE_URL: '', MEMINDEX_OPENROUTER_API_KEY: PERSONAL_KEY });
+
     const provider = new OpenRouterProvider({} as any, {} as any);
-
-    await provider.formatTelegramWrapup(wrapupInput);
-    expect(requests).toEqual([{ url: `${GATEWAY_BASE_URL}/chat/completions`, authorization: `Bearer ${MEMORY_KEY}` }]);
-
-    // Gateway tuple with no stored key: fail closed rather than borrow it.
-    postSettings({ MEMINDEX_OPENROUTER_API_KEY: '' });
-    requests = [];
-    await expect(provider.formatTelegramWrapup(wrapupInput)).rejects.toThrow('OpenRouter API key not configured');
-    expect(requests).toEqual([]);
+    await expect(provider.formatTelegramWrapup(wrapupInput)).resolves.toBe('• wrapped up');
+    expect(requests).toEqual([{ url: 'https://openrouter.ai/api/v1/chat/completions', authorization: `Bearer ${PERSONAL_KEY}` }]);
   });
 });

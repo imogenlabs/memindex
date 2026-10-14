@@ -15,7 +15,7 @@ import { logger } from '../../src/utils/logger.js';
 
 // MEMINDEX_OPENROUTER_REASONING_EFFORT (#3001, #2995): a typed reasoning
 // control for openrouter.ai. Unset sends nothing; it never reaches a custom
-// gateway or the cmem gateway, and never overrides a wrap-up's own control.
+// gateway, and never overrides a wrap-up's own control.
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const base = {
@@ -39,8 +39,8 @@ describe('buildOpenRouterRequestBody reasoning effort', () => {
     }
   });
 
-  it('sends it to openrouter.ai only: never to a custom gateway or the cmem gateway', () => {
-    for (const apiUrl of ['https://api.deepseek.com/chat/completions', 'https://cmem.ai/api/inference/v1/chat/completions']) {
+  it('sends it to openrouter.ai only: never to a custom gateway', () => {
+    for (const apiUrl of ['https://api.deepseek.com/chat/completions', 'http://localhost:1234/v1/chat/completions']) {
       expect(buildOpenRouterRequestBody({ ...base, apiUrl, reasoningEffort: 'low' }).reasoning).toBeUndefined();
     }
   });
@@ -93,7 +93,6 @@ describe('resolveOpenRouterConfig reads the reasoning effort', () => {
     'MEMINDEX_OPENROUTER_REASONING_EFFORT',
     'OPENROUTER_BASE_URL',
     'MEMINDEX_ENV_FILE',
-    'CMEM_PRO_ORIGIN',
   ];
   let tempDir: string;
   let settingsPath: string;
@@ -139,15 +138,6 @@ describe('resolveOpenRouterConfig reads the reasoning effort', () => {
     }
   });
 
-  it('attaches nothing for the cmem gateway tuple', () => {
-    writeSettings({
-      MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
-      MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
-      MEMINDEX_OPENROUTER_MODEL: 'cmem-observer',
-      MEMINDEX_OPENROUTER_REASONING_EFFORT: 'none',
-    });
-    expect(resolveOpenRouterConfig(settingsPath).reasoningEffort).toBeUndefined();
-  });
 });
 
 describe('the viewer reasoning-effort select', () => {
@@ -159,10 +149,9 @@ describe('the viewer reasoning-effort select', () => {
     expect(values).toEqual(['', ...OPENROUTER_REASONING_EFFORTS]);
   });
 
-  it('is hidden for the memindex observer, which sets its own reasoning policy', () => {
-    const gate = modal.lastIndexOf('{!observerManagesBaseUrl && (', modal.indexOf('label="Reasoning effort"'));
-    expect(gate).toBeGreaterThan(-1);
-    expect(modal.indexOf('label="Reasoning effort"') - gate).toBeLessThan(200);
+  it('is always offered: no endpoint manages it for the user', () => {
+    expect(modal).toContain('label="Reasoning effort"');
+    expect(modal).not.toContain('observerManagesBaseUrl');
   });
 });
 

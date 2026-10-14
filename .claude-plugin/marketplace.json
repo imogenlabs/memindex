@@ -17,7 +17,7 @@
       "name": "memindex-cowork",
       "version": "0.1.3",
       "source": "./cowork",
-      "description": "MemIndex for Cowork (Claude app cloud sessions) - hooks stream tool use to cmem.ai and inject observations into new sessions and agents"
+      "description": "MemIndex for Cowork (Claude app cloud sessions) - hooks stream tool use to a server you configure and inject observations into new sessions and agents"
     }
   ]
 }
