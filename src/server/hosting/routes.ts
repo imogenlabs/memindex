@@ -26,7 +26,7 @@ export class HostingWebhookRoutes implements RouteHandler {
         });
         res.status(result.status).json(result.body);
       } catch (error) {
-        logger.error('HOSTING', 'webhook failed', {}, error instanceof Error ? error : new Error(String(error)));
+        logger.error('SYSTEM', 'webhook failed', {}, error instanceof Error ? error : new Error(String(error)));
         res.status(500).json({ error: 'Webhook failed' });
       }
     });
@@ -71,10 +71,10 @@ export class HostingAccountRoutes implements RouteHandler {
           refuse();
           return;
         }
-        logger.info('HOSTING', 'account deleted at the customer\'s request', { teamId: ctx.teamId });
+        logger.info('SYSTEM', 'account deleted at the customer\'s request', { teamId: ctx.teamId });
         res.status(200).json({ deleted: true });
       } catch (error) {
-        logger.error('HOSTING', 'account delete failed', {}, error instanceof Error ? error : new Error(String(error)));
+        logger.error('SYSTEM', 'account delete failed', {}, error instanceof Error ? error : new Error(String(error)));
         res.status(500).json({ error: 'Could not delete the account' });
       }
     });

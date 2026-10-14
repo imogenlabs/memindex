@@ -38,11 +38,11 @@ export class HostingSweeper {
     try {
       const deleted = await this.store.sweepDue(at);
       if (deleted.length > 0) {
-        logger.info('HOSTING', 'deleted the data of teams past their retention', { count: deleted.length });
+        logger.info('SYSTEM', 'deleted the data of teams past their retention', { count: deleted.length });
       }
       return deleted;
     } catch (error) {
-      logger.error('HOSTING', 'retention sweep failed', {}, error instanceof Error ? error : new Error(String(error)));
+      logger.error('SYSTEM', 'retention sweep failed', {}, error instanceof Error ? error : new Error(String(error)));
       return [];
     } finally {
       this.inFlight = false;

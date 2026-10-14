@@ -46,7 +46,7 @@ export async function handleLemonWebhook(
     config = deps.readConfig();
   } catch (error) {
     if (error instanceof HostingBillingConfigError) {
-      logger.error('HOSTING', 'hosting billing is misconfigured; webhook refused', {}, error);
+      logger.error('SYSTEM', 'hosting billing is misconfigured; webhook refused', {}, error);
       return reply(503, { error: 'Hosting billing is misconfigured' });
     }
     throw error;
@@ -55,7 +55,7 @@ export async function handleLemonWebhook(
 
   const verdict = verifyLemonSignature({ secret: config.webhookSecret, signature: input.signature, rawBody: input.rawBody });
   if (!verdict.ok) {
-    logger.warn('HOSTING', 'webhook refused: bad signature', { reason: verdict.reason });
+    logger.warn('SYSTEM', 'webhook refused: bad signature', { reason: verdict.reason });
     return reply(401, { error: 'Invalid signature' });
   }
 
@@ -63,13 +63,13 @@ export async function handleLemonWebhook(
   try {
     payload = LemonWebhookSchema.parse(JSON.parse(input.rawBody.toString('utf8')));
   } catch {
-    logger.warn('HOSTING', 'webhook refused: payload is not a LemonSqueezy event we understand');
+    logger.warn('SYSTEM', 'webhook refused: payload is not a LemonSqueezy event we understand');
     return reply(400, { error: 'Unreadable payload' });
   }
 
   // A test-mode server must never act on a live purchase, and the other way round.
   if (isTestMode(payload) !== (config.mode === 'test')) {
-    logger.error('HOSTING', 'webhook refused: payload mode does not match the server mode', {
+    logger.error('SYSTEM', 'webhook refused: payload mode does not match the server mode', {
       serverMode: config.mode, payloadTestMode: isTestMode(payload),
     });
     return reply(400, { error: 'Payload mode does not match server mode' });
@@ -99,10 +99,10 @@ export async function handleLemonWebhook(
   if (result.status === 'duplicate') return reply(200, { outcome: 'duplicate' });
   if (result.status === 'unknown_account') {
     // The purchase may still be on its way. A non-2xx makes LemonSqueezy try again.
-    logger.warn('HOSTING', 'lifecycle event for an order we have no account for yet', { event });
+    logger.warn('SYSTEM', 'lifecycle event for an order we have no account for yet', { event });
     return reply(503, { error: 'Unknown account; retry later' });
   }
-  logger.info('HOSTING', 'lifecycle event applied', { event, accountStatus: result.accountStatus });
+  logger.info('SYSTEM', 'lifecycle event applied', { event, accountStatus: result.accountStatus });
   return reply(200, { outcome: 'applied', accountStatus: result.accountStatus });
 }
 
@@ -118,7 +118,7 @@ async function purchase(
   }
   const email = attrs.user_email?.trim();
   if (!email) {
-    logger.error('HOSTING', 'SUPPORT: a paid order carried no buyer email; nothing was created', { orderId: payload.data.id });
+    logger.error('SYSTEM', 'SUPPORT: a paid order carried no buyer email; nothing was created', { orderId: payload.data.id });
     return reply(200, { outcome: 'no_buyer_email' });
   }
   const key = newHostingApiKey();
@@ -138,13 +138,13 @@ async function purchase(
   if (outcome.status === 'duplicate') return reply(200, { outcome: 'duplicate' });
   if (outcome.status === 'delivery_failed') {
     // Never log the key. Nothing was kept, so LemonSqueezy's retry starts clean.
-    logger.error('HOSTING', outcome.mail.outcome === 'unconfigured'
+    logger.error('SYSTEM', outcome.mail.outcome === 'unconfigured'
       ? 'welcome email not sent: mail is not configured (set MEMINDEX_RESEND_API_KEY and MEMINDEX_MAIL_FROM); nothing was created, the purchase will be retried'
       : 'welcome email not sent; nothing was created, the purchase will be retried',
     { orderId: payload.data.id, reason: outcome.mail.reason });
     return reply(503, { error: 'Welcome email could not be sent; retry later' });
   }
-  logger.info('HOSTING', 'hosting account created and welcome email sent', { orderId: payload.data.id, teamId: outcome.teamId });
+  logger.info('SYSTEM', 'hosting account created and welcome email sent', { orderId: payload.data.id, teamId: outcome.teamId });
   return reply(200, { outcome: 'created' });
 }
 
