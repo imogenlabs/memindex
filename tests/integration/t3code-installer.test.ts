@@ -245,7 +245,7 @@ describe('T3 Code native plugin installation', () => {
     } finally { errorSpy.mockRestore(); logSpy.mockRestore(); }
   });
 
-  it.skipIf(process.platform === 'win32')('refreshes a stale official marketplace without disturbing other registrations', async () => {
+  for (const repo of ['smashingtags/memindex', 'smashingtags/agent-mem']) it.skipIf(process.platform === 'win32')(`refreshes a stale official marketplace from ${repo} without disturbing other registrations`, async () => {
     const { directory, settingsPath } = fixture({});
     const { command } = nativeCli(directory);
     const homePath = join(directory, 'claude');
@@ -253,7 +253,7 @@ describe('T3 Code native plugin installation', () => {
     mkdirSync(plugins, { recursive: true });
     writeFileSync(settingsPath, JSON.stringify({ providers: { claudeAgent: { binaryPath: command, homePath } } }));
     writeFileSync(join(plugins, 'known_marketplaces.json'), JSON.stringify({
-      'memindex': { source: { source: 'github', repo: 'smashingtags/agent-mem' }, installLocation: join(directory, 'old-bundle') },
+      'memindex': { source: { source: 'github', repo }, installLocation: join(directory, 'old-bundle') },
       other: { installLocation: '/keep-other-marketplace' },
     }));
     const logSpy = spyOn(console, 'log').mockImplementation(() => {});
