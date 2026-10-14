@@ -267,7 +267,10 @@ export function requireLocalhost(req: Request, res: Response, next: NextFunction
     clientIp === '::ffff:127.0.0.1' ||
     clientIp === 'localhost';
 
-  if (!isLocalhost) {
+  // A reverse proxy on this machine connects from loopback, so the socket alone
+  // cannot tell an operator from the internet. A proxy says who it is acting
+  // for; the operator's own curl does not.
+  if (!isLocalhost || hasForwardedClientHeaders(req)) {
     logger.warn('SECURITY', 'Admin endpoint access denied - not localhost', {
       endpoint: req.path,
       clientIp,

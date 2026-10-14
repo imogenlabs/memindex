@@ -1,5 +1,5 @@
 
-import express, { Request, Response, Application } from 'express';
+import express, { Request, Response, Application, RequestHandler } from 'express';
 import http from 'http';
 import * as fs from 'fs';
 import path from 'path';
@@ -16,6 +16,7 @@ import {
   type WorkerOriginPolicy,
 } from '../worker/http/middleware.js';
 import { errorHandler, notFoundHandler } from './ErrorHandler.js';
+import { requireDirectLoopback } from '../../server/middleware/require-direct-loopback.js';
 import { getSupervisor } from '../../supervisor/index.js';
 import { isPidAlive } from '../../supervisor/process-registry.js';
 import { ENV_PREFIXES, ENV_EXACT_MATCHES } from '../../supervisor/env-sanitizer.js';
@@ -156,6 +157,12 @@ export interface ServerOptions {
    * unset: it authenticates with API keys and serves public DNS names.
    */
   originPolicy?: WorkerOriginPolicy;
+  /**
+   * Hosted server: /api/admin/* also refuses a request that came through a
+   * proxy (forwarding headers, or a Host that is not loopback). Off for the
+   * local worker, whose CLI may be configured with another host name.
+   */
+  strictAdminGuard?: boolean;
 }
 
 // #2572 — hand-rolled security headers.
@@ -175,6 +182,11 @@ export function applySecurityHeaders(res: Response): void {
   res.setHeader('Origin-Agent-Cluster', '?1');
   // Helmet removes this fingerprinting header by default.
   res.removeHeader('X-Powered-By');
+}
+
+export interface ServerRouteEntry {
+  method: string;
+  path: string;
 }
 
 export class Server {
@@ -217,6 +229,30 @@ export class Server {
 
   getHttpServer(): http.Server | null {
     return this.server;
+  }
+
+  /**
+   * Every route the app answers, read from Express's own router rather than
+   * from a hand-kept list. One entry per method and path; a static-file mount
+   * has no path of its own and shows up as GET `<static files>`.
+   */
+  listRoutes(): ServerRouteEntry[] {
+    const stack = (this.app.router as { stack?: unknown[] } | undefined)?.stack ?? [];
+    const routes: ServerRouteEntry[] = [];
+    for (const raw of stack) {
+      const layer = raw as {
+        name?: string;
+        route?: { path: string; methods: Record<string, boolean> };
+      };
+      if (layer.route) {
+        for (const method of Object.keys(layer.route.methods)) {
+          routes.push({ method: method.toUpperCase(), path: layer.route.path });
+        }
+      } else if (layer.name === 'serveStatic') {
+        routes.push({ method: 'GET', path: '<static files>' });
+      }
+    }
+    return routes;
   }
 
   /**
@@ -425,6 +461,9 @@ export class Server {
   }
 
   private setupCoreRoutes(): void {
+    const adminGuard: RequestHandler[] = this.options.strictAdminGuard
+      ? [requireLocalhost, requireDirectLoopback]
+      : [requireLocalhost];
     this.app.get('/api/health', async (_req: Request, res: Response) => {
       const queueHealth = this.options.getQueueHealth
         ? await this.options.getQueueHealth()
@@ -502,7 +541,7 @@ export class Server {
       res.json({ content: [{ type: 'text', text: sectionText }] });
     });
 
-    this.app.post('/api/admin/restart', requireLocalhost, async (_req: Request, res: Response) => {
+    this.app.post('/api/admin/restart', adminGuard, async (_req: Request, res: Response) => {
       const isWindowsManaged = process.platform === 'win32' &&
         process.env.MEMINDEX_MANAGED === 'true' &&
         process.send;
@@ -516,7 +555,7 @@ export class Server {
       }
     });
 
-    this.app.post('/api/admin/shutdown', requireLocalhost, async (req: Request, res: Response) => {
+    this.app.post('/api/admin/shutdown', adminGuard, async (req: Request, res: Response) => {
       // Closed-enum mapping for worker_stopped telemetry: only the exact
       // 'restart' tag (set by the CLI restart path) upgrades the reason;
       // anything else stays 'stop'.
@@ -537,7 +576,7 @@ export class Server {
       }
     });
 
-    this.app.get('/api/admin/doctor', requireLocalhost, (_req: Request, res: Response) => {
+    this.app.get('/api/admin/doctor', adminGuard, (_req: Request, res: Response) => {
       const supervisor = getSupervisor();
       const registry = supervisor.getRegistry();
       const allRecords = registry.getAll();
