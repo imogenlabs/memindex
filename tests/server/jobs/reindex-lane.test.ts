@@ -64,4 +64,20 @@ describe('reindex lane', () => {
       await manager.close();
     }
   });
+
+  it('still runs the reindex lane when no generation provider is configured', async () => {
+    const started: string[] = [];
+    const lane = { observe: () => {}, getLockDurationMs: () => 60_000 };
+    const manager = new ActiveServerGenerationWorkerManager({
+      pool: { query: async () => ({ rows: [] }) } as never,
+      queueManager: { start: (kind: string) => { started.push(kind); }, getQueue: () => lane } as never,
+    });
+    manager.start();
+    try {
+      expect(started).toEqual(['reindex']);
+      expect(manager.getHealth().status).toBe('active');
+    } finally {
+      await manager.close();
+    }
+  });
 });

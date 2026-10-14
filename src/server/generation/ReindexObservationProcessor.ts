@@ -70,30 +70,42 @@ export class ReindexObservationProcessor {
     });
     if (!processing) return { jobId: row.id, status: 'skipped', reindexed: 0 };
 
-    const found = await new PostgresObservationRepository(pool).reindexForScope({
-      id: row.sourceId, projectId: row.projectId, teamId: row.teamId,
-    });
-    if (!found) {
+    try {
+      const found = await new PostgresObservationRepository(pool).reindexForScope({
+        id: row.sourceId, projectId: row.projectId, teamId: row.teamId,
+      });
+      if (!found) {
+        await markGenerationFailed({
+          pool, job: processing, workerId,
+          reason: 'observation no longer exists',
+          classification: 'source_missing',
+          retryable: false,
+        });
+        return { jobId: row.id, status: 'failed', reindexed: 0 };
+      }
+
+      await withPostgresTransaction(pool, async (client) => {
+        const done = await new PostgresObservationGenerationJobRepository(client).transitionStatus({
+          id: row.id, projectId: row.projectId, teamId: row.teamId, status: 'completed',
+        });
+        await new PostgresObservationGenerationJobEventsRepository(client).append({
+          generationJobId: row.id, projectId: row.projectId, teamId: row.teamId,
+          eventType: 'completed', statusAfter: 'completed',
+          attempt: done?.attempts ?? processing.attempts,
+          details: { workerId, observationId: row.sourceId },
+        });
+      });
+    } catch (error) {
+      // Put the row back so BullMQ's next attempt runs it instead of seeing
+      // "processing" and calling it done.
       await markGenerationFailed({
         pool, job: processing, workerId,
-        reason: 'observation no longer exists',
-        classification: 'source_missing',
-        retryable: false,
+        reason: error instanceof Error ? error.message : String(error),
+        classification: 'reindex_error',
+        retryable: true,
       });
-      return { jobId: row.id, status: 'failed', reindexed: 0 };
+      throw error;
     }
-
-    await withPostgresTransaction(pool, async (client) => {
-      const done = await new PostgresObservationGenerationJobRepository(client).transitionStatus({
-        id: row.id, projectId: row.projectId, teamId: row.teamId, status: 'completed',
-      });
-      await new PostgresObservationGenerationJobEventsRepository(client).append({
-        generationJobId: row.id, projectId: row.projectId, teamId: row.teamId,
-        eventType: 'completed', statusAfter: 'completed',
-        attempt: done?.attempts ?? processing.attempts,
-        details: { workerId, observationId: row.sourceId },
-      });
-    });
     return { jobId: row.id, status: 'completed', reindexed: 1 };
   }
 }
