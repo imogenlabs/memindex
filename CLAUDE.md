@@ -8,20 +8,21 @@
 > 14 Oct (AMEM-27). The code, plugin, marketplace, data folder (`~/.memindex`, database `memindex.db`) and ports
 > (worker 38777, server 38877) now say MemIndex. Settings and environment variables are `MEMINDEX_*`; the older
 > `AGENT_MEM_*` and then upstream's `CLAUDE_MEM_*` names still work as fallbacks, in that order (`src/shared/env-compat.ts`).
-> **Next:** copy memories over and switch Claude Code and Codex to our build (AMEM-4).
-> **The claude-mem you are running right now is upstream's**, installed at `~/.claude/plugins/marketplaces/thedotmack/`,
-> data in `~/.claude-mem/`, worker on port 37777. This build installs beside it (`memindex` plugin, `~/.memindex`, port 38777)
-> and cannot collide with it. Until the switchover, this repo is not what your session runs.
+> **Switched 14 Oct (AMEM-4): Michael's Mac mini runs MemIndex** in Claude Code (`memindex@memindex`, marketplace
+> `~/.claude/plugins/marketplaces/memindex`) and Codex (`memindex@memindex-local`), data in `~/.memindex`, worker on port
+> 38701 (38700 + uid offset). Upstream claude-mem is **disabled, not removed**; `~/.claude-mem/` is kept untouched as the way
+> back (flip the two plugins back in `~/.claude/settings.json` and `~/.codex/config.toml`).
 > GitHub `smashingtags/memindex` (private; renamed from `agent-mem` 14 Oct), mirrored to Forgejo `michael/memindex` every 8 hours.
 
 ## Do not break the memory you are running on
 
-- **Never run `npm run build-and-sync`, `npm run dev`, or `npm run sync-marketplace` before the switchover.** They copy this
-  build over the live install at `~/.claude/plugins/marketplaces/thedotmack/` and restart its worker. That is the
-  switchover we do on purpose, with a backup and a way back.
+- **`npm run build-and-sync` updates the memory you are running on.** It copies this build into
+  `~/.claude/plugins/marketplaces/memindex/` and the plugin cache, then restarts the worker. Run it only from a merged,
+  tested `main`, and only when no other session is mid-write.
 - **Never edit the installed plugin's files or hooks to "fix" it.** On 2026-10-13 a hook that rewrote claude-mem's
   `hooks.json` timeouts on every start caused the "timed out after 3s" failures (MISTAKES.md). Fix the cause here, ship it.
-- Never touch `~/.claude-mem/` (the live database and vector store) from a test. Tests use their own temp data folder.
+- Never touch `~/.memindex/` (the live database and vector store) or `~/.claude-mem/` (the way back) from a test. Tests use
+  their own temp data folder, and the test preload fails the run if one resolves the real folder.
 
 ## Build and test
 
