@@ -12,7 +12,7 @@
 > `~/.claude/plugins/marketplaces/memindex`) and Codex (`memindex@memindex-local`), data in `~/.memindex`, worker on port
 > 38701 (38700 + uid offset). Upstream claude-mem is **disabled, not removed**; `~/.claude-mem/` is kept untouched as the way
 > back (flip the two plugins back in `~/.claude/settings.json` and `~/.codex/config.toml`).
-> GitHub `smashingtags/memindex` (private; renamed from `agent-mem` 14 Oct), mirrored to Forgejo `michael/memindex` every 8 hours.
+> GitHub `imogenlabs/memindex` (private; was `smashingtags/agent-mem`, renamed and moved into the org 14 Oct), mirrored to Forgejo `michael/memindex` every 8 hours.
 
 ## Do not break the memory you are running on
 

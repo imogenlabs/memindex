@@ -7,7 +7,7 @@ on:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,9 +15,11 @@ jobs:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
       - name: Install Bun (required by smoke:clean-room)
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
+        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # the bun npm package carries the binary itself.
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
       - run: npm install --ignore-scripts
       - run: npm run build
       - run: npm run smoke:clean-room

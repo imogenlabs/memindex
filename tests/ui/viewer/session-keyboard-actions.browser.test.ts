@@ -32,6 +32,9 @@ for (const key of ['Enter', 'Space'] as const) {
     const profile = mkdtempSync(join(tmpdir(), 'memindex-session-keyboard-'));
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu',
       '--disable-background-networking', '--no-first-run', '--remote-debugging-port=0',
+      // A browser started outside a logged-in desktop (a CI service) treats its page as hidden
+      // and never answers key events; these keep it live.
+      '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows',
       `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
     let socket: WebSocket | undefined;
     try {
@@ -83,6 +86,8 @@ for (const key of ['Enter', 'Space'] as const) {
         await send('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
         await settle();
       };
+      await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await send('Page.bringToFront');
       const renderDeadline = Date.now() + 10000;
       while (!await evaluate('!!document.querySelector(".session-card")')) {
         if (Date.now() > renderDeadline) throw new Error('Session card did not render');

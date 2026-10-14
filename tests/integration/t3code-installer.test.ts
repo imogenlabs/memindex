@@ -245,7 +245,7 @@ describe('T3 Code native plugin installation', () => {
     } finally { errorSpy.mockRestore(); logSpy.mockRestore(); }
   });
 
-  for (const repo of ['smashingtags/memindex', 'smashingtags/agent-mem']) it.skipIf(process.platform === 'win32')(`refreshes a stale official marketplace from ${repo} without disturbing other registrations`, async () => {
+  for (const repo of ['imogenlabs/memindex', 'smashingtags/memindex', 'smashingtags/agent-mem']) it.skipIf(process.platform === 'win32')(`refreshes a stale official marketplace from ${repo} without disturbing other registrations`, async () => {
     const { directory, settingsPath } = fixture({});
     const { command } = nativeCli(directory);
     const homePath = join(directory, 'claude');
