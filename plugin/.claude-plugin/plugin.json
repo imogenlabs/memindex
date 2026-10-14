@@ -5,7 +5,7 @@
   "author": {
     "name": "Michael Ashley"
   },
-  "repository": "https://github.com/smashingtags/memindex",
+  "repository": "https://github.com/imogenlabs/memindex",
   "license": "Apache-2.0",
   "keywords": [
     "claude",
@@ -20,5 +20,5 @@
     "typescript",
     "nodejs"
   ],
-  "homepage": "https://github.com/smashingtags/memindex#readme"
+  "homepage": "https://github.com/imogenlabs/memindex#readme"
 }

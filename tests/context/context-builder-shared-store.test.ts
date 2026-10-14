@@ -1,4 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, mock } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { paths } from '../../src/shared/paths.js';
+import { OBSERVER_HEALTH_FILENAME } from '../../src/shared/observer-health.js';
 
 import * as realRuntimeSelector from '../../src/services/hooks/runtime-selector.js';
 
@@ -76,6 +81,12 @@ function observationRow(index: number, extra: Record<string, unknown> = {}) {
 
 beforeAll(() => {
   ModeManager.getInstance().loadMode('code');
+});
+
+// The shared run folder is also written by worker tests that record observer failures; a
+// leftover outage notice would be rendered ahead of the empty answer these tests expect.
+beforeEach(() => {
+  rmSync(join(paths.dataDir(), OBSERVER_HEALTH_FILENAME), { force: true });
 });
 
 afterEach(() => {
