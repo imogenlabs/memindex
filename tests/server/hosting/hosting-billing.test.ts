@@ -309,6 +309,18 @@ describe('managed hosting purchase (AMEM-14)', () => {
     expect(await count('SELECT count(*) AS n FROM teams WHERE id = $1', [t.teamId])).toBe(1);
   });
 
+  it('a full refund ends the service even when the subscription\'s newer cancellation arrived first', async () => {
+    const t = await buy();
+    const sub = `s${t.orderId}`;
+    await webhook(subscriptionEvent({
+      event: 'subscription_cancelled', subscriptionId: sub, orderId: t.orderId,
+      updatedAt: '2026-10-16T00:00:00Z', endsAt: new Date(now.getTime() + 9 * DAY).toISOString(),
+    }));
+    const refund = await webhook(orderRefunded(t.orderId, 'refunded')); // updated_at 2026-10-15, older than the cancel
+    expect(refund.json).toEqual({ outcome: 'applied', accountStatus: 'ended' });
+    expect((await call('GET', '/v1/usage', t.key)).status).toBe(403);
+  });
+
   it('a lifecycle event for an order that never arrived is not accepted (so it is retried)', async () => {
     const res = await webhook(subscriptionEvent({ event: 'subscription_expired', subscriptionId: 's-none', orderId: '99999999' }));
     expect(res.status).toBe(503);
@@ -360,6 +372,12 @@ describe('managed hosting purchase (AMEM-14)', () => {
     await repos.observations.create({ projectId: t.projectId, teamId: t.teamId, kind: 'manual', content: 'x' });
     await repos.usage.record({ teamId: t.teamId, projectId: t.projectId, kind: 'request', quantity: 1 });
     // an audit entry that names a project: the case that blocks a plain team delete
+    // a session-summary job, which needs its session and breaks a plain cascade
+    const session = await repos.sessions.create({ projectId: t.projectId, teamId: t.teamId, externalSessionId: 'ext-1', contentSessionId: 'content-1' });
+    await repos.observationGenerationJobs.create({
+      projectId: t.projectId, teamId: t.teamId, sourceType: 'session_summary', sourceId: session.id,
+      serverSessionId: session.id, jobType: 'summary',
+    });
     await repos.auth.createAuditLog({ teamId: t.teamId, projectId: t.projectId, actorId: 't', action: 'event.received', resourceType: 'agent_event' });
     const res = await call('POST', '/v1/account/delete', t.key, { confirm: t.teamId });
     expect(res.status).toBe(200);

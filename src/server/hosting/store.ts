@@ -10,7 +10,6 @@ export interface ProvisionInput {
   deliveryId: string;
   eventName: string;
   orderId: string;
-  eventAt: Date | null;
   email: string;
   variantId: string | null;
   testMode: boolean;
@@ -35,7 +34,11 @@ export interface LifecycleInput {
   eventName: string;
   orderId: string;
   subscriptionId: string | null;
-  /** The provider's own timestamp for this event (its updated_at). */
+  /**
+   * The provider's own timestamp (its updated_at) for a SUBSCRIPTION event, so
+   * a late older one cannot undo a newer one. Null for order events: a full
+   * refund ends the service whatever order it arrives in.
+   */
   eventAt: Date | null;
   kind: LifecycleKind;
   endsAt: Date | null;

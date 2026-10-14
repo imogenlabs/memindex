@@ -38,11 +38,11 @@ export class PostgresHostingStore implements HostingStore {
         // new id) still make one team: order_id is unique.
         const accountId = newId();
         const inserted = await client.query(
-          `INSERT INTO hosting_accounts (id, order_id, email, variant_id, test_mode, status, last_event_at)
-           VALUES ($1, $2, $3, $4, $5, 'active', $6)
+          `INSERT INTO hosting_accounts (id, order_id, email, variant_id, test_mode, status)
+           VALUES ($1, $2, $3, $4, $5, 'active')
            ON CONFLICT (order_id) DO NOTHING
            RETURNING id`,
-          [accountId, input.orderId, input.email, input.variantId, input.testMode, input.eventAt],
+          [accountId, input.orderId, input.email, input.variantId, input.testMode],
         );
         if (inserted.rowCount === 0) return { status: 'duplicate' as const };
 
@@ -177,6 +177,12 @@ export class PostgresHostingStore implements HostingStore {
       // its own project-needs-a-team check for any entry that names a project,
       // and the entries describe the departing customer anyway.
       await client.query('DELETE FROM audit_log WHERE team_id = $1', [teamId]);
+      // Captured content first, in the order purgeProjectMemory uses: a
+      // session-summary job needs its session, so letting the cascade delete
+      // the session first would break the job's own check and roll this back.
+      for (const table of ['observations', 'observation_generation_jobs', 'agent_events', 'server_sessions']) {
+        await client.query(`DELETE FROM ${table} WHERE team_id = $1`, [teamId]);
+      }
       // Everything else the team owns hangs off teams(id) ON DELETE CASCADE.
       await client.query('DELETE FROM teams WHERE id = $1', [teamId]);
       return true;
