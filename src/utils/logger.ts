@@ -15,6 +15,7 @@ export enum LogLevel {
 }
 
 export type Component =
+  | 'HOSTING'
   | 'AGENTS_MD'
   | 'AWARENESS'
   | 'BRANCH'

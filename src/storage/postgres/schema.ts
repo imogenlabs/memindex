@@ -22,7 +22,9 @@ export const SERVER_POSTGRES_TABLES = [
   'observation_sources',
   'observation_generation_job_events',
   'usage_events',
-  'rate_limit_counters'
+  'rate_limit_counters',
+  'hosting_accounts',
+  'hosting_deliveries'
 ] as const;
 
 export async function bootstrapServerPostgresSchema(client: PostgresQueryable): Promise<void> {
@@ -340,4 +342,36 @@ CREATE TABLE IF NOT EXISTS rate_limit_counters (
   PRIMARY KEY (subject_id, window_start)
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limit_counters_window ON rate_limit_counters(window_start);
+
+-- Managed hosting (AMEM-14). One row per purchase. team_id is SET NULL, not
+-- CASCADE: when a team's data is deleted this row stays as the record that it
+-- happened (status 'deleted', buyer email blanked).
+CREATE TABLE IF NOT EXISTS hosting_accounts (
+  id TEXT PRIMARY KEY,
+  team_id TEXT REFERENCES teams(id) ON DELETE SET NULL,
+  order_id TEXT NOT NULL UNIQUE,
+  subscription_id TEXT,
+  email TEXT,
+  variant_id TEXT,
+  test_mode BOOLEAN NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('active', 'cancelling', 'ended', 'deleted')),
+  ends_at TIMESTAMPTZ,
+  ended_at TIMESTAMPTZ,
+  delete_after TIMESTAMPTZ,
+  deleted_at TIMESTAMPTZ,
+  email_outcome TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_hosting_accounts_subscription ON hosting_accounts(subscription_id);
+CREATE INDEX IF NOT EXISTS idx_hosting_accounts_team ON hosting_accounts(team_id);
+CREATE INDEX IF NOT EXISTS idx_hosting_accounts_delete_after ON hosting_accounts(delete_after) WHERE status = 'ended';
+
+-- Webhook deliveries already acted on. The primary key is what makes a
+-- redelivered webhook do nothing the second time.
+CREATE TABLE IF NOT EXISTS hosting_deliveries (
+  delivery_id TEXT PRIMARY KEY,
+  event_name TEXT NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
