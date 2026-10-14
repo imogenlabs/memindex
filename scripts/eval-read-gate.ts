@@ -645,6 +645,17 @@ function extendedRegexLiteral(text: string): string {
 }
 
 /**
+ * pgrep matches against the command line as text in the caller's locale. Under
+ * the plain C locale (a CI service, cron) a data dir with non-ASCII characters
+ * never matches, so a leaked worker would go unreported. Keep a UTF-8 locale
+ * the user already has; otherwise ask for C.UTF-8.
+ */
+function utf8LocaleEnvironment(): NodeJS.ProcessEnv {
+  const current = process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG || '';
+  return /utf-?8/i.test(current) ? process.env : { ...process.env, LC_ALL: 'C.UTF-8' };
+}
+
+/**
  * Processes still tied to an arm: `pgrep -f` finds helpers that carry the data
  * dir on their command line; the worker daemon carries only `--daemon` and gets
  * its data dir from the environment, so it shows up as the listener on the
@@ -654,7 +665,7 @@ function extendedRegexLiteral(text: string): string {
  */
 export function processesStillUsingArm(
   arm: Pick<EvalArm, 'name' | 'dataDirectory' | 'port'>,
-  query: ProcessQuery = (command, args) => spawnSync(command, args, { encoding: 'utf8' }),
+  query: ProcessQuery = (command, args) => spawnSync(command, args, { encoding: 'utf8', env: utf8LocaleEnvironment() }),
 ): number[] {
   const pidsFoundBy = (command: string, args: string[]): number[] => {
     const result = query(command, args);
