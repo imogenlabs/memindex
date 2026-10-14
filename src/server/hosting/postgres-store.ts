@@ -162,7 +162,11 @@ export class PostgresHostingStore implements HostingStore {
         `DELETE FROM rate_limit_counters WHERE subject_id IN (SELECT id FROM api_keys WHERE team_id = $1)`,
         [teamId],
       );
-      // Everything the team owns hangs off teams(id) ON DELETE CASCADE.
+      // The audit log is not cascaded: its team link is SET NULL, which breaks
+      // its own project-needs-a-team check for any entry that names a project,
+      // and the entries describe the departing customer anyway.
+      await client.query('DELETE FROM audit_log WHERE team_id = $1', [teamId]);
+      // Everything else the team owns hangs off teams(id) ON DELETE CASCADE.
       await client.query('DELETE FROM teams WHERE id = $1', [teamId]);
       return true;
     });
