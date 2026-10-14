@@ -14,4 +14,8 @@ describe('buildServerSemanticQuery', () => {
   it('returns null when no word is long enough', () => {
     expect(buildServerSemanticQuery('a b to it')).toBeNull();
   });
+
+  it('leaves <private> text out of the query', () => {
+    expect(buildServerSemanticQuery('<private>supersecretpassword</private> Please check Redis')).toBe('please or check or redis');
+  });
 });

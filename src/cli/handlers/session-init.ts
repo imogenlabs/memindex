@@ -17,7 +17,7 @@ import { shouldTrackProject as defaultShouldTrackProject } from '../../shared/sh
 import { loadFromFileOnce as defaultLoadFromFileOnce } from '../../shared/hook-settings.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { SERVER_CONTEXT_MAX_LIMIT } from '../../shared/server-context-limits.js';
-import { isCodexInternalPrompt, isInternalProtocolPayload } from '../../utils/tag-stripping.js';
+import { isCodexInternalPrompt, isInternalProtocolPayload, stripTags } from '../../utils/tag-stripping.js';
 import {
   resolveRuntimeContext as defaultResolveRuntimeContext,
   logServerFallback as defaultLogServerFallback,
@@ -407,7 +407,8 @@ async function startServerSession(
  * injected context on this prompt.
  */
 export function buildServerSemanticQuery(prompt: string): string | null {
-  const words = prompt.toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? [];
+  // <private> text must never leave the machine, and the server logs the query.
+  const words = stripTags(prompt).stripped.toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? [];
   const distinct = [...new Set(words)].slice(0, SERVER_SEMANTIC_QUERY_MAX_TERMS);
   return distinct.length > 0 ? distinct.join(' or ') : null;
 }

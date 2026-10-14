@@ -128,6 +128,22 @@ describe('AMEM-9 — summary and reindex run on the server queue lanes', () => {
     expect(job?.status).toBe('queued');
   });
 
+  it('refuses to reindex for a key revoked while the job waited', async () => {
+    const key = await storage.auth.createApiKey({
+      keyHash: 'h_' + crypto.randomUUID().replaceAll('-', ''), teamId, projectId,
+      actorId: 'system:test', scopes: ['memories:write'],
+    });
+    const queue = recordingQueue();
+    const service = new ReindexObservationService({ pool, resolveReindexQueue: () => queue });
+    const result = await service.request({ observationId, teamId, apiKeyId: key.id });
+    if (result.kind !== 'queued') throw new Error('expected queued');
+    await pool.query('UPDATE api_keys SET revoked_at = now() WHERE id = $1', [key.id]);
+    const outcome = await new ReindexObservationProcessor({ pool }).process(asJob(queue.added[0]!));
+    expect(outcome.status).toBe('failed');
+    const job = await storage.observationGenerationJobs.getByIdForScope({ id: result.outbox.id, projectId, teamId });
+    expect(job?.status).toBe('failed');
+  });
+
   it('fails the job, without retry, when the observation is gone', async () => {
     const queue = recordingQueue();
     const service = new ReindexObservationService({ pool, resolveReindexQueue: () => queue });

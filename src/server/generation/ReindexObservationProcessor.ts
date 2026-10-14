@@ -64,6 +64,18 @@ export class ReindexObservationProcessor {
       return { jobId: row.id, status: 'skipped', reindexed: 0 };
     }
 
+    // Same rule as the generation lanes: a key revoked, deleted or expired
+    // while the job waited no longer authorises the work.
+    if (payload.api_key_id && await this.isApiKeyRevoked(payload.api_key_id)) {
+      await markGenerationFailed({
+        pool, job: row, workerId,
+        reason: `api key ${payload.api_key_id} is revoked; refusing to reindex`,
+        classification: 'revoked_key',
+        retryable: false,
+      });
+      return { jobId: row.id, status: 'failed', reindexed: 0 };
+    }
+
     const processing = await new PostgresObservationGenerationJobRepository(pool).transitionStatus({
       id: row.id, projectId: row.projectId, teamId: row.teamId,
       status: 'processing', lockedBy: workerId,
@@ -107,5 +119,15 @@ export class ReindexObservationProcessor {
       throw error;
     }
     return { jobId: row.id, status: 'completed', reindexed: 1 };
+  }
+
+  private async isApiKeyRevoked(apiKeyId: string): Promise<boolean> {
+    const result = await this.options.pool.query<{ revoked_at: Date | null; expires_at: Date | null }>(
+      'SELECT revoked_at, expires_at FROM api_keys WHERE id = $1',
+      [apiKeyId],
+    );
+    const row = result.rows[0];
+    if (!row || row.revoked_at) return true;
+    return row.expires_at !== null && row.expires_at.getTime() <= Date.now();
   }
 }
