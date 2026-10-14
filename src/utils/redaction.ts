@@ -64,8 +64,8 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   // by its specific pattern above and keeps that marker; GENERIC_VALUE bounds
   // false positives. These are built-ins of the opt-in redaction feature, so
   // each can be turned off by name via MEMINDEX_REDACT_DISABLED_BUILTINS.
-  { name: 'generic_password', regex: genericBuiltinRegex(String.raw`(?<=\b\w*_?(?:password|passwd|pwd)\\*["']?\s*[=:]\s*\\*["']?)`) },
-  { name: 'generic_token',    regex: genericBuiltinRegex(String.raw`(?<=\b\w*_(?:token|secret|api_key)\\*["']?\s*[=:]\s*\\*["']?)`) },
+  { name: 'generic_password', regex: genericBuiltinRegex(String.raw`(?<=\b\w*_?(?:password|passwd|pwd)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
+  { name: 'generic_token',    regex: genericBuiltinRegex(String.raw`(?<=\b\w*_(?:token|secret|api_key)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
   { name: 'bearer_token',     regex: genericBuiltinRegex(String.raw`(?<=\bAuthorization\s*:\s*Bearer\s*)`) },
 ];
 

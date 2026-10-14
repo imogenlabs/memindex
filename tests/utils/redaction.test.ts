@@ -176,6 +176,15 @@ describe('redactSensitive generic built-ins on a serialized tool response', () =
   });
 });
 
+describe('redactSensitive generic built-ins stay linear on backslash runs', () => {
+  it('does not slow down on a long run of backslashes after a key', () => {
+    const hostile = 'password=' + '\\'.repeat(20_000) + '12345678';
+    const start = performance.now();
+    redactSensitive(hostile, { enabled: true });
+    expect(performance.now() - start).toBeLessThan(250);
+  });
+});
+
 describe('redactSensitive custom patterns', () => {
   it('applies a valid custom pattern', () => {
     const result = redactSensitive(
