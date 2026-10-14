@@ -23,7 +23,7 @@ const providerSelectionBox: { current: 'claude' | 'gemini' | 'openrouter' | 'cod
 
 mock.module('../../../../src/services/worker/provider-dispatch.js', () => ({
   ...realProviderDispatchSnapshot,
-  selectProviderForGenerator: () => ({ provider: providerSelectionBox.current, gatewayProbeClaimId: null }),
+  selectProviderForGenerator: () => ({ provider: providerSelectionBox.current }),
   getSelectedProvider: () => providerSelectionBox.current,
 }));
 

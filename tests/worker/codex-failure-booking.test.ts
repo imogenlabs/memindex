@@ -154,8 +154,8 @@ async function runCodex(error: unknown) {
     new FailingCodex(error) as never,
   );
   await (routes as unknown as {
-    startGeneratorWithProvider(s: ActiveSession, p: string, src: string, q: null, g: null): Promise<void>;
-  }).startGeneratorWithProvider(session, 'codex', 'observation', null, null);
+    startGeneratorWithProvider(s: ActiveSession, p: string, src: string, q: null): Promise<void>;
+  }).startGeneratorWithProvider(session, 'codex', 'observation', null);
   await session.generatorPromise;
   return { session, finalizeSession };
 }

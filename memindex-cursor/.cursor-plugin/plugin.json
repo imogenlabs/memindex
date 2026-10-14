@@ -1,7 +1,7 @@
 {
   "name": "memindex-cursor",
   "version": "13.37.0",
-  "description": "Persistent memory for Cursor. Hooks ingest tool use; MCP searches past sessions. Works with a local worker or a remote cmem.ai worker, and a local host-login observer or remote inference.",
+  "description": "Persistent memory for Cursor. Hooks ingest tool use; MCP searches past sessions. Works with a local worker or a remote MemIndex server you run, and a local host-login observer or remote inference.",
   "author": {
     "name": "Michael Ashley"
   },
@@ -12,8 +12,7 @@
     "memindex",
     "memory",
     "cursor",
-    "mcp",
-    "cmem"
+    "mcp"
   ],
   "category": "MCP",
   "skills": "./skills/",
@@ -25,7 +24,7 @@
       "MEMINDEX_MCP_URL": {
         "type": "string",
         "title": "Remote MCP URL",
-        "description": "Leave empty for a local worker (stdio). Set to https://cmem.ai/api/mcp (or your server) for remote."
+        "description": "Leave empty for a local worker (stdio). Set to your own server's MCP URL for remote."
       },
       "MEMINDEX_MCP_TOKEN": {
         "type": "string",

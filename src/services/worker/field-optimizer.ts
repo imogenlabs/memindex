@@ -63,11 +63,11 @@ export type FieldCompressor = (
  *
  * The pass is one request to the same backend as the observer request, and the
  * heaviest one: the whole oversized field in, up to FIELD_OPTIMIZE_TARGET_RATIO
- * of the field cap back. At 30s it expired on the cmem.ai gateway's ordinary
- * latency (p90 40–72s by day) and truncated, while the abandoned request could
- * still be billed. So it gets the observer request's deadline
- * (DEFAULT_LLM_TIMEOUT_MS): above the gateway's worst daily p99, below its own
- * 240s timeout.
+ * of the field cap back. At 30s it expired on a hosted inference endpoint's
+ * ordinary latency (p90 40–72s by day) and truncated, while the abandoned
+ * request could still be billed. So it gets the observer request's deadline
+ * (DEFAULT_LLM_TIMEOUT_MS): above that endpoint's worst daily p99, below its
+ * own 240s timeout.
  */
 export const FIELD_OPTIMIZE_TIMEOUT_MS = 180_000;
 

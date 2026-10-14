@@ -22,25 +22,14 @@ import { settingsTarget, withoutStaleRootCopies } from './settings-document.js';
 // the feature dead on arrival for every pre-existing install.
 const LEGACY_TELEGRAM_TRIGGER_TYPES = 'security_alert';
 
-/** Pinned workers.dev hub from the Cloudflare SyncHub era. */
-const LEGACY_CLOUD_SYNC_HUB_HOST = 'sync-hub.black-pond-afbb.workers.dev';
-/**
- * Production cmem-sync Supabase function, which Connect handed out for a few
- * hours after the Supabase cutover. Supabase's Cloudflare WAF blocks plain
- * memory pushes there; the sync.cmem.ai proxy gzips them through.
- */
-const DIRECT_SUPABASE_CLOUD_SYNC_HUB_HOST = 'ziczmqtpmaxbornfghye.supabase.co';
-/** Canonical Pro hub after the Fly cutover. */
-const CANONICAL_CLOUD_SYNC_HUB_URL = 'https://sync.cmem.ai';
-
 // OpenRouter retires `:free` model ids on its own schedule, and the same seeding
 // (every default written on first load, persisted values winning over
 // DEFAULTS) freezes the shipped OpenRouter default on disk. When that id is
 // retired, every observer call 404s and nothing is remembered — the
 // xiaomi/mimo-v2-flash:free outage (#3659). Rewrite a retired shipped default
 // to the current one, but only for a tuple that talks to openrouter.ai (blank
-// or openrouter.ai base URL): a custom OpenAI-compatible endpoint or the cmem
-// gateway serves its own model ids, and any other value is a deliberate
+// or openrouter.ai base URL): a custom OpenAI-compatible endpoint serves its
+// own model ids, and any other value is a deliberate
 // choice. Add the next retired shipped default here.
 const RETIRED_OPENROUTER_DEFAULT_MODELS: ReadonlySet<string> = new Set([
   'xiaomi/mimo-v2-flash:free',
@@ -78,18 +67,18 @@ function hasRetiredOpenRouterDefault(flatSettings: Record<string, any>): boolean
 
 /**
  * Per-attempt deadline for one observer LLM request, in ms (retry.ts), shared
- * by every non-streamed request (Gemini, Codex, the cmem.ai gateway, and an
- * OpenAI-compatible endpoint that refuses streaming). Streamed OpenRouter and
+ * by every non-streamed request (Gemini, Codex, and an OpenAI-compatible
+ * endpoint that refuses streaming). Streamed OpenRouter and
  * OpenAI-compatible requests are bounded by liveness instead: a 90s idle
  * timeout and a 300s cap (streamed-chat-completion.ts).
  *
- * A deadline exists to catch a hung request, not to cut off a slow one. The
- * gateway's normal latency runs p90 40–72s and p99 ~100–140s by day, so the old
- * 30s abandoned ~20% of served requests — output discarded while the gateway,
+ * A deadline exists to catch a hung request, not to cut off a slow one. Hosted
+ * models were measured at p90 40–72s and p99 ~100–140s by day, so the old 30s
+ * abandoned ~20% of served requests — output discarded while the provider,
  * which does not stop upstream work when a client disconnects, can still
- * complete and bill it. 180s clears the worst observed daily p99 with margin,
- * stays below the gateway's own 240s request timeout, and matches the 3 minutes
- * the Claude provider already waits before calling an observer response stalled.
+ * complete and bill it. 180s clears the worst observed daily p99 with margin
+ * and matches the 3 minutes the Claude provider already waits before calling
+ * an observer response stalled.
  */
 export const DEFAULT_LLM_TIMEOUT_MS = 180_000;
 
@@ -150,21 +139,6 @@ function markRaisedDefaultDone(settingsPath: string, raised: RaisedDeadlineDefau
 // load, and every observer request loads settings (retry.ts), so the failure is
 // said once.
 const raisedDefaultFailuresReported = new Set<string>();
-
-function migratedCloudSyncHubUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) return null;
-  try {
-    const hostname = new URL(trimmed).hostname;
-    if (hostname === LEGACY_CLOUD_SYNC_HUB_HOST || hostname === DIRECT_SUPABASE_CLOUD_SYNC_HUB_HOST) {
-      return CANONICAL_CLOUD_SYNC_HUB_URL;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
 
 export interface SettingsDefaults {
   MEMINDEX_MEMORY_SEARCH_HOOK_ENABLED: string;
@@ -289,8 +263,10 @@ export interface SettingsDefaults {
   MEMINDEX_CHROMA_UVX_PATH: string;            // uvx binary (or its folder) to launch chroma-mcp with
   // Worker-native cloud sync. Active ⇔ TOKEN, USER_ID, and HUB_URL are all
   // non-empty — there is no separate enabled flag. HUB_URL points at the
-  // two-lane sync hub (workers/sync-hub); while it is empty, sync is OFF
-  // entirely (the old per-kind cmem.ai lane was deleted in the hub cutover).
+  // two-lane sync hub (workers/sync-hub) you run yourself; while it is empty,
+  // sync is OFF entirely.
+  // 'true' shows the MemIndex hosting offer at the end of an install. Off until hosting is on sale.
+  MEMINDEX_HOSTING_OFFER: string;
   MEMINDEX_CLOUD_SYNC_TOKEN: string;
   MEMINDEX_CLOUD_SYNC_USER_ID: string;
   MEMINDEX_CLOUD_SYNC_HUB_URL: string;
@@ -309,27 +285,6 @@ export interface SettingsDefaults {
   // GET /api/observations to holders of this secret. Mint with:
   //   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
   MEMINDEX_TV_TOKEN: string;
-  // memindex sign-in funnel state, written by the installer's browser-login
-  // step (install.ts promptBrowserLogin/completeTrialPairing). Declared here so
-  // loadFromFile round-trips them instead of dropping unknown keys.
-  MEMINDEX_PRO_TRIAL_EMAIL: string;
-  MEMINDEX_PRO_TRIAL_AT: string;
-  MEMINDEX_PRO_TRIAL_STATE: string;
-  MEMINDEX_PRO_TRIAL_ENDS_AT: string;
-  MEMINDEX_PRO_PLAN: string;
-  MEMINDEX_PRO_FALLBACK_AT: string;
-  // The gateway's own words for the rejection that set MEMINDEX_PRO_FALLBACK_AT,
-  // written and cleared with it, so the session-start notice relays them.
-  MEMINDEX_PRO_FALLBACK_MESSAGE: string;
-  MEMINDEX_PRO_FALLBACK_ACTION: string;
-  MEMINDEX_PRO_FALLBACK_URL: string;
-  // One-shot memory credentials delivered by browser pairing. These staging
-  // fields keep the key recoverable until the user chooses a provider; when
-  // memindex is selected the installer atomically moves them into the
-  // generic OpenRouter fields and clears the staging copy.
-  MEMINDEX_PRO_MEMORY_KEY: string;
-  MEMINDEX_PRO_MEMORY_BASE_URL: string;
-  MEMINDEX_PRO_MEMORY_MODEL: string;
   MEMINDEX_TELEGRAM_ENABLED: string;
   MEMINDEX_TELEGRAM_BOT_TOKEN: string;
   MEMINDEX_TELEGRAM_CHAT_ID: string;
@@ -369,7 +324,7 @@ export interface SettingsDefaults {
   MEMINDEX_QUEUE_REDIS_PREFIX: string;
   MEMINDEX_AUTH_MODE: string;
   MEMINDEX_RUNTIME: string;
-  // Phase 1a (cmem-sdk rename): canonical server settings keys. Hooks read
+  // Phase 1a (SDK rename): canonical server settings keys. Hooks read
   // these first and fall back to the legacy `*_BETA_*` keys below.
   MEMINDEX_SERVER_URL: string;
   MEMINDEX_SERVER_API_KEY: string;
@@ -421,10 +376,6 @@ export class SettingsDefaultsManager {
     MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'false',  // #2736 — default off preserves current behavior; set 'true' to skip every subagent observation (recommended for heavy Dynamic Workflows users)
     MEMINDEX_SKIP_AGENT_TYPES: '',                 // #2736 — default empty preserves current behavior; recommended value 'workflow-subagent' to drop Dynamic Workflows fan-out noise
     MEMINDEX_CAPTURE_ADVISOR_CALLS: 'false',       // #3165 — opt-in: the Stop hook scans the transcript's tail for advisor calls and stores the advice locally (worker runtime only)
-    // Deliberate divergence from the installer prompt: the interactive
-    // provider prompt defaults to 'cmem' (the hosted observer), but headless
-    // installs land here — no delivered key exists headlessly, so the settings
-    // default stays 'claude'.
     MEMINDEX_PROVIDER: 'claude',
     MEMINDEX_CODEX_MODEL: '', // Empty uses the Codex default model.
     MEMINDEX_CODEX_PATH: 'codex',
@@ -451,7 +402,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_OPENROUTER_SITE_URL: '',  // Optional: for OpenRouter analytics
     MEMINDEX_OPENROUTER_APP_NAME: 'memindex',  // App name for OpenRouter analytics
     // JSON object of provider-specific request fields, e.g. {"reasoning":{"enabled":false}}.
-    // Settings file or env only (never the HTTP settings API); never sent to the cmem gateway.
+    // Settings file or env only (never the HTTP settings API).
     MEMINDEX_OPENROUTER_EXTRA_BODY: '',
     MEMINDEX_OPENROUTER_REASONING_EFFORT: '',  // none | minimal | low | medium | high. Empty sends nothing. openrouter.ai only.
     MEMINDEX_OPENAI_COMPAT_PRESET: '',  // Named endpoint preset for the openai-compatible provider (nvidia-nim, deepseek, groq, together, vllm, ollama, lmstudio). Empty = 'custom', configure the base URL by hand.
@@ -540,12 +491,13 @@ export class SettingsDefaultsManager {
     // collections only — changing it requires re-indexing.
     MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'default',
     MEMINDEX_CHROMA_UVX_PATH: '',            // Empty = search uv's install folders, then PATH (#4195)
-    // Worker-native cloud sync: credentials come from cmem.ai → Connect.
+    MEMINDEX_HOSTING_OFFER: 'false',  // Hosting is not on sale yet: the installer shows no offer unless this is 'true'
+    // Worker-native cloud sync to a hub you run yourself: the hub issues the token and user id.
     MEMINDEX_CLOUD_SYNC_TOKEN: '',
     MEMINDEX_CLOUD_SYNC_USER_ID: '',
-    MEMINDEX_CLOUD_SYNC_HUB_URL: '',  // sync-hub base URL (e.g. https://sync.cmem.ai). Empty = sync OFF
+    MEMINDEX_CLOUD_SYNC_HUB_URL: '',  // Base URL of your sync hub. Empty = sync OFF
     MEMINDEX_CLOUD_SYNC_DEVICE_ID: '',      // Minted at first CloudSync start, then persisted back here
-    MEMINDEX_CLOUD_SYNC_DEVICE_NAME: hostname(),  // Human-readable label for the cmem.ai Devices panel
+    MEMINDEX_CLOUD_SYNC_DEVICE_NAME: hostname(),  // Human-readable label for this device on your hub
     MEMINDEX_CLOUD_SYNC_WS: 'true',  // Live updates (Supabase Realtime `advance` broadcasts). 'false' disables live updates — sync stays fully correct, just poll-latency (prime directive #2)
     MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE: '40',  // Drain page size; 200-op content pushes timed out under hub projection_busy
     MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS: '90000',  // Content-push AbortSignal; matches hub PROJECTION_LEASE_MS (90s)
@@ -557,20 +509,6 @@ export class SettingsDefaultsManager {
     // GET /api/observations to holders of this secret. Mint with:
     //   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
     MEMINDEX_TV_TOKEN: '',
-    // memindex sign-in funnel state: all empty until the installer's
-    // browser-login step writes them.
-    MEMINDEX_PRO_TRIAL_EMAIL: '',     // Email the sign-in link was sent to (don't-re-nag marker)
-    MEMINDEX_PRO_TRIAL_AT: '',        // ISO timestamp of the last sign-in link send
-    MEMINDEX_PRO_TRIAL_STATE: '',     // 'link_sent' (started, credentials never picked up) | 'active' (done)
-    MEMINDEX_PRO_TRIAL_ENDS_AT: '',   // ISO date the free trial ends (from poll trial.ends_at); '' when absent
-    MEMINDEX_PRO_PLAN: '',            // 'trial' | 'pro' | 'none' — plan reported by the poll on ready
-    MEMINDEX_PRO_FALLBACK_AT: '',     // ISO timestamp when the cmem gateway terminally rejected the delivered key and memory fell back to the Anthropic plan; '' = no fallback. Event-driven only (never set from trial dates); cleared by a successful gateway response or fresh installer key material.
-    MEMINDEX_PRO_FALLBACK_MESSAGE: '', // The gateway's message for that rejection ('' = plan-neutral notice copy)
-    MEMINDEX_PRO_FALLBACK_ACTION: '',  // The gateway's "what to do" for that rejection
-    MEMINDEX_PRO_FALLBACK_URL: '',     // The gateway's link for that rejection ('' = the cmem.ai/pro renewal link)
-    MEMINDEX_PRO_MEMORY_KEY: '',       // One-shot browser-pairing memory key, staged until provider selection (settings.json is chmod 0600 by the installer)
-    MEMINDEX_PRO_MEMORY_BASE_URL: '',  // Backend-supplied endpoint paired with MEMINDEX_PRO_MEMORY_KEY
-    MEMINDEX_PRO_MEMORY_MODEL: '',     // Backend-supplied model paired with MEMINDEX_PRO_MEMORY_KEY
     MEMINDEX_TELEGRAM_ENABLED: 'true',
     MEMINDEX_TELEGRAM_BOT_TOKEN: '',
     MEMINDEX_TELEGRAM_CHAT_ID: '',
@@ -614,7 +552,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_QUEUE_REDIS_PREFIX: `memindex_${process.env.MEMINDEX_WORKER_PORT ?? String(38700 + ((process.getuid?.() ?? 77) % 100))}`,
     MEMINDEX_AUTH_MODE: 'api-key',
     MEMINDEX_RUNTIME: 'worker',
-    // Phase 1a (cmem-sdk rename): canonical server settings keys. Hooks read
+    // Phase 1a (SDK rename): canonical server settings keys. Hooks read
     // these first; the legacy `*_BETA_*` defaults below remain so existing
     // settings.json files still resolve correctly.
     MEMINDEX_SERVER_URL: `http://127.0.0.1:${process.env.MEMINDEX_SERVER_PORT ?? String(38877 + ((process.getuid?.() ?? 77) % 100))}`,  // Default server runtime URL — UID-derived for multi-account isolation
@@ -774,27 +712,6 @@ export class SettingsDefaultsManager {
           } catch (error: unknown) {
             console.warn('[SETTINGS] Failed to migrate the retired OpenRouter model:', settingsPath, error instanceof Error ? error.message : String(error));
             // Continue with the in-memory migration even if the write fails
-          }
-        }
-      }
-
-      const rewrittenHubUrl = migratedCloudSyncHubUrl(flatSettings.MEMINDEX_CLOUD_SYNC_HUB_URL);
-      if (rewrittenHubUrl !== null) {
-        flatSettings = {
-          ...flatSettings,
-          MEMINDEX_CLOUD_SYNC_HUB_URL: rewrittenHubUrl,
-        };
-
-        if (!options.readOnly) {
-          try {
-            writeJsonFileAtomic(
-              settingsPath,
-              hasPeerRootKeys ? { ...writableRoot, env: flatSettings } : flatSettings,
-              { mode: 0o600 },
-            );
-            console.warn('[SETTINGS] Migrated cloud sync hub URL to', rewrittenHubUrl, 'from a retired hub host:', settingsPath);
-          } catch (error: unknown) {
-            console.warn('[SETTINGS] Failed to migrate cloud sync hub URL:', settingsPath, error instanceof Error ? error.message : String(error));
           }
         }
       }

@@ -143,7 +143,7 @@ describe('OpenRouter requests anchor the framing prompt as the system message', 
   });
 });
 
-// A provider prompt cache (OpenRouter, the cmem.ai gateway) hits only on a
+// A provider prompt cache (OpenRouter, for one) hits only on a
 // byte-identical prefix. Whatever differs between sessions (project, date,
 // prior context, the continuation greeting) must follow the fixed observer
 // instructions, or no two sessions share a cached start.

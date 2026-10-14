@@ -486,7 +486,7 @@ export async function installPluginDependencies(targetDir: string, bunPath: stri
 
 /**
  * Provision the tree-sitter CLI in `targetDir` and report a failure at
- * `severity`. `install` passes WARN_CONTINUE: it runs before the sign-in/trial
+ * `severity`. `install` passes WARN_CONTINUE: it runs before the provider
  * step, and smart_search is not worth an aborted install. `repair` passes
  * ABORT. Returns whether the CLI is usable.
  */

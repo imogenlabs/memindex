@@ -390,7 +390,6 @@ function clearDebtForAnsweredWork(session: ActiveSession): void {
   session.consecutiveResponseStalls = 0;
   session.consecutiveSdkStreamExits = 0;
   session.consecutiveRateLimitResumes = 0;
-  session.consecutiveUnattendedGatewayResumes = 0;
 }
 
 export async function processAgentResponse(

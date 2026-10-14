@@ -15,11 +15,6 @@
  * title keeps the accumulated ranking; changing the URL mints a brand-new app
  * and strands every token the old one earned. So APP_TITLE is safe to edit and
  * APP_URL is not — do not "tidy" it to the marketing domain.
- *
- * The cmem.ai Pro gateway sends these same values on the user's behalf when a
- * subscriber's traffic is proxied, so gateway and bring-your-own-key traffic
- * land under one entry (memindex-pro
- * src/app/api/inference/v1/chat/completions/route.ts).
  */
 
 /** The app's unique identifier on OpenRouter. Changing this resets the ranking. */

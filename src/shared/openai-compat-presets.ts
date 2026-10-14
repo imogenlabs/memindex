@@ -6,21 +6,14 @@
  * WHY THIS IS NOT JUST MEMINDEX_OPENROUTER_BASE_URL. That setting already
  * turns the OpenRouter client into a generic OpenAI-compatible client, and it
  * is how people reach DeepSeek and LM Studio today. But it does so by riding
- * inside the OpenRouter provider, which carries three things that belong to
- * openrouter.ai and to the cmem.ai gateway specifically:
+ * inside the OpenRouter provider, which carries two things that belong to
+ * openrouter.ai specifically:
  *
  *   1. `HTTP-Referer` / `X-Title` attribution headers, which are sent to
  *      whatever host the base URL names. Pointing that at NVIDIA means
  *      memindex's OpenRouter leaderboard identity is announced to NVIDIA.
  *   2. `usage: { include: true }`, gated on the URL containing `openrouter.ai`
  *      — one special case that has to keep growing per endpoint.
- *   3. The cmem-gateway tuple locking in `resolveOpenRouterConfig`: a
- *      deliberately intricate set of rules about when a persisted base URL
- *      pins a persisted key, so an account-delivered gateway credential is
- *      never sent to a host the user just repointed. Every one of those rules
- *      is correct and none of them mean anything for a self-configured
- *      endpoint — but a user reaching NVIDIA still has to reason about them,
- *      because their config shares the same three settings keys.
  *
  * So a third-party endpoint gets its own provider id and its own settings,
  * built on the same `OpenAICompatibleProvider` scaffolding. Nothing about the

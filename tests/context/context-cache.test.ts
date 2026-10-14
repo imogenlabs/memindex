@@ -525,8 +525,6 @@ mock.module('../../src/shared/hook-settings.js', () => ({
     MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE: String(showLastMessage),
     MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: 'false',
     MEMINDEX_PROVIDER: 'codex',
-    MEMINDEX_PRO_FALLBACK_AT: '',
-    MEMINDEX_PRO_PLAN: '',
     MEMINDEX_EXCLUDED_PROJECTS: '',
     MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: 'true',
   }),

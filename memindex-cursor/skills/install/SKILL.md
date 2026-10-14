@@ -2,7 +2,7 @@
 name: memindex-install
 description: >-
   Use this when setting up memindex on Cursor: local or remote worker,
-  local host-login observer or remote cmem.ai inference.
+  local host-login observer or your own provider key.
 ---
 # Install memindex on Cursor
 
@@ -18,7 +18,7 @@ Starts the local worker. Hooks already ship with this plugin. MCP `memindex-loca
 
 Observer:
 
-- Remote inference (typical): leave provider as openrouter / cmem.ai (`MEMINDEX_OPENROUTER_BASE_URL=https://cmem.ai/api/inference/v1`)
+- Your own provider: `--provider claude` (your Anthropic plan), or `--provider gemini` / `--provider openrouter` with your own API key
 - Local host-login: `--provider host` (loopback shim; never bind the worker port — on macOS the worker is often 38777, so the shim uses 38778)
 
 ## Remote worker
@@ -27,6 +27,6 @@ Observer:
 npx memindex install --ide cursor --runtime server --server-url https://YOUR_HOST
 ```
 
-Set plugin variable `MEMINDEX_MCP_TOKEN` for `memindex-remote` (`https://cmem.ai/api/mcp` or your server).
+Set plugin variable `MEMINDEX_MCP_TOKEN` for `memindex-remote` (your own server's MCP URL).
 
 Never restart a healthy worker (RAM queue). No Claude CLI required for host/openrouter.

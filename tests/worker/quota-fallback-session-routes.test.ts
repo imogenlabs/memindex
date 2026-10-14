@@ -23,7 +23,6 @@ const ENV_KEYS = [
   'MEMINDEX_GEMINI_API_KEY',
   'MEMINDEX_OPENROUTER_API_KEY',
   'MEMINDEX_OPENROUTER_BASE_URL',
-  'MEMINDEX_PRO_FALLBACK_AT',
   'MEMINDEX_QUOTA_FALLBACK_PROVIDER',
   'MEMINDEX_QUOTA_FALLBACK_MODEL',
   'MEMINDEX_TIER_ROUTING_ENABLED',
@@ -250,35 +249,6 @@ describe('quota fallback in SessionRoutes', () => {
 
     expect(geminiStarts).toBe(1);
     expect(claudeStarts).toBe(0);
-    await expectNoResume(routes);
-  });
-
-  it('does not resume when dispatch would not use the fallback (cmem-gateway branch)', async () => {
-    // The gateway trial-expiry branch sends work to Claude regardless of the
-    // quota fallback rule, so the sweep finds Claude's fresh breaker and starts
-    // nothing: the quota fallback never routes around the cmem branch.
-    pin({
-      MEMINDEX_PROVIDER: 'openrouter',
-      MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_test-key',  // the gateway only takes a cm_pro_ key (#4276)
-      MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
-      MEMINDEX_PRO_FALLBACK_AT: new Date().toISOString(),
-      MEMINDEX_GEMINI_API_KEY: 'gemini-test-key',
-      MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'gemini',
-    });
-    const session = makeSession();
-    let geminiStarts = 0;
-    let claudeStarts = 0;
-    const { routes } = buildRoutes(session, {
-      gemini: async () => { geminiStarts += 1; await hang(); },
-      claude: async (s) => { claudeStarts += 1; s.abortReason = 'quota:seven_day'; },
-    });
-
-    await routes.ensureGeneratorRunning(session.sessionDbId, 'observation');
-    await session.generatorPromise;
-    await nextTick();
-
-    expect(claudeStarts).toBe(1);
-    expect(geminiStarts).toBe(0);
     await expectNoResume(routes);
   });
 

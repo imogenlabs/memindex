@@ -26,7 +26,7 @@ describe('describeNetworkFailure', () => {
     for (const url of ['http://192.168.1.20:11434/v1', 'http://10.0.0.5/v1', 'http://172.20.1.1/v1', 'http://box.local:8000/v1']) {
       expect(describeNetworkFailure(bunRefused(), url).localNetworkHint).toContain('Local Network');
     }
-    for (const url of ['http://localhost:11434/v1', 'http://127.0.0.1:1234/v1', 'https://openrouter.ai/api/v1', 'https://cmem.ai/api/inference/v1']) {
+    for (const url of ['http://localhost:11434/v1', 'http://127.0.0.1:1234/v1', 'https://openrouter.ai/api/v1', 'https://api.deepseek.com/v1']) {
       expect(describeNetworkFailure(bunRefused(), url).localNetworkHint).toBeUndefined();
     }
   });

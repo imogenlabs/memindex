@@ -5,9 +5,7 @@ import { buildOpenRouterRequestBody } from '../../src/services/worker/OpenRouter
 
 // Liveness over deadlines (Phase 3): requests are streamed, so tokens and `:`
 // pings prove the backend is alive, and the reply is assembled back into one
-// chat.completion. Usage arrives on the final chunk only when asked for. The
-// cmem gateway answers with one JSON body whatever is asked, and its requests
-// stay exactly as they were.
+// chat.completion. Usage arrives on the final chunk only when asked for.
 
 const base = {
   model: 'vendor/model',
@@ -28,11 +26,5 @@ describe('streaming fields in the OpenRouter request body', () => {
   it('keeps it on a Telegram wrap-up too', () => {
     expect(buildOpenRouterRequestBody({ ...base, apiUrl: 'https://gateway.example/v1/chat/completions', plainText: true }).stream)
       .toBe(true);
-  });
-
-  it('leaves cmem gateway requests unchanged', () => {
-    const body = buildOpenRouterRequestBody({ ...base, apiUrl: 'https://cmem.ai/api/inference/v1/chat/completions' });
-    expect('stream' in body).toBe(false);
-    expect(Object.keys(body)).toEqual(['model', 'messages', 'temperature', 'max_tokens']);
   });
 });

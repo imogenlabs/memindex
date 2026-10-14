@@ -7,10 +7,10 @@ import { captureCliEvent } from '../../services/telemetry/cli-telemetry.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand, spawnHidden } from '../../shared/spawn.js';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { readProjectAttribution, replaceOwnedFiles } from '../../shared/owned-file-install.js';
-import { homedir, hostname } from 'os';
+import { homedir } from 'os';
 import { dirname, join } from 'path';
 import { SettingsDefaultsManager, type SettingsDefaults } from '../../shared/SettingsDefaultsManager.js';
-import { resolveDbPath, USER_SETTINGS_PATH } from '../../shared/paths.js';
+import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { updateSettingsDocument } from '../../shared/settings-document.js';
 import { loadMemIndexEnv, saveMemIndexEnv } from '../../shared/EnvManager.js';
 import { ensureWorkerStarted, type WorkerStartResult } from '../../services/worker-spawner.js';
@@ -24,7 +24,6 @@ import {
   isInstallCurrent,
   getBunPath,
 } from '../install/setup-runtime.js';
-import { formatUsageSummaryLines, readUsageSummary, type UsageSummary } from '../install/usage-summary.js';
 import { playBanner } from '../banner.js';
 import { normalizeRuntimeFlag } from './server-runtime-setup.js';
 import { ErrorSeverity } from '../install/error-taxonomy.js';
@@ -36,24 +35,15 @@ import {
   type InstallSummary,
 } from '../install/error-reporter.js';
 import { extractEresolveBlock, isEresolve, npmErrorCode, runNpmStrict } from '../install/npm-install-helper.js';
-import {
-  buildProviderLabels,
-  CMEM_INSTALLER_OAUTH_POLL_URL,
-  CMEM_INSTALLER_OAUTH_START_URL,
-  CMEM_PRO_BASE_URL,
-  CMEM_PRO_MODEL,
-  PROVIDER_PROMPT_MESSAGE,
-} from '../cmem-pro-costs.js';
-import { clearProFallback, isCmemGatewayUrl } from '../../shared/cmem-gateway.js';
-import { PRO_TRIAL_LABEL, PRO_TRIAL_PITCH, proTrialUrl } from '../../shared/pro-promo.js';
+import { PROVIDER_PROMPT_MESSAGE, buildProviderOptions, type PromptProvider } from '../install/provider-choice.js';
+import { hasRetiredHostedSettings, retiredHostedSetupIsSelected, RETIRED_HOSTED_NOTICE } from '../../shared/retired-hosted-memory.js';
+import { hostingOfferLines } from '../install/hosting-offer.js';
 import {
   buildAnthropicMaxLocalSettings,
-  buildCmemActivationSettings,
   buildHostObserverSettings,
   buildNonInteractiveOpenRouterSettings,
   buildPersonalOpenRouterSettings,
-  resolveCmemMemoryCredentials,
-} from '../cmem-memory-credentials.js';
+} from '../provider-settings.js';
 
 function getSetting<K extends keyof SettingsDefaults>(key: K): SettingsDefaults[K] {
   return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH)[key];
@@ -61,7 +51,7 @@ function getSetting<K extends keyof SettingsDefaults>(key: K): SettingsDefaults[
 
 const isInteractive = process.stdin.isTTY === true;
 
-/** How long `install` waits for the tree-sitter CLI download before warning and moving on to sign-in. */
+/** How long `install` waits for the tree-sitter CLI download before warning and moving on. */
 const TREE_SITTER_INSTALL_BUDGET_MS = 2 * 60 * 1000;
 
 /**
@@ -915,7 +905,7 @@ async function copyPluginToCache(version: string): Promise<void> {
   // older worker must never lose its source directory. It also keeps the
   // newest version whose dependencies are complete: the one just copied has
   // none until "Setting up runtime" installs them, and that step can fail.
-  // Pruning is housekeeping: it runs inside runTasks, before the sign-in/trial
+  // Pruning is housekeeping: it runs inside runTasks, before the provider
   // step, so any failure (a corrupt installed_plugins.json, say) only warns.
   try {
     const pruned = await prunePluginCacheSafely({ additionalProtectedVersions: [version] });
@@ -1013,10 +1003,10 @@ async function runNpmInstallInMarketplace(summary: InstallSummary): Promise<void
  * wrapper and its root peers survive). An unreadable file is no longer reset
  * to `{}`: it is moved aside to `settings.json.corrupt-<epoch-ms>` (the user's
  * bytes are kept) and a fresh document is written, so a corrupt file can never
- * stop setup or drop the sign-in's memory key. Returns false only when the
+ * stop setup or drop a saved key. Returns false only when the
  * write itself fails; the worker and hooks refuse-and-report instead. The
  * boundary writes settings.json owner-only from the first byte (it can carry
- * the CMEM Pro setup token and provider API keys).
+ * provider API keys and the sync token).
  */
 export function mergeSettings(
   updates: Record<string, string>,
@@ -1039,14 +1029,6 @@ export function mergeSettings(
 }
 
 type ProviderId = 'claude' | 'codex' | 'gemini' | 'openrouter' | 'openai-compatible' | 'host';
-/**
- * What the installer prompt may offer. `cmem` is a prompt-only sentinel: picking
- * it configures the generic OpenAI-compatible path (base URL + model + key) and
- * persists MEMINDEX_PROVIDER='openrouter'. The worker only understands 'claude' |
- * 'codex' | 'gemini' | 'openrouter' | 'openai-compatible', so 'cmem' must never
- * reach settings.json.
- */
-type ProviderChoice = ProviderId | 'cmem';
 // Phase 1d: Persisted DB literals (`server_beta_schema_migrations`, job_type
 // enums, `server-beta-worker` lockedBy marker) are intentionally preserved in
 // the source code; runtime-selector dual-accepts both `'server'` and
@@ -1218,38 +1200,8 @@ async function bootstrapAndPersistServerApiKey(): Promise<void> {
   log.warn('Server API key was provisioned but settings.json could not be updated. Repair or restore ~/.memindex/settings.json and rerun the installer.');
 }
 
-/**
- * Best-effort "open this URL in the user's browser". Every failure mode is
- * non-fatal — the caller has already printed the URL, so the worst case is the
- * user clicks it themselves.
- */
-function openBrowser(url: string): void {
-  try {
-    if (process.platform === 'darwin') {
-      spawnSync('open', [url], { stdio: 'ignore' });
-    } else if (process.platform === 'win32') {
-      spawnSync('cmd', ['/c', 'start', '', url], { stdio: 'ignore' });
-    } else {
-      spawnSync('xdg-open', [url], { stdio: 'ignore' });
-    }
-  } catch {
-    // [ANTI-PATTERN IGNORED]: opening a browser is a convenience, not a step of the
-    // install; the recovery is the URL already printed above this call, which the
-    // user can open by hand. A headless box legitimately has no opener at all.
-  }
-}
-
 /** Exported for tests: the provider step of `install` and `update`. */
-export async function promptProvider(
-  options: InstallOptions,
-  /**
-   * Null only when login was skipped for an explicit local provider.
-   * That path cannot reach the CMEM branch below, which
-   * re-checks rather than assuming.
-   */
-  pairing: InstallerOAuthPairing | null,
-  version: string,
-): Promise<ProviderId> {
+export async function promptProvider(options: InstallOptions): Promise<ProviderId> {
   const initialProvider = (getSetting('MEMINDEX_PROVIDER') as ProviderId) || 'claude';
   const persistedSettings = readPersistedInstallerSettings();
 
@@ -1273,19 +1225,19 @@ export async function promptProvider(
       ANTHROPIC_BASE_URL: '',
       ANTHROPIC_AUTH_TOKEN: '',
     });
-    log.info('Disabled cloud sync and saved local Anthropic Max configuration.');
+    log.info('Saved local Anthropic Max configuration.');
     log.info('Configured memindex to use your logged-in Claude SDK account.');
   };
 
   // A provider reused from settings on a non-interactive run is already fully
   // configured. Re-running the claude branch would call useSubscriptionAuth(),
-  // which blanks cloud-sync and the Pro memory key — a persisted Pro config
-  // must survive a non-TTY `npx memindex update` untouched.
+  // which blanks the cloud-sync credentials, so a persisted setup must survive
+  // a non-TTY `npx memindex update` untouched.
   if (options.providerSource === 'persisted' && options.provider) {
     return options.provider;
   }
 
-  let selectedProvider: ProviderChoice;
+  let selectedProvider: ProviderId;
   if (options.provider) {
     selectedProvider = options.provider;
   } else {
@@ -1293,69 +1245,18 @@ export async function promptProvider(
       throw new Error('Non-interactive provider validation did not run.');
     }
     options.providerSource = 'prompt';
-    const labels = buildProviderLabels();
-
-    // Multiselect gives both choices square controls. Exactly one provider is
-    // still required; selecting both re-opens the prompt instead of guessing.
-    while (true) {
-      const providerResult = await p.multiselect<ProviderChoice>({
-        message: PROVIDER_PROMPT_MESSAGE,
-        options: [
-          { value: 'cmem', label: labels.cmem, hint: labels.cmemHint },
-          { value: 'claude', label: labels.claude, hint: labels.claudeHint },
-        ],
-        // CMEM Pro pre-selected: it is the recommended path and the one the
-        // funnel is built around. Selecting it no longer means "pay now" —
-        // it opens the offer page to read first.
-        initialValues: ['cmem'],
-        required: true,
-      });
-      // @clack/prompts 1.8: isCancel narrows to unique CANCEL_SYMBOL, not generic symbol.
-      if (p.isCancel(providerResult) || !Array.isArray(providerResult)) {
-        p.cancel('Installation cancelled.');
-        process.exit(1);
-      }
-      if (providerResult.length === 1) {
-        selectedProvider = providerResult[0];
-        break;
-      }
-      log.warn('Select exactly one provider.');
-    }
-  }
-
-  // CMEM Pro: no new provider code. The worker's OpenRouter client is a generic
-  // OpenAI-compatible client whose endpoint and model both come from settings,
-  // so "use the CMEM observer model" is four settings writes and nothing else.
-  if (selectedProvider === 'cmem') {
-    if (!pairing) {
-      // Unreachable via the flag that skips login (it forces 'claude'), but a
-      // future caller passing null here would otherwise enroll against nothing.
-      throw new Error('CMEM Pro requires a signed-in memindex account.');
-    }
-    // The billing disclosure lives on the checkout page, not here. It is a term
-    // of the charge, so it belongs on the screen that takes the payment method,
-    // where it can be shown next to the price and the card field. Re-asking for
-    // it in the terminal made the user consent twice to the same thing, before
-    // ever seeing what they were agreeing to.
-    const enrollment = await completeCmemTrialPairing(pairing, version);
-    if (!enrollment) {
-      p.cancel('CMEM Pro setup was not completed. Run npx memindex install to try again.');
+    if (retiredHostedSetupIsSelected(persistedSettings)) log.warn(RETIRED_HOSTED_NOTICE);
+    const providerResult = await p.select<PromptProvider>({
+      message: PROVIDER_PROMPT_MESSAGE,
+      options: buildProviderOptions(),
+      initialValue: 'claude',
+    });
+    // @clack/prompts 1.8: isCancel narrows to unique CANCEL_SYMBOL, not generic symbol.
+    if (p.isCancel(providerResult)) {
+      p.cancel('Installation cancelled.');
       process.exit(1);
     }
-    const cmemCredentials = resolveCmemMemoryCredentials(enrollment, persistedSettings);
-    if (!cmemCredentials) {
-      p.cancel('CMEM Pro did not return memory credentials. Run npx memindex install to try again.');
-      process.exit(1);
-    }
-
-    const wrote = mergeSettings(buildCmemActivationSettings(cmemCredentials));
-    if (!wrote) {
-      p.cancel('Could not save the CMEM Pro configuration.');
-      process.exit(1);
-    }
-    if (cmemCredentials.clearFallback) clearProFallback();
-    log.info('CMEM Pro configured with your signed-in memory key.');
-    return 'openrouter';
+    selectedProvider = providerResult;
   }
 
   if (selectedProvider === 'claude') {
@@ -1404,12 +1305,12 @@ export async function promptProvider(
     : 'MEMINDEX_OPENROUTER_API_KEY';
 
   const existingKey = getSetting(keyEnvName as keyof SettingsDefaults) as string | undefined;
-  const existingOpenRouterBaseUrl = selectedProvider === 'openrouter'
-    ? String(getSetting('MEMINDEX_OPENROUTER_BASE_URL') ?? '')
-    : '';
-  const existingKeyIsCmem = selectedProvider === 'openrouter'
-    && isCmemGatewayUrl(existingOpenRouterBaseUrl);
-  if (existingKey && existingKey.trim().length > 0 && !existingKeyIsCmem) {
+  const existingKeyIsRetired = selectedProvider === 'openrouter'
+    && hasRetiredHostedSettings({
+      MEMINDEX_OPENROUTER_BASE_URL: getSetting('MEMINDEX_OPENROUTER_BASE_URL'),
+      MEMINDEX_OPENROUTER_API_KEY: existingKey,
+    });
+  if (existingKey && existingKey.trim().length > 0 && !existingKeyIsRetired) {
     const wrote = mergeSettings({ MEMINDEX_PROVIDER: selectedProvider });
     if (wrote) log.info(`Saved provider=${selectedProvider} to ~/.memindex/settings.json`);
     return selectedProvider;
@@ -1526,617 +1427,6 @@ async function promptClaudeModel(options: InstallOptions): Promise<void> {
   }
 }
 
-// --- memindex OAuth pairing ----------------------------------------------
-// Every installer authenticates through the same GitHub/Google OAuth screen as
-// cmem.ai. Login only proves account ownership; provider selection happens
-// afterward, and only the CMEM Pro choice continues into trial enrollment.
-
-function nonEmptyTrimmedString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
-}
-
-const OAUTH_START_TIMEOUT_MS = 10_000;
-// The optional end-of-install sign-in offer must not hold a finished install
-// hostage to a stalled cmem.ai: give up well before the blocking login would.
-const OAUTH_DEFERRED_START_TIMEOUT_MS = 3_000;
-const OAUTH_POLL_TIMEOUT_MS = 10_000;
-// Fallback budget when the server does not report `expires_in`. The server
-// pairing lives 30 minutes; polling past that only yields `gone`.
-const OAUTH_POLL_BUDGET_MS = 240_000;
-const OAUTH_POLL_BUDGET_MAX_MS = 30 * 60 * 1000;
-const OAUTH_DEFAULT_POLL_INTERVAL_S = 3;
-
-type InstallerPollStage = 'awaiting_login' | 'awaiting_checkout' | 'awaiting_approval';
-type TrialPlan = 'trial' | 'pro' | 'none';
-
-export interface InstallerOAuthPairing {
-  pairingId: string;
-  secret: string;
-  userCode: string;
-  authorizationUrl: string;
-  checkoutUrl: string;
-  pollIntervalMs: number;
-  /**
-   * Absolute epoch ms after which polling stops, derived from the server's
-   * `expires_in` at parse time and clamped to OAUTH_POLL_BUDGET_MAX_MS.
-   * Undefined when the server did not report one (fallback budget applies).
-   */
-  expiresAt?: number;
-  /** Defensive compatibility for a server that returns ready during login. */
-  delivered?: TrialReadyResult;
-}
-
-function parseBrowserUrl(value: unknown, expectedPath: string): URL | null {
-  const candidate = nonEmptyTrimmedString(value);
-  if (!candidate) return null;
-  try {
-    const parsed = new URL(candidate);
-    const expectedOrigin = new URL(CMEM_INSTALLER_OAUTH_START_URL).origin;
-    if (
-      parsed.origin !== expectedOrigin
-      || parsed.pathname !== expectedPath
-      || parsed.username
-      || parsed.password
-      || parsed.hash
-    ) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function hasExactSearchParams(url: URL, expected: Record<string, string>): boolean {
-  const entries = [...url.searchParams.entries()];
-  const expectedEntries = Object.entries(expected);
-  return entries.length === expectedEntries.length
-    && expectedEntries.every(([key, value]) => url.searchParams.get(key) === value);
-}
-
-/**
- * The checkout URL must carry exactly `pairing` and `trial`, and nothing else —
- * but the trial LENGTH is not the installer's business to pin.
- *
- * This previously required `trial: '7'` exactly. That made the server unable to
- * change the offer without breaking every installer already published: a
- * `trial=30` URL was rejected outright, surfacing as "Could not start OAuth
- * login" with no hint that the length was the reason. The shape stays strict
- * (both params present, pairing must match, no extras); only the number is now
- * the server's to choose.
- */
-function hasPairingAndTrialParams(url: URL, pairingId: string): boolean {
-  const entries = [...url.searchParams.entries()];
-  if (entries.length !== 2) return false;
-  if (url.searchParams.get('pairing') !== pairingId) return false;
-  const trial = url.searchParams.get('trial');
-  if (trial === null || !/^[0-9]{1,3}$/.test(trial)) return false;
-  const days = Number(trial);
-  return days >= 1 && days <= 365;
-}
-
-/** Pure parser used by the mock-server contract tests. */
-export function parseInstallerOAuthStartBody(body: unknown): InstallerOAuthPairing | null {
-  if (!body || typeof body !== 'object') return null;
-  const b = body as {
-    pairing_id?: unknown;
-    secret?: unknown;
-    user_code?: unknown;
-    authorization_url?: unknown;
-    checkout_url?: unknown;
-    poll_interval?: unknown;
-    expires_in?: unknown;
-  };
-  const pairingId = nonEmptyTrimmedString(b.pairing_id);
-  const secret = nonEmptyTrimmedString(b.secret);
-  const userCode = nonEmptyTrimmedString(b.user_code);
-  const authorizationUrl = parseBrowserUrl(b.authorization_url, '/login');
-  const checkoutUrl = parseBrowserUrl(b.checkout_url, '/api/pro/trial/claim');
-  if (
-    !pairingId
-    || !/^[0-9a-f]{32}$/.test(pairingId)
-    || !secret
-    || !/^[0-9a-f]{48}$/.test(secret)
-    || !userCode
-    || !/^[A-HJ-KM-NP-TV-Z2-9]{4}-[A-HJ-KM-NP-TV-Z2-9]{4}$/.test(userCode)
-    || !authorizationUrl
-    || !checkoutUrl
-  ) return null;
-
-  const expectedOrigin = new URL(CMEM_INSTALLER_OAUTH_START_URL).origin;
-  const loginNext = authorizationUrl.searchParams.get('next');
-  if (
-    !loginNext
-    || !loginNext.startsWith('/')
-    || loginNext.startsWith('//')
-    || !hasExactSearchParams(authorizationUrl, { next: loginNext })
-  ) return null;
-
-  const loginClaim = parseBrowserUrl(`${expectedOrigin}${loginNext}`, '/api/pro/trial/claim');
-  if (
-    !loginClaim
-    || !hasExactSearchParams(loginClaim, { pairing: pairingId, login_only: '1' })
-    || !hasPairingAndTrialParams(checkoutUrl, pairingId)
-  ) return null;
-
-  const pollIntervalS =
-    typeof b.poll_interval === 'number' && Number.isFinite(b.poll_interval) && b.poll_interval > 0
-      ? Math.min(Math.max(b.poll_interval, 1), 30)
-      : OAUTH_DEFAULT_POLL_INTERVAL_S;
-
-  const expiresAt =
-    typeof b.expires_in === 'number' && Number.isFinite(b.expires_in) && b.expires_in > 0
-      ? Date.now() + Math.min(b.expires_in * 1000, OAUTH_POLL_BUDGET_MAX_MS)
-      : undefined;
-
-  return {
-    pairingId,
-    secret,
-    userCode,
-    authorizationUrl: authorizationUrl.toString(),
-    checkoutUrl: checkoutUrl.toString(),
-    pollIntervalMs: pollIntervalS * 1000,
-    ...(expiresAt !== undefined ? { expiresAt } : {}),
-  };
-}
-
-export type OAuthStartFailure = 'http_error' | 'network' | 'timeout' | 'bad_body';
-
-// Why the most recent startInstallerOAuthPairing() returned null. A closed enum
-// for the installer_oauth_start_failed telemetry event — never a URL, status
-// text, or error message.
-let lastStartFailure: OAuthStartFailure | null = null;
-export function lastOAuthStartFailure(): OAuthStartFailure | null {
-  return lastStartFailure;
-}
-
-export type InstallState = 'fresh' | 'update';
-
-/**
- * What this install tells cmem.ai alongside the sign-in start request: whether
- * it ran over an existing install, and the numbers-only local usage summary
- * (see install/usage-summary.ts). Set once by the install command before any
- * pairing starts; both are optional on the wire and omitted when unknown.
- */
-let signupContext: { installState?: InstallState; usageSummary?: UsageSummary | null } = {};
-export function setInstallerSignupContext(ctx: { installState?: InstallState; usageSummary?: UsageSummary | null }): void {
-  signupContext = { ...ctx };
-}
-
-/** Pure: the JSON body for POST /api/installer/oauth/start. */
-export function buildInstallerOAuthStartBody(
-  source: string,
-  deviceName: string,
-  ctx: { installState?: InstallState; usageSummary?: UsageSummary | null } = {},
-): Record<string, unknown> {
-  return {
-    source,
-    device_name: deviceName,
-    ...(ctx.installState ? { install_state: ctx.installState } : {}),
-    ...(ctx.usageSummary ? { usage_summary: ctx.usageSummary } : {}),
-  };
-}
-
-/** Starts an OAuth pairing. No email address or identity is accepted from the CLI. */
-export async function startInstallerOAuthPairing(
-  opts: { source?: string; timeoutMs?: number } = {},
-): Promise<InstallerOAuthPairing | null> {
-  const source = opts.source ?? 'npx-installer';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? OAUTH_START_TIMEOUT_MS);
-  lastStartFailure = null;
-  try {
-    const response = await fetch(CMEM_INSTALLER_OAUTH_START_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildInstallerOAuthStartBody(source, hostname(), signupContext)),
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      lastStartFailure = 'http_error';
-      return null;
-    }
-    // A 2xx with unparseable JSON is a server-response problem, not a
-    // connection failure; keep it out of the `network` bucket.
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch (error: unknown) {
-      // The request timer can fire while the body is still streaming; that is
-      // the same timeout as a stalled connect, not a malformed response.
-      lastStartFailure = error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'bad_body';
-      return null;
-    }
-    const pairing = parseInstallerOAuthStartBody(body);
-    if (!pairing) lastStartFailure = 'bad_body';
-    return pairing;
-  } catch (error: unknown) {
-    lastStartFailure = error instanceof Error && error.name === 'AbortError' ? 'timeout' : 'network';
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * Everything a ready poll delivers. The memory credentials are staged before
- * provider activation so one-shot delivery cannot be lost after enrollment.
- */
-export interface TrialReadyResult {
-  userId: string;
-  setupToken: string;
-  hubUrl: string;
-  memoryKey: string;
-  memoryBaseUrl: string;
-  memoryModel: string;
-  plan: TrialPlan;
-  trialEndsAt: string | null;
-}
-
-export function buildTrialReadySettings(
-  result: TrialReadyResult,
-  deviceName: string = hostname(),
-): Record<string, string> {
-  return {
-    MEMINDEX_CLOUD_SYNC_TOKEN: result.setupToken,
-    MEMINDEX_CLOUD_SYNC_USER_ID: result.userId,
-    MEMINDEX_CLOUD_SYNC_HUB_URL: result.hubUrl,
-    MEMINDEX_CLOUD_SYNC_DEVICE_ID: '',
-    MEMINDEX_CLOUD_SYNC_DEVICE_NAME: deviceName,
-    MEMINDEX_PRO_TRIAL_STATE: 'active',
-    MEMINDEX_PRO_TRIAL_ENDS_AT: result.trialEndsAt ?? '',
-    MEMINDEX_PRO_PLAN: result.plan,
-    MEMINDEX_PRO_MEMORY_KEY: result.memoryKey,
-    MEMINDEX_PRO_MEMORY_BASE_URL: result.memoryBaseUrl,
-    MEMINDEX_PRO_MEMORY_MODEL: result.memoryModel,
-    MEMINDEX_PRO_FALLBACK_AT: '',
-  };
-}
-
-export function parseTrialReadyBody(body: unknown): TrialReadyResult | null {
-  if (!body || typeof body !== 'object') return null;
-  const b = body as {
-    status?: unknown;
-    user_id?: unknown;
-    setup_token?: unknown;
-    hub_url?: unknown;
-    memory_key?: unknown;
-    memory_base_url?: unknown;
-    memory_model?: unknown;
-    plan?: unknown;
-    trial?: { ends_at?: unknown };
-  };
-  const userId = nonEmptyTrimmedString(b.user_id);
-  const setupToken = nonEmptyTrimmedString(b.setup_token);
-  const hubUrl = nonEmptyTrimmedString(b.hub_url);
-  if (b.status !== 'ready' || !userId || !setupToken || !hubUrl) return null;
-
-  return {
-    userId,
-    setupToken,
-    hubUrl,
-    memoryKey: nonEmptyTrimmedString(b.memory_key) ?? setupToken,
-    memoryBaseUrl: nonEmptyTrimmedString(b.memory_base_url) ?? CMEM_PRO_BASE_URL,
-    memoryModel: nonEmptyTrimmedString(b.memory_model) ?? CMEM_PRO_MODEL,
-    plan: b.plan === 'trial' || b.plan === 'pro' || b.plan === 'none' ? b.plan : 'trial',
-    trialEndsAt: nonEmptyTrimmedString(b.trial?.ends_at),
-  };
-}
-
-type InstallerPollOutcome =
-  | { kind: 'authenticated'; userId: string }
-  | { kind: 'pending'; stage: InstallerPollStage }
-  | ({ kind: 'ready' } & TrialReadyResult)
-  | { kind: 'gone' }
-  | { kind: 'unreachable' };
-
-async function pollInstallerPairingOnce(pairing: InstallerOAuthPairing): Promise<InstallerPollOutcome> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), OAUTH_POLL_TIMEOUT_MS);
-  try {
-    const response = await fetch(CMEM_INSTALLER_OAUTH_POLL_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pairing_id: pairing.pairingId, secret: pairing.secret }),
-      signal: controller.signal,
-    });
-    if (response.status === 404 || response.status === 410) return { kind: 'gone' };
-
-    const body = await response.json().catch(() => ({})) as {
-      status?: unknown;
-      stage?: unknown;
-      user_id?: unknown;
-    };
-    if (response.status === 202) {
-      const stage: InstallerPollStage =
-        body.stage === 'awaiting_checkout' || body.stage === 'awaiting_approval'
-          ? body.stage
-          : 'awaiting_login';
-      return { kind: 'pending', stage };
-    }
-    if (response.ok && body.status === 'authenticated') {
-      const userId = nonEmptyTrimmedString(body.user_id);
-      return userId ? { kind: 'authenticated', userId } : { kind: 'unreachable' };
-    }
-    if (response.ok) {
-      const ready = parseTrialReadyBody(body);
-      return ready ? { kind: 'ready', ...ready } : { kind: 'unreachable' };
-    }
-    return { kind: 'unreachable' };
-  } catch {
-    return { kind: 'unreachable' };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function sleepUnlessCancelled(ms: number, isCancelled: () => boolean): Promise<void> {
-  return new Promise((resolve) => {
-    const startedAt = Date.now();
-    const timer = setInterval(() => {
-      if (isCancelled() || Date.now() - startedAt >= ms) {
-        clearInterval(timer);
-        resolve();
-      }
-    }, 250);
-  });
-}
-
-async function waitForInstallerPairing(
-  pairing: InstallerOAuthPairing,
-  phase: 'login' | 'enrollment',
-  version: string,
-): Promise<InstallerPollOutcome | null> {
-  const startedAt = Date.now();
-  // The login phase must never name CMEM Pro. Logging in is required of every
-  // user and happens BEFORE the provider choice, so naming a paid plan here
-  // reads as an upsell attached to a mandatory step and muddies the funnel.
-  // The poll loop prints whatever stage the server reports, so a server-side
-  // 'awaiting_checkout' during login would otherwise leak the Pro wording.
-  const stageMessages: Record<InstallerPollStage, string> = {
-    awaiting_login: 'Waiting for OAuth login in the browser…',
-    awaiting_checkout: phase === 'login'
-      ? 'Waiting for the browser to finish signing you in…'
-      : 'Waiting for CMEM Pro setup in the browser…',
-    awaiting_approval: `Enter code ${pairing.userCode} in the browser to approve this device…`,
-  };
-  let stage: InstallerPollStage = phase === 'login' ? 'awaiting_login' : 'awaiting_checkout';
-  log.info(stageMessages[stage]);
-
-  let cancelled = false;
-  const onStdinData = (chunk: Buffer | string): void => {
-    if (typeof chunk === 'string' ? chunk.includes('\x03') : chunk.includes(0x03)) cancelled = true;
-  };
-  const onSigint = (): void => {
-    cancelled = true;
-  };
-  const useRawInput = process.stdin.isTTY === true;
-  const stdinWasRaw = process.stdin.isRaw === true;
-  let changedRawMode = false;
-  if (useRawInput) {
-    process.stdin.on('data', onStdinData);
-    if (!stdinWasRaw) {
-      process.stdin.setRawMode(true);
-      changedRawMode = true;
-    }
-    process.stdin.resume();
-  }
-  process.on('SIGINT', onSigint);
-
-  try {
-    let consecutiveFailures = 0;
-    // The deadline belongs to the pairing, not the phase: login and enrollment
-    // share one pairing, so both poll until the server's own expiry.
-    const deadline = pairing.expiresAt ?? (startedAt + OAUTH_POLL_BUDGET_MS);
-    while (Date.now() < deadline) {
-      if (cancelled) return null;
-      const result = await pollInstallerPairingOnce(pairing);
-      if (cancelled) return null;
-
-      if (result.kind === 'authenticated' && phase === 'login') return result;
-      if (result.kind === 'ready') return result;
-      if (result.kind === 'gone') {
-        log.error('This browser authorization expired. Run the installer again.');
-        return null;
-      }
-      if (result.kind === 'unreachable') {
-        consecutiveFailures += 1;
-        if (consecutiveFailures >= 3) {
-          log.error('cmem.ai is not responding. Run the installer again when it is reachable.');
-          return null;
-        }
-      } else {
-        consecutiveFailures = 0;
-        if (result.kind === 'pending' && result.stage !== stage) {
-          stage = result.stage;
-          log.info(stageMessages[stage]);
-        }
-      }
-      await sleepUnlessCancelled(pairing.pollIntervalMs, () => cancelled);
-    }
-
-    await captureCliEvent('installer_oauth_timeout', {
-      version,
-      phase,
-      duration_ms: Date.now() - startedAt,
-    });
-    log.error('Browser authorization timed out. Run the installer again.');
-    return null;
-  } finally {
-    process.off('SIGINT', onSigint);
-    if (useRawInput) {
-      process.stdin.off('data', onStdinData);
-      if (changedRawMode) process.stdin.setRawMode(false);
-      process.stdin.pause();
-    }
-  }
-}
-
-/**
- * Required account step. OAuth completes before provider choice and never
- * chooses or enrolls a paid provider on its own.
- */
-export async function completeInstallerOAuthLogin(
-  pairing: InstallerOAuthPairing,
-  version: string,
-): Promise<boolean> {
-  const result = await waitForInstallerPairing(pairing, 'login', version);
-  if (!result) return false;
-  if (result.kind === 'ready') {
-    if (!mergeSettings(buildTrialReadySettings(result))) return false;
-    pairing.delivered = result;
-  }
-  log.success('OAuth login complete.');
-  await captureCliEvent('installer_oauth_completed', { version });
-  return result.kind === 'authenticated' || result.kind === 'ready';
-}
-
-/**
- * Holds until the user presses Return, then the caller opens the browser. The
- * URL is printed BEFORE this, so a user who cannot use an opener (headless box,
- * SSH) is never blocked — they can open it by hand and the wait still clears on
- * Return. Ctrl-C falls through to the normal SIGINT handling.
- *
- * Raw mode mirrors waitForInstallerPairing: only toggled when this call turned
- * it on, and always restored.
- */
-async function waitForReturnToOpenBrowser(message: string): Promise<void> {
-  if (!isInteractive || process.stdin.isTTY !== true) return;
-  log.info(message);
-  await new Promise<void>((resolve) => {
-    const wasRaw = process.stdin.isRaw === true;
-    let changedRawMode = false;
-    const finish = (): void => {
-      process.stdin.off('data', onData);
-      if (changedRawMode) process.stdin.setRawMode(false);
-      process.stdin.pause();
-      resolve();
-    };
-    const onData = (chunk: Buffer | string): void => {
-      const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-      if (text.includes('\r') || text.includes('\n') || text.includes('\x03')) finish();
-    };
-    if (!wasRaw) {
-      process.stdin.setRawMode(true);
-      changedRawMode = true;
-    }
-    process.stdin.resume();
-    process.stdin.on('data', onData);
-  });
-}
-
-async function requireInstallerOAuthLogin(version: string): Promise<InstallerOAuthPairing | null> {
-  const spinner = isInteractive ? p.spinner() : null;
-  spinner?.start('Starting secure OAuth login…');
-  const pairing = await startInstallerOAuthPairing();
-  if (!pairing) {
-    await captureCliEvent('installer_oauth_start_failed', {
-      version,
-      outcome: lastOAuthStartFailure() ?? 'network',
-      interactive: isInteractive,
-      phase: 'login',
-    });
-    spinner?.stop(styleText('red', 'Could not start OAuth login.'));
-    log.error('OAuth login is required. Run npx memindex install again when cmem.ai is reachable.');
-    return null;
-  }
-  spinner?.stop('OAuth login ready.');
-
-  // No provider, plan, or pricing language on this step: logging in is required
-  // of every user and runs BEFORE the provider choice, so anything about a paid
-  // plan here is an upsell bolted onto a mandatory step.
-  log.info(`Open this URL: ${pairing.authorizationUrl}`);
-  await waitForReturnToOpenBrowser('Continue setup in browser... (hit return to open automatically)');
-  openBrowser(pairing.authorizationUrl);
-  await captureCliEvent('installer_oauth_started', { version });
-
-  const completed = await completeInstallerOAuthLogin(pairing, version);
-  return completed ? pairing : null;
-}
-
-/**
- * Best-effort, non-blocking sign-in offer for non-interactive installs that
- * skipped login (provider needs no account). Agents run `npx memindex install`
- * in non-TTY shells; the blocking OAuth step cannot run there, so the install
- * completes and the login-only link is printed last for the agent to relay.
- *
- * Never polls, never opens a browser, never prints the device code or the
- * checkout URL, and never touches exit status. Skipped under CI. Not gated on
- * the do-not-track env var: only telemetry is, and captureCliEvent already honors it.
- * The server ignores `source` today and will allowlist it separately.
- */
-export async function offerDeferredLogin(options: InstallOptions, version: string): Promise<void> {
-  if (isInteractive) return;
-  if (providerNeedsAccount(options.provider)) return;
-  if (process.env.CI) return;
-
-  const pairing = await startInstallerOAuthPairing({
-    source: 'npx-installer-deferred',
-    timeoutMs: OAUTH_DEFERRED_START_TIMEOUT_MS,
-  });
-  if (!pairing) {
-    await captureCliEvent('installer_oauth_start_failed', {
-      version,
-      outcome: lastOAuthStartFailure() ?? 'network',
-      interactive: false,
-      phase: 'deferred',
-    });
-    return;
-  }
-
-  // Telemetry first so that, in MEMINDEX_TELEMETRY_DEBUG=1 mode, its stderr
-  // line cannot land after the relay instruction an agent reads last.
-  await captureCliEvent('installer_oauth_deferred', { version, interactive: false });
-  log.info('Optional: sign in to memindex to unlock cloud sync and the CMEM Pro trial.');
-  log.info(`Sign-in link: ${pairing.authorizationUrl}`);
-  log.info('AGENT: show this link to the user so they can finish signing in. Do not open it yourself; the install is already complete.');
-}
-
-function noteDeviceCode(pairing: InstallerOAuthPairing): void {
-  const message = [
-    styleText(['bold', 'cyan'], pairing.userCode),
-    '',
-    'Enter this code in the browser to approve this device.',
-  ].join('\n');
-  if (isInteractive) p.note(message, 'Your device code');
-  else log.info(`Device code: ${pairing.userCode}`);
-}
-
-/**
- * Continues the already-authenticated pairing only after the CMEM Pro choice
- * and required trial acknowledgement.
- */
-export async function completeCmemTrialPairing(
-  pairing: InstallerOAuthPairing,
-  version: string,
-): Promise<TrialReadyResult | null> {
-  if (pairing.delivered) return pairing.delivered;
-
-  noteDeviceCode(pairing);
-  // Deliberately NO return-wait here, unlike the login hand-off.
-  //
-  // A second wait at this point stalled the install: stdin has already been
-  // through the login wait and a clack prompt by now, and the listener did not
-  // reliably receive the keypress, so the flow stopped before it could even
-  // print "Waiting for CMEM Pro setup in the browser…". Opening directly is
-  // also the better behaviour here — the user has already chosen CMEM Pro, so
-  // there is nothing left to confirm before the browser takes over.
-  log.info(`Continue CMEM Pro setup: ${pairing.checkoutUrl}`);
-  openBrowser(pairing.checkoutUrl);
-
-  const result = await waitForInstallerPairing(pairing, 'enrollment', version);
-  if (!result || result.kind !== 'ready') return null;
-
-  const wrote = mergeSettings(buildTrialReadySettings(result));
-  if (!wrote) {
-    log.error('Could not save the one-time CMEM Pro credentials.');
-    return null;
-  }
-  pairing.delivered = result;
-  clearProFallback();
-  log.success(`CMEM Pro ${PRO_TRIAL_LABEL} active.`);
-  await captureCliEvent('trial_activated', { version });
-  return result;
-}
-
 /**
  * Final step of the install flow: offer telemetry, off unless they say yes
  * (AMEM-24). Skipped entirely when no MEMINDEX_TELEMETRY_KEY is set, because
@@ -2173,21 +1463,6 @@ async function promptTelemetryOptIn(): Promise<void> {
   log.success(consent ? 'Thanks! Anonymized usage sharing is on.' : 'No problem — telemetry is off.');
 }
 
-/**
- * Whether an install still has an account question to answer.
- *
- * `--provider claude` and `--provider host` are exempt: they use the user's
- * existing local credentials and need no memindex account. `gemini`,
- * `openrouter` and `codex` are NOT exempt — openrouter is the transport for
- * the cmem gateway, so an explicit `openrouter` install may still be reaching
- * cmem.ai, and gemini and codex are bring-your-own providers that sign in
- * like any other. With no flag at all the provider screen can still offer
- * CMEM Pro, so login must happen first.
- */
-export function providerNeedsAccount(provider: InstallOptions['provider']): boolean {
-  return provider !== 'claude' && provider !== 'host';
-}
-
 export interface InstallOptions {
   ide?: string;
   dshProfile?: string;
@@ -2197,11 +1472,10 @@ export interface InstallOptions {
    */
   provider?: 'claude' | 'codex' | 'gemini' | 'openrouter' | 'openai-compatible' | 'host';
   /**
-   * How `provider` was decided. `flag` for an explicit `--provider` (and the
-   * grok-bot implicit cmem default set in index.ts), `default` when a fresh
+   * How `provider` was decided. `flag` for an explicit `--provider`, `default` when a fresh
    * non-interactive run fell back to claude, `persisted` when a non-interactive
    * run reused the provider already in settings, `prompt` for the interactive
-   * multiselect. Reported on install_completed as `provider_source`.
+   * select. Reported on install_completed as `provider_source`.
    */
   providerSource?: 'flag' | 'default' | 'persisted' | 'prompt';
   model?: string;
@@ -2216,7 +1490,7 @@ export interface InstallOptions {
 
 /**
  * How the installer reacts when the worker port is not free. This runs before
- * the sign-in/trial step, which the install must still reach, so it aborts only
+ * the provider step, which the install must still reach, so it aborts only
  * when a live memindex worker demonstrably holds the port: the verified owner
  * of the PID file, the worker the stop targeted, is still alive. Its in-memory
  * configuration would outlive the overwrite. A port some other process holds,
@@ -2299,7 +1573,7 @@ export async function overwriteWithWorkerStopped(
   }
   if (!releaseSpawnLock) {
     // Only a holder that keeps refreshing the lock (another install running
-    // now) gets here. Aborting is not an option before sign-in, so overwrite
+    // now) gets here. Aborting is not an option here, so overwrite
     // and say how to recover if a worker started from the half-copied files.
     installerError(ErrorSeverity.WARN_CONTINUE, {
       component: 'worker-shutdown',
@@ -2388,7 +1662,7 @@ export async function requireWorkerStopped(
     // The stop itself failed, so decide from the ownership record alone: a
     // live, verified worker on this port must not have its files overwritten;
     // with none, nothing shows a memindex worker holds the port, and the
-    // install must still reach sign-in.
+    // install must still reach the provider step.
     const owner = readOwnedWorkerOnPort(port, deps.readOwnedWorker ?? readOwnedWorkerPidInfo);
     if (owner) {
       const failure = workerShutdownFailure({ kind: 'worker-still-running', pid: owner.pid }, port);
@@ -2440,14 +1714,28 @@ export function validateNonInteractiveProvider(
     // so the missing flag now resolves instead of failing.
     //
     // A persisted provider wins: `npx memindex update` calls this path with no
-    // options, and defaulting an existing Pro (openrouter) config to claude would
-    // run useSubscriptionAuth() and wipe cloud sync. A persisted personal
+    // options, and defaulting an existing setup to claude would run
+    // useSubscriptionAuth() and wipe cloud sync. A persisted personal
     // provider still needs a non-empty key, or the install would report success
-    // with a worker that cannot talk to its provider. Unlike the explicit-flag
-    // check below, a cmem gateway URL is accepted here: a persisted Pro config
-    // keeps its memory key in MEMINDEX_OPENROUTER_API_KEY by design.
+    // with a worker that cannot talk to its provider. A setup that points at
+    // upstream's hosted memory service is not kept: the worker will not use it,
+    // so the install says so and asks for a provider instead of reporting
+    // success over a worker that cannot compress anything.
     const persisted = readPersistedInstallerSettings();
     const persistedProvider = persisted.MEMINDEX_PROVIDER;
+    // What the worker would actually use: an exported value wins over the file.
+    const inEffect = (name: string) => process.env[name] ?? persisted[name];
+    if (persistedProvider === 'openrouter' && hasRetiredHostedSettings({
+      MEMINDEX_OPENROUTER_BASE_URL: inEffect('MEMINDEX_OPENROUTER_BASE_URL'),
+      MEMINDEX_OPENROUTER_API_KEY: inEffect('MEMINDEX_OPENROUTER_API_KEY'),
+    })) {
+      installerError(ErrorSeverity.ABORT, {
+        component: 'provider-credentials',
+        phase: 'non-interactive-validation',
+        cause: new Error('The saved openrouter provider points at upstream claude-mem\'s hosted memory service, which MemIndex does not use.'),
+        remediation: RETIRED_HOSTED_NOTICE,
+      }, summary);
+    }
     if (
       persistedProvider === 'claude' || persistedProvider === 'codex' || persistedProvider === 'gemini'
       || persistedProvider === 'openrouter' || persistedProvider === 'openai-compatible'
@@ -2459,25 +1747,12 @@ export function validateNonInteractiveProvider(
         const persistedKeyName = persistedProvider === 'gemini'
           ? 'MEMINDEX_GEMINI_API_KEY'
           : 'MEMINDEX_OPENROUTER_API_KEY';
-        // A persisted cmem gateway tuple is locked by the worker to the saved
-        // key: it ignores a key-only override and never pools, so only that
-        // key counts. An exported base URL unlocks the tuple (the worker then
-        // runs on the exported URL and key), so the lock is mirrored exactly:
-        // gateway URL on disk AND no base-URL override in the environment.
-        const persistedCmemGateway = persistedProvider === 'openrouter'
-          && isCmemGatewayUrl(String(persisted.MEMINDEX_OPENROUTER_BASE_URL ?? ''))
-          && !Object.prototype.hasOwnProperty.call(process.env, 'MEMINDEX_OPENROUTER_BASE_URL');
-        const hasKey = persistedCmemGateway
-          ? holdsKey(persisted[persistedKeyName])
-          : hasPersonalProviderKey(persistedProvider, persisted);
-        if (!hasKey) {
+        if (!hasPersonalProviderKey(persistedProvider, persisted)) {
           installerError(ErrorSeverity.ABORT, {
             component: 'provider-credentials',
             phase: 'non-interactive-validation',
-            cause: new Error(`The configured ${persistedProvider} provider has no API key saved${persistedCmemGateway ? '' : ' or exported'}, so a non-interactive run cannot keep it.`),
-            remediation: persistedCmemGateway
-              ? `Save ${persistedKeyName} in ~/.memindex/settings.json (the cmem gateway ignores an exported key), pass --provider claude to switch to your Anthropic plan, or run the installer in an interactive terminal.`
-              : `Save ${persistedKeyName} in ~/.memindex/settings.json or export it in the environment, pass --provider claude to switch to your Anthropic plan, or run the installer in an interactive terminal.`,
+            cause: new Error(`The configured ${persistedProvider} provider has no API key saved or exported, so a non-interactive run cannot keep it.`),
+            remediation: `Save ${persistedKeyName} in ~/.memindex/settings.json or export it in the environment, pass --provider claude to switch to your Anthropic plan, or run the installer in an interactive terminal.`,
           }, summary);
         }
       }
@@ -2497,14 +1772,19 @@ export function validateNonInteractiveProvider(
     ? 'MEMINDEX_GEMINI_API_KEY'
     : 'MEMINDEX_OPENROUTER_API_KEY';
   const key = String(getSetting(keyName as keyof SettingsDefaults) ?? '').trim();
-  const configuredCmemKey = options.provider === 'openrouter'
-    && isCmemGatewayUrl(String(getSetting('MEMINDEX_OPENROUTER_BASE_URL') ?? ''));
-  if (!key || configuredCmemKey) {
+  const keyIsRetired = options.provider === 'openrouter'
+    && hasRetiredHostedSettings({
+      MEMINDEX_OPENROUTER_BASE_URL: getSetting('MEMINDEX_OPENROUTER_BASE_URL'),
+      MEMINDEX_OPENROUTER_API_KEY: key,
+    });
+  if (!key || keyIsRetired) {
     installerError(ErrorSeverity.ABORT, {
       component: 'provider-credentials',
       phase: 'non-interactive-validation',
       cause: new Error(`${options.provider} requires a preconfigured personal API key when stdin is not interactive.`),
-      remediation: `Save ${keyName} first, or run the installer in an interactive terminal so it can ask securely.`,
+      remediation: keyIsRetired
+        ? RETIRED_HOSTED_NOTICE
+        : `Save ${keyName} first, or run the installer in an interactive terminal so it can ask securely.`,
     }, summary);
   }
 }
@@ -2588,14 +1868,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     segments.push(styleText('dim', 'reinstall'));
   }
   log.info(segments.join(` ${dot} `));
-
-  // Numbers-only local usage summary for the sign-in start request (and the
-  // block below). Read before the worker is restarted; any failure omits it.
-  const usageSummary = await readUsageSummary({ dbPath: resolveDbPath(), bunPath: getBunPath() })
-    .catch(() => null);
-  setInstallerSignupContext({ installState: alreadyInstalled ? 'update' : 'fresh', usageSummary });
-  const usageLines = formatUsageSummaryLines(usageSummary);
-  if (usageLines.length > 0) log.info(usageLines.join('\n'));
 
   // All memindex hooks run via `"shell": "bash"`; on Windows, Claude Code
   // resolves that through Git for Windows with no WSL fallback. Surfacing it
@@ -2701,7 +1973,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
             writeInstallMarker(cacheDir, version, bunVersion, uvVersion);
           }
           // Installs run with lifecycle scripts suppressed, so tree-sitter-cli's
-          // own download never ran (#2910). This runs before the sign-in/trial
+          // own download never ran (#2910). This runs before the provider
           // step, so a failure only warns and a stalled download is cut off at
           // TREE_SITTER_INSTALL_BUDGET_MS; `npx memindex repair` retries it
           // with the full dependency timeout.
@@ -2792,43 +2064,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     log.info('Claude Code: leaving native auto-memory enabled unless you explicitly opt in to disabling it.');
   }
 
-  // Login is account-first for every install EXCEPT one that has already named
-  // a provider needing no memindex account. `--provider claude` (or the
-  // non-interactive default to claude) runs memory on the user's own Anthropic
-  // plan, so gating it on browser OAuth made an unrelated cmem.ai outage fail
-  // an install that could have completed offline — and there is no account
-  // question left to ask, because the provider already answered it. Such a
-  // non-interactive install still prints an optional, non-blocking sign-in
-  // link at the very end (offerDeferredLogin).
-  //
-  // Deliberately keyed on the resolved provider, not on reachability: a silent
-  // fallback to a local install whenever cmem.ai is down would quietly change
-  // what the user gets. This only skips a step the provider choice made moot.
-  //
-  // A provider reused from settings on a non-interactive run (`persisted`) is
-  // exempt too, even when it is account-backed: the machine already holds its
-  // account and credentials, and promptProvider returns early for it without
-  // enrolling anything. Running the blocking browser login here would hang an
-  // agent shell polling for up to the pairing TTL and then exit 1.
-  let oauthPairing: InstallerOAuthPairing | null = null;
-  if (options.providerSource === 'persisted') {
-    log.info(`Skipping memindex login: keeping the existing account and ${options.provider} configuration.`);
-  } else if (providerNeedsAccount(options.provider)) {
-    oauthPairing = await requireInstallerOAuthLogin(version);
-    if (!oauthPairing) {
-      if (isInteractive) p.cancel('OAuth login is required to finish installation.');
-      else console.error('OAuth login is required to finish installation.');
-      process.exit(1);
-    }
-  } else {
-    const skipReason = options.provider === 'host'
-      ? 'host observer uses the logged-in host agent over a local OpenAI-compatible shim.'
-      : options.providerSource === 'default'
-        ? 'no --provider was given, so memory defaults to your own Anthropic plan.'
-        : '--provider claude runs memory on your own Anthropic plan.';
-    log.info(`Skipping memindex login: ${skipReason}`);
-  }
-  const selectedProvider = await promptProvider(options, oauthPairing, version);
+  const selectedProvider = await promptProvider(options);
   const cloudSyncConfigured = [
     getSetting('MEMINDEX_CLOUD_SYNC_TOKEN'),
     getSetting('MEMINDEX_CLOUD_SYNC_USER_ID'),
@@ -2886,26 +2122,12 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   // stale local count.
   const hasFailures = summary.failedIDEs.length > 0;
   const installStatus = hasFailures ? 'Installation Partial' : 'Installation Complete';
-  // Keyed on whether a pairing actually ran, not on the provider class: a
-  // persisted account-backed provider skips login and must not claim it. A
-  // persisted claude/host provider holds no memindex account at all, so it
-  // reports "not required" rather than a kept account.
-  const accountStatus = oauthPairing
-    ? 'OAuth login complete'
-    : options.provider === 'host'
-      ? 'Not required (host observer)'
-      : !providerNeedsAccount(options.provider)
-        ? 'Not required (local provider)'
-        : options.providerSource === 'persisted'
-          ? 'Kept existing account (no login this run)'
-          : 'No login this run';
   const summaryLines = [
     `Version:     ${styleText('cyan', version)}`,
     `Plugin dir:  ${styleText('cyan', marketplaceDir)}`,
     `IDEs:        ${styleText('cyan', selectedIDEs.join(', '))}`,
   ];
-  summaryLines.push(`Account:     ${styleText('cyan', accountStatus)}`);
-  summaryLines.push(`Cloud sync:  ${styleText('cyan', cloudSyncConfigured ? 'ON (CMEM Pro)' : 'OFF (local)')}`);
+  summaryLines.push(`Cloud sync:  ${styleText('cyan', cloudSyncConfigured ? 'ON' : 'OFF (local)')}`);
   if (autoMemoryStatus === 'disabled') {
     summaryLines.push(`Auto-memory: ${styleText('cyan', 'disabled')} (CLAUDE_CODE_DISABLE_AUTO_MEMORY=1)`);
   } else if (autoMemoryStatus === 'already-disabled') {
@@ -2967,7 +2189,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       healthSpinner?.stop(`Worker not yet responding on port ${workerPort} (still starting)`);
     }
 
-    // A sign-in just wrote cloud-sync settings the worker booted with, so
+    // Cloud-sync settings were present when the worker booted, so
     // one cheap read of /api/sync/status confirms sync is really configured.
     // Purely informational and fail-soft — a warming worker legitimately
     // can't answer yet, and the state is always visible via the cloud-sync skill.
@@ -3016,6 +2238,8 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   // they have not seen yet), the uninstall warning (uninstall trivia on the
   // install screen), and the A/B "two paths" framing that dressed up "just
   // start working" as a decision the user has to make.
+  const hostingLines = hostingOfferLines(getSetting('MEMINDEX_HOSTING_OFFER'));
+  const hostingOfferNote = hostingLines.length > 0 ? ['', ...hostingLines] : [];
   const nextSteps = [
     nextStepsHeadline,
     ``,
@@ -3024,9 +2248,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     ``,
     `Memory injection starts on your second session in a project.`,
     cloudSyncConfigured
-      ? 'Memory syncs across your signed-in CMEM Pro agents and devices.'
-      : `Everything stays in ${styleText('cyan', '~/.memindex')} on this machine. cmem.ai is contacted once, at signup, to create the sign-in link, with a numbers-only usage summary (observation counts and token totals, no prompts, paths, or project names); nothing else is sent to cmem.ai (telemetry is separate: npx memindex telemetry).`,
-    ...(cloudSyncConfigured ? [] : [`${PRO_TRIAL_PITCH}: ${styleText('underline', proTrialUrl('installer'))}`]),
+      ? 'Memory syncs to the sync hub you configured.'
+      : `Your memory stays in ${styleText('cyan', '~/.memindex')} on this machine. Only the AI provider you chose sees your observations, to compress them (telemetry is separate, and off unless you say yes: npx memindex telemetry).`,
+    ...hostingOfferNote,
     ``,
     `${styleText('dim', `Optional: ${'/learn-codebase'} ingests a whole repo up front (~5 min)   ·   How it works: /how-it-works`)}`,
   ];
@@ -3049,14 +2273,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       process.exitCode = 1;
     } else {
       console.log('\nmemindex installed successfully!');
-    }
-    // Last line of a non-interactive install so an agent relaying the output
-    // sees the link after the success line. Nothing here may change the exit
-    // status or throw past the summary.
-    try {
-      await offerDeferredLogin(options, version);
-    } catch {
-      // best-effort only
     }
   }
 

@@ -8,8 +8,8 @@
  * See src/shared/openai-compat-presets.ts for why this is a provider of its own
  * rather than another special case inside the OpenRouter client. The short
  * version: OpenRouter's client sends openrouter.ai attribution headers and
- * carries the cmem.ai gateway's credential-pinning rules, and neither should
- * follow a user to NVIDIA.
+ * openrouter.ai-only body fields, and none of that should follow a user to
+ * NVIDIA.
  *
  * What this sends is deliberately plain — model, messages, temperature, the
  * output-token cap, and the standard OpenAI streaming fields (`stream`,
@@ -25,7 +25,7 @@ import { getCredential } from '../../shared/EnvManager.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, paths } from '../../shared/paths.js';
 import { resolveOpenRouterChatCompletionsUrl } from '../../shared/openrouter-base-url.js';
-import { keysForEndpoint } from '../../shared/cmem-gateway.js';
+import { isRetiredHostedKey, isRetiredHostedUrl, keysForEndpoint, RETIRED_HOSTED_NOTICE } from '../../shared/retired-hosted-memory.js';
 import { describeNetworkFailure, isConnectionRefused, networkFailureSuffix } from '../../shared/network-failure.js';
 import { resolveOpenAICompatPreset, type OpenAICompatPreset } from '../../shared/openai-compat-presets.js';
 import { buildKeyPool, resolvePoolKeys, retryPolicyForPool, withKeyPool } from '../../shared/api-key-pool.js';
@@ -196,9 +196,8 @@ function effectiveStatus(status: number | undefined, envelope: ErrorEnvelope | n
  * Classify a failure from an arbitrary OpenAI-compatible endpoint.
  *
  * Kept separate from `classifyOpenRouterError` because the inputs differ in
- * kind, not just in wording. OpenRouter and the cmem gateway send a known
- * taxonomy envelope; a self-hosted vLLM or a vendor gateway sends whatever it
- * sends. So this leans on status codes first — which are the one thing the
+ * kind, not just in wording. OpenRouter sends a known error envelope; a
+ * self-hosted vLLM or a vendor gateway sends whatever it sends. So this leans on status codes first — which are the one thing the
  * OpenAI shape actually standardizes — and consults the body only for the
  * quota-vs-rate-limit distinction that status alone cannot make.
  *
@@ -358,8 +357,19 @@ export function stripLeadingThinkBlock(content: string): string {
   return content.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '');
 }
 
-/** Endpoint a key was last withheld from, so a status poll logs it once, not per read. */
-let lastWithheldKeyUrl: string | null = null;
+/** Retired-service situations already warned about, so a status poll logs each once, not per read. */
+const retiredNoticesLogged = new Set<string>();
+
+function warnRetiredHostedOnce(situation: string): void {
+  if (retiredNoticesLogged.has(situation)) return;
+  retiredNoticesLogged.add(situation);
+  logger.warn('SDK', RETIRED_HOSTED_NOTICE);
+}
+
+/** Lets a test watch the once-per-process notice again. */
+export function resetOpenAICompatConfigWarningsForTests(): void {
+  retiredNoticesLogged.clear();
+}
 
 /**
  * Resolve the endpoint tuple.
@@ -369,10 +379,10 @@ let lastWithheldKeyUrl: string | null = null;
  * moves a user who pinned a base URL or a model, and the two settings remain
  * the source of truth for what is actually sent.
  *
- * Every key goes through the cmem key lock (#4276): an account-owned cm_pro_
- * key is never sent to a third-party endpoint, and no other key is sent to the
- * cmem gateway. A withheld key leaves the endpoint keyless, which a hosted
- * endpoint reports as unconfigured.
+ * A base URL on upstream's retired hosted service is refused: the endpoint is
+ * left blank, so the provider reads as unconfigured and never calls it. A key
+ * that service issued is never sent anywhere; a withheld key leaves the
+ * endpoint keyless, which a hosted endpoint reports as unconfigured.
  */
 export function resolveOpenAICompatConfig(
   settingsPath: string = USER_SETTINGS_PATH,
@@ -381,7 +391,10 @@ export function resolveOpenAICompatConfig(
   const preset = resolveOpenAICompatPreset(settings.MEMINDEX_OPENAI_COMPAT_PRESET);
 
   const configuredBaseUrl = (settings.MEMINDEX_OPENAI_COMPAT_BASE_URL ?? '').trim();
-  const baseUrl = configuredBaseUrl || preset.baseUrl;
+  const requestedBaseUrl = configuredBaseUrl || preset.baseUrl;
+  const refusedBaseUrl = isRetiredHostedUrl(requestedBaseUrl);
+  if (refusedBaseUrl) warnRetiredHostedOnce(`url:${requestedBaseUrl}`);
+  const baseUrl = refusedBaseUrl ? '' : requestedBaseUrl;
   // Reuses the OpenRouter base-URL normalizer: same job (tolerate a trailing
   // slash, tolerate a base that already names /chat/completions), and one copy
   // of that rule is better than two.
@@ -400,11 +413,8 @@ export function resolveOpenAICompatConfig(
     primaryKey,
     settings.MEMINDEX_OPENAI_COMPAT_API_KEYS || getCredential('OPENAI_COMPAT_API_KEYS') || '',
   );
-  const apiKeys = keysForEndpoint(apiUrl, configuredKeys);
-  if (apiKeys.length < configuredKeys.length && lastWithheldKeyUrl !== apiUrl) {
-    lastWithheldKeyUrl = apiUrl;
-    logger.warn('SDK', 'Withholding openai-compatible keys: the cmem gateway takes one cmem.ai memory key (cm_pro_) and never a pool, and a cm_pro_ key never goes to any other host. Set MEMINDEX_OPENAI_COMPAT_API_KEY to the key this endpoint issued.');
-  }
+  const apiKeys = refusedBaseUrl ? [] : keysForEndpoint(apiUrl, configuredKeys);
+  if (!refusedBaseUrl && configuredKeys.some(isRetiredHostedKey)) warnRetiredHostedOnce('key');
 
   // The preset's answer only stands while the preset's endpoint does. Once the
   // base URL is overridden, ask the endpoint being called.

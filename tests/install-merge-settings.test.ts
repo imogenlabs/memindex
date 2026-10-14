@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { buildTrialReadySettings, mergeSettings } from '../src/npx-cli/commands/install.js';
+import { mergeSettings } from '../src/npx-cli/commands/install.js';
 
 let tempDir: string;
 let settingsPath: string;
@@ -20,7 +20,7 @@ afterEach(() => {
  * #3080: the installer used to reset an unreadable settings.json to `{}` and
  * write it back, destroying the user's settings. It now moves the unreadable
  * file aside (bytes kept exactly) and writes a fresh document, so a corrupt
- * file never stops setup or drops the sign-in's memory key.
+ * file never stops setup or drops a saved key.
  */
 function quarantinedFiles(): string[] {
   return readdirSync(tempDir).filter(name => name.startsWith('settings.json.corrupt-'));
@@ -63,24 +63,16 @@ describe('mergeSettings: unreadable settings.json is quarantined, never reset', 
     }
   });
 
-  it('never stops the sign-in memory key from saving over a corrupt file', () => {
+  it('never stops a provider key from saving over a corrupt file', () => {
     writeFileSync(settingsPath, '{"MEMINDEX_PROVIDER":', 'utf-8');
-    const trialSettings = buildTrialReadySettings({
-      setupToken: 'setup-token',
-      userId: 'user-1',
-      hubUrl: 'https://hub.example.test',
-      memoryKey: 'cm_pro_trial_memory_key',
-      memoryBaseUrl: 'https://gateway.example.test/v1',
-      memoryModel: 'gateway-model',
-      plan: 'pro',
-      trialEndsAt: null,
-    } as Parameters<typeof buildTrialReadySettings>[0], 'test-device');
 
-    expect(mergeSettings(trialSettings, settingsPath)).toBe(true);
+    expect(mergeSettings({
+      MEMINDEX_PROVIDER: 'openrouter',
+      MEMINDEX_OPENROUTER_API_KEY: 'sk-or-personal',
+    }, settingsPath)).toBe(true);
 
     const written = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(written.MEMINDEX_PRO_MEMORY_KEY).toBe('cm_pro_trial_memory_key');
-    expect(written.MEMINDEX_PRO_TRIAL_STATE).toBe('active');
+    expect(written.MEMINDEX_OPENROUTER_API_KEY).toBe('sk-or-personal');
     expect(quarantinedFiles()).toHaveLength(1);
   });
 });

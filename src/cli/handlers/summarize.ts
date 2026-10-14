@@ -206,7 +206,7 @@ export const summarizeHandler: EventHandler = {
     const observedBilling = input.platform === 'claude-code' ? detectObservedBilling() : undefined;
 
     const runtime = resolveRuntimeContext();
-    // Phase 1a (cmem-sdk rename): `runtime.runtime` is the canonical `'server'`
+    // Phase 1a (SDK rename): `runtime.runtime` is the canonical `'server'`
     // value. Legacy `'server-beta'` is normalized inside `selectRuntime()`.
     if (runtime.runtime === 'server') {
       try {

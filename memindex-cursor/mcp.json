@@ -9,7 +9,7 @@
       ]
     },
     "memindex-remote": {
-      "url": "https://cmem.ai/api/mcp",
+      "url": "${MEMINDEX_MCP_URL}",
       "headers": {
         "Authorization": "Bearer ${MEMINDEX_MCP_TOKEN}"
       }

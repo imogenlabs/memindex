@@ -2,11 +2,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
-import { createServer, type IncomingMessage } from 'node:http';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
-  OpenRouterProvider,
   buildOpenRouterRequestBody,
   resolveOpenRouterConfig,
 } from '../../src/services/worker/OpenRouterProvider.js';
@@ -21,10 +19,9 @@ import { logger } from '../../src/utils/logger.js';
 // MEMINDEX_OPENROUTER_EXTRA_BODY (#3040, #2995): provider-specific request
 // fields for a reasoning model that otherwise spends the output budget
 // thinking. It never replaces the fields that carry the conversation, routing,
-// streaming or the output cap, and it never reaches the cmem gateway.
+// streaming or the output cap.
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-const GATEWAY_URL = 'https://cmem.ai/api/inference/v1/chat/completions';
 const MESSAGES = [{ role: 'user' as const, content: 'observe' }];
 
 describe('parseOpenRouterExtraBody', () => {
@@ -102,16 +99,6 @@ describe('buildOpenRouterRequestBody with an extra body', () => {
     expect(body.top_p).toBe(0.5);
   });
 
-  it('sends nothing extra to the cmem gateway: the body is byte-identical', () => {
-    const plain = buildOpenRouterRequestBody({ ...base, apiUrl: GATEWAY_URL });
-    const withExtra = buildOpenRouterRequestBody({
-      ...base,
-      apiUrl: GATEWAY_URL,
-      extraBody: { reasoning: { enabled: false }, provider: { order: ['x'] }, temperature: 1 },
-    });
-    expect(JSON.stringify(withExtra)).toBe(JSON.stringify(plain));
-  });
-
   it('reaches a custom OpenAI-compatible endpoint (thinking control for a vendor gateway)', () => {
     const body = buildOpenRouterRequestBody({
       ...base,
@@ -131,7 +118,6 @@ describe('resolveOpenRouterConfig reads MEMINDEX_OPENROUTER_EXTRA_BODY from sett
     'MEMINDEX_OPENROUTER_TEMPERATURE',
     'OPENROUTER_BASE_URL',
     'MEMINDEX_ENV_FILE',
-    'CMEM_PRO_ORIGIN',
   ];
   let tempDir: string;
   let settingsPath: string;
@@ -210,19 +196,6 @@ describe('resolveOpenRouterConfig reads MEMINDEX_OPENROUTER_EXTRA_BODY from sett
     expect(resolveOpenRouterConfig(settingsPath).extraBody).toEqual({ thinking: { type: 'disabled' } });
   });
 
-  it('attaches nothing for the cmem gateway tuple', () => {
-    writeSettings({
-      MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
-      MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
-      MEMINDEX_OPENROUTER_MODEL: 'cmem-observer',
-      MEMINDEX_OPENROUTER_TEMPERATURE: '0.7',
-      MEMINDEX_OPENROUTER_EXTRA_BODY: '{"reasoning":{"enabled":false}}',
-    });
-    const config = resolveOpenRouterConfig(settingsPath);
-    expect(config.apiKey).toBe('cm_pro_0123456789abcdef01234567');
-    expect(config.extraBody).toBeUndefined();
-  });
-
   it('ignores an invalid value without throwing (it is read on every status poll)', () => {
     const warn = spyOn(logger, 'warn').mockImplementation(() => {});
     try {
@@ -236,63 +209,6 @@ describe('resolveOpenRouterConfig reads MEMINDEX_OPENROUTER_EXTRA_BODY from sett
       expect(warn.mock.calls.filter(call => String(call[1]).includes('EXTRA_BODY')).length).toBe(1);
     } finally {
       warn.mockRestore();
-    }
-  });
-});
-
-/**
- * Gap 8 of the triage: one request through a stand-in cmem gateway
- * (CMEM_PRO_ORIGIN pointed at a local server) must reach it byte-identical to
- * a request made without the setting.
- */
-describe('a request to a dev cmem gateway', () => {
-  let savedOrigin: string | undefined;
-
-  beforeEach(() => {
-    savedOrigin = process.env.CMEM_PRO_ORIGIN;
-  });
-
-  afterEach(() => {
-    if (savedOrigin === undefined) delete process.env.CMEM_PRO_ORIGIN;
-    else process.env.CMEM_PRO_ORIGIN = savedOrigin;
-  });
-
-  it('is byte-identical with and without an extra body', async () => {
-    const bodies: string[] = [];
-    const server = createServer((req: IncomingMessage, res) => {
-      let raw = '';
-      req.on('data', chunk => { raw += chunk; });
-      req.on('end', () => {
-        bodies.push(raw);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }));
-      });
-    });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
-    const { port } = server.address() as { port: number };
-    process.env.CMEM_PRO_ORIGIN = `http://127.0.0.1:${port}`;
-    try {
-      const provider = new OpenRouterProvider({} as never, {} as never) as unknown as {
-        query(history: unknown[], config: unknown): Promise<{ content: string }>;
-      };
-      const config = {
-        apiKey: 'cm_pro_0123456789abcdef01234567',
-        apiKeys: ['cm_pro_0123456789abcdef01234567'],
-        model: 'cmem-observer',
-        fallbackModels: [],
-        apiUrl: `http://127.0.0.1:${port}/api/inference/v1/chat/completions`,
-      };
-      await provider.query([{ role: 'user', content: 'observe' }], config);
-      await provider.query([{ role: 'user', content: 'observe' }], {
-        ...config,
-        extraBody: { reasoning: { enabled: false }, temperature: 1, provider: { order: ['x'] } },
-      });
-
-      expect(bodies).toHaveLength(2);
-      expect(bodies[1]).toBe(bodies[0]);
-    } finally {
-      server.closeAllConnections();
-      await new Promise<void>(resolve => server.close(() => resolve()));
     }
   });
 });
@@ -332,22 +248,11 @@ describe('server runtime OpenRouter provider', () => {
     expect(bodies[0]?.reasoning).toEqual({ enabled: false });
   });
 
-  it('never sends it to the cmem gateway', async () => {
-    const { bodies, fetchImpl } = capture();
-    const provider = new OpenRouterObservationProvider({
-      apiKey: 'cm_pro_0123456789abcdef01234567',
-      baseUrl: 'https://cmem.ai/api/inference/v1',
-      fetchImpl,
-      extraBody: { reasoning: { enabled: false } },
-    });
-    await provider.generate(context as never).catch(() => {});
-    expect(bodies[0]?.reasoning).toBeUndefined();
-  });
 });
 
 describe('withOpenRouterExtraBody', () => {
   it('returns the body untouched without an extra body', () => {
     const body = { model: 'm' };
-    expect(withOpenRouterExtraBody(body, undefined, OPENROUTER_URL)).toBe(body);
+    expect(withOpenRouterExtraBody(body, undefined)).toBe(body);
   });
 });

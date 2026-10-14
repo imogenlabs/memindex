@@ -98,14 +98,6 @@ export interface ActiveSession {
    */
   consecutiveRateLimitResumes?: number;
   /**
-   * Consecutive unattended resumes — transport backoff, rate-limit
-   * Retry-After, or the move to the Anthropic plan after a cmem fallback —
-   * scheduled while memory is on the cmem gateway. Bounds them at
-   * MAX_UNATTENDED_GATEWAY_RESUMES (plan tokens); reset when a queued-work turn
-   * is answered.
-   */
-  consecutiveUnattendedGatewayResumes?: number;
-  /**
    * The paid-send allowance of the batch most recently sent (paid-send-budget.ts),
    * shared by withRetry, transport resumes, stall resumes and Codex retries.
    * Spent, the batch is parked instead of resent.
@@ -118,7 +110,7 @@ export interface ActiveSession {
   stallResumeTimer?: ReturnType<typeof setTimeout>;
   /**
    * The resume a pause scheduled for itself: after a rate limit's Retry-After,
-   * or at once after a cmem fallback or a recycle. The periodic sweep leaves
+   * or at once after a move to the fallback provider or a recycle. The periodic sweep leaves
    * the session to it while it is pending, and any generator start cancels it.
    */
   scheduledResumeTimer?: ReturnType<typeof setTimeout>;

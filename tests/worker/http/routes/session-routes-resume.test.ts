@@ -72,7 +72,7 @@ describe('paused in-memory session recovery', () => {
       spyOn(logger, level).mockImplementation(() => {});
     }
     spyOn(providerDispatch, 'selectProviderForGenerator')
-      .mockReturnValue({ provider: 'openrouter', gatewayProbeClaimId: null });
+      .mockReturnValue({ provider: 'openrouter' });
     spyOn(providerDispatch, 'getSelectedProvider').mockReturnValue('openrouter');
   });
 

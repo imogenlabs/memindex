@@ -8,8 +8,6 @@ import { getSupervisor } from '../../supervisor/index.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
 import { deliverSessionWrapup, type TelegramWrapupFormatter } from '../integrations/TelegramWrapupNotifier.js';
 import { MAX_LLM_TIMEOUT_MS, resolveLlmTimeoutMs } from './retry.js';
-import { canCmemGatewayServe } from '../../shared/cmem-gateway.js';
-import { planUnattendedGatewayResume, unattendedGatewayResumesSpent } from './session/response-pacer.js';
 
 export const SESSION_END_WRAPUP_GRACE_MS = 5_000;
 
@@ -113,14 +111,6 @@ export class SessionManager {
     const prior = this.transportResumes.get(sessionDbId);
     if (prior?.timer) this.transportResumeClock.clearTimeout(prior.timer);
     const pauses = (prior?.pauses ?? 0) + 1;
-    // Each unattended resume on the cmem gateway spends plan tokens; this one
-    // shares its budget with rate-limit and fallback resumes. Spent, the pause
-    // keeps its backoff position without a timer, and the next hook-driven
-    // start still drains the buffer.
-    if (!planUnattendedGatewayResume(session, 'transport-resume', canCmemGatewayServe()).resume) {
-      this.transportResumes.set(sessionDbId, { pauses });
-      return;
-    }
     const delayMs = transportResumeDelayMs(pauses);
     const state: TransportResumeState = { pauses };
     const timer = this.transportResumeClock.setTimeout(() => {
@@ -780,9 +770,7 @@ export class SessionManager {
    * capped where it is armed. A rate-limit pause is retried like a quota pause:
    * the breaker it armed paces it. The sweep leaves a session to a resume it
    * scheduled for itself, too: a rate limit must not be retried before its
-   * Retry-After. With memory on the cmem gateway, a session whose unattended
-   * resumes are spent is left for its next hook as well: the sweep is one more
-   * unattended retry, and letting it through would make that budget meaningless.
+   * Retry-After.
    *
    * It leaves out pauses that a retry on a timer cannot heal. Each one waits
    * for the next captured event or an operator retry (`POST /api/processing`)
@@ -795,14 +783,12 @@ export class SessionManager {
    */
   getResumableSessionIds(includeOperatorOnly: boolean = false): number[] {
     const automaticallyRetryable = new Set([null, undefined, 'quota', 'rate_limit', 'overflow', 'provider_switch', 'response_stall']);
-    const memoryOnCmemGateway = !includeOperatorOnly && canCmemGatewayServe();
     return Array.from(this.sessions.values())
       .filter(session => !session.generatorPromise
         && this.buffer.getPendingCount(session.sessionDbId) > 0
         && (includeOperatorOnly || !(session.pausedReason === 'response_stall' && session.stallResumeTimer !== undefined))
         && (includeOperatorOnly || session.overflowPausedUntilMs === undefined)
         && (includeOperatorOnly || session.scheduledResumeTimer === undefined)
-        && (includeOperatorOnly || !(memoryOnCmemGateway && unattendedGatewayResumesSpent(session)))
         && (includeOperatorOnly || automaticallyRetryable.has(session.pausedReason)))
       .map(session => session.sessionDbId);
   }

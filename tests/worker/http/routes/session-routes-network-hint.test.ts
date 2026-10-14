@@ -19,7 +19,7 @@ import * as realProviderDispatch from '../../../../src/services/worker/provider-
 const providerDispatchSnapshot = { ...realProviderDispatch };
 mock.module('../../../../src/services/worker/provider-dispatch.js', () => ({
   ...providerDispatchSnapshot,
-  selectProviderForGenerator: () => ({ provider: 'openrouter', gatewayProbeClaimId: null }),
+  selectProviderForGenerator: () => ({ provider: 'openrouter' }),
   getSelectedProvider: () => 'openrouter',
 }));
 

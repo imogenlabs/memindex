@@ -1,8 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import net from 'node:net';
 import type { SettingsDefaults } from '../shared/SettingsDefaultsManager.js';
-import { isCmemGatewayUrl } from '../shared/cmem-gateway.js';
-import { CMEM_PRO_BASE_URL, CMEM_PRO_MODEL } from './cmem-pro-costs.js';
+import { hasRetiredHostedSettings, parkRetiredHostedCredentials } from '../shared/retired-hosted-memory.js';
 
 export const HOST_OBSERVER_DEFAULT_PORT = '38777';
 export const HOST_OBSERVER_DUMMY_API_KEY = 'host-observer-local';
@@ -16,18 +15,6 @@ export class HostObserverUnavailableError extends Error {
     super(message);
     this.name = 'HostObserverUnavailableError';
   }
-}
-
-export interface DeliveredCmemMemoryCredentials {
-  memoryKey: string;
-  memoryBaseUrl: string;
-  memoryModel: string;
-}
-
-export interface ResolvedCmemMemoryCredentials extends DeliveredCmemMemoryCredentials {
-  source: 'fresh' | 'staged' | 'configured';
-  /** Fresh material may safely retry the gateway and reset the notice marker. */
-  clearFallback: boolean;
 }
 
 type SettingsLike = Partial<Record<keyof SettingsDefaults, unknown>>;
@@ -172,58 +159,6 @@ export function hostObserverCandidatePorts(
   return [preferred, fallback].filter((port) => worker == null || port !== worker);
 }
 
-/**
- * Resolve the account-owned cmem gateway key without consulting environment
- * overrides (callers pass the raw settings document). Priority is deliberate:
- * this run's one-shot delivery, then staged delivery, then an already-active
- * cmem OpenRouter configuration from an earlier install.
- */
-export function resolveCmemMemoryCredentials(
-  delivered: DeliveredCmemMemoryCredentials | null,
-  settings: SettingsLike,
-): ResolvedCmemMemoryCredentials | null {
-  if (delivered) {
-    return {
-      memoryKey: delivered.memoryKey,
-      memoryBaseUrl: delivered.memoryBaseUrl,
-      memoryModel: delivered.memoryModel,
-      source: 'fresh',
-      clearFallback: true,
-    };
-  }
-
-  const stagedKey = nonEmptyString(settings.MEMINDEX_PRO_MEMORY_KEY);
-  if (stagedKey) {
-    return {
-      memoryKey: stagedKey,
-      memoryBaseUrl: nonEmptyString(settings.MEMINDEX_PRO_MEMORY_BASE_URL) ?? CMEM_PRO_BASE_URL,
-      memoryModel: nonEmptyString(settings.MEMINDEX_PRO_MEMORY_MODEL) ?? CMEM_PRO_MODEL,
-      source: 'staged',
-      // A staged key moved out of a failed configured slot retains the marker;
-      // a newly delivered key clears it in completeCmemTrialPairing.
-      clearFallback: !nonEmptyString(settings.MEMINDEX_PRO_FALLBACK_AT),
-    };
-  }
-
-  const configuredKey = nonEmptyString(settings.MEMINDEX_OPENROUTER_API_KEY);
-  const configuredBaseUrl = nonEmptyString(settings.MEMINDEX_OPENROUTER_BASE_URL);
-  if (configuredKey && configuredBaseUrl && isCmemGatewayUrl(configuredBaseUrl)) {
-    return {
-      memoryKey: configuredKey,
-      memoryBaseUrl: configuredBaseUrl,
-      memoryModel: nonEmptyString(settings.MEMINDEX_OPENROUTER_MODEL) ?? CMEM_PRO_MODEL,
-      source: 'configured',
-      // Merely rerunning install is not evidence that a rejected key is funded
-      // again. Keep fallback active until fresh material or a gateway probe.
-      clearFallback: false,
-    };
-  }
-
-  return null;
-}
-
-/** Atomically move staged/current credentials into the active provider slot. */
-
 export function resolveHostObserverPort(
   workerPort: string | number | undefined,
   env: NodeJS.ProcessEnv = process.env,
@@ -284,32 +219,17 @@ export function buildHostObserverSettings(
   };
 }
 
-export function buildCmemActivationSettings(
-  credentials: ResolvedCmemMemoryCredentials,
-): Record<string, string> {
-  return {
-    MEMINDEX_PROVIDER: 'openrouter',
-    MEMINDEX_OPENROUTER_BASE_URL: credentials.memoryBaseUrl,
-    MEMINDEX_OPENROUTER_MODEL: credentials.memoryModel,
-    MEMINDEX_OPENROUTER_API_KEY: credentials.memoryKey,
-    MEMINDEX_PRO_MEMORY_KEY: '',
-    MEMINDEX_PRO_MEMORY_BASE_URL: '',
-    MEMINDEX_PRO_MEMORY_MODEL: '',
-    ...(credentials.clearFallback ? { MEMINDEX_PRO_FALLBACK_AT: '' } : {}),
-  };
-}
-
 /**
- * Make the Anthropic Max choice genuinely local, including on a reinstall
- * after CMEM Pro. Cloud credentials and staged CMEM material are removed. An
- * active CMEM gateway key is removed too, while unrelated personal OpenRouter
+ * Make the Anthropic Max choice genuinely local, including on a reinstall of a
+ * setup that used to point at upstream's hosted memory service: cloud-sync
+ * credentials are cleared, and a retired-service key is parked out of the live
+ * OpenRouter slot rather than deleted. Unrelated personal OpenRouter
  * credentials are left untouched for a future explicit provider switch.
  */
 export function buildAnthropicMaxLocalSettings(
   settings: SettingsLike,
 ): Record<string, string> {
-  const activeBaseUrl = nonEmptyString(settings.MEMINDEX_OPENROUTER_BASE_URL);
-  const activeProviderIsCmem = Boolean(activeBaseUrl && isCmemGatewayUrl(activeBaseUrl));
+  const retired = hasRetiredHostedSettings(settings);
 
   return {
     MEMINDEX_PROVIDER: 'claude',
@@ -319,11 +239,9 @@ export function buildAnthropicMaxLocalSettings(
     MEMINDEX_CLOUD_SYNC_HUB_URL: '',
     MEMINDEX_CLOUD_SYNC_DEVICE_ID: '',
     MEMINDEX_CLOUD_SYNC_DEVICE_NAME: '',
-    MEMINDEX_PRO_MEMORY_KEY: '',
-    MEMINDEX_PRO_MEMORY_BASE_URL: '',
-    MEMINDEX_PRO_MEMORY_MODEL: '',
-    ...(activeProviderIsCmem
+    ...(retired
       ? {
+          ...parkRetiredHostedCredentials(settings),
           MEMINDEX_OPENROUTER_API_KEY: '',
           MEMINDEX_OPENROUTER_BASE_URL: '',
           MEMINDEX_OPENROUTER_MODEL: '',
@@ -333,53 +251,42 @@ export function buildAnthropicMaxLocalSettings(
 }
 
 /**
- * Switch from the cmem gateway to a personal OpenRouter key without ever
- * combining that personal key with cmem's endpoint/model. If the active slot
- * contains the only cmem key, move it back to staging before replacing it.
+ * Switch to a personal OpenRouter key without ever combining that key with the
+ * retired service's endpoint or model. A retired-service key sitting in the
+ * live slot is parked first, so replacing it deletes nothing.
  */
 export function buildPersonalOpenRouterSettings(
   apiKey: string,
   settings: SettingsLike,
   defaultOpenRouterModel: string,
 ): Record<string, string> {
-  let stagedKey = nonEmptyString(settings.MEMINDEX_PRO_MEMORY_KEY) ?? '';
-  let stagedBaseUrl = nonEmptyString(settings.MEMINDEX_PRO_MEMORY_BASE_URL) ?? '';
-  let stagedModel = nonEmptyString(settings.MEMINDEX_PRO_MEMORY_MODEL) ?? '';
-
-  const configuredKey = nonEmptyString(settings.MEMINDEX_OPENROUTER_API_KEY);
-  const configuredBaseUrl = nonEmptyString(settings.MEMINDEX_OPENROUTER_BASE_URL);
-  if (!stagedKey && configuredKey && configuredBaseUrl && isCmemGatewayUrl(configuredBaseUrl)) {
-    stagedKey = configuredKey;
-    stagedBaseUrl = configuredBaseUrl;
-    stagedModel = nonEmptyString(settings.MEMINDEX_OPENROUTER_MODEL) ?? CMEM_PRO_MODEL;
-  }
-
   return {
+    ...parkRetiredHostedCredentials(settings),
     MEMINDEX_PROVIDER: 'openrouter',
     MEMINDEX_OPENROUTER_API_KEY: apiKey.trim(),
     MEMINDEX_OPENROUTER_BASE_URL: '',
     MEMINDEX_OPENROUTER_MODEL: defaultOpenRouterModel,
-    MEMINDEX_PRO_MEMORY_KEY: stagedKey,
-    MEMINDEX_PRO_MEMORY_BASE_URL: stagedBaseUrl,
-    MEMINDEX_PRO_MEMORY_MODEL: stagedModel,
   };
 }
 
 /**
- * Make `--provider openrouter` safe when a previous interactive install left
- * a cmem gateway configuration active. The flag cannot prompt for a personal
- * key, so move the cmem key back to staging and clear its endpoint/model from
- * the generic slot. A key supplied later through the environment will then use
- * OpenRouter's normal endpoint instead of being sent to cmem.ai.
+ * Make `--provider openrouter` safe when an earlier install left a setup
+ * pointing at the retired service. The flag cannot prompt for a personal key,
+ * so the retired key is parked and its endpoint and model are cleared from the
+ * live slot. A key supplied later through the environment then goes to
+ * OpenRouter's normal endpoint.
  */
 export function buildNonInteractiveOpenRouterSettings(
   settings: SettingsLike,
   defaultOpenRouterModel: string,
 ): Record<string, string> {
-  const configuredBaseUrl = nonEmptyString(settings.MEMINDEX_OPENROUTER_BASE_URL);
-  if (!configuredBaseUrl || !isCmemGatewayUrl(configuredBaseUrl)) {
-    return { MEMINDEX_PROVIDER: 'openrouter' };
-  }
+  if (!hasRetiredHostedSettings(settings)) return { MEMINDEX_PROVIDER: 'openrouter' };
 
-  return buildPersonalOpenRouterSettings('', settings, defaultOpenRouterModel);
+  return {
+    ...parkRetiredHostedCredentials(settings),
+    MEMINDEX_PROVIDER: 'openrouter',
+    MEMINDEX_OPENROUTER_API_KEY: '',
+    MEMINDEX_OPENROUTER_BASE_URL: '',
+    MEMINDEX_OPENROUTER_MODEL: defaultOpenRouterModel,
+  };
 }

@@ -87,7 +87,7 @@ describe('a summarize that lands during an idle teardown (#3419)', () => {
     const ensureGeneratorRunning = mock(async () => {});
     const finalizeSession = mock(() => Promise.resolve());
 
-    await startGeneratorWithProvider(session, 'claude', 'observation', null, null, {
+    await startGeneratorWithProvider(session, 'claude', 'observation', null, {
       sessionManager: sm,
       sdkAgent: {
         startSession: async (current: ActiveSession) => {

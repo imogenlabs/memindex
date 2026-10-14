@@ -192,7 +192,7 @@ async function verifyWorkerConnection(): Promise<boolean> {
 type ServerToolContext = ServerRuntimeContext;
 
 interface ServerUnavailable {
-  // Phase 1a (cmem-sdk rename): canonical runtime literal is `'server'`.
+  // Phase 1a (SDK rename): canonical runtime literal is `'server'`.
   runtime: 'server';
   available: false;
   reason: string;
@@ -206,7 +206,7 @@ type ServerResolution = ServerAvailable | ServerUnavailable;
 
 function resolveServerToolContext(): ServerResolution | null {
   const runtime: SelectedRuntime = selectRuntime();
-  // Phase 1a (cmem-sdk rename): canonical runtime literal is `'server'`.
+  // Phase 1a (SDK rename): canonical runtime literal is `'server'`.
   // `selectRuntime()` accepts legacy `'server-beta'` settings and returns
   // `'server'` for either.
   if (runtime !== 'server') {

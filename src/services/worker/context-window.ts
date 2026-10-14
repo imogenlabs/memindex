@@ -1,7 +1,6 @@
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { isOpenRouterApiUrl } from '../../shared/openrouter-base-url.js';
-import { isCmemGatewayUrl } from '../../shared/cmem-gateway.js';
 import { OBS_PROMPT_FIELD_MAX_CHARS } from '../../sdk/prompts.js';
 import { logger } from '../../utils/logger.js';
 import type { GeminiModel } from './GeminiProvider.js';
@@ -197,8 +196,8 @@ function parseContextWindowOverride(raw: unknown): number | null {
  * MIN_CONTEXT_WINDOW_TOKENS) → Claude map → Gemini map → OpenRouter catalogue
  * → FALLBACK_CONTEXT_WINDOW_TOKENS.
  *
- * The catalogue is consulted only for openrouter.ai and the cmem.ai gateway,
- * which serves OpenRouter model ids. Any other OpenAI-compatible endpoint
+ * The catalogue is consulted only for openrouter.ai, whose model ids it
+ * lists. Any other OpenAI-compatible endpoint
  * serves models the catalogue knows nothing about, so a lookup there would be
  * a name collision at best; set the override for those.
  */
@@ -219,7 +218,7 @@ export async function resolveContextWindowTokens(
     return GEMINI_CONTEXT_WINDOWS[model as GeminiModel] ?? FALLBACK_CONTEXT_WINDOW_TOKENS;
   }
 
-  if (!apiUrl || !(isOpenRouterApiUrl(apiUrl) || isCmemGatewayUrl(apiUrl))) {
+  if (!apiUrl || !isOpenRouterApiUrl(apiUrl)) {
     return FALLBACK_CONTEXT_WINDOW_TOKENS;
   }
 

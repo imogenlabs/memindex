@@ -94,31 +94,20 @@ describe('Install Non-TTY Support', () => {
       expect(installSource).toContain("selectedIDEs = ['claude-code']");
     });
 
-    it('resolves a missing provider before the OAuth gate instead of aborting', () => {
+    it('resolves a missing provider before the provider step instead of aborting', () => {
       const validationIndex = installSource.indexOf('validateNonInteractiveProvider(options, summary)');
-      const oauthIndex = installSource.indexOf('await requireInstallerOAuthLogin(version)');
+      const providerIndex = installSource.indexOf('await promptProvider(options)');
       expect(validationIndex).toBeGreaterThan(-1);
-      expect(validationIndex).toBeLessThan(oauthIndex);
+      expect(validationIndex).toBeLessThan(providerIndex);
       expect(installSource).not.toContain('A provider must be explicit when stdin is not interactive.');
       expect(installSource).toContain("providerSource = 'default'");
       expect(installSource).toContain("providerSource = 'persisted'");
     });
 
-    it('offers a deferred login-only sign-in link at the end of a non-interactive install', () => {
-      expect(installSource).toContain("'npx-installer-deferred'");
-      expect(installSource).toContain('AGENT: show this link to the user so they can finish signing in.');
-      const helperStart = installSource.indexOf('export async function offerDeferredLogin(');
-      const helperEnd = installSource.indexOf('\n}\n', helperStart);
-      const helper = installSource.slice(helperStart, helperEnd);
-      expect(helper).not.toContain('checkoutUrl');
-      expect(helper).not.toContain('userCode');
-      expect(helper).not.toContain('process.exit');
-      expect(helper).not.toContain('DO_NOT_TRACK');
-      expect(helper).not.toContain('await requireInstallerOAuthLogin(version)');
-      // The offer runs after the success line and before install_completed.
-      const callIndex = installSource.indexOf('await offerDeferredLogin(options, version)');
-      expect(callIndex).toBeGreaterThan(installSource.indexOf("'\\nmemindex installed successfully!'"));
-      expect(callIndex).toBeLessThan(installSource.indexOf("captureCliEvent('install_completed'"));
+    it('ends without an account step or a sign-in link', () => {
+      expect(installSource).not.toContain('offerDeferredLogin');
+      expect(installSource).not.toContain('requireInstallerOAuthLogin');
+      expect(installSource).not.toContain('AGENT: show this link');
     });
 
     it('never opens an API-key prompt on non-interactive stdin', () => {
@@ -233,7 +222,7 @@ describe('Install Non-TTY Support', () => {
       expect(markerWrite).toBeGreaterThan(installCall);
     });
 
-    it('provisions the tree-sitter CLI on install as a warning, never an abort before sign-in (#2910)', () => {
+    it('provisions the tree-sitter CLI on install as a warning, never an abort before the provider step (#2910)', () => {
       const runtimeSetupRegion = installSource.slice(
         installSource.indexOf("title: 'Setting up runtime"),
         installSource.indexOf("return `Runtime ready"),
@@ -425,7 +414,7 @@ describe('Install Non-TTY Support', () => {
     });
 
     it('never aborts setup over an unreadable settings.json: the installer writer quarantines it', () => {
-      // Nothing may stop the installer before the sign-in/trial step; a corrupt
+      // Nothing may stop the installer before the provider step; a corrupt
       // file is moved aside and a fresh one written (#3080), never reset to {}.
       const mergeRegion = installSource.slice(
         installSource.indexOf('export function mergeSettings'),
@@ -449,8 +438,9 @@ describe('Install Non-TTY Support', () => {
     });
 
     it('addresses privacy: everything stays local', () => {
-      expect(installSource).toContain('Everything stays in ');
+      expect(installSource).toContain('Your memory stays in ');
       expect(installSource).toContain("styleText('cyan', '~/.memindex')");
+      expect(installSource).toContain('Only the AI provider you chose sees your observations');
     });
 
     it('keeps /learn-codebase as the optional front-load path', () => {

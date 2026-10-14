@@ -34,7 +34,7 @@ As of this sign-off, the repo (package, plugin, marketplace) is at **13.24.5** (
 
 ## Prerequisites
 
-The memindex worker must be running locally. This seat talks to the **local worker** (per-UID port ~`38700`), never the cloud CMEM MCP — cloud `observation:<base64>` ids are a different API and must not be mixed in.
+The memindex worker must be running locally. This seat talks to the **local worker** (per-UID port ~`38700`), never a hosted memory service — hosted `observation:<base64>` ids belong to a different API and must not be mixed in.
 
 **Resolve the worker port** once and reuse `$WORKER_PORT` in every curl below. This snippet is copied from the `timeline-report` skill and honors `MEMINDEX_WORKER_PORT` → `~/.memindex/settings.json` → the per-UID default `38700 + (uid % 100)`:
 

@@ -179,7 +179,7 @@ describe('Codex provider integration', () => {
     });
   }
 
-  for (const currentProvider of ['claude', 'gemini', 'openrouter', 'cmem-gateway'] as const) {
+  for (const currentProvider of ['claude', 'gemini', 'openrouter'] as const) {
     it(`still clears ${currentProvider} cooldown after valid observation storage`, async () => {
       recordQuotaExhausted(currentProvider, 'fixture');
       const h = storageHarness();

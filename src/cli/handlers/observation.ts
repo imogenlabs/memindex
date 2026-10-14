@@ -79,7 +79,7 @@ export const observationHandler: EventHandler = {
     }
 
     const runtime = resolveRuntimeContext();
-    // Phase 1a (cmem-sdk rename): `runtime.runtime` is the canonical `'server'`
+    // Phase 1a (SDK rename): `runtime.runtime` is the canonical `'server'`
     // value. `runtime-selector.selectRuntime()` continues to accept the legacy
     // `'server-beta'` literal in settings.json and normalizes it to `'server'`.
     if (runtime.runtime === 'server') {

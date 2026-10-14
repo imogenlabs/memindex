@@ -19,6 +19,7 @@ import { paths } from './paths.js';
 import { loadFromFileOnce } from './hook-settings.js';
 import { viewerBaseUrl } from './viewer-url.js';
 import { relayedLine, relayedLink } from './relayed-text.js';
+import { RETIRED_HOSTED_KEY_PATTERN } from './retired-hosted-memory.js';
 import { logger } from '../utils/logger.js';
 import { emitContextInvalidation } from './context-invalidation.js';
 
@@ -153,7 +154,9 @@ const CREDENTIAL_ASSIGNMENT_PATTERN =
 export function scrubErrorMessage(message: string): string {
   return message
     .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, 'sk-…')
-    .replace(/\bcm_pro_[A-Za-z0-9_-]{8,}/g, 'cm_pro_…')
+    // Account keys from upstream's retired hosted service: still redacted, since
+    // old installs can still carry one.
+    .replace(RETIRED_HOSTED_KEY_PATTERN, 'retired-key-…')
     .replace(/\b(Bearer|Basic|Digest|Token)\s+[^\s"']+/gi, '$1 …')
     // Numbers are limits/counts, not credentials — `max_tokens: 200000` and
     // `key limit exceeded` style diagnostics survive intact.

@@ -348,7 +348,7 @@ describe('openai-compatible secret stream', () => {
   });
 });
 
-describe('non-streamed sends (liveness null: the cmem gateway, endpoints that refused streaming)', () => {
+describe('non-streamed sends (liveness null: endpoints that refused streaming)', () => {
   it('releases the response body when a JSON reply breaks off mid-read', async () => {
     const mock = createStreamFetchMock({
       headers: { 'content-type': 'application/json' },

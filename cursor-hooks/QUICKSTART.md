@@ -83,8 +83,6 @@ Restart Cursor to load the hooks.
 - Browse sessions, observations, and summaries
 - Search your project history
 
-✨ **30 Day Free Trial — memory runs off-plan. Get up to 100% more usage from your plan** → https://cmem.ai/pro?from=docs
-
 ### Via MCP Tools (if enabled)
 - memindex provides search tools via MCP
 - Use `search`, `timeline`, and `get_observations` tools

@@ -3,8 +3,8 @@
  * files_modified) for display on a card.
  *
  * Mirrors `parseStringListField` in `src/services/sync/string-list-field.ts`:
- * the viewer's tsconfig pins rootDir to this directory (see
- * `constants/promo.ts`), so it cannot import the Node-side module. Change both
+ * the viewer's tsconfig (src/ui/viewer/tsconfig.json) pins rootDir to the
+ * viewer directory, so it cannot import the Node-side module. Change both
  * together.
  *
  * Same contract as the sync copy:

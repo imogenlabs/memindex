@@ -84,14 +84,13 @@ describe('SessionEnd route', () => {
     }
   });
 
-  it.each([false, true])('uses normal provider dispatch for a replay and releases the probe (failure: %s)', async fail => {
+  it.each([false, true])('uses normal provider dispatch for a replay (failure: %s)', async fail => {
     let formatter!: TelegramWrapupFormatter;
     const input: TelegramWrapupFormatterInput = {
       sessionDbId: 42, contentSessionId: 'session', project: 'project', platformSource: 'claude', summaryText: 'whole summary',
     };
     const selection = spyOn(providerDispatch, 'selectProviderForGenerator')
-      .mockReturnValue({ provider: 'openrouter', gatewayProbeClaimId: 123 });
-    const release = spyOn(providerDispatch, 'releaseCmemGatewayProbe').mockImplementation(() => {});
+      .mockReturnValue({ provider: 'openrouter' });
     const formatTelegramWrapup = mock(async () => {
       if (fail) throw new Error('provider failed');
       return '• Formatted replay';
@@ -106,7 +105,6 @@ describe('SessionEnd route', () => {
 
     expect(selection).toHaveBeenCalledTimes(1);
     expect(formatTelegramWrapup).toHaveBeenCalledWith(input, undefined);
-    expect(release).toHaveBeenCalledWith(123);
   });
 
   it('returns unknown_session and does not request a wrap-up when no matching platform-scoped session exists', async () => {

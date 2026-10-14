@@ -5,7 +5,7 @@ import { resolveOpenRouterChatCompletionsUrl } from '../../../shared/openrouter-
 import { openRouterAttributionHeaders, OPENROUTER_APP_URL, OPENROUTER_APP_TITLE } from '../../../shared/openrouter-attribution.js';
 import { fetchWithOpenRouterTokenCompatibility } from '../../../shared/openrouter-token-compatibility.js';
 import { withOpenRouterExtraBody } from '../../../shared/openrouter-extra-body.js';
-import { isCmemGatewayUrl } from '../../../shared/cmem-gateway.js';
+import { isRetiredHostedKey, isRetiredHostedUrl, RETIRED_HOSTED_NOTICE } from '../../../shared/retired-hosted-memory.js';
 import { SettingsDefaultsManager } from '../../../shared/SettingsDefaultsManager.js';
 import { logger } from '../../../utils/logger.js';
 import {
@@ -37,7 +37,7 @@ export interface OpenRouterObservationProviderOptions {
   /**
    * MEMINDEX_OPENROUTER_EXTRA_BODY, parsed: provider-specific request fields
    * merged into every request, under the worker's rules (protected fields
-   * stay, never sent to the cmem gateway).
+   * stay).
    */
   extraBody?: Record<string, unknown>;
   fetchImpl?: typeof fetch;
@@ -65,6 +65,15 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
       throw new ServerClassifiedProviderError('OpenRouter API key not configured', {
         kind: 'auth_invalid',
         cause: new Error('apiKey is required'),
+      });
+    }
+    // Upstream's retired hosted service is never called, and its keys are
+    // never sent anywhere. The runtime refuses both before it gets here; this
+    // keeps a direct construction just as safe.
+    if (isRetiredHostedKey(options.apiKey) || isRetiredHostedUrl(options.baseUrl)) {
+      throw new ServerClassifiedProviderError(RETIRED_HOSTED_NOTICE, {
+        kind: 'auth_invalid',
+        cause: new Error('retired hosted memory service'),
       });
     }
     this.apiKey = options.apiKey;
@@ -181,10 +190,9 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
       // Ask for one JSON body, as the worker does (#3668). A gateway that
       // streams by default answers with text/event-stream, which
       // response.json() cannot read, and `stream` is protected from the extra
-      // body. The cmem gateway never streams unasked; its requests stay as
-      // they are.
-      ...(isCmemGatewayUrl(this.apiUrl) ? {} : { stream: false }),
-    }, this.extraBody, this.apiUrl), this.maxOutputTokens);
+      // body.
+      stream: false,
+    }, this.extraBody), this.maxOutputTokens);
   }
 }
 

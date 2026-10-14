@@ -1,24 +1,30 @@
 ---
 name: cloud-sync
-description: Set up or check memindex cloud sync with cmem.ai Pro. Use when the user says "set up cloud sync", "sync my memories", "cmem pro", "cloud backup", "sync status", or wants their memory database backed up or synced to their cmem.ai account.
+description: Check or set up memindex cloud sync to a sync hub you run yourself. Use when the user says "set up cloud sync", "sync my memories", "cloud backup", "sync status", or wants their memory database synced between their own machines.
 allowed-tools:
   - Bash
   - Read
   - AskUserQuestion
 ---
 
-# Cloud Sync (cmem.ai Pro)
+# Cloud Sync (a hub you run yourself)
 
-The installed worker syncs through SyncHub. There is one client, one durable
-operation log, and no separate sync daemon. This skill checks status and points
-the user to the installer's cmem.ai sign-in, which writes the connection.
+The installed worker can sync through SyncHub. There is one client, one durable
+operation log, and no separate sync daemon. MemIndex does not run a hub for you:
+sync only works against a hub you deploy yourself (the two-lane hub in
+`workers/sync-hub` of the MemIndex repository). This skill checks status and
+explains which settings turn sync on.
+
+Sync is on only when all three of these are set in `~/.memindex/settings.json`:
+`MEMINDEX_CLOUD_SYNC_TOKEN`, `MEMINDEX_CLOUD_SYNC_USER_ID` and
+`MEMINDEX_CLOUD_SYNC_HUB_URL`. If any of them is blank, sync is off. A fresh
+install leaves them blank.
 
 **Security rule:** never ask the user to paste the sync token into this chat,
 and never put it in a command you write, print it, put it in argv, or log it. A
 secret pasted into a chat lands in the transcript, which memindex itself can
-capture and sync. The installer writes the token to
-`~/.memindex/settings.json` (mode `0600`) without it ever passing through
-this conversation.
+capture and sync. The user writes the token into
+`~/.memindex/settings.json` (mode `0600`) themselves, in their own editor.
 
 ## 1. Check status
 
@@ -40,30 +46,24 @@ curl -s "http://127.0.0.1:${PORT}/api/sync/status"
 - Connection refused, 404, or 503 immediately after restart → retry every
   three seconds for about 30 seconds before diagnosing the worker.
 
-## 2. Connect through the installer
+## 2. Connect to your hub
 
-Ask the user to run this in their own terminal:
+Ask the user to open `~/.memindex/settings.json` in their own editor and set:
 
-```bash
-npx memindex install
-```
+- `MEMINDEX_CLOUD_SYNC_HUB_URL` to the base URL of their hub,
+- `MEMINDEX_CLOUD_SYNC_USER_ID` and `MEMINDEX_CLOUD_SYNC_TOKEN` to the user id
+  and token their hub accepts.
 
-and to choose **CMEM Pro** when the installer asks. The installer signs them in
-through the browser (they approve a device code), then writes the sync token,
-user id and SyncHub URL into `~/.memindex/settings.json` itself and restarts
-the worker. Nothing secret is typed into this chat.
-
-If the user cannot run the installer interactively (CI, a remote box), point
-them to the headless setup guide, https://docs.claude-mem.ai/cmem-pro-headless,
-and let them apply its manual recipe in their own terminal or editor. Do not
-collect the values yourself.
+Nothing secret is typed into this chat, and you do not collect the values
+yourself. If the user has no hub, say plainly that sync needs one and stop:
+their memories stay on this machine and keep working without it.
 
 The worker mints and persists a device id on first start and defaults the device
-name to the hostname.
+name to the hostname (`MEMINDEX_CLOUD_SYNC_DEVICE_NAME` changes it).
 
 ## 3. Verify
 
-Once the installer finishes, poll the status route every five seconds for up to
+Once the settings are saved, poll the status route every five seconds for up to
 30 seconds. If the worker was not restarted, restart it first:
 
 ```bash
@@ -72,19 +72,18 @@ curl -s -X POST "http://127.0.0.1:${PORT}/api/admin/restart"
 
 Success means `configured: true`, `hub.reachable: true`, and `lastError: null`.
 The local route always makes an authenticated, read-only SyncHub status probe,
-even when every pending count is zero; it never uses a legacy cmem.ai Pro status
-route and never appends or advances sync state. Pending counts describe only
+even when every pending count is zero; it never appends or advances sync state. Pending counts describe only
 writes made after the SyncHub launch baseline; setup does not migrate a
 pre-launch local corpus.
 
 If `hub.reachable` is false, report `hub.error`. If `lastError` is non-null,
-report it too, and suggest running `npx memindex install` again to refresh the
-connection. Never include the token.
+report it too, and suggest checking the three settings against the hub. Never
+include the token.
 
 ## 4. Report
 
 Report device id, pending counts, last successful flush, Hub reachability and
 checkpoint, and any Hub/flush error. End with this privacy note:
 
-> Cloud sync uploads your observation narratives and full prompt text to your
-> cmem.ai account.
+> Cloud sync uploads your observation narratives and full prompt text to the
+> sync hub you configured.

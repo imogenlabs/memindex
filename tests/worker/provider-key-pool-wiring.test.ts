@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { resolveOpenRouterConfig, isOpenRouterAvailable } from '../../src/services/worker/OpenRouterProvider.js';
 import { isGeminiAvailable } from '../../src/services/worker/GeminiProvider.js';
 
-const CMEM_GATEWAY_BASE = 'https://cmem.ai/api/inference/v1';
+const RETIRED_BASE = 'https://cmem.ai/api/inference/v1';
 
 const ENV_KEYS = [
   'MEMINDEX_PROVIDER',
@@ -64,37 +64,17 @@ describe('key pool wiring', () => {
       expect(isOpenRouterAvailable()).toBe(true);
     });
 
-    it('NEVER pools personal keys onto the cmem gateway', () => {
-      // The gateway key is account-delivered; the list is by definition the
-      // user's personal keys. Rotating into it would send a personal credential
-      // to the gateway — the same leak resolveOpenRouterConfig already refuses
-      // to commit when a key-only override meets a persisted cmem base URL.
-      process.env.MEMINDEX_OPENROUTER_API_KEY = 'cm_pro_delivered';
-      process.env.MEMINDEX_OPENROUTER_API_KEYS = 'sk-or-personal-1,sk-or-personal-2';
-      process.env.MEMINDEX_OPENROUTER_BASE_URL = CMEM_GATEWAY_BASE;
-
-      const config = resolveOpenRouterConfig();
-      expect(config.apiKey).toBe('cm_pro_delivered');
-      expect(config.apiKeys).toEqual(['cm_pro_delivered']);
-      expect(config.apiKeys).not.toContain('sk-or-personal-1');
-      expect(config.apiKeys).not.toContain('sk-or-personal-2');
-    });
-
-    it('keeps the list off the gateway when the key pairing is withheld', () => {
-      // A personal primary key on the gateway URL is withheld (the cm_pro_ key
-      // lock); the pool must not route around that by rotating into the list.
+    it('pools nothing at all when the base URL is the retired hosted service', () => {
       process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-personal-0';
-      process.env.MEMINDEX_OPENROUTER_API_KEYS = 'sk-or-personal-1';
-      process.env.MEMINDEX_OPENROUTER_BASE_URL = CMEM_GATEWAY_BASE;
+      process.env.MEMINDEX_OPENROUTER_API_KEYS = 'sk-or-personal-1,cm_pro_delivered';
+      process.env.MEMINDEX_OPENROUTER_BASE_URL = RETIRED_BASE;
 
       const config = resolveOpenRouterConfig();
       expect(config.apiKey).toBe('');
       expect(config.apiKeys).toEqual([]);
     });
 
-    it('never rotates a cm_pro_ key to a non-gateway host', () => {
-      // The account-owned gateway key authenticates only against the gateway.
-      // Pasted into the rotation list, it must still never leave for another host.
+    it('never rotates a retired account key to any host', () => {
       process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-own-1';
       process.env.MEMINDEX_OPENROUTER_API_KEYS = 'cm_pro_delivered,sk-own-2';
       process.env.MEMINDEX_OPENROUTER_BASE_URL = 'https://api.deepseek.com/v1';
@@ -102,14 +82,14 @@ describe('key pool wiring', () => {
       expect(resolveOpenRouterConfig().apiKeys).toEqual(['sk-own-1', 'sk-own-2']);
     });
 
-    it('withholds a cm_pro_ primary from a non-gateway host and does not pool around it', () => {
+    it('drops a retired account key as the primary and keeps the user\'s own list', () => {
       process.env.MEMINDEX_OPENROUTER_API_KEY = 'cm_pro_delivered';
       process.env.MEMINDEX_OPENROUTER_API_KEYS = 'sk-own-2';
       process.env.MEMINDEX_OPENROUTER_BASE_URL = 'https://api.deepseek.com/v1';
 
       const config = resolveOpenRouterConfig();
-      expect(config.apiKey).toBe('');
-      expect(config.apiKeys).toEqual([]);
+      expect(config.apiKey).toBe('sk-own-2');
+      expect(config.apiKeys).toEqual(['sk-own-2']);
     });
 
     it('pools normally against a user-owned custom base URL', () => {

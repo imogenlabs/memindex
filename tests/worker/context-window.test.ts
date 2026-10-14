@@ -10,7 +10,6 @@ import {
   __resetContextWindowCacheForTests,
 } from '../../src/services/worker/context-window';
 import { OBS_PROMPT_FIELD_MAX_CHARS } from '../../src/sdk/prompts';
-import { cmemProOrigin } from '../../src/shared/cmem-gateway';
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const CUSTOM_URL = 'http://localhost:8080/v1/chat/completions';
@@ -192,16 +191,6 @@ describe('resolveContextWindowTokens', () => {
 
     expect(window).toBe(FALLBACK_CONTEXT_WINDOW_TOKENS);
     expect(global.fetch).toHaveBeenCalledTimes(0);
-  });
-
-  it('looks up the cmem.ai gateway in the catalogue, like openrouter.ai', async () => {
-    mockCatalogueFetch();
-
-    const gatewayUrl = `${cmemProOrigin()}/api/inference/v1/chat/completions`;
-    const window = await resolveContextWindowTokens('openrouter', 'deepseek/deepseek-v4-flash', gatewayUrl);
-
-    expect(window).toBe(163840);
-    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('falls back when the endpoint is unknown, with no fetch', async () => {

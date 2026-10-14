@@ -6,13 +6,13 @@ import { describeNetworkFailure, isConnectionRefused, networkFailureSuffix } fro
 import { parseOpenRouterExtraBody, withOpenRouterExtraBody } from '../../shared/openrouter-extra-body.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
-import { clearProFallbackOnGatewaySuccess, isCmemGatewayUrl, isKeyAllowedForEndpoint, keysForEndpoint } from '../../shared/cmem-gateway.js';
+import { isRetiredHostedKey, isRetiredHostedModel, isRetiredHostedUrl, keysForEndpoint, RETIRED_HOSTED_NOTICE } from '../../shared/retired-hosted-memory.js';
 import { logger } from '../../utils/logger.js';
 import type { ActiveSession, ConversationMessage } from '../worker-types.js';
 import { DatabaseManager } from './DatabaseManager.js';
 import { SessionManager } from './SessionManager.js';
 import { randomUUID } from 'crypto';
-import { ClassifiedProviderError, rateLimitUntilNextKey, type ProviderErrorClass } from './provider-errors.js';
+import { ClassifiedProviderError, rateLimitUntilNextKey } from './provider-errors.js';
 import type { PaidSendBudget } from './paid-send-budget.js';
 import { withRetry, parseRetryAfterMs } from './retry.js';
 import {
@@ -52,27 +52,8 @@ import { namesPeriodRateLimit } from '../../shared/period-rate-limit.js';
  * resolution rules and per-provider config examples (#2382/#2590/#2622/#2393).
  */
 
-/**
- * Gateway error taxonomy (cmem.ai inference gateway) → worker error kind.
- * The gateway classifies once at the source and sends
- * `{ error: { code, message, action, url, request_id } }`; the worker carries
- * that envelope verbatim and only maps `code` to a retry class.
- */
-const GATEWAY_CODE_TO_KIND: Record<string, ProviderErrorClass> = {
-  allowance_exhausted: 'quota_exhausted',
-  key_invalid: 'auth_invalid',
-  subscription_inactive: 'auth_invalid',
-  rate_limited: 'rate_limit',
-  upstream_unavailable: 'transient',
-  bad_request: 'unrecoverable',
-};
-
 interface UpstreamErrorEnvelope {
-  code?: unknown;
   message?: unknown;
-  action?: unknown;
-  url?: unknown;
-  request_id?: unknown;
   metadata?: unknown;
 }
 
@@ -165,37 +146,12 @@ export function classifyOpenRouterError(input: {
   const body = input.bodyText ?? '';
   const lower = body.toLowerCase();
   const headers = input.headers;
-  const retryAfterHeader = headers?.get('retry-after') ?? null;
-  const retryAfterMs = parseRetryAfterMs(retryAfterHeader);
+  const retryAfterMs = parseRetryAfterMs(headers?.get('retry-after') ?? null);
   const envelope = parseUpstreamErrorEnvelope(body);
 
-  // Structured taxonomy envelope from the cmem.ai gateway: carry it verbatim.
-  if (envelope && typeof envelope.code === 'string' && Object.prototype.hasOwnProperty.call(GATEWAY_CODE_TO_KIND, envelope.code)) {
-    const code = envelope.code;
-    const kind = GATEWAY_CODE_TO_KIND[code];
-    const message = typeof envelope.message === 'string' && envelope.message
-      ? envelope.message
-      : `OpenRouter error ${code}${status !== undefined ? ` (status ${status})` : ''}`;
-    const requestId = typeof envelope.request_id === 'string' && envelope.request_id
-      ? envelope.request_id
-      : input.requestId;
-    // Preserve the gateway default only for an absent hint. An invalid hint
-    // must use ordinary retry backoff rather than reintroducing a full minute.
-    const gatewayRetryAfterMs = retryAfterHeader === null ? 60_000 : retryAfterMs;
-    return new ClassifiedProviderError(message, {
-      kind,
-      cause: input.cause,
-      code,
-      ...(typeof envelope.action === 'string' && envelope.action ? { action: envelope.action } : {}),
-      ...(typeof envelope.url === 'string' && envelope.url ? { url: envelope.url } : {}),
-      ...(requestId ? { requestId } : {}),
-      ...(kind === 'rate_limit' && gatewayRetryAfterMs !== undefined ? { retryAfterMs: gatewayRetryAfterMs } : {}),
-    });
-  }
-
-  // Legacy classification: keep the upstream body in the message (it usually
-  // contains the remedy, e.g. OpenRouter's "Key limit exceeded … Manage it
-  // using https://openrouter.ai/…") and carry the request id.
+  // Keep the upstream body in the message (it usually contains the remedy,
+  // e.g. OpenRouter's "Key limit exceeded … Manage it using
+  // https://openrouter.ai/…") and carry the request id.
   const upstreamMessage = envelope && typeof envelope.message === 'string' && envelope.message
     ? envelope.message
     : body.substring(0, 300);
@@ -367,15 +323,7 @@ interface OpenRouterResponse {
 
 export interface OpenRouterConfig {
   apiKey: string;
-  /**
-   * The rotation pool: `apiKey` followed by MEMINDEX_OPENROUTER_API_KEYS.
-   *
-   * Always exactly `[apiKey]` when the endpoint is the cmem.ai gateway. The
-   * gateway key is account-delivered, so there is no second one to rotate to,
-   * and the list is by definition the user's PERSONAL keys — sending those to
-   * the gateway is the exact leak `resolveOpenRouterConfig` already refuses to
-   * commit when a key-only override meets a persisted cmem base URL.
-   */
+  /** The rotation pool: `apiKey` followed by MEMINDEX_OPENROUTER_API_KEYS. */
   apiKeys: string[];
   /** First entry of the configured list; the one named in logs and sessions. */
   model: string;
@@ -393,7 +341,6 @@ export interface OpenRouterConfig {
   /**
    * MEMINDEX_OPENROUTER_EXTRA_BODY, parsed (src/shared/openrouter-extra-body.ts),
    * with a valid MEMINDEX_OPENROUTER_TEMPERATURE merged over it.
-   * Never set for the cmem gateway.
    */
   extraBody?: Record<string, unknown>;
   /** MEMINDEX_OPENROUTER_REASONING_EFFORT; sent to openrouter.ai only. */
@@ -470,8 +417,7 @@ const MEMINDEX_VERSION = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __
  * trace key → metadata_<key>. The session id is also OpenRouter's
  * sticky-routing key, so a session stays on the provider that holds its prompt
  * cache. Hashed and random ids and fixed names only: never a path, a project
- * name or anything the user wrote. `user` is left to the cmem gateway, which
- * sets the account server-side.
+ * name or anything the user wrote.
  */
 function openRouterRequestLabels(label: ObserverRequestLabel): Record<string, unknown> {
   return {
@@ -507,7 +453,7 @@ export function buildOpenRouterRequestBody(input: {
   plainText?: boolean;
   /** MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS; the #4003 retry resends it as max_completion_tokens. */
   maxOutputTokens?: number;
-  /** MEMINDEX_OPENROUTER_EXTRA_BODY; merged last, but never to the cmem gateway. */
+  /** MEMINDEX_OPENROUTER_EXTRA_BODY; merged last. */
   extraBody?: Record<string, unknown>;
   /** MEMINDEX_OPENROUTER_REASONING_EFFORT; openrouter.ai only. */
   reasoningEffort?: OpenRouterReasoningEffort;
@@ -515,8 +461,6 @@ export function buildOpenRouterRequestBody(input: {
   label?: ObserverRequestLabel;
 }): Record<string, unknown> {
   const isOpenRouter = isOpenRouterApiUrl(input.apiUrl);
-  // openrouter.ai itself, or the cmem gateway, which forwards the body there.
-  const reachesOpenRouter = isOpenRouter || isCmemGatewayUrl(input.apiUrl);
   const useFallbacks = isOpenRouter && input.fallbackModels.length > 0;
   const typedReasoning = isOpenRouter && !input.plainText && input.reasoningEffort !== undefined;
   return withOpenRouterExtraBody({
@@ -529,19 +473,17 @@ export function buildOpenRouterRequestBody(input: {
     // Streamed, so liveness (tokens, `:` pings) rather than a guessed deadline
     // decides when a request is dead; the reply is assembled back into one
     // chat.completion (streamed-chat-completion.ts), usage from the final
-    // chunk. The cmem gateway answers with one JSON body whatever is asked,
-    // and its requests stay exactly as they are.
+    // chunk.
     ...(streamsChatCompletion(input.apiUrl) ? STREAMED_REQUEST_FIELDS : {}),
     // Keep the same model, but ask for an answer instead of spending this
-    // short rewrite's budget on reasoning. Only known OpenRouter endpoints
-    // accept the vendor-specific reasoning control (cmem forwards it).
-    ...(input.plainText && reachesOpenRouter ? {
+    // short rewrite's budget on reasoning. Only openrouter.ai accepts the
+    // vendor-specific reasoning control.
+    ...(input.plainText && isOpenRouter ? {
       response_format: { type: 'text' },
       reasoning: { enabled: false },
     } : {}),
     // The reasoning-effort setting, for openrouter.ai only: a custom gateway's
-    // strict schema rejects the field, and the cmem gateway sets its own
-    // reasoning policy. A wrap-up keeps its own control above.
+    // strict schema rejects the field. A wrap-up keeps its own control above.
     ...(typedReasoning && input.reasoningEffort
       ? { reasoning: reasoningControl(input.reasoningEffort) }
       : {}),
@@ -549,11 +491,10 @@ export function buildOpenRouterRequestBody(input: {
     // Only sent to openrouter.ai — strict custom gateways may reject
     // unknown body fields.
     ...(isOpenRouter ? { usage: { include: true } } : {}),
-    // Sticky routing and the Broadcast trace, wherever the body reaches
-    // OpenRouter. A custom gateway gets neither: strict ones 400 on unknown
-    // body fields.
-    ...(input.label && reachesOpenRouter ? openRouterRequestLabels(input.label) : {}),
-  }, typedReasoning ? withoutReasoning(input.extraBody) : input.extraBody, input.apiUrl, input.plainText);
+    // Sticky routing and the Broadcast trace, for openrouter.ai only. A custom
+    // gateway gets neither: strict ones 400 on unknown body fields.
+    ...(input.label && isOpenRouter ? openRouterRequestLabels(input.label) : {}),
+  }, typedReasoning ? withoutReasoning(input.extraBody) : input.extraBody, input.plainText);
 }
 
 /**
@@ -568,7 +509,7 @@ function withoutReasoning(extraBody: Record<string, unknown> | undefined): Recor
 /** The MEMINDEX_OPENROUTER_EXTRA_BODY value a warning was last logged for: once per value, not per status poll. */
 let lastWarnedExtraBody: string | null = null;
 
-/** The usable extra body for a non-gateway endpoint, warning once about an unusable one. */
+/** The usable extra body, warning once about an unusable one. */
 function resolveExtraBody(raw: unknown): Record<string, unknown> | undefined {
   const { extraBody, warning } = parseOpenRouterExtraBody(raw);
   const rawText = typeof raw === 'string' ? raw : JSON.stringify(raw ?? '');
@@ -579,111 +520,69 @@ function resolveExtraBody(raw: unknown): Record<string, unknown> | undefined {
   return extraBody;
 }
 
-/** Endpoint a mismatched key was last withheld from, so dispatch logs it once, not per call. */
-let lastWithheldCmemKeyUrl: string | null = null;
+/**
+ * Retired-service situations the notice was already logged for, so a status
+ * poll logs each once per process rather than on every read.
+ */
+const retiredNoticesLogged = new Set<string>();
+
+function warnRetiredHostedOnce(situation: string): void {
+  if (retiredNoticesLogged.has(situation)) return;
+  retiredNoticesLogged.add(situation);
+  logger.warn('SDK', RETIRED_HOSTED_NOTICE);
+}
+
+/** Lets a test watch the once-per-process notice again. */
+export function resetOpenRouterConfigWarningsForTests(): void {
+  retiredNoticesLogged.clear();
+}
 
 /**
- * Resolve key/base/model as a source-coherent tuple. In particular, a
- * key-only environment override must never inherit a persisted cmem.ai base
- * URL and send a personal OpenRouter credential to the cmem gateway, and a key
- * is never returned with a URL it does not belong to (a cmem memory key only
- * with the gateway, any other key only elsewhere). To
- * replace a stored cmem tuple at runtime, explicitly override the base URL too
- * (an empty MEMINDEX_OPENROUTER_BASE_URL selects normal OpenRouter).
+ * Resolve key, base URL and model from settings (environment overrides
+ * included). A base URL on upstream's retired hosted service is refused: the
+ * provider then reads as unconfigured, keeps the default endpoint so nothing
+ * can ever be sent there, and the log says once what to do instead. A key that
+ * service issued is never sent anywhere.
  */
 export function resolveOpenRouterConfig(
   settingsPath: string = USER_SETTINGS_PATH,
 ): OpenRouterConfig {
-  const persisted = SettingsDefaultsManager.loadFromFile(settingsPath, false);
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  const persistedBaseUrl = typeof persisted.MEMINDEX_OPENROUTER_BASE_URL === 'string'
-    ? persisted.MEMINDEX_OPENROUTER_BASE_URL.trim()
-    : '';
-  const hasBaseOverride = hasProcessEnvOverride('MEMINDEX_OPENROUTER_BASE_URL');
-  const lockPersistedCmemTuple = isCmemGatewayUrl(persistedBaseUrl) && !hasBaseOverride;
-
   const configuredBaseUrl = typeof settings.MEMINDEX_OPENROUTER_BASE_URL === 'string'
     ? settings.MEMINDEX_OPENROUTER_BASE_URL.trim()
     : '';
-  const baseUrl = lockPersistedCmemTuple
-    ? persistedBaseUrl
-    : configuredBaseUrl || process.env.OPENROUTER_BASE_URL?.trim() || '';
-
-  const detachPersistedCmemTuple = isCmemGatewayUrl(persistedBaseUrl)
-    && hasBaseOverride
-    && !isCmemGatewayUrl(baseUrl);
-
-  const persistedKey = typeof persisted.MEMINDEX_OPENROUTER_API_KEY === 'string'
-    ? persisted.MEMINDEX_OPENROUTER_API_KEY.trim()
-    : '';
-  const configuredKey = typeof settings.MEMINDEX_OPENROUTER_API_KEY === 'string'
-    ? settings.MEMINDEX_OPENROUTER_API_KEY.trim()
-    : '';
-  const explicitKey = hasProcessEnvOverride('MEMINDEX_OPENROUTER_API_KEY')
-    ? process.env.MEMINDEX_OPENROUTER_API_KEY?.trim() ?? ''
-    : '';
-  const apiKey = lockPersistedCmemTuple
-    ? persistedKey
-    : detachPersistedCmemTuple
-      // A base-only override must not carry the account-owned cmem key to a
-      // different host. Accept only a key supplied as part of this runtime
-      // tuple or the user's personal key from ~/.memindex/.env.
-      ? explicitKey || getCredential('OPENROUTER_API_KEY') || ''
-      : configuredKey || getCredential('OPENROUTER_API_KEY') || '';
-
-  let rawModel: unknown = lockPersistedCmemTuple
-    ? persisted.MEMINDEX_OPENROUTER_MODEL
-    : settings.MEMINDEX_OPENROUTER_MODEL;
-  if (
-    isCmemGatewayUrl(persistedBaseUrl)
-    && hasBaseOverride
-    && !isCmemGatewayUrl(baseUrl)
-    && !hasProcessEnvOverride('MEMINDEX_OPENROUTER_MODEL')
-  ) {
-    // A base override that moves away from cmem must not retain the gateway's
-    // cmem-observer model. Restore the ordinary OpenRouter default unless the
-    // operator supplied a model override as part of the new tuple.
-    rawModel = SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL;
-  }
-  const { model, fallbackModels } = normalizeOpenRouterModel(rawModel);
-
-  const apiUrl = resolveOpenRouterChatCompletionsUrl(baseUrl);
+  const baseUrl = configuredBaseUrl || process.env.OPENROUTER_BASE_URL?.trim() || '';
   const siteUrl = settings.MEMINDEX_OPENROUTER_SITE_URL || '';
   const appName = settings.MEMINDEX_OPENROUTER_APP_NAME || OPENROUTER_APP_TITLE;
 
-  // The cmem gateway and its keys go together, both ways: the account-owned
-  // cm_pro_ key authenticates only against the gateway, and the gateway only
-  // takes a cm_pro_ key, so a personal key must never be sent there. The tuple
-  // lock above covers environment overrides, but a base URL changed in
-  // settings.json itself (the settings API / viewer, a hand edit) can pair
-  // either key with the wrong host. Every request resolves its key and URL
-  // here, together, so the pair is checked here — and fails closed.
-  if (apiKey && !isKeyAllowedForEndpoint(apiUrl, apiKey)) {
-    if (lastWithheldCmemKeyUrl !== apiUrl) {
-      lastWithheldCmemKeyUrl = apiUrl;
-      logger.warn('SDK', 'Withholding the OpenRouter key: a cmem.ai memory key only goes to the cmem gateway, and the gateway only takes a cmem.ai memory key. Pair MEMINDEX_OPENROUTER_BASE_URL with a key for that endpoint.');
-    }
-    return { apiKey: '', apiKeys: [], model, fallbackModels, apiUrl, siteUrl, appName };
+  if (isRetiredHostedUrl(baseUrl)) {
+    warnRetiredHostedOnce(`url:${baseUrl}`);
+    const { model, fallbackModels } = normalizeOpenRouterModel(undefined);
+    return { apiKey: '', apiKeys: [], model, fallbackModels, apiUrl: resolveOpenRouterChatCompletionsUrl(''), siteUrl, appName };
   }
 
-  // The gateway never pools: its key is account-delivered, so there is no
-  // second one to rotate to, and the rotation list holds the user's PERSONAL
-  // keys, which must never reach the gateway.
-  if (isCmemGatewayUrl(apiUrl)) {
-    return { apiKey, apiKeys: keysForEndpoint(apiUrl, apiKey ? [apiKey] : []), model, fallbackModels, apiUrl, siteUrl, appName };
-  }
+  const savedKey = typeof settings.MEMINDEX_OPENROUTER_API_KEY === 'string'
+    ? settings.MEMINDEX_OPENROUTER_API_KEY.trim()
+    : '';
+  // A key from the retired service is never used, and must not shadow a personal key kept in .env.
+  if (isRetiredHostedKey(savedKey)) warnRetiredHostedOnce('key');
+  const configuredKey = isRetiredHostedKey(savedKey) ? '' : savedKey;
+  const primaryKey = configuredKey || getCredential('OPENROUTER_API_KEY') || '';
+  // A model only the retired service serves would 404 on any other endpoint.
+  const { model, fallbackModels } = normalizeOpenRouterModel(
+    isRetiredHostedModel(settings.MEMINDEX_OPENROUTER_MODEL) ? undefined : settings.MEMINDEX_OPENROUTER_MODEL,
+  );
+  const apiUrl = resolveOpenRouterChatCompletionsUrl(baseUrl);
 
-  // Off the gateway the list joins the primary, through the same lock as every
-  // pool: a cm_pro_ key pasted into the list never leaves for this host.
-  const apiKeys = keysForEndpoint(apiUrl, buildKeyPool(
-    apiKey,
+  const configuredKeys = buildKeyPool(
+    primaryKey,
     hasProcessEnvOverride('MEMINDEX_OPENROUTER_API_KEYS')
       ? process.env.MEMINDEX_OPENROUTER_API_KEYS?.trim() ?? ''
       : settings.MEMINDEX_OPENROUTER_API_KEYS || getCredential('OPENROUTER_API_KEYS') || '',
-  ));
+  );
+  const apiKeys = keysForEndpoint(apiUrl, configuredKeys);
+  if (configuredKeys.some(isRetiredHostedKey)) warnRetiredHostedOnce('key');
 
-  // Off the gateway only: the gateway sets its own request policy on traffic
-  // it pays for (the request body itself drops it there too).
   let extraBody = resolveExtraBody(settings.MEMINDEX_OPENROUTER_EXTRA_BODY);
   const rawTemperature: unknown = settings.MEMINDEX_OPENROUTER_TEMPERATURE;
   const temperature = typeof rawTemperature === 'number' ? rawTemperature
@@ -699,7 +598,7 @@ export function resolveOpenRouterConfig(
   }
 
   return {
-    apiKey: apiKey || apiKeys[0] || '',
+    apiKey: apiKeys[0] ?? '',
     apiKeys,
     model,
     fallbackModels,
@@ -786,8 +685,7 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     // Rotation wraps withRetry rather than living inside it: the inner retry
     // still owns transient failures against one key, and this outer sweep moves
     // on only for the kinds that mean the key itself is spent. A pool of one —
-    // every install that has not opted in, and every cmem-gateway install — is
-    // a pass-through.
+    // every install that has not opted in — is a pass-through.
     return withKeyPool(
       { poolId: 'openrouter', keys: resolvePoolKeys(config), label: 'OpenRouter', rateLimitUntilNextKey },
       ({ key, poolSize }) => this.queryOpenRouterMultiTurn(
@@ -908,11 +806,6 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
       ...(streamed ? { attemptDeadlineOwnedByCaller: true, retryBeforeOutput: true } : {}),
       ...(signal ? { maxRetries: 0 } : {}), ...retryPolicyForPool(poolSize),
     });
-
-    // A successful cmem-gateway response proves the delivered key is funded
-    // again (resubscribed) — clear the trial-expiry fallback marker so
-    // dispatch returns to the gateway. No-op for every other endpoint.
-    clearProFallbackOnGatewaySuccess(apiUrl);
 
     const choice = data.choices?.[0];
     const message = choice?.message;

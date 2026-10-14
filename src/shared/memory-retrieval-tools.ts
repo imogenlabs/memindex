@@ -10,6 +10,9 @@ function memIndexToolName(name: string): string | null {
   const parts = name.split('__');
   if (parts.length < 3) return null;
   const server = parts[1].toLowerCase();
+  // `cmem…` is a memory MCP server name older installs may still have
+  // registered (the cowork hook skips `mcp__cmem*` too); kept so a memory
+  // lookup through one is still never captured as a new observation.
   if (!server.includes('memindex') && !server.includes('agent-mem') && !server.includes('agent_mem')
       && !server.includes('mcp-search') && !server.includes('mcp_search') && !server.includes('cmem')) return null;
   return parts.slice(2).join('__');

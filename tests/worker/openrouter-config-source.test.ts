@@ -1,31 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
   isOpenRouterAvailable,
+  OpenRouterProvider,
+  resetOpenRouterConfigWarningsForTests,
   resolveOpenRouterConfig,
 } from '../../src/services/worker/OpenRouterProvider.js';
 import { DEFAULT_OPENROUTER_API_URL } from '../../src/shared/openrouter-base-url.js';
+import { RETIRED_HOSTED_NOTICE } from '../../src/shared/retired-hosted-memory.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
+import { logger } from '../../src/utils/logger.js';
 
 const DEFAULT_MODEL = SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL;
-const CMEM_BASE = 'https://cmem.ai/api/inference/v1';
+const RETIRED_BASE = 'https://cmem.ai/api/inference/v1';
+const RETIRED_KEY = 'cm_pro_0123456789abcdef01234567';
 const ENV_KEYS = [
   'MEMINDEX_OPENROUTER_API_KEY',
+  'MEMINDEX_OPENROUTER_API_KEYS',
   'MEMINDEX_OPENROUTER_BASE_URL',
   'MEMINDEX_OPENROUTER_MODEL',
   'OPENROUTER_BASE_URL',
   'MEMINDEX_ENV_FILE',
-  'CMEM_PRO_ORIGIN',
 ] as const;
 
-describe('OpenRouter credential tuple source coherence', () => {
+describe('OpenRouter config', () => {
   let tempDir: string;
   let settingsPath: string;
   let savedEnv: Record<string, string | undefined>;
+  let warn: ReturnType<typeof spyOn>;
 
   beforeEach(() => {
     tempDir = join(tmpdir(), `openrouter-config-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -37,9 +43,12 @@ describe('OpenRouter credential tuple source coherence', () => {
       delete process.env[key];
     }
     process.env.MEMINDEX_ENV_FILE = join(tempDir, '.env');
+    resetOpenRouterConfigWarningsForTests();
+    warn = spyOn(logger, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
+    warn.mockRestore();
     for (const key of ENV_KEYS) {
       if (savedEnv[key] === undefined) delete process.env[key];
       else process.env[key] = savedEnv[key];
@@ -47,168 +56,49 @@ describe('OpenRouter credential tuple source coherence', () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
-  function writeSettings(overrides: Record<string, unknown> = {}): void {
-    writeFileSync(settingsPath, JSON.stringify({
-      MEMINDEX_PROVIDER: 'openrouter',
-      MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_persisted',
-      MEMINDEX_OPENROUTER_BASE_URL: CMEM_BASE,
-      MEMINDEX_OPENROUTER_MODEL: 'cmem-observer',
-      ...overrides,
-    }));
+  function writeSettings(settings: Record<string, unknown>): void {
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_PROVIDER: 'openrouter', ...settings }));
   }
 
-  it('ignores a key-only environment override when a persisted CMEM tuple is active', () => {
-    writeSettings();
-    process.env.MEMINDEX_OPENROUTER_API_KEY = 'PERSONAL_KEY_MUST_NOT_REACH_CMEM';
+  function noticeCount(): number {
+    return warn.mock.calls.filter((call: unknown[]) => call[1] === RETIRED_HOSTED_NOTICE).length;
+  }
 
-    const config = resolveOpenRouterConfig(settingsPath);
-
-    expect(config.apiKey).toBe('cm_pro_persisted');
-    expect(config.apiUrl).toBe(`${CMEM_BASE}/chat/completions`);
-    expect(config.model).toBe('cmem-observer');
-    expect(isOpenRouterAvailable(settingsPath)).toBe(true);
-  });
-
-  it('fails closed when CMEM has no persisted key instead of borrowing a personal env key', () => {
-    writeSettings({ MEMINDEX_OPENROUTER_API_KEY: '' });
-    process.env.MEMINDEX_OPENROUTER_API_KEY = 'PERSONAL_KEY_MUST_NOT_REACH_CMEM';
-    writeFileSync(process.env.MEMINDEX_ENV_FILE!, 'OPENROUTER_API_KEY=PERSONAL_ENV_FILE_KEY\n');
-
-    const config = resolveOpenRouterConfig(settingsPath);
-
-    expect(config.apiKey).toBe('');
-    expect(config.apiUrl).toBe(`${CMEM_BASE}/chat/completions`);
-    expect(isOpenRouterAvailable(settingsPath)).toBe(false);
-  });
-
-  it('accepts a personal key when the base is explicitly reset and restores the normal model', () => {
-    writeSettings();
-    process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-personal';
-    process.env.MEMINDEX_OPENROUTER_BASE_URL = '';
-
-    const config = resolveOpenRouterConfig(settingsPath);
-
-    expect(config.apiKey).toBe('sk-or-personal');
-    expect(config.apiUrl).toBe(DEFAULT_OPENROUTER_API_URL);
-    expect(config.model).toBe(DEFAULT_MODEL);
-  });
-
-  it('fails closed when the CMEM base is reset without a personal key', () => {
-    writeSettings();
-    process.env.MEMINDEX_OPENROUTER_BASE_URL = '';
-
-    const config = resolveOpenRouterConfig(settingsPath);
-
-    expect(config.apiKey).toBe('');
-    expect(config.apiUrl).toBe(DEFAULT_OPENROUTER_API_URL);
-    expect(config.model).toBe(DEFAULT_MODEL);
-    expect(isOpenRouterAvailable(settingsPath)).toBe(false);
-  });
-
-  it('uses the personal env-file key for a base-only override, never the persisted CMEM key', () => {
-    writeSettings();
-    process.env.MEMINDEX_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
-    writeFileSync(process.env.MEMINDEX_ENV_FILE!, 'OPENROUTER_API_KEY=personal-env-file-key\n');
-
-    expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
-      apiKey: 'personal-env-file-key',
-      apiUrl: 'https://gateway.example/v1/chat/completions',
-      model: DEFAULT_MODEL,
-    });
-  });
-
-  it('fails closed for a custom base-only override without a personal key', () => {
-    writeSettings();
-    process.env.MEMINDEX_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
-
-    const config = resolveOpenRouterConfig(settingsPath);
-
-    expect(config.apiKey).toBe('');
-    expect(config.apiUrl).toBe('https://gateway.example/v1/chat/completions');
-    expect(config.model).toBe(DEFAULT_MODEL);
-    expect(isOpenRouterAvailable(settingsPath)).toBe(false);
-  });
-
-  it('accepts an explicit replacement tuple, including a custom model', () => {
-    writeSettings();
-    process.env.MEMINDEX_OPENROUTER_API_KEY = 'custom-key';
-    process.env.MEMINDEX_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
-    process.env.MEMINDEX_OPENROUTER_MODEL = 'custom-model';
-
-    expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
-      apiKey: 'custom-key',
-      apiUrl: 'https://gateway.example/v1/chat/completions',
-      model: 'custom-model',
-    });
-  });
-
-  describe('the cmem memory key authenticates only against the cmem gateway', () => {
-    const MEMORY_KEY = 'cm_pro_0123456789abcdef01234567';
-
-    it('withholds the key once the persisted base URL points at another host', () => {
-      // What a settings-API write or a hand edit of settings.json leaves behind.
-      writeSettings({
-        MEMINDEX_OPENROUTER_API_KEY: MEMORY_KEY,
-        MEMINDEX_OPENROUTER_BASE_URL: 'https://gateway.example/v1',
-      });
-
-      const config = resolveOpenRouterConfig(settingsPath);
-
-      expect(config.apiKey).toBe('');
-      expect(config.apiUrl).toBe('https://gateway.example/v1/chat/completions');
-      expect(isOpenRouterAvailable(settingsPath)).toBe(false);
-    });
-
-    it('withholds the key from openrouter.ai when the persisted base URL is cleared', () => {
-      writeSettings({
-        MEMINDEX_OPENROUTER_API_KEY: MEMORY_KEY,
-        MEMINDEX_OPENROUTER_BASE_URL: '',
-      });
-
-      const config = resolveOpenRouterConfig(settingsPath);
-
-      expect(config.apiKey).toBe('');
-      expect(config.apiUrl).toBe(DEFAULT_OPENROUTER_API_URL);
-    });
-
-    it('withholds the key from a deceptive gateway lookalike', () => {
-      writeSettings({
-        MEMINDEX_OPENROUTER_API_KEY: MEMORY_KEY,
-        MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/api/inference/v1',
-      });
-
-      expect(resolveOpenRouterConfig(settingsPath).apiKey).toBe('');
-    });
-
-    it('withholds an exported key from an overridden non-gateway base', () => {
-      writeSettings();
-      process.env.MEMINDEX_OPENROUTER_API_KEY = MEMORY_KEY;
-      process.env.MEMINDEX_OPENROUTER_BASE_URL = 'https://gateway.example/v1';
-
-      expect(resolveOpenRouterConfig(settingsPath).apiKey).toBe('');
-    });
-
-    it('still sends the key to the gateway', () => {
-      writeSettings({ MEMINDEX_OPENROUTER_API_KEY: MEMORY_KEY });
+  describe('ordinary openrouter.ai and custom endpoints', () => {
+    it('resolves a settings key to openrouter.ai with the configured model', () => {
+      writeSettings({ MEMINDEX_OPENROUTER_API_KEY: 'sk-or-v1-personal', MEMINDEX_OPENROUTER_MODEL: 'openai/gpt-5-mini' });
 
       expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
-        apiKey: MEMORY_KEY,
-        apiUrl: `${CMEM_BASE}/chat/completions`,
-        model: 'cmem-observer',
+        apiKey: 'sk-or-v1-personal',
+        apiKeys: ['sk-or-v1-personal'],
+        apiUrl: DEFAULT_OPENROUTER_API_URL,
+        model: 'openai/gpt-5-mini',
       });
+      expect(isOpenRouterAvailable(settingsPath)).toBe(true);
+      expect(noticeCount()).toBe(0);
     });
 
-    it('withholds a personal key from the gateway, which only takes a cmem.ai memory key', () => {
-      writeSettings({ MEMINDEX_OPENROUTER_API_KEY: 'sk-or-v1-personal' });
+    it('lets an environment key override the settings key', () => {
+      writeSettings({ MEMINDEX_OPENROUTER_API_KEY: 'sk-or-settings' });
+      process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-env';
 
-      const config = resolveOpenRouterConfig(settingsPath);
-
-      expect(config.apiKey).toBe('');
-      expect(config.apiUrl).toBe(`${CMEM_BASE}/chat/completions`);
-      expect(isOpenRouterAvailable(settingsPath)).toBe(false);
+      expect(resolveOpenRouterConfig(settingsPath).apiKey).toBe('sk-or-env');
     });
 
-    it('leaves a personal key on its own host alone', () => {
+    it('falls back to the .env key when settings hold none', () => {
+      writeSettings({});
+      writeFileSync(process.env.MEMINDEX_ENV_FILE!, 'OPENROUTER_API_KEY=sk-or-env-file\n');
+
+      expect(resolveOpenRouterConfig(settingsPath).apiKey).toBe('sk-or-env-file');
+    });
+
+    it('joins the rotation list behind the primary key', () => {
+      writeSettings({ MEMINDEX_OPENROUTER_API_KEY: 'sk-or-a', MEMINDEX_OPENROUTER_API_KEYS: 'sk-or-b,sk-or-c' });
+
+      expect(resolveOpenRouterConfig(settingsPath).apiKeys).toEqual(['sk-or-a', 'sk-or-b', 'sk-or-c']);
+    });
+
+    it('sends a key to the custom base URL it is configured with', () => {
       writeSettings({
         MEMINDEX_OPENROUTER_API_KEY: 'sk-deepseek-personal',
         MEMINDEX_OPENROUTER_BASE_URL: 'https://api.deepseek.com',
@@ -218,22 +108,146 @@ describe('OpenRouter credential tuple source coherence', () => {
       expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
         apiKey: 'sk-deepseek-personal',
         apiUrl: 'https://api.deepseek.com/chat/completions',
+        model: 'deepseek-chat',
       });
+    });
+
+    it('treats a lookalike host as an ordinary custom endpoint', () => {
+      writeSettings({
+        MEMINDEX_OPENROUTER_API_KEY: 'custom-key',
+        MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/v1',
+      });
+
+      expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
+        apiKey: 'custom-key',
+        apiUrl: 'https://cmem.ai.evil.example/v1/chat/completions',
+      });
+      expect(noticeCount()).toBe(0);
     });
   });
 
-  it('does not treat a deceptive CMEM hostname as an account-owned tuple', () => {
-    writeSettings({
-      MEMINDEX_OPENROUTER_API_KEY: 'custom-persisted-key',
-      MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai.evil.example/v1',
-      MEMINDEX_OPENROUTER_MODEL: 'custom-model',
-    });
-    process.env.MEMINDEX_OPENROUTER_API_KEY = 'custom-env-key';
+  describe('a setup left pointing at the retired hosted service', () => {
+    it('reads as unconfigured, keeps the default endpoint and logs the notice once', () => {
+      writeSettings({
+        MEMINDEX_OPENROUTER_API_KEY: RETIRED_KEY,
+        MEMINDEX_OPENROUTER_BASE_URL: RETIRED_BASE,
+        MEMINDEX_OPENROUTER_MODEL: 'cmem-observer',
+      });
 
-    expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
-      apiKey: 'custom-env-key',
-      apiUrl: 'https://cmem.ai.evil.example/v1/chat/completions',
-      model: 'custom-model',
+      const config = resolveOpenRouterConfig(settingsPath);
+      resolveOpenRouterConfig(settingsPath);
+      isOpenRouterAvailable(settingsPath);
+
+      expect(config).toMatchObject({ apiKey: '', apiKeys: [], apiUrl: DEFAULT_OPENROUTER_API_URL, model: DEFAULT_MODEL });
+      expect(isOpenRouterAvailable(settingsPath)).toBe(false);
+      expect(noticeCount()).toBe(1);
+    });
+
+    it('does not send a personal key to openrouter.ai in its place', () => {
+      writeSettings({ MEMINDEX_OPENROUTER_BASE_URL: RETIRED_BASE });
+      writeFileSync(process.env.MEMINDEX_ENV_FILE!, 'OPENROUTER_API_KEY=sk-or-env-file\n');
+
+      expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({ apiKey: '', apiKeys: [] });
+    });
+
+    it('refuses the retired host given through the environment too', () => {
+      writeSettings({ MEMINDEX_OPENROUTER_API_KEY: 'sk-or-personal' });
+      process.env.OPENROUTER_BASE_URL = RETIRED_BASE;
+
+      expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({ apiKey: '', apiUrl: DEFAULT_OPENROUTER_API_URL });
+      expect(noticeCount()).toBe(1);
+    });
+
+    it('works again once the base URL is overridden to an ordinary endpoint', () => {
+      writeSettings({ MEMINDEX_OPENROUTER_API_KEY: RETIRED_KEY, MEMINDEX_OPENROUTER_BASE_URL: RETIRED_BASE });
+      process.env.MEMINDEX_OPENROUTER_BASE_URL = '';
+      process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-personal';
+
+      expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
+        apiKey: 'sk-or-personal',
+        apiKeys: ['sk-or-personal'],
+        apiUrl: DEFAULT_OPENROUTER_API_URL,
+      });
+    });
+
+    it('lets a personal key kept in .env stand in for a saved key from the retired service', () => {
+      writeSettings({ MEMINDEX_OPENROUTER_API_KEY: RETIRED_KEY, MEMINDEX_OPENROUTER_BASE_URL: RETIRED_BASE });
+      process.env.MEMINDEX_OPENROUTER_BASE_URL = '';
+      writeFileSync(process.env.MEMINDEX_ENV_FILE!, 'OPENROUTER_API_KEY=sk-or-from-env-file\n');
+
+      expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({
+        apiKey: 'sk-or-from-env-file',
+        apiUrl: DEFAULT_OPENROUTER_API_URL,
+      });
+      expect(noticeCount()).toBe(1);
+    });
+
+    it('drops the model only that service served when the base URL moves to an ordinary endpoint', () => {
+      writeSettings({
+        MEMINDEX_OPENROUTER_API_KEY: RETIRED_KEY,
+        MEMINDEX_OPENROUTER_BASE_URL: RETIRED_BASE,
+        MEMINDEX_OPENROUTER_MODEL: 'cmem-observer',
+      });
+      process.env.MEMINDEX_OPENROUTER_BASE_URL = '';
+      process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-personal';
+
+      const config = resolveOpenRouterConfig(settingsPath);
+      writeSettings({ MEMINDEX_OPENROUTER_BASE_URL: '' });
+      const defaultModel = resolveOpenRouterConfig(settingsPath).model;
+      expect(config.model).not.toBe('cmem-observer');
+      expect(config.model).toBe(defaultModel);
+      writeSettings({ MEMINDEX_OPENROUTER_BASE_URL: '', MEMINDEX_OPENROUTER_MODEL: 'deepseek/deepseek-chat' });
+      process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-personal';
+      expect(resolveOpenRouterConfig(settingsPath).model).toBe('deepseek/deepseek-chat');
+    });
+
+    it('never returns its key for openrouter.ai, a custom host or the rotation list', () => {
+      for (const baseUrl of ['', 'https://api.deepseek.com', 'http://localhost:1234/v1']) {
+        writeSettings({
+          MEMINDEX_OPENROUTER_API_KEY: RETIRED_KEY,
+          MEMINDEX_OPENROUTER_API_KEYS: `${RETIRED_KEY}2,sk-or-pool`,
+          MEMINDEX_OPENROUTER_BASE_URL: baseUrl,
+        });
+
+        const config = resolveOpenRouterConfig(settingsPath);
+
+        expect(config.apiKey).toBe('sk-or-pool');
+        expect(config.apiKeys).toEqual(['sk-or-pool']);
+      }
+      expect(noticeCount()).toBe(1);
+    });
+
+    it('treats a setup holding only its key as unconfigured', () => {
+      writeSettings({ MEMINDEX_OPENROUTER_API_KEY: RETIRED_KEY });
+
+      expect(resolveOpenRouterConfig(settingsPath)).toMatchObject({ apiKey: '', apiKeys: [] });
+      expect(isOpenRouterAvailable(settingsPath)).toBe(false);
+    });
+
+    it('makes no request when the provider runs on such a setup', async () => {
+      writeSettings({ MEMINDEX_OPENROUTER_API_KEY: RETIRED_KEY, MEMINDEX_OPENROUTER_BASE_URL: RETIRED_BASE });
+      const originalFetch = globalThis.fetch;
+      const requested: string[] = [];
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        requested.push(String(input));
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch;
+
+      class ProviderOnThisSetup extends OpenRouterProvider {
+        protected override getConfig() {
+          return resolveOpenRouterConfig(settingsPath);
+        }
+      }
+
+      try {
+        const provider = new ProviderOnThisSetup({} as never, {} as never);
+        await expect(provider.startSession({} as never)).rejects.toThrow('OpenRouter API key not configured');
+        await expect(provider.formatTelegramWrapup({} as never)).rejects.toThrow('OpenRouter API key not configured');
+        expect(requested).toEqual([]);
+        expect(noticeCount()).toBe(1);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
     });
   });
 });

@@ -99,12 +99,14 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
       MEMINDEX_CHROMA_API_KEY: 'chroma-secret-abcd',
       MEMINDEX_CLOUD_SYNC_TOKEN: 'sync-token-wxyz',
       MEMINDEX_TV_TOKEN: 'tv-token-9999',
-      MEMINDEX_PRO_MEMORY_KEY: 'pro-memory-key-aaaa',
       MEMINDEX_GROK_BOT_WEBHOOK_SECRET: 'brainbeat-secret-bbbb',
       MEMINDEX_GROK_BOT_WEBHOOK_URL: 'https://bot.example/hook?token=cccc',
     };
+    // A key a retired hosted service left in the file: never echoed in clear.
+    const legacyKey = 'retired-service-key-aaaa';
     writeFileSync(settingsPath, JSON.stringify({
       ...secrets,
+      MEMINDEX_PRO_MEMORY_KEY: legacyKey,
       MEMINDEX_CONTEXT_SHOW_READ_TOKENS: 'false',
       MEMINDEX_CONTEXT_SHOW_WORK_TOKENS: 'true',
     }));
@@ -120,6 +122,7 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
     }
     expect(body.MEMINDEX_CONTEXT_SHOW_READ_TOKENS).toBe('false');
     expect(body.MEMINDEX_CONTEXT_SHOW_WORK_TOKENS).toBe('true');
+    expect(JSON.stringify(body)).not.toContain(legacyKey);
 
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(persisted.MEMINDEX_GEMINI_API_KEY).toBe('gemini-secret-1234');

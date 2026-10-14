@@ -12,8 +12,6 @@ Use memindex's persistent memory in Cursor without a Claude Code subscription. C
 - **Context injection** via `.cursor/rules/` - relevant history included in every chat
 - **Web viewer** at http://localhost:38777 - browse and search your project history
 
-✨ **30 Day Free Trial — memory runs off-plan. Get up to 100% more usage from your plan** → https://cmem.ai/pro?from=docs
-
 **Why This Matters**: Every Cursor session starts fresh. MemIndex bridges that gap - your AI agent builds cumulative knowledge about your codebase, decisions, and patterns over time.
 
 ## Prerequisites
@@ -148,8 +146,6 @@ The worker runs in the background and handles:
    Should return: `{"status":"ready"}`
 
 4. **Open the web viewer**: http://localhost:38777
-
-✨ **30 Day Free Trial — memory runs off-plan. Get up to 100% more usage from your plan** → https://cmem.ai/pro?from=docs
 
 ## How It Works
 

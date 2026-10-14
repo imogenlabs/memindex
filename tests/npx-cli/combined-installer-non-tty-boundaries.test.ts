@@ -77,7 +77,6 @@ const installPaths = { ...await import('../../src/npx-cli/utils/paths.js') };
 mock.module('../../src/npx-cli/utils/paths.js', () => ({ ...installPaths, readPluginVersion: () => '0.0.0-test' }));
 const prompts = { ...await import('@clack/prompts') };
 const banner = { ...await import('../../src/npx-cli/banner.js') };
-const usage = { ...await import('../../src/npx-cli/install/usage-summary.js') };
 const spawnGate = { ...await import('../../src/shared/worker-spawn-gate.js') };
 const runtime = { ...await import('../../src/npx-cli/install/setup-runtime.js') };
 mock.module('@clack/prompts', () => ({
@@ -85,7 +84,6 @@ mock.module('@clack/prompts', () => ({
   tasks: async () => { taskBoundaryCalls++; throw new Error('Unexpected interactive tasks'); },
 }));
 mock.module('../../src/npx-cli/banner.js', () => ({ ...banner, playBanner: async () => {} }));
-mock.module('../../src/npx-cli/install/usage-summary.js', () => ({ ...usage, readUsageSummary: async () => null }));
 mock.module('../../src/shared/worker-spawn-gate.js', () => ({
   ...spawnGate,
   holdSpawnLock: async () => { taskBoundaryCalls++; throw new Error('Unexpected installer task boundary'); },
@@ -142,7 +140,6 @@ afterAll(() => {
   stderr.mockRestore(); stdout.mockRestore();
   mock.module('@clack/prompts', () => prompts);
   mock.module('../../src/npx-cli/banner.js', () => banner);
-  mock.module('../../src/npx-cli/install/usage-summary.js', () => usage);
   mock.module('../../src/shared/worker-spawn-gate.js', () => spawnGate);
   mock.module('../../src/npx-cli/install/setup-runtime.js', () => runtime);
   mock.module('../../src/npx-cli/utils/paths.js', () => installPaths);

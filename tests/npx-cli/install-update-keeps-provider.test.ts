@@ -7,6 +7,7 @@ import { dirname, join } from 'path';
 import { USER_SETTINGS_PATH } from '../../src/shared/paths.js';
 import { promptProvider, validateNonInteractiveProvider, type InstallOptions } from '../../src/npx-cli/commands/install.js';
 import { createInstallSummary, InstallAbortError } from '../../src/npx-cli/install/error-reporter.js';
+import { RETIRED_HOSTED_NOTICE } from '../../src/shared/retired-hosted-memory.js';
 
 // `npx memindex update` runs the install command with no options, and an
 // agent shell has no TTY (nor does bun test). These tests drive the provider
@@ -19,6 +20,8 @@ import { createInstallSummary, InstallAbortError } from '../../src/npx-cli/insta
 // R4-8: a rotation pool with the single key left empty (#3941, documented)
 // aborted the update.
 
+// A setup left behind by upstream's hosted memory service, which MemIndex does
+// not use: its domain as the endpoint and its account key in the OpenRouter slot.
 const ACCOUNT_SETTINGS = {
   MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
   MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
@@ -39,7 +42,7 @@ const ENV_KEYS = [
 async function runUpdateProviderStep(): Promise<{ provider: string; options: InstallOptions }> {
   const options: InstallOptions = {};
   validateNonInteractiveProvider(options, createInstallSummary());
-  const provider = await promptProvider(options, null, '0.0.0-test');
+  const provider = await promptProvider(options);
   return { provider, options };
 }
 
@@ -104,12 +107,14 @@ describe('npx memindex update keeps the configured provider', () => {
     expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
   });
 
-  it('keeps a gateway account untouched', async () => {
+  it('tells a setup that points at the retired hosted service what to pick, and changes nothing', async () => {
     const before = writeSettings({ ...ACCOUNT_SETTINGS, MEMINDEX_PROVIDER: 'openrouter' });
 
-    const { provider } = await runUpdateProviderStep();
+    const error = await runUpdateProviderStep().catch((caught: unknown) => caught);
 
-    expect(provider).toBe('openrouter');
+    expect(error).toBeInstanceOf(InstallAbortError);
+    expect((error as InstallAbortError).remediation).toBe(RETIRED_HOSTED_NOTICE);
+    expect((error as InstallAbortError).remediation).toContain('--provider claude');
     expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
   });
 
@@ -153,7 +158,7 @@ describe('npx memindex update keeps the configured provider', () => {
     expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
   });
 
-  it('holds the gateway to its saved key: an exported key or a pool does not count', async () => {
+  it('does not let an exported key rescue a saved endpoint on the retired service', async () => {
     writeSettings({
       ...ACCOUNT_SETTINGS,
       MEMINDEX_PROVIDER: 'openrouter',
@@ -165,7 +170,7 @@ describe('npx memindex update keeps the configured provider', () => {
     await expect(runUpdateProviderStep()).rejects.toBeInstanceOf(InstallAbortError);
   });
 
-  it('counts an exported key once an exported base URL moves off the gateway', async () => {
+  it('keeps openrouter once an exported base URL moves off the retired service', async () => {
     writeSettings({ ...ACCOUNT_SETTINGS, MEMINDEX_PROVIDER: 'openrouter', MEMINDEX_OPENROUTER_API_KEY: '' });
     process.env.MEMINDEX_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
     process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-v1-exported';

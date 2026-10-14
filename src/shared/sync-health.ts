@@ -39,10 +39,10 @@ export interface SyncAuthFailure {
 export const SYNC_AUTH_MESSAGES: Record<SyncAuthCode, string> = {
   invalid_token:
     'Cloud sync is paused: this device\'s sync token is no longer valid (connecting another machine can rotate it). '
-    + 'Reconnect at https://cmem.ai (Connect), then restart memindex. Your local memories are safe.',
+    + 'Get a new token from your sync hub, put it in settings.json, then restart memindex. Your local memories are safe.',
   subscription_inactive:
-    'Cloud sync is paused: your CMEM Pro trial or subscription is not active. '
-    + 'Renew at https://cmem.ai/pro and sync resumes on its own within the hour. Your local memories are safe.',
+    'Cloud sync is paused: your sync hub says this account is not active. '
+    + 'Once the hub accepts it again, sync resumes on its own within the hour. Your local memories are safe.',
 };
 
 /**

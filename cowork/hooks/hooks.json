@@ -1,5 +1,5 @@
 {
-  "description": "MemIndex Cowork hooks — thin HTTP shims to cmem.ai (Pro runs the worker/observer server-side)",
+  "description": "MemIndex Cowork hooks — thin HTTP shims to a server you configure",
   "hooks": {
     "SessionStart": [
       {

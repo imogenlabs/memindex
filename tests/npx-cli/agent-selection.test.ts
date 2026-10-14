@@ -21,7 +21,7 @@ describe('installer initial agent selection', () => {
 
 describe.skipIf(process.platform === 'win32')('Claude Code host installation failures', () => {
   function runDownload(script: string): number | null {
-    const dir = mkdtempSync(join(tmpdir(), 'cmem-host-download-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-host-download-'));
     try {
       writeFileSync(join(dir, 'curl'), '#!/bin/sh\n' + script, { mode: 0o755 });
       return spawnSync('/bin/bash', ['-c', claudeCodeInstallCommand(false)], {

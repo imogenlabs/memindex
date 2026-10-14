@@ -5,6 +5,6 @@
   "homepage": "https://github.com/smashingtags/memindex",
   "skills": "./memindex-grok-bot/skills/",
   "mcpServers": "./memindex-grok-bot/mcp.json",
-  "keywords": ["memindex", "cmem", "grok-bot"],
+  "keywords": ["memindex", "grok-bot"],
   "category": "Productivity"
 }

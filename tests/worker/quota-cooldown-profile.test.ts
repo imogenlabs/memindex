@@ -145,7 +145,7 @@ describe('quota cooldown breaker — per-account claude profile', () => {
     const routes = new SessionRoutes(sessionManager as any, {} as any, claude as any, idle as any, idle as any,
       {} as any, {} as any, { finalizeSession: async () => {} } as any);
     spyOn(providerDispatch, 'selectProviderForGenerator')
-      .mockReturnValue({ provider: 'claude', gatewayProbeClaimId: null });
+      .mockReturnValue({ provider: 'claude' });
 
     try {
       await routes.ensureGeneratorRunning(session.sessionDbId, 'observation');
