@@ -22,11 +22,11 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/smashingtags/memindex.git"
+    "url": "https://github.com/imogenlabs/memindex.git"
   },
-  "homepage": "https://github.com/smashingtags/memindex#readme",
+  "homepage": "https://github.com/imogenlabs/memindex#readme",
   "bugs": {
-    "url": "https://github.com/smashingtags/memindex/issues"
+    "url": "https://github.com/imogenlabs/memindex/issues"
   },
   "type": "module",
   "bin": {
