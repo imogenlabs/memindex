@@ -1,23 +1,148 @@
-import { mock } from 'bun:test';
-import { mkdtempSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { afterAll, mock } from 'bun:test';
+import { createRequire } from 'module';
+import { homedir, tmpdir } from 'os';
+import { promisify } from 'util';
+import { join, sep } from 'path';
 
 /**
- * Data-dir tripwire (Phase 6, worker-restart plan): no test may ever touch the
- * real ~/.memindex. src/shared/paths.ts freezes DATA_DIR at first evaluation
- * (env MEMINDEX_DATA_DIR wins), and module-level consts like ProcessManager's
- * PID_FILE inherit that frozen value — so the env var must point at a safe
- * directory BEFORE any module loads. This preload runs first (bunfig.toml
- * [test].preload), so when the env var is unset we pin it to a fresh per-run
- * temp dir. Tests that want tighter isolation still override it per-file /
- * per-test; this only fills the default so nothing can fall through to the
- * real data dir. The leaked temp dir per run is deliberate: correctness over
- * cleanup (an afterAll here could rip the dir out from under frozen module
- * constants while later test files still run).
+ * Data-dir isolation (AMEM-26). No test may touch the real ~/.memindex.
+ *
+ * src/shared/paths.ts freezes DATA_DIR at first evaluation (env MEMINDEX_DATA_DIR
+ * wins), and module-level consts like ProcessManager's PID_FILE inherit that
+ * frozen value, so the env var must point at a safe directory BEFORE any module
+ * loads. This preload runs first (bunfig.toml [test].preload), so it pins the
+ * data dir to a fresh per-run temp dir. Tests that want tighter
+ * isolation still override per-file; this only fills the default. The temp dir
+ * is leaked on purpose: an afterAll here could rip it out from under frozen
+ * module constants while later test files still run.
+ *
+ * Why children need help: Bun (1.3.x) does not hand runtime changes to
+ * process.env on to a child started without an explicit `env`. A child spawned
+ * as `Bun.spawn([bun, script])` would see the original shell environment, resolve
+ * the real ~/.memindex and write its settings and logs there. The spawn wrappers
+ * below make "no env given" mean "the env this run set up".
+ *
+ * Why it fails loudly, three ways: MEMINDEX_TEST_FORBIDDEN_DATA_DIR names the real
+ * data dir and resolveDataDir() throws if it would return it (in this process or
+ * any child); in-process writes into the real folder are blocked at the fs call and
+ * named by their stack; and if the folder did not exist when the run began but does
+ * when it ends, the run fails at the end.
  */
-if (!process.env.MEMINDEX_DATA_DIR) {
-  process.env.MEMINDEX_DATA_DIR = mkdtempSync(join(tmpdir(), 'memindex-test-run-'));
+// fs is reached through require, never a static import: an ESM namespace snapshots
+// its exports the first time anything imports it, and the guard below has to patch
+// them before that happens or later `import { mkdirSync } from 'fs'` would miss it.
+const requireBuiltin = createRequire(import.meta.url);
+const fsBuiltin = requireBuiltin('node:fs');
+const { existsSync, mkdtempSync, realpathSync } = fsBuiltin;
+const realDataDir = join(realpathSyncOr(homedir()), '.memindex');
+function realpathSyncOr(path: string): string {
+  try { return realpathSync(path); } catch { return path; }
+}
+const realDataDirExistedAtStart = existsSync(realDataDir);
+const runRoot = mkdtempSync(join(tmpdir(), 'memindex-test-run-'));
+if (!process.env.MEMINDEX_DATA_DIR) process.env.MEMINDEX_DATA_DIR = runRoot;
+process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR = realDataDir;
+
+const hasPlainOptions = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function inheritRunEnv(args: unknown[]): unknown[] {
+  const withEnv = (options: Record<string, unknown>) => (options.env === undefined ? { ...options, env: process.env } : options);
+  const optionsAt = Array.isArray(args[1]) ? 2 : 1;
+  const next = [...args];
+  const given = next[optionsAt];
+  if (hasPlainOptions(given)) next[optionsAt] = withEnv(given);
+  else if (given === undefined) next.splice(optionsAt, 1, { env: process.env });
+  else if (typeof given === 'function') next.splice(optionsAt, 0, { env: process.env });
+  return next;
+}
+
+const childProcess = requireBuiltin('node:child_process');
+for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) {
+  const original = childProcess[name];
+  if (typeof original !== 'function') continue;
+  const wrapped = function (this: unknown, ...args: unknown[]) {
+    return original.apply(this, inheritRunEnv(args));
+  };
+  // Keep everything else on the function (name, length, the util.promisify.custom
+  // hook that makes promisify(execFile) resolve { stdout, stderr }), then route the
+  // promisified form through the same env default.
+  Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(original));
+  const promisified = original[promisify.custom];
+  if (typeof promisified === 'function') {
+    Object.defineProperty(wrapped, promisify.custom, {
+      value: (...args: unknown[]) => promisified.apply(original, inheritRunEnv(args)),
+      configurable: true,
+    });
+  }
+  childProcess[name] = wrapped;
+}
+for (const name of ['spawn', 'spawnSync'] as const) {
+  const original = Bun[name] as (...args: unknown[]) => unknown;
+  (Bun as unknown as Record<string, unknown>)[name] = function (this: unknown, ...args: unknown[]) {
+    const optionsAt = Array.isArray(args[0]) ? 1 : 0;
+    const options = args[optionsAt];
+    const next = [...args];
+    if (hasPlainOptions(options)) {
+      if (options.env === undefined) next[optionsAt] = { ...options, env: process.env };
+    } else if (optionsAt === 1) {
+      next[1] = { env: process.env };
+    }
+    return original.apply(this, next);
+  };
+}
+
+// Writes from this process. A test that reaches the real folder through some path
+// the env var does not cover (a hand-built `~/.memindex`, a mocked paths module)
+// is stopped at the write and named by its stack, instead of quietly polluting
+// someone's live memory.
+const realDataDirPrefix = realDataDir + sep;
+const writesRealDataDir = (target: unknown): boolean => {
+  let path: string;
+  if (typeof target === 'string') path = target;
+  else if (target instanceof URL) path = target.pathname;
+  else if (target instanceof Uint8Array) path = Buffer.from(target).toString();
+  else return false;
+  return path === realDataDir || path.startsWith(realDataDirPrefix);
+};
+const blockedWrites: string[] = [];
+const guardedWriters: Record<string, number[]> = {
+  mkdirSync: [0], writeFileSync: [0], appendFileSync: [0], copyFileSync: [1], renameSync: [1], cpSync: [1],
+};
+for (const [name, targetArgs] of Object.entries(guardedWriters)) {
+  const original = fsBuiltin[name];
+  fsBuiltin[name] = function (this: unknown, ...args: unknown[]) {
+    const hit = targetArgs.map(index => args[index]).find(writesRealDataDir);
+    if (hit !== undefined) {
+      const message = `A test wrote to the real data folder: ${name}(${String(hit)}). Point MEMINDEX_DATA_DIR at a temp dir.`;
+      const stack = new Error(message).stack ?? message;
+      blockedWrites.push(stack);
+      throw new Error(message);
+    }
+    return original.apply(this, args);
+  };
+  Object.defineProperties(fsBuiltin[name], Object.getOwnPropertyDescriptors(original));
+}
+
+// bun test does not fire process 'exit' handlers, but a hook registered here runs
+// once at the end of the run. A write error that code swallowed, or a folder made
+// by a child process, still fails the run here. A script started with `bun file.ts`
+// from the repo root loads this file too, where afterAll() refuses to register.
+function failTheRunIfRealDataDirTouched(): void {
+  if (blockedWrites.length > 0) {
+    throw new Error(`${blockedWrites.length} write(s) into the real data folder ${realDataDir} were blocked. First:\n${blockedWrites[0]}`);
+  }
+  if (!realDataDirExistedAtStart && existsSync(realDataDir)) {
+    throw new Error(
+      `The test run created the real data folder ${realDataDir}. Some test started a process that resolved the real ` +
+      'home data dir; pass `env: process.env` to it, or point MEMINDEX_DATA_DIR at a temp dir.',
+    );
+  }
+}
+try {
+  afterAll(failTheRunIfRealDataDirTouched);
+} catch {
+  // not inside bun test
 }
 
 /**

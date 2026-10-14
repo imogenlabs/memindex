@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'bun:test';
+import { describe, it, expect, afterEach, beforeEach } from 'bun:test';
 import {
   paths,
   DATA_DIR,
@@ -85,10 +85,19 @@ describe('resolveDataDir tilde expansion', () => {
   // exercise the expansion without touching the real settings.json on disk.
   const sentinel = '/__memindex_test_no_real_dir__';
   const origEnv = process.env.MEMINDEX_DATA_DIR;
+  // These cases resolve the home data dir on purpose, as pure path arithmetic that
+  // touches no files. The preload's tripwire against that is switched off for them.
+  const origForbidden = process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR;
+
+  beforeEach(() => {
+    delete process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR;
+  });
 
   afterEach(() => {
     if (origEnv === undefined) delete process.env.MEMINDEX_DATA_DIR;
     else process.env.MEMINDEX_DATA_DIR = origEnv;
+    if (origForbidden === undefined) delete process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR;
+    else process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR = origForbidden;
   });
 
   it('returns an absolute path when the env var is a literal ~ (no stray ~ dir)', () => {
