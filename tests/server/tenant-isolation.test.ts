@@ -429,6 +429,11 @@ describe('tenant isolation (AMEM-13)', () => {
     routes = service.listRoutes();
     tenantA = await seedTenant('tenant-a');
     tenantB = await seedTenant('tenant-b');
+    // Different totals per team, and a kind only B has, so an unscoped or
+    // cross-team usage query shows up in the numbers.
+    await repos.usage.record({ teamId: tenantA.teamId, projectId: tenantA.p1.projectId, kind: 'request', quantity: 3 });
+    await repos.usage.record({ teamId: tenantB.teamId, projectId: tenantB.p1.projectId, kind: 'request', quantity: 7 });
+    await repos.usage.record({ teamId: tenantB.teamId, projectId: tenantB.p2.projectId, kind: 'tokens_in', quantity: 11 });
   }, 60_000);
 
   afterAll(async () => {
@@ -579,6 +584,13 @@ describe('tenant isolation (AMEM-13)', () => {
     }
     expect(failures).toEqual([]);
   }, 120_000);
+
+  it('usage totals are the caller\'s own team\'s, exactly', async () => {
+    const usageOf = async (key: string) =>
+      (JSON.parse((await http_({ method: 'GET', path: '/v1/usage', key })).text) as { usage: Record<string, number> }).usage;
+    expect(await usageOf(tenantA.keys.team)).toEqual({ request: 3 });
+    expect(await usageOf(tenantB.keys.team)).toEqual({ request: 7, tokens_in: 11 });
+  });
 
   it('a key minted through POST /v1/keys keeps the minter\'s team and project', async () => {
     const minted = await http_({ method: 'POST', path: '/v1/keys', key: tenantA.keys.p1, body: {} });
