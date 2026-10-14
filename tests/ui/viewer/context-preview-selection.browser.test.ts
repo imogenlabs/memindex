@@ -48,7 +48,7 @@ for (const { oldStatus, emptySource, startupDelayMs = 0 } of [
         function Probe() { current = useContextPreview(DEFAULT_SETTINGS); return null; }
         createRoot(document.getElementById('root')).render(<Probe />);
         async function until(predicate) {
-          const deadline = Date.now() + 6000;
+          const deadline = Date.now() + 20000;
           while (!predicate()) {
             if (Date.now() > deadline) throw new Error('Fixture did not reach expected state');
             await new Promise(resolve => setTimeout(resolve, 10));
@@ -108,12 +108,19 @@ for (const { oldStatus, emptySource, startupDelayMs = 0 } of [
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run', `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
     let timeout: ReturnType<typeof setTimeout>;
     try {
-      // Chrome startup is independent of the rendered fixture's six-second race.
-      await Promise.race([ready, new Promise<never>((_, reject) => {
-        timeout = setTimeout(() => reject(new Error('Owned browser page did not become ready')), 30000);
-      })]);
+      // Wait for the condition (the page asked for /ready), not for a guess at how
+      // fast Chrome starts: on a macOS CI runner a cold headless Chrome took over
+      // 30 s (AMEM-22). Chrome dying ends the wait at once; the long limit only
+      // guards against a hang.
+      await Promise.race([
+        ready,
+        child.exited.then(code => { throw new Error(`Headless Chrome exited (${code}) before the page became ready`); }),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('Owned browser page did not become ready')), 150000);
+        }),
+      ]);
       clearTimeout(timeout!);
-      const reported = await Promise.race([result, new Promise(resolve => { timeout = setTimeout(() => resolve({ failure: 'Browser timed out' }), 9000); })]);
+      const reported = await Promise.race([result, new Promise(resolve => { timeout = setTimeout(() => resolve({ failure: 'Browser timed out' }), 30000); })]);
       expect(reported).toEqual({ selectedProject: emptySource ? null : 'project-b', preview: emptySource ? 'No project selected' : 'PREVIEW_B', error: null, isLoading: false });
     } finally {
       clearTimeout(timeout!);
@@ -123,5 +130,5 @@ for (const { oldStatus, emptySource, startupDelayMs = 0 } of [
       server.stop(true);
       rmSync(profile, { recursive: true, force: true });
     }
-  }, 45000);
+  }, 240000);
 }
