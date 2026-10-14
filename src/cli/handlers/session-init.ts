@@ -17,7 +17,7 @@ import { shouldTrackProject as defaultShouldTrackProject } from '../../shared/sh
 import { loadFromFileOnce as defaultLoadFromFileOnce } from '../../shared/hook-settings.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { SERVER_CONTEXT_MAX_LIMIT } from '../../shared/server-context-limits.js';
-import { isCodexInternalPrompt, isInternalProtocolPayload, stripTags } from '../../utils/tag-stripping.js';
+import { isCodexInternalPrompt, isInternalProtocolPayload } from '../../utils/tag-stripping.js';
 import {
   resolveRuntimeContext as defaultResolveRuntimeContext,
   logServerFallback as defaultLogServerFallback,
@@ -58,6 +58,8 @@ let dependencies = defaultDependencies;
 // of it, so a server fallback still leaves the worker path a real share.
 const SESSION_INIT_SERVER_TIMEOUT_DIVISOR = 2;
 const SERVER_SEMANTIC_QUERY_MAX_TERMS = 12;
+// A closed <private> block only, like the memory tag stripper; no settings read.
+const PRIVATE_BLOCK_RE = /<private\b[^>]*>[\s\S]*?<\/private\s*>/gi;
 const SERVER_SEMANTIC_CONTEXT_MAX_CHARS = 10_000;
 const SESSION_INIT_MIN_REMAINING_TIMEOUT_MS = 500;
 const CODEX_SESSION_INIT_REQUEST_TIMEOUT_MS = 2_000;
@@ -409,7 +411,7 @@ async function startServerSession(
  */
 export function buildServerSemanticQuery(prompt: string): string | null {
   // <private> text must never leave the machine, and the server logs the query.
-  const words = stripTags(prompt).stripped.toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? [];
+  const words = prompt.replace(PRIVATE_BLOCK_RE, ' ').toLowerCase().match(/[\p{L}\p{N}_]{4,}/gu) ?? [];
   const distinct = [...new Set(words)].slice(0, SERVER_SEMANTIC_QUERY_MAX_TERMS);
   return distinct.length > 0 ? distinct.join(' or ') : null;
 }
