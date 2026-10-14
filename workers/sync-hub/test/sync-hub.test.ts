@@ -852,7 +852,7 @@ describe("large cursor pagination", () => {
 			}
 		}
 		expect(count).toBe(10_001);
-	});
+	}, 60_000); // a guard against a hang, not a speed check: 10,001 writes take ~5 s on the older self-hosted runners
 
 	it("orders '9' before '10' and a pull after the cursor returns only new rows", async () => {
 		const stub = hub("seq-length-boundary");

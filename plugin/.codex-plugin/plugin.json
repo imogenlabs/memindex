@@ -6,8 +6,8 @@
     "name": "Michael Ashley",
     "url": "https://github.com/smashingtags"
   },
-  "homepage": "https://github.com/smashingtags/memindex#readme",
-  "repository": "https://github.com/smashingtags/memindex",
+  "homepage": "https://github.com/imogenlabs/memindex#readme",
+  "repository": "https://github.com/imogenlabs/memindex",
   "license": "Apache-2.0",
   "keywords": [
     "claude",
@@ -35,7 +35,7 @@
       "Interactive",
       "Write"
     ],
-    "websiteURL": "https://github.com/smashingtags/memindex",
+    "websiteURL": "https://github.com/imogenlabs/memindex",
     "defaultPrompt": [
       "Find what I already learned about this codebase before I start a new task.",
       "Show recent observations related to the files I am editing right now.",

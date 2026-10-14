@@ -1,18 +1,9 @@
 name: Windows
 
+# AMEM-40: there is no self-hosted Windows runner and GitHub-hosted minutes are
+# not paid for, so this suite runs on demand only (Actions > Windows > Run).
 on:
-  pull_request:
-    paths:
-      - 'src/**'
-      - 'tests/**'
-      - 'plugin/scripts/**'
-      - 'scripts/**'
-      - 'tests/scripts/**'
-      - 'package.json'
-      - 'bunfig.toml'
-      - '.github/workflows/windows.yml'
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 jobs:
   build:
