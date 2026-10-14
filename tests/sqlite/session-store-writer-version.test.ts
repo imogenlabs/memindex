@@ -8,7 +8,7 @@
 // The stamp is the highest SessionStore migration version this binary knows
 // (LATEST_SCHEMA_VERSION), not the plugin semver (#4602 review): most
 // releases don't touch the schema, so a semver comparison turned harmless
-// downgrades — one bad patch rolled back, two hosts sharing ~/.agent-mem on
+// downgrades — one bad patch rolled back, two hosts sharing ~/.memindex on
 // different bundled versions, the plan-16 stale-plugin-dir spawn — into full
 // outages. The refusal (#4602 review) fires only when the database's schema
 // is newer than the running binary's chain, before any DDL, with a typed
@@ -36,7 +36,7 @@ const EPOCH = 1751328000000;
 let tempDir: string | null = null;
 
 function makeTempDir(): string {
-  tempDir = mkdtempSync(path.join(tmpdir(), 'agent-mem-writer-version-'));
+  tempDir = mkdtempSync(path.join(tmpdir(), 'memindex-writer-version-'));
   return tempDir;
 }
 
@@ -49,7 +49,7 @@ afterEach(() => {
 
 /** A pre-v7 file DB: the observations FK lacks ON UPDATE CASCADE and the table lacks discovery_tokens. */
 function createLegacyDbFile(dir: string): string {
-  const dbPath = path.join(dir, 'agent-mem-test.db');
+  const dbPath = path.join(dir, 'memindex-test.db');
   const db = new Database(dbPath);
   db.run(`
     CREATE TABLE schema_versions (
@@ -110,7 +110,7 @@ function snapshotFile(dbPath: string): { stamp: number; integrity: string; table
 describe('schema writer-version stamp', () => {
   it('pins LATEST_SCHEMA_VERSION to MAX(version) FROM schema_versions after a fresh open (#4602 review)', () => {
     const dir = makeTempDir();
-    const dbPath = path.join(dir, 'agent-mem-test.db');
+    const dbPath = path.join(dir, 'memindex-test.db');
 
     const store = new SessionStore(dbPath);
     const maxApplied = store.db.prepare('SELECT MAX(version) AS v FROM schema_versions').get() as { v: number };
@@ -140,7 +140,7 @@ describe('schema writer-version stamp', () => {
     expect(typed.reason).toBe('schema_newer_than_binary');
     expect(typed.message).toContain(`schema v${newerStamp}`);
     expect(typed.message).toContain(`knows up to schema v${LATEST_SCHEMA_VERSION}`);
-    expect(typed.message).toMatch(/upgrade agent-mem/i);
+    expect(typed.message).toMatch(/upgrade memindex/i);
 
     const after = snapshotFile(dbPath);
     expect(after).toEqual(before);
@@ -178,7 +178,7 @@ describe('schema writer-version stamp', () => {
 
   it('plugin semver rollback with an unchanged schema is not an outage: an equally-stamped DB reopens', () => {
     const dir = makeTempDir();
-    const dbPath = path.join(dir, 'agent-mem-test.db');
+    const dbPath = path.join(dir, 'memindex-test.db');
 
     // "Newer plugin" writes the DB: the stamp names the schema, not the semver.
     const first = new SessionStore(dbPath);
@@ -212,7 +212,7 @@ describe('schema writer-version stamp', () => {
 
   it('migrates an older schema stamp up to the current version', () => {
     const dir = makeTempDir();
-    const db = new Database(path.join(dir, 'agent-mem-test.db'));
+    const db = new Database(path.join(dir, 'memindex-test.db'));
     db.run('CREATE TABLE marker (id INTEGER)');
     const olderStamp = LATEST_SCHEMA_VERSION - 14;
     db.run(`PRAGMA user_version = ${olderStamp}`);
@@ -274,7 +274,7 @@ describe('schema writer-version stamp', () => {
 
     // The guard ordering does not affect the normal path: a compatible DB is
     // still pragma-configured by the same helper.
-    const adoptedPath = path.join(dir, 'agent-mem-adopted.db');
+    const adoptedPath = path.join(dir, 'memindex-adopted.db');
     new Database(adoptedPath).close();
     const adopted = openGuardedSqliteDatabase(adoptedPath);
     expect(journalMode(adopted)).toBe('wal');
@@ -283,7 +283,7 @@ describe('schema writer-version stamp', () => {
 
   it('stamps after SessionSearch recreates missing FTS tables — the #3609 damage scenario', () => {
     const dir = makeTempDir();
-    const dbPath = path.join(dir, 'agent-mem-test.db');
+    const dbPath = path.join(dir, 'memindex-test.db');
     const store = new SessionStore(dbPath);
     expect(readSchemaWriterStamp(store.db)).toBe(LATEST_SCHEMA_VERSION);
     // The migration chain builds no FTS objects; an older binary (or the
@@ -343,7 +343,7 @@ describe('schema writer-version stamp', () => {
 
     it('SessionSearch refuses when a newer worker stamps after its first check, and writes no FTS DDL', () => {
       const dir = makeTempDir();
-      const dbPath = path.join(dir, 'agent-mem-test.db');
+      const dbPath = path.join(dir, 'memindex-test.db');
       new SessionStore(dbPath).close();
       const newerStamp = LATEST_SCHEMA_VERSION + 1;
       const raced = new ConnectionRacedByNewerWorker(dbPath, newerStamp);

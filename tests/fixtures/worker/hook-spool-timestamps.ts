@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const source = (path: string) => resolve(import.meta.dir, '../../../src', path);
-const dataDir = process.env.AGENT_MEM_DATA_DIR!;
+const dataDir = process.env.MEMINDEX_DATA_DIR!;
 const projectDir = join(dataDir, 'project');
 
 mock.module(source('services/integrations/TelegramNotifier.ts'), () => ({ notifyTelegram: () => Promise.resolve() }));
@@ -16,8 +16,8 @@ mock.module(source('services/integrations/CursorHooksInstaller.ts'), () => ({ up
 const { SettingsDefaultsManager } = await import(source('shared/SettingsDefaultsManager.ts'));
 SettingsDefaultsManager.loadFromFile = () => ({
   ...SettingsDefaultsManager.getAllDefaults(),
-  AGENT_MEM_SKIP_TOOLS: '', AGENT_MEM_EXCLUDED_PROJECTS: '',
-  AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
+  MEMINDEX_SKIP_TOOLS: '', MEMINDEX_EXCLUDED_PROJECTS: '',
+  MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false',
 });
 const { SessionStore } = await import(source('services/sqlite/SessionStore.ts'));
 const { SessionSearch } = await import(source('services/sqlite/SessionSearch.ts'));

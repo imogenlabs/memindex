@@ -466,14 +466,14 @@ const KINDS: KindSpec[] = [
 ];
 
 export type CloudSyncSettingKeys = Pick<SettingsDefaults,
-  | 'AGENT_MEM_CLOUD_SYNC_TOKEN'
-  | 'AGENT_MEM_CLOUD_SYNC_USER_ID'
-  | 'AGENT_MEM_CLOUD_SYNC_HUB_URL'
-  | 'AGENT_MEM_CLOUD_SYNC_DEVICE_ID'
-  | 'AGENT_MEM_CLOUD_SYNC_DEVICE_NAME'
+  | 'MEMINDEX_CLOUD_SYNC_TOKEN'
+  | 'MEMINDEX_CLOUD_SYNC_USER_ID'
+  | 'MEMINDEX_CLOUD_SYNC_HUB_URL'
+  | 'MEMINDEX_CLOUD_SYNC_DEVICE_ID'
+  | 'MEMINDEX_CLOUD_SYNC_DEVICE_NAME'
 > & Partial<Pick<SettingsDefaults,
-  | 'AGENT_MEM_CLOUD_SYNC_CONTENT_BATCH_SIZE'
-  | 'AGENT_MEM_CLOUD_SYNC_REQUEST_TIMEOUT_MS'
+  | 'MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE'
+  | 'MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS'
 >>;
 
 export interface CloudSyncOptions {
@@ -595,13 +595,13 @@ export class CloudSync {
 
   constructor(db: Database, settings: CloudSyncSettingKeys, options: CloudSyncOptions = {}) {
     this.db = db;
-    this.token = settings.AGENT_MEM_CLOUD_SYNC_TOKEN ?? '';
-    this.userId = settings.AGENT_MEM_CLOUD_SYNC_USER_ID ?? '';
+    this.token = settings.MEMINDEX_CLOUD_SYNC_TOKEN ?? '';
+    this.userId = settings.MEMINDEX_CLOUD_SYNC_USER_ID ?? '';
     // Launch contract: the Hub URL has no default. Empty means sync is off;
     // there is no application-API or per-kind fallback lane.
-    this.hubUrl = (settings.AGENT_MEM_CLOUD_SYNC_HUB_URL ?? '').trim().replace(/\/+$/, '');
+    this.hubUrl = (settings.MEMINDEX_CLOUD_SYNC_HUB_URL ?? '').trim().replace(/\/+$/, '');
     // Human-readable device label for the dashboard's Devices panel.
-    this.deviceName = (settings.AGENT_MEM_CLOUD_SYNC_DEVICE_NAME || hostname() || '').slice(0, 80);
+    this.deviceName = (settings.MEMINDEX_CLOUD_SYNC_DEVICE_NAME || hostname() || '').slice(0, 80);
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.settingsPath = options.settingsPath ?? USER_SETTINGS_PATH;
     this.debounceMs = options.debounceMs ?? 1_500;
@@ -609,10 +609,10 @@ export class CloudSync {
     this.backoffInitialMs = options.backoffInitialMs ?? 30_000;
     this.backoffMaxMs = options.backoffMaxMs ?? 600_000;
     this.contentBatchSize = options.contentBatchSize ?? parseContentBatchSize(
-      settings.AGENT_MEM_CLOUD_SYNC_CONTENT_BATCH_SIZE,
+      settings.MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE,
     );
     this.requestTimeoutMs = options.requestTimeoutMs ?? parseRequestTimeoutMs(
-      settings.AGENT_MEM_CLOUD_SYNC_REQUEST_TIMEOUT_MS,
+      settings.MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS,
     );
     this.statusTimeoutMs = options.statusTimeoutMs ?? DEFAULT_STATUS_TIMEOUT_MS;
     this.authRetryMs = options.authRetryMs ?? DEFAULT_AUTH_RETRY_MS;
@@ -620,7 +620,7 @@ export class CloudSync {
     this.nextBackoffMs = this.backoffInitialMs;
 
     if (this.isConfigured()) {
-      this.deviceId = this.resolveDeviceId(settings.AGENT_MEM_CLOUD_SYNC_DEVICE_ID ?? '');
+      this.deviceId = this.resolveDeviceId(settings.MEMINDEX_CLOUD_SYNC_DEVICE_ID ?? '');
     }
   }
 
@@ -2078,7 +2078,7 @@ export class CloudSync {
   private persistDeviceId(deviceId: string): void {
     const result = updateSettingsDocument(
       this.settingsPath,
-      { AGENT_MEM_CLOUD_SYNC_DEVICE_ID: deviceId },
+      { MEMINDEX_CLOUD_SYNC_DEVICE_ID: deviceId },
       SettingsDefaultsManager.getAllDefaults(),
     );
     if (result.status === 'refused') throw result.error instanceof Error ? result.error : new Error(String(result.error));

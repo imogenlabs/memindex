@@ -11,7 +11,7 @@ import { isTreeSitterCliAvailable } from '../../../src/services/smart-file-read/
 // does not (package missing, or installed without its binary), which the
 // parser then runs from PATH.
 //
-// tests/preload.ts pins AGENT_MEM_DATA_DIR to a per-run temp dir; the fake
+// tests/preload.ts pins MEMINDEX_DATA_DIR to a per-run temp dir; the fake
 // install and PATH directories live under it.
 mkdirSync(resolveDataDir(), { recursive: true });
 const scratchRoot = mkdtempSync(join(resolveDataDir(), 'tree-sitter-bin-path-'));

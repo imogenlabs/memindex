@@ -53,7 +53,7 @@ export function parseRetryAfterMs(value: string | null): number | undefined {
 export interface RetryOptions {
   /** Maximum in-place retries of a refused-before-work send (in addition to the initial attempt). Default 2. */
   maxRetries?: number;
-  /** Per-attempt timeout in ms. Default: AGENT_MEM_LLM_TIMEOUT_MS (resolveLlmTimeoutMs). */
+  /** Per-attempt timeout in ms. Default: MEMINDEX_LLM_TIMEOUT_MS (resolveLlmTimeoutMs). */
   perAttemptTimeoutMs?: number;
   /** Base delay used for exponential backoff when no Retry-After was sent. Default 1s. */
   baseDelayMs?: number;
@@ -101,12 +101,12 @@ export interface RetryOptions {
 /** A Retry-After longer than this is not waited out in place. */
 export const MAX_RETRY_AFTER_MS = 60_000;
 
-/** Bounds shared with the other AGENT_MEM_*_TIMEOUT_MS settings. */
+/** Bounds shared with the other MEMINDEX_*_TIMEOUT_MS settings. */
 export const MAX_LLM_TIMEOUT_MS = 300_000;
 const LLM_TIMEOUT_BOUNDS = { min: 500, max: MAX_LLM_TIMEOUT_MS } as const;
 
 /**
- * Bounds-check one AGENT_MEM_*_TIMEOUT_MS value (env or settings.json).
+ * Bounds-check one MEMINDEX_*_TIMEOUT_MS value (env or settings.json).
  *
  * Complete integer only. parseInt('90000ms') would silently accept a typo
  * as 90000 — Greptile reproduced that on #3808. settings.json values come
@@ -146,8 +146,8 @@ function parseTimeoutMs(raw: unknown, keyName: string, fallbackMs: number): numb
  * 40–72s, p99 ~100–140s, so ~20% of its served requests were cut off. The
  * default (DEFAULT_LLM_TIMEOUT_MS) now clears that tail; see its note.
  *
- * Resolved like every other AGENT_MEM_* setting — env override first, then
- * ~/.agent-mem/settings.json — and on every call, so a settings change takes
+ * Resolved like every other MEMINDEX_* setting — env override first, then
+ * ~/.memindex/settings.json — and on every call, so a settings change takes
  * effect without a restart. Read here rather than through worker-utils'
  * readTimeoutEnv, which pulls in the supervisor and telemetry.
  */
@@ -155,9 +155,9 @@ export function resolveLlmTimeoutMs(
   env: NodeJS.ProcessEnv = process.env,
   settingsPath: string = USER_SETTINGS_PATH,
 ): number {
-  const raw = env.AGENT_MEM_LLM_TIMEOUT_MS
-    ?? SettingsDefaultsManager.loadFromFile(settingsPath, false).AGENT_MEM_LLM_TIMEOUT_MS;
-  return parseTimeoutMs(raw, 'AGENT_MEM_LLM_TIMEOUT_MS', DEFAULT_LLM_TIMEOUT_MS);
+  const raw = env.MEMINDEX_LLM_TIMEOUT_MS
+    ?? SettingsDefaultsManager.loadFromFile(settingsPath, false).MEMINDEX_LLM_TIMEOUT_MS;
+  return parseTimeoutMs(raw, 'MEMINDEX_LLM_TIMEOUT_MS', DEFAULT_LLM_TIMEOUT_MS);
 }
 
 /**
@@ -167,10 +167,10 @@ export function resolveLlmTimeoutMs(
  * file), so advising a settings.json edit then would change nothing.
  */
 function llmTimeoutRemedy(): string {
-  return process.env.AGENT_MEM_LLM_TIMEOUT_MS === undefined
-    ? `Raise AGENT_MEM_LLM_TIMEOUT_MS in ~/.agent-mem/settings.json (up to ${LLM_TIMEOUT_BOUNDS.max}) if the backend is simply slow.`
-    : `Raise AGENT_MEM_LLM_TIMEOUT_MS (up to ${LLM_TIMEOUT_BOUNDS.max}) if the backend is simply slow. `
-      + 'It is set in your environment, which overrides ~/.agent-mem/settings.json, so change it there.';
+  return process.env.MEMINDEX_LLM_TIMEOUT_MS === undefined
+    ? `Raise MEMINDEX_LLM_TIMEOUT_MS in ~/.memindex/settings.json (up to ${LLM_TIMEOUT_BOUNDS.max}) if the backend is simply slow.`
+    : `Raise MEMINDEX_LLM_TIMEOUT_MS (up to ${LLM_TIMEOUT_BOUNDS.max}) if the backend is simply slow. `
+      + 'It is set in your environment, which overrides ~/.memindex/settings.json, so change it there.';
 }
 
 /**
@@ -188,9 +188,9 @@ export function resolveFieldOptimizeTimeoutMs(
   env: NodeJS.ProcessEnv = process.env,
   settingsPath: string = USER_SETTINGS_PATH,
 ): number {
-  const raw = env.AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS
-    ?? SettingsDefaultsManager.loadFromFile(settingsPath, false).AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS;
-  return parseTimeoutMs(raw, 'AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS', FIELD_OPTIMIZE_TIMEOUT_MS);
+  const raw = env.MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS
+    ?? SettingsDefaultsManager.loadFromFile(settingsPath, false).MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS;
+  return parseTimeoutMs(raw, 'MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS', FIELD_OPTIMIZE_TIMEOUT_MS);
 }
 
 const DEFAULT_OPTIONS: Required<Pick<RetryOptions, 'maxRetries' | 'baseDelayMs' | 'maxDelayMs'>> = {

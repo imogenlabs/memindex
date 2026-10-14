@@ -26,14 +26,14 @@ import type { ConversationMessage } from '../../src/services/worker-types.js';
  * outcome regardless of the temp settings file preload created.
  */
 const ENV_KEYS = [
-  'AGENT_MEM_PROVIDER',
-  'AGENT_MEM_OPENAI_COMPAT_PRESET',
-  'AGENT_MEM_OPENAI_COMPAT_API_KEY',
-  'AGENT_MEM_OPENAI_COMPAT_API_KEYS',
-  'AGENT_MEM_OPENAI_COMPAT_BASE_URL',
-  'AGENT_MEM_OPENAI_COMPAT_MODEL',
-  'AGENT_MEM_OPENROUTER_API_KEY',
-  'AGENT_MEM_GEMINI_API_KEY',
+  'MEMINDEX_PROVIDER',
+  'MEMINDEX_OPENAI_COMPAT_PRESET',
+  'MEMINDEX_OPENAI_COMPAT_API_KEY',
+  'MEMINDEX_OPENAI_COMPAT_API_KEYS',
+  'MEMINDEX_OPENAI_COMPAT_BASE_URL',
+  'MEMINDEX_OPENAI_COMPAT_MODEL',
+  'MEMINDEX_OPENROUTER_API_KEY',
+  'MEMINDEX_GEMINI_API_KEY',
 ] as const;
 
 const NIM_BASE = 'https://integrate.api.nvidia.com/v1';
@@ -98,10 +98,10 @@ describe('resolveOpenAICompatConfig', () => {
   });
 
   it('takes base URL and model from the preset and appends /chat/completions', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'nvidia-nim';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'nvapi-test';
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'nvapi-test';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = '';
 
     const config = resolveOpenAICompatConfig();
     expect(config.apiUrl).toBe(`${NIM_BASE}/chat/completions`);
@@ -110,10 +110,10 @@ describe('resolveOpenAICompatConfig', () => {
   });
 
   it('lets an explicit base URL and model win over the preset', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'nvidia-nim';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'nvapi-test';
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = 'https://my-gateway.example.com/v1';
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'my/model';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'nvapi-test';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = 'https://my-gateway.example.com/v1';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = 'my/model';
 
     const config = resolveOpenAICompatConfig();
     expect(config.apiUrl).toBe('https://my-gateway.example.com/v1/chat/completions');
@@ -121,20 +121,20 @@ describe('resolveOpenAICompatConfig', () => {
   });
 
   it('does not double up when the base URL already names the path', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'custom';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'k';
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'm';
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = 'https://x.example.com/v1/chat/completions';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'custom';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'k';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = 'm';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = 'https://x.example.com/v1/chat/completions';
 
     expect(resolveOpenAICompatConfig().apiUrl).toBe('https://x.example.com/v1/chat/completions');
   });
 
   it('builds a rotation pool with the primary key first', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'nvidia-nim';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'nvapi-1';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEYS = 'nvapi-2, nvapi-3';
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'nvapi-1';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEYS = 'nvapi-2, nvapi-3';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = '';
 
     const config = resolveOpenAICompatConfig();
     expect(config.apiKeys).toEqual(['nvapi-1', 'nvapi-2', 'nvapi-3']);
@@ -142,11 +142,11 @@ describe('resolveOpenAICompatConfig', () => {
   });
 
   it('promotes the first listed key when only the list is set', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'nvidia-nim';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEYS = 'nvapi-a\nnvapi-b';
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEYS = 'nvapi-a\nnvapi-b';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = '';
 
     const config = resolveOpenAICompatConfig();
     expect(config.apiKey).toBe('nvapi-a');
@@ -154,10 +154,10 @@ describe('resolveOpenAICompatConfig', () => {
   });
 
   it('yields no endpoint for a bare custom preset', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'custom';
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'custom';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = '';
 
     expect(resolveOpenAICompatConfig().apiUrl).toBe('');
   });
@@ -172,10 +172,10 @@ describe('isOpenAICompatAvailable', () => {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEYS = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEYS = '';
   });
 
   afterEach(() => {
@@ -186,61 +186,61 @@ describe('isOpenAICompatAvailable', () => {
   });
 
   it('is available with a NIM preset and a key', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'nvidia-nim';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'nvapi-test';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'nvapi-test';
     expect(isOpenAICompatAvailable()).toBe(true);
   });
 
   it('is unavailable with a NIM preset and no key at all', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'nvidia-nim';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
     expect(isOpenAICompatAvailable()).toBe(false);
   });
 
   it('is available for a local preset with no key, once a model is set', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'ollama';
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'qwen3:8b';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'ollama';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = 'qwen3:8b';
     expect(isOpenAICompatAvailable()).toBe(true);
   });
 
   it('is unavailable for a local preset with no model — a model is not guessable', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'ollama';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'ollama';
     expect(isOpenAICompatAvailable()).toBe(false);
   });
 
   it('is unavailable for a bare custom preset', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'custom';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'custom';
     expect(isOpenAICompatAvailable()).toBe(false);
   });
 
   it('selects the provider only when settings name it', () => {
-    process.env.AGENT_MEM_PROVIDER = 'openai-compatible';
+    process.env.MEMINDEX_PROVIDER = 'openai-compatible';
     expect(isOpenAICompatSelected()).toBe(true);
-    process.env.AGENT_MEM_PROVIDER = 'openrouter';
+    process.env.MEMINDEX_PROVIDER = 'openrouter';
     expect(isOpenAICompatSelected()).toBe(false);
   });
 
   it('dispatch picks it when selected and configured', () => {
-    process.env.AGENT_MEM_PROVIDER = 'openai-compatible';
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'nvidia-nim';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'nvapi-test';
-    process.env.AGENT_MEM_OPENROUTER_API_KEY = '';
-    process.env.AGENT_MEM_GEMINI_API_KEY = '';
+    process.env.MEMINDEX_PROVIDER = 'openai-compatible';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'nvapi-test';
+    process.env.MEMINDEX_OPENROUTER_API_KEY = '';
+    process.env.MEMINDEX_GEMINI_API_KEY = '';
     expect(getSelectedProvider()).toBe('openai-compatible');
   });
 
   it('dispatch falls through to claude when selected but half-configured', () => {
     // The existing silent fall-through: a misconfigured provider must not fail
     // every observation, it must let Claude take over.
-    process.env.AGENT_MEM_PROVIDER = 'openai-compatible';
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'nvidia-nim';
-    process.env.AGENT_MEM_OPENROUTER_API_KEY = '';
-    process.env.AGENT_MEM_GEMINI_API_KEY = '';
+    process.env.MEMINDEX_PROVIDER = 'openai-compatible';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
+    process.env.MEMINDEX_OPENROUTER_API_KEY = '';
+    process.env.MEMINDEX_GEMINI_API_KEY = '';
     expect(getSelectedProvider()).toBe('claude');
   });
 });
 
 /**
- * The settings API validates AGENT_MEM_PROVIDER against a hardcoded list, and
+ * The settings API validates MEMINDEX_PROVIDER against a hardcoded list, and
  * the viewer POSTs the WHOLE settings object on every save (see
  * src/ui/viewer/hooks/useSettings.ts). A provider id missing from that list
  * therefore does not merely hide the option — it 400s every subsequent save
@@ -251,7 +251,7 @@ describe('settings API provider validation', () => {
   const validate = (provider: string): { valid: boolean; error?: string } =>
     (new SettingsRoutes({} as never) as unknown as {
       validateSettings(settings: unknown): { valid: boolean; error?: string };
-    }).validateSettings({ AGENT_MEM_PROVIDER: provider });
+    }).validateSettings({ MEMINDEX_PROVIDER: provider });
 
   it('accepts every provider id dispatch can select', () => {
     for (const provider of ['claude', 'gemini', 'openrouter', 'openai-compatible']) {
@@ -295,14 +295,14 @@ describe('classifyOpenAICompatError', () => {
     for (const status of [401, 403]) {
       const err = classifyOpenAICompatError({ status, bodyText: 'unauthorized', cause: new Error('x') });
       expect(err.kind).toBe('auth_invalid');
-      expect(err.action).toContain('AGENT_MEM_OPENAI_COMPAT_API_KEY');
+      expect(err.action).toContain('MEMINDEX_OPENAI_COMPAT_API_KEY');
     }
   });
 
   it('tells a 404 apart and blames the base URL or model', () => {
     const err = classifyOpenAICompatError({ status: 404, bodyText: 'model not found', cause: new Error('x') });
     expect(err.kind).toBe('unrecoverable');
-    expect(err.action).toContain('AGENT_MEM_OPENAI_COMPAT_BASE_URL');
+    expect(err.action).toContain('MEMINDEX_OPENAI_COMPAT_BASE_URL');
   });
 
   it('classifies 400/422 as unrecoverable and 5xx as transient', () => {
@@ -407,7 +407,7 @@ describe('structured error envelopes outrank the transport status', () => {
 
 /**
  * A preset bundles two separate facts — where to send the request, and whether
- * that place wants a bearer token. AGENT_MEM_OPENAI_COMPAT_BASE_URL replaces
+ * that place wants a bearer token. MEMINDEX_OPENAI_COMPAT_BASE_URL replaces
  * the first, so keeping the second breaks in both directions: a keyless local
  * override gets refused for want of a key it does not need, and a hosted
  * override reports itself ready and then 401s on every observation.
@@ -443,18 +443,18 @@ describe('auth policy follows the endpoint actually configured', () => {
   });
 
   it('runs a keyless local override even when the preset is a hosted one', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'nvidia-nim';
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = 'http://localhost:11434/v1';
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'llama3';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = 'http://localhost:11434/v1';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = 'llama3';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = '';
     expect(isOpenAICompatAvailable()).toBe(true);
   });
 
   it('refuses a hosted override with no key instead of 401ing every observation', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'ollama';
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = 'https://api.groq.com/openai/v1';
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'x';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'ollama';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = 'https://api.groq.com/openai/v1';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = 'x';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = '';
     expect(isOpenAICompatAvailable()).toBe(false);
   });
 });
@@ -540,8 +540,8 @@ describe('openai-compatible credentials are registered as secrets', () => {
       source.indexOf('const SECRET_SETTING_KEYS'),
       source.indexOf('function maskSecretValue'),
     );
-    expect(secretBlock).toContain("'AGENT_MEM_OPENAI_COMPAT_API_KEY'");
-    expect(secretBlock).toContain("'AGENT_MEM_OPENAI_COMPAT_API_KEYS'");
+    expect(secretBlock).toContain("'MEMINDEX_OPENAI_COMPAT_API_KEY'");
+    expect(secretBlock).toContain("'MEMINDEX_OPENAI_COMPAT_API_KEYS'");
   });
 });
 
@@ -642,8 +642,8 @@ describe('openai-compatible requests follow the shared observer contract', () =>
     expect(result.content).toBe('');
   });
 
-  it('sends AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS as the output cap in a plain, streamed body', async () => {
-    settingsOverrides.AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS = '9000';
+  it('sends MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS as the output cap in a plain, streamed body', async () => {
+    settingsOverrides.MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS = '9000';
     const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(reply({ choices: [{ message: { content: 'ok' } }] }));
     spies.push(fetchSpy);
 
@@ -696,8 +696,8 @@ describe('openai-compatible requests follow the shared observer contract', () =>
     expect(await compressField()).toEqual({ text: 'a whole summary', truncated: false });
   });
 
-  it('bounds the condense budget by AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS', () => {
-    settingsOverrides.AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS = '3200';
+  it('bounds the condense budget by MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS', () => {
+    settingsOverrides.MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS = '3200';
     const provider = new OpenAICompatProvider({} as never, {} as never) as unknown as {
       fieldCompressionMaxOutputTokens(): number | undefined;
     };
@@ -746,8 +746,8 @@ describe('openai-compatible keys go through the cmem key lock', () => {
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEYS = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'm';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEYS = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = 'm';
   });
 
   afterEach(() => {
@@ -758,9 +758,9 @@ describe('openai-compatible keys go through the cmem key lock', () => {
   });
 
   it('withholds a cm_pro_ key from a third-party endpoint', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'nvidia-nim';
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'cm_pro_0123456789abcdef01234567';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'cm_pro_0123456789abcdef01234567';
 
     const config = resolveOpenAICompatConfig();
     expect(config.apiKey).toBe('');
@@ -769,18 +769,18 @@ describe('openai-compatible keys go through the cmem key lock', () => {
   });
 
   it('drops a cm_pro_ key pasted into the rotation list and keeps the endpoint keys', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'nvidia-nim';
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = '';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'nvapi-1';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEYS = 'cm_pro_0123456789abcdef01234567, nvapi-2';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = '';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'nvapi-1';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEYS = 'cm_pro_0123456789abcdef01234567, nvapi-2';
 
     expect(resolveOpenAICompatConfig().apiKeys).toEqual(['nvapi-1', 'nvapi-2']);
   });
 
   it('never sends a personal key to the cmem gateway', () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'custom';
-    process.env.AGENT_MEM_OPENAI_COMPAT_BASE_URL = 'https://cmem.ai/api/inference/v1';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'nvapi-personal';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'custom';
+    process.env.MEMINDEX_OPENAI_COMPAT_BASE_URL = 'https://cmem.ai/api/inference/v1';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'nvapi-personal';
 
     expect(resolveOpenAICompatConfig().apiKeys).toEqual([]);
     expect(isOpenAICompatAvailable()).toBe(false);

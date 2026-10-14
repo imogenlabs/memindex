@@ -34,7 +34,7 @@ import type { Job } from 'bullmq';
 import { ModeManager } from '../../../src/services/domain/ModeManager.js';
 import { createIsolatedSchema, poolForSchema, quoteIdentifier } from '../../sdk/pg-isolation.js';
 
-const testDatabaseUrl = process.env.AGENT_MEM_TEST_POSTGRES_URL;
+const testDatabaseUrl = process.env.MEMINDEX_TEST_POSTGRES_URL;
 
 const summaryJob = (events: readonly PostgresAgentEvent[]): ServerGenerationContext => ({
   job: {
@@ -89,7 +89,7 @@ describe('provider: an empty input never reaches the model', () => {
 
 describe('the summary loader feeds the WHOLE session', () => {
   if (!testDatabaseUrl) {
-    it.skip('requires AGENT_MEM_TEST_POSTGRES_URL', () => {});
+    it.skip('requires MEMINDEX_TEST_POSTGRES_URL', () => {});
     return;
   }
 

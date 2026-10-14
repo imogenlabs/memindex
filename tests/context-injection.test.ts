@@ -10,7 +10,7 @@ import {
 } from '../src/utils/context-injection';
 
 // Every writer and cleaner of the managed block pairs its tags through this one
-// helper: the inject and folder CLAUDE.md writers, `agent-mem generate`, and
+// helper: the inject and folder CLAUDE.md writers, `memindex generate`, and
 // the Codex and OpenCode AGENTS.md cleanups.
 describe('findContextBlockRange', () => {
   const block = `${CONTEXT_TAG_OPEN}\nold\n${CONTEXT_TAG_CLOSE}`;
@@ -56,8 +56,8 @@ describe('Context Injection', () => {
 
   describe('tag constants', () => {
     it('exports correct open and close tags', () => {
-      expect(CONTEXT_TAG_OPEN).toBe('<agent-mem-context>');
-      expect(CONTEXT_TAG_CLOSE).toBe('</agent-mem-context>');
+      expect(CONTEXT_TAG_OPEN).toBe('<memindex-context>');
+      expect(CONTEXT_TAG_CLOSE).toBe('</memindex-context>');
     });
   });
 
@@ -97,7 +97,7 @@ describe('Context Injection', () => {
   describe('headerLine support', () => {
     it('prepends headerLine when creating a new file', () => {
       const filePath = join(tempDir, 'AGENTS.md');
-      const headerLine = '# Agent Mem Memory Context';
+      const headerLine = '# MemIndex Memory Context';
 
       injectContextIntoMarkdownFile(filePath, 'context data', headerLine);
 

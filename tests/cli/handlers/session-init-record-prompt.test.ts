@@ -20,7 +20,7 @@ const turn = {
 /** The worker answers every init call with `reply`; `fallback` marks it as executeWithWorkerFallback's fallback. */
 function useWorkerReply(reply: unknown, fallback: boolean): void {
   setSessionInitDependenciesForTesting({
-    loadFromFileOnce: () => ({ AGENT_MEM_SEMANTIC_INJECT: 'false' }) as unknown as SettingsDefaults,
+    loadFromFileOnce: () => ({ MEMINDEX_SEMANTIC_INJECT: 'false' }) as unknown as SettingsDefaults,
     resolveRuntimeContext: () => ({ runtime: 'worker' }),
     shouldTrackProject: () => true,
     getSessionInitRequestTimeoutMs: () => 10_000,

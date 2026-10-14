@@ -48,9 +48,9 @@ describe('#2292 — fail-loud diagnostic is no longer swallowed', () => {
       // A swallowed write (what the old no-op did to library noise) stays buffered.
       process.stderr.write('library noise that should NOT surface on success\n');
       // The fail-loud path (it returns: nothing here can exit the process):
-      emitDiagnostic('agent-mem worker unreachable for 3 consecutive hooks.\n');
+      emitDiagnostic('memindex worker unreachable for 3 consecutive hooks.\n');
       const surfaced = real.chunks.join('');
-      expect(surfaced).toContain('agent-mem worker unreachable for 3 consecutive hooks.');
+      expect(surfaced).toContain('memindex worker unreachable for 3 consecutive hooks.');
       // Library noise stays buffered; exitGraceful drops it on the way out.
       expect(surfaced).not.toContain('library noise');
     } finally {
@@ -65,7 +65,7 @@ describe('#2292 — fail-loud diagnostic is no longer swallowed', () => {
     // emitDiagnostic (stderr-only, no exit) instead of emitBlockingError (exit 2).
     expect(src).toContain('emitDiagnostic(');
     expect(src).not.toContain('emitBlockingError(');
-    expect(src).not.toMatch(/process\.stderr\.write\(\s*\n\s*`agent-mem worker unreachable/);
+    expect(src).not.toMatch(/process\.stderr\.write\(\s*\n\s*`memindex worker unreachable/);
     expect(src).not.toMatch(/process\.exit\(2\)/);
   });
 

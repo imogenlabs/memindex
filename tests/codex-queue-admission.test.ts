@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 // The client is a declared local process fixture, not a Codex/model producer.
 // Imports happen in the private child HOME before any production settings load.
 function run(scenario: string) {
-  const root = mkdtempSync(join(tmpdir(), 'agent-mem-codex-admission-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-codex-admission-'));
   const home = join(root, 'home'); mkdirSync(home);
   const modules = {
     pool: new URL('../src/services/worker/CodexAppServerPool.ts', import.meta.url).href,
@@ -100,7 +100,7 @@ function run(scenario: string) {
   try {
     const result = spawnSync(process.execPath, [driver], {
       cwd: root, env: { HOME: home, PATH: process.env.PATH, TMPDIR: root, TEMP: root, TMP: root,
-        DO_NOT_TRACK: '1', AGENT_MEM_TELEMETRY: '0', AGENT_MEM_TELEMETRY_ERRORS: '0' }, encoding: 'utf8', timeout: 4500,
+        DO_NOT_TRACK: '1', MEMINDEX_TELEMETRY: '0', MEMINDEX_TELEMETRY_ERRORS: '0' }, encoding: 'utf8', timeout: 4500,
     });
     expect(result.status, result.stderr).toBe(0);
     const line = result.stdout.split('\n').find(value => value.startsWith('NATIVE_RECEIPT:'));

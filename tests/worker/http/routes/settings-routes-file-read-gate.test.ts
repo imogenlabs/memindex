@@ -14,8 +14,8 @@ describe('File Read Gate setting', () => {
   beforeEach(() => {
     previousSettings = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf-8') : undefined;
     // An exported override would make the POSTed value an environment echo, which the route drops.
-    originalEnvValue = process.env.AGENT_MEM_FILE_READ_GATE_ENABLED;
-    delete process.env.AGENT_MEM_FILE_READ_GATE_ENABLED;
+    originalEnvValue = process.env.MEMINDEX_FILE_READ_GATE_ENABLED;
+    delete process.env.MEMINDEX_FILE_READ_GATE_ENABLED;
     const app = {
       get: mock(() => {}),
       post: mock((route: string, ...handlers: Array<(req: Request, res: Response) => void>) => {
@@ -26,27 +26,27 @@ describe('File Read Gate setting', () => {
   });
 
   afterEach(() => {
-    if (originalEnvValue === undefined) delete process.env.AGENT_MEM_FILE_READ_GATE_ENABLED;
-    else process.env.AGENT_MEM_FILE_READ_GATE_ENABLED = originalEnvValue;
+    if (originalEnvValue === undefined) delete process.env.MEMINDEX_FILE_READ_GATE_ENABLED;
+    else process.env.MEMINDEX_FILE_READ_GATE_ENABLED = originalEnvValue;
     if (previousSettings === undefined) rmSync(settingsPath, { force: true });
     else writeFileSync(settingsPath, previousSettings, 'utf-8');
   });
 
   it('persists turning the gate off through the settings API', () => {
     const json = mock(() => {});
-    const req = { body: { AGENT_MEM_FILE_READ_GATE_ENABLED: 'false' }, path: '/api/settings', params: {}, query: {} } as unknown as Request;
+    const req = { body: { MEMINDEX_FILE_READ_GATE_ENABLED: 'false' }, path: '/api/settings', params: {}, query: {} } as unknown as Request;
     const res = { json, status: mock(() => ({ json })), headersSent: false } as unknown as Response;
 
     postSettings(req, res);
 
     expect(json).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
-    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_FILE_READ_GATE_ENABLED).toBe('false');
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_FILE_READ_GATE_ENABLED).toBe('false');
   });
 
   it('rejects a value other than "true" or "false"', () => {
     const json = mock(() => {});
     const status = mock(() => ({ json }));
-    const req = { body: { AGENT_MEM_FILE_READ_GATE_ENABLED: 'maybe' }, path: '/api/settings', params: {}, query: {} } as unknown as Request;
+    const req = { body: { MEMINDEX_FILE_READ_GATE_ENABLED: 'maybe' }, path: '/api/settings', params: {}, query: {} } as unknown as Request;
     const res = { json, status, headersSent: false } as unknown as Response;
     // The route's own loadFromFile creates a missing settings.json; create it first so the snapshot holds whatever the route will read.
     SettingsDefaultsManager.loadFromFile(settingsPath);
@@ -55,7 +55,7 @@ describe('File Read Gate setting', () => {
     postSettings(req, res);
 
     expect(status).toHaveBeenCalledWith(400);
-    expect(json).toHaveBeenCalledWith({ success: false, error: 'AGENT_MEM_FILE_READ_GATE_ENABLED must be "true" or "false"' });
+    expect(json).toHaveBeenCalledWith({ success: false, error: 'MEMINDEX_FILE_READ_GATE_ENABLED must be "true" or "false"' });
     expect(readFileSync(settingsPath, 'utf-8')).toBe(before);
   });
 });

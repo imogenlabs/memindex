@@ -5,7 +5,7 @@ args = [
     "--transport",
     "stdio",
     "--project",
-    "/Volumes/Workspace/repos/agent-mem",
+    "/Volumes/Workspace/repos/memindex",
     "--context",
     "ide-assistant",
 ]

@@ -14,7 +14,7 @@ describe('response metadata uses the registered memory identity', () => {
       const cleanup: Array<() => void | Promise<unknown>> = [];
       try {
         const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
-          ...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
+          ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false',
         }));
         cleanup.push(() => settings.mockRestore());
         const mode = ModeManager.getInstance() as unknown as { activeMode: unknown; activeModeId: unknown; loadMode(id: string): unknown };
@@ -82,9 +82,9 @@ describe('response metadata uses the registered memory identity', () => {
     const cleanup: Array<() => void | Promise<unknown>> = [];
     try {
       const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
-        ...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
-        AGENT_MEM_GEMINI_API_KEY: 'owned-fixture-key', AGENT_MEM_GEMINI_MODEL: 'gemini-flash-latest',
-        AGENT_MEM_OBSERVE_BARE_PROMPTS: 'false',
+        ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false',
+        MEMINDEX_GEMINI_API_KEY: 'owned-fixture-key', MEMINDEX_GEMINI_MODEL: 'gemini-flash-latest',
+        MEMINDEX_OBSERVE_BARE_PROMPTS: 'false',
       }));
       cleanup.push(() => settings.mockRestore());
       const mode = ModeManager.getInstance() as unknown as { activeMode: unknown; activeModeId: unknown; loadMode(id: string): unknown };

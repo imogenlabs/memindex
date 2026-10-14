@@ -6,8 +6,8 @@ import { fencedLine, sanitizeUntrustedText, stripUnsafeChars, truncateCodePoints
 
 export { stripUnsafeChars };
 
-export const INJECT_LOG_BASENAME = 'zz-agent-mem-inject.md';
-export const INJECT_TAG = '[agent-mem]';
+export const INJECT_LOG_BASENAME = 'zz-memindex-inject.md';
+export const INJECT_TAG = '[memindex]';
 /**
  * Lead-fact envelope. Observation titles are LLM-written from untrusted tool
  * output and reach the host `<instructions_update>` "## Memory" block, so the
@@ -40,9 +40,9 @@ export interface GrokBotIndexObservation {
 export const FILE_HEADER = [
   '# Memory log',
   '',
-  '<!-- Written by the agent-mem worker (Grok Bot live INDEX).',
+  '<!-- Written by the memindex worker (Grok Bot live INDEX).',
   '     Growing observation timeline. The host Memory mid-attach reads this file.',
-  '     Dated facts: "- (YYYY-MM-DD) [episode] [agent-mem] ID «TIME ICON TITLE»" (recalled text fenced).',
+  '     Dated facts: "- (YYYY-MM-DD) [episode] [memindex] ID «TIME ICON TITLE»" (recalled text fenced).',
   '     Each row keeps its observation ID for get_observations.',
   '     This file is overwritten as new observations land. Do not edit profile.md. -->',
   '',
@@ -164,7 +164,7 @@ export function formatIndexFactLines(
   const houseNote = options.houseFilled ? ' · house fill' : '';
   const head = [
     INJECT_PROVENANCE_NOTE,
-    `Agent Mem timeline index for ${primary}${houseNote}`,
+    `MemIndex timeline index for ${primary}${houseNote}`,
     `${observations.length} rows; fetch get_observations by ID`,
   ].join(' — ');
 

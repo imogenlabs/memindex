@@ -19,8 +19,8 @@ import { withRetry } from '../../src/services/worker/retry.js';
 import { ClassifiedProviderError, rateLimitUntilNextKey } from '../../src/services/worker/provider-errors.js';
 
 /**
- * Preload (tests/preload.ts) pins AGENT_MEM_DATA_DIR to a per-run temp dir, so
- * the cooldown file these tests write never touches a real ~/.agent-mem.
+ * Preload (tests/preload.ts) pins MEMINDEX_DATA_DIR to a per-run temp dir, so
+ * the cooldown file these tests write never touches a real ~/.memindex.
  */
 function classified(kind: string, retryAfterMs?: number): ClassifiedProviderError {
   return new ClassifiedProviderError(`test ${kind}`, {

@@ -1,0 +1,5 @@
+# memindex for Grok Bot
+
+Install from the Grok Bot or Cursor plugin store as **memindex-grok-bot**. Does not install Cursor.
+
+Grok Bot has no hooks. After install: `npx memindex install --ide grok-bot` for a local worker plus CMEM Pro observer. `--provider host` is an explicit local loopback-shim opt-in. Set `MEMINDEX_MCP_TOKEN` for remote MCP.

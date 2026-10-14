@@ -47,7 +47,7 @@ async function reportAfterReady(ready: Promise<void>, result: Promise<unknown>, 
 }
 
 (chrome ? it : it.skip)('a late auto-refresh response cannot restore logs after clearing them', async () => {
-  const owned = mkdtempSync(join(tmpdir(), 'agent-mem-log-clear-race-'));
+  const owned = mkdtempSync(join(tmpdir(), 'memindex-log-clear-race-'));
   let child: ReturnType<typeof Bun.spawn> | undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;
   let release!: () => void;
@@ -132,7 +132,7 @@ async function reportAfterReady(ready: Promise<void>, result: Promise<unknown>, 
 }, 80000);
 
 (chrome ? it : it.skip)('a stalled clear request times out and releases log polling', async () => {
-  const owned=mkdtempSync(join(tmpdir(),'agent-mem-clear-timeout-'));
+  const owned=mkdtempSync(join(tmpdir(),'memindex-clear-timeout-'));
   let child:ReturnType<typeof Bun.spawn>|undefined;
   let server:ReturnType<typeof Bun.serve>|undefined;
   let markReady!:()=>void;
@@ -178,7 +178,7 @@ async function reportAfterReady(ready: Promise<void>, result: Promise<unknown>, 
 
 for(const scenario of ['reconciled','read-hung'] as const) {
 (chrome ? it : it.skip)(`a clear with a lost acknowledgment reconciles current logs while auto-refresh is off: ${scenario}`, async () => {
-  const owned=mkdtempSync(join(tmpdir(),'agent-mem-clear-reconcile-'));
+  const owned=mkdtempSync(join(tmpdir(),'memindex-clear-reconcile-'));
   let child:ReturnType<typeof Bun.spawn>|undefined;
   let server:ReturnType<typeof Bun.serve>|undefined;
   let release!:()=>void;

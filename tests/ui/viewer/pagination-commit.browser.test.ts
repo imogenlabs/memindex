@@ -179,7 +179,7 @@ for (const consumer of ['hook', 'app']) {
         if (url.pathname === '/result') { report(await request.json()); return new Response('received'); }
         return Response.json({});
       } });
-      const profile = mkdtempSync(join(tmpdir(), 'agent-mem-committed-feed-'));
+      const profile = mkdtempSync(join(tmpdir(), 'memindex-committed-feed-'));
       const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--no-first-run', '--window-size=800,600', `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
       let timeout: ReturnType<typeof setTimeout> | undefined;
       async function deadline<T>(promise: Promise<T>, milliseconds: number): Promise<T> {

@@ -1,23 +1,25 @@
-# Agent Mem
+# MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-13, after AMEM-3)
+> ## ▶ START HERE — CURRENT STATE (2026-10-14, after AMEM-27)
 >
 > We took over claude-mem (upstream thedotmack/claude-mem) because upstream releases kept breaking our sessions.
-> This repo is that code, run by us as **Agent Mem**. Jira project **AMEM**, board 558, epic **AMEM-1**.
-> **Imported:** claude-mem v13.37.0 (AMEM-2). **Renamed:** the code, plugin, marketplace, data folder (`~/.agent-mem`) and
-> ports (worker 38777, server 38877) now say Agent Mem (AMEM-3). Settings and environment variables are `AGENT_MEM_*`;
-> the old `CLAUDE_MEM_*` names still work as a fallback (`src/shared/env-compat.ts`). **Next:** AMEM-4 copies memories over
-> and switches Claude Code and Codex to our build; AMEM-5 stops git calls blocking the worker.
+> This repo is that code, run by us as **MemIndex** (memindex.ai). Jira project **AMEM**, board 558, epic **AMEM-1**.
+> **Imported:** claude-mem v13.37.0. **Renamed twice:** to "Agent Mem" on 13 Oct, then to the final name **MemIndex** on
+> 14 Oct (AMEM-27). The code, plugin, marketplace, data folder (`~/.memindex`, database `memindex.db`) and ports
+> (worker 38777, server 38877) now say MemIndex. Settings and environment variables are `MEMINDEX_*`; the older
+> `AGENT_MEM_*` and then upstream's `CLAUDE_MEM_*` names still work as fallbacks, in that order (`src/shared/env-compat.ts`).
+> **Next:** copy memories over and switch Claude Code and Codex to our build; the GitHub repo and the infrastructure
+> are renamed separately (the repo is still `smashingtags/agent-mem` until then, and the URLs in the manifests follow it).
 > **The claude-mem you are running right now is upstream's**, installed at `~/.claude/plugins/marketplaces/thedotmack/`,
-> data in `~/.claude-mem/`, worker on port 37777. This build installs beside it (`agent-mem` plugin, `~/.agent-mem`, port 38777)
-> and cannot collide with it. Until AMEM-4 lands, this repo is not what your session runs.
+> data in `~/.claude-mem/`, worker on port 37777. This build installs beside it (`memindex` plugin, `~/.memindex`, port 38777)
+> and cannot collide with it. Until the switchover, this repo is not what your session runs.
 > GitHub `smashingtags/agent-mem` (private), mirrored to Forgejo `michael/agent-mem` every 8 hours.
 
 ## Do not break the memory you are running on
 
-- **Never run `npm run build-and-sync`, `npm run dev`, or `npm run sync-marketplace` before AMEM-4.** They copy this
+- **Never run `npm run build-and-sync`, `npm run dev`, or `npm run sync-marketplace` before the switchover.** They copy this
   build over the live install at `~/.claude/plugins/marketplaces/thedotmack/` and restart its worker. That is the
-  switchover AMEM-4 does on purpose, with a backup and a way back.
+  switchover we do on purpose, with a backup and a way back.
 - **Never edit the installed plugin's files or hooks to "fix" it.** On 2026-10-13 a hook that rewrote claude-mem's
   `hooks.json` timeouts on every start caused the "timed out after 3s" failures (MISTAKES.md). Fix the cause here, ship it.
 - Never touch `~/.claude-mem/` (the live database and vector store) from a test. Tests use their own temp data folder.

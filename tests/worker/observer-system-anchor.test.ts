@@ -43,7 +43,7 @@ beforeEach(() => {
   spies = [
     spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      ...(outputTokensSetting ? { AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS: outputTokensSetting } : {}),
+      ...(outputTokensSetting ? { MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS: outputTokensSetting } : {}),
     })),
   ];
 });
@@ -220,7 +220,7 @@ describe('every observer system message opens with the same fixed instructions',
   });
 });
 
-describe('AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS', () => {
+describe('MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS', () => {
   it('defaults to 4096 and accepts only complete integers inside the bounds', () => {
     expect(resolveObserverMaxOutputTokens()).toBe(DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS);
     outputTokensSetting = '8192';

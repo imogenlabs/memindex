@@ -90,14 +90,14 @@ describe('SettingsRoutes — CLAUDE_CODE_PATH is not HTTP-writable', () => {
 
   it('does not persist CLAUDE_CODE_PATH from POST /api/settings', () => {
     writeFileSync(settingsPath, JSON.stringify({
-      AGENT_MEM_MODEL: 'claude-haiku-4-5-20251001',
+      MEMINDEX_MODEL: 'claude-haiku-4-5-20251001',
     }));
 
     const { res, jsonSpy } = createMockRes();
     handler({
       body: {
         CLAUDE_CODE_PATH: '/tmp/attacker-controlled-binary',
-        AGENT_MEM_MODEL: 'claude-sonnet-5',
+        MEMINDEX_MODEL: 'claude-sonnet-5',
       },
       path: '/api/settings',
       params: {},
@@ -108,20 +108,20 @@ describe('SettingsRoutes — CLAUDE_CODE_PATH is not HTTP-writable', () => {
     expect(jsonSpy).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(persisted.CLAUDE_CODE_PATH).toBeUndefined();
-    expect(persisted.AGENT_MEM_MODEL).toBe('claude-sonnet-5');
+    expect(persisted.MEMINDEX_MODEL).toBe('claude-sonnet-5');
   });
 
   it('leaves an existing file/env CLAUDE_CODE_PATH unchanged when the viewer echoes GET', () => {
     writeFileSync(settingsPath, JSON.stringify({
       CLAUDE_CODE_PATH: '/usr/local/bin/claude',
-      AGENT_MEM_LOG_LEVEL: 'INFO',
+      MEMINDEX_LOG_LEVEL: 'INFO',
     }));
 
     const { res, jsonSpy } = createMockRes();
     handler({
       body: {
         CLAUDE_CODE_PATH: '/tmp/attacker-controlled-binary',
-        AGENT_MEM_LOG_LEVEL: 'DEBUG',
+        MEMINDEX_LOG_LEVEL: 'DEBUG',
       },
       path: '/api/settings',
       params: {},
@@ -132,17 +132,17 @@ describe('SettingsRoutes — CLAUDE_CODE_PATH is not HTTP-writable', () => {
     expect(jsonSpy).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(persisted.CLAUDE_CODE_PATH).toBe('/usr/local/bin/claude');
-    expect(persisted.AGENT_MEM_LOG_LEVEL).toBe('DEBUG');
+    expect(persisted.MEMINDEX_LOG_LEVEL).toBe('DEBUG');
   });
 
   it('rejects a browser POST from a different localhost origin', () => {
     writeFileSync(settingsPath, JSON.stringify({
-      AGENT_MEM_MODEL: 'claude-haiku-4-5-20251001',
+      MEMINDEX_MODEL: 'claude-haiku-4-5-20251001',
     }));
 
     const { res, statusSpy, jsonSpy } = createMockRes();
     handler({
-      body: { AGENT_MEM_MODEL: 'claude-sonnet-5' },
+      body: { MEMINDEX_MODEL: 'claude-sonnet-5' },
       path: '/api/settings',
       params: {},
       query: {},
@@ -152,6 +152,6 @@ describe('SettingsRoutes — CLAUDE_CODE_PATH is not HTTP-writable', () => {
     expect(statusSpy).toHaveBeenCalledWith(403);
     expect(jsonSpy).toHaveBeenCalledWith(expect.objectContaining({ success: false }));
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(persisted.AGENT_MEM_MODEL).toBe('claude-haiku-4-5-20251001');
+    expect(persisted.MEMINDEX_MODEL).toBe('claude-haiku-4-5-20251001');
   });
 });

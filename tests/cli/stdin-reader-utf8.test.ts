@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 async function readSplitPrompt(prompt: string, split: number): Promise<unknown> {
-  const root = mkdtempSync(join(tmpdir(), 'agent-mem-stdin-utf8-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-stdin-utf8-'));
   const modulePath = join(import.meta.dir, '../../src/cli/stdin-reader.ts');
   const source = `import { readJsonFromStdin } from ${JSON.stringify(modulePath)};
     const input = readJsonFromStdin({ safetyTimeoutMs: 1000 });
@@ -17,8 +17,8 @@ async function readSplitPrompt(prompt: string, split: number): Promise<unknown> 
   try {
     return await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, ['-e', source], {
-        env: { ...process.env, AGENT_MEM_DATA_DIR: root, CLAUDE_CONFIG_DIR: root,
-          AGENT_MEM_TELEMETRY: '0', DO_NOT_TRACK: '1' },
+        env: { ...process.env, MEMINDEX_DATA_DIR: root, CLAUDE_CONFIG_DIR: root,
+          MEMINDEX_TELEMETRY: '0', DO_NOT_TRACK: '1' },
         stdio: ['pipe', 'pipe', 'pipe'],
       });
       let output = '';

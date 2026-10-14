@@ -134,11 +134,11 @@ describe('injectTextToFactLines', () => {
 
   it('carries the tier prefix the host ranks on', () => {
     const episode = injectTextToFactLines(sampleInject(5), options);
-    for (const line of episode) expect(line).toContain('[episode] [agent-mem]');
+    for (const line of episode) expect(line).toContain('[episode] [memindex]');
 
     const plain = injectTextToFactLines(sampleInject(5), { ...options, tier: 'plain' });
     for (const line of plain) {
-      expect(line).toContain('[agent-mem]');
+      expect(line).toContain('[memindex]');
       expect(line).not.toContain('[episode]');
     }
   });
@@ -286,7 +286,7 @@ describe('row grammar and slide-off window', () => {
     const indexRows = lines.slice(1);
     expect(indexRows).toHaveLength(12);
     for (const line of indexRows) {
-      const id = /\[agent-mem\] (\d+) /.exec(line)?.[1];
+      const id = /\[memindex\] (\d+) /.exec(line)?.[1];
       expect(id).toBeTruthy();
       expect(HOST_MEMORY_FACT_LINE.test(line)).toBe(true);
     }
@@ -305,7 +305,7 @@ describe('mtime-stable rewrite', () => {
     const a = `# Memory log\n\n<!-- first fetch -->\n\n${facts}\n`;
     const b = `# Memory log\n\n<!-- later fetch, different comment -->\n\n${facts}\n`;
     expect(shouldRewriteInject(a, b)).toBe(false);
-    expect(shouldRewriteInject(a, `${a}\n- (2026-09-10) [episode] [agent-mem] 99999 1:00p ○ new\n`)).toBe(true);
+    expect(shouldRewriteInject(a, `${a}\n- (2026-09-10) [episode] [memindex] 99999 1:00p ○ new\n`)).toBe(true);
   });
 
   it('writeFileIfChanged does not bump mtime when bytes are unchanged', () => {
@@ -461,7 +461,7 @@ describe('path guards', () => {
   it('targets the agent log folder and never profile.md', () => {
     const filePath = injectLogPath(root, ORIFICE);
     expect(filePath).toBe(
-      `/home/box/agent-data/agents/${ORIFICE}/memory/log/zz-agent-mem-inject.md`,
+      `/home/box/agent-data/agents/${ORIFICE}/memory/log/zz-memindex-inject.md`,
     );
     expect(filePath.endsWith('profile.md')).toBe(false);
   });
@@ -522,20 +522,20 @@ describe('path guards', () => {
 
 describe('loadConfig defaults', () => {
   it('prefers the Orifice / Grok Memory allowlist; * / all are infra, not the product', () => {
-    const listed = loadConfig({ AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS: `${ORIFICE}` });
+    const listed = loadConfig({ MEMINDEX_GROK_BOT_INJECT_AGENT_IDS: `${ORIFICE}` });
     expect(listed.agentIdsAuto).toBe(false);
     expect(listed.agentIds).toEqual([ORIFICE]);
     expect(listed.window).toBe(80);
 
-    expect(loadConfig({ AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS: '*' }).agentIdsAuto).toBe(true);
-    expect(loadConfig({ AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS: '*' }).agentIds).toEqual([]);
-    expect(loadConfig({ AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS: 'all' }).agentIdsAuto).toBe(true);
-    expect(loadConfig({ AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS: 'ALL' }).agentIdsAuto).toBe(true);
+    expect(loadConfig({ MEMINDEX_GROK_BOT_INJECT_AGENT_IDS: '*' }).agentIdsAuto).toBe(true);
+    expect(loadConfig({ MEMINDEX_GROK_BOT_INJECT_AGENT_IDS: '*' }).agentIds).toEqual([]);
+    expect(loadConfig({ MEMINDEX_GROK_BOT_INJECT_AGENT_IDS: 'all' }).agentIdsAuto).toBe(true);
+    expect(loadConfig({ MEMINDEX_GROK_BOT_INJECT_AGENT_IDS: 'ALL' }).agentIdsAuto).toBe(true);
   });
 
   it('does not let a leftover MAX_LINES=2 pin the compiler to the thin pointer', () => {
-    expect(loadConfig({ AGENT_MEM_GROK_BOT_INJECT_MAX_LINES: '2' }).window).toBe(80);
-    expect(loadConfig({ AGENT_MEM_GROK_BOT_INJECT_WINDOW: '50' }).window).toBe(50);
+    expect(loadConfig({ MEMINDEX_GROK_BOT_INJECT_MAX_LINES: '2' }).window).toBe(80);
+    expect(loadConfig({ MEMINDEX_GROK_BOT_INJECT_WINDOW: '50' }).window).toBe(50);
   });
 });
 

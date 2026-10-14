@@ -6,10 +6,10 @@ import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { isConnectionRefusedError, isUnbindablePortError } from '../../shared/connection-errors.js';
 
 function getWorkerHost(): string {
-  return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).AGENT_MEM_WORKER_HOST;
+  return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_WORKER_HOST;
 }
 
-// Bracket IPv6 literals so a `AGENT_MEM_WORKER_HOST` of `::1` yields a valid
+// Bracket IPv6 literals so a `MEMINDEX_WORKER_HOST` of `::1` yields a valid
 // `http://[::1]:port` URL instead of the malformed `http://::1:port`.
 function formatHostForUrl(host: string): string {
   if (host.startsWith('[') && host.endsWith(']')) return host;
@@ -47,7 +47,7 @@ export async function isPortInUse(port: number, timeoutMs: number = HEALTH_PROBE
   // it share it, so a hung fetch cannot push the bind past the caller's wait.
   const deadline = Date.now() + timeoutMs;
   if (process.platform === 'win32') {
-    // Fast path: HTTP health check. A live agent-mem worker responds to
+    // Fast path: HTTP health check. A live memindex worker responds to
     // /api/health, so this is the cheapest non-disruptive probe for the
     // common case (worker is running and healthy).
     //

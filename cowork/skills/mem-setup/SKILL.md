@@ -1,15 +1,15 @@
 ---
 name: mem-setup
 description: >
-  This skill should be used when the user asks to "set up agent-mem", "pair
-  agent-mem", "connect cmem", "add my cmem key", "set up cloud sync in
+  This skill should be used when the user asks to "set up memindex", "pair
+  memindex", "connect cmem", "add my cmem key", "set up cloud sync in
   Cowork", or provides cmem.ai Connect values (sync token, user id, SyncHub
-  URL) for this plugin. Configures the agent-mem-cowork plugin credentials.
+  URL) for this plugin. Configures the memindex-cowork plugin credentials.
 metadata:
   version: "0.1.0"
 ---
 
-# Agent Mem Setup (Cowork pairing)
+# MemIndex Setup (Cowork pairing)
 
 Configure this plugin with the user's own cmem.ai credentials so hooks can
 capture and inject memory. Anyone can pair — credentials are per-user
@@ -42,11 +42,11 @@ optional.
    this session. To make pairing permanent, repackage — zip the plugin
    directory as `<plugin-name>.plugin` and send it to the user to re-install
    (the cowork-plugin skill's packaging flow). Tell the user this is why.
-3. If this machine also has a local agent-mem install (a `~/.agent-mem/`
+3. If this machine also has a local memindex install (a `~/.memindex/`
    directory exists), optionally write the same values to
-   `~/.agent-mem/settings.json` with mode 0600 (`AGENT_MEM_CLOUD_SYNC_TOKEN`,
-   `AGENT_MEM_CLOUD_SYNC_USER_ID`, `AGENT_MEM_CLOUD_SYNC_HUB_URL` keys — the
-   same keys the local agent-mem cloud-sync pairing writes) — the hook script
+   `~/.memindex/settings.json` with mode 0600 (`MEMINDEX_CLOUD_SYNC_TOKEN`,
+   `MEMINDEX_CLOUD_SYNC_USER_ID`, `MEMINDEX_CLOUD_SYNC_HUB_URL` keys — the
+   same keys the local memindex cloud-sync pairing writes) — the hook script
    and the local worker both read it.
 4. Verify without exposing the secret:
 

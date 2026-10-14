@@ -6,8 +6,8 @@ const path = require('path');
 const os = require('os');
 const { mirrorDirectory } = require('./mirror-dir.cjs');
 
-const INSTALLED_PATH = path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', 'agent-mem');
-const CACHE_BASE_PATH = path.join(os.homedir(), '.claude', 'plugins','cache','agent-mem','agent-mem');
+const INSTALLED_PATH = path.join(os.homedir(), '.claude', 'plugins', 'marketplaces', 'memindex');
+const CACHE_BASE_PATH = path.join(os.homedir(), '.claude', 'plugins','cache','memindex','memindex');
 
 const BASE_EXCLUDES = [
   '.git',
@@ -89,7 +89,7 @@ function main() {
     console.log('\x1b[33m%s\x1b[0m', 'Running sync would overwrite beta code.');
     console.log('');
     console.log('Options:');
-    console.log('  1. Use the agent-mem UI on the configured worker port to update beta');
+    console.log('  1. Use the memindex UI on the configured worker port to update beta');
     console.log('  2. Switch to stable in UI first, then run sync');
     console.log('  3. Force sync: npm run sync-marketplace:force');
     console.log('');

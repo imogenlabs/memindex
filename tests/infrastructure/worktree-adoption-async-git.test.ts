@@ -26,7 +26,7 @@ describe('worktree adoption with a misbehaving git', () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'agent-mem-slow-git-'));
+    dir = mkdtempSync(join(tmpdir(), 'memindex-slow-git-'));
   });
 
   afterEach(() => {

@@ -118,13 +118,13 @@ describe('packaged Screenpipe integration', () => {
       return Response.json({ success: true, id: 7 });
     });
     const port = new URL(url).port;
-    await writeFile(join(dir, 'settings.json'), JSON.stringify({ AGENT_MEM_WORKER_PORT: port }));
-    const env = { AGENT_MEM_DATA_DIR: dir };
+    await writeFile(join(dir, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_PORT: port }));
+    const env = { MEMINDEX_DATA_DIR: dir };
     expect(defaultWorkerUrl(env)).toBe(`http://127.0.0.1:${port}`);
-    expect(defaultWorkerUrl({ ...env, AGENT_MEM_WORKER_HOST: '::1' })).toBe(`http://[::1]:${port}`);
+    expect(defaultWorkerUrl({ ...env, MEMINDEX_WORKER_HOST: '::1' })).toBe(`http://[::1]:${port}`);
 
     const proc = Bun.spawn(['node', resolve('plugin/skills/screenpipe/screenpipe.mjs'), 'save', '--file', '-', '--project', 'demo'], {
-      env: { ...process.env, AGENT_MEM_WORKER_PORT: '', AGENT_MEM_WORKER_HOST: '', ...env },
+      env: { ...process.env, MEMINDEX_WORKER_PORT: '', MEMINDEX_WORKER_HOST: '', ...env },
       stdin: new Blob(['Ship Friday. Source: Screenpipe Audio #20.']), stdout: 'pipe', stderr: 'pipe',
     });
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);

@@ -10,14 +10,14 @@ import { installDshTranscriptWatch, uninstallDshTranscriptWatch, dshWatchConfigP
 
 let dir: string;
 let previous: Record<string, string | undefined>;
-const keys = ['PI_CODING_AGENT_DIR', 'DSH_HOME', 'AGENT_MEM_DEV_HOOK_SOURCE', 'AGENT_MEM_TRANSCRIPTS_CONFIG_PATH', 'PATH', 'DSH_TEST_LOG', 'DSH_TEST_FAIL'];
+const keys = ['PI_CODING_AGENT_DIR', 'DSH_HOME', 'MEMINDEX_DEV_HOOK_SOURCE', 'MEMINDEX_TRANSCRIPTS_CONFIG_PATH', 'PATH', 'DSH_TEST_LOG', 'DSH_TEST_FAIL'];
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'cmem-harness-install-'));
   previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   process.env.PI_CODING_AGENT_DIR = join(dir, 'pi');
   process.env.DSH_HOME = join(dir, 'dsh-home');
-  process.env.AGENT_MEM_DEV_HOOK_SOURCE = '1';
-  process.env.AGENT_MEM_TRANSCRIPTS_CONFIG_PATH = join(dir, 'custom', 'watch.json');
+  process.env.MEMINDEX_DEV_HOOK_SOURCE = '1';
+  process.env.MEMINDEX_TRANSCRIPTS_CONFIG_PATH = join(dir, 'custom', 'watch.json');
 });
 afterEach(() => {
   for (const key of keys) { if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key]; }
@@ -67,7 +67,7 @@ function runIsolatedPi(script: string, options: { missing?: string; beforeImport
     script,
   ], {
     cwd: checkout, encoding: 'utf8', timeout: 15_000,
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(dir, 'claude'), AGENT_MEM_DATA_DIR: join(dir, 'data') },
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(dir, 'claude'), MEMINDEX_DATA_DIR: join(dir, 'data') },
   });
   if (result.status !== 0) throw new Error(result.stderr || String(result.error));
   const output = result.stdout.split('\n').find(line => line.startsWith('PI_RESULT='));
@@ -90,10 +90,10 @@ function runIsolatedDsh(script: string, missing?: string): any {
   const result = spawnSync(process.execPath, ['--eval',
     `const { installDeepSeekHarness, uninstallDeepSeekHarness } = await import(${JSON.stringify(module)});\n` +
     'const { readFileSync } = await import("node:fs");\n' +
-    'const config = () => JSON.parse(readFileSync(process.env.AGENT_MEM_TRANSCRIPTS_CONFIG_PATH, "utf8"));\n' + script,
+    'const config = () => JSON.parse(readFileSync(process.env.MEMINDEX_TRANSCRIPTS_CONFIG_PATH, "utf8"));\n' + script,
   ], {
     cwd: checkout, encoding: 'utf8', timeout: 15_000,
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(dir, 'claude'), AGENT_MEM_DATA_DIR: join(dir, 'data'), AGENT_MEM_TRANSCRIPTS_ENABLED: 'true' },
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(dir, 'claude'), MEMINDEX_DATA_DIR: join(dir, 'data'), MEMINDEX_TRANSCRIPTS_ENABLED: 'true' },
   });
   if (result.status !== 0) throw new Error(result.stderr || String(result.error));
   const output = result.stdout.split('\n').find(line => line.startsWith('DSH_RESULT='));
@@ -120,7 +120,7 @@ describe('first-party harness installers', () => {
     `);
     expect(result.first).toBe(0);
     expect(result.second).toBe(0);
-    expect(result.extensionPath.endsWith('/extensions/agent-mem/index.js')).toBe(true);
+    expect(result.extensionPath.endsWith('/extensions/memindex/index.js')).toBe(true);
     expect(JSON.parse(result.installed['package.json']).type).toBe('module');
     expect(result.installed['LICENSE.txt']).toBe(readFileSync('pi/THIRD-PARTY-LICENSE.txt', 'utf8'));
     expect(result.installed['CLAUDE-MEM-LICENSE.txt']).toBe(readFileSync('LICENSE', 'utf8'));
@@ -223,7 +223,7 @@ describe('first-party harness installers', () => {
       const { mock } = await import('bun:test');
       let refuse = true;
       mock.module('node:fs', () => ({ ...fs, renameSync(from, to) {
-        if (refuse && String(from).includes('.agent-mem-files-') && String(to).endsWith('package.json')) {
+        if (refuse && String(from).includes('.memindex-files-') && String(to).endsWith('package.json')) {
           refuse = false;
           throw new Error('injected one-time rename refusal');
         }
@@ -335,7 +335,7 @@ describe('first-party harness installers', () => {
     expect(calls[0].slice(0,4)).toEqual(['plugin','--profile','review','add']);
     expect(calls[0][4]).toBe('--workspace-root');
     expect(calls[0][5]).toContain('dsh');
-    expect(calls[1]).toEqual(['plugin','--profile','review','remove','--workspace-root','@agent-mem/dsh']);
+    expect(calls[1]).toEqual(['plugin','--profile','review','remove','--workspace-root','@memindex/dsh']);
   });
 
   it.skipIf(process.platform === 'win32')('does not add a watch on CLI failure or run invalid profiles', async () => {

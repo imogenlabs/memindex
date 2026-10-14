@@ -197,8 +197,8 @@ describe('server REST API v1 routes', () => {
 
   it('creates projects, sessions, events, memories, and searchable context', async () => {
     const projectResponse = await post('/v1/projects', {
-      name: 'Agent Mem',
-      rootPath: '/tmp/agent-mem',
+      name: 'MemIndex',
+      rootPath: '/tmp/memindex',
     });
     expect(projectResponse.status).toBe(201);
     const { project } = await projectResponse.json();

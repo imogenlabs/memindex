@@ -5,8 +5,8 @@ import { USER_SETTINGS_PATH } from '../src/shared/paths.js';
 import { formatHostForUrl } from '../src/shared/worker-url.js';
 
 const workerSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-const DEFAULT_WORKER_HOST = workerSettings.AGENT_MEM_WORKER_HOST;
-const DEFAULT_WORKER_PORT = workerSettings.AGENT_MEM_WORKER_PORT;
+const DEFAULT_WORKER_HOST = workerSettings.MEMINDEX_WORKER_HOST;
+const DEFAULT_WORKER_PORT = workerSettings.MEMINDEX_WORKER_PORT;
 
 function resolveWorkerHost(): string {
   // loadFromFile already applies env overrides and normalizes 'localhost'
@@ -15,12 +15,12 @@ function resolveWorkerHost(): string {
 }
 
 function resolveWorkerPort(): string {
-  const raw = process.env.AGENT_MEM_WORKER_PORT;
+  const raw = process.env.MEMINDEX_WORKER_PORT;
   if (raw === undefined || raw === '') return DEFAULT_WORKER_PORT;
   const parsed = parseInt(raw, 10);
   if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
     console.warn(
-      `[check-pending-queue] Invalid AGENT_MEM_WORKER_PORT=${JSON.stringify(raw)}; ` +
+      `[check-pending-queue] Invalid MEMINDEX_WORKER_PORT=${JSON.stringify(raw)}; ` +
         `falling back to ${DEFAULT_WORKER_PORT}`
     );
     return DEFAULT_WORKER_PORT;
@@ -129,7 +129,7 @@ async function main() {
 
   if (args.includes('--help') || args.includes('-h')) {
     console.log(`
-Agent Mem Pending Queue Manager
+MemIndex Pending Queue Manager
 
 Check current processing status and queue depth, optionally trigger processing.
 
@@ -141,8 +141,8 @@ Options:
   --process      Trigger processing without prompting
 
 Environment:
-  AGENT_MEM_WORKER_HOST  Worker host (default: ${DEFAULT_WORKER_HOST})
-  AGENT_MEM_WORKER_PORT  Worker port (default: ${DEFAULT_WORKER_PORT})
+  MEMINDEX_WORKER_HOST  Worker host (default: ${DEFAULT_WORKER_HOST})
+  MEMINDEX_WORKER_PORT  Worker port (default: ${DEFAULT_WORKER_PORT})
 
 Examples:
   # Check queue status interactively
@@ -152,7 +152,7 @@ Examples:
   bun scripts/check-pending-queue.ts --process
 
 What is this for?
-  If the agent-mem worker has unprocessed observations queued, this script
+  If the memindex worker has unprocessed observations queued, this script
   reports the current queue depth and lets you trigger processing.
 `);
     process.exit(0);
@@ -160,12 +160,12 @@ What is this for?
 
   const autoProcess = args.includes('--process');
 
-  console.log('\n=== Agent Mem Pending Queue Status ===\n');
+  console.log('\n=== MemIndex Pending Queue Status ===\n');
 
   const healthy = await checkWorkerHealth();
   if (!healthy) {
     console.log(`Worker is not running at ${WORKER_URL}. Start it with:`);
-    console.log('  cd ~/.claude/plugins/marketplaces/agent-mem && npm run worker:start\n');
+    console.log('  cd ~/.claude/plugins/marketplaces/memindex && npm run worker:start\n');
     process.exit(1);
   }
   console.log(`Worker status: Running at ${WORKER_URL}\n`);

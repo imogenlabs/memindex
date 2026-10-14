@@ -27,19 +27,19 @@ describe('SessionStart source scope setting', () => {
 
   it('persists the opt-in through the settings API', () => {
     const json = mock(() => {});
-    const req = { body: { AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES: 'true' }, path: '/api/settings', params: {}, query: {} } as unknown as Request;
+    const req = { body: { MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: 'true' }, path: '/api/settings', params: {}, query: {} } as unknown as Request;
     const res = { json, status: mock(() => ({ json })), headersSent: false } as unknown as Response;
 
     postSettings(req, res);
 
     expect(json).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
-    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES).toBe('true');
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES).toBe('true');
   });
 
   it('rejects an unsupported scope value', () => {
     const json = mock(() => {});
     const status = mock(() => ({ json }));
-    const req = { body: { AGENT_MEM_SESSION_START_INCLUDE_ALL_SOURCES: 'sometimes' }, path: '/api/settings', params: {}, query: {} } as unknown as Request;
+    const req = { body: { MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: 'sometimes' }, path: '/api/settings', params: {}, query: {} } as unknown as Request;
     const res = { json, status, headersSent: false } as unknown as Response;
     const before = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf-8') : undefined;
 

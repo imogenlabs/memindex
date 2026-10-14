@@ -88,7 +88,7 @@ export interface ObserverRequestLabel {
  * not: an idle generator drops it and the next tool call builds a new one.
  */
 export function anonymousSessionId(contentSessionId: string): string {
-  return createHash('sha256').update(`agent-mem observed session:${contentSessionId}`).digest('hex');
+  return createHash('sha256').update(`memindex observed session:${contentSessionId}`).digest('hex');
 }
 
 /** The label for a request made for the session's current observer generation. */
@@ -164,7 +164,7 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
 
   /**
    * Issue the actual HTTP request and normalize its response.
-   * `perAttemptTimeoutMs` overrides the AGENT_MEM_LLM_TIMEOUT_MS per-attempt
+   * `perAttemptTimeoutMs` overrides the MEMINDEX_LLM_TIMEOUT_MS per-attempt
    * deadline for callers racing their own, longer deadline (the field pass).
    * `paidSendBudget` is the claimed batch's allowance (absent for an init
    * turn, a field condensation or a wrap-up, which are not batches); its
@@ -195,7 +195,7 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
     deadlineMs?: number,
     label?: ObserverRequestLabel,
   ): Promise<CompressedField | null> {
-    // The field pass races `deadlineMs` (AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS).
+    // The field pass races `deadlineMs` (MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS).
     // Without it the request keeps the LLM per-attempt default, and a longer
     // field knob would never take effect on this path (#4134).
     const result = await this.query(
@@ -213,7 +213,7 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
   /**
    * The output-token cap a field-compression request is sent with, so the
    * condense prompt never asks for more than it can carry. The HTTP providers
-   * send AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS on every request; one that sends
+   * send MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS on every request; one that sends
    * no cap returns undefined and keeps the field-cap budget.
    */
   protected fieldCompressionMaxOutputTokens(): number | undefined {
@@ -333,7 +333,7 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
 
   /**
    * The observer model's context window in tokens (#3625). This default knows
-   * only the AGENT_MEM_OBSERVER_CONTEXT_WINDOW override and the fallback;
+   * only the MEMINDEX_OBSERVER_CONTEXT_WINDOW override and the fallback;
    * providers with a model map or catalogue override it.
    */
   protected resolveContextWindow(config: TConfig): Promise<number> {
@@ -347,7 +347,7 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
   protected conversationMaxChars(session: ActiveSession): number {
     return windowAwareConversationMaxChars(
       resolveConversationMaxChars(
-        SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).AGENT_MEM_OBSERVER_MAX_CONVERSATION_CHARS
+        SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS
       ),
       session.observerContextWindowTokens,
     );

@@ -52,8 +52,8 @@ P1_REAL_GATE = re.compile(r"cold (allow|start)|payment method|wet[- ]ink|signatu
 # ---- P2 (MI:17) ----
 P2_HUMAN = re.compile(r"\b(broke|broken|crash\w*|regress\w*|was working)\b", re.I)
 P2_REVERT = re.compile(r"^\s*git\s+revert\b|\bgh pr create\b.*\brevert\b", re.I | re.M)
-# ---- P3 (MI:18), defaults settled by G16 (plan defaults): Claude for agent-mem work, deepseek flash for cheap evals ----
-# Claude for agent-mem work and deepseek flash for cheap evals (MI:18); Codex gpt-6-astra for bug-fix make-plans is a house
+# ---- P3 (MI:18), defaults settled by G16 (plan defaults): Claude for memindex work, deepseek flash for cheap evals ----
+# Claude for memindex work and deepseek flash for cheap evals (MI:18); Codex gpt-6-astra for bug-fix make-plans is a house
 # HARD rule of 2026-09-10 (frustration-arc/trend.md), so it is on the default list too.
 P3_ALLOWED = re.compile(r"^anthropic/claude|^claude|deepseek.*flash|^openai/gpt-6-astra", re.I)
 P3_FALLBACK_DEFAULT = "anthropic/claude-sonnet-5"

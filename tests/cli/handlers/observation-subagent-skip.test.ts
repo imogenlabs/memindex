@@ -13,9 +13,9 @@ const realRuntimeSelectorSnapshot = { ...realRuntimeSelector };
 // Mutable settings the handler sees via loadFromFileOnce() (used by both
 // shouldTrackProject and shouldSkipAgentObservation). Tests reset it per case.
 let mockSettings: Record<string, string> = {
-  AGENT_MEM_EXCLUDED_PROJECTS: '',
-  AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'false',
-  AGENT_MEM_SKIP_AGENT_TYPES: '',
+  MEMINDEX_EXCLUDED_PROJECTS: '',
+  MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'false',
+  MEMINDEX_SKIP_AGENT_TYPES: '',
 };
 
 mock.module('../../../src/shared/hook-settings.js', () => ({
@@ -77,9 +77,9 @@ beforeEach(() => {
   recordEventLog.length = 0;
   mockRuntime = { runtime: 'worker' };
   mockSettings = {
-    AGENT_MEM_EXCLUDED_PROJECTS: '',
-    AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'false',
-    AGENT_MEM_SKIP_AGENT_TYPES: '',
+    MEMINDEX_EXCLUDED_PROJECTS: '',
+    MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'false',
+    MEMINDEX_SKIP_AGENT_TYPES: '',
   };
   loggerSpies = [
     spyOn(logger, 'info').mockImplementation(() => {}),
@@ -142,7 +142,7 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
   });
 
   it('honors subagent filtering for native Codex hook payloads', async () => {
-    mockSettings.AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS = 'true';
+    mockSettings.MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS = 'true';
     const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
     await observationHandler.execute(codexInput());
 
@@ -167,8 +167,8 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
     expect(spooled().length).toBe(1);
   });
 
-  it('skips ALL subagent observations when AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS=true', async () => {
-    mockSettings.AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS = 'true';
+  it('skips ALL subagent observations when MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS=true', async () => {
+    mockSettings.MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS = 'true';
     const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
     const result = await observationHandler.execute(
       baseInput({ agentId: 'agent-1', agentType: 'workflow-subagent' })
@@ -179,7 +179,7 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
   });
 
   it('does NOT skip the main session when the global toggle is on', async () => {
-    mockSettings.AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS = 'true';
+    mockSettings.MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS = 'true';
     const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
     const result = await observationHandler.execute(baseInput()); // no agentId
     expect(result.continue).toBe(true);
@@ -187,8 +187,8 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
   });
 
   it('does NOT skip an agent-id-only event (transcript-watch / Grok Bot seat) when the global toggle is on', async () => {
-    mockSettings.AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS = 'true';
-    mockSettings.AGENT_MEM_SKIP_AGENT_TYPES = 'workflow-subagent';
+    mockSettings.MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS = 'true';
+    mockSettings.MEMINDEX_SKIP_AGENT_TYPES = 'workflow-subagent';
     const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
     const result = await observationHandler.execute(baseInput({ agentId: 'grok-seat-7' }));
     expect(result.continue).toBe(true);
@@ -196,7 +196,7 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
   });
 
   it('skips only the listed agent_type values', async () => {
-    mockSettings.AGENT_MEM_SKIP_AGENT_TYPES = 'workflow-subagent,Explore';
+    mockSettings.MEMINDEX_SKIP_AGENT_TYPES = 'workflow-subagent,Explore';
     const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
 
     const skipped = await observationHandler.execute(
@@ -217,7 +217,7 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
   // fail if the check were ever moved down into the worker-only branch.
   it('skips before the server runtime branch — recordEvent is never called', async () => {
     mockRuntime = serverRuntime();
-    mockSettings.AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS = 'true';
+    mockSettings.MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS = 'true';
     const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
     const result = await observationHandler.execute(
       baseInput({ agentId: 'agent-1', agentType: 'workflow-subagent' })
@@ -230,7 +230,7 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
 
   it('still records main-session observations on the server runtime', async () => {
     mockRuntime = serverRuntime();
-    mockSettings.AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS = 'true';
+    mockSettings.MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS = 'true';
     const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
     const result = await observationHandler.execute(baseInput()); // no agentId
     expect(result.continue).toBe(true);
@@ -238,9 +238,9 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
     expect(spooled().length).toBe(0);
   });
 
-  it('honors AGENT_MEM_SKIP_TOOLS on the server runtime (worker ingest never sees server events)', async () => {
+  it('honors MEMINDEX_SKIP_TOOLS on the server runtime (worker ingest never sees server events)', async () => {
     mockRuntime = serverRuntime();
-    mockSettings.AGENT_MEM_SKIP_TOOLS = 'TodoWrite, bash';
+    mockSettings.MEMINDEX_SKIP_TOOLS = 'TodoWrite, bash';
     const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
     const result = await observationHandler.execute(baseInput()); // toolName 'Bash'
     expect(result.continue).toBe(true);

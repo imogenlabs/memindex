@@ -112,7 +112,7 @@ class Logger {
         mkdirSync(logsDir, { recursive: true });
       }
 
-      this.logFilePath = join(logsDir, `agent-mem-${date}.log`);
+      this.logFilePath = join(logsDir, `memindex-${date}.log`);
       this.logFileInitialized = true;
     } catch (error: unknown) {
       if (firstAttemptToday) {
@@ -128,7 +128,7 @@ class Logger {
         const settingsPath = paths.settings();
         if (existsSync(settingsPath)) {
           const settings = settingsTarget(readJsonFileWithBom<Record<string, unknown>>(settingsPath));
-          const envLevel = (settings.AGENT_MEM_LOG_LEVEL || settings.CLAUDE_MEM_LOG_LEVEL || 'INFO').toString().toUpperCase();
+          const envLevel = (settings.MEMINDEX_LOG_LEVEL || settings.AGENT_MEM_LOG_LEVEL || settings.CLAUDE_MEM_LOG_LEVEL || 'INFO').toString().toUpperCase();
           this.level = LogLevel[envLevel as keyof typeof LogLevel] ?? LogLevel.INFO;
         } else {
           this.level = LogLevel.INFO;

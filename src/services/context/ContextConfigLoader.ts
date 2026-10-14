@@ -31,7 +31,7 @@ function parseCsvSetting(raw: string | undefined): string[] | null {
 }
 
 // Settings keep the ids of whatever mode was active when they were written, so
-// after a AGENT_MEM_MODE switch they can name ids the active mode never emits
+// after a MEMINDEX_MODE switch they can name ids the active mode never emits
 // and filter every observation out. Keep only the active mode's ids; if none
 // survive (or nothing is configured), use the mode's full list.
 function filterToActiveModeIds(settingKey: string, raw: string | undefined, modeIds: string[]): Set<string> {
@@ -54,37 +54,37 @@ export function loadContextConfig(): ContextConfig {
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
 
   const mode = ModeManager.getInstance().getActiveMode();
-  // AGENT_MEM_CONTEXT_OBSERVATION_TYPES / _CONCEPTS are documented in
+  // MEMINDEX_CONTEXT_OBSERVATION_TYPES / _CONCEPTS are documented in
   // configuration.mdx and persisted by SettingsRoutes; they narrow the mode's
   // lists, never widen them. Empty keeps the mode-wide default.
   const observationTypes = filterToActiveModeIds(
-    'AGENT_MEM_CONTEXT_OBSERVATION_TYPES',
-    settings.AGENT_MEM_CONTEXT_OBSERVATION_TYPES,
+    'MEMINDEX_CONTEXT_OBSERVATION_TYPES',
+    settings.MEMINDEX_CONTEXT_OBSERVATION_TYPES,
     mode.observation_types.map(t => t.id)
   );
   const observationConcepts = filterToActiveModeIds(
-    'AGENT_MEM_CONTEXT_OBSERVATION_CONCEPTS',
-    settings.AGENT_MEM_CONTEXT_OBSERVATION_CONCEPTS,
+    'MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS',
+    settings.MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS,
     mode.observation_concepts.map(c => c.id)
   );
 
   const defaults = SettingsDefaultsManager.getAllDefaults();
-  const count = (key: 'AGENT_MEM_CONTEXT_OBSERVATIONS' | 'AGENT_MEM_CONTEXT_FULL_COUNT' | 'AGENT_MEM_CONTEXT_SESSION_COUNT') =>
+  const count = (key: 'MEMINDEX_CONTEXT_OBSERVATIONS' | 'MEMINDEX_CONTEXT_FULL_COUNT' | 'MEMINDEX_CONTEXT_SESSION_COUNT') =>
     parseContextCount(key, settings[key], defaults[key]);
   return {
-    totalObservationCount: count('AGENT_MEM_CONTEXT_OBSERVATIONS'),
-    fullObservationCount: count('AGENT_MEM_CONTEXT_FULL_COUNT'),
-    sessionCount: count('AGENT_MEM_CONTEXT_SESSION_COUNT'),
-    showReadTokens: settings.AGENT_MEM_CONTEXT_SHOW_READ_TOKENS === 'true',
-    showWorkTokens: settings.AGENT_MEM_CONTEXT_SHOW_WORK_TOKENS === 'true',
-    showSavingsAmount: settings.AGENT_MEM_CONTEXT_SHOW_SAVINGS_AMOUNT === 'true',
-    showSavingsPercent: settings.AGENT_MEM_CONTEXT_SHOW_SAVINGS_PERCENT === 'true',
+    totalObservationCount: count('MEMINDEX_CONTEXT_OBSERVATIONS'),
+    fullObservationCount: count('MEMINDEX_CONTEXT_FULL_COUNT'),
+    sessionCount: count('MEMINDEX_CONTEXT_SESSION_COUNT'),
+    showReadTokens: settings.MEMINDEX_CONTEXT_SHOW_READ_TOKENS === 'true',
+    showWorkTokens: settings.MEMINDEX_CONTEXT_SHOW_WORK_TOKENS === 'true',
+    showSavingsAmount: settings.MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT === 'true',
+    showSavingsPercent: settings.MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT === 'true',
     observationTypes,
     observationConcepts,
-    fullObservationField: settings.AGENT_MEM_CONTEXT_FULL_FIELD as 'narrative' | 'facts',
-    showLastSummary: settings.AGENT_MEM_CONTEXT_SHOW_LAST_SUMMARY === 'true',
-    showLastMessage: settings.AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE === 'true',
-    mainAgentOnly: settings.AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY !== 'false',
-    reinforcementAlpha: parseReinforcementAlpha(settings.AGENT_MEM_REINFORCE_ALPHA),
+    fullObservationField: settings.MEMINDEX_CONTEXT_FULL_FIELD as 'narrative' | 'facts',
+    showLastSummary: settings.MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY === 'true',
+    showLastMessage: settings.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE === 'true',
+    mainAgentOnly: settings.MEMINDEX_CONTEXT_MAIN_AGENT_ONLY !== 'false',
+    reinforcementAlpha: parseReinforcementAlpha(settings.MEMINDEX_REINFORCE_ALPHA),
   };
 }

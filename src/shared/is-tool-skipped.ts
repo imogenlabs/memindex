@@ -1,4 +1,4 @@
-// AGENT_MEM_SKIP_TOOLS matching, shared by every capture path so the setting
+// MEMINDEX_SKIP_TOOLS matching, shared by every capture path so the setting
 // means the same thing whichever runtime the user picked:
 //   - the worker ingest path (src/services/worker/http/shared.ts), and
 //   - the hook handlers' server-runtime branches (observation.ts, file-edit.ts),

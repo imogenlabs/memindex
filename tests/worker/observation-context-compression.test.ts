@@ -5,12 +5,12 @@ import { join } from 'node:path';
 
 for (const provider of ['gemini', 'gemini-control', 'claude']) {
   it(`keeps the claimed observation's prompt context during ${provider} field compression`, async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-compression-context-'));
+    const dataDir = mkdtempSync(join(tmpdir(), 'memindex-compression-context-'));
     let child: ReturnType<typeof Bun.spawn> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       child = Bun.spawn([process.execPath, join(import.meta.dir, '../fixtures/worker/observation-context-compression.ts'), provider],
-        { env: { ...process.env, AGENT_MEM_DATA_DIR: dataDir }, stdout: 'pipe', stderr: 'pipe' });
+        { env: { ...process.env, MEMINDEX_DATA_DIR: dataDir }, stdout: 'pipe', stderr: 'pipe' });
       const [exitCode, stdout, stderr] = await Promise.race([
         Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]),
         new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('Owned provider fixture timed out')), 8000); }),

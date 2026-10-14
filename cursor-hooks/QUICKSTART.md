@@ -1,10 +1,10 @@
-# Quick Start: Agent Mem + Cursor Integration
+# Quick Start: MemIndex + Cursor Integration
 
 > **Give your Cursor AI persistent memory in under 5 minutes**
 
 ## What This Does
 
-Connects agent-mem to Cursor so that:
+Connects memindex to Cursor so that:
 - **Agent actions** (MCP tools, shell commands, file edits) are automatically saved
 - **Context from past sessions** is automatically injected via `.cursor/rules/`
 - **Sessions are summarized** for future reference
@@ -21,13 +21,13 @@ If you're using Cursor without Claude Code, see [STANDALONE-SETUP.md](STANDALONE
 
 ```bash
 # Install globally for all projects (recommended)
-agent-mem cursor install user
+memindex cursor install user
 
 # Or install for current project only
-agent-mem cursor install
+memindex cursor install
 
 # Check installation status
-agent-mem cursor status
+memindex cursor status
 ```
 
 ## Configure Provider (Required for Standalone)
@@ -36,12 +36,12 @@ If you don't have Claude Code, configure a provider for AI summarization:
 
 ```bash
 # Option A: Gemini (no billing required - recommended)
-agent-mem settings set AGENT_MEM_PROVIDER gemini
-agent-mem settings set AGENT_MEM_GEMINI_API_KEY your-api-key
+memindex settings set MEMINDEX_PROVIDER gemini
+memindex settings set MEMINDEX_GEMINI_API_KEY your-api-key
 
 # Option B: OpenRouter (free models available)
-agent-mem settings set AGENT_MEM_PROVIDER openrouter
-agent-mem settings set AGENT_MEM_OPENROUTER_API_KEY your-api-key
+memindex settings set MEMINDEX_PROVIDER openrouter
+memindex settings set MEMINDEX_OPENROUTER_API_KEY your-api-key
 ```
 
 **Create API keys**:
@@ -51,10 +51,10 @@ agent-mem settings set AGENT_MEM_OPENROUTER_API_KEY your-api-key
 ## Start Worker
 
 ```bash
-agent-mem start
+memindex start
 
 # Verify it's running
-agent-mem status
+memindex status
 ```
 
 ## Restart Cursor
@@ -86,7 +86,7 @@ Restart Cursor to load the hooks.
 ✨ **30 Day Free Trial — memory runs off-plan. Get up to 100% more usage from your plan** → https://cmem.ai/pro?from=docs
 
 ### Via MCP Tools (if enabled)
-- agent-mem provides search tools via MCP
+- memindex provides search tools via MCP
 - Use `search`, `timeline`, and `get_observations` tools
 
 ## Troubleshooting
@@ -98,7 +98,7 @@ Restart Cursor to load the hooks.
 
 **Worker not responding?**
 - Check if worker is running: `curl http://127.0.0.1:38777/api/readiness`
-- Check logs: `tail -f ~/.agent-mem/logs/worker-$(date +%Y-%m-%d).log`
+- Check logs: `tail -f ~/.memindex/logs/worker-$(date +%Y-%m-%d).log`
 - Restart worker: `bun run worker:restart`
 
 **Observations not saving?**
@@ -110,4 +110,4 @@ Restart Cursor to load the hooks.
 
 - Read [README.md](README.md) for detailed documentation
 - Read [INTEGRATION.md](INTEGRATION.md) for architecture details
-- Visit [agent-mem docs](https://docs.claude-mem.ai) for full feature set
+- Visit [memindex docs](https://docs.claude-mem.ai) for full feature set

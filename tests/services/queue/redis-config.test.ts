@@ -31,15 +31,15 @@ describe('redis queue config', () => {
   });
 
   test('loads queue settings from settings file with env override precedence', async () => {
-    tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-redis-config-'));
+    tempDir = mkdtempSync(join(tmpdir(), 'memindex-redis-config-'));
     const settingsPath = join(tempDir, 'settings.json');
     writeFileSync(settingsPath, JSON.stringify({
-      AGENT_MEM_QUEUE_ENGINE: 'bullmq',
-      AGENT_MEM_REDIS_MODE: 'external',
-      AGENT_MEM_REDIS_HOST: 'settings-host',
-      AGENT_MEM_REDIS_PORT: '6381',
-      AGENT_MEM_REDIS_URL: '',
-      AGENT_MEM_QUEUE_REDIS_PREFIX: 'settings-prefix',
+      MEMINDEX_QUEUE_ENGINE: 'bullmq',
+      MEMINDEX_REDIS_MODE: 'external',
+      MEMINDEX_REDIS_HOST: 'settings-host',
+      MEMINDEX_REDIS_PORT: '6381',
+      MEMINDEX_REDIS_URL: '',
+      MEMINDEX_QUEUE_REDIS_PREFIX: 'settings-prefix',
     }), 'utf-8');
 
     mock.module('../../../src/shared/paths.js', () => ({
@@ -48,7 +48,7 @@ describe('redis queue config', () => {
       USER_SETTINGS_PATH: settingsPath,
     }));
 
-    setEnv('AGENT_MEM_REDIS_HOST', 'env-host');
+    setEnv('MEMINDEX_REDIS_HOST', 'env-host');
 
     const { getRedisQueueConfig, getObservationQueueEngineName } = await import('../../../src/server/queue/redis-config.js');
 

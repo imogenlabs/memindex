@@ -20,9 +20,9 @@ function stripProjectRoot(filePath: string): string {
     }
   }
 
-  const projectIndex = filePath.indexOf('agent-mem/');
+  const projectIndex = filePath.indexOf('memindex/');
   if (projectIndex !== -1) {
-    return filePath.substring(projectIndex + 'agent-mem/'.length);
+    return filePath.substring(projectIndex + 'memindex/'.length);
   }
 
   const parts = filePath.split('/');

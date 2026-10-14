@@ -47,17 +47,17 @@ class Fixture(unittest.TestCase):
     S2: remote replica (no transcript), completed. S3: trivial. S4: abandoned local with a recovery prompt."""
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="acr-rollup-"); self.dbp = os.path.join(self.tmp, "agent-mem.db")
+        self.tmp = tempfile.mkdtemp(prefix="acr-rollup-"); self.dbp = os.path.join(self.tmp, "memindex.db")
         db = _db.make_db(self.dbp)
-        _db.add_session(db, "cs1", "m1", "agent-mem", ms(0, 9), completed_ms=ms(0, 10), user_prompt="implement the rollup")
-        for _ in range(3): _db.add_obs(db, "m1", "agent-mem", "discovery", "read files", 5000, ms(0, 9.2))        # same per-turn value x3
-        self.ship_id = _db.add_obs(db, "m1", "agent-mem", "change", "PR #4125 merged to main", 7000, ms(0, 9.5))
-        _db.add_summary(db, "m1", "agent-mem", "implement the rollup", "Rollup implemented and merged", ms(0, 9.9))
+        _db.add_session(db, "cs1", "m1", "memindex", ms(0, 9), completed_ms=ms(0, 10), user_prompt="implement the rollup")
+        for _ in range(3): _db.add_obs(db, "m1", "memindex", "discovery", "read files", 5000, ms(0, 9.2))        # same per-turn value x3
+        self.ship_id = _db.add_obs(db, "m1", "memindex", "change", "PR #4125 merged to main", 7000, ms(0, 9.5))
+        _db.add_summary(db, "m1", "memindex", "implement the rollup", "Rollup implemented and merged", ms(0, 9.9))
         _db.add_prompt(db, "cs1", 1, "implement the rollup", ms(0, 9))
-        _db.add_tool(db, "cs1", "agent-mem", ms(0, 9.1))
-        _db.add_session(db, "cs2", "m2", "agent-mem/wt", ms(1, 8), completed_ms=ms(1, 9), user_prompt="fix the bug")
-        _db.add_obs(db, "m2", "agent-mem/wt", "bugfix", "fixed it", 20000, ms(1, 8.5), device=REMOTE_UUID)
-        _db.add_summary(db, "m2", "agent-mem/wt", "fix the bug", "Fixed the bug in the sync path", ms(1, 8.9), device=REMOTE_UUID)
+        _db.add_tool(db, "cs1", "memindex", ms(0, 9.1))
+        _db.add_session(db, "cs2", "m2", "memindex/wt", ms(1, 8), completed_ms=ms(1, 9), user_prompt="fix the bug")
+        _db.add_obs(db, "m2", "memindex/wt", "bugfix", "fixed it", 20000, ms(1, 8.5), device=REMOTE_UUID)
+        _db.add_summary(db, "m2", "memindex/wt", "fix the bug", "Fixed the bug in the sync path", ms(1, 8.9), device=REMOTE_UUID)
         _db.add_session(db, "cs3", "m3", "helper", ms(0, 20), completed_ms=ms(0, 20))
         _db.add_session(db, "cs4", "m4", "other", ms(1, 12), completed_ms=ms(1, 13), user_prompt="resume the dig after the usage-limit reset")
         _db.add_obs(db, "m4", "other", "discovery", "poked around", 1000, ms(1, 12.5))
@@ -185,7 +185,7 @@ class Rollup(Fixture):
         self.assertNotIn("Rework", [c["category"] for c in r["by_category"]])
 
     def test_session_scope_on_transcript_only_id_builds(self):
-        r, _, _ = self.build(scope=evidence.Scope("session", session="orphan"))       # no agent-mem session: n must still be bound
+        r, _, _ = self.build(scope=evidence.Scope("session", session="orphan"))       # no memindex session: n must still be bound
         self.assertEqual([li["work_item_id"] for li in r["line_items"]], ["WI-1"]); self.assertTrue(r["line_items"][0]["orphan"])
         self.assertEqual(r["unmatched_transcripts"]["count"], 1)
 
@@ -205,7 +205,7 @@ class Rollup(Fixture):
         self.assertEqual((li["m1"]["cost_status"], li["m2"]["cost_status"]), ("estimated", "extrapolated"))
 
     def test_project_scope_metadata_excludes_other_projects(self):
-        r, _, _ = self.build(scope=evidence.Scope("project", S=W.start_epoch_ms, E=W.end_epoch_ms, project="agent-mem"))
+        r, _, _ = self.build(scope=evidence.Scope("project", S=W.start_epoch_ms, E=W.end_epoch_ms, project="memindex"))
         self.assertEqual(r["observer"]["rows_in_scope"], dict(observations=5, summaries=2, prompts=1, tool_uses=1))   # m4's "other" project rows stay out
         self.assertEqual(r["totals"]["devices"], 2)
 
@@ -223,7 +223,7 @@ class Rollup(Fixture):
         self.assertEqual((r["totals"]["finished_outcomes"], sum(d["finished_outcomes"] for d in r["by_day"])), (3, 3))
 
     def test_project_scope_includes_worktrees_and_session_scope(self):
-        r, _, _ = self.build(scope=evidence.Scope("project", S=W.start_epoch_ms, E=W.end_epoch_ms, project="agent-mem"))
+        r, _, _ = self.build(scope=evidence.Scope("project", S=W.start_epoch_ms, E=W.end_epoch_ms, project="memindex"))
         self.assertEqual({x["session_ids"][0] for x in r["line_items"]}, {"m1", "m2"}); self.assertEqual(r["unmatched_transcripts"]["count"], 0)
         r, _, _ = self.build(scope=evidence.Scope("session", session="cs1"))
         self.assertEqual(len(r["line_items"]), 1); self.assertEqual([d["day_pt"] for d in r["by_day"]], ["2026-09-18"])

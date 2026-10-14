@@ -4,7 +4,7 @@
 //
 // Each hook invocation is a freshly spawned process (via bun-runner), so an
 // in-memory Set cannot remember what was already surfaced this session. The
-// gate therefore lives in `agent-mem.db` next to every other durable fact:
+// gate therefore lives in `memindex.db` next to every other durable fact:
 // one row per (session, file) carrying the newest observation epoch already
 // injected for it. A repeated Read of the same unchanged file is skipped
 // unless a NEWER observation has landed since that injection.
@@ -84,7 +84,7 @@ function closeQuietly(db: Database): void {
 }
 
 // One handle per process, keyed by path so a data-dir change (tests, a
-// re-pointed AGENT_MEM_DATA_DIR) reopens instead of serving the stale file.
+// re-pointed MEMINDEX_DATA_DIR) reopens instead of serving the stale file.
 let cachedGateDb: { path: string; db: Database } | null = null;
 
 function openGateDb(): Database | null {

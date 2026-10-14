@@ -11,9 +11,9 @@ import { __resetTelemetryForTests } from '../../src/services/telemetry/telemetry
 
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
-  'AGENT_MEM_TELEMETRY',
-  'AGENT_MEM_TELEMETRY_KEY',
-  'AGENT_MEM_TELEMETRY_DEBUG',
+  'MEMINDEX_TELEMETRY',
+  'MEMINDEX_TELEMETRY_KEY',
+  'MEMINDEX_TELEMETRY_DEBUG',
   'DO_NOT_TRACK',
 ];
 
@@ -31,9 +31,9 @@ describe('skill_invoked telemetry', () => {
 
   beforeEach(() => {
     for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
-    process.env.AGENT_MEM_TELEMETRY = '1';
-    process.env.AGENT_MEM_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key since AMEM-24
-    delete process.env.AGENT_MEM_TELEMETRY_DEBUG;
+    process.env.MEMINDEX_TELEMETRY = '1';
+    process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key since AMEM-24
+    delete process.env.MEMINDEX_TELEMETRY_DEBUG;
     delete process.env.DO_NOT_TRACK;
 
     __resetTelemetryForTests();
@@ -79,7 +79,7 @@ describe('skill_invoked telemetry', () => {
     toolName: 'Skill',
     toolInput: { skill: 'mem-search', args: '/Users/alice/secret-project --pr 99' },
     toolResponse: { ok: true, text: '# Memory Search\nnever send this' },
-    cwd: '/workspace/agent-mem',
+    cwd: '/workspace/memindex',
     platformSource: 'claude-code',
     toolUseId: 'toolu_skill_01',
     ...overrides,
@@ -135,7 +135,7 @@ describe('skill_invoked telemetry', () => {
       toolName: 'Read',
       toolInput: { file_path: '/tmp/a.ts' },
       toolResponse: { ok: true },
-      cwd: '/workspace/agent-mem',
+      cwd: '/workspace/memindex',
       toolUseId: 'toolu_read_01',
     });
 
@@ -153,8 +153,8 @@ describe('skill_invoked telemetry', () => {
     expect(skillInvokedCalls()).toHaveLength(0);
   });
 
-  it('emits nothing when AGENT_MEM_TELEMETRY=0', async () => {
-    process.env.AGENT_MEM_TELEMETRY = '0';
+  it('emits nothing when MEMINDEX_TELEMETRY=0', async () => {
+    process.env.MEMINDEX_TELEMETRY = '0';
     __resetTelemetryForTests();
     postHogCaptureCalls.length = 0;
 
@@ -172,9 +172,9 @@ describe('skill_invoked from session-init slash prompts', () => {
 
   beforeEach(async () => {
     for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
-    process.env.AGENT_MEM_TELEMETRY = '1';
-    process.env.AGENT_MEM_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key since AMEM-24
-    delete process.env.AGENT_MEM_TELEMETRY_DEBUG;
+    process.env.MEMINDEX_TELEMETRY = '1';
+    process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key since AMEM-24
+    delete process.env.MEMINDEX_TELEMETRY_DEBUG;
     delete process.env.DO_NOT_TRACK;
 
     __resetTelemetryForTests();
@@ -251,7 +251,7 @@ describe('skill_invoked from session-init slash prompts', () => {
   it('emits skill_invoked with skill_trigger prompt for a first-party slash', async () => {
     const response = await postInit({
       contentSessionId: 'slash-session-1',
-      project: 'agent-mem',
+      project: 'memindex',
       prompt: '/mem-search how did we do auth last time?',
       platformSource: 'cursor',
     });
@@ -270,7 +270,7 @@ describe('skill_invoked from session-init slash prompts', () => {
   it('emits nothing for an unknown /foo slash and never sends the body', async () => {
     const response = await postInit({
       contentSessionId: 'slash-session-2',
-      project: 'agent-mem',
+      project: 'memindex',
       prompt: '/foo please leak this secret path /Users/alice',
       platformSource: 'cursor',
     });
@@ -284,7 +284,7 @@ describe('skill_invoked from session-init slash prompts', () => {
   it('emits nothing when the prompt is not a leading slash skill', async () => {
     const response = await postInit({
       contentSessionId: 'slash-session-3',
-      project: 'agent-mem',
+      project: 'memindex',
       prompt: 'can you /mem-search later?',
       platformSource: 'cursor',
     });
@@ -299,7 +299,7 @@ describe('skill_invoked from session-init slash prompts', () => {
   it('numbers an image-only turn and repairs the session prompt on the first real one', async () => {
     const mediaResponse = await postInit({
       contentSessionId: 'image-first-session',
-      project: 'agent-mem',
+      project: 'memindex',
       prompt: '[media prompt]',
       platformSource: 'cursor',
     });
@@ -311,7 +311,7 @@ describe('skill_invoked from session-init slash prompts', () => {
 
     const realPromptResponse = await postInit({
       contentSessionId: 'image-first-session',
-      project: 'agent-mem',
+      project: 'memindex',
       prompt: 'the first real prompt',
       platformSource: 'cursor',
     });

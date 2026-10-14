@@ -9,7 +9,7 @@ import type { RedisQueueConfig } from '../../../src/server/queue/redis-config.js
 import { logger } from '../../../src/utils/logger.js';
 
 /**
- * Coverage for AGENT_MEM_SERVER_GENERATION_CONCURRENCY.
+ * Coverage for MEMINDEX_SERVER_GENERATION_CONCURRENCY.
  *
  * ServerJobQueue defaults to `concurrency: 1` and buildQueues passed no value, so
  * generation was serial regardless of deployment. That is fine until the estate
@@ -20,7 +20,7 @@ import { logger } from '../../../src/utils/logger.js';
  * Unset must keep the old behaviour, so the default path is asserted too.
  */
 describe('resolveServerGenerationConcurrency', () => {
-  const KEY = 'AGENT_MEM_SERVER_GENERATION_CONCURRENCY';
+  const KEY = 'MEMINDEX_SERVER_GENERATION_CONCURRENCY';
   let previous: string | undefined;
 
   beforeEach(() => {

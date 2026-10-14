@@ -7,10 +7,10 @@ import { bootstrapServerPostgresSchema, createPostgresStorageRepositories } from
 import { DisabledServerQueueManager } from '../../../src/server/runtime/types.js';
 import { createIsolatedSchema, dropSchema, poolForSchema, newApiKey } from '../../sdk/pg-isolation.js';
 
-const databaseUrl = process.env.AGENT_MEM_TEST_POSTGRES_URL;
+const databaseUrl = process.env.MEMINDEX_TEST_POSTGRES_URL;
 describe('POST /v1/memories generationKey', () => {
   if (!databaseUrl) {
-    it.skip('requires AGENT_MEM_TEST_POSTGRES_URL', () => {});
+    it.skip('requires MEMINDEX_TEST_POSTGRES_URL', () => {});
     return;
   }
   let pool: pg.Pool;

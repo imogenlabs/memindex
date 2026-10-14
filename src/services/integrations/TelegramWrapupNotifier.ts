@@ -68,9 +68,9 @@ function toRoute(value: unknown): TelegramWrapupRoute | null {
 }
 
 export function loadTelegramWrapupConfig(settings: SettingsDefaults): TelegramWrapupConfig {
-  const parsedRoutes: unknown = JSON.parse(settings.AGENT_MEM_TELEGRAM_WRAPUP_ROUTES || '{}');
+  const parsedRoutes: unknown = JSON.parse(settings.MEMINDEX_TELEGRAM_WRAPUP_ROUTES || '{}');
   if (!isRouteMap(parsedRoutes)) {
-    throw new Error('AGENT_MEM_TELEGRAM_WRAPUP_ROUTES must be a JSON object');
+    throw new Error('MEMINDEX_TELEGRAM_WRAPUP_ROUTES must be a JSON object');
   }
 
   const routes: Record<string, TelegramWrapupRoute> = {};
@@ -82,9 +82,9 @@ export function loadTelegramWrapupConfig(settings: SettingsDefaults): TelegramWr
   }
 
   return {
-    enabled: settings.AGENT_MEM_TELEGRAM_ENABLED === 'true',
-    wrapupsEnabled: settings.AGENT_MEM_TELEGRAM_WRAPUPS_ENABLED === 'true',
-    botToken: settings.AGENT_MEM_TELEGRAM_BOT_TOKEN,
+    enabled: settings.MEMINDEX_TELEGRAM_ENABLED === 'true',
+    wrapupsEnabled: settings.MEMINDEX_TELEGRAM_WRAPUPS_ENABLED === 'true',
+    botToken: settings.MEMINDEX_TELEGRAM_BOT_TOKEN,
     routes,
   };
 }

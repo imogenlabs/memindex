@@ -7,7 +7,7 @@ import { logger } from '../../utils/logger.js';
 
 const MAX_FILE_BYTES = 64 * 1024;
 const MAX_FILES_PER_ROOT = 500;
-const SELF_BLOCK = /<!-- agent-mem-memory-instructions:start -->[\s\S]*?<!-- agent-mem-memory-instructions:end -->/g;
+const SELF_BLOCK = /<!-- memindex-memory-instructions:start -->[\s\S]*?<!-- memindex-memory-instructions:end -->/g;
 
 interface Candidate { hash: string; firstSeen: number; saved: boolean; signature: string; }
 const sameSnapshot = (left: BigIntStats, right: BigIntStats): boolean => left.dev === right.dev && left.ino === right.ino

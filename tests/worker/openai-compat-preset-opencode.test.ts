@@ -12,11 +12,11 @@ import { resolveOpenAICompatPreset } from '../../src/shared/openai-compat-preset
 // OpenCode Go and Zen as presets of the openai-compatible provider (#3623).
 
 const ENV_KEYS = [
-  'AGENT_MEM_OPENAI_COMPAT_PRESET',
-  'AGENT_MEM_OPENAI_COMPAT_API_KEY',
-  'AGENT_MEM_OPENAI_COMPAT_API_KEYS',
-  'AGENT_MEM_OPENAI_COMPAT_BASE_URL',
-  'AGENT_MEM_OPENAI_COMPAT_MODEL',
+  'MEMINDEX_OPENAI_COMPAT_PRESET',
+  'MEMINDEX_OPENAI_COMPAT_API_KEY',
+  'MEMINDEX_OPENAI_COMPAT_API_KEYS',
+  'MEMINDEX_OPENAI_COMPAT_BASE_URL',
+  'MEMINDEX_OPENAI_COMPAT_MODEL',
 ] as const;
 
 describe('OpenCode presets', () => {
@@ -53,8 +53,8 @@ describe('OpenCode presets', () => {
     });
 
     it('resolves the Go endpoint and default model', () => {
-      process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'opencode-go';
-      process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'fixture-opencode-key';
+      process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'opencode-go';
+      process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'fixture-opencode-key';
 
       const config = resolveOpenAICompatConfig();
       expect(config.apiUrl).toBe('https://opencode.ai/zen/go/v1/chat/completions');
@@ -63,11 +63,11 @@ describe('OpenCode presets', () => {
     });
 
     it('keeps Zen unconfigured until a model is set, so dispatch falls through instead of failing', () => {
-      process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'opencode-zen';
-      process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'fixture-opencode-key';
+      process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'opencode-zen';
+      process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'fixture-opencode-key';
       expect(isOpenAICompatAvailable()).toBe(false);
 
-      process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'deepseek-v4-flash';
+      process.env.MEMINDEX_OPENAI_COMPAT_MODEL = 'deepseek-v4-flash';
       expect(isOpenAICompatAvailable()).toBe(true);
       expect(resolveOpenAICompatConfig().apiUrl).toBe('https://opencode.ai/zen/v1/chat/completions');
     });

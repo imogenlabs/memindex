@@ -76,7 +76,7 @@ describe('userMessageHandler excluded-project gate', () => {
     expect(calls[0]?.[0]).toBe(
       '/api/context/inject?projects=home-project&colors=true&platformSource=claude',
     );
-    expect(result.systemMessage).toContain('Agent Mem Context Loaded');
+    expect(result.systemMessage).toContain('MemIndex Context Loaded');
     expect(result.systemMessage).toContain('injected context');
   });
 });

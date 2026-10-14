@@ -11,8 +11,8 @@ import { parseFile, resolveTreeSitterBinPath, _resetGrammarLibOptOut } from '../
 // paid before a single node could be matched. The parser now builds each grammar
 // once into <data-dir>/tree-sitter-libs and queries with `-l <lib> --lang-name`.
 //
-// tests/preload.ts pins AGENT_MEM_DATA_DIR to a per-run temp dir, so the
-// artifacts asserted on here never land in a real ~/.agent-mem.
+// tests/preload.ts pins MEMINDEX_DATA_DIR to a per-run temp dir, so the
+// artifacts asserted on here never land in a real ~/.memindex.
 const LIB_DIR = join(resolveDataDir(), 'tree-sitter-libs');
 const SOURCE = 'export function greet(name: string): string {\n  return `hi ${name}`;\n}\n';
 

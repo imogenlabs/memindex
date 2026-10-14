@@ -26,23 +26,23 @@ import { logger } from '../../src/utils/logger';
 let tempDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
-  'AGENT_MEM_DATA_DIR',
-  'AGENT_MEM_TELEMETRY',
-  'AGENT_MEM_TELEMETRY_ERRORS',
-  'AGENT_MEM_TELEMETRY_DEBUG',
-  'AGENT_MEM_TELEMETRY_KEY',
+  'MEMINDEX_DATA_DIR',
+  'MEMINDEX_TELEMETRY',
+  'MEMINDEX_TELEMETRY_ERRORS',
+  'MEMINDEX_TELEMETRY_DEBUG',
+  'MEMINDEX_TELEMETRY_KEY',
   'DO_NOT_TRACK',
 ];
 
 beforeAll(() => {
   for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
-  tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-error-capture-'));
-  process.env.AGENT_MEM_DATA_DIR = tempDir;
-  process.env.AGENT_MEM_TELEMETRY = '1';
-  // Agent Mem has no built-in analytics key; sending needs one (AMEM-24).
-  process.env.AGENT_MEM_TELEMETRY_KEY = 'phc_test_key_for_tests';
-  delete process.env.AGENT_MEM_TELEMETRY_ERRORS;
-  delete process.env.AGENT_MEM_TELEMETRY_DEBUG;
+  tempDir = mkdtempSync(join(tmpdir(), 'memindex-error-capture-'));
+  process.env.MEMINDEX_DATA_DIR = tempDir;
+  process.env.MEMINDEX_TELEMETRY = '1';
+  // MemIndex has no built-in analytics key; sending needs one (AMEM-24).
+  process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests';
+  delete process.env.MEMINDEX_TELEMETRY_ERRORS;
+  delete process.env.MEMINDEX_TELEMETRY_DEBUG;
   delete process.env.DO_NOT_TRACK;
 });
 
@@ -63,8 +63,8 @@ beforeEach(() => {
   postHogConstructorCalls.length = 0;
   postHogCaptureCalls.length = 0;
   postHogExceptionCalls.length = 0;
-  process.env.AGENT_MEM_TELEMETRY = '1';
-  delete process.env.AGENT_MEM_TELEMETRY_ERRORS;
+  process.env.MEMINDEX_TELEMETRY = '1';
+  delete process.env.MEMINDEX_TELEMETRY_ERRORS;
   delete process.env.DO_NOT_TRACK;
   logger.setErrorSink(null);
 });
@@ -76,7 +76,7 @@ describe('captureException: consent gate', () => {
   });
 
   it('sends ZERO exceptions when consent is OFF (env)', () => {
-    process.env.AGENT_MEM_TELEMETRY = '0';
+    process.env.MEMINDEX_TELEMETRY = '0';
     __resetTelemetryForTests();
     captureException(new Error('boom'));
     expect(postHogExceptionCalls.length).toBe(0);
@@ -91,15 +91,15 @@ describe('captureException: consent gate', () => {
 });
 
 describe('captureException: kill-switch', () => {
-  it('AGENT_MEM_TELEMETRY_ERRORS=0 ⇒ zero exception captures', () => {
-    process.env.AGENT_MEM_TELEMETRY_ERRORS = '0';
+  it('MEMINDEX_TELEMETRY_ERRORS=0 ⇒ zero exception captures', () => {
+    process.env.MEMINDEX_TELEMETRY_ERRORS = '0';
     __resetTelemetryForTests();
     captureException(new Error('boom'));
     expect(postHogExceptionCalls.length).toBe(0);
   });
 
   it('analytics is UNAFFECTED by the error kill-switch', () => {
-    process.env.AGENT_MEM_TELEMETRY_ERRORS = '0';
+    process.env.MEMINDEX_TELEMETRY_ERRORS = '0';
     __resetTelemetryForTests();
     captureException(new Error('boom'));
     captureEvent('worker_started');

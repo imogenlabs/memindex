@@ -1,7 +1,7 @@
 /**
- * Vocabulary and error taxonomy for the agent-mem worker HTTP API. Kept local
+ * Vocabulary and error taxonomy for the memindex worker HTTP API. Kept local
  * (no monorepo-only dependencies) so this package installs from a git clone.
- * @module dsh-agent-mem/types
+ * @module dsh-memindex/types
  */
 
 /**

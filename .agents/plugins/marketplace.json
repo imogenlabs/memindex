@@ -1,11 +1,11 @@
 {
-  "name": "agent-mem-local",
+  "name": "memindex-local",
   "interface": {
-    "displayName": "agent-mem (local)"
+    "displayName": "memindex (local)"
   },
   "plugins": [
     {
-      "name": "agent-mem",
+      "name": "memindex",
       "source": {
         "source": "local",
         "path": "./plugin"

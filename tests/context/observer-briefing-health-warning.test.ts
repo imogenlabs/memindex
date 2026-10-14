@@ -19,7 +19,7 @@ let dataDir: string;
 let healthPath: string;
 
 beforeEach(() => {
-  dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-observer-briefing-'));
+  dataDir = mkdtempSync(join(tmpdir(), 'memindex-observer-briefing-'));
   healthPath = join(dataDir, 'observer-health.json');
 });
 
@@ -67,9 +67,9 @@ function runChild(): ChildRender {
     cwd: repoRoot,
     env: {
       ...process.env,
-      AGENT_MEM_DATA_DIR: dataDir,
+      MEMINDEX_DATA_DIR: dataDir,
       CLAUDE_CONFIG_DIR: dataDir,
-      AGENT_MEM_MODES_DIR: join(repoRoot, 'plugin', 'modes'),
+      MEMINDEX_MODES_DIR: join(repoRoot, 'plugin', 'modes'),
     },
   });
   if (result.exitCode !== 0) {

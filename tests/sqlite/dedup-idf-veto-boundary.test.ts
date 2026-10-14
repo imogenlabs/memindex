@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { backfillProjectDedup, sweepProjectCandidates } from '../../src/services/sqlite/dedup-store.js';
 
-// #3038 — the IDF-veto boundary. The documented contract for AGENT_MEM_DEDUP_IDF_VETO_DF
+// #3038 — the IDF-veto boundary. The documented contract for MEMINDEX_DEDUP_IDF_VETO_DF
 // (SettingsDefaultsManager + FuzzyDedupConfig) is: "a token appearing in <= idfVetoDf
 // records is discriminating" and so vetoes a near-duplicate. A token sitting EXACTLY at
 // idfVetoDf must therefore fire the veto.

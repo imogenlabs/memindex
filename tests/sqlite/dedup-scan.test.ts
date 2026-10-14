@@ -133,11 +133,11 @@ describe('dedup-scan: backfill + sweep (#3038)', () => {
   });
 
   it('store.runDedupScan() backfills + sweeps all projects via configured knobs', () => {
-    process.env.AGENT_MEM_DEDUP_COSINE_THRESHOLD = '0.80';
+    process.env.MEMINDEX_DEDUP_COSINE_THRESHOLD = '0.80';
     seed(['build the worker service module', 'worker build the service module'], 'pp');
     const report = store.runDedupScan();
     expect(report.find((r: any) => r.project === 'pp')?.docs).toBe(2);
-    delete process.env.AGENT_MEM_DEDUP_COSINE_THRESHOLD;
+    delete process.env.MEMINDEX_DEDUP_COSINE_THRESHOLD;
   });
 
   it('runDedupScan covers every project', () => {

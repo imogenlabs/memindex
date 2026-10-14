@@ -2,7 +2,7 @@
 // distinct `cwd` values out of `pending_messages`. That table stopped being
 // written in 61fe70a2 ("remove retry/observation queue, replace with
 // SessionMessageBuffer", v13.10.0), so the sweep found zero repos on every
-// startup and adoption only ever ran when a user invoked `npx agent-mem adopt`
+// startup and adoption only ever ran when a user invoked `npx memindex adopt`
 // by hand. Sessions now persist their cwd on `sdk_sessions`, and the sweep
 // reads from there.
 import { afterEach, describe, expect, it } from 'bun:test';
@@ -49,7 +49,7 @@ function seedObservation(store: SessionStore, memorySessionId: string, project: 
 
 describe('adoption sweep repo discovery (#2864)', () => {
   it('discovers parent repos from sdk_sessions.cwd when pending_messages is empty', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-sweep-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2864-sweep-'));
     const mainRepo = path.join(tempRoot, 'parent-repo');
     const worktree = path.join(tempRoot, 'feature-wt');
     const dataDirectory = path.join(tempRoot, 'data');
@@ -64,7 +64,7 @@ describe('adoption sweep repo discovery (#2864)', () => {
     git(mainRepo, 'commit', '-m', 'base');
     git(mainRepo, 'worktree', 'add', '-b', 'feature', worktree);
 
-    const dbPath = path.join(dataDirectory, 'agent-mem.db');
+    const dbPath = path.join(dataDirectory, 'memindex.db');
     const store = new SessionStore(dbPath);
     const sessionDbId = store.createSDKSession('content-1', 'parent-repo/feature-wt', 'prompt');
     store.ensureMemorySessionIdRegistered(sessionDbId, 'memory-1');
@@ -100,14 +100,14 @@ describe('adoption sweep keeps the event loop free (gate P2-3)', () => {
   }
 
   it('lets the event loop turn before the sweep finishes', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-gate-p23-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-gate-p23-'));
     const mainRepo = path.join(tempRoot, 'parent-repo');
     const dataDirectory = path.join(tempRoot, 'data');
     mkdirSync(mainRepo, { recursive: true });
     mkdirSync(dataDirectory);
     git(mainRepo, 'init', '-b', 'main');
 
-    const store = new SessionStore(path.join(dataDirectory, 'agent-mem.db'));
+    const store = new SessionStore(path.join(dataDirectory, 'memindex.db'));
     seedDeadCheckouts(store, tempRoot, 20);
     const liveSession = store.createSDKSession('content-live', 'parent-repo', 'prompt');
     store.setSessionCwd(liveSession, mainRepo);
@@ -127,10 +127,10 @@ describe('adoption sweep keeps the event loop free (gate P2-3)', () => {
 
   // 300 dead checkouts cost ~5 s of blocked event loop when each spawned git.
   it('skips recorded checkouts that no longer exist without spawning git', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-gate-p23-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-gate-p23-'));
     const dataDirectory = path.join(tempRoot, 'data');
     mkdirSync(dataDirectory);
-    const store = new SessionStore(path.join(dataDirectory, 'agent-mem.db'));
+    const store = new SessionStore(path.join(dataDirectory, 'memindex.db'));
     seedDeadCheckouts(store, tempRoot, 300);
     store.close();
 

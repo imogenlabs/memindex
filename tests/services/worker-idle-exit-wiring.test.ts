@@ -53,8 +53,8 @@ function fixture(options: { shutdownSettles?: boolean } = {}) {
 }
 
 const settings = (overrides: Record<string, string> = {}) => ({
-  AGENT_MEM_IDLE_EXIT_SEC: '600',
-  AGENT_MEM_WORKER_AUTOSTART: 'true',
+  MEMINDEX_IDLE_EXIT_SEC: '600',
+  MEMINDEX_WORKER_AUTOSTART: 'true',
   ...overrides,
 });
 
@@ -64,7 +64,7 @@ const warned = (warn: ReturnType<typeof spyOn>, text: string) =>
 describe('WorkerService.startIdleExitMonitor', () => {
   it('never constructs the monitor for the default 0', () => {
     const h = fixture();
-    h.worker.startIdleExitMonitor(settings({ AGENT_MEM_IDLE_EXIT_SEC: '0' }));
+    h.worker.startIdleExitMonitor(settings({ MEMINDEX_IDLE_EXIT_SEC: '0' }));
     expect(h.worker.idleExitMonitor).toBeNull();
     expect(h.interval).not.toHaveBeenCalled();
     expect(h.warn).not.toHaveBeenCalled();
@@ -73,20 +73,20 @@ describe('WorkerService.startIdleExitMonitor', () => {
   it('warns and stays off for a value that is not whole seconds or overflows milliseconds', () => {
     for (const value of ['abc', '1.5', '-1', '1e308']) {
       const h = fixture();
-      h.worker.startIdleExitMonitor(settings({ AGENT_MEM_IDLE_EXIT_SEC: value }));
+      h.worker.startIdleExitMonitor(settings({ MEMINDEX_IDLE_EXIT_SEC: value }));
       expect(h.worker.idleExitMonitor).toBeNull();
       expect(h.interval).not.toHaveBeenCalled();
-      expect(warned(h.warn, 'invalid AGENT_MEM_IDLE_EXIT_SEC')).toBe(true);
+      expect(warned(h.warn, 'invalid MEMINDEX_IDLE_EXIT_SEC')).toBe(true);
       mock.restore();
     }
   });
 
-  it('stays off with AGENT_MEM_WORKER_AUTOSTART=false, since nothing would start the worker again', () => {
+  it('stays off with MEMINDEX_WORKER_AUTOSTART=false, since nothing would start the worker again', () => {
     const h = fixture();
-    h.worker.startIdleExitMonitor(settings({ AGENT_MEM_WORKER_AUTOSTART: 'false' }));
+    h.worker.startIdleExitMonitor(settings({ MEMINDEX_WORKER_AUTOSTART: 'false' }));
     expect(h.worker.idleExitMonitor).toBeNull();
     expect(h.interval).not.toHaveBeenCalled();
-    expect(warned(h.warn, 'AGENT_MEM_WORKER_AUTOSTART=false')).toBe(true);
+    expect(warned(h.warn, 'MEMINDEX_WORKER_AUTOSTART=false')).toBe(true);
   });
 
   it('stays off while the transcript watcher runs, since only the worker captures those hosts', () => {
@@ -100,7 +100,7 @@ describe('WorkerService.startIdleExitMonitor', () => {
 
   it('raises a window under 60 s to the 60 s minimum', () => {
     const h = fixture();
-    h.worker.startIdleExitMonitor(settings({ AGENT_MEM_IDLE_EXIT_SEC: '5' }));
+    h.worker.startIdleExitMonitor(settings({ MEMINDEX_IDLE_EXIT_SEC: '5' }));
     expect(h.worker.idleExitMonitor).toBeInstanceOf(IdleExitMonitor);
     expect(warned(h.warn, '60 s minimum')).toBe(true);
     h.advance(59_000);

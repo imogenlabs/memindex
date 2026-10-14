@@ -22,7 +22,7 @@ import {
   type WindowsProcessRow,
 } from '../../src/shared/port-reclaim.js';
 
-const DATA_DIR = '/home/u/.agent-mem/chroma';
+const DATA_DIR = '/home/u/.memindex/chroma';
 
 interface KillRecord {
   pid: number;
@@ -95,7 +95,7 @@ describe('reclaimOrphanChromaDataDirWriters', () => {
         // A python process with no data-dir argument at all.
         { pid: 4200, ppid: 1, name: 'python3', startToken: 't-http', cmdline: 'python3 -m http.server 8000' },
         // A chroma-mcp pointing at a DIFFERENT store (another install/user).
-        { pid: 4300, ppid: 1, name: 'python3', startToken: 't-other', cmdline: 'python3 -m chroma_mcp --data-dir /home/v/.agent-mem/chroma' },
+        { pid: 4300, ppid: 1, name: 'python3', startToken: 't-other', cmdline: 'python3 -m chroma_mcp --data-dir /home/v/.memindex/chroma' },
         // Directory-prefix must not over-match: chroma-data is a sibling dir, not ours.
         { pid: 4350, ppid: 1, name: 'chroma-mcp', startToken: 't-prefix', cmdline: `chroma-mcp --data-dir ${DATA_DIR}-data` },
         // The worker itself (bun) can carry the string in its own argv — never a target.
@@ -143,7 +143,7 @@ describe('reclaimOrphanChromaDataDirWriters', () => {
     const { deps, killed } = sweepDeps({
       table: [
         { ...ORPHAN_LEAF, pid: 4500, cmdline: `chroma-mcp --data-dir ${DATA_DIR}/nested/chroma` },
-        { ...ORPHAN_LEAF, pid: 4501, cmdline: 'chroma-mcp --data-dir /home/u/.AGENT-MEM/chroma' },
+        { ...ORPHAN_LEAF, pid: 4501, cmdline: 'chroma-mcp --data-dir /home/u/.MEMINDEX/chroma' },
       ],
     });
     const result = await reclaimOrphanChromaDataDirWriters(deps);
@@ -191,13 +191,13 @@ describe('reclaimOrphanChromaDataDirWriters', () => {
 describe('chromaCmdlineNamesExactDataDir', () => {
   it('matches the exact store, tolerating slash style, quoting and a trailing slash', () => {
     expect(chromaCmdlineNamesExactDataDir(`chroma-mcp --data-dir ${DATA_DIR}/`, DATA_DIR, 'linux')).toBe(true);
-    expect(chromaCmdlineNamesExactDataDir('chroma-mcp --data-dir "C:/Users/A B/.agent-mem/chroma"', 'C:\\Users\\A B\\.agent-mem\\chroma', 'win32')).toBe(true);
+    expect(chromaCmdlineNamesExactDataDir('chroma-mcp --data-dir "C:/Users/A B/.memindex/chroma"', 'C:\\Users\\A B\\.memindex\\chroma', 'win32')).toBe(true);
   });
 
   it('folds case only on case-insensitive platforms', () => {
-    const cmd = 'chroma-mcp --data-dir /Users/U/.agent-mem/chroma';
-    expect(chromaCmdlineNamesExactDataDir(cmd, '/users/u/.agent-mem/chroma', 'darwin')).toBe(true);
-    expect(chromaCmdlineNamesExactDataDir(cmd, '/users/u/.agent-mem/chroma', 'linux')).toBe(false);
+    const cmd = 'chroma-mcp --data-dir /Users/U/.memindex/chroma';
+    expect(chromaCmdlineNamesExactDataDir(cmd, '/users/u/.memindex/chroma', 'darwin')).toBe(true);
+    expect(chromaCmdlineNamesExactDataDir(cmd, '/users/u/.memindex/chroma', 'linux')).toBe(false);
   });
 
   it('rejects children, siblings and a missing flag', () => {
@@ -210,16 +210,16 @@ describe('chromaCmdlineNamesExactDataDir', () => {
 describe('process-table readers', () => {
   it('macOS: keeps the single-digit lstart padding verbatim and the full command with spaces', () => {
     const stdout = [
-      '  812     1   501 Mon Oct  5 09:03:07 2026     /Users/A B/.local/bin/uvx --from chroma-mcp chroma-mcp --data-dir "/Users/A B/.agent-mem/chroma"',
-      '91234   812   501 Sun Oct 12 14:22:01 2026     python3.13 /x/chroma-mcp --data-dir /Users/u/.agent-mem/chroma',
+      '  812     1   501 Mon Oct  5 09:03:07 2026     /Users/A B/.local/bin/uvx --from chroma-mcp chroma-mcp --data-dir "/Users/A B/.memindex/chroma"',
+      '91234   812   501 Sun Oct 12 14:22:01 2026     python3.13 /x/chroma-mcp --data-dir /Users/u/.memindex/chroma',
       'garbage line',
       '',
     ].join('\n');
     const rows = parseMacProcessTable(stdout);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ pid: 812, ppid: 1, uid: 501, startToken: 'Mon Oct  5 09:03:07 2026' });
-    expect(rows[0].cmdline).toBe('/Users/A B/.local/bin/uvx --from chroma-mcp chroma-mcp --data-dir "/Users/A B/.agent-mem/chroma"');
-    expect(chromaCmdlineNamesExactDataDir(rows[0].cmdline, '/Users/A B/.agent-mem/chroma', 'darwin')).toBe(true);
+    expect(rows[0].cmdline).toBe('/Users/A B/.local/bin/uvx --from chroma-mcp chroma-mcp --data-dir "/Users/A B/.memindex/chroma"');
+    expect(chromaCmdlineNamesExactDataDir(rows[0].cmdline, '/Users/A B/.memindex/chroma', 'darwin')).toBe(true);
     expect(rows[1]).toMatchObject({ pid: 91234, ppid: 812, uid: 501, startToken: 'Sun Oct 12 14:22:01 2026' });
   });
 

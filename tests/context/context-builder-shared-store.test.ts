@@ -140,7 +140,7 @@ describe('the shared store as a row source', () => {
     expect(contextCalls[0].platformSource).toBe('claude');
   });
 
-  it('asks the store to leave subagent rows out exactly when AGENT_MEM_CONTEXT_MAIN_AGENT_ONLY is on', async () => {
+  it('asks the store to leave subagent rows out exactly when MEMINDEX_CONTEXT_MAIN_AGENT_ONLY is on', async () => {
     await fetchServerContextRows(serverRuntime(), rowsRequest({
       config: { totalObservationCount: 20, sessionCount: 10, mainAgentOnly: true },
     }));

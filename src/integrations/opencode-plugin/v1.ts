@@ -8,7 +8,7 @@
  */
 
 import { z } from "zod";
-import { createCore, type AgentMemCore, type CoreContext } from "./core.js";
+import { createCore, type MemIndexCore, type CoreContext } from "./core.js";
 import { type RealOpenCodeEventType } from "./contract.js";
 
 interface OpenCodeProject {
@@ -70,8 +70,8 @@ function textOfParts(parts: Array<{ type: string; text?: string }>): string {
 }
 
 export function createV1Hooks(ctx: OpenCodePluginContextV1) {
-  console.log(`[agent-mem] OpenCode plugin loading (directory: ${ctx.directory})`);
-  const core: AgentMemCore = createCore(ctx);
+  console.log(`[memindex] OpenCode plugin loading (directory: ${ctx.directory})`);
+  const core: MemIndexCore = createCore(ctx);
 
   return {
     // Capture every tool execution as an observation. This is the primary
@@ -158,9 +158,9 @@ export function createV1Hooks(ctx: OpenCodePluginContextV1) {
     },
 
     tool: {
-      agent_mem_search: {
+      memindex_search: {
         description:
-          "Search agent-mem memory database for past observations, sessions, and context",
+          "Search memindex memory database for past observations, sessions, and context",
         args: {
           query: z.string().describe("Search query for memory observations"),
         },

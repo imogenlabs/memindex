@@ -24,11 +24,11 @@ import type { ChromaCollectionDrop } from './ChromaSync.js';
 
 const execFileAsync = promisify(execFile);
 
-const CHROMA_MCP_CLIENT_NAME = 'agent-mem-chroma';
+const CHROMA_MCP_CLIENT_NAME = 'memindex-chroma';
 const CHROMA_MCP_CLIENT_VERSION = '1.0.0';
 const MCP_CONNECTION_TIMEOUT_MS = 30_000;
 const DEFAULT_CHROMA_PREWARM_TIMEOUT_MS = 120_000;
-const CHROMA_PREWARM_TIMEOUT_SETTING = 'AGENT_MEM_CHROMA_PREWARM_TIMEOUT_MS';
+const CHROMA_PREWARM_TIMEOUT_SETTING = 'MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS';
 const CHROMA_PREWARM_TIMEOUT_BOUNDS = { min: 1, max: 600_000 } as const;
 const DEFAULT_CHROMA_MUTATION_TIMEOUT_MS = 600_000;
 const CHROMA_MUTATION_TIMEOUT_BOUNDS = { min: 60_000, max: 3_600_000 } as const;
@@ -72,11 +72,11 @@ const CHROMA_UV_BUILDS_SCRATCH_SWEEP_PAUSE_MS = 5_000;
 // which is what SIGKILLs `uv` mid-build and leaks its scratch dir (#3540).
 const CHROMA_EXIT_OBSERVE_TIMEOUT_MS = 1_000;
 const RECONNECT_BACKOFF_MS = 10_000;
-const CHROMA_WRITER_LOCK_FILENAME = '.agent-mem-chroma-writer.lock';
+const CHROMA_WRITER_LOCK_FILENAME = '.memindex-chroma-writer.lock';
 // An unparseable lock (typically a 0-byte file left by a crash mid-write) has no
 // owner to probe; once it is this old no concurrent writer is still filling it in.
 const CHROMA_WRITER_LOCK_UNREADABLE_GRACE_MS = 10_000;
-const CHROMA_STORE_RECORD_FILENAME = '.agent-mem-chroma-store.json';
+const CHROMA_STORE_RECORD_FILENAME = '.memindex-chroma-store.json';
 // Writer epoch — monotonic integer, bumped only when an older writer can no
 // longer safely follow a newer one's store layout. Deliberately not tied to
 // the package version so routine releases do not trigger spurious refusals.
@@ -85,7 +85,7 @@ const CHROMA_STORE_RECORD_FILENAME = '.agent-mem-chroma-store.json';
 // store-format boundary. chromadb migrations are forward-only, and an older
 // engine can crash on a newer store: chromadb 1.0.16 panics opening a store
 // that 1.5.9 wrote ("range start index 10 out of range", #3384). After the
-// bump, an older agent-mem refuses such a store up front instead of handing
+// bump, an older memindex refuses such a store up front instead of handing
 // it to an engine that cannot read it.
 const CHROMA_WRITER_EPOCH = 1;
 // Size cap for the store record. A legitimate record is a small JSON envelope;
@@ -127,7 +127,7 @@ const CHROMA_MCP_PINNED_VERSION = '0.2.6';
 // ships an mcp newer than 1.6.0.
 //
 // These pins are runtime-only (uvx --with) so we don't have to fork
-// chroma-mcp upstream — they apply only to agent-mem's spawned subprocess.
+// chroma-mcp upstream — they apply only to memindex's spawned subprocess.
 const CHROMA_MCP_DEP_OVERRIDES: ReadonlyArray<string> = [
   'onnxruntime>=1.20',
   'protobuf<7',
@@ -140,7 +140,7 @@ const CHROMA_MCP_DEP_OVERRIDES: ReadonlyArray<string> = [
 const CHROMADB_PINNED_VERSION: string | null =
   CHROMA_MCP_DEP_OVERRIDES.find(spec => spec.startsWith('chromadb=='))?.slice('chromadb=='.length) ?? null;
 
-/** Chroma child health for /api/admin/doctor and `npx agent-mem doctor`. */
+/** Chroma child health for /api/admin/doctor and `npx memindex doctor`. */
 export interface ChromaCrashState {
   /** Unexpected exits of the chroma-mcp child (uvx) in this worker's lifetime. */
   count: number;
@@ -236,12 +236,12 @@ interface ChromaStoreRecord {
   // depOverrides is written for diagnostic provenance but not parsed back —
   // element types are unchecked and the field never participates in any predicate.
   clientType: string;
-  agentMemVersion: string;
+  memIndexVersion: string;
   updatedAt: string;
 }
 
 declare const __DEFAULT_PACKAGE_VERSION__: string;
-const agentMemVersion = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
+const memIndexVersion = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
 
 // Keep one writer identity for the lifetime of this process. Multiple manager
 // instances can be created during reconnects/tests, and they must be able to
@@ -299,18 +299,18 @@ export class ChromaMcpManager {
 
   private constructor() {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    const configuredLimit = Number.parseInt(settings.AGENT_MEM_CHROMA_MAX_PENDING_MUTATIONS, 10);
+    const configuredLimit = Number.parseInt(settings.MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS, 10);
     this.maxPendingMutationCalls = Number.isInteger(configuredLimit) && configuredLimit > 0
       ? configuredLimit
       : DEFAULT_MAX_PENDING_MUTATIONS;
-    const configuredMutationTimeout = Number.parseInt(settings.AGENT_MEM_CHROMA_MUTATION_TIMEOUT_MS, 10);
+    const configuredMutationTimeout = Number.parseInt(settings.MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS, 10);
     this.mutationTimeoutMs = Number.isInteger(configuredMutationTimeout)
       ? Math.min(
           CHROMA_MUTATION_TIMEOUT_BOUNDS.max,
           Math.max(CHROMA_MUTATION_TIMEOUT_BOUNDS.min, configuredMutationTimeout)
         )
       : DEFAULT_CHROMA_MUTATION_TIMEOUT_MS;
-    this.serializeMutations = (settings.AGENT_MEM_CHROMA_MODE || 'local') !== 'remote';
+    this.serializeMutations = (settings.MEMINDEX_CHROMA_MODE || 'local') !== 'remote';
   }
 
   static getInstance(): ChromaMcpManager {
@@ -647,22 +647,22 @@ export class ChromaMcpManager {
 
   private getLocalPersistentChromaDataDir(): string | null {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    const chromaMode = settings.AGENT_MEM_CHROMA_MODE || 'local';
+    const chromaMode = settings.MEMINDEX_CHROMA_MODE || 'local';
     return chromaMode === 'remote' ? null : paths.chroma();
   }
 
   private buildCommandArgs(localChromaDataDir: string | null = this.getLocalPersistentChromaDataDir()): string[] {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    const pythonVersion = process.env.AGENT_MEM_PYTHON_VERSION || settings.AGENT_MEM_PYTHON_VERSION || '3.13';
+    const pythonVersion = process.env.MEMINDEX_PYTHON_VERSION || settings.MEMINDEX_PYTHON_VERSION || '3.13';
     const launcherPrefix = ChromaMcpManager.buildLauncherPrefix(pythonVersion);
 
     if (!localChromaDataDir) {
-      const chromaHost = settings.AGENT_MEM_CHROMA_HOST || '127.0.0.1';
-      const chromaPort = settings.AGENT_MEM_CHROMA_PORT || '8000';
-      const chromaSsl = settings.AGENT_MEM_CHROMA_SSL === 'true';
-      const chromaTenant = settings.AGENT_MEM_CHROMA_TENANT || 'default_tenant';
-      const chromaDatabase = settings.AGENT_MEM_CHROMA_DATABASE || 'default_database';
-      const chromaApiKey = settings.AGENT_MEM_CHROMA_API_KEY || '';
+      const chromaHost = settings.MEMINDEX_CHROMA_HOST || '127.0.0.1';
+      const chromaPort = settings.MEMINDEX_CHROMA_PORT || '8000';
+      const chromaSsl = settings.MEMINDEX_CHROMA_SSL === 'true';
+      const chromaTenant = settings.MEMINDEX_CHROMA_TENANT || 'default_tenant';
+      const chromaDatabase = settings.MEMINDEX_CHROMA_DATABASE || 'default_database';
+      const chromaApiKey = settings.MEMINDEX_CHROMA_API_KEY || '';
 
       const args = [
         ...launcherPrefix,
@@ -935,7 +935,7 @@ export class ChromaMcpManager {
         chromaMcpVersion: typeof candidate.chromaMcpVersion === 'string' ? candidate.chromaMcpVersion : '',
         chromadbVersion: typeof candidate.chromadbVersion === 'string' ? candidate.chromadbVersion : '',
         clientType: typeof candidate.clientType === 'string' ? candidate.clientType : '',
-        agentMemVersion: typeof candidate.agentMemVersion === 'string' ? candidate.agentMemVersion : '',
+        memIndexVersion: typeof candidate.memIndexVersion === 'string' ? candidate.memIndexVersion : '',
         updatedAt: typeof candidate.updatedAt === 'string' ? candidate.updatedAt : '',
       },
     };
@@ -957,20 +957,20 @@ export class ChromaMcpManager {
     // Strip non-printables and cap each field so injected control characters
     // or outsized strings cannot propagate through the health map to API responses.
     const sanitizeField = (s: string) => s.replace(/[^\x20-\x7E]/g, '').slice(0, 80);
-    const version = sanitizeField(stored.record.agentMemVersion);
+    const version = sanitizeField(stored.record.memIndexVersion);
     const ts = sanitizeField(stored.record.updatedAt);
     const engine = sanitizeField(stored.record.chromadbVersion);
     const writerDesc = [
       version
-        ? `agent-mem ${version}${ts ? ` at ${ts}` : ''}`
+        ? `memindex ${version}${ts ? ` at ${ts}` : ''}`
         : ts || 'an unknown version',
       ...(engine ? [`chromadb ${engine}`] : []),
     ].join(', ');
     const message =
       `Chroma data dir ${path.resolve(dataDir)} was last written by epoch ` +
       `${stored.record.writerEpoch} (${writerDesc}); this writer is epoch ${CHROMA_WRITER_EPOCH}. ` +
-      `Upgrade agent-mem to match the version that last wrote this store, ` +
-      `or configure a distinct AGENT_MEM_DATA_DIR.`;
+      `Upgrade memindex to match the version that last wrote this store, ` +
+      `or configure a distinct MEMINDEX_DATA_DIR.`;
     recordChromaVectorSearchUnavailable(message);
     throw new ChromaUnavailableError(message);
   }
@@ -987,7 +987,7 @@ export class ChromaMcpManager {
       chromadbVersion: CHROMADB_PINNED_VERSION ?? '',
       depOverrides: [...CHROMA_MCP_DEP_OVERRIDES],
       clientType: 'persistent',
-      agentMemVersion,
+      memIndexVersion,
       updatedAt: new Date().toISOString(),
     };
     try {
@@ -1645,7 +1645,7 @@ export class ChromaMcpManager {
     const queryStartedAt = Date.now();
     try {
       await this.callTool('chroma_query_documents', {
-        collection_name: 'cm__agent-mem',
+        collection_name: 'cm__memindex',
         query_texts: ['ping'],
         n_results: 1
       });
@@ -1656,7 +1656,7 @@ export class ChromaMcpManager {
       const rawMessage = error instanceof Error ? error.message : String(error);
       const isMissingOrEmpty = /not exist|missing|empty|no such/i.test(rawMessage);
       const errorMessage = isMissingOrEmpty
-        ? `collection cm__agent-mem missing or empty (${rawMessage})`
+        ? `collection cm__memindex missing or empty (${rawMessage})`
         : rawMessage;
       logger.warn('CHROMA_MCP', 'Deep probe failed at query stage', {
         error: rawMessage,
@@ -2043,11 +2043,11 @@ export class ChromaMcpManager {
   }
 
   /**
-   * AGENT_MEM_CHROMA_UVX_PATH from settings.json, with the environment
+   * MEMINDEX_CHROMA_UVX_PATH from settings.json, with the environment
    * variable taking precedence (loadFromFile applies env overrides).
    */
   private static uvxPathSetting(): string {
-    return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).AGENT_MEM_CHROMA_UVX_PATH;
+    return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_CHROMA_UVX_PATH;
   }
 
   /**
@@ -2087,7 +2087,7 @@ export class ChromaMcpManager {
    *
    * Node's shell-less spawn won't resolve a bare `uvx` via PATHEXT on Windows,
    * so we resolve the absolute path to uvx.exe from the same uv bin dirs that
-   * ensureUvOnPath() adds to the child PATH (honouring AGENT_MEM_CHROMA_UVX_PATH
+   * ensureUvOnPath() adds to the child PATH (honouring MEMINDEX_CHROMA_UVX_PATH
    * when it points straight at a binary), falling back to bare 'uvx.exe'.
    */
   static resolveUvxCommand(platform: NodeJS.Platform = process.platform): string {

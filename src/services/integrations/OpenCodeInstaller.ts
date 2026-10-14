@@ -9,8 +9,8 @@ import { logger } from '../../utils/logger.js';
 import { CONTEXT_TAG_OPEN, findContextBlockRange } from '../../utils/context-injection.js';
 import { getMcpServerAbsolutePath, getNodeAbsolutePath } from './install-paths.js';
 
-const OPENCODE_PLUGIN_CONFIG_PATH = './plugins/agent-mem.js';
-const OPENCODE_MCP_SERVER_KEY = 'agent-mem';
+const OPENCODE_PLUGIN_CONFIG_PATH = './plugins/memindex.js';
+const OPENCODE_MCP_SERVER_KEY = 'memindex';
 
 /**
  * Partial-install exit code: the plugin was registered but its MCP entry could
@@ -22,7 +22,7 @@ const OPENCODE_MCP_SERVER_KEY = 'agent-mem';
 export const OPENCODE_MCP_REGISTRATION_INCOMPLETE = 2;
 
 /**
- * Partial-install exit code: everything is installed, but the agent-mem block
+ * Partial-install exit code: everything is installed, but the memindex block
  * an older install left in the global AGENTS.md could not be removed, so
  * OpenCode still shows that stale memory in every project. The CLI reports it
  * as a warning with the remedy rather than a clean success.
@@ -113,7 +113,7 @@ export function getOpenCodeAgentsMdPath(): string {
 }
 
 export function getInstalledPluginPath(): string {
-  return path.join(getOpenCodePluginsDirectory(), 'agent-mem.js');
+  return path.join(getOpenCodePluginsDirectory(), 'memindex.js');
 }
 
 function getOpenCodePluginEntries(config: OpenCodeConfig, key: 'plugin' | 'plugins' = 'plugin'): unknown[] {
@@ -136,7 +136,7 @@ export function addOpenCodePluginReference(config: OpenCodeConfig): OpenCodeConf
 }
 
 /**
- * Remove agent-mem's entry from `plugin` (OpenCode 1) and `plugins`
+ * Remove memindex's entry from `plugin` (OpenCode 1) and `plugins`
  * (OpenCode 2), keeping every other entry. A key the config lacks stays absent.
  */
 export function removeOpenCodePluginReference(config: OpenCodeConfig): OpenCodeConfig {
@@ -157,7 +157,7 @@ function getOpenCodeMcpEntry(config: OpenCodeConfig): Record<string, unknown> {
 }
 
 /**
- * Register agent-mem's MCP server in opencode.json as a local MCP server that
+ * Register memindex's MCP server in opencode.json as a local MCP server that
  * launches `node <absolute-path-to-mcp-server.cjs>` — OpenCode does NOT do
  * `${CLAUDE_PLUGIN_ROOT}` substitution, so the path must be baked absolute
  * (Rule B in install-paths.ts). Other MCP servers are preserved untouched.
@@ -171,7 +171,7 @@ export function addOpenCodeMcpReference(config: OpenCodeConfig): OpenCodeConfig 
 /**
  * `addOpenCodeMcpReference` plus whether this run actually resolved its own
  * `mcp-server.cjs`. The caller must not infer that from the resulting config:
- * a pre-existing `mcp["agent-mem"]` entry — stale, or pointing at an unrelated
+ * a pre-existing `mcp["memindex"]` entry — stale, or pointing at an unrelated
  * existing file — would masquerade as a successful registration. Surfacing the
  * resolution outcome is what lets the install report partial failure honestly.
  */
@@ -207,7 +207,7 @@ function addOpenCodeMcpReferenceWithStatus(
 }
 
 /**
- * Remove only agent-mem's MCP entry from opencode.json, preserving every other
+ * Remove only memindex's MCP entry from opencode.json, preserving every other
  * MCP server. The `mcp` block itself is dropped when it becomes empty.
  */
 export function removeOpenCodeMcpReference(config: OpenCodeConfig): OpenCodeConfig {
@@ -226,7 +226,7 @@ export function removeOpenCodeMcpReference(config: OpenCodeConfig): OpenCodeConf
 
 /**
  * OpenCode 1 gets the `plugin` entry every install has written. OpenCode 2
- * loads `plugins/agent-mem.js` from its plugin directory by itself and drops
+ * loads `plugins/memindex.js` from its plugin directory by itself and drops
  * a configured plugin path that is a file, warning "configured plugin path
  * must be a directory" on every start, so for 2 the entry is removed instead.
  */
@@ -249,14 +249,14 @@ export function registerOpenCodePluginInConfig(api: OpenCodePluginApi = 1): numb
 
     // Warn conservatively whenever this run could not resolve its own MCP
     // server script. The final config is deliberately NOT consulted: a retained
-    // entry cannot be trusted as agent-mem's server just because its command
+    // entry cannot be trusted as memindex's server just because its command
     // names an existing file, and a stale entry must not be silently reported
     // as a successful registration. The warning goes to stderr (captured by the
     // installer's console buffer) as well as the log file, and the partial
     // result is returned to the caller — a log-file-only warning plus a success
     // exit would let the user believe the integration is complete.
     if (!mcpServerResolved) {
-      const message = 'MCP server script not found — agent-mem MCP server could not be registered';
+      const message = 'MCP server script not found — memindex MCP server could not be registered';
       logger.warn('OPENCODE', message, { path: configPath });
       console.warn(`  ${message}: ${configPath}`);
       return OPENCODE_MCP_REGISTRATION_INCOMPLETE;
@@ -299,7 +299,7 @@ export function findBuiltPluginPath(): string | null {
   const possiblePaths = [
     path.join(
       process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), '.claude'),
-      'plugins', 'marketplaces', 'agent-mem',
+      'plugins', 'marketplaces', 'memindex',
       'dist', 'opencode-plugin', 'index.js',
     ),
     path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'dist', 'opencode-plugin', 'index.js'),
@@ -317,7 +317,7 @@ export function findBuiltPluginPath(): string | null {
 export function installOpenCodePlugin(version: OpenCodeVersion | null = detectOpenCodeVersion()): number {
   if (version && compareOpenCodeVersions(version, OPENCODE_MIN_SUPPORTED_VERSION) < 0) {
     console.warn(
-      `  OpenCode ${version.join('.')} cannot load the agent-mem plugin; it needs OpenCode ${OPENCODE_MIN_SUPPORTED_VERSION.join('.')} or later. Update OpenCode, then restart it.`,
+      `  OpenCode ${version.join('.')} cannot load the memindex plugin; it needs OpenCode ${OPENCODE_MIN_SUPPORTED_VERSION.join('.')} or later. Update OpenCode, then restart it.`,
     );
   }
 
@@ -356,7 +356,7 @@ export function installOpenCodePlugin(version: OpenCodeVersion | null = detectOp
 function writeOrRemoveCleanedAgentsMd(agentsMdPath: string, trimmedContent: string): void {
   if (
     trimmedContent.length === 0 ||
-    trimmedContent === '# Agent Mem Memory Context'
+    trimmedContent === '# MemIndex Memory Context'
   ) {
     unlinkSync(agentsMdPath);
     console.log(`  Removed empty AGENTS.md`);
@@ -393,7 +393,7 @@ export function uninstallOpenCodePlugin(): number {
 }
 
 /**
- * Strip agent-mem's context block from OpenCode's global AGENTS.md
+ * Strip memindex's context block from OpenCode's global AGENTS.md
  * (`~/.config/opencode/AGENTS.md`). Older installs wrote memory there, read
  * from the `opencode` project key, which nothing has written since #3803.
  * OpenCode loads that file for every project, so one stale block showed up in
@@ -434,7 +434,7 @@ export function removeContextBlockFromAgentsMd(): boolean {
 }
 
 export function checkOpenCodeStatus(): number {
-  console.log('\nAgent Mem OpenCode Integration Status\n');
+  console.log('\nMemIndex OpenCode Integration Status\n');
 
   const configDirectory = getOpenCodeConfigDirectory();
   const pluginPath = getInstalledPluginPath();
@@ -450,7 +450,7 @@ export function checkOpenCodeStatus(): number {
 
   console.log(`Context: injected by the plugin into each request's system prompt`);
   if (existsSync(agentsMdPath) && readFileSync(agentsMdPath, 'utf-8').includes(CONTEXT_TAG_OPEN)) {
-    console.log(`  Leftover agent-mem block from an older install in ${agentsMdPath}`);
+    console.log(`  Leftover memindex block from an older install in ${agentsMdPath}`);
     console.log(`  (shown in every OpenCode project): re-run the install to remove it`);
   }
   console.log('');
@@ -480,7 +480,7 @@ export function checkOpenCodeStatus(): number {
 }
 
 export async function installOpenCodeIntegration(): Promise<number> {
-  console.log('\nInstalling Agent Mem for OpenCode...\n');
+  console.log('\nInstalling MemIndex for OpenCode...\n');
 
   const pluginResult = installOpenCodePlugin();
   const mcpIncomplete = pluginResult === OPENCODE_MCP_REGISTRATION_INCOMPLETE;
@@ -492,7 +492,7 @@ export async function installOpenCodeIntegration(): Promise<number> {
   // left in the global AGENTS.md would show stale memory in every project.
   const oldContextBlockRemoved = removeContextBlockFromAgentsMd();
   if (!oldContextBlockRemoved) {
-    logger.warn('OPENCODE', 'Could not remove the old agent-mem block from the global AGENTS.md during install', {
+    logger.warn('OPENCODE', 'Could not remove the old memindex block from the global AGENTS.md during install', {
       path: getOpenCodeAgentsMdPath(),
     });
   }
@@ -513,7 +513,7 @@ Next steps:
 
   if (!oldContextBlockRemoved) {
     console.warn(`
-OpenCode integration installed, but the old agent-mem memory block in
+OpenCode integration installed, but the old memindex memory block in
 ${getOpenCodeAgentsMdPath()} could not be removed (see above).
 OpenCode shows that stale block in every project until it is deleted.
 `);
@@ -527,7 +527,7 @@ Plugin installed to: ${getInstalledPluginPath()}
 Memory context: injected by the plugin into each project's requests
 
 Next steps:
-  1. Start agent-mem worker: npx agent-mem start
+  1. Start memindex worker: npx memindex start
   2. Restart OpenCode to load the plugin
   3. Memory capture is automatic from then on
 `);

@@ -1,6 +1,6 @@
-# Agent Mem OpenClaw Plugin — Setup Guide
+# MemIndex OpenClaw Plugin — Setup Guide
 
-This guide walks through setting up the agent-mem plugin on an OpenClaw gateway. By the end, your agents will have persistent memory across sessions via system prompt context injection, and optionally a real-time observation feed streaming to a messaging channel.
+This guide walks through setting up the memindex plugin on an OpenClaw gateway. By the end, your agents will have persistent memory across sessions via system prompt context injection, and optionally a real-time observation feed streaming to a messaging channel.
 
 ## Quick Install (Recommended)
 
@@ -40,14 +40,14 @@ After installation, skip to [Step 4: Restart the Gateway and Verify](#step-4-res
 
 The steps below are for manual installation if you prefer not to use the automated installer, or need to troubleshoot individual steps.
 
-### Step 1: Clone the Agent Mem Repo
+### Step 1: Clone the MemIndex Repo
 
-First, clone the agent-mem repository to a location accessible by your OpenClaw gateway. This gives you the worker service source and the plugin code.
+First, clone the memindex repository to a location accessible by your OpenClaw gateway. This gives you the worker service source and the plugin code.
 
 ```bash
 cd /opt  # or wherever you want to keep it
 git clone https://github.com/thedotmack/claude-mem.git
-cd agent-mem
+cd memindex
 npm install
 npm run build
 ```
@@ -60,11 +60,11 @@ curl -fsSL https://bun.sh/install | bash
 
 ### Step 2: Get the Worker Running
 
-The agent-mem worker is an HTTP service on port 38777. It stores observations, generates summaries, and serves the context timeline. The plugin talks to it over HTTP — it doesn't matter where the worker is running, just that it's reachable on localhost:38777.
+The memindex worker is an HTTP service on port 38777. It stores observations, generates summaries, and serves the context timeline. The plugin talks to it over HTTP — it doesn't matter where the worker is running, just that it's reachable on localhost:38777.
 
 #### Check if it's already running
 
-If this machine also runs Claude Code with agent-mem installed, the worker may already be running:
+If this machine also runs Claude Code with memindex installed, the worker may already be running:
 
 ```bash
 curl http://localhost:38777/api/health
@@ -74,12 +74,12 @@ curl http://localhost:38777/api/health
 
 **Got connection refused or no response?** The worker isn't running. Continue below.
 
-#### If Claude Code has agent-mem installed
+#### If Claude Code has memindex installed
 
-If agent-mem is installed as a Claude Code plugin (at `~/.claude/plugins/marketplaces/agent-mem/`), start the worker from that installation:
+If memindex is installed as a Claude Code plugin (at `~/.claude/plugins/marketplaces/memindex/`), start the worker from that installation:
 
 ```bash
-cd ~/.claude/plugins/marketplaces/agent-mem
+cd ~/.claude/plugins/marketplaces/memindex
 npm run worker:restart
 ```
 
@@ -97,7 +97,7 @@ curl http://localhost:38777/api/health
 Run the worker from the cloned repo:
 
 ```bash
-cd /opt/agent-mem  # wherever you cloned it
+cd /opt/memindex  # wherever you cloned it
 npm run worker:start
 ```
 
@@ -117,12 +117,12 @@ curl http://localhost:38777/api/health
 
 ### Step 3: Add the Plugin to Your Gateway
 
-Add the `agent-mem` plugin to your OpenClaw gateway configuration:
+Add the `memindex` plugin to your OpenClaw gateway configuration:
 
 ```json
 {
   "plugins": {
-    "agent-mem": {
+    "memindex": {
       "enabled": true,
       "config": {
         "project": "my-project",
@@ -142,7 +142,7 @@ Add the `agent-mem` plugin to your OpenClaw gateway configuration:
 
 - **`syncMemoryFileExclude`** (string[], default: `[]`) — Agent IDs excluded from automatic context injection. Useful for agents that curate their own memory. Observations are still recorded for excluded agents.
 
-- **`workerPort`** (number, default: `38777`) — The port where the agent-mem worker service is listening. Only change this if you configured the worker to use a different port.
+- **`workerPort`** (number, default: `38777`) — The port where the memindex worker service is listening. Only change this if you configured the worker to use a different port.
 
 ---
 
@@ -151,13 +151,13 @@ Add the `agent-mem` plugin to your OpenClaw gateway configuration:
 Restart your OpenClaw gateway so it picks up the new plugin configuration. After restart, check the gateway logs for:
 
 ```
-[agent-mem] OpenClaw plugin loaded — v1.0.0 (worker: 127.0.0.1:38777)
+[memindex] OpenClaw plugin loaded — v1.0.0 (worker: 127.0.0.1:38777)
 ```
 
-If you see this, the plugin is loaded. You can also verify by running `/agent_mem_status` in any OpenClaw chat:
+If you see this, the plugin is loaded. You can also verify by running `/memindex_status` in any OpenClaw chat:
 
 ```
-Agent Mem Worker Status
+MemIndex Worker Status
 Status: ok
 Port: 38777
 Active sessions: 0
@@ -170,7 +170,7 @@ The observation feed shows `disconnected` because we haven't configured it yet. 
 
 Have an agent do some work. The plugin automatically records observations through these OpenClaw events:
 
-1. **`before_agent_start`** — Initializes a agent-mem session when the agent starts
+1. **`before_agent_start`** — Initializes a memindex session when the agent starts
 2. **`before_prompt_build`** — Injects the observation timeline into the agent's system prompt (cached for 60s)
 3. **`after_tool_call`** — Records each tool use (Read, Write, Bash, etc.) as an observation
 4. **`agent_end`** — Summarizes the session and marks it complete
@@ -183,14 +183,14 @@ You can also check the worker's viewer UI at http://localhost:38777 to see obser
 
 ## Step 6: Set Up the Observation Feed (Streaming to a Channel)
 
-The observation feed connects to the agent-mem worker's SSE (Server-Sent Events) stream and forwards every new observation to a messaging channel in real time. Your agents learn things, and you see them learning in your Telegram/Discord/Slack/etc.
+The observation feed connects to the memindex worker's SSE (Server-Sent Events) stream and forwards every new observation to a messaging channel in real time. Your agents learn things, and you see them learning in your Telegram/Discord/Slack/etc.
 
 ### What you'll see
 
-Every time agent-mem creates a new observation from your agent's tool usage, a message like this appears in your channel:
+Every time memindex creates a new observation from your agent's tool usage, a message like this appears in your channel:
 
 ```
-🧠 Agent Mem Observation
+🧠 MemIndex Observation
 **Implemented retry logic for API client**
 Added exponential backoff with configurable max retries to handle transient failures
 ```
@@ -300,7 +300,7 @@ Your complete plugin config should now look like this (using Telegram as an exam
 ```json
 {
   "plugins": {
-    "agent-mem": {
+    "memindex": {
       "enabled": true,
       "config": {
         "project": "my-project",
@@ -322,15 +322,15 @@ Your complete plugin config should now look like this (using Telegram as an exam
 Restart the gateway. Check the logs for these three lines in order:
 
 ```
-[agent-mem] Observation feed starting — channel: telegram, target: 123456789
-[agent-mem] Connecting to SSE stream at http://localhost:38777/stream
-[agent-mem] Connected to SSE stream
+[memindex] Observation feed starting — channel: telegram, target: 123456789
+[memindex] Connecting to SSE stream at http://localhost:38777/stream
+[memindex] Connected to SSE stream
 ```
 
-Then run `/agent_mem_feed` in any OpenClaw chat:
+Then run `/memindex_feed` in any OpenClaw chat:
 
 ```
-Agent Mem Observation Feed
+MemIndex Observation Feed
 Enabled: yes
 Channel: telegram
 Target: 123456789
@@ -343,31 +343,31 @@ If `Connection` shows `connected`, you're done. Have an agent do some work and w
 
 The plugin registers two commands:
 
-### /agent_mem_status
+### /memindex_status
 
 Reports worker health and current session state.
 
 ```
-/agent_mem_status
+/memindex_status
 ```
 
 Output:
 ```
-Agent Mem Worker Status
+MemIndex Worker Status
 Status: ok
 Port: 38777
 Active sessions: 2
 Observation feed: connected
 ```
 
-### /agent_mem_feed
+### /memindex_feed
 
 Shows observation feed status. Accepts optional `on`/`off` argument.
 
 ```
-/agent_mem_feed          — show status
-/agent_mem_feed on       — request enable (update config to persist)
-/agent_mem_feed off      — request disable (update config to persist)
+/memindex_feed          — show status
+/memindex_feed on       — request enable (update config to persist)
+/memindex_feed off      — request disable (update config to persist)
 ```
 
 ## How It All Works
@@ -382,7 +382,7 @@ OpenClaw Gateway
   └── gateway_start ────────→ Reset session tracking + context cache
                     │
                     ▼
-         Agent Mem Worker (localhost:38777)
+         MemIndex Worker (localhost:38777)
            ├── POST /api/sessions/init
            ├── POST /api/sessions/observations
            ├── POST /api/sessions/summarize
@@ -399,7 +399,7 @@ This keeps MEMORY.md under the agent's control for curated long-term memory, whi
 
 ### Observation recording
 
-Every tool use (Read, Write, Bash, etc.) is sent to the agent-mem worker as an observation. The worker's AI agent processes it into a structured observation with title, subtitle, facts, concepts, and narrative. Tools prefixed with `memory_` are skipped to avoid recursive recording.
+Every tool use (Read, Write, Bash, etc.) is sent to the memindex worker as an observation. The worker's AI agent processes it into a structured observation with title, subtitle, facts, concepts, and narrative. Tools prefixed with `memory_` are skipped to avoid recursive recording.
 
 ### Session lifecycle
 
@@ -418,10 +418,10 @@ A background service connects to the worker's SSE stream and forwards `new_obser
 | Problem | What to check |
 |---------|---------------|
 | Worker health check fails | Is bun installed? (`bun --version`). Is something else on port 38777? (`lsof -i :38777`). Try running directly: `bun plugin/scripts/worker-service.cjs start` |
-| Worker started from Claude Code install but not responding | Check `cd ~/.claude/plugins/marketplaces/agent-mem && npm run worker:status`. May need `npm run worker:restart`. |
-| Worker started from cloned repo but not responding | Check `cd /path/to/agent-mem && npm run worker:status`. Make sure you ran `npm install && npm run build` first. |
+| Worker started from Claude Code install but not responding | Check `cd ~/.claude/plugins/marketplaces/memindex && npm run worker:status`. May need `npm run worker:restart`. |
+| Worker started from cloned repo but not responding | Check `cd /path/to/memindex && npm run worker:status`. Make sure you ran `npm install && npm run build` first. |
 | No context in agent system prompt | Check that `syncMemoryFile` is not set to `false`. Check that the agent's ID is not in `syncMemoryFileExclude`. Verify the worker is running and has observations. |
-| Observations not being recorded | Check gateway logs for `[agent-mem]` messages. The worker must be running and reachable on localhost:38777. |
+| Observations not being recorded | Check gateway logs for `[memindex]` messages. The worker must be running and reachable on localhost:38777. |
 | Feed shows `disconnected` | Worker's `/stream` endpoint not reachable. Check `workerPort` matches the actual worker port. |
 | Feed shows `reconnecting` | Connection dropped. The plugin auto-reconnects — wait up to 30 seconds. |
 | `Unknown channel type` in logs | The channel plugin (e.g., telegram) isn't loaded on your gateway. Make sure the channel is configured and running. |
@@ -434,7 +434,7 @@ A background service connects to the worker's SSE stream and forwards `new_obser
 ```json
 {
   "plugins": {
-    "agent-mem": {
+    "memindex": {
       "enabled": true,
       "config": {
         "project": "openclaw",
@@ -456,7 +456,7 @@ A background service connects to the worker's SSE stream and forwards `new_obser
 | `project` | string | `"openclaw"` | Project name scoping observations in the database |
 | `syncMemoryFile` | boolean | `true` | Inject observation context into agent system prompt |
 | `syncMemoryFileExclude` | string[] | `[]` | Agent IDs excluded from context injection |
-| `workerPort` | number | `38777` | Agent Mem worker service port |
+| `workerPort` | number | `38777` | MemIndex worker service port |
 | `observationFeed.enabled` | boolean | `false` | Stream observations to a messaging channel |
 | `observationFeed.channel` | string | — | Channel type: `telegram`, `discord`, `slack`, `signal`, `whatsapp`, `line` |
 | `observationFeed.to` | string | — | Target chat/channel/user ID |

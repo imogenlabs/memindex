@@ -27,25 +27,25 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-const RUN_CHROMA = process.env.AGENT_MEM_TEST_CHROMA === '1';
-const RUN_POLLUTED = process.env.AGENT_MEM_TEST_CHROMA_POLLUTED_ENV === '1';
+const RUN_CHROMA = process.env.MEMINDEX_TEST_CHROMA === '1';
+const RUN_POLLUTED = process.env.MEMINDEX_TEST_CHROMA_POLLUTED_ENV === '1';
 
 // A cold uvx resolve + chromadb build is minutes, not seconds, on a cold CI
 // cache. The suite-level bun --timeout in CI must exceed this.
 const ROUND_TRIP_TIMEOUT_MS = 600_000;
 
 /**
- * AGENT_MEM_DATA_DIR must already be set in the ENVIRONMENT before this
+ * MEMINDEX_DATA_DIR must already be set in the ENVIRONMENT before this
  * process starts — src/shared/paths.ts resolves DATA_DIR into a module-level
  * const at import time, so assigning process.env here would be a no-op that
- * silently pointed the run at the developer's real ~/.agent-mem. CI sets it
+ * silently pointed the run at the developer's real ~/.memindex. CI sets it
  * under runner.temp; locally, export it before invoking bun.
  */
 function assertIsolatedDataDir(): void {
-  const dataDir = process.env.AGENT_MEM_DATA_DIR;
+  const dataDir = process.env.MEMINDEX_DATA_DIR;
   if (!dataDir) {
     throw new Error(
-      'AGENT_MEM_DATA_DIR must be set before starting this process — refusing to run against the default data dir'
+      'MEMINDEX_DATA_DIR must be set before starting this process — refusing to run against the default data dir'
     );
   }
   fs.mkdirSync(dataDir, { recursive: true });
@@ -67,7 +67,7 @@ async function roundTrip(label: string): Promise<{ ids: string[]; documentId: st
 
     await manager.callTool('chroma_add_documents', {
       collection_name: collection,
-      documents: ['agent-mem windows lifecycle probe document'],
+      documents: ['memindex windows lifecycle probe document'],
       ids: [documentId],
     });
 
@@ -185,11 +185,11 @@ describe.if(RUN_CHROMA && RUN_POLLUTED)('chroma-mcp with a hostile ambient Pytho
     // child imports this interpreter's site-packages on top of uv's and dies
     // during chromadb import — silently, before the MCP handshake.
     const pollution: Record<string, string> = {
-      VIRTUAL_ENV: path.join(os.tmpdir(), 'agent-mem-fake-venv'),
-      PYTHONHOME: path.join(os.tmpdir(), 'agent-mem-fake-pythonhome'),
-      PYTHONPATH: path.join(os.tmpdir(), 'agent-mem-fake-sitepackages'),
-      CONDA_PREFIX: path.join(os.tmpdir(), 'agent-mem-fake-conda'),
-      CONDA_DEFAULT_ENV: 'agent-mem-fake-env',
+      VIRTUAL_ENV: path.join(os.tmpdir(), 'memindex-fake-venv'),
+      PYTHONHOME: path.join(os.tmpdir(), 'memindex-fake-pythonhome'),
+      PYTHONPATH: path.join(os.tmpdir(), 'memindex-fake-sitepackages'),
+      CONDA_PREFIX: path.join(os.tmpdir(), 'memindex-fake-conda'),
+      CONDA_DEFAULT_ENV: 'memindex-fake-env',
     };
     for (const [key, value] of Object.entries(pollution)) {
       saved.set(key, process.env[key]);

@@ -120,11 +120,11 @@ describe('SyncApply', () => {
 
   function makeSettings(): CloudSyncSettingKeys {
     return {
-      AGENT_MEM_CLOUD_SYNC_TOKEN: 'test-token-1234',
-      AGENT_MEM_CLOUD_SYNC_USER_ID: 'user-42',
-      AGENT_MEM_CLOUD_SYNC_HUB_URL: 'https://hub.test',
-      AGENT_MEM_CLOUD_SYNC_DEVICE_ID: SELF,
-      AGENT_MEM_CLOUD_SYNC_DEVICE_NAME: 'test-host',
+      MEMINDEX_CLOUD_SYNC_TOKEN: 'test-token-1234',
+      MEMINDEX_CLOUD_SYNC_USER_ID: 'user-42',
+      MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://hub.test',
+      MEMINDEX_CLOUD_SYNC_DEVICE_ID: SELF,
+      MEMINDEX_CLOUD_SYNC_DEVICE_NAME: 'test-host',
     };
   }
 
@@ -156,7 +156,7 @@ describe('SyncApply', () => {
   }
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-sync-apply-'));
+    tempDir = mkdtempSync(join(tmpdir(), 'memindex-sync-apply-'));
     settingsPath = join(tempDir, 'settings.json');
     db = new Database(':memory:');
     new SessionStore(db);

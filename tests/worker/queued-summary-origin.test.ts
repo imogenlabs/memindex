@@ -13,9 +13,9 @@ describe('queued summary origin', () => {
       const cleanup: Array<() => void> = [];
       try {
         const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
-          ...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_GEMINI_API_KEY: 'owned-fixture-key',
-          AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED: 'false', AGENT_MEM_OBSERVE_BARE_PROMPTS: 'false',
-          AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
+          ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_GEMINI_API_KEY: 'owned-fixture-key',
+          MEMINDEX_GEMINI_RATE_LIMITING_ENABLED: 'false', MEMINDEX_OBSERVE_BARE_PROMPTS: 'false',
+          MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false',
         }));
         cleanup.push(() => settings.mockRestore());
         const mode = ModeManager.getInstance() as unknown as { activeMode: unknown; activeModeId: unknown; loadMode(id: string): unknown };

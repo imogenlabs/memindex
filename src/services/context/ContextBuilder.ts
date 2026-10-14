@@ -55,7 +55,7 @@ const VERSION_MARKER_PATH = path.join(
   homedir(),
   '.claude',
   'plugins',
-  'marketplaces', 'agent-mem',
+  'marketplaces', 'memindex',
   'plugin',
   '.install-version'
 );

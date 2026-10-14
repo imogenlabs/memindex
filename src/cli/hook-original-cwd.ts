@@ -8,7 +8,7 @@ import { logger } from '../utils/logger.js';
  * adapters whose payload carries no `cwd` fall back to process.cwd() to find
  * the project.
  */
-export const HOOK_ORIGINAL_CWD_ENV = 'AGENT_MEM_HOOK_ORIGINAL_CWD';
+export const HOOK_ORIGINAL_CWD_ENV = 'MEMINDEX_HOOK_ORIGINAL_CWD';
 
 export function restoreHookOriginalCwd(
   env: NodeJS.ProcessEnv = process.env,

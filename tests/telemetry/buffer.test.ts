@@ -22,21 +22,21 @@ import { telemetryBuffer } from '../../src/services/telemetry/buffer';
 let tempDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
-  'AGENT_MEM_DATA_DIR',
-  'AGENT_MEM_TELEMETRY',
-  'AGENT_MEM_TELEMETRY_KEY',
-  'AGENT_MEM_TELEMETRY_DEBUG',
+  'MEMINDEX_DATA_DIR',
+  'MEMINDEX_TELEMETRY',
+  'MEMINDEX_TELEMETRY_KEY',
+  'MEMINDEX_TELEMETRY_DEBUG',
   'DO_NOT_TRACK',
 ];
 
 beforeAll(() => {
   for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
-  tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-buffer-test-'));
-  process.env.AGENT_MEM_DATA_DIR = tempDir;
-  process.env.AGENT_MEM_TELEMETRY = '1';
-  // Agent Mem has no built-in analytics key; sending needs one (AMEM-24).
-  process.env.AGENT_MEM_TELEMETRY_KEY = 'phc_test_key_for_tests';
-  delete process.env.AGENT_MEM_TELEMETRY_DEBUG;
+  tempDir = mkdtempSync(join(tmpdir(), 'memindex-buffer-test-'));
+  process.env.MEMINDEX_DATA_DIR = tempDir;
+  process.env.MEMINDEX_TELEMETRY = '1';
+  // MemIndex has no built-in analytics key; sending needs one (AMEM-24).
+  process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests';
+  delete process.env.MEMINDEX_TELEMETRY_DEBUG;
   delete process.env.DO_NOT_TRACK;
   __resetTelemetryForTests();
 });

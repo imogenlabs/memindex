@@ -14,17 +14,17 @@ function consumer(
   const script = `import {loadContextConfig} from './src/services/context/ContextConfigLoader.ts'; import {ModeManager} from './src/services/domain/ModeManager.ts'; import {SessionStore} from './src/services/sqlite/SessionStore.ts'; import {queryObservationsMulti,querySummariesMulti} from './src/services/context/ObservationCompiler.ts'; ModeManager.getInstance().loadMode('code');const store=new SessionStore(':memory:');try{const config=loadContextConfig();const rows=queryObservationsMulti(store,['app'],config);const summaries=querySummariesMulti(store,['app'],config);console.log(JSON.stringify({observations:config.totalObservationCount,full:config.fullObservationCount,sessions:config.sessionCount,rows:rows.length,summaries:summaries.length}));}finally{store.close();}`;
   const environment = {
     ...process.env,
-    AGENT_MEM_DATA_DIR: data,
-    AGENT_MEM_MODES_DIR: join(root, 'plugin/modes'),
-    AGENT_MEM_CONTEXT_OBSERVATIONS: observations,
-    AGENT_MEM_CONTEXT_FULL_COUNT: full,
-    AGENT_MEM_CONTEXT_SESSION_COUNT: sessions,
+    MEMINDEX_DATA_DIR: data,
+    MEMINDEX_MODES_DIR: join(root, 'plugin/modes'),
+    MEMINDEX_CONTEXT_OBSERVATIONS: observations,
+    MEMINDEX_CONTEXT_FULL_COUNT: full,
+    MEMINDEX_CONTEXT_SESSION_COUNT: sessions,
   };
   if (fileSettings) {
     for (const key of [
-      'AGENT_MEM_CONTEXT_OBSERVATIONS',
-      'AGENT_MEM_CONTEXT_FULL_COUNT',
-      'AGENT_MEM_CONTEXT_SESSION_COUNT',
+      'MEMINDEX_CONTEXT_OBSERVATIONS',
+      'MEMINDEX_CONTEXT_FULL_COUNT',
+      'MEMINDEX_CONTEXT_SESSION_COUNT',
     ])
       delete (environment as Record<string, string | undefined>)[key];
   }
@@ -86,18 +86,18 @@ it('preserves zero and advanced custom counts', () => {
 it('accepts numeric JSON counts without calling string methods on them', () => {
   expect(
     consumer('', '', '', {
-      AGENT_MEM_CONTEXT_OBSERVATIONS: 25,
-      AGENT_MEM_CONTEXT_FULL_COUNT: 5,
-      AGENT_MEM_CONTEXT_SESSION_COUNT: 4,
+      MEMINDEX_CONTEXT_OBSERVATIONS: 25,
+      MEMINDEX_CONTEXT_FULL_COUNT: 5,
+      MEMINDEX_CONTEXT_SESSION_COUNT: 4,
     })
   ).toEqual({ observations: 25, full: 5, sessions: 4, rows: 0, summaries: 0 });
 });
 
 it('rejects prefix-like counts at the public settings endpoint', () => {
   const data = mkdtempSync(join(tmpdir(), 'context-settings-http-'));
-  const script = `import express from 'express'; import { SettingsRoutes } from './src/services/worker/http/routes/SettingsRoutes.ts'; import assert from 'node:assert/strict'; const app=express();app.use(express.json());new SettingsRoutes({} as any).setupRoutes(app);const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));try{const url='http://127.0.0.1:'+server.address().port+'/api/settings';for(const value of ['1e3','1.5','1trailing']){const response=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({AGENT_MEM_CONTEXT_FULL_COUNT:value})});assert.equal(response.status,400);}const valid=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({AGENT_MEM_CONTEXT_FULL_COUNT:5})});assert.equal(valid.status,200);}finally{await new Promise(r=>server.close(r));}`;
-  const environment = { ...process.env, AGENT_MEM_DATA_DIR: data };
-  delete environment.AGENT_MEM_CONTEXT_FULL_COUNT;
+  const script = `import express from 'express'; import { SettingsRoutes } from './src/services/worker/http/routes/SettingsRoutes.ts'; import assert from 'node:assert/strict'; const app=express();app.use(express.json());new SettingsRoutes({} as any).setupRoutes(app);const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));try{const url='http://127.0.0.1:'+server.address().port+'/api/settings';for(const value of ['1e3','1.5','1trailing']){const response=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({MEMINDEX_CONTEXT_FULL_COUNT:value})});assert.equal(response.status,400);}const valid=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({MEMINDEX_CONTEXT_FULL_COUNT:5})});assert.equal(valid.status,200);}finally{await new Promise(r=>server.close(r));}`;
+  const environment = { ...process.env, MEMINDEX_DATA_DIR: data };
+  delete environment.MEMINDEX_CONTEXT_FULL_COUNT;
   try {
     const child = Bun.spawnSync([process.execPath, '-e', script], {
       cwd: root,

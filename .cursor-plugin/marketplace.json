@@ -1,5 +1,5 @@
 {
-  "name": "agent-mem",
+  "name": "memindex",
   "owner": {
     "name": "Michael Ashley"
   },
@@ -8,14 +8,14 @@
   },
   "plugins": [
     {
-      "name": "agent-mem-cursor",
-      "source": "agent-mem-cursor",
-      "description": "agent-mem for Cursor: hooks, MCP search, local or remote worker/observer."
+      "name": "memindex-cursor",
+      "source": "memindex-cursor",
+      "description": "memindex for Cursor: hooks, MCP search, local or remote worker/observer."
     },
     {
-      "name": "agent-mem-grok-bot",
-      "source": "agent-mem-grok-bot",
-      "description": "agent-mem for Grok Bot: MCP search, session-start skill, host-login observer. No Cursor hooks."
+      "name": "memindex-grok-bot",
+      "source": "memindex-grok-bot",
+      "description": "memindex for Grok Bot: MCP search, session-start skill, host-login observer. No Cursor hooks."
     }
   ]
 }

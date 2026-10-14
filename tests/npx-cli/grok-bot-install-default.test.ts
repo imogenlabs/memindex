@@ -21,18 +21,18 @@ describe('grok-bot install default provider', () => {
   });
 
   it('documents CMEM Pro as the grok-bot plugin default and host as opt-in', () => {
-    const skill = readFileSync(join(repoRoot, 'agent-mem-grok-bot/skills/install/SKILL.md'), 'utf-8');
-    const readme = readFileSync(join(repoRoot, 'agent-mem-grok-bot/README.md'), 'utf-8');
+    const skill = readFileSync(join(repoRoot, 'memindex-grok-bot/skills/install/SKILL.md'), 'utf-8');
+    const readme = readFileSync(join(repoRoot, 'memindex-grok-bot/README.md'), 'utf-8');
     const defaultSection = skill.split('## Optional')[0];
 
-    expect(defaultSection).toContain('npx agent-mem install --ide grok-bot');
-    expect(defaultSection).not.toContain('npx agent-mem install --ide grok-bot --provider host');
+    expect(defaultSection).toContain('npx memindex install --ide grok-bot');
+    expect(defaultSection).not.toContain('npx memindex install --ide grok-bot --provider host');
     expect(defaultSection).toContain('https://cmem.ai/api/inference/v1');
     expect(defaultSection).toContain('cmem-observer');
     expect(defaultSection.toLowerCase()).not.toContain('host-login observer (default)');
-    expect(skill).toContain('npx agent-mem install --ide grok-bot --provider host');
-    expect(readme).toContain('npx agent-mem install --ide grok-bot');
-    expect(readme).not.toContain('npx agent-mem install --ide grok-bot --provider host');
+    expect(skill).toContain('npx memindex install --ide grok-bot --provider host');
+    expect(readme).toContain('npx memindex install --ide grok-bot');
+    expect(readme).not.toContain('npx memindex install --ide grok-bot --provider host');
   });
 
   it('keeps installer provider-cutover and does not recycle a healthy worker from settings POST', () => {

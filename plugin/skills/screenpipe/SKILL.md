@@ -1,13 +1,13 @@
 ---
 name: screenpipe
-description: Search screen and audio history recorded by Screenpipe and optionally save selected context into agent-mem. Use when the user asks to recall desktop activity, a meeting, or something seen in another app through Screenpipe.
+description: Search screen and audio history recorded by Screenpipe and optionally save selected context into memindex. Use when the user asks to recall desktop activity, a meeting, or something seen in another app through Screenpipe.
 ---
 
 # Screenpipe
 
 Bring context from [Screenpipe](https://screenpipe.com) into the current task.
 Requires Screenpipe running on the same computer with recording permissions,
-Node.js 20+, and (for saving) agent-mem's local worker.
+Node.js 20+, and (for saving) memindex's local worker.
 
 ## Search
 
@@ -18,7 +18,7 @@ use `audio` for conversations or `all` when both are relevant.
 
 Before the first search, explain that retrieved text enters the agent conversation
 and is sent to the agent's AI provider. Search results are wrapped in `<private>`
-so agent-mem's automatic capture doesn't store them; only a note the user asks
+so memindex's automatic capture doesn't store them; only a note the user asks
 to save is stored. This is on-demand retrieval; it does not start recording or
 background sync.
 
@@ -49,7 +49,7 @@ do not claim an exhaustive account. Empty results do not prove nothing happened.
 
 When the user asks to remember or import context, write a concise note containing
 the relevant facts and their Screenpipe source types, IDs, and timestamps. Use the
-user's project, or the current agent-mem project. If the request was only to
+user's project, or the current memindex project. If the request was only to
 search, show the answer without making an explicit memory save.
 
 Pass the note on stdin (`--file -`) so no file is left in the user's checkout:
@@ -61,9 +61,9 @@ Release discussion (Screenpipe OCR frame 1234, 2026-10-07T09:12:00-07:00): ...
 NOTE
 ```
 
-The helper finds the local worker from `AGENT_MEM_WORKER_PORT` or
-`~/.agent-mem/settings.json`; pass `--worker-url` only to override it, and never
-point it at a hosted server. Saved notes are stored like any other agent-mem
+The helper finds the local worker from `MEMINDEX_WORKER_PORT` or
+`~/.memindex/settings.json`; pass `--worker-url` only to override it, and never
+point it at a hosted server. Saved notes are stored like any other memindex
 memory: in the local database, and in your cloud account if cloud sync is on.
 Report success only after
 the helper returns `success: true` and an observation ID. Use `get_observations`
@@ -77,4 +77,4 @@ mean the service is unavailable, not that no history exists. For Screenpipe
 401/403, check its API-key configuration; never paste credentials into the chat.
 If Screenpipe is missing, link to [Screenpipe](https://screenpipe.com) for setup.
 If saving is unavailable, keep the note and explain that it has not been confirmed
-in memory. This integration supports the local worker, not agent-mem server mode.
+in memory. This integration supports the local worker, not memindex server mode.

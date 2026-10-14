@@ -178,5 +178,5 @@
       "startAtEnd": true
     }
   ],
-  "stateFile": "~/.agent-mem/transcript-watch-state.json"
+  "stateFile": "~/.memindex/transcript-watch-state.json"
 }

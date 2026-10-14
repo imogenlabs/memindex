@@ -21,7 +21,7 @@ export function purgeUndrainableSyncOutbox(db: Database): number {
     db.prepare('DELETE FROM sync_outbox').run();
     logger.info('DB', 'Cleared sync_outbox: cloud sync is not configured, so these queued ops could never upload', {
       rows: count,
-      hint: count > 100_000 ? 'Run VACUUM while agent-mem is idle to return the disk space' : undefined,
+      hint: count > 100_000 ? 'Run VACUUM while memindex is idle to return the disk space' : undefined,
     });
     return count;
   } catch (error) {

@@ -9,7 +9,7 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : null);
 
 (chrome ? it : it.skip)('shows producer logs without a chip of their own under Other, through narrower filters', async () => {
-  const owned = mkdtempSync(join(tmpdir(), 'agent-mem-log-filter-'));
+  const owned = mkdtempSync(join(tmpdir(), 'memindex-log-filter-'));
   const profile = join(owned, 'browser');
   let child: ReturnType<typeof Bun.spawn> | undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;
@@ -24,7 +24,7 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
       logger.info('WORKER', 'OWNED_WORKER');
       logger.info('WORKER', '[ALIGNMENT] OWNED_ALIGNMENT');
     `], { env: { ...process.env, HOME: owned, CLAUDE_CONFIG_DIR: join(owned, 'config'),
-      AGENT_MEM_DATA_DIR: join(owned, 'data') }, stdout: 'ignore', stderr: 'pipe' });
+      MEMINDEX_DATA_DIR: join(owned, 'data') }, stdout: 'ignore', stderr: 'pipe' });
     expect(await emit.exited).toBe(0);
     const logDir = join(owned, 'data', 'logs');
     const logs = readdirSync(logDir).map(name => readFileSync(join(logDir, name), 'utf8')).join('\n');

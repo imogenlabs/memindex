@@ -393,7 +393,7 @@ describe('findIncompleteCaseRuns', () => {
 });
 
 describe('processesStillUsingArm', () => {
-  const arm = { name: 'on' as const, dataDirectory: '/work/agent-mem 🧠 (copy)/.scratch/read-gate-eval/t/on/data', port: 51234 };
+  const arm = { name: 'on' as const, dataDirectory: '/work/memindex 🧠 (copy)/.scratch/read-gate-eval/t/on/data', port: 51234 };
   type ProcessQueryResult = ReturnType<NonNullable<Parameters<typeof processesStillUsingArm>[1]>>;
   const nothingMatched: ProcessQueryResult = { status: 1, signal: null, stdout: '', stderr: '' };
 
@@ -415,7 +415,7 @@ describe('processesStillUsingArm', () => {
 
     expect(processesStillUsingArm(arm, query)).toEqual([4100, 4200]);
     expect(calls).toEqual([
-      ['pgrep', ['-f', '--', '/work/agent-mem 🧠 \\(copy\\)/\\.scratch/read-gate-eval/t/on/data']],
+      ['pgrep', ['-f', '--', '/work/memindex 🧠 \\(copy\\)/\\.scratch/read-gate-eval/t/on/data']],
       ['lsof', ['-nP', '-iTCP:51234', '-sTCP:LISTEN', '-t']],
     ]);
   });
@@ -454,7 +454,7 @@ describe('processesStillUsingArm', () => {
   it.skipIf(!Bun.which('pgrep') || !Bun.which('lsof'))(
     'finds a process whose command line carries a data dir full of regex metacharacters, with the real pgrep and lsof',
     async () => {
-      const dataDirectory = '/no/such/agent-mem 🧠 (1) a+b [c] {2} |^$?* back\\slash/.scratch/on/data';
+      const dataDirectory = '/no/such/memindex 🧠 (1) a+b [c] {2} |^$?* back\\slash/.scratch/on/data';
       const listener = net.createServer();
       await new Promise<void>(resolve => listener.listen(0, '127.0.0.1', resolve));
       const port = (listener.address() as net.AddressInfo).port;

@@ -1,4 +1,4 @@
-# How agent-mem works
+# How memindex works
 
 ## What it does
 
@@ -12,6 +12,6 @@ The first session in a fresh project seeds memory; subsequent sessions receive a
 
 ## Where data lives
 
-Everything stays in ~/.agent-mem on this machine.
+Everything stays in ~/.memindex on this machine.
 
-Nothing leaves your machine except calls to whichever AI provider you configured for compression (Claude / OpenRouter / Gemini). Local installs contact cmem.ai once, at signup, to create the sign-in link, with a numbers-only usage summary (observation counts and token totals, no prompts, paths, or project names); nothing else is sent to cmem.ai. The SQLite database, vector index, logs, and settings all live under that directory and are removed cleanly on `npx agent-mem uninstall`.
+Nothing leaves your machine except calls to whichever AI provider you configured for compression (Claude / OpenRouter / Gemini). Local installs contact cmem.ai once, at signup, to create the sign-in link, with a numbers-only usage summary (observation counts and token totals, no prompts, paths, or project names); nothing else is sent to cmem.ai. The SQLite database, vector index, logs, and settings all live under that directory and are removed cleanly on `npx memindex uninstall`.

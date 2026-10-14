@@ -49,13 +49,13 @@ function readTimeoutEnv(
 }
 
 const HEALTH_CHECK_TIMEOUT_MS = readTimeoutEnv(
-  'AGENT_MEM_HEALTH_TIMEOUT_MS',
+  'MEMINDEX_HEALTH_TIMEOUT_MS',
   getTimeout(HOOK_TIMEOUTS.HEALTH_CHECK),
   { min: 500, max: 300000 }
 );
 
 const HOOK_READINESS_TIMEOUT_MS = readTimeoutEnv(
-  'AGENT_MEM_HOOK_READINESS_TIMEOUT_MS',
+  'MEMINDEX_HOOK_READINESS_TIMEOUT_MS',
   getTimeout(HOOK_TIMEOUTS.HOOK_READINESS_WAIT),
   { min: 0, max: 300000 }
 );
@@ -87,7 +87,7 @@ type WorkerFetchInit = RequestInit & { verbose?: boolean };
  * Accepts 1/true/on/yes (any case). Env-only — not a settings.json default.
  */
 export function isWorkerFetchVerboseEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.AGENT_MEM_FETCH_VERBOSE;
+  const raw = env.MEMINDEX_FETCH_VERBOSE;
   if (raw === undefined) return false;
   const normalized = raw.trim().toLowerCase();
   return normalized === '1' || normalized === 'true' || normalized === 'on' || normalized === 'yes';
@@ -127,8 +127,8 @@ function logVerboseFetchFailure(url: string, init: RequestInit, err: unknown): v
   const serialized = JSON.stringify(details);
   logger.warn('SYSTEM', 'Worker IPC fetch failed', { url, method }, serialized);
   // Bypass the hook stderr buffer (#2292) so undici's own verbose dumps plus
-  // this cause chain stay visible when AGENT_MEM_FETCH_VERBOSE is on.
-  emitDiagnostic(`[agent-mem] fetch verbose: ${method} ${url} ${serialized}\n`);
+  // this cause chain stay visible when MEMINDEX_FETCH_VERBOSE is on.
+  emitDiagnostic(`[memindex] fetch verbose: ${method} ${url} ${serialized}\n`);
 }
 
 async function workerFetch(url: string, init: RequestInit = {}): Promise<Response> {
@@ -319,7 +319,7 @@ let cachedApiRequestTimeoutMs: number | null = null;
 let cachedSessionInitRequestTimeoutMs: number | null = null;
 
 function getWorkerSettingsPath(): string {
-  return path.join(SettingsDefaultsManager.get('AGENT_MEM_DATA_DIR'), 'settings.json');
+  return path.join(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR'), 'settings.json');
 }
 
 function getWorkerSettings(options: { readOnly?: boolean } = {}): SettingsDefaults {
@@ -382,7 +382,7 @@ export function getWorkerPort(options: { readOnly?: boolean } = {}): number {
     return cachedPort;
   }
 
-  const port = parseInt(getWorkerSettings(options).AGENT_MEM_WORKER_PORT, 10);
+  const port = parseInt(getWorkerSettings(options).MEMINDEX_WORKER_PORT, 10);
   if (!options.readOnly) cachedPort = port;
   return port;
 }
@@ -392,20 +392,20 @@ export function getWorkerHost(options: { readOnly?: boolean } = {}): string {
     return cachedHost;
   }
 
-  const host = getWorkerSettings(options).AGENT_MEM_WORKER_HOST;
+  const host = getWorkerSettings(options).MEMINDEX_WORKER_HOST;
   if (!options.readOnly) cachedHost = host;
   return host;
 }
 
 /**
  * Base URL for the live-view UI as printed to users. Prefers an explicit public
- * URL (env `AGENT_MEM_PUBLIC_URL`, else the settings value) — the
+ * URL (env `MEMINDEX_PUBLIC_URL`, else the settings value) — the
  * browser-reachable alias when the worker runs in a remote sandbox behind a
  * port-forward — and falls back to loopback on the given port. Empty/unset
  * preserves the historical `http://localhost:<port>` output for local users.
  */
 export function getViewerBaseUrl(port: number | string): string {
-  return viewerBaseUrl(port, getWorkerSettings().AGENT_MEM_PUBLIC_URL);
+  return viewerBaseUrl(port, getWorkerSettings().MEMINDEX_PUBLIC_URL);
 }
 
 export function getWorkerApiRequestTimeoutMs(): number {
@@ -414,7 +414,7 @@ export function getWorkerApiRequestTimeoutMs(): number {
   }
 
   cachedApiRequestTimeoutMs = readSettingsBackedTimeout(
-    'AGENT_MEM_API_TIMEOUT_MS',
+    'MEMINDEX_API_TIMEOUT_MS',
     getTimeout(HOOK_TIMEOUTS.API_REQUEST),
     API_REQUEST_TIMEOUT_BOUNDS
   );
@@ -436,7 +436,7 @@ export function getSessionInitRequestTimeoutMs(): number {
 
   cachedSessionInitRequestTimeoutMs = Math.min(
     readSettingsBackedTimeout(
-      'AGENT_MEM_SESSION_INIT_TIMEOUT_MS',
+      'MEMINDEX_SESSION_INIT_TIMEOUT_MS',
       defaultSessionInitRequestTimeoutMs(),
       SESSION_INIT_REQUEST_TIMEOUT_BOUNDS
     ),
@@ -571,7 +571,7 @@ export function compareVersionsDescending(a: string, b: string): number {
 }
 
 export function cacheWorkerScriptCandidates(
-  cacheRoot: string = path.join(path.dirname(path.dirname(MARKETPLACE_ROOT)), 'cache', 'agent-mem', 'agent-mem')
+  cacheRoot: string = path.join(path.dirname(path.dirname(MARKETPLACE_ROOT)), 'cache', 'memindex', 'memindex')
 ): WorkerScriptCandidate[] {
   try {
     return readdirSync(cacheRoot)
@@ -621,7 +621,7 @@ export interface WorkerScriptSearchRoots {
 
 function defaultWorkerScriptSearchRoots(): WorkerScriptSearchRoots {
   return {
-    cacheRoot: path.join(path.dirname(path.dirname(MARKETPLACE_ROOT)), 'cache', 'agent-mem', 'agent-mem'),
+    cacheRoot: path.join(path.dirname(path.dirname(MARKETPLACE_ROOT)), 'cache', 'memindex', 'memindex'),
     marketplaceRoot: MARKETPLACE_ROOT,
     cwd: process.cwd(),
   };
@@ -647,10 +647,10 @@ function defaultWorkerScriptSearchRoots(): WorkerScriptSearchRoots {
 export function resolveWorkerScript(
   roots: WorkerScriptSearchRoots = defaultWorkerScriptSearchRoots(),
 ): WorkerScriptCandidate | null {
-  const override = process.env.AGENT_MEM_WORKER_SCRIPT_PATH?.trim();
+  const override = process.env.MEMINDEX_WORKER_SCRIPT_PATH?.trim();
   if (override) {
     if (existsSync(override)) return { scriptPath: override, version: null };
-    logger.debug('SYSTEM', 'Ignoring missing AGENT_MEM_WORKER_SCRIPT_PATH override', { override });
+    logger.debug('SYSTEM', 'Ignoring missing MEMINDEX_WORKER_SCRIPT_PATH override', { override });
   }
 
   const candidates: WorkerScriptCandidate[] = [
@@ -885,7 +885,7 @@ async function pollLegacyWorkerReadiness(timeoutMs: number): Promise<WorkerReady
  * the version-mismatch recycle replaces it anyway.
  */
 async function waitForWorkerReadiness(timeoutMs: number = HOOK_READINESS_TIMEOUT_MS): Promise<WorkerReadyResult> {
-  // A 0 budget (AGENT_MEM_HOOK_READINESS_TIMEOUT_MS=0) still gets one
+  // A 0 budget (MEMINDEX_HOOK_READINESS_TIMEOUT_MS=0) still gets one
   // health-probe-sized look, as the single /api/readiness check used to.
   const budgetMs = timeoutMs > 0 ? timeoutMs : HEALTH_CHECK_TIMEOUT_MS;
   const read = await readWorkerReadyStream(budgetMs);
@@ -1132,7 +1132,7 @@ function neverReadyWorkerMayBeRecycled(readiness: WorkerReadyResult, buildKey: s
   const previous = readNeverReadyRecycleRecord();
   if (previous !== null && previous.buildKey === buildKey && previous.failureMessage === failureMessage) {
     if (!previous.refusalLogged) {
-      logger.error('SYSTEM', 'Worker keeps failing to start the same way after a recycle; not recycling again. Run `npx agent-mem doctor` and check the worker logs', {
+      logger.error('SYSTEM', 'Worker keeps failing to start the same way after a recycle; not recycling again. Run `npx memindex doctor` and check the worker logs', {
         outcome: readiness.outcome,
         failureMessage,
         logsDir: path.join(resolveDataDir(), 'logs'),
@@ -1186,7 +1186,7 @@ async function killWorkerForRecycle(
   // resolver, is then the only spawner.
   const stalePidInfo = readOwnedWorkerPidInfo();
   if (stalePidInfo === null || stalePidInfo.port !== getWorkerPort()) {
-    logger.error('SYSTEM', 'Stale worker is serving the port but the PID file does not identify it; kill the agent-mem worker process manually', {
+    logger.error('SYSTEM', 'Stale worker is serving the port but the PID file does not identify it; kill the memindex worker process manually', {
       port: getWorkerPort(),
       pidFilePid: stalePidInfo?.pid ?? null,
       pidFilePort: stalePidInfo?.port ?? null,
@@ -1280,7 +1280,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
   // so the storm guard records the recycle once the kill succeeds.
   let neverReadyReadiness: WorkerReadyResult | null = null;
   let neverReadyRecycleBuildKey: string | null = null;
-  // AGENT_MEM_WORKER_AUTOSTART=false: use a running worker, but never launch,
+  // MEMINDEX_WORKER_AUTOSTART=false: use a running worker, but never launch,
   // kill or recycle one (see worker-autostart.ts).
   const autostartDisabled = isWorkerAutostartDisabled(loadFromFileOnce());
 
@@ -1326,7 +1326,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
       }
 
       if (autostartDisabled) {
-        logger.warn('SYSTEM', 'Worker will never become ready; AGENT_MEM_WORKER_AUTOSTART=false, so leaving it to whatever manages it', {
+        logger.warn('SYSTEM', 'Worker will never become ready; MEMINDEX_WORKER_AUTOSTART=false, so leaving it to whatever manages it', {
           outcome: readiness.outcome,
           detail: readiness.detail,
         });
@@ -1344,7 +1344,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
       });
     } else {
       if (autostartDisabled) {
-        logger.warn('SYSTEM', 'Worker version differs from the installed plugin; AGENT_MEM_WORKER_AUTOSTART=false, so using it as is', {
+        logger.warn('SYSTEM', 'Worker version differs from the installed plugin; MEMINDEX_WORKER_AUTOSTART=false, so using it as is', {
           pluginVersion,
           workerVersion,
         });
@@ -1384,7 +1384,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
   if (autostartDisabled) {
     // No worker is up and hooks may not start one; the caller's fallback
     // reports worker_autostart_disabled without counting a failure.
-    logger.debug('SYSTEM', 'Worker not running and AGENT_MEM_WORKER_AUTOSTART=false — not lazy-spawning');
+    logger.debug('SYSTEM', 'Worker not running and MEMINDEX_WORKER_AUTOSTART=false — not lazy-spawning');
     return false;
   }
 
@@ -1422,7 +1422,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
       try {
         // Windows: Start-Process -WindowStyle Hidden (never Node detached —
         // detached allocates its own console on win32, #3521). POSIX: setsid /
-        // detached. Either way the daemon's cwd is agent-mem's data dir, not
+        // detached. Either way the daemon's cwd is memindex's data dir, not
         // the user's project that this hook inherited: a daemon holds its cwd
         // open for its whole life, and on Windows that locks the folder against
         // rename or move long after the session ends (#3706). The helper also
@@ -1435,7 +1435,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
           scriptPath,
           sanitizeEnv({
             ...process.env,
-            AGENT_MEM_WORKER_PORT: String(getWorkerPort()),
+            MEMINDEX_WORKER_PORT: String(getWorkerPort()),
           }),
           process.platform,
           remainingBudgetMs(deadlineAt) ?? undefined,
@@ -1518,7 +1518,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
 }
 
 const ORPHANED_PORT_REMEDIATION =
-  'Set AGENT_MEM_WORKER_PORT to a different port in agent-mem settings, or reboot to release the stuck port';
+  'Set MEMINDEX_WORKER_PORT to a different port in memindex settings, or reboot to release the stuck port';
 
 /**
  * Port number diagnosed as holding an orphaned OS socket during this hook
@@ -1623,7 +1623,7 @@ async function ensureWorkerReadyWithin(timeoutMs: number): Promise<boolean> {
     return false;
   }
 
-  // AGENT_MEM_WORKER_AUTOSTART=false: wait out the budget for the externally
+  // MEMINDEX_WORKER_AUTOSTART=false: wait out the budget for the externally
   // managed worker, but never kill, take the spawn lock or launch one.
   const mayLaunch = !isWorkerAutostartDisabled(loadFromFileOnce());
   if (!mayLaunch) return waitForWorkerToListen(deadline);
@@ -1654,7 +1654,7 @@ async function ensureWorkerReadyWithin(timeoutMs: number): Promise<boolean> {
         scriptPath,
         sanitizeEnv({
           ...process.env,
-          AGENT_MEM_WORKER_PORT: String(getWorkerPort()),
+          MEMINDEX_WORKER_PORT: String(getWorkerPort()),
         }),
         process.platform,
         Math.max(1, remainingMs()),
@@ -1852,7 +1852,7 @@ function writeHookFailureStateAtomic(state: HookFailureState): boolean {
 function getFailLoudThreshold(): number {
   try {
     const settings = loadFromFileOnce();
-    const raw = settings.AGENT_MEM_HOOK_FAIL_LOUD_THRESHOLD;
+    const raw = settings.MEMINDEX_HOOK_FAIL_LOUD_THRESHOLD;
     const parsed = parseInt(raw, 10);
     if (Number.isFinite(parsed) && parsed >= 1) return parsed;
   } catch {
@@ -1900,8 +1900,8 @@ function buildWorkerOutageNotice(consecutiveFailures: number): string {
     ? `The worker cannot bind port ${unbindablePortDiagnosis} on ${getWorkerHost()}: the system refuses it (EACCES or EADDRNOTAVAIL). ${UNBINDABLE_PORT_REMEDIATION}.`
     : orphanedPortDiagnosis !== null
       ? `Port ${orphanedPortDiagnosis} is held by an unreachable process that no PID file claims, so the worker cannot bind it. ${ORPHANED_PORT_REMEDIATION}.`
-      : 'Run `npx agent-mem restart`; if it keeps failing, run `npx agent-mem doctor`.';
-  return `agent-mem worker unreachable for ${consecutiveFailures} consecutive hooks — memory features are degraded, but your prompts are not blocked. ${recovery}`;
+      : 'Run `npx memindex restart`; if it keeps failing, run `npx memindex doctor`.';
+  return `memindex worker unreachable for ${consecutiveFailures} consecutive hooks — memory features are degraded, but your prompts are not blocked. ${recovery}`;
 }
 
 export function isWorkerUnavailableError(error: unknown): boolean {
@@ -2070,7 +2070,7 @@ export async function __resetWorkerFailureCounterForTesting(): Promise<void> {
   await resetWorkerFailureCounter();
 }
 
-const WORKER_FALLBACK_BRAND: unique symbol = Symbol.for('agent-mem/worker-fallback');
+const WORKER_FALLBACK_BRAND: unique symbol = Symbol.for('memindex/worker-fallback');
 
 export type WorkerFallback =
   | { continue: true; [WORKER_FALLBACK_BRAND]: true }
@@ -2107,8 +2107,8 @@ export async function executeWithWorkerFallback<T = unknown>(
     ? await ensureWorkerReadyWithin(options.workerStartupTimeoutMs!)
     : await ensureWorkerAliveOnce(options.timeoutMs);
   if (!alive) {
-    // An externally managed worker (AGENT_MEM_WORKER_AUTOSTART=false) being
-    // down is the operator's call, not a agent-mem failure: skip quietly and
+    // An externally managed worker (MEMINDEX_WORKER_AUTOSTART=false) being
+    // down is the operator's call, not a memindex failure: skip quietly and
     // never feed the fail-loud counter.
     if (isWorkerAutostartDisabled(loadFromFileOnce())) {
       return { continue: true, reason: 'worker_autostart_disabled', [WORKER_FALLBACK_BRAND]: true };

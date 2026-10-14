@@ -6,8 +6,8 @@ import {
 } from '../../src/shared/should-skip-agent-observation.js';
 
 const settings = (over: Partial<AgentSkipSettings> = {}): AgentSkipSettings => ({
-  AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'false',
-  AGENT_MEM_SKIP_AGENT_TYPES: '',
+  MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'false',
+  MEMINDEX_SKIP_AGENT_TYPES: '',
   ...over,
 });
 
@@ -33,7 +33,7 @@ describe('shouldSkipAgentObservation', () => {
   });
 
   it('global toggle skips a subagent observation (agent id AND agent type)', () => {
-    const s = settings({ AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'true' });
+    const s = settings({ MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'true' });
     expect(shouldSkipAgentObservation('agent-1', 'workflow-subagent', s))
       .toEqual({ skip: true, reason: 'subagent_observation' });
   });
@@ -42,19 +42,19 @@ describe('shouldSkipAgentObservation', () => {
     // Transcript-watch ingestion stamps the seat id (or an agent-transcripts
     // uuid) as agentId on MAIN-agent rows. Keying on agentId alone would drop
     // all Grok Bot capture as soon as the toggle is on.
-    const s = settings({ AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'true' });
+    const s = settings({ MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'true' });
     expect(shouldSkipAgentObservation('grok-seat-7', undefined, s)).toEqual({ skip: false });
   });
 
   it('global toggle does NOT skip the main session', () => {
-    const s = settings({ AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'true' });
+    const s = settings({ MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'true' });
     expect(shouldSkipAgentObservation(undefined, undefined, s)).toEqual({ skip: false });
     // agentType alone is a `claude --agent <type>` main thread.
     expect(shouldSkipAgentObservation(undefined, 'Explore', s)).toEqual({ skip: false });
   });
 
   it('per-type list skips only matching subagent agent_type values', () => {
-    const s = settings({ AGENT_MEM_SKIP_AGENT_TYPES: 'workflow-subagent,Explore' });
+    const s = settings({ MEMINDEX_SKIP_AGENT_TYPES: 'workflow-subagent,Explore' });
     expect(shouldSkipAgentObservation('a', 'workflow-subagent', s))
       .toEqual({ skip: true, reason: 'agent_type_excluded' });
 
@@ -62,21 +62,21 @@ describe('shouldSkipAgentObservation', () => {
   });
 
   it('per-type list never drops a `claude --agent <type>` main thread (agent type without an id)', () => {
-    const s = settings({ AGENT_MEM_SKIP_AGENT_TYPES: 'workflow-subagent' });
+    const s = settings({ MEMINDEX_SKIP_AGENT_TYPES: 'workflow-subagent' });
     expect(shouldSkipAgentObservation(undefined, 'workflow-subagent', s)).toEqual({ skip: false });
   });
 
   it('union semantics — global toggle takes precedence and reports its reason', () => {
     const s = settings({
-      AGENT_MEM_SKIP_SUBAGENT_OBSERVATIONS: 'true',
-      AGENT_MEM_SKIP_AGENT_TYPES: 'Explore',
+      MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'true',
+      MEMINDEX_SKIP_AGENT_TYPES: 'Explore',
     });
     expect(shouldSkipAgentObservation('a', 'workflow-subagent', s))
       .toEqual({ skip: true, reason: 'subagent_observation' });
   });
 
   it('main-session observation is unaffected by a per-type list', () => {
-    const s = settings({ AGENT_MEM_SKIP_AGENT_TYPES: 'workflow-subagent,Explore,Plan' });
+    const s = settings({ MEMINDEX_SKIP_AGENT_TYPES: 'workflow-subagent,Explore,Plan' });
     expect(shouldSkipAgentObservation(undefined, undefined, s).skip).toBe(false);
   });
 });

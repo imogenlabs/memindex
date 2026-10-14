@@ -89,7 +89,7 @@ interface Fixture {
 }
 
 function buildFixture(): Fixture {
-  tempRoot = realpathSync(mkdtempSync(path.join(tmpdir(), 'agent-mem-2842-adopt-')));
+  tempRoot = realpathSync(mkdtempSync(path.join(tmpdir(), 'memindex-2842-adopt-')));
   const superproject = path.join(tempRoot, 'react');
   const child = path.join(tempRoot, 'peerless-origin');
   const dataDirectory = path.join(tempRoot, 'data');
@@ -105,7 +105,7 @@ function buildFixture(): Fixture {
   git(superproject, 'commit', '-m', 'add submodule');
 
   const submodule = path.join(superproject, 'peerless');
-  const dbPath = path.join(dataDirectory, 'agent-mem.db');
+  const dbPath = path.join(dataDirectory, 'memindex.db');
   const store = new SessionStore(dbPath);
   const sessionDbId = store.createSDKSession('content-sub', 'react/peerless', 'prompt');
   store.ensureMemorySessionIdRegistered(sessionDbId, 'memory-sub');

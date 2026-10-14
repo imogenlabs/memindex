@@ -372,14 +372,14 @@ export function describeDuration(ms: number): string {
 /**
  * Where the one-click restart lives: the same base the viewer is printed at, so
  * it stays reachable when the worker runs behind a port-forward
- * (`AGENT_MEM_PUBLIC_URL`). Read through hook-settings rather than
+ * (`MEMINDEX_PUBLIC_URL`). Read through hook-settings rather than
  * worker-utils: this module is imported by hooks as well as the worker, and
  * must not drag in the supervisor, telemetry and process-management tree just
  * to format a URL.
  */
 export function workerRestartUrl(): string {
   const settings = loadFromFileOnce();
-  return `${viewerBaseUrl(settings.AGENT_MEM_WORKER_PORT, settings.AGENT_MEM_PUBLIC_URL)}/restart`;
+  return `${viewerBaseUrl(settings.MEMINDEX_WORKER_PORT, settings.MEMINDEX_PUBLIC_URL)}/restart`;
 }
 
 /**
@@ -390,7 +390,7 @@ export function workerRestartUrl(): string {
  *
  * A restart clears nearly every observer outage (a wedged or SIGKILL'd provider
  * subprocess), so the remedy leads with one — as a link the user clicks, not as
- * something agent-mem fires on its own. Restarting the worker from inside the
+ * something memindex fires on its own. Restarting the worker from inside the
  * worker means guarding the automation against itself (once per outage? per
  * flap? what about two failures racing?), and every one of those guards is a
  * bound on a loop that only exists because the restart was automatic. A human
@@ -406,7 +406,7 @@ export function isQuotaFailure(state: ObserverHealthState): boolean {
 }
 
 /**
- * True when the current record is agent-mem's own precautionary stop
+ * True when the current record is memindex's own precautionary stop
  * (RateLimitStore's `quota_guard`): usage crossed a reserve threshold or the
  * reset buffer while the provider was still accepting requests. Nothing is
  * exhausted that we know of, so the banner says "paused", not "used up".
@@ -490,7 +490,7 @@ export function isQuotaFailureStale(
 }
 
 /**
- * True when a deadline outage — requests running past AGENT_MEM_LLM_TIMEOUT_MS
+ * True when a deadline outage — requests running past MEMINDEX_LLM_TIMEOUT_MS
  * with nothing stored — is old enough that it may well be over.
  *
  * The #4083 trap again: a slow or stalled backend recovers on its own, but the
@@ -550,20 +550,20 @@ export function renderObserverQuotaCooldownNotice(
     const why = cooldown.window === 'unavailable' ? 'is unavailable'
       : cooldown.window === 'rate_limit' ? 'is rate limited or over capacity'
         : `is in a quota cooldown${windowText}`;
-    return `ℹ️ agent-mem's ${provider} provider ${why}; memory is running on your Anthropic plan (Claude) meanwhile, and switches back after ${untilText}.`;
+    return `ℹ️ memindex's ${provider} provider ${why}; memory is running on your Anthropic plan (Claude) meanwhile, and switches back after ${untilText}.`;
   }
   if (cooldown?.servingProvider) {
-    return `ℹ️ agent-mem's ${provider} provider is in a quota cooldown${windowText}; memory capture continues on ${cooldown.servingProvider} until it clears at ${untilText}.`;
+    return `ℹ️ memindex's ${provider} provider is in a quota cooldown${windowText}; memory capture continues on ${cooldown.servingProvider} until it clears at ${untilText}.`;
   }
 
   const message = relayedProviderText(cooldown?.message) || null;
   // The runner books the pause right after arming the cooldown, so the ledger's
-  // kind says whether agent-mem's own reserve guard stopped capture (the
+  // kind says whether memindex's own reserve guard stopped capture (the
   // provider was still accepting requests) or the provider refused.
   const guard = isQuotaGuardPause(state);
 
   return [
-    '⚠️ Heads up: agent-mem is paused while a provider quota cooldown is active.',
+    '⚠️ Heads up: memindex is paused while a provider quota cooldown is active.',
     '',
     guard
       ? `Memory capture is paused on ${provider}${windowText} to preserve your Claude allowance, until ${untilText}.`
@@ -625,7 +625,7 @@ function renderLastKnownFailureNote(
   const age = state.lastErrorAt ? describeDuration(nowMs - state.lastErrorAt) : 'an unknown time';
   const link = relayedLink(state.lastErrorUrl);
   return [
-    `ℹ️ agent-mem: the memory observer last failed with ${shape.failedWith} on`,
+    `ℹ️ memindex: the memory observer last failed with ${shape.failedWith} on`,
     `${provider}, ${age} ago. Nothing has re-tested it since — the health ledger only`,
     'updates on the next successful save, which happens after this message is written.',
     '',
@@ -674,7 +674,7 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
     });
   }
 
-  // agent-mem's own reserve guard stopped capture while the provider was
+  // memindex's own reserve guard stopped capture while the provider was
   // still accepting requests, or the record was booked without the guard's
   // decision and cannot tell the two apart. Either way nothing is known to be
   // exhausted: say "paused", relay the guard's own reason, point at the
@@ -683,7 +683,7 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
   if (isQuotaGuardPause(state) || isAmbiguousQuotaRecord(state)) {
     const guard = isQuotaGuardPause(state);
     return [
-      '⚠️ Heads up: agent-mem memory capture is paused.',
+      '⚠️ Heads up: memindex memory capture is paused.',
       '',
       guard
         ? `Memory capture is paused to preserve your Claude allowance (${sinceText}).`
@@ -713,7 +713,7 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
   // provider's own remedy.
   if (isQuotaFailure(state)) {
     return [
-      "⚠️ Heads up: agent-mem can't save memories right now.",
+      "⚠️ Heads up: memindex can't save memories right now.",
       '',
       `The memory observer's allowance on ${provider} is used up (since ${sinceText.replace(/^for .*?\(since /, '').replace(/\)$/, '')}).`,
       '',
@@ -728,7 +728,7 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
       'Restarting will NOT help here: it does not replenish the allowance or clear the',
       'persisted cooldown — so please leave the worker alone.',
       ...(action ? [] : [
-        'Switch the observer to another provider in ~/.agent-mem/settings.json if you need',
+        'Switch the observer to another provider in ~/.memindex/settings.json if you need',
         'memory capture before the allowance resets.',
       ]),
       '',
@@ -742,7 +742,7 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
   // Only changing the model fixes it, so relay that remedy, not a restart link.
   if (state.lastErrorCode === 'model_unavailable') {
     return [
-      "⚠️ Heads up: agent-mem can't save memories right now.",
+      "⚠️ Heads up: memindex can't save memories right now.",
       '',
       `The memory observer (provider: ${provider}) has failed ${count} time${count === 1 ? '' : 's'} in a row ${sinceText}: its configured model is no longer available.`,
       '',
@@ -763,7 +763,7 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
   // provider's remedy instead of offering a restart that changes nothing.
   if (isAuthFailure(state)) {
     return [
-      "⚠️ Heads up: agent-mem can't save memories right now.",
+      "⚠️ Heads up: memindex can't save memories right now.",
       '',
       `The memory observer's credentials have been refused by ${provider} ${sinceText}.`,
       '',
@@ -773,7 +773,7 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
       '',
       'Restarting will NOT help here: the provider refused the credentials, so nothing is broken to restart.',
       ...(action ? [] : [
-        "Check the observer provider's API key in ~/.agent-mem/settings.json, or switch the",
+        "Check the observer provider's API key in ~/.memindex/settings.json, or switch the",
         'observer to another provider there.',
       ]),
       '',
@@ -783,7 +783,7 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
   }
 
   const lines = [
-    "⚠️ Heads up: agent-mem can't save memories right now.",
+    "⚠️ Heads up: memindex can't save memories right now.",
     '',
     `The memory observer (provider: ${provider}) has failed ${count} time${count === 1 ? '' : 's'} in a row ${sinceText}.`,
     '',
@@ -793,14 +793,14 @@ export function renderObserverHealthWarning(state: ObserverHealthState, nowMs: n
     '',
     'Restarting the memory worker clears almost every outage. Do one of these:',
     `  Click to restart:  ${workerRestartUrl()}`,
-    '  Or in a terminal:  npx agent-mem restart',
+    '  Or in a terminal:  npx memindex restart',
     '',
-    'Still failing after the restart? Run: npx agent-mem doctor',
+    'Still failing after the restart? Run: npx memindex doctor',
     // A classified error already says what to do; the generic settings.json
     // remedy is wrong for e.g. Pro users whose allowance ran out.
     ...(action ? [] : [
       "If doctor comes back clean, check the observer provider's API key, spend limit, and base",
-      'URL in ~/.agent-mem/settings.json. The error above may include a management link.',
+      'URL in ~/.memindex/settings.json. The error above may include a management link.',
     ]),
     '',
     '(Assistant: tell the user about this outage at the very start of your first reply,',

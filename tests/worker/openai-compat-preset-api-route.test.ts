@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { isOpenAICompatAvailable, OpenAICompatProvider, resolveOpenAICompatConfig } from '../../src/services/worker/OpenAICompatProvider.js';
 
 const ENV_KEYS = [
-  'AGENT_MEM_OPENAI_COMPAT_PRESET',
-  'AGENT_MEM_OPENAI_COMPAT_API_KEY',
-  'AGENT_MEM_OPENAI_COMPAT_API_KEYS',
-  'AGENT_MEM_OPENAI_COMPAT_BASE_URL',
-  'AGENT_MEM_OPENAI_COMPAT_MODEL',
+  'MEMINDEX_OPENAI_COMPAT_PRESET',
+  'MEMINDEX_OPENAI_COMPAT_API_KEY',
+  'MEMINDEX_OPENAI_COMPAT_API_KEYS',
+  'MEMINDEX_OPENAI_COMPAT_BASE_URL',
+  'MEMINDEX_OPENAI_COMPAT_MODEL',
 ] as const;
 
 describe('API Route preset', () => {
@@ -20,8 +20,8 @@ describe('API Route preset', () => {
       savedEnv[key] = process.env[key];
       process.env[key] = '';
     }
-    process.env.AGENT_MEM_OPENAI_COMPAT_PRESET = 'api-route';
-    process.env.AGENT_MEM_OPENAI_COMPAT_API_KEY = 'api-route-fixture';
+    process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'api-route';
+    process.env.MEMINDEX_OPENAI_COMPAT_API_KEY = 'api-route-fixture';
   });
 
   afterEach(() => {
@@ -38,12 +38,12 @@ describe('API Route preset', () => {
     expect(config.model).toBe('');
     expect(isOpenAICompatAvailable()).toBe(false);
 
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'gpt-5.5';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = 'gpt-5.5';
     expect(isOpenAICompatAvailable()).toBe(true);
   });
 
   it('sends the selected model and dedicated bearer key through the shared client', async () => {
-    process.env.AGENT_MEM_OPENAI_COMPAT_MODEL = 'gpt-5.5';
+    process.env.MEMINDEX_OPENAI_COMPAT_MODEL = 'gpt-5.5';
     const config = resolveOpenAICompatConfig();
     const fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
       choices: [{ message: { content: 'ok' } }],

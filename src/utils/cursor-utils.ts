@@ -64,24 +64,24 @@ export function unregisterCursorProject(registryFile: string, projectName: strin
 
 export function writeContextFile(workspacePath: string, context: string): void {
   const rulesDir = join(workspacePath, '.cursor', 'rules');
-  const rulesFile = join(rulesDir, 'agent-mem-context.mdc');
+  const rulesFile = join(rulesDir, 'memindex-context.mdc');
   const tempFile = `${rulesFile}.tmp`;
 
   mkdirSync(rulesDir, { recursive: true });
 
   const content = `---
 alwaysApply: true
-description: "Agent Mem context from past sessions (auto-updated)"
+description: "MemIndex context from past sessions (auto-updated)"
 ---
 
 # Memory Context from Past Sessions
 
-The following context is from agent-mem, a persistent memory system that tracks your coding sessions.
+The following context is from memindex, a persistent memory system that tracks your coding sessions.
 
 ${toBmpSafe(context)}
 
 ---
-*Updated after last session. Use agent-mem's MCP search tools for more detailed queries.*
+*Updated after last session. Use memindex's MCP search tools for more detailed queries.*
 `;
 
   writeFileSync(tempFile, content);
@@ -108,7 +108,7 @@ export function configureCursorMcp(mcpJsonPath: string, mcpServerScriptPath: str
     }
   }
 
-  config.mcpServers['agent-mem'] = {
+  config.mcpServers['memindex'] = {
     command: 'node',
     args: [mcpServerScriptPath]
   };

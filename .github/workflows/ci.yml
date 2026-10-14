@@ -79,16 +79,16 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: agent_mem_test
+          POSTGRES_DB: memindex_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d agent_mem_test"
+          --health-cmd "pg_isready -U postgres -d memindex_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
     env:
-      AGENT_MEM_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/agent_mem_test
+      MEMINDEX_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/memindex_test
     steps:
       - uses: actions/checkout@v4
 
@@ -106,7 +106,7 @@ jobs:
 
       - name: Run every test that needs Postgres
         run: |
-          mapfile -t files < <(grep -rl --include='*.test.ts' 'AGENT_MEM_TEST_POSTGRES_URL' tests | sort)
+          mapfile -t files < <(grep -rl --include='*.test.ts' 'MEMINDEX_TEST_POSTGRES_URL' tests | sort)
           echo "Postgres-backed test files: ${#files[@]}"
           printf '%s\n' "${files[@]}"
           if [ "${#files[@]}" -eq 0 ]; then echo "found no Postgres tests; the search is broken" >&2; exit 1; fi
@@ -117,11 +117,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      AGENT_MEM_TEST_CHROMA: '1'
-      AGENT_MEM_TEST_CHROMA_POLLUTED_ENV: '1'
+      MEMINDEX_TEST_CHROMA: '1'
+      MEMINDEX_TEST_CHROMA_POLLUTED_ENV: '1'
       # Production default is 120s; a cold uvx resolve + chromadb build blows
       # through it. 600s is the accepted maximum (CHROMA_PREWARM_TIMEOUT_BOUNDS).
-      AGENT_MEM_CHROMA_PREWARM_TIMEOUT_MS: '600000'
+      MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: '600000'
     steps:
       - uses: actions/checkout@v4
 
@@ -161,7 +161,7 @@ jobs:
       - name: Process-identity format agreement
         run: bun test tests/shared/kill-process-tree-identity.test.ts --timeout 120000
 
-      # AGENT_MEM_DATA_DIR is set per-step, not on the job.
+      # MEMINDEX_DATA_DIR is set per-step, not on the job.
       #
       # `runner` is not a valid context in `jobs.<id>.env` (only github, needs,
       # strategy, matrix, vars, secrets, inputs are), so a job-level
@@ -179,12 +179,12 @@ jobs:
       # orphan race these tests exist to catch.
       - name: Chroma lifecycle round-trip (+ hostile Python env)
         env:
-          AGENT_MEM_DATA_DIR: ${{ runner.temp }}/agent-mem-data
+          MEMINDEX_DATA_DIR: ${{ runner.temp }}/memindex-data
         run: bun test tests/integration/chroma-windows-lifecycle.test.ts --timeout 600000
 
       - name: Worker-recycle orphan gate (#3482)
         env:
-          AGENT_MEM_DATA_DIR: ${{ runner.temp }}/agent-mem-data
+          MEMINDEX_DATA_DIR: ${{ runner.temp }}/memindex-data
         run: bun test tests/integration/worker-recycle-orphans.test.ts --timeout 600000
 
       # Diagnostic only — never fails the job. Identity filtering happens

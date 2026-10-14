@@ -33,9 +33,9 @@ function spoolFiles(spool: HookSpool): string[] {
 }
 
 beforeEach(() => {
-  savedDataDir = process.env.AGENT_MEM_DATA_DIR;
-  dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-hook-spool-'));
-  process.env.AGENT_MEM_DATA_DIR = dataDir;
+  savedDataDir = process.env.MEMINDEX_DATA_DIR;
+  dataDir = mkdtempSync(join(tmpdir(), 'memindex-hook-spool-'));
+  process.env.MEMINDEX_DATA_DIR = dataDir;
   loggerSpies = [
     spyOn(logger, 'debug').mockImplementation(() => {}),
     spyOn(logger, 'info').mockImplementation(() => {}),
@@ -46,13 +46,13 @@ beforeEach(() => {
 
 afterEach(() => {
   loggerSpies.forEach(spy => spy.mockRestore());
-  if (savedDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
-  else process.env.AGENT_MEM_DATA_DIR = savedDataDir;
+  if (savedDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+  else process.env.MEMINDEX_DATA_DIR = savedDataDir;
   rmSync(dataDir, { recursive: true, force: true });
 });
 
 describe('HookSpool', () => {
-  it('resolves its directory from AGENT_MEM_DATA_DIR at use time', () => {
+  it('resolves its directory from MEMINDEX_DATA_DIR at use time', () => {
     const spool = new HookSpool();
     expect(spool.directory).toBe(join(dataDir, 'state', 'hook-spool'));
     expect(resolveHookSpoolDirectory()).toBe(spool.directory);

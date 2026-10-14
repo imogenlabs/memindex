@@ -1,6 +1,6 @@
 ---
 type: regex
 target: trace
-pattern: 'Full-file Read blocked by agent-mem'
+pattern: 'Full-file Read blocked by memindex'
 match: not_contains
 ---

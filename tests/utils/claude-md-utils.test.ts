@@ -75,16 +75,16 @@ describe('replaceTaggedContent', () => {
   it('should wrap new content in tags when existing content is empty', () => {
     const result = replaceTaggedContent('', 'New content here');
 
-    expect(result).toBe('<agent-mem-context>\nNew content here\n</agent-mem-context>');
+    expect(result).toBe('<memindex-context>\nNew content here\n</memindex-context>');
   });
 
   it('should replace only tagged section when existing content has tags', () => {
-    const existingContent = 'User content before\n<agent-mem-context>\nOld generated content\n</agent-mem-context>\nUser content after';
+    const existingContent = 'User content before\n<memindex-context>\nOld generated content\n</memindex-context>\nUser content after';
     const newContent = 'New generated content';
 
     const result = replaceTaggedContent(existingContent, newContent);
 
-    expect(result).toBe('User content before\n<agent-mem-context>\nNew generated content\n</agent-mem-context>\nUser content after');
+    expect(result).toBe('User content before\n<memindex-context>\nNew generated content\n</memindex-context>\nUser content after');
   });
 
   it('should append tagged content with separator when no tags exist in existing content', () => {
@@ -93,55 +93,55 @@ describe('replaceTaggedContent', () => {
 
     const result = replaceTaggedContent(existingContent, newContent);
 
-    expect(result).toBe('User written documentation\n\n<agent-mem-context>\nGenerated timeline\n</agent-mem-context>');
+    expect(result).toBe('User written documentation\n\n<memindex-context>\nGenerated timeline\n</memindex-context>');
   });
 
   it('should append when only opening tag exists (no matching end tag)', () => {
-    const existingContent = 'Some content\n<agent-mem-context>\nIncomplete tag section';
+    const existingContent = 'Some content\n<memindex-context>\nIncomplete tag section';
     const newContent = 'New content';
 
     const result = replaceTaggedContent(existingContent, newContent);
 
-    expect(result).toBe('Some content\n<agent-mem-context>\nIncomplete tag section\n\n<agent-mem-context>\nNew content\n</agent-mem-context>');
+    expect(result).toBe('Some content\n<memindex-context>\nIncomplete tag section\n\n<memindex-context>\nNew content\n</memindex-context>');
   });
 
   it('should append when only closing tag exists (no matching start tag)', () => {
-    const existingContent = 'Some content\n</agent-mem-context>\nMore content';
+    const existingContent = 'Some content\n</memindex-context>\nMore content';
     const newContent = 'New content';
 
     const result = replaceTaggedContent(existingContent, newContent);
 
-    expect(result).toBe('Some content\n</agent-mem-context>\nMore content\n\n<agent-mem-context>\nNew content\n</agent-mem-context>');
+    expect(result).toBe('Some content\n</memindex-context>\nMore content\n\n<memindex-context>\nNew content\n</memindex-context>');
   });
 
   it('replaces only the block when a closing tag comes before it, and does not grow on refresh', () => {
     // A closing tag taken for the end of the block copied the text between it
     // and the block, and kept the old block, on every refresh of an
     // auto-loaded CLAUDE.md or AGENTS.md.
-    const before = 'Notes\n</agent-mem-context>\nKeep this line.\n';
-    let content = `${before}<agent-mem-context>\nold\n</agent-mem-context>\n## After\n`;
+    const before = 'Notes\n</memindex-context>\nKeep this line.\n';
+    let content = `${before}<memindex-context>\nold\n</memindex-context>\n## After\n`;
 
     content = replaceTaggedContent(content, 'first refresh');
     content = replaceTaggedContent(content, 'second refresh');
 
-    expect(content).toBe(`${before}<agent-mem-context>\nsecond refresh\n</agent-mem-context>\n## After\n`);
+    expect(content).toBe(`${before}<memindex-context>\nsecond refresh\n</memindex-context>\n## After\n`);
   });
 
   it('keeps the text after a dangling opening tag once a later refresh finds the block', () => {
-    const appended = replaceTaggedContent('Some content\n<agent-mem-context>\nIncomplete tag section', 'first');
+    const appended = replaceTaggedContent('Some content\n<memindex-context>\nIncomplete tag section', 'first');
 
     expect(replaceTaggedContent(appended, 'second')).toBe(
-      'Some content\n<agent-mem-context>\nIncomplete tag section\n\n<agent-mem-context>\nsecond\n</agent-mem-context>',
+      'Some content\n<memindex-context>\nIncomplete tag section\n\n<memindex-context>\nsecond\n</memindex-context>',
     );
   });
 
   it('should preserve newlines in new content', () => {
-    const existingContent = '<agent-mem-context>\nOld content\n</agent-mem-context>';
+    const existingContent = '<memindex-context>\nOld content\n</memindex-context>';
     const newContent = 'Line 1\nLine 2\nLine 3';
 
     const result = replaceTaggedContent(existingContent, newContent);
 
-    expect(result).toBe('<agent-mem-context>\nLine 1\nLine 2\nLine 3\n</agent-mem-context>');
+    expect(result).toBe('<memindex-context>\nLine 1\nLine 2\nLine 3\n</memindex-context>');
   });
 });
 
@@ -219,9 +219,9 @@ describe('writeClaudeMdToFolder', () => {
     expect(existsSync(claudeMdPath)).toBe(true);
 
     const fileContent = readFileSync(claudeMdPath, 'utf-8');
-    expect(fileContent).toContain('<agent-mem-context>');
+    expect(fileContent).toContain('<memindex-context>');
     expect(fileContent).toContain('Test content');
-    expect(fileContent).toContain('</agent-mem-context>');
+    expect(fileContent).toContain('</memindex-context>');
   });
 
   it('should preserve user content outside tags', () => {
@@ -229,7 +229,7 @@ describe('writeClaudeMdToFolder', () => {
     mkdirSync(folderPath, { recursive: true });
 
     const claudeMdPath = join(folderPath, 'CLAUDE.md');
-    const userContent = 'User-written docs\n<agent-mem-context>\nOld content\n</agent-mem-context>\nMore user docs';
+    const userContent = 'User-written docs\n<memindex-context>\nOld content\n</memindex-context>\nMore user docs';
     writeFileSync(claudeMdPath, userContent);
 
     const newContent = 'New generated content';
@@ -587,7 +587,7 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
     global.fetch = fetchMock;
 
     await updateFolderClaudeMdFiles(
-      ['~/.agent-mem/logs/worker.log'],
+      ['~/.memindex/logs/worker.log'],
       'test-project',
       38777,
       tempDir
@@ -1001,12 +1001,12 @@ describe('issue #912 - skip unsafe directories for CLAUDE.md generation', () => 
 
 describe('getTargetFilename', () => {
   it('should return CLAUDE.md by default', () => {
-    const settings = { AGENT_MEM_FOLDER_USE_LOCAL_MD: 'false' } as any;
+    const settings = { MEMINDEX_FOLDER_USE_LOCAL_MD: 'false' } as any;
     expect(getTargetFilename(settings)).toBe('CLAUDE.md');
   });
 
   it('should return CLAUDE.local.md when USE_LOCAL_MD is true', () => {
-    const settings = { AGENT_MEM_FOLDER_USE_LOCAL_MD: 'true' } as any;
+    const settings = { MEMINDEX_FOLDER_USE_LOCAL_MD: 'true' } as any;
     expect(getTargetFilename(settings)).toBe('CLAUDE.local.md');
   });
 
@@ -1031,9 +1031,9 @@ describe('CLAUDE.local.md support', () => {
     expect(existsSync(regularMdPath)).toBe(false);
 
     const fileContent = readFileSync(localMdPath, 'utf-8');
-    expect(fileContent).toContain('<agent-mem-context>');
+    expect(fileContent).toContain('<memindex-context>');
     expect(fileContent).toContain('Test content');
-    expect(fileContent).toContain('</agent-mem-context>');
+    expect(fileContent).toContain('</memindex-context>');
   });
 
   it('should preserve user content in CLAUDE.local.md outside tags', () => {
@@ -1041,7 +1041,7 @@ describe('CLAUDE.local.md support', () => {
     mkdirSync(folderPath, { recursive: true });
 
     const localMdPath = join(folderPath, 'CLAUDE.local.md');
-    const userContent = 'My personal notes\n<agent-mem-context>\nOld content\n</agent-mem-context>\nMore notes';
+    const userContent = 'My personal notes\n<memindex-context>\nOld content\n</memindex-context>\nMore notes';
     writeFileSync(localMdPath, userContent);
 
     writeClaudeMdToFolder(folderPath, 'New generated content', 'CLAUDE.local.md');
@@ -1110,7 +1110,7 @@ describe('CLAUDE.local.md support', () => {
 });
 
 describe('skeleton CLAUDE.md deny-list (#2400)', () => {
-  const ENV_KEY = 'AGENT_MEM_FOLDER_MD_SKELETON_DENYLIST';
+  const ENV_KEY = 'MEMINDEX_FOLDER_MD_SKELETON_DENYLIST';
   let savedEnv: string | undefined;
 
   beforeEach(() => {
@@ -1210,6 +1210,6 @@ describe('skeleton CLAUDE.md deny-list (#2400)', () => {
     // a no-op), so the tagged context section is appended to the existing file.
     const content = readFileSync(claudeMdPath, 'utf-8');
     expect(content).toContain('PRE-EXISTING');
-    expect(content).toContain('<agent-mem-context>');
+    expect(content).toContain('<memindex-context>');
   });
 });

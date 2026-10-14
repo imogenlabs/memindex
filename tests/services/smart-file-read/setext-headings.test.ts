@@ -31,7 +31,7 @@ describe('native Markdown setext heading sections', () => {
   }, 120000);
 
   test('native batched search returns a setext heading by its visible name', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-setext-search-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-setext-search-'));
     try {
       writeFileSync(join(dir, 'owned.md'), SOURCE);
       const result = await searchCodebase(dir, 'Details');

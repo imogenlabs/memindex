@@ -55,7 +55,7 @@ describe('shipped codex schema: prompt delivery to session-init', () => {
 
   beforeEach(() => {
     sessionInitCalls.length = 0;
-    tmpRoot = mkdtempSync(join(tmpdir(), 'agent-mem-codex-delivery-'));
+    tmpRoot = mkdtempSync(join(tmpdir(), 'memindex-codex-delivery-'));
     loggerSpies = [
       spyOn(logger, 'info').mockImplementation(() => {}),
       spyOn(logger, 'debug').mockImplementation(() => {}),

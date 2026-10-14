@@ -7,11 +7,11 @@ import type { TranscriptSchema } from '../../src/services/transcripts/types.js';
 import { settleHookSpoolNudges } from '../../src/cli/spool-hook-event.js';
 
 const roots: string[] = [];
-const originalDataDir = process.env.AGENT_MEM_DATA_DIR;
+const originalDataDir = process.env.MEMINDEX_DATA_DIR;
 afterEach(async () => {
   await settleHookSpoolNudges();
-  if (originalDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
-  else process.env.AGENT_MEM_DATA_DIR = originalDataDir;
+  if (originalDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+  else process.env.MEMINDEX_DATA_DIR = originalDataDir;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -19,7 +19,7 @@ describe('standalone transcript observation transport', () => {
   it('durably transfers tool results without an in-process worker context', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cm-transcript-standalone-'));
     roots.push(root);
-    process.env.AGENT_MEM_DATA_DIR = root;
+    process.env.MEMINDEX_DATA_DIR = root;
     const schema: TranscriptSchema = {
       name: 'transport',
       sessionIdPath: 'session',

@@ -44,7 +44,7 @@ function parseCliArgs(): CliArgs {
 
 function printHelp(): void {
   console.log(`
-bug-report - Generate bug reports for agent-mem
+bug-report - Generate bug reports for memindex
 
 USAGE:
   npm run bug-report [options]
@@ -57,7 +57,7 @@ OPTIONS:
 
 DESCRIPTION:
   This script collects system diagnostics, prompts you for issue details,
-  and generates a formatted GitHub issue for agent-mem using the Claude Agent SDK.
+  and generates a formatted GitHub issue for memindex using the Claude Agent SDK.
 
   The generated report will be saved to ~/bug-report-YYYY-MM-DD-HHMMSS.md
   and displayed in your terminal for easy copy-pasting to GitHub.
@@ -144,7 +144,7 @@ async function main() {
   console.log("✓ Configuration loaded\n");
 
   console.log("📋 System Summary:");
-  console.log(`   Agent Mem: v${diagnostics.versions.agentMem}`);
+  console.log(`   MemIndex: v${diagnostics.versions.memIndex}`);
   console.log(`   Claude Code: ${diagnostics.versions.claudeCode}`);
   console.log(
     `   Platform: ${diagnostics.platform.osVersion} (${diagnostics.platform.arch})`

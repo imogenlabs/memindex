@@ -46,7 +46,7 @@ describe('corpus observation-only semantic selection', () => {
     const dir = mkdtempSync(join(tmpdir(), 'corpus-scope-'));
     try {
       const run = Bun.spawnSync([process.execPath, '-e', fixture], {
-        cwd: join(import.meta.dir, '../../..'), env: { ...process.env, AGENT_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') }, stdout: 'pipe', stderr: 'pipe',
+        cwd: join(import.meta.dir, '../../..'), env: { ...process.env, MEMINDEX_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') }, stdout: 'pipe', stderr: 'pipe',
       });
       if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));
       const result = JSON.parse(new TextDecoder().decode(run.stdout).trim().split('\n').at(-1)!);

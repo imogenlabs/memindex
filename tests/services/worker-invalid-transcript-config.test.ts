@@ -29,8 +29,8 @@ describe('WorkerService.startTranscriptWatcher with an invalid transcript config
       try {
         await expect(worker.startTranscriptWatcher({
           ...SettingsDefaultsManager.getAllDefaults(),
-          AGENT_MEM_TRANSCRIPTS_ENABLED: 'true',
-          AGENT_MEM_TRANSCRIPTS_CONFIG_PATH: configPath,
+          MEMINDEX_TRANSCRIPTS_ENABLED: 'true',
+          MEMINDEX_TRANSCRIPTS_CONFIG_PATH: configPath,
         })).resolves.toBeUndefined();
         expect(worker.transcriptWatcher).toBeNull();
         expect(loggedErrors).toHaveBeenCalledWith(

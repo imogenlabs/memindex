@@ -1,6 +1,6 @@
 ---
 name: cloud-sync
-description: Set up or check agent-mem cloud sync with cmem.ai Pro. Use when the user says "set up cloud sync", "sync my memories", "cmem pro", "cloud backup", "sync status", or wants their memory database backed up or synced to their cmem.ai account.
+description: Set up or check memindex cloud sync with cmem.ai Pro. Use when the user says "set up cloud sync", "sync my memories", "cmem pro", "cloud backup", "sync status", or wants their memory database backed up or synced to their cmem.ai account.
 allowed-tools:
   - Bash
   - Read
@@ -15,9 +15,9 @@ the user to the installer's cmem.ai sign-in, which writes the connection.
 
 **Security rule:** never ask the user to paste the sync token into this chat,
 and never put it in a command you write, print it, put it in argv, or log it. A
-secret pasted into a chat lands in the transcript, which agent-mem itself can
+secret pasted into a chat lands in the transcript, which memindex itself can
 capture and sync. The installer writes the token to
-`~/.agent-mem/settings.json` (mode `0600`) without it ever passing through
+`~/.memindex/settings.json` (mode `0600`) without it ever passing through
 this conversation.
 
 ## 1. Check status
@@ -25,7 +25,7 @@ this conversation.
 Resolve the worker port and query the always-registered status route:
 
 ```bash
-PORT="${AGENT_MEM_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(38700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.agent-mem','settings.json'),'utf-8'));process.stdout.write(String(s.AGENT_MEM_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
+PORT="${MEMINDEX_WORKER_PORT:-$(node -e "const fs=require('fs'),p=require('path'),os=require('os');const uid=(typeof process.getuid==='function'?process.getuid():77);const fallback=String(38700+(uid%100));try{const s=JSON.parse(fs.readFileSync(p.join(os.homedir(),'.memindex','settings.json'),'utf-8'));process.stdout.write(String(s.MEMINDEX_WORKER_PORT||fallback));}catch{process.stdout.write(fallback);}" 2>/dev/null)}"
 curl -s "http://127.0.0.1:${PORT}/api/sync/status"
 ```
 
@@ -45,12 +45,12 @@ curl -s "http://127.0.0.1:${PORT}/api/sync/status"
 Ask the user to run this in their own terminal:
 
 ```bash
-npx agent-mem install
+npx memindex install
 ```
 
 and to choose **CMEM Pro** when the installer asks. The installer signs them in
 through the browser (they approve a device code), then writes the sync token,
-user id and SyncHub URL into `~/.agent-mem/settings.json` itself and restarts
+user id and SyncHub URL into `~/.memindex/settings.json` itself and restarts
 the worker. Nothing secret is typed into this chat.
 
 If the user cannot run the installer interactively (CI, a remote box), point
@@ -78,7 +78,7 @@ writes made after the SyncHub launch baseline; setup does not migrate a
 pre-launch local corpus.
 
 If `hub.reachable` is false, report `hub.error`. If `lastError` is non-null,
-report it too, and suggest running `npx agent-mem install` again to refresh the
+report it too, and suggest running `npx memindex install` again to refresh the
 connection. Never include the token.
 
 ## 4. Report

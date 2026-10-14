@@ -9,22 +9,22 @@ const realSettingsSnapshot = { ...realSettingsDefaultsManager };
 const realHookSettingsSnapshot = { ...realHookSettings };
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 
-const dataDir = join(tmpdir(), 'agent-mem-file-edit-observer-test');
+const dataDir = join(tmpdir(), 'memindex-file-edit-observer-test');
 const workerCallLog: Array<{ path: string; method: string; body: unknown }> = [];
 
 mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
   SettingsDefaultsManager: {
     get: (key: string) => {
-      if (key === 'AGENT_MEM_DATA_DIR') return dataDir;
+      if (key === 'MEMINDEX_DATA_DIR') return dataDir;
       return '';
     },
     getInt: () => 0,
-    loadFromFile: () => ({ AGENT_MEM_EXCLUDED_PROJECTS: '' }),
+    loadFromFile: () => ({ MEMINDEX_EXCLUDED_PROJECTS: '' }),
   },
 }));
 
 mock.module('../../../src/shared/hook-settings.js', () => ({
-  loadFromFileOnce: () => ({ AGENT_MEM_EXCLUDED_PROJECTS: '' }),
+  loadFromFileOnce: () => ({ MEMINDEX_EXCLUDED_PROJECTS: '' }),
 }));
 
 // FileEdit spools and exits: no awaited worker call on any path. The nudge is

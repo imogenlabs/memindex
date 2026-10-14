@@ -106,29 +106,29 @@ export function loadGrokBotIndexConfig(
     return String(settings[key] ?? '');
   };
 
-  const agentIdsRaw = pick('AGENT_MEM_GROK_BOT_INJECT_AGENT_IDS').trim();
+  const agentIdsRaw = pick('MEMINDEX_GROK_BOT_INJECT_AGENT_IDS').trim();
   const agentIdsAuto = agentIdsRaw === '' || agentIdsRaw === '*' || agentIdsRaw.toLowerCase() === 'all';
-  const fallbackRaw = pick('AGENT_MEM_GROK_BOT_INJECT_FALLBACK').trim().toLowerCase();
-  const debounceRaw = Number(pick('AGENT_MEM_GROK_BOT_INJECT_DEBOUNCE_MS'));
+  const fallbackRaw = pick('MEMINDEX_GROK_BOT_INJECT_FALLBACK').trim().toLowerCase();
+  const debounceRaw = Number(pick('MEMINDEX_GROK_BOT_INJECT_DEBOUNCE_MS'));
 
   return {
-    enabled: pick('AGENT_MEM_GROK_BOT_INJECT_ENABLED').toLowerCase() !== 'false',
+    enabled: pick('MEMINDEX_GROK_BOT_INJECT_ENABLED').toLowerCase() !== 'false',
     agentIdsAuto,
     agentIds: agentIdsAuto ? [] : splitCsv(agentIdsRaw).filter(id => AGENT_ID_RE.test(id)),
-    projectsByAgent: parseProjectMap(pick('AGENT_MEM_GROK_BOT_INJECT_PROJECTS_BY_AGENT')),
+    projectsByAgent: parseProjectMap(pick('MEMINDEX_GROK_BOT_INJECT_PROJECTS_BY_AGENT')),
     fallback: fallbackRaw === 'off' ? 'off' : 'house',
-    platformSource: pick('AGENT_MEM_GROK_BOT_INJECT_PLATFORM_SOURCE').trim(),
-    tier: resolveTier(pick('AGENT_MEM_GROK_BOT_INJECT_TIER')),
-    window: resolveIndexWindow(pick('AGENT_MEM_GROK_BOT_INJECT_WINDOW') || DEFAULT_INDEX_WINDOW),
+    platformSource: pick('MEMINDEX_GROK_BOT_INJECT_PLATFORM_SOURCE').trim(),
+    tier: resolveTier(pick('MEMINDEX_GROK_BOT_INJECT_TIER')),
+    window: resolveIndexWindow(pick('MEMINDEX_GROK_BOT_INJECT_WINDOW') || DEFAULT_INDEX_WINDOW),
     maxLineChars: Math.min(
-      Number(pick('AGENT_MEM_GROK_BOT_INJECT_MAX_LINE_CHARS')) || DEFAULT_INDEX_LINE_CHARS,
+      Number(pick('MEMINDEX_GROK_BOT_INJECT_MAX_LINE_CHARS')) || DEFAULT_INDEX_LINE_CHARS,
       480,
     ),
     debounceMs: Number.isFinite(debounceRaw) && debounceRaw >= 0 ? debounceRaw : DEFAULT_DEBOUNCE_MS,
-    standingLine: collapseWhitespace(pick('AGENT_MEM_GROK_BOT_INJECT_STANDING_LINE')),
+    standingLine: collapseWhitespace(pick('MEMINDEX_GROK_BOT_INJECT_STANDING_LINE')),
     agentDataRoot: discoverGrokBotAgentDataRoot(env),
-    watchConfigFile: pick('AGENT_MEM_TRANSCRIPTS_CONFIG_PATH') || path.join(
-      env.AGENT_MEM_DATA_DIR?.trim() || path.join(process.env.HOME || '', '.agent-mem'),
+    watchConfigFile: pick('MEMINDEX_TRANSCRIPTS_CONFIG_PATH') || path.join(
+      env.MEMINDEX_DATA_DIR?.trim() || path.join(process.env.HOME || '', '.memindex'),
       'transcript-watch.json',
     ),
   };

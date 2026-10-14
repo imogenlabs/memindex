@@ -34,10 +34,10 @@ function wireIngest(sessionStore: SessionStore): void {
 
 describe('ingest persists session cwd (#2864)', () => {
   it('stamps the ingest cwd onto the session row', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-ingest-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2864-ingest-'));
     const dataDirectory = path.join(tempRoot, 'data');
     mkdirSync(dataDirectory, { recursive: true });
-    store = new SessionStore(path.join(dataDirectory, 'agent-mem.db'));
+    store = new SessionStore(path.join(dataDirectory, 'memindex.db'));
     wireIngest(store);
 
     const result = await ingestObservation({
@@ -56,12 +56,12 @@ describe('ingest persists session cwd (#2864)', () => {
   });
 
   it('keeps the launch cwd when a later observation arrives from a subdirectory', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-ingest-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2864-ingest-'));
     const dataDirectory = path.join(tempRoot, 'data');
     const subdir = path.join(tempRoot, 'packages', 'api');
     mkdirSync(dataDirectory, { recursive: true });
     mkdirSync(subdir, { recursive: true });
-    store = new SessionStore(path.join(dataDirectory, 'agent-mem.db'));
+    store = new SessionStore(path.join(dataDirectory, 'memindex.db'));
     wireIngest(store);
 
     await ingestObservation({
@@ -88,7 +88,7 @@ describe('ingest persists session cwd (#2864)', () => {
   // Gate P1-2: worktree adoption trusts a deleted checkout only for a
   // folder-derived key, so the checkout is recorded with how its key was derived.
   it('records how the project key was derived with the checkout', async () => {
-    tempRoot = mkdtempSync(path.join(tmpdir(), 'agent-mem-2864-ingest-'));
+    tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2864-ingest-'));
     const dataDirectory = path.join(tempRoot, 'data');
     const folderProject = path.join(tempRoot, 'plain-folder');
     const slugRepo = path.join(tempRoot, 'api');
@@ -97,11 +97,11 @@ describe('ingest persists session cwd (#2864)', () => {
     mkdirSync(slugRepo, { recursive: true });
     execFileSync('git', ['init', '-q', slugRepo], { stdio: 'ignore' });
     execFileSync('git', ['-C', slugRepo, 'remote', 'add', 'origin', 'git@github.com:acme/api.git'], { stdio: 'ignore' });
-    store = new SessionStore(path.join(dataDirectory, 'agent-mem.db'));
+    store = new SessionStore(path.join(dataDirectory, 'memindex.db'));
     wireIngest(store);
 
-    const savedNameSource = process.env.AGENT_MEM_PROJECT_NAME_SOURCE;
-    process.env.AGENT_MEM_PROJECT_NAME_SOURCE = 'git-remote';
+    const savedNameSource = process.env.MEMINDEX_PROJECT_NAME_SOURCE;
+    process.env.MEMINDEX_PROJECT_NAME_SOURCE = 'git-remote';
     try {
       for (const [contentSessionId, cwd] of [['content-folder', folderProject], ['content-slug', slugRepo]]) {
         await ingestObservation({
@@ -113,8 +113,8 @@ describe('ingest persists session cwd (#2864)', () => {
         });
       }
     } finally {
-      if (savedNameSource === undefined) delete process.env.AGENT_MEM_PROJECT_NAME_SOURCE;
-      else process.env.AGENT_MEM_PROJECT_NAME_SOURCE = savedNameSource;
+      if (savedNameSource === undefined) delete process.env.MEMINDEX_PROJECT_NAME_SOURCE;
+      else process.env.MEMINDEX_PROJECT_NAME_SOURCE = savedNameSource;
     }
 
     const sources = store.db.prepare(

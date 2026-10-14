@@ -45,10 +45,10 @@ export async function runTranscriptCommand(subcommand: string | undefined, args:
       const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
       const { config, scoped, removed } = scopeNativeHookBackedCodexWatches(loadTranscriptWatchConfig(configPath), settings);
       if (scoped > 0) {
-        console.log(`Scoped ${scoped} Codex transcript watch(es) to subagent sessions (AGENT_MEM_CODEX_SUBAGENT_INGESTION=true); native hooks capture top-level sessions.`);
+        console.log(`Scoped ${scoped} Codex transcript watch(es) to subagent sessions (MEMINDEX_CODEX_SUBAGENT_INGESTION=true); native hooks capture top-level sessions.`);
       }
       if (removed > 0) {
-        console.log(`Skipped ${removed} Codex transcript watch(es): native hooks capture top-level Codex sessions, and subagent capture is opt-in (AGENT_MEM_CODEX_SUBAGENT_INGESTION=true).`);
+        console.log(`Skipped ${removed} Codex transcript watch(es): native hooks capture top-level Codex sessions, and subagent capture is opt-in (MEMINDEX_CODEX_SUBAGENT_INGESTION=true).`);
       }
       if (config.watches.length === 0) {
         console.log(`No active transcript watches in ${expandHomePath(configPath)}; nothing to watch.`);
@@ -77,7 +77,7 @@ export async function runTranscriptCommand(subcommand: string | undefined, args:
       return 0;
     }
     default:
-      console.log('Usage: agent-mem transcript <init|watch|validate> [--config <path>]');
+      console.log('Usage: memindex transcript <init|watch|validate> [--config <path>]');
       return 1;
   }
 }

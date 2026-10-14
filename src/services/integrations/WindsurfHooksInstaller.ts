@@ -82,19 +82,19 @@ export function unregisterWindsurfProject(workspacePath: string): void {
 
 export function writeWindsurfContextFile(workspacePath: string, context: string): void {
   const rulesDir = path.join(workspacePath, '.windsurf', 'rules');
-  const rulesFile = path.join(rulesDir, 'agent-mem-context.md');
+  const rulesFile = path.join(rulesDir, 'memindex-context.md');
   const tempFile = `${rulesFile}.tmp`;
 
   mkdirSync(rulesDir, { recursive: true });
 
   let content = `# Memory Context from Past Sessions
 
-The following context is from agent-mem, a persistent memory system that tracks your coding sessions.
+The following context is from memindex, a persistent memory system that tracks your coding sessions.
 
 ${context}
 
 ---
-*Auto-updated by agent-mem after each session. Use MCP search tools for detailed queries.*
+*Auto-updated by memindex after each session. Use MCP search tools for detailed queries.*
 `;
 
   if (content.length > WINDSURF_CONTEXT_CHAR_LIMIT) {
@@ -165,12 +165,12 @@ function mergeAndWriteHooksJson(
 }
 
 export async function installWindsurfHooks(): Promise<number> {
-  console.log('\nInstalling Agent Mem Windsurf hooks (user level)...\n');
+  console.log('\nInstalling MemIndex Windsurf hooks (user level)...\n');
 
   const workerServicePath = findWorkerServicePath();
   if (!workerServicePath) {
     console.error('Could not find worker-service.cjs');
-    console.error('   Expected at: ~/.claude/plugins/marketplaces/agent-mem/plugin/scripts/worker-service.cjs');
+    console.error('   Expected at: ~/.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs');
     return 1;
   }
 
@@ -220,9 +220,9 @@ Events registered:
   - post_cascade_response (full AI response)
 
 Next steps:
-  1. Start agent-mem worker: agent-mem start
+  1. Start memindex worker: memindex start
   2. Restart Windsurf to load the hooks
-  3. Context is injected via .windsurf/rules/agent-mem-context.md (workspace-level)
+  3. Context is injected via .windsurf/rules/memindex-context.md (workspace-level)
 `);
 }
 
@@ -246,12 +246,12 @@ async function setupWindsurfProjectContext(workspaceRoot: string): Promise<void>
   if (!contextGenerated) {
     const rulesDir = path.join(workspaceRoot, '.windsurf', 'rules');
     mkdirSync(rulesDir, { recursive: true });
-    const rulesFile = path.join(rulesDir, 'agent-mem-context.md');
+    const rulesFile = path.join(rulesDir, 'memindex-context.md');
     const placeholderContent = `# Memory Context from Past Sessions
 
 *No context yet. Complete your first session and context will appear here.*
 
-Use agent-mem's MCP search tools for manual memory queries.
+Use memindex's MCP search tools for manual memory queries.
 `;
     writeFileSync(rulesFile, placeholderContent);
     console.log(`  Created placeholder context file (will populate after first session)`);
@@ -285,11 +285,11 @@ async function fetchWindsurfContextFromWorker(
 }
 
 export function uninstallWindsurfHooks(): number {
-  console.log('\nUninstalling Agent Mem Windsurf hooks...\n');
+  console.log('\nUninstalling MemIndex Windsurf hooks...\n');
 
   if (existsSync(WINDSURF_HOOKS_JSON_PATH)) {
     try {
-      removeAgentMemHookEntries();
+      removeMemIndexHookEntries();
     } catch (error) {
       if (error instanceof Error) {
         logger.error('WORKER', 'Could not parse hooks.json during uninstall', { path: WINDSURF_HOOKS_JSON_PATH }, error);
@@ -314,7 +314,7 @@ export function uninstallWindsurfHooks(): number {
   }
 }
 
-function removeAgentMemHookEntries(): void {
+function removeMemIndexHookEntries(): void {
   const parsed = parseJsonWithBom<Partial<WindsurfHooksJson>>(readFileSync(WINDSURF_HOOKS_JSON_PATH, 'utf-8'));
   const config: WindsurfHooksJson = { hooks: parsed.hooks ?? {} };
 
@@ -335,12 +335,12 @@ function removeAgentMemHookEntries(): void {
     console.log(`  Removed hooks.json (no hooks remaining)`);
   } else {
     writeFileSync(WINDSURF_HOOKS_JSON_PATH, JSON.stringify(config, null, 2));
-    console.log(`  Removed agent-mem entries from hooks.json (other hooks preserved)`);
+    console.log(`  Removed memindex entries from hooks.json (other hooks preserved)`);
   }
 }
 
 function removeWindsurfContextAndUnregister(workspaceRoot: string): void {
-  const contextFile = path.join(workspaceRoot, '.windsurf', 'rules', 'agent-mem-context.md');
+  const contextFile = path.join(workspaceRoot, '.windsurf', 'rules', 'memindex-context.md');
   if (existsSync(contextFile)) {
     unlinkSync(contextFile);
     console.log(`  Removed context file`);
@@ -354,7 +354,7 @@ function removeWindsurfContextAndUnregister(workspaceRoot: string): void {
 }
 
 export function checkWindsurfHooksStatus(): number {
-  console.log('\nAgent Mem Windsurf Hooks Status\n');
+  console.log('\nMemIndex Windsurf Hooks Status\n');
 
   if (existsSync(WINDSURF_HOOKS_JSON_PATH)) {
     console.log(`User-level: Installed`);
@@ -381,7 +381,7 @@ export function checkWindsurfHooksStatus(): number {
       }
     }
 
-    const contextFile = path.join(process.cwd(), '.windsurf', 'rules', 'agent-mem-context.md');
+    const contextFile = path.join(process.cwd(), '.windsurf', 'rules', 'memindex-context.md');
     if (existsSync(contextFile)) {
       console.log(`   Context: Active (current workspace)`);
     } else {
@@ -389,7 +389,7 @@ export function checkWindsurfHooksStatus(): number {
     }
   } else {
     console.log(`User-level: Not installed`);
-    console.log(`\nNo hooks installed. Run: agent-mem windsurf install\n`);
+    console.log(`\nNo hooks installed. Run: memindex windsurf install\n`);
   }
 
   console.log('');

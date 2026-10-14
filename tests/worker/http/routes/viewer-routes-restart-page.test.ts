@@ -40,7 +40,7 @@ describe('GET /restart', () => {
     const { html, headers } = renderRestartPage();
     expect(headers['content-type']).toContain('text/html');
     expect(html).toContain('<!doctype html>');
-    expect(html).toContain('Restart the agent-mem memory worker');
+    expect(html).toContain('Restart the memindex memory worker');
   });
 
   it('never restarts on load — the POST is bound to a click, so an <img> or <iframe> cannot fire it', () => {
@@ -62,7 +62,7 @@ describe('GET /restart', () => {
 
   it('sends the reader to doctor when the worker does not come back', () => {
     const { html } = renderRestartPage();
-    expect(html).toContain('npx agent-mem doctor');
+    expect(html).toContain('npx memindex doctor');
   });
 
   // A click requirement alone does not stop clickjacking: an attacker who can

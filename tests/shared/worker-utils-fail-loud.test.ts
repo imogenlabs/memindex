@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 // Eagerly evaluate paths.ts BEFORE any per-test env override: it freezes
-// DATA_DIR at first evaluation. The preload already pinned AGENT_MEM_DATA_DIR
+// DATA_DIR at first evaluation. The preload already pinned MEMINDEX_DATA_DIR
 // to a per-run temp dir, so importing here keeps that stable root.
 import { DATA_DIR } from '../../src/shared/paths.js';
 
@@ -22,12 +22,12 @@ async function importWorkerUtilsFresh() {
 }
 
 describe('recordWorkerUnreachable — per-process dedupe', () => {
-  const originalTelemetry = process.env.AGENT_MEM_TELEMETRY;
+  const originalTelemetry = process.env.MEMINDEX_TELEMETRY;
   let exitSpy: ReturnType<typeof spyOn>;
   let exitCalls: Array<number | undefined>;
 
   beforeEach(() => {
-    process.env.AGENT_MEM_TELEMETRY = '0';
+    process.env.MEMINDEX_TELEMETRY = '0';
     mkdirSync(STATE_DIR, { recursive: true });
     resetStateFile();
     exitCalls = [];
@@ -41,9 +41,9 @@ describe('recordWorkerUnreachable — per-process dedupe', () => {
   afterEach(() => {
     exitSpy.mockRestore();
     if (originalTelemetry === undefined) {
-      delete process.env.AGENT_MEM_TELEMETRY;
+      delete process.env.MEMINDEX_TELEMETRY;
     } else {
-      process.env.AGENT_MEM_TELEMETRY = originalTelemetry;
+      process.env.MEMINDEX_TELEMETRY = originalTelemetry;
     }
   });
 

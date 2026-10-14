@@ -28,7 +28,7 @@ let ctx: IngestContext | null = null;
 // Kimi Code's bookkeeping tools (its todo list, background-task polling and
 // cron scheduling) carry no project knowledge. Several share a name with a
 // Claude Code tool, so they are skipped for Kimi sessions only, not through
-// the global AGENT_MEM_SKIP_TOOLS default.
+// the global MEMINDEX_SKIP_TOOLS default.
 const KIMI_BOOKKEEPING_TOOLS = new Set([
   'SetTodoList',
   'TodoList',
@@ -40,7 +40,7 @@ const KIMI_BOOKKEEPING_TOOLS = new Set([
   'CronDelete',
 ]);
 
-// Compile each AGENT_MEM_SKIP_BASH_PATTERNS value once, not per observation:
+// Compile each MEMINDEX_SKIP_BASH_PATTERNS value once, not per observation:
 // ingestObservation runs on the hot path. A cached `null` marks a value that
 // failed to compile, so an invalid regex warns once instead of on every Bash
 // command until the setting is fixed.
@@ -54,7 +54,7 @@ function getBashSkipPattern(pattern: string): RegExp | null {
   try {
     compiled = new RegExp(pattern);
   } catch (error) {
-    logger.warn('INGEST', 'Invalid AGENT_MEM_SKIP_BASH_PATTERNS regex — ignoring', {
+    logger.warn('INGEST', 'Invalid MEMINDEX_SKIP_BASH_PATTERNS regex — ignoring', {
       pattern,
       error: error instanceof Error ? error.message : String(error),
     });
@@ -63,7 +63,7 @@ function getBashSkipPattern(pattern: string): RegExp | null {
   return compiled;
 }
 
-// The shell command AGENT_MEM_SKIP_BASH_PATTERNS is matched against. Claude
+// The shell command MEMINDEX_SKIP_BASH_PATTERNS is matched against. Claude
 // Code sends `Bash` + `command` (Cursor and Windsurf adapters normalize to the
 // same shape); the Codex transcript watcher sends `exec_command` + `cmd`.
 function shellCommandOf(toolName: string, toolInput: unknown): string {
@@ -121,7 +121,7 @@ export interface ObservationPayload {
   toolUseId?: string;
   /**
    * Receipt join keys (frozen 2026-09-06). Both nullable and both pass-through:
-   * Agent Mem never derives them, it only echoes what a stamper supplied, so
+   * MemIndex never derives them, it only echoes what a stamper supplied, so
    * `tool_uses` can be joined to an OpenRouter spend line. No cost field here —
    * dollars stay on the OR stamp / spend log.
    */
@@ -148,11 +148,11 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
 
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
 
-  if (cwd && isProjectExcluded(cwd, settings.AGENT_MEM_EXCLUDED_PROJECTS)) {
+  if (cwd && isProjectExcluded(cwd, settings.MEMINDEX_EXCLUDED_PROJECTS)) {
     return { ok: true, status: 'skipped', reason: 'project_excluded' };
   }
 
-  if (isToolSkipped(payload.toolName, settings.AGENT_MEM_SKIP_TOOLS)) {
+  if (isToolSkipped(payload.toolName, settings.MEMINDEX_SKIP_TOOLS)) {
     if (payload.toolName === 'Skill') {
       const { skill_id, skill_source } = classifySkillId(
         skillNameFromToolInput(payload.toolName, payload.toolInput),
@@ -170,7 +170,7 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     return { ok: true, status: 'skipped', reason: 'tool_excluded' };
   }
 
-  const skipBashPatterns = settings.AGENT_MEM_SKIP_BASH_PATTERNS.trim();
+  const skipBashPatterns = settings.MEMINDEX_SKIP_BASH_PATTERNS.trim();
   const command = skipBashPatterns ? shellCommandOf(payload.toolName, payload.toolInput) : '';
   if (command) {
     // A bad user regex never throws here — getBashSkipPattern returns null, so the
@@ -357,7 +357,7 @@ export async function ingestSummarize(
   const checkoutCwd = requestCwd || store.getSessionCwd(sessionDbId);
   if (checkoutCwd) {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    if (isProjectExcluded(checkoutCwd, settings.AGENT_MEM_EXCLUDED_PROJECTS)) {
+    if (isProjectExcluded(checkoutCwd, settings.MEMINDEX_EXCLUDED_PROJECTS)) {
       return { status: 'skipped', reason: 'project_excluded' };
     }
   }
@@ -449,7 +449,7 @@ export function ingestAdvisorCalls(
   const { contentSessionId, platformSource, cwd, transcriptPath, calls } = payload;
 
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-  if (cwd && isProjectExcluded(cwd, settings.AGENT_MEM_EXCLUDED_PROJECTS)) {
+  if (cwd && isProjectExcluded(cwd, settings.MEMINDEX_EXCLUDED_PROJECTS)) {
     return { status: 'skipped', reason: 'project_excluded' };
   }
 

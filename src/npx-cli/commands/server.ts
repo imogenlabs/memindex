@@ -14,7 +14,7 @@ import {
 } from './runtime.js';
 
 function printServerUsage(): void {
-  console.error(`Usage: ${styleText('bold', 'npx agent-mem server <command>')}`);
+  console.error(`Usage: ${styleText('bold', 'npx memindex server <command>')}`);
   console.error('Commands: start, stop, restart, status, api-key create|list|revoke, keys rotate, worker start, jobs status|failed|retry|cancel');
 }
 
@@ -75,7 +75,7 @@ export async function runServerCommand(argv: string[] = []): Promise<void> {
       return;
     }
     console.error(styleText('red', `Unknown server api-key subcommand: ${apiKeyCommand ?? '(none)'}`));
-    console.error('Usage: npx agent-mem server api-key create|list|revoke');
+    console.error('Usage: npx memindex server api-key create|list|revoke');
     process.exit(1);
   }
 
@@ -86,7 +86,7 @@ export async function runServerCommand(argv: string[] = []): Promise<void> {
       return;
     }
     console.error(styleText('red', `Unknown server worker subcommand: ${workerCommand ?? '(none)'}`));
-    console.error('Usage: npx agent-mem server worker start');
+    console.error('Usage: npx memindex server worker start');
     process.exit(1);
   }
 
@@ -97,7 +97,7 @@ export async function runServerCommand(argv: string[] = []): Promise<void> {
       return;
     }
     console.error(styleText('red', `Unknown server keys subcommand: ${keysCommand ?? '(none)'}`));
-    console.error('Usage: npx agent-mem server keys rotate');
+    console.error('Usage: npx memindex server keys rotate');
     process.exit(1);
   }
 
@@ -115,8 +115,8 @@ export async function runServerCommand(argv: string[] = []): Promise<void> {
 }
 
 async function runServerKeysRotateCommand(): Promise<void> {
-  if (!process.env.AGENT_MEM_SERVER_DATABASE_URL) {
-    console.error(styleText('red', 'Cannot rotate server API key: AGENT_MEM_SERVER_DATABASE_URL is not set.'));
+  if (!process.env.MEMINDEX_SERVER_DATABASE_URL) {
+    console.error(styleText('red', 'Cannot rotate server API key: MEMINDEX_SERVER_DATABASE_URL is not set.'));
     console.error('Configure Postgres first, then re-run this command.');
     process.exit(1);
   }
@@ -246,7 +246,7 @@ export function runWorkerAliasCommand(argv: string[] = []): void {
 
   if (!subCommand || !runWorkerLifecycleCommand(subCommand)) {
     console.error(styleText('red', `Unknown worker command: ${subCommand ?? '(none)'}`));
-    console.error('Usage: npx agent-mem worker start|stop|restart|status');
+    console.error('Usage: npx memindex worker start|stop|restart|status');
     process.exit(1);
   }
 }

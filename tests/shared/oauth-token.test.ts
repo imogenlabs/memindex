@@ -32,7 +32,7 @@ import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManage
 const ORIGINAL_EXEC_FILE = childProcess.execFile;
 const ORIGINAL_PLATFORM = process.platform;
 const ORIGINAL_ENV_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN;
-const ORIGINAL_DATA_DIR = process.env.AGENT_MEM_DATA_DIR;
+const ORIGINAL_DATA_DIR = process.env.MEMINDEX_DATA_DIR;
 
 let dataDirSpy: ReturnType<typeof spyOn> | undefined;
 let settingsSpy: ReturnType<typeof spyOn> | undefined;
@@ -77,13 +77,13 @@ function restorePlatform(): void {
 
 beforeEach(() => {
   // Redirect DATA_DIR to a temp directory for marker file tests.
-  tempDir = fs.mkdtempSync(join(fs.realpathSync(require('os').tmpdir()), 'agent-mem-oauth-test-'));
+  tempDir = fs.mkdtempSync(join(fs.realpathSync(require('os').tmpdir()), 'memindex-oauth-test-'));
   dataDirSpy = spyOn(paths, 'dataDir').mockImplementation(() => tempDir);
   // paths.settings() is frozen at module load, so point it at a per-test
   // settings file whose credential profile is isolatedConfigDir(). Tests that
   // need another profile overwrite this same file (stubSettingsFile below).
   const settingsPath = join(tempDir, 'settings.json');
-  fs.writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CLAUDE_CONFIG_DIR: isolatedConfigDir() }));
+  fs.writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CLAUDE_CONFIG_DIR: isolatedConfigDir() }));
   settingsSpy = spyOn(paths, 'settings').mockImplementation(() => settingsPath);
 });
 
@@ -98,9 +98,9 @@ afterEach(() => {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = ORIGINAL_ENV_TOKEN;
   }
   if (ORIGINAL_DATA_DIR === undefined) {
-    delete process.env.AGENT_MEM_DATA_DIR;
+    delete process.env.MEMINDEX_DATA_DIR;
   } else {
-    process.env.AGENT_MEM_DATA_DIR = ORIGINAL_DATA_DIR;
+    process.env.MEMINDEX_DATA_DIR = ORIGINAL_DATA_DIR;
   }
   // Clean up temp dir
   try {
@@ -322,7 +322,7 @@ describe('buildIsolatedEnvWithFreshOAuth — absent token clears stale marker', 
 
 /**
  * #2753 — resolveEffectiveClaudeConfigDir precedence: the
- * AGENT_MEM_CLAUDE_CONFIG_DIR setting wins when non-empty; an empty,
+ * MEMINDEX_CLAUDE_CONFIG_DIR setting wins when non-empty; an empty,
  * whitespace-only, or absent setting falls through to paths.CLAUDE_CONFIG_DIR
  * (which already folds in process.env.CLAUDE_CONFIG_DIR vs. the default —
  * see the frozen-at-module-load note in tests/env-isolation.test.ts for why
@@ -579,7 +579,7 @@ describe('readClaudeOAuthToken (#2753) — darwin dispatch wires the derived ser
 
   function stubSettingsFile(configDirSetting: string): void {
     const settingsPath = join(tempDir, 'settings.json');
-    fs.writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CLAUDE_CONFIG_DIR: configDirSetting }));
+    fs.writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CLAUDE_CONFIG_DIR: configDirSetting }));
     settingsPathSpy = spyOn(paths, 'settings').mockImplementation(() => settingsPath);
   }
 
@@ -766,7 +766,7 @@ describe('readClaudeCredentialsFile (#4348) — on-disk credentials file', () =>
   let credDir: string;
 
   beforeEach(() => {
-    credDir = fs.mkdtempSync(join(fs.realpathSync(require('os').tmpdir()), 'agent-mem-creds-test-'));
+    credDir = fs.mkdtempSync(join(fs.realpathSync(require('os').tmpdir()), 'memindex-creds-test-'));
   });
 
   afterEach(() => {
@@ -868,7 +868,7 @@ describe('readLinuxLibsecret (#4348) — legacy store, read only when the creden
 describe('test isolation (#4369 review) — no test reads the real Claude Code login', () => {
   it('resolves the credential profile inside the per-test temp dir', () => {
     const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-    const profile = resolveClaudeCredentialProfile(settings.AGENT_MEM_CLAUDE_CONFIG_DIR);
+    const profile = resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR);
     expect(profile.configDir.startsWith(tempDir)).toBe(true);
   });
 });

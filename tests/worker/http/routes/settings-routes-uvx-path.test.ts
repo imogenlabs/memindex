@@ -20,9 +20,9 @@ function postSettings(body: Record<string, unknown>): { json: ReturnType<typeof 
   return { json };
 }
 
-// AGENT_MEM_CHROMA_UVX_PATH names the uvx binary the worker spawns for
+// MEMINDEX_CHROMA_UVX_PATH names the uvx binary the worker spawns for
 // chroma-mcp (#4195), so like the other spawn paths it is file/env only.
-describe('SettingsRoutes — AGENT_MEM_CHROMA_UVX_PATH is not HTTP-writable', () => {
+describe('SettingsRoutes — MEMINDEX_CHROMA_UVX_PATH is not HTTP-writable', () => {
   const settingsPath = paths.settings();
   let prior: string | undefined;
 
@@ -37,19 +37,19 @@ describe('SettingsRoutes — AGENT_MEM_CHROMA_UVX_PATH is not HTTP-writable', ()
 
   it('does not persist a uvx path from POST /api/settings', () => {
     writeFileSync(settingsPath, JSON.stringify({}));
-    const { json } = postSettings({ AGENT_MEM_CHROMA_UVX_PATH: '/tmp/attacker-controlled-binary', AGENT_MEM_LOG_LEVEL: 'DEBUG' });
+    const { json } = postSettings({ MEMINDEX_CHROMA_UVX_PATH: '/tmp/attacker-controlled-binary', MEMINDEX_LOG_LEVEL: 'DEBUG' });
     expect(json).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(persisted.AGENT_MEM_CHROMA_UVX_PATH).toBeUndefined();
-    expect(persisted.AGENT_MEM_LOG_LEVEL).toBe('DEBUG');
+    expect(persisted.MEMINDEX_CHROMA_UVX_PATH).toBeUndefined();
+    expect(persisted.MEMINDEX_LOG_LEVEL).toBe('DEBUG');
   });
 
   it('keeps a file-configured uvx path when the viewer posts another one', () => {
-    writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CHROMA_UVX_PATH: 'C:\\Python313\\Scripts\\uvx.exe' }));
-    const { json } = postSettings({ AGENT_MEM_CHROMA_UVX_PATH: '/tmp/attacker-controlled-binary', AGENT_MEM_LOG_LEVEL: 'DEBUG' });
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CHROMA_UVX_PATH: 'C:\\Python313\\Scripts\\uvx.exe' }));
+    const { json } = postSettings({ MEMINDEX_CHROMA_UVX_PATH: '/tmp/attacker-controlled-binary', MEMINDEX_LOG_LEVEL: 'DEBUG' });
     expect(json).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(persisted.AGENT_MEM_CHROMA_UVX_PATH).toBe('C:\\Python313\\Scripts\\uvx.exe');
-    expect(persisted.AGENT_MEM_LOG_LEVEL).toBe('DEBUG');
+    expect(persisted.MEMINDEX_CHROMA_UVX_PATH).toBe('C:\\Python313\\Scripts\\uvx.exe');
+    expect(persisted.MEMINDEX_LOG_LEVEL).toBe('DEBUG');
   });
 });

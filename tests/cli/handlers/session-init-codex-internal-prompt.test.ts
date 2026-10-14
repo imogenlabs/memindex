@@ -1,6 +1,6 @@
 // Codex and the Codex app run their own helper threads (task titles, memory
 // consolidation, suggestions) through the same UserPromptSubmit hook as a user
-// turn. Each became a agent-mem session and spent observer tokens. The skip
+// turn. Each became a memindex session and spent observer tokens. The skip
 // applies to Codex only: the same text from another host is a person's prompt.
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
@@ -20,14 +20,14 @@ const TITLE_PROMPT = 'You are a helpful assistant. You will be presented with a 
 const CONSOLIDATION_PROMPT = '## Memory Writing Agent: Phase 2 (Consolidation)\n\nYou are a Memory Writing Agent.';
 
 describe('session-init hook: Codex internal helper prompts', () => {
-  const cwd = join(tmpdir(), 'agent-mem-codex-internal-prompt-test');
+  const cwd = join(tmpdir(), 'memindex-codex-internal-prompt-test');
   let workerCalls: string[] = [];
 
   beforeEach(() => {
     workerCalls = [];
     setSessionInitDependenciesForTesting({
       shouldTrackProject: () => true,
-      loadFromFileOnce: () => ({ AGENT_MEM_SEMANTIC_INJECT: 'false' }),
+      loadFromFileOnce: () => ({ MEMINDEX_SEMANTIC_INJECT: 'false' }),
       resolveRuntimeContext: () => ({ runtime: 'worker' }),
       isWorkerFallback: () => false,
       executeWithWorkerFallback: async (apiPath: string) => {

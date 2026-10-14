@@ -307,7 +307,7 @@ interface GeminiConfig {
    */
   apiKey: string;
   /**
-   * The full rotation pool: `apiKey` followed by AGENT_MEM_GEMINI_API_KEYS.
+   * The full rotation pool: `apiKey` followed by MEMINDEX_GEMINI_API_KEYS.
    * Length 1 for every install that has not opted in, which `withKeyPool`
    * treats as a pass-through.
    */
@@ -330,7 +330,7 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
   }
 
   protected missingApiKeyError(): Error {
-    return new Error('Gemini API key not configured. Set AGENT_MEM_GEMINI_API_KEY in settings or GEMINI_API_KEY environment variable.');
+    return new Error('Gemini API key not configured. Set MEMINDEX_GEMINI_API_KEY in settings or GEMINI_API_KEY environment variable.');
   }
 
   protected resolveContextWindow(config: GeminiConfig): Promise<number> {
@@ -580,7 +580,7 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
     const apiKey = apiKeys[0] ?? '';
 
     const defaultModel: GeminiModel = 'gemini-flash-latest';
-    const configuredModel = settings.AGENT_MEM_GEMINI_MODEL || defaultModel;
+    const configuredModel = settings.MEMINDEX_GEMINI_MODEL || defaultModel;
     const validModels: GeminiModel[] = [
       'gemini-flash-latest',
       'gemini-flash-lite-latest',
@@ -600,7 +600,7 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
       model = defaultModel;
     }
 
-    const rateLimitingEnabled = settings.AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED !== 'false';
+    const rateLimitingEnabled = settings.MEMINDEX_GEMINI_RATE_LIMITING_ENABLED !== 'false';
 
     return { apiKey, apiKeys, model, rateLimitingEnabled };
   }
@@ -612,16 +612,16 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
  * cm_pro_ key pasted into either setting is dropped rather than sent as ?key=.
  */
 function resolveGeminiKeys(settings: ReturnType<typeof SettingsDefaultsManager.loadFromFile>): string[] {
-  const primaryKey = settings.AGENT_MEM_GEMINI_API_KEY || getCredential('GEMINI_API_KEY') || '';
+  const primaryKey = settings.MEMINDEX_GEMINI_API_KEY || getCredential('GEMINI_API_KEY') || '';
   return keysForEndpoint(GEMINI_API_URL, buildKeyPool(
     primaryKey,
-    settings.AGENT_MEM_GEMINI_API_KEYS || getCredential('GEMINI_API_KEYS') || '',
+    settings.MEMINDEX_GEMINI_API_KEYS || getCredential('GEMINI_API_KEYS') || '',
   ));
 }
 
 export function isGeminiAvailable(): boolean {
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-  // A pool-only install (no AGENT_MEM_GEMINI_API_KEY, keys supplied as a list)
+  // A pool-only install (no MEMINDEX_GEMINI_API_KEY, keys supplied as a list)
   // is still available — dispatch must not silently fall through to Claude.
   return resolveGeminiKeys(settings).length > 0;
 }
@@ -629,5 +629,5 @@ export function isGeminiAvailable(): boolean {
 export function isGeminiSelected(): boolean {
   const settingsPath = paths.settings();
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  return settings.AGENT_MEM_PROVIDER === 'gemini';
+  return settings.MEMINDEX_PROVIDER === 'gemini';
 }

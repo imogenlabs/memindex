@@ -3,7 +3,7 @@ import { resolveSummaryTierModel, resolveTierAlias } from '../../src/services/wo
 import { SettingsDefaultsManager, type SettingsDefaults } from '../../src/shared/SettingsDefaultsManager.js';
 
 /**
- * #2289 — $TIER alias syntax in AGENT_MEM_MODEL resolves at request time to a
+ * #2289 — $TIER alias syntax in MEMINDEX_MODEL resolves at request time to a
  * provider-appropriate concrete model, reusing the portable-alias machinery.
  */
 function settingsWith(overrides: Partial<SettingsDefaults> = {}): SettingsDefaults {
@@ -11,23 +11,23 @@ function settingsWith(overrides: Partial<SettingsDefaults> = {}): SettingsDefaul
 }
 
 describe('resolveTierAlias (#2289)', () => {
-  it('resolves $TIER:fast to AGENT_MEM_TIER_FAST_MODEL', () => {
-    const settings = settingsWith({ AGENT_MEM_TIER_FAST_MODEL: 'claude-haiku-4-5-20251001' });
+  it('resolves $TIER:fast to MEMINDEX_TIER_FAST_MODEL', () => {
+    const settings = settingsWith({ MEMINDEX_TIER_FAST_MODEL: 'claude-haiku-4-5-20251001' });
     expect(resolveTierAlias('$TIER:fast', settings)).toBe('claude-haiku-4-5-20251001');
   });
 
-  it('resolves $TIER:smart to AGENT_MEM_TIER_SMART_MODEL', () => {
-    const settings = settingsWith({ AGENT_MEM_TIER_SMART_MODEL: 'claude-sonnet-4-5-20250101' });
+  it('resolves $TIER:smart to MEMINDEX_TIER_SMART_MODEL', () => {
+    const settings = settingsWith({ MEMINDEX_TIER_SMART_MODEL: 'claude-sonnet-4-5-20250101' });
     expect(resolveTierAlias('$TIER:smart', settings)).toBe('claude-sonnet-4-5-20250101');
   });
 
-  it('resolves $TIER:simple to AGENT_MEM_TIER_SIMPLE_MODEL', () => {
-    const settings = settingsWith({ AGENT_MEM_TIER_SIMPLE_MODEL: 'haiku' });
+  it('resolves $TIER:simple to MEMINDEX_TIER_SIMPLE_MODEL', () => {
+    const settings = settingsWith({ MEMINDEX_TIER_SIMPLE_MODEL: 'haiku' });
     expect(resolveTierAlias('$TIER:simple', settings)).toBe('haiku');
   });
 
-  it('resolves $TIER:summary to AGENT_MEM_MODEL when no summary model is set', () => {
-    const settings = settingsWith({ AGENT_MEM_MODEL: 'claude-opus', AGENT_MEM_TIER_SUMMARY_MODEL: '' });
+  it('resolves $TIER:summary to MEMINDEX_MODEL when no summary model is set', () => {
+    const settings = settingsWith({ MEMINDEX_MODEL: 'claude-opus', MEMINDEX_TIER_SUMMARY_MODEL: '' });
     expect(resolveTierAlias('$TIER:summary', settings)).toBe('claude-opus');
   });
 
@@ -43,14 +43,14 @@ describe('resolveTierAlias (#2289)', () => {
   });
 
   it('does not mutate the settings object', () => {
-    const settings = settingsWith({ AGENT_MEM_TIER_FAST_MODEL: 'haiku' });
+    const settings = settingsWith({ MEMINDEX_TIER_FAST_MODEL: 'haiku' });
     const snapshot = JSON.stringify(settings);
     resolveTierAlias('$TIER:fast', settings);
     expect(JSON.stringify(settings)).toBe(snapshot);
   });
 
   it('falls back to portable defaults when the tier model is empty', () => {
-    const settings = settingsWith({ AGENT_MEM_TIER_FAST_MODEL: '', AGENT_MEM_TIER_SMART_MODEL: '' });
+    const settings = settingsWith({ MEMINDEX_TIER_FAST_MODEL: '', MEMINDEX_TIER_SMART_MODEL: '' });
     expect(resolveTierAlias('$TIER:fast', settings)).toBe('haiku');
     expect(resolveTierAlias('$TIER:smart', settings)).toBe('sonnet');
   });
@@ -59,24 +59,24 @@ describe('resolveTierAlias (#2289)', () => {
 describe('resolveSummaryTierModel', () => {
   it('returns the configured summary model when routing is enabled', () => {
     const settings = settingsWith({
-      AGENT_MEM_TIER_ROUTING_ENABLED: 'true',
-      AGENT_MEM_TIER_SUMMARY_MODEL: 'summary-model',
+      MEMINDEX_TIER_ROUTING_ENABLED: 'true',
+      MEMINDEX_TIER_SUMMARY_MODEL: 'summary-model',
     });
     expect(resolveSummaryTierModel('session-model', settings)).toBe('summary-model');
   });
 
   it('falls back to the session model when the summary model is empty', () => {
     const settings = settingsWith({
-      AGENT_MEM_TIER_ROUTING_ENABLED: 'true',
-      AGENT_MEM_TIER_SUMMARY_MODEL: '',
+      MEMINDEX_TIER_ROUTING_ENABLED: 'true',
+      MEMINDEX_TIER_SUMMARY_MODEL: '',
     });
     expect(resolveSummaryTierModel('session-model', settings)).toBe('session-model');
   });
 
   it('returns the session model when tier routing is disabled', () => {
     const settings = settingsWith({
-      AGENT_MEM_TIER_ROUTING_ENABLED: 'false',
-      AGENT_MEM_TIER_SUMMARY_MODEL: 'summary-model',
+      MEMINDEX_TIER_ROUTING_ENABLED: 'false',
+      MEMINDEX_TIER_SUMMARY_MODEL: 'summary-model',
     });
     expect(resolveSummaryTierModel('session-model', settings)).toBe('session-model');
   });

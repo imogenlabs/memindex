@@ -103,20 +103,20 @@ def build(usage, prices, db, scope, window_block, now=None, use_gh=True, gh=wins
                          summary_ids=e["sum_ids"], titles=[x[:100] for x in e["text"][:20]], ship_titles=li["ship_titles"], ship_ids=e["ship_ids"],
                          observer_tokens=e["obs_tok_dedup"], observer_tokens_raw=e["obs_tok"], observer_est_usd=costs.usd(e["obs_cost_x1e6"]),
                          generated_by_model=sorted(m for m in e["models"] if m), devices=[evidence.device_hash(d) for d in sorted(e["devices"])]))
-    # ---- transcripts that matched no agent-mem session become their own line items (outcome unknown -> in_progress) ----
+    # ---- transcripts that matched no memindex session become their own line items (outcome unknown -> in_progress) ----
     for cs, rs in sorted(unmatched.items(), key=lambda kv: min(r["ts"] for r in kv[1])):
         n += 1; t = by_session.get(cs) or costs._zero(); model = costs.dominant_model(t); rs = sorted(rs, key=lambda r: r["ts"])
         d0 = rs[0].get("dir") or ""; proj = (os.path.basename(rs[0]["cwd"]) if rs[0].get("cwd") else d0.strip("-").split("-")[-1] or "unknown")
         active = labels.active_minutes([r["ts_ms"] for r in rs]); all_stamps += [r["ts_ms"] for r in rs]
         draft = dict(category="Investigation", failure_signals=[], matched=dict(category_where="default"), head="", tail="")
-        li = dict(work_item_id=f"WI-{n}", title=f"Transcript with no agent-mem session ({rs[0]['src']}, {d0 or proj})", scope=scope.kind, project=proj, worktree="",
+        li = dict(work_item_id=f"WI-{n}", title=f"Transcript with no memindex session ({rs[0]['src']}, {d0 or proj})", scope=scope.kind, project=proj, worktree="",
                   session_ids=[f"nomem-{cs}"], content_session_id=cs, status="in_progress", category="Investigation", work_category="Investigation", failure_type="", failure_signals=[],
                   cost_measured="unavailable", cost_estimated=costs.usd(t["usd_x1e6"]), cost_extrapolated=None, risk_exposure="none", evidence_ids=[], summary_ids=[],
                   agent_tokens={f: t[f] for f in costs.TOKEN_FIELDS}, agent_calls=t["calls"], unpriced_calls=t["unpriced_calls"], model=model,
                   model_prices_usd_per_mtok=costs.price_block(pricer.rate(model)) if model else None, cost_basis="estimated_usage", label_source="keyword",
                   device=sorted({r.get("device") or LOCAL for r in rs}), recommended_action="", confidence="low", date_pt=evidence.day_pt(rs[0]["ts_ms"]), active_minutes=round(active, 1),
                   has_transcript=True, trivial=False, orphan=True, platform=rs[0]["src"], session_status="unknown", observations=0, summaries=0, ship_events=0, ship_titles=[],
-                  notes=f"no agent-mem session for this transcript ({len(rs)} API calls); outcome unknown, counted in the totals", observer_tokens=0, cost_x1e6=t["usd_x1e6"])
+                  notes=f"no memindex session for this transcript ({len(rs)} API calls); outcome unknown, counted in the totals", observer_tokens=0, cost_x1e6=t["usd_x1e6"])
         items.append(li); review.append(labels.review_entry(li, draft))
         evid.append(dict(work_item_id=li["work_item_id"], memory_session_id=None, content_session_id=cs, observation_ids=[], summary_ids=[], titles=[], ship_titles=[], ship_ids=[],
                          observer_tokens=0, observer_tokens_raw=0, observer_est_usd=0.0, generated_by_model=[], devices=li["device"]))
@@ -190,7 +190,7 @@ def build(usage, prices, db, scope, window_block, now=None, use_gh=True, gh=wins
     um.sort(key=lambda x: -x["usd"])
     unmatched_block = dict(count=len(um), usd=round(sum(x["usd"] for x in um), 2), tokens=sum(x["tokens"] for x in um),
                            by_dir=dict(collections.Counter(x["dir"] for x in um)), sessions=um,
-                           note="transcripts on this box that matched no sdk_sessions row (work agent-mem never saw); counted in the totals above")
+                           note="transcripts on this box that matched no sdk_sessions row (work memindex never saw); counted in the totals above")
     tok = {f: sum(r[f] for r in rows) for f in costs.TOKEN_FIELDS}; tok["total"] = sum(tok.values()); tok["api_calls"] = len(rows)
     by_model_list = []
     for (src, m), c in sorted(by_model.items(), key=lambda kv: -kv[1]["usd_x1e6"]):
@@ -230,7 +230,7 @@ def build(usage, prices, db, scope, window_block, now=None, use_gh=True, gh=wins
 
 def aggregate(report):
     """Everything that follows from the line items' labels; re-run after review --apply."""
-    items = report["line_items"]; real = [li for li in items if not li["trivial"] and not li.get("orphan")]   # agent-mem sessions; transcript-only sessions are counted apart
+    items = report["line_items"]; real = [li for li in items if not li["trivial"] and not li.get("orphan")]   # memindex sessions; transcript-only sessions are counted apart
     for li in items: waste_split(li)
     finished = [li for li in real if li["status"] in FINISHED]
     byd = {d["day_pt"]: d for d in report["by_day"]}                     # per-day outcomes follow the same statuses (stale after review otherwise)

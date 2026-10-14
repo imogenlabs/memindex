@@ -142,11 +142,11 @@ const LAST_FULL_DAY = '2026-06-10';
 let tempDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
-  'AGENT_MEM_DATA_DIR',
-  'AGENT_MEM_TELEMETRY',
-  'AGENT_MEM_TELEMETRY_DEBUG',
-  'AGENT_MEM_TELEMETRY_KEY',
-  'AGENT_MEM_TELEMETRY_HOST',
+  'MEMINDEX_DATA_DIR',
+  'MEMINDEX_TELEMETRY',
+  'MEMINDEX_TELEMETRY_DEBUG',
+  'MEMINDEX_TELEMETRY_KEY',
+  'MEMINDEX_TELEMETRY_HOST',
   'DO_NOT_TRACK',
 ];
 
@@ -156,14 +156,14 @@ beforeAll(() => {
 
 beforeEach(() => {
   // Fresh data dir per test so marker/telemetry.json state never leaks
-  // between tests — and never touches the real ~/.agent-mem.
-  tempDir = mkdtempSync(join(tmpdir(), 'agent-mem-backfill-'));
-  process.env.AGENT_MEM_DATA_DIR = tempDir;
-  process.env.AGENT_MEM_TELEMETRY = '1';
-  // Agent Mem has no built-in analytics key; sending needs one (AMEM-24).
-  process.env.AGENT_MEM_TELEMETRY_KEY = 'phc_test_key_for_tests';
-  delete process.env.AGENT_MEM_TELEMETRY_DEBUG;
-  delete process.env.AGENT_MEM_TELEMETRY_HOST;
+  // between tests — and never touches the real ~/.memindex.
+  tempDir = mkdtempSync(join(tmpdir(), 'memindex-backfill-'));
+  process.env.MEMINDEX_DATA_DIR = tempDir;
+  process.env.MEMINDEX_TELEMETRY = '1';
+  // MemIndex has no built-in analytics key; sending needs one (AMEM-24).
+  process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests';
+  delete process.env.MEMINDEX_TELEMETRY_DEBUG;
+  delete process.env.MEMINDEX_TELEMETRY_HOST;
   delete process.env.DO_NOT_TRACK;
   postHogConstructorCalls.length = 0;
   postHogCaptureCalls.length = 0;
@@ -437,7 +437,7 @@ describe('runHistoricalBackfill gates', () => {
   }
 
   it('(j) consent off: no client, no captures, no marker', async () => {
-    process.env.AGENT_MEM_TELEMETRY = '0';
+    process.env.MEMINDEX_TELEMETRY = '0';
     await runHistoricalBackfill(seedHistoricalDb());
     expect(postHogConstructorCalls.length).toBe(0);
     expect(postHogCaptureCalls.length).toBe(0);
@@ -491,7 +491,7 @@ describe('runHistoricalBackfill gates', () => {
   });
 
   it('(j) debug mode: stderr dry-run, no send, no marker', async () => {
-    process.env.AGENT_MEM_TELEMETRY_DEBUG = '1';
+    process.env.MEMINDEX_TELEMETRY_DEBUG = '1';
     const db = seedHistoricalDb();
     const lines = await withStderrCapture(async () => {
       await runHistoricalBackfill(db);
@@ -503,7 +503,7 @@ describe('runHistoricalBackfill gates', () => {
   });
 
   it('(j) debug mode on an EMPTY DB: still no marker (debug never latches)', async () => {
-    process.env.AGENT_MEM_TELEMETRY_DEBUG = '1';
+    process.env.MEMINDEX_TELEMETRY_DEBUG = '1';
     const db = makeDb();
     const lines = await withStderrCapture(async () => {
       await runHistoricalBackfill(db);

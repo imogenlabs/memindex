@@ -82,7 +82,7 @@ for (const scenario of ['held', 'failed'] as const) {
       `,
       encoding: 'utf8', timeout: 20000, maxBuffer: 8 * 1024 * 1024,
     });
-    const stored = { AGENT_MEM_PROVIDER: 'codex', AGENT_MEM_CONTEXT_OBSERVATIONS: '7', AGENT_MEM_WORKER_PORT: '41234' };
+    const stored = { MEMINDEX_PROVIDER: 'codex', MEMINDEX_CONTEXT_OBSERVATIONS: '7', MEMINDEX_WORKER_PORT: '41234' };
     const posts: any[] = [];
     let postsWhenLoaded: number | null = null;
     let loads = 0;
@@ -113,7 +113,7 @@ for (const scenario of ['held', 'failed'] as const) {
       if (path === '/result') { report(await request.json()); return new Response('received'); }
       return new Response('<div id="root"></div><script src="/fixture.js"></script>', { headers: { 'Content-Type': 'text/html' } });
     } });
-    const profile = mkdtempSync(join(tmpdir(), 'agent-mem-settings-load-gate-'));
+    const profile = mkdtempSync(join(tmpdir(), 'memindex-settings-load-gate-'));
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run',
       `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });

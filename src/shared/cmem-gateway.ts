@@ -5,13 +5,13 @@
  *
  * When the installer's browser login delivers a memory key, the worker talks
  * to the cmem.ai gateway through the generic OpenRouter provider
- * (AGENT_MEM_OPENROUTER_BASE_URL points at `${CMEM_PRO_ORIGIN}/api/inference/v1`).
+ * (MEMINDEX_OPENROUTER_BASE_URL points at `${CMEM_PRO_ORIGIN}/api/inference/v1`).
  * When the gateway stops serving the account it answers with a terminal code —
  * `subscription_inactive` for a lapsed, cancelled, or unpaid trial or plan,
  * `allowance_exhausted` for a spent allowance (paid accounts at their cap
  * included), `key_invalid` for an unrecognized key — and instead of surfacing
  * an outage, memory falls back to the user's Anthropic plan. The fallback
- * state lives in settings.json as AGENT_MEM_PRO_FALLBACK_AT (ISO timestamp;
+ * state lives in settings.json as MEMINDEX_PRO_FALLBACK_AT (ISO timestamp;
  * '' = no fallback), with the gateway's own words beside it for the
  * session-start notice. It is strictly EVENT-driven: written only when the
  * gateway rejects a request, never from trial dates — a subscribed user's key
@@ -78,19 +78,19 @@ export function isCmemGatewayUrl(url: string | undefined | null): boolean {
  * How the cmem.ai gateway figures in a setup, from settings alone (the same
  * predicates dispatch applies): 'primary' when memory runs on it (the
  * OpenRouter provider selected with the gateway as its base URL), 'quota-fallback'
- * when it is the opt-in quota fallback (AGENT_MEM_QUOTA_FALLBACK_PROVIDER
+ * when it is the opt-in quota fallback (MEMINDEX_QUOTA_FALLBACK_PROVIDER
  * 'openrouter' on the gateway), else null.
  */
 export type CmemGatewayRole = 'primary' | 'quota-fallback';
 
 export function cmemGatewayRole(settings: {
-  AGENT_MEM_PROVIDER?: string;
-  AGENT_MEM_OPENROUTER_BASE_URL?: string;
-  AGENT_MEM_QUOTA_FALLBACK_PROVIDER?: string;
+  MEMINDEX_PROVIDER?: string;
+  MEMINDEX_OPENROUTER_BASE_URL?: string;
+  MEMINDEX_QUOTA_FALLBACK_PROVIDER?: string;
 }): CmemGatewayRole | null {
-  if (!isCmemGatewayUrl(settings.AGENT_MEM_OPENROUTER_BASE_URL)) return null;
-  if (settings.AGENT_MEM_PROVIDER === 'openrouter') return 'primary';
-  return String(settings.AGENT_MEM_QUOTA_FALLBACK_PROVIDER ?? '').trim() === 'openrouter' ? 'quota-fallback' : null;
+  if (!isCmemGatewayUrl(settings.MEMINDEX_OPENROUTER_BASE_URL)) return null;
+  if (settings.MEMINDEX_PROVIDER === 'openrouter') return 'primary';
+  return String(settings.MEMINDEX_QUOTA_FALLBACK_PROVIDER ?? '').trim() === 'openrouter' ? 'quota-fallback' : null;
 }
 
 /**
@@ -152,10 +152,10 @@ export interface ProFallbackNotice {
 
 /** The settings keys that make up a fallback: the marker and the gateway's words. */
 const PRO_FALLBACK_KEYS = [
-  'AGENT_MEM_PRO_FALLBACK_AT',
-  'AGENT_MEM_PRO_FALLBACK_MESSAGE',
-  'AGENT_MEM_PRO_FALLBACK_ACTION',
-  'AGENT_MEM_PRO_FALLBACK_URL',
+  'MEMINDEX_PRO_FALLBACK_AT',
+  'MEMINDEX_PRO_FALLBACK_MESSAGE',
+  'MEMINDEX_PRO_FALLBACK_ACTION',
+  'MEMINDEX_PRO_FALLBACK_URL',
 ] as const;
 
 /**
@@ -176,7 +176,7 @@ export function proFallbackNotice(notice: ProFallbackNotice, role: CmemGatewayRo
   // re-probes it once per window after that.
   const consequence = role === 'primary'
     ? 'Memory is using your Anthropic plan for now.'
-    : 'agent-mem skips it as your quota fallback until it answers again; capture waits for your selected provider.';
+    : 'memindex skips it as your quota fallback until it answers again; capture waits for your selected provider.';
   return [
     message,
     ...(action ? [action] : []),
@@ -198,7 +198,7 @@ function planLink(url: string | undefined): string {
  * Written through settings-document.ts, the one rule every settings reader
  * and writer uses: the marker lands where SettingsDefaultsManager, and so
  * dispatch, reads it (the root of a flat document, even with Claude Code's
- * `env` block beside agent-mem's keys), the document's other keys are kept,
+ * `env` block beside memindex's keys), the document's other keys are kept,
  * and the file stays owner-only. Throws when settings.json cannot be updated,
  * e.g. it is unreadable: the caller then books an ordinary failure.
  */
@@ -207,11 +207,11 @@ export function writeProFallbackAt(
   settingsPath: string = USER_SETTINGS_PATH,
   notice?: ProFallbackNotice,
 ): void {
-  const updates: Record<string, string> = { AGENT_MEM_PRO_FALLBACK_AT: isoNow };
+  const updates: Record<string, string> = { MEMINDEX_PRO_FALLBACK_AT: isoNow };
   if (notice) {
-    updates.AGENT_MEM_PRO_FALLBACK_MESSAGE = notice.message ?? '';
-    updates.AGENT_MEM_PRO_FALLBACK_ACTION = notice.action ?? '';
-    updates.AGENT_MEM_PRO_FALLBACK_URL = notice.url ?? '';
+    updates.MEMINDEX_PRO_FALLBACK_MESSAGE = notice.message ?? '';
+    updates.MEMINDEX_PRO_FALLBACK_ACTION = notice.action ?? '';
+    updates.MEMINDEX_PRO_FALLBACK_URL = notice.url ?? '';
   }
   const result = updateSettingsDocument(settingsPath, updates);
   if (result.status === 'refused') {
@@ -296,7 +296,7 @@ const DAY_MS = 86_400_000;
 /**
  * Whole days until the stored trial end date — 0 when it ends later today,
  * negative once past, null when absent/unparseable. Computed locally from
- * AGENT_MEM_PRO_TRIAL_ENDS_AT; no network. Display-only nicety: nothing is
+ * MEMINDEX_PRO_TRIAL_ENDS_AT; no network. Display-only nicety: nothing is
  * ever enabled or disabled from this value (the fallback is event-driven).
  */
 export function trialDaysRemaining(

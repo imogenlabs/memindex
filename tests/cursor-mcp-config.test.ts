@@ -39,18 +39,18 @@ describe('Cursor MCP Configuration', () => {
       expect(existsSync(join(tempDir, '.cursor'))).toBe(true);
     });
 
-    it('adds agent-mem server with correct structure', () => {
+    it('adds memindex server with correct structure', () => {
       configureCursorMcp(mcpJsonPath, mcpServerPath);
 
       const config: CursorMcpConfig = JSON.parse(readFileSync(mcpJsonPath, 'utf-8'));
 
       expect(config.mcpServers).toBeDefined();
-      expect(config.mcpServers['agent-mem']).toBeDefined();
-      expect(config.mcpServers['agent-mem'].command).toBe('node');
-      expect(config.mcpServers['agent-mem'].args).toEqual([mcpServerPath]);
+      expect(config.mcpServers['memindex']).toBeDefined();
+      expect(config.mcpServers['memindex'].command).toBe('node');
+      expect(config.mcpServers['memindex'].args).toEqual([mcpServerPath]);
     });
 
-    it('preserves existing MCP servers when adding agent-mem', () => {
+    it('preserves existing MCP servers when adding memindex', () => {
       mkdirSync(join(tempDir, '.cursor'), { recursive: true });
       const existingConfig = {
         mcpServers: {
@@ -68,10 +68,10 @@ describe('Cursor MCP Configuration', () => {
 
       expect(config.mcpServers['other-server']).toBeDefined();
       expect(config.mcpServers['other-server'].command).toBe('python');
-      expect(config.mcpServers['agent-mem']).toBeDefined();
+      expect(config.mcpServers['memindex']).toBeDefined();
     });
 
-    it('updates existing agent-mem server path', () => {
+    it('updates existing memindex server path', () => {
       configureCursorMcp(mcpJsonPath, '/old/path.cjs');
 
       const newPath = '/new/path.cjs';
@@ -79,7 +79,7 @@ describe('Cursor MCP Configuration', () => {
 
       const config: CursorMcpConfig = JSON.parse(readFileSync(mcpJsonPath, 'utf-8'));
 
-      expect(config.mcpServers['agent-mem'].args).toEqual([newPath]);
+      expect(config.mcpServers['memindex'].args).toEqual([newPath]);
     });
 
     it('recovers from corrupt mcp.json', () => {
@@ -89,7 +89,7 @@ describe('Cursor MCP Configuration', () => {
       configureCursorMcp(mcpJsonPath, mcpServerPath);
 
       const config: CursorMcpConfig = JSON.parse(readFileSync(mcpJsonPath, 'utf-8'));
-      expect(config.mcpServers['agent-mem']).toBeDefined();
+      expect(config.mcpServers['memindex']).toBeDefined();
     });
 
     it('handles mcp.json with missing mcpServers key', () => {
@@ -99,7 +99,7 @@ describe('Cursor MCP Configuration', () => {
       configureCursorMcp(mcpJsonPath, mcpServerPath);
 
       const config: CursorMcpConfig = JSON.parse(readFileSync(mcpJsonPath, 'utf-8'));
-      expect(config.mcpServers['agent-mem']).toBeDefined();
+      expect(config.mcpServers['memindex']).toBeDefined();
     });
   });
 
@@ -149,7 +149,7 @@ describe('Cursor MCP Configuration', () => {
       configureCursorMcp(mcpJsonPath, pathWithSpaces);
 
       const config: CursorMcpConfig = JSON.parse(readFileSync(mcpJsonPath, 'utf-8'));
-      expect(config.mcpServers['agent-mem'].args).toEqual([pathWithSpaces]);
+      expect(config.mcpServers['memindex'].args).toEqual([pathWithSpaces]);
     });
 
     it('handles Windows-style path', () => {
@@ -157,7 +157,7 @@ describe('Cursor MCP Configuration', () => {
       configureCursorMcp(mcpJsonPath, windowsPath);
 
       const config: CursorMcpConfig = JSON.parse(readFileSync(mcpJsonPath, 'utf-8'));
-      expect(config.mcpServers['agent-mem'].args).toEqual([windowsPath]);
+      expect(config.mcpServers['memindex'].args).toEqual([windowsPath]);
     });
 
     it('handles path with special characters', () => {
@@ -165,10 +165,10 @@ describe('Cursor MCP Configuration', () => {
       configureCursorMcp(mcpJsonPath, specialPath);
 
       const config: CursorMcpConfig = JSON.parse(readFileSync(mcpJsonPath, 'utf-8'));
-      expect(config.mcpServers['agent-mem'].args).toEqual([specialPath]);
+      expect(config.mcpServers['memindex'].args).toEqual([specialPath]);
 
       const reread: CursorMcpConfig = JSON.parse(readFileSync(mcpJsonPath, 'utf-8'));
-      expect(reread.mcpServers['agent-mem'].args![0]).toBe(specialPath);
+      expect(reread.mcpServers['memindex'].args![0]).toBe(specialPath);
     });
   });
 });

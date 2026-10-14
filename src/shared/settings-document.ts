@@ -1,5 +1,6 @@
 import { existsSync, renameSync } from 'fs';
 import { readJsonFileWithBom, writeJsonFileAtomic } from './atomic-json.js';
+import { CURRENT_PREFIX, LEGACY_PREFIXES, PREVIOUS_PREFIX, isMemindexKey } from './env-compat.js';
 
 export type SettingsDocument = Record<string, unknown>;
 
@@ -21,20 +22,20 @@ const isRecord = (value: unknown): value is SettingsDocument =>
 const SETTINGS_FILE_MODE = 0o600;
 
 /**
- * Where agent-mem's keys live — the ONE rule every settings reader and writer
+ * Where memindex's keys live — the ONE rule every settings reader and writer
  * uses, including SettingsDefaultsManager.loadFromFile, so a write always lands
  * where the next read looks:
- *  - nested when the `env` block holds `AGENT_MEM_*` keys: a Claude-Code-style
- *    wrapped document. `AGENT_MEM_*` keys at its root are stale copies — the
+ *  - nested when the `env` block holds `MEMINDEX_*` keys: a Claude-Code-style
+ *    wrapped document. `MEMINDEX_*` keys at its root are stale copies — the
  *    old viewer wrote the root of wrapped documents, secrets as `****` masks —
  *    so they are never read, and the next write drops them;
- *  - flat otherwise: agent-mem's keys at the root, and an `env` block beside
- *    them (with no `AGENT_MEM_*` keys) is Claude Code's own.
+ *  - flat otherwise: memindex's keys at the root, and an `env` block beside
+ *    them (with no `MEMINDEX_*` keys) is Claude Code's own.
  * A wrapped document keeps its wrapper and root peers.
  */
 export function classifySettingsDocument(document: SettingsDocument): 'flat' | 'nested' {
   const env = document.env;
-  return isRecord(env) && Object.keys(env).some(key => key.startsWith('AGENT_MEM_') || key.startsWith('CLAUDE_MEM_')) ? 'nested' : 'flat';
+  return isRecord(env) && Object.keys(env).some(isMemindexKey) ? 'nested' : 'flat';
 }
 
 export function settingsTarget(document: SettingsDocument): SettingsDocument {
@@ -43,27 +44,30 @@ export function settingsTarget(document: SettingsDocument): SettingsDocument {
 
 /**
  * The document as it is written back: in a nested document, the stale root
- * `AGENT_MEM_*` copies are dropped, so a masked or blank copy can never be
+ * `MEMINDEX_*` copies are dropped, so a masked or blank copy can never be
  * read, merged, or mistaken for the real value again. A flat document is
  * returned as is.
  */
 export function withoutStaleRootCopies(document: SettingsDocument): SettingsDocument {
   if (classifySettingsDocument(document) !== 'nested') return document;
-  return Object.fromEntries(Object.entries(document).filter(([key]) => !key.startsWith('AGENT_MEM_')));
+  return Object.fromEntries(Object.entries(document).filter(([key]) => !key.startsWith(CURRENT_PREFIX) && !key.startsWith(PREVIOUS_PREFIX)));
 }
 
 /**
- * A settings file written by upstream claude-mem keeps its CLAUDE_MEM_* keys.
- * Every write moves them under their AGENT_MEM_* names (an AGENT_MEM_ key that
- * is already set wins), so a later clear or delete cannot leave the legacy copy
- * behind to be read back through the fallback.
+ * A settings file written under an older name (AGENT_MEM_* or upstream's
+ * CLAUDE_MEM_*) keeps those keys. Every write moves them under their MEMINDEX_
+ * names (a MEMINDEX_ key that is already set wins, then AGENT_MEM_), so a later
+ * clear or delete cannot leave a legacy copy behind to be read back through the
+ * fallback.
  */
 function adoptLegacyKeys(target: SettingsDocument): void {
-  for (const key of Object.keys(target)) {
-    if (!key.startsWith('CLAUDE_MEM_')) continue;
-    const current = 'AGENT_MEM_' + key.slice('CLAUDE_MEM_'.length);
-    if (target[current] === undefined) target[current] = target[key];
-    delete target[key];
+  for (const prefix of LEGACY_PREFIXES) {
+    for (const key of Object.keys(target)) {
+      if (!key.startsWith(prefix)) continue;
+      const current = CURRENT_PREFIX + key.slice(prefix.length);
+      if (target[current] === undefined) target[current] = target[key];
+      delete target[key];
+    }
   }
 }
 

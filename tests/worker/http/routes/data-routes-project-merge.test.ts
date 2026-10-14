@@ -34,11 +34,11 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
-  dataDirectory = mkdtempSync(path.join(tmpdir(), 'agent-mem-merge-route-'));
-  savedDataDir = process.env.AGENT_MEM_DATA_DIR;
-  process.env.AGENT_MEM_DATA_DIR = dataDirectory;
+  dataDirectory = mkdtempSync(path.join(tmpdir(), 'memindex-merge-route-'));
+  savedDataDir = process.env.MEMINDEX_DATA_DIR;
+  process.env.MEMINDEX_DATA_DIR = dataDirectory;
 
-  const store = new SessionStore(path.join(dataDirectory, 'agent-mem.db'));
+  const store = new SessionStore(path.join(dataDirectory, 'memindex.db'));
   const sessionDbId = store.createSDKSession('content-frontend', 'frontend', 'prompt');
   store.ensureMemorySessionIdRegistered(sessionDbId, 'memory-frontend');
   observationId = store.importObservation({
@@ -86,8 +86,8 @@ afterEach(async () => {
     server.close(err => (err ? reject(err) : resolve()));
     server = undefined;
   });
-  if (savedDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
-  else process.env.AGENT_MEM_DATA_DIR = savedDataDir;
+  if (savedDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+  else process.env.MEMINDEX_DATA_DIR = savedDataDir;
   rmSync(dataDirectory, { recursive: true, force: true });
 });
 
@@ -100,7 +100,7 @@ function postMerge(body: Record<string, unknown>, headers: Record<string, string
 }
 
 function mergedInto(): string | null {
-  const store = new SessionStore(path.join(dataDirectory, 'agent-mem.db'));
+  const store = new SessionStore(path.join(dataDirectory, 'memindex.db'));
   const row = store.db.prepare('SELECT merged_into_project FROM observations WHERE id = ?').get(observationId) as { merged_into_project: string | null };
   store.close();
   return row.merged_into_project;

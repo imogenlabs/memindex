@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'bun:test';
 import { isToolSkipped } from '../../src/shared/is-tool-skipped.js';
 
-describe('isToolSkipped (AGENT_MEM_SKIP_TOOLS)', () => {
+describe('isToolSkipped (MEMINDEX_SKIP_TOOLS)', () => {
   it('matches trimmed entries case-insensitively', () => {
     expect(isToolSkipped('Read', ' read ,TodoWrite')).toBe(true);
     expect(isToolSkipped('todowrite', 'Read, TodoWrite')).toBe(true);

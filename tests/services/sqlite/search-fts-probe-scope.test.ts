@@ -8,7 +8,7 @@ import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
 for (const keepProbeConnectionOpen of [false, true]) {
   describe(keepProbeConnectionOpen ? 'concurrent FTS capability probe' : 'persisted interrupted FTS capability probe', () => {
     it('keeps valid full-text search available on a second connection', () => {
-      const directory = mkdtempSync(join(tmpdir(), 'agent-mem-fts-probe-'));
+      const directory = mkdtempSync(join(tmpdir(), 'memindex-fts-probe-'));
       const path = join(directory, 'memory.db');
       let producer: SessionStore | undefined;
       let consumer: SessionStore | undefined;

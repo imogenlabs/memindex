@@ -55,7 +55,7 @@ export type FieldCompressor = (
 /**
  * Default deadline for one compression pass before the observer gives up on it
  * and falls back to truncation. Overridable per call via
- * AGENT_MEM_FIELD_OPTIMIZE_TIMEOUT_MS — the providers pass
+ * MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS — the providers pass
  * resolveFieldOptimizeTimeoutMs (the function, not its result) so the settings
  * file is read only on the rare oversized branch, not every turn. This constant
  * stays the fallback so the module has no settings dependency of its own and

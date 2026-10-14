@@ -39,10 +39,10 @@ beforeEach(() => {
   sdkQuery.mockClear();
   settings = {
     ...SettingsDefaultsManager.getAllDefaults(),
-    AGENT_MEM_MODEL: '$TIER:fast',
-    AGENT_MEM_TIER_FAST_MODEL: 'configured-default-model',
-    AGENT_MEM_TIER_ROUTING_ENABLED: 'true',
-    AGENT_MEM_TIER_SUMMARY_MODEL: 'configured-summary-model',
+    MEMINDEX_MODEL: '$TIER:fast',
+    MEMINDEX_TIER_FAST_MODEL: 'configured-default-model',
+    MEMINDEX_TIER_ROUTING_ENABLED: 'true',
+    MEMINDEX_TIER_SUMMARY_MODEL: 'configured-summary-model',
   };
   spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => settings);
 });
@@ -75,7 +75,7 @@ describe('Telegram wrap-up provider reuse', () => {
   });
 
   it.each([true, false])('uses existing Claude summary settings for replay with tier routing %s', async enabled => {
-    settings.AGENT_MEM_TIER_ROUTING_ENABLED = String(enabled);
+    settings.MEMINDEX_TIER_ROUTING_ENABLED = String(enabled);
     const provider = new ClaudeProvider({} as never, {} as never);
     await provider.formatTelegramWrapup(input);
     expect(sdkQuery).toHaveBeenCalledWith(expect.objectContaining({
@@ -115,7 +115,7 @@ describe('Telegram wrap-up provider reuse', () => {
     });
 
     it(`${Provider.name} respects disabled summary routing and the active model`, async () => {
-      settings.AGENT_MEM_TIER_ROUTING_ENABLED = 'false';
+      settings.MEMINDEX_TIER_ROUTING_ENABLED = 'false';
       const provider = new Provider({} as never, {} as never);
       const config = { apiKey: 'mock-key', model: 'default-model' };
       spyOn(provider as any, 'getConfig').mockReturnValue(config);

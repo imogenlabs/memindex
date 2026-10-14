@@ -1,6 +1,6 @@
 - insert:
-    - id: agent-mem
-      name: '@agent-mem/dsh'
+    - id: memindex
+      name: '@memindex/dsh'
       config:
         injectContext: true
         ingest: false

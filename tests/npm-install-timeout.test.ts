@@ -9,7 +9,7 @@ it.skipIf(process.platform === 'win32')('terminates a timed-out installer that i
   const root = mkdtempSync(join(tmpdir(), 'cmem-npm-timeout-'));
   const pidFile = join(root, 'child.pid');
   const oldPath = process.env.PATH;
-  const oldTimeout = process.env.AGENT_MEM_INSTALL_TIMEOUT_MS;
+  const oldTimeout = process.env.MEMINDEX_INSTALL_TIMEOUT_MS;
   let settled = false;
   const cleanup = () => {
     if (settled) return;
@@ -24,7 +24,7 @@ it.skipIf(process.platform === 'win32')('terminates a timed-out installer that i
   try {
     writeFileSync(join(root, 'npm'), `#!${process.execPath}\nconst fs=require('fs'); process.on('SIGTERM',()=>{}); fs.writeFileSync(${JSON.stringify(pidFile)},String(process.pid)); setInterval(()=>{},100);\n`, { mode: 0o755 });
     process.env.PATH = root + ':' + oldPath;
-    process.env.AGENT_MEM_INSTALL_TIMEOUT_MS = '1000';
+    process.env.MEMINDEX_INSTALL_TIMEOUT_MS = '1000';
     const start = performance.now();
     const result = await runNpmStrict(root, ['fixture']);
     settled = true;
@@ -35,7 +35,7 @@ it.skipIf(process.platform === 'win32')('terminates a timed-out installer that i
   } finally {
     clearTimeout(watchdog); cleanup();
     if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
-    if (oldTimeout === undefined) delete process.env.AGENT_MEM_INSTALL_TIMEOUT_MS; else process.env.AGENT_MEM_INSTALL_TIMEOUT_MS = oldTimeout;
+    if (oldTimeout === undefined) delete process.env.MEMINDEX_INSTALL_TIMEOUT_MS; else process.env.MEMINDEX_INSTALL_TIMEOUT_MS = oldTimeout;
     rmSync(root, { recursive: true, force: true });
   }
 }, 7000);
@@ -44,7 +44,7 @@ it.skipIf(process.platform === 'win32')('reports a timeout even if the child han
   const root = mkdtempSync(join(tmpdir(), 'cmem-npm-timeout-zero-'));
   const pidFile = join(root, 'child.pid');
   const oldPath = process.env.PATH;
-  const oldTimeout = process.env.AGENT_MEM_INSTALL_TIMEOUT_MS;
+  const oldTimeout = process.env.MEMINDEX_INSTALL_TIMEOUT_MS;
   let settled = false;
   const cleanup = () => {
     if (settled) return;
@@ -58,7 +58,7 @@ it.skipIf(process.platform === 'win32')('reports a timeout even if the child han
   try {
     writeFileSync(join(root, 'npm'), `#!${process.execPath}\nconst fs=require('fs'); process.on('SIGTERM',()=>process.exit(0)); fs.writeFileSync(${JSON.stringify(pidFile)},String(process.pid)); setInterval(()=>{},100);\n`, { mode: 0o755 });
     process.env.PATH = root + ':' + oldPath;
-    process.env.AGENT_MEM_INSTALL_TIMEOUT_MS = '1000';
+    process.env.MEMINDEX_INSTALL_TIMEOUT_MS = '1000';
     const result = await runNpmStrict(root, ['fixture']);
     settled = true;
     expect(Number(readFileSync(pidFile, 'utf8'))).toBeGreaterThan(0);
@@ -67,7 +67,7 @@ it.skipIf(process.platform === 'win32')('reports a timeout even if the child han
   } finally {
     clearTimeout(watchdog); cleanup();
     if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath;
-    if (oldTimeout === undefined) delete process.env.AGENT_MEM_INSTALL_TIMEOUT_MS; else process.env.AGENT_MEM_INSTALL_TIMEOUT_MS = oldTimeout;
+    if (oldTimeout === undefined) delete process.env.MEMINDEX_INSTALL_TIMEOUT_MS; else process.env.MEMINDEX_INSTALL_TIMEOUT_MS = oldTimeout;
     rmSync(root, { recursive: true, force: true });
   }
 }, 7000);

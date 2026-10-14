@@ -21,18 +21,18 @@ describe('memory PreToolUse transport and platform output', () => {
           return Response.json({status:'ok',content:[{type:'text',text:'Local notes must not supplement a server lookup.'}]});
         }});
         const settings={
-          AGENT_MEM_RUNTIME:selection==='environment'?'worker':selection==='legacy server-beta'?'server-beta':'server',
-          AGENT_MEM_WORKER_PORT:String(server.port),AGENT_MEM_WORKER_HOST:'127.0.0.1',AGENT_MEM_WORKER_AUTOSTART:'true',
-          AGENT_MEM_MEMORY_WATCH_ROOTS:JSON.stringify([{path:notes,project:'personal'}]),
+          MEMINDEX_RUNTIME:selection==='environment'?'worker':selection==='legacy server-beta'?'server-beta':'server',
+          MEMINDEX_WORKER_PORT:String(server.port),MEMINDEX_WORKER_HOST:'127.0.0.1',MEMINDEX_WORKER_AUTOSTART:'true',
+          MEMINDEX_MEMORY_WATCH_ROOTS:JSON.stringify([{path:notes,project:'personal'}]),
           // Server credentials intentionally absent: selected server mode must
           // never fall back into worker-only memory supplementation.
-          AGENT_MEM_SERVER_URL:'',AGENT_MEM_SERVER_API_KEY:'',AGENT_MEM_SERVER_PROJECT_ID:'',
+          MEMINDEX_SERVER_URL:'',MEMINDEX_SERVER_API_KEY:'',MEMINDEX_SERVER_PROJECT_ID:'',
         };
         writeFileSync(path.join(data,'settings.json'),JSON.stringify(selection==='nested settings'?{env:settings}:settings));
         const env:Record<string,string>={};
-        for(const [key,value] of Object.entries(process.env)) if(value!==undefined&&!key.startsWith('AGENT_MEM_')) env[key]=value;
-        env.AGENT_MEM_DATA_DIR=data;env.CLAUDE_CONFIG_DIR=path.join(root,'claude');env.DO_NOT_TRACK='1';
-        if(selection==='environment') env.AGENT_MEM_RUNTIME=' SERVER ';
+        for(const [key,value] of Object.entries(process.env)) if(value!==undefined&&!key.startsWith('MEMINDEX_')) env[key]=value;
+        env.MEMINDEX_DATA_DIR=data;env.CLAUDE_CONFIG_DIR=path.join(root,'claude');env.DO_NOT_TRACK='1';
+        if(selection==='environment') env.MEMINDEX_RUNTIME=' SERVER ';
         for(const [index,input] of [
           {tool_name:'memory_search',tool_input:{query:'previous timeout preference'}},
           {tool_name:'Bash',tool_input:{command:`rg timeout '${notes.replace(/\\/g,'/')}'`}},
@@ -73,10 +73,10 @@ describe('memory PreToolUse transport and platform output', () => {
         }
         return Response.json({status:'ok'});
       }});
-      writeFileSync(path.join(data,'settings.json'),JSON.stringify({AGENT_MEM_WORKER_PORT:String(server.port),AGENT_MEM_WORKER_HOST:'127.0.0.1',AGENT_MEM_WORKER_AUTOSTART:'false',AGENT_MEM_MEMORY_WATCH_ROOTS:JSON.stringify([{path:notes,project:'personal'}])}));
+      writeFileSync(path.join(data,'settings.json'),JSON.stringify({MEMINDEX_WORKER_PORT:String(server.port),MEMINDEX_WORKER_HOST:'127.0.0.1',MEMINDEX_WORKER_AUTOSTART:'false',MEMINDEX_MEMORY_WATCH_ROOTS:JSON.stringify([{path:notes,project:'personal'}])}));
       const env:Record<string,string>={};
-      for(const [key,value] of Object.entries(process.env)) if(value!==undefined&&!key.startsWith('AGENT_MEM_')) env[key]=value;
-      env.AGENT_MEM_DATA_DIR=data; env.CLAUDE_CONFIG_DIR=path.join(root,'claude'); env.CLAUDE_PLUGIN_ROOT=plugin; env.DO_NOT_TRACK='1';
+      for(const [key,value] of Object.entries(process.env)) if(value!==undefined&&!key.startsWith('MEMINDEX_')) env[key]=value;
+      env.MEMINDEX_DATA_DIR=data; env.CLAUDE_CONFIG_DIR=path.join(root,'claude'); env.CLAUDE_PLUGIN_ROOT=plugin; env.DO_NOT_TRACK='1';
       const invoke=async (command:string) => {
         const launch=process.platform==='win32'&&registered.commandWindows?['cmd.exe','/c',registered.commandWindows]:['bash','-c',registered.command];
         const child=Bun.spawn(launch,{cwd:project,env,stdin:'pipe',stdout:'pipe',stderr:'pipe'});
@@ -106,10 +106,10 @@ describe('memory PreToolUse transport and platform output', () => {
         }
         return Response.json({status:'ok'});
       }});
-      writeFileSync(path.join(data,'settings.json'),JSON.stringify({AGENT_MEM_WORKER_PORT:String(server.port),AGENT_MEM_WORKER_HOST:'127.0.0.1',AGENT_MEM_WORKER_AUTOSTART:'false'}));
+      writeFileSync(path.join(data,'settings.json'),JSON.stringify({MEMINDEX_WORKER_PORT:String(server.port),MEMINDEX_WORKER_HOST:'127.0.0.1',MEMINDEX_WORKER_AUTOSTART:'false'}));
       const env: Record<string,string>={};
-      for(const [key,value] of Object.entries(process.env)) if(value!==undefined && !key.startsWith('AGENT_MEM_')) env[key]=value;
-      env.AGENT_MEM_DATA_DIR=data;env.DO_NOT_TRACK='1';
+      for(const [key,value] of Object.entries(process.env)) if(value!==undefined && !key.startsWith('MEMINDEX_')) env[key]=value;
+      env.MEMINDEX_DATA_DIR=data;env.DO_NOT_TRACK='1';
       const child=Bun.spawn([process.execPath,entry,'hook',platform,'file-context'],{cwd:project,env,stdin:'pipe',stdout:'pipe',stderr:'pipe'});
       child.stdin.write(JSON.stringify({session_id:'memory-hook-test',cwd:project,hook_event_name:'PreToolUse',tool_name:'memory_search',tool_input:{query:'cost from previous session'}}));child.stdin.end();
       const [stdout,stderr,status]=await Promise.all([new Response(child.stdout).text(),new Response(child.stderr).text(),child.exited]);
@@ -145,12 +145,12 @@ describe('memory PreToolUse transport and platform output', () => {
         return Response.json({status:'ok'});
       }});
       writeFileSync(path.join(data,'settings.json'),JSON.stringify({
-        AGENT_MEM_WORKER_PORT:String(server.port),AGENT_MEM_WORKER_HOST:'127.0.0.1',AGENT_MEM_WORKER_AUTOSTART:'false',
-        AGENT_MEM_MEMORY_WATCH_ROOTS:JSON.stringify([{path:notes,project:'personal'}]),
+        MEMINDEX_WORKER_PORT:String(server.port),MEMINDEX_WORKER_HOST:'127.0.0.1',MEMINDEX_WORKER_AUTOSTART:'false',
+        MEMINDEX_MEMORY_WATCH_ROOTS:JSON.stringify([{path:notes,project:'personal'}]),
       }));
       const env: Record<string,string>={};
-      for(const [key,value] of Object.entries(process.env)) if(value!==undefined&&!key.startsWith('AGENT_MEM_')) env[key]=value;
-      env.AGENT_MEM_DATA_DIR=data; env.DO_NOT_TRACK='1';
+      for(const [key,value] of Object.entries(process.env)) if(value!==undefined&&!key.startsWith('MEMINDEX_')) env[key]=value;
+      env.MEMINDEX_DATA_DIR=data; env.DO_NOT_TRACK='1';
       const invoke=async (folder:string) => {
         const child=Bun.spawn([process.execPath,entry,'hook',platform,'file-context'],{cwd:project,env,stdin:'pipe',stdout:'pipe',stderr:'pipe'});
         child.stdin.write(JSON.stringify({session_id:'memory-scope-test',cwd:project,hook_event_name:'PreToolUse',tool_name:'Grep',tool_input:{path:folder,pattern:'timeout'}})); child.stdin.end();
@@ -160,7 +160,7 @@ describe('memory PreToolUse transport and platform output', () => {
       };
       const output=await invoke(notes);
       expect(requests).toEqual([{query:'timeout',mode:'auto',project:'personal',projects:'personal',searchScope:'personal',limit:8}]);
-      expect(output.hookSpecificOutput.additionalContext).toContain('agent-mem-retrieved-data');
+      expect(output.hookSpecificOutput.additionalContext).toContain('memindex-retrieved-data');
       const sibling=await invoke(`${notes}-other`);
       expect(requests).toHaveLength(1);
       expect(sibling.hookSpecificOutput?.additionalContext).toBeUndefined();
@@ -174,10 +174,10 @@ describe('memory PreToolUse transport and platform output', () => {
         if(new URL(request.url).pathname==='/api/mem-search') return Response.json(payload);
         return Response.json({status:'ok'});
       }});
-      writeFileSync(path.join(data,'settings.json'),JSON.stringify({AGENT_MEM_WORKER_PORT:String(server.port),AGENT_MEM_WORKER_HOST:'127.0.0.1',AGENT_MEM_WORKER_AUTOSTART:'false'}));
+      writeFileSync(path.join(data,'settings.json'),JSON.stringify({MEMINDEX_WORKER_PORT:String(server.port),MEMINDEX_WORKER_HOST:'127.0.0.1',MEMINDEX_WORKER_AUTOSTART:'false'}));
       const env:Record<string,string>={};
-      for(const [key,value] of Object.entries(process.env)) if(value!==undefined&&!key.startsWith('AGENT_MEM_')) env[key]=value;
-      env.AGENT_MEM_DATA_DIR=data; env.DO_NOT_TRACK='1';
+      for(const [key,value] of Object.entries(process.env)) if(value!==undefined&&!key.startsWith('MEMINDEX_')) env[key]=value;
+      env.MEMINDEX_DATA_DIR=data; env.DO_NOT_TRACK='1';
       for(const response of [
         {version:1,details:[{internalMetadata:'raw canonical payload'}]},
         {content:[{type:'text',text:JSON.stringify({details:[{text:'stale raw JSON'}]})}]},

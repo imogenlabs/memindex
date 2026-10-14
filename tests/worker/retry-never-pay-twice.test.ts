@@ -197,7 +197,7 @@ describe('client attempt id', () => {
     const fetch = scriptFetch([() => new Response('upstream hiccup', { status: 503 })]);
     const error = await provider().runQuery(budget).catch((caught: unknown) => caught);
     expect(fetch.sentHeaders[0]['x-client-request-id']).toBe(budget.clientAttemptId);
-    expect(Object.keys(fetch.sentHeaders[0])).not.toContain('x-agent-mem-prior-request-id');
+    expect(Object.keys(fetch.sentHeaders[0])).not.toContain('x-memindex-prior-request-id');
     expect(isClassified(error) && error.clientAttemptId).toBe(budget.clientAttemptId);
     expect(describeProviderError(error as ClassifiedProviderError)).toContain(`(client attempt ${budget.clientAttemptId})`);
   });
@@ -425,7 +425,7 @@ describe('an output failure consumes only its own batch; the work behind it is s
     } as never));
     spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      AGENT_MEM_TIER_ROUTING_ENABLED: 'false',
+      MEMINDEX_TIER_ROUTING_ENABLED: 'false',
     }));
   }
 
@@ -438,7 +438,7 @@ describe('an output failure consumes only its own batch; the work behind it is s
       const session = observerSession();
       const { manager } = stubSessionManager([observation('FailedBatchTool'), observation('NextBatchTool')]);
       // No separate init reply: by default the user prompt rides on the first
-      // batch's request (AGENT_MEM_OBSERVE_BARE_PROMPTS).
+      // batch's request (MEMINDEX_OBSERVE_BARE_PROMPTS).
       const observer = new ScriptedObserverProvider(
         [outputFailure, 'NEXT_BATCH_REPLY'],
         manager,

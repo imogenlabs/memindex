@@ -9,7 +9,7 @@ for (const kind of ['capture-relative', 'capture-absolute', 'context-relative', 
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       child = Bun.spawn([process.execPath, 'tests/fixtures/kimi/read-file-path.ts', kind], {
-        cwd: process.cwd(), env: { ...process.env, AGENT_MEM_DATA_DIR: dataDir, KIMI_CODE_HOME: join(dataDir, 'kimi') },
+        cwd: process.cwd(), env: { ...process.env, MEMINDEX_DATA_DIR: dataDir, KIMI_CODE_HOME: join(dataDir, 'kimi') },
         stdout: 'pipe', stderr: 'pipe',
       });
       const exit = await Promise.race([child.exited, new Promise<never>((_, reject) => {

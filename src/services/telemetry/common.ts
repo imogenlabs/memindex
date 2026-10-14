@@ -14,16 +14,16 @@ const packageVersion =
 export const DEFAULT_TELEMETRY_HOST = 'https://us.i.posthog.com';
 
 /**
- * The analytics project key, from AGENT_MEM_TELEMETRY_KEY only. There is no
+ * The analytics project key, from MEMINDEX_TELEMETRY_KEY only. There is no
  * built-in key: upstream's was removed (AMEM-24). Consent is never granted
  * without a key (consent.ts), so senders only reach this with one set.
  */
 export function getTelemetryApiKey(): string {
-  return process.env.AGENT_MEM_TELEMETRY_KEY ?? '';
+  return process.env.MEMINDEX_TELEMETRY_KEY ?? '';
 }
 
 export function getTelemetryHost(): string {
-  return process.env.AGENT_MEM_TELEMETRY_HOST || DEFAULT_TELEMETRY_HOST;
+  return process.env.MEMINDEX_TELEMETRY_HOST || DEFAULT_TELEMETRY_HOST;
 }
 
 /**

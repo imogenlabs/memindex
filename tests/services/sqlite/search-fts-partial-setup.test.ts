@@ -84,7 +84,7 @@ describe('FTS initialization failure recovery', () => {
 
 describe('concurrent missing-index discovery', () => {
   it('rechecks index ownership before backfill when another connection finishes first', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'agent-mem-fts-race-'));
+    const directory = mkdtempSync(join(tmpdir(), 'memindex-fts-race-'));
     directories.push(directory);
     const path = join(directory, 'sessions.db');
     const first = seedDatabase(path);

@@ -85,7 +85,7 @@ export interface StreamLiveness {
 /**
  * Liveness for one streamed request. A caller racing its own deadline (the
  * field pass) passes it as the absolute cap; otherwise the cap is the largest
- * value AGENT_MEM_LLM_TIMEOUT_MS may take — a ceiling, not a guess.
+ * value MEMINDEX_LLM_TIMEOUT_MS may take — a ceiling, not a guess.
  */
 export function resolveStreamLiveness(
   callerDeadlineMs: number | undefined,

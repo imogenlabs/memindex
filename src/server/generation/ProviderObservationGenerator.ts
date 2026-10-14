@@ -108,7 +108,7 @@ export const DEFAULT_PROVIDER_GENERATE_TIMEOUT_MS = 600_000;
 // budget small enough to be unusable anyway (~1 KB buys one truncated tool call)
 // would be decided by it.
 const SUMMARY_INPUT_BUDGET_BYTES = Number.parseInt(
-  process.env.AGENT_MEM_SUMMARY_INPUT_BUDGET_BYTES ?? '',
+  process.env.MEMINDEX_SUMMARY_INPUT_BUDGET_BYTES ?? '',
   10,
 ) || 600_000;
 

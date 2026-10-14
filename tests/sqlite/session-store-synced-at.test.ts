@@ -213,10 +213,10 @@ describe('SessionStore SyncHub launch baseline', () => {
       }
 
       sync = new CloudSync(db, {
-        AGENT_MEM_CLOUD_SYNC_TOKEN: 'test-token',
-        AGENT_MEM_CLOUD_SYNC_USER_ID: 'test-user',
-        AGENT_MEM_CLOUD_SYNC_HUB_URL: 'https://hub.test',
-        AGENT_MEM_CLOUD_SYNC_DEVICE_ID: 'epoch-boundary-device',
+        MEMINDEX_CLOUD_SYNC_TOKEN: 'test-token',
+        MEMINDEX_CLOUD_SYNC_USER_ID: 'test-user',
+        MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://hub.test',
+        MEMINDEX_CLOUD_SYNC_DEVICE_ID: 'epoch-boundary-device',
       });
       expect(sync.status().pending).toEqual({
         observations: 1,
@@ -365,11 +365,11 @@ describe('SessionStore SyncHub launch baseline', () => {
         return Response.json({ acked, head_seq: String(seq), projected_seq: String(seq) });
       }) as typeof fetch;
       sync = new CloudSync(db, {
-        AGENT_MEM_CLOUD_SYNC_TOKEN: 'token',
-        AGENT_MEM_CLOUD_SYNC_USER_ID: 'user',
-        AGENT_MEM_CLOUD_SYNC_HUB_URL: 'https://hub.test',
-        AGENT_MEM_CLOUD_SYNC_DEVICE_ID: 'device-launch-boundary',
-        AGENT_MEM_CLOUD_SYNC_DEVICE_NAME: 'launch-boundary-test',
+        MEMINDEX_CLOUD_SYNC_TOKEN: 'token',
+        MEMINDEX_CLOUD_SYNC_USER_ID: 'user',
+        MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://hub.test',
+        MEMINDEX_CLOUD_SYNC_DEVICE_ID: 'device-launch-boundary',
+        MEMINDEX_CLOUD_SYNC_DEVICE_NAME: 'launch-boundary-test',
       }, {
         fetchImpl,
       });

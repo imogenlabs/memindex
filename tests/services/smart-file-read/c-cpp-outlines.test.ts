@@ -26,7 +26,7 @@ describe('built-in C and C++ native outlines', () => {
   }, 120000);
 
   test('native batched search discovers functions in each built-in language', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'agent-mem-c-cpp-search-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-c-cpp-search-'));
     try {
       writeFileSync(join(dir, 'owned.c'), C);
       writeFileSync(join(dir, 'owned.cpp'), CPP);
@@ -52,7 +52,7 @@ test('native C++ outlines, unfold and batch search retain reference returns and 
   expect(unfoldSymbol(source, 'owned.cpp', 'getWidget')).toContain('return result');
   expect(unfoldSymbol(source, 'owned.cpp', '~Counter')).toContain('cleanup()');
   expect(unfoldSymbol(source, 'owned.cpp', 'operator==')).toContain('return true');
-  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-cpp-declarators-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memindex-cpp-declarators-'));
   try {
     writeFileSync(join(dir, 'owned.cpp'), source);
     expect((await searchCodebase(dir, 'getWidget')).matchingSymbols.map(symbol => symbol.symbolName)).toContain('getWidget');
@@ -76,7 +76,7 @@ test('named typedef tags share one symbol while distinct aliases remain visible'
   expect(parsed.symbols.filter(symbol => symbol.name === 'Point')).toHaveLength(1);
   expect(parsed.symbols.map(symbol => symbol.name)).toContain('Tag');
   expect(parsed.symbols.map(symbol => symbol.name)).toContain('Alias');
-  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-typedef-unique-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memindex-typedef-unique-'));
   try {
     writeFileSync(join(dir, 'owned.c'), source);
     expect((await searchCodebase(dir, 'Point')).matchingSymbols).toHaveLength(1);
@@ -97,7 +97,7 @@ test('typedef deduplication retains a distinct nested same-named struct', async 
   expect(outer.children?.map(symbol => symbol.name)).toEqual(['Alias']);
   expect(outer.children?.[0].lineStart).toBe(1);
   expect(parsed.symbols.find(symbol => symbol.name === 'Alias')?.kind).toBe('type');
-  const dir = mkdtempSync(join(tmpdir(), 'agent-mem-typedef-direct-type-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memindex-typedef-direct-type-'));
   try {
     writeFileSync(join(dir, 'owned.c'), source);
     const result = await searchCodebase(dir, 'Alias');

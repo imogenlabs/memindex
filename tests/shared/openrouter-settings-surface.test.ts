@@ -2,14 +2,14 @@
 
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'fs';
-import { isAgentMemObserverBaseUrl } from '../../src/ui/viewer/utils/observer-endpoint.js';
+import { isMemIndexObserverBaseUrl } from '../../src/ui/viewer/utils/observer-endpoint.js';
 import {
   OPENAI_COMPAT_PRESET_OPTIONS,
   openAICompatPresetOption,
 } from '../../src/ui/viewer/constants/openai-compat-presets.js';
 import { OPENAI_COMPAT_PRESETS } from '../../src/shared/openai-compat-presets.js';
 
-const OPENROUTER_BASE_URL_KEY = 'AGENT_MEM_OPENROUTER_BASE_URL';
+const OPENROUTER_BASE_URL_KEY = 'MEMINDEX_OPENROUTER_BASE_URL';
 
 describe('OpenRouter custom endpoint settings surface (#3188)', () => {
   it('exposes the base URL in viewer defaults and types', () => {
@@ -31,13 +31,13 @@ describe('OpenRouter custom endpoint settings surface (#3188)', () => {
 
   it('keeps the observer in the provider label', () => {
     const modalSource = readFileSync('src/ui/viewer/components/ContextSettingsModal.tsx', 'utf-8');
-    expect(modalSource).toContain('OpenRouter / agent-mem observer');
+    expect(modalSource).toContain('OpenRouter / memindex observer');
   });
 
   it('shows the observer\'s own base URL read-only', () => {
     const modalSource = readFileSync('src/ui/viewer/components/ContextSettingsModal.tsx', 'utf-8');
     expect(modalSource).toContain('readOnly={observerManagesBaseUrl}');
-    expect(modalSource).toContain('isAgentMemObserverBaseUrl(settings.AGENT_MEM_OPENROUTER_BASE_URL)');
+    expect(modalSource).toContain('isMemIndexObserverBaseUrl(settings.MEMINDEX_OPENROUTER_BASE_URL)');
   });
 
   it('allows the worker settings API to persist the base URL', () => {
@@ -51,9 +51,9 @@ describe('OpenRouter custom endpoint settings surface (#3188)', () => {
 describe('openai-compatible settings surface', () => {
   const modalSource = () => readFileSync('src/ui/viewer/components/ContextSettingsModal.tsx', 'utf-8');
 
-  it('lists the provider after the agent-mem observer, never ahead of it', () => {
+  it('lists the provider after the memindex observer, never ahead of it', () => {
     const source = modalSource();
-    const observer = source.indexOf('<option value="openrouter">OpenRouter / agent-mem observer</option>');
+    const observer = source.indexOf('<option value="openrouter">OpenRouter / memindex observer</option>');
     const compat = source.indexOf('<option value="openai-compatible">');
     expect(observer).toBeGreaterThan(-1);
     expect(compat).toBeGreaterThan(observer);
@@ -62,7 +62,7 @@ describe('openai-compatible settings surface', () => {
   // Wave 3 gate R4-4: #4216 listed Codex second, above the observer. Before the
   // sweep the select was Claude, Gemini, then the observer; the bring-your-own
   // options added since come after it.
-  it('lists Codex after the agent-mem observer too, keeping the pre-sweep order ahead of it', () => {
+  it('lists Codex after the memindex observer too, keeping the pre-sweep order ahead of it', () => {
     const source = modalSource();
     const position = (value: string) => source.indexOf(`<option value="${value}">`);
     expect(position('claude')).toBeGreaterThan(-1);
@@ -73,18 +73,18 @@ describe('openai-compatible settings surface', () => {
 
   it('edits the preset, base URL and model, and never the key', () => {
     const source = modalSource();
-    for (const key of ['AGENT_MEM_OPENAI_COMPAT_PRESET', 'AGENT_MEM_OPENAI_COMPAT_BASE_URL', 'AGENT_MEM_OPENAI_COMPAT_MODEL']) {
+    for (const key of ['MEMINDEX_OPENAI_COMPAT_PRESET', 'MEMINDEX_OPENAI_COMPAT_BASE_URL', 'MEMINDEX_OPENAI_COMPAT_MODEL']) {
       expect(source).toContain(`updateSetting('${key}'`);
     }
-    expect(source).not.toContain("updateSetting('AGENT_MEM_OPENAI_COMPAT_API_KEY'");
+    expect(source).not.toContain("updateSetting('MEMINDEX_OPENAI_COMPAT_API_KEY'");
 
     const routeSource = readFileSync('src/services/worker/http/routes/SettingsRoutes.ts', 'utf-8');
     const writeList = routeSource.slice(routeSource.indexOf('const settingKeys = ['), routeSource.indexOf('];', routeSource.indexOf('const settingKeys = [')));
-    for (const key of ['AGENT_MEM_OPENAI_COMPAT_PRESET', 'AGENT_MEM_OPENAI_COMPAT_BASE_URL', 'AGENT_MEM_OPENAI_COMPAT_MODEL']) {
+    for (const key of ['MEMINDEX_OPENAI_COMPAT_PRESET', 'MEMINDEX_OPENAI_COMPAT_BASE_URL', 'MEMINDEX_OPENAI_COMPAT_MODEL']) {
       expect(writeList).toContain(`'${key}'`);
     }
-    expect(writeList).not.toContain("'AGENT_MEM_OPENAI_COMPAT_API_KEY'");
-    expect(writeList).not.toContain("'AGENT_MEM_OPENAI_COMPAT_API_KEYS'");
+    expect(writeList).not.toContain("'MEMINDEX_OPENAI_COMPAT_API_KEY'");
+    expect(writeList).not.toContain("'MEMINDEX_OPENAI_COMPAT_API_KEYS'");
   });
 
   it('offers exactly the worker\'s presets, in the same order', () => {
@@ -99,10 +99,10 @@ describe('openai-compatible settings surface', () => {
   });
 });
 
-describe('isAgentMemObserverBaseUrl', () => {
+describe('isMemIndexObserverBaseUrl', () => {
   it('recognizes the observer gateway', () => {
-    expect(isAgentMemObserverBaseUrl('https://cmem.ai/api/inference/v1')).toBe(true);
-    expect(isAgentMemObserverBaseUrl(' https://CMEM.ai/api/inference/v1 ')).toBe(true);
+    expect(isMemIndexObserverBaseUrl('https://cmem.ai/api/inference/v1')).toBe(true);
+    expect(isMemIndexObserverBaseUrl(' https://CMEM.ai/api/inference/v1 ')).toBe(true);
   });
 
   it('leaves every other endpoint editable', () => {
@@ -110,7 +110,7 @@ describe('isAgentMemObserverBaseUrl', () => {
       undefined, '', 'https://openrouter.ai/api/v1', 'https://api.deepseek.com',
       'http://localhost:1234/v1', 'https://cmem.ai.evil.example/v1', 'not a url',
     ]) {
-      expect(isAgentMemObserverBaseUrl(value)).toBe(false);
+      expect(isMemIndexObserverBaseUrl(value)).toBe(false);
     }
   });
 });

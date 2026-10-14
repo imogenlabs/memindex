@@ -26,22 +26,22 @@ section() {
 section "Phase 1: Plugin Discovery"
 
 PLUGIN_LIST=$(node /app/openclaw.mjs plugins list 2>&1)
-if echo "$PLUGIN_LIST" | grep -q "agent-mem"; then
+if echo "$PLUGIN_LIST" | grep -q "memindex"; then
   pass "Plugin appears in 'plugins list'"
 else
   fail "Plugin NOT found in 'plugins list'"
   echo "$PLUGIN_LIST"
 fi
 
-PLUGIN_INFO=$(node /app/openclaw.mjs plugins info agent-mem 2>&1 || true)
-if echo "$PLUGIN_INFO" | grep -qi "agent-mem"; then
-  pass "Plugin info shows agent-mem details"
+PLUGIN_INFO=$(node /app/openclaw.mjs plugins info memindex 2>&1 || true)
+if echo "$PLUGIN_INFO" | grep -qi "memindex"; then
+  pass "Plugin info shows memindex details"
 else
   fail "Plugin info failed"
   echo "$PLUGIN_INFO"
 fi
 
-if echo "$PLUGIN_LIST" | grep -A1 "agent-mem" | grep -qi "enabled\|loaded"; then
+if echo "$PLUGIN_LIST" | grep -A1 "memindex" | grep -qi "enabled\|loaded"; then
   pass "Plugin is enabled"
 else
   if echo "$PLUGIN_INFO" | grep -qi "enabled\|loaded"; then
@@ -64,7 +64,7 @@ section "Phase 2: Plugin Files"
 
 EXTENSIONS_DIR="/home/node/.openclaw/extensions/openclaw-plugin"
 if [ ! -d "$EXTENSIONS_DIR" ]; then
-  EXTENSIONS_DIR="/home/node/.openclaw/extensions/agent-mem"
+  EXTENSIONS_DIR="/home/node/.openclaw/extensions/memindex"
   if [ ! -d "$EXTENSIONS_DIR" ]; then
     FOUND_DIR=$(find /home/node/.openclaw/extensions/ -name "openclaw.plugin.json" -exec dirname {} \; 2>/dev/null | head -1 || true)
     if [ -n "$FOUND_DIR" ]; then
@@ -90,7 +90,7 @@ done
 
 section "Phase 3: Mock Worker + Plugin Integration"
 
-echo "  Starting mock agent-mem worker..."
+echo "  Starting mock memindex worker..."
 node /app/mock-worker.js &
 MOCK_PID=$!
 
@@ -130,10 +130,10 @@ cat > /home/node/.openclaw/openclaw.json << 'EOFCONFIG'
   },
   "plugins": {
     "slots": {
-      "memory": "agent-mem"
+      "memory": "memindex"
     },
     "entries": {
-      "agent-mem": {
+      "memindex": {
         "enabled": true,
         "config": {
           "workerPort": 38777,
@@ -166,10 +166,10 @@ else
   cat "$GATEWAY_LOG" 2>/dev/null | tail -30
 fi
 
-if grep -qi "agent-mem" "$GATEWAY_LOG" 2>/dev/null; then
-  pass "Gateway log mentions agent-mem plugin"
+if grep -qi "memindex" "$GATEWAY_LOG" 2>/dev/null; then
+  pass "Gateway log mentions memindex plugin"
 else
-  fail "Gateway log does not mention agent-mem"
+  fail "Gateway log does not mention memindex"
   echo "  Gateway log (last 20 lines):"
   tail -20 "$GATEWAY_LOG" 2>/dev/null
 fi

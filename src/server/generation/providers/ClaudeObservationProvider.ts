@@ -17,8 +17,8 @@ const ANTHROPIC_DEFAULT_BASE_URL = 'https://api.anthropic.com';
 const ANTHROPIC_VERSION = '2023-06-01';
 // #2554 — the previous default `claude-3-5-sonnet-latest` is stale and 404s on
 // the current Anthropic Messages API. Align with the repo's canonical default
-// model (AGENT_MEM_MODEL in src/ui/viewer/constants/settings.ts and the
-// installer's model list) so a server with no explicit AGENT_MEM_SERVER_MODEL
+// model (MEMINDEX_MODEL in src/ui/viewer/constants/settings.ts and the
+// installer's model list) so a server with no explicit MEMINDEX_SERVER_MODEL
 // generates against a valid model id instead of failing every job with a 404.
 export const DEFAULT_SERVER_CLAUDE_MODEL = 'claude-sonnet-5';
 const DEFAULT_MODEL = DEFAULT_SERVER_CLAUDE_MODEL;

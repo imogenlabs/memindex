@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 
 // The Stop hook records the turn's advisor calls only when
-// AGENT_MEM_CAPTURE_ADVISOR_CALLS is on, and only in worker runtime: in server
+// MEMINDEX_CAPTURE_ADVISOR_CALLS is on, and only in worker runtime: in server
 // runtime it must not reach for a local worker (plan-24 step 4).
 
 // Capture real exports before mock.module mutates the live namespace, then
@@ -26,16 +26,16 @@ let runtimeMode: 'worker' | 'server' = 'worker';
 
 mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
   SettingsDefaultsManager: {
-    get: (key: string) => (key === 'AGENT_MEM_DATA_DIR' ? join(homedir(), '.agent-mem') : ''),
+    get: (key: string) => (key === 'MEMINDEX_DATA_DIR' ? join(homedir(), '.memindex') : ''),
     getInt: () => 0,
-    loadFromFile: () => ({ AGENT_MEM_EXCLUDED_PROJECTS: '' }),
+    loadFromFile: () => ({ MEMINDEX_EXCLUDED_PROJECTS: '' }),
   },
 }));
 
 mock.module('../../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => ({
-    AGENT_MEM_EXCLUDED_PROJECTS: '',
-    AGENT_MEM_CAPTURE_ADVISOR_CALLS: captureSetting,
+    MEMINDEX_EXCLUDED_PROJECTS: '',
+    MEMINDEX_CAPTURE_ADVISOR_CALLS: captureSetting,
   }),
 }));
 

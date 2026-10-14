@@ -24,7 +24,7 @@ describe('memory ingest CLI', () => {
 
   // R5-5: the npx CLI runs this from the plugin root, so the caller's checkout
   // arrives as --cwd. A checkout with no memory dir names the dir it looked in.
-  const callerCheckout = join(tmpdir(), 'agent-mem-r55-checkout-without-memory');
+  const callerCheckout = join(tmpdir(), 'memindex-r55-checkout-without-memory');
 
   it("defaults to the memory dir of the caller's --cwd, not the process cwd (R5-5)", async () => {
     const errors = captureErrors();
@@ -45,10 +45,10 @@ describe('memory ingest CLI', () => {
   it('resolves a relative --cwd before deriving its memory dir', async () => {
     const errors = captureErrors();
 
-    expect(await runMemoryCommand('ingest', ['--dry-run', '--cwd', 'agent-mem-r55-relative-checkout'])).toBe(1);
+    expect(await runMemoryCommand('ingest', ['--dry-run', '--cwd', 'memindex-r55-relative-checkout'])).toBe(1);
 
     expect(errors).toEqual([
-      `memory ingest source not found: ${memoryDirForCwd(resolve('agent-mem-r55-relative-checkout'))}`,
+      `memory ingest source not found: ${memoryDirForCwd(resolve('memindex-r55-relative-checkout'))}`,
     ]);
   });
 
@@ -56,7 +56,7 @@ describe('memory ingest CLI', () => {
   // checkout is dry-run in a child process pointed at a scratch config dir,
   // started somewhere else: the notes can only be found through --cwd.
   it("dry-runs the notes in the caller's checkout (R5-5)", () => {
-    const configDir = mkdtempSync(join(tmpdir(), 'agent-mem-r55-config-'));
+    const configDir = mkdtempSync(join(tmpdir(), 'memindex-r55-config-'));
     try {
       const checkout = join(configDir, 'code', 'app');
       const memoryDir = join(configDir, 'projects', cwdToDashed(checkout), 'memory');
@@ -70,7 +70,7 @@ describe('memory ingest CLI', () => {
       const child = Bun.spawnSync({
         cmd: [process.execPath, '-e', script],
         cwd: configDir,
-        env: { ...process.env, CLAUDE_CONFIG_DIR: configDir, DO_NOT_TRACK: '1', AGENT_MEM_TELEMETRY: '0' },
+        env: { ...process.env, CLAUDE_CONFIG_DIR: configDir, DO_NOT_TRACK: '1', MEMINDEX_TELEMETRY: '0' },
       });
 
       expect({ exitCode: child.exitCode, stderr: child.stderr.toString() }).toMatchObject({ exitCode: 0 });

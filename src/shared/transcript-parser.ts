@@ -457,7 +457,7 @@ export function findLastMessageInJsonl(
  * reflects the most recent turn — this covers mid-session `/model` switches.
  *
  * This is the observed-session model (what the user's IDE is running), NOT the
- * observer model agent-mem uses to write observations.
+ * observer model memindex uses to write observations.
  */
 export function extractLastAssistantModel(
   transcriptPath: string,

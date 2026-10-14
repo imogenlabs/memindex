@@ -14,7 +14,7 @@ description: Automated semantic versioning and release workflow for Claude Code 
 1.  **Analyze**: Determine if the change is **PATCH** (bug fixes), **MINOR** (features), or **MAJOR** (breaking).
 2.  **Environment**: Identify repository owner/name from `git remote -v`.
 3.  **Paths — every file that carries the version string**:
-    - `package.json` — **the npm/npx-published version** (`npx agent-mem@X.Y.Z` resolves from this)
+    - `package.json` — **the npm/npx-published version** (`npx memindex@X.Y.Z` resolves from this)
     - `plugin/package.json` — bundled plugin runtime deps
     - `.claude-plugin/marketplace.json` — version inside `plugins[0].version`
     - `.claude-plugin/plugin.json` — top-level Claude-plugin manifest
@@ -25,8 +25,8 @@ description: Automated semantic versioning and release workflow for Claude Code 
     - `plugin/.qoder-plugin/plugin.json` — bundled Qoder plugin manifest
     - `openclaw/openclaw.plugin.json` — OpenClaw plugin manifest
     - `.grok-plugin/plugin.json` — Grok plugin manifest
-    - `agent-mem-cursor/.cursor-plugin/plugin.json` — Cursor plugin manifest
-    - `agent-mem-grok-bot/.cursor-plugin/plugin.json` — Grok Bot Cursor plugin manifest
+    - `memindex-cursor/.cursor-plugin/plugin.json` — Cursor plugin manifest
+    - `memindex-grok-bot/.cursor-plugin/plugin.json` — Grok Bot Cursor plugin manifest
     - `dsh/package.json` — bundled DSH plugin package
     - `README.md` — the version badge (`version-X.Y.Z-green`), not a `"version"` key
 
@@ -50,11 +50,11 @@ description: Automated semantic versioning and release workflow for Claude Code 
 10. **Pre-publish audit**: Verify the release commit, tag, GitHub release, and
     changelog are pushed; confirm the release worktree has no pending tracked
     changes; and ensure its build dependencies are present because
-    `prepublishOnly` rebuilds the package. If `npm view agent-mem@X.Y.Z version`
+    `prepublishOnly` rebuilds the package. If `npm view memindex@X.Y.Z version`
     already resolves, skip the publish and continue with post-publish checks.
 11. **Publish to npm — the agent runs it.** The old "human handoff" rule is
     obsolete: the maintainer allows agents to publish. The token is a
-    **30-day** granular npm token (read/write on `agent-mem` only, bypass 2FA)
+    **30-day** granular npm token (read/write on `memindex` only, bypass 2FA)
     in the maintainer's Mac `~/.npmrc`; he issues a new one every month. It is
     deliberately NOT in any backup (grok-bot-backups excludes secrets), so do
     not go looking for it elsewhere. Publish from a clean worktree of the tag
@@ -71,21 +71,21 @@ description: Automated semantic versioning and release workflow for Claude Code 
     `PASTE_NEW_TOKEN_HERE`, and `open -e ~/.npmrc` so he can paste the new token
     there. Never ask for the token in chat. Re-run `npm whoami`, then publish.
     Do not wait on `.github/workflows/npm-publish.yml` — its `NPM_TOKEN` secret
-    has failed every tag since v13.26.1 (`E404 ... PUT https://registry.npmjs.org/agent-mem`).
+    has failed every tag since v13.26.1 (`E404 ... PUT https://registry.npmjs.org/memindex`).
     The publish rebuild rewrites `plugin/scripts/*.cjs` with minifier-name churn
     only; discard it with the worktree (`git worktree remove --force`).
 12. **Post-publish verification and notification**: After publishing, verify
     both the exact version and the latest dist-tag:
     ```bash
-    npm view agent-mem@X.Y.Z version
-    npm view agent-mem version
+    npm view memindex@X.Y.Z version
+    npm view memindex version
     ```
     If the publish build touched tracked artifacts, run `npm run build-and-sync`,
     review the result, and commit/push any legitimate changes. Then run the
-    Discord notification from `~/Scripts/agent-mem/`, where the `.env` with
+    Discord notification from `~/Scripts/memindex/`, where the `.env` with
     webhook details lives:
     ```bash
-    cd ~/Scripts/agent-mem/ && npm run discord:notify vX.Y.Z
+    cd ~/Scripts/memindex/ && npm run discord:notify vX.Y.Z
     ```
     Do this only after npm verification, and even when the release worktree does
     not have a local `.env`.
@@ -103,5 +103,5 @@ description: Automated semantic versioning and release workflow for Claude Code 
 - [ ] Pre-publish audit passed
 - [ ] `npm whoami` succeeded and the agent ran `npm publish --access public`
 - [ ] Exact npm version and `latest` both verified after publishing
-- [ ] Discord notification run from `~/Scripts/agent-mem/` only after npm verification
+- [ ] Discord notification run from `~/Scripts/memindex/` only after npm verification
 - [ ] `git status` shows clean tree

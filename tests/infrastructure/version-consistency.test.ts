@@ -44,15 +44,15 @@ describe('Version Consistency', () => {
     expect(marketplaceJson.plugins).toBeDefined();
     expect(marketplaceJson.plugins.length).toBeGreaterThan(0);
     
-    const agentMemPlugin = marketplaceJson.plugins.find((p: any) => p.name === 'agent-mem');
-    expect(agentMemPlugin).toBeDefined();
-    expect(agentMemPlugin.version).toBe(rootVersion);
+    const memIndexPlugin = marketplaceJson.plugins.find((p: any) => p.name === 'memindex');
+    expect(memIndexPlugin).toBeDefined();
+    expect(memIndexPlugin.version).toBe(rootVersion);
   });
 
 
   for (const pluginPath of [
-    'agent-mem-cursor/.cursor-plugin/plugin.json',
-    'agent-mem-grok-bot/.cursor-plugin/plugin.json',
+    'memindex-cursor/.cursor-plugin/plugin.json',
+    'memindex-grok-bot/.cursor-plugin/plugin.json',
   ]) {
     it(`should have matching version in ${pluginPath}`, () => {
       const manifestPath = path.join(projectRoot, pluginPath);
@@ -69,8 +69,8 @@ describe('Version Consistency', () => {
 
     const marketplaceJson = JSON.parse(readFileSync(marketplaceJsonPath, 'utf-8'));
     expect(marketplaceJson.plugins.map((plugin: any) => plugin.name)).toEqual([
-      'agent-mem-cursor',
-      'agent-mem-grok-bot',
+      'memindex-cursor',
+      'memindex-grok-bot',
     ]);
   });
 

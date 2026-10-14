@@ -20,7 +20,7 @@ function hasFlag(args: string[], name: string): boolean {
 }
 
 const USAGE =
-  'Usage: agent-mem memory ingest [--source <dir> | --all] [--dry-run] [--require-cwd]\n' +
+  'Usage: memindex memory ingest [--source <dir> | --all] [--dry-run] [--require-cwd]\n' +
   '  default: the current repo\'s memory dir (cwd)\n' +
   '  --all:   sweep every ~/.claude/projects/*/memory/\n' +
   '  --dry-run:     zero-spend scan + count (do this first)\n' +

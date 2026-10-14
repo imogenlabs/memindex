@@ -19,9 +19,9 @@ if (process.env.CI && !chrome) {
 // The stored counts differ from the defaults, so a clear the form ignored
 // cannot pass for a clear that fell back to the default.
 const COUNT_FIELDS = [
-  { label: 'Observations', key: 'AGENT_MEM_CONTEXT_OBSERVATIONS', stored: '75' },
-  { label: 'Sessions', key: 'AGENT_MEM_CONTEXT_SESSION_COUNT', stored: '20' },
-  { label: 'Count', key: 'AGENT_MEM_CONTEXT_FULL_COUNT', stored: '3' },
+  { label: 'Observations', key: 'MEMINDEX_CONTEXT_OBSERVATIONS', stored: '75' },
+  { label: 'Sessions', key: 'MEMINDEX_CONTEXT_SESSION_COUNT', stored: '20' },
+  { label: 'Count', key: 'MEMINDEX_CONTEXT_FULL_COUNT', stored: '3' },
 ] as const;
 
 (chrome ? it : it.skip)('saves the shipped default when a count field is cleared', async () => {
@@ -45,7 +45,7 @@ const COUNT_FIELDS = [
     ` },
   });
   const styles = readFileSync(resolve(import.meta.dir, '../../../src/ui/viewer-template.html'), 'utf8').match(/<style>([\s\S]*?)<\/style>/)![1];
-  const root = mkdtempSync(join(tmpdir(), 'agent-mem-count-clear-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-count-clear-'));
   const profile = join(root, 'chrome');
   const settingsPath = join(root, 'settings.json');
   writeFileSync(settingsPath, JSON.stringify(Object.fromEntries(COUNT_FIELDS.map(({ key, stored }) => [key, stored]))));

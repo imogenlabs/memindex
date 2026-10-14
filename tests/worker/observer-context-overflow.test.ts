@@ -132,8 +132,8 @@ beforeEach(() => {
     }) as never),
     spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
-      AGENT_MEM_TIER_ROUTING_ENABLED: 'false',
-      AGENT_MEM_OBSERVER_CONTEXT_WINDOW: contextWindowSetting,
+      MEMINDEX_TIER_ROUTING_ENABLED: 'false',
+      MEMINDEX_OBSERVER_CONTEXT_WINDOW: contextWindowSetting,
     })),
     spyOn(logger, 'debug').mockImplementation(() => {}),
     spyOn(logger, 'info').mockImplementation(() => {}),

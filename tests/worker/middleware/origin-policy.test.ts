@@ -96,7 +96,7 @@ describe('DNS-rebinding Host check', () => {
     const body = JSON.parse(response.body);
     expect(body.error).toBe('Forbidden');
     expect(body.message).toContain('evil.example');
-    expect(body.message).toContain('AGENT_MEM_ALLOWED_ORIGINS');
+    expect(body.message).toContain('MEMINDEX_ALLOWED_ORIGINS');
   });
 
   it('refuses a rebound same-origin POST even though its Origin matches its Host', async () => {
@@ -108,7 +108,7 @@ describe('DNS-rebinding Host check', () => {
     expect(response.status).toBe(403);
   });
 
-  it('trusts AGENT_MEM_WORKER_HOST and the hosts of allowlisted origins', async () => {
+  it('trusts MEMINDEX_WORKER_HOST and the hosts of allowlisted origins', async () => {
     const port = await workerApp({
       allowedOrigins: ['http://mybox.local:38777'],
       workerHost: 'worker.lan',
@@ -140,7 +140,7 @@ describe('worker CORS', () => {
     expect(JSON.parse(response.body)).toEqual({ error: 'Forbidden', message: 'CORS not allowed' });
   });
 
-  it('allows an origin listed in AGENT_MEM_ALLOWED_ORIGINS', async () => {
+  it('allows an origin listed in MEMINDEX_ALLOWED_ORIGINS', async () => {
     const port = await workerApp({ allowedOrigins: ['https://app.example.com'], workerHost: '127.0.0.1' });
     const response = await request(port, {
       method: 'OPTIONS',
@@ -227,9 +227,9 @@ describe('browser deletes', () => {
     expect(deleted).toEqual(['3']);
   });
 
-  it('lets an allowlisted origin delete, such as the AGENT_MEM_PUBLIC_URL viewer behind a port-forward', async () => {
+  it('lets an allowlisted origin delete, such as the MEMINDEX_PUBLIC_URL viewer behind a port-forward', async () => {
     const deleted: string[] = [];
-    const policy = buildWorkerOriginPolicy({ AGENT_MEM_PUBLIC_URL: 'https://38700.host.example' });
+    const policy = buildWorkerOriginPolicy({ MEMINDEX_PUBLIC_URL: 'https://38700.host.example' });
     const port = await workerAppWithDelete(policy, deleted);
     const response = await request(port, {
       method: 'DELETE',
@@ -251,18 +251,18 @@ describe('browser deletes', () => {
 });
 
 describe('settings', () => {
-  it('parses AGENT_MEM_ALLOWED_ORIGINS into exact, lowercased origins', () => {
+  it('parses MEMINDEX_ALLOWED_ORIGINS into exact, lowercased origins', () => {
     expect(parseAllowedOriginsSetting(' https://App.Example.com/, http://mybox.local:38777 ,, ')).toEqual([
       'https://app.example.com',
       'http://mybox.local:38777',
     ]);
   });
 
-  it('trusts the origin of AGENT_MEM_PUBLIC_URL, where a remote viewer is loaded from', () => {
+  it('trusts the origin of MEMINDEX_PUBLIC_URL, where a remote viewer is loaded from', () => {
     const policy = buildWorkerOriginPolicy({
-      AGENT_MEM_ALLOWED_ORIGINS: '',
-      AGENT_MEM_WORKER_HOST: '127.0.0.1',
-      AGENT_MEM_PUBLIC_URL: 'https://38700.host.example/',
+      MEMINDEX_ALLOWED_ORIGINS: '',
+      MEMINDEX_WORKER_HOST: '127.0.0.1',
+      MEMINDEX_PUBLIC_URL: 'https://38700.host.example/',
     });
     expect(policy.allowedOrigins).toEqual(['https://38700.host.example']);
   });

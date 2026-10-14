@@ -43,12 +43,12 @@ import { namesPeriodRateLimit } from '../../shared/period-rate-limit.js';
 /**
  * OpenAI-compatible client configuration.
  *
- * The endpoint is resolved from AGENT_MEM_OPENROUTER_BASE_URL (settings or env;
+ * The endpoint is resolved from MEMINDEX_OPENROUTER_BASE_URL (settings or env;
  * env var OPENROUTER_BASE_URL also honored). When unset, requests go to the
  * default OpenRouter URL — behavior unchanged. When set to an OpenAI-compatible
  * base (DeepSeek, LM Studio, a custom gateway, etc.), the provider POSTs to
  * `<base>/chat/completions`. The model is taken verbatim from
- * AGENT_MEM_OPENROUTER_MODEL. See src/shared/openrouter-base-url.ts for the
+ * MEMINDEX_OPENROUTER_MODEL. See src/shared/openrouter-base-url.ts for the
  * resolution rules and per-provider config examples (#2382/#2590/#2622/#2393).
  */
 
@@ -126,7 +126,7 @@ const MODEL_UNAVAILABLE_MARKERS = [
 ];
 
 const MODEL_UNAVAILABLE_ACTION =
-  'Set AGENT_MEM_OPENROUTER_MODEL in ~/.agent-mem/settings.json to a model your endpoint still serves (on OpenRouter, one from the model list).';
+  'Set MEMINDEX_OPENROUTER_MODEL in ~/.memindex/settings.json to a model your endpoint still serves (on OpenRouter, one from the model list).';
 
 const OPENROUTER_MODEL_LIST_URL = 'https://openrouter.ai/models';
 
@@ -368,7 +368,7 @@ interface OpenRouterResponse {
 export interface OpenRouterConfig {
   apiKey: string;
   /**
-   * The rotation pool: `apiKey` followed by AGENT_MEM_OPENROUTER_API_KEYS.
+   * The rotation pool: `apiKey` followed by MEMINDEX_OPENROUTER_API_KEYS.
    *
    * Always exactly `[apiKey]` when the endpoint is the cmem.ai gateway. The
    * gateway key is account-delivered, so there is no second one to rotate to,
@@ -391,17 +391,17 @@ export interface OpenRouterConfig {
   /** Per-call output mode for the wrap-up; never a persisted setting. */
   plainText?: boolean;
   /**
-   * AGENT_MEM_OPENROUTER_EXTRA_BODY, parsed (src/shared/openrouter-extra-body.ts),
-   * with a valid AGENT_MEM_OPENROUTER_TEMPERATURE merged over it.
+   * MEMINDEX_OPENROUTER_EXTRA_BODY, parsed (src/shared/openrouter-extra-body.ts),
+   * with a valid MEMINDEX_OPENROUTER_TEMPERATURE merged over it.
    * Never set for the cmem gateway.
    */
   extraBody?: Record<string, unknown>;
-  /** AGENT_MEM_OPENROUTER_REASONING_EFFORT; sent to openrouter.ai only. */
+  /** MEMINDEX_OPENROUTER_REASONING_EFFORT; sent to openrouter.ai only. */
   reasoningEffort?: OpenRouterReasoningEffort;
 }
 
 /**
- * AGENT_MEM_OPENROUTER_REASONING_EFFORT values (OpenRouter's documented
+ * MEMINDEX_OPENROUTER_REASONING_EFFORT values (OpenRouter's documented
  * effort scale, the token-saving end of it). Unset sends nothing.
  */
 export const OPENROUTER_REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const;
@@ -428,7 +428,7 @@ function hasProcessEnvOverride(key: string): boolean {
 }
 
 /**
- * Split AGENT_MEM_OPENROUTER_MODEL into a primary model and its fallbacks.
+ * Split MEMINDEX_OPENROUTER_MODEL into a primary model and its fallbacks.
  *
  * The setting has always accepted an array, and the array has always been
  * comma-joined into a single `model` string that OpenRouter rejects outright —
@@ -453,7 +453,7 @@ export function normalizeOpenRouterModel(rawModel: unknown): { model: string; fa
   const unique = [...new Set(parts)];
   if (unique.length === 0) {
     return {
-      model: SettingsDefaultsManager.getAllDefaults().AGENT_MEM_OPENROUTER_MODEL,
+      model: SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL,
       fallbackModels: [],
     };
   }
@@ -461,7 +461,7 @@ export function normalizeOpenRouterModel(rawModel: unknown): { model: string; fa
 }
 
 declare const __DEFAULT_PACKAGE_VERSION__: string;
-const AGENT_MEM_VERSION = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
+const MEMINDEX_VERSION = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
 
 /**
  * `session_id` and `trace` for a request that reaches OpenRouter, shaped for
@@ -478,9 +478,9 @@ function openRouterRequestLabels(label: ObserverRequestLabel): Record<string, un
     session_id: label.sessionId,
     trace: {
       ...(label.generationId ? { trace_id: label.generationId } : {}),
-      trace_name: 'agent-mem observer',
+      trace_name: 'memindex observer',
       generation_name: label.kind,
-      agent_mem_version: AGENT_MEM_VERSION,
+      memindex_version: MEMINDEX_VERSION,
     },
   };
 }
@@ -494,7 +494,7 @@ function openRouterRequestLabels(label: ObserverRequestLabel): Record<string, un
  * silently.
  *
  * `models` is only sent to openrouter.ai. A custom gateway reached through
- * AGENT_MEM_OPENROUTER_BASE_URL speaks plain OpenAI, where an unknown body
+ * MEMINDEX_OPENROUTER_BASE_URL speaks plain OpenAI, where an unknown body
  * field is a 400 — the same reason `usage` is already gated. Such a gateway
  * gets the first model, still strictly better than today's rejected
  * comma-joined string.
@@ -505,11 +505,11 @@ export function buildOpenRouterRequestBody(input: {
   messages: OpenAIMessage[];
   apiUrl: string;
   plainText?: boolean;
-  /** AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS; the #4003 retry resends it as max_completion_tokens. */
+  /** MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS; the #4003 retry resends it as max_completion_tokens. */
   maxOutputTokens?: number;
-  /** AGENT_MEM_OPENROUTER_EXTRA_BODY; merged last, but never to the cmem gateway. */
+  /** MEMINDEX_OPENROUTER_EXTRA_BODY; merged last, but never to the cmem gateway. */
   extraBody?: Record<string, unknown>;
-  /** AGENT_MEM_OPENROUTER_REASONING_EFFORT; openrouter.ai only. */
+  /** MEMINDEX_OPENROUTER_REASONING_EFFORT; openrouter.ai only. */
   reasoningEffort?: OpenRouterReasoningEffort;
   /** What the request is; sent as `session_id` and `trace` where the body reaches OpenRouter. */
   label?: ObserverRequestLabel;
@@ -558,14 +558,14 @@ export function buildOpenRouterRequestBody(input: {
 
 /**
  * The extra body without its `reasoning` field: the typed
- * AGENT_MEM_OPENROUTER_REASONING_EFFORT setting decides reasoning when set.
+ * MEMINDEX_OPENROUTER_REASONING_EFFORT setting decides reasoning when set.
  */
 function withoutReasoning(extraBody: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
   if (!extraBody || !('reasoning' in extraBody)) return extraBody;
   return Object.fromEntries(Object.entries(extraBody).filter(([key]) => key !== 'reasoning'));
 }
 
-/** The AGENT_MEM_OPENROUTER_EXTRA_BODY value a warning was last logged for: once per value, not per status poll. */
+/** The MEMINDEX_OPENROUTER_EXTRA_BODY value a warning was last logged for: once per value, not per status poll. */
 let lastWarnedExtraBody: string | null = null;
 
 /** The usable extra body for a non-gateway endpoint, warning once about an unusable one. */
@@ -589,21 +589,21 @@ let lastWithheldCmemKeyUrl: string | null = null;
  * is never returned with a URL it does not belong to (a cmem memory key only
  * with the gateway, any other key only elsewhere). To
  * replace a stored cmem tuple at runtime, explicitly override the base URL too
- * (an empty AGENT_MEM_OPENROUTER_BASE_URL selects normal OpenRouter).
+ * (an empty MEMINDEX_OPENROUTER_BASE_URL selects normal OpenRouter).
  */
 export function resolveOpenRouterConfig(
   settingsPath: string = USER_SETTINGS_PATH,
 ): OpenRouterConfig {
   const persisted = SettingsDefaultsManager.loadFromFile(settingsPath, false);
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  const persistedBaseUrl = typeof persisted.AGENT_MEM_OPENROUTER_BASE_URL === 'string'
-    ? persisted.AGENT_MEM_OPENROUTER_BASE_URL.trim()
+  const persistedBaseUrl = typeof persisted.MEMINDEX_OPENROUTER_BASE_URL === 'string'
+    ? persisted.MEMINDEX_OPENROUTER_BASE_URL.trim()
     : '';
-  const hasBaseOverride = hasProcessEnvOverride('AGENT_MEM_OPENROUTER_BASE_URL');
+  const hasBaseOverride = hasProcessEnvOverride('MEMINDEX_OPENROUTER_BASE_URL');
   const lockPersistedCmemTuple = isCmemGatewayUrl(persistedBaseUrl) && !hasBaseOverride;
 
-  const configuredBaseUrl = typeof settings.AGENT_MEM_OPENROUTER_BASE_URL === 'string'
-    ? settings.AGENT_MEM_OPENROUTER_BASE_URL.trim()
+  const configuredBaseUrl = typeof settings.MEMINDEX_OPENROUTER_BASE_URL === 'string'
+    ? settings.MEMINDEX_OPENROUTER_BASE_URL.trim()
     : '';
   const baseUrl = lockPersistedCmemTuple
     ? persistedBaseUrl
@@ -613,43 +613,43 @@ export function resolveOpenRouterConfig(
     && hasBaseOverride
     && !isCmemGatewayUrl(baseUrl);
 
-  const persistedKey = typeof persisted.AGENT_MEM_OPENROUTER_API_KEY === 'string'
-    ? persisted.AGENT_MEM_OPENROUTER_API_KEY.trim()
+  const persistedKey = typeof persisted.MEMINDEX_OPENROUTER_API_KEY === 'string'
+    ? persisted.MEMINDEX_OPENROUTER_API_KEY.trim()
     : '';
-  const configuredKey = typeof settings.AGENT_MEM_OPENROUTER_API_KEY === 'string'
-    ? settings.AGENT_MEM_OPENROUTER_API_KEY.trim()
+  const configuredKey = typeof settings.MEMINDEX_OPENROUTER_API_KEY === 'string'
+    ? settings.MEMINDEX_OPENROUTER_API_KEY.trim()
     : '';
-  const explicitKey = hasProcessEnvOverride('AGENT_MEM_OPENROUTER_API_KEY')
-    ? process.env.AGENT_MEM_OPENROUTER_API_KEY?.trim() ?? ''
+  const explicitKey = hasProcessEnvOverride('MEMINDEX_OPENROUTER_API_KEY')
+    ? process.env.MEMINDEX_OPENROUTER_API_KEY?.trim() ?? ''
     : '';
   const apiKey = lockPersistedCmemTuple
     ? persistedKey
     : detachPersistedCmemTuple
       // A base-only override must not carry the account-owned cmem key to a
       // different host. Accept only a key supplied as part of this runtime
-      // tuple or the user's personal key from ~/.agent-mem/.env.
+      // tuple or the user's personal key from ~/.memindex/.env.
       ? explicitKey || getCredential('OPENROUTER_API_KEY') || ''
       : configuredKey || getCredential('OPENROUTER_API_KEY') || '';
 
   let rawModel: unknown = lockPersistedCmemTuple
-    ? persisted.AGENT_MEM_OPENROUTER_MODEL
-    : settings.AGENT_MEM_OPENROUTER_MODEL;
+    ? persisted.MEMINDEX_OPENROUTER_MODEL
+    : settings.MEMINDEX_OPENROUTER_MODEL;
   if (
     isCmemGatewayUrl(persistedBaseUrl)
     && hasBaseOverride
     && !isCmemGatewayUrl(baseUrl)
-    && !hasProcessEnvOverride('AGENT_MEM_OPENROUTER_MODEL')
+    && !hasProcessEnvOverride('MEMINDEX_OPENROUTER_MODEL')
   ) {
     // A base override that moves away from cmem must not retain the gateway's
     // cmem-observer model. Restore the ordinary OpenRouter default unless the
     // operator supplied a model override as part of the new tuple.
-    rawModel = SettingsDefaultsManager.getAllDefaults().AGENT_MEM_OPENROUTER_MODEL;
+    rawModel = SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL;
   }
   const { model, fallbackModels } = normalizeOpenRouterModel(rawModel);
 
   const apiUrl = resolveOpenRouterChatCompletionsUrl(baseUrl);
-  const siteUrl = settings.AGENT_MEM_OPENROUTER_SITE_URL || '';
-  const appName = settings.AGENT_MEM_OPENROUTER_APP_NAME || OPENROUTER_APP_TITLE;
+  const siteUrl = settings.MEMINDEX_OPENROUTER_SITE_URL || '';
+  const appName = settings.MEMINDEX_OPENROUTER_APP_NAME || OPENROUTER_APP_TITLE;
 
   // The cmem gateway and its keys go together, both ways: the account-owned
   // cm_pro_ key authenticates only against the gateway, and the gateway only
@@ -661,7 +661,7 @@ export function resolveOpenRouterConfig(
   if (apiKey && !isKeyAllowedForEndpoint(apiUrl, apiKey)) {
     if (lastWithheldCmemKeyUrl !== apiUrl) {
       lastWithheldCmemKeyUrl = apiUrl;
-      logger.warn('SDK', 'Withholding the OpenRouter key: a cmem.ai memory key only goes to the cmem gateway, and the gateway only takes a cmem.ai memory key. Pair AGENT_MEM_OPENROUTER_BASE_URL with a key for that endpoint.');
+      logger.warn('SDK', 'Withholding the OpenRouter key: a cmem.ai memory key only goes to the cmem gateway, and the gateway only takes a cmem.ai memory key. Pair MEMINDEX_OPENROUTER_BASE_URL with a key for that endpoint.');
     }
     return { apiKey: '', apiKeys: [], model, fallbackModels, apiUrl, siteUrl, appName };
   }
@@ -677,25 +677,25 @@ export function resolveOpenRouterConfig(
   // pool: a cm_pro_ key pasted into the list never leaves for this host.
   const apiKeys = keysForEndpoint(apiUrl, buildKeyPool(
     apiKey,
-    hasProcessEnvOverride('AGENT_MEM_OPENROUTER_API_KEYS')
-      ? process.env.AGENT_MEM_OPENROUTER_API_KEYS?.trim() ?? ''
-      : settings.AGENT_MEM_OPENROUTER_API_KEYS || getCredential('OPENROUTER_API_KEYS') || '',
+    hasProcessEnvOverride('MEMINDEX_OPENROUTER_API_KEYS')
+      ? process.env.MEMINDEX_OPENROUTER_API_KEYS?.trim() ?? ''
+      : settings.MEMINDEX_OPENROUTER_API_KEYS || getCredential('OPENROUTER_API_KEYS') || '',
   ));
 
   // Off the gateway only: the gateway sets its own request policy on traffic
   // it pays for (the request body itself drops it there too).
-  let extraBody = resolveExtraBody(settings.AGENT_MEM_OPENROUTER_EXTRA_BODY);
-  const rawTemperature: unknown = settings.AGENT_MEM_OPENROUTER_TEMPERATURE;
+  let extraBody = resolveExtraBody(settings.MEMINDEX_OPENROUTER_EXTRA_BODY);
+  const rawTemperature: unknown = settings.MEMINDEX_OPENROUTER_TEMPERATURE;
   const temperature = typeof rawTemperature === 'number' ? rawTemperature
     : typeof rawTemperature === 'string' && rawTemperature.trim() !== '' ? Number(rawTemperature)
       : NaN;
   if (Number.isFinite(temperature) && temperature >= 0 && temperature <= 2) {
     extraBody = { ...extraBody, temperature };
   }
-  const reasoningEffort = resolveReasoningEffort(settings.AGENT_MEM_OPENROUTER_REASONING_EFFORT);
+  const reasoningEffort = resolveReasoningEffort(settings.MEMINDEX_OPENROUTER_REASONING_EFFORT);
   if (reasoningEffort && extraBody && 'reasoning' in extraBody && !warnedReasoningOverlap) {
     warnedReasoningOverlap = true;
-    logger.warn('SDK', 'AGENT_MEM_OPENROUTER_REASONING_EFFORT is set, so the reasoning field in AGENT_MEM_OPENROUTER_EXTRA_BODY is ignored');
+    logger.warn('SDK', 'MEMINDEX_OPENROUTER_REASONING_EFFORT is set, so the reasoning field in MEMINDEX_OPENROUTER_EXTRA_BODY is ignored');
   }
 
   return {
@@ -723,7 +723,7 @@ function resolveReasoningEffort(raw: unknown): OpenRouterReasoningEffort | undef
   const text = typeof raw === 'string' ? raw.trim() : '';
   if (!effort && text && lastWarnedReasoningEffort !== text) {
     lastWarnedReasoningEffort = text;
-    logger.warn('SDK', `Ignoring AGENT_MEM_OPENROUTER_REASONING_EFFORT "${text}": use one of ${OPENROUTER_REASONING_EFFORTS.join(', ')}, or leave it empty`);
+    logger.warn('SDK', `Ignoring MEMINDEX_OPENROUTER_REASONING_EFFORT "${text}": use one of ${OPENROUTER_REASONING_EFFORTS.join(', ')}, or leave it empty`);
   }
   return effort;
 }
@@ -742,7 +742,7 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
   }
 
   protected missingApiKeyError(): Error {
-    return new Error('OpenRouter API key not configured. Set AGENT_MEM_OPENROUTER_API_KEY in settings or OPENROUTER_API_KEY environment variable.');
+    return new Error('OpenRouter API key not configured. Set MEMINDEX_OPENROUTER_API_KEY in settings or OPENROUTER_API_KEY environment variable.');
   }
 
   protected prepareSessionExtras(session: ActiveSession, config: OpenRouterConfig): void {
@@ -1003,5 +1003,5 @@ export function isOpenRouterAvailable(settingsPath: string = USER_SETTINGS_PATH)
 export function isOpenRouterSelected(): boolean {
   const settingsPath = USER_SETTINGS_PATH;
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  return settings.AGENT_MEM_PROVIDER === 'openrouter';
+  return settings.MEMINDEX_PROVIDER === 'openrouter';
 }

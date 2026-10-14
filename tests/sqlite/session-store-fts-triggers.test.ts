@@ -190,8 +190,8 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
   });
 
   function makeTempDbPath(): string {
-    tempDir = mkdtempSync(path.join(tmpdir(), 'agent-mem-fts-triggers-'));
-    return path.join(tempDir, 'agent-mem.db');
+    tempDir = mkdtempSync(path.join(tmpdir(), 'memindex-fts-triggers-'));
+    return path.join(tempDir, 'memindex.db');
   }
 
   it('a drifted database with both indexes but zero triggers self-heals, converges the index and indexes new writes', () => {

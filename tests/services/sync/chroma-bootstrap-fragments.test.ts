@@ -28,7 +28,7 @@ const fixture = String.raw`
     if (tool === 'chroma_add_documents') { written.push(...args.ids); for (const id of args.ids) indexed.add(id); }
     return {};
   };
-  const sync = new ChromaSync('agent-mem');
+  const sync = new ChromaSync('memindex');
   await sync.bootstrapWatermarksFromChroma('project', store);
   const before = ChromaSyncState.getPending('project', 'observations');
   const beforeSummaries = ChromaSyncState.getPending('project', 'summaries');
@@ -43,7 +43,7 @@ describe('Chroma bootstrap fragment completeness', () => {
     try {
       const run = Bun.spawnSync([process.execPath, '-e', fixture], {
         cwd: join(import.meta.dir, '../../..'),
-        env: { ...process.env, AGENT_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') }, stdout: 'pipe', stderr: 'pipe',
+        env: { ...process.env, MEMINDEX_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config') }, stdout: 'pipe', stderr: 'pipe',
       });
       if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));
       const result = JSON.parse(new TextDecoder().decode(run.stdout).trim().split('\n').at(-1)!);

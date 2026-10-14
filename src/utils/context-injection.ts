@@ -3,8 +3,8 @@ import path from 'path';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { toBmpSafe } from './bmp-safe.js';
 
-export const CONTEXT_TAG_OPEN = '<agent-mem-context>';
-export const CONTEXT_TAG_CLOSE = '</agent-mem-context>';
+export const CONTEXT_TAG_OPEN = '<memindex-context>';
+export const CONTEXT_TAG_CLOSE = '</memindex-context>';
 
 // Blocks written by upstream claude-mem are still found, and replaced in place by the new tag.
 const LEGACY_CONTEXT_TAG_OPEN = '<claude-mem-context>';

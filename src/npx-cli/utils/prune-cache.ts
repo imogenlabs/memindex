@@ -232,7 +232,7 @@ export async function probeLiveWorker(): Promise<LiveWorkerProbe> {
 
 /**
  * Cache version directories that Claude Code's installed_plugins.json registers
- * for agent-mem (the basename of each `installPath`). The registered install is
+ * for memindex (the basename of each `installPath`). The registered install is
  * what Claude Code loads, so a prune must never delete it — after a downgrade
  * with the worker stopped it can be older than the newest `keepCount`. A name
  * that is not in the cache (a marketplace installPath) protects nothing.
@@ -240,7 +240,7 @@ export async function probeLiveWorker(): Promise<LiveWorkerProbe> {
  */
 export function readRegisteredCacheVersions(registryPath: string = installedPluginsPath()): string[] {
   const registry = readJsonSafe<{ plugins?: Record<string, unknown> } | null>(registryPath, {});
-  const entries = registry?.plugins?.['agent-mem@agent-mem'];
+  const entries = registry?.plugins?.['memindex@memindex'];
   if (!Array.isArray(entries)) return [];
   return entries
     .map(entry => (entry as { installPath?: unknown } | null)?.installPath)
@@ -288,7 +288,7 @@ export interface PrunePluginCacheSafelyOptions {
  * Prune the cache while protecting a running worker and the registered install.
  * When the worker's version cannot be determined but a worker is present, every
  * version is retained so a prune can never pull the source directory out from
- * under a live process. Used by both the installer and the `npx agent-mem
+ * under a live process. Used by both the installer and the `npx memindex
  * prune` command.
  */
 export async function prunePluginCacheSafely(

@@ -19,7 +19,7 @@ import {
 /** #2753 — the credential profile's label for logging (never the token itself): 'default' for the bare keychain entry, else the config dir's basename. */
 function resolveConfigDirProfileLabel(): string {
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-  const { configDir, explicitConfigDir } = resolveClaudeCredentialProfile(settings.AGENT_MEM_CLAUDE_CONFIG_DIR);
+  const { configDir, explicitConfigDir } = resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR);
   return explicitConfigDir ? basename(configDir) : 'default';
 }
 
@@ -41,27 +41,27 @@ export function credentialProfileKey(profile: ClaudeCredentialProfile): string {
 /** The quota key for the credential the next Claude spawn will use. */
 export function resolveConfigDirProfileKey(): string {
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-  return credentialProfileKey(resolveClaudeCredentialProfile(settings.AGENT_MEM_CLAUDE_CONFIG_DIR));
+  return credentialProfileKey(resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR));
 }
 
 // Resolved lazily so tests (and any rare runtime path-overrides) can target a
-// temp file via AGENT_MEM_ENV_FILE without depending on module-load order.
-// Production callers see the canonical ~/.agent-mem/.env path through
+// temp file via MEMINDEX_ENV_FILE without depending on module-load order.
+// Production callers see the canonical ~/.memindex/.env path through
 // paths.envFile() unchanged.
 export function envFilePath(): string {
-  return process.env.AGENT_MEM_ENV_FILE ?? paths.envFile();
+  return process.env.MEMINDEX_ENV_FILE ?? paths.envFile();
 }
 
 const BLOCKED_ENV_VARS = [
   'ANTHROPIC_API_KEY',       // Issue #733: Prevent auto-discovery from project .env files
   'ANTHROPIC_AUTH_TOKEN',    // Same leak risk as ANTHROPIC_API_KEY; a token inherited from the
                              // shell would otherwise short-circuit OAuth lookup at spawn time.
-                             // The fresh token from ~/.agent-mem/.env is re-injected below
+                             // The fresh token from ~/.memindex/.env is re-injected below
                              // when explicit gateway credentials are configured.
   'ANTHROPIC_BASE_URL',      // Issue #2375: same leak class as AUTH_TOKEN. A leaked BASE_URL
                              // alone (no token) was enough to trigger the OAuth-skip path,
                              // sending the subprocess to a proxy with no credentials.
-                             // Re-injected from ~/.agent-mem/.env when configured.
+                             // Re-injected from ~/.memindex/.env when configured.
   'CLAUDECODE',              // Prevent "cannot be launched inside another Claude Code session" error
   'CLAUDE_CODE_OAUTH_TOKEN', // Issue #2215: prevent stale parent-process token from leaking into
                              // isolated env. The fresh token is read from the keychain at spawn
@@ -79,7 +79,7 @@ const BLOCKED_ENV_VARS = [
   'CLAUDE_CODE_ALWAYS_ENABLE_EFFORT',
 ];
 
-export interface AgentMemEnv {
+export interface MemIndexEnv {
   ANTHROPIC_API_KEY?: string;
   ANTHROPIC_BASE_URL?: string;
   ANTHROPIC_AUTH_TOKEN?: string;
@@ -92,7 +92,7 @@ export interface AgentMemEnv {
 }
 
 /**
- * The only env keys ever copied out of ~/.agent-mem/.env. This is the
+ * The only env keys ever copied out of ~/.memindex/.env. This is the
  * whitelist that load/save/buildIsolatedEnv enforce — only the keys listed
  * here cross the boundary. Do NOT replace the per-key copy loops with
  * Object.assign(result, parsed): that would let arbitrary keys (a leaked
@@ -119,7 +119,7 @@ const CREDENTIAL_KEYS = [
 // Node's stdlib .env parser (util.parseEnv, Node ≥20.12 / stable in 24):
 // handles `#` comments, blank lines, KEY=VALUE, and quote-stripping. The
 // downstream CREDENTIAL_KEYS whitelist still filters the result — arbitrary
-// keys in the file never reach a AgentMemEnv. serializeEnvFile is kept custom
+// keys in the file never reach a MemIndexEnv. serializeEnvFile is kept custom
 // (header banner + selective quoting; no stdlib equivalent).
 function parseEnvFile(content: string): Record<string, string> {
   return parseEnv(content) as Record<string, string>;
@@ -127,9 +127,9 @@ function parseEnvFile(content: string): Record<string, string> {
 
 function serializeEnvFile(env: Record<string, string>): string {
   const lines: string[] = [
-    '# agent-mem credentials',
-    '# This file stores keys and gateway settings for the agent-mem memory agent',
-    '# Edit this file or use agent-mem settings to configure',
+    '# memindex credentials',
+    '# This file stores keys and gateway settings for the memindex memory agent',
+    '# Edit this file or use memindex settings to configure',
     '',
   ];
 
@@ -147,7 +147,7 @@ function serializeEnvFile(env: Record<string, string>): string {
  * Single source of truth for non-OAuth Anthropic credentials (#2375).
  *
  * Contract: ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, and ANTHROPIC_AUTH_TOKEN
- * are populated ONLY from ~/.agent-mem/.env — never from the parent shell.
+ * are populated ONLY from ~/.memindex/.env — never from the parent shell.
  * All three are in BLOCKED_ENV_VARS so process.env values cannot leak into
  * the SDK subprocess; they are re-injected here (and in buildIsolatedEnv)
  * exclusively from the file.
@@ -156,7 +156,7 @@ function serializeEnvFile(env: Record<string, string>): string {
  * five named keys are ever copied out (see CREDENTIAL_KEYS for why this must
  * not become Object.assign(result, parsed)).
  */
-export function loadAgentMemEnv(): AgentMemEnv {
+export function loadMemIndexEnv(): MemIndexEnv {
   const envFile = envFilePath();
   if (!existsSync(envFile)) {
     return {};
@@ -166,7 +166,7 @@ export function loadAgentMemEnv(): AgentMemEnv {
     const content = readFileSync(envFile, 'utf-8');
     const parsed = parseEnvFile(content);
 
-    const result: AgentMemEnv = {};
+    const result: MemIndexEnv = {};
     for (const key of CREDENTIAL_KEYS) {
       if (parsed[key]) result[key] = parsed[key];
     }
@@ -178,7 +178,7 @@ export function loadAgentMemEnv(): AgentMemEnv {
   }
 }
 
-export function saveAgentMemEnv(env: AgentMemEnv): void {
+export function saveMemIndexEnv(env: MemIndexEnv): void {
   const envFile = envFilePath();
   let existing: Record<string, string> = {};
   try {
@@ -228,13 +228,13 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
 
   isolatedEnv.CLAUDE_CODE_ENTRYPOINT = 'sdk-ts';
 
-  isolatedEnv.AGENT_MEM_INTERNAL = '1';
+  isolatedEnv.MEMINDEX_INTERNAL = '1';
 
   // #2753 / #4149 — set CLAUDE_CONFIG_DIR on the SDK SUBPROCESS from the SAME
   // credential profile deriveMacKeychainServiceName (oauth-token.ts) uses to
   // pick the keychain service name, so the child and the worker always agree:
   //   - explicit profile: stamp the effective config dir (the
-  //     AGENT_MEM_CLAUDE_CONFIG_DIR setting when set, else
+  //     MEMINDEX_CLAUDE_CONFIG_DIR setting when set, else
   //     process.env.CLAUDE_CONFIG_DIR), so both resolve the suffixed
   //     'Claude Code-credentials-<hash>' keychain entry.
   //   - default profile: leave CLAUDE_CONFIG_DIR UNSET on the child, deleting
@@ -249,7 +249,7 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
   // MARKETPLACE_ROOT, which stay derived solely from
   // process.env.CLAUDE_CONFIG_DIR at module load.
   const configDirSettings = SettingsDefaultsManager.loadFromFile(paths.settings());
-  const { configDir, explicitConfigDir } = resolveClaudeCredentialProfile(configDirSettings.AGENT_MEM_CLAUDE_CONFIG_DIR);
+  const { configDir, explicitConfigDir } = resolveClaudeCredentialProfile(configDirSettings.MEMINDEX_CLAUDE_CONFIG_DIR);
   if (explicitConfigDir) {
     isolatedEnv.CLAUDE_CONFIG_DIR = configDir;
   } else {
@@ -262,10 +262,10 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
     // like Codex pick the transcripts up as user chats. When the user sets a
     // transcript-only dir, stamp it so transcripts land there instead —
     // while the credential profile stays DEFAULT: readClaudeOAuthToken
-    // resolves AGENT_MEM_CLAUDE_CONFIG_DIR independently below and injects
+    // resolves MEMINDEX_CLAUDE_CONFIG_DIR independently below and injects
     // CLAUDE_CODE_OAUTH_TOKEN at spawn time, so the child never needs the
     // (nonexistent) login of the stamped dir. An explicit
-    // AGENT_MEM_CLAUDE_CONFIG_DIR profile keeps its own stamp above — its
+    // MEMINDEX_CLAUDE_CONFIG_DIR profile keeps its own stamp above — its
     // credential identity and transcript store are one dir by design
     // (#2753), and the transcript-only setting never overrides it.
     //
@@ -276,13 +276,13 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
     // re-injects a fresh token, and observer batches are short-lived, so
     // capture keeps working across token rotations; if the stored login
     // itself expires, the stale-login marker surfaces it as usual.
-    const transcriptConfigDir = configDirSettings.AGENT_MEM_OBSERVER_CLAUDE_CONFIG_DIR?.trim();
+    const transcriptConfigDir = configDirSettings.MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR?.trim();
     if (transcriptConfigDir) {
       // Same normalization the sister setting goes through
       // (resolveEffectiveClaudeConfigDir): trim → tilde expansion →
       // trailing-separator strip. A value from the settings file or the
       // viewer never passes through a shell, so a docs-style
-      // '~/.agent-mem/observer-claude' would otherwise be stamped LITERAL
+      // '~/.memindex/observer-claude' would otherwise be stamped LITERAL
       // and the child would create <worker cwd>/~/… — and resume would
       // break as soon as the worker cwd changed.
       isolatedEnv.CLAUDE_CONFIG_DIR = resolveEffectiveClaudeConfigDir(transcriptConfigDir);
@@ -290,7 +290,7 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
   }
 
   if (includeCredentials) {
-    const credentials = loadAgentMemEnv();
+    const credentials = loadMemIndexEnv();
 
     for (const key of CREDENTIAL_KEYS) {
       const value = credentials[key];
@@ -335,13 +335,13 @@ export async function buildIsolatedEnvWithFreshOAuth(
 
   // Custom gateway: never inject OAuth (would leak the user's Anthropic OAuth
   // token to a third-party gateway). The user must explicitly configure a
-  // gateway-appropriate token in ~/.agent-mem/.env if their gateway requires
+  // gateway-appropriate token in ~/.memindex/.env if their gateway requires
   // one. A bare BASE_URL with no token = tokenless gateway (e.g. mTLS at the
   // network boundary).
   //
   // Post-#2375: ANTHROPIC_BASE_URL is in BLOCKED_ENV_VARS, so it can ONLY be
   // present in isolatedEnv when the user intentionally configured it in
-  // ~/.agent-mem/.env (see loadAgentMemEnv re-injection above). A BASE_URL
+  // ~/.memindex/.env (see loadMemIndexEnv re-injection above). A BASE_URL
   // leaked from the parent shell no longer reaches this predicate — that was
   // the root cause of #2375 (leaked BASE_URL → OAuth-skip → no credential at
   // all). Keeping the BASE_URL branch here is therefore the *security*-correct
@@ -401,27 +401,27 @@ export async function buildIsolatedEnvWithFreshOAuth(
   return isolatedEnv;
 }
 
-export function getCredential(key: keyof AgentMemEnv): string | undefined {
-  const env = loadAgentMemEnv();
+export function getCredential(key: keyof MemIndexEnv): string | undefined {
+  const env = loadMemIndexEnv();
   return env[key];
 }
 
 export function hasAnthropicApiKey(): boolean {
-  const env = loadAgentMemEnv();
+  const env = loadMemIndexEnv();
   return !!env.ANTHROPIC_API_KEY;
 }
 
 export function hasAnthropicAuthToken(): boolean {
-  const env = loadAgentMemEnv();
+  const env = loadMemIndexEnv();
   return !!env.ANTHROPIC_AUTH_TOKEN;
 }
 
 export function getAuthMethodDescription(): string {
   if (hasAnthropicApiKey()) {
-    return 'API key (from ~/.agent-mem/.env)';
+    return 'API key (from ~/.memindex/.env)';
   }
   if (hasAnthropicAuthToken()) {
-    return 'Gateway auth token (from ~/.agent-mem/.env)';
+    return 'Gateway auth token (from ~/.memindex/.env)';
   }
   // Note: this is a quick sync hint for logging — the authoritative OAuth
   // path is buildIsolatedEnvWithFreshOAuth() which reads the keychain at

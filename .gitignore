@@ -42,12 +42,12 @@ src/ui/viewer.html
 
 plugin/.cli-installed
 
-plugin/scripts/agent-mem
+plugin/scripts/memindex
 
 CONTRIB_NOTES.md
 CLAUDE.local.md
 
-.docker-agent-mem-data/
+.docker-memindex-data/
 
 .docker-blowout-data/
 .scratch/

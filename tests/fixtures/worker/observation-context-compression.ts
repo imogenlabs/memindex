@@ -10,7 +10,7 @@ import type { DatabaseManager } from '../../../src/services/worker/DatabaseManag
 import type { ActiveSession, SDKUserMessage } from '../../../src/services/worker-types.js';
 import type { FieldCompressor } from '../../../src/services/worker/field-optimizer.js';
 
-// Executed in a child with an owned AGENT_MEM_DATA_DIR before modules load.
+// Executed in a child with an owned MEMINDEX_DATA_DIR before modules load.
 const cleanup: Array<() => void | Promise<unknown>> = [];
 try {
   const provider = process.argv[2];
@@ -18,9 +18,9 @@ try {
   const loadSettings = SettingsDefaultsManager.loadFromFile;
   cleanup.push(() => { SettingsDefaultsManager.loadFromFile = loadSettings; });
   SettingsDefaultsManager.loadFromFile = () => ({ ...SettingsDefaultsManager.getAllDefaults(),
-    AGENT_MEM_GEMINI_API_KEY: 'owned-fixture-key', AGENT_MEM_GEMINI_MODEL: 'gemini-flash-latest',
-    AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED: 'false', AGENT_MEM_OBSERVE_BARE_PROMPTS: 'false',
-    AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false',
+    MEMINDEX_GEMINI_API_KEY: 'owned-fixture-key', MEMINDEX_GEMINI_MODEL: 'gemini-flash-latest',
+    MEMINDEX_GEMINI_RATE_LIMITING_ENABLED: 'false', MEMINDEX_OBSERVE_BARE_PROMPTS: 'false',
+    MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false',
   });
   const mode = ModeManager.getInstance() as unknown as { activeMode: unknown; activeModeId: unknown; loadMode(id: string): unknown };
   const oldMode = mode.activeMode, oldModeId = mode.activeModeId;

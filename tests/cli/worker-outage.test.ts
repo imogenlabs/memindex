@@ -9,10 +9,10 @@ import { pathToFileURL } from 'url';
  * only ever produces a message, and the user sees it once per session through
  * a synchronous hook's systemMessage.
  *
- * Every case runs in a fresh bun process with its own AGENT_MEM_DATA_DIR. An
+ * Every case runs in a fresh bun process with its own MEMINDEX_DATA_DIR. An
  * in-process test would reuse the DATA_DIR that paths.ts resolved when an
  * earlier test file imported it, and would then read and delete the real
- * ~/.agent-mem failure state. Asserting the child's real exit code is also the
+ * ~/.memindex failure state. Asserting the child's real exit code is also the
  * only way to prove nothing calls process.exit(2).
  */
 
@@ -31,7 +31,7 @@ interface OutageScriptResult {
  * stores what it wants to assert in `out`, which comes back parsed as JSON.
  */
 function runOutageScript(body: string, threshold = 3): OutageScriptResult & { dataDir: string } {
-  const dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-worker-outage-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'memindex-worker-outage-'));
   sandboxDirs.push(dataDir);
   const source = `
     const w = await import(${JSON.stringify(WORKER_UTILS_URL)});
@@ -43,11 +43,11 @@ function runOutageScript(body: string, threshold = 3): OutageScriptResult & { da
     cwd: REPO_ROOT,
     env: {
       ...process.env,
-      AGENT_MEM_DATA_DIR: dataDir,
+      MEMINDEX_DATA_DIR: dataDir,
       CLAUDE_CONFIG_DIR: dataDir,
-      AGENT_MEM_HOOK_FAIL_LOUD_THRESHOLD: String(threshold),
+      MEMINDEX_HOOK_FAIL_LOUD_THRESHOLD: String(threshold),
       // The threshold trip sends hook_failed telemetry; keep it off the network.
-      AGENT_MEM_TELEMETRY: '0',
+      MEMINDEX_TELEMETRY: '0',
     },
   });
   const stdout = new TextDecoder().decode(child.stdout);
@@ -78,8 +78,8 @@ describe('worker outage never blocks the hook', () => {
     // and the process exited 2 here, which blocked the user's prompt.
     expect(result.exitCode).toBe(0);
     expect(result.output.counts).toEqual([1, 2, 3, 4, 5]);
-    expect(result.stderr.match(/agent-mem worker unreachable/g)?.length).toBe(1);
-    expect(result.stderr).toContain('agent-mem worker unreachable for 3 consecutive hooks');
+    expect(result.stderr.match(/memindex worker unreachable/g)?.length).toBe(1);
+    expect(result.stderr).toContain('memindex worker unreachable for 3 consecutive hooks');
     expect(result.stderr).toContain('your prompts are not blocked');
 
     const state = JSON.parse(readFileSync(join(result.dataDir, 'state', 'hook-failures.json'), 'utf-8'));
@@ -111,11 +111,11 @@ describe('consumeWorkerOutageNotice', () => {
     `);
 
     expect(result.exitCode).toBe(0);
-    expect(result.output.first).toContain('agent-mem worker unreachable for 3 consecutive hooks');
+    expect(result.output.first).toContain('memindex worker unreachable for 3 consecutive hooks');
     expect(result.output.first).toContain('your prompts are not blocked');
-    expect(result.output.first).toContain('npx agent-mem restart');
+    expect(result.output.first).toContain('npx memindex restart');
     expect(result.output.repeat).toBeNull();
-    expect(result.output.otherSession).toContain('agent-mem worker unreachable');
+    expect(result.output.otherSession).toContain('memindex worker unreachable');
     expect(result.output.otherSessionRepeat).toBeNull();
     // Two sessions taking turns must not re-show it to each other.
     expect(result.output.firstSessionAgain).toBeNull();
@@ -133,8 +133,8 @@ describe('consumeWorkerOutageNotice', () => {
     `);
 
     expect(result.exitCode).toBe(0);
-    expect(result.output.firstOutage).toContain('agent-mem worker unreachable');
+    expect(result.output.firstOutage).toContain('memindex worker unreachable');
     expect(result.output.afterRecovery).toBeNull();
-    expect(result.output.secondOutage).toContain('agent-mem worker unreachable');
+    expect(result.output.secondOutage).toContain('memindex worker unreachable');
   });
 });

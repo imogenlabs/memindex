@@ -67,12 +67,12 @@ const SAMPLE_ROW = {
   content_session_id: 'session-a',
   memory_session_id: 'memory-a',
   session_db_id: 1,
-  project: 'agent-mem',
+  project: 'memindex',
   platform_source: 'claude',
   tool_name: 'Read',
   tool_input: '{"file_path":"/tmp/a.ts"}',
   tool_response: '{"ok":true}',
-  cwd: '/workspace/agent-mem',
+  cwd: '/workspace/memindex',
   prompt_number: 2,
   agent_type: null,
   agent_id: null,
@@ -181,7 +181,7 @@ describe('DataRoutes tool_uses (progressive disclosure layer 4)', () => {
     });
 
     it('never returns tool_input / tool_response in the index listing', () => {
-      const { req, res, jsonSpy } = createMockReqRes(undefined, { project: 'agent-mem' });
+      const { req, res, jsonSpy } = createMockReqRes(undefined, { project: 'memindex' });
       handler(req as Request, res as Response);
 
       const payload = (jsonSpy.mock.calls[0] as any[])[0];

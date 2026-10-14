@@ -18,7 +18,7 @@ import {
 } from '../../src/shared/openrouter-extra-body.js';
 import { logger } from '../../src/utils/logger.js';
 
-// AGENT_MEM_OPENROUTER_EXTRA_BODY (#3040, #2995): provider-specific request
+// MEMINDEX_OPENROUTER_EXTRA_BODY (#3040, #2995): provider-specific request
 // fields for a reasoning model that otherwise spends the output budget
 // thinking. It never replaces the fields that carry the conversation, routing,
 // streaming or the output cap, and it never reaches the cmem gateway.
@@ -122,15 +122,15 @@ describe('buildOpenRouterRequestBody with an extra body', () => {
   });
 });
 
-describe('resolveOpenRouterConfig reads AGENT_MEM_OPENROUTER_EXTRA_BODY from settings', () => {
+describe('resolveOpenRouterConfig reads MEMINDEX_OPENROUTER_EXTRA_BODY from settings', () => {
   const ENV_KEYS = [
-    'AGENT_MEM_OPENROUTER_API_KEY',
-    'AGENT_MEM_OPENROUTER_BASE_URL',
-    'AGENT_MEM_OPENROUTER_MODEL',
-    'AGENT_MEM_OPENROUTER_EXTRA_BODY',
-    'AGENT_MEM_OPENROUTER_TEMPERATURE',
+    'MEMINDEX_OPENROUTER_API_KEY',
+    'MEMINDEX_OPENROUTER_BASE_URL',
+    'MEMINDEX_OPENROUTER_MODEL',
+    'MEMINDEX_OPENROUTER_EXTRA_BODY',
+    'MEMINDEX_OPENROUTER_TEMPERATURE',
     'OPENROUTER_BASE_URL',
-    'AGENT_MEM_ENV_FILE',
+    'MEMINDEX_ENV_FILE',
     'CMEM_PRO_ORIGIN',
   ];
   let tempDir: string;
@@ -146,7 +146,7 @@ describe('resolveOpenRouterConfig reads AGENT_MEM_OPENROUTER_EXTRA_BODY from set
       savedEnv[key] = process.env[key];
       delete process.env[key];
     }
-    process.env.AGENT_MEM_ENV_FILE = join(tempDir, '.env');
+    process.env.MEMINDEX_ENV_FILE = join(tempDir, '.env');
   });
 
   afterEach(() => {
@@ -158,27 +158,27 @@ describe('resolveOpenRouterConfig reads AGENT_MEM_OPENROUTER_EXTRA_BODY from set
   });
 
   const writeSettings = (settings: Record<string, unknown>) =>
-    writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_PROVIDER: 'openrouter', ...settings }));
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_PROVIDER: 'openrouter', ...settings }));
 
   it('reads temperature from settings and lets the environment override it, including zero', () => {
     writeSettings({
-      AGENT_MEM_OPENROUTER_BASE_URL: 'http://localhost:1234/v1',
-      AGENT_MEM_OPENROUTER_TEMPERATURE: '0.7',
-      AGENT_MEM_OPENROUTER_EXTRA_BODY: { temperature: 0.9, top_p: 0.8 },
+      MEMINDEX_OPENROUTER_BASE_URL: 'http://localhost:1234/v1',
+      MEMINDEX_OPENROUTER_TEMPERATURE: '0.7',
+      MEMINDEX_OPENROUTER_EXTRA_BODY: { temperature: 0.9, top_p: 0.8 },
     });
     const request = () => buildOpenRouterRequestBody({ ...resolveOpenRouterConfig(settingsPath), messages: MESSAGES });
     expect(request().temperature).toBe(0.7);
     expect(request().top_p).toBe(0.8);
-    process.env.AGENT_MEM_OPENROUTER_TEMPERATURE = '0';
+    process.env.MEMINDEX_OPENROUTER_TEMPERATURE = '0';
     expect(request().temperature).toBe(0);
   });
 
   it('reads numeric temperatures from the settings file, including zero', () => {
     for (const temperature of [0.7, 0, 2]) {
       writeSettings({
-        AGENT_MEM_OPENROUTER_BASE_URL: 'http://localhost:1234/v1',
-        AGENT_MEM_OPENROUTER_TEMPERATURE: temperature,
-        AGENT_MEM_OPENROUTER_EXTRA_BODY: { temperature: 0.9 },
+        MEMINDEX_OPENROUTER_BASE_URL: 'http://localhost:1234/v1',
+        MEMINDEX_OPENROUTER_TEMPERATURE: temperature,
+        MEMINDEX_OPENROUTER_EXTRA_BODY: { temperature: 0.9 },
       });
       expect(buildOpenRouterRequestBody({ ...resolveOpenRouterConfig(settingsPath), messages: MESSAGES }).temperature).toBe(temperature);
     }
@@ -186,37 +186,37 @@ describe('resolveOpenRouterConfig reads AGENT_MEM_OPENROUTER_EXTRA_BODY from set
 
   it('ignores blank and invalid temperatures, preserving the existing default', () => {
     for (const temperature of ['', ' ', 'invalid', '-1', '2.1', 'Infinity', -0.1, 2.1, true, false, null, [], [0.7], {}, { toString: 0 }, { toString: 0, valueOf: 0 }]) {
-      writeSettings({ AGENT_MEM_OPENROUTER_TEMPERATURE: temperature });
+      writeSettings({ MEMINDEX_OPENROUTER_TEMPERATURE: temperature });
       expect(buildOpenRouterRequestBody({ ...resolveOpenRouterConfig(settingsPath), messages: MESSAGES }).temperature).toBe(0.3);
     }
   });
 
   it('attaches the parsed object for a personal openrouter.ai key', () => {
     writeSettings({
-      AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-v1-personal',
-      AGENT_MEM_OPENROUTER_EXTRA_BODY: '{"reasoning":{"enabled":false}}',
+      MEMINDEX_OPENROUTER_API_KEY: 'sk-or-v1-personal',
+      MEMINDEX_OPENROUTER_EXTRA_BODY: '{"reasoning":{"enabled":false}}',
     });
     expect(resolveOpenRouterConfig(settingsPath).extraBody).toEqual({ reasoning: { enabled: false } });
   });
 
   it('reads the object form from settings.json and the string form from the environment', () => {
     writeSettings({
-      AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-v1-personal',
-      AGENT_MEM_OPENROUTER_EXTRA_BODY: { provider: { sort: 'price' } },
+      MEMINDEX_OPENROUTER_API_KEY: 'sk-or-v1-personal',
+      MEMINDEX_OPENROUTER_EXTRA_BODY: { provider: { sort: 'price' } },
     });
     expect(resolveOpenRouterConfig(settingsPath).extraBody).toEqual({ provider: { sort: 'price' } });
 
-    process.env.AGENT_MEM_OPENROUTER_EXTRA_BODY = '{"thinking":{"type":"disabled"}}';
+    process.env.MEMINDEX_OPENROUTER_EXTRA_BODY = '{"thinking":{"type":"disabled"}}';
     expect(resolveOpenRouterConfig(settingsPath).extraBody).toEqual({ thinking: { type: 'disabled' } });
   });
 
   it('attaches nothing for the cmem gateway tuple', () => {
     writeSettings({
-      AGENT_MEM_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
-      AGENT_MEM_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
-      AGENT_MEM_OPENROUTER_MODEL: 'cmem-observer',
-      AGENT_MEM_OPENROUTER_TEMPERATURE: '0.7',
-      AGENT_MEM_OPENROUTER_EXTRA_BODY: '{"reasoning":{"enabled":false}}',
+      MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
+      MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
+      MEMINDEX_OPENROUTER_MODEL: 'cmem-observer',
+      MEMINDEX_OPENROUTER_TEMPERATURE: '0.7',
+      MEMINDEX_OPENROUTER_EXTRA_BODY: '{"reasoning":{"enabled":false}}',
     });
     const config = resolveOpenRouterConfig(settingsPath);
     expect(config.apiKey).toBe('cm_pro_0123456789abcdef01234567');
@@ -227,8 +227,8 @@ describe('resolveOpenRouterConfig reads AGENT_MEM_OPENROUTER_EXTRA_BODY from set
     const warn = spyOn(logger, 'warn').mockImplementation(() => {});
     try {
       writeSettings({
-        AGENT_MEM_OPENROUTER_API_KEY: 'sk-or-v1-personal',
-        AGENT_MEM_OPENROUTER_EXTRA_BODY: '{not json',
+        MEMINDEX_OPENROUTER_API_KEY: 'sk-or-v1-personal',
+        MEMINDEX_OPENROUTER_EXTRA_BODY: '{not json',
       });
       expect(resolveOpenRouterConfig(settingsPath).extraBody).toBeUndefined();
       expect(resolveOpenRouterConfig(settingsPath).extraBody).toBeUndefined();

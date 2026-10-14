@@ -9,7 +9,7 @@ const skillDir = path.join(projectRoot, 'plugin/skills/mode-creator');
 const tempDirs: string[] = [];
 
 function makeTempDir(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'agent-mem-mode-creator-'));
+  const dir = mkdtempSync(path.join(tmpdir(), 'memindex-mode-creator-'));
   tempDirs.push(dir);
   return dir;
 }
@@ -25,7 +25,7 @@ describe('mode-creator skill', () => {
     expect(content).toContain('Code mode already works well for software work.');
     expect(content).toContain('interactive question tool');
     expect(content).toContain('Never pass the token as an argument.');
-    expect(content).toContain('npx agent-mem restart');
+    expect(content).toContain('npx memindex restart');
     expect(content).toContain('Mode: <mode name> (<mode id>)');
   });
 
@@ -33,12 +33,12 @@ describe('mode-creator skill', () => {
     const dataDir = makeTempDir();
     const settingsPath = path.join(dataDir, 'settings.json');
     writeFileSync(settingsPath, JSON.stringify({
-      AGENT_MEM_MODE: 'code',
-      AGENT_MEM_TELEGRAM_ENABLED: 'true',
-      AGENT_MEM_TELEGRAM_BOT_TOKEN: 'preserve-this-secret',
-      AGENT_MEM_TELEGRAM_CHAT_ID: '12345',
-      AGENT_MEM_TELEGRAM_TRIGGER_TYPES: 'security_alert',
-      AGENT_MEM_TELEGRAM_TRIGGER_CONCEPTS: 'existing-tag',
+      MEMINDEX_MODE: 'code',
+      MEMINDEX_TELEGRAM_ENABLED: 'true',
+      MEMINDEX_TELEGRAM_BOT_TOKEN: 'preserve-this-secret',
+      MEMINDEX_TELEGRAM_CHAT_ID: '12345',
+      MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert',
+      MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS: 'existing-tag',
       UNRELATED_SETTING: 'preserved',
     }));
     const draftPath = path.join(dataDir, 'draft.json');
@@ -67,7 +67,7 @@ describe('mode-creator skill', () => {
       '--telegram-concepts', 'cost-impact',
     ], {
       cwd: projectRoot,
-      env: { ...process.env, AGENT_MEM_DATA_DIR: dataDir },
+      env: { ...process.env, MEMINDEX_DATA_DIR: dataDir },
       encoding: 'utf8',
     });
     expect(result.status, result.stderr).toBe(0);
@@ -76,10 +76,10 @@ describe('mode-creator skill', () => {
     const installed = JSON.parse(readFileSync(path.join(dataDir, 'modes/code--architecture-practice.json'), 'utf8'));
     expect(installed).toEqual(draft);
     const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
-    expect(settings.AGENT_MEM_MODE).toBe('code--architecture-practice');
-    expect(settings.AGENT_MEM_TELEGRAM_TRIGGER_TYPES.split(',')).toEqual(['security_alert', 'design-decision']);
-    expect(settings.AGENT_MEM_TELEGRAM_TRIGGER_CONCEPTS.split(',')).toEqual(['existing-tag', 'cost-impact']);
-    expect(settings.AGENT_MEM_TELEGRAM_BOT_TOKEN).toBe('preserve-this-secret');
+    expect(settings.MEMINDEX_MODE).toBe('code--architecture-practice');
+    expect(settings.MEMINDEX_TELEGRAM_TRIGGER_TYPES.split(',')).toEqual(['security_alert', 'design-decision']);
+    expect(settings.MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS.split(',')).toEqual(['existing-tag', 'cost-impact']);
+    expect(settings.MEMINDEX_TELEGRAM_BOT_TOKEN).toBe('preserve-this-secret');
     expect(settings.UNRELATED_SETTING).toBe('preserved');
   });
 
@@ -94,7 +94,7 @@ describe('mode-creator skill', () => {
       '--mode-id', 'code',
     ], {
       cwd: projectRoot,
-      env: { ...process.env, AGENT_MEM_DATA_DIR: dataDir },
+      env: { ...process.env, MEMINDEX_DATA_DIR: dataDir },
       encoding: 'utf8',
     });
     expect(result.status).toBe(1);

@@ -67,7 +67,7 @@ describe('OpenRouter model unavailable (#3659)', () => {
     expect(error.code).toBe('model_unavailable');
     expect(error.message).toContain('model unavailable (status 404)');
     expect(error.message).toContain('It is recommended to migrate to xiaomi/mimo-v2.5');
-    expect(error.action).toContain('AGENT_MEM_OPENROUTER_MODEL');
+    expect(error.action).toContain('MEMINDEX_OPENROUTER_MODEL');
     expect(error.url).toBe('https://openrouter.ai/models');
     // One request, for the model the user configured: nothing is retried and
     // no other model is silently substituted.
@@ -96,7 +96,7 @@ describe('OpenRouter model unavailable (#3659)', () => {
     let dataDir: string;
 
     beforeEach(() => {
-      dataDir = mkdtempSync(join(tmpdir(), 'agent-mem-model-unavailable-'));
+      dataDir = mkdtempSync(join(tmpdir(), 'memindex-model-unavailable-'));
     });
 
     afterEach(() => {
@@ -122,14 +122,14 @@ describe('OpenRouter model unavailable (#3659)', () => {
       const warning = renderObserverHealthWarning(readObserverHealth(healthPath)!);
 
       expect(warning).toContain('Latest error: OpenRouter model unavailable (status 404): This model has been deprecated.');
-      expect(warning).toContain('What to do: Set AGENT_MEM_OPENROUTER_MODEL in ~/.agent-mem/settings.json');
+      expect(warning).toContain('What to do: Set MEMINDEX_OPENROUTER_MODEL in ~/.memindex/settings.json');
       expect(warning).toContain('Link: https://openrouter.ai/models');
       expect(warning).not.toContain('spend limit');
       // Every restarted generator asks for the same retired model, so the
       // warning must not send the user to the restart link.
       expect(warning).toContain('Restarting will NOT help here');
       expect(warning).not.toContain('Click to restart');
-      expect(warning).not.toContain('npx agent-mem restart');
+      expect(warning).not.toContain('npx memindex restart');
     });
   });
 });

@@ -32,26 +32,26 @@ const realWorkspacePathSnapshot = { ...realWorkspacePath };
 mock.module('../../src/shared/SettingsDefaultsManager.js', () => ({
   SettingsDefaultsManager: {
     get: (key: string) => {
-      if (key === 'AGENT_MEM_DATA_DIR') return join(homedir(), '.agent-mem');
+      if (key === 'MEMINDEX_DATA_DIR') return join(homedir(), '.memindex');
       return '';
     },
     getInt: () => 0,
-    loadFromFile: () => ({ AGENT_MEM_EXCLUDED_PROJECTS: [] }),
+    loadFromFile: () => ({ MEMINDEX_EXCLUDED_PROJECTS: [] }),
   },
 }));
 
-// The File Read Gate reads AGENT_MEM_FILE_READ_GATE_ENABLED through
+// The File Read Gate reads MEMINDEX_FILE_READ_GATE_ENABLED through
 // loadFromFileOnce. Spread the real module so none of its exports vanish for
-// later test files; keep AGENT_MEM_EXCLUDED_PROJECTS for shouldTrackProject.
+// later test files; keep MEMINDEX_EXCLUDED_PROJECTS for shouldTrackProject.
 let fileReadGateSetting: string | undefined = 'true';
-// #4558 — runtime-selector reads AGENT_MEM_RUNTIME and the server keys
+// #4558 — runtime-selector reads MEMINDEX_RUNTIME and the server keys
 // through the same loadFromFileOnce; tests flip this to exercise server mode.
 let runtimeSettings: Record<string, string> = {};
 mock.module('../../src/shared/hook-settings.js', () => ({
   ...realHookSettingsSnapshot,
   loadFromFileOnce: () => ({
-    AGENT_MEM_EXCLUDED_PROJECTS: '',
-    AGENT_MEM_FILE_READ_GATE_ENABLED: fileReadGateSetting,
+    MEMINDEX_EXCLUDED_PROJECTS: '',
+    MEMINDEX_FILE_READ_GATE_ENABLED: fileReadGateSetting,
     ...runtimeSettings,
   }),
 }));
@@ -176,9 +176,9 @@ beforeEach(() => {
 
   // #3480 — the per-(session,file) injection gate persists in the SQLite DB
   // under DATA_DIR. Point it at a fresh per-test dir so each test starts with an
-  // empty gate table and the real ~/.agent-mem is never touched.
-  prevDataDir = process.env.AGENT_MEM_DATA_DIR;
-  process.env.AGENT_MEM_DATA_DIR = join(tmpDir, 'data');
+  // empty gate table and the real ~/.memindex is never touched.
+  prevDataDir = process.env.MEMINDEX_DATA_DIR;
+  process.env.MEMINDEX_DATA_DIR = join(tmpDir, 'data');
 
   loggerSpies = [
     spyOn(logger, 'info').mockImplementation(() => {}),
@@ -194,8 +194,8 @@ afterEach(() => {
     fetchSpy.mockRestore();
     fetchSpy = null;
   }
-  if (prevDataDir === undefined) delete process.env.AGENT_MEM_DATA_DIR;
-  else process.env.AGENT_MEM_DATA_DIR = prevDataDir;
+  if (prevDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+  else process.env.MEMINDEX_DATA_DIR = prevDataDir;
   try { rmSync(tmpDir, { recursive: true, force: true }); } catch {}
 });
 
@@ -550,7 +550,7 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
     // injection.
     const blocker = join(tmpDir, 'not-a-directory');
     writeFileSync(blocker, '');
-    process.env.AGENT_MEM_DATA_DIR = join(blocker, 'data');
+    process.env.MEMINDEX_DATA_DIR = join(blocker, 'data');
 
     const first = await fileContextHandler.execute({
       sessionId: 'sess-broken-gate',
@@ -697,10 +697,10 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
 
 describe('fileContextHandler — #4558 (server runtime)', () => {
   const serverSettings = {
-    AGENT_MEM_RUNTIME: 'server',
-    AGENT_MEM_SERVER_URL: 'https://mem.example.test',
-    AGENT_MEM_SERVER_API_KEY: 'test-key',
-    AGENT_MEM_SERVER_PROJECT_ID: 'proj-1',
+    MEMINDEX_RUNTIME: 'server',
+    MEMINDEX_SERVER_URL: 'https://mem.example.test',
+    MEMINDEX_SERVER_API_KEY: 'test-key',
+    MEMINDEX_SERVER_PROJECT_ID: 'proj-1',
   };
 
   it('never calls the worker in server runtime, so no local worker is lazy-spawned', async () => {
@@ -722,7 +722,7 @@ describe('fileContextHandler — #4558 (server runtime)', () => {
   });
 
   it('accepts the legacy server-beta runtime value', async () => {
-    runtimeSettings = { ...serverSettings, AGENT_MEM_RUNTIME: 'server-beta' };
+    runtimeSettings = { ...serverSettings, MEMINDEX_RUNTIME: 'server-beta' };
     fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
       makeObservationsResponse([{ id: 1, created_at_epoch: Date.now() + 60_000 }])
     );
@@ -738,7 +738,7 @@ describe('fileContextHandler — #4558 (server runtime)', () => {
   });
 
   it('still queries the worker when server runtime is incomplete and falls back to worker', async () => {
-    runtimeSettings = { AGENT_MEM_RUNTIME: 'server' };
+    runtimeSettings = { MEMINDEX_RUNTIME: 'server' };
     fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
       makeObservationsResponse([{ id: 1, created_at_epoch: Date.now() + 60_000 }])
     );
@@ -798,7 +798,7 @@ describe('fileContextHandler — File Read Gate', () => {
     expect(output.additionalContext).toBe('');
     expect((output as any).updatedInput).toBeUndefined();
     const reason = output.permissionDecisionReason!;
-    expect(reason).toContain(`Full-file Read blocked by agent-mem: ${gatedFile} has prior observations (listed below).`);
+    expect(reason).toContain(`Full-file Read blocked by memindex: ${gatedFile} has prior observations (listed below).`);
     expect(reason).toContain(`smart_outline(file_path="${gatedFile}")`);
     expect(reason).toContain(`smart_unfold(file_path="${gatedFile}", symbol_name="<name>")`);
     expect(reason).toContain(`get_observations(ids=[${GATED_OBSERVATION_ID}])`);
@@ -818,7 +818,7 @@ describe('fileContextHandler — File Read Gate', () => {
     expect(result.hookSpecificOutput!.additionalContext).toContain('Rate table refactor');
   });
 
-  it('does not deny when AGENT_MEM_FILE_READ_GATE_ENABLED is false — the timeline is context', async () => {
+  it('does not deny when MEMINDEX_FILE_READ_GATE_ENABLED is false — the timeline is context', async () => {
     fileReadGateSetting = 'false';
     answerWithFileHistory();
 
@@ -862,7 +862,7 @@ describe('fileContextHandler — File Read Gate', () => {
 
   it('does not deny a Read whose file stat fails with anything but ENOENT — the timeline is still context', async () => {
     // A path through a regular file: stat fails with ENOTDIR, so the lookup
-    // goes on without its size and mtime checks. A agent-mem failure must
+    // goes on without its size and mtime checks. A memindex failure must
     // never block a Read.
     const unstatablePath = join(gatedFile, 'nested.ts');
     let statErrorCode: string | undefined;
@@ -1096,7 +1096,7 @@ describe('fileContextHandler — File Read Gate', () => {
 
     expect(first.hookSpecificOutput?.permissionDecision).toBe('deny');
     expect(second.hookSpecificOutput?.permissionDecision).toBe('deny');
-    expect(second.hookSpecificOutput?.permissionDecisionReason).toContain('Full-file Read blocked by agent-mem');
+    expect(second.hookSpecificOutput?.permissionDecisionReason).toContain('Full-file Read blocked by memindex');
   });
 
   it('does not re-inject the timeline on a targeted Read after a deny (claim recorded by the deny)', async () => {

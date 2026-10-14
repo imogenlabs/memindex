@@ -43,7 +43,7 @@ describe('SESSION_START_HOOK_LIMIT_MS', () => {
 
     // agy reads `timeout` in seconds (#4196); the PreInvocation hook runs `context`.
     const agyHooks = buildAntigravityHooksConfig('/usr/local/bin/bun', '/opt/plugin/scripts/worker-service.cjs') as Record<string, any>;
-    const contextHook = agyHooks['agent-mem'].PreInvocation[0];
+    const contextHook = agyHooks['memindex'].PreInvocation[0];
     expect(contextHook.command).toEndWith('hook antigravity-cli context');
     expect(contextHook.timeout).toBe(ANTIGRAVITY_HOOK_TIMEOUT_MS / 1000);
   });

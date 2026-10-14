@@ -12,7 +12,7 @@ import { formatRecalledObservationLine } from './grok-bot-untrusted-text.mjs';
 // primitive with three — and only three — changes locked by the plan of record
 // (`plans/2026-09-09-ccs-align.md`, D1/D2/§0.1):
 //   1. Tag is `[ccs-align]`, NOT a second `[awareness]` writer.
-//   2. Path root is seat-owned `~/.agent-mem/ccs-align/<viewerId>/`, never
+//   2. Path root is seat-owned `~/.memindex/ccs-align/<viewerId>/`, never
 //      `agents/<id>/memory/log/`.
 //   3. File is `middle.jsonl` (one JSON record per line).
 //
@@ -112,13 +112,13 @@ export function loadCcsAlignConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): CcsAlignConfig {
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
-  const dataRoot = env.AGENT_MEM_DATA_DIR
-    ? env.AGENT_MEM_DATA_DIR
-    : (settings.AGENT_MEM_DATA_DIR || path.join(homedir(), '.agent-mem'));
+  const dataRoot = env.MEMINDEX_DATA_DIR
+    ? env.MEMINDEX_DATA_DIR
+    : (settings.MEMINDEX_DATA_DIR || path.join(homedir(), '.memindex'));
   return {
-    enabled: settings.AGENT_MEM_CCS_ALIGN_ENABLED === 'true',
-    viewerIds: splitCsv(settings.AGENT_MEM_CCS_ALIGN_VIEWER_IDS),
-    triggerTypes: splitCsv(settings.AGENT_MEM_CCS_ALIGN_TRIGGER_TYPES),
+    enabled: settings.MEMINDEX_CCS_ALIGN_ENABLED === 'true',
+    viewerIds: splitCsv(settings.MEMINDEX_CCS_ALIGN_VIEWER_IDS),
+    triggerTypes: splitCsv(settings.MEMINDEX_CCS_ALIGN_TRIGGER_TYPES),
     triggerConcepts: [],
     dataRoot,
   };

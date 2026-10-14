@@ -25,13 +25,13 @@ export interface DependencyStatus {
 export const CLAUDE_CLI_SETUP_RECHECK_COOLDOWN_MS = 30_000;
 
 export const CLAUDE_CLI_SETUP_REMEDIATION =
-  'Install or update Claude Code CLI, then restart agent-mem. Try `claude update`, ' +
-  '`npm install -g @anthropic-ai/claude-code@latest`, or set CLAUDE_CODE_PATH in ~/.agent-mem/settings.json.';
+  'Install or update Claude Code CLI, then restart memindex. Try `claude update`, ' +
+  '`npm install -g @anthropic-ai/claude-code@latest`, or set CLAUDE_CODE_PATH in ~/.memindex/settings.json.';
 
 /** The Claude observer was pointed at the Codex CLI (CLAUDE_CODE_PATH or PATH). */
 export const CLAUDE_CLI_IS_CODEX_REMEDIATION =
   'The Claude observer resolved the Codex CLI, which cannot run it. To run memory on your ChatGPT/Codex ' +
-  'subscription, set AGENT_MEM_PROVIDER to codex in ~/.agent-mem/settings.json; otherwise point ' +
+  'subscription, set MEMINDEX_PROVIDER to codex in ~/.memindex/settings.json; otherwise point ' +
   'CLAUDE_CODE_PATH at the Claude Code CLI.';
 
 function isCodexExecutable(executablePath: string): boolean {
@@ -47,11 +47,11 @@ function isCodexExecutable(executablePath: string): boolean {
 export const CODEX_CLI_SETUP_RECHECK_COOLDOWN_MS = 5 * 60_000;
 
 export const CODEX_CLI_SETUP_REMEDIATION =
-  'Install the Codex CLI and run `codex login` with your ChatGPT account as the user running agent-mem, ' +
-  'or set AGENT_MEM_CODEX_PATH in ~/.agent-mem/settings.json. Codex starts check again every 5 minutes.';
+  'Install the Codex CLI and run `codex login` with your ChatGPT account as the user running memindex, ' +
+  'or set MEMINDEX_CODEX_PATH in ~/.memindex/settings.json. Codex starts check again every 5 minutes.';
 
 export const OBSERVER_DIR_SETUP_REMEDIATION =
-  'Make the agent-mem data directory (AGENT_MEM_DATA_DIR, ~/.agent-mem by default) a writable directory: ' +
+  'Make the memindex data directory (MEMINDEX_DATA_DIR, ~/.memindex by default) a writable directory: ' +
   'not a file, and not on a read-only volume. The next captured event checks it again.';
 
 /**
@@ -62,12 +62,12 @@ export const OBSERVER_DIR_SETUP_REMEDIATION =
 export const OBSERVER_DIR_UNUSABLE_CODE = 'observer_dir_unusable';
 
 export const UVX_VECTOR_SEARCH_REMEDIATION =
-  'Install uv/uvx and make uvx visible to the worker PATH, then restart agent-mem. ' +
+  'Install uv/uvx and make uvx visible to the worker PATH, then restart memindex. ' +
   'Try `curl -LsSf https://astral.sh/uv/install.sh | sh` or `brew install uv`.';
 
 export const CHROMA_VECTOR_SEARCH_REMEDIATION =
-  'Stop the other agent-mem worker using the same Chroma data directory, or configure a distinct ' +
-  'AGENT_MEM_DATA_DIR / remote Chroma instance, then restart agent-mem.';
+  'Stop the other memindex worker using the same Chroma data directory, or configure a distinct ' +
+  'MEMINDEX_DATA_DIR / remote Chroma instance, then restart memindex.';
 
 const statuses = new Map<DependencyName, DependencyStatus>();
 

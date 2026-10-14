@@ -12,7 +12,7 @@ const db: any = { getSessionStore: () => store, getSessionById: (id: number) => 
 const manager = new SessionManager(db);
 const id = store.createSDKSession('owned-keypool-session', 'owned-keypool-project', 'Inspect owned file');
 const session = manager.initializeSession(id);
-manager.queueObservation(id, { tool_name: 'Read', tool_input: '{}', tool_response: 'owned text', prompt_number: 1, cwd: process.env.AGENT_MEM_DATA_DIR! });
+manager.queueObservation(id, { tool_name: 'Read', tool_input: '{}', tool_response: 'owned text', prompt_number: 1, cwd: process.env.MEMINDEX_DATA_DIR! });
 const mode = ModeManager.getInstance() as any;
 const oldMode = mode.activeMode, oldModeId = mode.activeModeId;
 mode.loadMode('code');
@@ -25,7 +25,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) 
   if (key === 'owned-refused') return Response.json({ error: { code: scenario === '401-control' ? 401 : 400, message: scenario === 'bad-request-control' ? 'Invalid argument: malformed request' : 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: scenario === 'bad-request-control' ? [] : [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_INVALID', domain: 'googleapis.com' }] } }, { status: scenario === '401-control' ? 401 : 400 });
   return Response.json({ candidates: [{ content: { parts: [{ text: '<observation><type>discovery</type><title>Owned key rotation</title></observation>' }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, totalTokenCount: 120 } });
 }});
-const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({ ...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_GEMINI_API_KEY: 'owned-refused', AGENT_MEM_GEMINI_API_KEYS: 'owned-healthy', AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED: 'false', AGENT_MEM_OBSERVE_BARE_PROMPTS: 'false', AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false' }));
+const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({ ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_GEMINI_API_KEY: 'owned-refused', MEMINDEX_GEMINI_API_KEYS: 'owned-healthy', MEMINDEX_GEMINI_RATE_LIMITING_ENABLED: 'false', MEMINDEX_OBSERVE_BARE_PROMPTS: 'false', MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false' }));
 const realFetch = globalThis.fetch;
 const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
   const url = new URL(String(input)); assert.equal(url.hostname, 'generativelanguage.googleapis.com');

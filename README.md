@@ -1,14 +1,14 @@
-# Agent Mem
+# MemIndex
 
 Persistent memory for coding agents.
 
-Your agent forgets everything when a session ends. Agent Mem remembers it. It watches what the agent does, writes short notes about the work, and brings the right ones back at the start of the next session. Decisions, fixes and dead ends carry over, so you stop explaining the same project twice.
+Your agent forgets everything when a session ends. MemIndex remembers it. It watches what the agent does, writes short notes about the work, and brings the right ones back at the start of the next session. Decisions, fixes and dead ends carry over, so you stop explaining the same project twice.
 
 It works with Claude Code and Codex.
 
-> **Status:** private. The rename is done: the plugin is `agent-mem`, memory lives in `~/.agent-mem`, and the worker listens on port 38777. There is no Agent Mem install yet; install steps go here when it ships.
+> **Status:** private. The rename is done: the plugin is `memindex`, memory lives in `~/.memindex`, and the worker listens on port 38777. There is no MemIndex install yet; install steps go here when it ships.
 >
-> Agent Mem is built on [claude-mem](https://github.com/thedotmack/claude-mem) by Alex Newman (Apache-2.0). See `NOTICE`.
+> MemIndex is built on [claude-mem](https://github.com/thedotmack/claude-mem) by Alex Newman (Apache-2.0). See `NOTICE`.
 
 ## What it does
 
@@ -46,4 +46,4 @@ bun test tests
 
 Apache License 2.0. See [LICENSE](LICENSE).
 
-Agent Mem includes code from another Apache 2.0 project. Its copyright notice is kept in [NOTICE](NOTICE), as the license requires.
+MemIndex includes code from another Apache 2.0 project. Its copyright notice is kept in [NOTICE](NOTICE), as the license requires.

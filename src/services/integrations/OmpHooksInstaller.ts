@@ -15,11 +15,11 @@ import { MARKETPLACE_ROOT } from '../../shared/paths.js';
  * worker CLI per event).
  *
  * This installer copies the shipped hook bundle to
- * `~/.omp/agent/hooks/pre/agent-mem.ts`, where OMP loads it for every session
+ * `~/.omp/agent/hooks/pre/memindex.ts`, where OMP loads it for every session
  * regardless of project. Uninstall removes that single file.
  */
 
-const OMP_HOOK_FILENAME = 'agent-mem.ts';
+const OMP_HOOK_FILENAME = 'memindex.ts';
 
 /** OMP's user hook dir: `<agentDir>/hooks/pre`, where agentDir honours
  *  PI_CODING_AGENT_DIR (oh-my-pi docs/hooks.md) and defaults to ~/.omp/agent.
@@ -34,13 +34,13 @@ function ompHookDestination(): string {
 }
 
 /** Trusted locations for the shipped hook. The marketplace root is the
- *  canonical, agent-mem-installed source. A repo/checkout source is honored
+ *  canonical, memindex-installed source. A repo/checkout source is honored
  *  only behind an explicit dev opt-in — never by default: process.cwd() could
  *  be an untrusted repository whose omp/hooks/ would then be installed as a
  *  persistent user-global OMP hook (~/.omp/agent/hooks/pre/). (Greptile P1.) */
 export function findOmpHookSourcePath(): string | null {
   const roots = [MARKETPLACE_ROOT];
-  if (process.env.AGENT_MEM_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
+  if (process.env.MEMINDEX_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
   for (const root of roots) {
     const candidate = path.join(root, 'omp', 'hooks', OMP_HOOK_FILENAME);
     if (existsSync(candidate)) return candidate;
@@ -51,10 +51,10 @@ export function findOmpHookSourcePath(): string | null {
 export async function installOmpHooks(): Promise<number> {
   const source = findOmpHookSourcePath();
   if (!source) {
-    console.error('Could not find the OMP hook bundle shipped with agent-mem.');
-    console.error('  Expected at: <marketplace>/omp/hooks/agent-mem.ts');
-    console.error('  Re-run `npx agent-mem install` to populate the marketplace,');
-    console.error('  or set AGENT_MEM_DEV_HOOK_SOURCE=1 to resolve from the cwd (dev only).');
+    console.error('Could not find the OMP hook bundle shipped with memindex.');
+    console.error('  Expected at: <marketplace>/omp/hooks/memindex.ts');
+    console.error('  Re-run `npx memindex install` to populate the marketplace,');
+    console.error('  or set MEMINDEX_DEV_HOOK_SOURCE=1 to resolve from the cwd (dev only).');
     return 1;
   }
 
@@ -90,7 +90,7 @@ export function uninstallOmpHooks(): number {
 }
 
 export function checkOmpStatus(): number {
-  console.log('\nAgent Mem OMP Integration Status\n');
+  console.log('\nMemIndex OMP Integration Status\n');
   const hooksDir = ompHooksPreDir();
   const destination = ompHookDestination();
   console.log(`Hooks directory: ${hooksDir}`);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Installs that still set upstream CLAUDE_MEM_* variables keep working: AGENT_MEM_* wins, the legacy name fills a gap.
-for (const k of Object.keys(process.env)) { const n = 'AGENT_MEM_' + k.slice(11); if (k.startsWith('CLAUDE_MEM_') && process.env[n] === undefined) process.env[n] = process.env[k]; }
+// Older AGENT_MEM_* and upstream CLAUDE_MEM_* variables keep working: MEMINDEX_* wins, then AGENT_MEM_*, then CLAUDE_MEM_*.
+for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 
 import {
   chmodSync,
@@ -92,13 +92,13 @@ function readJson(filePath, label = filePath) {
 }
 
 function resolveDataDir() {
-  if (process.env.AGENT_MEM_DATA_DIR) return expandHome(process.env.AGENT_MEM_DATA_DIR);
-  const defaultDir = path.join(homedir(), '.agent-mem');
+  if (process.env.MEMINDEX_DATA_DIR) return expandHome(process.env.MEMINDEX_DATA_DIR);
+  const defaultDir = path.join(homedir(), '.memindex');
   const defaultSettings = path.join(defaultDir, 'settings.json');
   if (!existsSync(defaultSettings)) return defaultDir;
-  const parsed = readJson(defaultSettings, 'agent-mem settings');
+  const parsed = readJson(defaultSettings, 'memindex settings');
   const flat = parsed.env && typeof parsed.env === 'object' ? parsed.env : parsed;
-  const configured = flat.AGENT_MEM_DATA_DIR || flat.CLAUDE_MEM_DATA_DIR;
+  const configured = flat.MEMINDEX_DATA_DIR || flat.AGENT_MEM_DATA_DIR || flat.CLAUDE_MEM_DATA_DIR;
   return configured ? expandHome(configured) : defaultDir;
 }
 
@@ -241,18 +241,18 @@ atomicWriteJson(destinationPath, draft);
 let settings = {};
 let settingsBackup = null;
 if (existsSync(settingsPath)) {
-  const parsed = readJson(settingsPath, 'agent-mem settings');
+  const parsed = readJson(settingsPath, 'memindex settings');
   settings = parsed.env && typeof parsed.env === 'object' ? parsed.env : parsed;
-  for (const key of Object.keys(settings)) { const next = 'AGENT_MEM_' + key.slice(11); if (key.startsWith('CLAUDE_MEM_') && settings[next] === undefined) settings[next] = settings[key]; }
+  for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const key of Object.keys(settings)) { const next = 'MEMINDEX_' + key.slice(p.length); if (key.startsWith(p) && settings[next] === undefined) settings[next] = settings[key]; }
   settingsBackup = `${settingsPath}.backup-${backupStamp}`;
   copyFileSync(settingsPath, settingsBackup);
   chmodSync(settingsBackup, 0o600);
 }
-if (!args['no-activate']) settings.AGENT_MEM_MODE = modeId;
+if (!args['no-activate']) settings.MEMINDEX_MODE = modeId;
 if (telegramTypes.length > 0 || telegramConcepts.length > 0) {
-  settings.AGENT_MEM_TELEGRAM_ENABLED = 'true';
-  settings.AGENT_MEM_TELEGRAM_TRIGGER_TYPES = mergeCsv(settings.AGENT_MEM_TELEGRAM_TRIGGER_TYPES, telegramTypes);
-  settings.AGENT_MEM_TELEGRAM_TRIGGER_CONCEPTS = mergeCsv(settings.AGENT_MEM_TELEGRAM_TRIGGER_CONCEPTS, telegramConcepts);
+  settings.MEMINDEX_TELEGRAM_ENABLED = 'true';
+  settings.MEMINDEX_TELEGRAM_TRIGGER_TYPES = mergeCsv(settings.MEMINDEX_TELEGRAM_TRIGGER_TYPES, telegramTypes);
+  settings.MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS = mergeCsv(settings.MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS, telegramConcepts);
 }
 atomicWriteJson(settingsPath, settings);
 

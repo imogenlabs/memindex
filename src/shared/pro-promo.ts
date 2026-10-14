@@ -1,6 +1,6 @@
 /**
  * cmem Pro trial promo copy — the single source of truth for every place
- * agent-mem tells an existing user the trial exists.
+ * memindex tells an existing user the trial exists.
  *
  * Almost nobody running the free plugin knows the trial is there, so the pitch
  * rides along with the messages they already read: the session-start banner,

@@ -15,20 +15,20 @@ const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
   SettingsDefaultsManager: {
     get: (key: string) => {
-      if (key === 'AGENT_MEM_DATA_DIR') return join(homedir(), '.agent-mem');
+      if (key === 'MEMINDEX_DATA_DIR') return join(homedir(), '.memindex');
       return '';
     },
     getInt: () => 0,
-    loadFromFile: () => ({ AGENT_MEM_EXCLUDED_PROJECTS: '' }),
+    loadFromFile: () => ({ MEMINDEX_EXCLUDED_PROJECTS: '' }),
   },
 }));
 
 // loadFromFileOnce() module-caches its result, so mocking SettingsDefaultsManager
 // alone is not enough — an earlier test may have already cached real settings.
 // Mock hook-settings directly so shouldTrackProject() always sees a string
-// AGENT_MEM_EXCLUDED_PROJECTS regardless of global mock/cache state.
+// MEMINDEX_EXCLUDED_PROJECTS regardless of global mock/cache state.
 mock.module('../../../src/shared/hook-settings.js', () => ({
-  loadFromFileOnce: () => ({ AGENT_MEM_EXCLUDED_PROJECTS: '' }),
+  loadFromFileOnce: () => ({ MEMINDEX_EXCLUDED_PROJECTS: '' }),
 }));
 
 const workerCallLog: Array<{ path: string; options: any }> = [];

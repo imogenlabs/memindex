@@ -16,9 +16,9 @@ import {
 import { clearClaudeCliSelfHealAttempts } from './stale-spawn-recovery.js';
 
 interface DependencyPreflightSettings {
-  AGENT_MEM_PROVIDER?: string;
-  AGENT_MEM_CHROMA_ENABLED?: string;
-  AGENT_MEM_CHROMA_UVX_PATH?: string;
+  MEMINDEX_PROVIDER?: string;
+  MEMINDEX_CHROMA_ENABLED?: string;
+  MEMINDEX_CHROMA_UVX_PATH?: string;
 }
 
 interface ClassifiedClaudeSetupError {
@@ -88,7 +88,7 @@ function effectiveUvxEnv(options: WorkerDependencyPreflightOptions): Record<stri
   const additions = getUvxBinDirs({
     homedir,
     isFile,
-    override: options.settings.AGENT_MEM_CHROMA_UVX_PATH,
+    override: options.settings.MEMINDEX_CHROMA_UVX_PATH,
     platform,
   }).filter(dir => {
     if (!pathExists(dir)) return false;
@@ -144,7 +144,7 @@ function resolveUvxCommand(options: WorkerDependencyPreflightOptions): string {
 
   const isFile = options.isFile ?? defaultIsFile;
   const env = effectiveUvxEnv(options);
-  const override = options.settings.AGENT_MEM_CHROMA_UVX_PATH;
+  const override = options.settings.MEMINDEX_CHROMA_UVX_PATH;
   if (override && isFile(override)) {
     return override;
   }
@@ -161,8 +161,8 @@ function resolveUvxCommand(options: WorkerDependencyPreflightOptions): string {
 }
 
 export function runWorkerDependencyPreflight(options: WorkerDependencyPreflightOptions): DependencyHealthSnapshot {
-  const provider = options.settings.AGENT_MEM_PROVIDER || 'claude';
-  const chromaEnabled = options.settings.AGENT_MEM_CHROMA_ENABLED !== 'false';
+  const provider = options.settings.MEMINDEX_PROVIDER || 'claude';
+  const chromaEnabled = options.settings.MEMINDEX_CHROMA_ENABLED !== 'false';
 
   if (provider === 'claude') {
     const findClaudeExecutable = options.findClaudeExecutable ?? (() => defaultFindClaudeExecutable('WORKER'));

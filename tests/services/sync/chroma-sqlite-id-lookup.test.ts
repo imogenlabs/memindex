@@ -113,7 +113,7 @@ const updateCalls = () => calls.filter(c => c.tool === 'chroma_update_documents'
 const deleteCalls = () => calls.filter(c => c.tool === 'chroma_delete_documents');
 
 function newSync(): ChromaSync {
-  const sync = new ChromaSync('agent-mem');
+  const sync = new ChromaSync('memindex');
   return sync;
 }
 

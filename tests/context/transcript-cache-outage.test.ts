@@ -15,8 +15,8 @@ const fixture = String.raw`
   app.get('/api/health', (_req, res) => { healthCalls++; res.status(503).send('owned unavailable worker'); });
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
-  process.env.AGENT_MEM_WORKER_PORT = String(server.address().port);
-  process.env.AGENT_MEM_WORKER_HOST = '127.0.0.1';
+  process.env.MEMINDEX_WORKER_PORT = String(server.address().port);
+  process.env.MEMINDEX_WORKER_HOST = '127.0.0.1';
   const { ModeManager } = await import('./src/services/domain/ModeManager.ts');
   const { cwdToDashed } = await import('./src/services/context/ObservationCompiler.ts');
   const { getProjectContext } = await import('./src/utils/project-name.ts');
@@ -25,11 +25,11 @@ const fixture = String.raw`
   const { ContextCacheService } = await import('./src/services/worker/ContextCacheService.ts');
   const { SearchRoutes } = await import('./src/services/worker/http/routes/SearchRoutes.ts');
   ModeManager.getInstance().loadMode('code');
-  const cwd = join(process.env.AGENT_MEM_DATA_DIR, 'checkout'); mkdirSync(cwd, { recursive: true });
+  const cwd = join(process.env.MEMINDEX_DATA_DIR, 'checkout'); mkdirSync(cwd, { recursive: true });
   const projects = getProjectContext(cwd).allProjects, project = projects.at(-1);
   const sharedKeys = contextCacheKeys(projects, 'claude', false, cwd);
   const mode = process.env.CACHE_OUTAGE_MODE;
-  const store = new SessionStore(join(process.env.AGENT_MEM_DATA_DIR, 'agent-mem.db'));
+  const store = new SessionStore(join(process.env.MEMINDEX_DATA_DIR, 'memindex.db'));
   let cache, routes, safe, live, known, refreshedBeforeBoot;
   if (mode === 'producer') {
     const session = store.createSDKSession('prior-host', project, 'prompt'); store.updateMemorySessionId(session, 'prior-observer');
@@ -73,8 +73,8 @@ function run(mode: string): any {
   const dir = mkdtempSync(join(tmpdir(), 'transcript-cache-outage-'));
   try {
     mkdirSync(join(dir, 'data'));
-    writeFileSync(join(dir, 'data', 'settings.json'), JSON.stringify({ AGENT_MEM_WORKER_AUTOSTART: 'false', AGENT_MEM_CONTEXT_SHOW_LAST_MESSAGE: String(mode !== 'default-outage'), AGENT_MEM_CONTEXT_SHOW_TERMINAL_OUTPUT: 'false', AGENT_MEM_WELCOME_HINT_ENABLED: 'false', AGENT_MEM_PROVIDER: 'codex' }));
-    const result = Bun.spawnSync([process.execPath, '-e', fixture], { cwd: join(import.meta.dir, '../..'), env: { ...process.env, AGENT_MEM_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config'), AGENT_MEM_WORKER_AUTOSTART: 'false', CACHE_OUTAGE_MODE: mode }, stdout: 'pipe', stderr: 'pipe', timeout: 20_000 });
+    writeFileSync(join(dir, 'data', 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_AUTOSTART: 'false', MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE: String(mode !== 'default-outage'), MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT: 'false', MEMINDEX_WELCOME_HINT_ENABLED: 'false', MEMINDEX_PROVIDER: 'codex' }));
+    const result = Bun.spawnSync([process.execPath, '-e', fixture], { cwd: join(import.meta.dir, '../..'), env: { ...process.env, MEMINDEX_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config'), MEMINDEX_WORKER_AUTOSTART: 'false', CACHE_OUTAGE_MODE: mode }, stdout: 'pipe', stderr: 'pipe', timeout: 20_000 });
     if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
     return JSON.parse(new TextDecoder().decode(result.stdout).trim().split('\n').at(-1)!);
   } finally { rmSync(dir, { recursive: true, force: true }); }

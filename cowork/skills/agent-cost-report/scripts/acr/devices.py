@@ -3,7 +3,7 @@
 
 Export (runs on the machine that owns the transcripts): the Phase 1 collector rows for the window plus
 that machine's local sdk_sessions map {memory_session_id -> content_session_id, project, started_at_epoch},
-read from a read-only snapshot of its local agent-mem.db. Only ids, timestamps, token counts and model
+read from a read-only snapshot of its local memindex.db. Only ids, timestamps, token counts and model
 names: no prompt text, no observation text, no settings, no file paths.
 
 Merge (runs on the box): rows join to box-side sessions on memory_session_id (fallback content_session_id);

@@ -11,7 +11,7 @@ const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 const realRuntimeSelectorSnapshot = { ...realRuntimeSelector };
 
 // Settings the handler sees via loadFromFileOnce() (shouldTrackProject).
-let mockSettings: Record<string, string> = { AGENT_MEM_EXCLUDED_PROJECTS: '' };
+let mockSettings: Record<string, string> = { MEMINDEX_EXCLUDED_PROJECTS: '' };
 mock.module('../../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => mockSettings,
 }));
@@ -67,7 +67,7 @@ beforeEach(() => {
   nudgeLog.length = 0;
   recordEventLog.length = 0;
   mockRuntime = { runtime: 'worker' };
-  mockSettings = { AGENT_MEM_EXCLUDED_PROJECTS: '' };
+  mockSettings = { MEMINDEX_EXCLUDED_PROJECTS: '' };
   loggerSpies = [
     spyOn(logger, 'info').mockImplementation(() => {}),
     spyOn(logger, 'debug').mockImplementation(() => {}),
@@ -138,9 +138,9 @@ describe('fileEditHandler — server runtime (data-loss fix)', () => {
     expect(spooledEntries('file_edit')).toHaveLength(1);
   });
 
-  it('honors AGENT_MEM_SKIP_TOOLS in server runtime: an excluded edit never reaches the server', async () => {
+  it('honors MEMINDEX_SKIP_TOOLS in server runtime: an excluded edit never reaches the server', async () => {
     mockRuntime = serverRuntime();
-    mockSettings = { AGENT_MEM_EXCLUDED_PROJECTS: '', AGENT_MEM_SKIP_TOOLS: 'TodoWrite, Write_File ' };
+    mockSettings = { MEMINDEX_EXCLUDED_PROJECTS: '', MEMINDEX_SKIP_TOOLS: 'TodoWrite, Write_File ' };
     const { fileEditHandler } = await import('../../../src/cli/handlers/file-edit.js');
 
     const result = await fileEditHandler.execute(cursorInput());

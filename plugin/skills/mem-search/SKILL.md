@@ -1,6 +1,6 @@
 ---
 name: mem-search
-description: Search agent-mem persistent cross-session memory through enforced progressive disclosure. Use for previous decisions, solutions, work history, and before saving your own durable notes.
+description: Search memindex persistent cross-session memory through enforced progressive disclosure. Use for previous decisions, solutions, work history, and before saving your own durable notes.
 ---
 
 # Memory Search
@@ -108,7 +108,7 @@ server project when available; `save_memory` never writes server notes. A hosted
 read-only connector may have no write tool.
 Keep the note factual, concise, and tied to evidence. Do not save secrets or copy
 whole transcripts. Do not use native memory files as the only record when
-agent-mem note taking is enabled; the configured hooks/watcher can capture
+memindex note taking is enabled; the configured hooks/watcher can capture
 those files, while `save_memory` gives immediate explicit persistence.
 
 ## Compatibility tools

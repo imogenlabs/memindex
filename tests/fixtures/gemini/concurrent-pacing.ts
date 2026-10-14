@@ -17,7 +17,7 @@ const arrivals: number[] = [];
 const sessions = [1, 2, 3].map(index => {
   const id = store.createSDKSession(`owned-pacing-${index}`, 'owned-pacing-project', 'Inspect owned file');
   const session = manager.initializeSession(id);
-  manager.queueObservation(id, { tool_name: 'Read', tool_input: '{}', tool_response: 'owned text', prompt_number: 1, cwd: process.env.AGENT_MEM_DATA_DIR! });
+  manager.queueObservation(id, { tool_name: 'Read', tool_input: '{}', tool_response: 'owned text', prompt_number: 1, cwd: process.env.MEMINDEX_DATA_DIR! });
   return session;
 });
 const timers: ReturnType<typeof setTimeout>[] = [];
@@ -33,7 +33,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) 
   timers.push(setTimeout(() => session.abortController.abort(), 30));
   return Response.json({ candidates: [{ content: { parts: [] }, finishReason: 'SAFETY' }] });
 }});
-const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({ ...SettingsDefaultsManager.getAllDefaults(), AGENT_MEM_GEMINI_API_KEY: 'owned-key', AGENT_MEM_GEMINI_MODEL: 'gemini-flash-lite-latest', AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED: 'true', AGENT_MEM_OBSERVE_BARE_PROMPTS: 'false', AGENT_MEM_FOLDER_CLAUDEMD_ENABLED: 'false' }));
+const settings = spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({ ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_GEMINI_API_KEY: 'owned-key', MEMINDEX_GEMINI_MODEL: 'gemini-flash-lite-latest', MEMINDEX_GEMINI_RATE_LIMITING_ENABLED: 'true', MEMINDEX_OBSERVE_BARE_PROMPTS: 'false', MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false' }));
 const realFetch = globalThis.fetch;
 const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
   assert.ok(String(input).startsWith('https://generativelanguage.googleapis.com/'));

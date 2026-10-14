@@ -50,7 +50,7 @@ const FETCH_TIMEOUT_MS = 3_000;
 export const FALLBACK_CONTEXT_WINDOW_TOKENS = 131_072;
 
 /**
- * Floor for the AGENT_MEM_OBSERVER_CONTEXT_WINDOW override. Prompt
+ * Floor for the MEMINDEX_OBSERVER_CONTEXT_WINDOW override. Prompt
  * scaffolding alone is on the order of 1k tokens, so below this no budget
  * produces a request that fits (PR #3516 review); a smaller override is a
  * misconfiguration and is clamped up with a warning.
@@ -171,7 +171,7 @@ async function fetchCatalogueOnce(): Promise<Map<string, number> | null> {
 }
 
 /**
- * The AGENT_MEM_OBSERVER_CONTEXT_WINDOW override, or null when unset or not a
+ * The MEMINDEX_OBSERVER_CONTEXT_WINDOW override, or null when unset or not a
  * whole positive number. Complete integers only: parseInt('16k') would read a
  * typo as a 16-token window.
  */
@@ -181,7 +181,7 @@ function parseContextWindowOverride(raw: unknown): number | null {
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
   if (parsed < MIN_CONTEXT_WINDOW_TOKENS) {
-    logger.warn('WORKER', 'AGENT_MEM_OBSERVER_CONTEXT_WINDOW below minimum; clamping', {
+    logger.warn('WORKER', 'MEMINDEX_OBSERVER_CONTEXT_WINDOW below minimum; clamping', {
       requested: parsed,
       minimum: MIN_CONTEXT_WINDOW_TOKENS,
     });
@@ -193,7 +193,7 @@ function parseContextWindowOverride(raw: unknown): number | null {
 /**
  * Resolve the observer model's context window in tokens. Never throws.
  *
- * Order: AGENT_MEM_OBSERVER_CONTEXT_WINDOW override (clamped up to
+ * Order: MEMINDEX_OBSERVER_CONTEXT_WINDOW override (clamped up to
  * MIN_CONTEXT_WINDOW_TOKENS) → Claude map → Gemini map → OpenRouter catalogue
  * → FALLBACK_CONTEXT_WINDOW_TOKENS.
  *
@@ -208,7 +208,7 @@ export async function resolveContextWindowTokens(
   apiUrl?: string,
 ): Promise<number> {
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-  const override = parseContextWindowOverride(settings.AGENT_MEM_OBSERVER_CONTEXT_WINDOW);
+  const override = parseContextWindowOverride(settings.MEMINDEX_OBSERVER_CONTEXT_WINDOW);
   if (override !== null) return override;
 
   if (provider === 'claude') {
@@ -290,7 +290,7 @@ export function condenseInputMaxTokens(contextWindowTokens: number | undefined):
   return Math.floor((contextWindowTokens || FALLBACK_CONTEXT_WINDOW_TOKENS) * CONDENSE_INPUT_SHARE);
 }
 
-/** Output-token cap per observer reply when AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS is unset or invalid. */
+/** Output-token cap per observer reply when MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS is unset or invalid. */
 export const DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS = 4096;
 
 /** Fewer cannot hold an observation or a summary; more is a typo. */
@@ -305,7 +305,7 @@ export const OBSERVER_MAX_OUTPUT_TOKENS_BOUNDS = { min: 256, max: 1_000_000 } as
  * so a settings change applies without a restart.
  */
 export function resolveObserverMaxOutputTokens(settingsPath: string = USER_SETTINGS_PATH): number {
-  const raw: unknown = SettingsDefaultsManager.loadFromFile(settingsPath).AGENT_MEM_OBSERVER_MAX_OUTPUT_TOKENS;
+  const raw: unknown = SettingsDefaultsManager.loadFromFile(settingsPath).MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS;
   const trimmed = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : '';
   if (!/^\d+$/.test(trimmed)) return DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS;
   const parsed = Number(trimmed);

@@ -1,7 +1,7 @@
 /**
  * Model-facing memory tools over a `WorkerClient`. Owns schemas, validation,
  * and presentation; execution goes through the worker client.
- * @module dsh-agent-mem/tools
+ * @module dsh-memindex/tools
  */
 
 import type { Context } from './sdk-contract.js'

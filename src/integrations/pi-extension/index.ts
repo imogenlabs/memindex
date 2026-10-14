@@ -78,13 +78,13 @@ export function extractTextContent(content: unknown): string {
     .map(block => block.text).join('\n');
 }
 
-export default function agentMemPi(pi: PiExtensionAPI): void {
+export default function memIndexPi(pi: PiExtensionAPI): void {
   const worker = createHarnessWorkerClient();
   let current: Session | undefined;
   let notificationShown = false;
   const warn = (ctx: PiContext, error: unknown): void => {
     if (!notificationShown && ctx.hasUI && ctx.ui) {
-      ctx.ui.notify('Agent Mem is unavailable. Run npx agent-mem doctor. ' + String(error), 'warning');
+      ctx.ui.notify('MemIndex is unavailable. Run npx memindex doctor. ' + String(error), 'warning');
       notificationShown = true;
     }
   };
@@ -214,8 +214,8 @@ export default function agentMemPi(pi: PiExtensionAPI): void {
     });
     if (current !== session || !session.anchored || session.excluded || !session.memory) return;
     const [head, ...tail] = messages;
-    return { messages: [{ ...head, content: base + '\n\n<agent-mem-context>\n'
-      + session.memory + '\n</agent-mem-context>' }, ...tail] };
+    return { messages: [{ ...head, content: base + '\n\n<memindex-context>\n'
+      + session.memory + '\n</memindex-context>' }, ...tail] };
   });
 
   pi.on('tool_result', (event, ctx) => {

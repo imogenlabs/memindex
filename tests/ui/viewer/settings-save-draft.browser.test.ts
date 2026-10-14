@@ -46,11 +46,11 @@ for (const succeeds of [true, false]) {
         posted = await request.json(); await responseReady;
         return Response.json(succeeds ? { success: true } : { error: 'Owned rejection' }, { status: succeeds ? 200 : 400 });
       }
-      if (path === '/api/settings') return Response.json({ AGENT_MEM_PROVIDER: 'codex', AGENT_MEM_CODEX_MODEL: 'owned-before' });
+      if (path === '/api/settings') return Response.json({ MEMINDEX_PROVIDER: 'codex', MEMINDEX_CODEX_MODEL: 'owned-before' });
       if (path === '/api/projects') return Response.json({ projects: [], sources: [], projectsBySource: {} });
       return new Response('<style>' + styles + '</style><div id="root"></div><script src="/fixture.js"></script>', { headers: { 'Content-Type': 'text/html' } });
     } });
-    const profile = mkdtempSync(join(tmpdir(), 'agent-mem-session-keyboard-'));
+    const profile = mkdtempSync(join(tmpdir(), 'memindex-session-keyboard-'));
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu',
       '--disable-background-networking', '--no-first-run', '--remote-debugging-port=0',
       `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
@@ -140,7 +140,7 @@ for (const succeeds of [true, false]) {
       await send('Input.insertText', { text: 'owned-C' }); await settle();
       const editableAfter = await evaluate(`${model}.value`);
       expect({
-        postedValue: posted.AGENT_MEM_CODEX_MODEL, panelPadding, disabledDuring, pendingValue,
+        postedValue: posted.MEMINDEX_CODEX_MODEL, panelPadding, disabledDuring, pendingValue,
         toggleDisabled, finishedValue, enabledAfter, editableAfter,
       }).toEqual({
         postedValue: 'owned-A', panelPadding: '0px', disabledDuring: true, pendingValue: 'owned-A',

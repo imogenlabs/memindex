@@ -22,7 +22,7 @@ const DEAD_PID = 2147483647;
 const tempDirs: string[] = [];
 
 function makeRegistry() {
-  const dir = path.join(tmpdir(), `agent-mem-superseded-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const dir = path.join(tmpdir(), `memindex-superseded-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   tempDirs.push(dir);
   const registryPath = path.join(dir, 'supervisor.json');
   return { registry: createProcessRegistry(registryPath), registryPath };

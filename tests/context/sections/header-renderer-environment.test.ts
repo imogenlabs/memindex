@@ -5,7 +5,7 @@ import { renderHeader } from '../../../src/services/context/sections/HeaderRende
 import type { ContextConfig, TokenEconomics } from '../../../src/services/context/types.js';
 import { ModeManager } from '../../../src/services/domain/ModeManager.js';
 
-const ENVIRONMENTS_ENV = 'AGENT_MEM_PROJECT_ENVIRONMENTS';
+const ENVIRONMENTS_ENV = 'MEMINDEX_PROJECT_ENVIRONMENTS';
 const savedEnvironments = process.env[ENVIRONMENTS_ENV];
 
 const economics: TokenEconomics = {
@@ -44,6 +44,6 @@ describe('SessionStart header for a named environment (#2737)', () => {
 
   it('leaves an ordinary project name unchanged', () => {
     process.env[ENVIRONMENTS_ENV] = JSON.stringify([{ name: 'acme', patterns: ['~/work/acme/**'] }]);
-    expect(renderHeader('agent-mem', economics, config, false)[0]).toStartWith('# [agent-mem] recent context');
+    expect(renderHeader('memindex', economics, config, false)[0]).toStartWith('# [memindex] recent context');
   });
 });

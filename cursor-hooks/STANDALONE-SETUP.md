@@ -1,10 +1,10 @@
-# Agent Mem for Cursor (No Claude Code Required)
+# MemIndex for Cursor (No Claude Code Required)
 
 > **Persistent AI Memory for Cursor - Runs Off-Plan**
 
 ## Overview
 
-Use agent-mem's persistent memory in Cursor without a Claude Code subscription. Choose Gemini or OpenRouter to keep memory work off your Claude plan.
+Use memindex's persistent memory in Cursor without a Claude Code subscription. Choose Gemini or OpenRouter to keep memory work off your Claude plan.
 
 **What You Get**:
 - **Persistent memory** that survives across sessions - your AI remembers what it worked on
@@ -14,7 +14,7 @@ Use agent-mem's persistent memory in Cursor without a Claude Code subscription. 
 
 ✨ **30 Day Free Trial — memory runs off-plan. Get up to 100% more usage from your plan** → https://cmem.ai/pro?from=docs
 
-**Why This Matters**: Every Cursor session starts fresh. Agent Mem bridges that gap - your AI agent builds cumulative knowledge about your codebase, decisions, and patterns over time.
+**Why This Matters**: Every Cursor session starts fresh. MemIndex bridges that gap - your AI agent builds cumulative knowledge about your codebase, decisions, and patterns over time.
 
 ## Prerequisites
 
@@ -32,12 +32,12 @@ Use agent-mem's persistent memory in Cursor without a Claude Code subscription. 
 - Git
 - PowerShell 5.1+ (included with Windows 10/11)
 
-## Step 1: Clone Agent Mem
+## Step 1: Clone MemIndex
 
 ```bash
 # Clone the repository
 git clone https://github.com/thedotmack/claude-mem.git
-cd agent-mem
+cd memindex
 
 # Install dependencies
 bun install
@@ -48,7 +48,7 @@ bun run build
 
 ## Step 2: Configure Provider (Choose One)
 
-Since you don't have Claude Code, you need to configure an AI provider for agent-mem's summarization engine.
+Since you don't have Claude Code, you need to configure an AI provider for memindex's summarization engine.
 
 ### Option A: Gemini (Recommended - No Billing Required)
 
@@ -56,15 +56,15 @@ Gemini lets you create an API key without enabling billing. Request limits vary 
 
 ```bash
 # Create settings directory
-mkdir -p ~/.agent-mem
+mkdir -p ~/.memindex
 
 # Create settings file
-cat > ~/.agent-mem/settings.json << 'EOF'
+cat > ~/.memindex/settings.json << 'EOF'
 {
-  "AGENT_MEM_PROVIDER": "gemini",
-  "AGENT_MEM_GEMINI_API_KEY": "YOUR_GEMINI_API_KEY",
-  "AGENT_MEM_GEMINI_MODEL": "gemini-2.5-flash-lite",
-  "AGENT_MEM_GEMINI_RATE_LIMITING_ENABLED": true
+  "MEMINDEX_PROVIDER": "gemini",
+  "MEMINDEX_GEMINI_API_KEY": "YOUR_GEMINI_API_KEY",
+  "MEMINDEX_GEMINI_MODEL": "gemini-2.5-flash-lite",
+  "MEMINDEX_GEMINI_RATE_LIMITING_ENABLED": true
 }
 EOF
 ```
@@ -76,11 +76,11 @@ EOF
 OpenRouter provides access to many models, including free options.
 
 ```bash
-mkdir -p ~/.agent-mem
-cat > ~/.agent-mem/settings.json << 'EOF'
+mkdir -p ~/.memindex
+cat > ~/.memindex/settings.json << 'EOF'
 {
-  "AGENT_MEM_PROVIDER": "openrouter",
-  "AGENT_MEM_OPENROUTER_API_KEY": "YOUR_OPENROUTER_API_KEY"
+  "MEMINDEX_PROVIDER": "openrouter",
+  "MEMINDEX_OPENROUTER_API_KEY": "YOUR_OPENROUTER_API_KEY"
 }
 EOF
 ```
@@ -88,7 +88,7 @@ EOF
 **Get your API key**: https://openrouter.ai/keys
 
 **Free models available** (ids change; check https://openrouter.ai/models):
-- `cohere/north-mini-code:free` (agent-mem's default)
+- `cohere/north-mini-code:free` (memindex's default)
 - `poolside/laguna-xs-2.1:free`
 
 ### Option C: Claude API (If You Have API Access)
@@ -96,10 +96,10 @@ EOF
 If you have Anthropic API credits but not a Claude Code subscription:
 
 ```bash
-mkdir -p ~/.agent-mem
-cat > ~/.agent-mem/settings.json << 'EOF'
+mkdir -p ~/.memindex
+cat > ~/.memindex/settings.json << 'EOF'
 {
-  "AGENT_MEM_PROVIDER": "claude",
+  "MEMINDEX_PROVIDER": "claude",
   "ANTHROPIC_API_KEY": "YOUR_ANTHROPIC_API_KEY"
 }
 EOF
@@ -108,7 +108,7 @@ EOF
 ## Step 3: Install Cursor Hooks
 
 ```bash
-# From the agent-mem repo directory (recommended - all projects)
+# From the memindex repo directory (recommended - all projects)
 bun run cursor:install -- user
 
 # Or for project-level only:
@@ -164,14 +164,14 @@ The worker runs in the background and handles:
 
 Verify your settings file exists and has valid credentials:
 ```bash
-cat ~/.agent-mem/settings.json
+cat ~/.memindex/settings.json
 ```
 
 ### Worker not starting
 
 Check logs:
 ```bash
-tail -f ~/.agent-mem/logs/worker-$(date +%Y-%m-%d).log
+tail -f ~/.memindex/logs/worker-$(date +%Y-%m-%d).log
 ```
 
 ### Hooks not executing
@@ -226,18 +226,18 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 ```powershell
 # Clone and build
 git clone https://github.com/thedotmack/claude-mem.git
-cd agent-mem
+cd memindex
 bun install
 bun run build
 
 # Configure provider (Gemini example)
-$settingsDir = "$env:USERPROFILE\.agent-mem"
+$settingsDir = "$env:USERPROFILE\.memindex"
 New-Item -ItemType Directory -Force -Path $settingsDir
 
 @"
 {
-  "AGENT_MEM_PROVIDER": "gemini",
-  "AGENT_MEM_GEMINI_API_KEY": "YOUR_GEMINI_API_KEY"
+  "MEMINDEX_PROVIDER": "gemini",
+  "MEMINDEX_GEMINI_API_KEY": "YOUR_GEMINI_API_KEY"
 }
 "@ | Out-File -FilePath "$settingsDir\settings.json" -Encoding UTF8
 

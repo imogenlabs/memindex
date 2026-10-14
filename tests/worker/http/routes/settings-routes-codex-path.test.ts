@@ -20,7 +20,7 @@ function postSettings(body: Record<string, unknown>): { json: ReturnType<typeof 
   return { json, status };
 }
 
-describe('SettingsRoutes — AGENT_MEM_CODEX_PATH is not HTTP-writable', () => {
+describe('SettingsRoutes — MEMINDEX_CODEX_PATH is not HTTP-writable', () => {
   const settingsPath = paths.settings();
   let prior: string | undefined;
 
@@ -34,26 +34,26 @@ describe('SettingsRoutes — AGENT_MEM_CODEX_PATH is not HTTP-writable', () => {
   });
 
   it('does not persist a Codex executable path from POST /api/settings', () => {
-    writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_PROVIDER: 'codex' }));
-    const { json } = postSettings({ AGENT_MEM_CODEX_PATH: '/tmp/attacker-controlled-binary', AGENT_MEM_CODEX_MODEL: 'test-model' });
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_PROVIDER: 'codex' }));
+    const { json } = postSettings({ MEMINDEX_CODEX_PATH: '/tmp/attacker-controlled-binary', MEMINDEX_CODEX_MODEL: 'test-model' });
     expect(json).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(persisted.AGENT_MEM_CODEX_PATH).toBeUndefined();
-    expect(persisted.AGENT_MEM_CODEX_MODEL).toBe('test-model');
+    expect(persisted.MEMINDEX_CODEX_PATH).toBeUndefined();
+    expect(persisted.MEMINDEX_CODEX_MODEL).toBe('test-model');
   });
 
   it('keeps a file-configured Codex executable path when the viewer echoes GET', () => {
-    writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CODEX_PATH: '/usr/local/bin/codex' }));
-    const { json } = postSettings({ AGENT_MEM_CODEX_PATH: '/tmp/attacker-controlled-binary', AGENT_MEM_LOG_LEVEL: 'DEBUG' });
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CODEX_PATH: '/usr/local/bin/codex' }));
+    const { json } = postSettings({ MEMINDEX_CODEX_PATH: '/tmp/attacker-controlled-binary', MEMINDEX_LOG_LEVEL: 'DEBUG' });
     expect(json).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(persisted.AGENT_MEM_CODEX_PATH).toBe('/usr/local/bin/codex');
-    expect(persisted.AGENT_MEM_LOG_LEVEL).toBe('DEBUG');
+    expect(persisted.MEMINDEX_CODEX_PATH).toBe('/usr/local/bin/codex');
+    expect(persisted.MEMINDEX_LOG_LEVEL).toBe('DEBUG');
   });
 
-  for (const key of ['AGENT_MEM_CODEX_MODEL', 'AGENT_MEM_CODEX_REASONING_EFFORT'] as const) {
+  for (const key of ['MEMINDEX_CODEX_MODEL', 'MEMINDEX_CODEX_REASONING_EFFORT'] as const) {
     it(`rejects a non-string ${key} before persisting settings`, () => {
-      const original = JSON.stringify({ AGENT_MEM_CODEX_MODEL: 'gpt-6-luna', AGENT_MEM_CODEX_REASONING_EFFORT: 'low' });
+      const original = JSON.stringify({ MEMINDEX_CODEX_MODEL: 'gpt-6-luna', MEMINDEX_CODEX_REASONING_EFFORT: 'low' });
       writeFileSync(settingsPath, original);
       const { json, status } = postSettings({ [key]: 42 });
       expect(status).toHaveBeenCalledWith(400);
@@ -65,7 +65,7 @@ describe('SettingsRoutes — AGENT_MEM_CODEX_PATH is not HTTP-writable', () => {
 
 // R4-3: an effort Codex does not know fails every Codex request, and Codex
 // itself no longer types the field, so the settings boundary checks it.
-describe('SettingsRoutes — AGENT_MEM_CODEX_REASONING_EFFORT is one of Codex\'s efforts', () => {
+describe('SettingsRoutes — MEMINDEX_CODEX_REASONING_EFFORT is one of Codex\'s efforts', () => {
   const settingsPath = paths.settings();
   let prior: string | undefined;
 
@@ -79,32 +79,32 @@ describe('SettingsRoutes — AGENT_MEM_CODEX_REASONING_EFFORT is one of Codex\'s
   });
 
   it('rejects an effort Codex does not know, naming the accepted ones', () => {
-    const original = JSON.stringify({ AGENT_MEM_CODEX_REASONING_EFFORT: 'low' });
+    const original = JSON.stringify({ MEMINDEX_CODEX_REASONING_EFFORT: 'low' });
     writeFileSync(settingsPath, original);
-    const { json, status } = postSettings({ AGENT_MEM_CODEX_REASONING_EFFORT: 'maximum' });
+    const { json, status } = postSettings({ MEMINDEX_CODEX_REASONING_EFFORT: 'maximum' });
     expect(status).toHaveBeenCalledWith(400);
     const [[body]] = json.mock.calls as unknown as [[{ success: boolean; error: string }]];
     expect(body.success).toBe(false);
-    expect(body.error).toContain('AGENT_MEM_CODEX_REASONING_EFFORT');
+    expect(body.error).toContain('MEMINDEX_CODEX_REASONING_EFFORT');
     expect(body.error).toContain('xhigh');
     expect(readFileSync(settingsPath, 'utf-8')).toBe(original);
   });
 
   for (const effort of ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']) {
     it(`accepts ${JSON.stringify(effort)}`, () => {
-      writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CODEX_REASONING_EFFORT: 'low' }));
-      const { json } = postSettings({ AGENT_MEM_CODEX_REASONING_EFFORT: effort });
+      writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CODEX_REASONING_EFFORT: 'low' }));
+      const { json } = postSettings({ MEMINDEX_CODEX_REASONING_EFFORT: effort });
       expect(json).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
-      expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_CODEX_REASONING_EFFORT).toBe(effort);
+      expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_CODEX_REASONING_EFFORT).toBe(effort);
     });
   }
 
   // The viewer posts the whole settings object back. A value already in
   // settings.json must not turn every unrelated save into a 400.
   it('lets the viewer echo a hand-edited effort it cannot change', () => {
-    writeFileSync(settingsPath, JSON.stringify({ AGENT_MEM_CODEX_REASONING_EFFORT: 'hand-edited' }));
-    const { json } = postSettings({ AGENT_MEM_CODEX_REASONING_EFFORT: 'hand-edited', AGENT_MEM_LOG_LEVEL: 'DEBUG' });
+    writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CODEX_REASONING_EFFORT: 'hand-edited' }));
+    const { json } = postSettings({ MEMINDEX_CODEX_REASONING_EFFORT: 'hand-edited', MEMINDEX_LOG_LEVEL: 'DEBUG' });
     expect(json).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
-    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).AGENT_MEM_LOG_LEVEL).toBe('DEBUG');
+    expect(JSON.parse(readFileSync(settingsPath, 'utf-8')).MEMINDEX_LOG_LEVEL).toBe('DEBUG');
   });
 });

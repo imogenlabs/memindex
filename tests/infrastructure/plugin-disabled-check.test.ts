@@ -35,7 +35,7 @@ describe('isPluginDisabledInClaudeSettings (#781)', () => {
   it('should return false when plugin is explicitly enabled', () => {
     const settings = {
       enabledPlugins: {
-        'agent-mem@agent-mem': true
+        'memindex@memindex': true
       }
     };
     writeFileSync(join(tempDir, 'settings.json'), JSON.stringify(settings));
@@ -45,7 +45,7 @@ describe('isPluginDisabledInClaudeSettings (#781)', () => {
   it('should return true when plugin is explicitly disabled', () => {
     const settings = {
       enabledPlugins: {
-        'agent-mem@agent-mem': false
+        'memindex@memindex': false
       }
     };
     writeFileSync(join(tempDir, 'settings.json'), JSON.stringify(settings));

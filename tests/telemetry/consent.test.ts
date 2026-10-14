@@ -17,9 +17,9 @@ const enabledConfig: TelemetryConfig = {
   decidedAt: '2026-06-09T00:00:00.000Z',
 };
 
-// Agent Mem ships no analytics key (AMEM-24); the layering tests below
+// MemIndex ships no analytics key (AMEM-24); the layering tests below
 // assume one is configured, as it must be for telemetry to ever be on.
-const KEY = { AGENT_MEM_TELEMETRY_KEY: 'phc_test_key_for_tests' };
+const KEY = { MEMINDEX_TELEMETRY_KEY: 'phc_test_key_for_tests' };
 
 const disabledConfig: TelemetryConfig = {
   enabled: false,
@@ -45,9 +45,9 @@ describe('resolveTelemetryConsent', () => {
     expect(resolveTelemetryConsent({ ...KEY, DO_NOT_TRACK: '1' }, enabledConfig)).toBe(false);
   });
 
-  it('DO_NOT_TRACK beats AGENT_MEM_TELEMETRY=1', () => {
+  it('DO_NOT_TRACK beats MEMINDEX_TELEMETRY=1', () => {
     expect(
-      resolveTelemetryConsent({ ...KEY, DO_NOT_TRACK: '1', AGENT_MEM_TELEMETRY: '1' }, enabledConfig)
+      resolveTelemetryConsent({ ...KEY, DO_NOT_TRACK: '1', MEMINDEX_TELEMETRY: '1' }, enabledConfig)
     ).toBe(false);
   });
 
@@ -70,30 +70,30 @@ describe('resolveTelemetryConsent', () => {
     expect(resolveTelemetryConsent({ ...KEY, DO_NOT_TRACK: '' }, disabledConfig)).toBe(false);
   });
 
-  it('AGENT_MEM_TELEMETRY=0 beats an enabled config', () => {
-    expect(resolveTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: '0' }, enabledConfig)).toBe(false);
-    expect(resolveTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: 'false' }, enabledConfig)).toBe(false);
-    expect(resolveTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: 'off' }, enabledConfig)).toBe(false);
+  it('MEMINDEX_TELEMETRY=0 beats an enabled config', () => {
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: '0' }, enabledConfig)).toBe(false);
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'false' }, enabledConfig)).toBe(false);
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'off' }, enabledConfig)).toBe(false);
   });
 
-  it('AGENT_MEM_TELEMETRY=1 enables without any config', () => {
-    expect(resolveTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: '1' }, null)).toBe(true);
-    expect(resolveTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: 'true' }, null)).toBe(true);
-    expect(resolveTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: 'on' }, null)).toBe(true);
+  it('MEMINDEX_TELEMETRY=1 enables without any config', () => {
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: '1' }, null)).toBe(true);
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'true' }, null)).toBe(true);
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'on' }, null)).toBe(true);
   });
 
-  it('AGENT_MEM_TELEMETRY=1 beats a disabled config', () => {
-    expect(resolveTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: '1' }, disabledConfig)).toBe(true);
+  it('MEMINDEX_TELEMETRY=1 beats a disabled config', () => {
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: '1' }, disabledConfig)).toBe(true);
   });
 
-  it('AGENT_MEM_TELEMETRY values are case-insensitive', () => {
-    expect(resolveTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: 'OFF' }, enabledConfig)).toBe(false);
-    expect(resolveTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: 'ON' }, null)).toBe(true);
+  it('MEMINDEX_TELEMETRY values are case-insensitive', () => {
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'OFF' }, enabledConfig)).toBe(false);
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'ON' }, null)).toBe(true);
   });
 
-  it('unrecognized AGENT_MEM_TELEMETRY values fall through to config', () => {
-    expect(resolveTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: 'maybe' }, disabledConfig)).toBe(false);
-    expect(resolveTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: 'maybe' }, null)).toBe(false);
+  it('unrecognized MEMINDEX_TELEMETRY values fall through to config', () => {
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'maybe' }, disabledConfig)).toBe(false);
+    expect(resolveTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'maybe' }, null)).toBe(false);
   });
 
   it('config enabled=true enables with empty env', () => {
@@ -111,21 +111,21 @@ describe('no analytics key (AMEM-24)', () => {
   });
 
   it('stays off when telemetry is turned on but no key is set', () => {
-    expect(explainTelemetryConsent({ AGENT_MEM_TELEMETRY: '1' }, null)).toEqual({ enabled: false, source: 'no-key' });
+    expect(explainTelemetryConsent({ MEMINDEX_TELEMETRY: '1' }, null)).toEqual({ enabled: false, source: 'no-key' });
     expect(explainTelemetryConsent({}, enabledConfig)).toEqual({ enabled: false, source: 'no-key' });
   });
 
   it('an empty key counts as no key', () => {
-    expect(resolveTelemetryConsent({ AGENT_MEM_TELEMETRY_KEY: '', AGENT_MEM_TELEMETRY: '1' }, enabledConfig)).toBe(false);
+    expect(resolveTelemetryConsent({ MEMINDEX_TELEMETRY_KEY: '', MEMINDEX_TELEMETRY: '1' }, enabledConfig)).toBe(false);
   });
 
   it('still lets DO_NOT_TRACK and an explicit off speak first', () => {
     expect(explainTelemetryConsent({ DO_NOT_TRACK: '1' }, null)).toEqual({ enabled: false, source: 'DO_NOT_TRACK' });
-    expect(explainTelemetryConsent({ AGENT_MEM_TELEMETRY: '0' }, null)).toEqual({ enabled: false, source: 'env' });
+    expect(explainTelemetryConsent({ MEMINDEX_TELEMETRY: '0' }, null)).toEqual({ enabled: false, source: 'env' });
   });
 
   it('turns on only with a key and an opt-in', () => {
-    expect(explainTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: '1' }, null)).toEqual({ enabled: true, source: 'env' });
+    expect(explainTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: '1' }, null)).toEqual({ enabled: true, source: 'env' });
     expect(explainTelemetryConsent({ ...KEY }, enabledConfig)).toEqual({ enabled: true, source: 'config' });
   });
 });
@@ -140,19 +140,19 @@ describe('explainTelemetryConsent', () => {
 
   it('DO_NOT_TRACK wins over an enabling env override', () => {
     expect(
-      explainTelemetryConsent({ ...KEY, DO_NOT_TRACK: '1', AGENT_MEM_TELEMETRY: '1' }, enabledConfig)
+      explainTelemetryConsent({ ...KEY, DO_NOT_TRACK: '1', MEMINDEX_TELEMETRY: '1' }, enabledConfig)
     ).toEqual({ enabled: false, source: 'DO_NOT_TRACK' });
   });
 
-  it('attributes AGENT_MEM_TELEMETRY to the env layer (off)', () => {
-    expect(explainTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: '0' }, enabledConfig)).toEqual({
+  it('attributes MEMINDEX_TELEMETRY to the env layer (off)', () => {
+    expect(explainTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: '0' }, enabledConfig)).toEqual({
       enabled: false,
       source: 'env',
     });
   });
 
-  it('attributes AGENT_MEM_TELEMETRY to the env layer (on)', () => {
-    expect(explainTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: 'on' }, null)).toEqual({
+  it('attributes MEMINDEX_TELEMETRY to the env layer (on)', () => {
+    expect(explainTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'on' }, null)).toEqual({
       enabled: true,
       source: 'env',
     });
@@ -174,11 +174,11 @@ describe('explainTelemetryConsent', () => {
   });
 
   it('unrecognized env values fall through to config/default', () => {
-    expect(explainTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: 'maybe' }, disabledConfig)).toEqual({
+    expect(explainTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'maybe' }, disabledConfig)).toEqual({
       enabled: false,
       source: 'config',
     });
-    expect(explainTelemetryConsent({ ...KEY, AGENT_MEM_TELEMETRY: 'maybe' }, null)).toEqual({
+    expect(explainTelemetryConsent({ ...KEY, MEMINDEX_TELEMETRY: 'maybe' }, null)).toEqual({
       enabled: false,
       source: 'default',
     });
@@ -187,8 +187,8 @@ describe('explainTelemetryConsent', () => {
   it('agrees with resolveTelemetryConsent for every layer', () => {
     const cases: Array<[NodeJS.ProcessEnv, TelemetryConfig | null]> = [
       [{ DO_NOT_TRACK: '1' }, enabledConfig],
-      [{ AGENT_MEM_TELEMETRY: '0' }, enabledConfig],
-      [{ AGENT_MEM_TELEMETRY: '1' }, disabledConfig],
+      [{ MEMINDEX_TELEMETRY: '0' }, enabledConfig],
+      [{ MEMINDEX_TELEMETRY: '1' }, disabledConfig],
       [{}, enabledConfig],
       [{}, disabledConfig],
       [{}, null],
@@ -208,15 +208,15 @@ describe('telemetry config persistence', () => {
   beforeEach(() => {
     tempDir = join(tmpdir(), `telemetry-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tempDir, { recursive: true });
-    previousDataDir = process.env.AGENT_MEM_DATA_DIR;
-    process.env.AGENT_MEM_DATA_DIR = tempDir;
+    previousDataDir = process.env.MEMINDEX_DATA_DIR;
+    process.env.MEMINDEX_DATA_DIR = tempDir;
   });
 
   afterEach(() => {
     if (previousDataDir === undefined) {
-      delete process.env.AGENT_MEM_DATA_DIR;
+      delete process.env.MEMINDEX_DATA_DIR;
     } else {
-      process.env.AGENT_MEM_DATA_DIR = previousDataDir;
+      process.env.MEMINDEX_DATA_DIR = previousDataDir;
     }
     try {
       rmSync(tempDir, { recursive: true, force: true });
@@ -265,7 +265,7 @@ describe('telemetry config persistence', () => {
   describe('saveTelemetryConfig', () => {
     it('creates the data dir if missing', () => {
       const nestedDir = join(tempDir, 'nested', 'data-dir');
-      process.env.AGENT_MEM_DATA_DIR = nestedDir;
+      process.env.MEMINDEX_DATA_DIR = nestedDir;
 
       saveTelemetryConfig(disabledConfig);
 
