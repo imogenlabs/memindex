@@ -1,0 +1,22 @@
+name: zz-debug
+on: pull_request
+jobs:
+  d:
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    steps:
+      - run: |
+          echo "--env names"; env | cut -d= -f1 | sort | tr '\n' ' '; echo
+          echo "LANG=$LANG LC_ALL=$LC_ALL"; locale 2>&1 | head -3
+          which pgrep lsof uv; pgrep --version; lsof -v 2>&1 | head -2
+          cat /proc/self/status | grep -i -E "^(Name|NSpid)"; mount | grep -E " /proc " ; cat /proc/mounts | grep proc
+          sleep 30 &
+          S=$!
+          pgrep -f -- 'sleep 30' ; echo "rc=$?"
+          bash -c 'exec -a "weird 🧠 (1) a+b" sleep 30' & 
+          sleep 1
+          pgrep -f -- 'weird' ; echo "rc weird=$?"
+          pgrep -f -- 'weird 🧠 \(1\) a\+b' ; echo "rc emoji=$?"
+          pgrep -f -- 'weird .* \(1\)' ; echo "rc noemoji=$?"
+          LC_ALL=C.UTF-8 pgrep -f -- 'weird 🧠 \(1\) a\+b' ; echo "rc utf8=$?"
+          ls -la ~ 2>&1 | head -30
+          kill $S; kill %2 2>/dev/null; true

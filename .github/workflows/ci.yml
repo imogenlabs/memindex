@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+# AMEM-40: every Linux job asks for visual-baselines. That label sits on the six
+# eightly-ci boxes and the larger gitrunners; the small gitrunner7/9 boxes lack it,
+# and gitrunner7 dropped off GitHub mid-install under the sync-api job.
 jobs:
   build:
     name: typecheck · build · test · bundle-size
@@ -136,7 +139,7 @@ jobs:
     # other job gives them one, so until now they never ran in CI. Files are
     # found by search, so a new Postgres test is picked up without editing this.
     name: postgres-backed tests
-    runs-on: [self-hosted, linux, x64, docker-build]
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
     timeout-minutes: 20
     services:
       postgres:
@@ -181,7 +184,7 @@ jobs:
 
   chroma-recycle-gate:
     name: chroma round-trip · worker-recycle orphan gate
-    runs-on: [self-hosted, linux, x64, docker-build]
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
     timeout-minutes: 25
     env:
       MEMINDEX_TEST_CHROMA: '1'
@@ -264,7 +267,7 @@ jobs:
 
   sync-hub:
     name: sync-hub worker (DO anti-pattern grep · vitest · WS suite)
-    runs-on: [self-hosted, linux, x64, docker-build]
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -318,7 +321,7 @@ jobs:
 
   sync-api:
     name: sync-api (postgres · protocol v2 · matrix e2e)
-    runs-on: [self-hosted, linux, x64, docker-build]
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
     timeout-minutes: 20
     services:
       postgres:
@@ -366,7 +369,7 @@ jobs:
 
   clean-room-deps:
     name: clean-room dependency closure smoke
-    runs-on: [self-hosted, linux, x64, docker-build]
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -406,7 +409,7 @@ jobs:
 
   server-runtime-e2e-docker:
     name: server-runtime e2e (docker · pg + valkey)
-    runs-on: [self-hosted, linux, x64, docker-build]
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
     timeout-minutes: 30
     # Docker is available on the docker-build self-hosted runners (AMEM-40). This job runs the
     # full server-runtime e2e (#2550): real Postgres + Valkey, queue durability,
