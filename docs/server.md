@@ -18,9 +18,9 @@ and a key. This is free; there is no plan to buy.
    Docker stack:
 
    ```sh
-   SERVER="docker compose exec memindex-server bun /opt/memindex/scripts/server-service.cjs"
-   $SERVER server api-key create --name "laptop"  --scope memories:read,memories:write
-   $SERVER server api-key create --name "desktop" --scope memories:read,memories:write
+   memkeys() { docker compose exec memindex-server bun /opt/memindex/scripts/server-service.cjs server api-key "$@"; }
+   memkeys create --name "laptop"  --scope memories:read,memories:write
+   memkeys create --name "desktop" --scope memories:read,memories:write
    ```
 
    The key is shown once. Keep it somewhere safe. Keys made this way land in
@@ -63,10 +63,10 @@ and a real MCP client, and fails if either machine cannot see the other within
 60 seconds.
 
 **Turning a machine off.** Find the key's id with
-`$SERVER server api-key list`, then:
+`memkeys list`, then:
 
 ```sh
-$SERVER server api-key revoke <id>
+memkeys revoke <id>
 ```
 
 The very next request with that key is refused, including from an MCP session
