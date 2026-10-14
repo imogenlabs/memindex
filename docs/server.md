@@ -4,6 +4,70 @@ Claude-Mem Server is the beta server runtime for Claude-Mem 13. It is a
 Postgres-backed, BullMQ-driven, API-key-authenticated runtime that replaces
 the legacy `claude-mem worker` for deployable use cases.
 
+## Connect Claude Code, Codex or any MCP client
+
+One MemIndex server can hold the memory for all your machines. Any MCP client
+that speaks streamable HTTP can search it with nothing but the server address
+and a key. This is free; there is no plan to buy.
+
+1. Give the server a public address (`MEMINDEX_PUBLIC_URL`, for example
+   `https://memory.example.com`) and run it with `MEMINDEX_AUTH_MODE=api-key`.
+2. Make a key for each machine, so you can switch off one without touching the
+   rest:
+
+   ```sh
+   memindex server api-key create --name "laptop"  --scope memories:read,memories:write
+   memindex server api-key create --name "desktop" --scope memories:read,memories:write
+   ```
+
+   The key is shown once. Keep it somewhere safe. Keys made this way land in
+   the server's default team and project, so every machine shares one memory.
+   To use a different one, add `--team <id> --project <id>`.
+3. Add the server to your client. The address is always `<server>/v1/mcp` and
+   the key goes in an `Authorization: Bearer` header.
+
+   Claude Code:
+
+   ```sh
+   claude mcp add --transport http memindex https://memory.example.com/v1/mcp \
+     --header "Authorization: Bearer cmem_your_key_here"
+   ```
+
+   Codex, in `~/.codex/config.toml`:
+
+   ```toml
+   [mcp_servers.memindex]
+   url = "https://memory.example.com/v1/mcp"
+   http_headers = { Authorization = "Bearer cmem_your_key_here" }
+   ```
+
+   Any other client: point it at the same address and send the same header.
+   `GET /v1/connect` (with a key) prints the Claude Code command for your server.
+
+The client gets three tools: `search`, `context` and `recent`. Each takes a
+`projectId`. They are read-only: an MCP key can look at memory but never change
+it. A key limited to one project cannot read another.
+
+**Two machines, one memory.** Each machine saves its own observations with its
+own key. A memory saved on the laptop is searchable from the desktop as soon as
+the save finishes, which in practice is under a second. Nothing runs on a timer,
+so there is no sync delay to wait out. The test
+`tests/server/runtime/server-mcp-multi-machine.test.ts` proves it with two keys
+and a real MCP client, and fails if either machine cannot see the other within
+60 seconds.
+
+**Turning a machine off.** Find the key's id with
+`memindex server api-key list`, then:
+
+```sh
+memindex server api-key revoke <id>
+```
+
+The very next request with that key is refused, including from an MCP session
+that is already open. The server looks the key up on every request and keeps no
+copy, so there is nothing to wait for. The other keys carry on. The same test
+file proves this.
+
 ## Architecture
 
 ```
