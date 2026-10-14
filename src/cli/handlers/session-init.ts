@@ -58,6 +58,7 @@ let dependencies = defaultDependencies;
 // of it, so a server fallback still leaves the worker path a real share.
 const SESSION_INIT_SERVER_TIMEOUT_DIVISOR = 2;
 const SERVER_SEMANTIC_QUERY_MAX_TERMS = 12;
+const SERVER_SEMANTIC_CONTEXT_MAX_CHARS = 10_000;
 const SESSION_INIT_MIN_REMAINING_TIMEOUT_MS = 500;
 const CODEX_SESSION_INIT_REQUEST_TIMEOUT_MS = 2_000;
 
@@ -442,7 +443,8 @@ async function readServerSemanticContext(
     }, { timeoutMs });
     const count = Array.isArray(result?.observations) ? result.observations.length : 0;
     logger.debug('HOOK', `Server semantic injection: ${count} observations for prompt`, { count });
-    return typeof result?.context === 'string' ? result.context : '';
+    // /v1/context bounds rows, not text; keep the per-prompt injection small.
+    return typeof result?.context === 'string' ? result.context.slice(0, SERVER_SEMANTIC_CONTEXT_MAX_CHARS) : '';
   } catch (error) {
     logger.warn('HOOK', 'session-init: server semantic context unavailable', {
       error: error instanceof Error ? error.message : String(error),

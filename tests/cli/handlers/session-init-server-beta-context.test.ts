@@ -139,7 +139,7 @@ describe('sessionInitHandler server semantic injection', () => {
             },
             contextObservations: async (input) => {
               serverCalls.contextObservations.push(input);
-              return { observations: [], context: 'server semantic context' };
+              return { observations: [], context: 'server semantic context' + 'x'.repeat(50000) };
             },
           },
         }),
@@ -173,7 +173,7 @@ describe('sessionInitHandler server semantic injection', () => {
       }
       if (!result.continue || !result.suppressOutput) throw new Error('unexpected result ' + JSON.stringify(result));
       const injected = result.hookSpecificOutput;
-      if (injected?.hookEventName !== 'UserPromptSubmit' || injected?.additionalContext !== 'server semantic context') {
+      if (injected?.hookEventName !== 'UserPromptSubmit' || injected?.additionalContext !== ('server semantic context' + 'x'.repeat(50000)).slice(0, 10000)) {
         throw new Error('server context was not injected: ' + JSON.stringify(result));
       }
     `;
