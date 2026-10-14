@@ -38,6 +38,7 @@ import {
 import { logger } from '../../src/utils/logger.js';
 import { DEFAULT_PLATFORM_SOURCE } from '../../src/shared/platform-source.js';
 import { createIsolatedSchema, dropSchema, newApiKey, poolForSchema } from '../sdk/pg-isolation.js';
+import { encode, generateSecret, hostingEnv, orderCreated, sign } from './hosting/fixtures.js';
 
 const DATABASE_URL = process.env.MEMINDEX_TEST_POSTGRES_URL;
 
@@ -104,6 +105,12 @@ const eventBody = (projectId: string, extra: Record<string, unknown> = {}) => ({
 
 // One entry per route the server registers (see "every route has a case").
 const CASES: Record<string, Case> = {
+  // Deletes the CALLER's own team, and only if the body names that team. The
+  // cross-tenant requests name the victim's team, so a refusal is the proof.
+  'POST /v1/account/delete': {
+    verdict: 'refused', write: true, ownerStatus: [200],
+    build: v => [{ path: '/v1/account/delete', body: { confirm: v.teamId } }],
+  },
   'GET /v1/usage': { verdict: 'scoped', teamWide: true, ownerStatus: [200], build: () => [{ path: '/v1/usage' }] },
   'GET /v1/connect': { verdict: 'scoped', teamWide: true, ownerStatus: [200], build: () => [{ path: '/v1/connect' }] },
   'POST /v1/keys': {
@@ -227,6 +234,7 @@ const CASES: Record<string, Case> = {
 // or is given, a tenant's data. The "public routes" test calls the ones that
 // are safe to call and scans what comes back for every tenant's ids.
 const PUBLIC_ROUTES: Record<string, string> = {
+  'POST /v1/webhooks/lemonsqueezy': 'AMEM-14 hosting purchases: takes no API key because LemonSqueezy cannot hold one; every request is checked by HMAC signature over the raw body, refused 401 without it and 404 when billing is off; returns no tenant data (see "hosting webhook")',
   'GET /healthz': 'liveness probe; fixed JSON, no tenant data',
   'GET /v1/info': 'deploy probe; runtime, schema version and aggregate queue depth only',
   'GET /api/health': 'deploy probe; process, dependency and queue health, no tenant data',
@@ -265,6 +273,7 @@ describe('tenant isolation (AMEM-13)', () => {
   let tenantA: Tenant;
   let tenantB: Tenant;
   const spies: ReturnType<typeof spyOn>[] = [];
+  const hostingSecret = generateSecret();
 
   async function http_(req: Req & { method: string; key?: string | null }): Promise<{ status: number; text: string }> {
     const headers: Record<string, string> = { ...(req.headers ?? {}) };
@@ -423,6 +432,9 @@ describe('tenant isolation (AMEM-13)', () => {
       port: 0,
       host: '127.0.0.1',
       persistRuntimeState: false,
+      // AMEM-14: billing on in test mode so the webhook route is live and its
+      // signature check can be tested here. No mail is configured on purpose.
+      hosting: { env: hostingEnv(hostingSecret) },
     });
     await service.start();
     base = `http://127.0.0.1:${service.getRuntimeState().port}`;
@@ -619,6 +631,41 @@ describe('tenant isolation (AMEM-13)', () => {
       for (const m of everything) if (res.text.includes(m)) failures.push(`${path} leaked ${m}`);
     }
     expect(failures).toEqual([]);
+  });
+
+  // AMEM-14: the one route that takes no API key. It must refuse anything not
+  // signed with the secret, and a refused request must change nothing.
+  describe('hosting webhook', () => {
+    const teamCount = async () => Number((await dbPool.query('SELECT count(*) AS n FROM teams')).rows[0].n);
+    const post = (body: string, signature: string | null) => fetch(`${base}/v1/webhooks/lemonsqueezy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(signature ? { 'X-Signature': signature } : {}) },
+      body,
+    });
+
+    it('is registered, and is in the reviewed public list', () => {
+      expect(routes.some(r => `${r.method} ${r.path}` === 'POST /v1/webhooks/lemonsqueezy')).toBe(true);
+      expect('POST /v1/webhooks/lemonsqueezy' in PUBLIC_ROUTES).toBe(true);
+    });
+
+    it('rejects an unsigned request, a wrongly signed one and a stale signature, and makes nothing', async () => {
+      const before = await teamCount();
+      const body = encode(orderCreated({ orderId: `forged-${randomUUID().slice(0, 8)}` }));
+      expect((await post(body, null)).status).toBe(401);
+      expect((await post(body, '')).status).toBe(401);
+      expect((await post(body, sign(generateSecret(), body))).status).toBe(401);
+      expect((await post(body, sign(hostingSecret, `${body} `))).status).toBe(401);
+      expect((await post(body, 'a')).status).toBe(401);
+      expect(await teamCount()).toBe(before);
+    });
+
+    it('refuses a forged request that carries a real tenant\'s API key instead of a signature', async () => {
+      const body = encode(orderCreated({ orderId: `forged-${randomUUID().slice(0, 8)}` }));
+      const res = await fetch(`${base}/v1/webhooks/lemonsqueezy`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tenantA.keys.team}` }, body,
+      });
+      expect(res.status).toBe(401);
+    });
   });
 
   describe('admin routes', () => {
