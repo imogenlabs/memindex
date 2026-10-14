@@ -206,6 +206,12 @@ const CASES: Record<string, Case> = {
     verdict: 'refused', write: true, ownerStatus: [200],
     build: v => [{ path: `/v1/memories/${v.observationId}` }],
   },
+  // AMEM-9: queues a reindex of the victim's observation. The queue is the
+  // disabled one here, so a 202 for the owner is just the outbox row.
+  'POST /v1/observations/:id/reindex': {
+    verdict: 'refused', write: true, ownerStatus: [202],
+    build: v => [{ path: `/v1/observations/${v.observationId}/reindex`, body: {} }],
+  },
   'DELETE /v1/projects/:projectId/memory': {
     verdict: 'refused', write: true, ownerStatus: [200],
     build: v => [{ path: `/v1/projects/${v.projectId}/memory` }],
