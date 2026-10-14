@@ -261,6 +261,7 @@ export interface SettingsDefaults {
   MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS: string;
   MEMINDEX_CHROMA_EMBEDDING_FUNCTION: string;  // chroma-mcp embedding function for new collections
   MEMINDEX_CHROMA_UVX_PATH: string;            // uvx binary (or its folder) to launch chroma-mcp with
+  MEMINDEX_SEARCH_RECENCY_DAYS: string;        // Implicit 90-day recency window on date-less semantic searches (#4770); 0 = no window
   // Worker-native cloud sync. Active ⇔ TOKEN, USER_ID, and HUB_URL are all
   // non-empty — there is no separate enabled flag. HUB_URL points at the
   // two-lane sync hub (workers/sync-hub) you run yourself; while it is empty,
@@ -491,6 +492,7 @@ export class SettingsDefaultsManager {
     // collections only — changing it requires re-indexing.
     MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'default',
     MEMINDEX_CHROMA_UVX_PATH: '',            // Empty = search uv's install folders, then PATH (#4195)
+    MEMINDEX_SEARCH_RECENCY_DAYS: '90',      // Date-less semantic search only ranks matches from the last N days (#4770). 0 = no window (every match eligible); an explicit dateStart/dateEnd always wins. Restart the worker after changing it
     MEMINDEX_HOSTING_OFFER: 'false',  // Hosting is not on sale yet: the installer shows no offer unless this is 'true'
     // Worker-native cloud sync to a hub you run yourself: the hub issues the token and user id.
     MEMINDEX_CLOUD_SYNC_TOKEN: '',
