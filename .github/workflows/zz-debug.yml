@@ -2,24 +2,36 @@ name: zz-debug
 on: pull_request
 jobs:
   d:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
     steps:
+      - uses: actions/checkout@v4
       - run: |
           set +e
-          hostname
-          which lsof; echo lsof-rc=$?; pgrep --version
-          echo "--env names"; env | cut -d= -f1 | sort | tr '\n' ' '; echo
-          echo "LANG=$LANG LC_ALL=$LC_ALL"; locale 2>&1 | head -3
-          which pgrep lsof uv; lsof -v 2>&1 | head -2
-          cat /proc/self/status | grep -i -E "^(Name|NSpid)"; mount | grep -E " /proc " ; cat /proc/mounts | grep proc
-          sleep 30 &
-          S=$!
-          pgrep -f -- 'sleep 30' ; echo "rc=$?"
-          bash -c 'exec -a "weird 🧠 (1) a+b" sleep 30' & 
-          sleep 1
-          pgrep -f -- 'weird' ; echo "rc weird=$?"
-          pgrep -f -- 'weird 🧠 \(1\) a\+b' ; echo "rc emoji=$?"
-          pgrep -f -- 'weird .* \(1\)' ; echo "rc noemoji=$?"
-          LC_ALL=C.UTF-8 pgrep -f -- 'weird 🧠 \(1\) a\+b' ; echo "rc utf8=$?"
-          ls -la ~ 2>&1 | head -30
-          kill $S; kill %2 2>/dev/null; true
+          hostname; which lsof pgrep; pgrep --version
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest >/dev/null 2>&1
+          B=$RUNNER_TEMP/bun/node_modules/.bin/bun
+          $B --version
+          cat > $RUNNER_TEMP/p.ts <<'EOT'
+          const dir = '/no/such/memindex 🧠 (1) a+b [c] {2} |^$?* back\\slash/.scratch/on/data';
+          const child = Bun.spawn([process.execPath, '-e', 'setTimeout(() => {}, 5000)', dir], { stdout: 'ignore', stderr: 'ignore' });
+          console.log('execPath', process.execPath, 'pid', child.pid);
+          const cl = await Bun.file(`/proc/${child.pid}/cmdline`).text();
+          console.log('cmdline', JSON.stringify(cl));
+          const lit = dir.replace(/[.[\\()*+?{|^$]/g, '\\$&');
+          for (const [n, a] of [['full', ['-f', '--', lit]], ['short', ['-f', '--', 'memindex']], ['nolit', ['-f', '--', 'back']]] as const) {
+            const r = Bun.spawnSync(['pgrep', ...a]);
+            console.log(n, r.exitCode, JSON.stringify(r.stdout.toString()), JSON.stringify(r.stderr.toString()));
+          }
+          await Bun.sleep(300);
+          const r2 = Bun.spawnSync(['pgrep', '-f', '--', lit]);
+          console.log('after 300ms', r2.exitCode, JSON.stringify(r2.stdout.toString()));
+          child.kill();
+          EOT
+          $B $RUNNER_TEMP/p.ts
+          echo ---- real test
+          npm install --no-audit --no-fund --ignore-scripts >/dev/null 2>&1
+          $B test tests/evals/read-gate-trace-analysis.test.ts 2>&1 | tail -8
