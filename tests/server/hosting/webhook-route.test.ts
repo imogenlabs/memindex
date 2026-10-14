@@ -198,16 +198,16 @@ describe('POST /v1/webhooks/lemonsqueezy', () => {
     expect(store.provisioned[0]!.keyHash).toBe(createHash('sha256').update(key).digest('hex'));
   });
 
-  it('routes subscription events: cancelled waits for the period end, expired and refunded end it now', async () => {
+  it('routes subscription events: cancelled only records the end date, expired and a full refund end it now', async () => {
     const sub = (event: string, over: Record<string, unknown> = {}) =>
       subscriptionEvent({ event, subscriptionId: '55', orderId: '2001', ...over } as never);
     await signed(sub('subscription_created'));
     await signed(sub('subscription_cancelled', { endsAt: '2026-11-14T12:00:00Z' }));          // in the future
-    await signed(sub('subscription_cancelled', { endsAt: '2026-10-01T12:00:00Z', updatedAt: 'x' })); // already past
+    await signed(sub('subscription_cancelled', { endsAt: '2026-10-01T12:00:00Z', updatedAt: 'x' })); // already past: still only a cancel
     await signed(sub('subscription_resumed', { updatedAt: 'y' }));
     await signed(sub('subscription_expired', { updatedAt: 'z' }));
     await signed(orderRefunded('2001', 'refunded'));
-    expect(store.lifecycle.map(l => l.kind)).toEqual(['link', 'cancelled', 'ended', 'resumed', 'ended', 'ended']);
+    expect(store.lifecycle.map(l => l.kind)).toEqual(['link', 'cancelled', 'cancelled', 'resumed', 'ended', 'ended']);
     expect(store.lifecycle[1]!.endsAt?.toISOString()).toBe('2026-11-14T12:00:00.000Z');
     expect(store.lifecycle.every(l => l.orderId === '2001')).toBe(true);
     expect(store.lifecycle[0]!.retentionDays).toBe(30);

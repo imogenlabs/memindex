@@ -83,7 +83,7 @@ export async function handleLemonWebhook(
 
   if (event === 'order_created') return purchase(deps, config, payload, variant);
 
-  const kind = lifecycleKind(deps, payload);
+  const kind = lifecycleKind(payload);
   if (!kind) return reply(200, { outcome: 'ignored', reason: `${event} needs no action` });
 
   const result = await deps.store.applyLifecycle({
@@ -154,16 +154,16 @@ async function purchase(
   return reply(200, { outcome: 'created' });
 }
 
-function lifecycleKind(deps: WebhookDeps, payload: LemonWebhook): LifecycleKind | null {
+function lifecycleKind(payload: LemonWebhook): LifecycleKind | null {
   switch (payload.meta.event_name) {
     case 'subscription_created':
       return 'link';
-    case 'subscription_cancelled': {
+    case 'subscription_cancelled':
       // Cancelled keeps working until the paid period ends (LemonSqueezy's grace
-      // period). It only ends now if that date is already past.
-      const endsAt = parseDate(payload.data.attributes.ends_at);
-      return endsAt && endsAt.getTime() <= deps.now().getTime() ? 'ended' : 'cancelled';
-    }
+      // period). The end is the subscription_expired event, never a date we
+      // compare with our own clock: a cancel and a resume that both arrive late
+      // would otherwise end a customer who is still paying.
+      return 'cancelled';
     case 'subscription_resumed':
     case 'subscription_unpaused':
       return 'resumed';

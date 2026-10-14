@@ -218,14 +218,47 @@ describe('managed hosting purchase (AMEM-14)', () => {
     expect(await count('SELECT count(*) AS n FROM api_keys WHERE team_id = $1 AND revoked_at IS NULL', [t.teamId])).toBe(0);
   });
 
-  it('a cancel that has already passed its end date stops the key at once', async () => {
+  it('a cancel and a resume that both arrive after the old end date leave a paying customer running', async () => {
     const t = await buy();
-    const res = await webhook(subscriptionEvent({
-      event: 'subscription_cancelled', subscriptionId: `s${t.orderId}`, orderId: t.orderId,
-      endsAt: new Date(now.getTime() - DAY).toISOString(),
+    const sub = `s${t.orderId}`;
+    const cancelled = await webhook(subscriptionEvent({
+      event: 'subscription_cancelled', subscriptionId: sub, orderId: t.orderId,
+      updatedAt: '2026-10-14T12:10:00Z', endsAt: new Date(now.getTime() - DAY).toISOString(),
     }));
-    expect(res.json).toEqual({ outcome: 'applied', accountStatus: 'ended' });
-    expect((await call('GET', '/v1/usage', t.key)).status).toBe(403);
+    expect(cancelled.json).toEqual({ outcome: 'applied', accountStatus: 'cancelling' });
+    const resumed = await webhook(subscriptionEvent({ event: 'subscription_resumed', subscriptionId: sub, orderId: t.orderId, updatedAt: '2026-10-14T12:20:00Z' }));
+    expect(resumed.json).toEqual({ outcome: 'applied', accountStatus: 'active' });
+    expect((await call('GET', '/v1/usage', t.key)).status).toBe(200);
+    expect((await dbPool.query('SELECT delete_after FROM hosting_accounts WHERE team_id = $1', [t.teamId])).rows[0].delete_after).toBeNull();
+  });
+
+  it('a key created after the service ended arrives revoked; one created at the same moment cannot escape the ending', async () => {
+    const after = await buy();
+    await webhook(subscriptionEvent({ event: 'subscription_expired', subscriptionId: `s${after.orderId}`, orderId: after.orderId }));
+    const late = newApiKey();
+    await repos.auth.createApiKey({ keyHash: late.hash, teamId: after.teamId, actorId: 't', scopes: ['memories:read', 'memories:write'] });
+    expect((await call('GET', '/v1/usage', late.raw)).status).toBe(403);
+
+    // The race: a key insert is open (not yet committed) while the expiry arrives.
+    // The expiry must wait for it, and then revoke it too.
+    const racing = await buy();
+    const racer = newApiKey();
+    const client = await dbPool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO api_keys (id, key_hash, team_id, actor_id, scopes) VALUES ($1, $2, $3, 't', '["memories:read"]'::jsonb)`,
+        [`race-${racing.orderId}`, racer.hash, racing.teamId],
+      );
+      const expiry = webhook(subscriptionEvent({ event: 'subscription_expired', subscriptionId: `s${racing.orderId}`, orderId: racing.orderId }));
+      await new Promise(resolve => setTimeout(resolve, 300));
+      await client.query('COMMIT');
+      expect((await expiry).json).toEqual({ outcome: 'applied', accountStatus: 'ended' });
+    } finally {
+      client.release();
+    }
+    expect(await count('SELECT count(*) AS n FROM api_keys WHERE team_id = $1 AND revoked_at IS NULL', [racing.teamId])).toBe(0);
+    expect((await call('GET', '/v1/usage', racer.raw)).status).toBe(403);
   });
 
   it('a resumed subscription keeps the key; a full refund ends it; a partial refund does not', async () => {

@@ -376,4 +376,27 @@ CREATE TABLE IF NOT EXISTS hosting_deliveries (
   event_name TEXT NOT NULL,
   received_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- A key inserted for a hosting team whose service has ended arrives already
+-- revoked. This closes the race between ending an account and a key being
+-- created at the same moment: FOR SHARE waits for an ending in progress, and an
+-- ending in progress waits for this insert, so no key can slip between the two.
+CREATE OR REPLACE FUNCTION hosting_revoke_key_of_ended_account() RETURNS trigger AS $$
+DECLARE
+  account_status TEXT;
+BEGIN
+  IF NEW.team_id IS NULL OR NEW.revoked_at IS NOT NULL THEN
+    RETURN NEW;
+  END IF;
+  SELECT status INTO account_status FROM hosting_accounts WHERE team_id = NEW.team_id FOR SHARE;
+  IF account_status IN ('ended', 'deleted') THEN
+    NEW.revoked_at := now();
+  END IF;
+  RETURN NEW;
+END
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS trg_hosting_revoke_key_of_ended_account ON api_keys;
+CREATE TRIGGER trg_hosting_revoke_key_of_ended_account
+  BEFORE INSERT ON api_keys
+  FOR EACH ROW EXECUTE FUNCTION hosting_revoke_key_of_ended_account();
 `;

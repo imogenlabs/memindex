@@ -39,9 +39,9 @@ applied, and an older one is ignored (a late "cancelled" cannot undo a newer
 | LemonSqueezy event | What the server does |
 |---|---|
 | `subscription_created` | Notes the subscription against the order. |
-| `subscription_cancelled` | Records the end date. **The key keeps working** until that date: the buyer has paid for the period. (If the date is already past, it ends now.) |
+| `subscription_cancelled` | Records the end date. **The key keeps working** until LemonSqueezy sends the expiry: the buyer has paid for the period. |
 | `subscription_resumed` / `subscription_unpaused` | Cancels the cancellation. |
-| `subscription_expired` | **Ends the service now:** every key for the team is revoked, so the very next request with it is refused. The data is kept, and a deletion date 30 days out is recorded. |
+| `subscription_expired` | **Ends the service now:** every key for the team is revoked, so the very next request with it is refused. A key created at the same moment is revoked too (a database rule makes sure of it). The data is kept, and a deletion date 30 days out is recorded. |
 | `order_refunded` | A full refund ends the service like an expiry. A partial refund does nothing. |
 | anything else | Acknowledged, no action. |
 
