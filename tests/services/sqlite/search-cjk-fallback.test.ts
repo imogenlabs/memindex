@@ -55,7 +55,7 @@ describe('search in scripts FTS5 cannot segment', () => {
     seedObservation('ko-1', 'cjk-project', '프로젝트 설정을 변경했습니다', '설정을 바꾼 기록');
     seedObservation('bpmf-1', 'cjk-project', 'ㄓㄨㄛ ㄖㄣ ㄊㄢ', 'ㄓㄨㄛ 的紀錄');
     seedObservation('en-1', 'cjk-project', 'Database Path resolution', 'the database path is resolved at startup');
-    seedObservation('mix-1', 'cjk-project', 'memindex 队列积压排查', 'worker 的 pending 队列在重启时被清空');
+    seedObservation('mix-1', 'cjk-project', 'memindex-worker 队列积压排查', 'worker 的 pending 队列在重启时被清空');
     seedObservation('glue-1', 'cjk-project', 'payload解析失败', 'manifest文件在启动时读取');
     seedSummary('glue-2-mem', 'cjk-project', 'cache缓存重建流程');
     seedObservation('fts-1', 'cjk-project', 'orphaned memory cleanup', 'plugin hooks now track version metadata with ambient-total counters');
@@ -124,12 +124,12 @@ describe('search in scripts FTS5 cannot segment', () => {
   // had to sit adjacent in the text to match at all. Term by term is the fix.
   it('finds a mixed-script query whose terms are not adjacent', () => {
     const results = search.searchObservations('memindex 队列', { project: 'cjk-project' });
-    expect(results.map(r => r.title)).toEqual(['memindex 队列积压排查']);
+    expect(results.map(r => r.title)).toEqual(['memindex-worker 队列积压排查']);
   });
 
   it('does not care which order the mixed terms are given in', () => {
     const results = search.searchObservations('队列 memindex', { project: 'cjk-project' });
-    expect(results.map(r => r.title)).toEqual(['memindex 队列积压排查']);
+    expect(results.map(r => r.title)).toEqual(['memindex-worker 队列积压排查']);
   });
 
   it('requires every term, not any of them', () => {
@@ -138,7 +138,7 @@ describe('search in scripts FTS5 cannot segment', () => {
 
   it('matches terms that sit far apart in the same column', () => {
     const results = search.searchObservations('pending 重启', { project: 'cjk-project' });
-    expect(results.map(r => r.title)).toEqual(['memindex 队列积压排查']);
+    expect(results.map(r => r.title)).toEqual(['memindex-worker 队列积压排查']);
   });
 
   // The tokenizer glues a Latin run to the ideographs touching it, so `payload优先使用LLM`

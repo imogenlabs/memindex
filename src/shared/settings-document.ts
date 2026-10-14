@@ -1,6 +1,6 @@
 import { existsSync, renameSync } from 'fs';
 import { readJsonFileWithBom, writeJsonFileAtomic } from './atomic-json.js';
-import { CURRENT_PREFIX, LEGACY_PREFIXES, PREVIOUS_PREFIX, isMemindexKey } from './env-compat.js';
+import { CURRENT_PREFIX, LEGACY_PREFIXES, isMemindexKey } from './env-compat.js';
 
 export type SettingsDocument = Record<string, unknown>;
 
@@ -44,13 +44,13 @@ export function settingsTarget(document: SettingsDocument): SettingsDocument {
 
 /**
  * The document as it is written back: in a nested document, the stale root
- * `MEMINDEX_*` copies are dropped, so a masked or blank copy can never be
+ * `MEMINDEX_*` (and older-prefix) copies are dropped, so a masked or blank copy can never be
  * read, merged, or mistaken for the real value again. A flat document is
  * returned as is.
  */
 export function withoutStaleRootCopies(document: SettingsDocument): SettingsDocument {
   if (classifySettingsDocument(document) !== 'nested') return document;
-  return Object.fromEntries(Object.entries(document).filter(([key]) => !key.startsWith(CURRENT_PREFIX) && !key.startsWith(PREVIOUS_PREFIX)));
+  return Object.fromEntries(Object.entries(document).filter(([key]) => !isMemindexKey(key)));
 }
 
 /**

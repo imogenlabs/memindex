@@ -79,10 +79,10 @@ function readMemIndexSettings(): Record<string, unknown> {
 
 /** Env wins over settings.json, which wins over memindex's own default. */
 function setting(settings: Record<string, unknown>, key: string, fallback: string): string {
-  const legacyKey = key.replace(/^MEMINDEX_/, "CLAUDE_MEM_");
-  const fromEnv = process.env[key] || process.env[legacyKey];
+  const names = [key, key.replace(/^MEMINDEX_/, "AGENT_MEM_"), key.replace(/^MEMINDEX_/, "CLAUDE_MEM_")];
+  const fromEnv = names.map(name => process.env[name]).find(Boolean);
   if (fromEnv) return fromEnv;
-  const fromFile = settings[key] || settings[legacyKey];
+  const fromFile = names.map(name => settings[name]).find(Boolean);
   return typeof fromFile === "string" && fromFile ? fromFile : fallback;
 }
 

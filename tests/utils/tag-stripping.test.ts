@@ -19,6 +19,14 @@ describe('Tag Stripping Utilities', () => {
     loggerSpies.forEach(spy => spy.mockRestore());
   });
 
+  describe('older context tags', () => {
+    it('still strips agent-mem-context and claude-mem-context blocks', () => {
+      for (const name of ['agent-mem-context', 'claude-mem-context']) {
+        expect(stripMemoryTags(`before <${name}>recalled</${name}> after`)).toBe('before  after');
+      }
+    });
+  });
+
   describe('stripMemoryTags on prompts', () => {
     describe('basic tag removal', () => {
       it('should strip single <private> tag and preserve surrounding content', () => {

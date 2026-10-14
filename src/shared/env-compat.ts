@@ -9,7 +9,7 @@
  */
 export const CURRENT_PREFIX = 'MEMINDEX_';
 /** This product's own earlier prefix. */
-export const PREVIOUS_PREFIX = 'AGENT_MEM_';
+const PREVIOUS_PREFIX = 'AGENT_MEM_';
 /** Older prefixes, highest precedence first. */
 export const LEGACY_PREFIXES: readonly string[] = [PREVIOUS_PREFIX, 'CLAUDE_MEM_'];
 

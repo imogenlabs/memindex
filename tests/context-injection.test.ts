@@ -31,6 +31,13 @@ describe('findContextBlockRange', () => {
     expect(rangeOf(`Mentions ${CONTEXT_TAG_OPEN} in prose.\n\nKeep this.\n\n${block}\n`)).toBe(block);
   });
 
+  it('still finds blocks written under the earlier Agent Mem name or by upstream claude-mem', () => {
+    for (const name of ['agent-mem-context', 'claude-mem-context']) {
+      const legacy = `<${name}>\nold\n</${name}>`;
+      expect(rangeOf(`# Notes\n\n${legacy}\n`)).toBe(legacy);
+    }
+  });
+
   it('is null without a complete block', () => {
     expect(findContextBlockRange('# Notes\n')).toBeNull();
     expect(findContextBlockRange(`${CONTEXT_TAG_OPEN}\nnever closed\n`)).toBeNull();

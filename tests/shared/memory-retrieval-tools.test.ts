@@ -9,6 +9,12 @@ describe('memindex retrieval and explicit note classifiers', () => {
       expect(isExplicitMemoryWrite(name)).toBe(false);
     }
   });
+  it('still recognises MCP servers registered under the earlier Agent Mem name', () => {
+    for (const name of ['mcp__plugin_agent-mem_mcp-search__mem_search', 'mcp__agent_mem_remote__get_summaries', 'mcp__agent-mem__get_tool_uses']) {
+      expect(isRecursiveMemoryTool(name)).toBe(true);
+    }
+    expect(isExplicitMemoryWrite('mcp__agent-mem__save_memory')).toBe(true);
+  });
   it('keeps unrelated search tools and explicit writes out of the retrieval gate', () => {
     for (const name of ['search', 'mcp__notion__search', 'mcp__other__mem_search', 'save_memory', 'mcp__mcp_search__save_memory']) expect(isRecursiveMemoryTool(name)).toBe(false);
     for (const name of ['save_memory', 'mcp__mcp_search__save_memory']) expect(isExplicitMemoryWrite(name)).toBe(true);
