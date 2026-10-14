@@ -1,6 +1,9 @@
 name: debug-pg-timing
 on:
   workflow_dispatch:
+  push:
+    branches: [AMEM-22-worker-logs-rotation]
+    paths: ['.github/workflows/debug-pg-timing.yml']
 jobs:
   probe:
     runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
@@ -52,3 +55,4 @@ jobs:
           f=0; for i in $(seq 1 25); do bun test tests/server/runtime/memories-generation-key.test.ts tests/server/generation/summary-starved-input.test.ts >"$RUNNER_TEMP/o.txt" 2>&1 || { f=$((f+1)); echo "FAIL $i"; grep -E "\(fail\)" "$RUNNER_TEMP/o.txt" | head -3; }; done
           echo "PGFILES on $RUNNER_NAME: $f failures of 25"
           grep -hE "^\(pass\).*\[[0-9]{4,}" "$RUNNER_TEMP/o.txt" | head -5
+# touch
