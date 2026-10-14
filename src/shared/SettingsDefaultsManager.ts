@@ -261,6 +261,7 @@ export interface SettingsDefaults {
   MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS: string;
   MEMINDEX_CHROMA_EMBEDDING_FUNCTION: string;  // chroma-mcp embedding function for new collections
   MEMINDEX_CHROMA_UVX_PATH: string;            // uvx binary (or its folder) to launch chroma-mcp with
+  MEMINDEX_SEARCH_RECENCY_DAYS: string;        // Implicit 90-day recency window on date-less semantic searches (#4770); 0 = no window
   // Worker-native cloud sync. Active ⇔ TOKEN, USER_ID, and HUB_URL are all
   // non-empty — there is no separate enabled flag. HUB_URL points at the
   // two-lane sync hub (workers/sync-hub) you run yourself; while it is empty,
@@ -278,6 +279,7 @@ export interface SettingsDefaults {
   MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE: string;
   MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS: string;
   MEMINDEX_LLM_TIMEOUT_MS: string;
+  MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: string;
   MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: string;
   // Observation TV remote broadcast. EMPTY = OFF: the read-only guard is not
   // mounted and the worker behaves exactly as before. Set (with a non-loopback
@@ -372,7 +374,7 @@ export class SettingsDefaultsManager {
     // while transcript watches run.
     MEMINDEX_IDLE_EXIT_SEC: '0',
     MEMINDEX_SKIP_TOOLS: 'ListMcpResourcesTool,SlashCommand,Skill,TodoWrite,AskUserQuestion',
-    MEMINDEX_SKIP_BASH_PATTERNS: '',  // Regex matched against a shell command (Bash; Codex exec_command); when it matches, the observation is skipped. Empty = capture every command. Use alternation for several patterns, e.g. ^(ls|cat|pwd)\b
+    MEMINDEX_SKIP_BASH_PATTERNS: '',  // Regex matched against a shell command (Bash; PowerShell; Codex exec_command); when it matches, the observation is skipped. Empty = capture every command. Use alternation for several patterns, e.g. ^(ls|cat|pwd)\b
     MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'false',  // #2736 — default off preserves current behavior; set 'true' to skip every subagent observation (recommended for heavy Dynamic Workflows users)
     MEMINDEX_SKIP_AGENT_TYPES: '',                 // #2736 — default empty preserves current behavior; recommended value 'workflow-subagent' to drop Dynamic Workflows fan-out noise
     MEMINDEX_CAPTURE_ADVISOR_CALLS: 'false',       // #3165 — opt-in: the Stop hook scans the transcript's tail for advisor calls and stores the advice locally (worker runtime only)
@@ -491,6 +493,7 @@ export class SettingsDefaultsManager {
     // collections only — changing it requires re-indexing.
     MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'default',
     MEMINDEX_CHROMA_UVX_PATH: '',            // Empty = search uv's install folders, then PATH (#4195)
+    MEMINDEX_SEARCH_RECENCY_DAYS: '90',      // Date-less semantic search only ranks matches from the last N days (#4770). 0 = no window (every match eligible); an explicit dateStart/dateEnd always wins. Restart the worker after changing it
     MEMINDEX_HOSTING_OFFER: 'false',  // Hosting is not on sale yet: the installer shows no offer unless this is 'true'
     // Worker-native cloud sync to a hub you run yourself: the hub issues the token and user id.
     MEMINDEX_CLOUD_SYNC_TOKEN: '',
@@ -502,6 +505,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE: '40',  // Drain page size; 200-op content pushes timed out under hub projection_busy
     MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS: '90000',  // Content-push AbortSignal; matches hub PROJECTION_LEASE_MS (90s)
     MEMINDEX_LLM_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),  // Per-attempt deadline for non-streamed observer requests (retry.ts); streamed OpenRouter/OpenAI-compatible requests use a 90s idle timeout + 300s cap (streamed-chat-completion.ts)
+    MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: '90000',  // How long a streamed observer request may stay silent before it is given up (streamed-chat-completion.ts). Raise it for a self-hosted backend that queues requests; 1000 to 300000. Restart the worker after changing it
     MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),  // Oversized-field condensation deadline (field-optimizer.ts); a request to the same backend, so the same deadline
     // Observation TV remote broadcast. EMPTY = OFF: the read-only guard is not
     // mounted and the worker behaves exactly as before. Set (with a non-loopback
@@ -517,9 +521,9 @@ export class SettingsDefaultsManager {
     MEMINDEX_TELEGRAM_WRAPUP_ROUTES: '{}', // JSON project-to-Telegram-route map; entries may carry bot-token overrides.
     MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert,sensitive',
     MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS: '',
-    MEMINDEX_GROK_BOT_AWARENESS_ENABLED: 'true',
-    // Pilot agents: LFG + Orifice. Empty list = no writes.
-    MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: '521e962d-2ec3-4488-bfbc-54d5209ce118,95601360-61f7-4fd9-bb3a-2c976b2b85c0',
+    MEMINDEX_GROK_BOT_AWARENESS_ENABLED: 'false',
+    // Off by default; opt-in by setting the enable flag and agent IDs.
+    MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: '',
     MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'decision,bugfix,security_alert,sensitive',
     MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: '',
     // Optional brainbeat webhook: awareness-trigger matches are POSTed here
@@ -527,8 +531,8 @@ export class SettingsDefaultsManager {
     MEMINDEX_GROK_BOT_WEBHOOK_URL: '',
     MEMINDEX_GROK_BOT_WEBHOOK_SECRET: '',
     // Live Grok Bot Memory INDEX. Worker writes zz-memindex-inject.md as
-    // observations land. Default on; no-op when no Grok Bot seats exist.
-    MEMINDEX_GROK_BOT_INJECT_ENABLED: 'true',
+    // observations land. Default off; no-op when no Grok Bot seats exist.
+    MEMINDEX_GROK_BOT_INJECT_ENABLED: 'false',
     MEMINDEX_GROK_BOT_INJECT_AGENT_IDS: '*',
     MEMINDEX_GROK_BOT_INJECT_TIER: 'episode',
     MEMINDEX_GROK_BOT_INJECT_WINDOW: '80',
@@ -538,7 +542,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_GROK_BOT_INJECT_MAX_LINE_CHARS: '160',
     MEMINDEX_GROK_BOT_INJECT_DEBOUNCE_MS: '1500',
     MEMINDEX_GROK_BOT_INJECT_STANDING_LINE: '',
-    MEMINDEX_CCS_ALIGN_ENABLED: 'true',
+    MEMINDEX_CCS_ALIGN_ENABLED: 'false',
     MEMINDEX_CCS_ALIGN_VIEWER_IDS: 'ccs-align',
     // Copy of the Grok needle list (D6). Same episodic needles, seat-owned cache.
     MEMINDEX_CCS_ALIGN_TRIGGER_TYPES: 'decision,bugfix,security_alert,sensitive',

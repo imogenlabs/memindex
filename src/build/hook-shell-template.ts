@@ -65,8 +65,11 @@ import { legacyNamesOf } from '../shared/env-compat.js';
 // Prepend common tool locations without spawning a login shell on every hook
 // invocation. Setup already used this shape; runtime hooks now match (#3190).
 const CLAUDE_CODE_HOOK_PATH_PRELUDE =
-  'export PATH="$HOME/.nvm/versions/node/v$(ls "$HOME/.nvm/versions/node" 2>/dev/null | ' +
-  "sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)/bin:$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:$PATH\";";
+  'export PATH="$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"; ' +
+  // The newest nvm node goes in front, but only when nvm exists: the probe forks
+  // ls, sed, sort and tail, which is ~3.5s of process start-up per hook on Windows (#4121).
+  'if [ -d "$HOME/.nvm/versions/node" ]; then export PATH="$HOME/.nvm/versions/node/v$(ls "$HOME/.nvm/versions/node" 2>/dev/null | ' +
+  "sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)/bin:$PATH\"; fi;";
 
 const CODEX_CLI_PATH_PRELUDE =
   `_HP=$(printenv PATH 2>/dev/null || true); ` +
