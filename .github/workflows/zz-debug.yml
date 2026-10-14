@@ -2,36 +2,28 @@ name: zz-debug
 on: pull_request
 jobs:
   d:
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    runs-on: [self-hosted, linux, x64, code-quality, visual-baselines]
     steps:
-      - uses: actions/checkout@v4
       - run: |
           set +e
-          hostname; which lsof pgrep; pgrep --version
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest >/dev/null 2>&1
-          B=$RUNNER_TEMP/bun/node_modules/.bin/bun
-          $B --version
-          cat > $RUNNER_TEMP/p.ts <<'EOT'
-          const dir = '/no/such/memindex 🧠 (1) a+b [c] {2} |^$?* back\\slash/.scratch/on/data';
-          const child = Bun.spawn([process.execPath, '-e', 'setTimeout(() => {}, 5000)', dir], { stdout: 'ignore', stderr: 'ignore' });
-          console.log('execPath', process.execPath, 'pid', child.pid);
-          const cl = await Bun.file(`/proc/${child.pid}/cmdline`).text();
-          console.log('cmdline', JSON.stringify(cl));
-          const lit = dir.replace(/[.[\\()*+?{|^$]/g, '\\$&');
-          for (const [n, a] of [['full', ['-f', '--', lit]], ['short', ['-f', '--', 'memindex']], ['nolit', ['-f', '--', 'back']]] as const) {
-            const r = Bun.spawnSync(['pgrep', ...a]);
-            console.log(n, r.exitCode, JSON.stringify(r.stdout.toString()), JSON.stringify(r.stderr.toString()));
-          }
-          await Bun.sleep(300);
-          const r2 = Bun.spawnSync(['pgrep', '-f', '--', lit]);
-          console.log('after 300ms', r2.exitCode, JSON.stringify(r2.stdout.toString()));
-          child.kill();
+          hostname; . /etc/os-release; echo $PRETTY_NAME; pgrep --version; echo "LANG=$LANG LC_ALL=$LC_ALL"; locale -a | head -5; which lsof
+          cat > $RUNNER_TEMP/p.sh <<'EOT'
+          exec -a "$1" sleep 20
           EOT
-          $B $RUNNER_TEMP/p.ts
-          echo ---- real test
-          npm install --no-audit --no-fund --ignore-scripts >/dev/null 2>&1
-          $B test tests/evals/read-gate-trace-analysis.test.ts 2>&1 | tail -8
+          frag() { # name, cmdline, pattern
+            bash $RUNNER_TEMP/p.sh "$2" & P=$!; sleep 0.5
+            out=$(pgrep -f -- "$3" | tr '\n' ' '); echo "$1: pattern=[$3] -> [$out] (child $P)"; kill $P; wait $P 2>/dev/null
+          }
+          frag plain 'abc def' 'abc def'
+          frag emoji 'abc 🧠 def' 'abc 🧠 def'
+          frag parens 'abc (1) def' 'abc \(1\) def'
+          frag plus 'abc a+b def' 'abc a\+b def'
+          frag brack 'abc [c] def' 'abc \[c] def'
+          frag brace 'abc {2} def' 'abc \{2} def'
+          frag pipe 'abc |x def' 'abc \|x def'
+          frag caretdollar 'abc ^$?* def' 'abc \^\$\?\* def'
+          frag backslash 'abc back\slash def' 'abc back\\slash def'
+          frag slashes 'abc /no/such/x/.scratch/on/data' 'abc /no/such/x/\.scratch/on/data'
+          frag dot 'a.b' 'a\.b'
+          frag space2 'a  b' 'a  b'
+          frag long "$(printf 'x%.0s' $(seq 1 120)) tail" "$(printf 'x%.0s' $(seq 1 120)) tail"
