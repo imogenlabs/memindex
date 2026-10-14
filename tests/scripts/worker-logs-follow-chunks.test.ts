@@ -31,7 +31,23 @@ for (const pollDelay of [0, 650]) it(`follows a burst with bounded native reads 
     fs.readSync=function(fd,buffer,offset,length,position){if(owned.has(fd))process.stderr.write('READ_LENGTH:'+length+'\\n');return read.call(this,fd,buffer,offset,length,position);};
     fs.closeSync=function(fd){owned.delete(fd);return close.call(this,fd);};
   `);
-  const child=spawn('node',['--require',preload,join(import.meta.dir,'../../scripts/worker-logs.cjs'),'--follow'],{
+  // The consumer that gets paused must be a Node process. Bun reads a child's
+  // stdout eagerly whatever pause() says (measured on macOS), so pausing it here
+  // would never push back on the follower. The relay holds the follower's stdout
+  // stopped after its first chunk (the old line) until the resume file appears, then forwards everything unchanged.
+  const resumeFile=join(home,'resume');
+  const relay=join(home,'relay.cjs');
+  writeFileSync(relay, `
+    const {spawn}=require('child_process');const {existsSync}=require('fs');
+    const [preload,script,resumeFile]=process.argv.slice(2);
+    const follower=spawn('node',['--require',preload,script,'--follow'],{stdio:['ignore','pipe','inherit']});
+    let held=false;
+    follower.stdout.on('data',chunk=>{process.stdout.write(chunk);if(!held){held=true;follower.stdout.pause();}});
+    const poll=setInterval(()=>{if(existsSync(resumeFile)){clearInterval(poll);follower.stdout.resume();}},10);
+    process.on('SIGTERM',()=>{follower.kill();process.exit(0);});
+    follower.on('exit',()=>process.exit(0));
+  `);
+  const child=spawn('node',[relay,preload,join(import.meta.dir,'../../scripts/worker-logs.cjs'),resumeFile],{
     env:{...process.env,HOME:home,USERPROFILE:home,MEMINDEX_DATA_DIR:'',TZ:'UTC',OWNED_LOG_PATH:log,OWNED_POLL_DELAY_MS:String(pollDelay),OWNED_FIRST_BURST_SIZE:String(Buffer.byteLength('before\n'+'€ captured\n'.repeat(200000)))},
   });
   child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
@@ -41,7 +57,6 @@ for (const pollDelay of [0, 650]) it(`follows a burst with bounded native reads 
   try{
     await wait(()=>output==='before\n');
     const burst='€ captured\n'.repeat(200000);
-    child.stdout.pause();
     if(pollDelay){
       const firstHalf=burst.slice(0,burst.length/2);
       appendFileSync(log,firstHalf);
@@ -70,7 +85,7 @@ for (const pollDelay of [0, 650]) it(`follows a burst with bounded native reads 
     expect(laterPollSizes).toContain(secondBurstSize);
     const laterReadLengths=[...trace.matchAll(/READ_LENGTH:(\d+)/g)].map(match=>Number(match[1]));
     expect(laterReadLengths).toEqual(pausedReadLengths);
-    child.stdout.resume();
+    writeFileSync(resumeFile,'');
     await wait(()=>output.length==='before\n'.length+burst.length+duringBackpressure.length);
     expect(output).toBe('before\n'+burst+duringBackpressure);
     const lengths=[...trace.matchAll(/READ_LENGTH:(\d+)/g)].map(match=>Number(match[1]));

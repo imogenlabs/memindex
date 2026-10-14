@@ -1,9 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { spawn } from 'child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import type { Readable } from 'stream';
 
 const HOOK_IO_PATH = join(import.meta.dir, '..', '..', 'src', 'shared', 'hook-io.ts');
 const CONTEXT = 'x'.repeat(1024 * 1024) + '\nSynthetic context: \u03bb \ud83d\ude80';
@@ -14,6 +12,7 @@ const runtimes = [
 ];
 let fixtureDir: string;
 let fixturePath: string;
+let parentPath: string;
 
 beforeAll(async () => {
   fixtureDir = mkdtempSync(join(tmpdir(), 'memindex-hook-stdout-'));
@@ -52,6 +51,8 @@ beforeAll(async () => {
   if (!build.success) {
     throw new Error(`Failed to build hook stdout fixture: ${build.logs.join('\n')}`);
   }
+  parentPath = join(fixtureDir, 'paused-reader-parent.cjs');
+  writeFileSync(parentPath, PARENT_SOURCE);
   fixturePath = join(fixtureDir, 'fixture.mjs');
   writeFileSync(fixturePath, await build.outputs[0].text());
 });
@@ -68,52 +69,63 @@ interface CapturedOutput {
   marker: string;
 }
 
-function captureWithPausedReader(
+// The paused-pipe parent runs as a Node process and reports back as JSON. Bun's
+// own child_process connects the extra stdio pipes lazily, so as the parent it
+// races a fast child: about one run in eight died with EPIPE on fd 3 or "Failed to
+// connect" on macOS before the code under test had done anything.
+const PARENT_SOURCE = `
+  const { spawn } = require('child_process');
+  const [executable, fixturePath, kind, closeReaderFlag] = process.argv.slice(2);
+  const closeReader = closeReaderFlag === 'true';
+  const child = spawn(executable, [fixturePath, kind], {
+    stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  const stdout = [], stderr = [], marker = [];
+  child.stdout.on('data', chunk => stdout.push(Buffer.from(chunk)));
+  child.stdout.pause();
+  if (closeReader) child.stdout.destroy();
+  child.stderr.on('data', chunk => stderr.push(Buffer.from(chunk)));
+  child.stdio[3].on('data', chunk => {
+    marker.push(Buffer.from(chunk));
+    child.stdout.resume();
+  });
+  child.once('exit', () => child.stdout.resume());
+  const finish = result => process.stdout.write(JSON.stringify(result), () => process.exit(0));
+  // A deadline prevents a broken flush implementation from leaking a child.
+  // Reader release itself uses the fixture's marker or exit, never a sleep.
+  const deadline = setTimeout(() => {
+    child.stdout.resume();
+    child.kill();
+    finish({ error: 'Hook stdout fixture did not finish within 5 seconds' });
+  }, 5000);
+  child.once('error', error => { clearTimeout(deadline); finish({ error: String(error) }); });
+  child.once('close', (code, signal) => {
+    clearTimeout(deadline);
+    finish({
+      code, signal,
+      stdout: Buffer.concat(stdout).toString('utf-8'),
+      stderr: Buffer.concat(stderr).toString('utf-8'),
+      marker: Buffer.concat(marker).toString('utf-8'),
+    });
+  });
+`;
+
+async function captureWithPausedReader(
   executable: string,
   kind: 'json' | 'raw',
   closeReader = false,
 ): Promise<CapturedOutput> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(executable, [fixturePath, kind], {
-      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
-    const stdout: Buffer[] = [];
-    const stderr: Buffer[] = [];
-    const marker: Buffer[] = [];
-    child.stdout!.on('data', chunk => stdout.push(Buffer.from(chunk)));
-    child.stdout!.pause();
-    if (closeReader) child.stdout!.destroy();
-    child.stderr!.on('data', chunk => stderr.push(Buffer.from(chunk)));
-    const drainMarker = child.stdio[3] as Readable;
-    drainMarker.on('data', chunk => {
-      marker.push(Buffer.from(chunk));
-      child.stdout!.resume();
-    });
-    child.once('exit', () => child.stdout!.resume());
-
-    // A deadline prevents a broken flush implementation from leaking a child.
-    // Reader release itself uses the fixture's marker or exit, never a sleep.
-    const deadline = setTimeout(() => {
-      child.stdout!.resume();
-      child.kill();
-      reject(new Error('Hook stdout fixture did not finish within 5 seconds'));
-    }, 5000);
-    child.once('error', error => {
-      clearTimeout(deadline);
-      reject(error);
-    });
-    child.once('close', (code, signal) => {
-      clearTimeout(deadline);
-      resolve({
-        code,
-        signal,
-        stdout: Buffer.concat(stdout).toString('utf-8'),
-        stderr: Buffer.concat(stderr).toString('utf-8'),
-        marker: Buffer.concat(marker).toString('utf-8'),
-      });
-    });
+  const parent = Bun.spawn([nodePath ?? process.execPath, parentPath, executable, fixturePath, kind, String(closeReader)], {
+    stdout: 'pipe',
+    stderr: 'pipe',
   });
+  const [report, parentStderr] = await Promise.all([new Response(parent.stdout).text(), new Response(parent.stderr).text()]);
+  await parent.exited;
+  if (!report) throw new Error(`Paused-reader parent produced no report: ${parentStderr}`);
+  const result = JSON.parse(report);
+  if (result.error) throw new Error(result.error);
+  return result;
 }
 
 describe('hook stdout completes before graceful exit', () => {

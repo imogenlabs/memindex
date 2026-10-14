@@ -22,10 +22,13 @@ afterAll(() => {
 const sessionInitCalls: Array<{ sessionId?: string; prompt?: string; platform?: string }> = [];
 // Set to make the next session-init call fail, as an unreachable worker does.
 let failNextSessionInit = false;
+// Keep failing until the test says otherwise. The watcher test needs this on macOS,
+// where a stray file-system event can make the tailer retry the turn early.
+let failSessionInitUntilReleased = false;
 
 const fakeSessionInit = async (input: { sessionId?: string; prompt?: string; platform?: string }) => {
   if (failNextSessionInit) {
-    failNextSessionInit = false;
+    if (!failSessionInitUntilReleased) failNextSessionInit = false;
     throw new Error('Unable to connect (ECONNREFUSED)');
   }
   sessionInitCalls.push(input);
@@ -124,6 +127,7 @@ describe('TranscriptWatcher with a failed anchor (#3653)', () => {
 
   afterEach(() => {
     failNextSessionInit = false;
+    failSessionInitUntilReleased = false;
     rmSync(tmpRoot, { recursive: true, force: true });
   });
 
@@ -134,6 +138,7 @@ describe('TranscriptWatcher with a failed anchor (#3653)', () => {
     writeFileSync(filePath, `${JSON.stringify(userMessagePayload('Ship the fix'))}\n`);
 
     failNextSessionInit = true;
+    failSessionInitUntilReleased = true;
     const watcher = new TranscriptWatcher({ version: 1, watches: [] }, statePath);
     await (watcher as any).addTailer(filePath, fileWatch, schema);
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -144,6 +149,8 @@ describe('TranscriptWatcher with a failed anchor (#3653)', () => {
     const offsets = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')).offsets : {};
     expect(offsets[filePath] ?? 0).toBe(0);
 
+    failNextSessionInit = false;
+    failSessionInitUntilReleased = false;
     const restarted = new TranscriptWatcher({ version: 1, watches: [] }, statePath);
     await (restarted as any).addTailer(filePath, fileWatch, schema);
     await new Promise(resolve => setTimeout(resolve, 50));
