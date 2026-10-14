@@ -93,6 +93,9 @@ describe('redactSensitive generic built-in patterns', () => {
     ['json style',            '{"password": "hunter22Example"}',            'hunter22Example'],
     ['quoted shell value',    "set DB_PASSWD='hunter22Example' here",       'hunter22Example'],
     ['uppercase key',         'DB_PASSWORD=Sup3rSecretValue',               'Sup3rSecretValue'],
+    // ingestObservation serializes the tool response BEFORE redaction, so JSON
+    // inside tool output reaches the matcher with backslash-escaped quotes.
+    ['escaped json in a serialized tool response', JSON.stringify({ stdout: '{"password":"hunter22Example"}' }), 'hunter22Example'],
   ])('generic_password redacts a %s', (_style, input, secret) => {
     const result = redactSensitive(input, cfg);
     expect(result.counts.generic_password).toBe(1);
@@ -161,6 +164,15 @@ describe('redactSensitive generic built-in patterns', () => {
     const payload = { tool_input: { command: 'echo password=Hunter22Example' } };
     const result = redactJsonStrings(payload, { enabled: true });
     expect(JSON.stringify(result)).not.toContain('Hunter22Example');
+  });
+});
+
+describe('redactSensitive generic built-ins on a serialized tool response', () => {
+  it('redacts an escaped client_secret value', () => {
+    const serialized = JSON.stringify({ stdout: '{"client_secret": "abcdef123456"}' });
+    const result = redactSensitive(serialized, { enabled: true });
+    expect(result.counts.generic_token).toBe(1);
+    expect(result.redacted).not.toContain('abcdef123456');
   });
 });
 
