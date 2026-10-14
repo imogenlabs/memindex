@@ -123,17 +123,17 @@ describe('search in scripts FTS5 cannot segment', () => {
   // string was then matched as one literal substring — so the Latin and the CJK halves
   // had to sit adjacent in the text to match at all. Term by term is the fix.
   it('finds a mixed-script query whose terms are not adjacent', () => {
-    const results = search.searchObservations('agent 队列', { project: 'cjk-project' });
+    const results = search.searchObservations('memindex 队列', { project: 'cjk-project' });
     expect(results.map(r => r.title)).toEqual(['memindex 队列积压排查']);
   });
 
   it('does not care which order the mixed terms are given in', () => {
-    const results = search.searchObservations('队列 agent', { project: 'cjk-project' });
+    const results = search.searchObservations('队列 memindex', { project: 'cjk-project' });
     expect(results.map(r => r.title)).toEqual(['memindex 队列积压排查']);
   });
 
   it('requires every term, not any of them', () => {
-    expect(search.searchObservations('agent 数据库', { project: 'cjk-project' })).toEqual([]);
+    expect(search.searchObservations('memindex 数据库', { project: 'cjk-project' })).toEqual([]);
   });
 
   it('matches terms that sit far apart in the same column', () => {
