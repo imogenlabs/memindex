@@ -8,12 +8,11 @@
 > 14 Oct (AMEM-27). The code, plugin, marketplace, data folder (`~/.memindex`, database `memindex.db`) and ports
 > (worker 38777, server 38877) now say MemIndex. Settings and environment variables are `MEMINDEX_*`; the older
 > `AGENT_MEM_*` and then upstream's `CLAUDE_MEM_*` names still work as fallbacks, in that order (`src/shared/env-compat.ts`).
-> **Next:** copy memories over and switch Claude Code and Codex to our build; the GitHub repo and the infrastructure
-> are renamed separately (the repo is still `smashingtags/agent-mem` until then, and the URLs in the manifests follow it).
+> **Next:** copy memories over and switch Claude Code and Codex to our build (AMEM-4).
 > **The claude-mem you are running right now is upstream's**, installed at `~/.claude/plugins/marketplaces/thedotmack/`,
 > data in `~/.claude-mem/`, worker on port 37777. This build installs beside it (`memindex` plugin, `~/.memindex`, port 38777)
 > and cannot collide with it. Until the switchover, this repo is not what your session runs.
-> GitHub `smashingtags/agent-mem` (private), mirrored to Forgejo `michael/agent-mem` every 8 hours.
+> GitHub `smashingtags/memindex` (private; renamed from `agent-mem` 14 Oct), mirrored to Forgejo `michael/memindex` every 8 hours.
 
 ## Do not break the memory you are running on
 

@@ -6,8 +6,8 @@
     "name": "Michael Ashley",
     "url": "https://github.com/smashingtags"
   },
-  "homepage": "https://github.com/smashingtags/agent-mem#readme",
-  "repository": "https://github.com/smashingtags/agent-mem",
+  "homepage": "https://github.com/smashingtags/memindex#readme",
+  "repository": "https://github.com/smashingtags/memindex",
   "license": "Apache-2.0",
   "skills": "./plugin/skills/",
   "mcpServers": "./plugin/qoder.mcp.json",

@@ -5,8 +5,8 @@
   "author": {
     "name": "Michael Ashley"
   },
-  "homepage": "https://github.com/smashingtags/agent-mem",
-  "repository": "https://github.com/smashingtags/agent-mem",
+  "homepage": "https://github.com/smashingtags/memindex",
+  "repository": "https://github.com/smashingtags/memindex",
   "license": "Apache-2.0",
   "keywords": [
     "memindex",

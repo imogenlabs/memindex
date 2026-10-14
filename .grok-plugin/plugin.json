@@ -2,7 +2,7 @@
   "name": "memindex",
   "version": "13.37.0",
   "description": "Persistent memory for coding agents. Cursor and Grok Bot install independently; worker and observer can be local or remote.",
-  "homepage": "https://github.com/smashingtags/agent-mem",
+  "homepage": "https://github.com/smashingtags/memindex",
   "skills": "./memindex-grok-bot/skills/",
   "mcpServers": "./memindex-grok-bot/mcp.json",
   "keywords": ["memindex", "cmem", "grok-bot"],

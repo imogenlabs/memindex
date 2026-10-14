@@ -202,7 +202,7 @@ function registerMarketplace(): void {
   knownMarketplaces['memindex'] = {
     source: {
       source: 'github',
-      repo: 'smashingtags/agent-mem',
+      repo: 'smashingtags/memindex',
     },
     installLocation: marketplaceDirectory(),
     lastUpdated: new Date().toISOString(),
