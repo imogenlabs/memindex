@@ -8,7 +8,7 @@ import net from 'net';
 import { dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { parseArgs } from 'util';
-import { Server, type RouteHandler } from '../../services/server/Server.js';
+import { Server, type RouteHandler, type ServerRouteEntry } from '../../services/server/Server.js';
 import { paths } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
 import { holdProcessOpen } from './hold-process-open.js';
@@ -133,6 +133,7 @@ export class ServerService {
       // #2572 — server runtime is reachable over the network in Docker, so it
       // emits hardening headers (the worker, loopback-only, does not).
       securityHeaders: true,
+      strictAdminGuard: true,
       getInitializationComplete: () => this.graph.postgres.bootstrap.initialized,
       getMcpReady: () => true,
       onShutdown: () => this.stop(),
@@ -263,6 +264,11 @@ export class ServerService {
 
   getRuntimeState(): ServerRuntimeState {
     return this.runtimeState();
+  }
+
+  /** The routes the running server answers, straight from its router. */
+  listRoutes(): ServerRouteEntry[] {
+    return this.server?.listRoutes() ?? [];
   }
 
   private runtimeState(): ServerRuntimeState {
