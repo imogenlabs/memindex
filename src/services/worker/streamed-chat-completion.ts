@@ -10,6 +10,9 @@
  *  - transport failure (network, idle timeout, stream ended early) before any
  *    output: ambiguous, flagged `failedBeforeOutput` so withRetry may resend it
  *    once against the batch's PaidSendBudget;
+ *  - a connection that never opened (refused, unresolvable): the backend cannot
+ *    have seen the request, so it is refused before work, retried in place and
+ *    charged to nothing;
  *  - the same failure after output started, or an unreadable chunk: an output
  *    failure, never resent;
  *  - an `{error}` object inside the stream: classified exactly like a 200 that
@@ -209,6 +212,27 @@ async function* responseChunks(response: Response): AsyncGenerator<Uint8Array> {
   yield* iterateByteStream(response.body);
 }
 
+/** Error codes that prove a fetch never reached the backend: Node/undici names, then Bun's. */
+const NEVER_DELIVERED_CODES = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH',
+  'ConnectionRefused', 'FailedToOpenSocket',
+]);
+
+/**
+ * True when a fetch failed before a connection opened (refused, unresolvable,
+ * unreachable), looking through `cause` the way undici wraps it. A timeout or
+ * a reset after connecting is not this: the backend may have queued the work.
+ */
+export function requestNeverDelivered(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && NEVER_DELIVERED_CODES.has(code)) return true;
+    current = current.cause;
+  }
+  return false;
+}
+
 /**
  * Send one request. A failure before any response is classified here. A
  * non-streamed send for a caller that owns the deadline (an endpoint that
@@ -238,7 +262,13 @@ async function openExchange(
     return { status: response.status, ok: response.ok, headers: response.headers, chunks: responseChunks(response) };
   } catch (networkError: unknown) {
     const classified = request.classify({ cause: asError(networkError) });
-    if (streamThisSend && !request.signal.aborted) classified.failedBeforeOutput = true;
+    if (requestNeverDelivered(networkError) && !request.signal.aborted) {
+      // The connection never opened, so the backend cannot have seen the
+      // request: nothing is billed and nothing is charged to the batch (#4737).
+      classified.paidSendOutcome = 'refused_before_work';
+    } else if (streamThisSend && !request.signal.aborted) {
+      classified.failedBeforeOutput = true;
+    }
     throw classified;
   }
 }
