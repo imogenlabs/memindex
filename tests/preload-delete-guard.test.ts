@@ -1,0 +1,83 @@
+import { afterAll, describe, expect, it } from 'bun:test';
+import { spawnSync } from 'child_process';
+import * as fs from 'fs';
+import * as fsPromises from 'fs/promises';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import { tmpdir } from 'os';
+import { blockedDeletes } from './preload';
+
+/**
+ * AMEM-43. A test may delete only inside a temp dir or what the run itself made.
+ * Fired against the broken case: each probe is a real path outside every temp root
+ * that this process did not create (a child process makes it, so the preload never
+ * sees it). If the guard were broken the probe, not anything real, is what goes.
+ */
+const repoRoot = join(import.meta.dir, '..');
+const probes: string[] = [];
+
+function realProbe(kind: 'dir' | 'file'): string {
+  const path = join(repoRoot, `.amem43-delete-probe-${process.pid}-${probes.length}`);
+  const made = kind === 'dir'
+    ? spawnSync('mkdir', ['-p', join(path, 'inner')])
+    : spawnSync('touch', [path]);
+  expect(made.status).toBe(0);
+  expect(fs.existsSync(path)).toBe(true);
+  probes.push(path);
+  return path;
+}
+
+function expectRefused(path: string, call: () => unknown): void {
+  const before = blockedDeletes.length;
+  expect(call).toThrow(/tried to delete a real path/);
+  expect(fs.existsSync(path)).toBe(true);
+  expect(blockedDeletes.length).toBe(before + 1);
+  blockedDeletes.splice(before, 1); // this refusal was the point; keep the run green
+}
+
+async function expectRefusedAsync(path: string, call: () => Promise<unknown>): Promise<void> {
+  const before = blockedDeletes.length;
+  await expect(call()).rejects.toThrow(/tried to delete a real path/);
+  expect(fs.existsSync(path)).toBe(true);
+  blockedDeletes.splice(before, 1);
+}
+
+afterAll(() => {
+  for (const path of probes) spawnSync('rm', ['-r', '-f', '--', path]);
+});
+
+describe('tests cannot delete a real path', () => {
+  it('refuses a recursive rmSync of a real folder', () => {
+    const dir = realProbe('dir');
+    expectRefused(dir, () => rmSync(dir, { recursive: true, force: true }));
+  });
+
+  it('refuses rmdirSync, unlinkSync and renaming a real path away', () => {
+    const dir = realProbe('dir');
+    expectRefused(dir, () => fs.rmdirSync(dir, { recursive: true } as fs.RmDirOptions));
+    const file = realProbe('file');
+    expectRefused(file, () => fs.unlinkSync(file));
+    expectRefused(file, () => fs.renameSync(file, join(tmpdir(), 'amem43-moved-away')));
+  });
+
+  it('refuses the promise and callback forms', async () => {
+    const dir = realProbe('dir');
+    await expectRefusedAsync(dir, () => fsPromises.rm(dir, { recursive: true, force: true }));
+    await expectRefusedAsync(dir, () => fs.promises.rm(dir, { recursive: true, force: true }));
+    const file = realProbe('file');
+    await expectRefusedAsync(file, () => fsPromises.unlink(file));
+    expectRefused(file, () => fs.rm(file, () => {}));
+  });
+
+  it('still allows deleting inside a temp dir and what the run created', () => {
+    const temp = mkdtempSync(join(tmpdir(), 'amem43-ok-'));
+    writeFileSync(join(temp, 'x'), 'x');
+    rmSync(temp, { recursive: true, force: true });
+    expect(fs.existsSync(temp)).toBe(false);
+
+    const local = mkdtempSync(join(import.meta.dir, '.amem43-ok-'));
+    writeFileSync(join(local, 'x'), 'x');
+    rmSync(local, { recursive: true, force: true });
+    expect(fs.existsSync(local)).toBe(false);
+  });
+});

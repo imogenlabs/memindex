@@ -2,7 +2,7 @@ import { afterAll, mock } from 'bun:test';
 import { createRequire } from 'module';
 import { homedir, tmpdir } from 'os';
 import { promisify } from 'util';
-import { join, sep } from 'path';
+import { basename, dirname, join, resolve, sep } from 'path';
 
 /**
  * Data-dir isolation (AMEM-26). No test may touch the real ~/.memindex.
@@ -124,11 +124,98 @@ for (const [name, targetArgs] of Object.entries(guardedWriters)) {
   Object.defineProperties(fsBuiltin[name], Object.getOwnPropertyDescriptors(original));
 }
 
+// Deletes from this process (AMEM-43). On 15 Oct 2026 a run that skipped this file
+// let process-manager.test.ts rmSync(DATA_DIR, { recursive: true }) and wiped a real
+// ~/.memindex. Blocking writes was not enough: a delete needs no write. So a test may
+// delete only inside a temp dir, or something this run itself created; anything else
+// throws, whatever folder it is. The rule does not depend on the data dir at all.
+const deleteRoots = [...new Set(
+  [tmpdir(), process.env.TMPDIR, process.env.RUNNER_TEMP, '/tmp', '/private/tmp', '/private/var/folders']
+    .filter((root): root is string => typeof root === 'string' && root.length > 1)
+    .flatMap(root => [resolve(root), realpathSyncOr(root)]),
+)];
+const createdByRun = new Set<string>([resolve(runRoot), realpathSyncOr(runRoot)]);
+const pathOf = (target: unknown): string | undefined => {
+  if (typeof target === 'string') return target;
+  if (target instanceof URL) return target.pathname;
+  if (target instanceof Uint8Array) return Buffer.from(target).toString();
+  return undefined;
+};
+const isInside = (path: string, root: string): boolean => path !== root && path.startsWith(root.endsWith(sep) ? root : root + sep);
+const existsNoFollow = (path: string): boolean => {
+  try { fsBuiltin.lstatSync(path); return true; } catch { return false; }
+};
+const deleteIsAllowed = (target: unknown): boolean => {
+  const raw = pathOf(target);
+  if (raw === undefined) return true;
+  const path = resolve(raw);
+  if (!existsNoFollow(path)) return true; // nothing there to lose
+  const candidates = [path, join(realpathSyncOr(dirname(path)), basename(path))];
+  return candidates.some(candidate =>
+    deleteRoots.some(root => isInside(candidate, root)) ||
+    [...createdByRun].some(created => candidate === created || isInside(candidate, created)));
+};
+export const blockedDeletes: string[] = [];
+const refuseDelete = (name: string, target: unknown): never => {
+  const message = `A test tried to delete a real path: ${name}(${String(pathOf(target))}). Tests may delete only inside a temp dir or what the run created.`;
+  blockedDeletes.push(new Error(message).stack ?? message);
+  throw new Error(message);
+};
+const recordCreated = (target: unknown, existedBefore: boolean): void => {
+  const raw = pathOf(target);
+  if (raw === undefined || existedBefore) return;
+  createdByRun.add(resolve(raw));
+  createdByRun.add(realpathSyncOr(resolve(raw)));
+};
+
+function guardDeletes(host: Record<string, unknown>, names: string[]): void {
+  for (const name of names) {
+    const original = host[name];
+    if (typeof original !== 'function') continue;
+    const wrapped = function (this: unknown, ...args: unknown[]) {
+      if (!deleteIsAllowed(args[0])) refuseDelete(name, args[0]);
+      return original.apply(this, args);
+    };
+    Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(original));
+    host[name] = wrapped;
+  }
+}
+function trackCreates(host: Record<string, unknown>, targets: Record<string, number>): void {
+  for (const [name, index] of Object.entries(targets)) {
+    const original = host[name];
+    if (typeof original !== 'function') continue;
+    const wrapped = function (this: unknown, ...args: unknown[]) {
+      const raw = pathOf(args[index]);
+      const existed = raw !== undefined && existsNoFollow(resolve(raw));
+      const result = original.apply(this, args);
+      if (name.startsWith('mkdtemp')) {
+        if (typeof result === 'string') recordCreated(result, false);
+        else if (result instanceof Promise) return result.then(dir => { recordCreated(dir, false); return dir; });
+      } else {
+        recordCreated(args[index], existed);
+      }
+      return result;
+    };
+    Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(original));
+    host[name] = wrapped;
+  }
+}
+const fsPromises = requireBuiltin('node:fs/promises');
+const deleteNames = ['rmSync', 'rmdirSync', 'unlinkSync', 'renameSync', 'rm', 'rmdir', 'unlink', 'rename'];
+const createTargets = { mkdtempSync: 0, mkdirSync: 0, writeFileSync: 0, appendFileSync: 0, copyFileSync: 1, cpSync: 1, renameSync: 1, symlinkSync: 1, mkdtemp: 0, mkdir: 0, writeFile: 0, appendFile: 0, copyFile: 1, cp: 1, rename: 1, symlink: 1 };
+for (const host of new Set([fsBuiltin, fsBuiltin.promises, fsPromises])) {
+  trackCreates(host, createTargets);
+  guardDeletes(host, deleteNames);
+}
+
 // bun test does not fire process 'exit' handlers, but a hook registered here runs
 // once at the end of the run. A write error that code swallowed, or a folder made
 // by a child process, still fails the run here. A script started with `bun file.ts`
 // from the repo root loads this file too, where afterAll() refuses to register.
 function failTheRunIfRealDataDirTouched(): void {
+  if (blockedDeletes.length > 0) {
+    throw new Error(`${blockedDeletes.length} delete(s) of a real path were blocked. First:\n${blockedDeletes[0]}`);
+  }
   if (blockedWrites.length > 0) {
     throw new Error(`${blockedWrites.length} write(s) into the real data folder ${realDataDir} were blocked. First:\n${blockedWrites[0]}`);
   }

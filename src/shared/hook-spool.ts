@@ -1,10 +1,11 @@
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync } from 'fs';
-import { join } from 'path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'fs';
+import { dirname, join } from 'path';
 import { writeJsonFileAtomic } from './atomic-json.js';
 import { resolveDataDir } from './paths.js';
 import { normalizePlatformSource } from './platform-source.js';
 import { logger } from '../utils/logger.js';
+import { removeTree } from './safe-remove.js';
 
 /**
  * Durable hand-off from short-lived write hooks to the worker.
@@ -565,7 +566,7 @@ export function migrateLegacySessionEndReplay(
 
   // Everything meaningful was migrated or quarantined above; what remains is
   // at most an interrupted atomic-write temp file.
-  rmSync(legacyDirectory, { recursive: true, force: true });
+  removeTree(legacyDirectory, dirname(legacyDirectory));
   if (migrated > 0) {
     logger.info('HOOK', 'Migrated legacy SessionEnd replay entries into the hook spool', { count: migrated });
   }

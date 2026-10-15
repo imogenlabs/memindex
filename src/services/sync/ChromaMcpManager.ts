@@ -21,6 +21,7 @@ import { captureProcessName, captureProcessStartToken, isSameProcess, isSameProc
 import { clearDependencyStatus, recordChromaVectorSearchUnavailable, recordUvxVectorSearchUnavailable } from '../../shared/dependency-health.js';
 import { ChromaUnavailableError } from '../worker/search/errors.js';
 import type { ChromaCollectionDrop } from './ChromaSync.js';
+import { removeTree } from '../../shared/safe-remove.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -1151,7 +1152,7 @@ export class ChromaMcpManager {
         if (now - mtimeMs < CHROMA_UV_BUILDS_SCRATCH_ABANDONED_MS) {
           continue;
         }
-        await fs.promises.rm(scratchPath, { recursive: true, force: true });
+        removeTree(scratchPath, buildsDir);
         removed += 1;
       } catch (error) {
         logger.debug('CHROMA_MCP', 'Failed to remove uv build scratch dir (best-effort)', {

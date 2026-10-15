@@ -1,6 +1,7 @@
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { logger } from '../utils/logger.js';
+import { removeTree } from './safe-remove.js';
 
 export interface OwnedFile { name: string; contents: Buffer; }
 
@@ -79,7 +80,7 @@ export function replaceOwnedFiles(destination: string, files: OwnedFile[]): void
   } finally {
     if (committed || rollbackComplete) {
       // A cleanup refusal after commit does not turn an installed set into a reported failure.
-      try { rmSync(stage, { recursive: true, force: true }); }
+      try { removeTree(stage, dirname(stage)); }
       catch (error) { logger.warn('SYSTEM', 'Could not remove installation staging directory ' + stage + ': ' + String(error)); }
     }
   }

@@ -7,10 +7,11 @@
 // like tree-sitter-bin-path.ts, so the npx installer and the worker share it.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, renameSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { treeSitterBinaryName } from "./tree-sitter-bin-name.js";
 import { pinnedTreeSitterExecutableSha256 } from "./tree-sitter-cli-checksums.js";
+import { removeTree } from '../../shared/safe-remove.js';
 
 const TREE_SITTER_VERSION_TIMEOUT_MS = 10_000;
 
@@ -124,6 +125,6 @@ export async function ensureTreeSitterCliBinary(
     }
     renameSync(stagedExecutable, treeSitterCliBinaryPath(pluginRoot));
   } finally {
-    rmSync(stagingDir, { recursive: true, force: true });
+    removeTree(stagingDir, dirname(stagingDir));
   }
 }
