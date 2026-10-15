@@ -22,6 +22,7 @@ import { resolveOpenRouterChatCompletionsUrl } from '../../shared/openrouter-bas
 import { buildServerGenerationPrompt } from '../generation/providers/shared/prompt-builder.js';
 import type { ServerGenerationProvider } from '../generation/providers/shared/types.js';
 import { ServerService } from './ServerService.js';
+import { loadServerExtensions } from '../extensions.js';
 import {
   DisabledServerGenerationWorkerManager,
   DisabledServerQueueManager,
@@ -221,7 +222,7 @@ export async function createServerService(
     generationWorkerManager.start();
   }
 
-  return new ServerService({ graph });
+  return new ServerService({ graph, extensions: await loadServerExtensions() });
 }
 
 async function buildGenerationWorkerManager(
