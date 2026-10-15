@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync } from 'fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { basename, dirname, join, relative, sep } from 'path';
 import { assertRemovable, RefusedRemoveError } from '../../src/shared/safe-remove.js';
@@ -36,6 +36,23 @@ describe('removeTree refuses what must never go (AMEM-43)', () => {
     expect(() => assertRemovable(join(link, basename(dataDir)), link)).toThrow(RefusedRemoveError);
   });
 
+  it('protects a data folder named only in a settings file, in both helpers', () => {
+    const fakeHome = mkdtempSync(join(tmpdir(), 'amem43-home-'));
+    const custom = join(mkdtempSync(join(tmpdir(), 'amem43-custom-')), 'my-memory');
+    mkdirSync(join(fakeHome, '.memindex'), { recursive: true });
+    writeFileSync(join(fakeHome, '.memindex', 'settings.json'), JSON.stringify({ env: { MEMINDEX_DATA_DIR: custom } }));
+    const previous = process.env.HOME;
+    process.env.HOME = fakeHome;
+    try {
+      expect(homedir()).toBe(fakeHome);
+      expect(() => assertRemovable(custom, tmpdir())).toThrow(RefusedRemoveError);
+      expect(() => twin.assertRemovable(custom, tmpdir())).toThrow(/is or holds/);
+      expect(() => twin.assertRemovable(dirname(custom), tmpdir())).toThrow(/is or holds/);
+    } finally {
+      process.env.HOME = previous;
+    }
+  });
+
   it('allows a tree strictly inside the named folder, including inside the data folder', () => {
     const cache = join(home, '.claude', 'plugins', 'cache', 'memindex', 'memindex', '1.0.0');
     expect(assertRemovable(cache, join(home, '.claude', 'plugins', 'cache'))).toBe(cache);
@@ -44,13 +61,40 @@ describe('removeTree refuses what must never go (AMEM-43)', () => {
   });
 });
 
-// Line numbers of every recursive delete: an rm-family call whose arguments say
-// recursive: true (across lines too), or a shell `rm -r` handed to exec/spawn.
+// Line numbers of every delete that might be recursive. Only an rm-family call
+// with no options, or a literal options object that does not mention `recursive`,
+// is provably non-recursive; options passed any other way (a variable, a spread)
+// count as recursive. Plus a shell `rm -r` handed to exec/spawn.
 function recursiveDeletes(source: string): number[] {
   const lineOf = (index: number) => source.slice(0, index).split('\n').length;
-  const calls = [...source.matchAll(/\b(rmSync|rmdirSync|rm|rmdir)\s*\((?:[^()]|\([^()]*\))*?recursive\s*:\s*true/g)];
-  const shell = [...source.matchAll(/(exec|execSync|spawn|spawnSync|\$)\W[^\n]*\brm\s+-[a-zA-Z]*r/g)];
-  return [...new Set([...calls, ...shell].map(m => lineOf(m.index ?? 0)))].sort((a, b) => a - b);
+  const hits: number[] = [];
+  for (const match of source.matchAll(/\b(rmSync|rmdirSync|rm|rmdir)\s*\(/g)) {
+    const start = (match.index ?? 0) + match[0].length;
+    let depth = 1, end = start;
+    while (end < source.length && depth > 0) {
+      const ch = source[end++];
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+    }
+    const args = topLevelArgs(source.slice(start, end - 1));
+    const options = (args[1] ?? '').trim();
+    const provablyPlain = options === '' || (/^\{[^{}]*\}$/.test(options) && !/recursive|\.\.\./.test(options));
+    if (!provablyPlain) hits.push(lineOf(match.index ?? 0));
+  }
+  for (const match of source.matchAll(/(exec|execSync|spawn|spawnSync|\$)\W[^\n]*\brm\s+-[a-zA-Z]*r/g)) hits.push(lineOf(match.index ?? 0));
+  return [...new Set(hits)].sort((a, b) => a - b);
+}
+
+function topLevelArgs(text: string): string[] {
+  const out = [''];
+  let depth = 0;
+  for (const ch of text) {
+    if ('([{'.includes(ch)) depth++;
+    if (')]}'.includes(ch)) depth--;
+    if (ch === ',' && depth === 0) out.push('');
+    else out[out.length - 1] += ch;
+  }
+  return out;
 }
 
 function sourceFiles(dir: string): string[] {
@@ -91,5 +135,8 @@ describe('no recursive delete outside the guarded helpers', () => {
     expect(recursiveDeletes('await fs.promises.rm(\n  join(a, b),\n  { force: true, recursive: true },\n);')).toEqual([1]);
     expect(recursiveDeletes("execSync(`rm -rf ${dir}`)")).toEqual([1]);
     expect(recursiveDeletes('mkdirSync(dir, { recursive: true });')).toEqual([]);
+    expect(recursiveDeletes('const opts = { recursive: true };\nrmSync(target, opts);')).toEqual([2]);
+    expect(recursiveDeletes('rmSync(target, { ...base, force: true });')).toEqual([1]);
+    expect(recursiveDeletes('rmSync(file, { force: true }); unlinkSync(other);')).toEqual([]);
   });
 });

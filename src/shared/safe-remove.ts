@@ -1,7 +1,8 @@
-import { lstatSync, realpathSync, rmSync } from 'fs';
+import { lstatSync, readFileSync, realpathSync, rmSync } from 'fs';
 import { rm } from 'fs/promises';
 import { homedir } from 'os';
 import { basename, dirname, join, resolve, sep } from 'path';
+import { expandHome } from './expand-home.js';
 import { paths } from './paths.js';
 
 /**
@@ -35,14 +36,33 @@ function physicalFolder(path: string): string {
   try { return realpathSync(resolve(path)); } catch { return physical(path); }
 }
 
+const DATA_DIR_KEYS = ['MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR', 'CLAUDE_MEM_DATA_DIR'];
+
+// Every data folder a settings file names, flat or nested under `env`, under any
+// prefix. More than resolveDataDir() would pick is fine: this list only protects.
+function settingsDataDirs(home: string): string[] {
+  const found: string[] = [];
+  for (const folder of ['.memindex', '.claude-mem', '.agent-mem']) {
+    try {
+      const raw = JSON.parse(readFileSync(join(home, folder, 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
+      for (const doc of [raw, raw?.env]) {
+        if (!doc || typeof doc !== 'object') continue;
+        for (const key of DATA_DIR_KEYS) if (typeof doc[key] === 'string' && doc[key]) found.push(doc[key]);
+      }
+    } catch { /* no or unreadable settings: nothing more to protect from it */ }
+  }
+  return found;
+}
+
 function protectedPaths(): string[] {
   const home = homedir();
   const list = [sep, home, join(home, '.memindex'), join(home, '.claude-mem'), join(home, '.agent-mem')];
   try { list.push(paths.dataDir()); } catch { /* unresolvable data dir: the fixed list still holds */ }
-  for (const name of ['MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR', 'CLAUDE_MEM_DATA_DIR']) {
+  for (const name of DATA_DIR_KEYS) {
     const value = process.env[name];
     if (value) list.push(value);
   }
+  list.push(...settingsDataDirs(home).map(value => expandHome(value)));
   return [...new Set(list.flatMap(path => [resolve(path), physical(path)]))];
 }
 
