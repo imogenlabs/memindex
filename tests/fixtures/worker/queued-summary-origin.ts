@@ -115,6 +115,9 @@ if (kind === 'summary-stall') {
   assert.equal(manager.getTotalQueueDepth(), 1);
   stalledPromptNumber = session.lastPromptNumber;
   stallFixture = false;
+  // The 50 ms limit is for provoking the stall only. Left in place, the retry that
+  // must write the summary also had 50 ms, and a slow child start failed it.
+  delete (provider as any).responseStallMs;
   session.abortController = new AbortController();
   session.abortReason = undefined;
 }

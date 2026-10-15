@@ -89,6 +89,16 @@ function recursiveDeletes(rawSource: string): number[] {
     const provablyPlain = options === '' || (/^\{[^{}]*\}$/.test(options) && !/recursive|\.\.\./.test(options));
     if (!provablyPlain) hits.push(lineOf(match.index ?? 0));
   }
+  // An rm-family function under another name cannot be followed by this scan, so
+  // renaming or passing it around is itself an offence.
+  const aliases = [
+    /\b(rmSync|rmdirSync|rm|rmdir)\s+as\s+\w+/g,                       // import { rmSync as x }
+    /\b(rmSync|rmdirSync|rm|rmdir)\s*:\s*[A-Za-z_$][\w$]*\s*[,}]/g,   // const { rmSync: x } =
+    /=\s*(?:[\w$]+\.)*(rmSync|rmdirSync|rm|rmdir)\s*(?:;|,|\)|$)/gm,   // const x = fs.rmSync
+    /\b(rmSync|rmdirSync|rm|rmdir)\s*\.\s*(bind|call|apply)\s*\(/g,  // rmSync.bind(...)
+    /[(,]\s*(?:[\w$]+\.)+(rmSync|rmdirSync|rm|rmdir)\s*(?=[),])/g,     // list.forEach(fs.rmSync)
+  ];
+  for (const pattern of aliases) for (const match of source.matchAll(pattern)) hits.push(lineOf(match.index ?? 0));
   // Any child-process API handed rm/rmdir/shred/trash as the command, or a shell
   // string running `rm -...`, counts, whatever the arguments look like.
   for (const match of source.matchAll(/\b\w*(exec|spawn|fork|run)\w*\s*\(|\$`/gi)) {
@@ -150,6 +160,11 @@ describe('no recursive delete outside the guarded helpers', () => {
     expect(recursiveDeletes("execFileSync('rm', ['-rf', target]);")).toEqual([1]);
     expect(recursiveDeletes("await execFileAsync('/bin/rm', ['-r', '-f', dir]);")).toEqual([1]);
     expect(recursiveDeletes("runCmd('rmdir', [dir]);")).toEqual([1]);
+    expect(recursiveDeletes("import { rmSync as remove } from 'fs';\nremove(target, { recursive: true });")).toEqual([1]);
+    expect(recursiveDeletes("const { rmSync: del } = require('fs');")).toEqual([1]);
+    expect(recursiveDeletes("const del = fs.promises.rm;")).toEqual([1]);
+    expect(recursiveDeletes("dirs.forEach(fs.rmSync);")).toEqual([1]);
+    expect(recursiveDeletes("const { rmSync, existsSync } = require('fs');")).toEqual([]);
     expect(recursiveDeletes("runTasks([x]); // the user ran `rm -rf ~/.cache`\n/* rmSync(a, { recursive: true }) */")).toEqual([]);
     expect(recursiveDeletes("Bun.spawnSync(['rm', '-rf', dir]);")).toEqual([1]);
     expect(recursiveDeletes("spawn('git', ['rm', '--cached', file]);")).toEqual([1]); // conservative on purpose

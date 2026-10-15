@@ -63,6 +63,7 @@ function inheritRunEnv(args: unknown[]): unknown[] {
 // shell is checked against the same rule before the child starts.
 const DELETE_COMMANDS = new Set(['rm', 'rmdir', 'unlink', 'trash', 'shred']);
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
+const UNPROVABLE = '\u0000targets read from stdin';
 function expandVars(word: string, env: Record<string, unknown>): string {
   return word
     .replace(/^~(?=$|\/)/, homedir())
@@ -78,12 +79,25 @@ function deleteTargets(argv: string[]): string[] {
   if (command === undefined) return [];
   const name = basename(command);
   if (DELETE_COMMANDS.has(name)) return rest.filter(arg => arg !== '--' && !arg.startsWith('-'));
-  if (name === 'find' && rest.includes('-delete')) return rest.filter((arg, i) => !arg.startsWith('-') && !(rest[i - 1] ?? '').startsWith('-'));
+  if (name === 'find') {
+    const execIndex = rest.findIndex(arg => arg === '-exec' || arg === '-execdir' || arg === '-ok' || arg === '-okdir');
+    const execsDelete = execIndex >= 0 && DELETE_COMMANDS.has(basename(rest[execIndex + 1] ?? ''));
+    // The search roots: everything before the first expression argument.
+    const firstExpression = rest.findIndex(arg => arg.startsWith('-') || arg === '(' || arg === '!');
+    const roots = rest.slice(0, firstExpression === -1 ? rest.length : firstExpression);
+    if (rest.includes('-delete') || execsDelete) return roots.length > 0 ? roots : ['.'];
+    return [];
+  }
+  if (name === 'xargs') {
+    // Its targets arrive on stdin, which cannot be checked before it runs.
+    const command = rest.find(arg => !arg.startsWith('-'));
+    return command !== undefined && DELETE_COMMANDS.has(basename(command)) ? [UNPROVABLE] : deleteTargets(rest.filter(arg => !arg.startsWith('-')));
+  }
   if (SHELLS.has(name)) {
     const script = rest[rest.indexOf('-c') + 1];
     if (rest.includes('-c') && typeof script === 'string') return shellWords(script).flatMap(deleteTargets);
   }
-  if (name === 'env' || name === 'sudo' || name === 'xargs' || name === 'nohup' || name === 'timeout') return deleteTargets(rest.filter(arg => !arg.startsWith('-') && !/^\w+=/.test(arg)));
+  if (name === 'env' || name === 'sudo' || name === 'nohup' || name === 'timeout' || name === 'command' || name === 'exec') return deleteTargets(rest.filter(arg => !arg.startsWith('-') && !/^\w+=/.test(arg)));
   return [];
 }
 function refuseChildDelete(fn: string, args: unknown[]): void {
@@ -97,6 +111,7 @@ function refuseChildDelete(fn: string, args: unknown[]): void {
   const lists = usesShell ? shellWords(argv.join(' ')) : [argv];
   for (const words of lists) {
     for (const word of deleteTargets(words.map(w => expandVars(w, env)))) {
+      if (word === UNPROVABLE) refuseDelete(`${fn}: ${words.join(' ')}`, 'xargs input');
       // A glob can match anything in the folder it expands in, existing or not yet
       // spelled out (`rm -rf ~/.mem*`), so that folder itself must be a safe place.
       const globAt = word.search(/[*?[{]/);

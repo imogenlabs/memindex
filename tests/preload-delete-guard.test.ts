@@ -35,6 +35,13 @@ function expectRefused(path: string, call: () => unknown): void {
   blockedDeletes.splice(before, 1); // this refusal was the point; keep the run green
 }
 
+function expectRefusedAnyway(call: () => unknown): void {
+  const before = blockedDeletes.length;
+  expect(call).toThrow(/tried to delete a real path/);
+  expect(blockedDeletes.length).toBe(before + 1);
+  blockedDeletes.splice(before, 1);
+}
+
 async function expectRefusedAsync(path: string, call: () => Promise<unknown>): Promise<void> {
   const before = blockedDeletes.length;
   await expect(call()).rejects.toThrow(/tried to delete a real path/);
@@ -81,6 +88,9 @@ describe('tests cannot delete a real path', () => {
     expectRefused(dir, () => spawnSync('find', [dir, '-delete']));
     expectRefused(dir, () => Bun.spawnSync(['rm', '-rf', dir]));
     expectRefused(dir, () => spawnSync('env', ['FOO=1', 'rm', '-rf', dir]));
+    // Targets piped to xargs cannot be checked first, so a delete fed by xargs is refused.
+    expectRefusedAnyway(() => execSync(`echo ${dir} | xargs rm -rf`));
+    expectRefused(dir, () => spawnSync('find', [dir, '-type', 'd', '-exec', 'rm', '-rf', '{}', '+']));
     // A glob whose spelled prefix does not exist still expands onto the real folder.
     expectRefused(dir, () => execSync(`rm -rf ${dir.slice(0, -3)}*`));
   });
