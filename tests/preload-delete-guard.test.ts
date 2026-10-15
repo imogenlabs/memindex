@@ -90,6 +90,12 @@ describe('tests cannot delete a real path', () => {
     expectRefused(dir, () => spawnSync('env', ['FOO=1', 'rm', '-rf', dir]));
     // Targets piped to xargs cannot be checked first, so a delete fed by xargs is refused.
     expectRefusedAnyway(() => execSync(`echo ${dir} | xargs rm -rf`));
+    expectRefusedAnyway(() => execSync(`echo ${dir} | xargs -n 1 rm -rf`));
+    expectRefusedAnyway(() => spawnSync('xargs', ['-n', '1', 'rm', '-rf'], { input: dir }));
+    // Shell control syntax is not parsed; any path in a program that deletes must be safe.
+    expectRefused(dir, () => execSync(`if true; then rm -rf "${dir}"; fi`));
+    expectRefused(dir, () => spawnSync('bash', ['-lc', `for d in ${dir}; do rm -rf "$d"; done`]));
+    expectRefusedAnyway(() => execSync('rm -rf "$(cat /dev/null)"'));
     expectRefused(dir, () => spawnSync('find', [dir, '-type', 'd', '-exec', 'rm', '-rf', '{}', '+']));
     // A glob whose spelled prefix does not exist still expands onto the real folder.
     expectRefused(dir, () => execSync(`rm -rf ${dir.slice(0, -3)}*`));

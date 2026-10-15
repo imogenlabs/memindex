@@ -69,12 +69,25 @@ function expandVars(word: string, env: Record<string, unknown>): string {
     .replace(/^~(?=$|\/)/, homedir())
     .replace(/\$\{(\w+)\}|\$(\w+)/g, (_, a, b) => String(env[a ?? b] ?? ''));
 }
-function shellWords(command: string): string[][] {
-  // Split on ; && || | and newlines, then on whitespace, honouring simple quotes.
-  return command.split(/;|&&|\|\||\||\n/).map(part =>
-    [...part.matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g)].map(m => m[1] ?? m[2] ?? m[3]));
+const SHELL_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'for', 'in', 'do', 'done', 'while', 'until', 'case', 'esac', '{', '}', '(', ')', '!', '[[', ']]', 'time']);
+const DELETE_WORD = /(^|[\s;&|(){}'"`])(\/(usr\/)?bin\/)?(rm|rmdir|unlink|shred|trash)(?=$|[\s;&|(){}'"`])|\s-delete\b/;
+
+function shellTokens(script: string): string[] {
+  return [...script.matchAll(/'([^']*)'|"([^"]*)"|([^\s;&|(){}<>]+)/g)].map(m => m[1] ?? m[2] ?? m[3]);
 }
-function deleteTargets(argv: string[]): string[] {
+
+// A shell program is not parsed, it is over-approximated: when it contains any
+// delete at all, EVERY path-like word anywhere in it must be safe to delete, and
+// anything whose targets cannot be known before it runs is refused outright.
+function shellDeleteTargets(script: string, env: Record<string, unknown>): string[] {
+  if (!DELETE_WORD.test(script)) return [];
+  if (/\$\(|`|<\(|\bxargs\b|\beval\b|\bsource\b|(^|[\s;&|])\.\s/.test(script)) return [UNPROVABLE];
+  const words = shellTokens(script).map(word => expandVars(word, env));
+  if (words.some(word => word.includes('$'))) return [UNPROVABLE];
+  return words.filter(word => !word.startsWith('-') && !SHELL_WORDS.has(word) && !DELETE_COMMANDS.has(basename(word)) && !/^\w+=/.test(word));
+}
+
+function deleteTargets(argv: string[], env: Record<string, unknown>): string[] {
   const [command, ...rest] = argv;
   if (command === undefined) return [];
   const name = basename(command);
@@ -82,24 +95,28 @@ function deleteTargets(argv: string[]): string[] {
   if (name === 'find') {
     const execIndex = rest.findIndex(arg => arg === '-exec' || arg === '-execdir' || arg === '-ok' || arg === '-okdir');
     const execsDelete = execIndex >= 0 && DELETE_COMMANDS.has(basename(rest[execIndex + 1] ?? ''));
-    // The search roots: everything before the first expression argument.
     const firstExpression = rest.findIndex(arg => arg.startsWith('-') || arg === '(' || arg === '!');
     const roots = rest.slice(0, firstExpression === -1 ? rest.length : firstExpression);
     if (rest.includes('-delete') || execsDelete) return roots.length > 0 ? roots : ['.'];
     return [];
   }
-  if (name === 'xargs') {
-    // Its targets arrive on stdin, which cannot be checked before it runs.
-    const command = rest.find(arg => !arg.startsWith('-'));
-    return command !== undefined && DELETE_COMMANDS.has(basename(command)) ? [UNPROVABLE] : deleteTargets(rest.filter(arg => !arg.startsWith('-')));
-  }
+  // xargs feeds targets from stdin, which cannot be checked before it runs; any
+  // delete command anywhere in its arguments is refused, options or not.
+  if (name === 'xargs') return rest.some(arg => DELETE_COMMANDS.has(basename(arg))) ? [UNPROVABLE] : [];
   if (SHELLS.has(name)) {
-    const script = rest[rest.indexOf('-c') + 1];
-    if (rest.includes('-c') && typeof script === 'string') return shellWords(script).flatMap(deleteTargets);
+    const at = rest.findIndex(arg => /^-\w*c\w*$/.test(arg));
+    const script = at >= 0 ? rest[at + 1] : undefined;
+    if (typeof script === 'string') return shellDeleteTargets(script, env);
+    // A shell reading a script file or stdin cannot be checked; refuse if it could delete.
+    return rest.some(arg => DELETE_WORD.test(` ${arg}`)) ? [UNPROVABLE] : [];
   }
-  if (name === 'env' || name === 'sudo' || name === 'nohup' || name === 'timeout' || name === 'command' || name === 'exec') return deleteTargets(rest.filter(arg => !arg.startsWith('-') && !/^\w+=/.test(arg)));
+  if (['env', 'sudo', 'nohup', 'timeout', 'command', 'exec', 'nice', 'ionice', 'doas'].includes(name)) {
+    const inner = rest.filter(arg => !arg.startsWith('-') && !/^\w+=/.test(arg));
+    return deleteTargets(name === 'timeout' ? inner.slice(1) : inner, env);
+  }
   return [];
 }
+
 function refuseChildDelete(fn: string, args: unknown[]): void {
   const isShellString = fn === 'exec' || fn === 'execSync';
   const options = (isShellString ? args[1] : Array.isArray(args[1]) ? args[2] : args[1]) as Record<string, unknown> | undefined;
@@ -108,23 +125,20 @@ function refuseChildDelete(fn: string, args: unknown[]): void {
   const usesShell = isShellString || (hasPlainOptions(options) && options.shell);
   const command = String(args[0] ?? '');
   const argv = Array.isArray(args[1]) ? [command, ...args[1].map(String)] : [command];
-  const lists = usesShell ? shellWords(argv.join(' ')) : [argv];
-  for (const words of lists) {
-    for (const word of deleteTargets(words.map(w => expandVars(w, env)))) {
-      if (word === UNPROVABLE) refuseDelete(`${fn}: ${words.join(' ')}`, 'xargs input');
-      // A glob can match anything in the folder it expands in, existing or not yet
-      // spelled out (`rm -rf ~/.mem*`), so that folder itself must be a safe place.
-      const globAt = word.search(/[*?[{]/);
-      if (globAt >= 0) {
-        const folder = resolve(cwd, dirname(word.slice(0, globAt) + 'x'));
-        if (!locationAllowed(join(folder, 'any-glob-match'))) refuseDelete(`${fn}: ${words.join(' ')}`, folder);
-        continue;
-      }
-      const target = resolve(cwd, word);
-      if (!deleteIsAllowed(target)) {
-        refuseDelete(`${fn}: ${words.join(' ')}`, target);
-      }
+  const described = argv.join(' ');
+  const targets = usesShell ? shellDeleteTargets(described, env) : deleteTargets(argv.map(w => expandVars(w, env)), env);
+  for (const word of targets) {
+    if (word === UNPROVABLE) refuseDelete(`${fn}: ${described}`, 'targets that cannot be checked before it runs');
+    // A glob can match anything in the folder it expands in, existing or not yet
+    // spelled out (`rm -rf ~/.mem*`), so that folder itself must be a safe place.
+    const globAt = word.search(/[*?[{]/);
+    if (globAt >= 0) {
+      const folder = resolve(cwd, dirname(word.slice(0, globAt) + 'x'));
+      if (!locationAllowed(join(folder, 'any-glob-match'))) refuseDelete(`${fn}: ${described}`, folder);
+      continue;
     }
+    const target = resolve(cwd, word);
+    if (!deleteIsAllowed(target)) refuseDelete(`${fn}: ${described}`, target);
   }
 }
 
@@ -203,6 +217,7 @@ for (const [name, targetArgs] of Object.entries(guardedWriters)) {
 // ~/.memindex. Blocking writes was not enough: a delete needs no write. So a test may
 // delete only inside a temp dir, or something this run itself created; anything else
 // throws, whatever folder it is. The rule does not depend on the data dir at all.
+const isInside = (path: string, root: string): boolean => path !== root && path.startsWith(root.endsWith(sep) ? root : root + sep);
 // Never deletable, whatever the temp settings say: a TMPDIR of $HOME must not turn
 // the live memory into scratch space.
 const neverDelete = [...new Set(
@@ -223,7 +238,6 @@ const pathOf = (target: unknown): string | undefined => {
   if (target instanceof Uint8Array) return Buffer.from(target).toString();
   return undefined;
 };
-const isInside = (path: string, root: string): boolean => path !== root && path.startsWith(root.endsWith(sep) ? root : root + sep);
 const existsNoFollow = (path: string): boolean => {
   try { fsBuiltin.lstatSync(path); return true; } catch { return false; }
 };
