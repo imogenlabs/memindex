@@ -104,7 +104,6 @@ describe.skipIf(!DATABASE_URL)('server extension in a running server', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await service?.stop();
     await pool?.end();
     await dropSchema(DATABASE_URL!, schema);
     spies.forEach(s => s.mockRestore());
@@ -131,7 +130,7 @@ describe.skipIf(!DATABASE_URL)('server extension in a running server', () => {
   });
 
   it('stops background work on stop', async () => {
-    await service.stop();
+    await service.stop(); // also ends the service's own pool
     expect(events).toContain('stop');
   });
 });
