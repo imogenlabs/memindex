@@ -3,7 +3,7 @@ import { execSync, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as fsPromises from 'fs/promises';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { basename, dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { blockedDeletes, markCreatedByRunForGuardTest } from './preload';
 
@@ -81,6 +81,15 @@ describe('tests cannot delete a real path', () => {
     expectRefused(dir, () => spawnSync('find', [dir, '-delete']));
     expectRefused(dir, () => Bun.spawnSync(['rm', '-rf', dir]));
     expectRefused(dir, () => spawnSync('env', ['FOO=1', 'rm', '-rf', dir]));
+    // A glob whose spelled prefix does not exist still expands onto the real folder.
+    expectRefused(dir, () => execSync(`rm -rf ${dir.slice(0, -3)}*`));
+  });
+
+  it('refuses a temp-looking path that leads through a symlink to a real folder', () => {
+    const dir = realProbe('dir');
+    const link = join(mkdtempSync(join(tmpdir(), 'amem43-link-')), 'looks-temp');
+    fs.symlinkSync(dirname(dir), link);
+    expectRefused(dir, () => rmSync(join(link, basename(dir)), { recursive: true, force: true }));
   });
 
   it('still lets a child delete inside a temp dir', () => {

@@ -97,9 +97,15 @@ function refuseChildDelete(fn: string, args: unknown[]): void {
   const lists = usesShell ? shellWords(argv.join(' ')) : [argv];
   for (const words of lists) {
     for (const word of deleteTargets(words.map(w => expandVars(w, env)))) {
-      // A glob is checked through its literal folder: `rm -rf ~/.memindex/*` is refused.
-      const literal = word.split(/[*?[]/)[0] || '.';
-      const target = resolve(cwd, literal);
+      // A glob can match anything in the folder it expands in, existing or not yet
+      // spelled out (`rm -rf ~/.mem*`), so that folder itself must be a safe place.
+      const globAt = word.search(/[*?[{]/);
+      if (globAt >= 0) {
+        const folder = resolve(cwd, dirname(word.slice(0, globAt) + 'x'));
+        if (!locationAllowed(join(folder, 'any-glob-match'))) refuseDelete(`${fn}: ${words.join(' ')}`, folder);
+        continue;
+      }
+      const target = resolve(cwd, word);
       if (!deleteIsAllowed(target)) {
         refuseDelete(`${fn}: ${words.join(' ')}`, target);
       }
@@ -203,11 +209,16 @@ const deleteIsAllowed = (target: unknown): boolean => {
   if (raw === undefined) return true;
   const path = resolve(raw);
   if (!existsNoFollow(path)) return true; // nothing there to lose
+  return locationAllowed(path);
+};
+// Both the spelled path and the physical one (every ancestor resolved) must be
+// safe: a lexically harmless /tmp/link/.memindex can lead through a symlink home.
+function locationAllowed(path: string): boolean {
   const candidates = [path, join(realpathSyncOr(dirname(path)), basename(path))];
-  return candidates.some(candidate =>
+  return candidates.every(candidate =>
     deleteRoots.some(root => isInside(candidate, root)) ||
     [...createdByRun].some(created => candidate === created || isInside(candidate, created)));
-};
+}
 export const blockedDeletes: string[] = [];
 const refuseDelete = (name: string, target: unknown): never => {
   const message = `A test tried to delete a real path: ${name}(${String(pathOf(target))}). Tests may delete only inside a temp dir or what the run created.`;
