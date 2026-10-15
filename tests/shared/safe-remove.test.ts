@@ -19,9 +19,10 @@ describe('removeTree refuses what must never go (AMEM-43)', () => {
     expect(() => assertRemovable(home, join(home, '..'))).toThrow(RefusedRemoveError);
   });
 
+  // Never a real folder like ~/Documents here: on macOS reading it waits on a privacy prompt and hangs the run.
   it('refuses anything outside the folder the caller named, including the folder itself', () => {
-    expect(() => assertRemovable(join(home, 'Documents'), join(home, '.claude'))).toThrow(/not inside/);
-    expect(() => assertRemovable(join(home, '.claude', 'x', '..', '..', 'Documents'), join(home, '.claude'))).toThrow(/not inside/);
+    expect(() => assertRemovable(join(home, 'amem43-not-a-real-folder'), join(home, '.claude'))).toThrow(/not inside/);
+    expect(() => assertRemovable(join(home, '.claude', 'x', '..', '..', 'amem43-not-a-real-folder'), join(home, '.claude'))).toThrow(/not inside/);
     expect(() => assertRemovable(join(home, '.claude'), join(home, '.claude'))).toThrow(/not inside/);
   });
 
