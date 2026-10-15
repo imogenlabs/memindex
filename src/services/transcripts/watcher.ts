@@ -305,6 +305,9 @@ class FileTailer {
 
     this.readTask = this.drainReads().finally(() => {
       this.readTask = null;
+      // A request that came in after the loop's last look at readPending but
+      // before this point was remembered and nothing else would act on it.
+      if (this.readPending) this.requestRead();
     });
   }
 
