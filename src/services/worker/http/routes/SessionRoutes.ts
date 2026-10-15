@@ -57,6 +57,7 @@ import {
   claudeCliSelfHealAttemptsInWindow,
   SELF_HEAL_MAX_ATTEMPTS,
 } from '../../stale-spawn-recovery.js';
+import { replayPendingToolUses } from '../../ToolUseReplay.js';
 import type { TelegramWrapupFormatterInput } from '../../../integrations/TelegramWrapupNotifier.js';
 
 const MAX_USER_PROMPT_BYTES = 256 * 1024;
@@ -194,6 +195,25 @@ export class SessionRoutes extends BaseRouteHandler {
       });
     }
     return sessionIds.length;
+  }
+
+  /**
+   * Put tool uses a restart (or a deleted session) cut off from the observer
+   * back in the buffer: the ones whose durable disposition is still `pending`.
+   * Called once at startup. A provider cooldown needs no
+   * pacing here, because the replayed work is durable and the generator start
+   * is refused by the cooldown on its own. Returns the tool uses queued.
+   */
+  public async replayPendingToolUses(source: string): Promise<number> {
+    const result = await replayPendingToolUses(
+      {
+        store: this.dbManager.getSessionStore(),
+        sessionManager: this.sessionManager,
+        ensureGeneratorRunning: (sessionDbId, replaySource) => this.ensureGeneratorRunning(sessionDbId, replaySource),
+      },
+      source,
+    );
+    return result.replayedToolUses;
   }
 
   public ensureGeneratorRunning(sessionDbId: number, source: string): Promise<void> {

@@ -8,6 +8,7 @@ import { getSupervisor } from '../../supervisor/index.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
 import { deliverSessionWrapup, type TelegramWrapupFormatter } from '../integrations/TelegramWrapupNotifier.js';
 import { MAX_LLM_TIMEOUT_MS, resolveLlmTimeoutMs } from './retry.js';
+import type { ToolUseDisposition } from '../sqlite/tool-uses.js';
 
 export const SESSION_END_WRAPUP_GRACE_MS = 5_000;
 
@@ -69,6 +70,31 @@ export class SessionManager {
 
   setGeneratorStarter(starter: (sessionDbId: number, source: string) => void | Promise<void>): void {
     this.generatorStarter = starter;
+  }
+
+  /**
+   * Write down what became of buffered tool uses, so a restart can tell work
+   * that was never sent (replay it) from work that was sent, parked or
+   * consumed (never replay it). Best effort by design: the in-memory buffer
+   * keeps working when the write fails, and a missed write only costs the
+   * restart-time recovery of that one tool use.
+   */
+  private recordDisposition(
+    sessionDbId: number,
+    messages: readonly PendingMessage[],
+    to: ToolUseDisposition,
+    from: ReadonlyArray<ToolUseDisposition | null>,
+  ): void {
+    const toolUseIds = messages.map(message => message.toolUseId).filter((id): id is string => !!id);
+    const session = this.sessions.get(sessionDbId);
+    if (toolUseIds.length === 0 || !session) return;
+    try {
+      const store = (this.dbManager as { getSessionStore?: () => ReturnType<DatabaseManager['getSessionStore']> }).getSessionStore?.();
+      store?.setToolUseDisposition?.({ contentSessionId: session.contentSessionId, toolUseIds, to, from });
+    } catch (error) {
+      logger.warn('SESSION', 'Could not record tool use disposition', { sessionId: sessionDbId, to, count: toolUseIds.length },
+        error instanceof Error ? error : new Error(String(error)));
+    }
   }
 
   /**
@@ -511,6 +537,7 @@ export class SessionManager {
       logger.info('QUEUE', `ENQUEUED | sessionDbId=${sessionDbId} | messageId=${messageId} | type=observation | tool=${toolSummary} | depth=${queueDepth}`, {
         sessionId: sessionDbId
       });
+      this.recordDisposition(sessionDbId, [message], 'pending', [null]);
     }
   }
 
@@ -552,6 +579,16 @@ export class SessionManager {
   async resetProcessingToPending(sessionDbId: number): Promise<number> {
     const session = this.sessions.get(sessionDbId);
     if (session) {
+      // A batch that made a paid send stays `sent`: it may have been billed, so
+      // a restart must not send it again. One that never got a send out (a
+      // quota refusal, a rate limit, a rejected request) goes back to `pending`.
+      const budget = session.paidSendBudget;
+      const paidSendMade = budget !== undefined
+        && budget.batchHeadMessageId === session.claimedMessageIds[0]
+        && budget.spentPaidSends > 0;
+      if (!paidSendMade) {
+        this.recordDisposition(sessionDbId, this.buffer.getMessagesByIds(sessionDbId, session.claimedMessageIds), 'pending', ['sent']);
+      }
       session.claimedMessageIds = [];
     }
     return this.buffer.resetClaimed(sessionDbId);
@@ -561,6 +598,7 @@ export class SessionManager {
     const session = this.sessions.get(sessionDbId);
     const claimedIds = session?.claimedMessageIds ?? [];
     let confirmed = 0;
+    this.recordDisposition(sessionDbId, this.buffer.getMessagesByIds(sessionDbId, claimedIds), 'done', ['pending', 'sent', 'parked', null]);
     for (const messageId of claimedIds) {
       confirmed += this.buffer.confirm(messageId);
     }
@@ -848,6 +886,7 @@ export class SessionManager {
       }
     })) {
       session.claimedMessageIds.push(message._persistentId);
+      this.recordDisposition(sessionDbId, [message], 'sent', [null, 'pending']);
       if (session.earliestPendingTimestamp === null) {
         session.earliestPendingTimestamp = message._originalTimestamp;
       } else {
@@ -868,6 +907,7 @@ export class SessionManager {
       candidate => candidate.type === 'observation' && accepts(candidate));
     if (message) {
       session.claimedMessageIds.push(message._persistentId);
+      this.recordDisposition(sessionDbId, [message], 'sent', [null, 'pending']);
       session.earliestPendingTimestamp = Math.min(session.earliestPendingTimestamp ?? message._originalTimestamp, message._originalTimestamp);
     }
     return message;

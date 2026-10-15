@@ -260,6 +260,8 @@ export class WorkerService implements WorkerRef {
   private isShuttingDown: boolean = false;
   private bootWatchdog: ReturnType<typeof setTimeout> | null = null;
   private pendingSessionResumeTimer: ReturnType<typeof setInterval> | null = null;
+  /** Kept for the startup replay of tool uses a restart cut off from the observer. */
+  private sessionRoutes: SessionRoutes | null = null;
   private readonly hookSpool = new HookSpool();
   private readonly hookSpoolDrainer = new HookSpoolDrainer(this.hookSpool);
 
@@ -485,11 +487,25 @@ export class WorkerService implements WorkerRef {
 
   private startPendingSessionResume(sessionRoutes: SessionRoutes): void {
     if (this.pendingSessionResumeTimer !== null || this.isShuttingDown) return;
+    this.sessionRoutes = sessionRoutes;
     this.pendingSessionResumeTimer = setInterval(() => {
       if (!this.initializationCompleteFlag || this.isShuttingDown) return;
       sessionRoutes.resumePendingSessions('periodic-resume');
     }, 60_000);
     this.pendingSessionResumeTimer.unref?.();
+  }
+
+  /**
+   * Startup only, on purpose. A tick would re-feed a session the worker itself
+   * just gave up on (an auth failure finalizes it with work still pending) once
+   * a minute, which is the old retry storm. One replay per start is bounded by
+   * restarts. Fire and forget: a replay failure must never fail startup.
+   */
+  private replayPendingToolUses(source: string): void {
+    this.sessionRoutes?.replayPendingToolUses(source).catch((error: unknown) => {
+      logger.warn('SESSION', 'Tool use replay failed (non-blocking)', { source },
+        error instanceof Error ? error : new Error(String(error)));
+    });
   }
 
   private stopPendingSessionResume(): void {
@@ -870,6 +886,10 @@ export class WorkerService implements WorkerRef {
       this.resolveInitialization();
       this.initPhaseTracker.setInitPhase('ready');
       logger.info('SYSTEM', 'Core initialization complete (DB + search ready)');
+
+      // A restart inside a provider cooldown dropped whatever was buffered
+      // behind it; the durable dispositions say which of it was never sent.
+      this.replayPendingToolUses('startup');
 
       // Lifecycle telemetry (person profile = anonymous install UUID). ide is
       // this install's dominant client read from session history — a bounded
