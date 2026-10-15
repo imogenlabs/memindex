@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, utimesSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -56,6 +56,12 @@ for (const pollDelay of [0, 650]) it(`follows a burst with bounded native reads 
     if(Date.now()>end)throw Error('Owned follower did not produce expected output: '+trace);await Bun.sleep(10);}};
   try{
     await wait(()=>output==='before\n');
+    // watchFile takes its baseline stat some time after the follower prints its
+    // first read, and an append that lands before it is folded into the baseline
+    // (no event ever carries that size). Touch the file's mtime until a native
+    // poll reports it, so the burst below always lands after the baseline.
+    let touch=0;
+    await wait(()=>{const when=new Date(Date.now()+(++touch)*1000);utimesSync(log,when,when);return trace.includes('NATIVE_POLL_SIZE:'+Buffer.byteLength('before\n')+'\n');});
     const burst='€ captured\n'.repeat(200000);
     if(pollDelay){
       const firstHalf=burst.slice(0,burst.length/2);

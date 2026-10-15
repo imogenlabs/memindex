@@ -112,13 +112,25 @@ if (follow) {
     } finally { reading = false; }
   }
 
-  watchFile(logPath, { interval: POLL_INTERVAL_MS }, (current) => {
-    if (current.size === offset && current.ino === followedIdentity.ino && current.dev === followedIdentity.dev) return;
+  const poll = () => {
     pending = true;
     drain().catch(error => {
       console.error(`Cannot follow worker log ${logPath}: ${error.message}`);
       process.exitCode = 1;
+      clearInterval(timer);
       unwatchFile(logPath);
     });
+  };
+
+  // watchFile reacts to a change as soon as its stat poll sees one, but it takes
+  // its baseline stat asynchronously after this call. An append or a rotation to
+  // a same-size file landing between the initial read above and that baseline
+  // was folded into the baseline and never reported. The timer opens the path
+  // and compares the descriptor's identity and size with what was actually
+  // printed, so nothing can slip into that gap.
+  const timer = setInterval(poll, POLL_INTERVAL_MS);
+  watchFile(logPath, { interval: POLL_INTERVAL_MS }, (current) => {
+    if (current.size === offset && current.ino === followedIdentity.ino && current.dev === followedIdentity.dev) return;
+    poll();
   });
 }

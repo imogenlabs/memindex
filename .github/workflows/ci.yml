@@ -200,6 +200,11 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      # AMEM-22: the database is disposable, so stop every commit waiting on a
+      # disk flush that a busy neighbour on the runner can stretch to seconds.
+      - name: Make the test database skip fsync
+        run: node scripts/ci-postgres-disposable.cjs
+
       - name: Run every test that needs Postgres
         run: |
           mapfile -t files < <(grep -rl --include='*.test.ts' 'MEMINDEX_TEST_POSTGRES_URL' tests | sort)
