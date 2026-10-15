@@ -211,7 +211,9 @@ jobs:
           echo "Postgres-backed test files: ${#files[@]}"
           printf '%s\n' "${files[@]}"
           if [ "${#files[@]}" -eq 0 ]; then echo "found no Postgres tests; the search is broken" >&2; exit 1; fi
-          bun test "${files[@]}"
+          # AMEM-22: the 30 s hang guard every other suite has. Some of these files boot a
+          # whole worker in a child process, which takes several seconds on a busy runner.
+          bun test --timeout 30000 "${files[@]}"
 
   chroma-recycle-gate:
     name: chroma round-trip · worker-recycle orphan gate
