@@ -27,12 +27,7 @@ import { SessionsSummarizeAdapter } from '../compat/SessionsSummarizeAdapter.js'
 import { ActiveServerQueueManager } from './ActiveServerQueueManager.js';
 import { ServerViewerRoutes } from './ServerViewerRoutes.js';
 import type { ServerServiceGraph, ServerQueueLaneMetric } from './types.js';
-import { readHostingBillingConfig } from '../hosting/config.js';
-import { createMailerFromEnv, type Mailer } from '../hosting/mailer.js';
-import { PostgresHostingStore } from '../hosting/postgres-store.js';
-import { HostingAccountRoutes, HostingWebhookRoutes } from '../hosting/routes.js';
-import { HostingSweeper } from '../hosting/sweep.js';
-import type { HostingStore } from '../hosting/store.js';
+import type { RunningExtension, ServerExtension, ServerExtensionContext } from '../extensions.js';
 
 // Phase 1d retains the persisted runtime literal `'server-beta'`. Renaming the
 // constant here keeps the TS identifier modern while preserving wire/storage
@@ -51,13 +46,10 @@ export interface ServerServiceOptions {
   host?: string;
   port?: number;
   persistRuntimeState?: boolean;
-  /** Managed-hosting billing (AMEM-14). Everything defaults to the real thing; tests swap pieces. */
-  hosting?: {
-    env?: NodeJS.ProcessEnv;
-    mailer?: Mailer;
-    store?: HostingStore;
-    now?: () => Date;
-  };
+  /** Extra routes, tables and background work (docs/server.md). */
+  extensions?: ServerExtension[];
+  /** What extensions read their settings from. Defaults to process.env. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface ServerRuntimeState {
@@ -127,8 +119,9 @@ export class ServerService {
   private readonly requestedPort: number;
   private boundPort: number | null = null;
   private readonly persistRuntimeState: boolean;
-  private readonly hostingOptions: NonNullable<ServerServiceOptions['hosting']>;
-  private hostingSweeper: HostingSweeper | null = null;
+  private readonly extensions: ServerExtension[];
+  private readonly env: NodeJS.ProcessEnv;
+  private runningExtensions: RunningExtension[] = [];
   private server: Server | null = null;
   private stopping = false;
 
@@ -137,7 +130,8 @@ export class ServerService {
     this.host = options.host ?? process.env.MEMINDEX_SERVER_HOST ?? DEFAULT_SERVER_HOST;
     this.requestedPort = options.port ?? getServerPort();
     this.persistRuntimeState = options.persistRuntimeState ?? true;
-    this.hostingOptions = options.hosting ?? {};
+    this.extensions = options.extensions ?? [];
+    this.env = options.env ?? process.env;
   }
 
   async start(): Promise<void> {
@@ -145,20 +139,17 @@ export class ServerService {
       return;
     }
 
-    // Refuse to start on a bad billing switch (a typo, or "live" without the
-    // second confirmation) rather than quietly running with it off.
-    const hostingEnv = this.hostingOptions.env ?? process.env;
-    const hostingConfig = readHostingBillingConfig(hostingEnv);
-    const hostingStore = this.hostingOptions.store ?? new PostgresHostingStore(this.graph.postgres.pool);
-    const hostingNow = this.hostingOptions.now ?? (() => new Date());
+    const extensionContext: ServerExtensionContext = {
+      pool: this.graph.postgres.pool,
+      env: this.env,
+      now: () => new Date(),
+    };
+    for (const extension of this.extensions) {
+      await extension.migrate?.(extensionContext);
+    }
 
     const server = new Server({
-      preBodyParserRoutes: [new HostingWebhookRoutes({
-        readConfig: () => readHostingBillingConfig(hostingEnv),
-        store: hostingStore,
-        mailer: this.hostingOptions.mailer ?? createMailerFromEnv(hostingEnv),
-        now: hostingNow,
-      })],
+      preBodyParserRoutes: this.extensions.flatMap(e => e.preBodyParserRoutes?.(extensionContext) ?? []),
       // #2572 — server runtime is reachable over the network in Docker, so it
       // emits hardening headers (the worker, loopback-only, does not).
       securityHeaders: true,
@@ -222,11 +213,9 @@ export class ServerService {
       authMode: this.graph.authMode === 'disabled' ? 'api-key' : this.graph.authMode,
     });
     server.registerRoutes(v1Routes);
-    server.registerRoutes(new HostingAccountRoutes({
-      pool: this.graph.postgres.pool,
-      store: hostingStore,
-      now: hostingNow,
-    }));
+    for (const handler of this.extensions.flatMap(e => e.routes?.(extensionContext) ?? [])) {
+      server.registerRoutes(handler);
+    }
 
     // Phase 9 — legacy compatibility adapters. These translate the old
     // `/api/sessions/observations` and `/api/sessions/summarize` worker
@@ -256,9 +245,17 @@ export class ServerService {
 
     await server.listen(this.requestedPort, this.host);
     this.server = server;
-    if (hostingConfig.mode !== 'off') {
-      this.hostingSweeper = new HostingSweeper(hostingStore, undefined, hostingNow);
-      this.hostingSweeper.start();
+    try {
+      for (const extension of this.extensions) {
+        const running = await extension.startBackground?.(extensionContext);
+        if (running) this.runningExtensions.push(running);
+      }
+    } catch (error) {
+      // Take back what was started, so a failed start leaves nothing listening.
+      await this.stopExtensions();
+      await server.close().catch(() => {});
+      this.server = null;
+      throw error;
     }
     this.boundPort = resolveBoundPort(server) ?? this.requestedPort;
     if (this.persistRuntimeState) {
@@ -273,8 +270,7 @@ export class ServerService {
     }
     this.stopping = true;
     try {
-      this.hostingSweeper?.stop();
-      this.hostingSweeper = null;
+      await this.stopExtensions();
       if (this.server) {
         try {
           await this.server.close();
@@ -299,6 +295,17 @@ export class ServerService {
       this.boundPort = null;
       this.stopping = false;
       logger.info('SYSTEM', 'Server stopped');
+    }
+  }
+
+  /** Stops every extension's background work; one that fails to stop does not keep the rest running. */
+  private async stopExtensions(): Promise<void> {
+    for (const running of this.runningExtensions.splice(0)) {
+      try {
+        await running.stop();
+      } catch (error) {
+        logger.warn('SYSTEM', 'An extension failed to stop', {}, error instanceof Error ? error : new Error(String(error)));
+      }
     }
   }
 

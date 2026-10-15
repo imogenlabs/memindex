@@ -74,6 +74,47 @@ that is already open. The server looks the key up on every request and keeps no
 copy, so there is nothing to wait for. The other keys carry on. The same test
 file proves this.
 
+## Add your own routes, tables and background work (extensions)
+
+The server has one extension point, so you can add to it without changing its
+code. An extension is an object (see `src/server/extensions.ts`):
+
+```ts
+import type { ServerExtension } from 'memindex/server/extensions';
+
+export const extension: ServerExtension = {
+  name: 'my-extension',
+  // Runs once on start, before the server listens. Safe to run every time;
+  // throwing here stops the server (the place to refuse a bad setting).
+  async migrate({ pool }) { await pool.query('CREATE TABLE IF NOT EXISTS my_notes (id TEXT PRIMARY KEY)'); },
+  // Mounted before the JSON body parser: for routes that need the raw bytes.
+  preBodyParserRoutes: (ctx) => [],
+  // Mounted with the server's own routes.
+  routes: ({ pool }) => [{ setupRoutes(app) { app.get('/my/hello', (_req, res) => res.json({ ok: true })); } }],
+  // Called once the server is listening. Return { stop } to be stopped on shutdown.
+  startBackground: ({ pool }) => ({ stop() {} }),
+};
+```
+
+Every hook gets `{ pool, env, now }`: the server's Postgres pool, the
+environment it was started with, and a clock.
+
+Two ways to use one:
+
+- In code: `new ServerService({ graph, extensions: [extension] })`.
+- By name: build the extension to a single file and start the server with
+  `MEMINDEX_SERVER_EXTENSIONS=/abs/path/one.cjs,/abs/path/two.cjs`. Each
+  module's `extension` or default export is an extension, or a function that
+  returns one. A path that fails to load stops the server on purpose.
+
+Your routes are not covered by the server's own tenant-isolation test
+(`tests/server/tenant-isolation.test.ts`). An extension that serves
+customer data should carry its own isolation test: start a `ServerService`
+with your extension, read `service.listRoutes()`, and check that every route
+you added refuses or returns nothing of another team's data. That test file
+and `tests/sdk/pg-isolation.ts` show how to seed two teams in a throwaway
+schema.
+
 ## Architecture
 
 ```
