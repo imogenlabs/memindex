@@ -4,6 +4,7 @@ import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { createToolUsesSchema, ensureToolUseDispositionColumns } from '../../src/services/sqlite/tool-uses.js';
 import { SessionManager, type TransportResumeClock } from '../../src/services/worker/SessionManager.js';
 import { PaidSendBudget } from '../../src/services/worker/paid-send-budget.js';
+import { PaidSendBudget } from '../../src/services/worker/paid-send-budget.js';
 import { replayPendingToolUses } from '../../src/services/worker/ToolUseReplay.js';
 
 /**
@@ -62,6 +63,10 @@ async function restartAndReplay(store: SessionStore, db: never) {
   return { manager, started, result };
 }
 
+function sessionOf(manager: SessionManager, sessionDbId: number) {
+  return (manager as unknown as { sessions: Map<number, { paidSendBudget?: PaidSendBudget }> }).sessions.get(sessionDbId)!;
+}
+
 function queuedToolUseIds(manager: SessionManager, sessionDbId: number): string[] {
   const buffer = manager.getMessageBuffer();
   const ids: number[] = [];
@@ -102,15 +107,48 @@ describe('AMEM-35: a restart during a provider cooldown does not lose queued obs
   it('a send the provider refused before doing any work goes back to pending and is replayed', async () => {
     const { store, db, sessionDbId, manager } = boot();
     ingest(store, manager, sessionDbId, 't1');
-    manager.claimNextObservation(sessionDbId, () => true);
+    const claimed = manager.claimNextObservation(sessionDbId, () => true)!;
     expect(dispositionOf(store, 't1')).toBe('sent');
 
-    // A quota refusal records no paid send; the generator resets the claim.
+    // A provider that counts its sends made none (a quota refusal), then the generator released the claim.
+    sessionOf(manager, sessionDbId).paidSendBudget = new PaidSendBudget(claimed._persistentId);
     await manager.resetProcessingToPending(sessionDbId);
     expect(dispositionOf(store, 't1')).toBe('pending');
 
     const { result } = await restartAndReplay(store, db);
     expect(result.replayedToolUses).toBe(1);
+  });
+
+  it('a released claim with no send count (the Claude feed) stays sent: it may have reached the model', async () => {
+    const { store, db, sessionDbId, manager } = boot();
+    ingest(store, manager, sessionDbId, 't1');
+    manager.claimNextObservation(sessionDbId, () => true);
+    await manager.resetProcessingToPending(sessionDbId);
+    expect(dispositionOf(store, 't1')).toBe('sent');
+    expect((await restartAndReplay(store, db)).result.replayedToolUses).toBe(0);
+  });
+
+  it('replays every session that has queued work, not only a first page, with the original capture times', async () => {
+    const { store, db, manager } = boot();
+    const ids: number[] = [];
+    for (let i = 0; i < 7; i++) {
+      const sessionDbId = store.createSDKSession(`many-${i}`, 'proj', 'p');
+      ids.push(sessionDbId);
+      store.upsertToolUse({
+        toolUseId: `m${i}`, contentSessionId: `many-${i}`, sessionDbId, project: 'proj', toolName: 'Read',
+        createdAtEpoch: 1_000 + i,
+      });
+      manager.queueObservation(sessionDbId, { tool_name: 'Read', tool_input: '{}', tool_response: '{}', prompt_number: 1, toolUseId: `m${i}` });
+    }
+    const { result, manager: restarted } = await restartAndReplay(store, db);
+    expect(result).toEqual({ replayedSessions: 7, replayedToolUses: 7 });
+    // Each session has its own message, dated when the tool ran, not at the restart.
+    ids.forEach((sessionDbId, i) => {
+      const messages = restarted.getMessageBuffer().getMessagesByIds(sessionDbId, [1, 2, 3, 4, 5, 6, 7]);
+      expect(messages).toHaveLength(1);
+      expect(messages[0]!.toolUseId).toBe(`m${i}`);
+      expect(messages[0]!._originalTimestamp).toBe(1_000 + i);
+    });
   });
 
   it('rows written before the disposition existed, and rows never queued, are not replayed', async () => {

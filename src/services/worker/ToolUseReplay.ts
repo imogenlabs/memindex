@@ -18,8 +18,12 @@ import { logger } from '../../utils/logger.js';
 import type { ObservationData } from '../worker-types.js';
 import type { ToolUseRow, PendingToolUseSession } from '../sqlite/tool-uses.js';
 
-/** Sessions replayed per round; the periodic tick takes the rest. */
-export const TOOL_USE_REPLAY_MAX_SESSIONS = 5;
+/**
+ * Upper bound on sessions read in one replay. Replay runs once per start and
+ * nothing else looks at sessions the buffer no longer holds, so it takes every
+ * session it finds; the bound only keeps a corrupt table from loading forever.
+ */
+export const TOOL_USE_REPLAY_MAX_SESSIONS = 1000;
 
 export interface ToolUseReplayDeps {
   store: {
@@ -28,7 +32,7 @@ export interface ToolUseReplayDeps {
   };
   sessionManager: {
     getSession(sessionDbId: number): unknown;
-    queueObservation(sessionDbId: number, data: ObservationData): void;
+    queueObservation(sessionDbId: number, data: ObservationData, enqueuedAtEpochMs?: number): void;
   };
   ensureGeneratorRunning(sessionDbId: number, source: string): void | Promise<void>;
 }
@@ -43,13 +47,10 @@ export interface ToolUseReplayResult {
 export async function replayPendingToolUses(
   deps: ToolUseReplayDeps,
   source: string,
-  maxSessions: number = TOOL_USE_REPLAY_MAX_SESSIONS,
 ): Promise<ToolUseReplayResult> {
   const result: ToolUseReplayResult = { replayedSessions: 0, replayedToolUses: 0 };
-  // Live sessions are skipped after the query, so ask for enough to still fill a round.
-  const candidates = deps.store.findSessionsWithPendingToolUses(maxSessions * 4)
-    .filter(candidate => !deps.sessionManager.getSession(candidate.session_db_id))
-    .slice(0, maxSessions);
+  const candidates = deps.store.findSessionsWithPendingToolUses(TOOL_USE_REPLAY_MAX_SESSIONS)
+    .filter(candidate => !deps.sessionManager.getSession(candidate.session_db_id));
 
   for (const candidate of candidates) {
     try {
@@ -64,7 +65,8 @@ export async function replayPendingToolUses(
           agentId: row.agent_id ?? undefined,
           agentType: row.agent_type ?? undefined,
           toolUseId: row.tool_use_id,
-        });
+          // The stored capture time, so the observation is dated when the tool ran, not at restart.
+        }, row.created_at_epoch);
       }
       result.replayedSessions++;
       result.replayedToolUses += rows.length;

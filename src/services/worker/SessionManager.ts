@@ -582,14 +582,17 @@ export class SessionManager {
   async resetProcessingToPending(sessionDbId: number): Promise<number> {
     const session = this.sessions.get(sessionDbId);
     if (session) {
-      // A batch that made a paid send stays `sent`: it may have been billed, so
-      // a restart must not send it again. One that never got a send out (a
-      // quota refusal, a rate limit, a rejected request) goes back to `pending`.
+      // A batch goes back to `pending` only when a provider that counts its
+      // sends (it created the batch's PaidSendBudget) made none: a quota or
+      // auth refusal, a rate limit. Everything else stays `sent`. The Claude
+      // feed hands prompts to its SDK without a budget, so a missing budget
+      // proves nothing about what reached the model, and a restart must not
+      // send a possibly billed batch again.
       const budget = session.paidSendBudget;
-      const paidSendMade = budget !== undefined
+      const noPaidSendMade = budget !== undefined
         && budget.batchHeadMessageId === session.claimedMessageIds[0]
-        && budget.spentPaidSends > 0;
-      if (!paidSendMade) {
+        && budget.spentPaidSends === 0;
+      if (noPaidSendMade) {
         this.recordDisposition(sessionDbId, this.buffer.getMessagesByIds(sessionDbId, session.claimedMessageIds), 'pending', ['sent']);
       }
       session.claimedMessageIds = [];
