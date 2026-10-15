@@ -378,6 +378,43 @@ describe('TranscriptWatcher startAtEnd discovery (R5-8)', () => {
     expect(recorded).toEqual(['live']);
   });
 
+  it('reads a line whose poke lands just as a read pass finishes (AMEM-22)', async () => {
+    // Both file-system watches are closed, so only poke() can wake the tailer.
+    // A poke that arrives after the read loop's last look at readPending but
+    // before the loop is marked finished used to be remembered and never acted
+    // on: the tailer then sat on an unread line until some later event. Which
+    // microtask that is depends on the runtime (Bun 1.4.3 hit it in about 1 CI
+    // run in 80), so the test makes the poke land at exactly that moment.
+    const watcher = await startWatching(join(tmpRoot, '*.jsonl'));
+    const filePath = join(tmpRoot, 'finishing.jsonl');
+    const oldOpening = JSON.stringify({ type: 'turn', session: 'session-retry', cwd: '/tmp/retry-project', text: 'old opening', timestamp: '2026-01-02T03:04:05.000Z' });
+    writeFileSync(filePath, `${oldOpening}\n`);
+    const watch: WatchTarget = { name: 'retry-test', path: join(tmpRoot, '*.jsonl'), schema, startAtEnd: true };
+    await (watcher as any).addTailer(filePath, watch, schema, true);
+    const tailer = (watcher as any).tailers.get(filePath);
+    tailer.watcher?.close();
+    tailer.watcher = null;
+    for (const rootWatcher of (watcher as any).rootWatchers) rootWatcher.close();
+    await settle();
+
+    let armed = true;
+    let readTask: Promise<void> | null = tailer.readTask;
+    Object.defineProperty(tailer, 'readTask', {
+      get: () => readTask,
+      set: (next: Promise<void> | null) => {
+        if (next === null && armed) {
+          armed = false;
+          appendFileSync(filePath, `${turnLine('live')}\n`);
+          tailer.poke();
+        }
+        readTask = next;
+      },
+    });
+    tailer.poke();
+    await waitFor(() => recorded.length >= 1);
+    expect(recorded).toEqual(['live']);
+  });
+
   it('does not start a tailer that was still finding its start offset when the watcher stopped', async () => {
     const filePath = join(tmpRoot, 'late.jsonl.zstd');
     writeFileSync(filePath, zstdFrame(['before-stop']));
