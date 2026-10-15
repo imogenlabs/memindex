@@ -26,6 +26,7 @@ import fs from 'fs';
 import { createRequire } from 'module';
 import net from 'net';
 import path from 'path';
+import { removeTree } from '../src/shared/safe-remove.js';
 import { isTreeSitterCliAvailable } from '../src/services/smart-file-read/tree-sitter-bin-path.js';
 import { treeSitterBinaryName } from '../src/services/smart-file-read/tree-sitter-bin-name.js';
 import { ensureTreeSitterCliBinary, treeSitterCliBinaryPath } from '../src/services/smart-file-read/tree-sitter-cli-provision.js';
@@ -745,7 +746,7 @@ let suiteStagedByThisRun = false;
 
 // Symlinks stay verbatim: the cases' scaffolds link to the shared ones beside them.
 function stageSuite(): void {
-  fs.rmSync(stagedSuiteDirectory, { recursive: true, force: true });
+  removeTree(stagedSuiteDirectory, path.dirname(stagedSuiteDirectory));
   fs.cpSync(suiteSourceDirectory, stagedSuiteDirectory, { recursive: true, verbatimSymlinks: true });
   suiteStagedByThisRun = true;
 }
@@ -753,7 +754,7 @@ function stageSuite(): void {
 /** Only a suite this run staged: a --preflight-only run must not remove a full run's. */
 function removeStagedSuite(): void {
   if (!suiteStagedByThisRun) return;
-  fs.rmSync(stagedSuiteDirectory, { recursive: true, force: true });
+  removeTree(stagedSuiteDirectory, path.dirname(stagedSuiteDirectory));
   suiteStagedByThisRun = false;
 }
 
@@ -1229,7 +1230,7 @@ function keepRunArtifacts(caseName: string, runNumber: number, tracePath: string
       console.warn(`No edited ${LARGE_FIXTURE_RELATIVE_PATH} found in ${sandbox} for ${caseName} run ${runNumber}`);
     }
   }
-  fs.rmSync(sandbox, { recursive: true, force: true });
+  removeTree(sandbox, path.dirname(sandbox));
   return copiedTracePath;
 }
 

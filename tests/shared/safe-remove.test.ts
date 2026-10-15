@@ -5,7 +5,10 @@ import { basename, dirname, join, relative, sep } from 'path';
 import { assertRemovable, RefusedRemoveError } from '../../src/shared/safe-remove.js';
 
 const home = homedir();
-const srcRoot = join(import.meta.dir, '..', '..', 'src');
+const repoRoot = join(import.meta.dir, '..', '..');
+const srcRoot = join(repoRoot, 'src');
+const scriptsRoot = join(repoRoot, 'scripts');
+const twin = require('../../scripts/safe-remove.cjs') as { assertRemovable(target: string, within: string): string };
 
 describe('removeTree refuses what must never go (AMEM-43)', () => {
   it('refuses the home folder, the root and every memory data folder', () => {
@@ -51,17 +54,35 @@ function recursiveDeletes(source: string): number[] {
 }
 
 function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap(name => {
+  return readdirSync(dir).filter(name => name !== 'node_modules').flatMap(name => {
     const path = join(dir, name);
     return statSync(path).isDirectory() ? sourceFiles(path) : /\.(ts|tsx|js|cjs|mjs)$/.test(name) ? [path] : [];
   });
 }
 
-describe('no recursive delete outside safe-remove.ts', () => {
-  it('finds none in src', () => {
-    const offenders = sourceFiles(srcRoot)
-      .filter(file => !file.endsWith(join('shared', 'safe-remove.ts')))
-      .flatMap(file => recursiveDeletes(readFileSync(file, 'utf8')).map(n => `${relative(srcRoot, file)}:${n}`));
+describe('the script twin refuses exactly what the product helper refuses', () => {
+  const dataDir = process.env.MEMINDEX_DATA_DIR!;
+  const cases: Array<[string, string]> = [
+    [home, sep], [join(home, '.memindex'), home], [join(home, '.claude-mem'), home], [dataDir, tmpdir()],
+    [home, join(home, '..')], [join(home, 'amem43-not-a-real-folder'), join(home, '.claude')],
+    [join(home, '.claude'), join(home, '.claude')],
+    [join(home, '.claude', 'plugins', 'cache', 'x'), join(home, '.claude', 'plugins', 'cache')],
+    [join(dataDir, 'chroma'), dataDir],
+  ];
+  for (const [target, within] of cases) {
+    it(`${target} within ${within}`, () => {
+      const verdict = (fn: () => string) => { try { return fn(); } catch (error) { return `refused: ${(error as Error).message}`; } };
+      expect(verdict(() => twin.assertRemovable(target, within))).toBe(verdict(() => assertRemovable(target, within)));
+    });
+  }
+});
+
+describe('no recursive delete outside the guarded helpers', () => {
+  it('finds none in src or scripts', () => {
+    const helpers = [join(srcRoot, 'shared', 'safe-remove.ts'), join(scriptsRoot, 'safe-remove.cjs')];
+    const offenders = [...sourceFiles(srcRoot), ...sourceFiles(scriptsRoot)]
+      .filter(file => !helpers.includes(file))
+      .flatMap(file => recursiveDeletes(readFileSync(file, 'utf8')).map(n => `${relative(repoRoot, file)}:${n}`));
     expect(offenders).toEqual([]);
   });
 

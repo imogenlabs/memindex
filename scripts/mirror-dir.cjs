@@ -12,6 +12,7 @@ const {
   utimesSync,
 } = require('fs');
 const path = require('path');
+const { removeTree } = require('./safe-remove.cjs');
 
 // Stand-in for `rsync -a --delete --exclude=...`, which is unavailable on
 // Windows. Supported pattern syntax is the rsync subset this repo actually
@@ -121,7 +122,7 @@ function copyFile(sourcePath, destPath, sourceStat, stats) {
   }
 
   if (destStat && !destStat.isFile()) {
-    rmSync(destPath, { recursive: true, force: true });
+    removeTree(destPath, path.dirname(destPath));
   }
 
   copyFileSync(sourcePath, destPath);
@@ -140,7 +141,7 @@ function copySymlink(sourcePath, destPath, sourceStat, stats) {
   }
 
   if (destStat) {
-    rmSync(destPath, { recursive: true, force: true });
+    removeTree(destPath, path.dirname(destPath));
   }
 
   symlinkSync(target, destPath);
@@ -161,7 +162,7 @@ function mirrorInto(sourceDir, destDir, relativeBase, rules, stats) {
   for (const entry of readdirSync(destDir, { withFileTypes: true })) {
     if (sourceNames.has(entry.name)) continue;
     if (isExcluded(rules, joinRelative(relativeBase, entry.name), entry.isDirectory())) continue;
-    rmSync(path.join(destDir, entry.name), { recursive: true, force: true });
+    removeTree(path.join(destDir, entry.name), destDir);
     stats.deleted++;
   }
 
@@ -177,7 +178,7 @@ function mirrorInto(sourceDir, destDir, relativeBase, rules, stats) {
     if (entry.isDirectory()) {
       const destStat = lstatSync(destPath, { throwIfNoEntry: false });
       if (destStat && !destStat.isDirectory()) {
-        rmSync(destPath, { recursive: true, force: true });
+        removeTree(destPath, path.dirname(destPath));
       }
       mirrorInto(sourcePath, destPath, joinRelative(relativeBase, entry.name), rules, stats);
       continue;

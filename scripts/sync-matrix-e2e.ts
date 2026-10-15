@@ -12,9 +12,10 @@
  * must fall back to HTTP polling and stay correct there.
  */
 
-import { mkdtempSync, rmSync } from 'fs';
+import { mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
-import { join, resolve } from 'path';
+import { dirname, join, resolve } from 'path';
+import { removeTree } from '../src/shared/safe-remove.js';
 import { SessionStore } from '../src/services/sqlite/SessionStore.js';
 import { CloudSync } from '../src/services/sync/CloudSync.js';
 import {
@@ -441,7 +442,7 @@ function closeDevice(device: Device, remove: boolean): void {
   device.cloudSync.stop();
   device.client.stop();
   device.store.db.close();
-  if (remove) rmSync(device.dir, { recursive: true, force: true });
+  if (remove) removeTree(device.dir, dirname(device.dir));
 }
 
 function row<T>(device: Device, sql: string, ...params: unknown[]): T | undefined {
@@ -702,7 +703,7 @@ async function runMatrix(sidecar: SidecarState): Promise<void> {
     for (const device of [a, b]) {
       try { closeDevice(device, false); } catch { /* cleanup continues */ }
     }
-    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+    for (const dir of tempDirs) removeTree(dir, dirname(dir));
   }
 }
 
