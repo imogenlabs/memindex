@@ -74,20 +74,27 @@ const fixture = String.raw`
   store.close();
 `;
 
-function run(kind: string, response: string): any {
+// The child takes ~80 ms on a quiet machine. Run it asynchronously with its own
+// kill timeout: a blocking spawnSync froze the whole test process while a starved
+// CI runner (gitrunner6) stalled the child for 33 s, and the test guard could only
+// report it after the fact.
+const CHILD_TIMEOUT_MS = 25_000;
+
+async function run(kind: string, response: string): Promise<any> {
   const dir = mkdtempSync(join(tmpdir(), 'sync-lookup-response-'));
   try {
-    const result = Bun.spawnSync([process.execPath, '-e', fixture], { cwd: join(import.meta.dir, '../../..'), env: { ...process.env, MEMINDEX_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config'), REVISION_KIND: kind, LOOKUP_RESPONSE: response }, stdout: 'pipe', stderr: 'pipe' });
-    if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
-    return JSON.parse(new TextDecoder().decode(result.stdout).trim().split('\n').at(-1)!);
+    const child = Bun.spawn([process.execPath, '-e', fixture], { cwd: join(import.meta.dir, '../../..'), env: { ...process.env, MEMINDEX_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config'), REVISION_KIND: kind, LOOKUP_RESPONSE: response }, stdout: 'pipe', stderr: 'pipe', timeout: CHILD_TIMEOUT_MS, killSignal: 'SIGKILL' });
+    const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    if (exitCode !== 0) throw new Error(`lookup fixture exited ${exitCode} (killed after ${CHILD_TIMEOUT_MS} ms if 137): ${stderr}`);
+    return JSON.parse(stdout.trim().split('\n').at(-1)!);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 describe('fragment reconciliation validates production MCP lookup responses', () => {
   for (const kind of ['observation', 'summary']) {
     for (const response of ['empty-content', 'non-json', 'missing-ids', 'null-ids', 'object-ids', 'numeric-ids', 'nested-ids', 'tool-error']) {
-      it(`retains ${kind} retry state for ${response} and recovers with a valid lookup`, () => {
-        const result = run(kind, response);
+      it(`retains ${kind} retry state for ${response} and recovers with a valid lookup`, async () => {
+        const result = await run(kind, response);
         expect(result.row.sync_rev).toBe('2');
         expect(result.pendingBefore).toEqual([result.row.id]);
         expect(result.reconciliationBefore).toBe(true);
@@ -99,8 +106,8 @@ describe('fragment reconciliation validates production MCP lookup responses', ()
         expect(result.pendingAfter).toEqual([]);
       });
     }
-    it(`accepts a valid empty ID list for an already empty ${kind} collection`, () => {
-      const result = run(kind, 'valid-empty');
+    it(`accepts a valid empty ID list for an already empty ${kind} collection`, async () => {
+      const result = await run(kind, 'valid-empty');
       expect(result.reconciliationBefore).toBe(false);
       expect(result.pendingBefore).toEqual([]);
       expect(result.failedBackfill).toBe('completed');

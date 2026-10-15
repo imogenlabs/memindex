@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { resolveDataDir } from '../../../src/shared/paths.js';
 import { treeSitterBinaryName } from '../../../src/services/smart-file-read/tree-sitter-bin-name.js';
@@ -17,6 +17,16 @@ mkdirSync(resolveDataDir(), { recursive: true });
 const scratchRoot = mkdtempSync(join(resolveDataDir(), 'tree-sitter-bin-path-'));
 const binaryName = treeSitterBinaryName();
 
+// A stand-in for the real CLI: answers --version and exits 0.
+function writeRunnableBinary(path: string): void {
+  if (process.platform === 'win32') {
+    copyFileSync(process.execPath, path);
+    return;
+  }
+  writeFileSync(path, '#!/bin/sh\necho tree-sitter 0.0.0\n');
+  chmodSync(path, 0o755);
+}
+
 afterAll(() => {
   rmSync(scratchRoot, { recursive: true, force: true });
 });
@@ -26,7 +36,7 @@ describe('isTreeSitterCliAvailable', () => {
     const packageDir = join(scratchRoot, 'node_modules', 'tree-sitter-cli');
     mkdirSync(packageDir, { recursive: true });
     const binaryPath = join(packageDir, binaryName);
-    writeFileSync(binaryPath, '');
+    writeRunnableBinary(binaryPath);
 
     expect(isTreeSitterCliAvailable(binaryPath, '')).toBe(true);
   });
@@ -49,20 +59,21 @@ describe('isTreeSitterCliAvailable', () => {
   it('is true when a PATH directory holds the bare name', () => {
     const pathBinDir = join(scratchRoot, 'path-bin');
     mkdirSync(pathBinDir, { recursive: true });
-    writeFileSync(join(pathBinDir, binaryName), '');
+    writeRunnableBinary(join(pathBinDir, binaryName));
 
     expect(isTreeSitterCliAvailable(binaryName, [join(scratchRoot, 'no-such-dir'), pathBinDir].join(delimiter))).toBe(true);
   });
 
   // Upstream issue 4758 (our bug AMEM-39): a binary that is present but cannot run
   // (glibc older than the one it was built for) still counts as available, so the
-  // File Read Gate sends Claude to smart_* tools that can only fail. Stays
-  // `test.failing` until the check asks the binary to run.
-  test.failing('is false for an existing file that is not a runnable binary', () => {
+  // File Read Gate sends Claude to smart_* tools that can only fail. The check
+  // now asks the binary to run.
+  test('is false for an existing file that is not a runnable binary', () => {
     const packageDir = join(scratchRoot, 'node_modules', 'broken-tree-sitter-cli');
     mkdirSync(packageDir, { recursive: true });
     const brokenBinary = join(packageDir, binaryName);
     writeFileSync(brokenBinary, 'this is not an executable');
+    chmodSync(brokenBinary, 0o755);
 
     expect(isTreeSitterCliAvailable(brokenBinary, '')).toBe(false);
   });

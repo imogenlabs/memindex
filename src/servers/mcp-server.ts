@@ -19,6 +19,7 @@ import { getWorkerPort, workerHttpRequest, resolveWorkerScriptPath } from '../sh
 import { ensureWorkerStarted } from '../services/worker-spawner.js';
 import { searchCodebase, formatSearchResults } from '../services/smart-file-read/search.js';
 import { parseFile, formatFoldedView, unfoldSymbol, formatAvailableSymbols } from '../services/smart-file-read/parser.js';
+import { isTreeSitterCliAvailable } from '../services/smart-file-read/tree-sitter-bin-path.js';
 import { resolveWithinWorkspace } from '../services/smart-file-read/workspace-path.js';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -482,6 +483,15 @@ async function ensureWorkerConnection(): Promise<boolean> {
 // smart_unfold and get_observations, so those must work in plan mode too.
 // Tools that write (work_state_write, observation_add, the corpus builders and
 // query_corpus, which appends to the corpus session) keep prompting.
+function treeSitterUnavailableResult(toolName: string) {
+  return {
+    content: [{
+      type: 'text' as const,
+      text: `${toolName} is unavailable: the tree-sitter program is missing or cannot run on this system. Read the file directly instead.`
+    }]
+  };
+}
+
 const READ_ONLY_TOOL_ANNOTATIONS = { readOnlyHint: true } as const;
 
 const tools = [
@@ -875,6 +885,7 @@ Use mem_search for every memory search. Guided mode returns readable mem-search 
     },
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
+      if (!isTreeSitterCliAvailable()) return treeSitterUnavailableResult('smart_search');
       const rootDir = await resolveWithinWorkspace(args.path || process.cwd());
       const result = await searchCodebase(rootDir, args.query, {
         maxResults: args.max_results || 20,
@@ -905,6 +916,7 @@ Use mem_search for every memory search. Guided mode returns readable mem-search 
     },
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
+      if (!isTreeSitterCliAvailable()) return treeSitterUnavailableResult('smart_unfold');
       const filePath = await resolveWithinWorkspace(args.file_path);
       const content = await readFile(filePath, 'utf-8');
       const unfolded = unfoldSymbol(content, filePath, args.symbol_name);
@@ -946,6 +958,7 @@ Use mem_search for every memory search. Guided mode returns readable mem-search 
     },
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
+      if (!isTreeSitterCliAvailable()) return treeSitterUnavailableResult('smart_outline');
       const filePath = await resolveWithinWorkspace(args.file_path);
       const content = await readFile(filePath, 'utf-8');
       const parsed = parseFile(content, filePath);
