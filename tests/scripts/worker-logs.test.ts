@@ -109,7 +109,8 @@ describe('worker-logs', () => {
     const result = run(['--max-old-space-size=16']);
     const lines = outputLines(result.stdout);
 
-    expect(result.status).toBe(0);
+    // stderr in the comparison so a failure says why, not just "exit 1"
+    expect({ status: result.status, stderr: result.stderr.slice(0, 2000) }).toEqual({ status: 0, stderr: '' });
     expect(lines.length).toBe(50);
     expect(lines[49].startsWith(`line ${line} `)).toBe(true);
     expect(lines[0].startsWith(`line ${line - 49} `)).toBe(true);
