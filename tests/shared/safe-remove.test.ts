@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { readdirSync, readFileSync, statSync } from 'fs';
+import { mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync } from 'fs';
 import { homedir, tmpdir } from 'os';
-import { join, relative, sep } from 'path';
+import { basename, dirname, join, relative, sep } from 'path';
 import { assertRemovable, RefusedRemoveError } from '../../src/shared/safe-remove.js';
 
 const home = homedir();
@@ -23,6 +23,13 @@ describe('removeTree refuses what must never go (AMEM-43)', () => {
     expect(() => assertRemovable(join(home, 'Documents'), join(home, '.claude'))).toThrow(/not inside/);
     expect(() => assertRemovable(join(home, '.claude', 'x', '..', '..', 'Documents'), join(home, '.claude'))).toThrow(/not inside/);
     expect(() => assertRemovable(join(home, '.claude'), join(home, '.claude'))).toThrow(/not inside/);
+  });
+
+  it('sees through a symlinked ancestor to the protected folder behind it', () => {
+    const dataDir = process.env.MEMINDEX_DATA_DIR!;
+    const link = join(mkdtempSync(join(tmpdir(), 'amem43-link-')), 'harmless-looking');
+    symlinkSync(dirname(dataDir), link);
+    expect(() => assertRemovable(join(link, basename(dataDir)), link)).toThrow(RefusedRemoveError);
   });
 
   it('allows a tree strictly inside the named folder, including inside the data folder', () => {

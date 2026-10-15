@@ -1,11 +1,11 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { spawnSync } from 'child_process';
+import { execSync, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as fsPromises from 'fs/promises';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { blockedDeletes } from './preload';
+import { blockedDeletes, markCreatedByRunForGuardTest } from './preload';
 
 /**
  * AMEM-43. A test may delete only inside a temp dir or what the run itself made.
@@ -43,7 +43,10 @@ async function expectRefusedAsync(path: string, call: () => Promise<unknown>): P
 }
 
 afterAll(() => {
-  for (const path of probes) spawnSync('rm', ['-r', '-f', '--', path]);
+  for (const path of probes) {
+    markCreatedByRunForGuardTest(path);
+    rmSync(path, { recursive: true, force: true });
+  }
 });
 
 describe('tests cannot delete a real path', () => {
@@ -67,6 +70,23 @@ describe('tests cannot delete a real path', () => {
     const file = realProbe('file');
     await expectRefusedAsync(file, () => fsPromises.unlink(file));
     expectRefused(file, () => fs.rm(file, () => {}));
+  });
+
+  it('refuses rm handed to a child process, directly or through a shell', () => {
+    const dir = realProbe('dir');
+    expectRefused(dir, () => spawnSync('rm', ['-rf', dir]));
+    expectRefused(dir, () => spawnSync('/bin/rm', ['-r', '-f', '--', dir]));
+    expectRefused(dir, () => execSync(`echo hi && rm -rf "${dir}"`));
+    expectRefused(dir, () => spawnSync('sh', ['-c', `rm -rf ${dir}/*`]));
+    expectRefused(dir, () => spawnSync('find', [dir, '-delete']));
+    expectRefused(dir, () => Bun.spawnSync(['rm', '-rf', dir]));
+    expectRefused(dir, () => spawnSync('env', ['FOO=1', 'rm', '-rf', dir]));
+  });
+
+  it('still lets a child delete inside a temp dir', () => {
+    const temp = mkdtempSync(join(tmpdir(), 'amem43-child-ok-'));
+    expect(spawnSync('rm', ['-rf', temp]).status).toBe(0);
+    expect(fs.existsSync(temp)).toBe(false);
   });
 
   it('still allows deleting inside a temp dir and what the run created', () => {

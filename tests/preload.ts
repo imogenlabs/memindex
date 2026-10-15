@@ -57,11 +57,62 @@ function inheritRunEnv(args: unknown[]): unknown[] {
   return next;
 }
 
+// Deletes from child processes (AMEM-43). The fs guard below sees only this
+// process, so a test could still delete a real folder with `rm -rf` in a child.
+// Every rm/rmdir/unlink/trash/shred and `find -delete` handed to spawn, exec or a
+// shell is checked against the same rule before the child starts.
+const DELETE_COMMANDS = new Set(['rm', 'rmdir', 'unlink', 'trash', 'shred']);
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
+function expandVars(word: string, env: Record<string, unknown>): string {
+  return word
+    .replace(/^~(?=$|\/)/, homedir())
+    .replace(/\$\{(\w+)\}|\$(\w+)/g, (_, a, b) => String(env[a ?? b] ?? ''));
+}
+function shellWords(command: string): string[][] {
+  // Split on ; && || | and newlines, then on whitespace, honouring simple quotes.
+  return command.split(/;|&&|\|\||\||\n/).map(part =>
+    [...part.matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g)].map(m => m[1] ?? m[2] ?? m[3]));
+}
+function deleteTargets(argv: string[]): string[] {
+  const [command, ...rest] = argv;
+  if (command === undefined) return [];
+  const name = basename(command);
+  if (DELETE_COMMANDS.has(name)) return rest.filter(arg => arg !== '--' && !arg.startsWith('-'));
+  if (name === 'find' && rest.includes('-delete')) return rest.filter((arg, i) => !arg.startsWith('-') && !(rest[i - 1] ?? '').startsWith('-'));
+  if (SHELLS.has(name)) {
+    const script = rest[rest.indexOf('-c') + 1];
+    if (rest.includes('-c') && typeof script === 'string') return shellWords(script).flatMap(deleteTargets);
+  }
+  if (name === 'env' || name === 'sudo' || name === 'xargs' || name === 'nohup' || name === 'timeout') return deleteTargets(rest.filter(arg => !arg.startsWith('-') && !/^\w+=/.test(arg)));
+  return [];
+}
+function refuseChildDelete(fn: string, args: unknown[]): void {
+  const isShellString = fn === 'exec' || fn === 'execSync';
+  const options = (isShellString ? args[1] : Array.isArray(args[1]) ? args[2] : args[1]) as Record<string, unknown> | undefined;
+  const env = { ...process.env, ...(hasPlainOptions(options) && hasPlainOptions(options.env) ? options.env : {}) };
+  const cwd = hasPlainOptions(options) && typeof options.cwd === 'string' ? options.cwd : process.cwd();
+  const usesShell = isShellString || (hasPlainOptions(options) && options.shell);
+  const command = String(args[0] ?? '');
+  const argv = Array.isArray(args[1]) ? [command, ...args[1].map(String)] : [command];
+  const lists = usesShell ? shellWords(argv.join(' ')) : [argv];
+  for (const words of lists) {
+    for (const word of deleteTargets(words.map(w => expandVars(w, env)))) {
+      // A glob is checked through its literal folder: `rm -rf ~/.memindex/*` is refused.
+      const literal = word.split(/[*?[]/)[0] || '.';
+      const target = resolve(cwd, literal);
+      if (!deleteIsAllowed(target)) {
+        refuseDelete(`${fn}: ${words.join(' ')}`, target);
+      }
+    }
+  }
+}
+
 const childProcess = requireBuiltin('node:child_process');
 for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) {
   const original = childProcess[name];
   if (typeof original !== 'function') continue;
   const wrapped = function (this: unknown, ...args: unknown[]) {
+    refuseChildDelete(name, args);
     return original.apply(this, inheritRunEnv(args));
   };
   // Keep everything else on the function (name, length, the util.promisify.custom
@@ -71,7 +122,7 @@ for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execF
   const promisified = original[promisify.custom];
   if (typeof promisified === 'function') {
     Object.defineProperty(wrapped, promisify.custom, {
-      value: (...args: unknown[]) => promisified.apply(original, inheritRunEnv(args)),
+      value: (...args: unknown[]) => { refuseChildDelete(name, args); return promisified.apply(original, inheritRunEnv(args)); },
       configurable: true,
     });
   }
@@ -82,6 +133,8 @@ for (const name of ['spawn', 'spawnSync'] as const) {
   (Bun as unknown as Record<string, unknown>)[name] = function (this: unknown, ...args: unknown[]) {
     const optionsAt = Array.isArray(args[0]) ? 1 : 0;
     const options = args[optionsAt];
+    const argv = Array.isArray(args[0]) ? args[0] : hasPlainOptions(options) ? options.cmd : undefined;
+    if (Array.isArray(argv)) refuseChildDelete('spawnSync', [String(argv[0]), argv.slice(1), options]);
     const next = [...args];
     if (hasPlainOptions(options)) {
       if (options.env === undefined) next[optionsAt] = { ...options, env: process.env };
@@ -161,6 +214,10 @@ const refuseDelete = (name: string, target: unknown): never => {
   blockedDeletes.push(new Error(message).stack ?? message);
   throw new Error(message);
 };
+/** For the guard's own test: its probes are made by a child, so the run does not know it made them. */
+export function markCreatedByRunForGuardTest(path: string): void {
+  createdByRun.add(resolve(path));
+}
 const recordCreated = (target: unknown, existedBefore: boolean): void => {
   const raw = pathOf(target);
   if (raw === undefined || existedBefore) return;

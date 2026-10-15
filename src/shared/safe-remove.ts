@@ -1,6 +1,7 @@
-import { rmSync } from 'fs';
+import { lstatSync, realpathSync, rmSync } from 'fs';
+import { rm } from 'fs/promises';
 import { homedir } from 'os';
-import { join, resolve, sep } from 'path';
+import { basename, dirname, join, resolve, sep } from 'path';
 import { paths } from './paths.js';
 
 /**
@@ -10,9 +11,24 @@ import { paths } from './paths.js';
  * whole memory with it. A recursive delete is now refused unless the target sits
  * strictly inside the folder the caller names, and it is never the home folder,
  * the filesystem root, a memory data folder, or a folder that holds one of those.
- * A caller that trips this gets an error naming both paths instead of a wipe.
+ * Every check runs on the spelled path AND the physical one, so a symlinked
+ * ancestor cannot make a protected folder look like somewhere harmless.
  */
 export class RefusedRemoveError extends Error {}
+
+// The physical location of a path. A symlink at the end stays a link (rm removes
+// the link, not what it points at); every ancestor is resolved. A path that does
+// not exist yet resolves through its nearest existing ancestor.
+function physical(path: string): string {
+  const absolute = resolve(path);
+  try {
+    if (lstatSync(absolute).isSymbolicLink()) return join(physical(dirname(absolute)), basename(absolute));
+    return realpathSync(absolute);
+  } catch {
+    const parent = dirname(absolute);
+    return parent === absolute ? absolute : join(physical(parent), basename(absolute));
+  }
+}
 
 function protectedPaths(): string[] {
   const home = homedir();
@@ -22,27 +38,34 @@ function protectedPaths(): string[] {
     const value = process.env[name];
     if (value) list.push(value);
   }
-  return list.map(path => resolve(path));
+  return [...new Set(list.flatMap(path => [resolve(path), physical(path)]))];
 }
 
 const inside = (path: string, root: string): boolean =>
   path.startsWith(root.endsWith(sep) ? root : root + sep);
 
 export function assertRemovable(target: string, within: string): string {
-  const path = resolve(target);
-  const root = resolve(within);
-  if (!inside(path, root)) {
-    throw new RefusedRemoveError(`Refused to remove ${path}: it is not inside ${root}.`);
+  const spelled = resolve(target);
+  const real = physical(target);
+  if (!inside(spelled, resolve(within)) || !inside(real, physical(within))) {
+    throw new RefusedRemoveError(`Refused to remove ${spelled}: it is not inside ${resolve(within)}.`);
   }
   for (const guarded of protectedPaths()) {
-    if (path === guarded || inside(guarded, path)) {
-      throw new RefusedRemoveError(`Refused to remove ${path}: it is or holds ${guarded}.`);
+    for (const path of [spelled, real]) {
+      if (path === guarded || inside(guarded, path)) {
+        throw new RefusedRemoveError(`Refused to remove ${spelled}: it is or holds ${guarded}.`);
+      }
     }
   }
-  return path;
+  return spelled;
 }
 
 /** rm -r of `target`, allowed only strictly inside `within` and never on a protected folder. */
 export function removeTree(target: string, within: string): void {
   rmSync(assertRemovable(target, within), { recursive: true, force: true });
+}
+
+/** removeTree without blocking the event loop, for trees that may take minutes to delete. */
+export async function removeTreeAsync(target: string, within: string): Promise<void> {
+  await rm(assertRemovable(target, within), { recursive: true, force: true });
 }
