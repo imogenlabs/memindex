@@ -53,7 +53,9 @@ function protectedPaths(extra) {
     if (process.env[name]) list.push(process.env[name]);
   }
   list.push(...settingsDataDirs(home).map(value => expandHome(value, home)));
-  return [...new Set(list.flatMap(entry => [path.resolve(entry), physical(entry)]))];
+  // A protected folder that is itself a symlink is protected under its link name AND
+  // as the folder it really is.
+  return [...new Set(list.flatMap(entry => [path.resolve(entry), physical(entry), physicalFolder(entry)]))];
 }
 
 const inside = (candidate, root) => candidate.startsWith(root.endsWith(path.sep) ? root : root + path.sep);

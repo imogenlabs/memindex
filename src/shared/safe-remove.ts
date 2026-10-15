@@ -63,7 +63,9 @@ function protectedPaths(): string[] {
     if (value) list.push(value);
   }
   list.push(...settingsDataDirs(home).map(value => expandHome(value)));
-  return [...new Set(list.flatMap(path => [resolve(path), physical(path)]))];
+  // A protected folder that is itself a symlink is protected under its link name AND
+  // as the folder it really is.
+  return [...new Set(list.flatMap(path => [resolve(path), physical(path), physicalFolder(path)]))];
 }
 
 const inside = (path: string, root: string): boolean =>
