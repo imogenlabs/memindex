@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll } from 'bun:test';
 import { spawn } from 'child_process';
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, statSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, statSync, realpathSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import path from 'path';
 import type { PidInfo } from '../../src/services/infrastructure/index.js';
@@ -988,6 +988,12 @@ describe('ProcessManager', () => {
     // a fresh install into a launch failure. paths.ts resolves DATA_DIR but never
     // creates it — today some earlier caller happens to, which is not a guarantee.
     it('creates the directory it hands out, so a fresh install can spawn', () => {
+      // AMEM-43: this line once ran with DATA_DIR frozen on a real ~/.memindex and
+      // deleted it. Remove the folder only when it is provably a temp dir.
+      const tempRoots = [tmpdir(), realpathSync(tmpdir())];
+      const isTemp = tempRoots.some(root => DATA_DIR.startsWith(root + path.sep));
+      expect(isTemp).toBe(true);
+      if (!isTemp) return;
       rmSync(DATA_DIR, { recursive: true, force: true });
       expect(existsSync(DATA_DIR)).toBe(false);
 

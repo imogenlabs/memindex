@@ -7,11 +7,11 @@ import {
   writeFileSync,
   mkdirSync,
   cpSync,
-  rmSync,
   unlinkSync,
 } from 'fs';
 import { logger } from '../../utils/logger.js';
 import { getWorkerPort } from '../../shared/worker-utils.js';
+import { removeTree } from '../../shared/safe-remove.js';
 
 export function getOpenClawConfigDirectory(): string {
   return path.join(homedir(), '.openclaw');
@@ -218,7 +218,7 @@ export function uninstallOpenClawPlugin(): number {
   const extensionDirectory = getOpenClawMemIndexExtensionDirectory();
   if (existsSync(extensionDirectory)) {
     try {
-      rmSync(extensionDirectory, { recursive: true, force: true });
+      removeTree(extensionDirectory, path.dirname(extensionDirectory));
       console.log(`  Removed extension: ${extensionDirectory}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

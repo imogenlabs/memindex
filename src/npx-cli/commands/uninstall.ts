@@ -1,8 +1,8 @@
 import * as p from '@clack/prompts';
 import { styleText } from 'node:util';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import {
   claudeSettingsPath,
   installedPluginsPath,
@@ -24,6 +24,7 @@ import {
   type InstallRuntimeId,
 } from './server-runtime-setup.js';
 import { captureCliEvent } from '../../services/telemetry/cli-telemetry.js';
+import { removeTree } from '../../shared/safe-remove.js';
 
 // #2568 — read the runtime the operator installed so uninstall can dispatch to
 // the matching teardown. The worker path is the default and is unchanged: only
@@ -57,7 +58,7 @@ export function clearServerRuntimeSettings(
 function removeMarketplaceDirectory(): boolean {
   const marketplaceDir = marketplaceDirectory();
   if (existsSync(marketplaceDir)) {
-    rmSync(marketplaceDir, { recursive: true, force: true });
+    removeTree(marketplaceDir, dirname(marketplaceDir));
     return true;
   }
   return false;
@@ -66,7 +67,7 @@ function removeMarketplaceDirectory(): boolean {
 function removeCacheDirectory(): boolean {
   const cacheDirectory = join(pluginsDirectory(), 'cache', 'memindex', 'memindex');
   if (existsSync(cacheDirectory)) {
-    rmSync(cacheDirectory, { recursive: true, force: true });
+    removeTree(cacheDirectory, dirname(cacheDirectory));
     return true;
   }
   return false;
@@ -175,7 +176,7 @@ function removeStrayMemIndexPaths(): number {
       const candidate = join(npxRoot, hashDir, 'node_modules', 'memindex');
       if (!existsSync(candidate)) continue;
       try {
-        rmSync(candidate, { recursive: true, force: true });
+        removeTree(candidate, npxRoot);
         removedCount++;
       } catch (error: unknown) {
         console.warn(`[uninstall] Could not remove ${candidate}:`, error instanceof Error ? error.message : String(error));
@@ -204,7 +205,7 @@ function removeStrayMemIndexPaths(): number {
         if (!entry.startsWith('mcp-logs-plugin-memindex-')) continue;
         const logPath = join(projectPath, entry);
         try {
-          rmSync(logPath, { recursive: true, force: true });
+          removeTree(logPath, projectPath);
           removedCount++;
         } catch (error: unknown) {
           console.warn(`[uninstall] Could not remove ${logPath}:`, error instanceof Error ? error.message : String(error));
@@ -216,7 +217,7 @@ function removeStrayMemIndexPaths(): number {
   const pluginDataDir = join(home, '.claude', 'plugins', 'data', 'memindex-memindex');
   if (existsSync(pluginDataDir)) {
     try {
-      rmSync(pluginDataDir, { recursive: true, force: true });
+      removeTree(pluginDataDir, dirname(pluginDataDir));
       removedCount++;
     } catch (error: unknown) {
       console.warn(`[uninstall] Could not remove ${pluginDataDir}:`, error instanceof Error ? error.message : String(error));

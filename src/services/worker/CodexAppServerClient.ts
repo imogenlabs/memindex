@@ -5,19 +5,19 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  rmSync,
   statSync,
   symlinkSync,
   type Stats,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { executableFingerprint } from '../../shared/executable-fingerprint.js';
 import { killProcessTree } from '../../shared/kill-process-tree.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand, spawnHidden } from '../../shared/spawn.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { getSupervisor } from '../../supervisor/index.js';
 import { logger } from '../../utils/logger.js';
+import { removeTree } from '../../shared/safe-remove.js';
 
 const APP_SERVER_WORKDIR_PREFIX = 'memindex-codex-app-server-';
 const MAX_PROTOCOL_LINE_BYTES = 8 * 1024 * 1024;
@@ -292,7 +292,7 @@ function createPrivateRuntime(nativeCodexHome: string): PrivateRuntime {
     else symlinkSync(nativeAuth, scopedAuth, 'file');
     return { root, workspace, codexHome };
   } catch (error) {
-    rmSync(root, { recursive: true, force: true });
+    removeTree(root, dirname(root));
     throw error;
   }
 }
@@ -897,7 +897,7 @@ export class CodexAppServerClient {
       this.activeTurn.complete();
     }
     if (this.privateRoot) {
-      try { rmSync(this.privateRoot, { recursive: true, force: true }); } catch { /* best effort */ }
+      try { removeTree(this.privateRoot, dirname(this.privateRoot)); } catch { /* best effort */ }
       this.privateRoot = null;
       this.workspace = null;
     }

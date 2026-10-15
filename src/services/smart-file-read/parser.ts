@@ -1,6 +1,6 @@
 
 import { execFileSync } from "node:child_process";
-import { writeFileSync, mkdtempSync, mkdirSync, rmSync, existsSync, statSync, openSync, closeSync, readFileSync } from "node:fs";
+import { writeFileSync, mkdtempSync, mkdirSync, existsSync, statSync, openSync, closeSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
@@ -8,6 +8,7 @@ import { logger } from "../../utils/logger.js";
 import { resolveDataDir } from "../../shared/paths.js";
 import { resolveTreeSitterBinPath } from "./tree-sitter-bin-path.js";
 import { detectLanguage } from "./language-map.js";
+import { removeTree } from '../../shared/safe-remove.js';
 
 // Lives in tree-sitter-bin-path.ts so the file-context hook can check for the
 // CLI without bundling the parser; re-exported for existing importers.
@@ -483,7 +484,7 @@ function execQuery(execArgs: string[], sourceFileCount: number): string | null {
     return null;
   } finally {
     if (outputFd !== undefined) closeSync(outputFd);
-    rmSync(outputDir, { recursive: true, force: true });
+    removeTree(outputDir, dirname(outputDir));
   }
 }
 
@@ -1026,7 +1027,7 @@ export function parseFile(content: string, filePath: string): FoldedFile {
       foldedTokenEstimate: Math.ceil(folded.length / 4),
     };
   } finally {
-    rmSync(tmpDir, { recursive: true, force: true });
+    removeTree(tmpDir, dirname(tmpDir));
   }
 }
 

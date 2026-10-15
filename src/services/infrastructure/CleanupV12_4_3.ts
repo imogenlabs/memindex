@@ -5,6 +5,7 @@ import { Database } from 'bun:sqlite';
 import { DATA_DIR, OBSERVER_SESSIONS_PROJECT } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
 import { openConfiguredSqliteDatabase } from '../sqlite/connection.js';
+import { removeTree } from '../../shared/safe-remove.js';
 
 const MARKER_FILENAME = '.cleanup-v12.4.3-applied';
 const STUCK_PENDING_THRESHOLD = 10;
@@ -307,7 +308,7 @@ function wipeChromaArtifacts(effectiveDataDir: string): boolean {
   let wiped = false;
 
   if (existsSync(chromaDir)) {
-    rmSync(chromaDir, { recursive: true, force: true });
+    removeTree(chromaDir, effectiveDataDir);
     logger.info('SYSTEM', 'v12.4.3: chroma directory removed (will rebuild via backfill)', { chromaDir });
     wiped = true;
   }

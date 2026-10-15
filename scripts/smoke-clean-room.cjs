@@ -37,6 +37,7 @@ const { execSync, spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { removeTree } = require('./safe-remove.cjs');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const PLUGIN_DIR = path.join(REPO_ROOT, 'plugin');
@@ -67,7 +68,7 @@ function fail(messages) {
 function rmrf(p) {
   if (!p) return;
   try {
-    fs.rmSync(p, { recursive: true, force: true });
+    removeTree(p, path.dirname(p));
   } catch {
     // Best-effort cleanup; never mask the real failure.
   }

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, statSync } from 'fs';
+import { existsSync, readdirSync, statSync } from 'fs';
 import { basename, isAbsolute, join, relative, sep } from 'path';
 import { installedPluginsPath, pluginCacheRootDirectory } from './paths.js';
 import {
@@ -11,6 +11,7 @@ import {
 } from '../../shared/worker-utils.js';
 import { readOwnedWorkerPidInfo } from '../../supervisor/process-registry.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
+import { removeTree } from '../../shared/safe-remove.js';
 
 /**
  * Versions of the plugin cache to keep: the newly installed one (N) and the
@@ -181,7 +182,7 @@ export function prunePluginCache(options: PrunePluginCacheOptions = {}): CachePr
   const failed: { version: string; reason: string }[] = [];
   for (const version of prune) {
     try {
-      rmSync(join(root, version), { recursive: true, force: true });
+      removeTree(join(root, version), root);
       removed.push(version);
     } catch (error: unknown) {
       failed.push({ version, reason: error instanceof Error ? error.message : String(error) });

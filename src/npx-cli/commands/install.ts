@@ -5,7 +5,7 @@ import { spawnSync } from 'child_process';
 import { loadTelemetryConfig, saveTelemetryConfig } from '../../services/telemetry/consent.js';
 import { captureCliEvent } from '../../services/telemetry/cli-telemetry.js';
 import { buildSpawnSyncInvocation, lookupWindowsCommand, spawnHidden } from '../../shared/spawn.js';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { readProjectAttribution, replaceOwnedFiles } from '../../shared/owned-file-install.js';
 import { homedir } from 'os';
 import { dirname, join } from 'path';
@@ -185,6 +185,7 @@ import { detectInstalledIDEs } from './ide-detection.js';
 import { initialIDESelection } from './ide-detection.js';
 import { canonicalIntegrationId } from '../../shared/integration-id.js';
 import { checkWindowsGitBash } from '../utils/windows-git-bash-preflight.js';
+import { removeTree } from '../../shared/safe-remove.js';
 
 function registerMarketplace(): void {
   const knownMarketplaces = readJsonSafe<Record<string, any>>(knownMarketplacesPath(), {});
@@ -828,7 +829,7 @@ function copyPluginToMarketplace(): void {
     if (!existsSync(sourcePath)) continue;
 
     if (existsSync(destPath)) {
-      rmSync(destPath, { recursive: true, force: true });
+      removeTree(destPath, marketplaceDir);
     }
     cpSync(sourcePath, destPath, {
       recursive: true,
@@ -893,7 +894,7 @@ async function copyPluginToCache(version: string): Promise<void> {
   const sourcePluginDirectory = npmPackagePluginDirectory();
   const cachePath = pluginCacheDirectory(version);
 
-  rmSync(cachePath, { recursive: true, force: true });
+  removeTree(cachePath, dirname(cachePath));
   ensureDirectoryExists(cachePath);
   cpSync(sourcePluginDirectory, cachePath, { recursive: true, force: true });
 
