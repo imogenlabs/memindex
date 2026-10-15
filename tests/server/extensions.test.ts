@@ -44,6 +44,7 @@ describe('loadServerExtensions', () => {
 describe.skipIf(!DATABASE_URL)('server extension in a running server', () => {
   let schema: string;
   let pool: ReturnType<typeof poolForSchema>;
+  let servicePool: ReturnType<typeof poolForSchema>;
   let service: ServerService;
   let base: string;
   const events: string[] = [];
@@ -82,11 +83,12 @@ describe.skipIf(!DATABASE_URL)('server extension in a running server', () => {
     }
     schema = await createIsolatedSchema(DATABASE_URL!, 'ext');
     pool = poolForSchema(DATABASE_URL!, schema);
+    servicePool = poolForSchema(DATABASE_URL!, schema);
     await bootstrapServerPostgresSchema(pool);
     service = new ServerService({
       graph: {
         runtime: 'server-beta',
-        postgres: { pool: pool as never, bootstrap: { initialized: true, schemaVersion: 1, appliedAt: new Date().toISOString() } },
+        postgres: { pool: servicePool as never, bootstrap: { initialized: true, schemaVersion: 1, appliedAt: new Date().toISOString() } },
         authMode: 'api-key',
         queueManager: new DisabledServerQueueManager('extension test'),
         generationWorkerManager: new DisabledServerGenerationWorkerManager('extension test'),
