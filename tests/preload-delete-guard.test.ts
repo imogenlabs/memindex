@@ -102,6 +102,13 @@ describe('tests cannot delete a real path', () => {
     expectRefused(dir, () => rmSync(join(link, basename(dir)), { recursive: true, force: true }));
   });
 
+  it('refuses Bun.file().delete() and Bun.$ rm on a real path', async () => {
+    const file = realProbe('file');
+    await expectRefusedAsync(file, () => Bun.file(file).delete());
+    const dir = realProbe('dir');
+    expectRefused(dir, () => Bun.$`rm -rf ${dir}`);
+  });
+
   it('still lets a child delete inside a temp dir', () => {
     const temp = mkdtempSync(join(tmpdir(), 'amem43-child-ok-'));
     expect(spawnSync('rm', ['-rf', temp]).status).toBe(0);

@@ -203,10 +203,18 @@ for (const [name, targetArgs] of Object.entries(guardedWriters)) {
 // ~/.memindex. Blocking writes was not enough: a delete needs no write. So a test may
 // delete only inside a temp dir, or something this run itself created; anything else
 // throws, whatever folder it is. The rule does not depend on the data dir at all.
+// Never deletable, whatever the temp settings say: a TMPDIR of $HOME must not turn
+// the live memory into scratch space.
+const neverDelete = [...new Set(
+  [homedir(), realDataDir, join(homedir(), '.claude-mem'), join(homedir(), '.agent-mem'), sep]
+    .flatMap(path => [resolve(path), realpathSyncOr(path)]),
+)];
+const holdsProtected = (path: string): boolean => neverDelete.some(guarded => path === guarded || isInside(guarded, path));
 const deleteRoots = [...new Set(
   [tmpdir(), process.env.TMPDIR, process.env.RUNNER_TEMP, '/tmp', '/private/tmp', '/private/var/folders']
     .filter((root): root is string => typeof root === 'string' && root.length > 1)
-    .flatMap(root => [resolve(root), realpathSyncOr(root)]),
+    .flatMap(root => [resolve(root), realpathSyncOr(root)])
+    .filter(root => !holdsProtected(root)),
 )];
 const createdByRun = new Set<string>([resolve(runRoot), realpathSyncOr(runRoot)]);
 const pathOf = (target: unknown): string | undefined => {
@@ -230,6 +238,7 @@ const deleteIsAllowed = (target: unknown): boolean => {
 // safe: a lexically harmless /tmp/link/.memindex can lead through a symlink home.
 function locationAllowed(path: string): boolean {
   const candidates = [path, join(realpathSyncOr(dirname(path)), basename(path))];
+  if (candidates.some(candidate => holdsProtected(candidate) || neverDelete.some(guarded => isInside(candidate, guarded) && guarded !== homedir() && guarded !== sep))) return false;
   return candidates.every(candidate =>
     deleteRoots.some(root => isInside(candidate, root)) ||
     [...createdByRun].some(created => candidate === created || isInside(candidate, created)));
@@ -299,6 +308,33 @@ for (const host of new Set([fsBuiltin, fsBuiltin.promises, fsPromises])) {
   trackCreates(host, createTargets);
   guardDeletes(host, deleteNames, host !== fsBuiltin);
 }
+
+// Bun's own delete surfaces (AMEM-43): Bun.file(path).delete()/.unlink() and the
+// Bun.$ shell go around node:fs and child_process entirely.
+try {
+  const probeFile = Bun.file(join(runRoot, '.bun-file-probe'));
+  const fileProto = Object.getPrototypeOf(probeFile) as Record<string, unknown>;
+  for (const name of ['delete', 'unlink']) {
+    const original = fileProto[name];
+    if (typeof original !== 'function') continue;
+    fileProto[name] = function (this: { name?: string }, ...args: unknown[]) {
+      if (typeof this.name === 'string' && !deleteIsAllowed(this.name)) {
+        try { refuseDelete(`Bun.file().${name}`, this.name); } catch (error) { return Promise.reject(error); }
+      }
+      return original.apply(this, args);
+    };
+  }
+} catch { /* this Bun has no file deletion API to guard */ }
+try {
+  const originalShell = Bun.$ as unknown as ((...args: unknown[]) => unknown) & Record<string, unknown>;
+  const guardedShell = function (this: unknown, strings: TemplateStringsArray, ...values: unknown[]) {
+    const text = strings.reduce((out, part, i) => out + part + (i < values.length ? (Array.isArray(values[i]) ? (values[i] as unknown[]).join(' ') : String(values[i])) : ''), '');
+    refuseChildDelete('exec', [text]);
+    return originalShell.call(this, strings, ...values);
+  };
+  Object.defineProperties(guardedShell, Object.getOwnPropertyDescriptors(originalShell));
+  (Bun as unknown as Record<string, unknown>).$ = guardedShell;
+} catch { /* Bun.$ not replaceable here */ }
 
 // bun test does not fire process 'exit' handlers, but a hook registered here runs
 // once at the end of the run. A write error that code swallowed, or a folder made
