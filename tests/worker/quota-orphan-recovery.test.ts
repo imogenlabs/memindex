@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { createToolUsesSchema, ensureToolUseDispositionColumns } from '../../src/services/sqlite/tool-uses.js';
 import { SessionManager, type TransportResumeClock } from '../../src/services/worker/SessionManager.js';
+import { PaidSendBudget } from '../../src/services/worker/paid-send-budget.js';
 import { replayPendingToolUses } from '../../src/services/worker/ToolUseReplay.js';
 
 /**
@@ -129,5 +130,85 @@ describe('AMEM-35: a restart during a provider cooldown does not lose queued obs
     ensureToolUseDispositionColumns(old); // idempotent
     expect(old.prepare('SELECT disposition FROM tool_uses').get()).toEqual({ disposition: null });
     old.close();
+  });
+});
+
+describe('AMEM-41: recovery never re-sends work that was parked, sent or consumed', () => {
+  function parkBatch(manager: SessionManager, sessionDbId: number, toolUseCount: number) {
+    const session = (manager as unknown as { sessions: Map<number, { claimedMessageIds: number[]; paidSendBudget?: PaidSendBudget }> })
+      .sessions.get(sessionDbId)!;
+    const claimed: number[] = [];
+    for (let i = 0; i < toolUseCount; i++) claimed.push(manager.claimNextObservation(sessionDbId, () => true)!._persistentId);
+    const budget = new PaidSendBudget(claimed[0]!, 1);
+    for (const id of claimed) budget.batchMessageIds.add(id);
+    budget.recordPaidSend();
+    session.paidSendBudget = budget;
+    return manager.parkBatchOnSpentPaidSendBudget(session as never);
+  }
+
+  it('a parked batch is not re-fed by the restart replay', async () => {
+    const { store, db, sessionDbId, manager } = boot();
+    ingest(store, manager, sessionDbId, 't1');
+    ingest(store, manager, sessionDbId, 't2');
+    expect(parkBatch(manager, sessionDbId, 2)).toHaveLength(2);
+    expect(['t1', 't2'].map(id => dispositionOf(store, id))).toEqual(['parked', 'parked']);
+
+    // The old shape: neither row ever linked to an observation.
+    expect(store.db.prepare('SELECT COUNT(*) AS n FROM tool_uses WHERE observation_id IS NULL').get()).toEqual({ n: 2 });
+
+    const { result, manager: restarted } = await restartAndReplay(store, db);
+    expect(result.replayedToolUses).toBe(0);
+    expect(restarted.getMessageBuffer().getPendingCount(sessionDbId)).toBe(0);
+  });
+
+  it('only an operator resend returns a parked batch to the queue, and that survives a restart', async () => {
+    const { store, db, sessionDbId, manager } = boot();
+    ingest(store, manager, sessionDbId, 't1');
+    parkBatch(manager, sessionDbId, 1);
+    manager.setGeneratorStarter(() => {});
+    expect(manager.resendParkedBatch(sessionDbId)).toHaveLength(1);
+    expect(dispositionOf(store, 't1')).toBe('pending');
+
+    expect((await restartAndReplay(store, db)).result.replayedToolUses).toBe(1);
+  });
+
+  it('a batch that made a paid send and was never confirmed is not re-sent after a restart', async () => {
+    const { store, db, sessionDbId, manager } = boot();
+    ingest(store, manager, sessionDbId, 't1');
+    const claimed = manager.claimNextObservation(sessionDbId, () => true)!;
+    const session = (manager as unknown as { sessions: Map<number, { paidSendBudget?: PaidSendBudget }> }).sessions.get(sessionDbId)!;
+    session.paidSendBudget = new PaidSendBudget(claimed._persistentId);
+    session.paidSendBudget.recordPaidSend(); // an ambiguous failure: it may have been billed
+
+    await manager.resetProcessingToPending(sessionDbId); // the generator died and released its claim
+    expect(dispositionOf(store, 't1')).toBe('sent');
+
+    expect((await restartAndReplay(store, db)).result.replayedToolUses).toBe(0);
+  });
+
+  it('a consumed batch stays done when its row is written again, and is not replayed without an observation', async () => {
+    const { store, db, sessionDbId, manager } = boot();
+    ingest(store, manager, sessionDbId, 't1');
+    manager.claimNextObservation(sessionDbId, () => true);
+    await manager.confirmClaimedMessages(sessionDbId); // the observer stored nothing for it
+    expect(dispositionOf(store, 't1')).toBe('done');
+
+    // A hook retry or transcript re-scan upserts the same row again.
+    store.upsertToolUse({ toolUseId: 't1', contentSessionId: 'content-session-1', sessionDbId, project: 'proj', toolName: 'Read', toolResponse: '"ok again"' });
+    expect(dispositionOf(store, 't1')).toBe('done');
+    expect(store.db.prepare('SELECT observation_id FROM tool_uses WHERE tool_use_id = ?').get('t1')).toEqual({ observation_id: null });
+
+    expect((await restartAndReplay(store, db)).result.replayedToolUses).toBe(0);
+  });
+
+  it('nothing moves a done row, even when a caller lists done among the dispositions to leave', () => {
+    const { store, sessionDbId, manager } = boot();
+    ingest(store, manager, sessionDbId, 't1');
+    store.setToolUseDisposition({ contentSessionId: 'content-session-1', toolUseIds: ['t1'], to: 'done', from: ['pending'] });
+    const moved = store.setToolUseDisposition({
+      contentSessionId: 'content-session-1', toolUseIds: ['t1'], to: 'pending', from: ['done', 'pending', 'sent', 'parked', null],
+    });
+    expect(moved).toBe(0);
+    expect(dispositionOf(store, 't1')).toBe('done');
   });
 });

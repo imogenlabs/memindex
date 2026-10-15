@@ -109,6 +109,7 @@ export class SessionManager {
     session.paidSendBudget = undefined;
     const parkedMessageIds = this.buffer.park(session.sessionDbId, [...budget.batchMessageIds], budget.clientAttemptId);
     if (parkedMessageIds.length > 0) {
+      this.recordDisposition(session.sessionDbId, this.buffer.getMessagesByIds(session.sessionDbId, parkedMessageIds), 'parked', ['pending', 'sent']);
       logger.error('SESSION', 'Batch parked: its paid-send budget is spent, so it is not resent', {
         sessionId: session.sessionDbId,
         parkedMessageIds,
@@ -135,6 +136,8 @@ export class SessionManager {
     if (!session || this.deletingSessions.has(sessionDbId)) return [];
     const unparkedMessageIds = this.buffer.unpark(sessionDbId);
     if (unparkedMessageIds.length === 0) return [];
+    // The operator consented to the resend, so a restart before it goes out replays it.
+    this.recordDisposition(sessionDbId, this.buffer.getMessagesByIds(sessionDbId, unparkedMessageIds), 'pending', ['parked']);
     logger.warn('SESSION', 'Parked batch returned to the queue by operator request; it will be sent with a fresh paid-send budget', {
       sessionId: sessionDbId,
       unparkedMessageIds,
