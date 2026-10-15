@@ -97,8 +97,8 @@ const PARENT_SOURCE = `
   const deadline = setTimeout(() => {
     child.stdout.resume();
     child.kill();
-    finish({ error: 'Hook stdout fixture did not finish within 5 seconds' });
-  }, 5000);
+    finish({ error: 'Hook stdout fixture did not finish within 20 seconds' });
+  }, 20000); // hang guard; a busy CI runner needs seconds just to boot the child (AMEM-22)
   child.once('error', error => { clearTimeout(deadline); finish({ error: String(error) }); });
   child.once('close', (code, signal) => {
     clearTimeout(deadline);
@@ -143,7 +143,7 @@ describe('hook stdout completes before graceful exit', () => {
       expect(output.stdout === expected).toBe(true);
       expect(output.stdout.endsWith('\n')).toBe(true);
       expect(JSON.parse(output.stdout).hookSpecificOutput.additionalContext === CONTEXT).toBe(true);
-    }, 10000);
+    }, 30_000);
 
     it(`${runtime.name} preserves the entire large raw adapter string and trailing newline`, async () => {
       const output = await captureWithPausedReader(runtime.executable, 'raw');
@@ -155,7 +155,7 @@ describe('hook stdout completes before graceful exit', () => {
       expect(output.stdout.length).toBe(expected.length);
       expect(output.stdout === expected).toBe(true);
       expect(output.stdout.endsWith('\n')).toBe(true);
-    }, 10000);
+    }, 30_000);
 
     it(`${runtime.name} rejects a closed stdout pipe with a handled delivery error`, async () => {
       const output = await captureWithPausedReader(runtime.executable, 'json', true);
@@ -165,6 +165,6 @@ describe('hook stdout completes before graceful exit', () => {
       expect(output.stdout).toBe('');
       expect(output.stderr).toBe('');
       expect(output.marker).toContain('failure:HookStdoutError\n');
-    }, 10000);
+    }, 30_000);
   }
 });

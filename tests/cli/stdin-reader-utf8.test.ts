@@ -25,7 +25,7 @@ async function readSplitPrompt(prompt: string, split: number): Promise<unknown> 
       let stderr = '';
       let sent = false;
       let ended = false;
-      const deadline = setTimeout(() => { child.kill(); reject(new Error('Child reader timed out')); }, 3000);
+      const deadline = setTimeout(() => { child.kill(); reject(new Error(`Child reader timed out; stderr so far: ${stderr}`)); }, 20_000); // hang guard (AMEM-22)
       child.stdout.on('data', chunk => {
         output += chunk;
         if (!sent && output.includes('READY\n')) {
