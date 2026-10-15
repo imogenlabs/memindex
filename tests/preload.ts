@@ -232,8 +232,11 @@ export function markCreatedByRunForGuardTest(path: string): void {
 const recordCreated = (target: unknown, existedBefore: boolean): void => {
   const raw = pathOf(target);
   if (raw === undefined || existedBefore) return;
-  createdByRun.add(resolve(raw));
-  createdByRun.add(realpathSyncOr(resolve(raw)));
+  // Record the path itself and its physical parent, never what a symlink points
+  // at: realpath on a new link would bless its whole target folder.
+  const path = resolve(raw);
+  createdByRun.add(path);
+  createdByRun.add(join(realpathSyncOr(dirname(path)), basename(path)));
 };
 
 function guardDeletes(host: Record<string, unknown>, names: string[], returnsPromises: boolean): void {
