@@ -27,7 +27,7 @@ export interface ServerExtension {
    * Runs once on start, after the server's own tables exist and before it
    * listens. Must be safe to run on every start (CREATE ... IF NOT EXISTS).
    */
-  migrate?(pool: PostgresPool): Promise<void>;
+  migrate?(context: ServerExtensionContext): Promise<void>;
   /**
    * Routes mounted BEFORE the JSON body parser, for a route that needs the
    * raw request bytes (a signed webhook).

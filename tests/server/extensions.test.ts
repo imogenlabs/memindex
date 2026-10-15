@@ -51,7 +51,7 @@ describe.skipIf(!DATABASE_URL)('server extension in a running server', () => {
 
   const extension: ServerExtension = {
     name: 'test-extension',
-    async migrate(p) {
+    async migrate({ pool: p }) {
       events.push('migrate');
       await p.query('CREATE TABLE IF NOT EXISTS ext_notes (id TEXT PRIMARY KEY)');
     },

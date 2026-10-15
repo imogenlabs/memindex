@@ -84,8 +84,9 @@ import type { ServerExtension } from 'memindex/server/extensions';
 
 export const extension: ServerExtension = {
   name: 'my-extension',
-  // Runs once on start, before the server listens. Safe to run every time.
-  async migrate(pool) { await pool.query('CREATE TABLE IF NOT EXISTS my_notes (id TEXT PRIMARY KEY)'); },
+  // Runs once on start, before the server listens. Safe to run every time;
+  // throwing here stops the server (the place to refuse a bad setting).
+  async migrate({ pool }) { await pool.query('CREATE TABLE IF NOT EXISTS my_notes (id TEXT PRIMARY KEY)'); },
   // Mounted before the JSON body parser: for routes that need the raw bytes.
   preBodyParserRoutes: (ctx) => [],
   // Mounted with the server's own routes.

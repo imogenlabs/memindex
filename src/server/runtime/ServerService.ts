@@ -145,7 +145,7 @@ export class ServerService {
       now: () => new Date(),
     };
     for (const extension of this.extensions) {
-      await extension.migrate?.(this.graph.postgres.pool);
+      await extension.migrate?.(extensionContext);
     }
 
     const server = new Server({
