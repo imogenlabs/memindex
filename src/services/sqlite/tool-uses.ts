@@ -66,9 +66,25 @@ export interface ToolUseRow {
   or_generation_id: string | null;
   or_session_id: string | null;
   content_hash: string | null;
+  /** Where this tool use is in the observer pipeline (v66); null for rows from before it existed. */
+  disposition: ToolUseDisposition | null;
+  disposition_at_epoch: number | null;
   created_at: string;
   created_at_epoch: number;
 }
+
+/**
+ * What became of a tool use that was handed to the observer (v66):
+ *  - `pending`: queued, never sent anywhere. A restart replays it.
+ *  - `sent`: claimed for a send that may have been billed. A restart never
+ *    replays it ("never pay twice").
+ *  - `parked`: its batch spent the paid-send budget. Only an operator resend
+ *    returns it to `pending`.
+ *  - `done`: the observer answered and the batch was confirmed. Terminal, even
+ *    when the answer stored no observation (so `observation_id IS NULL` does
+ *    not mean "never attempted").
+ */
+export type ToolUseDisposition = 'pending' | 'sent' | 'parked' | 'done';
 
 export interface UpsertToolUseInput {
   toolUseId: string;
@@ -178,6 +194,79 @@ export function createToolUsesSchema(db: Database): void {
   db.run('CREATE INDEX IF NOT EXISTS idx_tool_uses_created_at_epoch ON tool_uses(created_at_epoch)');
   db.run('CREATE INDEX IF NOT EXISTS idx_tool_uses_observation_id ON tool_uses(observation_id)');
   db.run('CREATE INDEX IF NOT EXISTS idx_tool_uses_or_generation_id ON tool_uses(or_generation_id)');
+}
+
+/**
+ * v66: the durable processing disposition. Rows written before it stay NULL on
+ * purpose and are never replayed: reading "no observation yet" as "never
+ * attempted" is what let a first recovery re-send parked and consumed work.
+ */
+export function ensureToolUseDispositionColumns(db: Database): void {
+  const columns = new Set((db.query('PRAGMA table_info(tool_uses)').all() as Array<{ name: string }>).map(column => column.name));
+  if (!columns.has('disposition')) db.run('ALTER TABLE tool_uses ADD COLUMN disposition TEXT');
+  if (!columns.has('disposition_at_epoch')) db.run('ALTER TABLE tool_uses ADD COLUMN disposition_at_epoch INTEGER');
+  db.run('CREATE INDEX IF NOT EXISTS idx_tool_uses_pending_replay ON tool_uses(disposition, session_db_id) WHERE disposition = \'pending\'');
+}
+
+/**
+ * Move tool uses to a new disposition, only from the dispositions listed in
+ * `from` (null stands for "no disposition yet"). `done` is terminal: nothing
+ * moves a done row, so a hook retry or a transcript re-scan that re-upserts it
+ * cannot make consumed work look unsent. Returns the rows changed.
+ */
+export function setToolUseDisposition(
+  db: Database,
+  params: {
+    contentSessionId: string;
+    toolUseIds: readonly string[];
+    to: ToolUseDisposition;
+    from: ReadonlyArray<ToolUseDisposition | null>;
+    atEpoch?: number;
+  }
+): number {
+  const ids = params.toolUseIds.filter(id => typeof id === 'string' && id.length > 0);
+  if (ids.length === 0 || params.from.length === 0) return 0;
+  const fromValues = params.from.filter((value): value is ToolUseDisposition => value !== null);
+  const fromClauses = [
+    ...(params.from.includes(null) ? ['disposition IS NULL'] : []),
+    ...(fromValues.length > 0 ? [`disposition IN (${fromValues.map(() => '?').join(',')})`] : []),
+  ].join(' OR ');
+  const result = db.prepare(`
+    UPDATE tool_uses
+    SET disposition = ?, disposition_at_epoch = ?
+    WHERE content_session_id = ?
+      AND tool_use_id IN (${ids.map(() => '?').join(',')})
+      AND (${fromClauses})
+      AND (disposition IS NULL OR disposition != 'done')
+  `).run(params.to, params.atEpoch ?? Date.now(), params.contentSessionId, ...ids, ...fromValues);
+  return Number(result.changes ?? 0);
+}
+
+export interface PendingToolUseSession {
+  session_db_id: number;
+  content_session_id: string;
+  pending_count: number;
+}
+
+/** Sessions with queued tool uses that were never sent, oldest first. */
+export function findSessionsWithPendingToolUses(db: Database, limit: number): PendingToolUseSession[] {
+  return db.prepare(`
+    SELECT session_db_id, content_session_id, COUNT(*) AS pending_count
+    FROM tool_uses
+    WHERE disposition = 'pending' AND session_db_id IS NOT NULL
+    GROUP BY session_db_id, content_session_id
+    ORDER BY MIN(created_at_epoch) ASC, session_db_id ASC
+    LIMIT ?
+  `).all(Math.max(1, Math.floor(limit))) as PendingToolUseSession[];
+}
+
+/** One session's never-sent tool uses in capture order: the replay source. */
+export function getPendingToolUses(db: Database, contentSessionId: string): ToolUseRow[] {
+  return db.prepare(`
+    SELECT * FROM tool_uses
+    WHERE content_session_id = ? AND disposition = 'pending'
+    ORDER BY created_at_epoch ASC, id ASC
+  `).all(contentSessionId) as ToolUseRow[];
 }
 
 /**

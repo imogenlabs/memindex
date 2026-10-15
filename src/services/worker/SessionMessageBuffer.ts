@@ -110,6 +110,14 @@ export class SessionMessageBuffer {
     return reset;
   }
 
+  /** Release one claimed message so the next pass can claim it again. */
+  unclaim(sessionDbId: number, messageId: number): void {
+    const message = this.buffers.get(sessionDbId)?.find(m => m.id === messageId);
+    if (!message?.claimed) return;
+    message.claimed = false;
+    this.onMutate?.();
+  }
+
   /**
    * Park the given messages of a session: un-claim them and never yield them
    * again. Returns the ids actually parked (already-stored ids are gone).

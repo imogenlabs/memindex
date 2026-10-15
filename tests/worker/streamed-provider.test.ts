@@ -4,7 +4,7 @@ import { OpenAICompatProvider, classifyOpenAICompatError } from '../../src/servi
 import type { ProviderQueryResult } from '../../src/services/worker/OpenAICompatibleProvider.js';
 import { isClassified, paidSendOutcomeOf } from '../../src/services/worker/provider-errors.js';
 import { PaidSendBudget } from '../../src/services/worker/paid-send-budget.js';
-import { STREAM_INTERRUPTED_CODE, resetStreamingEndpointMemoryForTests, sendChatCompletion } from '../../src/services/worker/streamed-chat-completion.js';
+import { STREAM_INTERRUPTED_CODE, requestNeverDelivered, resetStreamingEndpointMemoryForTests, sendChatCompletion } from '../../src/services/worker/streamed-chat-completion.js';
 import { logger } from '../../src/utils/logger.js';
 import type { ConversationMessage } from '../../src/services/worker-types.js';
 import {
@@ -187,6 +187,29 @@ describe('OpenRouter secret stream', () => {
     expect(mock.calls).toHaveLength(2);
     expect(paidSendOutcomeOf(error)).toBe('ambiguous');
     expect(isClassified(error) && error.failedBeforeOutput).toBe(true);
+  });
+
+  it('a connection that never opened is retried without spending the batch budget (#4737)', async () => {
+    const refused = Object.assign(new Error('Unable to connect'), { code: 'ConnectionRefused' });
+    const mock = installFetch(
+      { failBeforeHeaders: refused },
+      streamScript([delta('<observation/>'), finish('stop'), done]),
+    );
+    const budget = new PaidSendBudget(1);
+    const result = await new TestOpenRouterProvider().runQuery(budget);
+    expect(result.content).toBe('<observation/>');
+    expect(mock.calls).toHaveLength(2);
+    // Only the answered send is charged; the refused connection was free.
+    expect(budget.spentPaidSends).toBe(1);
+  });
+
+  it('classifies a refused or unresolvable connection as never delivered, and a timeout as not', () => {
+    const wrapped = new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }) });
+    expect(requestNeverDelivered(wrapped)).toBe(true);
+    expect(requestNeverDelivered(Object.assign(new Error('x'), { code: 'ENOTFOUND' }))).toBe(true);
+    expect(requestNeverDelivered(new Error('Request timed out after 90000ms idle'))).toBe(false);
+    expect(requestNeverDelivered(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }))).toBe(false);
+    expect(requestNeverDelivered('ECONNREFUSED')).toBe(false);
   });
 
   it('a failure before the first delta is not resent when the batch budget is spent', async () => {

@@ -101,7 +101,8 @@ export class ClassifiedProviderError extends Error {
   readonly executablePath?: string;
   /** Set by the provider, or by withRetry for the batch it sent; see ProviderErrorDetail. */
   clientAttemptId?: string;
-  readonly paidSendOutcome?: PaidSendOutcome;
+  /** Set by the constructor, or by the streaming request path when the connection never opened. */
+  paidSendOutcome?: PaidSendOutcome;
   /** Set by the streaming request path; see ProviderErrorDetail.failedBeforeOutput. */
   failedBeforeOutput?: boolean;
 

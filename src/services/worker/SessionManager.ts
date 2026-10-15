@@ -8,6 +8,7 @@ import { getSupervisor } from '../../supervisor/index.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
 import { deliverSessionWrapup, type TelegramWrapupFormatter } from '../integrations/TelegramWrapupNotifier.js';
 import { MAX_LLM_TIMEOUT_MS, resolveLlmTimeoutMs } from './retry.js';
+import type { ToolUseDisposition } from '../sqlite/tool-uses.js';
 
 export const SESSION_END_WRAPUP_GRACE_MS = 5_000;
 
@@ -72,6 +73,48 @@ export class SessionManager {
   }
 
   /**
+   * Write down what became of buffered tool uses, so a restart can tell work
+   * that was never sent (replay it) from work that was sent, parked or
+   * consumed (never replay it). Best effort by design: the in-memory buffer
+   * keeps working when the write fails, and a missed write only costs the
+   * restart-time recovery of that one tool use. Returns false when the write
+   * threw; the claim path refuses to send on that (see claimForSend).
+   */
+  private recordDisposition(
+    sessionDbId: number,
+    messages: readonly PendingMessage[],
+    to: ToolUseDisposition,
+    from: ReadonlyArray<ToolUseDisposition | null>,
+  ): boolean {
+    const toolUseIds = messages.map(message => message.toolUseId).filter((id): id is string => !!id);
+    const session = this.sessions.get(sessionDbId);
+    if (toolUseIds.length === 0 || !session) return true;
+    try {
+      const store = (this.dbManager as { getSessionStore?: () => ReturnType<DatabaseManager['getSessionStore']> } | null)?.getSessionStore?.();
+      store?.setToolUseDisposition?.({ contentSessionId: session.contentSessionId, toolUseIds, to, from });
+      return true;
+    } catch (error) {
+      logger.warn('SESSION', 'Could not record tool use disposition', { sessionId: sessionDbId, to, count: toolUseIds.length },
+        error instanceof Error ? error : new Error(String(error)));
+      return false;
+    }
+  }
+
+  /**
+   * Write `sent` for a message that was just claimed, before it can go out.
+   * If the row cannot be written, the claim is released and nothing is sent: a
+   * request whose durable row still says `pending` could be sent again by the
+   * next restart after it was billed. The message stays pending in the buffer
+   * and the resume sweep tries again.
+   */
+  private claimForSend(sessionDbId: number, session: ActiveSession, message: PendingMessageWithId): boolean {
+    if (this.recordDisposition(sessionDbId, [message], 'sent', [null, 'pending'])) return true;
+    session.claimedMessageIds = session.claimedMessageIds.filter(id => id !== message._persistentId);
+    this.buffer.unclaim(sessionDbId, message._persistentId);
+    return false;
+  }
+
+  /**
    * Park the last-sent batch when its PaidSendBudget is spent: it is never
    * resent, by any path, and stays visible in the buffer (getParkedMessages)
    * until the session ends, while newer work keeps flowing. Returns the ids
@@ -83,6 +126,7 @@ export class SessionManager {
     session.paidSendBudget = undefined;
     const parkedMessageIds = this.buffer.park(session.sessionDbId, [...budget.batchMessageIds], budget.clientAttemptId);
     if (parkedMessageIds.length > 0) {
+      this.recordDisposition(session.sessionDbId, this.buffer.getMessagesByIds(session.sessionDbId, parkedMessageIds), 'parked', ['pending', 'sent']);
       logger.error('SESSION', 'Batch parked: its paid-send budget is spent, so it is not resent', {
         sessionId: session.sessionDbId,
         parkedMessageIds,
@@ -109,6 +153,8 @@ export class SessionManager {
     if (!session || this.deletingSessions.has(sessionDbId)) return [];
     const unparkedMessageIds = this.buffer.unpark(sessionDbId);
     if (unparkedMessageIds.length === 0) return [];
+    // The operator consented to the resend, so a restart before it goes out replays it.
+    this.recordDisposition(sessionDbId, this.buffer.getMessagesByIds(sessionDbId, unparkedMessageIds), 'pending', ['parked']);
     logger.warn('SESSION', 'Parked batch returned to the queue by operator request; it will be sent with a fresh paid-send budget', {
       sessionId: sessionDbId,
       unparkedMessageIds,
@@ -482,7 +528,7 @@ export class SessionManager {
    * so ingest can record the hook-spool hand-off before any await (and before
    * the generator kick) — see HookSpool.drain.
    */
-  queueObservation(sessionDbId: number, data: ObservationData, enqueuedAtEpochMs?: number): void {
+  queueObservation(sessionDbId: number, data: ObservationData, enqueuedAtEpochMs?: number): number {
     let session = this.sessions.get(sessionDbId);
     if (!session) {
       session = this.initializeSession(sessionDbId);
@@ -511,7 +557,9 @@ export class SessionManager {
       logger.info('QUEUE', `ENQUEUED | sessionDbId=${sessionDbId} | messageId=${messageId} | type=observation | tool=${toolSummary} | depth=${queueDepth}`, {
         sessionId: sessionDbId
       });
+      this.recordDisposition(sessionDbId, [message], 'pending', [null]);
     }
+    return messageId;
   }
 
   /** Synchronous on purpose — see queueObservation. */
@@ -549,9 +597,29 @@ export class SessionManager {
     return this.buffer.clear(sessionDbId);
   }
 
-  async resetProcessingToPending(sessionDbId: number): Promise<number> {
+  /**
+   * Release the claimed batch. `nothingReachedTheModel` is for a caller that
+   * knows the batch was never billed: a recycle before the request went out, or
+   * a refusal for being too long. Without it the batch only goes back to
+   * `pending` durably when a provider that counts its sends made none.
+   */
+  async resetProcessingToPending(sessionDbId: number, options: { nothingReachedTheModel?: boolean } = {}): Promise<number> {
     const session = this.sessions.get(sessionDbId);
     if (session) {
+      // A batch goes back to `pending` only when a provider that counts its
+      // sends (it created the batch's PaidSendBudget) made none: a quota or
+      // auth refusal, a rate limit. Everything else stays `sent`. The Claude
+      // feed hands prompts to its SDK without a budget, so a missing budget
+      // proves nothing about what reached the model, and a restart must not
+      // send a possibly billed batch again.
+      const budget = session.paidSendBudget;
+      const noPaidSendMade = options.nothingReachedTheModel === true
+        || (budget !== undefined
+          && budget.batchHeadMessageId === session.claimedMessageIds[0]
+          && budget.spentPaidSends === 0);
+      if (noPaidSendMade) {
+        this.recordDisposition(sessionDbId, this.buffer.getMessagesByIds(sessionDbId, session.claimedMessageIds), 'pending', ['sent']);
+      }
       session.claimedMessageIds = [];
     }
     return this.buffer.resetClaimed(sessionDbId);
@@ -561,6 +629,7 @@ export class SessionManager {
     const session = this.sessions.get(sessionDbId);
     const claimedIds = session?.claimedMessageIds ?? [];
     let confirmed = 0;
+    this.recordDisposition(sessionDbId, this.buffer.getMessagesByIds(sessionDbId, claimedIds), 'done', ['pending', 'sent', 'parked', null]);
     for (const messageId of claimedIds) {
       confirmed += this.buffer.confirm(messageId);
     }
@@ -848,6 +917,15 @@ export class SessionManager {
       }
     })) {
       session.claimedMessageIds.push(message._persistentId);
+      // Fail closed: end this pass rather than send what could not be recorded
+      // as sent. The pause keeps the session and its buffer, and the transport
+      // resume tries again, instead of the exit finalizing a healthy session.
+      if (!this.claimForSend(sessionDbId, session, message)) {
+        session.abortReason = 'transport:disposition_write_failed';
+        await this.resetProcessingToPending(sessionDbId);
+        session.abortController.abort();
+        return;
+      }
       if (session.earliestPendingTimestamp === null) {
         session.earliestPendingTimestamp = message._originalTimestamp;
       } else {
@@ -868,6 +946,7 @@ export class SessionManager {
       candidate => candidate.type === 'observation' && accepts(candidate));
     if (message) {
       session.claimedMessageIds.push(message._persistentId);
+      if (!this.claimForSend(sessionDbId, session, message)) return null;
       session.earliestPendingTimestamp = Math.min(session.earliestPendingTimestamp ?? message._originalTimestamp, message._originalTimestamp);
     }
     return message;

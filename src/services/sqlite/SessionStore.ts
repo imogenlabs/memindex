@@ -21,12 +21,18 @@ import { computeObservationContentHash, hasStorableTitle } from './observations/
 import { seedReinforcement, reinforceObservation } from '../reinforcement/persist.js';
 import {
   createToolUsesSchema,
+  ensureToolUseDispositionColumns,
+  setToolUseDisposition as setToolUseDispositionRows,
+  findSessionsWithPendingToolUses as findSessionsWithPendingToolUsesRows,
+  getPendingToolUses as getPendingToolUsesRows,
   upsertToolUse as upsertToolUseRow,
   linkToolUsesToObservation as linkToolUsesToObservationRows,
   getToolUsesByIds as getToolUsesByIdsRows,
   queryToolUses as queryToolUsesRows,
   countToolUses as countToolUsesRows,
   type ToolUseRow,
+  type ToolUseDisposition,
+  type PendingToolUseSession,
   type UpsertToolUseInput,
   type ToolUseQueryFilters,
 } from './tool-uses.js';
@@ -260,6 +266,7 @@ export class SessionStore {
     this.normalizeConceptTags();
     this.ensureSDKSessionsObservedColumns();
     this.ensureToolUsesTable();
+    this.ensureToolUseDisposition();
     this.ensureTelegramWrapupsTable();
     this.addDedupTables();
     this.refreshUnicodeTitleNormKeys();
@@ -2009,6 +2016,12 @@ export class SessionStore {
     this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(51, new Date().toISOString());
   }
 
+  // v66 — the durable processing disposition of each tool use (./tool-uses.ts).
+  private ensureToolUseDisposition(): void {
+    ensureToolUseDispositionColumns(this.db);
+    this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(66, new Date().toISOString());
+  }
+
   // v61 — the agent's to-do lists and working state (./work-state.ts). Idempotent
   // DDL like v51, so fresh and migrating databases converge.
   private ensureWorkStateTable(): void {
@@ -3077,6 +3090,23 @@ export class SessionStore {
     memorySessionId?: string | null;
   }): number {
     return linkToolUsesToObservationRows(this.db, params);
+  }
+
+  setToolUseDisposition(params: {
+    contentSessionId: string;
+    toolUseIds: readonly string[];
+    to: ToolUseDisposition;
+    from: ReadonlyArray<ToolUseDisposition | null>;
+  }): number {
+    return setToolUseDispositionRows(this.db, params);
+  }
+
+  findSessionsWithPendingToolUses(limit: number): PendingToolUseSession[] {
+    return findSessionsWithPendingToolUsesRows(this.db, limit);
+  }
+
+  getPendingToolUses(contentSessionId: string): ToolUseRow[] {
+    return getPendingToolUsesRows(this.db, contentSessionId);
   }
 
   getToolUsesByIds(

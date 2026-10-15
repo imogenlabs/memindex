@@ -971,7 +971,7 @@ describe('ResponseProcessor', () => {
       );
 
       // The batch is preserved for a fresh generator, never confirmed away.
-      expect(resetProcessingToPending).toHaveBeenCalledWith(1);
+      expect(resetProcessingToPending).toHaveBeenCalledWith(1, { nothingReachedTheModel: true });
       expect(confirmClaimedMessages).not.toHaveBeenCalled();
       // The outgrown conversation is dropped and a fresh one forced.
       expect(session.conversationHistory).toEqual([]);
@@ -1011,7 +1011,7 @@ describe('ResponseProcessor', () => {
       expect(session.abortReason).toBe('overflow:exhausted');
       expect(session.abortController.signal.aborted).toBe(true);
       // Work is still preserved, and still not silently confirmed away.
-      expect(resetProcessingToPending).toHaveBeenCalledWith(1);
+      expect(resetProcessingToPending).toHaveBeenCalledWith(1, { nothingReachedTheModel: true });
       expect(confirmClaimedMessages).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
         'SESSION',
