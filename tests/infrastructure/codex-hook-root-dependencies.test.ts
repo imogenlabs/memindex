@@ -9,7 +9,7 @@ import { buildShellCommand } from '../../src/build/hook-shell-template.js';
 // scripts but no node_modules, and the bundled worker needs zod. The resolver
 // takes the host-injected PLUGIN_ROOT as soon as the scripts exist, so Codex
 // hooks crash with "Cannot find module 'zod/v3'" while a complete copy sits in
-// the Claude cache. `test.failing` stays until the resolver checks dependencies.
+// the Claude cache. The resolver now requires node_modules/zod for a Codex root.
 
 const command = buildShellCommand({
   host: 'codex-cli',
@@ -33,7 +33,7 @@ function makeRoot(root: string, withDependencies: boolean) {
 }
 
 describe('Codex hook root resolution (upstream 4763)', () => {
-  test.failing('skips a host-injected root that has no node_modules', () => {
+  test('skips a host-injected root that has no node_modules', () => {
     dir = mkdtempSync(join(tmpdir(), 'codex-hook-root-'));
     const codexRoot = join(dir, 'codex-cache');
     const claudeConfig = join(dir, 'claude');

@@ -811,6 +811,7 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     const shimBin = mkdtempSync(path.join(tmpdir(), 'cm-bin-'));
     const cacheScanMarker = path.join(home, 'cache-scan-ran');
     mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    mkdirSync(path.join(root, 'node_modules', 'zod'), { recursive: true });
     for (const file of ['version-check.js', 'bun-runner.js', 'worker-service.cjs']) {
       writeFileSync(path.join(root, 'scripts', file), '');
     }
