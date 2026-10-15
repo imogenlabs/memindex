@@ -155,7 +155,9 @@ export async function recycleObserverConversation(
   session.consecutiveContextOverflows = attempts;
 
   // The observations are fine; the conversation carrying them is what filled up.
-  await sessionManager.resetProcessingToPending(session.sessionDbId);
+  // Either the recycle came before the request went out or the model refused
+  // the prompt as too long, so nothing was billed and a restart may replay it.
+  await sessionManager.resetProcessingToPending(session.sessionDbId, { nothingReachedTheModel: true });
 
   if (attempts > MAX_CONSECUTIVE_RECYCLES) {
     // Drop the conversation here too. Leaving it in place meant the next start

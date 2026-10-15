@@ -597,7 +597,13 @@ export class SessionManager {
     return this.buffer.clear(sessionDbId);
   }
 
-  async resetProcessingToPending(sessionDbId: number): Promise<number> {
+  /**
+   * Release the claimed batch. `nothingReachedTheModel` is for a caller that
+   * knows the batch was never billed: a recycle before the request went out, or
+   * a refusal for being too long. Without it the batch only goes back to
+   * `pending` durably when a provider that counts its sends made none.
+   */
+  async resetProcessingToPending(sessionDbId: number, options: { nothingReachedTheModel?: boolean } = {}): Promise<number> {
     const session = this.sessions.get(sessionDbId);
     if (session) {
       // A batch goes back to `pending` only when a provider that counts its
@@ -607,9 +613,10 @@ export class SessionManager {
       // proves nothing about what reached the model, and a restart must not
       // send a possibly billed batch again.
       const budget = session.paidSendBudget;
-      const noPaidSendMade = budget !== undefined
-        && budget.batchHeadMessageId === session.claimedMessageIds[0]
-        && budget.spentPaidSends === 0;
+      const noPaidSendMade = options.nothingReachedTheModel === true
+        || (budget !== undefined
+          && budget.batchHeadMessageId === session.claimedMessageIds[0]
+          && budget.spentPaidSends === 0);
       if (noPaidSendMade) {
         this.recordDisposition(sessionDbId, this.buffer.getMessagesByIds(sessionDbId, session.claimedMessageIds), 'pending', ['sent']);
       }
@@ -910,8 +917,15 @@ export class SessionManager {
       }
     })) {
       session.claimedMessageIds.push(message._persistentId);
-      // Fail closed: end this pass rather than send what could not be recorded as sent.
-      if (!this.claimForSend(sessionDbId, session, message)) return;
+      // Fail closed: end this pass rather than send what could not be recorded
+      // as sent. The pause keeps the session and its buffer, and the transport
+      // resume tries again, instead of the exit finalizing a healthy session.
+      if (!this.claimForSend(sessionDbId, session, message)) {
+        session.abortReason = 'transport:disposition_write_failed';
+        await this.resetProcessingToPending(sessionDbId);
+        session.abortController.abort();
+        return;
+      }
       if (session.earliestPendingTimestamp === null) {
         session.earliestPendingTimestamp = message._originalTimestamp;
       } else {

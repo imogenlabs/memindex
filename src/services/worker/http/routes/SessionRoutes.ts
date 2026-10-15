@@ -1,7 +1,7 @@
 
 import express, { Request, Response } from 'express';
 import { z } from 'zod';
-import { ingestObservation, ingestSummarize, ingestSessionEnd, type IngestContext } from '../shared.js';
+import { ingestObservation, ingestSummarize, ingestSessionEnd, isToolUseExcludedNow, type IngestContext } from '../shared.js';
 import { validateBody } from '../middleware/validateBody.js';
 import { requireLocalhost } from '../middleware.js';
 import { isForeignLoopbackBrowserWrite } from './SettingsRoutes.js';
@@ -57,7 +57,6 @@ import {
   claudeCliSelfHealAttemptsInWindow,
   SELF_HEAL_MAX_ATTEMPTS,
 } from '../../stale-spawn-recovery.js';
-import { isToolSkipped } from '../../../../shared/is-tool-skipped.js';
 import { replayPendingToolUses } from '../../ToolUseReplay.js';
 import type { TelegramWrapupFormatterInput } from '../../../integrations/TelegramWrapupNotifier.js';
 
@@ -212,8 +211,7 @@ export class SessionRoutes extends BaseRouteHandler {
       {
         store,
         sessionManager: this.sessionManager,
-        isExcluded: row => (!!row.cwd && isProjectExcluded(row.cwd, settings.MEMINDEX_EXCLUDED_PROJECTS))
-          || isToolSkipped(row.tool_name, settings.MEMINDEX_SKIP_TOOLS),
+        isExcluded: row => isToolUseExcludedNow(row, settings),
         markExcluded: (contentSessionId, toolUseIds) => {
           store.setToolUseDisposition({ contentSessionId, toolUseIds, to: 'done', from: ['pending'] });
         },

@@ -5,6 +5,9 @@ import { createToolUsesSchema, ensureToolUseDispositionColumns, type ToolUseRow 
 import { SessionManager, type TransportResumeClock } from '../../src/services/worker/SessionManager.js';
 import { PaidSendBudget } from '../../src/services/worker/paid-send-budget.js';
 import { PaidSendBudget } from '../../src/services/worker/paid-send-budget.js';
+import { isToolUseExcludedNow } from '../../src/services/worker/http/shared.js';
+import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
+import { handleGeneratorExit } from '../../src/services/worker/session/GeneratorExitHandler.js';
 import { replayPendingToolUses } from '../../src/services/worker/ToolUseReplay.js';
 
 /**
@@ -129,6 +132,17 @@ describe('AMEM-35: a restart during a provider cooldown does not lose queued obs
     expect(result.replayedToolUses).toBe(1);
   });
 
+  it('a recycle before the request went out restores pending, with no send count at all', async () => {
+    const { store, db, sessionDbId, manager } = boot();
+    ingest(store, manager, sessionDbId, 't1');
+    manager.claimNextObservation(sessionDbId, () => true);
+    expect(dispositionOf(store, 't1')).toBe('sent');
+
+    await manager.resetProcessingToPending(sessionDbId, { nothingReachedTheModel: true });
+    expect(dispositionOf(store, 't1')).toBe('pending');
+    expect((await restartAndReplay(store, db)).result.replayedToolUses).toBe(1);
+  });
+
   it('a released claim with no send count (the Claude feed) stays sent: it may have reached the model', async () => {
     const { store, db, sessionDbId, manager } = boot();
     ingest(store, manager, sessionDbId, 't1');
@@ -187,6 +201,18 @@ describe('AMEM-35: a restart during a provider cooldown does not lose queued obs
     expect(['t1', 't2'].map(id => dispositionOf(store, id))).toEqual(['done', 'done']);
   });
 
+  it('applies today\'s exclusion settings to a stored tool use: project, tool, subagent and Bash pattern', () => {
+    const settings = (over: Record<string, string>) => ({ ...SettingsDefaultsManager.getAllDefaults(), ...over });
+    const row = { tool_name: 'Read', tool_input: '{}', cwd: '/work/secret/app', agent_id: null, agent_type: null };
+    expect(isToolUseExcludedNow(row, settings({}))).toBe(false);
+    expect(isToolUseExcludedNow(row, settings({ MEMINDEX_EXCLUDED_PROJECTS: '/work/secret/**' }))).toBe(true);
+    expect(isToolUseExcludedNow(row, settings({ MEMINDEX_SKIP_TOOLS: 'Read' }))).toBe(true);
+    expect(isToolUseExcludedNow({ ...row, agent_id: 'sub-1', agent_type: 'Explore' }, settings({ MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'true' }))).toBe(true);
+    const bash = { ...row, tool_name: 'Bash', tool_input: JSON.stringify({ command: 'echo hunter2 | pbcopy' }) };
+    expect(isToolUseExcludedNow(bash, settings({ MEMINDEX_SKIP_BASH_PATTERNS: 'hunter2' }))).toBe(true);
+    expect(isToolUseExcludedNow(bash, settings({ MEMINDEX_SKIP_BASH_PATTERNS: 'nomatch' }))).toBe(false);
+  });
+
   it('refuses to send a message whose sent state cannot be written, and keeps it pending', async () => {
     const { store, sessionDbId } = boot();
     let failing = false;
@@ -210,14 +236,27 @@ describe('AMEM-35: a restart during a provider cooldown does not lose queued obs
     expect(dispositionOf(store, 't1')).toBe('pending');
     expect(manager.getClaimedMessages(sessionDbId)).toHaveLength(0);
 
-    // The iterator ends its pass the same way instead of yielding the message.
+    // The iterator ends its pass the same way instead of yielding the message,
+    // and pauses the session so the exit keeps it and its buffer.
     const yielded: unknown[] = [];
     for await (const message of manager.getMessageIterator(sessionDbId)) yielded.push(message);
     expect(yielded).toHaveLength(0);
     expect(manager.getMessageBuffer().getPendingCount(sessionDbId)).toBe(1);
+    const session = manager.getSession(sessionDbId)!;
+    expect(session.abortController.signal.aborted).toBe(true);
+    const finalizeSession = async () => { throw new Error('the session must not be finalized'); };
+    const resumed: number[] = [];
+    (manager as unknown as { scheduleTransportResume: (id: number) => void }).scheduleTransportResume = id => { resumed.push(id); };
+    await handleGeneratorExit(session, session.abortReason, {
+      sessionManager: manager,
+      completionHandler: { finalizeSession } as never,
+    });
+    expect(manager.getMessageBuffer().getPendingCount(sessionDbId)).toBe(1);
+    expect(resumed).toEqual([sessionDbId]);
 
     // Once the write works again the same message is claimed and recorded as sent.
     failing = false;
+    manager.getSession(sessionDbId)!.abortController = new AbortController(); // the next generator's
     expect(manager.claimNextObservation(sessionDbId, () => true)).not.toBeNull();
     expect(dispositionOf(store, 't1')).toBe('sent');
   });

@@ -7,7 +7,7 @@ import { stripMemoryTags } from '../../../utils/tag-stripping.js';
 import { isProjectExcluded } from '../../../utils/project-filter.js';
 import { shouldSkipAgentObservation } from '../../../shared/should-skip-agent-observation.js';
 import { isToolSkipped } from '../../../shared/is-tool-skipped.js';
-import { SettingsDefaultsManager } from '../../../shared/SettingsDefaultsManager.js';
+import { SettingsDefaultsManager, type SettingsDefaults } from '../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../../shared/paths.js';
 import { getProjectContextAsync } from '../../../utils/project-name.js';
 import { normalizePlatformSource } from '../../../shared/platform-source.js';
@@ -76,6 +76,33 @@ function shellCommandOf(toolName: string, toolInput: unknown): string {
     : toolName === 'Bash' || toolName === 'PowerShell' ? input.command
     : undefined;
   return typeof command === 'string' ? command : '';
+}
+
+/**
+ * Whether today's exclusion settings keep an already captured tool use from
+ * the observer: the project, tool, Bash pattern and subagent checks that
+ * ingestObservation makes. The restart replay asks it, because the settings
+ * may have changed since the row was captured. `tool_input` is the stored JSON
+ * text.
+ */
+export function isToolUseExcludedNow(
+  row: { tool_name: string; tool_input: string | null; cwd: string | null; agent_id: string | null; agent_type: string | null },
+  settings: SettingsDefaults,
+): boolean {
+  if (row.cwd && isProjectExcluded(row.cwd, settings.MEMINDEX_EXCLUDED_PROJECTS)) return true;
+  if (isToolSkipped(row.tool_name, settings.MEMINDEX_SKIP_TOOLS)) return true;
+  if (shouldSkipAgentObservation(row.agent_id, row.agent_type, settings).skip) return true;
+  const skipBashPatterns = settings.MEMINDEX_SKIP_BASH_PATTERNS.trim();
+  if (!skipBashPatterns) return false;
+  let toolInput: unknown;
+  try {
+    toolInput = row.tool_input ? JSON.parse(row.tool_input) : undefined;
+  } catch {
+    return false;
+  }
+  const command = shellCommandOf(row.tool_name, toolInput);
+  const pattern = command ? getBashSkipPattern(skipBashPatterns) : null;
+  return pattern !== null && pattern.test(command);
 }
 
 export function setIngestContext(next: IngestContext): void {
