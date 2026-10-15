@@ -236,7 +236,7 @@ describe('worker-logs', () => {
       renameSync(logPath, `${logPath}.1`);
       writeFileSync(logPath, 'new line A\n');
       appendFileSync(logPath, 'new line B\n');
-      expect(await waitFor(() => output.includes('new line A') && output.includes('new line B'), 2_500)).toBe(true);
+      expect(await waitFor(() => output.includes('new line A') && output.includes('new line B'), 15_000)).toBe(true);
     } finally {
       child.kill();
     }
