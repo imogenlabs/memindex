@@ -67,7 +67,8 @@ const UNPROVABLE = '\u0000targets read from stdin';
 function expandVars(word: string, env: Record<string, unknown>): string {
   return word
     .replace(/^~(?=$|\/)/, homedir())
-    .replace(/\$\{(\w+)\}|\$(\w+)/g, (_, a, b) => String(env[a ?? b] ?? ''));
+    // An unset variable stays spelled out, which makes the command uncheckable.
+    .replace(/\$\{(\w+)\}|\$(\w+)/g, (match, a, b) => (env[a ?? b] === undefined ? match : String(env[a ?? b])));
 }
 const SHELL_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'for', 'in', 'do', 'done', 'while', 'until', 'case', 'esac', '{', '}', '(', ')', '!', '[[', ']]', 'time']);
 const DELETE_WORD = /(^|[\s;&|(){}'"`])(\/(usr\/)?bin\/)?(rm|rmdir|unlink|shred|trash)(?=$|[\s;&|(){}'"`])|\s-delete\b/;
