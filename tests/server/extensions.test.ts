@@ -41,6 +41,49 @@ describe('loadServerExtensions', () => {
   });
 });
 
+describe('extension lifecycle failures', () => {
+  const graphWith = (events: string[]) => ({
+    runtime: 'server-beta' as const,
+    postgres: { pool: { end: async () => { events.push('pool.end'); } } as never, bootstrap: { initialized: true, schemaVersion: 1, appliedAt: '' } },
+    authMode: 'api-key' as const,
+    queueManager: new DisabledServerQueueManager('lifecycle test'),
+    generationWorkerManager: new DisabledServerGenerationWorkerManager('lifecycle test'),
+  });
+  const quiet = () => (['info', 'warn', 'error', 'debug'] as const).map(l => spyOn(logger, l).mockImplementation(() => {}));
+
+  it('a failing start hook takes back the listener and the extensions already started', async () => {
+    const spies = quiet();
+    const events: string[] = [];
+    const service = new ServerService({
+      graph: graphWith(events), port: 0, host: '127.0.0.1', persistRuntimeState: false,
+      extensions: [
+        { name: 'a', startBackground: () => ({ stop: () => { events.push('a.stop'); } }) },
+        { name: 'b', startBackground: () => { throw new Error('background failed'); } },
+      ],
+    });
+    await expect(service.start()).rejects.toThrow('background failed');
+    expect(events).toContain('a.stop');
+    expect(service.listRoutes()).toEqual([]);
+    spies.forEach(s => s.mockRestore());
+  });
+
+  it('an extension that fails to stop does not keep the others or the pool open', async () => {
+    const spies = quiet();
+    const events: string[] = [];
+    const service = new ServerService({
+      graph: graphWith(events), port: 0, host: '127.0.0.1', persistRuntimeState: false,
+      extensions: [
+        { name: 'a', startBackground: () => ({ stop: () => { events.push('a.stop'); throw new Error('no'); } }) },
+        { name: 'b', startBackground: () => ({ stop: () => { events.push('b.stop'); } }) },
+      ],
+    });
+    await service.start();
+    await service.stop();
+    expect(events).toEqual(['a.stop', 'b.stop', 'pool.end']);
+    spies.forEach(s => s.mockRestore());
+  });
+});
+
 describe.skipIf(!DATABASE_URL)('server extension in a running server', () => {
   let schema: string;
   let pool: ReturnType<typeof poolForSchema>;

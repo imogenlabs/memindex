@@ -245,9 +245,17 @@ export class ServerService {
 
     await server.listen(this.requestedPort, this.host);
     this.server = server;
-    for (const extension of this.extensions) {
-      const running = await extension.startBackground?.(extensionContext);
-      if (running) this.runningExtensions.push(running);
+    try {
+      for (const extension of this.extensions) {
+        const running = await extension.startBackground?.(extensionContext);
+        if (running) this.runningExtensions.push(running);
+      }
+    } catch (error) {
+      // Take back what was started, so a failed start leaves nothing listening.
+      await this.stopExtensions();
+      await server.close().catch(() => {});
+      this.server = null;
+      throw error;
     }
     this.boundPort = resolveBoundPort(server) ?? this.requestedPort;
     if (this.persistRuntimeState) {
@@ -262,9 +270,7 @@ export class ServerService {
     }
     this.stopping = true;
     try {
-      for (const running of this.runningExtensions.splice(0)) {
-        await running.stop();
-      }
+      await this.stopExtensions();
       if (this.server) {
         try {
           await this.server.close();
@@ -289,6 +295,17 @@ export class ServerService {
       this.boundPort = null;
       this.stopping = false;
       logger.info('SYSTEM', 'Server stopped');
+    }
+  }
+
+  /** Stops every extension's background work; one that fails to stop does not keep the rest running. */
+  private async stopExtensions(): Promise<void> {
+    for (const running of this.runningExtensions.splice(0)) {
+      try {
+        await running.stop();
+      } catch (error) {
+        logger.warn('SYSTEM', 'An extension failed to stop', {}, error instanceof Error ? error : new Error(String(error)));
+      }
     }
   }
 
