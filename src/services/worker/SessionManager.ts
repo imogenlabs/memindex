@@ -90,7 +90,7 @@ export class SessionManager {
     const session = this.sessions.get(sessionDbId);
     if (toolUseIds.length === 0 || !session) return true;
     try {
-      const store = (this.dbManager as { getSessionStore?: () => ReturnType<DatabaseManager['getSessionStore']> }).getSessionStore?.();
+      const store = (this.dbManager as { getSessionStore?: () => ReturnType<DatabaseManager['getSessionStore']> } | null)?.getSessionStore?.();
       store?.setToolUseDisposition?.({ contentSessionId: session.contentSessionId, toolUseIds, to, from });
       return true;
     } catch (error) {
