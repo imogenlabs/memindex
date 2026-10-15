@@ -168,12 +168,18 @@ const recordCreated = (target: unknown, existedBefore: boolean): void => {
   createdByRun.add(realpathSyncOr(resolve(raw)));
 };
 
-function guardDeletes(host: Record<string, unknown>, names: string[]): void {
+function guardDeletes(host: Record<string, unknown>, names: string[], returnsPromises: boolean): void {
   for (const name of names) {
     const original = host[name];
     if (typeof original !== 'function') continue;
     const wrapped = function (this: unknown, ...args: unknown[]) {
-      if (!deleteIsAllowed(args[0])) refuseDelete(name, args[0]);
+      if (!deleteIsAllowed(args[0])) {
+        // The promise API reports failure as a rejection, never a synchronous throw.
+        if (returnsPromises) {
+          try { refuseDelete(name, args[0]); } catch (error) { return Promise.reject(error); }
+        }
+        refuseDelete(name, args[0]);
+      }
       return original.apply(this, args);
     };
     Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(original));
@@ -205,7 +211,7 @@ const deleteNames = ['rmSync', 'rmdirSync', 'unlinkSync', 'renameSync', 'rm', 'r
 const createTargets = { mkdtempSync: 0, mkdirSync: 0, writeFileSync: 0, appendFileSync: 0, copyFileSync: 1, cpSync: 1, renameSync: 1, symlinkSync: 1, mkdtemp: 0, mkdir: 0, writeFile: 0, appendFile: 0, copyFile: 1, cp: 1, rename: 1, symlink: 1 };
 for (const host of new Set([fsBuiltin, fsBuiltin.promises, fsPromises])) {
   trackCreates(host, createTargets);
-  guardDeletes(host, deleteNames);
+  guardDeletes(host, deleteNames, host !== fsBuiltin);
 }
 
 // bun test does not fire process 'exit' handlers, but a hook registered here runs
