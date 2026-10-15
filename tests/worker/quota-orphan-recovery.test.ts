@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
-import { createToolUsesSchema, ensureToolUseDispositionColumns } from '../../src/services/sqlite/tool-uses.js';
+import { createToolUsesSchema, ensureToolUseDispositionColumns, type ToolUseRow } from '../../src/services/sqlite/tool-uses.js';
 import { SessionManager, type TransportResumeClock } from '../../src/services/worker/SessionManager.js';
 import { PaidSendBudget } from '../../src/services/worker/paid-send-budget.js';
 import { PaidSendBudget } from '../../src/services/worker/paid-send-budget.js';
@@ -53,11 +53,23 @@ function dispositionOf(store: SessionStore, toolUseId: string): string | null {
 }
 
 /** The restart: a fresh manager (empty buffer) over the same rows, then the startup replay. */
-async function restartAndReplay(store: SessionStore, db: never) {
-  const manager = new SessionManager(db, noTimers);
+async function restartAndReplay(
+  store: SessionStore,
+  db: never,
+  manager: SessionManager = new SessionManager(db, noTimers),
+  isExcluded: (row: ToolUseRow) => boolean = () => false,
+) {
   const started: Array<[number, string]> = [];
   const result = await replayPendingToolUses(
-    { store, sessionManager: manager, ensureGeneratorRunning: (id, source) => { started.push([id, source]); } },
+    {
+      store,
+      sessionManager: manager,
+      isExcluded,
+      markExcluded: (contentSessionId, toolUseIds) => {
+        store.setToolUseDisposition({ contentSessionId, toolUseIds, to: 'done', from: ['pending'] });
+      },
+      ensureGeneratorRunning: (id, source) => { started.push([id, source]); },
+    },
     'startup',
   );
   return { manager, started, result };
@@ -86,11 +98,9 @@ describe('AMEM-35: a restart during a provider cooldown does not lose queued obs
     expect(queuedToolUseIds(restarted, sessionDbId)).toEqual(['t1', 't2', 't3']);
     expect(started).toEqual([[sessionDbId, 'tool-use-replay:startup']]);
 
-    // A second round while the replayed session is live queues nothing more.
-    const again = await replayPendingToolUses(
-      { store, sessionManager: restarted, ensureGeneratorRunning: () => {} }, 'startup',
-    );
-    expect(again.replayedToolUses).toBe(0);
+    // A second round into the same buffer queues nothing more: the buffer knows these tool uses.
+    const again = await restartAndReplay(store, db, restarted);
+    expect(again.result.replayedToolUses).toBe(0);
     expect(restarted.getMessageBuffer().getPendingCount(sessionDbId)).toBe(3);
 
     // The observer works through them and confirms: another restart replays nothing.
@@ -149,6 +159,67 @@ describe('AMEM-35: a restart during a provider cooldown does not lose queued obs
       expect(messages[0]!.toolUseId).toBe(`m${i}`);
       expect(messages[0]!._originalTimestamp).toBe(1_000 + i);
     });
+  });
+
+  it('older pending work is replayed even when a new hook already reached the same session', async () => {
+    const { store, db, sessionDbId, manager } = boot();
+    ingest(store, manager, sessionDbId, 'old1');
+    ingest(store, manager, sessionDbId, 'old2');
+
+    // Restart; the hook spool drain ingests a fresh event for the session before the replay runs.
+    const restarted = new SessionManager(db, noTimers);
+    ingest(store, restarted, sessionDbId, 'fresh');
+
+    const { result } = await restartAndReplay(store, db, restarted);
+    expect(result.replayedToolUses).toBe(2);
+    expect(queuedToolUseIds(restarted, sessionDbId).sort()).toEqual(['fresh', 'old1', 'old2']);
+  });
+
+  it('work for a project or tool the settings now exclude is not sent, and is not asked about again', async () => {
+    const { store, db, sessionDbId, manager } = boot();
+    ingest(store, manager, sessionDbId, 't1');
+    ingest(store, manager, sessionDbId, 't2');
+
+    const excludeAll = (row: ToolUseRow) => row.cwd === '/tmp/p';
+    const first = await restartAndReplay(store, db, undefined, excludeAll);
+    expect(first.result.replayedToolUses).toBe(0);
+    expect(first.manager.getMessageBuffer().getPendingCount(sessionDbId)).toBe(0);
+    expect(['t1', 't2'].map(id => dispositionOf(store, id))).toEqual(['done', 'done']);
+  });
+
+  it('refuses to send a message whose sent state cannot be written, and keeps it pending', async () => {
+    const { store, sessionDbId } = boot();
+    let failing = false;
+    const realSet = store.setToolUseDisposition.bind(store);
+    const flaky = {
+      getSessionStore: () => ({
+        ...Object.fromEntries(['getSessionById', 'getPromptNumberFromUserPrompts', 'getLatestPromptTextFromUserPrompts']
+          .map(name => [name, (...args: unknown[]) => (store as never as Record<string, (...a: unknown[]) => unknown>)[name]!(...args)])),
+        setToolUseDisposition: (params: Parameters<typeof realSet>[0]) => {
+          if (failing && params.to === 'sent') throw new Error('database is locked');
+          return realSet(params);
+        },
+      }),
+      getSessionById: (id: number) => store.getSessionById(id),
+    } as never;
+    const manager = new SessionManager(flaky, noTimers);
+    ingest(store, manager, sessionDbId, 't1');
+
+    failing = true;
+    expect(manager.claimNextObservation(sessionDbId, () => true)).toBeNull();
+    expect(dispositionOf(store, 't1')).toBe('pending');
+    expect(manager.getClaimedMessages(sessionDbId)).toHaveLength(0);
+
+    // The iterator ends its pass the same way instead of yielding the message.
+    const yielded: unknown[] = [];
+    for await (const message of manager.getMessageIterator(sessionDbId)) yielded.push(message);
+    expect(yielded).toHaveLength(0);
+    expect(manager.getMessageBuffer().getPendingCount(sessionDbId)).toBe(1);
+
+    // Once the write works again the same message is claimed and recorded as sent.
+    failing = false;
+    expect(manager.claimNextObservation(sessionDbId, () => true)).not.toBeNull();
+    expect(dispositionOf(store, 't1')).toBe('sent');
   });
 
   it('rows written before the disposition existed, and rows never queued, are not replayed', async () => {

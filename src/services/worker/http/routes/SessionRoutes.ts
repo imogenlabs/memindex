@@ -57,6 +57,7 @@ import {
   claudeCliSelfHealAttemptsInWindow,
   SELF_HEAL_MAX_ATTEMPTS,
 } from '../../stale-spawn-recovery.js';
+import { isToolSkipped } from '../../../../shared/is-tool-skipped.js';
 import { replayPendingToolUses } from '../../ToolUseReplay.js';
 import type { TelegramWrapupFormatterInput } from '../../../integrations/TelegramWrapupNotifier.js';
 
@@ -205,10 +206,17 @@ export class SessionRoutes extends BaseRouteHandler {
    * is refused by the cooldown on its own. Returns the tool uses queued.
    */
   public async replayPendingToolUses(source: string): Promise<number> {
+    const store = this.dbManager.getSessionStore();
+    const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
     const result = await replayPendingToolUses(
       {
-        store: this.dbManager.getSessionStore(),
+        store,
         sessionManager: this.sessionManager,
+        isExcluded: row => (!!row.cwd && isProjectExcluded(row.cwd, settings.MEMINDEX_EXCLUDED_PROJECTS))
+          || isToolSkipped(row.tool_name, settings.MEMINDEX_SKIP_TOOLS),
+        markExcluded: (contentSessionId, toolUseIds) => {
+          store.setToolUseDisposition({ contentSessionId, toolUseIds, to: 'done', from: ['pending'] });
+        },
         ensureGeneratorRunning: (sessionDbId, replaySource) => this.ensureGeneratorRunning(sessionDbId, replaySource),
       },
       source,

@@ -9,10 +9,10 @@
  * may have been billed, a parked one needs an operator's resend, and a done one
  * is consumed even when it stored no observation.
  *
- * A session this process is running owns its own pending rows, so only
- * sessions the buffer no longer holds are replayed. Replaying twice is safe:
- * the buffer dedups on the original tool_use_id and the first replay makes the
- * session live.
+ * Replay goes tool use by tool use, never session by session: a hook spool
+ * drain can reach a session before the replay does, and that must not hide the
+ * older rows behind it. Replaying twice is safe, because the buffer dedups on
+ * the original tool_use_id.
  */
 import { logger } from '../../utils/logger.js';
 import type { ObservationData } from '../worker-types.js';
@@ -31,9 +31,17 @@ export interface ToolUseReplayDeps {
     getPendingToolUses(contentSessionId: string): ToolUseRow[];
   };
   sessionManager: {
-    getSession(sessionDbId: number): unknown;
-    queueObservation(sessionDbId: number, data: ObservationData, enqueuedAtEpochMs?: number): void;
+    /** Returns the buffer id, or 0 when the tool use is already buffered. */
+    queueObservation(sessionDbId: number, data: ObservationData, enqueuedAtEpochMs?: number): number;
   };
+  /**
+   * Whether the user's CURRENT settings now keep this tool use from the
+   * observer (an excluded project, a skipped tool). Ingest checked when the
+   * row was captured; the settings may have changed since.
+   */
+  isExcluded(row: ToolUseRow): boolean;
+  /** Mark rows the settings now exclude as handled, so they are not asked about at every start. */
+  markExcluded(contentSessionId: string, toolUseIds: string[]): void;
   ensureGeneratorRunning(sessionDbId: number, source: string): void | Promise<void>;
 }
 
@@ -49,14 +57,17 @@ export async function replayPendingToolUses(
   source: string,
 ): Promise<ToolUseReplayResult> {
   const result: ToolUseReplayResult = { replayedSessions: 0, replayedToolUses: 0 };
-  const candidates = deps.store.findSessionsWithPendingToolUses(TOOL_USE_REPLAY_MAX_SESSIONS)
-    .filter(candidate => !deps.sessionManager.getSession(candidate.session_db_id));
+  const candidates = deps.store.findSessionsWithPendingToolUses(TOOL_USE_REPLAY_MAX_SESSIONS);
 
   for (const candidate of candidates) {
     try {
-      const rows = deps.store.getPendingToolUses(candidate.content_session_id);
+      const pending = deps.store.getPendingToolUses(candidate.content_session_id);
+      const excluded = pending.filter(row => deps.isExcluded(row));
+      if (excluded.length > 0) deps.markExcluded(candidate.content_session_id, excluded.map(row => row.tool_use_id));
+      const rows = pending.filter(row => !excluded.includes(row));
+      let queued = 0;
       for (const row of rows) {
-        deps.sessionManager.queueObservation(candidate.session_db_id, {
+        const messageId = deps.sessionManager.queueObservation(candidate.session_db_id, {
           tool_name: row.tool_name,
           tool_input: row.tool_input ?? '{}',
           tool_response: row.tool_response ?? '{}',
@@ -67,14 +78,17 @@ export async function replayPendingToolUses(
           toolUseId: row.tool_use_id,
           // The stored capture time, so the observation is dated when the tool ran, not at restart.
         }, row.created_at_epoch);
+        if (messageId !== 0) queued++;
       }
+      if (queued === 0) continue;
       result.replayedSessions++;
-      result.replayedToolUses += rows.length;
+      result.replayedToolUses += queued;
       logger.info('SESSION', 'Replaying tool uses a restart cut off from the observer', {
         sessionId: candidate.session_db_id,
         source,
         contentSessionId: candidate.content_session_id,
-        toolUses: rows.length,
+        toolUses: queued,
+        excluded: excluded.length,
       });
       await deps.ensureGeneratorRunning(candidate.session_db_id, `tool-use-replay:${source}`);
     } catch (error) {

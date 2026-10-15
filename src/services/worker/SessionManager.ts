@@ -77,24 +77,41 @@ export class SessionManager {
    * that was never sent (replay it) from work that was sent, parked or
    * consumed (never replay it). Best effort by design: the in-memory buffer
    * keeps working when the write fails, and a missed write only costs the
-   * restart-time recovery of that one tool use.
+   * restart-time recovery of that one tool use. Returns false when the write
+   * threw; the claim path refuses to send on that (see claimForSend).
    */
   private recordDisposition(
     sessionDbId: number,
     messages: readonly PendingMessage[],
     to: ToolUseDisposition,
     from: ReadonlyArray<ToolUseDisposition | null>,
-  ): void {
+  ): boolean {
     const toolUseIds = messages.map(message => message.toolUseId).filter((id): id is string => !!id);
     const session = this.sessions.get(sessionDbId);
-    if (toolUseIds.length === 0 || !session) return;
+    if (toolUseIds.length === 0 || !session) return true;
     try {
       const store = (this.dbManager as { getSessionStore?: () => ReturnType<DatabaseManager['getSessionStore']> }).getSessionStore?.();
       store?.setToolUseDisposition?.({ contentSessionId: session.contentSessionId, toolUseIds, to, from });
+      return true;
     } catch (error) {
       logger.warn('SESSION', 'Could not record tool use disposition', { sessionId: sessionDbId, to, count: toolUseIds.length },
         error instanceof Error ? error : new Error(String(error)));
+      return false;
     }
+  }
+
+  /**
+   * Write `sent` for a message that was just claimed, before it can go out.
+   * If the row cannot be written, the claim is released and nothing is sent: a
+   * request whose durable row still says `pending` could be sent again by the
+   * next restart after it was billed. The message stays pending in the buffer
+   * and the resume sweep tries again.
+   */
+  private claimForSend(sessionDbId: number, session: ActiveSession, message: PendingMessageWithId): boolean {
+    if (this.recordDisposition(sessionDbId, [message], 'sent', [null, 'pending'])) return true;
+    session.claimedMessageIds = session.claimedMessageIds.filter(id => id !== message._persistentId);
+    this.buffer.unclaim(sessionDbId, message._persistentId);
+    return false;
   }
 
   /**
@@ -511,7 +528,7 @@ export class SessionManager {
    * so ingest can record the hook-spool hand-off before any await (and before
    * the generator kick) — see HookSpool.drain.
    */
-  queueObservation(sessionDbId: number, data: ObservationData, enqueuedAtEpochMs?: number): void {
+  queueObservation(sessionDbId: number, data: ObservationData, enqueuedAtEpochMs?: number): number {
     let session = this.sessions.get(sessionDbId);
     if (!session) {
       session = this.initializeSession(sessionDbId);
@@ -542,6 +559,7 @@ export class SessionManager {
       });
       this.recordDisposition(sessionDbId, [message], 'pending', [null]);
     }
+    return messageId;
   }
 
   /** Synchronous on purpose — see queueObservation. */
@@ -892,7 +910,8 @@ export class SessionManager {
       }
     })) {
       session.claimedMessageIds.push(message._persistentId);
-      this.recordDisposition(sessionDbId, [message], 'sent', [null, 'pending']);
+      // Fail closed: end this pass rather than send what could not be recorded as sent.
+      if (!this.claimForSend(sessionDbId, session, message)) return;
       if (session.earliestPendingTimestamp === null) {
         session.earliestPendingTimestamp = message._originalTimestamp;
       } else {
@@ -913,7 +932,7 @@ export class SessionManager {
       candidate => candidate.type === 'observation' && accepts(candidate));
     if (message) {
       session.claimedMessageIds.push(message._persistentId);
-      this.recordDisposition(sessionDbId, [message], 'sent', [null, 'pending']);
+      if (!this.claimForSend(sessionDbId, session, message)) return null;
       session.earliestPendingTimestamp = Math.min(session.earliestPendingTimestamp ?? message._originalTimestamp, message._originalTimestamp);
     }
     return message;
