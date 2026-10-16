@@ -161,12 +161,12 @@ export default function About() {
 
       <section className="container about-maker">
         <div className="maker-name" aria-hidden="true">
-          Michael
+          Imogen
           <br />
-          Ashley<span>Imogen Labs</span>
+          Labs<span>The company behind MemIndex</span>
         </div>
         <div>
-          <p className="eyebrow">Made by Michael Ashley at Imogen Labs</p>
+          <p className="eyebrow">Built by Imogen Labs</p>
           <h2 className="section-heading">
             Built because
             <br />

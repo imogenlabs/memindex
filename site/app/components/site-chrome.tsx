@@ -117,7 +117,7 @@ export function SiteFooter() {
           </nav>
         </div>
         <div className="footer-bottom">
-          <p>Made by Imogen Labs.</p>
+          <p>Built by Imogen Labs.</p>
           <p>Free software. Apache 2.0.</p>
           <p>Your memory. Your choice.</p>
         </div>
