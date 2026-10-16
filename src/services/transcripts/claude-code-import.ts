@@ -48,6 +48,7 @@ import {
   findClaudeCodeSessions,
   readClaudeCodeSession,
   type ClaudeCodeSession,
+  type TranscriptPromptEvent,
   type TranscriptToolEvent,
 } from './claude-code-transcript.js';
 
@@ -190,16 +191,40 @@ function isoOf(timestampMs: number | null): string {
 }
 
 /**
- * Takes the oldest stored prompt with this text that no earlier turn claimed,
- * so a prompt typed twice is only skipped as often as it was stored.
+ * Pairs each transcript turn with the stored prompt it produced, so a prompt
+ * typed twice is only skipped as often as it was stored. Turns an import sent
+ * pair first, newest stored rows to latest turns (imports save after live
+ * capture), so an earlier same-text turn outside the window cannot take the
+ * row an imported turn produced. The rest pair oldest first, in order.
  */
-function takeRecordedPrompt(recorded: RecordedPrompt[], claimed: Set<number>, key: string): RecordedPrompt | null {
-  for (let index = 0; index < recorded.length; index++) {
-    if (claimed.has(index) || promptKey(recorded[index].text) !== key) continue;
-    claimed.add(index);
-    return recorded[index];
+export function matchRecordedPrompts(
+  prompts: Array<{ uuid: string; text: string }>,
+  recorded: RecordedPrompt[],
+  imported: Set<string>,
+): Map<string, RecordedPrompt> {
+  const keys = recorded.map(prompt => promptKey(prompt.text));
+  const claimed = new Set<number>();
+  const matched = new Map<string, RecordedPrompt>();
+  const take = (key: string, newestFirst: boolean): RecordedPrompt | null => {
+    for (let step = 0; step < recorded.length; step++) {
+      const index = newestFirst ? recorded.length - 1 - step : step;
+      if (claimed.has(index) || keys[index] !== key) continue;
+      claimed.add(index);
+      return recorded[index];
+    }
+    return null;
+  };
+  for (const prompt of [...prompts].reverse()) {
+    if (!imported.has(prompt.uuid)) continue;
+    const found = take(promptKey(prompt.text), true);
+    if (found) matched.set(prompt.uuid, found);
   }
-  return null;
+  for (const prompt of prompts) {
+    if (imported.has(prompt.uuid)) continue;
+    const found = take(promptKey(prompt.text), false);
+    if (found) matched.set(prompt.uuid, found);
+  }
+  return matched;
 }
 
 /** The hook payload Claude Code sends, read by the Claude Code adapter, as hookCommand does. */
@@ -330,9 +355,13 @@ async function replaySession(
   pace: Pacer,
 ): Promise<SessionCounts> {
   const counts: SessionCounts = { prompts: 0, toolUses: 0, summaries: 0, alreadyRecorded: 0 };
-  const claimed = new Set<number>();
   const importedPrompts = new Set(ledger.prompts);
   const requestedSummaries = new Set(ledger.summaries);
+  const storedFor = matchRecordedPrompts(
+    session.events.filter((event): event is TranscriptPromptEvent => event.kind === 'prompt'),
+    recorded.prompts,
+    importedPrompts,
+  );
   // A session stored before tool uses were indexed has observations and no
   // tool-use rows: its live turns' tool uses were captured but cannot be told
   // apart, so those turns are left alone rather than observed a second time.
@@ -375,6 +404,9 @@ async function replaySession(
         hook_event_name: 'Stop',
         last_assistant_message: message,
       });
+      // The Claude Code adapter reads the message from the transcript, which
+      // only knows the session's last turn; a replay hands each turn its own.
+      input.lastAssistantMessage = message;
       input.spoolAtEpochMs = spoolAt();
       // Two turns can end on the same words; the turn id keeps their spool entries apart.
       input.turnId = turn.uuid;
@@ -391,7 +423,7 @@ async function replaySession(
     if (event.kind === 'prompt') {
       await endTurn();
       const key = promptKey(event.text);
-      const stored = takeRecordedPrompt(recorded.prompts, claimed, key);
+      const stored = storedFor.get(event.uuid) ?? null;
       const importedBefore = importedPrompts.has(event.uuid);
       const later = stored ? recorded.prompts.find(prompt => prompt.createdAtEpochMs > stored.createdAtEpochMs) : undefined;
       turn = {

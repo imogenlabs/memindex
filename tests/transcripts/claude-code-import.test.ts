@@ -420,6 +420,20 @@ describe('transcript import replay', () => {
     expect(worker.sleeps).toContain(9_000);
   });
 
+  it('a windowed re-run does not let an earlier same-text turn take the imported turn\'s row', async () => {
+    const root = tempRoot();
+    const { projectsDir, projectDir } = writeFixture(root);
+    const path = join(projectDir, `${SESSION}.jsonl`);
+    writeFileSync(path, readFileSync(path, 'utf8').replace('Now add tests', 'Fix the parser'));
+    const worker = fakeWorker();
+    const window = options(projectsDir, { sinceMs: Date.parse(at(20)) });
+    await runTranscriptImport(window, worker.deps);
+    expect(worker.prompts).toHaveLength(1);
+    const again = await runTranscriptImport(window, worker.deps);
+    expect(again.prompts).toBe(0);
+    expect(worker.prompts).toHaveLength(1);
+  });
+
   it('refuses to import when the hooks send to the hosted server', async () => {
     const root = tempRoot();
     const { projectsDir } = writeFixture(root);
@@ -464,6 +478,23 @@ describe('transcript import project', () => {
     expect([...cwds]).toEqual([workDir]);
     expect(getProjectContext([...cwds][0]).primary).toBe(getProjectContext(workDir).primary);
     expect(process.env.CLAUDE_PROJECT_DIR).toBe(join(root, 'the-shell-the-import-runs-in'));
+  });
+
+  it('a turn end reaches the hook spool through the live summarize handler with that turn\'s reply', async () => {
+    const root = tempRoot();
+    const { projectsDir } = writeFixture(root);
+    const dataDir = join(root, 'data');
+    mkdirSync(dataDir, { recursive: true });
+    process.env.MEMINDEX_DATA_DIR = dataDir;
+    const live = defaultTranscriptImportDeps();
+    const worker = fakeWorker({ sendSummary: live.sendSummary });
+    await runTranscriptImport(options(projectsDir, { sinceMs: Date.parse(at(0)), untilMs: Date.parse(at(9)) }), worker.deps);
+
+    const spoolDir = join(dataDir, 'state', 'hook-spool');
+    const entries = readdirSync(spoolDir).filter(name => name.endsWith('.json'))
+      .map(name => JSON.parse(readFileSync(join(spoolDir, name), 'utf8')));
+    expect(entries.map(entry => [entry.kind, entry.payload.lastAssistantMessage])).toEqual([['summarize', 'Parser fixed.']]);
+    expect(entries[0].payload.contentSessionId).toBe(SESSION);
   });
 
   it('a tool use reaches the hook spool through the live observation handler', async () => {
