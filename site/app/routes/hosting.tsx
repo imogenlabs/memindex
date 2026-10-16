@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { CHECKOUT } from "@/lib/checkout";
 import { pageMeta } from "@/lib/seo";
 
 export function meta() {
@@ -10,169 +11,227 @@ export function meta() {
   });
 }
 
-const BENEFITS = [
-  {
-    title: "The notes write themselves.",
-    body: "Your agent sends what it did to our server. A model we choose and test writes the notes there, through OpenRouter, so that work does not happen on your machine.",
-  },
-  {
-    title: "Change machines. Keep your place.",
-    body: "Work on your laptop, then on your desktop. Notes written on one show up on the other within about a minute.",
-  },
-  {
-    title: "One memory. More ways in.",
-    body: "Search your memory through MCP (the standard Claude Code and Codex use to connect tools). Add your private link to a compatible tool to give it the same context.",
-  },
-];
+function HostedMemory() {
+  return (
+    <div
+      className="host-network"
+      role="img"
+      aria-label="Your laptop, desktop and MCP clients connect to one private MemIndex memory. Illustrative diagram."
+    >
+      <div className="host-orbit host-orbit-outer" aria-hidden="true" />
+      <div className="host-orbit host-orbit-inner" aria-hidden="true" />
+      <svg
+        className="host-connections"
+        viewBox="0 0 520 450"
+        fill="none"
+        aria-hidden="true"
+      >
+        <path d="M121 105C121 165 260 145 260 220M399 105C399 165 260 145 260 220M260 220V355" />
+        <path
+          className="host-flow"
+          d="M121 105C121 165 260 145 260 220M399 105C399 165 260 145 260 220M260 220V355"
+        />
+      </svg>
+      <div className="host-device host-laptop">
+        <svg viewBox="0 0 48 36" fill="none" aria-hidden="true">
+          <rect x="8" y="3" width="32" height="23" rx="3" />
+          <path d="M2 31h44l-3 3H5l-3-3Z" />
+        </svg>
+        <span>Your laptop</span>
+        <strong>Claude Code</strong>
+      </div>
+      <div className="host-device host-desktop">
+        <svg viewBox="0 0 48 36" fill="none" aria-hidden="true">
+          <rect x="4" y="2" width="40" height="25" rx="3" />
+          <path d="M24 27v7M15 34h18" />
+        </svg>
+        <span>Your desktop</span>
+        <strong>Codex</strong>
+      </div>
+      <div className="host-core">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M8 4h16v24H8V4ZM13 9h6m-6 6h6m-6 6h6" />
+          <path d="M4 8h4m-4 8h4m-4 8h4m16-16h4m-4 8h4m-4 8h4" />
+        </svg>
+        <strong>MemIndex</strong>
+        <span>Your shared memory</span>
+      </div>
+      <div className="host-device host-mcp">
+        <span className="mcp-glyph" aria-hidden="true">
+          ↗
+        </span>
+        <div>
+          <span>Any compatible tool</span>
+          <strong>Search through MCP</strong>
+        </div>
+      </div>
+      <p className="diagram-caption">
+        One private memory. Wherever work happens.
+      </p>
+    </div>
+  );
+}
 
 export default function Hosting() {
   return (
     <div className="secondary-page hosting-page">
-      <section className="container page-hero secondary-hero">
+      <section className="container secondary-hero hosting-hero">
         <div>
           <p className="eyebrow">MemIndex hosting</p>
           <h1 className="display">
-            We run the server.
+            Your memory.
             <br />
-            You keep coding.
+            Every machine.
           </h1>
           <p className="lead">
-            Pick up where you left off, on every machine.
+            The work you did on your laptop is ready when you sit down at your
+            desktop. We keep the memory running. You keep moving.
           </p>
           <div className="secondary-actions">
-            <Link className="button button-primary" to="/pricing">
-              See pricing
+            <a className="button button-primary" href={CHECKOUT.lite}>
+              Start your 30-day trial <span aria-hidden="true">↗</span>
+            </a>
+            <Link className="text-link" to="/pricing">
+              See all plans
             </Link>
           </div>
+          <p className="secondary-fine">Lite is $30/month after your trial.</p>
         </div>
-        <div
-          className="memory-network"
-          aria-label="Illustration of a laptop and desktop sharing private hosted memory"
-        >
-          <div className="visual-caption">
-            <span className="visual-dot" />
-            Your connected workspace<span>Illustrative example</span>
-          </div>
-          <div className="network-endpoints">
+        <HostedMemory />
+      </section>
+
+      <section className="container hosted-story">
+        <div className="story-opening">
+          <p className="eyebrow">Less setup. More continuity.</p>
+          <h2 className="section-heading">
+            A second machine
+            <br />
+            shouldn’t mean
+            <br />
+            starting over.
+          </h2>
+        </div>
+        <div className="hosting-benefits">
+          <article>
+            <span className="benefit-icon" aria-hidden="true">
+              ↻
+            </span>
             <div>
-              <svg viewBox="0 0 48 40" aria-hidden="true">
-                <rect x="7" y="4" width="34" height="25" rx="3" />
-                <path d="M2 34h44M18 34h12" />
-              </svg>
-              <strong>Laptop</strong>
-              <span>Claude Code</span>
+              <h3>Change machines. Keep your place.</h3>
+              <p>
+                Notes written on one machine show up on the other within about a
+                minute. Decisions, failed approaches, and next steps travel with
+                you.
+              </p>
             </div>
+          </article>
+          <article>
+            <span className="benefit-icon" aria-hidden="true">
+              ✎
+            </span>
             <div>
-              <svg viewBox="0 0 48 40" aria-hidden="true">
-                <rect x="4" y="2" width="40" height="27" rx="3" />
-                <path d="M24 29v8M14 37h20" />
-              </svg>
-              <strong>Desktop</strong>
-              <span>Codex</span>
+              <h3>The notes write themselves.</h3>
+              <p>
+                Your agent sends its activity to our server. A model writes the
+                useful parts into notes, through OpenRouter. We choose and test
+                the model; the final choice is still being decided.
+              </p>
             </div>
-          </div>
-          <div className="network-lines" aria-hidden="true" />
-          <div className="network-memory">
-            <svg className="network-symbol" viewBox="0 0 28 28" aria-hidden="true">
-              <path d="M5 5h18v19H5zM9 2v6M14 2v6M19 2v6M9 13h10M9 17h7" />
-            </svg>
+          </article>
+          <article>
+            <span className="benefit-icon" aria-hidden="true">
+              ⌕
+            </span>
             <div>
-              <strong>Your project memory</strong>
-              <span>Decisions, fixes, and what comes next</span>
+              <h3>Ask from wherever you work.</h3>
+              <p>
+                Add your private connection to a compatible MCP client and
+                search by meaning. Find the reason for a decision, even if you
+                don’t remember the words you used.
+              </p>
             </div>
-            <span className="network-lock" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <rect x="5" y="10" width="14" height="11" rx="2" />
-                <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+          </article>
+        </div>
+      </section>
+
+      <section className="privacy-section">
+        <div className="container section-space secondary-security">
+          <div>
+            <span className="privacy-seal" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none">
+                <path d="M16 3 27 7v8c0 7-11 14-11 14S5 22 5 15V7l11-4Z" />
+                <path d="m11 16 3 3 7-7" />
               </svg>
             </span>
+            <p className="eyebrow">A private place for your work</p>
+            <h2 className="section-heading">
+              Your memory.
+              <br />
+              On your terms.
+            </h2>
+            <p className="secondary-copy">
+              Your notes are about your code. Keeping them apart from everyone
+              else’s is checked, not assumed.
+            </p>
+            <Link className="text-link" to="/privacy">
+              Read the draft privacy policy <span aria-hidden="true">↗</span>
+            </Link>
           </div>
-          <div className="network-note">
-            <span>Remembered decision</span>
-            <p>Keep the direct refund path. Moving refunds to a queue made the tests too slow.</p>
-            <div>
-              <span className="visual-dot" />
-              Available across your machines
-            </div>
-          </div>
-          <p className="network-footer">Your account. Your notes. Your private connection.</p>
-        </div>
-      </section>
-      <section className="secondary-band">
-        <div className="container secondary-benefits">
-          {BENEFITS.map((item) => (
-            <article key={item.title}>
-              <h2>{item.title}</h2>
-              <p>{item.body}</p>
+          <div className="security-details">
+            <article>
+              <h3>One account. Your own key.</h3>
+              <p>
+                Every request carries a key that belongs to one account. The
+                server only answers with that account’s data. Automated tests
+                check customer isolation on every server change.
+              </p>
             </article>
-          ))}
+            <article>
+              <h3>You decide what stays.</h3>
+              <p>
+                Nothing is sent to hosting unless you connect it. Delete a
+                single note, or everything for a project, whenever you want.
+              </p>
+            </article>
+            <article>
+              <h3>Looked after behind the scenes.</h3>
+              <p>
+                Hosting runs on Amazon Web Services, with nightly backups. Keys
+                are stored as one-way fingerprints. You see the full key once,
+                and removing it stops access straight away.
+              </p>
+            </article>
+          </div>
         </div>
       </section>
-      <section className="container section-space secondary-security">
-        <div className="secondary-sticky-heading">
-          <p className="eyebrow">A private place for your work</p>
-          <h2 className="section-heading">
-            Your notes belong
-            <br />
-            to you.
-          </h2>
-          <p className="lead">
-            Your memory is about your code. Keeping it apart from everyone else's is checked, not assumed.
-          </p>
-          <Link className="text-link" to="/privacy">
-            Read the draft privacy policy <span aria-hidden="true">↗</span>
-          </Link>
-        </div>
-        <div className="security-details">
-          <article>
-            <span className="detail-label">Account access</span>
-            <h3>Your key opens only your memory.</h3>
+
+      <section className="container section-space">
+        <div className="secondary-callout">
+          <div>
+            <p className="eyebrow">A little less to look after</p>
+            <h2 className="section-heading">
+              Make yourself
+              <br />
+              at home.
+            </h2>
+          </div>
+          <div>
             <p>
-              Every request carries your key. A key belongs to one account, and the server only answers with
-              that account's data. Automated tests check that customers cannot access each other's data on
-              every change.
+              Start with 30 days free on Lite. You’ll get an email with your key
+              and one line to connect Claude Code or Codex.
             </p>
-          </article>
-          <article>
-            <span className="detail-label">Control</span>
-            <h3>Keep what matters. Remove what doesn't.</h3>
             <p>
-              You choose whether to connect your agent to hosting. Nothing is sent to us unless you turn it
-              on. You can delete a single note, or everything for a project, whenever you want.
+              Need more room? Pro is $70/month with 2.5× Lite’s usage. Max is
+              $100/month with 5×, and extra usage billed at cost.
             </p>
-          </article>
-          <article>
-            <span className="detail-label">Care and continuity</span>
-            <h3>Looked after, behind the scenes.</h3>
-            <p>
-              The server runs on Amazon Web Services and is backed up every night. Keys are stored as a
-              one-way fingerprint; you see the full key once. Remove a key and it stops working straight away.
-            </p>
-          </article>
-        </div>
-      </section>
-      <section className="container secondary-callout">
-        <div>
-          <p className="eyebrow">Choose how you run it</p>
-          <h2 className="section-heading">
-            Same memory.
-            <br />
-            Less to look after.
-          </h2>
-        </div>
-        <div>
-          <p>
-            Hosting starts with Lite at $30 a month, including a 30-day free trial. Pro is $70 and Max is
-            $100 a month.
-          </p>
-          <p>You get an email with your key and one line to connect Claude Code or Codex.</p>
-          <div className="secondary-actions">
-            <Link className="button button-primary" to="/pricing">
-              See pricing
-            </Link>
-            <Link className="text-link" to="/self-host">
-              Prefer to run it yourself?
-            </Link>
+            <div className="secondary-actions">
+              <Link className="button button-primary" to="/pricing">
+                Find your plan <span aria-hidden="true">↗</span>
+              </Link>
+              <Link className="text-link" to="/self-host">
+                Or run it yourself
+              </Link>
+            </div>
           </div>
         </div>
       </section>

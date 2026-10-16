@@ -2,16 +2,14 @@ import { useState } from "react";
 
 export function Arrow() {
   return (
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      aria-hidden="true"
+    >
       <path d="M4 10h12m-5-5 5 5-5 5" />
-    </svg>
-  );
-}
-
-export function Check() {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-      <path d="m4 10 4 4 8-8" />
     </svg>
   );
 }
@@ -45,9 +43,18 @@ export function MemorySearch() {
   const result = SEARCHES[selected];
   return (
     <figure className="search-demo">
-      <figcaption>Search project memory</figcaption>
+      <figcaption>
+        <span>Search project memory</span>
+        <span>Example</span>
+      </figcaption>
       <div className="search-query">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          aria-hidden="true"
+        >
           <circle cx="10" cy="10" r="6" />
           <path d="m15 15 5 5" />
         </svg>
@@ -61,7 +68,11 @@ export function MemorySearch() {
       </div>
       <div className="query-options" aria-label="Try an example search">
         {SEARCHES.map((item, i) => (
-          <button key={item.kind} onClick={() => setSelected(i)} aria-pressed={selected === i}>
+          <button
+            key={item.kind}
+            onClick={() => setSelected(i)}
+            aria-pressed={selected === i}
+          >
             {["A decision", "A fix", "A next step"][i]}
           </button>
         ))}

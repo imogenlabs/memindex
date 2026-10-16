@@ -35,19 +35,22 @@ export function meta() {
 
 const STEPS = [
   {
-    title: "Work as you always do.",
-    body: "Keep talking to Claude Code or Codex. MemIndex follows the files your agent reads, the commands it runs, and the changes it makes.",
-    label: "During the session",
+    title: "You work.",
+    body: "Code with Claude Code or Codex as usual. MemIndex follows the work as it happens.",
+    label: "Capture",
+    icon: "⌘",
   },
   {
-    title: "Keep what matters.",
-    body: "The work becomes short, plain notes: what changed, what you decided, and what did not work. Each session ends with a summary.",
-    label: "As the work happens",
+    title: "It remembers.",
+    body: "The important parts become short notes: what changed, what you decided, and what didn’t work.",
+    label: "Remember",
+    icon: "≋",
   },
   {
-    title: "Start with the context.",
-    body: "Your next session in that project begins with the notes that matter. Your agent can search further back whenever it needs to.",
-    label: "When you come back",
+    title: "You move forward.",
+    body: "Start a fresh session with the right context. Your agent can search further back whenever it needs to.",
+    label: "Recall",
+    icon: "↗",
   },
 ];
 
@@ -55,75 +58,81 @@ export default function Home() {
   return (
     <>
       <section className="home-hero">
-        <div className="container hero-grid">
+        <div className="container">
           <div className="hero-copy">
-            <p className="eyebrow">Memory for Claude Code and Codex</p>
-            <h1 className="display">
-              Good work
+            <p className="hero-badge">
+              <span aria-hidden="true" />
+              Memory for Claude Code &amp; Codex
+            </p>
+            <h1>
+              Never start
               <br />
-              shouldn’t
-              <br />
-              start over.
+              from zero again.
             </h1>
             <p className="lead">
-              The fix you made three weeks ago. The reason you ruled something out. MemIndex helps your coding
-              agent find both, without you explaining them again.
+              Give your coding agent a lasting memory. Decisions, discoveries,
+              and fixes, ready for the next session.
             </p>
             <div className="button-row">
               <a href={CHECKOUT.lite} className="button button-primary">
                 Start free trial <Arrow />
               </a>
               <a href="#how-it-works" className="button button-secondary">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="m7 5 7 5-7 5V5Z" fill="currentColor" />
+                </svg>
                 See how it works
               </a>
             </div>
-            <p className="hero-release">Free to run yourself. Hosting from $30 a month. 30&nbsp;days free.</p>
+            <p className="hero-release">
+              30 days free. Then $30/month on Lite.
+            </p>
           </div>
-          <HeroAnimation />
+          <div id="how-it-works">
+            <HeroAnimation />
+          </div>
+          <div className="hero-compatible">
+            <p>A continuing conversation, with the tools you already use.</p>
+            <div>
+              <span>Claude Code</span>
+              <span>Codex</span>
+              <span>Any MCP client</span>
+            </div>
+          </div>
         </div>
       </section>
 
-      <section className="search-section" id="how-it-works">
-        <div className="container search-layout">
-          <div>
-            <p className="eyebrow">Search the reasoning</p>
-            <h2 className="section-heading">
-              The reason behind
-              <br />
-              the line of code.
-            </h2>
-            <p className="lead">
-              Ask why the refund queue disappeared. MemIndex finds the decision from weeks ago, even if the
-              note says “keep the direct path.” It searches by meaning, so your agent gets the reason
-              without you remembering the exact words.
-            </p>
-            <p className="search-explainer">
-              Your agent reads the matching notes and their context. You carry on with the work, instead of
-              reconstructing an old conversation.
-            </p>
-          </div>
-          <MemorySearch />
-        </div>
-      </section>
-
-      <section className="container section-space">
+      <section className="container context-section section-space">
         <div className="section-intro-row">
           <h2 className="section-heading">
-            How a decision
+            The code is there.
             <br />
-            becomes a memory.
+            The context should be, too.
           </h2>
           <p className="lead">
-            MemIndex records the work as it happens, then brings the relevant notes into the conversation
-            when your agent needs them.
+            A new session shouldn’t mean explaining your project all over again.
+            Give your agent the history that makes its next move a better one.
           </p>
         </div>
         <ol className="process-grid">
           {STEPS.map((step, i) => (
             <li key={step.title}>
+              <div className="process-illustration" aria-hidden="true">
+                <span className={"process-glyph glyph-" + i}>{step.icon}</span>
+                <span className="process-trail" />
+                <span className="process-output">
+                  {
+                    [
+                      "Working on payments",
+                      "Decision saved",
+                      "Context restored",
+                    ][i]
+                  }
+                </span>
+              </div>
               <div className="process-step">
-                <span>{String(i + 1).padStart(2, "0")}</span>
-                <span>{step.label}</span>
+                <span>{i + 1}</span>
+                {step.label}
               </div>
               <h3>{step.title}</h3>
               <p>{step.body}</p>
@@ -132,83 +141,109 @@ export default function Home() {
         </ol>
       </section>
 
-      <div className="container continuity-strip">
-        <p>
-          Same project.
-          <br />
-          <strong>A continuing conversation.</strong>
-        </p>
-        <div>
-          <span>Claude Code</span>
-          <span className="continuity-line" aria-hidden="true" />
-          <span className="continuity-memory">MemIndex</span>
-          <span className="continuity-line" aria-hidden="true" />
-          <span>Codex</span>
+      <section className="search-section">
+        <div className="container search-layout">
+          <div className="search-copy">
+            <p className="eyebrow">Remember the why</p>
+            <h2 className="section-heading">
+              Find the thought
+              <br />
+              behind the code.
+            </h2>
+            <p className="lead">
+              “Why did we drop the refund queue?” Your agent can ask its memory
+              just like that.
+            </p>
+            <p>
+              MemIndex searches by meaning, so it finds the decision even when
+              the words are different. The reason from three weeks ago becomes
+              the context for what you do next.
+            </p>
+            <div className="search-caption">
+              <span aria-hidden="true">↳</span>Less archaeology. More building.
+            </div>
+          </div>
+          <MemorySearch />
         </div>
-      </div>
+      </section>
 
       <section className="container section-space ownership-section">
         <div className="section-intro-row">
           <h2 className="section-heading">
-            Choose who looks
+            Your memory.
             <br />
-            after your notes.
+            Your kind of setup.
           </h2>
           <p className="lead">
-            One product, two ways to look after it. Keep everything on your machine, or let us take care of
-            hosting.
+            The software is free. Hosting is the part you pay for. Choose how
+            much you want to look after.
           </p>
         </div>
         <div className="ownership-grid">
           <article className="ownership-local">
-            <span className="ownership-label">On your machine</span>
-            <div className="hosting-visual" aria-hidden="true">
-              <span className="hosting-node">agent</span>
-              <span className="hosted-wire" />
-              <span className="hosting-center">memory</span>
-              <span className="hosted-wire" />
-              <span className="hosting-node">on disk</span>
+            <div className="ownership-topline">
+              <span>Self-hosted</span>
+              <span>Free, forever</span>
+            </div>
+            <div className="local-sketch" aria-hidden="true">
+              <div className="sketch-window">
+                <div>
+                  <i />
+                  <i />
+                  <i />
+                </div>
+                <span>your-project / memory</span>
+                <p>
+                  Decisions.
+                  <br />
+                  Discoveries.
+                  <br />
+                  Everything you learned.
+                </p>
+                <small>Saved on your machine.</small>
+              </div>
+              <span className="sketch-license">Apache 2.0</span>
             </div>
             <h3>
-              Local by choice.
+              Make yourself
               <br />
-              Free by design.
+              at home.
             </h3>
             <p>
-              Your sessions, notes, and summaries live on your computer. Choose the model that writes them.
-              Nothing else is sent anywhere unless you turn it on.
+              Run MemIndex on your own machine. Your sessions, notes, and
+              summaries stay there. You choose the model that writes them.
             </p>
-            <p className="ownership-license">
-              Apache 2.0. Code arrives with the public release.
-            </p>
-            <Link to="/self-host" className="text-link">
-              Explore self-hosting
+            <Link to="/self-host" className="ownership-link">
+              Explore self-hosting <Arrow />
             </Link>
           </article>
           <article className="ownership-hosted">
-            <span className="ownership-label">Looked after by us</span>
-            <div className="hosting-visual" aria-hidden="true">
-              <span className="hosting-node">laptop</span>
-              <span className="hosted-wire" />
-              <span className="hosting-center">memory</span>
-              <span className="hosted-wire" />
-              <span className="hosting-node">desktop</span>
+            <div className="ownership-topline">
+              <span>Hosted by us</span>
+              <span>From $30/month</span>
+            </div>
+            <div className="cloud-sketch" aria-hidden="true">
+              <span className="sketch-device">Your laptop</span>
+              <span className="sketch-connection" />
+              <span className="sketch-hub">
+                One
+                <br />
+                memory.
+              </span>
+              <span className="sketch-connection" />
+              <span className="sketch-device">Your desktop</span>
             </div>
             <h3>
-              Same context.
+              Take your context
               <br />
-              Every machine.
+              everywhere.
             </h3>
             <p>
-              We write your notes on our server and keep them in step across your machines. Search that memory
-              through your private link from any MCP client (the standard Claude Code and Codex use to connect
-              tools).
+              We run MemIndex for you. Notes sync across your machines, and any
+              MCP client can search them through your private connection.
             </p>
-            <p className="ownership-license">
-              From $30 a month. Lite includes 30 days free.
-            </p>
-            <Link to="/hosting" className="text-link">
-              Explore hosting
+            <Link to="/hosting" className="ownership-link">
+              Explore hosting <Arrow />
             </Link>
           </article>
         </div>
@@ -216,69 +251,83 @@ export default function Home() {
 
       <section className="container home-questions">
         <div>
-          <h2 className="section-heading">The practical details.</h2>
-          <Link to="/about" className="text-link">
-            Why we built it
-          </Link>
+          <p className="eyebrow">Good questions</p>
+          <h2 className="section-heading">
+            A little more
+            <br />
+            context.
+          </h2>
+          <a href="mailto:hello@memindex.ai" className="text-link">
+            Ask us anything
+          </a>
         </div>
         <div className="faq-list">
           <details>
             <summary>
-              What does MemIndex remember?<span aria-hidden="true">+</span>
+              What does MemIndex actually remember?
+              <span aria-hidden="true">+</span>
             </summary>
             <p>
-              Short notes about the work: decisions, discoveries, fixes, and things that did not work. Each
-              session also gets a summary. A viewer on your own machine shows every session and note, so you
-              can see what your agent knows.
+              Short notes about the work: decisions, discoveries, fixes, and
+              things that didn’t work. Each session also gets a summary. A
+              viewer on your machine lets you browse what your agent remembers.
             </p>
           </details>
           <details>
             <summary>
-              Is the software free?<span aria-hidden="true">+</span>
+              Does it work with my coding agent?
+              <span aria-hidden="true">+</span>
             </summary>
             <p>
-              Yes. MemIndex is free under the Apache 2.0 license. The code and install steps arrive with the
-              public release. Hosting is optional; see{" "}
+              MemIndex captures work from Claude Code and Codex. With hosting,
+              your memory is also searchable from any MCP client. MCP is the
+              standard these tools use to connect to outside services.
+            </p>
+          </details>
+          <details>
+            <summary>
+              What’s free, and what do I pay for?
+              <span aria-hidden="true">+</span>
+            </summary>
+            <p>
+              The software is free under Apache 2.0. Code and installation steps
+              arrive with the public release. Hosting is optional: Lite is
+              $30/month with a 30-day free trial.{" "}
               <Link to="/pricing" className="text-link">
-                the plans and prices
+                Compare all plans.
               </Link>
-              .
             </p>
           </details>
           <details>
             <summary>
-              Where do my notes live?<span aria-hidden="true">+</span>
+              Where does my data go?<span aria-hidden="true">+</span>
             </summary>
             <p>
-              Self-hosted notes live on your computer. Your chosen model sees the activity it needs to write
-              them. With hosting, notes are stored on our server and kept apart from other customers. Read the{" "}
+              Self-hosted notes live on your computer. Your chosen model
+              receives the activity it needs to write them. With hosting, notes
+              live on our server, separate from other customers. Read the{" "}
               <Link to="/privacy" className="text-link">
-                draft privacy policy
+                draft privacy policy.
               </Link>
-              .
             </p>
           </details>
         </div>
       </section>
 
       <section className="container home-cta">
-        <div>
-          <p>Let your agent find the reason.</p>
-          <h2>
-            You solved it once.
-            <br />
-            Build from there.
-          </h2>
+        <div className="cta-orbit" aria-hidden="true">
+          <span />
+          <span />
+          <span />
         </div>
         <div>
-          <p>
-            Try hosted memory for 30 days.
-            <br />
-            Then $30 a month on Lite.
-          </p>
+          <p>You’ve already done the thinking.</p>
+          <h2>Keep the momentum.</h2>
+          <p>Give your next session a head start.</p>
           <a href={CHECKOUT.lite} className="button">
             Start free trial <Arrow />
           </a>
+          <small>30 days free. Then $30/month on Lite.</small>
         </div>
       </section>
     </>

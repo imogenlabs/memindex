@@ -14,112 +14,153 @@ const PARTS = [
   [
     "Capture",
     "Small hooks",
-    "Your agent runs small scripts when a session starts, when you send a message, after each step, and when the session ends.",
+    "Small scripts follow your agent’s session: when you start, send a message, finish a step, and leave.",
   ],
   [
     "Remember",
     "A local worker",
-    "A small service on your machine turns what happened into notes and summaries, and answers searches.",
+    "A small service turns the work into notes and summaries, and brings them back when your agent needs them.",
   ],
   [
     "Keep",
     "Your own database",
-    "One file on your computer holds every session, note, and summary. Your memory lives with your work.",
+    "One file on your computer holds your sessions, notes, and summaries. Your memory lives with your work.",
   ],
   [
     "Find",
     "Search by meaning",
-    "A local index finds the right note even when the words in your search are different from the words you used before.",
+    "A local index finds the right note even when the words in your question are different from the words you used before.",
   ],
   [
     "See",
     "A local viewer",
-    "A web page on your own machine lets you browse every session and every note, so you can see what your agent remembers.",
+    "Browse sessions and notes in your browser, on your own machine. See exactly what your agent remembers.",
   ],
 ];
+
+function LocalMemory() {
+  return (
+    <div
+      className="local-workspace"
+      role="img"
+      aria-label="Your notes, search and memory viewer stay on your computer. Your chosen model receives the activity needed to write notes. Illustrative diagram."
+    >
+      <div className="workspace-label">
+        <svg viewBox="0 0 24 20" fill="none" aria-hidden="true">
+          <rect x="4" y="2" width="16" height="12" rx="2" />
+          <path d="M1 18h22" />
+        </svg>
+        Your workspace<span>Local by design</span>
+      </div>
+      <div className="local-note local-note-back" aria-hidden="true">
+        <span>Decision saved</span>
+        <p>The reason, with the change.</p>
+      </div>
+      <div className="local-note local-note-front">
+        <div>
+          <span className="note-category">Project memory</span>
+          <span className="note-tab" aria-hidden="true" />
+        </div>
+        <h3>Keep the webhook check.</h3>
+        <p>
+          It catches duplicate deliveries before they reach the payment flow.
+        </p>
+        <div className="local-note-bottom">
+          <span className="note-status-dot" />
+          Ready for the next session
+        </div>
+      </div>
+      <div className="local-components">
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <ellipse cx="12" cy="5" rx="7" ry="3" />
+            <path d="M5 5v13c0 4 14 4 14 0V5M5 11c0 4 14 4 14 0" />
+          </svg>
+          Your notes
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="6" />
+            <path d="m15 15 6 6" />
+          </svg>
+          Your search
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M3 9h18M9 9v11" />
+          </svg>
+          Your viewer
+        </span>
+      </div>
+      <div className="model-boundary">
+        <span className="model-boundary-line" aria-hidden="true" />
+        <p>
+          Your chosen model<span>Receives activity to write the notes</span>
+        </p>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="m12 3 8 5v8l-8 5-8-5V8l8-5ZM4 8l8 5 8-5M12 13v8" />
+        </svg>
+      </div>
+    </div>
+  );
+}
 
 export default function SelfHost() {
   return (
     <div className="secondary-page selfhost-page">
-      <section className="container page-hero secondary-hero">
+      <section className="container secondary-hero selfhost-hero">
         <div>
           <p className="eyebrow">Free to run yourself</p>
           <h1 className="display">
-            Your machine.
+            Keep it close.
             <br />
-            Your memory.
+            Keep it yours.
           </h1>
           <p className="lead">
-            The whole product, on your computer. Your notes stay there. You choose the model that writes them.
-          </p>
-          <p>
-            The code is not public yet. Until then, the{" "}
-            <a className="prose-link" href="https://github.com/thedotmack/claude-mem" rel="noopener">
-              original claude-mem runs today
-            </a>
-            .
+            Your notes, your machine, your choice of model. The whole MemIndex
+            experience, with you in the driving seat.
           </p>
           <div className="secondary-actions">
             <a className="button button-primary" href="#getting-ready">
-              What you'll need
+              Get ready to self-host <span aria-hidden="true">↓</span>
             </a>
             <Link className="text-link" to="/hosting">
-              Or let us host it
+              Explore hosting
             </Link>
           </div>
-        </div>
-        <div className="local-machine">
-          <div className="visual-caption">
-            <span className="visual-dot" />
-            On your machine<span>Illustrative example</span>
-          </div>
-          <div className="machine-window">
-            <div className="machine-window-bar">
-              <span />
-              <span />
-              <span />
-              <p>Project memory</p>
-            </div>
-            <div className="machine-command">
-              <span>↳</span> A new session, with a history.
-            </div>
-            <div className="machine-record">
-              <span className="detail-label">Decision</span>
-              <p>Keep the webhook check.</p>
-              <span>Reason and context saved together.</span>
-            </div>
-            <div className="machine-record">
-              <span className="detail-label">Next step</span>
-              <p>Move refund tests off the shared database.</p>
-              <span>Ready when the next session starts.</span>
-            </div>
-            <div className="machine-ready">
-              <span className="visual-dot" />
-              Memory available to your agent
-            </div>
-          </div>
-          <div className="machine-base">
-            <span>Local notes</span>
-            <span>Local search</span>
-            <span>Local viewer</span>
-          </div>
-          <p className="machine-exception">
-            The model you choose receives the activity it needs to write your notes.
-          </p>
-        </div>
-      </section>
-      <section id="getting-ready" className="container section-space readiness-section">
-        <div>
-          <p className="eyebrow">Coming with the public release</p>
-          <h2 className="section-heading">
-            A little preparation.
+          <p className="secondary-fine">
+            The code and install steps arrive with the public release.
             <br />
-            Then back to work.
-          </h2>
-          <p className="lead">
-            Install steps will be here with the public release. Here is what you will need.
+            Until then,{" "}
+            <a
+              className="text-link"
+              href="https://github.com/thedotmack/claude-mem"
+              rel="noopener"
+            >
+              the original claude-mem is available today
+            </a>
+            .
           </p>
-          <p className="secondary-fine">MemIndex is free under Apache 2.0.</p>
+        </div>
+        <LocalMemory />
+      </section>
+
+      <section
+        id="getting-ready"
+        className="container section-space readiness-section"
+      >
+        <div>
+          <p className="eyebrow">Before you begin</p>
+          <h2 className="section-heading">
+            A small setup.
+            <br />A longer memory.
+          </h2>
+          <p className="secondary-copy">
+            Installation instructions will be here with the public release.
+            Here’s what you’ll need to make yourself at home.
+          </p>
+          <span className="license-stamp">Free under Apache 2.0</span>
         </div>
         <dl className="requirements-list">
           <div>
@@ -132,15 +173,19 @@ export default function SelfHost() {
           </div>
           <div>
             <dt>The supporting tools</dt>
-            <dd>Bun and uv. The installer adds them if they are missing.</dd>
+            <dd>Bun and uv. The installer adds them if they’re missing.</dd>
           </div>
           <div>
             <dt>Your choice of model</dt>
-            <dd>Claude, Gemini, OpenRouter, or any service that works like the OpenAI API.</dd>
+            <dd>
+              Claude, Gemini, OpenRouter, or a service compatible with the
+              OpenAI API.
+            </dd>
           </div>
         </dl>
       </section>
-      <section className="secondary-band">
+
+      <section className="selfhost-anatomy">
         <div className="container section-space">
           <div className="secondary-section-top">
             <div>
@@ -152,8 +197,8 @@ export default function SelfHost() {
               </h2>
             </div>
             <p>
-              You keep working with your agent. MemIndex captures the work, keeps the useful parts, and brings
-              them back when they matter.
+              Keep working with your agent. MemIndex keeps the useful parts,
+              ready for the next conversation.
             </p>
           </div>
           <div className="anatomy-list">
@@ -167,28 +212,36 @@ export default function SelfHost() {
           </div>
         </div>
       </section>
+
       <section className="container section-space ownership-section">
-        <p className="eyebrow">Yours to keep</p>
-        <h2 className="section-heading">Open code. No expiry date.</h2>
+        <div className="ownership-heading">
+          <p className="eyebrow">Yours to keep</p>
+          <h2 className="section-heading">
+            Open code.
+            <br />
+            No expiry date.
+          </h2>
+        </div>
         <div className="ownership-columns">
           <p>
-            MemIndex will be released under the Apache 2.0 license. Once it is public, you can read it, change
-            it, and run it however you like, for as long as you like, at no cost.
+            MemIndex will be released under Apache 2.0. Once the code is public,
+            you can read it, change it, and run it for as long as you like, at
+            no cost. It builds on claude-mem by Alex Newman, and keeps the
+            original project’s copyright notice.
           </p>
           <div>
             <p>
-              Prefer to have someone else look after it? Hosting keeps your memory in step across machines,
-              with no server for you to maintain.
+              Prefer to have someone else look after it? Hosting keeps your
+              memory in step across your machines, with no server for you to
+              maintain. The software stays free. Hosting is the part you pay
+              for.
             </p>
             <div className="secondary-actions">
-              <Link className="text-link" to="/hosting">
-                How hosting works <span aria-hidden="true">↗</span>
-              </Link>
-              <Link className="text-link" to="/pricing">
-                See pricing
+              <Link className="button button-secondary" to="/hosting">
+                Let us look after it <span aria-hidden="true">↗</span>
               </Link>
               <Link className="text-link" to="/about">
-                Why we built it
+                Why we built MemIndex
               </Link>
             </div>
           </div>

@@ -1,32 +1,62 @@
 import { useEffect, useRef, useState } from "react";
 
-const NOTES = [
-  "Duplicate charges came from a missing check on the payment webhook. Fixed and tested.",
-  "Tried moving refunds to a queue. Dropped it: the tests got too slow.",
-  "Move the refund tests off the shared database.",
+const DURATION = 7200;
+const notes = [
+  {
+    kind: "Fix",
+    text: "Webhook idempotency check prevents duplicate charges.",
+    compact: "No duplicate charges.",
+    icon: "check",
+  },
+  {
+    kind: "Decision",
+    text: "Dropped the refund queue. It made the tests too slow.",
+    compact: "Queue slowed tests.",
+    icon: "branch",
+  },
+  {
+    kind: "Next move",
+    text: "Move refund tests off the shared database.",
+    compact: "Isolate refund tests.",
+    icon: "arrow",
+  },
 ];
-const QUERY = "why did we drop the refund queue?";
 
-// The first four seconds are the poster frame. Notes animate only after a new session.
-function frameAt(elapsed: number) {
-  const scene = elapsed < 4000 ? 2 : elapsed < 9000 ? 3 : elapsed < 10200 ? 1 : 2;
-  return {
-    scene,
-    queryCount: Math.max(0, Math.min(QUERY.length, Math.floor((elapsed - 4000) / 2000 * QUERY.length))),
-    resultShown: elapsed >= 6400,
-    noteCount: elapsed < 9000 ? 3 : elapsed < 10200 ? 0 : Math.min(3, 1 + Math.floor((elapsed - 10200) / 600)),
-  };
+function NoteIcon({ kind }: { kind: string }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {kind === "check" ? (
+        <path d="m5 10 3 3 7-7" />
+      ) : kind === "branch" ? (
+        <>
+          <path d="M6 4v8a4 4 0 0 0 4 4h4M6 9h4a4 4 0 0 0 4-4" />
+          <path d="m12 3 2 2 2-2m-4 11 2 2-2 2" />
+        </>
+      ) : (
+        <path d="M4 10h12m-5-5 5 5-5 5" />
+      )}
+    </svg>
+  );
 }
 
 export function HeroAnimation() {
   const figure = useRef<HTMLElement>(null);
+  const elapsed = useRef(0);
   const [ready, setReady] = useState(false);
   const [reduced, setReduced] = useState(false);
   const [visible, setVisible] = useState(false);
   const [tabVisible, setTabVisible] = useState(true);
   const [paused, setPaused] = useState(false);
-  const elapsed = useRef(0);
-  const [frame, setFrame] = useState(frameAt(0));
+  const [finished, setFinished] = useState(false);
+  const [run, setRun] = useState(0);
 
   useEffect(() => {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
@@ -36,7 +66,10 @@ export function HeroAnimation() {
     visibility();
     media.addEventListener("change", preference);
     document.addEventListener("visibilitychange", visibility);
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    const observer = new IntersectionObserver(
+      ([entry]) => setVisible(entry.isIntersecting),
+      { threshold: 0.12 },
+    );
     if (figure.current) observer.observe(figure.current);
     setReady(true);
     return () => {
@@ -46,75 +79,237 @@ export function HeroAnimation() {
     };
   }, []);
 
-  const playing = ready && !reduced && visible && tabVisible && !paused;
+  const motion = ready && !reduced;
+  const playing = motion && visible && tabVisible && !paused && !finished;
+
   useEffect(() => {
     if (!playing) return;
-    let last = performance.now();
-    let request: number;
-    let previous = frameAt(elapsed.current);
-    const tick = (now: number) => {
-      elapsed.current = (elapsed.current + now - last) % 14000;
-      last = now;
-      const next = frameAt(elapsed.current);
-      if (next.scene !== previous.scene || next.queryCount !== previous.queryCount ||
-          next.resultShown !== previous.resultShown || next.noteCount !== previous.noteCount) {
-        setFrame(next);
-        previous = next;
-      }
-      request = requestAnimationFrame(tick);
+    const start = performance.now();
+    const timer = window.setTimeout(
+      () => setFinished(true),
+      Math.max(0, DURATION - elapsed.current),
+    );
+    return () => {
+      window.clearTimeout(timer);
+      elapsed.current = Math.min(
+        DURATION,
+        elapsed.current + performance.now() - start,
+      );
     };
-    request = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(request);
-  }, [playing]);
+  }, [playing, run]);
 
-  const staticView = !ready || reduced;
-  const scene = staticView ? 2 : frame.scene;
-  const noteCount = staticView ? 3 : frame.noteCount;
+  function replay() {
+    elapsed.current = 0;
+    setFinished(false);
+    setPaused(false);
+    setRun((value) => value + 1);
+  }
 
   return (
-    <figure ref={figure} className="hero-animation" data-scene={scene} data-playing={playing} aria-label="How MemIndex remembers a project">
-      <div className="animation-topline"><span>payments-api</span><span>Illustrative example</span></div>
-      <div className="animation-stage">
-        <div className="animation-scene animation-empty" aria-hidden={scene !== 1}>
-          <div className="animation-windowbar"><span className="window-lights" aria-hidden="true"><i /><i /><i /></span>New session — payments-api</div>
-          <div className="animation-terminal"><span className="animation-prompt" aria-hidden="true">›</span><span>Opening a new session…</span><span className="animation-cursor" aria-hidden="true" /></div>
-        </div>
-        <div className="animation-scene animation-notes" aria-hidden={scene !== 2}>
-          <div className="animation-windowbar"><span className="animation-memory-dot" />Project memory</div>
-          <ol className="animation-note-list">
-            {NOTES.map((note, i) => (
-              <li key={note} className={i < noteCount ? "is-revealed" : ""}>
-                <span className="animation-note-kind">{["Fixed", "Decided", "Next"][i]}</span>
-                <p>{note}</p>
-              </li>
-            ))}
-          </ol>
-          <div className="animation-notes-foot"><span className="animation-memory-dot" />The useful parts, kept.</div>
-        </div>
-        <div className="animation-scene animation-search" aria-hidden={scene !== 3}>
-          <div className="animation-windowbar">Search project memory</div>
-          <div className="animation-search-body">
-            <div className="animation-query"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="10" cy="10" r="6" /><path d="m15 15 5 5" /></svg><p>{QUERY.slice(0, frame.queryCount)}<span className="typing-rest">{QUERY.slice(frame.queryCount)}</span></p></div>
-            <div className={"animation-result" + (frame.resultShown ? " is-revealed" : "")}>
-              <div><span>Decision</span><span>3 weeks ago</span></div>
-              <h3>Keep the direct refund path</h3>
-              <p>Tried moving refunds to a queue. Dropped it: <mark>the tests got too slow.</mark></p>
-            </div>
-          </div>
+    <figure
+      ref={figure}
+      className="hero-film"
+      data-motion={motion}
+      data-playing={playing}
+      aria-label="An illustrative workflow: MemIndex carries notes from earlier work into a new agent session"
+    >
+      <div className="memory-field" key={run}>
+        <div className="memory-field-grid" aria-hidden="true" />
+        <div className="memory-source-label">The work you did</div>
+        <svg
+          className="memory-connections"
+          viewBox="0 0 1100 420"
+          preserveAspectRatio="none"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            className="memory-wire"
+            d="M292 106C367 106 350 210 450 210M292 210H450M292 314C367 314 350 210 450 210M450 210H610"
+          />
+          <path
+            className="memory-packet memory-packet-one memory-motion"
+            pathLength="100"
+            d="M292 106C367 106 350 210 450 210H610"
+          />
+          <path
+            className="memory-packet memory-packet-two memory-motion"
+            pathLength="100"
+            d="M292 210H610"
+          />
+          <path
+            className="memory-packet memory-packet-three memory-motion"
+            pathLength="100"
+            d="M292 314C367 314 350 210 450 210H610"
+          />
+        </svg>
+
+        <ol className="memory-notes" aria-label="Notes from earlier sessions">
+          {notes.map((note, index) => (
+            <li
+              className={`memory-note memory-note-${index + 1} memory-motion`}
+              key={note.kind}
+            >
+              <div className="memory-note-heading">
+                <span className="memory-note-icon">
+                  <NoteIcon kind={note.icon} />
+                </span>
+                <span>{note.kind}</span>
+                <svg
+                  className="memory-note-corner"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M4 4h8v8M4 12l8-8" />
+                </svg>
+              </div>
+              <p>
+                <span className="memory-note-full">{note.text}</span>
+                <span className="memory-note-compact">{note.compact}</span>
+              </p>
+            </li>
+          ))}
+        </ol>
+
+        <div className="memory-junction" aria-hidden="true">
+          <span className="memory-junction-orbit memory-motion" />
+          <span className="memory-junction-core memory-motion">
+            <svg
+              viewBox="0 0 32 32"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m16 7 11 6-11 6-11-6 11-6Z" />
+              <path d="m5 18 11 6 11-6M5 23l11 6 11-6" />
+            </svg>
+          </span>
+          <span className="memory-junction-label">MemIndex</span>
         </div>
 
-      </div>
-      <figcaption className="animation-caption">
-        <div className="animation-caption-text">
-          <p aria-hidden={scene !== 1}>Your agent starts every session from zero.</p>
-          <p aria-hidden={scene !== 2}>MemIndex brings back what happened last time.</p>
-          <p aria-hidden={scene !== 3}>Ask by meaning. Get the reason, not just the line of code.</p>
+        <div className="memory-session">
+          <div className="memory-session-bar">
+            <span className="memory-window-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span>A new session</span>
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.2"
+              aria-hidden="true"
+            >
+              <path d="M4 7V5a4 4 0 0 1 8 0v2M3 7h10v7H3z" />
+            </svg>
+          </div>
+          <div className="memory-session-body">
+            <div className="memory-client-label">
+              <span>payments-api</span>
+              <span>Claude Code / Codex</span>
+            </div>
+            <p className="memory-prompt">
+              <span aria-hidden="true">›</span> Pick up the refunds work.
+            </p>
+            <div className="memory-recalled memory-motion">
+              <div className="memory-recalled-heading">
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  aria-hidden="true"
+                >
+                  <path d="m3 8 3 3 7-7" />
+                </svg>
+                Project memory, recalled
+              </div>
+              <ul>
+                <li className="memory-recalled-one memory-motion">
+                  Keep the webhook check.
+                </li>
+                <li className="memory-recalled-two memory-motion">
+                  Refund queue: tests too slow.
+                </li>
+                <li className="memory-recalled-three memory-motion">
+                  Next: isolate refund tests.
+                </li>
+              </ul>
+            </div>
+            <div className="memory-answer memory-motion">
+              <span className="memory-agent-spark" aria-hidden="true">
+                ✳
+              </span>
+              <p>I’ll give refund tests their own database.</p>
+            </div>
+          </div>
+          <div className="memory-session-status">
+            <span className="memory-status-dot" />
+            <span>Ready with your context</span>
+            <span className="memory-status-check memory-motion">
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                aria-hidden="true"
+              >
+                <path d="m3 8 3 3 7-7" />
+              </svg>
+            </span>
+          </div>
         </div>
-        <button className="animation-toggle" hidden={!ready || reduced} aria-label={paused ? "Play product animation" : "Pause product animation"} onClick={() => setPaused(value => !value)}>
-          {paused ? <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 9 6-9 6z" /></svg> : <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4h3v12H6zm5 0h3v12h-3z" /></svg>}
-        </button>
+      </div>
+      <figcaption className="memory-film-caption">
+        <span>
+          <span className="memory-caption-dot" aria-hidden="true" />
+          Past work. Present context.
+        </span>
+        <div className="memory-film-controls">
+          <span className="memory-example-label">Illustrative example</span>
+          <button
+            className="memory-playback"
+            type="button"
+            hidden={!motion}
+            onClick={finished ? replay : () => setPaused((value) => !value)}
+            aria-label={
+              finished
+                ? "Replay product animation"
+                : paused
+                  ? "Play product animation"
+                  : "Pause product animation"
+            }
+          >
+            {finished ? (
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 8a6 6 0 1 1 1 7M4 3v5h5" />
+              </svg>
+            ) : paused ? (
+              <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path d="m7 4 9 6-9 6z" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path d="M6 5h3v10H6zm5 0h3v10h-3z" />
+              </svg>
+            )}
+          </button>
+        </div>
       </figcaption>
-      <div className="animation-progress" aria-hidden="true">{[2, 3, 1].map(n => <span key={n} className={scene === n ? "is-current" : ""} />)}</div>
     </figure>
   );
 }

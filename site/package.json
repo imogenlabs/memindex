@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "react-router build && node scripts/postbuild.mjs",
+    "preview": "node scripts/preview.mjs",
     "check": "node scripts/check-indexable.mjs",
     "check:self-test": "node scripts/check-indexable.mjs --self-test",
     "report": "node scripts/check-indexable.mjs --report",
