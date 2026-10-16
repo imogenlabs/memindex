@@ -117,9 +117,14 @@ export function SiteFooter() {
           </nav>
         </div>
         <div className="footer-bottom">
-          <p>Built by Imogen Labs.</p>
-          <p>Free software. Apache 2.0.</p>
-          <p>Your memory. Your choice.</p>
+          <p>© 2026 MemIndex</p>
+          <p>
+            Built by{" "}
+            <a href="https://github.com/smashingtags" rel="noopener">
+              @smashingtags
+            </a>{" "}
+            and the open-source community.
+          </p>
         </div>
         <div className="footer-word" aria-hidden="true">
           MemIndex.
