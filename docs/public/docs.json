@@ -1,14 +1,8 @@
 {
   "$schema": "https://mintlify.com/schema.json",
-  "name": "Claude-Mem",
-  "description": "Persistent memory compression system that preserves context across Claude Code sessions",
+  "name": "MemIndex",
+  "description": "Persistent memory for coding agents",
   "theme": "mint",
-  "favicon": "/claude-mem-logomark.webp",
-  "logo": {
-    "light": "/claude-mem-logo-for-light-mode.webp",
-    "dark": "/claude-mem-logo-for-dark-mode.webp",
-    "href": "https://github.com/thedotmack/claude-mem"
-  },
   "colors": {
     "primary": "#3B82F6",
     "light": "#EFF6FF",
@@ -18,13 +12,13 @@
     "links": [
       {
         "label": "GitHub",
-        "href": "https://github.com/thedotmack/claude-mem"
+        "href": "https://github.com/imogenlabs/memindex"
       }
     ],
     "primary": {
       "type": "button",
       "label": "Install",
-      "href": "https://github.com/thedotmack/claude-mem#quick-start"
+      "href": "https://memindex.ai"
     }
   },
   "navigation": {
@@ -110,8 +104,7 @@
         "icon": "cloud",
         "pages": [
           "hosted-server",
-          "cloud-sync",
-          "cmem-pro-headless"
+          "cloud-sync"
         ]
       },
       {
@@ -119,20 +112,18 @@
         "icon": "diagram-project",
         "pages": [
           "architecture/overview",
-          "architecture-evolution",
           "hooks-architecture",
           "architecture/hooks",
           "architecture/worker-service",
           "architecture/database",
-          "architecture/search-architecture",
-          "architecture/pm2-to-bun-migration"
+          "architecture/search-architecture"
         ]
       }
     ]
   },
   "footer": {
     "socials": {
-      "github": "https://github.com/thedotmack/claude-mem"
+      "github": "https://github.com/imogenlabs/memindex"
     },
     "links": [
       {
@@ -140,11 +131,11 @@
         "items": [
           {
             "label": "Documentation",
-            "href": "https://github.com/thedotmack/claude-mem"
+            "href": "https://memindex.ai"
           },
           {
             "label": "Issues",
-            "href": "https://github.com/thedotmack/claude-mem/issues"
+            "href": "https://memindex.ai"
           }
         ]
       },
@@ -153,7 +144,7 @@
         "items": [
           {
             "label": "License (Apache-2.0)",
-            "href": "https://github.com/thedotmack/claude-mem/blob/main/LICENSE"
+            "href": "https://github.com/imogenlabs/memindex/blob/main/LICENSE"
           }
         ]
       }
@@ -163,8 +154,8 @@
     "indexing": "all",
     "metatags": {
       "og:type": "website",
-      "og:site_name": "Claude-Mem Documentation",
-      "og:description": "Persistent memory compression system that preserves context across Claude Code sessions"
+      "og:site_name": "MemIndex Documentation",
+      "og:description": "Persistent memory for coding agents"
     }
   },
   "contextual": {

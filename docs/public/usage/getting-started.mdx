@@ -1,13 +1,13 @@
 ---
 title: "Getting Started"
-description: "Learn how Claude-Mem works automatically in the background"
+description: "Learn how MemIndex works automatically in the background"
 ---
 
-# Getting Started with Claude-Mem
+# Getting Started with MemIndex
 
 ## Automatic Operation
 
-Claude-Mem works automatically once installed. No manual intervention required!
+MemIndex works automatically once installed. No manual intervention required!
 
 ### The Full Cycle
 
@@ -18,7 +18,7 @@ Claude-Mem works automatically once installed. No manual intervention required!
 
 ### What Gets Captured
 
-Every time Claude uses a tool, claude-mem captures it:
+Every time Claude uses a tool, MemIndex captures it:
 
 - **Read** - File reads and content access
 - **Write** - New file creation
@@ -124,13 +124,13 @@ npm run publish:npm
 
 ## Viewing Stored Context
 
-Context is stored in SQLite database at `~/.claude-mem/claude-mem.db`.
+Context is stored in SQLite database at `~/.memindex/memindex.db`.
 
 Query the database directly:
 
 ```bash
 # Open database
-sqlite3 ~/.claude-mem/claude-mem.db
+sqlite3 ~/.memindex/memindex.db
 
 # View recent sessions
 SELECT session_id, project, created_at, status
@@ -178,7 +178,7 @@ This ensures efficient token usage while maintaining access to complete history 
 
 ## Multi-Prompt Sessions & `/clear` Behavior
 
-Claude-Mem supports sessions that span multiple user prompts:
+MemIndex supports sessions that span multiple user prompts:
 
 - **prompt_counter**: Tracks total prompts in a session
 - **prompt_number**: Identifies specific prompt within session
@@ -196,7 +196,7 @@ The `/clear` command clears the conversation context visible to Claude AND re-in
 
 ## Searching Your History
 
-Claude-Mem provides MCP tools for querying your project history. Simply ask naturally:
+MemIndex provides MCP tools for querying your project history. Simply ask naturally:
 
 ```
 "What bugs did we fix last session?"

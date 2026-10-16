@@ -5,7 +5,7 @@ description: "Use Google's Gemini API as an alternative to Claude for observatio
 
 # Gemini Provider
 
-Claude-mem supports Google's Gemini API as an alternative to the Claude Agent SDK for extracting observations from your sessions. Memory runs off-plan on your Gemini key, so observation extraction never shares your Claude plan usage.
+MemIndex supports Google's Gemini API as an alternative to the Claude Agent SDK for extracting observations from your sessions. Memory runs off-plan on your Gemini key, so observation extraction never shares your Claude plan usage.
 
 <Warning>
 **Rate limits without billing**: Gemini applies model-specific limits to projects without billing. Enable billing on your Google Cloud project for higher limits, and review Google's current quota and billing terms before doing so.
@@ -37,11 +37,11 @@ Claude-mem supports Google's Gemini API as an alternative to the Claude Agent SD
 
 | Setting | Values | Default | Description |
 |---------|--------|---------|-------------|
-| `CLAUDE_MEM_PROVIDER` | `claude`, `codex`, `gemini`, `openrouter`, `openai-compatible` | `claude` | AI provider for observation extraction |
-| `CLAUDE_MEM_GEMINI_API_KEY` | string | — | Your Gemini API key |
-| `CLAUDE_MEM_GEMINI_API_KEYS` | newline- or comma-separated keys | — | Extra keys to rotate through when one is rate-limited or spent ([Multi-Key Rotation](/usage/multi-key-rotation)) |
-| `CLAUDE_MEM_GEMINI_MODEL` | `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-3.5-flash`, `gemini-3.1-flash-lite`, `gemini-3-flash-preview` | `gemini-flash-latest` | Gemini model to use |
-| `CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED` | `true`, `false` | `true` | Pace requests to the model's no-billing RPM. Set `false` once billing is enabled on Google Cloud |
+| `MEMINDEX_PROVIDER` | `claude`, `codex`, `gemini`, `openrouter`, `openai-compatible` | `claude` | AI provider for observation extraction |
+| `MEMINDEX_GEMINI_API_KEY` | string | — | Your Gemini API key |
+| `MEMINDEX_GEMINI_API_KEYS` | newline- or comma-separated keys | — | Extra keys to rotate through when one is rate-limited or spent ([Multi-Key Rotation](/usage/multi-key-rotation)) |
+| `MEMINDEX_GEMINI_MODEL` | `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-3.5-flash`, `gemini-3.1-flash-lite`, `gemini-3-flash-preview` | `gemini-flash-latest` | Gemini model to use |
+| `MEMINDEX_GEMINI_RATE_LIMITING_ENABLED` | `true`, `false` | `true` | Pace requests to the model's no-billing RPM. Set `false` once billing is enabled on Google Cloud |
 
 ### Using the Settings UI
 
@@ -55,14 +55,14 @@ Settings are applied immediately—no restart required.
 
 ### Manual Configuration
 
-Edit `~/.claude-mem/settings.json`:
+Edit `~/.memindex/settings.json`:
 
 ```json
 {
-  "CLAUDE_MEM_PROVIDER": "gemini",
-  "CLAUDE_MEM_GEMINI_API_KEY": "your-api-key-here",
-  "CLAUDE_MEM_GEMINI_MODEL": "gemini-flash-latest",
-  "CLAUDE_MEM_GEMINI_RATE_LIMITING_ENABLED": "true"
+  "MEMINDEX_PROVIDER": "gemini",
+  "MEMINDEX_GEMINI_API_KEY": "your-api-key-here",
+  "MEMINDEX_GEMINI_MODEL": "gemini-flash-latest",
+  "MEMINDEX_GEMINI_RATE_LIMITING_ENABLED": "true"
 }
 ```
 
@@ -106,7 +106,7 @@ You can switch between Claude and Gemini at any time:
 
 ```json
 {
-  "CLAUDE_MEM_PROVIDER": "gemini"
+  "MEMINDEX_PROVIDER": "gemini"
 }
 ```
 
@@ -114,21 +114,21 @@ You can switch between Claude and Gemini at any time:
 
 When Gemini refuses a request, queued observations stay pending; what happens next depends on the refusal:
 
-- **Per-minute throttle** (a 429 whose quota is per minute): claude-mem waits the delay Google names and resumes. If the throttle keeps refusing, Gemini is held for 90 seconds.
+- **Per-minute throttle** (a 429 whose quota is per minute): MemIndex waits the delay Google names and resumes. If the throttle keeps refusing, Gemini is held for 90 seconds.
 - **Spent daily (or weekly, monthly) quota** (a 429 naming a per-day quota): Gemini is held for 30 minutes, then one request checks whether the quota has reset.
 - **Region not served** ("User location is not supported"): capture pauses with the work kept, and the next session start says to switch providers. Gemini is re-checked once every 30 minutes. Extra keys are not tried, since every key gets the same answer.
 - **Invalid or revoked key**: with extra keys configured, the next key is tried; otherwise the same pause, and the notice says to fix the key.
 - **Server errors and network faults**: paused with the work kept, then resumed automatically on a backoff.
 - **Other malformed requests** (HTTP 400): that session's pending observations are dropped. A request too long for the model's window retires the conversation instead and keeps them.
 
-To keep capturing while Gemini is held, configure a [quota fallback](/usage/quota-fallback) (opt-in, off by default). Extra keys rotate within Gemini ([Multi-Key Rotation](/usage/multi-key-rotation)). To switch providers for good, change `CLAUDE_MEM_PROVIDER`.
+To keep capturing while Gemini is held, configure a [quota fallback](/usage/quota-fallback) (opt-in, off by default). Extra keys rotate within Gemini ([Multi-Key Rotation](/usage/multi-key-rotation)). To switch providers for good, change `MEMINDEX_PROVIDER`.
 
 ## Troubleshooting
 
 ### "Gemini API key not configured"
 
 Either:
-- Set `CLAUDE_MEM_GEMINI_API_KEY` in `~/.claude-mem/settings.json`, or
+- Set `MEMINDEX_GEMINI_API_KEY` in `~/.memindex/settings.json`, or
 - Set the `GEMINI_API_KEY` environment variable
 
 ### Rate Limiting
@@ -143,7 +143,7 @@ Google applies different rate limits depending on whether billing is enabled:
 | gemini-flash-lite-latest / gemini-3.1-flash-lite | 15 | 250K |
 | gemini-3-flash-preview | 5 | 250K |
 
-Claude-mem enforces these limits automatically with built-in delays between requests. Processing may be slower but stays within limits.
+MemIndex enforces these limits automatically with built-in delays between requests. Processing may be slower but stays within limits.
 
 **With billing enabled:**
 
@@ -154,7 +154,7 @@ Claude-mem enforces these limits automatically with built-in delays between requ
 | gemini-3-flash-preview | 1,000 | 1M |
 
 <Tip>
-**Higher throughput**: Enabling billing can unlock much higher rate limits. Review your Google Cloud quota and billing settings first. Claude-mem can then use the higher configured limits instead of its conservative no-billing throttle.
+**Higher throughput**: Enabling billing can unlock much higher rate limits. Review your Google Cloud quota and billing settings first. MemIndex can then use the higher configured limits instead of its conservative no-billing throttle.
 </Tip>
 
 If you hit rate limits:
@@ -175,7 +175,7 @@ If observations seem lower quality with Gemini:
 
 ## Multiple keys
 
-`CLAUDE_MEM_GEMINI_API_KEYS` accepts additional keys (newline- or comma-separated) alongside
-`CLAUDE_MEM_GEMINI_API_KEY`. When a key hits a rate limit, spends its quota, or is rejected as
+`MEMINDEX_GEMINI_API_KEYS` accepts additional keys (newline- or comma-separated) alongside
+`MEMINDEX_GEMINI_API_KEY`. When a key hits a rate limit, spends its quota, or is rejected as
 invalid, Gemini requests rotate to the next key instead of failing for the
 rest of the window. See [Multi-Key Rotation](/usage/multi-key-rotation).

@@ -1,6 +1,6 @@
 ---
 title: "Memory Ingest"
-description: "Import Claude Code's auto-memory markdown files directly into claude-mem as observations — no model spend"
+description: "Import Claude Code's auto-memory markdown files directly into MemIndex as observations — no model spend"
 ---
 
 # Memory Ingest
@@ -17,7 +17,7 @@ letter or digit replaced by `-` (e.g. `/home/you/code/my_app` →
 `-home-you-code-my-app`). Claude Code cuts a name longer than 200 characters to
 200 and ends it with a short hash.
 
-`claude-mem memory ingest` imports those topic files **directly** into your
+`memindex memory ingest` imports those topic files **directly** into your
 memory database as observations.
 
 ## Why it doesn't cost anything
@@ -25,7 +25,7 @@ memory database as observations.
 Auto-memory is **already distilled** — each topic file is the same *kind* of
 artifact the observation generator produces. So memory-ingest does **not** run
 the Haiku generation pipeline. It stores each file's prose directly through
-claude-mem's existing observation seam (content-hash dedup + Chroma sync).
+MemIndex's existing observation seam (content-hash dedup + Chroma sync).
 Re-running generation on already-distilled prose would be lossy and pay for
 negative value.
 
@@ -38,23 +38,23 @@ Always **dry-run first** — it's a zero-spend, DB-free scan + count:
 
 ```bash
 # Scan the current repo's memory dir and report what would be stored
-npx claude-mem memory ingest --dry-run
+npx memindex memory ingest --dry-run
 
 # Sweep every project under ~/.claude/projects/*/memory/
-npx claude-mem memory ingest --all --dry-run
+npx memindex memory ingest --all --dry-run
 ```
 
 Then run the real ingest:
 
 ```bash
 # Ingest the current repo's memory (default source = cwd)
-npx claude-mem memory ingest
+npx memindex memory ingest
 
 # Ingest from an explicit directory
-npx claude-mem memory ingest --source ~/.claude/projects/-home-you-code-app/memory
+npx memindex memory ingest --source ~/.claude/projects/-home-you-code-app/memory
 
 # Ingest everything
-npx claude-mem memory ingest --all
+npx memindex memory ingest --all
 ```
 
 ### Flags
@@ -114,7 +114,7 @@ so already-imported files are reported as `already-imported` and skipped — onl
 new or changed files are stored.
 
 Changed prose is stored even when the file keeps the same title and
-`CLAUDE_MEM_DEDUP_ENABLED=true`. Native notes use exact content deduplication;
+`MEMINDEX_DEDUP_ENABLED=true`. Native notes use exact content deduplication;
 the title-only merge for generated observations does not discard note revisions
 or distinct topic files sharing a title. Earlier revisions remain available.
 

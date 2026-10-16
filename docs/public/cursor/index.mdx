@@ -9,7 +9,7 @@ Give Cursor a memory that lasts across chats. The installer wires Cursor hooks (
 
 <CardGroup cols={2}>
   <Card title="One command" icon="terminal">
-    `npx claude-mem install` — do not clone the repo to install.
+    `npx memindex install` — do not clone the repo to install.
   </Card>
   <Card title="CMEM Pro default" icon="cloud">
     Memory notes are written off-plan through the hosted service unless you pick Gemini, OpenRouter, or your Anthropic plan.
@@ -25,7 +25,7 @@ Give Cursor a memory that lasts across chats. The installer wires Cursor hooks (
 ## Install
 
 ```bash
-npx claude-mem install
+npx memindex install
 ```
 
 When the installer lists your apps, pick **Cursor**. The three stages are: install runtime, sign in (device code, no email in the CLI), then pick a memory provider. **CMEM Pro is pre-selected.**
@@ -33,7 +33,7 @@ When the installer lists your apps, pick **Cursor**. The three stages are: insta
 Other provider choices: your Gemini key, your OpenRouter key, or your Anthropic plan (`--provider claude`, which skips the sign-in step; local installs contact cmem.ai once, at signup, to create the sign-in link, with a numbers-only usage summary (observation counts and token totals, no prompts, paths, or project names), and nothing else is sent to cmem.ai). Details: [Installation](/installation).
 
 <Warning>
-`npm install -g claude-mem` installs the library only. It does **not** register Cursor hooks or start the worker. Always use `npx claude-mem install`.
+`npm install -g memindex` installs the library only. It does **not** register Cursor hooks or start the worker. Always use `npx memindex install`.
 </Warning>
 
 Do not clone this repository to install. Clone is for people changing the code.
@@ -41,7 +41,7 @@ Do not clone this repository to install. Clone is for people changing the code.
 ## How it works
 
 1. **Hooks** record what the agent does in Cursor.
-2. **Worker** stores those notes on your machine (default `127.0.0.1`, port in `~/.claude-mem/.worker.port`).
+2. **Worker** stores those notes on your machine (default `127.0.0.1`, port in `~/.memindex/.worker.port`).
 3. **Next chat** gets relevant past notes.
 4. **Viewer** at the worker URL shows the knowledge base.
 
@@ -55,7 +55,7 @@ Never restart a healthy worker. The note queue sits in memory; a restart drops i
 ## Verify it worked
 
 1. Restart Cursor after install so hooks load.
-2. Health: `curl -s "http://127.0.0.1:${CLAUDE_MEM_WORKER_PORT}/api/health"` (or the port in `~/.claude-mem/.worker.port`).
+2. Health: `curl -s "http://127.0.0.1:${MEMINDEX_WORKER_PORT}/api/health"` (or the port in `~/.memindex/.worker.port`).
 3. Do a small unit of work, then open the worker URL. New notes should appear.
 
 ## Troubleshooting
@@ -63,9 +63,9 @@ Never restart a healthy worker. The note queue sits in memory; a restart drops i
 ### Nothing is being stored
 
 - Confirm the worker is up. Do **not** restart it if it is already healthy.
-- Confirm you used `npx claude-mem install`, not a global `npm install`.
+- Confirm you used `npx memindex install`, not a global `npm install`.
 - Restart Cursor once after install.
-- Logs: `~/.claude-mem/logs/worker-YYYY-MM-DD.log`
+- Logs: `~/.memindex/logs/worker-YYYY-MM-DD.log`
 
 ### Hooks not firing
 

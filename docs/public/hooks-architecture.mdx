@@ -1,4 +1,4 @@
-# How Claude-Mem Uses Hooks: A Lifecycle-Driven Architecture
+# How MemIndex Uses Hooks: A Lifecycle-Driven Architecture
 
 ## Core Principle
 **Observe the main Claude Code session from the outside, process observations in the background, inject context at the right time.**
@@ -7,7 +7,7 @@
 
 ## The Big Picture
 
-Claude-Mem is fundamentally a **hook-driven system**. Every piece of functionality happens in response to lifecycle events:
+MemIndex is fundamentally a **hook-driven system**. Every piece of functionality happens in response to lifecycle events:
 
 ```
 ┌─────────────────────────────────────────────────────────┐
@@ -31,7 +31,7 @@ Claude-Mem is fundamentally a **hook-driven system**. Every piece of functionali
 As of Claude Code 2.1.0 (ultrathink update), SessionStart hooks no longer display user-visible messages. Context is silently injected via `hookSpecificOutput.additionalContext`.
 </Note>
 
-**Key insight:** Claude-Mem doesn't interrupt or modify Claude Code's behavior. It observes from the outside and provides value through lifecycle hooks.
+**Key insight:** MemIndex doesn't interrupt or modify Claude Code's behavior. It observes from the outside and provides value through lifecycle hooks.
 
 ---
 
@@ -39,7 +39,7 @@ As of Claude Code 2.1.0 (ultrathink update), SessionStart hooks no longer displa
 
 ### The Non-Invasive Requirement
 
-Claude-Mem had several architectural constraints:
+MemIndex had several architectural constraints:
 
 1. **Can't modify Claude Code**: It's a closed-source binary
 2. **Must be fast**: Can't slow down the main session
@@ -74,20 +74,20 @@ Claude Code's hook system provides exactly what we need:
 
 ## The Hook Scripts
 
-Claude-Mem uses lifecycle hook scripts across 5 lifecycle events. `npx claude-mem install` (and `npx claude-mem repair`) set up the runtime; the Setup hook runs `version-check.js`, which completes a plugin-marketplace install whose dependencies are missing and records the install marker. SessionStart runs worker-service start asynchronously on startup, resume, clear, and compact. The synchronous context hook runs on startup, clear, and compact and starts the worker itself when needed. Continue and resume restore the existing conversation without printing or injecting a new timeline, preserving its prompt cache.
+MemIndex uses lifecycle hook scripts across 5 lifecycle events. `npx memindex install` (and `npx memindex repair`) set up the runtime; the Setup hook runs `version-check.js`, which completes a plugin-marketplace install whose dependencies are missing and records the install marker. SessionStart runs worker-service start asynchronously on startup, resume, clear, and compact. The synchronous context hook runs on startup, clear, and compact and starts the worker itself when needed. Continue and resume restore the existing conversation without printing or injecting a new timeline, preserving its prompt cache.
 
 ### Setup Hook: Version Check
 
 **Purpose:** Make sure the loaded plugin can start its worker: install the runtime dependencies the plugin marketplace left out, and record the `.install-version` marker.
 
-**Note:** `npx claude-mem install` and `npx claude-mem repair` install Bun, uv and the plugin dependencies up front. The plugin marketplace (including `claude plugin update`) only extracts files, so the Setup hook completes a missing dependency tree itself.
+**Note:** `npx memindex install` and `npx memindex repair` install Bun, uv and the plugin dependencies up front. The plugin marketplace (including `claude plugin update`) only extracts files, so the Setup hook completes a missing dependency tree itself.
 
 **When:** Claude Code Setup phase, before every session.
 
 **What it does:**
 1. Checks that every dependency declared in the plugin's `package.json` (plus the `zod` subpaths the worker loads) is present in its `node_modules`, not just that the folder exists.
 2. If any are missing, runs `bun install --production` in the plugin root (up to 120s), then checks again. A partial tree is kept, never deleted.
-3. If dependencies are still missing, prints `claude-mem: plugin dependencies missing (…) - run: npx claude-mem@latest install`, naming the modules (stderr; Codex receives it as SessionStart context).
+3. If dependencies are still missing, prints `memindex: plugin dependencies missing (…) - run: npx memindex@latest install`, naming the modules (stderr; Codex receives it as SessionStart context).
 4. If the closure is complete and `.install-version` is missing, unreadable or from another version, writes the marker itself (`{version, installedAt, bun}`) instead of sending a working install to the installer.
 5. Always exits 0 — never blocks a session.
 
@@ -112,7 +112,7 @@ Claude-Mem uses lifecycle hook scripts across 5 lifecycle events. `npx claude-me
 - ✅ Names the missing modules when an install cannot be completed
 - ✅ Always exit 0 — never blocks a session
 
-**Source:** `plugin/scripts/version-check.js`. `npx claude-mem install` / `npx claude-mem repair` do the same work ahead of time — they install Bun + uv globally, run `bun install` in the plugin cache, and write the `.install-version` marker — behind a visible clack spinner.
+**Source:** `plugin/scripts/version-check.js`. `npx memindex install` / `npx memindex repair` do the same work ahead of time — they install Bun + uv globally, run `bun install` in the plugin cache, and write the `.install-version` marker — behind a visible clack spinner.
 
 ---
 
@@ -133,11 +133,11 @@ Claude-Mem uses lifecycle hook scripts across 5 lifecycle events. `npx claude-me
 - ✅ Runs on startup, clear, and compact
 - ✅ 300-second timeout (allows for npm install if needed)
 - ✅ Progressive disclosure format (index, not full details)
-- ✅ Configurable observation count via `CLAUDE_MEM_CONTEXT_OBSERVATIONS`
+- ✅ Configurable observation count via `MEMINDEX_CONTEXT_OBSERVATIONS`
 
 **Output format:**
 ```markdown
-# [claude-mem] recent context
+# [memindex] recent context
 
 **Legend:** 🎯 session-request | 🔴 gotcha | 🟡 problem-solution ...
 
@@ -498,7 +498,7 @@ npm run worker:stop
 
 ### Worker HTTP API
 
-**Technology:** Express.js REST API on the worker's per-user port (default `37700 + (uid % 100)`, override via `CLAUDE_MEM_WORKER_PORT`)
+**Technology:** Express.js REST API on the worker's per-user port (default `37700 + (uid % 100)`, override via `MEMINDEX_WORKER_PORT`)
 
 **Endpoints:**
 
@@ -645,7 +645,7 @@ claude --debug
     **Symptoms:** PostToolUse hook runs but observations missing
 
     **Debugging:**
-    1. Check database: `sqlite3 ~/.claude-mem/claude-mem.db "SELECT * FROM observation_queue"`
+    1. Check database: `sqlite3 ~/.memindex/memindex.db "SELECT * FROM observation_queue"`
     2. Verify session exists: `SELECT * FROM sdk_sessions`
     3. Check worker status: `npm run worker:status`
     4. View worker logs: `npm run worker:logs`
@@ -699,7 +699,7 @@ claude --debug
 **When the Setup hook is fast, and when it is not:**
 - With a complete dependency tree it only checks that the declared modules resolve, and rewrites the `.install-version` marker if it is missing or from another version — no install.
 - Only an incomplete tree — a plugin-marketplace install or `claude plugin update` whose dependencies were never installed — runs `bun install` (up to 120s, inside the Setup hook's 300s timeout). Setup runs once per Claude Code launch, so this never lands on the per-prompt path.
-- `npx claude-mem install` / `npx claude-mem repair` do the heavy lifting (Bun + uv, `bun install` inside the plugin cache) up front with a visible clack spinner, so installs made that way never pay it at session start.
+- `npx memindex install` / `npx memindex repair` do the heavy lifting (Bun + uv, `bun install` inside the plugin cache) up front with a visible clack spinner, so installs made that way never pay it at session start.
 
 ### Database Performance
 
@@ -765,7 +765,7 @@ LIMIT 20
 - Session summaries
 
 **Privacy guarantees:**
-- All data stored locally in `~/.claude-mem/claude-mem.db`
+- All data stored locally in `~/.memindex/memindex.db`
 - No cloud uploads (API calls only for AI compression). Local installs contact cmem.ai once, at signup, to create the sign-in link, with a numbers-only usage summary (observation counts and token totals, no prompts, paths, or project names); nothing else is sent to cmem.ai.
 - SQLite file permissions: user-only read/write
 - Product telemetry is opt-out and never carries prompts, code, or paths — see [Telemetry](/telemetry)
@@ -794,9 +794,8 @@ LIMIT 20
 
 - [Claude Code Hooks Reference](https://docs.claude.com/claude-code/hooks) - Official documentation
 - [Progressive Disclosure](progressive-disclosure) - Context priming philosophy
-- [Architecture Evolution](architecture-evolution) - v3 to v4 journey
 - [Worker Service Design](architecture/worker-service) - Background processing details
 
 ---
 
-*The hook-driven architecture enables Claude-Mem to be both powerful and invisible. Users never notice the memory system working - it just makes Claude smarter over time.*
+*The hook-driven architecture enables MemIndex to be both powerful and invisible. Users never notice the memory system working - it just makes Claude smarter over time.*

@@ -7,24 +7,24 @@ description: "Anonymous usage analytics — off unless you turn it on with your 
 
 MemIndex can collect anonymous usage analytics (via PostHog) to help prioritize fixes and features.
 
-**It is off unless you turn it on.** MemIndex ships no analytics key and sends nothing to anyone, including the claude-mem project it grew from. To collect your own anonymous usage data, set `MEMINDEX_TELEMETRY_KEY` (and optionally `MEMINDEX_TELEMETRY_HOST`) to your own PostHog project and run `memindex telemetry enable`. Events are anonymous, identified only by a random install UUID, and every analytics property passes a strict whitelist — see [What is collected](#what-is-collected) and [What is NEVER collected](#what-is-never-collected) below. Turning it back off is one command:
+**It is off unless you turn it on.** MemIndex ships no analytics key and sends nothing to anyone, including the MemIndex project it grew from. To collect your own anonymous usage data, set `MEMINDEX_TELEMETRY_KEY` (and optionally `MEMINDEX_TELEMETRY_HOST`) to your own PostHog project and run `memindex telemetry enable`. Events are anonymous, identified only by a random install UUID, and every analytics property passes a strict whitelist — see [What is collected](#what-is-collected) and [What is NEVER collected](#what-is-never-collected) below. Turning it back off is one command:
 
 ```bash
 npx memindex telemetry disable
 ```
 
-The standard [`DO_NOT_TRACK`](https://consoledonottrack.com) environment variable is also honored and overrides everything. The installer asks once at the end of `npx claude-mem install` so the default is never silent for new installs — your answer (either way) is remembered and never re-asked, and the prompt is skipped entirely when `DO_NOT_TRACK` is set or in CI/non-interactive installs.
+The standard [`DO_NOT_TRACK`](https://consoledonottrack.com) environment variable is also honored and overrides everything. The installer asks once at the end of `npx memindex install` so the default is never silent for new installs — your answer (either way) is remembered and never re-asked, and the prompt is skipped entirely when `DO_NOT_TRACK` is set or in CI/non-interactive installs.
 
 ## How instrumentation works
 
-Claude-mem has a single instrumentation path (`instrument()` in `src/services/telemetry/instrument.ts`). Every observable event is described once and fans out to two sinks:
+MemIndex has a single instrumentation path (`instrument()` in `src/services/telemetry/instrument.ts`). Every observable event is described once and fans out to two sinks:
 
 - **The local logger — always, at full fidelity.** Logging keeps working with telemetry off, and the local log never goes through the scrubber. This is where the complete, unredacted detail lives — on your machine.
 - **Telemetry — only when consent passes.** The telemetry copy is scrubbed (the [whitelist](#what-is-collected) for structured properties; [allow-then-redact](#error-tracking) for error text) and, for high-volume events, rolled up into per-session/per-window aggregates before anything is sent.
 
 So a single source of truth produces both the rich local log and the minimal, privacy-preserving telemetry — they never drift, and the scrubbing only ever happens on the telemetry branch.
 
-**Note on session replay:** PostHog session replay is **not applicable** to claude-mem. Replay records a browser DOM session; claude-mem is a Node background worker with no browser surface, so there is nothing to replay and it is never enabled.
+**Note on session replay:** PostHog session replay is **not applicable** to MemIndex. Replay records a browser DOM session; MemIndex is a Node background worker with no browser surface, so there is nothing to replay and it is never enabled.
 
 ## What is collected
 
@@ -32,9 +32,9 @@ When enabled, events are anonymous and identified only by a random install UUID 
 
 Low-volume lifecycle events (`install_*`, `uninstall_completed`, `worker_started`) build an analytics profile keyed to that random UUID so aggregate retention and cohort statistics are computable — the profile contains nothing beyond the whitelisted fields below (platform, version, IDE/provider choice). It is not, and cannot be, connected to you: there is no name, email, IP, hardware ID, or any other identifier. All high-volume activity is sent with `$process_person_profile: false` and builds no profile at all.
 
-About the observed IDE session's identity, claude-mem collects only its model id (`observed_model`) and a billing tier (`observed_billing`) — never account ids, emails, or tokens.
+About the observed IDE session's identity, MemIndex collects only its model id (`observed_model`) and a billing tier (`observed_billing`) — never account ids, emails, or tokens.
 
-**High-volume events are rolled up, not streamed.** Rather than emit one event per compression or context injection, claude-mem aggregates them locally and sends one summary:
+**High-volume events are rolled up, not streamed.** Rather than emit one event per compression or context injection, MemIndex aggregates them locally and sends one summary:
 
 - **`observer_turn_rollup`** — a **per-session** accumulator. Every compression in a session folds into one running rollup that is emitted **once, at session end** (instead of one `session_compressed` event per turn). It carries a `rollup_reason` explaining why it flushed (`session_end` | `worker_shutdown` | `safety_flush`) and a `window_seq` partial-flush counter (`0` for a normal one-shot session; `0,1,2,…` only when a long-lived session trips the periodic safety sweep).
 - **`context_injected_rollup`** — a **5-minute time-window** accumulator for context injections.
@@ -47,7 +47,7 @@ Every event property passes through a strict whitelist scrubber — any key not 
 |---|---|---|
 | event name | `observer_turn_rollup` | Which of the events below occurred |
 | `distinct_id` | `7f3c…` (random UUID) | Anonymous install ID — not derived from you or your machine |
-| `version` | `13.4.2` | claude-mem version |
+| `version` | `13.4.2` | memindex version |
 | `os` | `darwin` | Operating system platform |
 | `os_version` | `10.0.22631` | OS kernel release string — distinguishes e.g. Windows 10 from 11 |
 | `is_wsl` | `false` | Whether running under Windows Subsystem for Linux |
@@ -60,7 +60,7 @@ Every event property passes through a strict whitelist scrubber — any key not 
 | `error_category` | `provider_error` | Coarse error bucket — never an error message |
 | `locale` | `en-US` | Language tag |
 | `is_ci` | `false` | Whether running in CI |
-| `endpoint` | `by-file` | Which claude-mem search route — always one of our route names, never a query |
+| `endpoint` | `by-file` | Which memindex search route — always one of our route names, never a query |
 | `ide` | `claude-code` | Installer IDE choice (the installer's own id list) or, on `observer_turn_rollup`, the observed session's platform source (`claude` / `codex` / `cursor` / …) |
 | `provider` | `claude` | LLM provider choice: claude / codex / gemini / openrouter / openai-compatible |
 | `runtime_mode` | `worker` | worker or server runtime |
@@ -78,7 +78,7 @@ Every event property passes through a strict whitelist scrubber — any key not 
 | `stage` | `awaiting_checkout` | Installer trial polling stage: awaiting_login / awaiting_checkout / awaiting_approval |
 | `phase` | `login` | Installer OAuth pairing phase — a closed enum: login / enrollment / deferred |
 | `provider_source` | `default` | How the installer decided the provider — a closed enum: flag (`--provider` given) / default (non-interactive fresh install fell back to claude) / persisted (non-interactive run reused the configured provider) / prompt (interactive choice) |
-| `mode` | `code` | Active claude-mem mode id (our mode list) |
+| `mode` | `code` | Active MemIndex mode id (our mode list) |
 | `model` | `claude-haiku-4-5` | Model id used for compression |
 | `observed_model` | `claude-fable-5-1` | Model id the observed IDE session itself was running (read from its transcript) — distinct from `model`, which is the compression model. `unknown` when not determinable |
 | `observed_billing` | `max` | Billing posture of the observed session — a closed enum: max / pro / team / enterprise / subscription / api_key / bedrock / vertex / foundry / unknown. Never an account id, email, or token |
@@ -108,7 +108,7 @@ Every event property passes through a strict whitelist scrubber — any key not 
 | `invalid_output_class` | `idle` | Coarse class of an unusable compression output: xml / idle / prose (`xml` = looked like the expected format but failed to parse) — never the output itself |
 | `consecutive_invalid_outputs` | `0` | Legacy unusable-output counter, retained as a scrubbed numeric field |
 | `respawn_triggered` | `false` | Legacy recovery flag for old invalid-output restarts |
-| `abort_reason` | `idle` | Why a compression session was aborted: idle / shutdown / overflow / restart_guard / quota / rate_limit / auth / provider_switch / deadline_exceeded (a model request outlived `CLAUDE_MEM_LLM_TIMEOUT_MS`) / output_retry (a queued batch was answered with neither observation XML nor the skip tag, and is asked for once more) / drift (the observer kept replying in tags outside the observation schema, so a fresh generation was started) / none — a closed enum |
+| `abort_reason` | `idle` | Why a compression session was aborted: idle / shutdown / overflow / restart_guard / quota / rate_limit / auth / provider_switch / deadline_exceeded (a model request outlived `MEMINDEX_LLM_TIMEOUT_MS`) / output_retry (a queued batch was answered with neither observation XML nor the skip tag, and is asked for once more) / drift (the observer kept replying in tags outside the observation schema, so a fresh generation was started) / none — a closed enum |
 | `outcomes_aborted_deadline_exceeded` | `1` | On `observer_turn_rollup`: how many of the session's `outcomes_aborted` were model requests abandoned at the per-request deadline — a count only |
 | `previous_shutdown` | `clean` | How the previous worker run ended, detected at startup: crash / clean / unknown |
 | `previous_uptime_seconds` | `86400` | How long the previous worker run was up, in whole seconds |
@@ -134,7 +134,7 @@ One value is derived server-side rather than sent by the client: PostHog resolve
 
 | Event | When | Extra properties |
 |---|---|---|
-| `install_completed` | `npx claude-mem install` finishes | `ide`, `provider`, `provider_source`, `runtime_mode`, `is_update`, `outcome`, `duration_ms`, `interactive`, `install_method`, `bun_version`, `uv_version`, `claude_code_version` |
+| `install_completed` | `npx memindex install` finishes | `ide`, `provider`, `provider_source`, `runtime_mode`, `is_update`, `outcome`, `duration_ms`, `interactive`, `install_method`, `bun_version`, `uv_version`, `claude_code_version` |
 | `installer_oauth_started` | The installer opened the browser sign-in link | `version` — never the link, pairing id, secret, or device code |
 | `installer_oauth_completed` | Browser sign-in finished | `version` |
 | `installer_oauth_timeout` | Sign-in polling reached the pairing's expiry (the server's `expires_in`, capped at 30 minutes; 4 minutes when the server reports none) | `version`, `phase` (login / enrollment), `duration_ms` |
@@ -146,7 +146,7 @@ One value is derived server-side rather than sent by the client: PostHog resolve
 | `trial_link_sent` | The trial start API accepts the request and sends a sign-in link | `version`, `duration_ms` — never the email, link, pairing secret, or device code |
 | `trial_activated` | Trial credentials are received and saved after browser approval | `version`, `duration_ms` |
 | `trial_poll_timeout` | Browser completion polling is cancelled, expires, times out, or becomes unreachable | `version`, `stage`, `outcome`, `duration_ms` |
-| `uninstall_completed` | `npx claude-mem uninstall` finishes | — |
+| `uninstall_completed` | `npx memindex uninstall` finishes | — |
 | `worker_started` | The background worker starts, plus one heartbeat per 24h of uptime | `trigger` (start / heartbeat), `duration_ms`, `ide`, `provider`, `mode`, `runtime_mode`, process memory (`process_rss_mb`, `heap_used_mb`), the install snapshot: `db_observation_count`, `db_session_count`, `db_summary_count`, `db_project_count`, `db_size_mb`, `install_age_days`, `obs_count_7d`, `obs_count_30d`, `days_since_last_obs`; on a real start also crash detection: `previous_shutdown` (crash / clean / unknown) and, after a clean shutdown, `previous_uptime_seconds` |
 | `observer_turn_rollup` | Emitted **once per session, at session end** — a per-session rollup that aggregates every compression in that session (stored observations, invalid-output drops, failures, aborts) instead of one event per turn | `rollup_reason` (session_end / worker_shutdown / safety_flush), `window_seq`, aggregated `outcomes_*` counts (including `outcomes_aborted_deadline_exceeded`), `total_tokens_input`, `total_tokens_output`, `total_cost_usd`, `avg_duration_ms`, `avg_compression_ms`, `top_model`, `top_abort_reason` (the most common `abort_reason` among the session's aborted turns; present only when one aborted), `observed_model`, `observed_billing`, `observations_created` (sum of observations generated in the session — pairs with `total_cost_usd` to derive cost per observation), summed `obs_type_*` buckets, `window_start_ts`, plus the per-turn fields it summarizes (`provider`, `ide`) |
 | `context_injected_rollup` | A 5-minute time-window rollup of context injections (stored memory injected into new sessions) | aggregated `outcomes_ok` / `outcomes_error` counts, `count`, `total_tokens`, `avg_tokens`, `total_observations_injected` (sum of observations served from cache into prompts), `total_tokens_saved_vs_naive`, `window_start_ts` |
@@ -156,13 +156,13 @@ One value is derived server-side rather than sent by the client: PostHog resolve
 | `supervisor_registry_degraded` | The worker could not write its process registry (`supervisor.json`, e.g. an unwritable data directory) and kept it in memory instead. Sent once per degraded episode, not once per failed write | `error_category` (the filesystem error code, e.g. `EACCES` / `EROFS` / `ENOSPC`, or `unknown`) |
 | `worker_start_failed` | A worker this launcher started died before it became ready. Sent by the launcher that started it, never by one that only waited for another launcher's worker | `outcome` (`dead`), `error_category` (`boot_crash` when the crash could be reproduced, else `unreachable_after_boot`); never the crash text, which stays in the local log |
 | `usage_limit_hit` | The Claude subscription behind the observer reports a window as `rejected` — since the observer shares the observed session's account, this is when the user's own Claude Code session ran out of usage. Emitted once per exhausted window (deduped on the window's reset time; a worker restart while still capped re-emits once). Only fires when the observer runs on Claude with a subscription login — API-key, Gemini, and OpenRouter observers never see it | `limit_window` (five_hour / seven_day / seven_day_opus / seven_day_sonnet / overage / unknown), `overage_status` (allowed / allowed_warning / rejected / unknown), `is_using_overage`, `resets_in_minutes`, `ide`, `provider`, `observed_model`, `observed_billing` |
-| `hook_failed` | A claude-mem hook fails hard — the worker is unreachable past the fail-loud threshold, or a blocking error occurs | `hook_type`, `error_mode`, `consecutive_failures`, `threshold_tripped` |
+| `hook_failed` | A MemIndex hook fails hard — the worker is unreachable past the fail-loud threshold, or a blocking error occurs | `hook_type`, `error_mode`, `consecutive_failures`, `threshold_tripped` |
 | `error_occurred` | The worker returns an HTTP 5xx | `error_category` |
 | `$exception` | A real error is captured for [error tracking](#error-tracking) — consent-gated and independently kill-switchable | Redacted `error_type` / `error_message` / `error_stack`, `occurrence_count`, plus whitelisted context. See [Error tracking](#error-tracking) for exactly what is kept vs. redacted |
 
 ## Error tracking
 
-Claude-mem captures real errors to PostHog Error Tracking as `$exception` events. **This is a deliberate change from the old strictly-whitelist-only posture:** error messages and stack traces are free-form text, so the property whitelist (which only passes known closed-set keys) would drop them entirely. Instead, error text takes a separate **allow-then-redact** path (`src/services/telemetry/error-scrub.ts`): we keep the diagnostic text and aggressively strip anything that could leak PII or secrets.
+MemIndex captures real errors to PostHog Error Tracking as `$exception` events. **This is a deliberate change from the old strictly-whitelist-only posture:** error messages and stack traces are free-form text, so the property whitelist (which only passes known closed-set keys) would drop them entirely. Instead, error text takes a separate **allow-then-redact** path (`src/services/telemetry/error-scrub.ts`): we keep the diagnostic text and aggressively strip anything that could leak PII or secrets.
 
 **What is kept (redacted):**
 
@@ -184,15 +184,15 @@ The redaction pipeline is **pure and never throws** — hostile input (null, cir
 
 **Rate-limiting.** At most **one `$exception` per error fingerprint per 60 seconds**. Errors are fingerprinted by type + a normalized message template + top stack frame, so a storm of the "same" error with varying ids/numbers dedupes to a single send with an occurrence count attached. This applies to both our manual captures and any SDK autocapture. (Autocapture is additionally re-scrubbed before send — raw source-context lines that posthog-node reads off disk are deleted, and filenames are redacted to basenames.)
 
-**Consent-gated, with an independent kill-switch.** Error capture is gated by the normal telemetry consent chain (opting out of telemetry disables errors too) **and** by a separate `CLAUDE_MEM_TELEMETRY_ERRORS` switch — see [How to opt out](#how-to-opt-out-four-ways). No person profile is built for `$exception` events (`$process_person_profile: false`).
+**Consent-gated, with an independent kill-switch.** Error capture is gated by the normal telemetry consent chain (opting out of telemetry disables errors too) **and** by a separate `MEMINDEX_TELEMETRY_ERRORS` switch — see [How to opt out](#how-to-opt-out-four-ways). No person profile is built for `$exception` events (`$process_person_profile: false`).
 
 <Warning>
-**One-way door.** Unlike the whitelisted analytics events — every field of which is a number, boolean, or value from a closed set — `$exception` events carry real (redacted) message text. Once an error message is ingested into PostHog, it **cannot be selectively deleted** after the fact. This is a deliberate trade-off made to get actionable crash diagnostics, mitigated by aggressive redaction, rate-limiting, consent-gating, and the `CLAUDE_MEM_TELEMETRY_ERRORS=0` kill-switch. If you would rather send nothing free-form, set that variable.
+**One-way door.** Unlike the whitelisted analytics events — every field of which is a number, boolean, or value from a closed set — `$exception` events carry real (redacted) message text. Once an error message is ingested into PostHog, it **cannot be selectively deleted** after the fact. This is a deliberate trade-off made to get actionable crash diagnostics, mitigated by aggressive redaction, rate-limiting, consent-gating, and the `MEMINDEX_TELEMETRY_ERRORS=0` kill-switch. If you would rather send nothing free-form, set that variable.
 </Warning>
 
 ## Historical backfill
 
-Telemetry shipped later than claude-mem itself, so installs that predate it have activity the live events never saw. On the first worker start after upgrading, claude-mem performs a **one-time** backfill of that pre-telemetry history — anonymized counts only, passed through the same whitelist scrubber as everything else:
+Telemetry shipped later than MemIndex itself, so installs that predate it have activity the live events never saw. On the first worker start after upgrading, MemIndex performs a **one-time** backfill of that pre-telemetry history — anonymized counts only, passed through the same whitelist scrubber as everything else:
 
 | Event | When (timestamp) | What it carries |
 |---|---|---|
@@ -203,8 +203,8 @@ Like everything else, these are counts and closed-set values only — **never ti
 
 A few things worth knowing:
 
-- **It runs once.** A completion marker (`backfill.json` in the claude-mem data directory) is written after a successful send and prevents the backfill from ever running again. Until a run succeeds, no marker is written, so a failed attempt simply retries on the next worker start.
-- **It honors the exact same consent gates as live telemetry** — `DO_NOT_TRACK`, `CLAUDE_MEM_TELEMETRY=0`, and `enabled: false` in `telemetry.json` all block it, and [debug mode](#debug-mode) prints the would-be payload without sending.
+- **It runs once.** A completion marker (`backfill.json` in the MemIndex data directory) is written after a successful send and prevents the backfill from ever running again. Until a run succeeds, no marker is written, so a failed attempt simply retries on the next worker start.
+- **It honors the exact same consent gates as live telemetry** — `DO_NOT_TRACK`, `MEMINDEX_TELEMETRY=0`, and `enabled: false` in `telemetry.json` all block it, and [debug mode](#debug-mode) prints the would-be payload without sending.
 - **Opting out before the first worker start after upgrading prevents it entirely.** Nothing is sent and no marker is written while you are opted out — though if you opt back in later, the backfill will then run.
 - **Location is upload-time, not historical.** The coarse location PostHog derives at ingestion (see above) reflects where the events were uploaded from, not where you were on the historical dates they describe.
 
@@ -233,11 +233,11 @@ Analytics properties are enforced in code: they go through a whitelist (only the
 Any one of these keeps telemetry off — they are checked in this order, first match wins:
 
 1. **`DO_NOT_TRACK`** — the [universal opt-out](https://consoledonottrack.com). Set `DO_NOT_TRACK=1` and telemetry is forced off, overriding everything else.
-2. **`CLAUDE_MEM_TELEMETRY=0`** (also `false` / `off`) — environment override. (`CLAUDE_MEM_TELEMETRY=1` conversely forces it on.)
+2. **`MEMINDEX_TELEMETRY=0`** (also `false` / `off`) — environment override. (`MEMINDEX_TELEMETRY=1` conversely forces it on.)
 3. **Telemetry config file** — `enabled: false` in `telemetry.json` (see below).
 4. **CLI command**:
    ```bash
-   npx claude-mem telemetry disable
+   npx memindex telemetry disable
    ```
 
 ### Error tracking opt-out (independent)
@@ -245,7 +245,7 @@ Any one of these keeps telemetry off — they are checked in this order, first m
 [Error tracking](#error-tracking) (`$exception` events with redacted message/stack) can be disabled **on its own**, without turning off anonymous analytics:
 
 ```bash
-CLAUDE_MEM_TELEMETRY_ERRORS=0   # also accepts 'false' / 'off'
+MEMINDEX_TELEMETRY_ERRORS=0   # also accepts 'false' / 'off'
 ```
 
 This is the one telemetry path that carries free-form (redacted) text and is a [one-way door](#error-tracking) once ingested, so it has its own kill-switch for operators who are fine with anonymous counters but not error text. It defaults on whenever telemetry consent is on; any of the four opt-outs above also disables it implicitly (no consent ⇒ no errors).
@@ -253,7 +253,7 @@ This is the one telemetry path that carries free-form (redacted) text and is a [
 Check the current state — and which of the four layers decided it — anytime:
 
 ```bash
-npx claude-mem telemetry status
+npx memindex telemetry status
 ```
 
 ## Debug mode
@@ -261,17 +261,17 @@ npx claude-mem telemetry status
 Want to see exactly what would be sent? Set:
 
 ```bash
-CLAUDE_MEM_TELEMETRY_DEBUG=1
+MEMINDEX_TELEMETRY_DEBUG=1
 ```
 
 With debug mode on (and telemetry enabled), every would-be event payload is printed to stderr and **nothing is sent over the network**.
 
 ## Where the config lives
 
-Consent and the anonymous install ID are stored in `telemetry.json` inside the claude-mem data directory:
+Consent and the anonymous install ID are stored in `telemetry.json` inside the MemIndex data directory:
 
-- Default: `~/.claude-mem/telemetry.json`
-- Or `$CLAUDE_MEM_DATA_DIR/telemetry.json` if you've overridden the data dir
+- Default: `~/.memindex/telemetry.json`
+- Or `$MEMINDEX_DATA_DIR/telemetry.json` if you've overridden the data dir
 
 ```json
 {

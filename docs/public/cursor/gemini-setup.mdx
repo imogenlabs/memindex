@@ -1,6 +1,6 @@
 ---
 title: "Cursor + Gemini Setup"
-description: "Use Claude-Mem in Cursor with your Gemini API key"
+description: "Use MemIndex in Cursor with your Gemini API key"
 ---
 
 # Cursor + Gemini Setup
@@ -13,28 +13,28 @@ Use your Google Gemini key so memory notes run off-plan (they do not spend your 
 2. Run:
 
 ```bash
-npx claude-mem install
+npx memindex install
 ```
 
 Pick **Cursor**, then pick **Gemini** as the memory provider and paste the key.
 
 <Warning>
-`npm install -g claude-mem` is the library only. Always install with `npx claude-mem install`.
+`npm install -g memindex` is the library only. Always install with `npx memindex install`.
 </Warning>
 
 ### Settings by hand (optional)
 
 ```bash
-mkdir -p ~/.claude-mem
-cat > ~/.claude-mem/settings.json << 'EOF'
+mkdir -p ~/.memindex
+cat > ~/.memindex/settings.json << 'EOF'
 {
-  "CLAUDE_MEM_PROVIDER": "gemini",
-  "CLAUDE_MEM_GEMINI_API_KEY": "YOUR_GEMINI_API_KEY"
+  "MEMINDEX_PROVIDER": "gemini",
+  "MEMINDEX_GEMINI_API_KEY": "YOUR_GEMINI_API_KEY"
 }
 EOF
 ```
 
-Then re-run `npx claude-mem install` so Cursor hooks and the worker are in place. Do not restart a healthy worker.
+Then re-run `npx memindex install` so Cursor hooks and the worker are in place. Do not restart a healthy worker.
 
 ## Restart Cursor
 
@@ -42,7 +42,7 @@ Close and reopen Cursor so hooks load.
 
 ## Verify
 
-Health: `curl -s "http://127.0.0.1:${CLAUDE_MEM_WORKER_PORT}/api/health"` (port also in `~/.claude-mem/.worker.port`). Open the worker URL from install to see notes.
+Health: `curl -s "http://127.0.0.1:${MEMINDEX_WORKER_PORT}/api/health"` (port also in `~/.memindex/.worker.port`). Open the worker URL from install to see notes.
 
 ## Models
 
@@ -57,27 +57,27 @@ To pin a model:
 
 ```json
 {
-  "CLAUDE_MEM_PROVIDER": "gemini",
-  "CLAUDE_MEM_GEMINI_API_KEY": "your-key",
-  "CLAUDE_MEM_GEMINI_MODEL": "gemini-3.5-flash"
+  "MEMINDEX_PROVIDER": "gemini",
+  "MEMINDEX_GEMINI_API_KEY": "your-key",
+  "MEMINDEX_GEMINI_MODEL": "gemini-3.5-flash"
 }
 ```
 
-Rate limits depend on the model and whether billing is on in Google Cloud. Claude-mem spaces requests when billing is off. To turn off that extra throttle after you enable Google billing:
+Rate limits depend on the model and whether billing is on in Google Cloud. MemIndex spaces requests when billing is off. To turn off that extra throttle after you enable Google billing:
 
 ```json
 {
-  "CLAUDE_MEM_GEMINI_BILLING_ENABLED": true
+  "MEMINDEX_GEMINI_BILLING_ENABLED": true
 }
 ```
 
 ## Troubleshooting
 
-**Key not configured** — `cat ~/.claude-mem/settings.json` should show `CLAUDE_MEM_PROVIDER` `gemini` and your key.
+**Key not configured** — `cat ~/.memindex/settings.json` should show `MEMINDEX_PROVIDER` `gemini` and your key.
 
 **HTTP 429** — wait, enable Google billing, or use [OpenRouter](/cursor/openrouter-setup).
 
-**Worker idle** — read `~/.claude-mem/logs/worker-YYYY-MM-DD.log`. Do not restart a healthy worker (the note queue is in memory).
+**Worker idle** — read `~/.memindex/logs/worker-YYYY-MM-DD.log`. Do not restart a healthy worker (the note queue is in memory).
 
 ## Next steps
 
