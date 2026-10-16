@@ -56,7 +56,8 @@ Needs Node 20+, Bun and uv.
 - `memindex transcript import [--since <ISO>] [--until <ISO>] [--project-dir <folder>] [--dry-run]` — replays Claude Code
   transcripts (`~/.claude/projects/*/<session>.jsonl` and their `subagents/`) through the live hook path: prompts to
   session init, tool uses and turn ends to the hook spool. It asks the worker what it already holds first
-  (`/api/prompts`, `/api/tool-uses`), so a re-run sends nothing new. Preview with `--dry-run` first. Docs:
+  (`/api/prompts`, `/api/tool-uses`) and keeps a per-session ledger in `state/transcript-import/`, so a re-run sends
+  nothing new. Worker runtime only. Preview with `--dry-run` first. Docs:
   `docs/public/usage/transcript-import.mdx`.
 - `memindex memory ingest [--dry-run]` — stores Claude Code's auto-memory files as observations
   (`docs/public/usage/memory-ingest.mdx`).

@@ -63,18 +63,28 @@ memindex transcript import --since 2026-10-14T10:54:00Z --until 2026-10-15T15:45
 ## Running it twice is safe
 
 Before replaying a session, the import asks the worker what it already holds:
-a prompt it already stored is not sent again, a tool use whose id it already
-stored is not sent again, and a summary is requested only for a prompt the run
-itself recorded. Running the same command again sends nothing new. If an import
-stops part-way (the worker went away, or stopped taking work for 15 minutes),
-run it again and it carries on.
+a prompt it already stored is not sent again, and neither is a tool use whose id
+it already stored. Which turns an import sent, and which of their summaries it
+requested, is kept in a small file per session under
+`~/.memindex/state/transcript-import/`, so a turn captured live is never
+summarized a second time, and an import that stopped part-way still requests
+the summaries it owed. Running the same command again sends nothing new. If an
+import stops (the worker went away, or stopped taking work for 15 minutes), run
+it again and it carries on.
 
-A real run needs the worker; it starts it if it is not running, and stops
-rather than guess if it cannot read what memory already holds.
+A tool use replayed for a turn memory already holds is filed under that turn's
+prompt, not under the newest one.
+
+A real run needs the local worker; it starts it if it is not running, and stops
+rather than guess if it cannot read what memory already holds. It refuses to run
+when your hooks send to the hosted server, because it cannot check what the
+server already holds.
 
 ## Pacing
 
 Prompts are recorded straight away; tool uses and turn ends go through the
 same durable queue the hooks use. The import waits whenever the worker has more
 than 40 items waiting, so a long import never floods it, and prints a line while
-it waits. It ends with a count of what it sent and what was already there.
+it waits. Two turns with the same prompt are sent at least eleven seconds apart, because
+the worker takes a repeat inside ten seconds for a retry. It ends with a count
+of what it sent and what was already there.

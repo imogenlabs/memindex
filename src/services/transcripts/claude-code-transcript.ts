@@ -17,6 +17,8 @@ import { createInterface } from 'readline';
 export interface TranscriptPromptEvent {
   kind: 'prompt';
   timestampMs: number | null;
+  /** The transcript line's own id: which turn this is, even when two prompts read the same. */
+  uuid: string;
   text: string;
 }
 
@@ -140,16 +142,25 @@ interface FileParseResult {
  * One transcript file's events in file order. Tool uses are paired with their
  * results by id; a call whose result never arrived fired no PostToolUse.
  */
+export interface ParseOptions {
+  agentId?: string;
+  agentType?: string;
+  /** Tool uses outside the import window are not kept: their results can be large. */
+  keepToolAt?: (timestampMs: number | null) => boolean;
+}
+
 export async function parseTranscriptFile(
   path: string,
-  options: { agentId?: string; agentType?: string } = {},
+  options: ParseOptions = {},
 ): Promise<FileParseResult> {
   const events: TranscriptEvent[] = [];
   const pending = new Map<string, PendingToolUse>();
   let firstCwd: string | null = null;
   const isSubagentFile = options.agentId !== undefined;
 
+  let lineNumber = 0;
   for await (const line of jsonLines(path)) {
+    lineNumber++;
     if (firstCwd === null && typeof line.cwd === 'string' && line.cwd.trim()) firstCwd = line.cwd;
     const timestampMs = parseTimestamp(line.timestamp);
     const message = isRecord(line.message) ? line.message : null;
@@ -179,6 +190,7 @@ export async function parseTranscriptFile(
         const call = pending.get(block.tool_use_id);
         if (!call) continue;
         pending.delete(block.tool_use_id);
+        if (options.keepToolAt && !options.keepToolAt(timestampMs)) continue;
         const failed = block.is_error === true;
         const text = resultText(block.content);
         events.push({
@@ -199,7 +211,10 @@ export async function parseTranscriptFile(
 
     if (!isSubagentFile) {
       const text = promptTextOf(line);
-      if (text !== null) events.push({ kind: 'prompt', timestampMs, text });
+      if (text !== null) {
+        const uuid = typeof line.uuid === 'string' && line.uuid ? line.uuid : `${basename(path)}:${lineNumber}`;
+        events.push({ kind: 'prompt', timestampMs, uuid, text });
+      }
     }
   }
 
@@ -216,8 +231,11 @@ function readAgentType(metaPath: string): string | undefined {
 }
 
 /** A session's main file and its subagents' files, merged into replay order. */
-export async function readClaudeCodeSession(files: SessionFiles): Promise<ClaudeCodeSession> {
-  const main = await parseTranscriptFile(files.transcriptPath);
+export async function readClaudeCodeSession(
+  files: SessionFiles,
+  keepToolAt?: (timestampMs: number | null) => boolean,
+): Promise<ClaudeCodeSession> {
+  const main = await parseTranscriptFile(files.transcriptPath, { keepToolAt });
   const tagged: Array<{ event: TranscriptEvent; source: number; index: number }> = main.events
     .map((event, index) => ({ event, source: 0, index }));
 
@@ -225,7 +243,7 @@ export async function readClaudeCodeSession(files: SessionFiles): Promise<Claude
     const subagentPath = files.subagentPaths[fileIndex];
     const agentId = basename(subagentPath, '.jsonl').replace(/^agent-/, '');
     const agentType = readAgentType(subagentPath.replace(/\.jsonl$/, '.meta.json'));
-    const parsed = await parseTranscriptFile(subagentPath, { agentId, agentType });
+    const parsed = await parseTranscriptFile(subagentPath, { agentId, agentType, keepToolAt });
     parsed.events.forEach((event, index) => tagged.push({ event, source: fileIndex + 1, index }));
   }
 

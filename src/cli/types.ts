@@ -43,6 +43,12 @@ export interface NormalizedHookInput {
    */
   submittedPrompt?: string | null;
   agentType?: string;    
+  /**
+   * Transcript import only: the spool time to file this event at, so a tool use
+   * or turn end replayed for an earlier turn is filed under that turn's prompt
+   * (ingest picks the prompt that was current at the spool time). Hooks omit it.
+   */
+  spoolAtEpochMs?: number;
 }
 
 export interface HookResult {

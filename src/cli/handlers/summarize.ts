@@ -234,7 +234,7 @@ export const summarizeHandler: EventHandler = {
       lastAssistantMessage,
       observedModel,
       observedBilling,
-    });
+    }, input.spoolAtEpochMs);
 
     logger.debug('HOOK', 'Summary request spooled, exiting hook');
     return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };

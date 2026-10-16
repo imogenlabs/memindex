@@ -27,7 +27,7 @@ function spoolObservation(input: NormalizedHookInput, platformSource: string): H
     agentId: input.agentId,
     agentType: input.agentType,
     toolUseId: input.toolUseId,
-  });
+  }, input.spoolAtEpochMs);
   return { continue: true, suppressOutput: true };
 }
 

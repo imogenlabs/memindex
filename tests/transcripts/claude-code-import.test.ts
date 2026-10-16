@@ -10,6 +10,7 @@ import {
   parseTranscriptImportArgs,
   promptKey,
   runTranscriptImport,
+  type ImportLedger,
   type RecordedSession,
   type TranscriptImportDeps,
   type TranscriptImportOptions,
@@ -17,6 +18,7 @@ import {
 import { getProjectContext } from '../../src/utils/project-name.js';
 
 const SESSION = '11111111-2222-3333-4444-555555555555';
+const CLOCK = Date.parse('2026-10-15T12:00:00Z');
 const roots: string[] = [];
 const originalDataDir = process.env.MEMINDEX_DATA_DIR;
 const originalProjectDir = process.env.CLAUDE_PROJECT_DIR;
@@ -86,19 +88,23 @@ interface FakeWorker {
   summaries: NormalizedHookInput[];
   lines: string[];
   stored: Map<string, RecordedSession>;
+  ledgers: Map<string, ImportLedger>;
+  sleeps: number[];
+  clock: number;
   ensureWorkerCalls: number;
 }
 
 /** Stands in for the worker: records what is sent and answers the read API from it. */
 function fakeWorker(overrides: Partial<TranscriptImportDeps> = {}): FakeWorker {
   const worker: FakeWorker = {
-    prompts: [], toolUses: [], summaries: [], lines: [], stored: new Map(), ensureWorkerCalls: 0,
+    prompts: [], toolUses: [], summaries: [], lines: [], stored: new Map(), ledgers: new Map(), sleeps: [],
+    clock: CLOCK, ensureWorkerCalls: 0,
     deps: undefined as unknown as TranscriptImportDeps,
   };
   const recordFor = (sessionId: string): RecordedSession => {
     let recorded = worker.stored.get(sessionId);
     if (!recorded) {
-      recorded = { prompts: [], toolUseIds: new Set() };
+      recorded = { prompts: [], toolUseIds: new Set(), hasObservations: false };
       worker.stored.set(sessionId, recorded);
     }
     return recorded;
@@ -106,7 +112,8 @@ function fakeWorker(overrides: Partial<TranscriptImportDeps> = {}): FakeWorker {
   worker.deps = {
     async sendPrompt(input) {
       worker.prompts.push(input);
-      recordFor(input.sessionId).prompts.push(promptKey(input.prompt ?? ''));
+      worker.clock += 5;
+      recordFor(input.sessionId).prompts.push({ text: promptKey(input.prompt ?? ''), createdAtEpochMs: worker.clock });
     },
     async sendToolUse(input) {
       worker.toolUses.push(input);
@@ -117,11 +124,18 @@ function fakeWorker(overrides: Partial<TranscriptImportDeps> = {}): FakeWorker {
     },
     async readRecorded(sessionId) {
       const recorded = recordFor(sessionId);
-      return { prompts: [...recorded.prompts], toolUseIds: new Set(recorded.toolUseIds) };
+      return { prompts: [...recorded.prompts], toolUseIds: new Set(recorded.toolUseIds), hasObservations: recorded.hasObservations };
     },
+    readLedger: sessionId => {
+      const ledger = worker.ledgers.get(sessionId);
+      return ledger ? { prompts: [...ledger.prompts], summaries: [...ledger.summaries] } : { prompts: [], summaries: [] };
+    },
+    saveLedger: (sessionId, ledger) => { worker.ledgers.set(sessionId, { prompts: [...ledger.prompts], summaries: [...ledger.summaries] }); },
+    usesServerRuntime: () => false,
+    now: () => worker.clock,
     async backlog() { return 0; },
     async ensureWorker() { worker.ensureWorkerCalls++; return true; },
-    async sleep() {},
+    async sleep(ms) { worker.sleeps.push(ms); worker.clock += ms; },
     log(line) { worker.lines.push(line); },
     projectOf: dir => getProjectContext(dir).primary,
     shouldTrack: () => true,
@@ -130,6 +144,8 @@ function fakeWorker(overrides: Partial<TranscriptImportDeps> = {}): FakeWorker {
   };
   return worker;
 }
+
+const stored = (text: string, createdAtEpochMs: number) => ({ text: promptKey(text), createdAtEpochMs });
 
 const options = (projectDir: string, extra: Partial<TranscriptImportOptions> = {}): TranscriptImportOptions => ({
   sinceMs: null, untilMs: null, projectDir, dryRun: false, ...extra,
@@ -287,7 +303,7 @@ describe('transcript import replay', () => {
     const root = tempRoot();
     const { projectsDir } = writeFixture(root);
     const worker = fakeWorker();
-    worker.stored.set(SESSION, { prompts: [promptKey('Fix the parser')], toolUseIds: new Set(['toolu_read']) });
+    worker.stored.set(SESSION, { prompts: [stored('Fix the parser', 1_000)], toolUseIds: new Set(['toolu_read']), hasObservations: true });
     const result = await runTranscriptImport(options(projectsDir), worker.deps);
 
     expect(worker.prompts.map(input => input.prompt)).toEqual(['Now add tests']);
@@ -297,26 +313,103 @@ describe('transcript import replay', () => {
     expect(result.alreadyRecorded).toBe(2);
   });
 
-  it('leaves alone the turns of a session stored before tool uses were indexed', async () => {
+  it('leaves alone the live turns of a session stored before tool uses were indexed', async () => {
     const root = tempRoot();
     const { projectsDir } = writeFixture(root);
     const worker = fakeWorker();
-    worker.stored.set(SESSION, { prompts: [promptKey('Fix the parser')], toolUseIds: new Set() });
+    worker.stored.set(SESSION, { prompts: [stored('Fix the parser', 1_000)], toolUseIds: new Set(), hasObservations: true });
     await runTranscriptImport(options(projectsDir), worker.deps);
     expect(worker.toolUses.map(input => input.toolUseId)).toEqual(['toolu_write', 'toolu_task']);
+  });
+
+  it('sends the tool uses of a turn whose capture stopped before any was stored', async () => {
+    const root = tempRoot();
+    const { projectsDir } = writeFixture(root);
+    const worker = fakeWorker();
+    worker.stored.set(SESSION, { prompts: [stored('Fix the parser', 1_000)], toolUseIds: new Set(), hasObservations: false });
+    await runTranscriptImport(options(projectsDir), worker.deps);
+    expect(worker.toolUses.map(input => input.toolUseId)).toEqual(['toolu_read', 'toolu_bash', 'toolu_write', 'toolu_task']);
+  });
+
+  it('files a missing tool use under its own stored prompt, not the newest one', async () => {
+    const root = tempRoot();
+    const { projectsDir } = writeFixture(root);
+    const worker = fakeWorker();
+    worker.stored.set(SESSION, {
+      prompts: [stored('Fix the parser', CLOCK - 60_000), stored('Now add tests', CLOCK - 30_000)],
+      toolUseIds: new Set(['toolu_read', 'toolu_write', 'toolu_task']),
+      hasObservations: true,
+    });
+    const result = await runTranscriptImport(options(projectsDir), worker.deps);
+    expect(worker.prompts).toHaveLength(0);
+    expect(worker.toolUses.map(input => [input.toolUseId, input.spoolAtEpochMs])).toEqual([['toolu_bash', CLOCK - 59_999]]);
+    // Both turns were captured live, so their summaries were too.
+    expect(worker.summaries).toHaveLength(0);
+    expect(result.alreadyRecorded).toBe(5);
+  });
+
+  it('requests the summary an interrupted import still owed, once', async () => {
+    const root = tempRoot();
+    const { projectsDir } = writeFixture(root);
+    const worker = fakeWorker();
+    await runTranscriptImport(options(projectsDir), worker.deps);
+    // As if the first run stopped after recording the first prompt but before its summary.
+    const ledger = worker.ledgers.get(SESSION)!;
+    ledger.summaries = ledger.summaries.slice(1);
+    worker.summaries.length = 0;
+
+    await runTranscriptImport(options(projectsDir), worker.deps);
+    expect(worker.summaries.map(input => input.lastAssistantMessage)).toEqual(['Parser fixed.']);
+    await runTranscriptImport(options(projectsDir), worker.deps);
+    expect(worker.summaries).toHaveLength(1);
+  });
+
+  it('resends a prompt an import meant to send but the worker never recorded', async () => {
+    const root = tempRoot();
+    const { projectsDir } = writeFixture(root);
+    const worker = fakeWorker();
+    await runTranscriptImport(options(projectsDir), worker.deps);
+    const firstUuid = worker.ledgers.get(SESSION)!.prompts[0];
+    worker.stored.get(SESSION)!.prompts.shift();
+    worker.prompts.length = 0;
+    await runTranscriptImport(options(projectsDir), worker.deps);
+    expect(worker.prompts.map(input => input.prompt)).toEqual(['Fix the parser']);
+    expect(worker.ledgers.get(SESSION)!.prompts).toContain(firstUuid);
+  });
+
+  it('spaces out two identical prompts so the worker does not take the second for a retry', async () => {
+    const root = tempRoot();
+    const { projectsDir, projectDir } = writeFixture(root);
+    const path = join(projectDir, `${SESSION}.jsonl`);
+    writeFileSync(path, readFileSync(path, 'utf8').replace('Now add tests', 'Fix the parser'));
+    const worker = fakeWorker();
+    await runTranscriptImport(options(projectsDir), worker.deps);
+    expect(worker.prompts.map(input => input.prompt)).toEqual(['Fix the parser', 'Fix the parser']);
+    expect(worker.sleeps.some(ms => ms > 10_000)).toBe(true);
+    expect(worker.summaries).toHaveLength(2);
+
+    const again = await runTranscriptImport(options(projectsDir), worker.deps);
+    expect(again.prompts).toBe(0);
+  });
+
+  it('refuses to import when the hooks send to the hosted server', async () => {
+    const root = tempRoot();
+    const { projectsDir } = writeFixture(root);
+    const worker = fakeWorker({ usesServerRuntime: () => true });
+    const result = await runTranscriptImport(options(projectsDir), worker.deps);
+    expect(result.error).toContain('hosted server');
+    expect(worker.prompts.length + worker.toolUses.length + worker.summaries.length).toBe(0);
   });
 
   it('waits while the worker has a backlog', async () => {
     const root = tempRoot();
     const { projectsDir } = writeFixture(root);
     const backlogs = [500, 300, 0];
-    let sleeps = 0;
     const worker = fakeWorker({
       backlog: async () => backlogs.length > 1 ? backlogs.shift()! : backlogs[0],
-      sleep: async () => { sleeps++; },
     });
     await runTranscriptImport(options(projectsDir), worker.deps);
-    expect(sleeps).toBe(2);
+    expect(worker.sleeps).toHaveLength(2);
     expect(worker.lines.some(line => line.includes('waiting for the worker'))).toBe(true);
   });
 

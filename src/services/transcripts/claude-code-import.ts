@@ -11,11 +11,17 @@
  *
  * Re-running sends nothing twice. Before a session is replayed, its prompts
  * and tool uses are read back from the worker (GET /api/prompts and
- * GET /api/tool-uses); a prompt already recorded is not sent again, nor is a
- * tool use whose id is already stored, and a turn's summary is requested only
- * for a prompt this run recorded.
+ * GET /api/tool-uses): a prompt already recorded is not sent again, nor is a
+ * tool use whose id is already stored. Which turns an import sent, and which of
+ * those turns' summaries it requested, is kept in a small ledger beside the
+ * hook spool, so an import that stopped part-way still owes the summaries it
+ * had not requested, and a turn captured live is never summarized twice.
+ *
+ * A tool use or summary replayed for a turn whose prompt memory already holds
+ * is spooled at that prompt's time, so ingest files it under that prompt and
+ * not under whatever prompt is newest.
  */
-import { existsSync, readdirSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { claudeCodeAdapter } from '../../cli/adapters/claude-code.js';
 import { recordSessionPrompt, SessionPromptNotRecordedError } from '../../cli/handlers/session-init.js';
@@ -23,7 +29,11 @@ import { observationHandler } from '../../cli/handlers/observation.js';
 import { summarizeHandler } from '../../cli/handlers/summarize.js';
 import { settleHookSpoolNudges } from '../../cli/spool-hook-event.js';
 import type { NormalizedHookInput } from '../../cli/types.js';
-import { resolveHookSpoolDirectory } from '../../shared/hook-spool.js';
+import { HOOK_SPOOL_RETRY_WINDOW_MS, resolveHookSpoolDirectory } from '../../shared/hook-spool.js';
+import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
+import { resolveDataDir } from '../../shared/paths.js';
+import { USER_PROMPT_DEDUPE_WINDOW_MS } from '../../shared/user-prompts.js';
+import { resolveRuntimeContext } from '../hooks/runtime-selector.js';
 import { loadFromFileOnce } from '../../shared/hook-settings.js';
 import { isToolSkipped } from '../../shared/is-tool-skipped.js';
 import { isRecursiveMemoryTool } from '../../shared/memory-retrieval-tools.js';
@@ -51,10 +61,27 @@ export interface TranscriptImportOptions {
   dryRun: boolean;
 }
 
+export interface RecordedPrompt {
+  text: string;
+  /** When the worker saved it; ingest files a spooled event under the newest prompt saved at or before the spool time. */
+  createdAtEpochMs: number;
+}
+
 /** What the worker already holds for a session. */
 export interface RecordedSession {
-  prompts: string[];
+  /** Oldest first. */
+  prompts: RecordedPrompt[];
   toolUseIds: Set<string>;
+  /** The session has stored observations. */
+  hasObservations: boolean;
+}
+
+/** What earlier imports did for a session, by transcript prompt line id. */
+export interface ImportLedger {
+  /** Turns whose prompt an import sent (written before the send). */
+  prompts: string[];
+  /** Turns whose summary an import requested. */
+  summaries: string[];
 }
 
 export interface TranscriptImportDeps {
@@ -64,6 +91,11 @@ export interface TranscriptImportDeps {
   sendSummary(input: NormalizedHookInput): Promise<void>;
   /** Null when the worker cannot be asked. */
   readRecorded(sessionId: string): Promise<RecordedSession | null>;
+  readLedger(sessionId: string): ImportLedger;
+  saveLedger(sessionId: string, ledger: ImportLedger): void;
+  /** Hooks configured for the hosted server: this import reads back only from the local worker. */
+  usesServerRuntime(): boolean;
+  now(): number;
   /** Work the worker has not finished yet: its queue plus the spool. Null when unknown. */
   backlog(): Promise<number | null>;
   /** Only for a real run: start the worker if it is not running. */
@@ -158,14 +190,16 @@ function isoOf(timestampMs: number | null): string {
 }
 
 /**
- * Takes a matching stored prompt out of `remaining` (a multiset), so a prompt
- * typed twice in a session is only skipped as often as it was stored.
+ * Takes the oldest stored prompt with this text that no earlier turn claimed,
+ * so a prompt typed twice is only skipped as often as it was stored.
  */
-function takeRecordedPrompt(remaining: Map<string, number>, key: string): boolean {
-  const count = remaining.get(key) ?? 0;
-  if (count === 0) return false;
-  remaining.set(key, count - 1);
-  return true;
+function takeRecordedPrompt(recorded: RecordedPrompt[], claimed: Set<number>, key: string): RecordedPrompt | null {
+  for (let index = 0; index < recorded.length; index++) {
+    if (claimed.has(index) || promptKey(recorded[index].text) !== key) continue;
+    claimed.add(index);
+    return recorded[index];
+  }
+  return null;
 }
 
 /** The hook payload Claude Code sends, read by the Claude Code adapter, as hookCommand does. */
@@ -248,61 +282,116 @@ interface SessionCounts {
 }
 
 interface Turn {
-  promptSent: boolean;
-  promptRecordedBefore: boolean;
+  uuid: string;
+  /** A summary is owed for this turn: an import recorded its prompt and has not yet requested one. */
+  summaryOwed: boolean;
+  /** Its prompt memory already held, and what follows it: where its events are filed. */
+  anchor: { atEpochMs: number; beforeEpochMs: number } | null;
+  /** Events filed under the anchor so far, to keep their order. */
+  anchored: number;
+  /** Its prompt was captured live (not by an import). */
+  capturedLive: boolean;
   last: { messageId: string; text: string[]; timestampMs: number | null } | null;
 }
+
+/**
+ * Ingest drops a prompt identical to one saved under ten seconds earlier as a
+ * retry. Live, two such turns were seconds or minutes apart; a replay sends
+ * them back to back, so it waits out the window.
+ */
+const SAME_PROMPT_GAP_MS = USER_PROMPT_DEDUPE_WINDOW_MS + 1_000;
 
 async function replaySession(
   session: ClaudeCodeSession,
   projectDir: string,
   recorded: RecordedSession,
+  ledger: ImportLedger,
   options: TranscriptImportOptions,
   deps: TranscriptImportDeps,
 ): Promise<SessionCounts> {
   const counts: SessionCounts = { prompts: 0, toolUses: 0, summaries: 0, alreadyRecorded: 0 };
-  const remainingPrompts = new Map<string, number>();
-  for (const prompt of recorded.prompts) {
-    const key = promptKey(prompt);
-    remainingPrompts.set(key, (remainingPrompts.get(key) ?? 0) + 1);
-  }
-  // A session stored before tool uses were indexed has prompts and no tool-use
-  // rows: its tool uses were captured but cannot be told apart, so the turns it
-  // already holds are left alone rather than observed a second time.
-  const legacyCapture = recorded.prompts.length > 0 && recorded.toolUseIds.size === 0;
+  const claimed = new Set<number>();
+  const importedPrompts = new Set(ledger.prompts);
+  const requestedSummaries = new Set(ledger.summaries);
+  // A session stored before tool uses were indexed has observations and no
+  // tool-use rows: its live turns' tool uses were captured but cannot be told
+  // apart, so those turns are left alone rather than observed a second time.
+  const legacyCapture = recorded.hasObservations && recorded.prompts.length > 0 && recorded.toolUseIds.size === 0;
   const sessionId = session.sessionId;
+  const lastSentAt = new Map<string, number>();
   let turn: Turn | null = null;
 
+  const save = (): void => {
+    if (options.dryRun) return;
+    ledger.prompts = [...importedPrompts];
+    ledger.summaries = [...requestedSummaries];
+    deps.saveLedger(sessionId, ledger);
+  };
+
+  /** The spool time for the next event of the current turn, or undefined for now. */
+  const spoolAt = (): number | undefined => {
+    const anchor = turn?.anchor;
+    if (!anchor) return undefined;
+    // An entry stamped older than the spool's retry window would be retired
+    // the first time the worker could not take it; file it now instead.
+    if (deps.now() - anchor.atEpochMs > HOOK_SPOOL_RETRY_WINDOW_MS - 60 * 60_000) return undefined;
+    const at = anchor.atEpochMs + 1 + turn!.anchored;
+    if (at >= anchor.beforeEpochMs) return Math.max(anchor.atEpochMs, anchor.beforeEpochMs - 1);
+    turn!.anchored++;
+    return at;
+  };
+
   const endTurn = async (): Promise<void> => {
-    if (!turn?.promptSent || !turn.last || !inWindow(turn.last.timestampMs, options)) return;
+    if (!turn?.summaryOwed || !turn.last || !inWindow(turn.last.timestampMs, options)) return;
     const message = turn.last.text.join('\n');
     if (options.dryRun) {
       deps.log(`  summary  ${isoOf(turn.last.timestampMs)}  ${preview(message)}`);
     } else {
-      await deps.sendSummary(hookInput({
+      const input = hookInput({
         session_id: sessionId,
         cwd: projectDir,
         hook_event_name: 'Stop',
         last_assistant_message: message,
-      }));
+      });
+      input.spoolAtEpochMs = spoolAt();
+      await deps.sendSummary(input);
+      requestedSummaries.add(turn.uuid);
+      save();
     }
     counts.summaries++;
   };
 
-  for (const event of session.events) {
+  for (let eventIndex = 0; eventIndex < session.events.length; eventIndex++) {
+    const event = session.events[eventIndex];
     if (event.kind === 'prompt') {
       await endTurn();
-      const recordedBefore = takeRecordedPrompt(remainingPrompts, promptKey(event.text));
-      turn = { promptSent: false, promptRecordedBefore: recordedBefore, last: null };
-      if (!inWindow(event.timestampMs, options)) continue;
-      if (recordedBefore) {
-        counts.alreadyRecorded++;
+      const key = promptKey(event.text);
+      const stored = takeRecordedPrompt(recorded.prompts, claimed, key);
+      const importedBefore = importedPrompts.has(event.uuid);
+      const later = stored ? recorded.prompts.find(prompt => prompt.createdAtEpochMs > stored.createdAtEpochMs) : undefined;
+      turn = {
+        uuid: event.uuid,
+        summaryOwed: importedBefore && !requestedSummaries.has(event.uuid),
+        anchor: stored && later ? { atEpochMs: stored.createdAtEpochMs, beforeEpochMs: later.createdAtEpochMs } : null,
+        anchored: 0,
+        capturedLive: stored !== null && !importedBefore,
+        last: null,
+      };
+      if (stored) {
+        if (inWindow(event.timestampMs, options)) counts.alreadyRecorded++;
         continue;
       }
+      // Not in memory: either never sent, or an import stopped before the worker recorded it.
+      turn.summaryOwed = false;
+      if (!inWindow(event.timestampMs, options)) continue;
       if (options.dryRun) {
-        deps.log(`  prompt   ${isoOf(event.timestampMs)}  ${preview(event.text) || '[media prompt]'}`);
+        deps.log(`  prompt   ${isoOf(event.timestampMs)}  ${preview(event.text) || MEDIA_PROMPT_PLACEHOLDER}`);
       } else {
         await waitForBacklog(deps);
+        const wait = (lastSentAt.get(key) ?? Number.NEGATIVE_INFINITY) + SAME_PROMPT_GAP_MS - deps.now();
+        if (wait > 0) await deps.sleep(wait);
+        importedPrompts.add(event.uuid);
+        save();
         await sendPromptWithRetry(deps, hookInput({
           session_id: sessionId,
           cwd: projectDir,
@@ -310,8 +399,9 @@ async function replaySession(
           prompt: event.text,
           transcript_path: session.transcriptPath,
         }));
+        lastSentAt.set(key, deps.now());
       }
-      turn.promptSent = true;
+      turn.summaryOwed = !requestedSummaries.has(event.uuid);
       counts.prompts++;
       continue;
     }
@@ -325,7 +415,7 @@ async function replaySession(
     }
 
     if (!inWindow(event.timestampMs, options)) continue;
-    if (recorded.toolUseIds.has(event.toolUseId) || (legacyCapture && (!turn || turn.promptRecordedBefore))) {
+    if (recorded.toolUseIds.has(event.toolUseId) || (legacyCapture && (!turn || turn.capturedLive))) {
       counts.alreadyRecorded++;
       continue;
     }
@@ -334,7 +424,9 @@ async function replaySession(
       const agent = event.agentId ? `  (subagent ${event.agentType ?? event.agentId})` : '';
       deps.log(`  tool use ${isoOf(event.timestampMs)}  ${event.toolName}  ${event.toolUseId}${event.failed ? '  failed' : ''}${agent}`);
     } else {
-      await deps.sendToolUse(hookInput(toolHookPayload(sessionId, projectDir, event)));
+      const input = hookInput(toolHookPayload(sessionId, projectDir, event));
+      input.spoolAtEpochMs = spoolAt();
+      await deps.sendToolUse(input);
       recorded.toolUseIds.add(event.toolUseId);
       if (counts.toolUses % 20 === 19) await waitForBacklog(deps);
     }
@@ -363,6 +455,11 @@ export async function runTranscriptImport(
     return result;
   }
 
+  if (!options.dryRun && deps.usesServerRuntime()) {
+    result.error = 'the hooks send to the hosted server, and an import can only check what the local worker already holds; switch the runtime to worker first';
+    return result;
+  }
+
   if (!options.dryRun && !(await deps.ensureWorker())) {
     result.error = 'the MemIndex worker is not running and could not be started';
     return result;
@@ -377,7 +474,7 @@ export async function runTranscriptImport(
     result.sessionsScanned++;
     let session: ClaudeCodeSession;
     try {
-      session = await readClaudeCodeSession(files);
+      session = await readClaudeCodeSession(files, timestampMs => inWindow(timestampMs, options));
     } catch (error) {
       deps.log(`Skipped ${files.transcriptPath}: ${error instanceof Error ? error.message : String(error)}`);
       continue;
@@ -407,7 +504,8 @@ export async function runTranscriptImport(
     let counts: SessionCounts;
     try {
       counts = await withProjectDir(projectDir, () =>
-        replaySession(session, projectDir, recorded ?? { prompts: [], toolUseIds: new Set() }, options, deps));
+        replaySession(session, projectDir, recorded ?? { prompts: [], toolUseIds: new Set(), hasObservations: false },
+          deps.readLedger(session.sessionId), options, deps));
     } catch (error) {
       result.error = `session ${session.sessionId}: ${error instanceof Error ? error.message : String(error)}`;
       break;
@@ -443,28 +541,49 @@ async function readJson(path: string): Promise<unknown> {
 }
 
 async function readRecordedFromWorker(sessionId: string): Promise<RecordedSession | null> {
+  const session = encodeURIComponent(sessionId);
   try {
-    const prompts: string[] = [];
+    const prompts: RecordedPrompt[] = [];
     for (let offset = 0; ; offset += 100) {
-      const page = await readJson(`/api/prompts?contentSessionId=${encodeURIComponent(sessionId)}&limit=100&offset=${offset}`) as {
-        items?: Array<{ prompt_text?: unknown }>;
+      const page = await readJson(`/api/prompts?contentSessionId=${session}&limit=100&offset=${offset}`) as {
+        items?: Array<{ prompt_text?: unknown; created_at_epoch?: unknown }>;
         hasMore?: boolean;
       };
-      for (const item of page.items ?? []) if (typeof item.prompt_text === 'string') prompts.push(item.prompt_text);
+      for (const item of page.items ?? []) {
+        if (typeof item.prompt_text === 'string' && typeof item.created_at_epoch === 'number') {
+          prompts.push({ text: item.prompt_text, createdAtEpochMs: item.created_at_epoch });
+        }
+      }
       if (!page.hasMore) break;
     }
+    prompts.sort((a, b) => a.createdAtEpochMs - b.createdAtEpochMs);
     const toolUseIds = new Set<string>();
     for (let offset = 0; ; offset += 500) {
-      const page = await readJson(`/api/tool-uses?session=${encodeURIComponent(sessionId)}&limit=500&offset=${offset}&orderBy=date_asc`) as {
+      const page = await readJson(`/api/tool-uses?session=${session}&limit=500&offset=${offset}&orderBy=date_asc`) as {
         toolUses?: Array<{ tool_use_id?: unknown }>;
       };
       const rows = page.toolUses ?? [];
       for (const row of rows) if (typeof row.tool_use_id === 'string') toolUseIds.add(row.tool_use_id);
       if (rows.length < 500) break;
     }
-    return { prompts, toolUseIds };
+    const observations = await readJson(`/api/observations?contentSessionId=${session}&limit=1`) as { items?: unknown[] };
+    return { prompts, toolUseIds, hasObservations: (observations.items?.length ?? 0) > 0 };
   } catch {
     return null;
+  }
+}
+
+function ledgerPath(sessionId: string): string {
+  return join(resolveDataDir(), 'state', 'transcript-import', `${sessionId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
+}
+
+function readLedgerFile(sessionId: string): ImportLedger {
+  try {
+    const parsed = JSON.parse(readFileSync(ledgerPath(sessionId), 'utf8')) as Partial<ImportLedger>;
+    const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+    return { prompts: strings(parsed.prompts), summaries: strings(parsed.summaries) };
+  } catch {
+    return { prompts: [], summaries: [] };
   }
 }
 
@@ -498,6 +617,10 @@ export function defaultTranscriptImportDeps(): TranscriptImportDeps {
       await summarizeHandler.execute(input);
     },
     readRecorded: readRecordedFromWorker,
+    readLedger: readLedgerFile,
+    saveLedger: (sessionId, ledger) => writeJsonFileAtomic(ledgerPath(sessionId), ledger),
+    usesServerRuntime: () => resolveRuntimeContext().runtime === 'server',
+    now: () => Date.now(),
     backlog: workerBacklog,
     ensureWorker: () => ensureWorkerRunning(),
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
