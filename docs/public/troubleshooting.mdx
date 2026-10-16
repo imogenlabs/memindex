@@ -698,9 +698,9 @@ Failed with non-blocking status code: ""bun"" is not recognized as an internal o
    sqlite3 ~/.memindex/memindex.db "VACUUM;"
    ```
 
-4. Nuclear option - recreate database:
+4. Last resort - set the database aside and start a new one (the old file is kept):
    ```bash
-   rm ~/.memindex/memindex.db
+   mv ~/.memindex/memindex.db ~/.memindex/memindex.db.broken
    npm run worker:start  # Will recreate schema
    ```
 

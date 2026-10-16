@@ -752,11 +752,8 @@ rm -rf plugin/scripts/*.js plugin/scripts/*.cjs
 
 ### Tests Fail
 
-1. Check database:
-   ```bash
-   rm ~/.memindex/memindex.db
-   npm test
-   ```
+1. Tests run in CI. Each test uses its own temporary store; never delete
+   `~/.memindex` to reset a test, because that is your real memory.
 
 2. Check worker status:
    ```bash
