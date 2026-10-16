@@ -11,7 +11,11 @@ MemIndex seamlessly preserves context across sessions by automatically capturing
 
 ## Quick Start
 
-Install with a single command:
+<Note>
+MemIndex is not released yet. Sign up at [memindex.ai](https://memindex.ai) to hear when it ships.
+</Note>
+
+Once it is out, install with a single command:
 
 ```bash
 npx memindex install
@@ -67,7 +71,7 @@ Restart Claude Code. Context from previous sessions will automatically appear in
 
 **Core Components:**
 1. **5 Lifecycle Hooks** - SessionStart, UserPromptSubmit, PostToolUse, Summary (Stop), SessionEnd
-2. **Worker Service** - Express HTTP API managed by Bun on a per-user port (default `37700 + (uid % 100)`)
+2. **Worker Service** - Express HTTP API managed by Bun on a per-user port (default `38700 + (uid % 100)`)
 3. **SQLite Database** - Stores sessions, observations, summaries with FTS5 search
 4. **Chroma Vector Index** - Optional embedding-based semantic search
 5. **MCP / Skill Search Tools** - Query historical context with natural language

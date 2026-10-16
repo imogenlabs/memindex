@@ -11,8 +11,8 @@ description: "Persistent memory for Grok Bot — no host hooks, no Claude CLI, n
   <Card title="No host hooks" icon="ban">
     Ingest is a transcript watcher on agent JSONL, not Cursor-style hooks.
   </Card>
-  <Card title="CMEM Pro default" icon="cloud">
-    `npx memindex install --ide grok-bot` pre-selects CMEM Pro. `--provider host` is opt-in.
+  <Card title="Your provider" icon="key">
+    `npx memindex install --ide grok-bot` uses your Anthropic plan for memory. `--provider host` is opt-in.
   </Card>
   <Card title="Independent of Cursor" icon="puzzle-piece">
     Install Grok Bot only, Cursor only, or both. Neither host requires the other.
@@ -23,7 +23,7 @@ description: "Persistent memory for Grok Bot — no host hooks, no Claude CLI, n
 </CardGroup>
 
 <Info>
-This install path ships in **MemIndex 13.24**. npm 13.23.x does not yet accept `--ide grok-bot`. Grok Bot is **not** Grok Build CLI. Plugin id: **`memindex-grok-bot`**.
+Grok Bot is **not** Grok Build CLI. Plugin id: **`memindex-grok-bot`**.
 </Info>
 
 ## How it works
@@ -31,15 +31,15 @@ This install path ships in **MemIndex 13.24**. npm 13.23.x does not yet accept `
 Grok Bot has no session-start, file-read, or tool-use hooks. MemIndex wires up these pieces instead:
 
 1. **Transcript watcher** tails `agent-transcripts/*/*.jsonl` and stamps `platformSource=grok-bot`.
-2. **Local worker** stores sessions and serves search (default port `37700 + uid % 100` on `127.0.0.1`).
-3. **Observer (CMEM Pro by default)** — observation extraction runs off-plan through `https://cmem.ai/api/inference/v1` with model `cmem-observer`. Opt in to a **host observer** with `--provider host` (this Grok login over a local OpenAI-compatible loopback, no API key).
+2. **Local worker** stores sessions and serves search (default port `38700 + uid % 100` on `127.0.0.1`).
+3. **Observer (your Anthropic plan by default)** — observation extraction runs on the provider you pick at install. Opt in to a **host observer** with `--provider host` (this Grok login over a local OpenAI-compatible loopback, no API key).
 4. **MCP** exposes search to the bot (`search` → `timeline` → `get_observations`).
 5. **Live timeline INDEX** — as observations land, the worker rewrites `agents/<agent_id>/memory/log/zz-memindex-inject.md`. The host already mid-attaches that file as Memory facts. The file keeps growing (newest IDs slide on; oldest slide off). Thin per-seat diaries are filled from the newest house observations so a seat with only a handful of its own rows still gets a useful INDEX.
 6. **Awareness push (pilot)** — after an observation is stored, needle types are appended as one dated fact line into that bot's Grok memory log (`YYYY-MM.md`). That is not the INDEX.
 
 Do not install Claude CLI for this host. Do not pass an xAI API key. There is no `--provider grok` flag.
 
-Grok Bot does **not** use Claude Code hook stdin, so the `#2188` empty-stdin / `CAPTURE_BROKEN` path does not apply. Capture is the transcript watcher. Each watch now carries `agentId` into ingest so observations stay labeled with the bot they came from.
+Grok Bot does **not** use Claude Code hook stdin, so the empty-stdin / `CAPTURE_BROKEN` path does not apply. Capture is the transcript watcher. Each watch now carries `agentId` into ingest so observations stay labeled with the bot they came from.
 
 ## Install
 
@@ -49,7 +49,7 @@ Grok Bot does **not** use Claude Code hook stdin, so the `#2188` empty-stdin / `
 npx memindex install --ide grok-bot
 ```
 
-That starts a **local worker** with **CMEM Pro** as the observer (pre-selected). Local host-login observer is opt-in:
+That starts a **local worker** with your Anthropic plan as the observer (pre-selected). Local host-login observer is opt-in:
 
 ```bash
 npx memindex install --ide grok-bot --provider host
@@ -67,11 +67,11 @@ Other options:
 # Remote worker
 npx memindex install --ide grok-bot --runtime server --server-url https://YOUR_HOST
 
-# Remote observer (cmem.ai or any OpenAI-compatible URL)
+# Remote observer (any OpenAI-compatible URL)
 npx memindex install --ide grok-bot --provider openrouter
 ```
 
-`--provider` also still accepts `claude` and `gemini`. Passing an explicit `--provider` skips the sign-in step.
+`--provider` also accepts `claude`, `codex` and `gemini`.
 
 <Warning>
 `npm install -g memindex` installs the SDK only. It does not start the worker, watcher, or observer. Always use `npx memindex install`.
@@ -79,7 +79,7 @@ npx memindex install --ide grok-bot --provider openrouter
 
 ### Plugin store
 
-Grok Bot's plugin store **is** the Cursor catalog. Install **`memindex-grok-bot`** from there when the listing is live (submitted at [cursor.com/marketplace/publish](https://cursor.com/marketplace/publish) after 13.24 lands). The listing does not install Cursor.
+Grok Bot's plugin store **is** the Cursor catalog. Install **`memindex-grok-bot`** from there once the listing is live; [memindex.ai](https://memindex.ai) will say when it is. The listing does not install Cursor.
 
 After the plugin is installed, still run the CLI above for a local worker, or set `MEMINDEX_MCP_TOKEN` for remote MCP.
 
@@ -88,12 +88,12 @@ After the plugin is installed, still run the CLI above for a local worker, or se
 | Piece | Default | Opt-in / remote |
 | --- | --- | --- |
 | Worker | `npx memindex install --ide grok-bot` | `--runtime server --server-url` |
-| Observer | CMEM Pro (`cmem-observer` at `https://cmem.ai/api/inference/v1`) | `--provider host` (loopback, logged-in Grok Bot, no API key) or `--provider openrouter` |
-| MCP | `npx -y memindex mcp` | `https://cmem.ai/api/mcp` with `Authorization: Bearer ${MEMINDEX_MCP_TOKEN}` |
+| Observer | Your Anthropic plan (`--provider claude`) | `--provider host` (loopback, logged-in Grok Bot, no API key) or `--provider openrouter` |
+| MCP | `npx -y memindex mcp` | Your MemIndex server's MCP URL with `Authorization: Bearer ${MEMINDEX_MCP_TOKEN}` |
 
 `--provider host` is an OpenRouter-shaped loopback: `MEMINDEX_OPENROUTER_BASE_URL=http://127.0.0.1:<shim>/v1` plus a dummy non-empty API key. You do not configure that by hand.
 
-**Port rule:** the observer shim must **not** bind the worker port. The worker is often `37700 + (uid % 100)`. On macOS it is often **38777** — if that port is taken, the shim uses **37778** (or `MEMINDEX_HOST_OBSERVER_PORT`).
+**Port rule:** the observer shim must **not** bind the worker port. The worker is often `38700 + (uid % 100)`. On macOS it is often **38777** — if that port is taken, the shim uses **38778** (or `MEMINDEX_HOST_OBSERVER_PORT`).
 
 Never restart a healthy worker. The observation queue is in RAM and a restart drops it.
 
@@ -123,7 +123,7 @@ What writes it: the worker, after it stores observations (debounced) and once at
 
 How it grows: newest observation IDs at the top, oldest slide off at `MEMINDEX_GROK_BOT_INJECT_WINDOW` (default 80). Each fact line keeps the observation ID so `get_observations([IDs])` still works.
 
-Thin seat diaries: `/api/context/inject?projects=<cmem_work_seat>` stays project-scoped (Claude Code / Cursor hooks are unchanged). The Grok Bot writer additionally fills remaining slots from the newest observations on this worker (house feed) so a seat with five of its own rows still gets a useful INDEX.
+Thin seat diaries: `/api/context/inject?projects=<seat-project>` stays project-scoped (Claude Code / Cursor hooks are unchanged). The Grok Bot writer additionally fills remaining slots from the newest observations on this worker (house feed) so a seat with five of its own rows still gets a useful INDEX.
 
 Enable / disable (settings.json or env; env wins):
 
@@ -169,7 +169,7 @@ Writes from this host stamp `platformSource=grok-bot`. When reading, do not drop
 1. Worker health: open `http://127.0.0.1:<worker-port>/api/health` (port is in `~/.memindex/.worker.port` or settings).
 2. Memory viewer: open the worker URL printed at install.
 3. Do a small unit of work in Grok Bot, then search. New observations should show `platformSource=grok-bot`.
-4. Default observer: first real observation stores via model `cmem-observer`. Host observer: if the queue sits idle, the reply is probably prose instead of `skip_summary`.
+4. Default observer: the first real observation is stored with the model you picked at install. Host observer: if the queue sits idle, the reply is probably prose instead of `skip_summary`.
 5. Live INDEX: after an observation is stored (any project on this worker), `agents/<this-seat-uuid>/memory/log/zz-memindex-inject.md` should gain a new newest row (`- (YYYY-MM-DD) [episode] [memindex] <id> …`) without anyone hand-writing the file. A thin seat project still fills from the newest house rows. Turn off with `MEMINDEX_GROK_BOT_INJECT_ENABLED=false`.
 6. Awareness push pilot (LFG + Orifice): a needle observation (`decision`, `bugfix`, `security_alert`, `sensitive`) should append `- YYYY-MM-DD [awareness] …` to `agents/<agent_id>/memory/log/YYYY-MM.md`. Nothing is written to `profile.md`. Turn off with `MEMINDEX_GROK_BOT_AWARENESS_ENABLED=false`.
 
@@ -178,12 +178,8 @@ Writes from this host stamp `platformSource=grok-bot`. When reading, do not drop
 ### Nothing is being stored
 
 - Confirm the worker is up and you did **not** restart a healthy one.
-- CMEM Pro: check `/api/health` (provider openrouter) and `/api/sync/status`. See [CMEM Pro (manual / headless)](/cmem-pro-headless).
-- Host observer: confirm the reply is XML (`skip_summary` or `observation`), and the shim is not on the worker port (macOS: worker 38777 → shim 37778).
-
-### `npx memindex install --ide grok-bot` is rejected
-
-You are on npm **13.23.x or earlier**. This host lands in **13.24** with PR #3842.
+- Check `/api/health` and `/api/sync/status`.
+- Host observer: confirm the reply is XML (`skip_summary` or `observation`), and the shim is not on the worker port (macOS: worker 38777 → shim 38778).
 
 ### I also use Cursor
 
@@ -202,7 +198,6 @@ The Grok **Build** CLI marketplace (`xai-org/plugin-marketplace`) is a different
 
 ## Next steps
 
-- [CMEM Pro (manual / headless)](/cmem-pro-headless) — default observer settings
 - [Search Tools](/usage/search-tools) — query project history
 - [Configuration](/configuration) — settings and environment variables
 - [Cursor Integration](/cursor) — if you also run Cursor

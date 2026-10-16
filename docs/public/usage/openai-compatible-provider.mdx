@@ -26,11 +26,6 @@ But it carries three things that belong to openrouter.ai specifically:
   host the base URL names, so pointing it at NVIDIA announces MemIndex's
   OpenRouter identity to NVIDIA.
 - **`usage: { include: true }`**, gated on the URL containing `openrouter.ai`.
-- **The cmem.ai gateway's credential-pinning rules**, which decide when a
-  persisted base URL pins a persisted key. Those rules exist so an
-  account-delivered gateway credential is never sent somewhere else — correct,
-  and irrelevant to an endpoint you configured yourself, but you still share
-  the same three settings keys with them.
 
 This provider has its own settings keys and sends a deliberately plain request
 body: `model`, `messages`, `temperature`, `max_tokens`, and nothing else. Strict
@@ -38,8 +33,7 @@ servers (vLLM in particular) reject unknown fields. `max_tokens` is
 `MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS` (4096 by default); a model that only
 accepts `max_completion_tokens` gets the request again with that field.
 
-A MemIndex observer key (`cm_pro_…`) is never sent to these endpoints. Use the
-key the endpoint issued.
+Use the key the endpoint issued.
 
 ## Quick start: NVIDIA NIM
 

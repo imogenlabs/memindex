@@ -13,7 +13,7 @@ icon: plug
 ### Worker Service Basics
 
 ```typescript
-// Resolve the worker port at runtime. The default is per-user (37700 + uid % 100),
+// Resolve the worker port at runtime. The default is per-user (38700 + uid % 100),
 // or whatever the user set via MEMINDEX_WORKER_PORT / settings.json. Read it from
 // process.env.MEMINDEX_WORKER_PORT, then ~/.memindex/settings.json
 // (MEMINDEX_WORKER_PORT key), then fall back to the deterministic default.
@@ -50,7 +50,7 @@ GET /api/context/recent?project=my-project&limit=3
 ```bash
 MEMINDEX_MODEL=claude-haiku-4-5-20251001  # Default Claude model for observations/summaries
 MEMINDEX_CONTEXT_OBSERVATIONS=50          # Observations injected at SessionStart
-MEMINDEX_WORKER_PORT=                     # Optional override; default = 37700 + (uid % 100)
+MEMINDEX_WORKER_PORT=                     # Optional override; default = 38700 + (uid % 100)
 MEMINDEX_DATA_DIR=                        # Optional override for the data directory
 MEMINDEX_PYTHON_VERSION=3.13              # Python version for chroma-mcp
 ```
@@ -76,7 +76,7 @@ The worker API is harness-agnostic. MemIndex ships first-party installers and ad
 | Cursor | `cursor` | `~/.cursor/hooks.json`, `~/.cursor/mcp.json` | `npx memindex install --ide cursor` |
 | Windsurf | `windsurf` | `~/.codeium/windsurf/hooks.json` | `npx memindex install --ide windsurf` |
 | OpenCode | `opencode` | `~/.config/opencode/plugins/memindex.js`, `~/.config/opencode/opencode.json` | `npx memindex install --ide opencode` |
-| OpenClaw | `openclaw` | OpenClaw gateway plugin config | `curl -fsSL https://install.cmem.ai/openclaw.sh \| bash` |
+| OpenClaw | `openclaw` | OpenClaw gateway plugin config | Manual setup ([OpenClaw Integration](/openclaw-integration)) |
 | Antigravity CLI | `antigravity-cli` | `~/.gemini/settings.json`, `~/.gemini/.../mcp_config.json` | `npx memindex install --ide antigravity` |
 | Kimi Code | `kimi` | `~/.kimi-code/config.toml`, `~/.kimi-code/mcp.json` | `npx memindex kimi install` |
 
@@ -88,7 +88,7 @@ The OpenCode plugin needs OpenCode 1.3.4 or later, and supports both OpenCode 1 
 
 ```plaintext
 Platform Hook/Extension
-  → HTTP Request to Worker (`${WORKER_BASE_URL}` — per-user, default 37700+uid%100)
+  → HTTP Request to Worker (`${WORKER_BASE_URL}` — per-user, default 38700+uid%100)
     → Route Handler (SessionRoutes/DataRoutes/SearchRoutes/etc.)
       → Domain Service (SessionManager/SearchManager/DatabaseManager)
         → Database (SQLite3 + Chroma vector DB)
@@ -1168,7 +1168,7 @@ describe('Worker Integration', () => {
   beforeAll(async () => {
     // Start worker process
     workerProcess = spawn('node', ['dist/worker-service.js'], {
-      env: { ...process.env, MEMINDEX_WORKER_PORT: '37778' }
+      env: { ...process.env, MEMINDEX_WORKER_PORT: '38778' }
     });
 
     // Wait for worker to be ready
@@ -1180,7 +1180,7 @@ describe('Worker Integration', () => {
   });
 
   it('should respond to health check', async () => {
-    const response = await fetch('http://localhost:37778/api/health');
+    const response = await fetch('http://localhost:38778/api/health');
     expect(response.ok).toBe(true);
   });
 });

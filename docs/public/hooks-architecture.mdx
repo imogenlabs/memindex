@@ -20,7 +20,7 @@ MemIndex is fundamentally a **hook-driven system**. Every piece of functionality
 └─────────────────────────────────────────────────────────┘
     ↓ ↓ ↓             ↓               ↓          ↓
 ┌─────────────────────────────────────────────────────────┐
-│                  CLAUDE-MEM SYSTEM                       │
+│                  MEMINDEX SYSTEM                         │
 │                                                          │
 │  Smart      Worker      Context    New        Obs       │
 │  Install    Start       Inject     Session    Capture   │
@@ -498,7 +498,7 @@ npm run worker:stop
 
 ### Worker HTTP API
 
-**Technology:** Express.js REST API on the worker's per-user port (default `37700 + (uid % 100)`, override via `MEMINDEX_WORKER_PORT`)
+**Technology:** Express.js REST API on the worker's per-user port (default `38700 + (uid % 100)`, override via `MEMINDEX_WORKER_PORT`)
 
 **Endpoints:**
 
@@ -658,7 +658,7 @@ claude --debug
 # Test context hook
 echo '{
   "session_id": "test123",
-  "cwd": "/Users/alex/projects/my-app",
+  "cwd": "/Users/you/projects/my-app",
   "hook_event_name": "SessionStart",
   "source": "startup"
 }' | node plugin/scripts/context-hook.js
@@ -766,9 +766,9 @@ LIMIT 20
 
 **Privacy guarantees:**
 - All data stored locally in `~/.memindex/memindex.db`
-- No cloud uploads (API calls only for AI compression). Local installs contact cmem.ai once, at signup, to create the sign-in link, with a numbers-only usage summary (observation counts and token totals, no prompts, paths, or project names); nothing else is sent to cmem.ai.
+- No cloud uploads (API calls only for AI compression).
 - SQLite file permissions: user-only read/write
-- Product telemetry is opt-out and never carries prompts, code, or paths — see [Telemetry](/telemetry)
+- Product telemetry is off unless you turn it on, and never carries prompts, code, or paths — see [Telemetry](/telemetry)
 
 ### API Key Protection
 

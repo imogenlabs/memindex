@@ -2,37 +2,9 @@
 
 This guide walks through setting up the memindex plugin on an OpenClaw gateway. By the end, your agents will have persistent memory across sessions via system prompt context injection, and optionally a real-time observation feed streaming to a messaging channel.
 
-## Quick Install (Recommended)
+## Quick Install
 
-Run this one-liner to install everything automatically:
-
-```bash
-curl -fsSL https://install.cmem.ai/openclaw.sh | bash
-```
-
-The installer handles dependency checks (Bun, uv), plugin installation, memory slot configuration, AI provider setup, worker startup, and optional observation feed configuration — all interactively.
-
-### Install with options
-
-Pre-select your AI provider and API key to skip interactive prompts:
-
-```bash
-curl -fsSL https://install.cmem.ai/openclaw.sh | bash -s -- --provider=gemini --api-key=YOUR_KEY
-```
-
-For fully unattended installation (defaults to Claude Max Plan, skips observation feed):
-
-```bash
-curl -fsSL https://install.cmem.ai/openclaw.sh | bash -s -- --non-interactive
-```
-
-To upgrade an existing installation (preserves settings, updates plugin):
-
-```bash
-curl -fsSL https://install.cmem.ai/openclaw.sh | bash -s -- --upgrade
-```
-
-After installation, skip to [Step 4: Restart the Gateway and Verify](#step-4-restart-the-gateway-and-verify) to confirm everything is working.
+The one-line OpenClaw installer is not published yet; [memindex.ai](https://memindex.ai) will say when it is. Until then, follow the manual setup below.
 
 ---
 

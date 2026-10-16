@@ -1,9 +1,9 @@
 ---
-title: "Cloud Sync (cmem.ai Pro)"
+title: "Cloud Sync"
 description: "Two-lane multi-device sync of your memory database — durable HTTP push/pull through a per-user sync hub, with optional Realtime live updates as a speed layer."
 ---
 
-# Cloud Sync (cmem.ai Pro)
+# Cloud Sync
 
 Cloud sync replicates your local memory database across your devices through a
 **per-user sync hub** — an ordered log of everything your devices write. It is
@@ -35,7 +35,7 @@ retarget the affected rows on every device).
 
 <Warning>
 **Privacy:** cloud sync uploads your observation narratives and your full
-prompt text to the sync hub under your cmem.ai account. Don't enable it if
+prompt text to the sync hub you connect it to. Don't enable it if
 that content must stay on your machine.
 </Warning>
 
@@ -100,26 +100,22 @@ Cloud sync is active when **all three** of the token, the user id, and the hub
 URL are non-empty — there is no separate enable flag; blank any one of them to
 turn sync off.
 
-1. A **cmem.ai Pro sync token and user id** (from **cmem.ai → Connect**).
-2. A **sync hub URL** in `MEMINDEX_CLOUD_SYNC_HUB_URL`: `https://sync.cmem.ai`,
-   which the installer writes for you (source in `services/sync-api/`). A hub
-   URL pinned to the older Cloudflare Workers hub is moved to it automatically.
+1. A **sync token and user id** issued by your sync hub.
+2. A **sync hub URL** in `MEMINDEX_CLOUD_SYNC_HUB_URL` (source in `services/sync-api/`).
 
-To connect, run `npx memindex install` in your terminal and choose **CMEM
-Pro**. The installer signs you in through the browser, writes all three values
-into `~/.memindex/settings.json` (mode `0600`), and restarts the worker. The
-`/cloud-sync` skill in Claude Code checks status, points you to the installer
-for setup, and verifies the installed client can reach SyncHub. It never asks
-you to paste the token into the chat, because anything pasted there lands in the
-session transcript. For CI or a remote box, see
-[headless setup](/cmem-pro-headless).
+Hosted sync from MemIndex is not available yet; [memindex.ai](https://memindex.ai)
+will say when it is. Until then, write all three values into
+`~/.memindex/settings.json` (mode `0600`) and restart the worker. The
+`/cloud-sync` skill in Claude Code checks status and verifies the installed
+client can reach the hub. Never paste the token into the chat, because anything
+pasted there lands in the session transcript.
 
 ## Settings
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `MEMINDEX_CLOUD_SYNC_TOKEN` | `''` | Your cmem.ai sync token (from **cmem.ai → Connect**). Sent as `Authorization: Bearer`. |
-| `MEMINDEX_CLOUD_SYNC_USER_ID` | `''` | Your cmem.ai user id (from **cmem.ai → Connect**). All your devices share it — it names your hub log. |
+| `MEMINDEX_CLOUD_SYNC_TOKEN` | `''` | Your sync token, issued by your hub. Sent as `Authorization: Bearer`. |
+| `MEMINDEX_CLOUD_SYNC_USER_ID` | `''` | Your user id on the hub. All your devices share it — it names your hub log. |
 | `MEMINDEX_CLOUD_SYNC_HUB_URL` | `''` | Sync hub base URL. **Empty = sync off.** |
 | `MEMINDEX_CLOUD_SYNC_WS` | `'true'` | Live updates over Realtime. `'false'` disables live updates (HTTP polling only); sync stays fully correct at poll latency. |
 | `MEMINDEX_CLOUD_SYNC_DEVICE_ID` | `''` | Stable identity of this machine. A fresh UUID is minted and persisted on first start. Don't edit it: every row is attributed to its origin device. |

@@ -155,7 +155,7 @@ The runtime install (Bun, uv, `bun install`) is performed by `npx memindex insta
 See [Plugin Hooks](/architecture/hooks) for detailed hook documentation.
 
 ### 2. Worker Service
-Express.js HTTP server on a per-user port (default `37700 + (uid % 100)`, override via `MEMINDEX_WORKER_PORT`) with:
+Express.js HTTP server on a per-user port (default `38700 + (uid % 100)`, override via `MEMINDEX_WORKER_PORT`) with:
 - Search HTTP API endpoints
 - Viewer UI HTTP/SSE endpoints
 - Async observation processing via the Claude Agent SDK (or Gemini / OpenRouter)
