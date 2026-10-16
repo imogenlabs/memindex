@@ -160,7 +160,7 @@ describe('first-party harness installers', () => {
       expect(text).toContain('Pi 1.0.2 and 1.0.4');
       expect(text).toContain('other or unknown versions need a compatibility check');
       expect(text).toContain('Check your Pi version and update Pi if needed');
-      expect(text).toContain('docs/pi-native-capture.md');
+      expect(text).not.toContain('github.com');
     }
   });
 
@@ -180,7 +180,7 @@ describe('first-party harness installers', () => {
     expect(text).toContain('Automatic memory capture is not verified');
     expect(text).toContain('Pi 0.79.6 provides manual recall only');
     expect(text).toContain('other or unknown versions need a compatibility check');
-    expect(text).toContain('docs/pi-native-capture.md');
+    expect(text).not.toContain('github.com');
   });
 
   it.each(['LICENSE', 'NOTICE', 'pi/THIRD-PARTY-LICENSE.txt', 'pi/TYPEBOX-LICENSE.txt', 'pi/TYPEBOX-PROVENANCE.json', 'dist/pi-extension/TYPEBOX-LICENSE.txt'])
