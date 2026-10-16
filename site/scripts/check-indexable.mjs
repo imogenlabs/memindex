@@ -46,7 +46,11 @@ function metaContent(html, key, value) {
 function parsePage(html) {
   const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
   const canonicalTag = tags(html, "link").find((t) => (attr(t, "rel") ?? "").toLowerCase().split(/\s+/).includes("canonical"));
-  const robots = [metaContent(html, "name", "robots"), metaContent(html, "name", "googlebot")].filter(Boolean).join(",");
+  // Every robots tag counts: crawlers combine them and obey the strictest.
+  const robots = tags(html, "meta")
+    .filter((t) => /^(robots|googlebot|bingbot)$/i.test(attr(t, "name") ?? ""))
+    .map((t) => attr(t, "content") ?? "")
+    .join(",");
 
   const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*)<\/body>/i);
   const body = (bodyMatch ? bodyMatch[1] : "")
@@ -212,6 +216,7 @@ const CASES = [
   ["missing description", (s) => (s.pages["a/index.html"] = goodPage("/a", "Page A").replace(/<meta name="description"[^>]*>/, "")), /\/a: no meta description/],
   ["too few internal links", (s) => (s.pages["a/index.html"] = goodPage("/a", "Page A").replace(/<nav>.*<\/nav>/, '<nav><a href="https://example.com/">x</a></nav>')), /only 0 internal links/],
   ["noindex on a page", (s) => (s.pages["a/index.html"] = goodPage("/a", "Page A", '<meta name="robots" content="noindex"/>')), /\/a: marked noindex/],
+  ["noindex in a second robots tag", (s) => (s.pages["a/index.html"] = goodPage("/a", "Page A", '<meta name="robots" content="index, follow"/><meta name="googlebot" content="noindex"/>')), /\/a: marked noindex/],
   ["Disallow: / in robots.txt", (s) => (s.robots = `User-agent: *\nDisallow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`), /contains Disallow: \//],
   ["robots.txt without a Sitemap line", (s) => (s.robots = "User-agent: *\nAllow: /\n"), /robots.txt: no "Sitemap:/],
   ["built page missing from the sitemap", (s) => (s.sitemap = [`${SITE_URL}/`, `${SITE_URL}/a`]), /\/b: built but missing from sitemap/],
