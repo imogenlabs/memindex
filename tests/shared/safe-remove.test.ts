@@ -145,9 +145,10 @@ describe('the script twin refuses exactly what the product helper refuses', () =
 });
 
 describe('no recursive delete outside the guarded helpers', () => {
-  it('finds none in src or scripts', () => {
+  it('finds none in src, scripts or the site', () => {
     const helpers = [join(srcRoot, 'shared', 'safe-remove.ts'), join(scriptsRoot, 'safe-remove.cjs')];
-    const offenders = [...sourceFiles(srcRoot), ...sourceFiles(scriptsRoot)]
+    const siteRoots = [join(repoRoot, 'site', 'app'), join(repoRoot, 'site', 'scripts')];
+    const offenders = [srcRoot, scriptsRoot, ...siteRoots].flatMap(dir => sourceFiles(dir))
       .filter(file => !helpers.includes(file))
       .flatMap(file => recursiveDeletes(readFileSync(file, 'utf8')).map(n => `${relative(repoRoot, file)}:${n}`));
     expect(offenders).toEqual([]);
