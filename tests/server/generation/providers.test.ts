@@ -20,7 +20,10 @@ import {
 import { ModeManager } from '../../../src/services/domain/ModeManager.js';
 import { parseAgentXml } from '../../../src/sdk/parser.js';
 import { assistantText } from '../../../src/shared/assistant-text.js';
-import { OpenRouterObservationProvider } from '../../../src/server/generation/providers/OpenRouterObservationProvider.js';
+import {
+  OpenRouterObservationProvider,
+  SERVER_OPENROUTER_DEFAULT_MODEL,
+} from '../../../src/server/generation/providers/OpenRouterObservationProvider.js';
 import { buildServerGenerationPrompt } from '../../../src/server/generation/providers/shared/prompt-builder.js';
 import type { ServerGenerationContext } from '../../../src/server/generation/providers/shared/types.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
@@ -762,7 +765,10 @@ describe('OpenRouterObservationProvider', () => {
     expect(body.model).toBe('deepseek-chat');
   });
 
-  it('defaults to the worker OpenRouter model, not the retired anthropic/claude-3.5-sonnet', async () => {
+  // AMEM-48: the server picks its own note writer. The worker's
+  // MEMINDEX_OPENROUTER_MODEL default is what local installs run, and it must
+  // not move with it.
+  it('defaults to the server note writer, leaving the worker default alone (AMEM-48)', async () => {
     const capturing = new CapturingFetch(
       jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
     );
@@ -770,10 +776,115 @@ describe('OpenRouterObservationProvider', () => {
 
     const result = await provider.generate(makeContext());
 
-    const body = JSON.parse(String(capturing.lastInit?.body)) as { model?: string };
-    const workerDefault = SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL;
-    expect(body.model).toBe(workerDefault);
+    const body = JSON.parse(String(capturing.lastInit?.body)) as { model?: string; reasoning?: unknown };
+    expect(SERVER_OPENROUTER_DEFAULT_MODEL).toBe('openai/gpt-6-luna');
+    expect(body.model).toBe(SERVER_OPENROUTER_DEFAULT_MODEL);
+    expect(result.modelId).toBe(SERVER_OPENROUTER_DEFAULT_MODEL);
     expect(body.model).not.toBe('anthropic/claude-3.5-sonnet');
-    expect(result.modelId).toBe(workerDefault);
+    expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL).toBe('cohere/north-mini-code:free');
+    expect(body.reasoning).toEqual({ effort: 'low' });
+  });
+
+  it('sends no default reasoning field with a configured model (AMEM-48)', async () => {
+    const capturing = new CapturingFetch(
+      jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
+    );
+    const provider = new OpenRouterObservationProvider({ apiKey: 'fake', model: 'z-ai/glm-5.3-flash', fetchImpl: capturing.fetch });
+    await provider.generate(makeContext());
+    const body = JSON.parse(String(capturing.lastInit?.body)) as Record<string, unknown>;
+    expect(body.model).toBe('z-ai/glm-5.3-flash');
+    expect('reasoning' in body).toBe(false);
+  });
+
+  it("merges the operator's extra body over the default model's fields (AMEM-48)", async () => {
+    const capturing = new CapturingFetch(
+      jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
+    );
+    const provider = new OpenRouterObservationProvider({
+      apiKey: 'fake', fetchImpl: capturing.fetch, extraBody: { provider: { sort: 'price' } },
+    });
+    await provider.generate(makeContext());
+    let body = JSON.parse(String(capturing.lastInit?.body)) as Record<string, unknown>;
+    expect(body.reasoning).toEqual({ effort: 'low' });
+    expect(body.provider).toEqual({ sort: 'price' });
+
+    const overriding = new OpenRouterObservationProvider({
+      apiKey: 'fake', fetchImpl: capturing.fetch, extraBody: { reasoning: { effort: 'medium' } },
+    });
+    await overriding.generate(makeContext());
+    body = JSON.parse(String(capturing.lastInit?.body)) as Record<string, unknown>;
+    expect(body.reasoning).toEqual({ effort: 'medium' });
+  });
+
+  it('sends the grounded note instructions (AMEM-48)', async () => {
+    const capturing = new CapturingFetch(
+      jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
+    );
+    const provider = new OpenRouterObservationProvider({ apiKey: 'fake', fetchImpl: capturing.fetch });
+    await provider.generate(makeContext());
+    const body = JSON.parse(String(capturing.lastInit?.body)) as { messages: Array<{ content: string }> };
+    const prompt = body.messages[0].content;
+    expect(prompt).toContain('1. Write only what the events show.');
+    expect(prompt).toContain('A file named in grep hits, imports, listings or errors is not a read.');
+    expect(prompt).toContain('Schema for each <observation> block:');
+  });
+});
+
+describe('server prompt styles (AMEM-48)', () => {
+  it('keeps the standard instructions unless a caller asks for grounded', () => {
+    const { prompt } = buildServerGenerationPrompt(makeContext());
+    expect(prompt).toContain('XML blocks summarizing durable, useful');
+    expect(prompt).not.toContain('Rules:');
+    expect(buildServerGenerationPrompt(makeContext(), { observationStyle: 'standard' }).prompt).toBe(prompt);
+  });
+
+  it('changes only the instructions: events and schema are the same bytes', () => {
+    const standard = buildServerGenerationPrompt(makeContext()).prompt;
+    const grounded = buildServerGenerationPrompt(makeContext(), { observationStyle: 'grounded' }).prompt;
+    const events = (p: string) => p.slice(0, p.indexOf('</server_beta_observation_request>'));
+    const schema = (p: string) => p.slice(p.indexOf('Schema for each <observation> block:'));
+    expect(events(grounded)).toBe(events(standard));
+    expect(schema(grounded)).toBe(schema(standard));
+    expect(grounded).toContain('XML blocks recording the durable, useful');
+    expect(grounded).toContain('<skip_summary />');
+  });
+
+  it('leaves session summaries alone', () => {
+    const context = makeContext({ sourceType: 'session_summary' });
+    expect(buildServerGenerationPrompt(context, { observationStyle: 'grounded' }).prompt)
+      .toBe(buildServerGenerationPrompt(context).prompt);
+  });
+
+  it('keeps the Claude provider on the standard instructions', async () => {
+    let sent = '';
+    const provider = new ClaudeObservationProvider({
+      apiKey: 'fake',
+      fetchImpl: (async (_url: string, init: { body: string }) => {
+        sent = JSON.stringify(JSON.parse(init.body).messages);
+        return jsonResponse(200, { content: [{ type: 'text', text: '<skip_summary />' }] });
+      }) as unknown as typeof fetch,
+    });
+    await provider.generate(makeContext()).catch(() => {});
+    expect(sent).toContain('summarizing durable, useful');
+    expect(sent).not.toContain('Rules:');
+  });
+
+  it('a grounded-style answer still parses on the server path', () => {
+    ModeManager.getInstance().loadMode('code');
+    const answer = [
+      '<observation>',
+      '  <type>discovery</type>',
+      '  <title>Backup job handler search returned no matching file</title>',
+      '  <subtitle>The search exited with code 1.</subtitle>',
+      '  <facts><fact>The handler search printed file= with no path.</fact><fact>internal/ceph/jobs.go documents GET /api/ceph/jobs.</fact></facts>',
+      '  <narrative>The search did not find a backup job create handler.</narrative>',
+      '  <concepts><concept>how-it-works</concept></concepts>',
+      '  <files_read></files_read>',
+      '  <files_modified></files_modified>',
+      '</observation>',
+    ].join('\n');
+    const parsed = parseAgentXml(answer, 'amem48');
+    expect(parsed.valid).toBe(true);
+    expect(parsed.observations[0].facts).toHaveLength(2);
   });
 });

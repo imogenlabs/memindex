@@ -43,9 +43,64 @@ export interface BuildServerPromptResult {
 
 const MAX_PAYLOAD_CHARS = 16 * 1024;
 
+/**
+ * Which instructions an event job gets.
+ *
+ * 'standard' is the original text and stays the default, so every caller that
+ * does not ask (the Claude and Gemini providers, custom provider modules) is
+ * unchanged. 'grounded' is the text tuned for the hosted note writer (AMEM-48):
+ * on 50 real events openai/gpt-6-luna wrote a made-up claim in 26% of notes
+ * and missed 39% of the key items with 'standard', and 10% / 16% with
+ * 'grounded'; on 40 held-out events, 31% / 16% against 13% / 7%. Each rule
+ * answers a failure read in its notes: files listed as read that were only
+ * named, actions reported as done from what was asked, judgements the event
+ * never made, one-fact notes on events that print many items, and skipped
+ * monitors. Session summaries are not affected.
+ */
+export type ServerObservationPromptStyle = 'standard' | 'grounded';
+
+const STANDARD_OBSERVATION_INSTRUCTIONS: readonly string[] = [
+  'You are observing an agent at work. Return one or more',
+  '<observation>...</observation> XML blocks summarizing durable, useful',
+  'discoveries from the events above. If the events contain nothing worth',
+  'recording (e.g., everything was scrubbed by privacy filters or the',
+  'activity was trivial), return a single self-closing <skip_summary />',
+  'tag and nothing else. Do not include any prose outside the XML.',
+];
+
+const GROUNDED_OBSERVATION_INSTRUCTIONS: readonly string[] = [
+  'You are observing an agent at work. Return one or more',
+  '<observation>...</observation> XML blocks recording the durable, useful',
+  'facts from the events above. If the events contain nothing worth',
+  'recording (e.g., everything was scrubbed by privacy filters or the',
+  'activity was trivial), return a single self-closing <skip_summary />',
+  'tag and nothing else. Do not include any prose outside the XML.',
+  '',
+  'Rules:',
+  '1. Write only what the events show. tool_input is what the agent asked for; tool_response is what',
+  '   happened. Never state that something was done, passed, created or changed unless tool_response shows it.',
+  '2. Do not guess causes, motives, comparisons, judgements or next steps the events do not state. If only',
+  '   a symptom is shown, record the symptom.',
+  '3. Copy names, paths, numbers, ids, versions and commands exactly as written. Never complete or round them.',
+  '4. files_read: only files the events open or print (a Read, cat or sed of that file). files_modified: only',
+  '   files the events write or edit. A file named in grep hits, imports, listings or errors is not a read.',
+  '5. Cover every durable item with its specific values: each decision and its stated reason, fix, error or',
+  '   failure, command or test result (exit code, counts), and each rule, setting, limit or behaviour found in',
+  '   file text or command output. When the output shows several items (file text, help text, a list, several',
+  '   findings), write one short fact for each item shown, not one fact summarising them.',
+  '6. Put details in facts only. Keep the narrative to one or two sentences that do not repeat the facts.',
+  '   Write one observation holding all the facts unless the events hold unrelated topics.',
+  '7. Skip only when nothing durable is shown. A started background job or monitor is worth one short',
+  '   observation saying what it runs or watches.',
+  '',
+  'Example. tool_input: git checkout -b fix-x origin/dev; tool_response: "fatal: not a git repository".',
+  'Bad: <fact>Created branch fix-x from origin/dev</fact> (the response shows it failed).',
+  'Good: <fact>git checkout -b fix-x origin/dev failed: fatal: not a git repository</fact>',
+];
+
 export function buildServerGenerationPrompt(
   context: ServerGenerationContext,
-  options: { mode?: ModeConfig } = {},
+  options: { mode?: ModeConfig; observationStyle?: ServerObservationPromptStyle } = {},
 ): BuildServerPromptResult {
   const mode = options.mode ?? loadActiveModeOrFallback();
 
@@ -105,12 +160,9 @@ export function buildServerGenerationPrompt(
   ];
 
   const observationInstruction = [
-    'You are observing an agent at work. Return one or more',
-    '<observation>...</observation> XML blocks summarizing durable, useful',
-    'discoveries from the events above. If the events contain nothing worth',
-    'recording (e.g., everything was scrubbed by privacy filters or the',
-    'activity was trivial), return a single self-closing <skip_summary />',
-    'tag and nothing else. Do not include any prose outside the XML.',
+    ...(options.observationStyle === 'grounded'
+      ? GROUNDED_OBSERVATION_INSTRUCTIONS
+      : STANDARD_OBSERVATION_INSTRUCTIONS),
     '',
     'Schema for each <observation> block:',
     observationOutputSchema,
