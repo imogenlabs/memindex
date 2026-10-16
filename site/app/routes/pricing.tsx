@@ -36,7 +36,7 @@ const HOSTED = [
 const FAQ = [
   {
     q: "Is MemIndex free?",
-    a: "Yes. The software is free and open under the Apache 2.0 license. You can run all of it on your own machine and never pay anything. You only pay if you want us to run it for you.",
+    a: "Yes. The software is free under the Apache 2.0 license. Once it is public, you can run all of it on your own machine and never pay anything. You only pay if you want us to run it for you.",
   },
   {
     q: "How does the free trial work?",
