@@ -16,13 +16,13 @@ const PLANS = [
     name: "Pro",
     price: 70,
     blurb: "For heavier daily use across several projects.",
-    note: "Same features, more room.",
+    note: "Included usage is posted before sign-up opens.",
   },
   {
     name: "Max",
     price: 100,
-    blurb: "For the most use, on every machine you work from.",
-    note: "Same features, the most room.",
+    blurb: "For the heaviest daily use.",
+    note: "Included usage is posted before sign-up opens.",
   },
 ];
 
@@ -39,20 +39,16 @@ const FAQ = [
     a: "Yes. The software is free and open under the Apache 2.0 license. You can run all of it on your own machine and never pay anything. You only pay if you want us to run it for you.",
   },
   {
-    q: "What do I get by paying?",
-    a: "We run the memory for you. Our server writes the notes with our model, keeps them in step across every machine you use, and lets any MCP client search them through one private link.",
-  },
-  {
     q: "How does the free trial work?",
     a: "Lite starts with 30 days free. You can use all of hosting during that time and decide afterwards whether to keep it.",
   },
   {
     q: "What is the difference between the plans?",
-    a: "They do the same things. Pro and Max are for heavier use and include more room. The exact amount each plan includes will be listed here when sign-up opens.",
+    a: "They do the same things. Pro and Max are for heavier use and include more. The exact amount each plan includes will be posted here before sign-up opens.",
   },
   {
     q: "Can another customer see my notes?",
-    a: "No. Every request to the server carries your own key, and the server only answers with data that belongs to that key's account. We test this on every part of the server before each change ships.",
+    a: "No. Every request to the server carries your own key, and the server only answers with data that belongs to that key's account. This is tested on every part of the server before each change ships.",
   },
   {
     q: "Can I delete my notes?",
@@ -61,10 +57,6 @@ const FAQ = [
   {
     q: "Which agents does it work with?",
     a: "Claude Code and Codex. With hosting, any tool that speaks MCP can also search your notes.",
-  },
-  {
-    q: "Can I sign up today?",
-    a: "Not yet. Hosting opens soon, and this page will say so when it does. You can read how it works in the meantime.",
   },
 ];
 
@@ -125,7 +117,7 @@ export default function Pricing() {
               <p className="text-sm text-muted-foreground">Self-hosted</p>
               <p className="mt-1 text-3xl font-semibold">Free</p>
               <p className="mt-2 max-w-md text-muted-foreground">
-                The whole product, on your own machine. Your notes never leave it. Open source under Apache 2.0.
+                The whole product, on your own machine. You choose the model that writes your notes. Open source under Apache 2.0.
               </p>
             </div>
             <Button asChild variant="outline">

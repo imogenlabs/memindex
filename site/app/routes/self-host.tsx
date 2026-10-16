@@ -40,13 +40,13 @@ export default function SelfHost() {
     <>
       <PageHeader title="Run MemIndex on your own machine.">
         <p>
-          The whole product, free, on your computer. Your notes stay there, and the software sends nothing anywhere
-          unless you turn that on.
+          The whole product, free, on your computer. Your notes stay there. The only thing that leaves is what the
+          model you choose needs to write them.
         </p>
       </PageHeader>
 
       <section className="mx-auto max-w-5xl px-4 pb-14 sm:px-6">
-        <div className="max-w-2xl rounded-lg border bg-card p-5">
+        <div className="card-surface max-w-2xl rounded-lg border bg-card p-5">
           <p className="font-medium">Coming with the public release</p>
           <p className="mt-2 leading-relaxed text-muted-foreground">
             The code is not public yet. Install steps will be on this page the day it is. Until then, this is what to
@@ -91,8 +91,8 @@ export default function SelfHost() {
       <Section title="Yours to keep">
         <div className="grid gap-8 md:grid-cols-2">
           <p className="leading-relaxed text-muted-foreground">
-            MemIndex is open source under the Apache 2.0 license. You can read it, change it and run it however you
-            like, for as long as you like, at no cost.
+            MemIndex will be released as open source under the Apache 2.0 license. Once it is, you can read it,
+            change it and run it however you like, for as long as you like, at no cost.
           </p>
           <p className="leading-relaxed text-muted-foreground">
             Rather not run it yourself? We can host it for you.{" "}

@@ -35,7 +35,7 @@ export default function About() {
           <p>
             We used claude-mem every day and came to depend on it. We wanted a version that changes slowly and
             carefully, so we took the code and now look after it ourselves, as MemIndex. Its original copyright notice
-            stays with the code, as the license asks, and our own changes are released under the same license.
+            stays with the code, as the license asks, and our own changes will be published under the same license.
           </p>
         </div>
       </Section>
@@ -44,7 +44,7 @@ export default function About() {
         <div className="grid gap-8 md:grid-cols-2">
           <p className="leading-relaxed text-muted-foreground">
             Your agent's memory is part of your working day, so it has to be boring in the best way. Every change is
-            tested on our own build machines before it ships, and we run MemIndex on our own work first.
+            tested before it ships, and we use MemIndex in our own work first.
           </p>
           <p className="leading-relaxed text-muted-foreground">
             The software is free and stays free. We make money one way: by running it for people who would rather not

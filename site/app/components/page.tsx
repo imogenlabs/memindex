@@ -29,7 +29,7 @@ export function Section({
     <section id={id} className={cn("mx-auto max-w-5xl border-t px-4 py-14 sm:px-6", className)}>
       {title ? <h2 className="max-w-2xl text-2xl font-semibold sm:text-3xl">{title}</h2> : null}
       {intro ? <div className="mt-4 max-w-2xl leading-relaxed text-muted-foreground">{intro}</div> : null}
-      {children ? <div className={cn(title || intro ? "mt-10" : undefined)}>{children}</div> : null}
+      {children ? <div className={cn(intro ? "mt-10" : title ? "mt-6" : undefined)}>{children}</div> : null}
     </section>
   );
 }
@@ -38,7 +38,7 @@ export function Section({
 export function Prose({ children }: { children: React.ReactNode }) {
   return (
     <div className="mx-auto max-w-5xl px-4 pb-20 sm:px-6">
-      <div className="max-w-2xl space-y-10 leading-relaxed text-muted-foreground [&_h2]:mb-3 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-foreground [&_li]:ml-5 [&_li]:list-disc [&_p+p]:mt-3 [&_ul]:mt-3 [&_ul]:space-y-1.5">
+      <div className="max-w-2xl space-y-10 leading-relaxed text-muted-foreground [&_h2]:mb-3 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-foreground [&_li]:ml-5 [&_li]:list-disc [&_p+p]:mt-3 [&_ul]:mt-3 [&_ul+p]:mt-4 [&_ul]:space-y-1.5">
         {children}
       </div>
     </div>
@@ -48,7 +48,7 @@ export function Prose({ children }: { children: React.ReactNode }) {
 export function DraftNotice({ children }: { children: React.ReactNode }) {
   return (
     <div role="note" className="mx-auto max-w-5xl px-4 pb-10 sm:px-6">
-      <p className="max-w-2xl rounded-lg border bg-card px-4 py-3 text-sm">{children}</p>
+      <p className="card-surface max-w-2xl rounded-lg border bg-card px-4 py-3 text-sm">{children}</p>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-@theme {
+@theme inline {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --radius-md: 0.5rem;
@@ -36,7 +36,17 @@
   --link: #2563eb;
 }
 
+/* Gray text on a card needs a darker gray in light mode to stay readable. */
+[data-slot="card"],
+.card-surface {
+  --muted-foreground: #52525b;
+}
+
 @media (prefers-color-scheme: dark) {
+  [data-slot="card"],
+  .card-surface {
+    --muted-foreground: #a1a1aa;
+  }
   :root {
     --background: #09090b;
     --foreground: #fafafa;
@@ -45,7 +55,7 @@
     --muted-foreground: #a1a1aa;
     --secondary: #27272a;
     --ring: #2563eb;
-    --link: #60a5fa;
+    --link: #2563eb;
   }
 }
 
@@ -82,8 +92,10 @@
 
 .prose-link {
   color: var(--link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
 .prose-link:hover {
-  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }

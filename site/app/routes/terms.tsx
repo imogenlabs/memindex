@@ -26,8 +26,8 @@ export default function Terms() {
         <section>
           <h2>The software</h2>
           <p>
-            The MemIndex software is released under the Apache 2.0 license. That license, and nothing on this page,
-            sets what you may do with the code. In short: you may use, change and share it, including for work, as
+            The MemIndex software will be released under the Apache 2.0 license. That license, and nothing on this
+            page, sets what you may do with the code. In short: you may use, change and share it, including for work, as
             long as you keep the license and copyright notices with it.
           </p>
           <p>

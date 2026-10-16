@@ -66,7 +66,7 @@ export default function Home() {
             </Button>
           </div>
         </div>
-        <figure className="rounded-lg border bg-card p-5 font-mono text-[13px] leading-relaxed">
+        <figure className="card-surface rounded-lg border bg-card p-5 font-mono text-[13px] leading-relaxed">
           <figcaption className="mb-4 flex items-center justify-between text-xs text-muted-foreground">
             <span>New session</span>
             <span>example</span>
@@ -114,7 +114,8 @@ export default function Home() {
         <div className="grid gap-8 md:grid-cols-2">
           <p className="leading-relaxed text-muted-foreground">
             MemIndex is free software under the Apache 2.0 license. It works with Claude Code and Codex. Your notes live
-            in a database on your own computer, and the software sends nothing anywhere unless you turn that on.
+            in a database on your own computer. The model you choose sees your agent's activity so it can write them;
+            nothing else is sent anywhere unless you turn it on.
           </p>
           <p className="leading-relaxed text-muted-foreground">
             If you would rather not run it yourself, we can run it for you. Hosting writes your notes on our server,

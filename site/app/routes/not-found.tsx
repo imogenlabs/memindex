@@ -21,9 +21,6 @@ export default function NotFound() {
         <Button asChild>
           <Link to="/">Go to the home page</Link>
         </Button>
-        <Button asChild variant="outline">
-          <Link to="/pricing">See pricing</Link>
-        </Button>
       </div>
     </section>
   );

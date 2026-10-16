@@ -53,7 +53,7 @@ export default function Privacy() {
         <section>
           <h2>Who can see it</h2>
           <p>
-            Only you, through your own keys. The server answers each request only with data that belongs to the key's
+            Your keys give you access only to your own account's data. The server answers each request only with data that belongs to the key's
             account, and this is tested on every part of the server before each change ships. How that works is on the{" "}
             <Link to="/hosting" className="prose-link">
               hosting page

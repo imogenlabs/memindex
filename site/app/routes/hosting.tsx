@@ -1,7 +1,6 @@
 import { Link } from "react-router";
 
 import { PageHeader, Section } from "@/components/page";
-import { Button } from "@/components/ui/button";
 import { pageMeta } from "@/lib/seo";
 
 export function meta() {
@@ -30,7 +29,7 @@ const RUNS = [
 
 const APART = [
   "Every request to the server carries your key. A key belongs to one account, and the server only answers with that account's data.",
-  "We test this on every part of the server: one customer's key is used against another customer's data, and every attempt must be refused. A new part of the server that has no such test fails the build.",
+  "We test this on every part of the server: one customer's key is used against another customer's data, and every attempt must be refused. No new part of the server can ship without that test.",
   "Keys are stored only as a one-way fingerprint, and the full key is shown to you once. If you remove a key, it stops working straight away.",
 ];
 
@@ -48,6 +47,12 @@ export default function Hosting() {
         <p>
           Hosting is MemIndex without the setup. Your agents keep the same memory on every machine you use, and you
           never look after a server.
+        </p>
+        <p className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 text-base text-foreground">
+          <span>Opens soon. Plans from $30 a month, with a 30-day free trial.</span>
+          <Link to="/pricing" className="prose-link">
+            See pricing
+          </Link>
         </p>
       </PageHeader>
 
@@ -98,19 +103,6 @@ export default function Hosting() {
         </p>
       </Section>
 
-      <Section className="py-20">
-        <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-          <div className="max-w-xl">
-            <h2 className="text-2xl font-semibold sm:text-3xl">Hosting opens soon.</h2>
-            <p className="mt-3 text-muted-foreground">
-              Plans start at $30 a month, with a 30-day free trial. Sign-up is not open yet.
-            </p>
-          </div>
-          <Button asChild size="lg">
-            <Link to="/pricing">See pricing</Link>
-          </Button>
-        </div>
-      </Section>
     </>
   );
 }
