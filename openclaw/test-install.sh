@@ -780,7 +780,7 @@ test_start_worker_no_install_dir() {
     test_pass "start_worker returns error when install dir not found"
   fi
 
-  assert_contains "$output" "Cannot find memindex plugin installation directory" "start_worker error message mentions install dir"
+  assert_contains "$output" "Cannot find MemIndex plugin installation directory" "start_worker error message mentions install dir"
 
   HOME="$ORIGINAL_HOME"
   rm -rf "$fake_home"
