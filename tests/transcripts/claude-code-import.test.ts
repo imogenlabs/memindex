@@ -8,6 +8,7 @@ import { readClaudeCodeSession, findClaudeCodeSessions } from '../../src/service
 import {
   defaultTranscriptImportDeps,
   parseTranscriptImportArgs,
+  isPromptSkippedByWorker,
   promptKey,
   runTranscriptImport,
   type ImportLedger,
@@ -113,6 +114,8 @@ function fakeWorker(overrides: Partial<TranscriptImportDeps> = {}): FakeWorker {
     async sendPrompt(input) {
       worker.prompts.push(input);
       worker.clock += 5;
+      // Like session init: an all-private prompt is accepted and never stored.
+      if (isPromptSkippedByWorker(input.prompt ?? '')) return;
       recordFor(input.sessionId).prompts.push({ text: promptKey(input.prompt ?? ''), createdAtEpochMs: worker.clock });
     },
     async sendToolUse(input) {
@@ -132,6 +135,7 @@ function fakeWorker(overrides: Partial<TranscriptImportDeps> = {}): FakeWorker {
     },
     saveLedger: (sessionId, ledger) => { worker.ledgers.set(sessionId, { prompts: [...ledger.prompts], summaries: [...ledger.summaries] }); },
     usesServerRuntime: () => false,
+    pendingSpoolFor: () => 0,
     now: () => worker.clock,
     async backlog() { return 0; },
     async ensureWorker() { worker.ensureWorkerCalls++; return true; },
@@ -432,6 +436,66 @@ describe('transcript import replay', () => {
     const again = await runTranscriptImport(window, worker.deps);
     expect(again.prompts).toBe(0);
     expect(worker.prompts).toHaveLength(1);
+  });
+
+  it('lets the worker take a turn\'s queued events before the next prompt is saved', async () => {
+    const root = tempRoot();
+    const { projectsDir } = writeFixture(root);
+    // A worker that takes spool entries only while the import waits, and files
+    // each under the newest prompt saved when it takes it (the worst case).
+    const pending: Array<{ id: string; sessionId: string }> = [];
+    const filedUnder = new Map<string, number>();
+    const worker = fakeWorker();
+    const drain = () => {
+      for (const entry of pending.splice(0)) {
+        filedUnder.set(entry.id, worker.stored.get(entry.sessionId)?.prompts.length ?? 0);
+      }
+    };
+    Object.assign(worker.deps, {
+      async sendToolUse(input: NormalizedHookInput) {
+        worker.toolUses.push(input);
+        pending.push({ id: input.toolUseId!, sessionId: input.sessionId });
+      },
+      async sendSummary(input: NormalizedHookInput) {
+        worker.summaries.push(input);
+        pending.push({ id: `summary:${input.lastAssistantMessage}`, sessionId: input.sessionId });
+      },
+      pendingSpoolFor: (sessionId: string) => pending.filter(entry => entry.sessionId === sessionId).length,
+      async sleep(ms: number) { worker.sleeps.push(ms); worker.clock += ms; drain(); },
+    });
+    await runTranscriptImport(options(projectsDir), worker.deps);
+    drain();
+
+    expect(Object.fromEntries(filedUnder)).toEqual({
+      toolu_read: 1,
+      toolu_bash: 1,
+      'summary:Parser fixed.': 1,
+      toolu_write: 2,
+      toolu_task: 2,
+      'summary:Tests added.': 2,
+    });
+  });
+
+  it('a re-run sends nothing for a prompt the worker skipped because it was all private', async () => {
+    const root = tempRoot();
+    const { projectsDir, projectDir } = writeFixture(root);
+    const path = join(projectDir, `${SESSION}.jsonl`);
+    writeFileSync(path, readFileSync(path, 'utf8').replace('Fix the parser', '<private>the deploy key</private>'));
+    const worker = fakeWorker();
+    // The worker stores no tool-use rows under a private prompt either.
+    const privateTools = new Set(['toolu_read', 'toolu_bash']);
+    const recordTool = worker.deps.sendToolUse;
+    worker.deps.sendToolUse = async input => {
+      if (privateTools.has(input.toolUseId!)) worker.toolUses.push(input);
+      else await recordTool(input);
+    };
+    await runTranscriptImport(options(projectsDir), worker.deps);
+    expect(worker.prompts.map(input => input.prompt)).toEqual(['<private>the deploy key</private>', 'Now add tests']);
+    const sent = [worker.prompts.length, worker.toolUses.length, worker.summaries.length];
+
+    const again = await runTranscriptImport(options(projectsDir), worker.deps);
+    expect([worker.prompts.length, worker.toolUses.length, worker.summaries.length]).toEqual(sent);
+    expect(again).toMatchObject({ prompts: 0, toolUses: 0, summaries: 0 });
   });
 
   it('refuses to import when the hooks send to the hosted server', async () => {

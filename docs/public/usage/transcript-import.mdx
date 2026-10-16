@@ -74,6 +74,10 @@ it again and it carries on.
 
 A tool use replayed for a turn memory already holds is filed under that turn's
 prompt, not under the newest one.
+Before it records the next prompt, the import waits for the worker to take the
+turn's queued tool uses and summary, so none of them lands on the turn after. A
+prompt the worker skips on purpose (one that is all `<private>`) is counted as
+done once sent, and is not sent again.
 
 A real run needs the local worker; it starts it if it is not running, and stops
 rather than guess if it cannot read what memory already holds. It refuses to run

@@ -40,7 +40,7 @@ import { CLAUDE_CONFIG_DIR } from '../../shared/paths.js';
 import { shouldSkipAgentObservation } from '../../shared/should-skip-agent-observation.js';
 import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { ensureWorkerRunning, workerHttpRequest } from '../../shared/worker-utils.js';
-import { stripMemoryTags } from '../../utils/tag-stripping.js';
+import { isInternalProtocolPayload, stripMemoryTags } from '../../utils/tag-stripping.js';
 import { MEDIA_PROMPT_PLACEHOLDER, normalizeStoredPromptText } from '../sqlite/prompt-storage.js';
 import { getProjectContext } from '../../utils/project-name.js';
 import {
@@ -96,6 +96,8 @@ export interface TranscriptImportDeps {
   /** Hooks configured for the hosted server: this import reads back only from the local worker. */
   usesServerRuntime(): boolean;
   now(): number;
+  /** Spool entries of this session the worker has not taken yet. */
+  pendingSpoolFor(sessionId: string): number;
   /** Work the worker has not finished yet: its queue plus the spool. Null when unknown. */
   backlog(): Promise<number | null>;
   /** Only for a real run: start the worker if it is not running. */
@@ -305,6 +307,44 @@ function createPacer(deps: TranscriptImportDeps): Pacer {
   };
 }
 
+const SPOOL_POLL_MS = 500;
+
+/**
+ * Waits until the worker has taken every spool entry of this session. Ingest
+ * files a spooled tool use or turn end under the newest prompt saved at its
+ * spool time, so a turn's entries are taken before the next prompt is saved
+ * and none of them can land on the turn after.
+ */
+async function waitForSessionSpool(deps: TranscriptImportDeps, sessionId: string): Promise<void> {
+  let pending = deps.pendingSpoolFor(sessionId);
+  let lastChangeAt = deps.now();
+  let lastPending = pending;
+  let reported = false;
+  while (pending > 0) {
+    if (!reported && deps.now() - lastChangeAt >= 10_000) {
+      deps.log(`  waiting for the worker to take ${pending} queued events of this session`);
+      reported = true;
+    }
+    await deps.sleep(SPOOL_POLL_MS);
+    pending = deps.pendingSpoolFor(sessionId);
+    if (pending !== lastPending) {
+      lastPending = pending;
+      lastChangeAt = deps.now();
+    } else if (deps.now() - lastChangeAt > BACKLOG_STALL_MS) {
+      throw new Error(`the worker has not taken this session's queued events for ${Math.round(BACKLOG_STALL_MS / 60_000)} minutes (${pending} waiting)`);
+    }
+  }
+}
+
+/**
+ * A prompt the worker skips on purpose and never stores: an all-private
+ * prompt, or a host protocol payload. The checks are the ones session init
+ * makes, so an import that sent it once treats it as done.
+ */
+export function isPromptSkippedByWorker(text: string): boolean {
+  return isInternalProtocolPayload(text) || (text.trim() !== '' && stripMemoryTags(text).trim() === '');
+}
+
 async function sendPromptWithRetry(deps: TranscriptImportDeps, input: NormalizedHookInput): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -334,6 +374,8 @@ interface Turn {
   anchored: number;
   /** Its prompt was captured live (not by an import). */
   capturedLive: boolean;
+  /** An earlier import sent its prompt and the worker skipped it on purpose. */
+  skippedByWorker?: boolean;
   last: { messageId: string; text: string[]; timestampMs: number | null } | null;
 }
 
@@ -373,6 +415,8 @@ async function replaySession(
     lastSentAt.set(key, Math.max(lastSentAt.get(key) ?? Number.NEGATIVE_INFINITY, prompt.createdAtEpochMs));
   }
   let turn: Turn | null = null;
+  // Events this run spooled since the last prompt it sent.
+  let spooledSincePrompt = 0;
 
   const save = (): void => {
     if (options.dryRun) return;
@@ -411,6 +455,7 @@ async function replaySession(
       input.turnId = turn.uuid;
       await pace.check();
       await deps.sendSummary(input);
+      spooledSincePrompt++;
       requestedSummaries.add(turn.uuid);
       save();
     }
@@ -439,6 +484,13 @@ async function replaySession(
         if (inWindow(event.timestampMs, options)) counts.alreadyRecorded++;
         continue;
       }
+      if (importedBefore && isPromptSkippedByWorker(event.text)) {
+        // Sent by an earlier import and skipped by the worker on purpose, as it
+        // would be again; its tool uses were refused with it.
+        turn.skippedByWorker = true;
+        if (inWindow(event.timestampMs, options)) counts.alreadyRecorded++;
+        continue;
+      }
       // Not in memory: either never sent, or an import stopped before the worker recorded it.
       turn.summaryOwed = false;
       if (!inWindow(event.timestampMs, options)) continue;
@@ -448,6 +500,8 @@ async function replaySession(
         await pace.check(true);
         const wait = (lastSentAt.get(key) ?? Number.NEGATIVE_INFINITY) + SAME_PROMPT_GAP_MS - deps.now();
         if (wait > 0) await deps.sleep(wait);
+        if (spooledSincePrompt > 0) await waitForSessionSpool(deps, sessionId);
+        spooledSincePrompt = 0;
         importedPrompts.add(event.uuid);
         save();
         await sendPromptWithRetry(deps, hookInput({
@@ -473,7 +527,7 @@ async function replaySession(
     }
 
     if (!inWindow(event.timestampMs, options)) continue;
-    if (recorded.toolUseIds.has(event.toolUseId) || (legacyCapture && (!turn || turn.capturedLive))) {
+    if (recorded.toolUseIds.has(event.toolUseId) || turn?.skippedByWorker || (legacyCapture && (!turn || turn.capturedLive))) {
       counts.alreadyRecorded++;
       continue;
     }
@@ -485,6 +539,7 @@ async function replaySession(
       const input = hookInput(toolHookPayload(sessionId, projectDir, event));
       input.spoolAtEpochMs = spoolAt();
       await deps.sendToolUse(input);
+      spooledSincePrompt++;
       recorded.toolUseIds.add(event.toolUseId);
       await pace.check();
     }
@@ -646,6 +701,22 @@ function readLedgerFile(sessionId: string): ImportLedger {
   }
 }
 
+/** Read-only count of this session's spool files (never quarantines or moves anything). */
+function pendingSpoolEntries(sessionId: string): number {
+  const directory = resolveHookSpoolDirectory();
+  let count = 0;
+  for (const name of (() => { try { return readdirSync(directory); } catch { return []; } })()) {
+    if (!name.endsWith('.json')) continue;
+    try {
+      const entry = JSON.parse(readFileSync(join(directory, name), 'utf8')) as { payload?: { contentSessionId?: unknown } };
+      if (entry.payload?.contentSessionId === sessionId) count++;
+    } catch {
+      // Taken by the worker between the listing and the read, or half-written.
+    }
+  }
+  return count;
+}
+
 function spoolBacklog(): number {
   try {
     return readdirSync(resolveHookSpoolDirectory()).filter(name => name.endsWith('.json')).length;
@@ -678,6 +749,7 @@ export function defaultTranscriptImportDeps(log: (line: string) => void = () => 
     },
     readRecorded: readRecordedFromWorker,
     readLedger: readLedgerFile,
+    pendingSpoolFor: pendingSpoolEntries,
     saveLedger: (sessionId, ledger) => writeJsonFileAtomic(ledgerPath(sessionId), ledger),
     usesServerRuntime: () => resolveRuntimeContext().runtime === 'server',
     now: () => Date.now(),
