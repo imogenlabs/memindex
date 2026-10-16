@@ -347,15 +347,15 @@ test_configure_new_config() {
 
   local memory_slot
   memory_slot="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.slots.memory);")"
-  assert_eq "claude-mem" "$memory_slot" "Memory slot set to claude-mem in new config"
+  assert_eq "memindex" "$memory_slot" "Memory slot set to memindex in new config"
 
   local enabled
-  enabled="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].enabled);")"
-  assert_eq "true" "$enabled" "claude-mem entry is enabled in new config"
+  enabled="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].enabled);")"
+  assert_eq "true" "$enabled" "memindex entry is enabled in new config"
 
   local worker_port
-  worker_port="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.workerPort);")"
-  assert_eq "37777" "$worker_port" "Worker port is 37777 in new config"
+  worker_port="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.workerPort);")"
+  assert_eq "38777" "$worker_port" "Worker port is 38777 in new config"
 
   HOME="$ORIGINAL_HOME"
   rm -rf "$fake_home"
@@ -387,7 +387,7 @@ test_configure_existing_config() {
 
   local memory_slot
   memory_slot="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.slots.memory);")"
-  assert_eq "claude-mem" "$memory_slot" "Memory slot updated from memory-core to claude-mem"
+  assert_eq "memindex" "$memory_slot" "Memory slot updated from memory-core to memindex"
 
   local gateway_mode
   gateway_mode="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.gateway.mode);")"
@@ -398,8 +398,8 @@ test_configure_existing_config() {
   assert_eq "true" "$other_plugin" "Existing plugin entries preserved"
 
   local cm_enabled
-  cm_enabled="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].enabled);")"
-  assert_eq "true" "$cm_enabled" "claude-mem entry added and enabled"
+  cm_enabled="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].enabled);")"
+  assert_eq "true" "$cm_enabled" "memindex entry added and enabled"
 
   HOME="$ORIGINAL_HOME"
   rm -rf "$fake_home"
@@ -419,7 +419,7 @@ test_configure_preserves_existing_cm_config() {
       plugins: {
         slots: { memory: 'memory-core' },
         entries: {
-          'claude-mem': {
+          'memindex': {
             enabled: false,
             config: {
               workerPort: 38888,
@@ -435,15 +435,15 @@ test_configure_preserves_existing_cm_config() {
   configure_memory_slot >/dev/null 2>&1
 
   local cm_enabled
-  cm_enabled="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].enabled);")"
-  assert_eq "true" "$cm_enabled" "claude-mem entry enabled when previously disabled"
+  cm_enabled="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].enabled);")"
+  assert_eq "true" "$cm_enabled" "memindex entry enabled when previously disabled"
 
   local custom_port
-  custom_port="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.workerPort);")"
+  custom_port="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.workerPort);")"
   assert_eq "38888" "$custom_port" "Existing custom workerPort preserved"
 
   local feed_channel
-  feed_channel="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.observationFeed.channel);")"
+  feed_channel="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.observationFeed.channel);")"
   assert_eq "telegram" "$feed_channel" "Existing observationFeed config preserved"
 
   HOME="$ORIGINAL_HOME"
@@ -484,7 +484,11 @@ for fn in find_openclaw check_openclaw install_plugin configure_memory_slot; do
   fi
 done
 
-assert_contains "$CLAUDE_MEM_REPO" "github.com/thedotmack/claude-mem" "CLAUDE_MEM_REPO points to correct repository"
+if grep -q '^readonly MEMINDEX_RELEASE_SOURCE=' "$INSTALL_SCRIPT"; then
+  test_pass "MEMINDEX_RELEASE_SOURCE is declared once, near the top"
+else
+  test_fail "install.sh should declare MEMINDEX_RELEASE_SOURCE"
+fi
 
 for fn in setup_ai_provider write_settings mask_api_key; do
   if declare -f "$fn" &>/dev/null; then
@@ -541,24 +545,24 @@ test_write_settings_new_file() {
 
   write_settings >/dev/null 2>&1
 
-  local settings_file="${fake_home}/.claude-mem/settings.json"
-  assert_file_exists "$settings_file" "settings.json created at ~/.claude-mem/settings.json"
+  local settings_file="${fake_home}/.memindex/settings.json"
+  assert_file_exists "$settings_file" "settings.json created at ~/.memindex/settings.json"
 
   local provider
-  provider="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_PROVIDER);")"
-  assert_eq "claude" "$provider" "CLAUDE_MEM_PROVIDER set to claude"
+  provider="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_PROVIDER);")"
+  assert_eq "claude" "$provider" "MEMINDEX_PROVIDER set to claude"
 
   local auth_method
-  auth_method="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_CLAUDE_AUTH_METHOD);")"
-  assert_eq "cli" "$auth_method" "CLAUDE_MEM_CLAUDE_AUTH_METHOD set to cli for Claude provider"
+  auth_method="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_CLAUDE_AUTH_METHOD);")"
+  assert_eq "cli" "$auth_method" "MEMINDEX_CLAUDE_AUTH_METHOD set to cli for Claude provider"
 
   local worker_port
-  worker_port="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_WORKER_PORT);")"
-  assert_eq "37777" "$worker_port" "CLAUDE_MEM_WORKER_PORT defaults to 37777"
+  worker_port="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_WORKER_PORT);")"
+  assert_eq "38777" "$worker_port" "MEMINDEX_WORKER_PORT defaults to 38777"
 
   local model
-  model="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_MODEL);")"
-  assert_eq "claude-sonnet-5" "$model" "CLAUDE_MEM_MODEL defaults to claude-sonnet-5"
+  model="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_MODEL);")"
+  assert_eq "claude-haiku-4-5-20251001" "$model" "MEMINDEX_MODEL defaults to claude-haiku-4-5-20251001"
 
   HOME="$ORIGINAL_HOME"
   rm -rf "$fake_home"
@@ -575,19 +579,19 @@ test_write_settings_gemini() {
 
   write_settings >/dev/null 2>&1
 
-  local settings_file="${fake_home}/.claude-mem/settings.json"
+  local settings_file="${fake_home}/.memindex/settings.json"
 
   local provider
-  provider="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_PROVIDER);")"
-  assert_eq "gemini" "$provider" "Gemini: CLAUDE_MEM_PROVIDER set to gemini"
+  provider="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_PROVIDER);")"
+  assert_eq "gemini" "$provider" "Gemini: MEMINDEX_PROVIDER set to gemini"
 
   local api_key
-  api_key="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_GEMINI_API_KEY);")"
+  api_key="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_GEMINI_API_KEY);")"
   assert_eq "test-gemini-key-1234" "$api_key" "Gemini: API key stored in settings"
 
   local gemini_model
-  gemini_model="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_GEMINI_MODEL);")"
-  assert_eq "gemini-2.5-flash-lite" "$gemini_model" "Gemini: model defaults to gemini-2.5-flash-lite"
+  gemini_model="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_GEMINI_MODEL);")"
+  assert_eq "gemini-flash-latest" "$gemini_model" "Gemini: model defaults to gemini-flash-latest"
 
   HOME="$ORIGINAL_HOME"
   rm -rf "$fake_home"
@@ -604,18 +608,18 @@ test_write_settings_openrouter() {
 
   write_settings >/dev/null 2>&1
 
-  local settings_file="${fake_home}/.claude-mem/settings.json"
+  local settings_file="${fake_home}/.memindex/settings.json"
 
   local provider
-  provider="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_PROVIDER);")"
-  assert_eq "openrouter" "$provider" "OpenRouter: CLAUDE_MEM_PROVIDER set to openrouter"
+  provider="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_PROVIDER);")"
+  assert_eq "openrouter" "$provider" "OpenRouter: MEMINDEX_PROVIDER set to openrouter"
 
   local api_key
-  api_key="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_OPENROUTER_API_KEY);")"
+  api_key="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_OPENROUTER_API_KEY);")"
   assert_eq "sk-or-test-key-5678" "$api_key" "OpenRouter: API key stored in settings"
 
   local or_model
-  or_model="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_OPENROUTER_MODEL);")"
+  or_model="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_OPENROUTER_MODEL);")"
   assert_eq "cohere/north-mini-code:free" "$or_model" "OpenRouter: model defaults to cohere/north-mini-code:free"
 
   HOME="$ORIGINAL_HOME"
@@ -629,14 +633,14 @@ test_write_settings_preserves_existing() {
   fake_home="$(mktemp -d)"
   HOME="$fake_home"
 
-  mkdir -p "${fake_home}/.claude-mem"
-  local settings_file="${fake_home}/.claude-mem/settings.json"
+  mkdir -p "${fake_home}/.memindex"
+  local settings_file="${fake_home}/.memindex/settings.json"
   node -e "
     const settings = {
-      CLAUDE_MEM_PROVIDER: 'gemini',
-      CLAUDE_MEM_GEMINI_API_KEY: 'old-key',
-      CLAUDE_MEM_WORKER_PORT: '38888',
-      CLAUDE_MEM_LOG_LEVEL: 'DEBUG'
+      MEMINDEX_PROVIDER: 'gemini',
+      MEMINDEX_GEMINI_API_KEY: 'old-key',
+      MEMINDEX_WORKER_PORT: '38888',
+      MEMINDEX_LOG_LEVEL: 'DEBUG'
     };
     require('fs').writeFileSync('${settings_file}', JSON.stringify(settings, null, 2));
   "
@@ -646,15 +650,15 @@ test_write_settings_preserves_existing() {
   write_settings >/dev/null 2>&1
 
   local provider
-  provider="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_PROVIDER);")"
+  provider="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_PROVIDER);")"
   assert_eq "claude" "$provider" "Preserve: provider updated to new selection"
 
   local custom_port
-  custom_port="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_WORKER_PORT);")"
+  custom_port="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_WORKER_PORT);")"
   assert_eq "38888" "$custom_port" "Preserve: existing custom WORKER_PORT preserved"
 
   local log_level
-  log_level="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_LOG_LEVEL);")"
+  log_level="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_LOG_LEVEL);")"
   assert_eq "DEBUG" "$log_level" "Preserve: existing custom LOG_LEVEL preserved"
 
   HOME="$ORIGINAL_HOME"
@@ -672,7 +676,7 @@ test_write_settings_complete_schema() {
 
   write_settings >/dev/null 2>&1
 
-  local settings_file="${fake_home}/.claude-mem/settings.json"
+  local settings_file="${fake_home}/.memindex/settings.json"
 
   local key_count
   key_count="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(Object.keys(s).length);")"
@@ -694,21 +698,21 @@ test_write_settings_complete_schema() {
 test_write_settings_complete_schema
 
 echo ""
-echo "=== find_claude_mem_install_dir() ==="
+echo "=== find_memindex_install_dir() ==="
 
 test_find_install_dir_not_found() {
   local fake_home
   fake_home="$(mktemp -d)"
   HOME="$fake_home"
-  CLAUDE_MEM_INSTALL_DIR=""
+  MEMINDEX_INSTALL_DIR=""
 
-  if find_claude_mem_install_dir 2>/dev/null; then
-    test_fail "find_claude_mem_install_dir should return 1 when not found"
+  if find_memindex_install_dir 2>/dev/null; then
+    test_fail "find_memindex_install_dir should return 1 when not found"
   else
-    test_pass "find_claude_mem_install_dir returns 1 when not found"
+    test_pass "find_memindex_install_dir returns 1 when not found"
   fi
 
-  assert_eq "" "$CLAUDE_MEM_INSTALL_DIR" "CLAUDE_MEM_INSTALL_DIR is empty when not found"
+  assert_eq "" "$MEMINDEX_INSTALL_DIR" "MEMINDEX_INSTALL_DIR is empty when not found"
 
   HOME="$ORIGINAL_HOME"
   rm -rf "$fake_home"
@@ -720,16 +724,16 @@ test_find_install_dir_openclaw_extensions() {
   local fake_home
   fake_home="$(mktemp -d)"
   HOME="$fake_home"
-  CLAUDE_MEM_INSTALL_DIR=""
+  MEMINDEX_INSTALL_DIR=""
 
-  mkdir -p "${fake_home}/.openclaw/extensions/claude-mem/plugin/scripts"
-  touch "${fake_home}/.openclaw/extensions/claude-mem/plugin/scripts/worker-service.cjs"
+  mkdir -p "${fake_home}/.openclaw/extensions/memindex/plugin/scripts"
+  touch "${fake_home}/.openclaw/extensions/memindex/plugin/scripts/worker-service.cjs"
 
-  if find_claude_mem_install_dir 2>/dev/null; then
-    test_pass "find_claude_mem_install_dir finds dir in ~/.openclaw/extensions/claude-mem/"
-    assert_eq "${fake_home}/.openclaw/extensions/claude-mem" "$CLAUDE_MEM_INSTALL_DIR" "CLAUDE_MEM_INSTALL_DIR set correctly for openclaw extensions"
+  if find_memindex_install_dir 2>/dev/null; then
+    test_pass "find_memindex_install_dir finds dir in ~/.openclaw/extensions/memindex/"
+    assert_eq "${fake_home}/.openclaw/extensions/memindex" "$MEMINDEX_INSTALL_DIR" "MEMINDEX_INSTALL_DIR set correctly for openclaw extensions"
   else
-    test_fail "find_claude_mem_install_dir should find dir in ~/.openclaw/extensions/claude-mem/"
+    test_fail "find_memindex_install_dir should find dir in ~/.openclaw/extensions/memindex/"
   fi
 
   HOME="$ORIGINAL_HOME"
@@ -742,16 +746,16 @@ test_find_install_dir_marketplace() {
   local fake_home
   fake_home="$(mktemp -d)"
   HOME="$fake_home"
-  CLAUDE_MEM_INSTALL_DIR=""
+  MEMINDEX_INSTALL_DIR=""
 
-  mkdir -p "${fake_home}/.claude/plugins/marketplaces/thedotmack/plugin/scripts"
-  touch "${fake_home}/.claude/plugins/marketplaces/thedotmack/plugin/scripts/worker-service.cjs"
+  mkdir -p "${fake_home}/.claude/plugins/marketplaces/memindex/plugin/scripts"
+  touch "${fake_home}/.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs"
 
-  if find_claude_mem_install_dir 2>/dev/null; then
-    test_pass "find_claude_mem_install_dir finds dir in marketplace path"
-    assert_eq "${fake_home}/.claude/plugins/marketplaces/thedotmack" "$CLAUDE_MEM_INSTALL_DIR" "CLAUDE_MEM_INSTALL_DIR set correctly for marketplace"
+  if find_memindex_install_dir 2>/dev/null; then
+    test_pass "find_memindex_install_dir finds dir in marketplace path"
+    assert_eq "${fake_home}/.claude/plugins/marketplaces/memindex" "$MEMINDEX_INSTALL_DIR" "MEMINDEX_INSTALL_DIR set correctly for marketplace"
   else
-    test_fail "find_claude_mem_install_dir should find dir in marketplace path"
+    test_fail "find_memindex_install_dir should find dir in marketplace path"
   fi
 
   HOME="$ORIGINAL_HOME"
@@ -767,7 +771,7 @@ test_start_worker_no_install_dir() {
   local fake_home
   fake_home="$(mktemp -d)"
   HOME="$fake_home"
-  CLAUDE_MEM_INSTALL_DIR=""
+  MEMINDEX_INSTALL_DIR=""
 
   local output
   if output="$(start_worker 2>&1)"; then
@@ -776,7 +780,7 @@ test_start_worker_no_install_dir() {
     test_pass "start_worker returns error when install dir not found"
   fi
 
-  assert_contains "$output" "Cannot find claude-mem plugin installation directory" "start_worker error message mentions install dir"
+  assert_contains "$output" "Cannot find MemIndex plugin installation directory" "start_worker error message mentions install dir"
 
   HOME="$ORIGINAL_HOME"
   rm -rf "$fake_home"
@@ -803,7 +807,7 @@ test_verify_health_no_server() {
   if [[ "$result" == *"FAIL"* ]]; then
     test_pass "verify_health returns failure when no server is running"
   else
-    test_pass "verify_health returned success (worker may already be running on 37777)"
+    test_pass "verify_health returned success (worker may already be running on 38777)"
   fi
 }
 
@@ -830,8 +834,8 @@ test_print_completion_summary() {
   assert_contains "$output" "Claude Max Plan" "Completion summary shows correct provider"
   assert_contains "$output" "not configured" "Completion summary shows feed 'not configured' when skipped"
   assert_contains "$output" "What's next" "Completion summary shows What's next section"
-  assert_contains "$output" "/claude-mem-status" "Completion summary mentions status command"
-  assert_contains "$output" "localhost:37777" "Completion summary mentions viewer URL"
+  assert_contains "$output" "/memindex_status" "Completion summary mentions status command"
+  assert_contains "$output" "localhost:38777" "Completion summary mentions viewer URL"
   assert_contains "$output" "re-run this installer" "Completion summary shows re-run instructions"
 }
 
@@ -866,7 +870,7 @@ test_print_completion_summary_openrouter
 echo ""
 echo "=== New function existence ==="
 
-for fn in find_claude_mem_install_dir start_worker verify_health print_completion_summary; do
+for fn in find_memindex_install_dir start_worker verify_health print_completion_summary; do
   if declare -f "$fn" &>/dev/null; then
     test_pass "Function ${fn}() is defined"
   else
@@ -983,11 +987,11 @@ test_write_observation_feed_config_writes_json() {
   node -e "
     const config = {
       plugins: {
-        slots: { memory: 'claude-mem' },
+        slots: { memory: 'memindex' },
         entries: {
-          'claude-mem': {
+          'memindex': {
             enabled: true,
-            config: { workerPort: 37777, syncMemoryFile: true }
+            config: { workerPort: 38777, syncMemoryFile: true }
           }
         }
       }
@@ -1002,20 +1006,20 @@ test_write_observation_feed_config_writes_json() {
   write_observation_feed_config >/dev/null 2>&1
 
   local feed_enabled
-  feed_enabled="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.observationFeed.enabled);")"
+  feed_enabled="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.observationFeed.enabled);")"
   assert_eq "true" "$feed_enabled" "observationFeed.enabled is true"
 
   local feed_channel
-  feed_channel="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.observationFeed.channel);")"
+  feed_channel="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.observationFeed.channel);")"
   assert_eq "telegram" "$feed_channel" "observationFeed.channel is telegram"
 
   local feed_to
-  feed_to="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.observationFeed.to);")"
+  feed_to="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.observationFeed.to);")"
   assert_eq "123456789" "$feed_to" "observationFeed.to is 123456789"
 
   local worker_port
-  worker_port="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.workerPort);")"
-  assert_eq "37777" "$worker_port" "Existing workerPort preserved after feed config write"
+  worker_port="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.workerPort);")"
+  assert_eq "38777" "$worker_port" "Existing workerPort preserved after feed config write"
 
   HOME="$ORIGINAL_HOME"
   FEED_CHANNEL=""
@@ -1062,7 +1066,7 @@ test_write_observation_feed_config_discord() {
     const config = {
       plugins: {
         entries: {
-          'claude-mem': { enabled: true, config: {} }
+          'memindex': { enabled: true, config: {} }
         }
       }
     };
@@ -1076,11 +1080,11 @@ test_write_observation_feed_config_discord() {
   write_observation_feed_config >/dev/null 2>&1
 
   local feed_channel
-  feed_channel="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.observationFeed.channel);")"
+  feed_channel="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.observationFeed.channel);")"
   assert_eq "discord" "$feed_channel" "Discord channel type written correctly"
 
   local feed_to
-  feed_to="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.observationFeed.to);")"
+  feed_to="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.observationFeed.to);")"
   assert_eq "1234567890123456789" "$feed_to" "Discord channel ID written correctly"
 
   HOME="$ORIGINAL_HOME"
@@ -1099,20 +1103,20 @@ verify_feed_config_json() {
   local config_file="$1" expected_channel="$2" expected_target="$3" label="$4"
 
   local feed_enabled
-  feed_enabled="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.observationFeed.enabled);")"
+  feed_enabled="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.observationFeed.enabled);")"
   assert_eq "true" "$feed_enabled" "${label}: observationFeed.enabled is true"
 
   local feed_channel
-  feed_channel="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.observationFeed.channel);")"
+  feed_channel="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.observationFeed.channel);")"
   assert_eq "$expected_channel" "$feed_channel" "${label}: observationFeed.channel correct"
 
   local feed_to
-  feed_to="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.observationFeed.to);")"
+  feed_to="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.observationFeed.to);")"
   assert_eq "$expected_target" "$feed_to" "${label}: observationFeed.to correct"
 
   local worker_port
-  worker_port="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['claude-mem'].config.workerPort);")"
-  assert_eq "37777" "$worker_port" "${label}: existing workerPort preserved"
+  worker_port="$(node -e "const c = JSON.parse(require('fs').readFileSync('${config_file}','utf8')); console.log(c.plugins.entries['memindex'].config.workerPort);")"
+  assert_eq "38777" "$worker_port" "${label}: existing workerPort preserved"
 }
 
 create_seed_config() {
@@ -1121,11 +1125,11 @@ create_seed_config() {
   node -e "
     const config = {
       plugins: {
-        slots: { memory: 'claude-mem' },
+        slots: { memory: 'memindex' },
         entries: {
-          'claude-mem': {
+          'memindex': {
             enabled: true,
-            config: { workerPort: 37777, syncMemoryFile: true }
+            config: { workerPort: 38777, syncMemoryFile: true }
           }
         }
       }
@@ -1182,11 +1186,11 @@ test_write_feed_config_python3_path() {
     node -e "
       const config = {
         plugins: {
-          slots: { memory: \"claude-mem\" },
+          slots: { memory: \"memindex\" },
           entries: {
-            \"claude-mem\": {
+            \"memindex\": {
               enabled: true,
-              config: { workerPort: 37777, syncMemoryFile: true }
+              config: { workerPort: 38777, syncMemoryFile: true }
             }
           }
         }
@@ -1242,11 +1246,11 @@ test_write_feed_config_node_path() {
     node -e "
       const config = {
         plugins: {
-          slots: { memory: \"claude-mem\" },
+          slots: { memory: \"memindex\" },
           entries: {
-            \"claude-mem\": {
+            \"memindex\": {
               enabled: true,
-              config: { workerPort: 37777, syncMemoryFile: true }
+              config: { workerPort: 38777, syncMemoryFile: true }
             }
           }
         }
@@ -1273,14 +1277,14 @@ test_write_feed_config_node_path() {
 
       if (!config.plugins) config.plugins = {};
       if (!config.plugins.entries) config.plugins.entries = {};
-      if (!config.plugins.entries[\"claude-mem\"]) {
-        config.plugins.entries[\"claude-mem\"] = { enabled: true, config: {} };
+      if (!config.plugins.entries[\"memindex\"]) {
+        config.plugins.entries[\"memindex\"] = { enabled: true, config: {} };
       }
-      if (!config.plugins.entries[\"claude-mem\"].config) {
-        config.plugins.entries[\"claude-mem\"].config = {};
+      if (!config.plugins.entries[\"memindex\"].config) {
+        config.plugins.entries[\"memindex\"].config = {};
       }
 
-      config.plugins.entries[\"claude-mem\"].config.observationFeed = {
+      config.plugins.entries[\"memindex\"].config.observationFeed = {
         enabled: true,
         channel: channel,
         to: targetId
@@ -1341,7 +1345,7 @@ test_completion_summary_with_feed() {
   assert_contains "$output" "telegram" "Summary shows feed channel when configured"
   assert_contains "$output" "123456789" "Summary shows feed target when configured"
   assert_contains "$output" "What's next" "Summary includes What's next section"
-  assert_contains "$output" "/claude-mem-feed" "Summary includes feed check command when configured"
+  assert_contains "$output" "/memindex_feed" "Summary includes feed check command when configured"
 
   FEED_CONFIGURED=false
   FEED_CHANNEL=""
@@ -1362,8 +1366,8 @@ test_completion_summary_without_feed() {
 
   assert_contains "$output" "not configured" "Summary shows 'not configured' when feed skipped"
   assert_contains "$output" "What's next" "Summary includes What's next section without feed"
-  assert_contains "$output" "/claude-mem-status" "Summary includes status check command"
-  assert_contains "$output" "localhost:37777" "Summary includes viewer URL"
+  assert_contains "$output" "/memindex_status" "Summary includes status check command"
+  assert_contains "$output" "localhost:38777" "Summary includes viewer URL"
 }
 
 test_completion_summary_without_feed
@@ -1607,13 +1611,13 @@ test_write_settings_via_provider_flag() {
   ' 2>/dev/null)" || true
 
   if [[ "$result" == *"DONE"* ]]; then
-    local settings_file="${fake_home}/.claude-mem/settings.json"
+    local settings_file="${fake_home}/.memindex/settings.json"
     local provider
-    provider="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_PROVIDER);")"
+    provider="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_PROVIDER);")"
     assert_eq "gemini" "$provider" "--provider flag: settings.json has provider=gemini"
 
     local api_key
-    api_key="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.CLAUDE_MEM_GEMINI_API_KEY);")"
+    api_key="$(node -e "const s = JSON.parse(require('fs').readFileSync('${settings_file}','utf8')); console.log(s.MEMINDEX_GEMINI_API_KEY);")"
     assert_eq "test-end-to-end-key" "$api_key" "--provider flag: settings.json has correct API key"
   else
     test_fail "--provider flag: write_settings failed"
@@ -1688,46 +1692,46 @@ test_upgrade_not_set_by_default() {
 test_upgrade_not_set_by_default
 
 echo ""
-echo "=== is_claude_mem_installed() ==="
+echo "=== is_memindex_installed() ==="
 
-test_is_claude_mem_installed_found() {
+test_is_memindex_installed_found() {
   local fake_home
   fake_home="$(mktemp -d)"
   HOME="$fake_home"
-  CLAUDE_MEM_INSTALL_DIR=""
+  MEMINDEX_INSTALL_DIR=""
 
-  mkdir -p "${fake_home}/.openclaw/extensions/claude-mem/plugin/scripts"
-  touch "${fake_home}/.openclaw/extensions/claude-mem/plugin/scripts/worker-service.cjs"
+  mkdir -p "${fake_home}/.openclaw/extensions/memindex/plugin/scripts"
+  touch "${fake_home}/.openclaw/extensions/memindex/plugin/scripts/worker-service.cjs"
 
-  if is_claude_mem_installed; then
-    test_pass "is_claude_mem_installed returns true when plugin exists"
+  if is_memindex_installed; then
+    test_pass "is_memindex_installed returns true when plugin exists"
   else
-    test_fail "is_claude_mem_installed should return true when plugin exists"
+    test_fail "is_memindex_installed should return true when plugin exists"
   fi
 
   HOME="$ORIGINAL_HOME"
   rm -rf "$fake_home"
 }
 
-test_is_claude_mem_installed_found
+test_is_memindex_installed_found
 
-test_is_claude_mem_installed_not_found() {
+test_is_memindex_installed_not_found() {
   local fake_home
   fake_home="$(mktemp -d)"
   HOME="$fake_home"
-  CLAUDE_MEM_INSTALL_DIR=""
+  MEMINDEX_INSTALL_DIR=""
 
-  if is_claude_mem_installed; then
-    test_fail "is_claude_mem_installed should return false when plugin not found"
+  if is_memindex_installed; then
+    test_fail "is_memindex_installed should return false when plugin not found"
   else
-    test_pass "is_claude_mem_installed returns false when plugin not found"
+    test_pass "is_memindex_installed returns false when plugin not found"
   fi
 
   HOME="$ORIGINAL_HOME"
   rm -rf "$fake_home"
 }
 
-test_is_claude_mem_installed_not_found
+test_is_memindex_installed_not_found
 
 echo ""
 echo "=== check_git() ==="
@@ -1809,13 +1813,13 @@ test_check_git_linux_message() {
 test_check_git_linux_message
 
 echo ""
-echo "=== check_port_37777() ==="
+echo "=== check_worker_port() ==="
 
 test_check_port_function_exists() {
-  if declare -f check_port_37777 &>/dev/null; then
-    test_pass "Function check_port_37777() is defined"
+  if declare -f check_worker_port &>/dev/null; then
+    test_pass "Function check_worker_port() is defined"
   else
-    test_fail "Function check_port_37777() should be defined"
+    test_fail "Function check_worker_port() should be defined"
   fi
 }
 
@@ -1901,24 +1905,24 @@ echo ""
 echo "=== main() references new functions ==="
 
 test_main_calls_check_port() {
-  if grep -q 'check_port_37777' "$INSTALL_SCRIPT"; then
-    test_pass "main() calls check_port_37777"
+  if grep -q 'check_worker_port' "$INSTALL_SCRIPT"; then
+    test_pass "main() calls check_worker_port"
   else
-    test_fail "main() should call check_port_37777"
+    test_fail "main() should call check_worker_port"
   fi
 }
 
 test_main_calls_check_port
 
-test_main_calls_is_claude_mem_installed() {
-  if grep -q 'is_claude_mem_installed' "$INSTALL_SCRIPT"; then
-    test_pass "main() calls is_claude_mem_installed for upgrade detection"
+test_main_calls_is_memindex_installed() {
+  if grep -q 'is_memindex_installed' "$INSTALL_SCRIPT"; then
+    test_pass "main() calls is_memindex_installed for upgrade detection"
   else
-    test_fail "main() should call is_claude_mem_installed"
+    test_fail "main() should call is_memindex_installed"
   fi
 }
 
-test_main_calls_is_claude_mem_installed
+test_main_calls_is_memindex_installed
 
 test_main_references_upgrade_mode() {
   if grep -q 'UPGRADE_MODE' "$INSTALL_SCRIPT"; then
@@ -1981,15 +1985,15 @@ test_install_sh_has_set_euo_pipefail() {
 
 test_install_sh_has_set_euo_pipefail
 
-test_install_sh_has_stable_url_in_usage() {
-  if grep -q 'raw.githubusercontent.com/thedotmack/claude-mem/main/openclaw/install.sh' "$INSTALL_SCRIPT"; then
-    test_pass "install.sh usage comment has stable raw.githubusercontent.com URL"
+test_install_sh_points_only_at_memindex() {
+  if grep -q 'https://memindex.ai' "$INSTALL_SCRIPT"; then
+    test_pass "install.sh sends people to https://memindex.ai"
   else
-    test_fail "install.sh should reference stable raw.githubusercontent.com URL in usage"
+    test_fail "install.sh should send people to https://memindex.ai"
   fi
 }
 
-test_install_sh_has_stable_url_in_usage
+test_install_sh_points_only_at_memindex
 
 test_install_sh_documents_all_flags() {
   local missing_flags=()

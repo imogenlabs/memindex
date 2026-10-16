@@ -846,11 +846,11 @@ function copyPluginToMarketplace(): void {
 /**
  * Keep only the marketplace entries whose local `source` shipped.
  *
- * The repo's root .claude-plugin/marketplace.json also lists memindex-cowork
- * (`./cowork`), which the npm package does not ship. Copied verbatim, the
- * manifest would advertise a plugin whose source is missing from the
- * marketplace directory, so drop every entry whose relative source path does
- * not exist there. Non-path sources (a GitHub repo object) are kept as-is.
+ * The repo's root .claude-plugin/marketplace.json can list a plugin whose
+ * folder the npm package does not ship. Copied verbatim, the manifest would
+ * advertise a plugin whose source is missing from the marketplace directory,
+ * so drop every entry whose relative source path does not exist there.
+ * Non-path sources (a GitHub repo object) are kept as-is.
  */
 export function writeTrimmedMarketplaceManifest(marketplaceDir: string): void {
   const manifestPath = join(marketplaceDir, '.claude-plugin', 'marketplace.json');

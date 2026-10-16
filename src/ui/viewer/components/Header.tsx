@@ -2,6 +2,7 @@ import React from 'react';
 import { ThemeToggle } from './ThemeToggle';
 import { ThemePreference } from '../hooks/useTheme';
 import { GitHubStarsButton } from './GitHubStarsButton';
+import { PUBLIC_REPO_URL } from '../constants/links';
 
 interface HeaderProps {
   projects: string[];
@@ -53,7 +54,7 @@ export function Header({
             <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
           </svg>
         </a>
-        <GitHubStarsButton username="smashingtags" repo="agent-mem" />
+        {PUBLIC_REPO_URL && <GitHubStarsButton repoUrl={PUBLIC_REPO_URL} />}
         <select
           value={currentFilter}
           onChange={e => onFilterChange(e.target.value)}

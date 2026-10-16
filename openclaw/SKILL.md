@@ -12,14 +12,12 @@ The one-line OpenClaw installer is not published yet; [memindex.ai](https://memi
 
 The steps below are for manual installation if you prefer not to use the automated installer, or need to troubleshoot individual steps.
 
-### Step 1: Clone the MemIndex Repo
+### Step 1: Get the MemIndex Release
 
-First, clone the memindex repository to a location accessible by your OpenClaw gateway. This gives you the worker service source and the plugin code.
+MemIndex's source is not published yet; [memindex.ai](https://memindex.ai) will say when it is and where to get it. Once you have it, unpack it somewhere your OpenClaw gateway can reach. This gives you the worker service and the plugin code.
 
 ```bash
-cd /opt  # or wherever you want to keep it
-git clone https://github.com/thedotmack/claude-mem.git
-cd memindex
+cd /opt/memindex  # wherever you put the release
 npm install
 npm run build
 ```
@@ -66,10 +64,10 @@ curl http://localhost:38777/api/health
 
 #### If there's no Claude Code installation
 
-Run the worker from the cloned repo:
+Run the worker from the release folder:
 
 ```bash
-cd /opt/memindex  # wherever you cloned it
+cd /opt/memindex  # wherever you put the release
 npm run worker:start
 ```
 
@@ -391,7 +389,7 @@ A background service connects to the worker's SSE stream and forwards `new_obser
 |---------|---------------|
 | Worker health check fails | Is bun installed? (`bun --version`). Is something else on port 38777? (`lsof -i :38777`). Try running directly: `bun plugin/scripts/worker-service.cjs start` |
 | Worker started from Claude Code install but not responding | Check `cd ~/.claude/plugins/marketplaces/memindex && npm run worker:status`. May need `npm run worker:restart`. |
-| Worker started from cloned repo but not responding | Check `cd /path/to/memindex && npm run worker:status`. Make sure you ran `npm install && npm run build` first. |
+| Worker started from the release folder but not responding | Check `cd /path/to/memindex && npm run worker:status`. Make sure you ran `npm install && npm run build` first. |
 | No context in agent system prompt | Check that `syncMemoryFile` is not set to `false`. Check that the agent's ID is not in `syncMemoryFileExclude`. Verify the worker is running and has observations. |
 | Observations not being recorded | Check gateway logs for `[memindex]` messages. The worker must be running and reachable on localhost:38777. |
 | Feed shows `disconnected` | Worker's `/stream` endpoint not reachable. Check `workerPort` matches the actual worker port. |

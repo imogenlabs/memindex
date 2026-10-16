@@ -95,7 +95,7 @@ describe('writeTrimmedMarketplaceManifest', () => {
     return JSON.parse(readFileSync(manifestPath(), 'utf-8')).plugins.map((plugin: { name: string }) => plugin.name);
   }
 
-  it('lists only memindex when the real manifest is installed without cowork/', () => {
+  it('lists only memindex when the real manifest is installed (cowork is unlisted)', () => {
     writeFileSync(manifestPath(), readFileSync(path.join(projectRoot, '.claude-plugin', 'marketplace.json'), 'utf-8'));
 
     writeTrimmedMarketplaceManifest(marketplaceDir);

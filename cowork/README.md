@@ -1,5 +1,9 @@
 # memindex-cowork
 
+> **Unlisted.** This plugin is not in any MemIndex marketplace and cannot be
+> installed from one. It only works against the retired cmem.ai service and does
+> not talk to MemIndex yet. It goes back into the marketplace once it does.
+
 MemIndex for **Cowork** (native Claude app — mobile, web, desktop cloud sessions).
 
 Cowork sessions run in ephemeral cloud containers, so the local memindex
