@@ -1,0 +1,37 @@
+import type { MetaDescriptor } from "react-router";
+
+export const SITE_URL = "https://memindex.ai";
+export const SITE_NAME = "MemIndex";
+
+// One spelling of every page's address, shared by the meta tags and the
+// sitemap: the root is "https://memindex.ai/", every other page has no
+// trailing slash.
+export function canonicalFor(path: string): string {
+  return path === "/" ? `${SITE_URL}/` : `${SITE_URL}${path.replace(/\/+$/, "")}`;
+}
+
+type PageMeta = {
+  path: string;
+  title: string;
+  description: string;
+  jsonLd?: Record<string, unknown>[];
+};
+
+export function pageMeta({ path, title, description, jsonLd = [] }: PageMeta): MetaDescriptor[] {
+  const url = canonicalFor(path);
+  return [
+    { title },
+    { name: "description", content: description },
+    { tagName: "link", rel: "canonical", href: url },
+    { property: "og:type", content: "website" },
+    { property: "og:site_name", content: SITE_NAME },
+    { property: "og:title", content: title },
+    { property: "og:description", content: description },
+    { property: "og:url", content: url },
+    { property: "og:locale", content: "en_US" },
+    { name: "twitter:card", content: "summary" },
+    { name: "twitter:title", content: title },
+    { name: "twitter:description", content: description },
+    ...jsonLd.map((data) => ({ "script:ld+json": data })),
+  ];
+}

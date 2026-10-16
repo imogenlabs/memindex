@@ -1,0 +1,9 @@
+[
+  { "path": "/", "file": "app/routes/home.tsx" },
+  { "path": "/pricing", "file": "app/routes/pricing.tsx" },
+  { "path": "/hosting", "file": "app/routes/hosting.tsx" },
+  { "path": "/self-host", "file": "app/routes/self-host.tsx" },
+  { "path": "/about", "file": "app/routes/about.tsx" },
+  { "path": "/privacy", "file": "app/routes/privacy.tsx" },
+  { "path": "/terms", "file": "app/routes/terms.tsx" }
+]
