@@ -45,9 +45,10 @@ export interface OpenRouterObservationProviderOptions {
 /**
  * The server runtime's own default note writer (AMEM-48). Picked from six
  * OpenRouter models on 50 real events for the fewest made-up claims, then
- * checked with Claude Haiku 5.5 and Sonnet 5 on the same events: with the
- * grounded prompt it made up a claim in 10-13% of notes against 44-50% for
- * Haiku and 83% for Sonnet, at about $0.49-0.53 per 1,000 notes.
+ * checked against Claude Haiku 5.5 on the same events and Sonnet 5 on 12 of
+ * them: with the grounded prompt it made up a claim in 10-13% of notes,
+ * against 44-50% for Haiku and 83% for Sonnet, at about $0.49-0.53 per 1,000
+ * notes.
  *
  * Deliberately not the worker's MEMINDEX_OPENROUTER_MODEL default: local
  * installs run the worker, which reads that setting, and stay as they are.
