@@ -9,7 +9,8 @@
 // JavaScript. Pages are found on disk, not from the route list, so a page the
 // build wrote but nobody listed is caught too.
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -244,8 +245,10 @@ function selfTest() {
       }
     });
   } finally {
-    // Only ever the scratch folder this run made under the system temp dir.
-    if (scratch.startsWith(realpathSync(tmpdir()) + sep)) rmSync(scratch, { recursive: true, force: true });
+    // The repo's guarded helper: it removes only inside the system temp dir and
+    // refuses home, root and every memory data folder.
+    const { removeTree } = createRequire(import.meta.url)("../../scripts/safe-remove.cjs");
+    removeTree(scratch, realpathSync(tmpdir()));
   }
   console.log(failures ? `\nself-test FAILED: ${failures} case(s)` : `\nself-test passed: the gate fails on all ${CASES.length} broken cases`);
   return failures ? 1 : 0;
