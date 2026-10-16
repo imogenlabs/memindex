@@ -734,7 +734,7 @@ describe('renderObserverHealthWarning', () => {
 
   it.each([
     'https://openrouter.ai/models',
-    'https://github.com/thedotmack/claude-mem/issues',
+    'https://github.com/imogenlabs/memindex/issues',
   ])('relays the approved link %s', (url) => {
     expect(renderObserverHealthWarning(unhealthyState({ lastErrorUrl: url }))).toContain(`Link: ${url}`);
   });
@@ -747,6 +747,7 @@ describe('renderObserverHealthWarning', () => {
     'https://user:pass@openrouter.ai/settings/credits',
     'https://openrouter.ai.evil.example/settings/credits',
     'https://github.com/someone-else/repo/issues',
+    'https://github.com/thedotmack/claude-mem/issues',
     `https://openrouter.ai/${'a'.repeat(400)}`,
   ])('drops the unapproved or oversized link %s', (url) => {
     expect(renderObserverHealthWarning(unhealthyState({ lastErrorUrl: url }))).not.toContain('Link:');

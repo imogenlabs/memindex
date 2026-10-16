@@ -41,7 +41,7 @@ All pass: `discovery_tokens` only on observer (note-taker) lines; "Measured prov
 
 ## 8.5 Behavior metrics spot-check (seed 7, `behavior-spotcheck.md`, reviewer: the orchestrating Claude session; excerpts stay in the run directory, not in git)
 
-- **Human/bot tag (R2):** 20 human-tagged turns: 19 are Alex's own words, 1 is a relayed job prompt ("Resume the hub-email lane …"). 19/20 meets the bar. 20 bot-tagged turns: 18 clearly agent or harness, 2 unsure (a pasted note and a "fyi correction" inside a relayed session). Two more relay shapes found in the sample (third-person "Alex asked …", long briefs addressed "You are …") were added to the marker list; human-tagged turns went from 91 to 89.
+- **Human/bot tag (R2):** 20 human-tagged turns: 19 are the user's own words, 1 is a relayed job prompt ("Resume the hub-email lane …"). 19/20 meets the bar. 20 bot-tagged turns: 18 clearly agent or harness, 2 unsure (a pasted note and a "fyi correction" inside a relayed session). Two more relay shapes found in the sample (third-person "the user asked …", long briefs addressed "You are …") were added to the marker list; human-tagged turns went from 91 to 89.
 - **Precision per tile** (`verification/precision-2026-09-26.json`):
 
 | Pattern | Checked | True | False | Unsure | Precision | Placement |
@@ -55,14 +55,14 @@ All pass: `discovery_tokens` only on observer (note-taker) lines; "Measured prov
 - **Unflagged sessions:** 10 checked; no obvious misses (the only notable last message was a harness login-refresh error, which is not an agent mistake).
 - **S1 tool errors:** 73 `is_error` results minus 3 permission denials = 70 on 110 transcript files, against the 2B.7 probe of 54 on 78 files taken on Sep 25 before the day ended. Same rate per file (0.64 vs 0.69). Text-matched errors add up to 155 chains; text matches are marked medium confidence.
 - **Invariants:** `union_low ($30.75) ≤ union_high ($32.30) ≤ agent_estimated + extrapolated ($284.03)`; every behavior dollar in the HTML carries an ESTIMATE tag; the strip has ≤4 tiles; P9 bad outbound: 0 incidents, no dollars; unmeasured episodes render "unmeasured"; no secrets in `behavior.json`, `evidence.json` or the HTML.
-- **Rule effectiveness:** rules landing inside or within 7 days before the window are listed with their denominators; every row is `not_enough_data` because the before side has fewer than 50 human prompts on the box (the window starts Sep 18). The Sep 10 invented-gates rule is outside this window; a Sep 3–17 run would need Alex's Mac prompts, which only cover Sep 18–19 here.
+- **Rule effectiveness:** rules landing inside or within 7 days before the window are listed with their denominators; every row is `not_enough_data` because the before side has fewer than 50 human prompts on the box (the window starts Sep 18). The Sep 10 invented-gates rule is outside this window; a Sep 3–17 run would need the user's Mac prompts, which only cover Sep 18–19 here.
 - **Classifier:** not run (off by default, G8).
 
 ## 8.6 Wins vs mistakes reconciliation
 
 `mistakes_estimated_usd = $30.75` = Σ line-item `wasted_cost` = ribbon `data-waste-usd` = Σ `timeline.mistakes_by_day.usd` (to the cent, after largest-remainder rounding across line items). High figure $32.30 ≥ low. Wins: 3 merged PRs, cost status `unmeasured`, timeline dot counts sum to 3. Every `#win-` and `#mistakes-` link resolves to a Details entry.
 
-**Wins gap (plan 2.8 expected ±3 of 20):** GitHub lists 14 merged `thedotmack/claude-mem` PRs for Sep 18–25 (`gh pr list --state merged`, read-only). Box transcripts contain merge commands for only three PRs in other repos; the 14 memindex merges were done off-box (Alex's Mac or auto-merge), and only #4125 and #4128 have ship observations. So the plan's two sources see 3 wins. Adding a read-only `gh pr list --state merged` source would close the gap; that is a scope decision for Alex, not made here.
+**Wins gap (plan 2.8 expected ±3 of 20):** GitHub lists 14 merged PRs for Sep 18–25 (`gh pr list --state merged`, read-only). Box transcripts contain merge commands for only three PRs in other repos; the 14 memindex merges were done off-box (the user's Mac or auto-merge), and only #4125 and #4128 have ship observations. So the plan's two sources see 3 wins. Adding a read-only `gh pr list --state merged` source would close the gap; that is a scope decision for the user, not made here.
 
 ## 8.7 Comparison with Frustration Arc's last 7 days
 
@@ -77,7 +77,7 @@ Frustration Arc (`/workspace/frustration-arc/costs.md`): 13 episodes, 8 unmeasur
 | E067 2026-09-18 22:51 fake_or_invented (also jargon, ignored) | 22:51 | P7 false done | pattern differs (tie between P6 and P7 phrases resolved to P7) |
 | E091 2026-09-19 23:50 overengineering (also fake) | 23:48 episode start | P4 over-engineering | yes |
 
-6 of 6 found; 5 of 6 match a Frustration Arc category (≥5 required). All 6 are Alex-typed Mac prompts synced into the box's memindex, so they are `unmeasured` without the Phase 5 Mac export (Frustration Arc: 8 of 13 unmeasured). Three extra episodes were found that Frustration Arc did not list: two on Sep 18 (11:35 and 23:13, both long relayed briefs the tagger still treats as human) and two short "stop" messages on Sep 19 23:21–23:25 (P12 unclear). M01–M07 (Sep 21–25) are outside the report's sources (rebuilt from rule files and an agent-written transcript; the R2 filter drops relayed text and R1 retention is missing) and are not counted, as the plan specifies. Low dollars: all found episodes are unmeasured, so the Mac share of the mistakes line is "unmeasured", never $0; the $30.75 low figure comes from box-side detector hits (tool errors, jargon follow-ups, false-done candidates) that Frustration Arc's study did not cover.
+6 of 6 found; 5 of 6 match a Frustration Arc category (≥5 required). All 6 are user-typed Mac prompts synced into the box's memindex, so they are `unmeasured` without the Phase 5 Mac export (Frustration Arc: 8 of 13 unmeasured). Three extra episodes were found that Frustration Arc did not list: two on Sep 18 (11:35 and 23:13, both long relayed briefs the tagger still treats as human) and two short "stop" messages on Sep 19 23:21–23:25 (P12 unclear). M01–M07 (Sep 21–25) are outside the report's sources (rebuilt from rule files and an agent-written transcript; the R2 filter drops relayed text and R1 retention is missing) and are not counted, as the plan specifies. Low dollars: all found episodes are unmeasured, so the Mac share of the mistakes line is "unmeasured", never $0; the $30.75 low figure comes from box-side detector hits (tool errors, jargon follow-ups, false-done candidates) that Frustration Arc's study did not cover.
 
 ## 8.8 Re-verification after the PR #4238 review fixes (2026-09-26 06:05 PT, head 5d173e6 + `--help` fix)
 

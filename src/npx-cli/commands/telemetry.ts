@@ -6,7 +6,7 @@
  * UUID. Turn it off anytime with `telemetry disable`, MEMINDEX_TELEMETRY=0,
  * or DO_NOT_TRACK=1.
  *
- * Full privacy documentation: https://docs.claude-mem.ai/telemetry
+ * Full privacy documentation: https://memindex.ai
  */
 
 import * as p from '@clack/prompts';
@@ -20,7 +20,7 @@ import {
   type TelemetryConsentSource,
 } from '../../services/telemetry/consent.js';
 
-const DOCS_URL = 'https://docs.claude-mem.ai/telemetry';
+const DOCS_URL = 'https://memindex.ai';
 
 const COLLECTED_FIELDS = [
   'version          memindex version (e.g. 13.4.2)',

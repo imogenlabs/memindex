@@ -16,9 +16,6 @@
     "nodejs"
   ],
   "author": "Michael Ashley",
-  "contributors": [
-    "Alex Newman (original claude-mem author) <https://github.com/thedotmack/claude-mem>"
-  ],
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

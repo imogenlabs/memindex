@@ -445,7 +445,7 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
             return 'Pi: extension installation failed';
           }
           return 'Pi: extension files installed; automatic capture is unverified. Pi 0.79.6 provides manual recall only. ' +
-            'Check your Pi version and update Pi if needed: https://github.com/thedotmack/claude-mem/blob/main/docs/pi-native-capture.md';
+            'Check your Pi version and update Pi if needed.';
         },
       };
     }
@@ -1448,7 +1448,7 @@ async function promptTelemetryOptIn(): Promise<void> {
 
   p.log.message(styleText('dim', 
     'Anonymous install ID only — no prompts, file paths, code, or project names, ever.\n'
-    + 'Details: https://docs.claude-mem.ai/telemetry · Change anytime: memindex telemetry disable',
+    + 'Details: https://memindex.ai · Change anytime: memindex telemetry disable',
   ));
   const consent = await p.confirm({
     message: 'Share anonymized usage data? It is off unless you say yes.',
@@ -1733,7 +1733,7 @@ export function validateNonInteractiveProvider(
       installerError(ErrorSeverity.ABORT, {
         component: 'provider-credentials',
         phase: 'non-interactive-validation',
-        cause: new Error('The saved openrouter provider points at upstream claude-mem\'s hosted memory service, which MemIndex does not use.'),
+        cause: new Error('The saved openrouter provider points at a hosted memory service that MemIndex does not use.'),
         remediation: RETIRED_HOSTED_NOTICE,
       }, summary);
     }
