@@ -1,6 +1,16 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-14, after AMEM-27)
+> ## ▶ START HERE — CURRENT STATE (2026-10-15, after AMEM-43)
+>
+> **15 Oct: a test run deleted Michael's live `~/.memindex`** (AMEM-43, MISTAKES.md). `bun test tests` run from
+> memindex-cloud also picked up `vendor/memindex/tests`, without this repo's preload, and
+> `process-manager.test.ts` removed the real data folder. Restored from `~/.claude-mem`; ~30 h of MemIndex-only notes
+> were lost. Since then: **no tests, dev workers or dev builds on Michael's Mac — tests run in CI.** Tests may delete
+> only inside a temp dir or what the run created (`tests/preload.ts` refuses everything else, in-process, in child
+> processes and through Bun's APIs); product and script code removes trees only through `removeTree`
+> (`src/shared/safe-remove.ts`, CommonJS twin `scripts/safe-remove.cjs`), and `tests/shared/safe-remove.test.ts` fails the
+> build on any other recursive delete. Backups of both memory stores and the transcripts: `/Volumes/Workspace/memory-backups/`
+> and Google Drive `backups/claude-memory`, `appbackups/claude-memory`.
 >
 > We took over claude-mem (upstream thedotmack/claude-mem) because upstream releases kept breaking our sessions.
 > This repo is that code, run by us as **MemIndex** (memindex.ai). Jira project **AMEM**, board 558, epic **AMEM-1**.
@@ -21,8 +31,13 @@
   tested `main`, and only when no other session is mid-write.
 - **Never edit the installed plugin's files or hooks to "fix" it.** On 2026-10-13 a hook that rewrote claude-mem's
   `hooks.json` timeouts on every start caused the "timed out after 3s" failures (MISTAKES.md). Fix the cause here, ship it.
-- Never touch `~/.memindex/` (the live database and vector store) or `~/.claude-mem/` (the way back) from a test. Tests use
-  their own temp data folder, and the test preload fails the run if one resolves the real folder.
+- Never touch `~/.memindex/` (the live database and vector store) or `~/.claude-mem/` (the way back) from a test, and
+  never run the suite on Michael's Mac at all. Tests use their own temp data folder; the preload refuses writes into the
+  real folder and refuses any delete outside a temp dir or what the run created. Run tests from this repo's root only:
+  the preload is loaded by this repo's `bunfig.toml`, and a run from another folder (memindex-cloud's `vendor/`) once
+  skipped it and deleted the real folder (AMEM-43).
+- Remove a folder tree only with `removeTree(target, within)` from `src/shared/safe-remove.ts` (scripts:
+  `scripts/safe-remove.cjs`). It refuses home, root, every memory data folder and anything outside `within`.
 
 ## Build and test
 
