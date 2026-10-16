@@ -2,6 +2,7 @@
 @import "./product.css";
 @import "./secondary.css";
 @import "./hero-animation.css";
+@import "./integrations.css";
 
 @theme inline {
   --font-sans: "DM Sans", sans-serif;
@@ -107,14 +108,11 @@
 .legal-body p + p { margin-top: 15px; }
 .legal-body ul { list-style: disc; padding-left: 18px; margin-block: 15px; }
 .legal-body li + li { margin-top: 8px; }
-.draft-notice { display: flex; align-items: flex-start; gap: 14px; max-width: 740px; margin: 0 0 24px 290px; border: 1px solid #f1d2c4; background: #fff0e9; padding: 18px 22px; border-radius: 14px; font-size: 14px; }
-.draft-notice svg { width: 18px; height: 18px; flex-shrink: 0; margin-top: 2px; }
 @media (max-width: 1000px) {
   .container { width: calc(100% - 64px); }
   .header-inner { gap: 24px; }
   .header-nav { gap: 22px; }
   .legal-prose { grid-template-columns: 170px minmax(0, 1fr); gap: 35px; }
-  .draft-notice { margin-left: 205px; }
 }
 @media (max-width: 760px) {
   .container { width: calc(100% - 40px); }
@@ -142,17 +140,7 @@
   .legal-prose { display: block; padding-bottom: 70px; }
   .legal-aside { display: none; }
   .legal-body { padding: 28px 24px; }
-  .draft-notice { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
-.release-signup { margin-top: 30px; max-width: 530px; }
-.release-signup h2 { font-size: 22px; }
-.release-signup > .secondary-fine { margin-top: 10px; }
-.release-signup-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 18px; }
-.release-signup label { flex: 1 1 180px; min-width: 0; font-size: 14px; }
-.release-signup input[type="email"] { display: block; width: 100%; min-height: 48px; margin-top: 8px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); font: inherit; font-size: 16px; }
-.release-signup button { flex-shrink: 0; }
-.release-signup button:disabled { opacity: .65; cursor: default; transform: none; }
-.release-signup [role="status"]:empty { margin-top: 0; }

@@ -1,14 +1,14 @@
 import { Link } from "react-router";
 
-import { DraftNotice, PageHeader, Prose } from "@/components/page";
+import { PageHeader, Prose } from "@/components/page";
 import { pageMeta } from "@/lib/seo";
 
 export function meta() {
   return pageMeta({
     path: "/privacy",
-    title: "Privacy policy (draft) | MemIndex",
+    title: "Privacy policy | MemIndex",
     description:
-      "What MemIndex keeps, where it is kept and who can see it, for the free software on your machine and for hosting. A draft pending legal review.",
+      "Understand what MemIndex remembers, how hosted memory is kept apart between customers, and how to control the notes and projects you keep.",
   });
 }
 
@@ -18,57 +18,64 @@ export default function Privacy() {
       <PageHeader title="Privacy policy">
         <p>Plain words about what MemIndex keeps, where, and who can see it.</p>
       </PageHeader>
-      <DraftNotice>
-        <strong className="font-semibold">Draft.</strong> This policy is waiting for legal review and may change.
-      </DraftNotice>
       <Prose>
         <section>
-          <h2>The software on your machine</h2>
+          <h2>What memory holds</h2>
           <p>
-            When you run MemIndex yourself, your sessions, notes and summaries are stored in a database on your own
-            computer. We never receive them.
+            MemIndex watches your agent work and writes short notes about what changed, what was decided and what
+            failed. Those notes help your agent pick up the thread in the next session. Search by meaning brings back
+            relevant context, including the reason behind work you did weeks ago.
           </p>
           <p>
-            The software sends no usage data anywhere unless you turn that on yourself. To write notes, it sends your
-            agent's activity to the model service you choose, under that service's own terms.
+            The free, open-source software runs on your own machine. Its local viewer shows every session and note,
+            so you can see what is remembered. The{" "}
+            <Link to="/self-host" className="prose-link">
+              installation page
+            </Link>{" "}
+            explains how to start with the software.
+          </p>
+          <p>
+            When you run MemIndex yourself, writing notes sends your agent’s activity to the model service you choose,
+            under that provider’s terms. Keep this in mind when choosing the model service you connect.
           </p>
         </section>
 
         <section>
-          <h2>What hosting keeps</h2>
+          <h2>When you use hosting</h2>
           <p>
-            Nothing is sent to our hosting service unless you turn it on. When you connect your agent, our server keeps:
+            Hosting writes your notes on our server using a model we choose and test for accuracy. Your memory stays
+            in step across your machines within about a minute. Claude Cowork sessions use the same memory as your
+            coding agents, and any MCP client can search it through your private link.
           </p>
-          <ul>
-            <li>what your agent sends it, and the notes and summaries written from that;</li>
-            <li>the projects those notes belong to;</li>
-            <li>your account details and a one-way fingerprint of each key, never the key itself;</li>
-            <li>counts of how much you use the service, so we can apply your plan.</li>
-          </ul>
-          <p>The notes are written by a model we choose and test, run through OpenRouter. We name the model here once it is chosen.</p>
-        </section>
-
-        <section>
-          <h2>Who can see it</h2>
           <p>
-            Your keys give you access only to your own account's data. Automated tests check that customers cannot
-            access each other's data on every change. How that works is on the{" "}
+            We keep each customer’s data apart and test that separation on every change. Hosting includes nightly
+            backups. Read the{" "}
             <Link to="/hosting" className="prose-link">
               hosting page
-            </Link>
-            .
-          </p>
-          <p>
-            The service runs on Amazon Web Services, with nightly backups. Lemon Squeezy handles payments.
-            We do not sell your data and we do not use your notes for advertising.
+            </Link>{" "}
+            for the full service and the{" "}
+            <Link to="/pricing" className="prose-link">
+              plan details
+            </Link>{" "}
+            for how hosted note-writing usage is handled.
           </p>
         </section>
 
         <section>
-          <h2>Deleting your data</h2>
+          <h2>Keep your connection private</h2>
           <p>
-            You can delete a single note, or everything for a project, whenever you want. Account closure procedures
-            are part of the pending legal review.
+            Your hosting key and private MCP link connect clients to your memory. Keep them out of public code,
+            screenshots and shared documents. Use the private link only in clients you want to give access to your
+            memory.
+          </p>
+        </section>
+
+        <section>
+          <h2>You decide what stays</h2>
+          <p>
+            Private tags keep things out of memory. You can delete a single note or a whole project whenever you want.
+            The local viewer shows every session and note, so you can review what your agent remembers and manage
+            the context it brings to future work.
           </p>
         </section>
 
@@ -79,7 +86,7 @@ export default function Privacy() {
             <a href="mailto:hello@memindex.ai" className="prose-link">
               hello@memindex.ai
             </a>{" "}
-            and a person answers.
+            with questions about your memory or hosted account.
           </p>
           <p>
             You can read about the people behind MemIndex on the{" "}

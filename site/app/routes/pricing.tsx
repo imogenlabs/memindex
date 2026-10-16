@@ -6,20 +6,20 @@ const PLANS = [
   {
     name: "Lite",
     price: 30,
-    blurb: "A good home for your daily work.",
+    blurb: "For one person’s daily work.",
     allowance: "1×",
-    usage: "The starting allowance",
-    note: "Note-writing pauses at your allowance until next month or an upgrade. No surprise charges.",
+    usage: "Included monthly usage",
+    note: "Hosted note-writing pauses when the month’s usage is used. No surprise charges.",
     cta: "Start your free trial",
     checkout: CHECKOUT.lite,
   },
   {
     name: "Pro",
     price: 70,
-    blurb: "More room to get carried away.",
+    blurb: "More room for your daily work.",
     allowance: "2.5×",
     usage: "Lite’s included usage",
-    note: "Note-writing pauses at your allowance until next month or an upgrade. No surprise charges.",
+    note: "Hosted note-writing pauses when the month’s usage is used. No surprise charges.",
     cta: "Choose Pro",
     checkout: CHECKOUT.pro,
   },
@@ -38,46 +38,46 @@ const PLANS = [
 const HOSTED = [
   [
     "Notes, taken care of",
-    "We run the model that turns your agent’s work into useful memory.",
+    "We write your notes on our server with a model chosen and tested for accuracy.",
   ],
   [
     "Every machine, in step",
-    "Pick up your notes on your laptop, desktop, and anywhere else you work.",
+    "Your memory stays in step across your machines within about a minute.",
   ],
   [
-    "A way back to the why",
-    "Search your memory by meaning from any compatible MCP client.",
+    "Your tools, one memory",
+    "Any MCP client can search with one private link. Claude Cowork gets the same memory as your coding agents.",
   ],
   [
     "Your own space",
-    "Your account’s notes are kept apart from every other customer’s.",
+    "Each customer’s data is kept apart, tested on every change and backed up every night.",
   ],
 ];
 
 const FAQ = [
   {
     q: "Is MemIndex free?",
-    a: "Yes. The whole product is free under Apache 2.0. The code and install steps arrive with the public release. You only pay if you want us to run it for you.",
+    a: "Yes. MemIndex is free and open source under Apache 2.0. Install it with one line for persistent memory on your own machine. Hosting is the paid service: we write your notes, keep memory in step across your machines and make it searchable from your MCP clients and Claude Cowork.",
   },
   {
     q: "What does the trial include?",
-    a: "Lite starts with 30 days free, then costs $30 a month. Check the allowance and billing details at checkout before you subscribe.",
+    a: "Lite starts with 30 days free, then costs $30 a month. It is designed for one person’s daily work and includes all the hosting features: note-writing on our server, memory across your machines, MCP search, Claude Cowork access and nightly backups.",
   },
   {
-    q: "How is usage measured?",
-    a: "The exact included allowance is shown at checkout. Pro includes 2.5 times Lite’s usage, and Max includes 5 times Lite’s usage. Lite and Pro pause hosted note-writing when the allowance is used; Max continues with extra usage billed at cost.",
+    q: "What happens when I use my monthly allowance?",
+    a: "Lite and Pro pause hosted note-writing when the month’s usage is used, with no surprise charges. Pro includes 2.5 times Lite’s usage. Max includes 5 times Lite’s usage and continues beyond that allowance, with extra usage billed at cost.",
   },
   {
     q: "Which agents can use it?",
-    a: "MemIndex captures work from Claude Code and Codex. With hosting, any compatible MCP client can search your memory. MCP is the standard these tools use to connect to services.",
+    a: "MemIndex works with Claude Code, Codex, Hermes Agent, Copilot CLI, Cursor, Windsurf, Antigravity, Kimi, OpenCode, Pi, OpenClaw, Grok and more. With hosting, any MCP client can search your memory using one private link, and Claude Cowork sessions get the same memory as your coding agents.",
   },
   {
     q: "Who can see my notes?",
-    a: "Your key belongs to your account, and the server only returns that account’s data. Automated tests check that customers cannot access each other’s data on every server change.",
+    a: "Each customer’s data is kept apart, and we test that separation on every change. Private tags let you keep things out of memory. You can delete a note or an entire project whenever you want.",
   },
   {
-    q: "Can I delete my memory?",
-    a: "Yes. Delete a single note, or everything for a project, whenever you want. Your notes belong to you.",
+    q: "What happens after checkout?",
+    a: "You receive an email with your key and one line to connect. Connect your agents and your memory travels with you across machines, into your MCP clients and into Claude Cowork.",
   },
 ];
 
@@ -136,8 +136,8 @@ export default function Pricing() {
           Thoughtful hosting.
         </h1>
         <p className="lead">
-          Run MemIndex yourself for free. Or give your agents a shared memory,
-          with hosting we look after for you.
+          MemIndex is free and open source. Choose hosting for notes we write,
+          memory across your machines, and one less thing to look after.
         </p>
       </section>
 
@@ -187,8 +187,8 @@ export default function Pricing() {
           ))}
         </div>
         <p className="checkout-next">
-          Exact included allowances are shown at checkout. After subscribing,
-          you get an email with your key and one line to connect your agent.
+          After checkout, you get an email with your key and one line to connect.
+          Your coding agents and Claude Cowork can share the same memory.
         </p>
       </section>
 
@@ -231,13 +231,26 @@ export default function Pricing() {
           </div>
           <div>
             <p>
-              The whole product, on your own machine. You choose the model that
-              writes your notes. The code and installation guide arrive with the
-              public release.
+              Persistent memory on your own machine, free and open source under
+              Apache 2.0. MemIndex watches your agent work, writes short notes
+              and brings the right ones back next session. Search by meaning,
+              browse every session in the local viewer and choose what stays
+              in memory. Install it with one line.
             </p>
             <Link to="/self-host" className="button button-secondary">
-              Explore self-hosting <span aria-hidden="true">↗</span>
+              Install MemIndex <span aria-hidden="true">↗</span>
             </Link>
+            <p className="secondary-fine">
+              Find your tools in our{" "}
+              <Link to="/integrations" className="text-link">
+                integrations
+              </Link>{" "}
+              or read the{" "}
+              <a href="https://wiki.memindex.ai" className="text-link">
+                Docs
+              </a>
+              .
+            </p>
           </div>
         </div>
       </section>
@@ -266,7 +279,7 @@ export default function Pricing() {
             <Link to="/terms" className="text-link">
               terms
             </Link>{" "}
-            are drafts pending legal review.
+            explain how the service works.
           </p>
         </div>
         <div className="faq-list">
