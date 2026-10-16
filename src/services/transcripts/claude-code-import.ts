@@ -27,7 +27,6 @@ import { claudeCodeAdapter } from '../../cli/adapters/claude-code.js';
 import { recordSessionPrompt, SessionPromptNotRecordedError } from '../../cli/handlers/session-init.js';
 import { observationHandler } from '../../cli/handlers/observation.js';
 import { summarizeHandler } from '../../cli/handlers/summarize.js';
-import { settleHookSpoolNudges } from '../../cli/spool-hook-event.js';
 import type { NormalizedHookInput } from '../../cli/types.js';
 import { resolveHookSpoolDirectory } from '../../shared/hook-spool.js';
 import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
@@ -186,7 +185,7 @@ function preview(text: string): string {
   return flat.length > PREVIEW_CHARS ? `${flat.slice(0, PREVIEW_CHARS - 1)}…` : flat;
 }
 
-function isoOf(timestampMs: number | null): string {
+export function isoOf(timestampMs: number | null): string {
   return timestampMs === null ? '(no time)' : new Date(timestampMs).toISOString();
 }
 
@@ -665,7 +664,8 @@ async function workerBacklog(): Promise<number | null> {
   }
 }
 
-export function defaultTranscriptImportDeps(): TranscriptImportDeps {
+/** The live hook path. `log` is where progress goes: the terminal, for the CLI. */
+export function defaultTranscriptImportDeps(log: (line: string) => void = () => {}): TranscriptImportDeps {
   return {
     async sendPrompt(input) {
       await recordSessionPrompt(input);
@@ -684,7 +684,7 @@ export function defaultTranscriptImportDeps(): TranscriptImportDeps {
     backlog: workerBacklog,
     ensureWorker: () => ensureWorkerRunning(),
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
-    log: line => console.log(line),
+    log,
     projectOf: dir => getProjectContext(dir).primary,
     shouldTrack: shouldTrackProject,
     isDropped(event) {
@@ -694,24 +694,4 @@ export function defaultTranscriptImportDeps(): TranscriptImportDeps {
         || shouldSkipAgentObservation(event.agentId, event.agentType, settings).skip;
     },
   };
-}
-
-/** Entry point for `transcript import`; returns the process exit code. */
-export async function runTranscriptImportCommand(args: string[]): Promise<number> {
-  const options = parseTranscriptImportArgs(args);
-  if (typeof options === 'string') {
-    console.error(options);
-    console.error(TRANSCRIPT_IMPORT_USAGE);
-    return 1;
-  }
-  console.log(`${options.dryRun ? 'Previewing' : 'Importing'} Claude Code transcripts from ${options.projectDir}`
-    + `${options.sinceMs !== null ? ` since ${isoOf(options.sinceMs)}` : ''}${options.untilMs !== null ? ` until ${isoOf(options.untilMs)}` : ''}`);
-  const result = await runTranscriptImport(options);
-  await settleHookSpoolNudges();
-  console.log(formatTranscriptImportResult(result, options.dryRun));
-  if (result.error) {
-    console.error(`Stopped: ${result.error}. Run the same command again to carry on; nothing already sent is sent twice.`);
-    return 1;
-  }
-  return 0;
 }
