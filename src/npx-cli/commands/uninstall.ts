@@ -424,6 +424,10 @@ export async function runUninstallCommand(): Promise<void> {
       const { uninstallOmpHooks } = await import('../../services/integrations/OmpHooksInstaller.js');
       return uninstallOmpHooks();
     }},
+    { label: 'Hermes Agent memory provider', fn: async () => {
+      const { uninstallHermesIntegration } = await import('../../services/integrations/HermesInstaller.js');
+      return uninstallHermesIntegration();
+    }},
   ];
 
   for (const { label, fn } of ideCleanups) {

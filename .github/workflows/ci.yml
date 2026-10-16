@@ -104,6 +104,14 @@ jobs:
       - name: Test (openclaw)
         run: bun test openclaw
 
+      # AMEM-54: the Hermes provider is Python (standard library only). Its own
+      # unit tests run here; tests/integration/hermes-worker-e2e.test.ts (in the
+      # Test step above) plays a Hermes session against a real worker.
+      - name: Test (Hermes provider, Python)
+        run: |
+          python3 --version
+          python3 -B -m unittest discover -s tests/hermes -v
+
   # AMEM-19: the whole suite on macOS, on every pull request. Michael's daily
   # machine is a Mac and the Linux job cannot see its differences (BSD tools,
   # kqueue, Bun's pipe handling, a developer's real login on disk). Kept lean:

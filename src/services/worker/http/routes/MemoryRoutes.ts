@@ -5,12 +5,19 @@ import { validateBody } from '../middleware/validateBody.js';
 import type { DatabaseManager } from '../../DatabaseManager.js';
 import { saveMemory } from '../../../memory/save-memory.js';
 import { logger } from '../../../../utils/logger.js';
+import { getProjectContextAsync } from '../../../../utils/project-name.js';
+import { isProjectExcluded } from '../../../../utils/project-filter.js';
+import { SettingsDefaultsManager } from '../../../../shared/SettingsDefaultsManager.js';
+import { USER_SETTINGS_PATH } from '../../../../shared/paths.js';
 
 const saveMemorySchema = z.object({
   text: z.string().trim().min(1),
   title: z.string().optional(),
   project: z.string().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  // A host that cannot run the project resolver itself (the Hermes provider)
+  // sends its checkout; the note is filed under that checkout's project.
+  cwd: z.string().optional(),
 }).strict();
 
 export class MemoryRoutes extends BaseRouteHandler {
@@ -26,7 +33,19 @@ export class MemoryRoutes extends BaseRouteHandler {
   }
 
   private handleSaveMemory = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
-    const result = saveMemory(this.dbManager, this.defaultProject, req.body);
+    const { cwd, ...input } = req.body as { cwd?: string; project?: string; metadata?: Record<string, unknown> };
+    const checkout = typeof cwd === 'string' ? cwd.trim() : '';
+    if (checkout) {
+      const excluded = process.env.MEMINDEX_EXCLUDED_PROJECTS
+        ?? SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_EXCLUDED_PROJECTS;
+      if (isProjectExcluded(checkout, excluded)) {
+        res.json({ success: false, skipped: true, reason: 'project_excluded' });
+        return;
+      }
+      const named = input.project?.trim() || (typeof input.metadata?.project === 'string' && input.metadata.project.trim());
+      if (!named) input.project = (await getProjectContextAsync(checkout)).primary;
+    }
+    const result = saveMemory(this.dbManager, this.defaultProject, input as Parameters<typeof saveMemory>[2]);
     logger.debug('HTTP', 'Explicit memory request completed', { id: result.id });
     res.json(result);
   });

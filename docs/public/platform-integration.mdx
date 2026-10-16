@@ -79,6 +79,7 @@ The worker API is harness-agnostic. MemIndex ships first-party installers and ad
 | OpenClaw | `openclaw` | OpenClaw gateway plugin config | Manual setup ([OpenClaw Integration](/openclaw-integration)) |
 | Antigravity CLI | `antigravity-cli` | `~/.gemini/settings.json`, `~/.gemini/.../mcp_config.json` | `npx memindex install --ide antigravity` |
 | Kimi Code | `kimi` | `~/.kimi-code/config.toml`, `~/.kimi-code/mcp.json` | `npx memindex kimi install` |
+| Hermes Agent | `hermes` | `~/.hermes/plugins/memindex/`, `~/.hermes/config.yaml` (`memory.provider`, `mcp_servers.memindex`) | `npx memindex install --ide hermes` ([Hermes Integration](/hermes-integration)) |
 
 The OpenCode plugin needs OpenCode 1.3.4 or later, and supports both OpenCode 1 and OpenCode 2 from one file. OpenCode 2 loads it from its `plugins` directory, so the installer adds a `plugin` entry to `opencode.json` only for OpenCode 1.
 

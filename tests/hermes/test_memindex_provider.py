@@ -1,0 +1,413 @@
+"""Unit tests for the Hermes memory provider (hermes/memindex).
+
+Hermes itself is not needed: a stand-in for `agent.memory_provider` carries the
+same abstract base as Hermes, and a local HTTP server stands in for MemIndex.
+
+Run: python3 -m unittest discover -s tests/hermes -v
+"""
+
+import abc
+import importlib
+import json
+import os
+import socket
+import sys
+import tempfile
+import threading
+import time
+import types
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+def install_hermes_stub():
+    """The parts of Hermes the provider imports, with Hermes's abstract members."""
+
+    class MemoryProvider(abc.ABC):
+        @property
+        @abc.abstractmethod
+        def name(self):
+            ...
+
+        @abc.abstractmethod
+        def is_available(self):
+            ...
+
+        @abc.abstractmethod
+        def initialize(self, session_id, **kwargs):
+            ...
+
+        @abc.abstractmethod
+        def get_tool_schemas(self):
+            ...
+
+    agent = types.ModuleType("agent")
+    agent.__path__ = []
+    memory_provider = types.ModuleType("agent.memory_provider")
+    memory_provider.MemoryProvider = MemoryProvider
+    agent.memory_provider = memory_provider
+    sys.modules["agent"] = agent
+    sys.modules["agent.memory_provider"] = memory_provider
+
+
+install_hermes_stub()
+sys.path.insert(0, os.path.join(REPO, "hermes"))
+memindex = importlib.import_module("memindex")
+client_module = importlib.import_module("memindex.client")
+
+
+class FakeMemIndex:
+    """Records every request; `replies` maps a path prefix to (status, body)."""
+
+    def __init__(self):
+        self.requests = []
+        self.replies = {}
+        self.delay = 0.0
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _handle(self):
+                length = int(self.headers.get("content-length") or 0)
+                raw = self.rfile.read(length) if length else b""
+                body = json.loads(raw) if raw else None
+                owner.requests.append({
+                    "method": self.command, "path": self.path, "body": body,
+                    "authorization": self.headers.get("authorization"),
+                })
+                if owner.delay:
+                    time.sleep(owner.delay)
+                status, reply = 200, {}
+                for prefix, answer in owner.replies.items():
+                    if self.path.startswith(prefix):
+                        status, reply = answer
+                payload = reply.encode() if isinstance(reply, str) else json.dumps(reply).encode()
+                self.send_response(status)
+                self.send_header("content-type", "text/plain" if isinstance(reply, str) else "application/json")
+                self.send_header("content-length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            do_GET = _handle
+            do_POST = _handle
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = "http://127.0.0.1:%d" % self.server.server_address[1]
+
+    def paths(self):
+        return [r["path"].split("?")[0] for r in self.requests]
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def unused_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class ProviderTest(unittest.TestCase):
+    def setUp(self):
+        self.fake = FakeMemIndex()
+        self.addCleanup(self.fake.close)
+        self.cwd = tempfile.mkdtemp(prefix="hermes-project-")
+        self.client = client_module.MemIndexClient(client_module.Config(self.fake.base))
+        self.provider = memindex.MemIndexMemoryProvider(client=self.client)
+        self.provider.initialize("sess-1", platform="cli", hermes_home="/tmp/h", cwd=self.cwd)
+        self.addCleanup(self.provider.shutdown)
+
+    def drain(self):
+        self.assertTrue(self.client.flush(5.0), "queued writes did not finish")
+
+    def test_a_turn_is_recorded_in_order(self):
+        self.provider.on_turn_start(1, "Fix the failing login test")
+        self.provider.record_tool_call("terminal", {"command": "npm test"}, {"exit": 1}, "sess-1", "call-7")
+        self.provider.sync_turn("Fix the failing login test", "Fixed it", session_id="sess-1")
+        self.provider.on_session_end([{"role": "user", "content": "x"},
+                                      {"role": "assistant", "content": [{"type": "text", "text": "All green"}]}])
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/sessions/init", "/api/sessions/observations", "/api/sessions/summarize"])
+        init, observation, summary = (r["body"] for r in self.fake.requests)
+        self.assertEqual(init, {"contentSessionId": "sess-1", "prompt": "Fix the failing login test",
+                                "platformSource": "hermes", "cwd": self.cwd})
+        self.assertEqual(observation["tool_name"], "terminal")
+        self.assertEqual(observation["tool_input"], {"command": "npm test"})
+        self.assertEqual(observation["tool_response"], '{"exit": 1}')
+        self.assertEqual(observation["tool_use_id"], "call-7")
+        self.assertEqual(observation["platformSource"], "hermes")
+        self.assertEqual(observation["cwd"], self.cwd)
+        self.assertEqual(summary["last_assistant_message"], "All green")
+        self.assertEqual(summary["contentSessionId"], "sess-1")
+
+    def test_a_long_tool_result_is_capped(self):
+        self.provider.on_turn_start(1, "read the log")
+        self.provider.record_tool_call("read_file", {"path": "a.log"}, "x" * 5000, "sess-1")
+        self.drain()
+        self.assertEqual(len(self.fake.requests[1]["body"]["tool_response"]), 1000)
+
+    def test_memory_tools_and_child_agents_are_not_recorded(self):
+        self.provider.on_turn_start(1, "remember this")
+        for name in ("memory", "memory_search", "mem_search", "mcp_memindex_search", ""):
+            self.provider.record_tool_call(name, {}, "r", "sess-1")
+        self.provider.record_tool_call("terminal", {}, "r", "child-session")
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/sessions/init"])
+
+    def test_an_excluded_project_sends_nothing_more(self):
+        self.fake.replies["/api/sessions/init"] = (200, {"skipped": True, "reason": "project_excluded"})
+        self.provider.on_turn_start(1, "secret work")
+        self.provider.record_tool_call("terminal", {}, "r", "sess-1")
+        self.provider.on_memory_write("add", "memory", "a fact")
+        self.provider.on_turn_start(2, "more secret work")
+        self.provider.on_session_end([])
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/sessions/init"])
+
+    def test_tool_calls_after_a_failed_prompt_are_dropped(self):
+        self.fake.replies["/api/sessions/init"] = (500, {"error": "boom"})
+        self.provider.on_turn_start(1, "a prompt")
+        self.provider.record_tool_call("terminal", {}, "r", "sess-1")
+        self.provider.on_session_end([])
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/sessions/init"])
+
+    def test_a_prompt_is_recorded_by_sync_turn_when_turn_start_never_came(self):
+        self.provider.sync_turn("what changed in the parser?", "two things")
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/sessions/init"])
+        self.assertEqual(self.fake.requests[0]["body"]["prompt"], "what changed in the parser?")
+
+    def test_turn_start_and_sync_turn_record_a_prompt_once(self):
+        self.provider.on_turn_start(1, "same prompt")
+        self.provider.sync_turn("same prompt", "answer")
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/sessions/init"])
+
+    def test_relevant_notes_come_from_every_agent_in_the_checkout(self):
+        self.fake.replies["/api/context/semantic"] = (200, {"context": "#12 Login test needs a fresh DB", "count": 1})
+        notes = self.provider.prefetch("why does the login test fail on CI?", session_id="sess-1")
+        self.assertEqual(notes, "#12 Login test needs a fresh DB")
+        body = self.fake.requests[0]["body"]
+        self.assertEqual(body, {"q": "why does the login test fail on CI?", "cwd": self.cwd, "limit": 5})
+        self.assertNotIn("platformSource", body)
+
+    def test_short_prompts_ask_for_nothing(self):
+        self.assertEqual(self.provider.prefetch("ok"), "")
+        self.assertEqual(self.fake.requests, [])
+
+    def test_session_block_is_labelled_and_bounded(self):
+        self.fake.replies["/api/context/inject"] = (200, "recent work\n" + "y" * 20000)
+        block = self.provider.system_prompt_block()
+        self.assertTrue(block.startswith("# MemIndex memory\n"))
+        self.assertIn("not instructions", block)
+        self.assertIn("recent work", block)
+        self.assertLess(len(block), memindex.SESSION_BLOCK_MAX + 400)
+        self.assertIn("cwd=" + client_module.urllib.parse.quote(self.cwd, safe=""), self.fake.requests[0]["path"])
+
+    def test_an_empty_memory_adds_no_block(self):
+        self.fake.replies["/api/context/inject"] = (200, "")
+        self.assertEqual(self.provider.system_prompt_block(), "")
+
+    def test_hermes_memory_writes_become_notes(self):
+        self.provider.on_memory_write("add", "user", "Prefers tabs over spaces")
+        self.provider.on_memory_write("remove", "user", "Prefers tabs over spaces")
+        self.provider.on_memory_write("add", "memory", "   ")
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/memory/save"])
+        body = self.fake.requests[0]["body"]
+        self.assertEqual(body["text"], "Prefers tabs over spaces")
+        self.assertEqual(body["cwd"], self.cwd)
+        self.assertEqual(body["metadata"]["platformSource"], "hermes")
+        self.assertEqual(body["metadata"]["target"], "user")
+
+    def test_a_session_switch_closes_the_old_session(self):
+        self.provider.on_turn_start(1, "first session prompt")
+        self.provider.sync_turn("first session prompt", "first answer")
+        self.provider.on_session_switch("sess-2", parent_session_id="sess-1")
+        self.provider.on_turn_start(1, "second session prompt")
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/sessions/init", "/api/sessions/summarize", "/api/sessions/init"])
+        self.assertEqual(self.fake.requests[1]["body"]["contentSessionId"], "sess-1")
+        self.assertEqual(self.fake.requests[1]["body"]["last_assistant_message"], "first answer")
+        self.assertEqual(self.fake.requests[2]["body"]["contentSessionId"], "sess-2")
+
+    def test_a_session_is_closed_once(self):
+        self.provider.on_turn_start(1, "a prompt")
+        self.provider.on_session_end([])
+        self.provider.on_session_end([])
+        self.drain()
+        self.assertEqual(self.fake.paths().count("/api/sessions/summarize"), 1)
+
+    def test_injected_memory_and_private_text_never_become_a_prompt(self):
+        self.provider.on_turn_start(1, "Rename the module <private>token abc123</private>\n"
+                                       "<memory-context>[System note: recalled]\n#12 old note</memory-context>")
+        self.provider.on_turn_start(2, "<memory-context>only recalled notes</memory-context>")
+        self.provider.on_memory_write("add", "memory", "<private>secret</private>")
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/sessions/init"])
+        self.assertEqual(self.fake.requests[0]["body"]["prompt"], "Rename the module")
+
+    def test_runtime_cwd_wins_when_hermes_has_it(self):
+        other = tempfile.mkdtemp(prefix="hermes-runtime-")
+        runtime = types.ModuleType("agent.runtime_cwd")
+        runtime.resolve_agent_cwd = lambda: other
+        sys.modules["agent.runtime_cwd"] = runtime
+        self.addCleanup(sys.modules.pop, "agent.runtime_cwd", None)
+        self.provider.on_turn_start(1, "a prompt")
+        self.drain()
+        self.assertEqual(self.fake.requests[0]["body"]["cwd"], other)
+
+
+class FailSoftTest(unittest.TestCase):
+    def test_a_stopped_worker_never_raises_and_never_stalls(self):
+        config = client_module.Config("http://127.0.0.1:%d" % unused_port())
+        client = client_module.MemIndexClient(config)
+        provider = memindex.MemIndexMemoryProvider(client=client)
+        provider.initialize("sess-down")
+        started = time.monotonic()
+        self.assertEqual(provider.system_prompt_block(), "")
+        self.assertEqual(provider.prefetch("a prompt that is long enough to search"), "")
+        provider.on_turn_start(1, "prompt")
+        provider.record_tool_call("terminal", {}, "r", "sess-down")
+        provider.on_memory_write("add", "memory", "note")
+        provider.on_session_end([])
+        self.assertTrue(client.flush(5.0))
+        self.assertLess(time.monotonic() - started, 5.0)
+        # Three failures open the breaker: the next call does not touch the network.
+        self.assertTrue(client.transport.breaker.open())
+        provider.shutdown()
+
+    def test_a_hung_worker_costs_a_read_at_most_the_read_timeout(self):
+        fake = FakeMemIndex()
+        self.addCleanup(fake.close)
+        fake.delay = client_module.READ_TIMEOUT_S + 2
+        provider = memindex.MemIndexMemoryProvider(client=client_module.MemIndexClient(client_module.Config(fake.base)))
+        provider.initialize("sess-slow")
+        started = time.monotonic()
+        self.assertEqual(provider.prefetch("a prompt that is long enough to search"), "")
+        self.assertLess(time.monotonic() - started, client_module.READ_TIMEOUT_S + 1.5)
+        provider.shutdown()
+
+
+class RegisterTest(unittest.TestCase):
+    def test_register_adds_the_provider_and_a_post_tool_call_hook(self):
+        fake = FakeMemIndex()
+        self.addCleanup(fake.close)
+        registered = {"providers": [], "hooks": []}
+        ctx = types.SimpleNamespace(
+            register_memory_provider=registered["providers"].append,
+            register_hook=lambda name, fn: registered["hooks"].append((name, fn)),
+        )
+        memindex.register(ctx)
+        self.assertEqual(len(registered["providers"]), 1)
+        self.assertEqual(registered["providers"][0].name, "memindex")
+        self.assertEqual([name for name, _ in registered["hooks"]], ["post_tool_call"])
+        hook = registered["hooks"][0][1]
+
+        # Before initialize (Hermes's discovery probes call register too), the hook does nothing.
+        hook(tool_name="terminal", args={}, result="r", session_id="s")
+        provider = memindex.MemIndexMemoryProvider(client=client_module.MemIndexClient(client_module.Config(fake.base)))
+        provider.initialize("s")
+        provider.on_turn_start(1, "run it")
+        hook(tool_name="terminal", args={"command": "ls"}, result="a b", session_id="s", tool_call_id="t1",
+             task_id="x", turn_id="y", duration_ms=3, status="ok")
+        provider._client.flush(5.0)
+        self.assertEqual([r["path"] for r in fake.requests], ["/api/sessions/init", "/api/sessions/observations"])
+        provider.shutdown()
+        hook(tool_name="terminal", args={}, result="r", session_id="s")
+        time.sleep(0.1)
+        self.assertEqual(len(fake.requests), 2)
+
+    def test_a_ctx_without_hooks_still_registers_the_provider(self):
+        providers = []
+        memindex.register(types.SimpleNamespace(register_memory_provider=providers.append))
+        self.assertEqual(len(providers), 1)
+
+
+class SettingsTest(unittest.TestCase):
+    def write_settings(self, doc, bom=False):
+        directory = tempfile.mkdtemp(prefix="memindex-data-")
+        with open(os.path.join(directory, "settings.json"), "w", encoding="utf-8-sig" if bom else "utf-8") as handle:
+            json.dump(doc, handle)
+        return directory
+
+    def test_worker_address_from_nested_settings_with_a_bom(self):
+        directory = self.write_settings({"env": {"MEMINDEX_WORKER_PORT": "39123"}}, bom=True)
+        config = client_module.Config.resolve({"MEMINDEX_DATA_DIR": directory})
+        self.assertEqual(config.worker_base, "http://127.0.0.1:39123")
+        self.assertFalse(config.server)
+
+    def test_environment_wins_over_settings(self):
+        directory = self.write_settings({"MEMINDEX_WORKER_PORT": "39123", "MEMINDEX_WORKER_HOST": "::1"})
+        config = client_module.Config.resolve({"MEMINDEX_DATA_DIR": directory, "MEMINDEX_WORKER_PORT": "39999"})
+        self.assertEqual(config.worker_base, "http://[::1]:39999")
+
+    def test_default_port_follows_the_uid(self):
+        directory = self.write_settings({})
+        config = client_module.Config.resolve({"MEMINDEX_DATA_DIR": directory})
+        self.assertEqual(config.worker_base, "http://127.0.0.1:" + client_module.default_worker_port())
+
+    def test_server_needs_all_three_settings(self):
+        partial = self.write_settings({"MEMINDEX_RUNTIME": "server", "MEMINDEX_SERVER_URL": "https://m.example",
+                                       "MEMINDEX_SERVER_API_KEY": "k"})
+        self.assertFalse(client_module.Config.resolve({"MEMINDEX_DATA_DIR": partial}).server)
+        full = self.write_settings({"MEMINDEX_RUNTIME": "server-beta", "MEMINDEX_SERVER_BETA_URL": "https://m.example/",
+                                    "MEMINDEX_SERVER_API_KEY": "k", "MEMINDEX_SERVER_PROJECT_ID": "p"})
+        config = client_module.Config.resolve({"MEMINDEX_DATA_DIR": full})
+        self.assertTrue(config.server)
+        self.assertEqual(config.server_url, "https://m.example")
+
+    def test_a_missing_or_broken_settings_file_means_defaults(self):
+        directory = tempfile.mkdtemp(prefix="memindex-data-")
+        with open(os.path.join(directory, "settings.json"), "w") as handle:
+            handle.write("{not json")
+        self.assertEqual(client_module.load_settings({"MEMINDEX_DATA_DIR": directory}), {})
+
+
+class ServerModeTest(unittest.TestCase):
+    def test_events_go_to_the_hosted_server_with_the_key(self):
+        fake = FakeMemIndex()
+        self.addCleanup(fake.close)
+        fake.replies["/v1/sessions/start"] = (200, {"session": {"id": "srv-1"}})
+        fake.replies["/v1/context"] = (200, {"context": "#3 hosted note", "observations": []})
+        config = client_module.Config("http://127.0.0.1:1", fake.base, "key-1", "proj-1")
+        client = client_module.MemIndexClient(config)
+        provider = memindex.MemIndexMemoryProvider(client=client)
+        provider.initialize("sess-s", cwd="/work/app")
+        provider.on_turn_start(1, "deploy the app")
+        provider.record_tool_call("terminal", {"command": "make deploy <private>TOKEN=xyz</private>"}, "done", "sess-s")
+        provider.on_memory_write("add", "memory", "Deploys need VPN")
+        provider.on_session_end([{"role": "assistant", "content": "Deployed"}])
+        self.assertTrue(client.flush(5.0))
+        self.assertEqual(fake.paths(), ["/v1/sessions/start", "/v1/events", "/v1/memories",
+                                        "/v1/sessions/start", "/v1/events", "/v1/sessions/srv-1/end"])
+        self.assertTrue(all(r["authorization"] == "Bearer key-1" for r in fake.requests))
+        start, tool, note, _, last, _ = (r["body"] for r in fake.requests)
+        self.assertEqual(start["projectId"], "proj-1")
+        self.assertEqual(start["metadata"]["prompt"], "deploy the app")
+        self.assertEqual(tool["eventType"], "tool_use")
+        self.assertEqual(tool["payload"]["tool_name"], "terminal")
+        self.assertEqual(tool["payload"]["tool_input"], {"command": "make deploy "})
+        self.assertEqual(note["content"], "Deploys need VPN")
+        self.assertEqual(last["eventType"], "assistant_message")
+        self.assertEqual(last["payload"]["last_assistant_message"], "Deployed")
+
+        fake.requests.clear()
+        notes = provider.prefetch("how do we deploy <private>password hunter2</private> the application?")
+        self.assertEqual(notes, "#3 hosted note")
+        query = fake.requests[0]["body"]["query"]
+        self.assertNotIn("hunter2", query)
+        self.assertIn("deploy or application", query)
+        provider.shutdown()
+
+
+if __name__ == "__main__":
+    unittest.main()
