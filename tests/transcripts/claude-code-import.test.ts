@@ -491,11 +491,39 @@ describe('transcript import replay', () => {
     };
     await runTranscriptImport(options(projectsDir), worker.deps);
     expect(worker.prompts.map(input => input.prompt)).toEqual(['<private>the deploy key</private>', 'Now add tests']);
+    // Nothing run or said under the private prompt is sent.
+    expect(worker.toolUses.map(input => input.toolUseId)).toEqual(['toolu_write', 'toolu_task']);
+    expect(worker.summaries.map(input => input.lastAssistantMessage)).toEqual(['Tests added.']);
     const sent = [worker.prompts.length, worker.toolUses.length, worker.summaries.length];
 
     const again = await runTranscriptImport(options(projectsDir), worker.deps);
     expect([worker.prompts.length, worker.toolUses.length, worker.summaries.length]).toEqual(sent);
     expect(again).toMatchObject({ prompts: 0, toolUses: 0, summaries: 0 });
+  });
+
+  it('pairs a stored prompt with the same-text turn nearest its time', async () => {
+    const root = tempRoot();
+    const workDir = join(root, 'repo');
+    mkdirSync(workDir, { recursive: true });
+    const projectDir = join(root, 'projects', '-repo');
+    mkdirSync(projectDir, { recursive: true });
+    const base = { sessionId: SESSION, cwd: workDir, isSidechain: false };
+    const turn = (minute: number, text: string, reply: string) => [
+      { ...base, type: 'user', timestamp: at(minute), uuid: `u${minute}`, origin: { kind: 'human' }, message: { role: 'user', content: text } },
+      { ...base, type: 'assistant', timestamp: at(minute + 1), message: { id: `m${minute}`, role: 'assistant', content: [{ type: 'text', text: reply }] } },
+    ];
+    const lines = [...turn(0, 'yes', 'first'), ...turn(10, 'go on', 'second'), ...turn(20, 'yes', 'third')];
+    writeFileSync(join(projectDir, `${SESSION}.jsonl`), lines.map(line => JSON.stringify(line)).join('\n') + '\n');
+
+    // Only the last "yes" was captured live, a second after it was typed.
+    const worker = fakeWorker();
+    worker.stored.set(SESSION, { prompts: [stored('yes', Date.parse(at(20)) + 1_000)], toolUseIds: new Set(), hasObservations: false });
+    const result = await runTranscriptImport(options(projectDir), worker.deps);
+
+    expect(worker.prompts.map(input => input.prompt)).toEqual(['yes', 'go on']);
+    expect(worker.summaries.map(input => input.lastAssistantMessage)).toEqual(['first', 'second']);
+    expect(result.outOfOrder).toBe(2);
+    expect(worker.lines.filter(line => line.includes('numbered after them'))).toHaveLength(2);
   });
 
   it('refuses to import when the hooks send to the hosted server', async () => {

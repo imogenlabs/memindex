@@ -119,6 +119,8 @@ export interface TranscriptImportResult {
   toolUses: number;
   summaries: number;
   alreadyRecorded: number;
+  /** Prompts added after later turns memory already held: numbered after them, not before. */
+  outOfOrder: number;
   /** Set when the import stopped early; a re-run picks up where it stopped. */
   error?: string;
 }
@@ -193,37 +195,49 @@ export function isoOf(timestampMs: number | null): string {
 
 /**
  * Pairs each transcript turn with the stored prompt it produced, so a prompt
- * typed twice is only skipped as often as it was stored. Turns an import sent
- * pair first, newest stored rows to latest turns (imports save after live
- * capture), so an earlier same-text turn outside the window cannot take the
- * row an imported turn produced. The rest pair oldest first, in order.
+ * typed twice is only skipped as often as it was stored.
+ *
+ * Turns an import sent pair first, newest stored rows to latest turns (imports
+ * save after live capture), so an earlier same-text turn outside the window
+ * cannot take the row an imported turn produced. A row captured live was saved
+ * moments after its prompt was typed, so the rest pair by time: the closest
+ * same-text row and turn first, falling back to order when a time is missing.
  */
 export function matchRecordedPrompts(
-  prompts: Array<{ uuid: string; text: string }>,
+  prompts: Array<{ uuid: string; text: string; timestampMs: number | null }>,
   recorded: RecordedPrompt[],
   imported: Set<string>,
 ): Map<string, RecordedPrompt> {
   const keys = recorded.map(prompt => promptKey(prompt.text));
   const claimed = new Set<number>();
   const matched = new Map<string, RecordedPrompt>();
-  const take = (key: string, newestFirst: boolean): RecordedPrompt | null => {
-    for (let step = 0; step < recorded.length; step++) {
-      const index = newestFirst ? recorded.length - 1 - step : step;
-      if (claimed.has(index) || keys[index] !== key) continue;
-      claimed.add(index);
-      return recorded[index];
-    }
-    return null;
-  };
   for (const prompt of [...prompts].reverse()) {
     if (!imported.has(prompt.uuid)) continue;
-    const found = take(promptKey(prompt.text), true);
-    if (found) matched.set(prompt.uuid, found);
+    const key = promptKey(prompt.text);
+    for (let index = recorded.length - 1; index >= 0; index--) {
+      if (claimed.has(index) || keys[index] !== key) continue;
+      claimed.add(index);
+      matched.set(prompt.uuid, recorded[index]);
+      break;
+    }
   }
-  for (const prompt of prompts) {
-    if (imported.has(prompt.uuid)) continue;
-    const found = take(promptKey(prompt.text), false);
-    if (found) matched.set(prompt.uuid, found);
+  const pairs: Array<{ turn: number; row: number; distance: number }> = [];
+  prompts.forEach((prompt, turn) => {
+    if (imported.has(prompt.uuid)) return;
+    const key = promptKey(prompt.text);
+    recorded.forEach((row, index) => {
+      if (claimed.has(index) || keys[index] !== key) return;
+      const distance = prompt.timestampMs === null ? Number.POSITIVE_INFINITY : Math.abs(row.createdAtEpochMs - prompt.timestampMs);
+      pairs.push({ turn, row: index, distance });
+    });
+  });
+  pairs.sort((a, b) => a.distance - b.distance || a.turn - b.turn || a.row - b.row);
+  const pairedTurns = new Set<number>();
+  for (const pair of pairs) {
+    if (pairedTurns.has(pair.turn) || claimed.has(pair.row)) continue;
+    pairedTurns.add(pair.turn);
+    claimed.add(pair.row);
+    matched.set(prompts[pair.turn].uuid, recorded[pair.row]);
   }
   return matched;
 }
@@ -362,6 +376,7 @@ interface SessionCounts {
   toolUses: number;
   summaries: number;
   alreadyRecorded: number;
+  outOfOrder: number;
 }
 
 interface Turn {
@@ -395,7 +410,7 @@ async function replaySession(
   deps: TranscriptImportDeps,
   pace: Pacer,
 ): Promise<SessionCounts> {
-  const counts: SessionCounts = { prompts: 0, toolUses: 0, summaries: 0, alreadyRecorded: 0 };
+  const counts: SessionCounts = { prompts: 0, toolUses: 0, summaries: 0, alreadyRecorded: 0, outOfOrder: 0 };
   const importedPrompts = new Set(ledger.prompts);
   const requestedSummaries = new Set(ledger.summaries);
   const storedFor = matchRecordedPrompts(
@@ -403,6 +418,10 @@ async function replaySession(
     recorded.prompts,
     importedPrompts,
   );
+  // Where the turns memory captured live sit in the transcript: a missing turn
+  // before one of them can only be appended after it.
+  const laterLiveTurns = session.events.flatMap((event, index) =>
+    event.kind === 'prompt' && storedFor.has(event.uuid) && !importedPrompts.has(event.uuid) ? [index] : []);
   // A session stored before tool uses were indexed has observations and no
   // tool-use rows: its live turns' tool uses were captured but cannot be told
   // apart, so those turns are left alone rather than observed a second time.
@@ -486,8 +505,9 @@ async function replaySession(
       }
       if (importedBefore && isPromptSkippedByWorker(event.text)) {
         // Sent by an earlier import and skipped by the worker on purpose, as it
-        // would be again; its tool uses were refused with it.
+        // would be again; nothing of its turn is sent.
         turn.skippedByWorker = true;
+        turn.summaryOwed = false;
         if (inWindow(event.timestampMs, options)) counts.alreadyRecorded++;
         continue;
       }
@@ -513,6 +533,17 @@ async function replaySession(
         }));
         lastSentAt.set(key, deps.now());
       }
+      if (isPromptSkippedByWorker(event.text)) {
+        // An all-private prompt is stored nowhere, and neither is anything said
+        // or run under it: its tool uses and reply are not sent.
+        turn.skippedByWorker = true;
+        counts.prompts++;
+        continue;
+      }
+      if (laterLiveTurns.some(index => index > eventIndex)) {
+        counts.outOfOrder++;
+        deps.log(`  note: the prompt at ${isoOf(event.timestampMs)} is added after later turns memory already holds, so it is numbered after them`);
+      }
       turn.summaryOwed = !requestedSummaries.has(event.uuid);
       counts.prompts++;
       continue;
@@ -527,7 +558,8 @@ async function replaySession(
     }
 
     if (!inWindow(event.timestampMs, options)) continue;
-    if (recorded.toolUseIds.has(event.toolUseId) || turn?.skippedByWorker || (legacyCapture && (!turn || turn.capturedLive))) {
+    if (turn?.skippedByWorker) continue;
+    if (recorded.toolUseIds.has(event.toolUseId) || (legacyCapture && (!turn || turn.capturedLive))) {
       counts.alreadyRecorded++;
       continue;
     }
@@ -561,6 +593,7 @@ export async function runTranscriptImport(
     toolUses: 0,
     summaries: 0,
     alreadyRecorded: 0,
+    outOfOrder: 0,
   };
 
   if (!existsSync(options.projectDir)) {
@@ -629,6 +662,7 @@ export async function runTranscriptImport(
     result.toolUses += counts.toolUses;
     result.summaries += counts.summaries;
     result.alreadyRecorded += counts.alreadyRecorded;
+    result.outOfOrder += counts.outOfOrder;
     if (counts.prompts + counts.toolUses + counts.summaries > 0) {
       result.sessionsWithWork++;
       if (!options.dryRun) {
@@ -644,7 +678,8 @@ export function formatTranscriptImportResult(result: TranscriptImportResult, dry
   const verb = dryRun ? 'Would send' : 'Sent';
   return [
     `${verb} ${result.prompts} prompts, ${result.toolUses} tool uses and ${result.summaries} summaries from ${result.sessionsWithWork} sessions`,
-    `(${result.sessionsScanned} sessions read, ${result.alreadyRecorded} events already in MemIndex, ${result.sessionsExcluded} sessions in excluded folders).`,
+    `(${result.sessionsScanned} sessions read, ${result.alreadyRecorded} events already in MemIndex, ${result.sessionsExcluded} sessions in excluded folders`
+      + `${result.outOfOrder > 0 ? `, ${result.outOfOrder} prompts numbered after later turns memory already held` : ''}).`,
   ].join(' ');
 }
 
