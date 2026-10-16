@@ -216,7 +216,8 @@ describe('Hermes session memory, end to end against a real worker', () => {
       const text = result.content.filter(block => block.type === 'text').map(block => (block as { text: string }).text).join('\n');
       expect(result.isError).toBeFalsy();
       // The Hermes prompt and the Hermes memory note, filed under Claude Code's key.
-      expect(text).toContain('zebracornflower flag into the shop-api deploy script');
+      // Search rows show the first 57 characters of a prompt.
+      expect(text).toContain('Wire the zebracornflower flag into the shop-api');
       expect(text).toContain('needs the zebracornflower flag');
     } finally {
       await client.close();
@@ -225,5 +226,6 @@ describe('Hermes session memory, end to end against a real worker', () => {
 
     const unified = await (await fetch(`${base}/api/search?query=zebracornflower&project=${encodeURIComponent(project)}&format=json`)).json();
     expect(JSON.stringify(unified)).toContain('needs the zebracornflower flag');
+    expect(JSON.stringify(unified)).toContain('Wire the zebracornflower flag into the shop-api deploy script');
   }, 150_000);
 });
