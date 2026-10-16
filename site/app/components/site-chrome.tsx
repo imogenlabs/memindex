@@ -119,7 +119,7 @@ export function SiteFooter() {
         <div className="footer-bottom">
           <p>Made by Imogen Labs.</p>
           <p>Free software. Apache 2.0.</p>
-          <p>Built on claude-mem by Alex Newman.</p>
+          <p>Your memory. Your choice.</p>
         </div>
         <div className="footer-word" aria-hidden="true">
           MemIndex.

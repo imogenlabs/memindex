@@ -4,9 +4,9 @@ import { pageMeta } from "@/lib/seo";
 export function meta() {
   return pageMeta({
     path: "/about",
-    title: "About MemIndex and the claude-mem project",
+    title: "About MemIndex | Made by Imogen Labs",
     description:
-      "Why MemIndex exists, who makes it, and the open-source project it is built on: claude-mem by Alex Newman, under the Apache 2.0 license.",
+      "Meet MemIndex, made by Imogen Labs to give good work a longer memory. Why we made it, what we care about, and how we keep your work yours.",
   });
 }
 
@@ -81,41 +81,44 @@ export default function About() {
       <section className="origin-band">
         <div className="container section-space origin-section">
           <div>
-            <p className="eyebrow">A debt of gratitude</p>
+            <p className="eyebrow">Our work, remembered</p>
             <h2 className="section-heading">
-              Alex Newman
+              Made for
               <br />
-              started
+              real work.
               <br />
-              something good.
+              Made to last.
             </h2>
-            <a
+            <Link
               className="text-link"
-              href="https://github.com/thedotmack/claude-mem"
-              rel="noopener"
+              to="/self-host"
             >
-              Explore claude-mem <span aria-hidden="true">↗</span>
-            </a>
+              Explore MemIndex <span aria-hidden="true">↗</span>
+            </Link>
           </div>
           <div className="origin-story">
             <p className="origin-lead">
-              MemIndex builds on claude-mem, the open-source project that showed
-              an agent could keep a useful memory of its own work.
+              MemIndex is our answer to a familiar frustration: doing good work
+              together, then having to explain it all again tomorrow.
             </p>
             <p>
-              We used it every day and came to depend on it. We wanted a version
-              we could look after ourselves, changing slowly and carefully. That
-              became MemIndex.
+              At Imogen Labs, we work with coding agents every day. A useful
+              discovery can be a single sentence: why we chose one approach,
+              what failed, or what to try next. Losing that sentence means
+              repeating the investigation. MemIndex keeps it with the project,
+              so the next conversation starts with something worth knowing.
             </p>
             <p>
-              claude-mem is released under Apache 2.0. We keep the original
-              copyright notice with the code, and our own changes will be
-              published under the same license.
+              We make MemIndex for people who want to keep that continuity
+              without making note-taking another job. Keep your memory on your
+              own machine, or let us host it across your machines. Either way,
+              you should be able to see what is remembered and decide what
+              stays. Your work deserves that care.
             </p>
             <div className="credit-line">
-              <span>Built on</span>
-              <strong>claude-mem</strong>
-              <span>by Alex Newman</span>
+              <span>Made by</span>
+              <strong>Imogen Labs</strong>
+              <span>For the work ahead</span>
             </div>
           </div>
         </div>

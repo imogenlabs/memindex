@@ -40,9 +40,17 @@ remain explicitly marked as drafts awaiting legal review.
 
 The hosting page shows the same memory reaching different machines. The
 self-host page explains the local pieces without inventing install steps.
-About credits Alex Newman and claude-mem and introduces Michael Ashley at
+About tells the story of MemIndex and introduces Michael Ashley at
 Imogen Labs. Policy pages use the same typography with a quieter reading
 layout. Mobile navigation is keyboard accessible and closes with Escape.
+
+The self-host page offers a release email sign-up in the existing visual
+style. `app/lib/waitlist.ts` holds the single `WAITLIST_ENDPOINT`, currently
+`/api/waitlist`. With JavaScript the form sends JSON containing `email` and
+`source` (`self-host`) and shows an inline success or retry message. Without
+JavaScript it makes a normal URL-encoded POST to the same address. The host
+must provide that endpoint and accept both content types; this static site
+does not store sign-ups itself.
 
 Removed: the previous theme switch, the old narrow multi-scene hero,
 repeated feature explanations and the old palette. The new site spends its

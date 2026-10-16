@@ -147,3 +147,12 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+.release-signup { margin-top: 30px; max-width: 530px; }
+.release-signup h2 { font-size: 22px; }
+.release-signup > .secondary-fine { margin-top: 10px; }
+.release-signup-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-top: 18px; }
+.release-signup label { flex: 1 1 180px; min-width: 0; font-size: 14px; }
+.release-signup input[type="email"] { display: block; width: 100%; min-height: 48px; margin-top: 8px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--foreground); font: inherit; font-size: 16px; }
+.release-signup button { flex-shrink: 0; }
+.release-signup button:disabled { opacity: .65; cursor: default; transform: none; }
+.release-signup [role="status"]:empty { margin-top: 0; }

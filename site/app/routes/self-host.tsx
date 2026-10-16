@@ -1,5 +1,8 @@
+import { useRef, useState } from "react";
+import type { FormEvent } from "react";
 import { Link } from "react-router";
 import { pageMeta } from "@/lib/seo";
+import { WAITLIST_ENDPOINT } from "@/lib/waitlist";
 
 export function meta() {
   return pageMeta({
@@ -37,6 +40,72 @@ const PARTS = [
     "Browse sessions and notes in your browser, on your own machine. See exactly what your agent remembers.",
   ],
 ];
+
+function ReleaseSignup() {
+  const [status, setStatus] = useState<"idle" | "sending" | "success" | "error">("idle");
+  const submitting = useRef(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current) return;
+    const data = new FormData(event.currentTarget);
+    submitting.current = true;
+    setStatus("sending");
+    try {
+      const response = await fetch(WAITLIST_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: String(data.get("email") ?? "").trim(),
+          source: data.get("source"),
+        }),
+      });
+      if (!response.ok) throw new Error("Release signup failed");
+      setStatus("success");
+    } catch {
+      setStatus("error");
+    } finally {
+      submitting.current = false;
+    }
+  }
+
+  return (
+    <section className="release-signup" aria-labelledby="release-heading">
+      <h2 id="release-heading">Get the release</h2>
+      <p className="secondary-fine">
+        We’ll email you when MemIndex’s code and install steps are ready.
+      </p>
+      <form action={WAITLIST_ENDPOINT} method="post" onSubmit={submit} aria-busy={status === "sending"}>
+        <input type="hidden" name="source" value="self-host" />
+        <div className="release-signup-fields">
+          <label htmlFor="release-email">
+            Email address
+            <input
+              id="release-email"
+              type="email"
+              name="email"
+              autoComplete="email"
+              required
+              maxLength={254}
+              disabled={status === "sending" || status === "success"}
+              aria-describedby="release-status"
+            />
+          </label>
+          <button className="button button-primary" type="submit" disabled={status === "sending" || status === "success"}>
+            {status === "sending" ? "Sending…" : status === "success" ? "You’re on the list" : "Get the release"}
+          </button>
+        </div>
+        <p id="release-status" className="secondary-fine" role={status === "error" ? "alert" : "status"}>
+          {status === "success"
+            ? "You’re on the list. We’ll email you when MemIndex is ready."
+            : status === "error"
+              ? "We couldn’t save your email. Please try again."
+              : ""}
+        </p>
+      </form>
+    </section>
+  );
+}
 
 function LocalMemory() {
   return (
@@ -129,19 +198,7 @@ export default function SelfHost() {
               Explore hosting
             </Link>
           </div>
-          <p className="secondary-fine">
-            The code and install steps arrive with the public release.
-            <br />
-            Until then,{" "}
-            <a
-              className="text-link"
-              href="https://github.com/thedotmack/claude-mem"
-              rel="noopener"
-            >
-              the original claude-mem is available today
-            </a>
-            .
-          </p>
+          <ReleaseSignup />
         </div>
         <LocalMemory />
       </section>
@@ -226,8 +283,8 @@ export default function SelfHost() {
           <p>
             MemIndex will be released under Apache 2.0. Once the code is public,
             you can read it, change it, and run it for as long as you like, at
-            no cost. It builds on claude-mem by Alex Newman, and keeps the
-            original project’s copyright notice.
+            no cost. Choose where it runs, which model writes your notes, and
+            what your agent remembers. Your memory stays in your hands.
           </p>
           <div>
             <p>
