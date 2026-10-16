@@ -49,8 +49,12 @@ export async function settleHookSpoolNudges(): Promise<void> {
  * the worker, return. The handler makes no awaited worker call and no
  * readiness wait; only hookCommand's exit waits (≤ 250 ms) for the poke.
  */
-export function spoolHookEvent<K extends HookSpoolKind>(kind: K, payload: HookSpoolPayloadByKind[K]): string {
-  const entryPath = new HookSpool().enqueue(kind, payload);
+export function spoolHookEvent<K extends HookSpoolKind>(
+  kind: K,
+  payload: HookSpoolPayloadByKind[K],
+  spoolAtEpochMs?: number,
+): string {
+  const entryPath = new HookSpool().enqueue(kind, payload, spoolAtEpochMs);
   logger.debug('HOOK', 'Hook event spooled for the worker', { kind, entryPath });
   void nudgeWorkerToDrainHookSpool();
   return entryPath;

@@ -49,6 +49,7 @@
           "usage/auto-redaction",
           "usage/export-import",
           "usage/memory-ingest",
+          "usage/transcript-import",
           "usage/manual-recovery",
           "usage/folder-context"
         ]

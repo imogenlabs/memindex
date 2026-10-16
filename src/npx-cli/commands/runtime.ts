@@ -1,7 +1,7 @@
 import { spawnHidden } from '../../shared/spawn.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { existsSync } from 'fs';
-import { join } from 'path';
+import { join, resolve } from 'path';
 import { styleText } from 'node:util';
 import { getBunPath } from '../install/setup-runtime.js';
 import { npmPackageRootDirectory } from '../utils/paths.js';
@@ -270,17 +270,31 @@ export async function runSearchCommand(queryParts: string[]): Promise<void> {
 }
 
 export function runTranscriptWatchCommand(): void {
+  runTranscriptSubcommand('watch');
+}
+
+/**
+ * Replays Claude Code transcripts into memory. A relative --project-dir is
+ * made absolute here, because the plugin script runs from the plugin root.
+ */
+export function runTranscriptImportCommand(extraArgs: string[] = []): void {
+  const args = extraArgs.map((arg, index) =>
+    extraArgs[index - 1] === '--project-dir' ? resolve(process.cwd(), arg) : arg);
+  runTranscriptSubcommand('import', args);
+}
+
+function runTranscriptSubcommand(subcommand: string, extraArgs: string[] = []): void {
   const pluginRoot = pluginRootOrExit();
   const bunPath = resolveBunOrExit();
 
   const transcriptWatcherPath = join(pluginRoot, 'scripts', 'transcript-watcher.cjs');
 
   if (!existsSync(transcriptWatcherPath)) {
-    spawnBunWorkerCommand('transcript', ['watch']);
+    spawnBunWorkerCommand('transcript', [subcommand, ...extraArgs]);
     return;
   }
 
-  spawnPlugin(bunPath, [transcriptWatcherPath, 'watch'], pluginRoot, 'transcript watcher');
+  spawnPlugin(bunPath, [transcriptWatcherPath, subcommand, ...extraArgs], pluginRoot, 'transcript watcher');
 }
 
 // The worker script runs from the plugin root, so the directory the user ran

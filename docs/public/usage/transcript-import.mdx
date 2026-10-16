@@ -1,0 +1,98 @@
+---
+title: "Transcript Import"
+description: "Fill in MemIndex from Claude Code's own session transcripts, as if the sessions had been captured live"
+---
+
+# Transcript Import
+
+Claude Code writes every session to a transcript under:
+
+```
+~/.claude/projects/<encoded-cwd>/<session id>.jsonl
+~/.claude/projects/<encoded-cwd>/<session id>/subagents/agent-<id>.jsonl
+```
+
+`memindex transcript import` reads those files and sends each session to the
+worker the way the hooks sent it while you worked: each prompt you typed, each
+tool use (subagents included) and the reply each turn ended on. The worker then
+writes observations and summaries exactly as it does for a live session. Use it
+when memory missed a stretch of work: the worker was down, or memory was
+restored from an older copy.
+
+## Usage
+
+Always **preview first**. A preview sends nothing and starts nothing:
+
+```bash
+memindex transcript import --since 2026-10-14T10:54:00Z --until 2026-10-15T15:45:00Z --dry-run
+```
+
+It lists every session it would replay, with its project, then each prompt,
+tool use and summary request. When the worker is running, the preview already
+leaves out what memory holds.
+
+Then run it for real with the same window:
+
+```bash
+memindex transcript import --since 2026-10-14T10:54:00Z --until 2026-10-15T15:45:00Z
+```
+
+| Option | What it does |
+|---|---|
+| `--since <time>` | Only events at or after this time (ISO 8601, e.g. `2026-10-14T10:54:00Z`). |
+| `--until <time>` | Only events at or before this time. |
+| `--project-dir <folder>` | One project folder (`~/.claude/projects/<encoded-cwd>`), or a whole projects folder. Defaults to every project under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`). |
+| `--dry-run` | Print what would be sent; send nothing. |
+
+## What it sends, and what it leaves alone
+
+- **Prompts** are the ones you sent. Task notifications, messages from other
+  sessions, hook feedback and compaction summaries are in the transcript too,
+  but no hook fired for them, so they are not replayed.
+- **Tool uses** go through the same filters as live capture: skipped tools,
+  excluded projects, memory tools, and subagent settings.
+- **Summaries** are requested once per prompt this run recorded, from the reply
+  that turn ended on.
+- **Projects** come from the folder the session was started in, exactly as the
+  hooks derive them, so a later `cd` or a subagent's worktree does not move a
+  session into another project. Sessions in excluded folders are skipped.
+- Each event is checked against the window on its own time. A tool use inside
+  the window whose prompt came before `--since` is filed under the newest prompt
+  memory holds for that session.
+
+## Running it twice is safe
+
+Before replaying a session, the import asks the worker what it already holds:
+a prompt it already stored is not sent again, and neither is a tool use whose id
+it already stored. Which turns an import sent, and which of their summaries it
+requested, is kept in a small file per session under
+`~/.memindex/state/transcript-import/`, so a turn captured live is never
+summarized a second time, and an import that stopped part-way still requests
+the summaries it owed. Running the same command again sends nothing new. If an
+import stops (the worker went away, or stopped taking work for 15 minutes), run
+it again and it carries on.
+
+A tool use replayed for a turn memory already holds is filed under that turn's
+prompt, not under the newest one.
+Before it records the next prompt, the import waits for the worker to take the
+turn's queued tool uses and summary, so none of them lands on the turn after. A
+prompt the worker skips on purpose (one that is all `<private>`) is counted as
+done once sent, and is not sent again; nothing run or said under it is sent.
+
+Memory numbers prompts in the order it saves them. A missing turn that comes
+before a turn memory already holds is added after it, so it is numbered after
+it; the import prints a note for each such turn and counts them at the end.
+
+A real run needs the local worker; it starts it if it is not running, and stops
+rather than guess if it cannot read what memory already holds. It refuses to run
+when your hooks send to the hosted server, because it cannot check what the
+server already holds.
+
+## Pacing
+
+Prompts are recorded straight away; tool uses and turn ends go through the
+same durable queue the hooks use. The import waits whenever the worker has more
+than 40 items waiting, so a long import never floods it, and prints a line while
+it waits. Two turns with the same prompt are sent at least eleven seconds apart, because
+the worker takes a repeat inside ten seconds for a retry. It ends with a count
+of what it sent and what was already there.

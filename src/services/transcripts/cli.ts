@@ -11,6 +11,7 @@ import {
 } from './config.js';
 import { TranscriptWatcher } from './watcher.js';
 
+
 function getArgValue(args: string[], name: string): string | null {
   const index = args.indexOf(name);
   if (index === -1) return null;
@@ -76,8 +77,41 @@ export async function runTranscriptCommand(subcommand: string | undefined, args:
       console.log(`Config OK: ${expandHomePath(configPath)}`);
       return 0;
     }
+    case 'import':
+      return runTranscriptImportCommand(args);
     default:
       console.log('Usage: memindex transcript <init|watch|validate> [--config <path>]');
+      console.log('       memindex transcript import [--since <ISO time>] [--until <ISO time>] [--project-dir <folder>] [--dry-run]');
       return 1;
   }
+}
+
+/** Entry point for `transcript import`; returns the process exit code. */
+async function runTranscriptImportCommand(args: string[]): Promise<number> {
+  // Loaded only here: it pulls in the hook handlers, which `watch` does not need.
+  const {
+    defaultTranscriptImportDeps,
+    formatTranscriptImportResult,
+    isoOf,
+    parseTranscriptImportArgs,
+    runTranscriptImport,
+    TRANSCRIPT_IMPORT_USAGE,
+  } = await import('./claude-code-import.js');
+  const { settleHookSpoolNudges } = await import('../../cli/spool-hook-event.js');
+  const options = parseTranscriptImportArgs(args);
+  if (typeof options === 'string') {
+    console.error(options);
+    console.error(TRANSCRIPT_IMPORT_USAGE);
+    return 1;
+  }
+  console.log(`${options.dryRun ? 'Previewing' : 'Importing'} Claude Code transcripts from ${options.projectDir}`
+    + `${options.sinceMs !== null ? ` since ${isoOf(options.sinceMs)}` : ''}${options.untilMs !== null ? ` until ${isoOf(options.untilMs)}` : ''}`);
+  const result = await runTranscriptImport(options, defaultTranscriptImportDeps(line => console.log(line)));
+  await settleHookSpoolNudges();
+  console.log(formatTranscriptImportResult(result, options.dryRun));
+  if (result.error) {
+    console.error(`Stopped: ${result.error}. Run the same command again to carry on; nothing already sent is sent twice.`);
+    return 1;
+  }
+  return 0;
 }
