@@ -255,6 +255,37 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(self.fake.paths(), ["/api/sessions/init"])
         self.assertEqual(self.fake.requests[0]["body"]["prompt"], "Rename the module")
 
+    def test_nested_and_unclosed_private_sections_are_removed_whole(self):
+        self.provider.on_turn_start(1, "keep <private>outer <private>inner</private>secret</private> this")
+        self.provider.record_tool_call("terminal", {"env": "<private>TOKEN</private>"},
+                                       "start <private>" + "z" * 2000 + "</private> end", "sess-1")
+        self.drain()
+        self.assertEqual(self.fake.requests[0]["body"]["prompt"], "keep  this")
+        self.assertEqual(self.fake.requests[1]["body"]["tool_input"], {"env": ""})
+        self.assertEqual(self.fake.requests[1]["body"]["tool_response"], "start  end")
+
+    def test_tools_of_a_wholly_private_prompt_are_not_recorded(self):
+        self.provider.on_turn_start(1, "a public prompt")
+        self.provider.on_turn_start(2, "<private>all of it</private>")
+        self.provider.record_tool_call("terminal", {}, "r", "sess-1")
+        self.drain()
+        self.assertEqual(self.fake.paths(), ["/api/sessions/init"])
+
+    def test_an_excluded_checkout_never_leaves_hermes(self):
+        config = client_module.Config(self.fake.base, excluded_projects="other, " + os.path.basename(self.cwd))
+        client = client_module.MemIndexClient(config)
+        provider = memindex.MemIndexMemoryProvider(client=client)
+        provider.initialize("sess-x", cwd=self.cwd)
+        self.assertEqual(provider.system_prompt_block(), "")
+        self.assertEqual(provider.prefetch("a prompt that is long enough to search"), "")
+        provider.on_turn_start(1, "work")
+        provider.record_tool_call("terminal", {}, "r", "sess-x")
+        provider.on_memory_write("add", "memory", "note")
+        provider.on_session_end([])
+        self.assertTrue(client.flush(5.0))
+        self.assertEqual(self.fake.requests, [])
+        provider.shutdown()
+
     def test_runtime_cwd_wins_when_hermes_has_it(self):
         other = tempfile.mkdtemp(prefix="hermes-runtime-")
         runtime = types.ModuleType("agent.runtime_cwd")
@@ -326,6 +357,39 @@ class RegisterTest(unittest.TestCase):
         time.sleep(0.1)
         self.assertEqual(len(fake.requests), 2)
 
+    def test_tool_calls_reach_the_provider_of_their_own_session(self):
+        fake = FakeMemIndex()
+        self.addCleanup(fake.close)
+        hooks = []
+        memindex.register(types.SimpleNamespace(register_memory_provider=lambda p: None,
+                                                register_hook=lambda name, fn: hooks.append(fn)))
+        hook = hooks[0]
+        # Each provider owns its client, as it does when Hermes creates it.
+        first_client = client_module.MemIndexClient(client_module.Config(fake.base))
+        second_client = client_module.MemIndexClient(client_module.Config(fake.base))
+        first = memindex.MemIndexMemoryProvider(client=first_client)
+        second = memindex.MemIndexMemoryProvider(client=second_client)
+        first.initialize("gateway-a")
+        second.initialize("gateway-b")
+        first.on_turn_start(1, "prompt for session a")
+        second.on_turn_start(1, "prompt for session b")
+        hook(tool_name="terminal", args={}, result="from a", session_id="gateway-a")
+        hook(tool_name="terminal", args={}, result="from b", session_id="gateway-b")
+        hook(tool_name="terminal", args={}, result="from a child", session_id="child-of-a")
+        self.assertTrue(first_client.flush(5.0))
+        second.shutdown()
+        hook(tool_name="terminal", args={}, result="a again", session_id="gateway-a")
+        hook(tool_name="terminal", args={}, result="b after shutdown", session_id="gateway-b")
+        first.on_session_switch("gateway-a2")
+        first.on_turn_start(1, "prompt after switch")
+        hook(tool_name="terminal", args={}, result="a2", session_id="gateway-a2")
+        self.assertTrue(first_client.flush(5.0))
+        tools = [(r["body"]["contentSessionId"], r["body"]["tool_response"])
+                 for r in fake.requests if r["path"] == "/api/sessions/observations"]
+        self.assertEqual(tools, [("gateway-a", "from a"), ("gateway-b", "from b"),
+                                 ("gateway-a", "a again"), ("gateway-a2", "a2")])
+        first.shutdown()
+
     def test_a_ctx_without_hooks_still_registers_the_provider(self):
         providers = []
         memindex.register(types.SimpleNamespace(register_memory_provider=providers.append))
@@ -378,12 +442,13 @@ class ServerModeTest(unittest.TestCase):
         self.addCleanup(fake.close)
         fake.replies["/v1/sessions/start"] = (200, {"session": {"id": "srv-1"}})
         fake.replies["/v1/context"] = (200, {"context": "#3 hosted note", "observations": []})
-        config = client_module.Config("http://127.0.0.1:1", fake.base, "key-1", "proj-1")
+        config = client_module.Config("http://127.0.0.1:1", fake.base, "key-1", "proj-1", skip_tools="Todo, clarify")
         client = client_module.MemIndexClient(config)
         provider = memindex.MemIndexMemoryProvider(client=client)
         provider.initialize("sess-s", cwd="/work/app")
         provider.on_turn_start(1, "deploy the app")
         provider.record_tool_call("terminal", {"command": "make deploy <private>TOKEN=xyz</private>"}, "done", "sess-s")
+        provider.record_tool_call("todo", {}, "skipped by MEMINDEX_SKIP_TOOLS", "sess-s")
         provider.on_memory_write("add", "memory", "Deploys need VPN")
         provider.on_session_end([{"role": "assistant", "content": "Deployed"}])
         self.assertTrue(client.flush(5.0))

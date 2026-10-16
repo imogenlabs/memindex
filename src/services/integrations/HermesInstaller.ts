@@ -1,6 +1,6 @@
 import path from 'path';
 import { homedir } from 'os';
-import { existsSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'fs';
 import { MARKETPLACE_ROOT } from '../../shared/paths.js';
 import { replaceOwnedFiles } from '../../shared/owned-file-install.js';
 import { getMcpServerAbsolutePath, getNodeAbsolutePath } from './install-paths.js';
@@ -87,8 +87,12 @@ function readConfig(): string {
 
 function writeConfig(text: string): void {
   const target = hermesConfigPath();
+  // config.yaml can hold credentials: the replacement keeps the file's own
+  // permissions, and is never readable by others while it is being written.
+  const mode = existsSync(target) ? statSync(target).mode & 0o777 : 0o600;
   const staging = `${target}.memindex-${process.pid}.tmp`;
-  writeFileSync(staging, text, 'utf-8');
+  writeFileSync(staging, text, { encoding: 'utf-8', mode: 0o600 });
+  chmodSync(staging, mode);
   renameSync(staging, target);
 }
 

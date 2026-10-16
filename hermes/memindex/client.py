@@ -37,14 +37,36 @@ BREAKER_OPEN_S = 30.0
 # (<memory-context>), and agent-internal blocks. Matches the worker's own list.
 _TAGS = ("private", "memory-context", "memindex-context", "agent-mem-context", "system_instruction",
          "system-instruction", "persisted-output", "system-reminder")
-TAG_BLOCK = re.compile(r"<(%s)\b[^>]*>[\s\S]*?</\1\s*>" % "|".join(re.escape(t) for t in _TAGS), re.IGNORECASE)
+_OPEN_TAG = re.compile(r"<(%s)\b[^>]*>" % "|".join(re.escape(t) for t in _TAGS), re.IGNORECASE)
+
+
+def _strip_text(text: str) -> str:
+    """Removes each tagged section whole, nested ones included; a section that
+    is never closed runs to the end of the text."""
+    out: List[str] = []
+    position = 0
+    while True:
+        opening = _OPEN_TAG.search(text, position)
+        if opening is None:
+            out.append(text[position:])
+            return "".join(out)
+        out.append(text[position:opening.start()])
+        same_name = re.compile(r"<(/?)%s\b[^>]*>" % re.escape(opening.group(1)), re.IGNORECASE)
+        depth, position = 1, opening.end()
+        while depth:
+            tag = same_name.search(text, position)
+            if tag is None:
+                position = len(text)
+                break
+            depth += -1 if tag.group(1) else 1
+            position = tag.end()
 
 
 def strip_tags(value: Any) -> Any:
     """The value with those sections removed from every string in it, at any
     depth; strings without one are returned unchanged."""
     if isinstance(value, str):
-        return TAG_BLOCK.sub("", value) if TAG_BLOCK.search(value) else value
+        return _strip_text(value) if _OPEN_TAG.search(value) else value
     if isinstance(value, list):
         return [strip_tags(item) for item in value]
     if isinstance(value, dict):
@@ -96,6 +118,32 @@ def setting(settings: Dict[str, Any], key: str, default: str = "",
     return default
 
 
+def _glob_regex(pattern: str) -> "re.Pattern[str]":
+    expanded = os.path.expanduser(pattern.replace("\\", "/")).replace("\\", "/")
+    regex = re.sub(r"[.+^${}()|\[\]\\]", lambda m: "\\" + m.group(0), expanded)
+    regex = regex.replace("**", "\0").replace("*", "[^/]*").replace("?", "[^/]").replace("\0", ".*")
+    return re.compile("^" + regex + "$")
+
+
+def is_project_excluded(cwd: str, patterns: str) -> bool:
+    """MEMINDEX_EXCLUDED_PROJECTS, matched as the worker matches it: comma-separated
+    globs (*, **, ?, leading ~) against the full path and its last folder name."""
+    if not cwd or not patterns or not patterns.strip():
+        return False
+    path = cwd.replace("\\", "/")
+    name = path.rstrip("/").rsplit("/", 1)[-1]
+    for pattern in (p.strip() for p in patterns.split(",")):
+        if not pattern:
+            continue
+        try:
+            regex = _glob_regex(pattern)
+        except re.error:
+            continue
+        if regex.match(path) or regex.match(name):
+            return True
+    return False
+
+
 def default_worker_port() -> str:
     uid = os.getuid() if hasattr(os, "getuid") else 77
     return str(38700 + uid % 100)
@@ -105,11 +153,14 @@ class Config:
     """Where notes go: the local worker, or the hosted server."""
 
     def __init__(self, worker_base: str, server_url: str = "", api_key: str = "",
-                 project_id: str = "") -> None:
+                 project_id: str = "", excluded_projects: str = "", skip_tools: str = "") -> None:
         self.worker_base = worker_base
         self.server_url = server_url.rstrip("/")
         self.api_key = api_key
         self.project_id = project_id
+        self.excluded_projects = excluded_projects
+        # The worker drops these at ingest; the hosted path has to drop them here.
+        self.skip_tools = {t.strip().lower() for t in skip_tools.split(",") if t.strip()}
 
     @property
     def server(self) -> bool:
@@ -123,9 +174,10 @@ class Config:
         if ":" in host and not host.startswith("["):
             host = "[" + host + "]"
         worker_base = "http://" + host + ":" + port
+        excluded = setting(settings, "MEMINDEX_EXCLUDED_PROJECTS", "", environ)
         runtime = setting(settings, "MEMINDEX_RUNTIME", "worker", environ).lower()
         if runtime not in ("server", "server-beta"):
-            return cls(worker_base)
+            return cls(worker_base, excluded_projects=excluded)
 
         def pick(key: str) -> str:
             return setting(settings, key, "", environ) or setting(
@@ -134,7 +186,8 @@ class Config:
         # Like the other integrations, a server selection missing any of its
         # three settings falls back to the worker.
         return cls(worker_base, pick("MEMINDEX_SERVER_URL"), pick("MEMINDEX_SERVER_API_KEY"),
-                   pick("MEMINDEX_SERVER_PROJECT_ID"))
+                   pick("MEMINDEX_SERVER_PROJECT_ID"), excluded,
+                   setting(settings, "MEMINDEX_SKIP_TOOLS", "", environ))
 
 
 class Breaker:
@@ -224,7 +277,7 @@ def server_query(prompt: str, max_terms: int = 12) -> str:
     """The hosted server ANDs every word of a query, so a whole prompt would
     match almost nothing: keep its distinct longer words, joined with "or".
     Private blocks never leave the machine."""
-    words = re.findall(r"\w{4,}", TAG_BLOCK.sub(" ", prompt).lower())
+    words = re.findall(r"\w{4,}", _strip_text(prompt).lower())
     distinct: List[str] = []
     for word in words:
         if word not in distinct:
@@ -297,6 +350,11 @@ class MemIndexClient:
         except self._queue_full:
             pass
 
+    def _excluded(self, cwd: str) -> bool:
+        # Checked here as well as by the worker, so nothing from an excluded
+        # checkout leaves Hermes, whichever runtime is selected.
+        return is_project_excluded(cwd, self.config.excluded_projects)
+
     def _session(self, session_id: str) -> Session:
         session = self._sessions.get(session_id)
         if session is None:
@@ -323,11 +381,15 @@ class MemIndexClient:
     def _record_prompt(self, session: Session, cwd: str, prompt: str) -> None:
         # Notes Hermes was handed come back inside the user message; they are
         # not part of what the user asked.
-        prompt = strip_tags(prompt).strip()
-        if session.excluded or not prompt:
+        if session.excluded or self._excluded(cwd):
+            session.excluded = True
             return
+        prompt = strip_tags(prompt).strip()
         session.prompts_sent += 1
         session.last_prompt_recorded = False
+        if not prompt:
+            # A wholly private prompt is not recorded, and neither are its tools.
+            return
         try:
             if self.config.server:
                 reply = as_json(self.transport.server("POST", "/v1/sessions/start", {
@@ -359,13 +421,18 @@ class MemIndexClient:
                      tool_response: Any, tool_use_id: str) -> None:
         # A tool call belongs to the prompt before it: when the worker did not
         # record that prompt, the call is dropped rather than filed without one.
-        if session.excluded or (session.prompts_sent and not session.last_prompt_recorded):
+        if session.excluded or self._excluded(cwd) or (session.prompts_sent and not session.last_prompt_recorded):
             return
-        response = text_of(tool_response)[:MAX_TOOL_RESPONSE]
+        # Cut only after the tagged sections are gone: a cut through a section
+        # would leave its opening tag without the closing one.
+        response = strip_tags(text_of(tool_response))[:MAX_TOOL_RESPONSE]
+        tool_input = strip_tags(tool_input)
         try:
             if self.config.server:
+                if tool_name.lower() in self.config.skip_tools:
+                    return
                 payload: Dict[str, Any] = {
-                    "tool_name": tool_name, "tool_input": strip_tags(tool_input), "tool_response": strip_tags(response),
+                    "tool_name": tool_name, "tool_input": tool_input, "tool_response": response,
                     "cwd": cwd, "platformSource": PLATFORM_SOURCE,
                 }
                 if tool_use_id:
@@ -396,7 +463,7 @@ class MemIndexClient:
 
     def _finish(self, session: Session, cwd: str, last_assistant_message: str) -> None:
         self._sessions.pop(session.id, None)
-        if not session.anchored or session.excluded:
+        if not session.anchored or session.excluded or self._excluded(cwd):
             return
         try:
             if self.config.server:
@@ -435,7 +502,7 @@ class MemIndexClient:
     def _save_note(self, session: Session, cwd: str, text: str, title: str,
                    metadata: Dict[str, Any]) -> None:
         text = strip_tags(text).strip()
-        if session.excluded or not text:
+        if session.excluded or self._excluded(cwd) or not text:
             return
         meta = dict(metadata)
         meta["platformSource"] = PLATFORM_SOURCE
@@ -460,6 +527,8 @@ class MemIndexClient:
     def recent_context(self, cwd: str) -> str:
         """Memory for the start of a session: the project's recent work, from
         every agent (no platform filter)."""
+        if self._excluded(cwd):
+            return ""
         try:
             if self.config.server:
                 reply = as_json(self.transport.server("POST", "/v1/context", {
@@ -475,7 +544,7 @@ class MemIndexClient:
 
     def relevant_notes(self, cwd: str, query: str, limit: int = 5) -> str:
         """Notes that match this prompt, from every agent in this project."""
-        if len(query.strip()) < 20:
+        if len(query.strip()) < 20 or self._excluded(cwd):
             return ""
         try:
             if self.config.server:

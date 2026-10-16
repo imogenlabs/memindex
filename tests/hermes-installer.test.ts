@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
@@ -146,6 +146,15 @@ describe('Hermes installer', () => {
     expect(parseYaml(config()).memory).toEqual({ provider: 'memindex' });
     expect(uninstallHermesIntegration()).toBe(0);
     expect(config()).toBe(original);
+  });
+
+  it('keeps the permissions of config.yaml', () => {
+    writeFileSync(configPath(), HERMES_CONFIG, { mode: 0o600 });
+    chmodSync(configPath(), 0o600);
+    expect(installHermesIntegration()).toBe(0);
+    expect(statSync(configPath()).mode & 0o777).toBe(0o600);
+    expect(uninstallHermesIntegration()).toBe(0);
+    expect(statSync(configPath()).mode & 0o777).toBe(0o600);
   });
 
   it('refuses a config shape it cannot edit and changes nothing', () => {
