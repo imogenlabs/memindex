@@ -808,11 +808,15 @@ describe('OpenRouterObservationProvider', () => {
     expect(body.reasoning).toEqual({ effort: 'low' });
     expect(body.provider).toEqual({ sort: 'price' });
 
+    // A Response body can be read once, so the second provider gets its own.
+    const capturingOverride = new CapturingFetch(
+      jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
+    );
     const overriding = new OpenRouterObservationProvider({
-      apiKey: 'fake', fetchImpl: capturing.fetch, extraBody: { reasoning: { effort: 'medium' } },
+      apiKey: 'fake', fetchImpl: capturingOverride.fetch, extraBody: { reasoning: { effort: 'medium' } },
     });
     await overriding.generate(makeContext());
-    body = JSON.parse(String(capturing.lastInit?.body)) as Record<string, unknown>;
+    body = JSON.parse(String(capturingOverride.lastInit?.body)) as Record<string, unknown>;
     expect(body.reasoning).toEqual({ effort: 'medium' });
   });
 
