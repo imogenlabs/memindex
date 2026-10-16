@@ -76,8 +76,13 @@ export async function runTranscriptCommand(subcommand: string | undefined, args:
       console.log(`Config OK: ${expandHomePath(configPath)}`);
       return 0;
     }
+    case 'import': {
+      const { runTranscriptImportCommand } = await import('./claude-code-import.js');
+      return runTranscriptImportCommand(args);
+    }
     default:
       console.log('Usage: memindex transcript <init|watch|validate> [--config <path>]');
+      console.log('       memindex transcript import [--since <ISO time>] [--until <ISO time>] [--project-dir <folder>] [--dry-run]');
       return 1;
   }
 }

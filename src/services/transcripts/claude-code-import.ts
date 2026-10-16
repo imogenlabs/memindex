@@ -1,0 +1,534 @@
+/**
+ * `memindex transcript import`: replays Claude Code transcripts into MemIndex
+ * through the path the live hooks take, so the worker writes observations and
+ * summaries as if the sessions had been captured as they happened.
+ *
+ * Each event becomes the hook payload Claude Code would have sent, read by the
+ * Claude Code adapter and handed to the hook's own handler: a prompt goes to
+ * session init (an HTTP call the worker answers), a tool use and a turn's end
+ * go to the durable hook spool the worker drains. Nothing here writes the
+ * database.
+ *
+ * Re-running sends nothing twice. Before a session is replayed, its prompts
+ * and tool uses are read back from the worker (GET /api/prompts and
+ * GET /api/tool-uses); a prompt already recorded is not sent again, nor is a
+ * tool use whose id is already stored, and a turn's summary is requested only
+ * for a prompt this run recorded.
+ */
+import { existsSync, readdirSync } from 'fs';
+import { join } from 'path';
+import { claudeCodeAdapter } from '../../cli/adapters/claude-code.js';
+import { recordSessionPrompt, SessionPromptNotRecordedError } from '../../cli/handlers/session-init.js';
+import { observationHandler } from '../../cli/handlers/observation.js';
+import { summarizeHandler } from '../../cli/handlers/summarize.js';
+import { settleHookSpoolNudges } from '../../cli/spool-hook-event.js';
+import type { NormalizedHookInput } from '../../cli/types.js';
+import { resolveHookSpoolDirectory } from '../../shared/hook-spool.js';
+import { loadFromFileOnce } from '../../shared/hook-settings.js';
+import { isToolSkipped } from '../../shared/is-tool-skipped.js';
+import { isRecursiveMemoryTool } from '../../shared/memory-retrieval-tools.js';
+import { CLAUDE_CONFIG_DIR } from '../../shared/paths.js';
+import { shouldSkipAgentObservation } from '../../shared/should-skip-agent-observation.js';
+import { shouldTrackProject } from '../../shared/should-track-project.js';
+import { ensureWorkerRunning, workerHttpRequest } from '../../shared/worker-utils.js';
+import { stripMemoryTags } from '../../utils/tag-stripping.js';
+import { MEDIA_PROMPT_PLACEHOLDER, normalizeStoredPromptText } from '../sqlite/prompt-storage.js';
+import { getProjectContext } from '../../utils/project-name.js';
+import {
+  findClaudeCodeSessions,
+  readClaudeCodeSession,
+  type ClaudeCodeSession,
+  type TranscriptToolEvent,
+} from './claude-code-transcript.js';
+
+export const CLAUDE_CODE_PLATFORM = 'claude-code';
+
+export interface TranscriptImportOptions {
+  sinceMs: number | null;
+  untilMs: number | null;
+  /** One project folder, or the projects folder itself. */
+  projectDir: string;
+  dryRun: boolean;
+}
+
+/** What the worker already holds for a session. */
+export interface RecordedSession {
+  prompts: string[];
+  toolUseIds: Set<string>;
+}
+
+export interface TranscriptImportDeps {
+  /** Records the prompt (session init). Throws SessionPromptNotRecordedError when the worker did not. */
+  sendPrompt(input: NormalizedHookInput): Promise<void>;
+  sendToolUse(input: NormalizedHookInput): Promise<void>;
+  sendSummary(input: NormalizedHookInput): Promise<void>;
+  /** Null when the worker cannot be asked. */
+  readRecorded(sessionId: string): Promise<RecordedSession | null>;
+  /** Work the worker has not finished yet: its queue plus the spool. Null when unknown. */
+  backlog(): Promise<number | null>;
+  /** Only for a real run: start the worker if it is not running. */
+  ensureWorker(): Promise<boolean>;
+  sleep(ms: number): Promise<void>;
+  log(line: string): void;
+  /** Same project key the hooks and the worker derive from a directory. */
+  projectOf(dir: string): string;
+  shouldTrack(dir: string): boolean;
+  /** The worker would drop this tool use before storing it (settings, memory tools, subagents). */
+  isDropped(event: TranscriptToolEvent): boolean;
+}
+
+export interface TranscriptImportResult {
+  sessionsScanned: number;
+  sessionsWithWork: number;
+  sessionsExcluded: number;
+  prompts: number;
+  toolUses: number;
+  summaries: number;
+  alreadyRecorded: number;
+  /** Set when the import stopped early; a re-run picks up where it stopped. */
+  error?: string;
+}
+
+/** Wait for the worker once its backlog passes this, so a long import never floods it. */
+export const BACKLOG_HIGH_WATER = 40;
+const BACKLOG_POLL_MS = 3_000;
+/** Give up when the backlog has not moved for this long; a re-run resumes. */
+const BACKLOG_STALL_MS = 15 * 60_000;
+const PROMPT_RETRIES = 5;
+const PROMPT_RETRY_BASE_MS = 2_000;
+const READ_TIMEOUT_MS = 15_000;
+const PREVIEW_CHARS = 100;
+
+export function parseTranscriptImportArgs(args: string[]): TranscriptImportOptions | string {
+  let sinceMs: number | null = null;
+  let untilMs: number | null = null;
+  let projectDir = join(CLAUDE_CONFIG_DIR, 'projects');
+  let dryRun = false;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    const value = (): string | null => {
+      const next = args[index + 1];
+      if (next === undefined || next.startsWith('--')) return null;
+      index++;
+      return next;
+    };
+    if (arg === '--dry-run') {
+      dryRun = true;
+    } else if (arg === '--since' || arg === '--until') {
+      const raw = value();
+      const parsed = raw === null ? Number.NaN : Date.parse(raw);
+      if (!Number.isFinite(parsed)) return `${arg} needs a date and time, for example 2026-10-14T10:54:00Z`;
+      if (arg === '--since') sinceMs = parsed;
+      else untilMs = parsed;
+    } else if (arg === '--project-dir') {
+      const raw = value();
+      if (raw === null) return '--project-dir needs a folder';
+      projectDir = raw;
+    } else {
+      return `Unknown option: ${arg}`;
+    }
+  }
+  if (sinceMs !== null && untilMs !== null && sinceMs > untilMs) return '--since is after --until';
+  return { sinceMs, untilMs, projectDir, dryRun };
+}
+
+export const TRANSCRIPT_IMPORT_USAGE =
+  'Usage: memindex transcript import [--since <ISO time>] [--until <ISO time>] [--project-dir <folder>] [--dry-run]';
+
+function inWindow(timestampMs: number | null, options: TranscriptImportOptions): boolean {
+  if (options.sinceMs === null && options.untilMs === null) return true;
+  if (timestampMs === null) return false;
+  if (options.sinceMs !== null && timestampMs < options.sinceMs) return false;
+  if (options.untilMs !== null && timestampMs > options.untilMs) return false;
+  return true;
+}
+
+/** A prompt as the worker stores it (tags stripped, trimmed, capped), so the two compare equal. */
+export function promptKey(text: string): string {
+  return normalizeStoredPromptText(stripMemoryTags(text.trim() ? text : MEDIA_PROMPT_PLACEHOLDER));
+}
+
+function preview(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > PREVIEW_CHARS ? `${flat.slice(0, PREVIEW_CHARS - 1)}…` : flat;
+}
+
+function isoOf(timestampMs: number | null): string {
+  return timestampMs === null ? '(no time)' : new Date(timestampMs).toISOString();
+}
+
+/**
+ * Takes a matching stored prompt out of `remaining` (a multiset), so a prompt
+ * typed twice in a session is only skipped as often as it was stored.
+ */
+function takeRecordedPrompt(remaining: Map<string, number>, key: string): boolean {
+  const count = remaining.get(key) ?? 0;
+  if (count === 0) return false;
+  remaining.set(key, count - 1);
+  return true;
+}
+
+/** The hook payload Claude Code sends, read by the Claude Code adapter, as hookCommand does. */
+function hookInput(raw: Record<string, unknown>): NormalizedHookInput {
+  const input = claudeCodeAdapter.normalizeInput(raw);
+  input.platform = CLAUDE_CODE_PLATFORM;
+  return input;
+}
+
+function toolHookPayload(sessionId: string, cwd: string, event: TranscriptToolEvent): Record<string, unknown> {
+  return {
+    session_id: sessionId,
+    cwd,
+    hook_event_name: event.failed ? 'PostToolUseFailure' : 'PostToolUse',
+    tool_name: event.toolName,
+    tool_input: event.toolInput,
+    tool_use_id: event.toolUseId,
+    ...(event.failed ? { error: event.error ?? '', is_interrupt: event.interrupted } : { tool_response: event.toolResponse }),
+    ...(event.agentId ? { agent_id: event.agentId } : {}),
+    ...(event.agentType ? { agent_type: event.agentType } : {}),
+  };
+}
+
+/**
+ * Claude Code gives every hook CLAUDE_PROJECT_DIR, the folder the session was
+ * started in, and the adapter keys the project on it. A replay sets it to the
+ * session's own folder for the length of the session, so the project comes out
+ * the same as it did live — and never from the shell the import runs in.
+ */
+async function withProjectDir<T>(projectDir: string, run: () => Promise<T>): Promise<T> {
+  const previous = process.env.CLAUDE_PROJECT_DIR;
+  process.env.CLAUDE_PROJECT_DIR = projectDir;
+  try {
+    return await run();
+  } finally {
+    if (previous === undefined) delete process.env.CLAUDE_PROJECT_DIR;
+    else process.env.CLAUDE_PROJECT_DIR = previous;
+  }
+}
+
+async function waitForBacklog(deps: TranscriptImportDeps): Promise<void> {
+  let backlog = await deps.backlog();
+  if (backlog === null || backlog <= BACKLOG_HIGH_WATER) return;
+  let lastChangeAt = Date.now();
+  let lastBacklog = backlog;
+  let lastReportAt = 0;
+  while (backlog !== null && backlog > BACKLOG_HIGH_WATER) {
+    if (Date.now() - lastReportAt >= 30_000) {
+      deps.log(`  waiting for the worker to catch up (${backlog} items queued)`);
+      lastReportAt = Date.now();
+    }
+    await deps.sleep(BACKLOG_POLL_MS);
+    backlog = await deps.backlog();
+    if (backlog !== lastBacklog) {
+      lastBacklog = backlog ?? lastBacklog;
+      lastChangeAt = Date.now();
+    } else if (Date.now() - lastChangeAt > BACKLOG_STALL_MS) {
+      throw new Error(`the worker has not taken any queued work for ${Math.round(BACKLOG_STALL_MS / 60_000)} minutes (${backlog} items queued)`);
+    }
+  }
+}
+
+async function sendPromptWithRetry(deps: TranscriptImportDeps, input: NormalizedHookInput): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await deps.sendPrompt(input);
+      return;
+    } catch (error) {
+      if (!(error instanceof SessionPromptNotRecordedError) || attempt >= PROMPT_RETRIES) throw error;
+      await deps.sleep(PROMPT_RETRY_BASE_MS * attempt);
+    }
+  }
+}
+
+interface SessionCounts {
+  prompts: number;
+  toolUses: number;
+  summaries: number;
+  alreadyRecorded: number;
+}
+
+interface Turn {
+  promptSent: boolean;
+  promptRecordedBefore: boolean;
+  last: { messageId: string; text: string[]; timestampMs: number | null } | null;
+}
+
+async function replaySession(
+  session: ClaudeCodeSession,
+  projectDir: string,
+  recorded: RecordedSession,
+  options: TranscriptImportOptions,
+  deps: TranscriptImportDeps,
+): Promise<SessionCounts> {
+  const counts: SessionCounts = { prompts: 0, toolUses: 0, summaries: 0, alreadyRecorded: 0 };
+  const remainingPrompts = new Map<string, number>();
+  for (const prompt of recorded.prompts) {
+    const key = promptKey(prompt);
+    remainingPrompts.set(key, (remainingPrompts.get(key) ?? 0) + 1);
+  }
+  // A session stored before tool uses were indexed has prompts and no tool-use
+  // rows: its tool uses were captured but cannot be told apart, so the turns it
+  // already holds are left alone rather than observed a second time.
+  const legacyCapture = recorded.prompts.length > 0 && recorded.toolUseIds.size === 0;
+  const sessionId = session.sessionId;
+  let turn: Turn | null = null;
+
+  const endTurn = async (): Promise<void> => {
+    if (!turn?.promptSent || !turn.last || !inWindow(turn.last.timestampMs, options)) return;
+    const message = turn.last.text.join('\n');
+    if (options.dryRun) {
+      deps.log(`  summary  ${isoOf(turn.last.timestampMs)}  ${preview(message)}`);
+    } else {
+      await deps.sendSummary(hookInput({
+        session_id: sessionId,
+        cwd: projectDir,
+        hook_event_name: 'Stop',
+        last_assistant_message: message,
+      }));
+    }
+    counts.summaries++;
+  };
+
+  for (const event of session.events) {
+    if (event.kind === 'prompt') {
+      await endTurn();
+      const recordedBefore = takeRecordedPrompt(remainingPrompts, promptKey(event.text));
+      turn = { promptSent: false, promptRecordedBefore: recordedBefore, last: null };
+      if (!inWindow(event.timestampMs, options)) continue;
+      if (recordedBefore) {
+        counts.alreadyRecorded++;
+        continue;
+      }
+      if (options.dryRun) {
+        deps.log(`  prompt   ${isoOf(event.timestampMs)}  ${preview(event.text) || '[media prompt]'}`);
+      } else {
+        await waitForBacklog(deps);
+        await sendPromptWithRetry(deps, hookInput({
+          session_id: sessionId,
+          cwd: projectDir,
+          hook_event_name: 'UserPromptSubmit',
+          prompt: event.text,
+          transcript_path: session.transcriptPath,
+        }));
+      }
+      turn.promptSent = true;
+      counts.prompts++;
+      continue;
+    }
+
+    if (event.kind === 'assistant') {
+      if (!turn) continue;
+      if (turn.last && turn.last.messageId === event.messageId) turn.last.text.push(event.text);
+      else turn.last = { messageId: event.messageId, text: [event.text], timestampMs: event.timestampMs };
+      if (event.timestampMs !== null) turn.last.timestampMs = event.timestampMs;
+      continue;
+    }
+
+    if (!inWindow(event.timestampMs, options)) continue;
+    if (recorded.toolUseIds.has(event.toolUseId) || (legacyCapture && (!turn || turn.promptRecordedBefore))) {
+      counts.alreadyRecorded++;
+      continue;
+    }
+    if (deps.isDropped(event)) continue;
+    if (options.dryRun) {
+      const agent = event.agentId ? `  (subagent ${event.agentType ?? event.agentId})` : '';
+      deps.log(`  tool use ${isoOf(event.timestampMs)}  ${event.toolName}  ${event.toolUseId}${event.failed ? '  failed' : ''}${agent}`);
+    } else {
+      await deps.sendToolUse(hookInput(toolHookPayload(sessionId, projectDir, event)));
+      recorded.toolUseIds.add(event.toolUseId);
+      if (counts.toolUses % 20 === 19) await waitForBacklog(deps);
+    }
+    counts.toolUses++;
+  }
+  await endTurn();
+  return counts;
+}
+
+export async function runTranscriptImport(
+  options: TranscriptImportOptions,
+  deps: TranscriptImportDeps = defaultTranscriptImportDeps(),
+): Promise<TranscriptImportResult> {
+  const result: TranscriptImportResult = {
+    sessionsScanned: 0,
+    sessionsWithWork: 0,
+    sessionsExcluded: 0,
+    prompts: 0,
+    toolUses: 0,
+    summaries: 0,
+    alreadyRecorded: 0,
+  };
+
+  if (!existsSync(options.projectDir)) {
+    result.error = `no transcripts folder at ${options.projectDir}`;
+    return result;
+  }
+
+  if (!options.dryRun && !(await deps.ensureWorker())) {
+    result.error = 'the MemIndex worker is not running and could not be started';
+    return result;
+  }
+
+  // A session last written before --since holds nothing in the window.
+  const sessions = findClaudeCodeSessions(options.projectDir)
+    .filter(files => options.sinceMs === null || files.lastModifiedMs >= options.sinceMs);
+  let warnedUnreadable = false;
+
+  for (const files of sessions) {
+    result.sessionsScanned++;
+    let session: ClaudeCodeSession;
+    try {
+      session = await readClaudeCodeSession(files);
+    } catch (error) {
+      deps.log(`Skipped ${files.transcriptPath}: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
+    if (!session.events.some(event => inWindow(event.timestampMs, options))) continue;
+    const projectDir = session.projectDir;
+    if (!projectDir || !deps.shouldTrack(projectDir)) {
+      result.sessionsExcluded++;
+      continue;
+    }
+
+    const recorded = await deps.readRecorded(session.sessionId);
+    if (recorded === null) {
+      if (!options.dryRun) {
+        result.error = `could not read what the worker already holds for session ${session.sessionId}; stopped so nothing is sent twice`;
+        break;
+      }
+      if (!warnedUnreadable) {
+        deps.log('The worker is not answering, so this preview cannot leave out what it already holds.');
+        warnedUnreadable = true;
+      }
+    }
+
+    const project = deps.projectOf(projectDir);
+    if (options.dryRun) deps.log(`Session ${session.sessionId}  project ${project}  (${projectDir})`);
+
+    let counts: SessionCounts;
+    try {
+      counts = await withProjectDir(projectDir, () =>
+        replaySession(session, projectDir, recorded ?? { prompts: [], toolUseIds: new Set() }, options, deps));
+    } catch (error) {
+      result.error = `session ${session.sessionId}: ${error instanceof Error ? error.message : String(error)}`;
+      break;
+    }
+
+    result.prompts += counts.prompts;
+    result.toolUses += counts.toolUses;
+    result.summaries += counts.summaries;
+    result.alreadyRecorded += counts.alreadyRecorded;
+    if (counts.prompts + counts.toolUses + counts.summaries > 0) {
+      result.sessionsWithWork++;
+      if (!options.dryRun) {
+        deps.log(`Session ${session.sessionId} (${project}): ${counts.prompts} prompts, ${counts.toolUses} tool uses, ${counts.summaries} summaries sent`);
+      }
+    }
+  }
+
+  return result;
+}
+
+export function formatTranscriptImportResult(result: TranscriptImportResult, dryRun: boolean): string {
+  const verb = dryRun ? 'Would send' : 'Sent';
+  return [
+    `${verb} ${result.prompts} prompts, ${result.toolUses} tool uses and ${result.summaries} summaries from ${result.sessionsWithWork} sessions`,
+    `(${result.sessionsScanned} sessions read, ${result.alreadyRecorded} events already in MemIndex, ${result.sessionsExcluded} sessions in excluded folders).`,
+  ].join(' ');
+}
+
+async function readJson(path: string): Promise<unknown> {
+  const response = await workerHttpRequest(path, { timeoutMs: READ_TIMEOUT_MS });
+  if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+  return response.json();
+}
+
+async function readRecordedFromWorker(sessionId: string): Promise<RecordedSession | null> {
+  try {
+    const prompts: string[] = [];
+    for (let offset = 0; ; offset += 100) {
+      const page = await readJson(`/api/prompts?contentSessionId=${encodeURIComponent(sessionId)}&limit=100&offset=${offset}`) as {
+        items?: Array<{ prompt_text?: unknown }>;
+        hasMore?: boolean;
+      };
+      for (const item of page.items ?? []) if (typeof item.prompt_text === 'string') prompts.push(item.prompt_text);
+      if (!page.hasMore) break;
+    }
+    const toolUseIds = new Set<string>();
+    for (let offset = 0; ; offset += 500) {
+      const page = await readJson(`/api/tool-uses?session=${encodeURIComponent(sessionId)}&limit=500&offset=${offset}&orderBy=date_asc`) as {
+        toolUses?: Array<{ tool_use_id?: unknown }>;
+      };
+      const rows = page.toolUses ?? [];
+      for (const row of rows) if (typeof row.tool_use_id === 'string') toolUseIds.add(row.tool_use_id);
+      if (rows.length < 500) break;
+    }
+    return { prompts, toolUseIds };
+  } catch {
+    return null;
+  }
+}
+
+function spoolBacklog(): number {
+  try {
+    return readdirSync(resolveHookSpoolDirectory()).filter(name => name.endsWith('.json')).length;
+  } catch {
+    return 0;
+  }
+}
+
+async function workerBacklog(): Promise<number | null> {
+  try {
+    const status = await readJson('/api/processing-status') as { queueDepth?: unknown };
+    const queueDepth = typeof status.queueDepth === 'number' ? status.queueDepth : 0;
+    return queueDepth + spoolBacklog();
+  } catch {
+    return null;
+  }
+}
+
+export function defaultTranscriptImportDeps(): TranscriptImportDeps {
+  return {
+    async sendPrompt(input) {
+      await recordSessionPrompt(input);
+    },
+    async sendToolUse(input) {
+      await observationHandler.execute(input);
+    },
+    async sendSummary(input) {
+      await summarizeHandler.execute(input);
+    },
+    readRecorded: readRecordedFromWorker,
+    backlog: workerBacklog,
+    ensureWorker: () => ensureWorkerRunning(),
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    log: line => console.log(line),
+    projectOf: dir => getProjectContext(dir).primary,
+    shouldTrack: shouldTrackProject,
+    isDropped(event) {
+      const settings = loadFromFileOnce();
+      return isRecursiveMemoryTool(event.toolName)
+        || isToolSkipped(event.toolName, settings.MEMINDEX_SKIP_TOOLS)
+        || shouldSkipAgentObservation(event.agentId, event.agentType, settings).skip;
+    },
+  };
+}
+
+/** Entry point for `transcript import`; returns the process exit code. */
+export async function runTranscriptImportCommand(args: string[]): Promise<number> {
+  const options = parseTranscriptImportArgs(args);
+  if (typeof options === 'string') {
+    console.error(options);
+    console.error(TRANSCRIPT_IMPORT_USAGE);
+    return 1;
+  }
+  console.log(`${options.dryRun ? 'Previewing' : 'Importing'} Claude Code transcripts from ${options.projectDir}`
+    + `${options.sinceMs !== null ? ` since ${isoOf(options.sinceMs)}` : ''}${options.untilMs !== null ? ` until ${isoOf(options.untilMs)}` : ''}`);
+  const result = await runTranscriptImport(options);
+  await settleHookSpoolNudges();
+  console.log(formatTranscriptImportResult(result, options.dryRun));
+  if (result.error) {
+    console.error(`Stopped: ${result.error}. Run the same command again to carry on; nothing already sent is sent twice.`);
+    return 1;
+  }
+  return 0;
+}

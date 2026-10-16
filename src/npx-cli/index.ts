@@ -57,6 +57,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex cleanup [--dry-run]')}    Run one-time v12.4.3 pollution cleanup (or preview counts)
   ${styleText('cyan', 'npx memindex project merge <from> <into> [--dry-run]')}    Fold one project's memory into another (non-destructive, syncs)
   ${styleText('cyan', 'npx memindex transcript watch')}     Start transcript watcher
+  ${styleText('cyan', 'npx memindex transcript import [--since <time>] [--until <time>] [--project-dir <folder>] [--dry-run]')}   Replay Claude Code transcripts into memory (skips what is already stored)
   ${styleText('cyan', 'npx memindex antigravity-cli install|status|uninstall')}   Manage Antigravity CLI hooks + MCP config
   ${styleText('cyan', 'npx memindex kimi install|status|uninstall')}   Manage Kimi Code CLI hooks + MCP config
   ${styleText('cyan', 'npx memindex t3code status|uninstall [--settings <path>]')}   Inspect or disable T3 Code provider plugins
@@ -300,9 +301,12 @@ async function main(): Promise<void> {
       if (subCommand === 'watch') {
         const { runTranscriptWatchCommand } = await import('./commands/runtime.js');
         runTranscriptWatchCommand();
+      } else if (subCommand === 'import') {
+        const { runTranscriptImportCommand } = await import('./commands/runtime.js');
+        runTranscriptImportCommand(args.slice(2));
       } else {
         console.error(styleText('red', `Unknown transcript subcommand: ${subCommand ?? '(none)'}`));
-        console.error(`Usage: npx memindex transcript watch`);
+        console.error(`Usage: npx memindex transcript watch | transcript import [--since <time>] [--until <time>] [--project-dir <folder>] [--dry-run]`);
         process.exit(1);
       }
       break;
