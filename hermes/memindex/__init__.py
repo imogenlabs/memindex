@@ -193,8 +193,9 @@ class MemIndexMemoryProvider(MemoryProvider):
             return
         if not isinstance(content, str) or not content.strip():
             return
-        self._client.save_note(self._session_id, self._cwd(), content.strip(),
-                               "Hermes " + (target or "memory") + " note",
+        # No title: MemIndex titles a note from its own first words, which is
+        # what a search list should show.
+        self._client.save_note(self._session_id, self._cwd(), content.strip(), "",
                                {"source": "hermes-memory-tool", "target": target or "", "action": action})
 
     def on_pre_compress(self, messages: List[Dict[str, Any]]) -> str:

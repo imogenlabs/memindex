@@ -565,12 +565,13 @@ class MemIndexClient:
                     "contentSessionId": session.id,
                     "platformSource": PLATFORM_SOURCE,
                     "content": text,
-                    "metadata": dict(meta, title=strip_tags(title), project=checkout_project(cwd)),
+                    "metadata": dict(meta, project=checkout_project(cwd), **({"title": strip_tags(title)} if title else {})),
                 })
             else:
-                self.transport.worker("POST", "/api/memory/save", {
-                    "text": text, "title": title, "cwd": cwd, "metadata": meta,
-                })
+                body: Dict[str, Any] = {"text": text, "cwd": cwd, "metadata": meta}
+                if title:
+                    body["title"] = strip_tags(title)
+                self.transport.worker("POST", "/api/memory/save", body)
         except RequestFailed:
             pass
 

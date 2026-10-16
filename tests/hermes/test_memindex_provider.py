@@ -227,6 +227,7 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(body["cwd"], self.cwd)
         self.assertEqual(body["metadata"]["platformSource"], "hermes")
         self.assertEqual(body["metadata"]["target"], "user")
+        self.assertNotIn("title", body)
 
     def test_a_session_switch_closes_the_old_session(self):
         self.provider.on_turn_start(1, "first session prompt")
