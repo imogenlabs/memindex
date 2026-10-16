@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 
 interface GitHubStarsButtonProps {
-  username: string;
-  repo: string;
+  /** https://github.com/<owner>/<repo> */
+  repoUrl: string;
   className?: string;
 }
 
@@ -12,7 +12,7 @@ function formatStarCount(count: number): string {
   return `${(count / 1000000).toFixed(1)}M`;
 }
 
-export function GitHubStarsButton({ username, repo, className = '' }: GitHubStarsButtonProps) {
+export function GitHubStarsButton({ repoUrl, className = '' }: GitHubStarsButtonProps) {
   const [stars, setStars] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
@@ -23,7 +23,8 @@ export function GitHubStarsButton({ username, repo, className = '' }: GitHubStar
       try {
         setIsLoading(true);
         setError(null);
-        const response = await fetch(`https://api.github.com/repos/${username}/${repo}`);
+        const repoPath = new URL(repoUrl).pathname.replace(/^\/+|\/+$/g, '');
+        const response = await fetch(`https://api.github.com/repos/${repoPath}`);
         if (!response.ok) {
           throw new Error(`GitHub API error: ${response.status}`);
         }
@@ -37,9 +38,7 @@ export function GitHubStarsButton({ username, repo, className = '' }: GitHubStar
       }
     })();
     return () => { cancelled = true; };
-  }, [username, repo]);
-
-  const repoUrl = `https://github.com/${username}/${repo}`;
+  }, [repoUrl]);
 
   if (error) {
     return (
