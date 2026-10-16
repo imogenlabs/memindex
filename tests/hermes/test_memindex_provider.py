@@ -467,6 +467,27 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(client_module.load_settings({"MEMINDEX_DATA_DIR": directory}), {})
 
 
+class CheckoutProjectTest(unittest.TestCase):
+    def git(self, *args):
+        import subprocess
+        subprocess.run(["git", *args], check=True, capture_output=True)
+
+    def test_keys_match_the_claude_code_hooks_in_path_mode(self):
+        root = tempfile.mkdtemp(prefix="hermes-keys-")
+        repo = os.path.join(root, "shop-api")
+        os.makedirs(os.path.join(repo, "src"))
+        self.git("init", "-q", repo)
+        self.git("-C", repo, "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q",
+                 "--allow-empty", "-m", "init")
+        self.assertEqual(client_module.checkout_project(os.path.join(repo, "src")), "shop-api")
+        tree = os.path.join(root, "fix-prices")
+        self.git("-C", repo, "worktree", "add", "-q", tree)
+        self.assertEqual(client_module.checkout_project(tree), "shop-api/fix-prices")
+        plain = os.path.join(root, "notes")
+        os.makedirs(plain)
+        self.assertEqual(client_module.checkout_project(plain), "notes")
+
+
 class ServerModeTest(unittest.TestCase):
     def test_events_go_to_the_hosted_server_with_the_key(self):
         fake = FakeMemIndex()
@@ -497,12 +518,16 @@ class ServerModeTest(unittest.TestCase):
         self.assertEqual(tool["payload"]["tool_name"], "terminal")
         self.assertEqual(tool["payload"]["tool_input"], {"command": "make deploy "})
         self.assertEqual(note["content"], "Deploys need VPN")
+        # The checkout's key labels hosted writes, so project-scoped reads find them.
+        self.assertEqual(start["metadata"]["project"], "app")
+        self.assertEqual(note["metadata"]["project"], "app")
         self.assertEqual(last["eventType"], "assistant_message")
         self.assertEqual(last["payload"]["last_assistant_message"], "Deployed")
 
         fake.requests.clear()
         notes = provider.prefetch("how do we deploy <private>password hunter2</private> the application?")
         self.assertEqual(notes, "#3 hosted note")
+        self.assertEqual(fake.requests[0]["body"]["folderProjects"], ["app"])
         query = fake.requests[0]["body"]["query"]
         self.assertNotIn("hunter2", query)
         self.assertIn("deploy or application", query)

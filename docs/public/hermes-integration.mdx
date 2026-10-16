@@ -73,6 +73,8 @@ With these settings (in the environment or `~/.memindex/settings.json`) the prov
 
 If any of the three server values is missing, the provider uses the local worker, as the other integrations do.
 
+In hosted mode the provider labels its notes with the checkout's project key itself (the git root's folder name, or `<repo>/<worktree>` for a linked worktree), so Hermes and Claude Code share notes per checkout. The opt-in `MEMINDEX_PROJECT_NAME_SOURCE=git-remote` keys and configured project environments are not mirrored in hosted mode yet; with the local worker, every key mode applies.
+
 ## Search from Hermes
 
 The MCP entry gives Hermes `mem_search`, `search`, `timeline`, `get_observations` and `save_memory`.

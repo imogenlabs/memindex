@@ -151,6 +151,40 @@ def is_project_excluded(cwd: str, patterns: str) -> bool:
     return False
 
 
+_PROJECT_KEYS: Dict[str, str] = {}
+
+
+def checkout_project(cwd: str) -> str:
+    """The project key the Claude Code hooks give this checkout in their
+    default (path) mode: the git root's folder name, or `<repo>/<worktree>` for
+    a linked worktree; the folder name outside git. Only hosted mode needs it:
+    the local worker resolves the key itself from the cwd."""
+    if not cwd:
+        return ""
+    cached = _PROJECT_KEYS.get(cwd)
+    if cached is not None:
+        return cached
+    key = os.path.basename(os.path.normpath(cwd))
+    try:
+        import subprocess
+
+        found = subprocess.run(
+            ["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir",
+             "--git-common-dir"],
+            capture_output=True, text=True, timeout=2.0, check=False)
+        lines = found.stdout.split("\n") if found.returncode == 0 else []
+        if len(lines) >= 3 and lines[0]:
+            top, git_dir, common = (os.path.normpath(line) for line in lines[:3])
+            key = os.path.basename(top)
+            if git_dir != common and os.path.basename(common) == ".git":
+                parent = os.path.basename(os.path.dirname(common))
+                key = parent if key == parent else parent + "/" + key
+    except Exception:  # noqa: BLE001 - no git (or no answer) means the folder name
+        pass
+    _PROJECT_KEYS[cwd] = key
+    return key
+
+
 def default_worker_port() -> str:
     uid = os.getuid() if hasattr(os, "getuid") else 77
     return str(38700 + uid % 100)
@@ -404,7 +438,7 @@ class MemIndexClient:
                     "externalSessionId": session.id,
                     "contentSessionId": session.id,
                     "platformSource": PLATFORM_SOURCE,
-                    "metadata": {"prompt": prompt, "cwd": cwd},
+                    "metadata": {"prompt": prompt, "cwd": cwd, "project": checkout_project(cwd)},
                 }))
                 started = reply.get("session")
                 if isinstance(started, dict) and isinstance(started.get("id"), str):
@@ -531,7 +565,7 @@ class MemIndexClient:
                     "contentSessionId": session.id,
                     "platformSource": PLATFORM_SOURCE,
                     "content": text,
-                    "metadata": dict(meta, title=strip_tags(title)),
+                    "metadata": dict(meta, title=strip_tags(title), project=checkout_project(cwd)),
                 })
             else:
                 self.transport.worker("POST", "/api/memory/save", {
@@ -551,6 +585,7 @@ class MemIndexClient:
             if self.config.server:
                 reply = as_json(self.transport.server("POST", "/v1/context", {
                     "projectId": self.config.project_id, "limit": 10,
+                    "folderProjects": [checkout_project(cwd)],
                 }, timeout=READ_TIMEOUT_S))
                 context = reply.get("context")
                 return context if isinstance(context, str) else ""
@@ -571,6 +606,7 @@ class MemIndexClient:
                     return ""
                 reply = as_json(self.transport.server("POST", "/v1/context", {
                     "projectId": self.config.project_id, "query": terms, "limit": limit,
+                    "folderProjects": [checkout_project(cwd)],
                 }, timeout=READ_TIMEOUT_S))
             else:
                 reply = as_json(self.transport.worker("POST", "/api/context/semantic", {
