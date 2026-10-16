@@ -286,6 +286,37 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(self.fake.requests, [])
         provider.shutdown()
 
+    def test_overlapping_sections_are_removed_together(self):
+        self.provider.on_turn_start(1, "run it")
+        self.provider.record_tool_call("terminal", {}, "<system-reminder><private>a</system-reminder>SECRET</private>ok",
+                                       "sess-1")
+        self.drain()
+        self.assertEqual(self.fake.requests[1]["body"]["tool_response"], "ok")
+
+    def test_a_late_sync_of_the_previous_turn_records_no_prompt(self):
+        self.provider.on_turn_start(1, "first prompt")
+        self.provider.on_turn_start(2, "second prompt")
+        self.provider.sync_turn("first prompt", "first answer")
+        self.provider.sync_turn("second prompt", "second answer")
+        self.drain()
+        self.assertEqual([r["body"]["prompt"] for r in self.fake.requests], ["first prompt", "second prompt"])
+
+    def test_scheduled_agents_recall_but_record_nothing(self):
+        self.fake.replies["/api/context/semantic"] = (200, {"context": "#4 cron note", "count": 1})
+        client = client_module.MemIndexClient(client_module.Config(self.fake.base))
+        provider = memindex.MemIndexMemoryProvider(client=client)
+        provider.initialize("cron-1", cwd=self.cwd, agent_context="cron")
+        self.assertEqual(provider.prefetch("a prompt that is long enough to search"), "#4 cron note")
+        provider.on_turn_start(1, "nightly job")
+        provider.record_tool_call("terminal", {}, "r", "cron-1")
+        memindex._on_post_tool_call(tool_name="terminal", args={}, result="r", session_id="cron-1")
+        provider.on_memory_write("add", "memory", "note")
+        provider.sync_turn("nightly job", "done")
+        provider.on_session_end([])
+        self.assertTrue(client.flush(5.0))
+        self.assertEqual(self.fake.paths(), ["/api/context/semantic"])
+        provider.shutdown()
+
     def test_runtime_cwd_wins_when_hermes_has_it(self):
         other = tempfile.mkdtemp(prefix="hermes-runtime-")
         runtime = types.ModuleType("agent.runtime_cwd")
@@ -452,12 +483,16 @@ class ServerModeTest(unittest.TestCase):
         provider.on_memory_write("add", "memory", "Deploys need VPN")
         provider.on_session_end([{"role": "assistant", "content": "Deployed"}])
         self.assertTrue(client.flush(5.0))
-        self.assertEqual(fake.paths(), ["/v1/sessions/start", "/v1/events", "/v1/memories",
+        self.assertEqual(fake.paths(), ["/v1/sessions/start", "/v1/events", "/v1/events", "/v1/memories",
                                         "/v1/sessions/start", "/v1/events", "/v1/sessions/srv-1/end"])
         self.assertTrue(all(r["authorization"] == "Bearer key-1" for r in fake.requests))
-        start, tool, note, _, last, _ = (r["body"] for r in fake.requests)
+        start, prompt, tool, note, _, last, _ = (r["body"] for r in fake.requests)
         self.assertEqual(start["projectId"], "proj-1")
         self.assertEqual(start["metadata"]["prompt"], "deploy the app")
+        # Every prompt is its own event; it does not start a generation by itself.
+        self.assertEqual(fake.requests[1]["path"], "/v1/events?generate=false")
+        self.assertEqual(prompt["eventType"], "user_prompt")
+        self.assertEqual(prompt["payload"]["prompt"], "deploy the app")
         self.assertEqual(tool["eventType"], "tool_use")
         self.assertEqual(tool["payload"]["tool_name"], "terminal")
         self.assertEqual(tool["payload"]["tool_input"], {"command": "make deploy "})

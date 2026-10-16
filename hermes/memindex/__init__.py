@@ -103,7 +103,8 @@ class MemIndexMemoryProvider(MemoryProvider):
         self._client = client
         self._session_id = ""
         self._cwd_hint = ""
-        self._prompt_sent_this_turn = False
+        self._turn_start_seen = False
+        self._writes = True
         self._last_assistant = ""
         self._finished = False
 
@@ -122,11 +123,16 @@ class MemIndexMemoryProvider(MemoryProvider):
         self._session_id = session_id or ""
         cwd = kwargs.get("cwd")
         self._cwd_hint = cwd if isinstance(cwd, str) else ""
-        self._prompt_sent_this_turn = False
+        # Hermes asks providers to record nothing for scheduled jobs and other
+        # non-primary agents; they still get recall.
+        context = kwargs.get("agent_context")
+        self._writes = not context or context == "primary"
+        self._turn_start_seen = False
         self._last_assistant = ""
         self._finished = False
         _deactivate(self)
-        _activate(self)
+        if self._writes:
+            _activate(self)
 
     def get_tool_schemas(self) -> List[Dict[str, Any]]:
         # Search runs through MemIndex's MCP server (mcp_servers.memindex).
@@ -151,27 +157,29 @@ class MemIndexMemoryProvider(MemoryProvider):
         return _bounded(self._client.relevant_notes(self._cwd(), query), TURN_NOTES_MAX)
 
     def on_turn_start(self, turn_number: int, message: str, **kwargs: Any) -> None:
-        if self._client is None or not isinstance(message, str):
+        if self._client is None or not self._writes or not isinstance(message, str):
             return
         self._client.record_prompt(self._session_id, self._cwd(), message)
-        self._prompt_sent_this_turn = True
+        self._turn_start_seen = True
         self._finished = False
 
     def sync_turn(self, user_content: str, assistant_content: str, *, session_id: str = "",
                   **kwargs: Any) -> None:
-        if self._client is None:
+        if self._client is None or not self._writes:
             return
-        # A Hermes without on_turn_start still records the prompt, after its tools.
-        if not self._prompt_sent_this_turn and isinstance(user_content, str) and user_content:
+        # A Hermes without on_turn_start still records the prompt, after its
+        # tools. Once on_turn_start has been seen, it alone records prompts:
+        # sync_turn runs later on Hermes's background thread, possibly after
+        # the next turn has already started.
+        if not self._turn_start_seen and isinstance(user_content, str) and user_content:
             self._client.record_prompt(self._session_id, self._cwd(), user_content)
             self._finished = False
-        self._prompt_sent_this_turn = False
         if isinstance(assistant_content, str) and assistant_content:
             self._last_assistant = assistant_content
 
     def record_tool_call(self, tool_name: str, args: Any, result: Any, session_id: str = "",
                          tool_call_id: str = "") -> None:
-        if self._client is None or _skip_tool(tool_name):
+        if self._client is None or not self._writes or _skip_tool(tool_name):
             return
         # Another session's id is a delegated child agent: its tools are not
         # this session's work.
@@ -181,7 +189,7 @@ class MemIndexMemoryProvider(MemoryProvider):
 
     def on_memory_write(self, action: str, target: str, content: str,
                         metadata: Optional[Dict[str, Any]] = None) -> None:
-        if self._client is None or action not in ("add", "replace"):
+        if self._client is None or not self._writes or action not in ("add", "replace"):
             return
         if not isinstance(content, str) or not content.strip():
             return
@@ -193,7 +201,7 @@ class MemIndexMemoryProvider(MemoryProvider):
         return ""
 
     def _finish(self, assistant: str) -> None:
-        if self._client is None or self._finished or not self._session_id:
+        if self._client is None or not self._writes or self._finished or not self._session_id:
             return
         self._finished = True
         self._client.finish_session(self._session_id, self._cwd(), assistant or self._last_assistant)
@@ -207,8 +215,8 @@ class MemIndexMemoryProvider(MemoryProvider):
             return
         self._finish("")
         old_id, self._session_id = self._session_id, new_session_id or ""
-        _activate(self, old_id)
-        self._prompt_sent_this_turn = False
+        if self._writes:
+            _activate(self, old_id)
         self._last_assistant = ""
         self._finished = False
 

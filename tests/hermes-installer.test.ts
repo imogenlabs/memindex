@@ -209,5 +209,7 @@ describe('Hermes config edits', () => {
   it('throws on inline values instead of guessing', () => {
     expect(() => selectMemoryProvider('memory: {provider: x}\n', 'memindex')).toThrow(HermesConfigShapeError);
     expect(() => putMcpServer('mcp_servers: [a]\n', 'memindex', { command: 'n', args: [] })).toThrow(HermesConfigShapeError);
+    expect(() => putMcpServer('"mcp_servers":\n  a:\n    command: x\n', 'memindex', { command: 'n', args: [] })).toThrow(HermesConfigShapeError);
+    expect(() => selectMemoryProvider("'memory':\n  memory_enabled: true\n", 'memindex')).toThrow(HermesConfigShapeError);
   });
 });

@@ -51,6 +51,10 @@ function indentOf(line: string): number {
 /** The block for a top-level key, or null when the key is absent. Throws on a
  *  value this editor cannot extend (anything but empty, `{}`, `null` or `~`). */
 function findBlock(lines: string[], key: string): Block | null {
+  // A quoted key is the same key to YAML; editing beside it would add a duplicate.
+  if (lines.some(line => line.startsWith(`"${key}"`) || line.startsWith(`'${key}'`))) {
+    throw new HermesConfigShapeError(`"${key}" is written as a quoted key; MemIndex edits only plain keys`);
+  }
   const header = lines.findIndex(line => TOP_LEVEL_KEY.exec(line)?.[1] === key);
   if (header === -1) return null;
   const inline = stripComment(TOP_LEVEL_KEY.exec(lines[header])![2]);

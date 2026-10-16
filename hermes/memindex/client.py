@@ -37,36 +37,43 @@ BREAKER_OPEN_S = 30.0
 # (<memory-context>), and agent-internal blocks. Matches the worker's own list.
 _TAGS = ("private", "memory-context", "memindex-context", "agent-mem-context", "system_instruction",
          "system-instruction", "persisted-output", "system-reminder")
-_OPEN_TAG = re.compile(r"<(%s)\b[^>]*>" % "|".join(re.escape(t) for t in _TAGS), re.IGNORECASE)
+_TAG = re.compile(r"<(/?)(%s)\b[^>]*>" % "|".join(re.escape(t) for t in _TAGS), re.IGNORECASE)
 
 
 def _strip_text(text: str) -> str:
-    """Removes each tagged section whole, nested ones included; a section that
-    is never closed runs to the end of the text."""
+    """Removes each tagged section whole. A section ends only when every tag
+    opened inside it is closed again, so nested and overlapping sections go
+    together; one that is never closed runs to the end of the text."""
     out: List[str] = []
     position = 0
-    while True:
-        opening = _OPEN_TAG.search(text, position)
-        if opening is None:
-            out.append(text[position:])
-            return "".join(out)
-        out.append(text[position:opening.start()])
-        same_name = re.compile(r"<(/?)%s\b[^>]*>" % re.escape(opening.group(1)), re.IGNORECASE)
-        depth, position = 1, opening.end()
-        while depth:
-            tag = same_name.search(text, position)
-            if tag is None:
-                position = len(text)
-                break
-            depth += -1 if tag.group(1) else 1
+    open_tags: Dict[str, int] = {}
+    for tag in _TAG.finditer(text):
+        closing, name = tag.group(1), tag.group(2).lower()
+        if not open_tags:
+            if closing:
+                continue
+            out.append(text[position:tag.start()])
+            open_tags = {name: 1}
+            continue
+        if closing:
+            if open_tags.get(name):
+                open_tags[name] -= 1
+                if not open_tags[name]:
+                    del open_tags[name]
+        else:
+            open_tags[name] = open_tags.get(name, 0) + 1
+        if not open_tags:
             position = tag.end()
+    if not open_tags:
+        out.append(text[position:])
+    return "".join(out)
 
 
 def strip_tags(value: Any) -> Any:
     """The value with those sections removed from every string in it, at any
     depth; strings without one are returned unchanged."""
     if isinstance(value, str):
-        return _strip_text(value) if _OPEN_TAG.search(value) else value
+        return _strip_text(value) if _TAG.search(value) else value
     if isinstance(value, list):
         return [strip_tags(item) for item in value]
     if isinstance(value, dict):
@@ -402,6 +409,17 @@ class MemIndexClient:
                 started = reply.get("session")
                 if isinstance(started, dict) and isinstance(started.get("id"), str):
                     session.server_session_id = started["id"]
+                # Starting a session is idempotent and keeps only the first
+                # prompt, so every prompt is also its own event.
+                self.transport.server("POST", "/v1/events?generate=false", {
+                    "projectId": self.config.project_id,
+                    "contentSessionId": session.id,
+                    "platformSource": PLATFORM_SOURCE,
+                    "sourceType": "hook",
+                    "eventType": "user_prompt",
+                    "occurredAtEpoch": int(time.time() * 1000),
+                    "payload": {"prompt": prompt, "cwd": cwd, "platformSource": PLATFORM_SOURCE},
+                })
             else:
                 reply = as_json(self.transport.worker("POST", "/api/sessions/init", {
                     "contentSessionId": session.id,

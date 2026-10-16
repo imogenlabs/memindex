@@ -55,6 +55,7 @@ Hermes runs one external memory provider at a time. If another one was selected,
 - **One project key for every agent.** Each call carries the session's working directory and the worker resolves the project the same way it does for Claude Code (git root, worktrees, configured overrides). Excluded projects (`MEMINDEX_EXCLUDED_PROJECTS`) are skipped.
 - **Hermes never waits on writes.** They go through one background thread, in order. Reads wait at most 3 seconds.
 - **Fail-soft.** If MemIndex is not running, every call returns nothing; after three failures in a row calls pause for 30 seconds.
+- **Scheduled jobs and other non-primary Hermes agents** read memory but record nothing, as Hermes asks of memory providers.
 - **Tools that are not recorded:** Hermes's `memory` tool (its writes arrive through `on_memory_write`), MemIndex's own search tools, and tool calls from delegated child agents.
 
 ## Hosted server

@@ -19,6 +19,7 @@ memory per project.
   Code, so a Hermes session and a Claude Code session in one checkout share notes.
 - Writes go through one background thread, in order, so Hermes never waits on
   them. Reads wait at most 3 seconds.
+- Scheduled jobs and other non-primary Hermes agents read memory but record nothing.
 - When MemIndex is not running, every call fails quietly; three failures in a row
   pause calls for 30 seconds.
 - With `MEMINDEX_RUNTIME=server` and `MEMINDEX_SERVER_URL`,
