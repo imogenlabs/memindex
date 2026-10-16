@@ -44,7 +44,8 @@ describe('classifyClaudeError — HTTP 400 handling (#2357)', () => {
     const [component, hintMessage] = warnSpy.mock.calls[0] as [string, string, ...unknown[]];
     expect(component).toBe('SDK');
     expect(hintMessage).toMatch(/effort/i);
-    expect(hintMessage).toMatch(/2357/);
+    expect(hintMessage).toMatch(/scope it to models that support effort/);
+    expect(hintMessage).not.toMatch(/github\.com/);
   });
 
   it('classifies 400 with effort marker in a structured body field', () => {

@@ -5,7 +5,7 @@ description: "Configure several API keys per provider so a rate-limited or exhau
 
 # Multi-Key Rotation
 
-Give a provider more than one API key and claude-mem rotates through them: a key
+Give a provider more than one API key and MemIndex rotates through them: a key
 that hits a rate limit, spends its quota, or turns out to be invalid is set aside
 for a cooldown, and the next request uses the next key.
 
@@ -35,19 +35,19 @@ separated by newlines, commas, or spaces.
 
 ```json
 {
-  "CLAUDE_MEM_PROVIDER": "gemini",
-  "CLAUDE_MEM_GEMINI_API_KEY": "AIza...primary",
-  "CLAUDE_MEM_GEMINI_API_KEYS": "AIza...second\nAIza...third"
+  "MEMINDEX_PROVIDER": "gemini",
+  "MEMINDEX_GEMINI_API_KEY": "AIza...primary",
+  "MEMINDEX_GEMINI_API_KEYS": "AIza...second\nAIza...third"
 }
 ```
 
 | Provider | Single key | Rotation pool |
 |----------|-----------|---------------|
-| Gemini | `CLAUDE_MEM_GEMINI_API_KEY` | `CLAUDE_MEM_GEMINI_API_KEYS` |
-| OpenRouter | `CLAUDE_MEM_OPENROUTER_API_KEY` | `CLAUDE_MEM_OPENROUTER_API_KEYS` |
-| OpenAI-compatible | `CLAUDE_MEM_OPENAI_COMPAT_API_KEY` | `CLAUDE_MEM_OPENAI_COMPAT_API_KEYS` |
+| Gemini | `MEMINDEX_GEMINI_API_KEY` | `MEMINDEX_GEMINI_API_KEYS` |
+| OpenRouter | `MEMINDEX_OPENROUTER_API_KEY` | `MEMINDEX_OPENROUTER_API_KEYS` |
+| OpenAI-compatible | `MEMINDEX_OPENAI_COMPAT_API_KEY` | `MEMINDEX_OPENAI_COMPAT_API_KEYS` |
 
-Each plural setting is also readable from `~/.claude-mem/.env` as
+Each plural setting is also readable from `~/.memindex/.env` as
 `GEMINI_API_KEYS`, `OPENROUTER_API_KEYS`, or `OPENAI_COMPAT_API_KEYS`, which
 keeps keys out of `settings.json`.
 
@@ -75,13 +75,13 @@ would fail identically on every key — rotating would just spend the pool.
 A success clears that key's cooldown immediately, so recovery never waits out a
 window. Correcting a mistyped key also takes effect at once.
 
-**When every key is cooling**, claude-mem still tries the one nearest to expiry
+**When every key is cooling**, MemIndex still tries the one nearest to expiry
 rather than failing without sending anything — a misclassification, or an
 endpoint that reset earlier than it announced, should not become a hard stop. If
 that attempt also fails, the last classified error propagates unchanged, so the
 existing pause and breaker behaviour is exactly what it was.
 
-Cooldowns are written to `~/.claude-mem/api-key-cooldown.json` so they survive a
+Cooldowns are written to `~/.memindex/api-key-cooldown.json` so they survive a
 worker restart. **Keys are never written to that file or to any log line** —
 both use a salted fingerprint that is meaningless outside your install.
 
@@ -90,21 +90,13 @@ both use a salted fingerprint that is meaningless outside your install.
 - **One key behaves exactly as before.** A pool of one is a pass-through: same
   request path, same error, no cooldown bookkeeping.
 - **Provider selection is untouched.** Rotation happens *within* the provider you
-  selected. When a pool is fully spent, claude-mem does not silently switch to a
+  selected. When a pool is fully spent, MemIndex does not silently switch to a
   different provider.
-- **The cmem.ai gateway never pools, whichever provider points at it.** Its key
-  is account-delivered, so a gateway endpoint uses exactly one `cm_pro_` key and
-  never rotates through several. Your personal keys are never sent to it.
-- **A `cm_pro_` key never goes to any other host.** The same rule covers the
-  Gemini, OpenRouter, and OpenAI-compatible pools: a `cm_pro_` key, whether set
-  as the single key or placed in a list, is dropped before any request to an
-  endpoint other than the cmem.ai gateway. A Gemini setup that holds only
-  `cm_pro_` keys counts as having no key.
 
 ## Verifying
 
 Rotation events are logged at `warn` in the worker log
-(`~/.claude-mem/logs/worker-YYYY-MM-DD.log`) with the pool position and key
+(`~/.memindex/logs/worker-YYYY-MM-DD.log`) with the pool position and key
 fingerprint — never the key:
 
 ```

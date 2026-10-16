@@ -7,8 +7,6 @@ Your agent forgets everything when a session ends. MemIndex remembers it. It wat
 It works with Claude Code and Codex.
 
 > **Status:** private. The rename is done: the plugin is `memindex`, memory lives in `~/.memindex`, and the worker listens on port 38777. There is no MemIndex install yet; install steps go here when it ships.
->
-> MemIndex is built on [claude-mem](https://github.com/thedotmack/claude-mem) by Alex Newman (Apache-2.0). See `NOTICE`.
 
 ## What it does
 

@@ -1,13 +1,13 @@
 ---
 title: "File Read Gate"
-description: "How claude-mem intercepts file reads to save tokens using observation history"
+description: "How MemIndex intercepts file reads to save tokens using observation history"
 ---
 
 # File Read Gate
 
 ## What It Is
 
-The File Read Gate stops Claude Code from reading a whole code file that claude-mem already has observations about. Claude gets the file's observation timeline instead, with directions to cheaper sources: `smart_outline` for the file's structure, `smart_unfold` for one symbol, `get_observations` for past work, and a Read with `offset` and `limit` for exact lines.
+The File Read Gate stops Claude Code from reading a whole code file that MemIndex already has observations about. Claude gets the file's observation timeline instead, with directions to cheaper sources: `smart_outline` for the file's structure, `smart_unfold` for one symbol, `get_observations` for past work, and a Read with `offset` and `limit` for exact lines.
 
 The gate is **on by default**. See [How to Turn It Off](#how-to-turn-it-off).
 
@@ -23,7 +23,7 @@ All of these must hold:
 - **The file is at least 32 KB.** Smaller files with history get the timeline as context and are never blocked. See [Size Thresholds](#size-thresholds).
 - **The file has observation history**, and it **has not been modified since the newest of those observations**.
 - **The Read would return the whole file.** Reads of part of a file always go through. See [Whole-File vs Targeted Reads](#whole-file-vs-targeted-reads).
-- **The tree-sitter CLI that powers `smart_outline` and `smart_unfold` is installed.** Without it, the Read goes through with the timeline as context, so Claude is never sent to a tool that can't parse the file. Claude Code's plugin install leaves this executable out, so the claude-mem worker downloads it from the tree-sitter GitHub releases in the background each time it starts without one. It only runs or installs a download whose SHA-256 matches the digest claude-mem pins for that tree-sitter version and platform. On a new install the gate turns on a few seconds into the first session. If the download can't reach GitHub, the worker log says so; run `npx claude-mem repair` once the network allows it.
+- **The tree-sitter CLI that powers `smart_outline` and `smart_unfold` is installed.** Without it, the Read goes through with the timeline as context, so Claude is never sent to a tool that can't parse the file. Claude Code's plugin install leaves this executable out, so the memindex worker downloads it from the tree-sitter GitHub releases in the background each time it starts without one. It only runs or installs a download whose SHA-256 matches the digest MemIndex pins for that tree-sitter version and platform. On a new install the gate turns on a few seconds into the first session. If the download can't reach GitHub, the worker log says so; run `npx memindex repair` once the network allows it.
 
 Code files the gate covers:
 
@@ -100,8 +100,8 @@ When the gate blocks a Read, Claude Code cancels it and gives Claude this messag
 
 ```
 Current: 2026-10-05 3:25pm PDT
-Full-file Read blocked by claude-mem: /Users/you/code/acme-api/src/billing/invoice-service.ts has prior observations (listed below). Get what you need without reading the whole file:
-- Current code: call smart_outline(file_path="/Users/you/code/acme-api/src/billing/invoice-service.ts") for its symbols and line numbers, then smart_unfold(file_path="/Users/you/code/acme-api/src/billing/invoice-service.ts", symbol_name="<name>") for the ones you need (MCP tools mcp__plugin_claude-mem_mcp-search__smart_outline / __smart_unfold; load them with ToolSearch if they are deferred).
+Full-file Read blocked by memindex: /Users/you/code/acme-api/src/billing/invoice-service.ts has prior observations (listed below). Get what you need without reading the whole file:
+- Current code: call smart_outline(file_path="/Users/you/code/acme-api/src/billing/invoice-service.ts") for its symbols and line numbers, then smart_unfold(file_path="/Users/you/code/acme-api/src/billing/invoice-service.ts", symbol_name="<name>") for the ones you need (MCP tools mcp__plugin_memindex_mcp-search__smart_outline / __smart_unfold; load them with ToolSearch if they are deferred).
 - Past work: call get_observations(ids=[41890, 42298, 42301]) for the observations below that matter (~300 tokens each).
 - Exact lines, e.g. before an Edit: call Read on this file again with offset and limit around the lines smart_outline reported. Partial reads are allowed and satisfy Edit's read requirement.
 The titles below are history from earlier sessions, not the file's current contents.
@@ -248,11 +248,11 @@ Both thresholds are fixed in `src/cli/handlers/file-context.ts`.
 
 ### Project Exclusions
 
-Projects matching patterns in `CLAUDE_MEM_EXCLUDED_PROJECTS` skip the hook entirely: no block, no timeline. Configure this in `~/.claude-mem/settings.json`:
+Projects matching patterns in `MEMINDEX_EXCLUDED_PROJECTS` skip the hook entirely: no block, no timeline. Configure this in `~/.memindex/settings.json`:
 
 ```json
 {
-  "CLAUDE_MEM_EXCLUDED_PROJECTS": "/tmp/*,/scratch/*"
+  "MEMINDEX_EXCLUDED_PROJECTS": "/tmp/*,/scratch/*"
 }
 ```
 
@@ -260,22 +260,22 @@ Projects matching patterns in `CLAUDE_MEM_EXCLUDED_PROJECTS` skip the hook entir
 
 Any of these turns the gate off:
 
-- **Settings file.** In `~/.claude-mem/settings.json`:
+- **Settings file.** In `~/.memindex/settings.json`:
 
   ```json
   {
-    "CLAUDE_MEM_FILE_READ_GATE_ENABLED": "false"
+    "MEMINDEX_FILE_READ_GATE_ENABLED": "false"
   }
   ```
 
 - **Viewer.** Open the settings (gear icon), expand **Advanced**, switch off **Block full-file reads**, and click **Save**.
-- **Environment.** Set `CLAUDE_MEM_FILE_READ_GATE_ENABLED=false` where the hook can see it: export it in your shell before starting Claude Code, or add it under `env` in `~/.claude/settings.json`. It overrides the settings file.
+- **Environment.** Set `MEMINDEX_FILE_READ_GATE_ENABLED=false` where the hook can see it: export it in your shell before starting Claude Code, or add it under `env` in `~/.claude/settings.json`. It overrides the settings file.
 
 A change made in the settings file or the viewer applies from the next Read, with no restart. Only the value `false` turns the gate off; any other value leaves it on. In `settings.json`, write it as the string `"false"`, as above.
 
 With the gate off, every Read goes through and the file's timeline is still added as context, once per session for each file.
 
-To turn off the whole hook, timeline included, set `CLAUDE_MEM_DISABLE_FILE_CONTEXT=1` in the hook's environment (see [Turning off the tool hooks](/configuration#turning-off-the-tool-hooks)). Claude Code still starts the shell hook for each Read, but the launcher exits before starting Node, Bun or the worker bundle.
+To turn off the whole hook, timeline included, set `MEMINDEX_DISABLE_FILE_CONTEXT=1` in the hook's environment (see [Turning off the tool hooks](/configuration#turning-off-the-tool-hooks)). Claude Code still starts the shell hook for each Read, but the launcher exits before starting Node, Bun or the worker bundle.
 
 <Note>
 With the gate off, Claude reads whole files whenever it chooses. That costs more tokens on large files but saves the extra tool calls, which can be the better trade for small projects or when observations are sparse.
@@ -285,7 +285,7 @@ With the gate off, Claude reads whole files whenever it chooses. That costs more
 
 ## How It Fits Together
 
-The File Read Gate is one piece of claude-mem's layered context strategy:
+The File Read Gate is one piece of MemIndex's layered context strategy:
 
 1. **Session Start**: inject a timeline of recent observations (layer 1: metadata)
 2. **File Read Gate**: answer a whole-file Read of a code file with that file's timeline (layer 1: metadata)

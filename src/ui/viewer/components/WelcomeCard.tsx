@@ -6,7 +6,7 @@ interface WelcomeCardProps {
 
 const STORAGE_KEY = 'memindex-welcome-dismissed-v3';
 const EXPLAINER_URL = '/api/onboarding/explainer';
-const DOCS_URL = 'https://docs.claude-mem.ai';
+const DOCS_URL = 'https://memindex.ai';
 
 export function getStoredWelcomeDismissed(): boolean {
   try {
@@ -186,8 +186,7 @@ export function WelcomeCard({ onDismiss }: WelcomeCardProps) {
         <DismissButton onClick={handleDismiss} />
 
         <header className="welcome-modal-header">
-          <img className="welcome-modal-logo" src="claude-mem-logo-stylized.png" alt="" width="96" height="96" />
-          <h2 id="welcome-modal-title">Welcome to memindex</h2>
+          <h2 id="welcome-modal-title">Welcome to MemIndex</h2>
           <p>Persistent memory for Claude Code.</p>
         </header>
 
@@ -209,7 +208,7 @@ export function WelcomeCard({ onDismiss }: WelcomeCardProps) {
           </a>
           <span className="welcome-modal-footer-sep">{'·'}</span>
           <a href={DOCS_URL} target="_blank" rel="noopener noreferrer">
-            Read the docs
+            memindex.ai
           </a>
         </footer>
       </article>

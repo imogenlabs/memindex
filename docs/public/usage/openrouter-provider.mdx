@@ -5,14 +5,14 @@ description: "Access 100+ AI models through OpenRouter's unified API and run obs
 
 # OpenRouter Provider
 
-Claude-mem supports [OpenRouter](https://openrouter.ai) as an alternative provider for observation extraction. OpenRouter provides a unified API to access 100+ models from different providers including Google, Meta, Mistral, DeepSeek, and many others.
+MemIndex supports [OpenRouter](https://openrouter.ai) as an alternative provider for observation extraction. OpenRouter provides a unified API to access 100+ models from different providers including Google, Meta, Mistral, DeepSeek, and many others.
 
 <Tip>
-**Memory runs off-plan**: With OpenRouter (or the claude-mem observer, which runs on this provider), observation extraction happens off your Claude plan — so memory work never shares your plan usage.
+**Memory runs off-plan**: With OpenRouter (or the MemIndex observer, which runs on this provider), observation extraction happens off your Claude plan — so memory work never shares your plan usage.
 </Tip>
 
 <Note>
-**claude-mem observer**: When you sign in during `npx claude-mem install` and choose the claude-mem observer, claude-mem configures this provider for you automatically with a provisioned key — no manual setup needed. The rest of this page covers bringing your own OpenRouter key.
+**MemIndex observer**: When you sign in during `npx memindex install` and choose the MemIndex observer, MemIndex configures this provider for you automatically with a provisioned key — no manual setup needed. The rest of this page covers bringing your own OpenRouter key.
 </Note>
 
 ## Why Use OpenRouter?
@@ -37,14 +37,14 @@ OpenRouter actively supports democratizing AI access by offering free models. Th
 | **NVIDIA Nemotron 3 Ultra** | `nvidia/nemotron-3-ultra-550b-a55b:free` | 550B (55B active, MoE) | 1M | Reasoning, orchestration |
 
 <Note>
-**Default Model**: Claude-mem uses `cohere/north-mini-code:free` by default, a sparse mixture-of-experts coding model with a 256K context window.
+**Default Model**: MemIndex uses `cohere/north-mini-code:free` by default, a sparse mixture-of-experts coding model with a 256K context window.
 </Note>
 
 ### Free Model Considerations
 
 - **Rate limits**: Free models may have stricter rate limits than paid models
 - **Availability**: Free capacity depends on provider partnerships and demand
-- **Retirement**: OpenRouter retires free model ids regularly. If the default is retired, claude-mem moves stored settings off it automatically. If a model you picked is retired, the observer reports "OpenRouter model unavailable" (see [Troubleshooting](#model-unavailable))
+- **Retirement**: OpenRouter retires free model ids regularly. If the default is retired, MemIndex moves stored settings off it automatically. If a model you picked is retired, the observer reports "OpenRouter model unavailable" (see [Troubleshooting](#model-unavailable))
 - **Queue times**: During peak usage, requests may be queued briefly
 - **Max tokens**: Most free models support 65,536 completion tokens
 
@@ -72,15 +72,15 @@ All free models support:
 
 | Setting | Values | Default | Description |
 |---------|--------|---------|-------------|
-| `CLAUDE_MEM_PROVIDER` | `claude`, `codex`, `gemini`, `openrouter`, `openai-compatible` | `claude` | AI provider for observation extraction |
-| `CLAUDE_MEM_OPENROUTER_API_KEY` | string | — | Your OpenRouter API key |
-| `CLAUDE_MEM_OPENROUTER_MODEL` | string or array | `cohere/north-mini-code:free` | Model identifier, or a list to fall back through (see [Model fallbacks](#model-fallbacks)) |
-| `CLAUDE_MEM_OPENROUTER_BASE_URL` | string | — | Optional: custom OpenAI-compatible base URL (see [Custom OpenAI-compatible gateways](#custom-openai-compatible-gateways)) |
-| `CLAUDE_MEM_OPENROUTER_SITE_URL` | string | — | Optional: URL for analytics attribution |
-| `CLAUDE_MEM_OPENROUTER_REASONING_EFFORT` | `none`, `minimal`, `low`, `medium`, `high` | — | Optional: reasoning effort for openrouter.ai models. `none` turns reasoning off, the fix for a model that spends the output budget thinking and answers with nothing. Unset sends nothing. Never sent to custom base URLs or the claude-mem observer |
-| `CLAUDE_MEM_OPENROUTER_APP_NAME` | string | `claude-mem` | Optional: App name for analytics |
-| `CLAUDE_MEM_OPENROUTER_TEMPERATURE` | Number, 0–2 | Unset (0.3) | Optional worker sampling temperature, e.g. `0.7` or `"0.7"`. Settings file or environment; environment takes precedence. Overrides extra-body temperature when set. Blank or invalid values preserve existing behavior |
-| `CLAUDE_MEM_OPENROUTER_EXTRA_BODY` | JSON object | — | Optional: extra request fields (see [Extra request fields](#extra-request-fields)). Settings file or environment only |
+| `MEMINDEX_PROVIDER` | `claude`, `codex`, `gemini`, `openrouter`, `openai-compatible` | `claude` | AI provider for observation extraction |
+| `MEMINDEX_OPENROUTER_API_KEY` | string | — | Your OpenRouter API key |
+| `MEMINDEX_OPENROUTER_MODEL` | string or array | `cohere/north-mini-code:free` | Model identifier, or a list to fall back through (see [Model fallbacks](#model-fallbacks)) |
+| `MEMINDEX_OPENROUTER_BASE_URL` | string | — | Optional: custom OpenAI-compatible base URL (see [Custom OpenAI-compatible gateways](#custom-openai-compatible-gateways)) |
+| `MEMINDEX_OPENROUTER_SITE_URL` | string | — | Optional: URL for analytics attribution |
+| `MEMINDEX_OPENROUTER_REASONING_EFFORT` | `none`, `minimal`, `low`, `medium`, `high` | — | Optional: reasoning effort for openrouter.ai models. `none` turns reasoning off, the fix for a model that spends the output budget thinking and answers with nothing. Unset sends nothing. Never sent to custom base URLs or the MemIndex observer |
+| `MEMINDEX_OPENROUTER_APP_NAME` | string | `memindex` | Optional: App name for analytics |
+| `MEMINDEX_OPENROUTER_TEMPERATURE` | Number, 0–2 | Unset (0.3) | Optional worker sampling temperature, e.g. `0.7` or `"0.7"`. Settings file or environment; environment takes precedence. Overrides extra-body temperature when set. Blank or invalid values preserve existing behavior |
+| `MEMINDEX_OPENROUTER_EXTRA_BODY` | JSON object | — | Optional: extra request fields (see [Extra request fields](#extra-request-fields)). Settings file or environment only |
 
 ### Using the Settings UI
 
@@ -94,27 +94,27 @@ Settings are applied immediately—no restart required.
 
 ### Manual Configuration
 
-Edit `~/.claude-mem/settings.json`:
+Edit `~/.memindex/settings.json`:
 
 ```json
 {
-  "CLAUDE_MEM_PROVIDER": "openrouter",
-  "CLAUDE_MEM_OPENROUTER_API_KEY": "sk-or-v1-your-key-here",
-  "CLAUDE_MEM_OPENROUTER_MODEL": "cohere/north-mini-code:free"
+  "MEMINDEX_PROVIDER": "openrouter",
+  "MEMINDEX_OPENROUTER_API_KEY": "sk-or-v1-your-key-here",
+  "MEMINDEX_OPENROUTER_MODEL": "cohere/north-mini-code:free"
 }
 ```
 
 ### Model fallbacks
 
-`CLAUDE_MEM_OPENROUTER_MODEL` also accepts a **list** of model ids. The first is
+`MEMINDEX_OPENROUTER_MODEL` also accepts a **list** of model ids. The first is
 the one normally used; the rest are handed to OpenRouter's native `models`
 fallback array, which tries them in order when the one before it errors.
 
 ```json
 {
-  "CLAUDE_MEM_PROVIDER": "openrouter",
-  "CLAUDE_MEM_OPENROUTER_API_KEY": "sk-or-v1-your-key-here",
-  "CLAUDE_MEM_OPENROUTER_MODEL": [
+  "MEMINDEX_PROVIDER": "openrouter",
+  "MEMINDEX_OPENROUTER_API_KEY": "sk-or-v1-your-key-here",
+  "MEMINDEX_OPENROUTER_MODEL": [
     "vendor/fast-model:free",
     "vendor/backup-model:free",
     "vendor/paid-model"
@@ -126,7 +126,7 @@ A comma- or space-separated string works too, so
 `"vendor/a, vendor/b"` means the same thing as the two-entry array.
 
 Fallbacks are sent only to `openrouter.ai`. A custom
-`CLAUDE_MEM_OPENROUTER_BASE_URL` gateway speaks plain OpenAI, which has no
+`MEMINDEX_OPENROUTER_BASE_URL` gateway speaks plain OpenAI, which has no
 `models` field, so it receives the **first** id and ignores the rest.
 
 Alternatively, set the API key via environment variable:
@@ -139,7 +139,7 @@ The settings file takes precedence over the environment variable.
 
 ### Custom OpenAI-compatible gateways
 
-The OpenRouter provider is a generic OpenAI-compatible client. Set `CLAUDE_MEM_OPENROUTER_BASE_URL` to any server that speaks `/chat/completions`, such as DeepSeek (`https://api.deepseek.com`), LM Studio (`http://localhost:1234/v1`) or [IO Intelligence](https://io.net) by io.net. The model id is sent as-is, and the first id of a fallback list is used (plain OpenAI has no `models` field). Use the key that endpoint issued: a claude-mem observer key (`cm_pro_…`) is only ever sent to the claude-mem observer.
+The OpenRouter provider is a generic OpenAI-compatible client. Set `MEMINDEX_OPENROUTER_BASE_URL` to any server that speaks `/chat/completions`, such as DeepSeek (`https://api.deepseek.com`), LM Studio (`http://localhost:1234/v1`) or [IO Intelligence](https://io.net) by io.net. The model id is sent as-is, and the first id of a fallback list is used (plain OpenAI has no `models` field). Use the key that endpoint issued: a MemIndex observer key (`cm_pro_…`) is only ever sent to the MemIndex observer.
 
 <Tip>
 The [OpenAI-compatible provider](/usage/openai-compatible-provider) does the same job on settings of its own, with presets for common endpoints, and sends none of OpenRouter's attribution headers. Prefer it for an endpoint that is not OpenRouter.
@@ -149,10 +149,10 @@ For example, IO Intelligence:
 
 ```json
 {
-  "CLAUDE_MEM_PROVIDER": "openrouter",
-  "CLAUDE_MEM_OPENROUTER_BASE_URL": "https://api.intelligence.io.solutions/api/v1",
-  "CLAUDE_MEM_OPENROUTER_MODEL": "meta-llama/Llama-3.3-70B-Instruct",
-  "CLAUDE_MEM_OPENROUTER_API_KEY": "YOUR_IO_INTELLIGENCE_API_KEY"
+  "MEMINDEX_PROVIDER": "openrouter",
+  "MEMINDEX_OPENROUTER_BASE_URL": "https://api.intelligence.io.solutions/api/v1",
+  "MEMINDEX_OPENROUTER_MODEL": "meta-llama/Llama-3.3-70B-Instruct",
+  "MEMINDEX_OPENROUTER_API_KEY": "YOUR_IO_INTELLIGENCE_API_KEY"
 }
 ```
 
@@ -160,21 +160,21 @@ Model ids are org/name pairs from the [IO Intelligence model list](https://api.i
 
 ### Extra request fields
 
-`CLAUDE_MEM_OPENROUTER_EXTRA_BODY` merges a JSON object into every request, for provider-specific fields claude-mem does not set itself. The common case is a reasoning model that spends the whole output budget thinking and answers with nothing. Turn its reasoning off:
+`MEMINDEX_OPENROUTER_EXTRA_BODY` merges a JSON object into every request, for provider-specific fields MemIndex does not set itself. The common case is a reasoning model that spends the whole output budget thinking and answers with nothing. Turn its reasoning off:
 
 ```json
 {
-  "CLAUDE_MEM_OPENROUTER_EXTRA_BODY": { "reasoning": { "enabled": false } }
+  "MEMINDEX_OPENROUTER_EXTRA_BODY": { "reasoning": { "enabled": false } }
 }
 ```
 
-As an environment variable it is the same object as a string: `CLAUDE_MEM_OPENROUTER_EXTRA_BODY='{"reasoning":{"enabled":false}}'`. A custom gateway may use its vendor's own field instead, for example `{"thinking":{"type":"disabled"}}`.
+As an environment variable it is the same object as a string: `MEMINDEX_OPENROUTER_EXTRA_BODY='{"reasoning":{"enabled":false}}'`. A custom gateway may use its vendor's own field instead, for example `{"thinking":{"type":"disabled"}}`.
 
 - The value must be a JSON object. Anything else is ignored with a warning in the worker log.
-- It cannot replace `model`, `models`, `messages`, `stream`, `max_tokens` or `max_completion_tokens`. Those fields are dropped with a warning. Set the output cap with `CLAUDE_MEM_OBSERVER_MAX_OUTPUT_TOKENS`.
-- It is never sent to the claude-mem observer.
-- When `CLAUDE_MEM_OPENROUTER_REASONING_EFFORT` is set, it decides `reasoning` and the extra body's `reasoning` field is ignored.
-- Set it in `~/.claude-mem/settings.json` or the environment. The settings UI and API do not write it.
+- It cannot replace `model`, `models`, `messages`, `stream`, `max_tokens` or `max_completion_tokens`. Those fields are dropped with a warning. Set the output cap with `MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS`.
+- It is never sent to the MemIndex observer.
+- When `MEMINDEX_OPENROUTER_REASONING_EFFORT` is set, it decides `reasoning` and the extra body's `reasoning` field is ignored.
+- Set it in `~/.memindex/settings.json` or the environment. The settings UI and API do not write it.
 
 ## Model Selection Guide
 
@@ -201,7 +201,7 @@ Premium models draw on your OpenRouter credit — still off-plan, so they never 
 
 ## Context Window Management
 
-The full conversation history is sent to the model on each request. claude-mem does
+The full conversation history is sent to the model on each request. MemIndex does
 **not** apply any client-side truncation or message-count cap — the provider and model
 own their own context window. If you need to bound context for a specific model, choose a
 model with an appropriate context length or manage limits at the OpenRouter/provider level.
@@ -239,13 +239,13 @@ You can switch between providers at any time:
 
 ```json
 {
-  "CLAUDE_MEM_PROVIDER": "openrouter"
+  "MEMINDEX_PROVIDER": "openrouter"
 }
 ```
 
 ## Error Behavior
 
-If OpenRouter errors, claude-mem logs the failure and re-throws so the message stays pending for later retry. There is no Claude SDK fallback — earlier docs claimed automatic Claude fallback, but the wiring was never actually engaged in production (#2087). To switch providers, change `CLAUDE_MEM_PROVIDER` in settings.
+If OpenRouter errors, memindex logs the failure and re-throws so the message stays pending for later retry. There is no Claude SDK fallback — earlier docs claimed automatic Claude fallback, but the wiring was never actually engaged in production (#2087). To switch providers, change `MEMINDEX_PROVIDER` in settings.
 
 **Throwing conditions:**
 - Rate limiting (HTTP 429)
@@ -283,7 +283,7 @@ This enables:
 ### "OpenRouter API key not configured"
 
 Either:
-- Set `CLAUDE_MEM_OPENROUTER_API_KEY` in `~/.claude-mem/settings.json`, or
+- Set `MEMINDEX_OPENROUTER_API_KEY` in `~/.memindex/settings.json`, or
 - Set the `OPENROUTER_API_KEY` environment variable
 
 ### Rate Limiting
@@ -296,11 +296,11 @@ Free models may have rate limits during peak usage. If you hit rate limits:
 ### Model unavailable
 
 The observer reports `OpenRouter model unavailable` when OpenRouter says the configured model is retired ("This model has been deprecated"), unknown ("is not a valid model ID"), or has no endpoint left ("No endpoints found for …"). Retrying cannot fix that, so it is not retried; the worker log and the session-start warning tell you to change the model:
-- Pick a model from [OpenRouter Models](https://openrouter.ai/models) and set it as `CLAUDE_MEM_OPENROUTER_MODEL` in `~/.claude-mem/settings.json` (or in the viewer's Settings). The next observation uses it
+- Pick a model from [OpenRouter Models](https://openrouter.ai/models) and set it as `MEMINDEX_OPENROUTER_MODEL` in `~/.memindex/settings.json` (or in the viewer's Settings). The next observation uses it
 - Use the `:free` suffix for free model variants
 - Model IDs are case-sensitive
 
-If you were still on the retired `xiaomi/mimo-v2-flash:free` default, claude-mem already moved you to `cohere/north-mini-code:free` the first time it loaded your settings.
+If you were still on the retired `xiaomi/mimo-v2-flash:free` default, MemIndex already moved you to `cohere/north-mini-code:free` the first time it loaded your settings.
 
 ### High Token Usage
 
@@ -325,8 +325,8 @@ OpenRouter uses an OpenAI-compatible REST API:
 **Headers**:
 ```
 Authorization: Bearer {apiKey}
-HTTP-Referer: https://github.com/thedotmack/claude-mem
-X-Title: claude-mem
+HTTP-Referer: https://github.com/imogenlabs/memindex
+X-Title: memindex
 Content-Type: application/json
 ```
 
@@ -347,7 +347,7 @@ Content-Type: application/json
 
 | Feature | Claude (SDK) | Gemini | OpenRouter |
 |---------|-------------|--------|------------|
-| **Plan usage** | Shares your Claude plan | Off-plan (your Gemini key) | Off-plan (your OpenRouter credit or the claude-mem observer) |
+| **Plan usage** | Shares your Claude plan | Off-plan (your Gemini key) | Off-plan (your OpenRouter credit or the MemIndex observer) |
 | **Models** | Claude only | Gemini only | 100+ models |
 | **Quality** | Highest | High | Varies by model |
 | **Rate limits** | Based on tier | 5-4000 RPM | Varies by model |
@@ -355,7 +355,7 @@ Content-Type: application/json
 | **Setup** | Automatic | API key required | API key required |
 
 <Tip>
-**Recommendation**: The claude-mem observer (chosen at install) is the easiest way to run memory off-plan. Bringing your own key? Start with the free `cohere/north-mini-code:free` model. If you need higher quality or encounter rate limits, switch to a premium model or the Claude provider.
+**Recommendation**: The MemIndex observer (chosen at install) is the easiest way to run memory off-plan. Bringing your own key? Start with the free `cohere/north-mini-code:free` model. If you need higher quality or encounter rate limits, switch to a premium model or the Claude provider.
 </Tip>
 
 ## Next Steps
@@ -367,7 +367,7 @@ Content-Type: application/json
 
 ## Multiple keys
 
-`CLAUDE_MEM_OPENROUTER_API_KEYS` accepts additional keys (newline- or comma-separated) alongside
-`CLAUDE_MEM_OPENROUTER_API_KEY`. When a key hits a rate limit, spends its quota, or is rejected as
+`MEMINDEX_OPENROUTER_API_KEYS` accepts additional keys (newline- or comma-separated) alongside
+`MEMINDEX_OPENROUTER_API_KEY`. When a key hits a rate limit, spends its quota, or is rejected as
 invalid, OpenRouter requests rotate to the next key instead of failing for the
 rest of the window. See [Multi-Key Rotation](/usage/multi-key-rotation).

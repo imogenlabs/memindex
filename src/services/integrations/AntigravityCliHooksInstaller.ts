@@ -758,7 +758,7 @@ Examples:
   memindex antigravity-cli status      # Check if installed
   memindex antigravity-cli uninstall   # Remove hooks + MCP
 
-For more info: https://docs.claude-mem.ai/antigravity-cli/setup
+For more info: https://memindex.ai
       `);
       return 0;
   }

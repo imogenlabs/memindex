@@ -3,25 +3,29 @@ title: "Introduction"
 description: "Persistent memory compression system for Claude Code"
 ---
 
-# Claude-Mem
+# MemIndex
 
 **Persistent memory compression system for Claude Code**
 
-Claude-Mem seamlessly preserves context across sessions by automatically capturing tool usage observations, generating semantic summaries, and making them available to future sessions. This enables Claude to maintain continuity of knowledge about projects even after sessions end or reconnect.
+MemIndex seamlessly preserves context across sessions by automatically capturing tool usage observations, generating semantic summaries, and making them available to future sessions. This enables Claude to maintain continuity of knowledge about projects even after sessions end or reconnect.
 
 ## Quick Start
 
-Install with a single command:
+<Note>
+MemIndex is not released yet. Sign up at [memindex.ai](https://memindex.ai) to hear when it ships.
+</Note>
+
+Once it is out, install with a single command:
 
 ```bash
-npx claude-mem install
+npx memindex install
 ```
 
 Or install from the plugin marketplace inside Claude Code:
 
 ```bash
-/plugin marketplace add thedotmack/claude-mem
-/plugin install claude-mem
+/plugin marketplace add imogenlabs/memindex
+/plugin install memindex
 ```
 
 Restart Claude Code. Context from previous sessions will automatically appear in new sessions.
@@ -67,7 +71,7 @@ Restart Claude Code. Context from previous sessions will automatically appear in
 
 **Core Components:**
 1. **5 Lifecycle Hooks** - SessionStart, UserPromptSubmit, PostToolUse, Summary (Stop), SessionEnd
-2. **Worker Service** - Express HTTP API managed by Bun on a per-user port (default `37700 + (uid % 100)`)
+2. **Worker Service** - Express HTTP API managed by Bun on a per-user port (default `38700 + (uid % 100)`)
 3. **SQLite Database** - Stores sessions, observations, summaries with FTS5 search
 4. **Chroma Vector Index** - Optional embedding-based semantic search
 5. **MCP / Skill Search Tools** - Query historical context with natural language
@@ -78,7 +82,7 @@ See [Architecture Overview](architecture/overview) for details.
 ## System Requirements
 
 - **Node.js**: 20.0.0 or higher
-- **Bun** ≥ 1.0 (auto-installed by `npx claude-mem install` if missing)
+- **Bun** ≥ 1.0 (auto-installed by `npx memindex install` if missing)
 - **uv** (auto-installed if missing — provides Python for Chroma)
 - **Claude Code** (or another supported IDE: Cursor, Windsurf, OpenCode, Codex CLI, Antigravity CLI, OpenClaw)
 - **SQLite 3** — bundled via `bun:sqlite`
@@ -90,7 +94,7 @@ See [Architecture Overview](architecture/overview) for details.
     Quick start & advanced installation
   </Card>
   <Card title="Getting Started" icon="rocket" href="/usage/getting-started">
-    Learn how Claude-Mem works automatically
+    Learn how MemIndex works automatically
   </Card>
   <Card title="Folder Context" icon="folder-open" href="/usage/folder-context">
     Auto-generated folder CLAUDE.md files

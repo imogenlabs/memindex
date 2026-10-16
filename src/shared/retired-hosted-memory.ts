@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * Upstream claude-mem sold a hosted memory service. MemIndex has no part in
+ * An older hosted memory service is not part of MemIndex. MemIndex has no part in
  * it: nothing here signs anyone up, starts a trial or sends a request to that
  * service. This is the one place that still knows what its leftovers look like,
  * so an install that was set up against it before is told plainly what to do
@@ -22,7 +22,7 @@ const RETIRED_SETTING_PREFIX = 'MEMINDEX_PRO_';
 
 /** What to tell a user whose setup points at the retired service. */
 export const RETIRED_HOSTED_NOTICE =
-  "Your settings point at upstream claude-mem's hosted memory service, which MemIndex does not use. "
+  'Your settings point at a hosted memory service that MemIndex does not use. '
   + 'Pick a provider of your own instead: run `npx memindex install --provider claude` '
   + '(your Claude plan), or `--provider gemini` or `--provider openrouter` with your own API key.';
 

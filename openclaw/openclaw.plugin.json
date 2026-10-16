@@ -6,7 +6,7 @@
   "version": "13.37.0",
   "license": "Apache-2.0",
   "author": "memindex",
-  "homepage": "https://claude-mem.ai",
+  "homepage": "https://memindex.ai",
   "skills": [
     "skills/make-plan",
     "skills/do"

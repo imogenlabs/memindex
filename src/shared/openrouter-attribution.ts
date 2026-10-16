@@ -18,7 +18,7 @@
  */
 
 /** The app's unique identifier on OpenRouter. Changing this resets the ranking. */
-export const OPENROUTER_APP_URL = 'https://github.com/thedotmack/claude-mem';
+export const OPENROUTER_APP_URL = 'https://memindex.ai';
 
 /** Display name only — safe to change, does not affect ranking. */
 export const OPENROUTER_APP_TITLE = 'MemIndex';

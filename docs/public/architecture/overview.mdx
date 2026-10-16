@@ -1,13 +1,13 @@
 ---
 title: "Architecture Overview"
-description: "System components and data flow in Claude-Mem"
+description: "System components and data flow in MemIndex"
 ---
 
 # Architecture Overview
 
 ## System Components
 
-Claude-Mem operates as a Claude Code plugin with the following core components:
+MemIndex operates as a Claude Code plugin with the following core components:
 
 1. **Plugin Hooks** - Lifecycle events (Setup version-check + 5 lifecycle hooks: SessionStart, UserPromptSubmit, PreToolUse for `Read`, PostToolUse, Stop)
 2. **Worker Service** - Express HTTP API on a per-user port; processes observations via the Claude Agent SDK (or Gemini / OpenRouter)
@@ -103,7 +103,7 @@ Uses 3-layer progressive disclosure: search → timeline → get_observations
 ## Directory Structure
 
 ```
-claude-mem/
+memindex/
 ├── src/
 │   ├── hooks/                  # TypeScript hook implementations (built via esbuild)
 │   ├── sdk/                    # Claude Agent SDK integration
@@ -150,12 +150,12 @@ The plugin registers a Setup-phase `version-check.js` plus five lifecycle hooks.
 - **PostToolUse** (matcher `*`) → `hook claude-code observation`
 - **Stop** → `hook claude-code summarize` (summary generation)
 
-The runtime install (Bun, uv, `bun install`) is performed by `npx claude-mem install` / `npx claude-mem repair` with a visible installer spinner. For plugin-marketplace installs, the Setup hook runs `bun install` itself when the plugin's dependencies are missing, and writes the `.install-version` marker once they are complete.
+The runtime install (Bun, uv, `bun install`) is performed by `npx memindex install` / `npx memindex repair` with a visible installer spinner. For plugin-marketplace installs, the Setup hook runs `bun install` itself when the plugin's dependencies are missing, and writes the `.install-version` marker once they are complete.
 
 See [Plugin Hooks](/architecture/hooks) for detailed hook documentation.
 
 ### 2. Worker Service
-Express.js HTTP server on a per-user port (default `37700 + (uid % 100)`, override via `CLAUDE_MEM_WORKER_PORT`) with:
+Express.js HTTP server on a per-user port (default `38700 + (uid % 100)`, override via `MEMINDEX_WORKER_PORT`) with:
 - Search HTTP API endpoints
 - Viewer UI HTTP/SSE endpoints
 - Async observation processing via the Claude Agent SDK (or Gemini / OpenRouter)
@@ -169,7 +169,7 @@ SQLite3 with bun:sqlite driver featuring:
 - FTS5 virtual tables for full-text search
 - SessionStore for CRUD operations
 - SessionSearch for FTS5 queries
-- Location: `~/.claude-mem/claude-mem.db`
+- Location: `~/.memindex/memindex.db`
 
 See [Database Architecture](/architecture/database) for schema and FTS5 search.
 
@@ -190,7 +190,7 @@ Skill-based search with progressive disclosure providing 10 search operations:
 See [Search Architecture](/architecture/search-architecture) for technical details and examples.
 
 ### 5. Viewer UI
-React + TypeScript web interface served by the worker on its configured `CLAUDE_MEM_WORKER_PORT` featuring:
+React + TypeScript web interface served by the worker on its configured `MEMINDEX_WORKER_PORT` featuring:
 - Real-time memory stream via Server-Sent Events
 - Infinite scroll pagination with automatic deduplication
 - Project filtering and settings persistence

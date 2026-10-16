@@ -6,7 +6,7 @@
  * selected AND a key exists; else openai-compatible when selected AND fully
  * configured; else claude (silent fall-through, unchanged).
  *
- * An openrouter setup left pointing at upstream claude-mem's retired hosted
+ * An openrouter setup left pointing at a retired hosted
  * memory service counts as having no usable config: it is never selected and
  * nothing is sent there. OpenRouterProvider logs the one notice saying so.
  *
