@@ -392,6 +392,34 @@ describe('transcript import replay', () => {
     expect(again.prompts).toBe(0);
   });
 
+  it('files a later stored turn\'s missing tool uses under it while an earlier missing turn is added', async () => {
+    const root = tempRoot();
+    const { projectsDir } = writeFixture(root);
+    const worker = fakeWorker();
+    worker.stored.set(SESSION, {
+      prompts: [stored('Now add tests', CLOCK - 30_000)],
+      toolUseIds: new Set(['toolu_task']),
+      hasObservations: true,
+    });
+    await runTranscriptImport(options(projectsDir), worker.deps);
+    expect(worker.prompts.map(input => input.prompt)).toEqual(['Fix the parser']);
+    const spooledAt = Object.fromEntries(worker.toolUses.map(input => [input.toolUseId, input.spoolAtEpochMs]));
+    expect(spooledAt).toEqual({ toolu_read: undefined, toolu_bash: undefined, toolu_write: CLOCK - 29_999 });
+    expect(worker.summaries.map(input => [input.lastAssistantMessage, input.turnId !== undefined])).toEqual([['Parser fixed.', true]]);
+  });
+
+  it('waits out the repeat window of an identical prompt memory saved moments ago', async () => {
+    const root = tempRoot();
+    const { projectsDir, projectDir } = writeFixture(root);
+    const path = join(projectDir, `${SESSION}.jsonl`);
+    writeFileSync(path, readFileSync(path, 'utf8').replace('Now add tests', 'Fix the parser'));
+    const worker = fakeWorker();
+    worker.stored.set(SESSION, { prompts: [stored('Fix the parser', CLOCK - 2_000)], toolUseIds: new Set(), hasObservations: false });
+    await runTranscriptImport(options(projectsDir), worker.deps);
+    expect(worker.prompts).toHaveLength(1);
+    expect(worker.sleeps).toContain(9_000);
+  });
+
   it('refuses to import when the hooks send to the hosted server', async () => {
     const root = tempRoot();
     const { projectsDir } = writeFixture(root);

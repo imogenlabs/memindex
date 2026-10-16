@@ -29,7 +29,7 @@ import { observationHandler } from '../../cli/handlers/observation.js';
 import { summarizeHandler } from '../../cli/handlers/summarize.js';
 import { settleHookSpoolNudges } from '../../cli/spool-hook-event.js';
 import type { NormalizedHookInput } from '../../cli/types.js';
-import { HOOK_SPOOL_RETRY_WINDOW_MS, resolveHookSpoolDirectory } from '../../shared/hook-spool.js';
+import { resolveHookSpoolDirectory } from '../../shared/hook-spool.js';
 import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { resolveDataDir } from '../../shared/paths.js';
 import { USER_PROMPT_DEDUPE_WINDOW_MS } from '../../shared/user-prompts.js';
@@ -262,6 +262,25 @@ async function waitForBacklog(deps: TranscriptImportDeps): Promise<void> {
   }
 }
 
+/** Asks the worker for its backlog before a prompt and every PACE_EVERY other sends, across the whole run. */
+const PACE_EVERY = 20;
+
+interface Pacer {
+  check(always?: boolean): Promise<void>;
+}
+
+function createPacer(deps: TranscriptImportDeps): Pacer {
+  let sinceCheck = 0;
+  return {
+    async check(always = false) {
+      sinceCheck++;
+      if (!always && sinceCheck < PACE_EVERY) return;
+      sinceCheck = 0;
+      await waitForBacklog(deps);
+    },
+  };
+}
+
 async function sendPromptWithRetry(deps: TranscriptImportDeps, input: NormalizedHookInput): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -308,6 +327,7 @@ async function replaySession(
   ledger: ImportLedger,
   options: TranscriptImportOptions,
   deps: TranscriptImportDeps,
+  pace: Pacer,
 ): Promise<SessionCounts> {
   const counts: SessionCounts = { prompts: 0, toolUses: 0, summaries: 0, alreadyRecorded: 0 };
   const claimed = new Set<number>();
@@ -318,7 +338,12 @@ async function replaySession(
   // apart, so those turns are left alone rather than observed a second time.
   const legacyCapture = recorded.hasObservations && recorded.prompts.length > 0 && recorded.toolUseIds.size === 0;
   const sessionId = session.sessionId;
+  // When each prompt text was last saved, from memory and from this run.
   const lastSentAt = new Map<string, number>();
+  for (const prompt of recorded.prompts) {
+    const key = promptKey(prompt.text);
+    lastSentAt.set(key, Math.max(lastSentAt.get(key) ?? Number.NEGATIVE_INFINITY, prompt.createdAtEpochMs));
+  }
   let turn: Turn | null = null;
 
   const save = (): void => {
@@ -332,9 +357,6 @@ async function replaySession(
   const spoolAt = (): number | undefined => {
     const anchor = turn?.anchor;
     if (!anchor) return undefined;
-    // An entry stamped older than the spool's retry window would be retired
-    // the first time the worker could not take it; file it now instead.
-    if (deps.now() - anchor.atEpochMs > HOOK_SPOOL_RETRY_WINDOW_MS - 60 * 60_000) return undefined;
     const at = anchor.atEpochMs + 1 + turn!.anchored;
     if (at >= anchor.beforeEpochMs) return Math.max(anchor.atEpochMs, anchor.beforeEpochMs - 1);
     turn!.anchored++;
@@ -354,6 +376,9 @@ async function replaySession(
         last_assistant_message: message,
       });
       input.spoolAtEpochMs = spoolAt();
+      // Two turns can end on the same words; the turn id keeps their spool entries apart.
+      input.turnId = turn.uuid;
+      await pace.check();
       await deps.sendSummary(input);
       requestedSummaries.add(turn.uuid);
       save();
@@ -372,7 +397,9 @@ async function replaySession(
       turn = {
         uuid: event.uuid,
         summaryOwed: importedBefore && !requestedSummaries.has(event.uuid),
-        anchor: stored && later ? { atEpochMs: stored.createdAtEpochMs, beforeEpochMs: later.createdAtEpochMs } : null,
+        // Anchored even when it is the newest stored prompt: a prompt this run
+        // sends is saved after it, and must not collect this turn's events.
+        anchor: stored ? { atEpochMs: stored.createdAtEpochMs, beforeEpochMs: later?.createdAtEpochMs ?? Number.POSITIVE_INFINITY } : null,
         anchored: 0,
         capturedLive: stored !== null && !importedBefore,
         last: null,
@@ -387,7 +414,7 @@ async function replaySession(
       if (options.dryRun) {
         deps.log(`  prompt   ${isoOf(event.timestampMs)}  ${preview(event.text) || MEDIA_PROMPT_PLACEHOLDER}`);
       } else {
-        await waitForBacklog(deps);
+        await pace.check(true);
         const wait = (lastSentAt.get(key) ?? Number.NEGATIVE_INFINITY) + SAME_PROMPT_GAP_MS - deps.now();
         if (wait > 0) await deps.sleep(wait);
         importedPrompts.add(event.uuid);
@@ -428,7 +455,7 @@ async function replaySession(
       input.spoolAtEpochMs = spoolAt();
       await deps.sendToolUse(input);
       recorded.toolUseIds.add(event.toolUseId);
-      if (counts.toolUses % 20 === 19) await waitForBacklog(deps);
+      await pace.check();
     }
     counts.toolUses++;
   }
@@ -469,6 +496,7 @@ export async function runTranscriptImport(
   const sessions = findClaudeCodeSessions(options.projectDir)
     .filter(files => options.sinceMs === null || files.lastModifiedMs >= options.sinceMs);
   let warnedUnreadable = false;
+  const pace = createPacer(deps);
 
   for (const files of sessions) {
     result.sessionsScanned++;
@@ -505,7 +533,7 @@ export async function runTranscriptImport(
     try {
       counts = await withProjectDir(projectDir, () =>
         replaySession(session, projectDir, recorded ?? { prompts: [], toolUseIds: new Set(), hasObservations: false },
-          deps.readLedger(session.sessionId), options, deps));
+          deps.readLedger(session.sessionId), options, deps, pace));
     } catch (error) {
       result.error = `session ${session.sessionId}: ${error instanceof Error ? error.message : String(error)}`;
       break;

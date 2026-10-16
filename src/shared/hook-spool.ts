@@ -49,6 +49,8 @@ export interface SpooledSummarizePayload {
   contentSessionId: string;
   platformSource: string;
   lastAssistantMessage: string;
+  /** Only part of the entry's identity; ingest does not read it. */
+  turnId?: string;
   observedModel?: string;
   observedBilling?: string;
   cwd?: string;

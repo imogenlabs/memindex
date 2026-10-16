@@ -234,6 +234,9 @@ export const summarizeHandler: EventHandler = {
       lastAssistantMessage,
       observedModel,
       observedBilling,
+      // A turn id (Codex, transcript import) keeps two turns that end on the
+      // same words from sharing one spool entry; a retry of a turn still does.
+      ...(input.turnId ? { turnId: input.turnId } : {}),
     }, input.spoolAtEpochMs);
 
     logger.debug('HOOK', 'Summary request spooled, exiting hook');
