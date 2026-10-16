@@ -19,15 +19,14 @@ export default function Terms() {
         <p>The rules for using MemIndex, in plain words.</p>
       </PageHeader>
       <DraftNotice>
-        <strong className="font-semibold">Draft.</strong> These terms are waiting for legal review and may change
-        before hosting opens.
+        <strong className="font-semibold">Draft.</strong> These terms are waiting for legal review and may change.
       </DraftNotice>
       <Prose>
         <section>
           <h2>The software</h2>
           <p>
             The MemIndex software will be released under the Apache 2.0 license. That license, and nothing on this
-            page, sets what you may do with the code. In short: you may use, change and share it, including for work, as
+            page, sets what you may do with the code. You may use, change and share it, including for work, as
             long as you keep the license and copyright notices with it.
           </p>
           <p>
@@ -43,8 +42,7 @@ export default function Terms() {
             <Link to="/pricing" className="prose-link">
               pricing page
             </Link>
-            . The Lite plan starts with a 30-day free trial. What each plan includes is set out on that page when
-            sign-up opens.
+            . The Lite plan starts with a 30-day free trial. What each plan includes is set out on that page.
           </p>
           <p>
             Your notes remain yours. We keep and process them only to run the service for you, as described in the{" "}

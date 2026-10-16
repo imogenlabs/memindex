@@ -1,35 +1,46 @@
 import { Link } from "react-router";
 
-import { PageHeader, Section } from "@/components/page";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { canonicalFor, pageMeta } from "@/lib/seo";
+import { Arrow, Check } from "@/components/product-visuals";
+import { CHECKOUT } from "@/lib/checkout";
+import { pageMeta } from "@/lib/seo";
 
 const PLANS = [
   {
     name: "Lite",
     price: 30,
-    blurb: "For one person who wants their agent's memory looked after.",
-    note: "Starts with a 30-day free trial.",
+    blurb: "For one person’s daily work.",
+    allowance: "Base allowance",
+    usage: "Pro and Max are multiples of this",
+    note: "When the month's allowance is used, hosted note-writing pauses until next month or an upgrade. No surprise charges.",
+    cta: "Start free trial",
+    checkout: CHECKOUT.lite,
   },
   {
     name: "Pro",
     price: 70,
-    blurb: "For heavier daily use across several projects.",
-    note: "Included usage is posted before sign-up opens.",
+    blurb: "More room for heavier daily work.",
+    allowance: "2.5×",
+    usage: "Lite’s included usage",
+    note: "When the month's allowance is used, hosted note-writing pauses until next month or an upgrade. No surprise charges.",
+    cta: "Buy Pro",
+    checkout: CHECKOUT.pro,
   },
   {
     name: "Max",
     price: 100,
-    blurb: "For the heaviest daily use.",
-    note: "Included usage is posted before sign-up opens.",
+    blurb: "For intensive work, with room beyond the plan.",
+    allowance: "5×",
+    usage: "Lite’s included usage",
+    note: "Keeps going. Usage beyond the allowance is billed at cost.",
+    cta: "Buy Max",
+    checkout: CHECKOUT.max,
   },
 ];
 
 const HOSTED = [
-  "We write your notes on our server, with our model",
+  "We write your notes on our server",
   "Your notes stay in step across all your machines",
-  "Search them from any MCP client with one private link",
+  "Search from any MCP client",
   "Your data kept apart from every other customer",
 ];
 
@@ -40,11 +51,11 @@ const FAQ = [
   },
   {
     q: "How does the free trial work?",
-    a: "Lite starts with 30 days free. You can use all of hosting during that time and decide afterwards whether to keep it.",
+    a: "Lite starts with 30 days free, then costs $30 a month. You can review billing details before you subscribe.",
   },
   {
     q: "What is the difference between the plans?",
-    a: "They do the same things. Pro and Max are for heavier use and include more. The exact amount each plan includes will be posted here before sign-up opens.",
+    a: "Lite includes usage for one person’s daily work. Pro includes 2.5 times Lite’s usage; Max includes 5 times Lite’s usage, plus usage beyond it billed at cost.",
   },
   {
     q: "Can another customer see my notes?",
@@ -56,12 +67,11 @@ const FAQ = [
   },
   {
     q: "Which agents does it work with?",
-    a: "Claude Code and Codex. With hosting, any tool that speaks MCP can also search your notes.",
+    a: "Claude Code and Codex. With hosting, any MCP client can also search your notes. MCP is the standard these agents use to connect tools.",
   },
 ];
 
 export function meta() {
-  const url = canonicalFor("/pricing");
   return pageMeta({
     path: "/pricing",
     title: "Pricing: free to self-host, hosting from $30 | MemIndex",
@@ -76,7 +86,7 @@ export function meta() {
         brand: { "@type": "Brand", name: "MemIndex" },
         offers: {
           "@type": "Offer",
-          url,
+          url: plan.checkout,
           price: String(plan.price),
           priceCurrency: "USD",
           priceSpecification: {
@@ -104,82 +114,123 @@ export function meta() {
 export default function Pricing() {
   return (
     <>
-      <PageHeader title="Free to run yourself. Hosting if you want it.">
-        <p>
-          The software costs nothing. If you would rather not run it, we run it for you, for a flat monthly price.
+      <section className="container pricing-hero">
+        <p className="eyebrow">Pricing</p>
+        <h1 className="display">
+          A lasting memory.
+          <br />A clear choice.
+        </h1>
+        <p className="lead">
+          One person’s daily work, or more room for the projects that need it. Every hosted plan keeps
+          your agent’s memory available across your machines.
         </p>
-      </PageHeader>
-
-      <section className="mx-auto max-w-5xl px-4 pb-16 sm:px-6">
-        <Card className="mb-6">
-          <CardContent className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-            <div>
-              <p className="text-sm text-muted-foreground">Self-hosted</p>
-              <p className="mt-1 text-3xl font-semibold">Free</p>
-              <p className="mt-2 max-w-md text-muted-foreground">
-                The whole product, on your own machine. You choose the model that writes your notes. Open source under Apache 2.0.
-              </p>
-            </div>
-            <Button asChild variant="outline">
-              <Link to="/self-host">How self-hosting works</Link>
-            </Button>
-          </CardContent>
-        </Card>
-
-        <div className="grid gap-6 md:grid-cols-3">
+      </section>
+      <section className="container" aria-label="Hosted plans">
+        <div className="pricing-intro">
+          <p>Choose your included usage.</p>
+          <p>What each allowance includes is shown at checkout.</p>
+        </div>
+        <div className="pricing-grid">
           {PLANS.map((plan) => (
-            <Card key={plan.name}>
-              <CardHeader>
-                <CardTitle className="text-lg">{plan.name}</CardTitle>
-                <CardDescription>{plan.blurb}</CardDescription>
-              </CardHeader>
-              <CardContent className="flex-1">
-                <p>
-                  <span className="text-4xl font-semibold">${plan.price}</span>
-                  <span className="text-muted-foreground"> a month</span>
+            <article
+              key={plan.name}
+              className={"price-card" + (plan.name === "Lite" ? " price-card-lite" : "")}
+            >
+              <div className="plan-topline">
+                <h2>{plan.name}</h2>
+                {plan.name === "Lite" && <span className="trial-badge">30-day free trial</span>}
+              </div>
+              <p className="plan-description">{plan.blurb}</p>
+              <p className="plan-price">
+                <strong>${plan.price}</strong>
+                <span>USD / month</span>
+              </p>
+              <div className="plan-usage">
+                <p className="plan-allowance">
+                  <strong>{plan.allowance}</strong>
+                  <span>{plan.usage}</span>
                 </p>
-                <p className="mt-2 text-sm text-muted-foreground">{plan.note}</p>
-              </CardContent>
-              <CardFooter>
-                <Button variant="outline" className="w-full" disabled>
-                  Opens soon
-                </Button>
-              </CardFooter>
-            </Card>
+                <p className="plan-note">{plan.note}</p>
+              </div>
+              <a href={plan.checkout} className={"button " + (plan.name === "Lite" ? "button-primary" : "button-secondary")}>
+                {plan.cta}
+              </a>
+            </article>
           ))}
         </div>
-
-        <div className="mt-10">
-          <p className="font-medium">Every hosted plan includes</p>
-          <ul className="mt-4 grid gap-3 text-muted-foreground sm:grid-cols-2">
-            {HOSTED.map((item) => (
-              <li key={item} className="flex gap-3">
-                <span aria-hidden="true" className="text-foreground">
-                  —
-                </span>
-                {item}
+        <p className="checkout-next">
+          You get an email with your key and one line to connect Claude Code or Codex.
+        </p>
+      </section>
+      <section className="pricing-included">
+        <div className="container included-layout">
+          <div>
+            <h2>
+              Every plan.
+              <br />
+              The same care.
+            </h2>
+            <p>
+              Hosting takes the setup off your hands, while keeping your memory yours.{" "}
+              <Link to="/hosting" className="text-link">
+                See how hosting works
+              </Link>
+              .
+            </p>
+          </div>
+          <ul className="included-features">
+            {HOSTED.map((feature) => (
+              <li key={feature}>
+                <Check />
+                {feature}
               </li>
             ))}
           </ul>
-          <p className="mt-6 text-sm text-muted-foreground">
-            Hosting sign-up is not open yet.{" "}
-            <Link to="/hosting" className="prose-link">
-              Read how hosting works
-            </Link>
-          </p>
         </div>
       </section>
-
-      <Section title="Questions">
-        <dl className="grid gap-x-12 gap-y-8 md:grid-cols-2">
+      <section className="container" aria-label="Self-hosting">
+        <article className="free-plan">
+          <div>
+            <h2>Self-hosted</h2>
+            <p className="free-price">Free. Apache 2.0.</p>
+          </div>
+          <p>
+            The whole product, on your own machine. You choose the model that writes your notes. The code and
+            install steps arrive with the public release.
+          </p>
+          <Link className="button button-secondary" to="/self-host">
+            Explore self-hosting <Arrow />
+          </Link>
+        </article>
+      </section>
+      <section className="container pricing-faq">
+        <div>
+          <p className="eyebrow">Subscriptions and control</p>
+          <h2 className="section-heading">Your plan, explained.</h2>
+          <p className="lead">
+            A few details about your memory and how we look after it. The{" "}
+            <Link to="/privacy" className="text-link">
+              privacy policy
+            </Link>{" "}
+            and{" "}
+            <Link to="/terms" className="text-link">
+              terms
+            </Link>{" "}
+            are drafts pending legal review.
+          </p>
+        </div>
+        <div className="faq-list">
           {FAQ.map((item) => (
-            <div key={item.q}>
-              <dt className="font-medium">{item.q}</dt>
-              <dd className="mt-2 leading-relaxed text-muted-foreground">{item.a}</dd>
-            </div>
+            <details key={item.q}>
+              <summary>
+                {item.q}
+                <span aria-hidden="true">+</span>
+              </summary>
+              <p>{item.a}</p>
+            </details>
           ))}
-        </dl>
-      </Section>
+        </div>
+      </section>
     </>
   );
 }

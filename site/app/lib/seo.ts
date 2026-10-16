@@ -32,6 +32,16 @@ export function pageMeta({ path, title, description, jsonLd = [] }: PageMeta): M
     { name: "twitter:card", content: "summary" },
     { name: "twitter:title", content: title },
     { name: "twitter:description", content: description },
-    ...jsonLd.map((data) => ({ "script:ld+json": data })),
+    ...[
+      {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        name: title,
+        description,
+        url,
+        isPartOf: { "@type": "WebSite", name: SITE_NAME, url: `${SITE_URL}/` },
+      },
+      ...jsonLd,
+    ].map((data) => ({ "script:ld+json": data })),
   ];
 }

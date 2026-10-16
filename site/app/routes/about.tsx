@@ -1,6 +1,4 @@
 import { Link } from "react-router";
-
-import { PageHeader, Section } from "@/components/page";
 import { pageMeta } from "@/lib/seo";
 
 export function meta() {
@@ -14,62 +12,113 @@ export function meta() {
 
 export default function About() {
   return (
-    <>
-      <PageHeader title="Why MemIndex exists">
-        <p>
-          We use AI coding agents all day. The one thing that kept costing us time was explaining the same project
-          again at the start of every session. MemIndex is the fix we wanted for ourselves.
-        </p>
-      </PageHeader>
-
-      <Section title="Built on claude-mem">
-        <div className="grid max-w-3xl gap-6 leading-relaxed text-muted-foreground">
+    <div className="secondary-page about-page">
+      <section className="container page-hero about-hero">
+        <p className="eyebrow">Why MemIndex exists</p>
+        <h1 className="display">
+          Built because
+          <br />
+          we needed it.
+        </h1>
+        <div className="about-opening">
+          <span className="about-rule" aria-hidden="true" />
           <p>
-            MemIndex is built on{" "}
-            <a href="https://github.com/thedotmack/claude-mem" className="prose-link" rel="noopener">
-              claude-mem
+            We use AI coding agents all day. Explaining the same project at the start of every session kept
+            costing us time. MemIndex is the fix we wanted for ourselves.
+          </p>
+        </div>
+      </section>
+      <section className="secondary-band">
+        <div className="container section-space origin-section">
+          <div>
+            <p className="eyebrow">Where it began</p>
+            <h2 className="section-heading">
+              Built on the work
+              <br />
+              of claude-mem.
+            </h2>
+            <a className="text-link" href="https://github.com/thedotmack/claude-mem" rel="noopener">
+              Explore the original project <span aria-hidden="true">↗</span>
             </a>
-            , an open-source project by Alex Newman, released under the Apache 2.0 license. It did the hard part first:
-            showing that an agent can keep a useful memory by writing short notes about its own work.
-          </p>
+          </div>
+          <div className="origin-story">
+            <p className="origin-lead">
+              Alex Newman's claude-mem did the hard part first: showing that an agent can keep a useful memory
+              by writing short notes about its own work.
+            </p>
+            <p>
+              We used claude-mem every day and came to depend on it. We wanted a version that changes slowly
+              and carefully, so we took the code and now look after it ourselves, as MemIndex.
+            </p>
+            <p>
+              The project is released under the Apache 2.0 license. Its original copyright notice stays with
+              the code, as the license asks, and our own changes will be published under the same license.
+            </p>
+            <div className="credit-line">
+              <span>Original project</span>
+              <strong>claude-mem</strong>
+              <span>By Alex Newman</span>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section className="container section-space about-principles">
+        <div>
+          <p className="eyebrow">How we work</p>
+          <h2 className="section-heading">
+            Dependable is
+            <br />
+            the whole point.
+          </h2>
+        </div>
+        <div className="principle-stack">
+          <article>
+            <h3>Used here first.</h3>
+            <p>
+              Your agent's memory is part of your working day. We use MemIndex in our own work, and every
+              change is tested before it ships.
+            </p>
+          </article>
+          <article>
+            <h3>Free means the whole product.</h3>
+            <p>
+              The software is free and stays free. Once the code is public, you can run it on your own machine
+              under Apache 2.0.
+            </p>
+          </article>
+          <article>
+            <h3>A straightforward way to support it.</h3>
+            <p>
+              We make money one way: by running MemIndex for people who would rather not run it themselves.
+              That is hosting. Same idea, less to look after.
+            </p>
+          </article>
+        </div>
+      </section>
+      <section className="container about-maker">
+        <div>
+          <h2 className="section-heading">
+            Made by Michael Ashley
+            <br />
+            at Imogen Labs.
+          </h2>
           <p>
-            We used claude-mem every day and came to depend on it. We wanted a version that changes slowly and
-            carefully, so we took the code and now look after it ourselves, as MemIndex. Its original copyright notice
-            stays with the code, as the license asks, and our own changes will be published under the same license.
+            We built MemIndex because we wanted to keep moving forward with our agents, without losing the
+            decisions and discoveries that got us here.
           </p>
-        </div>
-      </Section>
-
-      <Section title="How we work">
-        <div className="grid gap-8 md:grid-cols-2">
-          <p className="leading-relaxed text-muted-foreground">
-            Your agent's memory is part of your working day, so it has to be boring in the best way. Every change is
-            tested before it ships, and we use MemIndex in our own work first.
-          </p>
-          <p className="leading-relaxed text-muted-foreground">
-            The software is free and stays free. We make money one way: by running it for people who would rather not
-            run it themselves. That is{" "}
-            <Link to="/hosting" className="prose-link">
-              hosting
+          <div className="secondary-actions">
+            <Link className="button button-primary" to="/self-host">
+              Run it yourself
             </Link>
-            , and you can see what it costs on the{" "}
-            <Link to="/pricing" className="prose-link">
-              pricing page
+            <Link className="text-link" to="/hosting">
+              Explore hosting
             </Link>
-            .
-          </p>
+            <Link className="text-link" to="/pricing">
+              See pricing
+            </Link>
+          </div>
         </div>
-      </Section>
-
-      <Section title="Who makes it">
-        <p className="max-w-2xl leading-relaxed text-muted-foreground">
-          MemIndex is made by Michael Ashley at Imogen Labs. If you want to run it yourself, start with{" "}
-          <Link to="/self-host" className="prose-link">
-            self-hosting
-          </Link>
-          .
-        </p>
-      </Section>
-    </>
+      </section>
+    </div>
   );
 }

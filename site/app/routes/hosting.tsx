@@ -1,6 +1,4 @@
 import { Link } from "react-router";
-
-import { PageHeader, Section } from "@/components/page";
 import { pageMeta } from "@/lib/seo";
 
 export function meta() {
@@ -8,101 +6,176 @@ export function meta() {
     path: "/hosting",
     title: "Hosted memory for your coding agents | MemIndex",
     description:
-      "Let us run MemIndex for you: notes written on our server, kept in step across your machines, searchable from any MCP client, kept apart from others.",
+      "Let us run MemIndex for you: notes written on our server, kept in step across your machines, and searchable from your coding tools.",
   });
 }
 
-const RUNS = [
+const BENEFITS = [
   {
-    title: "We write the notes",
-    body: "Your agent sends what it did to our server. Our server writes the notes with our model, so that work does not happen on your machine.",
+    title: "The notes write themselves.",
+    body: "Your agent sends what it did to our server. A model we choose and test writes the notes there, through OpenRouter, so that work does not happen on your machine.",
   },
   {
-    title: "Every machine stays in step",
-    body: "Work on your laptop, then on your desktop. Notes written on one show up on the other within a minute.",
+    title: "Change machines. Keep your place.",
+    body: "Work on your laptop, then on your desktop. Notes written on one show up on the other within about a minute.",
   },
   {
-    title: "Search from any MCP client",
-    body: "Add one private link to any tool that speaks MCP, and it can search the same memory as your agent.",
+    title: "One memory. More ways in.",
+    body: "Search your memory through MCP (the standard Claude Code and Codex use to connect tools). Add your private link to a compatible tool to give it the same context.",
   },
-];
-
-const APART = [
-  "Every request to the server carries your key. A key belongs to one account, and the server only answers with that account's data.",
-  "We test this on every part of the server: one customer's key is used against another customer's data, and every attempt must be refused. No new part of the server can ship without that test.",
-  "Keys are stored only as a one-way fingerprint, and the full key is shown to you once. If you remove a key, it stops working straight away.",
-];
-
-const PRIVATE = [
-  "Before anything is stored, the server removes common secrets, such as API keys and passwords, from what it receives.",
-  "Anything you wrap in private tags is used in that session and never saved.",
-  "You can delete a single note, or everything for a project, whenever you want.",
-  "The server runs on Amazon Web Services and is backed up every night.",
 ];
 
 export default function Hosting() {
   return (
-    <>
-      <PageHeader title="We run it. You keep working.">
-        <p>
-          Hosting is MemIndex without the setup. Your agents keep the same memory on every machine you use, and you
-          never look after a server.
-        </p>
-        <p className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 text-base text-foreground">
-          <span>Opens soon. Plans from $30 a month, with a 30-day free trial.</span>
-          <Link to="/pricing" className="prose-link">
-            See pricing
-          </Link>
-        </p>
-      </PageHeader>
-
-      <Section title="What we run for you">
-        <div className="grid gap-8 md:grid-cols-3">
-          {RUNS.map((item) => (
-            <div key={item.title}>
-              <h3 className="text-lg font-semibold">{item.title}</h3>
-              <p className="mt-2 leading-relaxed text-muted-foreground">{item.body}</p>
+    <div className="secondary-page hosting-page">
+      <section className="container page-hero secondary-hero">
+        <div>
+          <p className="eyebrow">MemIndex hosting</p>
+          <h1 className="display">
+            We run the server.
+            <br />
+            You keep coding.
+          </h1>
+          <p className="lead">
+            Pick up where you left off, on every machine.
+          </p>
+          <div className="secondary-actions">
+            <Link className="button button-primary" to="/pricing">
+              See pricing
+            </Link>
+          </div>
+        </div>
+        <div
+          className="memory-network"
+          aria-label="Illustration of a laptop and desktop sharing private hosted memory"
+        >
+          <div className="visual-caption">
+            <span className="visual-dot" />
+            Your connected workspace<span>Illustrative example</span>
+          </div>
+          <div className="network-endpoints">
+            <div>
+              <svg viewBox="0 0 48 40" aria-hidden="true">
+                <rect x="7" y="4" width="34" height="25" rx="3" />
+                <path d="M2 34h44M18 34h12" />
+              </svg>
+              <strong>Laptop</strong>
+              <span>Claude Code</span>
             </div>
+            <div>
+              <svg viewBox="0 0 48 40" aria-hidden="true">
+                <rect x="4" y="2" width="40" height="27" rx="3" />
+                <path d="M24 29v8M14 37h20" />
+              </svg>
+              <strong>Desktop</strong>
+              <span>Codex</span>
+            </div>
+          </div>
+          <div className="network-lines" aria-hidden="true" />
+          <div className="network-memory">
+            <svg className="network-symbol" viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M5 5h18v19H5zM9 2v6M14 2v6M19 2v6M9 13h10M9 17h7" />
+            </svg>
+            <div>
+              <strong>Your project memory</strong>
+              <span>Decisions, fixes, and what comes next</span>
+            </div>
+            <span className="network-lock" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="5" y="10" width="14" height="11" rx="2" />
+                <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+              </svg>
+            </span>
+          </div>
+          <div className="network-note">
+            <span>Remembered decision</span>
+            <p>Keep the direct refund path. Moving refunds to a queue made the tests too slow.</p>
+            <div>
+              <span className="visual-dot" />
+              Available across your machines
+            </div>
+          </div>
+          <p className="network-footer">Your account. Your notes. Your private connection.</p>
+        </div>
+      </section>
+      <section className="secondary-band">
+        <div className="container secondary-benefits">
+          {BENEFITS.map((item) => (
+            <article key={item.title}>
+              <h2>{item.title}</h2>
+              <p>{item.body}</p>
+            </article>
           ))}
         </div>
-      </Section>
-
-      <Section
-        title="Your data is kept apart"
-        intro="Your notes are about your code. Nobody else should ever see them, so this is checked, not promised."
-      >
-        <ul className="max-w-2xl space-y-4">
-          {APART.map((item) => (
-            <li key={item} className="flex gap-3 leading-relaxed text-muted-foreground">
-              <span aria-hidden="true" className="text-foreground">
-                —
-              </span>
-              {item}
-            </li>
-          ))}
-        </ul>
-      </Section>
-
-      <Section title="What is kept, and what is not">
-        <ul className="max-w-2xl space-y-4">
-          {PRIVATE.map((item) => (
-            <li key={item} className="flex gap-3 leading-relaxed text-muted-foreground">
-              <span aria-hidden="true" className="text-foreground">
-                —
-              </span>
-              {item}
-            </li>
-          ))}
-        </ul>
-        <p className="mt-6 max-w-2xl text-sm text-muted-foreground">
-          The details are in the{" "}
-          <Link to="/privacy" className="prose-link">
-            privacy policy
+      </section>
+      <section className="container section-space secondary-security">
+        <div className="secondary-sticky-heading">
+          <p className="eyebrow">A private place for your work</p>
+          <h2 className="section-heading">
+            Your notes belong
+            <br />
+            to you.
+          </h2>
+          <p className="lead">
+            Your memory is about your code. Keeping it apart from everyone else's is checked, not assumed.
+          </p>
+          <Link className="text-link" to="/privacy">
+            Read the draft privacy policy <span aria-hidden="true">↗</span>
           </Link>
-          .
-        </p>
-      </Section>
-
-    </>
+        </div>
+        <div className="security-details">
+          <article>
+            <span className="detail-label">Account access</span>
+            <h3>Your key opens only your memory.</h3>
+            <p>
+              Every request carries your key. A key belongs to one account, and the server only answers with
+              that account's data. Automated tests check that customers cannot access each other's data on
+              every change.
+            </p>
+          </article>
+          <article>
+            <span className="detail-label">Control</span>
+            <h3>Keep what matters. Remove what doesn't.</h3>
+            <p>
+              You choose whether to connect your agent to hosting. Nothing is sent to us unless you turn it
+              on. You can delete a single note, or everything for a project, whenever you want.
+            </p>
+          </article>
+          <article>
+            <span className="detail-label">Care and continuity</span>
+            <h3>Looked after, behind the scenes.</h3>
+            <p>
+              The server runs on Amazon Web Services and is backed up every night. Keys are stored as a
+              one-way fingerprint; you see the full key once. Remove a key and it stops working straight away.
+            </p>
+          </article>
+        </div>
+      </section>
+      <section className="container secondary-callout">
+        <div>
+          <p className="eyebrow">Choose how you run it</p>
+          <h2 className="section-heading">
+            Same memory.
+            <br />
+            Less to look after.
+          </h2>
+        </div>
+        <div>
+          <p>
+            Hosting starts with Lite at $30 a month, including a 30-day free trial. Pro is $70 and Max is
+            $100 a month.
+          </p>
+          <p>You get an email with your key and one line to connect Claude Code or Codex.</p>
+          <div className="secondary-actions">
+            <Link className="button button-primary" to="/pricing">
+              See pricing
+            </Link>
+            <Link className="text-link" to="/self-host">
+              Prefer to run it yourself?
+            </Link>
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }
