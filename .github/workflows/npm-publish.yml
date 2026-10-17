@@ -1,28 +1,139 @@
-name: Publish to npm
+name: Release (npm)
+
+# AMEM-51: the source repository is private; what people install is the built
+# `memindex` package on the public npm registry. A `v*` tag builds it, checks
+# the exact tarball, proves it installs and starts in a throwaway HOME, and
+# publishes it. Pull requests that touch the release path and manual runs (dry
+# run by default) do everything except the publish.
 
 on:
   push:
     tags:
       - 'v*'
+  pull_request:
+    paths:
+      - '.github/workflows/npm-publish.yml'
+      - 'package.json'
+      - '.npmignore'
+      - 'scripts/check-release-package.cjs'
+      - 'scripts/release-install-proof.cjs'
+      - 'openclaw/install.sh'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build, check and prove the package without publishing it'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-npm-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  publish:
+  release:
+    name: build · gate · install proof · publish
     runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 45
+    env:
+      # Publishing happens only for a version tag, and never when a manual run
+      # asked for a dry run.
+      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           registry-url: 'https://registry.npmjs.org'
-      - name: Install Bun (required by smoke:clean-room)
+
+      - name: Install Bun (build, smoke test and worker runtime)
         # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
         # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
+
       - run: npm ci --ignore-scripts
       - run: npm run build
-      - run: npm run smoke:clean-room
-      - run: npm publish
+
+      - name: The tag names the package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
+            exit 1
+          fi
+
+      - name: Clean-room dependency closure
+        run: npm run smoke:clean-room
+
+      - name: Pack the release
+        id: pack
+        run: |
+          out="$RUNNER_TEMP/release"
+          mkdir -p "$out"
+          file="$(npm pack --silent --pack-destination "$out" | tail -n 1)"
+          tarball="$out/$file"
+          version="$(node -p "require('./package.json').version")"
+          sha512="sha512-$(node -e "process.stdout.write(require('crypto').createHash('sha512').update(require('fs').readFileSync(process.argv[1])).digest('base64'))" "$tarball")"
+          (cd "$out" && sha256sum "$file" > SHA256SUMS)
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "integrity=$sha512" >> "$GITHUB_OUTPUT"
+          {
+            echo "### memindex ${version}"
+            echo ""
+            echo "- tarball: \`${file}\` ($(du -h "$tarball" | cut -f1))"
+            echo "- sha256: \`$(cut -d' ' -f1 "$out/SHA256SUMS")\`"
+            echo "- integrity: \`${sha512}\`"
+            echo "- publish: ${PUBLISH}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Release gate fires on known-bad fixtures
+        run: node scripts/check-release-package.cjs --self-test
+
+      - name: Release gate on the packed tarball
+        run: node scripts/check-release-package.cjs "${{ steps.pack.outputs.tarball }}"
+
+      - name: Install the packed release into a throwaway HOME and start it
+        run: node scripts/release-install-proof.cjs "${{ steps.pack.outputs.tarball }}" "${{ steps.pack.outputs.version }}"
+
+      - name: npm publish (dry run)
+        run: npm publish "${{ steps.pack.outputs.tarball }}" --access public --dry-run --tag "$(case '${{ steps.pack.outputs.version }}' in *-*) echo next ;; *) echo latest ;; esac)"
+
+      - name: npm publish
+        if: env.PUBLISH == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::The NPM_TOKEN repository secret is not set. Add an npm granular access token with read and write access and Bypass 2FA as NPM_TOKEN, then re-run this job."
+            exit 1
+          fi
+          version='${{ steps.pack.outputs.version }}'
+          case "$version" in *-*) tag=next ;; *) tag=latest ;; esac
+          npm publish "${{ steps.pack.outputs.tarball }}" --access public --tag "$tag"
+
+      - name: The registry serves exactly what was checked
+        if: env.PUBLISH == 'true'
+        run: |
+          version='${{ steps.pack.outputs.version }}'
+          expected='${{ steps.pack.outputs.integrity }}'
+          for attempt in $(seq 1 30); do
+            published="$(npm view "memindex@${version}" dist.integrity 2>/dev/null || true)"
+            if [ "$published" = "$expected" ]; then
+              echo "registry integrity matches: $published"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::memindex@${version} on the registry reports '${published}', expected '${expected}'"
+          exit 1
+
+      - name: Install the published release from the registry and start it
+        if: env.PUBLISH == 'true'
+        run: node scripts/release-install-proof.cjs "memindex@${{ steps.pack.outputs.version }}" "${{ steps.pack.outputs.version }}"

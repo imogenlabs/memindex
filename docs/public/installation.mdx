@@ -45,20 +45,16 @@ The interactive installer runs in two stages — runtime first, then pick your m
 
 Non-interactive runs (no TTY, as when an AI agent runs the installer) without `--provider` default to the Anthropic plan on a fresh install and reuse the configured provider otherwise.
 
-### Option 3: Plugin Marketplace
+### Option 3: OpenClaw gateways
 
-Install MemIndex directly from the plugin marketplace inside Claude Code:
+The OpenClaw installer script downloads the same published release from the npm registry,
+checks it against the sha512 the registry publishes, and only then installs it.
 
-```bash
-/plugin marketplace add imogenlabs/memindex
-/plugin install memindex
-```
-
-Both methods will automatically configure hooks and start the worker service. Start a new Claude Code session and you'll see context from previous sessions automatically loaded.
+Every method configures hooks and starts the worker service. Start a new Claude Code session and you'll see context from previous sessions automatically loaded.
 
 > **Important:** MemIndex is published on npm, but running `npm install -g memindex` installs the
 > **SDK/library only**. It does **not** register plugin hooks or start the worker service.
-> Always install via `npx memindex install` or the `/plugin` commands above.
+> Always install via `npx memindex install`.
 
 ## System Requirements
 
@@ -143,7 +139,7 @@ See [Cloud Sync](/cloud-sync).
 
 ## Upgrading
 
-Upgrades are automatic when updating via the plugin marketplace. After an external upgrade (for example `claude plugin update`), the Setup hook installs any runtime dependencies the new version is missing and refreshes the version marker itself. Only if dependencies are still missing after that does it ask you to run `npx memindex@latest install`.
+Run `npx memindex@latest update` to install the newest release. Releases are published to the public npm registry, and the installer registers MemIndex with Claude Code as a local marketplace, so updates never need access to the source repository. After an upgrade, the Setup hook installs any runtime dependencies the new version is missing and refreshes the version marker itself. Only if dependencies are still missing after that does it ask you to run `npx memindex@latest install`.
 
 ## Next Steps
 

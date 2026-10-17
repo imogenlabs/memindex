@@ -33,7 +33,7 @@ ${styleText('bold', 'Install Commands')} (no Bun required):
   ${styleText('cyan', 'npx memindex install --runtime server --server-url <url>')}   Point the server runtime at a specific base URL
   ${styleText('cyan', 'npx memindex repair')}                Repair runtime (re-runs Bun/uv setup and bun install in plugin cache)
   ${styleText('cyan', 'npx memindex prune [--dry-run] [--keep <n>]')}   Remove superseded plugin cache versions (keeps newest 2 + live worker + registered install)
-  ${styleText('cyan', 'npx memindex update')}               Update to latest version
+  ${styleText('cyan', 'npx memindex@latest update')}        Update to the latest release
   ${styleText('cyan', 'npx memindex uninstall')}            Remove plugin and configs
   ${styleText('cyan', 'npx memindex version')}              Print version
 
