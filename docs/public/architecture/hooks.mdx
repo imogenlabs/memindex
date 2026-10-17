@@ -201,7 +201,7 @@ Hooks are configured in `plugin/hooks/hooks.json`:
       }]
     }],
     "SessionStart": [{
-      "matcher": "startup|clear|compact",
+      "matcher": "startup|resume|clear|compact",
       "hooks": [{
         "type": "command",
         "command": "bun ${CLAUDE_PLUGIN_ROOT}/scripts/worker-service.cjs start",

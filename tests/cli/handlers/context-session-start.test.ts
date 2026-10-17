@@ -42,6 +42,8 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
     MEMINDEX_OPENROUTER_API_KEY: openRouterApiKey,
     MEMINDEX_OPENROUTER_BASE_URL: openRouterBaseUrl,
     MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: memoryInstructions,
+    // Endless Mode has its own tests (tests/endless/); these pin the timeline path.
+    MEMINDEX_ENDLESS_MODE_ENABLED: 'false',
   }),
 }));
 
