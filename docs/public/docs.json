@@ -42,6 +42,7 @@
           "usage/private-tags",
           "usage/auto-redaction",
           "usage/import",
+          "usage/export",
           "usage/export-import",
           "usage/memory-ingest",
           "usage/transcript-import",

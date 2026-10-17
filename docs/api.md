@@ -29,6 +29,7 @@ Available beta endpoints:
 - `DELETE /v1/memories/:id`
 - `DELETE /v1/projects/:projectId/memory`
 - `GET /v1/audit?projectId=<id>`
+- `GET /v1/export` (`?projectId=`, `?project=`) — everything the key may read, as a MemIndex export file (JSON Lines, streamed). Format: `docs/public/usage/export.mdx`.
 
 When `CLAUDE_MEM_AUTH_MODE=api-key`, send `Authorization: Bearer <key>`. Read endpoints require `memories:read`; write endpoints require `memories:write`.
 
@@ -43,6 +44,7 @@ so a role change or a removal applies to the very next call. The table lives in
 | Action | Scope | owner | admin | member | viewer (read-only) |
 |---|---|---|---|---|---|
 | `memory.read` — search, context, MCP, reads, connect | read | yes | yes | yes | yes |
+| `memory.export` — `GET /v1/export` | read | yes | yes | yes | yes |
 | `usage.read` | read | yes | yes | yes | yes |
 | `memory.write` — events, sessions, memories, jobs, reindex | write | yes | yes | yes | no |
 | `memory.delete` — `DELETE /v1/memories/:id` | write | yes | yes | yes | no |

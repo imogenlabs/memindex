@@ -57,6 +57,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex cleanup [--dry-run]')}    Run one-time v12.4.3 pollution cleanup (or preview counts)
   ${styleText('cyan', 'npx memindex project merge <from> <into> [--dry-run]')}    Fold one project's memory into another (non-destructive, syncs)
   ${styleText('cyan', 'npx memindex import [--from <folder or file>] [--dry-run]')}   Bring in your existing memory from the memory plugin you used before, or a MemIndex export file (skips what is already here)
+  ${styleText('cyan', 'npx memindex export [--project <name>] [--out <file>]')}   Save all your memory (or one project's) to a file that import reads back
   ${styleText('cyan', 'npx memindex transcript watch')}     Start transcript watcher
   ${styleText('cyan', 'npx memindex transcript import [--since <time>] [--until <time>] [--project-dir <folder>] [--dry-run]')}   Replay Claude Code transcripts into memory (skips what is already stored)
   ${styleText('cyan', 'npx memindex antigravity-cli install|status|uninstall')}   Manage Antigravity CLI hooks + MCP config
@@ -116,7 +117,7 @@ function parseInstallOptions(argv: string[]): InstallOptions {
 
 // Commands that change the install or the worker and would otherwise ignore -h/--help
 const HELP_AWARE_COMMANDS = new Set([
-  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import',
+  '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export',
 ]);
 
 async function main(): Promise<void> {
@@ -294,6 +295,12 @@ async function main(): Promise<void> {
     case 'import': {
       const { runImportCommand } = await import('./commands/runtime.js');
       runImportCommand(args.slice(1));
+      break;
+    }
+
+    case 'export': {
+      const { runExportCommand } = await import('./commands/runtime.js');
+      runExportCommand(args.slice(1));
       break;
     }
 

@@ -1894,6 +1894,44 @@ async function main() {
       }
     }
 
+    case 'export': {
+      // `export [--project <name>] [--out <file>]` (AMEM-70): write all of
+      // MemIndex's memory, or one project's, as a file `import` reads back.
+      const { parseArgs } = await import('node:util');
+      let exportArgs: { project?: string; out?: string };
+      try {
+        const { values } = parseArgs({
+          args: process.argv.slice(3),
+          options: { project: { type: 'string' }, out: { type: 'string' } },
+          strict: true,
+          allowPositionals: false,
+        });
+        exportArgs = { project: values.project, out: values.out };
+      } catch {
+        console.error('Usage: memindex export [--project <name>] [--out <file>]');
+        process.exit(1);
+      }
+      const { runMemoryExportCommand, formatExportReport } = await import('./import/export-command.js');
+      const { defaultExportFileName, ExportSourceError } = await import('./import/memory-export.js');
+      try {
+        const result = await runMemoryExportCommand({
+          project: exportArgs.project,
+          out: exportArgs.out ?? defaultExportFileName(exportArgs.project),
+        });
+        // With the file on standard output, the report goes to standard error.
+        const print = result.out === '-' ? console.error : console.log;
+        for (const line of formatExportReport(result)) print(line);
+        process.exit(0);
+      } catch (error) {
+        if (error instanceof ExportSourceError) {
+          console.error(error.message);
+        } else {
+          console.error(`The export stopped: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        process.exit(1);
+      }
+    }
+
     case 'cleanup': {
       const dryRun = process.argv.includes('--dry-run');
       const counts = runOneTimeV12_4_3Cleanup(undefined, { dryRun });

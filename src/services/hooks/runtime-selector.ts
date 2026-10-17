@@ -45,7 +45,8 @@ export function selectRuntime(): SelectedRuntime {
   return 'worker';
 }
 
-export function buildServerContext(): ServerRuntimeContext | null {
+/** The server address, key and project from settings.json, each '' when unset. */
+export function readServerConnectionSettings(): { serverBaseUrl: string; apiKey: string; projectId: string } {
   const settings = loadFromFileOnce();
   // Phase 1a: read new keys first, fall back to legacy `*_BETA_*` keys so
   // existing settings.json files keep resolving the server runtime.
@@ -59,18 +60,15 @@ export function buildServerContext(): ServerRuntimeContext | null {
     }
     return '';
   };
-  const serverBaseUrl = pickFirstNonEmpty(
-    settings.MEMINDEX_SERVER_URL,
-    settings.MEMINDEX_SERVER_BETA_URL,
-  );
-  const apiKey = pickFirstNonEmpty(
-    settings.MEMINDEX_SERVER_API_KEY,
-    settings.MEMINDEX_SERVER_BETA_API_KEY,
-  );
-  const projectId = pickFirstNonEmpty(
-    settings.MEMINDEX_SERVER_PROJECT_ID,
-    settings.MEMINDEX_SERVER_BETA_PROJECT_ID,
-  );
+  return {
+    serverBaseUrl: pickFirstNonEmpty(settings.MEMINDEX_SERVER_URL, settings.MEMINDEX_SERVER_BETA_URL),
+    apiKey: pickFirstNonEmpty(settings.MEMINDEX_SERVER_API_KEY, settings.MEMINDEX_SERVER_BETA_API_KEY),
+    projectId: pickFirstNonEmpty(settings.MEMINDEX_SERVER_PROJECT_ID, settings.MEMINDEX_SERVER_BETA_PROJECT_ID),
+  };
+}
+
+export function buildServerContext(): ServerRuntimeContext | null {
+  const { serverBaseUrl, apiKey, projectId } = readServerConnectionSettings();
 
   if (!serverBaseUrl) {
     logger.warn('HOOK', '[server-fallback] reason=missing_base_url');

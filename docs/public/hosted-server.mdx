@@ -180,6 +180,18 @@ what costs tokens. A team that blows its token budget can still **read** its
 existing memory — you never lock someone out of their own data over billing.
 </Note>
 
+## Export (take your memory with you)
+
+- **`GET /v1/export`** (requires `memories:read`; every role may export) returns
+  everything the caller's key may read as a MemIndex export file: JSON Lines,
+  streamed as it is read, so large accounts work. It holds the team's memory,
+  only the key's project for a project-limited key, and can be narrowed with
+  `?projectId=<id>` (one hosted project) or `?project=<name>` (one project
+  folder). The header line carries the row counts so a client can tell a whole
+  download from one cut off. `npx memindex import --from <file>` brings it into
+  any MemIndex. Audited as `memory.exported`. Format and details:
+  [Take Your Memory With You](/usage/export).
+
 ## Data deletion (forget)
 
 Right-to-erasure. Both routes require `memories:write` and are scoped to the
@@ -298,6 +310,7 @@ DELETE /v1/members/:userId        # remove a member and revoke their keys (admin
 GET    /v1/connect                # connect command with key placeholder
 GET    /v1/usage                  # current-month usage totals
 DELETE /v1/projects/:projectId/memory   # purge a whole project
+GET    /v1/export                 # everything the key may read, as an export file
 GET    /v1/audit?projectId=<id>
 ```
 

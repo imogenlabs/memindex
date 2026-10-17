@@ -34,6 +34,8 @@ import {
 } from '../../../import/row-importer.js';
 import { importedAnything, importExistingMemory, markImportedRowsForSearchIndex } from '../../../import/memory-import.js';
 import { ImportSourceError } from '../../../import/import-payload.js';
+import { ExportSourceError, defaultExportFileName, openMemoryExport } from '../../../import/memory-export.js';
+import { writeLinesToResponse } from '../../../../shared/stream-lines.js';
 
 const integerArrayLike = z.preprocess((value) => {
   if (Array.isArray(value)) return value;
@@ -163,6 +165,7 @@ export class DataRoutes extends BaseRouteHandler {
     app.get('/api/processing-status', this.handleGetProcessingStatus.bind(this));
 
     app.post('/api/import', validateBody(importSchema), this.handleImport.bind(this));
+    app.get('/api/export', this.handleExport.bind(this));
     app.post('/api/memory/import-existing', requireLocalhost, validateBody(existingMemoryImportSchema), this.handleExistingMemoryImport.bind(this));
   }
 
@@ -760,6 +763,45 @@ export class DataRoutes extends BaseRouteHandler {
    * request carries only where to read from. A refused source answers 422 with
    * a message written for the person running the command.
    */
+  /**
+   * GET /api/export[?project=<name>] (AMEM-70): all of this machine's memory,
+   * or one project's, as a MemIndex export file, streamed as it is read. The
+   * viewer's Export button and `memindex export` write the same file. Read on
+   * its own query-only connection, so it never joins the worker's writes.
+   */
+  private handleExport = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
+    const project = this.toStringParam(req.query.project as string | string[] | undefined).trim() || null;
+    const store = this.dbManager.getSessionStore();
+    let exported;
+    try {
+      exported = openMemoryExport(store.db.filename, { project });
+    } catch (error) {
+      if (error instanceof ExportSourceError) {
+        res.status(422).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
+    try {
+      res.status(200);
+      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${defaultExportFileName(project)}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-MemIndex-Export-Counts', JSON.stringify(exported.header.counts));
+      const finished = await writeLinesToResponse(res, exported.lines());
+      logger.info('SYSTEM', finished ? 'Memory exported' : 'Memory export stopped: the client went away', {
+        project,
+        counts: exported.header.counts,
+      });
+    } catch (error) {
+      logger.error('SYSTEM', 'Memory export failed part-way', { project }, error as Error);
+      // The status line is gone already; cutting the stream is the only honest answer left.
+      res.destroy(error as Error);
+    } finally {
+      exported.close();
+    }
+  });
+
   private handleExistingMemoryImport = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     if (isForeignLoopbackBrowserWrite(req)) {
       res.status(403).json({ error: 'Imports from a different localhost origin are not allowed' });
