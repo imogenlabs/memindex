@@ -70,7 +70,9 @@ Once the standby answers with the expected version, the hook stops the old
 worker, waits for the worker port to be free, and sends
 `POST /api/admin/promote` to the standby. The standby then takes the worker port
 and runs the normal boot. A later hook that finds a standby waiting (an earlier
-hook ran out of time) promotes that one instead of starting another. A standby
+hook ran out of time) promotes that one instead of starting another, and a hook
+that finds a launch still under way (`worker-standby-attempt.json`) waits on it
+rather than launching the bundle again. A standby
 nobody promotes exits on its own after two minutes.
 
 If the standby does not answer within 20 seconds (`MEMINDEX_WORKER_STANDBY_WAIT_MS`),
