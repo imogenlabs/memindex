@@ -637,14 +637,7 @@ export class WorkerService implements WorkerRef {
     // enableExceptionAutocaptureForWorker() must run BEFORE the first capture
     // constructs the client, since enableExceptionAutocapture is read at
     // construction — so it is set here at the very top of worker start.
-    enableExceptionAutocaptureForWorker();
-    logger.setErrorSink((err) => captureException(err));
-    // Bridge a degraded (unwritable) supervisor registry into a low-volume
-    // operational event WITHOUT the supervisor layer importing telemetry. Fires
-    // once per degraded episode, so it measures the recovery, not each failure.
-    setRegistryDegradedReporter(({ errorCategory }) =>
-      captureEvent('supervisor_registry_degraded', { error_category: errorCategory })
-    );
+    this.installTelemetryBridges();
 
     // Boot watchdog (#3557): nothing in the boot path below holds a ref'd
     // handle until server.listen(), so a stall before the bind lets the event
@@ -676,6 +669,17 @@ export class WorkerService implements WorkerRef {
     this.bootWatchdog = null;
 
     this.finishBoot(host, port);
+  }
+
+  private installTelemetryBridges(): void {
+    enableExceptionAutocaptureForWorker();
+    logger.setErrorSink((err) => captureException(err));
+    // Bridge a degraded (unwritable) supervisor registry into a low-volume
+    // operational event WITHOUT the supervisor layer importing telemetry. Fires
+    // once per degraded episode, so it measures the recovery, not each failure.
+    setRegistryDegradedReporter(({ errorCategory }) =>
+      captureEvent('supervisor_registry_degraded', { error_category: errorCategory })
+    );
   }
 
   /**
@@ -714,21 +718,26 @@ export class WorkerService implements WorkerRef {
     const port = getWorkerPort();
     const host = getWorkerHost();
     try {
+      // The same boot steps start() runs, in the same order, from here on.
+      this.installTelemetryBridges();
       this.detectPreviousShutdown();
       await startSupervisor();
       logger.info('SYSTEM', 'Updated worker taking over the worker port', { host, port });
       await this.server.relisten(port, host);
+      clearStandbyRecord(process.pid);
+      // Inside the try: a worker that holds the port without a PID file or a
+      // background init would block every later start, so it must exit instead.
+      this.finishBoot(host, port);
     } catch (error: unknown) {
       logger.failure('SYSTEM', 'The updated worker could not take over the worker port; a new worker will be started instead', {
         host,
         port,
       }, error instanceof Error ? error : new Error(String(error)));
       clearStandbyRecord(process.pid);
+      removePidFileIfOwner(process.pid);
       setTimeout(() => process.exit(WORKER_BOOT_FAILED_EXIT_CODE), 250);
       throw error;
     }
-    clearStandbyRecord(process.pid);
-    this.finishBoot(host, port);
   }
 
   private finishBoot(host: string, port: number): void {
