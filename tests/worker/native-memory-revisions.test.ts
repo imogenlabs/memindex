@@ -3,6 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// Busy CI runners need startup headroom; fixture exit remains the completion event.
+const FIXTURE_HANG_GUARD_MS = 45_000;
+
 it('preserves changed native notes with title dedup enabled and still skips exact replays', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'native-memory-revisions-'));
   let child: ReturnType<typeof Bun.spawn> | undefined;
@@ -21,7 +24,7 @@ it('preserves changed native notes with title dedup enabled and still skips exac
       stdout: 'pipe', stderr: 'pipe',
     });
     const exitCode = await Promise.race([child.exited, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Native memory revision fixture exceeded 8 seconds')), 8000);
+      timer = setTimeout(() => reject(new Error('Native memory revision fixture exceeded 45 seconds')), FIXTURE_HANG_GUARD_MS);
     })]);
     const output = await new Response(child.stdout).text() + await new Response(child.stderr).text();
     expect(exitCode, output).toBe(0);
@@ -30,4 +33,4 @@ it('preserves changed native notes with title dedup enabled and still skips exac
     if (child && child.exitCode === null) { child.kill(); await child.exited; }
     rmSync(dataDir, { recursive: true, force: true });
   }
-}, 10000);
+}, FIXTURE_HANG_GUARD_MS + 15_000);

@@ -3,6 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// Busy CI runners need startup headroom; fixture exit remains the completion event.
+const FIXTURE_HANG_GUARD_MS = 45_000;
+
 it('retrieves delayed observations and a Stop summary on their capture day', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'hook-spool-timestamps-'));
   let child: ReturnType<typeof Bun.spawn> | undefined;
@@ -15,7 +18,7 @@ it('retrieves delayed observations and a Stop summary on their capture day', asy
       stdout: 'pipe', stderr: 'pipe',
     });
     const exitCode = await Promise.race([child.exited, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Hook-spool timestamp fixture exceeded 8 seconds')), 8000);
+      timer = setTimeout(() => reject(new Error('Hook-spool timestamp fixture exceeded 45 seconds')), FIXTURE_HANG_GUARD_MS);
     })]);
     const output = await new Response(child.stdout).text() + await new Response(child.stderr).text();
     expect(exitCode, output).toBe(0);
@@ -24,4 +27,4 @@ it('retrieves delayed observations and a Stop summary on their capture day', asy
     if (child && child.exitCode === null) { child.kill(); await child.exited; }
     rmSync(dataDir, { recursive: true, force: true });
   }
-}, 10000);
+}, FIXTURE_HANG_GUARD_MS + 15_000);
