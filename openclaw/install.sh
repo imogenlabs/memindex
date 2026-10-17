@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly MIN_BUN_VERSION="1.1.14"
+# 1.2 is the first Bun that reads the text plugin/bun.lock the release ships.
+readonly MIN_BUN_VERSION="1.2.0"
 readonly INSTALLER_VERSION="1.0.0"
 
 # Where this installer gets MemIndex: the public npm registry entry for the
@@ -717,6 +718,17 @@ install_plugin() {
 
   fetch_release "$build_dir"
 
+  # The release ships plugin/ without node_modules. Install the worker's locked
+  # runtime dependencies (the step `npx memindex install` runs) into the
+  # download, before the installed plugin is replaced, so a failure here leaves
+  # the existing install alone.
+  local bun_bin="${BUN_PATH:-bun}"
+  info "Installing the worker's runtime dependencies..."
+  if ! (cd "${build_dir}/release/package/plugin" && "$bun_bin" install --frozen-lockfile --ignore-scripts 2>&1); then
+    error "Failed to install the MemIndex worker's dependencies; nothing was changed."
+    exit 1
+  fi
+
   local existing_plugin_dir="$MEMINDEX_EXTENSION_DIR"
   if [[ -d "$existing_plugin_dir" ]]; then
     info "Removing existing MemIndex plugin at ${existing_plugin_dir}..."
@@ -845,16 +857,6 @@ install_plugin() {
     info "Copying core plugin files to ${extension_dir}..."
 
     cp -R "${repo_root}/plugin" "${extension_dir}/"
-
-    # The release ships plugin/ without node_modules; the worker needs its
-    # locked runtime dependencies (the same step `npx memindex install` runs).
-    local bun_bin="${BUN_PATH:-bun}"
-    info "Installing the worker's runtime dependencies..."
-    if ! (cd "${extension_dir}/plugin" && "$bun_bin" install --frozen-lockfile --ignore-scripts 2>&1); then
-      error "Failed to install the MemIndex worker's dependencies"
-      error "Try manually: cd ${extension_dir}/plugin && bun install --frozen-lockfile --ignore-scripts"
-      exit 1
-    fi
 
     local root_version
     root_version="$(node -e "console.log(require('${repo_root}/package.json').version)")"
