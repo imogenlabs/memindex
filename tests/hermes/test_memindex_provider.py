@@ -86,11 +86,14 @@ class FakeMemIndex:
                     if self.path.startswith(prefix):
                         status, reply = answer
                 payload = reply.encode() if isinstance(reply, str) else json.dumps(reply).encode()
-                self.send_response(status)
-                self.send_header("content-type", "text/plain" if isinstance(reply, str) else "application/json")
-                self.send_header("content-length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
+                try:
+                    self.send_response(status)
+                    self.send_header("content-type", "text/plain" if isinstance(reply, str) else "application/json")
+                    self.send_header("content-length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # the client gave up first (the hung-worker test)
 
             do_GET = _handle
             do_POST = _handle
@@ -418,8 +421,12 @@ class RegisterTest(unittest.TestCase):
         self.assertTrue(first_client.flush(5.0))
         tools = [(r["body"]["contentSessionId"], r["body"]["tool_response"])
                  for r in fake.requests if r["path"] == "/api/sessions/observations"]
-        self.assertEqual(tools, [("gateway-a", "from a"), ("gateway-b", "from b"),
-                                 ("gateway-a", "a again"), ("gateway-a2", "a2")])
+        # The two providers send on their own threads, so only the order
+        # within one provider is fixed.
+        self.assertEqual(sorted(tools), sorted([("gateway-a", "from a"), ("gateway-b", "from b"),
+                                                ("gateway-a", "a again"), ("gateway-a2", "a2")]))
+        first_order = [t for t in tools if t[0].startswith("gateway-a")]
+        self.assertEqual(first_order, [("gateway-a", "from a"), ("gateway-a", "a again"), ("gateway-a2", "a2")])
         first.shutdown()
 
     def test_a_ctx_without_hooks_still_registers_the_provider(self):
