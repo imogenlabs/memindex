@@ -260,6 +260,7 @@ export interface SettingsDefaults {
   MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: string;
   MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS: string;
   MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS: string;
+  MEMINDEX_CHROMA_MEMORY_LIMIT_MB: string;      // AMEM-79: restart chroma-mcp above this much memory; 0 = no cap
   MEMINDEX_CHROMA_EMBEDDING_FUNCTION: string;  // chroma-mcp embedding function for new collections
   MEMINDEX_CHROMA_UVX_PATH: string;            // uvx binary (or its folder) to launch chroma-mcp with
   MEMINDEX_SEARCH_RECENCY_DAYS: string;        // Implicit 90-day recency window on date-less semantic searches (#4770); 0 = no window
@@ -487,6 +488,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: '120000',
     MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS: '600000', // Chroma embedding/index writes can exceed the MCP SDK's 60s default
     MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS: '5000', // Bound burst imports without changing normal live indexing
+    MEMINDEX_CHROMA_MEMORY_LIMIT_MB: '2048',  // Memory cap for the local chroma-mcp process tree; 0 turns it off
     // Embedding function used when creating the Chroma collection. 'default' is
     // the local all-MiniLM-L6-v2 (English-tuned). The pinned chroma-mcp also
     // accepts 'openai', 'cohere', 'jina', 'voyageai' and 'roboflow'; those are
