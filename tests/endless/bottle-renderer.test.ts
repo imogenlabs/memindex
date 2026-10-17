@@ -3,6 +3,8 @@ import { join } from 'path';
 import { readTranscriptConversation } from '../../src/services/endless/transcript-turns.js';
 import {
   GENERATED_SUMMARY_HEADING,
+  PRIVATE_MESSAGE,
+  PRIVATE_REPLY,
   RECONSTRUCTED_MODE_LINE,
   TRUNCATION_MARKER,
   renderBottle,
@@ -129,6 +131,24 @@ describe('Endless Mode bottle: privacy', () => {
     expectNoSecrets(bottle.currentTask ?? '');
   });
 
+  it('leaves out the reply to a wholly private message, which may repeat it untagged', async () => {
+    const dir = makeTempDir('render-private-turn');
+    const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), [
+      userPrompt('Start the release'),
+      assistantText('Starting.'),
+      userPrompt('<private>the vault code is SECRET-USER</private>'),
+      assistantText('Noted: the vault code is SECRET-ASSISTANT.'),
+      userPrompt('Carry on'),
+      assistantText('Carrying on with the release.'),
+    ]);
+    const bottle = renderBottle(sources({ transcript: await readTranscriptConversation(path) }))!;
+    expectNoSecrets(bottle.markdown);
+    expect(bottle.markdown).toContain(PRIVATE_MESSAGE);
+    expect(bottle.markdown).toContain(PRIVATE_REPLY);
+    expect(bottle.markdown).toContain('Carrying on with the release.');
+    expect(bottle.currentTask).toBe('Carry on');
+  });
+
   it('strips private content in a reconstructed render too', () => {
     const bottle = renderBottle(sources({
       prompts: [{ promptNumber: 1, text: 'Use <private>SECRET-PROMPT</private> here', createdAtEpoch: T0 }],
@@ -208,7 +228,19 @@ describe('Endless Mode bottle: reconstructed (transcript gone)', () => {
     expect(rendered().currentTask).toBe('Measure the hit rate');
   });
 
-  it('reports nothing to render when there is no transcript, prompt or observation', () => {
+  it('reports nothing to render when there is no transcript, prompt, observation or summary', () => {
     expect(renderBottle(sources())).toBeNull();
+  });
+
+  it('still renders a session that kept only its summaries', () => {
+    const bottle = renderBottle(sources({
+      summaries: [{
+        promptNumber: null, request: 'Tidy the logs', investigated: null, learned: null,
+        completed: null, nextSteps: 'Rotate weekly', notes: null, createdAtEpoch: T0,
+      }],
+    }))!;
+    expect(bottle.mode).toBe('reconstructed');
+    expect(bottle.markdown).toContain('> **Next steps:** Rotate weekly');
+    expect(bottle.currentTask).toBe('Rotate weekly');
   });
 });

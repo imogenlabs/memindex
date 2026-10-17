@@ -142,7 +142,20 @@ function summaryBlock(summary: BottleSummary): string[] {
 /** The text a person sent, as the bottle shows it. */
 function promptBody(text: string): string {
   const body = clean(text);
-  return body || '_(a message with no text, or one kept private)_';
+  if (body) return body;
+  return isWhollyPrivate(text) ? PRIVATE_MESSAGE : '_(a message with no text)_';
+}
+
+export const PRIVATE_MESSAGE = '_(a private message — not recorded)_';
+export const PRIVATE_REPLY = '_(the reply to a private message — not recorded)_';
+
+/**
+ * A message that had text and nothing left after the privacy filter. Its
+ * replies are left out too: Claude may have repeated the private text without
+ * any tag, the same reason the worker records nothing for such a turn.
+ */
+function isWhollyPrivate(text: string): boolean {
+  return text.trim().length > 0 && !clean(text);
 }
 
 function isTruncatedPrompt(storedText: string): boolean {
@@ -246,6 +259,10 @@ function renderFull(sources: BottleSources, transcript: TranscriptConversation):
     lines.push('---');
     if (turn.prompt) lines.push(heading('User', turn.prompt.timestampMs), promptBody(turn.prompt.text), '');
     lines.push(...whatHappened(observationsBySlot.get(index) ?? []));
+    if (turn.prompt && isWhollyPrivate(turn.prompt.text)) {
+      if (turn.replies.length > 0) lines.push(heading('Assistant', turn.replies[0].timestampMs), PRIVATE_REPLY, '');
+      return;
+    }
     for (const reply of turn.replies) {
       const text = clean(reply.text);
       if (text) lines.push(heading('Assistant', reply.timestampMs), text, '');
@@ -301,12 +318,13 @@ function renderReconstructed(sources: BottleSources): RenderedBottle {
 
 /**
  * The bottle for a session, or null when there is nothing to put in it (no
- * conversation in the transcript, and no stored prompts or observations).
+ * conversation in the transcript, and no stored prompts, observations or
+ * summaries).
  */
 export function renderBottle(sources: BottleSources): RenderedBottle | null {
   if (sources.transcript && sources.transcript.turns.length > 0) {
     return renderFull(sources, sources.transcript);
   }
-  if (sources.prompts.length === 0 && sources.observations.length === 0) return null;
+  if (sources.prompts.length === 0 && sources.observations.length === 0 && sources.summaries.length === 0) return null;
   return renderReconstructed(sources);
 }

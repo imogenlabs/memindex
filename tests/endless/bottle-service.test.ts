@@ -120,6 +120,18 @@ describe('renderBottleForSession', () => {
     const compacted = await renderBottleForSession(store, { contentSessionId: SESSION_ID, transcriptPath, requireCompaction: true }, { dataDir, claudeConfigDir });
     expect(compacted.status).toBe('rendered');
   });
+
+  it('on resume treats an existing bottle as proof of compaction when the transcript is gone', async () => {
+    seedSession();
+    const missing = join(claudeConfigDir, 'projects', '-work-app', `${SESSION_ID}.jsonl`);
+    const none = await renderBottleForSession(store, { contentSessionId: SESSION_ID, transcriptPath: missing, requireCompaction: true }, { dataDir, claudeConfigDir });
+    expect(none).toEqual({ status: 'skipped', reason: 'not_compacted' });
+
+    mkdirSync(bottlesDir(dataDir), { recursive: true });
+    writeFileSync(bottlePathFor(SESSION_ID, dataDir), 'earlier record');
+    const outcome = await renderBottleForSession(store, { contentSessionId: SESSION_ID, transcriptPath: missing, requireCompaction: true }, { dataDir, claudeConfigDir });
+    expect(outcome.status === 'rendered' && outcome.mode).toBe('reconstructed');
+  });
 });
 
 describe('bottle archive (/clear)', () => {

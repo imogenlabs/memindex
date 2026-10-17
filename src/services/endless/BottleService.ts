@@ -164,7 +164,10 @@ export async function renderBottleForSession(
   }
   // A resumed session that was never compacted is restored in full by Claude
   // Code; pointing it at a record of what it already holds only costs tokens.
-  if (request.requireCompaction && !transcript?.compacted) {
+  // A bottle already on disk is proof of an earlier compaction too, for when
+  // the transcript cannot be read.
+  const bottlePath = bottlePathFor(request.contentSessionId, options.dataDir);
+  if (request.requireCompaction && !transcript?.compacted && !existsSync(bottlePath)) {
     return { status: 'skipped', reason: 'not_compacted' };
   }
 
@@ -183,7 +186,6 @@ export async function renderBottleForSession(
   });
   if (!rendered) return { status: 'skipped', reason: 'nothing_to_render' };
 
-  const bottlePath = bottlePathFor(request.contentSessionId, options.dataDir);
   mkdirSync(bottlesDir(options.dataDir), { recursive: true, mode: 0o700 });
   writeFileAtomic(bottlePath, rendered.markdown, { mode: BOTTLE_FILE_MODE });
   return {
