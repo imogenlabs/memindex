@@ -84,8 +84,10 @@ const ATTRIBUTION_LINE = /Apache-2\.0/;
 const LEGACY_IDENTIFIERS = [
   // Old environment and settings keys keep working; MEMINDEX_* wins.
   { token: /^\$?(?:[A-Za-z_$][\w$]*\.)*CLAUDE_MEM(?:_[A-Z0-9_]*)?(?::-)?$/, code: true },
-  // Data directory migrated on first run from earlier installs.
+  // Data directory and database of earlier installs, read by migration and
+  // `memindex import` (AMEM-69).
   { token: /^\.claude-mem$/, code: true },
+  { token: /^claude-mem\.db$/, code: true },
   // Context tag written by earlier versions, stripped from transcripts.
   { token: /^claude-mem-context$/, code: true },
   // On-disk per-project rules folder that existing users already have.
