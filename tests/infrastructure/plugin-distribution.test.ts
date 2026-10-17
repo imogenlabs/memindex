@@ -617,7 +617,7 @@ describe('Plugin Distribution - Non-blocking bookkeeping hooks (#3206)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Spawn-contract templating (plans/02-spawn-contract-templating.md)
+// Spawn-contract templating: hook and MCP command strings come from one generator
 // ---------------------------------------------------------------------------
 
 const ccTrailing = (...tail: string[]) => [

@@ -1403,7 +1403,7 @@ function printWorkerAliasHelp(): never {
 }
 
 function runServerServiceCli(command: string, extraArgs: string[] = []): void {
-  // Plan §1c line 149: try the post-rename script first, then fall back
+  // Try the post-rename script first, then fall back
   // to the legacy `server-beta-service.cjs` so users running against an
   // already-installed plugin cache (built before the rename) continue to
   // dispatch without a forced reinstall.

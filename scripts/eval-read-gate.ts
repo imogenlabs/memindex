@@ -8,7 +8,7 @@
  *
  * 1. Requires plugin/scripts/worker-service.cjs built with the gate, and
  *    provisions the plugin's tree-sitter CLI the way a real install does: the
- *    gate only denies where smart_outline can parse (D9).
+ *    gate only denies where smart_outline can parse.
  * 2. Starts one worker per arm, each with its own data dir under
  *    .scratch/read-gate-eval/<timestamp>/<arm>/data and its own free port, both
  *    seeded with the same observations of the fixture file.
@@ -361,7 +361,7 @@ function verdict(
   return { id, description, status: passed ? 'pass' : 'fail', detail };
 }
 
-/** The plan's verdicts (plans/2026-10-05-file-read-gate-restore.md, 5.2 step 7), with the deny size split. */
+/** Turns the run evidence into the eval verdicts, with the deny size split. */
 export function decideVerdicts(runs: RunEvidence[]): Verdict[] {
   const gateOnLargeFileRuns = runs.filter(run => run.caseName === CASE_GATE_ON_LARGE_FILE);
   const gateOnEditRuns = runs.filter(run => run.caseName === CASE_GATE_ON_EDITS);
@@ -759,7 +759,7 @@ function removeStagedSuite(): void {
 }
 
 // ---------------------------------------------------------------------------
-// tree-sitter CLI (D9: the gate only denies where smart_outline can parse)
+// tree-sitter CLI (the gate only denies where smart_outline can parse)
 // ---------------------------------------------------------------------------
 
 export interface TreeSitterProvisioning {
@@ -809,7 +809,7 @@ async function provisionPluginTreeSitterCli(): Promise<TreeSitterProvisioning> {
     throw new Error(
       `Could not provision the tree-sitter CLI the plugin uses (${relativeBinaryPath}): ${failure.message}`
         + (output ? `\n${output.slice(-2000)}` : '')
-        + '\nWithout it the gate stays dormant (D9). A missing tree-sitter-cli package means npm run build has not'
+        + '\nWithout it the gate stays dormant. A missing tree-sitter-cli package means npm run build has not'
         + ' installed the plugin\'s dependencies; a failed download needs network access to the tree-sitter releases.',
     );
   }
@@ -823,7 +823,7 @@ function isSameFile(left: string, right: string): boolean {
 }
 
 /**
- * D9's precondition as the built hook evaluates it: resolveTreeSitterBinPath()
+ * The tree-sitter precondition as the built hook evaluates it: resolveTreeSitterBinPath()
  * from plugin/scripts (tree-sitter-cli beside the plugin first, else the bare
  * name on PATH), then isTreeSitterCliAvailable() on that answer. Stricter than
  * the hook in two ways: the answer must be the plugin's own provisioned copy,
@@ -846,12 +846,12 @@ export function checkPluginTreeSitterCli(searchPath: string, provisionedBinaryPa
   let failure: string | null = null;
   if (!available) {
     failure = `tree-sitter CLI not provisioned for the plugin: the built hook resolves "${shownPath}", which `
-      + `${path.isAbsolute(resolvedPath) ? 'does not exist' : 'is not on PATH'}, so the gate stays dormant (D9) and smart_outline cannot parse`;
+      + `${path.isAbsolute(resolvedPath) ? 'does not exist' : 'is not on PATH'}, so the gate stays dormant and smart_outline cannot parse`;
   } else if (!path.isAbsolute(resolvedPath) || !isSameFile(resolvedPath, provisionedBinaryPath)) {
     failure = `the built hook resolves the tree-sitter CLI as "${shownPath}", not the plugin's provisioned `
-      + `${path.relative(repoRoot, provisionedBinaryPath)}, so the gate (D9) would depend on this machine's PATH instead of the plugin's own copy`;
+      + `${path.relative(repoRoot, provisionedBinaryPath)}, so the gate would depend on this machine's PATH instead of the plugin's own copy`;
   } else if (!version) {
-    failure = `tree-sitter CLI not usable by the plugin: "${shownPath}" does not answer --version, so smart_outline cannot parse (D9)`;
+    failure = `tree-sitter CLI not usable by the plugin: "${shownPath}" does not answer --version, so smart_outline cannot parse`;
   }
   return { resolvedPath: shownPath, available, version, failure };
 }
@@ -1128,7 +1128,7 @@ function runPreflight(arms: EvalArm[], seeded: SeededObservation[]): PreflightCh
 function formatPreflight(treeSitter: PluginTreeSitterCheck, checks: PreflightCheck[], seededCount: number): string {
   const treeSitterLine = [
     '  plugin'.padEnd(11),
-    'tree-sitter CLI the built hook resolves (D9)'.padEnd(50),
+    'tree-sitter CLI the built hook resolves'.padEnd(50),
     (treeSitter.failure ? 'FAIL' : 'PASS').padEnd(5),
     ''.padStart(8),
     `  ${treeSitter.resolvedPath}${treeSitter.version ? `, ${treeSitter.version}` : ''}`,
@@ -1349,7 +1349,7 @@ interface Summary {
   evalExitCode: number;
   evalCostUsd: number | null;
   fixtures: FixtureInfo[];
-  /** The CLI provisioned for the plugin, and what the built hook resolved in the pre-flight (D9). */
+  /** The CLI provisioned for the plugin, and what the built hook resolved in the pre-flight. */
   treeSitter: TreeSitterProvisioning & { resolvedByPlugin: PluginTreeSitterCheck };
   seededObservations: SeededObservation[];
   preflight: PreflightCheck[];
@@ -1470,7 +1470,7 @@ function renderSummaryMarkdown(summary: Summary, reportDirectory: string): strin
     '',
     '| Arm | Check | Result | Wall time |',
     '| --- | --- | --- | ---: |',
-    `| plugin | tree-sitter CLI the built hook resolves (D9): ${summary.treeSitter.resolvedByPlugin.resolvedPath} | `
+    `| plugin | tree-sitter CLI the built hook resolves: ${summary.treeSitter.resolvedByPlugin.resolvedPath} | `
       + `${summary.treeSitter.resolvedByPlugin.failure ? 'FAIL' : 'PASS'} | |`,
     ...summary.preflight.map(check =>
       `| gate ${check.arm.toUpperCase()} | ${check.name} | ${check.failures.length === 0 ? 'PASS' : 'FAIL'} | ${check.wallTimeMs} ms |`),
@@ -1543,7 +1543,7 @@ async function main(): Promise<number> {
       await waitForWorkerReadiness(arm);
     }
 
-    // D9 first: a gate that cannot reach the tree-sitter CLI stays dormant, and
+    // tree-sitter first: a gate that cannot reach the tree-sitter CLI stays dormant, and
     // that cause must read as such rather than as a deny that never came.
     const treeSitter = {
       ...provisionedTreeSitter,
