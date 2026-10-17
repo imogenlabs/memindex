@@ -87,6 +87,18 @@ Needs Node 20+, Bun and uv.
   (`docs/public/usage/memory-ingest.mdx`).
 - `memindex project merge <from> <into> [--dry-run]` — folds one project's memory into another.
 
+## Endless Mode (AMEM-74)
+
+After Claude Code compacts a session, or resumes one that was compacted, the SessionStart context hook asks the worker
+(POST `/api/sessions/render-bottle`, `wait: true`) to write the session's record to `<data dir>/bottles/<session>.md`
+and injects a short pointer telling Claude to read it and continue. The record is a pure render
+(`src/services/endless/BottleRenderer.ts`) of the transcript's messages word for word plus one line per observation;
+with the transcript gone it is rebuilt from stored prompts, observations and summaries (summaries only as quoted
+"generated" blocks). Any failure falls through to the usual SessionStart path. A never-compacted resume still adds
+nothing (prompt cache). `/clear` moves the record to `bottles/archive/` from SessionEnd (reason `clear`). Worker
+runtime and Claude Code only. Setting `MEMINDEX_ENDLESS_MODE_ENABLED` (default on). Docs:
+`docs/public/usage/endless-mode.mdx`.
+
 ## Where things are
 
 - Source: `src/`. Worker service: `src/services/worker-service.ts`.

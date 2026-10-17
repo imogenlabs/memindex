@@ -12,6 +12,7 @@ It works with Claude Code and Codex.
 
 - **Remembers across sessions.** Every session's work is saved as short observations and summaries in a local database.
 - **Brings context back on its own.** A new session starts with the notes that matter for the project you are in.
+- **Keeps long sessions going (Endless Mode).** When Claude Code compacts a long session, MemIndex writes the whole session down and Claude picks up exactly where it was, instead of from a short summary.
 - **Lets the agent search its memory.** Three search tools work in steps: a short index first, then the timeline around a result, then full details only for what is needed. That keeps searches cheap.
 - **Keeps everything on your machine.** Memory lives in a local SQLite database, with a local vector store for searching by meaning.
 - **Shows you what it knows.** A local web viewer lists every session and observation.
