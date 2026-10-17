@@ -265,7 +265,7 @@ export function readOldPluginSnapshot(snapshotPath: string): { payload: ImportPa
     }
 
     return {
-      payload: { sessions: [...sessions, ...stubSessionsForOrphans(sessions, [observations, summaries])], summaries, observations, prompts },
+      payload: { sessions, summaries, observations, prompts, stubSessions: stubSessionsForOrphans(sessions, [observations, summaries]) },
       schemaVersion,
     };
   } finally {
@@ -276,10 +276,12 @@ export function readOldPluginSnapshot(snapshotPath: string): { payload: ImportPa
 /**
  * Old databases hold observations and summaries whose session row is gone
  * (written while foreign keys were off, #3378). They are still the user's
- * memory, so each orphaned session id gets a minimal completed session, the
- * same stub the migration chain creates before its rebuilds
- * (repairOrphanedSessionParents). Its content id is the memory id, so a second
- * import finds it again instead of adding another.
+ * memory, so each orphaned session id has a minimal completed session ready,
+ * the same stub the migration chain creates before its rebuilds
+ * (repairOrphanedSessionParents). These are not rows of the source: the
+ * importer adds one only when a row it is inserting needs it (see
+ * MemoryRowImporter), never for memory MemIndex already holds. Its content id
+ * is the memory id, so a second import finds it again.
  */
 function stubSessionsForOrphans(sessions: Row[], children: Row[][]): Row[] {
   const known = new Set(sessions.map(session => session.memory_session_id).filter(id => typeof id === 'string'));

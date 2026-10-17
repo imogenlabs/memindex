@@ -49,6 +49,12 @@ export interface ExistingMemoryImportResult {
   prompts: ImportKindCounts;
   observations: ImportKindCounts;
   summaries: ImportKindCounts;
+  /**
+   * Stand-in sessions written (or, in a preview, to be written) for imported
+   * observations and summaries whose own session is missing from the source.
+   * Not counted in `sessions`, which counts the source's session rows only.
+   */
+  stubSessionsAdded: number;
   rejectedExamples: Array<{ kind: ImportRowKind; reason: string }>;
   /** The copy of MemIndex's database taken before the first write, if one was needed. */
   backupPath: string | null;
@@ -235,7 +241,7 @@ async function writeImport(prepared: PreparedImport, opts: {
 }): Promise<ExistingMemoryImportResult> {
   const dryRun = opts.dryRun ?? false;
   const { source, payload, sourceVersion } = prepared;
-  const importer = new MemoryRowImporter(opts.store);
+  const importer = new MemoryRowImporter(opts.store, payload.stubSessions);
   const total = rowCount(payload);
   let backupPath: string | null = null;
 
@@ -266,6 +272,7 @@ async function writeImport(prepared: PreparedImport, opts: {
     prompts: counts(payload.prompts.length, stats.promptsImported, stats.promptsSkipped, rejected.prompts.length),
     observations: counts(payload.observations.length, stats.observationsImported, stats.observationsSkipped, rejected.observations.length),
     summaries: counts(payload.summaries.length, stats.summariesImported, stats.summariesSkipped, rejected.summaries.length),
+    stubSessionsAdded: importer.stubSessionsCreated,
     rejectedExamples: (Object.keys(rejected) as ImportRowKind[])
       .flatMap(kind => rejected[kind].map(rejection => ({ kind, reason: rejection.reason })))
       .slice(0, REJECTED_EXAMPLES),

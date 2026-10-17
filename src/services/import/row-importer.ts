@@ -133,7 +133,34 @@ export class MemoryRowImporter {
   private readonly sessionContextByKey = new Map<string, SessionContext>();
   private readonly sessionContextsByContentId = new Map<string, SessionContext[]>();
 
-  constructor(private readonly store: SessionStore) {}
+  /** Stand-in sessions written because an inserted row had no parent (see ImportPayload.stubSessions). */
+  stubSessionsCreated = 0;
+
+  private readonly stubParents = new Map<string, Record<string, unknown>>();
+
+  constructor(private readonly store: SessionStore, stubSessions: Array<Record<string, unknown>> = []) {
+    for (const stub of stubSessions) {
+      if (typeof stub.memory_session_id === 'string') this.stubParents.set(stub.memory_session_id, stub);
+    }
+  }
+
+  /**
+   * Insert a child row; if the insert is refused for want of its session and a
+   * stand-in exists for that session, write the stand-in and try once more.
+   * A row MemIndex already holds is matched before any insert, so it never
+   * causes a stand-in to be written.
+   */
+  private withStubParent(memorySessionId: unknown, insert: () => { imported: boolean; id: number }): { imported: boolean; id: number } {
+    try {
+      return insert();
+    } catch (error) {
+      const stub = typeof memorySessionId === 'string' ? this.stubParents.get(memorySessionId) : undefined;
+      if (!stub || !(error instanceof Error) || !error.message.includes('FOREIGN KEY constraint failed')) throw error;
+      this.stubParents.delete(memorySessionId as string);
+      if (this.store.importSdkSession(stub as any).imported) this.stubSessionsCreated++;
+      return insert();
+    }
+  }
 
   rejectedCounts() {
     return {
@@ -165,7 +192,8 @@ export class MemoryRowImporter {
 
   importSummaries(rows: unknown, offset = 0): void {
     this.importEachRow('summaries', rows, offset, (summary) => {
-      const result = this.store.importSessionSummary(this.remapImportedMemorySession(summary));
+      const row = this.remapImportedMemorySession(summary);
+      const result = this.withStubParent(row.memory_session_id, () => this.store.importSessionSummary(row));
       if (result.imported) {
         this.stats.summariesImported++;
         this.importedIds.summaries.push(result.id);
@@ -180,7 +208,7 @@ export class MemoryRowImporter {
     const imported: Array<{ id: number; obs: any }> = [];
     this.importEachRow('observations', rows, offset, (obs) => {
       const observation = this.remapImportedMemorySession(obs);
-      const result = this.store.importObservation(observation);
+      const result = this.withStubParent(observation.memory_session_id, () => this.store.importObservation(observation));
       if (result.imported) {
         this.stats.observationsImported++;
         this.importedIds.observations.push(result.id);
