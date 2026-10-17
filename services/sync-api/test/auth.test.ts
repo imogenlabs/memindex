@@ -45,7 +45,7 @@ describe("authenticateRequest", () => {
 			const body = await result.response.json() as Record<string, unknown>;
 			expect(body.code).toBe("subscription_inactive");
 			expect(body.status).toBe("past_due");
-			expect(String(body.message)).toContain("cmem.ai/pro");
+			expect(String(body.message)).toContain("memindex.ai/pricing");
 		}
 	});
 

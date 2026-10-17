@@ -1,6 +1,6 @@
 """Sessions, devices, per-session evidence and the transcript join (plan Phase 2.1).
 
-Copied from /workspace/weekly-cost-workflow/weekly_report.py:44-86 (sessions, devices, evidence),
+Copied from weekly_report.py:44-86 (sessions, devices, evidence),
 :137 (join key) and :151-156 (unmatched transcripts). Not copied on purpose: :54-56 (seat names and
 device UUIDs) and :158-168 (gateway log parsing). Devices are labeled local / remote-1 / remote-2 in
 first-seen order; UUIDs only ever leave this module as short hashes.

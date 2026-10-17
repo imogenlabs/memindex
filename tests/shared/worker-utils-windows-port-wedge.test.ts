@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, mock, spyOn } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import * as realInfrastructure from '../../src/services/infrastructure/index.js';
@@ -24,7 +24,17 @@ const PLUGIN_VERSION = '13.12.4';
 const STALE_VERSION = '13.12.1';
 const STALE_PID = 28296;
 
+const STANDBY_PID = 4343;
+const STANDBY_PORT = 47555;
+
+// Successor launches only. Since AMEM-78 the new worker first starts as a
+// standby on its own port (counted in standbyLaunches) and reaches the worker
+// port only by promotion, after the old worker's port is bindable again.
 const spawnCalls: string[] = [];
+const standbyLaunches: string[] = [];
+let standbyUp = false;
+let promoted = false;
+let dataDir = '';
 const killCalls: number[] = [];
 let versionMatch = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION as string | null };
 let ownedPidInfo: { pid: number; port: number; startedAt: string } | null = null;
@@ -58,10 +68,18 @@ mock.module('../../src/supervisor/index.js', () => ({
 }));
 mock.module('../../src/services/infrastructure/ProcessManager.js', () => ({
   ...realProcessManagerSnapshot,
-  spawnDetachedWorkerDaemon: (runtimePath: string) => {
+  spawnDetachedWorkerDaemon: (runtimePath: string, _scriptPath: string, env: NodeJS.ProcessEnv) => {
+    if (env.MEMINDEX_WORKER_STANDBY === '1') {
+      standbyLaunches.push(runtimePath);
+      standbyUp = true;
+      writeFileSync(join(dataDir, 'worker-standby.json'), JSON.stringify({
+        pid: STANDBY_PID, port: STANDBY_PORT, version: PLUGIN_VERSION, startedAt: new Date().toISOString(),
+      }));
+      return STANDBY_PID;
+    }
     spawnCalls.push(runtimePath);
     successorUp = true;
-    return 4343;
+    return 4344;
   },
 }));
 mock.module('../../src/shared/kill-process-tree.js', () => ({
@@ -91,10 +109,14 @@ function okResponse(body: Record<string, unknown>): Promise<Response> {
 describe('Windows orphaned-listener wedge after the version recycle (#3416)', () => {
   const originalFetch = global.fetch;
   const originalScript = process.env.MEMINDEX_WORKER_SCRIPT_PATH;
+  const originalDataDir = process.env.MEMINDEX_DATA_DIR;
   let scriptDir: string;
 
   beforeEach(() => {
     spawnCalls.length = 0;
+    standbyLaunches.length = 0;
+    standbyUp = false;
+    promoted = false;
     killCalls.length = 0;
     staleWorkerAlive = true;
     successorUp = false;
@@ -104,7 +126,21 @@ describe('Windows orphaned-listener wedge after the version recycle (#3416)', ()
     const scriptPath = join(scriptDir, 'worker-service.cjs');
     writeFileSync(scriptPath, '');
     process.env.MEMINDEX_WORKER_SCRIPT_PATH = scriptPath;
-    global.fetch = mock((url: string | URL | Request) => {
+    dataDir = join(scriptDir, 'data');
+    mkdirSync(dataDir);
+    process.env.MEMINDEX_DATA_DIR = dataDir;
+    global.fetch = mock((url: string | URL | Request, init?: RequestInit) => {
+      const target = typeof url === 'string' ? url : url.toString();
+      if (target.includes(`:${STANDBY_PORT}/`)) {
+        if (!standbyUp) return Promise.reject(Object.assign(new Error('connect ECONNREFUSED 127.0.0.1'), { code: 'ECONNREFUSED' }));
+        if (target.includes('/api/admin/promote') && (init?.method ?? 'GET') === 'POST') {
+          standbyUp = false;
+          promoted = true;
+          successorUp = true;
+          return okResponse({ status: 'promoted' });
+        }
+        return okResponse({ pid: STANDBY_PID, standby: true, version: PLUGIN_VERSION });
+      }
       // The wedged port refuses connections once the stale worker is gone —
       // exactly what was observed.
       if (!(staleWorkerAlive || successorUp)) {
@@ -122,6 +158,8 @@ describe('Windows orphaned-listener wedge after the version recycle (#3416)', ()
     global.fetch = originalFetch;
     if (originalScript === undefined) delete process.env.MEMINDEX_WORKER_SCRIPT_PATH;
     else process.env.MEMINDEX_WORKER_SCRIPT_PATH = originalScript;
+    if (originalDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+    else process.env.MEMINDEX_DATA_DIR = originalDataDir;
     rmSync(scriptDir, { recursive: true, force: true });
   });
 
@@ -142,6 +180,10 @@ describe('Windows orphaned-listener wedge after the version recycle (#3416)', ()
       // successor was spawned onto a port it could never bind.
       expect(await workerUtils.ensureWorkerRunning()).toBe(false);
       expect(killCalls).toEqual([STALE_PID]);
+      // The new worker was healthy before the kill, but it is never moved onto
+      // a port that cannot be bound, and no successor is launched onto it.
+      expect(standbyLaunches).toHaveLength(1);
+      expect(promoted).toBe(false);
       expect(spawnCalls).toHaveLength(0);
       const stillOpen = errorSpy.mock.calls.find(([, message]) => String(message).includes('still open after SIGKILL'));
       expect(stillOpen?.[2]).toMatchObject({ fix: expect.any(String) });
@@ -157,6 +199,9 @@ describe('Windows orphaned-listener wedge after the version recycle (#3416)', ()
 
     expect(await workerUtils.ensureWorkerRunning()).toBe(true);
     expect(killCalls).toEqual([STALE_PID]);
-    expect(spawnCalls).toHaveLength(1);
+    // The successor is the promoted standby: one launch, moved onto the port.
+    expect(standbyLaunches).toHaveLength(1);
+    expect(promoted).toBe(true);
+    expect(spawnCalls).toHaveLength(0);
   });
 });

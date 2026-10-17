@@ -36,7 +36,7 @@ class Review(unittest.TestCase):
 
     def test_apply_sets_source_and_leaves_unreviewed(self):
         li = self.items()
-        n = labels.apply_review(li, [dict(work_item_id="WI-1", category="Feature", failure_signals=["Looping", "Rework"], reviewed_by="alex", status="blocked")], "t")
+        n = labels.apply_review(li, [dict(work_item_id="WI-1", category="Feature", failure_signals=["Looping", "Rework"], reviewed_by="user", status="blocked")], "t")
         self.assertEqual(n, 1); self.assertEqual((li[0]["label_source"], li[0]["failure_type"], li[0]["status"], li[0]["reviewed_at_pt"]), ("human", "Looping", "blocked", "t"))
         self.assertEqual(li[1]["label_source"], "keyword")
         labels.apply_review(li, [dict(work_item_id="WI-2", category="Feature", reviewed_by="model-x")], "t")
@@ -44,8 +44,8 @@ class Review(unittest.TestCase):
 
     def test_file_level_reviewed_by_default(self):
         li = self.items()
-        n = labels.apply_review(li, dict(reviewed_by="Alex", items=[dict(work_item_id="WI-1", category="Feature")]), "t")
-        self.assertEqual((n, li[0]["label_source"], li[0]["reviewed_by"]), (1, "human", "Alex"))
+        n = labels.apply_review(li, dict(reviewed_by="user", items=[dict(work_item_id="WI-1", category="Feature")]), "t")
+        self.assertEqual((n, li[0]["label_source"], li[0]["reviewed_by"]), (1, "human", "user"))
         self.assertEqual(labels.apply_review(li, dict(items=[dict(work_item_id="WI-2", category="Feature")]), "t"), 0)
 
     def test_generated_review_template_inherits_file_level_reviewer(self):
@@ -54,20 +54,20 @@ class Review(unittest.TestCase):
         template = labels.review_entry(dict(li[0], session_ids=["session-1"], title="Feature work"), draft)
         self.assertIsNone(template["reviewed_by"])
         template["category"] = "Feature"
-        reviewed = dict(reviewed_by="Alex", items=[template])
+        reviewed = dict(reviewed_by="user", items=[template])
         self.assertEqual(labels.apply_review(li, reviewed, "t"), 1)
-        self.assertEqual((li[0]["reviewed_by"], li[0]["label_source"]), ("Alex", "human"))
+        self.assertEqual((li[0]["reviewed_by"], li[0]["label_source"]), ("user", "human"))
         self.assertIsNone(template["reviewed_by"])
 
     def test_explicit_entry_reviewer_overrides_file_default(self):
         li = self.items()
-        reviewed = dict(reviewed_by="Alex", items=[dict(work_item_id="WI-1", category="Feature", reviewed_by="model-x")])
+        reviewed = dict(reviewed_by="user", items=[dict(work_item_id="WI-1", category="Feature", reviewed_by="model-x")])
         self.assertEqual(labels.apply_review(li, reviewed, "t"), 1)
         self.assertEqual((li[0]["reviewed_by"], li[0]["label_source"]), ("model-x", "llm"))
 
     def test_empty_entry_reviewer_and_unconfirmed_category_remain_unreviewed(self):
         li = self.items()
-        reviewed = dict(reviewed_by="Alex", items=[
+        reviewed = dict(reviewed_by="user", items=[
             dict(work_item_id="WI-1", category="Feature", reviewed_by=""),
             dict(work_item_id="WI-2", category=None, reviewed_by=None),
         ])
@@ -76,20 +76,20 @@ class Review(unittest.TestCase):
 
     def test_confirming_a_category_keeps_the_draft_failure_signals(self):
         li = self.items(); li[0]["failure_signals"] = ["Recovery after miss"]; li[0]["failure_type"] = "Recovery after miss"
-        labels.apply_review(li, [dict(work_item_id="WI-1", category="Investigation", reviewed_by="Alex", failure_type=None, failure_signals=None)], "t")
+        labels.apply_review(li, [dict(work_item_id="WI-1", category="Investigation", reviewed_by="user", failure_type=None, failure_signals=None)], "t")
         self.assertEqual((li[0]["failure_signals"], li[0]["failure_type"], li[0]["label_source"]), (["Recovery after miss"], "Recovery after miss", "human"))
-        labels.apply_review(li, [dict(work_item_id="WI-1", category="Investigation", reviewed_by="Alex", failure_signals=[])], "t")
+        labels.apply_review(li, [dict(work_item_id="WI-1", category="Investigation", reviewed_by="user", failure_signals=[])], "t")
         self.assertEqual((li[0]["failure_signals"], li[0]["failure_type"]), ([], ""))
 
     def test_reviewed_title_replaces_the_draft_title(self):
         li = self.items(); li[0]["title"] = li[1]["title"] = "first prompt text"
-        labels.apply_review(li, [dict(work_item_id="WI-1", category="Feature", reviewed_by="Alex", title="Rollup shipped"), dict(work_item_id="WI-2", category="Feature", reviewed_by="Alex", title="")], "t")
+        labels.apply_review(li, [dict(work_item_id="WI-1", category="Feature", reviewed_by="user", title="Rollup shipped"), dict(work_item_id="WI-2", category="Feature", reviewed_by="user", title="")], "t")
         self.assertEqual((li[0]["title"], li[1]["title"]), ("Rollup shipped", "first prompt text"))
 
     def test_rejects_unknown_values(self):
         for bad in (dict(category="Rework"), dict(category="Feature", failure_type="Made up"), dict(category="Feature", label_source="magic"), dict(category="Feature", status="done")):
             with self.assertRaises(labels.ReviewError):
-                labels.apply_review(self.items(), [dict(work_item_id="WI-1", reviewed_by="Alex", **bad)], "t")
+                labels.apply_review(self.items(), [dict(work_item_id="WI-1", reviewed_by="user", **bad)], "t")
 
 
 if __name__ == "__main__":

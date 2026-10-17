@@ -1,6 +1,6 @@
 """OpenRouter public price list and per-model rate lookup (plan Phase 1.5).
 
-fetch() copied from /workspace/weekly-cost-workflow/fetch_prices.py:3-7 (extended with
+fetch() copied from fetch_prices.py:3-7 (extended with
 cache_write_1h); norm()/rate() copied from weekly_report.py:23-42 with the PRICE-TABLE
 fallback dropped (hard-coded path, plan Phase 0 A) and one rule change for 1h cache writes.
 Never prices silently at zero: a failed fetch without --prices is an error.

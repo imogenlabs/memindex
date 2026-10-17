@@ -75,6 +75,13 @@ jobs:
       - name: Verify committed plugin bundles
         run: bun test tests/infrastructure/version-consistency.test.ts tests/infrastructure/committed-plugin-bundles.test.ts
 
+      # Old product names may stay only where scripts/old-name-allowlist.cjs
+      # says why. The self-test proves the gate fires on a planted name.
+      - name: Old-name gate
+        run: |
+          node scripts/check-old-names.cjs --self-test
+          node scripts/check-old-names.cjs
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -96,6 +103,14 @@ jobs:
             exit 1
           fi
           echo "plugin/ matches a fresh build"
+
+      # Nothing that ships may carry the old project's author, his contacts and
+      # agents, or paths from his machines. It runs after the build so dist/,
+      # which npm ships, is read too. The self-test proves the gate fires.
+      - name: Shipped content gate
+        run: |
+          node scripts/check-shipped-content.cjs --self-test
+          node scripts/check-shipped-content.cjs
 
       # openclaw's suite lives outside tests/ (openclaw/src/index.test.ts), so
       # the sharded `test` job does not reach it — run it explicitly.
@@ -210,6 +225,27 @@ jobs:
             echo "::error::shard ${{ matrix.shard }} ran $ran tests, fewer than the $MIN_TESTS it must run"
             exit 1
           fi
+
+  # The agent-cost-report skill is Python (standard library only) and ships in
+  # plugin/skills plus four copies. Its own unit tests run in their own small
+  # job so they never spend the build job's time budget.
+  agent-cost-report:
+    name: agent-cost-report skill (Python)
+    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
+    timeout-minutes: 10
+    steps:
+      # AMEM-73: see "Give the workspace back" in server-runtime-e2e-docker.
+      - name: Give the workspace back to the runner user
+        run: |
+          if [ -d "$GITHUB_WORKSPACE" ]; then
+            docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
+          fi
+
+      - uses: actions/checkout@v4
+      - name: Test (agent-cost-report skill, Python)
+        run: |
+          python3 --version
+          python3 -B -m unittest discover -s plugin/skills/agent-cost-report/scripts/tests -t plugin/skills/agent-cost-report/scripts/tests -v
 
   # AMEM-19: the whole suite on macOS, on every pull request. Michael's daily
   # machine is a Mac and the Linux job cannot see its differences (BSD tools,

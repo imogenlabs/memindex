@@ -19,7 +19,7 @@ Each row uses one of four statuses:
 - `unsupported` — _(none left)_ Every row now says `native`, `adapter` or
                 `n/a`. This status stays in the legend so old links still read.
 
-The Server beta runtime is selected via `CLAUDE_MEM_RUNTIME=server-beta`. The
+The Server beta runtime is selected via `MEMINDEX_RUNTIME=server-beta`. The
 worker runtime remains the default for now.
 
 ## Session lifecycle (legacy `/api/sessions/*`)

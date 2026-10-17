@@ -14,8 +14,7 @@ Give your Cursor AI persistent memory across sessions. Your agent remembers what
 ### Quick Install (5 minutes)
 
 ```bash
-# Clone and build
-git clone https://github.com/thedotmack/claude-mem.git
+# Build from your checkout of the MemIndex source repository
 cd memindex && bun install && bun run build
 
 # Interactive setup (configures provider + installs hooks)
@@ -241,6 +240,6 @@ Install on Ubuntu: `apt-get install jq curl`
 
 ## See Also
 
-- [MemIndex Documentation](https://docs.claude-mem.ai)
+- [MemIndex Documentation](https://wiki.memindex.ai)
 - [Cursor Hooks Reference](../docs/context/cursor-hooks-reference.md)
-- [MemIndex Architecture](https://docs.claude-mem.ai/architecture/overview)
+- [MemIndex Architecture](https://wiki.memindex.ai)

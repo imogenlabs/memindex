@@ -527,6 +527,8 @@ mock.module('../../src/shared/hook-settings.js', () => ({
     MEMINDEX_PROVIDER: 'codex',
     MEMINDEX_EXCLUDED_PROJECTS: '',
     MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: 'true',
+    // Endless Mode has its own tests (tests/endless/); here resume and compact take the cache path.
+    MEMINDEX_ENDLESS_MODE_ENABLED: 'false',
   }),
 }));
 

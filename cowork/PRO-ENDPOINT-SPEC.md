@@ -6,7 +6,7 @@ cloud and pull compiled context back. Pro runs the worker + observer
 server-side; this is deliberately the same shape as the local pipeline so the
 existing worker code path can be reused.
 
-Client reference implementation: `scripts/cmem-hook.mjs` in the
+Client reference implementation: `scripts/memindex-hook.mjs` in the
 `memindex-cowork` plugin (this package).
 
 ---

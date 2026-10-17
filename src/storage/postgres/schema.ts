@@ -11,7 +11,7 @@ export const TEAM_ROLES_SCHEMA_VERSION = 2;
 
 // Phase 1b (SDK rename): the TS constant is renamed but the table-name
 // strings remain on `server_beta_*` since they are persisted DDL identifiers.
-// Plan §1d will migrate the table names in a coordinated DDL change.
+// Migrating the table names needs a separate, coordinated DDL change.
 export const SERVER_POSTGRES_TABLES = [
   'server_beta_schema_migrations',
   'teams',

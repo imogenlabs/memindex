@@ -168,7 +168,7 @@ def build_parser():
     r.add_argument("--classify", action="store_true", help="run the optional classifier on unsettled candidates (off by default, G8)")
     r.add_argument("--classify-budget", type=float, metavar="USD", help="hard cap per run for --classify (default $2.00, G8)")
     r.add_argument("--classify-model", metavar="MODEL", help=argparse.SUPPRESS)
-    r.add_argument("--rules-dir", metavar="DIR", help="house rule files with dated HARD headers (rule effectiveness, 2B.10)")
+    r.add_argument("--rules-dir", metavar="DIR", help="your rule files with dated HARD headers (rule effectiveness)")
     r.add_argument("--measured", metavar="FILE", help="measured.json from `measure-openrouter` (default: DIR/measured.json when present)")
     r.add_argument("--precision", metavar="FILE", help="JSON {pattern_key: precision} from the Phase 8.5 spot-check; tiles under 70%% move to Details")
     r.add_argument("--device-usage", metavar="FILE", action="append", default=[], help="device-usage-<label>.json export(s) from other machines to merge (repeatable)")
@@ -201,7 +201,7 @@ def build_parser():
     bs.add_argument("--out", required=True, metavar="FILE", help="behavior-spotcheck.md")
     bs.set_defaults(fn=cmd_sample)
 
-    sc = sub.add_parser("sync-check", help="compare SKILL.md, CHECKSUMS.txt and scripts/** against the house copy and the four mirrors; --write copies plugin -> destinations")
+    sc = sub.add_parser("sync-check", help="compare SKILL.md, CHECKSUMS.txt and scripts/** against the four mirror plugins in this repository; --write copies plugin -> destinations")
     sc.add_argument("--write", action="store_true", help="copy the plugin dir to every destination, then re-check")
     sc.add_argument("--dest", action="append", metavar="DIR", help="override the destination list (repeatable)")
     sc.set_defaults(fn=cmd_sync)

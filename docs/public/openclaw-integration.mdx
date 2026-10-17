@@ -227,7 +227,7 @@ After starting the gateway, check that the feed is connected:
    [memindex] Connected to SSE stream
    ```
 
-2. **Use the status command** — Run `/claude_mem_feed` in any OpenClaw chat to see:
+2. **Use the status command** — Run `/memindex_feed` in any OpenClaw chat to see:
    ```
    MemIndex Observation Feed
    Enabled: yes
@@ -317,22 +317,22 @@ The memindex worker service must be running on the same machine as the OpenClaw 
 
 ## Commands
 
-### /claude_mem_feed
+### /memindex_feed
 
 Show or toggle the observation feed status.
 
 ```
-/claude_mem_feed        # Show current status
-/claude_mem_feed on     # Request enable
-/claude_mem_feed off    # Request disable
+/memindex_feed        # Show current status
+/memindex_feed on     # Request enable
+/memindex_feed off    # Request disable
 ```
 
-### /claude_mem_status
+### /memindex_status
 
 Check worker health and session status.
 
 ```
-/claude_mem_status
+/memindex_status
 ```
 
 Returns worker status, port, active session count, and observation feed connection state.

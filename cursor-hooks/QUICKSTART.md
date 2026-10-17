@@ -108,4 +108,4 @@ Restart Cursor to load the hooks.
 
 - Read [README.md](README.md) for detailed documentation
 - Read [INTEGRATION.md](INTEGRATION.md) for architecture details
-- Visit [memindex docs](https://docs.claude-mem.ai) for full feature set
+- Visit [MemIndex docs](https://wiki.memindex.ai) for full feature set

@@ -13,7 +13,7 @@ import { OLD_PLUGIN_DB_FILENAME } from '../../services/import/old-plugin-locatio
 export type ExistingMemoryOfferOutcome = 'not-found' | 'already-offered' | 'hinted' | 'accepted' | 'declined';
 
 export interface ExistingMemoryOfferOptions {
-  /** The old plugin's data folder, normally ~/.claude-mem. */
+  /** The old plugin's data folder, normally `~/.claude-mem` in the home folder. */
   oldDataDir: string;
   /** MemIndex's data folder, where the "already offered" note is kept. */
   memindexDataDir: string;

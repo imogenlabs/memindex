@@ -114,6 +114,18 @@ use `tests/helpers/browser-wait.ts`, which also fails at once if Chrome exits. N
   (`docs/public/usage/memory-ingest.mdx`).
 - `memindex project merge <from> <into> [--dry-run]` — folds one project's memory into another.
 
+## Endless Mode (AMEM-74)
+
+After Claude Code compacts a session, or resumes one that was compacted, the SessionStart context hook asks the worker
+(POST `/api/sessions/render-bottle`, `wait: true`) to write the session's record to `<data dir>/bottles/<session>.md`
+and injects a short pointer telling Claude to read it and continue. The record is a pure render
+(`src/services/endless/BottleRenderer.ts`) of the transcript's messages word for word plus one line per observation;
+with the transcript gone it is rebuilt from stored prompts, observations and summaries (summaries only as quoted
+"generated" blocks). Any failure falls through to the usual SessionStart path. A never-compacted resume still adds
+nothing (prompt cache). `/clear` moves the record to `bottles/archive/` from SessionEnd (reason `clear`). Worker
+runtime and Claude Code only. Setting `MEMINDEX_ENDLESS_MODE_ENABLED` (default on). Docs:
+`docs/public/usage/endless-mode.mdx`.
+
 ## Where things are
 
 - Source: `src/`. Worker service: `src/services/worker-service.ts`.
@@ -129,6 +141,11 @@ use `tests/helpers/browser-wait.ts`, which also fails at once if Chrome exits. N
 - Upstream code we keep keeps its Apache 2.0 notice (`NOTICE`). Never remove it.
 - Customer-facing words follow the README: plain English, no internal names, no version numbers.
 - Agent work rules (batching, local review before push, one GitHub round): `/Volumes/Workspace/_tools/AGENT-RULES.md`.
+- **Never make this repo public with its current git history (AMEM-80).** The inherited `plans/` folder, `.agent-jobs/`
+  and `posthog-self-driving-report.md` were removed from the tree, but every past commit still holds them, including a
+  hackathon scorecard that names real developers. Rewrite the history first (for example `git filter-repo --path plans
+  --invert-paths`, and the same for the other two), or publish from a fresh history. A private copy is kept outside the
+  repo in `/Volumes/Workspace/memindex-research/inherited-plans/`.
 
 <!-- CANON:BEGIN — generated from deploy-pipeline/canon/ by tools/gen-agent-md.py. Do not edit between these markers; edit canon/*.md instead. -->
 

@@ -963,9 +963,8 @@ function writeMarketplaceInstallMarkers(
 /**
  * Install marketplace dependencies, strict-first.
  *
- * Phase 4 of plans/04-installer-transparency.md: the old code ALWAYS passed
- * `--legacy-peer-deps`, papering over any real peer conflict unconditionally.
- * Now we run strict first and only fall back to `--legacy-peer-deps` on a
+ * Passing `--legacy-peer-deps` every time would hide any real peer conflict,
+ * so we run strict first and only fall back to `--legacy-peer-deps` on a
  * confirmed ERESOLVE token, announced loudly. `--ignore-scripts` is the default
  * (v12.6.2 lesson: a transitive postinstall can hang the install).
  */

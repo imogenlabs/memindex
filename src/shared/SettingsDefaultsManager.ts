@@ -220,6 +220,7 @@ export interface SettingsDefaults {
   MEMINDEX_WELCOME_HINT_ENABLED: string;
   MEMINDEX_WORK_STATE_ENABLED: string;
   MEMINDEX_FILE_READ_GATE_ENABLED: string;
+  MEMINDEX_ENDLESS_MODE_ENABLED: string;
   MEMINDEX_FOLDER_CLAUDEMD_ENABLED: string;
   MEMINDEX_FOLDER_USE_LOCAL_MD: string;  
   MEMINDEX_TRANSCRIPTS_ENABLED: string;  
@@ -259,6 +260,7 @@ export interface SettingsDefaults {
   MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: string;
   MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS: string;
   MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS: string;
+  MEMINDEX_CHROMA_MEMORY_LIMIT_MB: string;      // AMEM-79: restart chroma-mcp above this much memory; 0 = no cap
   MEMINDEX_CHROMA_EMBEDDING_FUNCTION: string;  // chroma-mcp embedding function for new collections
   MEMINDEX_CHROMA_UVX_PATH: string;            // uvx binary (or its folder) to launch chroma-mcp with
   MEMINDEX_SEARCH_RECENCY_DAYS: string;        // Implicit 90-day recency window on date-less semantic searches (#4770); 0 = no window
@@ -313,7 +315,7 @@ export interface SettingsDefaults {
   MEMINDEX_GROK_BOT_INJECT_STANDING_LINE: string;
   // CCS Align (Worker Watch seat, Phase 0 breathing slice). Seat-owned middle
   // cache under ~/.memindex/ccs-align/<viewerId>/; pull-only, never a second
-  // writer on LFG/Orifice logs. See plans/2026-09-09-ccs-align.md.
+  // writer on LFG/Orifice logs.
   MEMINDEX_CCS_ALIGN_ENABLED: string;
   MEMINDEX_CCS_ALIGN_VIEWER_IDS: string;
   MEMINDEX_CCS_ALIGN_TRIGGER_TYPES: string;
@@ -443,6 +445,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_WELCOME_HINT_ENABLED: 'true',
     MEMINDEX_WORK_STATE_ENABLED: 'true',  // 'false' = no work-state section at SessionStart and no work_state_* MCP tools, for hosts that track work their own way
     MEMINDEX_FILE_READ_GATE_ENABLED: 'true',  // 'false' = never block a full-file Read; the file's observation timeline is still added as context
+    MEMINDEX_ENDLESS_MODE_ENABLED: 'true',  // 'false' = after a compaction Claude gets today's timeline instead of a pointer to the session record
     MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false',
     MEMINDEX_FOLDER_USE_LOCAL_MD: 'false',  // When true, writes to CLAUDE.local.md instead of CLAUDE.md
     MEMINDEX_TRANSCRIPTS_ENABLED: 'true',
@@ -485,6 +488,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: '120000',
     MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS: '600000', // Chroma embedding/index writes can exceed the MCP SDK's 60s default
     MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS: '5000', // Bound burst imports without changing normal live indexing
+    MEMINDEX_CHROMA_MEMORY_LIMIT_MB: '2048',  // Memory cap for the local chroma-mcp process tree; 0 turns it off
     // Embedding function used when creating the Chroma collection. 'default' is
     // the local all-MiniLM-L6-v2 (English-tuned). The pinned chroma-mcp also
     // accepts 'openai', 'cohere', 'jina', 'voyageai' and 'roboflow'; those are

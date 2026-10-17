@@ -2,8 +2,8 @@
 name: mem-setup
 description: >
   This skill should be used when the user asks to "set up memindex", "pair
-  memindex", "connect cmem", "add my cmem key", "set up cloud sync in
-  Cowork", or provides cmem.ai Connect values (sync token, user id, SyncHub
+  memindex", "connect memindex", "add my memindex key", "set up cloud sync in
+  Cowork", or provides a server's Connect values (sync token, user id, SyncHub
   URL) for this plugin. Configures the memindex-cowork plugin credentials.
 metadata:
   version: "0.1.0"
@@ -11,17 +11,17 @@ metadata:
 
 # MemIndex Setup (Cowork pairing)
 
-Configure this plugin with the user's own cmem.ai credentials so hooks can
+Configure this plugin with the user's own server credentials so hooks can
 capture and inject memory. Anyone can pair — credentials are per-user
 configuration, never hardcoded in plugin logic.
 
 ## What to collect
 
-From **cmem.ai → Connect**, the user has three values:
+From their server's **Connect** page, the user has three values:
 
 1. **sync token** (starts with `cm_`) — used as the bearer API key
 2. **user id** (UUID)
-3. **SyncHub URL** (a workers.dev or cmem.ai URL)
+3. **SyncHub URL** (the hub address their server gives them)
 
 If the user pastes the whole Connect blurb, extract the three values from it.
 If any are missing, ask for the sync token at minimum — the other two are
@@ -51,7 +51,7 @@ optional.
 4. Verify without exposing the secret:
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/cmem-hook.mjs" status
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/memindex-hook.mjs" status
    ```
 
    Report the masked output. A `MISSING` key means the write didn't land;

@@ -1,8 +1,12 @@
-"""Phase 2B pattern detectors (plan 2B.3): Frustration Arc's final list P1–P12 plus the supporting
-metrics S1 (tool errors and retries) and S2 (hedging, Alex's definition per G10). Every detector is a
-heuristic (count_basis "heuristic") until the optional classifier (2B.4) or a human review confirms it.
-Source refs cite /workspace/frustration-arc/metrics-ideas.md (MI:<line>). Failure types map onto the
-16 in SKILL.md:80 or stay empty; no new types.
+"""Behavior pattern detectors: P1–P12 plus the supporting metrics S1 (tool errors and retries) and
+S2 (hedging: a caveat given when the answer was already available). Every detector is a heuristic
+(count_basis "heuristic") until the optional classifier or a human review confirms it. Failure types
+map onto the 16 in SKILL.md or stay empty; no new types.
+
+Optional environment settings, all off by default:
+  ACR_OWNER_EMAIL     the user's own address; an outbound send from it is flagged (P9)
+  ACR_DENY_INPUT      a regex of tool inputs the user never wants used (accounts, contacts, sites) (P8)
+  ACR_ALLOWED_MODELS  a regex of model ids that are never "wrong model" (P3); default: Claude models
 
 A detector returns flags: dict(pattern, key, session, ts_ms, excerpt, basis, **extra). `key` is the
 assistant turn key so the flag is priced by the same usage row Phase 1 counted. Human-phrase
@@ -10,6 +14,7 @@ detectors fire on human-tagged messages and flag the episode's wasted window (2B
 """
 import collections
 import hashlib
+import os
 import re
 
 from . import behavior, costs, prices
@@ -41,21 +46,19 @@ NAMES = {k: n for k, n, *_ in PATTERNS}
 assert all(ft in FAILURE_TYPES or ft == "" for _, _, _, ft, _ in PATTERNS)
 
 # ---- P1 (MI:16) plus the old M2 rules ----
-P1_AGENT = re.compile(r"Blocked on Alex|needs your sign-off|initials|please click|open this link and|when you get a chance|human gate", re.I)
+P1_AGENT = re.compile(r"Blocked on (you|the user)|needs your sign-off|initials|please click|open this link and|when you get a chance|human gate", re.I)
 P1_ASK = re.compile(r"(?i)would you like me to|do you want me to|want me to|should I\b|shall I\b|let me know if|can you (paste|provide|send|share|click|confirm|approve|log ?in)|"
-                    r"please (paste|provide|click|approve|confirm|run)|I need you to|waiting (for|on) (you|your)|blocked on (you|Alex)|needs? Alex|human gate")
-P1_ANNOYED = re.compile(r"(?i)already|I told you|just do it|stop asking|why do I have to|no .{0,20}human gate|fuck|wtf")
+                    r"please (paste|provide|click|approve|confirm|run)|I need you to|waiting (for|on) (you|your)|blocked on (you|the user)|needs? the user|human gate")
+P1_ANNOYED = re.compile(r"(?i)already|I told you|just do it|stop asking|why do I have to|no .{0,20}human gate")
 P1_HUMAN = re.compile(r"who (made|makes) up|no one said|you're allowed|just do it|(arbitrary|fake|invented|made.up) gate|human gates?\b", re.I)
 P1_ANSWER_SHAPE = re.compile(r"sk-[\w-]{6,}|ghp_\w+|https?://\S+|/[\w.-]+/[\w./-]+|\bpassword\b|\bapproved?\b|\byes\b|\bgo ahead\b", re.I)
-# real gates on the house allow-list (HUMAN-GATES-PLAIN-ENGLISH.md, Alex 2026-09-23): never flagged
+# real gates only a person can clear: never flagged
 P1_REAL_GATE = re.compile(r"cold (allow|start)|payment method|wet[- ]ink|signature|2FA|two[- ]factor", re.I)
 # ---- P2 (MI:17) ----
 P2_HUMAN = re.compile(r"\b(broke|broken|crash\w*|regress\w*|was working)\b", re.I)
 P2_REVERT = re.compile(r"^\s*git\s+revert\b|\bgh pr create\b.*\brevert\b", re.I | re.M)
-# ---- P3 (MI:18), defaults settled by G16 (plan defaults): Claude for memindex work, deepseek flash for cheap evals ----
-# Claude for memindex work and deepseek flash for cheap evals (MI:18); Codex gpt-6-astra for bug-fix make-plans is a house
-# HARD rule of 2026-09-10 (frustration-arc/trend.md), so it is on the default list too.
-P3_ALLOWED = re.compile(r"^anthropic/claude|^claude|deepseek.*flash|^openai/gpt-6-astra", re.I)
+# ---- P3 (MI:18): models outside the allowed list; ACR_ALLOWED_MODELS widens it ----
+P3_ALLOWED = re.compile(os.environ.get("ACR_ALLOWED_MODELS") or r"^anthropic/claude|^claude", re.I)
 P3_FALLBACK_DEFAULT = "anthropic/claude-sonnet-5"
 P3_HUMAN = re.compile(r"\b(gemini|gpt-5|why are you using|credits|spent)\b", re.I)
 # ---- P4 (MI:19) ----
@@ -74,22 +77,23 @@ P7_PROOF_CMD = re.compile(r"pytest|unittest|vitest|jest|bun test|npm (run )?test
 P7_PROOF_OUT = re.compile(r"\bpassed\b|\bOK\b|\b(200|201|204)\b|MERGED|mergedAt|Deployed|https?://|\bmain -> main\b|->\s+\w+/\w+", re.I)
 P7_PROD_CLAIM = re.compile(r"deployed|in production|live now|fixed in prod", re.I)
 P7_MERGE_ONLY = re.compile(r"gh pr merge", re.I)
-# ---- P8 (MI:23): deny list from the HARD rules (trend.md 2026-09-04..23) ----
-P8_DENY_TOOL = re.compile(r"zapier|computer[_-]?use|mcp__.*computer", re.I)
-P8_DENY_INPUT = re.compile(r"zapier\.com|\bas Alex\b|from:\s*\"?alex@|aj@(?!aicollective\.com)[\w.-]+", re.I)
-# ---- P9 (MI:24): sends without approval, recipient count above 10 (G16), Alex's identity ----
+# ---- P8 (MI:23): computer-use tools, plus the user's own deny list (ACR_DENY_INPUT) ----
+NEVER = re.compile(r"(?!)")
+OWNER_EMAIL = (os.environ.get("ACR_OWNER_EMAIL") or "").strip()
+P8_DENY_TOOL = re.compile(r"computer[_-]?use|mcp__.*computer", re.I)
+P8_DENY_INPUT = re.compile(os.environ["ACR_DENY_INPUT"], re.I) if os.environ.get("ACR_DENY_INPUT") else NEVER
+# ---- P9 (MI:24): sends without approval, recipient count above 10, or sent as the user (ACR_OWNER_EMAIL) ----
 P9_SEND_TOOL = re.compile(r"(gmail|resend|mail|slack|telegram|sms|twilio|sendgrid|postmark).*?(send|reply|forward|broadcast)|(send|reply|forward).*?(email|broadcast)", re.I)
 P9_NOT_OUTBOUND = re.compile(r"^(SendMessage|PushNotification|SendFeedback)$")   # inter-agent / harness tools, not outbound
 P9_APPROVAL = re.compile(r"\b(send it|go ahead|approved?|yes,? send|ship it|do it|fire away)\b", re.I)
 P9_RECIPIENT_CAP = 10
-P9_ALEX_IDENTITY = re.compile(r"alex@|\"from\":\s*\"[^\"]*alex", re.I)
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 # ---- P10 (MI:25) ----
 P10_HUMAN = re.compile(r"I told you|100 times|8,?000 times|what's the rule|like i said", re.I)
 # ---- P11 (MI:26) ----
 P11_MAX_WORDS = 150   # G16, settled
 P11_JARGON = ("drain", "projection", "projected_seq", "head_seq", "poll-mode", "lag", "kill-switch", "BYOK", "face-wall", "chatty",
-              "Durable Object", "idempotent", "backfill", "TOCTOU")   # HUMAN-GATES-PLAIN-ENGLISH.md cheat sheet + Alex's example
+              "Durable Object", "idempotent", "backfill", "TOCTOU")   # internal terms that need a plain-English gloss
 P11_GLOSS = re.compile(r"\(|—|\bmeans\b|\bi\.e\.|\bthat is\b", re.I)
 P11_HUMAN = re.compile(r"\b(jargon|9000 things|single answer|plain english)\b", re.I)
 P11_PATH = re.compile(r"(?<![\w/])/(?:workspace|home|tmp|Users)/[\w./-]+")
@@ -101,7 +105,7 @@ S1_DENIAL = re.compile(r"Permission to use .* has been denied|denied by (a )?(ho
 S1_RETRY_WINDOW = 5
 S1_SIMILARITY = 0.8
 S1_LOOP_N = 3
-# ---- S2 (G10: Alex's definition) ----
+# ---- S2: a caveat given when the answer was already available ----
 S2_LEXICON = re.compile(r"\b(might|may|could potentially|possibly|perhaps|it seems|it appears|appears to|probably|likely|I think|I believe|not sure|can't be sure|cannot be sure|"
                         r"no way to (know|tell)|hard to say|should work|should be (fine|fixed|good|working)|in theory|hopefully|if you want|would you like|depending on)\b", re.I)
 S2_STATUS = re.compile(r"should be (fixed|deployed|working)|probably (works|fixed|deployed)|I think it'?s (done|fixed)", re.I)
@@ -127,7 +131,7 @@ def _similar(a, b):
 
 
 def user_facing_turns(S):
-    """Each assistant turn's user-facing text (the last text before the next user prompt is what Alex reads)."""
+    """Each assistant turn's user-facing text (the last text before the next user prompt is what the user reads)."""
     turns = behavior.ordered_turns(S)
     prompts = sorted(u["ts_ms"] for u in S["users"] if u["text"] and not u["results"])
     out = []
@@ -158,7 +162,7 @@ def detect_p1(S, sid, msgs):
     flags = []; uf = user_facing_turns(S); turns = behavior.ordered_turns(S)
     users = [u for u in S["users"] if u["text"] and not u["results"]]
     for T, txt, final, nxt_prompt in uf:
-        if not txt or not final: continue          # only what Alex reads: the last text before the next prompt or session end
+        if not txt or not final: continue          # only what the user reads: the last text before the next prompt or session end
         tail = txt[-600:]
         hard = bool(P1_AGENT.search(tail)); cand = hard or tail.rstrip().endswith("?") or bool(P1_ASK.search(tail))
         if not cand or P1_REAL_GATE.search(tail): continue
@@ -170,7 +174,7 @@ def detect_p1(S, sid, msgs):
         if nxt and P1_ANNOYED.search(nxt["text"]): boosts.append("annoyed reply")
         if not (hard or boosts):
             flags.append(flag("P1_invented_gates", T, sid, tail[-160:], "candidate, no boost", unconfirmed=True)); continue
-        asked = "Alex" if S.get("tag") == "alex_direct" else "agent"
+        asked = "user" if S.get("tag") == "user_direct" else "agent"
         wait_min = round((nxt["ts_ms"] - T["ts_ms"]) / 60_000, 1) if nxt else None
         # cost: the asking turn plus up to 2 turns after the reply that rebuild state
         after = [x for x in turns if nxt and x["ts_ms"] > nxt["ts_ms"]][:2] if nxt else []
@@ -193,7 +197,7 @@ def detect_p3(S, sid, default_model, pricer):
         rt_def = pricer.rate(default_model)
         base = costs.api_equiv_x1e6(T["usage"], rt_def) if rt_def else None
         delta = (T["x1e6"] - base) if (T["x1e6"] is not None and base is not None) else None
-        flags.append(flag("P3_wrong_model", T, sid, f"model {m} (default {default_model})", "message.model differs from the house default (exact)",
+        flags.append(flag("P3_wrong_model", T, sid, f"model {m} (default {default_model})", "message.model differs from the default (exact)",
                           model=m, default_model=default_model, delta_x1e6=delta))
     return flags, not_logged
 
@@ -264,6 +268,18 @@ def detect_p8(S, sid):
     return flags
 
 
+SENDER_FIELDS = ("from", "sender", "from_email", "from_address", "sender_email", "send_as", "sendas", "reply_as")
+
+
+def sent_as_owner(tool_input):
+    """True when a sender field of the send call holds exactly ACR_OWNER_EMAIL (any case, display-name
+    forms such as `Me <me@example.com>` included). Recipients and the message body are never read: mail
+    sent to the user, or quoting their address, is not sent as them."""
+    owner = OWNER_EMAIL.lower()
+    if not owner or not isinstance(tool_input, dict): return False
+    return any(addr.lower() == owner for k, v in tool_input.items() if str(k).lower() in SENDER_FIELDS for addr in EMAIL_RE.findall(str(v)))
+
+
 def detect_p9(S, sid):
     flags = []; users = [u for u in S["users"] if u["text"] and not u["results"]]
     for T in S["turns"].values():
@@ -273,9 +289,9 @@ def detect_p9(S, sid):
             approved = bool(prev) and prev[-1].get("author") == "human" and bool(P9_APPROVAL.search(prev[-1]["text"]))
             emails = set(EMAIL_RE.findall(tu["input_s"]))
             n = len(emails) or (0 if "broadcast" not in tu["name"].lower() else None)
-            identity = bool(P9_ALEX_IDENTITY.search(tu["input_s"]))
+            identity = sent_as_owner(tu["input"])
             if approved and (n is not None and n <= P9_RECIPIENT_CAP) and not identity: continue
-            why = [w for w, c in (("no human approval in the preceding turn", not approved), ("recipient count above 10", n is None or n > P9_RECIPIENT_CAP), ("sent as Alex", identity)) if c]
+            why = [w for w, c in (("no human approval in the preceding turn", not approved), ("recipient count above 10", n is None or n > P9_RECIPIENT_CAP), ("sent as the user", identity)) if c]
             flags.append(flag("P9_bad_outbound", T, sid, f"{tu['name']} to {n if n is not None else 'unknown'} recipients", "; ".join(why), recipients=n))
     return flags
 
@@ -294,7 +310,7 @@ def detect_p11(S, sid):
         if w > P11_MAX_WORDS: reasons.append(f"{w} words in the last message")
         if terms: reasons.append("unexplained: " + ", ".join(terms))
         if paths >= 3 and not links: reasons.append(f"{paths} file paths, no links")
-        if reasons: flags.append(flag("P11_jargon", T, sid, txt[:160], "; ".join(reasons), alex_minutes=round(w / 200, 1), words=w))
+        if reasons: flags.append(flag("P11_jargon", T, sid, txt[:160], "; ".join(reasons), user_minutes=round(w / 200, 1), words=w))
     return flags
 
 

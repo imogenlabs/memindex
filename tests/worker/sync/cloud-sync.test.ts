@@ -1,4 +1,4 @@
-// Phase 3 verification (plan 2026-07-17): the push drain retargeted at the
+// The push drain retargeted at the
 // sync hub. One endpoint (POST /v1/sync/ops), op bodies per the SyncApply
 // BODY FIELD MAPPING, rev-matched stamping on ack (which replaced the old
 // stampGuard machinery — see the mid-flight-bump test), and the sync_outbox

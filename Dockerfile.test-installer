@@ -26,7 +26,7 @@ RUN node -v && npm -v
 WORKDIR /workspace
 
 RUN cat > /root/.bashrc <<'EOF'
-export PS1='\[\033[1;36m\]cmem-test\[\033[0m\]:\[\033[1;33m\]\w\[\033[0m\]\$ '
+export PS1='\[\033[1;36m\]memindex-test\[\033[0m\]:\[\033[1;33m\]\w\[\033[0m\]\$ '
 
 cat <<'BANNER'
 =====================================================================

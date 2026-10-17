@@ -1646,6 +1646,181 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
   });
 });
 
+describe('ChromaMcpManager memory cap (AMEM-79)', () => {
+  const MB = 1024 * 1024;
+  // The restart reads the process table and closes the transport over real
+  // timers, so poll on the clock rather than on microtask turns.
+  async function waitUntil(predicate: () => boolean): Promise<void> {
+    const deadline = Date.now() + 3_000;
+    while (!predicate()) {
+      if (Date.now() > deadline) throw new Error('Timed out waiting for test condition');
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+  }
+  let treeBytes = 0;
+  const measuredPids: number[] = [];
+
+  beforeEach(async () => {
+    await ChromaMcpManager.reset();
+    resetState();
+    treeBytes = 100 * MB;
+    measuredPids.length = 0;
+    ChromaMcpManager.setMemoryReaderForTesting(async pid => {
+      measuredPids.push(pid);
+      return treeBytes;
+    });
+  });
+
+  afterAll(() => {
+    ChromaMcpManager.setMemoryReaderForTesting(null);
+  });
+
+  it('leaves chroma-mcp alone under the default 2048 MB cap and restarts it once it passes', async () => {
+    const mgr = ChromaMcpManager.getInstance();
+    await mgr.callTool('chroma_list_collections', { limit: 1 });
+    expect(await mgr.checkMemoryNow()).toBe('under-cap');
+    expect(measuredPids).toEqual([transportInstances[0]._process.pid]);
+
+    treeBytes = 2049 * MB;
+    expect(await mgr.checkMemoryNow()).toBe('recycled');
+    expect(transportInstances[0].closed).toBe(true);
+    expect(mgr.getMemoryRecycleCount()).toBe(1);
+    // A restart we chose is not a crash.
+    expect(mgr.getCrashState().count).toBe(0);
+    expect(logEntries.some(entry => entry.level === 'warn' && entry.message.includes('over its 2048 MB cap; restarting it'))).toBe(true);
+
+    // Search keeps working: the next query runs on a fresh chroma-mcp.
+    callToolImpl = async () => ({ content: [{ type: 'text', text: '{"ids":[["after-recycle"]]}' }] });
+    await expect(mgr.callTool('chroma_query_documents', { query_texts: ['q'] })).resolves.toEqual({ ids: [['after-recycle']] });
+    expect(transportInstances.length).toBe(2);
+  });
+
+  it('honours MEMINDEX_CHROMA_MEMORY_LIMIT_MB, and 0 turns the cap off', async () => {
+    mockedSettings = { MEMINDEX_CHROMA_MEMORY_LIMIT_MB: '512' };
+    const capped = ChromaMcpManager.getInstance();
+    await capped.callTool('chroma_list_collections', { limit: 1 });
+    treeBytes = 600 * MB;
+    expect(await capped.checkMemoryNow()).toBe('recycled');
+
+    await ChromaMcpManager.reset();
+    mockedSettings = { MEMINDEX_CHROMA_MEMORY_LIMIT_MB: '0' };
+    const uncapped = ChromaMcpManager.getInstance();
+    await uncapped.callTool('chroma_list_collections', { limit: 1 });
+    treeBytes = 64 * 1024 * MB;
+    expect(await uncapped.checkMemoryNow()).toBe('off');
+    expect(transportInstances.at(-1)!.closed).toBe(false);
+  });
+
+  it('has no cap in remote mode, where chroma-mcp holds no index', async () => {
+    mockedSettings = { MEMINDEX_CHROMA_MODE: 'remote' };
+    const mgr = ChromaMcpManager.getInstance();
+    await mgr.callTool('chroma_list_collections', { limit: 1 });
+    treeBytes = 64 * 1024 * MB;
+    expect(await mgr.checkMemoryNow()).toBe('off');
+  });
+
+  it('a search that arrives during the restart waits for the fresh chroma-mcp instead of failing', async () => {
+    const mgr = ChromaMcpManager.getInstance();
+    await mgr.callTool('chroma_list_collections', { limit: 1 });
+    const first = transportInstances[0];
+
+    // Hold the old process's close open so the search lands mid-restart.
+    let releaseClose: (() => void) | null = null;
+    const closeFirst = first.close.bind(first);
+    first.close = async () => {
+      await new Promise<void>(resolve => { releaseClose = resolve; });
+      await closeFirst();
+    };
+    callToolImpl = async () => ({ content: [{ type: 'text', text: '{"ids":[["fresh"]]}' }] });
+
+    treeBytes = 3000 * MB;
+    const recycle = mgr.checkMemoryNow();
+    await waitUntil(() => releaseClose !== null);
+    const search = mgr.callTool('chroma_query_documents', { query_texts: ['during'] });
+    await Promise.resolve();
+    expect(transportInstances.length).toBe(1);
+
+    releaseClose!();
+    expect(await recycle).toBe('recycled');
+    await expect(search).resolves.toEqual({ ids: [['fresh']] });
+    expect(transportInstances.length).toBe(2);
+    expect(transportInstances[1].closed).toBe(false);
+  });
+
+  it('a search the restart cuts off is retried once on the fresh chroma-mcp', async () => {
+    const mgr = ChromaMcpManager.getInstance();
+    await mgr.callTool('chroma_list_collections', { limit: 1 });
+    const first = transportInstances[0];
+
+    // The real SDK rejects every pending request when its transport closes.
+    let rejectPending: ((error: Error) => void) | null = null;
+    const closeFirst = first.close.bind(first);
+    first.close = async () => {
+      rejectPending?.(new Error('Connection closed'));
+      rejectPending = null;
+      await closeFirst();
+    };
+    let attempts = 0;
+    callToolImpl = async request => {
+      if (request?.name === 'chroma_query_documents') {
+        attempts += 1;
+        if (attempts === 1) return new Promise((_, reject) => { rejectPending = reject; });
+        return { content: [{ type: 'text', text: '{"ids":[["retried"]]}' }] };
+      }
+      return { content: [{ type: 'text', text: '{}' }] };
+    };
+
+    const search = mgr.callTool('chroma_query_documents', { query_texts: ['in flight'] });
+    await waitUntil(() => rejectPending !== null);
+    treeBytes = 3000 * MB;
+    expect(await mgr.checkMemoryNow()).toBe('recycled');
+    await expect(search).resolves.toEqual({ ids: [['retried']] });
+    expect(transportInstances.length).toBe(2);
+  });
+
+  it('waits for a write in progress to finish before restarting, so no write is cut off mid-commit', async () => {
+    const mgr = ChromaMcpManager.getInstance();
+    await mgr.callTool('chroma_list_collections', { limit: 1 });
+
+    const writeReleases: Array<() => void> = [];
+    callToolImpl = async request => {
+      if (request?.name === 'chroma_add_documents') {
+        await new Promise<void>(resolve => writeReleases.push(resolve));
+      }
+      return { content: [{ type: 'text', text: '{}' }] };
+    };
+    const write = mgr.callTool('chroma_add_documents', { ids: ['committing'] });
+    await waitUntil(() => writeReleases.length === 1);
+
+    treeBytes = 3000 * MB;
+    let settled = false;
+    const recycle = mgr.checkMemoryNow().then(result => { settled = true; return result; });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+    expect(transportInstances[0].closed).toBe(false);
+
+    writeReleases[0]();
+    await expect(write).resolves.toEqual({});
+    expect(await recycle).toBe('recycled');
+    expect(transportInstances[0].closed).toBe(true);
+  });
+
+  it('restarts at most once per window when a fresh chroma-mcp is over the cap again, and says so once', async () => {
+    const mgr = ChromaMcpManager.getInstance();
+    await mgr.callTool('chroma_list_collections', { limit: 1 });
+    treeBytes = 3000 * MB;
+    expect(await mgr.checkMemoryNow()).toBe('recycled');
+
+    await mgr.callTool('chroma_list_collections', { limit: 1 });
+    expect(await mgr.checkMemoryNow()).toBe('held-back');
+    expect(await mgr.checkMemoryNow()).toBe('held-back');
+    expect(transportInstances.length).toBe(2);
+    expect(transportInstances[1].closed).toBe(false);
+    const heldBackWarnings = logEntries.filter(entry => entry.message.includes('raise MEMINDEX_CHROMA_MEMORY_LIMIT_MB'));
+    expect(heldBackWarnings.length).toBe(1);
+  });
+});
+
 describe('ChromaMcpManager store record (refs #3012)', () => {
   beforeEach(async () => {
     await ChromaMcpManager.reset();

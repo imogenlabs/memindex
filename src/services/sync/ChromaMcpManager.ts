@@ -22,6 +22,7 @@ import { clearDependencyStatus, recordChromaVectorSearchUnavailable, recordUvxVe
 import { ChromaUnavailableError } from '../worker/search/errors.js';
 import type { ChromaCollectionDrop } from './ChromaSync.js';
 import { removeTreeAsync } from '../../shared/safe-remove.js';
+import { ChromaMemoryWatchdog, parseChromaMemoryLimitBytes } from './chroma-memory-cap.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -297,6 +298,9 @@ export class ChromaMcpManager {
   private chromaCrashCount = 0;
   private chromaLastExit: ChromaCrashState['lastExit'] = null;
   private static uvxAvailabilityProbe: ((command: string, env: Record<string, string>, platform: NodeJS.Platform) => boolean) | null = null;
+  private static memoryReaderForTesting: ((rootPid: number) => Promise<number | null>) | null = null;
+  /** Caps chroma-mcp's memory (AMEM-79). Null in remote mode or when the cap is off. */
+  private readonly memoryWatchdog: ChromaMemoryWatchdog | null;
 
   private constructor() {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -312,6 +316,32 @@ export class ChromaMcpManager {
         )
       : DEFAULT_CHROMA_MUTATION_TIMEOUT_MS;
     this.serializeMutations = (settings.MEMINDEX_CHROMA_MODE || 'local') !== 'remote';
+    // Only a local chroma-mcp holds the index in memory; in remote mode it is a thin client.
+    const memoryLimitBytes = parseChromaMemoryLimitBytes(settings.MEMINDEX_CHROMA_MEMORY_LIMIT_MB);
+    this.memoryWatchdog = this.serializeMutations && memoryLimitBytes !== null
+      ? new ChromaMemoryWatchdog({
+          limitBytes: memoryLimitBytes,
+          getRootPid: () => (this.connected
+            ? (this.transport as unknown as { _process?: ChildProcess } | null)?._process?.pid ?? null
+            : null),
+          readTreeBytes: ChromaMcpManager.memoryReaderForTesting ?? undefined,
+          recycle: treeBytes => this.recycleForMemory(treeBytes),
+        })
+      : null;
+  }
+
+  /** Test seam: replace the process-table memory reader. Null restores the real one. */
+  static setMemoryReaderForTesting(reader: ((rootPid: number) => Promise<number | null>) | null): void {
+    ChromaMcpManager.memoryReaderForTesting = reader;
+  }
+
+  /** Run one memory check now instead of waiting for the next interval. */
+  async checkMemoryNow(): Promise<string> {
+    return this.memoryWatchdog ? this.memoryWatchdog.check() : 'off';
+  }
+
+  getMemoryRecycleCount(): number {
+    return this.memoryWatchdog?.recycleCount ?? 0;
   }
 
   static getInstance(): ChromaMcpManager {
@@ -528,6 +558,7 @@ export class ChromaMcpManager {
     this.connected = true;
     this.registerManagedProcess();
     clearDependencyStatus('chroma');
+    this.memoryWatchdog?.start();
 
     logger.info('CHROMA_MCP', 'Connected to chroma-mcp successfully');
 
@@ -1589,12 +1620,45 @@ export class ChromaMcpManager {
       return;
     }
     logger.warn('CHROMA_MCP', `chroma-mcp did not answer "${toolName}" in time and no write is in flight; restarting it`);
+    await this.restartSubprocess('Restarting a hung chroma-mcp did not finish cleanly');
+  }
+
+  /**
+   * AMEM-79: restart chroma-mcp because it passed its memory cap. Queued behind
+   * any pending write, and skipped while a write is in flight or may still be
+   * committing, because stopping chroma-mcp mid-commit is what leaves a
+   * persistent index malformed. Requests that arrive meanwhile wait for the
+   * fresh process (ensureConnected waits on the restart), and a read the
+   * restart cuts off retries once on it.
+   */
+  private recycleForMemory(treeBytes: number): Promise<boolean> {
+    const turn = this.mutationTail
+      .catch(() => undefined)
+      .then(async () => {
+        const transport = this.transport;
+        if (!transport || !this.connected) return false;
+        if (this.mutationCallsInFlight > 0 || this.timedOutWriteTransport === transport) {
+          logger.debug('CHROMA_MCP', 'Memory restart of chroma-mcp put off: a write is in flight', { treeBytes });
+          return false;
+        }
+        if (this.unexpectedCloseCleanup) {
+          await this.waitForUnexpectedCloseCleanup();
+          return false;
+        }
+        await this.restartSubprocess('Restarting chroma-mcp over its memory cap did not finish cleanly');
+        return true;
+      });
+    this.mutationTail = turn.then(() => undefined, () => undefined);
+    return turn;
+  }
+
+  private async restartSubprocess(failureMessage: string): Promise<void> {
     // Waiters on the close cleanup expect it never to reject, like the
     // unexpected-close cleanup it shares the slot with.
     let restart: Promise<void>;
     restart = this.disposeCurrentSubprocess()
       .catch((error: unknown) => {
-        logger.warn('CHROMA_MCP', 'Restarting a hung chroma-mcp did not finish cleanly', {
+        logger.warn('CHROMA_MCP', failureMessage, {
           error: error instanceof Error ? error.message : String(error)
         });
       })
@@ -1945,6 +2009,7 @@ export class ChromaMcpManager {
    * pattern from shutdown.ts (Principle 5: OS-supervised teardown).
    */
   async stop(): Promise<void> {
+    this.memoryWatchdog?.stop();
     this.acceptingLocalMutations = false;
     this.connectionGeneration += 1;
     await this.waitForUnexpectedCloseCleanup();

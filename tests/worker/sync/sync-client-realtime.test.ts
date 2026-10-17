@@ -1,4 +1,4 @@
-// Phase 11 verification (plan 2026-10-03 liveness-over-deadlines): SyncClient
+// SyncClient
 // live updates over Supabase Realtime (Phoenix protocol vsn 1.0.0).
 //
 // The Realtime endpoint is a real local WebSocket server (Bun.serve) that

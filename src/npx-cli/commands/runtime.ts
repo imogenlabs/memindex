@@ -41,7 +41,7 @@ function workerServiceScriptPath(pluginRoot: string): string {
 }
 
 function serverServiceScriptPath(pluginRoot: string): string {
-  // Plan §1c line 149: prefer the renamed `server-service.cjs`, but fall
+  // Prefer the renamed `server-service.cjs`, but fall
   // back to the legacy `server-beta-service.cjs` for installed plugin
   // caches that pre-date the rename (forced reinstall not required).
   const scriptsDir = join(pluginRoot, 'scripts');

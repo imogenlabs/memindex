@@ -6,7 +6,7 @@ import { treeSitterBinaryName } from '../../../src/services/smart-file-read/tree
 import { isTreeSitterCliAvailable } from '../../../src/services/smart-file-read/tree-sitter-bin-path.js';
 
 // The File Read Gate denies a whole-file Read only where smart_outline can
-// parse (plan D9). resolveTreeSitterBinPath answers an absolute path when
+// parse. resolveTreeSitterBinPath answers an absolute path when
 // tree-sitter-cli's downloaded binary exists, and the bare binary name when it
 // does not (package missing, or installed without its binary), which the
 // parser then runs from PATH.

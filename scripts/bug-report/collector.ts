@@ -62,7 +62,7 @@ function sanitizePath(filePath: string): string {
   return filePath.replace(homeDir, "~");
 }
 
-async function getClaudememVersion(): Promise<string> {
+async function getMemindexVersion(): Promise<string> {
   try {
     const packageJsonPath = path.join(process.cwd(), "package.json");
     const content = await fs.readFile(packageJsonPath, "utf-8");
@@ -222,7 +222,7 @@ export async function collectDiagnostics(
   const isDevMode = cwd.includes("memindex") && !cwd.includes(".claude");
 
   const [memIndex, claudeCode, bun, osVersion] = await Promise.all([
-    getClaudememVersion(),
+    getMemindexVersion(),
     getClaudeCodeVersion(),
     getBunVersion(),
     getOsVersion(),

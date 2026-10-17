@@ -80,7 +80,7 @@ function rmrf(p) {
 function checkPluginClosure(failures) {
   log('PART 1 — Plugin runtime closure (#2730 guard)');
 
-  const tmpPlugin = fs.mkdtempSync(path.join(os.tmpdir(), 'cmem-smoke-plugin-'));
+  const tmpPlugin = fs.mkdtempSync(path.join(os.tmpdir(), 'memindex-smoke-plugin-'));
   cleanup.tmpPlugin = tmpPlugin;
   log(`  Temp plugin dir: ${tmpPlugin}`);
 
@@ -206,7 +206,7 @@ function checkPackageCompleteness(failures) {
   cleanup.tarball = tarball;
   log(`  Packed tarball: ${tarballName}`);
 
-  const tmpPkg = fs.mkdtempSync(path.join(os.tmpdir(), 'cmem-smoke-pkg-'));
+  const tmpPkg = fs.mkdtempSync(path.join(os.tmpdir(), 'memindex-smoke-pkg-'));
   cleanup.tmpPkg = tmpPkg;
   log(`  Temp install prefix: ${tmpPkg}`);
 

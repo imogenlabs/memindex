@@ -8,7 +8,7 @@
 //   - something shaped like a credential,
 //   - a path or host from the maintainer's own machines and network,
 //   - the old product names, except the legacy identifiers and license
-//     attributions listed below with the reason each one stays.
+//     attributions listed in old-name-allowlist.cjs with the reason each stays.
 //
 // Usage:
 //   node scripts/check-release-package.cjs <memindex-x.y.z.tgz>
@@ -60,66 +60,16 @@ const PRIVATE_PATHS = [
   [/\.config\/(keen|forgejo|cloudflare)\b/, 'maintainer credential store'],
 ];
 
-const OLD_NAMES = /thedotmack|claude[-_]?mem(?!ory)|\bcmem\b/gi;
-
-// Legal attribution. Apache-2.0 section 4(d) requires a redistribution to carry
-// the upstream NOTICE text, so these files keep the original name on purpose.
-const ATTRIBUTION_FILES = [
-  /^NOTICE$/,
-  /^LICENSE$/,
-  /(^|\/)NOTICE$/,
-  /(^|\/)(THIRD-PARTY-)?LICENSE(\.txt)?$/,
-  /^dist\/pi-extension\/CLAUDE-MEM-(LICENSE|NOTICE)\.txt$/,
-];
-
-const CODE_FILE = /\.(c?js|mjs|json|py|ts|sh)$/;
-
-// A license banner inside a bundle (`/*! ... Apache-2.0 ... */`) is the same
-// attribution, carried in the code file it covers.
-const ATTRIBUTION_LINE = /Apache-2\.0/;
-
-// Old-name identifiers that stay because changing them would break installs
-// that already exist. Each match is widened to its surrounding identifier and
-// must equal one of these exactly.
-const LEGACY_IDENTIFIERS = [
-  // Old environment and settings keys keep working; MEMINDEX_* wins.
-  { token: /^\$?(?:[A-Za-z_$][\w$]*\.)*CLAUDE_MEM(?:_[A-Z0-9_]*)?(?::-)?$/, code: true },
-  // Data directory and database of earlier installs, read by migration and
-  // `memindex import` (AMEM-69).
-  { token: /^\.claude-mem$/, code: true },
-  { token: /^claude-mem\.db$/, code: true },
-  // Context tag written by earlier versions, stripped from transcripts.
-  { token: /^claude-mem-context$/, code: true },
-  // On-disk per-project rules folder that existing users already have.
-  { token: /^\.cmem-projects\/?$/, code: false },
-  // Retired hosted service: recognised so it can be switched off, never called.
-  { token: /^cmem\.ai$/, code: true },
-  { token: /^cmem-observer$/, code: true },
-  // Hash domain separators: changing them changes every stored document id.
-  { token: /^cmem:mem-search:v2$/, code: true },
-  { token: /^cmem-doc-id-v1$/, code: true },
-  // Old MCP server name still recognised as a memory tool.
-  { token: /^cmem$/, code: true },
-  // Internal marker printed by the Windows credential shim and parsed back.
-  { token: /^__CLAUDEMEM_CRED_SHIM_ERROR__$/, code: true },
-  // File names of the attribution files above.
-  { token: /^CLAUDE-MEM-(LICENSE|NOTICE)\.txt\.?$/, code: true },
-];
-
-const TOKEN_CHAR = /[A-Za-z0-9_.:/@$-]/;
-
-function surroundingToken(text, start, end) {
-  let a = start;
-  let b = end;
-  while (a > 0 && TOKEN_CHAR.test(text[a - 1])) a -= 1;
-  while (b < text.length && TOKEN_CHAR.test(text[b])) b += 1;
-  return text.slice(a, b);
-}
-
-function isLegacy(file, token) {
-  const isCode = CODE_FILE.test(file);
-  return LEGACY_IDENTIFIERS.some(({ token: pattern, code }) => (!code || isCode) && pattern.test(token));
-}
+// The old names, the attribution files and the identifiers that stay for
+// existing installs are kept in one list, shared with the source-tree gate.
+const {
+  OLD_NAMES,
+  ATTRIBUTION_FILES,
+  ATTRIBUTION_LINE,
+  CODE_FILE,
+  surroundingToken,
+  isLegacy,
+} = require('./old-name-allowlist.cjs');
 
 function walk(dir, base = dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
