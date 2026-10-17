@@ -1,6 +1,6 @@
 """PT period window (plan Phase 1.2).
 
-Period arguments copied from /workspace/weekly-cost-workflow/parse_transcripts.py:8-14 and
+Period arguments copied from parse_transcripts.py:8-14 and
 weekly_report.py:11-14 (PT calendar days, end exclusive, ZoneInfo only), with defaults added
 per the plan (G3): last 7 full PT days, today excluded. No fixed UTC offsets anywhere.
 """
@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
-# copied from /workspace/weekly-cost-workflow/parse_transcripts.py:9 (same at weekly_report.py:11)
+# copied from parse_transcripts.py:9 (same at weekly_report.py:11)
 PT = ZoneInfo("America/Los_Angeles")
 
 DEFAULT_DAYS = 7

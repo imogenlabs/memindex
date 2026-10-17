@@ -75,6 +75,14 @@ jobs:
           fi
           echo "plugin/ matches a fresh build"
 
+      # Nothing that ships may carry the old project's author, his contacts and
+      # agents, or paths from his machines. It runs after the build so dist/,
+      # which npm ships, is read too. The self-test proves the gate fires.
+      - name: Shipped content gate
+        run: |
+          node scripts/check-shipped-content.cjs --self-test
+          node scripts/check-shipped-content.cjs
+
       # The in-process server-runtime smoke test (tests/server/server-runtime-smoke.test.ts,
       # #2550) runs here with no Docker: it boots the server HTTP surface in
       # process, loads a mode, creates a key, makes an authed request, and
@@ -111,6 +119,20 @@ jobs:
         run: |
           python3 --version
           python3 -B -m unittest discover -s tests/hermes -v
+
+  # The agent-cost-report skill is Python (standard library only) and ships in
+  # plugin/skills plus four copies. Its own unit tests run in their own small
+  # job so they never spend the build job's time budget.
+  agent-cost-report:
+    name: agent-cost-report skill (Python)
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test (agent-cost-report skill, Python)
+        run: |
+          python3 --version
+          python3 -B -m unittest discover -s plugin/skills/agent-cost-report/scripts/tests -t plugin/skills/agent-cost-report/scripts/tests -v
 
   # AMEM-19: the whole suite on macOS, on every pull request. Michael's daily
   # machine is a Mac and the Linux job cannot see its differences (BSD tools,

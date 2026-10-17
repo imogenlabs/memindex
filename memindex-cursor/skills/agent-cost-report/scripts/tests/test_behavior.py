@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401
 import _db
@@ -75,24 +76,24 @@ class Base(unittest.TestCase):
 
 
 class Tagger(Base):
-    def test_every_frustration_arc_marker_tags_bot(self):
-        for marker in ("STEER from Alex: stop", "HOUSE LOCK: x", "[SAND_HIDDEN_PROMPT] hi", "<system-reminder>x", "You are a planner", "/do plan.md", "/make-plan x", "<command-message>do</command-message>"):
+    def test_every_agent_marker_tags_bot(self):
+        for marker in ("STEER from Sam: stop", "CORRECTION from lead: x", "[Cross-session idle notice] hi", "<system-reminder>x", "You are a planner", "/do plan.md", "/make-plan x", "<command-message>do</command-message>"):
             self.assertEqual(behavior.tag_prompt_row(marker), "bot", marker)
         self.assertEqual(behavior.tag_prompt_row("why is this broken again"), "human")
 
     def test_headless_and_relayed_sessions_are_bot(self):
         a = Tx("a", "sdk-cli"); a.user(BASE, "fix the bug"); a.assistant(BASE + 1000, "ok")
-        b = Tx("b", "cli"); b.user(BASE, "You are one lane of a plan"); b.user(BASE + 5000, "fuck this"); b.assistant(BASE + 6000, "ok")
+        b = Tx("b", "cli"); b.user(BASE, "You are one lane of a plan"); b.user(BASE + 5000, "STOP DOING THAT RIGHT NOW"); b.assistant(BASE + 6000, "ok")
         c = Tx("c", "cli"); c.user(BASE, "please fix the build"); c.assistant(BASE + 1000, "ok")
         self.write(a, b, c); s = self.scan()
-        self.assertEqual([s["a"]["tag"], s["b"]["tag"], s["c"]["tag"]], ["agent_relayed", "agent_relayed", "alex_direct"])
+        self.assertEqual([s["a"]["tag"], s["b"]["tag"], s["c"]["tag"]], ["agent_relayed", "agent_relayed", "user_direct"])
         self.assertEqual({u["author"] for u in s["b"]["users"]}, {"bot"})
         self.assertEqual(s["c"]["users"][0]["author"], "human")
 
-    def test_one_marker_mid_session_does_not_hide_alex(self):
-        a = Tx("a", "cli"); a.user(BASE, "fix the build"); a.user(BASE + 5000, "<command-name>/clear</command-name>"); a.user(BASE + 9000, "why is this fucking broken again"); a.assistant(BASE + 10000, "ok")
+    def test_one_marker_mid_session_does_not_hide_the_user(self):
+        a = Tx("a", "cli"); a.user(BASE, "fix the build"); a.user(BASE + 5000, "<command-name>/clear</command-name>"); a.user(BASE + 9000, "why is this broken again"); a.assistant(BASE + 10000, "ok")
         self.write(a); s = self.scan()
-        self.assertEqual(s["a"]["tag"], "alex_direct"); self.assertEqual([u["author"] for u in s["a"]["users"]], ["human", "bot", "human"])
+        self.assertEqual(s["a"]["tag"], "user_direct"); self.assertEqual([u["author"] for u in s["a"]["users"]], ["human", "bot", "human"])
         block, spend, _ = self.run_all(items=[self.item("a")])
         self.assertEqual(spend["mistakes_episodes_n"], 1)
         b = Tx("b", "cli"); b.user(BASE, "<system-reminder>x"); b.user(BASE + 5000, "[Cross-session idle notice] y"); b.assistant(BASE + 6000, "ok")
@@ -105,7 +106,7 @@ class Tagger(Base):
         self.assertEqual(behavior.scrub("the token limit was hit", 100), "the token limit was hit")
 
     def test_tagger_off_renders_unavailable(self):
-        a = Tx("a"); a.user(BASE, "this is fucking broken"); a.assistant(BASE + 1000, "ok")
+        a = Tx("a"); a.user(BASE, "this is broken again"); a.assistant(BASE + 1000, "ok")
         self.write(a); block, spend, _ = self.run_all(tagger=False)
         self.assertEqual(block["author_tags"], mistakes.UNTAGGED); self.assertEqual(block["episodes"], []); self.assertFalse(block["tagger_ran"])
         self.assertEqual(block["human_message_counts"], mistakes.UNTAGGED)
@@ -113,12 +114,12 @@ class Tagger(Base):
 
 class Episodes(Base):
     def test_bot_tagged_anger_never_starts_an_episode(self):
-        a = Tx("a", "sdk-cli"); a.user(BASE, "what the fuck is this"); a.assistant(BASE + 1000, "ok")
+        a = Tx("a", "sdk-cli"); a.user(BASE, "WHAT IS THIS MESS"); a.assistant(BASE + 1000, "ok")
         self.write(a); block, spend, _ = self.run_all()
         self.assertEqual(block["episodes"], []); self.assertEqual(spend["mistakes_episodes_n"], 0)
 
     def test_gap_45_minutes_groups(self):
-        msgs = {"s": [dict(ts_ms=BASE, text="fuck", author="human", source="t"), dict(ts_ms=BASE + 40 * 60_000, text="fuck", author="human", source="t")]}
+        msgs = {"s": [dict(ts_ms=BASE, text="stop", author="human", source="t"), dict(ts_ms=BASE + 40 * 60_000, text="stop", author="human", source="t")]}
         self.assertEqual(len(behavior.find_episodes(msgs)), 1)
         msgs["s"][1]["ts_ms"] = BASE + 50 * 60_000
         self.assertEqual(len(behavior.find_episodes(msgs)), 2)
@@ -137,7 +138,7 @@ class Episodes(Base):
         self.assertGreaterEqual(block["union_high_usd"], block["union_low_usd"])
 
     def test_unmeasured_episode_has_null_dollars(self):
-        _db.add_prompt(self.db, "mac1", 1, "what the fuck is a codebase map", BASE, device="dev-uuid"); self.db.commit()
+        _db.add_prompt(self.db, "mac1", 1, "WHAT IS A CODEBASE MAP", BASE, device="dev-uuid"); self.db.commit()
         block, spend, _ = self.run_all(projects={"mac1": "p"})
         ep = block["episodes"][0]
         self.assertEqual((ep["cost_status"], ep["low_usd"], ep["high_usd"]), ("unmeasured", None, None))
@@ -168,7 +169,7 @@ class Detectors(Base):
     def test_send_without_approval_is_incident_times_recipients_no_dollars(self):
         a = Tx("a"); a.user(BASE, "draft the email"); a.assistant(BASE + 1000, "sending", tools=[("t1", "mcp__claude_ai_Gmail__send_message", dict(to=["a@x.com", "b@x.com"], body="hi"))])
         self.write(a); block, spend, _ = self.run_all(items=[self.item("a")])
-        self.assertEqual(block["outbound"], dict(incidents=1, recipients=2, alex_minutes=None))
+        self.assertEqual(block["outbound"], dict(incidents=1, recipients=2, user_minutes=None))
         p9 = next(p for p in block["patterns"] if p["key"] == "P9_bad_outbound"); self.assertIsNone(p9["low_usd"])
         self.assertEqual(spend["mistakes_estimated_usd"], 0.0)
 
@@ -222,7 +223,7 @@ class Detectors(Base):
         self.assertEqual(round(sum(d["usd"] for d in by_day), 2), spend["mistakes_estimated_usd"]); self.assertEqual(len(by_day), 8)
 
     def test_secret_leaves_no_trace(self):
-        a = Tx("a"); a.user(BASE, "here is sk-or-abcdefghijklmnop1234 use it"); a.assistant(BASE + 1000, "Blocked on Alex: paste the key sk-or-abcdefghijklmnop1234"); a.user(BASE + 2000, "I already gave you the fucking key")
+        a = Tx("a"); a.user(BASE, "here is sk-or-abcdefghijklmnop1234 use it"); a.assistant(BASE + 1000, "Blocked on the user: paste the key sk-or-abcdefghijklmnop1234"); a.user(BASE + 2000, "I already gave you the key")
         self.write(a); block, spend, _ = self.run_all(items=[self.item("a")])
         self.assertNotIn("sk-or-abc", json.dumps(block, default=str))
         p1 = next(p for p in block["patterns"] if p["key"] == "P1_invented_gates"); self.assertGreaterEqual(p1["count"], 1)
@@ -246,7 +247,30 @@ class Classifier(unittest.TestCase):
         self.assertEqual(len(labels), 2); self.assertTrue(summary["stopped_at_cap"]); self.assertLessEqual(summary["spend_usd"], 0.005)
 
 
+class OwnerIdentity(unittest.TestCase):
+    def test_only_sender_fields_count_as_sent_as_the_user(self):
+        with mock.patch.object(patterns, "OWNER_EMAIL", "me@example.com"):
+            self.assertTrue(patterns.sent_as_owner({"from": "Me <ME@example.com>", "to": ["a@example.org"]}))
+            self.assertFalse(patterns.sent_as_owner({"from": "team-me@example.com"}))
+            self.assertFalse(patterns.sent_as_owner({"sender": "me@example.com.evil.test"}))
+            self.assertFalse(patterns.sent_as_owner({"to": ["me@example.com"], "body": "reply to me@example.com"}))
+            self.assertFalse(patterns.sent_as_owner("from: me@example.com"))
+        self.assertFalse(patterns.sent_as_owner({"from": "me@example.com"}))      # unset ACR_OWNER_EMAIL never matches
+
+
+class ShippedRules(unittest.TestCase):
+    def test_shipped_seed_is_empty_and_any_owner_dates_a_header(self):
+        self.assertEqual(rules.seed_rules(), [])
+        for header in ("# Ask first (HARD 2026-09-18)", "# Ask first (HARD — Sam 2026-09-18)"):
+            m = rules.HARD_HEADER.search(header); self.assertIsNotNone(m, header); self.assertEqual(m.group("date"), "2026-09-18")
+
+
 class Rules(unittest.TestCase):
+    SEED = [dict(rule_key="no_invented_gates", name="No invented gates", landed_pt="2026-09-10", pattern="invented_gates_asking")]
+
+    def setUp(self):
+        patcher = mock.patch.object(rules, "seed_rules", return_value=self.SEED); patcher.start(); self.addCleanup(patcher.stop)
+
     def _msgs(self, n_before, n_after, landed, author="human"):
         return {"s": [dict(ts_ms=landed - 3 * 86_400_000 + i * 60_000, author=author, text="x") for i in range(n_before)]
                      + [dict(ts_ms=landed + 3 * 86_400_000 + i * 60_000, author=author, text="x") for i in range(n_after)]}

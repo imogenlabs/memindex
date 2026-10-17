@@ -1,6 +1,6 @@
 """Measured token usage from Claude Code transcripts (plan Phase 1.4).
 
-Claude Code reader copied verbatim from /workspace/weekly-cost-workflow/parse_transcripts.py:7-38
+Claude Code reader copied verbatim from parse_transcripts.py:7-38
 and the Codex reader from :39-57, then extended (plan 1.4) with `cwd`, `cache_write_5m`
 (read directly from cache_creation.ephemeral_5m_input_tokens when present, else
 cache_write - cache_write_1h as weekly_report.py:94) and `device = "local"`.

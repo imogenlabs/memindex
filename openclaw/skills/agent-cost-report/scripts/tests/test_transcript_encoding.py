@@ -35,12 +35,12 @@ class ExplicitEncoding(unittest.TestCase):
         from acr import rollup
         tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
         shutil.copy(os.path.join(_paths.FIXTURES, "report-7day.json"), os.path.join(tmp, "report.json"))
-        reviewed = dict(reviewed_by="Alex", items=[dict(work_item_id="WI-1", category="Feature", title="Résumé — naïve ✓")])
+        reviewed = dict(reviewed_by="user", items=[dict(work_item_id="WI-1", category="Feature", title="Résumé — naïve ✓")])
         with open(os.path.join(tmp, "reviewed.json"), "wb") as fh:          # what a Windows editor saves: UTF-8 with a BOM
             fh.write(b"\xef\xbb\xbf" + json.dumps(reviewed, ensure_ascii=False).encode("utf-8"))
         rollup.run_review(argparse.Namespace(out=tmp, apply=os.path.join(tmp, "reviewed.json")))
         with open(os.path.join(tmp, "report.json"), encoding="utf-8") as fh: item = next(li for li in json.load(fh)["line_items"] if li["work_item_id"] == "WI-1")
-        self.assertEqual((item["reviewed_by"], item["label_source"], item["title"]), ("Alex", "human", "Résumé — naïve ✓"))
+        self.assertEqual((item["reviewed_by"], item["label_source"], item["title"]), ("user", "human", "Résumé — naïve ✓"))
 
 
 @unittest.skipUnless(os.name == "nt", "Native Windows default-encoding regression")
@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert "合并完成" in items[0]["result"], repr(items[0]["result"])
     else:
         rule = pathlib.Path(folder) / "rules.md"
-        rule.write_text("# 保留证据 (HARD — Alex 2026-09-18)\n", encoding="utf-8")
+        rule.write_text("# 保留证据 (HARD — owner 2026-09-18)\n", encoding="utf-8")
         items = rules.scan_rule_files(folder)
         assert len(items) == 1 and items[0]["name"] == "保留证据", repr(items)
 '''

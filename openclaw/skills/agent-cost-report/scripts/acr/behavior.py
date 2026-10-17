@@ -24,25 +24,24 @@ from .period import PT
 GAP_MIN = 45                 # episode grouping gap (MI:8)
 WASTED_CAP_MS = 6 * 3600_000 # wasted window cap (MI:9)
 REDO_MS = 60 * 60_000        # redo window after the episode's last message (MI:9)
-ALEX_WAIT_CAP_MIN = 60       # Alex-minutes wait cap (MI:10)
+USER_WAIT_CAP_MIN = 60       # user-minutes wait cap (MI:10)
 EXCERPT_CHARS = 160
 TEXT_KEEP = 6000             # chars of assistant text kept per turn (bounded memory)
 RESULT_KEEP = 2048           # first 2 KB of a tool result (S1 rule)
 INPUT_KEEP = 1500
 HEADLESS = ("sdk-cli", "sdk-ts")
 
-# Frustration Arc markers (MI:7) plus the agent markers in plan 2B.1 and the relay/automation
-# prefixes seen in memindex user_prompts on this box (2026-09-26 probe).
+# Agent and harness markers (MI:7, plan 2B.1): a user turn that starts with one of these was written by
+# an agent, a relay or the harness, not typed by the person.
 BOT_MARKERS = re.compile(
-    r"^\s*(STEER from Alex|HOUSE LOCK|\[SAND_HIDDEN_PROMPT\]|<system-reminder>|<timestamp>|<cross-session-message|<command-|<local-command|"
+    r"^\s*(<system-reminder>|<timestamp>|<cross-session-message|<command-|<local-command|"
     r"\[Request interrupted|MAKE-PLAN\b|make-plan ONLY|# make-plan|Branch: [\w/.-]+ \(this worktree|"
-    r"\[Cross-session idle notice\]|\[Group chat:|\[Artifact comment|Agent sweep|AJ email check|Quiet overnight|"
-    r"You name new code workspaces|You are\b|/do\b|/make-plan\b|/loop\b|/memindex:|/ccs-|/[a-z][\w-]*:[a-z][\w-]*\b|"
-    r"(STEER|RESET|CORRECTION) from Alex|Resuming after|\[SYSTEM NOTIFICATION|<task-notification>|<pasted_content)"
-    r"|^.{0,200}\bAlex (asked|said|wants|greened|approved)\b"            # third-person relays of Alex are agent-written
+    r"\[Cross-session idle notice\]|\[Group chat:|\[Artifact comment|"
+    r"You are\b|/do\b|/make-plan\b|/loop\b|/memindex:|/[a-z][\w-]*:[a-z][\w-]*\b|"
+    r"(STEER|RESET|CORRECTION) from \w+|Resuming after|\[SYSTEM NOTIFICATION|<task-notification>|<pasted_content)"
+    r"|^.{0,200}\bthe user (asked|said|wants|approved)\b"              # third-person relays of the user are agent-written
     r"|^(?=.{400,})[^\n]{0,300}\bYou are (a|an|the|in|one|running|working)\b", re.I | re.S)   # long briefs that address the agent
-CORRECTION = re.compile(r"^\s*(STEER|RESET|CORRECTION) from Alex|\bSTEER\b.{0,10}\bfrom Alex\b|^\s*(RESET|CORRECTION):", re.I)
-PROFANITY = re.compile(r"\b(fuck\w*|shit\w*|wtf|goddamn)\b", re.I)
+CORRECTION = re.compile(r"^\s*(STEER|RESET|CORRECTION) from \w+|\bSTEER\b.{0,10}\bfrom \w+\b|^\s*(RESET|CORRECTION):", re.I)
 FRUSTRATION_PHRASE = re.compile(r"\b(i told you|i said|why did you|who (said|made|told)|stop|never|again)\b", re.I)
 SECRET_RE = re.compile(r"(sk-or-[\w-]+|sk-[\w-]{8,}|Bearer\s+\S+|ghp_\w+|gho_\w+|xox[abp]-[\w-]+|AKIA\w{12,}|[A-Za-z0-9+/=_-]{32,})")
 # key=value / key: value credentials of any length (password=hunter2, token: abc, api_key="x"); the key stays, the value goes
@@ -71,10 +70,10 @@ def words(text):
 
 
 def is_frustrated(text):
-    """Heuristic frustration detector (MI:6, ~51% precision): profanity, ≥40% caps over ≥12 letters,
-    !!! or ???, or a phrase like 'i told you'."""
+    """Heuristic frustration detector (MI:6): ≥40% caps over ≥12 letters, !!! or ???, or a phrase
+    like 'i told you'."""
     if not text: return False
-    if PROFANITY.search(text) or "!!!" in text or "???" in text or FRUSTRATION_PHRASE.search(text): return True
+    if "!!!" in text or "???" in text or FRUSTRATION_PHRASE.search(text): return True
     letters = [c for c in text if c.isalpha()]
     return len(letters) >= 12 and sum(c.isupper() for c in letters) / len(letters) >= 0.4
 
@@ -168,12 +167,12 @@ def scan(s_ms, e_ms, session=None, pattern=transcripts.CLAUDE_GLOB):
 
 # ---- human-or-bot tagging (R2) ----
 def session_tag(S):
-    """alex_direct (interactive cli, no agent-prompt markers) | agent_relayed | unknown (plan 2B.1)."""
+    """user_direct (interactive cli, no agent-prompt markers) | agent_relayed | unknown (plan 2B.1)."""
     prompts = [u for u in S["users"] if u["text"] and not u["sidechain"] and not u["results"]]
     if S["entrypoint"] in HEADLESS: return "agent_relayed"
     marked = [bool(BOT_MARKERS.search(u["text"])) for u in prompts]
     if marked and (marked[0] or all(marked)): return "agent_relayed"        # launched by an agent, or nothing but relays
-    if S["entrypoint"] == "cli" and prompts: return "alex_direct"           # a marker later on tags that prompt alone (tag_user_turns)
+    if S["entrypoint"] == "cli" and prompts: return "user_direct"           # a marker later on tags that prompt alone (tag_user_turns)
     return "unknown"
 
 
@@ -183,7 +182,7 @@ def tag_user_turns(S):
         if u["results"] and not u["text"]: u["author"] = "tool"; continue
         if u["sidechain"] or tag == "agent_relayed" or BOT_MARKERS.search(u["text"]) or u.get("turn_origin") in ("task_notification", "sdk", "scheduled", "peer"):
             u["author"] = "bot"
-        elif tag == "alex_direct": u["author"] = "human"
+        elif tag == "user_direct": u["author"] = "human"
         else: u["author"] = "unknown"
     return tag
 
@@ -275,9 +274,9 @@ def episode_windows(ep, S, all_msgs):
     return wasted, redo, last_agent
 
 
-def alex_minutes(ep, last_agent_ts):
+def user_minutes(ep, last_agent_ts):
     """time since the last agent output before the complaint (cap 60) + episode span + 1 min per message (MI:10)."""
-    wait = min(ALEX_WAIT_CAP_MIN, (ep["first_ts"] - last_agent_ts) / 60_000) if last_agent_ts else 0
+    wait = min(USER_WAIT_CAP_MIN, (ep["first_ts"] - last_agent_ts) / 60_000) if last_agent_ts else 0
     span = (ep["last_ts"] - ep["first_ts"]) / 60_000
     return round(wait + span + len(ep["messages"]), 1)
 

@@ -16,7 +16,7 @@ class Sync(unittest.TestCase):
         os.makedirs(os.path.join(self.src, "scripts", "acr")); os.makedirs(os.path.join(self.src, "scripts", "__pycache__"))
         for rel, body in (("SKILL.md", "# skill\n"), ("scripts/acr.py", "print(1)\n"), ("scripts/acr/x.py", "x = 1\n"), ("scripts/__pycache__/x.pyc", "junk"), ("README.md", "not shipped\n")):
             with open(os.path.join(self.src, rel), "w") as fh: fh.write(body)
-        self.dests = [os.path.join(self.tmp, "house"), os.path.join(self.tmp, "mirror", "skills", "agent-cost-report")]
+        self.dests = [os.path.join(self.tmp, "mirror-a", "skills", "agent-cost-report"), os.path.join(self.tmp, "mirror-b", "skills", "agent-cost-report")]
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
@@ -39,9 +39,9 @@ class Sync(unittest.TestCase):
         with open(os.path.join(self.dests[1], "scripts", "acr", "x.py"), "w") as fh: fh.write("x = 2\n")
         self.assertEqual(sync.run(dests=self.dests, src=self.src, out=out.append), 1)
 
-    def test_default_destinations_are_the_house_copy_and_four_mirrors(self):
-        d = sync.destinations(repo_root="/r", house="/h")
-        self.assertEqual(d, ["/h"] + [f"/r/{m}/skills/agent-cost-report" for m in ("memindex-cursor", "memindex-grok-bot", "cowork", "openclaw")])
+    def test_default_destinations_are_the_four_mirrors_only(self):
+        d = sync.destinations(repo_root="/r")
+        self.assertEqual(d, [f"/r/{m}/skills/agent-cost-report" for m in ("memindex-cursor", "memindex-grok-bot", "cowork", "openclaw")])
 
     def test_cli_exit_code(self):
         r = subprocess.run([sys.executable, _paths.ACR_PY, "sync-check", "--dest", self.dests[0]], capture_output=True, text=True)
