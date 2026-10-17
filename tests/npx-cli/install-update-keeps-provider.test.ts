@@ -7,7 +7,7 @@ import { dirname, join } from 'path';
 import { USER_SETTINGS_PATH } from '../../src/shared/paths.js';
 import { promptProvider, validateNonInteractiveProvider, type InstallOptions } from '../../src/npx-cli/commands/install.js';
 import { createInstallSummary, InstallAbortError } from '../../src/npx-cli/install/error-reporter.js';
-import { RETIRED_HOSTED_NOTICE } from '../../src/shared/retired-hosted-memory.js';
+import { RETIRED_HOSTED_NOTICE, retiredHostedSetupIsSelected } from '../../src/shared/retired-hosted-memory.js';
 
 // `npx memindex update` runs the install command with no options, and an
 // agent shell has no TTY (nor does bun test). These tests drive the provider
@@ -116,6 +116,22 @@ describe('npx memindex update keeps the configured provider', () => {
     expect((error as InstallAbortError).remediation).toBe(RETIRED_HOSTED_NOTICE);
     expect((error as InstallAbortError).remediation).toContain('--provider claude');
     expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
+  });
+
+  it('asks for a replacement for a saved retired provider without silently switching or erasing settings', async () => {
+    const before = writeSettings({ MEMINDEX_PROVIDER: 'cmem', MEMINDEX_PRO_MEMORY_KEY: 'cm_pro_saved' });
+
+    const error = await runUpdateProviderStep().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InstallAbortError);
+    expect((error as InstallAbortError).remediation).toBe(RETIRED_HOSTED_NOTICE);
+    expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
+    expect(existsSync(process.env.MEMINDEX_ENV_FILE!)).toBe(false);
+  });
+
+  it('recognises the saved retired provider for the interactive migration notice even without credentials', () => {
+    expect(retiredHostedSetupIsSelected({ MEMINDEX_PROVIDER: 'cmem' })).toBe(true);
+    expect(retiredHostedSetupIsSelected({ MEMINDEX_PROVIDER: 'claude', MEMINDEX_PRO_MEMORY_KEY: 'cm_pro_saved' })).toBe(false);
   });
 
   it('keeps codex, which signs in with its own login', async () => {

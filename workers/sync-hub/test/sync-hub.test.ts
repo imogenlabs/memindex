@@ -1566,7 +1566,7 @@ describe("fail-soft Durable Object errors", () => {
 				},
 				...overrides,
 			}),
-		};
+		} as unknown as Env["SYNC_HUB"];
 	}
 
 	// This test sends a real bearer token through authentication, which asks the

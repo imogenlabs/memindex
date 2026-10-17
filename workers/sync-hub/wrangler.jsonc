@@ -51,19 +51,19 @@
 		"crons": []
 	},
 	"vars": {
-		// Implemented Pro verifier dependency. Deploy and canary this route first;
-		// activate SyncHub only after the production route passes token/user binding.
 		// When non-empty, proxy every request (including WebSocket upgrades) to
 		// this origin and touch zero DO / zero KV. Empty = today's DO path.
 		"FORWARD_ORIGIN": "",
-		"TOKEN_VERIFY_URL": "https://cmem.ai/api/pro/sync/verify",
+		// Configure your own token verifier, then canary its token/user binding
+		// before activating SyncHub. There is no default verification service.
+		"TOKEN_VERIFY_URL": "",
 		// Positive-verdict cache TTL. Runtime clamps to 60s–3600s (default 900).
 		// Longer TTL cuts AUTH_CACHE writes; revoked tokens linger up to this
 		// window on a warm isolate / KV hit. See src/index.ts.
 		"AUTH_CACHE_TTL_SECONDS": "900",
-		// Stateless Worker -> Pro projection endpoint. The companion bearer
+		// Configure your own canonical projector URL. The companion bearer
 		// credential is the CMEM_INTERNAL_PROJECTOR_SECRET Worker secret.
-		"INTERNAL_PROJECTOR_URL": "https://cmem.ai/api/internal/sync/project",
+		"INTERNAL_PROJECTOR_URL": "",
 
 		// --- Kill switch (src/kill-switch.ts) ---------------------------------
 		// Per-isolate cache TTL (ms) for the kill-switch KV read. Empty ⇒ the
