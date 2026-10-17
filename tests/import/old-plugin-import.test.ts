@@ -180,6 +180,21 @@ describe('a MemIndex restored from the same old database', () => {
   });
 });
 
+describe('a stand-in session that MemIndex already has under another identity', () => {
+  it('attaches the orphaned row to the existing session instead of refusing it', async () => {
+    buildOldPluginDatabase(sourceDir, 66);
+    // The stand-in's content id is the orphan's memory id; MemIndex already has
+    // that content session, registered under its own memory id.
+    const existing = store.createSDKSession('memory-gone', 'gamma', 'Earlier prompt');
+    store.ensureMemorySessionIdRegistered(existing, 'local-gamma');
+    const result = await run();
+    expect(result.observations).toEqual({ found: 3, imported: 3, alreadyPresent: 0, rejected: 0 });
+    expect(result.stubSessionsAdded).toBe(0);
+    expect(store.db.query(`SELECT project FROM observations WHERE memory_session_id = 'local-gamma'`).all()).toEqual([{ project: 'gamma' }]);
+    expect(store.db.query('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+});
+
 describe('the source stays untouched', () => {
   it('imports from a folder that cannot be written to', async () => {
     buildOldPluginDatabase(sourceDir, 66);
