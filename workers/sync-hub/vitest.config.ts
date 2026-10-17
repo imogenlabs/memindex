@@ -254,6 +254,8 @@ export default defineConfig({
 					// Per-request kill-switch reads: SELF tests flip the KV flag
 					// and must observe it on the very next request.
 					KILL_SWITCH_CACHE_MS: "0",
+					// Production endpoints ship empty; tests use the outbound mock.
+					TOKEN_VERIFY_URL: "https://verifier.test/api/pro/sync/verify",
 					INTERNAL_PROJECTOR_URL: "https://projector.test/api/internal/sync/project",
 					CMEM_INTERNAL_PROJECTOR_SECRET: "test-projector-secret",
 				},

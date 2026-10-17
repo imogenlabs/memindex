@@ -1,21 +1,20 @@
-AMEM-86 — owl logo on the site
-Branch: AMEM-86-owl-on-site
+AMEM-25 / PR #60 — sync-hub CI repair
 
-Approved owl paths are shared by the header/footer inline component and inherit
-existing ink. --owl-size controls both: 26px desktop, 24px phone; baseline aligned.
-Replaced the empty favicon with SVG/32px PNG and 180px Apple touch icon links.
-Shared SEO helper uses SITE_URL for the social card and summary_large_image.
-Updated the brand README to describe the connected assets.
+Cause: Miniflare inherited the now-empty TOKEN_VERIFY_URL from wrangler.jsonc.
+Request construction failed before the verifier mock ran, returning 503 across
+otherwise valid auth, cache, push and kill-switch tests. The projector URL was
+already supplied by Vitest.
 
-Verification: site npm run typecheck, npm run build and npm run check passed.
-Parsed all 10 prerendered HTML pages: two owls, three icon links, one og:image,
-one twitter:image and one summary_large_image card per page; absolute image URLs.
-Playwright: measured 26px at 1280 and 24px at 500; no phone horizontal overflow.
-Phone menu navigation to Pricing retained both owls and social tags. Footer viewed.
-Screenshots: header-1280.png and header-500.png beside this report.
-No site ESLint configuration; no new tests or mutation for this visual asset change.
-Local Codex high-effort review against origin/main: no actionable findings.
+Fix: supply an explicit test-only verifier URL alongside the existing projector
+binding. Document test endpoint ownership and type the incomplete throwingHub
+namespace test double explicitly. Production defaults and fail-closed code stay
+unchanged; no live services or other tickets were modified.
 
-Perfectionist: final optical size remains subject to Michael's review.
-Pragmatist: approved geometry, existing colours and requested sizes all verified.
-Removed the placeholder favicon; no files deleted or other tickets changed.
+Verification: reproduced 27 failures / 114 passes before the fix; all 141 main
+suite tests and all 9 WebSocket tests pass afterwards. Worker tsc --noEmit,
+worker npm run lint -- --quiet, root/viewer npm run typecheck, and git diff
+--check pass. Local high-effort codex review against origin/main: no actionable
+regressions. Existing failing tests provide the red/green regression proof.
+
+Review tradeoff: production deployment remains untested here; the requested
+mocked Worker suite and static checks are green. Hosting remains off by default.

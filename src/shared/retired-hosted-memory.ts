@@ -80,12 +80,12 @@ export function hasRetiredHostedSettings(settings: Record<string, unknown>): boo
 }
 
 /**
- * Whether memory would actually run on the retired service: its leftovers are
- * in the OpenRouter slot AND OpenRouter is the chosen provider or the quota
- * fallback. Someone who moved to Gemini or Codex and left the old values behind
- * is not affected, so nothing should be said to them.
+ * Whether the retired provider is selected by name, or its leftovers are in
+ * the chosen OpenRouter provider or quota fallback. Someone who moved to Gemini
+ * or Codex and left the old values behind is not affected.
  */
 export function retiredHostedSetupIsSelected(settings: Record<string, unknown>): boolean {
+  if (settings.MEMINDEX_PROVIDER === 'cmem') return true;
   if (!hasRetiredHostedSettings(settings)) return false;
   return settings.MEMINDEX_PROVIDER === 'openrouter'
     || String(settings.MEMINDEX_QUOTA_FALLBACK_PROVIDER ?? '').trim() === 'openrouter';
