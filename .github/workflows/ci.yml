@@ -121,7 +121,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .coverage-ci
-          key: coverage-${{ github.run_id }}-${{ github.run_attempt }}-build
+          key: coverage-${{ github.run_id }}-build-${{ github.run_attempt }}
 
       # AMEM-81: every route, CLI command, hook, MCP tool, installer and setting,
       # read from the code, and whether a test names it. A new one with no test
@@ -215,7 +215,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .coverage-ci
-          key: coverage-${{ github.run_id }}-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          key: coverage-${{ github.run_id }}-shard-${{ matrix.shard }}-${{ github.run_attempt }}
 
   # AMEM-81: the coverage floor gate. Reads the lcov from the four shards and
   # openclaw and the Python coverage from the build job; runs no tests itself.
@@ -236,7 +236,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .coverage-ci
-          key: coverage-${{ github.run_id }}-${{ github.run_attempt }}-build
+          key: coverage-${{ github.run_id }}-build-${{ github.run_attempt }}
+          # "Re-run failed jobs" bumps the attempt without re-running a job that
+          # passed, so fall back to that job's newest save in this run.
+          restore-keys: coverage-${{ github.run_id }}-build-
           fail-on-cache-miss: true
 
       # Each restore lands in .coverage-ci; the shards wrote distinct subfolders.
@@ -244,25 +247,29 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .coverage-ci
-          key: coverage-${{ github.run_id }}-${{ github.run_attempt }}-shard-1
+          key: coverage-${{ github.run_id }}-shard-1-${{ github.run_attempt }}
+          restore-keys: coverage-${{ github.run_id }}-shard-1-
           fail-on-cache-miss: true
       - name: Collect coverage from shard 2
         uses: actions/cache/restore@v4
         with:
           path: .coverage-ci
-          key: coverage-${{ github.run_id }}-${{ github.run_attempt }}-shard-2
+          key: coverage-${{ github.run_id }}-shard-2-${{ github.run_attempt }}
+          restore-keys: coverage-${{ github.run_id }}-shard-2-
           fail-on-cache-miss: true
       - name: Collect coverage from shard 3
         uses: actions/cache/restore@v4
         with:
           path: .coverage-ci
-          key: coverage-${{ github.run_id }}-${{ github.run_attempt }}-shard-3
+          key: coverage-${{ github.run_id }}-shard-3-${{ github.run_attempt }}
+          restore-keys: coverage-${{ github.run_id }}-shard-3-
           fail-on-cache-miss: true
       - name: Collect coverage from shard 4
         uses: actions/cache/restore@v4
         with:
           path: .coverage-ci
-          key: coverage-${{ github.run_id }}-${{ github.run_attempt }}-shard-4
+          key: coverage-${{ github.run_id }}-shard-4-${{ github.run_attempt }}
+          restore-keys: coverage-${{ github.run_id }}-shard-4-
           fail-on-cache-miss: true
 
       - name: Coverage floors
