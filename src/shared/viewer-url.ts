@@ -29,8 +29,10 @@ export function viewerSshTunnelHint(
   user: string = env.USER ?? env.USERNAME ?? '',
 ): string {
   if ((env.MEMINDEX_PUBLIC_URL ?? configuredPublicUrl ?? '').trim()) return '';
-  const serverIp = (env.SSH_CONNECTION ?? '').trim().split(/\s+/)[2];
+  const [, , serverIp, sshPort] = (env.SSH_CONNECTION ?? '').trim().split(/\s+/);
   if (!serverIp) return '';
   const target = user ? `${user}@${serverIp}` : serverIp;
-  return `Over SSH? On your own machine run: ssh -L ${port}:localhost:${port} ${target}  then open http://localhost:${port}/`;
+  const portFlag = sshPort && sshPort !== '22' ? ` -p ${sshPort}` : '';
+  // The server-side address can be private behind NAT or a jump host, so say so.
+  return `Over SSH? On your own machine run: ssh -L ${port}:localhost:${port}${portFlag} ${target}  (use the address you normally ssh to if this one differs) then open http://localhost:${port}/`;
 }
