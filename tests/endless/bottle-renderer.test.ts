@@ -105,8 +105,22 @@ describe('Endless Mode bottle: compact mid-turn', () => {
       line('p3', 'a1', userPrompt('Now add a logout button')),
       line('a3', 'p3', assistantText('Added the logout button.')),
     ]);
-    const bottle = renderBottle(sources({ transcript: await readTranscriptConversation(path) }))!;
+    const bottle = renderBottle(sources({
+      transcript: await readTranscriptConversation(path),
+      prompts: [
+        { promptNumber: 1, text: 'Add a login page', createdAtEpoch: T0 },
+        { promptNumber: 2, text: 'ABANDONED: switch everything to tabs', createdAtEpoch: T0 + 60_000 },
+        { promptNumber: 3, text: 'Now add a logout button', createdAtEpoch: T0 + 120_000 },
+      ],
+      observations: [
+        observation(31, 1, 'Login page added', 'Form and route.', 1),
+        observation(32, 2, 'ABANDONED tabs everywhere', 'Converted indentation.', 2),
+        observation(33, 3, 'Logout button added', 'Header button.', 3),
+      ],
+    }))!;
     expect(bottle.markdown).not.toContain('ABANDONED');
+    expect(bottle.markdown).toContain('[#31]');
+    expect(bottle.markdown).toContain('[#33]');
     expect(bottle.markdown).toContain('Added the login page.');
     expect(bottle.markdown).toContain('Added the logout button.');
   });

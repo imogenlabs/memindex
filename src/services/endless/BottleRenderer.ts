@@ -246,8 +246,20 @@ function renderFull(sources: BottleSources, transcript: TranscriptConversation):
     }
   });
 
+  // Work done under a message the user rewound away from was undone with it:
+  // its observations stay out of the record.
+  const abandonedPromptNumbers = new Set<number>();
+  for (const text of transcript.abandonedPrompts) {
+    const normalized = normalizeStoredPromptText(text);
+    const match = stored.find(prompt => prompt.text === normalized
+      && !slotByPromptNumber.has(prompt.promptNumber) && !abandonedPromptNumbers.has(prompt.promptNumber));
+    if (match) abandonedPromptNumbers.add(match.promptNumber);
+  }
+  const keptObservations = sources.observations.filter(observation =>
+    observation.promptNumber === null || !abandonedPromptNumbers.has(observation.promptNumber));
+
   const slotStarts = turns.map(turn => turn.prompt?.timestampMs ?? turn.replies[0]?.timestampMs ?? null);
-  const observationsBySlot = placeRows(sources.observations, slotByPromptNumber, slotStarts);
+  const observationsBySlot = placeRows(keptObservations, slotByPromptNumber, slotStarts);
 
   const lines = headerLines(sources, 'full');
   const original = turns.find(turn => turn.prompt && clean(turn.prompt.text));

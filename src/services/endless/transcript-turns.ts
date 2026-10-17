@@ -31,6 +31,8 @@ export interface TranscriptConversation {
   startedAtMs: number | null;
   /** True once Claude Code has compacted this session at least once. */
   compacted: boolean;
+  /** Messages on branches the user rewound away from, in file order. Left out of `turns`. */
+  abandonedPrompts: string[];
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -115,7 +117,7 @@ function abandonedBranchTest(parentOf: Map<string, string | null>, lastId: strin
 }
 
 export async function readTranscriptConversation(transcriptPath: string): Promise<TranscriptConversation> {
-  const conversation: TranscriptConversation = { turns: [], cwd: null, startedAtMs: null, compacted: false };
+  const conversation: TranscriptConversation = { turns: [], cwd: null, startedAtMs: null, compacted: false, abandonedPrompts: [] };
   const events: ConversationEvent[] = [];
   const parentOf = new Map<string, string | null>();
   const messageIdOf = new Map<string, string>();
@@ -184,7 +186,10 @@ export async function readTranscriptConversation(transcriptPath: string): Promis
   for (const [id, messageId] of messageIdOf) if (!isAbandoned(id)) liveMessageIds.add(messageId);
   for (const event of events) {
     const siblingOfLive = event.messageId ? liveMessageIds.has(event.messageId) : false;
-    if (event.uuid && isAbandoned(event.uuid) && !siblingOfLive) continue;
+    if (event.uuid && isAbandoned(event.uuid) && !siblingOfLive) {
+      if (event.kind === 'prompt') conversation.abandonedPrompts.push(event.texts[0]);
+      continue;
+    }
     if (event.kind === 'prompt') {
       conversation.turns.push({ prompt: { text: event.texts[0], timestampMs: event.timestampMs }, replies: [] });
       continue;
