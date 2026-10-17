@@ -261,3 +261,14 @@ describe('Endless Mode on resume', () => {
     expect(calls.map(call => call.url)).toEqual([RENDER_BOTTLE_PATH]);
   });
 });
+
+describe('Endless Mode pointer for a long record', () => {
+  it('asks for the end first instead of the whole file', async () => {
+    const { buildBottlePointer, BOTTLE_TAIL_LINES } = await import('../../src/cli/handlers/endless-mode.js');
+    const long = buildBottlePointer({ bottlePath: '/x/b.md', mode: 'full', lineCount: BOTTLE_TAIL_LINES + 200 });
+    expect(long).toContain('Read its last part first (offset 201)');
+    expect(long).not.toContain('through to the end');
+    const short = buildBottlePointer({ bottlePath: '/x/b.md', mode: 'full', lineCount: 40 });
+    expect(short).toContain('through to the end');
+  });
+});

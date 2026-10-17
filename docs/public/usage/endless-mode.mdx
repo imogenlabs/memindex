@@ -96,5 +96,5 @@ It takes effect at the next compaction; no restart needed.
 
 - Claude Code only, with MemIndex running on your machine. When MemIndex is
   set up to use a hosted server, sessions continue as before.
-- Very long sessions make long records. Claude reads them in parts when one
-  read is not enough.
+- Very long sessions make long records. For those, Claude reads the end of
+  the record first and goes back to earlier parts only when it needs them.

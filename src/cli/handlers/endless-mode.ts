@@ -46,10 +46,20 @@ export function endlessModeEnabled(settings: Record<string, unknown>): boolean {
   return settings.MEMINDEX_ENDLESS_MODE_ENABLED !== 'false';
 }
 
+/**
+ * Past this many lines the pointer asks for the end of the record first. A
+ * marathon session's record can be bigger than the context Claude just got
+ * back; reading all of it would compact the session again, and the next
+ * SessionStart would start the same read over.
+ */
+export const BOTTLE_TAIL_LINES = 800;
+
 /** The short block SessionStart injects: where the record is and how to use it. */
 export function buildBottlePointer(bottle: { bottlePath: string; mode: 'full' | 'reconstructed'; lineCount?: number; currentTask?: string | null }): string {
   const size = bottle.lineCount ? `  (${bottle.lineCount} lines)` : '';
-  const howToRead = '- If it is longer than one Read allows, read it in parts (offset and limit) through to the end; the end matters most.';
+  const howToRead = bottle.lineCount && bottle.lineCount > BOTTLE_TAIL_LINES
+    ? `- It is long. Read its last part first (offset ${bottle.lineCount - BOTTLE_TAIL_LINES + 1}), then earlier parts only when you need something from them; the original request is at the top.`
+    : '- If it is longer than one Read allows, read it in parts (offset and limit) through to the end; the end matters most.';
   const bullets = bottle.mode === 'full'
     ? [
         '- It is the authoritative session record: the conversation word for word, with',
