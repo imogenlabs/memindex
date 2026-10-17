@@ -440,6 +440,28 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
       expect(killCalls).toEqual([{ pid: STALE_PID, signal: 'SIGKILL' }]);
     });
 
+    it('retires an old standby record whose process id now belongs to something else, and starts a fresh standby', async () => {
+      versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION };
+      // A live process answers to this id (the kill mock says alive), but it is
+      // not a standby: nothing answers on the recorded port, and the record is
+      // older than any standby lives.
+      writeFileSync(join(tempDataDir, 'worker-standby.json'), JSON.stringify({
+        pid: 7777,
+        port: STANDBY_PORT + 1,
+        version: PLUGIN_VERSION,
+        startedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      }));
+
+      const workerUtils = await importWorkerUtilsFresh();
+      ownedPidInfo = { pid: STALE_PID, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
+
+      expect(await workerUtils.ensureWorkerRunning()).toBe(true);
+      expect(spawnCalls.map(c => c.standby)).toEqual([true]);
+      // The reused id is never signalled; only the old worker is stopped.
+      expect(killCalls).toEqual([{ pid: STALE_PID, signal: 'SIGKILL' }]);
+      expect(events.slice(0, 4)).toEqual(['spawn-standby', 'standby-health', 'kill-stale', 'promote']);
+    });
+
     it('leaves the stale worker alone and records no failure when the hook budget ends before the new worker answers', async () => {
       versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION };
       standbyLaunch = 'silent';

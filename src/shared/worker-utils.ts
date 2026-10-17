@@ -33,6 +33,7 @@ import { findMissingPluginDependencies } from "./plugin-dependency-closure.js";
 import {
   STANDBY_FAILURE_BACKOFF_MS,
   STANDBY_HEALTH_WAIT_MS as DEFAULT_STANDBY_HEALTH_WAIT_MS,
+  STANDBY_SELF_EXIT_MS,
   WORKER_STANDBY_ENV,
   clearStandbyAttempt,
   clearStandbyFailure,
@@ -1352,19 +1353,25 @@ async function searchForStandby(
   if (existing !== null && health !== null) {
     if (health.answered) {
       stopStandbyProcess(existing);
-    } else if (isPidAlive(existing.pid)) {
-      // A missed probe is not proof it is gone, and the record is the only way
-      // to find it: keep waiting on it until its own wait has run out. A
-      // standby that never answers leaves on its own timer.
-      const startedAtMs = Date.parse(existing.startedAt);
-      // At least one more short look, so one slow probe never fails a standby
-      // that has already answered an earlier hook.
-      const ownDeadline = Math.max(
-        (Number.isFinite(startedAtMs) ? startedAtMs : Date.now()) + STANDBY_HEALTH_WAIT_MS,
-        Date.now() + 2_000,
-      );
-      return waitForStandby(expectedVersion, ownDeadline, deadlineAt, notAnswered);
     } else {
+      // A missed probe is not proof it is gone, and the record is the only way
+      // to find it: while the standby could still be alive (it leaves on its
+      // own after STANDBY_SELF_EXIT_MS), keep waiting on it. Past that, or once
+      // its own wait has run out, the record is retired without signalling
+      // anything, since its PID may by now belong to another process.
+      const startedAtMs = Date.parse(existing.startedAt);
+      const ageMs = Number.isFinite(startedAtMs) ? Date.now() - startedAtMs : Number.POSITIVE_INFINITY;
+      if (ageMs < STANDBY_SELF_EXIT_MS && isPidAlive(existing.pid)) {
+        // At least one more short look, so one slow probe never fails a
+        // standby that has already answered an earlier hook.
+        const ownDeadline = Math.min(
+          startedAtMs + STANDBY_SELF_EXIT_MS,
+          Math.max(startedAtMs + STANDBY_HEALTH_WAIT_MS, Date.now() + 2_000),
+        );
+        const waited = await waitForStandby(expectedVersion, ownDeadline, deadlineAt, notAnswered);
+        if (waited.kind === 'failed') clearStandbyRecord(existing.pid);
+        return waited;
+      }
       clearStandbyRecord(existing.pid);
     }
   }
