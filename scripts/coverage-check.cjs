@@ -52,24 +52,26 @@ const AREAS = {
 };
 const OVERALL_SCOPE = ['src/', 'openclaw/src/'];
 
-// THE FLOORS. Percent of lines. null means not calibrated yet, which fails the
-// gate (exit 2) after printing what was measured.
+// THE FLOORS. Percent of lines. Calibrated on CI run 39008408245 (17 Oct 2026),
+// each 3 points under what it measured, rounded down to the half point. The
+// measured number is in the comment so the next raise starts from a fact.
+// null would mean not calibrated, which fails the gate (exit 2).
 const FLOORS = {
-  overall: null,
+  overall: 62.0, // measured 65.0
   areas: {
-    worker: null,
-    server: null,
-    hooks: null,
-    cli: null,
-    sdk: null,
-    storage: null,
-    integrations: null,
-    viewer: null,
-    mcp: null,
-    shared: null,
+    worker: 74.0, // 77.3
+    server: 31.5, // 34.5 (the Postgres-backed tests run in another job and are not counted)
+    hooks: 63.0, // 66.1
+    cli: 32.5, // 35.8
+    sdk: 92.5, // 95.5
+    storage: 59.0, // 62.2
+    integrations: 55.5, // 58.7
+    viewer: 18.0, // 21.4 (Chrome-driven code is not in bun's report)
+    mcp: 18.5, // 21.6
+    shared: 79.5, // 82.8
   },
   // hermes/memindex (the Hermes provider), Python statements.
-  python: null,
+  python: 88.0, // 91.1
 };
 
 const SOURCE_RE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/;
