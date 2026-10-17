@@ -2,9 +2,10 @@
 //
 // AMEM-25: the installer no longer sells upstream's hosted memory service. In
 // its place sits a MemIndex hosting offer that is OFF unless
-// MEMINDEX_HOSTING_OFFER is turned on, carries no price until there is a real
-// one, and has no account step. These tests cover both states and fail if an
-// upstream hosted-service option, trial or sign-in comes back.
+// MEMINDEX_HOSTING_OFFER is turned on, names the three plans and their prices
+// from the pricing page, and has no account step. These tests cover both
+// states and fail if an upstream hosted-service option, trial or sign-in comes
+// back.
 
 import { describe, expect, it } from 'bun:test';
 import { readFileSync, readdirSync, statSync } from 'fs';
@@ -50,22 +51,38 @@ describe('MemIndex hosting offer', () => {
     }
   });
 
-  it('shows the description and the memindex.ai link when it is on', () => {
+  it('shows the description, the three plans and the pricing link when it is on', () => {
     for (const value of ['true', 'TRUE', ' 1 ', 'yes', 'on']) {
       const lines = hostingOfferLines(value);
       expect(lines).toEqual([
         HOSTING_OFFER.title,
         HOSTING_OFFER.description,
-        'More: https://memindex.ai',
+        '  Lite: $30 a month, first 30 days free',
+        '  Pro: $70 a month',
+        '  Max: $100 a month',
+        'Plans and sign-up: https://memindex.ai/pricing',
       ]);
     }
   });
 
-  it('shows no price until the offer has one', () => {
-    expect(HOSTING_OFFER.price).toBeUndefined();
-    expect(hostingOfferLines('true').join('\n')).not.toMatch(/price|\$|per month|per year|\/mo|\/yr/i);
-    expect(hostingOfferLines('true', { ...HOSTING_OFFER, price: '   ' }).join('\n')).not.toMatch(/price/i);
-    expect(hostingOfferLines('true', { ...HOSTING_OFFER, price: 'a real price' })).toContain('Price: a real price');
+  it('carries the pricing page\'s plans and prices, billed monthly', () => {
+    expect(HOSTING_OFFER.plans.map(plan => plan.name)).toEqual(['Lite', 'Pro', 'Max']);
+    const text = hostingOfferLines('true').join('\n');
+    expect(text).toContain('$30');
+    expect(text).toContain('$70');
+    expect(text).toContain('$100');
+    expect(text).toMatch(/30 days free/);
+    expect(text).not.toMatch(/per year|\/yr|\/mo\b|annual/i);
+  });
+
+  it('leaves out a plan with no price instead of printing an empty one', () => {
+    const lines = hostingOfferLines('true', { ...HOSTING_OFFER, plans: [{ name: 'Lite', price: '   ' }] });
+    expect(lines.join('\n')).not.toMatch(/Lite/);
+    expect(hostingOfferLines('true', { ...HOSTING_OFFER, plans: [] })).toEqual([
+      HOSTING_OFFER.title,
+      HOSTING_OFFER.description,
+      'Plans and sign-up: https://memindex.ai/pricing',
+    ]);
   });
 
   it('never mentions the upstream service', () => {
