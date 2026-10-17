@@ -357,6 +357,9 @@ export class Server {
     if (previous && previous !== this.server) {
       previous.close();
       previous.closeIdleConnections?.();
+      // A keep-alive connection from the launcher would otherwise keep the old
+      // port answering; give in-flight answers (the promote reply) time to go out.
+      setTimeout(() => previous.closeAllConnections?.(), 1000).unref?.();
     }
   }
 

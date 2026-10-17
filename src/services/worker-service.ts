@@ -267,7 +267,12 @@ export class WorkerService implements WorkerRef {
   readonly initPhaseTracker = new InitPhaseTracker();
   private isShuttingDown: boolean = false;
   private bootWatchdog: ReturnType<typeof setTimeout> | null = null;
-  /** Set only while this process is an updated worker in standby (AMEM-78). */
+  /**
+   * True only while this process is an updated worker in standby (AMEM-78).
+   * Checked with `=== true` so an instance built without the constructor (as
+   * some tests do) is never mistaken for a standby.
+   */
+  private inStandby = false;
   private standbyExitTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingSessionResumeTimer: ReturnType<typeof setInterval> | null = null;
   /** Kept for the startup replay of tool uses a restart cut off from the observer. */
@@ -369,7 +374,7 @@ export class WorkerService implements WorkerRef {
         : undefined,
       onShutdown: (reason) => this.shutdown(reason ?? 'stop'),
       onRestart: () => this.shutdown('restart'),
-      isStandby: () => this.standbyExitTimer !== null,
+      isStandby: () => this.inStandby === true,
       onPromote: () => this.promoteStandby(),
       workerPath: __filename,
       getAiStatus: () => {
@@ -696,6 +701,7 @@ export class WorkerService implements WorkerRef {
     // machine talks to a standby, and the promote route accepts loopback only.
     // The promoted worker binds the configured host.
     const host = '127.0.0.1';
+    this.inStandby = true;
     this.standbyExitTimer = setTimeout(() => {
       logger.warn('SYSTEM', 'The updated worker was never asked to take over, so it is leaving; the running worker keeps serving', {
         waitedMs: STANDBY_SELF_EXIT_MS,
@@ -717,8 +723,9 @@ export class WorkerService implements WorkerRef {
    * exits, and the launcher starts a worker the ordinary way.
    */
   private async promoteStandby(): Promise<void> {
-    if (this.standbyExitTimer === null) throw new Error('not in standby');
-    clearTimeout(this.standbyExitTimer);
+    if (this.inStandby !== true) throw new Error('not in standby');
+    this.inStandby = false;
+    if (this.standbyExitTimer) clearTimeout(this.standbyExitTimer);
     this.standbyExitTimer = null;
     const port = getWorkerPort();
     const host = getWorkerHost();
@@ -1221,7 +1228,7 @@ export class WorkerService implements WorkerRef {
   async shutdown(reason: WorkerShutdownReason = 'stop'): Promise<void> {
     // A standby never started anything to stop, and the full sequence would
     // write the clean-shutdown marker the running worker's next boot reads.
-    if (this.standbyExitTimer !== null) {
+    if (this.inStandby === true) {
       logger.info('SYSTEM', 'Updated worker in standby stopping', { reason });
       clearStandbyRecord(process.pid);
       process.exit(0);

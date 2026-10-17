@@ -42,13 +42,13 @@ async function promote(port: number): Promise<Response> {
   return fetch(`http://127.0.0.1:${port}/api/admin/promote`, { method: 'POST' });
 }
 
+/** True when a new TCP connection to the port is refused, i.e. nothing listens there. */
 async function refused(port: number): Promise<boolean> {
-  try {
-    await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1000) });
-    return false;
-  } catch {
-    return true;
-  }
+  return new Promise(resolve => {
+    const socket = net.connect(port, '127.0.0.1');
+    socket.once('connect', () => { socket.destroy(); resolve(false); });
+    socket.once('error', () => resolve(true));
+  });
 }
 
 const servers: Server[] = [];
