@@ -12,6 +12,9 @@ import { SiteFooter, SiteHeader } from "./components/site-chrome";
 import "./app.css";
 
 export const links: Route.LinksFunction = () => [
+  { rel: "icon", type: "image/svg+xml", href: "/brand/favicon.svg" },
+  { rel: "icon", type: "image/png", sizes: "32x32", href: "/brand/favicon-32.png" },
+  { rel: "apple-touch-icon", sizes: "180x180", href: "/brand/favicon-180.png" },
   { rel: "preconnect", href: "https://fonts.googleapis.com" },
   {
     rel: "preconnect",
@@ -31,7 +34,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#f7f9ff" />
-        <link rel="icon" href="data:," />
         <Meta />
         <Links />
       </head>
