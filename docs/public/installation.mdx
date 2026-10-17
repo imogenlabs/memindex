@@ -43,7 +43,7 @@ The interactive installer runs in two stages — runtime first, then pick your m
 
 ### Non-interactive installs
 
-Non-interactive runs (no TTY, as when an AI agent runs the installer) without `--provider` default to the Anthropic plan on a fresh install and reuse the configured provider otherwise.
+Non-interactive runs (no TTY, as when an AI agent runs the installer) without `--provider` default to the Anthropic plan on a fresh install and reuse a supported configured provider otherwise. If saved settings select the retired hosted service, the installer stops and asks you to choose a provider explicitly. It preserves your settings until you make that choice.
 
 ### Option 3: OpenClaw gateways
 
@@ -147,3 +147,9 @@ Run `npx memindex@latest update` to install the newest release. Releases are pub
 - [Grok Bot Integration](/grok-bot) - Persistent memory for Grok Bot (no hooks)
 - [MCP Search Tools](usage/search-tools) - Query your project history
 - [Configuration](configuration) - Customize MemIndex behavior
+
+### Optional hosting
+
+MemIndex runs locally for free and does not require a hosting account. The optional hosting offer is hidden by default. When enabled for a release, it appears at the end of the installer's Next Steps with plan prices and a link to [MemIndex pricing and signup](https://memindex.ai/pricing).
+
+{/* Release maintainers: keep MEMINDEX_HOSTING_OFFER false until Michael approves the copy and live account signup and checkout are ready. */}

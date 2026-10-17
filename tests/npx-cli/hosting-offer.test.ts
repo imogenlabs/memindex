@@ -36,6 +36,22 @@ describe('provider screen', () => {
     expect(options.map(option => option.value)).toEqual(['claude', 'gemini', 'openrouter']);
     expect(JSON.stringify([PROVIDER_PROMPT_MESSAGE, options])).not.toMatch(upstreamService);
   });
+
+  for (const setting of ['false', 'true']) {
+    it(`keeps personal provider choices and excludes upstream offers with hosting ${setting}`, () => {
+      const options = buildProviderOptions();
+      const lines = hostingOfferLines(setting);
+
+      expect(options.map(option => option.value)).toEqual(['claude', 'gemini', 'openrouter']);
+      expect(JSON.stringify([PROVIDER_PROMPT_MESSAGE, options, lines])).not.toMatch(upstreamService);
+      if (setting === 'false') {
+        expect(lines).toEqual([]);
+      } else {
+        expect(lines).toContain('MemIndex hosting (optional)');
+        expect(lines).toContain('Plans and sign-up: https://memindex.ai/pricing');
+      }
+    });
+  }
 });
 
 describe('MemIndex hosting offer', () => {

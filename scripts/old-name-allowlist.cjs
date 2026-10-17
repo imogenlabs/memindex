@@ -54,8 +54,8 @@ const LEGACY_IDENTIFIERS = [
     reason: 'hash domain separator: changing it changes every stored document id' },
   { token: /^cmem-doc-id-v1$/, code: true,
     reason: 'hash domain separator: changing it changes every stored document id' },
-  { token: /^cmem$/, code: true, sourceFiles: /^(src\/shared\/memory-retrieval-tools\.ts|plugin\/scripts\/[^/]+\.cjs|plugin\/sqlite\/[^/]+\.js)$/,
-    reason: 'old MCP server name, still recognised as a memory tool' },
+  { token: /^cmem$/, code: true, sourceFiles: /^(src\/shared\/(memory-retrieval-tools|retired-hosted-memory)\.ts|plugin\/scripts\/[^/]+\.cjs|plugin\/sqlite\/[^/]+\.js)$/,
+    reason: 'old MCP server name recognised as a memory tool, and retired provider value recognised so setup requires an explicit replacement' },
   { token: /^__CLAUDEMEM_CRED_SHIM_ERROR__$/, code: true,
     reason: 'internal marker printed by the Windows credential shim and parsed back' },
   { token: /^CLAUDE-MEM-(LICENSE|NOTICE)\.txt\.?$/, code: true,
@@ -84,8 +84,6 @@ const SOURCE_PATHS = [
 
 // Identifiers the source-tree gate allows that never ship in the npm package.
 const SOURCE_TOKENS = [
-  { token: /^https:\/\/cmem\.ai\/api\/(pro\/sync\/verify|internal\/sync\/project)$/,
-    reason: 'the sync servers still verify device tokens and project rows against the retired control plane; moving that check to MemIndex hosting is separate work' },
   { token: /^cmem-sync(-api)?$/,
     reason: 'deployed service and function names; renaming them moves the endpoint existing devices call' },
   { token: /^(https?:\/\/[^/]+)?\/functions\/v1\/cmem-sync\/?$/,

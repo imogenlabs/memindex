@@ -1749,14 +1749,15 @@ export function validateNonInteractiveProvider(
     const persistedProvider = persisted.MEMINDEX_PROVIDER;
     // What the worker would actually use: an exported value wins over the file.
     const inEffect = (name: string) => process.env[name] ?? persisted[name];
-    if (persistedProvider === 'openrouter' && hasRetiredHostedSettings({
+    if (retiredHostedSetupIsSelected({
+      MEMINDEX_PROVIDER: persistedProvider,
       MEMINDEX_OPENROUTER_BASE_URL: inEffect('MEMINDEX_OPENROUTER_BASE_URL'),
       MEMINDEX_OPENROUTER_API_KEY: inEffect('MEMINDEX_OPENROUTER_API_KEY'),
     })) {
       installerError(ErrorSeverity.ABORT, {
         component: 'provider-credentials',
         phase: 'non-interactive-validation',
-        cause: new Error('The saved openrouter provider points at a hosted memory service that MemIndex does not use.'),
+        cause: new Error('The saved provider points at a hosted memory service that MemIndex does not use.'),
         remediation: RETIRED_HOSTED_NOTICE,
       }, summary);
     }

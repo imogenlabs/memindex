@@ -101,10 +101,12 @@ function selfTest() {
     file('NOTICE', 'This product includes claude-mem by its original author.\n'),
     file('CHANGELOG.md', '## 12.0.0 - claude-mem release\n'),
     file('tests/import.test.ts', "writeFileSync(join(home, '.claude-mem', 'claude-mem.db'), '');\n"),
-    file('services/sync-api/fly.toml', 'TOKEN_VERIFY_URL = "https://cmem.ai/api/pro/sync/verify"\n'),
+    file('services/sync-api/fly.toml', 'TOKEN_VERIFY_URL = ""\n'),
     file('plugin/ui/font.woff2', '\0\0claude-mem\0'),
   ];
   const planted = [
+    ['services/sync-api/fly.toml', 'TOKEN_VERIFY_URL = "https://cmem.ai/api/pro/sync/verify"'],
+    ['workers/sync-hub/wrangler.jsonc', '"INTERNAL_PROJECTOR_URL": "https://cmem.ai/api/internal/sync/project"'],
     ['docs/api.md', 'claude mcp add claude-mem -- node server.js'],
     ['docs/api.md', 'Set CLAUDE_MEM_AUTH_MODE=api-key.'],
     ['services/sync-api/src/auth.ts', "error: 'Sign in at cmem.ai to continue'"],
