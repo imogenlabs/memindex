@@ -64,7 +64,9 @@ visual-baselines`), never on GitHub-hosted ones. Since AMEM-73 (17 Oct):
 - **`typecheck · build · bundle-size`** (20 min limit): committed-bundle checks, typecheck, build with the size
   guardrails, "plugin/ matches a fresh build", the openclaw suite and the Hermes Python tests.
 - **`test suite (shard N/4)`** (25 min limit each): the bun suite, `bun test tests --shard=N/4 --timeout 30000`, four
-  jobs in parallel. Before the split it ran inside the build job in one process: 15-18 min of a 17-25 min job, and
+  jobs in parallel on the `r730xd` runners only. Each shard compiles the tree-sitter grammars its tests use, and the
+  large ones (kotlin, swift, haskell) need up to ~2.4 GB each; several shards doing that at once on the gitrunner
+  LXCs ran the testprox host out of memory on 17 Oct. Before the split it ran inside the build job in one process: 15-18 min of a 17-25 min job, and
   10 of 57 runs on 16-17 Oct were killed at the 25 min limit with no test failing.
 - The other jobs (postgres, chroma round-trip, sync-hub, sync-api, clean-room, server-runtime e2e at 40 min after a
   29.8 min run) are unchanged.

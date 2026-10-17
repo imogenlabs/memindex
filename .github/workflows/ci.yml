@@ -97,9 +97,16 @@ jobs:
   # runner) split four ways, so each shard runs about a quarter of it in
   # parallel on its own runner. The limit holds the slowest shard measured with
   # room to spare (CLAUDE.md, "CI"). Self-hosted runners only.
+  #
+  # The shards run on the r730xd runners (32 GB each), not on the gitrunner
+  # LXCs (4-5 GB each, all on the one testprox host). Each shard compiles the
+  # tree-sitter grammars its smart-file-read tests use (kotlin, swift and
+  # haskell have 18-24 MB parser.c files) once into its own data folder, and two
+  # or more shards doing that on testprox at once ran the host out of memory on
+  # 17 Oct: six OOM kills, every victim a tree-sitter process at 1.6-2.4 GB.
   test:
     name: test suite (shard ${{ matrix.shard }}/4)
-    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    runs-on: [self-hosted, linux, x64, r730xd]
     timeout-minutes: 25
     strategy:
       fail-fast: false
