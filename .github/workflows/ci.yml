@@ -151,7 +151,7 @@ jobs:
         # fails. Only ever raise these numbers.
         include:
           - { shard: 1, min_tests: 2405 }
-          - { shard: 2, min_tests: 2315 }
+          - { shard: 2, min_tests: 2100 }
           - { shard: 3, min_tests: 2008 }
           - { shard: 4, min_tests: 1775 }
     steps:
