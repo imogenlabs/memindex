@@ -124,6 +124,7 @@ export interface Settings {
   MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY?: string;
   MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE?: string;
   MEMINDEX_FILE_READ_GATE_ENABLED?: string;
+  MEMINDEX_ENDLESS_MODE_ENABLED?: string;
 
   /** File/env only — shown read-only. Not written via POST /api/settings. */
   CLAUDE_CODE_PATH?: string;

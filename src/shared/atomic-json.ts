@@ -57,6 +57,18 @@ export function writeJsonFileAtomic(
   data: any,
   options: AtomicJsonWriteOptions = {}
 ): void {
+  writeFileAtomic(filepath, JSON.stringify(data, null, 2) + '\n', options);
+}
+
+/**
+ * The same crash-safe write for any text: a reader sees the old file or the
+ * new one, never a half-written one.
+ */
+export function writeFileAtomic(
+  filepath: string,
+  text: string,
+  options: AtomicJsonWriteOptions = {}
+): void {
   let resolved = filepath;
   const followed = new Set<string>();
   try {
@@ -91,7 +103,7 @@ export function writeJsonFileAtomic(
   const dir = dirname(resolved);
   const base = basename(resolved);
   const tmpPath = join(dir, `.${base}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
-  const payload = Buffer.from(JSON.stringify(data, null, 2) + '\n', 'utf-8');
+  const payload = Buffer.from(text, 'utf-8');
 
   let mode = options.mode;
   if (mode === undefined) {

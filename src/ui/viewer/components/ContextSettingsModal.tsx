@@ -679,6 +679,13 @@ export function ContextSettingsModal({
                   checked={formState.MEMINDEX_FILE_READ_GATE_ENABLED !== 'false'}
                   onChange={(checked) => updateSetting('MEMINDEX_FILE_READ_GATE_ENABLED', checked ? 'true' : 'false')}
                 />
+                <ToggleSwitch
+                  id="endless-mode"
+                  label="Endless Mode"
+                  description="After Claude Code compacts a session, point Claude to a written record of the whole session so it picks up exactly where it was"
+                  checked={formState.MEMINDEX_ENDLESS_MODE_ENABLED !== 'false'}
+                  onChange={(checked) => updateSetting('MEMINDEX_ENDLESS_MODE_ENABLED', checked ? 'true' : 'false')}
+                />
               </div>
             </CollapsibleSection>
           </fieldset>

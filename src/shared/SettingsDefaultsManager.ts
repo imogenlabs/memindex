@@ -220,6 +220,7 @@ export interface SettingsDefaults {
   MEMINDEX_WELCOME_HINT_ENABLED: string;
   MEMINDEX_WORK_STATE_ENABLED: string;
   MEMINDEX_FILE_READ_GATE_ENABLED: string;
+  MEMINDEX_ENDLESS_MODE_ENABLED: string;
   MEMINDEX_FOLDER_CLAUDEMD_ENABLED: string;
   MEMINDEX_FOLDER_USE_LOCAL_MD: string;  
   MEMINDEX_TRANSCRIPTS_ENABLED: string;  
@@ -443,6 +444,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_WELCOME_HINT_ENABLED: 'true',
     MEMINDEX_WORK_STATE_ENABLED: 'true',  // 'false' = no work-state section at SessionStart and no work_state_* MCP tools, for hosts that track work their own way
     MEMINDEX_FILE_READ_GATE_ENABLED: 'true',  // 'false' = never block a full-file Read; the file's observation timeline is still added as context
+    MEMINDEX_ENDLESS_MODE_ENABLED: 'true',  // 'false' = after a compaction Claude gets today's timeline instead of a pointer to the session record
     MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false',
     MEMINDEX_FOLDER_USE_LOCAL_MD: 'false',  // When true, writes to CLAUDE.local.md instead of CLAUDE.md
     MEMINDEX_TRANSCRIPTS_ENABLED: 'true',
