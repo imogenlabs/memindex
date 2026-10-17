@@ -130,6 +130,14 @@ export interface ServerOptions {
   // path tags /api/admin/shutdown with ?reason=restart, 'stop' otherwise.
   onShutdown: (reason?: 'stop' | 'restart') => Promise<void>;
   onRestart: () => Promise<void>;
+  /**
+   * Worker only (AMEM-78): true while this process is an updated worker in
+   * standby, waiting on a free port for POST /api/admin/promote. /api/health
+   * then carries `standby: true`.
+   */
+  isStandby?: () => boolean;
+  /** Worker only: take over the worker port and finish booting. Rejects when it cannot. */
+  onPromote?: () => Promise<void>;
   workerPath: string;
   runtime?: string;
   getAiStatus: () => AiStatus;
@@ -331,6 +339,27 @@ export class Server {
     });
   }
 
+  /** The port the server is listening on, or null before listen(). */
+  boundPort(): number | null {
+    const address = this.server?.address();
+    return address && typeof address === 'object' ? address.port : null;
+  }
+
+  /**
+   * Start listening on `port`, then stop accepting on the old one (AMEM-78
+   * standby promotion). A failed bind leaves the old listener serving. Requests
+   * already in flight on the old listener, such as the promote request itself,
+   * still get their answer.
+   */
+  async relisten(port: number, host: string): Promise<void> {
+    const previous = this.server;
+    await this.listen(port, host);
+    if (previous && previous !== this.server) {
+      previous.close();
+      previous.closeIdleConnections?.();
+    }
+  }
+
   async close(): Promise<void> {
     if (!this.server) return;
 
@@ -495,6 +524,7 @@ export class Server {
         platform: process.platform,
         pid: process.pid,
         initialized: this.options.getInitializationComplete(),
+        ...(this.options.isStandby?.() ? { standby: true } : {}),
         mcpReady: this.options.getMcpReady(),
         ai: this.options.getAiStatus(),
         dependencies: dependencyHealth,
@@ -564,6 +594,21 @@ export class Server {
         process.send!({ type: 'restart' });
       } else {
         flushResponseThen(res, { status: 'restarting' }, () => this.options.onRestart());
+      }
+    });
+
+    // AMEM-78: the launcher has stopped the old worker; this standby takes
+    // over the worker port. Answered only after the bind succeeded or failed.
+    this.app.post('/api/admin/promote', adminGuard, async (_req: Request, res: Response) => {
+      if (!this.options.onPromote || !this.options.isStandby?.()) {
+        res.status(409).json({ error: 'not_standby', message: 'This worker is not waiting to take over' });
+        return;
+      }
+      try {
+        await this.options.onPromote();
+        res.status(200).json({ status: 'promoted', port: this.boundPort(), pid: process.pid });
+      } catch (error: unknown) {
+        res.status(500).json({ error: 'promote_failed', message: error instanceof Error ? error.message : String(error) });
       }
     });
 

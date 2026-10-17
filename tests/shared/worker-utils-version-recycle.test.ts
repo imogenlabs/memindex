@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, mock, spyOn } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import * as realInfrastructure from '../../src/services/infrastructure/index.js';
 import * as realSupervisor from '../../src/supervisor/index.js';
 import * as realProcessManager from '../../src/services/infrastructure/ProcessManager.js';
 import * as realHealthMonitor from '../../src/services/infrastructure/HealthMonitor.js';
+import { logger } from '../../src/utils/logger.js';
 
 const realInfrastructureSnapshot = { ...realInfrastructure };
 const realSupervisorSnapshot = { ...realSupervisor };
@@ -16,12 +17,15 @@ const realHealthMonitorSnapshot = { ...realHealthMonitor };
 // worker (the old design POSTed /api/admin/restart and the dying worker
 // spawned its own successor — but that handoff runs the STALE install's
 // resolver, so a ≤13.11.0 worker respawns its own version forever, #3378).
-// The hook SIGKILLs the stale worker itself and lazy-spawns the resolved
-// script.
+// The hook starts the resolved script itself, first as a standby on a free
+// port (AMEM-78); only once the standby answers its health check with the
+// right version does it SIGKILL the stale worker and promote the standby.
 
 const PLUGIN_VERSION = '13.4.0';
 const STALE_VERSION = '13.3.0';
 const STALE_PID = 4242;
+const STANDBY_PID = 5353;
+const STANDBY_PORT = 47123;
 
 // Record every HTTP call so we can assert no /api/admin/restart is issued.
 const fetchLog: Array<{ url: string; method: string }> = [];
@@ -37,13 +41,30 @@ let versionMatchResult: { matches: boolean; pluginVersion: string; workerVersion
 let ownedPidInfo: { pid: number; port: number; startedAt: string } | null = null;
 
 // Simulated process states driving the fetch mock: the stale worker serves
-// the port until it is killed; the successor serves it after spawn.
+// the worker port until it is killed; the successor serves it after spawn or
+// promotion. A standby serves STANDBY_PORT once it is up.
 let staleWorkerAlive = true;
 let successorUp = false;
 let successorVersion: string | null = null;
+let standbyUp = false;
+// 'healthy': a standby launch comes up and writes its record; 'silent': it never answers.
+let standbyLaunch: 'healthy' | 'silent' = 'healthy';
+let promoteFails = false;
+let currentDataDir = '';
 
 // Records every spawn attempt (lazy-spawn seam: spawnDetachedWorkerDaemon).
-const spawnCalls: Array<{ command: string; args: string[] }> = [];
+const spawnCalls: Array<{ command: string; args: string[]; standby: boolean }> = [];
+// The order things happened in, across spawn, health, kill and promote.
+const events: string[] = [];
+
+function writeStandbyRecordFixture(): void {
+  writeFileSync(join(currentDataDir, 'worker-standby.json'), JSON.stringify({
+    pid: STANDBY_PID,
+    port: STANDBY_PORT,
+    version: successorVersion ?? PLUGIN_VERSION,
+    startedAt: new Date().toISOString(),
+  }));
+}
 
 // Every checkVersionMatch call, so the hook budget plumbing can be asserted:
 // the version probe must inherit the caller's remaining budget (#3434).
@@ -68,9 +89,16 @@ mock.module('../../src/supervisor/index.js', () => ({
 
 mock.module('../../src/services/infrastructure/ProcessManager.js', () => ({
   ...realProcessManagerSnapshot,
-  spawnDetachedWorkerDaemon: (runtimePath: string, scriptPath: string) => {
-    spawnCalls.push({ command: runtimePath, args: [scriptPath, '--daemon'] });
-    successorUp = true;
+  spawnDetachedWorkerDaemon: (runtimePath: string, scriptPath: string, env: NodeJS.ProcessEnv) => {
+    const standby = env.MEMINDEX_WORKER_STANDBY === '1';
+    spawnCalls.push({ command: runtimePath, args: [scriptPath, '--daemon'], standby });
+    events.push(standby ? 'spawn-standby' : 'spawn-worker');
+    if (!standby) {
+      successorUp = true;
+    } else if (standbyLaunch === 'healthy') {
+      standbyUp = true;
+      writeStandbyRecordFixture();
+    }
     return 0;
   },
 }));
@@ -109,6 +137,36 @@ function installFetchMock(): void {
     const method = (init?.method ?? 'GET').toUpperCase();
     fetchLog.push({ url: u, method });
 
+    if (u.includes(`:${STANDBY_PORT}/`)) {
+      if (!standbyUp) return Promise.reject(new Error('connect ECONNREFUSED 127.0.0.1'));
+      if (u.includes('/api/health')) {
+        events.push('standby-health');
+        return okResponse({ pid: STANDBY_PID, standby: true, version: successorVersion ?? PLUGIN_VERSION });
+      }
+      if (u.includes('/api/admin/promote') && method === 'POST') {
+        events.push('promote');
+        if (promoteFails) {
+          standbyUp = false;
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: () => Promise.resolve({ message: 'address already in use' }),
+          } as unknown as Response);
+        }
+        if (staleWorkerAlive) {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: () => Promise.resolve({ message: 'promoted while the old worker still held the port' }),
+          } as unknown as Response);
+        }
+        standbyUp = false;
+        successorUp = true;
+        return okResponse({ status: 'promoted' });
+      }
+      return okResponse({});
+    }
+
     const portServed = staleWorkerAlive || successorUp;
     if (!portServed) {
       return Promise.reject(new Error('connect ECONNREFUSED 127.0.0.1'));
@@ -128,6 +186,7 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
   const originalScriptPath = process.env.MEMINDEX_WORKER_SCRIPT_PATH;
   let scriptPath: string;
   let tempDataDir: string;
+  const originalStandbyWait = process.env.MEMINDEX_WORKER_STANDBY_WAIT_MS;
   let killSpy: ReturnType<typeof spyOn>;
   let killCalls: Array<{ pid: number; signal: string | number | undefined }>;
   let killError: NodeJS.ErrnoException | null;
@@ -137,7 +196,9 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     // which writes <DATA_DIR>/spawn.lock — point DATA_DIR at a temp dir so
     // the test never touches the real ~/.memindex lock.
     tempDataDir = mkdtempSync(join(tmpdir(), 'memindex-version-recycle-'));
+    currentDataDir = tempDataDir;
     process.env.MEMINDEX_DATA_DIR = tempDataDir;
+    process.env.MEMINDEX_WORKER_STANDBY_WAIT_MS = '1500';
     scriptPath = join(tempDataDir, 'worker-service.cjs');
     writeFileSync(scriptPath, '// stale worker bundle\n');
     process.env.MEMINDEX_WORKER_SCRIPT_PATH = scriptPath;
@@ -147,11 +208,21 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     staleWorkerAlive = true;
     successorUp = false;
     successorVersion = null;
+    standbyUp = false;
+    standbyLaunch = 'healthy';
+    promoteFails = false;
+    events.length = 0;
     ownedPidInfo = null;
     killCalls = [];
     killError = null;
     killSpy = spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
       killCalls.push({ pid, signal });
+      if (pid === STANDBY_PID) {
+        events.push('kill-standby');
+        standbyUp = false;
+        return true;
+      }
+      events.push('kill-stale');
       staleWorkerAlive = false;
       successorUp = false;
       if (killError !== null) throw killError;
@@ -169,6 +240,8 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     }
     if (originalScriptPath === undefined) delete process.env.MEMINDEX_WORKER_SCRIPT_PATH;
     else process.env.MEMINDEX_WORKER_SCRIPT_PATH = originalScriptPath;
+    if (originalStandbyWait === undefined) delete process.env.MEMINDEX_WORKER_STANDBY_WAIT_MS;
+    else process.env.MEMINDEX_WORKER_STANDBY_WAIT_MS = originalStandbyWait;
     rmSync(tempDataDir, { recursive: true, force: true });
     mock.restore();
   });
@@ -180,7 +253,7 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     mock.module('../../src/services/infrastructure/HealthMonitor.js', () => realHealthMonitorSnapshot);
   });
 
-  it('SIGKILLs the stale worker and lazy-spawns the resolved script — never POSTs /api/admin/restart', async () => {
+  it('starts the new worker, sees it healthy, THEN SIGKILLs the stale one and promotes it — never POSTs /api/admin/restart', async () => {
     versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION };
 
     const workerUtils = await importWorkerUtilsFresh();
@@ -191,11 +264,14 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     expect(killCalls).toEqual([{ pid: STALE_PID, signal: 'SIGKILL' }]);
     expect(spawnCalls.length).toBe(1);
     expect(spawnCalls[0].args).toContain('--daemon');
+    expect(spawnCalls[0].standby).toBe(true);
+    // AC1: the new worker answered its health check before the old one was stopped.
+    expect(events.slice(0, 4)).toEqual(['spawn-standby', 'standby-health', 'kill-stale', 'promote']);
     const restartCalls = fetchLog.filter(c => c.url.includes('/api/admin/restart'));
     expect(restartCalls.length).toBe(0);
   });
 
-  it('does not recycle the same stale bundle again in a later hook, but retries after the bundle changes', async () => {
+  it('keeps the stale worker when the new bundle reports a stale version, does not retry that bundle, and retries after it changes', async () => {
     versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION };
     successorVersion = STALE_VERSION;
     const firstHook = await importWorkerUtilsFresh();
@@ -203,8 +279,11 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
 
     expect(await firstHook.ensureWorkerRunning()).toBe(true);
     expect(spawnCalls.length).toBe(1);
+    // The mislabelled standby is stopped; the running worker is never touched.
+    expect(killCalls).toEqual([{ pid: STANDBY_PID, signal: 'SIGKILL' }]);
+    expect(staleWorkerAlive).toBe(true);
 
-    // A new hook has no module-local memory of the unsuccessful restart.
+    // A new hook has no module-local memory of the unsuccessful attempt.
     const nextHook = await importWorkerUtilsFresh();
     expect(await nextHook.ensureWorkerRunning()).toBe(true);
     expect(spawnCalls.length).toBe(1);
@@ -289,5 +368,95 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     // Unbudgeted, this path spends one full health timeout and then the
     // ~15 s cold-boot port wait before giving up.
     expect(elapsedMs).toBeLessThan(2_000);
+  });
+
+  describe('start-before-stop (AMEM-78)', () => {
+    it('keeps the stale worker serving when the new worker never answers, logs why in plain words, and does not retry that bundle at once', async () => {
+      versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION };
+      standbyLaunch = 'silent';
+      const errorSpy = spyOn(logger, 'error');
+      try {
+        const workerUtils = await importWorkerUtilsFresh();
+        ownedPidInfo = { pid: STALE_PID, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
+
+        // AC2: the old worker keeps serving, so the hook still gets a worker.
+        expect(await workerUtils.ensureWorkerRunning()).toBe(true);
+        expect(killCalls.length).toBe(0);
+        expect(staleWorkerAlive).toBe(true);
+        expect(spawnCalls.map(c => c.standby)).toEqual([true]);
+        expect(fetchLog.some(c => c.url.includes('/api/admin/promote'))).toBe(false);
+
+        const messages = errorSpy.mock.calls.map(call => String(call[1]));
+        const failure = messages.find(m => m.includes('did not start'));
+        expect(failure).toBeDefined();
+        expect(failure).toContain(`version ${PLUGIN_VERSION}`);
+        expect(failure).toContain(`version ${STALE_VERSION}`);
+        expect(failure).toContain('keeps serving');
+        expect(failure).toContain('did not answer its health check');
+
+        const saved = JSON.parse(readFileSync(join(tempDataDir, 'worker-standby-failure.json'), 'utf-8'));
+        expect(saved.reason).toContain('did not answer');
+
+        const nextHook = await importWorkerUtilsFresh();
+        expect(await nextHook.ensureWorkerRunning()).toBe(true);
+        expect(spawnCalls.length).toBe(1);
+        expect(killCalls.length).toBe(0);
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('starts a worker the usual way when the new worker cannot take over the port after the old one stopped', async () => {
+      versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION };
+      promoteFails = true;
+
+      const workerUtils = await importWorkerUtilsFresh();
+      ownedPidInfo = { pid: STALE_PID, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
+
+      expect(await workerUtils.ensureWorkerRunning()).toBe(true);
+      expect(events.slice(0, 5)).toEqual(['spawn-standby', 'standby-health', 'kill-stale', 'promote', 'spawn-worker']);
+      expect(spawnCalls.map(c => c.standby)).toEqual([true, false]);
+      expect(killCalls).toEqual([{ pid: STALE_PID, signal: 'SIGKILL' }]);
+    });
+
+    it('promotes a standby an earlier hook left waiting instead of starting a second one', async () => {
+      versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION };
+      standbyUp = true;
+      writeStandbyRecordFixture();
+
+      const workerUtils = await importWorkerUtilsFresh();
+      ownedPidInfo = { pid: STALE_PID, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
+
+      expect(await workerUtils.ensureWorkerRunning()).toBe(true);
+      expect(spawnCalls.length).toBe(0);
+      expect(events.slice(0, 3)).toEqual(['standby-health', 'kill-stale', 'promote']);
+      expect(killCalls).toEqual([{ pid: STALE_PID, signal: 'SIGKILL' }]);
+    });
+
+    it('leaves the stale worker alone and records no failure when the hook budget ends before the new worker answers', async () => {
+      versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION };
+      standbyLaunch = 'silent';
+      process.env.MEMINDEX_WORKER_STANDBY_WAIT_MS = '10000';
+
+      const workerUtils = await importWorkerUtilsFresh();
+      ownedPidInfo = { pid: STALE_PID, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
+
+      const startedAt = Date.now();
+      await workerUtils.ensureWorkerRunning(1500);
+      expect(Date.now() - startedAt).toBeLessThan(5000);
+      expect(killCalls.length).toBe(0);
+      expect(staleWorkerAlive).toBe(true);
+      expect(existsSync(join(tempDataDir, 'worker-standby-failure.json'))).toBe(false);
+    });
+
+    it('never starts a new worker when the running one cannot be identified to stop', async () => {
+      versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION };
+      ownedPidInfo = null;
+
+      const workerUtils = await importWorkerUtilsFresh();
+      expect(await workerUtils.ensureWorkerRunning()).toBe(false);
+      expect(spawnCalls.length).toBe(0);
+      expect(killCalls.length).toBe(0);
+    });
   });
 });

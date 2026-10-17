@@ -11,6 +11,13 @@ import { formatHostForUrl, getWorkerPort, getWorkerHost, fetchWithTimeout, resol
 import { getCurrentWorkerPid, verifyRestartedWorker } from './restart-verify.js';
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
 import { DATA_DIR, DB_PATH, USER_SETTINGS_PATH, ensureDir } from '../shared/paths.js';
+import {
+  STANDBY_SELF_EXIT_MS,
+  WORKER_STANDBY_ENV,
+  clearStandbyRecord,
+  isStandbyBoot,
+  writeStandbyRecord,
+} from '../shared/worker-standby.js';
 import { HookSpool, migrateLegacySessionEndReplay } from '../shared/hook-spool.js';
 import { HookSpoolDrainer } from './worker/hook-spool-drain.js';
 import { HOOK_TIMEOUTS } from '../shared/hook-constants.js';
@@ -259,6 +266,8 @@ export class WorkerService implements WorkerRef {
   readonly initPhaseTracker = new InitPhaseTracker();
   private isShuttingDown: boolean = false;
   private bootWatchdog: ReturnType<typeof setTimeout> | null = null;
+  /** Set only while this process is an updated worker in standby (AMEM-78). */
+  private standbyExitTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingSessionResumeTimer: ReturnType<typeof setInterval> | null = null;
   /** Kept for the startup replay of tool uses a restart cut off from the observer. */
   private sessionRoutes: SessionRoutes | null = null;
@@ -359,6 +368,8 @@ export class WorkerService implements WorkerRef {
         : undefined,
       onShutdown: (reason) => this.shutdown(reason ?? 'stop'),
       onRestart: () => this.shutdown('restart'),
+      isStandby: () => this.standbyExitTimer !== null,
+      onPromote: () => this.promoteStandby(),
       workerPath: __filename,
       getAiStatus: () => {
         const provider = getSelectedProvider();
@@ -664,6 +675,63 @@ export class WorkerService implements WorkerRef {
     clearTimeout(this.bootWatchdog);
     this.bootWatchdog = null;
 
+    this.finishBoot(host, port);
+  }
+
+  /**
+   * Standby boot (AMEM-78): the launcher found an older worker on the port and
+   * started this one first. Serve /api/health on a free port the OS picks and
+   * do nothing else — no supervisor, no PID file, no database, no Chroma — so
+   * the old worker stays the only process writing the store until it has been
+   * stopped and this one is promoted.
+   */
+  async startStandby(): Promise<void> {
+    const host = getWorkerHost();
+    this.standbyExitTimer = setTimeout(() => {
+      logger.warn('SYSTEM', 'The updated worker was never asked to take over, so it is leaving; the running worker keeps serving', {
+        waitedMs: STANDBY_SELF_EXIT_MS,
+      });
+      clearStandbyRecord(process.pid);
+      process.exit(0);
+    }, STANDBY_SELF_EXIT_MS);
+
+    await this.server.listen(0, host);
+    const port = this.server.boundPort();
+    if (port === null) throw new Error('standby listener has no port');
+    writeStandbyRecord({ pid: process.pid, port, version: packageVersion, startedAt: new Date().toISOString() });
+    logger.info('SYSTEM', 'Updated worker is waiting to take over', { host, port, version: packageVersion, pid: process.pid });
+  }
+
+  /**
+   * POST /api/admin/promote: the launcher has stopped the old worker. Bind the
+   * worker port, then run the rest of the normal boot. On failure the standby
+   * exits, and the launcher starts a worker the ordinary way.
+   */
+  private async promoteStandby(): Promise<void> {
+    if (this.standbyExitTimer === null) throw new Error('not in standby');
+    clearTimeout(this.standbyExitTimer);
+    this.standbyExitTimer = null;
+    const port = getWorkerPort();
+    const host = getWorkerHost();
+    try {
+      this.detectPreviousShutdown();
+      await startSupervisor();
+      logger.info('SYSTEM', 'Updated worker taking over the worker port', { host, port });
+      await this.server.relisten(port, host);
+    } catch (error: unknown) {
+      logger.failure('SYSTEM', 'The updated worker could not take over the worker port; a new worker will be started instead', {
+        host,
+        port,
+      }, error instanceof Error ? error : new Error(String(error)));
+      clearStandbyRecord(process.pid);
+      setTimeout(() => process.exit(WORKER_BOOT_FAILED_EXIT_CODE), 250);
+      throw error;
+    }
+    clearStandbyRecord(process.pid);
+    this.finishBoot(host, port);
+  }
+
+  private finishBoot(host: string, port: number): void {
     if (this.tvToken) {
       // Operators need to see, in the log, that a remote surface is open.
       // Never log the token itself.
@@ -1137,6 +1205,13 @@ export class WorkerService implements WorkerRef {
   }
 
   async shutdown(reason: WorkerShutdownReason = 'stop'): Promise<void> {
+    // A standby never started anything to stop, and the full sequence would
+    // write the clean-shutdown marker the running worker's next boot reads.
+    if (this.standbyExitTimer !== null) {
+      logger.info('SYSTEM', 'Updated worker in standby stopping', { reason });
+      clearStandbyRecord(process.pid);
+      process.exit(0);
+    }
     // Full sequence (re-entrancy guard, graceful-shutdown deadline, restart
     // successor handoff) lives in worker-shutdown.ts so tests can exercise it
     // without importing this module's bootstrap. When reason === 'restart'
@@ -1454,6 +1529,18 @@ function runServerApiKeyCli(args: string[]): never {
   } finally {
     db.close();
   }
+}
+
+function installDaemonErrorHandlers(): void {
+  process.on('unhandledRejection', (reason) => {
+    logger.error('SYSTEM', 'Unhandled rejection in daemon', {
+      reason: reason instanceof Error ? reason.message : String(reason)
+    });
+  });
+  process.on('uncaughtException', (error) => {
+    logger.error('SYSTEM', 'Uncaught exception in daemon', {}, error as Error);
+    // Don't exit — keep the HTTP server running
+  });
 }
 
 async function main() {
@@ -1957,6 +2044,22 @@ async function main() {
       // cross-spawn's chdir-back from an ACL-locked cwd).
       pinDaemonWorkingDirectory();
 
+      // AMEM-78: an updated worker started next to a running older one. It
+      // skips the duplicate gate below on purpose (the old worker owns the
+      // port) and waits on a free port to be promoted. The flag is dropped
+      // so nothing this process later spawns inherits it.
+      if (isStandbyBoot()) {
+        delete process.env[WORKER_STANDBY_ENV];
+        installDaemonErrorHandlers();
+        const standby = new WorkerService();
+        standby.startStandby().catch(async (error) => {
+          logger.failure('SYSTEM', 'The updated worker could not start; the running worker keeps serving', {}, error as Error);
+          clearStandbyRecord(process.pid);
+          process.exit(WORKER_BOOT_FAILED_EXIT_CODE);
+        });
+        break;
+      }
+
       // A host and port the system refuses to bind (EACCES / EADDRNOTAVAIL)
       // is a boot failure, never a duplicate: no other worker holds the port
       // and no retry will bind it. Decided by the bind probe, before the
@@ -2020,15 +2123,7 @@ async function main() {
         process.exit(0);
       }
 
-      process.on('unhandledRejection', (reason) => {
-        logger.error('SYSTEM', 'Unhandled rejection in daemon', {
-          reason: reason instanceof Error ? reason.message : String(reason)
-        });
-      });
-      process.on('uncaughtException', (error) => {
-        logger.error('SYSTEM', 'Uncaught exception in daemon', {}, error as Error);
-        // Don't exit — keep the HTTP server running
-      });
+      installDaemonErrorHandlers();
 
       const worker = new WorkerService();
       worker.start().catch(async (error) => {
