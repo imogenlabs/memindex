@@ -14,7 +14,7 @@ Only the latest released version of `memindex` receives security updates. Please
 If you discover a security vulnerability in memindex, please report it by:
 
 1. **DO NOT** create a public GitHub issue, pull request, or discussion
-2. Email **alex@cmem.ai** with details, OR use GitHub's "Report a vulnerability" button under the Security tab to open a private security advisory
+2. Email **hello@memindex.ai** with details, OR use GitHub's "Report a vulnerability" button under the Security tab to open a private security advisory
 3. Include steps to reproduce, impact assessment, affected version(s), and suggested fixes if possible
 
 **Scope:** This policy covers the `memindex` plugin and its bundled components (hooks, worker service, SQLite/Chroma sync, viewer UI, search/planning skills). Issues in upstream dependencies should be reported to those projects directly, but feel free to flag them to us as well.
@@ -160,7 +160,7 @@ However, by design memindex invokes upstream model providers and optional integr
 
 - **Claude Agent SDK** (default summarization/observation path): sends prompts and transcript context to Anthropic's API.
 - **Alternate providers** (`gemini`, `openrouter`): when configured, send the same context to those providers instead.
-- **`openai-compatible` provider**: when configured, sends the same context to whatever OpenAI-compatible endpoint `MEMINDEX_OPENAI_COMPAT_PRESET` / `MEMINDEX_OPENAI_COMPAT_BASE_URL` names — a third-party host (NVIDIA NIM, DeepSeek, Groq, Together) or a server on your own machine (Ollama, LM Studio, vLLM). Unlike the OpenRouter path it sends no attribution headers, and it never reuses the OpenRouter or cmem.ai gateway credential.
+- **`openai-compatible` provider**: when configured, sends the same context to whatever OpenAI-compatible endpoint `MEMINDEX_OPENAI_COMPAT_PRESET` / `MEMINDEX_OPENAI_COMPAT_BASE_URL` names — a third-party host (NVIDIA NIM, DeepSeek, Groq, Together) or a server on your own machine (Ollama, LM Studio, vLLM). Unlike the OpenRouter path it sends no attribution headers, and it never reuses the OpenRouter credential or the gateway credential of the retired hosted service.
 - **Chroma MCP / `chroma-mcp`**: when enabled, computes embeddings via the configured embedding backend, which may be a remote API depending on the user's chroma-mcp configuration.
 - **OAuth / keychain reads**: memindex reads the Claude Code OAuth token from the platform-native credential store at spawn time. The token is injected into worker subprocesses but is not transmitted by memindex.
 - **GitHub releases / npm registry**: version-check and self-update flows fetch metadata from public registries.
@@ -198,7 +198,7 @@ For security-related questions (non-vulnerabilities), please:
 
 1. Review code comments in security-critical files
 2. Open a GitHub Discussion (not an Issue) for general security questions
-3. For sensitive questions, email **alex@cmem.ai**
+3. For sensitive questions, email **hello@memindex.ai**
 
 ---
 

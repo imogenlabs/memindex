@@ -2,7 +2,7 @@
  * MemIndex reads MEMINDEX_* everywhere. Two older prefixes keep working, in
  * this order: AGENT_MEM_* (this product's earlier name), then CLAUDE_MEM_*
  * (upstream's). A fallback variable fills in its MEMINDEX_ twin when the twin
- * is not set, so MEMINDEX_X wins over AGENT_MEM_X, which wins over CLAUDE_MEM_X.
+ * is not set, so MEMINDEX_X wins over AGENT_MEM_X, which wins over CLAUDE_MEM_X, in that order.
  *
  * Importing this module applies the fallback to process.env once, so it must
  * be the first import of any module that reads MEMINDEX_* at load time.

@@ -963,9 +963,8 @@ function writeMarketplaceInstallMarkers(
 /**
  * Install marketplace dependencies, strict-first.
  *
- * Phase 4 of plans/04-installer-transparency.md: the old code ALWAYS passed
- * `--legacy-peer-deps`, papering over any real peer conflict unconditionally.
- * Now we run strict first and only fall back to `--legacy-peer-deps` on a
+ * Passing `--legacy-peer-deps` every time would hide any real peer conflict,
+ * so we run strict first and only fall back to `--legacy-peer-deps` on a
  * confirmed ERESOLVE token, announced loudly. `--ignore-scripts` is the default
  * (v12.6.2 lesson: a transitive postinstall can hang the install).
  */
@@ -1750,14 +1749,15 @@ export function validateNonInteractiveProvider(
     const persistedProvider = persisted.MEMINDEX_PROVIDER;
     // What the worker would actually use: an exported value wins over the file.
     const inEffect = (name: string) => process.env[name] ?? persisted[name];
-    if (persistedProvider === 'openrouter' && hasRetiredHostedSettings({
+    if (retiredHostedSetupIsSelected({
+      MEMINDEX_PROVIDER: persistedProvider,
       MEMINDEX_OPENROUTER_BASE_URL: inEffect('MEMINDEX_OPENROUTER_BASE_URL'),
       MEMINDEX_OPENROUTER_API_KEY: inEffect('MEMINDEX_OPENROUTER_API_KEY'),
     })) {
       installerError(ErrorSeverity.ABORT, {
         component: 'provider-credentials',
         phase: 'non-interactive-validation',
-        cause: new Error('The saved openrouter provider points at a hosted memory service that MemIndex does not use.'),
+        cause: new Error('The saved provider points at a hosted memory service that MemIndex does not use.'),
         remediation: RETIRED_HOSTED_NOTICE,
       }, summary);
     }

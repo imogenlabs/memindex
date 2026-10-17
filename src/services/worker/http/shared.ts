@@ -9,6 +9,7 @@ import { shouldSkipAgentObservation } from '../../../shared/should-skip-agent-ob
 import { isToolSkipped } from '../../../shared/is-tool-skipped.js';
 import { SettingsDefaultsManager, type SettingsDefaults } from '../../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../../shared/paths.js';
+import { isInsideBottlesDir } from '../../../shared/bottle-files.js';
 import { getProjectContextAsync } from '../../../utils/project-name.js';
 import { normalizePlatformSource } from '../../../shared/platform-source.js';
 import { PrivacyCheckValidator } from '../validation/PrivacyCheckValidator.js';
@@ -230,6 +231,11 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     const filePath = input.file_path || input.notebook_path;
     if (filePath && filePath.includes('session-memory')) {
       return { ok: true, status: 'skipped', reason: 'session_memory_meta' };
+    }
+    // Endless Mode: Claude reading its own session record after a compaction.
+    // Observing it would send the whole session through the observer again.
+    if (filePath && isInsideBottlesDir(filePath)) {
+      return { ok: true, status: 'skipped', reason: 'endless_mode_bottle' };
     }
   }
 

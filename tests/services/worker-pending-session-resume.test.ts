@@ -66,4 +66,17 @@ describe('WorkerService pending session resume timer', () => {
     expect(clear).toHaveBeenCalledTimes(1);
     expect(interval).toHaveBeenCalledTimes(1);
   });
+
+  it('a worker that was never a standby runs the full shutdown and never exits the process from it (AMEM-78)', async () => {
+    // An instance built without the constructor (this fixture) has no standby
+    // state at all. The standby shortcut in shutdown() once read that as "in
+    // standby" and called process.exit(0), which silently ended the test run.
+    const { worker } = fixture();
+    const exit = spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    spyOn(telemetry, 'shutdownTelemetry').mockResolvedValue(undefined);
+    const graceful = spyOn(gracefulShutdown, 'performGracefulShutdown').mockResolvedValue(undefined);
+    await worker.shutdown('stop');
+    expect(exit).not.toHaveBeenCalled();
+    expect(graceful).toHaveBeenCalledTimes(1);
+  });
 });

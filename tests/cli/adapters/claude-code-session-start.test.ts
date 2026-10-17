@@ -39,14 +39,11 @@ function commandsForSource(source: string): string[] {
 }
 
 describe('Claude Code SessionStart hook matchers', () => {
-  it('starts the worker on resume without running timeline injection', () => {
-    const commands = commandsForSource('resume');
-    expect(commands.filter(command => command.includes('"$_P/scripts/worker-service.cjs" start'))).toHaveLength(1);
-    expect(commands.filter(command => command.includes(' hook claude-code context'))).toHaveLength(0);
-  });
-
-  for (const source of ['startup', 'clear', 'compact']) {
-    it(`keeps timeline injection and worker startup on ${source}`, () => {
+  // Resume runs the context hook so Endless Mode can point a session that was
+  // compacted before at its record. The handler still adds no timeline on
+  // resume (tests/cli/handlers/context-session-start.test.ts).
+  for (const source of ['startup', 'resume', 'clear', 'compact']) {
+    it(`runs the context hook and worker startup on ${source}`, () => {
       const commands = commandsForSource(source);
       expect(commands.filter(command => command.includes('"$_P/scripts/worker-service.cjs" start'))).toHaveLength(1);
       expect(commands.filter(command => command.includes(' hook claude-code context'))).toHaveLength(1);

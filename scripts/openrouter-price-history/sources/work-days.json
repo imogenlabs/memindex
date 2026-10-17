@@ -3,7 +3,7 @@
     "start": "2026-07-01",
     "end": "2026-09-08"
   },
-  "method": "Unique git author dates (git log --all --format=%as) on thedotmack/claude-mem.",
+  "method": "Unique git author dates (git log --all --format=%as) on the upstream repository, before the fork.",
   "days": [
     "2026-07-01",
     "2026-07-02",

@@ -1,4 +1,4 @@
-// Phase 3 verification (plan 2026-07-17): the four mutation sites emit the
+// The four mutation sites emit the
 // right op with the right rev per the SyncApply contract (REV MINTING RULES):
 //   (a) custom title (createSDKSession)          → set_title, rev 1
 //   (b) prompt repair (requeuePromptSync via

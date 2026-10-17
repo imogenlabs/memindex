@@ -9,14 +9,13 @@ import { formatRecalledObservationLine } from './grok-bot-untrusted-text.mjs';
 // CCS Align — Phase 0 breathing slice + Phase 1 exclude marks.
 //
 // Phase 0 (merged as #3934): a deliberate copy of the #3931 atomic append
-// primitive with three — and only three — changes locked by the plan of record
-// (`plans/2026-09-09-ccs-align.md`, D1/D2/§0.1):
+// primitive with three — and only three — changes:
 //   1. Tag is `[ccs-align]`, NOT a second `[awareness]` writer.
 //   2. Path root is seat-owned `~/.memindex/ccs-align/<viewerId>/`, never
 //      `agents/<id>/memory/log/`.
 //   3. File is `middle.jsonl` (one JSON record per line).
 //
-// Phase 1 (§1.1–1.4): exclude marks filter the *compiled* middle cache — the
+// Phase 1: exclude marks filter the *compiled* middle cache — the
 // diary / SQLite stay authoritative. A mark records observation ids and
 // tool-use ids; the grab→append→replace pipeline drops marked records so they
 // never appear in the compiled file. Unmarking + rebuild restores them from
@@ -411,7 +410,7 @@ export function writeCursor(cursorPath: string, cursor: CcsAlignCursor): void {
 }
 
 /**
- * D2 fallback probe. There is NO compiled laminate in-repo, so this helper
+ * Original-cache fallback probe. There is NO compiled laminate in-repo, so this helper
  * exists only so the seat can honor an OPTIONAL original-cache path if a later
  * PASS names one: if that path is missing or not writable, the seat appends to
  * the middle cache only (which it does anyway) and never invents a laminate.

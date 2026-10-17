@@ -57,10 +57,34 @@ CI checks committed bundle versions **before** rebuilding:
 bun test tests/infrastructure/version-consistency.test.ts
 ```
 
-If a replacement worker still reports a stale version, hooks remember the failed
-recycle in the data directory and skip further recycles of that unchanged bundle.
-Rebuild or reinstall the bundle to correct the version; a changed bundle allows
-another recycle attempt.
+### Worker updates: the new worker starts before the old one stops
+
+When a hook finds a worker of another version on the port, it does not stop it
+first. It starts the installed worker as a **standby**: the new process binds a
+free port the system picks on `127.0.0.1`, records itself in `worker-standby.json` in the data
+directory, and answers `/api/health` with `standby: true` and its version. A
+standby opens no database, starts no Chroma, writes no PID file and runs no
+supervisor sweep, so only one worker ever writes `memindex.db` at a time.
+
+Once the standby answers with the expected version, the hook stops the old
+worker, waits for the worker port to be free, and sends
+`POST /api/admin/promote` to the standby. The standby then takes the worker port
+and runs the normal boot. A later hook that finds a standby waiting (an earlier
+hook ran out of time) promotes that one instead of starting another, and a hook
+that finds a launch still under way (`worker-standby-attempt.json`) waits on it
+rather than launching the bundle again. A standby
+nobody promotes exits on its own after two minutes.
+
+If the standby does not answer within 20 seconds (`MEMINDEX_WORKER_STANDBY_WAIT_MS`),
+or answers with the wrong version, the old worker is left running and the worker
+log says, in plain words, which version did not start and why. That bundle is
+not tried again for ten minutes (`worker-standby-failure.json`); reinstalling or
+rebuilding the plugin allows an attempt straight away.
+
+If a replacement worker still reports a stale version after taking over, hooks
+remember the failed recycle in the data directory and skip further recycles of
+that unchanged bundle. Rebuild or reinstall the bundle to correct the version; a
+changed bundle allows another recycle attempt.
 
 ### Build Scripts
 

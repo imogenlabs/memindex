@@ -16,6 +16,10 @@ const realSupervisorSnapshot = { ...realSupervisor };
 const realProcessManagerSnapshot = { ...realProcessManager };
 const realPortReclaimSnapshot = { ...realPortReclaim };
 const realSpawnGateSnapshot = { ...realSpawnGate };
+const STANDBY_PID = 5454;
+const STANDBY_PORT = 47666;
+let standbyAnswers = false;
+const standbyVersion = '13.15.2';
 const spawnCalls: string[] = [];
 const spawnLaunchCaps: Array<number | undefined> = [];
 const classifierTimeouts: number[] = [];
@@ -58,9 +62,16 @@ mock.module('../../src/supervisor/index.js', () => ({
 // Every lazy spawn goes through the one hidden-daemon helper (#3529).
 mock.module('../../src/services/infrastructure/ProcessManager.js', () => ({
   ...realProcessManagerSnapshot,
-  spawnDetachedWorkerDaemon: (runtimePath: string, _scriptPath: string, _env: unknown, _platform?: string, launchCapMs?: number) => {
+  spawnDetachedWorkerDaemon: (runtimePath: string, _scriptPath: string, env: NodeJS.ProcessEnv, _platform?: string, launchCapMs?: number) => {
     spawnCalls.push(runtimePath);
     spawnLaunchCaps.push(launchCapMs);
+    // AMEM-78: a version change first launches the new worker as a standby,
+    // which announces its own port in the data folder.
+    if (env?.MEMINDEX_WORKER_STANDBY === '1' && standbyAnswers) {
+      writeFileSync(join(process.env.MEMINDEX_DATA_DIR!, 'worker-standby.json'), JSON.stringify({
+        pid: STANDBY_PID, port: STANDBY_PORT, version: standbyVersion, startedAt: new Date().toISOString(),
+      }));
+    }
     return 4343;
   },
 }));
@@ -106,6 +117,7 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
     versionCheckCalls = 0;
     ownedPidInfo = null;
     spawnLockResult = true;
+    standbyAnswers = false;
     reclaimCalls.length = 0;
     reclaimResult = { reclaimed: false, reason: 'not-supported', killedPids: [] };
     global.fetch = mock(() => Promise.resolve({ ok: false, status: 503, text: () => Promise.resolve('') } as unknown as Response));
@@ -209,8 +221,19 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
       expect(signal).toBe('SIGKILL');
       return true;
     }) as typeof process.kill);
+    standbyAnswers = true;
+    let promoted = false;
     let healthCalls = 0;
-    global.fetch = mock((url: string) => {
+    global.fetch = mock((url: string, init?: RequestInit) => {
+      if (url.includes(`:${STANDBY_PORT}/`)) {
+        if (url.includes('/api/admin/promote') && init?.method === 'POST') promoted = true;
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve(''),
+          json: () => Promise.resolve({ pid: STANDBY_PID, standby: true, version: standbyVersion }),
+        } as unknown as Response);
+      }
       if (url.includes('/api/health')) {
         healthCalls += 1;
         if (healthCalls <= 2) {
@@ -237,7 +260,9 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
     expect(result).toBe(true);
     expect(versionCheckCalls).toBe(1);
     expect(killSpy).toHaveBeenCalledTimes(1);
+    // One launch: the standby, promoted onto the port once the old worker was gone.
     expect(spawnCalls).toHaveLength(1);
+    expect(promoted).toBe(true);
     nowSpy.mockRestore();
     killSpy.mockRestore();
   });

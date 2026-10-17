@@ -39,6 +39,7 @@
   --on-deep: #f7f9ff;
   --shadow: 0 24px 80px -35px #304a8550;
   --font-display: "Manrope", sans-serif;
+  --owl-size: 26px;
 }
 @layer base {
   * { box-sizing: border-box; border-color: var(--border); }
@@ -78,6 +79,7 @@
 .site-header { position: sticky; top: 0; z-index: 30; background: #f7f9ffed; backdrop-filter: blur(18px); border-bottom: 1px solid #dce2ef90; }
 .header-inner { min-height: 88px; display: flex; align-items: center; justify-content: space-between; gap: 40px; }
 .wordmark { font-family: var(--font-display); font-size: 26px; font-weight: 700; letter-spacing: -.075em; line-height: 1.2; white-space: nowrap; }
+.wordmark-owl { display: inline-block; width: var(--owl-size); height: var(--owl-size); margin-right: .35em; vertical-align: -.12em; }
 .wordmark span { color: var(--accent); }
 .header-nav { display: flex; align-items: center; gap: 32px; }
 .header-nav a { font-size: 14px; font-weight: 500; color: var(--muted-foreground); padding-block: 12px; }
@@ -115,6 +117,7 @@
   .legal-prose { grid-template-columns: 170px minmax(0, 1fr); gap: 35px; }
 }
 @media (max-width: 760px) {
+  :root { --owl-size: 24px; }
   .container { width: calc(100% - 40px); }
   .header-inner { min-height: 72px; gap: 12px; flex-wrap: wrap; }
   .wordmark { font-size: 24px; }

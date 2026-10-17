@@ -1,8 +1,8 @@
-# Claude-Mem Server (Beta)
+# MemIndex Server (Beta)
 
-Claude-Mem Server is the beta server runtime for Claude-Mem 13. It is a
+MemIndex Server is the beta server runtime for MemIndex 13. It is a
 Postgres-backed, BullMQ-driven, API-key-authenticated runtime that replaces
-the legacy `claude-mem worker` for deployable use cases.
+the legacy `memindex worker` for deployable use cases.
 
 ## Connect Claude Code, Codex or any MCP client
 
@@ -125,7 +125,7 @@ schema.
                           |  HTTPS / Bearer API key
                           v
 +-----------------+  +----+---------+   +-------------------+
-|    Postgres     |<-+ claude-mem-  +-->+      Valkey       |
+|    Postgres     |<-+ memindex-    +-->+      Valkey       |
 | (canonical      |  |   server      |   | (BullMQ queue,   |
 |  storage:       |  | --daemon      |   |  noeviction,     |
 |  events,        |  | HTTP only,    |   |  appendonly yes) |
@@ -135,7 +135,7 @@ schema.
 +--------^--------+          |                      |
          |                   v                      |
          |          +-----------------+             |
-         +----------+ claude-mem-     +-------------+
+         +----------+ memindex-       +-------------+
             read    |  worker (Nx)    |  consume jobs
             write   | server worker   |  call provider
                     |  start          |
@@ -147,11 +147,11 @@ and same codebase**, but are split into separate processes / containers so
 that:
 
 1. Long-running provider calls cannot block HTTP responsiveness.
-2. Generation can scale horizontally (`docker compose up --scale claude-mem-worker=N`).
+2. Generation can scale horizontally (`docker compose up --scale memindex-worker=N`).
 3. Restarting the HTTP server does not lose enqueued generation work — jobs
    live in Valkey, persisted by AOF.
 
-The legacy `claude-mem worker` runtime is **not** spawned in Docker. The
+The legacy `memindex worker` runtime is **not** spawned in Docker. The
 container entrypoint runs `bun server-service.cjs --daemon` (or
 `worker start`) and never `bun worker-service.cjs`.
 
@@ -162,27 +162,27 @@ the following are missing or invalid in Docker:
 
 | Variable                          | Required | Notes                                                        |
 |-----------------------------------|----------|--------------------------------------------------------------|
-| `CLAUDE_MEM_RUNTIME`              | Docker   | Must be `server-beta` in Docker (warned otherwise).          |
-| `CLAUDE_MEM_QUEUE_ENGINE`         | Docker   | Must be `bullmq`. In-process queues are rejected in Docker.  |
-| `CLAUDE_MEM_SERVER_DATABASE_URL`  | Always   | Postgres connection string. Fails fast at startup.           |
-| `CLAUDE_MEM_REDIS_URL`            | bullmq   | Required when queue engine is `bullmq`.                      |
-| `CLAUDE_MEM_AUTH_MODE`            | Always   | Must NOT be `local-dev` in Docker.                           |
-| `CLAUDE_MEM_ALLOW_LOCAL_DEV_BYPASS` | Docker | Must NOT be `1`/`true` in Docker.                            |
-| `CLAUDE_MEM_GENERATION_DISABLED`  | Optional | Set to `true` on the HTTP service when running a separate worker. |
-| `CLAUDE_MEM_SERVER_PROVIDER`      | Worker   | One of `claude`, `gemini`, `openrouter`, `custom`. Worker only. |
-| `CLAUDE_MEM_CUSTOM_PROVIDER_MODULE` | custom | Absolute path to a module exporting `createProvider(helpers)`. It runs with the worker's credentials; see the hosted-server docs. |
+| `MEMINDEX_RUNTIME`              | Docker   | Must be `server-beta` in Docker (warned otherwise).          |
+| `MEMINDEX_QUEUE_ENGINE`         | Docker   | Must be `bullmq`. In-process queues are rejected in Docker.  |
+| `MEMINDEX_SERVER_DATABASE_URL`  | Always   | Postgres connection string. Fails fast at startup.           |
+| `MEMINDEX_REDIS_URL`            | bullmq   | Required when queue engine is `bullmq`.                      |
+| `MEMINDEX_AUTH_MODE`            | Always   | Must NOT be `local-dev` in Docker.                           |
+| `MEMINDEX_ALLOW_LOCAL_DEV_BYPASS` | Docker | Must NOT be `1`/`true` in Docker.                            |
+| `MEMINDEX_GENERATION_DISABLED`  | Optional | Set to `true` on the HTTP service when running a separate worker. |
+| `MEMINDEX_SERVER_PROVIDER`      | Worker   | One of `claude`, `gemini`, `openrouter`, `custom`. Worker only. |
+| `MEMINDEX_CUSTOM_PROVIDER_MODULE` | custom | Absolute path to a module exporting `createProvider(helpers)`. It runs with the worker's credentials; see the hosted-server docs. |
 | `ANTHROPIC_API_KEY` (or alt)      | Worker   | Required by the chosen provider.                             |
-| `CLAUDE_MEM_SERVER_GENERATION_CONCURRENCY` | Optional | Jobs per lane in parallel (default 1, max 64). Applies to both the `event` and `summary` lanes, so N means up to 2N provider calls in flight. |
+| `MEMINDEX_SERVER_GENERATION_CONCURRENCY` | Optional | Jobs per lane in parallel (default 1, max 64). Applies to both the `event` and `summary` lanes, so N means up to 2N provider calls in flight. |
 
 Local development can still use SQLite + `local-dev` auth bypass **outside
 Docker only**. Deployable mode must use the table above.
 
-## Generation worker mode (`claude-mem server worker start`)
+## Generation worker mode (`memindex server worker start`)
 
 The same image runs the generation worker via:
 
 ```sh
-claude-mem server worker start
+memindex server worker start
 ```
 
 This starts a process that:
@@ -192,14 +192,14 @@ This starts a process that:
 * Attaches BullMQ Workers to the `event` and `summary` queues.
 * Never opens an HTTP listener.
 * Blocks in the foreground (good for `docker run`, `kubectl run`, systemd).
-* Forces generation enabled even if `CLAUDE_MEM_GENERATION_DISABLED=true`
+* Forces generation enabled even if `MEMINDEX_GENERATION_DISABLED=true`
   is inherited from the shared compose file. The worker IS the generation
   process.
 
-In Compose this is the `claude-mem-worker` service. Scale it horizontally:
+In Compose this is the `memindex-worker` service. Scale it horizontally:
 
 ```sh
-docker compose up -d --scale claude-mem-worker=4
+docker compose up -d --scale memindex-worker=4
 ```
 
 BullMQ guarantees only one worker processes a given job at a time; the
@@ -210,13 +210,13 @@ duplicate observations.
 ## Auth in production
 
 ```sh
-CLAUDE_MEM_AUTH_MODE=api-key
+MEMINDEX_AUTH_MODE=api-key
 ```
 
 API keys are created with:
 
 ```sh
-claude-mem server api-key create \
+memindex server api-key create \
   --name "ci"                  \
   --scope memories:read,memories:write
 ```
@@ -225,14 +225,14 @@ The raw key is shown **once**; only a SHA-256 hash is stored in Postgres
 (`api_keys.key_hash`). Revoke with:
 
 ```sh
-claude-mem server api-key revoke <id>
+memindex server api-key revoke <id>
 ```
 
 Revocation is enforced on every request because `requirePostgresServerAuth`
 reloads the row by hash on each call. There is no in-memory cache to
 poison.
 
-> **Do not enable `CLAUDE_MEM_AUTH_MODE=local-dev` in Docker.** The
+> **Do not enable `MEMINDEX_AUTH_MODE=local-dev` in Docker.** The
 > loopback bypass relies on the request originating from `127.0.0.1` on
 > the HTTP listener, which is not a meaningful boundary inside a
 > container. The startup validator refuses to boot with this combination
@@ -246,10 +246,10 @@ poison.
   `bootstrapServerBetaPostgresSchema()`.
 * `valkey` — BullMQ queue, configured with `appendonly yes`,
   `appendfsync everysec`, `maxmemory-policy noeviction`.
-* `claude-mem-server` — HTTP runtime.
-  `CLAUDE_MEM_GENERATION_DISABLED=true` so the BullMQ Worker is **not**
+* `memindex-server` — HTTP runtime.
+  `MEMINDEX_GENERATION_DISABLED=true` so the BullMQ Worker is **not**
   attached here.
-* `claude-mem-worker` — generation worker. Scale horizontally.
+* `memindex-worker` — generation worker. Scale horizontally.
 
 Bring it up:
 
@@ -268,8 +268,8 @@ docker compose down -v
 `scripts/e2e-server-docker.sh` brings up the full stack and verifies:
 
 * `POST /v1/events?wait=true` returns a `generationJob` descriptor.
-* Restart of `claude-mem-server` and `claude-mem-worker` mid-stream does
+* Restart of `memindex-server` and `memindex-worker` mid-stream does
   not lose data.
 * Revoking an API key denies subsequent reads and writes (401/403).
 * No `worker-service.cjs` process runs in any container.
-* `CLAUDE_MEM_AUTH_MODE=local-dev` is rejected inside Docker.
+* `MEMINDEX_AUTH_MODE=local-dev` is rejected inside Docker.

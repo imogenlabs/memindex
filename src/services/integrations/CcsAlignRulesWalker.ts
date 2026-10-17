@@ -14,7 +14,7 @@ import { logger } from '../../utils/logger.js';
 // This is a CHECKLIST, not a parser. Fail closed; deny beats allow; write-once
 // at HOUSE; leaf copy shadows. The .cas compiler is NOT shipped here.
 //
-// Cascade rules (from Notion CCS, plan §2.1):
+// Cascade rules:
 //   - Write once at HOUSE; seats inherit
 //   - A leaf copy SHADOWS the cascade (bug, not feature)
 //   - Deny beats allow

@@ -13,8 +13,8 @@ projects. Your agent keeps everything it already knew from the first session.
 
 It reads from either:
 
-- **the memory plugin you used before**: its data folder, `~/.claude-mem` by
-  default, or
+- **the memory plugin you used before**: its data folder, which `memindex import`
+  finds on its own, or
 - **a MemIndex export file** (format below), which `npx memindex export` and
   the viewer's Export button write: see [Take Your Memory With You](/usage/export).
 
@@ -48,7 +48,7 @@ command above still works any time.
 
 ```
 Your existing memory
-  From:         /Users/you/.claude-mem/claude-mem.db (database version 66)
+  From:         <the old plugin's database file> (database version 66)
   Sessions:     1204 found, 1204 added, 0 already here
   Prompts:      5310 found, 5310 added, 0 already here
   Observations: 18822 found, 18822 added, 0 already here

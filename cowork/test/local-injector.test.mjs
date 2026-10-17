@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const hook = fileURLToPath(new URL('../scripts/cmem-hook.mjs', import.meta.url));
+const hook = fileURLToPath(new URL('../scripts/memindex-hook.mjs', import.meta.url));
 const launcher = fileURLToPath(new URL('../../plugin/scripts/bun-runner.js', import.meta.url));
 const listen = server => new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 const close = server => new Promise(resolve => server.close(resolve));
@@ -23,7 +23,7 @@ function runHook(event, input, env) {
 }
 
 // The rule: an agent on a machine with a local memindex install never reads
-// cmem.ai context, and an agent with no local install reads the cloud. The
+// cloud context, and an agent with no local install reads the cloud. The
 // install is an enabled plugin registered in installed_plugins.json with its
 // hook and worker files. The worker's health never decides it.
 const cases = [

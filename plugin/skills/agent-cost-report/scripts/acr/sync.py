@@ -1,6 +1,6 @@
-"""Phase 7.2: copy + checksum sync of the skill (SKILL.md, CHECKSUMS.txt and every file under scripts/)
-from the plugin dir (source of truth) to the house copy and the four mirror plugins (G2: mirrors carry
-the skill as byte copies, tracked in git). `sync-check` reports drift and exits 1; `--write` copies
+"""Copy + checksum sync of the skill (SKILL.md, CHECKSUMS.txt and every file under scripts/) from the
+plugin dir (source of truth) to the four mirror plugins (mirrors carry the skill as byte copies, tracked
+in git). `sync-check` reports drift and exits 1; `--write` copies
 plugin -> destinations and re-checks. Destinations live in one place (DESTINATIONS) and can be
 overridden with --dest. Nothing outside that list is ever written.
 """
@@ -11,14 +11,13 @@ import shutil
 SKILL_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))     # plugin/skills/agent-cost-report
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(SKILL_DIR)))                      # the checkout holding plugin/
 MIRRORS = ("memindex-cursor", "memindex-grok-bot", "cowork", "openclaw")
-HOUSE_COPY = os.path.expanduser("~/agent-data/workflows/agent-cost-report")
 CHECKSUMS = "CHECKSUMS.txt"
 SKIP_DIRS = {"__pycache__", ".chrome-profile"}
 SKIP_FILES = {CHECKSUMS}
 
 
-def destinations(repo_root=REPO_ROOT, house=HOUSE_COPY):
-    return [house] + [os.path.join(repo_root, m, "skills", "agent-cost-report") for m in MIRRORS]
+def destinations(repo_root=REPO_ROOT):
+    return [os.path.join(repo_root, m, "skills", "agent-cost-report") for m in MIRRORS]
 
 
 def shipped_files(root=SKILL_DIR):

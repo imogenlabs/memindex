@@ -1,7 +1,6 @@
 # sync-hub — Deploy Runbook
 
-Production deployment steps for the two-lane sync hub (plan
-`plans/2026-07-17-phase5-two-lane-sync.md`). Everything below is a
+Production deployment steps for the two-lane sync hub. Everything below is a
 **production-only** action: local Vitest and the canonical matrix E2E need none
 of it. The matrix starts an ephemeral local Miniflare Worker/SQLite Durable
 Object plus loopback-only verifier/projector sidecars.
@@ -37,30 +36,34 @@ wrong failure mode for an emergency brake (full rationale in
 
 ### 1.2 Token verification (`TOKEN_VERIFY_URL`)
 
-The Pro route exists at `https://cmem.ai/api/pro/sync/verify`. Deployment order
-is load-bearing: deploy the Pro route first, canary it with a test-account token
-and exact `X-User-Id` binding, then configure this URL and activate SyncHub.
-Never activate the Hub while the route is absent or uncanaried. HARD CONTRACT
+Set `TOKEN_VERIFY_URL` to your own token-verification endpoint. The Worker and
+sync-api ship with this setting empty; neither supplies a verification service.
+Deploy your verifier first, canary it with a test-account token and exact
+`X-User-Id` binding, then configure its URL and activate SyncHub.
+Never activate the Hub while the verifier is absent or uncanaried. HARD CONTRACT
 (enforced by `src/index.ts:authenticateRequest`): on 2xx the endpoint MUST
 return the canonical user id the token belongs to, as JSON `{userId}` or
 `{user_id}`. Without that binding any valid subscriber token could act as any
 claimed user id.
 
-SyncHub is the sole positive cache in this composed verification path. The Pro
-route performs a fresh identity lookup, while `AUTH_CACHE` positives default to
+SyncHub is the sole positive cache in this composed verification path. Your
+verifier must perform a fresh identity lookup, while `AUTH_CACHE` positives default to
 15 minutes (`AUTH_CACHE_TTL_SECONDS`, clamped 60s–60m). Rotating or revoking a
 setup token can therefore keep succeeding on a warm cache for up to that TTL.
 A verify 401/403 deletes the verdict key, but only on a cache miss that
 reaches upstream.
 
-There is no local or production authentication bypass. Vitest intercepts the
-verify request with Miniflare's mocked outbound service; manual `wrangler dev`
+There is no local or production authentication bypass. Vitest supplies explicit
+test-only verifier and projector URLs in `vitest.config.ts` and intercepts their
+requests with Miniflare's mocked outbound service; it does not use the empty
+production endpoint defaults. Manual `wrangler dev`
 sessions require a reachable verifier and a test-account token.
 
 ### 1.3 Canonical projection and repair
 
-Deploy Pro's `POST /api/internal/sync/project` route before this Worker. Set one
-random shared credential in both deployments (never a normal user token):
+Set `INTERNAL_PROJECTOR_URL` to your own canonical projection endpoint and
+deploy it before this Worker. This setting also ships empty. Set one random
+shared credential in both deployments (never a normal user token):
 
 ```sh
 cd workers/sync-hub
@@ -336,20 +339,20 @@ hibernation detector sensitive.
 ```sh
 CANARY_HUB_URL=https://sync-hub.<account>.workers.dev \
 CANARY_USER_ID=canary-user \
-CANARY_TOKEN=<a real cmem.ai token provisioned for the canary user> \
+CANARY_TOKEN=<a real control-plane token provisioned for the canary user> \
 bun workers/sync-hub/canary/canary.ts >> ~/.memindex/logs/sync-canary.jsonl
 ```
 
-Note: production auth is real — provision a dedicated cmem.ai account/token
+Note: production auth is real — provision a dedicated control-plane account/token
 for the canary user (the hub binds tokens to canonical user ids, §1.2).
 
-24/7 via launchd (macOS box; `~/Library/LaunchAgents/ai.cmem.sync-canary.plist`):
+24/7 via launchd (macOS box; `~/Library/LaunchAgents/ai.memindex.sync-canary.plist`):
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key><string>ai.cmem.sync-canary</string>
+  <key>Label</key><string>ai.memindex.sync-canary</string>
   <key>ProgramArguments</key><array>
     <string>/opt/homebrew/bin/bun</string>
     <string>/path/to/memindex/workers/sync-hub/canary/canary.ts</string>
@@ -366,7 +369,7 @@ for the canary user (the hub binds tokens to canonical user ids, §1.2).
 </dict></plist>
 ```
 
-`launchctl load ~/Library/LaunchAgents/ai.cmem.sync-canary.plist`
+`launchctl load ~/Library/LaunchAgents/ai.memindex.sync-canary.plist`
 
 systemd equivalent: a simple `[Service] ExecStart=bun …/canary.ts
 Restart=always` unit; cron equivalent: `@reboot` + the script's own loop.
@@ -444,7 +447,7 @@ domain (this Worker) and checks a DB-BACKED endpoint, never the landing page.
 **What it checks**: every 5 minutes (cron `*/5 * * * *`, dispatched on
 `event.cron` in `src/index.ts` — the hourly `7 * * * *` watchdog is
 unaffected), `src/control-plane-probe.ts` GETs `TOKEN_VERIFY_URL` with a
-deliberately bogus bearer token (`cmem-uptime-probe-invalid-token`) and the
+deliberately bogus bearer token (`memindex-uptime-probe-invalid-token`) and the
 all-zero user id. **Healthy = HTTP 401/403 with a JSON body** — that exact
 answer requires the Pro app AND its Postgres lookup to be alive (the endpoint
 queries `pro_users` to reject the token). Unhealthy: network error, 10 s

@@ -11,6 +11,13 @@ import { formatHostForUrl, getWorkerPort, getWorkerHost, fetchWithTimeout, resol
 import { getCurrentWorkerPid, verifyRestartedWorker } from './restart-verify.js';
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
 import { DATA_DIR, DB_PATH, USER_SETTINGS_PATH, ensureDir } from '../shared/paths.js';
+import {
+  STANDBY_SELF_EXIT_MS,
+  WORKER_STANDBY_ENV,
+  clearStandbyRecord,
+  isStandbyBoot,
+  writeStandbyRecord,
+} from '../shared/worker-standby.js';
 import { HookSpool, migrateLegacySessionEndReplay } from '../shared/hook-spool.js';
 import { HookSpoolDrainer } from './worker/hook-spool-drain.js';
 import { HOOK_TIMEOUTS } from '../shared/hook-constants.js';
@@ -143,6 +150,7 @@ import { SessionRoutes } from './worker/http/routes/SessionRoutes.js';
 import { DataRoutes } from './worker/http/routes/DataRoutes.js';
 import { AdvisorRoutes } from './worker/http/routes/AdvisorRoutes.js';
 import { WorkStateRoutes } from './worker/http/routes/WorkStateRoutes.js';
+import { BottleRoutes } from './worker/http/routes/BottleRoutes.js';
 import { SearchRoutes } from './worker/http/routes/SearchRoutes.js';
 import { SettingsRoutes } from './worker/http/routes/SettingsRoutes.js';
 import { LogsRoutes } from './worker/http/routes/LogsRoutes.js';
@@ -259,6 +267,13 @@ export class WorkerService implements WorkerRef {
   readonly initPhaseTracker = new InitPhaseTracker();
   private isShuttingDown: boolean = false;
   private bootWatchdog: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * True only while this process is an updated worker in standby (AMEM-78).
+   * Checked with `=== true` so an instance built without the constructor (as
+   * some tests do) is never mistaken for a standby.
+   */
+  private inStandby = false;
+  private standbyExitTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingSessionResumeTimer: ReturnType<typeof setInterval> | null = null;
   /** Kept for the startup replay of tool uses a restart cut off from the observer. */
   private sessionRoutes: SessionRoutes | null = null;
@@ -359,6 +374,8 @@ export class WorkerService implements WorkerRef {
         : undefined,
       onShutdown: (reason) => this.shutdown(reason ?? 'stop'),
       onRestart: () => this.shutdown('restart'),
+      isStandby: () => this.inStandby === true,
+      onPromote: () => this.promoteStandby(),
       workerPath: __filename,
       getAiStatus: () => {
         const provider = getSelectedProvider();
@@ -573,6 +590,7 @@ export class WorkerService implements WorkerRef {
     this.server.registerRoutes(new DataRoutes(this.paginationHelper, this.dbManager, this.sessionManager, this.sseBroadcaster, this, this.startTime));
     this.server.registerRoutes(new AdvisorRoutes(this.dbManager));
     this.server.registerRoutes(new WorkStateRoutes(this.dbManager));
+    this.server.registerRoutes(new BottleRoutes(this.dbManager));
     this.server.registerRoutes(new SettingsRoutes(this.settingsManager));
     this.server.registerRoutes(new LogsRoutes());
     this.server.registerRoutes(new MemoryRoutes(this.dbManager, 'memindex'));
@@ -626,14 +644,7 @@ export class WorkerService implements WorkerRef {
     // enableExceptionAutocaptureForWorker() must run BEFORE the first capture
     // constructs the client, since enableExceptionAutocapture is read at
     // construction — so it is set here at the very top of worker start.
-    enableExceptionAutocaptureForWorker();
-    logger.setErrorSink((err) => captureException(err));
-    // Bridge a degraded (unwritable) supervisor registry into a low-volume
-    // operational event WITHOUT the supervisor layer importing telemetry. Fires
-    // once per degraded episode, so it measures the recovery, not each failure.
-    setRegistryDegradedReporter(({ errorCategory }) =>
-      captureEvent('supervisor_registry_degraded', { error_category: errorCategory })
-    );
+    this.installTelemetryBridges();
 
     // Boot watchdog (#3557): nothing in the boot path below holds a ref'd
     // handle until server.listen(), so a stall before the bind lets the event
@@ -664,6 +675,84 @@ export class WorkerService implements WorkerRef {
     clearTimeout(this.bootWatchdog);
     this.bootWatchdog = null;
 
+    this.finishBoot(host, port);
+  }
+
+  private installTelemetryBridges(): void {
+    enableExceptionAutocaptureForWorker();
+    logger.setErrorSink((err) => captureException(err));
+    // Bridge a degraded (unwritable) supervisor registry into a low-volume
+    // operational event WITHOUT the supervisor layer importing telemetry. Fires
+    // once per degraded episode, so it measures the recovery, not each failure.
+    setRegistryDegradedReporter(({ errorCategory }) =>
+      captureEvent('supervisor_registry_degraded', { error_category: errorCategory })
+    );
+  }
+
+  /**
+   * Standby boot (AMEM-78): the launcher found an older worker on the port and
+   * started this one first. Serve /api/health on a free port the OS picks and
+   * do nothing else — no supervisor, no PID file, no database, no Chroma — so
+   * the old worker stays the only process writing the store until it has been
+   * stopped and this one is promoted.
+   */
+  async startStandby(): Promise<void> {
+    // Loopback whatever MEMINDEX_WORKER_HOST says: only the launcher on this
+    // machine talks to a standby, and the promote route accepts loopback only.
+    // The promoted worker binds the configured host.
+    const host = '127.0.0.1';
+    this.inStandby = true;
+    this.standbyExitTimer = setTimeout(() => {
+      logger.warn('SYSTEM', 'The updated worker was never asked to take over, so it is leaving; the running worker keeps serving', {
+        waitedMs: STANDBY_SELF_EXIT_MS,
+      });
+      clearStandbyRecord(process.pid);
+      process.exit(0);
+    }, STANDBY_SELF_EXIT_MS);
+
+    await this.server.listen(0, host);
+    const port = this.server.boundPort();
+    if (port === null) throw new Error('standby listener has no port');
+    writeStandbyRecord({ pid: process.pid, port, version: packageVersion, startedAt: new Date().toISOString() });
+    logger.info('SYSTEM', 'Updated worker is waiting to take over', { host, port, version: packageVersion, pid: process.pid });
+  }
+
+  /**
+   * POST /api/admin/promote: the launcher has stopped the old worker. Bind the
+   * worker port, then run the rest of the normal boot. On failure the standby
+   * exits, and the launcher starts a worker the ordinary way.
+   */
+  private async promoteStandby(): Promise<void> {
+    if (this.inStandby !== true) throw new Error('not in standby');
+    this.inStandby = false;
+    if (this.standbyExitTimer) clearTimeout(this.standbyExitTimer);
+    this.standbyExitTimer = null;
+    const port = getWorkerPort();
+    const host = getWorkerHost();
+    try {
+      // The same boot steps start() runs, in the same order, from here on.
+      this.installTelemetryBridges();
+      this.detectPreviousShutdown();
+      await startSupervisor();
+      logger.info('SYSTEM', 'Updated worker taking over the worker port', { host, port });
+      await this.server.relisten(port, host);
+      clearStandbyRecord(process.pid);
+      // Inside the try: a worker that holds the port without a PID file or a
+      // background init would block every later start, so it must exit instead.
+      this.finishBoot(host, port);
+    } catch (error: unknown) {
+      logger.failure('SYSTEM', 'The updated worker could not take over the worker port; a new worker will be started instead', {
+        host,
+        port,
+      }, error instanceof Error ? error : new Error(String(error)));
+      clearStandbyRecord(process.pid);
+      removePidFileIfOwner(process.pid);
+      setTimeout(() => process.exit(WORKER_BOOT_FAILED_EXIT_CODE), 250);
+      throw error;
+    }
+  }
+
+  private finishBoot(host: string, port: number): void {
     if (this.tvToken) {
       // Operators need to see, in the log, that a remote surface is open.
       // Never log the token itself.
@@ -1137,6 +1226,13 @@ export class WorkerService implements WorkerRef {
   }
 
   async shutdown(reason: WorkerShutdownReason = 'stop'): Promise<void> {
+    // A standby never started anything to stop, and the full sequence would
+    // write the clean-shutdown marker the running worker's next boot reads.
+    if (this.inStandby === true) {
+      logger.info('SYSTEM', 'Updated worker in standby stopping', { reason });
+      clearStandbyRecord(process.pid);
+      process.exit(0);
+    }
     // Full sequence (re-entrancy guard, graceful-shutdown deadline, restart
     // successor handoff) lives in worker-shutdown.ts so tests can exercise it
     // without importing this module's bootstrap. When reason === 'restart'
@@ -1307,7 +1403,7 @@ function printWorkerAliasHelp(): never {
 }
 
 function runServerServiceCli(command: string, extraArgs: string[] = []): void {
-  // Plan §1c line 149: try the post-rename script first, then fall back
+  // Try the post-rename script first, then fall back
   // to the legacy `server-beta-service.cjs` so users running against an
   // already-installed plugin cache (built before the rename) continue to
   // dispatch without a forced reinstall.
@@ -1454,6 +1550,18 @@ function runServerApiKeyCli(args: string[]): never {
   } finally {
     db.close();
   }
+}
+
+function installDaemonErrorHandlers(): void {
+  process.on('unhandledRejection', (reason) => {
+    logger.error('SYSTEM', 'Unhandled rejection in daemon', {
+      reason: reason instanceof Error ? reason.message : String(reason)
+    });
+  });
+  process.on('uncaughtException', (error) => {
+    logger.error('SYSTEM', 'Uncaught exception in daemon', {}, error as Error);
+    // Don't exit — keep the HTTP server running
+  });
 }
 
 async function main() {
@@ -1790,7 +1898,7 @@ async function main() {
     case 'transcript': {
       // npx-cli falls back to `worker-service.cjs transcript <sub>` when the
       // standalone `transcript-watcher.cjs` is not present in the bundle
-      // (see thedotmack/claude-mem 2450). Dispatch to the shared
+      // (upstream issue 2450, before the fork). Dispatch to the shared
       // implementation so `init`, `watch`, and `validate` all work
       // regardless of which entry point the user invokes.
       const { runTranscriptCommand } = await import('./transcripts/cli.js');
@@ -1957,6 +2065,22 @@ async function main() {
       // cross-spawn's chdir-back from an ACL-locked cwd).
       pinDaemonWorkingDirectory();
 
+      // AMEM-78: an updated worker started next to a running older one. It
+      // skips the duplicate gate below on purpose (the old worker owns the
+      // port) and waits on a free port to be promoted. The flag is dropped
+      // so nothing this process later spawns inherits it.
+      if (isStandbyBoot()) {
+        delete process.env[WORKER_STANDBY_ENV];
+        installDaemonErrorHandlers();
+        const standby = new WorkerService();
+        standby.startStandby().catch(async (error) => {
+          logger.failure('SYSTEM', 'The updated worker could not start; the running worker keeps serving', {}, error as Error);
+          clearStandbyRecord(process.pid);
+          process.exit(WORKER_BOOT_FAILED_EXIT_CODE);
+        });
+        break;
+      }
+
       // A host and port the system refuses to bind (EACCES / EADDRNOTAVAIL)
       // is a boot failure, never a duplicate: no other worker holds the port
       // and no retry will bind it. Decided by the bind probe, before the
@@ -2020,15 +2144,7 @@ async function main() {
         process.exit(0);
       }
 
-      process.on('unhandledRejection', (reason) => {
-        logger.error('SYSTEM', 'Unhandled rejection in daemon', {
-          reason: reason instanceof Error ? reason.message : String(reason)
-        });
-      });
-      process.on('uncaughtException', (error) => {
-        logger.error('SYSTEM', 'Uncaught exception in daemon', {}, error as Error);
-        // Don't exit — keep the HTTP server running
-      });
+      installDaemonErrorHandlers();
 
       const worker = new WorkerService();
       worker.start().catch(async (error) => {

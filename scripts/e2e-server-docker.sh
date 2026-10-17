@@ -20,9 +20,9 @@ COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.e2e.yml)
 # Test-only credentials. docker-compose.yml requires these to be set; the
 # stack will refuse to start without them. The values here are scoped to the
 # ephemeral E2E project namespace and are torn down by the cleanup trap.
-export POSTGRES_USER="${POSTGRES_USER:-claudemem_e2e}"
-export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-claudemem_e2e}"
-export POSTGRES_DB="${POSTGRES_DB:-claudemem_e2e}"
+export POSTGRES_USER="${POSTGRES_USER:-memindex_e2e}"
+export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-memindex_e2e}"
+export POSTGRES_DB="${POSTGRES_DB:-memindex_e2e}"
 # The e2e driver container runs as the checkout's owner (docker-compose.e2e.yml).
 export E2E_UID="${E2E_UID:-$(id -u)}"
 export E2E_GID="${E2E_GID:-$(id -g)}"

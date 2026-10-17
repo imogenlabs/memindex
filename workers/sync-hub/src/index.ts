@@ -8,7 +8,7 @@
  *     `X-User-Id`, `X-Device-Id`.
  *   - Token verification. This happens HERE, never in the DO (anti-pattern
  *     #3: no outbound I/O of any kind from the DO). Verdicts are checked
- *     against the cmem.ai verify endpoint (TOKEN_VERIFY_URL) and positive
+ *     against the control-plane verify endpoint (TOKEN_VERIFY_URL) and positive
  *     verdicts are cached in isolate memory plus Workers KV (AUTH_CACHE).
  *     Default TTL is 15 minutes (min 60s / max 60m).
  *   - Route to `env.SYNC_HUB.getByName(userId)` and call RPC methods on the
@@ -1179,7 +1179,7 @@ export default {
 	 *
 	 *   every-5-minutes (CONTROL_PLANE_PROBE_CRON) — control-plane uptime
 	 *     probe (launch Phase 5 task 4, src/control-plane-probe.ts): is
-	 *     cmem.ai's DB-backed verify endpoint still rejecting a bogus token
+	 *     the control plane's DB-backed verify endpoint still rejecting a bogus token
 	 *     with 401/403 + JSON? Pages Discord with anti-flap KV state when it
 	 *     is not.
 	 *   "7 * * * *" (and any unrecognized cron) — hourly watchdog (plan

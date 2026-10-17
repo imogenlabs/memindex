@@ -1,4 +1,4 @@
-// Phase 2 verification (plan 2026-07-17): migration v41 + the SyncApply
+// Migration v41 + the SyncApply
 // apply path. Harness style copied from cloud-sync.test.ts — in-temp-dir
 // SessionStore over an in-memory database, real CloudSync with an injected
 // fetch mock for the echo-guard drain assertions.

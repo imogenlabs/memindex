@@ -34,7 +34,7 @@ def snapshot(outdir, live=None):
     for ext in ("", "-wal", "-shm", "-journal"):  # drop a stale snapshot from an earlier run
         if os.path.exists(snap + ext):
             os.remove(snap + ext)
-    # copied from /workspace/weekly-cost-workflow/weekly_report.py:17
+    # copied from weekly_report.py:17
     # src = sqlite3.connect(f"file:{LIVE}?mode=ro", uri=True); dst = sqlite3.connect(SNAP); src.backup(dst); dst.close(); src.close()
     src = sqlite3.connect(f"file:{live}?mode=ro", uri=True)
     try:

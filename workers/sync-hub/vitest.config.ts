@@ -9,7 +9,7 @@
  * (a plain handler function, verified in miniflare's typings) intercepts ALL
  * outbound fetches from the Worker under test. The only outbound fetch the
  * front Worker makes is token verification, so the handler below emulates the
- * cmem.ai verify endpoint deterministically, keyed by the presented token:
+ * control-plane verify endpoint deterministically, keyed by the presented token:
  *
  *   valid-for:<id>   → 200 {userId: <id>}
  *   snake-for:<id>   → 200 {user_id: <id>}
@@ -22,7 +22,7 @@
  *   denied-401/403   → 401 / 403
  *   upstream-500     → 500
  *   network-error    → throws (unreachable endpoint)
- *   cmem-uptime-probe-invalid-token
+ *   memindex-uptime-probe-invalid-token
  *                    → 401 {error} JSON — the HEALTHY answer the
  *                      control-plane probe expects (src/control-plane-probe.ts)
  *
@@ -51,7 +51,7 @@ function mockVerifyEndpoint(request: Request): Response {
 	if (token === "network-error") {
 		throw new Error("simulated network failure reaching the verify endpoint");
 	}
-	if (token === "cmem-uptime-probe-invalid-token") {
+	if (token === "memindex-uptime-probe-invalid-token") {
 		// Control-plane probe (src/control-plane-probe.ts): a HEALTHY verify
 		// endpoint rejects the probe's deliberately bogus token with 401 + a
 		// JSON body. (The generic unknown-token fallback below is text/plain,
@@ -254,6 +254,8 @@ export default defineConfig({
 					// Per-request kill-switch reads: SELF tests flip the KV flag
 					// and must observe it on the very next request.
 					KILL_SWITCH_CACHE_MS: "0",
+					// Production endpoints ship empty; tests use the outbound mock.
+					TOKEN_VERIFY_URL: "https://verifier.test/api/pro/sync/verify",
 					INTERNAL_PROJECTOR_URL: "https://projector.test/api/internal/sync/project",
 					CMEM_INTERNAL_PROJECTOR_SECRET: "test-projector-secret",
 				},

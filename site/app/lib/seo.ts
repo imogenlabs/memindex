@@ -19,6 +19,7 @@ type PageMeta = {
 
 export function pageMeta({ path, title, description, jsonLd = [] }: PageMeta): MetaDescriptor[] {
   const url = canonicalFor(path);
+  const image = new URL("/brand/social-card.png", SITE_URL).href;
   return [
     { title },
     { name: "description", content: description },
@@ -29,7 +30,9 @@ export function pageMeta({ path, title, description, jsonLd = [] }: PageMeta): M
     { property: "og:description", content: description },
     { property: "og:url", content: url },
     { property: "og:locale", content: "en_US" },
-    { name: "twitter:card", content: "summary" },
+    { property: "og:image", content: image },
+    { name: "twitter:card", content: "summary_large_image" },
+    { name: "twitter:image", content: image },
     { name: "twitter:title", content: title },
     { name: "twitter:description", content: description },
     ...[

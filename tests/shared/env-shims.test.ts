@@ -13,7 +13,7 @@ const SHIMS = [
   'plugin/skills/screenpipe/screenpipe.mjs',
   'scripts/grok-bot-session-inject.mjs',
   'scripts/resolve-data-dir.cjs',
-  'cowork/scripts/cmem-hook.mjs',
+  'cowork/scripts/memindex-hook.mjs',
   'omp/hooks/memindex.ts',
 ];
 const ROOT = join(import.meta.dir, '../..');

@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { InstallCommand } from "@/components/install-command";
 import { AGENTS } from "@/lib/integrations";
+import { AgentName } from "@/components/agent-name";
 import { pageMeta } from "@/lib/seo";
 
 export function meta() {
@@ -41,7 +42,7 @@ export default function Integrations() {
           <p>Persistent memory for</p>
           <ul className="integrations-agent-list" aria-label="Supported agents">
             {AGENTS.map((agent) => (
-              <li key={agent}>{agent}</li>
+              <li key={agent}><AgentName name={agent} /></li>
             ))}
           </ul>
           <p>And more. Find your setup in the <a href="https://wiki.memindex.ai">Docs</a>.</p>

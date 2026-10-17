@@ -1,4 +1,4 @@
-// Phase 3 verification (plan 2026-07-17): the SyncClient pull loop.
+// The SyncClient pull loop.
 // Fetch-mocked against a scripted in-memory hub log: pull→apply wiring,
 // pagination, epoch reset, the push-piggyback head_seq trigger, the
 // pullOnce() timeout bound, cadence tiers (forced via small config

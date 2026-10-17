@@ -129,8 +129,8 @@ Open a plan master:
 
 ```bash
 gh issue create \
-  --title "[plan-02] Spawn-Contract Templating — canonical \${CLAUDE_PLUGIN_ROOT} resolution across all hosts" \
-  --body-file plans/02-spawn-contract-templating.md \
+  --title "[plan-02] <Cluster title — the one architectural fix>" \
+  --body-file plans/02-<slug>.md \
   --label plan,plan-02
 ```
 

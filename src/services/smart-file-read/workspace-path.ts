@@ -20,7 +20,7 @@ function expandLeadingTilde(filePath: string): string {
  * Missing targets fall back to the lexical path so the caller still gets a
  * natural ENOENT, but only after the lexical path itself is known not to escape.
  *
- * @see thedotmack/claude-mem#3861
+ * Upstream issue 3861, from before the fork.
  */
 export async function resolveWithinWorkspace(
   filePath: string,

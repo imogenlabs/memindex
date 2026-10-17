@@ -16,7 +16,7 @@ const json = file => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''
 const fail = message => { throw new Error(message); };
 function atomicWrite(file, bytes, mode = 0o600) {
   mkdirSync(path.dirname(file), { recursive: true });
-  const temporary = `${file}.cmem-activation-${process.pid}`;
+  const temporary = `${file}.memindex-activation-${process.pid}`;
   writeFileSync(temporary, bytes, { mode });
   renameSync(temporary, file);
 }

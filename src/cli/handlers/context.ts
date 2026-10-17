@@ -10,6 +10,7 @@ import {
   isWorkerFallback,
   getWorkerPort,
   getViewerBaseUrl,
+  getViewerSshTunnelHint,
   consumeWorkerOutageNotice,
 } from '../../shared/worker-utils.js';
 import { getProjectContext } from '../../utils/project-name.js';
@@ -30,6 +31,7 @@ import { resolveRuntimeContext, type ServerRuntimeContext } from '../../services
 import type { ContextInput } from '../../services/context/types.js';
 import { serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
 import { contextCacheKeys, fillContextPlaceholders, readContextCache } from '../../shared/context-cache.js';
+import { endlessModePointer } from './endless-mode.js';
 
 // Plan-24 step 4 (#2991): in server runtime every write goes to the shared
 // server, so SessionStart reads from it too, straight from this hook process.
@@ -69,13 +71,6 @@ export const contextHandler: EventHandler = {
       exitCode: HOOK_EXIT_CODES.SUCCESS,
     };
 
-    // --continue, --resume and /resume restore the existing conversation.
-    // A fresh timeline would change its prompt prefix and invalidate the cache.
-    // Also guard direct calls from older hook registrations that include resume.
-    if (input.platform === 'claude-code' && input.sessionSource === 'resume') {
-      return emptyResult;
-    }
-
     const cwd = input.cwd ?? process.cwd();
 
     // Honor MEMINDEX_EXCLUDED_PROJECTS on the inject/read path too. The
@@ -86,11 +81,33 @@ export const contextHandler: EventHandler = {
       return emptyResult;
     }
 
+    const settings = loadFromFileOnce();
+    const memoryInstructions = settings.MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED === 'false' ? '' : MEMORY_PLUGIN_INSTRUCTIONS;
+
+    // Endless Mode (AMEM-74): after a compaction (or a resume of a session
+    // that was compacted), point Claude at the session's full record instead
+    // of the timeline. Any failure returns null and the code below runs as
+    // it always has.
+    const bottlePointer = await endlessModePointer(input, cwd, settings as unknown as Record<string, unknown>);
+    if (bottlePointer !== null) {
+      return {
+        hookSpecificOutput: {
+          hookEventName: 'SessionStart',
+          additionalContext: [bottlePointer, memoryInstructions].filter(Boolean).join('\n\n'),
+        },
+      };
+    }
+
+    // --continue, --resume and /resume restore the existing conversation.
+    // A fresh timeline would change its prompt prefix and invalidate the cache.
+    // Also guard direct calls from older hook registrations that include resume.
+    if (input.platform === 'claude-code' && input.sessionSource === 'resume') {
+      return emptyResult;
+    }
+
     const context = getProjectContext(cwd);
     const port = getWorkerPort();
 
-    const settings = loadFromFileOnce();
-    const memoryInstructions = settings.MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED === 'false' ? '' : MEMORY_PLUGIN_INSTRUCTIONS;
     emptyResult.hookSpecificOutput!.additionalContext = memoryInstructions;
     // Codex already receives the timeline through additionalContext. Repeating
     // it as systemMessage can push SessionStart stdout past Codex's hook-output
@@ -250,8 +267,9 @@ export const contextHandler: EventHandler = {
     // In server runtime the viewer is served by the server (#2552), not by a
     // local worker, so the link points there.
     const viewerUrl = serverRuntime ? serverRuntime.serverBaseUrl : getViewerBaseUrl(port);
+    const tunnelHint = serverRuntime ? '' : getViewerSshTunnelHint(port);
     const systemMessage = showTerminalOutput && displayContent
-      ? `${displayContent}\n\nView Observations Live @ ${viewerUrl}`
+      ? `${displayContent}\n\nView Observations Live @ ${viewerUrl}${tunnelHint ? `\n${tunnelHint}` : ''}`
       : undefined;
     // The terminal copy already carries it when it echoes additionalContext.
     const userNotice = retiredHostedNotice && !systemMessage?.includes(retiredHostedNotice)

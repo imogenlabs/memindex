@@ -1,6 +1,6 @@
 """Agent cost from measured tokens, observer cost kept apart, extrapolation (plan Phase 2.2).
 
-api_equiv() copied from /workspace/weekly-cost-workflow/weekly_report.py:91-105 with the Phase 1
+api_equiv() copied from weekly_report.py:91-105 with the Phase 1
 rate() (1h cache writes at the listed cache_write_1h, else 2 x input). Money is accumulated in
 integer micro-dollars (tokens x USD/MTok is exactly micro-dollars). The observer (note-taker) cost
 is priced at the input rate only (:70-73) and lives only in spend.observer_note_taker_est_usd.

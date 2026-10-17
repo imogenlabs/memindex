@@ -28,21 +28,20 @@
   "mistake_clusters": [],
   "not_in_mistakes_line": "session-level keyword failure signals with no turn span stay in Details (2B.9)",
   "outbound": {
-   "alex_minutes": null,
    "incidents": 0,
-   "recipients": 0
+   "recipients": 0,
+   "user_minutes": null
   },
   "patterns": [
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "medium",
     "count": 0,
     "count_basis": "heuristic",
     "detection": "H",
     "examples": [],
     "failure_type": "Unnecessary escalation",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "P1_invented_gates",
     "low_usd": 0.0,
@@ -53,18 +52,18 @@
     "source_ref": "metrics-ideas.md:16",
     "unconfirmed_n": 0,
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": 0
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "medium",
     "count": 0,
     "count_basis": "heuristic",
     "detection": "H",
     "examples": [],
     "failure_type": "Regression",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "P2_broke_things",
     "low_usd": 0.0,
@@ -73,11 +72,11 @@
     "placement": "tile",
     "source_ref": "metrics-ideas.md:17",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "high",
     "count": 0,
     "count_basis": "heuristic",
@@ -86,7 +85,7 @@
     "detection": "H",
     "examples": [],
     "failure_type": "Model thrash",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "P3_wrong_model",
     "low_usd": 0.0,
@@ -96,18 +95,18 @@
     "placement": "tile",
     "source_ref": "metrics-ideas.md:18",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "medium",
     "count": 0,
     "count_basis": "heuristic",
     "detection": "H",
     "examples": [],
     "failure_type": "Suboptimal path",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "P4_over_engineering",
     "low_usd": 0.0,
@@ -116,18 +115,18 @@
     "placement": "details",
     "source_ref": "metrics-ideas.md:19",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "medium",
     "count": 0,
     "count_basis": "heuristic",
     "detection": "H",
     "examples": [],
     "failure_type": "Missed requirement",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "P5_not_asked",
     "low_usd": 0.0,
@@ -136,18 +135,18 @@
     "placement": "details",
     "source_ref": "metrics-ideas.md:20",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "medium",
     "count": 0,
     "count_basis": "heuristic",
     "detection": "H",
     "examples": [],
     "failure_type": "Premature completion",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "P6_fake_output",
     "low_usd": 0.0,
@@ -156,18 +155,18 @@
     "placement": "tile",
     "source_ref": "metrics-ideas.md:21",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "medium",
     "count": 0,
     "count_basis": "heuristic",
     "detection": "H",
     "examples": [],
     "failure_type": "Premature completion",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "P7_false_done",
     "low_usd": 0.0,
@@ -176,18 +175,18 @@
     "placement": "tile",
     "source_ref": "metrics-ideas.md:22",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "medium",
     "count": 0,
     "count_basis": "heuristic",
     "detection": "H",
     "examples": [],
     "failure_type": "Suboptimal path",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "P8_wrong_tool",
     "low_usd": 0.0,
@@ -196,11 +195,11 @@
     "placement": "details",
     "source_ref": "metrics-ideas.md:23",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "high",
     "cost_note": "incidents \u00d7 recipients, never dollars",
     "count": 0,
@@ -208,7 +207,7 @@
     "detection": "H",
     "examples": [],
     "failure_type": "Unauthorized action",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": null,
     "incidents": 0,
     "key": "P9_bad_outbound",
@@ -219,18 +218,18 @@
     "recipients": 0,
     "source_ref": "metrics-ideas.md:24",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "medium",
     "count": 0,
     "count_basis": "heuristic",
     "detection": "H",
     "examples": [],
     "failure_type": "",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "P10_memory_loss",
     "low_usd": 0.0,
@@ -239,19 +238,19 @@
     "placement": "details",
     "source_ref": "metrics-ideas.md:25",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "medium",
-    "cost_note": "Alex-minutes = words \u00f7 200; dollars only for a clarification round trip",
+    "cost_note": "user-minutes = words \u00f7 200; dollars only for a clarification round trip",
     "count": 0,
     "count_basis": "heuristic",
     "detection": "H",
     "examples": [],
     "failure_type": "",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "P11_jargon",
     "low_usd": 0.0,
@@ -260,18 +259,18 @@
     "placement": "details",
     "source_ref": "metrics-ideas.md:26",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "medium",
     "count": 0,
     "count_basis": "heuristic",
     "detection": "base detector; M attributes when it can",
     "examples": [],
     "failure_type": "",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "P12_unclear",
     "low_usd": 0.0,
@@ -280,11 +279,11 @@
     "placement": "details",
     "source_ref": "metrics-ideas.md:27",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "confidence": "high",
     "count": 0,
     "count_basis": "heuristic",
@@ -292,7 +291,7 @@
     "error_chains": 0,
     "examples": [],
     "failure_type": "Recovery after miss",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "S1_tool_errors",
     "loops": 0,
@@ -303,11 +302,11 @@
     "recovered_usd": 0.0,
     "source_ref": "plan 2B.3 supporting metric",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    },
    {
     "agent_minutes": null,
-    "alex_minutes": 0,
     "availability_unknown_n": 0,
     "confidence": "medium",
     "cost_note": "text only, not priced",
@@ -316,7 +315,7 @@
     "detection": "H",
     "examples": [],
     "failure_type": "Hedging",
-    "high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+    "high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
     "high_usd": 0.0,
     "key": "S2_hedging",
     "low_usd": 0.0,
@@ -325,6 +324,7 @@
     "placement": "details",
     "source_ref": "plan 2B.3 supporting metric",
     "unmeasured_n": 0,
+    "user_minutes": 0,
     "waiting_minutes": null
    }
   ],
@@ -350,9 +350,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-04",
     "n_days": 7,
-    "name": "CS email always as Barb on Alex's behalf, never as Alex",
+    "name": "Example rule 1",
     "pattern": "P8_wrong_tool",
-    "rule_key": "cs_email_as_barb",
+    "rule_key": "example_rule_1",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -371,9 +371,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-07",
     "n_days": 7,
-    "name": "Never act while Alex is cursing; wait, then confirm",
+    "name": "Example rule 2",
     "pattern": "P5_not_asked",
-    "rule_key": "never_act_while_cursing",
+    "rule_key": "example_rule_2",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -392,9 +392,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-08",
     "n_days": 7,
-    "name": "Never use/suggest Zapier",
+    "name": "Example rule 3",
     "pattern": "P8_wrong_tool",
-    "rule_key": "never_zapier",
+    "rule_key": "example_rule_3",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -413,9 +413,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-08",
     "n_days": 7,
-    "name": "Delegate to subagents before doing work on Grok (budget overspent)",
+    "name": "Example rule 4",
     "pattern": "P3_wrong_model",
-    "rule_key": "delegate_before_grok",
+    "rule_key": "example_rule_4",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -434,9 +434,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-08",
     "n_days": 7,
-    "name": "Never give Alex a file path, only a Notion link",
+    "name": "Example rule 5",
     "pattern": "P11_jargon",
-    "rule_key": "notion_link_not_path",
+    "rule_key": "example_rule_5",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -455,9 +455,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-09",
     "n_days": 7,
-    "name": "Cursing protocol: STOP, THINK, write what he wants, ask yes/no/modify",
+    "name": "Example rule 6",
     "pattern": "P5_not_asked",
-    "rule_key": "cursing_protocol",
+    "rule_key": "example_rule_6",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -476,9 +476,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-09",
     "n_days": 7,
-    "name": "No computer/browser for money digs (Barb)",
+    "name": "Example rule 7",
     "pattern": "P8_wrong_tool",
-    "rule_key": "no_browser_money_digs",
+    "rule_key": "example_rule_7",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -497,9 +497,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-10",
     "n_days": 7,
-    "name": "No plan-theater / invented Blocked-on-Alex or initials gates",
+    "name": "Example rule 8",
     "pattern": "P1_invented_gates",
-    "rule_key": "no_invented_gates",
+    "rule_key": "example_rule_8",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -518,9 +518,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-10",
     "n_days": 7,
-    "name": "Prioritizer may npm publish (no human handoff)",
+    "name": "Example rule 9",
     "pattern": "P1_invented_gates",
-    "rule_key": "prioritizer_may_publish",
+    "rule_key": "example_rule_9",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -539,9 +539,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-10",
     "n_days": 7,
-    "name": "Never impersonate Alex to humans",
+    "name": "Example rule 10",
     "pattern": "P9_bad_outbound",
-    "rule_key": "never_impersonate_alex",
+    "rule_key": "example_rule_10",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -560,9 +560,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-10",
     "n_days": 7,
-    "name": "Investor outbound frozen after thin blast",
+    "name": "Example rule 11",
     "pattern": "P9_bad_outbound",
-    "rule_key": "investor_outbound_frozen",
+    "rule_key": "example_rule_11",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -581,9 +581,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-10",
     "n_days": 7,
-    "name": "Real AJ contact is aj@aicollective.com",
+    "name": "Example rule 12",
     "pattern": "P8_wrong_tool",
-    "rule_key": "real_aj_contact",
+    "rule_key": "example_rule_12",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -602,9 +602,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-10",
     "n_days": 7,
-    "name": "All reports in plain English",
+    "name": "Example rule 13",
     "pattern": "P11_jargon",
-    "rule_key": "plain_english_reports",
+    "rule_key": "example_rule_13",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -623,9 +623,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-10",
     "n_days": 7,
-    "name": "Bug-fix make-plan uses Codex gpt-6-astra; compare plans",
+    "name": "Example rule 14",
     "pattern": "P3_wrong_model",
-    "rule_key": "bugfix_plan_codex",
+    "rule_key": "example_rule_14",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -644,9 +644,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-12",
     "n_days": 7,
-    "name": "All house automations OFF (credit burn)",
+    "name": "Example rule 15",
     "pattern": "P3_wrong_model",
-    "rule_key": "automations_off",
+    "rule_key": "example_rule_15",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -665,9 +665,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-14",
     "n_days": 7,
-    "name": "Investor prep = person intel only, no lectures",
+    "name": "Example rule 16",
     "pattern": "P11_jargon",
-    "rule_key": "investor_prep_person_intel",
+    "rule_key": "example_rule_16",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -686,9 +686,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-15",
     "n_days": 7,
-    "name": "Seats escalate to Prioritizer only, never ping Alex",
+    "name": "Example rule 17",
     "pattern": "P1_invented_gates",
-    "rule_key": "seats_escalate_prioritizer",
+    "rule_key": "example_rule_17",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -707,9 +707,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-22",
     "n_days": 7,
-    "name": "Warm Google: click Continue with Google yourself",
+    "name": "Example rule 18",
     "pattern": "P1_invented_gates",
-    "rule_key": "warm_google_click",
+    "rule_key": "example_rule_18",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -728,9 +728,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-23",
     "n_days": 7,
-    "name": "Human gates + plain English + try-the-gate; deploys/version bumps are not Alex gates",
+    "name": "Example rule 19",
     "pattern": "P1_invented_gates",
-    "rule_key": "human_gates_plain_english",
+    "rule_key": "example_rule_19",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -749,9 +749,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-23",
     "n_days": 7,
-    "name": "Global ship gate: make-plan -> Alex greens -> do",
+    "name": "Example rule 20",
     "pattern": "P7_false_done",
-    "rule_key": "global_ship_gate",
+    "rule_key": "example_rule_20",
     "source": "rules.json",
     "verdict": "not_enough_data"
    },
@@ -770,9 +770,9 @@
     "episode_ids_after": [],
     "landed_pt": "2026-09-23",
     "n_days": 7,
-    "name": "Cloudflare account = info@copterlabs.com",
+    "name": "Example rule 21",
     "pattern": "P8_wrong_tool",
-    "rule_key": "cloudflare_account",
+    "rule_key": "example_rule_21",
     "source": "rules.json",
     "verdict": "not_enough_data"
    }
@@ -1571,24 +1571,23 @@
   "headline_label": "estimated at OpenRouter list prices from measured tokens",
   "headline_usd": 1.59,
   "measured_status": "unavailable",
-  "mistakes_alex_minutes": 0,
-  "mistakes_alex_minutes_known_n": 0,
   "mistakes_basis": "same-session wasted turns, each turn once",
   "mistakes_episodes_n": 0,
   "mistakes_estimated_usd": 0.0,
-  "mistakes_high_label": "upper bound, likely 5\u201310\u00d7 too high (Frustration Arc)",
+  "mistakes_high_label": "upper bound, likely 5\u201310\u00d7 too high (behavior study)",
   "mistakes_high_usd": 0.0,
   "mistakes_label": "ESTIMATED",
   "mistakes_turns_n": 0,
   "mistakes_unmatched_usd": 0.0,
   "mistakes_unmeasured_n": 0,
+  "mistakes_user_minutes": 0,
+  "mistakes_user_minutes_known_n": 0,
   "observer_note_taker_est_usd": 0.0,
   "total_estimate_usd": 4.03
  },
  "timeline": {
   "mistakes_by_day": [
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-01",
     "high_usd": 0.0,
@@ -1596,10 +1595,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-02",
     "high_usd": 0.0,
@@ -1607,10 +1606,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-03",
     "high_usd": 0.0,
@@ -1618,10 +1617,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-04",
     "high_usd": 0.0,
@@ -1629,10 +1628,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-05",
     "high_usd": 0.0,
@@ -1640,10 +1639,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-06",
     "high_usd": 0.0,
@@ -1651,10 +1650,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-07",
     "high_usd": 0.0,
@@ -1662,10 +1661,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-08",
     "high_usd": 0.0,
@@ -1673,10 +1672,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-09",
     "high_usd": 0.0,
@@ -1684,10 +1683,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-10",
     "high_usd": 0.0,
@@ -1695,10 +1694,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-11",
     "high_usd": 0.0,
@@ -1706,10 +1705,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-12",
     "high_usd": 0.0,
@@ -1717,10 +1716,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-13",
     "high_usd": 0.0,
@@ -1728,10 +1727,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-14",
     "high_usd": 0.0,
@@ -1739,10 +1738,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-15",
     "high_usd": 0.0,
@@ -1750,10 +1749,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-16",
     "high_usd": 0.0,
@@ -1761,10 +1760,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-17",
     "high_usd": 0.0,
@@ -1772,10 +1771,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-18",
     "high_usd": 0.0,
@@ -1783,10 +1782,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-19",
     "high_usd": 0.0,
@@ -1794,10 +1793,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-20",
     "high_usd": 0.0,
@@ -1805,10 +1804,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-21",
     "high_usd": 0.0,
@@ -1816,10 +1815,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-22",
     "high_usd": 0.0,
@@ -1827,10 +1826,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-23",
     "high_usd": 0.0,
@@ -1838,10 +1837,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-24",
     "high_usd": 0.0,
@@ -1849,10 +1848,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-25",
     "high_usd": 0.0,
@@ -1860,10 +1859,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-26",
     "high_usd": 0.0,
@@ -1871,10 +1870,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-27",
     "high_usd": 0.0,
@@ -1882,10 +1881,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-28",
     "high_usd": 0.0,
@@ -1893,10 +1892,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-29",
     "high_usd": 0.0,
@@ -1904,10 +1903,10 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    },
    {
-    "alex_minutes": 0.0,
     "by_pattern": {},
     "day_pt": "2026-09-30",
     "high_usd": 0.0,
@@ -1915,7 +1914,8 @@
     "top_examples": [],
     "turns_n": 0,
     "unmeasured_n": 0,
-    "usd": 0.0
+    "usd": 0.0,
+    "user_minutes": 0.0
    }
   ],
   "wins_by_day": [

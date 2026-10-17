@@ -20,7 +20,7 @@ HEADLINE_LABEL = "estimated at OpenRouter list prices from measured tokens"
 # Phase 6 (plan 6.1-6.2; G4 settled: "unavailable", no seat count, never $0, never a guessed price)
 GROK_BOT_UNAVAILABLE = dict(status="unavailable", reason="no documented API or export for Cursor Grok Bot seat usage",
                             checked_sources=["https://cursor.com/docs/grok-bot", "https://cursor.com/pricing", "https://docs.x.ai/developers/rest-api-reference/management/billing"],
-                            note="Cursor exposes seat usage only on the plan screen; the xAI Management API covers xAI API keys only and the house has no xAI key for Grok Bot")
+                            note="Cursor exposes seat usage only on the plan screen; the xAI Management API covers xAI API keys only and Grok Bot seats carry no xAI key")
 RULE_1H = "explicit input_cache_write_1h when listed, else 2 x input (weekly_report.py:95)"
 CSV_COLUMNS = ("work_item_id", "title", "scope", "project", "worktree", "session_ids", "content_session_id", "status", "category",
                "failure_type", "failure_signals", "cost_measured", "cost_estimated", "cost_extrapolated", "attributed_usd", "wasted_cost",

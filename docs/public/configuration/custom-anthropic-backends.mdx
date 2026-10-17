@@ -26,9 +26,9 @@ If your provider only speaks the OpenAI chat-completions protocol, put a gateway
 The flow is intentionally simple:
 
 1. **You write the credential** to `~/.memindex/.env`.
-2. **`EnvManager.loadClaudeMemEnv()`** reads that file (`src/shared/EnvManager.ts:67`).
-3. **`buildIsolatedEnv()`** copies `ANTHROPIC_BASE_URL` into the worker's spawn environment alongside explicit gateway or API credentials (`src/shared/EnvManager.ts:164`).
-4. **`ClaudeProvider.startSession()`** spawns the Claude Agent SDK with that isolated env (`src/services/worker/ClaudeProvider.ts:115`). The SDK reads `ANTHROPIC_BASE_URL` natively — MemIndex does not parse or rewrite it.
+2. **`loadMemIndexEnv()`** reads that file (`src/shared/EnvManager.ts:159`).
+3. **`buildIsolatedEnv()`** copies `ANTHROPIC_BASE_URL` into the worker's spawn environment alongside explicit gateway or API credentials (`src/shared/EnvManager.ts:221`).
+4. **`ClaudeProvider.startSession()`** spawns the Claude Agent SDK with that isolated env (`src/services/worker/ClaudeProvider.ts:312`). The SDK reads `ANTHROPIC_BASE_URL` natively — MemIndex does not parse or rewrite it.
 
 Because the variable is isolated to the worker process, your interactive Claude Code sessions are unaffected; only the background memory agent uses the override.
 
