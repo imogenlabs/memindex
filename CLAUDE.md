@@ -1,6 +1,12 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-15, after AMEM-43)
+> ## ▶ START HERE — CURRENT STATE (2026-10-17, after AMEM-87)
+>
+> **Import source safety:** the importer copies the source database and durable journals into a private temp folder
+> before SQLite opens them. The v66 import fixture is built in memory and serialized to disk: closing a file-backed
+> fixture can defer its WAL checkpoint until GC and invalidate a later source fingerprint. The import regression
+> checks the database, WAL and SHM bytes after preview, import and repeat import, with both a live writer and a
+> detached source that has no SQLite connections.
 >
 > **15 Oct: a test run deleted Michael's live `~/.memindex`** (AMEM-43, MISTAKES.md). `bun test tests` run from
 > memindex-cloud also picked up `vendor/memindex/tests`, without this repo's preload, and

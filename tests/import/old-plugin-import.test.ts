@@ -203,6 +203,13 @@ describe('a stand-in session that MemIndex already has under another identity', 
 });
 
 describe('the source stays untouched', () => {
+  it('finishes building the source before fingerprinting, even across garbage collection', () => {
+    buildOldPluginDatabase(sourceDir, 66);
+    const sourceBefore = fingerprintDir(sourceDir);
+    Bun.gc(true);
+    expect(fingerprintDir(sourceDir)).toEqual(sourceBefore);
+  });
+
   it('imports from a folder that cannot be written to', async () => {
     buildOldPluginDatabase(sourceDir, 66);
     const sourceBefore = fingerprintDir(sourceDir);
@@ -213,21 +220,36 @@ describe('the source stays untouched', () => {
     expect(fingerprintDir(sourceDir)).toEqual(sourceBefore);
   });
 
-  it('reads writes still sitting in the source WAL, without checkpointing it', async () => {
-    buildOldPluginDatabase(sourceDir, 66);
-    // Hold a connection open with the WAL un-checkpointed, as a running plugin would leave it.
-    const live = new Database(join(sourceDir, 'claude-mem.db'));
+  it.each(['live', 'detached'])('never changes a %s WAL source during preview, import or repeat import', async (mode) => {
+    const writerDir = mode === 'live' ? sourceDir : join(root, 'writer');
+    const dbFile = buildOldPluginDatabase(writerDir, 66);
+    const live = new Database(dbFile);
     live.run('PRAGMA journal_mode = WAL');
     live.run('PRAGMA wal_autocheckpoint = 0');
-    live.prepare(`INSERT INTO observations (memory_session_id, project, type, title, created_at, created_at_epoch) VALUES ('memory-a', 'alpha', 'discovery', 'Only in the WAL', ?, ?)`)
-      .run(T.obsB.iso, T.obsB.epoch + 1);
-    expect(existsSync(join(sourceDir, 'claude-mem.db-wal'))).toBe(true);
-    const sourceBefore = fingerprintDir(sourceDir);
     try {
-      const result = await run();
-      expect(result.observations.found).toBe(4);
+      const mainBefore = fingerprintDir(writerDir)['claude-mem.db'];
+      live.run(`INSERT INTO observations (memory_session_id, project, type, title, created_at, created_at_epoch) VALUES ('memory-a', 'alpha', 'discovery', 'Only in the WAL', ?, ?)`,
+        [T.obsB.iso, T.obsB.epoch + 1]);
+      expect(fingerprintDir(writerDir)['claude-mem.db']).toBe(mainBefore);
+      if (mode === 'detached') {
+        // A stopped plugin's files, with no connection left to prevent an accidental checkpoint.
+        mkdirSync(sourceDir);
+        for (const suffix of ['', '-wal', '-shm']) {
+          copyFileSync(dbFile + suffix, join(sourceDir, 'claude-mem.db') + suffix);
+        }
+        live.close();
+      }
+      const sourceBefore = fingerprintDir(sourceDir);
+      expect(Object.keys(sourceBefore).sort()).toEqual(['claude-mem.db', 'claude-mem.db-shm', 'claude-mem.db-wal']);
+      const before = rowCounts();
+      for (const [dryRun, imported] of [[true, 4], [false, 4], [false, 0]] as const) {
+        const result = await run({ dryRun });
+        expect(result.observations).toEqual({ found: 4, imported, alreadyPresent: 4 - imported, rejected: 0 });
+        if (dryRun) expect(rowCounts()).toEqual(before);
+        Bun.gc(true);
+        expect(fingerprintDir(sourceDir)).toEqual(sourceBefore);
+      }
       expect(store.db.query(`SELECT COUNT(*) AS n FROM observations WHERE title = 'Only in the WAL'`).get()).toEqual({ n: 1 });
-      expect(fingerprintDir(sourceDir)).toEqual(sourceBefore);
     } finally {
       live.close();
     }

@@ -163,9 +163,12 @@ export function buildOldPluginDatabase(dir: string, version: FixtureVersion): st
   mkdirSync(dir, { recursive: true });
   const dbFile = join(dir, 'claude-mem.db');
   if (version === 66) {
-    const store = new SessionStore(dbFile);
+    // Build in memory: close() can defer a WAL checkpoint until prepared
+    // statements are collected. No writer may outlive a source fingerprint.
+    const store = new SessionStore(':memory:');
     try {
       seedCurrentSchema(store.db);
+      writeFileSync(dbFile, store.db.serialize());
     } finally {
       store.close();
     }
