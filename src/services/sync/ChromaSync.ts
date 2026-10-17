@@ -256,6 +256,17 @@ function isMetadataScalar(value: unknown): value is string | number | boolean {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 }
 
+/** Bound parameters per pending-row lookup, well under SQLite's limit. */
+const PENDING_LOOKUP_CHUNK = 500;
+
+function selectInChunks<T>(ids: number[], select: (chunk: number[]) => T[]): T[] {
+  const rows: T[] = [];
+  for (let offset = 0; offset < ids.length; offset += PENDING_LOOKUP_CHUNK) {
+    rows.push(...select(ids.slice(offset, offset + PENDING_LOOKUP_CHUNK)));
+  }
+  return rows;
+}
+
 export class ChromaSync {
   private project: string;
   private collectionName: string;
@@ -1540,16 +1551,16 @@ export class ChromaSync {
     `).all(backfillProject, watermark) as StoredObservation[];
     let pendingRows: StoredObservation[] = [];
     if (pendingIds.length > 0) {
-      const placeholders = pendingIds.map(() => '?').join(', ');
-      pendingRows = db.db.prepare(`
-        SELECT
-          o.*,
-          COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
-        FROM observations o
-        LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id
-        WHERE o.project = ? AND o.id IN (${placeholders})
-        ORDER BY o.id ASC
-      `).all(backfillProject, ...pendingIds) as StoredObservation[];
+      // In chunks: an import can leave more pending ids than SQLite binds in one statement.
+      pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
+          SELECT
+            o.*,
+            COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+          FROM observations o
+          LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id
+          WHERE o.project = ? AND o.id IN (${chunk.map(() => '?').join(', ')})
+          ORDER BY o.id ASC
+        `).all(backfillProject, ...chunk) as StoredObservation[]);
       const foundPendingIds = new Set(pendingRows.map(row => row.id));
       const missingPendingIds = pendingIds.filter(id => !foundPendingIds.has(id));
       if (missingPendingIds.length > 0) {
@@ -1594,16 +1605,16 @@ export class ChromaSync {
     `).all(backfillProject, watermark) as StoredSummary[];
     let pendingRows: StoredSummary[] = [];
     if (pendingIds.length > 0) {
-      const placeholders = pendingIds.map(() => '?').join(', ');
-      pendingRows = db.db.prepare(`
-        SELECT
-          ss.*,
-          COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
-        FROM session_summaries ss
-        LEFT JOIN sdk_sessions s ON s.memory_session_id = ss.memory_session_id
-        WHERE ss.project = ? AND ss.id IN (${placeholders})
-        ORDER BY ss.id ASC
-      `).all(backfillProject, ...pendingIds) as StoredSummary[];
+      // In chunks: an import can leave more pending ids than SQLite binds in one statement.
+      pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
+          SELECT
+            ss.*,
+            COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+          FROM session_summaries ss
+          LEFT JOIN sdk_sessions s ON s.memory_session_id = ss.memory_session_id
+          WHERE ss.project = ? AND ss.id IN (${chunk.map(() => '?').join(', ')})
+          ORDER BY ss.id ASC
+        `).all(backfillProject, ...chunk) as StoredSummary[]);
       const foundPendingIds = new Set(pendingRows.map(row => row.id));
       const missingPendingIds = pendingIds.filter(id => !foundPendingIds.has(id));
       if (missingPendingIds.length > 0) {
@@ -1650,18 +1661,18 @@ export class ChromaSync {
     `).all(backfillProject, watermark) as StoredUserPrompt[];
     let pendingRows: StoredUserPrompt[] = [];
     if (pendingIds.length > 0) {
-      const placeholders = pendingIds.map(() => '?').join(', ');
-      pendingRows = db.db.prepare(`
-        SELECT
-          up.*,
-          s.project,
-          s.memory_session_id,
-          COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
-        FROM user_prompts up
-        JOIN sdk_sessions s ON up.session_db_id = s.id
-        WHERE s.project = ? AND up.id IN (${placeholders})
-        ORDER BY up.id ASC
-      `).all(backfillProject, ...pendingIds) as StoredUserPrompt[];
+      // In chunks: an import can leave more pending ids than SQLite binds in one statement.
+      pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
+          SELECT
+            up.*,
+            s.project,
+            s.memory_session_id,
+            COALESCE(NULLIF(s.platform_source, ''), 'claude') as platform_source
+          FROM user_prompts up
+          JOIN sdk_sessions s ON up.session_db_id = s.id
+          WHERE s.project = ? AND up.id IN (${chunk.map(() => '?').join(', ')})
+          ORDER BY up.id ASC
+        `).all(backfillProject, ...chunk) as StoredUserPrompt[]);
       const foundPendingIds = new Set(pendingRows.map(row => row.id));
       const missingPendingIds = pendingIds.filter(id => !foundPendingIds.has(id));
       if (missingPendingIds.length > 0) {

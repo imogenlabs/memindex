@@ -4518,6 +4518,8 @@ export class SessionStore {
     discovery_tokens: number;
     created_at: string;
     created_at_epoch: number;
+    /** The project this row's project was folded into (worktree adoption, project merge). */
+    merged_into_project?: string | null;
   }): { imported: boolean; id: number } {
     // Same exposure as importObservation below: an import row can arrive
     // without a usable session id, and session_summaries.memory_session_id is
@@ -4553,8 +4555,8 @@ export class SessionStore {
       INSERT INTO session_summaries (
         memory_session_id, project, request, investigated, learned,
         completed, next_steps, files_read, files_edited, notes,
-        prompt_number, discovery_tokens, created_at, created_at_epoch
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        prompt_number, discovery_tokens, created_at, created_at_epoch, merged_into_project
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const result = stmt.run(
@@ -4571,7 +4573,8 @@ export class SessionStore {
       summary.prompt_number,
       summary.discovery_tokens || 0,
       summary.created_at,
-      summary.created_at_epoch
+      summary.created_at_epoch,
+      typeof summary.merged_into_project === 'string' ? summary.merged_into_project : null
     );
     emitContextInvalidation({ projects: [summary.project] }, 'importSessionSummary');
 
@@ -4596,6 +4599,8 @@ export class SessionStore {
     created_at_epoch: number;
     agent_type?: string | null;
     agent_id?: string | null;
+    /** The project this row's project was folded into (worktree adoption, project merge). */
+    merged_into_project?: string | null;
   }): { imported: boolean; id: number } {
     // A row from a legacy or hand-edited export can arrive without a session
     // id, and observations.memory_session_id is NOT NULL. /api/import validates
@@ -4635,8 +4640,8 @@ export class SessionStore {
         memory_session_id, project, text, type, title, subtitle,
         facts, narrative, concepts, files_read, files_modified,
         prompt_number, discovery_tokens, agent_type, agent_id,
-        created_at, created_at_epoch
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        created_at, created_at_epoch, merged_into_project
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const result = stmt.run(
@@ -4656,7 +4661,8 @@ export class SessionStore {
       obs.agent_type ?? null,
       obs.agent_id ?? null,
       obs.created_at,
-      obs.created_at_epoch
+      obs.created_at_epoch,
+      typeof obs.merged_into_project === 'string' ? obs.merged_into_project : null
     );
     emitContextInvalidation({ projects: [obs.project] }, 'importObservation');
 

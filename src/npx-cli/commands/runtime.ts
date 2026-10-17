@@ -1,12 +1,13 @@
 import { spawnHidden } from '../../shared/spawn.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { existsSync } from 'fs';
-import { join, resolve } from 'path';
+import { dirname, join, resolve } from 'path';
 import { styleText } from 'node:util';
 import { getBunPath } from '../install/setup-runtime.js';
 import { npmPackageRootDirectory } from '../utils/paths.js';
 import { resolvePluginRoot, buildWorkerUrl } from '../../shared/worker-utils.js';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
+import { expandHome } from '../../shared/expand-home.js';
 
 /**
  * The plugin root the worker spawns from — the shared resolveWorkerScript()
@@ -302,4 +303,25 @@ function runTranscriptSubcommand(subcommand: string, extraArgs: string[] = []): 
 // with --source, which resolves against this directory.
 export function runMemoryIngestCommand(extraArgs: string[] = []): void {
   spawnBunWorkerCommand('memory', ['ingest', '--cwd', process.cwd(), ...extraArgs]);
+}
+
+/**
+ * `memindex import`. Runs this package's own worker script, which knows the
+ * command even when an older plugin is still installed (an older script has
+ * no `import` and would start a worker instead). The script runs from the
+ * plugin root, so a relative --from is made absolute here first.
+ */
+export function runImportCommand(extraArgs: string[] = []): void {
+  const args = extraArgs.map((arg, index) => {
+    if (extraArgs[index - 1] === '--from' && !arg.startsWith('--')) return resolve(process.cwd(), expandHome(arg));
+    if (arg.startsWith('--from=')) return `--from=${resolve(process.cwd(), expandHome(arg.slice('--from='.length)))}`;
+    return arg;
+  });
+  const workerScript = packagePluginScriptPath('worker-service.cjs');
+  if (!existsSync(workerScript)) {
+    console.error(styleText('red', `Worker script not found at: ${workerScript}`));
+    console.error('The installation may be corrupted. Try: npx memindex install');
+    process.exit(1);
+  }
+  spawnPlugin(resolveBunOrExit(), [workerScript, 'import', ...args], dirname(dirname(workerScript)));
 }

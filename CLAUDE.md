@@ -59,6 +59,13 @@ Needs Node 20+, Bun and uv.
   (`/api/prompts`, `/api/tool-uses`) and keeps a per-session ledger in `state/transcript-import/`, so a re-run sends
   nothing new. Worker runtime only. Preview with `--dry-run` first. Docs:
   `docs/public/usage/transcript-import.mdx`.
+- `memindex import [--from <folder or file>] [--dry-run]` — copies the memory of the plugin MemIndex grew from
+  (`~/.claude-mem/claude-mem.db`, schema v4 to v66, read by column names from a scratch copy, never opened in place) or a
+  MemIndex export file (`memindex-export` JSON Lines, format version 1) into MemIndex. Backs up `memindex.db` to
+  `backups/` before the first write; re-runs add nothing. Runs in the worker when it is up (POST
+  `/api/memory/import-existing`, then a Chroma backfill), else in the CLI. The installer offers it once
+  (`state/existing-memory-import-offer.json`). Code: `src/services/import/`. Docs: `docs/public/usage/import.mdx`.
+  User-facing words never name the other product.
 - `memindex memory ingest [--dry-run]` — stores Claude Code's auto-memory files as observations
   (`docs/public/usage/memory-ingest.mdx`).
 - `memindex project merge <from> <into> [--dry-run]` — folds one project's memory into another.

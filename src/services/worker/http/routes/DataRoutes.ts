@@ -24,6 +24,16 @@ import { getUptimeSeconds } from '../../../../shared/uptime.js';
 import { assertCanonicalDecimal, type ContentKind } from '../../../sync/CanonicalContent.js';
 import type { CloudSync } from '../../../sync/CloudSync.js';
 import { emitContextInvalidation } from '../../../../shared/context-invalidation.js';
+import { ChromaSync } from '../../../sync/ChromaSync.js';
+import type { SessionStore } from '../../../sqlite/SessionStore.js';
+import {
+  jsonStringifyFields,
+  MemoryRowImporter,
+  OBSERVATION_JSON_FIELDS,
+  SUMMARY_JSON_FIELDS,
+} from '../../../import/row-importer.js';
+import { importedAnything, importExistingMemory, markImportedRowsForSearchIndex } from '../../../import/memory-import.js';
+import { ImportSourceError } from '../../../import/import-payload.js';
 
 const integerArrayLike = z.preprocess((value) => {
   if (Array.isArray(value)) return value;
@@ -93,30 +103,6 @@ const toolUsesBatchSchema = z.object({
   platform_source: z.string().optional(),
 }).passthrough();
 
-// The cloud/export shape (CloudSync `toCloud`) carries columns that are stored
-// locally as JSON strings — facts, concepts, files_read/modified — as real
-// arrays. Re-stringify them at the boundary so every downstream consumer
-// (the SQLite binding layer and the ChromaDB `JSON.parse` path alike) sees the
-// canonical JSON-string shape rather than a raw array. Without this, the array
-// crashes bun:sqlite ("Binding expected string…") and silently drops from Chroma.
-const OBSERVATION_JSON_FIELDS = ['facts', 'concepts', 'files_read', 'files_modified'] as const;
-const SUMMARY_JSON_FIELDS = ['files_read', 'files_edited'] as const;
-
-const jsonStringifyFields = (fields: readonly string[]) =>
-  (value: unknown): unknown => {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-    const record = value as Record<string, unknown>;
-    let normalized: Record<string, unknown> | undefined;
-    for (const field of fields) {
-      const fieldValue = record[field];
-      if (fieldValue !== null && typeof fieldValue === 'object') {
-        normalized ??= { ...record };
-        normalized[field] = JSON.stringify(fieldValue);
-      }
-    }
-    return normalized ?? record;
-  };
-
 const projectMergeSchema = z.object({
   from: z.string().trim().min(1),
   into: z.string().trim().min(1),
@@ -130,59 +116,14 @@ const importSchema = z.object({
   prompts: z.array(z.unknown()).optional(),
 }).passthrough();
 
-// Per-row checks for /api/import: the columns each table requires (NOT NULL,
-// no default), with session ids as non-empty strings. A row that fails is
-// rejected with a named reason. Anything else the insert refuses (a foreign
-// key to a session that is not in the database, an unbindable value) is caught
-// per row in handleImport. Either way one bad row from a legacy or hand-edited
-// export is reported instead of aborting the rest of the batch.
-const importedSessionIdText = z.string().trim().min(1, 'expected a non-empty string');
-const importedRequiredValue = z.custom<unknown>(
-  (value) => value !== null && value !== undefined,
-  { message: 'required' },
-);
-const importRowSchemas = {
-  sessions: z.object({
-    content_session_id: importedSessionIdText,
-    project: importedRequiredValue,
-    started_at: importedRequiredValue,
-    started_at_epoch: importedRequiredValue,
-  }).passthrough(),
-  summaries: z.object({
-    memory_session_id: importedSessionIdText,
-    project: importedRequiredValue,
-    created_at: importedRequiredValue,
-    created_at_epoch: importedRequiredValue,
-  }).passthrough(),
-  observations: z.object({
-    memory_session_id: importedSessionIdText,
-    project: importedRequiredValue,
-    type: importedRequiredValue,
-    created_at: importedRequiredValue,
-    created_at_epoch: importedRequiredValue,
-  }).passthrough(),
-  prompts: z.object({
-    content_session_id: importedSessionIdText,
-    prompt_number: importedRequiredValue,
-    prompt_text: importedRequiredValue,
-    created_at: importedRequiredValue,
-    created_at_epoch: importedRequiredValue,
-  }).passthrough(),
-};
+const existingMemoryImportSchema = z.object({
+  from: z.string().trim().min(1).optional(),
+  dryRun: z.boolean().optional(),
+});
 
-type ImportRowKind = keyof typeof importRowSchemas;
-
-interface ImportRowRejection {
-  /** Position of the row in the request's array for its kind. */
-  index: number;
-  reason: string;
-}
-
-function describeImportRowIssues(error: z.ZodError): string {
-  return error.issues
-    .map(issue => `${issue.path.length > 0 ? issue.path.join('.') : 'row'}: ${issue.message}`)
-    .join('; ');
-}
+/** How often, and how far apart, a busy search-index sweep is retried after an import. */
+const SEARCH_INDEX_CATCH_UP_ATTEMPTS = 10;
+const SEARCH_INDEX_CATCH_UP_DELAY_MS = 60_000;
 
 export class DataRoutes extends BaseRouteHandler {
   constructor(
@@ -222,6 +163,7 @@ export class DataRoutes extends BaseRouteHandler {
     app.get('/api/processing-status', this.handleGetProcessingStatus.bind(this));
 
     app.post('/api/import', validateBody(importSchema), this.handleImport.bind(this));
+    app.post('/api/memory/import-existing', requireLocalhost, validateBody(existingMemoryImportSchema), this.handleExistingMemoryImport.bind(this));
   }
 
   private handleGetObservations = this.wrapHandler((req: Request, res: Response): void => {
@@ -730,104 +672,16 @@ export class DataRoutes extends BaseRouteHandler {
   private handleImport = this.wrapHandler((req: Request, res: Response): void => {
     const { sessions, summaries, observations, prompts } = req.body;
 
-    const stats = {
-      sessionsImported: 0,
-      sessionsSkipped: 0,
-      summariesImported: 0,
-      summariesSkipped: 0,
-      observationsImported: 0,
-      observationsSkipped: 0,
-      promptsImported: 0,
-      promptsSkipped: 0
-    };
-
     const store = this.dbManager.getSessionStore();
-    const importedMemorySessionIds = new Map<string, string>();
-    const remapImportedMemorySession = <T extends { memory_session_id: string }>(row: T): T => {
-      const memorySessionId = importedMemorySessionIds.get(row.memory_session_id);
-      return memorySessionId === undefined ? row : { ...row, memory_session_id: memorySessionId };
-    };
-    const sessionContextByKey = new Map<string, { id: number; platformSource: string }>();
-    const sessionContextsByContentId = new Map<string, Array<{ id: number; platformSource: string }>>();
-    const sessionContextKey = (platformSource: string, contentSessionId: string): string =>
-      `${platformSource}\0${contentSessionId}`;
-    const rememberSessionContext = (session: any, id: number): void => {
-      if (!session || typeof session !== 'object' || typeof session.content_session_id !== 'string') {
-        return;
-      }
-      const platformSource = normalizePlatformSource(session.platform_source);
-      const context = { id, platformSource };
-      sessionContextByKey.set(sessionContextKey(platformSource, session.content_session_id), context);
-      const existing = sessionContextsByContentId.get(session.content_session_id) ?? [];
-      existing.push(context);
-      sessionContextsByContentId.set(session.content_session_id, existing);
-    };
+    const importer = new MemoryRowImporter(store);
 
-    // Rows that could not be imported, by kind. "Skipped" above means the row
-    // was already present; "rejected" means it failed validation or the insert
-    // refused it. Reported back so a partial import is never silent.
-    const rejected: Record<ImportRowKind, ImportRowRejection[]> = {
-      sessions: [],
-      summaries: [],
-      observations: [],
-      prompts: [],
-    };
-    const importEachRow = (kind: ImportRowKind, rows: unknown, importOne: (row: any) => void): void => {
-      if (!Array.isArray(rows)) return;
-      rows.forEach((row, index) => {
-        const checked = importRowSchemas[kind].safeParse(row);
-        if (!checked.success) {
-          rejected[kind].push({ index, reason: describeImportRowIssues(checked.error) });
-          return;
-        }
-        try {
-          importOne(row);
-        } catch (error: unknown) {
-          rejected[kind].push({ index, reason: error instanceof Error ? error.message : String(error) });
-        }
-      });
-    };
+    importer.importSessions(sessions);
+    importer.importSummaries(summaries);
 
-    importEachRow('sessions', sessions, (session) => {
-      const result = store.importSdkSession(session);
-      if (typeof session.memory_session_id === 'string' && session.memory_session_id.trim() !== '') {
-        // An existing content session may already have a different observer id.
-        // Keep its registered identity and attach the imported children to it;
-        // register the exported id only when the local session has none yet.
-        const memorySessionId = store.ensureMemorySessionIdRegistered(result.id, session.memory_session_id);
-        importedMemorySessionIds.set(session.memory_session_id, memorySessionId);
-      }
-      rememberSessionContext(session, result.id);
-      if (result.imported) {
-        stats.sessionsImported++;
-      } else {
-        stats.sessionsSkipped++;
-      }
-    });
-
-    importEachRow('summaries', summaries, (summary) => {
-      const result = store.importSessionSummary(remapImportedMemorySession(summary));
-      if (result.imported) {
-        stats.summariesImported++;
-      } else {
-        stats.summariesSkipped++;
-      }
-    });
-
-    const importedObservations: Array<{ id: number; obs: any }> = [];
     if (Array.isArray(observations)) {
-      importEachRow('observations', observations, (obs) => {
-        const observation = remapImportedMemorySession(obs);
-        const result = store.importObservation(observation);
-        if (result.imported) {
-          stats.observationsImported++;
-          importedObservations.push({ id: result.id, obs: observation });
-        } else {
-          stats.observationsSkipped++;
-        }
-      });
+      const importedObservations = importer.importObservations(observations);
 
-      if (stats.observationsImported > 0) {
+      if (importer.stats.observationsImported > 0) {
         store.rebuildObservationsFTSIndex();
       }
 
@@ -884,55 +738,9 @@ export class DataRoutes extends BaseRouteHandler {
       }
     }
 
-    importEachRow('prompts', prompts, (prompt) => {
-      let promptToImport = prompt;
-      if (prompt && typeof prompt === 'object' && !Array.isArray(prompt)) {
-        const promptRecord = prompt as Record<string, unknown>;
-        const contentSessionId = typeof promptRecord.content_session_id === 'string'
-          ? promptRecord.content_session_id
-          : undefined;
-        const explicitPlatformSource = typeof promptRecord.platform_source === 'string'
-          ? normalizePlatformSource(promptRecord.platform_source)
-          : undefined;
+    importer.importPrompts(prompts);
 
-        if (contentSessionId) {
-          let sessionContext: { id: number; platformSource: string } | undefined;
-          if (explicitPlatformSource) {
-            sessionContext = sessionContextByKey.get(sessionContextKey(explicitPlatformSource, contentSessionId));
-          } else {
-            const candidates = sessionContextsByContentId.get(contentSessionId) ?? [];
-            sessionContext = candidates.length === 1 ? candidates[0] : undefined;
-          }
-
-          if (sessionContext) {
-            promptToImport = {
-              ...promptRecord,
-              session_db_id: sessionContext.id,
-              platform_source: explicitPlatformSource ?? sessionContext.platformSource,
-            };
-          } else if (explicitPlatformSource) {
-            promptToImport = {
-              ...promptRecord,
-              platform_source: explicitPlatformSource,
-            };
-          }
-        }
-      }
-
-      const result = store.importUserPrompt(promptToImport as any);
-      if (result.imported) {
-        stats.promptsImported++;
-      } else {
-        stats.promptsSkipped++;
-      }
-    });
-
-    const rejectedCounts = {
-      sessionsRejected: rejected.sessions.length,
-      summariesRejected: rejected.summaries.length,
-      observationsRejected: rejected.observations.length,
-      promptsRejected: rejected.prompts.length,
-    };
+    const rejectedCounts = importer.rejectedCounts();
     if (Object.values(rejectedCounts).some(count => count > 0)) {
       logger.warn('HTTP', 'Import rejected rows', rejectedCounts);
     }
@@ -941,9 +749,60 @@ export class DataRoutes extends BaseRouteHandler {
     emitContextInvalidation('all', 'import', 'removal');
     res.json({
       success: true,
-      stats: { ...stats, ...rejectedCounts },
-      rejected,
+      stats: { ...importer.stats, ...rejectedCounts },
+      rejected: importer.rejected,
     });
   });
 
+  /**
+   * `memindex import` (AMEM-69): copy memory from the old plugin's data folder
+   * or a MemIndex export file. The worker reads the source itself, so the
+   * request carries only where to read from. A refused source answers 422 with
+   * a message written for the person running the command.
+   */
+  private handleExistingMemoryImport = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
+    if (isForeignLoopbackBrowserWrite(req)) {
+      res.status(403).json({ error: 'Imports from a different localhost origin are not allowed' });
+      return;
+    }
+    const { from, dryRun } = req.body as z.infer<typeof existingMemoryImportSchema>;
+    const store = this.dbManager.getSessionStore();
+    const indexing = this.dbManager.getChromaSync() !== null;
+    let result;
+    try {
+      result = await importExistingMemory({
+        from,
+        dryRun: dryRun ?? false,
+        store,
+        dbPath: store.db.filename,
+        onRowsWritten: indexing ? ids => markImportedRowsForSearchIndex(store, ids) : undefined,
+      });
+    } catch (error) {
+      if (error instanceof ImportSourceError) {
+        res.status(422).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
+    if (!result.dryRun && importedAnything(result)) {
+      // 'removal', as for /api/import: an existing session can take an imported id.
+      emitContextInvalidation('all', 'import-existing-memory', 'removal');
+      if (indexing) this.catchUpSearchIndex(store);
+    }
+    res.json(result);
+  });
+
+  /**
+   * Imported rows are marked pending for the search index (above), so the
+   * backfill sweep embeds them. A sweep already running (one starts with the
+   * worker) may have passed their project, so a busy sweep is retried later.
+   */
+  private catchUpSearchIndex(store: SessionStore, attemptsLeft = SEARCH_INDEX_CATCH_UP_ATTEMPTS): void {
+    ChromaSync.backfillAllProjects(store).then(completed => {
+      if (completed || attemptsLeft <= 1) return;
+      setTimeout(() => this.catchUpSearchIndex(store, attemptsLeft - 1), SEARCH_INDEX_CATCH_UP_DELAY_MS).unref?.();
+    }).catch(error => {
+      logger.error('CHROMA_SYNC', 'Search index catch-up after an import failed; the next worker start retries it', {}, error as Error);
+    });
+  }
 }
