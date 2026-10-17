@@ -3,3 +3,4 @@ self-hosted-runner:
     - docker-build
     - visual-baselines
     - r730xd
+    - t320

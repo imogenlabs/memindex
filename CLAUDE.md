@@ -58,8 +58,10 @@ Needs Node 20+, Bun and uv.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on our own Linux runners only (labels `self-hosted, linux, x64, docker-build,
-visual-baselines`), never on GitHub-hosted ones. Since AMEM-73 (17 Oct):
+Every Linux job in `.github/workflows/` runs on our own runners, never GitHub-hosted ones, and never on the gitrunners:
+gitrunner1-6 are LXCs on testprox, a 31 GB host whose VMs are configured for 46 GB, and on 17 Oct it kept running out of
+memory and shutting runners down mid-job. Jobs name `t320` (eightly-ci-1..6 on the T320s; the docker-build jobs and the
+small workflows) or `r730xd` (r730xd-ci-1..4, 32 GB each; the test shards). Since AMEM-73 (17 Oct):
 
 - **`typecheck · build · bundle-size`** (20 min limit): committed-bundle checks, typecheck, build with the size
   guardrails, "plugin/ matches a fresh build", the openclaw suite and the Hermes Python tests.

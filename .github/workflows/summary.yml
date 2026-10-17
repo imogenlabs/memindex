@@ -6,7 +6,7 @@ on:
 
 jobs:
   summary:
-    runs-on: [self-hosted, linux, x64]
+    runs-on: [self-hosted, linux, x64, t320]
     permissions:
       issues: write
       models: read

@@ -21,6 +21,13 @@ concurrency:
 # AMEM-40: every Linux job asks for visual-baselines. That label sits on the six
 # eightly-ci boxes and the larger gitrunners; the small gitrunner7/9 boxes lack it,
 # and gitrunner7 dropped off GitHub mid-install under the sync-api job.
+#
+# AMEM-73: no job may land on the gitrunners. gitrunner1-6 are LXCs on testprox,
+# a 31 GB host whose VMs are configured for 46 GB; on 17 Oct it kept running out
+# of memory and the runners kept receiving shutdown signals mid-job. Every Linux
+# job here names a label only off-testprox runners carry: `t320` (eightly-ci-1..6
+# on the T320s) for the docker-build jobs, `r730xd` (r730xd-ci-1..4, 32 GB each)
+# for the test shards.
 jobs:
   # AMEM-73: the test suite used to run here too, in one bun process: 15-18 min
   # of a 17-25 min job, and ten runs in two days were killed at the 25 min
@@ -29,7 +36,7 @@ jobs:
   # Measured before the split, its other steps took at most 10 min.
   build:
     name: typecheck · build · bundle-size
-    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 20
     steps:
       # AMEM-73: see "Give the workspace back" in server-runtime-e2e-docker.
@@ -235,7 +242,7 @@ jobs:
     # other job gives them one, so until now they never ran in CI. Files are
     # found by search, so a new Postgres test is picked up without editing this.
     name: postgres-backed tests
-    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 20
     services:
       postgres:
@@ -294,7 +301,7 @@ jobs:
 
   chroma-recycle-gate:
     name: chroma round-trip · worker-recycle orphan gate
-    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 25
     env:
       MEMINDEX_TEST_CHROMA: '1'
@@ -384,7 +391,7 @@ jobs:
 
   sync-hub:
     name: sync-hub worker (DO anti-pattern grep · vitest · WS suite)
-    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 15
     steps:
       # AMEM-73: see "Give the workspace back" in server-runtime-e2e-docker.
@@ -445,7 +452,7 @@ jobs:
 
   sync-api:
     name: sync-api (postgres · protocol v2 · matrix e2e)
-    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 20
     services:
       postgres:
@@ -502,7 +509,7 @@ jobs:
 
   clean-room-deps:
     name: clean-room dependency closure smoke
-    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 25
     steps:
       # AMEM-73: see "Give the workspace back" in server-runtime-e2e-docker.
@@ -549,7 +556,7 @@ jobs:
 
   server-runtime-e2e-docker:
     name: server-runtime e2e (docker · pg + valkey)
-    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     # AMEM-73: 5-16 min on most runners, but 23-30 min on eightly-ci-2/-3
     # (measured 16-17 Oct, one run at 29.8 of its 30). 40 leaves room.
     timeout-minutes: 40
