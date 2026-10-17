@@ -1,14 +1,16 @@
 import { describe, it, expect } from 'bun:test';
 import { spawnSync } from 'child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
+import { createHash } from 'crypto';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 /**
  * openclaw/install.sh is what someone runs to put MemIndex on an OpenClaw
  * gateway. It must never fetch or name the original project, and while MemIndex
- * has no public release (MEMINDEX_RELEASE_SOURCE is empty) it must stop before
- * it changes anything on the machine.
+ * gets MemIndex only from its public release (the built `memindex` npm package),
+ * checks the download against the published sha512 before it writes anything,
+ * and stops without changing anything if the release source is ever emptied.
  */
 
 const PROJECT_ROOT = join(import.meta.dir, '../..');
@@ -85,6 +87,106 @@ describe.skipIf(process.platform === 'win32')('openclaw installer with no releas
       expect(result.stderr).toBe('');
       expect(readdirSync(home)).toEqual([]);
       expect(existsSync(calls) ? readFileSync(calls, 'utf-8') : '').toBe('');
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+});
+
+/**
+ * A throwaway registry on disk shaped like registry.npmjs.org: `<source>/latest`
+ * is the version document and `<source>/-/memindex-<v>.tgz` the tarball.
+ */
+function fakeRegistry(work: string, { tamper = false } = {}): string {
+  const version = '9.9.9';
+  const pkg = join(work, 'pkgsrc', 'package');
+  for (const dir of ['openclaw/dist', 'plugin/scripts']) mkdirSync(join(pkg, dir), { recursive: true });
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'memindex', version }));
+  writeFileSync(join(pkg, 'openclaw/dist/index.js'), 'export default {};\n');
+  writeFileSync(join(pkg, 'openclaw/openclaw.plugin.json'), JSON.stringify({ id: 'memindex' }));
+  writeFileSync(join(pkg, 'plugin/scripts/worker-service.cjs'), '// worker\n');
+
+  const source = join(work, 'registry', 'memindex');
+  mkdirSync(join(source, '-'), { recursive: true });
+  const tarball = join(source, '-', `memindex-${version}.tgz`);
+  const packed = spawnSync('tar', ['-czf', tarball, '-C', join(work, 'pkgsrc'), 'package']);
+  expect(packed.status).toBe(0);
+
+  let digest = createHash('sha512').update(readFileSync(tarball)).digest('base64');
+  if (tamper) digest = createHash('sha512').update('something else').digest('base64');
+  writeFileSync(join(source, 'latest'), JSON.stringify({
+    name: 'memindex',
+    version,
+    dist: { tarball: `file://${tarball}`, integrity: `sha512-${digest}` },
+  }));
+  return `file://${source}`;
+}
+
+function runInstallerSteps(work: string, source: string, steps: string) {
+  const home = join(work, 'home');
+  mkdirSync(home, { recursive: true });
+  const script = join(work, 'steps.sh');
+  const installer = readFileSync(INSTALL_SCRIPT, 'utf-8')
+    .replace(/^readonly MEMINDEX_RELEASE_SOURCE=.*$/m, `readonly MEMINDEX_RELEASE_SOURCE="${source}"`)
+    .replace(/^main "\$@"\s*$/m, '');
+  writeFileSync(script, `${installer}\n${steps}\n`);
+  const bash = existsSync('/bin/bash') ? '/bin/bash' : 'bash';
+  const result = spawnSync(bash, [script], {
+    cwd: work,
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, TERM: 'dumb' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    encoding: 'utf-8',
+    timeout: 30_000,
+  });
+  console.log(`installer steps printed:\n${result.stdout}${result.stderr}`);
+  return { ...result, home };
+}
+
+describe.skipIf(process.platform === 'win32')('openclaw installer downloads the published release', () => {
+  it('unpacks a release whose sha512 matches the registry', () => {
+    const work = mkdtempSync(join(tmpdir(), 'memindex-openclaw-release-'));
+    try {
+      const out = join(work, 'out');
+      mkdirSync(out);
+      const result = runInstallerSteps(work, fakeRegistry(work), `resolve_release\nfetch_release "${out}"`);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('Checksum verified for MemIndex 9.9.9');
+      expect(existsSync(join(out, 'release/package/openclaw/dist/index.js'))).toBe(true);
+      expect(existsSync(join(out, 'release/package/plugin/scripts/worker-service.cjs'))).toBe(true);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a download that does not match and leaves the installed plugin alone', () => {
+    const work = mkdtempSync(join(tmpdir(), 'memindex-openclaw-release-'));
+    try {
+      const existing = join(work, 'home', '.openclaw', 'extensions', 'memindex');
+      mkdirSync(existing, { recursive: true });
+      writeFileSync(join(existing, 'keep.txt'), 'installed before');
+
+      const result = runInstallerSteps(work, fakeRegistry(work, { tamper: true }), 'resolve_release\ninstall_plugin');
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('does not match its published checksum');
+      expect(result.stderr).toContain('Nothing was installed');
+      expect(readFileSync(join(existing, 'keep.txt'), 'utf-8')).toBe('installed before');
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a tarball that is not on the release source', () => {
+    const work = mkdtempSync(join(tmpdir(), 'memindex-openclaw-release-'));
+    try {
+      const source = fakeRegistry(work);
+      const latest = join(work, 'registry', 'memindex', 'latest');
+      const doc = JSON.parse(readFileSync(latest, 'utf-8'));
+      doc.dist.tarball = 'https://example.com/memindex-9.9.9.tgz';
+      writeFileSync(latest, JSON.stringify(doc));
+
+      const result = runInstallerSteps(work, source, 'resolve_release');
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('download is not on the release source');
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

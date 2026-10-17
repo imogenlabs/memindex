@@ -4,10 +4,11 @@ set -euo pipefail
 readonly MIN_BUN_VERSION="1.1.14"
 readonly INSTALLER_VERSION="1.0.0"
 
-# Where this installer gets MemIndex: a git URL of MemIndex's own release
-# source. Empty until MemIndex is publicly released; while it is empty the
-# installer stops before it changes anything (see require_release_source).
-readonly MEMINDEX_RELEASE_SOURCE=""
+# Where this installer gets MemIndex: the public npm registry entry for the
+# built `memindex` package (no GitHub login, no source checkout). If this is
+# ever emptied the installer stops before it changes anything
+# (see require_release_source).
+readonly MEMINDEX_RELEASE_SOURCE="https://registry.npmjs.org/memindex"
 readonly MEMINDEX_WEBSITE="https://memindex.ai"
 readonly WORKER_PORT=38777
 
@@ -15,7 +16,7 @@ NON_INTERACTIVE=""
 CLI_PROVIDER=""
 CLI_API_KEY=""
 UPGRADE_MODE=""
-CLI_BRANCH=""
+CLI_VERSION=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -27,12 +28,12 @@ while [[ $# -gt 0 ]]; do
       UPGRADE_MODE="true"
       shift
       ;;
-    --branch=*)
-      CLI_BRANCH="${1#--branch=}"
+    --version=*)
+      CLI_VERSION="${1#--version=}"
       shift
       ;;
-    --branch)
-      CLI_BRANCH="${2:-}"
+    --version)
+      CLI_VERSION="${2:-}"
       shift 2
       ;;
     --provider=*)
@@ -142,32 +143,6 @@ require_release_source() {
   echo "Nothing on this computer was changed."
   echo "Get the release at ${MEMINDEX_WEBSITE}"
   exit 0
-}
-
-check_git() {
-  if command -v git &>/dev/null; then
-    return 0
-  fi
-
-  error "git is not installed"
-  echo "" >&2
-  case "${PLATFORM:-}" in
-    macos)
-      error "Install git on macOS with:"
-      error "  xcode-select --install"
-      error "  # or: brew install git"
-      ;;
-    linux)
-      error "Install git on Linux with:"
-      error "  sudo apt install git        # Debian/Ubuntu"
-      error "  sudo dnf install git        # Fedora/RHEL"
-      error "  sudo pacman -S git          # Arch"
-      ;;
-    *)
-      error "Please install git and re-run this installer."
-      ;;
-  esac
-  exit 1
 }
 
 check_worker_port() {
@@ -572,7 +547,7 @@ run_openclaw() {
   fi
 }
 
-MEMINDEX_RELEASE_BRANCH="${CLI_BRANCH:-main}"
+MEMINDEX_RELEASE_VERSION="${CLI_VERSION:-latest}"
 PLUGIN_FRESHLY_INSTALLED=""
 
 resolve_extension_dir() {
@@ -609,10 +584,138 @@ resolve_extension_dir() {
 
 MEMINDEX_EXTENSION_DIR=""
 
-install_plugin() {
-  check_git
+RELEASE_WORK_DIR=""
+RELEASE_VERSION=""
+RELEASE_TARBALL=""
+RELEASE_SHA512=""
 
+# Ask the release source which MemIndex to install, before anything on this
+# computer changes. Sets RELEASE_VERSION, RELEASE_TARBALL and RELEASE_SHA512.
+resolve_release() {
+  local requested="$MEMINDEX_RELEASE_VERSION"
+
+  if [[ ! "$requested" =~ ^[A-Za-z0-9][A-Za-z0-9.+-]*$ ]]; then
+    error "Not a MemIndex version: ${requested}"
+    exit 1
+  fi
+
+  local tool
+  for tool in curl node tar; do
+    if ! command -v "$tool" &>/dev/null; then
+      error "${tool} is required to install MemIndex. Install it and run this again."
+      error "Nothing on this computer was changed."
+      exit 1
+    fi
+  done
+
+  RELEASE_WORK_DIR="$(mktemp -d)"
+  register_cleanup_dir "$RELEASE_WORK_DIR"
+
+  local status
+  if ! status="$(curl -sSL -o "${RELEASE_WORK_DIR}/release.json" -w '%{http_code}' "${MEMINDEX_RELEASE_SOURCE}/${requested}")"; then
+    error "Could not reach the MemIndex release source (${MEMINDEX_RELEASE_SOURCE})"
+    error "Check your internet connection and try again."
+    exit 1
+  fi
+  if [[ "$status" == "404" ]]; then
+    if [[ "$requested" == "latest" ]]; then
+      echo "MemIndex is not released yet, so there is nothing to install."
+      echo "Nothing on this computer was changed."
+      echo "Get the release at ${MEMINDEX_WEBSITE}"
+      exit 0
+    fi
+    error "There is no MemIndex release called ${requested}. Nothing was changed."
+    exit 1
+  fi
+  if [[ "$status" != "200" && "$status" != "000" ]]; then
+    error "The MemIndex release source answered ${status}. Nothing was changed."
+    exit 1
+  fi
+
+  local details
+  if ! details="$(INSTALLER_RELEASE_JSON="${RELEASE_WORK_DIR}/release.json" INSTALLER_RELEASE_SOURCE="$MEMINDEX_RELEASE_SOURCE" node -e "
+    const fs = require('fs');
+    const doc = JSON.parse(fs.readFileSync(process.env.INSTALLER_RELEASE_JSON, 'utf8'));
+    const version = String(doc.version || '');
+    const tarball = String(doc.dist?.tarball || '');
+    const integrity = String(doc.dist?.integrity || '');
+    const prefix = process.env.INSTALLER_RELEASE_SOURCE + '/-/';
+    if (doc.name !== 'memindex' || !/^[0-9A-Za-z.+-]+\$/.test(version)) throw new Error('not a MemIndex release');
+    if (!tarball.startsWith(prefix) || tarball.includes('..')) throw new Error('download is not on the release source');
+    const sha512 = integrity.split(/\\s+/).find((entry) => entry.startsWith('sha512-'));
+    if (!sha512) throw new Error('release has no sha512 checksum');
+    console.log(version);
+    console.log(tarball);
+    console.log(sha512.slice('sha512-'.length));
+  " 2>&1)"; then
+    error "The release information for MemIndex ${requested} is not usable. Nothing was changed."
+    error "$details"
+    exit 1
+  fi
+
+  RELEASE_VERSION="$(sed -n 1p <<< "$details")"
+  RELEASE_TARBALL="$(sed -n 2p <<< "$details")"
+  RELEASE_SHA512="$(sed -n 3p <<< "$details")"
+  success "Found MemIndex ${RELEASE_VERSION}"
+}
+
+# Download the release resolve_release chose into $1 and unpack it to
+# $1/release/package. The tarball is checked against the sha512 the registry
+# publishes for it before anything is unpacked, and nothing outside $1 is
+# touched here, so a failed or tampered download leaves the machine as it was.
+fetch_release() {
+  local work="$1"
+  local version="$RELEASE_VERSION"
+  local tarball="$RELEASE_TARBALL"
+  local expected="$RELEASE_SHA512"
+
+  if [[ -z "$version" || -z "$tarball" || -z "$expected" ]]; then
+    error "No MemIndex release was chosen; nothing was installed."
+    exit 1
+  fi
+
+  info "Downloading MemIndex ${version}..."
+  if ! curl -fsSL "$tarball" -o "${work}/memindex.tgz"; then
+    error "Failed to download MemIndex ${version}"
+    error "Check your internet connection and try again."
+    exit 1
+  fi
+
+  local actual
+  actual="$(INSTALLER_TARBALL="${work}/memindex.tgz" node -e "
+    const data = require('fs').readFileSync(process.env.INSTALLER_TARBALL);
+    console.log(require('crypto').createHash('sha512').update(data).digest('base64'));
+  ")"
+  if [[ -z "$actual" || "$actual" != "$expected" ]]; then
+    error "The MemIndex ${version} download does not match its published checksum."
+    error "Nothing was installed. Try again; if it keeps happening, report it at ${MEMINDEX_WEBSITE}"
+    exit 1
+  fi
+  success "Checksum verified for MemIndex ${version}"
+
+  mkdir -p "${work}/release"
+  if ! tar -xzf "${work}/memindex.tgz" -C "${work}/release"; then
+    error "Could not unpack MemIndex ${version}"
+    exit 1
+  fi
+
+  local required
+  for required in openclaw/dist/index.js openclaw/openclaw.plugin.json plugin/scripts/worker-service.cjs package.json; do
+    if [[ ! -f "${work}/release/package/${required}" ]]; then
+      error "MemIndex ${version} is missing ${required}; nothing was installed."
+      exit 1
+    fi
+  done
+}
+
+install_plugin() {
   MEMINDEX_EXTENSION_DIR="$(resolve_extension_dir)"
+
+  local build_dir
+  build_dir="$(mktemp -d)"
+  register_cleanup_dir "$build_dir"
+
+  fetch_release "$build_dir"
 
   local existing_plugin_dir="$MEMINDEX_EXTENSION_DIR"
   if [[ -d "$existing_plugin_dir" ]]; then
@@ -620,25 +723,7 @@ install_plugin() {
     rm -rf "$existing_plugin_dir"
   fi
 
-  local build_dir
-  build_dir="$(mktemp -d)"
-  register_cleanup_dir "$build_dir"
-
-  info "Downloading MemIndex from its release source (branch: ${MEMINDEX_RELEASE_BRANCH})..."
-  if ! git clone --depth 1 --branch "$MEMINDEX_RELEASE_BRANCH" "$MEMINDEX_RELEASE_SOURCE" "$build_dir/memindex" 2>&1; then
-    error "Failed to download MemIndex from its release source"
-    error "Check your internet connection and try again."
-    exit 1
-  fi
-
-  local plugin_src="${build_dir}/memindex/openclaw"
-
-  info "Building TypeScript plugin..."
-  if ! (cd "$plugin_src" && NODE_ENV=development npm install --ignore-scripts 2>&1 && npx tsc 2>&1); then
-    error "Failed to build the MemIndex OpenClaw plugin"
-    error "Make sure Node.js and npm are installed."
-    exit 1
-  fi
+  local plugin_src="${build_dir}/release/package/openclaw"
 
   local installable_dir="${build_dir}/memindex-installable"
   mkdir -p "${installable_dir}/dist"
@@ -754,7 +839,7 @@ install_plugin() {
   success "MemIndex plugin installed and enabled"
 
   local extension_dir="$MEMINDEX_EXTENSION_DIR"
-  local repo_root="${build_dir}/memindex"
+  local repo_root="${build_dir}/release/package"
 
   if [[ -d "$extension_dir" && -d "${repo_root}/plugin" ]]; then
     info "Copying core plugin files to ${extension_dir}..."
@@ -1510,6 +1595,7 @@ print_completion_summary() {
 
 main() {
   require_release_source
+  resolve_release
   setup_tty
   print_banner
   detect_platform
@@ -1538,7 +1624,7 @@ main() {
 
   if [[ "$UPGRADE_MODE" == "true" ]] && is_memindex_installed; then
     success "memindex already installed at ${MEMINDEX_INSTALL_DIR}"
-    info "Upgrade mode: skipping clone/build/register, updating settings only"
+    info "Upgrade mode: skipping download/register, updating settings only"
   else
     install_plugin
   fi

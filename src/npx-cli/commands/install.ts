@@ -193,14 +193,17 @@ import { removeTree } from '../../shared/safe-remove.js';
 function registerMarketplace(): void {
   const knownMarketplaces = readJsonSafe<Record<string, any>>(knownMarketplacesPath(), {});
 
+  // The source repository is private, so Claude Code reads the copy this
+  // installer just wrote instead of pulling from GitHub. Updates arrive through
+  // `npx memindex@latest update`, which installs the newest npm release.
   knownMarketplaces['memindex'] = {
     source: {
-      source: 'github',
-      repo: 'imogenlabs/memindex',
+      source: 'directory',
+      path: marketplaceDirectory(),
     },
     installLocation: marketplaceDirectory(),
     lastUpdated: new Date().toISOString(),
-    autoUpdate: true,
+    autoUpdate: false,
   };
 
   ensureDirectoryExists(pluginsDirectory());

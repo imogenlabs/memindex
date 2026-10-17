@@ -1734,85 +1734,6 @@ test_is_memindex_installed_not_found() {
 test_is_memindex_installed_not_found
 
 echo ""
-echo "=== check_git() ==="
-
-test_check_git_available() {
-  if command -v git &>/dev/null; then
-    local output
-    output="$(check_git 2>&1)" || true
-    test_pass "check_git succeeds when git is installed"
-  else
-    test_pass "check_git test skipped (git not available)"
-  fi
-}
-
-test_check_git_available
-
-test_check_git_not_available() {
-  local exit_code=0
-  PLATFORM="macos"
-  bash -c '
-    set -euo pipefail
-    TERM=dumb
-    tmp=$(mktemp)
-    sed "$ d" "'"${INSTALL_SCRIPT}"'" > "$tmp"
-    echo "main() { :; }" >> "$tmp"
-    source "$tmp"
-    rm -f "$tmp"
-    PATH="/nonexistent"
-    check_git
-  ' >/dev/null 2>&1 || exit_code=$?
-
-  if [[ "$exit_code" -ne 0 ]]; then
-    test_pass "check_git exits with error when git is missing"
-  else
-    test_fail "check_git should exit with error when git is missing"
-  fi
-}
-
-test_check_git_not_available
-
-test_check_git_macos_message() {
-  local output
-  output="$(bash -c '
-    set -euo pipefail
-    TERM=dumb
-    tmp=$(mktemp)
-    sed "$ d" "'"${INSTALL_SCRIPT}"'" > "$tmp"
-    echo "main() { :; }" >> "$tmp"
-    source "$tmp"
-    rm -f "$tmp"
-    PATH="/nonexistent"
-    PLATFORM="macos"
-    check_git
-  ' 2>&1)" || true
-
-  assert_contains "$output" "xcode-select" "check_git suggests xcode-select on macOS"
-}
-
-test_check_git_macos_message
-
-test_check_git_linux_message() {
-  local output
-  output="$(bash -c '
-    set -euo pipefail
-    TERM=dumb
-    tmp=$(mktemp)
-    sed "$ d" "'"${INSTALL_SCRIPT}"'" > "$tmp"
-    echo "main() { :; }" >> "$tmp"
-    source "$tmp"
-    rm -f "$tmp"
-    PATH="/nonexistent"
-    PLATFORM="linux"
-    check_git
-  ' 2>&1)" || true
-
-  assert_contains "$output" "apt install git" "check_git suggests apt on Linux"
-}
-
-test_check_git_linux_message
-
-echo ""
 echo "=== check_worker_port() ==="
 
 test_check_port_function_exists() {
@@ -1934,15 +1855,15 @@ test_main_references_upgrade_mode() {
 
 test_main_references_upgrade_mode
 
-test_install_plugin_calls_check_git() {
-  if grep -q 'check_git' "$INSTALL_SCRIPT"; then
-    test_pass "install_plugin() calls check_git"
+test_install_plugin_calls_fetch_release() {
+  if declare -f install_plugin | grep -q 'fetch_release'; then
+    test_pass "install_plugin() downloads through fetch_release"
   else
-    test_fail "install_plugin() should call check_git"
+    test_fail "install_plugin() should download through fetch_release"
   fi
 }
 
-test_install_plugin_calls_check_git
+test_install_plugin_calls_fetch_release
 
 test_install_plugin_uses_register_cleanup() {
   if grep -q 'register_cleanup_dir' "$INSTALL_SCRIPT"; then

@@ -68,28 +68,21 @@ If either check fails, stop and tell the user this skill does not apply here.
     changes; and ensure its build dependencies are present because
     `prepublishOnly` rebuilds the package. If `npm view memindex@X.Y.Z version`
     already resolves, skip the publish and continue with post-publish checks.
-11. **Publish to npm — the agent runs it.** The old "human handoff" rule is
-    obsolete: the maintainer allows agents to publish. The token is a
-    **30-day** granular npm token (read/write on `memindex` only, bypass 2FA)
-    in the maintainer's Mac `~/.npmrc`; he issues a new one every month. It is
-    deliberately NOT in any backup (grok-bot-backups excludes secrets), so do
-    not go looking for it elsewhere. Publish from a clean worktree of the tag
-    (inside the project's `.scratch/`) so uncommitted edits never ship:
-    ```bash
-    git worktree add --detach .scratch/release-X.Y.Z vX.Y.Z
-    cd .scratch/release-X.Y.Z && npm install --ignore-scripts
-    npm whoami                    # must print thedotmack; 401 = token expired
-    npm publish --access public   # prepublishOnly rebuilds the package
-    ```
-    **If `npm whoami` fails, the monthly token has expired.** Finish every other
-    step, then: open https://www.npmjs.com/settings/thedotmack/tokens/granular-access-tokens/new
-    for the maintainer (`open <url>`), replace the token value in `~/.npmrc` with
-    `PASTE_NEW_TOKEN_HERE`, and `open -e ~/.npmrc` so he can paste the new token
-    there. Never ask for the token in chat. Re-run `npm whoami`, then publish.
-    Do not wait on `.github/workflows/npm-publish.yml` — its `NPM_TOKEN` secret
-    has failed every tag since v13.26.1 (`E404 ... PUT https://registry.npmjs.org/memindex`).
-    The publish rebuild rewrites `plugin/scripts/*.cjs` with minifier-name churn
-    only; discard it with the worktree (`git worktree remove --force`).
+11. **Publish to npm — CI does it from the tag (AMEM-51).** Pushing the
+    `vX.Y.Z` tag runs `.github/workflows/npm-publish.yml` on the self-hosted
+    runners: build, clean-room smoke, `npm pack`, the release gate
+    (`scripts/check-release-package.cjs`: no secrets, no maintainer paths, no
+    old product names outside the listed legacy identifiers), an install of the
+    packed tarball into a throwaway HOME that boots the worker
+    (`scripts/release-install-proof.cjs`), then `npm publish` with the
+    `NPM_TOKEN` repository secret, a check that the registry serves the same
+    sha512, and the same install proof from the registry. Never publish from a
+    laptop. Run the workflow by hand with `dry_run` on to rehearse a release.
+    `NPM_TOKEN` is an npm granular access token (read and write, Bypass 2FA).
+    npm caps write tokens at 90 days, so it has to be re-issued before it
+    expires; an expired or missing token fails the publish step with a message
+    that says so. Trusted publishing (OIDC) would remove the token, but npm does
+    not support it on self-hosted runners.
 12. **Post-publish verification and notification**: After publishing, verify
     both the exact version and the latest dist-tag:
     ```bash
@@ -117,7 +110,7 @@ If either check fails, stop and tell the user this skill does not apply here.
 - [ ] GitHub release created with notes
 - [ ] `CHANGELOG.md` updated and pushed
 - [ ] Pre-publish audit passed
-- [ ] `npm whoami` succeeded and the agent ran `npm publish --access public`
+- [ ] The tag's "Release (npm)" run is green, publish step included
 - [ ] Exact npm version and `latest` both verified after publishing
 - [ ] Discord notification run from `~/Scripts/memindex/` only after npm verification
 - [ ] `git status` shows clean tree

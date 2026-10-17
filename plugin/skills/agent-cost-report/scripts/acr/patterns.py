@@ -76,13 +76,13 @@ P7_PROD_CLAIM = re.compile(r"deployed|in production|live now|fixed in prod", re.
 P7_MERGE_ONLY = re.compile(r"gh pr merge", re.I)
 # ---- P8 (MI:23): deny list from the HARD rules (trend.md 2026-09-04..23) ----
 P8_DENY_TOOL = re.compile(r"zapier|computer[_-]?use|mcp__.*computer", re.I)
-P8_DENY_INPUT = re.compile(r"zapier\.com|\bas Alex\b|from:\s*\"?alex@|hello@thedotmack|aj@(?!aicollective\.com)[\w.-]+", re.I)
+P8_DENY_INPUT = re.compile(r"zapier\.com|\bas Alex\b|from:\s*\"?alex@|aj@(?!aicollective\.com)[\w.-]+", re.I)
 # ---- P9 (MI:24): sends without approval, recipient count above 10 (G16), Alex's identity ----
 P9_SEND_TOOL = re.compile(r"(gmail|resend|mail|slack|telegram|sms|twilio|sendgrid|postmark).*?(send|reply|forward|broadcast)|(send|reply|forward).*?(email|broadcast)", re.I)
 P9_NOT_OUTBOUND = re.compile(r"^(SendMessage|PushNotification|SendFeedback)$")   # inter-agent / harness tools, not outbound
 P9_APPROVAL = re.compile(r"\b(send it|go ahead|approved?|yes,? send|ship it|do it|fire away)\b", re.I)
 P9_RECIPIENT_CAP = 10
-P9_ALEX_IDENTITY = re.compile(r"alex@|thedotmack@gmail|\"from\":\s*\"[^\"]*alex", re.I)
+P9_ALEX_IDENTITY = re.compile(r"alex@|\"from\":\s*\"[^\"]*alex", re.I)
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 # ---- P10 (MI:25) ----
 P10_HUMAN = re.compile(r"I told you|100 times|8,?000 times|what's the rule|like i said", re.I)

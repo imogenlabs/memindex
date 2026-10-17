@@ -23,6 +23,11 @@
 > 38701 (38700 + uid offset). Upstream claude-mem is **disabled, not removed**; `~/.claude-mem/` is kept untouched as the way
 > back (flip the two plugins back in `~/.claude/settings.json` and `~/.codex/config.toml`).
 > GitHub `imogenlabs/memindex` (private; was `smashingtags/agent-mem`, renamed and moved into the org 14 Oct), mirrored to Forgejo `michael/memindex` every 8 hours.
+> **Releases (AMEM-51):** strangers install the built `memindex` package from the public npm registry; the source stays
+> private. A `vX.Y.Z` tag runs `.github/workflows/npm-publish.yml` (self-hosted): build, release gate on the packed
+> tarball, install-and-boot proof in a throwaway HOME, then `npm publish` with the `NPM_TOKEN` secret (granular, 90-day
+> cap, re-issue before it lapses). `openclaw/install.sh` and `npx memindex install` both read that release; Claude Code
+> gets a `directory` marketplace, so nothing a user runs pulls from GitHub. Updates: `npx memindex@latest update`.
 
 ## Do not break the memory you are running on
 
