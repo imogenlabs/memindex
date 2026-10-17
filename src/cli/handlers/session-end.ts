@@ -8,6 +8,7 @@ import { logger } from '../../utils/logger.js';
 import { HOOK_EXIT_CODES } from '../../shared/hook-constants.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { resolveRuntimeContext } from '../../services/hooks/runtime-selector.js';
+import { archiveBottleOnClear } from './endless-mode.js';
 
 // Claude Code gives plugin SessionEnd hooks a 1.5-second budget, so this hook
 // only spools the request and pokes the worker; it never waits on the worker.
@@ -19,6 +20,14 @@ export const sessionEndHandler: EventHandler = {
     if (!sessionId) {
       logger.warn('HOOK', 'session-end: No sessionId provided, skipping');
       return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
+    }
+
+    // Endless Mode: /clear ends this session on purpose, so its record moves
+    // to the archive. SessionEnd is the only hook that still has this
+    // session's id: the SessionStart that follows /clear carries the new one.
+    // A local rename, well inside SessionEnd's short budget.
+    if (input.platform === 'claude-code' && input.reason === 'clear') {
+      archiveBottleOnClear(sessionId);
     }
 
     const platformSource = normalizePlatformSource(input.platform);
