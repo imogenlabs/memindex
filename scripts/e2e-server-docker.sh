@@ -23,6 +23,9 @@ COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.e2e.yml)
 export POSTGRES_USER="${POSTGRES_USER:-claudemem_e2e}"
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-claudemem_e2e}"
 export POSTGRES_DB="${POSTGRES_DB:-claudemem_e2e}"
+# The e2e driver container runs as the checkout's owner (docker-compose.e2e.yml).
+export E2E_UID="${E2E_UID:-$(id -u)}"
+export E2E_GID="${E2E_GID:-$(id -g)}"
 COMPOSE=(docker compose -p "$PROJECT_NAME" "${COMPOSE_FILES[@]}")
 SERVER_SCRIPT="/opt/memindex/scripts/server-service.cjs"
 # server-service.cjs has its own `server api-key create|list|revoke`
