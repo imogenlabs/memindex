@@ -265,7 +265,7 @@ inside Supabase (`gte-small`, no external key). Retired: Fly `sync-api`, Neon, T
 projector route, the repair cron, the Cloudflare `sync-hub` worker.
 
 **Code homes.** Backend (migrations + Edge Function) lives in **claude-mem-pro**
-(`~/Scripts/claude-mem-pro`, Supabase project ref `ziczmqtpmaxbornfghye`, already linked via `supabase/.temp`;
+(`~/Scripts/claude-mem-pro`, Supabase project ref `<supabase-project-ref>`, already linked via `supabase/.temp`;
 migrations are hand-numbered `drizzle/NNNN_*.sql` applied by `scripts/db-migrate.ts`, latest 0063).
 Client changes live in claude-mem.
 
@@ -408,7 +408,7 @@ only from `cmem_content`, which is empty until devices re-push — merging it fi
 1. **Additive DB** — apply `0064`–`0068` to production with Pro's `scripts/db-migrate.ts` (new tables/functions/triggers
    only; nothing existing changes). Verify with `supabase test db --linked` equivalents (read-only checks) and
    `select count(*) from cmem_content` = 0.
-2. **Functions + secrets** — `supabase functions deploy cmem-sync embed --project-ref ziczmqtpmaxbornfghye`; set
+2. **Functions + secrets** — `supabase functions deploy cmem-sync embed --project-ref <supabase-project-ref>`; set
    `CMEM_REALTIME_SIGNING_JWK`, `CMEM_EMBED_SECRET`, `CMEM_PUBLIC_SUPABASE_URL`; import the ES256 public key as a
    **standby** signing key (Management API / dashboard); Vault secrets `project_url`, `cmem_embed_secret`,
    `cmem_pro_url`, `cmem_summary_landed_secret`. Nobody calls the function yet.

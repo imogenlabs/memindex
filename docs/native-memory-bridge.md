@@ -52,13 +52,13 @@ bridge for those paths.
 
 ## Enable a note-folder bridge
 
-Add this string-valued setting in claude-mem's `settings.json`, preserving
-other settings. If its `env` object already contains `CLAUDE_MEM_*` settings,
-put it there; an unrelated `env` object leaves claude-mem settings at the root.
+Add this string-valued setting in MemIndex's `settings.json`, preserving
+other settings. If its `env` object already contains `MEMINDEX_*` settings,
+put it there; an unrelated `env` object leaves MemIndex settings at the root.
 
 ```json
 {
-  "CLAUDE_MEM_MEMORY_WATCH_ROOTS": "[{\"path\":\"/absolute/project/.claude/memory\",\"project\":\"my-project\"}]"
+  "MEMINDEX_MEMORY_WATCH_ROOTS": "[{\"path\":\"/absolute/project/.claude/memory\",\"project\":\"my-project\"}]"
 }
 ```
 
@@ -91,8 +91,8 @@ Optional plugin settings:
 
 ```json
 {
-  "CLAUDE_MEM_MEMORY_SEARCH_HOOK_ENABLED": "true",
-  "CLAUDE_MEM_MEMORY_INSTRUCTIONS_ENABLED": "true"
+  "MEMINDEX_MEMORY_SEARCH_HOOK_ENABLED": "true",
+  "MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED": "true"
 }
 ```
 
@@ -119,8 +119,8 @@ workspace's `.agent-jobs/progressive-mem-search/activation-*` directory. It does
 not release, deploy, change native-memory settings, or restart a worker.
 
 The script selects the same data directory as the worker: an explicit
-`--memory-data-dir` override, then `CLAUDE_MEM_DATA_DIR` in the environment, then
-the flat or nested setting in the default `~/.claude-mem/settings.json`. It
+`--memory-data-dir` override, then `MEMINDEX_DATA_DIR` in the environment, then
+the flat or nested setting in the default `~/.memindex/settings.json`. It
 expands home-relative paths and updates and backs up the resolved directory's
 settings, leaving the default redirect file unchanged.
 

@@ -48,7 +48,7 @@
       "openrouter_id": "deepseek/deepseek-v4-flash",
       "from": "2026-08-08",
       "before": "deepseek/deepseek-chat",
-      "reason": "CMEM Pro hosted observer alias. Default switched from deepseek-chat to v4-flash on 2026-08-08."
+      "reason": "Retired hosted observer alias. Default switched from deepseek-chat to v4-flash on 2026-08-08."
     },
     "claude-sonnet-4-6": {
       "openrouter_id": "anthropic/claude-sonnet-4.6"

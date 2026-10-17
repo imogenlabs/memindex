@@ -30,11 +30,10 @@ Use memindex's persistent memory in Cursor without a Claude Code subscription. C
 - Git
 - PowerShell 5.1+ (included with Windows 10/11)
 
-## Step 1: Clone MemIndex
+## Step 1: Build MemIndex from Source
 
 ```bash
-# Clone the repository
-git clone https://github.com/thedotmack/claude-mem.git
+# Start in your checkout of the MemIndex source repository
 cd memindex
 
 # Install dependencies
@@ -190,7 +189,7 @@ If you hit Gemini's no-billing rate limit:
 
 - Read [README.md](README.md) for detailed hook documentation
 - Check [CONTEXT-INJECTION.md](CONTEXT-INJECTION.md) for context behavior details
-- Visit https://docs.claude-mem.ai for full documentation
+- Visit https://wiki.memindex.ai for full documentation
 
 ## Quick Reference
 
@@ -220,8 +219,7 @@ Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 ### Step-by-Step for Windows
 
 ```powershell
-# Clone and build
-git clone https://github.com/thedotmack/claude-mem.git
+# Build from your checkout of the MemIndex source repository
 cd memindex
 bun install
 bun run build

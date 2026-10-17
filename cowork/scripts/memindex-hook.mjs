@@ -14,7 +14,7 @@ for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(proce
  * Design rule #1: NEVER break the session. Every hook path exits 0 no matter what.
  * Failed ingest posts are spooled to ~/.memindex (0600) and re-flushed on later hook fires.
  *
- * Usage: node cmem-hook.mjs <event>
+ * Usage: node memindex-hook.mjs <event>
  *   events: context | session-init | observation | agent-context |
  *           subagent-stop | summarize | session-end
  *   CLI:    search "query" [--limit N] | status
@@ -65,7 +65,7 @@ function loadConfig() {
     capture: {
       // tool names whose payloads are never sent (secrets-ish or pure noise)
       skipTools: Array.isArray(file.capture?.skipTools) ? file.capture.skipTools : [],
-      // memory MCP + cmem's own calls are always skipped to avoid feedback loops
+      // memory MCP + this plugin's own calls are always skipped to avoid feedback loops
     }
   };
   // No server named means nothing to send to: stay inert rather than guess a host.
@@ -108,7 +108,7 @@ function truncate(v, cap) {
 // anything secret-shaped BEFORE the envelope exists, so neither the ingest
 // POST nor the retry spool ever holds raw credentials. All patterns are
 // single-pass linear regexes over capped input (FIELD_CAP/PROMPT_CAP).
-const REDACTED = '[cmem-redacted]';
+const REDACTED = '[memindex-redacted]';
 const SECRET_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, // PEM key blocks
   /\b(?:Bearer|Basic|Token)[ \t]+[A-Za-z0-9._~+/=-]{16,512}\b/gi,                // auth scheme credentials
@@ -127,11 +127,11 @@ const SECRET_PATTERNS = [
 // ENTIRE value through the line or record delimiter (quote, backtick, comma,
 // semicolon, ampersand, newline). No minimum length and spaces allowed inside
 // the value, so short passwords and passphrases with spaces never leak.
-const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)["']?[ \t]*[:=][ \t]*["']?)(?!\[cmem-redacted\])[^\n\r"'`,;&]+/gi;
+const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)["']?[ \t]*[:=][ \t]*["']?)(?!\[memindex-redacted\])[^\n\r"'`,;&]+/gi;
 // Cookie/Set-Cookie header values are session credentials whatever the cookie
 // is named (sessionid=…) — redact the whole header value. Same treatment for
 // Authorization headers regardless of scheme (Bearer, Token, ApiKey, custom…)
-const COOKIE_RE = /\b((?:set-)?cookie|(?:proxy-)?authorization)(["']?\s*[:=]\s*["']?)(?!\[cmem-redacted\])[^\n\r"']{4,}/gi;
+const COOKIE_RE = /\b((?:set-)?cookie|(?:proxy-)?authorization)(["']?\s*[:=]\s*["']?)(?!\[memindex-redacted\])[^\n\r"']{4,}/gi;
 // connection-string credentials: scheme://user:password@host → keep scheme+host,
 // redact the ENTIRE userinfo (postgres://, mysql://, redis://, amqp://, …).
 // Userinfo = everything up to the LAST '@' in the URI token, so passwords
@@ -523,7 +523,7 @@ async function cliSearch(args) {
   const limit = limitIx > -1 ? Number(args[limitIx + 1]) || 20 : 20;
   const query = args.filter((a, i) => a !== '--limit' && i !== limitIx + 1).join(' ').trim();
   if (!CFG.apiKey) { console.log('memindex: no API key configured (config.json apiKey or CMEM_API_KEY).'); return; }
-  if (!query) { console.log('usage: cmem-hook.mjs search "query" [--limit N]'); return; }
+  if (!query) { console.log('usage: memindex-hook.mjs search "query" [--limit N]'); return; }
   const text = await mcpSearch(query, limit);
   console.log(text?.trim() || 'No results (or memory_search unavailable at ' + CFG.apiBase + '/api/mcp).');
 }
