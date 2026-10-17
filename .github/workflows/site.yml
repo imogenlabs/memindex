@@ -12,6 +12,7 @@ on:
     paths:
       - 'site/**'
       - '.github/workflows/site.yml'
+  workflow_dispatch:
 
 concurrency:
   group: site-${{ github.ref }}
@@ -82,3 +83,40 @@ jobs:
 
       - name: Recursive-delete scan
         run: bun test tests/shared/safe-remove.test.ts
+
+  # main only: the checked site becomes ghcr.io/imogenlabs/memindex-site, which
+  # ely-prod-01 serves behind Traefik (Watchtower pulls :latest).
+  image:
+    name: image · ghcr.io/imogenlabs/memindex-site
+    needs: site
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: [self-hosted, linux, x64, docker-build]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: site
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/imogenlabs/memindex-site:latest
+            ghcr.io/imogenlabs/memindex-site:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/imogenlabs/memindex
+            org.opencontainers.image.revision=${{ github.sha }}
