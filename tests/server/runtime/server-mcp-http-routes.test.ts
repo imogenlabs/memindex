@@ -68,6 +68,7 @@ describe('POST /v1/mcp — remote authenticated MCP recall (streamable HTTP)', (
     // The MCP endpoint is read-only, so a read-scoped key must be sufficient.
     const { raw, hash } = newApiKey();
     apiKeyRaw = raw;
+    await storage.teams.ensureMember({ teamId: teamId, userId: 'test', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: hash,
       teamId,

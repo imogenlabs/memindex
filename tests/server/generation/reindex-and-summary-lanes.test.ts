@@ -129,6 +129,7 @@ describe('AMEM-9 — summary and reindex run on the server queue lanes', () => {
   });
 
   it('refuses to reindex for a key revoked while the job waited', async () => {
+    await storage.teams.ensureMember({ teamId: teamId, userId: 'system:test', role: 'owner' });
     const key = await storage.auth.createApiKey({
       keyHash: 'h_' + crypto.randomUUID().replaceAll('-', ''), teamId, projectId,
       actorId: 'system:test', scopes: ['memories:write'],

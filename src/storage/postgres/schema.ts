@@ -3,7 +3,11 @@
 import { logger } from '../../utils/logger.js';
 import type { PostgresQueryable } from './utils.js';
 
-export const SERVER_POSTGRES_SCHEMA_VERSION = 1;
+export const SERVER_POSTGRES_SCHEMA_VERSION = 2;
+const PHASE_1_SCHEMA_VERSION = 1;
+// AMEM-63: team roles. Adds team_invites and gives every existing key an
+// owner member, exactly once (see applyTeamRolesMigration).
+export const TEAM_ROLES_SCHEMA_VERSION = 2;
 
 // Phase 1b (SDK rename): the TS constant is renamed but the table-name
 // strings remain on `server_beta_*` since they are persisted DDL identifiers.
@@ -13,6 +17,7 @@ export const SERVER_POSTGRES_TABLES = [
   'teams',
   'projects',
   'team_members',
+  'team_invites',
   'api_keys',
   'audit_log',
   'server_sessions',
@@ -38,7 +43,11 @@ export async function bootstrapServerPostgresSchema(client: PostgresQueryable): 
 
   await client.query('BEGIN');
   try {
+    // Two servers starting at once on one database take turns, so the
+    // run-once data step below cannot run twice side by side.
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext(current_schema() || ':memindex-schema-bootstrap'))`);
     await applyPhase1Migration(client);
+    await applyTeamRolesMigration(client);
     await client.query('COMMIT');
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
@@ -56,8 +65,66 @@ async function applyPhase1Migration(client: PostgresQueryable): Promise<void> {
       VALUES ($1, $2)
       ON CONFLICT (version) DO NOTHING
     `,
-    [SERVER_POSTGRES_SCHEMA_VERSION, 'phase 1 postgres observation storage foundation']
+    [PHASE_1_SCHEMA_VERSION, 'phase 1 postgres observation storage foundation']
   );
+}
+
+// AMEM-63. From this version on a key works only while its actor is a member
+// of its team (see verifyPostgresApiKey). Keys made before it have actors that
+// were never members, so without this step every one of them would stop
+// working. The data step maps them, and runs ONCE: bootstrap runs on every
+// start, and an ungated "make every key's actor an owner" would promote any
+// later key without a member (a removed member's, say) to owner on the next
+// restart. The tables and indexes are idempotent and run every time.
+async function applyTeamRolesMigration(client: PostgresQueryable): Promise<void> {
+  await client.query(TEAM_ROLES_SCHEMA_SQL);
+  const applied = await client.query(
+    'SELECT 1 FROM server_beta_schema_migrations WHERE version = $1',
+    [TEAM_ROLES_SCHEMA_VERSION]
+  );
+  if ((applied.rowCount ?? 0) > 0) {
+    return;
+  }
+  await mapExistingKeysToOwners(client);
+  await client.query(
+    `
+      INSERT INTO server_beta_schema_migrations (version, description)
+      VALUES ($1, $2)
+      ON CONFLICT (version) DO NOTHING
+    `,
+    [TEAM_ROLES_SCHEMA_VERSION, 'AMEM-63 team roles: invites, existing keys mapped to owner members']
+  );
+}
+
+async function mapExistingKeysToOwners(client: PostgresQueryable): Promise<void> {
+  // POST /v1/keys used to record the minting KEY's id as the new key's actor.
+  // Point such keys at the minting key's actor, so they belong to the person
+  // who made them (and go when that person is removed). Chains are followed a
+  // few levels; ids are random, so a chain cannot loop.
+  for (let level = 0; level < 10; level++) {
+    const moved = await client.query(`
+      UPDATE api_keys AS child
+      SET actor_id = parent.actor_id, updated_at = now()
+      FROM api_keys AS parent
+      WHERE child.actor_id = parent.id
+        AND child.team_id = parent.team_id
+        AND child.id <> parent.id
+    `);
+    if ((moved.rowCount ?? 0) === 0) break;
+  }
+  // Every actor of a key that still works becomes an owner of the key's team,
+  // which is exactly the power those keys had before roles existed. A member
+  // row that already exists keeps its role. Revoked and expired keys are left
+  // out: they open nothing, so their actors get nothing.
+  await client.query(`
+    INSERT INTO team_members (team_id, user_id, role, metadata)
+    SELECT DISTINCT k.team_id, k.actor_id, 'owner', '{"source":"AMEM-63 existing key"}'::jsonb
+    FROM api_keys k
+    WHERE k.team_id IS NOT NULL
+      AND k.revoked_at IS NULL
+      AND (k.expires_at IS NULL OR k.expires_at > now())
+    ON CONFLICT (team_id, user_id) DO NOTHING
+  `);
 }
 
 interface PostgresPoolLike extends PostgresQueryable {
@@ -340,4 +407,24 @@ CREATE TABLE IF NOT EXISTS rate_limit_counters (
   PRIMARY KEY (subject_id, window_start)
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limit_counters_window ON rate_limit_counters(window_start);
+`;
+
+// AMEM-63. An invite is a single-use token (only its sha256 is stored) that
+// lets one person join one team with one role before it expires.
+const TEAM_ROLES_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS team_invites (
+  id TEXT PRIMARY KEY,
+  team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL,
+  role TEXT NOT NULL,
+  invited_by TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  accepted_at TIMESTAMPTZ,
+  revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_team_invites_team ON team_invites(team_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_api_keys_team_actor ON api_keys(team_id, actor_id);
+CREATE INDEX IF NOT EXISTS idx_team_members_team_role ON team_members(team_id, role);
 `;

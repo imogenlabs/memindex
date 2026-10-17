@@ -56,6 +56,7 @@ describe('API key last use (AMEM-16)', () => {
     const team = await storage.teams.create({ name: 'team' });
     const key = newApiKey();
     rawKey = key.raw;
+    await storage.teams.ensureMember({ teamId: team.id, userId: 't', role: 'owner' });
     const created = await storage.auth.createApiKey({ keyHash: key.hash, teamId: team.id, projectId: null, actorId: 't', scopes: ['memories:read'] });
     keyId = created.id;
   });

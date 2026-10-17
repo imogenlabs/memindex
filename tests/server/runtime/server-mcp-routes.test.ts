@@ -61,6 +61,7 @@ describe('Phase 8 MCP-backing REST endpoints (/v1/memories, /v1/search, /v1/cont
 
     const { raw, hash } = newApiKey();
     apiKeyRaw = raw;
+    await storage.teams.ensureMember({ teamId: teamId, userId: 'test', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: hash,
       teamId,

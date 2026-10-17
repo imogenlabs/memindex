@@ -4,7 +4,7 @@ import type { Application, Request, RequestHandler, Response } from 'express';
 import { z, type ZodTypeAny } from 'zod';
 import type { RouteHandler } from '../../../services/server/Server.js';
 import { CreateAgentEventSchema } from '../../../core/schemas/agent-event.js';
-import type { PostgresPool } from '../../../storage/postgres/pool.js';
+import { withPostgresTransaction, type PostgresPool } from '../../../storage/postgres/pool.js';
 import {
   PostgresAgentEventsRepository,
   type CreatePostgresAgentEventInput,
@@ -19,7 +19,8 @@ import { PostgresAuthRepository } from '../../../storage/postgres/auth.js';
 import { PostgresObservationRepository } from '../../../storage/postgres/observations.js';
 import { PostgresProjectsRepository } from '../../../storage/postgres/projects.js';
 import { logger } from '../../../utils/logger.js';
-import { requirePostgresServerAuth } from '../../middleware/postgres-auth.js';
+import { requirePostgresPermission } from '../../middleware/postgres-auth.js';
+import { PERMISSIONS, WRITE_SCOPE, type PermissionAction } from '../../auth/permissions.js';
 import { PostgresDataDeletionRepository } from '../../../storage/postgres/data-deletion.js';
 import { requestIdMiddleware } from '../../middleware/request-id.js';
 import type { ActiveServerQueueManager } from '../../runtime/ActiveServerQueueManager.js';
@@ -51,12 +52,12 @@ const MCP_SERVER_VERSION =
 
 // The MCP link base: MEMINDEX_PUBLIC_URL in prod (behind a proxy/LB), else
 // derived from the request host so the connect command points at this server.
-function mcpConnectUrl(req: Request): string {
+export function mcpConnectUrl(req: Request): string {
   const base = (process.env.MEMINDEX_PUBLIC_URL ?? `${req.protocol}://${req.get('host') ?? 'localhost'}`)
     .replace(/\/+$/, '');
   return `${base}/v1/mcp`;
 }
-function mcpConnectCommand(mcpUrl: string, key: string): string {
+export function mcpConnectCommand(mcpUrl: string, key: string): string {
   return `claude mcp add --transport http memindex ${mcpUrl} --header "Authorization: Bearer ${key}"`;
 }
 
@@ -124,6 +125,45 @@ async function waitForTerminalJob(
   return { job: current, timedOut: true };
 }
 
+// Paid-readiness guards, all opt-in via env so default behavior is unchanged
+// (empty arrays when unset). They run after the permission guard: rate limit →
+// quota → meter, so a request is counted only once it's admitted. Every route
+// file that authenticates uses this, so none can skip them (AMEM-63).
+function buildRequestGuards(pool: PostgresPool): { guards: RequestHandler[]; writeGuards: RequestHandler[] } {
+  const guards: RequestHandler[] = [];
+  const ratePerMin = Number(process.env.MEMINDEX_RATE_LIMIT_PER_MIN ?? '0');
+  if (ratePerMin > 0) guards.push(requireRateLimit(pool, { windowSec: 60, max: ratePerMin }));
+  const monthlyCap = Number(process.env.MEMINDEX_MONTHLY_REQUEST_CAP ?? '0');
+  if (monthlyCap > 0) guards.push(requireMonthlyQuota(pool, { kind: 'request', cap: monthlyCap }));
+  if (process.env.MEMINDEX_USAGE_METERING === '1') guards.push(meterRequests(pool));
+  // A monthly TOKEN cap gates writes only (ingestion drives generation = token
+  // spend); reads stay available so a team over budget can still recall.
+  const writeGuards: RequestHandler[] = [...guards];
+  const tokenCap = Number(process.env.MEMINDEX_MONTHLY_TOKEN_CAP ?? '0');
+  if (tokenCap > 0) writeGuards.push(requireMonthlyQuota(pool, { kind: 'tokens', cap: tokenCap }));
+  return { guards, writeGuards };
+}
+
+/**
+ * AMEM-63: the handler chain for a route that needs `action`. The permission
+ * guard consults the one permission table; write-class actions also take the
+ * write guards (the token cap).
+ */
+export function permissionChain(options: {
+  pool: PostgresPool;
+  authMode?: string;
+  allowLocalDevBypass?: boolean;
+}): (action: PermissionAction) => RequestHandler[] {
+  const { guards, writeGuards } = buildRequestGuards(options.pool);
+  return action => [
+    requirePostgresPermission(options.pool, action, {
+      authMode: options.authMode,
+      allowLocalDevBypass: options.allowLocalDevBypass,
+    }),
+    ...(PERMISSIONS[action].scope === WRITE_SCOPE ? writeGuards : guards),
+  ];
+}
+
 export class ServerV1PostgresRoutes implements RouteHandler {
   private readonly ingestEvents: IngestEventsService;
   private readonly endSession: EndSessionService;
@@ -164,37 +204,12 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // an inbound X-Request-Id header) so registering it multiple times for
     // overlapping route trees would still produce one canonical id per req.
     app.use('/v1', requestIdMiddleware());
-    const baseWrite = requirePostgresServerAuth(this.options.pool, {
-      authMode: this.options.authMode,
-      allowLocalDevBypass: this.options.allowLocalDevBypass,
-      requiredScopes: ['memories:write'],
-    });
-    const baseRead = requirePostgresServerAuth(this.options.pool, {
-      authMode: this.options.authMode,
-      allowLocalDevBypass: this.options.allowLocalDevBypass,
-      requiredScopes: ['memories:read'],
-    });
-    // Paid-readiness guards, all opt-in via env so default behavior is unchanged
-    // (empty array → readAuth/writeAuth are just the base auth). Express accepts
-    // a middleware array wherever a single handler goes, so the per-route
-    // registrations below need no changes. Order after auth: rate limit → quota
-    // → meter, so the request is counted only once it's admitted.
-    const guards: RequestHandler[] = [];
-    const ratePerMin = Number(process.env.MEMINDEX_RATE_LIMIT_PER_MIN ?? '0');
-    if (ratePerMin > 0) guards.push(requireRateLimit(this.options.pool, { windowSec: 60, max: ratePerMin }));
-    const monthlyCap = Number(process.env.MEMINDEX_MONTHLY_REQUEST_CAP ?? '0');
-    if (monthlyCap > 0) guards.push(requireMonthlyQuota(this.options.pool, { kind: 'request', cap: monthlyCap }));
-    if (process.env.MEMINDEX_USAGE_METERING === '1') guards.push(meterRequests(this.options.pool));
-    // A monthly TOKEN cap gates writes only (ingestion drives generation = token
-    // spend); reads stay available so a team over budget can still recall.
-    const writeGuards: RequestHandler[] = [...guards];
-    const tokenCap = Number(process.env.MEMINDEX_MONTHLY_TOKEN_CAP ?? '0');
-    if (tokenCap > 0) writeGuards.push(requireMonthlyQuota(this.options.pool, { kind: 'tokens', cap: tokenCap }));
-    const writeAuth: RequestHandler[] = [baseWrite, ...writeGuards];
-    const readAuth: RequestHandler[] = [baseRead, ...guards];
+    // AMEM-63: every route names the action it needs; the permission table
+    // (src/server/auth/permissions.ts) decides who may.
+    const can = permissionChain(this.options);
 
     // GET /v1/usage — per-kind usage totals for the caller's team this month.
-    app.get('/v1/usage', readAuth, this.asyncHandler(async (req, res) => {
+    app.get('/v1/usage', can('usage.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
@@ -203,11 +218,12 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     }));
 
     // POST /v1/keys — mint a READ-ONLY, optionally-expiring API key for the
-    // caller's team and return the ready-to-paste connect command. Gated by
-    // writeAuth: minting a lesser (read) key requires you can already write the
-    // team's memory, which avoids a read key escalating into more keys. The raw
-    // key is shown exactly once.
-    app.post('/v1/keys', writeAuth, this.handleCreate(
+    // caller's team and return the ready-to-paste connect command. key.create
+    // is admin and up, with a write-scoped key (a read key cannot mint keys).
+    // AMEM-63: the new key belongs to the caller's member, so it goes when they
+    // are removed and never does more than their role. The raw key is shown
+    // exactly once.
+    app.post('/v1/keys', can('key.create'), this.handleCreate(
       z.object({
         label: z.string().max(120).optional(),
         expiresInDays: z.number().int().positive().max(365).optional(),
@@ -215,18 +231,37 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       async (req, res, body) => {
         const teamId = this.requireTeamId(req, res);
         if (!teamId) return;
+        const actorId = req.authContext?.userId ?? null;
+        if (!actorId) {
+          res.status(403).json({ error: 'Forbidden', message: 'A key must belong to a team member; sign in with your API key' });
+          return;
+        }
         const raw = `cm_${randomBytes(24).toString('hex')}`;
         const keyHash = createHash('sha256').update(raw).digest('hex');
         const expiresAt = body.expiresInDays
           ? new Date(Date.now() + body.expiresInDays * 86_400_000)
           : null;
-        const key = await new PostgresAuthRepository(this.options.pool).createApiKey({
-          keyHash,
-          teamId,
-          projectId: req.authContext?.projectId ?? null,
-          actorId: req.authContext?.apiKeyId ?? 'api',
-          scopes: ['memories:read'],
-          expiresAt,
+        // In one transaction, so the membership check holds its lock until
+        // the key exists: a removal of this member waits, then revokes it.
+        let key;
+        try {
+          key = await withPostgresTransaction(this.options.pool, client => new PostgresAuthRepository(client).createApiKey({
+            keyHash,
+            teamId,
+            projectId: req.authContext?.projectId ?? null,
+            actorId,
+            scopes: ['memories:read'],
+            expiresAt,
+          }));
+        } catch (error) {
+          if (error instanceof Error && error.message === 'actor_id must be a member of team_id') {
+            res.status(403).json({ error: 'Forbidden', message: 'Your role does not allow this action' });
+            return;
+          }
+          throw error;
+        }
+        await this.auditWrite(req, 'api_key.created', key.id, key.projectId, {
+          scopes: key.scopes, expiresAt: expiresAt?.toISOString() ?? null, member: actorId,
         });
         void body.label; // reserved for when api_keys grows a label column
         const mcpUrl = mcpConnectUrl(req);
@@ -243,19 +278,19 @@ export class ServerV1PostgresRoutes implements RouteHandler {
 
     // GET /v1/connect — the paste-ready MCP connect command (placeholder key, so
     // a GET never mints). Use POST /v1/keys to get a real read-only key.
-    app.get('/v1/connect', readAuth, this.asyncHandler(async (req, res) => {
+    app.get('/v1/connect', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const mcpUrl = mcpConnectUrl(req);
       res.status(200).json({
         mcpUrl,
         connectCommand: mcpConnectCommand(mcpUrl, '<YOUR_API_KEY>'),
-        hint: 'POST /v1/keys (write scope) to mint a read-only key for this link.',
+        hint: 'POST /v1/keys (an admin or owner, with a write-scoped key) to mint a read-only key for this link.',
       });
     }));
 
     // POST /v1/events — single event with optional async generation
-    app.post('/v1/events', writeAuth, this.asyncHandler(async (req, res) => {
+    app.post('/v1/events', can('memory.write'), this.asyncHandler(async (req, res) => {
       const parsedQuery = EVENT_QUERY_SCHEMA.safeParse(req.query);
       if (!parsedQuery.success) {
         res.status(400).json({ error: 'ValidationError', issues: parsedQuery.error.issues });
@@ -333,7 +368,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     }));
 
     // POST /v1/events/batch — pre-validate, atomic insert, then enqueue
-    app.post('/v1/events/batch', writeAuth, this.asyncHandler(async (req, res) => {
+    app.post('/v1/events/batch', can('memory.write'), this.asyncHandler(async (req, res) => {
       const parsedQuery = EVENT_QUERY_SCHEMA.safeParse(req.query);
       if (!parsedQuery.success) {
         res.status(400).json({ error: 'ValidationError', issues: parsedQuery.error.issues });
@@ -432,7 +467,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     }));
 
     // GET /v1/events/:id — scoped read
-    app.get('/v1/events/:id', readAuth, this.asyncHandler(async (req, res) => {
+    app.get('/v1/events/:id', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const id = this.routeParam(req.params.id);
@@ -452,7 +487,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // Scope is enforced by joining observations.team_id = $teamId and the
     // event ownership check before any rows are returned. Cross-tenant
     // requests are reported as 404 to avoid revealing existence.
-    app.get('/v1/events/:id/observations', readAuth, this.asyncHandler(async (req, res) => {
+    app.get('/v1/events/:id/observations', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const id = this.routeParam(req.params.id);
@@ -502,7 +537,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // read a sibling project's jobs even if it has team-level read scope, so
     // we fall through to a project-only filter when projectId is set on the
     // key. Cross-team requests return 404 to avoid leaking team existence.
-    app.get('/v1/teams/:teamId/jobs', readAuth, this.asyncHandler(async (req, res) => {
+    app.get('/v1/teams/:teamId/jobs', can('memory.read'), this.asyncHandler(async (req, res) => {
       const callerTeamId = this.requireTeamId(req, res);
       if (!callerTeamId) return;
       const targetTeamId = this.routeParam(req.params.teamId);
@@ -554,7 +589,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // read this; team-scoped keys MAY read any project under their team.
     // Cross-tenant requests are reported as 404, matching the rest of the
     // routes so existence is never inferable from response status.
-    app.get('/v1/projects/:projectId/jobs', readAuth, this.asyncHandler(async (req, res) => {
+    app.get('/v1/projects/:projectId/jobs', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const projectId = this.routeParam(req.params.projectId);
@@ -620,7 +655,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // BullMQ payload column is NEVER returned by default — even with admin
     // scope, the caller MUST opt in via `?include=payload`. This anti-pattern
     // guard prevents accidental exfil of sensitive event payloads.
-    app.get('/v1/jobs', readAuth, this.asyncHandler(async (req, res) => {
+    app.get('/v1/jobs', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const callerProjectId = req.authContext?.projectId ?? null;
@@ -675,7 +710,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     }));
 
     // GET /v1/jobs/:id — generation job status, scoped to team/project
-    app.get('/v1/jobs/:id', readAuth, this.asyncHandler(async (req, res) => {
+    app.get('/v1/jobs/:id', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const id = this.routeParam(req.params.id);
@@ -699,7 +734,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // retried_count metadata field for audit, and re-enqueue. The Phase 11
     // outbox idempotency key (team_id, project_id, source_type, source_id,
     // job_type) prevents observation duplication on the generator side.
-    app.post('/v1/jobs/:id/retry', writeAuth, this.asyncHandler(async (req, res) => {
+    app.post('/v1/jobs/:id/retry', can('memory.write'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const id = this.routeParam(req.params.id);
@@ -718,7 +753,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // remove the BullMQ job if still in flight. Future generator runs check
     // the Postgres status FIRST (Phase 11 lockOutbox guard) so a cancelled
     // job will never produce side effects even if BullMQ delivered it.
-    app.post('/v1/jobs/:id/cancel', writeAuth, this.asyncHandler(async (req, res) => {
+    app.post('/v1/jobs/:id/cancel', can('memory.write'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const id = this.routeParam(req.params.id);
@@ -735,7 +770,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // on platform-scoped external session identity when platformSource is set.
     // Body matches the worker
     // /v1/sessions/start payload but stores into Postgres server_sessions.
-    app.post('/v1/sessions/start', writeAuth, this.handleCreate(
+    app.post('/v1/sessions/start', can('memory.write'), this.handleCreate(
       z.object({
         projectId: z.string().min(1),
         externalSessionId: z.string().min(1).optional(),
@@ -809,7 +844,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     ));
 
     // GET /v1/sessions/:id — scoped read, 404 cross-tenant.
-    app.get('/v1/sessions/:id', readAuth, this.asyncHandler(async (req, res) => {
+    app.get('/v1/sessions/:id', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const id = this.routeParam(req.params.id);
@@ -830,7 +865,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // because the (team_id, project_id, source_type='session_summary',
     // source_id) UNIQUE constraint on observation_generation_jobs prevents
     // duplicate rows; the existing row is returned.
-    app.post('/v1/sessions/:id/end', writeAuth, this.asyncHandler(async (req, res) => {
+    app.post('/v1/sessions/:id/end', can('memory.write'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const id = this.routeParam(req.params.id);
@@ -884,7 +919,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
 
     // POST /v1/memories — direct/manual observation insertion (compat alias).
     // MUST NOT call generator and MUST NOT create outbox rows.
-    app.post('/v1/memories', writeAuth, this.handleCreate(
+    app.post('/v1/memories', can('memory.write'), this.handleCreate(
       z.object({
         projectId: z.string().min(1),
         serverSessionId: z.string().min(1).nullable().optional(),
@@ -962,7 +997,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // tsvector index. Results are ranked by ts_rank desc, then updated_at desc.
     // The MCP `observation_search` tool calls this endpoint via HTTP so the
     // single source of truth for the read path is the REST core.
-    app.post('/v1/search', readAuth, this.handleCreate(
+    app.post('/v1/search', can('memory.read'), this.handleCreate(
       z.object({
         projectId: z.string().min(1),
         query: z.string().min(1),
@@ -1008,7 +1043,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // a concatenated context string for direct prompt injection. The MCP
     // `observation_context` tool calls this so MCP and any future REST
     // consumer share the exact same context-packing rule.
-    app.post('/v1/context', readAuth, this.handleCreate(
+    app.post('/v1/context', can('memory.read'), this.handleCreate(
       z.object({
         projectId: z.string().min(1),
         // Optional: a context request with no query asks for the most RECENT
@@ -1156,15 +1191,15 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // MCP streamable-HTTP only uses POST (JSON-RPC) and GET (SSE). Scope the
     // route to those instead of app.all, so DELETE/PUT/PATCH/OPTIONS don't run
     // auth + transport only to be rejected.
-    app.post('/v1/mcp', readAuth, mcpHandler);
-    app.get('/v1/mcp', readAuth, mcpHandler);
+    app.post('/v1/mcp', can('memory.read'), mcpHandler);
+    app.get('/v1/mcp', can('memory.read'), mcpHandler);
 
     // DELETE /v1/memories/:id — forget a single observation (sources cascade).
     // POST /v1/observations/:id/reindex — refresh one observation's search
     // index entry on the server's reindex queue lane. 202: the work is queued;
     // poll GET /v1/jobs/:id. The observation is resolved by id AND the key's
     // team, and a project-scoped key is held to its own project.
-    app.post('/v1/observations/:id/reindex', writeAuth, this.asyncHandler(async (req, res) => {
+    app.post('/v1/observations/:id/reindex', can('memory.write'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       let result;
@@ -1199,7 +1234,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
     }));
 
-    app.delete('/v1/memories/:id', writeAuth, this.asyncHandler(async (req, res) => {
+    app.delete('/v1/memories/:id', can('memory.delete'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const id = String(req.params.id);
@@ -1221,7 +1256,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
 
     // DELETE /v1/projects/:projectId/memory — forget EVERYTHING captured for a
     // project (observations, raw events, sessions, jobs). Keeps the project shell.
-    app.delete('/v1/projects/:projectId/memory', writeAuth, this.asyncHandler(async (req, res) => {
+    app.delete('/v1/projects/:projectId/memory', can('project.purge'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const projectId = String(req.params.projectId);
@@ -2036,6 +2071,7 @@ function resolveAuditResourceType(action: string): string {
     'generation_job.retried_by_operator': 'observation_generation_job',
     'generation_job.cancelled_by_operator': 'observation_generation_job',
     'generation_job.stalled': 'observation_generation_job',
+    'api_key.created': 'api_key',
   };
   if (map[action]) return map[action]!;
   return action.split('.')[0] ?? 'unknown';

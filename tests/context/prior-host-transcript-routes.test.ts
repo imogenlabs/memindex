@@ -34,6 +34,7 @@ const fixture = String.raw`
     const project = await repos.projects.create({ teamId: team.id, name: 'Owned transcript project' });
     const session = await repos.sessions.create({ teamId: team.id, projectId: project.id, externalSessionId: 'prior-host', contentSessionId: 'prior-host', platformSource: 'claude' });
     await repos.observations.create({ teamId: team.id, projectId: project.id, serverSessionId: session.id, kind: 'discovery', content: 'An observed fact', metadata: { title: 'Observed fact', project: 'project' } });
+    await repos.teams.ensureMember({ teamId: team.id, userId: 'owned-fixture-actor', role: 'owner' });
     await repos.auth.createApiKey({ keyHash: createHash('sha256').update('owned-fixture-key').digest('hex'), teamId: team.id, projectId: project.id, actorId: 'owned-fixture-actor', name: 'Owned fixture key', scopes: ['memories:read'] });
     new ServerV1PostgresRoutes({ pool, queueManager: {}, authMode: 'api-key' }).setupRoutes(app);
     runtime = { projectId: project.id, serverSessionId: session.id };

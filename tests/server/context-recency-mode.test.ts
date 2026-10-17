@@ -131,6 +131,7 @@ describe('POST /v1/context recency mode (no query)', () => {
 
     const key = newApiKey();
     apiKey = key.raw;
+    await storage.teams.ensureMember({ teamId: teamId, userId: 't', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: key.hash, teamId, projectId: null, actorId: 't', scopes: ['memories:read', 'memories:write'],
     });

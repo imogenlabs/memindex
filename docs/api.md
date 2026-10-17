@@ -21,7 +21,9 @@ Available beta endpoints:
 - `POST /v1/search`
 - `POST /v1/context`
 - `ALL /v1/mcp` (remote MCP recall — see below)
-- `POST /v1/keys`
+- `POST /v1/keys`, `GET /v1/keys`, `DELETE /v1/keys/:id`
+- `GET /v1/members`, `POST /v1/members/invites`, `PATCH /v1/members/:userId`, `DELETE /v1/members/:userId`
+- `POST /v1/invites/accept`
 - `GET /v1/connect`
 - `GET /v1/usage`
 - `DELETE /v1/memories/:id`
@@ -29,6 +31,42 @@ Available beta endpoints:
 - `GET /v1/audit?projectId=<id>`
 
 When `CLAUDE_MEM_AUTH_MODE=api-key`, send `Authorization: Bearer <key>`. Read endpoints require `memories:read`; write endpoints require `memories:write`.
+
+## Team roles and members (AMEM-63)
+
+Every API key belongs to a team member, and every route names the action it
+needs. A request is allowed only when the member's **role** allows the action
+**and** the key carries the action's scope. The role is read on every request,
+so a role change or a removal applies to the very next call. The table lives in
+`src/server/auth/permissions.ts`:
+
+| Action | Scope | owner | admin | member | viewer (read-only) |
+|---|---|---|---|---|---|
+| `memory.read` — search, context, MCP, reads, connect | read | yes | yes | yes | yes |
+| `usage.read` | read | yes | yes | yes | yes |
+| `memory.write` — events, sessions, memories, jobs, reindex | write | yes | yes | yes | no |
+| `memory.delete` — `DELETE /v1/memories/:id` | write | yes | yes | yes | no |
+| `project.purge` — `DELETE /v1/projects/:id/memory` | write | yes | yes | no | no |
+| `key.create` — `POST /v1/keys` | write | yes | yes | no | no |
+| `key.read`, `key.revoke` — `GET /v1/keys`, `DELETE /v1/keys/:id` | read / write | yes | yes | no | no |
+| `member.read`, `member.manage` — the member routes below | read / write | yes | yes | no | no |
+| `billing.manage`, `team.delete` (no route yet) | write | yes | no | no | no |
+
+Key, member, billing and team actions need a team-wide key (one not limited to a project).
+
+- `GET /v1/members` — the team's members and roles.
+- `POST /v1/members/invites` `{ "email", "role"?: "member", "expiresInDays"?: 7 }` — returns a single-use `token` once (1–30 days).
+- `POST /v1/invites/accept` `{ "token" }` — no API key; the token is the credential. Joins the team and returns the new member's first key and connect command once.
+- `PATCH /v1/members/:userId` `{ "role" }` — change a role.
+- `DELETE /v1/members/:userId` — remove a member and revoke every key they hold in the team.
+
+You can only grant, change or remove roles up to your own (an admin cannot
+touch an owner), and a team always keeps at least one owner. Invites, joins,
+role changes, removals and key creation and revocation are written to the audit
+log with who did them. `server api-key create --actor <id> --role <role>` makes
+an operator key for a member (default: `system:server-cli` as owner); with
+`--team <id>` and no `--project`, or with `--team-wide`, the key is team-wide. Keys that
+existed before roles were mapped once, at upgrade, to an owner of their team.
 
 ## Rate limiting, quota, and usage metering
 
@@ -54,10 +92,11 @@ default) means no rate limit, no quota, and no metering, so behavior is unchange
 
 ## Connecting an MCP client (key issuance + connect)
 
-- `POST /v1/keys` (**write** scope) mints a **read-only** API key for the caller's
-  team and returns the paste-ready connect command. The raw key is shown **once**.
-  Body: `{ "expiresInDays"?: number }`. Minting requires write scope so a read key
-  can't escalate into more keys.
+- `POST /v1/keys` (**write** scope, admin or owner) mints a **read-only** API key for the
+  caller's team and returns the paste-ready connect command. The raw key is shown **once**.
+  Body: `{ "expiresInDays"?: number }`. The new key belongs to the caller's member, so it
+  is revoked when they are removed. Minting requires write scope so a read key can't
+  escalate into more keys.
 
   ```json
   {

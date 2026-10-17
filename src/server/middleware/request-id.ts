@@ -11,7 +11,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 // clean (UUID v4 OR a small whitelist of [a-zA-Z0-9-_] up to 64 chars).
 //
 // Anti-pattern guard: never trust the inbound id for auth — this is purely
-// an audit/log correlator. Auth still flows through requirePostgresServerAuth.
+// an audit/log correlator. Auth still flows through requirePostgresPermission.
 
 const REQUEST_ID_HEADER = 'x-request-id';
 const REQUEST_ID_MAX_LENGTH = 64;

@@ -50,8 +50,10 @@ describe('POST /v1/keys + GET /v1/connect', () => {
     const project = await storage.projects.create({ teamId: team.id, name: 'p' });
 
     const w = newApiKey(); writeKey = w.raw;
+    await storage.teams.ensureMember({ teamId: team.id, userId: 't', role: 'owner' });
     await storage.auth.createApiKey({ keyHash: w.hash, teamId: team.id, projectId: project.id, actorId: 't', scopes: ['memories:read', 'memories:write'] });
     const r = newApiKey(); readKey = r.raw;
+    await storage.teams.ensureMember({ teamId: team.id, userId: 't', role: 'owner' });
     await storage.auth.createApiKey({ keyHash: r.hash, teamId: team.id, projectId: project.id, actorId: 't', scopes: ['memories:read'] });
 
     server = new Server({

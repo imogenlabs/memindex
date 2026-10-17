@@ -74,6 +74,7 @@ describe('data deletion (forget)', () => {
     await storage.observations.create({ projectId: op.id, teamId: other.id, kind: 'manual', content: 'other secret' });
 
     const w = newApiKey(); writeKey = w.raw;
+    await storage.teams.ensureMember({ teamId: teamId, userId: 't', role: 'owner' });
     await storage.auth.createApiKey({ keyHash: w.hash, teamId, projectId: null, actorId: 't', scopes: ['memories:read', 'memories:write'] });
 
     server = new Server({

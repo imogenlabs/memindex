@@ -55,6 +55,7 @@ describe('ServerV1PostgresRoutes Phase 6 session endpoints', () => {
 
     const { raw, hash } = newApiKey();
     apiKeyRaw = raw;
+    await storage.teams.ensureMember({ teamId: teamId, userId: 'test', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: hash,
       teamId,
