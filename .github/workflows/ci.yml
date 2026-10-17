@@ -11,6 +11,9 @@ on:
     paths-ignore:
       - 'site/**'
       - '.github/workflows/site.yml'
+  # AMEM-73: start a run by hand (gh workflow run ci.yml --ref main), e.g. to
+  # check that main stays green several runs in a row.
+  workflow_dispatch:
 
 # AMEM-40: a new push replaces the run still going for the same branch, so the one
 # Mac runner is never held by a superseded run.
@@ -125,7 +128,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # min_tests: the fewest tests the shard may report, checked after the run
+        # (AMEM-73). Measured on 17 Oct (run 39008130060): 2532, 2437, 2114 and
+        # 1869 tests, 226 files each. Set 5% under, because bun's shard
+        # boundaries move when a test file is added and a shard can lose a few
+        # files to its neighbour; a run cut short (PR #51 stopped at 62%) still
+        # fails. Only ever raise these numbers.
+        include:
+          - { shard: 1, min_tests: 2405 }
+          - { shard: 2, min_tests: 2315 }
+          - { shard: 3, min_tests: 2008 }
+          - { shard: 4, min_tests: 1775 }
     steps:
       - uses: actions/checkout@v4
 
@@ -172,7 +185,29 @@ jobs:
         # AMEM-40: 30 s per test is a hang guard; the self-hosted runners are slower than GitHub's.
         # AMEM-73: bun's --shard gives each job a quarter of the test files, the same
         # split on every run.
-        run: bun test tests --shard=${{ matrix.shard }}/4 --timeout 30000
+        run: bun test tests --shard=${{ matrix.shard }}/4 --timeout 30000 2>&1 | tee "$RUNNER_TEMP/bun-test.log"
+
+      # AMEM-73: bun exits 0 when a test calls process.exit(0), so a green exit
+      # code alone does not prove the shard ran. Require bun's own summary for
+      # this shard and at least min_tests tests. Tests that start a child
+      # `bun test` print their own one-file summary into the same log, so the
+      # largest count across 100+ files is the shard's.
+      - name: Check the shard ran all its tests
+        env:
+          MIN_TESTS: ${{ matrix.min_tests }}
+        run: |
+          summary=$(grep -aoE 'Ran [0-9]+ tests? across [0-9]+ files?' "$RUNNER_TEMP/bun-test.log" \
+            | awk '{ if ($5 >= 100 && $2 > best) { best = $2; line = $0 } } END { print line }')
+          if [ -z "$summary" ]; then
+            echo "::error::bun printed no summary for this shard: the run ended early (a process.exit in a test?)"
+            exit 1
+          fi
+          ran=$(echo "$summary" | awk '{ print $2 }')
+          echo "$summary (minimum $MIN_TESTS)"
+          if [ "$ran" -lt "$MIN_TESTS" ]; then
+            echo "::error::shard ${{ matrix.shard }} ran $ran tests, fewer than the $MIN_TESTS it must run"
+            exit 1
+          fi
 
   # AMEM-19: the whole suite on macOS, on every pull request. Michael's daily
   # machine is a Mac and the Linux job cannot see its differences (BSD tools,

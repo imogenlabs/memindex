@@ -73,6 +73,12 @@ small workflows) or `r730xd` (r730xd-ci-1..4, 32 GB each; the test shards). Sinc
 - The other jobs (postgres, chroma round-trip, sync-hub, sync-api, clean-room, server-runtime e2e at 40 min after a
   29.8 min run) are unchanged.
 
+A green exit code alone does not prove a run: `process.exit(0)` inside the bun test process ends the run with exit 0
+(PR #51 went green after 5,564 of ~9,000 tests). So `tests/preload.ts` makes `process.exit` throw in the test process
+(stub it with `spyOn(process, 'exit')` where a test checks exit handling), and each shard then requires bun's own
+"Ran N tests across M files" summary with at least `min_tests` tests (set in the shard matrix in `ci.yml`, 5% under the
+measured count; only ever raise them). `workflow_dispatch` lets a run be started by hand.
+
 Timing in tests: wait on the real event (a child exiting, a page reporting, a tailer reaching the end of the file), and
 keep a fixed timer only as a hang guard sized for a busy runner, with the reason written next to it. Chrome-driven tests
 use `tests/helpers/browser-wait.ts`, which also fails at once if Chrome exits. Never delete or skip a test to go green.
