@@ -70,6 +70,15 @@ export class PostgresAuthRepository {
     if (input.projectId && input.teamId) {
       await assertProjectOwnership(this.client, input.projectId, input.teamId);
     }
+    if (input.teamId) {
+      // AMEM-63: every key belongs to a member, and the auth check refuses a
+      // key whose actor is not one. Fail here, where the mistake is made,
+      // rather than as an unexplained 403 on first use. Inside a transaction
+      // the member row stays locked until commit, so a removal running at the
+      // same time waits and then revokes this key too (or runs first, and this
+      // check finds no member).
+      await assertTeamMember(this.client, input.teamId, input.actorId);
+    }
     const id = input.id ?? newId();
     const row = await queryOne<ApiKeyRow>(
       this.client,
@@ -131,9 +140,32 @@ export class PostgresAuthRepository {
     return mapAuditLogRow(row!);
   }
 
+  /** The team's keys, newest first. Never returns the hash. */
+  async listApiKeysForTeam(teamId: string): Promise<Array<Omit<PostgresApiKey, 'keyHash'> & { lastUsedAtEpoch: number | null }>> {
+    const result = await this.client.query<ApiKeyRow & { last_used_at: Date | null }>(
+      'SELECT * FROM api_keys WHERE team_id = $1 ORDER BY created_at DESC, id',
+      [teamId]
+    );
+    return result.rows.map(row => {
+      const { keyHash: _hash, ...rest } = mapApiKeyRow(row);
+      return { ...rest, lastUsedAtEpoch: toDate(row.last_used_at)?.getTime() ?? null };
+    });
+  }
+
   async getApiKeyByHash(keyHash: string): Promise<PostgresApiKey | null> {
     const row = await queryOne<ApiKeyRow>(this.client, 'SELECT * FROM api_keys WHERE key_hash = $1', [keyHash]);
     return row ? mapApiKeyRow(row) : null;
+  }
+}
+
+async function assertTeamMember(client: PostgresQueryable, teamId: string, userId: string): Promise<void> {
+  const row = await queryOne<{ user_id: string }>(
+    client,
+    'SELECT user_id FROM team_members WHERE team_id = $1 AND user_id = $2 FOR SHARE',
+    [teamId, userId]
+  );
+  if (!row) {
+    throw new Error('actor_id must be a member of team_id');
   }
 }
 

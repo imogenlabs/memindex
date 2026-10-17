@@ -32,11 +32,13 @@ describe('POST /v1/memories generationKey', () => {
     projectId = project.id;
     const { raw, hash } = newApiKey();
     apiKey = raw;
+    await storage.teams.ensureMember({ teamId: team.id, userId: 'test', role: 'owner' });
     await storage.auth.createApiKey({ keyHash: hash, teamId: team.id, projectId,
       actorId: 'test', scopes: ['memories:read', 'memories:write'] });
     teamId = team.id;
     const writeOnly = newApiKey();
     writeOnlyApiKey = writeOnly.raw;
+    await storage.teams.ensureMember({ teamId: teamId, userId: 'writer', role: 'owner' });
     await storage.auth.createApiKey({ keyHash: writeOnly.hash, teamId, projectId,
       actorId: 'writer', scopes: ['memories:write'] });
     server = new Server({ getInitializationComplete: () => true, getMcpReady: () => true,

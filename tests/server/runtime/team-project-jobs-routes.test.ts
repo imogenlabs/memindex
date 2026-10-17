@@ -68,6 +68,7 @@ describe('Phase 11 — team/project queue listing endpoints', () => {
 
     const teamAKeyMaterial = newApiKey();
     teamAKey = teamAKeyMaterial.raw;
+    await storage.teams.ensureMember({ teamId: teamAId, userId: 'system:phase11-team-a-key', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: teamAKeyMaterial.hash,
       teamId: teamAId,
@@ -78,6 +79,7 @@ describe('Phase 11 — team/project queue listing endpoints', () => {
 
     const projectA1KeyMaterial = newApiKey();
     projectA1Key = projectA1KeyMaterial.raw;
+    await storage.teams.ensureMember({ teamId: teamAId, userId: 'system:phase11-project-a1-key', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: projectA1KeyMaterial.hash,
       teamId: teamAId,
@@ -88,6 +90,7 @@ describe('Phase 11 — team/project queue listing endpoints', () => {
 
     const teamBKeyMaterial = newApiKey();
     teamBKey = teamBKeyMaterial.raw;
+    await storage.teams.ensureMember({ teamId: teamBId, userId: 'system:phase11-team-b-key', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: teamBKeyMaterial.hash,
       teamId: teamBId,

@@ -71,6 +71,7 @@ describe('Phase 11 — ProviderObservationGenerator scope enforcement', () => {
     foreignTeamId = foreignTeam.id;
     projectId = project.id;
 
+    await storage.teams.ensureMember({ teamId: teamId, userId: 'system:phase11-test', role: 'owner' });
     const apiKey = await storage.auth.createApiKey({
       keyHash: 'h_' + crypto.randomUUID().replaceAll('-', ''),
       teamId,

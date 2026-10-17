@@ -68,6 +68,7 @@ describe('AMEM-10 shared memory across machines (MCP over HTTP)', () => {
     const strangerProject = await storage.projects.create({ teamId: stranger.id, name: 'p' });
     const strangerKey = newApiKey();
     otherTeamKey = strangerKey.raw;
+    await storage.teams.ensureMember({ teamId: stranger.id, userId: 'test', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: strangerKey.hash, teamId: stranger.id, projectId: strangerProject.id,
       actorId: 'test', scopes: ['memories:read', 'memories:write'],
@@ -109,6 +110,7 @@ describe('AMEM-10 shared memory across machines (MCP over HTTP)', () => {
   // One "machine": its own key, its own write path, its own MCP connection.
   async function addMachine(): Promise<{ id: string; key: string }> {
     const { raw, hash } = newApiKey();
+    await storage.teams.ensureMember({ teamId: teamId, userId: 'machine', role: 'owner' });
     const created = await storage.auth.createApiKey({
       keyHash: hash, teamId, projectId, actorId: 'machine', scopes: ['memories:read', 'memories:write'],
     });

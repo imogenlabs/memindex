@@ -72,6 +72,7 @@ describe('paid-readiness (usage metering, rate limit, quota)', () => {
     teamId = team.id;
     projectId = project.id;
     const { raw, hash } = newApiKey();
+    await storage.teams.ensureMember({ teamId: teamId, userId: 't', role: 'owner' });
     const key = await storage.auth.createApiKey({ keyHash: hash, teamId, projectId, actorId: 't', scopes: ['memories:read'] });
     apiKeyId = key.id;
     void raw;
@@ -160,6 +161,7 @@ describe('paid-readiness (usage metering, rate limit, quota)', () => {
   it('GET /v1/usage returns the team usage (array-middleware wiring works)', async () => {
     await new PostgresUsageRepository(pool as never).record({ teamId, kind: 'observation', quantity: 3 });
     const { raw, hash } = newApiKey();
+    await storage.teams.ensureMember({ teamId: teamId, userId: 't', role: 'owner' });
     await storage.auth.createApiKey({ keyHash: hash, teamId, projectId, actorId: 't', scopes: ['memories:read'] });
 
     const server = new Server({

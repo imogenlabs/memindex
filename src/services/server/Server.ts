@@ -187,6 +187,12 @@ export function applySecurityHeaders(res: Response): void {
 export interface ServerRouteEntry {
   method: string;
   path: string;
+  /**
+   * AMEM-63: the permission action the route's guard checks, read from the
+   * live handler chain (a guard tagged with `.permission`). Null when the
+   * route has no such guard.
+   */
+  permission: string | null;
 }
 
 export class Server {
@@ -242,14 +248,20 @@ export class Server {
     for (const raw of stack) {
       const layer = raw as {
         name?: string;
-        route?: { path: string; methods: Record<string, boolean> };
+        route?: { path: string; methods: Record<string, boolean>; stack?: Array<{ handle?: unknown }> };
       };
       if (layer.route) {
+        const permissions = (layer.route.stack ?? [])
+          .map(item => (item.handle as { permission?: unknown } | undefined)?.permission)
+          .filter((p): p is string => typeof p === 'string');
+        // More than one guard on a route would make "which rule applies" a
+        // question; report it so the census fails instead of guessing.
+        const permission = permissions.length === 0 ? null : permissions.join('+');
         for (const method of Object.keys(layer.route.methods)) {
-          routes.push({ method: method.toUpperCase(), path: layer.route.path });
+          routes.push({ method: method.toUpperCase(), path: layer.route.path, permission });
         }
       } else if (layer.name === 'serveStatic') {
-        routes.push({ method: 'GET', path: '<static files>' });
+        routes.push({ method: 'GET', path: '<static files>', permission: null });
       }
     }
     return routes;

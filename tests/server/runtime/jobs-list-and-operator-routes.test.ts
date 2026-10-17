@@ -60,6 +60,7 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
 
     const writeMaterial = newApiKey();
     writeKey = writeMaterial.raw;
+    await storage.teams.ensureMember({ teamId: teamId, userId: 'system:phase12-write', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: writeMaterial.hash,
       teamId,
@@ -70,6 +71,7 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
 
     const adminMaterial = newApiKey();
     adminKey = adminMaterial.raw;
+    await storage.teams.ensureMember({ teamId: teamId, userId: 'system:phase12-admin', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: adminMaterial.hash,
       teamId,

@@ -66,6 +66,7 @@ describe('Phase 9 compat adapters', () => {
     // Team-scoped key (no project): /v1/events allowed; compat refused.
     const teamKey = newApiKey();
     apiKeyRaw = teamKey.raw;
+    await storage.teams.ensureMember({ teamId: teamId, userId: 'test', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: teamKey.hash,
       teamId,
@@ -76,6 +77,7 @@ describe('Phase 9 compat adapters', () => {
     // Project-scoped key (required by compat).
     const projKey = newApiKey();
     projectScopedApiKey = projKey.raw;
+    await storage.teams.ensureMember({ teamId: teamId, userId: 'test', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: projKey.hash,
       teamId,

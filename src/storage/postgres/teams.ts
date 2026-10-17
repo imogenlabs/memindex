@@ -78,6 +78,22 @@ export class PostgresTeamsRepository {
     return mapTeamMemberRow(row!);
   }
 
+  /**
+   * Make userId a member with `role` unless they already are one, in which
+   * case their role is left alone (never promotes or demotes). For the
+   * operator paths that mint keys for a system actor (CLI, hook bootstrap).
+   */
+  async ensureMember(input: { teamId: string; userId: string; role: PostgresTeamRole }): Promise<void> {
+    await this.client.query(
+      `
+        INSERT INTO team_members (team_id, user_id, role)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (team_id, user_id) DO NOTHING
+      `,
+      [input.teamId, input.userId, input.role]
+    );
+  }
+
   async getByIdForUser(input: {
     id: string;
     userId: string;

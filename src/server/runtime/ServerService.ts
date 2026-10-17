@@ -22,6 +22,7 @@ import {
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { killProcessTree } from '../../shared/kill-process-tree.js';
 import { ServerV1PostgresRoutes } from '../routes/v1/ServerV1PostgresRoutes.js';
+import { ServerV1MembersRoutes } from '../routes/v1/ServerV1MembersRoutes.js';
 import { SessionsObservationsAdapter } from '../compat/SessionsObservationsAdapter.js';
 import { SessionsSummarizeAdapter } from '../compat/SessionsSummarizeAdapter.js';
 import { ActiveServerQueueManager } from './ActiveServerQueueManager.js';
@@ -213,6 +214,11 @@ export class ServerService {
       authMode: this.graph.authMode === 'disabled' ? 'api-key' : this.graph.authMode,
     });
     server.registerRoutes(v1Routes);
+    // AMEM-63: members, invites and keys.
+    server.registerRoutes(new ServerV1MembersRoutes({
+      pool: this.graph.postgres.pool,
+      authMode: this.graph.authMode === 'disabled' ? 'api-key' : this.graph.authMode,
+    }));
     for (const handler of this.extensions.flatMap(e => e.routes?.(extensionContext) ?? [])) {
       server.registerRoutes(handler);
     }
@@ -631,27 +637,45 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
         .split(',')
         .map((scope: string) => scope.trim())
         .filter(Boolean);
-      // Resolve team/project. If the caller passed --team/--project, honor
-      // them. Otherwise, run the server bootstrap to get-or-create the
-      // local team+project, then create a NEW key against those IDs with
-      // the caller's requested scopes (the bootstrap key uses hook scopes,
-      // which is the wrong default for an arbitrary CLI-issued key).
+      // Resolve team/project. With --team, the key is for that team: limited
+      // to --project when given, otherwise team-wide (AMEM-63: managing
+      // members and keys needs a team-wide key). Without --team, run the
+      // server bootstrap to get-or-create the local team+project and create a
+      // NEW key against those ids with the caller's requested scopes (the
+      // bootstrap key uses hook scopes, which is the wrong default for an
+      // arbitrary CLI-issued key); --team-wide leaves the project off it.
       let teamId = options.team ?? null;
-      let projectId = options.project ?? null;
-      if (!teamId || !projectId) {
+      let projectId = options.team ? options.project ?? null : null;
+      if (!teamId) {
         const { bootstrapServerApiKey } = await import('../../services/hooks/server-bootstrap.js');
         const result = await bootstrapServerApiKey({ pool, closePool: false });
         teamId = result.teamId;
-        projectId = result.projectId;
+        projectId = options['team-wide'] ? null : result.projectId;
       }
       const rawKey = `cmem_${randomBytes(24).toString('hex')}`;
       const keyHash = createHash('sha256').update(rawKey).digest('hex');
+      // AMEM-63: a key belongs to a member. --actor names one (default: the
+      // operator CLI). An actor that is not yet a member joins with --role
+      // (default owner: this runs on the server itself, with database access);
+      // an existing member keeps the role they have.
+      const actorId = options.actor ?? 'system:server-cli';
+      const role = options.role ?? 'owner';
+      if (!['owner', 'admin', 'member', 'viewer'].includes(role)) {
+        console.error('--role must be owner, admin, member or viewer');
+        process.exit(1);
+      }
+      const { PostgresTeamsRepository } = await import('../../storage/postgres/teams.js');
+      await new PostgresTeamsRepository(pool).ensureMember({
+        teamId,
+        userId: actorId,
+        role: role as 'owner' | 'admin' | 'member' | 'viewer',
+      });
       const created = await repo.createApiKey({
         keyHash,
         teamId,
         projectId,
         scopes,
-        actorId: 'system:server-cli',
+        actorId,
       });
       console.log(JSON.stringify({
         id: created.id,
@@ -659,6 +683,7 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
         name: options.name ?? 'server-api-key',
         teamId,
         projectId,
+        actorId,
         scopes,
       }, null, 2));
       return;
@@ -844,6 +869,9 @@ interface CliFlagValues {
   team?: string;
   project?: string;
   name?: string;
+  actor?: string;
+  role?: string;
+  'team-wide'?: boolean;
   limit?: string;
   offset?: string;
   status?: string;
@@ -859,6 +887,9 @@ function parseFlagArgs(argv: string[]): CliFlagValues {
       team: { type: 'string' },
       project: { type: 'string' },
       name: { type: 'string' },
+      actor: { type: 'string' },
+      role: { type: 'string' },
+      'team-wide': { type: 'boolean' },
       limit: { type: 'string' },
       offset: { type: 'string' },
       status: { type: 'string' },

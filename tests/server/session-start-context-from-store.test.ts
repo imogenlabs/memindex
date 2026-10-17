@@ -82,6 +82,7 @@ describe('server-runtime session start reads the shared store', () => {
 
     const key = newApiKey();
     apiKey = key.raw;
+    await storage.teams.ensureMember({ teamId: teamId, userId: 't', role: 'owner' });
     await storage.auth.createApiKey({
       keyHash: key.hash, teamId, projectId: null, actorId: 't', scopes: ['memories:read', 'memories:write'],
     });

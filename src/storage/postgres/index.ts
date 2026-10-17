@@ -19,6 +19,7 @@ export * from './auth.js';
 export * from './config.js';
 export * from './data-deletion.js';
 export * from './generation-jobs.js';
+export * from './members.js';
 export * from './observations.js';
 export * from './pool.js';
 export * from './projects.js';

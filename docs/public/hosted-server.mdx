@@ -107,10 +107,11 @@ is written to `audit_log` as an `observation.read` event, the same as
 
 Two routes turn "I have a server" into "Claude Code is recalling my cloud memory":
 
-- **`POST /v1/keys`** (requires `memories:write`) mints a **read-only** API key for
-  the caller's team and returns a paste-ready connect command. The raw key appears
-  **once**. Body: `{ "expiresInDays"?: number }`. Minting requires write scope so a
-  read-only key can't escalate itself into more keys.
+- **`POST /v1/keys`** (requires `memories:write` and the admin or owner role) mints a
+  **read-only** API key for the caller's team and returns a paste-ready connect
+  command. The raw key appears **once**. Body: `{ "expiresInDays"?: number }`.
+  Minting requires write scope so a read-only key can't escalate itself into more
+  keys, and the new key belongs to the caller, so it goes when they leave the team.
 
   ```json
   {
@@ -136,6 +137,19 @@ a different store than the Postgres `api_keys` these routes authenticate against
 wiring the better-auth org → team mapping is the remaining piece, and the biggest
 part of the devex work still ahead.
 </Warning>
+
+## Team roles
+
+Every key belongs to a team member with one of four roles: **owner**, **admin**,
+**member** or **viewer** (read-only). Viewers search and read; members also write
+and delete single memories; admins also purge a project, manage keys and manage
+members; owners can do everything, and a team always keeps at least one owner.
+A key never does more than its member's role or its own scopes. Roles are read on
+every request, so a role change or a removal takes effect on the next call, and
+removing a member revokes their keys. Admins invite people with
+`POST /v1/members/invites`; the invitee redeems the token at
+`POST /v1/invites/accept` and gets their first key. The full table is in the
+server API reference.
 
 ## Paid-readiness: rate limiting, quotas, metering
 
@@ -274,6 +288,13 @@ POST   /v1/search
 POST   /v1/context
 ALL    /v1/mcp                    # remote authenticated MCP recall
 POST   /v1/keys                   # mint a read-only key (write scope)
+GET    /v1/keys                   # the team's keys, no secrets (admin)
+DELETE /v1/keys/:id               # revoke a key (admin)
+GET    /v1/members                # members and roles (admin)
+POST   /v1/members/invites        # single-use, expiring invite token (admin)
+POST   /v1/invites/accept         # redeem a token: join + first key (no API key)
+PATCH  /v1/members/:userId        # change a role (admin)
+DELETE /v1/members/:userId        # remove a member and revoke their keys (admin)
 GET    /v1/connect                # connect command with key placeholder
 GET    /v1/usage                  # current-month usage totals
 DELETE /v1/projects/:projectId/memory   # purge a whole project
