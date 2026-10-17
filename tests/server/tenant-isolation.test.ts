@@ -284,6 +284,7 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'GET <static files>': 'viewer assets; static files shipped with the package',
   'POST /api/admin/restart': 'operator-only: loopback and not proxied (see "admin routes"); never called directly',
   'POST /api/admin/shutdown': 'operator-only: loopback and not proxied (see "admin routes"); never called directly',
+  'POST /api/admin/promote': 'operator-only: loopback and not proxied (see "admin routes"); the server runtime is never a worker standby, so it answers 409',
   'GET /api/admin/doctor': 'operator-only: loopback and not proxied (see "admin routes")',
 };
 
@@ -906,6 +907,7 @@ describe('tenant isolation (AMEM-13)', () => {
       it(`refuses a request that arrives with ${name}`, async () => {
         expect(await adminCall('POST', '/api/admin/shutdown', headers)).toBe(403);
         expect(await adminCall('POST', '/api/admin/restart', headers)).toBe(403);
+        expect(await adminCall('POST', '/api/admin/promote', headers)).toBe(403);
         expect(await adminCall('GET', '/api/admin/doctor', headers)).toBe(403);
       });
     }

@@ -11,6 +11,7 @@ import { isWorkerAutostartDisabled } from "./worker-autostart.js";
 import { viewerBaseUrl } from "./viewer-url.js";
 import { formatHostForUrl } from "./worker-url.js";
 import { readOwnedWorkerPidInfo } from "../supervisor/index.js";
+import { isPidAlive } from "../supervisor/process-registry.js";
 import { emitDiagnostic } from "./hook-io.js";
 import { captureCliEvent } from "../services/telemetry/cli-telemetry.js";
 import { checkVersionMatch, isPortInUse } from "../services/infrastructure/index.js";
@@ -29,6 +30,21 @@ import { sanitizeEnv } from "../supervisor/env-sanitizer.js";
 import { killProcessTree } from "./kill-process-tree.js";
 import { writeJsonFileAtomic } from "./atomic-json.js";
 import { findMissingPluginDependencies } from "./plugin-dependency-closure.js";
+import {
+  STANDBY_FAILURE_BACKOFF_MS,
+  STANDBY_HEALTH_WAIT_MS as DEFAULT_STANDBY_HEALTH_WAIT_MS,
+  STANDBY_SELF_EXIT_MS,
+  WORKER_STANDBY_ENV,
+  clearStandbyAttempt,
+  clearStandbyFailure,
+  clearStandbyRecord,
+  readStandbyAttempt,
+  writeStandbyAttempt,
+  readStandbyRecord,
+  recentStandbyFailure,
+  recordStandbyFailure,
+  type WorkerStandbyRecord,
+} from "./worker-standby.js";
 
 function readTimeoutEnv(
   envName: string,
@@ -58,6 +74,13 @@ const HOOK_READINESS_TIMEOUT_MS = readTimeoutEnv(
   'MEMINDEX_HOOK_READINESS_TIMEOUT_MS',
   getTimeout(HOOK_TIMEOUTS.HOOK_READINESS_WAIT),
   { min: 0, max: 300000 }
+);
+
+/** How long a launcher with no hook deadline waits for an updated worker to answer (AMEM-78). */
+const STANDBY_HEALTH_WAIT_MS = readTimeoutEnv(
+  'MEMINDEX_WORKER_STANDBY_WAIT_MS',
+  DEFAULT_STANDBY_HEALTH_WAIT_MS,
+  { min: 500, max: 300000 }
 );
 
 /**
@@ -1238,6 +1261,294 @@ async function killWorkerForRecycle(
   return true;
 }
 
+/**
+ * What the start-before-stop handover (AMEM-78) left behind:
+ * - promoted: the old worker is stopped and the new one owns the worker port;
+ * - old-stopped: the old worker is stopped but the new one could not take the
+ *   port, so the caller starts a worker the usual way;
+ * - kept-old: the old worker was not touched and is still serving;
+ * - failed: the old worker could not be stopped cleanly; nothing to use now.
+ * After promoted and old-stopped the caller holds the spawn lock.
+ */
+type StandbyHandover = 'promoted' | 'old-stopped' | 'kept-old' | 'failed';
+
+interface StandbyHealth {
+  answered: boolean;
+  version: string | null;
+}
+
+/** A standby always listens on loopback, whatever host the worker port uses (see WorkerService.startStandby). */
+function standbyUrl(port: number, apiPath: string): string {
+  return `http://127.0.0.1:${port}${apiPath}`;
+}
+
+/** Ask a standby for its health. Counts only an answer from the recorded process, in standby. */
+async function probeStandby(record: WorkerStandbyRecord, timeoutMs: number): Promise<StandbyHealth> {
+  if (timeoutMs <= 0) return { answered: false, version: null };
+  try {
+    const response = await fetchWithTimeout(standbyUrl(record.port, '/api/health'), {}, timeoutMs);
+    const body = await response.json() as { pid?: unknown; standby?: unknown; version?: unknown };
+    if (body.pid !== record.pid || body.standby !== true) return { answered: false, version: null };
+    return { answered: true, version: typeof body.version === 'string' ? body.version : null };
+  } catch {
+    return { answered: false, version: null };
+  }
+}
+
+/** Stop a standby that just answered as itself on its recorded port. */
+function stopStandbyProcess(record: WorkerStandbyRecord): void {
+  try {
+    process.kill(record.pid, 'SIGKILL');
+  } catch (error: unknown) {
+    logger.debug('SYSTEM', 'Could not stop the standby worker', {
+      pid: record.pid,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+  clearStandbyRecord(record.pid);
+}
+
+type StandbySearch =
+  | { kind: 'ready'; record: WorkerStandbyRecord }
+  | { kind: 'failed'; reason: string }
+  | { kind: 'out-of-budget' };
+
+/**
+ * A healthy standby of the expected version: one an earlier hook already
+ * started (picked up, never started twice), or a new one from the resolved
+ * script. Called with the spawn lock held.
+ */
+async function findOrStartStandby(
+  scriptPath: string | null,
+  expectedVersion: string,
+  buildKey: string | null,
+  deadlineAt: number | null,
+): Promise<StandbySearch> {
+  const search = await searchForStandby(scriptPath, expectedVersion, buildKey, deadlineAt);
+  if (search.kind !== 'out-of-budget') clearStandbyAttempt();
+  return search;
+}
+
+async function searchForStandby(
+  scriptPath: string | null,
+  expectedVersion: string,
+  buildKey: string | null,
+  deadlineAt: number | null,
+): Promise<StandbySearch> {
+  const existing = readStandbyRecord();
+  const health = existing === null
+    ? null
+    : await probeStandby(existing, boundedByBudget(HEALTH_CHECK_TIMEOUT_MS, deadlineAt));
+  if (existing !== null && health !== null) {
+    if (health.answered && health.version === expectedVersion) {
+      logger.info('SYSTEM', 'Found the updated worker already waiting to take over', { pid: existing.pid, port: existing.port });
+      return { kind: 'ready', record: existing };
+    }
+  }
+
+  const notAnswered: StandbySearch = {
+    kind: 'failed',
+    reason: `it did not answer its health check within ${Math.round(STANDBY_HEALTH_WAIT_MS / 1000)} seconds; the worker log has the reason`,
+  };
+
+  if (existing !== null && health !== null) {
+    if (health.answered) {
+      stopStandbyProcess(existing);
+    } else {
+      // A missed probe is not proof it is gone, and the record is the only way
+      // to find it: while the standby could still be alive (it leaves on its
+      // own after STANDBY_SELF_EXIT_MS), keep waiting on it. Past that, or once
+      // its own wait has run out, the record is retired without signalling
+      // anything, since its PID may by now belong to another process.
+      const startedAtMs = Date.parse(existing.startedAt);
+      const ageMs = Number.isFinite(startedAtMs) ? Date.now() - startedAtMs : Number.POSITIVE_INFINITY;
+      if (ageMs < STANDBY_SELF_EXIT_MS && isPidAlive(existing.pid)) {
+        // At least one more short look, so one slow probe never fails a
+        // standby that has already answered an earlier hook.
+        const ownDeadline = Math.min(
+          startedAtMs + STANDBY_SELF_EXIT_MS,
+          Math.max(startedAtMs + STANDBY_HEALTH_WAIT_MS, Date.now() + 2_000),
+        );
+        const waited = await waitForStandby(expectedVersion, ownDeadline, deadlineAt, notAnswered);
+        if (waited.kind === 'failed') clearStandbyRecord(existing.pid);
+        return waited;
+      }
+      clearStandbyRecord(existing.pid);
+    }
+  }
+
+  // An earlier hook launched this bundle and ran out of time: keep waiting on
+  // that launch rather than starting it again, and call it failed once the
+  // whole wait has passed.
+  const attempt = buildKey === null ? null : readStandbyAttempt();
+  if (attempt !== null && attempt.buildKey === buildKey) {
+    if (Date.now() - attempt.launchedAtMs >= STANDBY_HEALTH_WAIT_MS) return notAnswered;
+    return waitForStandby(expectedVersion, attempt.launchedAtMs + STANDBY_HEALTH_WAIT_MS, deadlineAt, notAnswered);
+  }
+
+  const runtimePath = resolveWorkerRuntimePath();
+  if (!runtimePath) {
+    return { kind: 'failed', reason: 'Bun, which runs the worker, was not found' };
+  }
+  if (!scriptPath) {
+    return { kind: 'failed', reason: 'the new worker program (worker-service.cjs) was not found' };
+  }
+
+  logger.info('SYSTEM', 'Starting the updated worker next to the running one', { runtimePath, scriptPath });
+  let spawned: number | undefined;
+  try {
+    spawned = spawnDetachedWorkerDaemon(
+      runtimePath,
+      scriptPath,
+      sanitizeEnv({
+        ...process.env,
+        MEMINDEX_WORKER_PORT: String(getWorkerPort()),
+        [WORKER_STANDBY_ENV]: '1',
+      }),
+      process.platform,
+      remainingBudgetMs(deadlineAt) ?? undefined,
+    );
+  } catch (error: unknown) {
+    return { kind: 'failed', reason: `it could not be launched (${error instanceof Error ? error.message : String(error)})` };
+  }
+  if (spawned === undefined) {
+    return { kind: 'failed', reason: 'it could not be launched' };
+  }
+  const launchedAtMs = Date.now();
+  if (buildKey !== null) writeStandbyAttempt({ buildKey, launchedAtMs });
+  return waitForStandby(expectedVersion, launchedAtMs + STANDBY_HEALTH_WAIT_MS, deadlineAt, notAnswered);
+}
+
+async function waitForStandby(
+  expectedVersion: string,
+  ownDeadline: number,
+  deadlineAt: number | null,
+  notAnswered: StandbySearch,
+): Promise<StandbySearch> {
+  const waitUntil = Math.min(ownDeadline, deadlineAt ?? Number.POSITIVE_INFINITY);
+  while (Date.now() < waitUntil) {
+    const record = readStandbyRecord();
+    if (record !== null) {
+      const health = await probeStandby(record, Math.min(1000, waitUntil - Date.now()));
+      if (health.answered) {
+        if (health.version === expectedVersion) return { kind: 'ready', record };
+        stopStandbyProcess(record);
+        return {
+          kind: 'failed',
+          reason: `it reports version ${health.version ?? 'unknown'} instead of ${expectedVersion}; the installed files are mislabelled`,
+        };
+      }
+    }
+    const pauseMs = Math.min(200, waitUntil - Date.now());
+    if (pauseMs > 0) await new Promise<void>(resolve => setTimeout(resolve, pauseMs));
+  }
+  // The hook's own deadline ended the wait: the standby may still come up,
+  // and the next hook picks it up from its record.
+  if (Date.now() < ownDeadline) return { kind: 'out-of-budget' };
+  return notAnswered;
+}
+
+async function promoteStandby(record: WorkerStandbyRecord, timeoutMs: number): Promise<string | null> {
+  try {
+    const response = await fetchWithTimeout(standbyUrl(record.port, '/api/admin/promote'), { method: 'POST' }, timeoutMs);
+    if (response.ok) return null;
+    const body = await response.json().catch(() => ({})) as { message?: unknown };
+    return typeof body.message === 'string' ? body.message : `HTTP ${response.status}`;
+  } catch (error: unknown) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+/**
+ * AMEM-78: on a version change, start the new worker and see it answer its
+ * health check BEFORE stopping the old one (plan-16 step 4). The new worker
+ * waits in standby on a free port, touching no data, until the old worker is
+ * gone; only then is it promoted onto the worker port. A new worker that does
+ * not come up costs nothing: the old one keeps serving, the reason is logged,
+ * and the same bundle is not tried again for STANDBY_FAILURE_BACKOFF_MS.
+ */
+async function handOverToStandby(options: {
+  scriptPath: string | null;
+  pluginVersion: string;
+  workerVersion: string | null;
+  buildKey: string | null;
+  deadlineAt: number | null;
+  outOfBudget: (step: string) => boolean;
+}): Promise<StandbyHandover> {
+  const { scriptPath, pluginVersion, workerVersion, buildKey, deadlineAt, outOfBudget } = options;
+  const runningVersion = workerVersion ?? 'unknown';
+
+  const recentFailure = recentStandbyFailure(buildKey);
+  if (recentFailure !== null) {
+    logger.debug('SYSTEM', 'Keeping the running worker: this update failed to start a short while ago', {
+      pluginVersion,
+      workerVersion,
+      failedAt: recentFailure.failedAt,
+      reason: recentFailure.reason,
+    });
+    return 'kept-old';
+  }
+
+  // Only start a new worker when the old one can be stopped afterwards.
+  const incumbent = readOwnedWorkerPidInfo();
+  if (incumbent === null || incumbent.port !== getWorkerPort()) {
+    logger.error('SYSTEM', 'Stale worker is serving the port but the PID file does not identify it; kill the memindex worker process manually', {
+      port: getWorkerPort(),
+      pidFilePid: incumbent?.pid ?? null,
+      pidFilePort: incumbent?.port ?? null,
+    });
+    return 'failed';
+  }
+
+  if (!acquireSpawnLock()) {
+    logger.info('SYSTEM', 'Another launcher is starting the updated worker; the running worker keeps serving meanwhile');
+    return 'kept-old';
+  }
+  let keepLock = false;
+  try {
+    const search = await findOrStartStandby(scriptPath, pluginVersion, buildKey, deadlineAt);
+    if (search.kind === 'out-of-budget') {
+      logger.info('SYSTEM', 'The updated worker is still starting; the running worker keeps serving until a later hook hands over', {
+        pluginVersion,
+        workerVersion,
+      });
+      return 'kept-old';
+    }
+    if (search.kind === 'failed') {
+      if (buildKey !== null) recordStandbyFailure(buildKey, search.reason);
+      logger.error(
+        'SYSTEM',
+        `The updated MemIndex worker (version ${pluginVersion}) did not start, so the running worker (version ${runningVersion}) keeps serving: ${search.reason}. MemIndex tries the update again in ${Math.round(STANDBY_FAILURE_BACKOFF_MS / 60_000)} minutes, or as soon as the plugin is reinstalled.`,
+        { pluginVersion, workerVersion, scriptPath },
+      );
+      return 'kept-old';
+    }
+
+    // The standby stays for the next hook if this one cannot finish.
+    if (outOfBudget('stale-worker recycle')) return 'kept-old';
+    if (!(await killWorkerForRecycle(deadlineAt, outOfBudget))) return 'failed';
+
+    keepLock = true;
+    const promoteError = await promoteStandby(search.record, boundedByBudget(10_000, deadlineAt));
+    if (promoteError === null) {
+      clearStandbyFailure();
+      logger.info('SYSTEM', 'The updated worker took over from the old one', {
+        from: workerVersion,
+        to: pluginVersion,
+        pid: search.record.pid,
+      });
+      return 'promoted';
+    }
+    logger.warn('SYSTEM', 'The updated worker could not take over the worker port; starting a new worker the usual way', {
+      pluginVersion,
+      reason: promoteError,
+    });
+    return 'old-stopped';
+  } finally {
+    if (!keepLock) releaseSpawnLock();
+  }
+}
+
 export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> {
   // #3434 / plan-17 step 3: a caller spending a hook deadline (UserPromptSubmit
   // session-init) passes its budget. Every probe, wait and spawn step below is
@@ -1276,6 +1587,10 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
   let expectedPluginVersion: string | null = null;
   let recycleBuildKey: string | null = null;
   let recycledStaleWorker = false;
+  // AMEM-78: set when the handover left the spawn lock with this call
+  // (handOverToStandby promoted the new worker, or stopped the old one).
+  let spawnLockFromHandover = false;
+  let promotedStandby = false;
   // Set only when a same-version worker is recycled for never becoming ready,
   // so the storm guard records the recycle once the kill succeeds.
   let neverReadyReadiness: WorkerReadyResult | null = null;
@@ -1366,12 +1681,27 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
         return (await waitForWorkerReadiness(boundedByBudget(HOOK_READINESS_TIMEOUT_MS, deadlineAt))).outcome === 'ready';
       }
 
-      logger.info('SYSTEM', 'Worker version mismatch — killing stale worker', {
+      logger.info('SYSTEM', 'Worker version changed — starting the new worker before stopping the old one', {
         pluginVersion,
         workerVersion,
       });
+      const handover = await handOverToStandby({
+        scriptPath: resolvedScript?.scriptPath ?? null,
+        pluginVersion,
+        workerVersion,
+        buildKey: recycleBuildKey,
+        deadlineAt,
+        outOfBudget,
+      });
+      if (handover === 'failed') return false;
+      if (handover === 'kept-old') {
+        if (outOfBudget('readiness wait')) return false;
+        return (await waitForWorkerReadiness(boundedByBudget(HOOK_READINESS_TIMEOUT_MS, deadlineAt))).outcome === 'ready';
+      }
+      spawnLockFromHandover = true;
+      promotedStandby = handover === 'promoted';
     }
-    if (!(await killWorkerForRecycle(deadlineAt, outOfBudget))) return false;
+    if (!spawnLockFromHandover && !(await killWorkerForRecycle(deadlineAt, outOfBudget))) return false;
     if (neverReadyReadiness !== null && neverReadyRecycleBuildKey !== null) {
       recordNeverReadyRecycle(neverReadyReadiness, neverReadyRecycleBuildKey);
     }
@@ -1400,10 +1730,13 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
   // winner holds the lock through the port-open wait (the spawn isn't "done"
   // until the worker owns the port) and releases in finally on every exit
   // path.
-  if (outOfBudget('lazy spawn')) return false;
-  const spawnLockHeld = acquireSpawnLock();
+  if (outOfBudget('lazy spawn')) {
+    if (spawnLockFromHandover) releaseSpawnLock();
+    return false;
+  }
+  const spawnLockHeld = spawnLockFromHandover || acquireSpawnLock();
   try {
-    if (spawnLockHeld) {
+    if (spawnLockHeld && !promotedStandby) {
       // A stale worker we just killed already proved its port closed
       // (waitForWorkerPortReleased); every other spawn must first prove the port
       // free (#3171).
@@ -1453,7 +1786,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
         }
         return false;
       }
-    } else {
+    } else if (!spawnLockHeld) {
       logger.info('SYSTEM', 'Another launcher holds the spawn lock — skipping lazy-spawn and waiting for its worker');
     }
 
