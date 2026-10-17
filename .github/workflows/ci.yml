@@ -185,6 +185,8 @@ jobs:
         # AMEM-40: 30 s per test is a hang guard; the self-hosted runners are slower than GitHub's.
         # AMEM-73: bun's --shard gives each job a quarter of the test files, the same
         # split on every run.
+        # `shell: bash` adds pipefail, so a failing bun still fails the step through tee.
+        shell: bash
         run: bun test tests --shard=${{ matrix.shard }}/4 --timeout 30000 2>&1 | tee "$RUNNER_TEMP/bun-test.log"
 
       # AMEM-73: bun exits 0 when a test calls process.exit(0), so a green exit
