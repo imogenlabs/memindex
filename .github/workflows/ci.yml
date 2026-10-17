@@ -608,9 +608,17 @@ jobs:
       # AMEM-73: runs on cancellation too, so no e2e container outlives the job.
       - name: Remove this runner's e2e containers
         if: always()
+        # By label, not `docker compose down`: compose would need the compose
+        # files' required variables, which only the e2e script sets.
         run: |
           for project in $(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^memindex-server-e2e-' || true); do
-            docker compose -p "$project" down -v --remove-orphans || true
+            echo "removing e2e project $project"
+            ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
+            if [ -n "$ids" ]; then docker rm -f $ids; fi
+            ids=$(docker network ls -q --filter "label=com.docker.compose.project=$project")
+            if [ -n "$ids" ]; then docker network rm $ids; fi
+            ids=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
+            if [ -n "$ids" ]; then docker volume rm $ids; fi
           done
 
       # AMEM-73: and hand the workspace back (chown, never delete), so the next
