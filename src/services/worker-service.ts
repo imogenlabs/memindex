@@ -1859,6 +1859,41 @@ async function main() {
       process.exit(0);
     }
 
+    case 'import': {
+      // `import [--from <folder or file>] [--dry-run]` (AMEM-69): copy the
+      // memory of the plugin used before, or a MemIndex export file, into
+      // MemIndex. Runs inside the worker when one is up.
+      const { parseArgs } = await import('node:util');
+      let importArgs: { from?: string; dryRun: boolean };
+      try {
+        const { values } = parseArgs({
+          args: process.argv.slice(3),
+          options: { from: { type: 'string' }, 'dry-run': { type: 'boolean' } },
+          strict: true,
+          allowPositionals: false,
+        });
+        importArgs = { from: values.from, dryRun: values['dry-run'] === true };
+      } catch {
+        console.error('Usage: memindex import [--from <folder or file>] [--dry-run]');
+        process.exit(1);
+      }
+      const { runExistingMemoryImportCommand } = await import('./import/memory-import.js');
+      const { formatImportReport } = await import('./import/import-report.js');
+      const { ImportSourceError } = await import('./import/import-payload.js');
+      try {
+        const result = await runExistingMemoryImportCommand(importArgs);
+        for (const line of formatImportReport(result)) console.log(line);
+        process.exit(0);
+      } catch (error) {
+        if (error instanceof ImportSourceError) {
+          console.error(error.message);
+        } else {
+          console.error(`The import stopped: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        process.exit(1);
+      }
+    }
+
     case 'cleanup': {
       const dryRun = process.argv.includes('--dry-run');
       const counts = runOneTimeV12_4_3Cleanup(undefined, { dryRun });

@@ -41,6 +41,7 @@
           "usage/claude-desktop",
           "usage/private-tags",
           "usage/auto-redaction",
+          "usage/import",
           "usage/export-import",
           "usage/memory-ingest",
           "usage/transcript-import",

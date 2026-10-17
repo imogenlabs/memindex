@@ -15,6 +15,7 @@ It works with Claude Code and Codex.
 - **Lets the agent search its memory.** Three search tools work in steps: a short index first, then the timeline around a result, then full details only for what is needed. That keeps searches cheap.
 - **Keeps everything on your machine.** Memory lives in a local SQLite database, with a local vector store for searching by meaning.
 - **Shows you what it knows.** A local web viewer lists every session and observation.
+- **Brings your memory with you.** Switching from another memory plugin? `npx memindex import` copies your existing memory in, with its original dates and projects, and the installer offers to do it when it finds one. Running it twice adds nothing twice.
 
 ## How it works
 

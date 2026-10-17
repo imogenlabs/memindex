@@ -38,6 +38,9 @@ import { extractEresolveBlock, isEresolve, npmErrorCode, runNpmStrict } from '..
 import { PROVIDER_PROMPT_MESSAGE, buildProviderOptions, type PromptProvider } from '../install/provider-choice.js';
 import { hasRetiredHostedSettings, retiredHostedSetupIsSelected, RETIRED_HOSTED_NOTICE } from '../../shared/retired-hosted-memory.js';
 import { hostingOfferLines } from '../install/hosting-offer.js';
+import { offerExistingMemoryImport } from '../install/existing-memory-offer.js';
+import { defaultOldPluginDataDir } from '../../services/import/old-plugin-location.js';
+import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import {
   buildAnthropicMaxLocalSettings,
   buildHostObserverSettings,
@@ -1808,6 +1811,26 @@ export function validateNonInteractiveProvider(
   }
 }
 
+/**
+ * Run `memindex import` with the plugin just installed, so the import goes
+ * through the worker started a moment ago. Output goes straight to the screen.
+ */
+function runImportFromInstaller(version: string): boolean {
+  const bunPath = getBunPath();
+  const marketplaceScriptPath = join(marketplaceDirectory(), 'plugin', 'scripts', 'worker-service.cjs');
+  const scriptPath = existsSync(marketplaceScriptPath)
+    ? marketplaceScriptPath
+    : join(pluginCacheDirectory(version), 'scripts', 'worker-service.cjs');
+  if (!bunPath || !existsSync(scriptPath)) return false;
+  const result = spawnSync(bunPath, [scriptPath, 'import'], {
+    stdio: 'inherit',
+    cwd: dirname(dirname(scriptPath)),
+    env: sanitizeEnv(process.env),
+    windowsHide: true,
+  });
+  return result.status === 0;
+}
+
 export async function runInstallCommand(options: InstallOptions = {}): Promise<void> {
   const summary = createInstallSummary();
   try {
@@ -2229,6 +2252,20 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
         // [ANTI-PATTERN IGNORED]: this read-through is purely informational; a worker still warming up legitimately can't answer, and sync state stays visible via the cloud-sync skill.
       }
     }
+  }
+
+  if (selectedRuntime === 'worker') {
+    await offerExistingMemoryImport({
+      oldDataDir: defaultOldPluginDataDir(),
+      memindexDataDir: dirname(USER_SETTINGS_PATH),
+      interactive: isInteractive,
+      confirm: async (message) => {
+        const answer = await p.confirm({ message, initialValue: true });
+        return p.isCancel(answer) ? false : answer;
+      },
+      runImport: () => runImportFromInstaller(version),
+      say: (message) => log.info(message),
+    });
   }
 
   const finalWorkerState = workerStartResult as WorkerStartResult;
