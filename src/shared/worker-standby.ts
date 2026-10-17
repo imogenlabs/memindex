@@ -52,6 +52,10 @@ function standbyRecordPath(): string {
   return path.join(resolveDataDir(), 'worker-standby.json');
 }
 
+function standbyAttemptPath(): string {
+  return path.join(resolveDataDir(), 'worker-standby-attempt.json');
+}
+
 function standbyFailurePath(): string {
   return path.join(resolveDataDir(), 'worker-standby-failure.json');
 }
@@ -146,4 +150,37 @@ export function recentStandbyFailure(
   const failedAtMs = Date.parse(failure.failedAt);
   if (!Number.isFinite(failedAtMs) || nowMs - failedAtMs >= STANDBY_FAILURE_BACKOFF_MS) return null;
   return failure;
+}
+
+/**
+ * A standby launch still waiting for its first answer. Hooks with a short
+ * budget give up before a standby can answer; the next hook keeps waiting on
+ * this launch instead of starting the bundle again, and once the full wait has
+ * passed with no answer, records the failure.
+ */
+export interface WorkerStandbyAttempt {
+  buildKey: string;
+  launchedAtMs: number;
+}
+
+export function readStandbyAttempt(): WorkerStandbyAttempt | null {
+  const raw = readJson(standbyAttemptPath()) as Partial<WorkerStandbyAttempt> | null;
+  if (!raw || typeof raw.buildKey !== 'string' || typeof raw.launchedAtMs !== 'number' || !Number.isFinite(raw.launchedAtMs)) {
+    return null;
+  }
+  return { buildKey: raw.buildKey, launchedAtMs: raw.launchedAtMs };
+}
+
+export function writeStandbyAttempt(attempt: WorkerStandbyAttempt): void {
+  try {
+    writeJsonFileAtomic(standbyAttemptPath(), attempt);
+  } catch (error: unknown) {
+    logger.debug('SYSTEM', 'Could not save the worker update attempt', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+export function clearStandbyAttempt(): void {
+  removeFile(standbyAttemptPath());
 }

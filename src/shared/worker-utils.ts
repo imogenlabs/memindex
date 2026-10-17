@@ -33,8 +33,11 @@ import {
   STANDBY_FAILURE_BACKOFF_MS,
   STANDBY_HEALTH_WAIT_MS as DEFAULT_STANDBY_HEALTH_WAIT_MS,
   WORKER_STANDBY_ENV,
+  clearStandbyAttempt,
   clearStandbyFailure,
   clearStandbyRecord,
+  readStandbyAttempt,
+  writeStandbyAttempt,
   readStandbyRecord,
   recentStandbyFailure,
   recordStandbyFailure,
@@ -1315,6 +1318,18 @@ type StandbySearch =
 async function findOrStartStandby(
   scriptPath: string | null,
   expectedVersion: string,
+  buildKey: string | null,
+  deadlineAt: number | null,
+): Promise<StandbySearch> {
+  const search = await searchForStandby(scriptPath, expectedVersion, buildKey, deadlineAt);
+  if (search.kind !== 'out-of-budget') clearStandbyAttempt();
+  return search;
+}
+
+async function searchForStandby(
+  scriptPath: string | null,
+  expectedVersion: string,
+  buildKey: string | null,
   deadlineAt: number | null,
 ): Promise<StandbySearch> {
   const existing = readStandbyRecord();
@@ -1326,6 +1341,20 @@ async function findOrStartStandby(
     }
     if (health.answered) stopStandbyProcess(existing);
     else clearStandbyRecord(existing.pid);
+  }
+
+  const notAnswered: StandbySearch = {
+    kind: 'failed',
+    reason: `it did not answer its health check within ${Math.round(STANDBY_HEALTH_WAIT_MS / 1000)} seconds; the worker log has the reason`,
+  };
+
+  // An earlier hook launched this bundle and ran out of time: keep waiting on
+  // that launch rather than starting it again, and call it failed once the
+  // whole wait has passed.
+  const attempt = buildKey === null ? null : readStandbyAttempt();
+  if (attempt !== null && attempt.buildKey === buildKey) {
+    if (Date.now() - attempt.launchedAtMs >= STANDBY_HEALTH_WAIT_MS) return notAnswered;
+    return waitForStandby(expectedVersion, attempt.launchedAtMs + STANDBY_HEALTH_WAIT_MS, deadlineAt, notAnswered);
   }
 
   const runtimePath = resolveWorkerRuntimePath();
@@ -1356,8 +1385,17 @@ async function findOrStartStandby(
   if (spawned === undefined) {
     return { kind: 'failed', reason: 'it could not be launched' };
   }
+  const launchedAtMs = Date.now();
+  if (buildKey !== null) writeStandbyAttempt({ buildKey, launchedAtMs });
+  return waitForStandby(expectedVersion, launchedAtMs + STANDBY_HEALTH_WAIT_MS, deadlineAt, notAnswered);
+}
 
-  const ownDeadline = Date.now() + STANDBY_HEALTH_WAIT_MS;
+async function waitForStandby(
+  expectedVersion: string,
+  ownDeadline: number,
+  deadlineAt: number | null,
+  notAnswered: StandbySearch,
+): Promise<StandbySearch> {
   const waitUntil = Math.min(ownDeadline, deadlineAt ?? Number.POSITIVE_INFINITY);
   while (Date.now() < waitUntil) {
     const record = readStandbyRecord();
@@ -1378,10 +1416,7 @@ async function findOrStartStandby(
   // The hook's own deadline ended the wait: the standby may still come up,
   // and the next hook picks it up from its record.
   if (Date.now() < ownDeadline) return { kind: 'out-of-budget' };
-  return {
-    kind: 'failed',
-    reason: `it did not answer its health check within ${Math.round(STANDBY_HEALTH_WAIT_MS / 1000)} seconds; the worker log has the reason`,
-  };
+  return notAnswered;
 }
 
 async function promoteStandby(record: WorkerStandbyRecord, timeoutMs: number): Promise<string | null> {
@@ -1442,7 +1477,7 @@ async function handOverToStandby(options: {
   }
   let keepLock = false;
   try {
-    const search = await findOrStartStandby(scriptPath, pluginVersion, deadlineAt);
+    const search = await findOrStartStandby(scriptPath, pluginVersion, buildKey, deadlineAt);
     if (search.kind === 'out-of-budget') {
       logger.info('SYSTEM', 'The updated worker is still starting; the running worker keeps serving until a later hook hands over', {
         pluginVersion,

@@ -447,6 +447,23 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
       expect(killCalls.length).toBe(0);
       expect(staleWorkerAlive).toBe(true);
       expect(existsSync(join(tempDataDir, 'worker-standby-failure.json'))).toBe(false);
+      // The next short hook waits on that launch instead of starting the bundle again.
+      const nextHook = await importWorkerUtilsFresh();
+      await nextHook.ensureWorkerRunning(1500);
+      expect(spawnCalls.length).toBe(1);
+      expect(killCalls.length).toBe(0);
+
+      // Once the whole wait has passed with no answer, a hook records the
+      // failure and holds the bundle back instead of launching it again.
+      const attemptPath = join(tempDataDir, 'worker-standby-attempt.json');
+      const attempt = JSON.parse(readFileSync(attemptPath, 'utf-8'));
+      writeFileSync(attemptPath, JSON.stringify({ ...attempt, launchedAtMs: Date.now() - 60_000 }));
+      const laterHook = await importWorkerUtilsFresh();
+      expect(await laterHook.ensureWorkerRunning()).toBe(true);
+      expect(spawnCalls.length).toBe(1);
+      expect(killCalls.length).toBe(0);
+      expect(existsSync(join(tempDataDir, 'worker-standby-failure.json'))).toBe(true);
+      expect(existsSync(attemptPath)).toBe(false);
     });
 
     it('never starts a new worker when the running one cannot be identified to stop', async () => {
