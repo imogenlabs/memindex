@@ -58,10 +58,10 @@ function routes(root, dir, kind) {
   const unreadable = [];
   for (const file of walk(root, dir, (f) => /\.tsx?$/.test(f) && !f.endsWith('.d.ts'))) {
     const text = read(root, file);
-    for (const m of text.matchAll(/\b(?:app|router)\.(get|post|put|patch|delete)\(\s*(['"`])([^'"`]*)\2/g)) {
+    for (const m of text.matchAll(/\b(?:app|router)\.(get|post|put|patch|delete|all)\(\s*(['"`])([^'"`]*)\2/g)) {
       found.push({ kind, id: `${kind} ${m[1].toUpperCase()} ${m[3]}`, name: `${m[1].toUpperCase()} ${m[3]}`, file, line: lineOf(text, m.index), probe: { type: 'route', path: m[3] } });
     }
-    for (const m of text.matchAll(/\b(?:app|router)\.(get|post|put|patch|delete)\(\s*(?!['"`\s])/g)) {
+    for (const m of text.matchAll(/\b(?:app|router)\.(get|post|put|patch|delete|all)\(\s*(?!['"`\s])/g)) {
       unreadable.push(`${file}:${lineOf(text, m.index)}`);
     }
   }
@@ -164,7 +164,7 @@ const quoted = (word) => new RegExp(`['"\`]${esc(word)}['"\`]`);
 function routeRegex(p) {
   const parts = p.split('/').map((seg) => {
     if (seg.startsWith(':')) return "[^/'\"`\\s?]+";
-    if (seg === '*') return '.*';
+    if (seg.startsWith('*')) return '.*';
     return esc(seg);
   });
   // The path must end where a quote, query, template or whitespace starts, so
@@ -298,7 +298,7 @@ function selfTest() {
     fs.writeFileSync(path.join(tmp, rel), text);
   };
   put('src/services/worker/http/routes/A.ts', "app.get('/api/a', h);\napp.post(\n  '/api/b/:id', h);\n");
-  put('src/server/routes/B.ts', "app.get('/v1/c', h);\n");
+  put('src/server/routes/B.ts', "app.get('/v1/c', h);\napp.all('/api/auth/*splat', h);\n");
   put('src/npx-cli/index.ts', "switch (command) {\n  case 'install': {\n  }\n  case 'update':\n  case 'upgrade': {\n  }\n}\n");
   put('src/cli/handlers/index.ts', "import { ctx } from './context.js';\nconst handlers: Record<E, H> = {\n  'context': ctx\n};\n");
   put('src/servers/mcp-server.ts', "const tools = [{\n  name: 'mem_search',\n  description: 'x' }];\nnew Server({ name: 'memindex', version });\n");
@@ -306,7 +306,7 @@ function selfTest() {
   put('src/shared/SettingsDefaultsManager.ts', 'export interface SettingsDefaults {\n  MEMINDEX_A: string;\n  MEMINDEX_B: string;\n}\n');
   // Tests name everything except: GET /v1/c, cli update, setting MEMINDEX_B.
   put('tests/all.test.ts', [
-    "fetch(`${base}/api/a`); fetch(`${base}/api/b/${id}`);",
+    "fetch(`${base}/api/a`); fetch(`${base}/api/b/${id}`); fetch('/api/auth/sign-in');",
     "import '../src/npx-cli/index'; run(['install']);",
     "import { ctx } from '../src/cli/handlers/context.js';",
     "// mcp: call('mem_search')",
@@ -329,11 +329,11 @@ function selfTest() {
   const { features, unreadable } = enumerate(tmp);
   cases++;
   const ids = features.map((f) => f.id).sort();
-  const want = ['cli install', 'cli update', 'hook context', 'installer FooInstaller', 'mcp worker mem_search', 'server-route GET /v1/c', 'setting MEMINDEX_A', 'setting MEMINDEX_B', 'worker-route GET /api/a', 'worker-route POST /api/b/:id'];
+  const want = ['cli install', 'cli update', 'hook context', 'installer FooInstaller', 'mcp worker mem_search', 'server-route ALL /api/auth/*splat', 'server-route GET /v1/c', 'setting MEMINDEX_A', 'setting MEMINDEX_B', 'worker-route GET /api/a', 'worker-route POST /api/b/:id'];
   if (JSON.stringify(ids) !== JSON.stringify(want) || unreadable.length) fails.push(`enumeration: got ${JSON.stringify(ids)} unreadable=${unreadable}`);
 
   // 2. Clean: the untested three are on the allowlist.
-  expect('allowlisted untested features pass', 0, run({ root: tmp, allowlist: untested }), ['PASS', '10 features, 7 named by a test (70.0%)']);
+  expect('allowlisted untested features pass', 0, run({ root: tmp, allowlist: untested }), ['PASS', '11 features, 8 named by a test (72.7%)']);
 
   // 3. A NEW untested feature fails, by name.
   expect('a new untested feature fails', 1, run({ root: tmp, allowlist: untested.slice(1) }), ['NEW FEATURE WITH NO TEST: server-route GET /v1/c']);

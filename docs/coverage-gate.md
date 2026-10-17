@@ -18,8 +18,8 @@ All of it runs in `.github/workflows/ci.yml`, on our self-hosted runners.
 3. `scripts/coverage-check.cjs` reads them, adds up lines per area, compares each
    number with its floor, prints a table to the job log and the step summary,
    and fails on any breach. It runs no tests.
-4. The `build` job also runs `scripts/feature-map.cjs` (the feature map) and both
-   scripts' self-tests.
+4. The `build` job also runs `scripts/feature-map.cjs` (the feature map) and its
+   self-test; the `coverage` job runs the gate's self-test after the gate.
 
 Nothing here is ever run against a real data folder. Tests run in CI only; see
 `CLAUDE.md`.
@@ -102,7 +102,7 @@ It reads and writes only its own temporary folder, so it is safe to run anywhere
 
 | kind | read from |
 |---|---|
-| worker HTTP routes | `app.get/post/put/patch/delete('...')` under `src/services/` |
+| worker HTTP routes | `app.get/post/put/patch/delete/all('...')` under `src/services/` |
 | server HTTP routes | the same, under `src/server/` |
 | CLI commands | the `case` labels in `src/npx-cli/index.ts` (aliases folded together) |
 | hook events | the `handlers` record in `src/cli/handlers/index.ts` |

@@ -140,10 +140,8 @@ jobs:
           fi
           node scripts/feature-map.cjs "${base_args[@]}"
 
-      - name: Coverage gate and feature map self-tests (every floor must fire)
-        run: |
-          node scripts/coverage-check.cjs --self-test
-          node scripts/feature-map.cjs --self-test
+      - name: Feature map self-test (every rule must fire)
+        run: node scripts/feature-map.cjs --self-test
 
   # AMEM-73: the bun suite (about 900 files, 17 min in one process on a busy
   # runner) split four ways, so each shard runs about a quarter of it in
@@ -275,6 +273,10 @@ jobs:
             --lcov .coverage-ci/shard-3/lcov.info --lcov .coverage-ci/shard-4/lcov.info \
             --lcov .coverage-ci/openclaw/lcov.info \
             --python .coverage-ci/python/coverage.json
+
+      # Feeds every floor a number under it and requires a named failure.
+      - name: Coverage gate self-test (every floor must fire)
+        run: node scripts/coverage-check.cjs --self-test
 
   # AMEM-19: the whole suite on macOS, on every pull request. Michael's daily
   # machine is a Mac and the Linux job cannot see its differences (BSD tools,
