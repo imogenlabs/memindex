@@ -1,0 +1,214 @@
+import { describe, expect, it } from 'bun:test';
+import { join } from 'path';
+import { readTranscriptConversation } from '../../src/services/endless/transcript-turns.js';
+import {
+  GENERATED_SUMMARY_HEADING,
+  RECONSTRUCTED_MODE_LINE,
+  TRUNCATION_MARKER,
+  renderBottle,
+  type BottleSources,
+} from '../../src/services/endless/BottleRenderer.js';
+import { MAX_STORED_PROMPT_CHARS } from '../../src/services/sqlite/prompt-storage.js';
+import {
+  SESSION_ID,
+  assistantText,
+  makeTempDir,
+  midTurnCompactedSession,
+  userPrompt,
+  writeTranscript,
+} from './transcript-fixture.js';
+
+const T0 = Date.parse('2026-10-17T09:00:00.000Z');
+
+function sources(overrides: Partial<BottleSources> = {}): BottleSources {
+  return {
+    contentSessionId: SESSION_ID,
+    project: 'app',
+    cwd: '/work/app',
+    startedAtEpoch: T0,
+    transcript: null,
+    prompts: [],
+    observations: [],
+    summaries: [],
+    renderedAtEpoch: T0 + 3_600_000,
+    ...overrides,
+  };
+}
+
+const observation = (id: number, promptNumber: number | null, title: string, narrative: string, minutes: number) => ({
+  id, promptNumber, type: 'change', title, subtitle: null, narrative, createdAtEpoch: T0 + minutes * 60_000,
+});
+
+describe('Endless Mode bottle: compact mid-turn', () => {
+  it('keeps the unfinished turn\'s assistant text word for word and leaves tool traffic out', async () => {
+    const dir = makeTempDir('render-midturn');
+    // The last line is half-written, as when Claude Code is still appending.
+    const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), midTurnCompactedSession(), '{"type":"assistant","message":{"content":[{"type":"text","text":"TORN');
+    const transcript = await readTranscriptConversation(path);
+
+    expect(transcript.compacted).toBe(true);
+    expect(transcript.cwd).toBe('/work/app');
+
+    const bottle = renderBottle(sources({ transcript }))!;
+    expect(bottle.mode).toBe('full');
+    expect(bottle.markdown).toContain('mode: full');
+    expect(bottle.markdown).toContain('Moving the tokenizer now — creating tokenizer.ts with the scan loop.');
+    expect(bottle.markdown).toContain('## Original request\nRefactor the parser into two modules');
+    expect(bottle.markdown).not.toContain('TOOL-OUTPUT-NEVER-RENDERED');
+    expect(bottle.markdown).not.toContain('THINKING-NEVER-RENDERED');
+    expect(bottle.markdown).not.toContain('COMPACT-SUMMARY-NEVER-RENDERED');
+    expect(bottle.markdown).not.toContain('TORN');
+    // The unfinished turn is the last thing in the record.
+    const lastUser = bottle.markdown.lastIndexOf('Now move the tokenizer');
+    const lastReply = bottle.markdown.lastIndexOf('Moving the tokenizer now');
+    expect(lastUser).toBeGreaterThan(-1);
+    expect(lastReply).toBeGreaterThan(lastUser);
+    expect(bottle.currentTask).toBe('Good. Now move the tokenizer into tokenizer.ts');
+  });
+
+  it('files observations under the message they belong to, by prompt number', async () => {
+    const dir = makeTempDir('render-placement');
+    const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), midTurnCompactedSession());
+    const transcript = await readTranscriptConversation(path);
+    const bottle = renderBottle(sources({
+      transcript,
+      prompts: [
+        { promptNumber: 1, text: 'Refactor the parser into two modules', createdAtEpoch: T0 },
+        { promptNumber: 2, text: 'Good. Now move the tokenizer into tokenizer.ts', createdAtEpoch: T0 + 120_000 },
+      ],
+      observations: [
+        observation(501, 1, 'Read parser.ts', 'Found two concerns. More detail follows.', 1),
+        observation(502, 2, 'Created tokenizer.ts', 'Scan loop moved out of parser.ts.', 3),
+      ],
+    }))!;
+
+    const md = bottle.markdown;
+    expect(md).toContain('- [#501] Read parser.ts — Found two concerns');
+    expect(md).not.toContain('More detail follows');
+    expect(md.indexOf('[#501]')).toBeGreaterThan(md.indexOf('**User**'));
+    expect(md.indexOf('[#501]')).toBeLessThan(md.indexOf('Now move the tokenizer'));
+    expect(md.indexOf('[#502]')).toBeGreaterThan(md.lastIndexOf('Now move the tokenizer'));
+    expect(md.indexOf('[#502]')).toBeLessThan(md.indexOf('Moving the tokenizer now'));
+  });
+
+  it('is the same file every time for the same sources', async () => {
+    const dir = makeTempDir('render-stable');
+    const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), midTurnCompactedSession());
+    const a = renderBottle(sources({ transcript: await readTranscriptConversation(path) }))!;
+    const b = renderBottle(sources({ transcript: await readTranscriptConversation(path) }))!;
+    expect(b.markdown).toBe(a.markdown);
+  });
+});
+
+describe('Endless Mode bottle: privacy', () => {
+  const SECRETS = ['SECRET-USER', 'SECRET-ASSISTANT', 'SECRET-REMINDER', 'SECRET-OBSERVATION', 'SECRET-SUMMARY', 'SECRET-PROMPT'];
+  const expectNoSecrets = (markdown: string) => {
+    for (const secret of SECRETS) expect(markdown).not.toContain(secret);
+  };
+
+  const privateObservations = [observation(7, 1, 'Checked <private>SECRET-OBSERVATION</private> config', 'Read it. <private>SECRET-OBSERVATION</private>', 1)];
+  const privateSummaries = [{
+    promptNumber: 1, request: 'Ship it <private>SECRET-SUMMARY</private>', investigated: null, learned: null,
+    completed: 'done', nextSteps: null, notes: null, createdAtEpoch: T0 + 120_000,
+  }];
+
+  it('strips private content from user and assistant messages in a full render', async () => {
+    const dir = makeTempDir('render-private-full');
+    const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), [
+      userPrompt('Deploy with key <private>SECRET-USER</private> please <system-reminder>SECRET-REMINDER</system-reminder>'),
+      assistantText('Deploying now. <private>SECRET-ASSISTANT</private> All set.'),
+    ]);
+    const bottle = renderBottle(sources({
+      transcript: await readTranscriptConversation(path),
+      observations: privateObservations,
+      summaries: privateSummaries,
+    }))!;
+    expect(bottle.markdown).toContain('Deploy with key  please');
+    expect(bottle.markdown).toContain('Deploying now.  All set.');
+    expectNoSecrets(bottle.markdown);
+    expectNoSecrets(bottle.currentTask ?? '');
+  });
+
+  it('strips private content in a reconstructed render too', () => {
+    const bottle = renderBottle(sources({
+      prompts: [{ promptNumber: 1, text: 'Use <private>SECRET-PROMPT</private> here', createdAtEpoch: T0 }],
+      observations: privateObservations,
+      summaries: privateSummaries,
+    }))!;
+    expect(bottle.mode).toBe('reconstructed');
+    expectNoSecrets(bottle.markdown);
+    expectNoSecrets(bottle.currentTask ?? '');
+  });
+});
+
+describe('Endless Mode bottle: reconstructed (transcript gone)', () => {
+  const truncated = `${'A'.repeat(MAX_STORED_PROMPT_CHARS - 1)}…`;
+  const rendered = () => renderBottle(sources({
+    prompts: [
+      { promptNumber: 2, text: 'Second: add the cache', createdAtEpoch: T0 + 10 * 60_000 },
+      { promptNumber: 1, text: 'First: build the importer', createdAtEpoch: T0 },
+      { promptNumber: 3, text: truncated, createdAtEpoch: T0 + 20 * 60_000 },
+    ],
+    observations: [
+      observation(12, 2, 'Added cache layer', 'Cache sits in front of the store.', 12),
+      observation(11, 1, 'Built importer', 'Importer reads JSONL.', 2),
+      observation(10, null, 'Earlier setup', 'Before anything was typed.', -5),
+      observation(13, 99, 'Late fix', 'Filed under a prompt with no row.', 25),
+    ],
+    summaries: [{
+      promptNumber: 2,
+      request: 'Add a cache',
+      investigated: null,
+      learned: 'The store is slow on cold start.\nA cache fixes it.',
+      completed: 'Cache added',
+      nextSteps: 'Measure the hit rate',
+      notes: null,
+      createdAtEpoch: T0 + 15 * 60_000,
+    }],
+  }))!;
+
+  it('declares the mode and never writes an assistant message', () => {
+    const bottle = rendered();
+    expect(bottle.mode).toBe('reconstructed');
+    expect(bottle.markdown).toContain(RECONSTRUCTED_MODE_LINE);
+    expect(bottle.markdown).not.toContain('**Assistant**');
+    expect(bottle.markdown).not.toContain('mode: full');
+  });
+
+  it('puts summaries only in quoted blocks marked as generated', () => {
+    const md = rendered().markdown;
+    expect(md).toContain(GENERATED_SUMMARY_HEADING);
+    for (const fragment of ['Add a cache', 'The store is slow on cold start.', 'A cache fixes it.', 'Cache added', 'Measure the hit rate']) {
+      const lines = md.split('\n').filter(line => line.includes(fragment));
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) expect(line.startsWith('>')).toBe(true);
+    }
+  });
+
+  it('orders everything by prompt number and places loose observations by time', () => {
+    const md = rendered().markdown;
+    // The first prompt also opens the file as the original request; compare the message itself.
+    const at = (text: string) => md.lastIndexOf(text);
+    expect(at('[#10]')).toBeLessThan(at('First: build the importer'));
+    expect(at('First: build the importer')).toBeLessThan(at('[#11]'));
+    expect(at('[#11]')).toBeLessThan(at('Second: add the cache'));
+    expect(at('Second: add the cache')).toBeLessThan(at('[#12]'));
+    expect(at('[#12]')).toBeLessThan(at(GENERATED_SUMMARY_HEADING));
+    expect(at(GENERATED_SUMMARY_HEADING)).toBeLessThan(at(truncated));
+    expect(at(truncated)).toBeLessThan(at('[#13]'));
+  });
+
+  it('marks a prompt that was cut at the storage limit', () => {
+    const md = rendered().markdown;
+    expect(md).toContain(`${truncated}\n${TRUNCATION_MARKER}`);
+    expect(md.split(TRUNCATION_MARKER)).toHaveLength(2);
+  });
+
+  it('takes the current task from the last summary', () => {
+    expect(rendered().currentTask).toBe('Measure the hit rate');
+  });
+
+  it('reports nothing to render when there is no transcript, prompt or observation', () => {
+    expect(renderBottle(sources())).toBeNull();
+  });
+});

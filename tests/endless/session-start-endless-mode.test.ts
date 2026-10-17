@@ -1,0 +1,263 @@
+/**
+ * Endless Mode at SessionStart, end to end: the real SessionStart handler, the
+ * real render route on a real HTTP server, a real SQLite store and real files
+ * in temp dirs. The only stand-in is how the hook finds the worker:
+ * executeWithWorkerFallback forwards to the test server instead of
+ * discovering (and possibly starting) a worker on this machine.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import express from 'express';
+import { once } from 'events';
+import type { Server } from 'http';
+import { existsSync, readdirSync, readFileSync } from 'fs';
+import { join } from 'path';
+import { randomUUID } from 'crypto';
+
+import * as realHookSettings from '../../src/shared/hook-settings.js';
+import * as realOauthToken from '../../src/shared/oauth-token.js';
+import * as realProjectName from '../../src/utils/project-name.js';
+import * as realWorkerUtils from '../../src/shared/worker-utils.js';
+import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
+import { BottleRoutes } from '../../src/services/worker/http/routes/BottleRoutes.js';
+import { bottlePathFor, bottlesDir } from '../../src/shared/bottle-files.js';
+import { RENDER_BOTTLE_PATH } from '../../src/cli/handlers/endless-mode.js';
+import {
+  assistantText,
+  makeTempDir,
+  midTurnCompactedSession,
+  userPrompt,
+  writeTranscript,
+} from './transcript-fixture.js';
+
+// Snapshot the real namespaces before mocking (see context-session-start.test.ts).
+const realHookSettingsSnapshot = { ...realHookSettings };
+const realOauthTokenSnapshot = { ...realOauthToken };
+const realProjectNameSnapshot = { ...realProjectName };
+const realWorkerUtilsSnapshot = { ...realWorkerUtils };
+
+type WorkerMode = 'forward' | 'down' | 'render-fails';
+let workerMode: WorkerMode = 'forward';
+let endlessSetting = 'true';
+let baseUrl = '';
+const calls: Array<{ url: string; body: unknown }> = [];
+const FALLBACK = { continue: true, reason: 'worker_unreachable', __testFallback: true };
+const TIMELINE = 'context from worker';
+
+mock.module('../../src/shared/hook-settings.js', () => ({
+  ...realHookSettingsSnapshot,
+  loadFromFileOnce: () => ({
+    ...realHookSettingsSnapshot.loadFromFileOnce(),
+    MEMINDEX_ENDLESS_MODE_ENABLED: endlessSetting,
+    MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: 'false',
+    MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT: 'false',
+    MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE: 'false',
+    MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: 'false',
+    MEMINDEX_PROVIDER: 'codex',
+    MEMINDEX_EXCLUDED_PROJECTS: '',
+  }),
+}));
+
+mock.module('../../src/shared/oauth-token.js', () => ({ ...realOauthTokenSnapshot, readStaleMarker: () => null }));
+
+mock.module('../../src/utils/project-name.js', () => ({
+  ...realProjectNameSnapshot,
+  getProjectContext: () => ({ primary: 'app', parent: null, isWorktree: false, allProjects: ['app'] }),
+}));
+
+mock.module('../../src/shared/worker-utils.js', () => ({
+  ...realWorkerUtilsSnapshot,
+  executeWithWorkerFallback: async (url: string, method: string, body?: unknown) => {
+    calls.push({ url, body });
+    if (workerMode === 'down') return FALLBACK;
+    if (url !== RENDER_BOTTLE_PATH) return TIMELINE;
+    if (workerMode === 'render-fails') return { ...FALLBACK, reason: 'worker_api_500' };
+    const response = await fetch(`${baseUrl}${url}`, {
+      method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return response.json();
+  },
+  isWorkerFallback: (result: unknown) =>
+    typeof result === 'object' && result !== null && (result as { __testFallback?: unknown }).__testFallback === true,
+  getWorkerPort: () => 38777,
+  getViewerBaseUrl: () => 'http://127.0.0.1:38777',
+  consumeWorkerOutageNotice: async () => null,
+  // SessionEnd's spool nudge must never reach a worker that happens to run on this machine.
+  workerHttpRequest: async () => { throw new Error('no worker in this test'); },
+}));
+
+afterAll(() => {
+  mock.module('../../src/shared/hook-settings.js', () => realHookSettingsSnapshot);
+  mock.module('../../src/shared/oauth-token.js', () => realOauthTokenSnapshot);
+  mock.module('../../src/utils/project-name.js', () => realProjectNameSnapshot);
+  mock.module('../../src/shared/worker-utils.js', () => realWorkerUtilsSnapshot);
+});
+
+let store: SessionStore;
+let server: Server;
+let transcriptPath: string;
+// Bottles live in the run's shared data dir, so every test gets its own session.
+let sid: string;
+
+beforeEach(async () => {
+  calls.length = 0;
+  sid = randomUUID();
+  workerMode = 'forward';
+  endlessSetting = 'true';
+  store = new SessionStore(join(makeTempDir('e2e-db'), 'memindex.db'));
+  const claudeConfigDir = makeTempDir('e2e-claude');
+  transcriptPath = join(claudeConfigDir, 'projects', '-work-app', `${sid}.jsonl`);
+  const app = express();
+  app.use(express.json());
+  // Bottles go to the run's data dir (tests/preload.ts points it at a temp dir),
+  // the same place the SessionEnd hook archives from.
+  new BottleRoutes({ getSessionStore: () => store } as any, { claudeConfigDir }).setupRoutes(app);
+  server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+});
+
+afterEach(async () => {
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  store.close();
+});
+
+async function sessionStart(sessionSource: 'startup' | 'resume' | 'clear' | 'compact', sessionId = sid) {
+  const { contextHandler } = await import('../../src/cli/handlers/context.js');
+  return contextHandler.execute({ sessionId, cwd: '/work/app', platform: 'claude-code', sessionSource, transcriptPath });
+}
+
+const renderCalls = () => calls.filter(call => call.url === RENDER_BOTTLE_PATH);
+
+describe('Endless Mode end to end: compact → render → pointer', () => {
+  it('writes the bottle and points Claude at it after a compaction', async () => {
+    writeTranscript(transcriptPath, midTurnCompactedSession());
+    const result = await sessionStart('compact');
+    const context = result.hookSpecificOutput?.additionalContext ?? '';
+    const bottlePath = bottlePathFor(sid);
+
+    expect(context).toStartWith('# [memindex] Endless Mode — session continuation');
+    expect(context).toContain(`    ${bottlePath}  (`);
+    expect(context).toContain('Do not repeat it or redo work it describes as done');
+    expect(context).toContain('Current task: Good. Now move the tokenizer into tokenizer.ts');
+    expect(context).not.toContain(TIMELINE);
+    expect(result.exitCode ?? 0).toBe(0);
+
+    const bottle = readFileSync(bottlePath, 'utf8');
+    expect(bottle).toContain('mode: full');
+    expect(bottle).toContain('Moving the tokenizer now — creating tokenizer.ts with the scan loop.');
+    expect(renderCalls()).toHaveLength(1);
+    expect(renderCalls()[0].body).toMatchObject({ contentSessionId: sid, transcript_path: transcriptPath, wait: true, requireCompaction: false });
+  });
+
+  it('gives the degraded pointer when only the database is left', async () => {
+    const sessionDbId = store.createSDKSession(sid, 'app', 'Build the importer');
+    store.saveUserPrompt(sid, 1, 'Build the importer', sessionDbId);
+    const result = await sessionStart('compact');
+    const context = result.hookSpecificOutput?.additionalContext ?? '';
+    expect(context).toContain('It is a partial reconstruction');
+    expect(context).not.toContain('The final assistant message in it was already delivered');
+    expect(readFileSync(bottlePathFor(sid), 'utf8')).toContain('mode: reconstructed');
+  });
+
+  it('two SessionStarts for one compaction give the same pointer and one intact file', async () => {
+    writeTranscript(transcriptPath, midTurnCompactedSession());
+    const [a, b] = await Promise.all([sessionStart('compact'), sessionStart('compact')]);
+    expect(b.hookSpecificOutput?.additionalContext).toBe(a.hookSpecificOutput?.additionalContext ?? '');
+    expect(readdirSync(bottlesDir()).filter(name => name.includes(sid))).toEqual([`${sid}.md`]);
+    expect(readFileSync(bottlePathFor(sid), 'utf8')).toContain('Moving the tokenizer now');
+  });
+});
+
+describe('Endless Mode never leaves SessionStart worse off', () => {
+  async function todaysResult() {
+    endlessSetting = 'false';
+    const result = await sessionStart('compact');
+    endlessSetting = 'true';
+    calls.length = 0;
+    return result;
+  }
+
+  it('injects today\'s timeline when the render fails', async () => {
+    writeTranscript(transcriptPath, midTurnCompactedSession());
+    workerMode = 'render-fails';
+    const baseline = await todaysResult();
+    const result = await sessionStart('compact');
+    expect(result.hookSpecificOutput?.additionalContext).toBe(TIMELINE);
+    expect(result).toEqual(baseline);
+    expect(calls.map(call => call.url)[0]).toBe(RENDER_BOTTLE_PATH);
+  });
+
+  it('with the worker down, exits 0 and answers exactly as before', async () => {
+    writeTranscript(transcriptPath, midTurnCompactedSession());
+    workerMode = 'down';
+    const baseline = await todaysResult();
+    const result = await sessionStart('compact');
+    expect(result).toEqual(baseline);
+    expect(result.exitCode ?? 0).toBe(0);
+  });
+
+  it('asks for nothing when the setting is off', async () => {
+    writeTranscript(transcriptPath, midTurnCompactedSession());
+    endlessSetting = 'false';
+    const result = await sessionStart('compact');
+    expect(renderCalls()).toEqual([]);
+    expect(result.hookSpecificOutput?.additionalContext).toBe(TIMELINE);
+    expect(existsSync(bottlePathFor(sid))).toBe(false);
+  });
+
+  it('a fresh session (startup) is unchanged', async () => {
+    writeTranscript(transcriptPath, midTurnCompactedSession());
+    const result = await sessionStart('startup');
+    expect(renderCalls()).toEqual([]);
+    expect(result.hookSpecificOutput?.additionalContext).toBe(TIMELINE);
+  });
+});
+
+describe('Endless Mode on /clear', () => {
+  it('archives the old session\'s bottle and injects no pointer', async () => {
+    writeTranscript(transcriptPath, midTurnCompactedSession());
+    await sessionStart('compact');
+    const bottlePath = bottlePathFor(sid);
+    expect(existsSync(bottlePath)).toBe(true);
+    calls.length = 0;
+
+    // /clear: Claude Code ends the old session (SessionEnd, reason "clear")...
+    const { sessionEndHandler } = await import('../../src/cli/handlers/session-end.js');
+    const ended = await sessionEndHandler.execute({ sessionId: sid, cwd: '/work/app', platform: 'claude-code', reason: 'clear' });
+    expect(ended.exitCode ?? 0).toBe(0);
+    expect(existsSync(bottlePath)).toBe(false);
+    const archived = readdirSync(join(bottlesDir(), 'archive')).filter(name => name.endsWith(`-${sid}.md`));
+    expect(archived).toHaveLength(1);
+
+    // ...and starts a new one (SessionStart, source "clear"), which keeps today's timeline.
+    const result = await sessionStart('clear', '99999999-2222-4333-8444-555555555555');
+    expect(renderCalls()).toEqual([]);
+    expect(result.hookSpecificOutput?.additionalContext).toBe(TIMELINE);
+  });
+
+  it('leaves the bottle alone when a session ends any other way', async () => {
+    writeTranscript(transcriptPath, midTurnCompactedSession());
+    await sessionStart('compact');
+    const { sessionEndHandler } = await import('../../src/cli/handlers/session-end.js');
+    await sessionEndHandler.execute({ sessionId: sid, cwd: '/work/app', platform: 'claude-code', reason: 'prompt_input_exit' });
+    expect(existsSync(bottlePathFor(sid))).toBe(true);
+  });
+});
+
+describe('Endless Mode on resume', () => {
+  it('adds nothing when the resumed session was never compacted (keeps the prompt cache)', async () => {
+    writeTranscript(transcriptPath, [userPrompt('Hello'), assistantText('Hi. What are we building?')]);
+    const result = await sessionStart('resume');
+    expect(result).toEqual({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: '' }, exitCode: 0 });
+    expect(calls.map(call => call.url)).toEqual([RENDER_BOTTLE_PATH]);
+    expect(renderCalls()[0].body).toMatchObject({ requireCompaction: true });
+    expect(existsSync(bottlePathFor(sid))).toBe(false);
+  });
+
+  it('points a resumed session that was compacted at its bottle', async () => {
+    writeTranscript(transcriptPath, midTurnCompactedSession());
+    const result = await sessionStart('resume');
+    expect(result.hookSpecificOutput?.additionalContext).toContain(bottlePathFor(sid));
+    expect(calls.map(call => call.url)).toEqual([RENDER_BOTTLE_PATH]);
+  });
+});
