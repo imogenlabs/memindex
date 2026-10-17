@@ -4,6 +4,7 @@ import {
   isWorkerFallback,
   getWorkerPort,
   getViewerBaseUrl,
+  getViewerSshTunnelHint,
 } from '../../shared/worker-utils.js';
 import { HOOK_EXIT_CODES } from '../../shared/hook-constants.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
@@ -44,12 +45,14 @@ export const userMessageHandler: EventHandler = {
     // the platform adapter routes it (claude-code surfaces it inline, exactly
     // like the old stderr write, but inside the HookResult contract). This
     // handler MUST stay pure — no process.stderr.write / console.* / process.exit.
+    const tunnelHint = getViewerSshTunnelHint(port);
     const bannerText =
       "\n\n" + String.fromCodePoint(0x1F4DD) + " MemIndex Context Loaded\n\n" +
       output +
       "\n\n" + String.fromCodePoint(0x1F4A1) + " Wrap any message with <private> ... </private> to prevent storing sensitive information.\n" +
       "\n" + String.fromCodePoint(0x1F4AC) + " Community https://discord.gg/J4wttp9vDu" +
-      `\n` + String.fromCodePoint(0x1F4FA) + ` Watch live in browser ${getViewerBaseUrl(port)}/\n`;
+      `\n` + String.fromCodePoint(0x1F4FA) + ` Watch live in browser ${getViewerBaseUrl(port)}/\n` +
+      (tunnelHint ? `   ${tunnelHint}\n` : '');
 
     return { exitCode: HOOK_EXIT_CODES.SUCCESS, systemMessage: bannerText };
   },

@@ -8,7 +8,7 @@ import { SettingsDefaultsManager, type SettingsDefaults } from "./SettingsDefaul
 import { MARKETPLACE_ROOT, DATA_DIR, resolveDataDir } from "./paths.js";
 import { loadFromFileOnce } from "./hook-settings.js";
 import { isWorkerAutostartDisabled } from "./worker-autostart.js";
-import { viewerBaseUrl } from "./viewer-url.js";
+import { viewerBaseUrl, viewerSshTunnelHint } from "./viewer-url.js";
 import { formatHostForUrl } from "./worker-url.js";
 import { readOwnedWorkerPidInfo } from "../supervisor/index.js";
 import { isPidAlive } from "../supervisor/process-registry.js";
@@ -429,6 +429,11 @@ export function getWorkerHost(options: { readOnly?: boolean } = {}): string {
  */
 export function getViewerBaseUrl(port: number | string): string {
   return viewerBaseUrl(port, getWorkerSettings().MEMINDEX_PUBLIC_URL);
+}
+
+/** The ssh -L command to print beside the viewer link, or '' when not on SSH. */
+export function getViewerSshTunnelHint(port: number | string): string {
+  return viewerSshTunnelHint(port, getWorkerSettings().MEMINDEX_PUBLIC_URL);
 }
 
 export function getWorkerApiRequestTimeoutMs(): number {

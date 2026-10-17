@@ -10,6 +10,7 @@ import {
   isWorkerFallback,
   getWorkerPort,
   getViewerBaseUrl,
+  getViewerSshTunnelHint,
   consumeWorkerOutageNotice,
 } from '../../shared/worker-utils.js';
 import { getProjectContext } from '../../utils/project-name.js';
@@ -266,8 +267,9 @@ export const contextHandler: EventHandler = {
     // In server runtime the viewer is served by the server (#2552), not by a
     // local worker, so the link points there.
     const viewerUrl = serverRuntime ? serverRuntime.serverBaseUrl : getViewerBaseUrl(port);
+    const tunnelHint = serverRuntime ? '' : getViewerSshTunnelHint(port);
     const systemMessage = showTerminalOutput && displayContent
-      ? `${displayContent}\n\nView Observations Live @ ${viewerUrl}`
+      ? `${displayContent}\n\nView Observations Live @ ${viewerUrl}${tunnelHint ? `\n${tunnelHint}` : ''}`
       : undefined;
     // The terminal copy already carries it when it echoes additionalContext.
     const userNotice = retiredHostedNotice && !systemMessage?.includes(retiredHostedNotice)
