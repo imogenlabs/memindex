@@ -846,6 +846,16 @@ install_plugin() {
 
     cp -R "${repo_root}/plugin" "${extension_dir}/"
 
+    # The release ships plugin/ without node_modules; the worker needs its
+    # locked runtime dependencies (the same step `npx memindex install` runs).
+    local bun_bin="${BUN_PATH:-bun}"
+    info "Installing the worker's runtime dependencies..."
+    if ! (cd "${extension_dir}/plugin" && "$bun_bin" install --frozen-lockfile --ignore-scripts 2>&1); then
+      error "Failed to install the MemIndex worker's dependencies"
+      error "Try manually: cd ${extension_dir}/plugin && bun install --frozen-lockfile --ignore-scripts"
+      exit 1
+    fi
+
     local root_version
     root_version="$(node -e "console.log(require('${repo_root}/package.json').version)")"
     node -e "
