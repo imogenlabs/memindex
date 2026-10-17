@@ -32,7 +32,7 @@ import type { RunningExtension, ServerExtension, ServerExtensionContext } from '
 
 // Phase 1d retains the persisted runtime literal `'server-beta'`. Renaming the
 // constant here keeps the TS identifier modern while preserving wire/storage
-// back-compat. Plan §1d will handle the literal migration.
+// back-compat. Migrating the literal itself is a separate change.
 const SERVER_RUNTIME = 'server-beta';
 const DEFAULT_SERVER_HOST = '127.0.0.1';
 const DEFAULT_SERVER_PORT = 38877;
@@ -1047,7 +1047,7 @@ async function waitForPidExit(pid: number, timeoutMs: number): Promise<void> {
 if (
   process.argv[1]?.endsWith('ServerService.ts') ||
   process.argv[1]?.endsWith('server-service.cjs') ||
-  // Plan §1c line 149: keep fallback so installs still booting from the
+  // Keep the fallback so installs still booting from the
   // pre-rename plugin cache (server-beta-service.cjs) continue to dispatch.
   process.argv[1]?.endsWith('ServerBetaService.ts') ||
   process.argv[1]?.endsWith('server-beta-service.cjs')

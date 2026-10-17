@@ -114,6 +114,11 @@ runtime and Claude Code only. Setting `MEMINDEX_ENDLESS_MODE_ENABLED` (default o
 - Upstream code we keep keeps its Apache 2.0 notice (`NOTICE`). Never remove it.
 - Customer-facing words follow the README: plain English, no internal names, no version numbers.
 - Agent work rules (batching, local review before push, one GitHub round): `/Volumes/Workspace/_tools/AGENT-RULES.md`.
+- **Never make this repo public with its current git history (AMEM-80).** The inherited `plans/` folder, `.agent-jobs/`
+  and `posthog-self-driving-report.md` were removed from the tree, but every past commit still holds them, including a
+  hackathon scorecard that names real developers. Rewrite the history first (for example `git filter-repo --path plans
+  --invert-paths`, and the same for the other two), or publish from a fresh history. A private copy is kept outside the
+  repo in `/Volumes/Workspace/memindex-research/inherited-plans/`.
 
 <!-- CANON:BEGIN — generated from deploy-pipeline/canon/ by tools/gen-agent-md.py. Do not edit between these markers; edit canon/*.md instead. -->
 

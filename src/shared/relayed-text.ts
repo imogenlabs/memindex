@@ -34,8 +34,7 @@ export function relayedLine(text: string | null | undefined): string {
 
 /**
  * Where a relayed link may point: OpenRouter (whose remedy pages and model
- * list memindex links to), and the memindex issue tracker
- * (plan 2026-08-16 §1.1).
+ * list memindex links to), and the memindex issue tracker.
  */
 function isApprovedDestination(url: URL): boolean {
   if (url.hostname === 'openrouter.ai') return true;

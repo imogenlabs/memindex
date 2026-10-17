@@ -7,7 +7,7 @@ import { ParsedObservation, ParsedSummary } from '../../sdk/parser.js';
 // Both come from the SQLite layer (`bun:sqlite`). The SDK never calls the
 // SQLite-only methods of ChromaSync, so a TYPE-ONLY import is sufficient —
 // the value-level use (parseFileList(...)) is loaded lazily inside the
-// methods that need it. Plan §3 anti-pattern: do NOT add `bun:sqlite` to
+// methods that need it. Do NOT add `bun:sqlite` to
 // the SDK bundle externals — fix the import chain.
 import type { SessionStore as SessionStoreType } from '../sqlite/SessionStore.js';
 import { logger } from '../../utils/logger.js';
@@ -347,7 +347,7 @@ export class ChromaSync {
     return ChromaSync.lastCollectionDrop;
   }
 
-  // Public: SDK requires Chroma at construction. Plan §3 line 192.
+  // Public: SDK requires Chroma at construction.
   public async ensureCollectionExists(): Promise<void> {
     if (this.collectionEnsuredGeneration === ChromaSync.collectionGeneration) {
       return;
@@ -527,7 +527,7 @@ export class ChromaSync {
     const concepts = parseStringListField(obs.concepts, 'concepts', obs.id);
     // parseFileList is SQLite-shaped (`bun:sqlite` in the import chain) —
     // resolve it through the deferred loader so this method stays out of
-    // the SDK bundle's import graph. Plan §3.
+    // the SDK bundle's import graph.
     const filesHelper = loadFilesHelper();
     const files_read = filesHelper.parseFileList(obs.files_read);
     const files_modified = filesHelper.parseFileList(obs.files_modified);
@@ -683,7 +683,7 @@ export class ChromaSync {
    * The SDK indexes Postgres observations into Chroma using this same
    * storage-agnostic document layer — same retry/dedupe semantics, same
    * BATCH_SIZE. SQLite-shaped `syncObservation` is NOT reusable for the
-   * Postgres UUID path. See plan §6 line 244-247.
+   * Postgres UUID path.
    */
   public async addDocuments(documents: ChromaDocument[]): Promise<number> {
     if (documents.length === 0) {
