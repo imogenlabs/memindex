@@ -690,7 +690,10 @@ export class WorkerService implements WorkerRef {
    * stopped and this one is promoted.
    */
   async startStandby(): Promise<void> {
-    const host = getWorkerHost();
+    // Loopback whatever MEMINDEX_WORKER_HOST says: only the launcher on this
+    // machine talks to a standby, and the promote route accepts loopback only.
+    // The promoted worker binds the configured host.
+    const host = '127.0.0.1';
     this.standbyExitTimer = setTimeout(() => {
       logger.warn('SYSTEM', 'The updated worker was never asked to take over, so it is leaving; the running worker keeps serving', {
         waitedMs: STANDBY_SELF_EXIT_MS,

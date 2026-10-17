@@ -1277,8 +1277,9 @@ interface StandbyHealth {
   version: string | null;
 }
 
+/** A standby always listens on loopback, whatever host the worker port uses (see WorkerService.startStandby). */
 function standbyUrl(port: number, apiPath: string): string {
-  return `http://${formatHostForUrl(getWorkerHost())}:${port}${apiPath}`;
+  return `http://127.0.0.1:${port}${apiPath}`;
 }
 
 /** Ask a standby for its health. Counts only an answer from the recorded process, in standby. */
