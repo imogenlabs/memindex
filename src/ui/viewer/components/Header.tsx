@@ -2,6 +2,7 @@ import React from 'react';
 import { ThemeToggle } from './ThemeToggle';
 import { ThemePreference } from '../hooks/useTheme';
 import { GitHubStarsButton } from './GitHubStarsButton';
+import { ExportButton } from './ExportButton';
 import { PUBLIC_REPO_URL } from '../constants/links';
 
 interface HeaderProps {
@@ -64,6 +65,7 @@ export function Header({
             <option key={project} value={project}>{project}</option>
           ))}
         </select>
+        <ExportButton project={currentFilter} />
         <ThemeToggle
           preference={themePreference}
           onThemeChange={onThemeChange}

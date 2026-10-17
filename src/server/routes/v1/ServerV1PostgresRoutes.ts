@@ -35,6 +35,9 @@ import { PostgresServerSessionsRepository } from '../../../storage/postgres/serv
 import { IngestEventsService, type EnqueueOutcome } from '../../services/IngestEventsService.js';
 import { EndSessionService } from '../../services/EndSessionService.js';
 import { ReindexObservationService } from '../../services/ReindexObservationService.js';
+import { openHostedMemoryExport } from '../../services/HostedMemoryExport.js';
+import { defaultExportFileName } from '../../../services/import/export-file-name.js';
+import { writeLinesToResponse } from '../../../shared/stream-lines.js';
 import { laneForSourceType, type ServerGenerationJobKind } from '../../jobs/types.js';
 import type { ObservationGenerationJobSourceType } from '../../../storage/postgres/generation-jobs.js';
 import { normalizePlatformSource, normalizePlatformSourceOrNull } from '../../../shared/platform-source.js';
@@ -83,6 +86,12 @@ interface BatchPreValidationFailure {
 const EVENT_QUERY_SCHEMA = z.object({
   generate: z.union([z.literal('true'), z.literal('false')]).optional(),
   wait: z.union([z.literal('true'), z.literal('false')]).optional(),
+});
+
+// GET /v1/export: one hosted project and/or one folder label, both optional.
+const EXPORT_QUERY_SCHEMA = z.object({
+  projectId: z.string().trim().min(1).max(200).optional(),
+  project: z.string().trim().min(1).max(500).optional(),
 });
 
 // `?wait=true` polls the outbox row until it reaches a terminal status
@@ -1280,6 +1289,66 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         const err = error instanceof Error ? error : new Error(String(error));
         logger.warn('SYSTEM', 'project.purge failed', { requestId: req.requestId ?? null }, err);
         this.handleDbError(err, res, 'project.purge');
+      }
+    }));
+
+    // GET /v1/export — everything the caller's key may read, as a MemIndex
+    // export file (the format `memindex import` reads), streamed in pages.
+    // The team is always the key's; a project-limited key gets only its
+    // project. ?projectId= narrows to one hosted project, ?project= to one
+    // folder label. The header carries the row counts so a client can tell a
+    // cut-off download from a whole one.
+    app.get('/v1/export', can('memory.export'), this.asyncHandler(async (req, res) => {
+      const teamId = this.requireTeamId(req, res);
+      if (!teamId) return;
+      const parsedQuery = EXPORT_QUERY_SCHEMA.safeParse(req.query);
+      if (!parsedQuery.success) {
+        res.status(400).json({ error: 'ValidationError', issues: parsedQuery.error.issues });
+        return;
+      }
+      const keyProjectId = req.authContext?.projectId ?? null;
+      const requestedProjectId = parsedQuery.data.projectId ?? null;
+      if (requestedProjectId) {
+        if (!this.ensureProjectAllowed(req, res, requestedProjectId)) return;
+        const project = await new PostgresProjectsRepository(this.options.pool).getByIdForTeam(requestedProjectId, teamId);
+        if (!project) {
+          res.status(404).json({ error: 'not_found' });
+          return;
+        }
+      }
+      const scope = {
+        teamId,
+        projectId: requestedProjectId ?? keyProjectId,
+        folder: parsedQuery.data.project ?? null,
+      };
+      const exported = await openHostedMemoryExport(this.options.pool, scope);
+      let finished = false;
+      try {
+        res.status(200);
+        res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${defaultExportFileName(scope.folder)}"`);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-MemIndex-Export-Counts', JSON.stringify(exported.header.counts));
+        finished = await writeLinesToResponse(res, exported.lines());
+      } catch (error) {
+        const err = error instanceof Error ? error : new Error(String(error));
+        logger.warn('SYSTEM', 'memory.export failed', { requestId: req.requestId ?? null }, err);
+        if (res.headersSent) res.destroy(err);
+        else res.status(500).json({ error: 'InternalError', message: 'Export failed' });
+      } finally {
+        await exported.close();
+      }
+      // Audited once the export's connection is back in the pool, so a small
+      // pool is never waiting on itself.
+      try {
+        await this.auditWrite(req, 'memory.exported', null, scope.projectId, {
+          folder: scope.folder,
+          counts: exported.header.counts,
+          finished,
+        });
+      } catch (error) {
+        logger.warn('SYSTEM', 'memory.export audit failed', { requestId: req.requestId ?? null },
+          error instanceof Error ? error : new Error(String(error)));
       }
     }));
   }

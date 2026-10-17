@@ -1,0 +1,131 @@
+---
+title: "Take Your Memory With You"
+description: "Download all of your memory, or one project's, as one file that any MemIndex can bring back in"
+---
+
+# Take Your Memory With You
+
+Your memory is yours. One click, or one command, downloads all of it as a
+single file: every session, prompt, observation and summary, with their
+original dates and projects. Bring it into MemIndex on another machine, keep
+it as a backup, or take it somewhere else entirely.
+
+## From the viewer
+
+Open the viewer and press **Export** (the download arrow in the header).
+
+- With **All Projects** chosen, you get everything.
+- With one project chosen, you get that project.
+
+The file downloads straight away, and the header says what it holds, for
+example *Exported 1,204 sessions, 5,310 prompts, 18,822 observations, 1,187
+summaries*.
+
+## From the command line
+
+```bash
+npx memindex export
+```
+
+This writes `memindex-export-all-<date>.memindex.jsonl` in the folder you run
+it from. Choose a project or a file name:
+
+```bash
+npx memindex export --project my-app
+npx memindex export --out ~/Backups/memory.memindex.jsonl
+npx memindex export --out - | gzip > memory.memindex.jsonl.gz
+```
+
+`--out -` writes the file to standard output; the summary then goes to
+standard error.
+
+```
+Exported your memory (all projects, from this machine)
+  Sessions:     1204
+  Prompts:      5310
+  Observations: 18822
+  Summaries:    1187
+  File:         /Users/you/memindex-export-all-2026-10-16.memindex.jsonl
+
+Bring it into any MemIndex with: npx memindex import --from <file>
+```
+
+## Safe to run
+
+- **Nothing is changed.** The export only reads, and it can run while
+  MemIndex is working.
+- **It is one moment.** Everything is read in one go, so memory written while
+  the export runs does not end up half in the file.
+- **A file is never overwritten.** If the file already exists, the export
+  stops and asks for another name.
+- **A cut-off export is never kept.** The file is written under a temporary
+  name and moved into place only once every row is in. The viewer checks the
+  download against the counts the file promises before saving it.
+
+## Bringing it back
+
+```bash
+npx memindex import --from memindex-export-all-2026-10-16.memindex.jsonl
+```
+
+Into an empty MemIndex this brings back exactly what was exported. Into one
+that already holds some of it, only what is missing is added; running it twice
+adds nothing twice. See [Bring In Your Existing Memory](/usage/import).
+
+## On MemIndex hosting
+
+A machine set up to keep its memory on a MemIndex server exports from that
+server: `npx memindex export` saves everything your key may read, and checks
+that every row arrived before keeping the file.
+
+The server's route is `GET /v1/export`, for your own scripts:
+
+```bash
+curl -H "Authorization: Bearer $MEMINDEX_KEY" https://<your-server>/v1/export > memory.memindex.jsonl
+```
+
+- You get your team's memory, and only what your key may read. A key limited
+  to one project exports that project. Every role may export, read-only
+  members included.
+- `?projectId=<id>` exports one hosted project; `?project=<name>` exports one
+  project folder.
+- The file streams as it is read, so large accounts work.
+
+## What is in the file
+
+Everything the viewer shows: every project's sessions, prompts, observations
+and summaries. The working sessions MemIndex's own observer runs are left out,
+as the viewer leaves them out.
+
+A project's export holds its sessions and prompts, the observations and
+summaries filed under it or folded into it, and the sessions those hang off,
+so it imports whole on its own.
+
+Memory saved without its session, which older versions could leave behind,
+is kept: it goes out with a minimal session of its own, as the import does.
+
+## The file format
+
+A MemIndex export is a [JSON Lines](https://jsonlines.org) file: UTF-8 text,
+one JSON object per line. This is **format version 1**, the version
+`memindex import` reads. The first line is the header:
+
+```json
+{"format":"memindex-export","version":1,"exported_at":"2026-10-16T12:00:00.000Z","project":null,"counts":{"sessions":1204,"prompts":5310,"observations":18822,"summaries":1187}}
+```
+
+- `format` and `version` are required.
+- `exported_at` is when the export was made.
+- `project` is the project exported, or `null` for all of them.
+- `counts` says how many rows of each kind follow, so a reader can tell a
+  whole file from one cut off on the way. Readers that do not need it may
+  ignore it, and a file without it still imports.
+
+Every later line is one row: `{"kind":"session","row":{…}}`, with `kind` one of
+`session`, `prompt`, `observation` and `summary`. The fields of each row, which
+ones are required, and how an import treats them are described under
+[The MemIndex export file](/usage/import#the-memindex-export-file).
+
+A future change to the format gets a new version number, and a MemIndex that
+does not know it refuses the file with a message, rather than importing part
+of it.

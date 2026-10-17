@@ -218,6 +218,14 @@ const CASES: Record<string, Case> = {
     action: 'memory.write', verdict: 'refused', write: true, ownerStatus: [202],
     build: v => [{ path: `/v1/observations/${v.observationId}/reindex`, body: {} }],
   },
+  // AMEM-70: the whole export of one project, asked for by id. Without an id
+  // it exports the key's own scope, which tests/server/hosted-export.test.ts
+  // checks row by row (two calls would differ by their timestamp, which the
+  // "guessing ids" comparison would read as a difference).
+  'GET /v1/export': {
+    action: 'memory.export', verdict: 'refused', ownerStatus: [200], ownerSees: own => own.canary,
+    build: v => [{ path: `/v1/export?projectId=${encodeURIComponent(v.projectId)}` }],
+  },
   'DELETE /v1/projects/:projectId/memory': {
     action: 'project.purge', verdict: 'refused', write: true, ownerStatus: [200],
     build: v => [{ path: `/v1/projects/${v.projectId}/memory` }],
@@ -290,6 +298,7 @@ const TOKEN_ROUTES: Record<string, string> = {
 // to be made in both places.
 const EXPECTED_PERMISSIONS: Record<PermissionAction, { scope: string; roles: TeamRole[]; teamKeyOnly?: boolean }> = {
   'memory.read': { scope: 'memories:read', roles: ['owner', 'admin', 'member', 'viewer'] },
+  'memory.export': { scope: 'memories:read', roles: ['owner', 'admin', 'member', 'viewer'] },
   'usage.read': { scope: 'memories:read', roles: ['owner', 'admin', 'member', 'viewer'] },
   'memory.write': { scope: 'memories:write', roles: ['owner', 'admin', 'member'] },
   'memory.delete': { scope: 'memories:write', roles: ['owner', 'admin', 'member'] },

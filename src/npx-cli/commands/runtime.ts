@@ -8,6 +8,7 @@ import { npmPackageRootDirectory } from '../utils/paths.js';
 import { resolvePluginRoot, buildWorkerUrl } from '../../shared/worker-utils.js';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { expandHome } from '../../shared/expand-home.js';
+import { defaultExportFileName } from '../../services/import/export-file-name.js';
 
 /**
  * The plugin root the worker spawns from — the shared resolveWorkerScript()
@@ -324,4 +325,31 @@ export function runImportCommand(extraArgs: string[] = []): void {
     process.exit(1);
   }
   spawnPlugin(resolveBunOrExit(), [workerScript, 'import', ...args], dirname(dirname(workerScript)));
+}
+
+/**
+ * `memindex export`. Like `import`, runs this package's own worker script. The
+ * script runs from the plugin root, so the file is named here: a relative
+ * --out is made absolute, and without --out the file goes in the folder the
+ * command was run from.
+ */
+export function runExportCommand(extraArgs: string[] = []): void {
+  const absolute = (value: string) => (value === '-' ? value : resolve(process.cwd(), expandHome(value)));
+  let hasOut = false;
+  let project: string | undefined;
+  const args = extraArgs.map((arg, index) => {
+    if (extraArgs[index - 1] === '--project') project = arg;
+    if (arg.startsWith('--project=')) project = arg.slice('--project='.length);
+    if (extraArgs[index - 1] === '--out' && !arg.startsWith('--')) { hasOut = true; return absolute(arg); }
+    if (arg.startsWith('--out=')) { hasOut = true; return `--out=${absolute(arg.slice('--out='.length))}`; }
+    return arg;
+  });
+  if (!hasOut) args.push('--out', resolve(process.cwd(), defaultExportFileName(project)));
+  const workerScript = packagePluginScriptPath('worker-service.cjs');
+  if (!existsSync(workerScript)) {
+    console.error(styleText('red', `Worker script not found at: ${workerScript}`));
+    console.error('The installation may be corrupted. Try: npx memindex install');
+    process.exit(1);
+  }
+  spawnPlugin(resolveBunOrExit(), [workerScript, 'export', ...args], dirname(dirname(workerScript)));
 }

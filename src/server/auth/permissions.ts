@@ -47,6 +47,9 @@ const OWNERS: readonly TeamRole[] = ['owner'];
 
 export const PERMISSIONS = {
   'memory.read': { scope: READ_SCOPE, roles: EVERYONE },
+  // AMEM-70: download everything the key may read. Anyone who can read
+  // memory can take it out; a project-limited key exports only its project.
+  'memory.export': { scope: READ_SCOPE, roles: EVERYONE },
   'usage.read': { scope: READ_SCOPE, roles: EVERYONE },
   'memory.write': { scope: WRITE_SCOPE, roles: WRITERS },
   'memory.delete': { scope: WRITE_SCOPE, roles: WRITERS },
