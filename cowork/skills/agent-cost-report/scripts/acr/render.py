@@ -1,13 +1,12 @@
 """Phase 3: Timing-style rendering of report.json into one self-contained report.html (plan 3.1-3.8).
 
-CSS, body skeleton and every SVG are lifted from /workspace/timing-report-brief/build_mockup.py (cited
-per function) and generalised per /workspace/plans/2026-09-25-agent-cost-report-timing-style.md:39-60,
-97-128. Dollars everywhere (settled decision 1): one formatter `usd2`, every money figure labeled
+CSS, body skeleton and every SVG follow one Timing-style mockup. Dollars everywhere (settled decision 1): one formatter `usd2`, every money figure labeled
 ESTIMATE / MEASURED / EXTRAPOLATED with its basis. No <script>, no external fonts or URLs, no jinja2.
 """
 import datetime as dt
 import html
 import math
+import re
 
 esc = html.escape
 
@@ -162,7 +161,7 @@ def wins_mistakes(d):
     if m is None:
         line = '<div class="mline">Cost of mistakes: not computed (behavior pass off)</div>'
     else:
-        mins = s.get("mistakes_alex_minutes"); known = s.get("mistakes_alex_minutes_known_n", 0); k = s.get("mistakes_unmeasured_n", 0)
+        mins = s.get("mistakes_user_minutes"); known = s.get("mistakes_user_minutes_known_n", 0); k = s.get("mistakes_unmeasured_n", 0)
         parts = [f'Cost of mistakes: <b>≈{usd2(m)}</b>{tag("est")}', f'{s.get("mistakes_episodes_n", 0)} episode{"s" if s.get("mistakes_episodes_n", 0) != 1 else ""}',
                  (f'{mins:g} min of your time' if known else 'your time: unknown')] + ([f'{k} unmeasured'] if k else [])
         line = f'<div class="mline">{" · ".join(parts)}</div><div class="mnote">{esc(s.get("mistakes_basis", ""))}</div>'
@@ -332,7 +331,7 @@ def behavior_strip(d):
     for key, members in groups:
         ps = [pats[m] for m in members if m in pats and pats[m]["placement"] == "tile"]
         if not ps: continue
-        count = sum(p["count"] for p in ps); low = sum(p["low_usd"] or 0 for p in ps); unm = sum(p["unmeasured_n"] for p in ps); mins = sum(p.get("alex_minutes") or 0 for p in ps)
+        count = sum(p["count"] for p in ps); low = sum(p["low_usd"] or 0 for p in ps); unm = sum(p["unmeasured_n"] for p in ps); mins = sum(p.get("user_minutes") or 0 for p in ps)
         if count and not low and unm and not (key == "P3_wrong_model" and ps[0].get("delta_usd")): money = "unmeasured"   # never $0 for unmeasured (2B.11)
         elif key == "P3_wrong_model": money = f'≈{usd2(ps[0].get("delta_usd") or 0)} more than the default model {tag("est")}' if count else ""
         else: money = f'≈{usd2(low)} {tag("est")}' if count else ""
@@ -419,13 +418,13 @@ def details(d, open_):
                      + (f' · <span class="ex">{esc(eps[e["episode_id"]]["excerpt"])}</span>' if e.get("episode_id") in eps else "") + "</li>" for e in top)
         day_eps = [e for e in b.get("episodes", []) if e["day_pt"] == x["day_pt"] and e["episode_id"] not in shown]   # each episode once
         ex += "".join(f'<li>{esc(PAT_SHORT.get(e["pattern"], e["pattern"]))} · {esc(e["cost_status"])} · <span class="id">{esc(e["session"])}</span> · {esc(e["ts_pt"])} · <span class="ex">{esc(e["excerpt"])}</span></li>' for e in day_eps)
-        out.append(f'<div id="mistakes-{esc(x["day_pt"])}"><b>{esc(day_label(x["day_pt"]))}</b> · low {usd2(x["usd"])} · high {usd2(x["high_usd"])} · {x["turns_n"]} turns · {x["unmeasured_n"]} unmeasured episode(s) · {x["alex_minutes"]:g} Alex-min · {x["outbound_incidents"]} outbound'
+        out.append(f'<div id="mistakes-{esc(x["day_pt"])}"><b>{esc(day_label(x["day_pt"]))}</b> · low {usd2(x["usd"])} · high {usd2(x["high_usd"])} · {x["turns_n"]} turns · {x["unmeasured_n"]} unmeasured episode(s) · {x["user_minutes"]:g} user-min · {x["outbound_incidents"]} outbound'
                    + (f'<br><span class="muted">{esc(pats)}</span>' if pats else "") + (f"<ul>{ex}</ul>" if ex else "") + "</div>")
     # behavior pattern table (2B.5)
     if b:
         rows = [(esc(p["key"]), esc(p["name"]), p["count"], ("incidents × recipients: %s × %s" % (p.get("incidents", 0), p.get("recipients", 0))) if p["key"] == "P9_bad_outbound" else usd2(p["low_usd"] or 0),
-                 "—" if p["high_usd"] is None else usd2(p["high_usd"]), f'{p.get("alex_minutes") or 0:g}', p["unmeasured_n"], esc(p.get("detection", "H")), esc(p["failure_type"] or "—"), esc(p["placement"]), esc(p["count_basis"])) for p in b["patterns"]]
-        out.append("<h4>Behavior patterns</h4>" + _table(["key", "pattern", "count", "low (est.)", f"high ({esc(b['patterns'][0].get('high_label', ''))})", "Alex-min", "unmeasured", "basis", "failure type", "place", "count basis"], rows))
+                 "—" if p["high_usd"] is None else usd2(p["high_usd"]), f'{p.get("user_minutes") or 0:g}', p["unmeasured_n"], esc(p.get("detection", "H")), esc(p["failure_type"] or "—"), esc(p["placement"]), esc(p["count_basis"])) for p in b["patterns"]]
+        out.append("<h4>Behavior patterns</h4>" + _table(["key", "pattern", "count", "low (est.)", f"high ({esc(b['patterns'][0].get('high_label', ''))})", "user-min", "unmeasured", "basis", "failure type", "place", "count basis"], rows))
         for p in b["patterns"]:
             if p.get("examples"): out.append(f'<div><b>{esc(p["name"])}</b> examples<ul>' + "".join(f'<li><span class="id">{esc(e["content_session_id"] or "")}</span> {esc(e.get("ts_pt") or "")} · {esc(e["basis"])} · <span class="ex">{esc(e["excerpt"])}</span> · {esc(e["label_source"])}</li>' for e in p["examples"][:10]) + "</ul></div>")
         out.append("<h4>Rule effectiveness</h4>")
@@ -489,9 +488,28 @@ def page(d, print_mode=False):
 
 
 # ---- entry points (plan 3.5) ----
+OTHER_MINUTES = {"active_minutes", "agent_minutes", "waiting_minutes"}
+
+
+def upgrade_minutes(o):
+    """Reports saved before the minutes fields were renamed carry them under an older `<who>_minutes`
+    name. Copy that value into `user_minutes` (and the summary's `mistakes_user_minutes[_known_n]`) so an
+    old report.json renders with its numbers. Works in place; new reports pass through unchanged."""
+    if isinstance(o, dict):
+        for new, shape in (("user_minutes", r"[a-z]+_minutes"), ("mistakes_user_minutes", r"mistakes_[a-z]+_minutes"),
+                           ("mistakes_user_minutes_known_n", r"mistakes_[a-z]+_minutes_known_n")):
+            if new in o: continue
+            old = [k for k in o if re.fullmatch(shape, k) and k not in OTHER_MINUTES]
+            if len(old) == 1: o[new] = o[old[0]]
+        for v in o.values(): upgrade_minutes(v)
+    elif isinstance(o, list):
+        for v in o: upgrade_minutes(v)
+    return o
+
+
 def render_file(inp, outdir, print_mode=False):
     import json, os
-    with open(inp, encoding="utf-8") as fh: d = json.load(fh)
+    with open(inp, encoding="utf-8") as fh: d = upgrade_minutes(json.load(fh))
     os.makedirs(outdir, exist_ok=True)
     name = "report.print.html" if print_mode else "report.html"
     path = os.path.join(outdir, name)

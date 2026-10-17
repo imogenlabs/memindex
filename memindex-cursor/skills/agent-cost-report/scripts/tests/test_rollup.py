@@ -135,7 +135,7 @@ class Rollup(Fixture):
         self.assertTrue(all(en["label_source"] == "keyword" and en["draft_category"] for en in review["items"]))
         rollup.aggregate(r)                                     # aggregation alone never promotes a label
         self.assertEqual(r["labels"]["reviewed"], 0)
-        n = labels.apply_review(r["line_items"], dict(items=[dict(work_item_id="WI-1", category="Feature", failure_type="Rework", reviewed_by="Alex"),
+        n = labels.apply_review(r["line_items"], dict(items=[dict(work_item_id="WI-1", category="Feature", failure_type="Rework", reviewed_by="user"),
                                                            dict(work_item_id="WI-2", category="Bug fix", reviewed_by="anthropic/claude-x")]), "2026-09-25 12:00 PT")
         rollup.aggregate(r)
         self.assertEqual(n, 2); self.assertEqual(r["labels"], dict(reviewed=2, total=5))
@@ -213,12 +213,12 @@ class Rollup(Fixture):
         r, _, _ = self.build()
         self.assertEqual(sum(d["finished_outcomes"] for d in r["by_day"]), r["totals"]["finished_outcomes"])
         li = {x["session_ids"][0]: x for x in r["line_items"]}; self.assertEqual(li["m4"]["status"], "abandoned")
-        labels.apply_review(r["line_items"], [dict(work_item_id=li["m4"]["work_item_id"], category="Investigation", reviewed_by="Alex", status="completed")], "t")
+        labels.apply_review(r["line_items"], [dict(work_item_id=li["m4"]["work_item_id"], category="Investigation", reviewed_by="user", status="completed")], "t")
         rollup.aggregate(r)
         self.assertEqual(r["totals"]["finished_outcomes"], 3); self.assertEqual(sum(d["finished_outcomes"] for d in r["by_day"]), 3)
         self.assertEqual(next(d for d in r["by_day"] if d["day_pt"] == li["m4"]["date_pt"])["finished_outcomes"], 2)
         orphan = next(x for x in r["line_items"] if x.get("orphan"))     # a reviewed transcript-only item stays out of both the headline and the days
-        labels.apply_review(r["line_items"], [dict(work_item_id=orphan["work_item_id"], category="Feature", reviewed_by="Alex", status="shipped")], "t")
+        labels.apply_review(r["line_items"], [dict(work_item_id=orphan["work_item_id"], category="Feature", reviewed_by="user", status="shipped")], "t")
         rollup.aggregate(r)
         self.assertEqual((r["totals"]["finished_outcomes"], sum(d["finished_outcomes"] for d in r["by_day"])), (3, 3))
 
@@ -245,13 +245,13 @@ class Cli(Fixture):
         rep = json.load(open(os.path.join(out, "report.json")))
         self.assertEqual(rep["spend"]["measured_status"], "unavailable"); self.assertEqual(rep["labels"]["reviewed"], 0)
         rv = json.load(open(os.path.join(out, "labels.review.json")))
-        rv["items"][0].update(category="Feature", reviewed_by="Alex")
+        rv["items"][0].update(category="Feature", reviewed_by="user")
         rf = os.path.join(self.tmp, "reviewed.json"); json.dump(rv, open(rf, "w"))
         r = subprocess.run([sys.executable, _paths.ACR_PY, "review", "--apply", rf, "--out", out], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         rep = json.load(open(os.path.join(out, "report.json")))
         self.assertEqual(rep["labels"], dict(reviewed=1, total=5)); self.assertEqual(rep["line_items"][0]["label_source"], "human")
-        rv["items"][1].update(category="Feature", failure_type="Made-up type", reviewed_by="Alex"); json.dump(rv, open(rf, "w"))
+        rv["items"][1].update(category="Feature", failure_type="Made-up type", reviewed_by="user"); json.dump(rv, open(rf, "w"))
         r = subprocess.run([sys.executable, _paths.ACR_PY, "review", "--apply", rf, "--out", out], capture_output=True, text=True)
         self.assertNotEqual(r.returncode, 0); self.assertIn("unknown failure type", r.stderr)
 

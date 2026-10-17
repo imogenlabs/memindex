@@ -1,8 +1,7 @@
 """Rule effectiveness (plan 2B.10, MI:34-35): for each HARD rule, same-pattern episodes per 100 human
 prompts in the N=7 days before and after `rule_landed_at`, minimum 50 human prompts per side (G15).
-Rules come from `acr/rules.json` (seeded from /workspace/frustration-arc/trend.md, "HARD rules landing
-dates vs. the pattern afterwards") plus any house rule file that carries a "HARD (Alex YYYY-MM-DD" or
-"HARD — Alex YYYY-MM-DD" header when a --rules-dir is given. Human prompts are counted only from
+Rules come from `acr/rules.json` (empty as shipped; add your own) plus any rule file that carries a
+"HARD (YYYY-MM-DD" or "HARD — <owner> YYYY-MM-DD" header when a --rules-dir is given. Human prompts are counted only from
 human-tagged turns (R2); bot and unknown turns are never in the denominator.
 """
 import datetime as dt
@@ -15,8 +14,8 @@ from .period import PT
 
 N_DAYS = 7
 MIN_PROMPTS = 50
-HARD_HEADER = re.compile(r"^#+\s*(?P<name>.+?)\s*\(HARD\s*[—–-]*\s*Alex\s+(?P<date>\d{4}-\d{2}-\d{2})", re.M)
-# Frustration Arc pattern names -> this plan's keys
+HARD_HEADER = re.compile(r"^#+\s*(?P<name>.+?)\s*\(HARD\s*[—–-]*\s*(?:[^\W\d]\w*\s+)?(?P<date>\d{4}-\d{2}-\d{2})", re.M)
+# rule pattern names -> detector keys
 PATTERN_MAP = {"invented_gates_asking": "P1_invented_gates", "broke_things": "P2_broke_things", "wrong_model_or_spend": "P3_wrong_model",
                "over_engineering": "P4_over_engineering", "ignored_instructions": "P5_not_asked", "fake_output": "P6_fake_output",
                "skipped_steps_false_done": "P7_false_done", "wrong_tool_account_contact": "P8_wrong_tool", "bad_outbound": "P9_bad_outbound",
@@ -28,7 +27,7 @@ def seed_rules():
 
 
 def scan_rule_files(rules_dir):
-    """Dated HARD headers in house rule files; pattern is left None unless rules.json names the same rule."""
+    """Dated HARD headers in rule files; pattern is left None unless rules.json names the same rule."""
     out = []
     for f in sorted(glob.glob(os.path.join(rules_dir, "**", "*.md"), recursive=True)):
         try:

@@ -1,7 +1,7 @@
 """Keyword-drafted labels and the review step (plan Phase 2.3 rules, 2.4 review).
 
 CAT_RULES / FAIL_RULES / classify() / active_minutes() copied from
-/workspace/weekly-cost-workflow/weekly_report.py:109-133. The failure set is the closed list in
+weekly_report.py:109-133. The failure set is the closed list in
 SKILL.md:80; Rework is a failure type only, never a category. Every drafted label starts as
 label_source "keyword"; only review --apply may change it to llm | human.
 """
@@ -24,7 +24,7 @@ CAT_RULES = [("Incident", r"emergency|bleed|outage|incident|brake|hotfix|crash-?
              ("Feature", r"\bbuild|implement|feature|new skill|wowerpoint|deck|create|execute plans?/")]
 DEFAULT_CATEGORY = "Investigation"
 # copied from weekly_report.py:115-118 (failure signals come from the human/orchestrator prompts only)
-FAIL_RULES = [("Rework", r"\bsteer\b|reset from alex|re-?plan|fix these gaps|verifier found|discard both|too granular|rewrite .* at product altitude|redo"),
+FAIL_RULES = [("Rework", r"\bsteer\b|reset from \w+|re-?plan|fix these gaps|verifier found|discard both|too granular|rewrite .* at product altitude|redo"),
               ("Recovery after miss", r"usage[- ]limit|resume the|relaunch|quota|dead token|401\b"),
               ("Wrong turn", r"not a real|misread|flawed|wrong (approach|path)|abandon|too scoped")]
 LOOP_PREFIX, LOOP_MIN = 80, 3                                                                    # weekly_report.py:126
@@ -78,10 +78,13 @@ class ReviewError(ValueError):
     pass
 
 
+HUMAN_REVIEWERS = ("user", "human")   # a person reviewing writes reviewed_by "user"; anything else is a model id
+
+
 def apply_review(line_items, reviewed, reviewed_at_pt):
     """Merge confirmed labels into line items. An entry counts as reviewed when it names a category
     (and optionally failure_type / failure_signals) and a reviewed_by; label_source becomes
-    'human' for reviewed_by 'Alex' (case-insensitive) or an explicit entry label_source, else 'llm'.
+    'human' for reviewed_by 'user' or 'human' (case-insensitive) or an explicit entry label_source, else 'llm'.
     Unreviewed entries are left as keyword drafts. failure_signals / failure_type left null keep the draft's
     signals; pass failure_signals: [] to clear them. Returns the number applied."""
     entries = reviewed.get("items", reviewed) if isinstance(reviewed, dict) else reviewed
@@ -100,7 +103,7 @@ def apply_review(line_items, reviewed, reviewed_at_pt):
         for f in fails:
             if f not in FAILURE_TYPES: raise ReviewError(f"{en['work_item_id']}: unknown failure type {f!r} (SKILL.md:80 is the set)")
         src = en.get("label_source")
-        if src in (None, "keyword"): src = "human" if str(en["reviewed_by"]).strip().lower() == "alex" else "llm"
+        if src in (None, "keyword"): src = "human" if str(en["reviewed_by"]).strip().lower() in HUMAN_REVIEWERS else "llm"
         if src not in ("llm", "human"): raise ReviewError(f"{en['work_item_id']}: label_source must be llm or human, got {src!r}")
         if en.get("status") is not None:
             if en["status"] not in STATUSES: raise ReviewError(f"{en['work_item_id']}: unknown status {en['status']!r}")

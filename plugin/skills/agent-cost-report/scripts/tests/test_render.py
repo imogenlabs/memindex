@@ -65,6 +65,19 @@ class Fixtures(unittest.TestCase):
         for f in FIXTURES: self.assertEqual(render.page(load(f)), render.page(load(f)))
 
 
+class SavedReports(unittest.TestCase):
+    def test_report_saved_under_an_older_minutes_name_renders_its_numbers(self):
+        new = load(os.path.join(_paths.FIXTURES, "report-30day.json"))
+        new["spend"]["mistakes_user_minutes"] = 12.5; new["timeline"]["mistakes_by_day"][0]["user_minutes"] = 3.5
+        old = json.loads(json.dumps(new).replace("user_minutes", "owner_minutes"))
+        self.assertNotIn("user_minutes", json.dumps(old))
+        render.upgrade_minutes(old)
+        self.assertEqual(old["spend"]["mistakes_user_minutes"], 12.5)
+        self.assertEqual(old["timeline"]["mistakes_by_day"][0]["user_minutes"], 3.5)
+        self.assertEqual(old["spend"]["mistakes_user_minutes_known_n"], new["spend"]["mistakes_user_minutes_known_n"])
+        self.assertEqual(render.page(old, False), render.page(new, False))
+
+
 class Files(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -201,7 +214,7 @@ class Excerpts(unittest.TestCase):
     def test_top_example_episode_is_listed_once(self):
         d = load(os.path.join(_paths.FIXTURES, "report-1day.json")); day = d["timeline"]["mistakes_by_day"][0]
         ep = dict(episode_id="EP-1", session="cs-ep", ts_pt="2026-09-18 10:00 PT", day_pt=day["day_pt"], pattern="P12_unclear", messages_n=1, low_usd=0.2, high_usd=0.3,
-                  cost_status="measured_tokens", alex_minutes=1.0, model=None, model_status="assumed", source="claude-code", device="local", excerpt="UNIQUE-EXCERPT-MARKER", wasted_keys=[])
+                  cost_status="measured_tokens", user_minutes=1.0, model=None, model_status="assumed", source="claude-code", device="local", excerpt="UNIQUE-EXCERPT-MARKER", wasted_keys=[])
         d["behavior"]["episodes"] = [ep]
         day["top_examples"] = [dict(mistake_id="MK-x", episode_id=ep["episode_id"], pattern=ep["pattern"], content_session_id=ep["session"], ts_pt=ep["ts_pt"])]
         h = render.page(d)

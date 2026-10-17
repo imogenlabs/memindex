@@ -13,7 +13,7 @@ from . import behavior, costs, patterns, prices, rules
 from . import classify as classify_mod
 from .period import PT
 
-UPPER_LABEL = "upper bound, likely 5–10× too high (Frustration Arc)"
+UPPER_LABEL = "upper bound, likely 5–10× too high (behavior study)"
 MISTAKES_BASIS = "same-session wasted turns, each turn once"
 TILE_MAX = 4
 
@@ -168,7 +168,7 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
         high = (low + behavior.turn_cost(redo)) if measured else None
         episodes.append(dict(episode_id=ep["episode_id"], session=ep["session"], ts_pt=behavior.pt_iso(ep["first_ts"]), day_pt=behavior.day_pt(ep["first_ts"]),
                              pattern=pat, messages_n=len(ep["messages"]), low_usd=costs.usd(low) if measured else None, high_usd=costs.usd(high) if measured else None,
-                             cost_status="measured_tokens" if measured else "unmeasured", alex_minutes=behavior.alex_minutes(ep, last_agent),
+                             cost_status="measured_tokens" if measured else "unmeasured", user_minutes=behavior.user_minutes(ep, last_agent),
                              model=model, model_status="observed" if model else "assumed", source=ep["messages"][0]["source"],
                              device=ep["messages"][0].get("device", "local"), excerpt=behavior.scrub(ep["messages"][0]["text"]), wasted_keys=[list(k) for k in wkeys]))
 
@@ -203,7 +203,7 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
         high = None if key == "P9_bad_outbound" else costs.usd(sum(turn_by_key[k]["x1e6"] or 0 for k in hk if k in turn_by_key))
         p = dict(key=key, name=name, source_ref=f"metrics-ideas.md:{mi}" if mi else "plan 2B.3 supporting metric", failure_type=ft, placement=place if key in patterns.TILE_ORDER else "details",
                  count=count, count_basis="heuristic", low_usd=low, high_usd=high, high_label=UPPER_LABEL, unmeasured_n=sum(1 for e in episodes if e["pattern"] == key and e["cost_status"] == "unmeasured"),
-                 alex_minutes=round(sum(e["alex_minutes"] for e in episodes if e["pattern"] == key) + sum(f.get("alex_minutes", 0) for f in fl), 1),
+                 user_minutes=round(sum(e["user_minutes"] for e in episodes if e["pattern"] == key) + sum(f.get("user_minutes", 0) for f in fl), 1),
                  agent_minutes=None, waiting_minutes=round(sum(f.get("waiting_minutes") or 0 for f in fl), 1) if key == "P1_invented_gates" else None,
                  confidence="high" if key in ("P3_wrong_model", "S1_tool_errors", "P9_bad_outbound") else "medium", overlaps=True, examples=ex_by_pat.get(key, []),
                  detection="H" if key != "P12_unclear" else "base detector; M attributes when it can")
@@ -215,7 +215,7 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
             p["incidents"] = len(fl); p["recipients"] = sum(f.get("recipients") or 0 for f in fl); p["cost_note"] = "incidents × recipients, never dollars"
         if key == "S1_tool_errors": p["error_chains"] = stats["error_chains"]; p["loops"] = stats["loops"]; p["recovered_usd"] = costs.usd(sum(turn_by_key[k]["x1e6"] or 0 for k in redo_keys["S1_tool_errors"] if k in turn_by_key))
         if key == "S2_hedging": p["availability_unknown_n"] = stats["hedge_availability_unknown"]; p["cost_note"] = "text only, not priced" if not keys else "follow-up round trip priced as recovery"
-        if key == "P11_jargon": p["cost_note"] = "Alex-minutes = words ÷ 200; dollars only for a clarification round trip"
+        if key == "P11_jargon": p["cost_note"] = "user-minutes = words ÷ 200; dollars only for a clarification round trip"
         pats.append(p)
     precision_gate(pats, precision)
     tiles = [p for p in pats if p["placement"] == "tile"]
@@ -254,7 +254,7 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
 
     # ---- timeline: mistakes by day (2B.9) ----
     days = _day_list(s_ms, e_ms) if scope.kind != "session" else sorted({behavior.day_pt(T["ts_ms"]) for T in turn_by_key.values()} | {e["day_pt"] for e in episodes})
-    by_day = {d: dict(day_pt=d, usd=0, high_usd=0, unmeasured_n=0, alex_minutes=0.0, turns_n=0, by_pattern=collections.Counter(), outbound_incidents=0, top_examples=[]) for d in days}
+    by_day = {d: dict(day_pt=d, usd=0, high_usd=0, unmeasured_n=0, user_minutes=0.0, turns_n=0, by_pattern=collections.Counter(), outbound_incidents=0, top_examples=[]) for d in days}
     key_pats = collections.defaultdict(set)
     for p, ks in flagged.items():
         for k in ks: key_pats[k].add(p)
@@ -269,13 +269,13 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
     for e in episodes:
         d = by_day.get(e["day_pt"])
         if d is None: continue
-        d["alex_minutes"] += e["alex_minutes"]
+        d["user_minutes"] += e["user_minutes"]
         if e["cost_status"] == "unmeasured": d["unmeasured_n"] += 1
         if len(d["top_examples"]) < 3: d["top_examples"].append(dict(mistake_id=mistake_id(e["session"], e["episode_id"]), episode_id=e["episode_id"], pattern=e["pattern"], content_session_id=e["session"], ts_pt=e["ts_pt"]))
     for f in flags:
         if f["pattern"] == "P9_bad_outbound" and f["ts_ms"] and behavior.day_pt(f["ts_ms"]) in by_day: by_day[behavior.day_pt(f["ts_ms"])]["outbound_incidents"] += 1
     for d in by_day.values():
-        d["usd"] = costs.usd(d["usd"]); d["high_usd"] = costs.usd(d["high_usd"]); d["alex_minutes"] = round(d["alex_minutes"], 1)
+        d["usd"] = costs.usd(d["usd"]); d["high_usd"] = costs.usd(d["high_usd"]); d["user_minutes"] = round(d["user_minutes"], 1)
         d["by_pattern"] = {p: costs.usd(v) for p, v in d["by_pattern"].items()}
     # stable mistake ids for flagged-turn clusters (consecutive flagged turns in one session)
     clusters = []
@@ -291,12 +291,12 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
     # ---- rule effectiveness (2B.10) ----
     rule_rows = rules.effectiveness(episodes, msgs, s_ms, e_ms, rules_dir=rules_dir)
 
-    outbound = dict(incidents=sum(1 for f in flags if f["pattern"] == "P9_bad_outbound"), recipients=sum(f.get("recipients") or 0 for f in flags if f["pattern"] == "P9_bad_outbound"), alex_minutes=None)
-    alex_known = [e["alex_minutes"] for e in episodes if e["alex_minutes"] is not None]
+    outbound = dict(incidents=sum(1 for f in flags if f["pattern"] == "P9_bad_outbound"), recipients=sum(f.get("recipients") or 0 for f in flags if f["pattern"] == "P9_bad_outbound"), user_minutes=None)
+    user_known = [e["user_minutes"] for e in episodes if e["user_minutes"] is not None]
     unmatched_x1e6 = sum(turn_by_key[k]["x1e6"] or 0 for k in union if next(s for s, S in sessions.items() if k in S["turns"]) not in session_projects)
     spend = dict(mistakes_estimated_usd=costs.usd(low_x1e6), mistakes_label="ESTIMATED", mistakes_basis=MISTAKES_BASIS, mistakes_turns_n=len(union),
                  mistakes_unmatched_usd=costs.usd(unmatched_x1e6),   # waste inside transcripts that matched no memindex session (no line item)
-                 mistakes_episodes_n=len(episodes), mistakes_unmeasured_n=unmeasured_n, mistakes_alex_minutes=round(sum(alex_known), 1), mistakes_alex_minutes_known_n=len(alex_known),
+                 mistakes_episodes_n=len(episodes), mistakes_unmeasured_n=unmeasured_n, mistakes_user_minutes=round(sum(user_known), 1), mistakes_user_minutes_known_n=len(user_known),
                  mistakes_high_usd=costs.usd(high_x1e6), mistakes_high_label=UPPER_LABEL)
     block = dict(patterns=pats, outbound=outbound, episodes=[{k: v for k, v in e.items() if k != "wasted_keys"} for e in episodes],
                  union_low_usd=costs.usd(low_x1e6), union_high_usd=costs.usd(high_x1e6), union_turns_n=len(union), high_turns_n=len(high_set),

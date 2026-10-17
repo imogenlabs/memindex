@@ -17,7 +17,7 @@ allowed-tools:
 
 # Agent Cost Report
 
-**MemIndex / Claude Code skill.** Runtime is the `scripts/` pipeline (transcripts → tokens → dollars → Timing-style report) plus a progressive Mem Search review pass that confirms the drafted labels. The Notion draft is SPEC history only — never the product, never the runtime, never the ship vehicle.
+**MemIndex / Claude Code skill.** Runtime is the `scripts/` pipeline (transcripts → tokens → dollars → Timing-style report) plus a progressive Mem Search review pass that confirms the drafted labels.
 
 Resolve the absolute directory containing this `SKILL.md`; all helper paths are relative to that directory. `${CLAUDE_SKILL_DIR}` is the shortcut: `python3 "${CLAUDE_SKILL_DIR}/scripts/acr.py" …`. Python 3.9+ standard library only, with IANA timezone data for `America/Los_Angeles`; no pip installs. `tzdata` is the only exception to the no-pip-installs rule, and only when `acr.py` exits saying that timezone data is unavailable (stock Windows Python ships none): show the user the lines it printed and ask (AskUserQuestion) before installing it. On a yes, run the line for your shell (the plain quoted line in Bash or cmd, the `PowerShell:` line in PowerShell), then rerun the failed command. Setting `PYTHONTZPATH` instead needs no install. The look lives in `scripts/acr/render.py`, never here.
 
@@ -51,7 +51,7 @@ Memory dig mechanics: the memindex `mem-search` skill (progressive recall).
 
 ## Default scope (ALWAYS)
 
-- Unless the user names a **specific session / range / project**, the window is the **last 7 full days in PT, not counting today**: `end` = the PT midnight that started today (exclusive), `start` = `end − 7 days`. The default window never contains a partial day (G3, 2026-09-25).
+- Unless the user names a **specific session / range / project**, the window is the **last 7 full days in PT, not counting today**: `end` = the PT midnight that started today (exclusive), `start` = `end − 7 days`. The default window never contains a partial day.
 - Explicit windows: `--start YYYY-MM-DD --end YYYY-MM-DD` (PT calendar days, end exclusive). An explicit `--end` later than today marks the last day "partial, generated HH:MM PT".
 - One session: `--session <content_session_id>`. One project plus a period: `--project <name> --start … --end …` (worktrees of the project are included).
 - The report **Scope** strip shows the PT range, and Details list every session id in scope.
@@ -75,7 +75,7 @@ Recipe:
 7. Render HTML + optional PDF (+ json/csv/evidence).
 8. Keep evidence IDs in the appendix — do not dump entire timelines into the main report.
 
-ADHD process bullets:
+Process bullets:
 
 - Search first → pick IDs → timeline only if context is thin → fetch only needed obs.
 - Work-item titles are invented for managers ("Restore search after Chroma crash-loop"); observation titles stay evidence-only.
@@ -125,7 +125,13 @@ Unpriced models (not in the price list, or a negative "variable" price) are list
 
 ## Behavior metrics (heuristic until reviewed)
 
-A second pass over the same transcripts tags every user turn human / bot / unknown (relayed agent prompts are never the user's words), finds frustration episodes, and runs the pattern detectors from the Frustration Arc study: invented human gates, broke working things, wrong or expensive model, over-engineering, did something not asked, fake output, false "done", wrong tool or contact, bad outbound (incidents × recipients, never dollars), memory or rule loss, jargon, unclear cause, plus tool errors and hedging (the user's definition: a caveat given when the answer was already available). Four summary tiles; everything else in Details. Every count is labeled `heuristic` until reviewed or classified. The optional classifier (`--classify`) is off by default, capped at $2.00 per run, uses only a regular inference `OPENROUTER_API_KEY`, and its spend is shown separately.
+A second pass over the same transcripts tags every user turn human / bot / unknown (relayed agent prompts are never the user's words), finds frustration episodes, and runs the behavior pattern detectors: invented human gates, broke working things, wrong or expensive model, over-engineering, did something not asked, fake output, false "done", wrong tool or contact, bad outbound (incidents × recipients, never dollars), memory or rule loss, jargon, unclear cause, plus tool errors and hedging (a caveat given when the answer was already available). Four summary tiles; everything else in Details. Every count is labeled `heuristic` until reviewed or classified. The optional classifier (`--classify`) is off by default, capped at $2.00 per run, uses only a regular inference `OPENROUTER_API_KEY`, and its spend is shown separately.
+
+Three optional environment settings tune the detectors to the user; all are off by default:
+
+- `ACR_OWNER_EMAIL` — the user's own address; an outbound send from it is flagged as "sent as the user".
+- `ACR_DENY_INPUT` — a regex of accounts, contacts or sites the agent must never use; matching tool inputs are flagged.
+- `ACR_ALLOWED_MODELS` — a regex of model ids that never count as "wrong model" (default: Claude models).
 
 ## Money labeling (ALWAYS)
 
@@ -200,7 +206,7 @@ Positive truth rules only:
 7. Always put Rework under `failure_type` only.
 8. Always default scope to most recent sessions unless the user names another.
 
-Added by the rebuild, same spirit: the note-taker's cost is separate and never in the headline; keyword labels are drafts until reviewed; Grok Bot and Mac figures are "unavailable" or "extrapolated (low confidence)", never $0 and never guessed; the live database is only ever opened read-only (every run works on a snapshot).
+Added by the rebuild, same spirit: the note-taker's cost is separate and never in the headline; keyword labels are drafts until reviewed; Grok Bot and other-machine figures are "unavailable" or "extrapolated (low confidence)", never $0 and never guessed; the live database is only ever opened read-only (every run works on a snapshot).
 
 ## Recipe (orchestrator)
 
@@ -208,33 +214,27 @@ All commands from the skill directory; `OUT` is one run directory (for example `
 
 1. **Prices** — `python3 scripts/acr.py prices --out $OUT` (OpenRouter list prices; `--prices <saved prices.json>` to run offline; no key needed).
 2. **Collect** — `python3 scripts/acr.py collect --out $OUT` (default window) or `… --start YYYY-MM-DD --end YYYY-MM-DD`, `… --session <id>`, `… --project <name> --start … --end …`.
-3. **Rollup** — `python3 scripts/acr.py rollup --out $OUT` with the same period flags. Writes report.json, line-items.csv, evidence.json, labels.review.json. Options: `--no-gh` (skip the read-only `gh pr view` confirmation of merged PRs), `--classify` (see above), `--rules-dir <house rules>` (rule effectiveness).
+3. **Rollup** — `python3 scripts/acr.py rollup --out $OUT` with the same period flags. Writes report.json, line-items.csv, evidence.json, labels.review.json. Options: `--no-gh` (skip the read-only `gh pr view` confirmation of merged PRs), `--classify` (see above), `--rules-dir <your rule files>` (rule effectiveness: dated `HARD` headers such as `# Ask before sending email (HARD 2026-09-18)`; `scripts/acr/rules.json` ships empty).
 4. **Review** — for each line item in `labels.review.json`, `get_observations` on its `evidence_ids` (not whole timelines), confirm or change `category`, `failure_type`, `status`, and the title; write the reviewed file with `reviewed_by` (model id or `user`); apply with `python3 scripts/acr.py review --apply <reviewed.json> --out $OUT`. Items left unreviewed stay marked "draft label".
 5. **Render** — `python3 scripts/acr.py render --in $OUT/report.json --out $OUT --print`.
 6. **PDF** — `python3 scripts/acr.py pdf --out $OUT` (skipped with a message when Chrome is missing).
 7. **Optional, needs the user's go — measured OpenRouter spend**: with a regular inference key in the environment, `OPENROUTER_API_KEY=… python3 scripts/acr.py measure-openrouter --out $OUT` before step 3. Without the key the file says `unavailable` and nothing else changes.
-8. **Optional, needs the user's go — Mac export merge**: `python3 scripts/acr.py rollup … --device-usage <device-usage-mac.json>` (see Gaps and gates).
+8. **Optional, needs the user's go — another machine's export**: `python3 scripts/acr.py rollup … --device-usage <device-usage-<label>.json>` (see Gaps and gates).
 9. Return absolute paths, the skill slug `agent-cost-report`, the headline dollars with their label, the mistakes line, the wins, PDF yes/no, and how the report answers the five product questions.
 
 ## Gaps and gates
 
 Each of these needs the user's explicit go; the report shows the honest fallback until then.
 
-- **OpenRouter key (needs the user)** — a regular inference `OPENROUTER_API_KEY` supplied as an environment variable through the house's secure secret flow; never a management or provisioning key, never read from a settings file, never printed or written to any output. The per-key endpoint gives UTC day/week/month snapshots, so the figure is shown with its bucket label and switches the hero to MEASURED only when the bucket fully covers the report window. A range-by-day source (`/api/v1/activity`) exists but needs a management key, so it is not implemented (G5).
-- **Mac transcripts (needs the user)** — sessions from the user's Mac have no transcript on the box, so their cost is EXTRAPOLATED (low confidence) until a device export is merged. Either the user runs, on the Mac, from a plain checkout of this skill (system `python3` 3.9+): `python3 scripts/acr.py collect --export-device mac --start YYYY-MM-DD --end YYYY-MM-DD --out ~/acr-export` and shares `~/acr-export/device-usage-mac.json` (ids, timestamps, token counts, model names; no prompt or observation text, no settings, no paths); or, only after the user's explicit go for that specific run (window, machine, destination named), an orchestrating agent runs the same command on the registered Mac through the house's registered-machine tooling and copies only `device-usage-mac.json` to the box. A go for one run is not a go for the next (G6 covered Sep 18–26 only). Merge with `--device-usage`; joined sessions flip to `estimated_usage` with `device: mac`.
-- **Grok Bot (ALWAYS unavailable, no seat count)** — Grok Bot is Cursor's cloud agent. Cursor shows its weekly usage only on the plan screen; there is no API or export, and the house has no xAI key for it. The report says exactly "Grok Bot usage: unavailable" (G4): no dollars, no guessed per-seat price, no seat count. A figure the user supplies by hand would be entered as `measured_manual` with `entered_by: the user` and the date, never inferred; that would be a new decision.
+- **OpenRouter key (needs the user)** — a regular inference `OPENROUTER_API_KEY` supplied as an environment variable; never a management or provisioning key, never read from a settings file, never printed or written to any output. The per-key endpoint gives UTC day/week/month snapshots, so the figure is shown with its bucket label and switches the hero to MEASURED only when the bucket fully covers the report window. A range-by-day source (`/api/v1/activity`) exists but needs a management key, so it is not implemented.
+- **Other machines (needs the user)** — sessions that ran on another machine (for example a laptop) have no transcript on this one, so their cost is EXTRAPOLATED (low confidence) until that machine's export is merged. The user runs, on the other machine, from a plain checkout of this skill (system `python3` 3.9+): `python3 scripts/acr.py collect --export-device laptop --start YYYY-MM-DD --end YYYY-MM-DD --out ~/acr-export` and shares `~/acr-export/device-usage-laptop.json` (ids, timestamps, token counts, model names; no prompt or observation text, no settings, no paths). Never run it on another machine without the user's go for that specific run. Merge with `--device-usage`; joined sessions flip to `estimated_usage` with `device: laptop`.
+- **Grok Bot (ALWAYS unavailable, no seat count)** — Grok Bot is Cursor's cloud agent. Cursor shows its weekly usage only on the plan screen; there is no API or export for it. The report says exactly "Grok Bot usage: unavailable": no dollars, no guessed per-seat price, no seat count. A figure the user supplies by hand would be entered as `measured_manual` with `entered_by: the user` and the date, never inferred; that would be a new decision.
 - **Wins from GitHub (read-only)** — besides box transcripts and ship observations, `rollup` lists merged PRs with `gh pr list --state merged` for the repos in `--wins-repo` (default `imogenlabs/memindex`), filtered by merge time inside the PT window and deduplicated by repo and PR number. When `gh` is missing, unauthenticated or rate-limited, that source reads "unavailable" in Details and the report still completes; it is never a zero. `--no-gh` turns every gh call off.
-- **Win cost (unmeasured until R4)** — sessions are not linked to PRs today, so every win reads "unmeasured (session not linked to PR)". Once commits carry a `Claude-Session: <content_session_id>` trailer (G13: trailer only, bare id), PR and publish wins get `ESTIMATED · session-linked` costs. There is no fallback estimate (G11).
-- **Merge to main, npm publish, `/version-bump`** — each needs the user's separate go. Pushing the work branch and opening the PR are routine.
-
-## Keeping copies in sync
-
-The plugin directory is the source of truth. `python3 scripts/acr.py sync-check` compares `SKILL.md`, `CHECKSUMS.txt` and `scripts/**` against the house copy (`~/agent-data/workflows/agent-cost-report/`) and the four mirror plugins (`memindex-cursor`, `memindex-grok-bot`, `cowork`, `openclaw`, each under `skills/agent-cost-report/`) and exits 1 on drift; `--write` copies plugin → destinations and re-checks (G2). `CHECKSUMS.txt` is `sha256sum -c` compatible.
+- **Win cost** — sessions are not linked to PRs today, so every win reads "unmeasured (session not linked to PR)". Once commits carry a `Claude-Session: <content_session_id>` trailer (trailer only, bare id), PR and publish wins get `ESTIMATED · session-linked` costs. There is no fallback estimate.
 
 ## Related
 
 - memindex `mem-search` skill — progressive recall
-- `plans/2026-09-25-agent-cost-report-weekly.md` — the rebuild plan, decisions G1–G16, and the verification targets
 
 ## Creed
 
