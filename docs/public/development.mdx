@@ -61,7 +61,7 @@ bun test tests/infrastructure/version-consistency.test.ts
 
 When a hook finds a worker of another version on the port, it does not stop it
 first. It starts the installed worker as a **standby**: the new process binds a
-free port the system picks, records itself in `worker-standby.json` in the data
+free port the system picks on `127.0.0.1`, records itself in `worker-standby.json` in the data
 directory, and answers `/api/health` with `standby: true` and its version. A
 standby opens no database, starts no Chroma, writes no PID file and runs no
 supervisor sweep, so only one worker ever writes `memindex.db` at a time.
