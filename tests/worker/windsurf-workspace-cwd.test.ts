@@ -2,6 +2,8 @@ import { expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+// Busy CI runners need startup headroom; fixture exit remains the completion event.
+const FIXTURE_HANG_GUARD_MS = 45_000;
 
 for (const event of ['post_mcp_tool_use', 'post_cascade_response', 'post_run_command']) {
 it(`installed Windsurf ${event} hooks spool observations for the active workspace`, async () => {
@@ -13,7 +15,7 @@ it(`installed Windsurf ${event} hooks spool observations for the active workspac
       env: { ...process.env, MEMINDEX_DATA_DIR: dataDir }, stdout: 'pipe', stderr: 'pipe',
     });
     const exit = await Promise.race([child.exited, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Owned Windsurf fixture exceeded 8 seconds')), 8000);
+      timer = setTimeout(() => reject(new Error(`Owned Windsurf fixture did not exit within ${FIXTURE_HANG_GUARD_MS} ms`)), FIXTURE_HANG_GUARD_MS);
     })]);
     const output = await new Response(child.stdout).text() + await new Response(child.stderr).text();
     expect(exit, output).toBe(0);
@@ -22,6 +24,6 @@ it(`installed Windsurf ${event} hooks spool observations for the active workspac
     if (child && child.exitCode === null) { child.kill(); await child.exited; }
     rmSync(dataDir, { recursive: true, force: true });
   }
-}, 10000);
+}, FIXTURE_HANG_GUARD_MS + 15_000);
 
 }

@@ -2,6 +2,8 @@ import { expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+// Busy CI runners need startup headroom; fixture exit remains the completion event.
+const FIXTURE_HANG_GUARD_MS = 45_000;
 for (const kind of ['read', 'write', 'edit', 'patch-update', 'patch-move', 'legacy-read', 'custom-control']) {
   it(`OpenCode file evidence preserves ${kind}`, async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'owned-opencode-files-'));
@@ -12,7 +14,7 @@ for (const kind of ['read', 'write', 'edit', 'patch-update', 'patch-move', 'lega
         cwd: process.cwd(), env: { ...process.env, MEMINDEX_DATA_DIR: dataDir, MEMINDEX_WORKER_HOST: '127.0.0.1' }, stdout: 'pipe', stderr: 'pipe',
       });
       const exit = await Promise.race([child.exited, new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Owned OpenCode fixture exceeded 8 seconds')), 8000);
+        timer = setTimeout(() => reject(new Error(`Owned OpenCode fixture did not exit within ${FIXTURE_HANG_GUARD_MS} ms`)), FIXTURE_HANG_GUARD_MS);
       })]);
       const output = await new Response(child.stdout).text() + await new Response(child.stderr).text();
       console.log(output);
@@ -22,5 +24,5 @@ for (const kind of ['read', 'write', 'edit', 'patch-update', 'patch-move', 'lega
       if (child && child.exitCode === null) { child.kill(); await child.exited; }
       rmSync(dataDir, { recursive: true, force: true });
     }
-  }, 10000);
+  }, FIXTURE_HANG_GUARD_MS + 15_000);
 }

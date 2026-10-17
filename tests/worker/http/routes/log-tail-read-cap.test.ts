@@ -3,6 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+// Busy CI runners need startup headroom; child exit remains the completion event.
+const FIXTURE_HANG_GUARD_MS = 45_000;
+
 const directories: string[] = [];
 afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true });
@@ -22,7 +25,7 @@ async function readInChild(content: string, lineCount: number) {
   let timeout: ReturnType<typeof setTimeout>;
   const exitCode = await Promise.race([
     child.exited,
-    new Promise<null>(resolve => { timeout = setTimeout(() => resolve(null), 5000); }),
+    new Promise<null>(resolve => { timeout = setTimeout(() => resolve(null), FIXTURE_HANG_GUARD_MS); }),
   ]);
   clearTimeout(timeout!);
   if (exitCode === null) {
@@ -40,10 +43,10 @@ describe('log-tail read cap termination', () => {
     const result = await readInChild('x'.repeat(11 * 1024 * 1024), 1000);
     expect(result.length).toBe(10 * 1024 * 1024);
     expect(Number.isFinite(result.estimate)).toBe(true);
-  }, 10000);
+  }, FIXTURE_HANG_GUARD_MS + 15_000);
 
   it('still reads a small complete log to the requested last lines', async () => {
     const result = await readInChild('first\nsecond\nthird\n', 2);
     expect(result).toEqual({ length: 'second\nthird'.length, estimate: 3 });
-  });
+  }, FIXTURE_HANG_GUARD_MS + 15_000);
 });

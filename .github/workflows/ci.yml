@@ -630,9 +630,9 @@ jobs:
   server-runtime-e2e-docker:
     name: server-runtime e2e (docker · pg + valkey)
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
-    # AMEM-73: 5-16 min on most runners, but 23-30 min on eightly-ci-2/-3
-    # (measured 16-17 Oct, one run at 29.8 of its 30). 40 leaves room.
-    timeout-minutes: 40
+    # AMEM-73: measured 17 Oct at ~40 min on eightly-ci-1/-2, ~20 on fast runners;
+    # 45 min leaves headroom for the slow runners.
+    timeout-minutes: 45
     # Docker is available on the docker-build self-hosted runners (AMEM-40). This job runs the
     # full server-runtime e2e (#2550): real Postgres + Valkey, queue durability,
     # restart recovery, and revoked-key denial. It does not gate PRs from the
