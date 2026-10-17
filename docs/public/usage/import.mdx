@@ -75,8 +75,10 @@ Search picks it up as it is indexed, in the background over the next few minutes
   MemIndex already holds: sessions by their session id, prompts by session and
   prompt number, observations and summaries by their content and time.
 - **Memory saved without its session** (which older versions could leave
-  behind) is kept: it gets a minimal session of its own, under its original
-  project.
+  behind) is kept. When such memory is copied in, it gets a minimal session of
+  its own under its original project, and the report says how many were added.
+  These are not counted as sessions found; memory MemIndex already holds never
+  gets one.
 - **Very long prompts** are shortened the way MemIndex stores every prompt.
 - **Projects folded into another** (a worktree merged into its repository)
   stay folded in.

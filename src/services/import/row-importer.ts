@@ -133,7 +133,44 @@ export class MemoryRowImporter {
   private readonly sessionContextByKey = new Map<string, SessionContext>();
   private readonly sessionContextsByContentId = new Map<string, SessionContext[]>();
 
-  constructor(private readonly store: SessionStore) {}
+  /** Stand-in sessions written because an inserted row had no parent (see ImportPayload.stubSessions). */
+  stubSessionsCreated = 0;
+
+  private readonly stubParents = new Map<string, Record<string, unknown>>();
+
+  constructor(private readonly store: SessionStore, stubSessions: Array<Record<string, unknown>> = []) {
+    for (const stub of stubSessions) {
+      if (typeof stub.memory_session_id === 'string') this.stubParents.set(stub.memory_session_id, stub);
+    }
+  }
+
+  /**
+   * Insert a child row; if the insert is refused for want of its session and a
+   * stand-in exists for that session, write the stand-in and try once more.
+   * A row MemIndex already holds is matched before any insert, so it never
+   * causes a stand-in to be written.
+   */
+  private withStubParent<T extends { memory_session_id: string }>(
+    row: T,
+    insert: (row: T) => { imported: boolean; id: number },
+  ): { imported: boolean; id: number } {
+    try {
+      return insert(row);
+    } catch (error) {
+      const stub = this.stubParents.get(row.memory_session_id);
+      if (!stub || !(error instanceof Error) || !error.message.includes('FOREIGN KEY constraint failed')) throw error;
+      this.stubParents.delete(row.memory_session_id);
+      // The same identity handling as a session row: an existing session with
+      // this content id keeps its own memory id, and the row attaches to it.
+      const session = this.store.importSdkSession(stub as any);
+      const memorySessionId = this.store.ensureMemorySessionIdRegistered(session.id, row.memory_session_id);
+      this.importedMemorySessionIds.set(row.memory_session_id, memorySessionId);
+      this.rememberSessionContext(stub, session.id);
+      if (session.imported) this.stubSessionsCreated++;
+      return insert(this.remapImportedMemorySession(row));
+    }
+  }
+
 
   rejectedCounts() {
     return {
@@ -165,7 +202,7 @@ export class MemoryRowImporter {
 
   importSummaries(rows: unknown, offset = 0): void {
     this.importEachRow('summaries', rows, offset, (summary) => {
-      const result = this.store.importSessionSummary(this.remapImportedMemorySession(summary));
+      const result = this.withStubParent(this.remapImportedMemorySession(summary), row => this.store.importSessionSummary(row));
       if (result.imported) {
         this.stats.summariesImported++;
         this.importedIds.summaries.push(result.id);
@@ -180,11 +217,12 @@ export class MemoryRowImporter {
     const imported: Array<{ id: number; obs: any }> = [];
     this.importEachRow('observations', rows, offset, (obs) => {
       const observation = this.remapImportedMemorySession(obs);
-      const result = this.store.importObservation(observation);
+      let inserted = observation;
+      const result = this.withStubParent(observation, row => { inserted = row; return this.store.importObservation(row); });
       if (result.imported) {
         this.stats.observationsImported++;
         this.importedIds.observations.push(result.id);
-        imported.push({ id: result.id, obs: observation });
+        imported.push({ id: result.id, obs: inserted });
       } else {
         this.stats.observationsSkipped++;
       }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { chmodSync, existsSync, mkdirSync, readdirSync } from 'fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../src/services/sqlite/SessionSearch.js';
@@ -49,10 +49,11 @@ function rowCounts() {
 }
 
 const expectedFound: Record<FixtureVersion, { sessions: number; prompts: number; observations: number; summaries: number }> = {
-  // Two sessions plus one stub for the observation whose session row is gone.
-  4: { sessions: 3, prompts: 0, observations: 3, summaries: 1 },
-  10: { sessions: 3, prompts: 2, observations: 3, summaries: 1 },
-  66: { sessions: 3, prompts: 2, observations: 3, summaries: 1 },
+  // The source's own session rows only. The observation whose session row is
+  // gone gets a stand-in session, counted separately as stubSessionsAdded.
+  4: { sessions: 2, prompts: 0, observations: 3, summaries: 1 },
+  10: { sessions: 2, prompts: 2, observations: 3, summaries: 1 },
+  66: { sessions: 2, prompts: 2, observations: 3, summaries: 1 },
 };
 
 describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database at schema v%d', (version) => {
@@ -72,6 +73,7 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database
     for (const kind of ['sessions', 'prompts', 'observations', 'summaries'] as const) {
       expect(preview[kind]).toEqual({ found: found[kind], imported: found[kind], alreadyPresent: 0, rejected: 0 });
     }
+    expect(preview.stubSessionsAdded).toBe(1);
     expect(rowCounts()).toEqual(before);
     expect(preview.backupPath).toBeNull();
     expect(existsSync(join(root, 'memindex', 'backups'))).toBe(false);
@@ -80,8 +82,9 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database
     for (const kind of ['sessions', 'prompts', 'observations', 'summaries'] as const) {
       expect(first[kind]).toEqual(preview[kind]);
     }
+    expect(first.stubSessionsAdded).toBe(1);
     expect(rowCounts()).toEqual({
-      sessions: before.sessions + found.sessions,
+      sessions: before.sessions + found.sessions + 1,
       prompts: before.prompts + found.prompts,
       observations: before.observations + found.observations,
       summaries: before.summaries + found.summaries,
@@ -136,8 +139,9 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database
     for (const kind of ['sessions', 'prompts', 'observations', 'summaries'] as const) {
       expect(second[kind]).toEqual({ found: found[kind], imported: 0, alreadyPresent: found[kind], rejected: 0 });
     }
+    expect(second.stubSessionsAdded).toBe(0);
     expect(rowCounts()).toEqual({
-      sessions: before.sessions + found.sessions,
+      sessions: before.sessions + found.sessions + 1,
       prompts: before.prompts + found.prompts,
       observations: before.observations + found.observations,
       summaries: before.summaries + found.summaries,
@@ -146,6 +150,55 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database
 
     // The source was only ever read: same files, same bytes, nothing added beside it.
     expect(fingerprintDir(sourceDir)).toEqual(sourceBefore);
+  });
+});
+
+describe('a MemIndex restored from the same old database', () => {
+  // Michael's case (AMEM-69 real-install proof): MemIndex was restored from the
+  // old plugin's database, orphaned observations and all, so it holds every row
+  // already, including memory whose session row never existed. The import must
+  // count the source's session rows and add nothing: no stand-in sessions for
+  // orphans MemIndex already holds.
+  it('finds every row already here and adds no sessions', async () => {
+    store.close();
+    buildOldPluginDatabase(sourceDir, 66);
+    // A fresh folder: nothing of the empty target's files may sit beside the restored copy.
+    mkdirSync(join(root, 'restored'));
+    targetPath = join(root, 'restored', 'memindex.db');
+    // The fixture's rows may still sit in its WAL, so the restore copies that too.
+    for (const suffix of ['', '-wal']) {
+      if (existsSync(join(sourceDir, `claude-mem.db${suffix}`))) copyFileSync(join(sourceDir, `claude-mem.db${suffix}`), `${targetPath}${suffix}`);
+    }
+    store = new SessionStore(targetPath);
+    new SessionSearch(store.db);
+    const before = rowCounts();
+    expect(before).toEqual({ sessions: 2, prompts: 2, observations: 3, summaries: 1 });
+    expect(store.db.query(`SELECT COUNT(*) AS n FROM sdk_sessions WHERE memory_session_id = 'memory-gone'`).get()).toEqual({ n: 0 });
+
+    for (const dryRun of [true, false]) {
+      const result = await run({ dryRun });
+      expect(result.sessions).toEqual({ found: 2, imported: 0, alreadyPresent: 2, rejected: 0 });
+      expect(result.observations).toEqual({ found: 3, imported: 0, alreadyPresent: 3, rejected: 0 });
+      expect(result.summaries).toEqual({ found: 1, imported: 0, alreadyPresent: 1, rejected: 0 });
+      expect(result.prompts).toEqual({ found: 2, imported: 0, alreadyPresent: 2, rejected: 0 });
+      expect(result.stubSessionsAdded).toBe(0);
+      expect(rowCounts()).toEqual(before);
+    }
+  });
+});
+
+describe('a stand-in session that MemIndex already has under another identity', () => {
+  it('attaches the orphaned row to the existing session instead of refusing it', async () => {
+    buildOldPluginDatabase(sourceDir, 66);
+    // The stand-in's content id is the orphan's memory id; MemIndex already has
+    // that content session, registered under its own memory id.
+    const existing = store.createSDKSession('memory-gone', 'gamma', 'Earlier prompt');
+    store.ensureMemorySessionIdRegistered(existing, 'local-gamma');
+    const result = await run();
+    expect(result.observations).toEqual({ found: 3, imported: 3, alreadyPresent: 0, rejected: 0 });
+    expect(result.stubSessionsAdded).toBe(0);
+    expect(store.db.query(`SELECT project FROM observations WHERE memory_session_id = 'local-gamma'`).all()).toEqual([{ project: 'gamma' }]);
+    expect(store.db.query('PRAGMA foreign_key_check').all()).toEqual([]);
   });
 });
 

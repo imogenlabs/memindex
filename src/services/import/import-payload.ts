@@ -9,6 +9,13 @@ export interface ImportPayload {
   prompts: Array<Record<string, unknown>>;
   observations: Array<Record<string, unknown>>;
   summaries: Array<Record<string, unknown>>;
+  /**
+   * Stand-in sessions for observations and summaries whose own session row is
+   * missing from the source, keyed by nothing but their memory_session_id.
+   * Not memory of their own: one is written only when a row being inserted
+   * needs it as its parent.
+   */
+  stubSessions?: Array<Record<string, unknown>>;
 }
 
 /**

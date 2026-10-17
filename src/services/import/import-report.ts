@@ -27,6 +27,9 @@ export function formatImportReport(result: ExistingMemoryImportResult & { ranIn?
     line('Observations:', result.observations),
     line('Summaries:', result.summaries),
   ];
+  if (result.stubSessionsAdded > 0) {
+    lines.push(`  ${dryRun ? 'Would also add' : 'Also added'} ${result.stubSessionsAdded} session${result.stubSessionsAdded === 1 ? '' : 's'} to hold memory that was saved without one.`);
+  }
   if (rejected > 0) {
     lines.push('', `  ${rejected} could not be copied. ${result.rejectedExamples.length < rejected ? 'The first few' : 'Why'}:`);
     for (const example of result.rejectedExamples) lines.push(`    ${example.kind}: ${example.reason}`);
