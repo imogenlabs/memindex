@@ -125,6 +125,12 @@ export function detectInstalledIDEs(): IDEInfo[] {
       hint: 'native hooks integration',
     },
     {
+      id: 'hermes',
+      label: 'Hermes Agent',
+      detected: isCommandInPath('hermes') || existsSync(process.env.HERMES_HOME || join(home, '.hermes')),
+      hint: 'memory provider plugin + MCP search',
+    },
+    {
       id: 'pi',
       label: 'Pi',
       detected: isCommandInPath('pi') || existsSync(process.env.PI_CODING_AGENT_DIR || join(home, '.pi', 'agent')),
