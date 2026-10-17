@@ -494,7 +494,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'default',
     MEMINDEX_CHROMA_UVX_PATH: '',            // Empty = search uv's install folders, then PATH (#4195)
     MEMINDEX_SEARCH_RECENCY_DAYS: '90',      // Date-less semantic search only ranks matches from the last N days (#4770). 0 = no window (every match eligible); an explicit dateStart/dateEnd always wins. Restart the worker after changing it
-    MEMINDEX_HOSTING_OFFER: 'false',  // Hosting is not on sale yet: the installer shows no offer unless this is 'true'
+    MEMINDEX_HOSTING_OFFER: 'false',  // The installer shows the hosting offer only when this is 'true'
     // Worker-native cloud sync to a hub you run yourself: the hub issues the token and user id.
     MEMINDEX_CLOUD_SYNC_TOKEN: '',
     MEMINDEX_CLOUD_SYNC_USER_ID: '',
