@@ -17,21 +17,38 @@ The existing light identity is preserved.
 
 Manrope gives headlines a distinctive, compact rhythm. DM Sans keeps longer
 reading relaxed. IBM Plex Mono appears only where the content is code or a
-technical sample. The wordmark is text. Every illustration is native HTML,
-CSS or SVG; there are no generated assets, customer logos or testimonials.
-The visual direction is deliberately light, with a dark product terminal.
+technical sample. The wordmark is text. Product diagrams use native HTML,
+CSS or SVG. Tock and Nib appear in the supplied films and their existing
+picture frames; this work creates no new artwork. There are no customer
+logos or testimonials. The visual direction remains deliberately light.
 
-The home page opens with one promise, one primary action, and a spatial
-memory handoff. Source notes connect to a fresh coding session through
-MemIndex. The choreography supports the explanation; it is not a decorative
-background. A static composition preserves the message without JavaScript
-or with reduced motion. Pause and replay controls let the viewer choose.
+The home page opens with one promise, one primary action, and the Tock and
+Nib pilot. Its portrait player sits beside the left-aligned introduction on
+desktop and stacks on a phone. The film introduces the same memory handoff
+in human terms: a builder who forgets, and a friend who keeps the notes.
+The previous animated handoff is replaced here so there is one introduction.
 
 The page then explains capture, remember, recall; lets a visitor try three
 illustrative semantic searches; shows an illustrative local viewer; and
 explains private tags and deleting notes or projects. Hosting comes first
 in the comparison with running it yourself. A payment-project example is
 fictional demonstration content, not customer evidence.
+
+The how-it-works page is a picture-book reading of all ten Tock and Nib
+chapters in order. Its introduction makes the analogy explicit: Tock is
+the AI coding agent; Nib is MemIndex. `app/lib/memory-steps.ts` shares the
+unchanged capture, remember and recall explanation with the home page.
+A chapter contents list leads to generous reading sections, each with its
+title, description opener, portrait film, complete narration and five
+uncropped pictures. The narration is always readable, with no disclosure
+or script required. The picture strip scrolls within itself on narrow
+screens. Supplied alt text and each image's dimensions accompany every frame.
+
+`app/lib/episodes.json` is the source for the films, pictures and narration.
+The shared player loads the video only when someone chooses play, then uses
+native controls. There is no autoplay. Posters, narration and the pictures
+keep the explanation useful without JavaScript. Each chapter has its own
+VideoObject metadata and a stable jump link.
 
 The integrations page presents Claude Code, Codex, Hermes Agent, Copilot
 CLI, Cursor, Windsurf, Antigravity, Kimi, OpenCode, Pi, OpenClaw and Grok.
@@ -46,6 +63,9 @@ app/lib/checkout.ts. Lite is for one person's daily work. Lite and Pro pause
 hosted note-writing at the month's allowance, with no surprise charges.
 Max continues with extra usage billed at cost. After checkout, the customer
 gets an email with their key and one line to connect.
+The final chapter, Nib Moves to the Cloud, sits beside the three plans on
+desktop and below them on tablets. It explains the hosting choice without
+replacing the plan details or checkout links.
 
 The hosting page shows the same memory reaching different machines within
 about a minute. It explains why the note-writing model is chosen and tested
@@ -68,25 +88,25 @@ endpoint belongs to the installer delivery; this static site does not
 implement it. The wiki at https://wiki.memindex.ai explains every part.
 
 Removed: the email sign-up form and its unused endpoint, release hedging,
-undecided-model copy, and unsupported provider details. The site spends its
-motion on the memory handoff and keeps the surrounding reading steady.
+undecided-model copy, unsupported provider details, and the competing home
+animation. The films play on request; the surrounding reading stays steady.
 
 The prerendered HTML, route-specific metadata, structured data, robots.txt,
-sitemap generation and real 404 behavior are preserved. `pages.json` drives
-all eight public routes, prerendering and the sitemap. Each page has its
+sitemap generation and real 404 behavior are preserved. `pages.json` is the
+shared page list for public routes, prerendering and the sitemap. Each page has its
 own title, description and canonical URL, at least 150 words and at least
 three internal links. The error page remains noindex. Verify from `site/`:
 
 ```sh
-npm install
 npm run typecheck
 npm run build
-node scripts/check-indexable.mjs
-node scripts/check-indexable.mjs --self-test
+npm run check
+npm run check:self-test
+npm run report
 ```
 
-Preview the built output with `npm run preview` (localhost port 4187).
-No worker or live memory store is involved.
+These checks use the static site output. No worker, development server or
+live memory store is involved.
 
 The launch site is reviewed at desktop, tablet and phone widths, including
 the navigation, search demo, install copy feedback and reduced-motion

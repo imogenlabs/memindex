@@ -1,8 +1,8 @@
 @import "tailwindcss";
 @import "./product.css";
 @import "./secondary.css";
-@import "./hero-animation.css";
 @import "./integrations.css";
+@import "./stories.css";
 
 @theme inline {
   --font-sans: "DM Sans", sans-serif;

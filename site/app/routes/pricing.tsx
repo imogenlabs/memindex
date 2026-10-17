@@ -1,5 +1,7 @@
 import { Link } from "react-router";
+import { EpisodeVideo } from "@/components/episode-video";
 import { CHECKOUT } from "@/lib/checkout";
+import { CLOUD_EPISODE, videoObject } from "@/lib/episodes";
 import { pageMeta } from "@/lib/seo";
 
 const PLANS = [
@@ -88,6 +90,7 @@ export function meta() {
     description:
       "MemIndex is free to run yourself. Hosting is $30, $70 or $100 a month, with a 30-day free trial on Lite. See what each plan includes.",
     jsonLd: [
+      videoObject(CLOUD_EPISODE),
       ...PLANS.map((plan) => ({
         "@context": "https://schema.org",
         "@type": "Product",
@@ -146,7 +149,8 @@ export default function Pricing() {
           <span>One memory, three sizes.</span>
           <span>All prices in USD. Billed monthly.</span>
         </div>
-        <div className="pricing-grid">
+        <div className="pricing-with-story">
+          <div className="pricing-grid">
           {PLANS.map((plan, index) => (
             <article
               className={`price-card price-card-${plan.name.toLowerCase()}`}
@@ -185,6 +189,13 @@ export default function Pricing() {
               <p className="plan-note">{plan.note}</p>
             </article>
           ))}
+          </div>
+          <aside className="pricing-story" aria-labelledby="cloud-story-title">
+            <h2 id="cloud-story-title">{CLOUD_EPISODE.title}</h2>
+            <p>Same little page. One less nest to look after. Let Nib explain hosting in {CLOUD_EPISODE.durationSeconds} seconds.</p>
+            <EpisodeVideo episode={CLOUD_EPISODE} />
+            <Link className="text-link" to={`/how-it-works#${CLOUD_EPISODE.slug}`}>Read the cloud story</Link>
+          </aside>
         </div>
         <p className="checkout-next">
           After checkout, you get an email with your key and one line to connect.

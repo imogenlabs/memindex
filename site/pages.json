@@ -1,5 +1,6 @@
 [
   { "path": "/", "file": "app/routes/home.tsx" },
+  { "path": "/how-it-works", "file": "app/routes/how-it-works.tsx" },
   { "path": "/pricing", "file": "app/routes/pricing.tsx" },
   { "path": "/hosting", "file": "app/routes/hosting.tsx" },
   { "path": "/integrations", "file": "app/routes/integrations.tsx" },

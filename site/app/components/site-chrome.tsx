@@ -3,6 +3,7 @@ import { Link, NavLink } from "react-router";
 import { CHECKOUT } from "@/lib/checkout";
 
 const NAV = [
+  { to: "/how-it-works", label: "How it works" },
   { to: "/hosting", label: "Hosting" },
   { to: "/integrations", label: "Integrations" },
   { to: "/pricing", label: "Pricing" },
@@ -106,6 +107,7 @@ export function SiteFooter() {
           </div>
           <nav className="footer-col" aria-label="Product">
             <h2>Make yourself at home</h2>
+            <Link to="/how-it-works">How it works</Link>
             <Link to="/hosting">Hosting</Link>
             <Link to="/pricing">Pricing</Link>
             <Link to="/integrations">Integrations</Link>
