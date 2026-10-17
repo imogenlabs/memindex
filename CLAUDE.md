@@ -72,6 +72,12 @@ small workflows) or `r730xd` (r730xd-ci-1..4, 32 GB each; the test shards). Sinc
   10 of 57 runs on 16-17 Oct were killed at the 25 min limit with no test failing.
 - The other jobs (postgres, chroma round-trip, sync-hub, sync-api, clean-room, server-runtime e2e at 40 min after a
   29.8 min run) are unchanged.
+- **`coverage floor gate`** (AMEM-81): the shards and the build job write line coverage (Python too, for
+  `hermes/memindex`); this job reads it and fails if overall, any area or Python falls under its floor. Floors live
+  only in `scripts/coverage-check.cjs`, 2-3 points under the measured numbers, and only go up. The build job also runs
+  the feature map (`scripts/feature-map.cjs`): every route, CLI command, hook, MCP tool, installer and setting, read
+  from the code; a new one no test names fails, and `scripts/feature-map-allowlist.json` may only shrink. Both scripts
+  read files only and have `--self-test`. Explained in `docs/coverage-gate.md`.
 
 A green exit code alone does not prove a run: `process.exit(0)` inside the bun test process ends the run with exit 0
 (PR #51 went green after 5,564 of ~9,000 tests). So `tests/preload.ts` makes `process.exit` throw in the test process

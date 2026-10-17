@@ -60,3 +60,6 @@ reports/
 # Python bytecode (hermes/ provider and its tests)
 __pycache__/
 *.pyc
+
+# AMEM-81: CI coverage files
+.coverage-ci/

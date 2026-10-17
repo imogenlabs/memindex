@@ -114,16 +114,52 @@ jobs:
 
       # openclaw's suite lives outside tests/ (openclaw/src/index.test.ts), so
       # the sharded `test` job does not reach it — run it explicitly.
+      # AMEM-81: with line coverage, read by the `coverage` job below.
       - name: Test (openclaw)
-        run: bun test openclaw
+        run: bun test openclaw --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/openclaw
+
+      - name: Install uv (Python coverage for the Hermes provider)
+        uses: astral-sh/setup-uv@v5
 
       # AMEM-54: the Hermes provider is Python (standard library only). Its own
       # unit tests run here; tests/integration/hermes-worker-e2e.test.ts (in the
       # sharded `test` job) plays a Hermes session against a real worker.
+      # AMEM-81: run under coverage.py (uvx, nothing installed into the runner).
       - name: Test (Hermes provider, Python)
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
         run: |
           python3 --version
-          python3 -B -m unittest discover -s tests/hermes -v
+          uvx --from coverage coverage run --data-file=.coverage-ci/python/data --source=hermes/memindex -m unittest discover -s tests/hermes -v
+          uvx --from coverage coverage json --data-file=.coverage-ci/python/data -o .coverage-ci/python/coverage.json
+
+      # AMEM-81: the coverage files go to the `coverage` job through the Actions
+      # cache, not artifact storage (the org's artifact allowance is full).
+      - name: Hand coverage to the gate job
+        uses: actions/cache/save@v4
+        with:
+          path: .coverage-ci
+          key: coverage-${{ github.run_id }}-build-${{ github.run_attempt }}
+
+      # AMEM-81: every route, CLI command, hook, MCP tool, installer and setting,
+      # read from the code, and whether a test names it. A new one with no test
+      # fails here; the allowlist of old untested ones may only shrink.
+      - name: Feature map (a new feature needs a test)
+        run: |
+          base_args=()
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+            if git cat-file -e FETCH_HEAD:scripts/feature-map-allowlist.json 2>/dev/null; then
+              git show FETCH_HEAD:scripts/feature-map-allowlist.json > "$RUNNER_TEMP/base-allowlist.json"
+              base_args=(--base-allowlist "$RUNNER_TEMP/base-allowlist.json")
+            else
+              echo "The base branch has no allowlist yet; this PR introduces it."
+            fi
+          fi
+          node scripts/feature-map.cjs "${base_args[@]}"
+
+      - name: Feature map self-test (every rule must fire)
+        run: node scripts/feature-map.cjs --self-test
 
   # AMEM-73: the bun suite (about 900 files, 17 min in one process on a busy
   # runner) split four ways, so each shard runs about a quarter of it in
@@ -202,7 +238,8 @@ jobs:
         # split on every run.
         # `shell: bash` adds pipefail, so a failing bun still fails the step through tee.
         shell: bash
-        run: bun test tests --shard=${{ matrix.shard }}/4 --timeout 30000 2>&1 | tee "$RUNNER_TEMP/bun-test.log"
+        # AMEM-81: each shard writes line coverage; the `coverage` job unions them.
+        run: bun test tests --shard=${{ matrix.shard }}/4 --timeout 30000 --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/shard-${{ matrix.shard }} 2>&1 | tee "$RUNNER_TEMP/bun-test.log"
 
       # AMEM-73: bun exits 0 when a test calls process.exit(0), so a green exit
       # code alone does not prove the shard ran. Require bun's own summary for
@@ -225,6 +262,81 @@ jobs:
             echo "::error::shard ${{ matrix.shard }} ran $ran tests, fewer than the $MIN_TESTS it must run"
             exit 1
           fi
+
+      - name: Hand coverage to the gate job
+        uses: actions/cache/save@v4
+        with:
+          path: .coverage-ci
+          key: coverage-${{ github.run_id }}-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+
+  # AMEM-81: the coverage floor gate. Reads the lcov from the four shards and
+  # openclaw and the Python coverage from the build job; runs no tests itself.
+  # Floors live in scripts/coverage-check.cjs; docs/coverage-gate.md explains them.
+  coverage:
+    name: coverage floor gate
+    needs: [build, test]
+    # Light (reads files only), but kept off testprox like the heavy jobs (AMEM-73).
+    runs-on: [self-hosted, linux, x64, r730xd]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Collect coverage from the build job
+        uses: actions/cache/restore@v4
+        with:
+          path: .coverage-ci
+          key: coverage-${{ github.run_id }}-build-${{ github.run_attempt }}
+          # "Re-run failed jobs" bumps the attempt without re-running a job that
+          # passed, so fall back to that job's newest save in this run.
+          restore-keys: coverage-${{ github.run_id }}-build-
+          fail-on-cache-miss: true
+
+      # Each restore lands in .coverage-ci; the shards wrote distinct subfolders.
+      - name: Collect coverage from shard 1
+        uses: actions/cache/restore@v4
+        with:
+          path: .coverage-ci
+          key: coverage-${{ github.run_id }}-shard-1-${{ github.run_attempt }}
+          restore-keys: coverage-${{ github.run_id }}-shard-1-
+          fail-on-cache-miss: true
+      - name: Collect coverage from shard 2
+        uses: actions/cache/restore@v4
+        with:
+          path: .coverage-ci
+          key: coverage-${{ github.run_id }}-shard-2-${{ github.run_attempt }}
+          restore-keys: coverage-${{ github.run_id }}-shard-2-
+          fail-on-cache-miss: true
+      - name: Collect coverage from shard 3
+        uses: actions/cache/restore@v4
+        with:
+          path: .coverage-ci
+          key: coverage-${{ github.run_id }}-shard-3-${{ github.run_attempt }}
+          restore-keys: coverage-${{ github.run_id }}-shard-3-
+          fail-on-cache-miss: true
+      - name: Collect coverage from shard 4
+        uses: actions/cache/restore@v4
+        with:
+          path: .coverage-ci
+          key: coverage-${{ github.run_id }}-shard-4-${{ github.run_attempt }}
+          restore-keys: coverage-${{ github.run_id }}-shard-4-
+          fail-on-cache-miss: true
+
+      - name: Coverage floors
+        run: |
+          ls -R .coverage-ci
+          node scripts/coverage-check.cjs \
+            --lcov .coverage-ci/shard-1/lcov.info --lcov .coverage-ci/shard-2/lcov.info \
+            --lcov .coverage-ci/shard-3/lcov.info --lcov .coverage-ci/shard-4/lcov.info \
+            --lcov .coverage-ci/openclaw/lcov.info \
+            --python .coverage-ci/python/coverage.json
+
+      # Feeds every floor a number under it and requires a named failure.
+      - name: Coverage gate self-test (every floor must fire)
+        run: node scripts/coverage-check.cjs --self-test
 
   # The agent-cost-report skill is Python (standard library only) and ships in
   # plugin/skills plus four copies. Its own unit tests run in their own small

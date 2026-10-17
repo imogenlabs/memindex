@@ -289,7 +289,10 @@ describe('SyncClient Supabase Realtime live updates', () => {
     realtime.broadcastAdvance('2', '1');
 
     await waitFor(() => apply.getEpoch() === '2' && apply.getCursor() === '1', 're-bootstrapped under epoch 2');
-    expect(realtime.state.closes).toBeGreaterThanOrEqual(1);
+    // The fake server counts a close when its close event arrives, which can land
+    // after the HTTP re-bootstrap has already finished (AMEM-81: seen under
+    // coverage instrumentation). Wait on that event rather than reading it once.
+    await waitFor(() => realtime.state.closes >= 1, 'socket dropped');
     await waitFor(() => realtime.framesOf('phx_join').length >= 2, 'reconnected and re-joined');
   });
 
