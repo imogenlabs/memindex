@@ -264,11 +264,23 @@ describe('Endless Mode on resume', () => {
 
 describe('Endless Mode pointer for a long record', () => {
   it('asks for the end first instead of the whole file', async () => {
-    const { buildBottlePointer, BOTTLE_TAIL_LINES } = await import('../../src/cli/handlers/endless-mode.js');
-    const long = buildBottlePointer({ bottlePath: '/x/b.md', mode: 'full', lineCount: BOTTLE_TAIL_LINES + 200 });
-    expect(long).toContain('Read its last part first (offset 201)');
-    expect(long).not.toContain('through to the end');
-    const short = buildBottlePointer({ bottlePath: '/x/b.md', mode: 'full', lineCount: 40 });
-    expect(short).toContain('through to the end');
+    const { buildBottlePointer } = await import('../../src/cli/handlers/endless-mode.js');
+    const long = buildBottlePointer({ bottlePath: '/x/b.md', mode: 'full', lineCount: 5000, tailStartLine: 4201 });
+    expect(long).toContain('Read from line 4201 to the end first (offset 4201)');
+    const short = buildBottlePointer({ bottlePath: '/x/b.md', mode: 'full', lineCount: 40, tailStartLine: 1 });
+    expect(short).toContain('short enough to read in one go');
+    expect(short).not.toContain('offset');
+  });
+
+  it('starts the first read where the last 60,000 characters begin', async () => {
+    const { tailStartLine, BOTTLE_FIRST_READ_CHARS } = await import('../../src/services/endless/BottleService.js');
+    expect(tailStartLine(['a', 'b', 'c'])).toBe(1);
+    const lines = Array.from({ length: 1000 }, () => 'x'.repeat(199));
+    const start = tailStartLine(lines);
+    const tail = lines.slice(start - 1);
+    expect(tail.join('\n').length).toBeLessThanOrEqual(BOTTLE_FIRST_READ_CHARS);
+    expect(lines.slice(start - 2).join('\n').length + 1).toBeGreaterThan(BOTTLE_FIRST_READ_CHARS);
+    // One line bigger than the budget is still the place to start.
+    expect(tailStartLine(['short', 'y'.repeat(BOTTLE_FIRST_READ_CHARS * 2)])).toBe(2);
   });
 });

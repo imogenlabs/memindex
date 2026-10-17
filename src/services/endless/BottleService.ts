@@ -40,7 +40,18 @@ export interface RenderBottleRequest {
 }
 
 export type RenderBottleOutcome =
-  | { status: 'rendered'; bottlePath: string; mode: BottleMode; lineCount: number; currentTask: string | null }
+  | {
+      status: 'rendered';
+      bottlePath: string;
+      mode: BottleMode;
+      lineCount: number;
+      /**
+       * First line (1-based) of the part Claude should read first: the whole
+       * file (1) when it fits BOTTLE_FIRST_READ_CHARS, else the last lines that do.
+       */
+      tailStartLine: number;
+      currentTask: string | null;
+    }
   | { status: 'skipped'; reason: 'nothing_to_render' | 'not_compacted' };
 
 export interface RenderBottleOptions {
@@ -54,6 +65,24 @@ interface SessionRow {
   memory_session_id: string | null;
   project: string | null;
   started_at_epoch: number | null;
+}
+
+/**
+ * How much of the record Claude is asked to read straight after a compaction
+ * (about 15,000 tokens). Reading a marathon session's whole record would fill
+ * the context it just got back, compact again, and start the same read over;
+ * older parts are read only when needed.
+ */
+export const BOTTLE_FIRST_READ_CHARS = 60_000;
+
+/** The first line of the longest tail of `lines` that fits `budget` characters (1-based). */
+export function tailStartLine(lines: string[], budget: number = BOTTLE_FIRST_READ_CHARS): number {
+  let used = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    used += lines[i].length + 1;
+    if (used > budget) return Math.min(i + 2, lines.length);
+  }
+  return 1;
 }
 
 /** Bottles hold the conversation word for word: readable by this user only. */
@@ -188,11 +217,13 @@ export async function renderBottleForSession(
 
   mkdirSync(bottlesDir(options.dataDir), { recursive: true, mode: 0o700 });
   writeFileAtomic(bottlePath, rendered.markdown, { mode: BOTTLE_FILE_MODE });
+  const lines = rendered.markdown.split('\n');
   return {
     status: 'rendered',
     bottlePath,
     mode: rendered.mode,
-    lineCount: rendered.markdown.split('\n').length,
+    lineCount: lines.length,
+    tailStartLine: tailStartLine(lines),
     currentTask: rendered.currentTask,
   };
 }

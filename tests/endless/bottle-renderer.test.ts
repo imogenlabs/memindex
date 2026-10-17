@@ -93,6 +93,38 @@ describe('Endless Mode bottle: compact mid-turn', () => {
     expect(md.indexOf('[#502]')).toBeLessThan(md.indexOf('Moving the tokenizer now'));
   });
 
+  it('leaves out a branch the user rewound away from', async () => {
+    const dir = makeTempDir('render-rewind');
+    const line = (uuid: string, parentUuid: string | null, body: Record<string, unknown>) => ({ ...body, uuid, parentUuid });
+    const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), [
+      line('p1', null, userPrompt('Add a login page')),
+      line('a1', 'p1', assistantText('Added the login page.')),
+      line('p2', 'a1', userPrompt('ABANDONED: switch everything to tabs')),
+      line('a2', 'p2', assistantText('ABANDONED: switched to tabs.')),
+      // /rewind to after a1, then a different request:
+      line('p3', 'a1', userPrompt('Now add a logout button')),
+      line('a3', 'p3', assistantText('Added the logout button.')),
+    ]);
+    const bottle = renderBottle(sources({ transcript: await readTranscriptConversation(path) }))!;
+    expect(bottle.markdown).not.toContain('ABANDONED');
+    expect(bottle.markdown).toContain('Added the login page.');
+    expect(bottle.markdown).toContain('Added the logout button.');
+  });
+
+  it('keeps lines whose links are broken rather than lose them', async () => {
+    const dir = makeTempDir('render-broken-links');
+    const line = (uuid: string, parentUuid: string | null, body: Record<string, unknown>) => ({ ...body, uuid, parentUuid });
+    const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), [
+      line('p1', 'missing-line', userPrompt('Earlier message kept')),
+      line('a1', 'p1', assistantText('Earlier reply kept.')),
+      line('p2', null, userPrompt('Later message')),
+      line('a2', 'p2', assistantText('Later reply.')),
+    ]);
+    const md = renderBottle(sources({ transcript: await readTranscriptConversation(path) }))!.markdown;
+    expect(md).toContain('Earlier reply kept.');
+    expect(md).toContain('Later reply.');
+  });
+
   it('is the same file every time for the same sources', async () => {
     const dir = makeTempDir('render-stable');
     const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), midTurnCompactedSession());
