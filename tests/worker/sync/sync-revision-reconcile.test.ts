@@ -90,39 +90,47 @@ const fixture = String.raw`
   store.close();
 `;
 
-function run(kind: string, mode: string): any {
+// The child normally takes ~0.3 s. A starved CI runner has stretched it past
+// 30 s (AMEM-73), so it runs asynchronously with its own kill bound, and each
+// test's guard sits above that bound: the test ends when the child exits, and
+// the bounds only catch a child that hangs.
+const CHILD_TIMEOUT_MS = 75_000;
+const TEST_TIMEOUT_MS = CHILD_TIMEOUT_MS + 15_000;
+
+async function run(kind: string, mode: string): Promise<any> {
   const dir = mkdtempSync(join(tmpdir(), 'sync-reconcile-'));
   try {
-    const result = Bun.spawnSync([process.execPath, '-e', fixture], { cwd: join(import.meta.dir, '../../..'), env: { ...process.env, MEMINDEX_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config'), REVISION_KIND: kind, REVISION_MODE: mode }, stdout: 'pipe', stderr: 'pipe' });
-    if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
-    return JSON.parse(new TextDecoder().decode(result.stdout).trim().split('\n').at(-1)!);
+    const child = Bun.spawn([process.execPath, '-e', fixture], { cwd: join(import.meta.dir, '../../..'), env: { ...process.env, MEMINDEX_DATA_DIR: join(dir, 'data'), CLAUDE_CONFIG_DIR: join(dir, 'config'), REVISION_KIND: kind, REVISION_MODE: mode }, stdout: 'pipe', stderr: 'pipe', timeout: CHILD_TIMEOUT_MS, killSignal: 'SIGKILL' });
+    const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    if (exitCode !== 0) throw new Error(`reconcile fixture exited ${exitCode} (killed after ${CHILD_TIMEOUT_MS} ms if 137): ${stderr}`);
+    return JSON.parse(stdout.trim().split('\n').at(-1)!);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
 describe('remote revisions reconcile the production Chroma writer', () => {
   for (const kind of ['observation', 'summary']) {
-    it(`removes disappeared ${kind} fragments even when the row becomes empty`, () => {
-      const result = run(kind, 'shrink');
+    it(`removes disappeared ${kind} fragments even when the row becomes empty`, async () => {
+      const result = await run(kind, 'shrink');
       expect(result.row.sync_rev).toBe('2');
       expect(result.docs).toEqual([]);
       expect(result.deleted.length).toBeGreaterThan(0);
-    });
-    it(`updates surviving ${kind} fragments without deleting their deterministic IDs`, () => {
-      const result = run(kind, 'partial');
+    }, TEST_TIMEOUT_MS);
+    it(`updates surviving ${kind} fragments without deleting their deterministic IDs`, async () => {
+      const result = await run(kind, 'partial');
       const surviving = kind === 'observation' ? `obs_${result.row.id}_fact_0` : `summary_${result.row.id}_request`;
       expect(result.docs.map(([id]: any) => id)).toEqual([surviving]);
       expect(result.deleted).not.toContain(surviving);
       expect(result.docs[0][1].document).toContain('New');
-    });
-    it(`retries failed ${kind} fragment deletion on backfill`, () => {
-      const result = run(kind, 'retry');
+    }, TEST_TIMEOUT_MS);
+    it(`retries failed ${kind} fragment deletion on backfill`, async () => {
+      const result = await run(kind, 'retry');
       expect(result.pendingBefore).toEqual([result.row.id]);
       expect(result.outcome).toBe('completed');
       expect(result.docs).toEqual([]);
       expect(result.state.pending?.[kind === 'observation' ? 'observations' : 'summaries'] ?? []).toEqual([]);
-    });
-    it(`revises a backfilled ${kind} into the fragments and metadata backfill wrote`, () => {
-      const result = run(kind, 'backfilled');
+    }, TEST_TIMEOUT_MS);
+    it(`revises a backfilled ${kind} into the fragments and metadata backfill wrote`, async () => {
+      const result = await run(kind, 'backfilled');
       const id = result.row.id;
       const expected = kind === 'observation'
         ? { [`obs_${id}_narrative`]: 'New body', [`obs_${id}_text`]: 'New legacy text', [`obs_${id}_fact_0`]: '新事实' }
@@ -141,15 +149,15 @@ describe('remote revisions reconcile the production Chroma writer', () => {
           expect(doc.metadata.files_read).toBe('src/plain.ts');
         }
       }
-    });
+    }, TEST_TIMEOUT_MS);
   }
   for (const kind of ['observation', 'summary', 'prompt']) {
-    it(`keeps a delayed older ${kind} write ahead of the newer revision`, () => {
-      const result = run(kind, 'order');
+    it(`keeps a delayed older ${kind} write ahead of the newer revision`, async () => {
+      const result = await run(kind, 'order');
       expect(result.overlapping).toBe(false);
       expect(result.row.sync_rev).toBe('2');
       expect(result.docs.map(([, doc]: any) => doc.document).join('\n')).toContain('New body');
       expect(result.docs.map(([, doc]: any) => doc.document).join('\n')).not.toContain('Old');
-    });
+    }, TEST_TIMEOUT_MS);
   }
 });

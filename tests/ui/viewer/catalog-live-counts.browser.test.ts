@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { waitForBrowser } from '../../helpers/browser-wait.js';
 
 const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
   ?? (existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
@@ -164,8 +165,7 @@ for (const scenario of ['stale', 'fresh', 'placeholder', 'removed', 'overlap', '
     let timer:ReturnType<typeof setTimeout>|undefined;
     try{
       // Separate Chrome's cold start from the fixture's request choreography.
-      await Promise.race([browserReady,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Catalog browser did not become ready')),30000);})]);
-      clearTimeout(timer);
+      await waitForBrowser(browserReady,child,'the catalog page became ready');
       const actual:any=await Promise.race([result,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Browser result timed out')),25000);})]);
       if(outside){
         expect(actual).toHaveLength(removeOutside?100:101);
@@ -195,5 +195,5 @@ for (const scenario of ['stale', 'fresh', 'placeholder', 'removed', 'overlap', '
     }finally{
       clearTimeout(timer);releaseFirst();release();confirmRelease();child.kill();await child.exited;server.stop(true);rmSync(profile,{recursive:true,force:true});
     }
-  },80000);
+  },150000);
 }

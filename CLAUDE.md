@@ -56,6 +56,23 @@ npm test               # bun test tests
 Narrower suites: `npm run test:sqlite`, `test:agents`, `test:search`, `test:context`, `test:infra`, `test:server`.
 Needs Node 20+, Bun and uv.
 
+## CI
+
+`.github/workflows/ci.yml` runs on our own Linux runners only (labels `self-hosted, linux, x64, docker-build,
+visual-baselines`), never on GitHub-hosted ones. Since AMEM-73 (17 Oct):
+
+- **`typecheck · build · bundle-size`** (20 min limit): committed-bundle checks, typecheck, build with the size
+  guardrails, "plugin/ matches a fresh build", the openclaw suite and the Hermes Python tests.
+- **`test suite (shard N/4)`** (25 min limit each): the bun suite, `bun test tests --shard=N/4 --timeout 30000`, four
+  jobs in parallel. Before the split it ran inside the build job in one process: 15-18 min of a 17-25 min job, and
+  10 of 57 runs on 16-17 Oct were killed at the 25 min limit with no test failing.
+- The other jobs (postgres, chroma round-trip, sync-hub, sync-api, clean-room, server-runtime e2e at 40 min after a
+  29.8 min run) are unchanged.
+
+Timing in tests: wait on the real event (a child exiting, a page reporting, a tailer reaching the end of the file), and
+keep a fixed timer only as a hang guard sized for a busy runner, with the reason written next to it. Chrome-driven tests
+use `tests/helpers/browser-wait.ts`, which also fails at once if Chrome exits. Never delete or skip a test to go green.
+
 ## Commands that change what memory holds
 
 - `memindex transcript import [--since <ISO>] [--until <ISO>] [--project-dir <folder>] [--dry-run]` — replays Claude Code

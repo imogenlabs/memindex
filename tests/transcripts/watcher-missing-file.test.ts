@@ -23,6 +23,11 @@ const schema: TranscriptSchema = {
   ],
 };
 
+// The loops below end on the watcher's own event (a capture, a root watch).
+// This is only the give-up point: fs.watch delivery stretched past the old 5 s
+// on a busy CI runner (AMEM-73), and bun's 30 s per-test guard sits above it.
+const EVENT_WAIT_MS = 20_000;
+
 describe('TranscriptWatcher missing files', () => {
   let tmpRoot: string;
   let loggerSpies: ReturnType<typeof spyOn>[] = [];
@@ -73,7 +78,7 @@ describe('TranscriptWatcher missing files', () => {
         mkdirSync(join(tmpRoot, 'future', 'sessions'), { recursive: true });
         writeFileSync(join(tmpRoot, 'unrelated.jsonl'), '{}\n');
         writeFileSync(target, JSON.stringify({ session: 'wanted', type: 'edit', path: 'wanted.ts' }) + '\n');
-        const deadline = Date.now() + 5000;
+        const deadline = Date.now() + EVENT_WAIT_MS;
         while (captured.length === 0 && Date.now() < deadline) {
           await new Promise(resolve => setTimeout(resolve, 10));
         }
@@ -108,7 +113,7 @@ describe('TranscriptWatcher missing files', () => {
       .filter(([, options]) => typeof options === 'object' && options !== null && 'recursive' in options)
       .map(([path, options]) => [resolve(String(path)), (options as { recursive: boolean }).recursive]);
     const waitForRootWatches = async (count: number) => {
-      const deadline = Date.now() + 5000;
+      const deadline = Date.now() + EVENT_WAIT_MS;
       while (rootWatches().length < count && Date.now() < deadline) await new Promise(r => setTimeout(r, 10));
     };
     const prefix = join(tmpRoot, 'missing', 'sessions');

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { waitForBrowser } from '../../helpers/browser-wait.js';
 const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
   ?? (existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : null);
@@ -40,9 +41,8 @@ if (process.env.CI && !chrome) throw new Error('CI requires Chrome or Chromium f
   }});
   const profile=mkdtempSync(join(tmpdir(),'cm-metadata-browser-'));
   const child=Bun.spawn([chrome!,'--headless','--no-sandbox','--disable-gpu','--disable-background-networking','--disable-background-timer-throttling','--disable-renderer-backgrounding','--no-first-run',`--user-data-dir=${profile}`,server.url.href],{stdout:'ignore',stderr:'ignore'});
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const observed=await Promise.race([result,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Owned browser timed out')),30000);})]);
+    const observed=await waitForBrowser(result,child,'the metadata page reported');
     expect(observed.failure).toBeUndefined();
     expect(observed.facts).toEqual(['VALID FACT', '用户身份定位']);
     expect(observed.text).toContain('VALID CONCEPT');
@@ -51,6 +51,6 @@ if (process.env.CI && !chrome) throw new Error('CI requires Chrome or Chromium f
     expect(observed.text).toContain('src/changed.ts');
     expect(observed.text).not.toContain('[object Object]');
   } finally {
-    if(timer) clearTimeout(timer);child.kill();await child.exited;server.stop(true);rmSync(profile,{recursive:true,force:true});
+    child.kill();await child.exited;server.stop(true);rmSync(profile,{recursive:true,force:true});
   }
-},80000);
+},150000);

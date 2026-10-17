@@ -22,10 +22,15 @@ concurrency:
 # eightly-ci boxes and the larger gitrunners; the small gitrunner7/9 boxes lack it,
 # and gitrunner7 dropped off GitHub mid-install under the sync-api job.
 jobs:
+  # AMEM-73: the test suite used to run here too, in one bun process: 15-18 min
+  # of a 17-25 min job, and ten runs in two days were killed at the 25 min
+  # limit on busy runners with nothing failing. The suite now runs in the
+  # sharded `test` job below; this job keeps the checks that need one tree.
+  # Measured before the split, its other steps took at most 10 min.
   build:
-    name: typecheck · build · test · bundle-size
+    name: typecheck · build · bundle-size
     runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -75,6 +80,53 @@ jobs:
           fi
           echo "plugin/ matches a fresh build"
 
+      # openclaw's suite lives outside tests/ (openclaw/src/index.test.ts), so
+      # the sharded `test` job does not reach it — run it explicitly.
+      - name: Test (openclaw)
+        run: bun test openclaw
+
+      # AMEM-54: the Hermes provider is Python (standard library only). Its own
+      # unit tests run here; tests/integration/hermes-worker-e2e.test.ts (in the
+      # sharded `test` job) plays a Hermes session against a real worker.
+      - name: Test (Hermes provider, Python)
+        run: |
+          python3 --version
+          python3 -B -m unittest discover -s tests/hermes -v
+
+  # AMEM-73: the bun suite (about 900 files, 17 min in one process on a busy
+  # runner) split four ways, so each shard runs about a quarter of it in
+  # parallel on its own runner. The limit holds the slowest shard measured with
+  # room to spare (CLAUDE.md, "CI"). Self-hosted runners only.
+  test:
+    name: test suite (shard ${{ matrix.shard }}/4)
+    runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Bun (worker runtime + test runner)
+        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # the bun npm package carries the binary itself.
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
+
+      # Locked install; see the note in the build job (AMEM-18).
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      # Some tests read the generated dist/ entries (the npm tarball test).
+      - name: Build
+        run: npm run build
+
       # The in-process server-runtime smoke test (tests/server/server-runtime-smoke.test.ts,
       # #2550) runs here with no Docker: it boots the server HTTP surface in
       # process, loads a mode, creates a key, makes an authed request, and
@@ -95,22 +147,11 @@ jobs:
           echo "$RUNNER_TEMP/chrome-bin" >> "$GITHUB_PATH"
           "$CHROME" --version
 
-      - name: Test
+      - name: Test (shard ${{ matrix.shard }} of 4)
         # AMEM-40: 30 s per test is a hang guard; the self-hosted runners are slower than GitHub's.
-        run: bun test tests --timeout 30000
-
-      # openclaw's suite lives outside tests/ (openclaw/src/index.test.ts), so
-      # the scoped step above no longer reaches it — run it explicitly.
-      - name: Test (openclaw)
-        run: bun test openclaw
-
-      # AMEM-54: the Hermes provider is Python (standard library only). Its own
-      # unit tests run here; tests/integration/hermes-worker-e2e.test.ts (in the
-      # Test step above) plays a Hermes session against a real worker.
-      - name: Test (Hermes provider, Python)
-        run: |
-          python3 --version
-          python3 -B -m unittest discover -s tests/hermes -v
+        # AMEM-73: bun's --shard gives each job a quarter of the test files, the same
+        # split on every run.
+        run: bun test tests --shard=${{ matrix.shard }}/4 --timeout 30000
 
   # AMEM-19: the whole suite on macOS, on every pull request. Michael's daily
   # machine is a Mac and the Linux job cannot see its differences (BSD tools,
@@ -460,7 +501,9 @@ jobs:
   server-runtime-e2e-docker:
     name: server-runtime e2e (docker · pg + valkey)
     runs-on: [self-hosted, linux, x64, docker-build, visual-baselines]
-    timeout-minutes: 30
+    # AMEM-73: 5-16 min on most runners, but 23-30 min on eightly-ci-2/-3
+    # (measured 16-17 Oct, one run at 29.8 of its 30). 40 leaves room.
+    timeout-minutes: 40
     # Docker is available on the docker-build self-hosted runners (AMEM-40). This job runs the
     # full server-runtime e2e (#2550): real Postgres + Valkey, queue durability,
     # restart recovery, and revoked-key denial. It does not gate PRs from the

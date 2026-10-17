@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, mock } from 'bun:test';
-import { mkdtempSync, rmSync } from 'fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { createServer, type AddressInfo } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -140,11 +140,22 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
   const originalFetch = global.fetch;
   const originalDataDir = process.env.MEMINDEX_DATA_DIR;
   const originalWorkerPort = process.env.MEMINDEX_WORKER_PORT;
+  const originalWorkerScript = process.env.MEMINDEX_WORKER_SCRIPT_PATH;
   let tempDataDir: string;
 
   beforeEach(async () => {
     tempDataDir = mkdtempSync(join(tmpdir(), 'memindex-zombie-port-'));
     process.env.MEMINDEX_DATA_DIR = tempDataDir;
+    // ensureWorkerRunning's pre-spawn probes share a 5 s bound that starts
+    // before it resolves the worker script. Unpinned, that resolution checks
+    // the dependency closure of every installed plugin copy on disk, and on a
+    // busy CI runner it once used the whole bound: the call returned before the
+    // cold-boot wait, so the orphaned-port diagnosis this suite checks never ran
+    // (AMEM-73). A pinned script makes resolution one existsSync. spawnHidden
+    // is mocked above, so the file is never executed.
+    const workerScript = join(tempDataDir, 'worker-service.cjs');
+    writeFileSync(workerScript, '');
+    process.env.MEMINDEX_WORKER_SCRIPT_PATH = workerScript;
     process.env.MEMINDEX_WORKER_PORT = String(await freePort());
     spawnCalls.length = 0;
     failLoudDiagnostics.length = 0;
@@ -164,6 +175,11 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
       delete process.env.MEMINDEX_WORKER_PORT;
     } else {
       process.env.MEMINDEX_WORKER_PORT = originalWorkerPort;
+    }
+    if (originalWorkerScript === undefined) {
+      delete process.env.MEMINDEX_WORKER_SCRIPT_PATH;
+    } else {
+      process.env.MEMINDEX_WORKER_SCRIPT_PATH = originalWorkerScript;
     }
     rmSync(tempDataDir, { recursive: true, force: true });
     mock.restore();
