@@ -223,7 +223,8 @@ jobs:
   coverage:
     name: coverage floor gate
     needs: [build, test]
-    runs-on: [self-hosted, linux, x64]
+    # Light (reads files only), but kept off testprox like the heavy jobs (AMEM-73).
+    runs-on: [self-hosted, linux, x64, r730xd]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
