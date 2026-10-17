@@ -80,6 +80,7 @@ mock.module('../../src/shared/worker-utils.js', () => ({
     typeof result === 'object' && result !== null && (result as { __testFallback?: unknown }).__testFallback === true,
   getWorkerPort: () => 38777,
   getViewerBaseUrl: () => 'http://127.0.0.1:38777',
+  getViewerSshTunnelHint: () => '',
   consumeWorkerOutageNotice: async () => null,
   // SessionEnd's spool nudge must never reach a worker that happens to run on this machine.
   workerHttpRequest: async () => { throw new Error('no worker in this test'); },
