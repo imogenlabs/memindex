@@ -2,3 +2,5 @@ self-hosted-runner:
   labels:
     - docker-build
     - visual-baselines
+    - r730xd
+    - t320

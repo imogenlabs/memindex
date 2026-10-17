@@ -3,6 +3,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
+// The fixture's own floor is two 4 s pacing gaps, plus an 8.6 s suspension in
+// the stalled scenario: about 17 s before Bun has even started. The old 18 s
+// bound left under a second for that start, and a busy CI runner overran it
+// (AMEM-73). The test waits for the fixture to exit; this bound only catches a
+// fixture that hangs.
+const FIXTURE_HANG_GUARD_MS = 60_000;
+
 for (const scenario of ['normal', 'stalled']) {
 it(`spaces concurrent Gemini sessions with ${scenario} timers`, async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'owned-gemini-pacing-'));
@@ -13,7 +20,7 @@ it(`spaces concurrent Gemini sessions with ${scenario} timers`, async () => {
       env: { ...process.env, MEMINDEX_DATA_DIR: dataDir }, stdout: 'pipe', stderr: 'pipe',
     });
     const exit = await Promise.race([child.exited, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Owned pacing fixture exceeded 18 seconds')), 18000);
+      timer = setTimeout(() => reject(new Error(`Owned pacing fixture did not exit within ${FIXTURE_HANG_GUARD_MS} ms`)), FIXTURE_HANG_GUARD_MS);
     })]);
     const output = await new Response(child.stdout).text() + await new Response(child.stderr).text();
     expect(exit, output).toBe(0);
@@ -22,5 +29,5 @@ it(`spaces concurrent Gemini sessions with ${scenario} timers`, async () => {
     if (child && child.exitCode === null) { child.kill(); await child.exited; }
     rmSync(dataDir, { recursive: true, force: true });
   }
-}, 20000);
+}, FIXTURE_HANG_GUARD_MS + 15_000);
 }

@@ -21,7 +21,7 @@ concurrency:
 jobs:
   site:
     name: build · indexability gate · self-test
-    runs-on: [self-hosted, linux, x64]
+    runs-on: [self-hosted, linux, x64, t320]
     timeout-minutes: 15
     defaults:
       run:
@@ -64,7 +64,7 @@ jobs:
   # (which covers site/app and site/scripts) runs here too.
   delete-scan:
     name: no unguarded recursive delete
-    runs-on: [self-hosted, linux, x64]
+    runs-on: [self-hosted, linux, x64, t320]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -90,7 +90,7 @@ jobs:
     name: image · ghcr.io/imogenlabs/memindex-site
     needs: site
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: [self-hosted, linux, x64, docker-build]
+    runs-on: [self-hosted, linux, x64, t320, docker-build]
     timeout-minutes: 20
     permissions:
       contents: read

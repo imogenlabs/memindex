@@ -465,3 +465,20 @@ mock.module('posthog-node', () => ({
  */
 const { setClaudeFallbackReadinessForTesting } = await import('../src/shared/claude-fallback-readiness-override.js');
 setClaudeFallbackReadinessForTesting(() => false);
+
+/**
+ * No test may end the run (AMEM-73). `process.exit()` inside the bun test
+ * process stops the whole run with that exit code, so an exit(0) reached from a
+ * test made CI green after 5,564 of ~9,000 tests, with five failures never run
+ * (PR #51). Here it throws instead, which fails the test that reached it and
+ * names the call. Tests that check exit handling still stub it with
+ * spyOn(process, 'exit'), and restoring that spy brings back this guard.
+ * Children the tests spawn are separate processes without this preload, so
+ * their exits are untouched.
+ */
+process.exit = ((code?: string | number | null): never => {
+  throw new Error(
+    `process.exit(${code ?? ''}) was called inside the bun test process. It would end the whole run early ` +
+    'and could report success. Stub it with spyOn(process, "exit"), or run the code in a child process.',
+  );
+}) as typeof process.exit;

@@ -41,6 +41,14 @@ import {
 	tombstoneOp,
 } from "./content-v2-helpers";
 
+// Projection fetch window for the cases that are not about the timeout. 100 ms
+// was shorter than one Miniflare outbound round trip on a busy CI runner, so a
+// success or 503 case came back as projection_upstream_timeout (AMEM-73). The
+// timeout itself is covered by the delayed case, which keeps its own 10 ms.
+// Lease math is unaffected: those cases pin `now`, and this stays far below
+// PROJECTION_LEASE_MS.
+const PROJECTION_FETCH_WINDOW_MS = 10_000;
+
 function hub(name: string) {
 	return env.SYNC_HUB.getByName(name);
 }
@@ -241,7 +249,10 @@ describe("shared canonical content-v2 contract", () => {
 				expect(getBodyPath(reparsed, path), `${vector.name}: ${path}`).toBe(padded);
 			}
 		}
-	}, 15_000);
+	// One Durable Object push, status read and change read per vector and path:
+	// about 2.5 s on a quiet runner and past 15 s on a busy one (AMEM-73).
+	// A hang guard, not a speed requirement.
+	}, 60_000);
 });
 
 describe("canonical reducer and entity-head ledger", () => {
@@ -509,7 +520,7 @@ describe("projection checkpoint, lease fencing, and launch log retention", () =>
 		const startedAt = 10_000;
 		const result = await drainProjection(projectionEnv(mode), userId, pushed.head_seq, {
 			now: () => startedAt,
-			fetchTimeoutMs: 100,
+			fetchTimeoutMs: PROJECTION_FETCH_WINDOW_MS,
 			...(mode === "network" ? {
 				fetchImpl: async () => { throw new Error("simulated network disconnect"); },
 			} : {}),
@@ -553,11 +564,18 @@ describe("projection checkpoint, lease fencing, and launch log retention", () =>
 
 		// The delayed Pro-style handler ignores the aborted Request signal and
 		// finishes later. Its valid late response must never checkpoint the Hub.
-		await new Promise((resolve) => setTimeout(resolve, 100));
-		const completion = await fetch(
-			`https://projection-cases.test/test/completion?user_id=${encodeURIComponent(userId)}`,
-		);
-		expect(await completion.json()).toEqual({ completions: 1 });
+		// Wait for that late completion itself rather than a fixed 100 ms: the
+		// handler sleeps 75 ms, which a busy runner can stretch (AMEM-73).
+		let completions: unknown;
+		for (const giveUpAt = Date.now() + 10_000; Date.now() < giveUpAt;) {
+			const completion = await fetch(
+				`https://projection-cases.test/test/completion?user_id=${encodeURIComponent(userId)}`,
+			);
+			completions = await completion.json();
+			if ((completions as { completions?: number }).completions !== 0) break;
+			await new Promise((resolve) => setTimeout(resolve, 25));
+		}
+		expect(completions).toEqual({ completions: 1 });
 		expect((await stub.getProjectionState()).projected_seq).toBe("0");
 		expect((await stub.acquireProjectionLease(
 			pushed.head_seq,
@@ -567,7 +585,7 @@ describe("projection checkpoint, lease fencing, and launch log retention", () =>
 		// At expiry the successor safely replays from the unchanged checkpoint.
 		const replay = await drainProjection(projectionEnv("success"), userId, pushed.head_seq, {
 			now: () => startedAt + PROJECTION_LEASE_MS,
-			fetchTimeoutMs: 100,
+			fetchTimeoutMs: PROJECTION_FETCH_WINDOW_MS,
 		});
 		expect(replay).toEqual({ ok: true, projectedSeq: pushed.head_seq });
 		expect((await stub.getProjectionState()).projected_seq).toBe(pushed.head_seq);
@@ -581,7 +599,7 @@ describe("projection checkpoint, lease fencing, and launch log retention", () =>
 			const startedAt = 20_000;
 			const result = await drainProjection(projectionEnv(mode), userId, pushed.head_seq, {
 				now: () => startedAt,
-				fetchTimeoutMs: 100,
+				fetchTimeoutMs: PROJECTION_FETCH_WINDOW_MS,
 			});
 			if (mode === "success") expect(result).toEqual({ ok: true, projectedSeq: pushed.head_seq });
 			else expect(result).toMatchObject({ ok: false, httpStatus: 409, retryable: false });
@@ -681,7 +699,7 @@ describe("projection checkpoint, lease fencing, and launch log retention", () =>
 		} as unknown as Env;
 		const result = await drainProjection(ambiguousEnv, userId, pushed.head_seq, {
 			now: () => startedAt,
-			fetchTimeoutMs: 100,
+			fetchTimeoutMs: PROJECTION_FETCH_WINDOW_MS,
 			fetchImpl: async (_input, init) => {
 				const request = JSON.parse(String(init?.body)) as { epoch: string; through_seq: string };
 				return Response.json({
@@ -721,7 +739,7 @@ describe("projection checkpoint, lease fencing, and launch log retention", () =>
 
 		const partial = await drainProjection(projectionEnv("success"), userId, pushed.head_seq, {
 			maxPages: 1,
-			fetchTimeoutMs: 100,
+			fetchTimeoutMs: PROJECTION_FETCH_WINDOW_MS,
 		});
 		expect(partial).toEqual({ ok: true, projectedSeq: "100" });
 		expect((await stub.getProjectionState()).projected_seq).toBe("100");
@@ -730,7 +748,7 @@ describe("projection checkpoint, lease fencing, and launch log retention", () =>
 		// released immediately and the next cron can finish the same user.
 		const finished = await drainProjection(projectionEnv("success"), userId, pushed.head_seq, {
 			maxPages: 1,
-			fetchTimeoutMs: 100,
+			fetchTimeoutMs: PROJECTION_FETCH_WINDOW_MS,
 		});
 		expect(finished).toEqual({ ok: true, projectedSeq: "101" });
 		expect((await stub.getProjectionState()).projected_seq).toBe("101");
@@ -813,7 +831,7 @@ describe("projection checkpoint, lease fencing, and launch log retention", () =>
 		} as unknown as Env;
 
 		const result = await drainProjection(budgetEnv, userId, pushed.head_seq, {
-			fetchTimeoutMs: 100,
+			fetchTimeoutMs: PROJECTION_FETCH_WINDOW_MS,
 		});
 		expect(result).toEqual({ ok: true, projectedSeq: pushed.head_seq });
 		expect(counts).toEqual({

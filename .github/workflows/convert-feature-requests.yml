@@ -12,7 +12,7 @@ on:
 
 jobs:
   convert:
-    runs-on: [self-hosted, linux, x64]
+    runs-on: [self-hosted, linux, x64, t320]
     if: |
       (github.event_name == 'issues' && github.event.label.name == 'feature-request') ||
       github.event_name == 'workflow_dispatch'

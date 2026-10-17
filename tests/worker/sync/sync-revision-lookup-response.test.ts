@@ -78,7 +78,10 @@ const fixture = String.raw`
 // kill timeout: a blocking spawnSync froze the whole test process while a starved
 // CI runner (gitrunner6) stalled the child for 33 s, and the test guard could only
 // report it after the fact.
-const CHILD_TIMEOUT_MS = 25_000;
+// Raised from 25 s after a starved runner stretched it past 30 s (AMEM-73);
+// each test's guard sits above it.
+const CHILD_TIMEOUT_MS = 75_000;
+const TEST_TIMEOUT_MS = CHILD_TIMEOUT_MS + 15_000;
 
 async function run(kind: string, response: string): Promise<any> {
   const dir = mkdtempSync(join(tmpdir(), 'sync-lookup-response-'));
@@ -104,7 +107,7 @@ describe('fragment reconciliation validates production MCP lookup responses', ()
         expect(result.docs).toEqual([]);
         expect(result.deleted.length).toBeGreaterThan(0);
         expect(result.pendingAfter).toEqual([]);
-      });
+      }, TEST_TIMEOUT_MS);
     }
     it(`accepts a valid empty ID list for an already empty ${kind} collection`, async () => {
       const result = await run(kind, 'valid-empty');
@@ -114,6 +117,6 @@ describe('fragment reconciliation validates production MCP lookup responses', ()
       expect(result.recovered).toBe('completed');
       expect(result.deleted).toEqual([]);
       expect(result.docs).toEqual([]);
-    });
+    }, TEST_TIMEOUT_MS);
   }
 });

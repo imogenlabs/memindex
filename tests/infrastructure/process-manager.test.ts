@@ -873,6 +873,12 @@ describe('ProcessManager', () => {
     // exited". These run real subprocesses against the same runtime resolution
     // the probe uses in production; a stub would only prove the stub.
     const PROBE_DIR = path.join(DATA_DIR, 'boot-probe');
+    // The production window is 5 s (WORKER_BOOT_PROBE_TIMEOUT_MS), which a cold
+    // Bun start on a busy CI runner can use up before the bundle runs, and a
+    // timed-out probe reports nothing (AMEM-73). These tests are about what the
+    // probe reports once the bundle has run, so they give it a window it can
+    // only reach by hanging; bun's 30 s per-test guard still applies.
+    const PROBE_TIMEOUT_MS = 25_000;
 
     const writeProbeScript = (name: string, body: string): string => {
       mkdirSync(PROBE_DIR, { recursive: true });
@@ -891,7 +897,7 @@ describe('ProcessManager', () => {
         `require('./this-dependency-was-never-installed.cjs');\n`
       );
 
-      const failure = probeWorkerBootFailure(scriptPath);
+      const failure = probeWorkerBootFailure(scriptPath, PROBE_TIMEOUT_MS);
 
       expect(failure).toBeDefined();
       expect(failure!).toMatch(/this-dependency-was-never-installed/);
@@ -903,13 +909,13 @@ describe('ProcessManager', () => {
         `console.log('Worker is not running');\nprocess.exit(0);\n`
       );
 
-      expect(probeWorkerBootFailure(scriptPath)).toBeUndefined();
+      expect(probeWorkerBootFailure(scriptPath, PROBE_TIMEOUT_MS)).toBeUndefined();
     });
 
     it('stays silent when the bundle fails without saying anything', () => {
       const scriptPath = writeProbeScript('mute.cjs', `process.exit(1);\n`);
 
-      expect(probeWorkerBootFailure(scriptPath)).toBeUndefined();
+      expect(probeWorkerBootFailure(scriptPath, PROBE_TIMEOUT_MS)).toBeUndefined();
     });
 
     it('caps a runaway stack trace instead of pasting it whole into the log', () => {
@@ -918,7 +924,7 @@ describe('ProcessManager', () => {
         `for (let i = 0; i < 200; i++) console.error('boot noise line ' + i);\nprocess.exit(1);\n`
       );
 
-      const failure = probeWorkerBootFailure(scriptPath);
+      const failure = probeWorkerBootFailure(scriptPath, PROBE_TIMEOUT_MS);
 
       expect(failure).toBeDefined();
       expect(failure!.split('\n').length).toBeLessThanOrEqual(8);
@@ -928,7 +934,7 @@ describe('ProcessManager', () => {
     it('returns rather than throwing when the script does not exist at all', () => {
       const missing = path.join(PROBE_DIR, 'no-such-worker-bundle.cjs');
 
-      expect(() => probeWorkerBootFailure(missing)).not.toThrow();
+      expect(() => probeWorkerBootFailure(missing, PROBE_TIMEOUT_MS)).not.toThrow();
     });
 
     describe('shouldRetryWorkerBootProbe', () => {

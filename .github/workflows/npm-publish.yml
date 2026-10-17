@@ -36,7 +36,7 @@ concurrency:
 jobs:
   release:
     name: build · gate · install proof · publish
-    runs-on: [self-hosted, linux, x64]
+    runs-on: [self-hosted, linux, x64, t320]
     timeout-minutes: 45
     env:
       # Publishing happens only for a version tag, and never when a manual run

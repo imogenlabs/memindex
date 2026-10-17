@@ -56,6 +56,33 @@ npm test               # bun test tests
 Narrower suites: `npm run test:sqlite`, `test:agents`, `test:search`, `test:context`, `test:infra`, `test:server`.
 Needs Node 20+, Bun and uv.
 
+## CI
+
+Every Linux job in `.github/workflows/` runs on our own runners, never GitHub-hosted ones, and never on the gitrunners:
+gitrunner1-6 are LXCs on testprox, a 31 GB host whose VMs are configured for 46 GB, and on 17 Oct it kept running out of
+memory and shutting runners down mid-job. Jobs name `t320` (eightly-ci-1..6 on the T320s; the docker-build jobs and the
+small workflows) or `r730xd` (r730xd-ci-1..4, 32 GB each; the test shards). Since AMEM-73 (17 Oct):
+
+- **`typecheck · build · bundle-size`** (20 min limit): committed-bundle checks, typecheck, build with the size
+  guardrails, "plugin/ matches a fresh build", the openclaw suite and the Hermes Python tests.
+- **`test suite (shard N/4)`** (25 min limit each): the bun suite, `bun test tests --shard=N/4 --timeout 30000`, four
+  jobs in parallel on the `r730xd` runners only. Each shard compiles the tree-sitter grammars its tests use, and the
+  large ones (kotlin, swift, haskell) need up to ~2.4 GB each; several shards doing that at once on the gitrunner
+  LXCs ran the testprox host out of memory on 17 Oct. Before the split it ran inside the build job in one process: 15-18 min of a 17-25 min job, and
+  10 of 57 runs on 16-17 Oct were killed at the 25 min limit with no test failing.
+- The other jobs (postgres, chroma round-trip, sync-hub, sync-api, clean-room, server-runtime e2e at 40 min after a
+  29.8 min run) are unchanged.
+
+A green exit code alone does not prove a run: `process.exit(0)` inside the bun test process ends the run with exit 0
+(PR #51 went green after 5,564 of ~9,000 tests). So `tests/preload.ts` makes `process.exit` throw in the test process
+(stub it with `spyOn(process, 'exit')` where a test checks exit handling), and each shard then requires bun's own
+"Ran N tests across M files" summary with at least `min_tests` tests (set in the shard matrix in `ci.yml`, 5% under the
+measured count; only ever raise them). `workflow_dispatch` lets a run be started by hand.
+
+Timing in tests: wait on the real event (a child exiting, a page reporting, a tailer reaching the end of the file), and
+keep a fixed timer only as a hang guard sized for a busy runner, with the reason written next to it. Chrome-driven tests
+use `tests/helpers/browser-wait.ts`, which also fails at once if Chrome exits. Never delete or skip a test to go green.
+
 ## Commands that change what memory holds
 
 - `memindex transcript import [--since <ISO>] [--until <ISO>] [--project-dir <folder>] [--dry-run]` — replays Claude Code

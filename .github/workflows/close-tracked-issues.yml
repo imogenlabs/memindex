@@ -18,7 +18,7 @@ on:
 
 jobs:
   close-tracked:
-    runs-on: [self-hosted, linux, x64]
+    runs-on: [self-hosted, linux, x64, t320]
     if: |
       (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'tracking')) ||
       github.event_name == 'workflow_dispatch'
