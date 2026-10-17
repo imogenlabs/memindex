@@ -5,6 +5,7 @@ import { EpisodeVideo } from "@/components/episode-video";
 import { InstallCommand } from "@/components/install-command";
 import { CHECKOUT } from "@/lib/checkout";
 import { AGENTS } from "@/lib/integrations";
+import { AgentName } from "@/components/agent-name";
 import { PILOT, videoObject } from "@/lib/episodes";
 import { MEMORY_STEPS } from "@/lib/memory-steps";
 import { SITE_URL, pageMeta } from "@/lib/seo";
@@ -84,7 +85,7 @@ export default function Home() {
           <div className="launch-compatible">
             <p>A continuing conversation, with the tools you already use.</p>
             <div className="launch-agents" aria-label="Supported agents">
-              {AGENTS.map((agent) => <span key={agent}>{agent}</span>)}
+              {AGENTS.map((agent) => <span className="agent-chip" key={agent}><AgentName name={agent} /></span>)}
             </div>
             <Link to="/integrations" className="text-link">Explore the integrations and more</Link>
           </div>

@@ -11,7 +11,7 @@
 .integrations-agent-panel { border: 1px solid #d5def8; border-radius: 26px; background: #e8edff; padding: 28px; transform: rotate(1deg); }
 .integrations-agent-panel > p:first-child { color: #3155f5; font-size: 13px; margin-bottom: 24px; }
 .integrations-agent-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; list-style: none; margin: 0; padding: 0; }
-.integrations-agent-list li { border: 1px solid #d8e1fa; border-radius: 9px; background: #fff; padding: 16px 14px; color: #14213d; font: 500 15px/1.35 Manrope, sans-serif; letter-spacing: -0.025em; }
+.integrations-agent-list li { display: flex; align-items: center; gap: 10px; border: 1px solid #d8e1fa; border-radius: 9px; background: #fff; padding: 16px 14px; color: #14213d; font: 500 15px/1.35 Manrope, sans-serif; letter-spacing: -0.025em; }
 .integrations-agent-panel > p:last-child { margin-top: 23px; color: #596680; font-size: 13px; }
 .integrations-agent-panel a { color: #3155f5; text-decoration: underline; text-underline-offset: 3px; }
 .integrations-story { display: grid; grid-template-columns: 1fr 1fr; gap: 90px; }

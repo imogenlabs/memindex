@@ -9,7 +9,10 @@
 .launch-compatible { text-align: center; padding-block: 30px 42px; border-bottom: 1px solid var(--border); }
 .launch-compatible > p { font-size: 14px; color: var(--muted-foreground); }
 .launch-agents { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 30px; max-width: 950px; margin: 22px auto; }
-.launch-agents span { font-family: var(--font-display); font-size: 17px; letter-spacing: -.035em; font-weight: 600; }
+.launch-agents { gap: 12px; }
+.launch-agents .agent-chip { display: inline-flex; align-items: center; gap: 9px; padding: 8px 15px 8px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--secondary); font-family: var(--font-display); font-size: 16px; letter-spacing: -.02em; font-weight: 600; }
+.agent-mark { width: 20px; height: 20px; flex: none; color: var(--foreground); }
+.agent-letter { display: grid; place-items: center; box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0; }
 .launch-compatible > a { font-size: 13px; }
 .section-intro-row { display: grid; grid-template-columns: 1.25fr .85fr; gap: 90px; align-items: end; margin-bottom: 52px; }
 .section-intro-row .lead { font-size: 17px; max-width: 390px; }
@@ -138,8 +141,9 @@
   .hero-release { font-size: 12px; max-width: 280px; margin-inline: auto; }
   .launch-compatible { padding-block: 26px 32px; }
   .launch-compatible > p { font-size: 13px; }
-  .launch-agents { gap: 12px 20px; }
-  .launch-agents span { font-size: 14px; }
+  .launch-agents { gap: 8px; }
+  .launch-agents .agent-chip { font-size: 13.5px; padding: 6px 12px 6px 9px; gap: 7px; }
+  .agent-mark { width: 17px; height: 17px; }
   .memory-control { grid-template-columns: minmax(0, 1fr); gap: 35px; }
   .memory-viewer figcaption { padding-inline: 16px; font-size: 11px; }
   .viewer-layout { grid-template-columns: minmax(105px, .75fr) minmax(0, 1.25fr); }
