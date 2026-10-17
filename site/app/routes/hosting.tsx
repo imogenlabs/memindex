@@ -5,9 +5,9 @@ import { pageMeta } from "@/lib/seo";
 export function meta() {
   return pageMeta({
     path: "/hosting",
-    title: "Hosted memory for your coding agents | MemIndex",
+    title: "One memory across your machines | MemIndex hosting",
     description:
-      "Let us run MemIndex for you: notes written on our server, kept in step across your machines, and searchable from your coding tools.",
+      "One memory for your coding agents and Claude Cowork. Notes written for you, memory across machines, MCP search and nightly backups. Try Lite free for 30 days.",
   });
 }
 
@@ -16,7 +16,7 @@ function HostedMemory() {
     <div
       className="host-network"
       role="img"
-      aria-label="Your laptop, desktop and MCP clients connect to one private MemIndex memory. Illustrative diagram."
+      aria-label="Claude Code on your laptop, Codex on your desktop, Claude Cowork and MCP clients share one private MemIndex memory."
     >
       <div className="host-orbit host-orbit-outer" aria-hidden="true" />
       <div className="host-orbit host-orbit-inner" aria-hidden="true" />
@@ -61,8 +61,8 @@ function HostedMemory() {
           ↗
         </span>
         <div>
-          <span>Any compatible tool</span>
-          <strong>Search through MCP</strong>
+          <span>Claude Cowork + MCP</span>
+          <strong>The same memory</strong>
         </div>
       </div>
       <p className="diagram-caption">
@@ -84,8 +84,8 @@ export default function Hosting() {
             Every machine.
           </h1>
           <p className="lead">
-            The work you did on your laptop is ready when you sit down at your
-            desktop. We keep the memory running. You keep moving.
+            From your coding agents to Claude Cowork, your work has one memory.
+            We write the notes and keep your machines in step. You keep moving.
           </p>
           <div className="secondary-actions">
             <a className="button button-primary" href={CHECKOUT.lite}>
@@ -119,9 +119,9 @@ export default function Hosting() {
             <div>
               <h3>Change machines. Keep your place.</h3>
               <p>
-                Notes written on one machine show up on the other within about a
-                minute. Decisions, failed approaches, and next steps travel with
-                you.
+                Your memory stays in step across your machines within about a
+                minute. Decisions, failed approaches, and the reasons behind
+                your code travel with you.
               </p>
             </div>
           </article>
@@ -130,11 +130,12 @@ export default function Hosting() {
               ✎
             </span>
             <div>
-              <h3>The notes write themselves.</h3>
+              <h3>Notes you can build on.</h3>
               <p>
-                Your agent sends its activity to our server. A model writes the
-                useful parts into notes, through OpenRouter. We choose and test
-                the model; the final choice is still being decided.
+                We write your notes on our server, with a model chosen and
+                tested for accuracy. False notes become false memories, so
+                accuracy comes first. You get the useful history without
+                running the note-writing yourself.
               </p>
             </div>
           </article>
@@ -145,9 +146,14 @@ export default function Hosting() {
             <div>
               <h3>Ask from wherever you work.</h3>
               <p>
-                Add your private connection to a compatible MCP client and
-                search by meaning. Find the reason for a decision, even if you
-                don’t remember the words you used.
+                One private link lets any MCP client search your memory by
+                meaning. Claude Cowork gets the same memory as your coding
+                agents. Find why a decision was made weeks ago, even when you
+                don’t remember the words. See the{" "}
+                <Link className="text-link" to="/integrations">
+                  agents you can connect
+                </Link>
+                .
               </p>
             </div>
           </article>
@@ -174,31 +180,30 @@ export default function Hosting() {
               else’s is checked, not assumed.
             </p>
             <Link className="text-link" to="/privacy">
-              Read the draft privacy policy <span aria-hidden="true">↗</span>
+              Read our privacy policy <span aria-hidden="true">↗</span>
             </Link>
           </div>
           <div className="security-details">
             <article>
-              <h3>One account. Your own key.</h3>
+              <h3>Your memory stays yours.</h3>
               <p>
-                Every request carries a key that belongs to one account. The
-                server only answers with that account’s data. Automated tests
-                check customer isolation on every server change.
+                Each customer’s data is kept apart. Tests check that separation
+                on every change, so privacy is part of the service we maintain.
               </p>
             </article>
             <article>
               <h3>You decide what stays.</h3>
               <p>
-                Nothing is sent to hosting unless you connect it. Delete a
-                single note, or everything for a project, whenever you want.
+                Use private tags to keep things out of memory. Delete a single
+                note, or a whole project, whenever you want.
               </p>
             </article>
             <article>
               <h3>Looked after behind the scenes.</h3>
               <p>
-                Hosting runs on Amazon Web Services, with nightly backups. Keys
-                are stored as one-way fingerprints. You see the full key once,
-                and removing it stops access straight away.
+                We run hosted note-writing and take nightly backups. Your
+                memory has a home you don’t have to look after, ready for the
+                next session and the next machine.
               </p>
             </article>
           </div>
@@ -218,11 +223,17 @@ export default function Hosting() {
           <div>
             <p>
               Start with 30 days free on Lite. You’ll get an email with your key
-              and one line to connect Claude Code or Codex.
+              and one line to connect. Our{" "}
+              <a className="text-link" href="https://wiki.memindex.ai">
+                Docs
+              </a>{" "}
+              explain every part.
             </p>
             <p>
               Need more room? Pro is $70/month with 2.5× Lite’s usage. Max is
-              $100/month with 5×, and extra usage billed at cost.
+              $100/month with 5×, and extra usage billed at cost. Lite and Pro
+              pause hosted note-writing when the month’s usage is used, with no
+              surprise charges.
             </p>
             <div className="secondary-actions">
               <Link className="button button-primary" to="/pricing">

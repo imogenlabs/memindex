@@ -4,9 +4,9 @@ import { pageMeta } from "@/lib/seo";
 export function meta() {
   return pageMeta({
     path: "/about",
-    title: "About MemIndex | Made by Imogen Labs",
+    title: "About MemIndex | Give good work a longer memory",
     description:
-      "Meet MemIndex, made by Imogen Labs to give good work a longer memory. Why we made it, what we care about, and how we keep your work yours.",
+      "Why we built MemIndex: free, open-source memory for AI agents, with hosting that keeps the work you care about connected across your machines.",
   });
 }
 
@@ -22,8 +22,8 @@ export default function About() {
         <div className="about-opening">
           <p>
             We use AI coding agents all day. Starting every session by
-            explaining the project again felt like losing the thread of our own
-            work.
+            explaining the project again felt like losing the thread of our
+            own work.
           </p>
           <p>
             The decisions were good. The discoveries mattered. We wanted them to
@@ -111,9 +111,21 @@ export default function About() {
             <p>
               We make MemIndex for people who want to keep that continuity
               without making note-taking another job. Keep your memory on your
-              own machine, or let us host it across your machines. Either way,
-              you should be able to see what is remembered and decide what
-              stays. Your work deserves that care.
+              own machine, or let us host it across your machines. Search by
+              meaning to find the reason behind a line of code from weeks ago.
+              Open the local viewer to see every session and note. Use private
+              tags to keep things out of memory, and delete a note or a whole
+              project whenever you want.
+            </p>
+            <p>
+              Your choice of agent should not decide what you remember.
+              MemIndex works with Claude Code, Codex, Hermes Agent, Copilot CLI,
+              Cursor, Windsurf, Antigravity, Kimi, OpenCode, Pi, OpenClaw, Grok
+              and more. Explore the{" "}
+              <Link className="prose-link" to="/integrations">
+                integrations
+              </Link>{" "}
+              to find your way in.
             </p>
             <div className="credit-line">
               <span>Made by</span>
@@ -135,25 +147,28 @@ export default function About() {
         </div>
         <div className="principle-stack">
           <article>
-            <h3>Used here first.</h3>
+            <h3>Accuracy comes first.</h3>
             <p>
-              Your agent’s memory becomes part of your working day. We use
-              MemIndex in our own work and test changes before they ship.
+              A false note can become a false memory. With hosting, we write
+              your notes on our server using a model we choose and test for
+              accuracy. Remembering the work correctly is the point.
             </p>
           </article>
           <article>
-            <h3>Free means the whole product.</h3>
+            <h3>Open by design.</h3>
             <p>
-              The software is free. Once the code is public, you can read it,
-              change it, and run it on your own machine under Apache 2.0.
+              MemIndex is free and open source under Apache 2.0. Read it,
+              change it, and run it on your own machine. One line installs it;
+              the memory you build is yours to inspect and manage.
             </p>
           </article>
           <article>
             <h3>A clear way to support it.</h3>
             <p>
-              We make money by running MemIndex for people who would rather not
-              run it themselves. That’s hosting: the same memory, with less to
-              look after.
+              Hosting pays for the care behind shared memory: notes written
+              for you, your machines kept in step within about a minute, one
+              private search link for any MCP client, and nightly backups.
+              Claude Cowork gets the same memory as your coding agents.
             </p>
           </article>
         </div>
@@ -177,14 +192,11 @@ export default function About() {
             of the decisions and discoveries that make your work yours.
           </p>
           <div className="secondary-actions">
-            <a
-              className="button button-primary"
-              href="mailto:hello@memindex.ai"
-            >
-              Say hello <span aria-hidden="true">↗</span>
-            </a>
-            <Link className="text-link" to="/self-host">
-              Explore the software
+            <Link className="button button-primary" to="/pricing">
+              Find your hosting plan <span aria-hidden="true">↗</span>
+            </Link>
+            <Link className="text-link" to="/hosting">
+              See how hosting works
             </Link>
           </div>
         </div>

@@ -4,9 +4,9 @@ import { CHECKOUT } from "@/lib/checkout";
 
 const NAV = [
   { to: "/hosting", label: "Hosting" },
+  { to: "/integrations", label: "Integrations" },
   { to: "/pricing", label: "Pricing" },
   { to: "/self-host", label: "Self-host" },
-  { to: "/about", label: "About" },
 ];
 
 export function SiteHeader() {
@@ -52,6 +52,9 @@ export function SiteHeader() {
               {item.label}
             </NavLink>
           ))}
+          <a href="https://wiki.memindex.ai" onClick={() => setOpen(false)}>
+            Docs
+          </a>
           <a href={CHECKOUT.lite} className="button button-primary menu-trial">
             Start free trial
           </a>
@@ -105,8 +108,9 @@ export function SiteFooter() {
             <h2>Make yourself at home</h2>
             <Link to="/hosting">Hosting</Link>
             <Link to="/pricing">Pricing</Link>
+            <Link to="/integrations">Integrations</Link>
             <Link to="/self-host">Self-host</Link>
-            <Link to="/#how-it-works">How it works</Link>
+            <a href="https://wiki.memindex.ai">Docs</a>
           </nav>
           <nav className="footer-col" aria-label="Company and policies">
             <h2>A little more context</h2>

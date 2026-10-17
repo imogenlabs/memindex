@@ -2,15 +2,17 @@ import { Link } from "react-router";
 
 import { Arrow, MemorySearch } from "@/components/product-visuals";
 import { HeroAnimation } from "@/components/hero-animation";
+import { InstallCommand } from "@/components/install-command";
 import { CHECKOUT } from "@/lib/checkout";
+import { AGENTS } from "@/lib/integrations";
 import { SITE_URL, pageMeta } from "@/lib/seo";
 
 export function meta() {
   return pageMeta({
     path: "/",
-    title: "MemIndex: memory for AI coding agents",
+    title: "MemIndex: a lasting memory for your AI agents",
     description:
-      "Your agent finds the reason behind code from weeks ago. MemIndex saves decisions and fixes for Claude Code and Codex, and searches them by meaning.",
+      "Keep the context behind your work. Free, open source memory for AI agents, with hosting that brings your memory to every machine and Claude Cowork.",
     jsonLd: [
       {
         "@context": "https://schema.org",
@@ -36,7 +38,7 @@ export function meta() {
 const STEPS = [
   {
     title: "You work.",
-    body: "Code with Claude Code or Codex as usual. MemIndex follows the work as it happens.",
+    body: "Work with your agent as usual. MemIndex follows what happens, without making note-taking another job.",
     label: "Capture",
     icon: "⌘",
   },
@@ -62,7 +64,7 @@ export default function Home() {
           <div className="hero-copy">
             <p className="hero-badge">
               <span aria-hidden="true" />
-              Memory for Claude Code &amp; Codex
+              A lasting memory for your AI agents
             </p>
             <h1>
               Never start
@@ -70,8 +72,8 @@ export default function Home() {
               from zero again.
             </h1>
             <p className="lead">
-              Give your coding agent a lasting memory. Decisions, discoveries,
-              and fixes, ready for the next session.
+              Your agent’s next session starts with what you already learned.
+              Keep the decisions, discoveries, and fixes that move your work forward.
             </p>
             <div className="button-row">
               <a href={CHECKOUT.lite} className="button button-primary">
@@ -91,13 +93,12 @@ export default function Home() {
           <div id="how-it-works">
             <HeroAnimation />
           </div>
-          <div className="hero-compatible">
+          <div className="launch-compatible">
             <p>A continuing conversation, with the tools you already use.</p>
-            <div>
-              <span>Claude Code</span>
-              <span>Codex</span>
-              <span>Any MCP client</span>
+            <div className="launch-agents" aria-label="Supported agents">
+              {AGENTS.map((agent) => <span key={agent}>{agent}</span>)}
             </div>
+            <Link to="/integrations" className="text-link">Explore the integrations and more</Link>
           </div>
         </div>
       </section>
@@ -167,56 +168,55 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="container section-space ownership-section">
+      <section className="container section-space memory-control">
+        <div className="memory-control-copy">
+          <p className="eyebrow">You decide what stays</p>
+          <h2 className="section-heading">A memory you<br />can see for yourself.</h2>
+          <p className="lead">
+            Open the local viewer to browse every session and note. See what
+            your agent remembers, and keep it useful.
+          </p>
+          <div className="memory-controls">
+            <p><strong>Keep private things private.</strong> Private tags keep
+              the things you mark out of memory.</p>
+            <p><strong>Leave things behind.</strong> Delete a single note or
+              a whole project whenever you want.</p>
+          </div>
+          <Link to="/self-host" className="text-link">Get to know your memory</Link>
+        </div>
+        <figure className="memory-viewer">
+          <figcaption><span>Your local viewer</span><span>Illustrative example</span></figcaption>
+          <div className="viewer-layout">
+            <div className="viewer-sessions">
+              <p>Sessions</p>
+              <div><span>Refund investigation</span><small>Decision saved</small></div>
+              <div><span>Payment webhook</span><small>Fix remembered</small></div>
+              <div><span>Refund tests</span><small>Next step noted</small></div>
+            </div>
+            <div className="viewer-note">
+              <span className="result-kind">Decision</span>
+              <h3>Keep the direct refund path</h3>
+              <p>Moving refunds to a queue made the tests too slow. We kept the direct path.</p>
+              <div className="viewer-note-context">The change, with its reason.</div>
+            </div>
+          </div>
+          <p className="viewer-footer">Your sessions. Your notes. Your call.</p>
+        </figure>
+      </section>
+
+      <section className="container ownership-section launch-ownership">
         <div className="section-intro-row">
           <h2 className="section-heading">
-            Your memory.
+            Keep the memory.
             <br />
-            Your kind of setup.
+            Hand us the upkeep.
           </h2>
           <p className="lead">
-            The software is free. Hosting is the part you pay for. Choose how
-            much you want to look after.
+            The software is free. Hosting gives all your machines and agents
+            one memory, with the note-writing and care handled by us.
           </p>
         </div>
         <div className="ownership-grid">
-          <article className="ownership-local">
-            <div className="ownership-topline">
-              <span>Self-hosted</span>
-              <span>Free, forever</span>
-            </div>
-            <div className="local-sketch" aria-hidden="true">
-              <div className="sketch-window">
-                <div>
-                  <i />
-                  <i />
-                  <i />
-                </div>
-                <span>your-project / memory</span>
-                <p>
-                  Decisions.
-                  <br />
-                  Discoveries.
-                  <br />
-                  Everything you learned.
-                </p>
-                <small>Saved on your machine.</small>
-              </div>
-              <span className="sketch-license">Apache 2.0</span>
-            </div>
-            <h3>
-              Make yourself
-              <br />
-              at home.
-            </h3>
-            <p>
-              Run MemIndex on your own machine. Your sessions, notes, and
-              summaries stay there. You choose the model that writes them.
-            </p>
-            <Link to="/self-host" className="ownership-link">
-              Explore self-hosting <Arrow />
-            </Link>
-          </article>
           <article className="ownership-hosted">
             <div className="ownership-topline">
               <span>Hosted by us</span>
@@ -225,11 +225,7 @@ export default function Home() {
             <div className="cloud-sketch" aria-hidden="true">
               <span className="sketch-device">Your laptop</span>
               <span className="sketch-connection" />
-              <span className="sketch-hub">
-                One
-                <br />
-                memory.
-              </span>
+              <span className="sketch-hub">One<br />memory.</span>
               <span className="sketch-connection" />
               <span className="sketch-device">Your desktop</span>
             </div>
@@ -239,14 +235,53 @@ export default function Home() {
               everywhere.
             </h3>
             <p>
-              We run MemIndex for you. Notes sync across your machines, and any
-              MCP client can search them through your private connection.
+              Notes stay in step across your machines within about a minute.
+              Claude Cowork gets the same memory as your coding agents. Any
+              MCP client can search it with one private link.
             </p>
+            <ul className="hosted-promise-list">
+              <li>Notes written on our server, with a model tested for accuracy.</li>
+              <li>Your data kept apart, tested on every change.</li>
+              <li>Nightly backups, taken care of.</li>
+            </ul>
             <Link to="/hosting" className="ownership-link">
-              Explore hosting <Arrow />
+              Make yourself at home <Arrow />
+            </Link>
+          </article>
+          <article className="ownership-local">
+            <div className="ownership-topline">
+              <span>Run it yourself</span>
+              <span>Free and open source</span>
+            </div>
+            <div className="local-sketch" aria-hidden="true">
+              <div className="sketch-window">
+                <div><i /><i /><i /></div>
+                <span>your-project / memory</span>
+                <p>Decisions.<br />Discoveries.<br />Everything you learned.</p>
+                <small>Saved on your machine.</small>
+              </div>
+              <span className="sketch-license">Apache 2.0</span>
+            </div>
+            <h3>
+              All yours.
+              <br />
+              In one line.
+            </h3>
+            <p>
+              Install persistent memory on your own machine. Browse every
+              session, search by meaning, and choose what stays. The software
+              is free under Apache 2.0.
+            </p>
+            <InstallCommand />
+            <Link to="/self-host" className="ownership-link">
+              Explore self-hosting <Arrow />
             </Link>
           </article>
         </div>
+        <p className="launch-plan-note">
+          Start with 30 days free on Lite. Then $30/month for one person’s daily work.{' '}
+          <Link to="/pricing" className="text-link">Compare Lite, Pro, and Max</Link>.
+        </p>
       </section>
 
       <section className="container home-questions">
@@ -279,9 +314,10 @@ export default function Home() {
               <span aria-hidden="true">+</span>
             </summary>
             <p>
-              MemIndex captures work from Claude Code and Codex. With hosting,
-              your memory is also searchable from any MCP client. MCP is the
-              standard these tools use to connect to outside services.
+              From Claude Code, Codex, and Hermes Agent to Cursor, OpenClaw,
+              and Grok, MemIndex works where you do. With hosting, Claude
+              Cowork and any MCP client can search the same memory.{' '}
+              <Link to="/integrations" className="text-link">Find your agent.</Link>
             </p>
           </details>
           <details>
@@ -290,8 +326,8 @@ export default function Home() {
               <span aria-hidden="true">+</span>
             </summary>
             <p>
-              The software is free under Apache 2.0. Code and installation steps
-              arrive with the public release. Hosting is optional: Lite is
+              The software is free under Apache 2.0. Install it with one line
+              and run it yourself. Hosting is optional: Lite is
               $30/month with a 30-day free trial.{" "}
               <Link to="/pricing" className="text-link">
                 Compare all plans.
@@ -307,8 +343,18 @@ export default function Home() {
               receives the activity it needs to write them. With hosting, notes
               live on our server, separate from other customers. Read the{" "}
               <Link to="/privacy" className="text-link">
-                draft privacy policy.
+                privacy policy.
               </Link>
+            </p>
+          </details>
+          <details>
+            <summary>
+              Why does the note-writing model matter?<span aria-hidden="true">+</span>
+            </summary>
+            <p>
+              A false note becomes a false memory. Your agent may use that
+              memory to make its next decision. We choose and test the hosted
+              model for accuracy, because getting the history right comes first.
             </p>
           </details>
         </div>
@@ -323,11 +369,11 @@ export default function Home() {
         <div>
           <p>You’ve already done the thinking.</p>
           <h2>Keep the momentum.</h2>
-          <p>Give your next session a head start.</p>
+          <p>One memory for the work ahead. We’ll take care of it.</p>
           <a href={CHECKOUT.lite} className="button">
             Start free trial <Arrow />
           </a>
-          <small>30 days free. Then $30/month on Lite.</small>
+          <small>30 days free. Then $30/month on Lite. Your key and one line to connect arrive by email.</small>
         </div>
       </section>
     </>

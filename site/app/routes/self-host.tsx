@@ -1,118 +1,50 @@
-import { useRef, useState } from "react";
-import type { FormEvent } from "react";
 import { Link } from "react-router";
+import { InstallCommand } from "@/components/install-command";
 import { pageMeta } from "@/lib/seo";
-import { WAITLIST_ENDPOINT } from "@/lib/waitlist";
 
 export function meta() {
   return pageMeta({
     path: "/self-host",
-    title: "Run MemIndex yourself, free and open source | MemIndex",
+    title: "Install free, open-source agent memory | MemIndex",
     description:
-      "Run MemIndex on your own machine for free. What it needs, what runs, and where your notes are kept. Install steps arrive with the public release.",
+      "Install MemIndex with one command. Free, Apache 2.0 memory for AI agents, with meaning-based search, a local viewer and control over what stays.",
   });
 }
 
 const PARTS = [
   [
     "Capture",
-    "Small hooks",
-    "Small scripts follow your agent’s session: when you start, send a message, finish a step, and leave.",
+    "The useful parts",
+    "MemIndex watches your agent work and writes short notes about what changed, what was decided, and what failed.",
   ],
   [
     "Remember",
-    "A local worker",
-    "A small service turns the work into notes and summaries, and brings them back when your agent needs them.",
-  ],
-  [
-    "Keep",
-    "Your own database",
-    "One file on your computer holds your sessions, notes, and summaries. Your memory lives with your work.",
+    "The next session",
+    "The right notes come back when you return. Your agent can pick up the thread without asking you to explain the project again.",
   ],
   [
     "Find",
     "Search by meaning",
-    "A local index finds the right note even when the words in your question are different from the words you used before.",
+    "Find the reason behind a line of code from weeks ago, even when the words in your question are different from the original note.",
   ],
   [
     "See",
     "A local viewer",
-    "Browse sessions and notes in your browser, on your own machine. See exactly what your agent remembers.",
+    "Browse every session and note in your local viewer. See what your agent remembers instead of wondering what it kept.",
+  ],
+  [
+    "Choose",
+    "What stays",
+    "Use private tags to keep material out of memory. Delete a single note or a whole project whenever you want.",
   ],
 ];
-
-function ReleaseSignup() {
-  const [status, setStatus] = useState<"idle" | "sending" | "success" | "error">("idle");
-  const submitting = useRef(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submitting.current) return;
-    const data = new FormData(event.currentTarget);
-    submitting.current = true;
-    setStatus("sending");
-    try {
-      const response = await fetch(WAITLIST_ENDPOINT, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: String(data.get("email") ?? "").trim(),
-          source: data.get("source"),
-        }),
-      });
-      if (!response.ok) throw new Error("Release signup failed");
-      setStatus("success");
-    } catch {
-      setStatus("error");
-    } finally {
-      submitting.current = false;
-    }
-  }
-
-  return (
-    <section className="release-signup" aria-labelledby="release-heading">
-      <h2 id="release-heading">Get the release</h2>
-      <p className="secondary-fine">
-        We’ll email you when MemIndex’s code and install steps are ready.
-      </p>
-      <form action={WAITLIST_ENDPOINT} method="post" onSubmit={submit} aria-busy={status === "sending"}>
-        <input type="hidden" name="source" value="self-host" />
-        <div className="release-signup-fields">
-          <label htmlFor="release-email">
-            Email address
-            <input
-              id="release-email"
-              type="email"
-              name="email"
-              autoComplete="email"
-              required
-              maxLength={254}
-              disabled={status === "sending" || status === "success"}
-              aria-describedby="release-status"
-            />
-          </label>
-          <button className="button button-primary" type="submit" disabled={status === "sending" || status === "success"}>
-            {status === "sending" ? "Sending…" : status === "success" ? "You’re on the list" : "Get the release"}
-          </button>
-        </div>
-        <p id="release-status" className="secondary-fine" role={status === "error" ? "alert" : "status"}>
-          {status === "success"
-            ? "You’re on the list. We’ll email you when MemIndex is ready."
-            : status === "error"
-              ? "We couldn’t save your email. Please try again."
-              : ""}
-        </p>
-      </form>
-    </section>
-  );
-}
 
 function LocalMemory() {
   return (
     <div
       className="local-workspace"
       role="img"
-      aria-label="Your notes, search and memory viewer stay on your computer. Your chosen model receives the activity needed to write notes. Illustrative diagram."
+      aria-label="A project note about why a webhook check exists, saved for the next session. Your notes, search and memory viewer are on your computer. Illustrative diagram."
     >
       <div className="workspace-label">
         <svg viewBox="0 0 24 20" fill="none" aria-hidden="true">
@@ -165,7 +97,7 @@ function LocalMemory() {
       <div className="model-boundary">
         <span className="model-boundary-line" aria-hidden="true" />
         <p>
-          Your chosen model<span>Receives activity to write the notes</span>
+          Ready when you return<span>The right notes, next session</span>
         </p>
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="m12 3 8 5v8l-8 5-8-5V8l8-5ZM4 8l8 5 8-5M12 13v8" />
@@ -187,56 +119,64 @@ export default function SelfHost() {
             Keep it yours.
           </h1>
           <p className="lead">
-            Your notes, your machine, your choice of model. The whole MemIndex
-            experience, with you in the driving seat.
+            Free, open-source memory for the agents you already use. Install
+            MemIndex with one command and keep the thread between sessions.
           </p>
           <div className="secondary-actions">
-            <a className="button button-primary" href="#getting-ready">
-              Get ready to self-host <span aria-hidden="true">↓</span>
+            <a className="button button-primary" href="#install">
+              Install MemIndex <span aria-hidden="true">↓</span>
             </a>
             <Link className="text-link" to="/hosting">
               Explore hosting
             </Link>
           </div>
-          <ReleaseSignup />
+          <div id="install" className="selfhost-install">
+            <InstallCommand />
+          </div>
         </div>
         <LocalMemory />
       </section>
 
       <section
-        id="getting-ready"
         className="container section-space readiness-section"
       >
         <div>
-          <p className="eyebrow">Before you begin</p>
+          <p className="eyebrow">Make yourself at home</p>
           <h2 className="section-heading">
             A small setup.
             <br />A longer memory.
           </h2>
           <p className="secondary-copy">
-            Installation instructions will be here with the public release.
-            Here’s what you’ll need to make yourself at home.
+            Start with the agent you use every day. The wiki explains setup,
+            search, private tags, and every part of running MemIndex yourself.
           </p>
           <span className="license-stamp">Free under Apache 2.0</span>
+          <div className="secondary-actions">
+            <a className="text-link" href="https://wiki.memindex.ai">
+              Read the Docs
+            </a>
+            <Link className="text-link" to="/integrations">
+              Find your agent
+            </Link>
+          </div>
         </div>
         <dl className="requirements-list">
           <div>
             <dt>Your agent</dt>
-            <dd>Claude Code or Codex.</dd>
+            <dd>Claude Code, Codex, Cursor, Hermes Agent, and more.</dd>
           </div>
           <div>
-            <dt>Your runtime</dt>
-            <dd>Node.js 20 or newer.</dd>
+            <dt>Your memory</dt>
+            <dd>Short notes on changes, decisions, and failed approaches.</dd>
           </div>
           <div>
-            <dt>The supporting tools</dt>
-            <dd>Bun and uv. The installer adds them if they’re missing.</dd>
+            <dt>Your view</dt>
+            <dd>Every session and note, available in your local viewer.</dd>
           </div>
           <div>
-            <dt>Your choice of model</dt>
+            <dt>Your control</dt>
             <dd>
-              Claude, Gemini, OpenRouter, or a service compatible with the
-              OpenAI API.
+              Keep material private with tags. Delete any note or project.
             </dd>
           </div>
         </dl>
@@ -281,17 +221,17 @@ export default function SelfHost() {
         </div>
         <div className="ownership-columns">
           <p>
-            MemIndex will be released under Apache 2.0. Once the code is public,
-            you can read it, change it, and run it for as long as you like, at
-            no cost. Choose where it runs, which model writes your notes, and
-            what your agent remembers. Your memory stays in your hands.
+            MemIndex is free and open source under Apache 2.0. Read the code,
+            change it, and run it for as long as you like. You decide what
+            your agent remembers. Private tags keep material out, and you can
+            delete a note or a whole project at any time.
           </p>
           <div>
             <p>
-              Prefer to have someone else look after it? Hosting keeps your
-              memory in step across your machines, with no server for you to
-              maintain. The software stays free. Hosting is the part you pay
-              for.
+              Want your memory wherever you work? Hosting writes your notes
+              on our server and keeps your machines in step within about a
+              minute. Search from any MCP client with one private link, and
+              give Claude Cowork the same memory as your coding agents.
             </p>
             <div className="secondary-actions">
               <Link className="button button-secondary" to="/hosting">
