@@ -53,8 +53,10 @@ setup token can therefore keep succeeding on a warm cache for up to that TTL.
 A verify 401/403 deletes the verdict key, but only on a cache miss that
 reaches upstream.
 
-There is no local or production authentication bypass. Vitest intercepts the
-verify request with Miniflare's mocked outbound service; manual `wrangler dev`
+There is no local or production authentication bypass. Vitest supplies explicit
+test-only verifier and projector URLs in `vitest.config.ts` and intercepts their
+requests with Miniflare's mocked outbound service; it does not use the empty
+production endpoint defaults. Manual `wrangler dev`
 sessions require a reachable verifier and a test-account token.
 
 ### 1.3 Canonical projection and repair
