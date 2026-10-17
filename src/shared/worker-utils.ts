@@ -11,6 +11,7 @@ import { isWorkerAutostartDisabled } from "./worker-autostart.js";
 import { viewerBaseUrl } from "./viewer-url.js";
 import { formatHostForUrl } from "./worker-url.js";
 import { readOwnedWorkerPidInfo } from "../supervisor/index.js";
+import { isPidAlive } from "../supervisor/process-registry.js";
 import { emitDiagnostic } from "./hook-io.js";
 import { captureCliEvent } from "../services/telemetry/cli-telemetry.js";
 import { checkVersionMatch, isPortInUse } from "../services/infrastructure/index.js";
@@ -1333,20 +1334,40 @@ async function searchForStandby(
   deadlineAt: number | null,
 ): Promise<StandbySearch> {
   const existing = readStandbyRecord();
-  if (existing !== null) {
-    const health = await probeStandby(existing, boundedByBudget(HEALTH_CHECK_TIMEOUT_MS, deadlineAt));
+  const health = existing === null
+    ? null
+    : await probeStandby(existing, boundedByBudget(HEALTH_CHECK_TIMEOUT_MS, deadlineAt));
+  if (existing !== null && health !== null) {
     if (health.answered && health.version === expectedVersion) {
       logger.info('SYSTEM', 'Found the updated worker already waiting to take over', { pid: existing.pid, port: existing.port });
       return { kind: 'ready', record: existing };
     }
-    if (health.answered) stopStandbyProcess(existing);
-    else clearStandbyRecord(existing.pid);
   }
 
   const notAnswered: StandbySearch = {
     kind: 'failed',
     reason: `it did not answer its health check within ${Math.round(STANDBY_HEALTH_WAIT_MS / 1000)} seconds; the worker log has the reason`,
   };
+
+  if (existing !== null && health !== null) {
+    if (health.answered) {
+      stopStandbyProcess(existing);
+    } else if (isPidAlive(existing.pid)) {
+      // A missed probe is not proof it is gone, and the record is the only way
+      // to find it: keep waiting on it until its own wait has run out. A
+      // standby that never answers leaves on its own timer.
+      const startedAtMs = Date.parse(existing.startedAt);
+      // At least one more short look, so one slow probe never fails a standby
+      // that has already answered an earlier hook.
+      const ownDeadline = Math.max(
+        (Number.isFinite(startedAtMs) ? startedAtMs : Date.now()) + STANDBY_HEALTH_WAIT_MS,
+        Date.now() + 2_000,
+      );
+      return waitForStandby(expectedVersion, ownDeadline, deadlineAt, notAnswered);
+    } else {
+      clearStandbyRecord(existing.pid);
+    }
+  }
 
   // An earlier hook launched this bundle and ran out of time: keep waiting on
   // that launch rather than starting it again, and call it failed once the

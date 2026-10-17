@@ -216,6 +216,13 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     killCalls = [];
     killError = null;
     killSpy = spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
+      // Liveness probes (signal 0) only ask; they never stop anything.
+      if (signal === 0) {
+        if (pid === STANDBY_PID && !standbyUp) {
+          throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+        }
+        return true;
+      }
       killCalls.push({ pid, signal });
       if (pid === STANDBY_PID) {
         events.push('kill-standby');
