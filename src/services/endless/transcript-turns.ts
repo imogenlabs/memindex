@@ -10,6 +10,7 @@
 import { createReadStream } from 'fs';
 import { createInterface } from 'readline';
 import { promptTextOf } from '../transcripts/claude-code-transcript.js';
+import { isInternalProtocolPayload } from '../../utils/tag-stripping.js';
 
 export interface TranscriptMessage {
   text: string;
@@ -55,12 +56,30 @@ function assistantTexts(line: JsonRecord): string[] {
 interface ConversationEvent {
   /** The line's id, when it has one: which branch of the conversation it is on. */
   uuid: string | null;
+  /** Assistant lines: the API message they are part of (one message can span several lines). */
+  messageId?: string | null;
   kind: 'prompt' | 'reply';
   texts: string[];
   timestampMs: number | null;
 }
 
 const stringOrNull = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
+
+/**
+ * A prompt the person typed while Claude was busy. Claude Code records it,
+ * when delivered, as an attachment line rather than a user line. Task
+ * notifications travel the same way and are not the person's words.
+ */
+function queuedPromptText(line: JsonRecord): string | null {
+  if (line.type !== 'attachment' || !isRecord(line.attachment)) return null;
+  const attachment = line.attachment;
+  if (attachment.type !== 'queued_command' || typeof attachment.prompt !== 'string') return null;
+  if (attachment.commandMode !== undefined && attachment.commandMode !== 'prompt') return null;
+  if (isRecord(attachment.origin) && attachment.origin.kind !== 'human') return null;
+  const prompt = attachment.prompt;
+  if (!prompt.trim() || isInternalProtocolPayload(prompt) || prompt.trimStart().startsWith('<task-notification>')) return null;
+  return prompt;
+}
 
 /**
  * Which lines are on an abandoned branch. Every line points at the one before
@@ -99,6 +118,7 @@ export async function readTranscriptConversation(transcriptPath: string): Promis
   const conversation: TranscriptConversation = { turns: [], cwd: null, startedAtMs: null, compacted: false };
   const events: ConversationEvent[] = [];
   const parentOf = new Map<string, string | null>();
+  const messageIdOf = new Map<string, string>();
   let lastId: string | null = null;
   const lines = createInterface({ input: createReadStream(transcriptPath, { encoding: 'utf8' }), crlfDelay: Infinity });
 
@@ -121,9 +141,17 @@ export async function readTranscriptConversation(transcriptPath: string): Promis
     if (line.isSidechain === true) continue;
 
     const uuid = stringOrNull(line.uuid);
+    const queuedPrompt = queuedPromptText(line);
     if (uuid) {
+      // Every line links the graph; only conversation lines can be its tip.
+      // A progress or other bookkeeping line written late can point back at
+      // an older message and would make the newest conversation look abandoned.
       parentOf.set(uuid, stringOrNull(line.parentUuid) ?? stringOrNull(line.logicalParentUuid));
-      lastId = uuid;
+      if (line.type === 'user' || line.type === 'assistant' || queuedPrompt !== null) lastId = uuid;
+    }
+    if (queuedPrompt !== null) {
+      events.push({ uuid, kind: 'prompt', texts: [queuedPrompt], timestampMs });
+      continue;
     }
 
     if (line.type === 'system' && line.subtype === 'compact_boundary') {
@@ -132,8 +160,10 @@ export async function readTranscriptConversation(transcriptPath: string): Promis
     }
 
     if (line.type === 'assistant') {
+      const messageId = isRecord(line.message) ? stringOrNull(line.message.id) : null;
+      if (uuid && messageId) messageIdOf.set(uuid, messageId);
       const texts = assistantTexts(line);
-      if (texts.length > 0) events.push({ uuid, kind: 'reply', texts, timestampMs });
+      if (texts.length > 0) events.push({ uuid, messageId, kind: 'reply', texts, timestampMs });
       continue;
     }
 
@@ -147,8 +177,14 @@ export async function readTranscriptConversation(transcriptPath: string): Promis
   }
 
   const isAbandoned = abandonedBranchTest(parentOf, lastId);
+  // Claude Code writes one API message's text and tool blocks as sibling
+  // lines, and only one of them may sit on the parent chain. A text sibling of
+  // a live message is live.
+  const liveMessageIds = new Set<string>();
+  for (const [id, messageId] of messageIdOf) if (!isAbandoned(id)) liveMessageIds.add(messageId);
   for (const event of events) {
-    if (event.uuid && isAbandoned(event.uuid)) continue;
+    const siblingOfLive = event.messageId ? liveMessageIds.has(event.messageId) : false;
+    if (event.uuid && isAbandoned(event.uuid) && !siblingOfLive) continue;
     if (event.kind === 'prompt') {
       conversation.turns.push({ prompt: { text: event.texts[0], timestampMs: event.timestampMs }, replies: [] });
       continue;

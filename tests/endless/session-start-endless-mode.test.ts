@@ -280,7 +280,8 @@ describe('Endless Mode pointer for a long record', () => {
     const tail = lines.slice(start - 1);
     expect(tail.join('\n').length).toBeLessThanOrEqual(BOTTLE_FIRST_READ_CHARS);
     expect(lines.slice(start - 2).join('\n').length + 1).toBeGreaterThan(BOTTLE_FIRST_READ_CHARS);
-    // One line bigger than the budget is still the place to start.
-    expect(tailStartLine(['short', 'y'.repeat(BOTTLE_FIRST_READ_CHARS * 2)])).toBe(2);
+    // A last message bigger than the budget is still where the read starts,
+    // not the closing separator after it.
+    expect(tailStartLine(['short', 'y'.repeat(BOTTLE_FIRST_READ_CHARS * 2), '', '---', ''])).toBe(2);
   });
 });

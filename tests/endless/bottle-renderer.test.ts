@@ -125,6 +125,57 @@ describe('Endless Mode bottle: compact mid-turn', () => {
     expect(md).toContain('Later reply.');
   });
 
+  it('keeps the conversation when a late progress line points back at an older message', async () => {
+    const dir = makeTempDir('render-progress-tip');
+    const line = (uuid: string, parentUuid: string | null, body: Record<string, unknown>) => ({ ...body, uuid, parentUuid });
+    const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), [
+      line('p1', null, userPrompt('Run the build')),
+      line('a1', 'p1', assistantText('Build started in the background.')),
+      line('p2', 'a1', userPrompt('Meanwhile, fix the README')),
+      line('a2', 'p2', assistantText('README fixed.')),
+      line('g1', 'a1', { type: 'progress', data: { type: 'bash_progress' }, timestamp: '2026-10-17T11:00:00.000Z' }),
+    ]);
+    const md = renderBottle(sources({ transcript: await readTranscriptConversation(path) }))!.markdown;
+    expect(md).toContain('Meanwhile, fix the README');
+    expect(md).toContain('README fixed.');
+  });
+
+  it('keeps a text block written as a sibling line of a live message', async () => {
+    const dir = makeTempDir('render-siblings');
+    const line = (uuid: string, parentUuid: string | null, body: Record<string, unknown>) => ({ ...body, uuid, parentUuid });
+    const text = assistantText('Checking the config first.');
+    const toolOnly = { ...assistantText('x'), message: { ...(text.message as object), content: [{ type: 'tool_use', id: 'toolu_9', name: 'Read', input: {} }] } };
+    const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), [
+      line('p1', null, userPrompt('Why does start fail?')),
+      line('a1-text', 'p1', text),
+      line('a1-tool', 'p1', toolOnly),
+      line('r1', 'a1-tool', { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_9', content: 'ok' }] } }),
+      line('a2', 'r1', assistantText('The port is taken.')),
+    ]);
+    const md = renderBottle(sources({ transcript: await readTranscriptConversation(path) }))!.markdown;
+    expect(md).toContain('Checking the config first.');
+    expect(md).toContain('The port is taken.');
+  });
+
+  it('counts a prompt typed while Claude was busy (queued) as the user\'s message', async () => {
+    const dir = makeTempDir('render-queued');
+    const queued = (prompt: string, origin = 'human') => ({
+      type: 'attachment', uuid: `q-${prompt.length}`, timestamp: '2026-10-17T12:00:00.000Z',
+      attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: origin } },
+    });
+    const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), [
+      userPrompt('Start the migration'),
+      assistantText('Migrating.'),
+      queued('Also back up the table first'),
+      queued('<task-notification><task-id>x</task-id></task-notification>', 'task'),
+      assistantText('Backing up the table before the next step.'),
+    ]);
+    const md = renderBottle(sources({ transcript: await readTranscriptConversation(path) }))!.markdown;
+    expect(md).toContain('Also back up the table first');
+    expect(md).not.toContain('task-notification');
+    expect(md.indexOf('Also back up the table first')).toBeLessThan(md.indexOf('Backing up the table'));
+  });
+
   it('is the same file every time for the same sources', async () => {
     const dir = makeTempDir('render-stable');
     const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), midTurnCompactedSession());

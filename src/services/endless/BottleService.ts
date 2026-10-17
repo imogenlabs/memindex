@@ -75,12 +75,19 @@ interface SessionRow {
  */
 export const BOTTLE_FIRST_READ_CHARS = 60_000;
 
-/** The first line of the longest tail of `lines` that fits `budget` characters (1-based). */
+/**
+ * The first line of the longest tail of `lines` that fits `budget` characters
+ * (1-based). The tail always reaches back to the last line with content, even
+ * when that line alone is over budget, so the read never lands on just the
+ * closing separator.
+ */
 export function tailStartLine(lines: string[], budget: number = BOTTLE_FIRST_READ_CHARS): number {
+  let lastContent = lines.length - 1;
+  while (lastContent > 0 && (!lines[lastContent].trim() || lines[lastContent].trim() === '---')) lastContent--;
   let used = 0;
   for (let i = lines.length - 1; i >= 0; i--) {
     used += lines[i].length + 1;
-    if (used > budget) return Math.min(i + 2, lines.length);
+    if (used > budget) return Math.min(i + 2, lastContent + 1);
   }
   return 1;
 }
