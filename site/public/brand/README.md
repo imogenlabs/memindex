@@ -15,4 +15,4 @@ Colours: ink **#14213d**, light background **#f7f9ff**, white **#ffffff**. The f
 
 PNGs were rendered with headless Chrome at a device scale factor of 1, using small local HTML files. The icon renders all use the same favicon SVG; the social card uses the same owl paths as the standalone SVG.
 
-Nothing is wired in yet. No page, header, route, HTML head or metadata references these files. Placement needs the founder's separate approval.
+The approved owl is inline in the header and footer wordmarks in `app/components/site-chrome.tsx`. Tune both with `--owl-size` in `app/app.css` (26px desktop, 24px phone). Root head links use the SVG favicon, 32px PNG fallback and 180px touch icon. The shared `app/lib/seo.ts` helper sets the social card's absolute URL for Open Graph and Twitter large-image previews on every prerendered page.
