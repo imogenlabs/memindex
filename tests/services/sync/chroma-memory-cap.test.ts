@@ -18,6 +18,10 @@ describe('chroma-mcp memory cap (AMEM-79)', () => {
     expect(parseChromaMemoryLimitBytes(' 4096 ')).toBe(4096 * MB);
     expect(parseChromaMemoryLimitBytes('10')).toBe(MIN_CHROMA_MEMORY_LIMIT_MB * MB);
     expect(parseChromaMemoryLimitBytes('0')).toBeNull();
+    // settings.json may hold plain numbers.
+    expect(parseChromaMemoryLimitBytes(0)).toBeNull();
+    expect(parseChromaMemoryLimitBytes(4096)).toBe(4096 * MB);
+    expect(parseChromaMemoryLimitBytes(1.5)).toBe(DEFAULT_CHROMA_MEMORY_LIMIT_MB * MB);
   });
 
   it('adds up the whole uvx -> uv -> python tree and nothing beside it', () => {

@@ -32,8 +32,9 @@ export const CHROMA_MEMORY_RECYCLE_MIN_GAP_MS = 15 * 60_000;
  * The cap in bytes from MEMINDEX_CHROMA_MEMORY_LIMIT_MB, or null when it is
  * switched off with 0. Anything that is not a whole number keeps the default.
  */
-export function parseChromaMemoryLimitBytes(raw: string | undefined): number | null {
-  const trimmed = (raw ?? '').trim();
+export function parseChromaMemoryLimitBytes(raw: unknown): number | null {
+  // settings.json keeps JSON numbers as numbers, so `2048` and `"2048"` both arrive here.
+  const trimmed = typeof raw === 'number' || typeof raw === 'string' ? String(raw).trim() : '';
   const megabytes = /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : DEFAULT_CHROMA_MEMORY_LIMIT_MB;
   if (megabytes === 0) return null;
   return Math.max(MIN_CHROMA_MEMORY_LIMIT_MB, megabytes) * 1024 * 1024;
