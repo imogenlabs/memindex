@@ -162,10 +162,17 @@ describe('a MemIndex restored from the same old database', () => {
   it('finds every row already here and adds no sessions', async () => {
     store.close();
     buildOldPluginDatabase(sourceDir, 66);
-    copyFileSync(join(sourceDir, 'claude-mem.db'), targetPath);
+    // A fresh folder: nothing of the empty target's files may sit beside the restored copy.
+    mkdirSync(join(root, 'restored'));
+    targetPath = join(root, 'restored', 'memindex.db');
+    // The fixture's rows may still sit in its WAL, so the restore copies that too.
+    for (const suffix of ['', '-wal']) {
+      if (existsSync(join(sourceDir, `claude-mem.db${suffix}`))) copyFileSync(join(sourceDir, `claude-mem.db${suffix}`), `${targetPath}${suffix}`);
+    }
     store = new SessionStore(targetPath);
     new SessionSearch(store.db);
     const before = rowCounts();
+    expect(before).toEqual({ sessions: 2, prompts: 2, observations: 3, summaries: 1 });
     expect(store.db.query(`SELECT COUNT(*) AS n FROM sdk_sessions WHERE memory_session_id = 'memory-gone'`).get()).toEqual({ n: 0 });
 
     for (const dryRun of [true, false]) {
