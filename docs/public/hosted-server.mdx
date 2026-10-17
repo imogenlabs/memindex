@@ -218,6 +218,17 @@ can have up to 2N provider calls in flight. Size N against your provider's rate
 limit. Values above 64 are clamped to 64, and invalid values are ignored with a
 warning.
 
+### OpenRouter note writer
+
+With `MEMINDEX_SERVER_PROVIDER=openrouter`, the generation worker writes notes with
+`openai/gpt-6-luna` at low reasoning effort, using note instructions that tell the
+model to record only what each event shows. Set `MEMINDEX_SERVER_MODEL` to use a
+different model; that model gets no reasoning setting unless you add one with
+`MEMINDEX_OPENROUTER_EXTRA_BODY`, which is merged over the default's fields.
+
+`MEMINDEX_OPENROUTER_MODEL` is the local worker's setting. The server does not read
+it, so setting it on a server changes nothing.
+
 ### Custom generation provider (advanced)
 
 The generation worker ships with `claude`, `gemini` and `openrouter` providers, and

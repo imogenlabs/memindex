@@ -6,7 +6,6 @@ import { openRouterAttributionHeaders, OPENROUTER_APP_URL, OPENROUTER_APP_TITLE 
 import { fetchWithOpenRouterTokenCompatibility } from '../../../shared/openrouter-token-compatibility.js';
 import { withOpenRouterExtraBody } from '../../../shared/openrouter-extra-body.js';
 import { isRetiredHostedKey, isRetiredHostedUrl, RETIRED_HOSTED_NOTICE } from '../../../shared/retired-hosted-memory.js';
-import { SettingsDefaultsManager } from '../../../shared/SettingsDefaultsManager.js';
 import { logger } from '../../../utils/logger.js';
 import {
   ServerClassifiedProviderError,
@@ -43,6 +42,30 @@ export interface OpenRouterObservationProviderOptions {
   fetchImpl?: typeof fetch;
 }
 
+/**
+ * The server runtime's own default note writer (AMEM-48). Picked from six
+ * OpenRouter models on 50 real events for the fewest made-up claims, then
+ * checked against Claude Haiku 5.5 on the same events and Sonnet 5 on 12 of
+ * them: with the grounded prompt it made up a claim in 10-13% of notes,
+ * against 44-50% for Haiku and 83% for Sonnet, at about $0.49-0.53 per 1,000
+ * notes.
+ *
+ * Deliberately not the worker's MEMINDEX_OPENROUTER_MODEL default: local
+ * installs run the worker, which reads that setting, and stay as they are.
+ * MEMINDEX_SERVER_MODEL still overrides this.
+ */
+export const SERVER_OPENROUTER_DEFAULT_MODEL = 'openai/gpt-6-luna';
+
+/**
+ * Request fields the default model is sent with. Low reasoning effort cut
+ * luna's output by a quarter (630 to 473 tokens a note) and lowered, not
+ * raised, its made-up-claim rate on the tuning events. An operator's
+ * MEMINDEX_OPENROUTER_EXTRA_BODY is merged over it.
+ */
+const SERVER_OPENROUTER_DEFAULT_MODEL_BODY: Record<string, unknown> = {
+  reasoning: { effort: 'low' },
+};
+
 interface OpenRouterResponse {
   choices?: Array<{ message?: { content?: unknown } }>;
   usage?: { total_tokens?: number };
@@ -78,15 +101,16 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
     }
     this.apiKey = options.apiKey;
     // Model is passed verbatim so arbitrary OpenAI-compatible ids work. #2393.
-    // Without one, use the worker's OpenRouter default: the old hard-coded
-    // 'anthropic/claude-3.5-sonnet' left OpenRouter's catalog, so every
-    // unconfigured server-runtime request was rejected.
-    this.model = options.model ?? SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL;
+    // Without one, use the server's own default (never the retired
+    // 'anthropic/claude-3.5-sonnet', which left OpenRouter's catalog).
+    this.model = options.model ?? SERVER_OPENROUTER_DEFAULT_MODEL;
     this.apiUrl = resolveOpenRouterChatCompletionsUrl(options.baseUrl);
     this.maxOutputTokens = options.maxOutputTokens ?? 4096;
     this.siteUrl = options.siteUrl ?? OPENROUTER_APP_URL;
     this.appName = options.appName ?? OPENROUTER_APP_TITLE;
-    this.extraBody = options.extraBody;
+    this.extraBody = this.model === SERVER_OPENROUTER_DEFAULT_MODEL
+      ? { ...SERVER_OPENROUTER_DEFAULT_MODEL_BODY, ...options.extraBody }
+      : options.extraBody;
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
@@ -94,7 +118,9 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
     context: ServerGenerationContext,
     signal?: AbortSignal,
   ): Promise<ServerGenerationResult> {
-    const { prompt, skippedAll, noEvents } = buildServerGenerationPrompt(context);
+    // The grounded instructions are this provider's alone: it is the hosted
+    // path, and the Claude and Gemini providers keep the standard text.
+    const { prompt, skippedAll, noEvents } = buildServerGenerationPrompt(context, { observationStyle: 'grounded' });
     // Nothing was loaded, so there is nothing to summarise and no question to
     // ask a model. Answering it anyway bought `<skip_summary />` and recorded
     // the result as an ordinary completion; the reason below names it instead.
