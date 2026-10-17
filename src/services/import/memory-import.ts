@@ -20,7 +20,7 @@ import { MemoryRowImporter, type ImportRowKind } from './row-importer.js';
 /**
  * `memindex import`: copy memory kept elsewhere into MemIndex. Two sources:
  * the data folder of the memory plugin MemIndex grew from (its SQLite
- * database, ~/.claude-mem by default) and a MemIndex export file
+ * database, `~/.claude-mem` by default) and a MemIndex export file
  * (export-file.ts). Rows keep their original dates and projects; a row
  * MemIndex already holds is left alone, so running it twice adds nothing.
  * Docs: docs/public/usage/import.mdx.

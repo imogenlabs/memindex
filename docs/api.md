@@ -31,7 +31,7 @@ Available beta endpoints:
 - `GET /v1/audit?projectId=<id>`
 - `GET /v1/export` (`?projectId=`, `?project=`) — everything the key may read, as a MemIndex export file (JSON Lines, streamed). Format: `docs/public/usage/export.mdx`.
 
-When `CLAUDE_MEM_AUTH_MODE=api-key`, send `Authorization: Bearer <key>`. Read endpoints require `memories:read`; write endpoints require `memories:write`.
+When `MEMINDEX_AUTH_MODE=api-key`, send `Authorization: Bearer <key>`. Read endpoints require `memories:read`; write endpoints require `memories:write`.
 
 ## Team roles and members (AMEM-63)
 
@@ -75,14 +75,14 @@ existed before roles were mapped once, at upgrade, to an owner of their team.
 These paid-readiness guards run after auth and are **opt-in via env** — unset (the
 default) means no rate limit, no quota, and no metering, so behavior is unchanged.
 
-- `CLAUDE_MEM_RATE_LIMIT_PER_MIN` — max requests per API key per minute. Over the
+- `MEMINDEX_RATE_LIMIT_PER_MIN` — max requests per API key per minute. Over the
   limit returns `429` with `Retry-After` (and `X-RateLimit-*` headers). Fail-open.
-- `CLAUDE_MEM_MONTHLY_REQUEST_CAP` — max requests per team per calendar month
+- `MEMINDEX_MONTHLY_REQUEST_CAP` — max requests per team per calendar month
   (UTC). At the cap, returns `402 quota_exceeded`. Fail-open.
-- `CLAUDE_MEM_MONTHLY_TOKEN_CAP` — max provider tokens per team per month. Gates
+- `MEMINDEX_MONTHLY_TOKEN_CAP` — max provider tokens per team per month. Gates
   **writes only** (ingestion drives generation = token spend); reads stay
   available so a team over budget can still recall. `402` at the cap. Fail-open.
-- `CLAUDE_MEM_USAGE_METERING=1` — record one `request` usage event per
+- `MEMINDEX_USAGE_METERING=1` — record one `request` usage event per
   authenticated call (fire-and-forget). Token/observation metering writes to the
   same `usage_events` table from the generation worker.
 
@@ -104,12 +104,12 @@ default) means no rate limit, no quota, and no metering, so behavior is unchange
   {
     "id": "...", "apiKey": "cm_...", "scopes": ["memories:read"], "expiresAt": null,
     "mcpUrl": "https://<host>/v1/mcp",
-    "connectCommand": "claude mcp add --transport http claude-mem https://<host>/v1/mcp --header \"Authorization: Bearer cm_...\""
+    "connectCommand": "claude mcp add --transport http memindex https://<host>/v1/mcp --header \"Authorization: Bearer cm_...\""
   }
   ```
 
 - `GET /v1/connect` (read scope) returns the same command with a `<YOUR_API_KEY>`
-  placeholder (a GET never mints). `mcpUrl` is built from `CLAUDE_MEM_PUBLIC_URL`
+  placeholder (a GET never mints). `mcpUrl` is built from `MEMINDEX_PUBLIC_URL`
   (recommended behind a proxy) or the request host.
 
 > Cold-start note: minting the team's *first* key still needs a session-gated path
@@ -129,7 +129,7 @@ Without `wait=true`, the response includes the new event row and a best-
 effort `generationJob` field. With `wait=true`, the `generationJob` field is
 always populated (or `null` only when generation was explicitly disabled).
 The actual provider call happens in a separate BullMQ worker process
-(`claude-mem server worker start`); the HTTP path never blocks on a
+(`memindex server worker start`); the HTTP path never blocks on a
 provider response.
 
 ## Remote MCP endpoint
@@ -143,7 +143,7 @@ if the key is project-scoped) bound every read.
 Connect:
 
 ```bash
-claude mcp add --transport http claude-mem <server-base>/v1/mcp \
+claude mcp add --transport http memindex <server-base>/v1/mcp \
   --header "Authorization: Bearer cm_..."
 ```
 

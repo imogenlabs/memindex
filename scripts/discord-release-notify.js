@@ -52,13 +52,12 @@ function truncate(text, maxLength) {
 
 async function postToDiscord(webhookUrl, version, notes) {
   const cleanedNotes = notes ? cleanNotes(notes) : 'No release notes available.';
-  const repoUrl = 'https://github.com/thedotmack/claude-mem';
 
   const payload = {
     embeds: [
       {
         title: `🚀 memindex ${version} released`,
-        url: `${repoUrl}/releases/tag/${version}`,
+        url: `https://www.npmjs.com/package/memindex/v/${String(version).replace(/^v/, '')}`,
         description: truncate(cleanedNotes, 2000),
         color: 0x7c3aed, // Purple
         fields: [
@@ -69,7 +68,7 @@ async function postToDiscord(webhookUrl, version, notes) {
           },
           {
             name: '📚 Docs',
-            value: '[docs.claude-mem.ai](https://docs.claude-mem.ai)',
+            value: '[wiki.memindex.ai](https://wiki.memindex.ai)',
             inline: true,
           },
         ],

@@ -16,6 +16,7 @@ on:
       - 'package.json'
       - '.npmignore'
       - 'scripts/check-release-package.cjs'
+      - 'scripts/old-name-allowlist.cjs'
       - 'scripts/release-install-proof.cjs'
       - 'openclaw/install.sh'
   workflow_dispatch:

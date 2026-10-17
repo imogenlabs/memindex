@@ -6,7 +6,7 @@ import { normalizeStoredPromptText } from '../sqlite/prompt-storage.js';
 import { ImportSourceError, type ImportPayload } from './import-payload.js';
 
 /**
- * Reads the memory database of the plugin MemIndex grew from (claude-mem) so
+ * Reads the memory database of the plugin MemIndex grew from so
  * `memindex import` can copy it across.
  *
  * MemIndex shares that database's whole schema history, so every version the

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Test harness for memindex-cowork hooks. Mock cmem.ai server + assertions.
+// Test harness for memindex-cowork hooks. Mock hosted server + assertions.
 import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, rmSync, readFileSync, writeFileSync, statSync, mkdirSync, appendFileSync, mkdtempSync, cpSync } from 'node:fs';
@@ -8,9 +8,9 @@ import { join } from 'node:path';
 
 import { fileURLToPath } from 'node:url';
 const PLUGIN_DIR = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
-const HOOK = PLUGIN_DIR + '/scripts/cmem-hook.mjs';
+const HOOK = PLUGIN_DIR + '/scripts/memindex-hook.mjs';
 // hermetic HOME so the suite never touches the real ~/.memindex
-const TESTHOME = mkdtempSync(join(tmpdir(), 'owned-cmem-testhome-'));
+const TESTHOME = mkdtempSync(join(tmpdir(), 'owned-memindex-testhome-'));
 const SPOOL = TESTHOME + '/.memindex/cowork-spool.jsonl';
 let received = [];
 let mode = 'full'; // 'full' | 'no-hooks-endpoints' (404s, mcp only)
@@ -95,7 +95,7 @@ await run('observation', {
 const ing2b = received.find(r => r.url.startsWith('/api/hooks/ingest'));
 const sentIn = String(ing2b?.body.payload.tool_input || '');
 const sentOut = String(ing2b?.body.payload.tool_response || '');
-check('sk-ant key redacted from tool_input', !sentIn.includes('sk-ant-api03') && sentIn.includes('[cmem-redacted]'), sentIn);
+check('sk-ant key redacted from tool_input', !sentIn.includes('sk-ant-api03') && sentIn.includes('[memindex-redacted]'), sentIn);
 check('github token redacted from tool_response', !sentOut.includes('ghp_AbCdEf'), sentOut);
 check('key=value secrets redacted', !sentOut.includes('abc123secretvalue') && !sentOut.includes('hunter2secret'), sentOut);
 check('non-secret signal kept', sentIn.includes('https://api.example.com') && sentOut.includes('API_KEY='), sentIn + ' | ' + sentOut);
@@ -149,7 +149,7 @@ await run('observation', {
 const ing2h = received.find(r => r.body?.payload?.tool_use_id === 'tu_2h');
 const in2h = String(ing2h?.body.payload.tool_input || '');
 const out2h = String(ing2h?.body.payload.tool_response || '');
-check('short password redacted', !in2h.includes('ab1') && in2h.includes('[cmem-redacted]'), in2h);
+check('short password redacted', !in2h.includes('ab1') && in2h.includes('[memindex-redacted]'), in2h);
 check('whitespace-bearing password redacted through line end', !out2h.includes('my secret pass') && out2h.includes('done'), out2h);
 check('short query-string token redacted', !out2h.includes('abc12'), out2h);
 check('record delimiter preserved (&user=bob survives)', out2h.includes('&user=bob'), out2h);
@@ -209,14 +209,14 @@ received = [];
 out = (await run('agent-context', { session_id: 's1', cwd: '/home/claude', tool_name: 'Agent', tool_input: { prompt: agentPromptWithPrivateParts } })).out;
 const contextQuery = new URL(received.find(r => r.url.startsWith('/api/hooks/context'))?.url || '/', 'http://x').searchParams.get('q') || '';
 check('context URL query has no private region or secret', privatePartsSent(received).length === 0, contextQuery);
-check('context URL query keeps the rest of the prompt', contextQuery.startsWith('Fix the login flow') && contextQuery.includes('[cmem-redacted]') && contextQuery.endsWith('today'), contextQuery);
+check('context URL query keeps the rest of the prompt', contextQuery.startsWith('Fix the login flow') && contextQuery.includes('[memindex-redacted]') && contextQuery.endsWith('today'), contextQuery);
 check('agent still gets its full original prompt', !!out.trim() && JSON.parse(out).hookSpecificOutput?.updatedInput?.prompt.endsWith(agentPromptWithPrivateParts), out.slice(0, 120));
 mode = 'no-hooks-endpoints';
 received = [];
 await run('agent-context', { session_id: 's1', cwd: '/home/claude', tool_name: 'Agent', tool_input: { prompt: agentPromptWithPrivateParts } });
 const fallbackQuery = String(received.find(r => r.body?.method === 'tools/call')?.body.params.arguments.query || '');
 check('memory_search fallback body has no private region or secret', privatePartsSent(received).length === 0, fallbackQuery);
-check('memory_search fallback keeps the rest of the prompt', fallbackQuery.startsWith('Fix the login flow') && fallbackQuery.includes('[cmem-redacted]'), fallbackQuery);
+check('memory_search fallback keeps the rest of the prompt', fallbackQuery.startsWith('Fix the login flow') && fallbackQuery.includes('[memindex-redacted]'), fallbackQuery);
 mode = 'full';
 
 // ---- 6. MCP fallback when /api/hooks/* is 404 ----
@@ -247,7 +247,7 @@ blankConfig.apiKey = ''; blankConfig.userId = ''; blankConfig.syncHubUrl = '';
 writeFileSync(blankConfigPath, JSON.stringify(blankConfig));
 received = [];
 out = (await new Promise((resolve) => {
-  const child = execFile(process.execPath, [join(blankPlugin, 'scripts/cmem-hook.mjs'), 'observation'], {
+  const child = execFile(process.execPath, [join(blankPlugin, 'scripts/memindex-hook.mjs'), 'observation'], {
     env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', CMEM_API_BASE: `http://127.0.0.1:${PORT}`, CMEM_API_KEY: '', CMEM_USER_ID: '', CMEM_SYNC_HUB_URL: '' },
     encoding: 'utf8', timeout: 45000
   }, (err, stdout) => resolve({ out: stdout }));
@@ -262,7 +262,7 @@ writeFileSync(join(unpairedHome, '.memindex/settings.json'), JSON.stringify({
   MEMINDEX_CLOUD_SYNC_TOKEN: 'cm_test_fallback', MEMINDEX_CLOUD_SYNC_USER_ID: 'u-1', MEMINDEX_WORKER_PORT: '38777',
 }));
 await new Promise((resolve) => {
-  const child = execFile(process.execPath, [join(blankPlugin, 'scripts/cmem-hook.mjs'), 'observation'], {
+  const child = execFile(process.execPath, [join(blankPlugin, 'scripts/memindex-hook.mjs'), 'observation'], {
     env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', CMEM_API_BASE: `http://127.0.0.1:${PORT}`, CMEM_API_KEY: '', CMEM_USER_ID: '', CMEM_SYNC_HUB_URL: '' },
     encoding: 'utf8', timeout: 45000
   }, () => resolve());

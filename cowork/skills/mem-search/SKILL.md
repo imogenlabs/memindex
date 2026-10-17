@@ -4,14 +4,14 @@ description: >
   This skill should be used when the user asks to "search memory", "what do you
   remember about X", "check memindex", "mem search", "find past observations",
   "what did we do last session", or wants prior-session context about a project,
-  decision, file, or task. Searches the user's MemIndex (cmem.ai) memory.
+  decision, file, or task. Searches the user's MemIndex memory on their configured server.
 metadata:
   version: "0.1.0"
 ---
 
 # MemIndex Search (Cowork)
 
-Search the user's persistent MemIndex memory on cmem.ai. Memory contains
+Search the user's persistent MemIndex memory on their configured server. Memory contains
 timestamped observations synthesized from past sessions across all their
 agents (Claude Code, Cowork, Codex, and others).
 
@@ -20,7 +20,7 @@ agents (Claude Code, Cowork, Codex, and others).
 Run the bundled CLI (no dependencies, uses the plugin's configured API key):
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/cmem-hook.mjs" search "your query" --limit 20
+node "${CLAUDE_PLUGIN_ROOT}/scripts/memindex-hook.mjs" search "your query" --limit 20
 ```
 
 ## Progressive search method
@@ -43,11 +43,11 @@ and answer in plain language.
 If searches return nothing or error:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/cmem-hook.mjs" status
+node "${CLAUDE_PLUGIN_ROOT}/scripts/memindex-hook.mjs" status
 ```
 
 Report the status output plainly: a MISSING api key means the plugin needs the
-user's cmem.ai key added to its configuration; a 404 on `/api/hooks/context`
+user's server key added to its configuration; a 404 on `/api/hooks/context`
 just means the newer Pro endpoint isn't deployed — search still works via
 `/api/mcp`.
 
@@ -55,4 +55,4 @@ just means the newer Pro endpoint isn't deployed — search still works via
 
 - Some filters (date ranges, type) may be silently ignored by the cloud API
   until MCP parity ships — prefer keyword narrowing over filter flags.
-- Never write secrets into search queries; queries are sent to cmem.ai.
+- Never write secrets into search queries; queries are sent to the configured server.

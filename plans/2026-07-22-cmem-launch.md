@@ -10,7 +10,7 @@
 
 ## Human-only items (Alex, anytime — not blocking Phase 1)
 
-- [ ] Put a card / auto-pay on the Supabase org (`CMEM.ai` project `ziczmqtpmaxbornfghye`) so billing can never pause the control plane again (root cause of the Jul 20–22 outage).
+- [ ] Put a card / auto-pay on the Supabase org (`CMEM.ai` project `<supabase-project-ref>`) so billing can never pause the control plane again (root cause of the Jul 20–22 outage).
 - [ ] `npm publish` when Phase 2 hands over the built v13.12.0 release (npm publishing is human-only per the version-bump workflow).
 - [ ] Optional: export `WOWERPOINT_API_BASE` / `WOWERPOINT_UPLOAD_TOKEN` / `WOWERPOINT_VIEWER_BASE` if deck share links are wanted.
 

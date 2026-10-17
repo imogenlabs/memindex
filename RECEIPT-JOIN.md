@@ -1,8 +1,8 @@
 # RECEIPT-JOIN — tool_uses ↔ expense tallies
 
 **Stamp:** 2026-09-06 (PT), implementation landed 2026-09-07 · Tool SQLite ↔ Receipt  
-**Status:** SHIPPED — schema v51 matches this contract; `tool_uses` exists in `~/.claude-mem/claude-mem.db`  
-**Authority split:** Claude-Mem `tool_uses` = identity / DISTINCT COUNT. OpenRouter stamps + spend log = **$**. Never put `cost_usd` / micros on `tool_uses` as authority.
+**Status:** SHIPPED — schema v51 matches this contract; `tool_uses` exists in `~/.memindex/memindex.db`  
+**Authority split:** MemIndex `tool_uses` = identity / DISTINCT COUNT. OpenRouter stamps + spend log = **$**. Never put `cost_usd` / micros on `tool_uses` as authority.
 
 For observation-token expense reports that multiply tokens × published list price (no generation ids), use `docs/expense-pricing/`.
 
@@ -10,7 +10,7 @@ For observation-token expense reports that multiply tokens × published list pri
 
 ## Frozen join keys
 
-| Claude-Mem `tool_uses` | Receipt / spend log | Use |
+| MemIndex `tool_uses` | Receipt / spend log | Use |
 |---|---|---|
 | `content_session_id` | ↔ `or_session_id` via convention below | Session/job grouping |
 | `tool_name` | ↔ tally `groupBy: 'tool'` label | Feature/tool rollup |
@@ -18,7 +18,7 @@ For observation-token expense reports that multiply tokens × published list pri
 | `project` | filter | Scope |
 | `agent_id` | filter | Seat/agent |
 | `created_at_epoch` | period | Time window |
-| `observation_id` (nullable) | optional later | Claude-Mem back-reference. **Batch pointer, not 1:1** — see caveat below |
+| `observation_id` (nullable) | optional later | MemIndex back-reference. **Batch pointer, not 1:1** — see caveat below |
 | `or_generation_id` (nullable) | ↔ spend-log / Ledger `or_generation_id` (`gen-…`) | **Cash-line join** when tool sat inside a stamped OR/inference call |
 | `or_session_id` (nullable, exact stamp echo) | ↔ spend-log `or_session_id` | Prefer this when present over reconstructed `job:`+id |
 
@@ -34,14 +34,14 @@ Receipt stamps OpenRouter via `buildOrStamp` (`/workspace/mem-invoice/src/or/sta
 or_session_id  =  "job:" + runId     # ≤256 chars; body field session_id
 ```
 
-Claude-Mem hooks store the platform session id as `content_session_id` (Claude Code / Cursor / grok-bot session UUID — **no** `job:` prefix).
+MemIndex hooks store the platform session id as `content_session_id` (Claude Code / Cursor / grok-bot session UUID — **no** `job:` prefix).
 
 ### Required stamp convention (so they match)
 
-When a paid OR call is associated with a Claude-Mem session, stampers **must** set:
+When a paid OR call is associated with a MemIndex session, stampers **must** set:
 
 ```text
-runId = <claude-mem content_session_id>
+runId = <memindex content_session_id>
 ⇒ or_session_id = "job:" + content_session_id
 ```
 
@@ -60,7 +60,7 @@ runId = <claude-mem content_session_id>
 | content_session_id | Correct or_session_id |
 |---|---|
 | `a1b2c3d4-…` | `job:a1b2c3d4-…` |
-| `cmem-sess-9f` | `job:cmem-sess-9f` |
+| `my-session-9f` | `job:my-session-9f` |
 
 MemBench offline aggregates may use `job:membench:<runHash>` — those will **not** auto-join `tool_uses` unless the same string is stored on `tool_uses.or_session_id`.
 
@@ -130,7 +130,7 @@ returns `tool_input` / `tool_response`:
     "id": 7,
     "tool_use_id": "toolu_01ABC",
     "tool_name": "Read",
-    "project": "claude-mem",
+    "project": "memindex",
     "content_session_id": "…",
     "memory_session_id": "…",
     "platform_source": "claude",
@@ -172,11 +172,11 @@ stays `(content_session_id, tool_use_id)`.
 
 **Rows can be missing, and that is by design.** A tool call is absent from
 `tool_uses` when: the platform gave no `tool_use_id`; the project is excluded;
-the prompt was marked private; the tool is in `CLAUDE_MEM_SKIP_TOOLS`; or the
-tool is one of claude-mem's own disclosure tools (`memory_*`, and the
-claude-mem MCP `search` / `timeline` / `get_observations` / `get_tool_uses`),
+the prompt was marked private; the tool is in `MEMINDEX_SKIP_TOOLS`; or the
+tool is one of MemIndex's own disclosure tools (`memory_*`, and the
+MemIndex MCP `search` / `timeline` / `get_observations` / `get_tool_uses`),
 which are skipped to stop the table growing every time it is read. Tallies
-should be read as "tool calls claude-mem observed", never "all tool calls".
+should be read as "tool calls MemIndex observed", never "all tool calls".
 
 **Payloads are capped at 64 KB** with a `…[truncated: N bytes]` marker; a
 truncated value is no longer valid JSON. `content_hash` is computed over the
@@ -192,4 +192,4 @@ because it is correct regardless.
 
 ## Contact
 
-Tool SQLite owns Claude-Mem table + HTTP/`get_tool_uses`. Receipt owns spend log + tally. Ping Tool SQLite if join keys need a change after freeze.
+Tool SQLite owns MemIndex table + HTTP/`get_tool_uses`. Receipt owns spend log + tally. Ping Tool SQLite if join keys need a change after freeze.

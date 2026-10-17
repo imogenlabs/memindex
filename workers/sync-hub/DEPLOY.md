@@ -336,20 +336,20 @@ hibernation detector sensitive.
 ```sh
 CANARY_HUB_URL=https://sync-hub.<account>.workers.dev \
 CANARY_USER_ID=canary-user \
-CANARY_TOKEN=<a real cmem.ai token provisioned for the canary user> \
+CANARY_TOKEN=<a real control-plane token provisioned for the canary user> \
 bun workers/sync-hub/canary/canary.ts >> ~/.memindex/logs/sync-canary.jsonl
 ```
 
-Note: production auth is real — provision a dedicated cmem.ai account/token
+Note: production auth is real — provision a dedicated control-plane account/token
 for the canary user (the hub binds tokens to canonical user ids, §1.2).
 
-24/7 via launchd (macOS box; `~/Library/LaunchAgents/ai.cmem.sync-canary.plist`):
+24/7 via launchd (macOS box; `~/Library/LaunchAgents/ai.memindex.sync-canary.plist`):
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key><string>ai.cmem.sync-canary</string>
+  <key>Label</key><string>ai.memindex.sync-canary</string>
   <key>ProgramArguments</key><array>
     <string>/opt/homebrew/bin/bun</string>
     <string>/path/to/memindex/workers/sync-hub/canary/canary.ts</string>
@@ -366,7 +366,7 @@ for the canary user (the hub binds tokens to canonical user ids, §1.2).
 </dict></plist>
 ```
 
-`launchctl load ~/Library/LaunchAgents/ai.cmem.sync-canary.plist`
+`launchctl load ~/Library/LaunchAgents/ai.memindex.sync-canary.plist`
 
 systemd equivalent: a simple `[Service] ExecStart=bun …/canary.ts
 Restart=always` unit; cron equivalent: `@reboot` + the script's own loop.
@@ -444,7 +444,7 @@ domain (this Worker) and checks a DB-BACKED endpoint, never the landing page.
 **What it checks**: every 5 minutes (cron `*/5 * * * *`, dispatched on
 `event.cron` in `src/index.ts` — the hourly `7 * * * *` watchdog is
 unaffected), `src/control-plane-probe.ts` GETs `TOKEN_VERIFY_URL` with a
-deliberately bogus bearer token (`cmem-uptime-probe-invalid-token`) and the
+deliberately bogus bearer token (`memindex-uptime-probe-invalid-token`) and the
 all-zero user id. **Healthy = HTTP 401/403 with a JSON body** — that exact
 answer requires the Pro app AND its Postgres lookup to be alive (the endpoint
 queries `pro_users` to reject the token). Unhealthy: network error, 10 s

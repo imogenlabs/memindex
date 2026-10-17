@@ -27,7 +27,7 @@ Written 2026-10-04 ~00:45 UTC before a context clear. Plan: `plans/2026-10-03-li
 `feat/supabase-cloud-sync` (pushed; latest `ae998e7`; **no PR opened yet**). Migrations 0064–0070, Edge
 Functions `cmem-sync` + `embed`, SupabaseContentStore, summary-landed route, backfill script.
 
-**Production Supabase** (project `ziczmqtpmaxbornfghye`, "CMEM.ai"):
+**Production Supabase** (project `<supabase-project-ref>`, "CMEM.ai"):
 - 0064–0070 applied; `cmem-sync` + `embed` deployed; ES256 key imported as **standby** (kid `1236177f…`);
   function secrets + Vault secrets set.
 - Smoke account `cmem-sync-smoke+20261003@cmem.ai` (user `f8361ee9-da08-4b47-a61e-76b65c0f3588`, creds in Pro
@@ -45,14 +45,14 @@ Functions `cmem-sync` + `embed`, SupabaseContentStore, summary-landed route, bac
 
 ## Next, in order
 1. Finish PR #4368 → merge.
-2. ≥03:22 UTC: `POST /v1/projects/ziczmqtpmaxbornfghye/config/disk`
+2. ≥03:22 UTC: `POST /v1/projects/<supabase-project-ref>/config/disk`
    `{"attributes":{"type":"gp3","size_gb":200,"iops":3000,"throughput_mibps":125}}` (≈$24/mo; can't shrink).
    Confirm via GET `/config/disk`. Then `nohup` the full backfill
    (`scripts/backfill-cmem-content-from-tpuf.ts --apply --all`, ~9.3M rows, ~10 h, idempotent, skips embedding
    queue) → `.scratch/backfill-all.log`; watch disk (pause if free < 25 GB). Small per-user MISMATCH from live
    writes is expected; flag users > 1%.
 3. After backfill: set Vercel env `CMEM_SUMMARY_LANDED_SECRET`, `CMEM_EMBED_SECRET`; open + verify Pro PR build;
-   then **back to back**: `fly secrets set FORWARD_ORIGIN=https://ziczmqtpmaxbornfghye.supabase.co/functions/v1/cmem-sync`
+   then **back to back**: `fly secrets set FORWARD_ORIGIN=https://<supabase-project-ref>.supabase.co/functions/v1/cmem-sync`
    + `fly deploy` in `services/sync-api` (rollback: unset), and merge the Pro PR (Vercel deploys).
    Verify `curl https://sync.cmem.ai/health` → `mode:"forward"`, Pro dashboard counts for owner account.
 4. claude-mem: map `https://sync.cmem.ai` → function URL in `migratedCloudSyncHubUrl`

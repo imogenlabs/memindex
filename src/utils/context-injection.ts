@@ -6,7 +6,7 @@ import { toBmpSafe } from './bmp-safe.js';
 export const CONTEXT_TAG_OPEN = '<memindex-context>';
 export const CONTEXT_TAG_CLOSE = '</memindex-context>';
 
-// Blocks written under the earlier Agent Mem name or by upstream claude-mem are still found,
+// Blocks written under the earlier Agent Mem name or by the upstream plugin are still found,
 // and replaced in place by the new tag.
 const LEGACY_CONTEXT_TAGS = ['agent-mem-context', 'claude-mem-context'].map(name => ({
   open: `<${name}>`,

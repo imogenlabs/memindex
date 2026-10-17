@@ -3,14 +3,14 @@
 **BOARD DECISION LOCKED — ship Path A only.**
 **Seat:** Sync Hub (receiving-end Worker / KV / DO). This file is the make-plan + ship path.
 **Constraint:** kill-switch stays ON until the green path is live. Product stays LIVE. No Pro / Vercel / client brakes. Do not clear the kill-switch (Path C).
-**PR:** https://github.com/thedotmack/claude-mem/pull/4209
+**PR:** upstream pull request 4209, opened before the fork
 **Customers:** ALE-457 / #4191, ALE-461 / #4198.
 
 ---
 
 ## 1. What actually broke
 
-**Commit:** `b3f0d7cf` — `fix(sync-hub): stop projection-drain DO slam and inert watchdog` ([#4140](https://github.com/thedotmack/claude-mem/pull/4140)).
+**Commit:** `b3f0d7cf` — `fix(sync-hub): stop projection-drain DO slam and inert watchdog` (upstream pull request 4140).
 
 **Config:** `AUTH_CACHE` key `control:kill-switch` present (poll mode). Watchdog / manual trip. WS refused; HTTP stamped `X-Sync-Mode: poll`.
 
