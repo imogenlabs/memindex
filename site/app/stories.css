@@ -1,0 +1,48 @@
+.home-hero > .container { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, .8fr); align-items: center; gap: 48px 76px; padding-top: 30px; }
+.home-hero .hero-copy { text-align: left; }
+.home-hero .hero-copy h1 { font-size: clamp(56px, 6.6vw, 86px); margin-inline: 0; }
+.home-hero .hero-copy .lead { margin-inline: 0; max-width: 510px; }
+.home-hero .hero-copy .button-row { justify-content: flex-start; }
+.home-pilot { width: min(100%, 280px); justify-self: center; }
+.home-pilot figcaption { margin-bottom: 18px; }
+.home-pilot figcaption p { color: var(--link); font-size: 13px; margin-bottom: 5px; }
+.home-pilot h2 { font-size: 24px; }
+.home-pilot .pilot-caption { font-size: 13px; color: var(--muted-foreground); margin-top: 16px; }
+.home-pilot > .text-link { display: inline-block; font-size: 13px; margin-top: 7px; }
+.home-hero .launch-compatible { grid-column: 1 / -1; }
+.pricing-with-story { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 24px; align-items: start; }
+.pricing-with-story > * { min-width: 0; }
+.pricing-with-story .price-card { padding: 25px; }
+.pricing-story { padding-left: 22px; border-left: 1px solid var(--border); }
+.pricing-story h2 { font-size: 23px; margin-bottom: 13px; }
+.pricing-story > p { font-size: 14px; margin-bottom: 18px; }
+.pricing-story .text-link { display: inline-block; font-size: 13px; margin-top: 16px; }
+@media (min-width: 761px) and (max-width: 1100px) {
+  .header-inner { gap: 20px; }
+  .header-nav { gap: 14px; }
+  .header-nav a { font-size: 13px; }
+  .header-controls > .button { display: none; }
+}
+@media (max-width: 1180px) {
+  .pricing-with-story { grid-template-columns: minmax(0, 1fr); gap: 35px; }
+  .pricing-story { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 0 36px; align-items: start; padding: 28px; border: 1px solid var(--border); border-radius: 24px; background: #fff; }
+  .pricing-story .episode-player { grid-column: 2; grid-row: 1 / 4; }
+  .pricing-story h2 { align-self: end; font-size: 30px; }
+  .pricing-story > p { max-width: 440px; margin-top: 6px; }
+  .pricing-story .text-link { margin-top: 0; align-self: start; }
+}
+@media (max-width: 760px) {
+  .home-hero > .container { grid-template-columns: minmax(0, 1fr); gap: 34px; padding-top: 0; }
+  .home-hero .hero-copy { text-align: center; }
+  .home-hero .hero-copy h1 { font-size: clamp(49px, 12vw, 80px); }
+  .home-hero .hero-copy .lead { margin-inline: auto; }
+  .home-hero .hero-copy .button-row { justify-content: center; }
+  .home-pilot { width: min(100%, 270px); }
+  .home-hero .launch-compatible { padding-top: 0; }
+  .pricing-story { gap: 0 24px; padding: 24px; }
+}
+@media (max-width: 480px) {
+  .pricing-story { display: block; }
+  .pricing-story .episode-player { max-width: 240px; margin-inline: auto; }
+  .pricing-story .text-link { margin-top: 20px; }
+}

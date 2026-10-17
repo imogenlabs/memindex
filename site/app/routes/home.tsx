@@ -1,10 +1,12 @@
 import { Link } from "react-router";
 
 import { Arrow, MemorySearch } from "@/components/product-visuals";
-import { HeroAnimation } from "@/components/hero-animation";
+import { EpisodeVideo } from "@/components/episode-video";
 import { InstallCommand } from "@/components/install-command";
 import { CHECKOUT } from "@/lib/checkout";
 import { AGENTS } from "@/lib/integrations";
+import { PILOT, videoObject } from "@/lib/episodes";
+import { MEMORY_STEPS } from "@/lib/memory-steps";
 import { SITE_URL, pageMeta } from "@/lib/seo";
 
 export function meta() {
@@ -14,6 +16,7 @@ export function meta() {
     description:
       "Keep the context behind your work. Free, open source memory for AI agents, with hosting that brings your memory to every machine and Claude Cowork.",
     jsonLd: [
+      videoObject(PILOT),
       {
         "@context": "https://schema.org",
         "@type": "SoftwareApplication",
@@ -34,27 +37,6 @@ export function meta() {
     ],
   });
 }
-
-const STEPS = [
-  {
-    title: "You work.",
-    body: "Work with your agent as usual. MemIndex follows what happens, without making note-taking another job.",
-    label: "Capture",
-    icon: "⌘",
-  },
-  {
-    title: "It remembers.",
-    body: "The important parts become short notes: what changed, what you decided, and what didn’t work.",
-    label: "Remember",
-    icon: "≋",
-  },
-  {
-    title: "You move forward.",
-    body: "Start a fresh session with the right context. Your agent can search further back whenever it needs to.",
-    label: "Recall",
-    icon: "↗",
-  },
-];
 
 export default function Home() {
   return (
@@ -90,9 +72,15 @@ export default function Home() {
               30 days free. Then $30/month on Lite.
             </p>
           </div>
-          <div id="how-it-works">
-            <HeroAnimation />
-          </div>
+          <figure id="how-it-works" className="home-pilot">
+            <figcaption>
+              <p>MemIndex in under a minute</p>
+              <h2>Meet Tock and Nib.</h2>
+            </figcaption>
+            <EpisodeVideo episode={PILOT} priority />
+            <p className="pilot-caption">A brilliant builder. A little owl. One tiny page.</p>
+            <Link to="/how-it-works" className="text-link">Read and watch their story</Link>
+          </figure>
           <div className="launch-compatible">
             <p>A continuing conversation, with the tools you already use.</p>
             <div className="launch-agents" aria-label="Supported agents">
@@ -116,7 +104,7 @@ export default function Home() {
           </p>
         </div>
         <ol className="process-grid">
-          {STEPS.map((step, i) => (
+          {MEMORY_STEPS.map((step, i) => (
             <li key={step.title}>
               <div className="process-illustration" aria-hidden="true">
                 <span className={"process-glyph glyph-" + i}>{step.icon}</span>
