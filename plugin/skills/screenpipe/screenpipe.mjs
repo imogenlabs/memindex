@@ -23,7 +23,10 @@ memindex's local worker (found from MEMINDEX_WORKER_PORT or settings.json
 when --worker-url is omitted). No automatic import or background sync.`;
 
 function setting(source, name) {
-  return source[`MEMINDEX_${name}`] ?? source[`AGENT_MEM_${name}`] ?? source[`CLAUDE_MEM_${name}`];
+  for (const prefix of ['MEMINDEX_', 'AGENT_MEM_', 'CLAUDE_MEM_']) {
+    if (source[prefix + name] !== undefined) return source[prefix + name];
+  }
+  return undefined;
 }
 
 function readSettings(dataDir) {
