@@ -91,13 +91,23 @@ def data_dir(environ: Optional[Dict[str, str]] = None) -> str:
     for name in _names("MEMINDEX_DATA_DIR"):
         if env.get(name):
             return os.path.expanduser(env[name])
-    return os.path.join(os.path.expanduser("~"), ".memindex")
+    default_dir = os.path.join(os.path.expanduser("~"), ".memindex")
+    settings = _load_settings_at(default_dir)
+    for name in _names("MEMINDEX_DATA_DIR"):
+        configured = settings.get(name)
+        if isinstance(configured, str) and configured:
+            return os.path.expanduser(configured)
+    return default_dir
 
 
 def load_settings(environ: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    return _load_settings_at(data_dir(environ))
+
+
+def _load_settings_at(directory: str) -> Dict[str, Any]:
     """settings.json as MemIndex reads it: keys under ``env`` when that block
     holds MemIndex keys, else at the root. Empty on any error."""
-    path = os.path.join(data_dir(environ), "settings.json")
+    path = os.path.join(directory, "settings.json")
     try:
         with open(path, "r", encoding="utf-8-sig") as handle:
             doc = json.load(handle)
@@ -194,12 +204,14 @@ class Config:
     """Where notes go: the local worker, or the hosted server."""
 
     def __init__(self, worker_base: str, server_url: str = "", api_key: str = "",
-                 project_id: str = "", excluded_projects: str = "", skip_tools: str = "") -> None:
+                 project_id: str = "", excluded_projects: str = "", skip_tools: str = "",
+                 data_directory: Optional[str] = None) -> None:
         self.worker_base = worker_base
         self.server_url = server_url.rstrip("/")
         self.api_key = api_key
         self.project_id = project_id
         self.excluded_projects = excluded_projects
+        self.data_directory = data_directory if data_directory is not None else data_dir()
         # The worker drops these at ingest; the hosted path has to drop them here.
         self.skip_tools = {t.strip().lower() for t in skip_tools.split(",") if t.strip()}
 
@@ -218,7 +230,7 @@ class Config:
         excluded = setting(settings, "MEMINDEX_EXCLUDED_PROJECTS", "", environ)
         runtime = setting(settings, "MEMINDEX_RUNTIME", "worker", environ).lower()
         if runtime not in ("server", "server-beta"):
-            return cls(worker_base, excluded_projects=excluded)
+            return cls(worker_base, excluded_projects=excluded, data_directory=data_dir(environ))
 
         def pick(key: str) -> str:
             return setting(settings, key, "", environ) or setting(
@@ -228,7 +240,7 @@ class Config:
         # three settings falls back to the worker.
         return cls(worker_base, pick("MEMINDEX_SERVER_URL"), pick("MEMINDEX_SERVER_API_KEY"),
                    pick("MEMINDEX_SERVER_PROJECT_ID"), excluded,
-                   setting(settings, "MEMINDEX_SKIP_TOOLS", "", environ))
+                   setting(settings, "MEMINDEX_SKIP_TOOLS", "", environ), data_directory=data_dir(environ))
 
 
 class Breaker:
@@ -286,7 +298,17 @@ class Transport:
 
     def worker(self, method: str, path: str, body: Any = None,
                timeout: float = WRITE_TIMEOUT_S) -> bytes:
-        return self._send(method, self.config.worker_base + path, body, timeout, {})
+        headers: Dict[str, str] = {}
+        if method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+            try:
+                with open(os.path.join(self.config.data_directory, "worker-secret"), "r", encoding="utf-8") as handle:
+                    secret = handle.read().strip()
+            except OSError as error:
+                raise RequestFailed("worker secret is unavailable") from error
+            if not re.fullmatch(r"[a-f0-9]{64}", secret):
+                raise RequestFailed("worker secret is invalid")
+            headers["X-Memindex-Secret"] = secret
+        return self._send(method, self.config.worker_base + path, body, timeout, headers)
 
     def server(self, method: str, path: str, body: Any = None,
                timeout: float = WRITE_TIMEOUT_S) -> bytes:

@@ -52,6 +52,7 @@ let env: Record<string, string> = {};
 let base = '';
 let worker: ChildProcess | null = null;
 let workerLog = '';
+let workerSecret = '';
 const PYTHON = python();
 
 async function waitForReady(): Promise<void> {
@@ -74,7 +75,7 @@ async function waitForReady(): Promise<void> {
 async function post(path: string, body: unknown): Promise<any> {
   const response = await fetch(`${base}${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'X-Memindex-Secret': workerSecret },
     body: JSON.stringify(body),
   });
   expect(response.status).toBe(200);
@@ -119,12 +120,15 @@ beforeAll(async () => {
   worker.stdout?.on('data', chunk => { workerLog += String(chunk); });
   worker.stderr?.on('data', chunk => { workerLog += String(chunk); });
   await waitForReady();
+  workerSecret = readFileSync(join(dataDir, 'worker-secret'), 'utf-8');
 }, 150_000);
 
 afterAll(async () => {
   if (worker && worker.exitCode === null) {
     try {
-      await fetch(`${base}/api/admin/shutdown`, { method: 'POST', signal: AbortSignal.timeout(5_000) });
+      await fetch(`${base}/api/admin/shutdown`, {
+        method: 'POST', headers: { 'X-Memindex-Secret': workerSecret }, signal: AbortSignal.timeout(5_000),
+      });
     } catch {
       // fall through to the kill below
     }

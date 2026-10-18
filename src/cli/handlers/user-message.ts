@@ -1,3 +1,5 @@
+import { authenticatedViewerUrl } from '../../shared/worker-auth.js';
+import { workerRestartUrl } from '../../shared/observer-health.js';
 import type { EventHandler, NormalizedHookInput, HookResult } from '../types.js';
 import {
   executeWithWorkerFallback,
@@ -48,10 +50,10 @@ export const userMessageHandler: EventHandler = {
     const tunnelHint = getViewerSshTunnelHint(port);
     const bannerText =
       "\n\n" + String.fromCodePoint(0x1F4DD) + " MemIndex Context Loaded\n\n" +
-      output +
+      output.replace(workerRestartUrl(), authenticatedViewerUrl(workerRestartUrl())) +
       "\n\n" + String.fromCodePoint(0x1F4A1) + " Wrap any message with <private> ... </private> to prevent storing sensitive information.\n" +
       "\n" + String.fromCodePoint(0x1F4AC) + " Community https://discord.gg/J4wttp9vDu" +
-      `\n` + String.fromCodePoint(0x1F4FA) + ` Watch live in browser ${getViewerBaseUrl(port)}/\n` +
+      `\n` + String.fromCodePoint(0x1F4FA) + ` Watch live in browser ${authenticatedViewerUrl(getViewerBaseUrl(port))}\n` +
       (tunnelHint ? `   ${tunnelHint}\n` : '');
 
     return { exitCode: HOOK_EXIT_CODES.SUCCESS, systemMessage: bannerText };

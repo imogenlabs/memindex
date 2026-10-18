@@ -4,6 +4,8 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+const fixtureSecret = 'e'.repeat(64);
+
 const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
   ?? (existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : null);
@@ -78,14 +80,18 @@ for (const mode of ['more', 'exhausted', 'loading'] as const) {
       const path = new URL(request.url).pathname;
       if (path === '/') return new Response('<style>.card{min-height:2000px}</style><div id="root"></div><script src="/fixture.js"></script>', { headers: { 'Content-Type': 'text/html' } });
       if (path === '/fixture.js') return new Response(bundle.outputFiles[0].text, { headers: { 'Content-Type': 'application/javascript' } });
-      if (path === '/api/observation/1' && request.method === 'DELETE') { deletes++; return Response.json({ success: true }); }
+      if (path === '/api/observation/1' && request.method === 'DELETE') {
+        if (request.headers.get('X-Memindex-Secret') !== fixtureSecret
+          || request.headers.get('Origin') !== new URL(request.url).origin) return new Response('unauthorized', { status: 401 });
+        deletes++; return Response.json({ success: true });
+      }
       if (path === '/older-page') { pages++; return Response.json({ items: [older], hasMore: false }); }
       if (path === '/result') { resolveReport(await request.json()); return new Response('received'); }
       return new Response('not found', { status: 404 });
     } });
     const profile = mkdtempSync(join(tmpdir(), 'memindex-empty-filter-browser-'));
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu',
-      '--disable-background-networking', '--no-first-run', `--user-data-dir=${profile}`, server.url.href],
+      '--disable-background-networking', '--no-first-run', `--user-data-dir=${profile}`, `${server.url.href}#worker-secret=${fixtureSecret}`],
       { stdout: 'ignore', stderr: 'ignore' });
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -180,7 +186,7 @@ for (const mode of ['more', 'exhausted', 'loading'] as const) {
   } });
   const profile = mkdtempSync(join(tmpdir(), 'memindex-late-sentinel-browser-'));
   const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu',
-    '--disable-background-networking', '--no-first-run', `--user-data-dir=${profile}`, server.url.href],
+    '--disable-background-networking', '--no-first-run', `--user-data-dir=${profile}`, `${server.url.href}#worker-secret=${fixtureSecret}`],
     { stdout: 'ignore', stderr: 'ignore' });
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {

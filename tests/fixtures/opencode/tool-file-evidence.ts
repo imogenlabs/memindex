@@ -9,6 +9,9 @@ import { GeminiProvider } from '../../../src/services/worker/GeminiProvider.js';
 import { ingestObservation, setIngestContext } from '../../../src/services/worker/http/shared.js';
 import { ModeManager } from '../../../src/services/domain/ModeManager.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
+import { getOrCreateWorkerSecret } from '../../../src/shared/worker-auth.js';
+assert.ok(process.env.MEMINDEX_DATA_DIR, 'Fixture requires a disposable MEMINDEX_DATA_DIR');
+getOrCreateWorkerSecret(process.env.MEMINDEX_DATA_DIR!);
 // Primary host schemas: anomalyco/opencode@907b3bc packages/opencode/src/tool/{read,write,edit,apply_patch}.ts
 // Hook input.args contract: packages/plugin/src/index.ts. Values here are owned fixtures.
 const kind = process.argv[2];

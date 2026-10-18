@@ -12,6 +12,7 @@ const eventName=process.argv[2];
 const delayed=process.argv[3]==='delayed';
 const dataDir=process.env.MEMINDEX_DATA_DIR!;
 const cwd=join(dataDir,'owned-project');mkdirSync(cwd,{recursive:true});
+writeFileSync(join(dataDir,'worker-secret'),'a'.repeat(64),{mode:0o600,flag:'wx'});
 const store=new SessionStore(':memory:');
 const db:any={getSessionStore:()=>store,getSessionById:(id:number)=>store.getSessionById(id),getChromaSync:()=>null};
 const manager=new SessionManager(db);
@@ -24,6 +25,7 @@ let contextFetches=0;
 const server=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request){
  const path=new URL(request.url).pathname;
  if(path==='/api/context/inject')return new Response(`owned memory ${++contextFetches}`);
+ assert.equal(request.headers.get('X-Memindex-Secret'),'a'.repeat(64));
  const body=await request.json() as any;requests.push({path,body});
  if(path==='/api/sessions/init')return new Promise<Response>((resolve)=>{
   let status=200;

@@ -3,6 +3,7 @@
 import { SettingsDefaultsManager } from '../src/shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../src/shared/paths.js';
 import { formatHostForUrl } from '../src/shared/worker-url.js';
+import { withWorkerAuth } from '../src/shared/worker-auth.js';
 
 const workerSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
 const DEFAULT_WORKER_HOST = workerSettings.MEMINDEX_WORKER_HOST;
@@ -94,11 +95,11 @@ async function getProcessingStatus(): Promise<ProcessingStatusResponse> {
 async function triggerProcessing(): Promise<SetProcessingResponse> {
   const res = await fetchWithTimeout(
     `${WORKER_URL}/api/processing`,
-    {
+    withWorkerAuth({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ isProcessing: false })
-    },
+    }),
     'Failed to trigger processing',
   );
   if (!res.ok) {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { getOrCreateWorkerSecret } from '../src/shared/worker-auth.js';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -115,6 +116,7 @@ describe('OMP MemIndex hook', () => {
     for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
     // Each test reads settings.json from its own data dir.
     dataDir = mkdtempSync(join(tmpdir(), 'omp-hook-data-'));
+    getOrCreateWorkerSecret(dataDir);
     process.env.MEMINDEX_DATA_DIR = dataDir;
     delete process.env.MEMINDEX_WORKER_PORT;
     delete process.env.MEMINDEX_WORKER_HOST;

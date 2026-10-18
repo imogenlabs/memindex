@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, mock, spyOn } fr
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
 import * as realInfrastructure from '../../src/services/infrastructure/index.js';
 import * as realSupervisor from '../../src/supervisor/index.js';
 import * as realProcessManager from '../../src/services/infrastructure/ProcessManager.js';
@@ -196,6 +197,7 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     // which writes <DATA_DIR>/spawn.lock — point DATA_DIR at a temp dir so
     // the test never touches the real ~/.memindex lock.
     tempDataDir = mkdtempSync(join(tmpdir(), 'memindex-version-recycle-'));
+    getOrCreateWorkerSecret(tempDataDir);
     currentDataDir = tempDataDir;
     process.env.MEMINDEX_DATA_DIR = tempDataDir;
     process.env.MEMINDEX_WORKER_STANDBY_WAIT_MS = '1500';

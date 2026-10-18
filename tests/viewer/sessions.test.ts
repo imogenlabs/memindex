@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'bun:test';
+import { afterEach, beforeEach, describe, it, expect } from 'bun:test';
 import {
   deleteSession,
   describeSessionDeleteFailure,
@@ -14,6 +14,20 @@ import {
   sessionsHash,
 } from '../../src/ui/viewer/utils/sessions';
 import type { SessionCatalogEntry } from '../../src/ui/viewer/types';
+
+const workerSecret = 'a'.repeat(64);
+let previousWindow: PropertyDescriptor | undefined;
+beforeEach(() => {
+  previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    location: { hash: '' },
+    sessionStorage: { getItem: (key: string) => key === 'memindex-worker-secret' ? workerSecret : null },
+  } });
+});
+afterEach(() => {
+  if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+});
 
 const claudeRef = { platformSource: 'claude', contentSessionId: 'abc-123' };
 const codexRef = { platformSource: 'codex', contentSessionId: 'abc-123' };
@@ -69,6 +83,7 @@ describe('deleting a session from the viewer', () => {
   it('DELETEs the composite route with both halves encoded', async () => {
     const calls: Array<{ url: string; method?: string }> = [];
     const fetchImpl = (async (url: string, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get('X-Memindex-Secret')).toBe(workerSecret);
       calls.push({ url, method: init?.method });
       return new Response('{"success":true}', { status: 200 });
     }) as typeof fetch;

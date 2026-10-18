@@ -64,8 +64,7 @@ const REQUEST_TIMEOUT_MS = 5_000;
  * MEMINDEX_DATA_DIR (default ~/.memindex); its keys sit under `env` when
  * that block holds MEMINDEX_* keys, else at the root. Empty on any error.
  */
-function readMemIndexSettings(): Record<string, unknown> {
-  const dataDir = process.env.MEMINDEX_DATA_DIR || process.env.AGENT_MEM_DATA_DIR || process.env.CLAUDE_MEM_DATA_DIR || join(homedir(), ".memindex");
+function readMemIndexSettings(dataDir = resolveMemIndexDataDir()): Record<string, unknown> {
   try {
     const doc = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8").replace(/^﻿/, ""));
     const env = doc?.env;
@@ -84,6 +83,12 @@ function setting(settings: Record<string, unknown>, key: string, fallback: strin
   if (fromEnv) return fromEnv;
   const fromFile = names.map(name => settings[name]).find(Boolean);
   return typeof fromFile === "string" && fromFile ? fromFile : fallback;
+}
+
+function resolveMemIndexDataDir(): string {
+  const defaultDir = join(homedir(), ".memindex");
+  const configured = setting(readMemIndexSettings(defaultDir), "MEMINDEX_DATA_DIR", defaultDir);
+  return configured === "~" ? homedir() : configured.startsWith("~/") ? join(homedir(), configured.slice(2)) : configured;
 }
 
 function resolveWorkerBase(): string {
@@ -180,7 +185,13 @@ function lastMessageText(messages: unknown[], role: string): string {
 
 /** One bounded worker request; a timeout or an HTTP error rejects. */
 async function request(path: string, init: RequestInit = {}): Promise<Response> {
-  const r = await fetch(`${worker()}${path}`, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  const headers = new Headers(init.headers);
+  if (["POST", "PUT", "PATCH", "DELETE"].includes((init.method || "GET").toUpperCase())) {
+    const secret = readFileSync(join(resolveMemIndexDataDir(), "worker-secret"), "utf8").trim();
+    if (!/^[a-f0-9]{64}$/.test(secret)) throw new Error("Worker secret is invalid");
+    headers.set("X-Memindex-Secret", secret);
+  }
+  const r = await fetch(`${worker()}${path}`, { ...init, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   if (!r.ok) throw new Error(`${path} ${r.status}`);
   return r;
 }

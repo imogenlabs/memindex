@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'bun:test';
+import { afterEach, beforeEach, describe, it, expect } from 'bun:test';
 import {
   deleteFeedItem,
   describeDeleteFailure,
@@ -7,10 +7,25 @@ import {
 } from '../../src/ui/viewer/utils/feed-deletion';
 import type { StreamEvent } from '../../src/ui/viewer/types';
 
+const workerSecret = 'a'.repeat(64);
+let previousWindow: PropertyDescriptor | undefined;
+beforeEach(() => {
+  previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    location: { hash: '' },
+    sessionStorage: { getItem: (key: string) => key === 'memindex-worker-secret' ? workerSecret : null },
+  } });
+});
+afterEach(() => {
+  if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+});
+
 describe('viewer delete flow', () => {
   it('DELETEs through the worker endpoint for the item type', async () => {
     const calls: Array<{ url: string; method?: string }> = [];
     const fetchImpl = (async (url: string, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get('X-Memindex-Secret')).toBe(workerSecret);
       calls.push({ url, method: init?.method });
       return new Response(JSON.stringify({ success: true }), { status: 200 });
     }) as typeof fetch;

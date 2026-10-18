@@ -1,4 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
+import { removeTree } from '../../src/shared/safe-remove.js';
+import { clearPortCache } from '../../src/shared/worker-utils.js';
 import {
   postCorpusRequestOverSse,
   CORPUS_STREAM_IDLE_TIMEOUT_MS,
@@ -17,11 +23,24 @@ const renderToolText = (json: unknown) => JSON.stringify(json, null, 2);
 describe('postCorpusRequestOverSse (MCP callWorker corpus path)', () => {
   const originalFetch = globalThis.fetch;
   let timers: LiveTimerTracker;
+  let dataDir: string;
+  let previousDataDir: string | undefined;
 
-  beforeEach(() => { timers = trackLiveTimers(); });
+  beforeEach(() => {
+    previousDataDir = process.env.MEMINDEX_DATA_DIR;
+    dataDir = mkdtempSync(join(tmpdir(), 'corpus-worker-stream-'));
+    getOrCreateWorkerSecret(dataDir);
+    process.env.MEMINDEX_DATA_DIR = dataDir;
+    clearPortCache();
+    timers = trackLiveTimers();
+  });
   afterEach(() => {
     timers.restore();
     globalThis.fetch = originalFetch;
+    if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+    else process.env.MEMINDEX_DATA_DIR = previousDataDir;
+    clearPortCache();
+    removeTree(dataDir, tmpdir());
   });
 
   function useScript(...scripts: Parameters<typeof createStreamFetchMock>) {
@@ -55,7 +74,7 @@ describe('postCorpusRequestOverSse (MCP callWorker corpus path)', () => {
     expect(renderToolText(result)).toBe(renderToolText(primeBody));
     const init = fetchMock.calls[0].init!;
     expect(init.method).toBe('POST');
-    expect((init.headers as Record<string, string>).Accept).toBe('text/event-stream');
+    expect(new Headers(init.headers).get('Accept')).toBe('text/event-stream');
     expect(fetchMock.calls[0].url.endsWith('/api/corpus/alpha/prime')).toBe(true);
     await settle();
     expect(timers.liveCount()).toBe(0);

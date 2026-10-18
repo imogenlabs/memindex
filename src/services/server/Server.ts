@@ -27,6 +27,8 @@ import { globalRateLimitStore } from '../worker/RateLimitStore.js';
 import type { ObservationQueueHealth } from '../../server/queue/queue-health-types.js';
 import type { ChromaCrashState } from '../sync/ChromaMcpManager.js';
 import { clearWindowsListenSocketInherit } from '../../shared/windows-listen-socket.js';
+import { getOrCreateWorkerSecret } from '../../shared/worker-auth.js';
+import { createWorkerWriteAuth } from '../worker/http/worker-write-auth.js';
 import { TERMINAL_INIT_PHASES, type InitPhaseSource, type InitPhaseState } from './init-phase.js';
 
 /**
@@ -116,6 +118,8 @@ export interface AiStatus {
 }
 
 export interface ServerOptions {
+  /** Set only by the local worker. Hosted servers retain their own authentication. */
+  localWorkerDataDir?: string;
   getInitializationComplete: () => boolean;
   /**
    * Boot progress for GET /api/ready (the worker's InitPhaseTracker). Absent
@@ -233,6 +237,15 @@ export class Server {
     // the express.static mount (setupMiddleware), /api/admin/* (setupCoreRoutes)
     // and every route registered later all mount after this point. Anything
     // mounted afterwards leaves earlier routes uncovered.
+    if (options.localWorkerDataDir !== undefined) {
+      this.app.use(createWorkerWriteAuth(getOrCreateWorkerSecret(options.localWorkerDataDir),
+        options.originPolicy ?? { allowedOrigins: [], workerHost: 'localhost' }));
+      this.app.use((_req, res, next) => {
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        res.setHeader('X-Frame-Options', 'DENY');
+        next();
+      });
+    }
     this.setupRemoteReadOnlyGuard();
     this.setupSecurityHeaders();
     this.setupCors();

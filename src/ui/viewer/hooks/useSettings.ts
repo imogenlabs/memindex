@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS } from '../constants/settings';
 import { API_ENDPOINTS } from '../constants/api';
 import { TIMING } from '../constants/timing';
 import { describeSaveFailure } from '../utils/save-error';
+import { viewerWriteHeaders } from '../utils/worker-auth';
 
 export interface SubmitSettingsDependencies {
   fetchImpl: typeof fetch;
@@ -33,7 +34,7 @@ export async function submitSettings(
     : writableSettings;
   const response = await deps.fetchImpl(API_ENDPOINTS.SETTINGS, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: viewerWriteHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(posted)
   });
 

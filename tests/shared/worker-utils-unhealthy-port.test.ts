@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, mock, spyOn } fr
 import { writeFileSync, mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
 import * as realInfrastructure from '../../src/services/infrastructure/index.js';
 import * as realHealthMonitor from '../../src/services/infrastructure/HealthMonitor.js';
 import * as realSupervisor from '../../src/supervisor/index.js';
@@ -103,6 +104,7 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
 
   beforeEach(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'memindex-unhealthy-port-'));
+    getOrCreateWorkerSecret(dataDir);
     scriptPath = join(dataDir, 'worker-service.cjs');
     writeFileSync(scriptPath, '');
     process.env.MEMINDEX_DATA_DIR = dataDir;

@@ -84,6 +84,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Local worker write authorization
+        run: npm run test:worker-auth
+
       # `npm run build` runs scripts/build-hooks.js, which enforces the worker
       # bundle-size guardrail (WORKER_SERVICE_MAX_BYTES, see #2584) and the MCP
       # server budget. A bundle that grows past threshold fails here → fails CI.

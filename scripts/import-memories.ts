@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'fs';
 import { SettingsDefaultsManager } from '../src/shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../src/shared/paths.js';
 import { formatHostForUrl } from '../src/shared/worker-url.js';
+import { withWorkerAuth } from '../src/shared/worker-auth.js';
 
 const workerSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
 // loadFromFile already applies env overrides and normalizes 'localhost' to
@@ -43,7 +44,7 @@ async function importMemories(inputFile: string) {
 
   console.log('🔄 Importing via worker API...');
 
-  const response = await fetch(`${WORKER_URL}/api/import`, {
+  const response = await fetch(`${WORKER_URL}/api/import`, withWorkerAuth({
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'
@@ -54,7 +55,7 @@ async function importMemories(inputFile: string) {
       observations: exportData.observations || [],
       prompts: exportData.prompts || []
     })
-  });
+  }));
 
   if (!response.ok) {
     const errorText = await response.text();

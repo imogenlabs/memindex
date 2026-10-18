@@ -361,6 +361,7 @@ export class WorkerService implements WorkerRef {
     this.tvToken = tvToken;
 
     this.server = new Server({
+      localWorkerDataDir: DATA_DIR,
       getInitializationComplete: () => this.initializationCompleteFlag,
       initPhaseSource: this.initPhaseTracker,
       getMcpReady: () => this.mcpReady,

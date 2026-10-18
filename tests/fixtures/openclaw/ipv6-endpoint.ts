@@ -1,4 +1,6 @@
 import { strict as assert } from 'node:assert';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.ts';
 import { SessionManager } from '../../../src/services/worker/SessionManager.ts';
 import { SessionRoutes } from '../../../src/services/worker/http/routes/SessionRoutes.ts';
@@ -6,6 +8,8 @@ import { SessionRoutes } from '../../../src/services/worker/http/routes/SessionR
 const scenario = process.argv[2];
 const host = scenario === 'ipv4-control' ? '127.0.0.1' : '::1';
 const configuredHost = scenario === 'ipv6-bracketed-control' ? '[::1]' : host;
+mkdirSync(process.env.MEMINDEX_DATA_DIR!, { recursive: true });
+writeFileSync(join(process.env.MEMINDEX_DATA_DIR!, 'worker-secret'), 'a'.repeat(64), { mode: 0o600, flag: 'wx' });
 const store = new SessionStore(':memory:');
 const db: any = { getSessionStore: () => store, getSessionById: (id: number) => store.getSessionById(id), getChromaSync: () => null };
 const manager = new SessionManager(db);
@@ -18,6 +22,7 @@ const server = Bun.serve({ hostname: host, port: 0, async fetch(request) {
   requests.push(path);
   if (path === '/api/context/inject') return new Response('owned IPv6 context');
   assert.equal(path, '/api/sessions/init');
+  assert.equal(request.headers.get('X-Memindex-Secret'), 'a'.repeat(64));
   const body = await request.json();
   return new Promise<Response>(resolve => {
     let status = 200;

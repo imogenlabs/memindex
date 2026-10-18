@@ -25,6 +25,7 @@ const COUNT_FIELDS = [
 ] as const;
 
 (chrome ? it : it.skip)('saves the shipped default when a count field is cleared', async () => {
+  const fixtureSecret = 'c'.repeat(64);
   const shipped = COUNT_FIELDS.map(({ key }) => SettingsDefaultsManager.getAllDefaults()[key]);
   const bundle = await build({
     write: false, bundle: true, platform: 'browser', format: 'iife',
@@ -59,8 +60,11 @@ const COUNT_FIELDS = [
   let posted: Record<string, unknown> | undefined;
   const app = express();
   app.use(express.json());
-  app.use((request, _response, next) => {
-    if (request.path === '/api/settings' && request.method === 'POST') posted = request.body;
+  app.use((request, response, next) => {
+    if (request.path === '/api/settings' && request.method === 'POST') {
+      if (request.get('X-Memindex-Secret') !== fixtureSecret) { response.sendStatus(401); return; }
+      posted = request.body;
+    }
     next();
   });
   // The real routes: the cleared value has to pass validation and reach the file.
@@ -74,7 +78,7 @@ const COUNT_FIELDS = [
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
   const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu',
     '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-    '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, url], { stdout: 'ignore', stderr: 'ignore' });
+    '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `${url}#worker-secret=${fixtureSecret}`], { stdout: 'ignore', stderr: 'ignore' });
   let socket: WebSocket | undefined;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -93,7 +97,7 @@ const COUNT_FIELDS = [
       if (!/^\d+$/.test(port)) await Bun.sleep(10);
     }
     const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-    const target = targets.find((entry: any) => entry.type === 'page' && entry.url === url);
+    const target = targets.find((entry: any) => entry.type === 'page' && entry.url.split('#')[0] === url);
     if (!target) throw new Error('Owned browser page was not found');
     socket = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise<void>((resolve, reject) => {

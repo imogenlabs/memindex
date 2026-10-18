@@ -5,6 +5,8 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+const fixtureSecret = 'd'.repeat(64);
+
 const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
   ?? (existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : null);
@@ -26,7 +28,7 @@ function compileFixture(source: string): string {
 function spawnChrome(profile: string, url: string) {
   return Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run',
-    `--user-data-dir=${profile}`, url], { stdout: 'ignore', stderr: 'ignore' });
+    `--user-data-dir=${profile}`, `${url}#worker-secret=${fixtureSecret}`], { stdout: 'ignore', stderr: 'ignore' });
 }
 
 // Chrome's cold start gets its own 30 s window. The page's own phases start
@@ -114,7 +116,11 @@ async function reportAfterReady(ready: Promise<void>, result: Promise<unknown>, 
         }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
         return Response.json({ logs: line(number === 1 ? 'INITIAL' : 'LATEST') });
       }
-      if (path === '/api/logs/clear') return Response.json({ success: true });
+      if (path === '/api/logs/clear') {
+        if (request.method !== 'POST' || request.headers.get('X-Memindex-Secret') !== fixtureSecret
+          || request.headers.get('Origin') !== new URL(request.url).origin) return new Response('unauthorized', { status: 401 });
+        return Response.json({ success: true });
+      }
       if (path === '/release') { release(); return new Response('released'); }
       if (path === '/result') { report(await request.json()); return new Response('received'); }
       return new Response('not found', { status: 404 });
@@ -164,7 +170,11 @@ async function reportAfterReady(ready: Promise<void>, result: Promise<unknown>, 
       if(path==='/fixture.js')return new Response(bundle,{headers:{'Content-Type':'application/javascript'}});
       if(path==='/ready'){markReady();return new Response('ready');}
       if(path==='/api/logs')return Response.json({logs:`[2026-10-05 12:00:00] [INFO ] [WORKER ] ${++requests===1?'INITIAL':'RECOVERED'}`});
-      if(path==='/api/logs/clear')return new Promise<Response>(()=>{});
+      if(path==='/api/logs/clear') {
+        if(request.method!=='POST'||request.headers.get('X-Memindex-Secret')!==fixtureSecret
+          ||request.headers.get('Origin')!==new URL(request.url).origin)return new Response('unauthorized',{status:401});
+        return new Promise<Response>(()=>{});
+      }
       if(path==='/result')return request.json().then(value=>{report(value);return new Response('received')});
       return new Response('missing',{status:404});
     }});
@@ -211,7 +221,11 @@ for(const scenario of ['reconciled','read-hung'] as const) {
       if(path==='/fixture.js')return new Response(bundle,{headers:{'Content-Type':'application/javascript'}});
       if(path==='/ready'){markReady();return new Response('ready');}
       if(path==='/api/logs'){requests++;if(scenario==='read-hung'&&requests>1)await held;return Response.json({logs:cleared?'':'[2026-10-05 12:00:00] [INFO ] [WORKER ] OLD_BEFORE_CLEAR'});}
-      if(path==='/api/logs/clear'){cleared=true;await held;return Response.json({success:true});}
+      if(path==='/api/logs/clear') {
+        if(request.method!=='POST'||request.headers.get('X-Memindex-Secret')!==fixtureSecret
+          ||request.headers.get('Origin')!==new URL(request.url).origin)return new Response('unauthorized',{status:401});
+        cleared=true;await held;return Response.json({success:true});
+      }
       if(path==='/result'){report(await request.json());return new Response('received');}
       return new Response('missing',{status:404});
     }});

@@ -1,3 +1,4 @@
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -39,6 +40,7 @@ describe('export-memories script', () => {
   it('loads settings from MEMINDEX_DATA_DIR and sends canonical memorySessionIds', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'memindex-export-'));
     process.env.MEMINDEX_DATA_DIR = tempDir;
+    getOrCreateWorkerSecret(tempDir);
     process.env.MEMINDEX_EXPORT_MEMORIES_NO_MAIN = '1';
     writeFileSync(join(tempDir, 'settings.json'), JSON.stringify({
       MEMINDEX_WORKER_PORT: '45678',
@@ -102,6 +104,7 @@ describe('export-memories script', () => {
   it('brackets an IPv6 worker host in the request URL', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'memindex-export-'));
     process.env.MEMINDEX_DATA_DIR = tempDir;
+    getOrCreateWorkerSecret(tempDir);
     process.env.MEMINDEX_EXPORT_MEMORIES_NO_MAIN = '1';
     writeFileSync(join(tempDir, 'settings.json'), JSON.stringify({
       MEMINDEX_WORKER_HOST: '::1',
@@ -129,6 +132,7 @@ describe('export-memories script', () => {
   it('rejects an invalid worker port before fetching', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'memindex-export-'));
     process.env.MEMINDEX_DATA_DIR = tempDir;
+    getOrCreateWorkerSecret(tempDir);
     process.env.MEMINDEX_EXPORT_MEMORIES_NO_MAIN = '1';
     writeFileSync(join(tempDir, 'settings.json'), JSON.stringify({
       MEMINDEX_WORKER_PORT: '45678abc',
@@ -148,6 +152,7 @@ describe('export-memories script', () => {
   it('rejects an empty worker port with a clear configuration error', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'memindex-export-'));
     process.env.MEMINDEX_DATA_DIR = tempDir;
+    getOrCreateWorkerSecret(tempDir);
     process.env.MEMINDEX_EXPORT_MEMORIES_NO_MAIN = '1';
     writeFileSync(join(tempDir, 'settings.json'), JSON.stringify({
       MEMINDEX_WORKER_PORT: '',
@@ -167,6 +172,7 @@ describe('export-memories script', () => {
   it('rejects a non-string worker port with a clear configuration error', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'memindex-export-'));
     process.env.MEMINDEX_DATA_DIR = tempDir;
+    getOrCreateWorkerSecret(tempDir);
     process.env.MEMINDEX_EXPORT_MEMORIES_NO_MAIN = '1';
     writeFileSync(join(tempDir, 'settings.json'), JSON.stringify({
       MEMINDEX_WORKER_PORT: 45678,
@@ -186,6 +192,7 @@ describe('export-memories script', () => {
   it('fails the export when SDK session metadata cannot be fetched', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'memindex-export-'));
     process.env.MEMINDEX_DATA_DIR = tempDir;
+    getOrCreateWorkerSecret(tempDir);
     process.env.MEMINDEX_EXPORT_MEMORIES_NO_MAIN = '1';
     writeFileSync(join(tempDir, 'settings.json'), JSON.stringify({
       MEMINDEX_WORKER_PORT: '45678',
@@ -230,6 +237,7 @@ describe('export-memories script', () => {
   it('fails deterministically when a worker request times out', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'memindex-export-'));
     process.env.MEMINDEX_DATA_DIR = tempDir;
+    getOrCreateWorkerSecret(tempDir);
     process.env.MEMINDEX_EXPORT_MEMORIES_NO_MAIN = '1';
     writeFileSync(join(tempDir, 'settings.json'), JSON.stringify({
       MEMINDEX_WORKER_PORT: '45678',

@@ -120,7 +120,8 @@
     "release": "np",
     "release:patch": "np patch --no-cleanup",
     "release:minor": "np minor --no-cleanup",
-    "release:major": "np major --no-cleanup"
+    "release:major": "np major --no-cleanup",
+    "test:worker-auth": "vitest run --config vitest.config.ts --configLoader runner"
   },
   "np": {
     "yarn": false,
@@ -193,7 +194,8 @@
     "typescript": "^6.0.3",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.1.0",
-    "typebox": "1.1.24"
+    "typebox": "1.1.24",
+    "vitest": "^4.1.12"
   },
   "trustedDependencies": [
     "esbuild",

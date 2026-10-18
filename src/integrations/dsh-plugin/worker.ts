@@ -19,6 +19,7 @@ import type {
   MemTimelineRequest,
 } from './types.js'
 import { dedupeObservations, dedupeRenderedTable } from './dedupe.js'
+import { withWorkerAuth } from '../../shared/worker-auth.js'
 
 /** Resolved client limits. */
 export interface WorkerLimits {
@@ -172,7 +173,7 @@ export class WorkerClient {
     }
     let response: Response
     try {
-      response = await fetch(url, init)
+      response = await fetch(url, withWorkerAuth(init))
     } catch (error: unknown) {
       const reason = timeoutOf(d.signal, MEM_TIMEOUT)
       if (reason !== undefined) throw new MemError(`memory request timed out after ${reason.timeoutMs}ms`, 'MEM_TIMEOUT')

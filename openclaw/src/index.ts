@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 
 interface PluginLogger {
@@ -250,6 +253,27 @@ function workerBaseUrl(port: number): string {
   return `http://${host}:${port}`;
 }
 
+function workerWriteHeaders(): Record<string, string> {
+  const names = ["MEMINDEX_DATA_DIR", "AGENT_MEM_DATA_DIR", "CLAUDE_MEM_DATA_DIR"];
+  const defaultDir = join(homedir(), ".memindex");
+  let configured = names.map(name => process.env[name]).find(Boolean);
+  if (!configured) {
+    try {
+      const doc = JSON.parse(readFileSync(join(defaultDir, "settings.json"), "utf8").replace(/^\uFEFF/, ""));
+      const env = doc?.env;
+      const nested = env !== null && typeof env === "object" && !Array.isArray(env)
+        && Object.keys(env).some(key => /^(MEMINDEX_|AGENT_MEM_|CLAUDE_MEM_)/.test(key));
+      const settings = nested ? env : doc;
+      configured = names.map(name => settings?.[name]).find(value => typeof value === "string" && value);
+    } catch { /* Optional settings; use the default data folder. */ }
+  }
+  configured ||= defaultDir;
+  const dataDir = configured === "~" ? homedir() : configured.startsWith("~/") ? join(homedir(), configured.slice(2)) : configured;
+  const secret = readFileSync(join(dataDir, "worker-secret"), "utf8").trim();
+  if (!/^[a-f0-9]{64}$/.test(secret)) throw new Error("Worker secret is invalid");
+  return { "Content-Type": "application/json", "X-Memindex-Secret": secret };
+}
+
 const CIRCUIT_BREAKER_THRESHOLD = 3;
 const CIRCUIT_BREAKER_COOLDOWN_MS = 30_000;
 
@@ -318,7 +342,7 @@ async function workerPost(
   try {
     const response = await fetch(`${workerBaseUrl(port)}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: workerWriteHeaders(),
       body: JSON.stringify(body),
     });
     if (!response.ok) {
@@ -345,11 +369,11 @@ function workerPostFireAndForget(
   logger: PluginLogger
 ): void {
   if (!circuitAllow(logger)) return;
-  fetch(`${workerBaseUrl(port)}${path}`, {
+  Promise.resolve().then(() => fetch(`${workerBaseUrl(port)}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: workerWriteHeaders(),
     body: JSON.stringify(body),
-  }).then((response) => {
+  })).then((response) => {
     if (!response.ok) {
       circuitOnFailure(logger);
       logger.warn(`[memindex] Worker POST ${path} returned ${response.status}`);
