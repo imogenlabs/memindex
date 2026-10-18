@@ -21,7 +21,7 @@ Choose your agent to see its setup and limits. A search connection does not auto
 | --- | --- |
 | [Antigravity CLI](integration-antigravity-cli.md) | Recording, past context, and search in the command line app. |
 | [Claude Code](integration-claude-code.md) | Recording, startup context, search, and long-session records. |
-| [Claude Cowork](integration-cowork.md) | Availability and setup limits. |
+| [Claude Cowork](integration-cowork.md) | Anthropic's desktop agent workspace. Availability and setup limits. |
 | [Claude Desktop](integration-claude-desktop.md) | Manual local search connection. No automatic conversation capture. |
 | [Codex CLI](integration-codex.md) | Plugin setup, trusted session tasks, recording, context, and search. |
 | [Copilot CLI](integration-copilot-cli.md) | Search existing memory. No automatic conversation capture. |

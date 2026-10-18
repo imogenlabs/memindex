@@ -121,8 +121,9 @@ export default function Integrations() {
               <div>
                 <h3>Claude Cowork, too</h3>
                 <p>
-                  Your Cowork sessions get the same memory as your coding
-                  agents. Bring the decisions and lessons from your project
+                  Claude Cowork, Anthropic’s desktop agent workspace, gets
+                  the same memory as your coding agents. Bring the decisions
+                  and lessons from your project
                   into the rest of your work.
                 </p>
               </div>

@@ -9,6 +9,10 @@ the sitemap. The docs share a route module at `app/routes/docs.tsx`; every
 listed address gets its own HTML file. The nginx configuration serves those
 files and returns the existing real 404 for missing paths.
 
+The home-page FAQ includes the command for importing history from the old
+plugin. Introduce Claude Cowork as Anthropic's desktop agent workspace on
+each page that discusses it; keep navigation labels short.
+
 ## Documentation source
 
 The 28 Markdown pages in `docs/` come from the reviewed draft at
