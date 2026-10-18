@@ -35,7 +35,7 @@ and a key. This is free; there is no plan to buy.
 
    ```sh
    claude mcp add --transport http memindex https://memory.example.com/v1/mcp \
-     --header "Authorization: Bearer cmem_your_key_here"
+     --header "Authorization: Bearer mi_your_key_here"
    ```
 
    Codex, in `~/.codex/config.toml`:
@@ -43,7 +43,7 @@ and a key. This is free; there is no plan to buy.
    ```toml
    [mcp_servers.memindex]
    url = "https://memory.example.com/v1/mcp"
-   http_headers = { Authorization = "Bearer cmem_your_key_here" }
+   http_headers = { Authorization = "Bearer mi_your_key_here" }
    ```
 
    Any other client: point it at the same address and send the same header.
@@ -221,6 +221,7 @@ memindex server api-key create \
   --scope memories:read,memories:write
 ```
 
+New keys begin with `mi_`. Existing `cmem_` and `cm_` keys keep working without rotation.
 The raw key is shown **once**; only a SHA-256 hash is stored in Postgres
 (`api_keys.key_hash`). Revoke with:
 

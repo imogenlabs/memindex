@@ -41,7 +41,7 @@ Three capabilities landed together and are documented here:
 
 ```
  Claude Code (or any MCP client)
-        │  Authorization: Bearer cm_...
+        │  Authorization: Bearer mi_...
         ▼
  ┌─────────────────────────────┐        ┌──────────────────────────┐
  │  HTTP server  (/v1)          │  jobs  │  BullMQ generation worker │
@@ -71,8 +71,9 @@ request. Scopes gate access:
 - **Read** endpoints (search, context, recall, usage) require `memories:read`.
 - **Write** endpoints (ingest, key issuance, deletion) require `memories:write`.
 
-Keys are stored as SHA-256 hashes in the `api_keys` table; the raw `cm_...` value
-is shown exactly once, at mint time.
+New keys begin with `mi_`, making them recognisable in a secret scan. Existing
+`cm_` and `cmem_` keys keep working without rotation. Keys are stored as SHA-256
+hashes in the `api_keys` table; the raw key is shown exactly once, at mint time.
 
 ## Remote authenticated MCP recall
 
@@ -84,7 +85,7 @@ bounds every read.
 
 ```bash
 claude mcp add --transport http memindex <server-base>/v1/mcp \
-  --header "Authorization: Bearer cm_..."
+  --header "Authorization: Bearer mi_..."
 ```
 
 Three tools are exposed, each mirroring an existing REST path:
@@ -116,11 +117,11 @@ Two routes turn "I have a server" into "Claude Code is recalling my cloud memory
   ```json
   {
     "id": "...",
-    "apiKey": "cm_...",
+    "apiKey": "mi_...",
     "scopes": ["memories:read"],
     "expiresAt": null,
     "mcpUrl": "https://<host>/v1/mcp",
-    "connectCommand": "claude mcp add --transport http memindex https://<host>/v1/mcp --header \"Authorization: Bearer cm_...\""
+    "connectCommand": "claude mcp add --transport http memindex https://<host>/v1/mcp --header \"Authorization: Bearer mi_...\""
   }
   ```
 

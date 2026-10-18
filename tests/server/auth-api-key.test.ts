@@ -40,7 +40,7 @@ describe('server API key auth', () => {
       scopes: ['memories:read'],
     });
 
-    expect(created.rawKey).toStartWith('cmem_');
+    expect(created.rawKey).toMatch(/^mi_[A-Za-z0-9_-]{43}$/);
     // #2541 — stored hash is salted scrypt (non-deterministic per raw key),
     // never the plaintext, and verifiable via the constant-time verifier.
     expect(created.record.keyHash).toStartWith('scrypt$');
@@ -59,7 +59,7 @@ describe('server API key auth', () => {
 
   it('still verifies legacy unsalted SHA-256 keys (#2541 backward compat)', () => {
     // Seed a key the OLD way: unsalted SHA-256 hash written directly.
-    const rawKey = createRawServerApiKey();
+    const rawKey = 'cmem_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG';
     const legacyHash = hashServerApiKeyLegacySha256(rawKey);
     const repo = new AuthRepository(db);
     const record = repo.createApiKey({
@@ -79,6 +79,24 @@ describe('server API key auth', () => {
     expect(upgraded?.keyHash).toStartWith('scrypt$');
     // And it still verifies under the new scheme.
     expect(verifyServerApiKey(db, rawKey, ['memories:read'])?.record.id).toBe(record.id);
+  });
+
+  it.each([
+    'cmem_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG',
+    'cm_0123456789abcdef0123456789abcdef0123456789abcdef',
+    '0123456789abcdefghijklmnopqrstuvwxyzABCDEFG',
+  ])('still authenticates an existing salted key: %s', (rawKey) => {
+    ensureServerStorageSchema(db);
+    const record = new AuthRepository(db).createApiKey({
+      name: 'existing key',
+      keyHash: hashServerApiKey(rawKey),
+      prefix: rawKey.slice(0, 10),
+      scopes: ['memories:read'],
+    });
+
+    expect(verifyServerApiKey(db, rawKey, ['memories:read'])?.record.id).toBe(record.id);
+    expect(verifyServerApiKey(db, `${rawKey}x`, ['memories:read'])).toBeNull();
+    expect(verifyServerApiKey(db, rawKey, ['memories:write'])).toBeNull();
   });
 
   it('defaults new keys to read+write scopes matching the v1 routes (#2428)', () => {

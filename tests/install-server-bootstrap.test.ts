@@ -2,10 +2,21 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { HOOK_API_KEY_SCOPES, persistServerSettings, readServerKeyRotationState } from '../src/services/hooks/server-bootstrap.js';
+import { createRawApiKey, HOOK_API_KEY_SCOPES, persistServerSettings, readServerKeyRotationState } from '../src/services/hooks/server-bootstrap.js';
 import { DEFAULT_LOCAL_API_KEY_SCOPES } from '../src/server/auth/sqlite-api-key-service.js';
 
 const VALUES = { apiKey: 'cmem_testkey', projectId: 'proj-test' };
+
+describe('server bootstrap API key format', () => {
+  it('mints recognizable keys with the existing 32-byte base64url payload', () => {
+    const first = createRawApiKey();
+    const second = createRawApiKey();
+    expect(first).toMatch(/^mi_[A-Za-z0-9_-]{43}$/);
+    expect(second).toMatch(/^mi_[A-Za-z0-9_-]{43}$/);
+    expect(first).not.toBe(second);
+    expect(Buffer.from(first.slice(3), 'base64url')).toHaveLength(32);
+  });
+});
 
 let tempDir: string;
 let settingsPath: string;

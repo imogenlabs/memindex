@@ -10,7 +10,7 @@
 //   1. Connect to Postgres (MEMINDEX_SERVER_DATABASE_URL).
 //   2. Find or create a "local-hook" team and project so the api_key has
 //      proper tenant scope.
-//   3. Generate a `cmem_<random>` key, hash with SHA-256, insert into
+//   3. Generate a `mi_<random>` key, hash with SHA-256, insert into
 //      `api_keys` with the scopes the /v1 routes actually require:
 //      memories:read and memories:write.
 //   4. Persist the plaintext key to ~/.memindex/settings.json under
@@ -211,7 +211,7 @@ export function readServerKeyRotationState(flat: Record<string, unknown> | null 
 }
 
 export function createRawApiKey(): string {
-  return `cmem_${randomBytes(32).toString('base64url')}`;
+  return `mi_${randomBytes(32).toString('base64url')}`;
 }
 
 export function hashApiKey(rawKey: string): string {

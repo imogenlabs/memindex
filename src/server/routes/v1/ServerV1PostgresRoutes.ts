@@ -245,7 +245,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           res.status(403).json({ error: 'Forbidden', message: 'A key must belong to a team member; sign in with your API key' });
           return;
         }
-        const raw = `cm_${randomBytes(24).toString('hex')}`;
+        const raw = `mi_${randomBytes(24).toString('hex')}`;
         const keyHash = createHash('sha256').update(raw).digest('hex');
         const expiresAt = body.expiresInDays
           ? new Date(Date.now() + body.expiresInDays * 86_400_000)
@@ -1144,7 +1144,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // Remote authenticated MCP endpoint. The "secure MCP link" a user pastes
     // into Claude Code (or any MCP client) to recall their cloud memory:
     //   claude mcp add --transport http memindex <base>/v1/mcp \
-    //     --header "Authorization: Bearer cm_..."
+    //     --header "Authorization: Bearer mi_..."
     // Same readAuth (memories:read) + team/project scoping + audit trail as
     // /v1/search, so it reads identical data through identical guards. Stateless
     // streamable-HTTP: one transport + server per request, bound to this key's team.

@@ -2,6 +2,9 @@
 
 > A long-form report on what was built across server-beta Phases 4–13, how it integrates with the rest of MemIndex, what changes for single users, and how the substrate is shaped for team-scale shared memory. Concludes with concrete product ideas that fall out of the architecture and an honest list of what hasn't been built yet.
 
+New server keys now begin with `mi_`. Existing `cmem_` and `cm_` keys keep working.
+The examples below retain the key format used when this report was written.
+
 ---
 
 ## 1. TL;DR

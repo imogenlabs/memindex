@@ -2,6 +2,10 @@
 
 > ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-99 local write authorization)
 >
+> **Recognisable server keys:** new hosted/server API keys begin with `mi_`; existing `cmem_` and `cm_`
+> keys keep working without rotation. Auto-redaction recognises both current and legacy key formats.
+> SQLite keeps salted scrypt hashes for new keys and accepts legacy SHA-256 hashes; Postgres retains SHA-256.
+>
 > **Local worker write authorization:** every unsafe HTTP method now requires the per-install
 > `worker-secret` (random 256-bit value, owner-only file in the data directory) and same-origin
 > browser requests (including explicitly configured HTTPS viewer origins behind HTTP proxies).
