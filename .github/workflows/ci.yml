@@ -48,9 +48,9 @@ jobs:
             docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '20'
 
@@ -118,7 +118,7 @@ jobs:
         run: bun test openclaw --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/openclaw
 
       - name: Install uv (Python coverage for the Hermes provider)
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v7
 
       # AMEM-54: the Hermes provider is Python (standard library only). Its own
       # unit tests run here; tests/integration/hermes-worker-e2e.test.ts (in the
@@ -135,7 +135,7 @@ jobs:
       # AMEM-81: the coverage files go to the `coverage` job through the Actions
       # cache, not artifact storage (the org's artifact allowance is full).
       - name: Hand coverage to the gate job
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-build-${{ github.run_attempt }}
@@ -189,9 +189,9 @@ jobs:
           - { shard: 3, min_tests: 2070 }
           - { shard: 4, min_tests: 1999 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '20'
 
@@ -258,7 +258,7 @@ jobs:
           fi
 
       - name: Hand coverage to the gate job
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-${{ matrix.shard }}-${{ github.run_attempt }}
@@ -273,14 +273,14 @@ jobs:
     runs-on: [self-hosted, linux, x64, r730xd]
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '20'
 
       - name: Collect coverage from the build job
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-build-${{ github.run_attempt }}
@@ -291,28 +291,28 @@ jobs:
 
       # Each restore lands in .coverage-ci; the shards wrote distinct subfolders.
       - name: Collect coverage from shard 1
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-1-${{ github.run_attempt }}
           restore-keys: coverage-${{ github.run_id }}-shard-1-
           fail-on-cache-miss: true
       - name: Collect coverage from shard 2
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-2-${{ github.run_attempt }}
           restore-keys: coverage-${{ github.run_id }}-shard-2-
           fail-on-cache-miss: true
       - name: Collect coverage from shard 3
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-3-${{ github.run_attempt }}
           restore-keys: coverage-${{ github.run_id }}-shard-3-
           fail-on-cache-miss: true
       - name: Collect coverage from shard 4
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-4-${{ github.run_attempt }}
@@ -347,7 +347,7 @@ jobs:
             docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Test (agent-cost-report skill, Python)
         run: |
           python3 --version
@@ -368,9 +368,9 @@ jobs:
     runs-on: [self-hosted, macOS]
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '20'
 
@@ -447,9 +447,9 @@ jobs:
             docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '20'
 
@@ -496,9 +496,9 @@ jobs:
             docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '20'
 
@@ -509,11 +509,10 @@ jobs:
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
-      - name: Install uv (with cache)
-        uses: astral-sh/setup-uv@v5
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
         with:
-          enable-cache: true
-          cache-python: true
+          enable-cache: false
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
@@ -580,9 +579,9 @@ jobs:
             docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '20'
 
@@ -639,9 +638,9 @@ jobs:
             docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '20'
 
