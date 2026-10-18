@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, mock, spyOn } fr
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
 import * as realInfrastructure from '../../src/services/infrastructure/index.js';
 import * as realHealthMonitor from '../../src/services/infrastructure/HealthMonitor.js';
 import * as realSupervisor from '../../src/supervisor/index.js';
@@ -128,6 +129,7 @@ describe('Windows orphaned-listener wedge after the version recycle (#3416)', ()
     process.env.MEMINDEX_WORKER_SCRIPT_PATH = scriptPath;
     dataDir = join(scriptDir, 'data');
     mkdirSync(dataDir);
+    getOrCreateWorkerSecret(dataDir);
     process.env.MEMINDEX_DATA_DIR = dataDir;
     global.fetch = mock((url: string | URL | Request, init?: RequestInit) => {
       const target = typeof url === 'string' ? url : url.toString();

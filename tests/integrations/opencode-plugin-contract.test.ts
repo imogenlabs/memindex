@@ -1,4 +1,4 @@
-import { describe, it, expect } from "bun:test";
+import { afterEach, beforeEach, describe, it, expect } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +12,22 @@ import {
 } from "../../src/integrations/opencode-plugin/contract";
 import { normalizePlatformSource } from "../../src/shared/platform-source";
 import { isConnectionRefusedError } from "../../src/shared/connection-errors";
+import { getOrCreateWorkerSecret } from "../../src/shared/worker-auth.js";
+import { removeTree } from "../../src/shared/safe-remove.js";
+
+let workerDataDir: string;
+let previousDataDir: string | undefined;
+beforeEach(() => {
+  previousDataDir = process.env.MEMINDEX_DATA_DIR;
+  workerDataDir = mkdtempSync(join(tmpdir(), "opencode-worker-"));
+  getOrCreateWorkerSecret(workerDataDir);
+  process.env.MEMINDEX_DATA_DIR = workerDataDir;
+});
+afterEach(() => {
+  if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+  else process.env.MEMINDEX_DATA_DIR = previousDataDir;
+  removeTree(workerDataDir, tmpdir());
+});
 
 /**
  * Regression guard for plan-08 (OpenCode event-contract correctness).
@@ -148,6 +164,7 @@ describe("OpenCode plugin event contract", () => {
 
   it("uses the persisted worker port in OpenCode worker requests", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "memindex-opencode-settings-"));
+    getOrCreateWorkerSecret(dataDir);
     const originalDataDir = process.env.MEMINDEX_DATA_DIR;
     const originalPort = process.env.MEMINDEX_WORKER_PORT;
     process.env.MEMINDEX_DATA_DIR = dataDir;

@@ -16,6 +16,7 @@ const cleanup: Array<() => void | Promise<unknown>> = [];
 let port = 0;
 try {
  const cwd = join(process.env.MEMINDEX_DATA_DIR!, 'owned-project'); mkdirSync(join(cwd,'src'),{recursive:true});
+ writeFileSync(join(process.env.MEMINDEX_DATA_DIR!, 'worker-secret'), 'a'.repeat(64), { mode: 0o600, flag: 'wx' });
  const relative = 'src/owned.ts'; const filePath = join(cwd,relative);
  const operation = ['read','string-result','canonical-read'].includes(kind) ? 'read' : kind;
  writeFileSync(filePath,operation === 'read' ? 'old\n' : 'new\n');
@@ -39,6 +40,7 @@ try {
  const server = Bun.serve({hostname:'127.0.0.1',port:0,async fetch(req){
   const url=new URL(req.url);const body:any=await req.json();
   if(url.pathname==='/api/sessions/observations'){
+   assert.equal(req.headers.get('X-Memindex-Secret'), 'a'.repeat(64));
    captured=body;const result=await ingestObservation({contentSessionId:body.contentSessionId,cwd:body.cwd,platformSource:body.platform_source,
     toolName:body.tool_name,toolInput:body.tool_input,toolResponse:body.tool_response});markIngested();return Response.json(result);
   }

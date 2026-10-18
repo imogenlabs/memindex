@@ -27,6 +27,12 @@ It works with Claude Code and Codex.
 4. **The vector store** lets search match meaning, not just exact words.
 5. **The search tools** are what the agent calls to look things up.
 
+## Local access
+
+The local worker requires a private installation key before accepting changes. Hooks and the command line send it automatically. Open the viewer using the link from MemIndex to authorize changes there. Reading memory keeps its existing access rules.
+
+The key is stored with owner-only permissions. This protects the HTTP interface; programs running under your account or as root can still read the key. See [local worker security](docs/local-worker-security.md).
+
 ## Requirements
 
 - Node.js 20 or newer
@@ -39,6 +45,7 @@ It works with Claude Code and Codex.
 ```sh
 npm install
 npm run typecheck
+npm run test:worker-auth
 npm run build
 bun test tests
 ```

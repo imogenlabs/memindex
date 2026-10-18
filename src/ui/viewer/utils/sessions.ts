@@ -1,5 +1,6 @@
 import type { SessionCatalogEntry, StreamEvent } from '../types';
 import { API_ENDPOINTS } from '../constants/api';
+import { viewerWriteHeaders } from './worker-auth';
 
 /**
  * A session is identified by (platform_source, content_session_id): the same
@@ -86,7 +87,7 @@ export function describeSessionDeleteFailure(status: number): string {
  */
 export async function deleteSession(ref: SessionRef, fetchImpl: typeof fetch = fetch): Promise<void> {
   const url = `${API_ENDPOINTS.SESSIONS}/${encodeURIComponent(ref.platformSource)}/${encodeURIComponent(ref.contentSessionId)}`;
-  const response = await fetchImpl(url, { method: 'DELETE' }).catch(() => {
+  const response = await fetchImpl(url, { method: 'DELETE', headers: viewerWriteHeaders() }).catch(() => {
     throw new Error('Not deleted: the memindex worker could not be reached.');
   });
   if (!response.ok) {

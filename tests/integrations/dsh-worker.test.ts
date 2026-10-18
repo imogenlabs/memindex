@@ -1,8 +1,21 @@
 // Adapted from Bleed00/dsh-claude-mem, Apache-2.0; see dsh/LICENSE.
-import { describe, expect, it, mock, afterEach } from 'bun:test'
+import { describe, expect, it, mock, beforeEach, afterEach } from 'bun:test'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js'
+import { removeTree } from '../../src/shared/safe-remove.js'
 import { WorkerClient } from '../../src/integrations/dsh-plugin/worker.js'
 
 const originalFetch = globalThis.fetch;
+let dataDir: string;
+let previousDataDir: string | undefined;
+beforeEach(() => {
+  previousDataDir = process.env.MEMINDEX_DATA_DIR;
+  dataDir = mkdtempSync(join(tmpdir(), 'dsh-worker-'));
+  getOrCreateWorkerSecret(dataDir);
+  process.env.MEMINDEX_DATA_DIR = dataDir;
+});
 function stubFetchGlobal(value: any): void { globalThis.fetch = value; }
 
 const limits = { baseUrl: 'http://127.0.0.1:39999', timeoutMs: 30_000 }
@@ -18,6 +31,9 @@ function stubFetch(body: unknown): void {
 
 afterEach(() => {
   globalThis.fetch = originalFetch
+  if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+  else process.env.MEMINDEX_DATA_DIR = previousDataDir;
+  removeTree(dataDir, tmpdir());
 })
 
 describe('WorkerClient.search', () => {

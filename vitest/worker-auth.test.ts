@@ -1,0 +1,200 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import path from 'node:path';
+import { Server } from '../src/services/server/Server';
+import { authenticatedViewerUrl, getOrCreateWorkerSecret, readWorkerSecret, withWorkerAuth, WORKER_SECRET_HEADER } from '../src/shared/worker-auth';
+import { clearPortCache, workerHttpRequest } from '../src/shared/worker-utils';
+import { createHarnessWorkerClient } from '../src/integrations/harness-worker';
+
+const fixtureRoot = path.resolve('.scratch/auth-tests');
+mkdirSync(fixtureRoot, { recursive: true });
+const fixture = () => mkdtempSync(path.join(fixtureRoot, 'install-'));
+const dataDir = fixture();
+let restarts = 0;
+let earlyWrites = 0;
+const server = new Server({
+  localWorkerDataDir: dataDir,
+  originPolicy: { allowedOrigins: [], workerHost: '127.0.0.1' },
+  getInitializationComplete: () => true, getMcpReady: () => true,
+  onShutdown: async () => {}, onRestart: async () => { restarts++; },
+  workerPath: 'test', getAiStatus: () => ({ provider: 'test', authMethod: 'test', lastInteraction: null }),
+  preBodyParserRoutes: [{ setupRoutes(app) {
+    app.post('/early', (_req, res) => { earlyWrites++; res.json({ written: true }); });
+  } }],
+});
+let writes = 0;
+for (const method of ['post', 'put', 'patch', 'delete'] as const) {
+  server.app[method]('/write', (_req, res) => { writes++; res.json({ written: true }); });
+}
+server.app.get('/read', (_req, res) => res.json({ readable: true }));
+let base: string;
+const secret = readWorkerSecret(dataDir);
+const authHeaders = () => ({ [WORKER_SECRET_HEADER]: secret });
+beforeAll(async () => {
+  await server.listen(0, '127.0.0.1');
+  const address = server.getHttpServer()!.address() as { port: number };
+  base = `http://127.0.0.1:${address.port}`;
+  vi.stubEnv('MEMINDEX_DATA_DIR', dataDir);
+  vi.stubEnv('MEMINDEX_WORKER_HOST', '127.0.0.1');
+  vi.stubEnv('MEMINDEX_WORKER_PORT', String(address.port));
+  vi.stubEnv('MEMINDEX_MANAGED', 'false');
+  clearPortCache();
+});
+afterAll(async () => {
+  await new Promise<void>((resolve, reject) => server.getHttpServer()!.close(err => err ? reject(err) : resolve()));
+  vi.unstubAllEnvs();
+  clearPortCache();
+});
+
+describe('local worker write boundary', () => {
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    it(`refuses unauthenticated ${method} before the handler`, async () => {
+      const before = writes;
+      expect([401, 403]).toContain((await fetch(`${base}/write`, { method })).status);
+      expect(writes).toBe(before);
+    });
+    it(`accepts authenticated ${method}`, async () => {
+      const before = writes;
+      const response = await fetch(`${base}/write`, { method, headers: authHeaders() });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ written: true });
+      expect(writes).toBe(before + 1);
+    });
+  }
+  it('refuses a wrong secret', async () => {
+    const before = writes;
+    const wrong = `${secret[0] === '0' ? '1' : '0'}${secret.slice(1)}`;
+    const response = await fetch(`${base}/write`, { method: 'POST', headers: { [WORKER_SECRET_HEADER]: wrong } });
+    expect(response.status).toBe(401);
+    expect(writes).toBe(before);
+  });
+  for (const origin of ['https://foreign.example', 'http://127.0.0.1:1', 'null']) {
+    it(`refuses foreign Origin ${origin} even with the secret`, async () => {
+      const before = writes;
+      const response = await fetch(`${base}/write`, { method: 'POST', headers: { ...authHeaders(), Origin: origin } });
+      expect(response.status).toBe(403);
+      expect(writes).toBe(before);
+    });
+  }
+  it('accepts the exact viewer origin with the secret', async () => {
+    const before = writes;
+    expect((await fetch(`${base}/write`, { method: 'POST', headers: { ...authHeaders(), Origin: base } })).status).toBe(200);
+    expect(writes).toBe(before + 1);
+  });
+  it('refuses an untrusted Host even with the secret', async () => {
+    const before = writes;
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const request = httpRequest(`${base}/write`, {
+        method: 'POST', headers: { ...authHeaders(), Host: 'attacker.example' }, timeout: 5000,
+      }, response => {
+        response.resume();
+        response.on('end', () => resolve(response.statusCode));
+        response.on('error', reject);
+      });
+      request.on('timeout', () => request.destroy(new Error('Host rejection request timed out')));
+      request.on('error', reject);
+      request.end();
+    });
+    expect(status).toBe(403);
+    expect(writes).toBe(before);
+  });
+  it('refuses unauthenticated malformed JSON before parsing it', async () => {
+    const before = writes;
+    const response = await fetch(`${base}/write`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{invalid',
+    });
+    expect(response.status).toBe(401);
+    expect(writes).toBe(before);
+  });
+  it('protects routes registered before the JSON parser', async () => {
+    const before = earlyWrites;
+    expect([401, 403]).toContain((await fetch(`${base}/early`, { method: 'POST' })).status);
+    expect(earlyWrites).toBe(before);
+    expect((await fetch(`${base}/early`, { method: 'POST', headers: authHeaders() })).status).toBe(200);
+    expect(earlyWrites).toBe(before + 1);
+  });
+  it('protects admin routes and lets authenticated requests reach their handler', async () => {
+    const before = restarts;
+    expect((await fetch(`${base}/api/admin/restart`, { method: 'POST' })).status).toBe(401);
+    expect(restarts).toBe(before);
+    expect((await fetch(`${base}/api/admin/promote`, { method: 'POST' })).status).toBe(401);
+    const response = await fetch(`${base}/api/admin/promote`, { method: 'POST', headers: authHeaders() });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: 'not_standby' });
+    expect(restarts).toBe(before);
+  });
+  it('keeps the hook and CLI workerHttpRequest path working', async () => {
+    const before = writes;
+    const response = await workerHttpRequest('/write', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from: 'hook' }),
+    });
+    expect(response.status).toBe(200);
+    expect(writes).toBe(before + 1);
+  });
+  it('keeps the native harness client path working', async () => {
+    const before = writes;
+    const response = await createHarnessWorkerClient().post('/write', { from: 'harness' });
+    expect(response.status).toBe(200);
+    expect(writes).toBe(before + 1);
+  });
+  it('keeps reads open', async () => {
+    expect((await fetch(`${base}/read`)).status).toBe(200);
+  });
+});
+
+describe('per-install worker secret', () => {
+  it('passes open reads through without requiring a secret file', () => {
+    const init: RequestInit = { method: 'GET', headers: { Accept: 'application/json' } };
+    expect(withWorkerAuth(init, fixture())).toBe(init);
+  });
+  it('fails closed when a write client has no secret file', () => {
+    expect(() => withWorkerAuth({ method: 'POST' }, fixture())).toThrow();
+  });
+  it('puts a launcher secret only in the viewer URL fragment', () => {
+    const dir = fixture();
+    const secret = getOrCreateWorkerSecret(dir);
+    const url = new URL(authenticatedViewerUrl('http://localhost:38777/restart?tab=settings#existing=keep', dir));
+    expect(url.pathname).toBe('/restart');
+    expect(url.search).toBe('?tab=settings');
+    expect(new URLSearchParams(url.hash.slice(1)).get('worker-secret')).toBe(secret);
+    expect(new URLSearchParams(url.hash.slice(1)).get('existing')).toBe('keep');
+    url.hash = '';
+    expect(url.toString()).not.toContain(secret);
+  });
+  it('creates a random owner-only secret and keeps it across starts', () => {
+    const firstDir = fixture();
+    const first = getOrCreateWorkerSecret(firstDir);
+    expect(first).toMatch(/^[a-f0-9]{64}$/);
+    expect(readFileSync(path.join(firstDir, 'worker-secret'), 'utf8')).toBe(first);
+    expect(getOrCreateWorkerSecret(firstDir)).toBe(first);
+    expect(readWorkerSecret(firstDir)).toBe(first);
+    expect(getOrCreateWorkerSecret(fixture())).not.toBe(first);
+    if (process.platform !== 'win32') {
+      expect(statSync(path.join(firstDir, 'worker-secret')).mode & 0o777).toBe(0o600);
+    }
+  });
+  it('refuses a malformed existing secret without replacing it', () => {
+    const dir = fixture();
+    const target = path.join(dir, 'worker-secret');
+    writeFileSync(target, 'invalid', { mode: 0o600 });
+    expect(() => getOrCreateWorkerSecret(dir)).toThrow();
+    expect(readFileSync(target, 'utf8')).toBe('invalid');
+  });
+  it.skipIf(process.platform === 'win32')('refuses a secret readable by other users', () => {
+    const dir = fixture();
+    getOrCreateWorkerSecret(dir);
+    chmodSync(path.join(dir, 'worker-secret'), 0o644);
+    expect(() => readWorkerSecret(dir)).toThrow(/owner-only/);
+    expect(() => getOrCreateWorkerSecret(dir)).toThrow(/owner-only/);
+  });
+  it.skipIf(process.platform === 'win32')('refuses a symlink instead of following or replacing it', () => {
+    const dir = fixture();
+    const target = path.join(dir, 'elsewhere');
+    writeFileSync(target, 'a'.repeat(64), { mode: 0o600 });
+    symlinkSync(target, path.join(dir, 'worker-secret'));
+    expect(() => readWorkerSecret(dir)).toThrow();
+    expect(() => getOrCreateWorkerSecret(dir)).toThrow();
+    expect(readFileSync(target, 'utf8')).toBe('a'.repeat(64));
+  });
+});

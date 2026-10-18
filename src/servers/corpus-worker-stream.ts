@@ -1,3 +1,4 @@
+import { withWorkerAuth } from '../shared/worker-auth.js';
 /**
  * MCP-side client for the long corpus endpoints (build / rebuild / prime /
  * reprime / query). Asks the worker for SSE (`Accept: text/event-stream`), then
@@ -42,11 +43,11 @@ export async function postCorpusRequestOverSse(
 ): Promise<unknown> {
   const streamed = await fetchStreamWithIdleTimeout(
     buildWorkerUrl(endpoint),
-    {
+    withWorkerAuth({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify(body),
-    },
+    }),
     { idleTimeoutMs: timing.idleTimeoutMs, absoluteCapMs: timing.absoluteCapMs }
   );
 

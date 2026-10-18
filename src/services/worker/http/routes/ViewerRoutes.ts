@@ -88,6 +88,23 @@ const RESTART_PAGE_HTML = `<!doctype html>
   const status = document.getElementById('status');
 
   const outgoingPid = ${process.pid};
+  const secretKey = 'memindex-worker-secret';
+  let workerSecret;
+  try {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const incomingSecret = params.get('worker-secret');
+    if (incomingSecret && /^[a-f0-9]{64}$/.test(incomingSecret)) {
+      sessionStorage.setItem(secretKey, incomingSecret);
+      params.delete('worker-secret');
+      const remaining = params.toString();
+      history.replaceState(history.state, '', location.pathname + location.search + (remaining ? '#' + remaining : ''));
+    }
+    workerSecret = sessionStorage.getItem(secretKey);
+  } catch {}
+  if (!workerSecret || !/^[a-f0-9]{64}$/.test(workerSecret)) {
+    button.disabled = true;
+    status.textContent = 'Open the viewer from MemIndex to authorize changes, then try again.';
+  }
 
   // A stalled connection or JSON body must not hold the recovery page forever.
   // Each operation is bounded, within the same overall restart deadline.
@@ -136,7 +153,14 @@ const RESTART_PAGE_HTML = `<!doctype html>
     status.textContent = 'Restarting…';
     const deadlineMs = Date.now() + 60000;
     try {
-      await withRequestDeadline(deadlineMs, signal => fetch('/api/admin/restart', { method: 'POST', signal }));
+      const response = await withRequestDeadline(deadlineMs, signal => fetch('/api/admin/restart', {
+        method: 'POST', signal, headers: { 'X-Memindex-Secret': workerSecret }
+      }));
+      if (response.status === 401 || response.status === 403) {
+        status.textContent = 'Open the viewer from MemIndex to authorize changes, then try again.';
+        button.disabled = false;
+        return;
+      }
     } catch {
       // The worker often dies before the response lands — that is the restart
       // working, so fall through to the health poll either way.
@@ -229,6 +253,7 @@ export class ViewerRoutes extends BaseRouteHandler {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
     res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     res.send(RESTART_PAGE_HTML);
   });
 

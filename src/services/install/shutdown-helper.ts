@@ -1,5 +1,6 @@
 import { createConnection } from 'node:net';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
+import { getOrCreateWorkerSecret, withWorkerAuth } from '../../shared/worker-auth.js';
 import { readOwnedWorkerPidInfo, verifyWorkerPidFileOwnership, type PidInfo } from '../../supervisor/process-registry.js';
 
 /**
@@ -119,10 +120,12 @@ export async function shutdownWorkerAndWait(
 
   let shutdownAccepted = false;
   try {
-    const response = await fetch(`http://127.0.0.1:${portNumber}/api/admin/shutdown`, {
+    // Seed upgraded installations before asking their older worker to stop.
+    getOrCreateWorkerSecret();
+    const response = await fetch(`http://127.0.0.1:${portNumber}/api/admin/shutdown`, withWorkerAuth({
       method: 'POST',
       signal: AbortSignal.timeout(SHUTDOWN_REQUEST_TIMEOUT_MS),
-    });
+    }));
     if (!response.ok) {
       // Something answered but refused to shut down: fail closed, never wait.
       return ownedWorker

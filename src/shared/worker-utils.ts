@@ -1,3 +1,4 @@
+import { withWorkerAuth } from './worker-auth.js';
 import path from "path";
 import { randomUUID } from "crypto";
 import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync, unlinkSync } from "fs";
@@ -534,8 +535,9 @@ export function workerHttpRequest(
     init.body = options.body;
   }
 
+  const authenticatedInit = withWorkerAuth(init);
   if (options.idleTimeoutMs !== undefined && options.idleTimeoutMs > 0) {
-    return fetchWithIdleTimeout(url, init, {
+    return fetchWithIdleTimeout(url, authenticatedInit, {
       idleTimeoutMs: options.idleTimeoutMs,
       absoluteCapMs: options.timeoutMs,
     }).then((result) => new Response(result.text.length > 0 ? result.text : null, {
@@ -547,9 +549,9 @@ export function workerHttpRequest(
 
   const timeoutMs = options.timeoutMs ?? getWorkerApiRequestTimeoutMs();
   if (timeoutMs > 0) {
-    return fetchWithTimeout(url, init, timeoutMs);
+    return fetchWithTimeout(url, authenticatedInit, timeoutMs);
   }
-  return workerFetch(url, init);
+  return workerFetch(url, authenticatedInit);
 }
 
 async function isWorkerHealthy(timeoutMs: number): Promise<boolean> {
@@ -1455,7 +1457,7 @@ async function waitForStandby(
 
 async function promoteStandby(record: WorkerStandbyRecord, timeoutMs: number): Promise<string | null> {
   try {
-    const response = await fetchWithTimeout(standbyUrl(record.port, '/api/admin/promote'), { method: 'POST' }, timeoutMs);
+    const response = await fetchWithTimeout(standbyUrl(record.port, '/api/admin/promote'), withWorkerAuth({ method: 'POST' }), timeoutMs);
     if (response.ok) return null;
     const body = await response.json().catch(() => ({})) as { message?: unknown };
     return typeof body.message === 'string' ? body.message : `HTTP ${response.status}`;

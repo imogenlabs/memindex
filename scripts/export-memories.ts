@@ -7,6 +7,7 @@ import { SettingsDefaultsManager } from '../src/shared/SettingsDefaultsManager.j
 import { resolveDataDir } from '../src/shared/paths.js';
 import { writeJsonFileAtomic } from '../src/shared/atomic-json.js';
 import { formatHostForUrl } from '../src/shared/worker-url.js';
+import { withWorkerAuth } from '../src/shared/worker-auth.js';
 import type {
   ObservationRecord,
   SdkSessionRecord,
@@ -99,11 +100,11 @@ export async function exportMemories(query: string, outputFile: string, project?
   console.log('📡 Fetching SDK sessions metadata...');
   let sessions: SdkSessionRecord[] = [];
   if (memorySessionIds.size > 0 || promptIds.length > 0) {
-    const sessionsResponse = await fetchWithTimeout(`${baseUrl}/api/sdk-sessions/batch`, {
+    const sessionsResponse = await fetchWithTimeout(`${baseUrl}/api/sdk-sessions/batch`, withWorkerAuth({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ memorySessionIds: Array.from(memorySessionIds), ...(promptIds.length > 0 ? { promptIds } : {}) })
-    });
+    }));
     if (sessionsResponse.ok) {
       sessions = await sessionsResponse.json();
     } else {

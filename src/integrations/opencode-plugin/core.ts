@@ -17,6 +17,7 @@ import { normalizePlatformSource } from "../../shared/platform-source.js";
 import { isConnectionRefusedError } from "../../shared/connection-errors.js";
 import { formatHostForUrl } from "../../shared/worker-url.js";
 import { retryWhileRefused } from "./worker-retry.js";
+import { withWorkerAuth } from "../../shared/worker-auth.js";
 
 export interface OpenCodeClient {
   session?: {
@@ -79,12 +80,12 @@ function errorMessage(error: unknown): string {
 /** One POST attempt. Resolves true when the worker refused the connection (not running yet). */
 async function postToWorker(fetchImpl: typeof fetch, path: string, payload: string): Promise<boolean> {
   try {
-    const response = await fetchImpl(`${WORKER_BASE_URL}${path}`, {
+    const response = await fetchImpl(`${WORKER_BASE_URL}${path}`, withWorkerAuth({
       method: "POST",
       headers: JSON_HEADERS,
       body: payload,
       signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
-    });
+    }));
     if (!response.ok) {
       console.warn(`[memindex] Worker POST ${path} returned ${response.status}`);
     }

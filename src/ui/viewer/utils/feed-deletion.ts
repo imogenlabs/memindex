@@ -1,4 +1,5 @@
 import type { FeedItemType, StreamEvent } from '../types';
+import { viewerWriteHeaders } from './worker-auth';
 
 /**
  * Rows the viewer offers to delete. Prompts are left out: deleting one shifts
@@ -30,7 +31,9 @@ export async function deleteFeedItem(
   id: number,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
-  const response = await fetchImpl(`${DELETE_ENDPOINTS[itemType]}/${id}`, { method: 'DELETE' }).catch(() => {
+  const response = await fetchImpl(`${DELETE_ENDPOINTS[itemType]}/${id}`, {
+    method: 'DELETE', headers: viewerWriteHeaders(),
+  }).catch(() => {
     throw new Error('Not deleted: the memindex worker could not be reached.');
   });
   if (!response.ok) {

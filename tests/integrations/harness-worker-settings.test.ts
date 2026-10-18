@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveHarnessWorkerUrl } from '../../src/integrations/harness-worker.js';
+import { getOrCreateWorkerSecret } from '../../src/shared/worker-auth.js';
 
 let dir: string;
 let previous: Record<string, string | undefined>;
@@ -13,6 +14,7 @@ const keys = [
 beforeEach(() => {
   previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   dir = mkdtempSync(join(tmpdir(), 'cmem-harness-settings-'));
+  getOrCreateWorkerSecret(dir);
   process.env.MEMINDEX_DATA_DIR = dir;
   delete process.env.MEMINDEX_WORKER_HOST; delete process.env.MEMINDEX_WORKER_PORT;
   delete process.env.AGENT_MEM_WORKER_PORT; delete process.env.CLAUDE_MEM_WORKER_PORT;

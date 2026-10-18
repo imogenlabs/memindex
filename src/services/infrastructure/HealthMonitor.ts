@@ -4,6 +4,7 @@ import { logger } from '../../utils/logger.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { isConnectionRefusedError, isUnbindablePortError } from '../../shared/connection-errors.js';
+import { getOrCreateWorkerSecret, withWorkerAuth } from '../../shared/worker-auth.js';
 
 function getWorkerHost(): string {
   return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_WORKER_HOST;
@@ -29,10 +30,12 @@ async function httpRequestToWorker(
   method: string = 'GET',
   timeoutMs: number = HEALTH_PROBE_TIMEOUT_MS,
 ): Promise<{ ok: boolean; statusCode: number; body: string }> {
-  const response = await fetch(`http://${formatHostForUrl(getWorkerHost())}:${port}${endpointPath}`, {
+  const init: RequestInit = {
     method,
     signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
-  });
+  };
+  const response = await fetch(`http://${formatHostForUrl(getWorkerHost())}:${port}${endpointPath}`,
+    method === 'GET' || method === 'HEAD' ? init : withWorkerAuth(init));
   let body = '';
   try {
     body = await response.text();
@@ -254,6 +257,8 @@ export async function waitForPortFree(port: number, timeoutMs: number = 10000): 
 
 export async function httpShutdown(port: number, reason: 'stop' | 'restart' = 'stop'): Promise<boolean> {
   try {
+    // Older workers have no secret yet and ignore the additional header.
+    getOrCreateWorkerSecret();
     // The CLI restart path stops the worker through this same endpoint; the
     // reason tag lets the worker report shutdown_reason: 'restart' on its
     // worker_stopped telemetry instead of a generic 'stop'.

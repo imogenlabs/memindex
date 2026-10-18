@@ -1,7 +1,26 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { getOrCreateWorkerSecret } from "../../src/shared/worker-auth.js";
+import { removeTree } from "../../src/shared/safe-remove.js";
 import MemIndexPlugin from "../../src/integrations/opencode-plugin/index";
 import * as pluginEntry from "../../src/integrations/opencode-plugin/index";
 import { REFUSED_RETRY_DELAYS_MS, retryWhileRefused } from "../../src/integrations/opencode-plugin/worker-retry";
+
+let dataDir: string;
+let previousDataDir: string | undefined;
+beforeEach(() => {
+  previousDataDir = process.env.MEMINDEX_DATA_DIR;
+  dataDir = mkdtempSync(join(tmpdir(), "opencode-worker-retry-"));
+  getOrCreateWorkerSecret(dataDir);
+  process.env.MEMINDEX_DATA_DIR = dataDir;
+});
+afterEach(() => {
+  if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+  else process.env.MEMINDEX_DATA_DIR = previousDataDir;
+  removeTree(dataDir, tmpdir());
+});
 
 // #4091: OpenCode-only users have nothing that starts the worker before the
 // first hooks fire; the MCP server OpenCode launches (#3621) starts it. A

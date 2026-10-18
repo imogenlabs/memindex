@@ -124,7 +124,12 @@ async function main() {
     console.log(`Worker from the installed release answered ${base}/api/readiness with 200.`);
 
     try {
-      await fetch(`${base}/api/admin/shutdown`, { method: 'POST', signal: AbortSignal.timeout(5_000) });
+      const secret = fs.readFileSync(path.join(dataDir, 'worker-secret'), 'utf8').trim();
+      await fetch(`${base}/api/admin/shutdown`, {
+        method: 'POST',
+        headers: { 'X-Memindex-Secret': secret },
+        signal: AbortSignal.timeout(5_000),
+      });
     } catch {
       // the kill below covers it
     }

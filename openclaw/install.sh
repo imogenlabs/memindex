@@ -1691,7 +1691,12 @@ main() {
 
       if [[ "$needs_restart" == "true" ]]; then
         info "Stopping existing worker..."
-        curl -s -X POST "http://127.0.0.1:${WORKER_PORT}/api/admin/shutdown" >/dev/null 2>&1 || true
+        local secret_file="${HOME}/.memindex/worker-secret"
+        if [[ -r "$secret_file" ]]; then
+          # Feed the header through stdin so the secret never enters curl's arguments.
+          { printf 'X-Memindex-Secret: '; cat "$secret_file"; printf '\n'; } |
+            curl -s -H @- -X POST "http://127.0.0.1:${WORKER_PORT}/api/admin/shutdown" >/dev/null 2>&1 || true
+        fi
         sleep 2
 
         if check_worker_port; then

@@ -1,4 +1,4 @@
-import { describe, it, expect, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, it, expect, spyOn } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { saveStatusClass } from '../../src/ui/viewer/components/ContextSettingsModal';
@@ -7,6 +7,19 @@ import { describeSaveFailure, SAVE_ERROR_MAX_CHARS } from '../../src/ui/viewer/u
 
 const REPRO_PATH = join(import.meta.dir, '../fixtures/settings-save-error-repro.json');
 const reproRaw = readFileSync(REPRO_PATH, 'utf-8').trim();
+
+let previousWindow: PropertyDescriptor | undefined;
+beforeEach(() => {
+  previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    location: { hash: '' },
+    sessionStorage: { getItem: (key: string) => key === 'memindex-worker-secret' ? 'a'.repeat(64) : null },
+  } });
+});
+afterEach(() => {
+  if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+  else Reflect.deleteProperty(globalThis, 'window');
+});
 
 describe('describeSaveFailure', () => {
   describe('base-fails/head-passes: captured 400 validator body from the issue fixture', () => {

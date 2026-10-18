@@ -58,10 +58,20 @@ memindex = importlib.import_module("memindex")
 client_module = importlib.import_module("memindex.client")
 
 
+def worker_directory():
+    directory = tempfile.TemporaryDirectory(prefix="hermes-worker-")
+    path = os.path.join(directory.name, "worker-secret")
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+        handle.write("a" * 64)
+    return directory
+
+
 class FakeMemIndex:
     """Records every request; `replies` maps a path prefix to (status, body)."""
 
     def __init__(self):
+        self.data = worker_directory()
+        self.data_directory = self.data.name
         self.requests = []
         self.replies = {}
         self.delay = 0.0
@@ -78,6 +88,7 @@ class FakeMemIndex:
                 owner.requests.append({
                     "method": self.command, "path": self.path, "body": body,
                     "authorization": self.headers.get("authorization"),
+                    "worker_secret": self.headers.get("X-Memindex-Secret"),
                 })
                 if owner.delay:
                     time.sleep(owner.delay)
@@ -109,6 +120,7 @@ class FakeMemIndex:
     def close(self):
         self.server.shutdown()
         self.server.server_close()
+        self.data.cleanup()
 
 
 def unused_port():
@@ -122,7 +134,7 @@ class ProviderTest(unittest.TestCase):
         self.fake = FakeMemIndex()
         self.addCleanup(self.fake.close)
         self.cwd = tempfile.mkdtemp(prefix="hermes-project-")
-        self.client = client_module.MemIndexClient(client_module.Config(self.fake.base))
+        self.client = client_module.MemIndexClient(client_module.Config(self.fake.base, data_directory=self.fake.data_directory))
         self.provider = memindex.MemIndexMemoryProvider(client=self.client)
         self.provider.initialize("sess-1", platform="cli", hermes_home="/tmp/h", cwd=self.cwd)
         self.addCleanup(self.provider.shutdown)
@@ -138,6 +150,7 @@ class ProviderTest(unittest.TestCase):
                                       {"role": "assistant", "content": [{"type": "text", "text": "All green"}]}])
         self.drain()
         self.assertEqual(self.fake.paths(), ["/api/sessions/init", "/api/sessions/observations", "/api/sessions/summarize"])
+        self.assertTrue(all(r["worker_secret"] == "a" * 64 for r in self.fake.requests))
         init, observation, summary = (r["body"] for r in self.fake.requests)
         self.assertEqual(init, {"contentSessionId": "sess-1", "prompt": "Fix the failing login test",
                                 "platformSource": "hermes", "cwd": self.cwd})
@@ -276,7 +289,8 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(self.fake.paths(), ["/api/sessions/init"])
 
     def test_an_excluded_checkout_never_leaves_hermes(self):
-        config = client_module.Config(self.fake.base, excluded_projects="other, " + os.path.basename(self.cwd))
+        config = client_module.Config(self.fake.base, excluded_projects="other, " + os.path.basename(self.cwd),
+                                      data_directory=self.fake.data_directory)
         client = client_module.MemIndexClient(config)
         provider = memindex.MemIndexMemoryProvider(client=client)
         provider.initialize("sess-x", cwd=self.cwd)
@@ -307,7 +321,7 @@ class ProviderTest(unittest.TestCase):
 
     def test_scheduled_agents_recall_but_record_nothing(self):
         self.fake.replies["/api/context/semantic"] = (200, {"context": "#4 cron note", "count": 1})
-        client = client_module.MemIndexClient(client_module.Config(self.fake.base))
+        client = client_module.MemIndexClient(client_module.Config(self.fake.base, data_directory=self.fake.data_directory))
         provider = memindex.MemIndexMemoryProvider(client=client)
         provider.initialize("cron-1", cwd=self.cwd, agent_context="cron")
         self.assertEqual(provider.prefetch("a prompt that is long enough to search"), "#4 cron note")
@@ -334,7 +348,9 @@ class ProviderTest(unittest.TestCase):
 
 class FailSoftTest(unittest.TestCase):
     def test_a_stopped_worker_never_raises_and_never_stalls(self):
-        config = client_module.Config("http://127.0.0.1:%d" % unused_port())
+        directory = worker_directory()
+        self.addCleanup(directory.cleanup)
+        config = client_module.Config("http://127.0.0.1:%d" % unused_port(), data_directory=directory.name)
         client = client_module.MemIndexClient(config)
         provider = memindex.MemIndexMemoryProvider(client=client)
         provider.initialize("sess-down")
@@ -355,7 +371,8 @@ class FailSoftTest(unittest.TestCase):
         fake = FakeMemIndex()
         self.addCleanup(fake.close)
         fake.delay = client_module.READ_TIMEOUT_S + 2
-        provider = memindex.MemIndexMemoryProvider(client=client_module.MemIndexClient(client_module.Config(fake.base)))
+        provider = memindex.MemIndexMemoryProvider(client=client_module.MemIndexClient(
+            client_module.Config(fake.base, data_directory=fake.data_directory)))
         provider.initialize("sess-slow")
         started = time.monotonic()
         self.assertEqual(provider.prefetch("a prompt that is long enough to search"), "")
@@ -380,7 +397,8 @@ class RegisterTest(unittest.TestCase):
 
         # Before initialize (Hermes's discovery probes call register too), the hook does nothing.
         hook(tool_name="terminal", args={}, result="r", session_id="s")
-        provider = memindex.MemIndexMemoryProvider(client=client_module.MemIndexClient(client_module.Config(fake.base)))
+        provider = memindex.MemIndexMemoryProvider(client=client_module.MemIndexClient(
+            client_module.Config(fake.base, data_directory=fake.data_directory)))
         provider.initialize("s")
         provider.on_turn_start(1, "run it")
         hook(tool_name="terminal", args={"command": "ls"}, result="a b", session_id="s", tool_call_id="t1",
@@ -400,8 +418,8 @@ class RegisterTest(unittest.TestCase):
                                                 register_hook=lambda name, fn: hooks.append(fn)))
         hook = hooks[0]
         # Each provider owns its client, as it does when Hermes creates it.
-        first_client = client_module.MemIndexClient(client_module.Config(fake.base))
-        second_client = client_module.MemIndexClient(client_module.Config(fake.base))
+        first_client = client_module.MemIndexClient(client_module.Config(fake.base, data_directory=fake.data_directory))
+        second_client = client_module.MemIndexClient(client_module.Config(fake.base, data_directory=fake.data_directory))
         first = memindex.MemIndexMemoryProvider(client=first_client)
         second = memindex.MemIndexMemoryProvider(client=second_client)
         first.initialize("gateway-a")

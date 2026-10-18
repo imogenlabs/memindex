@@ -1,3 +1,4 @@
+import { authenticatedViewerUrl } from '../../shared/worker-auth.js';
 import * as p from '@clack/prompts';
 import { styleText } from 'node:util';
 import { randomUUID } from 'crypto';
@@ -2244,7 +2245,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const workerAlive = finalWorkerState !== 'dead' || workerReady;
   const runtimeLabel = selectedRuntime === 'server' ? 'Server' : 'Worker';
   const runtimeStartCommand = selectedRuntime === 'server' ? 'npx memindex server start' : 'npx memindex start';
-  const workerBaseUrl = `http://${workerUrlHost}:${actualPort}`;
+  const workerBaseUrl = selectedRuntime === 'worker'
+    ? authenticatedViewerUrl(`http://${workerUrlHost}:${actualPort}`)
+    : `http://${workerUrlHost}:${actualPort}`;
   const configuredWorkerBaseUrl = `http://${workerUrlHost}:${workerPort}`;
   const workerHeadline = autoStartSkipped
     ? `${styleText('yellow', '!')} ${runtimeLabel} autostart skipped — start it manually with ${styleText('bold', runtimeStartCommand)}`

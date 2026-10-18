@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { getOrCreateWorkerSecret } from "../../src/shared/worker-auth.js";
+import { removeTree } from "../../src/shared/safe-remove.js";
 import pluginEntry from "../../src/integrations/opencode-plugin/index";
 import {
   setupV2,
@@ -13,6 +17,20 @@ import {
   REAL_OPENCODE_EVENT_TYPES,
   REAL_OPENCODE_V2_EVENT_TYPES,
 } from "../../src/integrations/opencode-plugin/contract";
+
+let dataDir: string;
+let previousDataDir: string | undefined;
+beforeEach(() => {
+  previousDataDir = process.env.MEMINDEX_DATA_DIR;
+  dataDir = mkdtempSync(join(tmpdir(), "opencode-v2-worker-"));
+  getOrCreateWorkerSecret(dataDir);
+  process.env.MEMINDEX_DATA_DIR = dataDir;
+});
+afterEach(() => {
+  if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+  else process.env.MEMINDEX_DATA_DIR = previousDataDir;
+  removeTree(dataDir, tmpdir());
+});
 
 /**
  * OpenCode V2 plugin contract.

@@ -1,3 +1,5 @@
+import { authenticatedViewerUrl } from '../../shared/worker-auth.js';
+import { workerRestartUrl } from '../../shared/observer-health.js';
 // IO discipline (see src/shared/hook-io.ts):
 // - hookSpecificOutput.additionalContext → MODEL_CONTEXT (model consumes; via stdout JSON)
 // - systemMessage                        → USER_HINT (user-visible; via stdout JSON systemMessage)
@@ -266,10 +268,10 @@ export const contextHandler: EventHandler = {
 
     // In server runtime the viewer is served by the server (#2552), not by a
     // local worker, so the link points there.
-    const viewerUrl = serverRuntime ? serverRuntime.serverBaseUrl : getViewerBaseUrl(port);
+    const viewerUrl = serverRuntime ? serverRuntime.serverBaseUrl : authenticatedViewerUrl(getViewerBaseUrl(port));
     const tunnelHint = serverRuntime ? '' : getViewerSshTunnelHint(port);
     const systemMessage = showTerminalOutput && displayContent
-      ? `${displayContent}\n\nView Observations Live @ ${viewerUrl}${tunnelHint ? `\n${tunnelHint}` : ''}`
+      ? `${serverRuntime ? displayContent : displayContent.replace(workerRestartUrl(), authenticatedViewerUrl(workerRestartUrl()))}\n\nView Observations Live @ ${viewerUrl}${tunnelHint ? `\n${tunnelHint}` : ''}`
       : undefined;
     // The terminal copy already carries it when it echoes additionalContext.
     const userNotice = retiredHostedNotice && !systemMessage?.includes(retiredHostedNotice)
