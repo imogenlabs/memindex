@@ -18,6 +18,7 @@ import time
 import types
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -459,6 +460,40 @@ class SettingsTest(unittest.TestCase):
         with open(os.path.join(directory, "settings.json"), "w", encoding="utf-8-sig" if bom else "utf-8") as handle:
             json.dump(doc, handle)
         return directory
+
+    def test_capture_reads_the_secret_using_worker_data_dir_prefix_precedence(self):
+        fake = FakeMemIndex()
+        self.addCleanup(fake.close)
+        home = tempfile.TemporaryDirectory(prefix="hermes-home-")
+        self.addCleanup(home.cleanup)
+        stale_directory = os.path.join(home.name, "stale")
+        port = str(fake.server.server_address[1])
+        variants = [
+            {"CLAUDE_MEM_DATA_DIR": fake.data_directory},
+            {"AGENT_MEM_DATA_DIR": fake.data_directory, "CLAUDE_MEM_DATA_DIR": stale_directory},
+            {"MEMINDEX_DATA_DIR": fake.data_directory, "AGENT_MEM_DATA_DIR": stale_directory,
+             "CLAUDE_MEM_DATA_DIR": stale_directory},
+        ]
+        with patch.dict(os.environ, {"HOME": home.name}):
+            for index, env in enumerate(variants):
+                with self.subTest(env=env):
+                    fake.requests.clear()
+                    config = client_module.Config.resolve(dict(env, MEMINDEX_WORKER_PORT=port))
+                    client = client_module.MemIndexClient(config)
+                    try:
+                        client.record_prompt("prefix-%d" % index, "/work/app", "Capture this prompt")
+                        self.assertTrue(client.flush(5.0))
+                    finally:
+                        client.close()
+                    self.assertEqual(len(fake.requests), 1)
+                    self.assertEqual(fake.requests[-1]["path"], "/api/sessions/init")
+                    self.assertEqual(fake.requests[-1]["worker_secret"], "a" * 64)
+                    self.assertEqual(fake.requests[-1]["body"]["prompt"], "Capture this prompt")
+
+    def test_legacy_prefixes_resolve_nested_settings(self):
+        directory = self.write_settings({"env": {"CLAUDE_MEM_WORKER_PORT": "39123"}})
+        config = client_module.Config.resolve({"MEMINDEX_DATA_DIR": directory})
+        self.assertEqual(config.worker_base, "http://127.0.0.1:39123")
 
     def test_worker_address_from_nested_settings_with_a_bom(self):
         directory = self.write_settings({"env": {"MEMINDEX_WORKER_PORT": "39123"}}, bom=True)
