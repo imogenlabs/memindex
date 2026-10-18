@@ -233,7 +233,10 @@ async function buildFileContext(input: NormalizedHookInput, signal: AbortSignal)
     const separatorLength = timelines.length ? separator.length : 0;
     const remaining = MAX_FILE_CONTEXT_CHARS - contextLength - separatorLength;
     if (remaining <= 0) break;
-    const timeline = formatFileContextTimeline(history).slice(0, remaining);
+    const timeline = formatFileContextTimeline(history);
+    // Only claim complete timelines. A sliced timeline may omit observation
+    // rows, so claiming it would suppress history the agent has never seen.
+    if (timeline.length > remaining) continue;
     // #3480 — skip re-injecting the same still-valid timeline for a file already
     // surfaced this session; re-inject only once a newer observation has landed.
     // Claimed last, after every other reason to bail out, so a suppressed
