@@ -45,6 +45,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Documentation tests
+        run: npm test
+
       - name: Indexability gate
         run: npm run check
 

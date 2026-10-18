@@ -9,11 +9,19 @@ const site = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(site, "build", "client");
 const SITE_URL = "https://memindex.ai";
 const pages = JSON.parse(readFileSync(join(site, "pages.json"), "utf8"));
+const docs = JSON.parse(readFileSync(join(site, "docs", "pages.json"), "utf8"));
+const publicPages = [
+  ...pages,
+  ...docs.map((page) => ({
+    path: `/docs${page.slug ? `/${page.slug}` : ""}`,
+    file: `docs/${page.slug || "index"}.md`,
+  })),
+];
 
 // Same rule as canonicalFor() in app/lib/seo.ts.
 const urlFor = (path) => (path === "/" ? `${SITE_URL}/` : `${SITE_URL}${path.replace(/\/+$/, "")}`);
 
-// lastmod is the date of the last commit that touched the page's route file.
+// lastmod follows the route file, or the individual documentation source.
 // A file not yet committed has no history, so it gets today's date.
 function lastmod(file) {
   let date = "";
@@ -25,7 +33,7 @@ function lastmod(file) {
   return date || new Date().toISOString().slice(0, 10);
 }
 
-const entries = pages
+const entries = publicPages
   .map((page) => `  <url>\n    <loc>${urlFor(page.path)}</loc>\n    <lastmod>${lastmod(page.file)}</lastmod>\n  </url>`)
   .join("\n");
 writeFileSync(
@@ -43,4 +51,4 @@ rmdirSync(notFoundDir);
 const fallback = join(out, "__spa-fallback.html");
 if (existsSync(fallback)) unlinkSync(fallback);
 
-console.log(`postbuild: sitemap.xml with ${pages.length} pages, 404.html written`);
+console.log(`postbuild: sitemap.xml with ${publicPages.length} pages, 404.html written`);

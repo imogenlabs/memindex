@@ -85,7 +85,7 @@ home, integrations and self-host pages. The command remains visible without
 JavaScript. The copy button confirms success or explains how to copy
 manually when clipboard access is unavailable. The public `/install`
 endpoint belongs to the installer delivery; this static site does not
-implement it. The wiki at https://wiki.memindex.ai explains every part.
+implement it. Documentation shares this site's static build at `/docs`.
 
 Removed: the email sign-up form and its unused endpoint, release hedging,
 undecided-model copy, unsupported provider details, and the competing home
@@ -93,13 +93,16 @@ animation. The films play on request; the surrounding reading stays steady.
 
 The prerendered HTML, route-specific metadata, structured data, robots.txt,
 sitemap generation and real 404 behavior are preserved. `pages.json` is the
-shared page list for public routes, prerendering and the sitemap. Each page has its
-own title, description and canonical URL, at least 150 words and at least
-three internal links. The error page remains noindex. Verify from `site/`:
+page list for marketing routes; `docs/pages.json` lists documentation. Both feed
+prerendering and the sitemap. Each page has its own title, description and canonical
+URL, at least 150 words and at least three internal links. Documentation also needs
+readable article content, separately from navigation; brief availability notes stay
+brief. The error page remains noindex. Verify from `site/`:
 
 ```sh
 npm run typecheck
 npm run build
+npm test
 npm run check
 npm run check:self-test
 npm run report
