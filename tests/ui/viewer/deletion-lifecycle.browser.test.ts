@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { UI } from '../../../src/ui/viewer/constants/ui';
 
+const fixtureSecret='f'.repeat(64);
+
 const chrome=Bun.which('google-chrome')??Bun.which('chromium')
   ??(existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
     ?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':null);
@@ -107,6 +109,8 @@ for(const scenario of ['item','recreated-visible','recreated-session','late-dele
         if(url.pathname==='/stream')return new Response(new ReadableStream({start(c){controller=c;send({type:'initial_load',projects:['alpha']})}}),
           {headers:{'Content-Type':'text/event-stream'}});
         if(url.pathname==='/api/sessions/claude/owned-session' && request.method==='DELETE') {
+          if(request.headers.get('X-Memindex-Secret')!==fixtureSecret
+            ||request.headers.get('Origin')!==url.origin)return new Response('unauthorized',{status:401});
           if(scenario==='live-before-delete')await deleteGate;
           deleted=true;if(scenario==='late-delete-response')send({type:'session_deleted',platformSource:'claude',contentSessionId:'owned-session'});
           if(scenario!=='live-before-delete')await deleteGate;return Response.json({success:true});
@@ -140,7 +144,7 @@ for(const scenario of ['item','recreated-visible','recreated-session','late-dele
       }});
       child=Bun.spawn([chrome!,'--headless','--no-sandbox','--disable-gpu','--disable-background-networking',
         '--disable-background-timer-throttling','--disable-renderer-backgrounding',
-        '--no-first-run',`--user-data-dir=${join(owned,'browser')}`,server.url.href],{stdout:'ignore',stderr:'ignore'});
+        '--no-first-run',`--user-data-dir=${join(owned,'browser')}`,`${server.url.href}#worker-secret=${fixtureSecret}`],{stdout:'ignore',stderr:'ignore'});
       // Chrome's cold start gets its own window; the page's phases start at /ready.
       await Promise.race([ready,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Viewer did not become ready')),30000)})]);
       clearTimeout(timer);

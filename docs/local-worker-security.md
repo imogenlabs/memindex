@@ -20,6 +20,8 @@ Installer-link and recovery regressions also run with `bun test tests/worker/htt
 
 Run `bun test tests/screenpipe-integration.test.ts tests/screenpipe-memory-roundtrip.test.ts` for packaged Node saves, data-directory resolution, unsafe-secret rejection and persistence through the real authorization guard. Settings browser regressions run with `bun test tests/ui/viewer/settings-save-draft.browser.test.ts tests/ui/viewer/settings-claude-auth-method.browser.test.ts tests/ui/viewer/settings-count-clear.browser.test.ts tests/ui/viewer/settings-load-gate.browser.test.ts`; fixtures launch with a secret fragment and refuse saves missing its header.
 
+Viewer deletion, pagination and log-clearing regressions run with `bun test tests/ui/viewer/deletion-lifecycle.browser.test.ts tests/ui/viewer/empty-filter-pagination.browser.test.ts tests/ui/viewer/log-clear-race.browser.test.ts`. These fixtures launch with an authorized fragment and reject mutation requests without both the fixture secret and same-origin header. Their race ordering and call-count assertions still apply. SessionStart regressions run with `bun test tests/cli/handlers/context-session-start.test.ts`; its settings fixture includes the shipped defaults so restart links have a valid worker port.
+
 ## Routes
 
 Inventory of the local worker's registered write methods, including corpus routes registered after initialization and the embedded SQLite `/v1` API. The hosted Postgres server has its own authentication and is outside this guard. The auth wildcard delegates to Better Auth; every unsafe method there is guarded. There are no dedicated PUT routes.
