@@ -7,6 +7,7 @@ import * as realOauthToken from '../../../src/shared/oauth-token.js';
 import * as realProjectName from '../../../src/utils/project-name.js';
 import * as realWorkerUtils from '../../../src/shared/worker-utils.js';
 import { paths } from '../../../src/shared/paths.js';
+import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 import { RETIRED_HOSTED_NOTICE } from '../../../src/shared/retired-hosted-memory.js';
 import { RETIRED_HOSTED_NOTICE_MARKER } from '../../../src/shared/retired-hosted-notice.js';
 
@@ -35,6 +36,7 @@ const outageNoticeRequests: Array<string | undefined> = [];
 
 mock.module('../../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => ({
+    ...SettingsDefaultsManager.getAllDefaults(),
     MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT: String(showTerminalOutput),
     MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: String(includeAllSources),
     MEMINDEX_PROVIDER: provider,
