@@ -35,7 +35,13 @@ for (const stalled of ['post', 'health', 'health-body', 'readiness', 'no-success
     });
     let healthRequests=0;
     let readinessRequests=0;
-    app.post('/api/admin/restart',(_req,res)=>{if(stalled!=='post')res.json({success:true})});
+    const fixtureSecret='a'.repeat(64);
+    let authorizedRestarts=0;
+    app.post('/api/admin/restart',(req,res)=>{
+      if(req.get('X-Memindex-Secret')!==fixtureSecret){res.sendStatus(401);return;}
+      authorizedRestarts++;
+      if(stalled!=='post')res.json({success:true});
+    });
     app.get('/health',(_req,res)=>{
       const attempt=++healthRequests;
       if(attempt===1 && stalled==='health')return;
@@ -75,12 +81,13 @@ for (const stalled of ['post', 'health', 'health-body', 'readiness', 'no-success
       if(!address||typeof address==='string')throw Error('No native TCP address');
       child=Bun.spawn([chrome!,'--headless','--no-sandbox','--disable-gpu','--disable-background-networking',
         '--disable-background-timer-throttling','--disable-renderer-backgrounding',
-        '--no-first-run',`--user-data-dir=${join(owned,'browser')}`,`http://127.0.0.1:${address.port}/restart`],
+        '--no-first-run',`--user-data-dir=${join(owned,'browser')}`,`http://127.0.0.1:${address.port}/restart#worker-secret=${fixtureSecret}`],
         {stdout:'ignore',stderr:'ignore'});
       // Chrome's cold start gets its own wait; the page's phases start at /ready.
       await waitForBrowser(ready,child,'the restart page became ready');
       const received=await Promise.race([result,new Promise(resolve=>{timer=setTimeout(()=>resolve({failure:'Browser timed out'}),25000)})]);
       const observation=received as {status:string;disabled:boolean;elapsed:number};
+      expect(authorizedRestarts).toBe(1);
       if(stalled==='no-successor') {
         expect(observation.status).toContain('doctor');
         expect(observation.disabled).toBe(false);

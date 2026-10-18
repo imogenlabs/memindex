@@ -1595,7 +1595,30 @@ print_completion_summary() {
   echo ""
   echo -e "  ${COLOR_CYAN}1.${COLOR_RESET} Restart your OpenClaw gateway to load the plugin"
   echo -e "  ${COLOR_CYAN}2.${COLOR_RESET} Verify with ${COLOR_BOLD}/memindex_status${COLOR_RESET} in any OpenClaw chat"
-  echo -e "  ${COLOR_CYAN}3.${COLOR_RESET} Check the viewer UI at ${COLOR_BOLD}http://localhost:${WORKER_PORT}${COLOR_RESET}"
+  local viewer_url
+  if viewer_url="$(INSTALLER_SECRET_FILE="${HOME}/.memindex/worker-secret" node <<'NODE'
+const fs = require('node:fs');
+let fd;
+try {
+  fd = fs.openSync(process.env.INSTALLER_SECRET_FILE, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  const stat = fs.fstatSync(fd);
+  const secret = fs.readFileSync(fd, 'utf8');
+  if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0 || !/^[a-f0-9]{64}$/.test(secret)) {
+    process.exitCode = 1;
+  } else {
+    process.stdout.write('#worker-secret=' + secret);
+  }
+} catch {
+  process.exitCode = 1;
+} finally {
+  if (fd !== undefined) fs.closeSync(fd);
+}
+NODE
+  )"; then
+    printf '  3. View memory: http://localhost:%s/%s\n' "$WORKER_PORT" "$viewer_url"
+  else
+    warn "Viewer link unavailable. Start the worker, then re-run this installer."
+  fi
   if [[ "$FEED_CONFIGURED" == "true" ]]; then
     echo -e "  ${COLOR_CYAN}4.${COLOR_RESET} Run ${COLOR_BOLD}/memindex_feed${COLOR_RESET} to check feed status"
   fi

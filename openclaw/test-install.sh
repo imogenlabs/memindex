@@ -820,6 +820,16 @@ fi
 echo ""
 echo "=== print_completion_summary() ==="
 
+print_completion_summary_with_fixture() (
+  local summary_home
+  summary_home="$(mktemp -d)"
+  trap 'rm -f "$summary_home/.memindex/worker-secret"; rmdir "$summary_home/.memindex" "$summary_home"' EXIT
+  mkdir -m 700 "$summary_home/.memindex"
+  printf '%s' '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' > "$summary_home/.memindex/worker-secret"
+  chmod 600 "$summary_home/.memindex/worker-secret"
+  HOME="$summary_home" print_completion_summary
+)
+
 test_print_completion_summary() {
   AI_PROVIDER="claude"
   WORKER_PID=""
@@ -828,7 +838,7 @@ test_print_completion_summary() {
   FEED_TARGET_ID=""
 
   local output
-  output="$(print_completion_summary 2>&1)"
+  output="$(print_completion_summary_with_fixture 2>&1)"
 
   assert_contains "$output" "Installation Complete" "Completion summary shows 'Installation Complete'"
   assert_contains "$output" "Claude Max Plan" "Completion summary shows correct provider"
@@ -836,6 +846,7 @@ test_print_completion_summary() {
   assert_contains "$output" "What's next" "Completion summary shows What's next section"
   assert_contains "$output" "/memindex_status" "Completion summary mentions status command"
   assert_contains "$output" "localhost:38777" "Completion summary mentions viewer URL"
+  assert_contains "$output" "#worker-secret=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" "Completion summary authorizes the viewer with the fixture secret"
   assert_contains "$output" "re-run this installer" "Completion summary shows re-run instructions"
 }
 
@@ -847,7 +858,7 @@ test_print_completion_summary_gemini() {
   FEED_CONFIGURED=false
 
   local output
-  output="$(print_completion_summary 2>&1)"
+  output="$(print_completion_summary_with_fixture 2>&1)"
 
   assert_contains "$output" "Gemini" "Gemini provider shown in completion summary"
 }
@@ -860,7 +871,7 @@ test_print_completion_summary_openrouter() {
   FEED_CONFIGURED=false
 
   local output
-  output="$(print_completion_summary 2>&1)"
+  output="$(print_completion_summary_with_fixture 2>&1)"
 
   assert_contains "$output" "OpenRouter" "OpenRouter provider shown in completion summary"
 }
@@ -1340,7 +1351,7 @@ test_completion_summary_with_feed() {
   FEED_TARGET_ID="123456789"
 
   local output
-  output="$(print_completion_summary 2>&1)"
+  output="$(print_completion_summary_with_fixture 2>&1)"
 
   assert_contains "$output" "telegram" "Summary shows feed channel when configured"
   assert_contains "$output" "123456789" "Summary shows feed target when configured"
@@ -1362,7 +1373,7 @@ test_completion_summary_without_feed() {
   FEED_TARGET_ID=""
 
   local output
-  output="$(print_completion_summary 2>&1)"
+  output="$(print_completion_summary_with_fixture 2>&1)"
 
   assert_contains "$output" "not configured" "Summary shows 'not configured' when feed skipped"
   assert_contains "$output" "What's next" "Summary includes What's next section without feed"

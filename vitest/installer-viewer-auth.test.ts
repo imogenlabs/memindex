@@ -2,15 +2,25 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
+const terminal = vi.hoisted(() => ({ output: '' }));
+
 // Skip the install/download tasks; exercise the real final instructions and
 // secret file without starting a worker or changing an installed plugin.
-vi.mock('@clack/prompts', async importOriginal => ({
-  ...await importOriginal<typeof import('@clack/prompts')>(),
-  tasks: vi.fn(async () => {}),
-  intro: vi.fn(), outro: vi.fn(), note: vi.fn(),
-  confirm: vi.fn(async () => false),
-  select: vi.fn(async () => 'leave-enabled'),
-}));
+vi.mock('@clack/prompts', async importOriginal => {
+  const real = await importOriginal<typeof import('@clack/prompts')>();
+  const { Writable } = await import('node:stream');
+  const output = Object.assign(new Writable({
+    write(chunk, _encoding, callback) { terminal.output += chunk.toString(); callback(); },
+  }), { columns: 80, isTTY: true });
+  return {
+    ...real,
+    tasks: vi.fn(async () => {}),
+    intro: vi.fn(), outro: vi.fn(),
+    note: vi.fn((message, title) => real.note(message, title, { output })),
+    confirm: vi.fn(async () => false),
+    select: vi.fn(async () => 'leave-enabled'),
+  };
+});
 vi.mock('../src/npx-cli/banner', () => ({ playBanner: async () => {} }));
 vi.mock('../src/npx-cli/utils/paths', async importOriginal => ({
   ...await importOriginal<typeof import('../src/npx-cli/utils/paths')>(),
@@ -42,19 +52,21 @@ afterAll(() => {
   vi.restoreAllMocks();
 });
 
-it('prints an authorized viewer link before the first worker start and keeps it on reinstall', async () => {
+it('prints an unbroken authorized viewer link in an 80-column terminal and keeps it on reinstall', async () => {
   const { runInstallCommand } = await import('../src/npx-cli/commands/install');
   const { readWorkerSecret } = await import('../src/shared/worker-auth');
   const prompts = await import('@clack/prompts');
+  vi.spyOn(console, 'log').mockImplementation((...args) => { terminal.output += args.join(' ') + '\n'; });
   const http = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('No worker should be contacted'));
   expect(existsSync(path.join(dataDir, 'worker-secret'))).toBe(false);
   let firstSecret: string | undefined;
   for (let run = 0; run < 2; run++) {
+    terminal.output = '';
     vi.mocked(prompts.note).mockClear();
     await runInstallCommand({ ide: 'claude-code', runtime: 'worker', provider: 'claude', model: 'claude-haiku-4-5-20251001', noAutoStart: true });
     const nextSteps = vi.mocked(prompts.note).mock.calls.find(([, title]) => title === 'Next Steps')?.[0];
     expect(nextSteps).toContain('autostart skipped');
-    const url = new URL(String(nextSteps).match(/http:\/\/127\.0\.0\.1:38777[^\s\u001b]*/)?.[0] ?? 'http://missing.invalid');
+    const url = new URL(terminal.output.match(/http:\/\/127\.0\.0\.1:38777[^\s\u001b]*/)?.[0] ?? 'http://missing.invalid');
     const secret = new URLSearchParams(url.hash.slice(1)).get('worker-secret');
     expect(secret).toMatch(/^[a-f0-9]{64}$/);
     expect(secret).toBe(readWorkerSecret(dataDir));

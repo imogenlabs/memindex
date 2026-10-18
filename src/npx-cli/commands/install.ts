@@ -2252,16 +2252,14 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const workerHeadline = autoStartSkipped
     ? `${styleText('yellow', '!')} ${runtimeLabel} autostart skipped — start it manually with ${styleText('bold', runtimeStartCommand)}`
     : workerReady || finalWorkerState === 'ready'
-      ? `${styleText('green', '✓')} ${runtimeLabel} running at ${styleText('underline', workerBaseUrl)}`
-      : `${styleText('yellow', '⏳')} ${runtimeLabel} starting at ${styleText('underline', workerBaseUrl)} — give it ~30s, then refresh`;
+      ? `${styleText('green', '✓')} ${runtimeLabel} running`
+      : `${styleText('yellow', '⏳')} ${runtimeLabel} starting — give it ~30s, then refresh`;
   const nextStepsHeadline = autoStartSkipped || workerAlive
     ? workerHeadline
     : `${styleText('yellow', '!')} Worker not yet ready on port ${styleText('cyan', String(workerPort))} -- still starting up; check ${styleText('bold', 'memindex status')} later, or start manually: ${styleText('bold', 'npx memindex start')}`;
   const firstSuccessOpener = autoStartSkipped
-    ? `once the worker is running, keep ${styleText('underline', workerBaseUrl)} open in a browser`
-    : workerAlive
-      ? 'keep that URL open in a browser'
-      : `keep ${styleText('underline', workerBaseUrl)} open in a browser`;
+    ? 'once the worker is running, open the viewer link below in a browser'
+    : 'open the viewer link below in a browser';
   // Last screen of the funnel: it should read as an invitation to start, not a
   // manual. Everything here has to earn its line.
   //
@@ -2286,6 +2284,8 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   if (isInteractive) {
     p.note(nextSteps.join('\n'), 'Next Steps');
+    // Notes hard-wrap long URLs, inserting characters into the authorization fragment.
+    console.log(`\n  View memory: ${styleText('underline', workerBaseUrl)}\n`);
     // Deliberately the last interaction of the flow: consent is asked after
     // the product is installed and working, never as a gate in front of it.
     await promptTelemetryOptIn();
@@ -2297,6 +2297,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   } else {
     console.log('\n  Next Steps');
     nextSteps.forEach(l => console.log(`  ${l}`));
+    console.log(`\n  View memory: ${workerBaseUrl}\n`);
     if (failedIDEs.length > 0) {
       console.log('\nmemindex installed with some IDE setup failures.');
       process.exitCode = 1;
