@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import type { Request, Response } from 'express';
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
-import { CloudSync } from '../../../../src/services/sync/CloudSync.js';
 import { DataRoutes } from '../../../../src/services/worker/http/routes/DataRoutes.js';
 
 function seedSession(db: Database, contentSessionId: string, memorySessionId: string, project: string, platformSource = 'claude') {
@@ -40,18 +36,16 @@ const count = (db: Database, table: string) => (db.prepare(`SELECT COUNT(*) AS n
 
 describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
   let db: Database;
-  let tempDir: string;
   let store: SessionStore;
-  let sync: CloudSync;
   let handlers: Map<string, (req: Request, res: Response) => void>;
   let broadcasts: Array<Record<string, unknown>>;
   let activeSessionIds: Set<number>;
 
-  function setup(cloudSync: CloudSync | null) {
+  function setup() {
     broadcasts = [];
     const routes = new DataRoutes(
       {} as any,
-      { getSessionStore: () => store, getCloudSync: () => cloudSync } as any,
+      { getSessionStore: () => store } as any,
       { getSession: (sessionDbId: number) => (activeSessionIds.has(sessionDbId) ? {} : undefined) } as any,
       { broadcast: (event: Record<string, unknown>) => { broadcasts.push(event); } } as any,
       {} as any,
@@ -82,31 +76,18 @@ describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
   }
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), 'cmem-session-delete-'));
     db = new Database(':memory:');
     store = new SessionStore(db);
     activeSessionIds = new Set();
-    sync = new CloudSync(db, {
-      MEMINDEX_CLOUD_SYNC_TOKEN: 'test-token',
-      MEMINDEX_CLOUD_SYNC_USER_ID: 'test-user',
-      MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://hub.test',
-      MEMINDEX_CLOUD_SYNC_DEVICE_ID: 'device-session-delete',
-      MEMINDEX_CLOUD_SYNC_DEVICE_NAME: 'test',
-    }, {
-      settingsPath: join(tempDir, 'settings.json'),
-      fetchImpl: mock(async () => new Response('{}', { status: 500 })) as typeof fetch,
-    });
   });
 
   afterEach(() => {
-    sync.stop();
     db.close();
-    rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it('deletes the session, tombstones every child row, drops its tool I/O and tells open tabs', () => {
+  it('deletes the session, its memories and tool I/O and tells open tabs', () => {
     seedSession(db, 'content-del', 'memory-del', 'proj-del');
-    setup(sync);
+    setup();
 
     const { status, body } = callDelete('claude', 'content-del');
 
@@ -120,16 +101,13 @@ describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
     for (const table of ['observations', 'session_summaries', 'user_prompts', 'tool_uses', 'sdk_sessions']) {
       expect(count(db, table)).toBe(0);
     }
-    const outbox = db.prepare(`SELECT kind, deleted FROM sync_content_outbox ORDER BY id`).all() as Array<{ kind: string; deleted: number }>;
-    expect(outbox.map(row => row.kind).sort()).toEqual(['observation', 'prompt', 'summary']);
-    expect(outbox.every(row => row.deleted === 1)).toBe(true);
     expect(broadcasts).toEqual([{ type: 'session_deleted', platformSource: 'claude', contentSessionId: 'content-del' }]);
   });
 
   it('identifies a session by platform and content id: the same id under another platform is untouched', () => {
     seedSession(db, 'shared-id', 'memory-claude', 'proj', 'claude');
     seedSession(db, 'shared-id', 'memory-codex', 'proj', 'codex');
-    setup(null);
+    setup();
 
     const { status, body } = callDelete('codex', 'shared-id');
 
@@ -141,29 +119,26 @@ describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
     expect(count(db, 'tool_uses')).toBe(1);
   });
 
-  it('refuses with 409 while the session holds rows synced from another device, deleting nothing', () => {
+  it('deletes legacy memories copied from another device along with the session', () => {
     seedSession(db, 'content-mixed', 'memory-mixed', 'proj-mixed');
     db.prepare(`
       INSERT INTO observations (memory_session_id, project, type, title, created_at, created_at_epoch, origin_device_id, origin_local_id)
       VALUES ('memory-mixed', 'proj-mixed', 'discovery', 'from laptop', '2026-07-20T00:00:00.000Z', 1752969600000, 'other-device', '77')
     `).run();
-    setup(sync);
+    setup();
 
     const { status, body } = callDelete('claude', 'content-mixed');
 
-    expect(status).toBe(409);
-    expect(body.remoteItemCount).toBe(1);
-    // The FK cascade would have dropped the replicated row without a tombstone.
-    expect(count(db, 'observations')).toBe(2);
-    expect(count(db, 'sdk_sessions')).toBe(1);
-    expect(count(db, 'sync_content_outbox')).toBe(0);
-    expect(broadcasts).toEqual([]);
+    expect(status).toBe(200);
+    expect(body.deletedCounts.observations).toBe(2);
+    expect(count(db, 'observations')).toBe(0);
+    expect(count(db, 'sdk_sessions')).toBe(0);
   });
 
   it('refuses with 409 while the session is still active in the worker', () => {
     const sessionDbId = seedSession(db, 'content-live', 'memory-live', 'proj-live');
     activeSessionIds.add(sessionDbId);
-    setup(null);
+    setup();
 
     const { status } = callDelete('claude', 'content-live');
 
@@ -172,16 +147,11 @@ describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
     expect(count(db, 'observations')).toBe(1);
   });
 
-  it('rolls back every tombstone and delete when one child fails part-way', () => {
+  it('rolls back every delete when one child fails part-way', () => {
     seedSession(db, 'content-fail', 'memory-fail', 'proj-fail');
-    const realQueueDelete = sync.queueDelete.bind(sync);
-    let calls = 0;
-    sync.queueDelete = ((kind, originLocalId) => {
-      calls++;
-      if (calls === 2) throw new Error('disk full');
-      return realQueueDelete(kind, originLocalId);
-    }) as typeof sync.queueDelete;
-    setup(sync);
+    db.exec(`CREATE TRIGGER refuse_summary_delete BEFORE DELETE ON session_summaries
+      BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    setup();
 
     const { status } = callDelete('claude', 'content-fail');
 
@@ -189,33 +159,15 @@ describe('DELETE /api/sessions/:platformSource/:contentSessionId', () => {
     for (const table of ['observations', 'session_summaries', 'user_prompts', 'tool_uses', 'sdk_sessions']) {
       expect(count(db, table)).toBe(1);
     }
-    expect(count(db, 'sync_content_outbox')).toBe(0);
     expect(broadcasts).toEqual([]);
   });
 
   it('404s for an unknown session and deletes nothing', () => {
     seedSession(db, 'content-keep', 'memory-keep', 'proj-keep');
-    setup(sync);
+    setup();
     expect(callDelete('claude', 'does-not-exist').status).toBe(404);
     expect(callDelete('codex', 'content-keep').status).toBe(404);
     expect(count(db, 'sdk_sessions')).toBe(1);
   });
 
-  it('refuses and deletes nothing when a child row is already sync-acknowledged and cloud sync is unavailable', () => {
-    seedSession(db, 'content-guard', 'memory-guard', 'proj-guard');
-    const obsId = (db.prepare(`SELECT id FROM observations WHERE memory_session_id = 'memory-guard'`).get() as { id: number }).id;
-    db.prepare(`
-      INSERT INTO sync_entity_heads (entity_id, kind, origin_device_id, origin_local_id, entity_rev, operation_sha256, deleted, updated_at_epoch)
-      VALUES ('entity-1', 'observation', 'some-other-device', ?, '1', 'sha', 0, 1752969600000)
-    `).run(String(obsId));
-
-    setup(null); // cloud sync unavailable
-
-    const { status } = callDelete('claude', 'content-guard');
-
-    expect(status).toBe(503);
-    expect(count(db, 'observations')).toBe(1);
-    expect(count(db, 'session_summaries')).toBe(1);
-    expect(count(db, 'sdk_sessions')).toBe(1);
-  });
 });

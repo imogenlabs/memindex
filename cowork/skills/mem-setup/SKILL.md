@@ -2,63 +2,51 @@
 name: mem-setup
 description: >
   This skill should be used when the user asks to "set up memindex", "pair
-  memindex", "connect memindex", "add my memindex key", "set up cloud sync in
-  Cowork", or provides a server's Connect values (sync token, user id, SyncHub
-  URL) for this plugin. Configures the memindex-cowork plugin credentials.
+  memindex", "connect memindex", "add my memindex key", or provides a server's
+  API URL and key for Cowork. Configures the memindex-cowork plugin credentials.
 metadata:
   version: "0.1.0"
 ---
 
 # MemIndex Setup (Cowork pairing)
 
-Configure this plugin with the user's own server credentials so hooks can
-capture and inject memory. Anyone can pair — credentials are per-user
-configuration, never hardcoded in plugin logic.
+Configure this plugin with the user's server credentials so hooks can capture
+and inject memory. Credentials are per-user configuration, never hardcoded
+in plugin logic.
 
 ## What to collect
 
-From their server's **Connect** page, the user has three values:
+1. **Server API base URL** — the server that supports this plugin's hook API
+2. **API key** — used as the bearer credential
+3. **User id** — optional, if the server requires it
 
-1. **sync token** (starts with `cm_`) — used as the bearer API key
-2. **user id** (UUID)
-3. **SyncHub URL** (the hub address their server gives them)
+Both the API base URL and API key are required. Old device-sync pairing values
+cannot configure this plugin.
 
-If the user pastes the whole Connect blurb, extract the three values from it.
-If any are missing, ask for the sync token at minimum — the other two are
-optional.
+## Secret handling
 
-## Secret handling — non-negotiable
-
-- Never echo the token back in conversation, put it in a shell argv, or log it.
+- Never echo the key back in conversation, put it in a shell argv, or log it.
 - Move it only via file writes (Write/Edit tool) and file reads.
 
 ## Steps
 
-1. Locate the installed plugin root (this skill's own plugin). Update its
-   `config.json`: set `apiKey` to the sync token, `userId`, and `syncHubUrl`.
-   Leave other settings unless the user asks (`inject` toggles). Project naming
-   is automatic (`cmem_work_*`) and is not configurable.
+1. Locate the installed plugin root. Update its `config.json`: set `apiBase`,
+   `apiKey` and, if required, `userId`. Preserve other settings unless the user
+   asks to change them. Project naming is automatic (`cmem_work_*`).
 2. Cowork containers are ephemeral: edits to the installed copy last only for
-   this session. To make pairing permanent, repackage — zip the plugin
-   directory as `<plugin-name>.plugin` and send it to the user to re-install
-   (the cowork-plugin skill's packaging flow). Tell the user this is why.
-3. If this machine also has a local memindex install (a `~/.memindex/`
-   directory exists), optionally write the same values to
-   `~/.memindex/settings.json` with mode 0600 (`MEMINDEX_CLOUD_SYNC_TOKEN`,
-   `MEMINDEX_CLOUD_SYNC_USER_ID`, `MEMINDEX_CLOUD_SYNC_HUB_URL` keys — the
-   same keys the local memindex cloud-sync pairing writes) — the hook script
-   and the local worker both read it.
-4. Verify without exposing the secret:
+   this session. To make pairing permanent, repackage the plugin directory as
+   `<plugin-name>.plugin` and send it to the user to re-install. Explain why.
+3. Verify without exposing the secret:
 
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/scripts/memindex-hook.mjs" status
    ```
 
-   Report the masked output. A `MISSING` key means the write didn't land;
-   a 404 on `/api/hooks/context` is expected until the Pro endpoints deploy
-   (search/injection still work via `/api/mcp`).
+   Report the masked output. A `MISSING` key means the write did not land.
+   A 404 on `/api/hooks/context` means the server lacks this plugin's hook API;
+   search and injection can still use `/api/mcp` if that endpoint is supported.
 
 ## Alternate source
 
-Env vars override everything and need no file edits: `CMEM_API_KEY`,
-`CMEM_USER_ID`, `CMEM_SYNC_HUB_URL`, `CMEM_API_BASE`.
+Environment variables override the plugin configuration: `CMEM_API_BASE`,
+`CMEM_API_KEY` and optional `CMEM_USER_ID`.

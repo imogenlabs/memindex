@@ -1030,7 +1030,7 @@ async function runNpmInstallInMarketplace(summary: InstallSummary): Promise<void
  * stop setup or drop a saved key. Returns false only when the
  * write itself fails; the worker and hooks refuse-and-report instead. The
  * boundary writes settings.json owner-only from the first byte (it can carry
- * provider API keys and the sync token).
+ * provider API keys).
  */
 export function mergeSettings(
   updates: Record<string, string>,
@@ -1254,9 +1254,8 @@ export async function promptProvider(options: InstallOptions): Promise<ProviderI
   };
 
   // A provider reused from settings on a non-interactive run is already fully
-  // configured. Re-running the claude branch would call useSubscriptionAuth(),
-  // which blanks the cloud-sync credentials, so a persisted setup must survive
-  // a non-TTY `npx memindex update` untouched.
+  // configured. Preserve it on a non-TTY `npx memindex update` instead of
+  // running provider setup again.
   if (options.providerSource === 'persisted' && options.provider) {
     return options.provider;
   }
@@ -1738,13 +1737,11 @@ export function validateNonInteractiveProvider(
     // so the missing flag now resolves instead of failing.
     //
     // A persisted provider wins: `npx memindex update` calls this path with no
-    // options, and defaulting an existing setup to claude would run
-    // useSubscriptionAuth() and wipe cloud sync. A persisted personal
-    // provider still needs a non-empty key, or the install would report success
-    // with a worker that cannot talk to its provider. A setup that points at
-    // upstream's hosted memory service is not kept: the worker will not use it,
-    // so the install says so and asks for a provider instead of reporting
-    // success over a worker that cannot compress anything.
+    // options, and defaulting an existing setup to claude would replace the
+    // selected provider. A persisted personal provider still needs a non-empty
+    // key, or the install would report success with an unusable provider.
+    // A setup pointing at the retired hosted service requires a new provider
+    // because the worker cannot use that service.
     const persisted = readPersistedInstallerSettings();
     const persistedProvider = persisted.MEMINDEX_PROVIDER;
     // What the worker would actually use: an exported value wins over the file.
@@ -2110,11 +2107,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   }
 
   const selectedProvider = await promptProvider(options);
-  const cloudSyncConfigured = [
-    getSetting('MEMINDEX_CLOUD_SYNC_TOKEN'),
-    getSetting('MEMINDEX_CLOUD_SYNC_USER_ID'),
-    getSetting('MEMINDEX_CLOUD_SYNC_HUB_URL'),
-  ].every((value) => typeof value === 'string' && value.trim().length > 0);
   if (selectedProvider === 'claude') {
     await promptClaudeModel(options);
   }
@@ -2172,7 +2164,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     `Plugin dir:  ${styleText('cyan', marketplaceDir)}`,
     `IDEs:        ${styleText('cyan', selectedIDEs.join(', '))}`,
   ];
-  summaryLines.push(`Cloud sync:  ${styleText('cyan', cloudSyncConfigured ? 'ON' : 'OFF (local)')}`);
   if (autoMemoryStatus === 'disabled') {
     summaryLines.push(`Auto-memory: ${styleText('cyan', 'disabled')} (CLAUDE_CODE_DISABLE_AUTO_MEMORY=1)`);
   } else if (autoMemoryStatus === 'already-disabled') {
@@ -2233,28 +2224,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     } catch {
       healthSpinner?.stop(`Worker not yet responding on port ${workerPort} (still starting)`);
     }
-
-    // Cloud-sync settings were present when the worker booted, so
-    // one cheap read of /api/sync/status confirms sync is really configured.
-    // Purely informational and fail-soft — a warming worker legitimately
-    // can't answer yet, and the state is always visible via the cloud-sync skill.
-    if (cloudSyncConfigured && workerReady) {
-      try {
-        const syncResponse = await fetch(`http://${workerUrlHost}:${actualPort}/api/sync/status`, {
-          signal: AbortSignal.timeout(3000),
-        });
-        if (syncResponse.ok) {
-          const sync = await syncResponse.json() as { configured?: boolean };
-          if (sync && sync.configured === false) {
-            log.warn('Cloud sync: worker has not picked up the sync settings yet — it will on its next restart.');
-          } else {
-            log.success('Cloud sync: configured — the worker is reporting sync status.');
-          }
-        }
-      } catch {
-        // [ANTI-PATTERN IGNORED]: this read-through is purely informational; a worker still warming up legitimately can't answer, and sync state stays visible via the cloud-sync skill.
-      }
-    }
   }
 
   if (selectedRuntime === 'worker') {
@@ -2306,9 +2275,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     `To watch them live, ${firstSuccessOpener}.`,
     ``,
     `Memory injection starts on your second session in a project.`,
-    cloudSyncConfigured
-      ? 'Memory syncs to the sync hub you configured.'
-      : `Your memory stays in ${styleText('cyan', '~/.memindex')} on this machine. Only the AI provider you chose sees your observations, to compress them (telemetry is separate, and off unless you say yes: npx memindex telemetry).`,
+    `Your memory stays in ${styleText('cyan', '~/.memindex')} on this machine. Only the AI provider you chose sees your observations, to compress them (telemetry is separate, and off unless you say yes: npx memindex telemetry).`,
     ...hostingOfferNote,
     ``,
     `${styleText('dim', `Optional: ${'/learn-codebase'} ingests a whole repo up front (~5 min)   ·   How it works: /how-it-works`)}`,

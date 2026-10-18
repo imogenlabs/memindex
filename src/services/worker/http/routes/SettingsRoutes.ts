@@ -42,7 +42,7 @@ const SECRET_SETTING_KEYS = new Set([
   'MEMINDEX_OPENAI_COMPAT_API_KEY',
   'MEMINDEX_OPENAI_COMPAT_API_KEYS',
   'MEMINDEX_CHROMA_API_KEY',
-  'MEMINDEX_CLOUD_SYNC_TOKEN',
+  'MEMINDEX_CLOUD_SYNC_TOKEN', // Redact retired credentials still present in old settings documents.
   'MEMINDEX_TELEGRAM_BOT_TOKEN',
   'MEMINDEX_TELEGRAM_WRAPUP_ROUTES',
   'MEMINDEX_SERVER_API_KEY',
@@ -234,7 +234,7 @@ export class SettingsRoutes extends BaseRouteHandler {
     // of these. Secrets stay off this list except the two provider keys the
     // viewer Settings UI must save (Gemini / OpenRouter); those are masked on
     // GET and an unchanged mask is skipped on POST. Observation TV / Chroma /
-    // Telegram / CloudSync / Redis tokens remain file/env only.
+    // Telegram / Redis tokens remain file/env only.
     //
     // Executable spawn paths (CLAUDE_CODE_PATH, MEMINDEX_CODEX_PATH,
     // MEMINDEX_CHROMA_UVX_PATH) are also
@@ -544,20 +544,6 @@ export class SettingsRoutes extends BaseRouteHandler {
     // already reads an unknown preset as `custom`.
     if (settings.MEMINDEX_OPENAI_COMPAT_BASE_URL && !isHttpUrl(settings.MEMINDEX_OPENAI_COMPAT_BASE_URL)) {
       return { valid: false, error: 'MEMINDEX_OPENAI_COMPAT_BASE_URL must be an HTTP(S) URL' };
-    }
-
-    if (settings.MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE) {
-      const batch = parseInt(settings.MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE, 10);
-      if (isNaN(batch) || batch < 1 || batch > 500) {
-        return { valid: false, error: 'MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE must be between 1 and 500' };
-      }
-    }
-
-    if (settings.MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS) {
-      const timeoutMs = parseInt(settings.MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS, 10);
-      if (isNaN(timeoutMs) || timeoutMs < 5000 || timeoutMs > 180000) {
-        return { valid: false, error: 'MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS must be between 5000 and 180000' };
-      }
     }
 
     return { valid: true };

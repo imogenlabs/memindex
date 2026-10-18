@@ -1,36 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import type { Request, Response } from 'express';
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
-import { CloudSync } from '../../../../src/services/sync/CloudSync.js';
 import { DataRoutes } from '../../../../src/services/worker/http/routes/DataRoutes.js';
 
-describe('DataRoutes synchronized delete APIs', () => {
+describe('DataRoutes memory delete APIs', () => {
   let db: Database;
-  let tempDir: string;
   let store: SessionStore;
-  let sync: CloudSync;
   let handlers: Map<string, (req: Request, res: Response) => void>;
   let broadcasts: Array<Record<string, unknown>>;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), 'cmem-delete-routes-'));
     db = new Database(':memory:');
     store = new SessionStore(db);
-    sync = new CloudSync(db, {
-      MEMINDEX_CLOUD_SYNC_TOKEN: 'test-token',
-      MEMINDEX_CLOUD_SYNC_USER_ID: 'test-user',
-      MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://hub.test',
-      MEMINDEX_CLOUD_SYNC_DEVICE_ID: 'device-delete-routes',
-      MEMINDEX_CLOUD_SYNC_DEVICE_NAME: 'test',
-    }, {
-      settingsPath: join(tempDir, 'settings.json'),
-      fetchImpl: mock(async () => new Response('{}', { status: 500 })) as typeof fetch,
-    });
-
     db.prepare(`
       INSERT INTO sdk_sessions
         (content_session_id, memory_session_id, project, started_at, started_at_epoch, status)
@@ -59,7 +41,7 @@ describe('DataRoutes synchronized delete APIs', () => {
     broadcasts = [];
     const routes = new DataRoutes(
       {} as any,
-      { getSessionStore: () => store, getCloudSync: () => sync } as any,
+      { getSessionStore: () => store } as any,
       {} as any,
       { broadcast: (event: Record<string, unknown>) => { broadcasts.push(event); } } as any,
       {} as any,
@@ -76,12 +58,10 @@ describe('DataRoutes synchronized delete APIs', () => {
   });
 
   afterEach(() => {
-    sync.stop();
     db.close();
-    rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it('atomically tombstones observation, summary, and prompt deletions through registered production routes', () => {
+  it('deletes observations, summaries, and prompts through registered production routes', () => {
     const cases = [
       ['/api/observation/:id', 'observation', 'observations'],
       ['/api/summary/:id', 'summary', 'session_summaries'],
@@ -98,21 +78,10 @@ describe('DataRoutes synchronized delete APIs', () => {
       handlers.get(path)!({ params: { id: '1' }, path } as unknown as Request, response);
 
       expect(status).toBe(200);
-      expect(responseBody).toMatchObject({ success: true, id: '1', kind, entity_rev: '2' });
+      expect(responseBody).toMatchObject({ success: true, id: '1', kind });
       expect(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
     }
 
-    const outbox = db.prepare(`
-      SELECT kind, entity_rev, deleted, body FROM sync_content_outbox ORDER BY id
-    `).all() as Array<{ kind: string; entity_rev: string; deleted: number; body: string }>;
-    expect(outbox.map(row => [row.kind, row.entity_rev, row.deleted])).toEqual([
-      ['observation', '2', 1],
-      ['summary', '2', 1],
-      ['prompt', '2', 1],
-    ]);
-    for (const row of outbox) {
-      expect(JSON.parse(row.body)).toMatchObject({ kind: row.kind, deleted: true, payload: null });
-    }
     // Open viewer tabs are told after each committed delete.
     expect(broadcasts).toEqual([
       { type: 'item_deleted', itemType: 'observation', id: 1 },
@@ -121,7 +90,16 @@ describe('DataRoutes synchronized delete APIs', () => {
     ]);
   });
 
-  it('broadcasts nothing when the delete is refused', () => {
+  it('allows deleting a legacy memory copied from another device', () => {
+    db.prepare("UPDATE observations SET origin_device_id = 'other-device' WHERE id = 1").run();
+    let responseBody: unknown;
+    const response = { json(value: unknown) { responseBody = value; } } as Response;
+    handlers.get('/api/observation/:id')!({ params: { id: '1' } } as unknown as Request, response);
+    expect(responseBody).toEqual({ success: true, id: '1', kind: 'observation' });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM observations').get()).toEqual({ n: 0 });
+  });
+
+  it('broadcasts nothing for invalid or missing rows', () => {
     const call = (path: string, id: string) => {
       let status = 200;
       const response = {
@@ -132,9 +110,8 @@ describe('DataRoutes synchronized delete APIs', () => {
       return status;
     };
 
-    // A row synced from another device is not deletable here.
-    db.prepare(`UPDATE observations SET origin_device_id = 'other-device' WHERE id = 1`).run();
-    expect(call('/api/observation/:id', '1')).toBe(404);
+    expect(call('/api/observation/:id', '01')).toBe(400);
+    expect(call('/api/observation/:id', '9223372036854775808')).toBe(400);
     expect(call('/api/summary/:id', '999')).toBe(404);
     expect(broadcasts).toEqual([]);
   });

@@ -178,7 +178,7 @@ Writes from this host stamp `platformSource=grok-bot`. When reading, do not drop
 ### Nothing is being stored
 
 - Confirm the worker is up and you did **not** restart a healthy one.
-- Check `/api/health` and `/api/sync/status`.
+- Check `/api/health`.
 - Host observer: confirm the reply is XML (`skip_summary` or `observation`), and the shim is not on the worker port (macOS: worker 38777 → shim 38778).
 
 ### I also use Cursor

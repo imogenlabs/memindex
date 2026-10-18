@@ -107,8 +107,7 @@
         "group": "Hosted Server",
         "icon": "cloud",
         "pages": [
-          "hosted-server",
-          "cloud-sync"
+          "hosted-server"
         ]
       },
       {

@@ -63,8 +63,8 @@ const LEGACY_IDENTIFIERS = [
 ];
 
 // Source files the source-tree gate skips. None of them is in the npm package
-// or a plugin a user installs; each is a record, a test input, or a server the
-// old service still answers for.
+// or a plugin a user installs; each is a historical record, maintainer
+// instruction or test input.
 const SOURCE_PATHS = [
   { path: /^CHANGELOG\.md$/,
     reason: 'generated release history, including the releases made before the fork' },
@@ -78,18 +78,10 @@ const SOURCE_PATHS = [
     reason: 'the record of what was taken from upstream, which has to name it' },
   { path: /^tests\//,
     reason: 'tests feed the old names, folders and hosts in to prove existing installs keep working and the retired service is never called' },
-  { path: /^(workers\/sync-hub|services\/sync-api)\/test\//,
-    reason: 'tests for the sync servers below, which use the hosts those servers are deployed with' },
 ];
 
 // Identifiers the source-tree gate allows that never ship in the npm package.
 const SOURCE_TOKENS = [
-  { token: /^cmem-sync(-api)?$/,
-    reason: 'deployed service and function names; renaming them moves the endpoint existing devices call' },
-  { token: /^(https?:\/\/[^/]+)?\/functions\/v1\/cmem-sync\/?$/,
-    reason: 'the deployed sync function path; renaming it moves the endpoint existing devices call' },
-  { token: /^cmem-$/, files: /^fixtures\/tpuf-content-v2\.json$/,
-    reason: 'vector-store namespace template in the shared sync contract; renaming it moves every stored document' },
   { token: /^X-CMEM-[A-Za-z-]+:?$/, files: /^cowork\//,
     reason: 'request headers the hosted endpoint spec (cowork/PRO-ENDPOINT-SPEC.md) defines; a server reading them would stop seeing them' },
   { token: /^CLAUDE_MEM_[A-Z0-9_]+:-/, files: /^docker-compose(\.[\w-]+)?\.yml$/,

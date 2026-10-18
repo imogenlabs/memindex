@@ -334,8 +334,7 @@ describe('SettingsDefaultsManager', () => {
       });
 
       // The old viewer wrote memindex's keys at the ROOT of a wrapped document,
-      // secrets as `****` masks. Reading those copies turned sync off (empty
-      // CLOUD_SYNC_*) and handed providers a masked key.
+      // secrets as `****` masks. Reading those copies handed providers a masked key.
       it('reads the real env values when an old viewer left masked root copies beside a wrapped document', () => {
         const wrapped = {
           theme: 'dark',
@@ -355,9 +354,6 @@ describe('SettingsDefaultsManager', () => {
         const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
 
         expect(result.MEMINDEX_OPENROUTER_API_KEY).toBe('sk-or-v1-real');
-        expect(result.MEMINDEX_CLOUD_SYNC_TOKEN).toBe('sync-token');
-        expect(result.MEMINDEX_CLOUD_SYNC_USER_ID).toBe('user-1');
-        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.example');
       });
 
       it('flattens an old viewer\'s wrapped document with no real peers, keeping the env values and dropping the stale copies', () => {
@@ -507,20 +503,24 @@ describe('SettingsDefaultsManager', () => {
       });
     });
 
-    describe('cloud sync hub URL', () => {
-      // MemIndex runs no hub of its own, so a stored hub URL is never moved
-      // anywhere: whatever the user wrote is what sync uses.
-      it.each([
-        'https://sync.example.test',
-        'https://sync-hub.black-pond-afbb.workers.dev',
-      ])('leaves the stored hub URL %s as written', (hubUrl) => {
-        const raw = JSON.stringify({ MEMINDEX_CLOUD_SYNC_HUB_URL: hubUrl, MEMINDEX_CLOUD_SYNC_TOKEN: 'tok' });
-        writeFileSync(settingsPath, raw);
-
-        const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe(hubUrl);
-        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
-      });
+    it.each([false, true])('ignores retired cloud settings in flat or wrapped files (wrapped=%s)', (wrapped) => {
+      const retired = {
+        MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://retired.example.test',
+        MEMINDEX_CLOUD_SYNC_TOKEN: 'retired-token',
+        MEMINDEX_CLOUD_SYNC_USER_ID: 'retired-user',
+        MEMINDEX_CLOUD_SYNC_DEVICE_ID: 'retired-device',
+        MEMINDEX_CLOUD_SYNC_DEVICE_NAME: 'old-machine',
+        MEMINDEX_CLOUD_SYNC_WS: 'true',
+        MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE: 'invalid',
+        MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS: 'invalid',
+      };
+      const settings = { ...retired, MEMINDEX_MODEL: 'kept-model' };
+      writeFileSync(settingsPath, JSON.stringify(wrapped ? { theme: 'dark', env: settings } : settings));
+      const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
+      expect(result.MEMINDEX_MODEL).toBe('kept-model');
+      expect(Object.keys(result).some(key => key.startsWith('MEMINDEX_CLOUD_SYNC_'))).toBe(false);
+      const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
+      expect(wrapped ? persisted.env : persisted).toEqual(settings);
     });
 
     // Every settings.json was seeded with xiaomi/mimo-v2-flash:free, which
@@ -977,12 +977,6 @@ describe('SettingsDefaultsManager', () => {
       expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_CLAUDE_CONFIG_DIR).toBe('');
     });
 
-    it('cloud sync content flush knobs default to 40 ops / 90s', () => {
-      const defaults = SettingsDefaultsManager.getAllDefaults();
-      expect(defaults.MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE).toBe('40');
-      expect(defaults.MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS).toBe('90000');
-    });
-
     // #4607 — maintainer-personal Grok-bot/CCS integrations ship off by
     // default with no hardcoded agent IDs, so they are opt-in.
     it('Grok-bot/CCS integrations default off with an empty awareness ID list', () => {
@@ -993,21 +987,18 @@ describe('SettingsDefaultsManager', () => {
       expect(defaults.MEMINDEX_CCS_ALIGN_ENABLED).toBe('false');
     });
 
-    it('a fresh install has cloud sync off and nothing pointing at a hosted service', () => {
+    it('a fresh install has no retired sync settings or hosted service', () => {
       const defaults = SettingsDefaultsManager.getAllDefaults();
-      // Sync runs only when token, user id and hub URL are all set.
-      expect(defaults.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('');
-      expect(defaults.MEMINDEX_CLOUD_SYNC_TOKEN).toBe('');
-      expect(defaults.MEMINDEX_CLOUD_SYNC_USER_ID).toBe('');
+      expect(Object.keys(defaults).some(key => key.startsWith('MEMINDEX_CLOUD_SYNC_'))).toBe(false);
       expect(Object.keys(defaults).filter((key) => key.startsWith('MEMINDEX_PRO_'))).toEqual([]);
       for (const [key, value] of Object.entries(defaults)) {
         expect(`${key}=${value}`).not.toMatch(/cmem\.ai/i);
       }
     });
 
-    it('a settings file written on first load has cloud sync off too', () => {
+    it('a settings file written on first load omits retired sync settings', () => {
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-      expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('');
+      expect(Object.keys(result).some(key => key.startsWith('MEMINDEX_CLOUD_SYNC_'))).toBe(false);
       expect(readFileSync(settingsPath, 'utf-8')).not.toMatch(/cmem\.ai/i);
     });
   });

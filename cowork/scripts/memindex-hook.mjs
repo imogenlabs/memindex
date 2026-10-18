@@ -41,22 +41,16 @@ function loadConfig() {
   try {
     file = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'config.json'), 'utf8'));
   } catch { /* no config.json — other sources may still carry it */ }
-  // compat fallback: a local memindex install's settings. The cloud-sync pairing
-  // writes MEMINDEX_CLOUD_SYNC_TOKEN / _USER_ID / _HUB_URL there (see
-  // src/shared/SettingsDefaultsManager.ts); older short names are honored too.
-  // Lets one credential set serve both worlds.
+  // Explicit server settings may also live in the local settings document.
   let local = {};
   try {
     local = JSON.parse(readFileSync(join(process.env.HOME || '', '.memindex', 'settings.json'), 'utf8'));
   } catch { /* not a memindex host — fine */ }
-  // Settings written under the older AGENT_MEM_* or upstream CLAUDE_MEM_* names still count.
-  for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const key of Object.keys(local)) { const next = 'MEMINDEX_' + key.slice(p.length); if (key.startsWith(p) && local[next] === undefined) local[next] = local[key]; }
   const pick = (...vals) => vals.find(v => typeof v === 'string' && v.trim()) || '';
   const cfg = {
     apiBase: pick(process.env.CMEM_API_BASE, file.apiBase, local.apiBase).replace(/\/+$/, ''),
-    apiKey: pick(process.env.CMEM_API_KEY, file.apiKey, local.MEMINDEX_CLOUD_SYNC_TOKEN, local.syncToken, local.apiKey, local.token),
-    userId: pick(process.env.CMEM_USER_ID, file.userId, local.MEMINDEX_CLOUD_SYNC_USER_ID, local.userId),
-    syncHubUrl: pick(process.env.CMEM_SYNC_HUB_URL, file.syncHubUrl, local.MEMINDEX_CLOUD_SYNC_HUB_URL, local.syncHubUrl, local.hubUrl).replace(/\/+$/, ''),
+    apiKey: pick(process.env.CMEM_API_KEY, file.apiKey, local.apiKey, local.token),
+    userId: pick(process.env.CMEM_USER_ID, file.userId, local.userId),
     inject: {
       sessionStart: file.inject?.sessionStart !== false,   // default on
       agents: file.inject?.agents !== false,               // default on
@@ -325,9 +319,8 @@ function viewerPort() {
 }
 
 // Local-first: an agent on a machine with a local memindex install never
-// reads remote context; the local hook injects from the local db, which cloud
-// sync keeps current. An agent with no local install (a Cowork container, a
-// remote machine) reads the cloud.
+// reads remote context; the local hook injects from the local db. An agent
+// with no local install (a Cowork container or remote machine) reads the server.
 // The install is what Claude Code loads: an enabled plugin registered in
 // installed_plugins.json with its hook and worker files. Worker health doesn't
 // decide it, so a cold start or a worker on ::1 or a LAN address still counts.

@@ -98,7 +98,6 @@ const REVISION_COLUMNS = [
   { table: 'observations', column: 'sync_rev' },
   { table: 'session_summaries', column: 'sync_rev' },
   { table: 'user_prompts', column: 'sync_rev' },
-  { table: 'sync_outbox', column: 'rev' },
 ] as const;
 
 function replaceRevisionColumnAffinity(
@@ -562,7 +561,7 @@ describe('SessionStore migrations', () => {
     }
   });
 
-  it('v46 gives all fresh content and mutation revisions TEXT affinity', () => {
+  it('v46 gives all fresh content revisions TEXT affinity', () => {
     const db = new Database(':memory:');
     try {
       new SessionStore(db);
@@ -610,10 +609,6 @@ describe('SessionStore migrations', () => {
           (session_db_id, content_session_id, prompt_number, prompt_text, created_at, created_at_epoch, sync_rev)
         VALUES (1, 'v46-content', 1, 'v46 prompt', ?, 1751234567003, ?)
       `).run(new Date().toISOString(), signedInt64Max);
-      db.prepare(`
-        INSERT INTO sync_outbox (op_uuid, rev, body, created_at_epoch)
-        VALUES ('00000000-0000-4000-8000-000000000046', ?, '{}', 1751234567004)
-      `).run(signedInt64Max);
 
       for (const target of REVISION_COLUMNS) {
         expect(db.prepare(`SELECT typeof(${target.column}) AS storage_type FROM ${target.table}`).get())
@@ -622,7 +617,7 @@ describe('SessionStore migrations', () => {
       const schemaObjectsBefore = db.prepare(`
         SELECT type, name, tbl_name, sql
         FROM sqlite_master
-        WHERE tbl_name IN ('observations', 'session_summaries', 'user_prompts', 'sync_outbox')
+        WHERE tbl_name IN ('observations', 'session_summaries', 'user_prompts')
           AND type IN ('index', 'trigger')
         ORDER BY type, name
       `).all();
@@ -643,7 +638,7 @@ describe('SessionStore migrations', () => {
       expect(db.prepare(`
         SELECT type, name, tbl_name, sql
         FROM sqlite_master
-        WHERE tbl_name IN ('observations', 'session_summaries', 'user_prompts', 'sync_outbox')
+        WHERE tbl_name IN ('observations', 'session_summaries', 'user_prompts')
           AND type IN ('index', 'trigger')
         ORDER BY type, name
       `).all()).toEqual(schemaObjectsBefore);
@@ -652,7 +647,6 @@ describe('SessionStore migrations', () => {
         .toEqual(foreignKeysBefore);
 
       expect(() => new SessionStore(db)).not.toThrow();
-      expect(db.prepare('SELECT COUNT(*) AS n FROM sync_outbox').get()).toEqual({ n: 1 });
       for (const target of REVISION_COLUMNS) {
         expect(db.query(`PRAGMA table_info(${target.table})`).all()
           .filter((info: any) => info.name === target.column || info.name.endsWith('_v46')).length).toBe(1);
@@ -987,7 +981,7 @@ describe('SessionStore migrations', () => {
     }
   });
 
-  it('v49 requeues corrected native rows for sync and leaves replicas and invalid JSON untouched', () => {
+  it('v49 normalizes concepts without changing legacy origin metadata or invalid JSON', () => {
     const db = new Database(':memory:');
     try {
       new SessionStore(db);
@@ -1003,10 +997,9 @@ describe('SessionStore migrations', () => {
            synced_at, sync_rev, origin_device_id, origin_local_id)
         VALUES ('mem-v49-sync', 'proj-v49-sync', 'discovery', ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-      // (b) native changed row: already pushed (synced_at stamped) — must be requeued.
+      // Native rows retain their legacy metadata.
       insertObs.run('NATIVE_CHANGED', '["gotcha: x"]', now, 1_700_000_000_000, 123456, '3', null, null);
-      // (c) replica changed row: normalized locally, but its repair travels
-      // from its origin device — sync fields must stay untouched.
+      // Imported rows are normalized locally without changing their origin metadata.
       insertObs.run('REPLICA_CHANGED', '["gotcha: y"]', now, 1_700_000_001_000, 999, '5', 'device-r', '7');
       // (d) colon-free native row: fully untouched, including sync fields.
       insertObs.run('NATIVE_CLEAN', '["pattern"]', now, 1_700_000_002_000, 777, '2', null, null);
@@ -1027,8 +1020,8 @@ describe('SessionStore migrations', () => {
 
       const native = read('NATIVE_CHANGED');
       expect(native.concepts).toBe('["gotcha"]');
-      expect(native.synced_at).toBeNull();
-      expect(native.sync_rev).toBe('4');
+      expect(native.synced_at).toBe(123456);
+      expect(native.sync_rev).toBe('3');
 
       const replica = read('REPLICA_CHANGED');
       expect(replica.concepts).toBe('["gotcha"]');

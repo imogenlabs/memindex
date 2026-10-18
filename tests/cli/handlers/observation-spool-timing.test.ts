@@ -6,9 +6,10 @@ import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { SPOOL_NUDGE_TIMEOUT_MS } from '../../../src/cli/spool-hook-event.js';
 
-// Phase 5 hook wall-time contract: PostToolUse spools and exits. With the
-// worker down (refused) or wedged (accepts, never answers), the handler must
-// still return well inside a tool-call's latency budget.
+// PostToolUse durably spools and returns before its worker nudge settles.
+// Assert that ordering directly: a wall-time bound also measures synchronous
+// filesystem flushes, which can exceed 200 ms on a busy runner without the
+// handler waiting for the worker at all.
 //
 // Each measurement runs in its own `bun` process, like a real hook. In a full
 // `bun test tests` run, other files' module mocks, `?fresh` worker-utils
@@ -16,7 +17,6 @@ import { SPOOL_NUDGE_TIMEOUT_MS } from '../../../src/cli/spool-hook-event.js';
 // cache) leaked into this file: the handler skipped spooling, or every nudge
 // went to the default port 38777 (a live worker on a dev machine) instead of
 // the black hole below. A child process has none of that state.
-const HOOK_WALL_TIME_BUDGET_MS = 200;
 // Whole hook up to process.exit: handler + hookCommand settling the nudge
 // (capped at SPOOL_NUDGE_TIMEOUT_MS). A loaded CI runner spends hundreds of ms on
 // process start-up alone, so the bounds below are generous: they catch a hook that
@@ -51,8 +51,9 @@ async function blackHolePort(): Promise<number> {
 }
 
 interface HookTiming {
-  /** observationHandler.execute alone. */
-  handlerMs: number;
+  nudgePendingAtHandlerReturn: boolean;
+  nudgeSettledBeforeExit: boolean;
+  nudgeMs: number;
   /** Handler plus settleHookSpoolNudges(), i.e. what hookCommand waits for before exit. */
   throughNudgeSettleMs: number;
   spooledToolUseIds: string[];
@@ -66,6 +67,20 @@ async function timeObservationHookInChild(workerPort: number): Promise<HookTimin
     const { observationHandler } = await import(${JSON.stringify(moduleUrl('src/cli/handlers/observation.ts'))});
     const { settleHookSpoolNudges } = await import(${JSON.stringify(moduleUrl('src/cli/spool-hook-event.ts'))});
     const { HookSpool } = await import(${JSON.stringify(moduleUrl('src/shared/hook-spool.ts'))});
+    const realFetch = globalThis.fetch;
+    let nudgeStarted = false;
+    let nudgeSettled = false;
+    let nudgeMs = 0;
+    globalThis.fetch = (input, init) => {
+      const request = realFetch(input, init);
+      if (String(input) !== 'http://127.0.0.1:${workerPort}/api/spool/nudge') return request;
+      nudgeStarted = true;
+      const startedAt = performance.now();
+      return request.finally(() => {
+        nudgeSettled = true;
+        nudgeMs = performance.now() - startedAt;
+      });
+    };
     const startedAt = performance.now();
     const result = await observationHandler.execute({
       sessionId: 'timing-session',
@@ -76,14 +91,15 @@ async function timeObservationHookInChild(workerPort: number): Promise<HookTimin
       toolResponse: { stdout: '' },
       toolUseId: 'toolu_timing_1',
     });
-    const handlerMs = performance.now() - startedAt;
+    const nudgePendingAtHandlerReturn = nudgeStarted && !nudgeSettled;
     await settleHookSpoolNudges();
     const throughNudgeSettleMs = performance.now() - startedAt;
+    const nudgeSettledBeforeExit = nudgeSettled;
     if (result.continue !== true) throw new Error('handler did not continue: ' + JSON.stringify(result));
     const spooledToolUseIds = new HookSpool().entries()
       .filter(entry => entry.kind === 'observation')
       .map(entry => entry.payload.toolUseId);
-    console.log(JSON.stringify({ handlerMs, throughNudgeSettleMs, spooledToolUseIds }));
+    console.log(JSON.stringify({ nudgePendingAtHandlerReturn, nudgeSettledBeforeExit, nudgeMs, throughNudgeSettleMs, spooledToolUseIds }));
   `;
   const child = Bun.spawn([process.execPath, '-e', source], {
     cwd: REPO_ROOT,
@@ -116,28 +132,30 @@ afterEach(async () => {
   for (const dataDir of tempDataDirs.splice(0)) rmSync(dataDir, { recursive: true, force: true });
 });
 
-describe('observation hook wall time with the worker unavailable', () => {
-  it(`returns in < ${HOOK_WALL_TIME_BUDGET_MS}ms when the worker port refuses connections, and the event is spooled`, async () => {
+describe('observation hook with the worker unavailable', () => {
+  it('returns before the refused worker nudge settles, and the event is spooled', async () => {
     const timing = await timeObservationHookInChild(await closedPort());
 
-    expect(timing.handlerMs).toBeLessThan(HOOK_WALL_TIME_BUDGET_MS);
+    expect(timing.nudgePendingAtHandlerReturn).toBe(true);
     expect(timing.spooledToolUseIds).toEqual(['toolu_timing_1']);
   });
 
-  it(`returns in < ${HOOK_WALL_TIME_BUDGET_MS}ms when the worker accepts but never answers (wedged)`, async () => {
+  it('returns before the wedged worker nudge settles, and the event is spooled', async () => {
     const timing = await timeObservationHookInChild(await blackHolePort());
 
-    expect(timing.handlerMs).toBeLessThan(HOOK_WALL_TIME_BUDGET_MS);
+    expect(timing.nudgePendingAtHandlerReturn).toBe(true);
     expect(timing.spooledToolUseIds).toEqual(['toolu_timing_1']);
   });
 
   it(`settles the nudge before exit within ${HOOK_SETTLE_SLACK_MS}ms when refused and within the nudge timeout plus ${HOOK_SETTLE_SLACK_MS}ms when wedged`, async () => {
     const refused = await timeObservationHookInChild(await closedPort());
+    expect(refused.nudgeSettledBeforeExit).toBe(true);
     expect(refused.throughNudgeSettleMs).toBeLessThan(HOOK_SETTLE_SLACK_MS);
 
     const wedged = await timeObservationHookInChild(await blackHolePort());
+    expect(wedged.nudgeSettledBeforeExit).toBe(true);
     // Proves the nudge really reached the wedged worker and waited out its timeout.
-    expect(wedged.throughNudgeSettleMs).toBeGreaterThanOrEqual(SPOOL_NUDGE_TIMEOUT_MS - 50);
+    expect(wedged.nudgeMs).toBeGreaterThanOrEqual(SPOOL_NUDGE_TIMEOUT_MS - 50);
     expect(wedged.throughNudgeSettleMs).toBeLessThan(SPOOL_NUDGE_TIMEOUT_MS + HOOK_SETTLE_SLACK_MS);
   });
 });

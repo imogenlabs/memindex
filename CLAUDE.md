@@ -1,6 +1,16 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-17, after AMEM-88)
+> ## ▶ START HERE — CURRENT STATE (2026-10-18, after AMEM-94)
+>
+> **One hosting path:** the inherited multi-device hub, API and worker client are removed. Hosting uses the
+> server runtime. Old `MEMINDEX_CLOUD_SYNC_*` settings and environment variables are ignored; regressions verify
+> worker readiness and local capture with those keys still present. Existing database contents are kept, including
+> inert legacy tables and row provenance fields. Chroma, hosted-server and Team behavior are unchanged.
+>
+> **CI calibration and test isolation:** the four shard count guards were remeasured after removing the retired
+> suites; counts, margins and commands are in `docs/ci.md`. Fresh-install process tests use a private directory,
+> preserving the shared run's settings and logs. CLI data tests reset cached endpoints when switching fixtures.
+> Hook tests prove the handler returns before its worker nudge settles; disk flush time is not an HTTP wait.
 >
 > **CLI data safety:** `tests/npx-cli/data-*.test.ts` executes the real command line against disposable homes and
 > data directories, checking imports, exports, search, cleanup, transcript replay, note ingestion, project merges
@@ -82,8 +92,7 @@ small workflows) or `r730xd` (r730xd-ci-1..4, 32 GB each; the test shards). Sinc
   large ones (kotlin, swift, haskell) need up to ~2.4 GB each; several shards doing that at once on the gitrunner
   LXCs ran the testprox host out of memory on 17 Oct. Before the split it ran inside the build job in one process: 15-18 min of a 17-25 min job, and
   10 of 57 runs on 16-17 Oct were killed at the 25 min limit with no test failing.
-- The other jobs (postgres, chroma round-trip, sync-hub, sync-api, clean-room, server-runtime e2e at 40 min after a
-  29.8 min run) are unchanged.
+- The service jobs cover postgres, chroma round-trip, clean-room and server-runtime e2e (45 min limit).
 - **`coverage floor gate`** (AMEM-81): the shards and the build job write line coverage (Python too, for
   `hermes/memindex`); this job reads it and fails if overall, any area or Python falls under its floor. Floors live
   only in `scripts/coverage-check.cjs`, 2-3 points under the measured numbers, and only go up. The build job also runs
@@ -95,7 +104,7 @@ A green exit code alone does not prove a run: `process.exit(0)` inside the bun t
 (PR #51 went green after 5,564 of ~9,000 tests). So `tests/preload.ts` makes `process.exit` throw in the test process
 (stub it with `spyOn(process, 'exit')` where a test checks exit handling), and each shard then requires bun's own
 "Ran N tests across M files" summary with at least `min_tests` tests (set in the shard matrix in `ci.yml`, 5% under the
-measured count; only ever raise them). `workflow_dispatch` lets a run be started by hand.
+measured count; recalibrate after intentional test removal or shard reshuffling). `workflow_dispatch` lets a run be started by hand.
 
 Timing in tests: wait on the real event (a child exiting, a page reporting, a tailer reaching the end of the file), and
 keep a fixed timer only as a hang guard sized for a busy runner, with the reason written next to it. Chrome-driven tests

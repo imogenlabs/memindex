@@ -5,7 +5,6 @@ import { gitRun } from '../../utils/git-run.js';
 import { logger } from '../../utils/logger.js';
 import { getPathModeProjectContextAsync, getProjectContextAsync } from '../../utils/project-name.js';
 import { ChromaSync, MergedIntoProjectTarget } from '../sync/ChromaSync.js';
-import { emitRemapProject, hasSyncLane } from '../sync/remap-outbox.js';
 import { paths } from '../../shared/paths.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { openConfiguredSqliteDatabase } from '../sqlite/connection.js';
@@ -137,7 +136,7 @@ async function listOrphanProjectKeys(
   const upperBound = `${parentProject}0`;
   // Mirrors selectObsForPatch: already-adopted rows stay eligible so a Chroma
   // patch that failed after the SQL commit can retry. The update itself is a
-  // no-op for them, so re-runs neither double-count nor bump sync revs.
+  // no-op for them, so re-runs do not double-count.
   const adoptedClause = includeAlreadyAdopted
     ? 'AND (merged_into_project IS NULL OR merged_into_project = ?)'
     : 'AND merged_into_project IS NULL';
@@ -174,7 +173,7 @@ interface WriterEvidence {
   sessionCwd: boolean;
   /** sdk_sessions.project_key_source (v59). */
   sessionKeySource: boolean;
-  /** origin_device_id on observations and session_summaries (cloud sync). */
+  /** Legacy origin_device_id on observations and session_summaries. */
   originDevice: boolean;
   /** When this database began recording checkouts (v53 applied), epoch ms; null if it never has. */
   checkoutsRecordedSinceEpoch: number | null;
@@ -206,7 +205,7 @@ function readWriterEvidence(
  * `org/repo` slug (#2827), and an environment (#2737) by any name the user
  * picks; either can look exactly like `<parent>/<worktree>` under a repository
  * whose folder has the right name, and adopting it would fold another
- * repository's memory into this one (and sync that to every device).
+ * repository's memory into this one.
  *
  * - Keys whose sessions recorded their checkout (sdk_sessions.cwd): every
  *   recorded checkout that still exists must still resolve into this
@@ -219,10 +218,9 @@ function readWriterEvidence(
  *   from the folder-only naming that predates slugs and environments.
  * - Keys with nothing recorded: sessions record their checkout since v53, so
  *   only rows older than that are attributable, and those predate slug and
- *   environment naming. They must also be rows this device wrote: a replica's
- *   rows are adopted by the device that wrote them, and that remap reaches this
- *   one through sync. Newer rows without a recorded checkout (an import, say)
- *   have an unknown writer and stay where they are.
+ *   environment naming. They must also be rows this device wrote: imported
+ *   rows have an unknown checkout and stay where they are. Newer rows without
+ *   a recorded checkout have an unknown writer and stay where they are.
  */
 async function wasWrittenUnderRepository(
   db: import('bun:sqlite').Database,
@@ -423,14 +421,6 @@ export async function adoptMergedWorktrees(opts: {
       'UPDATE session_summaries SET merged_into_project = ? WHERE project = ? AND merged_into_project IS NULL'
     );
 
-    // Two-lane sync (plan Phase 3 task 2): this function runs on its OWN DB
-    // connection, so the remap must be pure SQL — emitRemapProject bumps
-    // sync_rev to R = 1+MAX per the SyncApply contract, re-nulls synced_at
-    // on native rows, and queues the remap_project mutation op in the same
-    // transaction. Pre-migration DBs (no sync lane yet) take the legacy
-    // plain-UPDATE path.
-    const syncLane = hasSyncLane(db);
-
     const adoptWorktreeInTransaction = (worktreeProject: string) => {
       const rows = selectObsForPatch.all(
         worktreeProject,
@@ -441,20 +431,8 @@ export async function adoptMergedWorktrees(opts: {
         parentProject
       ) as Array<{ id: number }>;
 
-      let obsChanges: number;
-      let sumChanges: number;
-      if (syncLane) {
-        const remap = emitRemapProject(
-          db!,
-          { project: worktreeProject, merged_into_project_is_null: true },
-          { merged_into_project: parentProject }
-        );
-        obsChanges = remap.observations;
-        sumChanges = remap.summaries;
-      } else {
-        obsChanges = updateObs.run(parentProject, worktreeProject).changes;
-        sumChanges = updateSum.run(parentProject, worktreeProject).changes;
-      }
+      const obsChanges = updateObs.run(parentProject, worktreeProject).changes;
+      const sumChanges = updateSum.run(parentProject, worktreeProject).changes;
       for (const r of rows) {
         adoptedChromaTargets.push({ docType: 'observation', sqliteId: r.id });
       }

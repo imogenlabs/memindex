@@ -41,22 +41,10 @@ describe('installer provider settings', () => {
   });
 
   describe('buildAnthropicMaxLocalSettings', () => {
-    it('turns off old cloud sync and parks a retired-service key instead of deleting it', () => {
-      expect(buildAnthropicMaxLocalSettings({
-        ...retiredSetup,
-        MEMINDEX_CLOUD_SYNC_TOKEN: 'sync-secret',
-        MEMINDEX_CLOUD_SYNC_USER_ID: 'user-id',
-        MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://hub.example.invalid',
-        MEMINDEX_CLOUD_SYNC_DEVICE_ID: 'device-id',
-        MEMINDEX_CLOUD_SYNC_DEVICE_NAME: 'old-device',
-      })).toEqual({
+    it('parks a retired-service key instead of deleting it', () => {
+      expect(buildAnthropicMaxLocalSettings(retiredSetup)).toEqual({
         MEMINDEX_PROVIDER: 'claude',
         MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription',
-        MEMINDEX_CLOUD_SYNC_TOKEN: '',
-        MEMINDEX_CLOUD_SYNC_USER_ID: '',
-        MEMINDEX_CLOUD_SYNC_HUB_URL: '',
-        MEMINDEX_CLOUD_SYNC_DEVICE_ID: '',
-        MEMINDEX_CLOUD_SYNC_DEVICE_NAME: '',
         MEMINDEX_PRO_MEMORY_KEY: 'cm_pro_configured',
         MEMINDEX_PRO_MEMORY_BASE_URL: 'https://cmem.ai/api/inference/v1',
         MEMINDEX_PRO_MEMORY_MODEL: 'configured-observer',
@@ -76,7 +64,7 @@ describe('installer provider settings', () => {
       expect(updates).not.toHaveProperty('MEMINDEX_OPENROUTER_API_KEY');
       expect(updates).not.toHaveProperty('MEMINDEX_OPENROUTER_BASE_URL');
       expect(updates).not.toHaveProperty('MEMINDEX_OPENROUTER_MODEL');
-      expect(updates.MEMINDEX_CLOUD_SYNC_TOKEN).toBe('');
+      expect(updates).toEqual({ MEMINDEX_PROVIDER: 'claude', MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription' });
     });
   });
 

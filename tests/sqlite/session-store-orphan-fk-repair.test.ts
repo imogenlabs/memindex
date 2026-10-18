@@ -15,9 +15,8 @@
 // Each orphaned row makes the copy INSERT violate the freshly created FK.
 //
 // The fix repairs the PARENT side: minimal stub sdk_sessions rows are created
-// for orphaned memory_session_ids immediately before each rebuild copy
-// (mirroring SyncApply.ensureSessionForMemoryId's stub semantics). Orphaned
-// child rows are live user data served by context injection and must survive.
+// for orphaned memory_session_ids immediately before each rebuild copy.
+// Orphaned child rows are live user data served by context injection and must survive.
 import { describe, it, expect, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync, existsSync } from 'fs';
@@ -155,8 +154,7 @@ describe('SessionStore migration chain over a legacy DB with orphaned FK childre
     expect(count(store.db, 'SELECT COUNT(*) AS n FROM observations')).toBe(2);
     expect(count(store.db, `SELECT COUNT(*) AS n FROM observations WHERE memory_session_id = 'mem-orphan-obs'`)).toBe(1);
 
-    // The missing side was the parent: a minimal stub session now exists,
-    // mirroring SyncApply.ensureSessionForMemoryId stub semantics.
+    // The missing side was the parent: a minimal stub session now exists.
     expect(count(store.db, `SELECT COUNT(*) AS n FROM sdk_sessions WHERE memory_session_id = 'mem-orphan-obs'`)).toBe(1);
     const stub = store.db.prepare(
       `SELECT content_session_id, project, status FROM sdk_sessions WHERE memory_session_id = 'mem-orphan-obs'`

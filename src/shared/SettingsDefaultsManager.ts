@@ -1,7 +1,7 @@
 
 import { readFileSync, existsSync, writeFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
-import { homedir, hostname } from 'os';
+import { homedir } from 'os';
 import { HOOK_TIMEOUTS, defaultSessionInitRequestTimeoutMs, getTimeout } from './hook-constants.js';
 import { parseJsonWithBom, writeJsonFileAtomic } from './atomic-json.js';
 import { isOpenRouterApiUrl } from './openrouter-base-url.js';
@@ -264,22 +264,8 @@ export interface SettingsDefaults {
   MEMINDEX_CHROMA_EMBEDDING_FUNCTION: string;  // chroma-mcp embedding function for new collections
   MEMINDEX_CHROMA_UVX_PATH: string;            // uvx binary (or its folder) to launch chroma-mcp with
   MEMINDEX_SEARCH_RECENCY_DAYS: string;        // Implicit 90-day recency window on date-less semantic searches (#4770); 0 = no window
-  // Worker-native cloud sync. Active ⇔ TOKEN, USER_ID, and HUB_URL are all
-  // non-empty — there is no separate enabled flag. HUB_URL points at the
-  // two-lane sync hub (workers/sync-hub) you run yourself; while it is empty,
-  // sync is OFF entirely.
   // 'true' shows the MemIndex hosting offer at the end of an install. Off until hosting is on sale.
   MEMINDEX_HOSTING_OFFER: string;
-  MEMINDEX_CLOUD_SYNC_TOKEN: string;
-  MEMINDEX_CLOUD_SYNC_USER_ID: string;
-  MEMINDEX_CLOUD_SYNC_HUB_URL: string;
-  MEMINDEX_CLOUD_SYNC_DEVICE_ID: string;
-  MEMINDEX_CLOUD_SYNC_DEVICE_NAME: string;
-  MEMINDEX_CLOUD_SYNC_WS: string;    // live updates via Supabase Realtime — 'false' disables live updates (HTTP polling only)
-  // Content flush knobs. 200-op pages + 30s timeout hit hub projection_busy
-  // (#3618). Defaults: 40 ops / 90s (hub projection lease).
-  MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE: string;
-  MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS: string;
   MEMINDEX_LLM_TIMEOUT_MS: string;
   MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: string;
   MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: string;
@@ -499,15 +485,6 @@ export class SettingsDefaultsManager {
     MEMINDEX_CHROMA_UVX_PATH: '',            // Empty = search uv's install folders, then PATH (#4195)
     MEMINDEX_SEARCH_RECENCY_DAYS: '90',      // Date-less semantic search only ranks matches from the last N days (#4770). 0 = no window (every match eligible); an explicit dateStart/dateEnd always wins. Restart the worker after changing it
     MEMINDEX_HOSTING_OFFER: 'false',  // The installer shows the hosting offer only when this is 'true'
-    // Worker-native cloud sync to a hub you run yourself: the hub issues the token and user id.
-    MEMINDEX_CLOUD_SYNC_TOKEN: '',
-    MEMINDEX_CLOUD_SYNC_USER_ID: '',
-    MEMINDEX_CLOUD_SYNC_HUB_URL: '',  // Base URL of your sync hub. Empty = sync OFF
-    MEMINDEX_CLOUD_SYNC_DEVICE_ID: '',      // Minted at first CloudSync start, then persisted back here
-    MEMINDEX_CLOUD_SYNC_DEVICE_NAME: hostname(),  // Human-readable label for this device on your hub
-    MEMINDEX_CLOUD_SYNC_WS: 'true',  // Live updates (Supabase Realtime `advance` broadcasts). 'false' disables live updates — sync stays fully correct, just poll-latency (prime directive #2)
-    MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE: '40',  // Drain page size; 200-op content pushes timed out under hub projection_busy
-    MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS: '90000',  // Content-push AbortSignal; matches hub PROJECTION_LEASE_MS (90s)
     MEMINDEX_LLM_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),  // Per-attempt deadline for non-streamed observer requests (retry.ts); streamed OpenRouter/OpenAI-compatible requests use a 90s idle timeout + 300s cap (streamed-chat-completion.ts)
     MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: '90000',  // How long a streamed observer request may stay silent before it is given up (streamed-chat-completion.ts). Raise it for a self-hosted backend that queues requests; 1000 to 300000. Restart the worker after changing it
     MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),  // Oversized-field condensation deadline (field-optimizer.ts); a request to the same backend, so the same deadline

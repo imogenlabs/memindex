@@ -16,7 +16,7 @@ import { RETIRED_HOSTED_NOTICE, retiredHostedSetupIsSelected } from '../../src/s
 //
 // Wave 3 gate R4-1: openai-compatible (#3942) was missing from the keep-list,
 // so update defaulted it to claude, and the claude branch rewrote settings.json
-// with the account, gateway and sync settings blanked.
+// with the account and gateway settings blanked.
 // R4-8: a rotation pool with the single key left empty (#3941, documented)
 // aborted the update.
 
@@ -26,10 +26,6 @@ const ACCOUNT_SETTINGS = {
   MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
   MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
   MEMINDEX_OPENROUTER_MODEL: 'cmem-observer',
-  MEMINDEX_CLOUD_SYNC_TOKEN: 'sync-token',
-  MEMINDEX_CLOUD_SYNC_USER_ID: 'user-1',
-  MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://hub.example.test',
-  MEMINDEX_CLOUD_SYNC_DEVICE_ID: 'device-1',
 };
 
 const ENV_KEYS = [
@@ -79,7 +75,7 @@ describe('npx memindex update keeps the configured provider', () => {
     rmSync(envDir, { recursive: true, force: true });
   });
 
-  it('keeps openai-compatible and leaves the account, gateway and sync settings untouched', async () => {
+  it('keeps openai-compatible and leaves account and gateway settings untouched', async () => {
     const before = writeSettings({
       ...ACCOUNT_SETTINGS,
       MEMINDEX_PROVIDER: 'openai-compatible',

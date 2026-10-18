@@ -101,20 +101,20 @@ function selfTest() {
     file('NOTICE', 'This product includes claude-mem by its original author.\n'),
     file('CHANGELOG.md', '## 12.0.0 - claude-mem release\n'),
     file('tests/import.test.ts', "writeFileSync(join(home, '.claude-mem', 'claude-mem.db'), '');\n"),
-    file('services/sync-api/fly.toml', 'TOKEN_VERIFY_URL = ""\n'),
+    file('config/service.toml', 'TOKEN_VERIFY_URL = ""\n'),
     file('plugin/ui/font.woff2', '\0\0claude-mem\0'),
   ];
   const planted = [
-    ['services/sync-api/fly.toml', 'TOKEN_VERIFY_URL = "https://cmem.ai/api/pro/sync/verify"'],
-    ['workers/sync-hub/wrangler.jsonc', '"INTERNAL_PROJECTOR_URL": "https://cmem.ai/api/internal/sync/project"'],
+    ['config/service.toml', 'TOKEN_VERIFY_URL = "https://cmem.ai/api/pro/sync/verify"'],
+    ['config/worker.jsonc', '"INTERNAL_PROJECTOR_URL": "https://cmem.ai/api/internal/sync/project"'],
     ['docs/api.md', 'claude mcp add claude-mem -- node server.js'],
     ['docs/api.md', 'Set CLAUDE_MEM_AUTH_MODE=api-key.'],
-    ['services/sync-api/src/auth.ts', "error: 'Sign in at cmem.ai to continue'"],
-    ['workers/sync-hub/src/probe.ts', "title: 'cmem.ai control plane down'"],
-    ['workers/sync-hub/PLAN.md', 'See https://github.com/thedotmack/claude-mem/pull/1.'],
+    ['src/auth/example.ts', "error: 'Sign in at cmem.ai to continue'"],
+    ['src/health/example.ts', "title: 'cmem.ai control plane down'"],
+    ['docs/maintenance.md', 'See https://github.com/thedotmack/claude-mem/pull/1.'],
     ['src/cli/banner.ts', "console.log('Welcome to cmem');"],
     ['src/shared/hosting.ts', "const HOST = 'cmem.ai';"],
-    ['README.md', 'Point the hub at https://sync.cmem.ai/v2'],
+    ['README.md', 'Point the service at https://sync.cmem.ai/v2'],
     ['plugin/skills/x/SKILL.md', 'Install claude-mem first.'],
   ];
   let failures = 0;

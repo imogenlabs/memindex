@@ -23,8 +23,6 @@ plugin/data.backup/
 plugin/evals-read-gate/
 bun.lock
 !plugin/bun.lock
-!workers/sync-hub/bun.lock
-!services/sync-api/bun.lock
 private/
 Auto Run Docs/
 
