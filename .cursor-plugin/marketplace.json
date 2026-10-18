@@ -1,7 +1,7 @@
 {
   "name": "memindex",
   "owner": {
-    "name": "Michael Ashley"
+    "name": "smashingtags"
   },
   "metadata": {
     "description": "Persistent memory for Cursor and Grok Bot. Install either host, or both. Worker and observer can be local or remote."
