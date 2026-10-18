@@ -11,6 +11,7 @@ import { ChromaSync } from '../../src/services/sync/ChromaSync.js';
 import { ChromaSyncState } from '../../src/services/sync/ChromaSyncState.js';
 import { runExistingMemoryImportCommand } from '../../src/services/import/memory-import.js';
 import { ImportSourceError } from '../../src/services/import/import-payload.js';
+import { withWorkerAuth } from '../../src/shared/worker-auth.js';
 import { buildOldPluginDatabase, fingerprintDir, makeTempDir, removeTempDir } from './fixtures.js';
 
 let root: string;
@@ -104,6 +105,22 @@ describe('POST /api/memory/import-existing (the worker runs the import)', () => 
 
 describe('memindex import from the command line', () => {
   const dbPath = () => join(root, 'memindex', 'memindex.db');
+
+  for (const dryRun of [false, true]) {
+    it(`preserves the offline fallback before the first secret exists (dryRun=${dryRun})`, async () => {
+      const dataDir = join(root, 'memindex');
+      expect(existsSync(join(dataDir, 'worker-secret'))).toBe(false);
+      const request = async (_path: string, init: RequestInit) => {
+        // Exercise the production auth preparation that precedes HTTP in workerHttpRequest.
+        withWorkerAuth(init, dataDir);
+        throw Object.assign(new Error('Unable to connect'), { code: 'ConnectionRefused' });
+      };
+      const result = await runExistingMemoryImportCommand({ from: sourceDir, dryRun }, request, dbPath(), () => 'worker');
+      expect(result).toMatchObject({ ranIn: 'cli', dryRun });
+      expect(result.observations.imported).toBe(3);
+      expect(existsSync(dbPath())).toBe(!dryRun);
+    });
+  }
 
   it('runs in this process only when no worker is listening, and leaves the index work recorded', async () => {
     const markPending = spyOn(ChromaSyncState, 'markPending').mockImplementation(() => {});

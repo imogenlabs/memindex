@@ -6,6 +6,7 @@ import { Server } from '../src/services/server/Server';
 import { authenticatedViewerUrl, getOrCreateWorkerSecret, readWorkerSecret, withWorkerAuth, WORKER_SECRET_HEADER } from '../src/shared/worker-auth';
 import { clearPortCache, workerHttpRequest } from '../src/shared/worker-utils';
 import { createHarnessWorkerClient } from '../src/integrations/harness-worker';
+import { buildWorkerOriginPolicy } from '../src/services/worker/http/middleware';
 
 const fixtureRoot = path.resolve('.scratch/auth-tests');
 mkdirSync(fixtureRoot, { recursive: true });
@@ -15,7 +16,9 @@ let restarts = 0;
 let earlyWrites = 0;
 const server = new Server({
   localWorkerDataDir: dataDir,
-  originPolicy: { allowedOrigins: [], workerHost: '127.0.0.1' },
+  originPolicy: buildWorkerOriginPolicy({
+    MEMINDEX_WORKER_HOST: '127.0.0.1', MEMINDEX_PUBLIC_URL: 'https://viewer.example:8443/memory/',
+  }),
   getInitializationComplete: () => true, getMcpReady: () => true,
   onShutdown: async () => {}, onRestart: async () => { restarts++; },
   workerPath: 'test', getAiStatus: () => ({ provider: 'test', authMethod: 'test', lastInteraction: null }),
@@ -82,6 +85,35 @@ describe('local worker write boundary', () => {
     expect((await fetch(`${base}/write`, { method: 'POST', headers: { ...authHeaders(), Origin: base } })).status).toBe(200);
     expect(writes).toBe(before + 1);
   });
+  for (const host of ['viewer.example:8443', '127.0.0.1']) {
+    it(`accepts the configured HTTPS viewer over an HTTP proxy with Host ${host}`, async () => {
+      const before = writes;
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        const request = httpRequest(`${base}/write`, {
+          method: 'POST', headers: { ...authHeaders(), Host: host, Origin: 'https://viewer.example:8443' },
+        }, response => {
+          response.resume();
+          response.on('end', () => resolve(response.statusCode));
+          response.on('error', reject);
+        });
+        request.on('error', reject);
+        request.end();
+      });
+      expect(status).toBe(200);
+      expect(writes).toBe(before + 1);
+    });
+  }
+  for (const origin of ['http://viewer.example:8443', 'https://viewer.example', 'https://attacker.example']) {
+    it(`refuses an unconfigured proxy origin ${origin} despite forwarded headers`, async () => {
+      const before = writes;
+      const response = await fetch(`${base}/write`, {
+        method: 'POST', headers: { ...authHeaders(), Origin: origin,
+          'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': new URL(origin).host },
+      });
+      expect(response.status).toBe(403);
+      expect(writes).toBe(before);
+    });
+  }
   it('refuses an untrusted Host even with the secret', async () => {
     const before = writes;
     const status = await new Promise<number | undefined>((resolve, reject) => {
@@ -148,8 +180,17 @@ describe('per-install worker secret', () => {
     const init: RequestInit = { method: 'GET', headers: { Accept: 'application/json' } };
     expect(withWorkerAuth(init, fixture())).toBe(init);
   });
-  it('fails closed when a write client has no secret file', () => {
-    expect(() => withWorkerAuth({ method: 'POST' }, fixture())).toThrow();
+  it('provisions the first write client secret before the worker starts', () => {
+    const dir = fixture();
+    const init = withWorkerAuth({ method: 'POST' }, dir);
+    expect(new Headers(init.headers).get(WORKER_SECRET_HEADER)).toBe(readWorkerSecret(dir));
+    expect(getOrCreateWorkerSecret(dir)).toBe(readWorkerSecret(dir));
+    expect(init.redirect).toBe('error');
+  });
+  it('fails closed for a malformed existing write client secret', () => {
+    const dir = fixture();
+    writeFileSync(path.join(dir, 'worker-secret'), 'invalid', { mode: 0o600 });
+    expect(() => withWorkerAuth({ method: 'POST' }, dir)).toThrow(/Invalid worker secret/);
   });
   it('puts a launcher secret only in the viewer URL fragment', () => {
     const dir = fixture();

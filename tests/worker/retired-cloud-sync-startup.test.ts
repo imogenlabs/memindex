@@ -1,4 +1,5 @@
 import { expect, it } from 'bun:test';
+import { randomBytes } from 'node:crypto';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -10,7 +11,8 @@ const HANG_GUARD_MS = 90_000;
 const fixture = String.raw`
   import { strict as assert } from 'node:assert';
   import { mock } from 'bun:test';
-  import { resolve } from 'node:path';
+  import { readFileSync } from 'node:fs';
+  import { join, resolve } from 'node:path';
   // Source imports must not install tools into the checkout or download them.
   mock.module(resolve('src/services/worker/tree-sitter-cli-provisioning.ts'), () => ({
     provisionTreeSitterCliForPluginRoot: async () => {},
@@ -35,8 +37,9 @@ const fixture = String.raw`
     assert.equal(readiness.status, 200);
     assert.equal((await readiness.json()).status, 'ready');
     assert.equal((await fetch(base + '/api/sync/status')).status, 404);
+    const secret = readFileSync(join(process.env.MEMINDEX_DATA_DIR, 'worker-secret'), 'utf8');
     const saved = await fetch(base + '/api/memory/save', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Memindex-Secret': secret },
       body: JSON.stringify({ project: 'retired-sync-startup', title: 'Capture after startup', text: 'Old settings do not stop memory capture.' }),
     });
     assert.equal(saved.status, 200);
@@ -60,6 +63,7 @@ it('starts the worker and captures memory while ignoring retired Cloud Sync sett
   const home = join(root, 'home');
   mkdirSync(dataDir);
   mkdirSync(home);
+  writeFileSync(join(dataDir, 'worker-secret'), randomBytes(32).toString('hex'), { mode: 0o600 });
   writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({
     env: {
       MEMINDEX_CLOUD_SYNC_TOKEN: 'retired-settings-token',

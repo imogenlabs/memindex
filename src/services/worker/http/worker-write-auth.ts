@@ -12,7 +12,7 @@ export function createWorkerWriteAuth(secret: string, policy: WorkerOriginPolicy
     const host = req.headers.host;
     const origin = req.headers.origin;
     if (!host || !isTrustedWorkerHost(host, trustedHosts) ||
-        (origin !== undefined && origin !== `${req.protocol}://${host}`)) {
+        (origin !== undefined && origin !== `${req.protocol}://${host}` && !policy.allowedOrigins.includes(origin))) {
       res.status(403).json({ error: 'Forbidden', message: 'Worker writes require the viewer origin' });
       return;
     }

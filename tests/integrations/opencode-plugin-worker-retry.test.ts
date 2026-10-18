@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { getOrCreateWorkerSecret } from "../../src/shared/worker-auth.js";
+import { readWorkerSecret, WORKER_SECRET_HEADER } from "../../src/shared/worker-auth.js";
 import { removeTree } from "../../src/shared/safe-remove.js";
 import MemIndexPlugin from "../../src/integrations/opencode-plugin/index";
 import * as pluginEntry from "../../src/integrations/opencode-plugin/index";
@@ -13,7 +13,6 @@ let previousDataDir: string | undefined;
 beforeEach(() => {
   previousDataDir = process.env.MEMINDEX_DATA_DIR;
   dataDir = mkdtempSync(join(tmpdir(), "opencode-worker-retry-"));
-  getOrCreateWorkerSecret(dataDir);
   process.env.MEMINDEX_DATA_DIR = dataDir;
 });
 afterEach(() => {
@@ -65,11 +64,13 @@ describe("retryWhileRefused", () => {
 });
 
 describe("OpenCode capture while the worker starts (#4091)", () => {
-  it("does not hold the hook, and lands the observation once the worker answers", async () => {
+  it("retries the first capture before a secret exists and authenticates once the worker answers", async () => {
     const originalFetch = globalThis.fetch;
     const delivered: string[] = [];
     let workerUp = false;
-    globalThis.fetch = (async (url: string | URL | Request) => {
+    expect(existsSync(join(dataDir, 'worker-secret'))).toBe(false);
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get(WORKER_SECRET_HEADER)).toBe(readWorkerSecret(dataDir));
       if (!workerUp) throw refusal();
       delivered.push(new URL(String(url)).pathname);
       return new Response("{}", { status: 200 });

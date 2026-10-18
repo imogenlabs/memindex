@@ -4,7 +4,9 @@
 >
 > **Local worker write authorization:** every unsafe HTTP method now requires the per-install
 > `worker-secret` (random 256-bit value, owner-only file in the data directory) and same-origin
-> browser requests. Hooks, CLI, adapters and viewer writes send it. Reads retain their access rules.
+> browser requests (including explicitly configured HTTPS viewer origins behind HTTP proxies).
+> Native clients initialize a missing secret before HTTP, preserving first-start retries and offline imports.
+> Hooks, CLI, adapters and viewer writes send it. Reads retain their access rules.
 > Viewer launch links carry authorization in a fragment; open HTTP reads never return it.
 > This protects HTTP access, not against programs running as the same OS user or root.
 > Targeted verification: `npm run test:worker-auth`; details and route inventory: `docs/local-worker-security.md`.

@@ -54,7 +54,8 @@ export function getOrCreateWorkerSecret(dataDir = resolveDataDir()): string {
 export function withWorkerAuth(init: RequestInit, dataDir = resolveDataDir()): RequestInit {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes((init.method ?? 'GET').toUpperCase())) return init;
   const headers = new Headers(init.headers);
-  headers.set(WORKER_SECRET_HEADER, readWorkerSecret(dataDir));
+  // First-start clients and the worker share the same atomically published secret.
+  headers.set(WORKER_SECRET_HEADER, getOrCreateWorkerSecret(dataDir));
   return { ...init, headers, redirect: 'error' };
 }
 

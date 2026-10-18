@@ -1,10 +1,36 @@
-import { describe, it, beforeEach, afterEach } from "node:test";
+import { describe, it, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
-import { mkdtemp, readFile, rm } from "fs/promises";
+import { mkdtemp, readFile, writeFile, rm } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
 import memIndexPlugin from "./index.js";
+
+let workerSecret: string;
+let workerDataDir: string;
+const previousDataDir = process.env.MEMINDEX_DATA_DIR;
+
+before(async () => {
+  workerDataDir = await mkdtemp(join(tmpdir(), "memindex-openclaw-auth-"));
+  workerSecret = randomBytes(32).toString("hex");
+  await writeFile(join(workerDataDir, "worker-secret"), workerSecret, { mode: 0o600 });
+  process.env.MEMINDEX_DATA_DIR = workerDataDir;
+});
+
+after(async () => {
+  if (previousDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
+  else process.env.MEMINDEX_DATA_DIR = previousDataDir;
+  if (workerDataDir) await rm(workerDataDir, { recursive: true, force: true });
+});
+
+function authorizeWorkerWrite(req: IncomingMessage, res: ServerResponse): boolean {
+  if (["GET", "HEAD", "OPTIONS"].includes(req.method || "GET")) return true;
+  if (req.headers["x-memindex-secret"] === workerSecret) return true;
+  res.writeHead(401);
+  res.end();
+  return false;
+}
 
 function createMockApi(pluginConfigOverride: Record<string, any> = {}) {
   const logs: string[] = [];
@@ -230,6 +256,7 @@ describe("Observation I/O event handlers", () => {
   function startWorkerMock(): Promise<number> {
     return new Promise((resolve) => {
       workerServer = createServer((req: IncomingMessage, res: ServerResponse) => {
+        if (!authorizeWorkerWrite(req, res)) return;
         let body = "";
         req.on("data", (chunk) => { body += chunk.toString(); });
         req.on("end", () => {
@@ -573,6 +600,7 @@ describe("before_prompt_build context injection", () => {
   function startWorkerMock(): Promise<number> {
     return new Promise((resolve) => {
       workerServer = createServer((req: IncomingMessage, res: ServerResponse) => {
+        if (!authorizeWorkerWrite(req, res)) return;
         let body = "";
         req.on("data", (chunk) => { body += chunk.toString(); });
         req.on("end", () => {
@@ -1141,7 +1169,8 @@ describe("circuit breaker", () => {
     try {
       let serverA: Server | null = null;
       const portA: number = await new Promise((resolve) => {
-        serverA = createServer((_req: IncomingMessage, res: ServerResponse) => {
+        serverA = createServer((req: IncomingMessage, res: ServerResponse) => {
+          if (!authorizeWorkerWrite(req, res)) return;
           res.writeHead(500);
           res.end();
         });
@@ -1186,7 +1215,8 @@ describe("circuit breaker", () => {
 
       let serverB: Server | null = null;
       const portB: number = await new Promise((resolve) => {
-        serverB = createServer((_req: IncomingMessage, res: ServerResponse) => {
+        serverB = createServer((req: IncomingMessage, res: ServerResponse) => {
+          if (!authorizeWorkerWrite(req, res)) return;
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ sessionDbId: 1, promptNumber: 1, skipped: false }));
         });
