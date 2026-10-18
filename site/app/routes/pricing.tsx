@@ -255,11 +255,7 @@ export default function Pricing() {
               Find your tools in our{" "}
               <Link to="/integrations" className="text-link">
                 integrations
-              </Link>{" "}
-              or read the{" "}
-              <a href="https://wiki.memindex.ai" className="text-link">
-                Docs
-              </a>
+              </Link>
               .
             </p>
           </div>

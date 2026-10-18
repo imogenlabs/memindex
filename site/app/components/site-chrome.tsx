@@ -72,9 +72,6 @@ export function SiteHeader() {
               {item.label}
             </NavLink>
           ))}
-          <a href="https://wiki.memindex.ai" onClick={() => setOpen(false)}>
-            Docs
-          </a>
           <a href={CHECKOUT.lite} className="button button-primary menu-trial">
             Start free trial
           </a>
@@ -132,7 +129,6 @@ export function SiteFooter() {
             <Link to="/pricing">Pricing</Link>
             <Link to="/integrations">Integrations</Link>
             <Link to="/self-host">Self-host</Link>
-            <a href="https://wiki.memindex.ai">Docs</a>
           </nav>
           <nav className="footer-col" aria-label="Company and policies">
             <h2>A little more context</h2>

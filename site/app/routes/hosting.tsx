@@ -223,11 +223,7 @@ export default function Hosting() {
           <div>
             <p>
               Start with 30 days free on Lite. You’ll get an email with your key
-              and one line to connect. Our{" "}
-              <a className="text-link" href="https://wiki.memindex.ai">
-                Docs
-              </a>{" "}
-              explain every part.
+              and one line to connect.
             </p>
             <p>
               Need more room? Pro is $70/month with 2.5× Lite’s usage. Max is

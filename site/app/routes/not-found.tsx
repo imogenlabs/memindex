@@ -47,11 +47,7 @@ export default function NotFound() {
             helps you find your agent or connect an MCP client to search your memory.
           </p>
           <p>
-            For setup instructions, visit{" "}
-            <a className="prose-link" href="https://wiki.memindex.ai">
-              Docs
-            </a>
-            . If you followed a broken link, send its address to{" "}
+            If you followed a broken link, send its address to{" "}
             <a className="prose-link" href="mailto:hello@memindex.ai">
               hello@memindex.ai
             </a>

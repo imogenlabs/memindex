@@ -147,14 +147,11 @@ export default function SelfHost() {
             <br />A longer memory.
           </h2>
           <p className="secondary-copy">
-            Start with the agent you use every day. The wiki explains setup,
-            search, private tags, and every part of running MemIndex yourself.
+            Start with the agent you use every day. MemIndex runs on your own
+            machine and keeps your memory there.
           </p>
           <span className="license-stamp">Free under Apache 2.0</span>
           <div className="secondary-actions">
-            <a className="text-link" href="https://wiki.memindex.ai">
-              Read the Docs
-            </a>
             <Link className="text-link" to="/integrations">
               Find your agent
             </Link>

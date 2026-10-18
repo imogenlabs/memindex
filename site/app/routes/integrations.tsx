@@ -45,7 +45,7 @@ export default function Integrations() {
               <li key={agent}><AgentName name={agent} /></li>
             ))}
           </ul>
-          <p>And more. Find your setup in the <a href="https://wiki.memindex.ai">Docs</a>.</p>
+          <p>And more.</p>
         </div>
       </section>
 
@@ -73,14 +73,10 @@ export default function Integrations() {
         <div className="integrations-install-panel">
           <h3>Start with one line.</h3>
           <p>
-            Install MemIndex, then follow the Docs for your agent’s setup.
-            Every part of capture, search, and managing your memory is
-            explained there.
+            Install MemIndex, then connect your agent. It starts remembering
+            your sessions right away.
           </p>
           <InstallCommand />
-          <a className="text-link" href="https://wiki.memindex.ai">
-            Open the Docs <span aria-hidden="true">↗</span>
-          </a>
         </div>
       </section>
 
