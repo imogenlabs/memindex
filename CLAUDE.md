@@ -1,6 +1,12 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-17, after AMEM-87)
+> ## ▶ START HERE — CURRENT STATE (2026-10-17, after AMEM-88)
+>
+> **CLI data safety:** `tests/npx-cli/data-*.test.ts` executes the real command line against disposable homes and
+> data directories, checking imports, exports, search, cleanup, transcript replay, note ingestion, project merges
+> and integration settings. Source-handler tests measure CLI lines too; subprocess coverage is not counted by Bun's
+> parent report. Failed project merges now print the error and exit nonzero after rolling back. Calibration and
+> isolation details: `docs/coverage-gate.md`.
 >
 > **Import source safety:** the importer copies the source database and durable journals into a private temp folder
 > before SQLite opens them. The v66 import fixture is built in memory and serialized to disk: closing a file-backed

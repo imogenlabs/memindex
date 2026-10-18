@@ -139,6 +139,38 @@ The gate:
 The weakest areas are in the step summary of every run. Each one gets its own
 ticket. When it lands, raise that area's floor in the same pull request.
 
+### CLI data test calibration (AMEM-88)
+
+<!-- doc-freshness: historical -->
+On 17 October 2026, the saved CI reports used for the previous calibration
+measured 2,109/5,891 CLI lines (35.8%). Unioning them with the new tests' lcov
+measured 2,309/5,901 (39.1%). The CLI floor was raised with the usual 2–3 point
+margin; its value remains single-sourced in the script. This is a calibration
+against saved CI reports, rather than a new complete CI run.
+
+`tests/npx-cli/data-*.test.ts` covers import, export, search, cleanup, transcript
+replay, note ingestion, project merge, telemetry and the Kimi, Antigravity and T3
+configuration commands. Each command runs against a disposable home and data
+directory, checking persisted results, failures, empty/repeated operations and
+source preservation. Cleanup checks the backup and the exact surviving rows.
+Transcript replay substitutes the HTTP worker boundary while checking real
+spool files and the import ledger; note ingestion uses the real HTTP route and
+SQLite store. Interactive telemetry enabling is tested for its refusal without
+a terminal; the consent prompt itself is outside this suite.
+
+The fixture bundles the current CLI source into its distributed package layout
+and invokes the committed worker/transcript scripts. Source-handler tests also
+execute real commands: Bun does not include child-process lines in the parent's
+lcov, so subprocess proofs alone cannot raise the line floor. Only package-root
+resolution and output/exit interception are adapted for these handler tests;
+data persistence is real.
+
+Verification uses a disposable Linux container with a read-only source mount,
+no host user directories, explicit child environment allowlists and telemetry
+disabled. The source tests found that a failed project merge rolled back its
+transaction but exited successfully; the minimal fix prints the error and exits
+nonzero, and the regression checks both the exit code and every unchanged row.
+
 ### Team server test calibration (AMEM-89)
 
 <!-- doc-freshness: historical -->

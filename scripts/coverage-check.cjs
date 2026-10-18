@@ -62,7 +62,7 @@ const FLOORS = {
     worker: 74.0, // 77.3
     server: 47.0, // 49.6 (AMEM-89: baseline CI lcov + new non-Postgres tests; Postgres still excluded)
     hooks: 63.0, // 66.1
-    cli: 32.5, // 35.8
+    cli: 36.5, // 39.1 (AMEM-88: saved CI lcov + real CLI/source-handler data tests)
     sdk: 92.5, // 95.5
     storage: 59.0, // 62.2
     integrations: 55.5, // 58.7
