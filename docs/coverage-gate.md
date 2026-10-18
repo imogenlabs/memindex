@@ -138,3 +138,37 @@ The gate:
 
 The weakest areas are in the step summary of every run. Each one gets its own
 ticket. When it lands, raise that area's floor in the same pull request.
+
+### Team server test calibration (AMEM-89)
+
+<!-- doc-freshness: historical -->
+On 17 October 2026, the unchanged CI reports for commit `5b0a7419` measured
+2,928/8,490 server lines (34.5%). Unioning those reports with the new tests'
+non-Postgres lcov measured 4,220/8,515 (49.6%). The changed denominator includes
+newly loaded files and Bun's union of executable lines, as in the regular gate.
+The server floor was raised with the usual 2–3 point margin; its value remains
+single-sourced in the script.
+
+The ten least-covered executable files gained main-path tests: `auth/auth.ts`,
+`runtime/hold-process-open.ts`, `middleware/rate-limit.ts`,
+`middleware/usage-metering.ts`, `middleware/postgres-auth.ts`,
+`services/IngestEventsService.ts`, `services/EndSessionService.ts`,
+`generation/processGeneratedResponse.ts`, `generation/ReindexObservationProcessor.ts`
+and `generation/ProviderObservationGenerator.ts` (all under `src/server/`).
+The ranking excludes `queue/queue-health-types.ts` and
+`generation/providers/shared/types.ts`, which contain only types.
+
+The route table compares all server registrations with live SQLite and Postgres
+routers. It asserts the common project-scope refusal, concealed-resource 404s,
+role refusals, and explicit public/team/transport responses; these existing
+contracts do not all return one identical error. Every probe checks for foreign
+data and unchanged victim rows. The Postgres cases run with
+`MEMINDEX_TEST_POSTGRES_URL` in their separate job and are excluded from the floor.
+The new orchestration tests run without Postgres, using a small SQL boundary
+fixture and the real services, repositories and parser. They prove orchestration,
+not PostgreSQL's transaction or concurrency semantics.
+
+Calibration and verification used disposable containers with a read-only source
+mount, in-memory SQLite and a disposable Postgres database. No real user data
+folder was mounted. The arm64 container used
+`MSGPACKR_NATIVE_ACCELERATION_DISABLED=true` to avoid a Bun/native-addon crash.

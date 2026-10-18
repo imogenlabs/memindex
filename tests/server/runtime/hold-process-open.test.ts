@@ -3,10 +3,11 @@
 // AMEM-15: the generation worker exited every ~30 s because a never-resolving
 // promise does not keep a process alive. These tests run real child processes.
 
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { spawn } from 'child_process';
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { holdProcessOpen } from '../../../src/server/runtime/hold-process-open.js';
 
 const helper = join(import.meta.dir, '../../../src/server/runtime/hold-process-open.ts');
 
@@ -19,6 +20,19 @@ function exitsWithin(script: string, ms: number): Promise<boolean> {
 }
 
 describe('holdProcessOpen', () => {
+  it('releases its event-loop handle without requiring a child process', () => {
+    const clear = spyOn(globalThis, 'clearInterval');
+    const release = holdProcessOpen();
+    try {
+      release();
+      expect(clear).toHaveBeenCalledTimes(1);
+      expect(clear).toHaveBeenCalledWith(expect.anything());
+    } finally {
+      release();
+      clear.mockRestore();
+    }
+  });
+
   // The built worker is a CommonJS bundle: its wait sits inside an async
   // function that is called, not awaited at the top level.
   it('a never-resolving promise alone lets the process exit (the old worker)', async () => {

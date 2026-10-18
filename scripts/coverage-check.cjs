@@ -60,7 +60,7 @@ const FLOORS = {
   overall: 62.0, // measured 65.0
   areas: {
     worker: 74.0, // 77.3
-    server: 31.5, // 34.5 (the Postgres-backed tests run in another job and are not counted)
+    server: 47.0, // 49.6 (AMEM-89: baseline CI lcov + new non-Postgres tests; Postgres still excluded)
     hooks: 63.0, // 66.1
     cli: 32.5, // 35.8
     sdk: 92.5, // 95.5
