@@ -99,7 +99,7 @@ for (const scenario of cases) {
         ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: configDir,
         MEMINDEX_DATA_DIR: join(home, '.memindex'), MEMINDEX_WORKER_PORT: String(workerPort),
         CMEM_API_BASE: `http://127.0.0.1:${cloudPort}`, CMEM_API_KEY: 'owned-fixture-key',
-        CMEM_USER_ID: 'owned-fixture-user', CMEM_SYNC_HUB_URL: `http://127.0.0.1:${cloudPort}`,
+        CMEM_USER_ID: 'owned-fixture-user',
       };
       // bun-runner.js parses settings without stripping a BOM, so it can't see
       // that opt-out; the hook follows src/shared/plugin-state.ts, which can.

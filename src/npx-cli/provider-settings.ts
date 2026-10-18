@@ -220,11 +220,8 @@ export function buildHostObserverSettings(
 }
 
 /**
- * Make the Anthropic Max choice genuinely local, including on a reinstall of a
- * setup that used to point at upstream's hosted memory service: cloud-sync
- * credentials are cleared, and a retired-service key is parked out of the live
- * OpenRouter slot rather than deleted. Unrelated personal OpenRouter
- * credentials are left untouched for a future explicit provider switch.
+ * Park a retired-service key out of the live OpenRouter slot when switching to
+ * Anthropic Max. Preserve unrelated personal credentials for a later switch.
  */
 export function buildAnthropicMaxLocalSettings(
   settings: SettingsLike,
@@ -234,11 +231,6 @@ export function buildAnthropicMaxLocalSettings(
   return {
     MEMINDEX_PROVIDER: 'claude',
     MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription',
-    MEMINDEX_CLOUD_SYNC_TOKEN: '',
-    MEMINDEX_CLOUD_SYNC_USER_ID: '',
-    MEMINDEX_CLOUD_SYNC_HUB_URL: '',
-    MEMINDEX_CLOUD_SYNC_DEVICE_ID: '',
-    MEMINDEX_CLOUD_SYNC_DEVICE_NAME: '',
     ...(retired
       ? {
           ...parkRetiredHostedCredentials(settings),

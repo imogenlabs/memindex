@@ -2,7 +2,6 @@
   "apiBase": "",
   "apiKey": "",
   "userId": "",
-  "syncHubUrl": "",
   "inject": {
     "sessionStart": true,
     "agents": true,

@@ -12,9 +12,36 @@ bun's own `Ran N tests across M files` line and fails the shard when N is lower 
 no summary at all. The guard exists because a test that calls `process.exit` ends the run early and still looks
 green.
 
-When you add or remove a lot of tests, a shard's real count moves. Look at the guard's output line
-(`Ran N tests across M files (minimum X)`) and set the minimum a little below N. It is a floor, not a target. On
-17 Oct 2026 shard 2 ran 2164 tests against a minimum of 2315 and failed with every test passing; the minimum is now 2100.
+Shards are cut by file, so adding or removing test files can move tests between shards. After intentional changes,
+measure all four again and set each minimum to `floor(N * 0.95)`, using Bun's reported count, which includes skipped
+tests. Compare the total too: a reshuffle can shrink one shard while growing another. A missing summary or a run
+that stopped early needs investigation before changing a guard.
+
+### Calibration after the device-sync removal (18 Oct 2026)
+
+AMEM-94 removed the retired suites. Measured with Bun 1.4.3 on isolated Linux:
+
+| Shard | Reported tests | Files | Minimum |
+|-------|---------------:|------:|--------:|
+| 1 | 2397 | 227 | 2277 |
+| 2 | 2196 | 227 | 2086 |
+| 3 | 2179 | 227 | 2070 |
+| 4 | 2105 | 227 | 1999 |
+| Total | 8877 | 908 | |
+
+Run from the repository root, with the locked dependencies and built plugin:
+
+```bash
+for shard in 1 2 3 4; do
+  bun test tests --shard="$shard/4" --timeout 30000 \
+    --coverage --coverage-reporter=lcov --coverage-dir=".coverage-ci/shard-$shard"
+done
+```
+
+The local Linux arm64 measurement set `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true` to use MessagePack's JavaScript
+implementation: its optional Node-native addon panicked in Bun at `uv_version_string`. SQLite fixtures ran on a
+native Linux filesystem backed by an image on the external drive; the Mac shared filesystem returned
+`SQLITE_READONLY_DBMOVED` during worker startup.
 
 ## Time limits
 
@@ -27,8 +54,7 @@ healthy run is cancelled with no failing test.
 | server-runtime e2e (docker · pg + valkey) | 45 min (40 min seen on the slow runners) |
 | tests on macOS | 50 min |
 | test suite shards, chroma, clean-room | 25 min |
-| typecheck · build, postgres, sync-api | 20 min |
-| sync-hub | 15 min |
+| typecheck · build, postgres | 20 min |
 | coverage gate, agent-cost-report | 10 min |
 
 ## Tests that wait on a clock
@@ -36,6 +62,11 @@ healthy run is cancelled with no failing test.
 A test that races a child process against a fixed short timeout fails on a slow runner. Wait for the real event (the
 process reporting ready or exiting), or raise the timeout and say why in a comment. `tests/worker/openclaw-ipv6-endpoint.test.ts`
 is the worked example.
+
+The observation-hook test checks that the real worker nudge is still pending when the handler returns, then waits
+for it to settle before exit. A 200 ms handler budget also measured durable spool flushes and failed on a busy disk;
+promise ordering catches an accidentally awaited nudge without conflating it with filesystem speed. A negative
+control that awaited the nudge failed both unavailable-worker cases.
 
 A test that builds a SQLite fixture on disk can also leave a WAL checkpoint pending until garbage collection. Build
 such a fixture in memory and write it out with `serialize()` (see `tests/import/fixtures.ts`).
@@ -55,5 +86,3 @@ A runner that shows offline on GitHub while its container is RUNNING is almost a
 A newer push to the same branch cancels the older run on it. A `main` run showing `cancelled` right after another
 merge is that, not a failure. To judge whether `main` is stable, merge nothing and re-run the same run; three green
 attempts in a row is the bar used for AMEM-73.
-
-Shards are cut by file, so adding test files can move tests from one shard to another. On 18 Oct 2026, adding the data-safety CLI tests dropped shard 1 from 2405+ to 2077 while shard 2 rose to 2489; the total went up. When one shard fails its minimum and another is well over its own, that is a reshuffle: lower the short shard's minimum a little under its new count.

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { SessionStore } from '../sqlite/SessionStore.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 
-// The cloud/export shape (CloudSync `toCloud`) carries columns that are stored
+// Export files can carry columns that are stored
 // locally as JSON strings — facts, concepts, files_read/modified — as real
 // arrays. Re-stringify them at the boundary so every downstream consumer
 // (the SQLite binding layer and the ChromaDB `JSON.parse` path alike) sees the

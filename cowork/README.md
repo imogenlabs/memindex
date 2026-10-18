@@ -21,7 +21,7 @@ are injected back into every new session and every spawned agent.
 
 | Hook | Event sent / behavior |
 |---|---|
-| `SessionStart` | Registers the session, pulls a compiled context block from the server and injects it — skipped on a machine with a local memindex install (an enabled plugin registered in `installed_plugins.json` with its hook and worker files), whose hook injects from the local db that cloud sync keeps current. A disabled plugin or an orphaned cache copy doesn't count as an install |
+| `SessionStart` | Registers the session, pulls a compiled context block from the server and injects it — skipped on a machine with a local memindex install (an enabled plugin registered in `installed_plugins.json` with its hook and worker files), whose hook injects from the local db. A disabled plugin or an orphaned cache copy doesn't count as an install |
 | `UserPromptSubmit` | `session-init` — registers the turn + prompt with the observer pipeline |
 | `PostToolUse` (all tools) | `observation` — streams the raw tool-use fragment (truncated) for server-side synthesis |
 | `PreToolUse` on `Task`/`Agent` | Fetches observations relevant to the agent's prompt and prepends them to it (skipped when memindex is installed locally, as for `SessionStart`) |
@@ -46,12 +46,14 @@ Plus a **mem-search** skill: progressive Index → Timeline search against
 Say "set up memindex" in any Cowork session (the **mem-setup** skill) and
 paste the Connect values from your server. Credential sources, in order:
 
-1. Env vars: `CMEM_API_KEY`, `CMEM_USER_ID`, `CMEM_SYNC_HUB_URL`, `CMEM_API_BASE`
-2. `config.json` in this plugin (`apiKey`, `userId`, `syncHubUrl`) — the
+1. Env vars: `CMEM_API_BASE`, `CMEM_API_KEY`, optional `CMEM_USER_ID`
+2. `config.json` in this plugin (`apiBase`, `apiKey`, optional `userId`) — the
    durable option in Cowork; repackage after editing so it survives sessions
-3. `~/.memindex/settings.json` (`MEMINDEX_CLOUD_SYNC_TOKEN` /
-   `MEMINDEX_CLOUD_SYNC_USER_ID` / `MEMINDEX_CLOUD_SYNC_HUB_URL`) — compat
-   with a local memindex install's cloud-sync pairing
+3. Explicit `apiBase`, `apiKey` and optional `userId` fields in
+   `~/.memindex/settings.json`
+
+Set both the server API base URL and its API key. Old device-sync pairing
+settings are ignored.
 
 Project naming is automatic and deliberately NOT a setting: root Cowork
 sessions land on `cmem_work_root`, sessions inside a project folder get

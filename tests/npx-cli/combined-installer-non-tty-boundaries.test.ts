@@ -57,9 +57,6 @@ const personalSettings = {
   MEMINDEX_SERVER_URL: 'http://127.0.0.1:38878',
   MEMINDEX_SERVER_API_KEY: 'keep-server-key',
   MEMINDEX_SERVER_PROJECT_ID: 'keep-server-project',
-  MEMINDEX_CLOUD_SYNC_TOKEN: 'keep-account-token',
-  MEMINDEX_CLOUD_SYNC_USER_ID: 'keep-account-user',
-  MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://sync.example.invalid',
   MEMINDEX_WORKER_AUTOSTART: 'false',
 };
 // Provision valid personal credentials before imports; imports may seed/migrate

@@ -1,9 +1,7 @@
 // Issue #4772: when a hook payload arrives without a cwd, the observation and
 // advisor-call ingest paths must register the session's project as 'unknown' —
-// the same fallback session init uses — instead of the empty string. Empty
-// project rows make cloud sync quarantine every content line they produce
-// ('summary.project must be a non-empty string'), and a late real init can
-// only repair NULL/'' so the placeholder must stay repairable too.
+// the same fallback session init uses — instead of the empty string. A later
+// init with a real project must still be able to repair that placeholder.
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';

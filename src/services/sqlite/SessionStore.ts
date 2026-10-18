@@ -1,6 +1,6 @@
 import { emitContextInvalidation } from '../../shared/context-invalidation.js';
-import { Database, type SQLQueryBindings, type Statement } from 'bun:sqlite';
-import { createHash, randomUUID } from 'crypto';
+import { Database, type SQLQueryBindings } from 'bun:sqlite';
+import { createHash } from 'crypto';
 import { DATA_DIR, DB_PATH, ensureDir, OBSERVER_SESSIONS_PROJECT, USER_SETTINGS_PATH } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
 import type { ProjectKeySource } from '../../utils/project-name.js';
@@ -57,12 +57,6 @@ import { stripMemoryTags } from '../../utils/tag-stripping.js';
 import { applySqliteConnectionPragmas, assertSchemaWriterCompatible, claimSchemaWriter, LATEST_SCHEMA_VERSION } from './connection.js';
 import { streamRows } from './stream-rows.js';
 import { OBSERVATIONS_FTS_TRIGGERS_SQL, SESSION_SUMMARIES_FTS_TRIGGERS_SQL } from './SessionSearch.js';
-import {
-  assertCanonicalDecimal,
-  incrementCanonicalDecimal,
-  validateCanonicalMutation,
-  type CanonicalMutation,
-} from '../sync/CanonicalContent.js';
 
 // A Telegram send normally completes in seconds. A five-minute lease absorbs
 // a slow request while allowing a later SessionEnd delivery to recover work
@@ -70,8 +64,8 @@ import {
 export const TELEGRAM_WRAPUP_CLAIM_STALE_AFTER_MS = 5 * 60_000;
 
 /**
- * Coerce a value to something bun:sqlite can bind. The cloud/export shape
- * (CloudSync `toCloud`) carries columns like facts/concepts/files_read as real
+ * Coerce a value to something bun:sqlite can bind. Export files can carry
+ * columns like facts/concepts/files_read as real
  * arrays, but locally they are stored as JSON strings. bun's driver rejects
  * arrays/objects with "Binding expected string, TypedArray, boolean, number,
  * bigint or null", so re-stringify any non-primitive right before binding.
@@ -139,19 +133,6 @@ interface SummaryDetailRow {
   created_at_epoch: number;
 }
 
-export interface SessionStoreOptions {
-  /**
-   * Whether this store may enqueue mutation ops into sync_outbox. The only
-   * consumer of that queue is CloudSync's drain, and DatabaseManager
-   * constructs CloudSync iff cloud sync is fully credentialed — so the
-   * worker bootstrap passes the same configuration state here, and an
-   * unconfigured install produces no ops it can never drain. Defaults to
-   * true (the pre-flag behavior) for direct constructions that never wire
-   * the flag.
-   */
-  syncOpsEnabled?: boolean;
-}
-
 interface SdkSessionDetailRow {
   id: number;
   content_session_id: string;
@@ -196,12 +177,8 @@ function positiveIntegerRowLimit(limit: unknown): number | undefined {
 
 export class SessionStore {
   public db: Database;
-  private readonly syncOpsEnabled: boolean;
-  /** See cachedStatement. Keyed by SQL text; only fixed SQL ever goes in. */
-  private readonly statementCache = new Map<string, Statement>();
 
-  constructor(dbPathOrDb: string | Database = DB_PATH, options: SessionStoreOptions = {}) {
-    this.syncOpsEnabled = options.syncOpsEnabled ?? true;
+  constructor(dbPathOrDb: string | Database = DB_PATH) {
     if (dbPathOrDb instanceof Database) {
       this.db = dbPathOrDb;
     } else {
@@ -259,10 +236,7 @@ export class SessionStore {
     this.ensurePendingMessagesSessionToolUniqueIndex();
     this.ensureSyncedAtColumns();
     this.ensureSyncOriginColumns();
-    this.ensureSyncOutbox();
-    this.ensureSyncEntityLedger();
     this.ensureSyncRevisionTextAffinity();
-    this.initializeSyncHubLaunchBaseline();
     this.normalizeConceptTags();
     this.ensureSDKSessionsObservedColumns();
     this.ensureToolUsesTable();
@@ -276,7 +250,6 @@ export class SessionStore {
     this.ensureProjectNocaseIndexes();
     this.ensureAdvisorCallsTable();
     this.ensureSessionProjectKeySourceColumn();
-    this.requeuePromptsDeadLetteredForSize();
     this.ensureWorkStateTable();
     this.ensureHookSpoolConsumedTable();
     this.ensureProjectRecencyIndexes();
@@ -714,21 +687,7 @@ export class SessionStore {
     this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(39, new Date().toISOString());
   }
 
-  /**
-   * Two-lane sync origins (version 41): every synced table learns where a row
-   * came from. Native rows keep the origin columns NULL (NULL = this device);
-   * rows applied from the sync hub carry the origin device's id and that
-   * device's local rowid, and the partial unique index makes re-applying the
-   * same remote op an upsert instead of a duplicate (kind is implicit per
-   * table, so the index needs only the device/local pair). `sync_rev` is the
-   * entity revision used by the mutation-op rev guard (SyncApply); it starts
-   * at 1 for every existing and native row. `sync_state` is the pull cursor
-   * store (`cursor`, `epoch`) — advanced inside the same transaction as row
-   * application for crash-safe exactly-once (see SyncApply.applyOps).
-   *
-   * Same shape as ensureSyncedAtColumns: the PRAGMA checks are the real
-   * guard; version 41 is recorded for bookkeeping only.
-   */
+  /** Retain legacy row metadata for imported-row provenance and adapter compatibility. */
   private ensureSyncOriginColumns(): void {
     for (const table of ['observations', 'session_summaries', 'user_prompts']) {
       const tableInfo = this.db.query(`PRAGMA table_info(${table})`).all() as TableColumnInfo[];
@@ -754,53 +713,7 @@ export class SessionStore {
       `);
     }
 
-    this.db.run(`
-      CREATE TABLE IF NOT EXISTS sync_state (
-        k TEXT PRIMARY KEY,
-        v TEXT
-      )
-    `);
-
     this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(41, new Date().toISOString());
-  }
-
-  /**
-   * Mutation outbox (version 42): durable queue for the four mutation sites
-   * (custom title, prompt→session repair, the two project remaps). Each row
-   * is one `kind='mutation'` op for the sync hub: `op_uuid` is the op's
-   * origin_id — minted ONCE at enqueue time and reused on every push retry
-   * (the hub dedupes on (origin_device, kind, origin_id, rev)); `rev` follows
-   * the REV MINTING RULES in SyncApply.ts; `body` is the mutation envelope
-   * JSON. The push drain (CloudSync.drainMutations) DELETEs rows on ack —
-   * unlike the row tables, outbox rows are pure queue entries, not data.
-   *
-   * Same shape as ensureSyncOriginColumns: CREATE IF NOT EXISTS is the real
-   * guard; version 42 is recorded for bookkeeping only.
-   */
-  private ensureSyncOutbox(): void {
-    this.db.run(`
-      CREATE TABLE IF NOT EXISTS sync_outbox (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        op_uuid TEXT NOT NULL UNIQUE,
-        rev TEXT NOT NULL DEFAULT '1',
-        body TEXT NOT NULL,
-        canonical_body TEXT,
-        operation_sha256 TEXT,
-        created_at_epoch INTEGER NOT NULL
-      )
-    `);
-
-    const columns = new Set(
-      (this.db.query('PRAGMA table_info(sync_outbox)').all() as TableColumnInfo[]).map(column => column.name)
-    );
-    if (!columns.has('canonical_body')) {
-      this.db.run('ALTER TABLE sync_outbox ADD COLUMN canonical_body TEXT');
-    }
-    if (!columns.has('operation_sha256')) {
-      this.db.run('ALTER TABLE sync_outbox ADD COLUMN operation_sha256 TEXT');
-    }
-
-    this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(42, new Date().toISOString());
   }
 
   /**
@@ -809,7 +722,7 @@ export class SessionStore {
    * strings to REAL and destroys their exact value. Keep every row/content
    * revision as canonical decimal TEXT instead.
    *
-   * v41 and the original v42 created INTEGER-affinity columns. SQLite cannot
+   * Older databases used INTEGER-affinity columns. SQLite cannot
    * alter a column's declared type in place, so each affected column is
    * replaced transactionally with ADD/COPY/DROP/RENAME. This leaves the
    * tables themselves (and therefore their indexes, triggers, and foreign
@@ -826,7 +739,6 @@ export class SessionStore {
       { table: 'observations', column: 'sync_rev', temporary: 'sync_rev_text_v46' },
       { table: 'session_summaries', column: 'sync_rev', temporary: 'sync_rev_text_v46' },
       { table: 'user_prompts', column: 'sync_rev', temporary: 'sync_rev_text_v46' },
-      { table: 'sync_outbox', column: 'rev', temporary: 'rev_text_v46' },
     ] as const;
 
     const columnInfo = (table: string, column: string): TableColumnInfo | undefined =>
@@ -868,7 +780,9 @@ export class SessionStore {
             );
           }
           try {
-            assertCanonicalDecimal(row.revision, { positive: true });
+            if (row.revision === null || !/^[1-9][0-9]*$/.test(row.revision) || BigInt(row.revision) > 18446744073709551615n) {
+              throw new Error('Invalid stored revision');
+            }
           } catch {
             throw new Error(
               `schema v46: ${target.table}.${target.column} row ${row.row_id} is not a positive canonical uint64 revision`
@@ -910,203 +824,14 @@ export class SessionStore {
     tx();
   }
 
-  /**
-   * Canonical-v2 entity heads and durable tombstone queue. Revisions remain
-   * decimal TEXT so a remote value is never rounded through a JS number.
-   */
-  private ensureSyncEntityLedger(): void {
-    this.db.run(`
-      CREATE TABLE IF NOT EXISTS sync_entity_heads (
-        entity_id TEXT PRIMARY KEY,
-        kind TEXT NOT NULL CHECK (kind IN ('observation', 'summary', 'prompt')),
-        origin_device_id TEXT NOT NULL,
-        origin_local_id TEXT NOT NULL,
-        entity_rev TEXT NOT NULL,
-        operation_sha256 TEXT NOT NULL,
-        deleted INTEGER NOT NULL CHECK (deleted IN (0, 1)),
-        updated_at_epoch INTEGER NOT NULL
-      )
-    `);
-    this.db.run(`
-      CREATE TABLE IF NOT EXISTS sync_content_outbox (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        entity_id TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK (kind IN ('observation', 'summary', 'prompt')),
-        origin_local_id TEXT NOT NULL,
-        entity_rev TEXT NOT NULL,
-        body TEXT NOT NULL,
-        operation_sha256 TEXT NOT NULL,
-        deleted INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1)),
-        created_at_epoch INTEGER NOT NULL,
-        UNIQUE(entity_id, entity_rev)
-      )
-    `);
-    const contentColumns = new Set(
-      (this.db.query('PRAGMA table_info(sync_content_outbox)').all() as TableColumnInfo[]).map(column => column.name)
-    );
-    if (!contentColumns.has('deleted')) {
-      this.db.run('ALTER TABLE sync_content_outbox ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
-      this.db.run(`
-        UPDATE sync_content_outbox
-        SET deleted = CASE WHEN json_extract(body, '$.deleted') = 1 THEN 1 ELSE 0 END
-      `);
-    }
-    this.db.run(`
-      CREATE TABLE IF NOT EXISTS sync_dead_letter (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        lane TEXT NOT NULL CHECK (lane IN ('content', 'mutation')),
-        queue_key TEXT NOT NULL,
-        kind TEXT,
-        origin_local_id TEXT,
-        entity_rev TEXT,
-        reason TEXT NOT NULL,
-        raw_body TEXT,
-        created_at_epoch INTEGER NOT NULL,
-        UNIQUE(lane, queue_key, entity_rev, reason)
-      )
-    `);
-    // Pull-side counterpart: hub ops this device can never apply (malformed,
-    // equal-revision hash conflict, violated constraint), set aside by
-    // SyncApply so the cursor moves past them instead of wedging. retryable
-    // = 1 marks constraint violations SyncApply re-tries after each batch.
-    this.db.run(`
-      CREATE TABLE IF NOT EXISTS sync_pull_quarantine (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        epoch TEXT NOT NULL,
-        seq TEXT NOT NULL,
-        kind TEXT,
-        entity_id TEXT,
-        origin_device_id TEXT,
-        origin_local_id TEXT,
-        entity_rev TEXT,
-        operation_sha256 TEXT,
-        reason TEXT NOT NULL,
-        raw_body TEXT NOT NULL,
-        retryable INTEGER NOT NULL DEFAULT 0 CHECK (retryable IN (0, 1)),
-        created_at_epoch INTEGER NOT NULL,
-        UNIQUE(epoch, seq)
-      )
-    `);
-    this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)')
-      .run(44, new Date().toISOString());
-    this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)')
-      .run(45, new Date().toISOString());
-  }
-
-
-  /**
-   * One-time launch boundary (v47) plus its durable revision exclusions
-   * (v48). This product line has no released cloud corpus to migrate, so the
-   * exact native revisions present at launch are a local-only baseline. The
-   * exclusion ledger survives Hub epoch changes; if one of those rows is
-   * edited later, its higher revision is eligible for ordinary sync/rebuild.
-   * Fresh databases run this while empty.
-   */
-  private initializeSyncHubLaunchBaseline(): void {
-    const tables = [
-      { table: 'observations', kind: 'observation' },
-      { table: 'session_summaries', kind: 'summary' },
-      { table: 'user_prompts', kind: 'prompt' },
-    ] as const;
-    const exclusionTableExisted = this.db.prepare(`
-      SELECT 1 AS present FROM sqlite_master
-      WHERE type = 'table' AND name = 'sync_launch_exclusions'
-    `).get() !== undefined;
-    this.db.run(`
-      CREATE TABLE IF NOT EXISTS sync_launch_exclusions (
-        kind TEXT NOT NULL CHECK (kind IN ('observation', 'summary', 'prompt')),
-        origin_local_id TEXT NOT NULL,
-        through_rev TEXT NOT NULL,
-        PRIMARY KEY (kind, origin_local_id)
-      )
-    `);
-
-    const applied = this.db.prepare(
-      'SELECT version, applied_at FROM schema_versions WHERE version = ?'
-    ).get(47) as { version: number; applied_at: string } | undefined;
-
-    if (!applied) {
-      const now = Date.now();
-      const tx = this.db.transaction(() => {
-        // Recompute if a migration fixture deliberately removes v47. In a
-        // real pre-v47 database this table is newly created and already empty.
-        this.db.run('DELETE FROM sync_launch_exclusions');
-        for (const { table, kind } of tables) {
-          this.db.prepare(`
-            INSERT INTO sync_launch_exclusions (kind, origin_local_id, through_rev)
-            SELECT ?, CAST(id AS TEXT), CAST(sync_rev AS TEXT)
-            FROM ${table}
-            WHERE origin_device_id IS NULL
-          `).run(kind);
-          this.db.prepare(`
-            UPDATE ${table} SET synced_at = ?
-            WHERE synced_at IS NULL AND origin_device_id IS NULL
-          `).run(now);
-        }
-        this.db.run('DELETE FROM sync_outbox');
-        this.db.run('DELETE FROM sync_content_outbox');
-        this.db.run('DELETE FROM sync_dead_letter');
-        // Adopt the launch Hub as a genuinely first epoch. Retaining a cursor
-        // or epoch from a pre-launch test Hub would make SyncApply interpret
-        // the first connection as a rebuild. Parked mutations belong to that
-        // discarded test log, so pre-launch sync_state is stale control-plane
-        // state; the exclusion ledger above is the only boundary state kept.
-        this.db.run('DELETE FROM sync_state');
-        const appliedAt = new Date(now).toISOString();
-        this.db.prepare('INSERT INTO schema_versions (version, applied_at) VALUES (?, ?)').run(47, appliedAt);
-        this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(48, appliedAt);
-      });
-      tx();
-      return;
-    }
-
-    // Repair databases that ran the earlier v47 implementation before the
-    // explicit exclusion ledger existed. v47 stamped the launch baseline at
-    // its applied_at millisecond. Rows still stamped at/before that boundary
-    // are the excluded launch revisions; NULL or later stamps are post-launch
-    // writes/acks and must remain eligible for an epoch rebuild.
-    const exclusionsApplied = this.db.prepare(
-      'SELECT version FROM schema_versions WHERE version = ?'
-    ).get(48) as SchemaVersion | undefined;
-    if (exclusionsApplied && exclusionTableExisted) return;
-    const boundaryMs = Date.parse(applied.applied_at);
-    if (!Number.isSafeInteger(boundaryMs) || boundaryMs < 0) {
-      throw new Error(`schema v48: invalid v47 applied_at ${applied.applied_at}`);
-    }
-    const repair = this.db.transaction(() => {
-      for (const { table, kind } of tables) {
-        this.db.prepare(`
-          INSERT OR IGNORE INTO sync_launch_exclusions (kind, origin_local_id, through_rev)
-          SELECT ?, CAST(id AS TEXT), CAST(sync_rev AS TEXT)
-          FROM ${table}
-          WHERE origin_device_id IS NULL
-            AND synced_at > 0
-            AND synced_at <= ?
-        `).run(kind, boundaryMs);
-      }
-      this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)')
-        .run(48, new Date().toISOString());
-    });
-    repair();
-  }
-
-  // v49 (#3379): the context-injection query matches concepts exactly
-  // (ObservationCompiler `WHERE value IN (...)`), so historical rows written
-  // as "keyword: description" never matched. Truncate each stored concept at
-  // the first ':' and trim; the parser now enforces the same shape on write.
-  //
+  // Normalize historical "keyword: description" concepts so exact context
+  // matching can find them. The parser enforces this shape on new writes.
   // `json_valid` guard: a non-JSON concepts value containing ':' would make
   // json_each throw and abort the whole constructor migration chain (worker
   // never initializes — the #3378 failure class). Invalid-JSON rows are
   // equally unreadable before and after v49 for every json_each reader, so
   // skipping them changes no behavior; this is an explicit domain-state
   // check, not error swallowing.
-  //
-  // Corrected NATIVE rows must re-sync: the row body changed, so bump
-  // sync_rev and re-null synced_at (mirroring requeuePromptSync) — the next
-  // drain re-pushes the corrected body at the higher rev and replicas apply
-  // it via the rev guard. Replica rows (origin_device_id NOT NULL) are
-  // normalized locally only; their repair travels from THEIR origin device.
   private normalizeConceptTags(): void {
     const applied = this.db.prepare('SELECT version FROM schema_versions WHERE version = ?').get(49) as SchemaVersion | undefined;
     if (applied) return;
@@ -1114,10 +839,9 @@ export class SessionStore {
     let changedCount = 0;
     const tx = this.db.transaction(() => {
       const affected = this.db.prepare(`
-        SELECT CAST(id AS TEXT) AS id, origin_device_id, CAST(sync_rev AS TEXT) AS sync_rev
-        FROM observations
+        SELECT id FROM observations
         WHERE concepts LIKE '%:%' AND json_valid(concepts)
-      `).all() as Array<{ id: string; origin_device_id: string | null; sync_rev: string }>;
+      `).all() as Array<{ id: number }>;
       changedCount = affected.length;
 
       this.db.run(`
@@ -1130,15 +854,6 @@ export class SessionStore {
           FROM json_each(observations.concepts))
         WHERE concepts LIKE '%:%' AND json_valid(concepts)
       `);
-
-      for (const row of affected) {
-        if (row.origin_device_id !== null) continue;
-        const nextRev = incrementCanonicalDecimal(row.sync_rev);
-        this.db.prepare(`
-          UPDATE observations SET sync_rev = ?, synced_at = NULL
-          WHERE id = ? AND origin_device_id IS NULL
-        `).run(nextRev, row.id);
-      }
 
       this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(49, new Date().toISOString());
     });
@@ -1301,10 +1016,10 @@ export class SessionStore {
   // are live user data served by context injection — the missing side is the
   // parent, so create a minimal completed stub session per orphaned
   // memory_session_id immediately before the copy, mirroring
-  // SyncApply.ensureSessionForMemoryId (INSERT ... ON CONFLICT DO NOTHING;
+  // Legacy imported session stubs (INSERT ... ON CONFLICT DO NOTHING;
   // content_session_id falls back to the memory id). COUNT-then-INSERT for
   // the log figure, per the bun:sqlite `.run().changes` trap documented in
-  // SyncApply.ts.
+  // imported session records.
   private repairOrphanedSessionParents(childTable: 'observations' | 'session_summaries'): void {
     const orphaned = (this.db.prepare(`
       SELECT COUNT(DISTINCT c.memory_session_id) AS n
@@ -2202,38 +1917,6 @@ export class SessionStore {
     );
   }
 
-  // v60 — re-queue prompts dead-lettered for size before #3537's clamp. A
-  // prompt whose canonical body passed CONTENT_BODY_MAX_BYTES was quarantined
-  // (synced_at = -1 plus a sync_dead_letter row), and the drain reads
-  // synced_at IS NULL only, so it never synced again. The drain now bounds
-  // prompt_text (prompt-text-clamp.ts), so those prompts fit: re-null them
-  // and drop their size dead-letter rows, once. Native rows only; a prompt
-  // quarantined for any other reason keeps its quarantine.
-  private requeuePromptsDeadLetteredForSize(): void {
-    const applied = this.db.prepare('SELECT version FROM schema_versions WHERE version = ?').get(60);
-    if (applied) return;
-    const sizeReason = "canonical content: body exceeds % UTF-8 bytes";
-    this.db.transaction(() => {
-      const requeued = this.db.prepare(`
-        UPDATE user_prompts SET synced_at = NULL
-        WHERE synced_at = -1 AND origin_device_id IS NULL
-          AND CAST(id AS TEXT) IN (
-            SELECT origin_local_id FROM sync_dead_letter
-            WHERE lane = 'content' AND kind = 'prompt' AND reason LIKE ?
-          )
-      `).run(sizeReason);
-      this.db.prepare(`
-        DELETE FROM sync_dead_letter WHERE lane = 'content' AND kind = 'prompt' AND reason LIKE ?
-      `).run(sizeReason);
-      if (requeued.changes > 0) {
-        logger.info('DB', 'Re-queued prompts quarantined for size before the cloud-sync prompt clamp', {
-          prompts: requeued.changes,
-        });
-      }
-      this.db.prepare('INSERT OR IGNORE INTO schema_versions (version, applied_at) VALUES (?, ?)').run(60, new Date().toISOString());
-    })();
-  }
-
   // v59 — sdk_sessions.project_key_source: how the session's project key was
   // derived ('path' | 'git-remote' | 'environment'), recorded with its checkout
   // (cwd). Worktree adoption treats a checkout that no longer exists as a
@@ -2276,8 +1959,7 @@ export class SessionStore {
 
   // v55 — #3531: retrieval compares `project`/`merged_into_project` with COLLATE
   // NOCASE, so checkouts whose directory names differ only in case read one
-  // bucket. Stored keys are NOT rewritten (no re-key, nothing to remap for
-  // cloud sync). The BINARY indexes cannot serve a NOCASE predicate, so these
+  // bucket. Stored keys are not rewritten. The BINARY indexes cannot serve a NOCASE predicate, so these
   // keep the hot read paths on an index seek. Runs last: v33 rebuilds
   // sdk_sessions and would drop an index created on the old table.
   private ensureProjectNocaseIndexes(): void {
@@ -2597,143 +2279,6 @@ export class SessionStore {
         WHERE session_db_id = ?
       `).run(memorySessionId, sessionDbId);
     })();
-    if (memorySessionId) this.requeuePromptSync(sessionDbId);
-  }
-
-  /**
-   * Enqueue one mutation op for the sync hub (kind='mutation'). The op UUID
-   * is minted HERE, once, and stored with the queued op — CloudSync's drain
-   * reuses it on every push retry so the hub's
-   * (origin_device, kind, origin_id, rev) index dedupes replays (REV MINTING
-   * RULES, SyncApply.ts). Pure SQL, no notify(): callers on the worker
-   * connection nudge CloudSync themselves; the startup drain catches the
-   * rest.
-   *
-   * Producer gate: acked ops are DELETEd by CloudSync's drain — the queue's
-   * ONLY retention path — and CloudSync exists iff cloud sync is fully
-   * credentialed. With syncOpsEnabled false (unconfigured install) this
-   * no-ops instead of growing sync_outbox forever.
-   *
-   * Supersede, don't append (set_prompt_session): every session
-   * re-registration re-emits the repair for EVERY prompt in the session
-   * (requeuePromptSync), and the mutation site bumps the prompt's sync_rev
-   * before each enqueue — so per target the newest op always carries the
-   * complete field set at the highest rev, and a still-queued older op is
-   * dead weight. Replicas apply by the op.rev >= row sync_rev guard, so
-   * dropping an unsent superseded op cannot regress them; one already pushed
-   * (ack lost mid-flight) is ordered before the newer op in the hub log and
-   * converges the same way. This bounds the outbox at one
-   * set_prompt_session row per prompt regardless of re-registration count.
-   *
-   * Its statements are cached (cachedStatement): requeuePromptSync calls this
-   * once per prompt.
-   */
-  private enqueueMutationOp(rev: string | number, body: CanonicalMutation): void {
-    if (!this.syncOpsEnabled) return;
-    // set_prompt_session records NULL as the durable "this device" marker;
-    // validate the exact mutation shape/UTF-8 bounds with a temporary valid
-    // device id before appending. CloudSync substitutes the resolved device
-    // id exactly once when it snapshots the canonical wire operation.
-    const candidate = JSON.parse(JSON.stringify(body)) as Record<string, unknown>;
-    if (candidate.op === 'set_prompt_session') {
-      const target = candidate.target as Record<string, unknown> | undefined;
-      if (target?.origin_device_id === null) target.origin_device_id = 'self';
-    }
-    validateCanonicalMutation(candidate);
-    if (body.op === 'set_prompt_session') {
-      // json_valid guards tampered rows from aborting the enqueue (the v49
-      // precedent); every writer stores JSON.stringify output. No rev guard:
-      // the sync_rev bump above each enqueue makes revs monotonic per
-      // target, so the incoming op always supersedes what is queued.
-      this.cachedStatement(`
-        DELETE FROM sync_outbox
-        WHERE json_valid(body)
-          AND json_extract(body, '$.op') = 'set_prompt_session'
-          AND json_extract(body, '$.target.origin_device_id') IS ?
-          AND json_extract(body, '$.target.origin_local_id') = ?
-      `).run(
-        (body.target?.origin_device_id ?? null) as string | null,
-        String(body.target?.origin_local_id ?? ''),
-      );
-    }
-    this.cachedStatement(`
-      INSERT INTO sync_outbox (op_uuid, rev, body, created_at_epoch)
-      VALUES (?, ?, ?, ?)
-    `).run(randomUUID(), String(rev), JSON.stringify(body), Date.now());
-  }
-
-  /**
-   * Prompt→session repair as an ordered sync op (plan Phase 3 task 2):
-   * prompts are captured (and pushed) before the SDK session registers its
-   * memory_session_id, so their first push carries NULL join fields. Once
-   * the mapping lands, each affected NATIVE prompt row gets sync_rev bumped
-   * by 1 with synced_at re-nulled — the next flush re-pushes the corrected
-   * row body at the higher rev (replicas apply it via the row-op rev guard),
-   * and a set_prompt_session mutation op is enqueued at that same post-bump
-   * rev (SyncApply REV MINTING RULES) so replicas that already hold the
-   * rev-1 row link it to the session even before the corrected row op lands.
-   * target.origin_device_id is stored as NULL ("this device") — CloudSync's
-   * drain substitutes its resolved device id at push time, keeping device
-   * identity single-sourced (see DEVICE IDENTITY in SyncApply.ts).
-   *
-   * Replica prompt rows (origin_device_id NOT NULL) are untouched: their
-   * repair travels through the log from THEIR origin device.
-   *
-   * This bump-then-repush ordering is also what made CloudSync's old
-   * stampGuard unnecessary: the drain stamps synced_at only where the acked
-   * rev still equals the row's sync_rev, so a registration landing while a
-   * POST is in flight leaves the row unsynced and it re-pushes corrected.
-   *
-   * With sync ops disabled the whole repair is skipped: the bump + re-null
-   * exist only so already-pushed rows re-push corrected, nothing pushes
-   * without CloudSync, and a prompt that first syncs after a later
-   * enablement resolves its session join fields at snapshot time anyway
-   * (the drain SELECT joins sdk_sessions). Skipping also keeps v47
-   * launch-baseline rows excluded instead of promoting them into sync
-   * eligibility via the rev bump.
-   */
-  private requeuePromptSync(sessionDbId: number): void {
-    if (!this.syncOpsEnabled) return;
-    // Cached statements throughout (cachedStatement): this runs on every
-    // session registration, once per prompt inside the loop below.
-    const session = this.cachedStatement(`
-      SELECT memory_session_id, project, content_session_id, platform_source
-      FROM sdk_sessions WHERE id = ?
-    `).get(sessionDbId) as {
-      memory_session_id: string | null;
-      project: string | null;
-      content_session_id: string | null;
-      platform_source: string | null;
-    } | undefined;
-    if (!session?.memory_session_id) return;
-
-    const tx = this.db.transaction(() => {
-      const prompts = this.cachedStatement(`
-        SELECT CAST(id AS TEXT) AS id, CAST(sync_rev AS TEXT) AS sync_rev FROM user_prompts
-        WHERE session_db_id = ? AND origin_device_id IS NULL
-      `).all(sessionDbId) as Array<{ id: string; sync_rev: string }>;
-      if (prompts.length === 0) return;
-
-      const bumpPromptRev = this.cachedStatement(`
-        UPDATE user_prompts SET sync_rev = ?, synced_at = NULL
-        WHERE id = ? AND origin_device_id IS NULL
-      `);
-      for (const prompt of prompts) {
-        const nextRev = incrementCanonicalDecimal(prompt.sync_rev);
-        bumpPromptRev.run(nextRev, prompt.id);
-        this.enqueueMutationOp(nextRev, {
-          op: 'set_prompt_session',
-          target: { origin_device_id: null, origin_local_id: prompt.id },
-          fields: {
-            memory_session_id: session.memory_session_id,
-            project: session.project,
-            content_session_id: session.content_session_id,
-            platform_source: session.platform_source,
-          },
-        });
-      }
-    });
-    tx();
   }
 
   markSessionCompleted(sessionDbId: number): void {
@@ -2763,7 +2308,7 @@ export class SessionStore {
    * Guarded on `status = 'completed'`, so it is a no-op for a row that is
    * already active, and it clears BOTH completion stamps — leaving the row
    * active with a stale `completed_at` would trade one wrong label for
-   * another. sdk_sessions rows do not sync, so there is no op to enqueue.
+   * another.
    */
   reopenCompletedSession(sessionDbId: number): void {
     this.db.prepare(`
@@ -2786,31 +2331,13 @@ export class SessionStore {
       throw new Error(`Session ${sessionDbId} not found in sdk_sessions`);
     }
 
-    // REGISTER, DO NOT RE-REGISTER. `memory_session_id` is the FK parent key of
-    // `observations` and `session_summaries` (ON UPDATE CASCADE) and the join
-    // field `requeuePromptSync` pushes to replicas, so overwriting it is not a
-    // field update — it rewrites every memory the session owns and re-enqueues
-    // every prompt it has.
-    //
-    // The caller that made this matter is ClaudeProvider: a fresh SDK process
-    // mints a new session_id every turn, `resetCarriedMemorySessionId` clears the
-    // in-memory copy before each one, and nothing consumes a later turn's id
-    // (`shouldResume` is a hardcoded false, so `resume` never receives it). The
-    // condition below used to be `!==`, so every turn looked like a new identity.
-    //
-    // MEASURED on one store: sync_outbox held 1,100,783 rows for 6,930 distinct
-    // prompts — 158.8x, 393 MB of an 854 MB database — with its worst single
-    // prompt carrying 3,464 rows and 3,464 DISTINCT memory_session_ids. That is
-    // `requeuePromptSync`, whose own docstring describes a one-time repair
-    // ("Once the mapping lands"), running once per turn per prompt instead.
-    //
-    // A deliberate change of identity is still available through
-    // `updateMemorySessionId`. "Ensure registered" means make sure one exists.
+    // Preserve the first registered identity: observations and summaries use
+    // it as their foreign-key parent. Explicit identity changes go through
+    // updateMemorySessionId instead.
     if (session.memory_session_id === null) {
       this.db.prepare(`
         UPDATE sdk_sessions SET memory_session_id = ? WHERE id = ?
       `).run(memorySessionId, sessionDbId);
-      this.requeuePromptSync(sessionDbId);
 
       logger.info('DB', 'Registered memory_session_id before storage (FK fix)', {
         sessionDbId,
@@ -3505,9 +3032,6 @@ export class SessionStore {
     const nowEpoch = now.getTime();
     const normalizedPlatformSource = platformSource ? normalizePlatformSource(platformSource) : DEFAULT_PLATFORM_SOURCE;
     const storedUserPrompt = normalizeStoredPromptText(userPrompt);
-    if (customTitle) {
-      this.validateSetTitleMutation(contentSessionId, normalizedPlatformSource, customTitle);
-    }
 
     const existing = this.db.prepare(`
       SELECT id, platform_source
@@ -3541,11 +3065,7 @@ export class SessionStore {
         `).run(storedUserPrompt, existing.id, MEDIA_PROMPT_PLACEHOLDER);
       }
       if (customTitle) {
-        // SELECT-then-UPDATE, never a decision on `.run().changes`
-        // (bun:sqlite reports unreliable `changes` after RETURNING statements
-        // on this connection — see the note in SyncApply.applySetTitle). The
-        // set_title op is emitted only when the NULL-guarded fill actually
-        // landed, mirroring what replicas will apply.
+        // Fill a missing title without replacing a title the user chose.
         const current = this.db.prepare(
           'SELECT custom_title FROM sdk_sessions WHERE id = ?'
         ).get(existing.id) as { custom_title: string | null } | undefined;
@@ -3554,7 +3074,6 @@ export class SessionStore {
             UPDATE sdk_sessions SET custom_title = ?
             WHERE id = ? AND custom_title IS NULL
           `).run(customTitle, existing.id);
-          this.enqueueSetTitleOp(contentSessionId, normalizedPlatformSource, customTitle);
         }
       }
       return existing.id;
@@ -3565,10 +3084,6 @@ export class SessionStore {
       (content_session_id, memory_session_id, project, platform_source, user_prompt, custom_title, started_at, started_at_epoch, status)
       VALUES (?, NULL, ?, ?, ?, ?, ?, ?, 'active')
     `).run(contentSessionId, project, normalizedPlatformSource, storedUserPrompt, customTitle || null, now.toISOString(), nowEpoch);
-
-    if (customTitle) {
-      this.enqueueSetTitleOp(contentSessionId, normalizedPlatformSource, customTitle);
-    }
 
     return Number(result.lastInsertRowid);
   }
@@ -3590,34 +3105,6 @@ export class SessionStore {
       | { cwd: string | null }
       | null;
     return row?.cwd ?? null;
-  }
-
-  /**
-   * Custom-title mutation op (plan Phase 3 task 2). sdk_sessions rows do not
-   * sync, so there is no sync_rev to bump and no synced_at to null — the
-   * title travels ONLY as a set_title mutation op. Per the SyncApply REV
-   * MINTING RULES, set_title always emits rev 1 (rev is not consulted on
-   * apply; titles converge by hub-log order plus parking), and the target is
-   * the (platform_source, content_session_id) identity because no
-   * memory_session_id is registered at session-creation time.
-   */
-  private enqueueSetTitleOp(contentSessionId: string, platformSource: string, customTitle: string): void {
-    const mutation = this.validateSetTitleMutation(contentSessionId, platformSource, customTitle);
-    this.enqueueMutationOp('1', mutation);
-  }
-
-  private validateSetTitleMutation(
-    contentSessionId: string,
-    platformSource: string,
-    customTitle: string,
-  ): CanonicalMutation {
-    const mutation: CanonicalMutation = {
-      op: 'set_title',
-      target: { content_session_id: contentSessionId, platform_source: platformSource },
-      fields: { custom_title: customTitle },
-    };
-    validateCanonicalMutation(mutation);
-    return mutation;
   }
 
   saveUserPrompt(contentSessionId: string, promptNumber: number, promptText: string, sessionDbId?: number, nativePromptId?: string, nativePromptHash?: string): number {
@@ -4425,26 +3912,6 @@ export class SessionStore {
     this.db.close();
   }
 
-  /**
-   * One prepared statement per SQL text, for this store's hot write paths.
-   *
-   * requeuePromptSync bumps and enqueues once per prompt of a session on every
-   * registration. A fresh `prepare()` per call made a native statement that
-   * lived until GC finalized it, and on long sessions they piled up until
-   * prepare() itself ran out of memory (#3537). bun's own `db.query()` cache is
-   * shared by every caller on the connection and bounded
-   * (Database.MAX_QUERY_CACHE_SIZE, 20 by default), so whether a statement
-   * stays cached there depends on what else ran.
-   */
-  private cachedStatement(sql: string): Statement {
-    let statement = this.statementCache.get(sql);
-    if (!statement) {
-      statement = this.db.prepare(sql);
-      this.statementCache.set(sql, statement);
-    }
-    return statement;
-  }
-
   importSdkSession(session: {
     content_session_id: string;
     memory_session_id: string;
@@ -4497,8 +3964,6 @@ export class SessionStore {
         session.status
       );
 
-      // Backups contain no title mutation clock. Publishing this historical
-      // value as a new set_title op could overwrite a newer replica title.
       return { imported: true, id: result.lastInsertRowid as number };
     })();
   }

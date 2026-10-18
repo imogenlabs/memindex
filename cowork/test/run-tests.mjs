@@ -19,7 +19,7 @@ const server = http.createServer((req, res) => {
   let body = '';
   req.on('data', c => body += c);
   req.on('end', () => {
-    const rec = { method: req.method, url: req.url, auth: req.headers.authorization, body: body ? JSON.parse(body) : null };
+    const rec = { method: req.method, url: req.url, auth: req.headers.authorization, userId: req.headers['X-CMEM-User-Id'.toLowerCase()], body: body ? JSON.parse(body) : null };
     received.push(rec);
     if (req.url.startsWith('/api/hooks/ingest')) {
       if (mode === 'no-hooks-endpoints') { res.writeHead(404); return res.end('{}'); }
@@ -51,7 +51,7 @@ const server = http.createServer((req, res) => {
 function run(event, stdinObj, env = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile(process.execPath, [HOOK, event], {
-      env: { ...process.env, HOME: TESTHOME, USERPROFILE: TESTHOME, CLAUDE_CONFIG_DIR: TESTHOME + '/.claude', MEMINDEX_DATA_DIR: TESTHOME + '/.memindex', CMEM_API_BASE: `http://127.0.0.1:${PORT}`, CMEM_API_KEY: 'test-key-1234', CMEM_USER_ID: 'test-user', CMEM_SYNC_HUB_URL: '', MEMINDEX_WORKER_PORT: '1', ...env },
+      env: { ...process.env, HOME: TESTHOME, USERPROFILE: TESTHOME, CLAUDE_CONFIG_DIR: TESTHOME + '/.claude', MEMINDEX_DATA_DIR: TESTHOME + '/.memindex', CMEM_API_BASE: `http://127.0.0.1:${PORT}`, CMEM_API_KEY: 'test-key-1234', CMEM_USER_ID: 'test-user', MEMINDEX_WORKER_PORT: '1', ...env },
       encoding: 'utf8', timeout: 45000
     }, (err, stdout) => err && err.code !== 0 && err.killed ? reject(err) : resolve({ out: stdout, code: err?.code || 0 }));
     child.stdin.end(typeof stdinObj === 'string' ? stdinObj : stdinObj ? JSON.stringify(stdinObj) : '');
@@ -243,33 +243,43 @@ mkdirSync(unpairedHome, { recursive: true });
 cpSync(PLUGIN_DIR, blankPlugin, { recursive: true });
 const blankConfigPath = join(blankPlugin, 'config.json');
 const blankConfig = JSON.parse(readFileSync(blankConfigPath, 'utf8'));
-blankConfig.apiKey = ''; blankConfig.userId = ''; blankConfig.syncHubUrl = '';
+blankConfig.apiKey = ''; blankConfig.userId = '';
 writeFileSync(blankConfigPath, JSON.stringify(blankConfig));
 received = [];
 out = (await new Promise((resolve) => {
   const child = execFile(process.execPath, [join(blankPlugin, 'scripts/memindex-hook.mjs'), 'observation'], {
-    env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', CMEM_API_BASE: `http://127.0.0.1:${PORT}`, CMEM_API_KEY: '', CMEM_USER_ID: '', CMEM_SYNC_HUB_URL: '' },
+    env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', CMEM_API_BASE: `http://127.0.0.1:${PORT}`, CMEM_API_KEY: '', CMEM_USER_ID: '' },
     encoding: 'utf8', timeout: 45000
   }, (err, stdout) => resolve({ out: stdout }));
   child.stdin.end(JSON.stringify({ session_id: 's1', tool_name: 'Write', tool_use_id: 'tu_9' }));
 })).out;
 check('no requests without key', received.length === 0);
 check('no stdout', out.trim() === '');
-// 7b: ~/.memindex/settings.json fallback supplies credentials when config is blank
+// 7b: retired device-sync credentials never configure server capture
 received = [];
 mkdirSync(join(unpairedHome, '.memindex'), { recursive: true });
 writeFileSync(join(unpairedHome, '.memindex/settings.json'), JSON.stringify({
-  MEMINDEX_CLOUD_SYNC_TOKEN: 'cm_test_fallback', MEMINDEX_CLOUD_SYNC_USER_ID: 'u-1', MEMINDEX_WORKER_PORT: '38777',
+  MEMINDEX_CLOUD_SYNC_TOKEN: 'cm_test_fallback', MEMINDEX_CLOUD_SYNC_USER_ID: 'u-1',
+  MEMINDEX_CLOUD_SYNC_HUB_URL: `http://127.0.0.1:${PORT}`, MEMINDEX_WORKER_PORT: '38777',
 }));
-await new Promise((resolve) => {
+const runConfiguredCopy = (env = {}) => new Promise((resolve) => {
   const child = execFile(process.execPath, [join(blankPlugin, 'scripts/memindex-hook.mjs'), 'observation'], {
-    env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', CMEM_API_BASE: `http://127.0.0.1:${PORT}`, CMEM_API_KEY: '', CMEM_USER_ID: '', CMEM_SYNC_HUB_URL: '' },
+    env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', CMEM_API_BASE: '', CMEM_API_KEY: '', CMEM_USER_ID: '', ...env },
     encoding: 'utf8', timeout: 45000
-  }, () => resolve());
+  }, (err) => resolve(err?.code || 0));
   child.stdin.end(JSON.stringify({ session_id: 's1', tool_name: 'Write', tool_use_id: 'tu_9b' }));
 });
-const fb = received.find(r => r.url.startsWith('/api/hooks/ingest'));
-check('~/.memindex/settings.json fallback used', fb?.auth === 'Bearer cm_test_fallback');
+check('retired pairing exits normally', await runConfiguredCopy({ CMEM_API_BASE: `http://127.0.0.1:${PORT}` }) === 0);
+check('retired pairing ignored', received.length === 0);
+// 7c: explicit API configuration still captures against the configured server.
+blankConfig.apiBase = `http://127.0.0.1:${PORT}`;
+blankConfig.apiKey = 'owned-explicit-api-key';
+blankConfig.userId = 'owned-explicit-user';
+writeFileSync(blankConfigPath, JSON.stringify(blankConfig));
+check('configured copy exits normally', await runConfiguredCopy() === 0);
+const configured = received.find(r => r.url.startsWith('/api/hooks/ingest'));
+check('explicit server API key used', configured?.auth === 'Bearer owned-explicit-api-key');
+check('configured server user id preserved', configured?.userId === 'owned-explicit-user');
 
 // ---- 8. server down → spool, then flush ----
 console.log('\n[8] spool + flush');

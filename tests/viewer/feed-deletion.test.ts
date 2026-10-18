@@ -8,7 +8,7 @@ import {
 import type { StreamEvent } from '../../src/ui/viewer/types';
 
 describe('viewer delete flow', () => {
-  it('DELETEs through the sync-safe endpoint for the item type', async () => {
+  it('DELETEs through the worker endpoint for the item type', async () => {
     const calls: Array<{ url: string; method?: string }> = [];
     const fetchImpl = (async (url: string, init?: RequestInit) => {
       calls.push({ url, method: init?.method });
@@ -24,14 +24,9 @@ describe('viewer delete flow', () => {
     ]);
   });
 
-  it('explains a 404: synced from another device, or already gone', async () => {
+  it('explains a 404: the memory is already gone', async () => {
     const fetchImpl = (async () => new Response('{"error":"observation #42 not found"}', { status: 404 })) as typeof fetch;
-    await expect(deleteFeedItem('observation', 42, fetchImpl)).rejects.toThrow('synced from another device');
-  });
-
-  it('explains a 503: cloud sync cannot record the delete right now', async () => {
-    const fetchImpl = (async () => new Response('{"error":"cloud sync unavailable; refusing an unreplicated delete"}', { status: 503 })) as typeof fetch;
-    await expect(deleteFeedItem('summary', 3, fetchImpl)).rejects.toThrow('cloud sync is unavailable');
+    await expect(deleteFeedItem('observation', 42, fetchImpl)).rejects.toThrow('already gone');
   });
 
   it('explains an unreachable worker instead of surfacing a raw fetch error', async () => {

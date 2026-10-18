@@ -177,8 +177,7 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
   const platformSource = normalizePlatformSource(payload.platformSource);
   const cwd = typeof payload.cwd === 'string' ? payload.cwd : '';
   const projectContext = cwd.trim() ? await getProjectContextAsync(cwd) : null;
-  // Same fallback as session init: an empty project makes cloud sync quarantine
-  // every content line the session produces (#4772).
+  // Keep the same project fallback as session init.
   const project = projectContext?.primary || 'unknown';
 
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -493,7 +492,7 @@ export async function ingestAdvisorCalls(
     return { status: 'skipped', reason: 'project_excluded' };
   }
 
-  // Same fallback as session init — an empty project gets quarantined by cloud sync (#4772).
+  // Keep the same project fallback as session init.
   const project = typeof cwd === 'string' && cwd.trim() ? (await getProjectContextAsync(cwd)).primary : 'unknown';
 
   const store = dbManager.getSessionStore();
