@@ -32,6 +32,6 @@ See [pricing](/pricing) for current plans, prices, and checkout links. Use the c
 
 The pricing page does not give an absolute number of notes or tokens for an allowance. A usage multiplier is not a guaranteed number of sessions. Confirm billing details with MemIndex before choosing a plan.
 
-Cowork setup is not documented here. See [Cowork](integration-cowork.md) before choosing hosting for that purpose.
+Claude Cowork is Anthropic's desktop agent workspace. Its setup is not documented here. See [Cowork](integration-cowork.md) before choosing hosting for that purpose.
 
 For team arrangements or a setup question, contact [hello@memindex.ai](mailto:hello@memindex.ai). Read [privacy](privacy.md) before sending work to a server.

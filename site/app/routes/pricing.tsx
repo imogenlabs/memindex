@@ -199,7 +199,8 @@ export default function Pricing() {
         </div>
         <p className="checkout-next">
           After checkout, you get an email with your key and one line to connect.
-          Your coding agents and Claude Cowork can share the same memory.
+          Your coding agents and Claude Cowork (Anthropic’s desktop agent
+          workspace) can share the same memory.
         </p>
       </section>
 

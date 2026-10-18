@@ -1,6 +1,6 @@
 # Claude Cowork
 
-A verified Cowork setup guide is not available here. This documentation does not provide installation commands or promise automatic recording for Cowork.
+Claude Cowork is Anthropic's desktop agent workspace. A verified Cowork setup guide is not available here. This documentation does not provide installation commands or promise automatic recording for Cowork.
 
 The [pricing page](/pricing) describes the published hosting offer. Confirm the current Cowork setup with [hello@memindex.ai](mailto:hello@memindex.ai) before choosing hosting for that purpose.
 

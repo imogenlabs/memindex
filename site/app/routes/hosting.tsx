@@ -84,7 +84,8 @@ export default function Hosting() {
             Every machine.
           </h1>
           <p className="lead">
-            From your coding agents to Claude Cowork, your work has one memory.
+            From your coding agents to Claude Cowork (Anthropic’s desktop
+            agent workspace), your work has one memory.
             We write the notes and keep your machines in step. You keep moving.
           </p>
           <div className="secondary-actions">

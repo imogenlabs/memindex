@@ -168,7 +168,8 @@ export default function About() {
               Hosting pays for the care behind shared memory: notes written
               for you, your machines kept in step within about a minute, one
               private search link for any MCP client, and nightly backups.
-              Claude Cowork gets the same memory as your coding agents.
+              Claude Cowork, Anthropic’s desktop agent workspace, gets the
+              same memory as your coding agents.
             </p>
           </article>
         </div>
