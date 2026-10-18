@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { marked } from "marked";
+import { createServer } from "vite";
 import { checkSite } from "./check-indexable.mjs";
 
 const site = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -87,6 +88,34 @@ test("public docs manifest maps to reviewed Markdown and excludes editorial page
       const path = href.split(/[?#]/)[0].replace(/\/$/, "");
       assert.ok(pages.some((candidate) => `/docs${candidate.slug ? `/${candidate.slug}` : ""}` === path), `${page.slug}: ${href}`);
     }
+  }
+});
+
+test("agent setup extracts the complete command block for copying", async (t) => {
+  const server = await createServer({
+    root: site,
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    appType: "custom",
+  });
+  try {
+    const { agentSetup, docs } = await server.ssrLoadModule("/app/lib/docs.ts");
+    for (const [agent, expected] of [
+      ["omp", "npx memindex install --ide omp --runtime worker\nnpx memindex start"],
+      ["openclaw", "npx memindex install --ide openclaw --runtime worker\nnpx memindex start"],
+      ["codex", "npx memindex install --ide codex-cli"],
+    ]) {
+      await t.test(agent, () => {
+        const page = docs.find((page) => page.slug === `integration-${agent}`);
+        assert.ok(page, `${agent}: missing integration page`);
+        const setup = agentSetup(page);
+        assert.equal(setup.command, expected);
+        assert.match(setup.html, /The installer/);
+        assert.doesNotMatch(setup.html, /npx memindex/);
+      });
+    }
+  } finally {
+    await server.close();
   }
 });
 
