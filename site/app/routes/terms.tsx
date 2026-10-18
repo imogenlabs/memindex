@@ -88,11 +88,7 @@ export default function Terms() {
             <a href="mailto:hello@memindex.ai" className="prose-link">
               hello@memindex.ai
             </a>
-            . The documentation at{" "}
-            <a href="https://wiki.memindex.ai" className="prose-link">
-              wiki.memindex.ai
-            </a>{" "}
-            explains every part of the product.
+            .
           </p>
         </section>
       </Prose>
