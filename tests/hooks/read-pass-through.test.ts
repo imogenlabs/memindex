@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { Database } from 'bun:sqlite';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import * as workerUtils from '../../src/shared/worker-utils.js';
@@ -8,6 +9,7 @@ import * as projectTracking from '../../src/shared/should-track-project.js';
 import * as runtime from '../../src/services/hooks/runtime-selector.js';
 import { memorySearchHandler } from '../../src/cli/handlers/memory-search.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
+import { resolveDbPath } from '../../src/shared/paths.js';
 
 const realClaim = dedupe.claimFileContextInjection;
 let worker: ReturnType<typeof spyOn>;
@@ -133,6 +135,39 @@ describe('Read remains native', () => {
       timer.mockRestore();
     }
   });
+
+  it.each(['cold', 'cached'])('returns a no-op within the deadline with a locked %s claim database', async connection => {
+    claim.mockImplementation(realClaim);
+    worker.mockResolvedValue(history());
+    mkdirSync(process.env.MEMINDEX_DATA_DIR!, { recursive: true });
+    const locked = new Database(resolveDbPath());
+    const files = Array.from({ length: 10 }, (_, i) => join(cwd, `locked-${i}.ts`));
+    for (const path of files) writeFileSync(path, lines.join('\n'));
+    try {
+      locked.run('PRAGMA journal_mode = WAL');
+      locked.run('CREATE TABLE lock_fixture (id INTEGER)');
+      if (connection === 'cached') realClaim('read-session', file, Date.now());
+      // Hold the real write lock until execute returns, so a blocked event loop
+      // cannot accidentally release it by firing a timer in this process.
+      locked.run('BEGIN IMMEDIATE');
+      const started = performance.now();
+      const result = await fileContextHandler.execute(input({ filePaths: files }));
+      const elapsed = performance.now() - started;
+      expect(elapsed).toBeLessThan(FILE_CONTEXT_WORKER_BUDGET_MS);
+      expect(result).toEqual({ continue: true, suppressOutput: true });
+      locked.run('ROLLBACK');
+      // Contention must not consume any timeline's claim.
+      for (const path of files) {
+        expect(expectUntouched(await fileContextHandler.execute(input({ file_path: path })))?.additionalContext)
+          .toContain('Prior change');
+        expect(await fileContextHandler.execute(input({ file_path: path })))
+          .toEqual({ continue: true, suppressOutput: true });
+      }
+    } finally {
+      if (locked.inTransaction) locked.run('ROLLBACK');
+      locked.close();
+    }
+  }, 120_000); // Broken code can wait five seconds per claim, across ten files.
 
   it('keeps capped-out history available for a later standalone Read', async () => {
     claim.mockImplementation(realClaim);

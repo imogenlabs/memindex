@@ -87,6 +87,7 @@ export function claimSchemaWriter(db: Database, latestKnownSchemaVersion: number
 type DatabaseOptions = NonNullable<ConstructorParameters<typeof Database>[1]>;
 
 export interface SqlitePragmaOptions {
+  busyTimeoutMs?: number;
   enableWal?: boolean;
   enableIncrementalAutoVacuum?: boolean;
 }
@@ -117,11 +118,12 @@ export function applySqliteConnectionPragmas(
   options: SqlitePragmaOptions = {},
 ): void {
   const {
+    busyTimeoutMs = SQLITE_BUSY_TIMEOUT_MS,
     enableWal = true,
     enableIncrementalAutoVacuum = true,
   } = options;
 
-  runRequiredPragma(db, `PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`, 'busy_timeout');
+  runRequiredPragma(db, `PRAGMA busy_timeout = ${busyTimeoutMs}`, 'busy_timeout');
   runRequiredPragma(db, 'PRAGMA foreign_keys = ON', 'foreign_keys');
   runRequiredPragma(db, 'PRAGMA synchronous = NORMAL', 'synchronous');
   runRequiredPragma(db, `PRAGMA journal_size_limit = ${SQLITE_JOURNAL_SIZE_LIMIT_BYTES}`, 'journal_size_limit');

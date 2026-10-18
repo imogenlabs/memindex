@@ -18,7 +18,9 @@
 > **Reads stay native:** file history is supplementary context only. The Read hook never denies a call or
 > rewrites its offset/limit. Added context is capped at 8,000 characters; a shared three-second deadline covers
 > memory search and file history, with errors/timeouts returning a no-op. Late lookups cannot claim unseen
-> history. Timelines that cannot fit the cap remain unclaimed for a later Read. The old
+> history. Timeline claims never wait on SQLite locks, including connection setup; contention skips
+> supplementary history without consuming its claim. Timelines that cannot fit the cap remain unclaimed for a
+> later Read. The old
 > `MEMINDEX_FILE_READ_GATE_ENABLED` key is ignored and its viewer toggle is removed.
 > Bun regressions: `tests/hooks/read-pass-through.test.ts` runs in the normal CI shards alongside the handler suite.
 > The focused tests and typecheck were explicitly authorized for this worktree; the general local-test ban remains.
