@@ -7,5 +7,6 @@ export default [
       ? index(page.file.replace(/^app\//, ""))
       : route(page.path.slice(1), page.file.replace(/^app\//, "")),
   ),
+  route("docs/*", "routes/docs.tsx"),
   route("*", "routes/not-found.tsx"),
 ] satisfies RouteConfig;

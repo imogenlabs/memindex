@@ -1,0 +1,170 @@
+[
+  {
+    "slug": "",
+    "title": "Documentation",
+    "description": "Keep useful work for the next session. Choose your agent, install MemIndex, and learn how to save and find memory.",
+    "group": "Start here"
+  },
+  {
+    "slug": "install",
+    "title": "Install MemIndex",
+    "description": "Install MemIndex on your computer, choose a note-writing service, and check the background service.",
+    "group": "Install"
+  },
+  {
+    "slug": "integration-antigravity-cli",
+    "title": "Antigravity CLI",
+    "description": "Record Antigravity CLI work, bring past notes into sessions, and connect memory search.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-claude-code",
+    "title": "Claude Code",
+    "description": "Save Claude Code work, search earlier decisions, and continue long local sessions with Endless Mode.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-cowork",
+    "title": "Claude Cowork",
+    "description": "Check Cowork availability and setup limits before choosing a hosting plan.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-claude-desktop",
+    "title": "Claude Desktop",
+    "description": "Connect Claude Desktop to search saved local memory. This setup does not record Desktop conversations.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-codex",
+    "title": "Codex CLI",
+    "description": "Install the MemIndex plugin, trust its hooks, and check recording, startup context, and search in Codex CLI.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-copilot-cli",
+    "title": "Copilot CLI",
+    "description": "Connect Copilot CLI to search existing MemIndex notes. This connection does not record conversations.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-cursor",
+    "title": "Cursor",
+    "description": "Set up recording and memory search in Cursor, then check that new work appears in your notes.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-deepseek-harness",
+    "title": "DeepSeek Harness",
+    "description": "Connect DeepSeek Harness to local memory tools, project context, and recording from session files.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-goose",
+    "title": "Goose",
+    "description": "Connect Goose to search existing MemIndex notes. This connection does not record conversations.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-grok-bot",
+    "title": "Grok Bot",
+    "description": "Record Grok Bot work from conversation files and learn how its separate memory search connection works.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-hermes",
+    "title": "Hermes Agent",
+    "description": "Connect Hermes Agent to save work and memory notes, receive past context, and search project history.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-kimi-code",
+    "title": "Kimi Code",
+    "description": "Record Kimi Code work, add past notes to sessions, and search saved memory.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-omp",
+    "title": "OMP",
+    "description": "Connect Oh My Pi to the local worker for recording and recent project context.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-openclaw",
+    "title": "OpenClaw",
+    "description": "Set up local OpenClaw recording, agent memory groups, project context, and search commands.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-opencode",
+    "title": "OpenCode",
+    "description": "Record OpenCode work, bring project notes into later requests, and connect memory search.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-pi",
+    "title": "Pi",
+    "description": "Connect Pi to local memory search and check automatic recording separately for your Pi release.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-qoder",
+    "title": "Qoder",
+    "description": "Read Qoder availability limits. A verified public installation path is not available in this guide.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-roo-code",
+    "title": "Roo Code",
+    "description": "Connect Roo Code to search existing MemIndex notes. This connection does not record conversations.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-t3-code",
+    "title": "T3 Code",
+    "description": "Connect MemIndex through T3 Code’s Codex and Claude Code providers on the machine running the T3 server.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-warp",
+    "title": "Warp",
+    "description": "Connect Warp to search existing MemIndex notes. This connection does not record conversations.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "integration-windsurf",
+    "title": "Windsurf",
+    "description": "Record Windsurf work and add past notes to a project rule file. Learn the limits of its search setup.",
+    "group": "Your agent"
+  },
+  {
+    "slug": "hosting-and-plans",
+    "title": "Hosting and plans",
+    "description": "Choose local memory, your own server, or managed hosting. Read plan limits and follow the current pricing page.",
+    "group": "Plans and hosting"
+  },
+  {
+    "slug": "team-plan",
+    "title": "Team memory",
+    "description": "Understand server roles, keys, invitations, shared projects, and how to change or remove access.",
+    "group": "Plans and hosting"
+  },
+  {
+    "slug": "how-it-works",
+    "title": "How MemIndex works",
+    "description": "Follow work from capture to saved notes and recall. Learn where memory lives and how to export it.",
+    "group": "How it works"
+  },
+  {
+    "slug": "privacy",
+    "title": "Privacy",
+    "description": "Understand captured activity, model providers, private tags, project exclusions, usage reporting, and deletion limits.",
+    "group": "Privacy and troubleshooting"
+  },
+  {
+    "slug": "troubleshooting",
+    "title": "Troubleshooting",
+    "description": "Check the local service, missing tools, recording, search, and server connections without removing your memory folder.",
+    "group": "Privacy and troubleshooting"
+  }
+]

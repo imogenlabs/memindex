@@ -1,6 +1,12 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-18, after AMEM-94)
+> ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-53 documentation build)
+>
+> **Documentation stays with the site:** `site/docs/` holds 28 reviewed public Markdown pages and their manifest.
+> The marketing site's static build prerenders them at `/docs`, with full-text search, agent-specific setup,
+> light/dark diagrams, page metadata and sitemap entries. Editorial records remain outside the public source.
+> The indexability gate checks every expected doc and its article text; `site/README.md` explains the checks.
+> This branch is a local review build. Nothing has been pushed, merged or published.
 >
 > **One hosting path:** the inherited multi-device hub, API and worker client are removed. Hosting uses the
 > server runtime. Old `MEMINDEX_CLOUD_SYNC_*` settings and environment variables are ignored; regressions verify

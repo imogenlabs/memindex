@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 
 const SITE_URL = "https://memindex.ai";
 const MIN_WORDS = 150;
+const MIN_DOC_WORDS = 30;
 const MIN_INTERNAL_LINKS = 3;
 const MAX_TITLE = 59; // "under 60 characters"
 const MAX_DESCRIPTION = 159; // "under 160 characters"
@@ -38,6 +39,14 @@ const attr = (tag, name) => {
 
 const tags = (html, name) => html.match(new RegExp(`<${name}\\b[^>]*>`, "gi")) ?? [];
 
+const wordCount = (html) => {
+  const text = decode(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+  return text ? text.split(" ").filter((word) => /[\p{L}\p{N}]/u.test(word)).length : 0;
+};
+
+const isDocUrl = (url) => /^\/docs(?:\/|$)/.test(new URL(url).pathname);
+const docsUrl = (slug) => `${SITE_URL}/docs${slug ? `/${slug}` : ""}`;
+
 function metaContent(html, key, value) {
   const tag = tags(html, "meta").find((t) => (attr(t, key) ?? "").toLowerCase() === value);
   return tag ? attr(tag, "content") : null;
@@ -56,8 +65,8 @@ function parsePage(html) {
   const body = (bodyMatch ? bodyMatch[1] : "")
     .replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ");
-  const text = decode(body.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-  const words = text ? text.split(" ").filter((w) => /[\p{L}\p{N}]/u.test(w)).length : 0;
+  const words = wordCount(body);
+  const article = body.match(/<main\b[^>]*>[\s\S]*?<article\b[^>]*>([\s\S]*?)<\/article>[\s\S]*?<\/main>/i)?.[1] ?? "";
 
   const internalLinks = tags(body, "a")
     .map((t) => attr(t, "href"))
@@ -69,6 +78,9 @@ function parsePage(html) {
     canonical: canonicalTag ? (attr(canonicalTag, "href") ?? "").trim() : "",
     noindex: /\bnoindex\b|\bnone\b/i.test(robots),
     words,
+    articleWords: wordCount(article),
+    articleHasHeading: /<h1\b[^>]*>[\s\S]*?<\/h1>/i.test(article),
+    hrefs: tags(body, "a").map((tag) => attr(tag, "href")).filter(Boolean),
     internalLinks: internalLinks.length,
   };
 }
@@ -98,7 +110,7 @@ function read(path) {
   }
 }
 
-export function checkSite(root) {
+export function checkSite(root, options = {}) {
   const errors = [];
   const pages = [];
   const fail = (where, what) => errors.push(`${where}: ${what}`);
@@ -122,10 +134,31 @@ export function checkSite(root) {
       fail(url, `description is ${p.description.length} characters, over ${MAX_DESCRIPTION}`);
     if (!p.canonical) fail(url, "no canonical link");
     else if (p.canonical !== url) fail(url, `canonical is ${p.canonical}, not its own address ${url}`);
+    if (isDocUrl(url)) {
+      if (p.articleWords < MIN_DOC_WORDS)
+        fail(url, `article has ${p.articleWords} words of visible text, needs ${MIN_DOC_WORDS}`);
+      if (!p.articleHasHeading) fail(url, "no <h1> in the prerendered documentation article");
+    }
     if (p.words < MIN_WORDS) fail(url, `only ${p.words} words of visible text, needs ${MIN_WORDS}`);
     if (p.internalLinks < MIN_INTERNAL_LINKS)
       fail(url, `only ${p.internalLinks} internal links, needs ${MIN_INTERNAL_LINKS}`);
     if (p.noindex) fail(url, "marked noindex");
+  }
+
+  const expectedDocs = options.expectedDocs ?? JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "docs", "pages.json"), "utf8"));
+  const builtUrls = new Set(pages.map((page) => page.url));
+  const docUrls = new Set(expectedDocs.map((page) => docsUrl(page.slug)));
+  for (const url of docUrls)
+    if (!builtUrls.has(url)) fail(url, "expected documentation page is not built");
+  for (const page of pages) {
+    if (isDocUrl(page.url) && !docUrls.has(page.url)) fail(page.url, "built documentation page is absent from the public manifest");
+    for (const href of page.hrefs) {
+      let target;
+      try { target = new URL(href, page.url); } catch { continue; }
+      if (target.origin !== SITE_URL || !isDocUrl(target.href)) continue;
+      const url = `${target.origin}${target.pathname.replace(/\/+$/, "")}`;
+      if (!builtUrls.has(url)) fail(page.url, `broken documentation link ${href}`);
+    }
   }
 
   for (const key of ["title", "description"]) {
@@ -182,6 +215,15 @@ function goodPage(path, title, extraHead = "") {
 <script>window.__x = "${filler(400, "script")}"</script></body></html>`;
 }
 
+function goodDoc(path, title) {
+  return goodPage(path, title).replace("</nav>", `${filler(MIN_WORDS, "navigation")}</nav>`).replace(
+    /<main>[\s\S]*?<\/main>/,
+    `<main><article><h1>${title}</h1><p>${filler(MIN_DOC_WORDS + 5, "guide")}</p></article></main>`,
+  );
+}
+
+const fixtureDocs = [{ slug: "" }, { slug: "agent/setup" }];
+
 function writeSite(dir, { pages, sitemap, robots, notFound }) {
   for (const [file, html] of Object.entries(pages)) {
     mkdirSync(dirname(join(dir, file)), { recursive: true });
@@ -199,14 +241,44 @@ function baseSite() {
       "index.html": goodPage("/", "Home"),
       "a/index.html": goodPage("/a", "Page A"),
       "b/index.html": goodPage("/b", "Page B"),
+      "docs/index.html": goodDoc("/docs", "Documentation"),
+      "docs/agent/setup/index.html": goodDoc("/docs/agent/setup", "Agent setup"),
     },
-    sitemap: [`${SITE_URL}/`, `${SITE_URL}/a`, `${SITE_URL}/b`],
+    sitemap: [`${SITE_URL}/`, `${SITE_URL}/a`, `${SITE_URL}/b`, `${SITE_URL}/docs`, `${SITE_URL}/docs/agent/setup`],
     robots: `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`,
     notFound: `<html><head><meta name="robots" content="noindex"/><title>Not found</title></head><body>Not found</body></html>`,
   };
 }
 
 const CASES = [
+  ["documentation below the existing page word floor", (s) => {
+    s.pages["docs/index.html"] = goodDoc("/docs", "Documentation").replace(filler(MIN_WORDS, "navigation"), "");
+  }, /only \d+ words of visible text, needs 150/],
+  ["missing documentation page", (s) => {
+    delete s.pages["docs/agent/setup/index.html"];
+    s.sitemap = s.sitemap.filter((url) => url !== `${SITE_URL}/docs/agent/setup`);
+  }, /expected documentation page is not built/],
+  ["all documentation omitted", (s) => {
+    delete s.pages["docs/index.html"];
+    delete s.pages["docs/agent/setup/index.html"];
+    s.sitemap = s.sitemap.filter((url) => !url.startsWith(`${SITE_URL}/docs`));
+  }, /expected documentation page is not built/],
+  ["JavaScript-only docs with full navigation", (s) => {
+    s.pages["docs/index.html"] = goodPage("/docs", "Documentation").replace(/<main>[\s\S]*?<\/main>/, `<nav>${filler(200, "navigation")}</nav><main><article><div id="root"></div></article></main>`);
+  }, /article has 0 words/],
+  ["documentation without a heading", (s) => {
+    s.pages["docs/index.html"] = goodDoc("/docs", "Documentation").replace(/<h1>.*?<\/h1>/, "");
+  }, /no <h1> in the prerendered documentation article/],
+  ["broken relative documentation link", (s) => {
+    s.pages["docs/agent/setup/index.html"] = goodDoc("/docs/agent/setup", "Agent setup").replace("</article>", '<a href="../missing">Missing page</a></article>');
+  }, /broken documentation link/],
+  ["documentation canonical points elsewhere", (s) => {
+    s.pages["docs/index.html"] = goodDoc("/docs", "Documentation").replace(`${SITE_URL}/docs"`, `${SITE_URL}/"`);
+  }, /canonical is .*not its own address/],
+  ["editorial documentation page leaked into output", (s) => {
+    s.pages["docs/gaps/index.html"] = goodDoc("/docs/gaps", "Editorial gaps");
+    s.sitemap.push(`${SITE_URL}/docs/gaps`);
+  }, /absent from the public manifest/],
   ["empty root (JavaScript-only page)", (s) => (s.pages["a/index.html"] = `<html><head><title>Page A</title><meta name="description" content="Description of Page A"/><link rel="canonical" href="${SITE_URL}/a"/></head><body><div id="root"></div><script src="/app.js"></script></body></html>`), /\/a: only 0 words/],
   ["duplicate title", (s) => (s.pages["b/index.html"] = goodPage("/b", "Page A")), /duplicate title "Page A"/],
   ["duplicate description", (s) => (s.pages["b/index.html"] = goodPage("/b", "Page B").replace("Description of Page B", "Description of Page A")), /duplicate description/],
@@ -231,7 +303,7 @@ function selfTest() {
   try {
     const good = join(scratch, "good");
     writeSite(good, baseSite());
-    const control = checkSite(good);
+    const control = checkSite(good, { expectedDocs: fixtureDocs });
     if (control.errors.length) {
       failures++;
       console.log(`FAIL  the good site should pass, but: ${control.errors.join("; ")}`);
@@ -242,7 +314,7 @@ function selfTest() {
       breakIt(site);
       const dir = join(scratch, `case-${i}`);
       writeSite(dir, site);
-      const { errors } = checkSite(dir);
+      const { errors } = checkSite(dir, { expectedDocs: fixtureDocs });
       if (errors.some((e) => expected.test(e))) console.log(`ok    fails on ${name}: ${errors.find((e) => expected.test(e))}`);
       else {
         failures++;

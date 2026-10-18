@@ -8,6 +8,7 @@ const NAV = [
   { to: "/integrations", label: "Integrations" },
   { to: "/pricing", label: "Pricing" },
   { to: "/self-host", label: "Self-host" },
+  { to: "/docs", label: "Docs" },
 ];
 
 function OwlMark() {
@@ -129,6 +130,7 @@ export function SiteFooter() {
             <Link to="/pricing">Pricing</Link>
             <Link to="/integrations">Integrations</Link>
             <Link to="/self-host">Self-host</Link>
+            <Link to="/docs">Documentation</Link>
           </nav>
           <nav className="footer-col" aria-label="Company and policies">
             <h2>A little more context</h2>
