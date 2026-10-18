@@ -2264,10 +2264,11 @@ if (isMainModule) {
   main().catch((error) => {
     logger.error('SYSTEM', 'Fatal error in main', {}, error instanceof Error ? error : undefined);
     // A fatal error on the daemon boot path is a dead boot, not a success:
-    // exit non-zero so it is not laundered (#3557). Every other command keeps
-    // the deliberate exit 0 (Windows Terminal tab management per CLAUDE.md).
+    // exit non-zero so it is not laundered (#3557). Project merges must also
+    // report a failed transaction to callers; hook commands remain fail-open.
     const { command } = parseWorkerServiceCommand(process.argv.slice(2));
     const isDaemonBoot = command === undefined || command === '--daemon';
-    process.exit(isDaemonBoot ? WORKER_BOOT_FAILED_EXIT_CODE : 0);
+    if (command === 'project') console.error(`Project merge failed: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(isDaemonBoot ? WORKER_BOOT_FAILED_EXIT_CODE : command === 'project' ? 1 : 0);
   });
 }

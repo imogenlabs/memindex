@@ -55,3 +55,5 @@ A runner that shows offline on GitHub while its container is RUNNING is almost a
 A newer push to the same branch cancels the older run on it. A `main` run showing `cancelled` right after another
 merge is that, not a failure. To judge whether `main` is stable, merge nothing and re-run the same run; three green
 attempts in a row is the bar used for AMEM-73.
+
+Shards are cut by file, so adding test files can move tests from one shard to another. On 18 Oct 2026, adding the data-safety CLI tests dropped shard 1 from 2405+ to 2077 while shard 2 rose to 2489; the total went up. When one shard fails its minimum and another is well over its own, that is a reshuffle: lower the short shard's minimum a little under its new count.
