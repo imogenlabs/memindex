@@ -29,7 +29,7 @@ Settings are managed in `~/.memindex/settings.json`. The file is auto-created wi
 | `MEMINDEX_SEMANTIC_INJECT_LIMIT` | `5`                       | Number of observations added per prompt (1–20). |
 | `MEMINDEX_SEMANTIC_INJECT_FORMAT` | `narrative`              | `narrative` adds each match's title and full narrative. `index` adds one line per match with its id, title and subtitle and points Claude to `get_observations` for the details. `narrative` is the default because it works without Claude making a tool call: in `index` mode a match it does not expand only contributes its title and subtitle. An `index` line costs a fraction of a narrative, so `index` can carry more matches for the same tokens; pair it with a higher limit. |
 | `MEMINDEX_SEARCH_RECENCY_DAYS` | `90`                      | Date-less semantic search (`search`, `search_observations`, the timeline) only ranks matches created in the last N days; older matches are left out of the answer. `0` turns the window off so every indexed match stays eligible; a larger N widens it. A request that passes `dateStart`/`dateEnd` always uses that range instead of the window. Restart the worker after changing it. |
-| `MEMINDEX_FILE_READ_GATE_ENABLED` | `true`                    | Block whole-file Reads of code files of 32 KB and up that have observation history and send Claude to `smart_outline` / `smart_unfold` / `get_observations` instead (Claude Code only). Targeted Reads with `offset`/`limit` still work. `false` lets every Read through and still adds the file's timeline as context. See [File Read Gate](/file-read-gate). |
+| `MEMINDEX_FILE_READ_GATE_ENABLED` | ignored | Retired compatibility key. Reads always keep their requested range; [file history](/file-read-gate) is supplementary context only. |
 | `MEMINDEX_ENDLESS_MODE_ENABLED` | `true`                      | After Claude Code compacts a session (or resumes one that was compacted), write the whole session to `~/.memindex/bottles/<session>.md` and tell Claude to read it and continue from where it ends (Claude Code only, worker runtime). `false` gives the session the usual project timeline instead. See [Endless Mode](/usage/endless-mode). |
 | `MEMINDEX_WORKER_PORT`      | `38700 + (uid % 100)`           | Worker service port (per-user default; override for fixed port) |
 | `MEMINDEX_WORKER_HOST`      | `127.0.0.1`                     | Worker service host address           |
@@ -385,7 +385,7 @@ Hooks are registered in `plugin/hooks/hooks.json`. The current shape uses a sing
 - `Setup` → `version-check.js` (installs missing plugin dependencies, records `.install-version`)
 - `SessionStart` → start the worker, then `hook claude-code context` (context injection)
 - `UserPromptSubmit` → `hook claude-code session-init`
-- `PreToolUse` (matcher `Read`) → `hook claude-code file-context` (synchronous: adds the file's observation timeline as context and can block whole-file Reads; see [File Read Gate](/file-read-gate))
+- `PreToolUse` (matcher `Read`) → `hook claude-code file-context` (adds bounded [file history](/file-read-gate) beside the normal Read; never denies or changes its inputs)
 - `PostToolUse` (matcher `*`) → `hook claude-code observation`
 - `Stop` → `hook claude-code summarize`
 
@@ -399,7 +399,7 @@ These switches are read from the hook's environment only, not from `~/.memindex/
 |----------|------------------------|
 | `MEMINDEX_DISABLE_TOOL_HOOKS` | PreToolUse (`file-context`) and PostToolUse (`observation`) return a no-op right away. SessionStart, UserPromptSubmit and Stop keep working. |
 | `MEMINDEX_DISABLE_OBSERVATION` | Only PostToolUse `observation` returns a no-op (tool calls are no longer captured). |
-| `MEMINDEX_DISABLE_FILE_CONTEXT` | Only PreToolUse `file-context` returns a no-op: no file history is injected before `Read`, and the [File Read Gate](/file-read-gate) never blocks a Read. |
+| `MEMINDEX_DISABLE_FILE_CONTEXT` | PreToolUse `file-context` returns a no-op: no supplementary file history or memory search context is added. The original Read proceeds unchanged. |
 
 Claude Code still launches each hook. Its shell launcher checks these switches before resolving the plugin or starting Node and Bun, so a disabled tool hook does not load the worker bundle. The Codex Windows launcher still starts Node, then checks the switch before resolving scripts or starting Bun. These switches do not change the feature settings in `settings.json`.
 
@@ -590,7 +590,6 @@ Token economics help you understand the value of cached observations vs. re-read
 | **MCP search server** | true | Enable Model Context Protocol search tools |
 | **Include last summary** | false | Add previous session's summary to context |
 | **Include last message** | false | Add previous session's final message |
-| **Block full-file reads** | true | Block whole-file Reads of code files of 32 KB and up that have observation history ([File Read Gate](/file-read-gate)) |
 | **Endless Mode** | true | After a compaction, point Claude to a written record of the whole session ([Endless Mode](/usage/endless-mode)) |
 
 ### Manual Configuration
@@ -690,7 +689,7 @@ Hook timeouts are written into `plugin/hooks/hooks.json` by the installer. The c
 - Setup (`version-check.js`): 300s ceiling; fast when the plugin's dependencies are complete, up to 120s when it has to run `bun install`
 - SessionStart (worker-start + context): 60s
 - UserPromptSubmit: 15s
-- PreToolUse (file-context, Read matcher): 15s, synchronous so the [File Read Gate](/file-read-gate) can block a Read; its worker lookup gives up after 3s
+- PreToolUse (file-context, Read matcher): 15s host timeout; [supplementary file context](/file-read-gate) stops waiting after a shared 3s budget and leaves the Read unchanged
 - PostToolUse (observation): 120s
 - Stop (summary): 120s
 

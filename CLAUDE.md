@@ -1,12 +1,19 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-53 documentation build)
+> ## ▶ START HERE — CURRENT STATE (2026-10-18, after AMEM-53 and AMEM-98)
+>
+> **Reads stay native:** file history is supplementary context only. The Read hook never denies a call or
+> rewrites its offset/limit. Added context is capped at 8,000 characters; a shared three-second deadline covers
+> memory search and file history, with errors/timeouts returning a no-op. Late lookups cannot claim unseen
+> history. Timelines that cannot fit the cap remain unclaimed for a later Read. The old
+> `MEMINDEX_FILE_READ_GATE_ENABLED` key is ignored and its viewer toggle is removed.
+> Bun regressions: `tests/hooks/read-pass-through.test.ts` runs in the normal CI shards alongside the handler suite.
+> The focused tests and typecheck were explicitly authorized for this worktree; the general local-test ban remains.
 >
 > **Documentation stays with the site:** `site/docs/` holds 28 reviewed public Markdown pages and their manifest.
 > The marketing site's static build prerenders them at `/docs`, with full-text search, agent-specific setup,
 > light/dark diagrams, page metadata and sitemap entries. Editorial records remain outside the public source.
 > The indexability gate checks every expected doc and its article text; `site/README.md` explains the checks.
-> This branch is a local review build. Nothing has been pushed, merged or published.
 >
 > **One hosting path:** the inherited multi-device hub, API and worker client are removed. Hosting uses the
 > server runtime. Old `MEMINDEX_CLOUD_SYNC_*` settings and environment variables are ignored; regressions verify
