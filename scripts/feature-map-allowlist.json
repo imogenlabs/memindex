@@ -9,8 +9,6 @@
   "cli t3",
   "cli telemetry",
   "cli transcript",
-  "server-route GET /v1/audit",
-  "server-route GET /v1/projects/:id",
   "setting MEMINDEX_CCS_ALIGN_PATCH_SHADOWS",
   "setting MEMINDEX_CCS_ALIGN_TRIGGER_TYPES",
   "setting MEMINDEX_CCS_ALIGN_VIEWER_IDS",
