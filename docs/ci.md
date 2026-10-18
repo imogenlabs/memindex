@@ -19,8 +19,9 @@ that stopped early needs investigation before changing a guard.
 
 ### Calibration after the read-gate removal (18 Oct 2026)
 
-AMEM-98 removed the old read-gate tests, so every shard reports fewer tests than
-the device-sync calibration measured, and shard 1 fell under its floor. Measured
+AMEM-98 removed the old read-gate tests. Shard 1 reported fewer tests than the
+device-sync calibration measured and fell under its floor; the other shards moved
+when files were redistributed, so shard 2 now reports more than before. Measured
 with Bun 1.4.3 on isolated Linux (CI run on `main`, 9f5f6896):
 
 | Shard | Reported tests | Files | Minimum |
@@ -31,9 +32,11 @@ with Bun 1.4.3 on isolated Linux (CI run on `main`, 9f5f6896):
 | 4 | 2049 | 227 | 1946 |
 | Total | 8889 | 909 | |
 
-A shard that reports fewer than its minimum is a calibration failure, not a flaky
-test: the shard ran everything it had. Remeasure all four from one run of `main`
-before changing a floor.
+A shard under its minimum is either a calibration failure (the shard ran all it
+had and the floor is stale) or a run that stopped early, for example a test that
+calls `process.exit(0)`. Tell them apart before touching a floor: a calibration
+failure shows a complete summary line and a normal run time, an early stop shows a
+missing summary or a short run. Then remeasure all four from one run of `main`.
 
 Run from the repository root, with the locked dependencies and built plugin:
 
