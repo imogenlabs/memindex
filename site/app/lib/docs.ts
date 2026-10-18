@@ -65,7 +65,7 @@ export function agentSetup(page: DocPage) {
     .split(/^## (?:Use it|Check it|Search memory|Check automatic|Remove)/m)[0]
     .trim();
   const command = body.match(
-    /```(?:sh|bash)\n(npx memindex(?:@latest)? install[^\n]*)\n```/,
+    /```(?:sh|bash)\n(npx memindex(?:@latest)? install[\s\S]*?)\n```/,
   );
   const before = command
     ? body
