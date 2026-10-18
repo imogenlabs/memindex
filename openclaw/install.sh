@@ -1596,11 +1596,31 @@ print_completion_summary() {
   echo -e "  ${COLOR_CYAN}1.${COLOR_RESET} Restart your OpenClaw gateway to load the plugin"
   echo -e "  ${COLOR_CYAN}2.${COLOR_RESET} Verify with ${COLOR_BOLD}/memindex_status${COLOR_RESET} in any OpenClaw chat"
   local viewer_url
-  if viewer_url="$(INSTALLER_SECRET_FILE="${HOME}/.memindex/worker-secret" node <<'NODE'
+  if viewer_url="$(node <<'NODE'
 const fs = require('node:fs');
+const path = require('node:path');
+const home = require('node:os').homedir();
+const names = ['MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR', 'CLAUDE_MEM_DATA_DIR'];
+const firstConfigured = source => names.map(name => source?.[name]).find(value => value !== undefined);
+const defaultDir = path.join(home, '.memindex');
+let configured = firstConfigured(process.env);
+if (!configured) {
+  try {
+    const doc = JSON.parse(fs.readFileSync(path.join(defaultDir, 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
+    const env = doc?.env;
+    const nested = env !== null && typeof env === 'object' && !Array.isArray(env)
+      && Object.keys(env).some(key => /^(MEMINDEX_|AGENT_MEM_|CLAUDE_MEM_)/.test(key));
+    const value = firstConfigured(nested ? env : doc);
+    if (typeof value === 'string' && value) configured = value;
+  } catch { /* Optional settings; use the default data folder. */ }
+}
+configured ||= defaultDir;
+const dataDir = configured === '~' ? home
+  : configured.startsWith('~/') || (process.platform === 'win32' && configured.startsWith('~\\'))
+    ? path.join(home, configured.slice(2)) : configured;
 let fd;
 try {
-  fd = fs.openSync(process.env.INSTALLER_SECRET_FILE, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  fd = fs.openSync(path.join(dataDir, 'worker-secret'), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   const stat = fs.fstatSync(fd);
   const secret = fs.readFileSync(fd, 'utf8');
   if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0 || !/^[a-f0-9]{64}$/.test(secret)) {

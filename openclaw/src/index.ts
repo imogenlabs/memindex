@@ -268,7 +268,9 @@ function workerWriteHeaders(): Record<string, string> {
     } catch { /* Optional settings; use the default data folder. */ }
   }
   configured ||= defaultDir;
-  const dataDir = configured === "~" ? homedir() : configured.startsWith("~/") ? join(homedir(), configured.slice(2)) : configured;
+  const dataDir = configured === "~" ? homedir()
+    : configured.startsWith("~/") || (process.platform === "win32" && configured.startsWith("~\\"))
+      ? join(homedir(), configured.slice(2)) : configured;
   const secret = readFileSync(join(dataDir, "worker-secret"), "utf8").trim();
   if (!/^[a-f0-9]{64}$/.test(secret)) throw new Error("Worker secret is invalid");
   return { "Content-Type": "application/json", "X-Memindex-Secret": secret };
