@@ -19,6 +19,7 @@ if (process.env.CI && !chrome) {
 // Retry instead of a save.
 for (const scenario of ['held', 'failed'] as const) {
   (chrome ? it : it.skip)(`keeps Save from posting defaults while the settings load is ${scenario}`, async () => {
+    const fixtureSecret = 'd'.repeat(64);
     // The one-shot compiler exits before Chrome starts, keeping the browser
     // phase free of shared esbuild service handles.
     const esbuildBinary = createRequire(import.meta.url).resolve(
@@ -98,7 +99,10 @@ for (const scenario of ['held', 'failed'] as const) {
       const path = new URL(request.url).pathname;
       if (path === '/fixture.js') return new Response(bundle, { headers: { 'Content-Type': 'application/javascript' } });
       if (path === '/ready') { markReady(); return new Response('ready'); }
-      if (path === '/api/settings' && request.method === 'POST') { posts.push(await request.json()); return Response.json({ success: true }); }
+      if (path === '/api/settings' && request.method === 'POST') {
+        if (request.headers.get('X-Memindex-Secret') !== fixtureSecret) return new Response('Unauthorized', { status: 401 });
+        posts.push(await request.json()); return Response.json({ success: true });
+      }
       if (path === '/api/settings') {
         loads++;
         markFirstLoad();
@@ -116,7 +120,7 @@ for (const scenario of ['held', 'failed'] as const) {
     const profile = mkdtempSync(join(tmpdir(), 'memindex-settings-load-gate-'));
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run',
-      `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
+      `--user-data-dir=${profile}`, `${server.url.href}#worker-secret=${fixtureSecret}`], { stdout: 'ignore', stderr: 'ignore' });
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       // Separate Chrome startup from the fixture's own load and save steps.

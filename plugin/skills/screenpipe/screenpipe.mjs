@@ -2,7 +2,7 @@
 for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { parseArgs } from 'node:util';
 import { readFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { constants, openSync, closeSync, fstatSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -22,19 +22,57 @@ provider as part of the conversation. Save writes the reviewed note to
 memindex's local worker (found from MEMINDEX_WORKER_PORT or settings.json
 when --worker-url is omitted). No automatic import or background sync.`;
 
-// The local worker's URL, resolved the way memindex does: environment first,
-// then ~/.memindex/settings.json, then the per-user default port.
-export function defaultWorkerUrl(env = process.env) {
-  let settings = {};
+function setting(source, name) {
+  return source[`MEMINDEX_${name}`] ?? source[`AGENT_MEM_${name}`] ?? source[`CLAUDE_MEM_${name}`];
+}
+
+function readSettings(dataDir) {
   try {
-    const dataDir = env.MEMINDEX_DATA_DIR || join(homedir(), '.memindex');
-    settings = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8')) || {};
-  } catch { /* no settings file: use defaults */ }
-  const host = env.MEMINDEX_WORKER_HOST || settings.MEMINDEX_WORKER_HOST || settings.AGENT_MEM_WORKER_HOST || settings.CLAUDE_MEM_WORKER_HOST || '127.0.0.1';
-  const port = env.MEMINDEX_WORKER_PORT || settings.MEMINDEX_WORKER_PORT || settings.AGENT_MEM_WORKER_PORT || settings.CLAUDE_MEM_WORKER_PORT
+    const document = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
+    if (!document || typeof document !== 'object' || Array.isArray(document)) return {};
+    const nested = document.env;
+    return nested && typeof nested === 'object' && !Array.isArray(nested)
+      && Object.keys(nested).some(key => /^(MEMINDEX|AGENT_MEM|CLAUDE_MEM)_/.test(key)) ? nested : document;
+  } catch { return {}; }
+}
+
+function workerDataDir(env) {
+  const home = homedir();
+  const defaultDir = join(home, '.memindex');
+  const configured = setting(env, 'DATA_DIR') || setting(readSettings(defaultDir), 'DATA_DIR');
+  if (typeof configured !== 'string' || !configured) return defaultDir;
+  if (configured === '~') return home;
+  if (configured.startsWith('~/') || (process.platform === 'win32' && configured.startsWith('~\\'))) {
+    return join(home, configured.slice(2));
+  }
+  return configured;
+}
+
+// URL and authorization resolve the same installation, including settings redirects.
+export function defaultWorkerUrl(env = process.env) {
+  const settings = readSettings(workerDataDir(env));
+  const host = setting(env, 'WORKER_HOST') || setting(settings, 'WORKER_HOST') || '127.0.0.1';
+  const port = setting(env, 'WORKER_PORT') || setting(settings, 'WORKER_PORT')
     || String(38700 + ((process.getuid?.() ?? 77) % 100));
   const bracketed = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   return `http://${bracketed}:${port}`;
+}
+
+function workerSecret(env) {
+  let fd;
+  try {
+    fd = openSync(join(workerDataDir(env), 'worker-secret'), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || (process.getuid && stat.uid !== process.getuid())
+        || (process.platform !== 'win32' && (stat.mode & 0o077) !== 0)) throw new Error('Unsafe secret file');
+    const secret = readFileSync(fd, 'utf8');
+    if (!/^[a-f0-9]{64}$/.test(secret)) throw new Error('Invalid secret');
+    return secret;
+  } catch {
+    throw new Error('Cannot read the local worker secret. Start the worker and check that its data directory contains an owner-only worker-secret file.');
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 async function readNote(file, stdin = process.stdin) {
@@ -94,7 +132,7 @@ export async function run(args, env = process.env) {
     const text = (await readNote(values.file)).trim();
     if (!text || Buffer.byteLength(text) > 64 * 1024) throw new Error('The reviewed note must contain 1..65536 bytes.');
     const saved = await request(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Memindex-Secret': workerSecret(env) },
       body: JSON.stringify({ text, title: values.title, project: values.project.trim(), metadata: { source: 'screenpipe' } }),
     }, 'memindex');
     if (saved.success !== true || !Number.isSafeInteger(saved.id)) {

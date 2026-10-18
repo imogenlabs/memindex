@@ -13,6 +13,7 @@ if (process.env.CI && !chrome) {
 }
 
 (chrome ? it : it.skip)('shows, changes and saves MEMINDEX_CLAUDE_AUTH_METHOD from both Claude branches (#4598)', async () => {
+    const fixtureSecret = 'b'.repeat(64);
     let posted: any;
     const bundle = await build({
       write: false, bundle: true, platform: 'browser', format: 'iife',
@@ -40,6 +41,7 @@ if (process.env.CI && !chrome) {
       if (path === '/fixture.js') return new Response(bundle.outputFiles[0].text, { headers: { 'Content-Type': 'application/javascript' } });
       if (path === '/ready') { markReady(); return new Response('ready'); }
       if (path === '/api/settings' && request.method === 'POST') {
+        if (request.headers.get('X-Memindex-Secret') !== fixtureSecret) return new Response('Unauthorized', { status: 401 });
         posted = await request.json();
         return Response.json({ success: true });
       }
@@ -50,7 +52,7 @@ if (process.env.CI && !chrome) {
     const profile = mkdtempSync(join(tmpdir(), 'memindex-auth-method-'));
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu',
       '--disable-background-networking', '--no-first-run', '--remote-debugging-port=0',
-      `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
+      `--user-data-dir=${profile}`, `${server.url.href}#worker-secret=${fixtureSecret}`], { stdout: 'ignore', stderr: 'ignore' });
     let socket: WebSocket | undefined;
     let readyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -69,7 +71,7 @@ if (process.env.CI && !chrome) {
         if (!/^\d+$/.test(port)) await Bun.sleep(10);
       }
       const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
-      const target = targets.find((entry: any) => entry.type === 'page' && entry.url === server.url.href);
+      const target = targets.find((entry: any) => entry.type === 'page' && entry.url.split('#')[0] === server.url.href);
       if (!target) throw new Error('Owned browser page was not found');
       socket = new WebSocket(target.webSocketDebuggerUrl);
       await new Promise<void>((resolve, reject) => {

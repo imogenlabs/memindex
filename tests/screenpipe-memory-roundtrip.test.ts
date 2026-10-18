@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { SessionStore } from '../src/services/sqlite/SessionStore.js';
 import { MemoryRoutes } from '../src/services/worker/http/routes/MemoryRoutes.js';
+import { createWorkerWriteAuth } from '../src/services/worker/http/worker-write-auth.js';
+import { getOrCreateWorkerSecret } from '../src/shared/worker-auth.js';
 import { run } from '../plugin/skills/screenpipe/screenpipe.mjs';
 
 it('persists a Screenpipe note through the real worker route and reads it after reopening SQLite', async () => {
@@ -16,6 +18,7 @@ it('persists a Screenpipe note through the real worker route and reads it after 
   await writeFile(file, text);
   let store = new SessionStore(dbPath);
   const app = express();
+  app.use(createWorkerWriteAuth(getOrCreateWorkerSecret(dir), { workerHost: '127.0.0.1', allowedOrigins: [] }));
   app.use(express.json());
   new MemoryRoutes({
     getSessionStore: () => store,
@@ -25,7 +28,9 @@ it('persists a Screenpipe note through the real worker route and reads it after 
   await once(server, 'listening');
   try {
     const address = server.address() as { port: number };
-    const saved = await run(['save', '--file', file, '--project', 'screenpipe-demo', '--worker-url', `http://127.0.0.1:${address.port}`]);
+    const url = `http://127.0.0.1:${address.port}`;
+    expect((await fetch(`${url}/api/memory/save`, { method: 'POST' })).status).toBe(401);
+    const saved = await run(['save', '--file', file, '--project', 'screenpipe-demo', '--worker-url', url], { MEMINDEX_DATA_DIR: dir });
     expect(saved.success).toBe(true);
     store.close();
     store = new SessionStore(dbPath);

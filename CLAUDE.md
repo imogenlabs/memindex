@@ -10,6 +10,7 @@
 > Viewer launch links carry authorization in a fragment; open HTTP reads never return it.
 > npm installer links work before the first worker start, including skipped autostart, and print without hard wrapping.
 > OpenClaw links reuse the worker-created secret; unavailable secrets prompt a worker start and installer rerun.
+> Screenpipe saves read the resolved installation secret; browser settings fixtures exercise authorized links.
 > Allowed browser origins can preflight the required secret header.
 > This protects HTTP access, not against programs running as the same OS user or root.
 > Targeted verification: `npm run test:worker-auth`; details and route inventory: `docs/local-worker-security.md`.

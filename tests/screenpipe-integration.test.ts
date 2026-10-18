@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, mkdir, chmod, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultWorkerUrl, run } from '../plugin/skills/screenpipe/screenpipe.mjs';
@@ -8,6 +8,7 @@ import { stripMemoryTags } from '../src/utils/tag-stripping.js';
 const searchArgs = ['search', '--start', '2026-10-07T09:00:00-07:00', '--end', '2026-10-07T10:00:00-07:00'];
 const servers: ReturnType<typeof Bun.serve>[] = [];
 const dirs: string[] = [];
+const workerSecret = 'ab'.repeat(32);
 function serve(fetch: (req: Request) => Response | Promise<Response>) {
   const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch });
   servers.push(server);
@@ -78,7 +79,10 @@ describe('packaged Screenpipe integration', () => {
     dirs.push(dir);
     const file = join(dir, 'note.md');
     await writeFile(file, 'Ship Friday. Source: Screenpipe Audio #20, 2026-10-07T16:31:00Z.');
+    await writeFile(join(dir, 'worker-secret'), workerSecret, { mode: 0o600 });
+    const env = { MEMINDEX_DATA_DIR: dir };
     const url = serve(async req => {
+      if (req.headers.get('X-Memindex-Secret') !== workerSecret) return new Response('Unauthorized', { status: 401 });
       expect(new URL(req.url).pathname).toBe('/api/memory/save');
       expect(req.method).toBe('POST');
       expect(await req.json()).toEqual({
@@ -88,11 +92,11 @@ describe('packaged Screenpipe integration', () => {
       return Response.json({ success: true, id: 42, project: 'demo' });
     });
     const args = ['save', '--file', file, '--title', 'Release', '--project', 'demo', '--worker-url', url];
-    expect(await run(args)).toMatchObject({ success: true, id: 42 });
+    expect(await run(args, env)).toMatchObject({ success: true, id: 42 });
     const failed = serve(() => Response.json({ success: false }));
-    await expect(run([...args.slice(0, -1), failed])).rejects.toThrow('did not confirm');
+    await expect(run([...args.slice(0, -1), failed], env)).rejects.toThrow('did not confirm');
     await writeFile(file, '');
-    await expect(run(args)).rejects.toThrow('1..65536 bytes');
+    await expect(run(args, env)).rejects.toThrow('1..65536 bytes');
   });
 
   it('wraps CLI search output in <private> so automatic capture strips the screen text', async () => {
@@ -114,11 +118,13 @@ describe('packaged Screenpipe integration', () => {
     dirs.push(dir);
     let received: unknown = null;
     const url = serve(async req => {
+      if (req.headers.get('X-Memindex-Secret') !== workerSecret) return new Response('Unauthorized', { status: 401 });
       received = await req.json();
       return Response.json({ success: true, id: 7 });
     });
     const port = new URL(url).port;
     await writeFile(join(dir, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_PORT: port }));
+    await writeFile(join(dir, 'worker-secret'), workerSecret, { mode: 0o600 });
     const env = { MEMINDEX_DATA_DIR: dir };
     expect(defaultWorkerUrl(env)).toBe(`http://127.0.0.1:${port}`);
     expect(defaultWorkerUrl({ ...env, MEMINDEX_WORKER_HOST: '::1' })).toBe(`http://[::1]:${port}`);
@@ -132,6 +138,48 @@ describe('packaged Screenpipe integration', () => {
     expect(code).toBe(0);
     expect(JSON.parse(stdout)).toMatchObject({ success: true, id: 7 });
     expect(received).toMatchObject({ text: 'Ship Friday. Source: Screenpipe Audio #20.', project: 'demo' });
+  });
+
+  it('resolves the installation secret from the home settings data directory', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'screenpipe-home-'));
+    dirs.push(dir);
+    await mkdir(join(dir, '.memindex'));
+    await mkdir(join(dir, 'memory'));
+    const url = serve(req => req.headers.get('X-Memindex-Secret') === workerSecret
+      ? Response.json({ success: true, id: 8 }) : new Response('Unauthorized', { status: 401 }));
+    await writeFile(join(dir, '.memindex', 'settings.json'), JSON.stringify({ env: { MEMINDEX_DATA_DIR: '~/memory' } }));
+    await writeFile(join(dir, 'memory', 'worker-secret'), workerSecret, { mode: 0o600 });
+    const proc = Bun.spawn(['node', resolve('plugin/skills/screenpipe/screenpipe.mjs'), 'save', '--file', '-', '--project', 'demo', '--worker-url', url], {
+      env: { ...process.env, HOME: dir, MEMINDEX_DATA_DIR: '', AGENT_MEM_DATA_DIR: '', CLAUDE_MEM_DATA_DIR: '' },
+      stdin: new Blob(['Reviewed note']), stdout: 'pipe', stderr: 'pipe',
+    });
+    const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    expect(stderr).toBe('');
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toMatchObject({ success: true, id: 8 });
+  });
+
+  it('refuses missing, malformed, permissive and symlinked secrets before sending a note', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'screenpipe-secret-'));
+    dirs.push(dir);
+    const file = join(dir, 'note.md');
+    await writeFile(file, 'Reviewed note');
+    let requests = 0;
+    const url = serve(() => { requests++; return Response.json({ success: true, id: 9 }); });
+    const args = ['save', '--file', file, '--project', 'demo', '--worker-url', url];
+    const env = { MEMINDEX_DATA_DIR: dir };
+    const secretFile = join(dir, 'worker-secret');
+    await expect(run(args, env)).rejects.toThrow('worker secret');
+    await writeFile(secretFile, 'invalid', { mode: 0o600 });
+    await expect(run(args, env)).rejects.toThrow('worker secret');
+    await writeFile(secretFile, workerSecret);
+    await chmod(secretFile, 0o644);
+    await expect(run(args, env)).rejects.toThrow('worker secret');
+    await rm(secretFile);
+    await writeFile(join(dir, 'other-secret'), workerSecret, { mode: 0o600 });
+    await symlink(join(dir, 'other-secret'), secretFile);
+    await expect(run(args, env)).rejects.toThrow('worker secret');
+    expect(requests).toBe(0);
   });
 
   it('runs under Node and emits actionable CLI errors on stderr with a failing exit code', async () => {
