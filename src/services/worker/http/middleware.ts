@@ -12,6 +12,7 @@ import {
 } from '../../../server/middleware/request-auth-helpers.js';
 import { logger } from '../../../utils/logger.js';
 import { redactForLog } from '../../../utils/redaction.js';
+import { WORKER_SECRET_HEADER } from '../../../shared/worker-auth.js';
 
 export function createMiddleware(): RequestHandler[] {
   const middlewares: RequestHandler[] = [];
@@ -250,7 +251,7 @@ export function createCorsMiddleware(policy?: WorkerOriginPolicy): RequestHandle
     }
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,PATCH,DELETE');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With');
+      res.setHeader('Access-Control-Allow-Headers', `Content-Type,Authorization,X-Requested-With,${WORKER_SECRET_HEADER}`);
       res.status(204).end();
       return;
     }

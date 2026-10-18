@@ -8,6 +8,8 @@
 > Native clients initialize a missing secret before HTTP, preserving first-start retries and offline imports.
 > Hooks, CLI, adapters and viewer writes send it. Reads retain their access rules.
 > Viewer launch links carry authorization in a fragment; open HTTP reads never return it.
+> Installer links also work before the first worker start, including skipped autostart;
+> allowed browser origins can preflight the required secret header.
 > This protects HTTP access, not against programs running as the same OS user or root.
 > Targeted verification: `npm run test:worker-auth`; details and route inventory: `docs/local-worker-security.md`.
 >

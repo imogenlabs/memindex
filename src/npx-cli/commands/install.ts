@@ -1,4 +1,4 @@
-import { authenticatedViewerUrl } from '../../shared/worker-auth.js';
+import { authenticatedViewerUrl, getOrCreateWorkerSecret } from '../../shared/worker-auth.js';
 import * as p from '@clack/prompts';
 import { styleText } from 'node:util';
 import { randomUUID } from 'crypto';
@@ -2245,10 +2245,10 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const workerAlive = finalWorkerState !== 'dead' || workerReady;
   const runtimeLabel = selectedRuntime === 'server' ? 'Server' : 'Worker';
   const runtimeStartCommand = selectedRuntime === 'server' ? 'npx memindex server start' : 'npx memindex start';
+  if (selectedRuntime === 'worker') getOrCreateWorkerSecret();
   const workerBaseUrl = selectedRuntime === 'worker'
     ? authenticatedViewerUrl(`http://${workerUrlHost}:${actualPort}`)
     : `http://${workerUrlHost}:${actualPort}`;
-  const configuredWorkerBaseUrl = `http://${workerUrlHost}:${workerPort}`;
   const workerHeadline = autoStartSkipped
     ? `${styleText('yellow', '!')} ${runtimeLabel} autostart skipped — start it manually with ${styleText('bold', runtimeStartCommand)}`
     : workerReady || finalWorkerState === 'ready'
@@ -2258,10 +2258,10 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     ? workerHeadline
     : `${styleText('yellow', '!')} Worker not yet ready on port ${styleText('cyan', String(workerPort))} -- still starting up; check ${styleText('bold', 'memindex status')} later, or start manually: ${styleText('bold', 'npx memindex start')}`;
   const firstSuccessOpener = autoStartSkipped
-    ? `once the worker is running, keep ${styleText('underline', configuredWorkerBaseUrl)} open in a browser`
+    ? `once the worker is running, keep ${styleText('underline', workerBaseUrl)} open in a browser`
     : workerAlive
       ? 'keep that URL open in a browser'
-      : `keep ${styleText('underline', configuredWorkerBaseUrl)} open in a browser`;
+      : `keep ${styleText('underline', workerBaseUrl)} open in a browser`;
   // Last screen of the funnel: it should read as an invitation to start, not a
   // manual. Everything here has to earn its line.
   //

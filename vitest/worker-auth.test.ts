@@ -85,6 +85,22 @@ describe('local worker write boundary', () => {
     expect((await fetch(`${base}/write`, { method: 'POST', headers: { ...authHeaders(), Origin: base } })).status).toBe(200);
     expect(writes).toBe(before + 1);
   });
+  it('allows the secret header in a configured viewer preflight', async () => {
+    const before = writes;
+    const response = await fetch(`${base}/write`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://viewer.example:8443',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type,x-memindex-secret',
+      },
+    });
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://viewer.example:8443');
+    expect(response.headers.get('Access-Control-Allow-Methods')?.split(',')).toContain('POST');
+    expect(response.headers.get('Access-Control-Allow-Headers')?.toLowerCase().split(',')).toContain('x-memindex-secret');
+    expect(writes).toBe(before);
+  });
   for (const host of ['viewer.example:8443', '127.0.0.1']) {
     it(`accepts the configured HTTPS viewer over an HTTP proxy with Host ${host}`, async () => {
       const before = writes;
