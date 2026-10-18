@@ -40,9 +40,8 @@ mock.module('../../src/shared/SettingsDefaultsManager.js', () => ({
   },
 }));
 
-// The File Read Gate reads MEMINDEX_FILE_READ_GATE_ENABLED through
-// loadFromFileOnce. Spread the real module so none of its exports vanish for
-// later test files; keep MEMINDEX_EXCLUDED_PROJECTS for shouldTrackProject.
+// Keep the retired setting populated: it must never re-enable denial.
+// Spread the real module so other test files keep their exports.
 let fileReadGateSetting: string | undefined = 'true';
 // #4558 — runtime-selector reads MEMINDEX_RUNTIME and the server keys
 // through the same loadFromFileOnce; tests flip this to exercise server mode.
@@ -91,17 +90,14 @@ mock.module('../../src/utils/project-filter.js', () => ({
   isProjectExcluded: () => false,
 }));
 
-// The gate denies only where smart_outline can parse (the tree-sitter CLI is
-// installed). Stubbed so these tests never depend on the machine's install.
+// Read must work regardless of whether the optional smart tools are installed.
 let treeSitterCliAvailable = true;
 mock.module('../../src/services/smart-file-read/tree-sitter-bin-path.js', () => ({
   ...realTreeSitterBinPathSnapshot,
   isTreeSitterCliAvailable: () => treeSitterCliAvailable,
 }));
 
-// The gate asks the smart tools' own containment check (realpath on both
-// sides) whether a path is in the workspace. Each call is recorded, then run
-// for real, so a test can tell which Reads paid for it.
+// The Read hook must no longer consult the smart tools' containment gate.
 const workspaceContainmentChecks: Array<{ filePath: string; workspaceCwd: string | undefined }> = [];
 mock.module('../../src/services/smart-file-read/workspace-path.js', () => ({
   ...realWorkspacePathSnapshot,
@@ -113,16 +109,15 @@ mock.module('../../src/services/smart-file-read/workspace-path.js', () => ({
 
 import {
   fileContextHandler,
-  fileHasMoreLinesThan,
-  shouldDenyFullFileRead,
   FILE_CONTEXT_WORKER_BUDGET_MS,
-  LINE_COUNT_CHUNK_BYTES,
-  FILE_READ_GATE_DENY_MIN_BYTES,
 } from '../../src/cli/handlers/file-context.js';
 import { claimFileContextInjection } from '../../src/cli/handlers/file-context-dedupe.js';
 import { logger } from '../../src/utils/logger.js';
 
-const PADDING = 'x'.repeat(2_000); 
+const PADDING = 'x'.repeat(2_000);
+// Exercise files above the retired gate's size and chunk boundaries.
+const FILE_READ_GATE_DENY_MIN_BYTES = 32 * 1024;
+const LINE_COUNT_CHUNK_BYTES = 64 * 1024;
 
 // A code file smart_outline can outline, at least FILE_READ_GATE_DENY_MIN_BYTES,
 // with a known line count (trailing newline included) for the whole-file vs
@@ -755,7 +750,7 @@ describe('fileContextHandler — #4558 (server runtime)', () => {
   });
 });
 
-describe('fileContextHandler — File Read Gate', () => {
+describe('fileContextHandler — additive file history', () => {
   const GATED_OBSERVATION_ID = 4242;
 
   function answerWithFileHistory(createdAtEpoch = Date.now() + 60_000): void {
@@ -784,26 +779,16 @@ describe('fileContextHandler — File Read Gate', () => {
   function expectContextNotDeny(result: Awaited<ReturnType<typeof fileContextHandler.execute>>): void {
     expect(result.hookSpecificOutput?.permissionDecision).toBeUndefined();
     expect(result.hookSpecificOutput?.permissionDecisionReason).toBeUndefined();
+    expect(result.hookSpecificOutput?.updatedInput).toBeUndefined();
     expect(result.hookSpecificOutput?.additionalContext).toContain('prior observations');
   }
 
-  it('denies a whole-file Read on Claude Code and routes to the smart tools', async () => {
+  it('adds history beside a whole-file Read on Claude Code', async () => {
     answerWithFileHistory();
-
     const result = await fileContextHandler.execute(claudeCodeRead({ file_path: gatedFile }));
-
-    const output = result.hookSpecificOutput!;
-    expect(output.hookEventName).toBe('PreToolUse');
-    expect(output.permissionDecision).toBe('deny');
-    expect(output.additionalContext).toBe('');
-    expect((output as any).updatedInput).toBeUndefined();
-    const reason = output.permissionDecisionReason!;
-    expect(reason).toContain(`Full-file Read blocked by memindex: ${gatedFile} has prior observations (listed below).`);
-    expect(reason).toContain(`smart_outline(file_path="${gatedFile}")`);
-    expect(reason).toContain(`smart_unfold(file_path="${gatedFile}", symbol_name="<name>")`);
-    expect(reason).toContain(`get_observations(ids=[${GATED_OBSERVATION_ID}])`);
-    expect(reason).toContain('history from earlier sessions');
-    expect(reason).toMatch(new RegExp(`^${GATED_OBSERVATION_ID} \\S+ \\S+ Rate table refactor$`, 'm'));
+    expectContextNotDeny(result);
+    expect(result.hookSpecificOutput!.hookEventName).toBe('PreToolUse');
+    expect(result.hookSpecificOutput!.additionalContext).toContain('Rate table refactor');
   });
 
   it('does not deny a code file under FILE_READ_GATE_DENY_MIN_BYTES — the timeline is context', async () => {
@@ -828,10 +813,10 @@ describe('fileContextHandler — File Read Gate', () => {
     expect(result.hookSpecificOutput!.additionalContext).toContain('Rate table refactor');
   });
 
-  it('only denies on Claude Code — codex, kimi and an unknown platform get context', async () => {
+  it('adds context without denial on every platform', async () => {
     answerWithFileHistory();
 
-    for (const platform of ['codex', 'kimi', undefined]) {
+    for (const platform of ['claude-code', 'codex', 'kimi', undefined]) {
       const result = await fileContextHandler.execute(
         claudeCodeRead({ file_path: gatedFile }, { platform, sessionId: `sess-platform-${platform}` })
       );
@@ -889,7 +874,7 @@ describe('fileContextHandler — File Read Gate', () => {
     expectContextNotDeny(result);
   });
 
-  it('denies a Read whose limit covers every line, and passes one line short of that', async () => {
+  it('passes limits covering the whole file, past EOF, or one line short', async () => {
     answerWithFileHistory();
 
     const exactLimit = await fileContextHandler.execute(
@@ -905,13 +890,13 @@ describe('fileContextHandler — File Read Gate', () => {
       claudeCodeRead({ file_path: gatedFile, limit: GATED_FILE_LINE_COUNT - 1 }, { sessionId: 'sess-limit-short' })
     );
 
-    expect(exactLimit.hookSpecificOutput?.permissionDecision).toBe('deny');
-    expect(pastTheEnd.hookSpecificOutput?.permissionDecision).toBe('deny');
-    expect(firstLineWindow.hookSpecificOutput?.permissionDecision).toBe('deny');
+    expectContextNotDeny(exactLimit);
+    expectContextNotDeny(pastTheEnd);
+    expectContextNotDeny(firstLineWindow);
     expectContextNotDeny(oneLineShort);
   });
 
-  it('counts a last line that has no trailing newline', async () => {
+  it('passes a broad Read with no trailing newline', async () => {
     const unterminatedFile = join(tmpDir, 'unterminated.ts');
     writeFileSync(unterminatedFile, GATED_FILE_CONTENT.slice(0, -1));
     answerWithFileHistory();
@@ -923,7 +908,7 @@ describe('fileContextHandler — File Read Gate', () => {
       claudeCodeRead({ file_path: unterminatedFile, limit: GATED_FILE_LINE_COUNT - 1 }, { sessionId: 'sess-unterminated-short' })
     );
 
-    expect(exactLimit.hookSpecificOutput?.permissionDecision).toBe('deny');
+    expectContextNotDeny(exactLimit);
     expectContextNotDeny(oneLineShort);
   });
 
@@ -971,7 +956,7 @@ describe('fileContextHandler — File Read Gate', () => {
     await expect(realWorkspacePathSnapshot.resolveWithinWorkspace(linkInProject, projectDir)).rejects.toThrow(/Access denied/);
   });
 
-  it('still denies a symlink in the project to a file inside it', async () => {
+  it('passes a symlink in the project to a file inside it', async () => {
     const projectDir = join(tmpDir, 'project');
     mkdirSync(join(projectDir, 'src'), { recursive: true });
     const realFile = join(projectDir, 'src', 'rate-table.ts');
@@ -982,11 +967,10 @@ describe('fileContextHandler — File Read Gate', () => {
 
     const result = await fileContextHandler.execute(claudeCodeRead({ file_path: linkInProject }, { cwd: projectDir }));
 
-    expect(result.hookSpecificOutput?.permissionDecision).toBe('deny');
-    expect(result.hookSpecificOutput?.permissionDecisionReason).toContain(`smart_outline(file_path="${linkInProject}")`);
+    expectContextNotDeny(result);
   });
 
-  it('still denies when the session cwd is itself a symlink to the project (macOS /var -> /private/var)', async () => {
+  it('passes Reads when the session cwd is itself a symlink', async () => {
     const realProjectDir = join(tmpDir, 'real-project');
     mkdirSync(realProjectDir);
     const realFile = join(realProjectDir, 'rate-table.ts');
@@ -1004,11 +988,11 @@ describe('fileContextHandler — File Read Gate', () => {
       claudeCodeRead({ file_path: realFile }, { cwd: linkedCwd, sessionId: 'sess-linked-cwd-real-path' })
     );
 
-    expect(throughLinkedCwd.hookSpecificOutput?.permissionDecision).toBe('deny');
-    expect(byRealPath.hookSpecificOutput?.permissionDecision).toBe('deny');
+    expectContextNotDeny(throughLinkedCwd);
+    expectContextNotDeny(byRealPath);
   });
 
-  it('checks the workspace (resolving symlinks) only for a Read every cheaper condition gates', async () => {
+  it('never consults the smart tools containment gate', async () => {
     answerWithFileHistory();
 
     await fileContextHandler.execute(claudeCodeRead({ file_path: gatedFile }, { platform: 'codex', sessionId: 'sess-codex' }));
@@ -1019,13 +1003,13 @@ describe('fileContextHandler — File Read Gate', () => {
     expect(workspaceContainmentChecks).toEqual([]);
 
     fileReadGateSetting = 'true';
-    const denied = await fileContextHandler.execute(claudeCodeRead({ file_path: gatedFile }, { sessionId: 'sess-gated' }));
+    const broadRead = await fileContextHandler.execute(claudeCodeRead({ file_path: gatedFile }, { sessionId: 'sess-gated' }));
 
-    expect(denied.hookSpecificOutput?.permissionDecision).toBe('deny');
-    expect(workspaceContainmentChecks).toEqual([{ filePath: gatedFile, workspaceCwd: tmpDir }]);
+    expectContextNotDeny(broadRead);
+    expect(workspaceContainmentChecks).toEqual([]);
   });
 
-  it('lets a one-line Read of a file several chunks long through, and still denies a limit that covers it', async () => {
+  it('passes one-line and whole-file Reads of a large file', async () => {
     const repeats = Math.ceil((4 * LINE_COUNT_CHUNK_BYTES) / GATED_FILE_CONTENT.length);
     const largeFile = join(tmpDir, 'large.ts');
     writeFileSync(largeFile, GATED_FILE_CONTENT.repeat(repeats));
@@ -1045,7 +1029,7 @@ describe('fileContextHandler — File Read Gate', () => {
 
     expectContextNotDeny(oneLine);
     expectContextNotDeny(oneLineShort);
-    expect(everyLine.hookSpecificOutput?.permissionDecision).toBe('deny');
+    expectContextNotDeny(everyLine);
   });
 
   it('does nothing for a code file under 1,500 bytes', async () => {
@@ -1088,27 +1072,26 @@ describe('fileContextHandler — File Read Gate', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('denies every whole-file Read of a gated file — the dedupe claim opens no free retry', async () => {
+  it('passes repeated whole-file Reads and dedupes only the extra context', async () => {
     answerWithFileHistory();
 
     const first = await fileContextHandler.execute(claudeCodeRead({ file_path: gatedFile }));
     const second = await fileContextHandler.execute(claudeCodeRead({ file_path: gatedFile }));
 
-    expect(first.hookSpecificOutput?.permissionDecision).toBe('deny');
-    expect(second.hookSpecificOutput?.permissionDecision).toBe('deny');
-    expect(second.hookSpecificOutput?.permissionDecisionReason).toContain('Full-file Read blocked by memindex');
+    expectContextNotDeny(first);
+    expect(second).toEqual({ continue: true, suppressOutput: true });
   });
 
-  it('does not re-inject the timeline on a targeted Read after a deny (claim recorded by the deny)', async () => {
+  it('dedupes history after a broad Read without affecting a later targeted Read', async () => {
     answerWithFileHistory();
 
-    const denied = await fileContextHandler.execute(claudeCodeRead({ file_path: gatedFile }));
+    const broadRead = await fileContextHandler.execute(claudeCodeRead({ file_path: gatedFile }));
     const targeted = await fileContextHandler.execute(claudeCodeRead({ file_path: gatedFile, offset: 40, limit: 20 }));
     const targetedInFreshSession = await fileContextHandler.execute(
       claudeCodeRead({ file_path: gatedFile, offset: 40, limit: 20 }, { sessionId: 'sess-read-gate-fresh' })
     );
 
-    expect(denied.hookSpecificOutput?.permissionDecision).toBe('deny');
+    expectContextNotDeny(broadRead);
     expect(targeted).toEqual({ continue: true, suppressOutput: true });
     expectContextNotDeny(targetedInFreshSession);
   });
@@ -1123,177 +1106,5 @@ describe('fileContextHandler — File Read Gate', () => {
     expect(workerFallbackCalls[0].method).toBe('GET');
     expect(workerFallbackCalls[0].body).toBeUndefined();
     expect(workerFallbackCalls[0].options).toEqual({ timeoutMs: FILE_CONTEXT_WORKER_BUDGET_MS });
-  });
-});
-
-describe('shouldDenyFullFileRead', () => {
-  function wholeFileRead(overrides: Partial<NormalizedHookInput> = {}): NormalizedHookInput {
-    return {
-      sessionId: 'sess-predicate',
-      cwd: tmpDir,
-      platform: 'claude-code',
-      toolName: 'Read',
-      toolInput: { file_path: gatedFile },
-      ...overrides,
-    };
-  }
-
-  // The tree-sitter CLI is installed: an explicit stub, never the machine's install.
-  const smartReadAvailable = () => true;
-
-  // History whose lookup stat'ed the file: its size and mtime checks ran.
-  const statVerifiedHistory = (absolutePath: string) => ({
-    absolutePath, fileStatVerified: true, fileSizeBytes: FILE_READ_GATE_DENY_MIN_BYTES,
-  });
-
-  // The fixture's answer to fileHasMoreLinesThan, without reading the file.
-  const gatedFileHasMoreLinesThan = (_absolutePath: string, lineCount: number) => GATED_FILE_LINE_COUNT > lineCount;
-
-  it('denies a whole-file Read without counting lines when no limit is set', () => {
-    const fileHasMoreLinesThan = mock(gatedFileHasMoreLinesThan);
-
-    expect(shouldDenyFullFileRead(wholeFileRead(), statVerifiedHistory(gatedFile), 'true', true, fileHasMoreLinesThan, smartReadAvailable)).toBe(true);
-    expect(fileHasMoreLinesThan).not.toHaveBeenCalled();
-  });
-
-  it('treats an unset setting as on — only an explicit false turns the gate off', () => {
-    expect(shouldDenyFullFileRead(wholeFileRead(), statVerifiedHistory(gatedFile), undefined, true, gatedFileHasMoreLinesThan, smartReadAvailable)).toBe(true);
-    expect(shouldDenyFullFileRead(wholeFileRead(), statVerifiedHistory(gatedFile), 'false', true, gatedFileHasMoreLinesThan, smartReadAvailable)).toBe(false);
-  });
-
-  it('never denies a file that resolves outside the workspace, where the smart tools refuse it', () => {
-    expect(shouldDenyFullFileRead(wholeFileRead(), statVerifiedHistory(gatedFile), 'true', false, gatedFileHasMoreLinesThan, smartReadAvailable)).toBe(false);
-  });
-
-  it('counts lines only after every cheaper condition holds, and checks smart-read availability after that', () => {
-    const fileHasMoreLinesThan = mock(gatedFileHasMoreLinesThan);
-    const isSmartReadAvailable = mock(() => true);
-    const limited = { file_path: gatedFile, limit: GATED_FILE_LINE_COUNT };
-    type NotGatedCase = [string, NormalizedHookInput, { absolutePath: string; fileStatVerified: boolean; fileSizeBytes: number } | null, string | undefined, boolean];
-    const notGated: NotGatedCase[] = [
-      ['codex platform', wholeFileRead({ platform: 'codex', toolInput: limited }), statVerifiedHistory(gatedFile), 'true', true],
-      ['Qwen Code transcript', wholeFileRead({ transcriptPath: '/home/dot/.qwen/tmp/abc123/chats/session.json', toolInput: limited }), statVerifiedHistory(gatedFile), 'true', true],
-      ['gate off', wholeFileRead({ toolInput: limited }), statVerifiedHistory(gatedFile), 'false', true],
-      ['subagent', wholeFileRead({ agentId: 'subagent-1', toolInput: limited }), statVerifiedHistory(gatedFile), 'true', true],
-      ['Codex filePaths', wholeFileRead({ toolInput: { ...limited, filePaths: [gatedFile] } }), statVerifiedHistory(gatedFile), 'true', true],
-      ['no history', wholeFileRead({ toolInput: limited }), null, 'true', true],
-      ['stat failed', wholeFileRead({ toolInput: limited }), { absolutePath: gatedFile, fileStatVerified: false, fileSizeBytes: 0 }, 'true', true],
-      ['under the deny size', wholeFileRead({ toolInput: limited }), { ...statVerifiedHistory(gatedFile), fileSizeBytes: FILE_READ_GATE_DENY_MIN_BYTES - 1 }, 'true', true],
-      ['markdown', wholeFileRead({ toolInput: limited }), statVerifiedHistory(testFile), 'true', true],
-      ['no session cwd', wholeFileRead({ cwd: '', toolInput: limited }), statVerifiedHistory(gatedFile), 'true', true],
-      ['offset 40', wholeFileRead({ toolInput: { ...limited, offset: 40 } }), statVerifiedHistory(gatedFile), 'true', true],
-      ['outside the workspace', wholeFileRead({ toolInput: limited }), statVerifiedHistory(gatedFile), 'true', false],
-    ];
-
-    for (const [label, input, fileHistory, setting, fileIsInsideWorkspace] of notGated) {
-      expect([label, shouldDenyFullFileRead(input, fileHistory, setting, fileIsInsideWorkspace, fileHasMoreLinesThan, isSmartReadAvailable)]).toEqual([label, false]);
-    }
-    expect(fileHasMoreLinesThan).not.toHaveBeenCalled();
-    expect(isSmartReadAvailable).not.toHaveBeenCalled();
-
-    expect(shouldDenyFullFileRead(wholeFileRead({ toolInput: { ...limited, limit: GATED_FILE_LINE_COUNT - 1 } }), statVerifiedHistory(gatedFile), 'true', true, fileHasMoreLinesThan, isSmartReadAvailable)).toBe(false);
-    expect(fileHasMoreLinesThan).toHaveBeenCalledTimes(1);
-    expect(fileHasMoreLinesThan).toHaveBeenLastCalledWith(gatedFile, GATED_FILE_LINE_COUNT - 1);
-    expect(isSmartReadAvailable).not.toHaveBeenCalled();
-
-    expect(shouldDenyFullFileRead(wholeFileRead({ toolInput: limited }), statVerifiedHistory(gatedFile), 'true', true, fileHasMoreLinesThan, isSmartReadAvailable)).toBe(true);
-    expect(fileHasMoreLinesThan).toHaveBeenCalledTimes(2);
-    expect(isSmartReadAvailable).toHaveBeenCalledTimes(1);
-  });
-
-  it('never denies when smart_outline cannot parse here (no tree-sitter CLI)', () => {
-    const smartReadUnavailable = () => false;
-
-    expect(shouldDenyFullFileRead(wholeFileRead(), statVerifiedHistory(gatedFile), 'true', true, gatedFileHasMoreLinesThan, smartReadUnavailable)).toBe(false);
-    expect(shouldDenyFullFileRead(
-      wholeFileRead({ toolInput: { file_path: gatedFile, limit: GATED_FILE_LINE_COUNT } }),
-      statVerifiedHistory(gatedFile),
-      'true',
-      true,
-      gatedFileHasMoreLinesThan,
-      smartReadUnavailable,
-    )).toBe(false);
-  });
-
-  it('treats non-finite or negative offset/limit as absent', () => {
-    const deny = (toolInput: Record<string, unknown>) =>
-      shouldDenyFullFileRead(wholeFileRead({ toolInput: { file_path: gatedFile, ...toolInput } }), statVerifiedHistory(gatedFile), 'true', true, gatedFileHasMoreLinesThan, smartReadAvailable);
-
-    for (const unusable of [Number.NaN, Number.POSITIVE_INFINITY, -5, 'not-a-number', null]) {
-      expect([unusable, deny({ offset: unusable })]).toEqual([unusable, true]);
-      expect([unusable, deny({ limit: unusable })]).toEqual([unusable, true]);
-    }
-  });
-
-  it('reads numeric-string offset/limit as numbers so a targeted Read still passes', () => {
-    const deny = (toolInput: Record<string, unknown>) =>
-      shouldDenyFullFileRead(wholeFileRead({ toolInput: { file_path: gatedFile, ...toolInput } }), statVerifiedHistory(gatedFile), 'true', true, gatedFileHasMoreLinesThan, smartReadAvailable);
-
-    expect(deny({ offset: '40', limit: '20' })).toBe(false);
-    expect(deny({ limit: String(GATED_FILE_LINE_COUNT) })).toBe(true);
-  });
-
-  it('fails open when the file cannot be read to count its lines', () => {
-    const input = wholeFileRead({ toolInput: { file_path: gatedFile, limit: GATED_FILE_LINE_COUNT } });
-
-    expect(shouldDenyFullFileRead(input, statVerifiedHistory(gatedFile), 'true', true, () => null, smartReadAvailable)).toBe(false);
-  });
-});
-
-describe('fileHasMoreLinesThan', () => {
-  function fileContaining(name: string, content: string): string {
-    const filePath = join(tmpDir, name);
-    writeFileSync(filePath, content);
-    return filePath;
-  }
-
-  /** The whole-file count the gate used before it read in chunks: one per `\n`, plus a last line without one. */
-  function wholeFileLineCount(content: string): number {
-    const newlineCount = content.split('\n').length - 1;
-    return content.endsWith('\n') ? newlineCount : newlineCount + 1;
-  }
-
-  /** The lineCount at which the answer turns from true to false: the file's line count. */
-  function expectLineCount(filePath: string, lineCount: number): void {
-    expect([lineCount - 1, fileHasMoreLinesThan(filePath, lineCount - 1)]).toEqual([lineCount - 1, true]);
-    expect([lineCount, fileHasMoreLinesThan(filePath, lineCount)]).toEqual([lineCount, false]);
-    expect([lineCount + 1, fileHasMoreLinesThan(filePath, lineCount + 1)]).toEqual([lineCount + 1, false]);
-  }
-
-  it('counts the lines the Read tool returns, with or without a trailing newline', () => {
-    expectLineCount(fileContaining('terminated.ts', 'one\ntwo\nthree\n'), 3);
-    expectLineCount(fileContaining('unterminated.ts', 'one\ntwo\nthree'), 3);
-    expectLineCount(fileContaining('blank-lines.ts', '\n\n\n'), 3);
-  });
-
-  it('counts an empty file as one line, as the whole-file count did', () => {
-    expectLineCount(fileContaining('empty.ts', ''), 1);
-  });
-
-  it('counts a newline that is the last byte of a chunk once, with or without a line after it', () => {
-    const fillsFirstChunk = 'a'.repeat(LINE_COUNT_CHUNK_BYTES - 1);
-
-    // The newline closes the first chunk, and the file ends there.
-    expectLineCount(fileContaining('newline-ends-file-at-boundary.ts', `${fillsFirstChunk}\n`), 1);
-    // The newline closes the first chunk; the second chunk holds a last line without one.
-    expectLineCount(fileContaining('final-line-after-boundary.ts', `${fillsFirstChunk}\ntail`), 2);
-    // The newline is the first byte of the second chunk.
-    expectLineCount(fileContaining('newline-opens-second-chunk.ts', `${fillsFirstChunk}a\nb`), 2);
-  });
-
-  it('agrees with the whole-file count across many chunks', () => {
-    const lines = Array.from({ length: 6_000 }, (_, index) => 'x'.repeat((index * 37) % 211));
-    const terminated = `${lines.join('\n')}\n`;
-    const unterminated = lines.join('\n');
-    expect(terminated.length).toBeGreaterThan(5 * LINE_COUNT_CHUNK_BYTES);
-
-    expectLineCount(fileContaining('many-chunks-terminated.ts', terminated), wholeFileLineCount(terminated));
-    expectLineCount(fileContaining('many-chunks-unterminated.ts', unterminated), wholeFileLineCount(unterminated));
-  });
-
-  it('answers null when the file cannot be opened or read, so the gate never denies', () => {
-    expect(fileHasMoreLinesThan(join(tmpDir, 'missing.ts'), 1)).toBeNull();
-    // A directory opens on POSIX, then fails to read (EISDIR).
-    expect(fileHasMoreLinesThan(tmpDir, 1)).toBeNull();
   });
 });

@@ -673,13 +673,6 @@ export function ContextSettingsModal({
                   onChange={() => toggleBoolean('MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE')}
                 />
                 <ToggleSwitch
-                  id="file-read-gate"
-                  label="Block full-file reads"
-                  description="Send Claude to smart_outline/smart_unfold and past observations instead of reading whole code files of 32 KB and up that have history"
-                  checked={formState.MEMINDEX_FILE_READ_GATE_ENABLED !== 'false'}
-                  onChange={(checked) => updateSetting('MEMINDEX_FILE_READ_GATE_ENABLED', checked ? 'true' : 'false')}
-                />
-                <ToggleSwitch
                   id="endless-mode"
                   label="Endless Mode"
                   description="After Claude Code compacts a session, point Claude to a written record of the whole session so it picks up exactly where it was"
