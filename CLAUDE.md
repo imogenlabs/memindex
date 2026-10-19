@@ -1,6 +1,11 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-103 Hermes integration fixes)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, AMEM-113 Codex subagent memory)
+>
+> **Codex subagents:** fresh subagents receive the memory timeline through `SubagentStart`.
+> Confirmed forks keep their inherited context; missing or unreadable rollout metadata falls back to injection.
+> Review and trust changed hooks in interactive Codex after updating. AMEM-113 explicitly authorizes
+> related local tests, typecheck, build and preflight in its worktree; the general local-test ban remains.
 >
 > **Hermes:** recall strips protected sections before either transport and skips prompts with no public query.
 > Config edits preserve header comments (including empty mappings) and insert missing blocks before YAML `...`.

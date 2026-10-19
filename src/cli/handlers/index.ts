@@ -12,6 +12,7 @@ import { sessionEndHandler } from './session-end.js';
 import { userMessageHandler } from './user-message.js';
 import { fileEditHandler } from './file-edit.js';
 import { fileContextHandler } from './file-context.js';
+import { subagentContextHandler } from './subagent-context.js';
 
 export type EventType =
   | 'context'           
@@ -22,7 +23,8 @@ export type EventType =
   | 'session-end'
   | 'user-message'      
   | 'file-edit'         
-  | 'file-context';     
+  | 'file-context'
+  | 'subagent-context';
 
 export const sessionInitContextHandler: EventHandler = {
   async execute(input) {
@@ -100,7 +102,8 @@ const handlers: Record<EventType, EventHandler> = {
   'session-end': sessionEndHandler,
   'user-message': userMessageHandler,
   'file-edit': fileEditHandler,
-  'file-context': fileContextHandler
+  'file-context': fileContextHandler,
+  'subagent-context': subagentContextHandler
 };
 
 export function getEventHandler(eventType: string): EventHandler {
@@ -124,3 +127,4 @@ export { sessionEndHandler } from './session-end.js';
 export { userMessageHandler } from './user-message.js';
 export { fileEditHandler } from './file-edit.js';
 export { fileContextHandler } from './file-context.js';
+export { subagentContextHandler } from './subagent-context.js';
