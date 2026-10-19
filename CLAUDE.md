@@ -12,6 +12,13 @@
 > keys keep working without rotation. Auto-redaction recognises both current and legacy key formats.
 > SQLite keeps salted scrypt hashes for new keys and accepts legacy SHA-256 hashes; Postgres retains SHA-256.
 >
+> **Launch site (AMEM-55):** `site/` presents the shipped memory features and all 18 installer targets,
+> separating recording from MCP search, with Pi compatibility and Gemini's provider role explicit.
+> Marketing copy uses paid hosting and a 30-day trial; it makes no public-source or fixed-sync promise.
+> The site tests compare the agent catalog with the installer and check prerendered features and copy.
+> Site-only typecheck, build, tests and preview were explicitly authorized; no memory worker is involved.
+> Claim evidence and launch review checklist: `site/LAUNCH-CHECKLIST.md`.
+>
 > **Local worker write authorization:** every unsafe HTTP method now requires the per-install
 > `worker-secret` (random 256-bit value, owner-only file in the data directory) and same-origin
 > browser requests (including explicitly configured HTTPS viewer origins behind HTTP proxies).

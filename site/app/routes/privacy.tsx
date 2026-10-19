@@ -27,7 +27,7 @@ export default function Privacy() {
             relevant context, including the reason behind work you did weeks ago.
           </p>
           <p>
-            The free, open-source software runs on your own machine. Its local viewer shows every session and note,
+            The software runs on your own machine. Its local viewer shows every session and note,
             so you can see what is remembered. The{" "}
             <Link to="/self-host" className="prose-link">
               installation page
@@ -43,9 +43,9 @@ export default function Privacy() {
         <section>
           <h2>When you use hosting</h2>
           <p>
-            Hosting writes your notes on our server using a model we choose and test for accuracy. Your memory stays
-            in step across your machines within about a minute. Sessions in Claude Cowork, Anthropic’s desktop agent
-            workspace, use the same memory as your coding agents, and any MCP client can search it through your private link.
+            Hosting writes your notes on our server using a model we choose and test for accuracy. Your machines
+            connect to the same hosted memory. MCP clients such as Claude Desktop can search the same memory as your
+            coding agents through your private link.
           </p>
           <p>
             We keep each customer’s data apart and test that separation on every change. Hosting includes nightly

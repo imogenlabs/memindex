@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -179,4 +179,81 @@ test("built documentation links and anchors resolve, with no editorial links or 
     }
   }
   assert.deepEqual(errors, []);
+});
+
+test("marketing lists every shipped installer target with the correct name and guide", async () => {
+  const server = await createServer({
+    root: site,
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+    appType: "custom",
+  });
+  try {
+    const { AGENT_INTEGRATIONS } = await server.ssrLoadModule("/app/lib/integrations.ts");
+    const installer = readFileSync(join(site, "../src/npx-cli/commands/ide-detection.ts"), "utf8");
+    const targets = [...installer.matchAll(/id: '([^']+)',\s+label: '([^']+)'/g)]
+      .map(([, id, name]) => ({ id, name }));
+    assert.ok(targets.length >= 18, "installer evidence must contain its target list");
+    assert.deepEqual(
+      AGENT_INTEGRATIONS.map(({ id, name }) => ({ id, name })).sort((a, b) => a.id.localeCompare(b.id)),
+      targets.sort((a, b) => a.id.localeCompare(b.id)),
+    );
+    assert.equal(new Set(AGENT_INTEGRATIONS.map((agent) => agent.id)).size, targets.length);
+    assert.deepEqual(AGENT_INTEGRATIONS.filter((agent) => agent.kind === "search").map((agent) => agent.id).sort(),
+      ["copilot-cli", "goose", "roo-code", "warp"]);
+    assert.equal(AGENT_INTEGRATIONS.find((agent) => agent.id === "pi").kind, "conditional");
+    for (const route of ["", "integrations"]) {
+      const html = readFileSync(join(site, "build/client", route, "index.html"), "utf8");
+      const section = html.match(/<section\b[^>]*id="supported-agents"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+      assert.ok(section, `${route}: supported agents must be prerendered`);
+      for (const agent of AGENT_INTEGRATIONS) {
+        assert.ok(plainText(section).includes(agent.name), `${route}: missing ${agent.name}`);
+        assert.ok(attributes(section, "href").includes(`/docs/integration-${agent.guide}`));
+        assert.ok(builtDocs().has(`/docs/integration-${agent.guide}`));
+      }
+      assert.match(plainText(section), /do not automatically record conversations/);
+      assert.match(plainText(section), /automatic recording needs a compatible Pi release and worker/);
+      assert.match(plainText(section), /Gemini is a supported note-writing provider/);
+      assert.doesNotMatch(plainText(section), /Qoder|Cowork/);
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+test("launch features and paid hosting stay readable without JavaScript", () => {
+  const html = readFileSync(join(site, "build/client/index.html"), "utf8");
+  const features = html.match(/<section\b[^>]*id="features"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(features);
+  for (const phrase of ["session summaries", "Search by meaning", "local viewer", "private material",
+    "Delete a note", "Endless Mode", "Claude Code", "Import existing memory", "export everything",
+    "transcript replay", "memory-file ingestion", "work state", "knowledge agent", "Code search",
+    "paid hosting", "server-side note-writing", "nightly backups"])
+    assert.ok(plainText(features).includes(phrase), `missing launch feature: ${phrase}`);
+  assert.match(plainText(html), /\$30\/month/);
+  assert.match(plainText(html), /30-day trial/);
+  assert.doesNotMatch(html, /"price":"0"/);
+});
+
+test("public copy and metadata avoid prohibited pricing and competitor claims", () => {
+  const routes = JSON.parse(readFileSync(join(site, "pages.json"), "utf8"));
+  const pages = routes.map(({ path }) => [path, readFileSync(join(site, "build/client", path, "index.html"), "utf8")]);
+  pages.push(["404", readFileSync(join(site, "build/client/404.html"), "utf8")]);
+  for (const [path, page] of builtDocs()) pages.push([path, page.html]);
+  for (const [path, html] of pages) {
+    const copy = plainText(html) + " " + attributes(html, "content").join(" ");
+    assert.doesNotMatch(copy, /\bfree\b|claude[- ]mem|coming soon|within about a minute/gi, path);
+  }
+});
+
+test("outdated pricing recordings have still images without playback or video metadata", () => {
+  for (const file of ["ep01-pilot.mp4", "ep10-nib-moves-to-the-cloud.mp4"])
+    assert.equal(existsSync(join(site, "build/client/videos", file)), false, `${file} must not be published`);
+  for (const route of ["", "pricing", "how-it-works"]) {
+    const html = readFileSync(join(site, "build/client", route, "index.html"), "utf8");
+    assert.doesNotMatch(html, /\/videos\/(?:ep01-pilot|ep10-nib-moves-to-the-cloud)\.mp4/);
+    assert.match(html, /class="episode-still"/);
+  }
+  const story = readFileSync(join(site, "build/client/how-it-works/index.html"), "utf8");
+  assert.match(story, /href="\/videos\/ep02-three-bad-days\.mp4"/);
 });

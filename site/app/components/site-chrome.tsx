@@ -74,12 +74,12 @@ export function SiteHeader() {
             </NavLink>
           ))}
           <a href={CHECKOUT.lite} className="button button-primary menu-trial">
-            Start free trial
+            Start trial
           </a>
         </nav>
         <div className="header-controls">
           <a href={CHECKOUT.lite} className="button button-primary">
-            Start free trial <span aria-hidden="true">↗</span>
+            Start trial <span aria-hidden="true">↗</span>
           </a>
           <button
             ref={menuButton}
@@ -146,8 +146,7 @@ export function SiteFooter() {
             Built by{" "}
             <a href="https://github.com/smashingtags" rel="noopener">
               @smashingtags
-            </a>{" "}
-            and the open-source community.
+            </a>.
           </p>
         </div>
         <div className="footer-word" aria-hidden="true">

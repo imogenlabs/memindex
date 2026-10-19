@@ -9,10 +9,9 @@
 .selfhost-install { scroll-margin-top: 110px; }
 .integrations-page .integrations-hero { padding-bottom: 85px; }
 .integrations-agent-panel { border: 1px solid #d5def8; border-radius: 26px; background: #e8edff; padding: 28px; transform: rotate(1deg); }
-.integrations-agent-panel > p:first-child { color: #3155f5; font-size: 13px; margin-bottom: 24px; }
-.integrations-agent-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; list-style: none; margin: 0; padding: 0; }
-.integrations-agent-list li { display: flex; align-items: center; gap: 10px; border: 1px solid #d8e1fa; border-radius: 9px; background: #fff; padding: 16px 14px; color: #14213d; font: 500 15px/1.35 Manrope, sans-serif; letter-spacing: -0.025em; }
-.integrations-agent-panel > p:last-child { margin-top: 23px; color: #596680; font-size: 13px; }
+.integrations-agent-panel h2 { font-size: 30px; margin-bottom: 20px; }
+.integrations-agent-panel > p { color: #596680; }
+.integrations-agent-panel .text-link { display: inline-block; margin-top: 24px; }
 .integrations-agent-panel a { color: #3155f5; text-decoration: underline; text-underline-offset: 3px; }
 .integrations-story { display: grid; grid-template-columns: 1fr 1fr; gap: 90px; }
 .integrations-page > .integrations-story { border-top: 1px solid #dce3f4; }
@@ -31,7 +30,6 @@
 @media (max-width: 1100px) {
   .integrations-story { gap: 50px; }
   .integrations-agent-panel { padding: 22px; }
-  .integrations-agent-list li { padding: 14px 11px; font-size: 14px; }
   .integrations-install-panel { padding: 27px; }
   .install-command-shell { flex-wrap: wrap; }
   .install-command-shell code { flex: 1 1 100%; }
@@ -45,8 +43,6 @@
 }
 @media (max-width: 600px) {
   .integrations-agent-panel { transform: none; padding: 20px; }
-  .integrations-agent-list { gap: 8px; }
-  .integrations-agent-list li { font-size: 13px; padding: 13px 10px; }
   .integrations-page .integrations-hero { padding-bottom: 60px; }
   .integrations-install-panel { padding: 24px; }
   .integrations-connections article { gap: 15px; }

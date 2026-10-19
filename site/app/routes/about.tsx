@@ -6,7 +6,7 @@ export function meta() {
     path: "/about",
     title: "About MemIndex | Give good work a longer memory",
     description:
-      "Why we built MemIndex: free, open-source memory for AI agents, with hosting that keeps the work you care about connected across your machines.",
+      "Why we built MemIndex: a lasting memory for AI agents, with hosting that keeps the work you care about connected across your machines.",
   });
 }
 
@@ -155,10 +155,9 @@ export default function About() {
             </p>
           </article>
           <article>
-            <h3>Open by design.</h3>
+            <h3>Yours to inspect.</h3>
             <p>
-              MemIndex is free and open source under Apache 2.0. Read it,
-              change it, and run it on your own machine. One line installs it;
+              Run MemIndex on your own machine. One line installs it;
               the memory you build is yours to inspect and manage.
             </p>
           </article>
@@ -166,10 +165,9 @@ export default function About() {
             <h3>A clear way to support it.</h3>
             <p>
               Hosting pays for the care behind shared memory: notes written
-              for you, your machines kept in step within about a minute, one
-              private search link for any MCP client, and nightly backups.
-              Claude Cowork, Anthropic’s desktop agent workspace, gets the
-              same memory as your coding agents.
+              for you, one memory across your machines, a private search link
+              for MCP clients, and nightly backups. Claude Desktop can search
+              the same memory as your coding agents.
             </p>
           </article>
         </div>

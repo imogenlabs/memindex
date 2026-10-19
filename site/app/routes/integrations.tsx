@@ -1,7 +1,6 @@
 import { Link } from "react-router";
 import { InstallCommand } from "@/components/install-command";
-import { AGENTS } from "@/lib/integrations";
-import { AgentName } from "@/components/agent-name";
+import { SupportedAgents } from "@/components/supported-agents";
 import { pageMeta } from "@/lib/seo";
 
 export function meta() {
@@ -9,7 +8,7 @@ export function meta() {
     path: "/integrations",
     title: "Memory for your AI agents and MCP clients | MemIndex",
     description:
-      "Keep the thread in Claude Code, Codex, Cursor and more. Add hosting to share memory across machines, MCP clients and Claude Cowork.",
+      "Keep the thread in Claude Code, Codex, Cursor and more. Add hosting to share memory across machines, MCP clients and Claude Desktop.",
   });
 }
 
@@ -31,7 +30,7 @@ export default function Integrations() {
           </p>
           <div className="secondary-actions">
             <Link className="button button-primary" to="/self-host">
-              Install for free <span aria-hidden="true">↗</span>
+              Install MemIndex <span aria-hidden="true">↗</span>
             </Link>
             <Link className="text-link" to="/hosting">
               Take memory everywhere
@@ -39,15 +38,13 @@ export default function Integrations() {
           </div>
         </div>
         <div className="integrations-agent-panel">
-          <p>Persistent memory for</p>
-          <ul className="integrations-agent-list" aria-label="Supported agents">
-            {AGENTS.map((agent) => (
-              <li key={agent}><AgentName name={agent} /></li>
-            ))}
-          </ul>
-          <p>And more.</p>
+          <h2>Find your connection.</h2>
+          <p>Record work in your coding agent, or search saved notes through MCP. Each supported agent has its own setup guide.</p>
+          <a href="#supported-agents" className="text-link">See all supported agents</a>
         </div>
       </section>
+
+      <SupportedAgents />
 
       <section className="container section-space integrations-story">
         <div>
@@ -58,23 +55,22 @@ export default function Integrations() {
             Keep moving.
           </h2>
           <p className="secondary-copy">
-            MemIndex watches your agent work and turns the useful parts into
-            short notes. It brings the right ones back next session. Search
+            Recording integrations follow your agent’s work and turn the useful
+            parts into short notes. MemIndex brings relevant notes back later. Search
             by meaning to find the reason behind a line of code from weeks
             ago, even when you don’t remember the words you used.
           </p>
           <p className="secondary-copy">
             The local viewer shows every session and note. Private tags keep
             material out of memory, and you can delete a single note or a
-            whole project whenever you choose. The software is free and open
-            source under Apache 2.0.
+            whole project whenever you choose.
           </p>
         </div>
         <div className="integrations-install-panel">
           <h3>Start with one line.</h3>
           <p>
-            Install MemIndex, then connect your agent. It starts remembering
-            your sessions right away.
+            Install MemIndex, then follow your agent’s guide to connect
+            recording or memory search.
           </p>
           <InstallCommand />
         </div>
@@ -91,8 +87,8 @@ export default function Integrations() {
             </h2>
             <p className="secondary-copy">
               Let us write the notes on our server with a model chosen and
-              tested for accuracy. Your memory stays in step across all your
-              machines within about a minute. Each customer’s data is kept
+              tested for accuracy. Connect your machines to the same hosted
+              memory. Each customer’s data is kept
               apart, tested on every change, and backed up nightly.
             </p>
             <div className="secondary-actions">
@@ -119,18 +115,17 @@ export default function Integrations() {
             <article>
               <span className="integrations-connection-mark" aria-hidden="true">↻</span>
               <div>
-                <h3>Claude Cowork, too</h3>
+                <h3>Claude Desktop, too</h3>
                 <p>
-                  Claude Cowork, Anthropic’s desktop agent workspace, gets
-                  the same memory as your coding agents. Bring the decisions
-                  and lessons from your project
-                  into the rest of your work.
+                  Claude Desktop can search the same saved notes as your coding
+                  agents through MCP. Bring the decisions and lessons from your
+                  project into the rest of your work.
                 </p>
               </div>
             </article>
             <p className="integrations-after-checkout">
               After checkout, we email your key and one line to connect.
-              Lite includes a 30-day free trial.
+              Lite includes a 30-day trial.
             </p>
           </div>
         </div>

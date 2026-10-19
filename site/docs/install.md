@@ -1,6 +1,6 @@
 # Install MemIndex
 
-Start with MemIndex on your own computer. The software is free. Writing notes uses the model account or service you choose, which may have its own cost or usage limit.
+Start with MemIndex on your own computer. Writing notes uses the model account or service you choose, which may have its own cost or usage limit. For managed hosting, see [plans and pricing](/pricing).
 
 ## Before you start
 
@@ -21,7 +21,7 @@ In the installer:
 3. Choose the service that will write your notes.
 4. Complete the account or key setup it requests.
 
-The interactive provider list offers your Anthropic plan, Gemini, and OpenRouter. The Anthropic choice uses your signed-in account and shares its usage. Gemini and OpenRouter use your own API key.
+The interactive provider list offers your Anthropic plan, Gemini, and OpenRouter. The Anthropic choice uses your signed-in account and shares its usage. Gemini and OpenRouter use your own API key. These services write the notes; they are separate from the agents MemIndex connects to.
 
 Restart the selected agents when installation finishes. Open each agent's [integration page](index.md#agent-integrations) for its setup checks and limits.
 

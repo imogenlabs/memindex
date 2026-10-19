@@ -8,7 +8,7 @@ export function meta() {
     path: "/terms",
     title: "Terms of use | MemIndex",
     description:
-      "Terms for MemIndex’s free Apache 2.0 software and monthly hosting, including plan usage, your private connection and control of your memory.",
+      "Terms for MemIndex software and monthly hosting, including plan usage, your private connection and control of your memory.",
   });
 }
 
@@ -22,9 +22,8 @@ export default function Terms() {
         <section>
           <h2>The software</h2>
           <p>
-            MemIndex is free, open-source software released under the Apache 2.0 license. The license sets out your
-            rights and responsibilities when you use, change or share the code. Read the license included with the
-            software for its full terms, notices and warranty provisions.
+            The licenses included with MemIndex set out your rights and responsibilities when you use the software.
+            Read the included licenses for their full terms, notices and warranty provisions.
           </p>
           <p>
             You can install MemIndex on your own machine with one command. The{" "}
@@ -46,7 +45,7 @@ export default function Terms() {
             <Link to="/pricing" className="prose-link">
               pricing page
             </Link>
-            . Lite is $30 per month with a 30-day free trial, for one person’s daily work. Pro is $70 per month with
+            . Lite is $30 per month with a 30-day trial, for one person’s daily work. Pro is $70 per month with
             2.5 times Lite’s usage. Max is $100 per month with five times Lite’s usage and additional usage billed at cost.
           </p>
           <p>

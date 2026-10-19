@@ -108,8 +108,8 @@ function Landing() {
         <li>
           <strong>A way to write notes</strong>
           <span>
-            Your model account or API key. The software is free; model usage may
-            have a cost.
+            Your model account or API key for local note-writing. Model usage may
+            have a cost. Hosting plans include note-writing.
           </span>
         </li>
       </ul>
