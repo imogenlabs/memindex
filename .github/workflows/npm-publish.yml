@@ -18,7 +18,7 @@ on:
       - 'scripts/check-release-package.cjs'
       - 'scripts/old-name-allowlist.cjs'
       - 'scripts/release-install-proof.cjs'
-      - 'openclaw/install.sh'
+      - 'integrations/openclaw/install.sh'
   workflow_dispatch:
     inputs:
       dry_run:

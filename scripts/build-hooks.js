@@ -755,14 +755,14 @@ async function buildHooks() {
     const bugReportStats = fs.statSync(`${bugReportOutDir}/index.js`);
     console.log(`✓ bug-report built (${(bugReportStats.size / 1024).toFixed(2)} KB)`);
 
-    if (fs.existsSync('openclaw/src/index.ts')) {
+    if (fs.existsSync('integrations/openclaw/src/index.ts')) {
       console.log(`\n🔧 Building OpenClaw plugin...`);
-      const openclawOutDir = 'openclaw/dist';
+      const openclawOutDir = 'integrations/openclaw/dist';
       if (!fs.existsSync(openclawOutDir)) {
         fs.mkdirSync(openclawOutDir, { recursive: true });
       }
       await build({
-        entryPoints: ['openclaw/src/index.ts'],
+        entryPoints: ['integrations/openclaw/src/index.ts'],
         bundle: true,
         platform: 'node',
         target: 'node18',
@@ -799,11 +799,11 @@ async function buildHooks() {
     await build({ ...piBuild.options, outfile: 'dist/pi-extension/index.js' });
     for (const file of piBuild.attributionFiles) fs.writeFileSync(path.join('dist/pi-extension', file.name), file.contents);
     console.log('✓ Pi memory extension built');
-    fs.mkdirSync('dsh/lib', { recursive: true });
-    const dshManifest = JSON.parse(fs.readFileSync('dsh/package.json', 'utf8'));
+    fs.mkdirSync('integrations/dsh/lib', { recursive: true });
+    const dshManifest = JSON.parse(fs.readFileSync('integrations/dsh/package.json', 'utf8'));
     dshManifest.version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
-    fs.writeFileSync('dsh/package.json', JSON.stringify(dshManifest, null, 2) + '\n');
-    await build({ ...DSH_PLUGIN_BUILD_OPTIONS, outfile: 'dsh/lib/index.js' });
+    fs.writeFileSync('integrations/dsh/package.json', JSON.stringify(dshManifest, null, 2) + '\n');
+    await build({ ...DSH_PLUGIN_BUILD_OPTIONS, outfile: 'integrations/dsh/lib/index.js' });
     console.log('✓ DeepSeek Harness memory plugin built');
 
     console.log('\n📋 Copying onboarding explainer to plugin tree...');
@@ -894,8 +894,8 @@ async function buildHooks() {
     console.log(`   - Transcript Watcher: transcript-watcher.cjs`);
     console.log(`   Output: ${npxCliOutDir}/`);
     console.log(`   - NPX CLI: index.js`);
-    if (fs.existsSync('openclaw/dist/index.js')) {
-      console.log(`   Output: openclaw/dist/`);
+    if (fs.existsSync('integrations/openclaw/dist/index.js')) {
+      console.log(`   Output: integrations/openclaw/dist/`);
       console.log(`   - OpenClaw Plugin: index.js`);
     }
     if (fs.existsSync('dist/opencode-plugin/index.js')) {

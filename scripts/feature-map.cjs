@@ -154,7 +154,7 @@ function enumerate(root) {
 
 function testCorpus(root) {
   const isTest = (f) => /\.(ts|tsx|js|mjs|cjs|py|sh)$/.test(f);
-  const files = [...walk(root, 'tests', isTest), ...walk(root, 'openclaw/src', (f) => /\.test\.ts$/.test(f))];
+  const files = [...walk(root, 'tests', isTest), ...walk(root, 'integrations/openclaw/src', (f) => /\.test\.ts$/.test(f))];
   return files.map((f) => ({ file: f, text: read(root, f) }));
 }
 

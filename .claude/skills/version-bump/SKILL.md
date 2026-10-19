@@ -39,11 +39,11 @@ If either check fails, stop and tell the user this skill does not apply here.
     - `plugin/.codex-plugin/plugin.json` — bundled Codex-plugin manifest
     - `.qoder-plugin/plugin.json` — Qoder plugin manifest
     - `plugin/.qoder-plugin/plugin.json` — bundled Qoder plugin manifest
-    - `openclaw/openclaw.plugin.json` — OpenClaw plugin manifest
+    - `integrations/openclaw/openclaw.plugin.json` — OpenClaw plugin manifest
     - `.grok-plugin/plugin.json` — Grok plugin manifest
-    - `memindex-cursor/.cursor-plugin/plugin.json` — Cursor plugin manifest
-    - `memindex-grok-bot/.cursor-plugin/plugin.json` — Grok Bot Cursor plugin manifest
-    - `dsh/package.json` — bundled DSH plugin package
+    - `integrations/cursor/.cursor-plugin/plugin.json` — Cursor plugin manifest
+    - `integrations/grok-bot/.cursor-plugin/plugin.json` — Grok Bot Cursor plugin manifest
+    - `integrations/dsh/package.json` — bundled DSH plugin package
     - `README.md` — the version badge (`version-X.Y.Z-green`), not a `"version"` key
 
     Verify coverage before editing: `git grep -l "\"version\": \"<OLD>\""` should list the fourteen JSON files above, and `git grep -n "version-<OLD>-green"` the README badge. If a new manifest has been added since this doc was last updated, update this list.

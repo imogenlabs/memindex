@@ -57,42 +57,41 @@ integration, build input or supporting material we maintain. Keep / explain mark
 workspace configuration or historical material whose limits need spelling out.
 See [layout decisions and reference evidence](docs/repository-layout.md).
 
-| Folder | Decision | Purpose |
-| --- | --- | --- |
-| `.agent/` | Keep / explain | Antigravity workspace memory-rule placeholder. |
-| `.agents/` | Keep | Local plugin marketplace registration used by agent installers. |
-| `.claude/` | Keep / explain | Maintainer commands, permissions, release skill and an earlier installer plan. |
-| `.claude-plugin/` | Keep | Claude Code plugin and marketplace manifests. |
-| `.codex/` | Keep / explain | Maintainer workspace MCP configuration with machine-specific paths. |
-| `.codex-plugin/` | Keep | Codex plugin manifest pointing to shared hooks, skills and search tools. |
-| `.cursor-plugin/` | Keep | Marketplace entries for the separate Cursor and Grok Bot plugins. |
-| `.github/` | Keep | CI, release and deployment workflows, issue templates and review instructions. |
-| `.grok-plugin/` | Keep | Grok Bot plugin manifest pointing to its skills and search configuration. |
-| `.maestro/` | Keep / explain | Inherited issue-triage playbooks retained as historical records by the naming gate. |
-| `.plan/` | Keep / explain | Earlier implementation plans covered by packaging and naming rules. |
-| `.qoder-plugin/` | Keep | Qoder plugin manifest pointing to shared hooks, skills and search configuration. |
-| `.windsurf/` | Keep / explain | Windsurf workspace memory-rule placeholder. |
-| `cowork/` | Keep / explain | Unlisted Cowork hook and skill package; its README describes its endpoint limitations. |
-| `cursor-hooks/` | Keep | Cursor shell-hook integration and manual setup documentation. |
-| `docker/` | Keep | Container build and startup scripts plus server end-to-end checks. |
-| `docs/` | Keep | Architecture, operating guides, reference material and documentation sources. |
-| `dsh/` | Keep | DeepSeek Harness plugin packaging, transcript schema and required license notices. |
-| `evals/` | Keep / explain | Read-hook evaluation cases and fixtures, including historical blocking behavior. |
-| `fixtures/` | Keep | OpenCode MCP configuration fixture consumed by installer tests. |
-| `hermes/` | Keep | Hermes Agent memory provider and setup guide. |
-| `install/` | Keep | Hosted bootstrap installer assets and deployment configuration. |
-| `memindex-cursor/` | Keep | Cursor plugin package with hooks, skills and search configuration. |
-| `memindex-grok-bot/` | Keep | Grok Bot plugin package with skills and search configuration. |
-| `omp/` | Keep | Oh My Pi lifecycle hook adapter and setup guide. |
-| `openclaw/` | Keep | OpenClaw memory integration, installers, skills and tests. |
-| `pi/` | Keep | Pi extension license and provenance files required by its bundle and installer. |
-| `plugin/` | Keep | Distributed hooks, built scripts, viewer, skills and observation modes. |
-| `ragtime/` | Keep | Email-corpus batch processor using the email-investigation mode. |
-| `scripts/` | Keep | Build, release, safety checks, maintenance commands and data-generation tools. |
-| `site/` | Keep | Marketing site, public documentation, assets and checkout pages. |
-| `src/` | Keep | Worker, server, command line, agent integrations and viewer source. |
-| `tests/` | Keep | Automated regression tests, test helpers and isolated fixtures. |
-| `vitest/` | Keep | Focused local-worker authorization and installer regression tests. |
+- `.agent/` — Keep / explain. Antigravity workspace memory-rule placeholder.
+- `.agents/` — Keep. Local plugin marketplace registration used by agent installers.
+- `.claude/` — Keep / explain. Maintainer commands, permissions, release skill and an earlier installer plan.
+- `.claude-plugin/` — Keep. Claude Code plugin and marketplace manifests.
+- `.codex/` — Keep / explain. Maintainer workspace MCP configuration with machine-specific paths.
+- `.codex-plugin/` — Keep. Codex plugin manifest pointing to shared hooks, skills and search tools.
+- `.cursor-plugin/` — Keep. Marketplace entries for the separate Cursor and Grok Bot plugins.
+- `.github/` — Keep. CI, release and deployment workflows, issue templates and review instructions.
+- `.grok-plugin/` — Keep. Grok Bot plugin manifest pointing to its skills and search configuration.
+- `.maestro/` — Keep / explain. Inherited issue-triage playbooks retained as historical records by the naming gate.
+- `.plan/` — Keep / explain. Earlier implementation plans covered by packaging and naming rules.
+- `.qoder-plugin/` — Keep. Qoder plugin manifest pointing to shared hooks, skills and search configuration.
+- `.windsurf/` — Keep / explain. Windsurf workspace memory-rule placeholder.
+- `cursor-hooks/` — Keep. Cursor shell-hook integration and manual setup documentation.
+- `docker/` — Keep. Container build and startup scripts plus server end-to-end checks.
+- `docs/` — Keep. Architecture, operating guides, reference material and documentation sources.
+- `evals/` — Keep / explain. Read-hook evaluation cases and fixtures, including historical blocking behavior.
+- `fixtures/` — Keep. OpenCode MCP configuration fixture consumed by installer tests.
+- `install/` — Keep. Hosted bootstrap installer assets and deployment configuration.
+- `integrations/` — Keep. Agent integration packages, installers, skills and attribution.
+- `integrations/cowork/` — Keep / explain. Unlisted Cowork hook and skill package; its README describes its endpoint limitations.
+- `integrations/cursor/` — Keep. Cursor plugin package with hooks, skills and search configuration.
+- `integrations/dsh/` — Keep. DeepSeek Harness plugin packaging, transcript schema and required license notices.
+- `integrations/grok-bot/` — Keep. Grok Bot plugin package with skills and search configuration.
+- `integrations/hermes/` — Keep. Hermes Agent memory provider and setup guide.
+- `integrations/omp/` — Keep. Oh My Pi lifecycle hook adapter and setup guide.
+- `integrations/openclaw/` — Keep. OpenClaw memory integration, installers, skills and tests.
+- `integrations/pi/` — Keep. Pi extension license and provenance files required by its bundle and installer.
+- `plugin/` — Keep. Distributed hooks, built scripts, viewer, skills and observation modes.
+- `ragtime/` — Keep. Email-corpus batch processor using the email-investigation mode.
+- `scripts/` — Keep. Build, release, safety checks, maintenance commands and data-generation tools.
+- `site/` — Keep. Marketing site, public documentation, assets and checkout pages.
+- `src/` — Keep. Worker, server, command line, agent integrations and viewer source.
+- `tests/` — Keep. Automated regression tests, test helpers and isolated fixtures.
+- `vitest/` — Keep. Focused local-worker authorization and installer regression tests.
 
 `.git/` is Git's local metadata and `node_modules/` holds installed dependencies;
 neither is tracked product source. Build output such as `dist/` is generated.

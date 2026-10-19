@@ -3,7 +3,7 @@ import { getOrCreateWorkerSecret } from '../src/shared/worker-auth.js';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import registerMemIndexHook from '../omp/hooks/memindex.ts';
+import registerMemIndexHook from '../integrations/omp/hooks/memindex.ts';
 
 type HookHandler = (...args: unknown[]) => unknown;
 

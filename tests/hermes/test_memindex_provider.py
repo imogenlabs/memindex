@@ -1,4 +1,4 @@
-"""Unit tests for the Hermes memory provider (hermes/memindex).
+"""Unit tests for the Hermes memory provider (integrations/hermes/memindex).
 
 Hermes itself is not needed: a stand-in for `agent.memory_provider` carries the
 same abstract base as Hermes, and a local HTTP server stands in for MemIndex.
@@ -54,7 +54,7 @@ def install_hermes_stub():
 
 
 install_hermes_stub()
-sys.path.insert(0, os.path.join(REPO, "hermes"))
+sys.path.insert(0, os.path.join(REPO, "integrations", "hermes"))
 memindex = importlib.import_module("memindex")
 client_module = importlib.import_module("memindex.client")
 

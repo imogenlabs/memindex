@@ -50,7 +50,7 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'memindex-hermes-home-'));
   saved = { HERMES_HOME: process.env.HERMES_HOME, LOCALAPPDATA: process.env.LOCALAPPDATA, MEMINDEX_DEV_HOOK_SOURCE: process.env.MEMINDEX_DEV_HOOK_SOURCE };
   process.env.HERMES_HOME = home;
-  // The test runs from the repository root, where hermes/memindex/ is the source.
+  // The test runs from the repository root, where integrations/hermes/memindex/ is the source.
   process.env.MEMINDEX_DEV_HOOK_SOURCE = '1';
   logs = [spyOn(console, 'log').mockImplementation(() => {}), spyOn(console, 'error').mockImplementation(() => {})];
 });
@@ -89,8 +89,8 @@ describe('Hermes installer', () => {
     }
   });
 
-  it('finds the provider shipped in hermes/memindex', () => {
-    expect(findHermesPluginSource()).toBe(join(process.cwd(), 'hermes', 'memindex'));
+  it('finds the provider shipped in integrations/hermes/memindex', () => {
+    expect(findHermesPluginSource()).toBe(join(process.cwd(), 'integrations', 'hermes', 'memindex'));
   });
 
   it('installs the plugin, selects it and adds the MCP server, then uninstall puts the config back byte for byte', () => {
@@ -100,7 +100,7 @@ describe('Hermes installer', () => {
     const plugin = hermesPluginDirectory();
     expect(plugin).toBe(join(home, 'plugins', 'memindex'));
     for (const name of ['__init__.py', 'client.py', 'plugin.yaml', 'README.md']) {
-      expect(readFileSync(join(plugin, name))).toEqual(readFileSync(join(process.cwd(), 'hermes', 'memindex', name)));
+      expect(readFileSync(join(plugin, name))).toEqual(readFileSync(join(process.cwd(), 'integrations', 'hermes', 'memindex', name)));
     }
 
     const parsed = parseYaml(config());

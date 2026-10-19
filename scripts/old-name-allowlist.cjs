@@ -82,8 +82,8 @@ const SOURCE_PATHS = [
 
 // Identifiers the source-tree gate allows that never ship in the npm package.
 const SOURCE_TOKENS = [
-  { token: /^X-CMEM-[A-Za-z-]+:?$/, files: /^cowork\//,
-    reason: 'request headers the hosted endpoint spec (cowork/PRO-ENDPOINT-SPEC.md) defines; a server reading them would stop seeing them' },
+  { token: /^X-CMEM-[A-Za-z-]+:?$/, files: /^integrations\/cowork\//,
+    reason: 'request headers the hosted endpoint spec (integrations/cowork/PRO-ENDPOINT-SPEC.md) defines; a server reading them would stop seeing them' },
   { token: /^CLAUDE_MEM_[A-Z0-9_]+:-/, files: /^docker-compose(\.[\w-]+)?\.yml$/,
     reason: 'compose still reads the old variable names as a fallback, so existing .env files keep working' },
   { token: /^CLAUDE-MEM-(LICENSE|NOTICE)\.txt$/, files: /^docs\//,

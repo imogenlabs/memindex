@@ -544,7 +544,7 @@ describe('SettingsDefaultsManager', () => {
       it('keeps the viewer and openclaw installer copies of the default in sync', () => {
         expect(VIEWER_DEFAULT_SETTINGS.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
 
-        const installer = readFileSync(new URL('../../openclaw/install.sh', import.meta.url), 'utf-8');
+        const installer = readFileSync(new URL('../../integrations/openclaw/install.sh', import.meta.url), 'utf-8');
         const installerModels = [
           // settings defaults and the openrouter provider override
           ...installer.matchAll(/MEMINDEX_OPENROUTER_MODEL(?::| =) '([^']+)'/g),

@@ -19,7 +19,7 @@
 > Site-only typecheck, build, tests and preview were explicitly authorized; no memory worker is involved.
 > Claim evidence and launch review checklist: `site/LAUNCH-CHECKLIST.md`.
 >
-> **Repository ownership:** `README.md` lists all 34 tracked top-level folders with keep/explain decisions;
+> **Repository ownership:** `README.md` lists all 27 tracked top-level folders with keep/explain decisions;
 > `docs/repository-layout.md` records reference evidence and the limits of inherited material.
 > Features, integrations, specialized modes and referenced historical folders are retained.
 > Only an unreferenced January test-audit report was removed; its evidence is in the cleanup commit body.
@@ -105,7 +105,7 @@
 > **Releases (AMEM-51):** strangers install the built `memindex` package from the public npm registry; the source stays
 > private. A `vX.Y.Z` tag runs `.github/workflows/npm-publish.yml` (self-hosted): build, release gate on the packed
 > tarball, install-and-boot proof in a throwaway HOME, then `npm publish` with the `NPM_TOKEN` secret (granular, 90-day
-> cap, re-issue before it lapses). `openclaw/install.sh` and `npx memindex install` both read that release; Claude Code
+> cap, re-issue before it lapses). `integrations/openclaw/install.sh` and `npx memindex install` both read that release; Claude Code
 > gets a `directory` marketplace, so nothing a user runs pulls from GitHub. Updates: `npx memindex@latest update`.
 
 ## Do not break the memory you are running on
@@ -151,7 +151,7 @@ small workflows) or `r730xd` (r730xd-ci-1..4, 32 GB each; the test shards). Sinc
   10 of 57 runs on 16-17 Oct were killed at the 25 min limit with no test failing.
 - The service jobs cover postgres, chroma round-trip, clean-room and server-runtime e2e (45 min limit).
 - **`coverage floor gate`** (AMEM-81): the shards and the build job write line coverage (Python too, for
-  `hermes/memindex`); this job reads it and fails if overall, any area or Python falls under its floor. Floors live
+  `integrations/hermes/memindex`); this job reads it and fails if overall, any area or Python falls under its floor. Floors live
   only in `scripts/coverage-check.cjs`, 2-3 points under the measured numbers, and only go up. The build job also runs
   the feature map (`scripts/feature-map.cjs`): every route, CLI command, hook, MCP tool, installer and setting, read
   from the code; a new one no test names fails, and `scripts/feature-map-allowlist.json` may only shrink. Both scripts
@@ -214,7 +214,7 @@ runtime and Claude Code only. Setting `MEMINDEX_ENDLESS_MODE_ENABLED` (default o
 
 - Source: `src/`. Worker service: `src/services/worker-service.ts`.
 - Built plugin: `plugin/` (hooks, scripts, skills, `.claude-plugin`).
-- Other agent adapters: `.codex-plugin/`, `cursor-hooks/`, `openclaw/`, `pi/`, `omp/`, `dsh/`.
+- Other agent adapters: `.codex-plugin/`, `cursor-hooks/`, `integrations/`.
 - Docs: `docs/` (architecture: `docs/architecture-overview.md`, hooks: `docs/native-harness-integrations.md`).
 - `CHANGELOG.md` is upstream's history, generated. Do not hand-edit it.
 

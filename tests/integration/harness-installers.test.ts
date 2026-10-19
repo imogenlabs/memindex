@@ -40,16 +40,16 @@ function runIsolatedPi(script: string, options: { missing?: string; beforeImport
   const checkout = join(dir, 'pi-checkout');
   const bundleDir = join(checkout, 'dist', 'pi-extension');
   mkdirSync(bundleDir, { recursive: true });
-  mkdirSync(join(checkout, 'pi'), { recursive: true });
-  for (const file of ['package.json', 'LICENSE', 'NOTICE', 'pi/THIRD-PARTY-LICENSE.txt', 'pi/TYPEBOX-LICENSE.txt', 'pi/TYPEBOX-PROVENANCE.json']) {
+  mkdirSync(join(checkout, 'integrations', 'pi'), { recursive: true });
+  for (const file of ['package.json', 'LICENSE', 'NOTICE', 'integrations/pi/THIRD-PARTY-LICENSE.txt', 'integrations/pi/TYPEBOX-LICENSE.txt', 'integrations/pi/TYPEBOX-PROVENANCE.json']) {
     writeFileSync(join(checkout, file), readFileSync(join(process.cwd(), file)));
   }
   const attribution = [
-    ['LICENSE.txt', 'pi/THIRD-PARTY-LICENSE.txt'],
+    ['LICENSE.txt', 'integrations/pi/THIRD-PARTY-LICENSE.txt'],
     ['CLAUDE-MEM-LICENSE.txt', 'LICENSE'],
     ['CLAUDE-MEM-NOTICE.txt', 'NOTICE'],
-    ['TYPEBOX-LICENSE.txt', 'pi/TYPEBOX-LICENSE.txt'],
-    ['TYPEBOX-PROVENANCE.json', 'pi/TYPEBOX-PROVENANCE.json'],
+    ['TYPEBOX-LICENSE.txt', 'integrations/pi/TYPEBOX-LICENSE.txt'],
+    ['TYPEBOX-PROVENANCE.json', 'integrations/pi/TYPEBOX-PROVENANCE.json'],
   ];
   for (const [name, source] of attribution) writeFileSync(join(bundleDir, name), readFileSync(join(checkout, source)));
   // This fixture tests file installation only; the bundle contract test builds the actual source.
@@ -79,10 +79,10 @@ function runIsolatedDsh(script: string, missing?: string): any {
   // A fresh process resolves DATA_DIR before importing the installer. Neither
   // test depends on a prior build or can touch the user's profile marker.
   const checkout = join(dir, 'checkout');
-  const fixture = join(checkout, 'dsh');
+  const fixture = join(checkout, 'integrations', 'dsh');
   mkdirSync(join(fixture, 'lib'), { recursive: true });
   for (const file of ['package.json', 'transcript-schema.json', 'LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt']) {
-    writeFileSync(join(fixture, file), readFileSync(join(process.cwd(), 'dsh', file)));
+    writeFileSync(join(fixture, file), readFileSync(join(process.cwd(), 'integrations', 'dsh', file)));
   }
   writeFileSync(join(fixture, 'lib', 'index.js'), 'export function apply() {}');
   if (missing) rmSync(join(fixture, missing));
@@ -122,11 +122,11 @@ describe('first-party harness installers', () => {
     expect(result.second).toBe(0);
     expect(result.extensionPath.endsWith('/extensions/memindex/index.js')).toBe(true);
     expect(JSON.parse(result.installed['package.json']).type).toBe('module');
-    expect(result.installed['LICENSE.txt']).toBe(readFileSync('pi/THIRD-PARTY-LICENSE.txt', 'utf8'));
+    expect(result.installed['LICENSE.txt']).toBe(readFileSync('integrations/pi/THIRD-PARTY-LICENSE.txt', 'utf8'));
     expect(result.installed['CLAUDE-MEM-LICENSE.txt']).toBe(readFileSync('LICENSE', 'utf8'));
     expect(result.installed['CLAUDE-MEM-NOTICE.txt']).toBe(readFileSync('NOTICE', 'utf8'));
-    expect(result.installed['TYPEBOX-LICENSE.txt']).toBe(readFileSync('pi/TYPEBOX-LICENSE.txt', 'utf8'));
-    expect(result.installed['TYPEBOX-PROVENANCE.json']).toBe(readFileSync('pi/TYPEBOX-PROVENANCE.json', 'utf8'));
+    expect(result.installed['TYPEBOX-LICENSE.txt']).toBe(readFileSync('integrations/pi/TYPEBOX-LICENSE.txt', 'utf8'));
+    expect(result.installed['TYPEBOX-PROVENANCE.json']).toBe(readFileSync('integrations/pi/TYPEBOX-PROVENANCE.json', 'utf8'));
     expect(result.removed).toBe(0);
     expect(result.remaining).toEqual(['personal-note.txt']);
     expect(result.note).toBe('keep');
@@ -183,7 +183,7 @@ describe('first-party harness installers', () => {
     expect(text).not.toContain('github.com');
   });
 
-  it.each(['LICENSE', 'NOTICE', 'pi/THIRD-PARTY-LICENSE.txt', 'pi/TYPEBOX-LICENSE.txt', 'pi/TYPEBOX-PROVENANCE.json', 'dist/pi-extension/TYPEBOX-LICENSE.txt'])
+  it.each(['LICENSE', 'NOTICE', 'integrations/pi/THIRD-PARTY-LICENSE.txt', 'integrations/pi/TYPEBOX-LICENSE.txt', 'integrations/pi/TYPEBOX-PROVENANCE.json', 'dist/pi-extension/TYPEBOX-LICENSE.txt'])
     ('refuses missing Pi input %s before creating a destination', (missing: string) => {
       const result = runIsolatedPi(`
         const status = pi.installPiExtension();
@@ -262,8 +262,8 @@ describe('first-party harness installers', () => {
 
   it('adds DSH capture once at the configured path and preserves unrelated watches', () => {
     writeConfig({ version: 1, watches: [{ name: 'other', path: '/other', schema: 'custom' }], schemas: { custom: { name: 'custom', events: [] } } });
-    installDshTranscriptWatch(join(process.cwd(), 'dsh'));
-    installDshTranscriptWatch(join(process.cwd(), 'dsh'));
+    installDshTranscriptWatch(join(process.cwd(), 'integrations', 'dsh'));
+    installDshTranscriptWatch(join(process.cwd(), 'integrations', 'dsh'));
     const config = readConfig();
     expect(config.watches).toHaveLength(2);
     expect(config.watches[1]).toMatchObject({ name: 'dsh', path: join(dir, 'dsh-home', 'sessions'), schema: 'dsh', startAtEnd: true });
@@ -276,7 +276,7 @@ describe('first-party harness installers', () => {
   it('leaves a user-managed DSH watch authoritative during install and uninstall', () => {
     const watches = [{ name: 'my-harness', path: '/custom', schema: 'dsh', startAtEnd: false }];
     writeConfig({ version: 1, watches });
-    installDshTranscriptWatch(join(process.cwd(), 'dsh'));
+    installDshTranscriptWatch(join(process.cwd(), 'integrations', 'dsh'));
     expect(readConfig().watches).toEqual(watches);
     uninstallDshTranscriptWatch();
     expect(readConfig().watches).toEqual(watches);
@@ -286,7 +286,7 @@ describe('first-party harness installers', () => {
     mkdirSync(join(dir, 'custom'), { recursive: true });
     const original = '{broken JSON';
     writeFileSync(dshWatchConfigPath(), original);
-    expect(() => installDshTranscriptWatch(join(process.cwd(), 'dsh'))).toThrow();
+    expect(() => installDshTranscriptWatch(join(process.cwd(), 'integrations', 'dsh'))).toThrow();
     expect(readFileSync(dshWatchConfigPath(), 'utf8')).toBe(original);
   });
 
@@ -305,15 +305,15 @@ describe('first-party harness installers', () => {
   });
 
   it('keeps complete DSH project attribution and all bundled license texts in the local package', () => {
-    const license = readFileSync('dsh/LICENSE', 'utf8');
-    const notice = readFileSync('dsh/NOTICE', 'utf8');
+    const license = readFileSync('integrations/dsh/LICENSE', 'utf8');
+    const notice = readFileSync('integrations/dsh/NOTICE', 'utf8');
     expect(license.startsWith(readFileSync('LICENSE', 'utf8'))).toBe(true);
     expect(license).toContain('Copyright 2026 Bleed00');
     expect(notice).toContain(readFileSync('NOTICE', 'utf8'));
     expect(notice).toContain('Derived from Bleed00/dsh-claude-mem');
-    expect(readFileSync('dsh/THIRD-PARTY-LICENSES.txt', 'utf8')).toContain('Redistribution and use in source and binary forms');
-    expect(createHash('sha256').update(readFileSync('dsh/THIRD-PARTY-LICENSES.txt')).digest('hex')).toBe('5a850b89b19926b4a19200f2caecd17acca490de05274b6496c39f10edac12a7');
-    const files = JSON.parse(readFileSync('dsh/package.json', 'utf8')).files;
+    expect(readFileSync('integrations/dsh/THIRD-PARTY-LICENSES.txt', 'utf8')).toContain('Redistribution and use in source and binary forms');
+    expect(createHash('sha256').update(readFileSync('integrations/dsh/THIRD-PARTY-LICENSES.txt')).digest('hex')).toBe('5a850b89b19926b4a19200f2caecd17acca490de05274b6496c39f10edac12a7');
+    const files = JSON.parse(readFileSync('integrations/dsh/package.json', 'utf8')).files;
     expect(files).toEqual(expect.arrayContaining(['LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt']));
   });
 

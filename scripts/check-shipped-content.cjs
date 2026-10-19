@@ -3,10 +3,10 @@
 //
 // Every file the npm package ships (as `npm pack` lists it, build output
 // included) and everything under plugin/ and the plugin copies that ship
-// outside npm (cowork, memindex-cursor, memindex-grok-bot, openclaw) reaches
+// outside npm (integrations/cowork, integrations/cursor, integrations/grok-bot, integrations/openclaw) reaches
 // users. None of it may carry the old project's author, his private contacts
 // and agents, or paths from his machines. This fails on any hit. CI runs it
-// after the build so dist/ and dsh/lib/ are there to read.
+// after the build so dist/ and integrations/dsh/lib/ are there to read.
 //
 // Usage:
 //   node scripts/check-shipped-content.cjs
@@ -23,7 +23,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 
 // Plugin trees read from git: plugin/ in full, and the copies that ship outside npm.
-const EXTRA_SHIPPED = ['plugin', 'cowork', 'memindex-cursor', 'memindex-grok-bot', 'openclaw'];
+const EXTRA_SHIPPED = ['plugin', 'integrations/cowork', 'integrations/cursor', 'integrations/grok-bot', 'integrations/openclaw'];
 
 const FORBIDDEN = [
   [/\balex(?![a-z])/i, "the old project's author's name"],
@@ -62,7 +62,7 @@ function findHits(files) {
 }
 
 // What npm ships, exactly as npm decides it ("files" plus .npmignore), including
-// build output such as dist/ and dsh/lib/ that git ignores. Run after the build.
+// build output such as dist/ and integrations/dsh/lib/ that git ignores. Run after the build.
 function npmPackedFiles() {
   const result = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
     cwd: ROOT,
@@ -100,17 +100,17 @@ function selfTest() {
   const clean = [
     file('plugin/skills/agent-cost-report/SKILL.md', 'A cost report for the user. Alexander and Alexa are other names.\n'),
     file('plugin/scripts/worker-service.cjs', 'let AJ=1;const p=join(cwd,"agent-data");\n'),
-    file('dsh/NOTICE', 'Copyright Alex Newman\n'),
+    file('integrations/dsh/NOTICE', 'Copyright Alex Newman\n'),
     file('plugin/ui/font.woff', '\0\0Alex\0'),
   ];
   const planted = [
     ['plugin/skills/x/SKILL.md', 'Ask Alex before you deploy.'],
-    ['cowork/skills/x/run.py', 'reviewed_by == "alex"'],
+    ['integrations/cowork/skills/x/run.py', 'reviewed_by == "alex"'],
     ['plugin/x.md', 'see /Users/alexnewman/notes'],
-    ['openclaw/x.py', 'pattern from the Frustration Arc study'],
+    ['integrations/openclaw/x.py', 'pattern from the Frustration Arc study'],
     ['plugin/rules.json', '{"name": "CS email always as Barb"}'],
-    ['memindex-cursor/x.py', 'send to aj@example.com'],
-    ['memindex-grok-bot/x.md', 'writes the LFG log'],
+    ['integrations/cursor/x.py', 'send to aj@example.com'],
+    ['integrations/grok-bot/x.md', 'writes the LFG log'],
     ['plugin/x.ts', "const ID = '521e962d-2ec3-4488-bfbc-54d5209ce118';"],
     ['plugin/x.py', 'HOUSE = os.path.expanduser("~/agent-data/workflows")'],
     ['plugin/x.py', 'copied from /workspace/weekly-cost-workflow/report.py'],
@@ -137,13 +137,13 @@ function selfTest() {
     }
   }
   const found = new Set(shippedFiles().map((f) => f.path));
-  for (const must of ['package.json', 'plugin/skills/mem-search/SKILL.md', 'cowork/hooks/hooks.json', 'memindex-cursor/skills/agent-cost-report/SKILL.md']) {
+  for (const must of ['package.json', 'plugin/skills/mem-search/SKILL.md', 'integrations/cowork/hooks/hooks.json', 'integrations/cursor/skills/agent-cost-report/SKILL.md']) {
     if (!found.has(must)) {
       console.error(`self-test: file discovery missed ${must}`);
       failures++;
     }
   }
-  for (const built of ['dist', 'dsh/lib']) {
+  for (const built of ['dist', 'integrations/dsh/lib']) {
     if (fs.existsSync(path.join(ROOT, built)) && ![...found].some((f) => f.startsWith(`${built}/`))) {
       console.error(`self-test: ${built}/ exists but file discovery read none of it`);
       failures++;

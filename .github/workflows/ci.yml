@@ -114,11 +114,11 @@ jobs:
           node scripts/check-shipped-content.cjs --self-test
           node scripts/check-shipped-content.cjs
 
-      # openclaw's suite lives outside tests/ (openclaw/src/index.test.ts), so
+      # openclaw's suite lives outside tests/ (integrations/openclaw/src/index.test.ts), so
       # the sharded `test` job does not reach it — run it explicitly.
       # AMEM-81: with line coverage, read by the `coverage` job below.
       - name: Test (openclaw)
-        run: bun test openclaw --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/openclaw
+        run: bun test integrations/openclaw --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/openclaw
 
       - name: Install uv (Python coverage for the Hermes provider)
         uses: astral-sh/setup-uv@v7
@@ -132,7 +132,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
           python3 --version
-          uvx --from coverage coverage run --data-file=.coverage-ci/python/data --source=hermes/memindex -m unittest discover -s tests/hermes -v
+          uvx --from coverage coverage run --data-file=.coverage-ci/python/data --source=integrations/hermes/memindex -m unittest discover -s tests/hermes -v
           uvx --from coverage coverage json --data-file=.coverage-ci/python/data -o .coverage-ci/python/coverage.json
 
       # AMEM-81: the coverage files go to the `coverage` job through the Actions
