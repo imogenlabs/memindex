@@ -60,8 +60,8 @@ describe('Version Consistency', () => {
 
 
   for (const pluginPath of [
-    'memindex-cursor/.cursor-plugin/plugin.json',
-    'memindex-grok-bot/.cursor-plugin/plugin.json',
+    'integrations/cursor/.cursor-plugin/plugin.json',
+    'integrations/grok-bot/.cursor-plugin/plugin.json',
   ]) {
     it(`should have matching version in ${pluginPath}`, () => {
       const manifestPath = path.join(projectRoot, pluginPath);

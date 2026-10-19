@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
-const source = readFileSync('openclaw/install.sh', 'utf8').replace(/main "\$@"\s*$/, '');
+const source = readFileSync('integrations/openclaw/install.sh', 'utf8').replace(/main "\$@"\s*$/, '');
 const names = ['MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR', 'CLAUDE_MEM_DATA_DIR'];
 
 it.each(['environment', 'settings', 'nested legacy settings', 'previous environment', 'legacy environment', 'default'])(

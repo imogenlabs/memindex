@@ -13,9 +13,9 @@ const PLUGIN_SKILLS_DIR = join(PROJECT_ROOT, 'plugin/skills');
 
 const MEM_SEARCH_COPIES = [
   'plugin/skills/mem-search/SKILL.md',
-  'memindex-cursor/skills/mem-search/SKILL.md',
-  'cowork/skills/mem-search/SKILL.md',
-  'memindex-grok-bot/skills/mem-search/SKILL.md',
+  'integrations/cursor/skills/mem-search/SKILL.md',
+  'integrations/cowork/skills/mem-search/SKILL.md',
+  'integrations/grok-bot/skills/mem-search/SKILL.md',
 ];
 
 function pluginSkillIdsOnDisk(): string[] {

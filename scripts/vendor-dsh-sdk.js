@@ -17,7 +17,7 @@ await build({
   },
   nodePaths: [modules], bundle: true, platform: 'node', target: 'node20', format: 'esm', minify: true,
   outfile: join(destination, 'sdk.mjs'),
-  banner: { js: '/*! Vendored DeepSeek public SDK helpers. See dsh/THIRD-PARTY-LICENSES.txt and vendor/provenance.json. */\nimport { createRequire as __cmSdkRequire } from "node:module"; const require = __cmSdkRequire(import.meta.url);' },
+  banner: { js: '/*! Vendored DeepSeek public SDK helpers. See integrations/dsh/THIRD-PARTY-LICENSES.txt and vendor/provenance.json. */\nimport { createRequire as __cmSdkRequire } from "node:module"; const require = __cmSdkRequire(import.meta.url);' },
   plugins: [{ name: 'inline-sdk-version', setup(bundler) {
     bundler.onLoad({ filter: /[\\/]@deepseek-ai[\\/]dsh-llm[\\/]lib[\\/]index\.js$/ }, async args => {
       let contents = readFileSync(args.path, 'utf8');

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { matchesRule, resolveFields } from '../../src/services/transcripts/field-utils.js';
 import type { TranscriptSchema } from '../../src/services/transcripts/types.js';
 
-const schema = JSON.parse(readFileSync(new URL('../../dsh/transcript-schema.json', import.meta.url), 'utf8')) as TranscriptSchema;
+const schema = JSON.parse(readFileSync(new URL('../../integrations/dsh/transcript-schema.json', import.meta.url), 'utf8')) as TranscriptSchema;
 function capture(entry: unknown) {
   return schema.events.filter(event => matchesRule(entry, event.match, schema))
     .map(event => ({ action: event.action, ...resolveFields(event.fields, entry, { schema, watch: { name: 'dsh', path: '/journal', schema } }) }));

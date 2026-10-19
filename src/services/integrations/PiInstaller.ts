@@ -31,11 +31,11 @@ function piOwnedInputs(source: string): OwnedFile[] {
   const bundle = readFileSync(source);
   const root = resolve(dirname(source), '..', '..');
   const attributions = [
-    ['LICENSE.txt', join(root, 'pi', 'THIRD-PARTY-LICENSE.txt')],
+    ['LICENSE.txt', join(root, 'integrations', 'pi', 'THIRD-PARTY-LICENSE.txt')],
     ['CLAUDE-MEM-LICENSE.txt', join(root, 'LICENSE')],
     ['CLAUDE-MEM-NOTICE.txt', join(root, 'NOTICE')],
-    ['TYPEBOX-LICENSE.txt', join(root, 'pi', 'TYPEBOX-LICENSE.txt')],
-    ['TYPEBOX-PROVENANCE.json', join(root, 'pi', 'TYPEBOX-PROVENANCE.json')],
+    ['TYPEBOX-LICENSE.txt', join(root, 'integrations', 'pi', 'TYPEBOX-LICENSE.txt')],
+    ['TYPEBOX-PROVENANCE.json', join(root, 'integrations', 'pi', 'TYPEBOX-PROVENANCE.json')],
   ].map(([name, path]) => ({ name, contents: readFileSync(path) }));
   // The release build places the same preflighted texts beside the generated bundle.
   for (const file of attributions) {

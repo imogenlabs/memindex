@@ -11,8 +11,8 @@ All of it runs in `.github/workflows/ci.yml`, on our self-hosted runners.
 
 1. Each of the four `test` shards runs its quarter of `bun test tests` with
    `--coverage --coverage-reporter=lcov`. The `build` job does the same for
-   `bun test openclaw`, and runs the Hermes provider's Python tests
-   (`tests/hermes`) under coverage.py for `hermes/memindex`.
+   `bun test integrations/openclaw`, and runs the Hermes provider's Python tests
+   (`tests/hermes`) under coverage.py for `integrations/hermes/memindex`.
 2. Those files reach the `coverage` job through the Actions cache (the org's
    artifact storage is full). Nothing is uploaded anywhere else.
 3. `scripts/coverage-check.cjs` reads them, adds up lines per area, compares each
@@ -39,7 +39,7 @@ When two shards load the same file, a line counts as covered if any shard ran it
 Areas are folders, set in `AREAS` in the script: worker, server, hooks (hook
 command and handlers), cli (`npx memindex`), sdk, storage, integrations
 (installers, harness plugins, openclaw), viewer, mcp, and shared. Every source
-file under `src/` and `openclaw/src/` falls in exactly one; the self-test checks
+file under `src/` and `integrations/openclaw/src/` falls in exactly one; the self-test checks
 that. `OVERALL` is all of them together.
 
 Two areas are only partly measured, and the doc says so rather than the number:
@@ -114,7 +114,7 @@ Nothing is typed by hand. For each feature it says whether a test **names** it,
 and gives the totals and percentages in the step summary.
 
 "Names it" is the rule, and it is a heuristic. A route counts if a file in
-`tests/` (or `openclaw/src/*.test.ts`) contains its path, with `:id` matching any
+`tests/` (or `integrations/openclaw/src/*.test.ts`) contains its path, with `:id` matching any
 value; a CLI command if a test that mentions `npx-cli` contains the quoted word; a
 hook if a test imports its handler, or mentions the hook command and the quoted
 event; an MCP tool if a test that mentions MCP contains its quoted name; an

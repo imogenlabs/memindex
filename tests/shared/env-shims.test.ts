@@ -13,8 +13,8 @@ const SHIMS = [
   'plugin/skills/screenpipe/screenpipe.mjs',
   'scripts/grok-bot-session-inject.mjs',
   'scripts/resolve-data-dir.cjs',
-  'cowork/scripts/memindex-hook.mjs',
-  'omp/hooks/memindex.ts',
+  'integrations/cowork/scripts/memindex-hook.mjs',
+  'integrations/omp/hooks/memindex.ts',
 ];
 const ROOT = join(import.meta.dir, '../..');
 const LOOP = /^for \(const p of \['AGENT_MEM_', 'CLAUDE_MEM_'\]\) for \(const k of Object\.keys\(process\.env\)\).*$/m;

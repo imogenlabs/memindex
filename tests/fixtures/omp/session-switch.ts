@@ -40,7 +40,7 @@ const hooks=new Map<string,Function>();
 const nowSpy=spyOn(Date,'now').mockReturnValue(1_795_000_000_000);
 async function waitFor(path:string,count:number){const deadline=performance.now()+3000;while(requests.filter(r=>r.path===path).length<count&&performance.now()<deadline)await Bun.sleep(5);assert.equal(requests.filter(r=>r.path===path).length,count);await Bun.sleep(5)}
 try{
- const {default:register}=await import(process.env.MEMINDEX_OMP_MODULE || '../../../omp/hooks/memindex.ts');
+ const {default:register}=await import(process.env.MEMINDEX_OMP_MODULE || '../../../integrations/omp/hooks/memindex.ts');
  register({on(name:string,handler:Function){hooks.set(name,handler)}} as any);
  await hooks.get('session_start')?.({}, {cwd});
  await hooks.get('before_agent_start')?.({prompt:'first owned prompt'},{cwd});

@@ -1,7 +1,7 @@
 /**
  * First-party Pi extension. Builds on the native event and three-layer recall
  * design in husniadil/pi-mem (MIT, copyright 2026 Husni Adil Makmur).
- * The original license is retained in pi/THIRD-PARTY-LICENSE.txt.
+ * The original license is retained in integrations/pi/THIRD-PARTY-LICENSE.txt.
  *
  * Unlike the external extension's fire-and-forget subprocesses, a session's
  * capture queue records its prompt before its tools and summary. Identity

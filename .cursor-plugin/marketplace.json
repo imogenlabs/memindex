@@ -9,12 +9,12 @@
   "plugins": [
     {
       "name": "memindex-cursor",
-      "source": "memindex-cursor",
+      "source": "integrations/cursor",
       "description": "memindex for Cursor: hooks, MCP search, local or remote worker/observer."
     },
     {
       "name": "memindex-grok-bot",
-      "source": "memindex-grok-bot",
+      "source": "integrations/grok-bot",
       "description": "memindex for Grok Bot: MCP search, session-start skill, host-login observer. No Cursor hooks."
     }
   ]

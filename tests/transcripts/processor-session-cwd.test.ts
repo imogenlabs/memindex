@@ -253,7 +253,7 @@ describe('transcript turns need a known working directory (R5-3)', () => {
 
   for (const format of ['jsonl', 'jsonl.zstd'] as const) {
     it(`captures current and legacy DSH results under the header identity across restart (${format})`, async () => {
-      const nativeSchema = JSON.parse(readFileSync(join(__dirname, '../../dsh/transcript-schema.json'), 'utf8')) as TranscriptSchema;
+      const nativeSchema = JSON.parse(readFileSync(join(__dirname, '../../integrations/dsh/transcript-schema.json'), 'utf8')) as TranscriptSchema;
       // Current DSH names the file v4, and headless sessions need not be UUIDs.
       const sessionId = 'session-42';
       const filePath = join(tmpRoot, `v4.${format}`);

@@ -42,7 +42,7 @@ const AREAS = {
   cli: ['src/npx-cli/'],
   sdk: ['src/sdk/'],
   storage: ['src/storage/', 'src/services/sqlite/'],
-  integrations: ['src/integrations/', 'src/services/integrations/', 'src/services/install/', 'openclaw/src/'],
+  integrations: ['src/integrations/', 'src/services/integrations/', 'src/services/install/', 'integrations/openclaw/src/'],
   viewer: ['src/ui/'],
   mcp: ['src/servers/'],
   shared: ['src/shared/', 'src/utils/', 'src/core/', 'src/types/', 'src/build/'],
@@ -50,7 +50,7 @@ const AREAS = {
   // shows, and it has no floor: a floor on 0% can never fail.
   site: ['site/app/'],
 };
-const OVERALL_SCOPE = ['src/', 'openclaw/src/'];
+const OVERALL_SCOPE = ['src/', 'integrations/openclaw/src/'];
 
 // THE FLOORS. Percent of lines. Calibrated on CI run 39008408245 (17 Oct 2026),
 // each 3 points under what it measured, rounded down to the half point. The
@@ -70,7 +70,7 @@ const FLOORS = {
     mcp: 18.5, // 21.6
     shared: 79.5, // 82.8
   },
-  // hermes/memindex (the Hermes provider), Python statements.
+  // integrations/hermes/memindex (the Hermes provider), Python statements.
   python: 88.0, // 91.1
 };
 
@@ -253,7 +253,7 @@ function gate({ root, lcovPaths, pythonPath, floors, summaryPath }) {
 
   // Python.
   let python = null;
-  if (!pythonPath) return cannot('no --python coverage file was given.', 'Pass the JSON written by `coverage json` for hermes/memindex.');
+  if (!pythonPath) return cannot('no --python coverage file was given.', 'Pass the JSON written by `coverage json` for integrations/hermes/memindex.');
   if (!fs.existsSync(pythonPath)) return cannot(`the Python coverage file ${pythonPath} is missing.`, 'The Hermes test step did not write coverage; read its log.');
   try {
     const j = JSON.parse(fs.readFileSync(pythonPath, 'utf8'));
@@ -291,7 +291,7 @@ function gate({ root, lcovPaths, pythonPath, floors, summaryPath }) {
 
   note('### Coverage gate (AMEM-81)');
   note();
-  note('Lines covered by `bun test tests` + `bun test openclaw` (TypeScript) and `unittest` (Python, hermes/memindex). A file no test loads counts at 0% with an estimated line count. Floors live in `scripts/coverage-check.cjs`.');
+  note('Lines covered by `bun test tests` + `bun test openclaw` (TypeScript) and `unittest` (Python, integrations/hermes/memindex). A file no test loads counts at 0% with an estimated line count. Floors live in `scripts/coverage-check.cjs`.');
   note();
   note('| scope | actual | floor | result | detail |');
   note('|---|---:|---:|---|---|');
@@ -349,7 +349,7 @@ function selfTest() {
       const hit = Math.round(pctOf(area) * 10);
       return `SF:${path.join(tmp, f)}\nLF:${found}\nLH:${hit}\nend_of_record`;
     }).join('\n') + '\n';
-    const pyFor = (p) => JSON.stringify({ files: { 'hermes/memindex/client.py': {} }, totals: { percent_covered: p, num_statements: 200 } });
+    const pyFor = (p) => JSON.stringify({ files: { 'integrations/hermes/memindex/client.py': {} }, totals: { percent_covered: p, num_statements: 200 } });
 
     const runWith = (label, { floors = FLOORS, areaPct = () => 100, py = 100, lcov = true, pyFile = true, extraLcov = null }) => {
       const lcovPath = path.join(tmp, `${label.replace(/\W+/g, '-')}.info`);

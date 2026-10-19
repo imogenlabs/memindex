@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import memIndexPlugin from '../openclaw/src/index';
+import memIndexPlugin from '../integrations/openclaw/src/index';
 
 const fixture = vi.hoisted(() => ({ home: '' }));
 vi.mock('node:os', () => ({ homedir: () => fixture.home }));

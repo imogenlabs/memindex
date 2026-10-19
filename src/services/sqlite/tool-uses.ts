@@ -22,7 +22,7 @@ export { isRecursiveMemoryTool } from '../../shared/memory-retrieval-tools.js';
 /**
  * Soft cap per stored payload field. The Pro hook envelope already truncates
  * `tool_input` / `tool_response` to 16 KB each on the wire
- * (`cowork/PRO-ENDPOINT-SPEC.md`), but the local worker path does not, and a
+ * (`integrations/cowork/PRO-ENDPOINT-SPEC.md`), but the local worker path does not, and a
  * single Read of a large file would otherwise pin megabytes into a table that
  * — unlike `pending_messages` — is never drained. 64 KB keeps the in-row shape
  * the plan asked for (no blob sidecar) while bounding growth.
@@ -44,7 +44,7 @@ export const MAX_TOOL_PAYLOAD_BYTES = 64 * 1024;
  * The same lightweight classifier gates hook/ingest observation generation:
  * retrieval must not create a new paid observation of its own previous output.
  * OpenClaw already drops `memory_*` before it ever reaches the worker
- * (`openclaw/src/index.ts:802`); the prefix is mirrored here so every other
+ * (`integrations/openclaw/src/index.ts:802`); the prefix is mirrored here so every other
  * adapter gets the same protection.
  */
 export interface ToolUseRow {

@@ -79,7 +79,7 @@ describe('writeTrimmedMarketplaceManifest', () => {
   beforeEach(() => {
     marketplaceDir = mkdtempSync(path.join(tmpdir(), 'cmem-manifest-trim-'));
     mkdirSync(path.join(marketplaceDir, '.claude-plugin'), { recursive: true });
-    // The npm package ships plugin/ but not cowork/.
+    // The npm package ships plugin/ but not integrations/cowork/.
     mkdirSync(path.join(marketplaceDir, 'plugin'), { recursive: true });
   });
 
@@ -107,12 +107,12 @@ describe('writeTrimmedMarketplaceManifest', () => {
   });
 
   it('keeps an entry once its source directory ships, and keeps non-path sources', () => {
-    mkdirSync(path.join(marketplaceDir, 'cowork'), { recursive: true });
+    mkdirSync(path.join(marketplaceDir, 'integrations', 'cowork'), { recursive: true });
     writeFileSync(manifestPath(), JSON.stringify({
       name: 'memindex',
       plugins: [
         { name: 'memindex', source: './plugin' },
-        { name: 'memindex-cowork', source: './cowork' },
+        { name: 'memindex-cowork', source: './integrations/cowork' },
         { name: 'remote', source: { source: 'github', repo: 'someone/else' } },
       ],
     }));

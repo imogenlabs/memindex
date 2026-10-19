@@ -150,12 +150,12 @@ describe('Plugin Distribution - Required Files', () => {
     'plugin/skills/mode-creator/SKILL.md',
     '.agents/plugins/marketplace.json',
     '.cursor-plugin/marketplace.json',
-    'memindex-cursor/.cursor-plugin/plugin.json',
-    'memindex-cursor/mcp.json',
-    'memindex-cursor/hooks/hooks.json',
-    'memindex-grok-bot/.cursor-plugin/plugin.json',
-    'memindex-grok-bot/mcp.json',
-    'memindex-grok-bot/skills/host-observer/SKILL.md',
+    'integrations/cursor/.cursor-plugin/plugin.json',
+    'integrations/cursor/mcp.json',
+    'integrations/cursor/hooks/hooks.json',
+    'integrations/grok-bot/.cursor-plugin/plugin.json',
+    'integrations/grok-bot/mcp.json',
+    'integrations/grok-bot/skills/host-observer/SKILL.md',
   ];
 
   for (const filePath of requiredFiles) {
@@ -291,13 +291,13 @@ describe('Plugin Distribution - Cursor Marketplace', () => {
   });
 
   it('wires Cursor hooks through the npx hook entrypoint', () => {
-    const hooks = readJson('memindex-cursor/hooks/hooks.json');
+    const hooks = readJson('integrations/cursor/hooks/hooks.json');
     expect(hooks.hooks.beforeSubmitPrompt[0].command).toContain('npx -y memindex hook cursor session-init');
     expect(hooks.hooks.stop[0].command).toContain('npx -y memindex hook cursor summarize');
   });
 
   it('ships the shared local and remote MCP definitions for both plugins', () => {
-    for (const relativePath of ['memindex-cursor/mcp.json', 'memindex-grok-bot/mcp.json']) {
+    for (const relativePath of ['integrations/cursor/mcp.json', 'integrations/grok-bot/mcp.json']) {
       const mcp = readJson(relativePath);
       expect(mcp.mcpServers['memindex-local'].args).toEqual(['-y', 'memindex', 'mcp']);
       const expected = 'Bearer ' + '${' + 'MEMINDEX_MCP_TOKEN' + '}';

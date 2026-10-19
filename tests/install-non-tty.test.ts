@@ -157,11 +157,11 @@ describe('Install Non-TTY Support', () => {
         installSource.indexOf('const allowedTopLevelEntries = ['),
         installSource.indexOf('function copyPluginToCache'),
       );
-      // OmpHooksInstaller resolves <marketplace>/omp/hooks/memindex.ts; shipping
-      // omp/ in the npm package alone never puts it there.
-      expect(copyRegion).toContain("'omp'");
+      // OmpHooksInstaller resolves <marketplace>/integrations/omp/hooks/memindex.ts; shipping
+      // integrations/omp/ in the npm package alone never puts it there.
+      expect(copyRegion).toContain("'integrations'");
       const packageJson = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-8'));
-      expect(packageJson.files).toContain('omp');
+      expect(packageJson.files).toContain('integrations/omp');
     });
 
     it('copies the Hermes provider to the marketplace directory the Hermes installer reads', () => {
@@ -169,11 +169,11 @@ describe('Install Non-TTY Support', () => {
         installSource.indexOf('const allowedTopLevelEntries = ['),
         installSource.indexOf('function copyPluginToCache'),
       );
-      // HermesInstaller resolves <marketplace>/hermes/memindex/; shipping
-      // hermes/ in the npm package alone never puts it there.
-      expect(copyRegion).toContain("'hermes'");
+      // HermesInstaller resolves <marketplace>/integrations/hermes/memindex/; shipping
+      // integrations/hermes/ in the npm package alone never puts it there.
+      expect(copyRegion).toContain("'integrations'");
       const packageJson = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-8'));
-      expect(packageJson.files).toContain('hermes');
+      expect(packageJson.files).toContain('integrations/hermes');
     });
 
     it('publishes the Claude marketplace root manifest in the npm package (#3424)', () => {
