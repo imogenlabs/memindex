@@ -1,6 +1,11 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-103 Hermes integration fixes)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, AMEM-112 Hermes config BOM handling)
+>
+> **Hermes config encoding:** edits preserve a leading UTF-8 BOM and existing line endings, including restoring
+> a BOM-only file after uninstall. Indented root keys are refused, including after YAML directives and `---`.
+> Regression tests: `tests/hermes-config-yaml-bom.test.ts`. AMEM-112 explicitly authorizes the related tests,
+> typecheck, local build and `/Volumes/Workspace/_tools/preflight.sh` in this worktree.
 >
 > **Hermes:** recall strips protected sections before either transport and skips prompts with no public query.
 > Config edits preserve header comments (including empty mappings) and insert missing blocks before YAML `...`.
