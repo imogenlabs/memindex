@@ -8,7 +8,8 @@ import { logger } from '../../utils/logger.js';
 import { extractLastAssistantTurn, extractLastAssistantModel } from '../../shared/transcript-parser.js';
 import { detectObservedBilling } from '../../shared/observed-billing.js';
 import { stripMemoryTags } from '../../utils/tag-stripping.js';
-import { HOOK_EXIT_CODES } from '../../shared/hook-constants.js';
+import { HOOK_EXIT_CODES, PRECOMPACT_SUMMARY_TIMEOUT_MS } from '../../shared/hook-constants.js';
+import { workerHttpRequest } from '../../shared/worker-utils.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { clearInjected } from '../../shared/kimi-context-gate.js';
@@ -238,6 +239,25 @@ export const summarizeHandler: EventHandler = {
       // same words from sharing one spool entry; a retry of a turn still does.
       ...(input.turnId ? { turnId: input.turnId } : {}),
     }, input.spoolAtEpochMs);
+
+    if (input.platform === 'claude-code' && input.hookEventName === 'PreCompact') {
+      try {
+        const response = await workerHttpRequest('/api/spool/nudge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ waitForSummary: true, contentSessionId: sessionId, platformSource }),
+          timeoutMs: PRECOMPACT_SUMMARY_TIMEOUT_MS,
+        });
+        const outcome = await response.json() as { status?: string };
+        if (!response.ok || outcome.status !== 'settled') {
+          logger.warn('HOOK', 'PreCompact summary did not settle before the deadline', { sessionId, status: outcome.status });
+        }
+      } catch (error) {
+        logger.warn('HOOK', 'PreCompact summary wait unavailable; capture remains in the normal pipeline', {
+          sessionId, error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
 
     logger.debug('HOOK', 'Summary request spooled, exiting hook');
     return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };

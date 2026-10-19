@@ -2,6 +2,12 @@
 
 Memory provider selection and account sign-in follow the existing installer flow.
 
+## Claude Code
+
+The plugin captures the current assistant turn before both manual and automatic compaction. In worker runtime it saves a durable summary request, then waits up to 90 seconds for queued summaries to settle after storage or an explicit provider skip. Generation uses the same pipeline as the end of a turn. A worker outage or deadline lets compaction continue, with capture left in the normal pipeline. Server runtime uses its existing end-of-turn pipeline.
+
+On the next SessionStart, Endless Mode points Claude at the session record. It renders the transcript and existing memory without generating another summary. If the transcript is unavailable, the reconstructed record includes stored summaries. With Endless Mode off or unable to render, compact SessionStart reads fresh context, using cached context only if the worker cannot answer. The installer verifies the copied plugin includes the compaction hook; `npx memindex repair` replaces an incomplete installation.
+
 ## Pi
 
 ```sh

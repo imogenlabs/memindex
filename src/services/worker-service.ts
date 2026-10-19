@@ -149,6 +149,7 @@ import { DataRoutes } from './worker/http/routes/DataRoutes.js';
 import { AdvisorRoutes } from './worker/http/routes/AdvisorRoutes.js';
 import { WorkStateRoutes } from './worker/http/routes/WorkStateRoutes.js';
 import { BottleRoutes } from './worker/http/routes/BottleRoutes.js';
+import { HookSpoolRoutes } from './worker/http/routes/HookSpoolRoutes.js';
 import { SearchRoutes } from './worker/http/routes/SearchRoutes.js';
 import { SettingsRoutes } from './worker/http/routes/SettingsRoutes.js';
 import { LogsRoutes } from './worker/http/routes/LogsRoutes.js';
@@ -569,13 +570,9 @@ export class WorkerService implements WorkerRef {
       return;
     });
 
-    // Hook spool nudge. Behind the init gate on purpose: before init it gets a
-    // harmless 503 (the hook ignores the result) and the boot drain covers the
-    // entry. Answers immediately; the drain is single-flight.
-    this.server.app.post('/api/spool/nudge', (_req, res) => {
-      void this.hookSpoolDrainer.requestDrain();
-      res.status(202).json({ status: 'draining' });
-    });
+    // Before initialization the gate above returns 503; the boot drain picks
+    // up any durable hook entries once the database is ready.
+    this.server.registerRoutes(new HookSpoolRoutes(this.hookSpoolDrainer, this.dbManager, this.sessionManager));
 
     this.server.registerRoutes(new ViewerRoutes(this.sseBroadcaster, this.dbManager, this.sessionManager));
     const sessionRoutes = new SessionRoutes(this.sessionManager, this.dbManager, this.sdkAgent, this.geminiAgent, this.openRouterAgent, this.sessionEventBroadcaster, this, this.completionHandler, this.codexAgent, this.openAICompatAgent);

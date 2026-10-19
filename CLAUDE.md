@@ -1,6 +1,16 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-103 Hermes integration fixes)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, AMEM-105 Claude Code PreCompact)
+>
+> **Before compaction:** Claude Code's manual and automatic PreCompact hooks synchronously spool the
+> current assistant turn through the existing summarize path. In worker runtime the hook then waits up to
+> 90 seconds for buffered summaries to settle after storage (or an explicit provider skip), before returning.
+> A worker outage or deadline still leaves the captured request in the normal pipeline.
+> Endless Mode only renders the transcript/stored rows and never generates a second summary.
+> The normal compact SessionStart fallback prefers live context over a pre-compaction cache, keeping the
+> cache for outages. The installer checks that the copied plugin has a synchronous summary hook.
+> AMEM-105 explicitly authorizes related local tests, typecheck, build and preflight in this worktree;
+> temporary test data stays inside it and no live worker is started.
 >
 > **Hermes:** recall strips protected sections before either transport and skips prompts with no public query.
 > Config edits preserve header comments (including empty mappings) and insert missing blocks before YAML `...`.

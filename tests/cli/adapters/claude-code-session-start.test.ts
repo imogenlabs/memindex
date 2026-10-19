@@ -9,6 +9,10 @@ const baseInput = {
 };
 
 describe('Claude Code SessionStart source', () => {
+  it('preserves PreCompact so summary capture waits before the host compacts', () => {
+    expect(claudeCodeAdapter.normalizeInput({ ...baseInput, hook_event_name: 'PreCompact' }).hookEventName).toBe('PreCompact');
+  });
+
   for (const source of ['startup', 'resume', 'clear', 'compact']) {
     it(`preserves ${source} when normalizing the hook input`, () => {
       expect(claudeCodeAdapter.normalizeInput({ ...baseInput, source }).sessionSource).toBe(source);
