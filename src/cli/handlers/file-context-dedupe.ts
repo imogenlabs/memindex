@@ -75,6 +75,11 @@ function describeError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function isLockContention(err: unknown): boolean {
+  return err != null && typeof err === 'object' && 'code' in err
+    && (err.code === 'SQLITE_BUSY' || err.code === 'SQLITE_LOCKED');
+}
+
 function closeQuietly(db: Database): void {
   try {
     db.close();
@@ -99,11 +104,14 @@ function openGateDb(): Database | null {
   try {
     mkdirSync(dirname(dbPath), { recursive: true });
     opened = new Database(dbPath);
-    applySqliteConnectionPragmas(opened);
+    // Synchronous lock waits block the Read deadline timer. Never wait, even
+    // during connection setup or the first table creation.
+    applySqliteConnectionPragmas(opened, { busyTimeoutMs: 0 });
     opened.run(GATE_TABLE_DDL);
     cachedGateDb = { path: dbPath, db: opened };
     return cachedGateDb.db;
   } catch (err) {
+    if (isLockContention(err)) throw err;
     // An unopenable/unwritable DB must never break a Read — fail open and let
     // the injection happen, which is strictly safe (worst case: one redundant
     // block).
@@ -129,13 +137,13 @@ function pruneExpiredRows(db: Database, sessionId: string, now: number): void {
  *
  * Returns `true` when the caller should inject — either the (session, file)
  * pair was never surfaced, or a NEWER observation has landed since it was.
- * Returns `false` when the pair was already served at an epoch >= this one, so
- * there is nothing new to say.
+ * Returns `false` when the pair was already served at an epoch >= this one,
+ * or a database lock makes the optional timeline unavailable right now.
  *
  * The claim is recorded by the same statement that grants it, so there is no
- * window in which a concurrent hook can claim the same pair. Fails open: when
- * the gate is unusable the caller injects, which is never worse than the
- * un-deduped behavior this replaces.
+ * window in which a concurrent hook can claim the same pair. Lock contention
+ * skips the timeline without recording it, so a later Read can still get it.
+ * Other database failures fall back to injecting without deduplication.
  */
 export function claimFileContextInjection(
   sessionId: string,
@@ -143,14 +151,18 @@ export function claimFileContextInjection(
   newestObservationEpoch: number,
 ): boolean {
   if (!sessionId) return true;
-  const db = openGateDb();
-  if (!db) return true;
 
   try {
+    const db = openGateDb();
+    if (!db) return true;
     const now = Date.now();
     pruneExpiredRows(db, sessionId, now);
     return db.query(CLAIM_GATE_SQL).get(sessionId, resolvedPath, newestObservationEpoch, now) != null;
   } catch (err) {
+    if (isLockContention(err)) {
+      logger.debug('HOOK', 'file-context gate busy, skipping supplementary history');
+      return false;
+    }
     logger.debug('HOOK', 'file-context gate claim failed, injecting without dedupe', {
       error: describeError(err),
     });
