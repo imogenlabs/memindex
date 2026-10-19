@@ -120,9 +120,7 @@ jobs:
           irm bun.sh/install.ps1 | iex
         shell: pwsh
 
-      # Caching uv's downloads AND its managed Python keeps a cold chromadb
-      # resolve off the critical path; without it this job pays ~10 minutes on
-      # every run and routinely exceeds the timeout.
+      # Intentionally uncached: this project has no uv lockfile to key on.
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
