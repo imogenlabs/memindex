@@ -2,7 +2,7 @@ import { DatabaseManager } from './DatabaseManager.js';
 import { logger } from '../../utils/logger.js';
 import { redactForLog } from '../../utils/redaction.js';
 import type { ActiveSession, PendingMessage, PendingMessageWithId, ObservationData } from '../worker-types.js';
-import { SessionMessageBuffer } from './SessionMessageBuffer.js';
+import { SessionMessageBuffer, type SummaryOutcome } from './SessionMessageBuffer.js';
 import { getSdkProcessForSession, ensureSdkProcessExit } from '../../supervisor/process-registry.js';
 import { getSupervisor } from '../../supervisor/index.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
@@ -568,7 +568,7 @@ export class SessionManager {
     lastAssistantMessage?: string,
     promptNumber?: number,
     enqueuedAtEpochMs?: number,
-  ): void {
+  ): number {
     let session = this.sessions.get(sessionDbId);
     if (!session) {
       session = this.initializeSession(sessionDbId);
@@ -591,6 +591,7 @@ export class SessionManager {
         sessionId: sessionDbId
       });
     }
+    return messageId;
   }
 
   async clearPendingForSession(sessionDbId: number): Promise<number> {
@@ -625,13 +626,13 @@ export class SessionManager {
     return this.buffer.resetClaimed(sessionDbId);
   }
 
-  async confirmClaimedMessages(sessionDbId: number): Promise<number> {
+  async confirmClaimedMessages(sessionDbId: number, summaryOutcome: SummaryOutcome = 'discarded'): Promise<number> {
     const session = this.sessions.get(sessionDbId);
     const claimedIds = session?.claimedMessageIds ?? [];
     let confirmed = 0;
     this.recordDisposition(sessionDbId, this.buffer.getMessagesByIds(sessionDbId, claimedIds), 'done', ['pending', 'sent', 'parked', null]);
     for (const messageId of claimedIds) {
-      confirmed += this.buffer.confirm(messageId);
+      confirmed += this.buffer.confirm(messageId, summaryOutcome);
     }
     if (session) {
       session.claimedMessageIds = [];

@@ -116,7 +116,7 @@ export function formatMcpPayload(purpose: McpTextPurpose, payload: unknown): Mcp
           return `- ${identity({ ...row, title: title ?? 'Untitled memory' })}`;
         }).join('\n') + (server
           ? '\nUse observation_context with a focused query and limit to retrieve relevant server evidence.'
-          : '\nUse mem_search for guided context and selected details.') : 'No matching memories found.';
+          : '\nUse timeline({anchor}) around promising observation IDs, then get_observations({ids}) for only the relevant records.') : 'No matching memories found.';
       break;
     }
     case 'context':

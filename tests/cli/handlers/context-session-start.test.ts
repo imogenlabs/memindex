@@ -10,6 +10,7 @@ import { paths } from '../../../src/shared/paths.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 import { RETIRED_HOSTED_NOTICE } from '../../../src/shared/retired-hosted-memory.js';
 import { RETIRED_HOSTED_NOTICE_MARKER } from '../../../src/shared/retired-hosted-notice.js';
+import { contextCacheKeys, writeContextCache, removeContextCache } from '../../../src/shared/context-cache.js';
 
 /**
  * Snapshot the real namespaces EAGERLY, before the mock.module calls below.
@@ -105,6 +106,23 @@ describe('contextHandler SessionStart path', () => {
     expect(codexAdapter.formatOutput(result)).toMatchObject({
       hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: 'context from worker' },
     });
+  });
+
+  it('reads fresh context after compaction instead of a pre-compaction cached summary', async () => {
+    const keys = contextCacheKeys(['parent-project', 'repo-project'], 'claude', false, '/tmp/repo');
+    writeContextCache(keys, 'summary from before compaction', Date.now());
+    calls.length = 0;
+    try {
+      const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+      const result = await contextHandler.execute({
+        sessionId: 'session-compact-fresh-summary', cwd: '/tmp/repo',
+        platform: 'claude-code', sessionSource: 'compact',
+      });
+      expect(result.hookSpecificOutput?.additionalContext).toBe('context from worker');
+      expect(calls).toHaveLength(1);
+    } finally {
+      removeContextCache(keys);
+    }
   });
 
   it('steers note-taking to available plugin tools by default and still injects instructions during a worker outage', async () => {

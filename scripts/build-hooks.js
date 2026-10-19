@@ -158,6 +158,7 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
           command: claudeHook(['hook', 'claude-code', 'file-context']),
           timeout: FILE_CONTEXT_HOOK_TIMEOUT_SECONDS,
         },
+        'PreCompact.0.0': claudeHook(['hook', 'claude-code', 'summarize']),
         'Stop.0.0': claudeHook(['hook', 'claude-code', 'summarize']),
         'SessionEnd.0.0': claudeHook(['hook', 'claude-code', 'session-end']),
       },

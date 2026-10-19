@@ -171,7 +171,11 @@ export const contextHandler: EventHandler = {
       });
       return fillContextPlaceholders(cached.body, cacheNowEpochMs, cached.placeholderNonce);
     };
-    const cachedModelContext = showLastMessage ? null : readCachedRender(false);
+    // PreCompact just queued a summary. Prefer the live record after compaction;
+    // the cache remains an outage fallback, as it is for the prior reply.
+    const preferLiveContext = showLastMessage
+      || (input.platform === 'claude-code' && input.sessionSource === 'compact');
+    const cachedModelContext = preferLiveContext ? null : readCachedRender(false);
 
     // ponytail: Codex's MCP normally starts the worker; this one bounded
     // fallback covers cold sessions without the old startup process chain.
@@ -182,7 +186,7 @@ export const contextHandler: EventHandler = {
     let contextResult = serverRender
       ? serverRender.model
       : cachedModelContext ?? await executeWithWorkerFallback<string>(apiPath, 'GET', undefined, workerOptions);
-    if (showLastMessage && isWorkerFallback(contextResult)) {
+    if (preferLiveContext && isWorkerFallback(contextResult)) {
       const cachedFallback = readCachedRender(false);
       if (cachedFallback !== null) {
         contextResult = cachedFallback;
@@ -248,11 +252,11 @@ export const contextHandler: EventHandler = {
       const colors = input.platform === 'claude-code';
       const colorResult = serverRender
         ? serverRender.terminal
-        : (showLastMessage ? null : readCachedRender(colors))
+        : (preferLiveContext ? null : readCachedRender(colors))
           ?? await executeWithWorkerFallback<string>(colorApiPath, 'GET', undefined, workerOptions);
       if (!isWorkerFallback(colorResult) && typeof colorResult === 'string') {
         coloredTimeline = colorResult.trim();
-      } else if (showLastMessage && isWorkerFallback(colorResult)) {
+      } else if (preferLiveContext && isWorkerFallback(colorResult)) {
         coloredTimeline = readCachedRender(colors)?.trim() ?? '';
       }
     }

@@ -17,7 +17,40 @@ measure all four again and set each minimum to `floor(N * 0.95)`, using Bun's re
 tests. Compare the total too: a reshuffle can shrink one shard while growing another. A missing summary or a run
 that stopped early needs investigation before changing a guard.
 
-### Calibration after the Codex subagent merge (19 Oct 2026)
+### Calibration after the latest AMEM-113 merge (19 Oct 2026)
+
+Merging `origin/main` at `d47f21ea` combined Codex startup memory with the incoming
+search guidance, PreCompact and Hermes regressions. All four CI shard commands below
+ran sequentially with coverage, Bun 1.4.3 and the 30-second default timeout on macOS.
+Each printed a complete summary. Shards 2 and 3 fell below their inherited minima; all four
+floors were recalculated as `floor(reported tests * 0.95)`.
+
+| Shard | Tests | Files | Minimum | Passed | Skipped | Failed | Errors |
+|-------|------:|------:|--------:|-------:|--------:|-------:|-------:|
+| 1 | 2213 | 230 | 2102 | 2181 | 20 | 12 | 2 |
+| 2 | 1927 | 230 | 1830 | 1907 | 10 | 10 | 1 |
+| 3 | 2138 | 230 | 2031 | 2107 | 16 | 15 | 0 |
+| 4 | 2717 | 230 | 2581 | 2679 | 11 | 27 | 0 |
+| Total | 8995 | 920 | | 8874 | 57 | 64 | 3 |
+
+These are completed count measurements, **not passing-suite evidence**. Failures include
+worktree-adoption timeouts and viewer/browser assertions; timeout cleanup also produced
+SQLite errors. A separate browser probe ran JavaScript and timers but received no animation
+frame callback. Both full Chrome for Testing and Chrome Headless Shell reproduced that limit.
+A bounded native Git submodule probe also timed out; its root cause remains unresolved.
+Linux CI must still validate the merged branch. No tests were removed or skipped to change this result.
+
+The separate affected-source run passed **345 tests across 24 files**, including both the Codex
+subagent and Claude compaction regressions. Worker/viewer typecheck and the local build passed.
+Verification used a disposable HOME, Claude configuration, temporary directory and caches
+inside this worktree, including an explicit `UV_CACHE_DIR`. The OS guard refused deletion outside
+the worktree and writes to live memory stores. The initial focused run exposed an inherited
+external uv cache; those cleanup attempts were blocked before the cache was isolated and retested.
+
+Local evidence is in `.scratch/amem113-merge/logs/latest-shard-N.log` and matching `.exit`
+files, `latest-suite-results.json`, and `latest-focused-source.log`. These artifacts are not shipped.
+
+### Earlier calibration after the Codex subagent merge (19 Oct 2026)
 
 AMEM-113's Codex startup-memory regressions and the integration tests merged from
 `main` changed the shard boundaries. Shards 1 and 2 fell below their previous
@@ -45,7 +78,102 @@ rather than stopping the watcher after a fixed 50 milliseconds.
 The Codex schema delivery fixture waits for the tailer read to finish, including
 rollouts that intentionally dispatch no prompt.
 
-### Previous calibration after the read-gate removal (18 Oct 2026)
+
+### Previous calibration after the AMEM-110 merge (19 Oct 2026)
+
+Merging `origin/main` at `db86a2ab` into AMEM-110 combined the search/project-alias regressions
+with the PreCompact and Hermes additions. All four CI shard commands below ran sequentially
+with coverage, Bun 1.4.3 and Node 25.8.1 on macOS. Every shard printed its complete summary;
+shards 1 and 2 fell below the previous minima, so all four floors were recalculated.
+
+| Shard | Reported tests | Files | Minimum | Failures | Errors |
+|-------|---------------:|------:|--------:|---------:|-------:|
+| 1 | 1949 | 230 | 1851 | 41 | 1 |
+| 2 | 2116 | 230 | 2010 | 20 | 0 |
+| 3 | 2746 | 230 | 2608 | 43 | 0 |
+| 4 | 2171 | 229 | 2062 | 33 | 2 |
+| Total | 8982 | 919 | | 137 | 3 |
+
+These are completed count measurements, not passing-suite evidence: 8788 passed, 57 skipped,
+137 failed and three errors were reported. Failures include Chrome readiness, process identity,
+Git/submodule and worktree-adoption assertions; SQLite errors followed timed-out adoption fixtures.
+The run used a disposable HOME, caches and temporary directories inside this worktree, with an
+OS sandbox preventing external writes and deletes. A shorter temporary path did not resolve browser
+readiness. After shard 1 exposed inherited Git and Node package context, the fixture Git ceiling was
+corrected and an empty package boundary was added. A focused rerun of all 16 changed test files plus
+four affected fixture files reported 323 passes and five failures: every changed file passed, and the
+five remaining failures were restart-page browser tests where Chrome exited before readiness.
+The recorded shard totals retain their original failures. Linux CI must still validate the merged branch.
+
+Local command logs and summaries are under `.pp-scratch/amem-110-merge-2/` in the verification worktree.
+The four logs are `shard-1.log` through `shard-4.log`, each with a matching `.exit` file;
+`suite-results.json` records the counts and calculated floors. These local artifacts are not shipped.
+
+### Earlier AMEM-110 calibration (19 Oct 2026)
+
+Merging `main` at `cc654093` into AMEM-110 redistributed the test files. Shard 1
+reported 2126 tests, below its previous 2143 floor. All four shards were measured
+with Bun 1.4.3 on macOS using the timeout and coverage flags below:
+
+| Shard | Reported tests | Files | Minimum |
+|-------|---------------:|------:|--------:|
+| 1 | 2126 | 229 | 2019 |
+| 2 | 2394 | 229 | 2274 |
+| 3 | 2197 | 228 | 2087 |
+| 4 | 2226 | 228 | 2114 |
+| Total | 8943 | 914 | |
+
+These are complete count measurements, not passing-suite evidence: 8734 passed,
+57 skipped and 152 failed. The local run kept temporary files inside the worktree
+and forbade deletes elsewhere. Some fixtures discard `TMPDIR` or hard-code `/tmp`;
+their cleanup was blocked. Process inspection was also unavailable, and native
+parser, watcher and other assertions failed. Not every failure was diagnosed.
+Linux CI still needs to verify the merged branch; a count floor never replaces
+the test command's exit status.
+
+### Calibration after the PreCompact merge (19 Oct 2026)
+
+AMEM-105 merge verification ran all four CI shard commands below, including coverage, with Bun 1.4.3
+and Node 25.8.1 on macOS. Every shard printed its complete summary. Shard 3 reported 2193 tests,
+below its previous minimum of 2311, so all four minima were recalculated. The total grew by 35 tests
+and three files from the Hermes and DSH calibration.
+
+| Shard | Reported tests | Files | Minimum | Failures |
+|-------|---------------:|------:|--------:|---------:|
+| 1 | 2452 | 230 | 2329 | 36 |
+| 2 | 2244 | 229 | 2131 | 23 |
+| 3 | 2193 | 229 | 2083 | 23 |
+| 4 | 2091 | 229 | 1986 | 16 |
+| Total | 8980 | 917 | | 98 |
+
+These are completed discovery counts, including skipped and failed tests. The run was red: 8825 passed,
+57 skipped and 98 failed, including browser, process-identity, installer and Chroma assertions. Verification
+used a disposable HOME, temporary directories and caches inside the worktree; an OS sandbox refused writes
+and deletes elsewhere. Chrome Headless Shell started inside that sandbox, but an animation-frame probe
+received no callback. A stale summary-skip spy expectation was corrected to require the explicit `skipped`
+outcome, and its focused rerun passed all 16 tests.
+
+### Calibration after the Hermes and DSH test additions (19 Oct 2026)
+
+AMEM-112 merge verification ran all four shards with Bun 1.4.3 on macOS using the command below,
+including coverage. Every shard printed its complete summary. Shard 2 reported 2241 tests,
+below its previous minimum of 2258; the minima were recalculated for all four shards.
+
+| Shard | Reported tests | Files | Minimum |
+|-------|---------------:|------:|--------:|
+| 1 | 2216 | 229 | 2105 |
+| 2 | 2241 | 229 | 2128 |
+| 3 | 2433 | 228 | 2311 |
+| 4 | 2055 | 228 | 1952 |
+| Total | 8945 | 914 | |
+
+The local run reported 142 failures involving browser startup, installer assertions, native compiler setup
+and temporary-file isolation. The table records completed test discovery; those assertions remained red.
+The run's OS sandbox blocked deletion outside the worktree and writes to the real user home.
+Keep SQLite fixture paths under `tmpdir()` so the runner's `TMPDIR` contains database and journal cleanup;
+the foreign-key and timeline-tie regressions now follow that rule.
+
+### Calibration after the read-gate removal (18 Oct 2026)
 
 AMEM-98 removed the old read-gate tests. Shard 1 reported fewer tests than the
 device-sync calibration measured and fell under its floor; the other shards moved

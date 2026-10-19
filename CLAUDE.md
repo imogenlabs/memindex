@@ -1,11 +1,43 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-19, AMEM-113 Codex subagent memory and AMEM-95 DeepSeek rewrite)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, Codex subagent memory, search guidance and PreCompact)
 >
 > **Codex subagents:** fresh subagents receive the memory timeline through `SubagentStart`.
 > Confirmed forks keep their inherited context; missing or unreadable rollout metadata falls back to injection.
 > Review and trust changed hooks in interactive Codex after updating. AMEM-113 explicitly authorizes
-> related local tests, typecheck, build and preflight in its worktree; the general local-test ban remains.
+> related local tests, the full suite, typecheck, build and preflight in its worktree; the general local-test ban remains.
+>
+> **Search guidance:** worker recall starts with `search`, checks surrounding records with `timeline`, then fetches
+> selected IDs with `get_observations`. The agent chooses relevance; `mem_search` guided mode remains optional and
+> automatic mode is a title-word heuristic for quick checks. Server and legacy `server-beta` recall starts with
+> `observation_search`, then uses `observation_context` with a focused query and limit on the selected server project.
+> Native-memory interception retains its automatic supplementation; deliberate recall uses the runtime's search tools.
+> Worker MCP search, timeline and observation details expand the checkout's current project to its older keys;
+> timeline anchors and surrounding context keep that scope, including platform filters.
+> AMEM-110 merge verification explicitly authorizes related local tests, the full suite, typecheck, local build
+> and preflight in this worktree only. Verification uses a disposable HOME, caches and temporary directories here,
+> with an OS guard against external writes and deletes. The authorization does not permit touching live memory stores.
+>
+> **Before compaction:** Claude Code's manual and automatic PreCompact hooks synchronously spool the
+> current assistant turn through the existing summarize path. In worker runtime the hook then waits up to
+> 90 seconds for that captured turn's handoff and storage confirmation (or an explicit skip), before returning.
+> Stop and PreCompact share the transcript turn identity; handoff and completion markers survive spool removal
+> and worker restarts for the seven-day retry window, so unchanged turns do not request another summary.
+> Retained captures retry during the wait. An unconfirmed handoff never reports success, even with an empty buffer.
+> Completion follows only the captured message: older parked or pending summaries do not block it.
+> Tracking survives parking and operator-approved resends; parking alone never confirms completion.
+> Discarded observer replies and observation-only storage never confirm a summary; only summary storage or an explicit skip does.
+> A worker outage or deadline lets compaction continue; queued capture remains in the normal pipeline.
+> Endless Mode only renders the transcript/stored rows and never generates a second summary.
+> The normal compact SessionStart fallback prefers live context over a pre-compaction cache, keeping the
+> cache for outages. The installer checks that the copied plugin has a synchronous summary hook.
+> AMEM-105 merge verification explicitly authorizes related tests, the full suite, typecheck, build and preflight in this worktree;
+> temporary test data stays inside it and no live worker is started.
+>
+> **Hermes config encoding:** edits preserve a leading UTF-8 BOM and existing line endings, including restoring
+> a BOM-only file after uninstall. Indented root keys are refused, including after YAML directives and `---`.
+> Regression tests: `tests/hermes-config-yaml-bom.test.ts`. AMEM-112 merge verification explicitly authorizes
+> the related tests, full suite, typecheck, local build and `/Volumes/Workspace/_tools/preflight.sh` in this worktree.
 >
 > **DeepSeek Harness:** the plugin source, tool schemas, worker client and transcript mapping are independently rewritten.
 > Recall keeps all five tools; automatic capture stays with the transcript watcher. Historical legal notices are retained
@@ -67,8 +99,9 @@
 > worker readiness and local capture with those keys still present. Existing database contents are kept, including
 > inert legacy tables and row provenance fields. Chroma, hosted-server and Team behavior are unchanged.
 >
-> **CI calibration and test isolation:** the four shard count guards were remeasured after merging the integration
-> tests and Codex startup-memory regressions; counts, margins and commands are in `docs/ci.md`.
+> **CI calibration and test isolation:** the latest AMEM-113 merge validation completed all four shards,
+> but the local suite remains red on adoption and browser fixtures. Counts, recalibrated floors and
+> verification limits are in `docs/ci.md`; Linux CI still needs to validate the merged branch.
 > SQLite, installer and Chroma SSL fixtures keep temporary data in their owned directories.
 > Fresh-install process tests use a private directory,
 > preserving the shared run's settings and logs. CLI data tests reset cached endpoints when switching fixtures.

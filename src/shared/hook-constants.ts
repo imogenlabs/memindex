@@ -5,6 +5,9 @@
  */
 const SESSION_INIT_HOOK_CAP_MS = 15_000;
 
+/** Leave 30 seconds of Claude Code's 120-second hook cap for capture and exit. */
+export const PRECOMPACT_SUMMARY_TIMEOUT_MS = 90_000;
+
 export const HOOK_TIMEOUTS = {
   HEALTH_CHECK: 3000,         // Worker health check (3s — healthy worker responds in <100ms)
   API_REQUEST: 30000,         // Hook API calls should outlive health probes but stay below hook caps

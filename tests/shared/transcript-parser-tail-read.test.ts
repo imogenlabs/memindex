@@ -101,6 +101,19 @@ describe('transcript-parser tail read', () => {
     expect(extractLastAssistantModel(path, opts)).toBe('claude-sonnet-4-5');
   });
 
+  it('uses the newest assistant identity even when its text comes from an older chunk', () => {
+    const older = { ...JSON.parse(assistantLine('Previous answer')), uuid: 'older-turn' };
+    const newest = { ...JSON.parse(toolOnlyAssistantLine('Bash')), uuid: 'newest-turn' };
+    writeFileSync(path, [JSON.stringify(older), toolResultLine(3000), JSON.stringify(newest), userLine('/compact')].join('\n') + '\n');
+    const options = { includeTurnId: true, initialBytes: 128, maxChunkBytes: 1024 };
+    expect(extractLastAssistantTurn(path, false, options)).toEqual({
+      text: 'Previous answer', model: 'claude-opus-4-1', turnId: 'newest-turn',
+    });
+    delete newest.uuid;
+    writeFileSync(path, [JSON.stringify(older), toolResultLine(3000), JSON.stringify(newest)].join('\n') + '\n');
+    expect(extractLastAssistantTurn(path, false, options).turnId).toBeUndefined();
+  });
+
   it('does not return a tool-only synthesis from a partial window when real text lies further back', () => {
     // Tail: real text, then 3 KB filler, then a tool-only assistant turn at the very end.
     // A 512 B first window sees ONLY the tool-only turn. The pure parser would

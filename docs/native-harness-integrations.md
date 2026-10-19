@@ -19,6 +19,14 @@ After updating, review and trust changed hooks when interactive Codex prompts yo
 then restart sessions opened before trusting them. `codex exec` cannot prompt for
 hook trust. The installer does not update already-running sessions.
 
+## Claude Code
+
+The plugin saves the current assistant turn before both manual and automatic compaction. It waits up to 90 seconds for that capture to be handed off and its summary stored, or deliberately skipped. If the turn was already captured at Stop, compaction waits for that summary or reuses its completion rather than requesting another one. This reuse lasts through worker restarts for seven days. Turns without a readable transcript identity are captured separately.
+
+Captures blocked by a temporary processing failure retry during the wait. A worker outage or deadline lets compaction continue, with queued capture left for normal processing. A handoff lost before storage never reports success; transcript replay remains the recovery path for a lost in-memory batch. Server runtime uses its existing end-of-turn pipeline.
+
+On the next SessionStart, Endless Mode points Claude at the session record. It renders the transcript and existing memory without generating another summary. If the transcript is unavailable, the reconstructed record includes stored summaries. With Endless Mode off or unable to render, compact SessionStart reads fresh context, using cached context only if the worker cannot answer. The installer verifies the copied plugin includes the compaction hook; `npx memindex repair` replaces an incomplete installation.
+
 ## Pi
 
 ```sh
