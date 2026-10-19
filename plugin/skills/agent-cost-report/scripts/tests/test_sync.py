@@ -41,7 +41,7 @@ class Sync(unittest.TestCase):
 
     def test_default_destinations_are_the_four_mirrors_only(self):
         d = sync.destinations(repo_root="/r")
-        self.assertEqual(d, [f"/r/{m}/skills/agent-cost-report" for m in ("memindex-cursor", "memindex-grok-bot", "cowork", "openclaw")])
+        self.assertEqual(d, [f"/r/{m}/skills/agent-cost-report" for m in ("integrations/cursor", "integrations/grok-bot", "integrations/cowork", "integrations/openclaw")])
 
     def test_cli_exit_code(self):
         r = subprocess.run([sys.executable, _paths.ACR_PY, "sync-check", "--dest", self.dests[0]], capture_output=True, text=True)

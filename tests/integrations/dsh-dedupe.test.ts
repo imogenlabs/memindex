@@ -1,4 +1,4 @@
-// Adapted from Bleed00/dsh-claude-mem, Apache-2.0; see dsh/LICENSE.
+// Adapted from Bleed00/dsh-claude-mem, Apache-2.0; see integrations/dsh/LICENSE.
 import { describe, expect, it } from 'bun:test'
 import { dedupeObservations, dedupeRenderedTable, observationFingerprint } from '../../src/integrations/dsh-plugin/dedupe.js'
 import type { MemObservation } from '../../src/integrations/dsh-plugin/types.js'

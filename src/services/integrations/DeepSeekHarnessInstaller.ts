@@ -27,7 +27,7 @@ export function findDshPackage(): string | null {
   const roots = [MARKETPLACE_ROOT];
   if (process.env.MEMINDEX_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
   for (const root of roots) {
-    const dir = join(root, 'dsh');
+    const dir = join(root, 'integrations', 'dsh');
     if (existsSync(join(dir, 'package.json')) && existsSync(join(dir, 'lib', 'index.js'))) return dir;
   }
   return null;

@@ -18,11 +18,11 @@ export const PI_EXTENSION_BUILD_OPTIONS = {
 export function preparePiExtensionBuild(root = SOURCE_ROOT) {
   // Snapshot every notice before the release build creates or changes output files.
   const attributionFiles = [
-    ['LICENSE.txt', join(root, 'pi', 'THIRD-PARTY-LICENSE.txt')],
+    ['LICENSE.txt', join(root, 'integrations', 'pi', 'THIRD-PARTY-LICENSE.txt')],
     ['CLAUDE-MEM-LICENSE.txt', join(root, 'LICENSE')],
     ['CLAUDE-MEM-NOTICE.txt', join(root, 'NOTICE')],
-    ['TYPEBOX-LICENSE.txt', join(root, 'pi', 'TYPEBOX-LICENSE.txt')],
-    ['TYPEBOX-PROVENANCE.json', join(root, 'pi', 'TYPEBOX-PROVENANCE.json')],
+    ['TYPEBOX-LICENSE.txt', join(root, 'integrations', 'pi', 'TYPEBOX-LICENSE.txt')],
+    ['TYPEBOX-PROVENANCE.json', join(root, 'integrations', 'pi', 'TYPEBOX-PROVENANCE.json')],
   ].map(([name, path]) => ({ name, contents: readFileSync(path) }));
   const expected = JSON.parse(attributionFiles.find(file => file.name === 'TYPEBOX-PROVENANCE.json').contents.toString('utf8'));
   const declared = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).devDependencies?.typebox;
@@ -46,9 +46,9 @@ export function preparePiExtensionBuild(root = SOURCE_ROOT) {
 export function preflightDshAttribution(root = SOURCE_ROOT) {
   const projectLicense = readFileSync(join(root, 'LICENSE'));
   const projectNotice = readFileSync(join(root, 'NOTICE'));
-  const dshLicense = readFileSync(join(root, 'dsh', 'LICENSE'));
-  const dshNotice = readFileSync(join(root, 'dsh', 'NOTICE'));
-  readFileSync(join(root, 'dsh', 'THIRD-PARTY-LICENSES.txt'));
+  const dshLicense = readFileSync(join(root, 'integrations', 'dsh', 'LICENSE'));
+  const dshNotice = readFileSync(join(root, 'integrations', 'dsh', 'NOTICE'));
+  readFileSync(join(root, 'integrations', 'dsh', 'THIRD-PARTY-LICENSES.txt'));
   if (!dshLicense.subarray(0, projectLicense.length).equals(projectLicense) || !dshNotice.includes(projectNotice)) {
     throw new Error('DSH must carry the complete current project LICENSE and NOTICE.');
   }

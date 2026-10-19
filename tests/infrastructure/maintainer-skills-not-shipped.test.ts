@@ -15,10 +15,10 @@ const MAINTAINER_SKILL_DIR = join(PROJECT_ROOT, '.claude/skills/version-bump');
 
 const SHIPPED_SKILL_ROOTS = [
   'plugin/skills',
-  'cowork/skills',
-  'memindex-cursor/skills',
-  'memindex-grok-bot/skills',
-  'openclaw/skills',
+  'integrations/cowork/skills',
+  'integrations/cursor/skills',
+  'integrations/grok-bot/skills',
+  'integrations/openclaw/skills',
 ];
 
 const MARKETPLACE_MANIFESTS = [

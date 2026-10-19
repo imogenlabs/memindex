@@ -6,7 +6,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 /**
- * openclaw/install.sh is what someone runs to put MemIndex on an OpenClaw
+ * integrations/openclaw/install.sh is what someone runs to put MemIndex on an OpenClaw
  * gateway. It must never fetch or name the original project, and while MemIndex
  * gets MemIndex only from its public release (the built `memindex` npm package),
  * checks the download against the published sha512 before it writes anything,
@@ -14,7 +14,7 @@ import { join } from 'path';
  */
 
 const PROJECT_ROOT = join(import.meta.dir, '../..');
-const INSTALL_SCRIPT = join(PROJECT_ROOT, 'openclaw/install.sh');
+const INSTALL_SCRIPT = join(PROJECT_ROOT, 'integrations/openclaw/install.sh');
 const FORBIDDEN = [/thedotmack/i, /claude-mem\.git/i, /cmem\.ai/i];
 
 const MARKETPLACE_MANIFESTS = [
@@ -24,7 +24,7 @@ const MARKETPLACE_MANIFESTS = [
 ];
 
 describe('openclaw installer names only MemIndex', () => {
-  for (const relPath of ['openclaw/install.sh', 'openclaw/test-install.sh', 'openclaw/SKILL.md']) {
+  for (const relPath of ['integrations/openclaw/install.sh', 'integrations/openclaw/test-install.sh', 'integrations/openclaw/SKILL.md']) {
     it(`${relPath} never names or fetches the original project`, () => {
       const text = readFileSync(join(PROJECT_ROOT, relPath), 'utf-8');
       for (const pattern of FORBIDDEN) {
@@ -78,7 +78,7 @@ describe.skipIf(process.platform === 'win32')('openclaw installer with no releas
         timeout: 20_000,
       });
 
-      console.log(`openclaw/install.sh printed:\n${result.stdout}${result.stderr}`);
+      console.log(`integrations/openclaw/install.sh printed:\n${result.stdout}${result.stderr}`);
 
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('MemIndex is not released yet');
@@ -100,10 +100,10 @@ describe.skipIf(process.platform === 'win32')('openclaw installer with no releas
 function fakeRegistry(work: string, { tamper = false } = {}): string {
   const version = '9.9.9';
   const pkg = join(work, 'pkgsrc', 'package');
-  for (const dir of ['openclaw/dist', 'plugin/scripts']) mkdirSync(join(pkg, dir), { recursive: true });
+  for (const dir of ['integrations/openclaw/dist', 'plugin/scripts']) mkdirSync(join(pkg, dir), { recursive: true });
   writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'memindex', version }));
-  writeFileSync(join(pkg, 'openclaw/dist/index.js'), 'export default {};\n');
-  writeFileSync(join(pkg, 'openclaw/openclaw.plugin.json'), JSON.stringify({ id: 'memindex' }));
+  writeFileSync(join(pkg, 'integrations/openclaw/dist/index.js'), 'export default {};\n');
+  writeFileSync(join(pkg, 'integrations/openclaw/openclaw.plugin.json'), JSON.stringify({ id: 'memindex' }));
   writeFileSync(join(pkg, 'plugin/scripts/worker-service.cjs'), '// worker\n');
 
   const source = join(work, 'registry', 'memindex');
@@ -151,7 +151,7 @@ describe.skipIf(process.platform === 'win32')('openclaw installer downloads the 
       const result = runInstallerSteps(work, fakeRegistry(work), `resolve_release\nfetch_release "${out}"`);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('Checksum verified for MemIndex 9.9.9');
-      expect(existsSync(join(out, 'release/package/openclaw/dist/index.js'))).toBe(true);
+      expect(existsSync(join(out, 'release/package/integrations/openclaw/dist/index.js'))).toBe(true);
       expect(existsSync(join(out, 'release/package/plugin/scripts/worker-service.cjs'))).toBe(true);
     } finally {
       rmSync(work, { recursive: true, force: true });

@@ -3,7 +3,7 @@
 This module contains the public `Schema`, `defineTool` and `createUserMessage`
 helpers compiled from the package versions in `provenance.json`. Their behavior
 and strict tool validation come from the DSH SDK; this plugin does not replace
-the host runtime. License texts ship in `dsh/THIRD-PARTY-LICENSES.txt`.
+the host runtime. License texts ship in `integrations/dsh/THIRD-PARTY-LICENSES.txt`.
 
 The SDK packages have optional host peer graphs that some package managers
 resolve eagerly, including unpublished peers. Keep them out of the root

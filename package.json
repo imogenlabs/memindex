@@ -53,11 +53,11 @@
     "plugin/sqlite",
     "plugin/skills",
     "plugin/ui",
-    "openclaw",
-    "omp",
-    "hermes",
-    "pi",
-    "dsh",
+    "integrations/openclaw",
+    "integrations/omp",
+    "integrations/hermes",
+    "integrations/pi",
+    "integrations/dsh",
     "NOTICE"
   ],
   "engines": {

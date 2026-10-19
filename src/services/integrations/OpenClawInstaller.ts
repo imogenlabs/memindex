@@ -39,7 +39,7 @@ const OPENCLAW_MARKETPLACE_ROOTS = [
 
 export function findPreBuiltPluginDirectory(): string | null {
   for (const root of OPENCLAW_MARKETPLACE_ROOTS) {
-    const openclawDistDirectory = path.join(root, 'openclaw', 'dist');
+    const openclawDistDirectory = path.join(root, 'integrations', 'openclaw', 'dist');
     const pluginEntryPoint = path.join(openclawDistDirectory, 'index.js');
     if (existsSync(pluginEntryPoint)) {
       return openclawDistDirectory;
@@ -51,7 +51,7 @@ export function findPreBuiltPluginDirectory(): string | null {
 
 export function findPluginManifestPath(): string | null {
   for (const root of OPENCLAW_MARKETPLACE_ROOTS) {
-    const manifestPath = path.join(root, 'openclaw', 'openclaw.plugin.json');
+    const manifestPath = path.join(root, 'integrations', 'openclaw', 'openclaw.plugin.json');
     if (existsSync(manifestPath)) {
       return manifestPath;
     }
@@ -62,7 +62,7 @@ export function findPluginManifestPath(): string | null {
 
 export function findPluginSkillsDirectory(): string | null {
   for (const root of OPENCLAW_MARKETPLACE_ROOTS) {
-    const skillsDirectory = path.join(root, 'openclaw', 'skills');
+    const skillsDirectory = path.join(root, 'integrations', 'openclaw', 'skills');
     if (existsSync(skillsDirectory)) {
       return skillsDirectory;
     }
@@ -146,8 +146,8 @@ export function installOpenClawPlugin(): number {
   const preBuiltDistDirectory = findPreBuiltPluginDirectory();
   if (!preBuiltDistDirectory) {
     console.error('Could not find pre-built OpenClaw plugin bundle.');
-    console.error('  Expected at: openclaw/dist/index.js');
-    console.error('  Ensure the npm package includes the openclaw directory.');
+    console.error('  Expected at: integrations/openclaw/dist/index.js');
+    console.error('  Ensure the npm package includes the integrations/openclaw directory.');
     return 1;
   }
 

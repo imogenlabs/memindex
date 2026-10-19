@@ -24,7 +24,7 @@ import {
  * `memory.provider` in `$HERMES_HOME/config.yaml`; MCP servers are listed
  * under `mcp_servers`. This installer:
  *
- *  - copies the provider (hermes/memindex/) to `$HERMES_HOME/plugins/memindex/`,
+ *  - copies the provider (integrations/hermes/memindex/) to `$HERMES_HOME/plugins/memindex/`,
  *  - sets `memory.provider: memindex`,
  *  - adds `mcp_servers.memindex` (MemIndex's search tools) unless an entry of
  *    that name is already there and is not ours.
@@ -70,7 +70,7 @@ export function findHermesPluginSource(): string | null {
   const roots = [MARKETPLACE_ROOT];
   if (process.env.MEMINDEX_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
   for (const root of roots) {
-    const candidate = path.join(root, 'hermes', HERMES_PLUGIN_NAME);
+    const candidate = path.join(root, 'integrations', 'hermes', HERMES_PLUGIN_NAME);
     if (OWNED_FILES.every(name => existsSync(path.join(candidate, name)))) return candidate;
   }
   return null;
@@ -111,7 +111,7 @@ export function installHermesIntegration(): number {
   const source = findHermesPluginSource();
   if (!source) {
     console.error('Could not find the Hermes plugin shipped with memindex.');
-    console.error('  Expected at: <marketplace>/hermes/memindex/');
+    console.error('  Expected at: <marketplace>/integrations/hermes/memindex/');
     console.error('  Re-run `npx memindex install` to populate the marketplace,');
     console.error('  or set MEMINDEX_DEV_HOOK_SOURCE=1 to resolve from the cwd (dev only).');
     return 1;

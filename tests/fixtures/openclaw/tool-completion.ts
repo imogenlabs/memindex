@@ -46,7 +46,7 @@ try {
   }
   return Response.json({candidates:[{content:{parts:[{text:'<observation><type>discovery</type><title>Owned OpenClaw tool</title></observation>'}]}}],usageMetadata:{promptTokenCount:100,candidatesTokenCount:20,totalTokenCount:120}});
  }});port=server.port;cleanup.push(()=>server.stop(true));
- const {default:register}=await import(process.env.MEMINDEX_OPENCLAW_MODULE || '../../../openclaw/src/index.ts');
+ const {default:register}=await import(process.env.MEMINDEX_OPENCLAW_MODULE || '../../../integrations/openclaw/src/index.ts');
  const hooks = new Map<string,Function>();
  register({id:'owned',name:'owned',source:'owned',config:{},pluginConfig:{workerPort:port,workerHost:'127.0.0.1',syncMemoryFile:false},
   logger:{info(){},warn(){},error(){}},runtime:{channel:{}},registerService(){},registerCommand(){},on(name:string,callback:Function){hooks.set(name,callback)}} as any);

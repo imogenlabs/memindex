@@ -1,17 +1,17 @@
 # Repository layout decisions
 
 The [repository map](../README.md#repository-map) lists every tracked top-level
-folder, including hidden folders. MemIndex maintains the retained code and
-integrations; that does not change the authorship or required notices of inherited
-code. A directory is not dead merely because the worker does not import it.
+folder, including hidden folders, and each package under `integrations/`.
+MemIndex maintains the retained code and integrations; that does not change the
+authorship or required notices of inherited code. A directory is not dead merely because the worker does not import it.
 
 ## Retained features and distribution inputs
 
 `package.json` explicitly ships the plugin, agent marketplace manifests,
 OpenClaw, OMP, Hermes, Pi and DeepSeek Harness assets. The build reads their
 manifests, bundles integration code and checks distribution inputs. In particular,
-`pi/` contains required attribution rather than extension source; the source lives
-under `src/integrations/`.
+`integrations/pi/` contains required attribution rather than extension source;
+the source lives under `src/integrations/`.
 
 `scripts/check-shipped-content.cjs` checks the main plugin and the Cowork, Cursor,
 Grok Bot and OpenClaw distributions. `tests/infrastructure/plugin-distribution.test.ts`
@@ -27,12 +27,12 @@ executable email-corpus processor, not a dataset or an empty scaffold. Both stay
 `plugin/modes/` includes translated coding modes, email investigation, law study
 and token observation. These are features and remain in place. The notification
 and bot integrations under `src/services/integrations/` also remain. This cleanup
-does not remove behavior or consolidate integration paths.
+does not remove behavior. Agent packages live under `integrations/`.
 
 ## Supporting folders
 
-The CI workflows read `scripts/`, `src/`, `tests/`, `docker/`, `hermes/`,
-`openclaw/` and `site/`. `vitest.config.ts` selects `vitest/*.test.ts`;
+The CI workflows read `scripts/`, `src/`, `tests/`, `docker/`, `integrations/hermes/`,
+`integrations/openclaw/` and `site/`. `vitest.config.ts` selects `vitest/*.test.ts`;
 `tests/integration/opencode-installer.test.ts` reads
 `fixtures/hosts/opencode-mcp.json`. `scripts/eval-read-gate.ts` reads `evals/`.
 Those evaluation cases include the earlier Read-blocking behavior; their presence
@@ -46,7 +46,7 @@ supporting material, not runtime storage of a user's memory.
 
 The hidden plugin folders provide host discovery and manifests.
 `scripts/sync-plugin-manifests.js` reads the Claude Code, Codex, Qoder and Cursor
-manifests; the Grok Bot manifest points into `memindex-grok-bot/`.
+manifests; the Grok Bot manifest points into `integrations/grok-bot/`.
 `.agents/plugins/marketplace.json` is explicitly included in the npm package.
 
 ## Workspace and historical material

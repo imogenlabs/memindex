@@ -16,10 +16,10 @@ describe('installed harness bundles', () => {
       const prepared = preparePiExtensionBuild();
       buildSync({ ...prepared.options, outfile: file });
       for (const attribution of prepared.attributionFiles) writeFileSync(join(dir, attribution.name), attribution.contents);
-      expect(readFileSync(join(dir, 'LICENSE.txt'))).toEqual(readFileSync('pi/THIRD-PARTY-LICENSE.txt'));
+      expect(readFileSync(join(dir, 'LICENSE.txt'))).toEqual(readFileSync('integrations/pi/THIRD-PARTY-LICENSE.txt'));
       expect(readFileSync(join(dir, 'CLAUDE-MEM-LICENSE.txt'))).toEqual(readFileSync('LICENSE'));
       expect(readFileSync(join(dir, 'CLAUDE-MEM-NOTICE.txt'))).toEqual(readFileSync('NOTICE'));
-      expect(readFileSync(join(dir, 'TYPEBOX-LICENSE.txt'))).toEqual(readFileSync('pi/TYPEBOX-LICENSE.txt'));
+      expect(readFileSync(join(dir, 'TYPEBOX-LICENSE.txt'))).toEqual(readFileSync('integrations/pi/TYPEBOX-LICENSE.txt'));
       const provenance = JSON.parse(readFileSync(join(dir, 'TYPEBOX-PROVENANCE.json'), 'utf8'));
       expect(provenance.version).toBe('1.1.24');
       expect(createHash('sha256').update(readFileSync(join(dir, 'TYPEBOX-LICENSE.txt'))).digest('hex')).toBe(provenance.licenseSha256);
@@ -38,10 +38,10 @@ describe('installed harness bundles', () => {
   it('refuses absent Pi attribution before build output is created', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cmem-pi-attribution-missing-'));
     try {
-      mkdirSync(join(dir, 'pi'));
+      mkdirSync(join(dir, 'integrations', 'pi'), { recursive: true });
       writeFileSync(join(dir, 'LICENSE'), readFileSync('LICENSE'));
       writeFileSync(join(dir, 'NOTICE'), readFileSync('NOTICE'));
-      writeFileSync(join(dir, 'pi', 'THIRD-PARTY-LICENSE.txt'), readFileSync('pi/THIRD-PARTY-LICENSE.txt'));
+      writeFileSync(join(dir, 'integrations', 'pi', 'THIRD-PARTY-LICENSE.txt'), readFileSync('integrations/pi/THIRD-PARTY-LICENSE.txt'));
       expect(() => preparePiExtensionBuild(dir)).toThrow();
       expect(existsSync(join(dir, 'dist'))).toBe(false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -50,14 +50,14 @@ describe('installed harness bundles', () => {
   it('refuses resolved TypeBox version or text drift rather than stamping an old notice', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cmem-pi-attribution-drift-'));
     try {
-      mkdirSync(join(dir, 'pi'));
-      for (const file of ['LICENSE', 'NOTICE', 'pi/THIRD-PARTY-LICENSE.txt', 'pi/TYPEBOX-LICENSE.txt', 'pi/TYPEBOX-PROVENANCE.json']) writeFileSync(join(dir, file), readFileSync(file));
+      mkdirSync(join(dir, 'integrations', 'pi'), { recursive: true });
+      for (const file of ['LICENSE', 'NOTICE', 'integrations/pi/THIRD-PARTY-LICENSE.txt', 'integrations/pi/TYPEBOX-LICENSE.txt', 'integrations/pi/TYPEBOX-PROVENANCE.json']) writeFileSync(join(dir, file), readFileSync(file));
       writeFileSync(join(dir, 'package.json'), JSON.stringify({ devDependencies: { typebox: '1.1.24' } }));
       const dependency = join(dir, 'node_modules', 'typebox');
       mkdirSync(join(dependency, 'build'), { recursive: true });
       writeFileSync(join(dependency, 'package.json'), JSON.stringify({ name: 'typebox', version: '1.1.25', license: 'MIT', exports: { '.': './build/index.mjs' } }));
       writeFileSync(join(dependency, 'build', 'index.mjs'), 'export {};');
-      writeFileSync(join(dependency, 'license'), readFileSync('pi/TYPEBOX-LICENSE.txt'));
+      writeFileSync(join(dependency, 'license'), readFileSync('integrations/pi/TYPEBOX-LICENSE.txt'));
       expect(() => preparePiExtensionBuild(dir)).toThrow('Resolved TypeBox does not match');
       expect(existsSync(join(dir, 'dist'))).toBe(false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
