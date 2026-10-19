@@ -1,6 +1,12 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-99 local write authorization)
+> ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-103 Hermes integration fixes)
+>
+> **Hermes:** recall strips protected sections before either transport and skips prompts with no public query.
+> Config edits preserve header comments (including empty mappings) and insert missing blocks before YAML `...`.
+> Installation and plugin placement default to `%LOCALAPPDATA%\hermes` on Windows, with an explicit `HERMES_HOME`
+> taking precedence. AMEM-103 explicitly authorizes the Hermes installer/Python tests, typecheck and local build;
+> the general local-test ban remains for other suites.
 >
 > **Local worker write authorization:** every unsafe HTTP method now requires the per-install
 > `worker-secret` (random 256-bit value, owner-only file in the data directory) and same-origin
