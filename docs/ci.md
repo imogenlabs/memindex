@@ -17,17 +17,26 @@ measure all four again and set each minimum to `floor(N * 0.95)`, using Bun's re
 tests. Compare the total too: a reshuffle can shrink one shard while growing another. A missing summary or a run
 that stopped early needs investigation before changing a guard.
 
-### Calibration after the device-sync removal (18 Oct 2026)
+### Calibration after the read-gate removal (18 Oct 2026)
 
-AMEM-94 removed the retired suites. Measured with Bun 1.4.3 on isolated Linux:
+AMEM-98 removed the old read-gate tests. Shard 1 reported fewer tests than the
+device-sync calibration measured and fell under its floor; the other shards moved
+when files were redistributed, so shard 2 now reports more than before. Measured
+with Bun 1.4.3 on isolated Linux (CI run on `main`, 9f5f6896):
 
 | Shard | Reported tests | Files | Minimum |
 |-------|---------------:|------:|--------:|
-| 1 | 2397 | 227 | 2277 |
-| 2 | 2196 | 227 | 2086 |
-| 3 | 2179 | 227 | 2070 |
-| 4 | 2105 | 227 | 1999 |
-| Total | 8877 | 908 | |
+| 1 | 2256 | 228 | 2143 |
+| 2 | 2377 | 227 | 2258 |
+| 3 | 2207 | 227 | 2096 |
+| 4 | 2049 | 227 | 1946 |
+| Total | 8889 | 909 | |
+
+A shard under its minimum is either a calibration failure (the shard ran all it
+had and the floor is stale) or a run that stopped early, for example a test that
+calls `process.exit(0)`. Tell them apart before touching a floor: a calibration
+failure shows a complete summary line and a normal run time, an early stop shows a
+missing summary or a short run. Then remeasure all four from one run of `main`.
 
 Run from the repository root, with the locked dependencies and built plugin:
 
