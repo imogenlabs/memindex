@@ -204,3 +204,28 @@ Calibration and verification used disposable containers with a read-only source
 mount, in-memory SQLite and a disposable Postgres database. No real user data
 folder was mounted. The arm64 container used
 `MSGPACKR_NATIVE_ACCELERATION_DISABLED=true` to avoid a Bun/native-addon crash.
+
+### Team server access and validation checks
+
+`tests/server/tenant-isolation.test.ts` checks every protected route against
+missing and invalid credentials, cross-team access (including a member's key),
+project limits and all four roles. Each route/role pair gets fresh data; allowed
+roles must receive the route's successful status and expected data. The legacy
+session routes get project-scoped keys because a team-wide key cannot select
+their session. `tests/server/team-server-route-table.test.ts` also requires a
+401 from every protected SQLite route. Public probes and invite redemption
+keep their separate public or token-based contracts.
+
+`tests/server/team-members.test.ts` exercises invalid emails, roles, expiry
+bounds, invite tokens and keys, plus session, event, memory, search and context
+inputs. Each rejected body must return 400 with validation issues and leave
+stored rows unchanged. The snapshot excludes only the API key's `last_used_at`,
+which authentication may legitimately update on a rejected request.
+
+Run these files with `PATH=$HOME/.bun/bin:$PATH bun test <files>` and a disposable
+`MEMINDEX_TEST_POSTGRES_URL` in the isolated verification environment. Do not
+mount a live memory directory. Run the package's `typecheck` script too. To
+prove the role checks detect a regression, temporarily bypass the `if (denial)`
+refusal in `src/server/middleware/postgres-auth.ts` in the disposable copy,
+run the route/role matrix and require a failure, then restore the file and
+require the tests to pass again. Never keep the bypass in the worktree.

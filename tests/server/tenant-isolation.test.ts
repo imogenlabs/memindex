@@ -609,6 +609,7 @@ describe('tenant isolation (AMEM-13)', () => {
 
   for (const [scenario, attackerKey, victimOf, verdictKey] of [
     ['team A key against team B', 'team', () => tenantB.p1, 'verdict'],
+    ['team A member against team B', 'member', () => tenantB.p1, 'verdict'],
     ['team A project-1 key against team B', 'p1', () => tenantB.p1, 'verdict'],
     ['team A project-1 key against team A project 2', 'p1', () => tenantA.p2, 'projectVerdict'],
   ] as const) {
@@ -627,7 +628,8 @@ describe('tenant isolation (AMEM-13)', () => {
         const { method } = methodAndPath(routeKey);
         const verdict = (crossProject ? c.projectVerdict : undefined) ?? c.verdict;
         for (const req of c.build(victim, attacker)) {
-          const res = await http_({ method, ...req, key: tenantA.keys[attackerKey] });
+          const key = attackerKey === 'member' ? tenantA.keys.roles.member : tenantA.keys[attackerKey];
+          const res = await http_({ method, ...req, key });
           const want = req.verdict ?? verdict;
           const leaked = leaks(victim, req, res.text);
           if (leaked.length > 0) failures.push(`${routeKey} -> ${res.status} leaked ${leaked.join(', ')}`);
@@ -663,7 +665,12 @@ describe('tenant isolation (AMEM-13)', () => {
       for (const req of c.build(v, attacker)) {
         for (const [kind, key] of keys) {
           const res = await http_({ method, ...req, key });
-          if (![401, 403].includes(res.status)) failures.push(`${routeKey} with a ${kind} key -> ${res.status}`);
+          const expectedStatus = kind === 'missing' ? 401 : 403;
+          if (res.status !== expectedStatus) failures.push(`${routeKey} with a ${kind} key -> ${res.status}, wanted ${expectedStatus}`);
+          const body = JSON.parse(res.text);
+          if (body.error !== (kind === 'missing' ? 'Unauthorized' : 'Forbidden')) {
+            failures.push(`${routeKey} with a ${kind} key returned ${res.text}`);
+          }
           if (markersOf(v).some(m => res.text.includes(m) && !JSON.stringify(req).includes(m))) {
             failures.push(`${routeKey} with a ${kind} key leaked`);
           }
@@ -765,25 +772,37 @@ describe('tenant isolation (AMEM-13)', () => {
   // AMEM-63 AC4/AC6: every route against each role of one team, each role
   // holding a full read+write key, so the ROLE is what decides. A refusal
   // must come from the permission guard (its own words), and an allowed
-  // role must never meet it. A fresh team per route, because some routes
-  // delete or remove what they touch; within a route a later role may then
-  // get a 404, which is still "allowed".
+  // role must succeed on real data. Each route/role gets a fresh team so
+  // an earlier deletion cannot disguise a broken allowed path as a 404.
   it('every route x every role: allowed exactly when the permission table says, refused by the guard otherwise', async () => {
     const failures: string[] = [];
     let calls = 0;
     for (const [routeKey, c] of Object.entries(CASES)) {
       const { method } = methodAndPath(routeKey);
-      const t = await seedTenant(`matrix-${routeKey.replace(/\W+/g, '-')}`);
-      const attacker: Attacker = { teamId: t.teamId, projectId: t.p1.projectId };
       for (const role of ROLES) {
+        const t = await seedTenant(`matrix-${role}-${routeKey.replace(/\W+/g, '-')}`);
+        const attacker: Attacker = { teamId: t.teamId, projectId: t.p1.projectId };
         const allowed = EXPECTED_PERMISSIONS[c.action].roles.includes(role);
+        let key = t.keys.roles[role];
+        if (routeKey.startsWith('POST /api/sessions/')) {
+          const scoped = newApiKey();
+          await repos.auth.createApiKey({
+            keyHash: scoped.hash, teamId: t.teamId, projectId: t.p1.projectId,
+            actorId: role === 'owner' ? t.ownerUserId : `${role}-${t.label}@example.com`,
+            scopes: ['memories:read', 'memories:write'],
+          });
+          key = scoped.raw;
+        }
         for (const req of c.build(t.p1, attacker)) {
-          const res = await http_({ method, ...req, key: t.keys.roles[role] });
+          const res = await http_({ method, ...req, key });
           calls++;
           const guardRefused = res.status === 403 && GUARD_REFUSALS.some(m => res.text.includes(m));
           if (res.status >= 500) failures.push(`${routeKey} as ${role} -> ${res.status}`);
-          else if (allowed && guardRefused) failures.push(`${routeKey} refused ${role}; the table allows it`);
-          else if (!allowed && !guardRefused) failures.push(`${routeKey} let ${role} through (${res.status}); the table refuses it`);
+          else if (allowed && !(c.ownerStatus ?? [200, 201]).includes(res.status)) {
+            failures.push(`${routeKey} as ${role} -> ${res.status}; expected success (${res.text})`);
+          } else if (allowed && c.ownerSees && !res.text.includes(c.ownerSees(t.p1))) {
+            failures.push(`${routeKey} did not show ${role} their own data`);
+          } else if (!allowed && !guardRefused) failures.push(`${routeKey} let ${role} through (${res.status}); the table refuses it`);
         }
       }
     }

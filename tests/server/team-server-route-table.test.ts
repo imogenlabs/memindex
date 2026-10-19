@@ -193,6 +193,17 @@ describe('server route boundary table', () => {
     });
     for (const [route, c] of Object.entries(CASES)) {
       if (!c.sqlite) continue;
+      if (c.sqlite.kind !== 'public' && route !== 'ALL /api/auth/*splat') {
+        it(`${route}: requires an API key`, async () => {
+          const actual = await request(base, route.split(' ')[0], c.build(victim));
+          expect(actual.status).toBe(401);
+          expect(JSON.parse(actual.text)).toEqual({
+            error: 'Unauthorized',
+            message: 'Missing API key (Authorization: Bearer <key> or X-Api-Key: <key>)',
+          });
+          expect(snapshot()).toBe(before);
+        });
+      }
       it(`${route}: ${c.sqlite.kind ?? 'exact refusal'}`, async () => {
         const method = route.split(' ')[0];
         const actual = await request(base, method, c.build(victim), key);
