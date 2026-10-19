@@ -1,6 +1,12 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-17, after AMEM-87)
+> ## ▶ START HERE — CURRENT STATE (2026-10-18, after AMEM-89 test follow-up)
+>
+> **Team server tests:** the route tables exercise real HTTP handlers and PostgreSQL with isolated schemas.
+> Cross-team probes include a member's team-wide key; missing credentials require 401 and invalid credentials 403.
+> Each allowed role gets fresh data and must succeed, including the project-scoped legacy session routes.
+> Invalid member, invite, key, session, event, memory and query bodies must return 400 without changing stored data.
+> See `docs/coverage-gate.md` for the test files and isolated verification procedure.
 >
 > **Import source safety:** the importer copies the source database and durable journals into a private temp folder
 > before SQLite opens them. The v66 import fixture is built in memory and serialized to disk: closing a file-backed
