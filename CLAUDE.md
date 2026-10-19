@@ -1,6 +1,11 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-19, AMEM-95 DeepSeek add-on rewrite)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, Hermes config and DeepSeek add-on)
+>
+> **Hermes config encoding:** edits preserve a leading UTF-8 BOM and existing line endings, including restoring
+> a BOM-only file after uninstall. Indented root keys are refused, including after YAML directives and `---`.
+> Regression tests: `tests/hermes-config-yaml-bom.test.ts`. AMEM-112 merge verification explicitly authorizes
+> the related tests, full suite, typecheck, local build and `/Volumes/Workspace/_tools/preflight.sh` in this worktree.
 >
 > **DeepSeek Harness:** the plugin source, tool schemas, worker client and transcript mapping are independently rewritten.
 > Recall keeps all five tools; automatic capture stays with the transcript watcher. Historical legal notices are retained
