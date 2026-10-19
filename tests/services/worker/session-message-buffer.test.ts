@@ -140,12 +140,12 @@ describe('SessionMessageBuffer (in-RAM observation buffer)', () => {
     let settled = false;
     const completed = buffer.waitForSummaries(1, 1000).then(result => { settled = true; return result; });
     const later = buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'later' });
-    buffer.confirm(first);
+    buffer.confirm(first, 'stored');
     buffer.confirm(observation);
     buffer.confirm(otherSession);
     await Promise.resolve();
     expect(settled).toBe(false);
-    buffer.confirm(second);
+    buffer.confirm(second, 'stored');
     expect(await completed).toBe(true);
     expect(buffer.getMessagesByIds(1, [later])).toHaveLength(1);
   });
@@ -155,7 +155,7 @@ describe('SessionMessageBuffer (in-RAM observation buffer)', () => {
     const id = buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'claimed' });
     expect(buffer.claimNextMatching(1, () => true)?._persistentId).toBe(id);
     const completed = buffer.waitForSummaries(1, 1000);
-    buffer.confirm(id);
+    buffer.confirm(id, 'stored');
     expect(await completed).toBe(true);
   });
 
@@ -186,7 +186,7 @@ describe('SessionMessageBuffer (in-RAM observation buffer)', () => {
     const completed = buffer.waitForSummaries(1, 1000);
     const later = buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'later' });
     buffer.park(1, [observation, later], 'attempt-2');
-    buffer.confirm(id);
+    buffer.confirm(id, 'stored');
     expect(await completed).toBe(true);
   });
 
@@ -195,5 +195,10 @@ describe('SessionMessageBuffer (in-RAM observation buffer)', () => {
     buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'not stored' });
     // This deliberately exercises the timeout result, not provider latency.
     expect(await buffer.waitForSummaries(1, 5)).toBe(false);
+  });
+
+  test('a targeted wait never treats a missing capture as already stored', async () => {
+    const buffer = new SessionMessageBuffer();
+    expect(await buffer.waitForSummaries(1, 1000, 123)).toBe(false);
   });
 });

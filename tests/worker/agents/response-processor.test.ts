@@ -1370,7 +1370,7 @@ describe('ResponseProcessor', () => {
         'Gemini'
       );
 
-      expect(confirmClaimedMessages).toHaveBeenCalledWith(1);
+      expect(confirmClaimedMessages).toHaveBeenCalledWith(1, 'skipped');
       // With the memory session id known the skip still passes through the
       // store, carrying nothing: no observations and a null summary.
       for (const [, , observations, summary] of mockStoreObservations.mock.calls) {
@@ -1739,7 +1739,7 @@ describe('ResponseProcessor', () => {
 
       await processAgentResponse('<skip_summary reason="noise" />', session, mockDbManager, mockSessionManager, mockWorker, 0, null, 'TestAgent');
 
-      expect(confirmClaimedMessages).toHaveBeenCalledWith(1);
+      expect(confirmClaimedMessages).toHaveBeenCalledWith(1, 'skipped');
       expect(resetProcessingToPending).not.toHaveBeenCalled();
       expect(mockStoreObservations).not.toHaveBeenCalled();
       expect(session.lastSummaryStored).toBe(false);

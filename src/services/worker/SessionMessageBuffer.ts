@@ -4,6 +4,8 @@ import { logger } from '../../utils/logger.js';
 
 export const IDLE_TIMEOUT_MS = 3 * 60 * 1000;
 
+export type SummaryOutcome = 'stored' | 'skipped' | 'discarded';
+
 interface BufferedMessage {
   id: number;
   message: PendingMessage;
@@ -79,14 +81,15 @@ export class SessionMessageBuffer {
     return id;
   }
 
-  /** Remove a stored message by id. Returns 1 if found, 0 otherwise. */
-  confirm(messageId: number): number {
+  /** Remove a consumed message; only storage or an explicit skip confirms a summary. */
+  confirm(messageId: number, summaryOutcome: SummaryOutcome = 'discarded'): number {
     for (const [sessionDbId, list] of this.buffers) {
       const idx = list.findIndex(m => m.id === messageId);
       if (idx !== -1) {
         const [removed] = list.splice(idx, 1);
         if (removed.message.type === 'summarize') {
-          this.events.get(sessionDbId)?.emit('summary-confirmed', messageId);
+          const event = summaryOutcome === 'discarded' ? 'summary-discarded' : 'summary-confirmed';
+          this.events.get(sessionDbId)?.emit(event, messageId);
         }
         this.onMutate?.();
         return 1;
@@ -95,10 +98,11 @@ export class SessionMessageBuffer {
     return 0;
   }
 
-  /** Wait for storage confirmation of the summaries buffered at this instant. */
-  waitForSummaries(sessionDbId: number, timeoutMs?: number): Promise<boolean> {
-    const summaries = (this.buffers.get(sessionDbId) ?? []).filter(m => m.message.type === 'summarize');
-    if (summaries.length === 0) return Promise.resolve(true);
+  /** Wait for storage or explicit skip, optionally scoped to one captured summary. */
+  waitForSummaries(sessionDbId: number, timeoutMs?: number, messageId?: number): Promise<boolean> {
+    const summaries = (this.buffers.get(sessionDbId) ?? []).filter(m =>
+      m.message.type === 'summarize' && (messageId === undefined || m.id === messageId));
+    if (summaries.length === 0) return Promise.resolve(messageId === undefined);
     if (summaries.some(m => m.parked)) return Promise.resolve(false);
     const remaining = new Set(summaries.map(m => m.id));
     const events = this.getEvents(sessionDbId);

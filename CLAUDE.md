@@ -8,6 +8,8 @@
 > Stop and PreCompact share the transcript turn identity; handoff and completion markers survive spool removal
 > and worker restarts for the seven-day retry window, so unchanged turns do not request another summary.
 > Retained captures retry during the wait. An unconfirmed handoff never reports success, even with an empty buffer.
+> Completion follows only the captured message: older parked or pending summaries do not block it.
+> Discarded observer replies and observation-only storage never confirm a summary; only summary storage or an explicit skip does.
 > A worker outage or deadline lets compaction continue; queued capture remains in the normal pipeline.
 > Endless Mode only renders the transcript/stored rows and never generates a second summary.
 > The normal compact SessionStart fallback prefers live context over a pre-compaction cache, keeping the

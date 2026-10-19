@@ -40,13 +40,13 @@ async function ingestHookSpoolEntry(entry: HookSpoolEntry, markHandedOff: () => 
       const completionKey = `confirmed:summarize-${hookSpoolKeyFor('summarize', entry.payload)}`;
       const recordConfirmation = () => store.markHookSpoolEntryConsumed(completionKey, Date.now());
       const outcome = await ingestSummarize({ ...entry.payload, enqueuedAtEpochMs: entry.enqueuedAtEpochMs }, context, {
-        markHandedOff: () => {
+        markHandedOff: (messageId) => {
           markHandedOff();
-          if (!entry.payload.turnId) return;
+          if (!entry.payload.turnId || messageId === undefined) return;
           const sessionDbId = store.findSessionDbIdByContentSessionId(entry.payload.contentSessionId, entry.payload.platformSource)!;
           // Subscribe synchronously at handoff, before the provider can confirm,
           // discard or dispose the buffer. An empty buffer before handoff proves nothing.
-          void context.sessionManager.getMessageBuffer().waitForSummaries(sessionDbId).then(stored => {
+          void context.sessionManager.getMessageBuffer().waitForSummaries(sessionDbId, undefined, messageId).then(stored => {
             if (stored) recordConfirmation();
           }).catch(error => logger.warn('HOOK', 'Could not record summary completion', { completionKey }, error));
         },

@@ -4,7 +4,10 @@ import { mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
+import { ModeManager } from '../../../../src/services/domain/ModeManager.js';
 import { SessionMessageBuffer } from '../../../../src/services/worker/SessionMessageBuffer.js';
+import { SessionManager } from '../../../../src/services/worker/SessionManager.js';
+import { processAgentResponse } from '../../../../src/services/worker/agents/ResponseProcessor.js';
 import { HookSpoolDrainer } from '../../../../src/services/worker/hook-spool-drain.js';
 import { setIngestContext } from '../../../../src/services/worker/http/shared.js';
 import { HookSpoolRoutes } from '../../../../src/services/worker/http/routes/HookSpoolRoutes.js';
@@ -16,28 +19,36 @@ let spool: HookSpool;
 let drainer: HookSpoolDrainer;
 let sessionDbId: number;
 let rejectObservation: boolean;
+let manager: SessionManager;
+let dbManager: any;
 
 beforeEach(() => {
   store = new SessionStore(new Database(':memory:'));
-  buffer = new SessionMessageBuffer();
+  dbManager = {
+    getSessionStore: () => store,
+    getSessionById: (id: number) => store.getSessionById(id),
+    getChromaSync: () => null,
+  };
+  manager = new SessionManager(dbManager);
+  buffer = manager.getMessageBuffer();
   spool = new HookSpool(mkdtempSync(join(tmpdir(), 'precompact-handoff-')));
   drainer = new HookSpoolDrainer(spool);
   sessionDbId = store.createSDKSession('session', 'project', 'prompt', undefined, 'claude');
   rejectObservation = false;
+  spyOn(manager, 'queueObservation').mockImplementation(() => {
+    if (rejectObservation) throw new Error('transient ingest failure');
+    return 1;
+  });
   setIngestContext({
-    dbManager: { getSessionStore: () => store } as any,
-    sessionManager: {
-      getSession: () => undefined,
-      getMessageBuffer: () => buffer,
-      queueObservation: () => { if (rejectObservation) throw new Error('transient ingest failure'); },
-      queueSummarize: (id: number, text: string) => buffer.enqueue(id, { type: 'summarize', last_assistant_message: text }),
-    } as any,
+    dbManager,
+    sessionManager: manager,
     eventBroadcaster: { broadcastObservationQueued() {}, broadcastSummarizeQueued() {} } as any,
     ensureGeneratorRunning: async () => {},
   });
 });
 
 afterEach(() => {
+  manager.removeSessionImmediate(sessionDbId);
   buffer.dispose(sessionDbId);
   drainer.stop();
   store.close();
@@ -59,10 +70,109 @@ function waitForCapture(captureKey: string) {
 function confirmSummary() {
   const message = buffer.claimNextMatching(sessionDbId, () => true);
   expect(message?.type).toBe('summarize');
-  buffer.confirm(message!._persistentId);
+  buffer.confirm(message!._persistentId, 'stored');
 }
 
 describe('PreCompact capture completion', () => {
+  it('does not confirm a capture discarded after two unusable observer responses', async () => {
+    const captureKey = basename(spool.enqueue('summarize', summary), '.json');
+    await drainer.requestDrain();
+    const session = manager.getSession(sessionDbId)!;
+    session.memorySessionId = 'memory';
+    store.ensureMemorySessionIdRegistered(sessionDbId, 'memory');
+    session.lastGeneratorSource = 'summarize';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      session.abortController = new AbortController();
+      const messages = manager.getMessageIterator(sessionDbId);
+      try {
+        expect((await messages.next()).value.type).toBe('summarize');
+        await processAgentResponse('I cannot produce the requested XML.', session, dbManager, manager, undefined, 0, null, 'SDK');
+      } finally {
+        session.abortController.abort();
+        await messages.return(undefined);
+      }
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    expect(buffer.getPendingCount(sessionDbId)).toBe(0);
+    expect(store.getSummaryForSession('memory')).toBeNull();
+    expect(store.isHookSpoolEntryConsumed(`confirmed:${captureKey}`)).toBe(false);
+  });
+
+  for (const olderState of ['parked', 'pending'] as const) {
+    it(`confirms the captured summary independently of an older ${olderState} summary`, async () => {
+      const older = buffer.enqueue(sessionDbId, { type: 'summarize', last_assistant_message: 'Older turn' });
+      if (olderState === 'parked') buffer.park(sessionDbId, [older], 'spent-attempt');
+      const captureKey = basename(spool.enqueue('summarize', summary), '.json');
+      await drainer.requestDrain();
+      const captured = buffer.claimNextMatching(sessionDbId, () => true)!;
+      if (olderState === 'pending') {
+        expect(captured._persistentId).toBe(older);
+        buffer.park(sessionDbId, [older], 'older-attempt');
+      }
+      const current = olderState === 'pending' ? buffer.claimNextMatching(sessionDbId, () => true)! : captured;
+      const session = manager.getSession(sessionDbId)!;
+      session.claimedMessageIds = [current._persistentId];
+      session.lastGeneratorSource = 'summarize';
+      session.memorySessionId = 'memory';
+      store.ensureMemorySessionIdRegistered(sessionDbId, 'memory');
+      const result = await processAgentResponse('<summary><notes>Captured turn stored</notes></summary>', session, dbManager, manager, undefined, 0, null, 'SDK');
+      expect(result?.summaryId).toBeGreaterThan(0);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(store.isHookSpoolEntryConsumed(`confirmed:${captureKey}`)).toBe(true);
+      expect(buffer.getMessagesByIds(sessionDbId, [older])).toHaveLength(1);
+      expect(await waitForCapture(captureKey)).toEqual({ status: 'settled' });
+    });
+  }
+
+  for (const memorySessionId of [null, 'memory']) {
+    it(`confirms an explicit skip with memory session id ${memorySessionId}`, async () => {
+      const captureKey = basename(spool.enqueue('summarize', summary), '.json');
+      await drainer.requestDrain();
+      const session = manager.getSession(sessionDbId)!;
+      session.lastGeneratorSource = 'summarize';
+      const messages = manager.getMessageIterator(sessionDbId);
+      try {
+        expect((await messages.next()).value.type).toBe('summarize');
+        session.memorySessionId = memorySessionId;
+        if (memorySessionId) store.ensureMemorySessionIdRegistered(sessionDbId, memorySessionId);
+        await processAgentResponse('<skip_summary/>', session, dbManager, manager, undefined, 0, null, 'SDK');
+        await new Promise(resolve => setImmediate(resolve));
+        expect(store.isHookSpoolEntryConsumed(`confirmed:${captureKey}`)).toBe(true);
+        expect(await waitForCapture(captureKey)).toEqual({ status: 'settled' });
+      } finally {
+        session.abortController.abort();
+        await messages.return(undefined);
+      }
+    });
+  }
+
+  it('does not confirm a summary when a valid reply stores only observations', async () => {
+    const mode = ModeManager.getInstance() as unknown as { activeMode: unknown; activeModeId: unknown; loadMode(id: string): unknown };
+    const priorMode = mode.activeMode;
+    const priorModeId = mode.activeModeId;
+    const captureKey = basename(spool.enqueue('summarize', summary), '.json');
+    await drainer.requestDrain();
+    const session = manager.getSession(sessionDbId)!;
+    session.lastGeneratorSource = 'summarize';
+    session.memorySessionId = 'memory';
+    store.ensureMemorySessionIdRegistered(sessionDbId, 'memory');
+    const messages = manager.getMessageIterator(sessionDbId);
+    try {
+      mode.loadMode('code');
+      await messages.next();
+      const result = await processAgentResponse('<observation><type>discovery</type><title>Found a setting</title><narrative>A setting controls the hook.</narrative></observation>', session, dbManager, manager, undefined, 0, null, 'SDK');
+      expect(result?.observationIds).toHaveLength(1);
+      expect(result?.summaryId).toBeNull();
+      await new Promise(resolve => setImmediate(resolve));
+      expect(store.isHookSpoolEntryConsumed(`confirmed:${captureKey}`)).toBe(false);
+    } finally {
+      mode.activeMode = priorMode;
+      mode.activeModeId = priorModeId;
+      session.abortController.abort();
+      await messages.return(undefined);
+    }
+  });
+
   it('keeps waiting when a transient observation failure holds the captured summary on disk', async () => {
     spool.enqueue('observation', { contentSessionId: 'session', platformSource: 'claude', toolName: 'Read', toolInput: {}, toolResponse: {} });
     const captureKey = basename(spool.enqueue('summarize', summary), '.json');
