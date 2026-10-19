@@ -202,7 +202,7 @@ describe('observer invalid-output handling (Phase 3 recovery)', () => {
       '<skip_summary reason="noise" />', session, makeDbManager(), sm, makeWorker(), 0, null, 'TestAgent',
     );
 
-    expect(confirmSpy).toHaveBeenCalledWith(14);
+    expect(confirmSpy).toHaveBeenCalledWith(14, 'skipped');
     expect(resetSpy).not.toHaveBeenCalled();
     expect(sm.getMessageBuffer().getPendingCount(14)).toBe(0);
     expect(session.consecutiveInvalidOutputs).toBe(0);

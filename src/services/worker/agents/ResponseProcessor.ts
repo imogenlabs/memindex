@@ -647,7 +647,7 @@ export async function processAgentResponse(
     // same batch, for the same final answer, until the id appeared.
     if (parsed.summary?.skipped) {
       session.lastSummaryStored = false;
-      await sessionManager.confirmClaimedMessages(session.sessionDbId);
+      await sessionManager.confirmClaimedMessages(session.sessionDbId, 'skipped');
       session.earliestPendingTimestamp = null;
       worker?.broadcastProcessingStatus?.();
       return null;
@@ -734,7 +734,8 @@ export async function processAgentResponse(
   // Storage is the irreversible step: confirm the batch at once, before the
   // telemetry and integration side effects below, so an exception in any of
   // them cannot replay an already-stored batch as duplicate observations.
-  await sessionManager.confirmClaimedMessages(session.sessionDbId);
+  await sessionManager.confirmClaimedMessages(session.sessionDbId,
+    result.summaryId !== null ? 'stored' : summary?.skipped ? 'skipped' : 'discarded');
   session.earliestPendingTimestamp = null;
   worker?.broadcastProcessingStatus?.();
 

@@ -329,7 +329,21 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
     case 'claude-code': {
       return {
         title: 'Claude Code: registering plugin',
-        task: async () => `Claude Code: plugin registered ${styleText('green', 'OK')}`,
+        task: async () => {
+          try {
+            const manifest = JSON.parse(readFileSync(join(marketplaceDirectory(), 'plugin/hooks/hooks.json'), 'utf-8'));
+            const groups = manifest.hooks?.PreCompact;
+            const installed = Array.isArray(groups) && groups.some(group =>
+              Array.isArray(group.hooks) && group.hooks.some((hook: { type?: string; command?: string; async?: boolean }) =>
+                hook.type === 'command' && hook.async !== true
+                && typeof hook.command === 'string' && hook.command.includes('hook claude-code summarize')));
+            if (!installed) throw new Error('Session backup before compaction is unavailable. Run `npx memindex repair`.');
+          } catch (error) {
+            recordFailure('Claude Code: hook installation failed', error instanceof Error ? error.message : String(error));
+            return `Claude Code: hook installation failed ${styleText('red', 'FAIL')}`;
+          }
+          return `Claude Code: plugin registered ${styleText('green', 'OK')}`;
+        },
       };
     }
 

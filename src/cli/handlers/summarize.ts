@@ -6,9 +6,12 @@ import type { EventHandler, NormalizedHookInput, HookResult } from '../types.js'
 import { spoolHookEvent } from '../spool-hook-event.js';
 import { logger } from '../../utils/logger.js';
 import { extractLastAssistantTurn, extractLastAssistantModel } from '../../shared/transcript-parser.js';
+import { randomUUID } from 'crypto';
+import { basename } from 'path';
 import { detectObservedBilling } from '../../shared/observed-billing.js';
 import { stripMemoryTags } from '../../utils/tag-stripping.js';
-import { HOOK_EXIT_CODES } from '../../shared/hook-constants.js';
+import { HOOK_EXIT_CODES, PRECOMPACT_SUMMARY_TIMEOUT_MS } from '../../shared/hook-constants.js';
+import { workerHttpRequest } from '../../shared/worker-utils.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { clearInjected } from '../../shared/kimi-context-gate.js';
@@ -156,6 +159,8 @@ export const summarizeHandler: EventHandler = {
     // Observed-session model for telemetry (NOT the observer model): the model
     // the user's IDE session is running, read from its transcript.
     let observedModel: string | undefined;
+    let turnId = input.turnId;
+    const tailOptions = { includeTurnId: input.platform === 'claude-code' };
 
     // Claude Code sends `last_assistant_message: ""` when a session ends
     // mid-tool-call. An empty or whitespace-only value is no message at all,
@@ -165,7 +170,13 @@ export const summarizeHandler: EventHandler = {
       // The model is telemetry only — a transcript that cannot be read must
       // never cost the summary Claude Code already handed us.
       try {
-        observedModel = transcriptPath ? extractLastAssistantModel(transcriptPath) : undefined;
+        if (transcriptPath && input.platform === 'claude-code' && !turnId) {
+          const turn = extractLastAssistantTurn(transcriptPath, true, tailOptions);
+          observedModel = turn.model;
+          turnId = turn.turnId;
+        } else {
+          observedModel = transcriptPath ? extractLastAssistantModel(transcriptPath) : undefined;
+        }
       } catch (err) {
         logger.warn('HOOK', `Stop hook: could not read observed model from transcript for session ${sessionId}: ${err instanceof Error ? err.message : err}`);
       }
@@ -177,9 +188,10 @@ export const summarizeHandler: EventHandler = {
 
       try {
         // One read of the transcript yields both the text and the model.
-        const turn = extractLastAssistantTurn(transcriptPath, true);
+        const turn = extractLastAssistantTurn(transcriptPath, true, tailOptions);
         lastAssistantMessage = stripMemoryTags(turn.text);
         observedModel = turn.model;
+        turnId ??= turn.turnId;
       } catch (err) {
         logger.warn('HOOK', `Stop hook: failed to extract last assistant message for session ${sessionId}: ${err instanceof Error ? err.message : err}`);
         return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
@@ -228,16 +240,36 @@ export const summarizeHandler: EventHandler = {
       }
     }
 
-    spoolHookEvent('summarize', {
+    // Old/malformed transcripts without an identity must still be capturable,
+    // but cannot safely reuse a prior turn merely because its words match.
+    if (input.platform === 'claude-code') turnId ??= randomUUID();
+    const capturePath = spoolHookEvent('summarize', {
       contentSessionId: sessionId,
       platformSource,
       lastAssistantMessage,
       observedModel,
       observedBilling,
-      // A turn id (Codex, transcript import) keeps two turns that end on the
-      // same words from sharing one spool entry; a retry of a turn still does.
-      ...(input.turnId ? { turnId: input.turnId } : {}),
+      ...(turnId ? { turnId } : {}),
     }, input.spoolAtEpochMs);
+
+    if (input.platform === 'claude-code' && input.hookEventName === 'PreCompact') {
+      try {
+        const response = await workerHttpRequest('/api/spool/nudge', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ waitForSummary: true, contentSessionId: sessionId, platformSource, captureKey: basename(capturePath, '.json') }),
+          timeoutMs: PRECOMPACT_SUMMARY_TIMEOUT_MS,
+        });
+        const outcome = await response.json() as { status?: string };
+        if (!response.ok || outcome.status !== 'settled') {
+          logger.warn('HOOK', 'PreCompact summary did not settle before the deadline', { sessionId, status: outcome.status });
+        }
+      } catch (error) {
+        logger.warn('HOOK', 'PreCompact summary wait unavailable; capture remains in the normal pipeline', {
+          sessionId, error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
 
     logger.debug('HOOK', 'Summary request spooled, exiting hook');
     return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
