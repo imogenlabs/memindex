@@ -19,6 +19,11 @@
 > Site-only typecheck, build, tests and preview were explicitly authorized; no memory worker is involved.
 > Claim evidence and launch review checklist: `site/LAUNCH-CHECKLIST.md`.
 >
+> **Repository ownership:** `README.md` lists all 34 tracked top-level folders with keep/explain decisions;
+> `docs/repository-layout.md` records reference evidence and the limits of inherited material.
+> Features, integrations, specialized modes and referenced historical folders are retained.
+> Only an unreferenced January test-audit report was removed; its evidence is in the cleanup commit body.
+>
 > **Local worker write authorization:** every unsafe HTTP method now requires the per-install
 > `worker-secret` (random 256-bit value, owner-only file in the data directory) and same-origin
 > browser requests (including explicitly configured HTTPS viewer origins behind HTTP proxies).
