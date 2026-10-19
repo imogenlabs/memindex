@@ -1,109 +1,59 @@
-/**
- * `dsh-memindex` — a DeepSeek Harness plugin integrating memindex: query,
- * context injection, manual save, and session lifecycle over a local memindex
- * worker's HTTP API. A single self-contained package (no monorepo-only
- * dependencies), installable from a git clone via `dsh plugin add`.
- *
- * Platform scoping is a SIGNAL, never an enforced restriction: `platformSource`
- * defaults to unset (unfiltered), and `ingest`/`summarize` default to off so a
- * plain mount is read-only against existing memory.
- * @module dsh-memindex
- */
+import { Schema as Settings } from './vendor/sdk.mjs';
+import type { Context as Host } from './sdk-contract.js';
+import { WorkerClient as Memory } from './worker.js';
+import { applyMemoryHooks as attachEvents } from './hooks.js';
+import { applyMemoryTools as registerTools } from './tools.js';
+import { memSearchSkill as recallGuide } from './skill.js';
+import { resolveHarnessWorkerUrl as localAddress } from '../harness-worker.js';
 
-import type { Context } from './sdk-contract.js'
-import { Schema } from './vendor/sdk.mjs'
-import { WorkerClient } from './worker.js'
-import { applyMemoryTools } from './tools.js'
-import { applyMemoryHooks } from './hooks.js'
-import { memSearchSkill } from './skill.js'
-import { resolveHarnessWorkerUrl } from '../harness-worker.js'
+export const name = 'memindex';
+export const inject = ['tools', 'skills'];
 
-export const name = 'memindex'
-export const inject = ['tools', 'skills']
+export type Config = Partial<{
+  project: string;
+  platformSource: string;
+  baseUrl: string;
+  timeoutMs: number;
+  dedupe: boolean;
+  injectContext: boolean;
+  ingest: boolean;
+  summarize: boolean;
+  toolFilter: { names?: string[] };
+}>;
 
-/** Environment, persisted settings, then the worker's per-user port default. */
-function defaultBaseUrl(): string {
-  const explicit = process.env.DSH_MEM_BASE_URL
-  return (explicit !== undefined && explicit.length > 0 ? explicit : resolveHarnessWorkerUrl()).replace(/\/+$/, '')
-}
+const observedTools = ['read', 'write', 'edit', 'bash'];
 
-/** Plugin configuration. */
-export interface Config {
-  /** Worker base URL. Defaults to `$DSH_MEM_BASE_URL` or the derived localhost address. */
-  baseUrl?: string
-  /** Per-request timeout (ms). Defaults to 30000. */
-  timeoutMs?: number
-  /** Collapse duplicate observations in query results (content fingerprint, not identity). Defaults to true. */
-  dedupe?: boolean
-  /** Optional platform-scope filter (e.g. `"dsh"`). Omitted = unfiltered. */
-  platformSource?: string
-  /** Project name for context/session calls; defaults to the session cwd basename. */
-  project?: string
-  /** Inject session-start context via `agent.inject()`. Defaults to true. */
-  injectContext?: boolean
-  /** Observe tool results and save manual memories. Defaults to false. */
-  ingest?: boolean
-  /** Summarize the session on turn stop. Defaults to false. */
-  summarize?: boolean
-  /** Tool names observed for ingestion (only when `ingest` is true). */
-  toolFilter?: { names?: string[] }
-}
+export const Config: Settings<Config> = Settings.object({
+  project: Settings.string().default(''),
+  platformSource: Settings.string().default(''),
+  baseUrl: Settings.string().default(''),
+  timeoutMs: Settings.number().default(30000),
+  dedupe: Settings.boolean().default(true),
+  injectContext: Settings.boolean().default(true),
+  ingest: Settings.boolean().default(false),
+  summarize: Settings.boolean().default(false),
+  toolFilter: Settings.object({ names: Settings.array(Settings.string()).default(observedTools) })
+    .default({ names: observedTools }),
+});
 
-export const Config: Schema<Config> = Schema.object({
-  baseUrl: Schema.string().default(''),
-  timeoutMs: Schema.number().default(30_000),
-  dedupe: Schema.boolean().default(true),
-  platformSource: Schema.string().default(''),
-  project: Schema.string().default(''),
-  injectContext: Schema.boolean().default(true),
-  ingest: Schema.boolean().default(false),
-  summarize: Schema.boolean().default(false),
-  toolFilter: Schema.object({
-    names: Schema.array(Schema.string()).default(['read', 'write', 'edit', 'bash']),
-  }).default({ names: ['read', 'write', 'edit', 'bash'] }),
-})
-
-type ResolvedConfig = Config & {
-  baseUrl: string
-  timeoutMs: number
-  dedupe: boolean
-  platformSource: string
-  project: string
-  injectContext: boolean
-  ingest: boolean
-  summarize: boolean
-  toolFilter: { names: string[] }
-}
-
-/** Mount the worker client, the model-facing tools plus the mem-search skill, and the lifecycle hooks. */
-export function apply(ctx: Context, config: Config): void {
-  const resolved = config as ResolvedConfig
-  assertPositiveInteger('timeoutMs', resolved.timeoutMs)
-
-  const baseUrl = (resolved.baseUrl !== '' ? resolved.baseUrl : defaultBaseUrl()).replace(/\/+$/, '')
-  const worker = new WorkerClient({
-    baseUrl,
-    timeoutMs: resolved.timeoutMs,
-    dedupe: resolved.dedupe,
-  })
-
-  ctx.skills.register(memSearchSkill)
-  applyMemoryTools(ctx, worker, {
-    timeoutMs: resolved.timeoutMs,
-  })
-  applyMemoryHooks(ctx, worker, {
-    startLocalWorker: baseUrl === resolveHarnessWorkerUrl(),
-    platformSource: resolved.platformSource,
-    project: resolved.project,
-    injectContext: resolved.injectContext,
-    ingest: resolved.ingest,
-    summarize: resolved.summarize,
-    toolFilter: resolved.toolFilter,
-  })
-}
-
-function assertPositiveInteger(field: string, value: number): void {
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`memindex: ${field} must be a positive integer`)
+export function apply(host: Host, options: Config = {}): void {
+  const timeoutMs = options.timeoutMs ?? 30000;
+  if (!(Number.isSafeInteger(timeoutMs) && timeoutMs > 0)) {
+    throw new Error('MemIndex timeoutMs must be a positive whole number.');
   }
+  const fallback = localAddress();
+  const address = options.baseUrl || process.env.DSH_MEM_BASE_URL || fallback;
+  const endpoint = address.replace(/\/+$/, '');
+  const memory = new Memory({ baseUrl: endpoint, timeoutMs, dedupe: options.dedupe ?? true });
+  host.skills.register(recallGuide);
+  registerTools(host, memory, { timeoutMs });
+  attachEvents(host, memory, {
+    injectContext: options.injectContext ?? true,
+    ingest: options.ingest ?? false,
+    summarize: options.summarize ?? false,
+    project: options.project ?? '',
+    platformSource: options.platformSource ?? '',
+    startLocalWorker: endpoint === fallback.replace(/\/+$/, ''),
+    toolFilter: { names: options.toolFilter?.names ?? [...observedTools] },
+  });
 }

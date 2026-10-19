@@ -17,7 +17,29 @@ measure all four again and set each minimum to `floor(N * 0.95)`, using Bun's re
 tests. Compare the total too: a reshuffle can shrink one shard while growing another. A missing summary or a run
 that stopped early needs investigation before changing a guard.
 
-### Calibration after the read-gate removal (18 Oct 2026)
+### Calibration after the AMEM-110 merge (19 Oct 2026)
+
+Merging `main` at `cc654093` into AMEM-110 redistributed the test files. Shard 1
+reported 2126 tests, below its previous 2143 floor. All four shards were measured
+with Bun 1.4.3 on macOS using the timeout and coverage flags below:
+
+| Shard | Reported tests | Files | Minimum |
+|-------|---------------:|------:|--------:|
+| 1 | 2126 | 229 | 2019 |
+| 2 | 2394 | 229 | 2274 |
+| 3 | 2197 | 228 | 2087 |
+| 4 | 2226 | 228 | 2114 |
+| Total | 8943 | 914 | |
+
+These are complete count measurements, not passing-suite evidence: 8734 passed,
+57 skipped and 152 failed. The local run kept temporary files inside the worktree
+and forbade deletes elsewhere. Some fixtures discard `TMPDIR` or hard-code `/tmp`;
+their cleanup was blocked. Process inspection was also unavailable, and native
+parser, watcher and other assertions failed. Not every failure was diagnosed.
+Linux CI still needs to verify the merged branch; a count floor never replaces
+the test command's exit status.
+
+### Previous calibration after the read-gate removal (18 Oct 2026)
 
 AMEM-98 removed the old read-gate tests. Shard 1 reported fewer tests than the
 device-sync calibration measured and fell under its floor; the other shards moved

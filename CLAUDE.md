@@ -1,6 +1,6 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-19, AMEM-110 search guidance)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, AMEM-110 search guidance and AMEM-95 DeepSeek add-on rewrite)
 >
 > **Search guidance:** worker recall starts with `search`, checks surrounding records with `timeline`, then fetches
 > selected IDs with `get_observations`. The agent chooses relevance; `mem_search` guided mode remains optional and
@@ -9,6 +9,10 @@
 > Native-memory interception retains its automatic supplementation; deliberate recall uses the runtime's search tools.
 > AMEM-110 explicitly authorizes related local tests, typecheck, local build and preflight in this worktree only.
 > The general local-test ban remains for other work; this authorization does not permit touching live memory stores.
+>
+> **DeepSeek Harness:** the plugin source, tool schemas, worker client and transcript mapping are independently rewritten.
+> Recall keeps all five tools; automatic capture stays with the transcript watcher. Historical legal notices are retained
+> pending parking in the private archive. AMEM-95 authorizes its related tests, typecheck, local build and preflight.
 >
 > **Hermes:** recall strips protected sections before either transport and skips prompts with no public query.
 > Config edits preserve header comments (including empty mappings) and insert missing blocks before YAML `...`.
@@ -190,12 +194,6 @@ use `tests/helpers/browser-wait.ts`, which also fails at once if Chrome exits. N
   `/api/memory/import-existing`, then a Chroma backfill), else in the CLI. The installer offers it once
   (`state/existing-memory-import-offer.json`). Code: `src/services/import/`. Docs: `docs/public/usage/import.mdx`.
   User-facing words never name the other product.
-- `memindex export [--project <name>] [--out <file>]` — writes all of MemIndex's memory (or one project's) as a
-  MemIndex export file, the format `import` reads, so it round-trips. Query-only read in one transaction; written to
-  `<out>.partial` and renamed when whole; never overwrites. The viewer's Export button uses GET `/api/export`; a
-  server-runtime machine saves the server's GET `/v1/export` (permission `memory.export`, every role) and checks the
-  header's row counts. Code: `src/services/import/memory-export.ts`, `export-command.ts`,
-  `src/server/services/HostedMemoryExport.ts`. Docs: `docs/public/usage/export.mdx`.
 - `memindex export [--project <name>] [--out <file>]` — writes all of MemIndex's memory (or one project's) as a
   MemIndex export file, the format `import` reads, so it round-trips. Query-only read in one transaction; written to
   `<out>.partial` and renamed when whole; never overwrites. The viewer's Export button uses GET `/api/export`; a

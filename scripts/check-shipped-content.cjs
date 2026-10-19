@@ -26,6 +26,7 @@ const ROOT = path.join(__dirname, '..');
 const EXTRA_SHIPPED = ['plugin', 'cowork', 'memindex-cursor', 'memindex-grok-bot', 'openclaw'];
 
 const FORBIDDEN = [
+  [/Bleed00|dsh-claude-mem/i, "the retired DeepSeek add-on attribution outside retained legal files"],
   [/\balex(?![a-z])/i, "the old project's author's name"],
   [/alexnewman/i, "the old project's author's account"],
   [/frustration[ -]arc/i, "the old author's personal study of his own messages"],
@@ -100,10 +101,12 @@ function selfTest() {
   const clean = [
     file('plugin/skills/agent-cost-report/SKILL.md', 'A cost report for the user. Alexander and Alexa are other names.\n'),
     file('plugin/scripts/worker-service.cjs', 'let AJ=1;const p=join(cwd,"agent-data");\n'),
-    file('dsh/NOTICE', 'Copyright Alex Newman\n'),
+    file('NOTICE', 'Copyright Alex Newman\n'),
+    file('dsh/NOTICE', 'Historical Bleed00 attribution retained pending private archival.\n'),
     file('plugin/ui/font.woff', '\0\0Alex\0'),
   ];
   const planted = [
+    ['dsh/lib/index.js', 'Derived from Bleed00/dsh-claude-mem'],
     ['plugin/skills/x/SKILL.md', 'Ask Alex before you deploy.'],
     ['cowork/skills/x/run.py', 'reviewed_by == "alex"'],
     ['plugin/x.md', 'see /Users/alexnewman/notes'],

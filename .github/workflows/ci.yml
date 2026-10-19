@@ -182,16 +182,17 @@ jobs:
       fail-fast: false
       matrix:
         # min_tests: the fewest tests the shard may report, checked after the run
-        # (AMEM-73). Remeasured on 18 Oct after the read-gate tests went away
-        # (AMEM-98): 2256, 2377, 2207 and 2049 tests, 227-228 files each.
+        # (AMEM-73). Remeasured on 19 Oct after merging main into AMEM-110:
+        # 2126, 2394, 2197 and 2226 tests, 228-229 files each (Bun 1.4.3,
+        # macOS). Complete counts, not passing runs; limitations in docs/ci.md.
         # Floors are 5% under (rounded down).
         # File additions/removals change shard boundaries: remeasure all four
         # before adjusting a guard. A run cut short still fails. See docs/ci.md.
         include:
-          - { shard: 1, min_tests: 2143 }
-          - { shard: 2, min_tests: 2258 }
-          - { shard: 3, min_tests: 2096 }
-          - { shard: 4, min_tests: 1946 }
+          - { shard: 1, min_tests: 2019 }
+          - { shard: 2, min_tests: 2274 }
+          - { shard: 3, min_tests: 2087 }
+          - { shard: 4, min_tests: 2114 }
     steps:
       - uses: actions/checkout@v6
 
