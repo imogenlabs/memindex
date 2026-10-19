@@ -572,7 +572,7 @@ export class WorkerService implements WorkerRef {
 
     // Before initialization the gate above returns 503; the boot drain picks
     // up any durable hook entries once the database is ready.
-    this.server.registerRoutes(new HookSpoolRoutes(this.hookSpoolDrainer, this.dbManager, this.sessionManager));
+    this.server.registerRoutes(new HookSpoolRoutes(this.hookSpoolDrainer, this.dbManager));
 
     this.server.registerRoutes(new ViewerRoutes(this.sseBroadcaster, this.dbManager, this.sessionManager));
     const sessionRoutes = new SessionRoutes(this.sessionManager, this.dbManager, this.sdkAgent, this.geminiAgent, this.openRouterAgent, this.sessionEventBroadcaster, this, this.completionHandler, this.codexAgent, this.openAICompatAgent);

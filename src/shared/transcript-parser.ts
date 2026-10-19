@@ -30,6 +30,8 @@ export const TRANSCRIPT_TAIL_MAX_CHUNK_BYTES = 64 * 1024 * 1024;
 export const TRANSCRIPT_MODEL_SEARCH_BUDGET_BYTES = TRANSCRIPT_TAIL_MAX_CHUNK_BYTES;
 
 export interface TranscriptTailOptions {
+  /** Include the newest assistant entry's identity for Stop/PreCompact reuse. */
+  includeTurnId?: boolean;
   /** Bytes read by the first chunk (default TRANSCRIPT_TAIL_INITIAL_BYTES). */
   initialBytes?: number;
   /** Largest chunk the scan grows to (default TRANSCRIPT_TAIL_MAX_CHUNK_BYTES). */
@@ -197,16 +199,27 @@ function extractLastTurnBackward(
   stripSystemReminders: boolean,
   wantModel: boolean,
   tailOptions?: TranscriptTailOptions
-): { text: string; model?: string } {
+): { text: string; model?: string; turnId?: string } {
   let text: string | undefined;
   let fallbackText: string | null = null;
   let model: string | undefined;
+  let turnId: string | undefined;
+  let sawAssistant = false;
   let bytesPastText = 0;
   const modelBudget = Math.max(0, tailOptions?.modelSearchBudgetBytes ?? TRANSCRIPT_MODEL_SEARCH_BUDGET_BYTES);
 
   const result = scanTranscriptBackward(
     transcriptPath,
     (chunkText, isFirstChunkOfFile, chunkBytes) => {
+      if (tailOptions?.includeTurnId && !sawAssistant) {
+        for (const entry of parseJsonlLinesBackward(chunkText)) {
+          if (entry.type !== 'assistant' && entry.message?.role !== 'assistant') continue;
+          sawAssistant = true;
+          const identity = entry.uuid ?? entry.message?.id;
+          if (typeof identity === 'string' && identity) turnId = identity;
+          break;
+        }
+      }
       // The model is the NEWEST assistant entry that carries one. A text hit on
       // a model-less entry does not end the search, but the search past the hit
       // is bounded: a format that never stamps `message.model` would otherwise
@@ -229,7 +242,7 @@ function extractLastTurnBackward(
       const modelSettled = !wantModel || model !== undefined || bytesPastText >= modelBudget;
       const done = text !== undefined && modelSettled;
       if (done || isFirstChunkOfFile) {
-        return { text: text ?? fallbackText ?? '', model };
+        return { text: text ?? fallbackText ?? '', model, turnId };
       }
       return undefined;
     },
@@ -249,9 +262,13 @@ export function extractLastAssistantTurn(
   transcriptPath: string,
   stripSystemReminders: boolean = false,
   tailOptions?: TranscriptTailOptions
-): { text: string; model?: string } {
+): { text: string; model?: string; turnId?: string } {
   const turn = extractLastTurnBackward(transcriptPath, 'assistant', stripSystemReminders, true, tailOptions);
-  return turn.model === undefined ? { text: turn.text } : turn;
+  return {
+    text: turn.text,
+    ...(turn.model === undefined ? {} : { model: turn.model }),
+    ...(turn.turnId === undefined ? {} : { turnId: turn.turnId }),
+  };
 }
 
 /**

@@ -191,6 +191,7 @@ describe('Endless Mode end to end: compact → render → pointer', () => {
     const { HookSpool } = await import('../../src/shared/hook-spool.js');
     const { HookSpoolDrainer } = await import('../../src/services/worker/hook-spool-drain.js');
     const { HookSpoolRoutes } = await import('../../src/services/worker/http/routes/HookSpoolRoutes.js');
+    const { setIngestContext } = await import('../../src/services/worker/http/shared.js');
     const { SessionMessageBuffer } = await import('../../src/services/worker/SessionMessageBuffer.js');
     const { settleHookSpoolNudges } = await import('../../src/cli/spool-hook-event.js');
     const sessionDbId = store.createSDKSession(sid, 'app', 'Build the importer');
@@ -203,25 +204,31 @@ describe('Endless Mode end to end: compact → render → pointer', () => {
     const barrierReached = Promise.withResolvers<void>();
     let generation: Promise<void> | undefined;
     let generated = 0;
-    const drainer = new HookSpoolDrainer(new HookSpool(), spool => spool.drain(entry => {
-      if (entry.kind !== 'summarize' || entry.payload.contentSessionId !== sid) return false;
-      expect(entry.payload.lastAssistantMessage).toBe('Preview works; continue with the import transaction.');
-      const messageId = buffer.enqueue(sessionDbId, { type: 'summarize', last_assistant_message: entry.payload.lastAssistantMessage });
-      // The external provider is held until the test observes the real route's
-      // completion barrier. Storage and buffer confirmation follow production order.
-      generation = releaseGeneration.promise.then(() => {
-        generated++;
-        store.storeSummary(memorySessionId, 'app', {
-          request: 'Build the importer', investigated: 'Read the format', learned: 'Keep the source read-only',
-          completed: 'Preview works', next_steps: 'Continue with the import transaction', notes: null,
-        }, 1);
-        buffer.confirm(messageId);
-      });
-      return true;
-    }));
-    new HookSpoolRoutes(drainer, { getSessionStore: () => store }, {
-      getMessageBuffer: () => { barrierReached.resolve(); return buffer; },
-    }).setupRoutes(app);
+    setIngestContext({
+      dbManager: { getSessionStore: () => store } as any,
+      sessionManager: {
+        getSession: () => undefined,
+        getMessageBuffer: () => { barrierReached.resolve(); return buffer; },
+        queueSummarize: (id: number, text: string) => {
+          expect(text).toBe('Preview works; continue with the import transaction.');
+          const messageId = buffer.enqueue(id, { type: 'summarize', last_assistant_message: text });
+          // Hold only the provider. Real ingest, handoff, storage and buffer
+          // confirmation follow production order.
+          generation = releaseGeneration.promise.then(() => {
+            generated++;
+            store.storeSummary(memorySessionId, 'app', {
+              request: 'Build the importer', investigated: 'Read the format', learned: 'Keep the source read-only',
+              completed: 'Preview works', next_steps: 'Continue with the import transaction', notes: null,
+            }, 1);
+            buffer.confirm(messageId);
+          });
+        },
+      } as any,
+      eventBroadcaster: { broadcastSummarizeQueued() {} } as any,
+      ensureGeneratorRunning: async () => {},
+    });
+    const drainer = new HookSpoolDrainer(new HookSpool());
+    new HookSpoolRoutes(drainer, { getSessionStore: () => store }).setupRoutes(app);
     forwardSpoolRequests = true;
     let hookReturned = false;
     const hook = summarizeHandler.execute({
@@ -239,6 +246,19 @@ describe('Endless Mode end to end: compact → render → pointer', () => {
       releaseGeneration.resolve();
       expect(await hook).toMatchObject({ continue: true, exitCode: 0 });
       expect(store.db.query('SELECT COUNT(*) AS n FROM session_summaries').get()).toEqual({ n: 1 });
+
+      // Stop and a later manual /compact must reuse the drained confirmation.
+      await summarizeHandler.execute({
+        ...claudeCodeAdapter.normalizeInput({ session_id: sid, cwd: '/work/app', transcript_path: transcriptPath, hook_event_name: 'Stop' }),
+        platform: 'claude-code',
+      });
+      await settleHookSpoolNudges();
+      await drainer.requestDrain();
+      await summarizeHandler.execute({
+        ...claudeCodeAdapter.normalizeInput({ session_id: sid, cwd: '/work/app', transcript_path: transcriptPath, hook_event_name: 'PreCompact' }),
+        platform: 'claude-code',
+      });
+      expect(generated).toBe(1);
 
       // Prove the continuation comes from the saved summary even when the
       // original transcript cannot supply the assistant's words anymore.

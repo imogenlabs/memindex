@@ -82,7 +82,7 @@ describe('Claude Code PreCompact hook registration', () => {
 async function summarizeScenario(scenario: string, text: string) {
   const { root, env } = fixture();
   const transcript = join(root, 'transcript.jsonl');
-  writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { role: 'assistant', model: 'claude-test', content: [{ type: 'text', text }] } }) + '\n');
+  writeFileSync(transcript, JSON.stringify({ type: 'assistant', uuid: 'assistant-1', message: { role: 'assistant', model: 'claude-test', content: [{ type: 'text', text }] } }) + '\n');
   const source = `
     import { mock } from 'bun:test';
     const workerPath = ${JSON.stringify(join(repo, 'src/shared/worker-utils.ts'))};
@@ -118,7 +118,7 @@ describe('Claude Code pre-compaction summary capture', () => {
     expect(captured.beforeReturn).toHaveLength(1);
     expect(captured.beforeReturn[0]).toMatchObject({
       kind: 'summarize',
-      payload: { contentSessionId: 'compact-session', platformSource: 'claude', lastAssistantMessage: 'Continue from this step.', observedModel: 'claude-test', observedBilling: 'max' },
+      payload: { contentSessionId: 'compact-session', platformSource: 'claude', lastAssistantMessage: 'Continue from this step.', observedModel: 'claude-test', observedBilling: 'max', turnId: 'assistant-1' },
     });
   });
 

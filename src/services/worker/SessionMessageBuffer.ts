@@ -96,7 +96,7 @@ export class SessionMessageBuffer {
   }
 
   /** Wait for storage confirmation of the summaries buffered at this instant. */
-  waitForSummaries(sessionDbId: number, timeoutMs: number): Promise<boolean> {
+  waitForSummaries(sessionDbId: number, timeoutMs?: number): Promise<boolean> {
     const summaries = (this.buffers.get(sessionDbId) ?? []).filter(m => m.message.type === 'summarize');
     if (summaries.length === 0) return Promise.resolve(true);
     if (summaries.some(m => m.parked)) return Promise.resolve(false);
@@ -120,7 +120,7 @@ export class SessionMessageBuffer {
       };
       events.on('summary-confirmed', onConfirmed);
       events.on('summary-discarded', onDiscarded);
-      timer = setTimeout(() => finish(false), timeoutMs);
+      if (timeoutMs !== undefined) timer = setTimeout(() => finish(false), timeoutMs);
     });
   }
 

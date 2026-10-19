@@ -4,8 +4,11 @@
 >
 > **Before compaction:** Claude Code's manual and automatic PreCompact hooks synchronously spool the
 > current assistant turn through the existing summarize path. In worker runtime the hook then waits up to
-> 90 seconds for buffered summaries to settle after storage (or an explicit provider skip), before returning.
-> A worker outage or deadline still leaves the captured request in the normal pipeline.
+> 90 seconds for that captured turn's handoff and storage confirmation (or an explicit skip), before returning.
+> Stop and PreCompact share the transcript turn identity; handoff and completion markers survive spool removal
+> and worker restarts for the seven-day retry window, so unchanged turns do not request another summary.
+> Retained captures retry during the wait. An unconfirmed handoff never reports success, even with an empty buffer.
+> A worker outage or deadline lets compaction continue; queued capture remains in the normal pipeline.
 > Endless Mode only renders the transcript/stored rows and never generates a second summary.
 > The normal compact SessionStart fallback prefers live context over a pre-compaction cache, keeping the
 > cache for outages. The installer checks that the copied plugin has a synchronous summary hook.
