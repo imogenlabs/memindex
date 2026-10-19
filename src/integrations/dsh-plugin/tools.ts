@@ -1,431 +1,134 @@
-/**
- * Model-facing memory tools over a `WorkerClient`. Owns schemas, validation,
- * and presentation; execution goes through the worker client.
- * @module dsh-memindex/tools
- */
-
-import type { Context } from './sdk-contract.js'
-import { defineTool } from './vendor/sdk.mjs'
-import type { WorkerClient } from './worker.js'
-import type {
-  MemGetObservationsRequest,
-  MemObservation,
-  MemSaveRequest,
-  MemSaveResult,
-  MemSearchRequest,
-  MemSearchResult,
-  MemTimelineRequest,
-} from './types.js'
+import { defineTool } from './vendor/sdk.mjs';
+import type { Context } from './sdk-contract.js';
+import type { WorkerClient } from './worker.js';
+import type { MemObservation, MemSearchResult, MemSearchRequest } from './types.js';
 
 export interface ToolsConfig {
-  search?: boolean
-  timeline?: boolean
-  getObservations?: boolean
-  save?: boolean
-  context?: boolean
-  timeoutMs: number
+  timeoutMs: number;
+  search?: boolean;
+  timeline?: boolean;
+  getObservations?: boolean;
+  save?: boolean;
+  context?: boolean;
 }
 
-/** One observation's index projection (id/title/type/project/createdAtEpoch/narrative). */
-interface IndexItem {
-  id: number
-  title: string
-  type?: string
-  project?: string
-  createdAtEpoch?: number
-  narrative?: string
+type Node = Record<string, unknown>;
+type Rows = { items: Array<Partial<MemObservation> & Pick<MemObservation, 'id' | 'title'>>; content?: string };
+const scalar = (type: string, description?: string): Node => description ? { type, description } : { type };
+const record = (properties: Record<string, Node>): Node => ({ additionalProperties: false, properties, type: 'object' });
+const list = (items: Node): Node => ({ items, type: 'array' });
+const needed = (node: Node): Node => ({ ...node, required: true });
+const strings = list(scalar('string'));
+const summaryFields: Record<string, Node> = {
+  title: needed(scalar('string')), id: needed(scalar('number')),
+  narrative: scalar('string'), createdAtEpoch: scalar('number'),
+  project: scalar('string'), type: scalar('string'),
+};
+const detailFields: Record<string, Node> = { ...summaryFields };
+for (const key of ['memorySessionId', 'subtitle', 'text', 'createdAt', 'contentHash', 'generatedByModel', 'mergedIntoProject', 'agentType', 'agentId', 'originDeviceId', 'originLocalId', 'syncRev']) {
+  detailFields[key] = scalar('string');
+}
+for (const key of ['promptNumber', 'discoveryTokens', 'relevanceCount', 'syncedAt']) detailFields[key] = scalar('number');
+for (const key of ['facts', 'concepts', 'filesRead', 'filesModified']) detailFields[key] = strings;
+detailFields.metadata = { additionalProperties: true, type: 'object' };
+const rowsSchema = (fields: Record<string, Node>) => record({ content: scalar('string'), items: needed(list(record(fields))) });
+const projectParameter = scalar('string', 'Keep records belonging to this project.');
+const platformParameter = scalar('string', 'Limit recall to a host platform; leave unset for shared memory.');
+
+function rows(result: MemSearchResult, fields: Record<string, Node>): Rows {
+  const items = result.items.map(observation => Object.fromEntries(
+    Object.keys(fields).filter(key => observation[key as keyof MemObservation] !== undefined)
+      .map(key => [key, structuredClone(observation[key as keyof MemObservation])]),
+  ) as Rows['items'][number]);
+  return result.content === undefined ? { items } : { items, content: result.content };
 }
 
-/** Full observation projection — every field the worker returns, for `mem_get_observations`. */
-interface FullItem extends IndexItem {
-  memorySessionId?: string
-  subtitle?: string
-  text?: string
-  facts?: string[]
-  concepts?: string[]
-  filesRead?: string[]
-  filesModified?: string[]
-  metadata?: Record<string, unknown>
-  createdAt?: string
-  promptNumber?: number
-  discoveryTokens?: number
-  contentHash?: string
-  generatedByModel?: string
-  relevanceCount?: number
-  mergedIntoProject?: string
-  agentType?: string
-  agentId?: string
-  syncedAt?: number
-  originDeviceId?: string
-  originLocalId?: string
-  syncRev?: string
-}
-
-interface QueryOutput {
-  items: IndexItem[]
-  content?: string
-}
-
-interface FullQueryOutput {
-  items: FullItem[]
-  content?: string
-}
-
-/** Project an observation down to the index view (search/timeline). */
-function projectIndexItem(item: MemObservation, opts: { createdAtEpoch?: boolean }): IndexItem {
-  return {
-    id: item.id,
-    title: item.title,
-    ...item.type !== undefined ? { type: item.type } : {},
-    ...item.project !== undefined ? { project: item.project } : {},
-    ...(opts.createdAtEpoch && item.createdAtEpoch !== undefined) ? { createdAtEpoch: item.createdAtEpoch } : {},
-    ...item.narrative !== undefined ? { narrative: item.narrative } : {},
-  }
-}
-
-/** Project an observation to its full shape, keeping every field the worker returned. */
-function projectFullItem(item: MemObservation): FullItem {
-  const full: FullItem = {
-    id: item.id,
-    title: item.title,
-  }
-  if (item.memorySessionId !== undefined) full.memorySessionId = item.memorySessionId
-  if (item.type !== undefined) full.type = item.type
-  if (item.project !== undefined) full.project = item.project
-  if (item.subtitle !== undefined) full.subtitle = item.subtitle
-  if (item.text !== undefined) full.text = item.text
-  if (item.narrative !== undefined) full.narrative = item.narrative
-  if (item.facts !== undefined) full.facts = [...item.facts]
-  if (item.concepts !== undefined) full.concepts = [...item.concepts]
-  if (item.filesRead !== undefined) full.filesRead = [...item.filesRead]
-  if (item.filesModified !== undefined) full.filesModified = [...item.filesModified]
-  if (item.metadata !== undefined) full.metadata = { ...item.metadata }
-  if (item.createdAt !== undefined) full.createdAt = item.createdAt
-  if (item.createdAtEpoch !== undefined) full.createdAtEpoch = item.createdAtEpoch
-  if (item.promptNumber !== undefined) full.promptNumber = item.promptNumber
-  if (item.discoveryTokens !== undefined) full.discoveryTokens = item.discoveryTokens
-  if (item.contentHash !== undefined) full.contentHash = item.contentHash
-  if (item.generatedByModel !== undefined) full.generatedByModel = item.generatedByModel
-  if (item.relevanceCount !== undefined) full.relevanceCount = item.relevanceCount
-  if (item.mergedIntoProject !== undefined) full.mergedIntoProject = item.mergedIntoProject
-  if (item.agentType !== undefined) full.agentType = item.agentType
-  if (item.agentId !== undefined) full.agentId = item.agentId
-  if (item.syncedAt !== undefined) full.syncedAt = item.syncedAt
-  if (item.originDeviceId !== undefined) full.originDeviceId = item.originDeviceId
-  if (item.originLocalId !== undefined) full.originLocalId = item.originLocalId
-  if (item.syncRev !== undefined) full.syncRev = item.syncRev
-  return full
-}
-
-function projectQueryResult(value: MemSearchResult, opts: { createdAtEpoch?: boolean } = {}): QueryOutput {
-  const items: IndexItem[] = value.items.map(item => projectIndexItem(item, opts))
-  return {
-    items,
-    ...value.content !== undefined ? { content: value.content } : {},
-  }
-}
-
-function projectFullResult(value: MemSearchResult): FullQueryOutput {
-  const items: FullItem[] = value.items.map(projectFullItem)
-  return {
-    items,
-    ...value.content !== undefined ? { content: value.content } : {},
-  }
-}
-
-/** Register the enabled memory tools on `ctx.tools`. */
 export function applyMemoryTools(ctx: Context, worker: WorkerClient, config: ToolsConfig): void {
-  if (config.search !== false) applySearchTool(ctx, worker, config.timeoutMs)
-  if (config.timeline !== false) applyTimelineTool(ctx, worker, config.timeoutMs)
-  if (config.getObservations !== false) applyGetObservationsTool(ctx, worker, config.timeoutMs)
-  if (config.save !== false) applySaveTool(ctx, worker, config.timeoutMs)
-  if (config.context !== false) applyContextTool(ctx, worker, config.timeoutMs)
-}
-
-function applySearchTool(ctx: Context, worker: WorkerClient, timeoutMs: number): void {
-  ctx.tools.register(defineTool<QueryOutput>({
-    name: 'mem_search',
-    description: 'Search persistent cross-session memory for observations matching a query. Returns an index with ids, titles, and types — fetch full details only for filtered ids.',
-    parameters: {
-      query: { type: 'string', required: true, description: 'Free-text search query.' },
-      limit: { type: 'integer', description: 'Max results (default 20).' },
-      project: { type: 'string', description: 'Filter by project name.' },
-      platformSource: { type: 'string', description: 'Optional platform filter (e.g. "dsh"); omit to search all memory.' },
-      type: { type: 'string', description: "Category: 'observations', 'sessions', or 'prompts'." },
-      obsType: { type: 'string', description: 'Comma-separated observation types (e.g. bugfix, feature, decision).' },
-      dateStart: { type: 'string', description: 'Start date filter (ISO).' },
-      dateEnd: { type: 'string', description: 'End date filter (ISO).' },
-      offset: { type: 'integer', description: 'Pagination offset.' },
-      orderBy: { type: 'string', description: "'date_desc' or 'date_asc'." },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          items: { type: 'array', required: true, items: {
-            type: 'object', additionalProperties: false, properties: {
-              id: { type: 'number', required: true },
-              title: { type: 'string', required: true },
-              type: { type: 'string' },
-              project: { type: 'string' },
-              createdAtEpoch: { type: 'number' },
-              narrative: { type: 'string' },
-            },
-          } },
-          content: { type: 'string' },
-        },
-      },
-      render: (_args, value) => [{ type: 'text', text: formatQueryOutput(value) }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => true,
-    async execute(args, exec) {
-      return projectQueryResult(await worker.search(buildSearchRequest(args), exec.signal), { createdAtEpoch: true })
-    },
-  }))
-}
-
-function applyTimelineTool(ctx: Context, worker: WorkerClient, timeoutMs: number): void {
-  ctx.tools.register(defineTool<QueryOutput>({
-    name: 'mem_timeline',
-    description: 'Get context around one memory observation (its surrounding observations) by id or query.',
-    parameters: {
-      anchor: { type: 'integer', description: 'Observation id to center around.' },
-      query: { type: 'string', description: 'Find the anchor from this query.' },
-      depthBefore: { type: 'integer', description: 'Items before anchor (default 3).' },
-      depthAfter: { type: 'integer', description: 'Items after anchor (default 3).' },
-      project: { type: 'string', description: 'Filter by project name.' },
-      platformSource: { type: 'string', description: 'Optional platform filter; omit to search all memory.' },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          items: { type: 'array', required: true, items: {
-            type: 'object', additionalProperties: false, properties: {
-              id: { type: 'number', required: true },
-              title: { type: 'string', required: true },
-              type: { type: 'string' },
-              project: { type: 'string' },
-              narrative: { type: 'string' },
-            },
-          } },
-          content: { type: 'string' },
-        },
-      },
-      render: (_args, value) => [{ type: 'text', text: formatQueryOutput(value) }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => true,
-    async execute(args, exec) {
-      const input: MemTimelineRequest = {
-        ...args.anchor !== undefined ? { anchor: args.anchor } : {},
-        ...args.query !== undefined ? { query: args.query } : {},
-        ...args.depthBefore !== undefined ? { depthBefore: args.depthBefore } : {},
-        ...args.depthAfter !== undefined ? { depthAfter: args.depthAfter } : {},
-        ...args.project !== undefined ? { project: args.project } : {},
-        ...args.platformSource !== undefined ? { platformSource: args.platformSource } : {},
-      }
-      return projectQueryResult(await worker.timeline(input, exec.signal), { createdAtEpoch: true })
-    },
-  }))
-}
-
-function applyGetObservationsTool(ctx: Context, worker: WorkerClient, timeoutMs: number): void {
-  ctx.tools.register(defineTool<FullQueryOutput>({
-    name: 'mem_get_observations',
-    description: 'Fetch full details for memory observations by id. Returns every field the worker reports (narrative, facts, concepts, files, metadata and timestamps) for parity with the raw API.',
-    parameters: {
-      ids: { type: 'array', required: true, items: { type: 'integer' }, description: 'Observation ids (required).' },
-      project: { type: 'string', description: 'Filter by project name.' },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          items: { type: 'array', required: true, items: {
-            type: 'object', additionalProperties: false, properties: {
-              id: { type: 'number', required: true },
-              title: { type: 'string', required: true },
-              memorySessionId: { type: 'string' },
-              type: { type: 'string' },
-              project: { type: 'string' },
-              subtitle: { type: 'string' },
-              text: { type: 'string' },
-              narrative: { type: 'string' },
-              facts: { type: 'array', items: { type: 'string' } },
-              concepts: { type: 'array', items: { type: 'string' } },
-              filesRead: { type: 'array', items: { type: 'string' } },
-              filesModified: { type: 'array', items: { type: 'string' } },
-              metadata: { type: 'object', additionalProperties: true },
-              createdAt: { type: 'string' },
-              createdAtEpoch: { type: 'number' },
-              promptNumber: { type: 'number' },
-              discoveryTokens: { type: 'number' },
-              contentHash: { type: 'string' },
-              generatedByModel: { type: 'string' },
-              relevanceCount: { type: 'number' },
-              mergedIntoProject: { type: 'string' },
-              agentType: { type: 'string' },
-              agentId: { type: 'string' },
-              syncedAt: { type: 'number' },
-              originDeviceId: { type: 'string' },
-              originLocalId: { type: 'string' },
-              syncRev: { type: 'string' },
-            },
-          } },
-          content: { type: 'string' },
-        },
-      },
-      render: (_args, value) => [{ type: 'text', text: formatFullOutput(value) }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => true,
-    async execute(args, exec) {
-      if (args.ids.length === 0) throw new Error('at least one observation id is required')
-      const input: MemGetObservationsRequest = {
-        ids: args.ids,
-        ...args.project !== undefined ? { project: args.project } : {},
-      }
-      return projectFullResult(await worker.getObservations(input, exec.signal))
-    },
-  }))
-}
-
-function applySaveTool(ctx: Context, worker: WorkerClient, timeoutMs: number): void {
-  ctx.tools.register(defineTool<MemSaveResult>({
-    name: 'mem_save',
-    description: 'Save one manual memory as an observation in persistent memory (no generation job; stores the text as given).',
-    parameters: {
-      text: { type: 'string', required: true, description: 'Memory text to save.' },
-      title: { type: 'string', description: 'Optional title.' },
-      project: { type: 'string', description: 'Optional project.' },
-      metadata: { type: 'object', additionalProperties: true, description: 'Optional free-form metadata.' },
-    },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          success: { type: 'boolean', required: true },
-          id: { type: 'number', required: true },
-          title: { type: 'string', required: true },
-          project: { type: 'string', required: true },
-          message: { type: 'string', required: true },
-        },
-      },
-      render: (_args, value) => [{ type: 'text', text: `Saved observation #${value.id} (${value.title})` }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => true,
-    async execute(args, exec) {
-      const input: MemSaveRequest = {
-        text: args.text.trim(),
-        ...args.title !== undefined ? { title: args.title } : {},
-        ...args.project !== undefined ? { project: args.project } : {},
-        ...args.metadata !== undefined ? { metadata: args.metadata } : {},
-      }
-      return await worker.save(input, exec.signal)
-    },
-  }))
-}
-
-function applyContextTool(ctx: Context, worker: WorkerClient, timeoutMs: number): void {
-  ctx.tools.register(defineTool<string>({
-    name: 'mem_context',
-    description: 'Render the worker\'s session-start context text for one or more projects (the same text injected at startup).',
-    parameters: {
-      projects: { type: 'string', required: true, description: 'Project chain, comma-separated; the last is primary.' },
-      platformSource: { type: 'string', description: 'Optional platform filter.' },
-      full: { type: 'boolean', description: 'Request full context instead of configured limits.' },
-      colors: { type: 'boolean', description: 'Request terminal-color formatting.' },
-    },
-    output: {
-      schema: { type: 'string' },
-      render: (_args, value) => [{ type: 'text', text: value }],
-    },
-    timeoutMs,
-    isConcurrencySafe: () => true,
-    async execute(args, exec) {
-      if (args.projects.trim().length === 0) throw new Error('at least one project is required')
-      return await worker.context({
-        projects: args.projects,
-        ...args.platformSource !== undefined ? { platformSource: args.platformSource } : {},
-        ...args.full !== undefined ? { full: args.full } : {},
-        ...args.colors !== undefined ? { colors: args.colors } : {},
-      }, exec.signal)
-    },
-  }))
-}
-
-function buildSearchRequest(args: {
-  query: string
-  limit?: number
-  project?: string
-  platformSource?: string
-  type?: string
-  obsType?: string
-  dateStart?: string
-  dateEnd?: string
-  offset?: number
-  orderBy?: string
-}): MemSearchRequest {
-  const orderBy = args.orderBy === 'date_asc' || args.orderBy === 'date_desc' ? args.orderBy : undefined
-  return {
-    query: args.query.trim(),
-    ...args.limit !== undefined ? { limit: args.limit } : {},
-    ...args.project !== undefined ? { project: args.project } : {},
-    ...args.platformSource !== undefined ? { platformSource: args.platformSource } : {},
-    ...args.type !== undefined ? { type: args.type } : {},
-    ...args.obsType !== undefined ? { obsType: args.obsType } : {},
-    ...args.dateStart !== undefined ? { dateStart: args.dateStart } : {},
-    ...args.dateEnd !== undefined ? { dateEnd: args.dateEnd } : {},
-    ...args.offset !== undefined ? { offset: args.offset } : {},
-    ...orderBy !== undefined ? { orderBy } : {},
+  function mount<T>(name: string, description: string, parameters: Record<string, Node>, schema: Node,
+    execute: (args: any, execution: { signal?: AbortSignal }) => Promise<T>, render: (value: T) => string): void {
+    ctx.tools.register(defineTool<T>({
+      name, parameters, description, execute,
+      timeoutMs: config.timeoutMs,
+      isConcurrencySafe: () => true,
+      output: { schema, render: (_input, value) => [{ text: render(value), type: 'text' }] },
+    }));
   }
+
+  if (config.search !== false) mount('mem_search',
+    'Find earlier work by topic. Review this compact list before opening individual memories.', {
+      query: needed(scalar('string', 'Words describing the work or decision to recall.')),
+      project: projectParameter, platformSource: platformParameter,
+      limit: scalar('integer', 'Upper bound on returned matches; the worker defaults to 20.'),
+      offset: scalar('integer', 'Number of matches already read.'),
+      type: scalar('string', 'Record collection: observations, sessions, or prompts.'),
+      obsType: scalar('string', 'Observation categories separated by commas.'),
+      dateStart: scalar('string', 'Earliest included ISO date.'), dateEnd: scalar('string', 'Latest included ISO date.'),
+      orderBy: scalar('string', 'Chronological ordering: date_asc or date_desc.'),
+    }, rowsSchema(summaryFields), async (args, execution) => {
+      const request = { ...args, query: args.query.trim() };
+      if (!['date_asc', 'date_desc'].includes(request.orderBy)) delete request.orderBy;
+      return rows(await worker.search(request as MemSearchRequest, execution.signal), summaryFields);
+    }, formatQueryOutput);
+
+  if (config.timeline !== false) mount('mem_timeline',
+    'Read the neighboring memories around a known record or a matching topic.', {
+      anchor: scalar('integer', 'Record identifier at the center of the window.'),
+      query: scalar('string', 'Topic used to locate the center when its identifier is unknown.'),
+      depthBefore: scalar('integer', 'Earlier records to include; defaults to 3.'),
+      depthAfter: scalar('integer', 'Later records to include; defaults to 3.'),
+      project: projectParameter, platformSource: platformParameter,
+    }, rowsSchema(summaryFields), async (args, execution) => rows(await worker.timeline(args, execution.signal), summaryFields), formatQueryOutput);
+
+  if (config.getObservations !== false) mount('mem_get_observations',
+    'Open selected memory records with their complete stored details.', {
+      ids: { ...needed(list(scalar('integer'))), description: 'Identifiers selected from recall results.' },
+      project: projectParameter,
+    }, rowsSchema(detailFields), async (args, execution) => {
+      if (!args.ids.length) throw new Error('Choose one or more memory identifiers.');
+      return rows(await worker.getObservations(args, execution.signal), detailFields);
+    }, formatFullOutput);
+
+  const saveFields: Record<string, Node> = {};
+  for (const key of ['title', 'project', 'message']) saveFields[key] = needed(scalar('string'));
+  saveFields.id = needed(scalar('number'));
+  saveFields.success = needed(scalar('boolean'));
+  if (config.save !== false) mount('mem_save',
+    'Keep a note for future sessions. The supplied text is stored directly.', {
+      text: needed(scalar('string', 'The durable note to record.')),
+      title: scalar('string', 'Short heading for this note.'),
+      project: projectParameter,
+      metadata: { type: 'object', additionalProperties: true, description: 'Extra JSON attributes to retain with the note.' },
+    }, record(saveFields), (args, execution) => worker.save({ ...args, text: args.text.trim() }, execution.signal),
+    value => `Saved observation #${value.id} (${value.title})`);
+
+  if (config.context !== false) mount('mem_context',
+    'Read the startup memory briefing prepared by the worker for the requested projects.', {
+      projects: needed(scalar('string', 'Comma-separated project ancestry, ending with the active project.')),
+      platformSource: platformParameter,
+      full: scalar('boolean', 'Include the expanded briefing.'), colors: scalar('boolean', 'Allow ANSI color codes in the briefing.'),
+    }, scalar('string'), (args, execution) => {
+      if (!args.projects.trim()) throw new Error('Choose a project for the memory briefing.');
+      return worker.context(args, execution.signal);
+    }, value => value);
 }
 
-export function formatQueryOutput(value: QueryOutput): string {
-  if (value.content !== undefined && value.content.length > 0) return value.content
-  if (value.items.length === 0) return 'No results found.'
-  return value.items
-    .map((item) => {
-      const type = item.type !== undefined ? ` [${item.type}]` : ''
-      const project = item.project !== undefined ? ` (${item.project})` : ''
-      const narrative = item.narrative !== undefined ? `\n  ${item.narrative}` : ''
-      return `#${item.id} ${item.title}${type}${project}${narrative}`
-    })
-    .join('\n')
+export function formatQueryOutput(result: Rows): string {
+  if (result.content) return result.content;
+  if (!result.items.length) return 'No results found.';
+  return result.items.map(row => [
+    `#${row.id} ${row.title}${row.type === undefined ? '' : ` [${row.type}]`}${row.project === undefined ? '' : ` (${row.project})`}`,
+    ...(row.narrative === undefined ? [] : [`  ${row.narrative}`]),
+  ].join('\n')).join('\n');
 }
 
-/** Render full observation details (every field) for `mem_get_observations`. */
-export function formatFullOutput(value: FullQueryOutput): string {
-  if (value.content !== undefined && value.content.length > 0) return value.content
-  if (value.items.length === 0) return 'No results found.'
-  return value.items
-    .map((item) => {
-      const lines: string[] = [`#${item.id} ${item.title}`]
-      const meta: string[] = []
-      if (item.type !== undefined) meta.push(`type=${item.type}`)
-      if (item.project !== undefined) meta.push(`project=${item.project}`)
-      if (item.memorySessionId !== undefined) meta.push(`session=${item.memorySessionId}`)
-      if (item.createdAt !== undefined) meta.push(`created=${item.createdAt}`)
-      if (meta.length > 0) lines.push(`[${meta.join(', ')}]`)
-      if (item.subtitle !== undefined) lines.push(`subtitle: ${item.subtitle}`)
-      if (item.narrative !== undefined) lines.push(`narrative: ${item.narrative}`)
-      if (item.text !== undefined && item.text.length > 0) lines.push(`text: ${item.text}`)
-      if (item.facts !== undefined && item.facts.length > 0) lines.push(`facts: ${JSON.stringify(item.facts)}`)
-      if (item.concepts !== undefined && item.concepts.length > 0) lines.push(`concepts: ${JSON.stringify(item.concepts)}`)
-      if (item.filesRead !== undefined && item.filesRead.length > 0) lines.push(`filesRead: ${JSON.stringify(item.filesRead)}`)
-      if (item.filesModified !== undefined && item.filesModified.length > 0) lines.push(`filesModified: ${JSON.stringify(item.filesModified)}`)
-      if (item.metadata !== undefined && Object.keys(item.metadata).length > 0) lines.push(`metadata: ${JSON.stringify(item.metadata)}`)
-      if (item.contentHash !== undefined) lines.push(`contentHash: ${item.contentHash}`)
-      if (item.originDeviceId !== undefined) lines.push(`originDeviceId: ${item.originDeviceId}`)
-      if (item.originLocalId !== undefined) lines.push(`originLocalId: ${item.originLocalId}`)
-      return lines.join('\n')
-    })
-    .join('\n\n')
+export function formatFullOutput(result: Rows): string {
+  if (result.content || !result.items.length) return formatQueryOutput(result);
+  return result.items.map(row => {
+    const lines = [`#${row.id} ${row.title}`];
+    for (const [field, value] of Object.entries(row)) {
+      if (field === 'id' || field === 'title' || value === undefined) continue;
+      lines.push(`${field}: ${typeof value === 'object' ? JSON.stringify(value) : value}`);
+    }
+    return lines.join('\n');
+  }).join('\n\n');
 }
