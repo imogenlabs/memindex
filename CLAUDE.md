@@ -1,6 +1,14 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-103 Hermes integration fixes)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, AMEM-110 search guidance)
+>
+> **Search guidance:** worker recall starts with `search`, checks surrounding records with `timeline`, then fetches
+> selected IDs with `get_observations`. The agent chooses relevance; `mem_search` guided mode remains optional and
+> automatic mode is a title-word heuristic for quick checks. Server and legacy `server-beta` recall starts with
+> `observation_search`, then uses `observation_context` with a focused query and limit on the selected server project.
+> Native-memory interception retains its automatic supplementation; deliberate recall uses the runtime's search tools.
+> AMEM-110 explicitly authorizes related local tests, typecheck, local build and preflight in this worktree only.
+> The general local-test ban remains for other work; this authorization does not permit touching live memory stores.
 >
 > **Hermes:** recall strips protected sections before either transport and skips prompts with no public query.
 > Config edits preserve header comments (including empty mappings) and insert missing blocks before YAML `...`.

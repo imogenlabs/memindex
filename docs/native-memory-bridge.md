@@ -1,7 +1,7 @@
 # Native memory lookup and note bridge
 
-The plugin now supplements supported native memory lookups with its automatic
-progressive search, and its startup instructions ask the agent to use
+The plugin supplements supported native memory lookups with automatic search,
+and its startup instructions ask the agent to use
 `save_memory` for local-worker durable preferences, corrections, decisions, and
 lessons. Server-runtime notes use `observation_add` for the selected server
 project; `save_memory` refuses server-mode writes before calling the worker.
@@ -9,12 +9,38 @@ The hosted read-only connector may have no write tool; the instructions tell
 agents to use only tools actually available. To-do lists remain in
 `work_state_write` when that tool is exposed.
 
+## Search before choosing what to read
+
+For deliberate recall in worker mode, the agent follows three steps:
+
+1. Call `search` with a focused query and project to find candidate records.
+2. Call `timeline` around promising results to inspect their surrounding context.
+3. Call `get_observations` for the relevant IDs, then answer from those details.
+
+The agent chooses what is relevant after reading the search index and timeline.
+If the results do not support the answer, refine the query before fetching more
+details. Use this same sequence before saving a note to check for existing or
+conflicting information. Optional `mem_search` guided mode walks through these
+steps using continuations. Its automatic mode selects records using title-word
+overlap; it is a quick check, not the default for research or proof that an answer
+is absent.
+
+In `server` and legacy `server-beta` mode, call `observation_search` first, then
+`observation_context` with a focused query and small limit to read the relevant
+evidence. Both use the configured server project when `projectId` is omitted;
+specify it when searching another permitted project. The worker's `timeline` and
+`get_observations` tools read local-worker memory, so server recall must use
+`observation_search` and `observation_context` even when a local worker is running.
+Use this server sequence when checking for duplicates before a note, too.
+
 ## What the hook can intercept
 
 The existing `PreToolUse` file-context hook recognizes `memory_search`, a local
 `memory` tool's read commands, and Read/Grep/Glob/Bash reads scoped to Claude
 native memory folders, Codex's memory folder, or configured note roots. It
 calls `/api/mem-search` in automatic mode, using the checkout's project scope.
+This automatic supplementation uses the title-word heuristic described above;
+it does not replace the agent's deliberate search sequence.
 An explicitly mapped note folder uses its own project instead, even when another
 checkout reads it. The internal HTTP transport carries a `content` envelope,
 while the model sees only its concise, selected readable text. Structured
@@ -47,8 +73,8 @@ code mode; hosted tools can bypass that path. Its hook output cannot replace
 MCP results through `updatedMCPToolOutput`. See the [Codex hooks
 reference](https://developers.openai.com/codex/hooks). Internal hosted memory
 retrieval and background native-memory generation have no verified plugin
-interception API. Use direct `mem_search` instructions and the optional file
-bridge for those paths.
+interception API. Use the direct search sequence for the selected runtime and
+the optional file bridge for those paths.
 
 ## Enable a note-folder bridge
 
