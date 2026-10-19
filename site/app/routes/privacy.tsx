@@ -44,8 +44,8 @@ export default function Privacy() {
           <h2>When you use hosting</h2>
           <p>
             Hosting writes your notes on our server using a model we choose and test for accuracy. Your memory stays
-            in step across your machines within about a minute. Claude Cowork sessions use the same memory as your
-            coding agents, and any MCP client can search it through your private link.
+            in step across your machines within about a minute. Sessions in Claude Cowork, Anthropic’s desktop agent
+            workspace, use the same memory as your coding agents, and any MCP client can search it through your private link.
           </p>
           <p>
             We keep each customer’s data apart and test that separation on every change. Hosting includes nightly

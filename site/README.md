@@ -9,6 +9,10 @@ the sitemap. The docs share a route module at `app/routes/docs.tsx`; every
 listed address gets its own HTML file. The nginx configuration serves those
 files and returns the existing real 404 for missing paths.
 
+The home-page FAQ includes the command for importing history from the old
+plugin. Introduce Claude Cowork as Anthropic's desktop agent workspace on
+each page that discusses it; keep navigation labels short.
+
 ## Documentation source
 
 The 28 Markdown pages in `docs/` come from the reviewed draft at
@@ -20,9 +24,11 @@ the marketing pricing page instead of maintaining a second set of prices.
 
 The Markdown renderer assigns stable heading anchors and converts links between
 draft pages into `/docs` links. Agent setup comes from each integration's own
-page. The chooser shows one guide at a time. Full-text search reads all public
-pages in the browser; it has no external search service. With scripts disabled,
-the page text, default setup and links to all guides remain readable.
+page. The chooser shows one guide at a time. Copy commands includes the entire
+setup command block, preserving multiple lines, followed by the doctor check.
+Full-text search reads all public pages in the browser; it has no external
+search service. With scripts disabled, the page text, default setup and links
+to all guides remain readable.
 
 The docs use the site's colours and typefaces, with a separate dark theme.
 Diagrams are SVG/CSS, have text equivalents, support reduced motion and provide

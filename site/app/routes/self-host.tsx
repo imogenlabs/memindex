@@ -228,7 +228,8 @@ export default function SelfHost() {
               Want your memory wherever you work? Hosting writes your notes
               on our server and keeps your machines in step within about a
               minute. Search from any MCP client with one private link, and
-              give Claude Cowork the same memory as your coding agents.
+              give Claude Cowork (Anthropic’s desktop agent workspace) the
+              same memory as your coding agents.
             </p>
             <div className="secondary-actions">
               <Link className="button button-secondary" to="/hosting">

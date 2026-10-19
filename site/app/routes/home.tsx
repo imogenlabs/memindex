@@ -225,8 +225,9 @@ export default function Home() {
             </h3>
             <p>
               Notes stay in step across your machines within about a minute.
-              Claude Cowork gets the same memory as your coding agents. Any
-              MCP client can search it with one private link.
+              Claude Cowork, Anthropic’s desktop agent workspace, gets the same
+              memory as your coding agents. Any MCP client can search it with
+              one private link.
             </p>
             <ul className="hosted-promise-list">
               <li>Notes written on our server, with a model tested for accuracy.</li>
@@ -295,6 +296,16 @@ export default function Home() {
               Short notes about the work: decisions, discoveries, fixes, and
               things that didn’t work. Each session also gets a summary. A
               viewer on your machine lets you browse what your agent remembers.
+            </p>
+          </details>
+          <details>
+            <summary>
+              Can I bring memory from another tool?
+              <span aria-hidden="true">+</span>
+            </summary>
+            <p>
+              Bring your history from the old plugin with one command:{" "}
+              <code>npx memindex import</code>. Your original memory stays untouched.
             </p>
           </details>
           <details>
