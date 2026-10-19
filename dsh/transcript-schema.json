@@ -1,78 +1,59 @@
 {
   "name": "dsh",
   "version": "0.2",
+  "description": "Map Harness journal records to MemIndex capture actions.",
   "sessionIdPath": "id",
-  "description": "Schema for DeepSeek Harness (DSH) session logs under ~/.dsh/sessions.",
   "events": [
     {
-      "name": "session-meta",
-      "match": {
-        "path": "type",
-        "equals": "session"
-      },
+      "name": "checkout",
       "action": "session_context",
-      "fields": {
-        "cwd": "cwd"
-      }
+      "fields": { "cwd": { "path": "cwd" } },
+      "match": { "in": ["session"], "path": "type" }
     },
     {
-      "name": "user-message",
-      "match": {
-        "all": [
-          { "path": "type", "equals": "user/message" },
-          { "any": [
-            { "path": "data.source.kind", "exists": false },
-            { "path": "data.source.kind", "equals": "user" }
-          ] }
-        ]
-      },
+      "name": "prompt",
       "action": "user_message",
-      "fields": {
-        "message": "data.content"
-      }
-    },
-    {
-      "name": "assistant-message",
+      "fields": { "message": { "path": "data.content" } },
       "match": {
-        "path": "type",
-        "equals": "assistant/message"
-      },
-      "action": "assistant_message",
-      "fields": {
-        "message": "data.message.content"
-      }
-    },
-    {
-      "name": "tool-use",
-      "match": {
-        "all": [
-          { "path": "type", "equals": "tool/call" },
-          { "path": "data.name", "not_starts_with": "mem_" }
+        "path": "type", "in": ["user/message"],
+        "any": [
+          { "path": "data.source.kind", "equals": "user" },
+          { "exists": false, "path": "data.source.kind" }
         ]
-      },
+      }
+    },
+    {
+      "name": "reply",
+      "action": "assistant_message",
+      "fields": { "message": { "path": "data.message.content" } },
+      "match": { "in": ["assistant/message"], "path": "type" }
+    },
+    {
+      "name": "invocation",
       "action": "tool_use",
       "fields": {
-        "toolId": "data.callId",
-        "toolName": "data.name",
-        "toolInput": "data.arguments"
+        "toolInput": { "path": "data.arguments" },
+        "toolName": { "path": "data.name" },
+        "toolId": { "path": "data.callId" }
+      },
+      "match": {
+        "path": "type", "in": ["tool/call"],
+        "all": [{ "not_starts_with": "mem_", "path": "data.name" }]
       }
     },
     {
-      "name": "tool-result",
-      "match": {
-        "path": "type",
-        "equals": "tool/result"
-      },
+      "name": "completion",
       "action": "tool_result",
       "fields": {
-        "toolId": { "coalesce": ["data.message.toolCallId", "data.message.content[0].toolCallId"] },
-        "toolResponse": { "coalesce": ["data.message.content[0].content", "data.message.content"] }
-      }
+        "toolId": { "coalesce": [{ "path": "data.message.toolCallId" }, { "path": "data.message.content[0].toolCallId" }] },
+        "toolResponse": { "coalesce": [{ "path": "data.message.content[0].content" }, { "path": "data.message.content" }] }
+      },
+      "match": { "in": ["tool/result"], "path": "type" }
     },
     {
-      "name": "turn-end",
-      "match": { "path": "type", "equals": "turn/end" },
-      "action": "session_end"
+      "name": "settled-turn",
+      "action": "session_end",
+      "match": { "in": ["turn/end"], "path": "type" }
     }
   ]
 }

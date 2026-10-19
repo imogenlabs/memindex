@@ -37,7 +37,7 @@ Automatic capture belongs to the worker's existing DSH transcript watcher. The i
 
 The plugin uses the worker's configured address and timeout. `DSH_MEM_BASE_URL` or the plugin's `baseUrl` configuration can point recall at another worker; a remote address does not auto-start a local worker. Remote recall does not change the local transcript watch.
 
-This integration adapts a DSH memory plugin by Bleed00, under Apache-2.0. Its complete project Apache license, Bleed00 attribution, project notice, and all eight bundled dependency licenses ship with the local package passed to DSH.
+The add-on is independently written against [DeepSeek’s plugin contract](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/index.md), [tool authoring guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/tool.md) and MemIndex’s worker routes. The plugin entry, tools, lifecycle handlers, HTTP client and transcript mapping have been rewritten. The pinned DeepSeek SDK helpers remain bundled with their dependency licenses. Historical add-on notices in `dsh/LICENSE` and `dsh/NOTICE` remain until the old material is parked in the private archive; this change does not remove them.
 
 ## Diagnostics and limits
 

@@ -1,103 +1,52 @@
-/**
- * Vocabulary and error taxonomy for the memindex worker HTTP API. Kept local
- * (no monorepo-only dependencies) so this package installs from a git clone.
- * @module dsh-memindex/types
- */
-
-/**
- * A worker error with a stable machine-routable `code` distinct from its
- * human-readable `message`. The plugin replaces the harness seam's
- * `HarnessError` base so the package has no `@deepseek-ai/dsh-llm` dependency.
- */
+// Public values exchanged by the DeepSeek adapter and the MemIndex worker.
 export class MemError extends Error {
-  /** Stable machine-routable failure class; route on this, never by parsing `message`. */
-  readonly code: string
-
-  constructor(message: string, code: string, options?: ErrorOptions) {
-    super(message, options)
-    this.code = code
+  constructor(message: string, public readonly code: string, details?: ErrorOptions) {
+    super(message, details)
     this.name = 'MemError'
   }
 }
 
-/**
- * One persisted observation returned by a memory query. Mirrors the worker HTTP
- * API's `/api/observations/batch` shape as closely as possible so tool output
- * keeps parity with a direct API call: every field the worker returns is
- * carried through (JSON-encoded array/object fields are decoded on input).
- */
-export interface MemObservation {
+type OptionalStrings<K extends string> = { readonly [P in K]?: string }
+type OptionalNumbers<K extends string> = { readonly [P in K]?: number }
+
+export type MemObservation = {
   readonly id: number
   readonly title: string
-  readonly memorySessionId?: string
-  readonly type?: string
-  readonly project?: string
-  readonly subtitle?: string
-  readonly text?: string
-  readonly narrative?: string
-  readonly facts?: readonly string[]
-  readonly concepts?: readonly string[]
-  readonly filesRead?: readonly string[]
-  readonly filesModified?: readonly string[]
   readonly metadata?: Readonly<Record<string, unknown>>
-  readonly createdAt?: string
-  readonly createdAtEpoch?: number
-  readonly promptNumber?: number
-  readonly discoveryTokens?: number
-  readonly contentHash?: string
-  readonly generatedByModel?: string
-  readonly relevanceCount?: number
-  readonly mergedIntoProject?: string
-  readonly agentType?: string
-  readonly agentId?: string
-  readonly syncedAt?: number
-  readonly originDeviceId?: string
-  readonly originLocalId?: string
-  readonly syncRev?: string
-}
+  readonly facts?: ReadonlyArray<string>
+  readonly concepts?: ReadonlyArray<string>
+  readonly filesRead?: ReadonlyArray<string>
+  readonly filesModified?: ReadonlyArray<string>
+} & OptionalStrings<
+  | 'type' | 'project' | 'subtitle' | 'text' | 'narrative'
+  | 'memorySessionId' | 'createdAt' | 'contentHash' | 'generatedByModel'
+  | 'mergedIntoProject' | 'agentType' | 'agentId' | 'originDeviceId'
+  | 'originLocalId' | 'syncRev'
+> & OptionalNumbers<'createdAtEpoch' | 'promptNumber' | 'discoveryTokens' | 'relevanceCount' | 'syncedAt'>
 
-/** Free-text search query with optional filters. `platformSource` is an optional signal, never an enforced restriction. */
-export interface MemSearchRequest {
+export type MemSearchRequest = OptionalStrings<
+  'project' | 'platformSource' | 'type' | 'obsType' | 'dateStart' | 'dateEnd'
+> & OptionalNumbers<'limit' | 'offset'> & {
   readonly query: string
-  readonly limit?: number
-  readonly project?: string
-  readonly platformSource?: string
-  readonly type?: string
-  readonly obsType?: string
-  readonly dateStart?: string
-  readonly dateEnd?: string
-  readonly offset?: number
-  readonly orderBy?: 'date_desc' | 'date_asc'
+  readonly orderBy?: 'date_asc' | 'date_desc'
 }
 
-/** Normalized query result: either the worker's own index text or a typed item list. */
-export interface MemSearchResult {
-  readonly items: readonly MemObservation[]
+export type MemTimelineRequest = OptionalStrings<'query' | 'project' | 'platformSource'> &
+  OptionalNumbers<'anchor' | 'depthBefore' | 'depthAfter'>
+
+export type MemSearchResult = {
+  readonly items: ReadonlyArray<MemObservation>
   readonly content?: string
 }
 
-export interface MemTimelineRequest {
-  readonly anchor?: number
-  readonly query?: string
-  readonly depthBefore?: number
-  readonly depthAfter?: number
-  readonly project?: string
-  readonly platformSource?: string
-}
+export type MemGetObservationsRequest = OptionalStrings<'project'> & { readonly ids: ReadonlyArray<number> }
 
-export interface MemGetObservationsRequest {
-  readonly ids: readonly number[]
-  readonly project?: string
-}
-
-export interface MemSaveRequest {
+export type MemSaveRequest = OptionalStrings<'title' | 'project'> & {
   readonly text: string
-  readonly title?: string
-  readonly project?: string
   readonly metadata?: Readonly<Record<string, unknown>>
 }
 
-export interface MemSaveResult {
+export type MemSaveResult = {
   readonly success: true
   readonly id: number
   readonly title: string
@@ -105,24 +54,15 @@ export interface MemSaveResult {
   readonly message: string
 }
 
-export interface MemContextRequest {
-  readonly cwd?: string
-  readonly projects?: string
-  readonly platformSource?: string
+export type MemContextRequest = OptionalStrings<'cwd' | 'projects' | 'platformSource'> & {
   readonly full?: boolean
   readonly colors?: boolean
 }
 
-export interface MemSessionInitRequest {
+export type MemSessionInitRequest = OptionalStrings<'project' | 'prompt' | 'platformSource' | 'customTitle'> & {
   readonly contentSessionId: string
-  readonly project?: string
-  readonly prompt?: string
-  readonly platformSource?: string
-  readonly customTitle?: string
 }
 
-export interface MemSessionSummarizeRequest {
+export type MemSessionSummarizeRequest = OptionalStrings<'project' | 'platformSource'> & {
   readonly contentSessionId: string
-  readonly project?: string
-  readonly platformSource?: string
 }

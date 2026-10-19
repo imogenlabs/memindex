@@ -1,118 +1,60 @@
-/**
- * Lifecycle hooks: drive session-start context injection, optional ingestion
- * on tool result, and optional summarization on turn stop. Platform scoping is
- * a signal, never an enforced restriction.
- * @module dsh-memindex/hooks
- */
-
-import type { Context } from './sdk-contract.js'
-import type { Agent } from './sdk-contract.js'
-import type { ContentBlock, UserMessage } from './sdk-contract.js'
-import { createUserMessage } from './vendor/sdk.mjs'
-import type { ToolExecution, ToolExecutionResult, PostToolDecision } from './sdk-contract.js'
-import { basename } from 'node:path'
-import { createHarnessWorkerClient } from '../harness-worker.js'
-import type { WorkerClient } from './worker.js'
+import { basename } from 'node:path';
+import { createUserMessage } from './vendor/sdk.mjs';
+import { createHarnessWorkerClient } from '../harness-worker.js';
+import type { Agent, Context, ToolExecution, ToolExecutionResult } from './sdk-contract.js';
+import type { WorkerClient } from './worker.js';
 
 export interface HooksConfig {
-  startLocalWorker?: boolean
-  platformSource?: string
-  project?: string
-  injectContext: boolean
-  ingest: boolean
-  summarize: boolean
-  toolFilter: { names: string[] }
+  injectContext: boolean;
+  ingest: boolean;
+  summarize: boolean;
+  toolFilter: { names: string[] };
+  project?: string;
+  platformSource?: string;
+  startLocalWorker?: boolean;
 }
 
-/** Attach the memory lifecycle hooks to their extension points. */
 export function applyMemoryHooks(ctx: Context, worker: WorkerClient, config: HooksConfig): void {
-  // The public DSH lifecycle is agent/created; agent/session-start is not emitted.
-  ctx.on('agent/created', async (payload: { agent: Agent }) => {
-    const { agent } = payload
-    if (!config.injectContext) return
-    await seedSessionContext(worker, agent, config)
-  })
+  const scope = config.platformSource ? { platformSource: config.platformSource } : {};
+  const projectFor = (agent: Agent) => config.project?.trim()
+    ? config.project : basename(agent.session.header.cwd || '') || 'dsh';
+
+  ctx.on('agent/created', async ({ agent }: { agent: Agent }) => {
+    if (!config.injectContext) return;
+    try {
+      if (config.startLocalWorker) await createHarnessWorkerClient().ready();
+      const cwd = agent.session.header.cwd;
+      const projects = config.project?.trim() ? config.project : undefined;
+      if (!cwd && !projects) return;
+      const briefing = await worker.context({ ...scope, ...(cwd ? { cwd } : {}), ...(projects ? { projects } : {}) });
+      if (briefing) agent.inject(createUserMessage({
+        source: { kind: 'plugin:memindex' }, content: [{ text: briefing, type: 'text' }],
+      }));
+    } catch {
+      // Recall is supplementary; connection errors belong to explicit tool calls.
+    }
+  });
 
   if (config.ingest) {
-    ctx.on('tools/post-execute', (exec: ToolExecution, result: Readonly<ToolExecutionResult>, next: () => Promise<PostToolDecision>) => {
-      void observeToolResult(worker, exec, result, config)
-      return next()
-    })
+    const selected = new Set(config.toolFilter.names);
+    // Capture after all policy decisions so blocked or replaced content cannot leak.
+    ctx.on('tools/result', async (execution: ToolExecution, outcome: Readonly<ToolExecutionResult>) => {
+      if (outcome.isError || !execution.agent || !selected.has(execution.name)) return;
+      const text = outcome.content.flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n').trim();
+      if (!text) return;
+      try {
+        await worker.save({ project: projectFor(execution.agent), text: `[${execution.name}] ${text}` });
+      } catch {
+        // An optional capture failure must not change the host tool outcome.
+      }
+    });
   }
 
-  if (config.summarize) {
-    ctx.on('agent/turn-stopping', (payload: { agent: Agent }) => {
-      void summarizeSession(worker, payload.agent, config)
-    })
-  }
-}
-
-async function seedSessionContext(worker: WorkerClient, agent: Agent, config: HooksConfig): Promise<void> {
-  try {
-    if (config.startLocalWorker) await createHarnessWorkerClient().ready()
-    const cwd = agent.session.header.cwd
-    if (!config.project && !cwd) return
-    const text = await worker.context({ ...(config.project ? { projects: config.project } : {}), ...(cwd ? { cwd } : {}), ...platform(config) })
-    if (text.length === 0) return
-    const message: UserMessage = createUserMessage({
-      content: [{ type: 'text', text }],
-      source: { kind: 'plugin:memindex' },
-    })
-    agent.inject(message)
-  } catch {
-    // Context seeding is best-effort: an unavailable worker must not block the
-    // first turn. The worker being down is reported by the mem_* tools instead.
-  }
-}
-
-async function observeToolResult(worker: WorkerClient, exec: ToolExecution, result: Readonly<ToolExecutionResult>, config: HooksConfig): Promise<void> {
-  if (result.isError) return
-  if (!config.toolFilter.names.includes(exec.name)) return
-  const agent = exec.agent
-  if (agent === undefined) return
-  const text = resultContentText(result.content)
-  if (text.length === 0) return
-  const project = projectName(agent, config)
-  try {
-    await worker.save({
-      text: `[${exec.name}] ${text}`,
-      project,
-      ...platform(config),
-    })
-  } catch {
-    // Ingestion is fire-and-forget alongside the real tool's success.
-  }
-}
-
-async function summarizeSession(worker: WorkerClient, agent: Agent, config: HooksConfig): Promise<void> {
-  const project = projectName(agent, config)
-  try {
-    await worker.sessionSummarize({ contentSessionId: agent.session.id, project, ...platform(config) })
-  } catch {
-    // Summarization is best-effort.
-  }
-}
-
-function projectName(agent: Agent, config: HooksConfig): string {
-  if (config.project !== undefined && config.project.trim().length > 0) return config.project
-  const cwd = agent.session.header.cwd
-  if (cwd !== undefined) {
-    const base = basename(cwd)
-    if (base.length > 0) return base
-  }
-  return 'dsh'
-}
-
-function platform(config: HooksConfig): { platformSource?: string } {
-  return config.platformSource !== undefined && config.platformSource.length > 0
-    ? { platformSource: config.platformSource }
-    : {}
-}
-
-function resultContentText(content: readonly ContentBlock[]): string {
-  return content
-    .filter((block): block is ContentBlock & { type: 'text' } => block.type === 'text')
-    .map(block => block.text)
-    .join('\n')
-    .trim()
+  if (config.summarize) ctx.on('agent/turn-stopping', async ({ agent }: { agent: Agent }) => {
+    try {
+      await worker.sessionSummarize({ ...scope, project: projectFor(agent), contentSessionId: agent.session.id });
+    } catch {
+      // The host remains usable when its memory worker is unavailable.
+    }
+  });
 }
