@@ -30,6 +30,9 @@ export function InstallCommand() {
           {status === "copied" ? "Copied" : "Copy command"}
         </button>
       </div>
+      <p className="install-command-status">
+        Requires Node.js 20.12 or newer. <a href="https://nodejs.org/en/download">Get Node.js</a>
+      </p>
       <p id={statusId} className="install-command-status" role="status">
         {status === "copied"
           ? "Copied. Paste it into your terminal to install MemIndex."

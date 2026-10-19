@@ -192,7 +192,7 @@ export default function Pricing() {
           </div>
           <aside className="pricing-story" aria-labelledby="cloud-story-title">
             <h2 id="cloud-story-title">{CLOUD_EPISODE.title}</h2>
-            <p>Same little page. One less nest to look after. Let Nib explain hosting in {CLOUD_EPISODE.durationSeconds} seconds.</p>
+            <p>Same little page. One less nest to look after. See how Nib moves into the cloud.</p>
             <EpisodeVideo episode={CLOUD_EPISODE} />
             <Link className="text-link" to={`/how-it-works#${CLOUD_EPISODE.slug}`}>Read the cloud story</Link>
           </aside>
