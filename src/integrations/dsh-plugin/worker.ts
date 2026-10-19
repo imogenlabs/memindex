@@ -1,319 +1,155 @@
-/**
- * Local HTTP client for the memindex worker. Self-contained: reimplements the
- * small deadline/timeout helpers locally so this package has no
- * `@deepseek-ai/dsh-timeout` dependency.
- * @module dsh-memindex/worker
- */
+import * as Api from './types.js'
+import { dedupeObservations as uniqueObservations, dedupeRenderedTable as uniqueRows } from './dedupe.js'
+import { withWorkerAuth as authorizeWrite } from '../../shared/worker-auth.js'
 
-import { MemError } from './types.js'
-import type {
-  MemContextRequest,
-  MemGetObservationsRequest,
-  MemObservation,
-  MemSaveRequest,
-  MemSaveResult,
-  MemSearchRequest,
-  MemSearchResult,
-  MemSessionInitRequest,
-  MemSessionSummarizeRequest,
-  MemTimelineRequest,
-} from './types.js'
-import { dedupeObservations, dedupeRenderedTable } from './dedupe.js'
-import { withWorkerAuth } from '../../shared/worker-auth.js'
-
-/** Resolved client limits. */
-export interface WorkerLimits {
-  /** Worker base URL, e.g. `http://127.0.0.1:38700`. */
+export type WorkerLimits = {
   baseUrl: string
-  /** Per-request timeout in milliseconds. */
   timeoutMs: number
-  /** Collapse duplicate observations in query results. Defaults to true. */
   dedupe?: boolean
 }
 
-const MEM_TIMEOUT = 'MEM_TIMEOUT'
+type QueryValues = Record<string, string | number | boolean | undefined>
 
-/** A deadline signal plus its timer cleanup; safe to dispose once. */
-interface Deadline {
-  readonly signal: AbortSignal
-  [Symbol.dispose](): void
+function queryString(values: QueryValues, names: Record<string, string> = {}): string {
+  const params = new URLSearchParams()
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== undefined) params.set(names[key] ?? key, String(value))
+  })
+  return params.size ? `?${params}` : ''
 }
 
-/** Fuse an upstream signal with an identifiable timeout. */
-function deadline(upstream: AbortSignal | undefined, timeoutMs: number, code: string): Deadline {
-  if (timeoutMs <= 0) {
-    return { signal: upstream ?? new AbortController().signal, [Symbol.dispose]() {} }
-  }
-  const timer = new AbortController()
-  const id = setTimeout(() => { timer.abort(new TimeoutReason(code, timeoutMs)) }, timeoutMs)
-  return {
-    signal: upstream !== undefined ? AbortSignal.any([upstream, timer.signal]) : timer.signal,
-    [Symbol.dispose]() { clearTimeout(id) },
-  }
-}
-
-class TimeoutReason extends Error {
-  override name = 'TimeoutReason'
-  constructor(readonly code: string, readonly timeoutMs: number) {
-    super(`${code} after ${timeoutMs}ms`)
-  }
-}
-
-function timeoutOf(x: AbortSignal, code: string): TimeoutReason | undefined {
-  const reason: unknown = x.reason
-  return reason instanceof TimeoutReason && reason.code === code ? reason : undefined
-}
-
-/**
- * The local memindex worker HTTP client. The worker is a separate process;
- * network availability fails loudly at execution time.
- */
 export class WorkerClient {
-  constructor(private readonly limits: WorkerLimits) {}
+  constructor(private readonly settings: WorkerLimits) {}
 
-  async search(request: MemSearchRequest, signal?: AbortSignal): Promise<MemSearchResult> {
-    const query = new URLSearchParams({ query: request.query })
-    if (request.limit !== undefined) query.set('limit', String(request.limit))
-    if (request.project !== undefined) query.set('project', request.project)
-    if (request.platformSource !== undefined) query.set('platformSource', request.platformSource)
-    if (request.type !== undefined) query.set('type', request.type)
-    if (request.obsType !== undefined) query.set('obs_type', request.obsType)
-    if (request.dateStart !== undefined) query.set('dateStart', request.dateStart)
-    if (request.dateEnd !== undefined) query.set('dateEnd', request.dateEnd)
-    if (request.offset !== undefined) query.set('offset', String(request.offset))
-    if (request.orderBy !== undefined) query.set('orderBy', request.orderBy)
-    return await this.query('/api/search', query, signal)
+  search(input: Api.MemSearchRequest, cancellation?: AbortSignal): Promise<Api.MemSearchResult> {
+    return this.readIndex('/api/search', queryString({ ...input }, { obsType: 'obs_type' }), cancellation)
   }
 
-  async timeline(request: MemTimelineRequest, signal?: AbortSignal): Promise<MemSearchResult> {
-    const query = new URLSearchParams()
-    if (request.anchor !== undefined) query.set('anchor', String(request.anchor))
-    if (request.query !== undefined) query.set('query', request.query)
-    if (request.depthBefore !== undefined) query.set('depth_before', String(request.depthBefore))
-    if (request.depthAfter !== undefined) query.set('depth_after', String(request.depthAfter))
-    if (request.project !== undefined) query.set('project', request.project)
-    if (request.platformSource !== undefined) query.set('platformSource', request.platformSource)
-    return await this.query('/api/timeline', query, signal)
+  timeline(input: Api.MemTimelineRequest, cancellation?: AbortSignal): Promise<Api.MemSearchResult> {
+    const suffix = queryString({ ...input }, { depthBefore: 'depth_before', depthAfter: 'depth_after' })
+    return this.readIndex('/api/timeline', suffix, cancellation)
   }
 
-  async getObservations(request: MemGetObservationsRequest, signal?: AbortSignal): Promise<MemSearchResult> {
-    if (request.ids.length === 0) throw new MemError('at least one observation id is required', 'MEM_INVALID_REQUEST')
-    const body: Record<string, unknown> = { ids: request.ids }
-    if (request.project !== undefined) body.project = request.project
-    const raw: unknown = await this.requestJson<unknown>('/api/observations/batch', { method: 'POST', body }, signal)
-    // Records requested by id are returned as asked: collapsing equal content
-    // here would make a requested id silently disappear.
-    return { items: (Array.isArray(raw) ? raw : []).map(asObservation) }
+  async getObservations(input: Api.MemGetObservationsRequest, cancellation?: AbortSignal): Promise<Api.MemSearchResult> {
+    if (!input.ids.length) throw new Api.MemError('Choose at least one memory id.', 'MEM_INVALID_REQUEST')
+    const records = await this.exchange('/api/observations/batch', cancellation, input)
+    return { items: Array.isArray(records) ? records.map(observation) : [] }
   }
 
-  async save(request: MemSaveRequest, signal?: AbortSignal): Promise<MemSaveResult> {
-    if (request.text.trim().length === 0) throw new MemError('memory text must be a non-empty string', 'MEM_INVALID_REQUEST')
-    const body: Record<string, unknown> = { text: request.text }
-    if (request.title !== undefined) body.title = request.title
-    if (request.project !== undefined) body.project = request.project
-    if (request.metadata !== undefined) body.metadata = request.metadata
-    return await this.requestJson<MemSaveResult>('/api/memory/save', { method: 'POST', body }, signal)
+  async save(input: Api.MemSaveRequest, cancellation?: AbortSignal): Promise<Api.MemSaveResult> {
+    if (!input.text.trim()) throw new Api.MemError('Enter some memory text.', 'MEM_INVALID_REQUEST')
+    return await this.exchange('/api/memory/save', cancellation, input) as Api.MemSaveResult
   }
 
-  async context(request: MemContextRequest, signal?: AbortSignal): Promise<string> {
-    const projects = request.projects?.trim()
-    const cwd = request.cwd?.trim()
-    if (!projects && !cwd) throw new MemError('a project or cwd is required', 'MEM_INVALID_REQUEST')
-    const query = new URLSearchParams()
-    if (projects) query.set('projects', projects)
-    // The checkout travels with a project override too, so the worker can
-    // still apply MEMINDEX_EXCLUDED_PROJECTS to it.
-    if (cwd) query.set('cwd', cwd)
-    if (request.platformSource !== undefined) query.set('platformSource', request.platformSource)
-    if (request.full !== undefined) query.set('full', String(request.full))
-    if (request.colors !== undefined) query.set('colors', String(request.colors))
-    return await this.requestText('/api/context/inject', query, signal)
+  async context(input: Api.MemContextRequest, cancellation?: AbortSignal): Promise<string> {
+    const projects = input.projects?.trim()
+    const cwd = input.cwd?.trim()
+    if (!projects && !cwd) throw new Api.MemError('Choose a project or checkout folder.', 'MEM_INVALID_REQUEST')
+    const suffix = queryString({ ...input, projects: projects || undefined, cwd: cwd || undefined })
+    return await this.exchange(`/api/context/inject${suffix}`, cancellation, undefined, true) as string
   }
 
-  async sessionInit(request: MemSessionInitRequest, signal?: AbortSignal): Promise<void> {
-    const body: Record<string, unknown> = { contentSessionId: request.contentSessionId }
-    if (request.project !== undefined) body.project = request.project
-    if (request.prompt !== undefined) body.prompt = request.prompt
-    if (request.platformSource !== undefined) body.platformSource = request.platformSource
-    if (request.customTitle !== undefined) body.customTitle = request.customTitle
-    await this.requestJson<unknown>('/api/sessions/init', { method: 'POST', body }, signal)
+  async sessionInit(input: Api.MemSessionInitRequest, cancellation?: AbortSignal): Promise<void> {
+    await this.exchange('/api/sessions/init', cancellation, input)
   }
 
-  async sessionSummarize(request: MemSessionSummarizeRequest, signal?: AbortSignal): Promise<void> {
-    const body: Record<string, unknown> = { contentSessionId: request.contentSessionId }
-    if (request.project !== undefined) body.project = request.project
-    if (request.platformSource !== undefined) body.platformSource = request.platformSource
-    await this.requestJson<unknown>('/api/sessions/summarize', { method: 'POST', body }, signal)
+  async sessionSummarize(input: Api.MemSessionSummarizeRequest, cancellation?: AbortSignal): Promise<void> {
+    await this.exchange('/api/sessions/summarize', cancellation, input)
   }
 
-  private async query(path: string, query: URLSearchParams, signal?: AbortSignal): Promise<MemSearchResult> {
-    const raw: unknown = await this.requestJson<unknown>(path, { method: 'GET', query }, signal)
-    return this.finalizeResult(normalizeQueryResult(raw))
-  }
-
-  /** Apply dedup (when enabled) to a normalized result's items and rendered text. */
-  private finalizeResult(result: MemSearchResult): MemSearchResult {
-    if (this.limits.dedupe === false) return result
-    return {
-      items: dedupeObservations(result.items),
-      ...(result.content !== undefined
-        ? { content: dedupeRenderedTable(result.content) }
-        : {}),
+  private async readIndex(route: string, suffix: string, cancellation?: AbortSignal): Promise<Api.MemSearchResult> {
+    const payload = await this.exchange(`${route}${suffix}`, cancellation)
+    const envelope = recordOf(payload)
+    const rows = Array.isArray(payload) ? payload : Array.isArray(envelope.items) ? envelope.items : []
+    const blocks = Array.isArray(envelope.content) ? envelope.content : []
+    const text = blocks.flatMap(block => {
+      const data = recordOf(block)
+      return data.type === 'text' && typeof data.text === 'string' ? [data.text] : []
+    })
+    let items = rows.map(observation)
+    let content = text.length ? text.join('\n') : undefined
+    if (this.settings.dedupe !== false) {
+      items = uniqueObservations(items)
+      if (content !== undefined) content = uniqueRows(content)
     }
+    return content === undefined ? { items } : { items, content }
   }
 
-  private async requestJson<T>(path: string, options: { method: 'GET' | 'POST'; query?: URLSearchParams; body?: unknown }, signal?: AbortSignal): Promise<T> {
-    if (signal?.aborted) throw new MemError('memory request aborted', 'MEM_ABORTED')
-    using d = deadline(signal, this.limits.timeoutMs, MEM_TIMEOUT)
-    const url = this.urlFor(path, options.query)
-    const init: RequestInit = { method: options.method, signal: d.signal }
-    if (options.body !== undefined) {
-      init.headers = { 'content-type': 'application/json' }
-      init.body = JSON.stringify(options.body)
-    }
-    let response: Response
+  private async exchange(route: string, cancellation?: AbortSignal, body?: unknown, plain = false): Promise<unknown> {
+    if (cancellation?.aborted) throw new Api.MemError('Memory operation cancelled.', 'MEM_ABORTED')
+    const controller = new AbortController()
+    const cancel = () => controller.abort(cancellation?.reason)
+    cancellation?.addEventListener('abort', cancel, { once: true })
+    let expired = false
+    const timer = this.settings.timeoutMs > 0 ? setTimeout(() => {
+      expired = true
+      controller.abort()
+    }, this.settings.timeoutMs) : undefined
     try {
-      response = await fetch(url, withWorkerAuth(init))
-    } catch (error: unknown) {
-      const reason = timeoutOf(d.signal, MEM_TIMEOUT)
-      if (reason !== undefined) throw new MemError(`memory request timed out after ${reason.timeoutMs}ms`, 'MEM_TIMEOUT')
-      throw new MemError(`memory request failed: ${error instanceof Error ? error.message : String(error)}`, 'MEM_PROVIDER_ERROR')
-    }
-    if (!response.ok) {
-      const text = await response.text().catch(() => '')
-      throw new MemError(`memory worker returned HTTP ${response.status}: ${text.slice(0, 500)}`, 'MEM_PROVIDER_ERROR')
-    }
-    return await response.json() as T
-  }
-
-  private async requestText(path: string, query: URLSearchParams, signal?: AbortSignal): Promise<string> {
-    if (signal?.aborted) throw new MemError('memory request aborted', 'MEM_ABORTED')
-    using d = deadline(signal, this.limits.timeoutMs, MEM_TIMEOUT)
-    const url = this.urlFor(path, query)
-    let response: Response
-    try {
-      response = await fetch(url, { method: 'GET', signal: d.signal })
-    } catch (error: unknown) {
-      const reason = timeoutOf(d.signal, MEM_TIMEOUT)
-      if (reason !== undefined) throw new MemError(`memory request timed out after ${reason.timeoutMs}ms`, 'MEM_TIMEOUT')
-      throw new MemError(`memory request failed: ${error instanceof Error ? error.message : String(error)}`, 'MEM_PROVIDER_ERROR')
-    }
-    if (!response.ok) {
-      const text = await response.text().catch(() => '')
-      throw new MemError(`memory worker returned HTTP ${response.status}: ${text.slice(0, 500)}`, 'MEM_PROVIDER_ERROR')
-    }
-    return await response.text()
-  }
-
-  private urlFor(path: string, query?: URLSearchParams): string {
-    const base = this.limits.baseUrl.replace(/\/+$/, '')
-    const qs = query !== undefined && query.size > 0 ? `?${query.toString()}` : ''
-    return `${base}${path}${qs}`
-  }
-}
-
-function normalizeQueryResult(raw: unknown): MemSearchResult {
-  if (Array.isArray(raw)) {
-    return { items: raw.map(asObservation) }
-  }
-  if (raw !== null && typeof raw === 'object') {
-    const { content, ...rest } = raw as Record<string, unknown>
-    const items: MemObservation[] = Array.isArray(rest.items) ? (rest.items as unknown[]).map(asObservation) : []
-    const text = contentText(content)
-    return { items, ...text !== undefined ? { content: text } : {} }
-  }
-  return { items: [] }
-}
-
-function asObservation(value: unknown): MemObservation {
-  const record = (value !== null && typeof value === 'object' ? value : {}) as Record<string, unknown>
-  const id = typeof record.id === 'number' ? record.id : Number(record.id) || 0
-  return {
-    id,
-    title: typeof record.title === 'string' ? record.title : '',
-    ...optionalString(record.memory_session_id, 'memorySessionId'),
-    ...optionalString(record.type, 'type'),
-    ...optionalString(record.project, 'project'),
-    ...optionalString(record.subtitle, 'subtitle'),
-    ...optionalString(record.text, 'text'),
-    ...optionalString(record.narrative, 'narrative'),
-    ...optionalStringArray(record.facts, 'facts'),
-    ...optionalStringArray(record.concepts, 'concepts'),
-    ...optionalStringArray(record.files_read, 'filesRead'),
-    ...optionalStringArray(record.files_modified, 'filesModified'),
-    ...optionalObject(record.metadata, 'metadata'),
-    ...optionalString(record.created_at, 'createdAt'),
-    ...typeof record.created_at_epoch === 'number'
-      ? { createdAtEpoch: record.created_at_epoch }
-      : typeof record.createdAtEpoch === 'number' ? { createdAtEpoch: record.createdAtEpoch } : {},
-    ...typeof record.prompt_number === 'number' ? { promptNumber: record.prompt_number } : {},
-    ...typeof record.discovery_tokens === 'number' ? { discoveryTokens: record.discovery_tokens } : {},
-    ...optionalString(record.content_hash, 'contentHash'),
-    ...optionalString(record.generated_by_model, 'generatedByModel'),
-    ...typeof record.relevance_count === 'number' ? { relevanceCount: record.relevance_count } : {},
-    ...optionalString(record.merged_into_project, 'mergedIntoProject'),
-    ...optionalString(record.agent_type, 'agentType'),
-    ...optionalString(record.agent_id, 'agentId'),
-    ...typeof record.synced_at === 'number' ? { syncedAt: record.synced_at } : {},
-    ...optionalString(record.origin_device_id, 'originDeviceId'),
-    ...optionalString(record.origin_local_id, 'originLocalId'),
-    ...optionalString(record.sync_rev, 'syncRev'),
-  }
-}
-
-function optionalString(value: unknown, key: string): Record<string, string> {
-  return typeof value === 'string' ? { [key]: value } : {}
-}
-
-/**
- * The worker encodes list fields (`facts`, `concepts`, `files_read`,
- * `files_modified`) as JSON arrays inside strings (e.g. `"[]"`). Decode them to
- * real arrays for parity with a human reading the raw API response.
- */
-function optionalStringArray(value: unknown, key: string): Record<string, readonly string[]> {
-  if (Array.isArray(value)) {
-    const arr = value.filter((v): v is string => typeof v === 'string')
-    return arr.length > 0 ? { [key]: arr } : {}
-  }
-  if (typeof value === 'string') {
-    try {
-      const parsed: unknown = JSON.parse(value)
-      if (Array.isArray(parsed)) {
-        const arr = parsed.filter((v): v is string => typeof v === 'string')
-        return { [key]: arr }
+      const options: RequestInit = { signal: controller.signal, method: body === undefined ? 'GET' : 'POST' }
+      if (body !== undefined) {
+        options.headers = { 'Content-Type': 'application/json' }
+        options.body = JSON.stringify(body)
       }
-    } catch {
-      // Not valid JSON; fall through to no-op.
-    }
-  }
-  return {}
-}
-
-/** The worker encodes `metadata` as a JSON object inside a string. */
-function optionalObject(value: unknown, key: string): Record<string, Readonly<Record<string, unknown>>> {
-  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-    return { [key]: value as Record<string, unknown> }
-  }
-  if (typeof value === 'string') {
-    try {
-      const parsed: unknown = JSON.parse(value)
-      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return { [key]: parsed as Record<string, unknown> }
+      const response = await fetch(this.settings.baseUrl.replace(/\/+$/u, '') + route, authorizeWrite(options))
+      if (!response.ok) {
+        const detail = await response.text()
+        throw new Api.MemError(`Worker HTTP ${response.status}: ${detail.substring(0, 500)}`, 'MEM_PROVIDER_ERROR')
       }
-    } catch {
-      // Not valid JSON; fall through to no-op.
+      return plain ? await response.text() : await response.json()
+    } catch (failure) {
+      if (expired) throw new Api.MemError(`Memory operation exceeded ${this.settings.timeoutMs} ms.`, 'MEM_TIMEOUT')
+      if (cancellation?.aborted) throw new Api.MemError('Memory operation cancelled.', 'MEM_ABORTED')
+      if (failure instanceof Api.MemError) throw failure
+      const reason = failure instanceof Error ? failure.message : String(failure)
+      throw new Api.MemError(`Unable to read the memory worker: ${reason}`, 'MEM_PROVIDER_ERROR', { cause: failure })
+    } finally {
+      clearTimeout(timer)
+      cancellation?.removeEventListener('abort', cancel)
     }
   }
-  return {}
 }
 
-function contentText(content: unknown): string | undefined {
-  if (!Array.isArray(content)) return undefined
-  const texts = content
-    .filter((block): block is { type: string; text?: unknown } =>
-      block !== null && typeof block === 'object' && (block as Record<string, unknown>).type === 'text',
-    )
-    .map(block => block.text)
-    .filter((text): text is string => typeof text === 'string')
-  return texts.length > 0 ? texts.join('\n') : undefined
+function recordOf(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+function decode(value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  try { return JSON.parse(value) as unknown } catch { return undefined }
+}
+
+const stringFields = {
+  memory_session_id: 'memorySessionId', type: 'type', project: 'project', subtitle: 'subtitle',
+  text: 'text', narrative: 'narrative', created_at: 'createdAt', content_hash: 'contentHash',
+  generated_by_model: 'generatedByModel', merged_into_project: 'mergedIntoProject', agent_type: 'agentType',
+  agent_id: 'agentId', origin_device_id: 'originDeviceId', origin_local_id: 'originLocalId', sync_rev: 'syncRev',
+} as const
+const numberFields = {
+  created_at_epoch: 'createdAtEpoch', prompt_number: 'promptNumber', discovery_tokens: 'discoveryTokens',
+  relevance_count: 'relevanceCount', synced_at: 'syncedAt',
+} as const
+const listFields = { facts: 'facts', concepts: 'concepts', files_read: 'filesRead', files_modified: 'filesModified' } as const
+
+function observation(payload: unknown): Api.MemObservation {
+  const source = recordOf(payload)
+  const numericId = Number(source.id)
+  const result: Record<string, unknown> = {
+    id: Number.isFinite(numericId) ? numericId : 0,
+    title: typeof source.title === 'string' ? source.title : '',
+  }
+  Object.entries(stringFields).forEach(([column, field]) => {
+    if (typeof source[column] === 'string') result[field] = source[column]
+  })
+  Object.entries(numberFields).forEach(([column, field]) => {
+    const value = source[column] ?? source[field]
+    if (typeof value === 'number' && Number.isFinite(value)) result[field] = value
+  })
+  Object.entries(listFields).forEach(([column, field]) => {
+    const value = decode(source[column])
+    if (Array.isArray(value)) result[field] = value.filter(entry => typeof entry === 'string')
+  })
+  const metadata = decode(source.metadata)
+  if (metadata && typeof metadata === 'object' && !Array.isArray(metadata)) result.metadata = metadata
+  return result as Api.MemObservation
 }

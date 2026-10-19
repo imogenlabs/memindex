@@ -4,6 +4,8 @@ import { logger } from '../../utils/logger.js';
 
 export const IDLE_TIMEOUT_MS = 3 * 60 * 1000;
 
+export type SummaryOutcome = 'stored' | 'skipped' | 'discarded';
+
 interface BufferedMessage {
   id: number;
   message: PendingMessage;
@@ -79,17 +81,53 @@ export class SessionMessageBuffer {
     return id;
   }
 
-  /** Remove a stored message by id. Returns 1 if found, 0 otherwise. */
-  confirm(messageId: number): number {
-    for (const list of this.buffers.values()) {
+  /** Remove a consumed message; only storage or an explicit skip confirms a summary. */
+  confirm(messageId: number, summaryOutcome: SummaryOutcome = 'discarded'): number {
+    for (const [sessionDbId, list] of this.buffers) {
       const idx = list.findIndex(m => m.id === messageId);
       if (idx !== -1) {
-        list.splice(idx, 1);
+        const [removed] = list.splice(idx, 1);
+        if (removed.message.type === 'summarize') {
+          const event = summaryOutcome === 'discarded' ? 'summary-discarded' : 'summary-confirmed';
+          this.events.get(sessionDbId)?.emit(event, messageId);
+        }
         this.onMutate?.();
         return 1;
       }
     }
     return 0;
+  }
+
+  /** Wait for storage or explicit skip, optionally scoped to one captured summary. */
+  waitForSummaries(sessionDbId: number, timeoutMs?: number, messageId?: number, waitWhileParked = false): Promise<boolean> {
+    const summaries = (this.buffers.get(sessionDbId) ?? []).filter(m =>
+      m.message.type === 'summarize' && (messageId === undefined || m.id === messageId));
+    if (summaries.length === 0) return Promise.resolve(messageId === undefined);
+    if (!waitWhileParked && summaries.some(m => m.parked)) return Promise.resolve(false);
+    const remaining = new Set(summaries.map(m => m.id));
+    const events = this.getEvents(sessionDbId);
+
+    return new Promise<boolean>(resolve => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (stored: boolean) => {
+        if (timer !== undefined) clearTimeout(timer);
+        events.off('summary-confirmed', onConfirmed);
+        events.off('summary-discarded', onDiscarded);
+        events.off('summary-parked', onDiscarded);
+        resolve(stored);
+      };
+      const onConfirmed = (messageId: number) => {
+        remaining.delete(messageId);
+        if (remaining.size === 0) finish(true);
+      };
+      const onDiscarded = (messageId?: number) => {
+        if (messageId === undefined || remaining.has(messageId)) finish(false);
+      };
+      events.on('summary-confirmed', onConfirmed);
+      events.on('summary-discarded', onDiscarded);
+      if (!waitWhileParked) events.on('summary-parked', onDiscarded);
+      if (timeoutMs !== undefined) timer = setTimeout(() => finish(false), timeoutMs);
+    });
   }
 
   /** Un-claim all messages for a session so the iterator re-yields them. */
@@ -131,6 +169,9 @@ export class SessionMessageBuffer {
         m.parkedClientAttemptId = clientAttemptId;
         m.claimed = false;
         parkedIds.push(m.id);
+        if (m.message.type === 'summarize') {
+          this.events.get(sessionDbId)?.emit('summary-parked', m.id);
+        }
       }
     }
     if (parkedIds.length > 0) this.onMutate?.();
@@ -173,6 +214,7 @@ export class SessionMessageBuffer {
   clear(sessionDbId: number): number {
     const cleared = this.buffers.get(sessionDbId)?.length ?? 0;
     this.buffers.delete(sessionDbId);
+    this.events.get(sessionDbId)?.emit('summary-discarded');
     // Mirror dispose(): drop the dedup set too. Otherwise a clear() not followed
     // by dispose() leaves seenToolUseIds intact, so a later enqueue carrying a
     // previously-seen toolUseId is silently suppressed (returns 0) and lost.
@@ -186,6 +228,7 @@ export class SessionMessageBuffer {
   /** Forget a session entirely (buffer, dedup set, event emitter). */
   dispose(sessionDbId: number): void {
     this.buffers.delete(sessionDbId);
+    this.events.get(sessionDbId)?.emit('summary-discarded');
     this.seenToolUseIds.delete(sessionDbId);
     this.events.get(sessionDbId)?.removeAllListeners();
     this.events.delete(sessionDbId);

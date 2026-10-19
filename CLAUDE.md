@@ -1,6 +1,31 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-103 Hermes integration fixes)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, PreCompact, Hermes config and DeepSeek add-on)
+>
+> **Before compaction:** Claude Code's manual and automatic PreCompact hooks synchronously spool the
+> current assistant turn through the existing summarize path. In worker runtime the hook then waits up to
+> 90 seconds for that captured turn's handoff and storage confirmation (or an explicit skip), before returning.
+> Stop and PreCompact share the transcript turn identity; handoff and completion markers survive spool removal
+> and worker restarts for the seven-day retry window, so unchanged turns do not request another summary.
+> Retained captures retry during the wait. An unconfirmed handoff never reports success, even with an empty buffer.
+> Completion follows only the captured message: older parked or pending summaries do not block it.
+> Tracking survives parking and operator-approved resends; parking alone never confirms completion.
+> Discarded observer replies and observation-only storage never confirm a summary; only summary storage or an explicit skip does.
+> A worker outage or deadline lets compaction continue; queued capture remains in the normal pipeline.
+> Endless Mode only renders the transcript/stored rows and never generates a second summary.
+> The normal compact SessionStart fallback prefers live context over a pre-compaction cache, keeping the
+> cache for outages. The installer checks that the copied plugin has a synchronous summary hook.
+> AMEM-105 merge verification explicitly authorizes related tests, the full suite, typecheck, build and preflight in this worktree;
+> temporary test data stays inside it and no live worker is started.
+>
+> **Hermes config encoding:** edits preserve a leading UTF-8 BOM and existing line endings, including restoring
+> a BOM-only file after uninstall. Indented root keys are refused, including after YAML directives and `---`.
+> Regression tests: `tests/hermes-config-yaml-bom.test.ts`. AMEM-112 merge verification explicitly authorizes
+> the related tests, full suite, typecheck, local build and `/Volumes/Workspace/_tools/preflight.sh` in this worktree.
+>
+> **DeepSeek Harness:** the plugin source, tool schemas, worker client and transcript mapping are independently rewritten.
+> Recall keeps all five tools; automatic capture stays with the transcript watcher. Historical legal notices are retained
+> pending parking in the private archive. AMEM-95 authorizes its related tests, typecheck, local build and preflight.
 >
 > **Hermes:** recall strips protected sections before either transport and skips prompts with no public query.
 > Config edits preserve header comments (including empty mappings) and insert missing blocks before YAML `...`.
@@ -58,8 +83,8 @@
 > worker readiness and local capture with those keys still present. Existing database contents are kept, including
 > inert legacy tables and row provenance fields. Chroma, hosted-server and Team behavior are unchanged.
 >
-> **CI calibration and test isolation:** the four shard count guards were remeasured after removing the retired
-> suites; counts, margins and commands are in `docs/ci.md`. Fresh-install process tests use a private directory,
+> **CI calibration and test isolation:** the four shard count guards were remeasured after the PreCompact
+> test additions; counts, margins and full-run results are in `docs/ci.md`. Fresh-install process tests use a private directory,
 > preserving the shared run's settings and logs. CLI data tests reset cached endpoints when switching fixtures.
 > Hook tests prove the handler returns before its worker nudge settles; disk flush time is not an HTTP wait.
 >
@@ -182,12 +207,6 @@ use `tests/helpers/browser-wait.ts`, which also fails at once if Chrome exits. N
   `/api/memory/import-existing`, then a Chroma backfill), else in the CLI. The installer offers it once
   (`state/existing-memory-import-offer.json`). Code: `src/services/import/`. Docs: `docs/public/usage/import.mdx`.
   User-facing words never name the other product.
-- `memindex export [--project <name>] [--out <file>]` — writes all of MemIndex's memory (or one project's) as a
-  MemIndex export file, the format `import` reads, so it round-trips. Query-only read in one transaction; written to
-  `<out>.partial` and renamed when whole; never overwrites. The viewer's Export button uses GET `/api/export`; a
-  server-runtime machine saves the server's GET `/v1/export` (permission `memory.export`, every role) and checks the
-  header's row counts. Code: `src/services/import/memory-export.ts`, `export-command.ts`,
-  `src/server/services/HostedMemoryExport.ts`. Docs: `docs/public/usage/export.mdx`.
 - `memindex export [--project <name>] [--out <file>]` — writes all of MemIndex's memory (or one project's) as a
   MemIndex export file, the format `import` reads, so it round-trips. Query-only read in one transaction; written to
   `<out>.partial` and renamed when whole; never overwrites. The viewer's Export button uses GET `/api/export`; a

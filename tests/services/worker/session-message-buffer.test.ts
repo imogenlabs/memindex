@@ -123,4 +123,82 @@ describe('SessionMessageBuffer (in-RAM observation buffer)', () => {
       { message_type: 'summarize', tool_name: null },
     ]);
   });
+
+  test('summary wait completes immediately when no summaries are buffered', async () => {
+    const buffer = new SessionMessageBuffer();
+    expect(await buffer.waitForSummaries(1, 1000)).toBe(true);
+    buffer.enqueue(1, obs('Read'));
+    expect(await buffer.waitForSummaries(1, 1000)).toBe(true);
+  });
+
+  test('summary wait requires confirmation of every snapshotted summary only', async () => {
+    const buffer = new SessionMessageBuffer();
+    const first = buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'first' });
+    const second = buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'second' });
+    const observation = buffer.enqueue(1, obs('Read'));
+    const otherSession = buffer.enqueue(2, { type: 'summarize', last_assistant_message: 'other' });
+    let settled = false;
+    const completed = buffer.waitForSummaries(1, 1000).then(result => { settled = true; return result; });
+    const later = buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'later' });
+    buffer.confirm(first, 'stored');
+    buffer.confirm(observation);
+    buffer.confirm(otherSession);
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    buffer.confirm(second, 'stored');
+    expect(await completed).toBe(true);
+    expect(buffer.getMessagesByIds(1, [later])).toHaveLength(1);
+  });
+
+  test('claimed summaries still wait until storage confirms them', async () => {
+    const buffer = new SessionMessageBuffer();
+    const id = buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'claimed' });
+    expect(buffer.claimNextMatching(1, () => true)?._persistentId).toBe(id);
+    const completed = buffer.waitForSummaries(1, 1000);
+    buffer.confirm(id, 'stored');
+    expect(await completed).toBe(true);
+  });
+
+  for (const action of ['clear', 'dispose'] as const) {
+    test(`${action} fails a summary wait instead of reporting storage success`, async () => {
+      const buffer = new SessionMessageBuffer();
+      buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'discarded' });
+      const completed = buffer.waitForSummaries(1, 1000);
+      buffer[action](1);
+      // Loss must notify the waiter immediately, rather than wait for timeout.
+      expect(await Promise.race([completed, Promise.resolve('pending')])).toBe(false);
+    });
+  }
+
+  test('parking a watched summary fails the wait', async () => {
+    const buffer = new SessionMessageBuffer();
+    const id = buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'parked' });
+    const completed = buffer.waitForSummaries(1, 1000);
+    buffer.park(1, [id], 'attempt-1');
+    expect(await Promise.race([completed, Promise.resolve('pending')])).toBe(false);
+    expect(await Promise.race([buffer.waitForSummaries(1, 1000), Promise.resolve('pending')])).toBe(false);
+  });
+
+  test('parking other work does not fail a summary wait', async () => {
+    const buffer = new SessionMessageBuffer();
+    const id = buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'stored' });
+    const observation = buffer.enqueue(1, obs('Read'));
+    const completed = buffer.waitForSummaries(1, 1000);
+    const later = buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'later' });
+    buffer.park(1, [observation, later], 'attempt-2');
+    buffer.confirm(id, 'stored');
+    expect(await completed).toBe(true);
+  });
+
+  test('summary wait times out if storage never confirms it', async () => {
+    const buffer = new SessionMessageBuffer();
+    buffer.enqueue(1, { type: 'summarize', last_assistant_message: 'not stored' });
+    // This deliberately exercises the timeout result, not provider latency.
+    expect(await buffer.waitForSummaries(1, 5)).toBe(false);
+  });
+
+  test('a targeted wait never treats a missing capture as already stored', async () => {
+    const buffer = new SessionMessageBuffer();
+    expect(await buffer.waitForSummaries(1, 1000, 123)).toBe(false);
+  });
 });

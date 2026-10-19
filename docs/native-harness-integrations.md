@@ -2,6 +2,14 @@
 
 Memory provider selection and account sign-in follow the existing installer flow.
 
+## Claude Code
+
+The plugin saves the current assistant turn before both manual and automatic compaction. It waits up to 90 seconds for that capture to be handed off and its summary stored, or deliberately skipped. If the turn was already captured at Stop, compaction waits for that summary or reuses its completion rather than requesting another one. This reuse lasts through worker restarts for seven days. Turns without a readable transcript identity are captured separately.
+
+Captures blocked by a temporary processing failure retry during the wait. A worker outage or deadline lets compaction continue, with queued capture left for normal processing. A handoff lost before storage never reports success; transcript replay remains the recovery path for a lost in-memory batch. Server runtime uses its existing end-of-turn pipeline.
+
+On the next SessionStart, Endless Mode points Claude at the session record. It renders the transcript and existing memory without generating another summary. If the transcript is unavailable, the reconstructed record includes stored summaries. With Endless Mode off or unable to render, compact SessionStart reads fresh context, using cached context only if the worker cannot answer. The installer verifies the copied plugin includes the compaction hook; `npx memindex repair` replaces an incomplete installation.
+
 ## Pi
 
 ```sh
@@ -37,7 +45,7 @@ Automatic capture belongs to the worker's existing DSH transcript watcher. The i
 
 The plugin uses the worker's configured address and timeout. `DSH_MEM_BASE_URL` or the plugin's `baseUrl` configuration can point recall at another worker; a remote address does not auto-start a local worker. Remote recall does not change the local transcript watch.
 
-This integration adapts a DSH memory plugin by Bleed00, under Apache-2.0. Its complete project Apache license, Bleed00 attribution, project notice, and all eight bundled dependency licenses ship with the local package passed to DSH.
+The add-on is independently written against [DeepSeek’s plugin contract](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/index.md), [tool authoring guide](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/tool.md) and MemIndex’s worker routes. The plugin entry, tools, lifecycle handlers, HTTP client and transcript mapping have been rewritten. The pinned DeepSeek SDK helpers remain bundled with their dependency licenses. Historical add-on notices in `dsh/LICENSE` and `dsh/NOTICE` remain until the old material is parked in the private archive; this change does not remove them.
 
 ## Diagnostics and limits
 

@@ -155,6 +155,16 @@ function canonicalJson(value: unknown): string {
 }
 
 export function hookSpoolKeyFor<K extends HookSpoolKind>(kind: K, payload: HookSpoolPayloadByKind[K]): string {
+  if (kind === 'summarize' && (payload as SpooledSummarizePayload).turnId) {
+    const summary = payload as SpooledSummarizePayload;
+    // Telemetry is mutable; only the turn and its public text identify capture.
+    return createHash('sha256').update(canonicalJson({
+      contentSessionId: summary.contentSessionId,
+      platformSource: normalizePlatformSource(summary.platformSource),
+      turnId: summary.turnId,
+      lastAssistantMessage: summary.lastAssistantMessage,
+    })).digest('hex');
+  }
   const toolUseId = (payload as { toolUseId?: unknown }).toolUseId;
   if (typeof toolUseId === 'string' && FILENAME_SAFE_TOOL_USE_ID.test(toolUseId)) {
     // Tool ids are opaque host values; some hosts number them within a
@@ -299,7 +309,9 @@ export class HookSpool {
    *   send.
    * Once markHandedOff has run, the entry counts as accepted even if `accept`
    * later throws or returns false — retrying it would send it twice. The
-   * marker is cleared once the file is gone.
+   * marker is cleared once the file is gone, except for identified summary
+   * turns: those retain their handoff/completion markers for the retry window
+   * so a later PreCompact can reuse Stop's capture after its file has drained.
    */
   async drain(
     accept: (entry: HookSpoolEntry, markHandedOff: () => void) => boolean | 'expired' | Promise<boolean | 'expired'>,
@@ -310,7 +322,7 @@ export class HookSpool {
     let retained = 0;
     let expired = 0;
 
-    // A marker outlives its file only when a crash hit between unlink and clear.
+    // Identified summaries also keep markers after unlink for turn-level reuse.
     consumedMarkers?.pruneConsumedBefore(Date.now() - HOOK_SPOOL_RETRY_WINDOW_MS);
 
     // A session's summary and its end wait behind an observation of that
@@ -321,6 +333,7 @@ export class HookSpool {
     const sessionsWithRetainedObservations = new Set<string>();
     for (const file of files) {
       const entryKey = file.filename.replace(/\.json$/, '');
+      const keepMarker = file.entry.kind === 'summarize' && !!file.entry.payload.turnId;
       if (consumedMarkers?.isConsumed(entryKey)) {
         logger.info('HOOK', 'Hook spool entry was already handed to ingest before a restart; removing it without ingesting again', {
           kind: file.entry.kind,
@@ -328,7 +341,7 @@ export class HookSpool {
           file: file.filename,
         });
         if (this.unlinkEntry(file)) {
-          consumedMarkers.clearConsumed(entryKey);
+          if (!keepMarker) consumedMarkers.clearConsumed(entryKey);
           drained++;
         } else {
           retained++;
@@ -398,7 +411,7 @@ export class HookSpool {
       }
 
       if (this.unlinkEntry(file)) {
-        consumedMarkers?.clearConsumed(entryKey);
+        if (!keepMarker) consumedMarkers?.clearConsumed(entryKey);
         drained++;
       } else {
         // The marker stays: the next drain removes the file without re-ingesting it.
