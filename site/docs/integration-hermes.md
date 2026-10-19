@@ -10,7 +10,7 @@ Install Hermes Agent first. Then run:
 npx memindex install --ide hermes
 ```
 
-The installer places the provider in `~/.hermes/plugins/memindex/` and selects it in `~/.hermes/config.yaml`. `HERMES_HOME` changes that base folder.
+The installer places the provider in `plugins/memindex/` inside your Hermes folder and selects it in that folder's `config.yaml`. The folder is `~/.hermes` on macOS and Linux and `%LOCALAPPDATA%\hermes` on Windows. `HERMES_HOME` changes it.
 
 It also adds MemIndex's search tools. An existing `mcp_servers.memindex` entry that you created is left alone.
 

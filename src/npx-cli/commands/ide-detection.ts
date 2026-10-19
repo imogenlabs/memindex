@@ -4,6 +4,7 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { IS_WINDOWS } from '../utils/paths.js';
 import { t3CodeSettingsPath } from '../../services/integrations/T3CodeInstaller.js';
+import { hermesHome } from '../../services/integrations/HermesInstaller.js';
 
 export interface IDEInfo {
   id: string;
@@ -127,7 +128,7 @@ export function detectInstalledIDEs(): IDEInfo[] {
     {
       id: 'hermes',
       label: 'Hermes Agent',
-      detected: isCommandInPath('hermes') || existsSync(process.env.HERMES_HOME || join(home, '.hermes')),
+      detected: isCommandInPath('hermes') || existsSync(hermesHome()),
       hint: 'memory provider plugin + MCP search',
     },
     {

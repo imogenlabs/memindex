@@ -220,6 +220,42 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(self.provider.prefetch("ok"), "")
         self.assertEqual(self.fake.requests, [])
 
+    def test_recall_strips_protected_sections_before_either_transport(self):
+        for hosted in (False, True):
+            with self.subTest(hosted=hosted):
+                self.fake.requests.clear()
+                config = client_module.Config(self.fake.base, self.fake.base if hosted else "",
+                                              "key" if hosted else "", "project" if hosted else "",
+                                              data_directory=self.fake.data_directory)
+                client = client_module.MemIndexClient(config)
+                self.addCleanup(client.close)
+                query = "Explain the deployment procedure"
+                for tag in ("private", "memory-context", "memindex-context", "agent-mem-context",
+                            "system_instruction", "system-instruction", "persisted-output", "system-reminder"):
+                    query += " <" + tag + ">confidentialtoken</" + tag + ">"
+                client.relevant_notes(self.cwd, query)
+                self.assertEqual(len(self.fake.requests), 1)
+                request = self.fake.requests[0]
+                self.assertEqual(request["path"], "/v1/context" if hosted else "/api/context/semantic")
+                self.assertEqual(request["body"]["query" if hosted else "q"],
+                                 "explain or deployment or procedure" if hosted else "Explain the deployment procedure")
+
+    def test_recall_skips_wholly_protected_and_short_public_prompts(self):
+        for hosted in (False, True):
+            config = client_module.Config(self.fake.base, self.fake.base if hosted else "",
+                                          "key" if hosted else "", "project" if hosted else "",
+                                          data_directory=self.fake.data_directory)
+            client = client_module.MemIndexClient(config)
+            self.addCleanup(client.close)
+            for query in (" <private>confidential deployment procedure</private> ",
+                          "<private>outer <private>nested</private> secret</private>",
+                          "<memory-context>recalled deployment procedure",
+                          "ok <private>confidential deployment procedure</private>"):
+                with self.subTest(hosted=hosted, query=query):
+                    self.fake.requests.clear()
+                    self.assertEqual(client.relevant_notes(self.cwd, query), "")
+                    self.assertEqual(self.fake.requests, [])
+
     def test_session_block_is_labelled_and_bounded(self):
         self.fake.replies["/api/context/inject"] = (200, "recent work\n" + "y" * 20000)
         block = self.provider.system_prompt_block()

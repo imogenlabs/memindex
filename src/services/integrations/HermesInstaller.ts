@@ -48,7 +48,11 @@ interface HermesReceipt {
 }
 
 export function hermesHome(): string {
-  return process.env.HERMES_HOME || path.join(homedir(), '.hermes');
+  if (process.env.HERMES_HOME) return process.env.HERMES_HOME;
+  if (process.platform === 'win32') {
+    return path.join(process.env.LOCALAPPDATA || path.join(homedir(), 'AppData', 'Local'), 'hermes');
+  }
+  return path.join(homedir(), '.hermes');
 }
 
 export function hermesPluginDirectory(): string {

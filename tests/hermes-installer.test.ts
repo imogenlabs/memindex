@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 import {
   findHermesPluginSource,
+  hermesHome,
   hermesPluginDirectory,
   installHermesIntegration,
   uninstallHermesIntegration,
@@ -47,7 +48,7 @@ let logs: ReturnType<typeof spyOn>[];
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'memindex-hermes-home-'));
-  saved = { HERMES_HOME: process.env.HERMES_HOME, MEMINDEX_DEV_HOOK_SOURCE: process.env.MEMINDEX_DEV_HOOK_SOURCE };
+  saved = { HERMES_HOME: process.env.HERMES_HOME, LOCALAPPDATA: process.env.LOCALAPPDATA, MEMINDEX_DEV_HOOK_SOURCE: process.env.MEMINDEX_DEV_HOOK_SOURCE };
   process.env.HERMES_HOME = home;
   // The test runs from the repository root, where hermes/memindex/ is the source.
   process.env.MEMINDEX_DEV_HOOK_SOURCE = '1';
@@ -67,6 +68,27 @@ const configPath = () => join(home, 'config.yaml');
 const config = () => readFileSync(configPath(), 'utf-8');
 
 describe('Hermes installer', () => {
+  it('installs the plugin and config in the native Windows Hermes home', () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    try {
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      delete process.env.HERMES_HOME;
+      process.env.LOCALAPPDATA = join(home, 'LocalAppData');
+      const nativeHome = join(home, 'LocalAppData', 'hermes');
+      expect(hermesHome()).toBe(nativeHome);
+      expect(installHermesIntegration()).toBe(0);
+      expect(existsSync(join(nativeHome, 'plugins', 'memindex', '__init__.py'))).toBe(true);
+      expect(parseYaml(readFileSync(join(nativeHome, 'config.yaml'), 'utf8')).memory.provider).toBe('memindex');
+      expect(uninstallHermesIntegration()).toBe(0);
+      delete process.env.LOCALAPPDATA;
+      expect(hermesHome()).toBe(join(homedir(), 'AppData', 'Local', 'hermes'));
+      process.env.HERMES_HOME = home;
+      expect(hermesPluginDirectory()).toBe(join(home, 'plugins', 'memindex'));
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+
   it('finds the provider shipped in hermes/memindex', () => {
     expect(findHermesPluginSource()).toBe(join(process.cwd(), 'hermes', 'memindex'));
   });
@@ -155,6 +177,47 @@ describe('Hermes installer', () => {
     expect(statSync(configPath()).mode & 0o777).toBe(0o600);
     expect(uninstallHermesIntegration()).toBe(0);
     expect(statSync(configPath()).mode & 0o777).toBe(0o600);
+  });
+
+  for (const marker of ['...', '... # end of config']) {
+    it(`inserts missing blocks before the document end marker ${marker}`, () => {
+      const original = `model:\n  default: some-model\n${marker}\n# retained footer\n`;
+      writeFileSync(configPath(), original);
+      expect(installHermesIntegration()).toBe(0);
+      const installed = config();
+      expect(installed.indexOf('memory:')).toBeLessThan(installed.indexOf(marker));
+      expect(installed.indexOf('mcp_servers:')).toBeLessThan(installed.indexOf(marker));
+      const parsed = parseYaml(installed);
+      expect(parsed.memory.provider).toBe('memindex');
+      expect(parsed.mcp_servers.memindex.enabled).toBe(true);
+      expect(uninstallHermesIntegration()).toBe(0);
+      expect(config()).toBe(original);
+    });
+  }
+
+  for (const value of ['', '{}', 'null', '~']) {
+    it(`preserves commented headers when opening ${value || 'block'} mappings and uninstalling`, () => {
+      const original = `memory: ${value} # shared settings\nmcp_servers: ${value} # shared tools\n`;
+      writeFileSync(configPath(), original);
+      expect(installHermesIntegration()).toBe(0);
+      expect(config()).toContain('memory:  # shared settings\n');
+      expect(config()).toContain('mcp_servers:  # shared tools\n');
+      expect(parseYaml(config()).memory.provider).toBe('memindex');
+      expect(installHermesIntegration()).toBe(0);
+      expect(uninstallHermesIntegration()).toBe(0);
+      expect(config()).toBe(original);
+    });
+  }
+
+  it('keeps existing block headers with comments byte for byte', () => {
+    const original = HERMES_CONFIG.replace('memory:\n', 'memory: # shared settings: null\n')
+      .replace('mcp_servers:\n', 'mcp_servers: # shared tools\n');
+    writeFileSync(configPath(), original);
+    expect(installHermesIntegration()).toBe(0);
+    expect(config()).toContain('memory: # shared settings: null\n');
+    expect(config()).toContain('mcp_servers: # shared tools\n');
+    expect(uninstallHermesIntegration()).toBe(0);
+    expect(config()).toBe(original);
   });
 
   it('refuses a config shape it cannot edit and changes nothing', () => {

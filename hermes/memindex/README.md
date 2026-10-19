@@ -20,6 +20,8 @@ memory per project.
 - Writes go through one background thread, in order, so Hermes never waits on
   them. Reads wait at most 3 seconds.
 - Scheduled jobs and other non-primary Hermes agents read memory but record nothing.
+- Private sections and injected memory are removed before recall. A prompt with
+  nothing public left makes no recall request.
 - When MemIndex is not running, every call fails quietly; three failures in a row
   pause calls for 30 seconds.
 - With `MEMINDEX_RUNTIME=server` and `MEMINDEX_SERVER_URL`,
@@ -33,8 +35,10 @@ memory per project.
 npx memindex install --ide hermes
 ```
 
-This copies the plugin to `$HERMES_HOME/plugins/memindex/` (default
-`~/.hermes`), and in `$HERMES_HOME/config.yaml` sets:
+This copies the plugin to `$HERMES_HOME/plugins/memindex/`. When `HERMES_HOME`
+is unset, Hermes uses `~/.hermes` on macOS and Linux, or `%LOCALAPPDATA%\hermes`
+on Windows (`%USERPROFILE%\AppData\Local\hermes` if `LOCALAPPDATA` is unset).
+In that home's `config.yaml`, the installer sets:
 
 ```yaml
 memory:
@@ -50,6 +54,8 @@ mcp_servers:
 The MCP entry gives Hermes MemIndex's search tools (`mem_search`, `search`,
 `timeline`, `get_observations`, `save_memory`). An existing `mcp_servers.memindex`
 entry you wrote yourself is left alone.
+Header comments and YAML document-end markers are preserved during installation
+and removal.
 
 `npx memindex uninstall` removes the plugin files, puts back the memory provider
 you had before, and removes the MCP entry only if the installer added it.
