@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 
 const PROJECT = 'timeline-tie-boundary-test';
@@ -10,7 +12,7 @@ describe('getTimelineAroundTimestamp / getTimelineAroundObservation (epoch ancho
   let testDbPath: string;
 
   beforeEach(() => {
-    testDbPath = `/tmp/test-timeline-tie-${crypto.randomUUID()}.db`;
+    testDbPath = join(tmpdir(), `test-timeline-tie-${crypto.randomUUID()}.db`);
     store = new SessionStore(testDbPath);
     const sdkId = store.createSDKSession(CONTENT_SESSION_ID, PROJECT, 'initial prompt');
     store.updateMemorySessionId(sdkId, MEMORY_SESSION_ID);

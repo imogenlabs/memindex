@@ -1,5 +1,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { SessionStore } from '../src/services/sqlite/SessionStore.js';
 import { ClaudeProvider } from '../src/services/worker/ClaudeProvider.js';
 
@@ -8,7 +10,7 @@ describe('FK Constraint Fix (Issue #846)', () => {
   let testDbPath: string;
 
   beforeEach(() => {
-    testDbPath = `/tmp/test-fk-fix-${crypto.randomUUID()}.db`;
+    testDbPath = join(tmpdir(), `test-fk-fix-${crypto.randomUUID()}.db`);
     store = new SessionStore(testDbPath);
   });
 
