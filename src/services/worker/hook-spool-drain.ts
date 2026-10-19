@@ -1,5 +1,5 @@
 import { mkdirSync, watch as fsWatch } from 'fs';
-import { HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS, HookSpool, type HookSpoolConsumedMarkers, type HookSpoolDrainResult, type HookSpoolEntry } from '../../shared/hook-spool.js';
+import { HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS, HookSpool, hookSpoolKeyFor, type HookSpoolConsumedMarkers, type HookSpoolDrainResult, type HookSpoolEntry } from '../../shared/hook-spool.js';
 import type { SessionStore } from '../sqlite/SessionStore.js';
 import { logger } from '../../utils/logger.js';
 import { ingestAdvisorCalls, ingestObservation, ingestSessionEnd, ingestSummarize, requireIngestContext } from './http/shared.js';
@@ -32,10 +32,32 @@ async function ingestHookSpoolEntry(entry: HookSpoolEntry, markHandedOff: () => 
       }
       return true;
     }
-    case 'summarize':
+    case 'summarize': {
       // unknown_session: init may not have landed yet (it raced the same
       // outage) — keep the entry, exactly like the old SessionEnd replay.
-      return (await ingestSummarize({ ...entry.payload, enqueuedAtEpochMs: entry.enqueuedAtEpochMs }, undefined, { markHandedOff })).status !== 'unknown_session';
+      const context = requireIngestContext();
+      const store = context.dbManager.getSessionStore();
+      const completionKey = `confirmed:summarize-${hookSpoolKeyFor('summarize', entry.payload)}`;
+      const recordConfirmation = () => store.markHookSpoolEntryConsumed(completionKey, Date.now());
+      const outcome = await ingestSummarize({ ...entry.payload, enqueuedAtEpochMs: entry.enqueuedAtEpochMs }, context, {
+        markHandedOff: (messageId) => {
+          markHandedOff();
+          if (!entry.payload.turnId || messageId === undefined) return;
+          const sessionDbId = store.findSessionDbIdByContentSessionId(entry.payload.contentSessionId, entry.payload.platformSource)!;
+          // Subscribe synchronously at handoff, before the provider can confirm,
+          // discard or dispose the buffer. Keep tracking parked captures so an
+          // operator-approved resend can still confirm storage.
+          void context.sessionManager.getMessageBuffer().waitForSummaries(sessionDbId, undefined, messageId, true).then(stored => {
+            if (stored) recordConfirmation();
+          }).catch(error => logger.warn('HOOK', 'Could not record summary completion', { completionKey }, error));
+        },
+      });
+      if (outcome.status === 'skipped' && entry.payload.turnId) {
+        markHandedOff();
+        recordConfirmation();
+      }
+      return outcome.status !== 'unknown_session';
+    }
     case 'session_end': {
       // unknown_session here means the worker is up and its DB has no such
       // session: a session registers within moments of starting or never, so

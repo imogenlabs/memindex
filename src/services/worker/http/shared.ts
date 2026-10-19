@@ -134,7 +134,7 @@ export function requireIngestContext(): IngestContext {
  * HTTP routes omit it.
  */
 export interface IngestHandoff {
-  markHandedOff?: () => void;
+  markHandedOff?: (messageId?: number) => void;
 }
 
 export type IngestResult =
@@ -426,9 +426,9 @@ export async function ingestSummarize(
   const cleanedLastAssistantMessage = payload.lastAssistantMessage
     ? stripMemoryTags(String(payload.lastAssistantMessage))
     : payload.lastAssistantMessage;
-  sessionManager.queueSummarize(sessionDbId, cleanedLastAssistantMessage, promptNumber, payload.enqueuedAtEpochMs);
+  const messageId = sessionManager.queueSummarize(sessionDbId, cleanedLastAssistantMessage, promptNumber, payload.enqueuedAtEpochMs);
   // Enqueued: the hand-off point. Synchronously, before the generator kick.
-  handoff.markHandedOff?.();
+  handoff.markHandedOff?.(messageId);
 
   await ensureGeneratorRunning?.(sessionDbId, 'summarize');
 

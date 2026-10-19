@@ -50,6 +50,7 @@ export const claudeCodeAdapter: PlatformAdapter = {
     const source = r.source;
     return {
       sessionId: r.session_id ?? r.id ?? r.sessionId,
+      hookEventName: pickStringField(r.hook_event_name),
       cwd,
       sessionSource: source === 'startup' || source === 'resume' || source === 'clear' || source === 'compact'
         ? source
