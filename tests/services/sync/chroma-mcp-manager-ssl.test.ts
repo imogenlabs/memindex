@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach, afterAll, mock } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const fixtureRoot = mkdtempSync(join(tmpdir(), 'memindex-chroma-ssl-'));
 
 // Capture real exports before mock.module mutates the live namespace, then
 // re-register the snapshots in afterAll so these mocks do not leak into later
@@ -71,10 +76,10 @@ mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
 }));
 
 mock.module('../../../src/shared/paths.js', () => ({
-  USER_SETTINGS_PATH: '/tmp/fake-settings.json',
+  USER_SETTINGS_PATH: join(fixtureRoot, 'settings.json'),
   paths: {
-    chroma: () => '/tmp/fake-chroma',
-    combinedCerts: () => '/tmp/fake-combined-certs.pem',
+    chroma: () => join(fixtureRoot, 'chroma'),
+    combinedCerts: () => join(fixtureRoot, 'combined-certs.pem'),
   },
 }));
 
@@ -103,7 +108,8 @@ mock.module('child_process', () => {
 
 import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js';
 
-afterAll(() => {
+afterAll(async () => {
+  await ChromaMcpManager.reset();
   ChromaMcpManager.setUvxAvailabilityProbeForTesting(null);
   mock.module('../../../src/shared/SettingsDefaultsManager.js', () => realSettingsSnapshot);
   mock.module('../../../src/shared/paths.js', () => realPathsSnapshot);
@@ -114,6 +120,7 @@ afterAll(() => {
   // whenever the readdir-dependent file order runs it after this file.
   mock.module('@modelcontextprotocol/sdk/client/stdio.js', () => realSdkClientStdioSnapshot);
   mock.module('@modelcontextprotocol/sdk/client/index.js', () => realSdkClientIndexSnapshot);
+  rmSync(fixtureRoot, { recursive: true, force: true });
 });
 
 function expectLauncherPrefixBeforeMode(args: string[], mode: 'http' | 'persistent') {

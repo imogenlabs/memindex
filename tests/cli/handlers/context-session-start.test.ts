@@ -93,6 +93,21 @@ beforeEach(() => {
 });
 
 describe('contextHandler SessionStart path', () => {
+  it('renders the worker timeline for a fresh Codex subagent through the registered handler', async () => {
+    const { getEventHandler } = await import('../../../src/cli/handlers/index.js');
+    const { codexAdapter } = await import('../../../src/cli/adapters/codex.js');
+    const result = await getEventHandler('subagent-context').execute({
+      ...codexAdapter.normalizeInput({
+        session_id: 'parent-session', agent_id: 'child-thread',
+        hook_event_name: 'SubagentStart', cwd: '/tmp/repo',
+      }),
+      platform: 'codex',
+    });
+    expect(codexAdapter.formatOutput(result)).toMatchObject({
+      hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: 'context from worker' },
+    });
+  });
+
   it('reads fresh context after compaction instead of a pre-compaction cached summary', async () => {
     const keys = contextCacheKeys(['parent-project', 'repo-project'], 'claude', false, '/tmp/repo');
     writeContextCache(keys, 'summary from before compaction', Date.now());

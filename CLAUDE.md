@@ -1,6 +1,11 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-19, search guidance, PreCompact, Hermes config and DeepSeek add-on)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, Codex subagent memory, search guidance and PreCompact)
+>
+> **Codex subagents:** fresh subagents receive the memory timeline through `SubagentStart`.
+> Confirmed forks keep their inherited context; missing or unreadable rollout metadata falls back to injection.
+> Review and trust changed hooks in interactive Codex after updating. AMEM-113 explicitly authorizes
+> related local tests, the full suite, typecheck, build and preflight in its worktree; the general local-test ban remains.
 >
 > **Search guidance:** worker recall starts with `search`, checks surrounding records with `timeline`, then fetches
 > selected IDs with `get_observations`. The agent chooses relevance; `mem_search` guided mode remains optional and
@@ -94,9 +99,11 @@
 > worker readiness and local capture with those keys still present. Existing database contents are kept, including
 > inert legacy tables and row provenance fields. Chroma, hosted-server and Team behavior are unchanged.
 >
-> **CI calibration and test isolation:** the four shard count guards were remeasured after the latest AMEM-110
-> merge, including the PreCompact and Hermes additions. The complete local run was red; counts, margins and
-> limitations are in `docs/ci.md`. Fresh-install process tests use a private directory,
+> **CI calibration and test isolation:** the latest AMEM-113 merge validation completed all four shards,
+> but the local suite remains red on adoption and browser fixtures. Counts, recalibrated floors and
+> verification limits are in `docs/ci.md`; Linux CI still needs to validate the merged branch.
+> SQLite, installer and Chroma SSL fixtures keep temporary data in their owned directories.
+> Fresh-install process tests use a private directory,
 > preserving the shared run's settings and logs. CLI data tests reset cached endpoints when switching fixtures.
 > Hook tests prove the handler returns before its worker nudge settles; disk flush time is not an HTTP wait.
 >

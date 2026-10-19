@@ -68,11 +68,11 @@ describe.skipIf(process.platform === 'win32')('openclaw installer with no releas
       expect(emptied).toContain('readonly MEMINDEX_RELEASE_SOURCE=""');
       writeFileSync(script, emptied);
 
-      const bash = existsSync('/bin/bash') ? '/bin/bash' : 'bash';
+      const bash = Bun.which('bash') ?? '/bin/bash';
       // No flags and no terminal: the `curl | bash` path.
       const result = spawnSync(bash, [script], {
         cwd: work,
-        env: { PATH: `${fakeBin}:/usr/bin:/bin`, HOME: home, TERM: 'dumb' },
+        env: { PATH: `${fakeBin}:/usr/bin:/bin`, HOME: home, TMPDIR: work, TERM: 'dumb' },
         stdio: ['ignore', 'pipe', 'pipe'],
         encoding: 'utf-8',
         timeout: 20_000,
@@ -130,10 +130,10 @@ function runInstallerSteps(work: string, source: string, steps: string) {
     .replace(/^readonly MEMINDEX_RELEASE_SOURCE=.*$/m, `readonly MEMINDEX_RELEASE_SOURCE="${source}"`)
     .replace(/^main "\$@"\s*$/m, '');
   writeFileSync(script, `${installer}\n${steps}\n`);
-  const bash = existsSync('/bin/bash') ? '/bin/bash' : 'bash';
+  const bash = Bun.which('bash') ?? '/bin/bash';
   const result = spawnSync(bash, [script], {
     cwd: work,
-    env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, TERM: 'dumb' },
+    env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, TMPDIR: work, TERM: 'dumb' },
     stdio: ['ignore', 'pipe', 'pipe'],
     encoding: 'utf-8',
     timeout: 30_000,

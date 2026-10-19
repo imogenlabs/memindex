@@ -2,6 +2,23 @@
 
 Memory provider selection and account sign-in follow the existing installer flow.
 
+## Codex subagents
+
+Fresh Codex subagents receive the project's memory timeline at startup. Codex sends
+`SubagentStart` for these threads, so MemIndex uses that event and the same context
+renderer as the root session, including worker and server runtime settings.
+
+Forked subagents already inherit their parent's conversation. MemIndex skips the
+extra timeline only when the rollout's first `session_meta` record has a nonempty
+`forked_from_id`. Parent attribution alone does not imply inherited history. Missing,
+unreadable or malformed metadata falls back to injecting memory. Metadata reads are
+capped at 1 MiB; an oversized record also takes that fallback. An empty context does
+not create an extra message, and worker-outage notices still reach the user.
+
+After updating, review and trust changed hooks when interactive Codex prompts you,
+then restart sessions opened before trusting them. `codex exec` cannot prompt for
+hook trust. The installer does not update already-running sessions.
+
 ## Claude Code
 
 The plugin saves the current assistant turn before both manual and automatic compaction. It waits up to 90 seconds for that capture to be handed off and its summary stored, or deliberately skipped. If the turn was already captured at Stop, compaction waits for that summary or reuses its completion rather than requesting another one. This reuse lasts through worker restarts for seven days. Turns without a readable transcript identity are captured separately.

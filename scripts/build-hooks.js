@@ -171,6 +171,7 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
         'PreToolUse.0.0': codexHookPair(['hook', 'codex', 'file-context']),
         'PostToolUse.0.0': codexHookPair(['hook', 'codex', 'observation']),
         'Stop.0.0': codexHookPair(['hook', 'codex', 'summarize']),
+        'SubagentStart.0.0': codexHookPair(['hook', 'codex', 'subagent-context']),
       },
     },
     'plugin/.mcp.json': {
@@ -820,6 +821,7 @@ async function buildHooks() {
     console.log('\n📋 Verifying distribution files...');
     const validCodexHookEvents = new Set([
       'SessionStart',
+      'SubagentStart',
       'UserPromptSubmit',
       'PreToolUse',
       'PermissionRequest',

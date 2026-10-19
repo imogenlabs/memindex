@@ -17,7 +17,69 @@ measure all four again and set each minimum to `floor(N * 0.95)`, using Bun's re
 tests. Compare the total too: a reshuffle can shrink one shard while growing another. A missing summary or a run
 that stopped early needs investigation before changing a guard.
 
-### Calibration after the latest AMEM-110 merge (19 Oct 2026)
+### Calibration after the latest AMEM-113 merge (19 Oct 2026)
+
+Merging `origin/main` at `d47f21ea` combined Codex startup memory with the incoming
+search guidance, PreCompact and Hermes regressions. All four CI shard commands below
+ran sequentially with coverage, Bun 1.4.3 and the 30-second default timeout on macOS.
+Each printed a complete summary. Shards 2 and 3 fell below their inherited minima; all four
+floors were recalculated as `floor(reported tests * 0.95)`.
+
+| Shard | Tests | Files | Minimum | Passed | Skipped | Failed | Errors |
+|-------|------:|------:|--------:|-------:|--------:|-------:|-------:|
+| 1 | 2213 | 230 | 2102 | 2181 | 20 | 12 | 2 |
+| 2 | 1927 | 230 | 1830 | 1907 | 10 | 10 | 1 |
+| 3 | 2138 | 230 | 2031 | 2107 | 16 | 15 | 0 |
+| 4 | 2717 | 230 | 2581 | 2679 | 11 | 27 | 0 |
+| Total | 8995 | 920 | | 8874 | 57 | 64 | 3 |
+
+These are completed count measurements, **not passing-suite evidence**. Failures include
+worktree-adoption timeouts and viewer/browser assertions; timeout cleanup also produced
+SQLite errors. A separate browser probe ran JavaScript and timers but received no animation
+frame callback. Both full Chrome for Testing and Chrome Headless Shell reproduced that limit.
+A bounded native Git submodule probe also timed out; its root cause remains unresolved.
+Linux CI must still validate the merged branch. No tests were removed or skipped to change this result.
+
+The separate affected-source run passed **345 tests across 24 files**, including both the Codex
+subagent and Claude compaction regressions. Worker/viewer typecheck and the local build passed.
+Verification used a disposable HOME, Claude configuration, temporary directory and caches
+inside this worktree, including an explicit `UV_CACHE_DIR`. The OS guard refused deletion outside
+the worktree and writes to live memory stores. The initial focused run exposed an inherited
+external uv cache; those cleanup attempts were blocked before the cache was isolated and retested.
+
+Local evidence is in `.scratch/amem113-merge/logs/latest-shard-N.log` and matching `.exit`
+files, `latest-suite-results.json`, and `latest-focused-source.log`. These artifacts are not shipped.
+
+### Earlier calibration after the Codex subagent merge (19 Oct 2026)
+
+AMEM-113's Codex startup-memory regressions and the integration tests merged from
+`main` changed the shard boundaries. Shards 1 and 2 fell below their previous
+floors while shards 3 and 4 grew. All four were measured with Bun 1.4.3 using the
+CI commands below, including coverage and the 30-second timeout:
+
+| Shard | Reported tests | Files | Minimum |
+|-------|---------------:|------:|--------:|
+| 1 | 2102 | 229 | 1996 |
+| 2 | 2244 | 229 | 2131 |
+| 3 | 2405 | 228 | 2284 |
+| 4 | 2199 | 228 | 2089 |
+| Total | 8950 | 914 | |
+
+This authorized macOS worktree run used a disposable home, temporary directory,
+Claude configuration and compiler cache, with Git discovery bounded at the fixture
+directory. An OS guard blocked deletion outside the worktree and writes to the
+live memory stores. Chrome for Testing used a disposable profile and mock keychain.
+An isolated Bash and a `mktemp` wrapper kept shell temporary files inside that
+boundary. SQLite fixtures honor `tmpdir()`, installer children
+inherit their fixture's temporary directory, and the Chroma SSL fixture owns its
+temporary data directory and closes its manager before cleanup.
+The concatenated-frame DSH replay regression waits for both dispatched events
+rather than stopping the watcher after a fixed 50 milliseconds.
+The Codex schema delivery fixture waits for the tailer read to finish, including
+rollouts that intentionally dispatch no prompt.
+
+
+### Previous calibration after the AMEM-110 merge (19 Oct 2026)
 
 Merging `origin/main` at `db86a2ab` into AMEM-110 combined the search/project-alias regressions
 with the PreCompact and Hermes additions. All four CI shard commands below ran sequentially
@@ -130,7 +192,8 @@ A shard under its minimum is either a calibration failure (the shard ran all it
 had and the floor is stale) or a run that stopped early, for example a test that
 calls `process.exit(0)`. Tell them apart before touching a floor: a calibration
 failure shows a complete summary line and a normal run time, an early stop shows a
-missing summary or a short run. Then remeasure all four from one run of `main`.
+missing summary or a short run. Then remeasure all four from the same checkout
+before changing a floor.
 
 Run from the repository root, with the locked dependencies and built plugin:
 
