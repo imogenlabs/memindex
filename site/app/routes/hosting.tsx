@@ -7,7 +7,7 @@ export function meta() {
     path: "/hosting",
     title: "One memory across your machines | MemIndex hosting",
     description:
-      "One memory for your coding agents and Claude Cowork. Notes written for you, memory across machines, MCP search and nightly backups. Try Lite free for 30 days.",
+      "One memory for your coding agents and Claude Desktop. Notes written for you, memory across machines, MCP search and nightly backups. Start Lite’s 30-day trial.",
   });
 }
 
@@ -16,7 +16,7 @@ function HostedMemory() {
     <div
       className="host-network"
       role="img"
-      aria-label="Claude Code on your laptop, Codex on your desktop, Claude Cowork and MCP clients share one private MemIndex memory."
+      aria-label="Claude Code on your laptop, Codex on your desktop, and MCP clients such as Claude Desktop share one private MemIndex memory."
     >
       <div className="host-orbit host-orbit-outer" aria-hidden="true" />
       <div className="host-orbit host-orbit-inner" aria-hidden="true" />
@@ -61,7 +61,7 @@ function HostedMemory() {
           ↗
         </span>
         <div>
-          <span>Claude Cowork + MCP</span>
+          <span>Claude Desktop + MCP</span>
           <strong>The same memory</strong>
         </div>
       </div>
@@ -84,9 +84,9 @@ export default function Hosting() {
             Every machine.
           </h1>
           <p className="lead">
-            From your coding agents to Claude Cowork (Anthropic’s desktop
-            agent workspace), your work has one memory.
-            We write the notes and keep your machines in step. You keep moving.
+            From your coding agents to MCP clients such as Claude Desktop,
+            your work has one memory. We write the notes and look after your
+            shared memory. You keep moving.
           </p>
           <div className="secondary-actions">
             <a className="button button-primary" href={CHECKOUT.lite}>
@@ -120,9 +120,9 @@ export default function Hosting() {
             <div>
               <h3>Change machines. Keep your place.</h3>
               <p>
-                Your memory stays in step across your machines within about a
-                minute. Decisions, failed approaches, and the reasons behind
-                your code travel with you.
+                Your machines connect to the same hosted memory. Decisions,
+                failed approaches, and the reasons behind your code travel
+                with you.
               </p>
             </div>
           </article>
@@ -148,7 +148,7 @@ export default function Hosting() {
               <h3>Ask from wherever you work.</h3>
               <p>
                 One private link lets any MCP client search your memory by
-                meaning. Claude Cowork gets the same memory as your coding
+                meaning. Claude Desktop can search the same memory as your coding
                 agents. Find why a decision was made weeks ago, even when you
                 don’t remember the words. See the{" "}
                 <Link className="text-link" to="/integrations">
@@ -223,7 +223,7 @@ export default function Hosting() {
           </div>
           <div>
             <p>
-              Start with 30 days free on Lite. You’ll get an email with your key
+              Start with a 30-day trial on Lite. You’ll get an email with your key
               and one line to connect.
             </p>
             <p>

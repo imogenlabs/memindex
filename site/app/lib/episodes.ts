@@ -7,6 +7,15 @@ export const PILOT = EPISODES[0];
 export const CLOUD_EPISODE = EPISODES[9];
 
 export function videoObject(episode: Episode) {
+  if (!episode.video) {
+    return {
+      "@context": "https://schema.org",
+      "@type": "ImageObject",
+      name: episode.title,
+      description: episode.description,
+      contentUrl: `${SITE_URL}${episode.poster}`,
+    };
+  }
   return {
     "@context": "https://schema.org",
     "@type": "VideoObject",

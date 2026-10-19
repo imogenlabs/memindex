@@ -28,6 +28,18 @@ export function EpisodeVideo({ episode, priority = false }: { episode: Episode; 
     });
   }
 
+  if (!episode.video) {
+    return (
+      <div className="episode-player">
+        <div className="episode-player-stage">
+          <img className="episode-still" src={episode.poster} alt={episode.title}
+            width={720} height={1280} loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : "auto"} />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="episode-player">
       <div className="episode-player-stage">

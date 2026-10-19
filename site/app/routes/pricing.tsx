@@ -12,7 +12,7 @@ const PLANS = [
     allowance: "1×",
     usage: "Included monthly usage",
     note: "Hosted note-writing pauses when the month’s usage is used. No surprise charges.",
-    cta: "Start your free trial",
+    cta: "Start your 30-day trial",
     checkout: CHECKOUT.lite,
   },
   {
@@ -43,12 +43,12 @@ const HOSTED = [
     "We write your notes on our server with a model chosen and tested for accuracy.",
   ],
   [
-    "Every machine, in step",
-    "Your memory stays in step across your machines within about a minute.",
+    "Every machine, one memory",
+    "Your machines connect to the same hosted memory, keeping your work together.",
   ],
   [
     "Your tools, one memory",
-    "Any MCP client can search with one private link. Claude Cowork gets the same memory as your coding agents.",
+    "MCP clients such as Claude Desktop can search the same memory as your coding agents with one private link.",
   ],
   [
     "Your own space",
@@ -58,12 +58,12 @@ const HOSTED = [
 
 const FAQ = [
   {
-    q: "Is MemIndex free?",
-    a: "Yes. MemIndex is free and open source under Apache 2.0. Install it with one line for persistent memory on your own machine. Hosting is the paid service: we write your notes, keep memory in step across your machines and make it searchable from your MCP clients and Claude Cowork.",
+    q: "Can I run MemIndex on my own machine?",
+    a: "Yes. Install MemIndex with one line for persistent memory on your own machine. Or choose hosting: we write your notes, keep one memory across your machines and make it searchable from your MCP clients, including Claude Desktop.",
   },
   {
     q: "What does the trial include?",
-    a: "Lite starts with 30 days free, then costs $30 a month. It is designed for one person’s daily work and includes all the hosting features: note-writing on our server, memory across your machines, MCP search, Claude Cowork access and nightly backups.",
+    a: "Lite starts with a 30-day trial, then costs $30 a month. It is designed for one person’s daily work and includes all the hosting features: note-writing on our server, memory across your machines, MCP search and nightly backups.",
   },
   {
     q: "What happens when I use my monthly allowance?",
@@ -71,7 +71,7 @@ const FAQ = [
   },
   {
     q: "Which agents can use it?",
-    a: "MemIndex works with Claude Code, Codex, Hermes Agent, Copilot CLI, Cursor, Windsurf, Antigravity, Kimi, OpenCode, Pi, OpenClaw, Grok and more. With hosting, any MCP client can search your memory using one private link, and Claude Cowork sessions get the same memory as your coding agents.",
+    a: "MemIndex works with agents including Claude Code, Codex, Hermes Agent, Copilot CLI, Cursor, Windsurf, Antigravity, Kimi, OpenCode, Pi, OpenClaw and Grok. With hosting, MCP clients such as Claude Desktop can search your memory using one private link. See the integrations page for the full list.",
   },
   {
     q: "Who can see my notes?",
@@ -79,16 +79,16 @@ const FAQ = [
   },
   {
     q: "What happens after checkout?",
-    a: "You receive an email with your key and one line to connect. Connect your agents and your memory travels with you across machines, into your MCP clients and into Claude Cowork.",
+    a: "You receive an email with your key and one line to connect. Connect your agents and search the same memory across machines and from your MCP clients, including Claude Desktop.",
   },
 ];
 
 export function meta() {
   return pageMeta({
     path: "/pricing",
-    title: "Pricing: free to self-host, hosting from $30 | MemIndex",
+    title: "Hosting from $30 a month | MemIndex pricing",
     description:
-      "MemIndex is free to run yourself. Hosting is $30, $70 or $100 a month, with a 30-day free trial on Lite. See what each plan includes.",
+      "MemIndex hosting is $30, $70 or $100 a month, with a 30-day trial on Lite. See what each plan includes, or install MemIndex on your own machine.",
     jsonLd: [
       videoObject(CLOUD_EPISODE),
       ...PLANS.map((plan) => ({
@@ -134,12 +134,12 @@ export default function Pricing() {
       <section className="container pricing-hero">
         <p className="eyebrow">Simple by design</p>
         <h1 className="display">
-          Free software.
+          Your memory.
           <br />
           Thoughtful hosting.
         </h1>
         <p className="lead">
-          MemIndex is free and open source. Choose hosting for notes we write,
+          Choose hosting for notes we write,
           memory across your machines, and one less thing to look after.
         </p>
       </section>
@@ -159,7 +159,7 @@ export default function Pricing() {
               <div className="plan-topline">
                 <h2>{plan.name}</h2>
                 {index === 0 && (
-                  <span className="trial-badge">30 days free</span>
+                  <span className="trial-badge">30-day trial</span>
                 )}
               </div>
               <p className="plan-description">{plan.blurb}</p>
@@ -199,8 +199,8 @@ export default function Pricing() {
         </div>
         <p className="checkout-next">
           After checkout, you get an email with your key and one line to connect.
-          Your coding agents and Claude Cowork (Anthropic’s desktop agent
-          workspace) can share the same memory.
+          Your coding agents and MCP clients such as Claude Desktop can share
+          the same memory.
         </p>
       </section>
 
@@ -234,17 +234,17 @@ export default function Pricing() {
       <section className="container">
         <div className="free-plan">
           <div className="free-plan-title">
-            <span className="license-stamp">Apache 2.0</span>
+            <span className="license-stamp">Run it yourself</span>
             <h2>
-              All yours.
+              Your machine.
               <br />
-              Always free.
+              Your memory.
             </h2>
           </div>
           <div>
             <p>
-              Persistent memory on your own machine, free and open source under
-              Apache 2.0. MemIndex watches your agent work, writes short notes
+              Keep persistent memory on your own machine. MemIndex watches your
+              agent work, writes short notes
               and brings the right ones back next session. Search by meaning,
               browse every session in the local viewer and choose what stays
               in memory. Install it with one line.

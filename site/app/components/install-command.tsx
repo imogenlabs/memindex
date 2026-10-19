@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-const COMMAND = "curl -fsSL https://memindex.ai/install | bash";
+const COMMAND = "npx memindex@latest install";
 
 export function InstallCommand() {
   const [status, setStatus] = useState<"idle" | "copied" | "manual">("idle");

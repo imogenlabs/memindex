@@ -47,7 +47,7 @@ export default function HowItWorks() {
             important parts, and brings back a small page when Tock starts again.
           </p>
           <p>
-            Follow their story in ten short films, or read every word below.
+            Follow their story in ten chapters, with pictures and films along the way.
             It is the same idea in your own workshop: keep what you learned,
             find it when you need it, and carry on from there.
           </p>
@@ -99,10 +99,10 @@ export default function HowItWorks() {
             <div className="story-chapter-reading">
               <div className="story-chapter-film">
                 <EpisodeVideo episode={episode} />
-                <p>{episode.durationSeconds} seconds</p>
+                {episode.video && <p>{episode.durationSeconds} seconds</p>}
               </div>
               <div className="story-narration" id={`narration-${episode.slug}`}>
-                <h3>The narration</h3>
+                <h3>{episode.video ? "The narration" : "The story"}</h3>
                 {episode.scriptLines.map((line, lineIndex) => <p key={lineIndex}>{line}</p>)}
               </div>
             </div>
@@ -136,8 +136,8 @@ export default function HowItWorks() {
         <div>
           <p>
             Bring the important parts of your work into the next session.
-            Run MemIndex yourself for free, or let us look after your memory
-            with hosting. Lite starts with 30 days free, then $30 a month.
+            Run MemIndex yourself, or let us look after your memory
+            with hosting. Lite starts with a 30-day trial, then $30 a month.
           </p>
           <div className="button-row">
             <Link to="/pricing" className="button button-primary">Explore hosting</Link>

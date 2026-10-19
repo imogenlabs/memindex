@@ -31,7 +31,7 @@ export default function NotFound() {
             <Link className="prose-link" to="/self-host">
               one-line installation guide
             </Link>
-            . The software is free and open source under Apache 2.0, with a local viewer for every session and note.
+            . The local viewer shows every session and note.
             Use private tags to keep things out of memory, and delete a single note or a whole project whenever you
             want.
           </p>

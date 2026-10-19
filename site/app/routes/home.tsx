@@ -4,10 +4,9 @@ import { Arrow, MemorySearch } from "@/components/product-visuals";
 import { EpisodeVideo } from "@/components/episode-video";
 import { InstallCommand } from "@/components/install-command";
 import { CHECKOUT } from "@/lib/checkout";
-import { AGENTS } from "@/lib/integrations";
-import { AgentName } from "@/components/agent-name";
+import { LaunchFeatures } from "@/components/launch-features";
+import { SupportedAgents } from "@/components/supported-agents";
 import { PILOT, videoObject } from "@/lib/episodes";
-import { MEMORY_STEPS } from "@/lib/memory-steps";
 import { SITE_URL, pageMeta } from "@/lib/seo";
 
 export function meta() {
@@ -15,7 +14,7 @@ export function meta() {
     path: "/",
     title: "MemIndex: a lasting memory for your AI agents",
     description:
-      "Keep the context behind your work. Free, open source memory for AI agents, with hosting that brings your memory to every machine and Claude Cowork.",
+      "Keep the context behind your work. Persistent memory for AI agents, with paid hosting that brings your memory to every machine and MCP client.",
     jsonLd: [
       videoObject(PILOT),
       {
@@ -27,7 +26,7 @@ export function meta() {
         description:
           "Persistent memory for AI coding agents. MemIndex saves short notes about each session and brings the right ones back at the start of the next one.",
         license: "https://www.apache.org/licenses/LICENSE-2.0",
-        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+        offers: { "@type": "Offer", price: "30", priceCurrency: "USD", url: `${SITE_URL}/pricing` },
       },
       {
         "@context": "https://schema.org",
@@ -60,7 +59,7 @@ export default function Home() {
             </p>
             <div className="button-row">
               <a href={CHECKOUT.lite} className="button button-primary">
-                Start free trial <Arrow />
+                Start trial <Arrow />
               </a>
               <a href="#how-it-works" className="button button-secondary">
                 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -70,7 +69,7 @@ export default function Home() {
               </a>
             </div>
             <p className="hero-release">
-              30 days free. Then $30/month on Lite.
+              30-day trial. Then $30/month on Lite.
             </p>
           </div>
           <figure id="how-it-works" className="home-pilot">
@@ -82,54 +81,14 @@ export default function Home() {
             <p className="pilot-caption">A brilliant builder. A little owl. One tiny page.</p>
             <Link to="/how-it-works" className="text-link">Read and watch their story</Link>
           </figure>
-          <div className="launch-compatible">
-            <p>A continuing conversation, with the tools you already use.</p>
-            <div className="launch-agents" aria-label="Supported agents">
-              {AGENTS.map((agent) => <span className="agent-chip" key={agent}><AgentName name={agent} /></span>)}
-            </div>
-            <Link to="/integrations" className="text-link">Explore the integrations and more</Link>
-          </div>
+          <nav className="launch-compatible" aria-label="Explore MemIndex">
+            <a href="#features" className="text-link">Explore the features</a>
+            <a href="#supported-agents" className="text-link">Find your agent</a>
+          </nav>
         </div>
       </section>
 
-      <section className="container context-section section-space">
-        <div className="section-intro-row">
-          <h2 className="section-heading">
-            The code is there.
-            <br />
-            The context should be, too.
-          </h2>
-          <p className="lead">
-            A new session shouldn’t mean explaining your project all over again.
-            Give your agent the history that makes its next move a better one.
-          </p>
-        </div>
-        <ol className="process-grid">
-          {MEMORY_STEPS.map((step, i) => (
-            <li key={step.title}>
-              <div className="process-illustration" aria-hidden="true">
-                <span className={"process-glyph glyph-" + i}>{step.icon}</span>
-                <span className="process-trail" />
-                <span className="process-output">
-                  {
-                    [
-                      "Working on payments",
-                      "Decision saved",
-                      "Context restored",
-                    ][i]
-                  }
-                </span>
-              </div>
-              <div className="process-step">
-                <span>{i + 1}</span>
-                {step.label}
-              </div>
-              <h3>{step.title}</h3>
-              <p>{step.body}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <LaunchFeatures />
 
       <section className="search-section">
         <div className="container search-layout">
@@ -193,6 +152,8 @@ export default function Home() {
         </figure>
       </section>
 
+      <SupportedAgents />
+
       <section className="container ownership-section launch-ownership">
         <div className="section-intro-row">
           <h2 className="section-heading">
@@ -201,7 +162,7 @@ export default function Home() {
             Hand us the upkeep.
           </h2>
           <p className="lead">
-            The software is free. Hosting gives all your machines and agents
+            Paid hosting gives all your machines and agents
             one memory, with the note-writing and care handled by us.
           </p>
         </div>
@@ -224,10 +185,9 @@ export default function Home() {
               everywhere.
             </h3>
             <p>
-              Notes stay in step across your machines within about a minute.
-              Claude Cowork, Anthropic’s desktop agent workspace, gets the same
-              memory as your coding agents. Any MCP client can search it with
-              one private link.
+              Connect your machines to the same hosted memory. Claude Desktop
+              and other MCP clients can search the notes your coding agents
+              saved, using your private connection.
             </p>
             <ul className="hosted-promise-list">
               <li>Notes written on our server, with a model tested for accuracy.</li>
@@ -241,7 +201,7 @@ export default function Home() {
           <article className="ownership-local">
             <div className="ownership-topline">
               <span>Run it yourself</span>
-              <span>Free and open source</span>
+              <span>On your machine</span>
             </div>
             <div className="local-sketch" aria-hidden="true">
               <div className="sketch-window">
@@ -259,8 +219,8 @@ export default function Home() {
             </h3>
             <p>
               Install persistent memory on your own machine. Browse every
-              session, search by meaning, and choose what stays. The software
-              is free under Apache 2.0.
+              session, search by meaning, and choose what stays. Your chosen
+              model service writes the notes.
             </p>
             <InstallCommand />
             <Link to="/self-host" className="ownership-link">
@@ -269,7 +229,7 @@ export default function Home() {
           </article>
         </div>
         <p className="launch-plan-note">
-          Start with 30 days free on Lite. Then $30/month for one person’s daily work.{' '}
+          Start with a 30-day trial on Lite. Then $30/month for one person’s daily work.{' '}
           <Link to="/pricing" className="text-link">Compare Lite, Pro, and Max</Link>.
         </p>
       </section>
@@ -314,21 +274,21 @@ export default function Home() {
               <span aria-hidden="true">+</span>
             </summary>
             <p>
-              From Claude Code, Codex, and Hermes Agent to Cursor, OpenClaw,
-              and Grok, MemIndex works where you do. With hosting, Claude
-              Cowork and any MCP client can search the same memory.{' '}
+              From Claude Code, Codex CLI, and Hermes Agent to OMP, Cursor,
+              and OpenClaw, MemIndex works where you do. Some integrations
+              record your work; others search saved memory.{' '}
               <Link to="/integrations" className="text-link">Find your agent.</Link>
             </p>
           </details>
           <details>
             <summary>
-              What’s free, and what do I pay for?
+              What does hosting cost?
               <span aria-hidden="true">+</span>
             </summary>
             <p>
-              The software is free under Apache 2.0. Install it with one line
-              and run it yourself. Hosting is optional: Lite is
-              $30/month with a 30-day free trial.{" "}
+              Hosting starts at $30/month for Lite, with a 30-day trial.
+              Pro is $70/month and Max is $100/month. You can also run
+              MemIndex on your own machine with your chosen model service.{" "}
               <Link to="/pricing" className="text-link">
                 Compare all plans.
               </Link>
@@ -371,9 +331,9 @@ export default function Home() {
           <h2>Keep the momentum.</h2>
           <p>One memory for the work ahead. We’ll take care of it.</p>
           <a href={CHECKOUT.lite} className="button">
-            Start free trial <Arrow />
+            Start trial <Arrow />
           </a>
-          <small>30 days free. Then $30/month on Lite. Your key and one line to connect arrive by email.</small>
+          <small>30-day trial. Then $30/month on Lite. Your key and one line to connect arrive by email.</small>
         </div>
       </section>
     </>

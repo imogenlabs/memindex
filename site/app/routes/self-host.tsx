@@ -5,9 +5,9 @@ import { pageMeta } from "@/lib/seo";
 export function meta() {
   return pageMeta({
     path: "/self-host",
-    title: "Install free, open-source agent memory | MemIndex",
+    title: "Install memory for your AI agents | MemIndex",
     description:
-      "Install MemIndex with one command. Free, Apache 2.0 memory for AI agents, with meaning-based search, a local viewer and control over what stays.",
+      "Install MemIndex with one command. Memory for AI agents on your own machine, with meaning-based search, a local viewer and control over what stays.",
   });
 }
 
@@ -112,14 +112,14 @@ export default function SelfHost() {
     <div className="secondary-page selfhost-page">
       <section className="container secondary-hero selfhost-hero">
         <div>
-          <p className="eyebrow">Free to run yourself</p>
+          <p className="eyebrow">On your own machine</p>
           <h1 className="display">
             Keep it close.
             <br />
             Keep it yours.
           </h1>
           <p className="lead">
-            Free, open-source memory for the agents you already use. Install
+            A lasting memory for the agents you already use. Install
             MemIndex with one command and keep the thread between sessions.
           </p>
           <div className="secondary-actions">
@@ -150,7 +150,7 @@ export default function SelfHost() {
             Start with the agent you use every day. MemIndex runs on your own
             machine and keeps your memory there.
           </p>
-          <span className="license-stamp">Free under Apache 2.0</span>
+          <span className="license-stamp">Local by design</span>
           <div className="secondary-actions">
             <Link className="text-link" to="/integrations">
               Find your agent
@@ -211,25 +211,23 @@ export default function SelfHost() {
         <div className="ownership-heading">
           <p className="eyebrow">Yours to keep</p>
           <h2 className="section-heading">
-            Open code.
+            Your work.
             <br />
-            No expiry date.
+            Yours to keep.
           </h2>
         </div>
         <div className="ownership-columns">
           <p>
-            MemIndex is free and open source under Apache 2.0. Read the code,
-            change it, and run it for as long as you like. You decide what
+            MemIndex keeps your memory on your own machine. You decide what
             your agent remembers. Private tags keep material out, and you can
             delete a note or a whole project at any time.
           </p>
           <div>
             <p>
               Want your memory wherever you work? Hosting writes your notes
-              on our server and keeps your machines in step within about a
-              minute. Search from any MCP client with one private link, and
-              give Claude Cowork (Anthropic’s desktop agent workspace) the
-              same memory as your coding agents.
+              on our server and gives your machines one shared memory.
+              Search from MCP clients such as Claude Desktop with one private
+              link to the same memory as your coding agents.
             </p>
             <div className="secondary-actions">
               <Link className="button button-secondary" to="/hosting">
