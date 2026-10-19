@@ -140,6 +140,7 @@ describe('team members (AMEM-63)', () => {
     const accepted = await call('POST', '/v1/invites/accept', null, { token: invited.json.token });
     expect(accepted.status).toBe(201);
     expect(accepted.json.member).toMatchObject({ userId: email, role: 'viewer' });
+    expect(accepted.json.apiKey).toMatch(/^mi_[a-f0-9]{48}$/);
     expect(accepted.json.connectCommand).toContain(accepted.json.apiKey);
     expect((await read(team, accepted.json.apiKey)).status).toBe(200);
     expect((await write(team, accepted.json.apiKey)).status).toBe(403);

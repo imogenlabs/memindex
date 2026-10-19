@@ -652,7 +652,7 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
         teamId = result.teamId;
         projectId = options['team-wide'] ? null : result.projectId;
       }
-      const rawKey = `cmem_${randomBytes(24).toString('hex')}`;
+      const rawKey = `mi_${randomBytes(24).toString('hex')}`;
       const keyHash = createHash('sha256').update(rawKey).digest('hex');
       // AMEM-63: a key belongs to a member. --actor names one (default: the
       // operator CLI). An actor that is not yet a member joins with --role

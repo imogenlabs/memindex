@@ -54,11 +54,9 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'private_key_pem', regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/g },
   { name: 'stripe_key',      regex: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24,}\b/g },
   { name: 'google_api_key',  regex: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  // MemIndex's own server API key format (`cmem_` + 43 base64url chars,
-  // server-bootstrap.ts createRawApiKey), kept for compatibility with issued
-  // keys; and account keys from upstream's retired hosted service, which old
-  // installs can still carry.
-  { name: 'memindex_key',  regex: new RegExp(`\\bcmem_[A-Za-z0-9_-]{32,}|${RETIRED_HOSTED_KEY_PATTERN.source}`, 'g') },
+  // Current server keys use mi_; previously issued cmem_ and cm_ keys and
+  // account keys from the retired hosted service can still be present.
+  { name: 'memindex_key',  regex: new RegExp(`\\b(?:mi_|cmem_|cm_)[A-Za-z0-9_-]{32,}|${RETIRED_HOSTED_KEY_PATTERN.source}`, 'g') },
   // Generic, lower-confidence built-ins (issue #4745): credentials that carry
   // no vendor prefix. Deliberately LAST so a vendor-shaped value is claimed
   // by its specific pattern above and keeps that marker; GENERIC_VALUE bounds

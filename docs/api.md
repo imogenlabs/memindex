@@ -31,7 +31,7 @@ Available beta endpoints:
 - `GET /v1/audit?projectId=<id>`
 - `GET /v1/export` (`?projectId=`, `?project=`) — everything the key may read, as a MemIndex export file (JSON Lines, streamed). Format: `docs/public/usage/export.mdx`.
 
-When `MEMINDEX_AUTH_MODE=api-key`, send `Authorization: Bearer <key>`. Read endpoints require `memories:read`; write endpoints require `memories:write`.
+When `MEMINDEX_AUTH_MODE=api-key`, send `Authorization: Bearer <key>`. Read endpoints require `memories:read`; write endpoints require `memories:write`. New keys begin with `mi_`; existing `cm_` and `cmem_` keys keep working without rotation.
 
 ## Team roles and members (AMEM-63)
 
@@ -102,9 +102,9 @@ default) means no rate limit, no quota, and no metering, so behavior is unchange
 
   ```json
   {
-    "id": "...", "apiKey": "cm_...", "scopes": ["memories:read"], "expiresAt": null,
+    "id": "...", "apiKey": "mi_...", "scopes": ["memories:read"], "expiresAt": null,
     "mcpUrl": "https://<host>/v1/mcp",
-    "connectCommand": "claude mcp add --transport http memindex https://<host>/v1/mcp --header \"Authorization: Bearer cm_...\""
+    "connectCommand": "claude mcp add --transport http memindex https://<host>/v1/mcp --header \"Authorization: Bearer mi_...\""
   }
   ```
 
@@ -144,7 +144,7 @@ Connect:
 
 ```bash
 claude mcp add --transport http memindex <server-base>/v1/mcp \
-  --header "Authorization: Bearer cm_..."
+  --header "Authorization: Bearer mi_..."
 ```
 
 Tools:

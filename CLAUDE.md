@@ -8,6 +8,10 @@
 > taking precedence. AMEM-103 explicitly authorizes the Hermes installer/Python tests, typecheck and local build;
 > the general local-test ban remains for other suites.
 >
+> **Recognisable server keys:** new hosted/server API keys begin with `mi_`; existing `cmem_` and `cm_`
+> keys keep working without rotation. Auto-redaction recognises both current and legacy key formats.
+> SQLite keeps salted scrypt hashes for new keys and accepts legacy SHA-256 hashes; Postgres retains SHA-256.
+>
 > **Local worker write authorization:** every unsafe HTTP method now requires the per-install
 > `worker-secret` (random 256-bit value, owner-only file in the data directory) and same-origin
 > browser requests (including explicitly configured HTTPS viewer origins behind HTTP proxies).

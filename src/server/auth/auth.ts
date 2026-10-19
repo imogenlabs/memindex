@@ -14,7 +14,7 @@ export function createAuth(database: Database) {
     baseURL: process.env.BETTER_AUTH_URL ?? process.env.MEMINDEX_SERVER_URL ?? SettingsDefaultsManager.get('MEMINDEX_SERVER_URL'),
     basePath: '/api/auth',
     plugins: [
-      apiKey(),
+      apiKey({ defaultPrefix: 'mi_' }),
       organization({
         teams: {
           enabled: true,

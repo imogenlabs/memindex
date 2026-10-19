@@ -153,7 +153,7 @@ export function migrateServerApiKeyScopes(
 }
 
 export function createRawServerApiKey(): string {
-  return `cmem_${randomBytes(32).toString('base64url')}`;
+  return `mi_${randomBytes(32).toString('base64url')}`;
 }
 
 export function createServerApiKey(db: Database, input: CreateServerApiKeyInput): CreatedServerApiKey {

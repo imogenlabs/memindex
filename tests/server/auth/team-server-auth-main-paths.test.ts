@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { getMigrations } from 'better-auth/db/migration';
+import { betterAuth } from 'better-auth';
 import { apiKey } from '@better-auth/api-key';
 import { organization } from 'better-auth/plugins';
 import { createAuth } from '../../../src/server/auth/auth.js';
@@ -20,6 +21,29 @@ describe('team server Better Auth setup', () => {
     else process.env.BETTER_AUTH_URL = originalBetterAuthUrl;
     if (originalServerUrl === undefined) delete process.env.MEMINDEX_SERVER_URL;
     else process.env.MEMINDEX_SERVER_URL = originalServerUrl;
+  });
+
+  it.each([undefined, 'cm_', 'cmem_'])('issues mi_ keys while accepting existing keys with prefix %s', async (prefix) => {
+    process.env.BETTER_AUTH_URL = 'https://auth.example.test';
+    database = new Database(':memory:');
+    const migrations = await getMigrations({
+      database, plugins: [apiKey(), organization({ teams: { enabled: true } })],
+    });
+    await migrations.runMigrations();
+    // Use the previous configuration to create an already-issued key.
+    const legacyAuth = betterAuth({ database, baseURL: 'https://auth.example.test', plugins: [apiKey()] });
+    const context = await legacyAuth.$context;
+    const user = await context.internalAdapter.createUser({
+      email: 'key-test@example.test', name: 'Key test', emailVerified: true,
+    });
+    const existing = await legacyAuth.api.createApiKey({ body: { userId: user.id, prefix } });
+    const auth = createAuth(database);
+    const created = await auth.api.createApiKey({ body: { userId: user.id } });
+
+    expect(created.key).toStartWith('mi_');
+    expect((await auth.api.verifyApiKey({ body: { key: created.key } })).valid).toBe(true);
+    expect((await auth.api.verifyApiKey({ body: { key: existing.key } })).valid).toBe(true);
+    expect((await auth.api.verifyApiKey({ body: { key: `${existing.key}x` } })).valid).toBe(false);
   });
 
   it.each([

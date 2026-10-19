@@ -205,7 +205,7 @@ export class PostgresMembersRepository {
       const member = mapMember(inserted);
       // Any other invite still open for this person is spent: they are in.
       await revokePendingInvites(client, member.teamId, member.userId);
-      const apiKey = `cm_${randomBytes(24).toString('hex')}`;
+      const apiKey = `mi_${randomBytes(24).toString('hex')}`;
       const auth = new PostgresAuthRepository(client);
       const key = await auth.createApiKey({
         keyHash: hashSecret(apiKey),

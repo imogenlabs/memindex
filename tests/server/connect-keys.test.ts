@@ -8,8 +8,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
+import { createHash } from 'node:crypto';
 import { Server } from '../../src/services/server/Server.js';
 import { ServerV1PostgresRoutes } from '../../src/server/routes/v1/ServerV1PostgresRoutes.js';
+import { runServerApiKeyCli } from '../../src/server/runtime/ServerService.js';
+import { bootstrapServerApiKey } from '../../src/services/hooks/server-bootstrap.js';
+import * as postgres from '../../src/storage/postgres/index.js';
 import {
   bootstrapServerPostgresSchema,
   createPostgresStorageRepositories,
@@ -94,7 +98,7 @@ describe('POST /v1/keys + GET /v1/connect', () => {
     });
     expect(r.status).toBe(201);
     const body = await r.json() as { apiKey: string; scopes: string[]; connectCommand: string; expiresAt: string };
-    expect(body.apiKey).toMatch(/^cm_/);
+    expect(body.apiKey).toMatch(/^mi_[a-f0-9]{48}$/);
     expect(body.scopes).toEqual(['memories:read']);
     expect(body.connectCommand).toContain('/v1/mcp');
     expect(body.connectCommand).toContain(body.apiKey);
@@ -106,6 +110,57 @@ describe('POST /v1/keys + GET /v1/connect', () => {
       method: 'POST', headers: { Authorization: `Bearer ${writeKey}`, 'Content-Type': 'application/json' }, body: '{}',
     })).json() as { apiKey: string };
     const usage = await fetch(url('/v1/usage'), { headers: { Authorization: `Bearer ${minted.apiKey}` } });
+    expect(usage.status).toBe(200);
+  });
+
+  it('bootstraps an mi_ key that authenticates against the API', async () => {
+    const result = await bootstrapServerApiKey({ pool, closePool: false });
+    expect(result.rawKey).toMatch(/^mi_[A-Za-z0-9_-]{43}$/);
+    const usage = await fetch(url('/v1/usage'), { headers: { Authorization: `Bearer ${result.rawKey}` } });
+    expect(usage.status).toBe(200);
+  });
+
+  it('the server CLI mints an mi_ key that authenticates against the API', async () => {
+    const runtime = process.env.MEMINDEX_RUNTIME;
+    const databaseUrl = process.env.MEMINDEX_SERVER_DATABASE_URL;
+    process.env.MEMINDEX_RUNTIME = 'server';
+    process.env.MEMINDEX_SERVER_DATABASE_URL = testDatabaseUrl;
+    const poolSpy = spyOn(postgres, 'getSharedPostgresPool').mockReturnValue(pool);
+    const output = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await runServerApiKeyCli(['create']);
+      const result = JSON.parse(output.mock.calls[0][0]) as { key: string };
+      expect(result.key).toMatch(/^mi_[a-f0-9]{48}$/);
+      const usage = await fetch(url('/v1/usage'), { headers: { Authorization: `Bearer ${result.key}` } });
+      expect(usage.status).toBe(200);
+    } finally {
+      poolSpy.mockRestore();
+      output.mockRestore();
+      if (runtime === undefined) delete process.env.MEMINDEX_RUNTIME;
+      else process.env.MEMINDEX_RUNTIME = runtime;
+      if (databaseUrl === undefined) delete process.env.MEMINDEX_SERVER_DATABASE_URL;
+      else process.env.MEMINDEX_SERVER_DATABASE_URL = databaseUrl;
+    }
+  });
+
+  it.each(['cm_', 'cmem_', ''])('keeps an existing %s key usable after issuing a new key', async (prefix) => {
+    const owner = await client.query<{ team_id: string; project_id: string; actor_id: string }>(
+      'SELECT team_id, project_id, actor_id FROM api_keys WHERE key_hash = $1',
+      [createHash('sha256').update(writeKey).digest('hex')],
+    );
+    const rawKey = `${prefix}${'0123456789abcdef'.repeat(3)}`;
+    await storage.auth.createApiKey({
+      keyHash: createHash('sha256').update(rawKey).digest('hex'),
+      teamId: owner.rows[0].team_id,
+      projectId: owner.rows[0].project_id,
+      actorId: owner.rows[0].actor_id,
+      scopes: ['memories:read'],
+    });
+    const minted = await fetch(url('/v1/keys'), {
+      method: 'POST', headers: { Authorization: `Bearer ${writeKey}`, 'Content-Type': 'application/json' }, body: '{}',
+    });
+    expect(minted.status).toBe(201);
+    const usage = await fetch(url('/v1/usage'), { headers: { Authorization: `Bearer ${rawKey}` } });
     expect(usage.status).toBe(200);
   });
 
