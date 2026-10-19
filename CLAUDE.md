@@ -7,6 +7,8 @@
 > automatic mode is a title-word heuristic for quick checks. Server and legacy `server-beta` recall starts with
 > `observation_search`, then uses `observation_context` with a focused query and limit on the selected server project.
 > Native-memory interception retains its automatic supplementation; deliberate recall uses the runtime's search tools.
+> Worker MCP search, timeline and observation details expand the checkout's current project to its older keys;
+> timeline anchors and surrounding context keep that scope, including platform filters.
 > AMEM-110 explicitly authorizes related local tests, typecheck, local build and preflight in this worktree only.
 > The general local-test ban remains for other work; this authorization does not permit touching live memory stores.
 >
