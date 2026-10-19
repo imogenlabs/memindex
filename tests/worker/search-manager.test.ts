@@ -561,6 +561,7 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
 
     expect(searchObservations).toHaveBeenCalledWith('timeline', {
       project: 'search-project',
+      projects: ['search-project'],
       platformSource: 'cursor',
       limit: 1,
     });
@@ -571,6 +572,7 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
       10,
       'search-project',
       'cursor',
+      ['search-project'],
     );
   });
 

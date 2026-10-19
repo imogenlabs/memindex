@@ -1,6 +1,17 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-19, PreCompact, Hermes config and DeepSeek add-on)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, search guidance, PreCompact, Hermes config and DeepSeek add-on)
+>
+> **Search guidance:** worker recall starts with `search`, checks surrounding records with `timeline`, then fetches
+> selected IDs with `get_observations`. The agent chooses relevance; `mem_search` guided mode remains optional and
+> automatic mode is a title-word heuristic for quick checks. Server and legacy `server-beta` recall starts with
+> `observation_search`, then uses `observation_context` with a focused query and limit on the selected server project.
+> Native-memory interception retains its automatic supplementation; deliberate recall uses the runtime's search tools.
+> Worker MCP search, timeline and observation details expand the checkout's current project to its older keys;
+> timeline anchors and surrounding context keep that scope, including platform filters.
+> AMEM-110 merge verification explicitly authorizes related local tests, the full suite, typecheck, local build
+> and preflight in this worktree only. Verification uses a disposable HOME, caches and temporary directories here,
+> with an OS guard against external writes and deletes. The authorization does not permit touching live memory stores.
 >
 > **Before compaction:** Claude Code's manual and automatic PreCompact hooks synchronously spool the
 > current assistant turn through the existing summarize path. In worker runtime the hook then waits up to
@@ -83,8 +94,9 @@
 > worker readiness and local capture with those keys still present. Existing database contents are kept, including
 > inert legacy tables and row provenance fields. Chroma, hosted-server and Team behavior are unchanged.
 >
-> **CI calibration and test isolation:** the four shard count guards were remeasured after the PreCompact
-> test additions; counts, margins and full-run results are in `docs/ci.md`. Fresh-install process tests use a private directory,
+> **CI calibration and test isolation:** the four shard count guards were remeasured after the latest AMEM-110
+> merge, including the PreCompact and Hermes additions. The complete local run was red; counts, margins and
+> limitations are in `docs/ci.md`. Fresh-install process tests use a private directory,
 > preserving the shared run's settings and logs. CLI data tests reset cached endpoints when switching fixtures.
 > Hook tests prove the handler returns before its worker nudge settles; disk flush time is not an HTTP wait.
 >

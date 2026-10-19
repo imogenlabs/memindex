@@ -17,6 +17,58 @@ measure all four again and set each minimum to `floor(N * 0.95)`, using Bun's re
 tests. Compare the total too: a reshuffle can shrink one shard while growing another. A missing summary or a run
 that stopped early needs investigation before changing a guard.
 
+### Calibration after the latest AMEM-110 merge (19 Oct 2026)
+
+Merging `origin/main` at `db86a2ab` into AMEM-110 combined the search/project-alias regressions
+with the PreCompact and Hermes additions. All four CI shard commands below ran sequentially
+with coverage, Bun 1.4.3 and Node 25.8.1 on macOS. Every shard printed its complete summary;
+shards 1 and 2 fell below the previous minima, so all four floors were recalculated.
+
+| Shard | Reported tests | Files | Minimum | Failures | Errors |
+|-------|---------------:|------:|--------:|---------:|-------:|
+| 1 | 1949 | 230 | 1851 | 41 | 1 |
+| 2 | 2116 | 230 | 2010 | 20 | 0 |
+| 3 | 2746 | 230 | 2608 | 43 | 0 |
+| 4 | 2171 | 229 | 2062 | 33 | 2 |
+| Total | 8982 | 919 | | 137 | 3 |
+
+These are completed count measurements, not passing-suite evidence: 8788 passed, 57 skipped,
+137 failed and three errors were reported. Failures include Chrome readiness, process identity,
+Git/submodule and worktree-adoption assertions; SQLite errors followed timed-out adoption fixtures.
+The run used a disposable HOME, caches and temporary directories inside this worktree, with an
+OS sandbox preventing external writes and deletes. A shorter temporary path did not resolve browser
+readiness. After shard 1 exposed inherited Git and Node package context, the fixture Git ceiling was
+corrected and an empty package boundary was added. A focused rerun of all 16 changed test files plus
+four affected fixture files reported 323 passes and five failures: every changed file passed, and the
+five remaining failures were restart-page browser tests where Chrome exited before readiness.
+The recorded shard totals retain their original failures. Linux CI must still validate the merged branch.
+
+Local command logs and summaries are under `.pp-scratch/amem-110-merge-2/` in the verification worktree.
+The four logs are `shard-1.log` through `shard-4.log`, each with a matching `.exit` file;
+`suite-results.json` records the counts and calculated floors. These local artifacts are not shipped.
+
+### Earlier AMEM-110 calibration (19 Oct 2026)
+
+Merging `main` at `cc654093` into AMEM-110 redistributed the test files. Shard 1
+reported 2126 tests, below its previous 2143 floor. All four shards were measured
+with Bun 1.4.3 on macOS using the timeout and coverage flags below:
+
+| Shard | Reported tests | Files | Minimum |
+|-------|---------------:|------:|--------:|
+| 1 | 2126 | 229 | 2019 |
+| 2 | 2394 | 229 | 2274 |
+| 3 | 2197 | 228 | 2087 |
+| 4 | 2226 | 228 | 2114 |
+| Total | 8943 | 914 | |
+
+These are complete count measurements, not passing-suite evidence: 8734 passed,
+57 skipped and 152 failed. The local run kept temporary files inside the worktree
+and forbade deletes elsewhere. Some fixtures discard `TMPDIR` or hard-code `/tmp`;
+their cleanup was blocked. Process inspection was also unavailable, and native
+parser, watcher and other assertions failed. Not every failure was diagnosed.
+Linux CI still needs to verify the merged branch; a count floor never replaces
+the test command's exit status.
+
 ### Calibration after the PreCompact merge (19 Oct 2026)
 
 AMEM-105 merge verification ran all four CI shard commands below, including coverage, with Bun 1.4.3
