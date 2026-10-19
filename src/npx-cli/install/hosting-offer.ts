@@ -3,9 +3,8 @@
  *
  * MemIndex itself is free to run on your own machine. The one thing that costs
  * money is optional managed hosting from us. The offer is a single line and
- * stays hidden until the MEMINDEX_HOSTING_OFFER setting is turned on. Off is
- * the default: a fresh install shows only the free choices and ends without an
- * account step.
+ * is on by default for everyone who installs; setting MEMINDEX_HOSTING_OFFER to
+ * false hides it.
  *
  * Nothing here signs anyone up. The offer is one line of words and a link to
  * the pricing page, where the plans and checkout live.

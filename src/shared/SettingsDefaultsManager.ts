@@ -484,7 +484,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'default',
     MEMINDEX_CHROMA_UVX_PATH: '',            // Empty = search uv's install folders, then PATH (#4195)
     MEMINDEX_SEARCH_RECENCY_DAYS: '90',      // Date-less semantic search only ranks matches from the last N days (#4770). 0 = no window (every match eligible); an explicit dateStart/dateEnd always wins. Restart the worker after changing it
-    MEMINDEX_HOSTING_OFFER: 'false',  // The installer shows the hosting offer only when this is 'true'
+    MEMINDEX_HOSTING_OFFER: 'true',  // The installer shows the one-line hosting offer unless this is turned off
     MEMINDEX_LLM_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),  // Per-attempt deadline for non-streamed observer requests (retry.ts); streamed OpenRouter/OpenAI-compatible requests use a 90s idle timeout + 300s cap (streamed-chat-completion.ts)
     MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: '90000',  // How long a streamed observer request may stay silent before it is given up (streamed-chat-completion.ts). Raise it for a self-hosted backend that queues requests; 1000 to 300000. Restart the worker after changing it
     MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),  // Oversized-field condensation deadline (field-optimizer.ts); a request to the same backend, so the same deadline

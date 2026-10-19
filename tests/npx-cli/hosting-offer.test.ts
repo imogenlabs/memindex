@@ -54,12 +54,12 @@ describe('provider screen', () => {
 });
 
 describe('MemIndex hosting offer', () => {
-  it('is off by default, so a fresh install shows no offer', () => {
-    expect(SettingsDefaultsManager.getAllDefaults()[HOSTING_OFFER_SETTING as 'MEMINDEX_HOSTING_OFFER']).toBe('false');
-    expect(hostingOfferLines(SettingsDefaultsManager.getAllDefaults().MEMINDEX_HOSTING_OFFER)).toEqual([]);
+  it('is on by default, so a fresh install shows the offer', () => {
+    expect(SettingsDefaultsManager.getAllDefaults()[HOSTING_OFFER_SETTING as 'MEMINDEX_HOSTING_OFFER']).toBe('true');
+    expect(hostingOfferLines(SettingsDefaultsManager.getAllDefaults().MEMINDEX_HOSTING_OFFER)).toEqual([HOSTING_OFFER_LINE]);
   });
 
-  it('stays off for anything that is not a plain yes', () => {
+  it('stays hidden for anything that is not a plain yes', () => {
     for (const value of [undefined, null, '', 'false', '0', 'no', 'off', 'maybe']) {
       expect(isHostingOfferOn(value)).toBe(false);
       expect(hostingOfferLines(value)).toEqual([]);
