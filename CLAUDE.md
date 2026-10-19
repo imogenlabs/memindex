@@ -1,11 +1,15 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-19, AMEM-113 Codex subagent memory)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, AMEM-113 Codex subagent memory and AMEM-95 DeepSeek rewrite)
 >
 > **Codex subagents:** fresh subagents receive the memory timeline through `SubagentStart`.
 > Confirmed forks keep their inherited context; missing or unreadable rollout metadata falls back to injection.
 > Review and trust changed hooks in interactive Codex after updating. AMEM-113 explicitly authorizes
 > related local tests, typecheck, build and preflight in its worktree; the general local-test ban remains.
+>
+> **DeepSeek Harness:** the plugin source, tool schemas, worker client and transcript mapping are independently rewritten.
+> Recall keeps all five tools; automatic capture stays with the transcript watcher. Historical legal notices are retained
+> pending parking in the private archive. AMEM-95 authorizes its related tests, typecheck, local build and preflight.
 >
 > **Hermes:** recall strips protected sections before either transport and skips prompts with no public query.
 > Config edits preserve header comments (including empty mappings) and insert missing blocks before YAML `...`.
@@ -63,8 +67,10 @@
 > worker readiness and local capture with those keys still present. Existing database contents are kept, including
 > inert legacy tables and row provenance fields. Chroma, hosted-server and Team behavior are unchanged.
 >
-> **CI calibration and test isolation:** the four shard count guards were remeasured after removing the retired
-> suites; counts, margins and commands are in `docs/ci.md`. Fresh-install process tests use a private directory,
+> **CI calibration and test isolation:** the four shard count guards were remeasured after merging the integration
+> tests and Codex startup-memory regressions; counts, margins and commands are in `docs/ci.md`.
+> SQLite, installer and Chroma SSL fixtures keep temporary data in their owned directories.
+> Fresh-install process tests use a private directory,
 > preserving the shared run's settings and logs. CLI data tests reset cached endpoints when switching fixtures.
 > Hook tests prove the handler returns before its worker nudge settles; disk flush time is not an HTTP wait.
 >
@@ -187,12 +193,6 @@ use `tests/helpers/browser-wait.ts`, which also fails at once if Chrome exits. N
   `/api/memory/import-existing`, then a Chroma backfill), else in the CLI. The installer offers it once
   (`state/existing-memory-import-offer.json`). Code: `src/services/import/`. Docs: `docs/public/usage/import.mdx`.
   User-facing words never name the other product.
-- `memindex export [--project <name>] [--out <file>]` — writes all of MemIndex's memory (or one project's) as a
-  MemIndex export file, the format `import` reads, so it round-trips. Query-only read in one transaction; written to
-  `<out>.partial` and renamed when whole; never overwrites. The viewer's Export button uses GET `/api/export`; a
-  server-runtime machine saves the server's GET `/v1/export` (permission `memory.export`, every role) and checks the
-  header's row counts. Code: `src/services/import/memory-export.ts`, `export-command.ts`,
-  `src/server/services/HostedMemoryExport.ts`. Docs: `docs/public/usage/export.mdx`.
 - `memindex export [--project <name>] [--out <file>]` — writes all of MemIndex's memory (or one project's) as a
   MemIndex export file, the format `import` reads, so it round-trips. Query-only read in one transaction; written to
   `<out>.partial` and renamed when whole; never overwrites. The viewer's Export button uses GET `/api/export`; a

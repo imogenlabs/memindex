@@ -39,8 +39,6 @@ const exampleConfig = JSON.parse(
 ) as ExampleConfig;
 const codexSchema = exampleConfig.schemas.codex;
 
-const waitForAsyncTail = () => new Promise(resolve => setTimeout(resolve, 50));
-
 const responseItem = (role: string, text: string) =>
   JSON.stringify({ type: 'response_item', payload: { type: 'message', role, content: [{ text }] } });
 
@@ -91,8 +89,20 @@ describe('shipped codex schema: prompt delivery to session-init', () => {
     );
 
     await (watcher as any).addTailer(filePath, watch, codexSchema);
-    await waitForAsyncTail();
-    watcher.stop();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // Wait for every record, including rollouts that intentionally dispatch
+      // no prompt. The timer only guards a stalled read on a busy runner.
+      await Promise.race([
+        (watcher as any).tailers.get(filePath)?.readTask,
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('Codex transcript replay did not finish')), 3000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+      watcher.stop();
+    }
   }
 
   it('delivers the real user prompt and never the injected preamble', async () => {

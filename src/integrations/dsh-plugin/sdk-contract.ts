@@ -1,17 +1,29 @@
-/** Structural public DSH host surface used by this plugin.
- * Host runtimes are supplied by DSH; only three pure public helpers are vendored.
- */
-export interface ContentBlock { type: string; text?: string; [key: string]: unknown }
-export interface UserMessage { role: 'user'; content: readonly ContentBlock[]; [key: string]: unknown }
-export interface Agent {
-  session: { id: string; header: { cwd?: string } };
-  inject(message: UserMessage): unknown;
+// Compile-time boundaries for the public host services consumed by this add-on.
+export interface ContentBlock {
+  [property: string]: unknown;
+  text?: string;
+  type: string;
 }
-export interface ToolExecution { name: string; agent?: Agent }
-export interface ToolExecutionResult { isError?: boolean; content: readonly ContentBlock[] }
+export interface UserMessage {
+  [property: string]: unknown;
+  content: readonly ContentBlock[];
+  role: 'user';
+}
+export interface Agent {
+  inject: (message: UserMessage) => unknown;
+  session: { header: { cwd?: string }; id: string };
+}
+export interface ToolExecution {
+  agent?: Agent;
+  name: string;
+}
+export interface ToolExecutionResult {
+  content: readonly ContentBlock[];
+  isError?: boolean;
+}
 export type PostToolDecision = unknown;
 export interface Context {
-  on(event: string, handler: (...args: any[]) => unknown): unknown;
-  tools: { register(definition: unknown): unknown };
-  skills: { register(skill: { name: string; description: string; source: string; content: string }): unknown };
+  tools: { register: (definition: unknown) => unknown };
+  skills: { register: (skill: { content: string; source: string; description: string; name: string }) => unknown };
+  on: (event: string, handler: (...arguments_: any[]) => unknown) => unknown;
 }

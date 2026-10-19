@@ -17,7 +17,35 @@ measure all four again and set each minimum to `floor(N * 0.95)`, using Bun's re
 tests. Compare the total too: a reshuffle can shrink one shard while growing another. A missing summary or a run
 that stopped early needs investigation before changing a guard.
 
-### Calibration after the read-gate removal (18 Oct 2026)
+### Calibration after the Codex subagent merge (19 Oct 2026)
+
+AMEM-113's Codex startup-memory regressions and the integration tests merged from
+`main` changed the shard boundaries. Shards 1 and 2 fell below their previous
+floors while shards 3 and 4 grew. All four were measured with Bun 1.4.3 using the
+CI commands below, including coverage and the 30-second timeout:
+
+| Shard | Reported tests | Files | Minimum |
+|-------|---------------:|------:|--------:|
+| 1 | 2102 | 229 | 1996 |
+| 2 | 2244 | 229 | 2131 |
+| 3 | 2405 | 228 | 2284 |
+| 4 | 2199 | 228 | 2089 |
+| Total | 8950 | 914 | |
+
+This authorized macOS worktree run used a disposable home, temporary directory,
+Claude configuration and compiler cache, with Git discovery bounded at the fixture
+directory. An OS guard blocked deletion outside the worktree and writes to the
+live memory stores. Chrome for Testing used a disposable profile and mock keychain.
+An isolated Bash and a `mktemp` wrapper kept shell temporary files inside that
+boundary. SQLite fixtures honor `tmpdir()`, installer children
+inherit their fixture's temporary directory, and the Chroma SSL fixture owns its
+temporary data directory and closes its manager before cleanup.
+The concatenated-frame DSH replay regression waits for both dispatched events
+rather than stopping the watcher after a fixed 50 milliseconds.
+The Codex schema delivery fixture waits for the tailer read to finish, including
+rollouts that intentionally dispatch no prompt.
+
+### Previous calibration after the read-gate removal (18 Oct 2026)
 
 AMEM-98 removed the old read-gate tests. Shard 1 reported fewer tests than the
 device-sync calibration measured and fell under its floor; the other shards moved
@@ -36,7 +64,8 @@ A shard under its minimum is either a calibration failure (the shard ran all it
 had and the floor is stale) or a run that stopped early, for example a test that
 calls `process.exit(0)`. Tell them apart before touching a floor: a calibration
 failure shows a complete summary line and a normal run time, an early stop shows a
-missing summary or a short run. Then remeasure all four from one run of `main`.
+missing summary or a short run. Then remeasure all four from the same checkout
+before changing a floor.
 
 Run from the repository root, with the locked dependencies and built plugin:
 

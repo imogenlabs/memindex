@@ -113,8 +113,16 @@ describe('TranscriptWatcher zstd (DSH session logs)', () => {
     expect(matches).toContain(filePath);
 
     await (watcher as any).addTailer(filePath, watch, dshSchema);
-    await waitForAsyncTail();
-    watcher.stop();
+    // Wait for replay, with a hang guard for a stalled tailer on a busy runner.
+    const deadline = Date.now() + 5000;
+    try {
+      while (sessionInitCalls.length < 2) {
+        if (Date.now() >= deadline) throw new Error('DSH transcript replay did not finish');
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    } finally {
+      watcher.stop();
+    }
 
     const prompts = sessionInitCalls.map(call => call.prompt);
     expect(prompts).toContain('first prompt');
