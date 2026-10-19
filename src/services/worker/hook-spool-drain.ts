@@ -45,8 +45,9 @@ async function ingestHookSpoolEntry(entry: HookSpoolEntry, markHandedOff: () => 
           if (!entry.payload.turnId || messageId === undefined) return;
           const sessionDbId = store.findSessionDbIdByContentSessionId(entry.payload.contentSessionId, entry.payload.platformSource)!;
           // Subscribe synchronously at handoff, before the provider can confirm,
-          // discard or dispose the buffer. An empty buffer before handoff proves nothing.
-          void context.sessionManager.getMessageBuffer().waitForSummaries(sessionDbId, undefined, messageId).then(stored => {
+          // discard or dispose the buffer. Keep tracking parked captures so an
+          // operator-approved resend can still confirm storage.
+          void context.sessionManager.getMessageBuffer().waitForSummaries(sessionDbId, undefined, messageId, true).then(stored => {
             if (stored) recordConfirmation();
           }).catch(error => logger.warn('HOOK', 'Could not record summary completion', { completionKey }, error));
         },

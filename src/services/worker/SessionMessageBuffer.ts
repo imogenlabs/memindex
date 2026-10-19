@@ -99,11 +99,11 @@ export class SessionMessageBuffer {
   }
 
   /** Wait for storage or explicit skip, optionally scoped to one captured summary. */
-  waitForSummaries(sessionDbId: number, timeoutMs?: number, messageId?: number): Promise<boolean> {
+  waitForSummaries(sessionDbId: number, timeoutMs?: number, messageId?: number, waitWhileParked = false): Promise<boolean> {
     const summaries = (this.buffers.get(sessionDbId) ?? []).filter(m =>
       m.message.type === 'summarize' && (messageId === undefined || m.id === messageId));
     if (summaries.length === 0) return Promise.resolve(messageId === undefined);
-    if (summaries.some(m => m.parked)) return Promise.resolve(false);
+    if (!waitWhileParked && summaries.some(m => m.parked)) return Promise.resolve(false);
     const remaining = new Set(summaries.map(m => m.id));
     const events = this.getEvents(sessionDbId);
 
@@ -113,6 +113,7 @@ export class SessionMessageBuffer {
         if (timer !== undefined) clearTimeout(timer);
         events.off('summary-confirmed', onConfirmed);
         events.off('summary-discarded', onDiscarded);
+        events.off('summary-parked', onDiscarded);
         resolve(stored);
       };
       const onConfirmed = (messageId: number) => {
@@ -124,6 +125,7 @@ export class SessionMessageBuffer {
       };
       events.on('summary-confirmed', onConfirmed);
       events.on('summary-discarded', onDiscarded);
+      if (!waitWhileParked) events.on('summary-parked', onDiscarded);
       if (timeoutMs !== undefined) timer = setTimeout(() => finish(false), timeoutMs);
     });
   }
@@ -168,7 +170,7 @@ export class SessionMessageBuffer {
         m.claimed = false;
         parkedIds.push(m.id);
         if (m.message.type === 'summarize') {
-          this.events.get(sessionDbId)?.emit('summary-discarded', m.id);
+          this.events.get(sessionDbId)?.emit('summary-parked', m.id);
         }
       }
     }

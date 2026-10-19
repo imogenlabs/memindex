@@ -74,6 +74,38 @@ function confirmSummary() {
 }
 
 describe('PreCompact capture completion', () => {
+  for (const outcome of ['stored', 'skipped', 'discarded'] as const) {
+    it(`tracks ${outcome} after repeated operator-approved resends`, async () => {
+      const captureKey = basename(spool.enqueue('summarize', summary), '.json');
+      await drainer.requestDrain();
+      const captured = buffer.claimNextMatching(sessionDbId, () => true)!;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        buffer.park(sessionDbId, [captured._persistentId], `spent-${attempt}`);
+        await new Promise(resolve => setImmediate(resolve));
+        expect(store.isHookSpoolEntryConsumed(`confirmed:${captureKey}`)).toBe(false);
+        expect(manager.resendParkedBatch(sessionDbId)).toEqual([captured._persistentId]);
+        expect(buffer.claimNextMatching(sessionDbId, () => true)?._persistentId).toBe(captured._persistentId);
+      }
+      const session = manager.getSession(sessionDbId)!;
+      session.claimedMessageIds = [captured._persistentId];
+      session.lastGeneratorSource = 'summarize';
+      session.memorySessionId = 'memory';
+      store.ensureMemorySessionIdRegistered(sessionDbId, 'memory');
+      if (outcome === 'discarded') {
+        buffer.confirm(captured._persistentId);
+      } else {
+        const reply = outcome === 'stored'
+          ? '<summary><notes>Recovered captured turn</notes></summary>'
+          : '<skip_summary/>';
+        const result = await processAgentResponse(reply, session, dbManager, manager, undefined, 0, null, 'SDK');
+        if (outcome === 'stored') expect(result?.summaryId).toBeGreaterThan(0);
+      }
+      await new Promise(resolve => setImmediate(resolve));
+      expect(store.isHookSpoolEntryConsumed(`confirmed:${captureKey}`)).toBe(outcome !== 'discarded');
+      if (outcome !== 'discarded') expect(await waitForCapture(captureKey)).toEqual({ status: 'settled' });
+    });
+  }
+
   it('does not confirm a capture discarded after two unusable observer responses', async () => {
     const captureKey = basename(spool.enqueue('summarize', summary), '.json');
     await drainer.requestDrain();
