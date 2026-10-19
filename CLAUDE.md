@@ -1,6 +1,10 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-103 Hermes integration fixes)
+> ## ▶ START HERE — CURRENT STATE (2026-10-19, AMEM-95 DeepSeek add-on rewrite)
+>
+> **DeepSeek Harness:** the plugin source, tool schemas, worker client and transcript mapping are independently rewritten.
+> Recall keeps all five tools; automatic capture stays with the transcript watcher. Historical legal notices are retained
+> pending parking in the private archive. AMEM-95 authorizes its related tests, typecheck, local build and preflight.
 >
 > **Hermes:** recall strips protected sections before either transport and skips prompts with no public query.
 > Config edits preserve header comments (including empty mappings) and insert missing blocks before YAML `...`.
