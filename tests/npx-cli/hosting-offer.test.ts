@@ -2,8 +2,8 @@
 //
 // AMEM-25: the installer no longer sells upstream's hosted memory service. In
 // its place sits a MemIndex hosting offer that is OFF unless
-// MEMINDEX_HOSTING_OFFER is turned on, names the three plans and their prices
-// from the pricing page, and has no account step. These tests cover both
+// MEMINDEX_HOSTING_OFFER is turned on, is one line that links to the pricing
+// page, and has no account step. These tests cover both
 // states and fail if an upstream hosted-service option, trial or sign-in comes
 // back.
 
@@ -12,7 +12,7 @@ import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import {
-  HOSTING_OFFER,
+  HOSTING_OFFER_LINE,
   HOSTING_OFFER_SETTING,
   hostingOfferLines,
   isHostingOfferOn,
@@ -47,58 +47,38 @@ describe('provider screen', () => {
       if (setting === 'false') {
         expect(lines).toEqual([]);
       } else {
-        expect(lines).toContain('MemIndex hosting (optional)');
-        expect(lines).toContain('Plans and sign-up: https://memindex.ai/pricing');
+        expect(lines).toEqual([HOSTING_OFFER_LINE]);
       }
     });
   }
 });
 
 describe('MemIndex hosting offer', () => {
-  it('is off by default, so a fresh install shows no offer', () => {
-    expect(SettingsDefaultsManager.getAllDefaults()[HOSTING_OFFER_SETTING as 'MEMINDEX_HOSTING_OFFER']).toBe('false');
-    expect(hostingOfferLines(SettingsDefaultsManager.getAllDefaults().MEMINDEX_HOSTING_OFFER)).toEqual([]);
+  it('is on by default, so a fresh install shows the offer', () => {
+    expect(SettingsDefaultsManager.getAllDefaults()[HOSTING_OFFER_SETTING as 'MEMINDEX_HOSTING_OFFER']).toBe('true');
+    expect(hostingOfferLines(SettingsDefaultsManager.getAllDefaults().MEMINDEX_HOSTING_OFFER)).toEqual([HOSTING_OFFER_LINE]);
   });
 
-  it('stays off for anything that is not a plain yes', () => {
+  it('stays hidden for anything that is not a plain yes', () => {
     for (const value of [undefined, null, '', 'false', '0', 'no', 'off', 'maybe']) {
       expect(isHostingOfferOn(value)).toBe(false);
       expect(hostingOfferLines(value)).toEqual([]);
     }
   });
 
-  it('shows the description, the three plans and the pricing link when it is on', () => {
+  it('is one line with the price and the pricing link when it is on', () => {
     for (const value of ['true', 'TRUE', ' 1 ', 'yes', 'on']) {
-      const lines = hostingOfferLines(value);
-      expect(lines).toEqual([
-        HOSTING_OFFER.title,
-        HOSTING_OFFER.description,
-        '  Lite: $30 a month, first 30 days free',
-        '  Pro: $70 a month',
-        '  Max: $100 a month',
-        'Plans and sign-up: https://memindex.ai/pricing',
+      expect(hostingOfferLines(value)).toEqual([
+        'MemIndex hosting: we run it for you, from $30 a month, first 30 days free. https://memindex.ai/pricing',
       ]);
     }
   });
 
-  it('carries the pricing page\'s plans and prices, billed monthly', () => {
-    expect(HOSTING_OFFER.plans.map(plan => plan.name)).toEqual(['Lite', 'Pro', 'Max']);
-    const text = hostingOfferLines('true').join('\n');
-    expect(text).toContain('$30');
-    expect(text).toContain('$70');
-    expect(text).toContain('$100');
-    expect(text).toMatch(/30 days free/);
-    expect(text).not.toMatch(/per year|\/yr|\/mo\b|annual/i);
-  });
-
-  it('leaves out a plan with no price instead of printing an empty one', () => {
-    const lines = hostingOfferLines('true', { ...HOSTING_OFFER, plans: [{ name: 'Lite', price: '   ' }] });
-    expect(lines.join('\n')).not.toMatch(/Lite/);
-    expect(hostingOfferLines('true', { ...HOSTING_OFFER, plans: [] })).toEqual([
-      HOSTING_OFFER.title,
-      HOSTING_OFFER.description,
-      'Plans and sign-up: https://memindex.ai/pricing',
-    ]);
+  it('quotes the cheapest plan, billed monthly, with no yearly wording', () => {
+    expect(HOSTING_OFFER_LINE).toContain('$30 a month');
+    expect(HOSTING_OFFER_LINE).toMatch(/30 days free/);
+    expect(HOSTING_OFFER_LINE).not.toMatch(/per year|\/yr|\/mo\b|annual/i);
+    expect(HOSTING_OFFER_LINE.includes('\n')).toBe(false);
   });
 
   it('never mentions the upstream service', () => {
