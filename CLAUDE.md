@@ -2,6 +2,11 @@
 
 > ## ▶ START HERE — CURRENT STATE (2026-10-18, AMEM-99 local write authorization)
 >
+> **Repository ownership:** `README.md` lists all 34 tracked top-level folders with keep/explain decisions;
+> `docs/repository-layout.md` records reference evidence and the limits of inherited material.
+> Features, integrations, specialized modes and referenced historical folders are retained.
+> Only an unreferenced January test-audit report was removed; its evidence is in the cleanup commit body.
+>
 > **Local worker write authorization:** every unsafe HTTP method now requires the per-install
 > `worker-secret` (random 256-bit value, owner-only file in the data directory) and same-origin
 > browser requests (including explicitly configured HTTPS viewer origins behind HTTP proxies).
