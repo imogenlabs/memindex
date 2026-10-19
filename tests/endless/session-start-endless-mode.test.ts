@@ -220,8 +220,9 @@ describe('Endless Mode end to end: compact → render → pointer', () => {
               request: 'Build the importer', investigated: 'Read the format', learned: 'Keep the source read-only',
               completed: 'Preview works', next_steps: 'Continue with the import transaction', notes: null,
             }, 1);
-            buffer.confirm(messageId);
+            buffer.confirm(messageId, 'stored');
           });
+          return messageId;
         },
       } as any,
       eventBroadcaster: { broadcastSummarizeQueued() {} } as any,
