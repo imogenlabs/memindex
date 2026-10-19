@@ -327,6 +327,68 @@ describe('team members (AMEM-63)', () => {
     expect((await auditRows(team.id, 'api_key.created')).map(a => [a.actor_id, a.resource_id])).toContainEqual([admin.userId, minted.json.id]);
   });
 
+  describe('bad input (AMEM-89)', () => {
+    const cases: { name: string; method?: string; path: (t: Team) => string; body: (t: Team) => unknown }[] = [
+      { name: 'missing email', path: () => '/v1/members/invites', body: () => ({}) },
+      ...['', 'not-an-email', `${'a'.repeat(255)}@example.com`].map(email => ({
+        name: `invalid email (${email.length} characters)`, path: () => '/v1/members/invites', body: () => ({ email }),
+      })),
+      ...['superadmin', '', 1, null].map(role => ({
+        name: `invalid invite role ${JSON.stringify(role)}`, path: () => '/v1/members/invites',
+        body: () => ({ email: 'invalid@example.com', role }),
+      })),
+      ...[0, -1, 31, 1.5, '7'].map(expiresInDays => ({
+        name: `invalid invite expiry ${JSON.stringify(expiresInDays)}`, path: () => '/v1/members/invites',
+        body: () => ({ email: 'invalid@example.com', expiresInDays }),
+      })),
+      ...[{}, { role: 'superadmin' }, { role: null }, { role: 1 }].map(body => ({
+        name: `invalid role change ${JSON.stringify(body)}`, method: 'PATCH',
+        path: (t: Team) => `/v1/members/${encodeURIComponent(t.ownerId)}`, body: () => body,
+      })),
+      ...[{}, { token: '' }, { token: 7 }, { token: 'x'.repeat(201) }].map(body => ({
+        name: `invalid accept token (${JSON.stringify(body).length} characters)`,
+        path: () => '/v1/invites/accept', body: () => body,
+      })),
+      ...[0, -1, 366, 1.5, '7'].map(expiresInDays => ({
+        name: `invalid key expiry ${JSON.stringify(expiresInDays)}`, path: () => '/v1/keys', body: () => ({ expiresInDays }),
+      })),
+      { name: 'oversized key label', path: () => '/v1/keys', body: () => ({ label: 'x'.repeat(121) }) },
+      { name: 'missing session project', path: () => '/v1/sessions/start', body: () => ({}) },
+      { name: 'empty memory', path: () => '/v1/memories', body: (t: Team) => ({ projectId: t.projectId, content: '' }) },
+      { name: 'reserved generation key', path: () => '/v1/memories', body: (t: Team) => ({ projectId: t.projectId, content: 'note', generationKey: 'generation:forged' }) },
+      { name: 'missing event fields', path: () => '/v1/events', body: (t: Team) => ({ projectId: t.projectId }) },
+      { name: 'invalid event in batch', path: () => '/v1/events/batch', body: (t: Team) => [
+        { projectId: t.projectId, sourceType: 'api', eventType: 'note', payload: {}, occurredAtEpoch: 1 },
+        { projectId: t.projectId },
+      ] },
+      { name: 'negative search limit', path: () => '/v1/search', body: (t: Team) => ({ projectId: t.projectId, query: 'note', limit: -1 }) },
+      { name: 'summary limit with a relevance query', path: () => '/v1/context', body: (t: Team) => ({ projectId: t.projectId, query: 'note', summaryLimit: 1 }) },
+    ];
+
+    async function snapshot(teamId: string) {
+      const rows = [];
+      for (const table of ['team_members', 'team_invites', 'server_sessions', 'agent_events', 'observations', 'observation_generation_jobs', 'audit_log', 'api_keys']) {
+        // Authentication legitimately stamps last_used_at even on a bad request.
+        rows.push((await dbPool.query(
+          `SELECT to_jsonb(t) - 'last_used_at' AS row FROM ${table} t WHERE team_id = $1 ORDER BY (to_jsonb(t) - 'last_used_at')::text`, [teamId],
+        )).rows);
+      }
+      return rows;
+    }
+
+    for (const c of cases) {
+      it(`rejects ${c.name} without changing stored data`, async () => {
+        const team = await newTeam();
+        const before = await snapshot(team.id);
+        const res = await call(c.method ?? 'POST', c.path(team), team.ownerKey, c.body(team));
+        expect(res.status).toBe(400);
+        expect(res.json.error).toBe('ValidationError');
+        expect(res.json.issues.length).toBeGreaterThan(0);
+        expect(await snapshot(team.id)).toEqual(before);
+      });
+    }
+  });
+
   it('members and viewers cannot manage members or keys', async () => {
     const team = await newTeam();
     const m = await join(team, 'member');
