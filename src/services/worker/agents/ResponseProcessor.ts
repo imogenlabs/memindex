@@ -12,9 +12,7 @@ import {
   previewOutput,
 } from '../../../sdk/output-classifier.js';
 import { updateCursorContextForProject } from '../../integrations/CursorHooksInstaller.js';
-import { notifyTelegram } from '../../integrations/TelegramNotifier.js';
 import { notifyGrokBotAwareness } from '../../integrations/GrokBotAwarenessPusher.js';
-import { notifyGrokBotBrainbeat } from '../../integrations/GrokBotBrainbeat.js';
 import { notifyGrokBotIndex } from '../../integrations/GrokBotIndexWriter.js';
 import { updateFolderClaudeMdFiles } from '../../../utils/claude-md-utils.js';
 import { getWorkerPort } from '../../../shared/worker-utils.js';
@@ -694,7 +692,7 @@ export async function processAgentResponse(
 
   // Storage skips an observation without a title, and everything after it pairs
   // parsed observations with stored ids by position (Chroma sync, SSE, alerts,
-  // the brainbeat webhook). Drop them here so one list feeds both sides: a
+  // memory context refresh). Drop them here so one list feeds both sides: a
   // skipped row in the middle would shift every later id onto the wrong one.
   const storableObservations = sanitizedObservations.filter(obs => hasStorableTitle(obs.title));
   if (storableObservations.length < sanitizedObservations.length) {
@@ -755,7 +753,7 @@ export async function processAgentResponse(
   // at the observation that now summarizes them. It has to happen here and not
   // at ingest — the observation did not exist yet, and neither did
   // memorySessionId. The batch's FIRST observation id owns the link (see
-  // linkToolUsesToObservation), and RECEIPT-JOIN.md documents that
+  // linkToolUsesToObservation), and docs/RECEIPT-JOIN.md documents that
   // observation_id is a pointer into the batch, not a 1:1 mapping; the reliable
   // per-call join stays (content_session_id, tool_use_id).
   //
@@ -865,16 +863,9 @@ export async function processAgentResponse(
     });
   }
 
-  // Alerts fire for newly stored observations only; a Tier-0 merge (#3038)
-  // re-confirms a row that already alerted.
+  // Memory context updates use newly stored observations only; a Tier-0 merge
+  // (#3038) re-confirms an existing row.
   const fresh = freshlyStoredObservations(labeledObservations, result);
-
-  void notifyTelegram({
-    observations: fresh.observations,
-    observationIds: fresh.observationIds,
-    project: context.project,
-    memorySessionId: registeredMemorySessionId,
-  });
 
   void notifyGrokBotAwareness({
     observations: fresh.observations,
@@ -882,14 +873,6 @@ export async function processAgentResponse(
     project: context.project,
     memorySessionId: registeredMemorySessionId,
     agentId: context.pendingAgentId,
-  });
-
-  // Optional brainbeat webhook (off unless MEMINDEX_GROK_BOT_WEBHOOK_URL is set).
-  // Like the alerts above, only newly stored rows fire (a dedup merge re-confirms one that already did).
-  void notifyGrokBotBrainbeat({
-    observations: fresh.observations,
-    observationIds: fresh.observationIds,
-    project: context.project,
   });
 
   // Growing Grok Bot INDEX: any new observation (any project) can fill a
@@ -920,9 +903,6 @@ export async function processAgentResponse(
     registeredMemorySessionId
   );
 
-  if (result.summaryId) {
-    sessionManager.deliverRequestedSessionWrapup?.(session.sessionDbId);
-  }
   return result;
 }
 

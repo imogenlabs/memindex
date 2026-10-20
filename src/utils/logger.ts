@@ -53,7 +53,6 @@ export type Component =
   | 'SETTINGS'
   | 'SHUTDOWN'
   | 'SYSTEM'
-  | 'TELEGRAM'
   | 'TRANSCRIPT'
   | 'WINDSURF'
   | 'WORKER';

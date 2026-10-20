@@ -66,16 +66,10 @@ const LEGACY_IDENTIFIERS = [
 // or a plugin a user installs; each is a historical record, maintainer
 // instruction or test input.
 const SOURCE_PATHS = [
-  { path: /^CHANGELOG\.md$/,
-    reason: 'generated release history, including the releases made before the fork' },
-  { path: /^\.maestro\//, reason: "the old project's issue-triage playbooks, a record" },
   { path: /^(CLAUDE|AGENTS)\.md$/,
     reason: "maintainer instructions for coding agents: they spell the old data folder and keys so agents never touch them; never shipped" },
-  { path: /^(\.claude\/plans|\.plan)\//, reason: 'maintainer planning notes from before the fork, a record; never shipped' },
   { path: /^scripts\/(check-old-names|check-release-package|check-shipped-content|old-name-allowlist)\.cjs$/,
     reason: 'the gates and this list spell the names they look for, and their self-tests plant them' },
-  { path: /^docs\/upstream-(prs|issues)\.md$/,
-    reason: 'the record of what was taken from upstream, which has to name it' },
   { path: /^tests\//,
     reason: 'tests feed the old names, folders and hosts in to prove existing installs keep working and the retired service is never called' },
 ];

@@ -189,7 +189,7 @@ type QuotaFallbackState = 'primary' | 'fallback' | 'probing' | 'blocked';
 
 /**
  * Last state logged by `selectProviderForGenerator`. Module-level because
- * dispatch runs on every generator start and on the Telegram wrap-up: the log
+ * dispatch runs on every generator start: the log
  * is one line per CHANGE, never one per call.
  */
 let quotaFallbackState: QuotaFallbackState = 'primary';

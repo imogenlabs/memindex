@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { existsSync, readFileSync, writeFileSync, rmSync } from 'fs';
 import { SettingsRoutes } from '../../../../src/services/worker/http/routes/SettingsRoutes.js';
 import { paths } from '../../../../src/shared/paths.js';
+import { SettingsDefaultsManager } from '../../../../src/shared/SettingsDefaultsManager.js';
 
 /**
  * #2753 round 2 — a review finding noted that MEMINDEX_CLAUDE_CONFIG_DIR
@@ -52,6 +53,10 @@ describe('SettingsRoutes — MEMINDEX_CLAUDE_CONFIG_DIR write whitelist (#2753 r
 
   beforeEach(() => {
     priorSettingsContent = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf-8') : undefined;
+    // Validate rejection against an existing document; first-use reads may create defaults.
+    if (priorSettingsContent === undefined) {
+      writeFileSync(settingsPath, JSON.stringify(SettingsDefaultsManager.getAllDefaults()), 'utf-8');
+    }
     handler = captureSettingsPostHandler(new SettingsRoutes({} as any));
   });
 

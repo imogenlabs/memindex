@@ -93,8 +93,6 @@ export interface OpenAICompatConfig {
    * observation.
    */
   requiresApiKey: boolean;
-  /** Set for a Telegram wrap-up request (OpenAICompatibleProvider.formatTelegramWrapup). */
-  plainText?: boolean;
 }
 
 /**

@@ -686,18 +686,18 @@ npm publish
 npm view memindex@NEW_VERSION version
 ```
 
-Only after npm resolves the version, create the GitHub release and regenerate the
-changelog:
+Only after npm resolves the version, create the GitHub release and update the
+MemIndex changelog:
 
 ```bash
 gh release create vNEW_VERSION --title "vNEW_VERSION" --notes "..."
-npm run changelog:generate
+# Edit CHANGELOG.md with this MemIndex release's changes.
 git add CHANGELOG.md
-git commit -m "docs: regenerate changelog for vNEW_VERSION"
+git commit -m "docs: record changelog for vNEW_VERSION"
 git push origin main
 ```
 
-Do not hand-edit `CHANGELOG.md`; it is generated from GitHub releases.
+Update `CHANGELOG.md` with changes in the MemIndex release line.
 
 ## Contributing
 
@@ -718,7 +718,7 @@ Do not hand-edit `CHANGELOG.md`; it is generated from GitHub releases.
 - **Description**: Explain why the change is needed
 - **Tests**: Include tests for new features
 - **Documentation**: Update docs as needed
-- **Changelog**: Do not hand-edit `CHANGELOG.md`; it is generated during release
+- **Changelog**: Record MemIndex release changes in `CHANGELOG.md`
 - **Commits**: Use clear, descriptive commit messages
 
 ### Code Review Process

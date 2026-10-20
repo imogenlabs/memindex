@@ -16,14 +16,14 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_NAME="${COMPOSE_PROJECT_NAME:-memindex-server-e2e-$(date +%s)}"
 RUN_ID="${E2E_RUN_ID:-$(date +%s)-$RANDOM}"
-COMPOSE_FILES=(-f docker-compose.yml -f docker-compose.e2e.yml)
+COMPOSE_FILES=(-f docker-compose.yml -f docker/docker-compose.e2e.yml)
 # Test-only credentials. docker-compose.yml requires these to be set; the
 # stack will refuse to start without them. The values here are scoped to the
 # ephemeral E2E project namespace and are torn down by the cleanup trap.
 export POSTGRES_USER="${POSTGRES_USER:-memindex_e2e}"
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-memindex_e2e}"
 export POSTGRES_DB="${POSTGRES_DB:-memindex_e2e}"
-# The e2e driver container runs as the checkout's owner (docker-compose.e2e.yml).
+# The e2e driver container runs as the checkout's owner (docker/docker-compose.e2e.yml).
 export E2E_UID="${E2E_UID:-$(id -u)}"
 export E2E_GID="${E2E_GID:-$(id -g)}"
 COMPOSE=(docker compose -p "$PROJECT_NAME" "${COMPOSE_FILES[@]}")

@@ -53,8 +53,6 @@ const SECRET_ENV_KEYS = [
   'MEMINDEX_TV_TOKEN',
   'MEMINDEX_PRO_MEMORY_KEY',
   'MEMINDEX_REDIS_URL',
-  'MEMINDEX_GROK_BOT_WEBHOOK_SECRET',
-  'MEMINDEX_GROK_BOT_WEBHOOK_URL',
 ];
 
 describe('SettingsRoutes — credential redaction and host bind (#3861)', () => {
@@ -98,14 +96,19 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
       MEMINDEX_OPENROUTER_API_KEY: 'or-secret-5678',
       MEMINDEX_CHROMA_API_KEY: 'chroma-secret-abcd',
       MEMINDEX_TV_TOKEN: 'tv-token-9999',
-      MEMINDEX_GROK_BOT_WEBHOOK_SECRET: 'brainbeat-secret-bbbb',
-      MEMINDEX_GROK_BOT_WEBHOOK_URL: 'https://bot.example/hook?token=cccc',
     };
     // A key a retired hosted service left in the file: never echoed in clear.
     const legacyKey = 'retired-service-key-aaaa';
     const retiredSyncToken = 'sync-token-wxyz';
+    const retiredNotifications = {
+      MEMINDEX_TELEGRAM_BOT_TOKEN: 'removed-notification-token',
+      MEMINDEX_TELEGRAM_WRAPUP_ROUTES: '{"project":{"bot_token":"removed-route-token"}}',
+      MEMINDEX_GROK_BOT_WEBHOOK_URL: 'https://removed.example/hook?token=old',
+      MEMINDEX_GROK_BOT_WEBHOOK_SECRET: 'removed-webhook-token',
+    };
     writeFileSync(settingsPath, JSON.stringify({
       ...secrets,
+      ...retiredNotifications,
       MEMINDEX_PRO_MEMORY_KEY: legacyKey,
       MEMINDEX_CLOUD_SYNC_TOKEN: retiredSyncToken,
       MEMINDEX_CONTEXT_SHOW_READ_TOKENS: 'false',
@@ -126,6 +129,10 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
     expect(JSON.stringify(body)).not.toContain(legacyKey);
     expect(body).not.toHaveProperty('MEMINDEX_CLOUD_SYNC_TOKEN');
     expect(JSON.stringify(body)).not.toContain(retiredSyncToken);
+    for (const [key, value] of Object.entries(retiredNotifications)) {
+      expect(body).not.toHaveProperty(key);
+      expect(JSON.stringify(body)).not.toContain(value);
+    }
 
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(persisted.MEMINDEX_GEMINI_API_KEY).toBe('gemini-secret-1234');

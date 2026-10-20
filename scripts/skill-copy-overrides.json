@@ -1,0 +1,17 @@
+{
+  "cowork/mem-search/SKILL.md": {
+    "reason": "Host-specific tool and setup guidance; changes to either side require reconciliation.",
+    "source": "719e3a6b412b327575bc53fd9e9b32e5bf15de28d25a9bc43aaa9c1a0411864d",
+    "copy": "372a3382e5e73a318dca5b39e998265bd4214c55ebcc8bcef6de5927b4ee6ef8"
+  },
+  "cursor/mem-search/SKILL.md": {
+    "reason": "Host-specific tool and setup guidance; changes to either side require reconciliation.",
+    "source": "719e3a6b412b327575bc53fd9e9b32e5bf15de28d25a9bc43aaa9c1a0411864d",
+    "copy": "1d9585c96c78026a53a930f60616be4f297468cb9ab0b7eef8e7b23d5102c8a9"
+  },
+  "grok-bot/mem-search/SKILL.md": {
+    "reason": "Host-specific tool and setup guidance; changes to either side require reconciliation.",
+    "source": "719e3a6b412b327575bc53fd9e9b32e5bf15de28d25a9bc43aaa9c1a0411864d",
+    "copy": "2e3c09fdf05d0f6ea97f7f3a9a648e42968b4d1250e57cb47dd2d07eab3579fb"
+  }
+}

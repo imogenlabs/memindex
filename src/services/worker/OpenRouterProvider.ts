@@ -336,8 +336,6 @@ export interface OpenRouterConfig {
   apiUrl: string;
   siteUrl?: string;
   appName?: string;
-  /** Per-call output mode for the wrap-up; never a persisted setting. */
-  plainText?: boolean;
   /**
    * MEMINDEX_OPENROUTER_EXTRA_BODY, parsed (src/shared/openrouter-extra-body.ts),
    * with a valid MEMINDEX_OPENROUTER_TEMPERATURE merged over it.
@@ -364,7 +362,7 @@ export function parseOpenRouterReasoningEffort(raw: unknown): OpenRouterReasonin
 
 /**
  * OpenRouter's `reasoning` field for an effort. `none` is sent as
- * `{ enabled: false }`, the shape the wrap-up already uses.
+ * `{ enabled: false }`.
  */
 function reasoningControl(effort: OpenRouterReasoningEffort): Record<string, unknown> {
   return effort === 'none' ? { enabled: false } : { effort };
@@ -450,7 +448,6 @@ export function buildOpenRouterRequestBody(input: {
   fallbackModels: string[];
   messages: OpenAIMessage[];
   apiUrl: string;
-  plainText?: boolean;
   /** MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS; the #4003 retry resends it as max_completion_tokens. */
   maxOutputTokens?: number;
   /** MEMINDEX_OPENROUTER_EXTRA_BODY; merged last. */
@@ -462,7 +459,7 @@ export function buildOpenRouterRequestBody(input: {
 }): Record<string, unknown> {
   const isOpenRouter = isOpenRouterApiUrl(input.apiUrl);
   const useFallbacks = isOpenRouter && input.fallbackModels.length > 0;
-  const typedReasoning = isOpenRouter && !input.plainText && input.reasoningEffort !== undefined;
+  const typedReasoning = isOpenRouter && input.reasoningEffort !== undefined;
   return withOpenRouterExtraBody({
     ...(useFallbacks
       ? { models: [input.model, ...input.fallbackModels] }
@@ -475,15 +472,8 @@ export function buildOpenRouterRequestBody(input: {
     // chat.completion (streamed-chat-completion.ts), usage from the final
     // chunk.
     ...(streamsChatCompletion(input.apiUrl) ? STREAMED_REQUEST_FIELDS : {}),
-    // Keep the same model, but ask for an answer instead of spending this
-    // short rewrite's budget on reasoning. Only openrouter.ai accepts the
-    // vendor-specific reasoning control.
-    ...(input.plainText && isOpenRouter ? {
-      response_format: { type: 'text' },
-      reasoning: { enabled: false },
-    } : {}),
     // The reasoning-effort setting, for openrouter.ai only: a custom gateway's
-    // strict schema rejects the field. A wrap-up keeps its own control above.
+    // strict schema rejects the field.
     ...(typedReasoning && input.reasoningEffort
       ? { reasoning: reasoningControl(input.reasoningEffort) }
       : {}),
@@ -494,7 +484,7 @@ export function buildOpenRouterRequestBody(input: {
     // Sticky routing and the Broadcast trace, for openrouter.ai only. A custom
     // gateway gets neither: strict ones 400 on unknown body fields.
     ...(input.label && isOpenRouter ? openRouterRequestLabels(input.label) : {}),
-  }, typedReasoning ? withoutReasoning(input.extraBody) : input.extraBody, input.plainText);
+  }, typedReasoning ? withoutReasoning(input.extraBody) : input.extraBody);
 }
 
 /**
@@ -690,7 +680,7 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
       { poolId: 'openrouter', keys: resolvePoolKeys(config), label: 'OpenRouter', rateLimitUntilNextKey },
       ({ key, poolSize }) => this.queryOpenRouterMultiTurn(
         history, key, poolSize, config.model, config.fallbackModels, config.apiUrl, config.siteUrl, config.appName,
-        signal, config.plainText, perAttemptTimeoutMs, config.extraBody, config.reasoningEffort, paidSendBudget, label,
+        signal, perAttemptTimeoutMs, config.extraBody, config.reasoningEffort, paidSendBudget, label,
       ),
     );
   }
@@ -716,7 +706,6 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     attemptSignal: AbortSignal,
     maxOutputTokens: number,
     liveness: StreamLiveness | null,
-    plainText?: boolean,
     extraBody?: Record<string, unknown>,
     reasoningEffort?: OpenRouterReasoningEffort,
     label?: ObserverRequestLabel,
@@ -731,7 +720,7 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
         // provider's. Never treated as server-side idempotency.
         'x-client-request-id': clientAttemptId,
       },
-      body: buildOpenRouterRequestBody({ model, fallbackModels, messages, apiUrl, plainText, maxOutputTokens, extraBody, reasoningEffort, label }),
+      body: buildOpenRouterRequestBody({ model, fallbackModels, messages, apiUrl, maxOutputTokens, extraBody, reasoningEffort, label }),
       maxOutputTokens,
       signal: attemptSignal,
       liveness,
@@ -754,7 +743,6 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     siteUrl?: string,
     appName?: string,
     signal?: AbortSignal,
-    plainText?: boolean,
     perAttemptTimeoutMs?: number,
     extraBody?: Record<string, unknown>,
     reasoningEffort?: OpenRouterReasoningEffort,
@@ -783,7 +771,7 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     const data = await withRetry<OpenRouterResponse>(async (attemptSignal) => {
       const exchange = await this.requestChatCompletion(
         apiUrl, apiKey, model, fallbackModels, messages, siteUrl, appName, clientAttemptId, attemptSignal,
-        maxOutputTokens, liveness, plainText, extraBody, reasoningEffort, label,
+        maxOutputTokens, liveness, extraBody, reasoningEffort, label,
       );
       const requestId = openRouterRequestId(exchange.headers);
       finalRequestId = requestId;
@@ -829,20 +817,6 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
         contentChars: content.length,
         messagesInContext: history.length,
       });
-    }
-    if (plainText && !content.trim()) {
-      const error = new Error('OpenRouter returned no assistant text for the Telegram wrap-up');
-      logger.error('TELEGRAM', error.message, {
-        model: data.model ?? model,
-        requestId: finalRequestId,
-        clientAttemptId,
-        finishReason: choice?.finish_reason,
-        contentType: Array.isArray(message?.content) ? 'array' : typeof message?.content,
-        hasReasoningContent: Boolean(message?.reasoning_content || message?.reasoning),
-        toolCalls: message?.tool_calls?.length ?? 0,
-        completionTokens: data.usage?.completion_tokens,
-      }, error);
-      throw error;
     }
     if (!message || (typeof message.content !== 'string' && !content)) {
       logger.error('SDK', 'Empty response from OpenRouter');

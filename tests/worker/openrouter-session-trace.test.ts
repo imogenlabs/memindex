@@ -115,12 +115,12 @@ describe('session_id and trace in the OpenRouter request body', () => {
     }
   });
 
-  it('carry no trace_id for the wrap-up, which belongs to no generation', () => {
+  it('carry no trace_id for standalone field compression, which belongs to no generation', () => {
     const body = buildOpenRouterRequestBody({
-      ...base, apiUrl: OPENROUTER_URL, plainText: true, label: { kind: 'telegram_wrapup', sessionId: 'session-1' },
+      ...base, apiUrl: OPENROUTER_URL, label: { kind: 'field_compression', sessionId: 'session-1' },
     });
     expect(body.session_id).toBe('session-1');
-    expect(body.trace).toEqual(expectedTrace('telegram_wrapup'));
+    expect(body.trace).toEqual(expectedTrace('field_compression'));
   });
 });
 

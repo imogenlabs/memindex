@@ -32,7 +32,6 @@ import { resolveContextWindowTokens, observationFieldMaxChars, resolveObserverMa
 import { recycleObserverConversation, loadSessionStartContext, openObserverGeneration, observesBarePrompts } from './session/recycle-conversation.js';
 import { optimizeObservationFields, buildFieldCompressionPrompt, type CompressedField } from './field-optimizer.js';
 import { resolveFieldOptimizeTimeoutMs } from './retry.js';
-import { buildTelegramWrapupPrompt, type TelegramWrapupFormatterInput } from '../integrations/TelegramWrapupNotifier.js';
 
 import {
   processAgentResponse,
@@ -71,12 +70,12 @@ export interface ProviderQueryResult {
  * provider ignores it.
  */
 export interface ObserverRequestLabel {
-  kind: 'init' | 'observation' | 'summary' | 'field_compression' | 'telegram_wrapup';
+  kind: 'init' | 'observation' | 'summary' | 'field_compression';
   /** anonymousSessionId() of the observed session. */
   sessionId: string;
   /**
    * session.observerGenerationId when the request belongs to an observer
-   * generation. Absent for the wrap-up, which belongs to none.
+   * generation. Absent for standalone field compression.
    */
   generationId?: string;
 }
@@ -112,7 +111,6 @@ export interface OpenAIChatMessage {
 /** Sent when every turn is empty, so a request never carries `messages: []`. */
 const EMPTY_HISTORY_FALLBACK = '(context unavailable)';
 
-
 /**
  * Shared scaffolding for OpenAI-compatible, multi-turn HTTP providers
  * (Gemini, OpenRouter). The session lifecycle — synthetic memory-session-id
@@ -122,7 +120,7 @@ const EMPTY_HISTORY_FALLBACK = '(context unavailable)';
  * resolution, request shape, token estimation, usage/cost reporting) are
  * supplied by abstract members.
  */
-export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string; model: string; plainText?: boolean }> {
+export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string; model: string }> {
   protected dbManager: DatabaseManager;
   protected sessionManager: SessionManager;
 
@@ -167,7 +165,7 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
    * `perAttemptTimeoutMs` overrides the MEMINDEX_LLM_TIMEOUT_MS per-attempt
    * deadline for callers racing their own, longer deadline (the field pass).
    * `paidSendBudget` is the claimed batch's allowance (absent for an init
-   * turn, a field condensation or a wrap-up, which are not batches); its
+   * turn or a field condensation, which are not batches); its
    * clientAttemptId goes out as `x-client-request-id`. `label` says what the
    * request is (ObserverRequestLabel).
    */
@@ -220,34 +218,6 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
     return resolveObserverMaxOutputTokens();
   }
 
-  /** Format a stored summary through this provider's normal summary-model query path. */
-  async formatTelegramWrapup(
-    input: TelegramWrapupFormatterInput,
-    activeModelId?: string,
-  ): Promise<string> {
-    const config = this.getConfig();
-    if (!config.apiKey && this.requiresApiKey(config)) {
-      throw this.missingApiKeyError();
-    }
-    const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    const model = resolveSummaryTierModel(activeModelId ?? config.model, settings);
-    const summaryConfig = { ...config, model, plainText: true };
-    const result = await this.query(
-      [{ role: 'user', content: buildTelegramWrapupPrompt(input.summaryText) }],
-      summaryConfig,
-      undefined,
-      undefined,
-      undefined,
-      { kind: 'telegram_wrapup', sessionId: anonymousSessionId(input.contentSessionId) },
-    );
-    if (!result.content?.trim()) {
-      const error = new Error(`${this.providerName} returned no text for the Telegram wrap-up`);
-      logger.error('TELEGRAM', error.message, { sessionId: input.sessionDbId, model }, error);
-      throw error;
-    }
-    return result.content;
-  }
-
   /** Estimate token count for a single message body. */
   protected abstract estimateTokens(text: string): number;
 
@@ -266,7 +236,7 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
    * go out as the system message instead, and its user-request block (or a
    * fixed kickoff) stays the first user turn, so every request, the init one
    * included, carries at least one user message. A history with no framing
-   * prompt (a standalone field condensation or wrap-up request) is sent as is.
+   * prompt (a standalone field condensation request) is sent as is.
    */
   protected anchorFraming(history: ConversationMessage[]): { system: string | null; turns: ConversationMessage[] } {
     const first = history[0];

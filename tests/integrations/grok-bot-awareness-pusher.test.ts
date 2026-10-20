@@ -9,6 +9,7 @@ import {
   awarenessLineBody,
   formatAwarenessLine,
   grokBotAwarenessLogPath,
+  loadGrokBotAwarenessConfig,
   notifyGrokBotAwareness,
   observationMatchesAwarenessNeedle,
   type GrokBotAwarenessPushConfig,
@@ -103,23 +104,47 @@ describe('Grok Bot awareness pusher', () => {
     expect(observationMatchesAwarenessNeedle(makeObs(), [], [])).toBe(false);
   });
 
-  it('appends one fact line for a pilot agent and skips non-needles', async () => {
+  it('loads type and concept filters and appends only matching memory facts', async () => {
     const root = tempRoot();
-    await notifyGrokBotAwareness({
-      observations: [
-        makeObs({ type: 'discovery', title: 'noise' }),
-        makeObs(),
-      ],
-      observationIds: [10, 11],
-      project: 'cmem_work_lfg',
-      memorySessionId: 'mem-1',
-      agentId: LFG,
-    }, makeConfig(root));
+    const settingsPath = path.join(root, 'settings.json');
+    const configured = {
+      MEMINDEX_GROK_BOT_AWARENESS_ENABLED: 'true',
+      MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: LFG,
+      MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: ' decision ',
+      MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: ' gotcha ',
+    };
+    writeFileSync(settingsPath, JSON.stringify(configured));
+    const keys = Object.keys(configured).flatMap(key =>
+      ['MEMINDEX_', 'AGENT_MEM_', 'CLAUDE_MEM_'].map(prefix => key.replace('MEMINDEX_', prefix)));
+    const saved = keys.map(key => [key, process.env[key]] as const);
+    try {
+      keys.forEach(key => { delete process.env[key]; });
+      const config = loadGrokBotAwarenessConfig(settingsPath, { GROK_BOT_AGENT_DATA: root });
+      expect(config.triggerTypes).toEqual(['decision']);
+      expect(config.triggerConcepts).toEqual(['gotcha']);
+      await notifyGrokBotAwareness({
+        observations: [
+          makeObs({ type: 'discovery', title: 'noise' }),
+          makeObs(),
+          makeObs({ type: 'discovery', title: 'A tagged finding', concepts: ['gotcha'] }),
+        ],
+        observationIds: [10, 11, 12],
+        project: 'cmem_work_lfg',
+        memorySessionId: 'mem-1',
+        agentId: LFG,
+      }, { ...config, now });
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
 
     const logPath = grokBotAwarenessLogPath(root, LFG, now);
     const body = readFileSync(logPath, 'utf8');
     expect(body).toBe(
-      '- 2026-09-09 [awareness] decision — «Ship the awareness pusher: Phase 1 only. Write dated fact lines into the agent memory log»\n',
+      '- 2026-09-09 [awareness] decision — «Ship the awareness pusher: Phase 1 only. Write dated fact lines into the agent memory log»\n' +
+      '- 2026-09-09 [awareness] discovery — «A tagged finding: Phase 1 only. Write dated fact lines into the agent memory log»\n',
     );
     expect(existsSync(path.join(root, 'agents', LFG, 'profile.md'))).toBe(false);
     expect(existsSync(path.join(root, 'agents', LFG, 'memory', 'profile.md'))).toBe(false);

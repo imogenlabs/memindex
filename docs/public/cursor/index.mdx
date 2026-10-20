@@ -47,6 +47,20 @@ Do not clone this repository to install. Clone is for people changing the code.
 
 Never restart a healthy worker. The note queue sits in memory; a restart drops it.
 
+## What the hooks record
+
+The current installer connects `beforeSubmitPrompt` to session initialization,
+`afterMCPExecution` and `afterShellExecution` to tool capture, `afterFileEdit` to
+file-change capture, and `stop` to summary generation. These use the shared CLI
+adapter; copying old shell scripts is unnecessary.
+
+In consumer projects, context is written to `.cursor/rules/memindex-context.mdc`
+with `alwaysApply: true`. Installation creates the initial rule, and stored
+observations refresh registered projects so later chats can use recent notes.
+MCP tools provide deliberate recall: search first, inspect nearby history, then
+fetch the relevant observations. Use `npx memindex cursor status` to inspect the
+hook installation. Cursor's Hooks output channel helps diagnose hook errors.
+
 ## Gemini or OpenRouter instead of your Anthropic plan
 
 - [Gemini](/cursor/gemini-setup) — your Google key, memory off-plan

@@ -8,7 +8,6 @@ const SHIMS = [
   'plugin/scripts/bun-runner.js',
   'plugin/scripts/statusline-counts.js',
   'plugin/scripts/version-check.js',
-  'plugin/skills/mode-creator/scripts/configure-telegram.mjs',
   'plugin/skills/mode-creator/scripts/install-mode.mjs',
   'plugin/skills/screenpipe/screenpipe.mjs',
   'scripts/grok-bot-session-inject.mjs',

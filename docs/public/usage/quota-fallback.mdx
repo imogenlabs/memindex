@@ -54,7 +54,6 @@ The fallback needs its own credentials: a Gemini, OpenRouter or OpenAI-compatibl
 
 - **It spends the fallback's allowance.** With Claude as the fallback, observation runs count against your Claude plan. Setting `MEMINDEX_QUOTA_FALLBACK_MODEL` to a Haiku model keeps that cheap.
 - **Claude runs are capped by `MEMINDEX_MAX_CONCURRENT_AGENTS`** (default 2). With three or more busy sessions on a Claude fallback, the extra sessions wait for a slot.
-- **Telegram wrap-ups** are not governed by `MEMINDEX_QUOTA_FALLBACK_MODEL`: they use the model the session last ran on, or the summary tier model.
 - **Session-start notice.** While another provider is serving, the notice says capture continues there (for Claude: that memory is running on your Anthropic plan) instead of saying memory is paused. It is refreshed whenever a cooldown starts or ends, so right after a settings change it can be one step behind.
 
 In the worker log, the switch shows as `Primary cannot serve right now; memory runs on the Anthropic plan (Claude) until it recovers` (or `Primary in quota cooldown; dispatching to fallback` for another fallback), followed later by `Primary quota cooldown elapsed; probing primary` and `Primary recovered from quota cooldown`. If nothing can take the work, the log says so once: `Primary and fallback both in quota cooldown; …` or `Primary in quota cooldown and the quota fallback cannot serve; …`.

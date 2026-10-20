@@ -213,7 +213,7 @@ export function isRetryableKind(err: unknown, nonRetryableKinds?: readonly strin
  * A streamed send that failed before any output may be resent once (see the
  * carve-out at the top of this file): only when the caller opted in, not yet
  * used, the caller has not aborted, and the batch budget has a send left. With
- * no budget (an init turn, a wrap-up) the single resend is still the limit.
+ * no budget (an init turn, a field condensation) the single resend is still the limit.
  */
 function isRetryableBeforeOutput(err: unknown, options: RetryOptions, alreadyRetriedBeforeOutput: boolean): boolean {
   if (!options.retryBeforeOutput || alreadyRetriedBeforeOutput) return false;

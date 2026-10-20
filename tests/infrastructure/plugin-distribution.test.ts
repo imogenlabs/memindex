@@ -128,7 +128,6 @@ describe('Plugin Distribution - Skills', () => {
   it('should include the mode creator workflow and installers', () => {
     expect(existsSync(modeCreatorPath)).toBe(true);
     expect(existsSync(path.join(projectRoot, 'plugin/skills/mode-creator/scripts/install-mode.mjs'))).toBe(true);
-    expect(existsSync(path.join(projectRoot, 'plugin/skills/mode-creator/scripts/configure-telegram.mjs'))).toBe(true);
   });
 });
 

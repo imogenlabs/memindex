@@ -184,10 +184,6 @@ export interface ActiveSession {
    * visible.
    */
   cumulativeCacheReadTokens?: number;
-  /** SessionEnd requested one Telegram wrap-up after the latest summary lands. */
-  telegramWrapupRequestedAt?: number | null;
-  /** One-shot grace timer for a SessionEnd wrap-up request. */
-  telegramWrapupTimer?: ReturnType<typeof setTimeout> | null;
 }
 
 export interface PendingMessage {

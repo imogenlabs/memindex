@@ -8,6 +8,7 @@ import { workerHttpRequest } from '../shared/worker-utils.js';
 import { paths } from '../shared/paths.js';
 import { matchesAnyGlob } from './project-filter.js';
 import { toBmpSafe } from './bmp-safe.js';
+import { isMemIndexSourcePath } from './repository-context-guard.js';
 import { CONTEXT_TAG_CLOSE, CONTEXT_TAG_OPEN, findContextBlockRange } from './context-injection.js';
 
 const SETTINGS_PATH = paths.settings();
@@ -78,14 +79,17 @@ export function writeClaudeMdToFolder(folderPath: string, newContent: string, ta
 
   if (resolvedPath.includes('/.git/') || resolvedPath.includes('\\.git\\') || resolvedPath.endsWith('/.git') || resolvedPath.endsWith('\\.git')) return;
 
-  const filename = targetFilename ?? getTargetFilename();
-  const claudeMdPath = path.join(folderPath, filename);
-  const tempFile = `${claudeMdPath}.tmp`;
-
   if (!existsSync(folderPath)) {
     logger.debug('FOLDER_INDEX', 'Skipping non-existent folder', { folderPath });
     return;
   }
+
+  if (isMemIndexSourcePath(folderPath)) return;
+
+  const filename = targetFilename ?? getTargetFilename();
+  const claudeMdPath = path.join(folderPath, filename);
+  const tempFile = `${claudeMdPath}.tmp`;
+
 
   let existingContent = '';
   if (existsSync(claudeMdPath)) {

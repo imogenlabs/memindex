@@ -105,18 +105,6 @@ describe('OpenRouter output-token limit', () => {
     expect(warnSpy).toHaveBeenCalledWith('SDK', TRUNCATION_WARNING, expect.objectContaining({ maxTokens: 4096 }));
   });
 
-  it('names the cap before the Telegram wrap-up gives up on an empty reply', async () => {
-    fetchSpy = mockFetchResponse({
-      model: 'test/model',
-      choices: [{ message: { content: '' }, finish_reason: 'length' }],
-      usage: CAPPED_USAGE,
-    });
-    warnSpy = spyOn(logger, 'warn').mockImplementation(() => {});
-    errorSpy = spyOn(logger, 'error').mockImplementation(() => {});
-
-    await expect(makeProvider().runQuery(HISTORY, { plainText: true })).rejects.toThrow('Telegram wrap-up');
-    expect(warnSpy).toHaveBeenCalledWith('SDK', TRUNCATION_WARNING, expect.objectContaining({ maxTokens: 4096, contentChars: 0 }));
-  });
 
   it('names the returned response, not an earlier failed attempt, when the reply carries no request id', async () => {
     let call = 0;

@@ -103,7 +103,7 @@ describe('drainHookSpool', () => {
     const sessionDbId = store.findSessionDbIdByContentSessionId('session-a', 'claude');
     expect(sessionDbId).not.toBeNull();
     expect(sessionManager.queueSummarize).toHaveBeenCalledWith(sessionDbId, 'done', 0, expect.any(Number));
-    expect(sessionManager.requestSessionWrapup).toHaveBeenCalledWith(sessionDbId);
+    expect(sessionManager.requestSessionWrapup).not.toHaveBeenCalled();
     expect(store.getAdvisorCalls(0, 10).items.map(call => call.tool_use_id)).toEqual(['srvtoolu_1']);
     expect(ensureGeneratorRunning).toHaveBeenCalledWith(sessionDbId, 'summarize');
 
@@ -124,7 +124,7 @@ describe('drainHookSpool', () => {
 
     expect(await drainHookSpool(spool)).toEqual({ drained: 2, retained: 0, quarantined: 0, expired: 0 });
     expect(sessionManager.queueSummarize).toHaveBeenCalledTimes(1);
-    expect(sessionManager.requestSessionWrapup).toHaveBeenCalledTimes(1);
+    expect(sessionManager.requestSessionWrapup).not.toHaveBeenCalled();
   });
 
   it('retires a session_end whose session never registered once it passes the grace window; summarize keeps waiting', async () => {
@@ -312,7 +312,7 @@ describe('drainHookSpool exactly-once hand-off across restarts', () => {
     expect(store.db.prepare('SELECT COUNT(*) AS n FROM hook_spool_consumed').get()).toEqual({ n: 0 });
     store.createSDKSession('not-yet-known', 'project', 'prompt', undefined, 'claude');
     expect(await drainHookSpool(spool)).toEqual({ drained: 1, retained: 0, quarantined: 0, expired: 0 });
-    expect(sessionManager.requestSessionWrapup).toHaveBeenCalledTimes(1);
+    expect(sessionManager.requestSessionWrapup).not.toHaveBeenCalled();
   });
 
   it('prunes markers older than the spool retry window', async () => {

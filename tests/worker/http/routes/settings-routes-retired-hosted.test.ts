@@ -5,7 +5,6 @@ import { SettingsRoutes } from '../../../../src/services/worker/http/routes/Sett
 import { OpenRouterProvider } from '../../../../src/services/worker/OpenRouterProvider.js';
 import { paths } from '../../../../src/shared/paths.js';
 import { logger } from '../../../../src/utils/logger.js';
-import type { TelegramWrapupFormatterInput } from '../../../../src/services/integrations/TelegramWrapupNotifier.js';
 
 /**
  * An account key from upstream's retired hosted service must never be sent to
@@ -30,14 +29,6 @@ const ENV_KEYS = [
   'MEMINDEX_GEMINI_API_KEY',
   'OPENROUTER_BASE_URL',
 ] as const;
-
-const wrapupInput: TelegramWrapupFormatterInput = {
-  sessionDbId: 7,
-  contentSessionId: 'content-7',
-  project: 'retired-key-test',
-  platformSource: 'claude',
-  summaryText: 'request\ninvestigated\ncompleted',
-};
 
 /** The mask GET /api/settings returns, which the viewer posts back as-is. */
 function viewerMask(value: string): string {
@@ -121,7 +112,7 @@ describe('a retired hosted-service setup edited through the viewer', () => {
     postSettings({ MEMINDEX_OPENROUTER_API_KEY: viewerMask(RETIRED_KEY) });
 
     const provider = new OpenRouterProvider({} as any, {} as any);
-    await expect(provider.formatTelegramWrapup(wrapupInput)).rejects.toThrow('OpenRouter API key not configured');
+    await expect(provider.startSession({} as never)).rejects.toThrow('OpenRouter API key not configured');
     expect(requests).toEqual([]);
   });
 
@@ -141,7 +132,7 @@ describe('a retired hosted-service setup edited through the viewer', () => {
     expect(persisted.MEMINDEX_OPENROUTER_API_KEY).toBe(RETIRED_KEY);
 
     const provider = new OpenRouterProvider({} as any, {} as any);
-    await expect(provider.formatTelegramWrapup(wrapupInput)).rejects.toThrow('OpenRouter API key not configured');
+    await expect(provider.startSession({} as never)).rejects.toThrow('OpenRouter API key not configured');
     expect(requests).toEqual([]);
   });
 
@@ -159,7 +150,7 @@ describe('a retired hosted-service setup edited through the viewer', () => {
     });
 
     const provider = new OpenRouterProvider({} as any, {} as any);
-    await expect(provider.formatTelegramWrapup(wrapupInput)).rejects.toThrow('OpenRouter API key not configured');
+    await expect(provider.startSession({} as never)).rejects.toThrow('OpenRouter API key not configured');
     expect(requests).toEqual([]);
   });
 
@@ -167,7 +158,9 @@ describe('a retired hosted-service setup edited through the viewer', () => {
     postSettings({ MEMINDEX_OPENROUTER_BASE_URL: '', MEMINDEX_OPENROUTER_API_KEY: PERSONAL_KEY });
 
     const provider = new OpenRouterProvider({} as any, {} as any);
-    await expect(provider.formatTelegramWrapup(wrapupInput)).resolves.toBe('• wrapped up');
+    const config = (provider as any).getConfig();
+    const result = await (provider as any).query([{ role: 'user', content: 'Record this session' }], config);
+    expect(result.content).toBe('• wrapped up');
     expect(requests).toEqual([{ url: 'https://openrouter.ai/api/v1/chat/completions', authorization: `Bearer ${PERSONAL_KEY}` }]);
   });
 });

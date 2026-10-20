@@ -242,7 +242,6 @@ describe('OpenRouter config', () => {
       try {
         const provider = new ProviderOnThisSetup({} as never, {} as never);
         await expect(provider.startSession({} as never)).rejects.toThrow('OpenRouter API key not configured');
-        await expect(provider.formatTelegramWrapup({} as never)).rejects.toThrow('OpenRouter API key not configured');
         expect(requested).toEqual([]);
         expect(noticeCount()).toBe(1);
       } finally {

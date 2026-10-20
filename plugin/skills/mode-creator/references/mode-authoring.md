@@ -85,13 +85,10 @@ The parent supplies stable output-protocol fields that remain domain-neutral, in
 - `concept_guidance` mentions every concept ID and distinguishes tags from types.
 - Summary prompts use the user's domain vocabulary rather than software vocabulary.
 - Examples contain no real secrets, private client names, or personal data.
-- The mode prompt does not mention Telegram. Notifications happen after an observation is parsed.
 
 ## Existing modes worth checking first
 
 - `code`: general software development.
 - `code--chill`: selective software memory.
-- `law-study`: case holdings, issue patterns, doctrine, professor frameworks, and exam concepts.
-- `email-investigation`: entities, relationships, evidence, anomalies, and conclusions.
 
 Remix a close mode instead of duplicating it. Never overwrite a bundled ID.

@@ -19,26 +19,20 @@ afterEach(() => {
 });
 
 describe('mode-creator skill', () => {
-  it('ships the purpose-first interview, secure Telegram boundary, restart, and context verification', () => {
+  it('ships the purpose-first interview, restart, and context verification', () => {
     const content = readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
     expect(content).toContain('Custom modes let you take notes for whatever you\'re working on.');
     expect(content).toContain('Code mode already works well for software work.');
     expect(content).toContain('interactive question tool');
-    expect(content).toContain('Never pass the token as an argument.');
     expect(content).toContain('npx memindex restart');
     expect(content).toContain('Mode: <mode name> (<mode id>)');
   });
 
-  it('validates, installs, activates, and merges Telegram triggers without losing settings', () => {
+  it('validates, installs, activates, without losing settings', () => {
     const dataDir = makeTempDir();
     const settingsPath = path.join(dataDir, 'settings.json');
     writeFileSync(settingsPath, JSON.stringify({
       MEMINDEX_MODE: 'code',
-      MEMINDEX_TELEGRAM_ENABLED: 'true',
-      MEMINDEX_TELEGRAM_BOT_TOKEN: 'preserve-this-secret',
-      MEMINDEX_TELEGRAM_CHAT_ID: '12345',
-      MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert',
-      MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS: 'existing-tag',
       UNRELATED_SETTING: 'preserved',
     }));
     const draftPath = path.join(dataDir, 'draft.json');
@@ -63,8 +57,6 @@ describe('mode-creator skill', () => {
       path.join(skillDir, 'scripts/install-mode.mjs'),
       '--mode', draftPath,
       '--mode-id', 'code--architecture-practice',
-      '--telegram-types', 'design-decision',
-      '--telegram-concepts', 'cost-impact',
     ], {
       cwd: projectRoot,
       env: { ...process.env, MEMINDEX_DATA_DIR: dataDir },
@@ -77,9 +69,6 @@ describe('mode-creator skill', () => {
     expect(installed).toEqual(draft);
     const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
     expect(settings.MEMINDEX_MODE).toBe('code--architecture-practice');
-    expect(settings.MEMINDEX_TELEGRAM_TRIGGER_TYPES.split(',')).toEqual(['security_alert', 'design-decision']);
-    expect(settings.MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS.split(',')).toEqual(['existing-tag', 'cost-impact']);
-    expect(settings.MEMINDEX_TELEGRAM_BOT_TOKEN).toBe('preserve-this-secret');
     expect(settings.UNRELATED_SETTING).toBe('preserved');
   });
 

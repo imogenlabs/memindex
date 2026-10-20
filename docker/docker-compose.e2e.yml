@@ -1,6 +1,6 @@
 # Phase 10 — E2E driver overlay. Adds a one-shot Node container that hits
 # the server HTTP service across the compose network. Pairs with
-# scripts/e2e-server-docker.sh.
+# scripts/e2e-server-docker.sh. Paths resolve relative to the root docker-compose.yml.
 services:
   server-e2e:
     image: node:20-alpine

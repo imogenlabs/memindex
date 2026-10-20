@@ -55,20 +55,15 @@ bun test tests
 Every tracked top-level folder and each package under `integrations/` is listed
 below. See [layout decisions and reference evidence](docs/repository-layout.md).
 
-- `.agent/` — Antigravity workspace memory-rule placeholder.
 - `.agents/` — Local plugin marketplace registration used by agent installers.
 - `.claude-plugin/` — Claude Code plugin and marketplace manifests.
-- `.claude/` — Maintainer commands, permissions, release skill and an earlier installer plan.
+- `.claude/` — Maintainer commands, permissions and release skill.
 - `.codex-plugin/` — Codex plugin manifest pointing to shared hooks, skills and search tools.
 - `.codex/` — Maintainer workspace MCP configuration with machine-specific paths.
 - `.cursor-plugin/` — Marketplace entries for the separate Cursor and Grok Bot plugins.
 - `.github/` — CI, release and deployment workflows, issue templates and review instructions.
 - `.grok-plugin/` — Grok Bot plugin manifest pointing to its skills and search configuration.
-- `.maestro/` — Inherited issue-triage playbooks retained as historical records by the naming gate.
-- `.plan/` — Earlier implementation plans covered by packaging and naming rules.
 - `.qoder-plugin/` — Qoder plugin manifest pointing to shared hooks, skills and search configuration.
-- `.windsurf/` — Windsurf workspace memory-rule placeholder.
-- `cursor-hooks/` — Cursor shell-hook integration and manual setup documentation.
 - `docker/` — Container build and startup scripts plus server end-to-end checks.
 - `docs/` — Architecture, operating guides, reference material and documentation sources.
 - `evals/` — Read-hook evaluation cases and fixtures, including historical blocking behavior.
@@ -84,12 +79,22 @@ below. See [layout decisions and reference evidence](docs/repository-layout.md).
 - `integrations/openclaw/` — OpenClaw memory integration, installers, skills and tests.
 - `integrations/pi/` — Pi extension license and provenance files required by its bundle and installer.
 - `plugin/` — Distributed hooks, built scripts, viewer, skills and observation modes.
-- `ragtime/` — Email-corpus batch processor using the email-investigation mode.
 - `scripts/` — Build, release, safety checks, maintenance commands and data-generation tools.
 - `site/` — Marketing site, public documentation, assets and checkout pages.
 - `src/` — Worker, server, command line, agent integrations and viewer source.
 - `tests/` — Automated regression tests, test helpers and isolated fixtures.
 - `vitest/` — Focused local-worker authorization and installer regression tests.
+
+Root files are kept for these purposes:
+
+- `AGENTS.md` and `CLAUDE.md` — Contributor workflow and current project context.
+- `README.md`, `CHANGELOG.md` and `SECURITY.md` — Product overview, MemIndex release history and security reporting.
+- `LICENSE` and `NOTICE` — License terms and required attribution.
+- `package.json` and `package-lock.json` — Package metadata, commands and pinned dependencies.
+- `tsconfig.json`, `bunfig.toml` and `vitest.config.ts` — Compiler and test runner configuration.
+- `docker-compose.yml` — Local server container stack; test overlays live in `docker/`.
+- `.gitignore`, `.gitattributes`, `.dockerignore` and `.npmignore` — Source, container and package file boundaries.
+- `.npmrc` and `.markdownlint.json` — Package manager and Markdown lint settings.
 
 `.git/` is Git's local metadata and `node_modules/` holds installed dependencies;
 neither is tracked product source. Build output such as `dist/` is generated.

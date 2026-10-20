@@ -3,8 +3,8 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "I run a small architecture studio and want memindex to remember client direction, code constraints, consultant conflicts, site findings, and approvals. Walk me through making that a mode, and alert me on Telegram for anything affecting cost or schedule.",
-      "expected_output": "Starts with the purpose-first interactive question, proposes a compact architecture taxonomy, obtains approval, installs a validated mode, securely configures selected Telegram concept triggers, restarts, and verifies the active mode in startup context.",
+      "prompt": "I run a small architecture studio and want memindex to remember client direction, code constraints, consultant conflicts, site findings, and approvals. Walk me through making that a mode.",
+      "expected_output": "Starts with the purpose-first interactive question, proposes a compact architecture taxonomy, obtains approval, installs a validated mode, restarts, and verifies the active mode in startup context.",
       "files": []
     },
     {
@@ -16,7 +16,7 @@
     {
       "id": 3,
       "prompt": "I'm studying constitutional law. I need memories for holdings, issue-spotting patterns, professor frameworks, minority rules, and exam traps. No messaging notifications.",
-      "expected_output": "Finds the bundled law-study mode, offers reuse or a focused remix, leaves Telegram settings untouched, activates the approved choice, restarts, and verifies the startup-context mode line.",
+      "expected_output": "Proposes a focused custom mode without claiming a bundled law mode exists, installs and activates the approved taxonomy, restarts, and verifies startup context.",
       "files": []
     }
   ]
