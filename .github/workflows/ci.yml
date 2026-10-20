@@ -15,11 +15,11 @@ on:
   # check that main stays green several runs in a row.
   workflow_dispatch:
 
-# AMEM-40: a new push replaces the run still going for the same branch, so the one
-# Mac runner is never held by a superseded run.
+# Cancel superseded PR runs only. Two quick merges to main used to cancel the
+# first main run, leaving that commit without a finished test run.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # AMEM-40: every Linux job asks for visual-baselines. That label sits on the six
 # eightly-ci boxes and the larger gitrunners; the small gitrunner7/9 boxes lack it.

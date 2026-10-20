@@ -14,9 +14,11 @@ on:
       - '.github/workflows/site.yml'
   workflow_dispatch:
 
+# Cancel superseded PR runs only. Two quick merges to main used to cancel the
+# first main run, leaving that commit without a finished test run.
 concurrency:
   group: site-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   site:
