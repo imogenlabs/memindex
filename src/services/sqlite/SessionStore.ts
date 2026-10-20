@@ -58,11 +58,6 @@ import { applySqliteConnectionPragmas, assertSchemaWriterCompatible, claimSchema
 import { streamRows } from './stream-rows.js';
 import { OBSERVATIONS_FTS_TRIGGERS_SQL, SESSION_SUMMARIES_FTS_TRIGGERS_SQL } from './SessionSearch.js';
 
-// A Telegram send normally completes in seconds. A five-minute lease absorbs
-// a slow request while allowing a later SessionEnd delivery to recover work
-// abandoned by a process crash between claiming and marking the row sent.
-export const TELEGRAM_WRAPUP_CLAIM_STALE_AFTER_MS = 5 * 60_000;
-
 /**
  * Coerce a value to something bun:sqlite can bind. Export files can carry
  * columns like facts/concepts/files_read as real
@@ -1797,7 +1792,7 @@ export class SessionStore {
     this.db.prepare('DELETE FROM hook_spool_consumed WHERE consumed_at_epoch_ms < ?').run(epochMs);
   }
 
-  // v52 — durable claim ledger for one Telegram session wrap-up per route.
+  // v52 — inert legacy notification ledger, retained for database compatibility.
   // The DDL is intentionally idempotent so fresh installs and existing DBs
   // converge even if a fixture has an incomplete schema_versions ledger.
   private ensureTelegramWrapupsTable(): void {
@@ -2811,116 +2806,6 @@ export class SessionStore {
     ) as { id: number } | null;
 
     return row?.id ?? null;
-  }
-
-  claimTelegramWrapup({
-    platformSource,
-    contentSessionId,
-    project,
-    routeKey,
-    summaryCreatedAtEpoch,
-  }: {
-    platformSource: string;
-    contentSessionId: string;
-    project: string;
-    routeKey: string;
-    summaryCreatedAtEpoch: number;
-  }): boolean {
-    const claimedAtEpoch = Date.now();
-    const result = this.db.prepare(`
-      INSERT OR IGNORE INTO telegram_wrapups
-      (platform_source, content_session_id, project, route_key, summary_created_at_epoch, status, claimed_at_epoch, sent_at_epoch)
-      VALUES (?, ?, ?, ?, ?, 'claimed', ?, NULL)
-    `).run(
-      normalizePlatformSource(platformSource),
-      contentSessionId,
-      project,
-      routeKey,
-      summaryCreatedAtEpoch,
-      claimedAtEpoch,
-    );
-
-    if (result.changes === 1) return true;
-
-    // A process can die after recording its claim but before it attempts the
-    // Telegram POST (or before it marks the result sent). Treat a long-held
-    // claim as an abandoned lease, while sent rows remain permanent dedupe
-    // records. The compare-and-set predicate lets only one racing recovery
-    // caller reclaim the row.
-    const reclaim = this.db.prepare(`
-      UPDATE telegram_wrapups
-      SET summary_created_at_epoch = ?, claimed_at_epoch = ?, sent_at_epoch = NULL
-      WHERE platform_source = ?
-        AND content_session_id = ?
-        AND project = ?
-        AND route_key = ?
-        AND status = 'claimed'
-        AND claimed_at_epoch <= ?
-    `).run(
-      summaryCreatedAtEpoch,
-      claimedAtEpoch,
-      normalizePlatformSource(platformSource),
-      contentSessionId,
-      project,
-      routeKey,
-      claimedAtEpoch - TELEGRAM_WRAPUP_CLAIM_STALE_AFTER_MS,
-    );
-
-    return reclaim.changes === 1;
-  }
-
-  markTelegramWrapupSent({
-    platformSource,
-    contentSessionId,
-    project,
-    routeKey,
-  }: {
-    platformSource: string;
-    contentSessionId: string;
-    project: string;
-    routeKey: string;
-  }): void {
-    this.db.prepare(`
-      UPDATE telegram_wrapups
-      SET status = 'sent', sent_at_epoch = ?
-      WHERE platform_source = ?
-        AND content_session_id = ?
-        AND project = ?
-        AND route_key = ?
-        AND status = 'claimed'
-    `).run(
-      Date.now(),
-      normalizePlatformSource(platformSource),
-      contentSessionId,
-      project,
-      routeKey,
-    );
-  }
-
-  releaseTelegramWrapupClaim({
-    platformSource,
-    contentSessionId,
-    project,
-    routeKey,
-  }: {
-    platformSource: string;
-    contentSessionId: string;
-    project: string;
-    routeKey: string;
-  }): void {
-    this.db.prepare(`
-      DELETE FROM telegram_wrapups
-      WHERE platform_source = ?
-        AND content_session_id = ?
-        AND project = ?
-        AND route_key = ?
-        AND status = 'claimed'
-    `).run(
-      normalizePlatformSource(platformSource),
-      contentSessionId,
-      project,
-      routeKey,
-    );
   }
 
   /**

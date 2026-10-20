@@ -87,17 +87,6 @@ describe('buildOpenRouterRequestBody with an extra body', () => {
     expect(body.max_completion_tokens).toBeUndefined();
   });
 
-  it('keeps a Telegram wrap-up\'s own output controls', () => {
-    const body = buildOpenRouterRequestBody({
-      ...base,
-      apiUrl: OPENROUTER_URL,
-      plainText: true,
-      extraBody: { reasoning: { effort: 'high' }, response_format: { type: 'json_object' }, top_p: 0.5 },
-    });
-    expect(body.reasoning).toEqual({ enabled: false });
-    expect(body.response_format).toEqual({ type: 'text' });
-    expect(body.top_p).toBe(0.5);
-  });
 
   it('reaches a custom OpenAI-compatible endpoint (thinking control for a vendor gateway)', () => {
     const body = buildOpenRouterRequestBody({

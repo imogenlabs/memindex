@@ -1,3 +1,4 @@
+import { isMemIndexSourcePath } from '../../utils/repository-context-guard.js';
 
 import path from 'path';
 import { homedir } from 'os';
@@ -233,7 +234,7 @@ async function setupProjectContext(targetDir: string, workspaceRoot: string): Pr
     }
   }
 
-  if (!contextGenerated) {
+  if (!contextGenerated && !isMemIndexSourcePath(workspaceRoot)) {
     const rulesFile = path.join(rulesDir, 'memindex-context.mdc');
     const placeholderContent = `---
 alwaysApply: true

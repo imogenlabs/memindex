@@ -2,6 +2,14 @@
 
 > ## ▶ START HERE — CURRENT STATE (2026-10-19, Codex subagent memory, search guidance and PreCompact)
 >
+> **Repository removals (AMEM-93):** parked planning, legacy Cursor scripts, email processing,
+> specialist non-memory modes, notification delivery and root artifacts are removed.
+> Agent packages remain under `integrations/`; `site/` stays. The README and
+> `docs/repository-layout.md` explain the final tree. CI guards root entries and
+> hand-maintained skill copies; context writers refuse generated snapshots in this source repo.
+> AMEM-93 authorizes its local tests, full shards, typecheck, build and preflight in this worktree
+> with isolated HOME/caches/temp paths and an OS guard against external writes and deletes.
+>
 > **Codex subagents:** fresh subagents receive the memory timeline through `SubagentStart`.
 > Confirmed forks keep their inherited context; missing or unreadable rollout metadata falls back to injection.
 > Review and trust changed hooks in interactive Codex after updating. AMEM-113 explicitly authorizes
@@ -60,11 +68,6 @@
 > Site-only typecheck, build, tests and preview were explicitly authorized; no memory worker is involved.
 > Claim evidence and launch review checklist: `site/LAUNCH-CHECKLIST.md`.
 >
-> **Repository ownership:** `README.md` lists all 27 tracked top-level folders and each integration package, one line each;
-> `docs/repository-layout.md` records reference evidence and the limits of inherited material.
-> Features, integrations, specialized modes and referenced historical folders are retained.
-> Only an unreferenced January test-audit report was removed; its evidence is in the cleanup commit body.
->
 > **Local worker write authorization:** every unsafe HTTP method now requires the per-install
 > `worker-secret` (random 256-bit value, owner-only file in the data directory) and same-origin
 > browser requests (including explicitly configured HTTPS viewer origins behind HTTP proxies).
@@ -99,9 +102,10 @@
 > worker readiness and local capture with those keys still present. Existing database contents are kept, including
 > inert legacy tables and row provenance fields. Chroma, hosted-server and Team behavior are unchanged.
 >
-> **CI calibration and test isolation:** the latest AMEM-113 merge validation completed all four shards,
-> but the local suite remains red on adoption and browser fixtures. Counts, recalibrated floors and
-> verification limits are in `docs/ci.md`; Linux CI still needs to validate the merged branch.
+> **CI calibration and test isolation:** AMEM-93 completed all four file partitions; shard 4 required
+> per-file isolation after a context-writer stall, now fixed. The 949 affected tests pass; broader
+> process, adoption, installer and browser fixtures remain red. Counts, recalibrated floors and
+> verification limits are in `docs/ci.md`; Linux CI must validate the normal shard commands.
 > SQLite, installer and Chroma SSL fixtures keep temporary data in their owned directories.
 > Fresh-install process tests use a private directory,
 > preserving the shared run's settings and logs. CLI data tests reset cached endpoints when switching fixtures.
@@ -252,9 +256,9 @@ runtime and Claude Code only. Setting `MEMINDEX_ENDLESS_MODE_ENABLED` (default o
 
 - Source: `src/`. Worker service: `src/services/worker-service.ts`.
 - Built plugin: `plugin/` (hooks, scripts, skills, `.claude-plugin`).
-- Other agent adapters: `.codex-plugin/`, `cursor-hooks/`, `integrations/openclaw/`, `integrations/pi/`, `integrations/omp/`, `integrations/dsh/`.
+- Other agent adapters: `.codex-plugin/`, `integrations/cursor/`, `integrations/openclaw/`, `integrations/pi/`, `integrations/omp/`, `integrations/dsh/`.
 - Docs: `docs/` (architecture: `docs/architecture-overview.md`, hooks: `docs/native-harness-integrations.md`).
-- `CHANGELOG.md` is upstream's history, generated. Do not hand-edit it.
+- `CHANGELOG.md` records the MemIndex release line only.
 
 ## Rules for this repo
 

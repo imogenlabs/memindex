@@ -58,7 +58,6 @@ import {
   SELF_HEAL_MAX_ATTEMPTS,
 } from '../../stale-spawn-recovery.js';
 import { replayPendingToolUses } from '../../ToolUseReplay.js';
-import type { TelegramWrapupFormatterInput } from '../../../integrations/TelegramWrapupNotifier.js';
 
 const MAX_USER_PROMPT_BYTES = 256 * 1024;
 
@@ -92,7 +91,6 @@ export class SessionRoutes extends BaseRouteHandler {
     private openAICompatAgent?: OpenAICompatProvider,
   ) {
     super();
-    this.sessionManager.setTelegramWrapupFormatter?.(this.formatTelegramWrapup);
   }
 
   /**
@@ -140,31 +138,6 @@ export class SessionRoutes extends BaseRouteHandler {
     void this.workerService.shutdown('restart');
     return true;
   }
-
-  private formatTelegramWrapup = async (input: TelegramWrapupFormatterInput): Promise<string> => {
-    const activeSession = this.sessionManager.getSession(input.sessionDbId);
-    const selection = activeSession?.currentProvider
-      ? { provider: activeSession.currentProvider }
-      : selectProviderForGenerator();
-    const activeModelId = activeSession?.currentProvider ? activeSession.lastModelId : undefined;
-
-    switch (selection.provider) {
-      case 'codex':
-        if (!this.codexAgent) throw new Error('Codex provider is not available');
-        return await this.codexAgent.formatTelegramWrapup(
-          input, activeModelId === 'codex-default' ? undefined : activeModelId,
-        );
-      case 'gemini':
-        return await this.geminiAgent.formatTelegramWrapup(input, activeModelId);
-      case 'openrouter':
-        return await this.openRouterAgent.formatTelegramWrapup(input, activeModelId);
-      case 'openai-compatible':
-        if (!this.openAICompatAgent) throw new Error('OpenAI-compatible provider is not available');
-        return await this.openAICompatAgent.formatTelegramWrapup(input, activeModelId);
-      default:
-        return await this.sdkAgent.formatTelegramWrapup(input, activeModelId);
-    }
-  };
 
   /** Schedule retries through the normal provider gates and per-session mutex.
    * The count is attempts scheduled, not generators admitted by those gates.

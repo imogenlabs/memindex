@@ -30,8 +30,6 @@ export const PROTECTED_EXTRA_BODY_KEYS: readonly string[] = [
   'max_completion_tokens',
 ];
 
-/** A Telegram wrap-up's own output controls, which the extra body never overrides. */
-const PLAIN_TEXT_KEYS: readonly string[] = ['reasoning', 'response_format'];
 
 export interface ParsedExtraBody {
   /** The usable fields, protected keys removed; undefined when unset or invalid. */
@@ -74,18 +72,16 @@ export function parseOpenRouterExtraBody(raw: unknown): ParsedExtraBody {
 /**
  * The request body with the extra fields merged over it: they may override
  * ordinary fields such as `temperature` or add vendor ones, but never a
- * protected field and never a wrap-up's output controls.
+ * protected field.
  */
 export function withOpenRouterExtraBody(
   body: Record<string, unknown>,
   extraBody: Record<string, unknown> | undefined,
-  plainText: boolean = false,
 ): Record<string, unknown> {
   if (!extraBody) return body;
   const merged = { ...body };
   for (const [key, value] of Object.entries(extraBody)) {
     if (PROTECTED_EXTRA_BODY_KEYS.includes(key)) continue;
-    if (plainText && PLAIN_TEXT_KEYS.includes(key)) continue;
     merged[key] = value;
   }
   return merged;

@@ -454,8 +454,7 @@ export async function ingestSessionEnd(
     return { status: 'unknown_session' };
   }
 
-  await deps.sessionManager.requestSessionWrapup(sessionDbId);
-  // Wrap-up requested (no provider-bound work follows here).
+  // SessionEnd acknowledges capture; summaries use the normal summarize path.
   handoff.markHandedOff?.();
   return { status: 'accepted' };
 }

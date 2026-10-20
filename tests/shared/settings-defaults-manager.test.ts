@@ -193,11 +193,11 @@ describe('SettingsDefaultsManager', () => {
         });
 
         it('should read an unquoted boolean true as "true"', () => {
-          writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_TELEGRAM_ENABLED: true }));
+          writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CHROMA_ENABLED: true }));
 
           const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-          expect(result.MEMINDEX_TELEGRAM_ENABLED).toBe('true');
+          expect(result.MEMINDEX_CHROMA_ENABLED).toBe('true');
         });
 
         it('should leave the file untouched so the user keeps their own spelling', () => {
@@ -425,81 +425,6 @@ describe('SettingsDefaultsManager', () => {
         expect(parsed.theme).toBe('dark');
         expect(parsed.permissions).toEqual({ defaultMode: 'auto' });
         expect(parsed.env.MEMINDEX_MODEL).toBe('nested-model');
-      });
-    });
-
-    // A fresh settings.json is seeded with every default, so installs created
-    // while 'security_alert' was the default have it frozen on disk. Without
-    // this migration a newly-added trigger type never reaches them.
-    describe('Telegram trigger types migration', () => {
-      it('should migrate the exact legacy default to the current default', () => {
-        writeFileSync(settingsPath, JSON.stringify({
-          MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert',
-        }));
-
-        const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-
-        expect(result.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe(
-          SettingsDefaultsManager.getAllDefaults().MEMINDEX_TELEGRAM_TRIGGER_TYPES
-        );
-        expect(result.MEMINDEX_TELEGRAM_TRIGGER_TYPES.split(',')).toContain('sensitive');
-      });
-
-      it('should persist the migrated trigger types back to the file', () => {
-        writeFileSync(settingsPath, JSON.stringify({
-          MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert',
-          MEMINDEX_TELEGRAM_CHAT_ID: '12345',
-        }));
-
-        SettingsDefaultsManager.loadFromFile(settingsPath);
-
-        const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.MEMINDEX_TELEGRAM_TRIGGER_TYPES.split(',')).toContain('sensitive');
-        // Unrelated persisted keys survive the rewrite.
-        expect(parsed.MEMINDEX_TELEGRAM_CHAT_ID).toBe('12345');
-      });
-
-      it('should preserve a customized trigger list', () => {
-        writeFileSync(settingsPath, JSON.stringify({
-          MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'bugfix,decision',
-        }));
-
-        const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-
-        expect(result.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe('bugfix,decision');
-        const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe('bugfix,decision');
-      });
-
-      it('should preserve a customized list that merely contains the legacy value', () => {
-        writeFileSync(settingsPath, JSON.stringify({
-          MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert,security_note',
-        }));
-
-        const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-
-        expect(result.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe('security_alert,security_note');
-      });
-
-      it('should leave an empty opt-out list alone', () => {
-        writeFileSync(settingsPath, JSON.stringify({
-          MEMINDEX_TELEGRAM_TRIGGER_TYPES: '',
-        }));
-
-        const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-
-        expect(result.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe('');
-      });
-
-      it('should be idempotent across repeated loads', () => {
-        writeFileSync(settingsPath, JSON.stringify({
-          MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert',
-        }));
-
-        const first = SettingsDefaultsManager.loadFromFile(settingsPath);
-        const second = SettingsDefaultsManager.loadFromFile(settingsPath);
-
-        expect(second.MEMINDEX_TELEGRAM_TRIGGER_TYPES).toBe(first.MEMINDEX_TELEGRAM_TRIGGER_TYPES);
       });
     });
 
@@ -964,8 +889,7 @@ describe('SettingsDefaultsManager', () => {
 
       expect(defaults.MEMINDEX_DATA_DIR).toBeDefined();
       expect(defaults.MEMINDEX_LOG_LEVEL).toBeDefined();
-      expect(defaults.MEMINDEX_GROK_BOT_WEBHOOK_URL).toBeDefined();
-      expect(defaults.MEMINDEX_GROK_BOT_WEBHOOK_SECRET).toBeDefined();
+      expect(Object.keys(defaults).some(key => /TELEGRAM|GROK_BOT_WEBHOOK/.test(key))).toBe(false);
     });
 
     // #2753 — new key: empty by default (fall through to

@@ -19,7 +19,7 @@ Settings are managed in `~/.memindex/settings.json`. The file is auto-created wi
 | `MEMINDEX_LLM_TIMEOUT_MS`   | `180000`                        | Per-request deadline (ms, 500–300000) for non-streamed observer requests: Gemini and Codex (plus any OpenAI-compatible endpoint that refuses streaming). It exists to catch a hung request; a slow backend just needs a higher value. OpenRouter and OpenAI-compatible requests are streamed and are not bounded by this setting: they end after 90 seconds with no token or keep-alive, with a 300-second cap on the whole request. A `settings.json` still holding the old `30000` default is moved to the new default once; a `30000` you set after that is kept. An environment variable of the same name overrides `settings.json`. |
 | `MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS` | `90000`                  | How long (ms, 1000–300000) a streamed observer request may stay silent before it is given up. Raise it for a self-hosted backend that queues requests and sends nothing while it waits. Restart the worker after changing it. |
 | `MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS` | `180000` | Deadline (ms, 500–300000) for condensing one oversized tool field before its observation is sent; on expiry the field is truncated instead. It is a request to the same backend as the observer request, so it has the same default. A `settings.json` still holding the old `30000` default is moved to the new default once; a `30000` you set after that is kept. An environment variable of the same name overrides `settings.json`. |
-| `MEMINDEX_MODE`             | `code`                          | Active mode profile (e.g., `code--es`, `email-investigation`) |
+| `MEMINDEX_MODE`             | `code`                          | Active mode profile (e.g., `code--es`, `code--ja`) |
 | `MEMINDEX_CONTEXT_OBSERVATIONS` | `50`                        | Number of observations to inject      |
 | `MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES` | `false` | Include observations from every harness in SessionStart context |
 | `MEMINDEX_CONTEXT_MAIN_AGENT_ONLY` | `true`                   | Leave subagent observations out of SessionStart context so their step-logs don't crowd durable main-session memory out of the window. A subagent row carries both an agent id and an agent type; transcript-watch rows (e.g. Grok Bot seats) stay in. Applies in the server runtime too, where a row counts as a subagent row when the hook event it was generated from carried both. Search and the viewer still show everything. |
@@ -214,36 +214,6 @@ Use [LiteLLM Gateway](configuration/litellm-gateway) when you want `MEMINDEX_PRO
 | `MEMINDEX_CLAUDE_CONFIG_DIR`| _(unset — falls through to `CLAUDE_CONFIG_DIR`/`~/.claude`)_ | Override which `CLAUDE_CONFIG_DIR` profile's OAuth keychain entry to read, and which `CLAUDE_CONFIG_DIR` the spawned SDK subprocess sees. For running multiple named Claude Code profiles (e.g. `~/.claude-profiles/<name>`, each logged in separately) side by side on one machine. macOS only for the keychain lookup; Windows/Linux credential stores are not profile-aware yet. |
 | `MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR` | _(unset — transcripts follow the credential profile dir)_ | Transcript-only `CLAUDE_CONFIG_DIR` for MemIndex's internal SDK sessions (observer, knowledge corpus). By default they persist under `~/.claude/projects/`, where importers like Codex pick them up as user chats; set this to a dedicated directory (e.g. `~/.memindex/observer-claude`) to keep them out. Credentials are unaffected — the worker keeps reading your default login and injects a fresh OAuth token at each spawn, so the directory itself never needs to be logged in. Only honored while `MEMINDEX_CLAUDE_CONFIG_DIR` is unset (an explicit profile keeps its transcripts beside its credentials by design). Two things to know: a token-injected subprocess cannot refresh the token itself — capture pauses with the usual re-login notice if your Claude Code login expires — and sessions recorded before you set this cannot be resumed — a corpus primed before enabling this misses its resume once, and its next query recovers automatically through the existing reprime path into a fresh session here. To carry the old session over instead of starting fresh, move the store first: `mkdir -p <dir>/projects && mv ~/.claude/projects/-<munged-home>-memindex-observer-sessions <dir>/projects/`. |
 
-### Grok Bot Brainbeat Webhook
-
-Optional. Set `MEMINDEX_GROK_BOT_WEBHOOK_URL` and MemIndex POSTs every observation that matches the Grok Bot awareness triggers (`MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES` / `MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS`, default types `decision,bugfix,security_alert,sensitive`) to that URL. It is independent of every Telegram setting.
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `MEMINDEX_GROK_BOT_WEBHOOK_URL` | — | Receiver for brainbeat POSTs; empty = off. File/env only, masked by `GET /api/settings` |
-| `MEMINDEX_GROK_BOT_WEBHOOK_SECRET` | — | Optional shared secret sent as `x-memindex-shared-secret`. File/env only, masked by `GET /api/settings` |
-
-Each matching observation is sent as one JSON POST:
-
-```json
-{
-  "event": "memindex.brainbeat",
-  "observation_id": 1234,
-  "type": "security_alert",
-  "title": "PII exposure in logs",
-  "subtitle": "Raw token printed in retry path",
-  "project": "payments-service",
-  "concepts": ["auth", "logging"],
-  "why_fired": {
-    "matched_type": true,
-    "matched_concepts": ["auth"]
-  },
-  "timestamp": "2026-09-02T02:56:46.087Z"
-}
-```
-
-POSTs are sent concurrently and each times out after 5 seconds. Redirects are refused, so the shared secret and the observation only ever go to the configured URL; put the receiver's final address in the setting. A failure is logged with the receiver's origin and a short reason only (never the full URL) and never blocks observation storage or other notifications.
-
 ### Near-Duplicate Deduplication
 
 Opt-in (off by default) dedup of observations whose titles describe the same recurring
@@ -324,7 +294,7 @@ Configure the active workflow mode and language.
 **Email Investigation Mode:**
 ```json
 {
-  "MEMINDEX_MODE": "email-investigation"
+  "MEMINDEX_MODE": "code--es"
 }
 ```
 

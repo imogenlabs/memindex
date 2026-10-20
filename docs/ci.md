@@ -17,6 +17,44 @@ measure all four again and set each minimum to `floor(N * 0.95)`, using Bun's re
 tests. Compare the total too: a reshuffle can shrink one shard while growing another. A missing summary or a run
 that stopped early needs investigation before changing a guard.
 
+### Calibration after AMEM-93 removals (19 Oct 2026)
+
+The archived non-memory features and their dedicated tests were removed. Bun 1.4.3
+completed all four file partitions under the worktree-only OS write/delete guard.
+Shards 1–3 used `bun test tests --shard=N/4 --timeout 30000`; shard 4 used the same
+command with `--isolate --no-orphans` after its initial run stalled in the context
+writer. The writer now skips nonexistent folders before scanning source ancestors;
+all 75 context regressions pass. No test bodies were filtered or newly skipped.
+These runs did not collect coverage; they measure test counts only.
+
+| Shard | Tests | Files | Minimum | Passed | Skipped | Failed | Errors |
+|-------|------:|------:|--------:|-------:|--------:|-------:|-------:|
+| 1 | 2253 | 229 | 2140 | 2192 | 14 | 47 | 0 |
+| 2 | 2210 | 229 | 2099 | 2175 | 19 | 16 | 0 |
+| 3 | 2232 | 229 | 2120 | 2186 | 15 | 31 | 2 |
+| 4 | 2192 | 228 | 2082 | 2163 | 9 | 20 | 1 |
+| Total | 8887 | 915 | | 8716 | 57 | 114 | 3 |
+
+The fourth partition falls below its inherited floor; all four minima are reset to
+`floor(reported tests * 0.95)`. These are complete count measurements, **not passing
+full-suite evidence**. Broader failures include process identity, adoption, installer
+and browser fixtures. The OS guard blocks `ps` even for the calling process; browser
+readiness also failed in a separate probe. Other failures remain undiagnosed. Linux
+CI must validate the normal shard commands; a count floor does not waive assertions.
+
+The complete affected-file run passed **949 tests across 68 files**, covering memory
+storage, session ingestion, providers, settings, context writers and repository guards.
+Worker/viewer typecheck, build, shipped-content checks and the shared preflight passed.
+A settings rejection fixture now seeds an existing disposable document before asserting
+that an invalid value leaves it unchanged; first-use settings reads can create defaults.
+The five hand-maintained skill trees pass the new drift check. `site/` is unchanged.
+
+Verification used disposable HOME, caches and temporary directories inside this
+worktree, with Git and CommonJS fixture boundaries. It did not update the installed
+plugin or live memory stores. Raw local logs are `.scratch/logs/v143-shard-1.log`
+through `v143-shard-3.log`, `v143-shard-4-final.log`, `affected-final.log` and their
+status records. Incomplete runs and registration-only experiments were excluded.
+
 ### Calibration after the latest AMEM-113 merge (19 Oct 2026)
 
 Merging `origin/main` at `d47f21ea` combined Codex startup memory with the incoming

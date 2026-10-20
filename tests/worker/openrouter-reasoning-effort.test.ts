@@ -15,7 +15,7 @@ import { logger } from '../../src/utils/logger.js';
 
 // MEMINDEX_OPENROUTER_REASONING_EFFORT (#3001, #2995): a typed reasoning
 // control for openrouter.ai. Unset sends nothing; it never reaches a custom
-// gateway, and never overrides a wrap-up's own control.
+// gateway.
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const base = {
@@ -65,11 +65,6 @@ describe('buildOpenRouterRequestBody reasoning effort', () => {
     expect(body.reasoning).toEqual({ enabled: false });
   });
 
-  it('never overrides a Telegram wrap-up\'s own reasoning control', () => {
-    const body = buildOpenRouterRequestBody({ ...base, apiUrl: OPENROUTER_URL, plainText: true, reasoningEffort: 'high' });
-    expect(body.reasoning).toEqual({ enabled: false });
-    expect(body.response_format).toEqual({ type: 'text' });
-  });
 });
 
 describe('parseOpenRouterReasoningEffort', () => {

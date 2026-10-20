@@ -6,11 +6,8 @@ import { SessionMessageBuffer, type SummaryOutcome } from './SessionMessageBuffe
 import { getSdkProcessForSession, ensureSdkProcessExit } from '../../supervisor/process-registry.js';
 import { getSupervisor } from '../../supervisor/index.js';
 import { telemetryBuffer } from '../telemetry/buffer.js';
-import { deliverSessionWrapup, type TelegramWrapupFormatter } from '../integrations/TelegramWrapupNotifier.js';
 import { MAX_LLM_TIMEOUT_MS, resolveLlmTimeoutMs } from './retry.js';
 import type { ToolUseDisposition } from '../sqlite/tool-uses.js';
-
-export const SESSION_END_WRAPUP_GRACE_MS = 5_000;
 
 export interface TransportResumeClock {
   setTimeout(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>;
@@ -46,7 +43,6 @@ export class SessionManager {
   private dbManager: DatabaseManager;
   private sessions: Map<number, ActiveSession> = new Map();
   private onPendingMutate?: () => void;
-  private telegramWrapupFormatter: TelegramWrapupFormatter | null = null;
   private readonly buffer = new SessionMessageBuffer(() => this.onPendingMutate?.());
   private generatorStarter: ((sessionDbId: number, source: string) => void | Promise<void>) | null = null;
   private transportResumes = new Map<number, TransportResumeState>();
@@ -301,10 +297,6 @@ export class SessionManager {
     }
   }
 
-  setTelegramWrapupFormatter(formatter: TelegramWrapupFormatter): void {
-    this.telegramWrapupFormatter = formatter;
-  }
-
   initializeSession(
     sessionDbId: number,
     currentUserPrompt?: string,
@@ -464,63 +456,6 @@ export class SessionManager {
 
   isSessionDeleting(sessionDbId: number): boolean {
     return this.deletingSessions.has(sessionDbId);
-  }
-
-  private deliverSessionWrapupInBackground(sessionDbId: number): void {
-    const formatSummary = this.telegramWrapupFormatter;
-    if (!formatSummary) {
-      logger.warn('TELEGRAM', 'Telegram session wrap-up formatter is unavailable', {
-        sessionId: sessionDbId,
-      });
-      return;
-    }
-
-    void deliverSessionWrapup({
-      sessionStore: this.dbManager.getSessionStore(),
-      sessionDbId,
-      formatSummary,
-    }).catch((error: unknown) => {
-      logger.warn('TELEGRAM', 'Failed to deliver Telegram session wrap-up from SessionManager', {
-        sessionId: sessionDbId,
-      }, error instanceof Error ? error : new Error(String(error)));
-    });
-  }
-
-  private takeRequestedSessionWrapup(session: ActiveSession): boolean {
-    if (session.telegramWrapupTimer != null) {
-      clearTimeout(session.telegramWrapupTimer);
-      session.telegramWrapupTimer = null;
-    }
-
-    return session.telegramWrapupRequestedAt != null;
-  }
-
-  /** SessionEnd is the sole producer of this marker; Stop only queues a summary. */
-  async requestSessionWrapup(sessionDbId: number): Promise<void> {
-    const session = this.getSession(sessionDbId);
-    if (!session) {
-      this.deliverSessionWrapupInBackground(sessionDbId);
-      return;
-    }
-
-    session.telegramWrapupRequestedAt = Date.now();
-    if (session.telegramWrapupTimer != null) {
-      clearTimeout(session.telegramWrapupTimer);
-    }
-    session.telegramWrapupTimer = setTimeout(() => {
-      session.telegramWrapupTimer = null;
-      this.deliverSessionWrapupInBackground(sessionDbId);
-    }, SESSION_END_WRAPUP_GRACE_MS);
-    session.telegramWrapupTimer.unref?.();
-  }
-
-  /** Called after a summary write; the SessionEnd marker preserves Stop-only silence. */
-  deliverRequestedSessionWrapup(sessionDbId: number): void {
-    const session = this.getSession(sessionDbId);
-    if (session?.telegramWrapupRequestedAt == null) {
-      return;
-    }
-    this.deliverSessionWrapupInBackground(sessionDbId);
   }
 
   /**
@@ -724,9 +659,6 @@ export class SessionManager {
         }
       }
 
-      if (this.takeRequestedSessionWrapup(session)) {
-        this.deliverSessionWrapupInBackground(sessionDbId);
-      }
       this.clearTransportResume(sessionDbId);
       this.logParkedMessagesEndingWithSession(sessionDbId);
       this.disposeSessionBuffer(sessionDbId);
@@ -777,10 +709,6 @@ export class SessionManager {
     if (session.respawnTimer) {
       clearTimeout(session.respawnTimer);
       session.respawnTimer = undefined;
-    }
-
-    if (this.takeRequestedSessionWrapup(session)) {
-      this.deliverSessionWrapupInBackground(sessionDbId);
     }
 
     this.clearTransportResume(sessionDbId);

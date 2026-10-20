@@ -8,20 +8,6 @@ import { isOpenRouterApiUrl } from './openrouter-base-url.js';
 import { withLegacySettingKeys } from './env-compat.js';
 import { settingsTarget, withoutStaleRootCopies } from './settings-document.js';
 
-// A fresh settings.json is seeded with EVERY default (see loadFromFile), and
-// persisted values then win over DEFAULTS. So any install created after the
-// Telegram notifier shipped (#2084) has that era's trigger list frozen on
-// disk, and adding a type to the default list can never reach it — the new
-// type would silently never notify. Rewrite the one exact legacy value to the
-// current default; any other list is user-customized and is left untouched.
-//
-// This cannot distinguish a user who deliberately set exactly 'security_alert'
-// from the seeded default — they read identically. Such a user is migrated and
-// starts receiving `sensitive` notifications, which is the recoverable side of
-// the trade: it is opt-out via this same key, whereas the alternative leaves
-// the feature dead on arrival for every pre-existing install.
-const LEGACY_TELEGRAM_TRIGGER_TYPES = 'security_alert';
-
 // OpenRouter retires `:free` model ids on its own schedule, and the same seeding
 // (every default written on first load, persisted values winning over
 // DEFAULTS) freezes the shipped OpenRouter default on disk. When that id is
@@ -91,7 +77,7 @@ export const DEFAULT_LLM_TIMEOUT_MS = 180_000;
  * choice and is left untouched.
  *
  * It runs once per settings file and key (see the marker below), so a "30000"
- * the user sets afterwards is kept. The first run, like the Telegram migration,
+ * the user sets afterwards is kept. The first run
  * cannot tell a deliberately kept "30000" from the seeded one. The trade favors
  * the recoverable side: a deadline that is too long only delays noticing a hung
  * request, one that is too short discards work that may be paid for, and any
@@ -275,20 +261,10 @@ export interface SettingsDefaults {
   // GET /api/observations to holders of this secret. Mint with:
   //   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
   MEMINDEX_TV_TOKEN: string;
-  MEMINDEX_TELEGRAM_ENABLED: string;
-  MEMINDEX_TELEGRAM_BOT_TOKEN: string;
-  MEMINDEX_TELEGRAM_CHAT_ID: string;
-  MEMINDEX_TELEGRAM_WRAPUPS_ENABLED: string;
-  MEMINDEX_TELEGRAM_OBSERVATION_ALERTS_ENABLED: string;
-  MEMINDEX_TELEGRAM_WRAPUP_ROUTES: string;
-  MEMINDEX_TELEGRAM_TRIGGER_TYPES: string;
-  MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS: string;
   MEMINDEX_GROK_BOT_AWARENESS_ENABLED: string;
   MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: string;
   MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: string;
   MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: string;
-  MEMINDEX_GROK_BOT_WEBHOOK_URL: string;
-  MEMINDEX_GROK_BOT_WEBHOOK_SECRET: string;
   MEMINDEX_GROK_BOT_INJECT_ENABLED: string;
   MEMINDEX_GROK_BOT_INJECT_AGENT_IDS: string;
   MEMINDEX_GROK_BOT_INJECT_TIER: string;
@@ -494,23 +470,11 @@ export class SettingsDefaultsManager {
     // GET /api/observations to holders of this secret. Mint with:
     //   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
     MEMINDEX_TV_TOKEN: '',
-    MEMINDEX_TELEGRAM_ENABLED: 'true',
-    MEMINDEX_TELEGRAM_BOT_TOKEN: '',
-    MEMINDEX_TELEGRAM_CHAT_ID: '',
-    MEMINDEX_TELEGRAM_WRAPUPS_ENABLED: 'true', // Session-end wrap-ups require an explicit project route before sending.
-    MEMINDEX_TELEGRAM_OBSERVATION_ALERTS_ENABLED: 'false', // Existing per-observation Telegram alerts are opt-in.
-    MEMINDEX_TELEGRAM_WRAPUP_ROUTES: '{}', // JSON project-to-Telegram-route map; entries may carry bot-token overrides.
-    MEMINDEX_TELEGRAM_TRIGGER_TYPES: 'security_alert,sensitive',
-    MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS: '',
     MEMINDEX_GROK_BOT_AWARENESS_ENABLED: 'false',
     // Off by default; opt-in by setting the enable flag and agent IDs.
     MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: '',
     MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'decision,bugfix,security_alert,sensitive',
     MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: '',
-    // Optional brainbeat webhook: awareness-trigger matches are POSTed here
-    // (off while empty). File/env only; both are masked on GET /api/settings.
-    MEMINDEX_GROK_BOT_WEBHOOK_URL: '',
-    MEMINDEX_GROK_BOT_WEBHOOK_SECRET: '',
     // Live Grok Bot Memory INDEX. Worker writes zz-memindex-inject.md as
     // observations land. Default off; no-op when no Grok Bot seats exist.
     MEMINDEX_GROK_BOT_INJECT_ENABLED: 'false',
@@ -649,28 +613,6 @@ export class SettingsDefaultsManager {
           } catch (error: unknown) {
             console.warn('[SETTINGS] Failed to auto-migrate settings file:', settingsPath, error instanceof Error ? error.message : String(error));
             // Continue with in-memory migration even if write fails
-          }
-        }
-      }
-
-      if (flatSettings.MEMINDEX_TELEGRAM_TRIGGER_TYPES === LEGACY_TELEGRAM_TRIGGER_TYPES) {
-        flatSettings = {
-          ...flatSettings,
-          MEMINDEX_TELEGRAM_TRIGGER_TYPES: this.DEFAULTS.MEMINDEX_TELEGRAM_TRIGGER_TYPES,
-        };
-
-        if (!options.readOnly) {
-          try {
-            writeJsonFileAtomic(
-              settingsPath,
-              hasPeerRootKeys ? { ...writableRoot, env: flatSettings } : flatSettings,
-              { mode: 0o600 },
-            );
-            // stderr, never stdout — same JSON-on-stdout contract as above.
-            console.warn('[SETTINGS] Migrated Telegram trigger types off the legacy default:', settingsPath);
-          } catch (error: unknown) {
-            console.warn('[SETTINGS] Failed to migrate Telegram trigger types:', settingsPath, error instanceof Error ? error.message : String(error));
-            // Continue with the in-memory migration even if the write fails
           }
         }
       }

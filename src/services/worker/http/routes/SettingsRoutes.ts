@@ -43,8 +43,6 @@ const SECRET_SETTING_KEYS = new Set([
   'MEMINDEX_OPENAI_COMPAT_API_KEYS',
   'MEMINDEX_CHROMA_API_KEY',
   'MEMINDEX_CLOUD_SYNC_TOKEN', // Redact retired credentials still present in old settings documents.
-  'MEMINDEX_TELEGRAM_BOT_TOKEN',
-  'MEMINDEX_TELEGRAM_WRAPUP_ROUTES',
   'MEMINDEX_SERVER_API_KEY',
   'MEMINDEX_SERVER_BETA_API_KEY',
   'MEMINDEX_TV_TOKEN',
@@ -52,10 +50,6 @@ const SECRET_SETTING_KEYS = new Set([
   // Nothing reads it, but a file that carries it still never echoes it.
   'MEMINDEX_PRO_MEMORY_KEY',
   'MEMINDEX_REDIS_URL',
-  // Brainbeat webhook: the shared secret, and the URL (it can carry userinfo
-  // or query tokens). Both are file/env only — never on the POST whitelist.
-  'MEMINDEX_GROK_BOT_WEBHOOK_SECRET',
-  'MEMINDEX_GROK_BOT_WEBHOOK_URL',
 ]);
 
 function maskSecretString(value: string): string {
@@ -234,7 +228,7 @@ export class SettingsRoutes extends BaseRouteHandler {
     // of these. Secrets stay off this list except the two provider keys the
     // viewer Settings UI must save (Gemini / OpenRouter); those are masked on
     // GET and an unchanged mask is skipped on POST. Observation TV / Chroma /
-    // Telegram / Redis tokens remain file/env only.
+    // Redis tokens remain file/env only.
     //
     // Executable spawn paths (CLAUDE_CODE_PATH, MEMINDEX_CODEX_PATH,
     // MEMINDEX_CHROMA_UVX_PATH) are also

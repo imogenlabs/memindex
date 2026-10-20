@@ -375,7 +375,7 @@ describe('ResponseProcessor', () => {
       expect(broadcastIds).toEqual([7]);
     });
 
-    it('drops a title-less observation before storing, so Chroma and the brainbeat webhook get the right ids', async () => {
+    it('drops a title-less observation before storing, so memory sync and broadcasts get the right ids', async () => {
       // Like the real store: one id per TITLED observation it is handed. Before
       // the fix the untitled one was handed over too, and every later id shifted
       // onto the wrong parsed observation.
@@ -388,10 +388,6 @@ describe('ResponseProcessor', () => {
           createdAtEpoch: 1700000000000,
         } as StorageResult;
       });
-      extraMockSettings = {
-        MEMINDEX_GROK_BOT_WEBHOOK_URL: 'https://bot.example/hook',
-        MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'discovery',
-      };
       const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 202 }));
       const responseText = `
         <observation>
@@ -419,9 +415,7 @@ describe('ResponseProcessor', () => {
       expect(stored.map(observation => observation.title)).toEqual(['First finding', 'Third finding']);
       expect(mockChromaSyncObservation.mock.calls.map(call => [call[0], (call[3] as { title: string }).title]))
         .toEqual([[101, 'First finding'], [102, 'Third finding']]);
-      const webhookPayloads = fetchSpy.mock.calls.map(call => JSON.parse(String((call[1] as RequestInit).body)));
-      expect(webhookPayloads.map(payload => [payload.observation_id, payload.title]))
-        .toEqual([[101, 'First finding'], [102, 'Third finding']]);
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it('should parse multiple observations from response', async () => {

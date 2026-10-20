@@ -119,16 +119,7 @@ function deepMerge(base, override) {
   return result;
 }
 
-function splitCsv(value) {
-  return String(value ?? '')
-    .split(',')
-    .map(item => item.trim())
-    .filter(Boolean);
-}
 
-function mergeCsv(existing, additions) {
-  return [...new Set([...splitCsv(existing), ...additions])].join(',');
-}
 
 function requireString(value, label, allowEmpty = false) {
   if (typeof value !== 'string' || (!allowEmpty && value.trim().length === 0)) {
@@ -180,7 +171,7 @@ function timestamp() {
 }
 
 const args = parseArgs(process.argv.slice(2));
-if (!args.mode) fail('usage: install-mode.mjs --mode <draft.json> [--mode-id <id>] [--telegram-types <csv>] [--telegram-concepts <csv>] [--dry-run]');
+if (!args.mode) fail('usage: install-mode.mjs --mode <draft.json> [--mode-id <id>] [--dry-run]');
 
 const sourcePath = path.resolve(args.mode);
 if (!existsSync(sourcePath)) fail(`draft mode file not found: ${sourcePath}`);
@@ -216,15 +207,8 @@ if (inheritanceParts.length === 2) {
 
 validateMergedMode(merged);
 
-const typeIds = new Set(merged.observation_types.map(item => item.id));
-const conceptIds = new Set(merged.observation_concepts.map(item => item.id));
-const telegramTypes = splitCsv(args['telegram-types']);
-const telegramConcepts = splitCsv(args['telegram-concepts']);
-for (const type of telegramTypes) if (!typeIds.has(type)) fail(`Telegram trigger type is not in this mode: ${type}`);
-for (const concept of telegramConcepts) if (!conceptIds.has(concept)) fail(`Telegram trigger concept is not in this mode: ${concept}`);
-
 if (args['dry-run']) {
-  console.log(JSON.stringify({ ok: true, dryRun: true, modeId, sourcePath, destinationPath, telegramTypes, telegramConcepts }, null, 2));
+  console.log(JSON.stringify({ ok: true, dryRun: true, modeId, sourcePath, destinationPath }, null, 2));
   process.exit(0);
 }
 
@@ -249,11 +233,6 @@ if (existsSync(settingsPath)) {
   chmodSync(settingsBackup, 0o600);
 }
 if (!args['no-activate']) settings.MEMINDEX_MODE = modeId;
-if (telegramTypes.length > 0 || telegramConcepts.length > 0) {
-  settings.MEMINDEX_TELEGRAM_ENABLED = 'true';
-  settings.MEMINDEX_TELEGRAM_TRIGGER_TYPES = mergeCsv(settings.MEMINDEX_TELEGRAM_TRIGGER_TYPES, telegramTypes);
-  settings.MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS = mergeCsv(settings.MEMINDEX_TELEGRAM_TRIGGER_CONCEPTS, telegramConcepts);
-}
 atomicWriteJson(settingsPath, settings);
 
 console.log(JSON.stringify({
@@ -262,7 +241,5 @@ console.log(JSON.stringify({
   modeName: merged.name,
   installedAt: destinationPath,
   activated: !args['no-activate'],
-  telegramTypes,
-  telegramConcepts,
   backups: { mode: modeBackup, settings: settingsBackup },
 }, null, 2));

@@ -1,3 +1,4 @@
+import { isMemIndexSourcePath } from './repository-context-guard.js';
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync } from 'fs';
 import { join } from 'path';
@@ -63,6 +64,7 @@ export function unregisterCursorProject(registryFile: string, projectName: strin
 }
 
 export function writeContextFile(workspacePath: string, context: string): void {
+  if (isMemIndexSourcePath(workspacePath)) return;
   const rulesDir = join(workspacePath, '.cursor', 'rules');
   const rulesFile = join(rulesDir, 'memindex-context.mdc');
   const tempFile = `${rulesFile}.tmp`;

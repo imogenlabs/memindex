@@ -2,6 +2,7 @@
 import path from 'path';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { toBmpSafe } from './bmp-safe.js';
+import { isMemIndexSourcePath } from './repository-context-guard.js';
 
 export const CONTEXT_TAG_OPEN = '<memindex-context>';
 export const CONTEXT_TAG_CLOSE = '</memindex-context>';
@@ -45,6 +46,7 @@ export function injectContextIntoMarkdownFile(
   contextContent: string,
   headerLine?: string,
 ): void {
+  if (isMemIndexSourcePath(filePath)) return;
   const parentDirectory = path.dirname(filePath);
   mkdirSync(parentDirectory, { recursive: true });
 

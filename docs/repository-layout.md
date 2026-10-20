@@ -1,75 +1,70 @@
 # Repository layout decisions
 
-The [repository map](../README.md#repository-map) lists every tracked top-level
-folder, including hidden folders, and each package under `integrations/`.
-MemIndex maintains the retained code and integrations; that does not change the
-authorship or required notices of inherited code. A directory is not dead merely because the worker does not import it.
+The [repository map](../README.md#repository-map) explains every tracked root
+entry and every agent package under `integrations/`. The public product remembers
+what an agent did. `site/` stays here; moving it is separate work.
 
-## Retained features and distribution inputs
+## Runtime and distribution
 
-`package.json` explicitly ships the plugin, agent marketplace manifests,
-OpenClaw, OMP, Hermes, Pi and DeepSeek Harness assets. The build reads their
-manifests, bundles integration code and checks distribution inputs. In particular,
-`integrations/pi/` contains required attribution rather than extension source;
-the source lives under `src/integrations/`.
+`src/` contains the worker, server, CLI, viewer and agent adapters. `plugin/`
+contains the main plugin's hooks, built scripts, viewer and memory modes.
+Agent packages already live under `integrations/`; this cleanup does not move them.
+Pi's source is under `src/integrations/`; `integrations/pi/` carries the required
+attribution. Inherited code retains its license and notices.
 
-`scripts/check-shipped-content.cjs` checks the main plugin and the Cowork, Cursor,
-Grok Bot and OpenClaw distributions. `tests/infrastructure/plugin-distribution.test.ts`
-and `tests/infrastructure/maintainer-skills-not-shipped.test.ts` also read plugin
-paths. Their presence is intentional, including the five skill trees under these
-distributions. This inventory does not claim those copies are generated or kept
-identical by a build step.
+`package.json`, `scripts/build-hooks.js`, `scripts/sync-plugin-manifests.js` and
+`tests/infrastructure/plugin-distribution.test.ts` define and verify packaging.
+`docs/` holds architecture and operating guides, public documentation sources,
+reference material and pricing datasets. `docker/` holds container build inputs
+and test overlays; the main stack remains `docker-compose.yml` in the root.
+The transcript watcher example and receipt-join guide live in `docs/`.
 
-`cursor-hooks/README.md` documents a manual shell-hook installation in addition
-to the installer implemented under `src/services/integrations/`. `ragtime/` is an
-executable email-corpus processor, not a dataset or an empty scaffold. Both stay.
+## Removed material
 
-`plugin/modes/` includes translated coding modes, email investigation, law study
-and token observation. These are features and remain in place. The notification
-and bot integrations under `src/services/integrations/` also remain. This cleanup
-does not remove behavior. Agent packages live under `integrations/`.
+The inherited planning folders, email-corpus processor, legacy Cursor shell
+scripts, upstream issue and pull request records, specialist email/law/token modes,
+and root screenshots and lane report were parked byte for byte in the private
+archive `memindex-cloud/parked/memindex-public-2026-10-19/` before removal here.
+The current Cursor installer and integration remain; the public Cursor guide
+explains their hook coverage and context refresh behavior in our own words.
+`CHANGELOG.md` begins with the first MemIndex release line.
 
-## Supporting folders
+Telegram notification delivery and the Grok Bot notification webhook are removed
+from the worker, providers and settings. Capture, summary storage, search and
+Grok Bot memory capture/context integration remain. The old notification ledger
+schema is inert and retained so existing databases are not destructively changed.
 
-The CI workflows read `scripts/`, `src/`, `tests/`, `docker/`, `integrations/hermes/`,
-`integrations/openclaw/` and `site/`. `vitest.config.ts` selects `vitest/*.test.ts`;
-`tests/integration/opencode-installer.test.ts` reads
-`fixtures/hosts/opencode-mcp.json`. `scripts/eval-read-gate.ts` reads `evals/`.
-Those evaluation cases include the earlier Read-blocking behavior; their presence
-does not describe the current hook, which allows native reads through.
+## Generated context and root guard
 
-`docs/` includes architecture and public documentation sources, decisions,
-historical references, presentation images and expense-pricing datasets. The
-price dataset generator is `scripts/openrouter-price-history/build-dataset.py`;
-README translation tooling is under `scripts/translate-readme/`. These are
-supporting material, not runtime storage of a user's memory.
+Generated `WARP.md`, `.agent/rules/` and `.windsurf/rules/` snapshots are ignored.
+Context writers refuse to write managed memory into a MemIndex source repository,
+including nested paths and symlink aliases. They still work in consumer projects.
+Maintainer-written `AGENTS.md` and `CLAUDE.md` remain source documentation.
 
-The hidden plugin folders provide host discovery and manifests.
-`scripts/sync-plugin-manifests.js` reads the Claude Code, Codex, Qoder and Cursor
-manifests; the Grok Bot manifest points into `integrations/grok-bot/`.
-`.agents/plugins/marketplace.json` is explicitly included in the npm package.
+CI runs `scripts/check-repository-root.cjs`. Every root file and folder must have
+an explanation in the README; images, lane reports and generated context are
+rejected even if explained. Its self-test and repository-hygiene test plant a
+screenshot and unexplained folder and require failure.
 
-## Workspace and historical material
+## Skill copy provenance and drift
 
-`.agent/` and `.windsurf/` hold empty memory-rule placeholders for agent
-workspaces. `.codex/config.toml` is maintainer MCP configuration with local paths,
-not a portable installation guide. `.claude/` retains maintainer commands,
-permissions, a release skill and an earlier installer plan. These are explained
-here rather than treated as unused product code.
+The five trees are `plugin/skills/`, `integrations/cowork/skills/`,
+`integrations/cursor/skills/`, `integrations/grok-bot/skills/` and
+`integrations/openclaw/skills/`. These are hand-maintained copies, not generated
+by the build. The build copies only the onboarding explainer into the main skill;
+it does not generate or synchronize the skill trees.
 
-`.maestro/` contains inherited triage playbooks, not a runtime service.
-`scripts/old-name-allowlist.cjs` explicitly recognizes that directory as a
-historical record. The same gate recognizes `.plan/` and `.claude/plans/`, and
-`.npmignore` excludes `.plan/` and `.claude/` from distribution. Those references
-remain intact, so these records stay. They are not new MemIndex plans or
-instructions to execute.
+`scripts/check-skill-copies.cjs` compares every copied skill that also exists in
+`plugin/skills/`, including helper files, byte for byte. Host-only skills remain
+host-owned. Three host-specific `mem-search` instructions deliberately differ;
+`scripts/skill-copy-overrides.json` records the reason and hashes of both the
+source and adaptation. Changing either side requires reconciling that exception.
+CI checks drift, and tests prove changed, missing and extra shared files fail.
 
-## Removed leftover
+## Verification and scope
 
-Only `.claude/reports/test-audit-2026-01-05.md` was removed: a one-time report
-scoring an earlier set of 41 test files, with recommendations rather than
-executable tests or current operating instructions. A case-insensitive tracked
-text search at the pre-cleanup commit found zero references outside the report
-to its filename, its `test-audit` stem or its title. The commit body records the
-exact search and base revision. None of the tests discussed in that report was
-removed or changed.
+`tests/`, `vitest/`, `fixtures/` and `evals/` support automated checks. Historical
+Read-gate evaluation cases do not describe the current pass-through Read hook.
+Local verification for this ticket is explicitly authorized in this worktree,
+with a disposable HOME, caches and temporary directories and an OS write/delete
+guard. It does not use installed plugin files or live memory data.

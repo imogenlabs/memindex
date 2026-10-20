@@ -1,3 +1,4 @@
+import { isMemIndexSourcePath } from '../../utils/repository-context-guard.js';
 
 import path from 'path';
 import { homedir } from 'os';
@@ -81,6 +82,7 @@ export function unregisterWindsurfProject(workspacePath: string): void {
 }
 
 export function writeWindsurfContextFile(workspacePath: string, context: string): void {
+  if (isMemIndexSourcePath(workspacePath)) return;
   const rulesDir = path.join(workspacePath, '.windsurf', 'rules');
   const rulesFile = path.join(rulesDir, 'memindex-context.md');
   const tempFile = `${rulesFile}.tmp`;
@@ -243,7 +245,7 @@ async function setupWindsurfProjectContext(workspaceRoot: string): Promise<void>
     }
   }
 
-  if (!contextGenerated) {
+  if (!contextGenerated && !isMemIndexSourcePath(workspaceRoot)) {
     const rulesDir = path.join(workspaceRoot, '.windsurf', 'rules');
     mkdirSync(rulesDir, { recursive: true });
     const rulesFile = path.join(rulesDir, 'memindex-context.md');

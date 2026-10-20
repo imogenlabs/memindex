@@ -23,8 +23,4 @@ describe('streaming fields in the OpenRouter request body', () => {
     }
   });
 
-  it('keeps it on a Telegram wrap-up too', () => {
-    expect(buildOpenRouterRequestBody({ ...base, apiUrl: 'https://gateway.example/v1/chat/completions', plainText: true }).stream)
-      .toBe(true);
-  });
 });
