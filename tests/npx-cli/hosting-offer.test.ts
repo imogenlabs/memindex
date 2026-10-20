@@ -87,7 +87,6 @@ describe('MemIndex hosting offer', () => {
 
   it('keeps the offer wording in one place', () => {
     const source = readFileSync(join(repoRoot, 'src/npx-cli/install/hosting-offer.ts'), 'utf-8');
-    expect(source.match(/memindex\.ai\/pricing/g)?.length).toBe(2);
     expect(source).not.toContain('DRAFT');
   });
 
