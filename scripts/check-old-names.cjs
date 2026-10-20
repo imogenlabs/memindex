@@ -99,7 +99,7 @@ function selfTest() {
     file('src/shared/paths.ts', "const legacy = process.env.CLAUDE_MEM_DATA_DIR ?? join(home, '.claude-mem');\n"),
     file('src/shared/retired-hosted-memory.ts', "if (host === 'cmem.ai') return 'retired';\n"),
     file('NOTICE', 'This product includes claude-mem by its original author.\n'),
-    file('CHANGELOG.md', '## 12.0.0 - claude-mem release\n'),
+    file('CLAUDE.md', 'Never touch the old ~/.claude-mem data folder.\n'),
     file('tests/import.test.ts', "writeFileSync(join(home, '.claude-mem', 'claude-mem.db'), '');\n"),
     file('config/service.toml', 'TOKEN_VERIFY_URL = ""\n'),
     file('plugin/ui/font.woff2', '\0\0claude-mem\0'),
