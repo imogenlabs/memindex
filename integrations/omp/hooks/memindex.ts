@@ -88,7 +88,7 @@ function setting(settings: Record<string, unknown>, key: string, fallback: strin
 function resolveMemIndexDataDir(): string {
   const defaultDir = join(homedir(), ".memindex");
   const configured = setting(readMemIndexSettings(defaultDir), "MEMINDEX_DATA_DIR", defaultDir);
-  return configured === "~" ? homedir() : configured.startsWith("~/") ? join(homedir(), configured.slice(2)) : configured;
+  return configured === "~" ? homedir() : configured.startsWith("~/") || configured.startsWith("~\\") ? join(homedir(), configured.slice(2)) : configured;
 }
 
 function resolveWorkerBase(): string {
