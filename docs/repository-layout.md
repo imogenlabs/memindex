@@ -21,6 +21,10 @@ The transcript watcher example and receipt-join guide live in `docs/`.
 
 ## Removed material
 
+The inherited Vercel installer deployment and its root `install/` assets are
+removed (AMEM-121). Installation uses the published npm package; the OpenClaw
+installer remains under `integrations/openclaw/`.
+
 The inherited planning folders, email-corpus processor, legacy Cursor shell
 scripts, upstream issue and pull request records, specialist email/law/token modes,
 and root screenshots and lane report were parked byte for byte in the private

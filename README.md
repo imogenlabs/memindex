@@ -68,7 +68,6 @@ below. See [layout decisions and reference evidence](docs/repository-layout.md).
 - `docs/` — Architecture, operating guides, reference material and documentation sources.
 - `evals/` — Read-hook evaluation cases and fixtures, including historical blocking behavior.
 - `fixtures/` — OpenCode MCP configuration fixture consumed by installer tests.
-- `install/` — Hosted bootstrap installer assets and deployment configuration.
 - `integrations/` — Agent integration packages and their manifests, installers, skills, tests and required notices.
 - `integrations/cowork/` — Unlisted Cowork hook and skill package; its README describes its endpoint limitations.
 - `integrations/cursor/` — Cursor plugin package with hooks, skills and search configuration.
