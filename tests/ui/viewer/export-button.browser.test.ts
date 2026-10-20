@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { build } from 'esbuild';
 import express from 'express';
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore';
 import { DataRoutes } from '../../../src/services/worker/http/routes/DataRoutes';
@@ -120,12 +120,20 @@ for (const project of ['', 'alpha'] as const) {
         : 'Exported 3 sessions, 2 prompts, 3 observations, 1 summary');
 
       // The file the browser saved, read back the way `memindex import` reads it.
-      const fileDeadline = Date.now() + 15000;
+      // Chrome can create the final filename before writing its contents. Allow
+      // slow runners 10 s, and require a non-empty size stable for 500 ms.
+      const fileDeadline = Date.now() + 10000;
       let saved: string[] = [];
-      while (saved.length === 0) {
-        if (Date.now() > fileDeadline) throw new Error('The browser saved no export file');
+      let previousSize = 0;
+      let stableSince = Date.now();
+      while (true) {
+        if (Date.now() > fileDeadline) throw new Error('The browser export file did not become non-empty and stable');
         saved = existsSync(downloads) ? readdirSync(downloads).filter(name => name.endsWith('.memindex.jsonl')) : [];
-        if (saved.length === 0) await Bun.sleep(20);
+        const size = saved.length > 0 ? statSync(join(downloads, saved[0]!)).size : 0;
+        if (size !== previousSize || size === 0) stableSince = Date.now();
+        if (size > 0 && Date.now() - stableSince >= 500) break;
+        previousSize = size;
+        await Bun.sleep(100);
       }
       expect(saved[0]).toMatch(project ? /^memindex-export-alpha-/ : /^memindex-export-all-/);
       const { payload, exportVersion } = readExportFile(join(downloads, saved[0]!));
