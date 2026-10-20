@@ -85,9 +85,10 @@ describe('MemIndex hosting offer', () => {
     expect(JSON.stringify(hostingOfferLines('true'))).not.toMatch(upstreamService);
   });
 
-  it('is marked as a draft for Michael, in one place', () => {
+  it('keeps the offer wording in one place', () => {
     const source = readFileSync(join(repoRoot, 'src/npx-cli/install/hosting-offer.ts'), 'utf-8');
-    expect(source).toContain("DRAFT — needs Michael's yes");
+    expect(source.match(/memindex\.ai\/pricing/g)?.length).toBe(2);
+    expect(source).not.toContain('DRAFT');
   });
 
   it('is read from settings in the Next Steps screen and has no account step', () => {

@@ -11,9 +11,8 @@
  */
 
 /**
- * DRAFT — needs Michael's yes. This is the only sentence the installer says
- * about hosting; change it here and nowhere else. The price is the cheapest
- * plan on https://memindex.ai/pricing.
+ * The only sentence the installer says about hosting; change it here and
+ * nowhere else. The price is the cheapest plan on https://memindex.ai/pricing.
  */
 export const HOSTING_OFFER_LINE =
   'MemIndex hosting: we run it for you, from $30 a month, first 30 days free. https://memindex.ai/pricing';
