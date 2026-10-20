@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { getOrCreateWorkerSecret } from '../src/shared/worker-auth.js';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import registerMemIndexHook from '../integrations/omp/hooks/memindex.ts';
@@ -11,6 +11,7 @@ type CapturedRequest = {
   url: URL;
   path: string;
   body: Record<string, unknown>;
+  secret?: string | null;
 };
 
 type Reply = { status?: number; body?: Record<string, unknown> };
@@ -26,6 +27,7 @@ function installFetchCapture(
       url,
       path: url.pathname,
       body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+      secret: new Headers(init?.headers).get('X-Memindex-Secret'),
     });
     const reply = replyFor(url.pathname);
     return new Response(JSON.stringify(reply.body ?? {}), { status: reply.status ?? 200 });
@@ -179,6 +181,36 @@ describe('OMP MemIndex hook', () => {
     await drainMicrotasks();
 
     expect(requests[0]?.url.host).toBe('127.0.0.2:45678');
+  });
+
+  it.skipIf(process.platform === 'win32')('preserves a literal backslash data directory on POSIX for settings and authenticated capture', async () => {
+    const originalCwd = process.cwd();
+    const literalDir = join(dataDir, '~\\memory');
+    mkdirSync(literalDir);
+    const secret = getOrCreateWorkerSecret(literalDir);
+    writeFileSync(join(literalDir, 'settings.json'), JSON.stringify({
+      MEMINDEX_WORKER_PORT: '45681',
+    }));
+    const requests: CapturedRequest[] = [];
+    installFetchCapture(requests);
+    const handlers = registerHook();
+
+    try {
+      process.chdir(dataDir);
+      process.env.MEMINDEX_DATA_DIR = '~\\memory';
+      await handlers.session_start?.();
+      await handlers.before_agent_start?.({ prompt: 'record in the literal directory' }, { cwd: dataDir });
+      await drainMicrotasks();
+
+      const init = requests.find(request => request.path === '/api/sessions/init');
+      expect(init?.url.host).toBe('127.0.0.1:45681');
+      expect(init?.secret).toBe(secret);
+      expect(init?.body.prompt).toBe('record in the literal directory');
+    } finally {
+      await handlers.session_shutdown?.();
+      await drainMicrotasks();
+      process.chdir(originalCwd);
+    }
   });
 
   it('reads settings nested under env, and lets the environment win', async () => {

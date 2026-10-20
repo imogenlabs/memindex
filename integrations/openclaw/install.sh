@@ -660,6 +660,19 @@ resolve_release() {
   success "Found MemIndex ${RELEASE_VERSION}"
 }
 
+# Releases before the integrations move ship the adapter at openclaw/.
+release_plugin_dir() {
+  local package_dir="$1"
+  local layout
+  for layout in integrations/openclaw openclaw; do
+    if [[ -f "${package_dir}/${layout}/dist/index.js" && -f "${package_dir}/${layout}/openclaw.plugin.json" ]]; then
+      echo "${package_dir}/${layout}"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Download the release resolve_release chose into $1 and unpack it to
 # $1/release/package. The tarball is checked against the sha512 the registry
 # publishes for it before anything is unpacked, and nothing outside $1 is
@@ -701,12 +714,16 @@ fetch_release() {
   fi
 
   local required
-  for required in integrations/openclaw/dist/index.js integrations/openclaw/openclaw.plugin.json plugin/scripts/worker-service.cjs package.json; do
+  for required in plugin/scripts/worker-service.cjs package.json; do
     if [[ ! -f "${work}/release/package/${required}" ]]; then
       error "MemIndex ${version} is missing ${required}; nothing was installed."
       exit 1
     fi
   done
+  if ! release_plugin_dir "${work}/release/package" >/dev/null; then
+    error "MemIndex ${version} is missing OpenClaw plugin files in integrations/openclaw/ or openclaw/; nothing was installed."
+    exit 1
+  fi
 }
 
 install_plugin() {
@@ -735,7 +752,8 @@ install_plugin() {
     rm -rf "$existing_plugin_dir"
   fi
 
-  local plugin_src="${build_dir}/release/package/integrations/openclaw"
+  local plugin_src
+  plugin_src="$(release_plugin_dir "${build_dir}/release/package")"
 
   local installable_dir="${build_dir}/memindex-installable"
   mkdir -p "${installable_dir}/dist"
