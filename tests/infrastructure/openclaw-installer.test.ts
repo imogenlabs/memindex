@@ -97,13 +97,13 @@ describe.skipIf(process.platform === 'win32')('openclaw installer with no releas
  * A throwaway registry on disk shaped like registry.npmjs.org: `<source>/latest`
  * is the version document and `<source>/-/memindex-<v>.tgz` the tarball.
  */
-function fakeRegistry(work: string, { tamper = false } = {}): string {
+function fakeRegistry(work: string, { tamper = false, layout = 'integrations/openclaw' } = {}): string {
   const version = '9.9.9';
   const pkg = join(work, 'pkgsrc', 'package');
-  for (const dir of ['integrations/openclaw/dist', 'plugin/scripts']) mkdirSync(join(pkg, dir), { recursive: true });
+  for (const dir of [`${layout}/dist`, 'plugin/scripts']) mkdirSync(join(pkg, dir), { recursive: true });
   writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'memindex', version }));
-  writeFileSync(join(pkg, 'integrations/openclaw/dist/index.js'), 'export default {};\n');
-  writeFileSync(join(pkg, 'integrations/openclaw/openclaw.plugin.json'), JSON.stringify({ id: 'memindex' }));
+  writeFileSync(join(pkg, layout, 'dist/index.js'), 'export default {};\n');
+  writeFileSync(join(pkg, layout, 'openclaw.plugin.json'), JSON.stringify({ id: 'memindex' }));
   writeFileSync(join(pkg, 'plugin/scripts/worker-service.cjs'), '// worker\n');
 
   const source = join(work, 'registry', 'memindex');
@@ -143,16 +143,42 @@ function runInstallerSteps(work: string, source: string, steps: string) {
 }
 
 describe.skipIf(process.platform === 'win32')('openclaw installer downloads the published release', () => {
-  it('unpacks a release whose sha512 matches the registry', () => {
+  it.each(['openclaw', 'integrations/openclaw'])('unpacks a verified release with the %s layout', layout => {
     const work = mkdtempSync(join(tmpdir(), 'memindex-openclaw-release-'));
     try {
       const out = join(work, 'out');
       mkdirSync(out);
-      const result = runInstallerSteps(work, fakeRegistry(work), `resolve_release\nfetch_release "${out}"`);
+      const result = runInstallerSteps(work, fakeRegistry(work, { layout }), `resolve_release\nfetch_release "${out}"`);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('Checksum verified for MemIndex 9.9.9');
-      expect(existsSync(join(out, 'release/package/integrations/openclaw/dist/index.js'))).toBe(true);
+      expect(existsSync(join(out, 'release/package', layout, 'dist/index.js'))).toBe(true);
       expect(existsSync(join(out, 'release/package/plugin/scripts/worker-service.cjs'))).toBe(true);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['openclaw', 'integrations/openclaw'])('installs the plugin from the %s release layout', layout => {
+    const work = mkdtempSync(join(tmpdir(), 'memindex-openclaw-install-'));
+    try {
+      // Keep dependency installation and OpenClaw's CLI local to this fixture.
+      // The real installer must assemble and copy the right release files.
+      const result = runInstallerSteps(work, fakeRegistry(work, { layout }), `
+BUN_PATH=/usr/bin/true
+run_openclaw() {
+  if [[ "$1 $2" == "plugins install" ]]; then
+    mkdir -p "$MEMINDEX_EXTENSION_DIR"
+    cp -R "$3/." "$MEMINDEX_EXTENSION_DIR/"
+  fi
+}
+resolve_release
+install_plugin`);
+      expect(result.status).toBe(0);
+      const installed = join(result.home, '.openclaw/extensions/memindex');
+      expect(readFileSync(join(installed, 'dist/index.js'), 'utf8')).toBe('export default {};\n');
+      expect(JSON.parse(readFileSync(join(installed, 'openclaw.plugin.json'), 'utf8'))).toEqual({ id: 'memindex' });
+      expect(JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')).version).toBe('9.9.9');
+      expect(readFileSync(join(installed, 'plugin/scripts/worker-service.cjs'), 'utf8')).toBe('// worker\n');
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
