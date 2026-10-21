@@ -2,7 +2,8 @@
 
 The [repository map](../README.md#repository-map) explains every tracked root
 entry and every agent package under `integrations/`. The public product remembers
-what an agent did. `site/` stays here; moving it is separate work.
+what an agent did. The website is maintained separately in the private
+`imogenlabs/memindex-cloud` repository.
 
 ## Runtime and distribution
 
@@ -20,6 +21,9 @@ and test overlays; the main stack remains `docker-compose.yml` in the root.
 The transcript watcher example and receipt-join guide live in `docs/`.
 
 ## Removed material
+
+The website and its build and publishing workflow are removed from this
+repository (AMEM-131). Public documentation sources remain in `docs/public/`.
 
 The inherited Vercel installer deployment and its root `install/` assets are
 removed (AMEM-121). Installation uses the published npm package; the OpenClaw

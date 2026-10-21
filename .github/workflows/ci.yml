@@ -2,15 +2,8 @@ name: CI
 
 on:
   pull_request:
-    # The memindex.ai site has its own workflow (site.yml).
-    paths-ignore:
-      - 'site/**'
-      - '.github/workflows/site.yml'
   push:
     branches: [main]
-    paths-ignore:
-      - 'site/**'
-      - '.github/workflows/site.yml'
   # AMEM-73: start a run by hand (gh workflow run ci.yml --ref main), e.g. to
   # check that main stays green several runs in a row.
   workflow_dispatch:
