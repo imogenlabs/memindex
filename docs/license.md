@@ -16,12 +16,12 @@ agents, MCP clients, enterprise systems, robotics stacks, and production agent
 harnesses. Apache-2.0 supports that goal while preserving attribution and
 including explicit patent license terms.
 
-## Reserved commercial/private areas
+## Attribution and scope
 
-MemIndex Server v0.1 does not ship hosted cloud, team sync, enterprise
-features, premium knowledge agents, private evals, or customer deployment
-tooling. Those areas are reserved outside the Apache-2.0 public implementation
-unless maintainers explicitly open-source them later.
+See the root [LICENSE](../LICENSE) for the governing terms and [NOTICE](../NOTICE)
+for attribution. Integration packages retain their own required third-party
+license texts. Features implemented in this source tree, including server team
+membership and roles, remain within that source's license scope.
 
 ## Third-party marks
 

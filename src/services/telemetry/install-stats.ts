@@ -11,8 +11,8 @@ import { asMs } from './common.js';
  *
  * Privacy: counts, a file size, and day-granularity deltas ONLY — never
  * project names, observation text, or anything derived from content. Every
- * key emitted here must also be in the scrub whitelist and documented in
- * docs/public/telemetry.mdx.
+ * key emitted here must also be in the scrub whitelist in
+ * src/services/telemetry/scrub.ts.
  */
 
 const DAY_MS = 86_400_000;

@@ -82,7 +82,7 @@ function getClient(): PostHog {
       // request already originates from their IP — letting PostHog derive
       // coarse location (country/region/city) at ingest. The raw IP is still
       // never attached to events and is discarded on ingest (project setting);
-      // see docs/public/telemetry.mdx. This matches the CLI transport
+      // this matches the CLI transport
       // (cli-telemetry.ts), whose direct POST never suppressed geolocation.
       disableGeoip: false,
       // posthog-node 5.x: enableExceptionAutocapture installs process

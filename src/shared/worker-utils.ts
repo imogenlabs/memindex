@@ -2204,7 +2204,7 @@ function getFailLoudThreshold(): number {
 /**
  * Closed enum of hook handler names allowed as the `hook_type` telemetry
  * property. Mirrors the scrub whitelist comment (scrub.ts), the CLI
- * disclosure (npx-cli/commands/telemetry.ts), and docs/public/telemetry.mdx —
+ * disclosure (src/npx-cli/commands/telemetry.ts) —
  * never widen one without the others. Events outside this set (user-message,
  * file-edit) simply omit hook_type.
  */

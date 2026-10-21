@@ -8,7 +8,7 @@ the legacy `memindex worker` for deployable use cases.
 
 One MemIndex server can hold the memory for all your machines. Any MCP client
 that speaks streamable HTTP can search it with nothing but the server address
-and a key. This is free; there is no plan to buy.
+and a key. The server implementation is included under the repository license.
 
 1. Give the server a public address (`MEMINDEX_PUBLIC_URL`, for example
    `https://memory.example.com`) and run it with `MEMINDEX_AUTH_MODE=api-key`.
@@ -55,9 +55,9 @@ The client gets three tools: `search`, `context` and `recent`. Each takes a
 a `memories:read` key.) A key limited to one project cannot read another.
 
 **Two machines, one memory.** Each machine saves its own observations with its
-own key. A memory saved on the laptop is searchable from the desktop as soon as
-the save finishes, which in practice is under a second. Nothing runs on a timer,
-so there is no sync delay to wait out. The test
+own key. Both machines read the same committed server observations; no client-to-client
+sync job is needed. Captured events still need queued generation before they
+become searchable observations. The test
 `tests/server/runtime/server-mcp-multi-machine.test.ts` proves it with two keys
 and a real MCP client, and fails if either machine cannot see the other within
 60 seconds.
@@ -79,10 +79,9 @@ file proves this.
 The server has one extension point, so you can add to it without changing its
 code. An extension is an object (see `src/server/extensions.ts`):
 
-```ts
-import type { ServerExtension } from 'memindex/server/extensions';
-
-export const extension: ServerExtension = {
+```js
+// Save as extension.mjs; this object follows src/server/extensions.ts.
+export const extension = {
   name: 'my-extension',
   // Runs once on start, before the server listens. Safe to run every time;
   // throwing here stops the server (the place to refuse a bad setting).
@@ -157,16 +156,16 @@ container entrypoint runs `bun server-service.cjs --daemon` (or
 
 ## Required environment variables
 
-`validateServerBetaEnv()` runs at startup and refuses to boot when any of
+`validateServerEnv()` runs at startup and refuses to boot when any of
 the following are missing or invalid in Docker:
 
 | Variable                          | Required | Notes                                                        |
 |-----------------------------------|----------|--------------------------------------------------------------|
-| `MEMINDEX_RUNTIME`              | Docker   | Must be `server-beta` in Docker (warned otherwise).          |
+| `MEMINDEX_RUNTIME`              | Optional | Use `server`; legacy `server-beta` is accepted. An unset value warns in Docker; other runtime values are rejected there. |
 | `MEMINDEX_QUEUE_ENGINE`         | Docker   | Must be `bullmq`. In-process queues are rejected in Docker.  |
 | `MEMINDEX_SERVER_DATABASE_URL`  | Always   | Postgres connection string. Fails fast at startup.           |
 | `MEMINDEX_REDIS_URL`            | bullmq   | Required when queue engine is `bullmq`.                      |
-| `MEMINDEX_AUTH_MODE`            | Always   | Must NOT be `local-dev` in Docker.                           |
+| `MEMINDEX_AUTH_MODE`            | Optional | Defaults to `api-key`; `local-dev` is rejected in Docker. |
 | `MEMINDEX_ALLOW_LOCAL_DEV_BYPASS` | Docker | Must NOT be `1`/`true` in Docker.                            |
 | `MEMINDEX_GENERATION_DISABLED`  | Optional | Set to `true` on the HTTP service when running a separate worker. |
 | `MEMINDEX_SERVER_PROVIDER`      | Worker   | One of `claude`, `gemini`, `openrouter`, `custom`. Worker only. |
@@ -174,8 +173,10 @@ the following are missing or invalid in Docker:
 | `ANTHROPIC_API_KEY` (or alt)      | Worker   | Required by the chosen provider.                             |
 | `MEMINDEX_SERVER_GENERATION_CONCURRENCY` | Optional | Jobs per lane in parallel (default 1, max 64). Applies to both the `event` and `summary` lanes, so N means up to 2N provider calls in flight. |
 
-Local development can still use SQLite + `local-dev` auth bypass **outside
-Docker only**. Deployable mode must use the table above.
+The standalone server requires its database URL outside containers too. The
+worker's embedded SQLite `/v1` API is a separate runtime, not a standalone-server
+development storage option. Outside containers, the loopback development bypass
+also requires `MEMINDEX_ALLOW_LOCAL_DEV_BYPASS=1`.
 
 ## Generation worker mode (`memindex server worker start`)
 
@@ -189,7 +190,7 @@ This starts a process that:
 
 * Connects to Postgres and Valkey using the same configuration as the HTTP
   service.
-* Attaches BullMQ Workers to the `event` and `summary` queues.
+* Attaches workers to the `event`, `summary` and `reindex` queues when a generation provider is configured; without one, only `reindex` runs.
 * Never opens an HTTP listener.
 * Blocks in the foreground (good for `docker run`, `kubectl run`, systemd).
 * Forces generation enabled even if `MEMINDEX_GENERATION_DISABLED=true`
@@ -202,10 +203,9 @@ In Compose this is the `memindex-worker` service. Scale it horizontally:
 docker compose up -d --scale memindex-worker=4
 ```
 
-BullMQ guarantees only one worker processes a given job at a time; the
-provider call inside `ProviderObservationGenerator.process` is idempotent
-on the `job.id` (`evt_<sha256>` / `sum_<sha256>`) so retries cannot
-duplicate observations.
+Persisted job state and transactional observation writes make response storage
+idempotent across retries. This does not promise that a retried job calls its
+provider exactly once; see `src/server/generation/processGeneratedResponse.ts`.
 
 ## Auth in production
 
@@ -213,20 +213,21 @@ duplicate observations.
 MEMINDEX_AUTH_MODE=api-key
 ```
 
-API keys are created with:
+Use the container's server key tool defined above:
 
 ```sh
-memindex server api-key create \
-  --name "ci"                  \
-  --scope memories:read,memories:write
+memkeys create --name "ci" --scope memories:read,memories:write
 ```
+
+This bootstraps the selected server team, project and member when needed. The
+first key does not require a dashboard.
 
 New keys begin with `mi_`. Existing `cmem_` and `cm_` keys keep working without rotation.
 The raw key is shown **once**; only a SHA-256 hash is stored in Postgres
 (`api_keys.key_hash`). Revoke with:
 
 ```sh
-memindex server api-key revoke <id>
+memkeys revoke <id>
 ```
 
 Revocation is enforced on every request because `requirePostgresServerAuth`
@@ -244,7 +245,7 @@ poison.
 `docker-compose.yml` ships four services:
 
 * `postgres` — canonical storage. Schema is bootstrapped at startup by
-  `bootstrapServerBetaPostgresSchema()`.
+  `bootstrapServerPostgresSchema()`.
 * `valkey` — BullMQ queue, configured with `appendonly yes`,
   `appendfsync everysec`, `maxmemory-policy noeviction`.
 * `memindex-server` — HTTP runtime.
@@ -252,16 +253,17 @@ poison.
   attached here.
 * `memindex-worker` — generation worker. Scale horizontally.
 
-Bring it up:
+Set `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` in the environment or
+a private `.env` file, then bring it up. The HTTP port is `38877`:
 
 ```sh
 docker compose up -d --build
 ```
 
-Tear it down (and wipe data):
+Stop the stack while keeping its data volumes:
 
 ```sh
-docker compose down -v
+docker compose down
 ```
 
 ## End-to-end test

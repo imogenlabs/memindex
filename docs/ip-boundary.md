@@ -1,45 +1,7 @@
-# IP Boundary
+# Source and license boundary
 
-MemIndex uses an open-core structure.
+MemIndex's source in this repository is licensed under [Apache-2.0](../LICENSE), subject to the third-party licenses and attribution retained in [NOTICE](../NOTICE) and the integration packages.
 
-## Apache-2.0 components
+The published source includes the memory engine, worker, server, CLI, SDKs, adapters, API schemas, tests and documentation. Team membership, roles, API keys, audit records and shared server memory are implemented here; they are not reserved merely because a deployment uses them commercially.
 
-- Core memory engine
-- MemIndex Server
-- CLI
-- SDKs
-- REST API schemas
-- MCP tools/resources/prompts
-- Claude Code adapter
-- Generic agent adapters
-- Storage adapters
-- Reference knowledge agents
-- Tests
-- Examples
-- Public documentation
-
-## Reserved commercial/private areas
-
-These areas are not shipped by MemIndex Server v0.1 and should remain outside
-the Apache-2.0 public implementation unless maintainers explicitly open-source
-them later.
-
-- Magic Recall hosted cloud
-- Team/org memory sync
-- Admin dashboard
-- SSO/SAML/SCIM
-- Enterprise RBAC
-- Enterprise audit log UI
-- DLP/policy engine
-- Premium knowledge agents
-- Managed evals
-- Customer deployment tooling
-- Enterprise observability
-- Support/SLA workflows
-- Internal eval datasets
-- Private customer connectors
-
-## Rule
-
-Do not put commercial/private implementation code into the Apache-2.0 public repo
-unless the maintainers intentionally decide to open-source it.
+This repository does not establish the license, availability or pricing of a separately operated service or code outside this tree. Review the actual license and notices for any component being distributed, and preserve required attribution.

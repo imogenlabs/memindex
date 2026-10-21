@@ -31,7 +31,7 @@ Use LiteLLM gateway mode when you want:
 - LiteLLM budgets, rate limits, logging, fallback routing, or virtual keys
 - A non-Anthropic upstream model while preserving the Claude Agent SDK execution path used by MemIndex
 
-Use the native [OpenRouter Provider](../usage/openrouter-provider) or [Gemini Provider](../usage/gemini-provider) instead if you want MemIndex's REST providers directly and do not need the Claude Agent SDK path.
+Use the native [OpenRouter Provider](../configuration.mdx#openrouter-provider-settings) or [Gemini Provider](../configuration.mdx#gemini-provider-settings) instead if you want MemIndex's REST providers directly and do not need the Claude Agent SDK path.
 
 ## Architecture
 
@@ -107,9 +107,7 @@ litellm --config litellm-config.yaml --host 127.0.0.1 --port 4000
 
 In this example, MemIndex asks the SDK for `claude-haiku-4-5-20251001`, LiteLLM accepts that model alias, and LiteLLM forwards the request to `openai/gpt-4o-mini`.
 
-<Note>
 The alias in `model_name` must match `MEMINDEX_MODEL`, or `MEMINDEX_MODEL` must be changed to match your LiteLLM alias. MemIndex does not translate model names.
-</Note>
 
 ## Configure MemIndex
 
@@ -300,8 +298,8 @@ MemIndex's memory worker disables file and shell tools for observation extractio
 
 ## Related
 
-- [Custom Anthropic-Compatible Backends](custom-anthropic-backends)
-- [Configuration](../configuration)
-- [Worker Service Architecture](../architecture/worker-service)
+- [Custom Anthropic-Compatible Backends](custom-anthropic-backends.mdx)
+- [Configuration](../configuration.mdx)
+- [Worker Service Architecture](../../../src/services/worker/README.md)
 - [Anthropic LLM gateway configuration](https://docs.anthropic.com/en/docs/claude-code/llm-gateway)
 - [LiteLLM documentation](https://docs.litellm.ai/)

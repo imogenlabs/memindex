@@ -7,9 +7,7 @@ description: "Point MemIndex at bridged or self-hosted Anthropic-compatible API 
 
 When you use the `claude` provider, MemIndex talks to the Anthropic API through the Claude Agent SDK. By default, the SDK targets the official Anthropic endpoint, but it honors the standard `ANTHROPIC_BASE_URL` environment variable. That means you can route MemIndex at any Anthropic-protocol-compatible backend — for example a corporate gateway, a regional bridge, or a third-party provider that exposes an Anthropic-shaped API — without changing any MemIndex source code.
 
-<Note>
-This page documents how to **persist a custom base URL** so MemIndex's worker uses it consistently. For OpenAI-compatible upstream providers, use a gateway such as LiteLLM and follow the [LiteLLM Gateway](litellm-gateway) guide.
-</Note>
+This page documents how to **persist a custom base URL** so MemIndex's worker uses it consistently. For OpenAI-compatible upstream providers, use a gateway such as LiteLLM and follow the [LiteLLM Gateway](litellm-gateway.mdx) guide.
 
 ## When to Use This
 
@@ -19,16 +17,16 @@ Use `ANTHROPIC_BASE_URL` if you need MemIndex's observation worker to talk to:
 - A **regional Anthropic deployment** (e.g. AWS Bedrock or GCP Vertex via an Anthropic-compatible shim)
 - A **third-party provider** that bridges its API to the Anthropic protocol
 
-If your provider only speaks the OpenAI chat-completions protocol, put a gateway such as LiteLLM in front of it and point MemIndex's Claude Agent SDK path at that gateway. See [LiteLLM Gateway](litellm-gateway) for the full routing model.
+If your provider only speaks the OpenAI chat-completions protocol, put a gateway such as LiteLLM in front of it and point MemIndex's Claude Agent SDK path at that gateway. See [LiteLLM Gateway](litellm-gateway.mdx) for the full routing model.
 
 ## How the Plumbing Works
 
 The flow is intentionally simple:
 
 1. **You write the credential** to `~/.memindex/.env`.
-2. **`loadMemIndexEnv()`** reads that file (`src/shared/EnvManager.ts:159`).
-3. **`buildIsolatedEnv()`** copies `ANTHROPIC_BASE_URL` into the worker's spawn environment alongside explicit gateway or API credentials (`src/shared/EnvManager.ts:221`).
-4. **`ClaudeProvider.startSession()`** spawns the Claude Agent SDK with that isolated env (`src/services/worker/ClaudeProvider.ts:312`). The SDK reads `ANTHROPIC_BASE_URL` natively — MemIndex does not parse or rewrite it.
+2. **`loadMemIndexEnv()`** reads that file (`src/shared/EnvManager.ts`).
+3. **`buildIsolatedEnv()`** copies `ANTHROPIC_BASE_URL` into the worker's spawn environment alongside explicit gateway or API credentials.
+4. The provider starts its background process with that isolated environment (`src/services/worker/ClaudeProvider.ts`). It reads `ANTHROPIC_BASE_URL` directly; MemIndex does not rewrite the URL.
 
 Because the variable is isolated to the worker process, your interactive Claude Code sessions are unaffected; only the background memory agent uses the override.
 
@@ -96,18 +94,18 @@ After restarting, watch the worker logs for the next observation flush:
 npm run worker:logs
 ```
 
-A successful request through your gateway shows the standard `SDK Starting SDK query` line followed by `Response received`. If the gateway rejects the request, the SDK error surfaces verbatim in `worker-error.log` — there is no silent fallback to the public Anthropic endpoint.
+A successful request through your gateway shows the standard `SDK Starting SDK query` line followed by `Response received`. Review `memindex-YYYY-MM-DD.log` for request failures and [quota fallback](../usage/quota-fallback.mdx) for provider switching during cooldowns.
 
 ## Limitations and Gotchas
 
 - **No model-name translation.** If your bridge expects `glm-4.7` and `MEMINDEX_MODEL` is `claude-haiku-4-5-20251001`, the request will fail. Pin `MEMINDEX_MODEL` to a name your bridge recognizes.
 - **Gateway auth usually uses `ANTHROPIC_AUTH_TOKEN`.** For LiteLLM gateway mode, store the gateway key or virtual key as `ANTHROPIC_AUTH_TOKEN`. Use `ANTHROPIC_API_KEY` for direct Anthropic API-key mode or gateways that explicitly expect it.
-- **`ANTHROPIC_BASE_URL` from your shell is not inherited.** `ANTHROPIC_API_KEY` is in the BLOCKED_ENV_VARS list (`src/shared/EnvManager.ts:10`) to prevent accidental billing on a shell-leaked key — `ANTHROPIC_BASE_URL` is not blocked, but it must still be set in `~/.memindex/.env` for the worker to pick it up reliably across restarts. Do not rely on shell exports.
+- **Shell credentials are not inherited.** `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`, and `ANTHROPIC_AUTH_TOKEN` are all blocked from the parent environment and copied only from `~/.memindex/.env`. Do not rely on shell exports.
 - **No auto-detection.** If you have already configured `ANTHROPIC_BASE_URL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, etc. for Claude Code itself, MemIndex will **not** read those today. Mirror the relevant values into `~/.memindex/.env` and `~/.memindex/settings.json`.
 
 ## Related
 
-- [Configuration](../configuration) — All MemIndex settings
-- [LiteLLM Gateway](litellm-gateway): Route the Claude Agent SDK path through LiteLLM
-- [OpenRouter Provider](../usage/openrouter-provider) — OpenAI-compatible bridge for non-Anthropic protocols
-- [Gemini Provider](../usage/gemini-provider) — Native Gemini API alternative
+- [Configuration](../configuration.mdx) — All MemIndex settings
+- [LiteLLM Gateway](litellm-gateway.mdx): Route the Claude Agent SDK path through LiteLLM
+- [OpenRouter Provider](../configuration.mdx#openrouter-provider-settings) — OpenAI-compatible bridge for non-Anthropic protocols
+- [Gemini Provider](../configuration.mdx#gemini-provider-settings) — Native Gemini API alternative

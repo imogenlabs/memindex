@@ -50,7 +50,7 @@ npx memindex t3code status --settings /path/to/settings.json
 npx memindex t3code uninstall
 ```
 
-Status checks provider configuration, plugin enablement, marketplace registration, and runtime assets. It does not claim hook approval or successful capture: verify a new thread produces observations in the MemIndex viewer at `http://localhost:38777` on the server machine.
+Status checks provider configuration, plugin enablement, marketplace registration, and runtime assets. It does not claim hook approval or successful capture: verify a new thread produces observations in the MemIndex viewer at the worker URL printed on startup on the server machine.
 
 Removal disables only MemIndex in the configured native homes, preserving other plugins and provider settings. This also disables MemIndex for standalone CLIs that share those homes. Restart T3 Code after removal. The main `npx memindex uninstall` command also performs this cleanup; memory data is preserved.
 

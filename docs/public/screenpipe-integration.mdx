@@ -11,7 +11,7 @@ save selected facts into MemIndex for future sessions.
 
 1. Install [Screenpipe](https://screenpipe.com), grant its recording permissions,
    and leave it running on the same computer as Claude Code.
-2. [Install MemIndex](/installation) and restart Claude Code. The skill ships
+2. [Install MemIndex](installation.mdx) and restart Claude Code. The skill ships
    inside the plugin; no additional MCP server or package is required.
 3. Invoke the skill:
 
@@ -49,9 +49,8 @@ source metadata, not screenshots or audio files. Long text is marked as truncate
 The HTTP requests go to local services, but **retrieved text enters the agent's
 conversation** and is sent to its configured AI provider. Search results are
 wrapped in `<private>` so MemIndex's automatic capture doesn't store them; only
-a note you ask to save is stored. Saved notes are stored like any other
-MemIndex memory: in the local database, and in your cloud account if cloud
-sync is on. Choose a narrow topic, app, and time window.
+a note you ask to save is stored. Saved notes are stored in the local
+MemIndex database. Choose a narrow topic, app, and time window.
 
 Saving uses MemIndex's running local worker, found from `MEMINDEX_WORKER_PORT`
 or `~/.memindex/settings.json`. Hosted server mode and remote Screenpipe

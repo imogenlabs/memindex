@@ -11,7 +11,7 @@ import { parseJsonWithBom } from './atomic-json.js';
  * Closed set, kept low-cardinality for telemetry. `max`/`pro`/`team`/`enterprise`
  * come from `oauthAccount.organizationType` with the `claude_` prefix stripped;
  * any other organizationType collapses to `subscription` so an unexpected value
- * can never widen the set (documented in docs/public/telemetry.mdx).
+ * can never widen the set (validated in src/services/telemetry/scrub.ts).
  */
 export type ObservedBilling =
   | 'max'

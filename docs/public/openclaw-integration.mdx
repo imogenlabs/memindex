@@ -12,9 +12,7 @@ The OpenClaw plugin gives MemIndex persistent memory to agents running on the [O
 2. **System prompt context injection** — Injects the observation timeline into each agent's system prompt via the `before_prompt_build` hook, keeping `MEMORY.md` free for agent-curated memory
 3. **Observation feed** — Streams new observations to messaging channels (Telegram, Discord, Slack, etc.) in real-time via SSE
 
-<Info>
 OpenClaw's embedded runner (`pi-embedded`) calls the Anthropic API directly without spawning a `claude` process, so MemIndex's standard hooks never fire. This plugin bridges that gap by using OpenClaw's event system to capture the same data.
-</Info>
 
 ## How It Works
 
@@ -24,7 +22,8 @@ OpenClaw Gateway
   ├── before_agent_start ───→ Init session
   ├── before_prompt_build ──→ Inject context into system prompt
   ├── after_tool_call ──────→ Record observation
-  ├── agent_end ────────────→ Summarize + Complete session
+  ├── agent_end ────────────→ Summarize session
+  ├── session_end ──────────→ Clear session tracking
   └── gateway_start ────────→ Reset session tracking + context cache
                     │
                     ▼
@@ -32,34 +31,35 @@ OpenClaw Gateway
            ├── POST /api/sessions/init
            ├── POST /api/sessions/observations
            ├── POST /api/sessions/summarize
-           ├── POST /api/sessions/complete
            ├── GET  /api/context/inject ──→ System prompt context
            └── GET  /stream ─────────────→ SSE → Messaging channels
 ```
 
 ### Event Lifecycle
 
-<Steps>
-  <Step title="Agent starts (before_agent_start)">
-    When an OpenClaw agent starts, the plugin initializes a session by sending the user prompt to `POST /api/sessions/init` so the worker can create a new session and start processing.
-  </Step>
-  <Step title="Context injected (before_prompt_build)">
-    Before each LLM call, the plugin fetches the observation timeline from the worker's `/api/context/inject` endpoint and returns it as `appendSystemContext`. This injects cross-session context directly into the agent's system prompt without writing any files.
+### Agent starts (before_agent_start)
 
-    The context is cached for 60 seconds to avoid re-fetching on every LLM turn within a session.
-  </Step>
-  <Step title="Tool use recorded (after_tool_call)">
-    Every time the agent uses a tool (Read, Write, Bash, etc.), the plugin sends the observation to `POST /api/sessions/observations` with the tool name, input, and truncated response (max 1000 chars). For a failed call, the response starts with its error text. This is fire-and-forget — it doesn't block the agent from continuing work.
+  When an OpenClaw agent starts, the plugin initializes a session by sending the user prompt to `POST /api/sessions/init` so the worker can create a new session and start processing.
 
-    Tools prefixed with `memory_` are skipped to avoid recursive recording.
-  </Step>
-  <Step title="Agent finishes (agent_end)">
-    When the agent completes, the plugin extracts the last assistant message and sends it to `POST /api/sessions/summarize`, then calls `POST /api/sessions/complete` to close the session. Both are fire-and-forget.
-  </Step>
-  <Step title="Gateway restarts (gateway_start)">
-    Clears all session tracking (session IDs, context cache) so agents get fresh state after a gateway restart.
-  </Step>
-</Steps>
+### Context injected (before_prompt_build)
+
+  Before each LLM call, the plugin fetches the observation timeline from the worker's `/api/context/inject` endpoint and returns it as `appendSystemContext`. This injects cross-session context directly into the agent's system prompt without writing any files.
+
+  The context is cached for 60 seconds to avoid re-fetching on every LLM turn within a session.
+
+### Tool use recorded (after_tool_call)
+
+  Every time the agent uses a tool (Read, Write, Bash, etc.), the plugin sends the observation to `POST /api/sessions/observations` with the tool name, input, and truncated response (max 1000 chars). For a failed call, the response starts with its error text. This is fire-and-forget — it doesn't block the agent from continuing work.
+
+  Tools prefixed with `memory_` are skipped to avoid recursive recording.
+
+### Agent finishes (agent_end)
+
+  When the agent completes a turn, the plugin extracts the last assistant message and sends it to `POST /api/sessions/summarize`. A later `session_end` event clears local session tracking.
+
+### Gateway restarts (gateway_start)
+
+  Clears all session tracking (session IDs, context cache) so agents get fresh state after a gateway restart.
 
 ### System Prompt Context Injection
 
@@ -67,9 +67,7 @@ The plugin injects cross-session observation context into each agent's system pr
 
 This approach keeps `MEMORY.md` under the agent's control for curated long-term memory (decisions, preferences, durable facts), while the observation timeline is delivered through the system prompt where it belongs.
 
-<Info>
 Context is cached for 60 seconds per project to avoid re-fetching on every LLM turn. The cache is cleared on gateway restart. Use `syncMemoryFileExclude` to opt specific agents out of context injection entirely.
-</Info>
 
 ### Observation Feed (SSE → Messaging)
 
@@ -96,99 +94,97 @@ The observation feed works with any channel that your OpenClaw gateway has confi
 - **Channel type** — The name of the channel plugin registered with OpenClaw (e.g., `telegram`, `discord`, `slack`, `signal`, `whatsapp`, `line`)
 - **Target ID** — The chat ID, channel ID, or user ID where messages should be sent
 
-<AccordionGroup>
-  <Accordion title="Telegram" icon="telegram">
-    **Channel type:** `telegram`
+### Telegram
 
-    **Target ID:** Your Telegram chat ID (numeric). To find it:
-    1. Message [@userinfobot](https://t.me/userinfobot) on Telegram
-    2. It will reply with your chat ID (e.g., `123456789`)
-    3. For group chats, the ID is negative (e.g., `-1001234567890`)
+  **Channel type:** `telegram`
 
-    ```json
-    "observationFeed": {
-      "enabled": true,
-      "channel": "telegram",
-      "to": "123456789"
-    }
-    ```
-  </Accordion>
+  **Target ID:** Your Telegram chat ID (numeric). To find it:
+  1. Message [@userinfobot](https://t.me/userinfobot) on Telegram
+  2. It will reply with your chat ID (e.g., `123456789`)
+  3. For group chats, the ID is negative (e.g., `-1001234567890`)
 
-  <Accordion title="Discord" icon="discord">
-    **Channel type:** `discord`
+  ```json
+  "observationFeed": {
+    "enabled": true,
+    "channel": "telegram",
+    "to": "123456789"
+  }
+  ```
 
-    **Target ID:** The Discord channel ID. To find it:
-    1. Enable Developer Mode in Discord (Settings → Advanced → Developer Mode)
-    2. Right-click the channel → Copy Channel ID
+### Discord
 
-    ```json
-    "observationFeed": {
-      "enabled": true,
-      "channel": "discord",
-      "to": "1234567890123456789"
-    }
-    ```
-  </Accordion>
+  **Channel type:** `discord`
 
-  <Accordion title="Slack" icon="slack">
-    **Channel type:** `slack`
+  **Target ID:** The Discord channel ID. To find it:
+  1. Enable Developer Mode in Discord (Settings → Advanced → Developer Mode)
+  2. Right-click the channel → Copy Channel ID
 
-    **Target ID:** The Slack channel ID (not the channel name). To find it:
-    1. Open the channel in Slack
-    2. Click the channel name at the top
-    3. Scroll to the bottom of the channel details — the ID looks like `C01ABC2DEFG`
+  ```json
+  "observationFeed": {
+    "enabled": true,
+    "channel": "discord",
+    "to": "1234567890123456789"
+  }
+  ```
 
-    ```json
-    "observationFeed": {
-      "enabled": true,
-      "channel": "slack",
-      "to": "C01ABC2DEFG"
-    }
-    ```
-  </Accordion>
+### Slack
 
-  <Accordion title="Signal" icon="signal-messenger">
-    **Channel type:** `signal`
+  **Channel type:** `slack`
 
-    **Target ID:** The Signal phone number or group ID configured in your OpenClaw gateway.
+  **Target ID:** The Slack channel ID (not the channel name). To find it:
+  1. Open the channel in Slack
+  2. Click the channel name at the top
+  3. Scroll to the bottom of the channel details — the ID looks like `C01ABC2DEFG`
 
-    ```json
-    "observationFeed": {
-      "enabled": true,
-      "channel": "signal",
-      "to": "+1234567890"
-    }
-    ```
-  </Accordion>
+  ```json
+  "observationFeed": {
+    "enabled": true,
+    "channel": "slack",
+    "to": "C01ABC2DEFG"
+  }
+  ```
 
-  <Accordion title="WhatsApp" icon="whatsapp">
-    **Channel type:** `whatsapp`
+### Signal
 
-    **Target ID:** The WhatsApp phone number or group JID configured in your OpenClaw gateway.
+  **Channel type:** `signal`
 
-    ```json
-    "observationFeed": {
-      "enabled": true,
-      "channel": "whatsapp",
-      "to": "+1234567890"
-    }
-    ```
-  </Accordion>
+  **Target ID:** The Signal phone number or group ID configured in your OpenClaw gateway.
 
-  <Accordion title="LINE" icon="line">
-    **Channel type:** `line`
+  ```json
+  "observationFeed": {
+    "enabled": true,
+    "channel": "signal",
+    "to": "+1234567890"
+  }
+  ```
 
-    **Target ID:** The LINE user ID or group ID from the LINE Developer Console.
+### WhatsApp
 
-    ```json
-    "observationFeed": {
-      "enabled": true,
-      "channel": "line",
-      "to": "U1234567890abcdef"
-    }
-    ```
-  </Accordion>
-</AccordionGroup>
+  **Channel type:** `whatsapp`
+
+  **Target ID:** The WhatsApp phone number or group JID configured in your OpenClaw gateway.
+
+  ```json
+  "observationFeed": {
+    "enabled": true,
+    "channel": "whatsapp",
+    "to": "+1234567890"
+  }
+  ```
+
+### LINE
+
+  **Channel type:** `line`
+
+  **Target ID:** The LINE user ID or group ID from the LINE Developer Console.
+
+  ```json
+  "observationFeed": {
+    "enabled": true,
+    "channel": "line",
+    "to": "U1234567890abcdef"
+  }
+  ```
 
 ### Step 2: Add the config to your gateway
 
@@ -212,9 +208,7 @@ Add the `observationFeed` block to your MemIndex plugin config in your OpenClaw 
 }
 ```
 
-<Warning>
 The `channel` value must match a channel plugin that is already configured and running on your OpenClaw gateway. If the channel isn't registered, you'll see `Unknown channel type: <channel>` in the logs.
-</Warning>
 
 ### Step 3: Verify the connection
 
@@ -238,9 +232,7 @@ After starting the gateway, check that the feed is connected:
 
 3. **Trigger a test** — Have an agent do some work. When the worker processes the tool usage into an observation, you'll receive a message in your configured channel.
 
-<Info>
-The feed only sends `new_observation` events — not raw tool usage. Observations are generated asynchronously by the worker's AI agent, so there's a 1-2 second delay between tool use and the observation message appearing in your channel.
-</Info>
+The feed sends `new_observation` events after the worker stores a generated observation. Delivery time depends on provider latency and queued work.
 
 ### Troubleshooting the Feed
 
@@ -281,39 +273,49 @@ Add `memindex` to your OpenClaw gateway's plugin configuration:
 }
 ```
 
-<Note>
-The memindex worker service must be running on the same machine as the OpenClaw gateway. The plugin communicates with it via HTTP on `localhost:38777`.
-</Note>
+The adapter defaults to `127.0.0.1:38777`. Set `workerHost` and `workerPort` to match the worker's actual reachable address.
 
 ## Configuration
 
-<ParamField body="project" type="string" default="openclaw">
-  Project name for scoping observations in the memory database. All observations from this gateway will be stored under this project name.
-</ParamField>
+| Setting | Type | Default |
+| --- | --- | --- |
+| `project` | string | `openclaw` |
+| `syncMemoryFile` | boolean | `true` |
+| `syncMemoryFileExclude` | string array | `[]` |
+| `workerHost` | string | `127.0.0.1` |
+| `workerPort` | number | `38777` |
+| `observationFeed.enabled` | boolean | `false` |
+| `observationFeed.channel` | string | unset |
+| `observationFeed.to` | string | unset |
 
-<ParamField body="syncMemoryFile" type="boolean" default={true}>
+**`project`**
+
+  Base project for calls without an agent ID. Calls with an agent ID use
+  `openclaw-<agentId>`; context lookup includes the agent project and the base project.
+
+**`syncMemoryFile`**
+
   Inject observation context into the agent system prompt via `before_prompt_build` hook. When `true`, agents receive cross-session context automatically. Set to `false` to disable context injection entirely (observations are still recorded).
-</ParamField>
 
-<ParamField body="syncMemoryFileExclude" type="string[]" default={[]}>
+**`syncMemoryFileExclude`**
+
   Agent IDs excluded from automatic context injection. Useful for agents that curate their own memory and don't need the observation timeline (e.g., `["snarf", "debugger"]`). Observations are still recorded for excluded agents — only the context injection is skipped.
-</ParamField>
 
-<ParamField body="workerPort" type="number" default={38777}>
+**`workerPort`**
+
   Port for the memindex worker service. Override if your worker runs on a non-default port.
-</ParamField>
 
-<ParamField body="observationFeed.enabled" type="boolean" default={false}>
+**`observationFeed.enabled`**
+
   Enable live observation streaming to messaging channels.
-</ParamField>
 
-<ParamField body="observationFeed.channel" type="string">
+**`observationFeed.channel`**
+
   Channel type: `telegram`, `discord`, `signal`, `slack`, `whatsapp`, `line`
-</ParamField>
 
-<ParamField body="observationFeed.to" type="string">
+**`observationFeed.to`**
+
   Target chat/user/channel ID to send observations to.
-</ParamField>
 
 ## Commands
 
@@ -359,4 +361,4 @@ Both are cleared on `gateway_start`.
 
 - MemIndex worker service running on `localhost:38777` (or configured port)
 - OpenClaw gateway with plugin support
-- Network access between gateway and worker (localhost only)
+- Network access between gateway and the configured worker address

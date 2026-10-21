@@ -173,7 +173,7 @@ export class SearchRoutes extends BaseRouteHandler {
     // One telemetry site for every /api/search* endpoint (unified + dedicated
     // variants), so search adoption is not undercounted. Properties are the
     // endpoint name (OUR route segment, bounded to a known enum), outcome, and
-    // latency — never query text (see docs/public/telemetry.mdx).
+    // latency — never query text (see src/services/telemetry/scrub.ts).
     const KNOWN_SEARCH_ENDPOINTS = new Set([
       'unified', 'observations', 'by-file',
     ]);

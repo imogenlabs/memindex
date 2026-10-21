@@ -79,7 +79,7 @@ MemBench offline aggregates may use `job:membench:<runHash>` — those will **no
 ## Schema columns (SHIPPED)
 
 Migration **v51**, `src/services/sqlite/tool-uses.ts` (DDL) + `SessionStore.ensureToolUsesTable()`.
-Exactly the frozen set — nullable `or_generation_id`, nullable `or_session_id`, no cost columns:
+The v51 base schema contains the frozen join keys, nullable attribution fields and no cost columns:
 
 ```sql
 CREATE TABLE tool_uses (
@@ -109,6 +109,8 @@ CREATE TABLE tool_uses (
 
 Indexed: `project`, `memory_session_id`, `content_session_id`, `session_db_id`,
 `tool_name`, `created_at_epoch`, `observation_id`, `or_generation_id`.
+Later migrations add `disposition` and `disposition_at_epoch` for durable processing
+state, plus replay and project-order indexes. These additions do not change the join keys.
 
 ---
 
@@ -119,7 +121,7 @@ The worker owns the DB handle; reading the file directly races the writer.
 ### `GET /api/tool-uses` — index / tally listing
 
 Query params: `project`, `session` (= `content_session_id`), `memorySessionId`,
-`tool_name` (comma-separated), `agentId`, `dateStart`, `dateEnd` (epoch ms),
+`tool_name` (comma-separated), `agentId`, `platformSource`, `dateStart`, `dateEnd` (epoch ms),
 `limit` (default 50, max 500), `offset`, `orderBy` (`date_desc` | `date_asc`).
 
 Returns a **cheap** shape — identity, join keys, and size hints only. It never
@@ -142,7 +144,7 @@ returns `tool_input` / `tool_response`:
     "or_generation_id": "gen-abc",
     "or_session_id": "job:…",
     "prompt_number": 2,
-    "created_at": "2026-09-07T00:00:00.000Z",
+    "created_at": "2025-09-07T00:00:00.000Z",
     "created_at_epoch": 1757203200000,
     "tool_input_bytes": 25,
     "tool_response_bytes": 11
@@ -155,9 +157,9 @@ This is the endpoint for a tally: page it with `limit`/`offset` and count.
 ### `POST /api/tool-uses/batch` — raw bodies, by id only
 
 Body: `{ "ids": [...], "limit"?, "project"?, "contentSessionId"? }`. `ids` accepts
-numeric `tool_uses.id` or opaque `tool_use_id` strings. **Required and
-non-empty** — there is deliberately no way to page the whole table of raw
-payloads. Receipt should not normally need this endpoint at all.
+numeric `tool_uses.id` or opaque `tool_use_id` strings. `ids` is required;
+an empty array returns no rows. This endpoint cannot page the whole table of
+raw payloads.
 
 Also exposed as the `get_tool_uses` MCP tool (progressive-disclosure layer 4).
 

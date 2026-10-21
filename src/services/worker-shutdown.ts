@@ -27,7 +27,7 @@ import { logger } from '../utils/logger.js';
 
 /**
  * Closed enum for worker_stopped telemetry. Must stay in sync with the
- * shutdown_reason whitelist documentation (scrub.ts / telemetry.mdx):
+ * shutdown_reason whitelist in src/services/telemetry/scrub.ts:
  * stop = /api/admin/shutdown (CLI `stop`), restart = /api/admin/restart or
  * CLI `restart` (tagged ?reason=restart), signal = SIGTERM/SIGINT handler,
  * idle = the idle-exit monitor (the MEMINDEX_IDLE_EXIT_SEC window elapsed

@@ -16,7 +16,7 @@ It reads from either:
 - **the memory plugin you used before**: its data folder, which `memindex import`
   finds on its own, or
 - **a MemIndex export file** (format below), which `npx memindex export` and
-  the viewer's Export button write: see [Take Your Memory With You](/usage/export).
+  the viewer's Export button write: see [Take Your Memory With You](export.mdx).
 
 ## Usage
 
@@ -118,7 +118,7 @@ The first line is the header:
 
 `format` and `version` are required. Other header fields are allowed and
 ignored; an export also writes `project` and the row `counts`
-([details](/usage/export#the-file-format)). Every later line is one row:
+([details](export.mdx#the-file-format)). Every later line is one row:
 
 ```json
 {"kind":"session","row":{"content_session_id":"…","memory_session_id":"…","project":"my-app","platform_source":"claude","user_prompt":"…","custom_title":null,"started_at":"2026-10-01T09:00:00.000Z","started_at_epoch":1759309200000,"completed_at":null,"completed_at_epoch":null,"status":"completed"}}

@@ -10,17 +10,11 @@ OpenAI `/chat/completions` shape. Set `MEMINDEX_PROVIDER` to
 `openai-compatible`, pick a preset (or supply a base URL), and memory runs
 entirely off your Claude plan.
 
-<Note>
-**MemIndex observer**: choosing the MemIndex observer during
-`npx memindex install` runs memory off-plan with nothing to configure. This
-page is for bringing your own endpoint and key.
-</Note>
-
 ## Why this is separate from the OpenRouter provider
 
 `MEMINDEX_OPENROUTER_BASE_URL` already lets the OpenRouter client talk to any
 OpenAI-compatible endpoint, and it keeps working — nothing on that path changed.
-But it carries three things that belong to openrouter.ai specifically:
+But it carries two things that belong to openrouter.ai specifically:
 
 - **Attribution headers.** `HTTP-Referer` and `X-Title` are sent to whatever
   host the base URL names, so pointing it at NVIDIA announces MemIndex's
@@ -28,7 +22,8 @@ But it carries three things that belong to openrouter.ai specifically:
 - **`usage: { include: true }`**, gated on the URL containing `openrouter.ai`.
 
 This provider has its own settings keys and sends a deliberately plain request
-body: `model`, `messages`, `temperature`, `max_tokens`, and nothing else. Strict
+body: `model`, `messages`, `temperature`, `max_tokens`, plus `stream` and
+`stream_options.include_usage` for streaming. Strict
 servers (vLLM in particular) reject unknown fields. `max_tokens` is
 `MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS` (4096 by default); a model that only
 accepts `max_completion_tokens` gets the request again with that field.
@@ -37,15 +32,13 @@ Use the key the endpoint issued.
 
 ## Quick start: NVIDIA NIM
 
-<Steps>
-<Step title="Get a key">
-Sign in at [build.nvidia.com](https://build.nvidia.com) and create an API key.
-It starts with `nvapi-`. NVIDIA's hosted models are free to start, which suits
-observation extraction: it is high-volume and structured, and does not need a
-frontier model.
-</Step>
+### Get a key
 
-<Step title="Point MemIndex at it">
+Sign in at [build.nvidia.com](https://build.nvidia.com) and create an API key.
+Use the key and model access available to your account.
+
+### Point MemIndex at it
+
 ```json
 {
   "MEMINDEX_PROVIDER": "openai-compatible",
@@ -59,23 +52,21 @@ Or keep the key out of `settings.json` and put it in `~/.memindex/.env`:
 ```
 OPENAI_COMPAT_API_KEY=nvapi-...
 ```
-</Step>
 
-<Step title="Pick a model (optional)">
+### Pick a model (optional)
+
 The preset defaults to a small, fast NVIDIA-served model. Any model id from
 build.nvidia.com works and is passed verbatim:
 
 ```json
 { "MEMINDEX_OPENAI_COMPAT_MODEL": "nvidia/nemotron-3-super-120b-a12b" }
 ```
-</Step>
 
-<Step title="Restart the worker">
+### Restart the worker
+
 ```bash
 npx memindex restart
 ```
-</Step>
-</Steps>
 
 ## Presets
 
@@ -103,12 +94,10 @@ endpoint or model you pinned yourself.
 | `vllm` | `http://localhost:8000/v1` | no |
 | `custom` | — set it yourself | no |
 
-<Note>
 Local presets need a model id — MemIndex cannot guess which model you loaded.
 Set `MEMINDEX_OPENAI_COMPAT_MODEL` to whatever `ollama list` (or your server)
 reports, or the provider reports itself unconfigured and dispatch falls through
 to Claude.
-</Note>
 
 ## OpenCode Go and Zen
 
@@ -136,7 +125,7 @@ work.
 | `MEMINDEX_OPENAI_COMPAT_BASE_URL` | preset's | OpenAI-compatible base URL. `/chat/completions` is appended if absent |
 | `MEMINDEX_OPENAI_COMPAT_MODEL` | preset's | Model id, passed verbatim |
 | `MEMINDEX_OPENAI_COMPAT_API_KEY` | `''` | API key. Also read from `OPENAI_COMPAT_API_KEY` in `~/.memindex/.env` |
-| `MEMINDEX_OPENAI_COMPAT_API_KEYS` | `''` | Extra keys for rotation — see [multi-key rotation](/usage/multi-key-rotation) |
+| `MEMINDEX_OPENAI_COMPAT_API_KEYS` | `''` | Extra keys for rotation — see [multi-key rotation](multi-key-rotation.mdx) |
 
 An unknown preset id degrades to `custom` rather than failing, because settings
 are read during status polling and a typo should not crash a poll.
@@ -303,7 +292,8 @@ endpoint does not serve; the error names both settings. Note that some gateways
 prefix model ids differently from the vendor's own docs.
 
 **Repeated timeouts.** Requests are streamed, so a request is given up only
-after 90 seconds with no token and no keep-alive from the endpoint, or after
+after the configured idle timeout (90 seconds by default, controlled by
+`MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS`) with no token or keep-alive, or after
 300 seconds in total. `MEMINDEX_LLM_TIMEOUT_MS` does not apply to streamed
 requests; it is the deadline only for an endpoint that refuses streaming (a 400
 naming `stream` or `stream_options`), which MemIndex then calls non-streamed

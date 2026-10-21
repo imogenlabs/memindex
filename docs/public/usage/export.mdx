@@ -70,7 +70,7 @@ npx memindex import --from memindex-export-all-2026-10-16.memindex.jsonl
 
 Into an empty MemIndex this brings back exactly what was exported. Into one
 that already holds some of it, only what is missing is added; running it twice
-adds nothing twice. See [Bring In Your Existing Memory](/usage/import).
+adds nothing twice. See [Bring In Your Existing Memory](import.mdx).
 
 ## On MemIndex hosting
 
@@ -124,7 +124,7 @@ one JSON object per line. This is **format version 1**, the version
 Every later line is one row: `{"kind":"session","row":{…}}`, with `kind` one of
 `session`, `prompt`, `observation` and `summary`. The fields of each row, which
 ones are required, and how an import treats them are described under
-[The MemIndex export file](/usage/import#the-memindex-export-file).
+[The MemIndex export file](import.mdx#the-memindex-export-file).
 
 A future change to the format gets a new version number, and a MemIndex that
 does not know it refuses the file with a message, rather than importing part

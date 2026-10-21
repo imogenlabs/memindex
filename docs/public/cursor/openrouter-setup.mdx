@@ -7,9 +7,7 @@ description: "Use MemIndex in Cursor with your OpenRouter key"
 
 Use your OpenRouter key so memory notes run off-plan on your OpenRouter credit. You do **not** clone the repo.
 
-<Warning>
 For your own OpenRouter account, leave the base URL empty (or `https://openrouter.ai/api/v1`).
-</Warning>
 
 ## Install
 
@@ -22,9 +20,7 @@ npx memindex install
 
 Pick **Cursor**, then pick **your OpenRouter key** as the memory provider.
 
-<Warning>
 `npm install -g memindex` is the library only. Always install with `npx memindex install`.
-</Warning>
 
 ### Settings by hand (optional)
 
@@ -64,9 +60,7 @@ Set `MEMINDEX_OPENROUTER_MODEL` if you do not want the default. Free model ids o
 
 The OpenRouter provider is a generic OpenAI-compatible client. Set `MEMINDEX_OPENROUTER_BASE_URL` to DeepSeek, LM Studio, or any gateway that speaks `/chat/completions`. The model id is sent as-is.
 
-<Info>
 **Base URL resolution:** When `MEMINDEX_OPENROUTER_BASE_URL` is empty (default), requests go to OpenRouter unchanged. When set, MemIndex POSTs to `<base_url>/chat/completions` — you can supply either a base like `https://api.deepseek.com/v1` (the `/chat/completions` path is appended automatically) or a full `.../chat/completions` URL (kept as-is). Trailing slashes are normalized, and the base URL must be an `http`/`https` URL (the settings UI rejects anything else; a hand-edited value that is not one makes requests fail until it is fixed). A query string or fragment on the base URL is preserved while the `/chat/completions` suffix stays in the request path, so `https://my-gateway.example.com/v1?key=abc` resolves to `https://my-gateway.example.com/v1/chat/completions?key=abc`. The environment variable `OPENROUTER_BASE_URL` is honored as a fallback. With the MemIndex observer the base URL is managed by `npx memindex install`, and the settings UI shows it read-only.
-</Info>
 
 ### DeepSeek
 
@@ -108,10 +102,10 @@ Model ids are org/name pairs from the [IO Intelligence model list](https://api.i
 
 **Model not found** — check the id at [OpenRouter Models](https://openrouter.ai/models).
 
-**Worker idle** — read `~/.memindex/logs/worker-YYYY-MM-DD.log`. Do not restart a healthy worker.
+**Worker idle** — read `~/.memindex/logs/memindex-YYYY-MM-DD.log`. Do not restart a healthy worker.
 
 ## Next steps
 
-- [Cursor Integration](/cursor) — default install
-- [Gemini](/cursor/gemini-setup)
-- [Configuration](/configuration)
+- [Cursor Integration](index.mdx) — default install
+- [Gemini](gemini-setup.mdx)
+- [Configuration](../configuration.mdx)

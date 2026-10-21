@@ -194,7 +194,7 @@ export function buildStatusOutput(
 }
 
 // Closed enum for worker_stopped telemetry — definition (and its
-// scrub.ts/telemetry.mdx sync requirements) moved to worker-shutdown.ts, the
+// src/services/telemetry/scrub.ts sync requirement) moved to worker-shutdown.ts, the
 // import-safe shutdown seam. Re-exported here for existing importers.
 export type { WorkerShutdownReason } from './worker-shutdown.js';
 

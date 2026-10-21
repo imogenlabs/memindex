@@ -1,7 +1,7 @@
 # Codex Subscription Provider
 
 Use an existing ChatGPT subscription through a locally installed Codex CLI.
-No OpenAI API key is used, and failures do not fall back to another provider.
+No API key is used for these requests. The configured [quota fallback](public/usage/quota-fallback.mdx) may route later work to another available provider during a cooldown.
 
 1. Install Codex CLI and run `codex login` as the user running MemIndex.
 2. Run `npx memindex install --provider codex` (optionally add `--model gpt-6-luna`), or select Codex in the viewer, or set `MEMINDEX_PROVIDER` to `codex` in `settings.json`.

@@ -1,7 +1,8 @@
 # Server Beta Parity Map
 
-This document enumerates every legacy worker HTTP route under `/api/` and
-records its status in the **Server beta** runtime (Phase 9 onwards).
+This document maps selected legacy worker HTTP routes under `/api/` to the
+server runtime. Current registrations live under `src/services/worker/http/routes/`,
+`src/server/routes/v1/` and `src/server/compat/`.
 
 Each row uses one of four statuses:
 
@@ -19,8 +20,8 @@ Each row uses one of four statuses:
 - `unsupported` — _(none left)_ Every row now says `native`, `adapter` or
                 `n/a`. This status stays in the legend so old links still read.
 
-The Server beta runtime is selected via `MEMINDEX_RUNTIME=server-beta`. The
-worker runtime remains the default for now.
+Select the server with `MEMINDEX_RUNTIME=server`; the legacy `server-beta`
+value remains accepted. The worker runtime remains the default.
 
 ## Session lifecycle (legacy `/api/sessions/*`)
 
@@ -106,28 +107,23 @@ Settings in Server beta are environment variables and the API key surface in
 | `GET  /api/observations` | `POST /v1/search` / `/v1/context` | _(none)_ | n/a — viewer table shape (note 2); reads go through `/v1/search` and `/v1/context` |
 | `GET  /api/summaries` | `POST /v1/context` (`summaryLimit`) | _(none)_ | n/a — viewer table shape (note 2); summaries are `kind=summary` observations returned by `/v1/context` |
 | `GET  /api/prompts` | _(none)_ | _(none)_ | n/a — viewer only (note 2); prompts are stored as session metadata and events |
-| `GET  /api/observation/:id` | `GET /v1/events/:id/observations` | _(none)_ | n/a — viewer detail view (note 2) |
+| `GET  /api/observation/:id` | `POST /v1/search` / `/v1/context` | _(none)_ | n/a — no equivalent observation-detail GET; `/v1/events/:id/observations` takes a server event ID, not a worker observation ID |
 | `GET  /api/observations/by-file` | _(none)_ | _(none)_ | n/a — no file index on the server |
-| `POST /api/observations/batch` | `POST /v1/events/batch` | _(none)_ | n/a — server ingestion is events; observations are generated on the queue |
+| `POST /api/observations/batch` | `POST /v1/search` / `/v1/context` | _(none)_ | n/a — worker batch reads have no exact server equivalent; `/v1/events/batch` is ingestion, not a batch read |
 | `GET  /api/session/:id` | `GET /v1/sessions/:id` | _(none)_ | native — different payload shape; no adapter |
 | `POST /api/sdk-sessions/batch` | _(none)_ | _(none)_ | n/a — viewer batch lookup of worker session rows |
 | `GET  /api/prompt/:id` | _(none)_ | _(none)_ | n/a — viewer only (note 2) |
 | `GET  /api/stats` | `GET /v1/usage` | _(none)_ | n/a — viewer dashboard counts; usage and quota are `/v1/usage` |
-| `GET  /api/projects` | `GET /v1/connect` | _(none)_ | n/a — an API key sees its own team and project only; there is no cross-tenant project list |
+| `GET  /api/projects` | _(none)_ | _(none)_ | n/a — no server project-list route; `/v1/connect` returns connection details |
 | `GET  /api/processing-status` | `GET /v1/jobs`, `GET /api/health` (queue lane counts) | _(none)_ | native — job state and per-lane counts replace the worker spinner flag |
 | `POST /api/processing` | _(none)_ | _(none)_ | n/a — sets the viewer spinner flag on the worker |
 | `POST /api/import` | `POST /v1/events/batch` | _(none)_ | n/a — server import is event ingestion; there is no SQLite dump to load |
 
-> Note 2: the legacy data viewer routes return SQLite-shaped rows joined
-> across worker-specific tables (e.g. `sdk_sessions.message_id`). Server
-> beta stores data in Postgres with a different normalized shape. Reproducing
-> the legacy join shapes would require a translation layer that competes
-> with the canonical `/v1/*` API. **Out of scope for Phase 9.** The viewer
-> UI continues to use the worker's `/api/*` data routes for now; in Server
-> beta-only deployments the viewer is expected to call `/v1/*` directly
-> (planned for a follow-up phase). Listed as `n/a` so that callers
-> know they MUST run the worker runtime if they need the legacy SQLite
-> data viewer.
+> Note 2: the worker viewer data routes return SQLite-shaped rows joined
+> across worker-specific tables. The server uses a separate normalized store.
+> `ServerViewerRoutes` serves the viewer's HTML and static assets, but does not
+> register the worker's data, settings or runtime-control handlers. Loading that
+> HTML does not establish parity with the local viewer's management surface.
 
 ## Corpus and skills
 
@@ -175,7 +171,7 @@ rg -n "services/worker/http/routes|WorkerService" src/server/compat src/server/r
 rg -n "from '.*services/worker" src/server/compat
 ```
 
-Compat adapters live in `src/server/compat/` and call only:
+Compat adapters live in `src/server/compat/`; their server service and storage dependencies include:
 
 - `src/server/services/IngestEventsService.ts`
 - `src/server/services/EndSessionService.ts`

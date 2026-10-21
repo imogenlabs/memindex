@@ -12,9 +12,7 @@ The Kimi Code harness gives MemIndex persistent memory to agents running in the 
 2. **Context injection** — Injects the observation timeline once per session (and once after each compaction) via the `UserPromptSubmit` hook's stdout (chained after `session-init`), keeping `MEMORY.md` free for agent-curated memory
 3. **MCP search tools** — Registers the `mcp-search` stdio server so you can query memory manually from inside a Kimi session
 
-<Info>
 Kimi Code uses a Claude-Code-like hook system driven by `~/.kimi-code/config.toml`. The MemIndex installer merges hook rules into that file and registers an MCP server in `~/.kimi-code/mcp.json` without touching your personal `AGENTS.md` or `~/.agents/` files.
-</Info>
 
 ## How It Works
 
@@ -34,32 +32,34 @@ Kimi Code CLI
            ├── POST /api/sessions/init
            ├── POST /api/sessions/observations
            ├── POST /api/sessions/summarize
-           ├── POST /api/sessions/complete
            └── GET  /api/context/inject ──→ First-prompt context (once per session)
 ```
 
 ### Event Lifecycle
 
-<Steps>
-  <Step title="Session starts (SessionStart startup|resume)">
-    When Kimi starts or resumes a session, the hook starts the memindex worker if it is not already running. This hook only warms up the worker; its stdout is not appended to Kimi's context.
-  </Step>
-  <Step title="User prompt submitted (UserPromptSubmit)">
-    The single composite `session-init-context` hook sends the user prompt to `POST /api/sessions/init` so the worker can create or continue the session. On the first prompt of a session it also appends the injected observation timeline to Kimi's context via stdout; later prompts in the same session skip the timeline fetch (a marker under `~/.memindex/state/kimi-context-injected/` tracks this). This is a blockable Kimi event; MemIndex always exits 0 so the prompt is never blocked.
-  </Step>
-  <Step title="Tool is about to read a file (PreToolUse Read)">
-    Before Kimi executes a `Read` tool, the hook queries `GET /api/observations/by-file` for the target path and injects the returned timeline as additional context. This mirrors the Claude Code `PreToolUse` matcher.
-  </Step>
-  <Step title="Tool use recorded (PostToolUse)">
-    After a successful tool use, the hook sends the tool name, input, and response to `POST /api/sessions/observations`. This is fire-and-forget — it does not block the agent from continuing work.
-  </Step>
-  <Step title="Session stops (Stop)">
-    When the session stops, the hook extracts the last assistant message and sends it to `POST /api/sessions/summarize`.
-  </Step>
-  <Step title="Context compacted (PreCompact manual|auto)">
-    Before Kimi compacts context manually or automatically, the hook triggers another summarize call so the session state is preserved before compression, and clears the injection marker so the first prompt after compaction re-injects a fresh timeline.
-  </Step>
-</Steps>
+### Session starts (SessionStart startup|resume)
+
+  When Kimi starts or resumes a session, the hook starts the memindex worker if it is not already running. This hook only warms up the worker; its stdout is not appended to Kimi's context.
+
+### User prompt submitted (UserPromptSubmit)
+
+  The single composite `session-init-context` hook sends the user prompt to `POST /api/sessions/init` so the worker can create or continue the session. On the first prompt of a session it also appends the injected observation timeline to Kimi's context via stdout; later prompts in the same session skip the timeline fetch (a marker under `~/.memindex/state/kimi-context-injected/` tracks this). This is a blockable Kimi event; MemIndex always exits 0 so the prompt is never blocked.
+
+### Tool is about to read a file (PreToolUse Read)
+
+  Before Kimi executes a `Read` tool, the hook queries `GET /api/observations/by-file` for the target path and injects the returned timeline as additional context. This mirrors the Claude Code `PreToolUse` matcher.
+
+### Tool use recorded (PostToolUse)
+
+  After a successful tool use, the hook sends the tool name, input, and response to `POST /api/sessions/observations`. This is fire-and-forget — it does not block the agent from continuing work.
+
+### Session stops (Stop)
+
+  When the session stops, the hook extracts the last assistant message and sends it to `POST /api/sessions/summarize`.
+
+### Context compacted (PreCompact manual|auto)
+
+  Before Kimi compacts context manually or automatically, the hook triggers another summarize call so the session state is preserved before compression, and clears the injection marker so the first prompt after compaction re-injects a fresh timeline.
 
 ### Event Mapping
 
@@ -73,7 +73,7 @@ Kimi Code CLI
 | `Stop` | (all) | `summarize` | |
 | `PreCompact` | `manual\|auto` | `summarize` | also clears the injection marker so context re-injects after compaction |
 
-Unused in v1 (the Claude integration likewise ignores them): `SessionEnd`, `SessionHeartbeat`, `SubagentStart/Stop`, `TurnStarted`, `Notification`, `PermissionRequest/Result`, `Interrupt`, `PostCompact`, `UserPromptQueued`.
+Unused events: `SessionEnd`, `SessionHeartbeat`, `SubagentStart/Stop`, `TurnStarted`, `Notification`, `PermissionRequest/Result`, `Interrupt`, `PostCompact`, `UserPromptQueued`.
 
 ### Context Injection
 
@@ -114,7 +114,7 @@ The installer writes a marker-delimited managed block into `$KIMI_CODE_HOME/conf
 event = "SessionStart"
 matcher = "startup|resume"
 command = "..."
-timeout = 60
+timeout = 120
 # ... remaining rules ...
 # <<< memindex kimi hooks <<<
 ```
@@ -123,13 +123,9 @@ Only the four fields `event`, `matcher`, `command`, and `timeout` are written. T
 
 The installer also merges the `mcp-search` stdio MCP server into `$KIMI_CODE_HOME/mcp.json` under `mcpServers` if it is absent, preserving any servers already configured.
 
-<Info>
 `KIMI_CODE_HOME` is honored when set; otherwise the default root is `~/.kimi-code`.
-</Info>
 
-<Warning>
 The first time the installer modifies `config.toml`, it writes a backup to `config.toml.bak-<YYYYMMDD>` before making any changes.
-</Warning>
 
 ## Commands
 
