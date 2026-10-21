@@ -180,6 +180,31 @@ describe('generation usage counts the measured context', () => {
 });
 
 describe('an HTTP provider feeds prompt_tokens into the budget', () => {
+  it('MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS uses the default budget and retires at an override', async () => {
+    expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS).toBe('400000');
+    for (const maxChars of ['400000', '10000']) {
+      spies[1].mockImplementation(() => ({
+        ...SettingsDefaultsManager.getAllDefaults(),
+        MEMINDEX_TIER_ROUTING_ENABLED: 'false',
+        MEMINDEX_OBSERVER_CONTEXT_WINDOW: '200000',
+        MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS: maxChars,
+      }));
+      const session = makeSession();
+      // Cross the overridden generation budget without invoking the separate
+      // field-compression request (fields above 16k chars are optimized first).
+      const queue = makeQueue(session, [
+        { ...observation(0), tool_response: 'x'.repeat(12_000) }, observation(1),
+      ]);
+      const provider = new MeasuringProvider(queue, [100, 100]);
+
+      await provider.startSession(session);
+
+      expect(provider.requests).toBe(maxChars === '400000' ? 2 : 1);
+      expect(queue.pending).toHaveLength(maxChars === '400000' ? 0 : 1);
+      expect(session.abortReason ?? null).toBe(maxChars === '400000' ? null : 'overflow:recycle');
+    }
+  });
+
   it('recycles before the next send once a reply reports a context past the budget', async () => {
     const session = makeSession();
     const queue = makeQueue(session, [observation(0), observation(1), observation(2)]);
