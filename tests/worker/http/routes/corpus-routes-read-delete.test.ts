@@ -16,7 +16,7 @@ let server: Server;
 let endpoint: string;
 
 beforeEach(async () => {
-  root = mkdtempSync(join(process.cwd(), '.amem140-corpus-routes-'));
+  root = mkdtempSync(join(process.cwd(), '.tmp-corpus-routes-'));
   store = new SessionStore(join(root, 'memory.db'));
   const session = store.createSDKSession('corpus-content', 'route-project', 'remember a decision');
   store.updateMemorySessionId(session, 'corpus-memory');

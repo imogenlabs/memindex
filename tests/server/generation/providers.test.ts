@@ -887,7 +887,7 @@ describe('server prompt styles', () => {
       '  <files_modified></files_modified>',
       '</observation>',
     ].join('\n');
-    const parsed = parseAgentXml(answer, 'amem48');
+    const parsed = parseAgentXml(answer, 'project');
     expect(parsed.valid).toBe(true);
     expect(parsed.observations[0].facts).toHaveLength(2);
   });

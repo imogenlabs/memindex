@@ -45,7 +45,7 @@ describe('summary and reindex run on the server queue lanes', () => {
   let observationId: string;
 
   beforeEach(async () => {
-    schemaName = await createIsolatedSchema(testDatabaseUrl, 'amem9_lanes');
+    schemaName = await createIsolatedSchema(testDatabaseUrl, 'lanes');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     const client = await pool.connect();
     try { await bootstrapServerPostgresSchema(client); } finally { client.release(); }

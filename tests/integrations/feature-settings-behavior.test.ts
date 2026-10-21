@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 function fixture(overrides: Partial<SettingsDefaults> = {}) {
-  const root = mkdtempSync(path.join(process.cwd(), '.amem140-settings-'));
+  const root = mkdtempSync(path.join(process.cwd(), '.tmp-settings-'));
   roots.push(root);
   const settingsPath = path.join(root, 'settings.json');
   writeFileSync(settingsPath, JSON.stringify(overrides));

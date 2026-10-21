@@ -292,7 +292,7 @@ function loadJson(file) {
 // --- self-test -------------------------------------------------------------
 
 function selfTest() {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'amem81-featuremap-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'featuremap-'));
   const put = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true });
     fs.writeFileSync(path.join(tmp, rel), text);

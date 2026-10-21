@@ -35,7 +35,7 @@ describe('team roles migration', () => {
 
   beforeEach(async () => {
     spies = ['info', 'warn', 'error', 'debug'].map(m => spyOn(logger, m as 'info').mockImplementation(() => {}));
-    schemaName = await createIsolatedSchema(DATABASE_URL!, 'amem63_mig');
+    schemaName = await createIsolatedSchema(DATABASE_URL!, 'team_roles_mig');
     pool = poolForSchema(DATABASE_URL!, schemaName);
     await bootstrapServerPostgresSchema(pool);
     // Back to the shape of a database from before team roles.

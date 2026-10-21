@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 function config(overrides: Record<string, string> = {}) {
-  const root = mkdtempSync(path.join(process.cwd(), '.amem140-context-'));
+  const root = mkdtempSync(path.join(process.cwd(), '.tmp-context-'));
   roots.push(root);
   const settingsPath = path.join(root, 'settings.json');
   writeFileSync(settingsPath, JSON.stringify(overrides));

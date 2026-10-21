@@ -18,7 +18,7 @@ let requests: Headers[];
 beforeEach(() => {
   saved = keys.map(key => process.env[key]);
   for (const key of keys) delete process.env[key];
-  dir = mkdtempSync(join(process.cwd(), '.amem140-attribution-'));
+  dir = mkdtempSync(join(process.cwd(), '.tmp-attribution-'));
   process.env.MEMINDEX_ENV_FILE = join(dir, '.env');
   requests = [];
   globalThis.fetch = (async (_url, init) => {

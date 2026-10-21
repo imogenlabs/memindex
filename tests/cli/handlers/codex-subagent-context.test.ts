@@ -6,7 +6,7 @@ import { contextHandler } from '../../../src/cli/handlers/context.js';
 import { getEventHandler } from '../../../src/cli/handlers/index.js';
 
 // Keep fixtures in the authorized worktree; no live Codex rollouts are opened.
-const fixtures = join(process.cwd(), '.scratch', 'amem-113', 'rollouts');
+const fixtures = join(process.cwd(), '.scratch', 'codex-subagent', 'rollouts');
 mkdirSync(fixtures, { recursive: true });
 const parent = 'parent-thread';
 const child = 'fresh-child-thread';

@@ -132,7 +132,7 @@ describe('shared memory across machines (MCP over HTTP)', () => {
       new URL(`${base}/v1/mcp`),
       { requestInit: { headers: { Authorization: `Bearer ${key}` } } },
     );
-    const mcp = new Client({ name: 'amem-10-test', version: '0' }, { capabilities: {} });
+    const mcp = new Client({ name: 'multi-machine-test', version: '0' }, { capabilities: {} });
     await mcp.connect(transport);
     return mcp;
   }

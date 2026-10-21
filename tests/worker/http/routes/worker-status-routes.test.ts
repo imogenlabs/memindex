@@ -21,7 +21,7 @@ let previousChromaEnabled: string | undefined;
 beforeEach(async () => {
   spies = [];
   previousChromaEnabled = process.env.MEMINDEX_CHROMA_ENABLED;
-  root = fs.mkdtempSync(join(process.cwd(), '.amem140-status-routes-'));
+  root = fs.mkdtempSync(join(process.cwd(), '.tmp-status-routes-'));
   store = new SessionStore(join(root, 'memory.db'));
   fs.writeFileSync(join(root, 'package.json'), JSON.stringify({ version: '1.2.3-route-fixture' }));
   spies.push(spyOn(pathsModule, 'getPackageRoot').mockReturnValue(root));

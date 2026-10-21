@@ -24,22 +24,22 @@ describe('removeTree refuses what must never go', () => {
 
   // Never a real folder like ~/Documents here: on macOS reading it waits on a privacy prompt and hangs the run.
   it('refuses anything outside the folder the caller named, including the folder itself', () => {
-    expect(() => assertRemovable(join(home, 'amem43-not-a-real-folder'), join(home, '.claude'))).toThrow(/not inside/);
-    expect(() => assertRemovable(join(home, '.claude', 'x', '..', '..', 'amem43-not-a-real-folder'), join(home, '.claude'))).toThrow(/not inside/);
+    expect(() => assertRemovable(join(home, 'not-a-real-folder'), join(home, '.claude'))).toThrow(/not inside/);
+    expect(() => assertRemovable(join(home, '.claude', 'x', '..', '..', 'not-a-real-folder'), join(home, '.claude'))).toThrow(/not inside/);
     expect(() => assertRemovable(join(home, '.claude'), join(home, '.claude'))).toThrow(/not inside/);
   });
 
   it('sees through a symlinked ancestor to the protected folder behind it', () => {
     const dataDir = process.env.MEMINDEX_DATA_DIR!;
-    const link = join(mkdtempSync(join(tmpdir(), 'amem43-link-')), 'harmless-looking');
+    const link = join(mkdtempSync(join(tmpdir(), 'link-')), 'harmless-looking');
     symlinkSync(dirname(dataDir), link);
     expect(() => assertRemovable(join(link, basename(dataDir)), link)).toThrow(RefusedRemoveError);
   });
 
   it('protects a data folder named only in a settings file, in both helpers', () => {
     // os.homedir() is read once at startup, so the fake home goes to a fresh child.
-    const fakeHome = mkdtempSync(join(tmpdir(), 'amem43-home-'));
-    const custom = join(mkdtempSync(join(tmpdir(), 'amem43-custom-')), 'my-memory');
+    const fakeHome = mkdtempSync(join(tmpdir(), 'home-'));
+    const custom = join(mkdtempSync(join(tmpdir(), 'custom-')), 'my-memory');
     mkdirSync(join(fakeHome, '.memindex'), { recursive: true });
     writeFileSync(join(fakeHome, '.memindex', 'settings.json'), JSON.stringify({ env: { MEMINDEX_DATA_DIR: custom } }));
     const probe = [
@@ -131,7 +131,7 @@ describe('the script twin refuses exactly what the product helper refuses', () =
   const dataDir = process.env.MEMINDEX_DATA_DIR!;
   const cases: Array<[string, string]> = [
     [home, sep], [join(home, '.memindex'), home], [join(home, '.claude-mem'), home], [dataDir, tmpdir()],
-    [home, join(home, '..')], [join(home, 'amem43-not-a-real-folder'), join(home, '.claude')],
+    [home, join(home, '..')], [join(home, 'not-a-real-folder'), join(home, '.claude')],
     [join(home, '.claude'), join(home, '.claude')],
     [join(home, '.claude', 'plugins', 'cache', 'x'), join(home, '.claude', 'plugins', 'cache')],
     [join(dataDir, 'chroma'), dataDir],

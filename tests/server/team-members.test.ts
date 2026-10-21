@@ -92,7 +92,7 @@ describe('team members', () => {
     for (const level of ['info', 'warn', 'error', 'debug'] as const) {
       spies.push(spyOn(logger, level).mockImplementation(() => {}));
     }
-    schemaName = await createIsolatedSchema(DATABASE_URL!, 'amem63');
+    schemaName = await createIsolatedSchema(DATABASE_URL!, 'team_members');
     dbPool = poolForSchema(DATABASE_URL!, schemaName);
     servicePool = poolForSchema(DATABASE_URL!, schemaName);
     await bootstrapServerPostgresSchema(dbPool);

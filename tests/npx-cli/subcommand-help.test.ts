@@ -8,7 +8,7 @@ const repoRoot = join(__dirname, '..', '..');
 
 // printHelp() reads the package version relative to dist/npx-cli/, so run a
 // bundle laid out like the published package instead of the TypeScript source.
-const packageRoot = mkdtempSync(join(repoRoot, '.amem-140-help-pkg-'));
+const packageRoot = mkdtempSync(join(repoRoot, '.tmp-help-pkg-'));
 const cliEntry = join(packageRoot, 'dist', 'npx-cli', 'index.js');
 
 beforeAll(() => {

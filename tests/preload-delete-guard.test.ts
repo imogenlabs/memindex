@@ -17,7 +17,7 @@ const repoRoot = join(import.meta.dir, '..');
 const probes: string[] = [];
 
 function realProbe(kind: 'dir' | 'file'): string {
-  const path = join(repoRoot, `.amem43-delete-probe-${process.pid}-${probes.length}`);
+  const path = join(repoRoot, `.tmp-delete-probe-${process.pid}-${probes.length}`);
   const made = kind === 'dir'
     ? spawnSync('mkdir', ['-p', join(path, 'inner')])
     : spawnSync('touch', [path]);
@@ -67,7 +67,7 @@ describe('tests cannot delete a real path', () => {
     expectRefused(dir, () => fs.rmdirSync(dir, { recursive: true } as fs.RmDirOptions));
     const file = realProbe('file');
     expectRefused(file, () => fs.unlinkSync(file));
-    expectRefused(file, () => fs.renameSync(file, join(tmpdir(), 'amem43-moved-away')));
+    expectRefused(file, () => fs.renameSync(file, join(tmpdir(), 'moved-away')));
   });
 
   it('refuses the promise and callback forms', async () => {
@@ -103,7 +103,7 @@ describe('tests cannot delete a real path', () => {
 
   it('refuses a temp-looking path that leads through a symlink to a real folder', () => {
     const dir = realProbe('dir');
-    const link = join(mkdtempSync(join(tmpdir(), 'amem43-link-')), 'looks-temp');
+    const link = join(mkdtempSync(join(tmpdir(), 'link-')), 'looks-temp');
     fs.symlinkSync(dirname(dir), link);
     expectRefused(dir, () => rmSync(join(link, basename(dir)), { recursive: true, force: true }));
   });
@@ -116,18 +116,18 @@ describe('tests cannot delete a real path', () => {
   });
 
   it('still lets a child delete inside a temp dir', () => {
-    const temp = mkdtempSync(join(tmpdir(), 'amem43-child-ok-'));
+    const temp = mkdtempSync(join(tmpdir(), 'child-ok-'));
     expect(spawnSync('rm', ['-rf', temp]).status).toBe(0);
     expect(fs.existsSync(temp)).toBe(false);
   });
 
   it('still allows deleting inside a temp dir and what the run created', () => {
-    const temp = mkdtempSync(join(tmpdir(), 'amem43-ok-'));
+    const temp = mkdtempSync(join(tmpdir(), 'ok-'));
     writeFileSync(join(temp, 'x'), 'x');
     rmSync(temp, { recursive: true, force: true });
     expect(fs.existsSync(temp)).toBe(false);
 
-    const local = mkdtempSync(join(import.meta.dir, '.amem43-ok-'));
+    const local = mkdtempSync(join(import.meta.dir, '.tmp-ok-'));
     writeFileSync(join(local, 'x'), 'x');
     rmSync(local, { recursive: true, force: true });
     expect(fs.existsSync(local)).toBe(false);

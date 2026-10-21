@@ -238,7 +238,7 @@ describe('server route boundary table', () => {
       return JSON.stringify(rows);
     }
     beforeAll(async () => {
-      schema = await createIsolatedSchema(DATABASE_URL!, 'amem89_routes');
+      schema = await createIsolatedSchema(DATABASE_URL!, 'routes');
       pool = poolForSchema(DATABASE_URL!, schema);
       await bootstrapServerPostgresSchema(pool);
       const repos = createPostgresStorageRepositories(pool);

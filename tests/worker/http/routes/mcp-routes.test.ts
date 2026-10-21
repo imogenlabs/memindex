@@ -14,7 +14,7 @@ let packageRootSpy: ReturnType<typeof spyOn>;
 const config = JSON.stringify({ mcpServers: { memindex: { command: 'bun', args: ['mcp-server.cjs'] } } });
 
 beforeEach(async () => {
-  root = mkdtempSync(join(process.cwd(), '.amem140-mcp-routes-'));
+  root = mkdtempSync(join(process.cwd(), '.tmp-mcp-routes-'));
   mkdirSync(join(root, 'plugin'));
   writeFileSync(join(root, 'plugin', '.mcp.json'), config);
   // The actual route renames package files; point only its package lookup at our fixture.

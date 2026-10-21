@@ -68,7 +68,7 @@ describe('GET /v1/export', () => {
     for (const level of ['info', 'warn', 'error', 'debug'] as const) {
       spies.push(spyOn(logger, level).mockImplementation(() => {}));
     }
-    schemaName = await createIsolatedSchema(DATABASE_URL!, 'amem70');
+    schemaName = await createIsolatedSchema(DATABASE_URL!, 'hosted_export');
     dbPool = poolForSchema(DATABASE_URL!, schemaName);
     servicePool = poolForSchema(DATABASE_URL!, schemaName);
     await bootstrapServerPostgresSchema(dbPool);

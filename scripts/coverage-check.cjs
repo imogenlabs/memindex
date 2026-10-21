@@ -323,7 +323,7 @@ function gate({ root, lcovPaths, pythonPath, floors, summaryPath }) {
 // driven below is a floor that can never fail.
 
 function selfTest() {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'amem81-coverage-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'coverage-'));
   const fails = [];
   let cases = 0;
   try {

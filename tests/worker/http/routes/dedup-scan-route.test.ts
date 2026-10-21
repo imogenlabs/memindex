@@ -21,7 +21,7 @@ const env = {
 beforeEach(async () => {
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
-  root = mkdtempSync(join(process.cwd(), '.amem140-dedup-route-'));
+  root = mkdtempSync(join(process.cwd(), '.tmp-dedup-route-'));
   store = new SessionStore(join(root, 'memory.db'));
   const session = store.createSDKSession('scan-content', 'scan-project', 'seed pre-dedup history');
   store.updateMemorySessionId(session, 'scan-memory');

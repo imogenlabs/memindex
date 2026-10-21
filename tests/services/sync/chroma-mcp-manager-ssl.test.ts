@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { removeTree } from '../../../src/shared/safe-remove.js';
 
-const fixtureRoot = mkdtempSync(join(process.cwd(), '.amem-140-chroma-ssl-'));
+const fixtureRoot = mkdtempSync(join(process.cwd(), '.tmp-chroma-ssl-'));
 
 // Capture real exports before mock.module mutates the live namespace, then
 // re-register the snapshots in afterAll so these mocks do not leak into later
