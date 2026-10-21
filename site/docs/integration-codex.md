@@ -12,7 +12,7 @@ npx memindex install --ide codex-cli
 
 The installer checks whether Codex supports the plugin system. If it asks you to update Codex, update it and run the command again.
 
-Open Codex CLI in your project. Review and trust the five MemIndex hooks when Codex asks. These are the small tasks Codex runs when a session starts, a prompt arrives, or work finishes.
+Open Codex CLI in your project. Review and trust the MemIndex hooks when Codex asks. These are the small tasks Codex runs when sessions or subagents start, prompts arrive, tools run, or work finishes.
 
 Restart any sessions that were open before you trusted the hooks.
 

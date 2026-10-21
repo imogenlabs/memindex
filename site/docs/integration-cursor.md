@@ -20,6 +20,8 @@ Restart Cursor. Open Settings → Hooks to check that the tasks loaded.
 
 Work in a project as usual. Before each prompt, MemIndex starts recording for that chat. When the turn ends, it asks MemIndex to summarize the work.
 
+Automatic past-work context in this setup is coming.
+
 Ask Cursor to search MemIndex when you need a past decision:
 
 > Search MemIndex for the error we fixed in the upload page.
