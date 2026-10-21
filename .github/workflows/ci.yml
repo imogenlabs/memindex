@@ -360,7 +360,7 @@ jobs:
           python3 --version
           python3 -B -m unittest discover -s plugin/skills/agent-cost-report/scripts/tests -t plugin/skills/agent-cost-report/scripts/tests -v
 
-  # The whole suite on macOS, on every pull request. Michael's daily
+  # The whole suite on macOS, on every pull request. Our daily
   # machine is a Mac and the Linux job cannot see its differences (BSD tools,
   # kqueue, Bun's pipe handling, a developer's real login on disk). Kept lean:
   # no typecheck or size guardrails (the Linux job owns those), just build + tests.

@@ -38,7 +38,7 @@ export function relayedLine(text: string | null | undefined): string {
  */
 function isApprovedDestination(url: URL): boolean {
   if (url.hostname === 'openrouter.ai') return true;
-  return url.hostname === 'github.com' && /^\/(?:imogenlabs\/memindex|smashingtags\/(?:agent-mem|memindex))\/issues(\/|$)/.test(url.pathname);
+  return url.hostname === 'github.com' && /^\/imogenlabs\/memindex\/issues(\/|$)/.test(url.pathname);
 }
 
 /**

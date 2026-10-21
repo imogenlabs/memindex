@@ -49,20 +49,14 @@ const SECRETS = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'private key block'],
 ];
 
-// The maintainer's own machines, accounts and network. Generic placeholders
-// such as /Users/u in test fixtures are fine and are not listed.
+// Machines, accounts and network addresses that must not ship. Placeholder
+// users such as /Users/u in test fixtures are fine and are not listed.
 const PRIVATE_PATHS = [
-  [/\/Users\/(theclaw|michael|micha)\b/i, 'maintainer home directory'],
-  [/\/Volumes\/Workspace\b/, 'maintainer workspace'],
-  [/\bmjashley\b/i, 'maintainer account or domain'],
-  [/\bMichael Ashley\b/i, 'maintainer name'],
-  [/\bmichael@/i, 'maintainer email'],
-  [/https:\/\/github\.com\/smashingtags\/?(?=[?#\s"'<>]|$)/i, 'maintainer profile'],
-  [/["'](?:name|author|owner|publisher|maintainer|developerName)["']\s*:\s*["'][^"'\n]*\bsmashingtags\b/i, 'maintainer metadata'],
-  [/^\s*(?:author|owner|publisher|maintainer):[^\n]*\bsmashingtags\b/im, 'maintainer YAML metadata'],
-  [/\b192\.168\.1\.\d{1,3}\b/, 'maintainer LAN address'],
-  [/\b100\.70\.213\.111\b/, 'maintainer tailnet address'],
-  [/\.config\/(keen|forgejo|cloudflare)\b/, 'maintainer credential store'],
+  [/\/Users\/(?!(?:u|user|username|you|name|example|runner|shared)\b)[A-Za-z][\w.-]*\//, 'personal home directory'],
+  [/\/Volumes\/Workspace\b/, 'workspace path'],
+  [/\b192\.168\.\d{1,3}\.\d{1,3}\b/, 'private LAN address'],
+  [/\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b/, 'tailnet address'],
+  [/\.config\/(keen|forgejo|cloudflare)\b/, 'credential store path'],
 ];
 
 // The old names, the attribution files and the identifiers that stay for
@@ -166,16 +160,7 @@ function selfTest() {
     { name: 'old name in user-facing text', files: { 'README.md': 'Formerly claude-mem.\n' }, fails: true },
     { name: 'legacy identifier in prose', files: { 'README.md': 'Set CLAUDE_MEM_DATA_DIR.\n' }, fails: true },
     { name: 'credential', files: { 'plugin/config.js': `const t = "${fakeGithubToken}";\n` }, fails: true },
-    { name: 'maintainer path', files: { 'dist/x.js': '"/Volumes/Workspace/repos/agent-mem"\n' }, fails: true },
-    { name: 'maintainer name', files: { 'package.json': JSON.stringify({ name: 'memindex', version: '0.0.0', author: 'Michael Ashley' }) }, fails: true },
-    { name: 'maintainer email', files: { 'README.md': 'Contact michael@example.com\n' }, fails: true },
-    { name: 'maintainer profile', files: { 'plugin/.codex-plugin/plugin.json': JSON.stringify({ author: { url: 'https://github.com/smashingtags' } }) }, fails: true },
-    { name: 'maintainer profile query', files: { 'README.md': 'https://github.com/smashingtags?tab=repositories\n' }, fails: true },
-    { name: 'maintainer profile fragment', files: { 'README.md': 'https://github.com/smashingtags#profile\n' }, fails: true },
-    { name: 'maintainer metadata handle', files: { 'plugin/.claude-plugin/plugin.json': JSON.stringify({ author: { name: 'smashingtags' } }) }, fails: true },
-    { name: 'maintainer YAML handle', files: { 'integrations/hermes/memindex/plugin.yaml': 'author: smashingtags\n' }, fails: true },
-    { name: 'maintainer domain', files: { 'README.md': 'Contact hello@mjashley.com\n' }, fails: true },
-    { name: 'legacy repository matches', files: { 'plugin/compat.js': String.raw`const sources = ['smashingtags/memindex', 'smashingtags/agent-mem']; const issues = /^\/(?:imogenlabs\/memindex|smashingtags\/(?:agent-mem|memindex))\/issues(\/|$)/;` }, fails: false },
+    { name: 'workspace path', files: { 'dist/x.js': '"/Volumes/Workspace/repos/agent-mem"\n' }, fails: true },
     { name: 'env file', files: { 'plugin/.env': 'X=1\n' }, fails: true },
     { name: 'install script', files: { 'package.json': JSON.stringify({ name: 'memindex', version: '0.0.0', scripts: { postinstall: 'node x.js' } }) }, fails: true },
   ];
