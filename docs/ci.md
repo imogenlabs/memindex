@@ -50,7 +50,7 @@ storage, session ingestion, providers, settings, context writers and repository 
 Worker/viewer typecheck, build, shipped-content checks and the shared preflight passed.
 A settings rejection fixture now seeds an existing disposable document before asserting
 that an invalid value leaves it unchanged; first-use settings reads can create defaults.
-The five hand-maintained skill trees pass the new drift check. `site/` is unchanged.
+The five hand-maintained skill trees pass the new drift check.
 
 Verification used disposable HOME, caches and temporary directories inside this
 worktree, with Git and CommonJS fixture boundaries. It did not update the installed
@@ -290,20 +290,10 @@ A runner that shows offline on GitHub while its container is RUNNING is almost a
 
 ## Re-runs and cancelled runs
 
-In CI and Site, a newer PR update cancels the older run for that PR. Pushes to `main` and manual runs each use
+In CI, a newer PR update cancels the older run for that PR. Pushes to `main` and manual runs each use
 their own workflow concurrency group: later runs cannot cancel verification, even while it is pending. GitHub
 keeps only one pending run per group, so disabling cancellation alone would still lose verification runs after
 three quick merges.
-
-Site runs on every main push, including worker-only changes, so a superseded site run always has a replacement
-publisher scheduled. Site PR checks remain path-filtered. Image publication uses a separate shared job lock
-with `queue: max`, retaining up to 100 pending publishers without cancelling the active publisher. If A holds
-the lock and C finishes verification before B, B queues behind C instead of evicting it. GitHub cancels new
-arrivals if that queue is full; it does not replace an already pending publisher.
-
-Builds push only the commit tag. While holding the lock, the job checks the live main ref immediately before
-promoting its built digest to `latest`; stale commits skip promotion and a failed ref lookup fails the job.
-An older run cannot overwrite a newer published site, even when verification finishes out of order.
 
 The Export button browser test waits until the saved file parses as a MemIndex export and contains every expected
 session, prompt, observation and summary. An empty file, partial JSON or a valid prefix with missing rows keeps it

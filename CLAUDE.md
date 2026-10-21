@@ -15,7 +15,6 @@ server runtime supports hosted deployments.
 - `tests/`, `vitest/`, `fixtures/`, and `evals/`: automated checks and fixtures.
 - `scripts/`: build, packaging, and repository checks.
 - `docs/`: architecture and development references.
-- `site/`: website and public documentation in `site/docs/`.
 - `docker/` and `docker-compose.yml`: container configuration.
 
 ## Build and test

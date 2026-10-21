@@ -1,5 +1,0 @@
-# Every crawler is welcome, including AI crawlers.
-User-agent: *
-Allow: /
-
-Sitemap: https://memindex.ai/sitemap.xml
