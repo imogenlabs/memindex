@@ -12,7 +12,7 @@ for (const kind of ['read', 'write', 'edit', 'string-result', 'canonical-read', 
         cwd: process.cwd(), env: { ...process.env, MEMINDEX_DATA_DIR: dataDir, MEMINDEX_WORKER_HOST: '127.0.0.1' }, stdout: 'pipe', stderr: 'pipe',
       });
       // A fresh process boots the fixture; on a busy CI runner that alone took over
-      // 8 s (AMEM-22). The budget is a hang guard, and a timeout reports the child's
+      // 8 s. The budget is a hang guard, and a timeout reports the child's
       // own output so a real hang explains itself.
       const timedOut = Symbol('timed out');
       const exit = await Promise.race([child.exited, new Promise<typeof timedOut>(resolve => {

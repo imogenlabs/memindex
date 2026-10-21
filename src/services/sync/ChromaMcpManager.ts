@@ -299,7 +299,7 @@ export class ChromaMcpManager {
   private chromaLastExit: ChromaCrashState['lastExit'] = null;
   private static uvxAvailabilityProbe: ((command: string, env: Record<string, string>, platform: NodeJS.Platform) => boolean) | null = null;
   private static memoryReaderForTesting: ((rootPid: number) => Promise<number | null>) | null = null;
-  /** Caps chroma-mcp's memory (AMEM-79). Null in remote mode or when the cap is off. */
+  /** Caps chroma-mcp's memory. Null in remote mode or when the cap is off. */
   private readonly memoryWatchdog: ChromaMemoryWatchdog | null;
 
   private constructor() {
@@ -1624,7 +1624,7 @@ export class ChromaMcpManager {
   }
 
   /**
-   * AMEM-79: restart chroma-mcp because it passed its memory cap. Queued behind
+   * Restart chroma-mcp because it passed its memory cap. Queued behind
    * any pending write, and skipped while a write is in flight or may still be
    * committing, because stopping chroma-mcp mid-commit is what leaves a
    * persistent index malformed. Requests that arrive meanwhile wait for the

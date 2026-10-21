@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-63: the one permission table. Every authenticated server route names
+// The one permission table. Every authenticated server route names
 // the action it needs, and the auth guard answers "may this key do it?" from
 // here and nowhere else.
 //
@@ -25,7 +25,7 @@
 //   - Managing members and keys needs a team-wide key: a key limited to one
 //     project cannot manage the team.
 //   - billing.manage and team.delete are owner-only and have no route yet
-//     (billing is AMEM-62); they are here so the rule exists before the route.
+//     (billing is not built yet); they are here so the rule exists before the route.
 
 export const TEAM_ROLES = ['owner', 'admin', 'member', 'viewer'] as const;
 export type TeamRole = typeof TEAM_ROLES[number];
@@ -47,7 +47,7 @@ const OWNERS: readonly TeamRole[] = ['owner'];
 
 export const PERMISSIONS = {
   'memory.read': { scope: READ_SCOPE, roles: EVERYONE },
-  // AMEM-70: download everything the key may read. Anyone who can read
+  // Download everything the key may read. Anyone who can read
   // memory can take it out; a project-limited key exports only its project.
   'memory.export': { scope: READ_SCOPE, roles: EVERYONE },
   'usage.read': { scope: READ_SCOPE, roles: EVERYONE },

@@ -1,4 +1,4 @@
-// AMEM-54: Hermes and Claude Code share one memory per project.
+// Hermes and Claude Code share one memory per project.
 //
 // A real MemIndex worker runs on a free port with a temporary data dir. The
 // Hermes provider is installed by the real installer into a temporary

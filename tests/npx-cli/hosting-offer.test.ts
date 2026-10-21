@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-25: the installer no longer sells upstream's hosted memory service. In
+// The installer no longer sells upstream's hosted memory service. In
 // its place sits a MemIndex hosting offer that is OFF unless
 // MEMINDEX_HOSTING_OFFER is turned on, is one line that links to the pricing
 // page, and has no account step. These tests cover both

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 // The test ends when the fixture exits. The bound only catches a hang: the
 // fixture needs a few seconds on a quiet machine, and the old 8 s bound was
-// overrun on a busy CI runner (AMEM-73).
+// overrun on a busy CI runner.
 const FIXTURE_HANG_GUARD_MS = 45_000;
 for (const event of ['session_switch','session_branch']) {
 for (const timing of ['settled','delayed']) {

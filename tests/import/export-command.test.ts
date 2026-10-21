@@ -6,7 +6,7 @@ import { formatExportReport, runMemoryExportCommand } from '../../src/services/i
 import { readExportFile } from '../../src/services/import/export-file.js';
 import { buildOldPluginDatabase, makeTempDir, removeTempDir } from './fixtures.js';
 
-// AMEM-70: `memindex export`. Fixture databases and files in temp folders only;
+// `memindex export`. Fixture databases and files in temp folders only;
 // the server is a fake fetch, so nothing reaches a real MemIndex.
 
 let root: string;

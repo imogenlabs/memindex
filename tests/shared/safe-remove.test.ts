@@ -10,7 +10,7 @@ const srcRoot = join(repoRoot, 'src');
 const scriptsRoot = join(repoRoot, 'scripts');
 const twin = require('../../scripts/safe-remove.cjs') as { assertRemovable(target: string, within: string): string };
 
-describe('removeTree refuses what must never go (AMEM-43)', () => {
+describe('removeTree refuses what must never go', () => {
   it('refuses the home folder, the root and every memory data folder', () => {
     expect(() => assertRemovable(home, sep)).toThrow(RefusedRemoveError);
     expect(() => assertRemovable(join(home, '.memindex'), home)).toThrow(RefusedRemoveError);

@@ -64,7 +64,7 @@ describe('isTreeSitterCliAvailable', () => {
     expect(isTreeSitterCliAvailable(binaryName, [join(scratchRoot, 'no-such-dir'), pathBinDir].join(delimiter))).toBe(true);
   });
 
-  // Upstream issue 4758 (our bug AMEM-39): a binary that is present but cannot run
+  // Upstream issue 4758: a binary that is present but cannot run
   // (glibc older than the one it was built for) still counts as available, so the
   // File Read Gate sends Claude to smart_* tools that can only fail. The check
   // now asks the binary to run.

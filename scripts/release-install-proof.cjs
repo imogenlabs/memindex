@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Install a MemIndex release the way a stranger gets it and prove it starts
-// (AMEM-51). Everything happens under one throwaway HOME: the npm prefix, the
+//. Everything happens under one throwaway HOME: the npm prefix, the
 // npm cache, the MemIndex data directory and the Claude config directory.
 //
 // Usage:

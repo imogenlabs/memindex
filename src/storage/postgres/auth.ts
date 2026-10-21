@@ -71,7 +71,7 @@ export class PostgresAuthRepository {
       await assertProjectOwnership(this.client, input.projectId, input.teamId);
     }
     if (input.teamId) {
-      // AMEM-63: every key belongs to a member, and the auth check refuses a
+      // Every key belongs to a member, and the auth check refuses a
       // key whose actor is not one. Fail here, where the mistake is made,
       // rather than as an unexplained 403 on first use. Inside a transaction
       // the member row stays locked until commit, so a removal running at the

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// AMEM-81: the feature map. Lists every HTTP route (worker and server), CLI
+// The feature map. Lists every HTTP route (worker and server), CLI
 // command, hook event, MCP tool, installer and user setting, read from the code
 // that registers them, and says whether at least one test names it.
 //
@@ -223,7 +223,7 @@ function run({ root, allowlist, baseAllowlist, summary }) {
   for (const f of features) (byKind[f.kind] ||= []).push(f);
   const tested = features.filter((f) => f.tested).length;
 
-  say('### Feature map (AMEM-81)');
+  say('### Feature map');
   say();
   say(`**${features.length} features, ${tested} named by a test (${pct(tested, features.length)}%).**`);
   say();

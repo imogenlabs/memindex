@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-63: member management through the real server. Invite, accept, list,
+// Member management through the real server. Invite, accept, list,
 // change role, remove; the last-owner rule; "you can only touch roles up to
 // your own"; a role change or removal applying to the very next request; and
 // an audit row, with who did it, for every one of those and for keys.
@@ -26,7 +26,7 @@ import { createIsolatedSchema, dropSchema, newApiKey, poolForSchema } from '../s
 
 const DATABASE_URL = process.env.MEMINDEX_TEST_POSTGRES_URL;
 
-describe('team members (AMEM-63)', () => {
+describe('team members', () => {
   if (!DATABASE_URL) {
     it.skip('requires MEMINDEX_TEST_POSTGRES_URL', () => {});
     return;
@@ -327,7 +327,7 @@ describe('team members (AMEM-63)', () => {
     expect((await auditRows(team.id, 'api_key.created')).map(a => [a.actor_id, a.resource_id])).toContainEqual([admin.userId, minted.json.id]);
   });
 
-  describe('bad input (AMEM-89)', () => {
+  describe('bad input', () => {
     const cases: { name: string; method?: string; path: (t: Team) => string; body: (t: Team) => unknown }[] = [
       { name: 'missing email', path: () => '/v1/members/invites', body: () => ({}) },
       ...['', 'not-an-email', `${'a'.repeat(255)}@example.com`].map(email => ({

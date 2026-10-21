@@ -28,7 +28,7 @@ const STALE_PID = 28296;
 const STANDBY_PID = 4343;
 const STANDBY_PORT = 47555;
 
-// Successor launches only. Since AMEM-78 the new worker first starts as a
+// Successor launches only. The new worker first starts as a
 // standby on its own port (counted in standbyLaunches) and reaches the worker
 // port only by promotion, after the old worker's port is bindable again.
 const spawnCalls: string[] = [];

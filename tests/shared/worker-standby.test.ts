@@ -11,7 +11,7 @@ import {
   writeStandbyRecord,
 } from '../../src/shared/worker-standby.js';
 
-describe('worker standby record and failure backoff (AMEM-78)', () => {
+describe('worker standby record and failure backoff', () => {
   const originalDataDir = process.env.MEMINDEX_DATA_DIR;
   let dataDir: string;
 

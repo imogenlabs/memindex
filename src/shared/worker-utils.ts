@@ -77,7 +77,7 @@ const HOOK_READINESS_TIMEOUT_MS = readTimeoutEnv(
   { min: 0, max: 300000 }
 );
 
-/** How long a launcher with no hook deadline waits for an updated worker to answer (AMEM-78). */
+/** How long a launcher with no hook deadline waits for an updated worker to answer. */
 const STANDBY_HEALTH_WAIT_MS = readTimeoutEnv(
   'MEMINDEX_WORKER_STANDBY_WAIT_MS',
   DEFAULT_STANDBY_HEALTH_WAIT_MS,
@@ -1269,7 +1269,7 @@ async function killWorkerForRecycle(
 }
 
 /**
- * What the start-before-stop handover (AMEM-78) left behind:
+ * What the start-before-stop handover left behind:
  * - promoted: the old worker is stopped and the new one owns the worker port;
  * - old-stopped: the old worker is stopped but the new one could not take the
  *   port, so the caller starts a worker the usual way;
@@ -1467,7 +1467,7 @@ async function promoteStandby(record: WorkerStandbyRecord, timeoutMs: number): P
 }
 
 /**
- * AMEM-78: on a version change, start the new worker and see it answer its
+ * On a version change, start the new worker and see it answer its
  * health check BEFORE stopping the old one (plan-16 step 4). The new worker
  * waits in standby on a free port, touching no data, until the old worker is
  * gone; only then is it promoted onto the worker port. A new worker that does
@@ -1594,7 +1594,7 @@ export async function ensureWorkerRunning(timeoutMs?: number): Promise<boolean> 
   let expectedPluginVersion: string | null = null;
   let recycleBuildKey: string | null = null;
   let recycledStaleWorker = false;
-  // AMEM-78: set when the handover left the spawn lock with this call
+  // Set when the handover left the spawn lock with this call
   // (handOverToStandby promoted the new worker, or stopped the old one).
   let spawnLockFromHandover = false;
   let promotedStandby = false;

@@ -86,7 +86,7 @@ export const contextHandler: EventHandler = {
     const settings = loadFromFileOnce();
     const memoryInstructions = settings.MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED === 'false' ? '' : MEMORY_PLUGIN_INSTRUCTIONS;
 
-    // Endless Mode (AMEM-74): after a compaction (or a resume of a session
+    // Endless Mode: after a compaction (or a resume of a session
     // that was compacted), point Claude at the session's full record instead
     // of the timeline. Any failure returns null and the code below runs as
     // it always has.

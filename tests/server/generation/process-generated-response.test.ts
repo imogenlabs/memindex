@@ -38,7 +38,7 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
     // file runs standalone instead of relying on another test file's side effect.
     ModeManager.getInstance().loadMode('code');
     // Each test gets its own schema and its own pool pinned to it, so no
-    // connection can carry an earlier test's (dropped) search_path (AMEM-20).
+    // connection can carry an earlier test's (dropped) search_path.
     schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_phase5');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();

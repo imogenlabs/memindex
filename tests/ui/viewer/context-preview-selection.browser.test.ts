@@ -110,7 +110,7 @@ for (const { oldStatus, emptySource, startupDelayMs = 0 } of [
     try {
       // Wait for the condition (the page asked for /ready), not for a guess at how
       // fast Chrome starts: on a macOS CI runner a cold headless Chrome took over
-      // 30 s (AMEM-22). Chrome dying ends the wait at once; the long limit only
+      // 30 s. Chrome dying ends the wait at once; the long limit only
       // guards against a hang.
       await Promise.race([
         ready,

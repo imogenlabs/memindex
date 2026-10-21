@@ -1646,7 +1646,7 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
   });
 });
 
-describe('ChromaMcpManager memory cap (AMEM-79)', () => {
+describe('ChromaMcpManager memory cap', () => {
   const MB = 1024 * 1024;
   // The restart reads the process table and closes the transport over real
   // timers, so poll on the clock rather than on microtask turns.

@@ -8,7 +8,7 @@ import { tmpdir } from 'os';
 import { blockedDeletes, markCreatedByRunForGuardTest } from './preload';
 
 /**
- * AMEM-43. A test may delete only inside a temp dir or what the run itself made.
+ * A test may delete only inside a temp dir or what the run itself made.
  * Fired against the broken case: each probe is a real path outside every temp root
  * that this process did not create (a child process makes it, so the preload never
  * sees it). If the guard were broken the probe, not anything real, is what goes.

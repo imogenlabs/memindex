@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-10: shared memory across machines, read through any MCP client.
+// Shared memory across machines, read through any MCP client.
 //
 // Two "machines" are two API keys on one team. Each writes through
 // POST /v1/memories and each reads the other's work through a real MCP client
@@ -29,7 +29,7 @@ import { createIsolatedSchema, newApiKey, poolForSchema, quoteIdentifier } from 
 
 const testDatabaseUrl = process.env.MEMINDEX_TEST_POSTGRES_URL;
 
-describe('AMEM-10 shared memory across machines (MCP over HTTP)', () => {
+describe('shared memory across machines (MCP over HTTP)', () => {
   if (!testDatabaseUrl) {
     it.skip('requires MEMINDEX_TEST_POSTGRES_URL', () => {});
     return;

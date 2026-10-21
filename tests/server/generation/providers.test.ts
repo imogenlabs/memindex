@@ -765,10 +765,10 @@ describe('OpenRouterObservationProvider', () => {
     expect(body.model).toBe('deepseek-chat');
   });
 
-  // AMEM-48: the server picks its own note writer. The worker's
+  // The server picks its own note writer. The worker's
   // MEMINDEX_OPENROUTER_MODEL default is what local installs run, and it must
   // not move with it.
-  it('defaults to the server note writer, leaving the worker default alone (AMEM-48)', async () => {
+  it('defaults to the server note writer, leaving the worker default alone', async () => {
     const capturing = new CapturingFetch(
       jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
     );
@@ -785,7 +785,7 @@ describe('OpenRouterObservationProvider', () => {
     expect(body.reasoning).toEqual({ effort: 'low' });
   });
 
-  it('sends no default reasoning field with a configured model (AMEM-48)', async () => {
+  it('sends no default reasoning field with a configured model', async () => {
     const capturing = new CapturingFetch(
       jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
     );
@@ -796,7 +796,7 @@ describe('OpenRouterObservationProvider', () => {
     expect('reasoning' in body).toBe(false);
   });
 
-  it("merges the operator's extra body over the default model's fields (AMEM-48)", async () => {
+  it("merges the operator's extra body over the default model's fields", async () => {
     const capturing = new CapturingFetch(
       jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
     );
@@ -820,7 +820,7 @@ describe('OpenRouterObservationProvider', () => {
     expect(body.reasoning).toEqual({ effort: 'medium' });
   });
 
-  it('sends the grounded note instructions (AMEM-48)', async () => {
+  it('sends the grounded note instructions', async () => {
     const capturing = new CapturingFetch(
       jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
     );
@@ -834,7 +834,7 @@ describe('OpenRouterObservationProvider', () => {
   });
 });
 
-describe('server prompt styles (AMEM-48)', () => {
+describe('server prompt styles', () => {
   it('keeps the standard instructions unless a caller asks for grounded', () => {
     const { prompt } = buildServerGenerationPrompt(makeContext());
     expect(prompt).toContain('XML blocks summarizing durable, useful');

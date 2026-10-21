@@ -41,7 +41,7 @@ describe('PostgresServerSessionsRepository + Postgres', () => {
   let projectId: string;
 
   beforeEach(async () => {
-    // Each test gets its own schema and its own pool pinned to it (AMEM-20).
+    // Each test gets its own schema and its own pool pinned to it.
     schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_phase6');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();

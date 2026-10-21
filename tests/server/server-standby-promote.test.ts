@@ -1,5 +1,5 @@
 /**
- * AMEM-78 daemon side: an updated worker waits in standby on a free port and
+ * Daemon side: an updated worker waits in standby on a free port and
  * moves onto the worker port only when the launcher promotes it. Real Server
  * instances on ephemeral loopback ports; no worker, no data folder.
  */
@@ -70,7 +70,7 @@ afterAll(() => {
   for (const spy of spies) spy.mockRestore();
 });
 
-describe('worker standby and promotion (AMEM-78)', () => {
+describe('worker standby and promotion', () => {
   it('reports standby on /api/health, then serves on the worker port after promotion and stops serving the standby port', async () => {
     let standby = true;
     const workerPort = await freePort();

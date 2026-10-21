@@ -3,7 +3,7 @@
  *
  * Chrome's cold start is the slowest and least predictable step of the browser
  * tests: well under a second on an idle machine, but past 30 s on a CI runner
- * that is building or testing for other jobs at the same time (AMEM-73). So the
+ * that is building or testing for other jobs at the same time. So the
  * wait ends on the real events, never on a short fixed timer:
  * - the page reached the point (`event` settled), or
  * - Chrome exited first, which fails at once with its exit code.

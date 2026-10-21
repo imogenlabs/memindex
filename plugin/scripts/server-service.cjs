@@ -9677,7 +9677,7 @@ return ''
       INSERT INTO server_beta_schema_migrations (version, description)
       VALUES ($1, $2)
       ON CONFLICT (version) DO NOTHING
-    `,[NO,"AMEM-63 team roles: invites, existing keys mapped to owner members"]))}async function yDe(t){for(let e=0;e<10&&((await t.query(`
+    `,[NO,"team roles: invites, existing keys mapped to owner members"]))}async function yDe(t){for(let e=0;e<10&&((await t.query(`
       UPDATE api_keys AS child
       SET actor_id = parent.actor_id, updated_at = now()
       FROM api_keys AS parent
@@ -9686,7 +9686,7 @@ return ''
         AND child.id <> parent.id
     `)).rowCount??0)!==0;e++);await t.query(`
     INSERT INTO team_members (team_id, user_id, role, metadata)
-    SELECT DISTINCT k.team_id, k.actor_id, 'owner', '{"source":"AMEM-63 existing key"}'::jsonb
+    SELECT DISTINCT k.team_id, k.actor_id, 'owner', '{"source":"existing key"}'::jsonb
     FROM api_keys k
     WHERE k.team_id IS NOT NULL
       AND k.revoked_at IS NULL
@@ -9889,7 +9889,7 @@ CREATE INDEX IF NOT EXISTS idx_agent_events_platform_source
 CREATE INDEX IF NOT EXISTS idx_server_sessions_platform_source
   ON server_sessions(team_id, project_id, platform_source, started_at)
   WHERE platform_source IS NOT NULL;
--- AMEM-16 \u2014 when each API key last authenticated. "server keys" lists it;
+-- \u2014 when each API key last authenticated. "server keys" lists it;
 -- it was read but never created. Idempotent so existing DBs upgrade in place.
 ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;
 ALTER TABLE observations ADD COLUMN IF NOT EXISTS content_search TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', content)) STORED;

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Release gate for the public npm package (AMEM-51).
+// Release gate for the public npm package.
 //
 // The source repository is private; what strangers get is the `npm pack`
 // tarball. This reads that exact tarball (not the source tree, because `files`

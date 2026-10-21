@@ -4,7 +4,7 @@ import { OLD_PLUGIN_DB_FILENAME } from '../../services/import/old-plugin-locatio
 
 /**
  * At the end of an install, offer once to bring in the memory of the plugin
- * used before, when its data folder is on this machine (AMEM-69). "Once" is
+ * used before, when its data folder is on this machine. "Once" is
  * remembered in MemIndex's data folder whatever the answer, so a later install
  * or update does not ask again; `memindex import` stays available any time.
  * Every path comes in from the caller so tests never look at a real home folder.

@@ -1461,7 +1461,7 @@ async function promptClaudeModel(options: InstallOptions): Promise<void> {
 
 /**
  * Final step of the install flow: offer telemetry, off unless they say yes
- * (AMEM-24). Skipped entirely when no MEMINDEX_TELEMETRY_KEY is set, because
+ *. Skipped entirely when no MEMINDEX_TELEMETRY_KEY is set, because
  * MemIndex ships no analytics key and nothing could be sent. Asked ONCE — a telemetry.json with a recorded
  * enabled decision means the user already chose, and we never re-nag. An
  * installId-only config (written by the worker's ID bootstrap) does NOT count

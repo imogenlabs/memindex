@@ -17,7 +17,7 @@ const enabledConfig: TelemetryConfig = {
   decidedAt: '2026-06-09T00:00:00.000Z',
 };
 
-// MemIndex ships no analytics key (AMEM-24); the layering tests below
+// MemIndex ships no analytics key; the layering tests below
 // assume one is configured, as it must be for telemetry to ever be on.
 const KEY = { MEMINDEX_TELEMETRY_KEY: 'phc_test_key_for_tests' };
 
@@ -28,7 +28,7 @@ const disabledConfig: TelemetryConfig = {
 };
 
 describe('resolveTelemetryConsent', () => {
-  it('defaults to off with null config and empty env (AMEM-24)', () => {
+  it('defaults to off with null config and empty env', () => {
     expect(resolveTelemetryConsent({ ...KEY }, null)).toBe(false);
   });
 
@@ -105,7 +105,7 @@ describe('resolveTelemetryConsent', () => {
   });
 });
 
-describe('no analytics key (AMEM-24)', () => {
+describe('no analytics key', () => {
   it('is off with nothing configured', () => {
     expect(explainTelemetryConsent({}, null)).toEqual({ enabled: false, source: 'no-key' });
   });
@@ -169,7 +169,7 @@ describe('explainTelemetryConsent', () => {
     });
   });
 
-  it('falls back to default-off with no env and no config (AMEM-24)', () => {
+  it('falls back to default-off with no env and no config', () => {
     expect(explainTelemetryConsent({ ...KEY }, null)).toEqual({ enabled: false, source: 'default' });
   });
 

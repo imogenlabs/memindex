@@ -135,7 +135,7 @@ export interface ServerOptions {
   onShutdown: (reason?: 'stop' | 'restart') => Promise<void>;
   onRestart: () => Promise<void>;
   /**
-   * Worker only (AMEM-78): true while this process is an updated worker in
+   * Worker only: true while this process is an updated worker in
    * standby, waiting on a free port for POST /api/admin/promote. /api/health
    * then carries `standby: true`.
    */
@@ -200,7 +200,7 @@ export interface ServerRouteEntry {
   method: string;
   path: string;
   /**
-   * AMEM-63: the permission action the route's guard checks, read from the
+   * The permission action the route's guard checks, read from the
    * live handler chain (a guard tagged with `.permission`). Null when the
    * route has no such guard.
    */
@@ -359,8 +359,8 @@ export class Server {
   }
 
   /**
-   * Start listening on `port`, then stop accepting on the old one (AMEM-78
-   * standby promotion). A failed bind leaves the old listener serving. Requests
+   * Start listening on `port`, then stop accepting on the old one (standby
+   * promotion). A failed bind leaves the old listener serving. Requests
    * already in flight on the old listener, such as the promote request itself,
    * still get their answer.
    */
@@ -613,7 +613,7 @@ export class Server {
       }
     });
 
-    // AMEM-78: the launcher has stopped the old worker; this standby takes
+    // The launcher has stopped the old worker; this standby takes
     // over the worker port. Answered only after the bind succeeded or failed.
     this.app.post('/api/admin/promote', adminGuard, async (_req: Request, res: Response) => {
       if (!this.options.onPromote || !this.options.isStandby?.()) {

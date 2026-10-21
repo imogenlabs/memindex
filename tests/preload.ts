@@ -5,7 +5,7 @@ import { promisify } from 'util';
 import { basename, dirname, join, resolve, sep } from 'path';
 
 /**
- * Data-dir isolation (AMEM-26). No test may touch the real ~/.memindex.
+ * Data-dir isolation. No test may touch the real ~/.memindex.
  *
  * src/shared/paths.ts freezes DATA_DIR at first evaluation (env MEMINDEX_DATA_DIR
  * wins), and module-level consts like ProcessManager's PID_FILE inherit that
@@ -57,7 +57,7 @@ function inheritRunEnv(args: unknown[]): unknown[] {
   return next;
 }
 
-// Deletes from child processes (AMEM-43). The fs guard below sees only this
+// Deletes from child processes. The fs guard below sees only this
 // process, so a test could still delete a real folder with `rm -rf` in a child.
 // Every rm/rmdir/unlink/trash/shred and `find -delete` handed to spawn, exec or a
 // shell is checked against the same rule before the child starts.
@@ -213,7 +213,7 @@ for (const [name, targetArgs] of Object.entries(guardedWriters)) {
   Object.defineProperties(fsBuiltin[name], Object.getOwnPropertyDescriptors(original));
 }
 
-// Deletes from this process (AMEM-43). On 15 Oct 2026 a run that skipped this file
+// Deletes from this process. On 15 Oct 2026 a run that skipped this file
 // let process-manager.test.ts rmSync(DATA_DIR, { recursive: true }) and wiped a real
 // ~/.memindex. Blocking writes was not enough: a delete needs no write. So a test may
 // delete only inside a temp dir, or something this run itself created; anything else
@@ -324,7 +324,7 @@ for (const host of new Set([fsBuiltin, fsBuiltin.promises, fsPromises])) {
   guardDeletes(host, deleteNames, host !== fsBuiltin);
 }
 
-// Bun's own delete surfaces (AMEM-43): Bun.file(path).delete()/.unlink() and the
+// Bun's own delete surfaces: Bun.file(path).delete()/.unlink() and the
 // Bun.$ shell go around node:fs and child_process entirely.
 try {
   const probeFile = Bun.file(join(runRoot, '.bun-file-probe'));
@@ -388,7 +388,7 @@ try {
  *  2. Telemetry tests turn consent on with a fake key, so without this mock a
  *     full-suite run would construct a REAL PostHog client and try to flush
  *     fabricated test events (flushAt: 20 / flushInterval: 10s vs a ~25s
- *     suite). Since AMEM-24 telemetry is off by default and no key ships.
+ *     suite). Telemetry is off by default and no key ships.
  *
  * Tests assert against these recorded calls — see
  * tests/telemetry/telemetry-client.test.ts.
@@ -467,7 +467,7 @@ const { setClaudeFallbackReadinessForTesting } = await import('../src/shared/cla
 setClaudeFallbackReadinessForTesting(() => false);
 
 /**
- * No test may end the run (AMEM-73). `process.exit()` inside the bun test
+ * No test may end the run. `process.exit()` inside the bun test
  * process stops the whole run with that exit code, so an exit(0) reached from a
  * test made CI green after 5,564 of ~9,000 tests, with five failures never run
  * (PR #51). Here it throws instead, which fails the test that reached it and

@@ -11,7 +11,7 @@ import { handleGeneratorExit } from '../../src/services/worker/session/Generator
 import { replayPendingToolUses } from '../../src/services/worker/ToolUseReplay.js';
 
 /**
- * #4580 / AMEM-35, AMEM-41: the message buffer is RAM only, so a restart during
+ * #4580: the message buffer is RAM only, so a restart during
  * a provider cooldown dropped what was queued. Every tool use now has a durable
  * disposition (pending / sent / parked / done) and the startup replay re-feeds
  * exactly the ones never sent. A "restart" here is a new SessionManager over the
@@ -90,7 +90,7 @@ function queuedToolUseIds(manager: SessionManager, sessionDbId: number): string[
   return buffer.getMessagesByIds(sessionDbId, ids).map(message => message.toolUseId!).filter(Boolean);
 }
 
-describe('AMEM-35: a restart during a provider cooldown does not lose queued observations', () => {
+describe('a restart during a provider cooldown does not lose queued observations', () => {
   it('tool uses queued but never sent are replayed after the restart, once', async () => {
     const { store, db, sessionDbId, manager } = boot();
     for (const id of ['t1', 't2', 't3']) ingest(store, manager, sessionDbId, id);
@@ -281,7 +281,7 @@ describe('AMEM-35: a restart during a provider cooldown does not lose queued obs
   });
 });
 
-describe('AMEM-41: recovery never re-sends work that was parked, sent or consumed', () => {
+describe('recovery never re-sends work that was parked, sent or consumed', () => {
   function parkBatch(manager: SessionManager, sessionDbId: number, toolUseCount: number) {
     const session = (manager as unknown as { sessions: Map<number, { claimedMessageIds: number[]; paidSendBudget?: PaidSendBudget }> })
       .sessions.get(sessionDbId)!;

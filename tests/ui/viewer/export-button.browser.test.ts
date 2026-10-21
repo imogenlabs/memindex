@@ -8,7 +8,7 @@ import { DataRoutes } from '../../../src/services/worker/http/routes/DataRoutes'
 import { readExportFile } from '../../../src/services/import/export-file';
 import { buildOldPluginDatabase, makeTempDir, removeTempDir } from '../../import/fixtures';
 
-// AMEM-70: the viewer's Export button, clicked in a real browser against the
+// The viewer's Export button, clicked in a real browser against the
 // real GET /api/export route over a fixture database in a temp folder. The
 // file the browser saves is read back with the import's own reader.
 

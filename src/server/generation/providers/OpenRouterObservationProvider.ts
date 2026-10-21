@@ -43,7 +43,7 @@ export interface OpenRouterObservationProviderOptions {
 }
 
 /**
- * The server runtime's own default note writer (AMEM-48). Picked from six
+ * The server runtime's own default note writer. Picked from six
  * OpenRouter models on 50 real events for the fewest made-up claims, then
  * checked against Claude Haiku 5.5 on the same events and Sonnet 5 on 12 of
  * them: with the grounded prompt it made up a claim in 10-13% of notes,

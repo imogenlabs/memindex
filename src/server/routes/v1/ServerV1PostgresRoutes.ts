@@ -137,7 +137,7 @@ async function waitForTerminalJob(
 // Paid-readiness guards, all opt-in via env so default behavior is unchanged
 // (empty arrays when unset). They run after the permission guard: rate limit →
 // quota → meter, so a request is counted only once it's admitted. Every route
-// file that authenticates uses this, so none can skip them (AMEM-63).
+// file that authenticates uses this, so none can skip them.
 function buildRequestGuards(pool: PostgresPool): { guards: RequestHandler[]; writeGuards: RequestHandler[] } {
   const guards: RequestHandler[] = [];
   const ratePerMin = Number(process.env.MEMINDEX_RATE_LIMIT_PER_MIN ?? '0');
@@ -154,7 +154,7 @@ function buildRequestGuards(pool: PostgresPool): { guards: RequestHandler[]; wri
 }
 
 /**
- * AMEM-63: the handler chain for a route that needs `action`. The permission
+ * The handler chain for a route that needs `action`. The permission
  * guard consults the one permission table; write-class actions also take the
  * write guards (the token cap).
  */
@@ -213,7 +213,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // an inbound X-Request-Id header) so registering it multiple times for
     // overlapping route trees would still produce one canonical id per req.
     app.use('/v1', requestIdMiddleware());
-    // AMEM-63: every route names the action it needs; the permission table
+    // Every route names the action it needs; the permission table
     // (src/server/auth/permissions.ts) decides who may.
     const can = permissionChain(this.options);
 
@@ -229,7 +229,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     // POST /v1/keys — mint a READ-ONLY, optionally-expiring API key for the
     // caller's team and return the ready-to-paste connect command. key.create
     // is admin and up, with a write-scoped key (a read key cannot mint keys).
-    // AMEM-63: the new key belongs to the caller's member, so it goes when they
+    // The new key belongs to the caller's member, so it goes when they
     // are removed and never does more than their role. The raw key is shown
     // exactly once.
     app.post('/v1/keys', can('key.create'), this.handleCreate(

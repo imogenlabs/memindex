@@ -6,7 +6,7 @@ import { expandHome } from './expand-home.js';
 import { paths } from './paths.js';
 
 /**
- * The only way MemIndex removes a folder tree (AMEM-43).
+ * The only way MemIndex removes a folder tree.
  *
  * On 15 Oct 2026 a recursive delete reached a real ~/.memindex and took a user's
  * whole memory with it. A recursive delete is now refused unless the target sits

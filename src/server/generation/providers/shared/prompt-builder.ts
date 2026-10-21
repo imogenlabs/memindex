@@ -48,7 +48,7 @@ const MAX_PAYLOAD_CHARS = 16 * 1024;
  *
  * 'standard' is the original text and stays the default, so every caller that
  * does not ask (the Claude and Gemini providers, custom provider modules) is
- * unchanged. 'grounded' is the text tuned for the hosted note writer (AMEM-48):
+ * unchanged. 'grounded' is the text tuned for the hosted note writer:
  * on 50 real events openai/gpt-6-luna wrote a made-up claim in 26% of notes
  * and missed 39% of the key items with 'standard', and 10% / 16% with
  * 'grounded'; on 40 held-out events, 31% / 16% against 13% / 7%. Each rule

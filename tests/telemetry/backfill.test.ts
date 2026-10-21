@@ -160,7 +160,7 @@ beforeEach(() => {
   tempDir = mkdtempSync(join(tmpdir(), 'memindex-backfill-'));
   process.env.MEMINDEX_DATA_DIR = tempDir;
   process.env.MEMINDEX_TELEMETRY = '1';
-  // MemIndex has no built-in analytics key; sending needs one (AMEM-24).
+  // MemIndex has no built-in analytics key; sending needs one.
   process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests';
   delete process.env.MEMINDEX_TELEMETRY_DEBUG;
   delete process.env.MEMINDEX_TELEMETRY_HOST;

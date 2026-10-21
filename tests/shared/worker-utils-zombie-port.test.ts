@@ -151,7 +151,7 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
     // the dependency closure of every installed plugin copy on disk, and on a
     // busy CI runner it once used the whole bound: the call returned before the
     // cold-boot wait, so the orphaned-port diagnosis this suite checks never ran
-    // (AMEM-73). A pinned script makes resolution one existsSync. spawnHidden
+    //. A pinned script makes resolution one existsSync. spawnHidden
     // is mocked above, so the file is never executed.
     const workerScript = join(tempDataDir, 'worker-service.cjs');
     writeFileSync(workerScript, '');

@@ -73,7 +73,7 @@ export async function bootstrapServerApiKey(
     const rawKey = createRawApiKey();
     const keyHash = hashApiKey(rawKey);
 
-    // AMEM-63: a key belongs to a member. The local hook actor owns the team
+    // A key belongs to a member. The local hook actor owns the team
     // it creates (single-user install); an existing role is never changed.
     await new PostgresTeamsRepository(pool).ensureMember({ teamId, userId: LOCAL_HOOK_ACTOR_ID, role: 'owner' });
     const repo = new PostgresAuthRepository(pool);

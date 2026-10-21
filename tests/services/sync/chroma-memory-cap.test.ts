@@ -9,7 +9,7 @@ import {
 
 const MB = 1024 * 1024;
 
-describe('chroma-mcp memory cap (AMEM-79)', () => {
+describe('chroma-mcp memory cap', () => {
   it('reads MEMINDEX_CHROMA_MEMORY_LIMIT_MB, keeps the default for nonsense, and treats 0 as off', () => {
     expect(parseChromaMemoryLimitBytes(undefined)).toBe(DEFAULT_CHROMA_MEMORY_LIMIT_MB * MB);
     expect(parseChromaMemoryLimitBytes('')).toBe(DEFAULT_CHROMA_MEMORY_LIMIT_MB * MB);

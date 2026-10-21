@@ -5,7 +5,7 @@ import type { PostgresQueryable } from './utils.js';
 
 export const SERVER_POSTGRES_SCHEMA_VERSION = 2;
 const PHASE_1_SCHEMA_VERSION = 1;
-// AMEM-63: team roles. Adds team_invites and gives every existing key an
+// Team roles. Adds team_invites and gives every existing key an
 // owner member, exactly once (see applyTeamRolesMigration).
 export const TEAM_ROLES_SCHEMA_VERSION = 2;
 
@@ -69,7 +69,7 @@ async function applyPhase1Migration(client: PostgresQueryable): Promise<void> {
   );
 }
 
-// AMEM-63. From this version on a key works only while its actor is a member
+// From this version on a key works only while its actor is a member
 // of its team (see verifyPostgresApiKey). Keys made before it have actors that
 // were never members, so without this step every one of them would stop
 // working. The data step maps them, and runs ONCE: bootstrap runs on every
@@ -92,7 +92,7 @@ async function applyTeamRolesMigration(client: PostgresQueryable): Promise<void>
       VALUES ($1, $2)
       ON CONFLICT (version) DO NOTHING
     `,
-    [TEAM_ROLES_SCHEMA_VERSION, 'AMEM-63 team roles: invites, existing keys mapped to owner members']
+    [TEAM_ROLES_SCHEMA_VERSION, 'team roles: invites, existing keys mapped to owner members']
   );
 }
 
@@ -118,7 +118,7 @@ async function mapExistingKeysToOwners(client: PostgresQueryable): Promise<void>
   // out: they open nothing, so their actors get nothing.
   await client.query(`
     INSERT INTO team_members (team_id, user_id, role, metadata)
-    SELECT DISTINCT k.team_id, k.actor_id, 'owner', '{"source":"AMEM-63 existing key"}'::jsonb
+    SELECT DISTINCT k.team_id, k.actor_id, 'owner', '{"source":"existing key"}'::jsonb
     FROM api_keys k
     WHERE k.team_id IS NOT NULL
       AND k.revoked_at IS NULL
@@ -345,7 +345,7 @@ CREATE INDEX IF NOT EXISTS idx_agent_events_platform_source
 CREATE INDEX IF NOT EXISTS idx_server_sessions_platform_source
   ON server_sessions(team_id, project_id, platform_source, started_at)
   WHERE platform_source IS NOT NULL;
--- AMEM-16 — when each API key last authenticated. "server keys" lists it;
+-- When each API key last authenticated. "server keys" lists it;
 -- it was read but never created. Idempotent so existing DBs upgrade in place.
 ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;
 ALTER TABLE observations ADD COLUMN IF NOT EXISTS content_search TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', content)) STORED;
@@ -409,7 +409,7 @@ CREATE TABLE IF NOT EXISTS rate_limit_counters (
 CREATE INDEX IF NOT EXISTS idx_rate_limit_counters_window ON rate_limit_counters(window_start);
 `;
 
-// AMEM-63. An invite is a single-use token (only its sha256 is stored) that
+// An invite is a single-use token (only its sha256 is stored) that
 // lets one person join one team with one role before it expires.
 const TEAM_ROLES_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS team_invites (

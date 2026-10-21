@@ -1,7 +1,7 @@
 // IO discipline (see src/shared/hook-io.ts): PURE helpers for the SessionStart
 // handler. No stdout/stderr writes, no process.exit; logger.* only.
 /**
- * Endless Mode (AMEM-74), the SessionStart half.
+ * Endless Mode, the SessionStart half.
  *
  * After Claude Code compacts a session, the model keeps only a short summary.
  * The full record survives on disk (the transcript and MemIndex's database),

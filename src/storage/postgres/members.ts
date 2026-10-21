@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-63: team membership — invites, joining, role changes, removal and key
+// Team membership — invites, joining, role changes, removal and key
 // revocation. Every change that matters runs in one transaction with the team
 // row locked first, so two admins acting at once cannot both pass the "is this
 // the last owner?" check, and the audit row commits with the change it records.

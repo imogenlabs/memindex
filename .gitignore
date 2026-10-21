@@ -57,7 +57,7 @@ reports/
 __pycache__/
 *.pyc
 
-# AMEM-81: CI coverage files
+# CI coverage files
 .coverage-ci/
 
 # Generated memory context must never enter the source repository.

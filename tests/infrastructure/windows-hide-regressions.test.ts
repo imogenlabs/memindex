@@ -14,7 +14,7 @@ describe('windowsHide regression coverage (#2900)', () => {
   it('keeps windowsHide on the remaining live spawn sites', () => {
     expectWindowsHideNear(
       readSource('src', 'utils', 'git-run.ts'),
-      // Async since AMEM-5: the timeout is a timer that kills git.
+      // Async now: the timeout is a timer that kills git.
       /spawn\('git',\s*\['-C',\s*cwd,\s*\.\.\.args\],\s*\{[\s\S]*?windowsHide:\s*true[\s\S]*?setTimeout\([\s\S]*?child\.kill\([\s\S]*?timeoutMs/s
     );
     expectWindowsHideNear(

@@ -22,7 +22,7 @@ const renderBottleSchema = z.object({
 });
 
 /**
- * Endless Mode (AMEM-74): POST /api/sessions/render-bottle writes the
+ * Endless Mode: POST /api/sessions/render-bottle writes the
  * session's record ("bottle") to `<data dir>/bottles/<session>.md`.
  *
  * `wait: true` renders before answering, with `{ status, bottlePath, mode,

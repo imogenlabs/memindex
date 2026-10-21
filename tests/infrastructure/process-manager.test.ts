@@ -669,7 +669,7 @@ describe('ProcessManager', () => {
         });
         if (!worker.pid) throw new Error('Worker test process did not receive a PID');
         // 'spawn' can fire before the child has exec'd, while /proc still shows
-        // the parent's command line; wait until it names the worker (AMEM-22).
+        // the parent's command line; wait until it names the worker.
         const cmdline = `/proc/${worker.pid}/cmdline`;
         for (let i = 0; i < 100 && !readFileSync(cmdline, 'utf-8').includes('worker-service.cjs'); i++) {
           await new Promise(resolve => setTimeout(resolve, 20));
@@ -870,7 +870,7 @@ describe('ProcessManager', () => {
     const PROBE_DIR = path.join(DATA_DIR, 'boot-probe');
     // The production window is 5 s (WORKER_BOOT_PROBE_TIMEOUT_MS), which a cold
     // Bun start on a busy CI runner can use up before the bundle runs, and a
-    // timed-out probe reports nothing (AMEM-73). These tests are about what the
+    // timed-out probe reports nothing. These tests are about what the
     // probe reports once the bundle has run, so they give it a window it can
     // only reach by hanging; bun's 30 s per-test guard still applies.
     const PROBE_TIMEOUT_MS = 25_000;

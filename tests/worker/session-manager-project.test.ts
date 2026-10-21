@@ -9,7 +9,7 @@ import type { StorageResult, WorkerRef } from '../../src/services/worker/agents/
 // Snapshot the real worker-service exports and restore them in afterAll. Left as a
 // one-function stub, later files that import WorkerService, buildStatusOutput or
 // parseWorkerServiceCommand fail with "Export named ... not found" whenever the
-// runner's file order puts them after this one (AMEM-22).
+// runner's file order puts them after this one.
 import * as realWorkerServiceModule from '../../src/services/worker-service.js';
 
 const realWorkerServiceSnapshot = { ...realWorkerServiceModule };

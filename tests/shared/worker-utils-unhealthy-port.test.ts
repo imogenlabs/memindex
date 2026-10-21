@@ -66,7 +66,7 @@ mock.module('../../src/services/infrastructure/ProcessManager.js', () => ({
   spawnDetachedWorkerDaemon: (runtimePath: string, _scriptPath: string, env: NodeJS.ProcessEnv, _platform?: string, launchCapMs?: number) => {
     spawnCalls.push(runtimePath);
     spawnLaunchCaps.push(launchCapMs);
-    // AMEM-78: a version change first launches the new worker as a standby,
+    // A version change first launches the new worker as a standby,
     // which announces its own port in the data folder.
     if (env?.MEMINDEX_WORKER_STANDBY === '1' && standbyAnswers) {
       writeFileSync(join(process.env.MEMINDEX_DATA_DIR!, 'worker-standby.json'), JSON.stringify({

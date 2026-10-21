@@ -56,7 +56,7 @@ if (!bunAvailable()) {
 try {
   // CI never rewrites the lockfile: a plugin/package.json that no longer matches
   // the committed plugin/bun.lock must fail here, not be quietly re-resolved
-  // (AMEM-18). Locally it still regenerates, which is how the lockfile is updated.
+  //. Locally it still regenerates, which is how the lockfile is updated.
   execSync(`bun install --ignore-scripts${process.env.CI ? ' --frozen-lockfile' : ''}`, {
     cwd: pluginDir,
     stdio: 'inherit',

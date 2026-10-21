@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-9: jobs are enqueued onto, and processed from, the server's own
+// Jobs are enqueued onto, and processed from, the server's own
 // BullMQ lanes. The queue is a recording fake (no Redis); the outbox rows,
 // the processor and the tenant checks run against real Postgres.
 
@@ -29,7 +29,7 @@ function recordingQueue(): { added: Added[]; add: (jobId: string, payload: unkno
 
 const asJob = (added: Added) => ({ id: added.jobId, data: added.payload }) as unknown as Job<ServerGenerationJobPayload>;
 
-describe('AMEM-9 — summary and reindex run on the server queue lanes', () => {
+describe('summary and reindex run on the server queue lanes', () => {
   if (!testDatabaseUrl) {
     it.skip('requires MEMINDEX_TEST_POSTGRES_URL', () => {});
     return;

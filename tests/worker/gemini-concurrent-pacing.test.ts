@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 // The fixture's own floor is two 4 s pacing gaps, plus an 8.6 s suspension in
 // the stalled scenario: about 17 s before Bun has even started. The old 18 s
 // bound left under a second for that start, and a busy CI runner overran it
-// (AMEM-73). The test waits for the fixture to exit; this bound only catches a
+//. The test waits for the fixture to exit; this bound only catches a
 // fixture that hangs.
 const FIXTURE_HANG_GUARD_MS = 60_000;
 

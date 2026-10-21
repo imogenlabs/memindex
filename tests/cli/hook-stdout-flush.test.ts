@@ -98,7 +98,7 @@ const PARENT_SOURCE = `
     child.stdout.resume();
     child.kill();
     finish({ error: 'Hook stdout fixture did not finish within 20 seconds' });
-  }, 20000); // hang guard; a busy CI runner needs seconds just to boot the child (AMEM-22)
+  }, 20000); // hang guard; a busy CI runner needs seconds just to boot the child
   child.once('error', error => { clearTimeout(deadline); finish({ error: String(error) }); });
   child.once('close', (code, signal) => {
     clearTimeout(deadline);

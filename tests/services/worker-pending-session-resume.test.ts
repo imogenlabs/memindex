@@ -67,7 +67,7 @@ describe('WorkerService pending session resume timer', () => {
     expect(interval).toHaveBeenCalledTimes(1);
   });
 
-  it('a worker that was never a standby runs the full shutdown and never exits the process from it (AMEM-78)', async () => {
+  it('a worker that was never a standby runs the full shutdown and never exits the process from it', async () => {
     // An instance built without the constructor (this fixture) has no standby
     // state at all. The standby shortcut in shutdown() once read that as "in
     // standby" and called process.exit(0), which silently ended the test run.

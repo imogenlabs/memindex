@@ -1,6 +1,6 @@
 name: Release (npm)
 
-# AMEM-51: the source repository is private; what people install is the built
+# The source repository is private; what people install is the built
 # `memindex` package on the public npm registry. A `v*` tag builds it, checks
 # the exact tarball, proves it installs and starts in a throwaway HOME, and
 # publishes it. Pull requests that touch the release path and manual runs (dry
@@ -52,7 +52,7 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
 
       - name: Install Bun (build, smoke test and worker runtime)
-        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
         # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest

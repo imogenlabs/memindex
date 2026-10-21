@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-70: GET /v1/export, row by row. The route census and the role matrix
+// GET /v1/export, row by row. The route census and the role matrix
 // in tenant-isolation.test.ts cover who may call it; this suite checks what
 // each caller gets: their team's memory and nothing else, only their
 // project's for a project-limited key, mapped into the export format, and a
@@ -32,7 +32,7 @@ const DATABASE_URL = process.env.MEMINDEX_TEST_POSTGRES_URL;
 
 type Line = { format?: string; version?: number; project?: string | null; counts?: Record<string, number>; kind?: string; row?: Record<string, any> };
 
-describe('GET /v1/export (AMEM-70)', () => {
+describe('GET /v1/export', () => {
   if (!DATABASE_URL) {
     it.skip('requires MEMINDEX_TEST_POSTGRES_URL', () => {});
     return;

@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  # AMEM-73: start a run by hand (gh workflow run ci.yml --ref main), e.g. to
+  # Start a run by hand (gh workflow run ci.yml --ref main), e.g. to
   # check that main stays green several runs in a row.
   workflow_dispatch:
 
@@ -14,15 +14,15 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# AMEM-40: every Linux job asks for visual-baselines. That label is available on
+# Every Linux job asks for visual-baselines. That label is available on
 # our self-hosted Linux runners with the required baseline assets.
 #
-# AMEM-73: keep jobs off runners sharing an overcommitted host, where memory
+# Keep jobs off runners sharing an overcommitted host, where memory
 # pressure caused shutdown signals mid-job. Every Linux job here uses labels
 # that select runners outside that pool: Docker-capable runners for builds
 # and runners with 32 GB each for the test shards.
 jobs:
-  # AMEM-73: the test suite used to run here too, in one bun process: 15-18 min
+  # The test suite used to run here too, in one bun process: 15-18 min
   # of a 17-25 min job, and ten runs in two days were killed at the 25 min
   # limit on busy runners with nothing failing. The suite now runs in the
   # sharded `test` job below; this job keeps the checks that need one tree.
@@ -33,7 +33,7 @@ jobs:
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 20
     steps:
-      # AMEM-73: see "Give the workspace back" in server-runtime-e2e-docker.
+      # See "Give the workspace back" in server-runtime-e2e-docker.
       - name: Give the workspace back to the runner user
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
@@ -47,13 +47,13 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
         # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # AMEM-18: package-lock.json is committed, so every job installs exactly
+      # Package-lock.json is committed, so every job installs exactly
       # the versions it records (`npm ci` fails if the lockfile and package.json
       # disagree). A bare `npm install` re-resolved ranges on every run, which
       # renamed minified identifiers in the committed bundles.
@@ -91,7 +91,7 @@ jobs:
       - name: Build (includes bundle-size guardrails)
         run: npm run build
 
-      # AMEM-18: plugins run the bundles committed under plugin/, so they must be
+      # Plugins run the bundles committed under plugin/, so they must be
       # exactly what this commit builds. A source change committed without
       # rebuilding, or a dependency drifting, shows up here as a diff.
       - name: Committed plugin files match a fresh build
@@ -114,17 +114,17 @@ jobs:
 
       # openclaw's suite lives outside tests/ (integrations/openclaw/src/index.test.ts), so
       # the sharded `test` job does not reach it — run it explicitly.
-      # AMEM-81: with line coverage, read by the `coverage` job below.
+      # With line coverage, read by the `coverage` job below.
       - name: Test (openclaw)
         run: bun test integrations/openclaw --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/openclaw
 
       - name: Install uv (Python coverage for the Hermes provider)
         uses: astral-sh/setup-uv@v7
 
-      # AMEM-54: the Hermes provider is Python (standard library only). Its own
+      # The Hermes provider is Python (standard library only). Its own
       # unit tests run here; tests/integration/hermes-worker-e2e.test.ts (in the
       # sharded `test` job) plays a Hermes session against a real worker.
-      # AMEM-81: run under coverage.py (uvx, nothing installed into the runner).
+      # Run under coverage.py (uvx, nothing installed into the runner).
       - name: Test (Hermes provider, Python)
         env:
           PYTHONDONTWRITEBYTECODE: '1'
@@ -133,7 +133,7 @@ jobs:
           uvx --from coverage coverage run --data-file=.coverage-ci/python/data --source=integrations/hermes/memindex -m unittest discover -s tests/hermes -v
           uvx --from coverage coverage json --data-file=.coverage-ci/python/data -o .coverage-ci/python/coverage.json
 
-      # AMEM-81: the coverage files go to the `coverage` job through the Actions
+      # The coverage files go to the `coverage` job through the Actions
       # cache, not artifact storage (the org's artifact allowance is full).
       - name: Hand coverage to the gate job
         uses: actions/cache/save@v5
@@ -141,7 +141,7 @@ jobs:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-build-${{ github.run_attempt }}
 
-      # AMEM-81: every route, CLI command, hook, MCP tool, installer and setting,
+      # Every route, CLI command, hook, MCP tool, installer and setting,
       # read from the code, and whether a test names it. A new one with no test
       # fails here; the allowlist of old untested ones may only shrink.
       - name: Feature map (a new feature needs a test)
@@ -161,7 +161,7 @@ jobs:
       - name: Feature map self-test (every rule must fire)
         run: node scripts/feature-map.cjs --self-test
 
-  # AMEM-73: the bun suite (about 900 files, 17 min in one process on a busy
+  # The bun suite (about 900 files, 17 min in one process on a busy
   # runner) split four ways, so each shard runs about a quarter of it in
   # parallel on its own runner. The limit holds the slowest shard measured with
   # room to spare (CLAUDE.md, "CI"). Self-hosted runners only.
@@ -181,8 +181,8 @@ jobs:
       fail-fast: false
       matrix:
         # min_tests: the fewest tests the shard may report, checked after the run
-        # (AMEM-73). Remeasured after AMEM-93 removals (Bun 1.4.3, macOS):
-        # Remeasured after AMEM-140 added test files: 2333, 2036, 1971, 2573 tests;
+        # Remeasured after the archived features were removed and the allowlisted
+        # features got tests (Bun 1.4.3, macOS): 2333, 2036, 1971, 2573 tests;
         # limits and commands in docs/ci.md.
         # Complete counts; red run and isolation limits in docs/ci.md.
         # Floors are 5% under (rounded down).
@@ -201,13 +201,13 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
         # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Locked install; see the note in the build job (AMEM-18).
+      # Locked install; see the note in the build job.
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
@@ -221,7 +221,7 @@ jobs:
       # checks the viewer responds. This gives every PR real server-runtime
       # coverage. The full pg+redis e2e is the docker-gated job below.
       - name: Install Chrome for the viewer browser tests
-        # AMEM-40: GitHub's hosted runners ship Chrome and ours do not. Chrome for
+        # GitHub's hosted runners ship Chrome and ours do not. Chrome for
         # Testing is downloaded into this job's temp folder and put on PATH.
         run: |
           npx --yes @puppeteer/browsers@2 install chrome@stable --path "$RUNNER_TEMP/browsers" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt"
@@ -232,15 +232,15 @@ jobs:
           "$CHROME" --version
 
       - name: Test (shard ${{ matrix.shard }} of 4)
-        # AMEM-40: 30 s per test is a hang guard; the self-hosted runners are slower than GitHub's.
-        # AMEM-73: bun's --shard gives each job a quarter of the test files, the same
+        # 30 s per test is a hang guard; the self-hosted runners are slower than GitHub's.
+        # Bun's --shard gives each job a quarter of the test files, the same
         # split on every run.
         # `shell: bash` adds pipefail, so a failing bun still fails the step through tee.
         shell: bash
-        # AMEM-81: each shard writes line coverage; the `coverage` job unions them.
+        # Each shard writes line coverage; the `coverage` job unions them.
         run: bun test tests --shard=${{ matrix.shard }}/4 --timeout 30000 --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/shard-${{ matrix.shard }} 2>&1 | tee "$RUNNER_TEMP/bun-test.log"
 
-      # AMEM-73: bun exits 0 when a test calls process.exit(0), so a green exit
+      # Bun exits 0 when a test calls process.exit(0), so a green exit
       # code alone does not prove the shard ran. Require bun's own summary for
       # this shard and at least min_tests tests. Tests that start a child
       # `bun test` print their own one-file summary into the same log, so the
@@ -268,14 +268,14 @@ jobs:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-${{ matrix.shard }}-${{ github.run_attempt }}
 
-  # AMEM-81: the coverage floor gate. Reads the lcov from the four shards and
+  # The coverage floor gate. Reads the lcov from the four shards and
   # openclaw and the Python coverage from the build job; runs no tests itself.
   # Floors live in scripts/coverage-check.cjs; docs/coverage-gate.md explains them.
   coverage:
     name: coverage floor gate
     needs: [build, test]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    # Light (reads files only), but avoids the overcommitted pool too (AMEM-73).
+    # Light (reads files only), but avoids the overcommitted pool too.
     runs-on: [self-hosted, linux, x64, r730xd]
     timeout-minutes: 10
     steps:
@@ -347,7 +347,7 @@ jobs:
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 10
     steps:
-      # AMEM-73: see "Give the workspace back" in server-runtime-e2e-docker.
+      # See "Give the workspace back" in server-runtime-e2e-docker.
       - name: Give the workspace back to the runner user
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
@@ -360,12 +360,12 @@ jobs:
           python3 --version
           python3 -B -m unittest discover -s plugin/skills/agent-cost-report/scripts/tests -t plugin/skills/agent-cost-report/scripts/tests -v
 
-  # AMEM-19: the whole suite on macOS, on every pull request. Michael's daily
+  # The whole suite on macOS, on every pull request. Michael's daily
   # machine is a Mac and the Linux job cannot see its differences (BSD tools,
   # kqueue, Bun's pipe handling, a developer's real login on disk). Kept lean:
   # no typecheck or size guardrails (the Linux job owns those), just build + tests.
   #
-  # AMEM-40: CI runs on our own runners (GitHub-hosted minutes are not paid for).
+  # CI runs on our own runners (GitHub-hosted minutes are not paid for).
   # There is no self-hosted Mac runner yet, so this job runs only once one is
   # registered and the repo variable MEMINDEX_MACOS_RUNNER is set to true. Until
   # then it is skipped, never left queued.
@@ -382,13 +382,13 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
         # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Same locked install as the Linux job (AMEM-18).
+      # Same locked install as the Linux job.
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
@@ -397,7 +397,7 @@ jobs:
         run: npm run build
 
       - name: Install Chrome for the viewer browser tests
-        # AMEM-40: GitHub's hosted runners ship Chrome and ours do not. Chrome for
+        # GitHub's hosted runners ship Chrome and ours do not. Chrome for
         # Testing is downloaded into this job's temp folder and put on PATH.
         run: |
           npx --yes @puppeteer/browsers@2 install chrome@stable --path "$RUNNER_TEMP/browsers" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt"
@@ -424,7 +424,7 @@ jobs:
   # TerminateProcess). Running the gate here — not only on the Windows job —
   # means the regression is proven on the runner every PR already uses.
   postgres-tests:
-    # AMEM-20: these test files skip themselves without a database, and no
+    # These test files skip themselves without a database, and no
     # other job gives them one, so until now they never ran in CI. Files are
     # found by search, so a new Postgres test is picked up without editing this.
     name: postgres-backed tests
@@ -448,7 +448,7 @@ jobs:
     env:
       MEMINDEX_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/memindex_test
     steps:
-      # AMEM-73: see "Give the workspace back" in server-runtime-e2e-docker.
+      # See "Give the workspace back" in server-runtime-e2e-docker.
       - name: Give the workspace back to the runner user
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
@@ -462,7 +462,7 @@ jobs:
           node-version: '20'
 
       - name: Install Bun
-        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
         # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
@@ -471,7 +471,7 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      # AMEM-22: the database is disposable, so stop every commit waiting on a
+      # The database is disposable, so stop every commit waiting on a
       # disk flush that a busy neighbour on the runner can stretch to seconds.
       - name: Make the test database skip fsync
         run: node scripts/ci-postgres-disposable.cjs
@@ -482,7 +482,7 @@ jobs:
           echo "Postgres-backed test files: ${#files[@]}"
           printf '%s\n' "${files[@]}"
           if [ "${#files[@]}" -eq 0 ]; then echo "found no Postgres tests; the search is broken" >&2; exit 1; fi
-          # AMEM-22: the 30 s hang guard every other suite has. Some of these files boot a
+          # The 30 s hang guard every other suite has. Some of these files boot a
           # whole worker in a child process, which takes several seconds on a busy runner.
           bun test --timeout 30000 "${files[@]}"
 
@@ -498,7 +498,7 @@ jobs:
       # through it. 600s is the accepted maximum (CHROMA_PREWARM_TIMEOUT_BOUNDS).
       MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: '600000'
     steps:
-      # AMEM-73: see "Give the workspace back" in server-runtime-e2e-docker.
+      # See "Give the workspace back" in server-runtime-e2e-docker.
       - name: Give the workspace back to the runner user
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
@@ -512,7 +512,7 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
         # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
@@ -582,7 +582,7 @@ jobs:
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 25
     steps:
-      # AMEM-73: see "Give the workspace back" in server-runtime-e2e-docker.
+      # See "Give the workspace back" in server-runtime-e2e-docker.
       - name: Give the workspace back to the runner user
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
@@ -596,13 +596,13 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
         # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Locked install; see the note in the build job (AMEM-18).
+      # Locked install; see the note in the build job.
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
@@ -628,16 +628,16 @@ jobs:
     name: server-runtime e2e (docker · pg + valkey)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
-    # AMEM-73: measured 17 Oct at ~40 min on the slower runners, ~20 on fast runners;
+    # Measured 17 Oct at ~40 min on the slower runners, ~20 on fast runners;
     # 45 min leaves headroom for the slow runners.
     timeout-minutes: 45
-    # Docker is available on the docker-build self-hosted runners (AMEM-40). This job runs the
+    # Docker is available on the docker-build self-hosted runners. This job runs the
     # full server-runtime e2e (#2550): real Postgres + Valkey, queue durability,
     # restart recovery, and revoked-key denial. It does not gate PRs from the
     # `build` job; a failure here surfaces a server-runtime regression before a
     # user can file one (plan-07 test matrix).
     steps:
-      # AMEM-73: a run cancelled mid-e2e (a newer push) never reaches the
+      # A run cancelled mid-e2e (a newer push) never reaches the
       # script's cleanup trap, and its containers outlive the job. Docker then
       # recreated the bind-mounted ./docker/e2e as root once the next checkout
       # had emptied the folder, and every later checkout on that runner failed
@@ -656,18 +656,18 @@ jobs:
           node-version: '20'
 
       - name: Install Bun
-        # AMEM-40: setup-bun unpacks with unzip, which the self-hosted runners lack;
+        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
         # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Locked install; see the note in the build job (AMEM-18).
+      # Locked install; see the note in the build job.
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
       - name: Provide the docker compose plugin if the runner lacks it
-        # AMEM-40: some self-hosted runners have Docker without the compose plugin.
+        # Some self-hosted runners have Docker without the compose plugin.
         # Download it for this job only (DOCKER_CONFIG points at the job's temp folder).
         run: |
           if docker compose version >/dev/null 2>&1; then exit 0; fi
@@ -683,7 +683,7 @@ jobs:
       - name: Server-runtime Docker e2e
         run: npm run e2e:server:docker
 
-      # AMEM-73: runs on cancellation too, so no e2e container outlives the job.
+      # Runs on cancellation too, so no e2e container outlives the job.
       - name: Remove this runner's e2e containers
         if: always()
         # By label, not `docker compose down`: compose would need the compose
@@ -699,7 +699,7 @@ jobs:
             if [ -n "$ids" ]; then docker volume rm $ids; fi
           done
 
-      # AMEM-73: and hand the workspace back (chown, never delete), so the next
+      # And hand the workspace back (chown, never delete), so the next
       # job's checkout on this runner can empty it.
       - name: Give the workspace back to the runner user (after the e2e)
         if: always()

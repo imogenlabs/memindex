@@ -266,7 +266,7 @@ export class WorkerService implements WorkerRef {
   private isShuttingDown: boolean = false;
   private bootWatchdog: ReturnType<typeof setTimeout> | null = null;
   /**
-   * True only while this process is an updated worker in standby (AMEM-78).
+   * True only while this process is an updated worker in standby.
    * Checked with `=== true` so an instance built without the constructor (as
    * some tests do) is never mistaken for a standby.
    */
@@ -684,7 +684,7 @@ export class WorkerService implements WorkerRef {
   }
 
   /**
-   * Standby boot (AMEM-78): the launcher found an older worker on the port and
+   * Standby boot: the launcher found an older worker on the port and
    * started this one first. Serve /api/health on a free port the OS picks and
    * do nothing else — no supervisor, no PID file, no database, no Chroma — so
    * the old worker stays the only process writing the store until it has been
@@ -1897,7 +1897,7 @@ async function main() {
     }
 
     case 'import': {
-      // `import [--from <folder or file>] [--dry-run]` (AMEM-69): copy the
+      // `import [--from <folder or file>] [--dry-run]`: copy the
       // memory of the plugin used before, or a MemIndex export file, into
       // MemIndex. Runs inside the worker when one is up.
       const { parseArgs } = await import('node:util');
@@ -1932,7 +1932,7 @@ async function main() {
     }
 
     case 'export': {
-      // `export [--project <name>] [--out <file>]` (AMEM-70): write all of
+      // `export [--project <name>] [--out <file>]`: write all of
       // MemIndex's memory, or one project's, as a file `import` reads back.
       const { parseArgs } = await import('node:util');
       let exportArgs: { project?: string; out?: string };
@@ -1994,7 +1994,7 @@ async function main() {
       // cross-spawn's chdir-back from an ACL-locked cwd).
       pinDaemonWorkingDirectory();
 
-      // AMEM-78: an updated worker started next to a running older one. It
+      // An updated worker started next to a running older one. It
       // skips the duplicate gate below on purpose (the old worker owns the
       // port) and waits on a free port to be promoted. The flag is dropped
       // so nothing this process later spawns inherits it.

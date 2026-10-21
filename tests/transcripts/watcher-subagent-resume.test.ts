@@ -62,7 +62,7 @@ const waitForAsyncTail = () => new Promise(resolve => setTimeout(resolve, 50));
 
 // Waits on the tailer's own progress instead of a fixed pause: a fixed 50 ms
 // after the append was overrun on a busy CI runner, which read as "no turn
-// captured" (AMEM-73). The bound only gives up on a tailer that never gets there.
+// captured". The bound only gives up on a tailer that never gets there.
 const TAIL_WAIT_MS = 20_000;
 async function waitUntil(condition: () => boolean, what: string): Promise<void> {
   const giveUpAt = Date.now() + TAIL_WAIT_MS;

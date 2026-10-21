@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-15: the generation worker exited every ~30 s because a never-resolving
+// The generation worker exited every ~30 s because a never-resolving
 // promise does not keep a process alive. These tests run real child processes.
 
 import { describe, expect, it, spyOn } from 'bun:test';

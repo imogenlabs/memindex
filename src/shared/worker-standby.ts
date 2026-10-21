@@ -5,7 +5,7 @@ import { writeJsonFileAtomic } from './atomic-json.js';
 import { logger } from '../utils/logger.js';
 
 /**
- * Start-before-stop on a worker version change (AMEM-78).
+ * Start-before-stop on a worker version change.
  *
  * A hook that finds an older worker on the port starts the new bundle as a
  * STANDBY first: it binds a free port the OS picks, answers /api/health with

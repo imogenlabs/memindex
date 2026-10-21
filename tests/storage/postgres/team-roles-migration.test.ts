@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-63: the schema step that introduces team roles, run against a database
+// The schema step that introduces team roles, run against a database
 // shaped like the hosted one before it: keys whose actors were never members,
 // a key minted through POST /v1/keys (whose actor was the minting KEY's id),
 // revoked and expired keys, and a member row that already existed.
@@ -23,7 +23,7 @@ import { createIsolatedSchema, dropSchema, newApiKey, poolForSchema } from '../.
 
 const DATABASE_URL = process.env.MEMINDEX_TEST_POSTGRES_URL;
 
-describe('team roles migration (AMEM-63)', () => {
+describe('team roles migration', () => {
   if (!DATABASE_URL) {
     it.skip('requires MEMINDEX_TEST_POSTGRES_URL', () => {});
     return;
@@ -38,7 +38,7 @@ describe('team roles migration (AMEM-63)', () => {
     schemaName = await createIsolatedSchema(DATABASE_URL!, 'amem63_mig');
     pool = poolForSchema(DATABASE_URL!, schemaName);
     await bootstrapServerPostgresSchema(pool);
-    // Back to the shape of a database from before AMEM-63.
+    // Back to the shape of a database from before team roles.
     await pool.query('DROP TABLE team_invites');
     await pool.query('DELETE FROM server_beta_schema_migrations WHERE version = $1', [SERVER_POSTGRES_SCHEMA_VERSION]);
   });

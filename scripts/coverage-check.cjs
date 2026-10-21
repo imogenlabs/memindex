@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// AMEM-81: the coverage floor gate. Copies the design of Eight.ly OS's
-// scripts/coverage-check.sh (EOS-396).
+// The coverage floor gate. Copies the design of Eight.ly OS's
+// scripts/coverage-check.sh.
 //
 // This file is the ONLY place the floors live. docs/coverage-gate.md explains
 // them and deliberately does not repeat the numbers.
@@ -16,7 +16,7 @@
 //   node scripts/coverage-check.cjs --lcov <lcov.info> [--lcov <lcov.info> ...] --python <coverage.json>
 //   node scripts/coverage-check.cjs --self-test
 //
-// Three outcomes, three exit statuses (as in Eight.ly's gate, EOS-1880):
+// Three outcomes, three exit statuses (as in Eight.ly's gate):
 //   0  every floor measured and held                 a fact about the code
 //   1  a measured number is BELOW ITS FLOOR          a fact about the code
 //   2  CANNOT MEASURE, or the floors are not set     a fact about the build or this file
@@ -57,9 +57,9 @@ const FLOORS = {
   overall: 62.0, // measured 65.0
   areas: {
     worker: 74.0, // 77.3
-    server: 47.0, // 49.6 (AMEM-89: baseline CI lcov + new non-Postgres tests; Postgres still excluded)
+    server: 47.0, // 49.6 (baseline CI lcov + new non-Postgres tests; Postgres still excluded)
     hooks: 63.0, // 66.1
-    cli: 36.5, // 39.1 (AMEM-88: saved CI lcov + real CLI/source-handler data tests)
+    cli: 36.5, // 39.1 (saved CI lcov + real CLI/source-handler data tests)
     sdk: 92.5, // 95.5
     storage: 59.0, // 62.2
     integrations: 55.5, // 58.7
@@ -285,7 +285,7 @@ function gate({ root, lcovPaths, pythonPath, floors, summaryPath }) {
   say(`${'scope'.padEnd(18)} ${'actual'.padStart(7)} ${'floor'.padStart(7)}   result          detail`);
   for (const r of rows) say(`${r.scope.padEnd(18)} ${fmt(r.actual).padStart(6)}% ${fmt(r.floor).padStart(6)}%   ${r.result.padEnd(15)} ${r.detail}`);
 
-  note('### Coverage gate (AMEM-81)');
+  note('### Coverage gate');
   note();
   note('Lines covered by `bun test tests` + `bun test openclaw` (TypeScript) and `unittest` (Python, integrations/hermes/memindex). A file no test loads counts at 0% with an estimated line count. Floors live in `scripts/coverage-check.cjs`.');
   note();

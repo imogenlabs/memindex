@@ -4,7 +4,7 @@
 services:
   server-e2e:
     image: node:20-alpine
-    # AMEM-73: run as the user who owns the checkout (scripts/e2e-server-docker.sh
+    # Run as the user who owns the checkout (scripts/e2e-server-docker.sh
     # exports these), so nothing in the bind-mounted workspace becomes root's.
     user: "${E2E_UID:-1000}:${E2E_GID:-1000}"
     depends_on:

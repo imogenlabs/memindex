@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-5 (upstream #4741): worktree adoption ran git with spawnSync, which froze
+// (upstream #4741): worktree adoption ran git with spawnSync, which froze
 // the whole worker, health checks included, for as long as git took. Sessions
 // then killed and restarted the worker in a loop. A fake git proves the event
 // loop keeps running while adoption waits on it, and that a git whose helper

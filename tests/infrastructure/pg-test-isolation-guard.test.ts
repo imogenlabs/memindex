@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-// AMEM-21: a pool that sets search_path from a fire-and-forget 'connect'
+// A pool that sets search_path from a fire-and-forget 'connect'
 // listener lets a query run on a fresh connection before the SET lands, and a
 // connection reused across tests can carry an earlier test's dropped schema.
 // Tests pin their schema with createIsolatedSchema + poolForSchema instead
@@ -30,7 +30,7 @@ export function findSearchPathConnectHooks(source: string): boolean {
   return /\.on\(\s*['"`]connect['"`]/.test(code) && /search_path/i.test(code);
 }
 
-describe('Postgres test isolation guard (AMEM-21)', () => {
+describe('Postgres test isolation guard', () => {
   it('flags the old pattern', () => {
     const old = "pool.on('connect', (c) => { c.query(`SET search_path TO x`); });";
     expect(findSearchPathConnectHooks(old)).toBe(true);

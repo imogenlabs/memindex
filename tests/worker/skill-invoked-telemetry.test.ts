@@ -32,7 +32,7 @@ describe('skill_invoked telemetry', () => {
   beforeEach(() => {
     for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
     process.env.MEMINDEX_TELEMETRY = '1';
-    process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key since AMEM-24
+    process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key
     delete process.env.MEMINDEX_TELEMETRY_DEBUG;
     delete process.env.DO_NOT_TRACK;
 
@@ -173,7 +173,7 @@ describe('skill_invoked from session-init slash prompts', () => {
   beforeEach(async () => {
     for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
     process.env.MEMINDEX_TELEMETRY = '1';
-    process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key since AMEM-24
+    process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key
     delete process.env.MEMINDEX_TELEMETRY_DEBUG;
     delete process.env.DO_NOT_TRACK;
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-13: prove no hosting customer can read or change another customer's
+// Prove no hosting customer can read or change another customer's
 // memory.
 //
 // The routes under test are NOT a list written here. They come from the
@@ -64,7 +64,7 @@ interface Victim {
   contentSessionId: string;
   canary: string;
   generationKey: string;
-  /** AMEM-63: a viewer member of the victim's team, and a key that member holds. */
+  /** A viewer member of the victim's team, and a key that member holds. */
   memberUserId: string;
   keyId: string;
 }
@@ -76,7 +76,7 @@ interface Attacker {
 }
 
 interface Case {
-  /** AMEM-63: the permission the route must declare (read from the live router). */
+  /** The permission the route must declare (read from the live router). */
   action: PermissionAction;
   /** refused: 403/404. scoped: may answer, but with nothing of the victim's. */
   verdict: Verdict;
@@ -212,13 +212,13 @@ const CASES: Record<string, Case> = {
     action: 'memory.delete', verdict: 'refused', write: true, ownerStatus: [200],
     build: v => [{ path: `/v1/memories/${v.observationId}` }],
   },
-  // AMEM-9: queues a reindex of the victim's observation. The queue is the
+  // Queues a reindex of the victim's observation. The queue is the
   // disabled one here, so a 202 for the owner is just the outbox row.
   'POST /v1/observations/:id/reindex': {
     action: 'memory.write', verdict: 'refused', write: true, ownerStatus: [202],
     build: v => [{ path: `/v1/observations/${v.observationId}/reindex`, body: {} }],
   },
-  // AMEM-70: the whole export of one project, asked for by id. Without an id
+  // The whole export of one project, asked for by id. Without an id
   // it exports the key's own scope, which tests/server/hosted-export.test.ts
   // checks row by row (two calls would differ by their timestamp, which the
   // "guessing ids" comparison would read as a difference).
@@ -241,7 +241,7 @@ const CASES: Record<string, Case> = {
     action: 'memory.write', verdict: 'scoped', write: true, ownerStatus: [200], ownerSees: own => own.compatSessionId,
     build: v => [{ path: '/api/sessions/summarize', body: { contentSessionId: v.contentSessionId } }],
   },
-  // AMEM-63: members and keys. Team ids never come from the URL, so another
+  // Members and keys. Team ids never come from the URL, so another
   // team's member or key id is simply not found.
   'GET /v1/members': {
     action: 'member.read', verdict: 'scoped', teamWide: true, ownerStatus: [200], ownerSees: own => own.memberUserId,
@@ -288,12 +288,12 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'GET /api/admin/doctor': 'operator-only: loopback and not proxied (see "admin routes")',
 };
 
-// AMEM-63: routes whose credential is not an API key. Each has its own tests below.
+// Routes whose credential is not an API key. Each has its own tests below.
 const TOKEN_ROUTES: Record<string, string> = {
   'POST /v1/invites/accept': 'redeems a single-use, expiring invite token; see "invite tokens"',
 };
 
-// AMEM-63: the permission table, written out by hand. The suite drives every
+// The permission table, written out by hand. The suite drives every
 // route from the server's real table, so this copy is what stops a wrong
 // entry in that table from passing quietly: a change to who may do what has
 // to be made in both places.
@@ -318,7 +318,7 @@ const ROLES: TeamRole[] = ['owner', 'admin', 'member', 'viewer'];
 // project mismatch, a role it cannot touch) says something else.
 const GUARD_REFUSALS = ['Your role does not allow this action', 'Invalid API key or insufficient scope'];
 
-describe('tenant isolation (AMEM-13)', () => {
+describe('tenant isolation', () => {
   if (!DATABASE_URL) {
     it.skip('requires MEMINDEX_TEST_POSTGRES_URL', () => {});
     return;
@@ -331,7 +331,7 @@ describe('tenant isolation (AMEM-13)', () => {
     p2: Victim;
     keys: {
       team: string; p1: string; readOnly: string; revoked: string; expired: string;
-      /** AMEM-63: one team-wide read+write key per role, each held by a member with that role. */
+      /** One team-wide read+write key per role, each held by a member with that role. */
       roles: Record<TeamRole, string>;
       /** A member removed through the API: their key was revoked with them. */
       removed: string;
@@ -580,7 +580,7 @@ describe('tenant isolation (AMEM-13)', () => {
     expect(inTwo).toEqual([]);
   });
 
-  // AMEM-63 AC1: the action each route requires is read from the live router
+  // AC1: the action each route requires is read from the live router
   // (the guard tags itself), so a route registered without a guard, or with
   // a different one than its case says, fails here by name.
   it('every key-checked route declares exactly the permission its case names; no other route carries one', () => {
@@ -654,7 +654,7 @@ describe('tenant isolation (AMEM-13)', () => {
       ['expired', tenantB.keys.expired],
       ['garbage', 'cm_0000000000000000000000000000000000000000000000'],
       ['missing', null],
-      // AMEM-63: removed through the API (member gone, keys revoked), and a
+      // Removed through the API (member gone, keys revoked), and a
       // member row gone while the key was left active (only the membership
       // check stands between that key and the team).
       ['removed-member', tenantB.keys.removed],
@@ -757,7 +757,7 @@ describe('tenant isolation (AMEM-13)', () => {
       'SELECT team_id, project_id, scopes, actor_id FROM api_keys ORDER BY created_at DESC LIMIT 1',
     );
     expect(row.rows[0].team_id).toBe(tenantA.teamId);
-    // AMEM-63: the new key belongs to the minter's member, not to the minting key.
+    // The new key belongs to the minter's member, not to the minting key.
     expect(row.rows[0].actor_id).toBe(tenantA.ownerUserId);
     expect(row.rows[0].project_id).toBe(tenantA.p1.projectId);
     expect(row.rows[0].scopes).toEqual(['memories:read']);
@@ -769,7 +769,7 @@ describe('tenant isolation (AMEM-13)', () => {
     expect(own.text.includes(tenantA.p1.canary)).toBe(true);
   });
 
-  // AMEM-63 AC4/AC6: every route against each role of one team, each role
+  // AC4/AC6: every route against each role of one team, each role
   // holding a full read+write key, so the ROLE is what decides. A refusal
   // must come from the permission guard (its own words), and an allowed
   // role must succeed on real data. Each route/role gets a fresh team so

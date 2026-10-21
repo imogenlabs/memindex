@@ -661,13 +661,13 @@ export class DataRoutes extends BaseRouteHandler {
   });
 
   /**
-   * `memindex import` (AMEM-69): copy memory from the old plugin's data folder
+   * `memindex import`: copy memory from the old plugin's data folder
    * or a MemIndex export file. The worker reads the source itself, so the
    * request carries only where to read from. A refused source answers 422 with
    * a message written for the person running the command.
    */
   /**
-   * GET /api/export[?project=<name>] (AMEM-70): all of this machine's memory,
+   * GET /api/export[?project=<name>]: all of this machine's memory,
    * or one project's, as a MemIndex export file, streamed as it is read. The
    * viewer's Export button and `memindex export` write the same file. Read on
    * its own query-only connection, so it never joins the worker's writes.

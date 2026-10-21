@@ -205,9 +205,9 @@ describe('worker-logs', () => {
     } finally {
       child.kill();
     }
-  }, 40_000); // waits above end as soon as the line arrives; the caps only matter on a slow runner (AMEM-22)
+  }, 40_000); // waits above end as soon as the line arrives; the caps only matter on a slow runner
 
-  // AMEM-22: fs.watchFile takes its baseline stat asynchronously. A rotation
+  // Fs.watchFile takes its baseline stat asynchronously. A rotation
   // (or append) landing between the initial read and that baseline was folded
   // into the baseline and never reported. Delaying watchFile makes the window
   // wide enough to hit every time; the follower must not depend on it.

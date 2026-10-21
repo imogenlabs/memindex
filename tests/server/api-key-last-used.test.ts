@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-16: `server keys` read api_keys.last_used_at, a column the schema never
+// `server keys` read api_keys.last_used_at, a column the schema never
 // created, so listing keys failed on every fresh database. The column now
 // exists and is stamped when a key authenticates. Postgres-gated.
 
@@ -33,7 +33,7 @@ async function waitFor<T>(read: () => Promise<T>, done: (v: T) => boolean): Prom
   return read();
 }
 
-describe('API key last use (AMEM-16)', () => {
+describe('API key last use', () => {
   if (!testDatabaseUrl) {
     it.skip('requires MEMINDEX_TEST_POSTGRES_URL', () => {});
     return;

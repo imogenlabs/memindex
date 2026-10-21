@@ -19,7 +19,7 @@ export interface AuthContext {
   scopes: string[];
   apiKeyId: string | null;
   mode: 'api-key' | 'local-dev';
-  /** AMEM-63: the key's member role (Postgres runtime). Absent on the SQLite path. */
+  /** The key's member role (Postgres runtime). Absent on the SQLite path. */
   role?: TeamRole | null;
 }
 

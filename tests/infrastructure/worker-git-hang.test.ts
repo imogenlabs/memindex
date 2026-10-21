@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-23: the worker still ran git synchronously when it resolved a project
+// The worker still ran git synchronously when it resolved a project
 // name (rev-parse, remote lookup) and during the startup remap. One git that
 // never answers froze every request, health checks included. These tests put a
 // git that hangs first on PATH, run the real worker code in a child process,

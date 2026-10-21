@@ -25,7 +25,7 @@ const schema: TranscriptSchema = {
 
 // The loops below end on the watcher's own event (a capture, a root watch).
 // This is only the give-up point: fs.watch delivery stretched past the old 5 s
-// on a busy CI runner (AMEM-73), and bun's 30 s per-test guard sits above it.
+// on a busy CI runner, and bun's 30 s per-test guard sits above it.
 const EVENT_WAIT_MS = 20_000;
 
 describe('TranscriptWatcher missing files', () => {

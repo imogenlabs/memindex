@@ -61,7 +61,7 @@ describe('paid-readiness (usage metering, rate limit, quota)', () => {
     loggerSpies = ['info', 'warn', 'error', 'debug'].map((m) =>
       spyOn(logger, m as 'info').mockImplementation(() => {}),
     );
-    // Every pooled connection starts in this test's schema (AMEM-20).
+    // Every pooled connection starts in this test's schema.
     schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_paid');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();

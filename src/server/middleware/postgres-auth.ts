@@ -144,7 +144,7 @@ export async function verifyPostgresApiKey(
   requiredScopes: string[],
 ): Promise<VerifiedPostgresApiKey | null> {
   const keyHash = createHash('sha256').update(rawKey).digest('hex');
-  // AMEM-63: a key works only while its actor is a member of the key's team.
+  // A key works only while its actor is a member of the key's team.
   // The INNER JOIN is the rule: no member row (removed, never added, or a key
   // with no team) means no row here, so the key is refused like a bad one.
   const result = await pool.query(
@@ -220,7 +220,7 @@ function recordKeyUse(pool: PostgresPool, apiKeyId: string): void {
   });
 }
 
-// AMEM-63: the guard every authenticated route uses. It authenticates the key
+// The guard every authenticated route uses. It authenticates the key
 // (with the action's scope class), then asks the permission table whether the
 // key's member role allows the action. The returned handler is tagged with the
 // action so the route census can read, from the live router, what each route

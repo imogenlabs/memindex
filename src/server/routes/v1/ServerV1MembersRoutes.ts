@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// AMEM-63: team members and keys.
+// Team members and keys.
 //
 //   GET    /v1/members              list the team's members           member.read
 //   POST   /v1/members/invites      invite someone, returns a token    member.manage

@@ -55,7 +55,7 @@ export class SessionsObservationsAdapter implements RouteHandler {
   constructor(private readonly options: SessionsObservationsAdapterOptions) {}
 
   setupRoutes(app: Application): void {
-    // AMEM-63: same permission table as the /v1 routes.
+    // Same permission table as the /v1 routes.
     const writeAuth = requirePostgresPermission(this.options.pool, 'memory.write', {
       authMode: this.options.authMode,
       allowLocalDevBypass: this.options.allowLocalDevBypass,

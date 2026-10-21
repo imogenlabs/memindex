@@ -378,7 +378,7 @@ describe('TranscriptWatcher startAtEnd discovery (R5-8)', () => {
     expect(recorded).toEqual(['live']);
   });
 
-  it('reads a line whose poke lands just as a read pass finishes (AMEM-22)', async () => {
+  it('reads a line whose poke lands just as a read pass finishes', async () => {
     // Both file-system watches are closed, so only poke() can wake the tailer.
     // A poke that arrives after the read loop's last look at readPending but
     // before the loop is marked finished used to be remembered and never acted

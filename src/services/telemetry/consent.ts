@@ -53,7 +53,7 @@ export function explainTelemetryConsent(
     return { enabled: false, source: 'env' };
   }
   // MemIndex ships no analytics key: nothing is sent unless the person running
-  // it supplies their own. Never upstream's project (AMEM-24).
+  // it supplies their own. Never upstream's project.
   if (!env.MEMINDEX_TELEMETRY_KEY) return { enabled: false, source: 'no-key' };
 
   if (override === '1' || override === 'true' || override === 'on') {
@@ -63,7 +63,7 @@ export function explainTelemetryConsent(
   if (config?.enabled === true) return { enabled: true, source: 'config' };
   if (config?.enabled === false) return { enabled: false, source: 'config' };
 
-  // Off unless someone turns it on (AMEM-24).
+  // Off unless someone turns it on.
   return { enabled: false, source: 'default' };
 }
 

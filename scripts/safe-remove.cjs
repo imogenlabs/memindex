@@ -1,6 +1,6 @@
 'use strict';
 // The CommonJS twin of src/shared/safe-remove.ts for scripts node runs directly
-// (AMEM-43). Same rules; tests/shared/safe-remove.test.ts checks both refuse the
+//. Same rules; tests/shared/safe-remove.test.ts checks both refuse the
 // same paths. A recursive delete is allowed only strictly inside the folder the
 // caller names, and never on home, root, a memory data folder or a folder holding
 // one, judged on the spelled path and on the physical one.

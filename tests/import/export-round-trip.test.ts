@@ -10,7 +10,7 @@ import { defaultExportFileName } from '../../src/services/import/export-file-nam
 import { OBSERVER_SESSIONS_PROJECT } from '../../src/shared/paths.js';
 import { buildOldPluginDatabase, makeTempDir, removeTempDir, T } from './fixtures.js';
 
-// AMEM-70: an export of a MemIndex database, imported into an empty MemIndex,
+// An export of a MemIndex database, imported into an empty MemIndex,
 // gives back the same memory; imported again it adds nothing. Fixture
 // databases in temp folders only.
 

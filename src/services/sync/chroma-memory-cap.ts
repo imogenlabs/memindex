@@ -6,7 +6,7 @@ import { logger } from '../../utils/logger.js';
 const execFileAsync = promisify(execFile);
 
 /**
- * Memory cap for the chroma-mcp process tree (AMEM-79, plan-14 step 6).
+ * Memory cap for the chroma-mcp process tree.
  *
  * chroma-mcp (uvx -> uv -> python) keeps its vector index in memory and has
  * been seen at 23-71 GB on long-running machines. Every CHECK interval the

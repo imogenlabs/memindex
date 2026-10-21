@@ -214,7 +214,7 @@ export class ServerService {
       authMode: this.graph.authMode === 'disabled' ? 'api-key' : this.graph.authMode,
     });
     server.registerRoutes(v1Routes);
-    // AMEM-63: members, invites and keys.
+    // Members, invites and keys.
     server.registerRoutes(new ServerV1MembersRoutes({
       pool: this.graph.postgres.pool,
       authMode: this.graph.authMode === 'disabled' ? 'api-key' : this.graph.authMode,
@@ -638,7 +638,7 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
         .map((scope: string) => scope.trim())
         .filter(Boolean);
       // Resolve team/project. With --team, the key is for that team: limited
-      // to --project when given, otherwise team-wide (AMEM-63: managing
+      // to --project when given, otherwise team-wide (managing
       // members and keys needs a team-wide key). Without --team, run the
       // server bootstrap to get-or-create the local team+project and create a
       // NEW key against those ids with the caller's requested scopes (the
@@ -654,7 +654,7 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
       }
       const rawKey = `mi_${randomBytes(24).toString('hex')}`;
       const keyHash = createHash('sha256').update(rawKey).digest('hex');
-      // AMEM-63: a key belongs to a member. --actor names one (default: the
+      // A key belongs to a member. --actor names one (default: the
       // operator CLI). An actor that is not yet a member joins with --role
       // (default owner: this runs on the server itself, with database access);
       // an existing member keeps the role they have.

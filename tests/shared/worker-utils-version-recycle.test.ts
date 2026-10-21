@@ -19,7 +19,7 @@ const realHealthMonitorSnapshot = { ...realHealthMonitor };
 // spawned its own successor — but that handoff runs the STALE install's
 // resolver, so a ≤13.11.0 worker respawns its own version forever, #3378).
 // The hook starts the resolved script itself, first as a standby on a free
-// port (AMEM-78); only once the standby answers its health check with the
+// port; only once the standby answers its health check with the
 // right version does it SIGKILL the stale worker and promote the standby.
 
 const PLUGIN_VERSION = '13.4.0';
@@ -351,7 +351,7 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     // Must be below the standalone health timeout (3000 ms) so the assertion can
     // tell the caller's budget from the default, and large enough that a slow
     // runner cannot spend it before the version probe starts: under 100 ms left,
-    // ensureWorkerRunning skips the probe and this test sees zero calls (AMEM-22).
+    // ensureWorkerRunning skips the probe and this test sees zero calls.
     const sessionInitBudgetMs = 2500;
     const workerUtils = await importWorkerUtilsFresh();
 
@@ -379,7 +379,7 @@ describe('ensureWorkerRunning — stale-worker recycle on version mismatch', () 
     expect(elapsedMs).toBeLessThan(2_000);
   });
 
-  describe('start-before-stop (AMEM-78)', () => {
+  describe('start-before-stop', () => {
     it('keeps the stale worker serving when the new worker never answers, logs why in plain words, and does not retry that bundle at once', async () => {
       versionMatchResult = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersion: STALE_VERSION };
       standbyLaunch = 'silent';

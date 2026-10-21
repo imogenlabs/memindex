@@ -1,6 +1,6 @@
 /**
  * `npx memindex telemetry [status|enable|disable]` — manage anonymous usage
- * analytics. Telemetry is OFF unless turned on (AMEM-24), and MemIndex ships
+ * analytics. Telemetry is OFF unless turned on, and MemIndex ships
  * no analytics key: nothing is sent until MEMINDEX_TELEMETRY_KEY is set and
  * telemetry is enabled. Anonymous events only, identified by a random install
  * UUID. Turn it off anytime with `telemetry disable`, MEMINDEX_TELEMETRY=0,

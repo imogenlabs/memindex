@@ -46,7 +46,7 @@ describe('ProviderObservationGenerator', () => {
 
   beforeEach(async () => {
     // Each test gets its own schema and its own pool pinned to it, so no
-    // connection can carry an earlier test's (dropped) search_path (AMEM-20).
+    // connection can carry an earlier test's (dropped) search_path.
     schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_phase5_gen');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();
