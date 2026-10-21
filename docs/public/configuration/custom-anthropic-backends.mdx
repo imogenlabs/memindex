@@ -8,7 +8,7 @@ description: "Point MemIndex at bridged or self-hosted Anthropic-compatible API 
 When you use the `claude` provider, MemIndex talks to the Anthropic API through the Claude Agent SDK. By default, the SDK targets the official Anthropic endpoint, but it honors the standard `ANTHROPIC_BASE_URL` environment variable. That means you can route MemIndex at any Anthropic-protocol-compatible backend — for example a corporate gateway, a regional bridge, or a third-party provider that exposes an Anthropic-shaped API — without changing any MemIndex source code.
 
 <Note>
-This page documents how to **persist a custom base URL** so MemIndex's worker uses it consistently. For OpenAI-compatible upstream providers, use a gateway such as LiteLLM and follow the [LiteLLM Gateway](litellm-gateway) guide.
+This page documents how to **persist a custom base URL** so MemIndex's worker uses it consistently. For OpenAI-compatible upstream providers, use a gateway such as LiteLLM and follow the [LiteLLM Gateway](litellm-gateway.mdx) guide.
 </Note>
 
 ## When to Use This
@@ -19,7 +19,7 @@ Use `ANTHROPIC_BASE_URL` if you need MemIndex's observation worker to talk to:
 - A **regional Anthropic deployment** (e.g. AWS Bedrock or GCP Vertex via an Anthropic-compatible shim)
 - A **third-party provider** that bridges its API to the Anthropic protocol
 
-If your provider only speaks the OpenAI chat-completions protocol, put a gateway such as LiteLLM in front of it and point MemIndex's Claude Agent SDK path at that gateway. See [LiteLLM Gateway](litellm-gateway) for the full routing model.
+If your provider only speaks the OpenAI chat-completions protocol, put a gateway such as LiteLLM in front of it and point MemIndex's Claude Agent SDK path at that gateway. See [LiteLLM Gateway](litellm-gateway.mdx) for the full routing model.
 
 ## How the Plumbing Works
 
@@ -107,7 +107,7 @@ A successful request through your gateway shows the standard `SDK Starting SDK q
 
 ## Related
 
-- [Configuration](../configuration) — All MemIndex settings
-- [LiteLLM Gateway](litellm-gateway): Route the Claude Agent SDK path through LiteLLM
-- [OpenRouter Provider](../usage/openrouter-provider) — OpenAI-compatible bridge for non-Anthropic protocols
-- [Gemini Provider](../usage/gemini-provider) — Native Gemini API alternative
+- [Configuration](../configuration.mdx) — All MemIndex settings
+- [LiteLLM Gateway](litellm-gateway.mdx): Route the Claude Agent SDK path through LiteLLM
+- [OpenRouter Provider](../configuration.mdx#openrouter-provider-settings) — OpenAI-compatible bridge for non-Anthropic protocols
+- [Gemini Provider](../configuration.mdx#gemini-provider-settings) — Native Gemini API alternative

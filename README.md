@@ -72,8 +72,9 @@ bun test tests
 
 Every tracked top-level folder and each package under `integrations/` is listed
 below. See [layout decisions and reference evidence](docs/repository-layout.md).
-Public documentation sources live in `docs/public/`; the product website is
-maintained separately from this source tree.
+The [documentation index](docs/README.md) covers the guides in this checkout.
+The [MemIndex product docs](https://memindex.ai/docs) are maintained separately;
+this repository does not publish `docs/public/` as a website.
 
 - `.agents/` — Local plugin marketplace registration used by agent installers.
 - `.claude-plugin/` — Claude Code plugin and marketplace manifests.
@@ -84,7 +85,7 @@ maintained separately from this source tree.
 - `.grok-plugin/` — Grok Bot plugin manifest pointing to its skills and search configuration.
 - `.qoder-plugin/` — Qoder plugin manifest pointing to shared hooks, skills and search configuration.
 - `docker/` — Container build and startup scripts plus server end-to-end checks.
-- `docs/` — Architecture, operating guides, reference material and documentation sources.
+- `docs/` — MemIndex operating guides, integration notes and implementation decisions.
 - `fixtures/` — OpenCode MCP configuration fixture consumed by installer tests.
 - `integrations/` — Agent integration packages and their manifests, installers, skills, tests and required notices.
 - `integrations/cowork/` — Unlisted Cowork hook and skill package; its README describes its endpoint limitations.

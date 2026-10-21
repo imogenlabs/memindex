@@ -30,8 +30,7 @@ Hook or MCP client
 - `/api/logs` - local worker logs
 - `/api/chroma/status` - Chroma integration status
 
-There are no worker HTTP endpoints for switching git branches. Non-stable
-release lines are run from source; see `docs/public/branches.mdx`.
+There are no worker HTTP endpoints for switching git branches.
 
 ## Route Layout
 

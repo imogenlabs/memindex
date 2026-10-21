@@ -162,7 +162,7 @@ Then the 3-layer search:
 2. `timeline` — context around a hit
 3. `get_observations` — full details **only** for the IDs you will use
 
-Writes from this host stamp `platformSource=grok-bot`. When reading, do not drop Cursor (or other host) memories unless you asked for grok-only. See [Search Tools](/usage/search-tools).
+Writes from this host stamp `platformSource=grok-bot`. When reading, do not drop Cursor (or other host) memories unless you asked for grok-only. See [Search Tools](../../../plugin/skills/mem-search/SKILL.md).
 
 ## Verify it worked
 
@@ -190,7 +190,7 @@ npx memindex install --ide grok-bot
 npx memindex install --ide cursor
 ```
 
-Cursor uses hooks (`npx memindex hook cursor …`) and `platformSource=cursor`. Grok Bot still has no hooks. See [Cursor Integration](/cursor).
+Cursor uses hooks (`npx memindex hook cursor …`) and `platformSource=cursor`. Grok Bot still has no hooks. See [Cursor Integration](../cursor/index.mdx).
 
 ### This is not Grok Build
 
@@ -198,6 +198,6 @@ The Grok **Build** CLI marketplace (`xai-org/plugin-marketplace`) is a different
 
 ## Next steps
 
-- [Search Tools](/usage/search-tools) — query project history
-- [Configuration](/configuration) — settings and environment variables
-- [Cursor Integration](/cursor) — if you also run Cursor
+- [Search Tools](../../../plugin/skills/mem-search/SKILL.md) — query project history
+- [Configuration](../configuration.mdx) — settings and environment variables
+- [Cursor Integration](../cursor/index.mdx) — if you also run Cursor

@@ -25,7 +25,7 @@ import { ChromaUnavailableError } from './search/errors.js';
 import { buildProjectWhereFilter, projectReadKeysFor } from './search/project-where-filter.js';
 
 /**
- * Telemetry envelope for search_performed (see docs/public/telemetry.mdx).
+ * Telemetry envelope for search_performed (see ../telemetry/scrub.ts).
  * Populated by SearchManager.search() via a mutable sink param so response
  * shapes (json and text formats) stay untouched. Privacy: counts, booleans,
  * and closed enums only — never query text, results, or error messages.

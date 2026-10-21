@@ -19,7 +19,7 @@ Grok Bot has no host hooks. Install it independently of Cursor or Claude Code:
 npx memindex install --ide grok-bot
 ```
 
-Local host-login observer is opt-in: `--provider host`. `--ide` is a single string — a second host is a second install command. Installing this plugin does not install Cursor. See [Grok Bot Integration](/grok-bot).
+Local host-login observer is opt-in: `--provider host`. `--ide` is a single string — a second host is a second install command. Installing this plugin does not install Cursor. See [Grok Bot Integration](grok-bot/index.mdx).
 
 ### Option 2: npx
 
@@ -39,7 +39,7 @@ The interactive installer runs in two stages — runtime first, then pick your m
 - **Your OpenRouter key** — memory runs off-plan on your OpenRouter credit. Empty base URL (or `https://openrouter.ai/api/v1`).
 - **Gemini API key** — memory runs off-plan on your Gemini key.
 - **Anthropic plan** (`--provider claude`, pre-selected) — memory shares your Claude plan usage. Prompts for the Claude model used to compress observations (Haiku / Sonnet / Opus).
-- **Host observer (opt-in)** — `--provider host` uses the already-logged-in agent over a local loopback. No API key. See [Grok Bot Integration](/grok-bot).
+- **Host observer (opt-in)** — `--provider host` uses the already-logged-in agent over a local loopback. No API key. See [Grok Bot Integration](grok-bot/index.mdx).
 
 ### Non-interactive installs
 
@@ -141,10 +141,10 @@ Run `npx memindex@latest update` to install the newest release. Releases are pub
 
 ## Next Steps
 
-- [Getting Started Guide](usage/getting-started) - Learn how MemIndex works automatically
-- [Grok Bot Integration](/grok-bot) - Persistent memory for Grok Bot (no hooks)
-- [MCP Search Tools](usage/search-tools) - Query your project history
-- [Configuration](configuration) - Customize MemIndex behavior
+- [Getting Started Guide](installation.mdx) - Learn how MemIndex works automatically
+- [Grok Bot Integration](grok-bot/index.mdx) - Persistent memory for Grok Bot (no hooks)
+- [MCP Search Tools](../../plugin/skills/mem-search/SKILL.md) - Query your project history
+- [Configuration](configuration.mdx) - Customize MemIndex behavior
 
 ### Optional hosting
 

@@ -15,7 +15,7 @@ Give Cursor a memory that lasts across chats. The installer wires Cursor hooks (
     Memory notes are written with your Anthropic plan unless you pick Codex, Gemini, OpenRouter or an OpenAI-compatible endpoint.
   </Card>
   <Card title="Cursor hooks" icon="bolt">
-    Cursor has hooks. Grok Bot does not — that host is a [different guide](/grok-bot).
+    Cursor has hooks. Grok Bot does not — that host is a [different guide](../grok-bot/index.mdx).
   </Card>
   <Card title="Memory viewer" icon="eye">
     Open the worker URL printed at install to browse saved notes.
@@ -30,7 +30,7 @@ npx memindex install
 
 When the installer lists your apps, pick **Cursor**. The two stages are: install runtime, then pick a memory provider. Your Anthropic plan is pre-selected.
 
-Other provider choices: Codex, your Gemini key or your OpenRouter key. Details: [Installation](/installation).
+Other provider choices: Codex, your Gemini key or your OpenRouter key. Details: [Installation](../installation.mdx).
 
 <Warning>
 `npm install -g memindex` installs the library only. It does **not** register Cursor hooks or start the worker. Always use `npx memindex install`.
@@ -63,8 +63,8 @@ hook installation. Cursor's Hooks output channel helps diagnose hook errors.
 
 ## Gemini or OpenRouter instead of your Anthropic plan
 
-- [Gemini](/cursor/gemini-setup) — your Google key, memory off-plan
-- [OpenRouter](/cursor/openrouter-setup) — your OpenRouter key
+- [Gemini](gemini-setup.mdx) — your Google key, memory off-plan
+- [OpenRouter](openrouter-setup.mdx) — your OpenRouter key
 
 ## Verify it worked
 
@@ -87,6 +87,6 @@ Restart Cursor. Hooks live under `.cursor/` in the project or your user Cursor c
 
 ## Next steps
 
-- [Installation](/installation) — installer stages and providers
-- [Gemini](/cursor/gemini-setup) / [OpenRouter](/cursor/openrouter-setup)
-- [Search Tools](/usage/search-tools) — query project history
+- [Installation](../installation.mdx) — installer stages and providers
+- [Gemini](gemini-setup.mdx) / [OpenRouter](openrouter-setup.mdx)
+- [Search Tools](../../../plugin/skills/mem-search/SKILL.md) — query project history

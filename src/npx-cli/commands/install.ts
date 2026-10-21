@@ -1466,7 +1466,7 @@ async function promptClaudeModel(options: InstallOptions): Promise<void> {
  * enabled decision means the user already chose, and we never re-nag. An
  * installId-only config (written by the worker's ID bootstrap) does NOT count
  * as a decision. Respects DO_NOT_TRACK (skip entirely: they already answered),
- * CI, and non-TTY. See docs/public/telemetry.mdx for what is/isn't collected.
+ * CI, and non-TTY. See src/services/telemetry/scrub.ts for allowed properties.
  */
 async function promptTelemetryOptIn(): Promise<void> {
   if (!isInteractive) return;

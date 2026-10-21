@@ -1,9 +1,9 @@
 # Repository layout decisions
 
 The [repository map](../README.md#repository-map) explains every tracked root
-entry and every agent package under `integrations/`. Public documentation sources
-live in `docs/public/`; the product website is maintained separately from this
-source tree.
+entry and every agent package under `integrations/`. The [documentation index](README.md)
+lists the guides kept here. The [MemIndex product docs](https://memindex.ai/docs)
+are maintained separately; no website serves this checkout's `docs/public/` tree.
 
 ## Runtime and distribution
 
@@ -15,15 +15,16 @@ attribution. Inherited code retains its license and notices.
 
 `package.json`, `scripts/build-hooks.js`, `scripts/sync-plugin-manifests.js` and
 `tests/infrastructure/plugin-distribution.test.ts` define and verify packaging.
-`docs/` holds architecture and operating guides, public documentation sources
-and reference material. `docker/` holds container build inputs
+`docs/` holds MemIndex operating guides, integration notes and implementation
+decisions. `docker/` holds container build inputs
 and test overlays; the main stack remains `docker-compose.yml` in the root.
 The transcript watcher example and receipt-join guide live in `docs/`.
 
 ## Removed material
 
 The website and its build and publishing workflow are removed from this
-repository (AMEM-131). Public documentation sources remain in `docs/public/`.
+repository. Retained guides under `docs/public/` describe MemIndex installation,
+configuration and memory operations; the documentation-site scaffold is removed.
 
 The inherited Vercel installer deployment and its root `install/` assets are
 removed (AMEM-121). Installation uses the published npm package; the OpenClaw

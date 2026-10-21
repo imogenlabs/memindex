@@ -136,7 +136,7 @@ work.
 | `MEMINDEX_OPENAI_COMPAT_BASE_URL` | preset's | OpenAI-compatible base URL. `/chat/completions` is appended if absent |
 | `MEMINDEX_OPENAI_COMPAT_MODEL` | preset's | Model id, passed verbatim |
 | `MEMINDEX_OPENAI_COMPAT_API_KEY` | `''` | API key. Also read from `OPENAI_COMPAT_API_KEY` in `~/.memindex/.env` |
-| `MEMINDEX_OPENAI_COMPAT_API_KEYS` | `''` | Extra keys for rotation — see [multi-key rotation](/usage/multi-key-rotation) |
+| `MEMINDEX_OPENAI_COMPAT_API_KEYS` | `''` | Extra keys for rotation — see [multi-key rotation](multi-key-rotation.mdx) |
 
 An unknown preset id degrades to `custom` rather than failing, because settings
 are read during status polling and a typo should not crash a poll.

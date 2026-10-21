@@ -29,13 +29,13 @@ Settings are managed in `~/.memindex/settings.json`. The file is auto-created wi
 | `MEMINDEX_SEMANTIC_INJECT_LIMIT` | `5`                       | Number of observations added per prompt (1–20). |
 | `MEMINDEX_SEMANTIC_INJECT_FORMAT` | `narrative`              | `narrative` adds each match's title and full narrative. `index` adds one line per match with its id, title and subtitle and points Claude to `get_observations` for the details. `narrative` is the default because it works without Claude making a tool call: in `index` mode a match it does not expand only contributes its title and subtitle. An `index` line costs a fraction of a narrative, so `index` can carry more matches for the same tokens; pair it with a higher limit. |
 | `MEMINDEX_SEARCH_RECENCY_DAYS` | `90`                      | Date-less semantic search (`search`, `search_observations`, the timeline) only ranks matches created in the last N days; older matches are left out of the answer. `0` turns the window off so every indexed match stays eligible; a larger N widens it. A request that passes `dateStart`/`dateEnd` always uses that range instead of the window. Restart the worker after changing it. |
-| `MEMINDEX_FILE_READ_GATE_ENABLED` | ignored | Retired compatibility key. Reads always keep their requested range; [file history](/file-read-gate) is supplementary context only. |
-| `MEMINDEX_ENDLESS_MODE_ENABLED` | `true`                      | After Claude Code compacts a session (or resumes one that was compacted), write the whole session to `~/.memindex/bottles/<session>.md` and tell Claude to read it and continue from where it ends (Claude Code only, worker runtime). `false` gives the session the usual project timeline instead. See [Endless Mode](/usage/endless-mode). |
+| `MEMINDEX_FILE_READ_GATE_ENABLED` | ignored | Retired compatibility key. Reads always keep their requested range; [file history](file-read-gate.mdx) is supplementary context only. |
+| `MEMINDEX_ENDLESS_MODE_ENABLED` | `true`                      | After Claude Code compacts a session (or resumes one that was compacted), write the whole session to `~/.memindex/bottles/<session>.md` and tell Claude to read it and continue from where it ends (Claude Code only, worker runtime). `false` gives the session the usual project timeline instead. See [Endless Mode](usage/endless-mode.mdx). |
 | `MEMINDEX_WORKER_PORT`      | `38700 + (uid % 100)`           | Worker service port (per-user default; override for fixed port) |
 | `MEMINDEX_WORKER_HOST`      | `127.0.0.1`                     | Worker service host address           |
 | `MEMINDEX_WORKER_AUTOSTART` | `true`                          | Set `false` when you run the worker yourself (a process manager, a container, `worker-service.cjs --daemon`). Hooks, the MCP server and `start` then use a worker that is already running but never launch, kill or recycle one: no lazy spawn, no version-mismatch recycle, no wedged-worker recycle or reclaim. While your worker is down, hooks skip their work quietly instead of counting it as a failure. |
 | `MEMINDEX_ALLOWED_ORIGINS`  | _(empty)_                       | Comma-separated browser origins (e.g. `https://app.example.com`) allowed to call the worker API cross-origin, besides `http://localhost:*` and `http://127.0.0.1:*`. A page loaded from the worker's own address (the viewer at `http://<lan-ip>:<port>`) is always allowed. Other `http://localhost:*` pages can read the API but not delete: deletes sync to every device, so a `DELETE` is accepted only from the viewer's own page, an origin listed here, or a client that sends no `Origin` header (hooks, the CLI, curl). To block DNS rebinding, the worker also refuses a request whose `Host` is a DNS name it does not trust. IP addresses, `localhost`, `host.docker.internal`, `MEMINDEX_WORKER_HOST`, the host of `MEMINDEX_PUBLIC_URL`, and the hosts listed here are trusted. To open the viewer by a machine name, such as `http://mybox.local:38777`, list that origin here. Restart the worker after changing it. |
-| `MEMINDEX_PUBLIC_URL`       | _(empty)_                       | Browser-reachable base URL printed for the viewer (live view, welcome hint, restart link) when the worker runs in a remote sandbox behind a port-forward, e.g. `https://38700.host.example`. Empty = `http://localhost:<port>`; over SSH with this empty, the session-start message also prints the `ssh -L` command that forwards the viewer to your own machine. The env var wins over the setting. (The [hosted server runtime](hosted-server) reads the same variable as its own public base URL.) |
+| `MEMINDEX_PUBLIC_URL`       | _(empty)_                       | Browser-reachable base URL printed for the viewer (live view, welcome hint, restart link) when the worker runs in a remote sandbox behind a port-forward, e.g. `https://38700.host.example`. Empty = `http://localhost:<port>`; over SSH with this empty, the session-start message also prints the `ssh -L` command that forwards the viewer to your own machine. The env var wins over the setting. (The [hosted server runtime](hosted-server.mdx) reads the same variable as its own public base URL.) |
 | `MEMINDEX_TV_TOKEN`         | —                               | Shared secret for Observation TV remote access. Empty = off. With a non-loopback `MEMINDEX_WORKER_HOST`, only `/tv`, `/tv.html`, `/stream` and `GET /api/observations` are reachable, and only with this token. |
 | `MEMINDEX_DATA_DIR`         | `~/.memindex`                 | Data root — every other path (database, chroma, logs, settings.json, worker.pid) derives from this |
 | `MEMINDEX_SKIP_TOOLS`       | `ListMcpResourcesTool,SlashCommand,Skill,TodoWrite,AskUserQuestion` | Comma-separated tools to exclude from observations |
@@ -44,7 +44,7 @@ Settings are managed in `~/.memindex/settings.json`. The file is auto-created wi
 | `MEMINDEX_CODEX_SUBAGENT_INGESTION` | `false`                 | When `true`, capture the subagent threads Codex CLI spawns, which its native hooks never report, from their rollout files under `~/.codex/sessions`. Off by default: a busy Codex session spawns dozens of subagents a day, and every tool call they make is one more request to your observer provider. `MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS=true` keeps it off. Restart the worker after changing it. |
 | `MEMINDEX_SKIP_AGENT_TYPES` | _(empty)_                       | Comma-separated subagent `agent_type` values to skip, e.g. `workflow-subagent,Explore,Plan`. Main-session observations are unaffected. |
 | `MEMINDEX_CAPTURE_ADVISOR_CALLS` | `false`                    | When `true`, the Stop hook records each Claude Code `advisor` tool call (the advice text, the advisor model, and the turn's prompt) in the local database, readable at `GET /api/advisor-calls`. The advisor never fires PostToolUse, so the hook reads the end of the transcript for it. `<private>` content is removed before storage. Worker runtime only; nothing is generated, so it costs no tokens. |
-| `MEMINDEX_REDACT_ENABLED`   | `false`                         | Opt-in auto-redaction: recognized secret patterns are replaced with `<redacted type='…'/>` markers in every capture path before storage. See [Auto-Redaction](/usage/auto-redaction) for the built-in pattern list |
+| `MEMINDEX_REDACT_ENABLED`   | `false`                         | Opt-in auto-redaction: recognized secret patterns are replaced with `<redacted type='…'/>` markers in every capture path before storage. See [Auto-Redaction](usage/auto-redaction.mdx) for the built-in pattern list |
 | `MEMINDEX_REDACT_DISABLED_BUILTINS` | _(empty)_               | CSV of built-in pattern names to leave unredacted while the rest stay active, e.g. `jwt,slack_token` |
 | `MEMINDEX_REDACT_CUSTOM_PATTERNS` | `[]`                      | JSON array of extra `{ "name", "regex" }` patterns, evaluated before the built-ins so they can override a token family |
 | `MEMINDEX_REDACT_LOG_MATCHES` | `false`                       | Log a `pattern,count` line per redaction scan (the matched bytes are never logged) |
@@ -94,10 +94,10 @@ Both default to off, so existing behavior is preserved.
 | Setting                       | Default                         | Description                           |
 |-------------------------------|---------------------------------|---------------------------------------|
 | `MEMINDEX_GEMINI_API_KEY`   | —                               | Gemini API key ([get free key](https://aistudio.google.com/app/apikey)) |
-| `MEMINDEX_GEMINI_API_KEYS`  | —                               | Optional: more keys (newline-, comma- or space-separated) to rotate through when one is rate-limited, spent or refused ([Multi-Key Rotation](usage/multi-key-rotation)) |
+| `MEMINDEX_GEMINI_API_KEYS`  | —                               | Optional: more keys (newline-, comma- or space-separated) to rotate through when one is rate-limited, spent or refused ([Multi-Key Rotation](usage/multi-key-rotation.mdx)) |
 | `MEMINDEX_GEMINI_MODEL`     | `gemini-flash-latest`          | Gemini model: `gemini-flash-latest`, `gemini-flash-lite-latest`, `gemini-3.5-flash`, `gemini-3.1-flash-lite`, `gemini-3-flash-preview` |
 
-See [Gemini Provider](usage/gemini-provider) for detailed configuration and rate-limit information.
+See [Gemini Provider](configuration.mdx#gemini-provider-settings) for detailed configuration and rate-limit information.
 
 ### Codex Subscription Provider Settings
 
@@ -121,15 +121,15 @@ The worker uses an isolated `codex app-server` session for observations and summ
 | Setting                                      | Default                     | Description                           |
 |----------------------------------------------|-----------------------------|---------------------------------------|
 | `MEMINDEX_OPENROUTER_API_KEY`              | —                           | OpenRouter API key ([get key](https://openrouter.ai/keys)) |
-| `MEMINDEX_OPENROUTER_API_KEYS`             | —                           | Optional: more keys to rotate through when one is rate-limited, spent or refused ([Multi-Key Rotation](usage/multi-key-rotation)) |
+| `MEMINDEX_OPENROUTER_API_KEYS`             | —                           | Optional: more keys to rotate through when one is rate-limited, spent or refused ([Multi-Key Rotation](usage/multi-key-rotation.mdx)) |
 | `MEMINDEX_OPENROUTER_MODEL`                | `cohere/north-mini-code:free` | Model identifier (supports 100+ models) |
 | `MEMINDEX_OPENROUTER_BASE_URL`             | —                           | Optional: custom OpenAI-compatible base URL (DeepSeek, LM Studio, [IO Intelligence](https://io.net)) |
 | `MEMINDEX_OPENROUTER_SITE_URL`             | —                           | Optional: URL for analytics           |
-| `MEMINDEX_OPENROUTER_REASONING_EFFORT`     | —                           | Optional: `none`, `minimal`, `low`, `medium` or `high`, openrouter.ai only ([details](usage/openrouter-provider#settings)) |
+| `MEMINDEX_OPENROUTER_REASONING_EFFORT`     | —                           | Optional: `none`, `minimal`, `low`, `medium` or `high`, openrouter.ai only ([details](configuration.mdx#openrouter-provider-settings)) |
 | `MEMINDEX_OPENROUTER_APP_NAME`             | `memindex`                | Optional: App name for analytics      |
-| `MEMINDEX_OPENROUTER_EXTRA_BODY`           | —                           | Optional: JSON object of extra request fields, e.g. `{"reasoning":{"enabled":false}}` ([details](usage/openrouter-provider#extra-request-fields)) |
+| `MEMINDEX_OPENROUTER_EXTRA_BODY`           | —                           | Optional: JSON object of extra request fields, e.g. `{"reasoning":{"enabled":false}}` ([details](configuration.mdx#openrouter-provider-settings)) |
 
-See [OpenRouter Provider](usage/openrouter-provider) for detailed configuration, free model list, and usage guide.
+See [OpenRouter Provider](configuration.mdx#openrouter-provider-settings) for detailed configuration, free model list, and usage guide.
 
 ### OpenAI-Compatible Provider Settings
 
@@ -137,22 +137,22 @@ For `MEMINDEX_PROVIDER=openai-compatible`: any endpoint that speaks `/chat/compl
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `MEMINDEX_OPENAI_COMPAT_PRESET` | — | Named endpoint preset ([list](usage/openai-compatible-provider)). Empty = `custom`: set the base URL yourself |
+| `MEMINDEX_OPENAI_COMPAT_PRESET` | — | Named endpoint preset ([list](usage/openai-compatible-provider.mdx)). Empty = `custom`: set the base URL yourself |
 | `MEMINDEX_OPENAI_COMPAT_BASE_URL` | — | OpenAI-compatible base URL. Overrides the preset's |
 | `MEMINDEX_OPENAI_COMPAT_MODEL` | — | Model id, sent as-is. Empty = the preset's default model |
 | `MEMINDEX_OPENAI_COMPAT_API_KEY` | — | The key this endpoint issued. Settings file or environment, or `OPENAI_COMPAT_API_KEY` in `~/.memindex/.env`; the viewer cannot set it. A local server needs none |
-| `MEMINDEX_OPENAI_COMPAT_API_KEYS` | — | Optional: more keys to rotate through ([Multi-Key Rotation](usage/multi-key-rotation)). Settings file or environment, or `OPENAI_COMPAT_API_KEYS` in `~/.memindex/.env` |
+| `MEMINDEX_OPENAI_COMPAT_API_KEYS` | — | Optional: more keys to rotate through ([Multi-Key Rotation](usage/multi-key-rotation.mdx)). Settings file or environment, or `OPENAI_COMPAT_API_KEYS` in `~/.memindex/.env` |
 
-See [OpenAI-Compatible Provider](usage/openai-compatible-provider) for presets and setup.
+See [OpenAI-Compatible Provider](usage/openai-compatible-provider.mdx) for presets and setup.
 
 ### Quota Fallback Settings
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` | `claude` | Where observer work goes while the selected provider can't serve (a spent allowance, rate limits or over-capacity refusals past their retries, an outage, repeated unusable replies), until it recovers: `claude` (your Anthropic plan, used only when a Claude login or key exists), `gemini`, `openrouter`, `openai-compatible`, or `off` to wait instead. Empty (from older settings files) = `claude`. See [Quota Fallback](/usage/quota-fallback) |
+| `MEMINDEX_QUOTA_FALLBACK_PROVIDER` | `claude` | Where observer work goes while the selected provider can't serve (a spent allowance, rate limits or over-capacity refusals past their retries, an outage, repeated unusable replies), until it recovers: `claude` (your Anthropic plan, used only when a Claude login or key exists), `gemini`, `openrouter`, `openai-compatible`, or `off` to wait instead. Empty (from older settings files) = `claude`. See [Quota Fallback](usage/quota-fallback.mdx) |
 | `MEMINDEX_QUOTA_FALLBACK_MODEL` | — | Claude model for a Claude fallback run. Empty = `MEMINDEX_MODEL` and tier routing. Ignored for other fallbacks |
 
-See [Quota Fallback](usage/quota-fallback) for how the fallback starts and ends.
+See [Quota Fallback](usage/quota-fallback.mdx) for how the fallback starts and ends.
 
 ### Quota Guard Settings
 
@@ -193,7 +193,7 @@ Gateway credentials live in `~/.memindex/.env`, not `settings.json`.
 | `ANTHROPIC_AUTH_TOKEN` | none | Optional LiteLLM master key or virtual key |
 | `ANTHROPIC_API_KEY` | none | Direct Anthropic API key; normally omit this in LiteLLM gateway mode |
 
-Use [LiteLLM Gateway](configuration/litellm-gateway) when you want `MEMINDEX_PROVIDER=claude` to route through LiteLLM while preserving the Claude Agent SDK worker path.
+Use [LiteLLM Gateway](configuration/litellm-gateway.mdx) when you want `MEMINDEX_PROVIDER=claude` to route through LiteLLM while preserving the Claude Agent SDK worker path.
 
 ### System Configuration
 
@@ -280,7 +280,7 @@ Configure the active workflow mode and language.
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `MEMINDEX_MODE` | `code` | Defines behavior and language. See [Modes & Languages](modes). |
+| `MEMINDEX_MODE` | `code` | Defines behavior and language. See [Modes & Languages](../../plugin/modes). |
 
 ### Examples
 
@@ -348,7 +348,7 @@ Hooks are registered in `plugin/hooks/hooks.json`. The current shape uses a sing
 - `Setup` → `version-check.js` (installs missing plugin dependencies, records `.install-version`)
 - `SessionStart` → start the worker, then `hook claude-code context` (context injection)
 - `UserPromptSubmit` → `hook claude-code session-init`
-- `PreToolUse` (matcher `Read`) → `hook claude-code file-context` (adds bounded [file history](/file-read-gate) beside the normal Read; never denies or changes its inputs)
+- `PreToolUse` (matcher `Read`) → `hook claude-code file-context` (adds bounded [file history](file-read-gate.mdx) beside the normal Read; never denies or changes its inputs)
 - `PostToolUse` (matcher `*`) → `hook claude-code observation`
 - `Stop` → `hook claude-code summarize`
 
@@ -456,7 +456,7 @@ MemIndex can automatically generate `CLAUDE.md` files in your project folders wi
 
 ## Grok Bot live INDEX
 
-The worker writes a growing observation INDEX into each Grok Bot seat’s Memory mid-attach file (`agents/<uuid>/memory/log/zz-memindex-inject.md`). See [Grok Bot Integration](/grok-bot).
+The worker writes a growing observation INDEX into each Grok Bot seat’s Memory mid-attach file (`agents/<uuid>/memory/log/zz-memindex-inject.md`). See [Grok Bot Integration](grok-bot/index.mdx).
 
 | Setting | Default | Description |
 |---------|---------|-------------|
@@ -468,7 +468,7 @@ The worker writes a growing observation INDEX into each Grok Bot seat’s Memory
 | `MEMINDEX_GROK_BOT_INJECT_PLATFORM_SOURCE` | — | Optional host filter. Leave empty unless you want grok-only rows. |
 | `MEMINDEX_GROK_BOT_INJECT_PROJECTS_BY_AGENT` | — | Optional `uuid=projA,projB;uuid2=projC` override of transcript-watch projects. |
 
-See [Folder Context Files](usage/folder-context) for full documentation on how this feature works, configuration options, and git integration recommendations.
+See [Folder Context Files](../../src/utils/claude-md-utils.ts) for full documentation on how this feature works, configuration options, and git integration recommendations.
 
 ## Context Injection Configuration
 
@@ -553,7 +553,7 @@ Token economics help you understand the value of cached observations vs. re-read
 | **MCP search server** | true | Enable Model Context Protocol search tools |
 | **Include last summary** | false | Add previous session's summary to context |
 | **Include last message** | false | Add previous session's final message |
-| **Endless Mode** | true | After a compaction, point Claude to a written record of the whole session ([Endless Mode](/usage/endless-mode)) |
+| **Endless Mode** | true | After a compaction, point Claude to a written record of the whole session ([Endless Mode](usage/endless-mode.mdx)) |
 
 ### Manual Configuration
 
@@ -652,7 +652,7 @@ Hook timeouts are written into `plugin/hooks/hooks.json` by the installer. The c
 - Setup (`version-check.js`): 300s ceiling; fast when the plugin's dependencies are complete, up to 120s when it has to run `bun install`
 - SessionStart (worker-start + context): 60s
 - UserPromptSubmit: 15s
-- PreToolUse (file-context, Read matcher): 15s host timeout; [supplementary file context](/file-read-gate) stops waiting after a shared 3s budget and leaves the Read unchanged
+- PreToolUse (file-context, Read matcher): 15s host timeout; [supplementary file context](file-read-gate.mdx) stops waiting after a shared 3s budget and leaves the Read unchanged
 - PostToolUse (observation): 120s
 - Stop (summary): 120s
 
@@ -729,6 +729,6 @@ The default worker port is `38700 + (uid % 100)`, so different OS users on the s
 
 ## Next Steps
 
-- [Architecture Overview](architecture/overview) - Understand the system
-- [Troubleshooting](troubleshooting) - Common issues
-- [Development](development) - Building from source
+- [Architecture Overview](../../src/services/worker/README.md) - Understand the system
+- [Troubleshooting](../production-guide.md#health-monitoring) - Common issues
+- [Development](../../AGENTS.md) - Building from source
