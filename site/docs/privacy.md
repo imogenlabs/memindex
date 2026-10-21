@@ -8,7 +8,9 @@ Memory includes saved prompts, notes, and session summaries. Capture can also in
 
 With a local setup, these files live on your computer. This does not mean every step stays offline. Writing notes sends activity to the model service you choose, under that service's terms.
 
-With a server setup, activity and memory are sent to the server. Its note-writing service also sends work to its configured model provider. Paid hosting uses a model selected by MemIndex.
+If that service cannot write notes, the local setup can send the work to a fallback service. The default fallback uses your Anthropic login or API key when available. To turn fallback off, add `"MEMINDEX_QUOTA_FALLBACK_PROVIDER": "off"` to your existing settings file. Fallback usage can have its own cost or plan limit.
+
+With a server setup, activity and memory are sent to the server. Its note-writing service also sends work to its configured model provider. Ask your operator which provider receives that work.
 
 ## Mark content private
 
@@ -67,7 +69,7 @@ If enabled, reporting can include system details, counts, timings, and scrubbed 
 
 Keep server keys and private connection links out of public code and screenshots. Server access is limited by the key, team membership, and project. See [team memory](team-plan.md).
 
-The local viewer lets you inspect memory and delete individual notes. The server supports deleting a note and, for owners and admins, clearing a project's memory. Exports contain saved memory; store them privately.
+The local viewer lets you inspect memory and delete individual notes. Changes need the private viewer link printed by the installer; opening the service address alone does not authorize them. The server supports deleting a note and, for owners and admins, clearing a project's memory. Exports contain saved memory; store them privately.
 
 Deleting memory is not a promise that all copies are gone. Agent histories, exports, pending files, and backups need separate care. Ask MemIndex how long hosted backups keep deleted data before relying on deletion for that purpose.
 

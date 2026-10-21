@@ -1,6 +1,6 @@
 # Hosting and plans
 
-Choose where your memory lives: on your computer, on a server you operate, or with managed hosting. See [pricing](/pricing) for plans and a 30-day trial.
+Keep memory on your computer or connect compatible agents to a server you operate. Automated managed-hosting setup and billing are coming.
 
 ## On your computer
 
@@ -12,9 +12,9 @@ You can browse, search, export, and manage the memory you keep. Start with [inst
 
 A MemIndex server gives compatible agents on your machines one shared place to save and search memory. You operate the server, storage, and model service.
 
-The server setup is beta. It uses a Postgres database and a separate service that writes notes. The container setup also needs Valkey to hold waiting work.
+The server setup is beta. It uses a Postgres database and a configured model service to write notes. The container setup also needs Valkey to hold waiting work and runs note-writing in a separate process.
 
-The operator must configure storage, model access, access keys, an HTTPS address, and backups. Choosing Server in the local installer does not start these services. A complete public deployment and first-owner guide is not available here. Ask your operator for verified connection instructions.
+The operator must configure storage, model access, access keys, an HTTPS address, and backups. Choosing Server in the local installer does not start these services. A complete public deployment and first-owner guide is coming. Ask your operator for verified connection instructions.
 
 Some connection failures send capture back to the local service. Check the shared project to confirm that new memory reached the server. Local fallback does not guarantee later transfer.
 
@@ -22,16 +22,10 @@ Pi and DeepSeek Harness need the local Worker setup. OMP and OpenClaw also conne
 
 ## Managed hosting
 
-See [pricing](/pricing) for current plans, prices, and checkout links. Use the connection instructions supplied with your account.
+The [pricing page](/pricing) lists Lite, Pro, and Max. Automated account setup, plan billing, and plan-specific usage handling are coming. Installing MemIndex does not create a hosted account. Ask MemIndex for availability and verified connection instructions.
 
-| Plan | At the usage limit |
-| --- | --- |
-| Lite | Hosted note-writing pauses. No extra usage charges. |
-| Pro | Hosted note-writing pauses. No extra usage charges. |
-| Max | Note-writing continues. Extra usage is billed at cost. |
+A configured server already supports access keys, usage metering, and optional usage caps. Those controls do not automatically apply the published hosting plans.
 
-The pricing page does not give an absolute number of notes or tokens for an allowance. A usage multiplier is not a guaranteed number of sessions. Confirm billing details with MemIndex before choosing a plan.
-
-Claude Cowork is Anthropic's desktop agent workspace. A verified MemIndex setup is not documented here. See [Cowork](integration-cowork.md) for its availability note.
+MemIndex support for Claude Cowork is coming. See [Cowork](integration-cowork.md) for its availability note.
 
 For team arrangements or a setup question, contact [hello@memindex.ai](mailto:hello@memindex.ai). Read [privacy](privacy.md) before sending work to a server.
