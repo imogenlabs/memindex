@@ -12,7 +12,7 @@ server runtime supports hosted deployments.
 - `integrations/`: agent-specific adapters and installation assets.
 - `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/`, `.qoder-plugin/`,
   `.grok-plugin/`, and `.agents/`: plugin manifests and discovery metadata.
-- `tests/`, `vitest/`, `fixtures/`, and `evals/`: automated checks and fixtures.
+- `tests/`, `vitest/`, and `fixtures/`: automated checks and fixtures.
 - `scripts/`: build, packaging, and repository checks.
 - `docs/`: architecture and development references.
 - `docker/` and `docker-compose.yml`: container configuration.

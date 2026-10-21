@@ -67,7 +67,6 @@ The website is maintained separately in the private `imogenlabs/memindex-cloud` 
 - `.qoder-plugin/` — Qoder plugin manifest pointing to shared hooks, skills and search configuration.
 - `docker/` — Container build and startup scripts plus server end-to-end checks.
 - `docs/` — Architecture, operating guides, reference material and documentation sources.
-- `evals/` — Read-hook evaluation cases and fixtures, including historical blocking behavior.
 - `fixtures/` — OpenCode MCP configuration fixture consumed by installer tests.
 - `integrations/` — Agent integration packages and their manifests, installers, skills, tests and required notices.
 - `integrations/cowork/` — Unlisted Cowork hook and skill package; its README describes its endpoint limitations.

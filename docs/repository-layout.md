@@ -71,8 +71,7 @@ CI checks drift, and tests prove changed, missing and extra shared files fail.
 
 ## Verification and scope
 
-`tests/`, `vitest/`, `fixtures/` and `evals/` support automated checks. Historical
-Read-gate evaluation cases do not describe the current pass-through Read hook.
+`tests/`, `vitest/` and `fixtures/` support automated checks.
 Local verification for this ticket is explicitly authorized in this worktree,
 with a disposable HOME, caches and temporary directories and an OS write/delete
 guard. It does not use installed plugin files or live memory data.
