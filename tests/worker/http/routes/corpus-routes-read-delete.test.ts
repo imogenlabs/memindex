@@ -84,7 +84,9 @@ describe('GET and DELETE /api/corpus/:name', () => {
       const before = corpusStore.list();
       const response = await fetch(`${endpoint}/api/corpus/missing`, { method });
       expect(response.status).toBe(404);
-      expect(await response.json()).toEqual({
+      const body = await response.json() as { available: string[] };
+      // The folder listing comes back in whatever order the filesystem gives it.
+      expect({ ...body, available: [...body.available].sort() }).toEqual({
         error: 'Corpus "missing" not found', fix: 'Check the corpus name or build a new one',
         available: ['decisions', 'retained'],
       });
