@@ -23,7 +23,6 @@ import { MemoryRowImporter, type ImportRowKind } from './row-importer.js';
  * database, `~/.claude-mem` by default) and a MemIndex export file
  * (export-file.ts). Rows keep their original dates and projects; a row
  * MemIndex already holds is left alone, so running it twice adds nothing.
- * Docs: docs/public/usage/import.mdx.
  */
 
 export type ImportSourceKind = 'old-plugin' | 'export-file';

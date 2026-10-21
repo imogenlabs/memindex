@@ -755,7 +755,7 @@ export class WorkerService implements WorkerRef {
         allowedPaths: ['/tv', '/tv.html', '/stream', 'GET /api/observations'],
       });
     } else if (host !== '127.0.0.1' && host !== '::1' && host !== '::ffff:127.0.0.1' && host !== 'localhost') {
-      // Warn, do not refuse to bind: docs/docker.md tells people to set
+      // Warn, do not refuse to bind: Docker installs set
       // MEMINDEX_WORKER_HOST=0.0.0.0, and refusing would break that install.
       logger.warn(
         'SECURITY',

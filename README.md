@@ -73,8 +73,7 @@ bun test tests
 Every tracked top-level folder and each package under `integrations/` is listed
 below. See [layout decisions and reference evidence](docs/repository-layout.md).
 The [documentation index](docs/README.md) covers the guides in this checkout.
-The [MemIndex product docs](https://memindex.ai/docs) are maintained separately;
-this repository does not publish `docs/public/` as a website.
+The [MemIndex product docs](https://memindex.ai/docs) are maintained separately.
 
 - `.agents/` — Local plugin marketplace registration used by agent installers.
 - `.claude-plugin/` — Claude Code plugin and marketplace manifests.

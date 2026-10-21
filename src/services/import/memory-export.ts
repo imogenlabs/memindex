@@ -10,8 +10,7 @@ export { defaultExportFileName } from './export-file-name.js';
 /**
  * `memindex export`, the viewer's Export button and GET /api/export: write all
  * of the memory MemIndex keeps on this machine (or one project's) as a
- * MemIndex export file, the format `memindex import` reads (export-file.ts,
- * docs/public/usage/export.mdx).
+ * MemIndex export file, the format `memindex import` reads (export-file.ts).
  *
  * The rows are the columns the import writes, so a file round-trips: imported
  * into an empty MemIndex it gives the same sessions, prompts, observations and

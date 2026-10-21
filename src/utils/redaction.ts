@@ -69,8 +69,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
 
 // Measured in UTF-16 code units (string.length). Bounds the regex work per
 // field. Redaction fails closed: a field over the cap is replaced whole by an
-// oversize marker rather than stored unscanned (see the "Limits" section of
-// docs/public/usage/auto-redaction.mdx).
+// oversize marker rather than stored unscanned.
 const MAX_INPUT_CHARS = 1024 * 1024;
 export const OVERSIZE_MARKER = "<redacted type='oversize'/>";
 

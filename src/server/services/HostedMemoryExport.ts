@@ -5,9 +5,9 @@ import { EXPORT_FORMAT, EXPORT_FORMAT_VERSION, type ExportRowKind } from '../../
 import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/platform-source.js';
 
 /**
- * GET /v1/export (AMEM-70): a team's hosted memory as a MemIndex export file,
+ * GET /v1/export: a team's hosted memory as a MemIndex export file,
  * the same JSON Lines format `memindex export` writes on a machine and
- * `memindex import` reads (docs/public/usage/export.mdx), so memory moves off
+ * `memindex import` reads, so memory moves off
  * hosting into any MemIndex.
  *
  * Hosting keeps memory in a different shape, so each row is mapped:

@@ -18,7 +18,7 @@ import { jsonStringifyFields, OBSERVATION_JSON_FIELDS, SUMMARY_JSON_FIELDS } fro
  * then counts as completed and from Claude, and the rest are empty.
  *
  * A reader refuses a file whose header is not this format, and a version newer
- * than the one it knows. Full description: docs/public/usage/import.mdx.
+ * than the one it knows.
  */
 export const EXPORT_FORMAT = 'memindex-export';
 export const EXPORT_FORMAT_VERSION = 1;

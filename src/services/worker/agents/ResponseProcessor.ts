@@ -753,8 +753,7 @@ export async function processAgentResponse(
   // at the observation that now summarizes them. It has to happen here and not
   // at ingest — the observation did not exist yet, and neither did
   // memorySessionId. The batch's FIRST observation id owns the link (see
-  // linkToolUsesToObservation), and docs/RECEIPT-JOIN.md documents that
-  // observation_id is a pointer into the batch, not a 1:1 mapping; the reliable
+  // linkToolUsesToObservation); observation_id is a pointer into the batch, not a 1:1 mapping; the reliable
   // per-call join stays (content_session_id, tool_use_id).
   //
   // Never fatal: a failed link costs a back-reference, not an observation.

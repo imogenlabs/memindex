@@ -425,7 +425,7 @@ export class SettingsRoutes extends BaseRouteHandler {
     if (settings.MEMINDEX_WORKER_HOST) {
       const host = settings.MEMINDEX_WORKER_HOST;
       // Loopback, plus the documented bind-all addresses used by Observation TV
-      // and Docker (docs/public/configuration.mdx). Arbitrary IPv4 used to be
+      // and Docker. Arbitrary IPv4 used to be
       // accepted and would expose the unauthenticated worker API on that NIC.
       const validHostPattern = /^(127\.0\.0\.1|0\.0\.0\.0|::1|::|localhost)$/;
       if (!validHostPattern.test(host)) {
