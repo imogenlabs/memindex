@@ -1,7 +1,7 @@
 name: Site
 
-# memindex.ai lives in site/. It builds and checks on its own, and only when
-# the site, this workflow or its publication checks change. The main CI ignores site/.
+# memindex.ai lives in site/. PR checks are path-filtered; every main push
+# schedules a replacement publisher because promotion requires current main.
 on:
   pull_request:
     paths:
@@ -10,10 +10,6 @@ on:
       - 'tests/infrastructure/site-publication.test.ts'
   push:
     branches: [main]
-    paths:
-      - 'site/**'
-      - '.github/workflows/site.yml'
-      - 'tests/infrastructure/site-publication.test.ts'
   workflow_dispatch:
 
 # Cancel superseded PR runs only. Give every other run its own group so a
@@ -97,10 +93,12 @@ jobs:
     name: image · ghcr.io/imogenlabs/memindex-site
     needs: [site, delete-scan]
     # Hold the lock through the freshness check and latest promotion. Verification
-    # stays independent; an older publisher must never follow a newer one.
+    # stays independent. Retain pending publishers when verification finishes out
+    # of order, so an older run cannot evict the current-main publisher.
     concurrency:
       group: site-production-image
       cancel-in-progress: false
+      queue: max
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: [self-hosted, linux, x64, t320, docker-build]
     timeout-minutes: 20

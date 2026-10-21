@@ -292,11 +292,15 @@ their own workflow concurrency group: later runs cannot cancel verification, eve
 keeps only one pending run per group, so disabling cancellation alone would still lose verification runs after
 three quick merges.
 
-Site image publication uses a separate shared job lock, without cancelling an active publisher. Builds push only
-the commit tag. While holding the lock, the job checks the live main ref immediately before promoting its built
-digest to `latest`; stale commits skip promotion and a failed ref lookup fails the job. This prevents an older
-run from overwriting a newer published site, even when verification finishes out of order. Pending image jobs
-may be superseded; the independent verification jobs still run.
+Site runs on every main push, including worker-only changes, so a superseded site run always has a replacement
+publisher scheduled. Site PR checks remain path-filtered. Image publication uses a separate shared job lock
+with `queue: max`, retaining up to 100 pending publishers without cancelling the active publisher. If A holds
+the lock and C finishes verification before B, B queues behind C instead of evicting it. GitHub cancels new
+arrivals if that queue is full; it does not replace an already pending publisher.
+
+Builds push only the commit tag. While holding the lock, the job checks the live main ref immediately before
+promoting its built digest to `latest`; stale commits skip promotion and a failed ref lookup fails the job.
+An older run cannot overwrite a newer published site, even when verification finishes out of order.
 
 The Export button browser test waits until the saved file parses as a MemIndex export and contains every expected
 session, prompt, observation and summary. An empty file, partial JSON or a valid prefix with missing rows keeps it

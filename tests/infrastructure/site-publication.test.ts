@@ -11,6 +11,17 @@ const image = workflow.jobs.image;
 const repository = 'ghcr.io/imogenlabs/memindex-site';
 
 describe('site production publication', () => {
+  it('schedules a replacement publisher when a worker-only main commit supersedes a site commit', () => {
+    expect(workflow.on.push.branches).toContain('main');
+    expect(workflow.on.push.paths).toBeUndefined();
+    expect(workflow.on.push['paths-ignore']).toBeUndefined();
+  });
+
+  it('retains current publisher C when older B finishes verification after C behind running A', () => {
+    // The default single pending slot lets B evict C before either freshness check runs.
+    expect(image.concurrency.queue).toBe('max');
+  });
+
   it('serializes publishers without cancelling running publications or serializing verification', () => {
     expect(image.concurrency?.group).toBeTruthy();
     expect(image.concurrency.group).not.toContain('${{');
