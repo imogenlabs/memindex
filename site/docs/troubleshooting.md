@@ -39,6 +39,10 @@ npx memindex doctor
 
 Repair can reinstall dependencies and supporting tools. On Windows, check the Git Bash row. Bun is needed to run MemIndex; uv supports local search by meaning.
 
+## The viewer cannot save changes
+
+Open the private **View memory** link printed by the installer in the tab you want to use. Opening the service address from doctor lets you browse, but does not authorize settings changes or deletion. Keep the private link out of anything you share.
+
 ## No new notes appear
 
 1. Check that your agent supports automatic capture. Some connections only search existing memory.

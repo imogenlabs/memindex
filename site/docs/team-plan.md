@@ -19,7 +19,7 @@ Managing the team's members and listing or revoking keys requires a team-wide ke
 
 ## Invite someone
 
-The server has an invitation API. This is not yet a documented team signup screen.
+The server has an invitation API. A team signup screen is coming.
 
 An owner or admin creates an invitation with an email address and role. Invitations expire after seven days by default. The operator can choose from one to thirty days.
 
@@ -55,4 +55,4 @@ Anyone allowed to read memory can export the memory their key can access. Choose
 
 You can run the server yourself without a MemIndex hosting subscription. You provide the machine, model access, and backups.
 
-The published hosting plans are Lite, Pro, and Max. The pricing page does not define a separate team price or seat allowance. Ask [hello@memindex.ai](mailto:hello@memindex.ai) about a hosted team arrangement. See [hosting and plans](hosting-and-plans.md) for plan details and a link to pricing.
+The pricing page lists Lite, Pro, and Max. Automated hosted account setup and plan billing are coming. A hosted team price and seat allowance are not defined here. Ask [hello@memindex.ai](mailto:hello@memindex.ai) about availability. See [hosting and plans](hosting-and-plans.md) for details.

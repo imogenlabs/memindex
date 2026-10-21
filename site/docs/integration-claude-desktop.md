@@ -23,6 +23,6 @@ Close and reopen Claude Desktop after saving the file. The `npx` command must be
 
 Ask a specific question about work MemIndex has recorded. For example: “Search MemIndex for our decision about the sign-in flow.” Name the project when the question belongs to one project.
 
-For local memory, `mem_search` is the main search tool. It first finds relevant notes, then retrieves the detail needed to answer. An empty result can mean there are no recorded notes yet.
+For local memory, the agent starts with `search`, checks nearby work with `timeline`, then reads selected notes with `get_observations`. It chooses the relevant notes at each step. An empty result can mean there are no recorded notes yet.
 
 If the connection does not appear, check the configuration for valid JSON and restart Desktop. Run `npx memindex doctor` for local setup checks. See [Troubleshooting](troubleshooting.md).

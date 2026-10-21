@@ -100,7 +100,7 @@
 > Bun regressions: `tests/hooks/read-pass-through.test.ts` runs in the normal CI shards alongside the handler suite.
 > The focused tests and typecheck were explicitly authorized for this worktree; the general local-test ban remains.
 >
-> **Documentation stays with the site:** `site/docs/` holds 28 reviewed public Markdown pages and their manifest.
+> **Documentation stays with the site:** `site/docs/` holds 29 public Markdown pages and their manifest, including the complete Settings reference.
 > The marketing site's static build prerenders them at `/docs`, with full-text search, agent-specific setup,
 > light/dark diagrams, page metadata and sitemap entries. Editorial records remain outside the public source.
 > The indexability gate checks every expected doc and its article text; `site/README.md` explains the checks.

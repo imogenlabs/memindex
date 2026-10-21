@@ -1,6 +1,6 @@
 # Install MemIndex
 
-Start with MemIndex on your own computer. Writing notes uses the model account or service you choose, which may have its own cost or usage limit. For managed hosting, see [plans and pricing](/pricing).
+Start with MemIndex on your own computer. Writing notes uses the model account or service you choose, which may have its own cost or usage limit. For hosting availability, see [hosting and plans](hosting-and-plans.md).
 
 ## Before you start
 
@@ -21,7 +21,7 @@ In the installer:
 3. Choose the service that will write your notes.
 4. Complete the account or key setup it requests.
 
-The interactive provider list offers your Anthropic plan, Gemini, and OpenRouter. The Anthropic choice uses your signed-in account and shares its usage. Gemini and OpenRouter use your own API key. These services write the notes; they are separate from the agents MemIndex connects to.
+The interactive provider list offers your Anthropic plan, Gemini, and OpenRouter. The Anthropic choice can use your signed-in plan or configured API credentials. Using your plan shares its usage. Gemini and OpenRouter use your own API key. These services write the notes; they are separate from the agents MemIndex connects to. Check [privacy](privacy.md#what-can-be-kept) for the default fallback when your chosen service cannot write notes.
 
 Restart the selected agents when installation finishes. Open each agent's [integration page](index.md#agent-integrations) for its setup checks and limits.
 
@@ -43,6 +43,8 @@ npx memindex start
 ```
 
 Doctor reports the service address in its Worker daemon row. Open that address in your browser to view memory. Start a fresh agent session in a project. Do some work, then check the viewer for new notes. An empty history is normal before MemIndex has recorded work.
+
+To change settings or delete memory, open the private **View memory** link printed by the installer. It authorizes changes in that browser tab. Keep the link out of shared logs and screenshots.
 
 ## Use your Codex account to write notes
 

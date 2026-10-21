@@ -75,7 +75,7 @@ test("a doc cannot canonicalize to the marketing home page", (t) => {
 
 test("public docs manifest maps to reviewed Markdown and excludes editorial pages", () => {
   const pages = JSON.parse(readFileSync(join(site, "docs/pages.json"), "utf8"));
-  assert.equal(pages.length, 28);
+  assert.equal(pages.length, 29);
   assert.equal(new Set(pages.map((page) => page.slug)).size, pages.length);
   for (const page of pages) {
     assert.ok(!/^(gaps|harvest|evidence-)/.test(page.slug));
@@ -87,6 +87,23 @@ test("public docs manifest maps to reviewed Markdown and excludes editorial page
       if (!href.startsWith("/docs")) continue;
       const path = href.split(/[?#]/)[0].replace(/\/$/, "");
       assert.ok(pages.some((candidate) => `/docs${candidate.slug ? `/${candidate.slug}` : ""}` === path), `${page.slug}: ${href}`);
+    }
+  }
+});
+
+test("Settings explains every defaulted key and its literal default", () => {
+  const source = readFileSync(join(site, "../src/shared/SettingsDefaultsManager.ts"), "utf8");
+  const defaults = source.split("private static readonly DEFAULTS: SettingsDefaults = {")[1]?.split("\n  };")[0];
+  assert.ok(defaults, "settings defaults must be found before checking coverage");
+  const settings = readFileSync(join(site, "docs/settings.md"), "utf8");
+  const entries = [...defaults.matchAll(/^    (MEMINDEX_[A-Z0-9_]+|CLAUDE_CODE_PATH): (.+),/gm)];
+  assert.ok(entries.length >= 160, "must check the full settings list");
+  for (const [, key, value] of entries) {
+    const row = settings.split("\n").find((line) => line.startsWith(`| \`${key}\` |`));
+    assert.ok(row, `Settings is missing ${key}`);
+    const literal = value.match(/^'([^']*)'/)?.[1];
+    if (literal !== undefined) {
+      assert.ok(row.split(" | ")[1].includes(literal ? `\`${literal}\`` : "Empty"), `${key}: documented default differs from code`);
     }
   }
 });
@@ -141,9 +158,9 @@ function builtDocs() {
   }));
 }
 
-test("all 28 built articles contain substantive text from their own reviewed source", () => {
+test("all 29 built articles contain substantive text from their own reviewed source", () => {
   const pages = builtDocs();
-  assert.equal(pages.size, 28);
+  assert.equal(pages.size, 29);
   for (const [path, page] of pages) {
     const source = readFileSync(join(site, "docs", `${page.slug || "index"}.md`), "utf8");
     const paragraph = marked.lexer(source).find((token) => token.type === "paragraph");
@@ -235,6 +252,15 @@ test("launch features and paid hosting stay readable without JavaScript", () => 
   assert.doesNotMatch(html, /"price":"0"/);
 });
 
+// A literal model ID is configuration, not a promise about our pricing.
+const pricingCopy = (html) => plainText(html.replace(/<code\b[^>]*>[a-z0-9_./-]+:free<\/code>/gi, ""));
+
+test("pricing guard allows model IDs but still rejects price claims", () => {
+  assert.doesNotMatch(pricingCopy("<code>provider/model:free</code>"), /\bfree\b/i);
+  for (const html of ["Free hosting", "<code>free</code>", "<code>provider/model:free</code> Free hosting"])
+    assert.match(pricingCopy(html), /\bfree\b/i);
+});
+
 test("public copy and metadata avoid prohibited pricing and competitor claims", () => {
   const routes = JSON.parse(readFileSync(join(site, "pages.json"), "utf8"));
   const pages = routes.map(({ path }) => [path, readFileSync(join(site, "build/client", path, "index.html"), "utf8")]);
@@ -242,7 +268,8 @@ test("public copy and metadata avoid prohibited pricing and competitor claims", 
   for (const [path, page] of builtDocs()) pages.push([path, page.html]);
   for (const [path, html] of pages) {
     const copy = plainText(html) + " " + attributes(html, "content").join(" ");
-    assert.doesNotMatch(copy, /\bfree\b|claude[- ]mem|coming soon|within about a minute/gi, path);
+    assert.doesNotMatch(pricingCopy(html) + " " + attributes(html, "content").join(" "), /\bfree\b/gi, path);
+    assert.doesNotMatch(copy, /claude[- ]mem|coming soon|within about a minute/gi, path);
   }
 });
 

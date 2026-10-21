@@ -10,7 +10,9 @@ npx memindex@latest install --ide kimi
 
 Choose how MemIndex should write notes when the installer asks. See [Install](install.md) for the shared requirements and choices.
 
-The installer adds MemIndex rules to `~/.kimi-code/config.toml`. It adds the memory search connection to `~/.kimi-code/mcp.json`. It keeps other settings. If you use `KIMI_CODE_HOME`, it writes there instead. It backs up an existing configuration before changing it.
+The installer adds MemIndex rules to `~/.kimi-code/config.toml`. It adds the memory search connection to `~/.kimi-code/mcp.json`. It keeps other settings. If you use `KIMI_CODE_HOME`, it writes there instead. It keeps a dated backup of an existing `config.toml`, creating at most one backup per day.
+
+An existing `mcp-search` entry in `mcp.json` is left alone. Check that it connects to MemIndex if search is unavailable after setup.
 
 Start a new Kimi session after installation. MemIndex records prompts, tool calls, and failed tool calls. It can add notes about a file before Kimi reads it. At the end of a turn, it requests a summary.
 

@@ -1,8 +1,8 @@
 # Claude Cowork
 
-Claude Cowork is Anthropic's desktop agent workspace. A verified Cowork setup guide is not available here. This documentation does not provide installation commands or promise automatic recording for Cowork.
+Cowork support is coming. There is no working MemIndex connection for Cowork to install yet.
 
-The [pricing page](/pricing) describes the published hosting offer. Confirm the current Cowork setup with [hello@memindex.ai](mailto:hello@memindex.ai) before choosing hosting for that purpose.
+The [pricing page](/pricing) describes hosting for supported connections. Hosting does not add Cowork support. Contact [hello@memindex.ai](mailto:hello@memindex.ai) for updates.
 
 For memory on your computer, choose an agent with a documented setup on the [agent list](index.md#agent-integrations). Each page explains whether the connection records work or only searches memory already saved.
 
