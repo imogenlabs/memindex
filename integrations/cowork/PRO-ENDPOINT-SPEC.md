@@ -1,8 +1,13 @@
-# memindex-pro: Cowork hook endpoints — drop-in spec
+# Cowork hook endpoints — legacy design reference
+
+This document preserves the endpoint design for the retired hosted service.
+It describes the contract exercised by this package's mock-server tests, not
+the current MemIndex server API or a deployment plan. References to server
+behavior below are requirements of that historical design.
 
 Two endpoints let hook-based clients that can't run the local worker (Cowork
 cloud containers, CI, any remote harness) stream raw tool-use fragments to the
-cloud and pull compiled context back. Pro runs the worker + observer
+cloud and pull compiled context back. The proposed service runs the worker + observer
 server-side; this is deliberately the same shape as the local pipeline so the
 existing worker code path can be reused.
 
