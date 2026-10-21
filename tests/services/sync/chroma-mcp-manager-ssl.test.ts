@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach, afterAll, mock } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { removeTree } from '../../../src/shared/safe-remove.js';
 
-const fixtureRoot = mkdtempSync(join(tmpdir(), 'memindex-chroma-ssl-'));
+const fixtureRoot = mkdtempSync(join(process.cwd(), '.amem-140-chroma-ssl-'));
 
 // Capture real exports before mock.module mutates the live namespace, then
 // re-register the snapshots in afterAll so these mocks do not leak into later
@@ -21,6 +21,15 @@ const realLoggerSnapshot = { ...realLogger };
 const realSdkClientStdioSnapshot = { ...realSdkClientStdio };
 const realSdkClientIndexSnapshot = { ...realSdkClientIndex };
 const realChildProcess = require('node:child_process');
+const settingCases = [
+  ['MEMINDEX_CHROMA_HOST', '--host', '127.0.0.1', 'chroma.example.test'],
+  ['MEMINDEX_CHROMA_PORT', '--port', '8000', '9123'],
+  ['MEMINDEX_CHROMA_TENANT', '--tenant', 'default_tenant', 'team-memory'],
+  ['MEMINDEX_CHROMA_DATABASE', '--database', 'default_database', 'project-memory'],
+  ['MEMINDEX_PYTHON_VERSION', '--python', '3.13', '3.12'],
+] as const;
+const savedSettingEnv = Object.fromEntries(settingCases.map(([key]) => [key, process.env[key]]));
+const savedUvCacheDir = process.env.UV_CACHE_DIR;
 
 let currentSettings: Record<string, string> = {};
 
@@ -71,7 +80,11 @@ mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
   SettingsDefaultsManager: {
     get: (key: string) => currentSettings[key] ?? '',
     getInt: () => 0,
-    loadFromFile: () => currentSettings,
+    loadFromFile: () => {
+      const settingsPath = join(fixtureRoot, 'settings.json');
+      writeFileSync(settingsPath, JSON.stringify(currentSettings));
+      return realSettingsSnapshot.SettingsDefaultsManager.loadFromFile(settingsPath);
+    },
   },
 }));
 
@@ -110,6 +123,7 @@ import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js
 
 afterAll(async () => {
   await ChromaMcpManager.reset();
+  await ChromaMcpManager.waitForUvBuildsScratchSweepForTesting();
   ChromaMcpManager.setUvxAvailabilityProbeForTesting(null);
   mock.module('../../../src/shared/SettingsDefaultsManager.js', () => realSettingsSnapshot);
   mock.module('../../../src/shared/paths.js', () => realPathsSnapshot);
@@ -120,7 +134,13 @@ afterAll(async () => {
   // whenever the readdir-dependent file order runs it after this file.
   mock.module('@modelcontextprotocol/sdk/client/stdio.js', () => realSdkClientStdioSnapshot);
   mock.module('@modelcontextprotocol/sdk/client/index.js', () => realSdkClientIndexSnapshot);
-  rmSync(fixtureRoot, { recursive: true, force: true });
+  for (const [key, value] of Object.entries(savedSettingEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  if (savedUvCacheDir === undefined) delete process.env.UV_CACHE_DIR;
+  else process.env.UV_CACHE_DIR = savedUvCacheDir;
+  removeTree(fixtureRoot, process.cwd());
 });
 
 function expectLauncherPrefixBeforeMode(args: string[], mode: 'http' | 'persistent') {
@@ -160,6 +180,8 @@ describe('ChromaMcpManager SSL flag regression (#1286)', () => {
     await ChromaMcpManager.reset();
     capturedTransportOpts = null;
     currentSettings = {};
+    for (const [key] of settingCases) delete process.env[key];
+    process.env.UV_CACHE_DIR = join(fixtureRoot, 'uv-cache');
     ChromaMcpManager.setUvxAvailabilityProbeForTesting(() => true);
     mgr = ChromaMcpManager.getInstance();
   });
@@ -222,4 +244,33 @@ describe('ChromaMcpManager SSL flag regression (#1286)', () => {
       expect(args[args.indexOf('--client-type') + 1]).toBe(clientType);
     }
   });
+
+  for (const [key, flag, defaultValue, override] of settingCases) {
+    it(`${key} sends its default and file/environment overrides to the Chroma transport`, async () => {
+      expect(realSettingsSnapshot.SettingsDefaultsManager.getAllDefaults()[key]).toBe(defaultValue);
+      currentSettings = { MEMINDEX_CHROMA_MODE: 'remote' };
+      await mgr.callTool('chroma_list_collections', {});
+      const defaultArgs = capturedTransportOpts!.args;
+      if (flag === '--tenant' || flag === '--database') {
+        // chroma-mcp supplies these defaults when the optional flags are absent.
+        expect(defaultArgs).not.toContain(flag);
+      } else {
+        expect(defaultArgs[defaultArgs.indexOf(flag) + 1]).toBe(defaultValue);
+      }
+
+      for (const source of ['file', 'environment']) {
+        await ChromaMcpManager.reset();
+        capturedTransportOpts = null;
+        currentSettings = { MEMINDEX_CHROMA_MODE: 'remote' };
+        if (source === 'file') currentSettings[key] = override;
+        else process.env[key] = override;
+        mgr = ChromaMcpManager.getInstance();
+        await mgr.callTool('chroma_list_collections', {});
+        const args = capturedTransportOpts!.args;
+        expect(args).toContain(flag);
+        expect(args[args.indexOf(flag) + 1]).toBe(override);
+        expect(args[args.indexOf('--client-type') + 1]).toBe('http');
+      }
+    });
+  }
 });
