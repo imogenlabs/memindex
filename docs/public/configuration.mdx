@@ -34,7 +34,7 @@ Settings are managed in `~/.memindex/settings.json`. The file is auto-created wi
 | `MEMINDEX_WORKER_PORT`      | `38700 + (uid % 100)`           | Worker service port (per-user default; override for fixed port) |
 | `MEMINDEX_WORKER_HOST`      | `127.0.0.1`                     | Worker service host address           |
 | `MEMINDEX_WORKER_AUTOSTART` | `true`                          | Set `false` when you run the worker yourself (a process manager, a container, `worker-service.cjs --daemon`). Hooks, the MCP server and `start` then use a worker that is already running but never launch, kill or recycle one: no lazy spawn, no version-mismatch recycle, no wedged-worker recycle or reclaim. While your worker is down, hooks skip their work quietly instead of counting it as a failure. |
-| `MEMINDEX_ALLOWED_ORIGINS`  | _(empty)_                       | Comma-separated browser origins (e.g. `https://app.example.com`) allowed to call the worker API cross-origin, besides `http://localhost:*` and `http://127.0.0.1:*`. A page loaded from the worker's own address (the viewer at `http://<lan-ip>:<port>`) is always allowed. Other `http://localhost:*` pages can read the API but not delete: deletes sync to every device, so a `DELETE` is accepted only from the viewer's own page, an origin listed here, or a client that sends no `Origin` header (hooks, the CLI, curl). To block DNS rebinding, the worker also refuses a request whose `Host` is a DNS name it does not trust. IP addresses, `localhost`, `host.docker.internal`, `MEMINDEX_WORKER_HOST`, the host of `MEMINDEX_PUBLIC_URL`, and the hosts listed here are trusted. To open the viewer by a machine name, such as `http://mybox.local:38777`, list that origin here. Restart the worker after changing it. |
+| `MEMINDEX_ALLOWED_ORIGINS` | _(empty)_ | Comma-separated browser origins, such as `https://app.example.com`, allowed by the worker's origin policy. Writes require the installation secret and a same-origin or explicitly allowed browser origin; a client without an `Origin` still needs the secret. Host validation also rejects untrusted names. See [worker authorization](../local-worker-security.md). Restart the worker after changing this setting. |
 | `MEMINDEX_PUBLIC_URL`       | _(empty)_                       | Browser-reachable base URL printed for the viewer (live view, welcome hint, restart link) when the worker runs in a remote sandbox behind a port-forward, e.g. `https://38700.host.example`. Empty = `http://localhost:<port>`; over SSH with this empty, the session-start message also prints the `ssh -L` command that forwards the viewer to your own machine. The env var wins over the setting. (The [hosted server runtime](hosted-server.mdx) reads the same variable as its own public base URL.) |
 | `MEMINDEX_TV_TOKEN`         | —                               | Shared secret for Observation TV remote access. Empty = off. With a non-loopback `MEMINDEX_WORKER_HOST`, only `/tv`, `/tv.html`, `/stream` and `GET /api/observations` are reachable, and only with this token. |
 | `MEMINDEX_DATA_DIR`         | `~/.memindex`                 | Data root — every other path (database, chroma, logs, settings.json, worker.pid) derives from this |
@@ -314,8 +314,7 @@ The data directory location depends on the environment:
 ├── .install-version        # Version marker written by `npx memindex install`/`repair`
 ├── settings.json           # Worker port + provider/model settings
 └── logs/
-    ├── worker-out.log      # Worker stdout logs
-    └── worker-error.log    # Worker stderr logs
+    └── memindex-YYYY-MM-DD.log  # Daily worker log
 ```
 
 ### Plugin Directory Structure
@@ -329,10 +328,7 @@ ${CLAUDE_PLUGIN_ROOT}/
 │   └── hooks.json          # Hook configuration
 ├── scripts/                # Built executables
 │   ├── version-check.js    # Setup hook: completes missing dependencies, records the install marker
-│   ├── context-hook.js     # Context injection hook
-│   ├── new-hook.js         # Session creation hook
-│   ├── save-hook.js        # Observation capture hook
-│   ├── summary-hook.js     # Summary generation hook
+│   ├── bun-runner.js       # Resolves the worker runtime
 │   ├── worker-service.cjs  # Worker service (CJS)
 │   └── mcp-server.cjs      # MCP search server (CJS)
 └── ui/
@@ -350,7 +346,10 @@ Hooks are registered in `plugin/hooks/hooks.json`. The current shape uses a sing
 - `UserPromptSubmit` → `hook claude-code session-init`
 - `PreToolUse` (matcher `Read`) → `hook claude-code file-context` (adds bounded [file history](file-read-gate.mdx) beside the normal Read; never denies or changes its inputs)
 - `PostToolUse` (matcher `*`) → `hook claude-code observation`
+- `PostToolUseFailure` → `hook claude-code observation`
+- `PreCompact` → `hook claude-code summarize`
 - `Stop` → `hook claude-code summarize`
+- `SessionEnd` → `hook claude-code session-end`
 
 The exact `hooks.json` entries are written by the installer; do not hand-edit them in the marketplace copy unless you know what you're doing.
 
@@ -373,8 +372,8 @@ MemIndex provides MCP search tools for querying your project history.
 **No configuration required** - MCP tools are automatically available in Claude Code sessions.
 
 Search operations are provided via:
-- **MCP Server**: 3 tools (search, timeline, get_observations) with progressive disclosure
-- **HTTP API**: 10 endpoints on the worker service port (per-user, default `38700 + (uid % 100)`; see `~/.memindex/settings.json`)
+- **MCP Server**: Search, timeline, full observations, raw tool details, work state and explicit memory tools
+- **HTTP API**: Worker routes on the configured port (default `38700 + (uid % 100)`; see `~/.memindex/settings.json`)
 - **Auto-Invocation**: Claude recognizes natural language queries about past work
 
 ## Worker Service Management
@@ -456,11 +455,11 @@ MemIndex can automatically generate `CLAUDE.md` files in your project folders wi
 
 ## Grok Bot live INDEX
 
-The worker writes a growing observation INDEX into each Grok Bot seat’s Memory mid-attach file (`agents/<uuid>/memory/log/zz-memindex-inject.md`). See [Grok Bot Integration](grok-bot/index.mdx).
+Enable `MEMINDEX_GROK_BOT_INJECT_ENABLED` to write a growing observation INDEX into `agents/<uuid>/memory/log/zz-memindex-inject.md`. This feature is off by default. See [the integration guide](grok-bot/index.mdx).
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `MEMINDEX_GROK_BOT_INJECT_ENABLED` | `true` | Live-write the INDEX. `false` disables it. No-op when no Grok Bot seats exist. |
+| `MEMINDEX_GROK_BOT_INJECT_ENABLED` | `false` | Enable live INDEX updates. No-op when no seats exist. |
 | `MEMINDEX_GROK_BOT_INJECT_AGENT_IDS` | `*` | `*` / `all` / empty = every live seat; or a comma-separated UUID list. |
 | `MEMINDEX_GROK_BOT_INJECT_FALLBACK` | `house` | `house` fills thin seat diaries from newest worker observations. `off` = seat project only. |
 | `MEMINDEX_GROK_BOT_INJECT_TIER` | `episode` | Memory rank prefix (`episode`, `plain`, `note`). |
@@ -530,7 +529,7 @@ Control how observations appear in the context:
 **Full Observations**:
 | Setting | Default | Options | Description |
 |---------|---------|---------|-------------|
-| **Count** | 5 | 0-20 | How many observations show expanded details |
+| **Count** | 0 | 0-20 | How many observations show expanded details |
 | **Field** | narrative | narrative, facts | Which field to expand |
 
 The most recent N observations (set by Count) show their full narrative or facts. Remaining observations show only title, type, and token counts in a compact table format.
@@ -538,9 +537,9 @@ The most recent N observations (set by Count) show their full narrative or facts
 **Token Economics** (toggles):
 | Setting | Default | Description |
 |---------|---------|-------------|
-| **Read cost** | true | Show tokens to read each observation |
-| **Work investment** | true | Show tokens spent creating the observation |
-| **Savings** | true | Show total tokens saved by reusing context |
+| **Read cost** | false | Show tokens to read each observation |
+| **Work investment** | false | Show tokens spent creating the observation |
+| **Savings** | false | Show total tokens saved by reusing context |
 
 Token economics help you understand the value of cached observations vs. re-reading files.
 
@@ -548,10 +547,10 @@ Token economics help you understand the value of cached observations vs. re-read
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| **Model** | sonnet | AI model for generating observations |
+| **Model** | `claude-haiku-4-5-20251001` | Model for generating observations |
 | **Worker Port** | `38700 + (uid % 100)` | Port for background worker service (override with `MEMINDEX_WORKER_PORT`) |
 | **MCP search server** | true | Enable Model Context Protocol search tools |
-| **Include last summary** | false | Add previous session's summary to context |
+| **Include last summary** | true | Add previous session's summary to context |
 | **Include last message** | false | Add previous session's final message |
 | **Endless Mode** | true | After a compaction, point Claude to a written record of the whole session ([Endless Mode](usage/endless-mode.mdx)) |
 
@@ -660,14 +659,20 @@ Hook timeouts are written into `plugin/hooks/hooks.json` by the installer. The c
 
 ### Worker Memory Limit
 
-The worker service is managed by Bun and will automatically restart if it encounters issues. Memory usage is typically low (~100-200MB).
+The worker has no fixed memory-use guarantee. Use the status and logs to inspect
+the workload before changing its lifecycle or process limits.
 
 ### Logging Verbosity
 
-Enable debug logging:
+Set `MEMINDEX_LOG_LEVEL` in `~/.memindex/settings.json`:
+
+```json
+{ "MEMINDEX_LOG_LEVEL": "DEBUG" }
+```
+
+Then restart the worker and read its logs:
 
 ```bash
-export DEBUG=memindex:*
 npm run worker:restart
 npm run worker:logs
 ```
@@ -702,7 +707,9 @@ npm run worker:logs
 
 ### Invalid Model Name
 
-If you specify an invalid Claude model name, the worker logs a warning and uses the default. Valid Claude models for `MEMINDEX_MODEL`:
+Choose a model your provider accepts. The worker passes a configured model name
+through; a rejected name does not automatically select the default. Restore a
+supported model to recover. Model examples for `MEMINDEX_MODEL`:
 
 - `claude-haiku-4-5-20251001` (default)
 - `claude-sonnet-5`
@@ -729,6 +736,4 @@ The default worker port is `38700 + (uid % 100)`, so different OS users on the s
 
 ## Next Steps
 
-- [Architecture Overview](../../src/services/worker/README.md) - Understand the system
 - [Troubleshooting](../production-guide.md#health-monitoring) - Common issues
-- [Development](../../AGENTS.md) - Building from source

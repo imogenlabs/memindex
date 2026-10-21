@@ -5,7 +5,7 @@ description: "Opt-in regex-based detection that replaces common secret patterns 
 
 # Auto-Redaction
 
-MemIndex can automatically detect and redact common secrets before observations and summaries are stored. Unlike the manual [`<private>` tag](../../../src/utils/tag-stripping.ts), this is a deterministic regex pipeline that catches secrets you never typed yourself — for example, an API key printed by a `curl` response or echoed by a `Bash` command.
+MemIndex can automatically detect and redact common secrets before observations and summaries are stored. Unlike the manual `<private>` tag, this is a deterministic regex pipeline that catches secrets you never typed yourself — for example, an API key printed by a `curl` response or echoed by a `Bash` command.
 
 ## How it works
 

@@ -5,10 +5,6 @@ description: "Install MemIndex plugin for persistent memory across sessions"
 
 # Installation Guide
 
-<Note>
-MemIndex is not released yet. Sign up at [memindex.ai](https://memindex.ai) to hear when it ships. The steps below are how installing works once it is out.
-</Note>
-
 ## Quick Start
 
 ### Option 1: Grok Bot
@@ -50,16 +46,16 @@ Non-interactive runs (no TTY, as when an AI agent runs the installer) without `-
 The OpenClaw installer script downloads the same published release from the npm registry,
 checks it against the sha512 the registry publishes, and only then installs it.
 
-Every method configures hooks and starts the worker service. Start a new Claude Code session and you'll see context from previous sessions automatically loaded.
+The installer configures the selected host's capture integration and starts the worker service. Start a new session to load memory from previous work.
 
-> **Important:** MemIndex is published on npm, but running `npm install -g memindex` installs the
+> **Important:** Running `npm install -g memindex` installs the
 > **SDK/library only**. It does **not** register plugin hooks or start the worker service.
 > Always install via `npx memindex install`.
 
 ## System Requirements
 
-- **Node.js**: 20.0.0 or higher
-- **Bun** ≥ 1.0 (auto-installed by `npx memindex install` if missing)
+- `node` 20.12 or newer
+- `bun` 1.1.31 or newer (auto-installed by `npx memindex install` if missing)
 - **uv** (auto-installed if missing — provides Python for Chroma's embedding service)
 - **Claude Code** or another supported host (Cursor, Grok Bot, Windsurf, OpenCode, Codex CLI, Antigravity CLI, OpenClaw)
 - **SQLite 3**: bundled via `bun:sqlite`
@@ -108,7 +104,7 @@ Data is stored in `~/.memindex/`:
 - Database: `~/.memindex/memindex.db`
 - PID file: `~/.memindex/.worker.pid`
 - Port file: `~/.memindex/.worker.port`
-- Logs: `~/.memindex/logs/worker-YYYY-MM-DD.log`
+- Logs: `~/.memindex/logs/memindex-YYYY-MM-DD.log`
 - Settings: `~/.memindex/settings.json`
 
 Override with environment variable:
@@ -122,18 +118,11 @@ export MEMINDEX_DATA_DIR=/custom/path
 npm run worker:logs
 ```
 
-#### 5. Test Context Retrieval
-
-```bash
-npm run test:context
-```
-
-#### 6. Worker status
+#### 5. Worker status
 
 ```bash
 curl -s "http://127.0.0.1:${MEMINDEX_WORKER_PORT}/api/health"
 ```
-
 
 ## Upgrading
 

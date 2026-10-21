@@ -9,13 +9,11 @@ Give a provider more than one API key and MemIndex rotates through them: a key
 that hits a rate limit, spends its quota, or turns out to be invalid is set aside
 for a cooldown, and the next request uses the next key.
 
-<Tip>
 This is for keys you already hold — a personal key next to a work or team key,
 or keys from separate billing accounts. When one runs into its limit, capture
 keeps going on the next instead of stopping for the rest of the window. Check
 your provider's terms first: some do not allow extra keys or accounts used only
 to get around their rate limits.
-</Tip>
 
 ## What it fixes
 
@@ -89,14 +87,14 @@ both use a salted fingerprint that is meaningless outside your install.
 
 - **One key behaves exactly as before.** A pool of one is a pass-through: same
   request path, same error, no cooldown bookkeeping.
-- **Provider selection is untouched.** Rotation happens *within* the provider you
-  selected. When a pool is fully spent, MemIndex does not silently switch to a
-  different provider.
+- **Rotation stays within the selected provider.** If an exhausted pool arms a
+  provider cooldown, the configured [quota fallback](quota-fallback.mdx) may serve
+  later requests.
 
 ## Verifying
 
 Rotation events are logged at `warn` in the worker log
-(`~/.memindex/logs/worker-YYYY-MM-DD.log`) with the pool position and key
+(`~/.memindex/logs/memindex-YYYY-MM-DD.log`) with the pool position and key
 fingerprint — never the key:
 
 ```

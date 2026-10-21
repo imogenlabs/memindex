@@ -18,9 +18,7 @@ npx memindex install
 
 Pick **Cursor**, then pick **Gemini** as the memory provider and paste the key.
 
-<Warning>
 `npm install -g memindex` is the library only. Always install with `npx memindex install`.
-</Warning>
 
 ### Settings by hand (optional)
 
@@ -67,7 +65,7 @@ Rate limits depend on the model and whether billing is on in Google Cloud. MemIn
 
 ```json
 {
-  "MEMINDEX_GEMINI_BILLING_ENABLED": true
+  "MEMINDEX_GEMINI_RATE_LIMITING_ENABLED": "false"
 }
 ```
 
@@ -77,7 +75,7 @@ Rate limits depend on the model and whether billing is on in Google Cloud. MemIn
 
 **HTTP 429** — wait, enable Google billing, or use [OpenRouter](openrouter-setup.mdx).
 
-**Worker idle** — read `~/.memindex/logs/worker-YYYY-MM-DD.log`. Do not restart a healthy worker (the note queue is in memory).
+**Worker idle** — read `~/.memindex/logs/memindex-YYYY-MM-DD.log` and check worker health before restarting.
 
 ## Next steps
 

@@ -5,14 +5,12 @@ description: "Remote authenticated MCP recall, usage metering + quotas, and data
 
 # Hosted Server (Beta)
 
-<Warning>
 **This is early and moving fast.** The hosted server's capture, recall, metering,
 and deletion paths described below are real and tested, but the **UX and developer
 experience around them are still being built** — there's no polished dashboard,
 onboarding flow, or self-serve signup yet. Expect the *plumbing* to be solid and
 the *paving* to be unfinished. Routes, env var names, and the first-key bootstrap
 flow may shift as we wire up the dashboard. Pin a version if you're integrating.
-</Warning>
 
 The hosted server is the cloud side of MemIndex: a Postgres-backed HTTP service
 (`/v1`) plus a separate BullMQ generation worker. Where the local plugin keeps
@@ -22,20 +20,20 @@ client over an authenticated link.
 
 Three capabilities landed together and are documented here:
 
-<CardGroup cols={3}>
-  <Card title="Remote MCP recall" icon="plug">
-    Paste an authenticated link into Claude Code to recall your cloud memory —
-    read-only, team/project-scoped.
-  </Card>
-  <Card title="Paid-readiness" icon="gauge">
-    Opt-in rate limiting, monthly request/token quotas, and usage metering —
-    the guards a paid tier needs.
-  </Card>
-  <Card title="Data deletion" icon="trash">
-    Right-to-erasure: forget a single memory, or purge everything captured for a
-    project.
-  </Card>
-</CardGroup>
+### Remote MCP recall
+
+  Paste an authenticated link into Claude Code to recall your cloud memory —
+  read-only, team/project-scoped.
+
+### Paid-readiness
+
+  Opt-in rate limiting, monthly request/token quotas, and usage metering —
+  the guards a paid tier needs.
+
+### Data deletion
+
+  Right-to-erasure: forget a single memory, or purge everything captured for a
+  project.
 
 ## The shape of the system
 
@@ -96,13 +94,11 @@ Three tools are exposed, each mirroring an existing REST path:
 | `context` | `{ projectId, query, limit? }`     | Observations **plus** a concatenated `context` string ready for prompt injection. |
 | `recent`  | `{ projectId, limit? }`            | The newest observations for a project. |
 
-<Note>
 The transport is **stateless** — one MCP server + transport per request — so it
 needs no session affinity behind a load balancer. Mutating tools are
 intentionally absent: a pasted recall link can never write or delete. Every read
 is written to `audit_log` as an `observation.read` event, the same as
 `POST /v1/search`.
-</Note>
 
 ## Connecting a client: key issuance + connect
 
@@ -130,14 +126,17 @@ Two routes turn "I have a server" into "Claude Code is recalling my cloud memory
   `MEMINDEX_PUBLIC_URL` (recommended when behind a proxy or load balancer) or,
   failing that, the request host.
 
-<Warning>
-**First-key bootstrap is the rough edge.** Minting a team's *very first* key still
-needs a session-gated path (a web dashboard), because `POST /v1/keys` itself
-requires a write-scoped key. better-auth's `apiKey()` plugin exists but writes to
-a different store than the Postgres `api_keys` these routes authenticate against —
-wiring the better-auth org → team mapping is the remaining piece, and the biggest
-part of the devex work still ahead.
-</Warning>
+Create the first key on the server with `MEMINDEX_SERVER_DATABASE_URL` configured:
+
+```bash
+MEMINDEX_RUNTIME=server bun plugin/scripts/server-service.cjs server api-key create --team-wide --scope memories:read,memories:write
+```
+
+Without `--team`, the command creates or reuses the local team and project and
+registers the operator as an owner. Store the returned key securely; it grants
+team-wide read and write access. `POST /v1/keys` then lets an admin or owner mint
+read-only client keys. The browser authentication store is separate from these
+server API keys.
 
 ## Team roles
 
@@ -175,11 +174,9 @@ the generation worker, so usage reflects real provider spend, not just HTTP call
 { "since": "2026-06-01T00:00:00.000Z", "usage": { "request": 1280, "observation": 44 } }
 ```
 
-<Note>
 "Gates writes only" is deliberate: ingestion is what drives generation, which is
 what costs tokens. A team that blows its token budget can still **read** its
 existing memory — you never lock someone out of their own data over billing.
-</Note>
 
 ## Export (take your memory with you)
 
@@ -212,11 +209,9 @@ caller's team. Both write an `audit_log` entry.
   { "purged": true, "projectId": "...", "counts": { "observations": 42, "agentEvents": 17, "sessions": 3, "jobs": 17 } }
   ```
 
-<Note>
 Deletion is team-scoped at the SQL layer, so a key can only ever erase its own
 team's data — a cross-team or nonexistent `projectId` returns `404` rather than a
 misleading success.
-</Note>
 
 ## Event generation semantics
 
@@ -224,14 +219,14 @@ Ingestion (`POST /v1/events`) accepts two query flags that control observation
 generation:
 
 - `generate=false` — write the event but do **not** enqueue a generation job.
-- `wait=true` — return the `generationJob` descriptor so callers can poll
-  `GET /v1/jobs/:id` for completion.
+- `wait=true` — wait up to 30 seconds for the generation job to reach a terminal
+  state, then return its descriptor. A deadline sets `waitTimedOut: true`;
+  continue polling `GET /v1/jobs/:id` if needed.
 
-Without `wait=true`, the response includes the new event row plus a best-effort
-`generationJob` field. With `wait=true`, that field is always populated (or `null`
-only when generation was explicitly disabled). The actual provider call happens in
-the separate BullMQ worker (`memindex server worker start`) — the HTTP path
-**never blocks** on a provider response.
+The response includes the event and its generation job, or `null` when no job
+was created. Generation runs through the queue rather than calling the provider
+in the HTTP handler. With `wait=true`, the HTTP response can remain open while
+the generation worker processes the job.
 
 ### Generation concurrency
 
@@ -269,13 +264,11 @@ accepts a `baseUrl`), its retryable error class, the resolved `maxOutputTokens`,
 an `apiVersion` (currently `1`) that changes whenever any of those contracts
 change.
 
-<Warning>
 The module runs inside the generation worker with everything that process holds:
 the database URL, every provider key and the Redis credentials. Treat it like any
 other code you deploy. The path is read only from the process environment, never
 from `settings.json` or an API route. It must be an absolute path, and the worker
 logs the path and the file's sha256 when it loads the module.
-</Warning>
 
 ## Endpoint reference
 
@@ -284,9 +277,6 @@ All endpoints are mounted under `/v1`; legacy worker routes remain under `/api`.
 ```
 GET    /healthz
 GET    /v1/info
-GET    /v1/projects
-POST   /v1/projects
-GET    /v1/projects/:id
 POST   /v1/sessions/start
 POST   /v1/sessions/:id/end
 GET    /v1/sessions/:id
@@ -294,12 +284,11 @@ POST   /v1/events                 # ?generate= ?wait=
 POST   /v1/events/batch
 GET    /v1/events/:id
 POST   /v1/memories
-GET    /v1/memories/:id
-PATCH  /v1/memories/:id
 DELETE /v1/memories/:id           # forget one observation
 POST   /v1/search
 POST   /v1/context
-ALL    /v1/mcp                    # remote authenticated MCP recall
+GET    /v1/mcp                    # transport discovery
+POST   /v1/mcp                    # remote authenticated MCP recall
 POST   /v1/keys                   # mint a read-only key (write scope)
 GET    /v1/keys                   # the team's keys, no secrets (admin)
 DELETE /v1/keys/:id               # revoke a key (admin)
@@ -312,19 +301,21 @@ GET    /v1/connect                # connect command with key placeholder
 GET    /v1/usage                  # current-month usage totals
 DELETE /v1/projects/:projectId/memory   # purge a whole project
 GET    /v1/export                 # everything the key may read, as an export file
-GET    /v1/audit?projectId=<id>
+GET    /v1/jobs
+GET    /v1/jobs/:id
+POST   /v1/jobs/:id/retry
+POST   /v1/jobs/:id/cancel
+POST   /v1/observations/:id/reindex
 ```
 
 ## What's solid vs. what's coming
 
-<Note>
 **Solid today:** Postgres-backed multi-tenant storage, api-key auth with
 read/write scopes, the `/v1/mcp` recall link, opt-in rate limiting + quotas +
 metering, and audited data deletion. All covered by the Postgres-gated e2e suite.
 
-**Still being built (UX / devex):** a web dashboard for the first-key bootstrap and
+**Still being built (UX / devex):** a web dashboard for
 key management, self-serve onboarding, a billing/plan UI on top of the metering
 primitives, and a smoother "connect Claude Code to my cloud memory" flow than
 pasting a CLI command. These are the next focus — the primitives above are the
 foundation they'll sit on.
-</Note>

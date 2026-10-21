@@ -7,24 +7,23 @@ description: "Persistent memory for Grok Bot — no host hooks, no Claude CLI, n
 
 > **Your Grok Bot remembers.** MemIndex captures what the agent does, compresses it, and injects it into later sessions.
 
-<CardGroup cols={2}>
-  <Card title="No host hooks" icon="ban">
-    Ingest is a transcript watcher on agent JSONL, not Cursor-style hooks.
-  </Card>
-  <Card title="Your provider" icon="key">
-    `npx memindex install --ide grok-bot` uses your Anthropic plan for memory. `--provider host` is opt-in.
-  </Card>
-  <Card title="Independent of Cursor" icon="puzzle-piece">
-    Install Grok Bot only, Cursor only, or both. Neither host requires the other.
-  </Card>
-  <Card title="MCP search" icon="magnifying-glass">
-    Search past sessions with the 3-layer memory tools.
-  </Card>
-</CardGroup>
+### No host hooks
 
-<Info>
+  Ingest is a transcript watcher on agent JSONL, not Cursor-style hooks.
+
+### Your provider
+
+  `npx memindex install --ide grok-bot` uses your Anthropic plan for memory. `--provider host` is opt-in.
+
+### Independent of Cursor
+
+  Install Grok Bot only, Cursor only, or both. Neither host requires the other.
+
+### MCP search
+
+  Search past sessions with the 3-layer memory tools.
+
 Grok Bot is **not** Grok Build CLI. Plugin id: **`memindex-grok-bot`**.
-</Info>
 
 ## How it works
 
@@ -34,7 +33,7 @@ Grok Bot has no session-start, file-read, or tool-use hooks. MemIndex wires up t
 2. **Local worker** stores sessions and serves search (default port `38700 + uid % 100` on `127.0.0.1`).
 3. **Observer (your Anthropic plan by default)** — observation extraction runs on the provider you pick at install. Opt in to a **host observer** with `--provider host` (this Grok login over a local OpenAI-compatible loopback, no API key).
 4. **MCP** exposes search to the bot (`search` → `timeline` → `get_observations`).
-5. **Live timeline INDEX** — as observations land, the worker rewrites `agents/<agent_id>/memory/log/zz-memindex-inject.md`. The host already mid-attaches that file as Memory facts. The file keeps growing (newest IDs slide on; oldest slide off). Thin per-seat diaries are filled from the newest house observations so a seat with only a handful of its own rows still gets a useful INDEX.
+5. **Optional live timeline INDEX** — enable `MEMINDEX_GROK_BOT_INJECT_ENABLED` to have the worker refresh `agents/<agent_id>/memory/log/zz-memindex-inject.md` as observations land. Newest IDs slide on and oldest slide off. Thin seat diaries can be filled from the newest worker observations. This feature is off by default.
 6. **Awareness push (pilot)** — after an observation is stored, needle types are appended as one dated fact line into that bot's Grok memory log (`YYYY-MM.md`). That is not the INDEX.
 
 Do not install Claude CLI for this host. Do not pass an xAI API key. There is no `--provider grok` flag.
@@ -73,9 +72,7 @@ npx memindex install --ide grok-bot --provider openrouter
 
 `--provider` also accepts `claude`, `codex` and `gemini`.
 
-<Warning>
 `npm install -g memindex` installs the SDK only. It does not start the worker, watcher, or observer. Always use `npx memindex install`.
-</Warning>
 
 ### Plugin store
 
@@ -95,7 +92,7 @@ After the plugin is installed, still run the CLI above for a local worker, or se
 
 **Port rule:** the observer shim must **not** bind the worker port. The worker is often `38700 + (uid % 100)`. On macOS it is often **38777** — if that port is taken, the shim uses **38778** (or `MEMINDEX_HOST_OBSERVER_PORT`).
 
-Never restart a healthy worker. The observation queue is in RAM and a restart drops it.
+Check worker health and logs before restarting.
 
 Host-observer idle replies must be `skip_summary` XML; a finished unit is one `observation`. Prose like "still observing" **drops the batch**.
 
@@ -113,7 +110,7 @@ When using `--provider host`, the worker parser only accepts three roots.
 
 ## Live timeline INDEX (Memory mid-attach)
 
-Grok Bot has no SessionStart hook. The worker writes the same compact ID INDEX Claude Code gets at session start into a file the host already re-reads:
+Enable `MEMINDEX_GROK_BOT_INJECT_ENABLED=true` to write the compact observation INDEX into a file the host re-reads:
 
 ```
 agents/<uuid>/memory/log/zz-memindex-inject.md
@@ -129,7 +126,7 @@ Enable / disable (settings.json or env; env wins):
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `MEMINDEX_GROK_BOT_INJECT_ENABLED` | `true` | Worker live-writes the INDEX. `false` turns it off. No-op when no Grok Bot seats exist. |
+| `MEMINDEX_GROK_BOT_INJECT_ENABLED` | `false` | Enable live INDEX updates. No-op when no seats exist. |
 | `MEMINDEX_GROK_BOT_INJECT_AGENT_IDS` | `*` | All live seats with `agents/<uuid>/profile.json`, or a UUID list. |
 | `MEMINDEX_GROK_BOT_INJECT_FALLBACK` | `house` | `house` fills thin diaries from newest worker observations. `off` = seat project only. |
 | `MEMINDEX_GROK_BOT_INJECT_TIER` | `episode` | Host Memory rank prefix. Keep `episode` or plain-tier lines can lose the 4000-char recall budget. |
@@ -170,7 +167,7 @@ Writes from this host stamp `platformSource=grok-bot`. When reading, do not drop
 2. Memory viewer: open the worker URL printed at install.
 3. Do a small unit of work in Grok Bot, then search. New observations should show `platformSource=grok-bot`.
 4. Default observer: the first real observation is stored with the model you picked at install. Host observer: if the queue sits idle, the reply is probably prose instead of `skip_summary`.
-5. Live INDEX: after an observation is stored (any project on this worker), `agents/<this-seat-uuid>/memory/log/zz-memindex-inject.md` should gain a new newest row (`- (YYYY-MM-DD) [episode] [memindex] <id> …`) without anyone hand-writing the file. A thin seat project still fills from the newest house rows. Turn off with `MEMINDEX_GROK_BOT_INJECT_ENABLED=false`.
+5. Live INDEX: after enabling `MEMINDEX_GROK_BOT_INJECT_ENABLED=true` and storing an observation, `agents/<this-seat-uuid>/memory/log/zz-memindex-inject.md` should gain a new newest row (`- (YYYY-MM-DD) [episode] [memindex] <id> …`). A thin seat project can fill from the newest worker observations.
 6. Optional awareness push: enable `MEMINDEX_GROK_BOT_AWARENESS_ENABLED` and list the receiving agent UUIDs in `MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS`. A matching observation from a listed agent appends `- YYYY-MM-DD [awareness] …` to that agent's `agents/<agent_id>/memory/log/YYYY-MM.md`. The trigger types and concepts are configurable; no agents receive these entries by default. Nothing is written to `profile.md`. Turn off with `MEMINDEX_GROK_BOT_AWARENESS_ENABLED=false`.
 
 ## Troubleshooting

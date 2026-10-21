@@ -1,35 +1,36 @@
 # Server API
 
-REST V1 is mounted under `/v1`; legacy worker routes remain under `/api`.
+The standalone server mounts its API under `/v1` and uses its own database. The local worker also embeds a smaller SQLite `/v1` API; its routes and stored records are separate.
 
-Available beta endpoints:
+Standalone server endpoints:
 
 - `GET /healthz`
 - `GET /v1/info`
-- `GET /v1/projects`
-- `POST /v1/projects`
-- `GET /v1/projects/:id`
 - `POST /v1/sessions/start`
 - `POST /v1/sessions/:id/end`
 - `GET /v1/sessions/:id`
 - `POST /v1/events`
 - `POST /v1/events/batch`
 - `GET /v1/events/:id`
+- `GET /v1/events/:id/observations`
 - `POST /v1/memories`
-- `GET /v1/memories/:id`
-- `PATCH /v1/memories/:id`
 - `POST /v1/search`
 - `POST /v1/context`
-- `ALL /v1/mcp` (remote MCP recall — see below)
+- `GET /v1/mcp`, `POST /v1/mcp` (remote MCP recall — see below)
 - `POST /v1/keys`, `GET /v1/keys`, `DELETE /v1/keys/:id`
 - `GET /v1/members`, `POST /v1/members/invites`, `PATCH /v1/members/:userId`, `DELETE /v1/members/:userId`
 - `POST /v1/invites/accept`
 - `GET /v1/connect`
 - `GET /v1/usage`
+- `GET /v1/jobs`, `GET /v1/jobs/:id`
+- `GET /v1/teams/:teamId/jobs`, `GET /v1/projects/:projectId/jobs`
+- `POST /v1/jobs/:id/retry`, `POST /v1/jobs/:id/cancel`
+- `POST /v1/observations/:id/reindex`
 - `DELETE /v1/memories/:id`
 - `DELETE /v1/projects/:projectId/memory`
-- `GET /v1/audit?projectId=<id>`
 - `GET /v1/export` (`?projectId=`, `?project=`) — everything the key may read, as a MemIndex export file (JSON Lines, streamed). Format: `docs/public/usage/export.mdx`.
+
+The embedded worker API additionally provides `GET/POST /v1/projects`, `GET /v1/projects/:id`, `GET /v1/memories/:id`, `PATCH /v1/memories/:id` and `GET /v1/audit?projectId=<id>`. These are not standalone server routes. Its registrations live in `src/server/routes/v1/ServerV1Routes.ts`; server registrations live in `ServerV1PostgresRoutes.ts` and `ServerV1MembersRoutes.ts`.
 
 When `MEMINDEX_AUTH_MODE=api-key`, send `Authorization: Bearer <key>`. Read endpoints require `memories:read`; write endpoints require `memories:write`. New keys begin with `mi_`; existing `cm_` and `cmem_` keys keep working without rotation.
 
@@ -54,7 +55,7 @@ so a role change or a removal applies to the very next call. The table lives in
 | `member.read`, `member.manage` — the member routes below | read / write | yes | yes | no | no |
 | `billing.manage`, `team.delete` (no route yet) | write | yes | no | no | no |
 
-Key, member, billing and team actions need a team-wide key (one not limited to a project).
+Key listing/revocation, member, billing and team actions need a team-wide key (one not limited to a project). `key.create` also accepts a project-limited administrator key and preserves that project limit on the new read-only key.
 
 - `GET /v1/members` — the team's members and roles.
 - `POST /v1/members/invites` `{ "email", "role"?: "member", "expiresInDays"?: 7 }` — returns a single-use `token` once (1–30 days).
@@ -98,7 +99,7 @@ default) means no rate limit, no quota, and no metering, so behavior is unchange
   caller's team and returns the paste-ready connect command. The raw key is shown **once**.
   Body: `{ "expiresInDays"?: number }`. The new key belongs to the caller's member, so it
   is revoked when they are removed. Minting requires write scope so a read key can't
-  escalate into more keys.
+  escalate into more keys. A project-limited caller creates a key with the same project limit.
 
   ```json
   {
@@ -112,25 +113,34 @@ default) means no rate limit, no quota, and no metering, so behavior is unchange
   placeholder (a GET never mints). `mcpUrl` is built from `MEMINDEX_PUBLIC_URL`
   (recommended behind a proxy) or the request host.
 
-> Cold-start note: minting the team's *first* key still needs a session-gated path
-> (web dashboard). better-auth's `apiKey()` plugin exists but writes to a separate
-> store than the Postgres `api_keys` these routes authenticate against — wiring the
-> better-auth org → Server Beta team mapping is the remaining piece.
+Create the team's first key with the standalone server's operator CLI. It
+bootstraps the team, project and member before issuing a key; no dashboard is
+required. In the container stack:
+
+```sh
+docker compose exec memindex-server bun /opt/memindex/scripts/server-service.cjs \
+  server api-key create --name first-machine --scope memories:read,memories:write
+```
+
+The `npx memindex server api-key` shortcut uses the local worker's separate
+SQLite key store. See [server operation](server.md) for the target-runtime key
+commands.
 
 ## Event generation semantics
 
 `POST /v1/events` accepts two query flags that control observation generation:
 
 - `generate=false` — write the event but do not enqueue a generation job.
-- `wait=true` — return the `generationJob` descriptor in the response, so
-  callers can poll `GET /v1/jobs/:id` for completion.
+- `wait=true` — wait up to 30 seconds for the persisted generation job to reach
+  a terminal state. The response includes `generationJob` (or `null` when no job
+  was created) and `waitTimedOut: true` if the deadline expires. Continue polling
+  `GET /v1/jobs/:id` after a timeout.
 
-Without `wait=true`, the response includes the new event row and a best-
-effort `generationJob` field. With `wait=true`, the `generationJob` field is
-always populated (or `null` only when generation was explicitly disabled).
-The actual provider call happens in a separate BullMQ worker process
-(`memindex server worker start`); the HTTP path never blocks on a
-provider response.
+Without `wait=true`, the response includes the new event and a generation job
+when one was created. Generation runs through the queue; the HTTP handler does
+not call a provider directly. The container stack uses a separate generation
+worker process. With `wait=true`, the HTTP response can remain open while that
+worker processes the job.
 
 ## Remote MCP endpoint
 
