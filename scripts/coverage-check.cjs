@@ -46,9 +46,6 @@ const AREAS = {
   viewer: ['src/ui/'],
   mcp: ['src/servers/'],
   shared: ['src/shared/', 'src/utils/', 'src/core/', 'src/types/', 'src/build/'],
-  // site/ has no tests at all and its own workflow. It is reported so the gap
-  // shows, and it has no floor: a floor on 0% can never fail.
-  site: ['site/app/'],
 };
 const OVERALL_SCOPE = ['src/', 'integrations/openclaw/src/'];
 
@@ -185,7 +182,6 @@ function floorProblems(floors) {
     if (!AREAS[a]) problems.push(`${a}: has a floor but is not an area`);
     check(a, v);
   }
-  if ('site' in floors.areas) problems.push('site: has no tests, so a floor there can never be met or never fail. It is reported only.');
   return problems;
 }
 
@@ -222,7 +218,7 @@ function gate({ root, lcovPaths, pythonPath, floors, summaryPath }) {
   const totals = {};
   for (const a of Object.keys(AREAS)) totals[a] = { found: 0, hit: 0, files: 0, unloaded: 0 };
   const overall = { found: 0, hit: 0, files: 0, unloaded: 0 };
-  const inOverall = (f) => OVERALL_SCOPE.some((p) => f.startsWith(p)) && !f.startsWith('site/');
+  const inOverall = (f) => OVERALL_SCOPE.some((p) => f.startsWith(p));
   // Each file once, under the area with its longest matching prefix.
   const all = new Set(Object.values(AREAS).flat().flatMap((p) => walk(root, p.replace(/\/$/, ''))));
   let inScope = 0;
@@ -270,9 +266,9 @@ function gate({ root, lcovPaths, pythonPath, floors, summaryPath }) {
   let below = 0;
   let unmeasured = 0;
   let uncalibrated = 0;
-  const row = (scope, actual, floor, detail, floorApplies = true) => {
+  const row = (scope, actual, floor, detail) => {
     let result;
-    if (actual === null) { result = 'NO MEASUREMENT'; unmeasured++; } else if (!floorApplies) result = 'reported only';
+    if (actual === null) { result = 'NO MEASUREMENT'; unmeasured++; }
     else if (floor === null) { result = 'NOT CALIBRATED'; uncalibrated++; } else if (actual + 1e-9 < floor) { result = 'BELOW FLOOR'; below++; } else result = 'ok';
     rows.push({ scope, actual, floor, result, detail });
   };
@@ -282,7 +278,7 @@ function gate({ root, lcovPaths, pythonPath, floors, summaryPath }) {
     // An area whose folders hold no source at all was renamed or deleted. A
     // floor on it can never fail, which reads exactly like a floor being met.
     const actual = t.files ? pct(t.hit, t.found) : null;
-    row(a, actual, floors.areas[a] ?? null, `${t.hit}/${t.found} lines, ${t.files} files, ${t.unloaded} never loaded`, a !== 'site');
+    row(a, actual, floors.areas[a] ?? null, `${t.hit}/${t.found} lines, ${t.files} files, ${t.unloaded} never loaded`);
   }
   row('python (hermes)', python.pct, floors.python, `${python.statements} statements, ${python.files} files`);
 
@@ -335,13 +331,11 @@ function selfTest() {
       fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true });
       fs.writeFileSync(path.join(tmp, rel), text);
     };
-    // One loaded file per area prefix, and one never-loaded file in site/.
+    // One loaded file per area prefix.
     const files = [];
     for (const [area, prefixes] of Object.entries(AREAS)) {
-      if (area === 'site') continue;
       prefixes.forEach((p, i) => { const f = `${p}f${i}.ts`; put(f, 'export const x = 1;\n'); files.push({ area, f }); });
     }
-    put('site/app/page.tsx', 'const a = 1;\nconst b = 2;\n');
 
     // lcov with each file at a chosen percent (1000 lines, so tenths are exact).
     const lcovFor = (pctOf) => files.map(({ area, f }) => {
@@ -406,13 +400,13 @@ function selfTest() {
     // 9. A floor of 0 can never fail, so it is refused.
     expect('a zero floor is refused', EXIT_CANNOT_MEASURE, runWith('zero floor', { floors: { ...atFloor, python: 0 } }), ['can never fail']);
 
-    // 10. A floor on site/ (no tests) is refused.
-    expect('a floor on site is refused', EXIT_CANNOT_MEASURE, runWith('site floor', { floors: { ...atFloor, areas: { ...atFloor.areas, site: 5 } } }), ['site: has no tests']);
+    // 10. A floor on an unknown area is refused.
+    expect('a floor on an unknown area is refused', EXIT_CANNOT_MEASURE, runWith('unknown floor', { floors: { ...atFloor, areas: { ...atFloor.areas, unknown: 5 } } }), ['unknown: has a floor but is not an area']);
 
-    // 11. A file no test loads counts against its area. site/ has one, and is
-    //     reported at 0% with no floor.
-    const got11 = runWith('site reported', { floors: atFloor });
-    expect('an unloaded file is counted, site reported only', EXIT_OK, got11, ['| site | 0.0% | -% | reported only | 0/2 lines, 1 files, 1 never loaded |']);
+    // 11. A file no test loads counts against its area.
+    put('src/sdk/unloaded.ts', 'const a = 1;\nconst b = 2;\n');
+    const got11 = runWith('unloaded file', { floors: atFloor });
+    expect('an unloaded file is counted', EXIT_OK, got11, ['| sdk | 99.8% | 50.0% | ok | 1000/1002 lines, 2 files, 1 never loaded |']);
 
     // 12. An area whose folders are gone is NO MEASUREMENT, not 0% and not a pass.
     fs.renameSync(path.join(tmp, 'src/sdk'), path.join(tmp, 'src/sdk-moved'));

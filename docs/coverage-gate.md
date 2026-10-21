@@ -42,13 +42,9 @@ command and handlers), cli (`npx memindex`), sdk, storage, integrations
 file under `src/` and `integrations/openclaw/src/` falls in exactly one; the self-test checks
 that. `OVERALL` is all of them together.
 
-Two areas are only partly measured, and the doc says so rather than the number:
-
-- **viewer.** The browser tests drive the viewer in Chrome; the code that runs
-  inside Chrome is not in bun's report. The number covers what unit tests import.
-- **site** (`site/app`, memindex.ai). It has no tests and its own workflow. It is
-  in the table at 0% and has **no floor**: a floor on 0% can never fail. It is
-  outside `OVERALL` for the same reason Eight.ly keeps `cli/` out of its total.
+The **viewer** is only partly measured. The browser tests drive the viewer in
+Chrome; the code that runs inside Chrome is not in bun's report. The number
+covers what unit tests import.
 
 The Postgres, Chroma and Docker jobs are not in the numbers. Their tests exercise
 real services and run in other jobs; the floors are calibrated without them.
@@ -66,7 +62,7 @@ good enough.
 - **Floors only go up.** When an area climbs, raise its floor to 2-3 points under
   the new number. Never lower a floor to get a pull request green; write the test.
 - **A floor that can never fail is a defect.** The script refuses a floor of 0 or
-  less, and a floor on `site`.
+  less.
 
 ## Three outcomes
 
@@ -89,7 +85,7 @@ gate made-up coverage over it with the **real** floors, and requires:
   to fail **by name**;
 - a number exactly at its floor to pass;
 - every "cannot measure" case above to exit 2 and never say BELOW FLOOR;
-- a floor of 0 and a floor on `site` to be refused;
+- a floor of 0 and a floor on an unknown area to be refused;
 - two shards that each ran half of every file to add up to 100%;
 - every real source file to belong to an area;
 - the expected number of cases to have run.
