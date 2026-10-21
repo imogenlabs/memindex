@@ -34,8 +34,8 @@ const SECRETS = [
 const PRIVATE_PATHS = [
   [/\/Users\/(?!(?:u|user|username|you|name|example|runner|shared)\b)[A-Za-z][\w.-]*\//, 'personal home directory'],
   [/\/Volumes\/Workspace\b/, 'workspace path'],
-  [/\b192\.168\.\d{1,3}\.\d{1,3}\b/, 'private LAN address'],
-  [/\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b/, 'tailnet address'],
+  [/\b192\.168\.\d{1,3}\.(?!0\b)\d{1,3}\b(?!\/)/, 'private LAN address'],
+  [/\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.(?!100\.(?:100|200)\b)\d{1,3}\.\d{1,3}\b/, 'tailnet address'],
   [/\.config\/(keen|forgejo|cloudflare)\b/, 'credential store path'],
 ];
 
@@ -137,6 +137,9 @@ function selfTest() {
     { name: 'old name in user-facing text', files: { 'README.md': 'Formerly claude-mem.\n' }, fails: true },
     { name: 'legacy identifier in prose', files: { 'README.md': 'Set CLAUDE_MEM_DATA_DIR.\n' }, fails: true },
     { name: 'credential', files: { 'plugin/config.js': `const t = "${fakeGithubToken}";\n` }, fails: true },
+    { name: 'home network host', files: { 'dist/x.js': '"http://192.168.1.20:8080"\n' }, fails: true },
+    { name: 'tailnet host', files: { 'dist/x.js': '"http://100.72.5.9:8080"\n' }, fails: true },
+    { name: 'network range in library code', files: { 'dist/x.js': '["192.168.0.0/16","100.100.100.200"]\n' }, fails: false },
     { name: 'workspace path', files: { 'dist/x.js': '"/Volumes/Workspace/repos/agent-mem"\n' }, fails: true },
     { name: 'env file', files: { 'plugin/.env': 'X=1\n' }, fails: true },
     { name: 'install script', files: { 'package.json': JSON.stringify({ name: 'memindex', version: '0.0.0', scripts: { postinstall: 'node x.js' } }) }, fails: true },
