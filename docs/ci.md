@@ -288,8 +288,15 @@ A runner that shows offline on GitHub while its container is RUNNING is almost a
 ## Re-runs and cancelled runs
 
 In CI and Site, a newer PR update cancels the older run for that PR. Pushes to `main` and manual runs each use
-their own concurrency group: later runs cannot cancel them, even while they are pending. GitHub keeps only one
-pending run per group, so disabling cancellation alone would still lose runs after three quick merges.
+their own workflow concurrency group: later runs cannot cancel verification, even while it is pending. GitHub
+keeps only one pending run per group, so disabling cancellation alone would still lose verification runs after
+three quick merges.
+
+Site image publication uses a separate shared job lock, without cancelling an active publisher. Builds push only
+the commit tag. While holding the lock, the job checks the live main ref immediately before promoting its built
+digest to `latest`; stale commits skip promotion and a failed ref lookup fails the job. This prevents an older
+run from overwriting a newer published site, even when verification finishes out of order. Pending image jobs
+may be superseded; the independent verification jobs still run.
 
 The Export button browser test waits until the saved file parses as a MemIndex export and contains every expected
 session, prompt, observation and summary. An empty file, partial JSON or a valid prefix with missing rows keeps it

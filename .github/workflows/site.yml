@@ -1,17 +1,19 @@
 name: Site
 
 # memindex.ai lives in site/. It builds and checks on its own, and only when
-# the site or this workflow changes. The main CI ignores site/.
+# the site, this workflow or its publication checks change. The main CI ignores site/.
 on:
   pull_request:
     paths:
       - 'site/**'
       - '.github/workflows/site.yml'
+      - 'tests/infrastructure/site-publication.test.ts'
   push:
     branches: [main]
     paths:
       - 'site/**'
       - '.github/workflows/site.yml'
+      - 'tests/infrastructure/site-publication.test.ts'
   workflow_dispatch:
 
 # Cancel superseded PR runs only. Give every other run its own group so a
@@ -86,14 +88,19 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Recursive-delete scan
-        run: bun test tests/shared/safe-remove.test.ts
+      - name: Recursive-delete and publication checks
+        run: bun test tests/shared/safe-remove.test.ts tests/infrastructure/site-publication.test.ts
 
   # main only: the checked site becomes ghcr.io/imogenlabs/memindex-site, which
   # ely-prod-01 serves behind Traefik (Watchtower pulls :latest).
   image:
     name: image · ghcr.io/imogenlabs/memindex-site
-    needs: site
+    needs: [site, delete-scan]
+    # Hold the lock through the freshness check and latest promotion. Verification
+    # stays independent; an older publisher must never follow a newer one.
+    concurrency:
+      group: site-production-image
+      cancel-in-progress: false
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: [self-hosted, linux, x64, t320, docker-build]
     timeout-minutes: 20
@@ -113,15 +120,28 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Build and push commit image
+        id: build
         uses: docker/build-push-action@v5
         with:
           context: site
           platforms: linux/amd64
           push: true
           tags: |
-            ghcr.io/imogenlabs/memindex-site:latest
             ghcr.io/imogenlabs/memindex-site:sha-${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/imogenlabs/memindex
             org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Publish latest only for current main
+        shell: bash
+        env:
+          IMAGE: ghcr.io/imogenlabs/memindex-site
+          BUILT_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          main_sha=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [ "$main_sha" != "$GITHUB_SHA" ]; then
+            echo "Skipping latest: $GITHUB_SHA is no longer main ($main_sha)."
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$BUILT_DIGEST"
