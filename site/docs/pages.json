@@ -12,6 +12,12 @@
     "group": "Install"
   },
   {
+    "slug": "settings",
+    "title": "Settings",
+    "description": "Choose your note writer, privacy controls, startup memory, and search settings. Read every default and what changing it does.",
+    "group": "How it works"
+  },
+  {
     "slug": "integration-antigravity-cli",
     "title": "Antigravity CLI",
     "description": "Record Antigravity CLI work, bring past notes into sessions, and connect memory search.",
