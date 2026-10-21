@@ -1,10 +1,1 @@
-[
-  "worker-route DELETE /api/corpus/:name",
-  "worker-route GET /api/chroma/status",
-  "worker-route GET /api/corpus/:name",
-  "worker-route GET /api/mcp/status",
-  "worker-route GET /api/onboarding/explainer",
-  "worker-route GET /api/stats",
-  "worker-route POST /api/dedup/scan",
-  "worker-route POST /api/mcp/toggle"
-]
+[]
