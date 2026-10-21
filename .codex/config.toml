@@ -1,11 +1,2 @@
-[mcp_servers.serena]
-command = "/Users/theclaw/.local/bin/serena"
-args = [
-    "start-mcp-server",
-    "--transport",
-    "stdio",
-    "--project",
-    "/Volumes/Workspace/repos/memindex",
-    "--context",
-    "ide-assistant",
-]
+# Shared repository configuration has no machine-specific servers.
+# Configure optional MCP servers in your personal Codex configuration.
