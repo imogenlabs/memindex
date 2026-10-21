@@ -300,9 +300,6 @@ finish`;
       });
 
       it('should stay linear on many unclosed opens and non-matching close tags', () => {
-        // Adversarial input for the depth scanner: unbalanced opens plus close
-        // tags that match nothing, repeated enough that a stack scan per close
-        // tag would be quadratic.
         const content = '<private>'.repeat(20000) + '</nope>'.repeat(20000) + ' tail';
 
         const startTime = Date.now();
@@ -314,8 +311,6 @@ finish`;
       });
 
       it('should stay linear on repeated non-memory open tags with no closing bracket', () => {
-        // `'<div '` has no `>`, so an attribute scan that runs before the name
-        // check re-reads the whole suffix at every `<` and goes quadratic.
         const content = '<div '.repeat(60000) + ' tail';
 
         const startTime = Date.now();

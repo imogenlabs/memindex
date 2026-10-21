@@ -1,14 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 1.2 is the first Bun that reads the text plugin/bun.lock the release ships.
 readonly MIN_BUN_VERSION="1.2.0"
 readonly INSTALLER_VERSION="1.0.0"
 
-# Where this installer gets MemIndex: the public npm registry entry for the
-# built `memindex` package (no GitHub login, no source checkout). If this is
-# ever emptied the installer stops before it changes anything
-# (see require_release_source).
 readonly MEMINDEX_RELEASE_SOURCE="https://registry.npmjs.org/memindex"
 readonly MEMINDEX_WEBSITE="https://memindex.ai"
 readonly WORKER_PORT=38777
@@ -590,8 +585,6 @@ RELEASE_VERSION=""
 RELEASE_TARBALL=""
 RELEASE_SHA512=""
 
-# Ask the release source which MemIndex to install, before anything on this
-# computer changes. Sets RELEASE_VERSION, RELEASE_TARBALL and RELEASE_SHA512.
 resolve_release() {
   local requested="$MEMINDEX_RELEASE_VERSION"
 
@@ -660,7 +653,6 @@ resolve_release() {
   success "Found MemIndex ${RELEASE_VERSION}"
 }
 
-# Releases before the integrations move ship the adapter at openclaw/.
 release_plugin_dir() {
   local package_dir="$1"
   local layout
@@ -673,10 +665,6 @@ release_plugin_dir() {
   return 1
 }
 
-# Download the release resolve_release chose into $1 and unpack it to
-# $1/release/package. The tarball is checked against the sha512 the registry
-# publishes for it before anything is unpacked, and nothing outside $1 is
-# touched here, so a failed or tampered download leaves the machine as it was.
 fetch_release() {
   local work="$1"
   local version="$RELEASE_VERSION"
@@ -735,10 +723,6 @@ install_plugin() {
 
   fetch_release "$build_dir"
 
-  # The release ships plugin/ without node_modules. Install the worker's locked
-  # runtime dependencies (the step `npx memindex install` runs) into the
-  # download, before the installed plugin is replaced, so a failure here leaves
-  # the existing install alone.
   local bun_bin="${BUN_PATH:-bun}"
   info "Installing the worker's runtime dependencies..."
   if ! (cd "${build_dir}/release/package/plugin" && "$bun_bin" install --frozen-lockfile --ignore-scripts 2>&1); then
@@ -1754,7 +1738,6 @@ main() {
         info "Stopping existing worker..."
         local secret_file="${HOME}/.memindex/worker-secret"
         if [[ -r "$secret_file" ]]; then
-          # Feed the header through stdin so the secret never enters curl's arguments.
           { printf 'X-Memindex-Secret: '; cat "$secret_file"; printf '\n'; } |
             curl -s -H @- -X POST "http://127.0.0.1:${WORKER_PORT}/api/admin/shutdown" >/dev/null 2>&1 || true
         fi

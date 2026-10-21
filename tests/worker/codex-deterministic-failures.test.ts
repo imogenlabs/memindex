@@ -6,12 +6,6 @@ import { clearDependencyStatus, getDependencyStatus } from '../../src/shared/dep
 import type { ActiveSession } from '../../src/services/worker-types.js';
 import { logger } from '../../src/utils/logger.js';
 
-// R4-3 (#3882): classifyCodexError read every failure it did not recognize as
-// 'transient'. A request Codex refuses the same way every time (an effort or
-// model it does not serve, a CLI too old for the protocol, an isolation it
-// cannot attest) was retried in place, paused as transport:transient, resumed
-// on the uncapped transport backoff, and never reached observer-health.
-
 let savedProvider: string | undefined;
 beforeEach(() => {
   savedProvider = process.env.MEMINDEX_PROVIDER;
@@ -65,7 +59,6 @@ describe('a request Codex refuses the same way every time is setup, not a blip',
     it(name, () => {
       const classified = classifyCodexError(error);
       expect(classified.kind).toBe('setup_required');
-      // The remedy rides with the error into observer-health and dependency health.
       expect(classified.action).toMatch(remedy);
     });
   }
@@ -95,15 +88,10 @@ describe('faults that clear on their own stay transient', () => {
   }
 });
 
-// JSON-RPC -32603 (internal error) and -32700 (parse error) are the
-// app-server's own faults, not a refusal of the request. Held behind the
-// codex_cli gate as setup, they paused capture and told the user to check
-// settings that were never wrong.
 describe('an app-server fault of its own is transient, never setup', () => {
   const cases: Array<[string, Error]> = [
     ['an internal error (RPC -32603)', new Error('Codex app-server RPC error -32603: Internal error')],
     ['an internal error quoting a parser (RPC -32603)', new Error('Codex app-server RPC error -32603: failed to load rollout: unknown variant `foo`')],
-    // Quoted account words must not arm the breaker for a fault of the app-server.
     ['an internal error quoting a usage limit (RPC -32603)', new Error('Codex app-server RPC error -32603: failed to refresh usage limit snapshot')],
     ['an internal error quoting a login (RPC -32603)', new Error('Codex app-server RPC error -32603: auth store unavailable: not logged in')],
     ['a parse error (RPC -32700)', new Error('Codex app-server RPC error -32700: Parse error')],
@@ -117,8 +105,6 @@ describe('an app-server fault of its own is transient, never setup', () => {
   }
 });
 
-// A transient Codex failure resumes on the transport backoff with no cap, so
-// an app-server that keeps failing internally must say so where it is seen.
 describe('a repeated app-server internal error is logged at WARN', () => {
   it('warns from the second internal error in a row for a session, until that session is served', async () => {
     const provider = new CodexProvider(null as any, null as any) as any;
@@ -140,13 +126,12 @@ describe('a repeated app-server internal error is logged at WARN', () => {
       await expect(ask(1)).rejects.toMatchObject({ kind: 'transient' });
       expect(repeatedWarnings()).toBe(1);
 
-      // Another session's served request does not hide this one's failures.
       await ask(2);
       await expect(ask(1)).rejects.toMatchObject({ kind: 'transient' });
       expect(repeatedWarnings()).toBe(2);
 
       failing.delete(1);
-      await ask(1); // served: this session's run of internal errors is over
+      await ask(1);
       failing.add(1);
       await expect(ask(1)).rejects.toMatchObject({ kind: 'transient' });
       expect(repeatedWarnings()).toBe(2);
@@ -183,7 +168,6 @@ describe('an effort Codex refuses is neither retried in place nor paused as a tr
     }
     expect(thrown?.kind).toBe('setup_required');
     expect(turnStarts).toBe(1);
-    // Armed before the app-server queue moves on, with the remedy for this cause.
     expect(getDependencyStatus('codex_cli')?.remediation).toContain('MEMINDEX_CODEX_REASONING_EFFORT');
 
     const session = { sessionDbId: 1, abortController: new AbortController(), cumulativeInputTokens: 0, cumulativeOutputTokens: 0 } as unknown as ActiveSession;

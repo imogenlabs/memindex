@@ -5,30 +5,8 @@ import { DataRoutes } from '../../../../src/services/worker/http/routes/DataRout
 import { getProcessRegistry, waitForSlot } from '../../../../src/supervisor/process-registry.js';
 import { guardSharedProcessRegistrySingleton } from '../../../supervisor/process-registry-singleton-guard.js';
 
-/**
- * #2756/(c) — GET /api/processing-status must additively expose
- * `parkedSessions` (sessions currently parked in waitForSlot) without
- * breaking the existing isProcessing/queueDepth shape. Drives the real
- * process-registry singleton (see the twin comment in
- * tests/supervisor/process-registry.test.ts for why mock.module is avoided
- * here) with a fake 'sdk' occupant + a real parked waiter, cleaned up in a
- * `finally`, plus the guard below for cross-file isolation against
- * tests/supervisor/process-registry.test.ts,
- * tests/worker/http/routes/session-routes-provider-switch.test.ts, and
- * tests/supervisor/wait-for-slot.test.ts, which all share this same
- * singleton in the same `bun test` process.
- */
-
 let loggerSpies: ReturnType<typeof spyOn>[] = [];
 
-/**
- * BaseRouteHandler.wrapHandler returns a fire-and-forget `(req, res): void`
- * function — it does NOT await or return the inner async handler's promise.
- * So awaiting the wrapped handler's call resolves after only one microtask,
- * before the inner handler's own awaits (isAnySessionProcessing/
- * getTotalActiveWork) have run. `waitForJson()` instead resolves only once
- * `res.json(...)` is actually invoked, however many microtasks that takes.
- */
 function createMockReqRes(): {
   req: Partial<Request>;
   res: Partial<Response>;
@@ -46,15 +24,6 @@ function createMockReqRes(): {
   };
 }
 
-// Registered at true file top level, OUTSIDE the describe below (and
-// outside its own beforeEach/afterEach nested just inside it): bun runs
-// afterEach hooks inner-scope-first, outer-scope-last (LIFO) regardless of
-// source order, so this outer-scope guard is guaranteed to run its "after"
-// check only once anything nested one level in has already finished. (This
-// file's own sdk-registry cleanup is actually inline in a try/finally
-// inside the second test itself, not a hook, so it already completes before
-// any afterEach runs at all — the nesting below is defense-in-depth should
-// a future test here add registry cleanup via afterEach instead.)
 guardSharedProcessRegistrySingleton('data-routes-processing-status.test.ts');
 
 describe('DataRoutes GET /api/processing-status — parkedSessions (#2756)', () => {
@@ -125,17 +94,7 @@ describe('DataRoutes GET /api/processing-status — parkedSessions (#2756)', () 
 
       expect(await waitForJson()).toEqual({ isProcessing: true, queueDepth: 5, parkedSessions: 1 });
     } finally {
-      // Free the slot so parkedPromise settles, then clean up the occupant —
-      // never leak a parked waiter or a fake 'sdk' entry into later test files.
       registry.unregister(occupantId);
-      // waitForSlot now returns a SlotReservation (#3287, upstream since this
-      // fork's base) rather than resolving void — release it explicitly and
-      // promptly rather than relying solely on the guard below to catch a
-      // leak after the fact: the guard now also asserts reservedSlots back
-      // to zero (getReservedSlotCount()), so a forgotten release here would
-      // fail loudly in THIS file's own afterEach, but an unreleased
-      // reservation would still wrongly count toward getActiveSdkCount()
-      // for any test that ran in between.
       const reservation = await parkedPromise;
       reservation.release();
     }

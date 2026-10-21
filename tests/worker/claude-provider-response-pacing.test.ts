@@ -1,15 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, mock } from 'bun:test';
 import type { ActiveSession } from '../../src/services/worker-types.js';
 
-// #4066: the Claude feed claimed and yielded a whole backlog before the model
-// answered anything, so the generation budget tripped on unanswered prompts and
-// every recycle re-claimed the same oldest batch. These tests drive the real
-// ClaudeProvider, SessionManager and SessionMessageBuffer against a fake SDK that
-// pulls the prompt stream EAGERLY — the way the real one does — so an unpaced
-// feed shows up as a burst instead of hiding behind a lazy consumer.
-
-// bun's mock.module is process-global and sticky; snapshot each real module and
-// restore it in afterAll so later suites keep the real implementations.
 const actualAgentSdk = { ...(await import('@anthropic-ai/claude-agent-sdk')) };
 const actualFindClaude = { ...(await import('../../src/shared/find-claude-executable.js')) };
 const actualEnvManager = { ...(await import('../../src/shared/EnvManager.js')) };
@@ -30,7 +21,6 @@ class FakeSdk {
     void this.pump(prompt);
   }
 
-  /** Pull the next prompt the moment the previous one has been taken. */
   private async pump(prompt: AsyncIterable<any>): Promise<void> {
     const iterator = prompt[Symbol.asyncIterator]();
     while (true) {
@@ -49,7 +39,6 @@ class FakeSdk {
     return this.inputDone;
   }
 
-  /** One complete turn: a text frame and the result frame that closes it. */
   answer(text: string, result: Record<string, unknown> = {}): void {
     this.outbox.push(
       { type: 'assistant', message: { content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 2 } } },
@@ -58,10 +47,6 @@ class FakeSdk {
     this.wakeStream?.();
   }
 
-  /**
-   * A complete turn the stream has buffered but not yet delivered: it surfaces
-   * only when something else wakes the stream, e.g. the abort that ends it.
-   */
   bufferAnswer(text: string): void {
     this.outbox.push(
       { type: 'assistant', message: { content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 2 } } },
@@ -69,7 +54,6 @@ class FakeSdk {
     );
   }
 
-  /** A turn that failed before emitting any text. */
   failTurn(): void {
     this.outbox.push({ type: 'result', subtype: 'error_during_execution', is_error: true });
     this.wakeStream?.();
@@ -96,7 +80,6 @@ class FakeSdk {
     for (const waiter of waiters) waiter();
   }
 
-  /** Resolve once `predicate` holds, failing the test instead of hanging bun. */
   async until(predicate: () => boolean, label: string, timeoutMs = 10_000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (!predicate()) {
@@ -181,8 +164,6 @@ const {
 const { MAX_CONSECUTIVE_RECYCLES } = await import('../../src/services/worker/session/recycle-conversation.js');
 
 const SESSION_ID = 4066;
-// The sanctioned no-op answer: every mode names this sentinel, and prose in
-// reply to queued work is asked for again (#3624).
 const SKIP_REPLY = '<skip_summary reason="noise" />';
 
 function createSession(): ActiveSession {
@@ -256,7 +237,6 @@ function sdk(): FakeSdk {
   return currentSdk;
 }
 
-/** startSession reaches query() only after its own awaits (settings, OAuth). */
 async function sdkStarted(previous: FakeSdk | null = null, timeoutMs = 10_000): Promise<FakeSdk> {
   const deadline = Date.now() + timeoutMs;
   while (!currentSdk || currentSdk === previous) {
@@ -266,7 +246,6 @@ async function sdkStarted(previous: FakeSdk | null = null, timeoutMs = 10_000): 
   return currentSdk;
 }
 
-/** Give an unpaced feed every chance to run ahead before asserting it did not. */
 function settle(ms = 30): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -285,14 +264,11 @@ beforeEach(() => {
   currentSdk = null;
   useRealSlots = false;
   liveSessions = [];
-  // These tests pace the generator's separate init turn; the default, where
-  // the init prompt rides on the first observation, has its own describe below.
   previousObserveBarePrompts = process.env.MEMINDEX_OBSERVE_BARE_PROMPTS;
   process.env.MEMINDEX_OBSERVE_BARE_PROMPTS = 'true';
 });
 
 afterEach(() => {
-  // Release any generator still parked on the pacer so nothing outlives the test.
   for (const session of liveSessions) session.abortController.abort();
   if (previousObserveBarePrompts === undefined) delete process.env.MEMINDEX_OBSERVE_BARE_PROMPTS;
   else process.env.MEMINDEX_OBSERVE_BARE_PROMPTS = previousObserveBarePrompts;
@@ -350,7 +326,6 @@ describe('Claude observer feed pacing without a separate init turn (the default)
 
     await sdk().until(() => sdk().prompts.length >= 1, 'first prompt');
     await settle();
-    // One prompt out: the user's request and the first observation together.
     expect(sdk().prompts.length).toBe(1);
     expect(sdk().prompts[0]).toContain('<user_request>work through the backlog</user_request>');
     expect(sdk().prompts[0]).toContain('step 0');
@@ -381,7 +356,6 @@ describe('Claude observer feed pacing (#4066)', () => {
 
     await sdk().until(() => sdk().prompts.length >= 1, 'init prompt');
     await settle();
-    // Only the init prompt is out; the backlog is untouched.
     expect(sdk().prompts.length).toBe(1);
     expect(h.session.claimedMessageIds.length).toBe(0);
     expect(h.pending()).toBe(200);
@@ -390,10 +364,8 @@ describe('Claude observer feed pacing (#4066)', () => {
       sdk().answer(SKIP_REPLY);
       await sdk().until(() => sdk().prompts.length >= turn + 1, `prompt ${turn + 1}`);
       await settle();
-      // Exactly one more message claimed and sent per answered turn.
       expect(sdk().prompts.length).toBe(turn + 1);
       expect(h.session.claimedMessageIds.length).toBe(1);
-      // Each answered observation turn confirmed exactly its own message.
       expect(h.pending()).toBe(200 - (turn - 1));
     }
 
@@ -413,8 +385,6 @@ describe('Claude observer feed pacing (#4066)', () => {
     const firstClaim = h.session.claimedMessageIds[0];
     expect(sdk().prompts[1]).toContain('step 0');
 
-    // No text, error result: ClaudeProvider re-queues the batch without ever
-    // calling processAgentResponse. The feed must still move on.
     sdk().failTurn();
     await sdk().until(() => sdk().prompts.length >= 3, 're-sent observation');
     expect(sdk().prompts[2]).toContain('step 0');
@@ -426,7 +396,6 @@ describe('Claude observer feed pacing (#4066)', () => {
   });
 
   it('a backlog far over the budget makes progress instead of recycling on an unanswered burst', async () => {
-    // 200 x ~4k chars is ~800k chars of prompts — twice the 400k default budget.
     const h = createHarness(200, 4_000);
     liveSessions.push(h.session);
     const recycleLog: Array<{ answeredTurns: number; claimed: number; history: number }> = [];
@@ -449,7 +418,6 @@ describe('Claude observer feed pacing (#4066)', () => {
         );
         if (sdk().prompts.length > sent) {
           sent = sdk().prompts.length;
-          // Never more than one unanswered prompt in flight.
           expect(sent).toBe(answeredThisGeneration + 1);
           continue;
         }
@@ -466,23 +434,17 @@ describe('Claude observer feed pacing (#4066)', () => {
     await runGeneration();
     const pendingAfterFirst = h.pending();
 
-    // The budget did fire — but only after many answered turns, never on a burst.
     expect(h.session.forceInit).toBe(true);
     expect(recycleLog[0].answeredTurns).toBeGreaterThan(20);
-    // Everything answered was confirmed; only unanswered work stays pending.
     expect(pendingAfterFirst).toBeLessThan(200 - 20);
     expect(h.session.overflowPausedUntilMs).toBeUndefined();
 
-    // A fresh generation continues from where the last stopped rather than
-    // re-claiming the same oldest batch.
     h.session.abortController = new AbortController();
     h.session.abortReason = null;
     const turnsBefore = answeredTurns;
     await runGeneration();
     expect(answeredTurns - turnsBefore).toBeGreaterThan(20);
     expect(h.pending()).toBeLessThan(pendingAfterFirst - 20);
-    // Answered turns reset the recycle counter, so it never reaches the
-    // exhausted pause that wedged #4066.
     expect(h.session.consecutiveContextOverflows).toBeLessThanOrEqual(1);
     expect(h.session.overflowPausedUntilMs).toBeUndefined();
   });
@@ -502,7 +464,6 @@ describe('Claude observer feed pacing (#4066)', () => {
     const init = await withTimeout(generator.next(), 'init prompt');
     expect(init.done).toBe(false);
 
-    // Parked on the pacer: nothing answers the init prompt.
     const parked = generator.next();
     await settle();
     expect(h.session.claimedMessageIds.length).toBe(0);
@@ -529,7 +490,6 @@ describe('Claude observer feed pacing (#4066)', () => {
     await withTimeout(run, 'startSession after abort', 1_000);
     expect(h.pending()).toBe(5);
 
-    // The next generation re-yields the same message rather than losing it.
     h.session.abortController = new AbortController();
     liveSessions.push(h.session);
     const iterator = h.sessionManager.getMessageIterator(SESSION_ID);
@@ -543,8 +503,6 @@ describe('Claude observer feed pacing (#4066)', () => {
     const h = createHarness(5);
     liveSessions.push(h.session);
 
-    // A previous generation claimed a message and ended without resetting it,
-    // the way the quota-guard break does.
     const stale = h.sessionManager.getMessageIterator(SESSION_ID);
     const claimed = await withTimeout(stale.next(), 'stale claim');
     await stale.return?.(undefined);
@@ -557,7 +515,6 @@ describe('Claude observer feed pacing (#4066)', () => {
     sdk().answer(SKIP_REPLY);
     await sdk().until(() => sdk().prompts.length >= 2, 'first observation');
 
-    // Still in the buffer, and re-sent as the first observation.
     expect(h.pending()).toBe(5);
     expect(sdk().prompts[1]).toContain('step 0');
     expect(h.session.claimedMessageIds).toEqual([staleId]);
@@ -569,7 +526,6 @@ describe('Claude observer feed pacing (#4066)', () => {
   it('init replies do not clear the overflow debt, so a budget too small for one observation reaches the exhausted pause', async () => {
     const h = createHarness(5);
     liveSessions.push(h.session);
-    // Smaller than the init prompt plus one observation.
     (h.provider as any).conversationMaxChars = () => 10;
 
     let previous: FakeSdk | null = null;
@@ -581,7 +537,6 @@ describe('Claude observer feed pacing (#4066)', () => {
       await sdk().until(() => sdk().prompts.length >= 1, `init prompt ${generation}`);
       sdk().answer(SKIP_REPLY);
       await withTimeout(run, `generation ${generation}`);
-      // The init reply was accepted, yet the debt keeps counting.
       expect(h.session.consecutiveContextOverflows).toBe(generation);
       expect(sdk().prompts.length).toBe(1);
     }
@@ -632,9 +587,6 @@ describe('Claude observer feed pacing (#4066)', () => {
     await sdk().until(() => sdk().prompts.length >= 2, 'first observation');
     expect(h.session.claimedMessageIds.length).toBe(1);
 
-    // The answer is already in the stream when the stall fires; the stall's own
-    // abort is what flushes it out. Processing it would confirm or store a turn
-    // whose claim the stall just handed back for re-sending.
     const LATE_REPLY = 'late reply that arrived after the stall';
     sdk().bufferAnswer(LATE_REPLY);
     await withTimeout(run, 'startSession after stall', 5_000);
@@ -670,7 +622,7 @@ describe('Claude observer feed pacing (#4066)', () => {
     </observation>`);
     try {
       await sdk().until(() => h.storedObservations.length === 1, 'durable store');
-      await settle(100); // Cross the 40 ms response-stall window before acknowledgement.
+      await settle(100);
       expect(h.session.abortReason).not.toBe('transport:response_stall');
       expect(h.session.claimedMessageIds.length).toBe(1);
       expect(h.pending()).toBe(2);
@@ -740,14 +692,12 @@ describe('ObserverResponsePacer', () => {
     const waiting = pacer.waitForAnswer(pacer.mark(), new AbortController().signal, 60)
       .then(result => { outcome = result; return result; });
 
-    // Keep streaming for well past the window.
     for (let i = 0; i < 6; i++) {
       await settle(30);
       pacer.activity();
     }
     expect(outcome).toBeNull();
 
-    // Silence: now the window runs out.
     expect(await withTimeout(waiting, 'stall after silence')).toBe('stalled');
   });
 
@@ -776,11 +726,6 @@ describe('response-stall resume policy', () => {
   });
 });
 
-// #3479: the Claude observer never resumes (a fresh, non-persisting SDK process
-// per start), yet each start used to push its init prompt onto the previous
-// generation's proxy history. A quota, auth or transport retry loop grew that
-// history by one init prompt per restart, without bound. The HTTP providers get
-// the same check in observer-generation-boundary.test.ts.
 describe('every Claude generator start opens a new generation (#3479)', () => {
   const RESTARTS = 25;
   const pauses: Array<[string, string]> = [
@@ -806,24 +751,15 @@ describe('every Claude generator start opens a new generation (#3479)', () => {
         expect(h.session.abortReason).toBe(`${category}:observer_text`);
       }
 
-      // The last attempt's init prompt and nothing else: no stacked init
-      // prompts, and no refusal prose.
       expect(h.session.conversationHistory).toHaveLength(1);
       expect(h.session.conversationHistory[0].role).toBe('user');
       expect(h.session.conversationHistory[0].content).toContain('<user_request>');
-      // The paused work is still queued for the next start.
       expect(h.pending()).toBe(1);
     }, 30_000);
   }
 });
 
-// #2957: the SDK's result frame reports the context the model actually read
-// (fresh input + cache writes + cache reads), which the proxy history misses:
-// it never sees the SDK's system prompt or tool schemas. That reading feeds the
-// same generation budget. The HTTP providers get the same checks in
-// observer-measured-context.test.ts.
 describe('the measured Claude context feeds the generation budget (#2957)', () => {
-  // Past half of a 200k window: 150k tokens is 600k chars against a 400k budget.
   const OVER_BUDGET_USAGE = { usage: { input_tokens: 12, cache_read_input_tokens: 150_000, output_tokens: 2 } };
 
   it('retires the generation before the next observation once a turn read past the budget', async () => {
@@ -838,7 +774,6 @@ describe('the measured Claude context feeds the generation budget (#2957)', () =
     sdk().answer(SKIP_REPLY, OVER_BUDGET_USAGE);
     await withTimeout(run, 'recycled generation');
 
-    // The proxy history is tiny, yet the second observation was never sent.
     expect(sdk().prompts.length).toBe(2);
     expect(h.session.abortReason).toBe('overflow:recycle');
     expect(h.pending()).toBe(2);
@@ -854,9 +789,8 @@ describe('the measured Claude context feeds the generation budget (#2957)', () =
     sdk().answer(SKIP_REPLY, OVER_BUDGET_USAGE);
     await sdk().until(() => sdk().prompts.length >= 2, 'first observation');
 
-    // The init reading was ignored, so the first observation still went out.
     expect(h.session.lastContextTokens).toBeUndefined();
-    sdk().answer(SKIP_REPLY); // the fake SDK's default usage: 10 input tokens
+    sdk().answer(SKIP_REPLY);
     await sdk().until(() => sdk().prompts.length >= 3, 'second observation');
     expect(h.session.lastContextTokens).toBe(10);
 

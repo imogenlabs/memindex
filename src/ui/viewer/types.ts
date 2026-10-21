@@ -72,7 +72,6 @@ export interface StreamEvent {
   queueDepth?: number;
   itemType?: FeedItemType;
   id?: number;
-  /** session_deleted */
   platformSource?: string;
   contentSessionId?: string;
 }
@@ -126,6 +125,5 @@ export interface Settings {
   MEMINDEX_FILE_READ_GATE_ENABLED?: string;
   MEMINDEX_ENDLESS_MODE_ENABLED?: string;
 
-  /** File/env only — shown read-only. Not written via POST /api/settings. */
   CLAUDE_CODE_PATH?: string;
 }

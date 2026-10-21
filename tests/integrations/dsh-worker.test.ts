@@ -1,4 +1,3 @@
-// Adapted from Bleed00/dsh-claude-mem, Apache-2.0; see integrations/dsh/LICENSE.
 import { describe, expect, it, mock, beforeEach, afterEach } from 'bun:test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'

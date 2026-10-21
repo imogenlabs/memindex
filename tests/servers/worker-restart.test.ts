@@ -3,7 +3,6 @@ import { createServer } from 'node:net';
 import { isConnectionRefusedError } from '../../src/shared/connection-errors.js';
 import { withWorkerRestartOnRefusedConnection } from '../../src/servers/worker-restart.js';
 
-/** A loopback port with nothing listening on it, so a request to it is refused. */
 async function closedLoopbackPort(): Promise<number> {
   const probe = createServer();
   await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
@@ -40,7 +39,6 @@ describe('withWorkerRestartOnRefusedConnection (MCP callWorker)', () => {
   });
 
   it('reports the refused connection when the worker may not be started', async () => {
-    // MEMINDEX_RUNTIME=server, MEMINDEX_WORKER_AUTOSTART=false, or a boot that failed.
     const port = await closedLoopbackPort();
     const sendRequest = mock(async () => fetch(`http://127.0.0.1:${port}/api/search`));
     const startWorker = mock(async () => false);

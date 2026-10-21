@@ -2,10 +2,6 @@ import { describe, it, expect } from 'bun:test';
 import { resolveSummaryTierModel, resolveTierAlias } from '../../src/services/worker/model-aliases.js';
 import { SettingsDefaultsManager, type SettingsDefaults } from '../../src/shared/SettingsDefaultsManager.js';
 
-/**
- * #2289 — $TIER alias syntax in MEMINDEX_MODEL resolves at request time to a
- * provider-appropriate concrete model, reusing the portable-alias machinery.
- */
 function settingsWith(overrides: Partial<SettingsDefaults> = {}): SettingsDefaults {
   return { ...SettingsDefaultsManager.getAllDefaults(), ...overrides };
 }

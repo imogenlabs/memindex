@@ -38,7 +38,7 @@ describe('reinforcement ranking after FIFO history eviction', () => {
       if (run.exitCode !== 0) throw new Error(new TextDecoder().decode(run.stderr));
       const result = JSON.parse(new TextDecoder().decode(run.stdout).trim().split('\n').at(-1)!);
       const retained = JSON.parse(result.dates.find((o: { id: number }) => o.id === result.durable).reinforcement_dates);
-      expect(result.dates).toHaveLength(3); // duplicate write path reinforced rather than inserted
+      expect(result.dates).toHaveLength(3);
       expect(retained).toHaveLength(10);
       expect(retained).not.toContain(result.creationDay);
       expect(result.ranked).toEqual(['RECENCY_HEAD', 'TEN_REINFORCEMENTS']);

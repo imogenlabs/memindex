@@ -4,25 +4,9 @@ import { appendFileSync, closeSync, mkdirSync, mkdtempSync, openSync, renameSync
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-/**
- * Tests for the `tail -n 50 ~/.memindex/logs/memindex-$(date -u +%F).log`
- * replacement. `tail`, `date +%F` and `~` are all bash-only, so this is what
- * makes `npm run worker:logs` work in native PowerShell.
- *
- * The heap-constrained case is the real gate. Worker logs grow without bound
- * and the first version of this script read, decoded and split the whole file
- * before keeping its last 50 lines, so a busy worker's log aborted the process
- * with no output at exactly the moment someone needed to read it. Running under
- * --max-old-space-size makes a regression to slurping fail loudly instead of
- * merely getting slow.
- */
-
 const SCRIPT = join(import.meta.dir, '..', '..', 'scripts', 'worker-logs.cjs');
 
 function logStamp(): string {
-  // Bun's test process and the spawned Node process can resolve different
-  // default time zones around UTC midnight. Pin the child to UTC and build the
-  // fixture with that same calendar so the test verifies tailing, not host TZ.
   return new Date().toISOString().slice(0, 10);
 }
 
@@ -40,13 +24,9 @@ describe('worker-logs', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  // Deliberately `node`, not process.execPath: under `bun test` execPath is
-  // bun, which ignores --max-old-space-size, so the heap-constrained case below
-  // would silently prove nothing. `npm run worker:logs` shells out to node too.
   function run(nodeArgs: string[] = [], overrides: Record<string, string> = {}) {
     return spawnSync('node', [...nodeArgs, SCRIPT], {
       encoding: 'utf-8',
-      // os.homedir() reads HOME on POSIX and USERPROFILE on Windows.
       env: { ...process.env, MEMINDEX_DATA_DIR: '', HOME: home, USERPROFILE: home, TZ: 'UTC', ...overrides },
     });
   }
@@ -86,8 +66,6 @@ describe('worker-logs', () => {
   });
 
   it('tails a log far larger than the heap it is given', () => {
-    // ~64 MiB, written in blocks so building the fixture does not itself need
-    // the memory this test is proving we do not use.
     const fd = openSync(logPath, 'w');
     let line = 0;
     let written = 0;
@@ -109,7 +87,6 @@ describe('worker-logs', () => {
     const result = run(['--max-old-space-size=16']);
     const lines = outputLines(result.stdout);
 
-    // stderr in the comparison so a failure says why, not just "exit 1"
     expect({ status: result.status, stderr: result.stderr.slice(0, 2000) }).toEqual({ status: 0, stderr: '' });
     expect(lines.length).toBe(50);
     expect(lines[49].startsWith(`line ${line} `)).toBe(true);
@@ -171,9 +148,6 @@ describe('worker-logs', () => {
     expect(result.stdout).toBe('default worker log\n');
   });
 
-  // Worker restarts rotate the log by rename-and-recreate. When the
-  // replacement lands at exactly the followed offset's byte size, a
-  // size-only follower skips it forever — file identity must be tracked too.
   it('follows across a rename-and-recreate rotation to a same-size replacement', async () => {
     writeFileSync(logPath, 'old line 1\n');
 
@@ -195,9 +169,6 @@ describe('worker-logs', () => {
     try {
       expect(await waitFor(() => output.includes('old line 1'), 15_000)).toBe(true);
 
-      // Same tick, so no poll can land between the rename and the recreate:
-      // the follower's next stat sees a new file of exactly the old offset's
-      // size. 'new line A\n' is byte-for-byte as long as 'old line 1\n'.
       renameSync(logPath, `${logPath}.1`);
       writeFileSync(logPath, 'new line A\n');
 
@@ -205,12 +176,8 @@ describe('worker-logs', () => {
     } finally {
       child.kill();
     }
-  }, 40_000); // waits above end as soon as the line arrives; the caps only matter on a slow runner
+  }, 40_000);
 
-  // Fs.watchFile takes its baseline stat asynchronously. A rotation
-  // (or append) landing between the initial read and that baseline was folded
-  // into the baseline and never reported. Delaying watchFile makes the window
-  // wide enough to hit every time; the follower must not depend on it.
   it('sees a rotation and an append that land before any watcher baseline exists', async () => {
     writeFileSync(logPath, 'old line 1\n');
     const preload = join(home, 'delay-watchfile.cjs');

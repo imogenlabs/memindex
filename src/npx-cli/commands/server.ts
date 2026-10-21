@@ -102,8 +102,6 @@ export async function runServerCommand(argv: string[] = []): Promise<void> {
   }
 
   if (subCommand === 'jobs') {
-    // Phase 12 — operator queue console. Uses Postgres (canonical) +
-    // BullMQ (transport) directly. See src/npx-cli/commands/server-jobs.ts.
     const { runServerJobsCommand } = await import('./server-jobs.js');
     await runServerJobsCommand(argv.slice(1));
     return;
@@ -129,14 +127,9 @@ async function runServerKeysRotateCommand(): Promise<void> {
   try {
     state = readServerKeyRotationState(readFlatSettings(settingsPath));
   } catch {
-    // ignore — we'll just generate a new key without revoking the old one
   }
   const { pendingRevocationKeyId, currentApiKey, currentProjectId } = state;
 
-  // A prior rotation may have saved the current credential while its old-key
-  // revocation failed (its retry marker is still in settings.json). Resolve
-  // that pending revocation in place; creating a third key would leave the
-  // saved current key active but untracked.
   if (pendingRevocationKeyId) {
     if (!currentApiKey || !currentProjectId) {
       console.error(styleText('red', 'Cannot resume rotation: the pending retry marker has no current credential.'));
@@ -163,14 +156,11 @@ async function runServerKeysRotateCommand(): Promise<void> {
     return;
   }
 
-  // Ordinary rotation: the current key is revoked only after its replacement
-  // is saved (beforeRevoke below), and is recorded as the retry marker until then.
   let previousApiKeyId: string | null = null;
   if (currentApiKey) {
     try {
       previousApiKeyId = await lookupApiKeyIdByPlaintext(currentApiKey);
     } catch {
-      // ignore — we'll just generate a new key without revoking the old one
     }
   }
 

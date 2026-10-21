@@ -1,11 +1,6 @@
 import type { FeedItemType, StreamEvent } from '../types';
 import { viewerWriteHeaders } from './worker-auth';
 
-/**
- * Rows the viewer offers to delete. Prompts are left out: deleting one shifts
- * the prompt numbers of later prompts in the session (prompt_number is derived
- * from a COUNT), so they stay read-only here until numbering is stable.
- */
 export type DeletableItemType = Exclude<FeedItemType, 'prompt'>;
 
 const DELETE_ENDPOINTS: Record<DeletableItemType, string> = {
@@ -15,7 +10,6 @@ const DELETE_ENDPOINTS: Record<DeletableItemType, string> = {
 
 const FEED_ITEM_TYPES: readonly FeedItemType[] = ['observation', 'summary', 'prompt'];
 
-/** User-facing reason for a refused delete, by the worker's status code. */
 export function describeDeleteFailure(status: number): string {
   if (status === 404) {
     return 'Not deleted: this memory is already gone.';
@@ -23,9 +17,6 @@ export function describeDeleteFailure(status: number): string {
   return `Not deleted: the worker answered HTTP ${status}.`;
 }
 
-/**
- * Delete one memory through the worker. Rejects with a user-facing message.
- */
 export async function deleteFeedItem(
   itemType: DeletableItemType,
   id: number,
@@ -41,7 +32,6 @@ export async function deleteFeedItem(
   }
 }
 
-/** The row an `item_deleted` SSE event names, or null when the event is malformed. */
 export function itemDeletedTarget(event: StreamEvent): { itemType: FeedItemType; id: number } | null {
   if (event.type !== 'item_deleted') return null;
   const itemType = event.itemType;
@@ -50,11 +40,6 @@ export function itemDeletedTarget(event: StreamEvent): { itemType: FeedItemType;
   return { itemType, id: event.id };
 }
 
-/**
- * Drop a deleted row from a loaded page list. `wasLoaded` means the server's
- * list shifted up by one under the loaded pages, so the next page offset has to
- * move back by one or a row would be skipped.
- */
 export function removeLoadedRow<T extends { id: number }>(rows: T[], id: number): { rows: T[]; wasLoaded: boolean } {
   const remaining = rows.filter(row => row.id !== id);
   return { rows: remaining, wasLoaded: remaining.length !== rows.length };

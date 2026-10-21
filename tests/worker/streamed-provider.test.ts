@@ -15,12 +15,6 @@ import {
   type StreamFetchScript,
 } from '../helpers/stream-fetch-mock.js';
 
-/**
- * Phase 3 "secret stream": OpenRouter and openai-compatible requests are
- * streamed and judged by liveness. Real but short intervals stand in for the
- * production 90s idle window (see stream-fetch-mock.ts on fake timers).
- */
-
 const IDLE_MS = 80;
 const HISTORY: ConversationMessage[] = [{ role: 'user', content: 'observe this' }];
 const SSE_HEADERS = { 'content-type': 'text/event-stream' };
@@ -104,8 +98,6 @@ describe('OpenRouter secret stream', () => {
   });
 
   it('a slow-but-alive stream (pings far past the idle window and the old deadline) succeeds', async () => {
-    // The old per-attempt deadline (here its 500ms minimum) is not a
-    // wall-clock limit on a stream any more; only silence ends it.
     process.env.MEMINDEX_LLM_TIMEOUT_MS = '500';
     timers = trackLiveTimers();
     const mock = installFetch(streamScript([
@@ -144,7 +136,6 @@ describe('OpenRouter secret stream', () => {
       expect(result.costUsd).toBeCloseTo(0.003, 10);
       expect(result.servedModel).toBe('served/model');
       expect(result.finishReason).toBe('length');
-      // The cut-off warning reads the same fields it read off a JSON reply.
       const cutOff = warn.mock.calls.find(([, message]) => String(message).includes('cut off'));
       expect(cutOff?.[2]).toMatchObject({ model: 'served/model', outputTokens: 7, contentChars: '<observation>part two</observation>'.length });
     } finally {
@@ -175,7 +166,6 @@ describe('OpenRouter secret stream', () => {
     expect(result.content).toBe('<observation/>');
     expect(mock.calls).toHaveLength(2);
     expect(budget.spentPaidSends).toBe(2);
-    // Both sends carry the batch's tracing id.
     for (const call of mock.calls) {
       expect((call.init?.headers as Record<string, string>)['x-client-request-id']).toBe(budget.clientAttemptId);
     }
@@ -199,7 +189,6 @@ describe('OpenRouter secret stream', () => {
     const result = await new TestOpenRouterProvider().runQuery(budget);
     expect(result.content).toBe('<observation/>');
     expect(mock.calls).toHaveLength(2);
-    // Only the answered send is charged; the refused connection was free.
     expect(budget.spentPaidSends).toBe(1);
   });
 
@@ -215,7 +204,7 @@ describe('OpenRouter secret stream', () => {
   it('a failure before the first delta is not resent when the batch budget is spent', async () => {
     const mock = installFetch({ hangBeforeHeaders: true });
     const budget = new PaidSendBudget(1);
-    budget.recordPaidSend(); // an earlier send of this batch (e.g. before a transport resume)
+    budget.recordPaidSend();
     const error = await new TestOpenRouterProvider().runQuery(budget).catch((caught: unknown) => caught);
     expect(mock.calls).toHaveLength(1);
     expect(paidSendOutcomeOf(error)).toBe('ambiguous');
@@ -319,14 +308,12 @@ describe('openai-compatible secret stream', () => {
       const budget = new PaidSendBudget(1);
       const first = await new TestOpenAICompatProvider().runQuery(budget);
       expect(first).toMatchObject({ content: 'first', inputTokens: 3, outputTokens: 2 });
-      // The refusal is free: only the answered send is charged.
       expect(budget.spentPaidSends).toBe(1);
       expect(sentBody(mock, 0).stream).toBe(true);
       expect(sentBody(mock, 1).stream).toBeUndefined();
       expect(sentBody(mock, 1).stream_options).toBeUndefined();
       expect(sentBody(mock, 1).max_tokens).toBeDefined();
 
-      // A later query (a new provider instance, same endpoint) goes straight to the plain body.
       const second = await new TestOpenAICompatProvider().runQuery();
       expect(second.content).toBe('second');
       expect(mock.calls).toHaveLength(3);
@@ -397,7 +384,6 @@ describe('non-streamed sends (liveness null: endpoints that refused streaming)',
     expect(mock.calls).toHaveLength(1);
     expect(paidSendOutcomeOf(error)).toBe('output_failure');
     expect(String((error as Error).message)).toContain('connection reset');
-    // Cancelling an errored body rejects with its error; the reader lock is released anyway.
     expect(responses[0].body?.locked).toBe(false);
   });
 });

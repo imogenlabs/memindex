@@ -1,8 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, spyOn, mock } from 'bun:test';
 
-// Capture real exports before mock.module mutates the live namespace, then
-// re-register the snapshots in afterAll so these mocks do not leak into later
-// test files (bun's mock.module is process-global; mock.restore() does NOT undo it).
 import * as realHookSettings from '../../../src/shared/hook-settings.js';
 import * as realWorkerUtils from '../../../src/shared/worker-utils.js';
 import * as realRuntimeSelector from '../../../src/services/hooks/runtime-selector.js';
@@ -10,14 +7,11 @@ const realHookSettingsSnapshot = { ...realHookSettings };
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 const realRuntimeSelectorSnapshot = { ...realRuntimeSelector };
 
-// Settings the handler sees via loadFromFileOnce() (shouldTrackProject).
 let mockSettings: Record<string, string> = { MEMINDEX_EXCLUDED_PROJECTS: '' };
 mock.module('../../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => mockSettings,
 }));
 
-// file-edit spools and nudges; it must never await the worker. Any awaited
-// worker call is a regression.
 const awaitedWorkerCallLog: Array<{ path: string; method: string; body: unknown }> = [];
 const nudgeLog: string[] = [];
 mock.module('../../../src/shared/worker-utils.js', () => ({
@@ -33,9 +27,6 @@ mock.module('../../../src/shared/worker-utils.js', () => ({
   },
 }));
 
-// Mutable runtime context so individual cases flip between the `worker` and
-// `server` runtimes. In server runtime the file edit must reach the server
-// (recordEvent), never the local worker spool.
 const recordEventLog: Array<Record<string, unknown>> = [];
 let mockRuntime: Record<string, unknown> = { runtime: 'worker' };
 const serverRuntime = () => ({
@@ -105,7 +96,6 @@ describe('fileEditHandler — server runtime (data-loss fix)', () => {
 
     expect(result.continue).toBe(true);
     expect(result.suppressOutput).toBe(true);
-    // The edit reached the server, not the local spool.
     expect(recordEventLog).toHaveLength(1);
     expect(spooledEntries()).toEqual([]);
     expect(nudgeLog).toEqual([]);

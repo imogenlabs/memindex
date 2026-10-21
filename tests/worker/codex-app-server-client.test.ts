@@ -191,9 +191,6 @@ itPosix('passes an empty structured reply on in one turn and logs counts, never 
   }
 });
 
-// Never pay twice (Phase 1): the completed turn was billed, so its missing
-// agent message is an output failure after ONE turn, passed on to the session
-// as an empty reply (queryObserverTurn); it no longer earns an in-place resend.
 itPosix('passes a turn without an agent message on as an empty reply, without a second turn', async () => {
   const fake = createFakeCodex({ mode: 'missing-message' });
   const client = new CodexAppServerClient({ nativeCodexHome: fake.authHome });
@@ -374,7 +371,6 @@ describe('CodexAppServerClient transport', () => {
         timeoutMs: 5_000,
       }).then(() => null, (rejection: unknown) => rejection as Error & { code?: string });
       expect(error?.message).toMatch(/unexpected instruction sources/);
-      // Coded, so it is classified as setup the user fixes, not a transport blip.
       expect(error?.code).toBe(CODEX_ISOLATION_UNATTESTED_CODE);
     } finally {
       await client.close();

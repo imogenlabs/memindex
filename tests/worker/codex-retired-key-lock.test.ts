@@ -1,9 +1,3 @@
-// Contract: an account key left over from upstream's retired hosted service is
-// never sent anywhere. Codex authenticates with the user's own ChatGPT login
-// through the Codex CLI, so no Codex path may carry that key: not the
-// app-server child's environment, not a request, and not the settings written
-// when Codex is selected, which must leave the saved configuration as it was
-// for a switch back.
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { Request, Response } from 'express';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
@@ -40,7 +34,6 @@ describe('Codex never carries a retired hosted-service key', () => {
     prior = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf-8') : undefined;
     savedProvider = process.env.MEMINDEX_PROVIDER;
     delete process.env.MEMINDEX_PROVIDER;
-    // A Pro install: memory on the gateway, with its account-delivered key.
     writeFileSync(settingsPath, JSON.stringify({
       MEMINDEX_PROVIDER: 'openrouter',
       MEMINDEX_OPENROUTER_BASE_URL: RETIRED_URL,
@@ -93,7 +86,6 @@ describe('Codex never carries a retired hosted-service key', () => {
     expect(flat.MEMINDEX_PROVIDER).toBe('codex');
     expect(flat.MEMINDEX_OPENROUTER_BASE_URL).toBe(RETIRED_URL);
     expect(flat.MEMINDEX_OPENROUTER_API_KEY).toBe(RETIRED_KEY);
-    // The key was not copied into any Codex setting.
     for (const [key, value] of Object.entries(flat)) {
       if (key.startsWith('MEMINDEX_CODEX_')) expect(value).not.toBe(RETIRED_KEY);
     }

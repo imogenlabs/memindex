@@ -34,7 +34,6 @@ const LOG_COMPONENTS: { key: LogComponent; label: string; icon: string; color: s
   { key: 'OTHER', label: 'Other', icon: '🧩', color: '#8b949e' },
 ];
 
-// The logger has more components than there are chips; the rest are filtered by the Other chip.
 const LISTED_COMPONENT_KEYS = new Set<string>(LOG_COMPONENTS.map(component => component.key));
 
 function parseLogLine(line: string): ParsedLogLine {
@@ -178,9 +177,6 @@ export function LogsDrawer({ isOpen, onClose }: LogsDrawerProps) {
       if (request === requestSeqRef.current) setLogs('');
     } catch (err) {
       if (controller.signal.aborted) {
-        // Abort only says that the acknowledgment was lost: the worker may
-        // already have cleared the file. Reconcile even with auto-refresh off,
-        // keeping this operation's request ownership and a bounded read.
         const reconciliation = new AbortController();
         const reconciliationTimeout = setTimeout(() => reconciliation.abort(), 5000);
         try {
@@ -417,7 +413,7 @@ export function LogsDrawer({ isOpen, onClose }: LogsDrawerProps) {
         </div>
       </div>
 
-      {/* Filter Bar */}
+      {}
       <div className="console-filters">
         <div className="console-filter-section">
           <span className="console-filter-label">Quick:</span>

@@ -15,13 +15,7 @@ import {
 import { USER_SETTINGS_PATH } from '../../src/shared/paths.js';
 import { logger } from '../../src/utils/logger.js';
 
-// Quota-aware wall-clock guard (#2234).
-//
-// Subscription users (cli/oauth) get aborted when they cross per-window
-// utilization thresholds, plus a reset-grace buffer for the rolling 5h
-// window. API-key users are exempt because they authorized per-call spend.
-
-const FIXED_NOW = 1_700_000_000_000; // arbitrary epoch ms anchor
+const FIXED_NOW = 1_700_000_000_000;
 
 function freshStore(): RateLimitStore {
   return new RateLimitStore();
@@ -86,10 +80,9 @@ describe('RateLimitStore', () => {
 
     const snap = store.getMostRecentByWindow(FIXED_NOW);
     expect(snap.seven_day?.expired).toBe(true);
-    expect(snap.seven_day?.utilization).toBe(0.93); // last reading stays visible, marked as dead
+    expect(snap.seven_day?.utilization).toBe(0.93);
     expect(snap.five_hour?.expired).toBeUndefined();
-    expect(snap.seven_day_opus?.expired).toBeUndefined(); // no reset: cannot tell, not flagged
-    // The stored entry stays raw: set()'s rejection de-dupe still sees it.
+    expect(snap.seven_day_opus?.expired).toBeUndefined();
     expect(store.get('seven_day')).not.toHaveProperty('expired');
   });
 });
@@ -129,7 +122,7 @@ describe('shouldAbortForQuota — api_key auth', () => {
     store.set({
       rateLimitType: 'five_hour',
       utilization: 0.92,
-      resetsAt: FIXED_NOW + 60_000, // 1 min away
+      resetsAt: FIXED_NOW + 60_000,
     });
     const decision = shouldAbortForQuota('api_key', store, FIXED_NOW);
     expect(decision.abort).toBe(false);
@@ -143,10 +136,6 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
     store = freshStore();
   });
 
-  // seven_day_overage_included is Claude Code's per-model "Fable limit". The CLI
-  // reports its figure on every response of an account that has the bucket,
-  // whatever model the request used, and a figure above 1 is usage that
-  // legitimately ran past the cap. A Haiku observer does not draw on it (#4132).
   it('does not pause on the overage-included figure another model spent', () => {
     store.set({
       rateLimitType: 'five_hour',
@@ -163,8 +152,6 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
   });
 
   it('does not pause on an overage-included warning, even past the cap', () => {
-    // The CLI derives this warning from the bucket's surpassed-threshold
-    // header, which carries no model scope: a Haiku response can bring it.
     store.set({
       rateLimitType: 'seven_day_overage_included',
       status: 'allowed_warning',
@@ -251,7 +238,7 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
       rateLimitType: 'five_hour',
       status: 'rejected',
       utilization: 1,
-      resetsAt: Math.floor(FIXED_NOW / 1000) - 60, // epoch seconds, already reset
+      resetsAt: Math.floor(FIXED_NOW / 1000) - 60,
     });
     const decision = shouldAbortForQuota(cliAuth, store, FIXED_NOW);
     expect(decision.abort).toBe(false);
@@ -313,7 +300,7 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
     store.set({
       rateLimitType: 'five_hour',
       utilization: 0.94,
-      resetsAt: FIXED_NOW + 60 * 60 * 1000, // 1h away
+      resetsAt: FIXED_NOW + 60 * 60 * 1000,
     });
     const decision = shouldAbortForQuota(cliAuth, store, FIXED_NOW);
     expect(decision.abort).toBe(false);
@@ -337,7 +324,7 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
     store.set({
       rateLimitType: 'five_hour',
       utilization: 0.90,
-      resetsAt: FIXED_NOW + 10 * 60 * 1000, // 10 min
+      resetsAt: FIXED_NOW + 10 * 60 * 1000,
     });
     const decision = shouldAbortForQuota(cliAuth, store, FIXED_NOW);
     expect(decision.abort).toBe(true);
@@ -349,20 +336,17 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
     store.set({
       rateLimitType: 'five_hour',
       utilization: 0.90,
-      resetsAt: FIXED_NOW + 30 * 60 * 1000, // 30 min
+      resetsAt: FIXED_NOW + 30 * 60 * 1000,
     });
     const decision = shouldAbortForQuota(cliAuth, store, FIXED_NOW);
     expect(decision.abort).toBe(false);
   });
 
   it('aborts on five_hour at 0.90 with resetsAt reported in epoch seconds, 10 min away (grace buffer)', () => {
-    // Claude Code has been observed writing resetsAt in epoch seconds
-    // (see the doc comment on minutesUntilReset). The grace-buffer check
-    // must normalize units the same way minutesUntilReset does.
     store.set({
       rateLimitType: 'five_hour',
       utilization: 0.90,
-      resetsAt: Math.floor((FIXED_NOW + 10 * 60 * 1000) / 1000), // 10 min away, epoch seconds
+      resetsAt: Math.floor((FIXED_NOW + 10 * 60 * 1000) / 1000),
     });
     const decision = shouldAbortForQuota(cliAuth, store, FIXED_NOW);
     expect(decision.abort).toBe(true);
@@ -379,8 +363,6 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
   });
 
   it('skips reset-grace check when utilization is below the floor', () => {
-    // resetsAt within grace window but util well below the 0.85 floor —
-    // no point aborting on a window that just reset.
     store.set({
       rateLimitType: 'five_hour',
       utilization: 0.10,
@@ -395,7 +377,6 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
     store.set({ rateLimitType: 'seven_day_opus', utilization: 0.99 });
     const decision = shouldAbortForQuota(cliAuth, store, FIXED_NOW);
     expect(decision.abort).toBe(true);
-    // five_hour is checked first per the iteration order.
     expect(decision.window).toBe('five_hour');
   });
 
@@ -404,11 +385,6 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
     expect(decision.abort).toBe(false);
   });
 
-  // The decision says what kind of stop it is: the provider's own
-  // refusal (`quota_exhausted`) or memindex's precautionary guard
-  // (`quota_guard`). The ledger renders the two differently, so the guard must
-  // never be booked as a spent allowance, and a refusal must never be hidden
-  // behind an earlier window's precaution.
   it('still reports a provider rejection below the weekly reserve threshold as exhausted', () => {
     store.set({ rateLimitType: 'seven_day', utilization: 0.5, status: 'rejected' });
     const decision = shouldAbortForQuota(cliAuth, store, FIXED_NOW);
@@ -444,9 +420,6 @@ describe('shouldAbortForQuota — cli/oauth auth', () => {
   });
 });
 
-// Quota is per Claude account. MEMINDEX_CLAUDE_CONFIG_DIR can move the
-// observer to another account between spawns, so a snapshot recorded while
-// billing one profile must not abort a generator billing another.
 describe('shouldAbortForQuota — per-account profile scoping', () => {
   const cliAuth = 'Claude Code OAuth token (read from system keychain at spawn) profile=personal';
 
@@ -514,7 +487,6 @@ describe('shouldAbortForQuota — per-account profile scoping', () => {
     const workReset = now + 60_000;
     store.set({ rateLimitType: 'seven_day', status: 'rejected', resetsAt: workReset, profile: 'work' });
 
-    // Account B reports the same reset-only sibling: nothing of A's carries.
     store.set({
       rateLimitType: 'five_hour',
       status: 'allowed',
@@ -524,7 +496,6 @@ describe('shouldAbortForQuota — per-account profile scoping', () => {
     expect(store.get('seven_day')?.status).toBeUndefined();
     expect(store.get('seven_day')?.profile).toBe('personal');
 
-    // Nor does a utilization-only sibling inherit the other account's reset.
     store.set({
       rateLimitType: 'five_hour',
       status: 'allowed',
@@ -535,9 +506,6 @@ describe('shouldAbortForQuota — per-account profile scoping', () => {
   });
 });
 
-// Configurable thresholds (#4230). Settings are read through the env override
-// here, except for the settings.json case; the data dir is pinned to a temp
-// dir by tests/preload.ts.
 describe('shouldAbortForQuota — configurable thresholds', () => {
   const cliAuth = 'Claude Code OAuth token (read from system keychain at spawn)';
   const THRESHOLD_KEYS = [
@@ -612,9 +580,6 @@ describe('shouldAbortForQuota — configurable thresholds', () => {
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 1), FIXED_NOW).abort).toBe(true);
   });
 
-  // A percent such as '93' or a value above 1 would switch the guard off, and
-  // a negative one would stop the observer at once. `Number('')` is 0, so a
-  // blank value must not be read as a threshold of 0 either.
   it.each(['93', '1.5', '-0.1', '0.9x', ''])('%p falls back to the default', (value) => {
     process.env.MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY = value;
     expect(shouldAbortForQuota(cliAuth, storeAt('seven_day', 0.92), FIXED_NOW).abort).toBe(false);
@@ -647,7 +612,6 @@ describe('shouldAbortForQuota — configurable thresholds', () => {
   });
 
   describe('saved in settings.json', () => {
-    // The data dir is shared by the whole run, so leave the file as it was.
     let savedSettings: string | null = null;
     beforeEach(() => {
       savedSettings = existsSync(USER_SETTINGS_PATH) ? readFileSync(USER_SETTINGS_PATH, 'utf-8') : null;
@@ -671,9 +635,6 @@ describe('shouldAbortForQuota — configurable thresholds', () => {
   });
 });
 
-// The generator's exit path sees only `quota:<window>` on the abort reason and
-// rebuilds the pause from the snapshot, so the ledger and the cooldown notice
-// carry the guard's own words instead of a generic "allowance exhausted".
 describe('explainQuotaAbort', () => {
   it('rebuilds the reserve guard behind a quota:<window> abort', () => {
     const store = freshStore();
@@ -703,8 +664,6 @@ describe('explainQuotaAbort', () => {
   });
 });
 
-// usage_limit_hit telemetry: one event per exhausted window, never one per
-// observer request against the wall.
 describe('RateLimitStore.set → new-rejection signal', () => {
   it('reports the first rejected snapshot for a window', () => {
     const store = freshStore();
@@ -743,8 +702,6 @@ describe('RateLimitStore.set → new-rejection signal', () => {
   it('dedupes rejection telemetry when the same exhaustion arrives in different reset units', () => {
     const store = freshStore();
     const resetSec = Math.floor(FIXED_NOW / 1000) + 3_600;
-    // Claude Code writes epoch seconds; the SDK documents epoch ms. One
-    // exhaustion must stay one usage_limit_hit whichever unit arrives.
     expect(store.set({ rateLimitType: 'seven_day', status: 'rejected', resetsAt: resetSec })).toBe(true);
     expect(store.set({ rateLimitType: 'seven_day', status: 'rejected', resetsAt: resetSec * 1000 })).toBe(false);
     expect(store.set({ rateLimitType: 'seven_day', status: 'rejected', resetsAt: resetSec })).toBe(false);
@@ -778,13 +735,10 @@ describe('RateLimitStore.set → new-rejection signal', () => {
   });
 });
 
-// The CLI names only the binding window in `rateLimitType`; every other
-// window's live figure arrives in `unifiedWindows` (#4076).
 describe('RateLimitStore.set → unifiedWindows', () => {
   const cliAuth = 'Claude Code OAuth token (read from system keychain at spawn)';
-  const sevenDayResetsAt = Math.floor(FIXED_NOW / 1000) + 3 * 86_400; // epoch seconds, still ahead
+  const sevenDayResetsAt = Math.floor(FIXED_NOW / 1000) + 3 * 86_400;
 
-  // Shape observed from Claude Code 2.1.281 on the wire.
   const fiveHourEvent: RateLimitInfo = {
     status: 'allowed',
     resetsAt: Math.floor(FIXED_NOW / 1000) + 3_600,
@@ -844,7 +798,6 @@ describe('RateLimitStore.set → unifiedWindows', () => {
 
   it('preserves the cached reset when a sibling snapshot only refreshes utilization', () => {
     const store = freshStore();
-    // set() stamps real time, so the cached reset must be ahead of it.
     const now = Date.now();
     const resetsAt = now + 10 * 60_000;
     store.set({
@@ -875,10 +828,9 @@ describe('RateLimitStore.set → unifiedWindows', () => {
       rateLimitType: 'seven_day',
       status: 'allowed_warning',
       utilization: 0.98,
-      resetsAt: now - 60_000, // last week's window, already reset
+      resetsAt: now - 60_000,
     });
 
-    // A sibling figure with no reset time, as seen on the wire in #3606.
     store.set({
       rateLimitType: 'five_hour',
       status: 'allowed',
@@ -1086,9 +1038,6 @@ describe('RateLimitStore.set → unifiedWindows', () => {
     expect(shouldAbortForQuota(cliAuth, store, now)).toEqual({ abort: false });
   });
 
-  // A present but malformed field voids the entry: half of a corrupt snapshot
-  // must not replace a good reading (the old guard refreshed five_hour to 0.2
-  // from an entry whose reset time was the string 'soon').
   it('ignores malformed unified window data without corrupting existing buckets', () => {
     const store = freshStore();
     store.set({
@@ -1115,8 +1064,6 @@ describe('RateLimitStore.set → unifiedWindows', () => {
     expect(store.size).toBe(2);
   });
 
-  // The void is for SIBLING refreshes only: the event's own window keeps the
-  // finite half, so a malformed reset time cannot disarm the quota guard.
   it('keeps the finite half of a malformed entry for the event\'s own window', () => {
     const cliAuth = 'Claude Code OAuth token (read from system keychain at spawn)';
     const store = freshStore();
@@ -1206,9 +1153,6 @@ describe('buildUsageLimitHitProps', () => {
   });
 });
 
-// The SDK emits `{ type: 'rate_limit_event', rate_limit_info }` (SDKRateLimitEvent
-// in sdk.d.ts). The original guard matched a `system` message with subtype
-// `rate_limit`, which the SDK never sends, so the whole quota path was dead.
 describe('extractRateLimitInfo', () => {
   const info: RateLimitInfo = { status: 'rejected', rateLimitType: 'five_hour', resetsAt: FIXED_NOW + 60_000 };
 

@@ -4,7 +4,6 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { writeContextFile } from '../src/utils/cursor-utils';
 
-// Read-back helper for verifying writeContextFile output.
 function readContextFile(workspacePath: string): string | null {
   const rulesFile = join(workspacePath, '.cursor', 'rules', 'memindex-context.mdc');
   if (!existsSync(rulesFile)) return null;
@@ -25,7 +24,6 @@ describe('Cursor Context Update', () => {
     try {
       rmSync(tempDir, { recursive: true, force: true });
     } catch {
-      // Ignore cleanup errors
     }
   });
 
@@ -180,11 +178,8 @@ Paragraph 2`;
       writeContextFile(workspacePath, unicodeContext);
 
       const content = readContextFile(workspacePath);
-      // BMP scripts must survive untouched.
       expect(content).toContain('日本語');
       expect(content).toContain('العربية');
-      // Astral emoji are sanitized to BMP so a Claude Code context truncation
-      // can't split a surrogate pair and brick the session.
       expect(content).not.toContain('🚀');
       for (let i = 0; i < content!.length; i++) {
         const code = content!.charCodeAt(i);

@@ -49,15 +49,15 @@ class Commands(unittest.TestCase):
         self.assertEqual(wins.classify_command("git push origin v1.2.3")["tag"], "v1.2.3")
         self.assertEqual(wins.classify_command("git push --tags")["tag"], None)
         self.assertIsNone(wins.classify_command("git push origin main"))
-        self.assertIsNone(wins.classify_command("grep -l 'gh pr merge' *.jsonl | head"))                 # quoted prose
-        self.assertIsNone(wins.classify_command("cat > f.py <<'PY'\nnpm publish\ngh pr merge 1\nPY"))    # heredoc body
+        self.assertIsNone(wins.classify_command("grep -l 'gh pr merge' *.jsonl | head"))
+        self.assertIsNone(wins.classify_command("cat > f.py <<'PY'\nnpm publish\ngh pr merge 1\nPY"))
         self.assertIsNone(wins.classify_command("echo done"))
 
     def test_trailers(self):
         msg = "feat: x\n\nbody\n\nClaude-Session: 0e3f6cc9-3feb-4e4a-b20e-cc3704ef868d\nCo-Authored-By: x"
         self.assertEqual(wins.session_trailers(msg), ["0e3f6cc9-3feb-4e4a-b20e-cc3704ef868d"])
-        self.assertEqual(wins.session_trailers("Session: 0e3f6cc9-3feb-4e4a-b20e-cc3704ef868d"), [])                      # G13: Session: ignored
-        self.assertEqual(wins.session_trailers("Claude-Session: https://x/0e3f6cc9"), [])                                  # non-bare rejected
+        self.assertEqual(wins.session_trailers("Session: 0e3f6cc9-3feb-4e4a-b20e-cc3704ef868d"), [])
+        self.assertEqual(wins.session_trailers("Claude-Session: https://x/0e3f6cc9"), [])
         self.assertEqual(wins.session_trailers("Claude-Session: abc def"), []); self.assertEqual(wins.session_trailers("Claude-Session: (abc)"), [])
         self.assertEqual(wins.session_trailers("Claude-Session: a\nClaude-Session: a\nClaude-Session: b"), ["a", "b"])
 
@@ -115,8 +115,8 @@ class Build(Transcripts):
         self.assertEqual(block["praise_n"], 0); self.assertEqual([d["day_pt"] for d in by_day], DAYS)
         self.assertEqual([d["count"] for d in by_day], [2, 0, 0]); self.assertTrue(all(d["usd"] is None for d in by_day))
         by_key = {i["key"]: i for i in block["items"]}
-        self.assertEqual(by_key["o/r#4125"]["title"], "PR #4125 merged to main: x")                # observation title, never hand-written
-        self.assertEqual(by_key["o/r#5"]["title"], "o/r#5")                                        # no title source yet: the key itself
+        self.assertEqual(by_key["o/r#4125"]["title"], "PR #4125 merged to main: x")
+        self.assertEqual(by_key["o/r#5"]["title"], "o/r#5")
 
     def test_pr_in_transcript_and_observation_counts_once(self):
         f = self.write("a.jsonl", tool_lines("cs1", S + 2 * H, "gh pr merge 4125 --repo o/r"))
@@ -148,16 +148,16 @@ class Build(Transcripts):
         rows = {"cs1": [usage_row("cs1", S + H, 1_000_000), usage_row("cs1", S + 2 * H, 2_000_000), usage_row("cs1", S + 7 * H, 4_000_000), usage_row("cs1", S + 20 * H, 8_000_000)]}
         block, by_day = self.build([], self.ship(1) + self.ship(2), rows=rows, gh=gh)
         w1, w2 = block["items"]
-        self.assertEqual((w1["usd"], w2["usd"]), (3.0, 4.0))                                # each turn once; the turn after both wins is unattributed
+        self.assertEqual((w1["usd"], w2["usd"]), (3.0, 4.0))
         self.assertEqual((w1["turns_n"], w2["turns_n"], w1["sessions_n"]), (2, 1, 1))
         self.assertEqual(block["cost_status"], "session_linked"); self.assertEqual(block["total_attributed_usd"], 7.0)
         self.assertEqual(w1["cost_label"], "ESTIMATED · session-linked"); self.assertEqual(w1["cost_basis"], "estimated_usage")
-        self.assertEqual(w2["linked_sessions"], ["cs1"])                                    # the `Session: cs2` line was ignored (G13)
+        self.assertEqual(w2["linked_sessions"], ["cs1"])
         self.assertEqual(w1["tokens"]["input"], 2000); self.assertEqual(by_day[0]["usd"], 7.0)
 
     def test_replica_session_win_is_extrapolated_only_with_link(self):
         gh = fake_gh({"o/r#1": dict(mergedAt=iso(S + 5 * H), url="u", title="t", commits=[dict(messageHeadline="x", messageBody="Claude-Session: cs2")])})
-        block, _ = self.build([], self.ship(1), gh=gh, ratio=2.0)                            # 2 micro-dollars per observer token
+        block, _ = self.build([], self.ship(1), gh=gh, ratio=2.0)
         w = block["items"][0]
         self.assertEqual((w["cost_status"], w["cost_basis"], w["usd"]), ("session_linked", "extrapolated", 0.0))
         self.assertIn("EXTRAPOLATED (low confidence)", w["cost_label"])
@@ -168,17 +168,16 @@ class Build(Transcripts):
         self.assertEqual((block["items"][0]["cost_status"], block["items"][0]["usd"], block["items"][0]["cost_basis"]), ("unmeasured", None, None))
 
     def test_finished_work_is_not_a_win(self):
-        block, by_day = self.build([], [])                       # completed sessions exist in sessions(), but no merge/publish evidence
+        block, by_day = self.build([], [])
         self.assertEqual(block["items"], []); self.assertEqual([d["count"] for d in by_day], [0, 0, 0])
 
-    # ---- read-only GitHub merged-PR source ----
     def test_gh_list_adds_wins_dedupes_and_labels_source(self):
         f = self.write("a.jsonl", tool_lines("cs1", S + 2 * H, "gh pr merge 4125 --repo o/r"))
         lister = lambda repo, s, e: ([dict(number=4125, title="from github", url="https://github.com/o/r/pull/4125", ts_ms=S + 3 * H),
                                       dict(number=4200, title="only on github", url="https://github.com/o/r/pull/4200", ts_ms=S + 30 * H)], "ok")
         block, by_day = self.build([f], self.ship(4125), gh_list=lister)
         keys = {i["key"]: i for i in block["items"]}
-        self.assertEqual(sorted(keys), ["o/r#4125", "o/r#4200"])                                   # 4125 counted once across three sources
+        self.assertEqual(sorted(keys), ["o/r#4125", "o/r#4200"])
         self.assertEqual(set(keys["o/r#4125"]["sources"]), {"transcript", "ship_observation", wins.GH_SOURCE}); self.assertTrue(keys["o/r#4125"]["confirmed"])
         self.assertEqual((keys["o/r#4200"]["sources"], keys["o/r#4200"]["title"], keys["o/r#4200"]["usd"], keys["o/r#4200"]["cost_status"]), ([wins.GH_SOURCE], "only on github", None, "unmeasured"))
         src = block["sources"][wins.GH_SOURCE]; self.assertEqual((src["status"], src["found"], src["repos"]["o/r"]["status"]), ("ok", 2, "ok"))
@@ -190,7 +189,7 @@ class Build(Transcripts):
             block, _ = self.build([f], gh_list=lambda repo, s, e, r=reason: ([], r))
             src = block["sources"][wins.GH_SOURCE]
             self.assertEqual((src["status"], src["repos"]["o/r"]["status"], src["repos"]["o/r"]["found"]), ("unavailable", reason, None), reason)
-            self.assertEqual(len(block["items"]), 1)                                                # the other sources still ship
+            self.assertEqual(len(block["items"]), 1)
         block, _ = self.build([f], gh=fake_gh({}), gh_list=None)
         self.assertEqual(block["sources"][wins.GH_SOURCE]["repos"]["o/r"]["status"], "unavailable (gh disabled for this run)")
 
@@ -198,7 +197,7 @@ class Build(Transcripts):
         rows = [dict(number=1, title="a", url="u1", mergedAt=iso(S)), dict(number=2, title="b", url="u2", mergedAt=iso(E)), dict(number=3, title="c", url="u3", mergedAt=iso(E - 1000)), dict(number=4, title="no merge", url="u4", mergedAt=None)]
         ok = lambda cmd, **k: type("R", (), dict(returncode=0, stdout=json.dumps(rows), stderr=""))()
         out, st = wins.gh_merged_prs("o/r", S, E, run=ok)
-        self.assertEqual((st, [x["number"] for x in out]), ("ok", [1, 3]))                        # start inclusive, end exclusive, unmerged dropped
+        self.assertEqual((st, [x["number"] for x in out]), ("ok", [1, 3]))
         def missing(cmd, **k): raise FileNotFoundError("gh")
         self.assertEqual(wins.gh_merged_prs("o/r", S, E, run=missing), ([], "gh missing"))
         auth = lambda cmd, **k: type("R", (), dict(returncode=4, stdout="", stderr="To get started with GitHub CLI, please run:  gh auth login"))()
@@ -210,7 +209,7 @@ class Build(Transcripts):
         seen = []
         def spy(cmd, **k): seen.append(cmd); return ok(cmd)
         wins.gh_merged_prs("o/r", S, E, run=spy)
-        self.assertEqual(seen[0][:6], ["gh", "pr", "list", "--repo", "o/r", "--state"]); self.assertEqual(seen[0][1:3], ["pr", "list"]); self.assertNotIn("merge", seen[0][2])   # read-only: list, never merge
+        self.assertEqual(seen[0][:6], ["gh", "pr", "list", "--repo", "o/r", "--state"]); self.assertEqual(seen[0][1:3], ["pr", "list"]); self.assertNotIn("merge", seen[0][2])
 
     def test_publish_from_transcript_and_observation_dedup(self):
         f = self.write("a.jsonl", tool_lines("cs1", S + 2 * H, "npm publish", "npm notice Publishing to https://registry.npmjs.org/\n+ memindex@13.25.3"))

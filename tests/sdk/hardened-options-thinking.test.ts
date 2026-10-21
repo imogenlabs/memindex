@@ -15,8 +15,6 @@ describe('buildHardenedSdkOptions thinking policy', () => {
   it('disables thinking for Observer sessions', () => {
     const opts = build('Observer');
     expect(opts.thinking).toEqual({ type: 'disabled' });
-    // `thinkingConfig` is the SDK's internal transport field; query() ignores it
-    // when passed as an option, so setting it silently leaves thinking on.
     expect('thinkingConfig' in opts).toBe(false);
   });
 

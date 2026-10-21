@@ -86,14 +86,10 @@ export async function exportMemories(query: string, outputFile: string, project?
   summaries.forEach((s) => {
     if (s.memory_session_id) memorySessionIds.add(s.memory_session_id);
   });
-  // Prompt search rows carry their joined SDK session's memory identity too.
-  // A prompt-only export still needs that parent for project/platform ownership.
   prompts.forEach((p) => {
     if (p.memory_session_id) memorySessionIds.add(p.memory_session_id);
   });
 
-  // Prompt IDs resolve their actual foreign-key parents even before the SDK
-  // has registered a memory ID; never infer ownership from content ID alone.
   const promptIds = prompts.map(p => p.id).filter((id): id is number =>
     typeof id === 'number' && Number.isSafeInteger(id) && id > 0);
 
@@ -137,8 +133,6 @@ export async function exportMemories(query: string, outputFile: string, project?
     const code = (error as NodeJS.ErrnoException).code;
     if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
   }
-  // Devices and pipes are streams, not replaceable files. Keep their native
-  // write behavior; only regular file destinations use atomic replacement.
   if (streamTarget) writeFileSync(outputFile, JSON.stringify(exportData, null, 2));
   else writeJsonFileAtomic(outputFile, exportData);
 

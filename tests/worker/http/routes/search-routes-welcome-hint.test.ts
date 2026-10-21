@@ -30,13 +30,10 @@ import { resolveConfigDirProfileKey } from '../../../../src/shared/EnvManager.js
 import { getProjectContext } from '../../../../src/utils/project-name.js';
 import { buildWorkStateContextSection } from '../../../../src/services/context/sections/WorkStateRenderer.js';
 
-// The route reads the ledger from paths.dataDir() (MEMINDEX_DATA_DIR, set to a
-// per-run temp dir by tests/preload.ts), so write it there for the health case.
 const observerHealthPath = join(realPaths.paths.dataDir(), OBSERVER_HEALTH_FILENAME);
 
 let loggerSpies: ReturnType<typeof spyOn>[] = [];
 
-// What every response leads with while nothing has been written: the rule, then "Nothing open yet."
 const EMPTY_WORK_STATE_SECTION = buildWorkStateContextSection([], 0);
 const workStateEntriesStub = mock((): any[] => []);
 
@@ -135,15 +132,11 @@ describe('SearchRoutes Welcome Hint', () => {
     expect(body).toContain('Memory injection starts on your second session in a project.');
     expect(body).toContain('disappears once the first observation lands');
     expect(body).not.toContain('Welcome');
-    // No hosted-service promo and no leftover template placeholder.
     expect(body).not.toMatch(/trial|cmem\.ai|\{pro_trial_line\}/i);
     expect(generateContextStub).not.toHaveBeenCalled();
   });
 
   it('appends the observer-health warning to the welcome hint when the observer is failing', async () => {
-    // A user whose observer has failed since install has zero observations, so
-    // the welcome-hint early return is the ONLY context they ever see. The
-    // health warning must ride along with it, not wait for generateContext.
     mkdirSync(realPaths.paths.dataDir(), { recursive: true });
     writeFileSync(observerHealthPath, JSON.stringify({
       consecutiveFailures: OBSERVER_UNHEALTHY_FAILURE_THRESHOLD,
@@ -172,8 +165,6 @@ describe('SearchRoutes Welcome Hint', () => {
     expect(body).toContain('What to do: It resets on the 1st. Upgrade or add credits to keep going now.');
     expect(body).toContain('# memindex status');
     expect(body).toContain('disappears once the first observation lands');
-    // Hint first, warning second — same order as normal context, so the
-    // warning is the last thing on screen rather than the first thing scrolled off.
     expect(body.indexOf('# memindex status')).toBeLessThan(body.indexOf('What to do:'));
     expect(generateContextStub).not.toHaveBeenCalled();
   });
@@ -190,7 +181,7 @@ describe('SearchRoutes Welcome Hint', () => {
       quotaCooldown: {
         active: true,
         provider: 'claude',
-        profile: resolveConfigDirProfileKey(), // pauses the account selected now
+        profile: resolveConfigDirProfileKey(),
         armedAt: Date.now() - 60_000,
         until: Date.now() + 20 * 60_000,
         window: 'five_hour',
@@ -369,8 +360,6 @@ describe('SearchRoutes Welcome Hint', () => {
       countQueryStub = mock(() => ({ count: 7 }));
       prepareStub = mock(() => ({ get: countQueryStub }));
       mockSessionStore = { db: { prepare: prepareStub }, getWorkStateEntries: workStateEntriesStub };
-      // Both request keys are checkout aliases. Match the scope annotation
-      // supplied by SessionStore.getWorkStateEntries for those explicit keys.
       workStateEntriesStub.mockImplementation(() => releaseEntries().map(entry => ({
         ...entry, scope_project: '/path/worktree',
       })));
@@ -385,8 +374,6 @@ describe('SearchRoutes Welcome Hint', () => {
       expect(body).toStartWith('# Work state: your to-do lists and working state');
       expect(body).toContain('\n\nStill open:\n- release: version=13.25.3, status=active, updated 1 minute ago\n  - [todo] publish, updated 1 minute ago');
       expect(body).toEndWith('\n\nCONTEXT_FROM_GENERATOR');
-      // The budget is reserved for the section as rendered with its time
-      // placeholders (cacheable form), which are never shorter than the filled text.
       const renderedEntries = (workStateEntriesStub.mock.results[0] as { value: any[] }).value;
       const placeholderSectionLength = buildWorkStateContextSection(renderedEntries, 'placeholders').length;
       const filledSectionLength = body.length - '\n\nCONTEXT_FROM_GENERATOR'.length;
@@ -408,8 +395,6 @@ describe('SearchRoutes Welcome Hint', () => {
       expect(body.indexOf('Still open:')).toBeLessThan(body.indexOf('# memindex status'));
     });
 
-    // #4606: a host that tracks work its own way can turn the section off, so
-    // the agent is not told to use a to-do tool instead of the host's.
     it('leaves the work state out when MEMINDEX_WORK_STATE_ENABLED=false', async () => {
       process.env.MEMINDEX_WORK_STATE_ENABLED = 'false';
       countQueryStub = mock(() => ({ count: 7 }));
@@ -458,9 +443,6 @@ describe('SearchRoutes Welcome Hint', () => {
     });
   });
 
-  // A host that cannot run the project resolver itself (the in-process OMP
-  // hook, #3556) sends its cwd; the route reads the keys the CLI context hook
-  // would send for that checkout.
   describe('from a host cwd (#3556)', () => {
     let checkout: string;
 
@@ -485,7 +467,6 @@ describe('SearchRoutes Welcome Hint', () => {
       const res = createMockRes();
 
       handler({ query: { cwd: checkout } } as unknown as Request, res as unknown as Response);
-      // The route asks git for the checkout's keys without blocking, so it answers a little later.
       for (let waited = 0; (generateContextStub as any).mock.calls.length === 0 && waited < 3000; waited += 10) {
         await new Promise(resolve => setTimeout(resolve, 10));
       }

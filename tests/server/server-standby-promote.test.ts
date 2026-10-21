@@ -1,8 +1,3 @@
-/**
- * Daemon side: an updated worker waits in standby on a free port and
- * moves onto the worker port only when the launcher promotes it. Real Server
- * instances on ephemeral loopback ports; no worker, no data folder.
- */
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import net from 'net';
 import { logger } from '../../src/utils/logger.js';
@@ -42,7 +37,6 @@ async function promote(port: number): Promise<Response> {
   return fetch(`http://127.0.0.1:${port}/api/admin/promote`, { method: 'POST' });
 }
 
-/** True when a new TCP connection to the port is refused, i.e. nothing listens there. */
 async function refused(port: number): Promise<boolean> {
   return new Promise(resolve => {
     const socket = net.connect(port, '127.0.0.1');

@@ -1,9 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Jobs are enqueued onto, and processed from, the server's own
-// BullMQ lanes. The queue is a recording fake (no Redis); the outbox rows,
-// the processor and the tenant checks run against real Postgres.
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import type { Job } from 'bullmq';
 import type pg from 'pg';
@@ -45,7 +39,7 @@ describe('summary and reindex run on the server queue lanes', () => {
   let observationId: string;
 
   beforeEach(async () => {
-    schemaName = await createIsolatedSchema(testDatabaseUrl, 'amem9_lanes');
+    schemaName = await createIsolatedSchema(testDatabaseUrl, 'lanes');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     const client = await pool.connect();
     try { await bootstrapServerPostgresSchema(client); } finally { client.release(); }
@@ -80,11 +74,9 @@ describe('summary and reindex run on the server queue lanes', () => {
     const job = await storage.observationGenerationJobs.getByIdForScope({ id: result.outbox.id, projectId, teamId });
     expect(job?.status).toBe('completed');
 
-    // The content is intact and still found by search.
     const hits = await storage.observations.search({ projectId, teamId, query: 'zebra', limit: 5 });
     expect(hits.map(h => h.id)).toEqual([observationId]);
 
-    // Running the same delivery again does nothing.
     expect((await new ReindexObservationProcessor({ pool }).process(asJob(queue.added[0]!))).status).toBe('skipped');
   });
 

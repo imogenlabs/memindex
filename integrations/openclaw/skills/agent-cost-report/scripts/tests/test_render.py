@@ -35,14 +35,14 @@ class Fixtures(unittest.TestCase):
         for name, h in self.pages.items():
             body = re.sub(r'<span class="ex">.*?</span>', "", h)
             bad = [m for m in MONEY.findall(body) if not TWO_DEC.fullmatch(m)]
-            self.assertEqual(bad, [], name); self.assertNotIn(chr(0xA2), h, name)   # no cent sign anywhere
+            self.assertEqual(bad, [], name); self.assertNotIn(chr(0xA2), h, name)
             self.assertIn("Measured provider spend: unavailable", h, name)
 
     def test_layout_order_tiles_and_links(self):
         for name, h in self.pages.items():
             i_hero, i_wm, i_rib = h.find('class="hero'), h.find('class="wins-mistakes'), h.find('class="ribbon')
             self.assertTrue(0 <= i_hero < i_wm, name)
-            self.assertTrue(i_rib == -1 or i_wm < i_rib, name)               # the ribbon is absent only when nothing is priced
+            self.assertTrue(i_rib == -1 or i_wm < i_rib, name)
             self.assertLessEqual(h.count('class="behavior-tile'), 4, name)
             self.assertEqual(h.count("Cost of mistakes"), 1, name)
             for frag in set(re.findall(r'href="#((?:win|mistakes)-[^"]+)"', h)): self.assertIn(f'id="{frag}"', h, f"{name}: {frag}")
@@ -51,7 +51,7 @@ class Fixtures(unittest.TestCase):
 
     def test_day_chart_and_empty_days(self):
         one, empty, thirty = self.pages["report-1day.json"], self.pages["report-empty.json"], self.pages["report-30day.json"]
-        self.assertEqual(one.count('class="cax"'), 1 + 1)                     # one day column label + one timeline label
+        self.assertEqual(one.count('class="cax"'), 1 + 1)
         self.assertIn("no agent work", empty); self.assertIn("Nothing finished yet", empty)
         self.assertIn("No merged PR or published version found", empty)
         self.assertGreater(thirty.count("no agent work"), 20)
@@ -59,7 +59,7 @@ class Fixtures(unittest.TestCase):
     def test_every_money_figure_in_hero_has_a_tag(self):
         for name, h in self.pages.items():
             hero = h[h.find('class="hero'): h.find('class="wins-mistakes')]
-            self.assertGreaterEqual(hero.count('class="est'), len(MONEY.findall(hero)) - 1, name)   # the "each" figure shares the hero tag
+            self.assertGreaterEqual(hero.count('class="est'), len(MONEY.findall(hero)) - 1, name)
 
     def test_deterministic(self):
         for f in FIXTURES: self.assertEqual(render.page(load(f)), render.page(load(f)))
@@ -95,11 +95,11 @@ class Files(unittest.TestCase):
         p = render.render_file(FIXTURES[0], self.tmp)
         with open(p, "rb") as fh: before = fh.read()
         self.assertIn(b"<!doctype html>", before)
-        d = load(FIXTURES[0]); del d["line_items"]                          # malformed report.json: page() raises KeyError
+        d = load(FIXTURES[0]); del d["line_items"]
         bad = os.path.join(self.tmp, "broken.json")
         with open(bad, "w", encoding="utf-8") as fh: json.dump(d, fh)
         with self.assertRaises(KeyError): render.render_file(bad, self.tmp)
-        with open(p, "rb") as fh: self.assertEqual(fh.read(), before)       # not truncated to 0 bytes (#4250)
+        with open(p, "rb") as fh: self.assertEqual(fh.read(), before)
 
     def test_pdf_skipped_without_chrome(self):
         render.render_file(FIXTURES[0], self.tmp, print_mode=True)
@@ -150,7 +150,7 @@ class ChromeLookup(unittest.TestCase):
     """pdf() on every OS with sys.platform, PATH, the install check and the Chrome process patched: the default
     lookup per platform, and how a Chrome that exits, fails, hangs or keeps running after printing is handled."""
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="acr pdf #")          # a space and a '#' must survive into the file URL
+        self.tmp = tempfile.mkdtemp(prefix="acr pdf #")
         self.addCleanup(shutil.rmtree, self.tmp, True)
         with open(os.path.join(self.tmp, "report.print.html"), "w", encoding="utf-8") as fh: fh.write("<p>report</p>")
 
@@ -191,10 +191,10 @@ class ChromeLookup(unittest.TestCase):
         self.assertEqual(msg, f"pdf: {path}")
         url = fake.cmds[0][-1]
         self.assertEqual(url, Path(self.tmp, "report.print.html").resolve().as_uri())
-        self.assertIn("%23", url); self.assertNotIn(" ", url)              # a raw '#' would start a URL fragment
+        self.assertIn("%23", url); self.assertNotIn(" ", url)
 
     def test_chrome_that_keeps_running_after_printing_is_stopped(self):
-        path, msg, _, fake = self.mac(fake=FakeChrome(exits=False))      # Chrome on macOS writes the PDF, then never exits
+        path, msg, _, fake = self.mac(fake=FakeChrome(exits=False))
         self.assertEqual((path, msg, fake.terminated), (os.path.join(self.tmp, "report.pdf"), f"pdf: {path}", True))
         with open(path, "rb") as fh: self.assertEqual(fh.read(), PDF)
         self.assertFalse(os.path.exists(os.path.join(self.tmp, ".chrome-profile")))
@@ -203,7 +203,7 @@ class ChromeLookup(unittest.TestCase):
         with open(os.path.join(self.tmp, "report.pdf"), "wb") as fh: fh.write(PDF)
         path, msg, _, _ = self.mac(fake=FakeChrome(pdf=b"%PDF-1.4 cut short", stderr=b"\xff\xfe bad flag \xe2\x80\x94 exiting", exit_code=1))
         self.assertIsNone(path); self.assertIn("PDF skipped, HTML is canonical (chrome exit 1:", msg); self.assertIn("bad flag — exiting", msg)
-        with open(os.path.join(self.tmp, "report.pdf"), "rb") as fh: self.assertEqual(fh.read(), PDF)   # not replaced by a partial print
+        with open(os.path.join(self.tmp, "report.pdf"), "rb") as fh: self.assertEqual(fh.read(), PDF)
 
     def test_chrome_that_never_prints_times_out(self):
         path, msg, _, fake = self.mac(fake=FakeChrome(pdf=None, exits=False))

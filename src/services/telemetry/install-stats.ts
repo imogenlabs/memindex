@@ -2,31 +2,15 @@ import { statSync } from 'fs';
 import type { Database } from 'bun:sqlite';
 import { asMs } from './common.js';
 
-/**
- * Aggregate, content-free snapshot of an install's memory database, attached
- * to the worker_started lifecycle event (start + daily heartbeat) and set as
- * person properties on the anonymous install UUID. This is what tells us the
- * real state of the installed base: how big installs are, how long people
- * have had memindex, and whether they are still actively using it.
- *
- * Privacy: counts, a file size, and day-granularity deltas ONLY — never
- * project names, observation text, or anything derived from content. Every
- * key emitted here must also be in the scrub whitelist in
- * src/services/telemetry/scrub.ts.
- */
-
 const DAY_MS = 86_400_000;
 
 export function collectInstallStats(db: Database): Record<string, number> {
   const stats: Record<string, number> = {};
   const now = Date.now();
 
-  // Each block is independently best-effort: a missing table on a fresh or
-  // partially-migrated install drops that block's keys, never the event.
   try {
     collectRowCounts(db, stats);
   } catch {
-    // Table not created yet — counts arrive once the schema exists.
   }
 
   try {
@@ -37,21 +21,16 @@ export function collectInstallStats(db: Database): Record<string, number> {
       stats.install_age_days = Math.max(0, Math.floor((now - firstSession.epoch) / DAY_MS));
     }
   } catch {
-    // No sessions table yet.
   }
 
   try {
     collectObservationActivity(db, stats, now);
   } catch {
-    // No observations table yet.
   }
 
   try {
-    // db.filename is the path the connection actually opened (':memory:' in
-    // tests, where statSync throws and the key is simply omitted).
     stats.db_size_mb = Math.round((statSync(db.filename).size / (1024 * 1024)) * 10) / 10;
   } catch {
-    // In-memory or unreadable database file.
   }
 
   return stats;

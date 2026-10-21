@@ -120,16 +120,6 @@ export function matchesRule(
 ): boolean {
   if (!rule) return true;
 
-  // Every operator below is applied to the ONE value `rule.path` selects, so a
-  // single rule cannot constrain one field by another. `all`/`any` evaluate
-  // sub-rules that each carry their own path, which is what makes a rule like
-  // "role == user AND the content is not an injected preamble" expressible
-  // (#4211). Evaluated before the single-path operators so a nested rule is
-  // decided on its own terms, and so nesting composes.
-  // A malformed composite (an object where a list belongs) is a config typo, and
-  // silently ignoring it would turn a filter into a no-op - the exact failure a
-  // schema author is trying to prevent. Fail closed instead: the event does not
-  // match, so the typo is visible rather than quietly widening ingestion.
   if (rule.all !== undefined) {
     if (!Array.isArray(rule.all)) return false;
     for (const subRule of rule.all) {
@@ -146,11 +136,7 @@ export function matchesRule(
   const value = path ? getValueByPath(entry, path) : undefined;
   const isAbsent = value === undefined || value === null || value === '';
 
-  // Every operator present on the rule must pass (logical AND). This lets a
-  // single rule combine positive and negative conditions (e.g. match a tool
-  // event but exclude guardian/subagent sessions via `not_equals`/`not_in`).
   if (rule.exists !== undefined) {
-    // exists:true → field must be present; exists:false → field must be absent.
     if (rule.exists && isAbsent) return false;
     if (!rule.exists && !isAbsent) return false;
   }
@@ -179,9 +165,6 @@ export function matchesRule(
     if (typeof value === 'string' && value.includes(rule.not_contains)) return false;
   }
 
-  // Literal prefix tests. `not_contains` cannot tell a host-injected preamble
-  // apart from a user who merely mentions the marker somewhere in their
-  // message, and rejecting the latter silently drops a real prompt (#4211).
   if (rule.starts_with !== undefined) {
     if (typeof value !== 'string' || !value.startsWith(rule.starts_with)) return false;
   }

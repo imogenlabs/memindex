@@ -14,34 +14,13 @@ import { resolveTierAlias } from '../model-aliases.js';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { buildHardenedSdkOptions } from '../../../sdk/hardened-options.js';
 
-/**
- * The exact line the Claude Code CLI prints when `--resume <id>` names a
- * session it has no transcript for. In stream-json mode it arrives first as the
- * `errors` entry of an `error_during_execution` result, which
- * `errorFromUnsuccessfulResult` keeps in its message; the Agent SDK can also
- * repeat it inside `Claude Code process exited with code N. stderr: <tail>`
- * (sdk.mjs `formatStderrTail`). The line itself lives in the CLI binary
- * (@anthropic-ai/claude-agent-sdk-darwin-arm64/claude, SDK 0.3.289).
- */
 const SDK_SESSION_RESUME_FAILURE_PATTERN = /No conversation found with session ID/;
 
-/**
- * True only for the SDK's explicit "this session cannot be resumed" failure.
- * Anything else (auth, network, a generic "not found", an abort) must surface
- * as-is rather than silently paying for a fresh prime.
- */
 export function isSessionResumeError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return SDK_SESSION_RESUME_FAILURE_PATTERN.test(message);
 }
 
-/**
- * The error for a terminal SDK result that did not succeed, carrying the
- * result's own text: `errors` on the error subtypes, `result` on an `is_error`
- * success (an API error). The SDK builds its "Claude Code returned an error
- * result" error the same way (sdk.mjs). Keeping that text is what lets
- * `isSessionResumeError` see an expired session, so `query` still reprimes.
- */
 function errorFromUnsuccessfulResult(
   action: 'prime' | 'query',
   resultMessage: { subtype?: string; result?: unknown; errors?: unknown }
@@ -54,7 +33,6 @@ function errorFromUnsuccessfulResult(
   return new Error(`Knowledge ${action} failed (${resultMessage.subtype})${details ? `: ${details}` : ''}`);
 }
 
-/** Per-call options. `abortController` is passed to the Agent SDK's `Options.abortController` (sdk.d.ts). */
 export interface KnowledgeAgentCallOptions {
   abortController?: AbortController;
 }
@@ -120,7 +98,6 @@ export class KnowledgeAgent {
       }
     }
 
-    // Never persist a session whose prime the caller abandoned, even if the SDK ended quietly.
     callOptions.abortController?.signal.throwIfAborted();
 
     if (!successfulResult) {
@@ -149,7 +126,6 @@ export class KnowledgeAgent {
       }
       return result;
     } catch (error) {
-      // The caller walked away; the route logs that once. Not a query failure.
       if (callOptions.abortController?.signal.aborted) throw error;
       if (!isSessionResumeError(error)) {
         if (error instanceof Error) {
@@ -235,7 +211,6 @@ export class KnowledgeAgent {
 
   private getModelId(): string {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-    // Resolve $TIER:<fast|smart|simple|summary> aliases at request time (#2289).
     return resolveTierAlias(settings.MEMINDEX_MODEL, settings);
   }
 

@@ -67,7 +67,6 @@ describe('HookSpool', () => {
     spool.enqueue('observation', first);
     spool.enqueue('observation', { ...first, contentSessionId: 'session-2' });
     spool.enqueue('observation', { ...first, platformSource: 'codex' });
-    // A repeat within the original scope replaces that event only.
     spool.enqueue('observation', { ...first, platformSource: 'Claude Code', toolResponse: 'updated' });
     expect(spoolFiles(spool)).toHaveLength(3);
     const received: string[] = [];
@@ -143,7 +142,6 @@ describe('HookSpool', () => {
     const spool = new HookSpool();
     const summarize = { contentSessionId: 's', platformSource: 'Claude Code', lastAssistantMessage: 'hi', observedModel: 'm' };
     spool.enqueue('summarize', summarize);
-    // Same content, different key order and platform spelling → same file.
     spool.enqueue('summarize', { observedModel: 'm', lastAssistantMessage: 'hi', platformSource: 'claude', contentSessionId: 's' });
     expect(spoolFiles(spool)).toHaveLength(1);
     expect(spoolFiles(spool)[0]).toMatch(/^summarize-[a-f0-9]{64}\.json$/);
@@ -151,7 +149,6 @@ describe('HookSpool', () => {
     spool.enqueue('summarize', { ...summarize, lastAssistantMessage: 'different turn' });
     expect(spoolFiles(spool)).toHaveLength(2);
 
-    // Different session, same text → distinct entries.
     spool.enqueue('summarize', { ...summarize, contentSessionId: 'other' });
     expect(spoolFiles(spool)).toHaveLength(3);
   });
@@ -177,7 +174,6 @@ describe('HookSpool', () => {
     const pastWindowEpochMs = Date.now() - HOOK_SPOOL_RETRY_WINDOW_MS - 60_000;
     const declinedPath = spool.enqueue('session_end', { contentSessionId: 'never-known', platformSource: 'claude' }, pastWindowEpochMs);
     const failingPath = spool.enqueue('summarize', { contentSessionId: 'always-throws', platformSource: 'claude', lastAssistantMessage: 'x' }, pastWindowEpochMs + 1);
-    // Inside the window: still retried.
     spool.enqueue('session_end', { contentSessionId: 'recent-unknown', platformSource: 'claude' }, Date.now() - 60_000);
 
     const result = await spool.drain(entry => {
@@ -201,7 +197,6 @@ describe('HookSpool', () => {
     spool.enqueue('observation', observation('toolu_ok'));
     writeFileSync(join(spool.directory, 'observation-garbage.json'), '{not json');
     writeFileSync(join(spool.directory, 'mystery-kind.json'), JSON.stringify({ kind: 'mystery', payload: { contentSessionId: 's' }, enqueuedAtEpochMs: 1 }));
-    // An interrupted atomic write's temp file is not an entry and is left alone.
     writeFileSync(join(spool.directory, '.observation-x.json.123.abc.tmp'), 'partial');
 
     const accepted: string[] = [];

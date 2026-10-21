@@ -144,11 +144,6 @@ function buildContextOutput(
   return { text: output.join('\n').trimEnd(), timelineStart, timelineEnd, entries, summaryEnd, previousEnd };
 }
 
-/**
- * Telemetry-facing shape of one context injection. Counts, booleans, and our
- * own enum strings only — computed from the same observation set that was
- * rendered, never from user content.
- */
 export interface ContextInjectStats {
   observation_count: number;
   session_count: number;
@@ -205,11 +200,6 @@ function buildInjectStats(
   };
 }
 
-/**
- * Paint every non-blank line, rather than wrapping the block once: session
- * context is long enough to scroll, and a single leading escape leaves the
- * warning uncolored wherever the terminal reflows or the reader scrolls back.
- */
 function paintRed(text: string): string {
   return text
     .split('\n')
@@ -217,39 +207,12 @@ function paintRed(text: string): string {
     .join('\n');
 }
 
-/**
- * Append the observer-health outage warning when the observer is failing,
- * or the quota-cooldown pause notice when the breaker is withholding the
- * generator without a failure streak. Applied to EVERY context path
- * (including empty-state, missing-DB, and the no-memories-yet welcome hint
- * in SearchRoutes) so a multi-hour intentional pause is not silent.
- *
- * BELOW the context, not above it: the timeline runs long, so a warning at the
- * top has already scrolled off by the time the context finishes printing. The
- * last thing rendered is the thing still on screen — and for the model, the
- * closest thing to its first reply.
- */
 export function withObserverHealthWarning(text: string, forHuman: boolean = false): string {
   return appendObserverHealthWarning(observerHealthWarning(forHuman), text);
 }
 
-/**
- * The warning on its own, or `''` when the observer is healthy.
- *
- * Split out so the fitted path can read the health ONCE and then measure the
- * warning as part of the block it is fitting. `fitContextToBudget` calls its
- * render repeatedly, and `readObserverHealth` touches state: re-reading it per
- * reduction would let the measured length change under the loop.
- */
 export function observerHealthWarning(forHuman: boolean = false): string {
   const health = readObserverHealth();
-  // Failure banner wins when both are set: the quota-exhausted copy already
-  // says capture is paused, and a cooldown is not a second outage. Cooldown
-  // alone (consecutiveFailures still below the unhealthy threshold) is the
-  // gap this notice exists to close — the breaker withholds the generator
-  // without ever incrementing the failure streak. A Claude breaker pauses only
-  // the account it was armed under; after a switch to another account it
-  // withholds nothing, so announcing it would be false.
   const cooldown = health?.quotaCooldown;
   let notice: string | null = null;
   if (isObserverUnhealthy(health)) {
@@ -260,26 +223,9 @@ export function observerHealthWarning(forHuman: boolean = false): string {
   if (!notice) {
     return '';
   }
-  // Colors only on the human render: the agent copy is fetched separately
-  // (colors=false) and ANSI escapes there are noise in the model's context.
   return forHuman ? paintRed(notice) : notice;
 }
 
-/**
- * The health warning for one build, or `''` when the caller opted out.
- *
- * The outage banner ends with an instruction meant for the primary assistant
- * ("tell the user about this outage at the very start of your first reply").
- * The observer's own session-start briefing is read by a model that has no user
- * to tell, so the banner is obeyed there instead of reported: the observer
- * answers in prose, the parser logs "non-XML prose response" and confirms the
- * claimed batch anyway, and the batch is dropped. Nothing parses, so
- * `lastSuccessAt` never advances, so the banner stays up - the failure sustains
- * itself long after the original cause cleared (#4221).
- *
- * Opting out is explicit rather than inferred from `source`, so a build's
- * audience is stated at the call site instead of being guessed.
- */
 export function healthWarningForContext(
   input: ContextInput | undefined,
   forHuman: boolean = false
@@ -293,7 +239,6 @@ function appendObserverHealthWarning(warning: string, text: string): string {
   return text ? `${text}\n\n${warning}` : warning;
 }
 
-/** Truncate presentation only; selection always belongs to the model budget. */
 function truncateTerminalPreview(rendered: RenderedContext | string, limit: number): string {
   const { text, timelineStart, timelineEnd, entries, summaryEnd, previousEnd } = typeof rendered === 'string'
     ? { text: rendered, timelineStart: 0, timelineEnd: rendered.length,
@@ -310,8 +255,6 @@ function truncateTerminalPreview(rendered: RenderedContext | string, limit: numb
   const previous = text.slice(summaryEnd, previousEnd);
   if (!entries) return (prefixWithNotice(false) + text.slice(timelineStart)).slice(0, limit);
 
-  // The footer is short and useful. Fit complete, newest-first timeline entries
-  // before spending any of the remaining display budget on the prior message.
   let omitted = 0;
   let timeline = renderHumanTimelineEntries(entries).join('\n');
   const allVisiblePrefix = prefixWithNotice(false);
@@ -334,30 +277,6 @@ function truncateTerminalPreview(rendered: RenderedContext | string, limit: numb
   return prefix + timeline + keptSummary + keptPrevious + footer;
 }
 
-/**
- * Fit the block to `limit` and report on exactly what survived.
- *
- * Split out of `generateContextWithStats` so both halves can be tested without
- * a database: the caller's only remaining job is to fetch rows. Two things have
- * to happen together here, and neither is safe on its own.
- *
- * The health warning is rendered INSIDE the measured block. Appending it to the
- * fitted result spends characters the fitter never counted, so an unhealthy
- * observer could push a block just fitted to 9,998 back over the limit — and
- * over the limit the whole block is replaced by the preview stub #3802 exists
- * to avoid, which is exactly when an outage warning most needs to arrive.
- *
- * The stats describe what was DELIVERED, not what was queried.
- * `ContextInjectStats` already promises this ("computed from the same
- * observation set that was rendered"); before this, a run trimmed from seven
- * observations to three still reported seven, so telemetry read as healthy
- * precisely when context was being dropped. `sessionCount` is the same slice
- * `buildContextOutput` takes for `displaySummaries`.
- *
- * `renderBlock` is always the model rendering. An optional terminal preview
- * uses that fitted selection and config exactly, then truncates presentation
- * without running another selection pass (#4252).
- */
 export function fitContextForDelivery(
   observations: Observation[],
   summaries: SessionSummary[],
@@ -409,9 +328,7 @@ export function fitContextForDelivery(
 interface ContextScope {
   config: ContextConfig;
   cwd: string;
-  /** Every project key for this cwd (worktree parent, legacy aliases). */
   projects: string[];
-  /** The key the rendered block is titled with. */
   project: string;
   platformSource: string | undefined;
 }
@@ -420,8 +337,6 @@ async function resolveContextScope(input: ContextInput | undefined): Promise<Con
   const config = loadContextConfig();
   if (input?.includePriorMessage === false) config.showLastMessage = false;
   const cwd = input?.cwd ?? process.cwd();
-  // Callers that name the projects (the worker route, the server-runtime hook)
-  // need no lookup, and resolving a real cwd runs git on every render.
   const projects = input?.projects?.length ? input.projects : (await getProjectContextAsync(cwd)).allProjects;
   const project = projects[projects.length - 1];
 
@@ -436,11 +351,6 @@ async function resolveContextScope(input: ContextInput | undefined): Promise<Con
   return { config, cwd, projects, project, platformSource };
 }
 
-/**
- * Render rows that were already fetched. DB-free: the SQLite path and the server
- * runtime both end here, so both get the same renderer, budget fitter, health
- * warning and stats. Empty rows render the empty state.
- */
 export function renderContextFromRows(
   rows: { observations: Observation[]; summaries: SessionSummary[] },
   input: ContextInput | undefined,
@@ -449,8 +359,6 @@ export function renderContextFromRows(
 ): { text: string; stats: ContextInjectStats | null } {
   const { observations, summaries } = rows;
   const { config, cwd, project } = scope;
-  // One header time for every render pass of this build. A cacheable build
-  // carries a placeholder instead, and the fitter keeps room for it to grow.
   const headerTime = input?.timePlaceholders ? CONTEXT_HEADER_TIME_PLACEHOLDER : formatHeaderDateTime();
   const headerTimeReserveChars = input?.timePlaceholders ? HEADER_TIME_EXPANSION_RESERVE_CHARS : 0;
 
@@ -458,14 +366,10 @@ export function renderContextFromRows(
     return { text: appendObserverHealthWarning(healthWarningForContext(input, forHuman), renderEmptyState(project, forHuman, headerTime)), stats: null };
   }
 
-  // `--full` is an explicit human request for everything; only the block that
-  // has to survive a hook's 10,000-character delivery limit is fitted (#3802).
   return fitContextForDelivery(
     observations,
     summaries,
     config,
-    // The model's form: selection is fitted on the model render, and the
-    // terminal preview paints this same warning red after truncating (#4252).
     healthWarningForContext(input),
     (items, cfg) =>
       buildContextOutput(project, items, summaries, cfg, cwd, input?.session_id, false, headerTime).text,
@@ -480,20 +384,15 @@ export function renderContextFromRows(
 
 interface ServerContextRead {
   scope: ContextScope;
-  /** Null when the server could not answer. */
   rows: ServerContextRows | null;
 }
 
-/** One /v1/context read, scoped to this cwd's project keys through the route's folder filter. */
 async function readServerContext(
   runtime: ServerRuntimeContext,
   input: ContextInput | undefined,
   timeoutMs?: number,
 ): Promise<ServerContextRead> {
   const scope = await resolveContextScope(input);
-  // Server ids are UUIDs that no tool can fetch by id (get_observations reads
-  // the local SQLite store), so the block prints 8-char display refs and points
-  // at observation_search instead (plan-24 step 3).
   scope.config.fetchByIdSupported = false;
   const rows = await fetchServerContextRows(runtime, {
     config: scope.config,
@@ -516,16 +415,6 @@ function renderServerContext(
   return renderContextFromRows(read.rows, input, forHuman, read.scope);
 }
 
-/**
- * Session-start context for the server runtime, read from the shared store.
- *
- * Never opens the local SQLite file: in server runtime the writes go to the
- * server, so the local corpus is stale. A successful empty answer renders the
- * empty state. When the server cannot answer, the result is empty (plus any
- * health warning) and a `[server-fallback]` line is logged; stale local rows are
- * never substituted. Rows are scoped to this cwd's project keys through the
- * route's folder filter.
- */
 export async function generateServerContextWithStats(
   runtime: ServerRuntimeContext,
   input?: ContextInput,
@@ -534,13 +423,6 @@ export async function generateServerContextWithStats(
   return renderServerContext(await readServerContext(runtime, input), input, forHuman);
 }
 
-/**
- * The SessionStart hook's server-runtime block, called straight from the hook
- * process with no worker. ONE /v1/context read per session start: the model
- * block and, when asked, the colored terminal copy both render from its rows
- * (#3227 read the store once per rendering). `timeoutMs` is what the host's
- * SessionStart limit leaves for the read (serverSessionStartBudgetMs).
- */
 export async function generateServerSessionStartContext(
   runtime: ServerRuntimeContext,
   input: ContextInput,
@@ -570,8 +452,6 @@ export async function generateContextWithStats(
 
   try {
     const db = { db: rawDb };
-    // Every key these projects are stored under, including one hop of a merge
-    // chain, so a `project merge` brings the merged project's adopted rows along.
     const queryProjects = projectReadKeys(rawDb, scope.projects.length > 1 ? scope.projects : [scope.project]);
     const observations = queryObservationsMulti(db, queryProjects, scope.config, scope.platformSource);
     const summaries = querySummariesMulti(db, queryProjects, scope.config, scope.platformSource);

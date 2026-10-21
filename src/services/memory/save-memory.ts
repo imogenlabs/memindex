@@ -10,10 +10,8 @@ export interface SaveMemoryInput {
   metadata?: Record<string, unknown>;
 }
 
-/** Shared by explicit MCP notes and the opt-in file bridge; no LLM call. */
 export function saveMemory(dbManager: DatabaseManager, defaultProject: string, input: SaveMemoryInput) {
   const persist = () => persistMemory(dbManager, defaultProject, input);
-  // Take the write lock BEFORE the replay lookup, including across processes.
   return typeof input.metadata?.sourceFingerprint === 'string'
     ? dbManager.getConnection().transaction(persist).immediate()
     : persist();
@@ -28,8 +26,6 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   const platformSource = typeof metadata?.platformSource === 'string' ? metadata.platformSource.trim() : undefined;
   const sourceFingerprint = typeof metadata?.sourceFingerprint === 'string' ? metadata.sourceFingerprint : undefined;
   if (sourceFingerprint) {
-    // Exact replay dedupe includes the project. It survives process crashes
-    // between committing a note and saving the watcher's local checkpoint.
     const existing = dbManager.getConnection().query(`SELECT id, title FROM observations
       WHERE project = ? AND CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.sourceFingerprint') END = ?
       ORDER BY id DESC LIMIT 1`).get(project, sourceFingerprint) as { id: number; title: string } | null;
@@ -45,8 +41,6 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   const result = store.storeObservation(sessionId, project, observation, 0, 0);
   logger.info('HTTP', 'Manual observation saved', { id: result.id, project, title: observation.title });
   notifyGrokBotIndex();
-  // A merged row keeps its original text and vector; never index the proposed
-  // replacement content under the existing id.
   if (!result.mergedIntoExisting) dbManager.getChromaSync()?.syncObservation(result.id, sessionId, project, observation, 0, result.createdAtEpoch, platformSource).catch(error => {
       logger.error('CHROMA', 'Manual memory sync failed', { id: result.id }, error as Error);
     });

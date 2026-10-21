@@ -1,8 +1,3 @@
-// R5-2 / R5-8: a turn whose prompt the worker did not record is retried from
-// its own line (JSONL) or frame (zstd), so nothing before it is sent twice and
-// nothing after it is dropped; startAtEnd offsets are saved when a file is
-// found, a large file with a fresh mtime is not replayed from byte 0, and
-// reads go in bounded passes.
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
 import { randomBytes } from 'crypto';
@@ -15,14 +10,7 @@ import type { TranscriptSchema, WatchTarget } from '../../src/services/transcrip
 import * as realSessionInit from '../../src/cli/handlers/session-init.js';
 const realSessionInitSnapshot = { ...realSessionInit };
 
-/** Prompts the worker recorded, in order. */
 const recorded: string[] = [];
-/**
- * Prompts whose init call fails, as an unreachable worker would, until the test
- * releases them. Failing once was not enough: on macOS a file-system event can reach
- * the tailer between the failure and the step that is meant to retry it, and that
- * stray event retried the turn early (seen on the macOS CI runner).
- */
 const failing = new Set<string>();
 
 const fakeSessionInit = async (input: NormalizedHookInput) => {
@@ -75,8 +63,6 @@ async function waitFor(predicate: () => boolean, timeoutMs = 3000): Promise<void
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 80));
 
-// The multi-megabyte backlogs take well under a second alone, but the full
-// suite runs files side by side; the default 5 s test timeout is too tight.
 const HEAVY_TEST_TIMEOUT_MS = 30_000;
 
 describe('TranscriptWatcher retries a failed turn from its own record', () => {
@@ -125,11 +111,8 @@ describe('TranscriptWatcher retries a failed turn from its own record', () => {
     await waitFor(() => recorded.length >= 2);
     await settle();
     expect(recorded).toEqual(['L1', 'L2']);
-    // Checkpointed AT the failed line: the bytes of L1 and L2 only.
     expect(savedOffset(filePath)).toBe(Buffer.byteLength(`${turnLine('L1')}\n${turnLine('L2')}\n`));
 
-    // A stray file-system event while the worker is still unreachable (macOS delivers
-    // these) must leave the turn failed and the checkpoint where it was.
     poke();
     await settle();
     expect(recorded).toEqual(['L1', 'L2']);
@@ -243,7 +226,6 @@ describe('TranscriptWatcher retries a failed turn from its own record', () => {
 
   it('zstd: a backlog larger than one pass is read in bounded passes, every frame once', async () => {
     const filePath = join(tmpRoot, 'big.jsonl.zstd');
-    // Incompressible padding, so the compressed frames really exceed one pass.
     const texts = Array.from({ length: 60 }, (_, index) => `frame-${index}`);
     writeFileSync(filePath, Buffer.concat(texts.map(text => zstdCompressSync(
       Buffer.from(`${turnLine(text, randomBytes(96 * 1024).toString('base64'))}\n`, 'utf8'),
@@ -303,7 +285,6 @@ describe('TranscriptWatcher startAtEnd discovery (R5-8)', () => {
     expect(savedOffsets()[filePath]).toBe(historicalSize);
     first.stop();
 
-    // Written while no watcher ran: read on the next boot, not skipped by a new startAtEnd.
     appendFileSync(filePath, `${turnLine('while-down')}\n`);
     await startWatching(join(tmpRoot, '*.jsonl'));
     await waitFor(() => recorded.length >= 1);
@@ -379,12 +360,6 @@ describe('TranscriptWatcher startAtEnd discovery (R5-8)', () => {
   });
 
   it('reads a line whose poke lands just as a read pass finishes', async () => {
-    // Both file-system watches are closed, so only poke() can wake the tailer.
-    // A poke that arrives after the read loop's last look at readPending but
-    // before the loop is marked finished used to be remembered and never acted
-    // on: the tailer then sat on an unread line until some later event. Which
-    // microtask that is depends on the runtime (Bun 1.4.3 hit it in about 1 CI
-    // run in 80), so the test makes the poke land at exactly that moment.
     const watcher = await startWatching(join(tmpRoot, '*.jsonl'));
     const filePath = join(tmpRoot, 'finishing.jsonl');
     const oldOpening = JSON.stringify({ type: 'turn', session: 'session-retry', cwd: '/tmp/retry-project', text: 'old opening', timestamp: '2026-01-02T03:04:05.000Z' });

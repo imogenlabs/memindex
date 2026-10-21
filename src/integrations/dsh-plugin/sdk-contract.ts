@@ -1,4 +1,3 @@
-// Compile-time boundaries for the public host services consumed by this add-on.
 export interface ContentBlock {
   [property: string]: unknown;
   text?: string;

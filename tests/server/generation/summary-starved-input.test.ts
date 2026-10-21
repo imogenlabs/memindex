@@ -1,22 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// A session_summary job was fed ONLY the events the per-event lane had not yet
-// collapsed. The per-event lane normally wins that race, so a summary job that
-// runs after it arrives at an EMPTY event list — and the prompt then rendered
-// that list as "<!-- empty after privacy stripping -->", which is not what
-// happened and is the exact case the instruction beside it names as a reason to
-// skip. The model returns <skip_summary />, the job completes having written
-// nothing, and the only trace is a flag called `privateContentDetected` when
-// nothing was private.
-//
-// It is worst for a job that runs late — a retried or previously stuck summary
-// finds every event of its session already collapsed, so its input is empty by
-// construction rather than by timing.
-//
-// These tests pin the three halves of the repair: the loader feeds the whole
-// session, the prompt never claims a privacy strip that did not happen, and an
-// empty input is a NAMED outcome rather than an anonymous `completed`.
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import pg from 'pg';
 import {
@@ -93,8 +74,6 @@ describe('the summary loader feeds the WHOLE session', () => {
     return;
   }
 
-  // The generation path reads the active ModeManager mode; load it so this
-  // suite exercises the real parser rather than a mock.
   ModeManager.getInstance().loadMode('code');
 
   let pool: pg.Pool;
@@ -131,9 +110,6 @@ describe('the summary loader feeds the WHOLE session', () => {
     const session = await storage.sessions.create({ projectId, teamId });
     sessionId = session.id;
 
-    // Three events, every one of them ALREADY collapsed into a completed
-    // per-event generation job — the state a finished session is normally in
-    // by the time its summary job runs.
     for (let i = 0; i < 3; i += 1) {
       const event = await storage.agentEvents.create({
         projectId, teamId, serverSessionId: sessionId, sourceAdapter: 'api',
@@ -180,12 +156,7 @@ describe('the summary loader feeds the WHOLE session', () => {
     expect(result.observationCount).toBe(1);
   });
 
-  // plan-24's 2,000-event matrix cell: a long session must reach the model with
-  // its END intact. A head-only count cap (ORDER BY occurred_at ASC LIMIT 500)
-  // only ever showed the opening, never how the session finished.
   it('keeps the end of a long session: head AND tail events reach the provider', async () => {
-    // 1,200 later events on top of the 3 collapsed ones: more than twice the
-    // per-end bound (500), so the middle must drop out and both ends survive.
     await client.query(
       `INSERT INTO agent_events
          (id, project_id, team_id, server_session_id, source_adapter, idempotency_key, event_type, payload, occurred_at)
@@ -203,12 +174,9 @@ describe('the summary loader feeds the WHOLE session', () => {
       .map(event => (event.payload as { late_step?: number }).late_step)
       .filter((step): step is number => typeof step === 'number');
     expect(provider.events).toHaveLength(1000);
-    // The opening: the session's first event is still first.
     expect((provider.events[0]!.payload as { step?: number }).step).toBe(0);
-    // The close: the final event is last, and the events stay in order.
     expect(lateSteps.at(-1)).toBe(1200);
     expect(lateSteps).toEqual([...lateSteps].sort((a, b) => a - b));
-    // The middle is what gets dropped.
     expect(lateSteps).not.toContain(600);
   });
 

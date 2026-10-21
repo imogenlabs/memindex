@@ -9,11 +9,6 @@ import * as realIngest from '../../src/services/worker/http/shared.js';
 import * as realProjectName from '../../src/utils/project-name.js';
 import * as realWorkerUtils from '../../src/shared/worker-utils.js';
 
-// R4-12: Codex marks a subagent rollout only on its first (session_meta) line.
-// A tail that resumes past it (a worker restart, or startAtEnd on a rollout
-// already running at startup) never read the marker, so the subagent-only
-// watch dropped the rest of the rollout.
-
 const realSessionInitSnapshot = { ...realSessionInit };
 const realIngestSnapshot = { ...realIngest };
 const realProjectNameSnapshot = { ...realProjectName };
@@ -60,9 +55,6 @@ import { TranscriptWatcher } from '../../src/services/transcripts/watcher.js';
 
 const waitForAsyncTail = () => new Promise(resolve => setTimeout(resolve, 50));
 
-// Waits on the tailer's own progress instead of a fixed pause: a fixed 50 ms
-// after the append was overrun on a busy CI runner, which read as "no turn
-// captured". The bound only gives up on a tailer that never gets there.
 const TAIL_WAIT_MS = 20_000;
 async function waitUntil(condition: () => boolean, what: string): Promise<void> {
   const giveUpAt = Date.now() + TAIL_WAIT_MS;
@@ -130,8 +122,6 @@ describe('a resumed subagent-only tail learns the marker from the first line', (
     await waitForAsyncTail();
     appendFileSync(filePath, user('live follow-up') + exec('live-cmd'), 'utf8');
     (watcher as any).tailers.get(filePath)?.poke();
-    // Done when the tailer has read to the end of the file and is idle, plus
-    // the old short pause for any handler work that outlives the read.
     const size = statSync(filePath).size;
     await waitUntil(() => {
       const tailer = (watcher as any).tailers.get(filePath);
@@ -150,8 +140,6 @@ describe('a resumed subagent-only tail learns the marker from the first line', (
 
     expect(prompts).toEqual(['live follow-up']);
     expect(commands).toEqual(['live-cmd']);
-    // The first line also restores the rollout's cwd, so the turn is filed
-    // under its own project rather than the watcher's working directory.
     expect(cwds).toEqual([rolloutCwd]);
   });
 

@@ -1,10 +1,6 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { OpenAICompatProvider, resolveOpenAICompatConfig } from '../../src/services/worker/OpenAICompatProvider.js';
 import { resolveOpenAICompatPreset } from '../../src/shared/openai-compat-presets.js';
-
-// OrcaRouter as a preset of the openai-compatible provider (#3581).
 
 const ENV_KEYS = [
   'MEMINDEX_OPENAI_COMPAT_PRESET',

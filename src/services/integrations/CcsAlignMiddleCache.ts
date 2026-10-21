@@ -6,25 +6,6 @@ import { USER_SETTINGS_PATH, DATA_DIR } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
 import { formatRecalledObservationLine } from './grok-bot-untrusted-text.mjs';
 
-// CCS Align — Phase 0 breathing slice + Phase 1 exclude marks.
-//
-// Phase 0 (merged as #3934): a deliberate copy of the #3931 atomic append
-// primitive with three — and only three — changes:
-//   1. Tag is `[ccs-align]`, NOT a second `[awareness]` writer.
-//   2. Path root is seat-owned `~/.memindex/ccs-align/<viewerId>/`, never
-//      `agents/<id>/memory/log/`.
-//   3. File is `middle.jsonl` (one JSON record per line).
-//
-// Phase 1: exclude marks filter the *compiled* middle cache — the
-// diary / SQLite stay authoritative. A mark records observation ids and
-// tool-use ids; the grab→append→replace pipeline drops marked records so they
-// never appear in the compiled file. Unmarking + rebuild restores them from
-// the diary on the next pull. `DELETE /api/observation/:id` is FORBIDDEN.
-//
-// It does NOT delete history, does NOT write `profile.md`, and does NOT add a
-// sixth `processAgentResponse` consumer. It is a seat-owned middle cache the
-// hourly CCS Align seat lands observations into via grab -> append -> replace.
-
 const MAX_LINE_CHARS = 500;
 const CCS_ALIGN_TAG = '[ccs-align]';
 const CCS_ALIGN_DIRNAME = 'ccs-align';
@@ -34,12 +15,6 @@ const EXCLUDE_MARKS_FILENAME = 'exclude-marks.json';
 const RECORD_VERSION = 1;
 const EXCLUDE_MARKS_VERSION = 1;
 
-/**
- * The subset of an observation the middle cache lands. `id`/`created_at`/
- * `project`/`agent_id` come from the worker's full observation row
- * (`get_observations` / `POST /api/observations/batch`); the text fields mirror
- * `ParsedObservation`.
- */
 export interface CcsAlignObservationInput {
   id: number;
   type: string;
@@ -52,7 +27,6 @@ export interface CcsAlignObservationInput {
   source?: string;
 }
 
-/** One line of `middle.jsonl`. Shape is LOCKED for Phase 0 — do not add fields. */
 export interface CcsAlignMiddleRecord {
   v: number;
   id: number;
@@ -65,15 +39,12 @@ export interface CcsAlignMiddleRecord {
   line: string;
 }
 
-/** Contents of `cursor.json`. Prevents re-pulling the whole diary every hour. */
 export interface CcsAlignCursor {
   lastRunAt: string;
   lastObservationId: number | null;
   healthPath: string;
   workerPort: number | null;
 }
-
-// --- Phase 1: Exclude marks ---
 
 export type ExcludeMarkReason = 'sibling-wall' | 'manual' | 'stripper' | 'secure-isolation';
 
@@ -123,10 +94,6 @@ export function loadCcsAlignConfig(
   };
 }
 
-/**
- * Needle match — copied from `observationMatchesAwarenessNeedle` (#3931). An
- * empty filter set never matches (fail closed).
- */
 export function observationMatchesCcsAlignNeedle(
   obs: { type: string; concepts?: string[] },
   triggerTypes: string[],
@@ -140,21 +107,10 @@ export function observationMatchesCcsAlignNeedle(
   return matchesType || matchesConcept;
 }
 
-/**
- * `- YYYY-MM-DD [ccs-align] <type> — «<title>: <subtitle>. <fact>»` in at most
- * 500 chars: the awareness line format (#3931) with the tag swapped, through
- * the shared formatter, so the recalled text is sanitized and fenced like every
- * other host-read line (#4146).
- */
 export function formatCcsAlignLine(obs: CcsAlignObservationInput, now: Date = new Date()): string {
   return formatRecalledObservationLine(CCS_ALIGN_TAG, obs, now, MAX_LINE_CHARS);
 }
 
-/**
- * Dedupe key: the line from `[ccs-align]` onward (date excluded), so the same
- * fact on a new day is still skipped. Scope is one file. Copied from
- * `awarenessLineBody` (#3931).
- */
 export function ccsAlignLineBody(line: string): string {
   const idx = line.indexOf(CCS_ALIGN_TAG);
   return idx >= 0 ? line.slice(idx).trim() : line.trim();
@@ -176,7 +132,6 @@ export function ccsAlignExcludeMarksPath(dataRoot: string, viewerId: string): st
   return path.join(ccsAlignViewerDir(dataRoot, viewerId), EXCLUDE_MARKS_FILENAME);
 }
 
-/** Read the exclude-marks file for a viewer. Returns empty marks if missing or corrupt. */
 export function readExcludeMarks(marksPath: string): ExcludeMarksFile {
   const empty: ExcludeMarksFile = { v: EXCLUDE_MARKS_VERSION, marks: [] };
   if (!existsSync(marksPath)) return empty;
@@ -185,11 +140,10 @@ export function readExcludeMarks(marksPath: string): ExcludeMarksFile {
     if (parsed && typeof parsed === 'object' && Array.isArray(parsed.marks)) {
       return { v: parsed.v ?? EXCLUDE_MARKS_VERSION, marks: parsed.marks };
     }
-  } catch { /* corrupt file — treat as empty */ }
+  } catch { }
   return empty;
 }
 
-/** Write the exclude-marks file atomically (temp + rename). */
 export function writeExcludeMarks(marksPath: string, data: ExcludeMarksFile): void {
   const dir = path.dirname(marksPath);
   mkdirSync(dir, { recursive: true });
@@ -198,12 +152,11 @@ export function writeExcludeMarks(marksPath: string, data: ExcludeMarksFile): vo
     writeFileSync(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
     renameSync(tmpPath, marksPath);
   } catch (error) {
-    try { unlinkSync(tmpPath); } catch { /* ignore cleanup */ }
+    try { unlinkSync(tmpPath); } catch { }
     throw error;
   }
 }
 
-/** Add an exclude mark for an observation (and its tool-use ids). Idempotent per observationId. */
 export function addExcludeMark(
   marksPath: string,
   observationId: number,
@@ -227,7 +180,6 @@ export function addExcludeMark(
   return data;
 }
 
-/** Remove an exclude mark by observationId. Returns the updated file (unchanged if not found). */
 export function removeExcludeMark(marksPath: string, observationId: number): ExcludeMarksFile {
   const data = readExcludeMarks(marksPath);
   const before = data.marks.length;
@@ -238,11 +190,6 @@ export function removeExcludeMark(marksPath: string, observationId: number): Exc
   return data;
 }
 
-/**
- * Build the set of observation ids and tool-use ids that are excluded for a
- * given viewer. Used by the grab→append→replace pipeline to filter the
- * compiled middle cache.
- */
 export function buildExcludeSet(marks: ExcludeMark[]): {
   excludedObsIds: Set<number>;
   excludedToolUseIds: Set<string | number>;
@@ -258,12 +205,6 @@ export function buildExcludeSet(marks: ExcludeMark[]): {
   return { excludedObsIds, excludedToolUseIds };
 }
 
-/**
- * Refuse any write that escapes the seat-owned CCS Align root, targets
- * `profile.md`, or lands inside an `agents/.../memory/log` tree (that is the
- * #3931 pusher's seam, never Align's). Shape copied from
- * `assertSafeAwarenessLogPath` (#3931).
- */
 export function assertSafeMiddleCachePath(dataRoot: string, viewerId: string, filePath: string): void {
   const expectedRoot = path.resolve(ccsAlignViewerDir(dataRoot, viewerId));
   const resolved = path.resolve(filePath);
@@ -301,12 +242,10 @@ function parseRecordLine(rawLine: string): CcsAlignMiddleRecord | null {
       return parsed;
     }
   } catch {
-    // Not a valid record line — ignore for dedupe purposes.
   }
   return null;
 }
 
-/** Read and parse the existing middle cache (empty array if it does not exist). */
 export function readMiddleCache(cachePath: string): CcsAlignMiddleRecord[] {
   if (!existsSync(cachePath)) return [];
   const raw = readFileSync(cachePath, 'utf8');
@@ -318,19 +257,6 @@ export function readMiddleCache(cachePath: string): CcsAlignMiddleRecord[] {
   return records;
 }
 
-/**
- * Grab -> append -> filter exclude marks -> replace, atomically.
- *
- * grab:    read `middle.jsonl` if it exists, else empty.
- * filter:  drop any existing record whose `id` is in `excludedObsIds`.
- * append:  keep only records whose observation id AND body are not already
- *          present (body key excludes the date, matching #3931). Also skip
- *          records whose id is in `excludedObsIds`.
- * replace: write a temp file + `renameSync` (never `appendFileSync`).
- *
- * Returns the records actually appended. A no-op that also removes no
- * excluded records returns `[]` and does not rewrite the file.
- */
 export function appendMiddleCacheRecordsAtomic(
   cachePath: string,
   records: CcsAlignMiddleRecord[],
@@ -380,7 +306,7 @@ export function appendMiddleCacheRecordsAtomic(
     writeFileSync(tmpPath, next, 'utf8');
     renameSync(tmpPath, cachePath);
   } catch (error) {
-    try { unlinkSync(tmpPath); } catch { /* ignore cleanup */ }
+    try { unlinkSync(tmpPath); } catch { }
     throw error;
   }
   return { appended: toAppend, dropped };
@@ -395,7 +321,6 @@ export function readCursor(cursorPath: string): CcsAlignCursor | null {
   }
 }
 
-/** Write `cursor.json` atomically (temp + rename), same primitive as the cache. */
 export function writeCursor(cursorPath: string, cursor: CcsAlignCursor): void {
   const dir = path.dirname(cursorPath);
   mkdirSync(dir, { recursive: true });
@@ -404,17 +329,11 @@ export function writeCursor(cursorPath: string, cursor: CcsAlignCursor): void {
     writeFileSync(tmpPath, `${JSON.stringify(cursor, null, 2)}\n`, 'utf8');
     renameSync(tmpPath, cursorPath);
   } catch (error) {
-    try { unlinkSync(tmpPath); } catch { /* ignore cleanup */ }
+    try { unlinkSync(tmpPath); } catch { }
     throw error;
   }
 }
 
-/**
- * Original-cache fallback probe. There is NO compiled laminate in-repo, so this helper
- * exists only so the seat can honor an OPTIONAL original-cache path if a later
- * PASS names one: if that path is missing or not writable, the seat appends to
- * the middle cache only (which it does anyway) and never invents a laminate.
- */
 export function isOriginalCacheWritable(originalCachePath: string | null | undefined): boolean {
   if (!originalCachePath) return false;
   try {
@@ -433,7 +352,6 @@ export interface LandObservationsInput {
   observations: CcsAlignObservationInput[];
   dataRoot?: string;
   now?: Date;
-  /** OPTIONAL. Only honored if writable; never created. See {@link isOriginalCacheWritable}. */
   originalCachePath?: string | null;
 }
 
@@ -443,16 +361,6 @@ export interface LandObservationsResult {
   cachePath: string;
 }
 
-/**
- * Land needle observations into the seat's middle cache. Never throws into the
- * caller — a broken write path is logged and swallowed, matching the #3931
- * pusher's never-throw contract.
- *
- * Phase 1: loads the viewer's exclude-marks file and passes the excluded
- * observation ids into the atomic pipeline so marked records are filtered from
- * the compiled output. The diary / SQLite stay authoritative — this is a
- * compile-time omit, not a delete.
- */
 export function landObservationsInMiddleCache(input: LandObservationsInput): LandObservationsResult {
   return landObservations(input, false);
 }
@@ -494,13 +402,6 @@ function landObservations(input: LandObservationsInput, replaceExisting: boolean
   }
 }
 
-/**
- * Rebuild the middle cache from scratch: atomically replace it with the given
- * observations, and apply current exclude marks. This is the unmark+rebuild
- * path — after removing a mark, the caller re-pulls the diary through the
- * three-layer ladder and rebuilds the compiled file.
- */
 export function rebuildMiddleCache(input: LandObservationsInput): LandObservationsResult {
-  // Keep the old file available until the complete replacement is renamed.
   return landObservations(input, true);
 }

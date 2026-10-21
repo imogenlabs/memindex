@@ -20,7 +20,6 @@ function createCorpus(name: string) {
   };
 }
 
-/** Minimal Express-like response: records status, headers, writes, json and end; emits 'close'. */
 class FakeResponse extends EventEmitter {
   statusCode = 200;
   headers: Record<string, string> = {};
@@ -83,7 +82,6 @@ async function waitFor(condition: () => boolean, timeoutMs = 2000): Promise<void
   }
 }
 
-/** A prime that resolves after `durationMs`, or rejects as soon as its abortController fires. */
 function createAbortablePrime(durationMs: number) {
   const seen: { abortController?: AbortController } = {};
   const prime = mock((corpus: any, callOptions: { abortController?: AbortController }) => {
@@ -120,7 +118,7 @@ describe('CorpusRoutes SSE mode (Accept: text/event-stream)', () => {
     expect(res.headers['content-type']).toBe('text/event-stream');
     expect(res.headers['cache-control']).toBe('no-cache');
     expect(res.headers['connection']).toBe('keep-alive');
-    expect(res.pings()).toBe(1); // immediate ping flushes headers
+    expect(res.pings()).toBe(1);
 
     await waitFor(() => res.ended);
 
@@ -129,7 +127,6 @@ describe('CorpusRoutes SSE mode (Accept: text/event-stream)', () => {
     expect(res.writes[res.writes.length - 1].startsWith('event: result')).toBe(true);
     expect(res.jsonBodies).toEqual([]);
 
-    // No heartbeat after the terminal event.
     const writesAtEnd = res.writes.length;
     await sleep(HEARTBEAT_INTERVAL_MS * 3);
     expect(res.writes.length).toBe(writesAtEnd);

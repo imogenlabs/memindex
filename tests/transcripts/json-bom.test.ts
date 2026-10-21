@@ -29,7 +29,6 @@ describe('BOM-prefixed transcript JSON documents', () => {
     expect(() => loadTranscriptWatchConfig(file({ version: 1 }, true))).toThrow('Invalid transcript watch config');
   });
 
-  // The installers and the Grok Bot INDEX writer read the same config file.
   it('lets the Grok Bot installer add its watch to a BOM config', () => {
     const configPath = file({ version: 1, schemas: {}, watches: [{ name: 'cursor', path: '/tmp/cursor.jsonl', schema: 'cursor' }] }, true);
     const workspaceRoot = mkdtempSync(join(tmpdir(), 'transcript-bom-grok-')); dirs.push(workspaceRoot);

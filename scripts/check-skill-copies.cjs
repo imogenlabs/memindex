@@ -31,7 +31,7 @@ function checkSkillCopies(base = root, expected = {
     for (const skill of fs.readdirSync(copyRoot)) {
       const source = path.join(base, 'plugin/skills', skill);
       const copy = path.join(copyRoot, skill);
-      if (!fs.existsSync(source) || !fs.statSync(copy).isDirectory()) continue; // host-only skill
+      if (!fs.existsSync(source) || !fs.statSync(copy).isDirectory()) continue;
       const sourceFiles = files(source), copyFiles = files(copy);
       if (JSON.stringify(sourceFiles) !== JSON.stringify(copyFiles)) errors.push(`${host}/${skill}: missing or extra files`);
       for (const file of sourceFiles.filter(file => copyFiles.includes(file))) {

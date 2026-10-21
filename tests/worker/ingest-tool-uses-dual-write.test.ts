@@ -4,11 +4,6 @@ import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { setIngestContext, ingestObservation } from '../../src/services/worker/http/shared.js';
 import { logger } from '../../src/utils/logger.js';
 
-/**
- * Phase 2 contract: one ingest choke point writes BOTH the durable `tool_uses`
- * backup row and the pending_messages → generator queue. Neither may be
- * traded for the other.
- */
 describe('ingestObservation dual-write to tool_uses', () => {
   let store: SessionStore | undefined;
   let queued: Array<{ sessionDbId: number; data: any }>;
@@ -58,12 +53,10 @@ describe('ingestObservation dual-write to tool_uses', () => {
     const result = await ingestObservation(payload());
     expect(result.ok).toBe(true);
 
-    // The generator queue is untouched.
     expect(queued).toHaveLength(1);
     expect(queued[0].data.tool_name).toBe('Read');
     expect(queued[0].data.toolUseId).toBe('toolu_dual_01');
 
-    // The durable backup row exists with the raw payload.
     const rows = store!.queryToolUses({ contentSessionId: 'content-session-1' });
     expect(rows).toHaveLength(1);
     expect(rows[0].tool_name).toBe('Read');
@@ -78,7 +71,6 @@ describe('ingestObservation dual-write to tool_uses', () => {
     await ingestObservation(payload());
 
     expect(store!.queryToolUses({ contentSessionId: 'content-session-1' })).toHaveLength(1);
-    // The queue still saw both calls; de-duping there is SessionMessageBuffer's job.
     expect(queued).toHaveLength(2);
   });
 

@@ -118,8 +118,6 @@ describe('Read remains native', () => {
         releaseMemory({});
         await started;
       }
-      // Fire the hook's actual deadline callback; no sleeps or global fake timers.
-      // Memory and history must share this one deadline, without restarting it.
       expect(deadlines).toHaveLength(1);
       deadlines[0]();
       expect(await pending).toEqual({ continue: true, suppressOutput: true });
@@ -147,8 +145,6 @@ describe('Read remains native', () => {
       locked.run('PRAGMA journal_mode = WAL');
       locked.run('CREATE TABLE lock_fixture (id INTEGER)');
       if (connection === 'cached') realClaim('read-session', file, Date.now());
-      // Hold the real write lock until execute returns, so a blocked event loop
-      // cannot accidentally release it by firing a timer in this process.
       locked.run('BEGIN IMMEDIATE');
       const started = performance.now();
       const result = await fileContextHandler.execute(input({ filePaths: files }));
@@ -156,7 +152,6 @@ describe('Read remains native', () => {
       expect(elapsed).toBeLessThan(FILE_CONTEXT_WORKER_BUDGET_MS);
       expect(result).toEqual({ continue: true, suppressOutput: true });
       locked.run('ROLLBACK');
-      // Contention must not consume any timeline's claim.
       for (const path of files) {
         expect(expectUntouched(await fileContextHandler.execute(input({ file_path: path })))?.additionalContext)
           .toContain('Prior change');
@@ -167,7 +162,7 @@ describe('Read remains native', () => {
       if (locked.inTransaction) locked.run('ROLLBACK');
       locked.close();
     }
-  }, 120_000); // Broken code can wait five seconds per claim, across ten files.
+  }, 120_000);
 
   it('keeps capped-out history available for a later standalone Read', async () => {
     claim.mockImplementation(realClaim);
@@ -221,12 +216,9 @@ describe('Read remains native', () => {
     let surfaced = false;
     claim.mockImplementation(() => { const first = !surfaced; surfaced = true; return first; });
     for (let i = 0; i < 20; i++) {
-      // Repeat in one session, including full-file and broad interior ranges.
       const requested = Object.freeze({ file_path: file, offset: i % 2 ? 251 : 1, limit: i % 2 ? 9_000 : 10_000 });
       const result = await fileContextHandler.execute(input(requested));
       expectUntouched(result);
-      // Emulate the host: honor any replacement/denial before executing native
-      // Read. This checks actual fixture lines, rather than only hook metadata.
       const output = result.hookSpecificOutput;
       if (output?.permissionDecision === 'deny') throw new Error('Read denied');
       const effective = { ...requested, ...output?.updatedInput };

@@ -1,17 +1,9 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { resetKeyPoolStateForTesting } from '../../src/shared/api-key-pool.js';
 import { GeminiProvider } from '../../src/services/worker/GeminiProvider.js';
 import { OpenRouterProvider } from '../../src/services/worker/OpenRouterProvider.js';
 import { OpenAICompatProvider } from '../../src/services/worker/OpenAICompatProvider.js';
 import { ClassifiedProviderError } from '../../src/services/worker/provider-errors.js';
-
-// Wave 3 gate R4-8: a two-key pool where key one was throttled a moment ago
-// and key two is now spent. The pool used to rethrow key two's error, and a
-// quota error arms the provider breaker for 30 minutes although key one is
-// back within a minute. Every pooled provider now reports a rate limit that
-// lasts until key one frees, so the session resumes then.
 
 const ENV_KEYS = [
   'MEMINDEX_GEMINI_API_KEY', 'MEMINDEX_GEMINI_API_KEYS', 'MEMINDEX_GEMINI_RATE_LIMITING_ENABLED',

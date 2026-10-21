@@ -10,18 +10,11 @@ function getWorkerHost(): string {
   return SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_WORKER_HOST;
 }
 
-// Bracket IPv6 literals so a `MEMINDEX_WORKER_HOST` of `::1` yields a valid
-// `http://[::1]:port` URL instead of the malformed `http://::1:port`.
 function formatHostForUrl(host: string): string {
   if (host.startsWith('[') && host.endsWith(']')) return host;
   return host.includes(':') ? `[${host}]` : host;
 }
 
-// Probes against a ghost listener (plan-15 #3603) can connect — the kernel
-// completes handshakes on the inherited socket — but never receive a response,
-// because no application is reading. An unbounded fetch would hang the probe
-// forever, so every HTTP probe is aborted after this budget. 5s is above a
-// healthy worker's sub-100ms response and below every caller's retry budget.
 const HEALTH_PROBE_TIMEOUT_MS = 5_000;
 
 async function httpRequestToWorker(
@@ -40,45 +33,23 @@ async function httpRequestToWorker(
   try {
     body = await response.text();
   } catch {
-    // Body unavailable — health/readiness checks only need .ok
   }
   return { ok: response.ok, statusCode: response.status, body };
 }
 
 export async function isPortInUse(port: number, timeoutMs: number = HEALTH_PROBE_TIMEOUT_MS): Promise<boolean> {
-  // One budget for the whole call: the Windows fetch and the bind probe after
-  // it share it, so a hung fetch cannot push the bind past the caller's wait.
   const deadline = Date.now() + timeoutMs;
   if (process.platform === 'win32') {
-    // Fast path: HTTP health check. A live memindex worker responds to
-    // /api/health, so this is the cheapest non-disruptive probe for the
-    // common case (worker is running and healthy).
-    //
-    // Bounded like every other probe (HEALTH_PROBE_TIMEOUT_MS): a ghost
-    // listener — the dead worker's inherited socket, held open by its chroma
-    // sidecar chain (plan-15 #3603) — completes the TCP handshake and then
-    // never answers. Unbounded, this fetch would hang forever, and with it
-    // ensureWorkerStarted(), which calls this BEFORE it can reach the reclaim:
-    // the very bug the reclaim exists to fix would instead wedge every
-    // launcher. On timeout the flow falls through to the socket probe below,
-    // which still reports a bound port as in use.
     try {
       const response = await fetch(`http://${formatHostForUrl(getWorkerHost())}:${port}/api/health`, {
         signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
       });
       if (response.ok) return true;
-      // Non-ok response: port is reachable but the worker is unhealthy.
-      // Fall through to the net.createServer check below so we still report
-      // the port as in-use rather than falsely claiming it is free.
       logger.debug('SYSTEM', 'Windows health check returned non-ok; falling through to socket probe', {
         port,
         status: response.status,
       });
     } catch (error) {
-      // fetch threw (ECONNREFUSED, timeout, etc.): the port may still be in
-      // use by a non-HTTP process (zombie worker, foreign service, etc.).
-      // Fall through to the net.createServer probe — only a definitive bind
-      // attempt can tell whether the port is truly free.
       if (error instanceof Error) {
         logger.debug('SYSTEM', 'Windows health check threw; falling through to socket probe', {
           port,
@@ -91,16 +62,8 @@ export async function isPortInUse(port: number, timeoutMs: number = HEALTH_PROBE
         });
       }
     }
-    // Fall through: the HTTP probe was inconclusive. Use the POSIX
-    // net.createServer() approach to definitively check port occupancy.
   }
 
-  // An inconclusive bind counts as in use: waitForPortFree, the restart
-  // handoff and the daemon duplicate gate must never treat an unknown port
-  // state as free and start another worker onto it. An unbindable port is not
-  // in use: nothing holds it, and a worker that tries to listen there fails
-  // with that errno, which the daemon reports as a boot failure — never as a
-  // duplicate that exits 0.
   const occupancy = await classifyPortOccupancy(port, Math.max(1, deadline - Date.now()));
   return occupancy === 'occupied' || occupancy === 'indeterminate';
 }
@@ -109,24 +72,13 @@ export type PortOccupancy = 'free' | 'occupied' | 'unbindable' | 'indeterminate'
 
 export interface PortBindProbe {
   occupancy: PortOccupancy;
-  /** The bind errno, set when `occupancy` is 'unbindable'. */
   bindErrorCode?: string;
 }
 
-/**
- * The one bind probe behind every port-occupancy decision, bounded by
- * `timeoutMs`. 'free' only when a listener actually bound and closed cleanly,
- * 'occupied' only on EADDRINUSE, 'unbindable' on EACCES / EADDRNOTAVAIL
- * (isUnbindablePortError, with the errno); anything else (another bind error,
- * a close failure, no answer before the deadline) is 'indeterminate'. The
- * probe listener is always closed, even when it binds after the deadline
- * settled.
- */
 export async function classifyPortOccupancy(port: number, timeoutMs: number = HEALTH_PROBE_TIMEOUT_MS): Promise<PortOccupancy> {
   return (await probePortBind(port, timeoutMs)).occupancy;
 }
 
-/** classifyPortOccupancy with the bind errno, for launchers that report it. */
 export function probePortBind(port: number, timeoutMs: number = HEALTH_PROBE_TIMEOUT_MS): Promise<PortBindProbe> {
   if (timeoutMs <= 0) return Promise.resolve({ occupancy: 'indeterminate' });
 
@@ -158,7 +110,7 @@ export function probePortBind(port: number, timeoutMs: number = HEALTH_PROBE_TIM
       if (listening) {
         closeServer();
       } else {
-        try { server.close(); } catch { /* the listening handler retries cleanup */ }
+        try { server.close(); } catch { }
       }
       settle({ occupancy: 'indeterminate' });
     }, timeoutMs);
@@ -174,7 +126,7 @@ export function probePortBind(port: number, timeoutMs: number = HEALTH_PROBE_TIM
       if (listening) {
         closeServer();
       } else {
-        try { server.close(); } catch { /* the bind did not start */ }
+        try { server.close(); } catch { }
       }
       if (err.code === 'EADDRINUSE') settle({ occupancy: 'occupied' });
       else if (isUnbindablePortError(err)) settle({ occupancy: 'unbindable', bindErrorCode: err.code });
@@ -196,7 +148,7 @@ export function probePortBind(port: number, timeoutMs: number = HEALTH_PROBE_TIM
     try {
       server.listen(port, getWorkerHost());
     } catch {
-      try { server.close(); } catch { /* the bind did not start */ }
+      try { server.close(); } catch { }
       settle({ occupancy: 'indeterminate' });
     }
   });
@@ -257,11 +209,7 @@ export async function waitForPortFree(port: number, timeoutMs: number = 10000): 
 
 export async function httpShutdown(port: number, reason: 'stop' | 'restart' = 'stop'): Promise<boolean> {
   try {
-    // Older workers have no secret yet and ignore the additional header.
     getOrCreateWorkerSecret();
-    // The CLI restart path stops the worker through this same endpoint; the
-    // reason tag lets the worker report shutdown_reason: 'restart' on its
-    // worker_stopped telemetry instead of a generic 'stop'.
     const endpointPath = reason === 'restart' ? '/api/admin/shutdown?reason=restart' : '/api/admin/shutdown';
     const result = await httpRequestToWorker(port, endpointPath, 'POST');
     if (!result.ok) {
@@ -300,21 +248,12 @@ export interface VersionCheckResult {
   workerVersion: string | null;
 }
 
-/**
- * Compare the live worker's self-reported version against expectedVersion —
- * the version of the script the caller's resolveWorkerScript() oracle would
- * spawn. The caller supplies it so detection and respawn can never consult
- * different oracles (the 2026-07-22 restart storm). Either side unknown →
- * matches, since a recycle could not change the outcome deterministically.
- */
 export async function checkVersionMatch(
   port: number,
   expectedVersion: string | null,
   timeoutMs: number = HEALTH_PROBE_TIMEOUT_MS,
 ): Promise<VersionCheckResult> {
   const pluginVersion = expectedVersion ?? 'unknown';
-  // A caller spending a hook budget passes what is left of it (#3434). An
-  // expired probe reads as "version unknown", which already means no recycle.
   const workerVersion = await getRunningWorkerVersion(port, timeoutMs);
 
   if (!workerVersion || pluginVersion === 'unknown') {

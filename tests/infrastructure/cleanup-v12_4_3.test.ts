@@ -46,7 +46,6 @@ function seedDatabase(dbPath: string, opts: { observerSessions: number; stuckCou
   const observerSessionDbIds: number[] = [];
   for (let i = 0; i < opts.observerSessions; i++) {
     const sessionDbId = store.createSDKSession(`obs-content-${i}`, OBSERVER_SESSIONS_PROJECT, `prompt ${i}`);
-    // Cascade rows depend on memory_session_id being set: createSDKSession inserts NULL.
     store.updateMemorySessionId(sessionDbId, `obs-memory-${i}`);
     observerSessionDbIds.push(sessionDbId);
     store.saveUserPrompt(`obs-content-${i}`, 1, `prompt ${i}`);
@@ -57,7 +56,6 @@ function seedDatabase(dbPath: string, opts: { observerSessions: number; stuckCou
   store.updateMemorySessionId(keepSessionDbId, 'keep-memory');
   store.saveUserPrompt('keep-content', 1, 'survives');
 
-  // pending_messages has no SessionStore store method — seed via the raw handle.
   const insertPending = store.db.prepare(
     `INSERT INTO pending_messages (session_db_id, content_session_id, message_type, status, created_at_epoch)
      VALUES (?, 'keep-content', 'observation', 'processing', ?)`
@@ -164,18 +162,12 @@ describe('runOneTimeV12_4_3Cleanup', () => {
   });
 
   it('proceeds with cleanup when statfsSync returns non-credible values (Bun darwin-x64 #31133)', () => {
-    // Reproduce the Bun 1.3.14 darwin-x64 statfs misalignment: bsize comes back
-    // as 0 and the other fields are shifted by one slot.
-    // Before the defensive patch, this caused the cleanup to compute
-    // free = bavail * bsize = 0 and skip with a misleading "Insufficient disk"
-    // error. After the patch, the gate should be bypassed with a WARN and the
-    // cleanup should run to completion.
     const dbPath = path.join(tmpDataDir, 'memindex.db');
     seedDatabase(dbPath, { observerSessions: 2, stuckCount: 10 });
 
     const statfsSpy = spyOn(fs, 'statfsSync').mockImplementation(() => ({
       type: 0,
-      bsize: 0, // ← the bug: should be 4096 on APFS
+      bsize: 0,
       blocks: 4096,
       bfree: 1048576,
       bavail: 977028249,
@@ -197,13 +189,6 @@ describe('runOneTimeV12_4_3Cleanup', () => {
     expect(payload.backupPath).toBeTruthy();
     expect(existsSync(payload.backupPath)).toBe(true);
 
-    // Guard against the spy silently failing to intercept the named ESM import
-    // inside CleanupV12_4_3.ts. If the production code is still calling the
-    // real statfsSync (which returns ~1 TB free on this machine), the cleanup
-    // still completes and every assertion above passes vacuously. The WARN
-    // log line is only emitted on the defensive branch, so asserting on it
-    // disambiguates "spy worked, defensive branch fired" from "spy silently
-    // bypassed, normal branch fired".
     expect(logger.warn).toHaveBeenCalledWith(
       'SYSTEM',
       expect.stringContaining('non-credible'),

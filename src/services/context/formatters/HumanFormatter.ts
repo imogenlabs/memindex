@@ -47,9 +47,6 @@ export function renderHumanColumnKey(): string[] {
 }
 
 export function renderHumanContextIndex(fetchByIdSupported: boolean = true): string[] {
-  // Server runtime: ids are UUIDs shown as 8-char display refs, and neither
-  // get_observations nor the mem-search skill's worker tools exist there; the
-  // server's own search tool covers both drill-down and history.
   const drilldownLines = fetchByIdSupported
     ? [
         `${colors.dim}  - Fetch by ID: get_observations([IDs]) for observations visible in this index${colors.reset}`,

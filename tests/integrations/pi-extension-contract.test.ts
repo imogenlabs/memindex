@@ -39,8 +39,6 @@ beforeEach(() => {
 afterEach(() => { globalThis.fetch = originalFetch; });
 const emit = async (name: string, event: any = {}) => handlers.get(name)?.(event, context);
 const request = () => emit('context_with_system', { messages });
-// This models the SDK order: the extension user hook finishes before append;
-// the actual host's persisted ID is supplied only by the later branch getter.
 const ask = async (text: string, id: string, timestamp = ++stamp) => {
   await emit('before_agent_start', { prompt: text, systemPrompt: 'Base prompt' });
   const user = { role: 'user', content: [{ type: 'text', text }], timestamp };
@@ -83,7 +81,6 @@ describe('native Pi capture', () => {
     const initStarted = new Promise<void>(resolve => { reachedInit = resolve; });
     initResponse = () => { reachedInit(); return new Promise(resolve => { finishInit = resolve; }); };
     const pending = ask('Read the file', 'user-read');
-    // Wait for the mocked init request before enqueueing a tool.
     await initStarted;
     const tool = emit('tool_result', { toolName: 'read', toolCallId: 'tool-7', input: { path: 'x.ts' }, content: [{ type: 'text', text: 'file text' }] });
     expect(calls.some(call => call.route === '/api/sessions/observations')).toBe(false);
@@ -152,8 +149,6 @@ describe('native Pi capture', () => {
     await emit('agent_end');
     expect(calls.filter(call => call.body).map(call => call.route)).toEqual(['/api/sessions/init']);
 
-    // Restore the genuine entry/request without before_agent_start, session_tree
-    // or session_start; those resets would hide the initialized-state bug.
     branch = [acceptedEntry];
     messages = acceptedMessages;
     initResponse = async body => acknowledge(body, { skipped: true, reason: 'duplicate' });

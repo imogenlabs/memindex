@@ -6,12 +6,6 @@ interface PromptCardProps {
   prompt: UserPrompt;
 }
 
-// A prompt past these bounds renders with a line clamp plus a "Show more"
-// disclosure (#4757): machine-driven sessions (`claude -p`, orchestration
-// loops) produce multi-thousand-character "user" turns that otherwise render
-// as a card taller than the viewport and push the observations and summaries
-// off screen. Line count covers multi-line prompts; the character floor
-// covers single-line prompts that wrap past the clamp once rendered.
 const CLAMP_LINES = 8;
 const CLAMP_MIN_CHARS = 600;
 

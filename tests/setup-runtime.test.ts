@@ -51,7 +51,6 @@ describe('setup-runtime install marker', () => {
     try {
       rmSync(tempDir, { recursive: true, force: true });
     } catch {
-      // Ignore cleanup errors
     }
   });
 
@@ -192,17 +191,11 @@ describe('setup-runtime binary detection honours installer env vars', () => {
 });
 
 describe('installPluginDependencies passes the bun path as an argument, not through a shell', () => {
-  // The bun path now flows from installer env vars (e.g. $BUN_INSTALL) that can
-  // hold spaces or shell metacharacters. execFile must pass it as argv[0] so it
-  // never reaches a shell.
   it('runs a bun path containing spaces and injection syntax without evaluating it', async () => {
-    if (IS_WINDOWS) return; // POSIX fake-bin shell script
+    if (IS_WINDOWS) return;
 
     const unique = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const marker = join(tmpdir(), `pwned-${unique}`);
-    // The bun executable lives in a dir whose name has a space and injection
-    // syntax; its output goes to a clean path so the fake script's own redirect
-    // is never the thing under test.
     const base = join(tmpdir(), `bun space $(touch ${marker}) ${unique}`);
     const targetDir = join(base, 'target');
     const argsFile = join(tmpdir(), `args-${unique}.txt`);
@@ -217,7 +210,6 @@ describe('installPluginDependencies passes the bun path as an argument, not thro
       await installPluginDependencies(targetDir, fakeBun);
       const recorded = readFileSync(argsFile, 'utf-8').trim().split('\n');
       expect(recorded).toEqual(['install', '--frozen-lockfile', '--ignore-scripts']);
-      // The $(touch ...) in the path must NOT have executed.
       expect(existsSync(marker)).toBe(false);
     } finally {
       rmSync(base, { recursive: true, force: true });
@@ -244,18 +236,11 @@ describe('doctor marketplace runtime hygiene', () => {
     const source = readFileSync(DOCTOR_SOURCE_PATH, 'utf-8');
     expect(source).toContain("name: 'Marketplace runtime'");
     expect(source).toContain('isInstallCurrent(marketplaceDir, readPluginVersion())');
-    // A missing marker with node_modules present is a warn, not a fail: the
-    // marker is written only by the npx installer, and marketplace-flow /
-    // dev-sync installs never have one (#3661).
     expect(source).toContain('no npx install marker');
     expect(source).toContain('install marker stale');
   });
 });
 
-// #2910: every installer path suppresses lifecycle scripts, so tree-sitter-cli's
-// install.js (the step that downloads the executable) never ran and smart_search
-// silently returned 0 symbols. The installer now runs that one trusted,
-// package-local script when the CLI is not usable.
 describe('tree-sitter CLI provisioning (#2910)', () => {
   const TREE_SITTER_BINARY_NAME = process.platform === 'win32' ? 'tree-sitter.exe' : 'tree-sitter';
   const TREE_SITTER_INSTALL_TIMEOUT_MS = 30_000;
@@ -289,8 +274,6 @@ describe('tree-sitter CLI provisioning (#2910)', () => {
     if (process.platform !== 'win32') chmodSync(target, 0o755);
   }
 
-  // Like tree-sitter-cli's real install.js, these write the executable into
-  // their working directory, which is a staging directory inside the package.
   const materializingInstallScript = (): string => [
     `const fs = require('fs');`,
     `const target = require('path').join(process.cwd(), ${JSON.stringify(TREE_SITTER_BINARY_NAME)});`,
@@ -304,7 +287,6 @@ describe('tree-sitter CLI provisioning (#2910)', () => {
   ].join('\n');
 
   const sha256 = (content: string | Buffer) => createHash('sha256').update(content).digest('hex');
-  // The fake downloads are the repo's own tree-sitter build, so pin its digest.
   const pinRepoBinary = () => sha256(readFileSync(REPO_TREE_SITTER_BINARY));
 
   function expectNothingLeftInPlace(cliDir: string): void {
@@ -320,8 +302,6 @@ describe('tree-sitter CLI provisioning (#2910)', () => {
     expect(readdirSync(cliDir).filter(entry => entry.startsWith('.provision-'))).toEqual([]);
   });
 
-  // The File Read Gate and the parser only check that the executable exists, so
-  // a half-written one would send Claude to smart_outline, which cannot parse.
   it('leaves no executable in place when the download fails partway', async () => {
     const cliDir = writeCliPackage(partialDownloadScript('process.exitCode = 2;'));
 
@@ -344,7 +324,6 @@ describe('tree-sitter CLI provisioning (#2910)', () => {
     expectNothingLeftInPlace(cliDir);
   });
 
-  // A replaced release asset must never run, not even for the --version probe.
   it.skipIf(process.platform === 'win32')('refuses, without running it, an executable whose SHA-256 is not the pinned one', async () => {
     const ranMarker = join(tempDir, 'downloaded-executable-ran');
     const cliDir = writeCliPackage([

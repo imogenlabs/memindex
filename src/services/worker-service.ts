@@ -51,17 +51,8 @@ import { resolveRuntimeContext } from './hooks/runtime-selector.js';
 declare const __DEFAULT_PACKAGE_VERSION__: string;
 const packageVersion = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
 
-// Exit code for "started but could not serve": the worker booted but never
-// bound the port (#3557). Kept distinct from the deliberate exit 0 used for
-// duplicate suppression and Windows Terminal tab management, so a genuine dead
-// boot is never laundered as success.
 export const WORKER_BOOT_FAILED_EXIT_CODE = 78;
 
-// The bind must happen within this window. server.listen() is the first ref'd
-// handle in the boot path, so a stall before it lets the event loop empty and
-// the process exit 0 with no trace. A ref'd watchdog holds the loop open and
-// exits loudly if the bind never lands. 60s clears the slowest healthy Windows
-// cold boot with margin (the spawner's own readiness wait is 30s).
 const BOOT_BIND_DEADLINE_MS = 60_000;
 
 import {
@@ -193,16 +184,8 @@ export function buildStatusOutput(
   return output;
 }
 
-// Closed enum for worker_stopped telemetry — definition (and its
-// src/services/telemetry/scrub.ts sync requirement) moved to worker-shutdown.ts, the
-// import-safe shutdown seam. Re-exported here for existing importers.
 export type { WorkerShutdownReason } from './worker-shutdown.js';
 
-// Clean-shutdown sentinel — same marker-file pattern as the one-time markers
-// in ProcessManager.ts (.chroma-cleaned-v10.3). Written in the graceful
-// shutdown path, consumed (read + deleted) at the next startup: sentinel
-// present = previous run stopped cleanly; stale PID file with no sentinel =
-// previous run died without reaching the graceful-shutdown path (crash).
 const CLEAN_SHUTDOWN_SENTINEL_PATH = path.join(DATA_DIR, '.worker-clean-shutdown');
 
 function writeCleanShutdownSentinel(): void {
@@ -210,7 +193,6 @@ function writeCleanShutdownSentinel(): void {
     ensureDir(DATA_DIR);
     writeFileSync(CLEAN_SHUTDOWN_SENTINEL_PATH, new Date().toISOString());
   } catch (error: unknown) {
-    // [ANTI-PATTERN IGNORED]: sentinel is best-effort crash-detection metadata; a failed write must not abort graceful shutdown. Logged at warn with path; worst case the next boot reports 'crash' instead of 'clean'.
     if (error instanceof Error) {
       logger.warn('SYSTEM', 'Failed to write clean-shutdown sentinel', { path: CLEAN_SHUTDOWN_SENTINEL_PATH }, error);
     } else {
@@ -226,7 +208,6 @@ function readAndClearCleanShutdownSentinel(): string | null {
   try {
     contents = readFileSync(CLEAN_SHUTDOWN_SENTINEL_PATH, 'utf-8').trim();
   } catch (error: unknown) {
-    // [ANTI-PATTERN IGNORED]: sentinel read is best-effort crash-detection metadata; startup must proceed even if the sentinel is unreadable. Logged at warn with path; falls through to the delete, and the caller sees contents=null.
     if (error instanceof Error) {
       logger.warn('SYSTEM', 'Failed to read clean-shutdown sentinel', { path: CLEAN_SHUTDOWN_SENTINEL_PATH }, error);
     } else {
@@ -234,11 +215,8 @@ function readAndClearCleanShutdownSentinel(): string | null {
     }
   }
   try {
-    // Always delete after reading: a stale sentinel would mislabel a later
-    // crash as 'clean'.
     unlinkSync(CLEAN_SHUTDOWN_SENTINEL_PATH);
   } catch (error: unknown) {
-    // [ANTI-PATTERN IGNORED]: sentinel delete is best-effort; startup must proceed even if the unlink fails. Logged at warn with path; worst case a stale sentinel mislabels one later crash as 'clean'.
     if (error instanceof Error) {
       logger.warn('SYSTEM', 'Failed to remove clean-shutdown sentinel', { path: CLEAN_SHUTDOWN_SENTINEL_PATH }, error);
     } else {
@@ -251,29 +229,19 @@ function readAndClearCleanShutdownSentinel(): string | null {
 export class WorkerService implements WorkerRef {
   private server: Server;
   private startTime: number = Date.now();
-  // Crash detection (worker_started telemetry): derived once at startup from
-  // the previous run's stale PID file + the clean-shutdown sentinel.
   private previousShutdown: 'clean' | 'crash' | 'unknown' = 'unknown';
   private previousUptimeSeconds: number | null = null;
-  // Observation TV shared secret, resolved once in the constructor. Empty = off.
   private tvToken: string = '';
   private mcpClient: Client;
 
   private mcpReady: boolean = false;
   private initializationCompleteFlag: boolean = false;
-  /** Boot progress streamed on GET /api/ready (starting → db_ready → routes_ready → ready | failed). */
   readonly initPhaseTracker = new InitPhaseTracker();
   private isShuttingDown: boolean = false;
   private bootWatchdog: ReturnType<typeof setTimeout> | null = null;
-  /**
-   * True only while this process is an updated worker in standby.
-   * Checked with `=== true` so an instance built without the constructor (as
-   * some tests do) is never mistaken for a standby.
-   */
   private inStandby = false;
   private standbyExitTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingSessionResumeTimer: ReturnType<typeof setInterval> | null = null;
-  /** Kept for the startup replay of tool uses a restart cut off from the observer. */
   private sessionRoutes: SessionRoutes | null = null;
   private readonly hookSpool = new HookSpool();
   private readonly hookSpoolDrainer = new HookSpoolDrainer(this.hookSpool);
@@ -309,7 +277,6 @@ export class WorkerService implements WorkerRef {
     error?: string;
   } | null = null;
 
-  /** Queue depth of the last processing_status frame; null before the first (broadcastProcessingStatus). */
   private lastBroadcastQueueDepth: number | null = null;
 
   constructor() {
@@ -349,14 +316,6 @@ export class WorkerService implements WorkerRef {
       version: packageVersion
     }, { capabilities: {} });
 
-    // Observation TV remote broadcast secret. Must be read from settings.json —
-    // SettingsDefaultsManager.get() only consults process.env and DEFAULTS, so a
-    // token written to ~/.memindex/settings.json would be invisible to it.
-    // Whitespace-only is OFF, not a secret equal to a space.
-    // RESOLUTION POINT: the token is the single switch. It is passed to the
-    // Server below as `remoteReadOnly`, and only when it is non-empty — so a
-    // token-less install constructs an options object identical to today's and
-    // the read-only guard is never mounted.
     const workerSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
     const tvToken = (workerSettings.MEMINDEX_TV_TOKEN ?? '').trim();
     this.tvToken = tvToken;
@@ -393,8 +352,6 @@ export class WorkerService implements WorkerRef {
         new BetterAuthRoutes(() => this.dbManager.getConnection()),
       ],
       ...(tvToken ? { remoteReadOnly: { getToken: () => tvToken } } : {}),
-      // Browser access: same-host and MEMINDEX_ALLOWED_ORIGINS for CORS, plus
-      // the DNS-rebinding Host check. Read once at boot; restart to change it.
       originPolicy: buildWorkerOriginPolicy(workerSettings),
     });
 
@@ -404,28 +361,11 @@ export class WorkerService implements WorkerRef {
   }
 
   private registerSignalHandlers(): void {
-    // Do NOT pre-set isShuttingDown here: the flag is now the re-entrancy
-    // guard INSIDE shutdown() (runShutdownSequence), and pre-setting it would
-    // turn the signal-path shutdown into a no-op. The supervisor has its own
-    // signal re-entrancy guard (shutdownInitiated in src/supervisor/index.ts).
     configureSupervisorSignalHandlers(async () => {
       await this.shutdown('signal');
     });
   }
 
-  /**
-   * Opt-in idle exit (MEMINDEX_IDLE_EXIT_SEC, default '0' = never): after
-   * the window elapses with no session activity or running generator, no
-   * queued work, no open or recent request and no AI interaction, the worker
-   * shuts itself down through the same graceful sequence as `memindex stop`
-   * (reason 'idle').
-   *
-   * Never armed where nothing would start the worker again: with
-   * MEMINDEX_WORKER_AUTOSTART=false hooks and the MCP server never launch
-   * one (and a clean exit 0 is not restarted by an on-failure process
-   * manager), and a running transcript watcher is the only capture for the
-   * hosts it watches.
-   */
   private startIdleExitMonitor(settings: ReturnType<typeof SettingsDefaultsManager.loadFromFile>): void {
     const configuredIdleExitMs = parseIdleExitMs(settings.MEMINDEX_IDLE_EXIT_SEC);
     if (configuredIdleExitMs === null) {
@@ -470,9 +410,6 @@ export class WorkerService implements WorkerRef {
       getViewerClientCount: () => this.sseBroadcaster.getClientCount(),
       getLastAiInteractionAt: () => this.lastAiInteraction?.timestamp ?? null,
       onIdle: () => {
-        // The sequence never exits the process for non-restart reasons —
-        // the route path exits via flushResponseThen and the signal path via
-        // the supervisor's signal handler — so the idle path owns its exit.
         void this.shutdown('idle').then(
           () => process.exit(0),
           () => process.exit(0),
@@ -483,13 +420,6 @@ export class WorkerService implements WorkerRef {
     logger.info('SYSTEM', 'Idle exit enabled', { idleExitSec: idleExitMs / 1000 });
   }
 
-  /**
-   * Write hooks (observation, file edit, summarize, advisor calls, SessionEnd)
-   * spool one file per event and exit without waiting on the worker. Start
-   * draining as soon as SQLite is ready: migrate any leftover entries of the
-   * retired SessionEnd replay queue, then drain now and on every fs.watch
-   * event, hook nudge (POST /api/spool/nudge) and 30 s safety sweep.
-   */
   private startHookSpoolDrain(): void {
     try {
       migrateLegacySessionEndReplay(this.hookSpool);
@@ -510,12 +440,6 @@ export class WorkerService implements WorkerRef {
     this.pendingSessionResumeTimer.unref?.();
   }
 
-  /**
-   * Startup only, on purpose. A tick would re-feed a session the worker itself
-   * just gave up on (an auth failure finalizes it with work still pending) once
-   * a minute, which is the old retry storm. One replay per start is bounded by
-   * restarts. Fire and forget: a replay failure must never fail startup.
-   */
   private replayPendingToolUses(source: string): void {
     this.sessionRoutes?.replayPendingToolUses(source).catch((error: unknown) => {
       logger.warn('SESSION', 'Tool use replay failed (non-blocking)', { source },
@@ -570,8 +494,6 @@ export class WorkerService implements WorkerRef {
       return;
     });
 
-    // Before initialization the gate above returns 503; the boot drain picks
-    // up any durable hook entries once the database is ready.
     this.server.registerRoutes(new HookSpoolRoutes(this.hookSpoolDrainer, this.dbManager));
 
     this.server.registerRoutes(new ViewerRoutes(this.sseBroadcaster, this.dbManager, this.sessionManager));
@@ -595,33 +517,18 @@ export class WorkerService implements WorkerRef {
     }));
   }
 
-  /**
-   * Crash detection for worker_started telemetry. Must run BEFORE
-   * startSupervisor() — whose validateWorkerPidFile() deletes the previous
-   * run's stale PID file — and before writePidFile overwrites it.
-   *   - clean-shutdown sentinel present → previous run stopped gracefully
-   *   - stale PID file present, no sentinel → previous run crashed
-   *   - neither (first run, or the spawner already cleaned the stale PID
-   *     file) → unknown
-   * The sentinel is consumed here so it can never mislabel a later crash.
-   */
   private detectPreviousShutdown(): void {
     const stalePidInfo = readPidFile();
     const sentinelTimestamp = readAndClearCleanShutdownSentinel();
 
     if (sentinelTimestamp !== null) {
       this.previousShutdown = 'clean';
-      // Previous uptime = previous run's PID-file startedAt → sentinel write
-      // time. The previous run's in-memory startTime is never persisted, so
-      // the PID file is the only source; omit when either side is missing.
       const startedAtMs = stalePidInfo ? Date.parse(stalePidInfo.startedAt) : NaN;
       const stoppedAtMs = Date.parse(sentinelTimestamp);
       if (Number.isFinite(startedAtMs) && Number.isFinite(stoppedAtMs) && stoppedAtMs >= startedAtMs) {
         this.previousUptimeSeconds = Math.floor((stoppedAtMs - startedAtMs) / 1000);
       }
     } else if (stalePidInfo) {
-      // Crash: the previous run's stop time is unknowable, so
-      // previous_uptime_seconds is deliberately omitted rather than guessed.
       this.previousShutdown = 'crash';
     } else {
       this.previousShutdown = 'unknown';
@@ -632,19 +539,8 @@ export class WorkerService implements WorkerRef {
     const port = getWorkerPort();
     const host = getWorkerHost();
 
-    // Phase 3 telemetry: bridge logged errors into PostHog Error Tracking
-    // WITHOUT the logger importing telemetry (no import cycle). captureException
-    // enforces consent + kill-switch + rate-limit internally and never throws.
-    // enableExceptionAutocaptureForWorker() must run BEFORE the first capture
-    // constructs the client, since enableExceptionAutocapture is read at
-    // construction — so it is set here at the very top of worker start.
     this.installTelemetryBridges();
 
-    // Boot watchdog (#3557): nothing in the boot path below holds a ref'd
-    // handle until server.listen(), so a stall before the bind lets the event
-    // loop empty and the process exit 0 — a silent capture-dead install. This
-    // ref'd timer keeps the loop open through boot; if the bind never lands it
-    // exits non-zero with a log instead of vanishing mid-boot.
     this.bootWatchdog = setTimeout(() => {
       logger.failure('SYSTEM', 'Worker boot timed out before binding port — exiting', {
         host,
@@ -654,18 +550,13 @@ export class WorkerService implements WorkerRef {
       process.exit(WORKER_BOOT_FAILED_EXIT_CODE);
     }, BOOT_BIND_DEADLINE_MS);
 
-    // Must run before startSupervisor(): its validateWorkerPidFile() removes
-    // the dead previous run's stale PID file, which crash detection needs.
     this.detectPreviousShutdown();
 
     await startSupervisor();
 
-    // Log the decision to bind before the call, so the log names the last boot
-    // step reached instead of stopping mid-sentence when a bind stalls (#3557).
     logger.info('SYSTEM', 'Binding worker HTTP server', { host, port });
     await this.server.listen(port, host);
 
-    // Bound successfully — the watchdog has done its job.
     clearTimeout(this.bootWatchdog);
     this.bootWatchdog = null;
 
@@ -675,25 +566,12 @@ export class WorkerService implements WorkerRef {
   private installTelemetryBridges(): void {
     enableExceptionAutocaptureForWorker();
     logger.setErrorSink((err) => captureException(err));
-    // Bridge a degraded (unwritable) supervisor registry into a low-volume
-    // operational event WITHOUT the supervisor layer importing telemetry. Fires
-    // once per degraded episode, so it measures the recovery, not each failure.
     setRegistryDegradedReporter(({ errorCategory }) =>
       captureEvent('supervisor_registry_degraded', { error_category: errorCategory })
     );
   }
 
-  /**
-   * Standby boot: the launcher found an older worker on the port and
-   * started this one first. Serve /api/health on a free port the OS picks and
-   * do nothing else — no supervisor, no PID file, no database, no Chroma — so
-   * the old worker stays the only process writing the store until it has been
-   * stopped and this one is promoted.
-   */
   async startStandby(): Promise<void> {
-    // Loopback whatever MEMINDEX_WORKER_HOST says: only the launcher on this
-    // machine talks to a standby, and the promote route accepts loopback only.
-    // The promoted worker binds the configured host.
     const host = '127.0.0.1';
     this.inStandby = true;
     this.standbyExitTimer = setTimeout(() => {
@@ -711,11 +589,6 @@ export class WorkerService implements WorkerRef {
     logger.info('SYSTEM', 'Updated worker is waiting to take over', { host, port, version: packageVersion, pid: process.pid });
   }
 
-  /**
-   * POST /api/admin/promote: the launcher has stopped the old worker. Bind the
-   * worker port, then run the rest of the normal boot. On failure the standby
-   * exits, and the launcher starts a worker the ordinary way.
-   */
   private async promoteStandby(): Promise<void> {
     if (this.inStandby !== true) throw new Error('not in standby');
     this.inStandby = false;
@@ -724,15 +597,12 @@ export class WorkerService implements WorkerRef {
     const port = getWorkerPort();
     const host = getWorkerHost();
     try {
-      // The same boot steps start() runs, in the same order, from here on.
       this.installTelemetryBridges();
       this.detectPreviousShutdown();
       await startSupervisor();
       logger.info('SYSTEM', 'Updated worker taking over the worker port', { host, port });
       await this.server.relisten(port, host);
       clearStandbyRecord(process.pid);
-      // Inside the try: a worker that holds the port without a PID file or a
-      // background init would block every later start, so it must exit instead.
       this.finishBoot(host, port);
     } catch (error: unknown) {
       logger.failure('SYSTEM', 'The updated worker could not take over the worker port; a new worker will be started instead', {
@@ -748,15 +618,11 @@ export class WorkerService implements WorkerRef {
 
   private finishBoot(host: string, port: number): void {
     if (this.tvToken) {
-      // Operators need to see, in the log, that a remote surface is open.
-      // Never log the token itself.
       logger.info('SYSTEM', 'Observation TV remote broadcast enabled', {
         host,
         allowedPaths: ['/tv', '/tv.html', '/stream', 'GET /api/observations'],
       });
     } else if (host !== '127.0.0.1' && host !== '::1' && host !== '::ffff:127.0.0.1' && host !== 'localhost') {
-      // Warn, do not refuse to bind: Docker installs set
-      // MEMINDEX_WORKER_HOST=0.0.0.0, and refusing would break that install.
       logger.warn(
         'SECURITY',
         'Worker bound to a non-loopback host with no MEMINDEX_TV_TOKEN — the full worker API, including provider API keys via GET /api/settings, is reachable from the network',
@@ -777,10 +643,6 @@ export class WorkerService implements WorkerRef {
     });
 
     logger.info('SYSTEM', 'Worker started', { host, port, pid: process.pid });
-    // worker_started telemetry fires at the end of initializeBackground, once
-    // the DB is up: that lets the event carry the install's IDE (read from
-    // session history) as a person property, so IDE-level DAU/retention
-    // breakdowns are non-null for installs that never re-run the installer.
 
     this.initializeBackground().catch((error) => {
       logger.error('SYSTEM', 'Background initialization failed', {}, error as Error);
@@ -817,8 +679,6 @@ export class WorkerService implements WorkerRef {
         logger.info('SYSTEM', 'Dependency preflight passed');
       }
 
-      // Not awaited: a download must not hold readiness. See
-      // provisionTreeSitterCliForPluginRoot for why the worker does it.
       const pluginRoot = path.dirname(__dirname);
       provisionTreeSitterCliForPluginRoot(pluginRoot).catch(error => {
         logger.warn('SYSTEM', 'tree-sitter CLI provisioning failed: smart_search, smart_outline and smart_unfold cannot parse, and the File Read Gate stays off, until the next worker start retries (or npx memindex repair)', { pluginRoot }, error instanceof Error ? error : new Error(String(error)));
@@ -839,23 +699,12 @@ export class WorkerService implements WorkerRef {
       await this.dbManager.initialize();
       this.initPhaseTracker.setInitPhase('db_ready');
 
-      // Write hooks never wait on the worker: they spool one file per event.
-      // Drain it as soon as SQLite is ready (not awaited — a backlog after an
-      // outage must not hold readiness), then on watch/nudge/sweep.
       this.startHookSpoolDrain();
 
       runOneTimeV12_4_3Cleanup();
 
-      // One-time, deferred and bounded: reclaim the FTS5 bloat an install already
-      // accumulated (#2793). Schema v54 stops new bloat at the source; the reclaim runs
-      // on an unref'd timer so startup and health checks never wait for it.
       scheduleOneTimeFtsBloatReclaim(this.dbManager.getConnection());
 
-      // Worktree adoption stays fire-and-forget (#2122) — init never awaits
-      // it — but it is kicked only after dbManager.initialize() and the
-      // one-time cleanup above have finished: adoption writes through its own
-      // connection, and starting it earlier raced the boot-time migration
-      // writer for the single WAL writer slot ('database is locked', #3378).
       logger.info('WORKER', 'Adopting merged worktrees (background)...');
       adoptMergedWorktreesForAllKnownRepos({}).then(adoptions => {
         if (adoptions) {
@@ -892,8 +741,6 @@ export class WorkerService implements WorkerRef {
         timelineService,
         searchRecencyWindowMs
       );
-      // Precomputed SessionStart context (liveness plan, Phase 6): the route
-      // records each live render, the service re-renders on writes.
       const contextCacheDb = this.dbManager.getConnection();
       this.contextCacheService = new ContextCacheService({
         renderVariant: (keys) => {
@@ -923,15 +770,8 @@ export class WorkerService implements WorkerRef {
       this.initPhaseTracker.setInitPhase('ready');
       logger.info('SYSTEM', 'Core initialization complete (DB + search ready)');
 
-      // A restart inside a provider cooldown dropped whatever was buffered
-      // behind it; the durable dispositions say which of it was never sent.
       this.replayPendingToolUses('startup');
 
-      // Lifecycle telemetry (person profile = anonymous install UUID). ide is
-      // this install's dominant client read from session history — a bounded
-      // platform enum (claude-code / cursor / ...), never user data. Props are
-      // rebuilt per capture so the daily heartbeat reports the install's
-      // current DB size/age/activity, not boot-time values.
       const buildLifecycleProps = (): Record<string, unknown> => {
         const props: Record<string, unknown> = {
           runtime_mode: 'worker',
@@ -946,17 +786,13 @@ export class WorkerService implements WorkerRef {
             .get() as { platform_source?: string } | null;
           if (row?.platform_source) props.ide = row.platform_source;
         } catch (error) {
-          // [ANTI-PATTERN IGNORED]: telemetry enrichment is best-effort — the worker_started event must ship even without the ide property. Expected only before the schema exists; logged at debug so anything else (e.g. the wrong-table query this once masked) stays diagnosable.
           logger.debug('SYSTEM', 'ide lookup for lifecycle telemetry failed', {}, error instanceof Error ? error : new Error(String(error)));
         }
         try {
           Object.assign(props, collectInstallStats(this.dbManager.getConnection()));
         } catch (error) {
-          // [ANTI-PATTERN IGNORED]: install-stats snapshot is best-effort telemetry enrichment; the lifecycle event still ships without it. Logged at debug for diagnosability.
           logger.debug('SYSTEM', 'Install stats snapshot failed', {}, error instanceof Error ? error : new Error(String(error)));
         }
-        // Process health for the daily heartbeat: memoryUsage() returns bytes;
-        // the scrubber drops non-finite numbers, so round to whole MiB.
         const memory = process.memoryUsage();
         props.process_rss_mb = Math.round(memory.rss / 1024 / 1024);
         props.heap_used_mb = Math.round(memory.heapUsed / 1024 / 1024);
@@ -965,21 +801,12 @@ export class WorkerService implements WorkerRef {
       captureEvent('worker_started', {
         trigger: 'start',
         duration_ms: Date.now() - this.startTime,
-        // Crash detection (detectPreviousShutdown): crash case carries no
-        // previous_uptime_seconds — the stop time is unknowable.
         previous_shutdown: this.previousShutdown,
         ...(this.previousUptimeSeconds !== null && { previous_uptime_seconds: this.previousUptimeSeconds }),
         ...buildLifecycleProps(),
       }, { person: true });
       telemetryBuffer.start();
 
-      // One-time historical telemetry backfill (anonymized daily rollups).
-      // Fire-and-forget: gated internally by the backfill.json marker and the
-      // same consent checks as live telemetry; a failed run retries on the
-      // next worker start because no marker is written.
-      // runHistoricalBackfill never rejects by contract (its body is fully
-      // try/caught), so this .catch is an unhandled-rejection backstop that
-      // keeps the worker alive if that contract ever regresses.
       runHistoricalBackfill(this.dbManager.getConnection()).catch(error => {
         logger.error('SYSTEM', 'Telemetry historical backfill failed (non-blocking)', {}, error as Error);
       });
@@ -995,10 +822,7 @@ export class WorkerService implements WorkerRef {
         logger.warn('HOOK', 'Memory folder bridge configuration unavailable', { error: error instanceof Error ? error.message : String(error) });
       }
 
-      // Seed Grok Bot Memory INDEX files from current observations so seats
-      // do not wait for the next store before the mid-attach file exists.
       notifyGrokBotIndex();
-      // Standing line / project-map edits must reach idle seats too.
       watchGrokBotIndexSettings();
 
       if (this.chromaMcpManager) {
@@ -1021,20 +845,11 @@ export class WorkerService implements WorkerRef {
         logger.debug('WORKER', 'MCP self-check failed (non-fatal)', { error: err.message });
       });
 
-      // Idle exit: arm only once the worker is fully up — the monitor's
-      // activity clock starts here, so boot can never race the window — and
-      // after startTranscriptWatcher, which decides whether it may arm at
-      // all. The next hook that reads memory (or the MCP server's next call)
-      // starts the worker again; plugin hosts that never start it (OpenCode,
-      // OpenClaw) are why the docs say to leave idle exit off there.
       this.startIdleExitMonitor(settings);
 
       return;
     } catch (error) {
       logger.error('SYSTEM', 'Background initialization failed', {}, error instanceof Error ? error : undefined);
-      // A throw after `ready` (transcript watcher, telemetry, …) leaves a worker
-      // that serves requests; only a pre-ready failure is the wedged state that
-      // /api/ready readers must recycle.
       if (!this.initializationCompleteFlag) {
         this.initPhaseTracker.setInitPhase('failed', error instanceof Error ? error.message : String(error));
       }
@@ -1045,7 +860,6 @@ export class WorkerService implements WorkerRef {
     try {
       await this.connectMcpLoopback(mcpServerPath);
     } catch (error) {
-      // [ANTI-PATTERN IGNORED]: loopback self-check is diagnostic only — a failed probe must not kill a worker that is otherwise serving requests. Logged at warn with the full error.
       logger.warn('WORKER', 'MCP loopback self-check failed', {}, error instanceof Error ? error : new Error(String(error)));
     }
   }
@@ -1097,10 +911,6 @@ export class WorkerService implements WorkerRef {
     try {
       loadedConfig = scopeNativeHookBackedCodexWatches(loadTranscriptWatchConfig(configPath), settings);
     } catch (error) {
-      // Background init awaits this method, so a throw here would also skip the
-      // Chroma backfill and the MCP self-check for the
-      // worker's lifetime. An unreadable or invalid config turns off transcript
-      // capture only.
       logger.error('TRANSCRIPT', 'Invalid transcript watch config (continuing without transcript ingestion)', {
         configPath: resolvedConfigPath
       }, error instanceof Error ? error : new Error(String(error)));
@@ -1163,18 +973,11 @@ export class WorkerService implements WorkerRef {
   }
 
   async shutdown(reason: WorkerShutdownReason = 'stop'): Promise<void> {
-    // A standby never started anything to stop, and the full sequence would
-    // write the clean-shutdown marker the running worker's next boot reads.
     if (this.inStandby === true) {
       logger.info('SYSTEM', 'Updated worker in standby stopping', { reason });
       clearStandbyRecord(process.pid);
       process.exit(0);
     }
-    // Full sequence (re-entrancy guard, graceful-shutdown deadline, restart
-    // successor handoff) lives in worker-shutdown.ts so tests can exercise it
-    // without importing this module's bootstrap. When reason === 'restart'
-    // this runs inside flushResponseThen's flushed action, so the successor
-    // spawn completes before that helper's process.exit(0).
     await runShutdownSequence({
       reason,
       isShuttingDown: () => this.isShuttingDown,
@@ -1182,13 +985,8 @@ export class WorkerService implements WorkerRef {
       beforeGracefulShutdown: async () => {
         this.stopPendingSessionResume();
         this.hookSpoolDrainer.stop();
-        // Stop the idle monitor before the drain: its own trigger has
-        // already disarmed it, and a route- or signal-initiated drain must
-        // not let a late tick fire into the sequence (it would be a guarded
-        // no-op, but stopped-by-construction is better).
         this.idleExitMonitor?.stop();
         this.idleExitMonitor = null;
-        // Before the DB closes: a pending re-render would read a closed connection.
         this.contextCacheService?.stop();
         this.contextCacheService = null;
         this.memoryFileWatcher?.stop();
@@ -1201,9 +999,6 @@ export class WorkerService implements WorkerRef {
           logger.info('TRANSCRIPT', 'Transcript watcher stopped');
         }
 
-        // Mark this stop as graceful for the next start's crash detection, and
-        // capture worker_stopped BEFORE shutdownTelemetry() — isShutdown drops
-        // any event captured after the flush, by design.
         writeCleanShutdownSentinel();
         captureEvent('worker_stopped', {
           uptime_seconds: getUptimeSeconds(this.startTime),
@@ -1222,32 +1017,14 @@ export class WorkerService implements WorkerRef {
       restartHandoff: {
         port: getWorkerPort(),
         portFreeTimeoutMs: getPlatformTimeout(5000),
-        // Prefer the marketplace-installed script so the successor boots the
-        // freshly-synced plugin, falling back to this script for dev trees /
-        // CI where no marketplace copy exists.
         resolveSuccessorScript: () => resolveWorkerScriptPath() ?? __filename,
         waitForPortFree,
-        // Owner-or-dead guarded (Phase 5): the dying worker may delete the
-        // PID file it owns (its own pid) or a dead pid's leftover — never a
-        // live successor's. Guarding at this injection site keeps the
-        // runShutdownSequence seam (`removePidFile: () => void`) unchanged.
         removePidFile: () => removePidFileIfOwner(process.pid),
         spawnDaemon,
       },
     });
   }
 
-  /**
-   * Send viewers a processing_status frame when the queue depth changes.
-   *
-   * Only a change goes out (#4087). Every buffer mutation calls this, and a
-   * claim or a reset leaves the depth as it was (claimed messages still
-   * count), so a signed-out observer cycling one batch re-sent the same frame
-   * about 83 times a second and logged each one at INFO, until the log filled
-   * the disk. The change check is the fix; the log line is DEBUG so that real
-   * changes stay out of the default log too. A viewer that connects later
-   * gets the current status from ViewerRoutes when it connects.
-   */
   broadcastProcessingStatus(): void {
     const queueDepth = this.sessionManager.getTotalQueueDepth();
     if (queueDepth === this.lastBroadcastQueueDepth) return;
@@ -1267,11 +1044,6 @@ export class WorkerService implements WorkerRef {
     });
   }
 
-  /**
-   * Record the outcome of the latest observer response for /api/health's
-   * ai.lastInteraction. `provider` is the one that produced the response (the
-   * session's), passed by the caller; it is only a label, never a routing input.
-   */
   recordAiInteraction(result: { success: boolean; error?: string; provider: string }): void {
     this.lastAiInteraction = {
       timestamp: Date.now(),
@@ -1332,10 +1104,6 @@ function printWorkerAliasHelp(): never {
 }
 
 function runServerServiceCli(command: string, extraArgs: string[] = []): void {
-  // Try the post-rename script first, then fall back
-  // to the legacy `server-beta-service.cjs` so users running against an
-  // already-installed plugin cache (built before the rename) continue to
-  // dispatch without a forced reinstall.
   let serverScript = path.join(__dirname, 'server-service.cjs');
   if (!existsSync(serverScript)) {
     const legacyScript = path.join(__dirname, 'server-beta-service.cjs');
@@ -1351,10 +1119,6 @@ function runServerServiceCli(command: string, extraArgs: string[] = []): void {
   const child = spawn(process.execPath, [serverScript, command, ...extraArgs], {
     stdio: 'inherit',
     windowsHide: true,
-    // Strip host CLI bleed-through (CLAUDE_CODE_*, including EFFORT_LEVEL) and
-    // Anthropic credentials before handing env to the spawned daemon. The
-    // daemon re-reads its own credentials from ~/.memindex/.env. See
-    // env-isolation discipline (#2357 / #2375).
     env: sanitizeEnv(process.env),
   });
   child.on('error', (error) => {
@@ -1397,9 +1161,6 @@ function runServerApiKeyCli(args: string[]): never {
 
   try {
     if (subCommand === 'create') {
-      // #2428 — when no --scope is passed, default to the scopes the local v1
-      // routes actually require (read + write) so a default key works instead
-      // of being authorized for nothing.
       const scopeFlag = options.scope ?? options.scopes;
       const scopes = scopeFlag
         ? scopeFlag.split(',').map(scope => scope.trim()).filter(Boolean)
@@ -1453,8 +1214,6 @@ function runServerApiKeyCli(args: string[]): never {
     }
 
     if (subCommand === 'migrate-scopes') {
-      // #2560 — bring a key's scope set up to the default (or an explicit
-      // --scope list) so legacy/empty-scope keys work against the v1 routes.
       const id = args[1] && !args[1].startsWith('--') ? args[1] : undefined;
       if (!id) {
         console.error('Usage: worker-service server api-key migrate-scopes <id> [--scope a,b]');
@@ -1489,7 +1248,6 @@ function installDaemonErrorHandlers(): void {
   });
   process.on('uncaughtException', (error) => {
     logger.error('SYSTEM', 'Uncaught exception in daemon', {}, error as Error);
-    // Don't exit — keep the HTTP server running
   });
 }
 
@@ -1498,11 +1256,6 @@ async function main() {
 
   const hookInitiatedCommands = ['start', 'hook', 'restart', '--daemon'];
   if ((command === undefined || hookInitiatedCommands.includes(command)) && isPluginDisabledInClaudeSettings()) {
-    // Log the reason instead of exiting silently. Without this line, a disabled
-    // plugin makes the worker refuse every start/hook/--daemon with a bare
-    // exit(0) and no trace — indistinguishable from a crash, and only
-    // discoverable by reverse-engineering the bundle. One INFO line turns
-    // "memory mysteriously stopped" into an obvious cause.
     logger.info('SYSTEM', 'Worker not starting: memindex is disabled in Claude settings (enabledPlugins["memindex@memindex"] === false). Re-enable the plugin to resume memory capture.', {
       command: command ?? '(none)',
       configDir: process.env.CLAUDE_CONFIG_DIR || '~/.claude',
@@ -1522,21 +1275,11 @@ async function main() {
 
   switch (command) {
     case 'start': {
-      // hooks.json runs `start` at every SessionStart, whatever the runtime. In
-      // server runtime the hooks talk to the shared server and nothing uses a
-      // local worker, so there is nothing to start (plan-24 step 4). Probing the
-      // worker port there waits on health checks that never answer when another
-      // process holds the port, stalling session start until the hook timeout.
-      // Incomplete server settings resolve to the worker runtime, as every other
-      // hook does, and start it as usual.
       if (resolveRuntimeContext().runtime === 'server') {
         exitWithStatus('ready');
       }
       const result = await ensureWorkerStarted(port);
       if (result === 'dead') {
-        // Carry the boot probe's own words into the hook's status line — this
-        // is the one place a user reliably sees, and "Failed to start worker"
-        // on its own sends them to the log to find out nothing more.
         const bootFailure = getLastWorkerBootFailure();
         exitWithStatus(
           'error',
@@ -1549,9 +1292,6 @@ async function main() {
     }
 
     case 'stop': {
-      // Capture the dying worker's pid BEFORE shutdown so the PID-file
-      // cleanup below can prove it deletes THAT worker's file (or a dead
-      // pid's leftover) — never a live successor's (Phase 5).
       const stoppedPid = await getCurrentWorkerPid(port, 2000);
       await httpShutdown(port);
       const freed = await waitForPortFree(port, getPlatformTimeout(15000));
@@ -1566,24 +1306,12 @@ async function main() {
 
     case 'restart': {
       logger.info('SYSTEM', 'Restarting worker');
-      // Capture the old worker's pid BEFORE shutdown so we can later prove
-      // the worker answering health checks is a NEW process, not the corpse.
       const oldPid = await getCurrentWorkerPid(port, 2000);
-      // Track whether the worker accepted the shutdown POST: an accepted
-      // reason=restart shutdown means the dying worker spawns its OWN
-      // successor the moment its port frees (worker-shutdown.ts handoff).
-      // That handoff is the PRIMARY restart path; this CLI defers to it.
       const shutdownAccepted = await httpShutdown(port, 'restart');
 
       let handoffDetail = '';
       let handoffSawLiveWorker = false;
       if (oldPid !== null && shutdownAccepted) {
-        // PRIMARY: the dying worker self-replaces. Do NOT waitForPortFree and
-        // do NOT spawn — the successor re-binds the port within ~200ms of it
-        // freeing, so a port-free wait here loses the race against the very
-        // handoff this CLI just triggered (and a CLI spawn would be a second
-        // restart initiator — the disease this flow cures). Just verify the
-        // successor.
         const handoff = await verifyRestartedWorker(port, oldPid, packageVersion, getPlatformTimeout(30000));
         if (handoff.ok) {
           console.log(`Worker restart verified (pid: ${handoff.pid}, version: ${handoff.version})`);
@@ -1598,40 +1326,16 @@ async function main() {
         });
       }
 
-      // FALLBACK — reached when no worker was running, the shutdown POST was
-      // not accepted (e.g. the old worker predates the self-replacement
-      // handoff), or the handoff never produced a verified successor (its
-      // spawn failed). Only here may the CLI spawn, and only through the
-      // spawn gate so it can never race a hook's lazy-spawn.
-      //
-      // When the handoff verification's most recent poll already saw a live
-      // health responder, a worker (just not a verifiable successor) holds
-      // the port — waiting for it to free would burn the full timeout for
-      // nothing, so skip straight to verifying the current owner.
       const restartFreed = handoffSawLiveWorker
         ? false
         : await waitForPortFree(port, getPlatformTimeout(15000));
-      // Prefer the marketplace-installed script so restart boots the
-      // freshly-synced plugin, falling back to this script for dev trees /
-      // CI where no marketplace copy exists.
       const restartScript = resolveWorkerScriptPath() ?? __filename;
       let spawnedScript = 'none (port still bound — nothing spawned)';
       let spawnLockHeld = false;
       if (restartFreed) {
-        // Owner-or-dead guarded (Phase 5): delete only the old worker's PID
-        // file (oldPid) or a dead pid's leftover. If a successor we failed to
-        // observe already wrote its own file, it must survive this cleanup.
         removePidFileIfOwner(oldPid);
-        // Spawn gate (src/shared/worker-spawn-gate.ts): if another launcher
-        // (a hook or the MCP server) is already mid-spawn, skip our own spawn
-        // and just verify its worker below.
         spawnLockHeld = acquireSpawnLock();
       } else {
-        // The port never freed: either the old worker refuses to die (the
-        // verification below fails and reports its health payload) or a
-        // successor we failed to observe in time already owns the port (the
-        // verification below passes). Spawning a competitor here is never
-        // useful — it could not bind the port anyway.
         logger.warn('SYSTEM', 'Port still bound entering restart fallback — verifying current port owner instead of spawning', { port, portWaitSkipped: handoffSawLiveWorker });
       }
       try {
@@ -1639,15 +1343,11 @@ async function main() {
           const restartPid = spawnDaemon(restartScript, port);
           if (restartPid === undefined) {
             console.error('Failed to spawn worker daemon during restart.');
-            // Manual release: process.exit() does not unwind to finally.
             releaseSpawnLock();
             process.exit(1);
           }
           spawnedScript = restartScript;
           logger.info('SYSTEM', 'Worker restart spawned (CLI fallback)', { pid: restartPid, script: restartScript });
-          // Hold the lock until the spawned worker owns the port (the spawn
-          // isn't "done" until then — same rule as the other gated
-          // launchers); the longer verification below runs unlocked.
           await waitForHealth(port, getPlatformTimeout(15000));
         } else if (restartFreed) {
           spawnedScript = 'none (another launcher holds the spawn lock)';
@@ -1656,9 +1356,6 @@ async function main() {
       } finally {
         if (spawnLockHeld) releaseSpawnLock();
       }
-      // Restart must prove itself: the new worker has to answer /api/health
-      // with a different pid than the old worker and this CLI's own baked
-      // version, before the hard deadline — otherwise exit 1.
       const verification = await verifyRestartedWorker(port, oldPid, packageVersion, getPlatformTimeout(30000));
       if (!verification.ok) {
         console.error(`Worker restart verification failed (old pid: ${oldPid ?? 'none'}, expected version: ${packageVersion}, spawned script: ${spawnedScript}); ${verification.lastObserved}${handoffDetail}`);
@@ -1671,12 +1368,6 @@ async function main() {
     }
 
     case 'status': {
-      // Source of truth is GET /api/health: the worker self-reports pid,
-      // version, uptime and script path (Phase 5, worker-restart plan). The
-      // PID file is diagnostics only — it must never make `status` lie in
-      // either direction (a clobbered file reporting a healthy worker as
-      // down, or a stale file reporting a dead worker as up). Exit code is 0
-      // on every branch, matching the historical behavior.
       const health = await fetchWorkerHealth(port, getPlatformTimeout(3000));
       if (health && typeof health.pid === 'number') {
         console.log('Worker is running');
@@ -1699,9 +1390,6 @@ async function main() {
         process.exit(0);
       }
       if (await isPortInUse(port)) {
-        // Something owns the port but cannot answer /api/health — a wedged
-        // worker mid-boot/mid-death, or a foreign process. Say so instead of
-        // guessing in either direction.
         console.log(`Worker port ${port} is in use but health is unreachable (worker may be wedged or still booting)`);
         process.exit(0);
       }
@@ -1724,7 +1412,6 @@ async function main() {
         runServerApiKeyCli(commandArgs);
       }
       if (apiKeyCommand === 'migrate-scopes') {
-        // #2560 — scope migration runs against the SQLite local backend here.
         runServerApiKeyCli(commandArgs);
       }
       console.error(`Unknown server api-key subcommand: ${apiKeyCommand ?? '(none)'}`);
@@ -1733,9 +1420,6 @@ async function main() {
       break;
     }
 
-    // #2572 — `keys`/`jobs` are server (Postgres) operability commands.
-    // Delegate to the server script so they read the Postgres backend the
-    // server runtime actually uses, instead of the SQLite worker store.
     case 'server-keys': {
       runServerServiceCli('server', ['keys', ...commandArgs]);
       break;
@@ -1764,8 +1448,6 @@ async function main() {
     }
 
     case 'memory': {
-      // Auto-memory ingest (sibling to transcript). Dry-run runs client-side;
-      // the real store reaches the worker over HTTP from inside runMemoryCommand.
       const subcommand = process.argv[3];
       const memoryResult = await runMemoryCommand(subcommand, process.argv.slice(4));
       process.exit(memoryResult);
@@ -1787,11 +1469,6 @@ async function main() {
     }
 
     case 'hook': {
-      // IO discipline: this case is the entry point to the hook execution path.
-      // Once hookCommand is invoked, src/shared/hook-io.ts owns all
-      // stdout/stderr/exit. The pre-hookCommand error paths below (missing args,
-      // worker failed to start) are CLI-style: console.error + exit 1 is
-      // acceptable because they occur BEFORE the buffered window opens.
       const platform = process.argv[3];
       const event = process.argv[4];
       if (!platform || !event) {
@@ -1825,11 +1502,6 @@ async function main() {
     }
 
     case 'transcript': {
-      // npx-cli falls back to `worker-service.cjs transcript <sub>` when the
-      // standalone `transcript-watcher.cjs` is not present in the bundle
-      // (upstream issue 2450, before the fork). Dispatch to the shared
-      // implementation so `init`, `watch`, and `validate` all work
-      // regardless of which entry point the user invokes.
       const { runTranscriptCommand } = await import('./transcripts/cli.js');
       const exitCode = await runTranscriptCommand(commandArgs[0], commandArgs.slice(1));
       process.exit(exitCode);
@@ -1875,9 +1547,6 @@ async function main() {
     }
 
     case 'project': {
-      // `project merge <from> <into> [--dry-run]` (plan-20 step 2): fold one
-      // project's memory into another, sync-safe and non-destructive. Runs
-      // inside the worker when one is up, so the Chroma patch can land.
       const [projectSubcommand, from, into] = process.argv.slice(3).filter(arg => !arg.startsWith('--'));
       if (projectSubcommand !== 'merge' || !from || !into) {
         console.error('Usage: project merge <from> <into> [--dry-run]');
@@ -1897,9 +1566,6 @@ async function main() {
     }
 
     case 'import': {
-      // `import [--from <folder or file>] [--dry-run]`: copy the
-      // memory of the plugin used before, or a MemIndex export file, into
-      // MemIndex. Runs inside the worker when one is up.
       const { parseArgs } = await import('node:util');
       let importArgs: { from?: string; dryRun: boolean };
       try {
@@ -1932,8 +1598,6 @@ async function main() {
     }
 
     case 'export': {
-      // `export [--project <name>] [--out <file>]`: write all of
-      // MemIndex's memory, or one project's, as a file `import` reads back.
       const { parseArgs } = await import('node:util');
       let exportArgs: { project?: string; out?: string };
       try {
@@ -1955,7 +1619,6 @@ async function main() {
           project: exportArgs.project,
           out: exportArgs.out ?? defaultExportFileName(exportArgs.project),
         });
-        // With the file on standard output, the report goes to standard error.
         const print = result.out === '-' ? console.error : console.log;
         for (const line of formatExportReport(result)) print(line);
         process.exit(0);
@@ -1988,16 +1651,8 @@ async function main() {
 
     case '--daemon':
     default: {
-      // Before anything below spawns a child (the reclaim probes, the
-      // supervisor, chroma-mcp), stand in memindex's data dir rather than
-      // whatever cwd this daemon was launched with (#3706; EPERM on
-      // cross-spawn's chdir-back from an ACL-locked cwd).
       pinDaemonWorkingDirectory();
 
-      // An updated worker started next to a running older one. It
-      // skips the duplicate gate below on purpose (the old worker owns the
-      // port) and waits on a free port to be promoted. The flag is dropped
-      // so nothing this process later spawns inherits it.
       if (isStandbyBoot()) {
         delete process.env[WORKER_STANDBY_ENV];
         installDaemonErrorHandlers();
@@ -2010,11 +1665,6 @@ async function main() {
         break;
       }
 
-      // A host and port the system refuses to bind (EACCES / EADDRNOTAVAIL)
-      // is a boot failure, never a duplicate: no other worker holds the port
-      // and no retry will bind it. Decided by the bind probe, before the
-      // duplicate gate (#3219 exited 0 there) and before start(): under Bun,
-      // listen() reports it only as "Is port N in use?", without the errno.
       const bind = await probePortBind(port);
       if (bind.occupancy === 'unbindable') {
         logger.failure('SYSTEM', 'Worker port cannot be bound — not a duplicate; fix the port or host setting', {
@@ -2028,19 +1678,11 @@ async function main() {
         process.exit(WORKER_BOOT_FAILED_EXIT_CODE);
       }
 
-      // Duplicate gate, ground truth FIRST (Phase 5): a live worker owns the
-      // port — the port cannot be faked by a stale or clobbered file. Exit 0:
-      // duplicate suppression is a success, not a failure.
       if (await isPortInUse(port)) {
-        // A live worker answers health — this is a genuine duplicate.
         if (await waitForHealth(port, getPlatformTimeout(HOOK_TIMEOUTS.HEALTH_CHECK))) {
           logger.info('SYSTEM', 'Worker already running (health verified), refusing to start duplicate', { port });
           process.exit(0);
         }
-        // Bound but silent: a wedged worker we own that stopped answering
-        // /health (#4127), or a ghost listener — a dead worker whose chroma
-        // sidecar chain holds the inherited socket (plan-15 #3603). Reclaim
-        // both; a live FOREIGN owner keeps the duplicate refusal.
         const reclaim = await reclaimGhostListeningPort(port);
         if (reclaim.reclaimed) {
           logger.info('SYSTEM', 'Reclaimed the worker port (wedged or dead-owner ghost listener) — starting anyway', {
@@ -2056,13 +1698,6 @@ async function main() {
         }
       }
 
-      // PID file second, ADVISORY only: it covers a dying-but-still-alive
-      // predecessor whose port has already been released (so the port check
-      // above misses it) but whose owned PID file has not been deleted yet.
-      // It does NOT cover a just-spawned worker that hasn't bound the port:
-      // writePidFile runs after server.listen, so that worker has no file.
-      // The worker itself remains the sole writer of this file
-      // (writePidFile/touchPidFile stay as diagnostics).
       const existingPidInfo = readPidFile();
       if (verifyWorkerPidFileOwnership(existingPidInfo)) {
         logger.info('SYSTEM', 'Worker already running (PID alive), refusing to start duplicate', {
@@ -2086,14 +1721,7 @@ async function main() {
           process.exit(0);
         }
         logger.failure('SYSTEM', 'Worker failed to start', {}, error as Error);
-        // Owner-or-dead guarded (Phase 5): clean up our own PID file (written
-        // in start() before the failure) or a dead leftover, but never a live
-        // competitor's — e.g. a port-conflict loser whose error didn't match
-        // the EADDRINUSE detection above must not clobber the winner's file.
         removePidFileIfOwner(process.pid);
-        // Genuine start failure (not duplicate suppression): exit with the
-        // distinct "could not serve" code so the restart verifier and any
-        // supervising caller see a dead boot instead of a silent "success".
         process.exit(WORKER_BOOT_FAILED_EXIT_CODE);
       });
     }
@@ -2144,31 +1772,15 @@ export function formatDependencyHealthHint(health: WorkerHealthSnapshot): string
   return `  Dependencies: degraded (${labels.join(', ')}). Run npx memindex doctor or open Settings for remediation.`;
 }
 
-/**
- * Fetch the worker's self-reported state from GET /api/health. Returns null
- * when nothing answers (connection refused, timeout, non-JSON body).
- * /api/health answers 503 when the queue is degraded but still includes
- * pid/version/uptime — a degraded worker is still a RUNNING worker, so both
- * 200 and 503 payloads are returned as-is.
- */
 async function fetchWorkerHealth(port: number, timeoutMs: number): Promise<WorkerHealthSnapshot | null> {
   try {
     const response = await fetchWithTimeout(`http://${formatHostForUrl(getWorkerHost())}:${port}/api/health`, {}, timeoutMs);
     return await response.json() as WorkerHealthSnapshot;
   } catch {
-    // [ANTI-PATTERN IGNORED]: health probe — connection refused/timeout IS the "worker not running" answer, polled on every status check; logging would spam. null is the documented recovery value the callers branch on.
     return null;
   }
 }
 
-/**
- * Print BullMQ queue detail from an already-fetched /api/health snapshot.
- * A degraded worker answers 503 but still includes the queue block, and
- * `status` already treats that worker as running — so this must not
- * re-fetch and bail on a non-2xx response (which hid the queue detail
- * behind "BullMQ health unavailable (HTTP 503)"). Reusing the snapshot in
- * hand keeps the output consistent with what `status` just reported.
- */
 function printQueueStatusIfBullMq(health: WorkerHealthSnapshot): void {
   if (SettingsDefaultsManager.get('MEMINDEX_QUEUE_ENGINE').trim().toLowerCase() !== 'bullmq') {
     return;
@@ -2192,9 +1804,6 @@ const isMainModule = typeof require !== 'undefined' && typeof module !== 'undefi
 if (isMainModule) {
   main().catch((error) => {
     logger.error('SYSTEM', 'Fatal error in main', {}, error instanceof Error ? error : undefined);
-    // A fatal error on the daemon boot path is a dead boot, not a success:
-    // exit non-zero so it is not laundered (#3557). Project merges must also
-    // report a failed transaction to callers; hook commands remain fail-open.
     const { command } = parseWorkerServiceCommand(process.argv.slice(2));
     const isDaemonBoot = command === undefined || command === '--daemon';
     if (command === 'project') console.error(`Project merge failed: ${error instanceof Error ? error.message : String(error)}`);

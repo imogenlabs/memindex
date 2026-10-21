@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, mock, spyOn } from 'bun:test';
 import type { ActiveSession } from '../../src/services/worker-types.js';
 
-// bun's mock.module is process-global and sticky: it is never auto-unregistered
-// and leaks into every file that runs afterwards. Snapshot each real module
-// before mocking and re-register the snapshot in afterAll so the stubs below
-// cannot break later suites that drive the real implementations.
 const actualAgentSdk = { ...(await import('@anthropic-ai/claude-agent-sdk')) };
 const actualFindClaude = { ...(await import('../../src/shared/find-claude-executable.js')) };
 const actualEnvManager = { ...(await import('../../src/shared/EnvManager.js')) };
@@ -131,9 +127,6 @@ function createSession(): ActiveSession {
 }
 
 function createHarness(session: ActiveSession) {
-  // Mirrors SessionManager.confirmClaimedMessages: the claimed batch and the
-  // batch's original timestamp are both released on confirm, so a later
-  // dispatch in the same turn sees an empty batch.
   let claimedMessages: Array<{ type: string; tool_name?: string; tool_input?: unknown }> = [
     { type: 'observation', tool_name: 'Read', tool_input: { file_path: 'src/queued.ts' } },
   ];
@@ -145,10 +138,6 @@ function createHarness(session: ActiveSession) {
     session.earliestPendingTimestamp = null;
     return confirmed;
   });
-  // Mirrors SessionManager.resetProcessingToPending: the claim is released on
-  // the session as well as in the buffer. Without this, the stream-end release
-  // below sees a still-claimed batch and the fake counts a second reset that
-  // the real manager never makes.
   const resetProcessingToPending = mock(async () => {
     session.claimedMessageIds = [];
     return 0;
@@ -210,9 +199,6 @@ describe('ClaudeProvider assistant frame dispatch (#3492)', () => {
 
     expect(memorySessionId).toBe(MEMORY_SESSION_ID);
     expect(project).toBe('observer-project');
-    // The tool_use frame must not have confirmed the batch away: the XML frame
-    // still sees the queued Read as file evidence, and still carries the
-    // batch's original timestamp.
     expect(observations[0].files_read).toEqual(['src/queued.ts']);
     expect(originalTimestamp).toBe(QUEUED_TIMESTAMP);
     expect(harness.confirmClaimedMessages).toHaveBeenCalledTimes(1);
@@ -238,9 +224,6 @@ describe('ClaudeProvider assistant frame dispatch (#3492)', () => {
     expect(harness.confirmClaimedMessages).toHaveBeenCalledTimes(1);
   });
 
-  // Every mode names the <skip_summary /> sentinel, so an empty or prose reply
-  // to a queued batch did not answer it: the batch is asked for again once, in
-  // a fresh generation, instead of being confirmed away.
   it('asks again for the batch when the frame carries an empty text block', async () => {
     const session = createSession();
     const harness = createHarness(session);
@@ -300,19 +283,12 @@ describe('ClaudeProvider assistant frame dispatch (#3492)', () => {
 
     await harness.provider.startSession(session);
 
-    // The turn said nothing at all, so the batch still gets the idle hand-off,
-    // just once and at turn granularity: it goes back to pending for one more
-    // try. Leaving it claimed would hand it to session teardown, which disposes
-    // the in-RAM buffer without a hand-off.
     expect(harness.storeObservations).not.toHaveBeenCalled();
     expect(harness.confirmClaimedMessages).not.toHaveBeenCalled();
     expect(harness.resetProcessingToPending).toHaveBeenCalledTimes(1);
     expect(session.abortReason).toBe('output_retry:idle');
   });
 
-  // #3454: the idle hand-off names why the turn was empty — block kinds only,
-  // never their content — so a thinking/tool_use-only turn is distinguishable
-  // from a deliberate empty reply in the field.
   it('names the textless turn shape on the idle hand-off', async () => {
     const session = createSession();
     const harness = createHarness(session);
@@ -365,8 +341,6 @@ describe('ClaudeProvider assistant frame dispatch (#3492)', () => {
 
     await harness.provider.startSession(session);
 
-    // Turn one stored, turn two produced no text and took the idle hand-off:
-    // the flag must not stay latched from the first turn.
     expect(harness.storeObservations).toHaveBeenCalledTimes(1);
     expect(harness.confirmClaimedMessages).toHaveBeenCalledTimes(2);
   });
@@ -386,9 +360,6 @@ describe('ClaudeProvider assistant frame dispatch (#3492)', () => {
     expect(harness.confirmClaimedMessages).not.toHaveBeenCalled();
     expect(harness.resetProcessingToPending).toHaveBeenCalledTimes(1);
     expect(harness.remainingClaimed()).toHaveLength(1);
-    // The scripted stream ends after the failed turn, with nothing answering
-    // the re-sent batch: that exit is named so GeneratorExitHandler keeps the
-    // session instead of finalizing the batch away.
     expect(session.abortReason).toBe('transport:sdk_eof');
   });
 });
@@ -472,8 +443,6 @@ describe('ClaudeProvider MEMORY_ID_CAPTURED spawn-health line (#4150)', () => {
 
     await harness.provider.startSession(session);
 
-    // The parser paused the generator and kept the batch; a log monitor must
-    // not read this spawn as a live observer.
     expect(session.abortReason).toBe('auth:observer_text');
     expect(harness.resetProcessingToPending).toHaveBeenCalledTimes(1);
     expect(memoryIdLines()).toEqual([]);

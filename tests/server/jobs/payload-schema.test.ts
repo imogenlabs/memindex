@@ -1,16 +1,9 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, expect, it } from 'bun:test';
 import {
   ServerGenerationJobPayloadSchema,
   ServerGenerationJobPayloadValidationError,
   assertServerGenerationJobPayload,
 } from '../../../src/server/jobs/types.js';
-
-// Phase 11 — schema validation at the queue boundary. Every job payload must
-// carry team_id, project_id, generation_job_id, source_adapter, and the
-// (nullable) actor/api_key identity fields. Unit tests confirm that omitting
-// any required field rejects the payload synchronously.
 
 describe('ServerGenerationJobPayloadSchema', () => {
   const validEvent = {

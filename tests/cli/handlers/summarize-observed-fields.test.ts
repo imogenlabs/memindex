@@ -2,9 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, spyOn, mock } fr
 import { homedir } from 'os';
 import { join } from 'path';
 
-// Capture real exports before mock.module mutates the live namespace, then
-// re-register the snapshots in afterAll so these mocks do not leak into later
-// test files (bun's mock.module is process-global; mock.restore() does NOT undo it).
 import * as realSettingsDefaultsManager from '../../../src/shared/SettingsDefaultsManager.js';
 import * as realHookSettings from '../../../src/shared/hook-settings.js';
 import * as realTranscriptParser from '../../../src/shared/transcript-parser.js';
@@ -31,10 +28,6 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => ({ MEMINDEX_EXCLUDED_PROJECTS: '' }),
 }));
 
-// Counts every transcript read that can yield an observed model: the combined
-// extractLastAssistantTurn (transcript branch) and the model-only
-// extractLastAssistantModel (inline lastAssistantMessage branch). The Stop
-// hook must read the transcript exactly once per invocation.
 let modelExtractCallCount = 0;
 mock.module('../../../src/shared/transcript-parser.js', () => ({
   extractLastMessage: () => 'A normal assistant turn.',
@@ -57,8 +50,6 @@ mock.module('../../../src/shared/observed-billing.js', () => ({
   },
 }));
 
-// Awaited worker calls must stay empty (Stop spools and exits); the spool
-// nudge is fire-and-forget.
 const awaitedWorkerCallLog: string[] = [];
 const nudgeLog: string[] = [];
 mock.module('../../../src/shared/worker-utils.js', () => ({

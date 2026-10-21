@@ -19,8 +19,6 @@ for (const [title, query] of [['Éclair', 'éclair'], ['foo bar', 'foo-bar']]) {
       request: title, investigated: null, learned: null, completed: null,
       next_steps: null, notes: null,
     });
-    // Initialize real indexes while writes are permitted, then reopen search
-    // on the same read-only connection; no mock of FTS availability.
     new SessionSearch(store.db);
     store.db.run('PRAGMA query_only=1');
     const search = new SessionSearch(store.db);

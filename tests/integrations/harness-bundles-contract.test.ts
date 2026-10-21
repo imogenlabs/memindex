@@ -69,7 +69,6 @@ describe('installed harness bundles', () => {
     try {
       writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
       mkdirSync(join(dir, 'lib'));
-      // DSH resolves a package, including its manifest, rather than a bare file.
       const file = join(dir, 'lib', 'index.js');
       preflightDshAttribution();
       buildSync({ ...DSH_PLUGIN_BUILD_OPTIONS, outfile: file });
@@ -94,7 +93,6 @@ describe('installed harness bundles', () => {
       expect(requests[0].hostname).toBe('remote.example');
       expect(requests[0].searchParams.get('cwd')).toBe('/work/checkout');
       expect(requests[0].pathname).toBe('/api/context/inject');
-      // Recall-only default never manufactures a prompt or saves a second observation.
     } finally { globalThis.fetch = originalFetch; rmSync(dir, { recursive: true, force: true }); }
   });
 });

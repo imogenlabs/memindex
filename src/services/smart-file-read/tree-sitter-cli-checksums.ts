@@ -1,12 +1,3 @@
-// SHA-256 of the tree-sitter executable that tree-sitter-cli's install.js
-// writes, per package version and `${process.platform}-${process.arch}`.
-// ensureTreeSitterCliBinary checks a downloaded executable against this before
-// it runs it once or moves it into place, so a replaced release asset is never
-// executed. Each digest is of the gunzipped release asset install.js picks for
-// that platform (tree-sitter-<os>-<arch>.gz), and every .gz matched the digest
-// GitHub publishes for the release. tests/services/smart-file-read/
-// tree-sitter-cli-checksums.test.ts fails when plugin/bun.lock moves to a
-// version this table lacks; add that version's digests here.
 export const TREE_SITTER_EXECUTABLE_SHA256: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "0.26.9": {
     "darwin-arm64": "01f07ce8820a478eec92f6b5d058c98e21dd258f1d8eac43c4eb765330c9ab9e",
@@ -21,7 +12,6 @@ export const TREE_SITTER_EXECUTABLE_SHA256: Readonly<Record<string, Readonly<Rec
   },
 };
 
-/** The pinned digest for a tree-sitter-cli version on this machine, if any. */
 export function pinnedTreeSitterExecutableSha256(
   version: string,
   platform: NodeJS.Platform = process.platform,

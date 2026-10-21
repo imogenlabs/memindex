@@ -1,11 +1,5 @@
 name: Release (npm)
 
-# The source repository is private; what people install is the built
-# `memindex` package on the public npm registry. A `v*` tag builds it, checks
-# the exact tarball, proves it installs and starts in a throwaway HOME, and
-# publishes it. Pull requests that touch the release path and manual runs (dry
-# run by default) do everything except the publish.
-
 on:
   push:
     tags:
@@ -40,8 +34,6 @@ jobs:
     runs-on: [self-hosted, linux, x64, t320]
     timeout-minutes: 45
     env:
-      # Publishing happens only for a version tag, and never when a manual run
-      # asked for a dry run.
       PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
     steps:
       - uses: actions/checkout@v6
@@ -52,8 +44,6 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
 
       - name: Install Bun (build, smoke test and worker runtime)
-        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
-        # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"

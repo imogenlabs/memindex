@@ -16,9 +16,6 @@ export class DatabaseManager {
   private chromaSync: ChromaSync | null = null;
 
   async initialize(): Promise<void> {
-    // Guard before pragmas: journal_mode = WAL persistently rewrites the file,
-    // so a database whose schema is newer than this binary's chain must be
-    // refused before the shared open touches it (#3609 step 2).
     this.db = openGuardedSqliteDatabase(DB_PATH);
 
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);

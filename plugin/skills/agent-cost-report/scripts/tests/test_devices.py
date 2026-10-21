@@ -43,10 +43,10 @@ class Export(unittest.TestCase):
 class OutsideWindow(unittest.TestCase):
     def test_rows_outside_the_report_window_are_never_appended(self):
         rows = []; export = dict(device="mac", window=dict(start_pt="2026-09-21", end_exclusive_pt="2026-09-22"), sessions={},
-                                 rows=[tr.row("x", tr.ms(0, 9)), tr.row("x", tr.ms(3, 1)), tr.row("x", tr.ms(-1, 23))])   # one inside, two outside
+                                 rows=[tr.row("x", tr.ms(0, 9)), tr.row("x", tr.ms(3, 1)), tr.row("x", tr.ms(-1, 23))])
         out = devices.merge(rows, [export], {}, tr.W.block())
         self.assertEqual(len(rows), 1); self.assertEqual((out[0]["outside_window"], out[0]["unmatched"], out[0]["window_matches_report"]), (2, 1, False))
-        rows = []; devices.merge(rows, [export], {}, dict(start_epoch_ms=None, end_epoch_ms=None))   # a --session run has no bounds
+        rows = []; devices.merge(rows, [export], {}, dict(start_epoch_ms=None, end_epoch_ms=None))
         self.assertEqual(len(rows), 3)
 
 
@@ -79,7 +79,7 @@ class Merge(unittest.TestCase):
         after = self.build([self.mac_export()]); li1 = {li["session_ids"][0]: li for li in after["line_items"]}
         self.assertEqual((li1["m2"]["cost_basis"], li1["m2"]["has_transcript"], li1["m2"]["device"]), ("estimated_usage", True, ["mac", "remote-1"]))
         self.assertGreater(after["spend"]["agent_estimated_usd"], before["spend"]["agent_estimated_usd"])
-        self.assertEqual(after["spend"]["extrapolated_unmeasured_usd"], 0.0)                  # only the trivial cs3 stays unmeasured, with 0 observer tokens
+        self.assertEqual(after["spend"]["extrapolated_unmeasured_usd"], 0.0)
         self.assertIn("from 1 sessions with no transcript", after["spend"]["extrapolation_basis"])
         for li in after["line_items"]: li["has_transcript"] = True
         from acr import costs; self.assertIn("all sessions measured", costs.extrapolation(after["line_items"])[1])
@@ -91,7 +91,7 @@ class Merge(unittest.TestCase):
         ex = self.mac_export(cs="nobody-knows", mid="m-none")
         after = self.build([ex, ex])
         de = after["device_exports"]; self.assertEqual((de[0]["unmatched"], de[1]["duplicates_skipped"]), (1, 1))
-        self.assertEqual(after["unmatched_transcripts"]["count"], 2)    # the orphan row from the fixture plus this one
+        self.assertEqual(after["unmatched_transcripts"]["count"], 2)
         self.assertIn("device:mac", after["unmatched_transcripts"]["by_dir"])
 
 

@@ -1,5 +1,3 @@
-// plan-20 step 2 — `memindex project merge <from> <into>` folds one project's
-// memory into another without rewriting the stored project.
 import { afterAll, afterEach, describe, expect, it, mock } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -113,8 +111,6 @@ describe('project merge (plan-20)', () => {
     expect(row.merged_into_project).toBe('repo');
   });
 
-  // The original merge-environment wrapped each statement in its own try/catch,
-  // so a failure committed half a merge and still exited 0.
   it('rolls the whole merge back and fails when any statement fails', async () => {
     const { dataDirectory, dbPath } = freshDatabase();
     const store = new SessionStore(dbPath);
@@ -127,7 +123,6 @@ describe('project merge (plan-20)', () => {
       next_steps: 'next',
       notes: null,
     }, 1, 0, 1_700_000_000_000);
-    // Observations are stamped first; make the summaries' stamp fail after that.
     store.db.run(
       "CREATE TRIGGER fail_summary_merge BEFORE UPDATE OF merged_into_project ON session_summaries " +
       "BEGIN SELECT RAISE(ABORT, 'summary stamp failed'); END"

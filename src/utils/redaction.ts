@@ -20,31 +20,18 @@ export interface RedactionConfig {
 export interface RedactionResult {
   redacted: string;
   counts: Record<string, number>;
-  /** The input was over the size cap and was replaced whole by an oversize marker. */
   oversize: boolean;
 }
 
-// The value shape shared by the generic built-ins below (issue #4745): a
-// lookahead demands 8 value-class chars, then the match itself demands at
-// least one letter — so purely numeric values (`max_tokens=4096`) and shorter
-// strings never redact. The class holds only bytes found in real secrets and
-// stops at whitespace/quotes/angle brackets, so `<redacted …/>` markers can
-// never re-match and a value never swallows surrounding shell/JSON syntax.
 const GENERIC_VALUE_CLASS = String.raw`[A-Za-z0-9_.\-+/=~@#$%^*!?]`;
 const GENERIC_VALUE = `(?=${GENERIC_VALUE_CLASS}{8})${GENERIC_VALUE_CLASS}*[A-Za-z]${GENERIC_VALUE_CLASS}*`;
 
 function genericBuiltinRegex(lookbehind: string): RegExp {
-  // 'i' because the key spellings above are lowercase while captured keys are
-  // not (`db_password:`, `authorization:`); every entry stays disable-able by
-  // name via MEMINDEX_REDACT_DISABLED_BUILTINS like the vendor built-ins.
   return new RegExp(`${lookbehind}${GENERIC_VALUE}`, 'gi');
 }
 
 export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'aws_access_key',  regex: /AKIA[0-9A-Z]{16}/g },
-  // Known limitation: only matches shell-style (`KEY=val`, `KEY='val'`) and
-  // yaml-style (`KEY: val`); JSON-style `"KEY": "val"` is not anchored
-  // because the lookbehind expects `=`/`:` directly after the key name.
   { name: 'aws_secret_key',  regex: /(?<=AWS_SECRET_ACCESS_KEY\s*[=:]\s*['"]?)[A-Za-z0-9/+=]{40}/g },
   { name: 'github_pat',      regex: /\bgh[oprs]_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{82}\b/g },
   { name: 'openai_key',      regex: /\bsk-(?!ant-)[A-Za-z0-9_-]{20,}\b/g },
@@ -54,22 +41,12 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'private_key_pem', regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/g },
   { name: 'stripe_key',      regex: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24,}\b/g },
   { name: 'google_api_key',  regex: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  // Current server keys use mi_; previously issued cmem_ and cm_ keys and
-  // account keys from the retired hosted service can still be present.
   { name: 'memindex_key',  regex: new RegExp(`\\b(?:mi_|cmem_|cm_)[A-Za-z0-9_-]{32,}|${RETIRED_HOSTED_KEY_PATTERN.source}`, 'g') },
-  // Generic, lower-confidence built-ins (issue #4745): credentials that carry
-  // no vendor prefix. Deliberately LAST so a vendor-shaped value is claimed
-  // by its specific pattern above and keeps that marker; GENERIC_VALUE bounds
-  // false positives. These are built-ins of the opt-in redaction feature, so
-  // each can be turned off by name via MEMINDEX_REDACT_DISABLED_BUILTINS.
   { name: 'generic_password', regex: genericBuiltinRegex(String.raw`(?<=\b\w*_?(?:password|passwd|pwd)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
   { name: 'generic_token',    regex: genericBuiltinRegex(String.raw`(?<=\b\w*_(?:token|secret|api_key)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
   { name: 'bearer_token',     regex: genericBuiltinRegex(String.raw`(?<=\bAuthorization\s*:\s*Bearer\s*)`) },
 ];
 
-// Measured in UTF-16 code units (string.length). Bounds the regex work per
-// field. Redaction fails closed: a field over the cap is replaced whole by an
-// oversize marker rather than stored unscanned.
 const MAX_INPUT_CHARS = 1024 * 1024;
 export const OVERSIZE_MARKER = "<redacted type='oversize'/>";
 
@@ -104,8 +81,6 @@ export function redactSensitive(input: string, config: RedactionConfig): Redacti
 
   const allPatterns: RedactionPattern[] = [...compiledCustom, ...BUILTIN_REDACTION_PATTERNS];
 
-  // Every match is redacted: there is no match cap, so a field with many
-  // secrets never lets the tail through.
   for (const pattern of allPatterns) {
     if (disabled.has(pattern.name)) continue;
     pattern.regex.lastIndex = 0;
@@ -122,14 +97,9 @@ export function redactSensitive(input: string, config: RedactionConfig): Redacti
   return { redacted: working, counts, oversize: false };
 }
 
-/**
- * Told to the observer only when a payload actually carries a marker, so
- * prompts cost nothing extra while redaction is off or found nothing.
- */
 export const REDACTION_MARKER_HINT =
   `If you see a "<redacted type='...'/>" marker, that field was a recognized secret pattern and was removed before storage. Treat it as a placeholder; do not infer the literal value or copy the marker itself into generated memory content.`;
 
-/** True when text carries a redaction marker, raw or XML-escaped. */
 export function hasRedactionMarker(text: string): boolean {
   return text.includes("<redacted type='") || text.includes('&lt;redacted type=');
 }
@@ -159,10 +129,6 @@ function safeParseCustomPatterns(raw: string): { name: string; regex: string }[]
 }
 
 export function loadRedactionConfig(settings: Partial<RedactionSettings>): RedactionConfig {
-  // Defensive: every field is read with a `?? ''` fallback so a settings
-  // file written before Task 6 registered the defaults (or hand-edited to
-  // drop a key) cannot crash the worker. `enabled` defaults to false, which
-  // is also the documented user-facing default.
   return {
     enabled: settings.MEMINDEX_REDACT_ENABLED === 'true',
     disabledBuiltinPatterns: (settings.MEMINDEX_REDACT_DISABLED_BUILTINS ?? '')
@@ -174,19 +140,13 @@ export function loadRedactionConfig(settings: Partial<RedactionSettings>): Redac
   };
 }
 
-// Cached config for the tag-stripping choke point, which runs on every
-// captured field — avoids re-reading settings.json each time. A 5 s TTL lets
-// settings.json edits propagate within one hook cycle without a restart.
 let cachedConfig: RedactionConfig | null = null;
 let cacheStamp = 0;
 const CACHE_TTL_MS = 5000;
-// The last configuration read from a settings.json that parsed, kept so a
-// file that later becomes unreadable cannot quietly turn redaction off.
 let lastLoadedConfig: RedactionConfig | null = null;
 let warnedUnreadableSettings = false;
 
 const BUILTINS_ONLY: RedactionConfig = { enabled: true, disabledBuiltinPatterns: [], customPatterns: [], logMatches: false };
-// How a settings.json that no longer parses can still show it asked for redaction.
 const REDACTION_REQUESTED_IN_RAW = /"(?:MEMINDEX|AGENT_MEM|CLAUDE_MEM)_REDACT_ENABLED"\s*:\s*"true"/;
 
 function readSettingsText(settingsPath: string): string | null {
@@ -194,32 +154,20 @@ function readSettingsText(settingsPath: string): string | null {
   try {
     return readFileSync(settingsPath, 'utf-8');
   } catch {
-    // [ANTI-PATTERN IGNORED]: an unreadable file is exactly the case the caller
-    // handles (it falls back toward redacting); there is nothing else to report.
     return '';
   }
 }
 
-/** True when settings.json exists but is not a JSON object, so every reader fell back to defaults. */
 function isUnreadableSettings(text: string | null): text is string {
   if (text === null) return false;
   try {
     const parsed: unknown = JSON.parse(stripUtf8Bom(text));
     return parsed === null || typeof parsed !== 'object' || Array.isArray(parsed);
   } catch {
-    // [ANTI-PATTERN IGNORED]: a parse failure is the signal being tested for.
     return true;
   }
 }
 
-/**
- * A settings.json that does not parse makes every reader fall back to the
- * defaults, and the default is redaction off. When the user had asked for
- * redaction (the last configuration that loaded, or the broken file's own
- * text), keep redacting instead: with that last configuration, or the
- * built-in patterns. An explicit MEMINDEX_REDACT_ENABLED=false in the
- * environment still wins.
- */
 function configForUnreadableSettings(settingsPath: string, text: string, loaded: RedactionConfig): RedactionConfig {
   if (process.env.MEMINDEX_REDACT_ENABLED === 'false') return loaded;
   const requested = lastLoadedConfig?.enabled === true || REDACTION_REQUESTED_IN_RAW.test(text);
@@ -239,10 +187,6 @@ export function getRedactionConfig(settingsPath: string = USER_SETTINGS_PATH): R
   if (cachedConfig && now - cacheStamp < CACHE_TTL_MS) {
     return cachedConfig;
   }
-  // The same settings source as every other reader (data dir resolved by
-  // paths.ts, env overrides applied by SettingsDefaultsManager).
-  // TODO(server-beta config scope): source tenant-scoped settings once
-  // multi-tenant deployments have them.
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
   const loaded = loadRedactionConfig(settings as unknown as Partial<RedactionSettings>);
   const text = loaded.enabled ? null : readSettingsText(settingsPath);
@@ -256,17 +200,10 @@ export function getRedactionConfig(settingsPath: string = USER_SETTINGS_PATH): R
   return cachedConfig;
 }
 
-/** A log line with every recognized secret replaced, while redaction is on. */
 export function redactForLog(text: string): string {
   return redactSensitive(text, getRedactionConfig()).redacted;
 }
 
-/**
- * The value with every string in it (object values and array items, at any
- * depth) redacted, while redaction is on; the caller's value is not mutated.
- * For raw structured payloads that are stored as-is, such as server runtime
- * agent events.
- */
 export function redactJsonStrings<T>(value: T, config: RedactionConfig = getRedactionConfig()): T {
   if (!config.enabled) return value;
   const walk = (node: unknown): unknown => {
@@ -280,7 +217,6 @@ export function redactJsonStrings<T>(value: T, config: RedactionConfig = getReda
   return walk(value) as T;
 }
 
-// Test helper — resets the cache so unit tests can re-stub settings.
 export function _resetRedactionConfigCache(): void {
   cachedConfig = null;
   cacheStamp = 0;

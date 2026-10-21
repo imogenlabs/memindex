@@ -2,10 +2,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
 
-// #3641 — the FTS/filter path (buildFilterClause) must honor merged_into_project
-// like every other read path, so observations adopted into the parent project
-// stay reachable from search. Before the fix it filtered on `project = ?` only,
-// so adopted worktree observations were invisible to /api/search.
 describe('search honors merged_into_project (FTS + filter-only)', () => {
   let store: SessionStore;
   let search: SessionSearch;
@@ -40,10 +36,7 @@ describe('search honors merged_into_project (FTS + filter-only)', () => {
     store = new SessionStore(':memory:');
     search = new SessionSearch(store.db);
 
-    // Adopted worktree observation: filed under the compound name, merged into
-    // the parent.
     seedObservation('wt-mem', 'main-repo/feature-x', 'main-repo', 'Worktree finding', 'shared adoption keyword');
-    // Native parent observation.
     seedObservation('parent-mem', 'main-repo', null, 'Parent finding', 'shared adoption keyword');
   });
 

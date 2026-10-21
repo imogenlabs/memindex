@@ -4,10 +4,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { extractAdvisorCallsFromJsonl, extractAdvisorCalls } from '../../src/shared/advisor-transcript.js';
 
-// Line shapes mirror real Claude Code transcripts: advisor is a server-side
-// tool — a server_tool_use block in one assistant entry, and the paired
-// advisor_tool_result block in a following assistant entry.
-
 function userLine(text: string): string {
   return JSON.stringify({
     type: 'user',
@@ -64,7 +60,6 @@ describe('extractAdvisorCallsFromJsonl', () => {
     expect(calls[0].advice).toBe('The actual advice text.');
     expect(calls[0].advisorModel).toBe('claude-fable-5');
     expect(calls[0].lastUserMessage).toBe('why is this failing?');
-    // Points at the call entry's line: just past the first line and its newline.
     expect(calls[0].transcriptByteOffset).toBe(Buffer.byteLength(userLine('why is this failing?')) + 1);
     expect(calls[0].occurredAtEpoch).toBe(Date.parse('2026-07-06T05:00:01.000Z'));
   });
@@ -210,7 +205,6 @@ describe('extractAdvisorCalls', () => {
   });
 
   it('reads only the tail of a long transcript, and its offsets still point into the file', () => {
-    // An old turn with its own call, padded well past the tail window.
     const filler = Array.from({ length: 200 }, (_, i) => userLine(`old question ${i} ${'x'.repeat(200)}`));
     const path = writeTranscript([
       userLine('old turn'),

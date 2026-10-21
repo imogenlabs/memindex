@@ -27,7 +27,6 @@ describe('SessionStore.storeObservation', () => {
     store.close();
   });
 
-  // observations.memory_session_id is an enforced FK to sdk_sessions; register it first.
   function session(memorySessionId: string): string {
     const id = store.createSDKSession(`content-${memorySessionId}`, 'project', 'prompt');
     store.updateMemorySessionId(id, memorySessionId);
@@ -133,7 +132,6 @@ describe('SessionStore.importObservation', () => {
     store.close();
   });
 
-  // observations.memory_session_id is an enforced FK to sdk_sessions; register it first.
   function registeredSession(memorySessionId: string): void {
     const id = store.createSDKSession(`content-${memorySessionId}`, 'project', 'prompt');
     store.updateMemorySessionId(id, memorySessionId);
@@ -163,10 +161,6 @@ describe('SessionStore.importObservation', () => {
     return (store.db.prepare('SELECT COUNT(*) AS n FROM observations').get() as { n: number }).n;
   }
 
-  // Regression: /api/import (DataRoutes.handleImport) feeds unvalidated payload
-  // rows (z.array(z.unknown())) straight into importObservation. A row whose
-  // memory_session_id is null/undefined must be rejected with a warning rather
-  // than crashing with "NOT NULL constraint failed: observations.memory_session_id".
   it('rejects an observation with null memory_session_id without throwing or inserting', () => {
     const result = store.importObservation(importedObs(null) as any);
 
@@ -181,7 +175,6 @@ describe('SessionStore.importObservation', () => {
     expect(observationCount()).toBe(0);
   });
 
-  // Truthiness is not enough: {}, true and 123 are truthy but are not session ids.
   for (const notASessionId of [{}, true, 123, '   ']) {
     it(`rejects an observation whose memory_session_id is ${JSON.stringify(notASessionId)}`, () => {
       const result = store.importObservation(importedObs(notASessionId as any) as any);
@@ -238,8 +231,6 @@ describe('SessionStore.importSessionSummary', () => {
     return (store.db.prepare('SELECT COUNT(*) AS n FROM session_summaries').get() as { n: number }).n;
   }
 
-  // Regression: same /api/import unvalidated-payload exposure as
-  // importObservation — session_summaries.memory_session_id is NOT NULL.
   it('rejects a summary with null memory_session_id without throwing or inserting', () => {
     const result = store.importSessionSummary(importedSummary(null) as any);
 

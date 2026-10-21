@@ -2,16 +2,8 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { logger } from '../utils/logger.js';
 
-/**
- * Windows HANDLE_FLAG_INHERIT — when set, CreateProcess with
- * bInheritHandles=TRUE duplicates the handle into every child. Bun/Node
- * listening sockets are inheritable by default, so a chroma-mcp / SDK child
- * that outlives a crashed worker keeps port 38800 LISTENING under the dead
- * parent PID (memindex#3300).
- */
 const HANDLE_FLAG_INHERIT = 0x00000001;
 
-/** Upper bound for brute-force HANDLE scan (handles are typically multiples of 4). */
 const MAX_HANDLE_SCAN = 0x4000;
 
 interface ListenHandle {
@@ -71,11 +63,6 @@ function readListenPort(server: Server): number | null {
   return (addr as AddressInfo).port;
 }
 
-/**
- * Prefer the public `_handle.fd` when Bun/Node exposes it (net.Server).
- * Bun's http.Server does not expose `_handle`, so fall back to scanning this
- * process's HANDLEs with getsockname for one bound to `port`.
- */
 function resolveListenSocketHandle(
   server: Server,
   port: number,
@@ -98,13 +85,6 @@ function resolveListenSocketHandle(
   return null;
 }
 
-/**
- * Clear HANDLE_FLAG_INHERIT on the HTTP listen socket so Windows children
- * cannot keep the worker port bound after the daemon exits.
- *
- * No-op on non-Windows. Best-effort: failures log and return false so a
- * missing bun:ffi / odd handle shape never blocks listen().
- */
 export function clearWindowsListenSocketInherit(server: Server): boolean {
   if (process.platform !== 'win32') return false;
 

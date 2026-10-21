@@ -12,12 +12,6 @@ export interface DependencyStatus {
   message: string;
   remediation?: string;
   recordedAtMs: number;
-  /**
-   * The resolved executable a spawn failed to launch (a .cmd/.bat shim the SDK
-   * cannot start without a shell, or a binary that vanished), with its
-   * fingerprint (executable-fingerprint.ts). The recheck gate skips while
-   * discovery still resolves that same, unchanged file.
-   */
   executablePath?: string;
   executableFingerprint?: string;
 }
@@ -28,7 +22,6 @@ export const CLAUDE_CLI_SETUP_REMEDIATION =
   'Install or update Claude Code CLI, then restart memindex. Try `claude update`, ' +
   '`npm install -g @anthropic-ai/claude-code@latest`, or set CLAUDE_CODE_PATH in ~/.memindex/settings.json.';
 
-/** The Claude observer was pointed at the Codex CLI (CLAUDE_CODE_PATH or PATH). */
 export const CLAUDE_CLI_IS_CODEX_REMEDIATION =
   'The Claude observer resolved the Codex CLI, which cannot run it. To run memory on your ChatGPT/Codex ' +
   'subscription, set MEMINDEX_PROVIDER to codex in ~/.memindex/settings.json; otherwise point ' +
@@ -39,11 +32,6 @@ function isCodexExecutable(executablePath: string): boolean {
   return /^codex(\.(exe|cmd|bat|com|ps1))?$/i.test(name);
 }
 
-/**
- * A Codex start that fails on setup (no CLI on PATH, no ChatGPT login, an
- * auth file other users can read) fails the same way on every retry, so
- * Codex starts wait this long before one goes through as the recovery probe.
- */
 export const CODEX_CLI_SETUP_RECHECK_COOLDOWN_MS = 5 * 60_000;
 
 export const CODEX_CLI_SETUP_REMEDIATION =
@@ -54,11 +42,6 @@ export const OBSERVER_DIR_SETUP_REMEDIATION =
   'Make the memindex data directory (MEMINDEX_DATA_DIR, ~/.memindex by default) a writable directory: ' +
   'not a file, and not on a read-only volume. The next captured event checks it again.';
 
-/**
- * Code on the classified `setup_required` error for a Claude observer working
- * directory that cannot be created (ensureObserverSessionsDir), so the failure
- * is booked under 'observer_dir' rather than as a missing Claude CLI.
- */
 export const OBSERVER_DIR_UNUSABLE_CODE = 'observer_dir_unusable';
 
 export const UVX_VECTOR_SEARCH_REMEDIATION =
@@ -93,11 +76,6 @@ export function recordDependencyStatus(
   return status;
 }
 
-/**
- * `executablePath` is the resolved executable a spawn could not launch; its
- * fingerprint is taken now, so the recheck gate can tell the same file from
- * one repaired in place.
- */
 export function recordClaudeCliSetupRequired(message: string, executablePath?: string): DependencyStatus {
   const remediation = executablePath && isCodexExecutable(executablePath)
     ? CLAUDE_CLI_IS_CODEX_REMEDIATION
@@ -110,14 +88,6 @@ export function recordClaudeCliSetupRequired(message: string, executablePath?: s
   return status;
 }
 
-/**
- * Book a Claude generator start that failed on setup under what is actually
- * missing, so the recheck before the next start probes that and the
- * remediation names it. An unusable observer working directory is not a
- * Claude CLI problem: booked as one, the CLI probe passed, the status cleared,
- * and every recheck spawned a generator (and read the keychain) only to fail
- * on the directory again (#4117).
- */
 export function recordClaudeSetupRequired(error: { message: string; code?: string; executablePath?: string }): DependencyStatus {
   if (error.code === OBSERVER_DIR_UNUSABLE_CODE) {
     return recordDependencyStatus('observer_dir', 'setup_required', error.message, OBSERVER_DIR_SETUP_REMEDIATION);
@@ -125,11 +95,6 @@ export function recordClaudeSetupRequired(error: { message: string; code?: strin
   return recordClaudeCliSetupRequired(error.message, error.executablePath);
 }
 
-/**
- * `remediation` is the classified failure's own remedy when it has one (a model
- * or effort Codex does not serve, an isolation it cannot attest); the install
- * and login steps cover the rest.
- */
 export function recordCodexCliSetupRequired(message: string, remediation: string = CODEX_CLI_SETUP_REMEDIATION): DependencyStatus {
   return recordDependencyStatus('codex_cli', 'setup_required', message, remediation);
 }

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { Application, Request, Response } from 'express';
 import type { Database } from 'bun:sqlite';
 import { z, type ZodTypeAny } from 'zod';
@@ -23,12 +21,6 @@ const BUILT_IN_VERSION = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined'
   ? __DEFAULT_PACKAGE_VERSION__
   : 'development';
 
-/**
- * Write-path contract guard (#2684): a memory_items row is only useful if at
- * least one of its searchable columns is non-empty, because the FTS trigger
- * indexes exactly those columns. Returns true if the supplied values produce
- * a searchable row.
- */
 function hasSearchableContent(body: {
   title?: string | null;
   subtitle?: string | null;
@@ -183,11 +175,6 @@ export class ServerV1Routes implements RouteHandler {
 
     app.post('/v1/memories', writeAuth, this.handleCreate(CreateMemoryItemSchema, (req, res, body) => {
       if (!this.ensureProjectAllowed(req, res, body.projectId)) return;
-      // Write-path contract (#2684/#2533): the FTS trigger (trg_memory_items_fts_insert)
-      // copies title/subtitle/text/narrative/facts/concepts into the search index.
-      // A row with NONE of the searchable text columns populated is invisible to
-      // search — it looks "frozen". Reject it LOUDLY here instead of silently
-      // persisting an unsearchable record.
       if (!hasSearchableContent(body)) {
         res.status(400).json({
           error: 'ValidationError',
@@ -225,9 +212,6 @@ export class ServerV1Routes implements RouteHandler {
         res.status(400).json({ error: 'ValidationError', message: 'projectId cannot be changed' });
         return;
       }
-      // PATCH omission preserves stored values, while explicit null/[] clears
-      // them. Reject losing searchable content, while allowing unrelated edits
-      // to existing empty records that predate the public creation check.
       if (hasSearchableContent(existing) && !hasSearchableContent({ ...existing, ...body })) {
         res.status(400).json({
           error: 'ValidationError',
@@ -253,8 +237,6 @@ export class ServerV1Routes implements RouteHandler {
 
     app.post('/v1/context', readAuth, this.handleCreate(z.object({
       projectId: z.string().min(1),
-      // Optional: a context request with no query asks for the most RECENT
-      // items, which is what a session-start block actually wants.
       query: z.string().min(1).refine(isMemorySearchQueryWithinLimit, `Search supports at most ${MAX_MEMORY_SEARCH_TERMS} distinct terms`).optional(),
       limit: z.number().int().positive().max(50).optional(),
     }), (req, res, body) => {

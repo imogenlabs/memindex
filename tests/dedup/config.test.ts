@@ -11,7 +11,6 @@ const DEDUP_KEYS = [
   'MEMINDEX_DEDUP_MAX_BACKFILL_ROWS',
 ] as const;
 
-// Env isolation (lesson from #3056/#3058): never leak DEDUP overrides across tests.
 const saved: Record<string, string | undefined> = {};
 for (const k of DEDUP_KEYS) saved[k] = process.env[k];
 afterEach(() => {

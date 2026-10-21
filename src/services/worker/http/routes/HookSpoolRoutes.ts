@@ -30,20 +30,15 @@ export class HookSpoolRoutes extends BaseRouteHandler {
         return;
       }
 
-      // Reserve five seconds of the hook request budget for transport and exit.
       const deadline = Date.now() + PRECOMPACT_SUMMARY_TIMEOUT_MS - 5_000;
       const store = this.dbManager.getSessionStore();
       let settled = false;
       do {
         await this.drainer.requestDrain();
-        // Only this capture's confirmation (storage or deliberate skip) proves
-        // completion. A retained capture or a lost in-RAM batch cannot pass.
         settled = store.isHookSpoolEntryConsumed(`confirmed:${req.body.captureKey}`);
         if (settled) break;
         const remaining = deadline - Date.now();
         if (remaining <= 0) break;
-        // Retry transient ingest failures while waiting, rather than deferring
-        // the handoff to the worker's thirty-second safety sweep.
         await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
       } while (Date.now() < deadline);
       if (!settled) logger.warn('HOOK', 'PreCompact summary wait ended without storage confirmation', { captureKey: req.body.captureKey });

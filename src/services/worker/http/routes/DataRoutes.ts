@@ -43,7 +43,6 @@ const integerArrayLike = z.preprocess((value) => {
       const parsed = JSON.parse(value);
       if (Array.isArray(parsed)) return parsed;
     } catch {
-      // not JSON, fall through to comma split
     }
     return value.split(',').map((part) => Number(part.trim()));
   }
@@ -57,7 +56,6 @@ const stringArrayLike = z.preprocess((value) => {
       const parsed = JSON.parse(value);
       if (Array.isArray(parsed)) return parsed;
     } catch {
-      // not JSON, fall through to comma split
     }
     return value.split(',').map((part) => part.trim()).filter(Boolean);
   }
@@ -79,11 +77,6 @@ const sdkSessionsBatchSchema = z.object({
   promptIds: z.array(z.number().int().positive().safe()).optional(),
 }).passthrough();
 
-// Layer 4 of progressive disclosure: raw tool bodies, by explicit id only.
-// `ids` accepts numeric tool_uses.id AND opaque tool_use_id strings, because a
-// caller may hold either (search/list hands back the former, a transcript or an
-// observation ref the latter). Required and non-empty on purpose — this route
-// must never be a way to page the whole table of raw payloads.
 const toolUsesBatchSchema = z.object({
   ids: z.preprocess((value) => {
     if (Array.isArray(value)) return value;
@@ -92,7 +85,6 @@ const toolUsesBatchSchema = z.object({
         const parsed = JSON.parse(value);
         if (Array.isArray(parsed)) return parsed;
       } catch {
-        // not JSON, fall through to comma split
       }
       return value.split(',').map((part) => part.trim()).filter(Boolean);
     }
@@ -123,7 +115,6 @@ const existingMemoryImportSchema = z.object({
   dryRun: z.boolean().optional(),
 });
 
-/** How often, and how far apart, a busy search-index sweep is retried after an import. */
 const SEARCH_INDEX_CATCH_UP_ATTEMPTS = 10;
 const SEARCH_INDEX_CATCH_UP_DELAY_MS = 60_000;
 
@@ -204,10 +195,6 @@ export class DataRoutes extends BaseRouteHandler {
   });
 
   private handleGetObservationsByFile = this.wrapHandler((req: Request, res: Response): void => {
-    // #2691 — `path` may be repeated (?path=abs&path=rel) to carry multiple
-    // candidate forms (absolute, project-root-relative, cwd-relative) so the
-    // query matches however PostToolUse stored the path. Paths can contain
-    // commas, so we rely on repeated query params rather than comma-splitting.
     const rawPath = req.query.path;
     const candidatePaths = (Array.isArray(rawPath) ? rawPath : [rawPath])
       .filter((p): p is string => typeof p === 'string' && p.length > 0);
@@ -244,12 +231,6 @@ export class DataRoutes extends BaseRouteHandler {
     res.json(observations);
   });
 
-  /**
-   * Index/tally listing for `tool_uses` — Receipt's read path and the way a
-   * caller finds ids worth disclosing. Deliberately projects a CHEAP shape:
-   * identity + sizes, never `tool_input` / `tool_response`. Full bodies come
-   * only from POST /api/tool-uses/batch with explicit ids.
-   */
   private handleListToolUses = this.wrapHandler((req: Request, res: Response): void => {
     const store = this.dbManager.getSessionStore();
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);
@@ -295,7 +276,6 @@ export class DataRoutes extends BaseRouteHandler {
         prompt_number: row.prompt_number,
         created_at: row.created_at,
         created_at_epoch: row.created_at_epoch,
-        // Size hints so a caller can budget tokens before disclosing a body.
         tool_input_bytes: row.tool_input ? Buffer.byteLength(row.tool_input, 'utf8') : 0,
         tool_response_bytes: row.tool_response ? Buffer.byteLength(row.tool_response, 'utf8') : 0,
       })),
@@ -371,7 +351,6 @@ export class DataRoutes extends BaseRouteHandler {
     this.deleteContent(req, res, 'prompt', 'user_prompts');
   });
 
-  /** Delete one stored memory and notify open viewer tabs after it commits. */
   private deleteContent(
     req: Request,
     res: Response,
@@ -397,7 +376,6 @@ export class DataRoutes extends BaseRouteHandler {
     store.db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(originLocalId);
     emitContextInvalidation('all', `delete-${kind}`, 'removal');
 
-    // Only after the delete committed: open viewer tabs drop the row live.
     this.sseBroadcaster.broadcast({ type: 'item_deleted', itemType: kind, id: Number(originLocalId) });
     res.json({ success: true, id: originLocalId, kind });
   }
@@ -466,7 +444,6 @@ export class DataRoutes extends BaseRouteHandler {
     const project = BaseRouteHandler.firstString(req.query.project)?.trim() || undefined;
     const requestedLimit = Number(BaseRouteHandler.firstString(req.query.limit));
     const requestedOffset = Number(BaseRouteHandler.firstString(req.query.offset));
-    // { sessions, hasMore }: the viewer pages through older sessions with offset.
     res.json(store.getSessionCatalog({
       project,
       platformSource: this.getOptionalPlatformSourceFromRequest(req),
@@ -475,11 +452,6 @@ export class DataRoutes extends BaseRouteHandler {
     }));
   });
 
-  /**
-   * Delete one session and everything captured in it. A session is identified
-   * by (platform_source, content_session_id): the same content id can exist
-   * under two hosts. All child rows are deleted in the same transaction.
-   */
   private handleDeleteSession = this.wrapHandler((req: Request, res: Response): void => {
     const rawPlatformSource = this.toStringParam(req.params.platformSource);
     const contentSessionId = this.toStringParam(req.params.contentSessionId);
@@ -501,15 +473,12 @@ export class DataRoutes extends BaseRouteHandler {
       return;
     }
 
-    // Deleting a live session would cascade its pending work out from under
-    // the running generator.
     if (this.sessionManager.getSession(sessionRow.id)) {
       res.status(409).json({ error: 'session is still active; delete it after it ends' });
       return;
     }
 
     const deletedCounts = { observations: 0, summaries: 0, prompts: 0, toolUses: 0 };
-    // Keep the memories, prompts and raw tool I/O in one transaction.
     store.db.transaction(() => {
       if (sessionRow.memory_session_id) {
         deletedCounts.observations = store.db.prepare(
@@ -522,8 +491,6 @@ export class DataRoutes extends BaseRouteHandler {
       deletedCounts.prompts = store.db.prepare(
         'DELETE FROM user_prompts WHERE session_db_id = ?'
       ).run(sessionRow.id).changes;
-      // The raw tool I/O backup belongs to this session; a deleted
-      // session must not leave its captured tool inputs and outputs behind.
       deletedCounts.toolUses = store.db.prepare(
         `DELETE FROM tool_uses WHERE session_db_id = ? OR (content_session_id = ? AND platform_source = ?)`
       ).run(sessionRow.id, contentSessionId, platformSource).changes;
@@ -531,7 +498,6 @@ export class DataRoutes extends BaseRouteHandler {
     })();
     emitContextInvalidation('all', 'delete-session', 'removal');
 
-    // Only after the delete committed: open viewer tabs drop the session live.
     this.sseBroadcaster.broadcast({ type: 'session_deleted', platformSource, contentSessionId });
     res.json({ success: true, platformSource, contentSessionId, deletedCounts });
   });
@@ -539,8 +505,6 @@ export class DataRoutes extends BaseRouteHandler {
   private handleGetProcessingStatus = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     const isProcessing = await this.sessionManager.isAnySessionProcessing();
     const queueDepth = await this.sessionManager.getTotalActiveWork();
-    // #2756 — additive: sessions currently parked in waitForSlot, never a
-    // breaking change to existing isProcessing/queueDepth consumers.
     const parkedSessions = getParkedSlotWaiterCount();
     res.json({ isProcessing, queueDepth, parkedSessions });
   });
@@ -549,8 +513,6 @@ export class DataRoutes extends BaseRouteHandler {
     const requestedOffset = parseInt(req.query.offset as string, 10) || 0;
     const requestedLimit = parseInt(req.query.limit as string, 10) || 20;
     const offset = Math.max(Number.isSafeInteger(requestedOffset) ? requestedOffset : 0, 0);
-    // SQLite interprets a negative LIMIT as unbounded, including limit + 1
-    // used by PaginationHelper to detect whether another page exists.
     const limit = Math.min(Math.max(requestedLimit, 1), 100);
     const project = req.query.project as string | undefined;
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);
@@ -559,11 +521,6 @@ export class DataRoutes extends BaseRouteHandler {
     return { offset, limit, project, platformSource, contentSessionId };
   }
 
-  /**
-   * `memindex project merge <from> <into>` runs here so its Chroma patch can
-   * land: this process holds the Chroma writer lock, and a merge run in the CLI
-   * process was refused by it (gate P2-4). Other localhost pages may not trigger it.
-   */
   private handleProjectMerge = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     if (isForeignLoopbackBrowserWrite(req)) {
       res.status(403).json({ error: 'Project merges from a different localhost origin are not allowed' });
@@ -651,7 +608,6 @@ export class DataRoutes extends BaseRouteHandler {
       logger.warn('HTTP', 'Import rejected rows', rejectedCounts);
     }
 
-    // 'removal': an import can re-key or replace rows a cached block shows.
     emitContextInvalidation('all', 'import', 'removal');
     res.json({
       success: true,
@@ -660,18 +616,6 @@ export class DataRoutes extends BaseRouteHandler {
     });
   });
 
-  /**
-   * `memindex import`: copy memory from the old plugin's data folder
-   * or a MemIndex export file. The worker reads the source itself, so the
-   * request carries only where to read from. A refused source answers 422 with
-   * a message written for the person running the command.
-   */
-  /**
-   * GET /api/export[?project=<name>]: all of this machine's memory,
-   * or one project's, as a MemIndex export file, streamed as it is read. The
-   * viewer's Export button and `memindex export` write the same file. Read on
-   * its own query-only connection, so it never joins the worker's writes.
-   */
   private handleExport = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     const project = this.toStringParam(req.query.project as string | string[] | undefined).trim() || null;
     const store = this.dbManager.getSessionStore();
@@ -698,7 +642,6 @@ export class DataRoutes extends BaseRouteHandler {
       });
     } catch (error) {
       logger.error('SYSTEM', 'Memory export failed part-way', { project }, error as Error);
-      // The status line is gone already; cutting the stream is the only honest answer left.
       res.destroy(error as Error);
     } finally {
       exported.close();
@@ -730,18 +673,12 @@ export class DataRoutes extends BaseRouteHandler {
       throw error;
     }
     if (!result.dryRun && importedAnything(result)) {
-      // 'removal', as for /api/import: an existing session can take an imported id.
       emitContextInvalidation('all', 'import-existing-memory', 'removal');
       if (indexing) this.catchUpSearchIndex(store);
     }
     res.json(result);
   });
 
-  /**
-   * Imported rows are marked pending for the search index (above), so the
-   * backfill sweep embeds them. A sweep already running (one starts with the
-   * worker) may have passed their project, so a busy sweep is retried later.
-   */
   private catchUpSearchIndex(store: SessionStore, attemptsLeft = SEARCH_INDEX_CATCH_UP_ATTEMPTS): void {
     ChromaSync.backfillAllProjects(store).then(completed => {
       if (completed || attemptsLeft <= 1) return;

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import pg from 'pg';
 import {
@@ -52,11 +50,7 @@ describe('Phase 11 — ProviderObservationGenerator scope enforcement', () => {
   let apiKeyId: string;
 
   beforeEach(async () => {
-    // The generation path reads the active ModeManager mode; load it so this
-    // file runs standalone instead of relying on another test file's side effect.
     ModeManager.getInstance().loadMode('code');
-    // Each test gets its own schema and its own pool pinned to it, so no
-    // connection can carry an earlier test's (dropped) search_path.
     schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_phase11');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();
@@ -137,13 +131,11 @@ describe('Phase 11 — ProviderObservationGenerator scope enforcement', () => {
       provider,
     } as unknown as ConstructorParameters<typeof ProviderObservationGenerator>[0]);
 
-    // Tampered payload — claims a different team.
     const job = makeJob({ team_id: foreignTeamId });
 
     await expect(generator.process(job)).rejects.toBeInstanceOf(ServerGenerationScopeViolationError);
     expect(provider.calls).toBe(0);
 
-    // Job should be in 'failed' status with classification 'scope_mismatch'.
     const reloaded = await storage.observationGenerationJobs.getByIdForScope({
       id: jobId,
       projectId,
@@ -151,7 +143,6 @@ describe('Phase 11 — ProviderObservationGenerator scope enforcement', () => {
     });
     expect(reloaded?.status).toBe('failed');
 
-    // Audit row should have been written under generation_job.scope_violation.
     const auditRows = await pool.query<{ action: string; details: unknown }>(
       `SELECT action, details FROM audit_log WHERE resource_id = $1 AND action = $2`,
       [jobId, 'generation_job.scope_violation'],
@@ -160,7 +151,6 @@ describe('Phase 11 — ProviderObservationGenerator scope enforcement', () => {
   });
 
   it('rejects payload when api key was revoked between enqueue and execute', async () => {
-    // Revoke the api key.
     await pool.query(
       `UPDATE api_keys SET revoked_at = now() WHERE id = $1`,
       [apiKeyId],
@@ -196,7 +186,6 @@ describe('Phase 11 — ProviderObservationGenerator scope enforcement', () => {
       provider,
     } as unknown as ConstructorParameters<typeof ProviderObservationGenerator>[0]);
 
-    // Strip required fields — this should be caught BEFORE any DB lookup.
     const job = {
       id: 'bull-bad',
       data: { kind: 'event', team_id: teamId },
@@ -221,8 +210,6 @@ describe('Phase 11 — ProviderObservationGenerator scope enforcement', () => {
     expect(result.status).toBe('completed');
     expect(result.observationCount).toBe(1);
 
-    // Phase 11 — every observation row should carry team/project from the
-    // canonical outbox/source row, not from the BullMQ payload.
     const obsRows = await pool.query<{ team_id: string; project_id: string }>(
       `SELECT team_id, project_id FROM observations WHERE created_by_job_id = $1`,
       [jobId],
@@ -231,7 +218,6 @@ describe('Phase 11 — ProviderObservationGenerator scope enforcement', () => {
     expect(obsRows.rows[0]!.team_id).toBe(teamId);
     expect(obsRows.rows[0]!.project_id).toBe(projectId);
 
-    // Phase 11 — observation_sources.metadata carries the identity context.
     const sourceRows = await pool.query<{ metadata: { source_adapter: string; api_key_id: string | null; actor_id: string | null } }>(
       `SELECT metadata FROM observation_sources WHERE generation_job_id = $1`,
       [jobId],
@@ -242,8 +228,6 @@ describe('Phase 11 — ProviderObservationGenerator scope enforcement', () => {
     expect(meta.api_key_id).toBe(apiKeyId);
     expect(meta.actor_id).toBe('system:phase11-test');
 
-    // Phase 11 — full audit chain. Every row must reference generation_job_id
-    // in details for traceability.
     const audit = await pool.query<{ action: string; details: { generationJobId?: string } }>(
       `SELECT action, details FROM audit_log
        WHERE (details->>'generationJobId') = $1 OR resource_id = $1

@@ -17,8 +17,6 @@ mock.module('../../../src/services/sync/ChromaMcpManager.js', () => ({
         callTool: async (name: string, args: Record<string, unknown>) => {
           chromaCalls.push({ name, args });
           if (name === 'chroma_get_documents') {
-            // The lookup filters by sqlite_id only (#4682); doc_type is
-            // filtered client-side, so answer with both types per id.
             const where = args.where as { sqlite_id: { $in: number[] } };
             const ids = where.sqlite_id.$in;
             const docs = ['observation', 'session_summary'].flatMap(docType =>

@@ -79,8 +79,6 @@ describe('POST /api/memory/import-existing (the worker runs the import)', () => 
     expect(store.db.query('SELECT COUNT(*) AS n FROM observations').get()).toEqual({ n: 3 });
     expect(backfill).toHaveBeenCalledTimes(1);
     expect(backfill.mock.calls[0][0]).toBe(store);
-    // Every imported row is marked pending under the project the backfill files it by,
-    // so live capture moving a watermark past them cannot hide them from search.
     const marked = (markPending.mock.calls as Array<[string, string, number[]]>)
       .map(([project, kind, ids]) => `${project}:${kind}:${ids.length}`).sort();
     expect(marked).toEqual([
@@ -111,7 +109,6 @@ describe('memindex import from the command line', () => {
       const dataDir = join(root, 'memindex');
       expect(existsSync(join(dataDir, 'worker-secret'))).toBe(false);
       const request = async (_path: string, init: RequestInit) => {
-        // Exercise the production auth preparation that precedes HTTP in workerHttpRequest.
         withWorkerAuth(init, dataDir);
         throw Object.assign(new Error('Unable to connect'), { code: 'ConnectionRefused' });
       };
@@ -129,7 +126,6 @@ describe('memindex import from the command line', () => {
       const result = await runExistingMemoryImportCommand({ from: sourceDir }, refused as any, dbPath());
       expect(result.ranIn).toBe('cli');
       expect(result.observations.imported).toBe(3);
-      // The next worker start indexes these whatever live capture does to the watermarks first.
       expect(markPending.mock.calls.map(([project, kind]) => `${project}:${kind}`).sort()).toEqual([
         'alpha:observations', 'alpha:prompts', 'alpha:summaries', 'beta:observations', 'beta:prompts', 'gamma:observations',
       ]);

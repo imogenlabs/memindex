@@ -40,7 +40,7 @@ class Pricer:
     """rate() with a per-model cache and the unpriced register."""
     def __init__(self, prices):
         self.models = prices["models"]; self._cache = {}
-        self.unpriced = collections.defaultdict(lambda: collections.defaultdict(collections.Counter))   # model -> role -> {calls, tokens}
+        self.unpriced = collections.defaultdict(lambda: collections.defaultdict(collections.Counter))
 
     def rate(self, model):
         if model not in self._cache: self._cache[model] = prices_mod.rate(model, self.models)
@@ -84,7 +84,6 @@ def price_rows(rows, pricer):
         if c is None:
             u = pricer.unpriced[r["model"] or "<none>"]["agent"]; u["calls"] += 1; u["tokens"] += sum(r[f] for f in TOKEN_FIELDS)
         stamps[r["session"]].append(r["ts"])
-        # per-session dominant model (by output tokens) for the line item's `model` field
         by_session[r["session"]]["model:" + (r["model"] or "")] += r["output"]
     return by_session, by_model, stamps
 
@@ -102,7 +101,6 @@ def extrapolation(items):
     """copied from weekly_report.py:239-246: ratio = measured agent USD per 1M observer tokens over sessions
     with a transcript, applied to the observer tokens of sessions with none. Only those sessions are touched.
     items: line-item dicts with has_transcript, observer_tokens, cost_x1e6 (measured micro-dollars)."""
-    # transcripts with no memindex session (orphan=True) have no observer tokens and stay out of the ratio (weekly_report.py:239-246 basis)
     m_obs = sum(i["observer_tokens"] for i in items if i["has_transcript"] and not i.get("orphan"))
     m_usd = sum(i["cost_x1e6"] for i in items if i["has_transcript"] and not i.get("orphan")) / 1e6
     u_obs = sum(i["observer_tokens"] for i in items if not i["has_transcript"])
@@ -114,7 +112,7 @@ def extrapolation(items):
         else:
             i["extrapolated_x1e6"] = 0
     n_un = sum(1 for i in items if not i["has_transcript"])
-    if n_un == 0 and items: return 0.0, "all sessions measured (no extrapolation needed)", ratio      # plan 5.4: say so, never drop the line silently
+    if n_un == 0 and items: return 0.0, "all sessions measured (no extrapolation needed)", ratio
     basis = (f"EXTRAPOLATED (low confidence): on this box, measured sessions cost ${ratio:.2f} API-equivalent per 1M observer tokens; "
              f"applied to {u_obs:,} observer tokens from {n_un} sessions with no transcript here (remote devices). "
              f"Assumes remote work looks like box work.") if ratio is not None else "n/a (no measured session to derive a ratio from)"

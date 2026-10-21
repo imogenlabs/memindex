@@ -26,7 +26,6 @@ it('retries a disk-rejected result after restart and spools summary behind it', 
   const file = join(root, 'session.jsonl'); const state = join(root, 'state.json');
   const use = JSON.stringify({ session: 's', type: 'use', id: 't', name: 'Read', input: { path: 'a' } }) + '\n';
   writeFileSync(file, use + JSON.stringify({ session: 's', type: 'result', id: 't', output: 'contents' }) + '\n' + JSON.stringify({ session: 's', type: 'end' }) + '\n');
-  // A file where the spool's parent directory belongs makes every spool write fail.
   const obstruction = join(root, 'state'); writeFileSync(obstruction, 'blocks spool directory');
   const watch = { name: 'spool', path: file, workspace: '/repo', schema };
   const first = new TranscriptWatcher({ version: 1, watches: [watch] }, state, 'spool');
@@ -86,7 +85,6 @@ it("does not hold a session's observations behind its summary retained for an un
   const root = mkdtempSync(join(tmpdir(), 'cm-spool-unknown-session-')); process.env.MEMINDEX_DATA_DIR = root;
   try {
     const spool = new HookSpool();
-    // The summary arrives first; the worker does not know the session until an observation creates it.
     spool.enqueue('summarize', { contentSessionId: 'late', platformSource: 'claude', lastAssistantMessage: 'done' });
     spool.enqueue('observation', { contentSessionId: 'late', platformSource: 'claude', toolName: 'Read', toolInput: null, toolResponse: 'contents', toolUseId: 'l1' });
     let sessionKnown = false;

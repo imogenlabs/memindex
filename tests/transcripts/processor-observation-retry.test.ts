@@ -5,11 +5,6 @@ import { setIngestContext } from '../../src/services/worker/http/shared.js';
 import { TranscriptEventProcessor, TranscriptObservationError } from '../../src/services/transcripts/processor.js';
 import type { TranscriptSchema } from '../../src/services/transcripts/types.js';
 
-// The real ingestObservation, with the worker's dependencies stubbed the way
-// tests/worker/hook-spool-drain.test.ts does. Each failure is one the worker
-// can really hit: a session-resolution error (declined before acceptance), a
-// queue that throws (before the hand-off), and a generator kick that fails
-// after the observation was queued (accepted).
 type Failure = 'session-resolution' | 'queue' | 'generator-kick' | 'none';
 let failure: Failure = 'none';
 let store: SessionStore;
@@ -72,7 +67,6 @@ describe('transcript observation retry', () => {
     failure = 'generator-kick';
     await expect(processor.processEntry(result, watch, schema)).resolves.toBeUndefined();
     failure = 'none';
-    // The tool call was consumed: a replayed result has no tool name to send.
     await processor.processEntry(result, watch, schema);
     expect(queued).toHaveLength(1);
   });

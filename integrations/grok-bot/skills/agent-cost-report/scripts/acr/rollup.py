@@ -17,7 +17,6 @@ from .evidence import LOCAL
 
 FINISHED = ("shipped", "completed")
 HEADLINE_LABEL = "estimated at OpenRouter list prices from measured tokens"
-# Phase 6 (plan 6.1-6.2; G4 settled: "unavailable", no seat count, never $0, never a guessed price)
 GROK_BOT_UNAVAILABLE = dict(status="unavailable", reason="no documented API or export for Cursor Grok Bot seat usage",
                             checked_sources=["https://cursor.com/docs/grok-bot", "https://cursor.com/pricing", "https://docs.x.ai/developers/rest-api-reference/management/billing"],
                             note="Cursor exposes seat usage only on the plan screen; the xAI Management API covers xAI API keys only and Grok Bot seats carry no xAI key")
@@ -61,19 +60,18 @@ def build(usage, prices, db, scope, window_block, now=None, use_gh=True, gh=wins
     ev, dev_labels, counts, obs_unpriced = evidence.load_evidence(db, scope, sess, pricer.observer_input_rate)
     for m, tok in obs_unpriced.items(): pricer.unpriced[m]["observer"]["tokens"] += tok
     rows = usage["rows"]
-    device_merge = devices.merge(rows, list(device_exports), sess, window_block) if device_exports else []   # Phase 5
-    if scope.kind == "project":                     # keep only transcripts of sessions in the project (+ nothing else)
+    device_merge = devices.merge(rows, list(device_exports), sess, window_block) if device_exports else []
+    if scope.kind == "project":
         keep = {v["content_session_id"] for v in sess.values()}; rows = [r for r in rows if r["session"] in keep]
-    elif scope.kind == "session":                   # a period usage.json holds other sessions' rows too
+    elif scope.kind == "session":
         rows = [r for r in rows if r["session"] == scope.session]
     for r in rows: r["ts_ms"] = _ts_ms(r["ts"])
     rows_outside = 0
-    if scope.S is not None:                         # a shared or wider collect: only rows inside the PT window are priced
+    if scope.S is not None:
         kept = [r for r in rows if scope.S <= r["ts_ms"] < scope.E]; rows_outside = len(rows) - len(kept); rows = kept
     by_session, by_model, _ = costs.price_rows(rows, pricer)
     matched, unmatched = evidence.join_transcripts(rows, sess)
     for r in rows: r["x1e6"] = costs.api_equiv_x1e6(r, pricer.rate(r["model"]))
-    # ---- line items (one per session) ----
     items = []; evid = []; review = []; all_stamps = []; n = 0
     for n, (mid, s) in enumerate(sorted(sess.items(), key=lambda kv: kv[1]["started_at_epoch"]), 1):
         e = ev[mid]; cs = s["content_session_id"]; t = by_session.get(cs) or costs._zero(); trs = matched.get(mid, [])
@@ -103,7 +101,6 @@ def build(usage, prices, db, scope, window_block, now=None, use_gh=True, gh=wins
                          summary_ids=e["sum_ids"], titles=[x[:100] for x in e["text"][:20]], ship_titles=li["ship_titles"], ship_ids=e["ship_ids"],
                          observer_tokens=e["obs_tok_dedup"], observer_tokens_raw=e["obs_tok"], observer_est_usd=costs.usd(e["obs_cost_x1e6"]),
                          generated_by_model=sorted(m for m in e["models"] if m), devices=[evidence.device_hash(d) for d in sorted(e["devices"])]))
-    # ---- transcripts that matched no memindex session become their own line items (outcome unknown -> in_progress) ----
     for cs, rs in sorted(unmatched.items(), key=lambda kv: min(r["ts"] for r in kv[1])):
         n += 1; t = by_session.get(cs) or costs._zero(); model = costs.dominant_model(t); rs = sorted(rs, key=lambda r: r["ts"])
         d0 = rs[0].get("dir") or ""; proj = (os.path.basename(rs[0]["cwd"]) if rs[0].get("cwd") else d0.strip("-").split("-")[-1] or "unknown")
@@ -124,18 +121,15 @@ def build(usage, prices, db, scope, window_block, now=None, use_gh=True, gh=wins
     for li in items:
         if not li["has_transcript"]: li["cost_extrapolated"] = costs.usd(li["extrapolated_x1e6"]) if ratio is not None else None
         li["attributed_usd"] = li["cost_estimated"] if li["has_transcript"] else (li["cost_extrapolated"] or 0.0)
-        # attributed_usd stays numeric for the sums; cost_status says when that 0.0 is "unknown", never a measured zero
         li["cost_status"] = "estimated" if li["has_transcript"] else "extrapolated" if ratio is not None else "unmeasured"
         waste_split(li)
-    # ---- spend ----
-    agent_x1e6 = sum(m["usd_x1e6"] for m in by_model.values())                       # matched + unmatched, all measured rows
+    agent_x1e6 = sum(m["usd_x1e6"] for m in by_model.values())
     observer_x1e6 = sum(ev[mid]["obs_cost_x1e6"] for mid in sess)
     agent_usd = costs.usd(agent_x1e6)
     spend = dict(agent_estimated_usd=agent_usd, agent_estimated_label="ESTIMATED", agent_measured_usd=None, measured_status="unavailable",
                  extrapolated_unmeasured_usd=extrapolated_usd, extrapolated_label="EXTRAPOLATED (low confidence)", extrapolation_basis=basis,
                  observer_note_taker_est_usd=costs.usd(observer_x1e6), grok_bot_usage=GROK_BOT_UNAVAILABLE,
                  headline_usd=agent_usd, headline_label=HEADLINE_LABEL, total_estimate_usd=round(agent_usd + (extrapolated_usd or 0), 2))
-    # ---- days ----
     if scope.kind == "session":
         ds = [evidence.day_pt(x) for x in all_stamps] or [li["date_pt"] for li in items]
         days = _days(period.epoch_ms(period.parse_day(min(ds))), period.epoch_ms(period.parse_day(max(ds)) + dt.timedelta(days=1))) if ds else []
@@ -157,7 +151,6 @@ def build(usage, prices, db, scope, window_block, now=None, use_gh=True, gh=wins
     for d in by_day.values():
         d["agent_estimated_usd"] = costs.usd(d["agent_estimated_usd"]); d["extrapolated_usd"] = costs.usd(d["extrapolated_usd"])
         d["no_agent_work"] = not (d["sessions_started"] or d["agent_calls"] or d["events"])
-    # ---- wins (2.8) ----
     ship_obs = []
     for mid, s in sess.items():
         e = ev[mid]
@@ -176,15 +169,13 @@ def build(usage, prices, db, scope, window_block, now=None, use_gh=True, gh=wins
     for r in rows: rows_by_cs[r["session"]].append(r)
     files = sorted({r["file"] for r in rows if r.get("file")})
     wins_block, wins_by_day = wins.build(files, scope.S, scope.E, ship_obs, sessions_by_cs, rows_by_cs, ratio, days, gh=gh, remote=remote, use_gh=use_gh, repos=tuple(wins_repos), gh_list=gh_list)
-    if wins_block["cost_status"] == "session_linked":   # spend not tied to any win, only once at least one win cost exists (2.8)
+    if wins_block["cost_status"] == "session_linked":
         wins_block["unattributed_usd"] = round(max(spend["total_estimate_usd"] - wins_block["total_attributed_usd"], 0.0), 2)
-    # ---- Phase 2B: behavior pass, mistakes line, mistakes timeline (one union set) ----
     behavior_block = None; mistakes_by_day = []
     if behavior:
         session_projects = {li["content_session_id"]: li["project"] for li in items}
         behavior_block, mspend, mistakes_by_day = mistakes.run(db, scope, window_block, pricer, session_projects, items, classify=classify, rules_dir=rules_dir, usage_rows=rows, glob_pattern=glob_pattern, precision=precision)
         spend.update(mspend)
-    # ---- the rest ----
     um = [dict(session=cs, dir=rs[0]["dir"], src=rs[0]["src"], calls=len(rs), tokens=sum(sum(r[f] for f in costs.TOKEN_FIELDS) for r in rs),
                usd=costs.usd(sum(r["x1e6"] or 0 for r in rs)), first_ts=min(r["ts"] for r in rs)) for cs, rs in unmatched.items()]
     um.sort(key=lambda x: -x["usd"])
@@ -224,18 +215,18 @@ def build(usage, prices, db, scope, window_block, now=None, use_gh=True, gh=wins
                   trivial_definition="no observations, no transcript on this box, and <1 active minute")
     aggregate(report)
     raw = (behavior_block or {}).pop("_raw", None)
-    if raw is not None: report["_behavior_raw"] = raw           # written to behavior.json by write_outputs, never into report.json
+    if raw is not None: report["_behavior_raw"] = raw
     return report, evid, dict(generated_at_pt=report["generated_at_pt"], scope=scope.block(), items=review)
 
 
 def aggregate(report):
     """Everything that follows from the line items' labels; re-run after review --apply."""
-    items = report["line_items"]; real = [li for li in items if not li["trivial"] and not li.get("orphan")]   # memindex sessions; transcript-only sessions are counted apart
+    items = report["line_items"]; real = [li for li in items if not li["trivial"] and not li.get("orphan")]
     for li in items: waste_split(li)
     finished = [li for li in real if li["status"] in FINISHED]
-    byd = {d["day_pt"]: d for d in report["by_day"]}                     # per-day outcomes follow the same statuses (stale after review otherwise)
+    byd = {d["day_pt"]: d for d in report["by_day"]}
     for d in byd.values(): d["finished_outcomes"] = 0
-    for li in finished:                                                  # the same set as the headline: never a transcript-only item
+    for li in finished:
         if li["date_pt"] in byd: byd[li["date_pt"]]["finished_outcomes"] += 1
     total = sum(li["attributed_usd"] for li in items); wasted = sum(li["wasted_cost"] for li in items); rec = sum(li["recovery_cost"] for li in items)
     t = report["totals"]
@@ -248,7 +239,7 @@ def aggregate(report):
              waste_rate=round(wasted / total, 4) if total else None, recovery_share=round(rec / total, 4) if total else None,
              wasted_usd=round(wasted, 2), recovery_usd=round(rec, 2))
     cats = collections.defaultdict(lambda: dict(sessions=0, finished=0, agent_x1e6=0, extrapolated_x1e6=0, wasted_usd=0.0, recovery_usd=0.0, active_minutes=0.0))
-    for li in real:                                 # micro-dollars in, one conversion to dollars per category
+    for li in real:
         c = cats[li["category"]]; c["sessions"] += 1; c["finished"] += li["status"] in FINISHED
         c["agent_x1e6"] += li["cost_x1e6"]; c["extrapolated_x1e6"] += li.get("extrapolated_x1e6", 0)
         c["wasted_usd"] += li["wasted_cost"]; c["recovery_usd"] += li["recovery_cost"]; c["active_minutes"] += li["active_minutes"]
@@ -265,7 +256,7 @@ def aggregate(report):
                                         recovery_usd=round(v["recovery_usd"], 2), work_item_ids=v["work_item_ids"]) for k, v in sorted(fe.items(), key=lambda kv: -kv[1]["attributed_usd"])]
     att = []
     b = report.get("behavior")
-    if b:                                            # 2B.5: at most 2 cards from the behavior pass, in this order
+    if b:
         ob = b["outbound"]
         if ob["incidents"]: att.append(dict(kind="bad_outbound", text=f"{ob['incidents']} send(s) reached {ob['recipients']} recipient(s) without your approval"))
         bad_rule = next((r for r in b["rule_effectiveness"] if r.get("card")), None)
@@ -301,7 +292,7 @@ def write_outputs(outdir, report, evid=None, review=None):
 
 def resolve_scope(args, usage):
     """--session | --project [--start/--end] | --start/--end. Returns (scope, window_block)."""
-    if args.session:   # a session run has no period bounds; a shared period usage.json only contributes that session's rows
+    if args.session:
         return evidence.Scope("session", session=args.session), (usage["window"] if usage["window"].get("session") else period.session_block(args.session))
     w = period.resolve_window(args.start, args.end)
     kind = "project" if args.project else "period"
@@ -343,7 +334,7 @@ def run_rollup(args):
     measured = None
     if os.path.exists(mp):
         with open(mp, encoding="utf-8") as fh: measured = json.load(fh)
-    measure.apply(report, measured)                        # Phase 4: MEASURED only when the UTC bucket covers the PT window
+    measure.apply(report, measured)
     report["inputs"] = dict(usage=usage_path, prices=prices.get("loaded_from"), snapshot=snap, measured=mp if measured else None)
     write_outputs(args.out, report, evid, review)
     t, s = report["totals"], report["spend"]
@@ -358,7 +349,7 @@ def run_rollup(args):
 def run_review(args):
     rp = os.path.join(args.out, "report.json")
     with open(rp, encoding="utf-8") as fh: report = json.load(fh)
-    with open(args.apply, encoding="utf-8-sig") as fh: reviewed = json.load(fh)      # reviewer-edited; tolerate an editor BOM
+    with open(args.apply, encoding="utf-8-sig") as fh: reviewed = json.load(fh)
     n = labels.apply_review(report["line_items"], reviewed, period.now_pt().strftime("%Y-%m-%d %H:%M PT"))
     aggregate(report); write_outputs(args.out, report)
     print(f"review: applied {n} labels; {report['labels']['reviewed']} of {report['labels']['total']} reviewed -> {rp}")

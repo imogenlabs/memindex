@@ -4,20 +4,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { disableClaudeAutoMemory } from '../src/npx-cli/commands/install.js';
 
-/**
- * Tests for auto-memory disable behavior in the install command.
- *
- * Closes anthropics/claude-code#23544 from memindex's side: installs now
- * require explicit consent before setting CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 in
- * ~/.claude/settings.json `env` block. The built-in MEMORY.md system creates
- * shadow state outside the user's control and competes with memindex's
- * hook-based memory for context-window tokens, but we should not disable it
- * without the user's opt-in.
- *
- * Source-inspection style mirrors install-non-tty.test.ts — disableClaudeAutoMemory
- * is a private module-level helper that can't be imported directly.
- */
-
 const installSourcePath = join(
   __dirname,
   '..',

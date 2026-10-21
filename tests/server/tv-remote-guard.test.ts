@@ -1,21 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Observation TV read-only broadcast guard.
-//
-// The worker's HTTP surface has no request authentication; its only defence is
-// the loopback bind. When the operator opens that bind so a second device can
-// watch Observation TV, `createRemoteReadOnlyGuard` is the whole security
-// boundary. These tests cover the 23 cases the plan requires: loopback is never
-// gated, and every non-loopback request is default-denied except an exact-match
-// allowlist of four read-only paths behind a shared secret.
-//
-// The pure `decideRemoteAccess` carries the policy so it can be exercised
-// without a second network interface (the same shape as
-// `assertServerRuntimeForCli` in server-runtime-guard.test.ts). The HTTP tests
-// reach the non-loopback branch by sending `X-Forwarded-For`: the guard refuses
-// a loopback claim that arrived with a forwarded-client header, which is both
-// case 23 and the only way to drive the real token-extraction path in-process.
-
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import type { Application, Request, Response } from 'express';
 import { logger } from '../../src/utils/logger.js';
@@ -38,8 +20,6 @@ function baseOptions(overrides: Partial<ServerOptions> = {}): ServerOptions {
   };
 }
 
-// Stubs for the routes the real worker mounts after construction, so an
-// allowed request lands on a handler instead of Express's default 404.
 const stubRoutes = {
   setupRoutes(app: Application): void {
     const ok = (_req: Request, res: Response) => { res.json({ stub: true }); };
@@ -81,10 +61,6 @@ beforeAll(async () => {
     spyOn(logger, 'info').mockImplementation(() => {}),
     spyOn(logger, 'warn').mockImplementation(() => {}),
     spyOn(logger, 'debug').mockImplementation(() => {}),
-    // POST /api/admin/restart answers through flushResponseThen, whose
-    // `finish` handler calls process.exit(0). Case 2 exercises that route on
-    // loopback, so the exit is neutered for the length of this file — without
-    // it the runner dies mid-suite and reports nothing.
     spyOn(process, 'exit').mockImplementation(() => undefined as never),
   ];
 
@@ -100,7 +76,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const server of [guarded, unguarded, emptyToken]) {
     if (server?.getHttpServer()) {
-      try { await server.close(); } catch { /* ignore */ }
+      try { await server.close(); } catch { }
     }
   }
   spies.forEach(s => s.mockRestore());
@@ -111,8 +87,6 @@ function url(path: string): string {
   return `http://127.0.0.1:${guardedPort}${path}`;
 }
 
-// A request that passes the guard is stamped `Cache-Control: no-store`, which
-// makes "allowed" observable independently of whatever handler runs next.
 function allowed(res: globalThis.Response): boolean {
   return res.headers.get('cache-control') === 'no-store';
 }
@@ -122,14 +96,10 @@ describe('Observation TV guard — loopback is never gated', () => {
     const res = await fetch(url('/api/settings'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ stub: true });
-    // Not stamped by the guard: loopback short-circuits before the pass path.
     expect(res.headers.get('cache-control')).toBeNull();
   });
 
   it('case 2: loopback POST /api/admin/restart still behaves as today (requireLocalhost governs)', async () => {
-    // The guard must not touch this: it is a POST, and a POST from a remote
-    // client is 403 (case 12). From loopback it reaches requireLocalhost and
-    // the admin handler exactly as before the guard existed.
     const res = await fetch(url('/api/admin/restart'), { method: 'POST' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: 'restarting' });
@@ -178,14 +148,10 @@ describe('Observation TV guard — remote allow paths', () => {
 
   it('remote GET /tv.html with the correct token is allowed', async () => {
     const res = await fetch(url(`/tv.html?token=${encodeURIComponent(TOKEN)}`), { headers: REMOTE });
-    // Both halves matter: the guard stamps `no-store` BEFORE calling next(), so
-    // the header alone would still be there if the downstream stack blew up.
     expect(res.status).toBe(200);
     expect(allowed(res)).toBe(true);
   });
 
-  // Token extraction trims deliberately (parseBearerToken trims, x-api-key is
-  // .trim()ed, readQueryToken trims), so surrounding whitespace is accepted.
   it('a token with surrounding whitespace is accepted — extraction trims before the compare', async () => {
     const res = await fetch(url(`/tv?token=${encodeURIComponent(` ${TOKEN} `)}`), { headers: REMOTE });
     expect(res.status).toBe(200);
@@ -196,11 +162,6 @@ describe('Observation TV guard — remote allow paths', () => {
     expect(allowed(viaHeader)).toBe(true);
   });
 
-  // Regression: createCorsMiddleware used to answer a foreign Origin with
-  // next(new Error('CORS not allowed')). The worker never calls
-  // finalizeRoutes(), so that reached Express's default error handler and
-  // returned a 500 HTML page with a stack trace full of absolute paths — on any
-  // allowlisted path, to any token holder who sent an Origin header.
   it('an allowed remote request with a foreign Origin is never a 500 stack page', async () => {
     const res = await fetch(url(`/tv?token=${encodeURIComponent(TOKEN)}`), {
       headers: { ...REMOTE, origin: 'http://evil.example' },
@@ -238,7 +199,6 @@ describe('Observation TV guard — remote token failures are 401', () => {
   it('case 21: a repeated ?token= (array) is 401 and does not crash the worker', async () => {
     const res = await fetch(url(`/tv?token=${encodeURIComponent(TOKEN)}&token=other`), { headers: REMOTE });
     expect(res.status).toBe(401);
-    // Still serving afterwards.
     const alive = await fetch(url(`/tv?token=${encodeURIComponent(TOKEN)}`), { headers: REMOTE });
     expect(alive.status).toBe(200);
   });
@@ -285,8 +245,6 @@ describe('Observation TV guard — every mutation is 403 (method gate fires firs
       error: 'Forbidden',
       message: 'Observation TV remote access is read-only',
     });
-    // The worker is still alive, which proves the restart was refused rather
-    // than merely answered after running.
     const alive = await fetch(url(`/tv?token=${encodeURIComponent(TOKEN)}`), { headers: REMOTE });
     expect(alive.status).toBe(200);
   });
@@ -335,7 +293,6 @@ describe('Observation TV guard — fail closed and forwarded-header handling', (
     expect(tv.status).toBe(401);
     const settings = await fetch(`http://127.0.0.1:${emptyTokenPort}/api/settings`, { headers: REMOTE });
     expect(settings.status).toBe(404);
-    // ...and loopback still works.
     const local = await fetch(`http://127.0.0.1:${emptyTokenPort}/api/settings`);
     expect(local.status).toBe(200);
   });
@@ -345,7 +302,6 @@ describe('Observation TV guard — fail closed and forwarded-header handling', (
     expect(spoofed.status).toBe(404);
     expect(await spoofed.json()).toEqual({ error: 'Not found' });
 
-    // The same request without the header is plain loopback and reaches the handler.
     const plain = await fetch(url('/api/settings'));
     expect(plain.status).toBe(200);
     expect(await plain.json()).toEqual({ stub: true });
@@ -407,10 +363,6 @@ describe('decideRemoteAccess — the policy as a pure function', () => {
       .toEqual({ allow: false, status: 401, reason: 'token' });
   });
 
-  // The pure function compares byte-exactly and does NOT trim — but no caller
-  // ever reaches it untrimmed, because every extraction path in the middleware
-  // trims first. Over real HTTP a padded token is therefore accepted; see the
-  // whitespace case in "remote allow paths".
   it('compares byte-exactly — trimming is the extraction layer\'s job, not this function\'s', () => {
     expect(decideRemoteAccess({ method: 'GET', path: '/tv', presentedToken: `${expected} `, expectedToken: expected }))
       .toEqual({ allow: false, status: 401, reason: 'token' });

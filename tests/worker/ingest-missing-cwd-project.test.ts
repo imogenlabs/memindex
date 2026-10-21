@@ -1,7 +1,3 @@
-// Issue #4772: when a hook payload arrives without a cwd, the observation and
-// advisor-call ingest paths must register the session's project as 'unknown' —
-// the same fallback session init uses — instead of the empty string. A later
-// init with a real project must still be able to repair that placeholder.
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
@@ -32,11 +28,6 @@ function projectOf(contentSessionId: string): string | null | undefined {
 }
 
 beforeEach(() => {
-  // Hermetic settings (#4774 review): ingest reads the real user settings file
-  // and applies CLAUDE_MEM_* env overrides, so a developer with
-  // CLAUDE_MEM_SKIP_TOOLS=Bash, a matching CLAUDE_MEM_SKIP_BASH_PATTERNS entry,
-  // or an excluded project would see these tests skip ingest and fail. Pin
-  // loadFromFile to the built-in defaults — no env merge, no user file.
   settingsSpies = [
     spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(
       () => SettingsDefaultsManager.getAllDefaults()
@@ -126,7 +117,6 @@ describe('ingest without a cwd registers the project as unknown (#4772)', () => 
     });
     expect(projectOf('late-init-repair')).toBe('unknown');
 
-    // Session init arrives afterwards with the real project.
     store.createSDKSession('late-init-repair', '/real/project', 'first prompt');
 
     expect(projectOf('late-init-repair')).toBe('/real/project');
@@ -148,10 +138,6 @@ describe('ingest without a cwd registers the project as unknown (#4772)', () => 
   });
 
   it('a real project literally named unknown is never replaced by a later real project (#4774 review)', () => {
-    // Path mode resolves a non-git checkout literally named `unknown` to the
-    // project key 'unknown' — by project alone it is indistinguishable from the
-    // no-cwd placeholder. The recorded launch cwd is what proves the row is a
-    // real project, so the repair must leave it untouched.
     const sessionDbId = store.createSDKSession('real-unknown', 'unknown', 'first prompt');
     store.setSessionCwd(sessionDbId, '/work/unknown', 'path');
 
@@ -177,8 +163,6 @@ describe('ingest without a cwd registers the project as unknown (#4772)', () => 
   });
 
   it('an unknown-project row with a recorded cwd is a real project, not a repairable placeholder', () => {
-    // Same guard, stated from the placeholder side: once a cwd is on the row,
-    // the stored 'unknown' is never swapped for a later different project.
     const sessionDbId = store.createSDKSession('unknown-with-cwd', 'unknown', 'first prompt');
     store.setSessionCwd(sessionDbId, '/work/unknown', 'path');
 

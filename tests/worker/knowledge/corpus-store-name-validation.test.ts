@@ -3,11 +3,6 @@ import { describe, it, expect } from 'bun:test';
 import { CorpusStore } from '../../../src/services/worker/knowledge/CorpusStore.js';
 import { AppError } from '../../../src/services/server/ErrorHandler.js';
 
-/**
- * A corpus name outside [a-zA-Z0-9._-] is bad client input, not a server fault.
- * The store must reject it with a 400 AppError so BaseRouteHandler.handleError
- * returns a clean 400 and never routes it to error tracking as a 500 exception.
- */
 describe('CorpusStore name validation', () => {
   const badNames = ['bad name', 'has/slash', 'café', 'a b c', '../escape'];
 

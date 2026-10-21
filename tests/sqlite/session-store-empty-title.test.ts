@@ -26,7 +26,6 @@ describe('SessionStore.storeObservations empty-title handling', () => {
     store.close();
   });
 
-  // observations.memory_session_id is an enforced FK to sdk_sessions; register it first.
   function session(memorySessionId: string): string {
     const id = store.createSDKSession(`content-${memorySessionId}`, 'project', 'prompt');
     store.updateMemorySessionId(id, memorySessionId);

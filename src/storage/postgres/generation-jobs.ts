@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { JsonObject, PostgresQueryable } from './utils.js';
 import {
   assertProjectOwnership,
@@ -232,16 +230,6 @@ export class PostgresObservationGenerationJobRepository {
     throw new Error('observation generation job status transition was not applied');
   }
 
-  // Rows left in `processing` by a worker that died mid-job. Nothing else
-  // moves them: lockOutbox skips a `processing` row on redelivery and retry
-  // refuses one with 409. Server-wide by design.
-  //
-  // One statement selects and moves them, so the reclaim can't overwrite live
-  // work: the rows are locked with SKIP LOCKED (a concurrent sweeper takes
-  // other rows or none), and the stale predicate is re-checked under the row
-  // lock, so a worker that re-locked the row in between (locked_at = now())
-  // keeps it. Rows with attempts left go back to `queued`; spent ones go to
-  // `failed`. Returns each moved row with the lock it was reclaimed from.
   async reclaimStaleProcessing(input: {
     staleAfterMs: number;
     limit?: number;

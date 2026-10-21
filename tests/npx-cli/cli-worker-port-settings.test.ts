@@ -4,20 +4,6 @@ import { homedir, tmpdir } from 'os';
 import { join, sep } from 'path';
 import { spawnSync } from 'child_process';
 
-// The worker binds the port in ~/.memindex/settings.json (getWorkerPort loads
-// the file; an env var of the same name overrides it). doctor, uninstall and the
-// OpenClaw installer read the port through SettingsDefaultsManager.get(), which
-// sees only the env var and the built-in default, so a port set in the file was
-// probed, stopped and registered at the wrong address.
-
-// Sandbox every path these commands touch BEFORE any src module loads:
-// shared/paths.ts freezes the data dir on first import, and the OpenClaw
-// installer resolves its marketplace root from CLAUDE_CONFIG_DIR at import time.
-// Keep that frozen path in a separate directory for the entire test process:
-// other test files may use it after this file's afterAll removes its fixtures.
-// Bun on Linux reads the
-// home dir once at startup, so HOME set here does not move os.homedir(): the
-// OpenClaw install, which writes under it, runs in a child process (below).
 const realSettingsPath = join(homedir(), '.memindex', 'settings.json');
 const sandbox = mkdtempSync(join(tmpdir(), 'memindex-cli-port-'));
 const savedEnv: Record<string, string | undefined> = {};
@@ -41,8 +27,6 @@ const realShutdownHelperSnapshot = { ...(await import('../../src/services/instal
 const shutdownPorts: Array<number | string> = [];
 let shutdownCalled: () => void = () => {};
 
-// The uninstall test stops at this call: the promise never settles, so nothing
-// after the worker shutdown (file removal) ever runs.
 mock.module('../../src/services/install/shutdown-helper.js', () => ({
   shutdownWorkerAndWait: (port: number | string) => {
     shutdownPorts.push(port);
@@ -57,10 +41,6 @@ const { clearPortCache } = await import('../../src/shared/worker-utils.js');
 const FILE_PORT = '38888';
 const ENV_PORT = '39999';
 
-/**
- * The settings file getWorkerPort() reads (MEMINDEX_DATA_DIR/settings.json,
- * resolved at call time), refused unless it is inside the sandbox.
- */
 function sandboxSettingsPath(): string {
   const settingsPath = join(SettingsDefaultsManager.get('MEMINDEX_DATA_DIR'), 'settings.json');
   if (!settingsPath.startsWith(sandbox + sep)) {
@@ -111,8 +91,6 @@ describe('test isolation', () => {
   });
 
   it('never resolves the real ~/.memindex settings file', () => {
-    // Frozen on first import: the shared-paths temp dir when this file runs
-    // first, otherwise the per-run temp dir tests/preload.ts pins.
     expect(USER_SETTINGS_PATH).not.toBe(realSettingsPath);
     expect(USER_SETTINGS_PATH.startsWith(tmpdir())).toBe(true);
     expect(USER_SETTINGS_PATH.startsWith(sandbox + sep)).toBe(false);
@@ -137,7 +115,6 @@ describe('npx memindex doctor probes the worker port from settings.json', () => 
 
   async function runDoctor(): Promise<void> {
     const { runDoctorCommand } = await import('../../src/npx-cli/commands/doctor.js');
-    // Run from source, there is no npm package root to read a version from.
     const pathsModule = await import('../../src/npx-cli/utils/paths.js');
     const version = spyOn(pathsModule, 'readPluginVersion').mockReturnValue('0.0.0-test');
     const exit = spyOn(process, 'exit').mockImplementation((() => {
@@ -198,8 +175,6 @@ describe('npx memindex doctor probes the worker port from settings.json', () => 
 });
 
 describe('npx memindex uninstall stops the worker on the port from settings.json', () => {
-  // uninstall asks "Are you sure?" on an interactive stdin before it stops the
-  // worker; pin non-TTY so the test reaches shutdown when run from a terminal.
   const originalStdinIsTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
 
   beforeAll(() => {
@@ -252,15 +227,10 @@ describe('OpenClaw install registers the worker port from settings.json', () => 
   const childScript = join(sandbox, 'install-openclaw.mjs');
 
   beforeAll(() => {
-    // A pre-built plugin bundle where the installer looks for one.
     const dist = join(sandbox, '.claude', 'plugins', 'marketplaces', 'memindex', 'integrations', 'openclaw', 'dist');
     mkdirSync(dist, { recursive: true });
     writeFileSync(join(dist, 'index.js'), '');
 
-    // The installer writes under os.homedir(), and Bun on Linux reads the home
-    // dir once at startup, so changing HOME in this process does not move it.
-    // Run the install in a child whose HOME is the sandbox from the start, and
-    // have the child refuse to install anywhere else.
     writeFileSync(childScript, [
       "import { homedir } from 'node:os';",
       "import { pathToFileURL } from 'node:url';",
@@ -289,10 +259,8 @@ describe('OpenClaw install registers the worker port from settings.json', () => 
       MEMINDEX_DATA_DIR: join(sandbox, 'data'),
       MEMINDEX_TEST_SANDBOX_HOME: sandbox,
       MEMINDEX_TEST_INSTALLER: installerPath,
-      // The child has no tests/preload.ts mocks; nothing it might send leaves the machine.
       MEMINDEX_TELEMETRY_HOST: 'http://127.0.0.1:9',
     });
-    // cwd is one of the installer's marketplace roots; keep it in the sandbox too.
     const child = spawnSync(process.execPath, [childScript], { cwd: sandbox, env, encoding: 'utf-8' });
     expect({ status: child.status, stderr: child.status === 0 ? '' : child.stderr }).toEqual({ status: 0, stderr: '' });
     return JSON.parse(readFileSync(openclawConfig, 'utf-8')).plugins.entries['memindex'].config;

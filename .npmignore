@@ -6,8 +6,6 @@ datasets/
 private/
 antipattern-czar/
 
-# Maintainer dev-instruction files — never ship in the npm tarball (#2537).
-# Anchored paths leave plugin templates unaffected.
 /CLAUDE.md
 /plugin/CLAUDE.md
 /plugin/scripts/CLAUDE.md

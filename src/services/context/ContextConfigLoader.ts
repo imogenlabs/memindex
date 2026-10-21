@@ -6,16 +6,11 @@ import { logger } from '../../utils/logger.js';
 import type { ContextConfig } from './types.js';
 import { parseContextCountValue } from '../../shared/context-count.js';
 
-/** Reinforcement weight; anything non-numeric or negative means off. */
 function parseReinforcementAlpha(raw: string | undefined): number {
   const alpha = Number(raw);
   return Number.isFinite(alpha) && alpha > 0 ? alpha : 0;
 }
 
-/**
- * Keep direct file/env settings finite without narrowing valid custom counts.
- * Anything else falls back to the default, with a warning that names it.
- */
 function parseContextCount(key: string, raw: unknown, fallback: string): number {
   const count = parseContextCountValue(raw);
   if (count !== undefined) return count;
@@ -30,10 +25,6 @@ function parseCsvSetting(raw: string | undefined): string[] | null {
   return values.length > 0 ? values : null;
 }
 
-// Settings keep the ids of whatever mode was active when they were written, so
-// after a MEMINDEX_MODE switch they can name ids the active mode never emits
-// and filter every observation out. Keep only the active mode's ids; if none
-// survive (or nothing is configured), use the mode's full list.
 function filterToActiveModeIds(settingKey: string, raw: string | undefined, modeIds: string[]): Set<string> {
   const configuredIds = parseCsvSetting(raw);
   if (!configuredIds) return new Set(modeIds);
@@ -54,9 +45,6 @@ export function loadContextConfig(): ContextConfig {
   const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
 
   const mode = ModeManager.getInstance().getActiveMode();
-  // MEMINDEX_CONTEXT_OBSERVATION_TYPES / _CONCEPTS are documented in
-  // configuration.mdx and persisted by SettingsRoutes; they narrow the mode's
-  // lists, never widen them. Empty keeps the mode-wide default.
   const observationTypes = filterToActiveModeIds(
     'MEMINDEX_CONTEXT_OBSERVATION_TYPES',
     settings.MEMINDEX_CONTEXT_OBSERVATION_TYPES,

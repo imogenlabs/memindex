@@ -21,7 +21,7 @@ describe('toBmpSafe (issue #2787)', () => {
 
   it('degrades unknown astral code points to a BMP bullet', () => {
     expect(toBmpSafe('🦄')).toBe('•');
-    expect(toBmpSafe('𐍈')).toBe('•'); // Gothic letter, non-emoji astral
+    expect(toBmpSafe('𐍈')).toBe('•');
   });
 
   it('leaves BMP text untouched', () => {
@@ -36,7 +36,7 @@ describe('toBmpSafe (issue #2787)', () => {
   });
 
   it('drops pre-existing lone surrogates', () => {
-    const loneHigh = '\uD83D'; // high surrogate with no pair
+    const loneHigh = '\uD83D';
     expect(toBmpSafe(`x${loneHigh}y`)).toBe('xy');
   });
 

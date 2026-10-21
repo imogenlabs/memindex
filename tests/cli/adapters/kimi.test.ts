@@ -89,7 +89,6 @@ describe('kimiAdapter.normalizeInput', () => {
   });
 });
 
-// Payload shapes pinned from Kimi Code's source (tests/fixtures/hosts/kimi-code-hooks.json).
 describe('kimiAdapter against Kimi Code payloads', () => {
   const fixture = JSON.parse(
     readFileSync(path.join(import.meta.dir, '..', '..', 'fixtures', 'hosts', 'kimi-code-hooks.json'), 'utf-8'),
@@ -175,8 +174,6 @@ describe('deriveKimiTranscriptPath', () => {
     const first = deriveKimiTranscriptPath('session_memo');
     expect(first).toBe(wire);
 
-    // Remove the file after the first lookup; a memoized result still returns
-    // the original path, while a non-memoized scan would return undefined.
     rmSync(wire);
     const second = deriveKimiTranscriptPath('session_memo');
     expect(second).toBe(wire);

@@ -69,10 +69,8 @@ describe('readSseEvents', () => {
     const big = 'x'.repeat(600);
     await expect(collect(streamOf(`data: ${big}\n`, `data: ${big}\n\n`), { maxEventBytes: 1000 }))
       .rejects.toBeInstanceOf(SseEventTooLargeError);
-    // An unterminated huge line trips the cap without waiting for a newline.
     await expect(collect(streamOf('data: ', 'y'.repeat(2000)), { maxEventBytes: 1000 }))
       .rejects.toBeInstanceOf(SseEventTooLargeError);
-    // The cap is per event, not per stream.
     const events = await collect(streamOf(`data: ${big}\n\n`, `data: ${big}\n\n`), { maxEventBytes: 1000 });
     expect(events.length).toBe(2);
   });

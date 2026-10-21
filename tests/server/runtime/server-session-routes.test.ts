@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { Server } from '../../../src/services/server/Server.js';
@@ -195,11 +193,7 @@ describe('ServerV1PostgresRoutes Phase 6 session endpoints', () => {
     const end2 = await authedFetch(`/v1/sessions/${session.id}/end`, { method: 'POST' });
     expect(end2.status).toBe(200);
     const end2Json = await end2.json();
-    // Same generation job id (UNIQUE collapse).
     expect(end2Json.generationJob.id).toBe(end1Json.generationJob.id);
-    // Re-ending may still publish to the queue (BullMQ add() is idempotent on
-    // jobId), but the outbox row count is unchanged. We assert the outbox
-    // collapse rather than queue-publish count.
     const allJobs = await storage.observationGenerationJobs.listByStatusForScope({
       status: 'queued',
       projectId,
@@ -210,7 +204,6 @@ describe('ServerV1PostgresRoutes Phase 6 session endpoints', () => {
   });
 
   it('GET /v1/sessions/:id returns 404 for cross-project requests', async () => {
-    // Create a foreign project + session under a different team.
     const otherTeam = await storage.teams.create({ name: 'other' });
     const otherProject = await storage.projects.create({ teamId: otherTeam.id, name: 'other-p' });
     const otherSession = await storage.sessions.create({

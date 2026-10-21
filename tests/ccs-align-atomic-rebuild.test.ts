@@ -10,7 +10,6 @@ test('a failed replacement write preserves the previous middle cache', () => {
   const first = landObservationsInMiddleCache(input);
   const original = readFileSync(first.cachePath, 'utf8');
   const clock = spyOn(Date, 'now').mockReturnValue(123456);
-  // A real filesystem error at the temporary-write boundary (EISDIR).
   mkdirSync(`${first.cachePath}.${process.pid}.123456.tmp`);
   try {
     const result = rebuildMiddleCache({ ...input, observations: [{ id: 2, type: 'discovery', title: 'New' }] });

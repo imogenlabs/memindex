@@ -45,8 +45,6 @@ describe('reversible local activation', () => {
     expect(saved.MEMINDEX_RUNTIME).toBe('worker');
     expect(saved.MEMINDEX_WORKER_PORT).toBe('39001');
     expect(saved.custom).toBe(42);
-    // Read through the worker's actual settings-document predicate, rather
-    // than merely verifying that the activation script wrote some JSON.
     const effective=settingsTarget(saved);
     expect(effective).toBe(saved);
     expect(effective.MEMINDEX_MEMORY_SEARCH_HOOK_ENABLED).toBe('true');

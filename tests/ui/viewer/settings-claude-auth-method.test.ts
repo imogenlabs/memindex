@@ -3,11 +3,6 @@ import { DEFAULT_SETTINGS } from '../../../src/ui/viewer/constants/settings.js';
 import { claudeProviderOptionLabel } from '../../../src/ui/viewer/utils/claude-auth-method.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 
-// #4598: the viewer had no control for MEMINDEX_CLAUDE_AUTH_METHOD and both
-// provider dropdowns hard-coded "Claude (uses your Claude account)". The
-// interactive wiring (both selects, both labels, the saved value) is covered
-// by settings-claude-auth-method.browser.test.ts.
-
 describe('claudeProviderOptionLabel', () => {
   it('labels each auth method the settings validator accepts', () => {
     expect(claudeProviderOptionLabel('subscription')).toBe('Claude (uses your Claude account)');

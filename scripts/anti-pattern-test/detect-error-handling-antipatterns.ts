@@ -190,7 +190,7 @@ function detectAntiPatterns(filePath: string, projectRoot: string): AntiPattern[
       const hasLogging = catchBody.match(/logger\.(error|warn|debug|info|failure)/) ||
                         catchBody.match(/console\.(error|warn)/);
 
-      if (!hasLogging && lookAhead > 0) {  // Only flag if it's actually a multi-line handler
+      if (!hasLogging && lookAhead > 0) {
         antiPatterns.push({
           file: relPath,
           line: i + 1,

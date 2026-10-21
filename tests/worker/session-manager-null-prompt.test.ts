@@ -77,10 +77,8 @@ describe('SessionManager with NULL user_prompt (worker-restart stale-session win
     const sm = new SessionManager(makeDbManager(null));
     sm.initializeSession(1);
 
-    // Cached session, still no prompt: logs the cached (null) prompt.
     expect(() => sm.initializeSession(1)).not.toThrow();
 
-    // Cached session, fresh prompt arrives: logs old (null) prompt, then updates.
     const session = sm.initializeSession(1, 'fresh prompt', 2);
     expect(session.userPrompt).toBe('fresh prompt');
     expect(session.lastPromptNumber).toBe(2);

@@ -30,14 +30,8 @@ PROVIDER_NAME = "memindex"
 SESSION_BLOCK_MAX = 6000
 TURN_NOTES_MAX = 4000
 
-# Tools whose calls are not recorded: the built-in memory tool (its writes
-# arrive through on_memory_write) and MemIndex's own tools, so a search never
-# becomes a note about searching.
 _SKIPPED_TOOLS = {"memory", "mem_search", "save_memory"}
 
-# Initialized providers by Hermes session id. A gateway keeps several sessions
-# alive in one process, and the tool hook is process-wide, so each tool call is
-# handed to the provider of its own session.
 _ACTIVE: Dict[str, "MemIndexMemoryProvider"] = {}
 
 
@@ -113,8 +107,6 @@ class MemIndexMemoryProvider(MemoryProvider):
         return PROVIDER_NAME
 
     def is_available(self) -> bool:
-        # No network here (Hermes asks this at startup); a stopped worker is
-        # handled by every call failing soft.
         return True
 
     def initialize(self, session_id: str, **kwargs: Any) -> None:
@@ -123,8 +115,6 @@ class MemIndexMemoryProvider(MemoryProvider):
         self._session_id = session_id or ""
         cwd = kwargs.get("cwd")
         self._cwd_hint = cwd if isinstance(cwd, str) else ""
-        # Hermes asks providers to record nothing for scheduled jobs and other
-        # non-primary agents; they still get recall.
         context = kwargs.get("agent_context")
         self._writes = not context or context == "primary"
         self._turn_start_seen = False
@@ -135,7 +125,6 @@ class MemIndexMemoryProvider(MemoryProvider):
             _activate(self)
 
     def get_tool_schemas(self) -> List[Dict[str, Any]]:
-        # Search runs through MemIndex's MCP server (mcp_servers.memindex).
         return []
 
     def _cwd(self) -> str:
@@ -167,10 +156,6 @@ class MemIndexMemoryProvider(MemoryProvider):
                   **kwargs: Any) -> None:
         if self._client is None or not self._writes:
             return
-        # A Hermes without on_turn_start still records the prompt, after its
-        # tools. Once on_turn_start has been seen, it alone records prompts:
-        # sync_turn runs later on Hermes's background thread, possibly after
-        # the next turn has already started.
         if not self._turn_start_seen and isinstance(user_content, str) and user_content:
             self._client.record_prompt(self._session_id, self._cwd(), user_content)
             self._finished = False
@@ -181,8 +166,6 @@ class MemIndexMemoryProvider(MemoryProvider):
                          tool_call_id: str = "") -> None:
         if self._client is None or not self._writes or _skip_tool(tool_name):
             return
-        # Another session's id is a delegated child agent: its tools are not
-        # this session's work.
         if session_id and self._session_id and session_id != self._session_id:
             return
         self._client.record_tool(self._session_id, self._cwd(), tool_name, args, result, tool_call_id)
@@ -193,8 +176,6 @@ class MemIndexMemoryProvider(MemoryProvider):
             return
         if not isinstance(content, str) or not content.strip():
             return
-        # No title: MemIndex titles a note from its own first words, which is
-        # what a search list should show.
         self._client.save_note(self._session_id, self._cwd(), content.strip(), "",
                                {"source": "hermes-memory-tool", "target": target or "", "action": action})
 
@@ -224,7 +205,6 @@ class MemIndexMemoryProvider(MemoryProvider):
     def shutdown(self) -> None:
         _deactivate(self)
         if self._client is not None:
-            # Hermes drains its own queue for 5 seconds; stay inside that.
             self._client.close(timeout=4.0)
 
 
@@ -232,11 +212,8 @@ def _on_post_tool_call(**kwargs: Any) -> None:
     session_id = str(kwargs.get("session_id") or "")
     provider = _ACTIVE.get(session_id) if session_id else None
     if provider is None and not session_id and len(_ACTIVE) == 1:
-        # A Hermes that sends no session id: the one live session is the caller.
         provider = next(iter(_ACTIVE.values()))
     if provider is None:
-        # Unknown session ids are delegated child agents or providers that are
-        # not initialized (Hermes's discovery probes run register too).
         return
     try:
         provider.record_tool_call(
@@ -254,5 +231,4 @@ def register(ctx: Any) -> None:
     ctx.register_memory_provider(MemIndexMemoryProvider())
     register_hook = getattr(ctx, "register_hook", None)
     if callable(register_hook):
-        # The hook acts only while this provider is the active, initialized one.
         register_hook("post_tool_call", _on_post_tool_call)

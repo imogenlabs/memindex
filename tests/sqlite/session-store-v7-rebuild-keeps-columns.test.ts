@@ -1,15 +1,3 @@
-// Regression tests for #3890: the v7 session_summaries rebuild
-// (removeSessionSummariesUniqueConstraint) recreated the table from a fixed
-// v7 column list. Fresh installs stamp every migration at once, so a database
-// whose base schema already carried v11's discovery_tokens next to the v7
-// UNIQUE constraint lost the column in that rebuild, and the version-11 guard
-// (gated on the schema_versions row) never re-added it. Every summary write
-// failed with "table session_summaries has no column named discovery_tokens"
-// from then on while observations kept being captured.
-//
-// Fix: the rebuild carries every live column that is not in its v7 list over
-// (type and default included), and ensureDiscoveryTokensColumn re-checks the
-// live table regardless of the stamped version.
 import { describe, it, expect, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync, existsSync } from 'fs';
@@ -62,11 +50,6 @@ function createBaseTables(db: Database): void {
   `).run(ISO, EPOCH);
 }
 
-/**
- * The reporter's shape: a v4-era database whose session_summaries still has
- * the table-level UNIQUE constraint (so the v7 rebuild will run) but already
- * carries discovery_tokens, with version 11 stamped.
- */
 function seedDbWithUniqueConstraintAndDiscoveryTokens(dbPath: string): void {
   const db = new Database(dbPath);
   db.run('PRAGMA foreign_keys = OFF');
@@ -101,13 +84,6 @@ function seedDbWithUniqueConstraintAndDiscoveryTokens(dbPath: string): void {
   db.close();
 }
 
-/**
- * A database the old rebuild already ran on: no UNIQUE constraint any more,
- * discovery_tokens gone, versions 7 and 11 stamped. Version 21 is
- * stamped too, so the later session_summaries rebuild (addOnUpdateCascadeToForeignKeys)
- * does not mask the missing column the way it would on a partially
- * migrated database; the reporter's database had every version stamped.
- */
 function seedDbThatAlreadyLostTheColumn(dbPath: string): void {
   const db = new Database(dbPath);
   db.run('PRAGMA foreign_keys = OFF');
@@ -170,19 +146,14 @@ describe('session_summaries v7 rebuild keeps post-v7 columns (#3890)', () => {
 
     const store = new SessionStore(dbPath);
 
-    // The rebuild ran: the table-level UNIQUE constraint is gone ...
     expect(hasTableLevelUniqueConstraint(store.db)).toBe(false);
     expect(count(store.db, 'SELECT COUNT(*) AS n FROM schema_versions WHERE version = 7')).toBe(1);
-    // ... and the post-v7 column survived it, value included.
     expect(columnNames(store.db, 'session_summaries')).toContain('discovery_tokens');
     const first = store.db.prepare(
       `SELECT discovery_tokens FROM session_summaries WHERE request = 'first summary'`
     ).get() as { discovery_tokens: number };
     expect(first.discovery_tokens).toBe(42);
 
-    // The write that used to fail on every attempt: a second summary for the
-    // same session (the reason the UNIQUE constraint was removed), naming the
-    // column. The default carried over as well.
     store.db.prepare(`
       INSERT INTO session_summaries (memory_session_id, project, request, discovery_tokens, created_at, created_at_epoch)
       VALUES ('mem-healthy', 'proj-a', 'second summary', 7, ?, ?)

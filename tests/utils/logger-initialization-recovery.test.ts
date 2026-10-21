@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-// A separate real Bun process gives each case its own logger singleton and
-// frozen data-directory settings. Directory failures and repairs use real FS.
 const loggerUrl = pathToFileURL(fileURLToPath(new URL('../../src/utils/logger.ts', import.meta.url))).href;
 
 function runLogger(mode: 'repaired' | 'happy' | 'persistent') {

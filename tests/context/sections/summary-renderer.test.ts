@@ -56,11 +56,6 @@ function createTestObservation(overrides: Partial<Observation> = {}): Observatio
 
 describe('shouldShowSummary', () => {
   it('shows the last summary when its observation shares the same created_at_epoch (Issue: same-batch write)', () => {
-    // storeObservations() stamps a session's final observations and its
-    // summary with one shared timestampEpoch in the same insert transaction,
-    // so on the very next session's context injection the newest observation
-    // and the newest summary are routinely tied. That tie is not "newer work
-    // happened after the summary" and must not hide it.
     const config = createTestConfig();
     const summary = createTestSummary({ created_at_epoch: 5000 });
     const observation = createTestObservation({ created_at_epoch: 5000 });

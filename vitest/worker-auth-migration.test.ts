@@ -18,7 +18,6 @@ beforeEach(async () => {
   vi.stubEnv('MEMINDEX_DATA_DIR', dataDir);
   vi.stubEnv('MEMINDEX_WORKER_HOST', '127.0.0.1');
   received = {};
-  // A pre-secret worker accepts the extra header while its successor will use it.
   server = createServer((req, res) => {
     received = { url: req.url, secret: req.headers['x-memindex-secret'] as string | undefined };
     res.writeHead(200, { 'Content-Type': 'application/json' });

@@ -59,8 +59,6 @@ it('isolates malformed modified-only metadata and searches whitespace/escaped ar
       created_at: new Date(1000).toISOString(), created_at_epoch: 1000,
     };
     const malformed = ['[invalid', '{"path":"file.ts"}', '"file.ts"', 'null', 'true', '42', '', ' \t[invalid', ' \n{"path":"file.ts"}'];
-    // A timestamp per fixture keeps all nine as separate rows whatever the
-    // import's replay match is, so every malformed value is really queried.
     for (const [index, metadata] of malformed.entries()) {
       expect(store.importObservation({ ...row, files_modified: metadata, created_at_epoch: 1000 + index }).imported)
         .toBe(true);

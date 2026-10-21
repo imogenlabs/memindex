@@ -44,8 +44,6 @@ describe('windows-listen-socket — HANDLE_FLAG_INHERIT clear (#3300)', () => {
     const markerPath = join(tempDir, 'marker.json');
     const scriptPath = join(tempDir, 'parent.mjs');
 
-    // Subprocess: listen, clear inherit, spawn a long-lived child, hard-exit.
-    // After parent death the port must be free even while the child lives.
     writeFileSync(
       scriptPath,
       `
@@ -85,7 +83,6 @@ server.listen(0, '127.0.0.1', () => {
         windowsHide: true,
       });
       await new Promise<void>((resolve) => parent.once('exit', () => resolve()));
-      // Parent may die via SIGKILL before emitting exit on some hosts; poll marker.
       const deadline = Date.now() + 5000;
       while (!existsEventually(markerPath) && Date.now() < deadline) {
         await Bun.sleep(50);
@@ -103,7 +100,6 @@ server.listen(0, '127.0.0.1', () => {
 
       await Bun.sleep(400);
 
-      // Child still alive, but port must not stay LISTENING under the dead parent.
       try {
         process.kill(marker.child, 0);
       } catch {
@@ -116,7 +112,6 @@ server.listen(0, '127.0.0.1', () => {
       try {
         process.kill(marker.child, 'SIGKILL');
       } catch {
-        // already gone
       }
     } finally {
       rmSync(tempDir, { recursive: true, force: true });

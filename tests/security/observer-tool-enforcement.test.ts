@@ -169,8 +169,6 @@ describe('Observer/KnowledgeAgent SDK tool enforcement (hardened-options)', () =
   });
 
   describe('both call sites are configured identically via the shared helper', () => {
-    // Stripping the call-site-specific fields (canUseTool closure identity,
-    // resume, source-tagged audit identifiers) must leave IDENTICAL lockdown.
     const lockdownShape = (
       input: Parameters<typeof buildHardenedSdkOptions>[0]
     ) => {
@@ -214,17 +212,6 @@ describe('Observer/KnowledgeAgent SDK tool enforcement (hardened-options)', () =
   });
 });
 
-/**
- * F1 — `tools: []` must reach the Claude CLI on the Observer spawn path.
- *
- * The SDK serializes `tools: []` as the argv pair `--tools ""`. The Observer
- * spawn factory used to drop every `--flag ""` pair (an old workaround for
- * cmd.exe losing empty arguments), so the CLI never saw `--tools` and ran with
- * its full default tool set; only the deny-list, `dontAsk` and `canUseTool`
- * were enforcing. The pair is now kept as the single token `--tools=`, which
- * the CLI reads exactly like `--tools ""` (no built-in tools) and which
- * survives cmd.exe.
- */
 describe('F1: the empty tool list reaches the Claude CLI', () => {
   it('normalizeSpawnSdkArgs keeps an empty SDK value as a single --flag= token', () => {
     expect(normalizeSpawnSdkArgs(['--tools', '', '--disallowedTools', 'Bash,Read'])).toEqual([
@@ -240,7 +227,6 @@ describe('F1: the empty tool list reaches the Claude CLI', () => {
       const fakeCliDir = mkdtempSync(join(tmpdir(), 'memindex-fake-cli-'));
       const argvOutPath = join(fakeCliDir, 'argv.txt');
       const fakeCliPath = join(fakeCliDir, 'claude');
-      // A stand-in `claude` that records its argv, one token per line, and exits.
       writeFileSync(fakeCliPath, `#!/bin/sh\nfor arg in "$@"; do printf '%s\\n' "$arg"; done > '${argvOutPath}'\n`);
       chmodSync(fakeCliPath, 0o755);
       const sessionDbId = 1_000_000 + process.pid;
@@ -258,19 +244,14 @@ describe('F1: the empty tool list reaches the Claude CLI', () => {
         });
         try {
           for await (const _message of observerQuery) {
-            // The fake CLI exits without speaking stream-json; the query ends or throws.
           }
         } catch {
-          // Expected: the stand-in CLI is not a real Claude Code process.
         }
 
-        // One token per line; drop only the final newline so an empty token stays visible.
         const spawnedArgv = readFileSync(argvOutPath, 'utf8').replace(/\n$/, '').split('\n');
         expect(spawnedArgv).toContain('--tools=');
         expect(spawnedArgv).not.toContain('--tools');
         expect(spawnedArgv).not.toContain('');
-        // SDK releases use either --flag value or --flag=value. Verify the
-        // actual safety controls, independently of that serialization choice.
         const flagValue = (flag: string): string | undefined => {
           const joined = spawnedArgv.find(arg => arg.startsWith(`${flag}=`));
           if (joined !== undefined) return joined.slice(flag.length + 1);

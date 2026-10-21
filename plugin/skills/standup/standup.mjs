@@ -1,42 +1,4 @@
 #!/usr/bin/env node
-// standup — a markdown-based group chat for multiple AI coding agents.
-//
-// Each agent embodies its git branch name and talks to the others by appending
-// turns to a single shared markdown file (default ~/.memindex/STANDUP.md).
-// The file has YAML front matter holding the shared GOAL and PROMPT the group
-// must converge on; the body is the chat log. Agents `watch` the file to listen,
-// `post` to speak, `agree` to register consensus, and `summation` to close it.
-//
-// Zero deps. Node 20+ (top-level await, fs/promises). No network.
-//
-// Concurrency: every write takes an atomic lock (mkdir <file>.lock) so two
-// agents posting at the same instant can't clobber each other — the exact
-// failure mode that silently reverts work when multiple agents share a target.
-//
-// Config / resolution order:
-//   --file <path>   | STANDUP_FILE  | ~/.memindex/STANDUP.md
-//   --agent <name>  | STANDUP_AGENT | current git branch | "agent"
-//
-// Commands:
-//   worktrees [--since 4h] [--json]                   list worktrees, newest
-//                                                     first; --since N{m,h,d,w}
-//                                                     keeps only those with a
-//                                                     commit or uncommitted edit
-//                                                     in the window ("all"=off)
-//   prs       [--since 4h] [--json]                    list open GitHub PRs via
-//                                                     gh, newest first; --since
-//                                                     filters by last update
-//   open    --goal "..." --prompt "..." [--agent N]   create the channel
-//   join    [--agent N] [--message "..."]             add self + say hello
-//   post    --message "..." [--agree "..."] [--agent N]   append a turn
-//   agree   --deliverable "..." [--agent N]           append an AGREE turn
-//   watch   [--agent N] [--timeout SEC] [--interval SEC]   block until someone
-//                                                     ELSE posts; prints their turn
-//   read    [--tail N] [--since AGENT]                print the chat
-//   status                                            participants + consensus
-//   summation --text "..." [--agent N]                close the room (status: agreed)
-//
-// Exit codes: 0 ok / change seen, 2 watch timeout, 1 usage or error.
 
 import { readFile, writeFile, mkdir, rmdir, rename, stat } from "node:fs/promises";
 import { statSync } from "node:fs";
@@ -44,7 +6,6 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { execSync } from "node:child_process";
 
-// ----------------------------------------------------------------------- args
 function parseArgs(argv) {
   const cmd = argv[0];
   const opts = {};
@@ -92,7 +53,6 @@ function agentName() {
 
 const FILE = defaultFile();
 
-// --------------------------------------------------------------------- helpers
 function nowIso() {
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
@@ -110,8 +70,6 @@ async function read() {
   return (await readFile(FILE, "utf8")).toString();
 }
 
-// Atomic lock via mkdir (fails if the dir already exists). Retries with a
-// short backoff so simultaneous agents serialize instead of clobbering.
 async function withLock(fn) {
   const lock = FILE + ".lock";
   const deadline = Date.now() + 10_000;
@@ -121,7 +79,6 @@ async function withLock(fn) {
       break;
     } catch {
       if (Date.now() > deadline) {
-        // Stale lock? Take it rather than deadlock forever.
         try {
           await rmdir(lock);
         } catch {}
@@ -142,20 +99,17 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-// Split a standup doc into { yaml (raw text), body }.
 function splitDoc(text) {
   const m = text.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
   if (!m) return { yaml: "", body: text };
   return { yaml: m[1], body: m[2] };
 }
 
-// Minimal front-matter readers (zero-dep; we only need a few fields).
 function yamlScalar(yaml, key) {
   const re = new RegExp(`^${key}:\\s*(.*)$`, "m");
   const m = yaml.match(re);
   if (!m) return null;
   const inline = m[1].trim();
-  // Block scalar (>- , >, | , |-): value is the indented lines that follow.
   if (/^[|>][+-]?$/.test(inline)) {
     const after = yaml.slice(m.index + m[0].length).split("\n").slice(1);
     const lines = [];
@@ -169,7 +123,6 @@ function yamlScalar(yaml, key) {
 }
 
 function yamlList(yaml, key) {
-  // Matches:  key:\n  - a\n  - b   (until a non-indented line)
   const re = new RegExp(`^${key}:\\s*\\n((?:\\s*-\\s*.+\\n?)*)`, "m");
   const m = yaml.match(re);
   if (!m) return [];
@@ -179,7 +132,6 @@ function yamlList(yaml, key) {
     .filter(Boolean);
 }
 
-// Parse chat turns: each starts with "### <agent> — <iso>".
 function parseTurns(body) {
   const turns = [];
   const re = /^###\s+(.+?)\s+—\s+(\S+)\s*$/gm;
@@ -205,14 +157,11 @@ function lastTurn(body) {
   return t.length ? t[t.length - 1] : null;
 }
 
-// Append a turn under "## Chat", taking the lock. Adds the author to
-// participants if missing. Optionally appends an AGREE line.
 async function appendTurn({ agent, message, agree }) {
   await withLock(async () => {
     let text = await read();
     const { yaml, body } = splitDoc(text);
 
-    // ensure participant listed
     let newYaml = yaml;
     const participants = yamlList(yaml, "participants");
     if (!participants.includes(agent)) {
@@ -221,7 +170,6 @@ async function appendTurn({ agent, message, agree }) {
         (full) => full.replace(/\n?$/, `\n  - ${agent}\n`),
       );
       if (newYaml === yaml) {
-        // no participants block — append one
         newYaml = yaml.trimEnd() + `\nparticipants:\n  - ${agent}\n`;
       }
     }
@@ -229,7 +177,6 @@ async function appendTurn({ agent, message, agree }) {
     let block = `\n### ${agent} — ${nowIso()}\n\n${message.trim()}\n`;
     if (agree) block += `\nAGREE: ${agree.trim()}\n`;
 
-    // ensure a "## Chat" section exists
     let newBody = body;
     if (!/^##\s+Chat\s*$/m.test(newBody)) newBody += `\n## Chat\n`;
     newBody = newBody.replace(/\s*$/, "\n") + block;
@@ -239,11 +186,6 @@ async function appendTurn({ agent, message, agree }) {
   });
 }
 
-// -------------------------------------------------------------------- commands
-// Parse a time window like "1h", "4h", "24h", "7d", "30m", "2w" into
-// milliseconds. "all" / "any" / "none" (or nothing) → null, meaning no filter.
-// Anything unrecognized → null with a warning, so a typo widens rather than
-// silently hiding worktrees.
 function parseWindowMs(s) {
   if (!s || s === true) return null;
   const v = String(s).trim().toLowerCase();
@@ -257,7 +199,6 @@ function parseWindowMs(s) {
   return Number(m[1]) * unit;
 }
 
-// Human-friendly "time since" for a unix-ms timestamp.
 function humanAge(ms) {
   if (!ms) return "unknown";
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -269,11 +210,6 @@ function humanAge(ms) {
   return `${Math.round(h / 24)}d ago`;
 }
 
-// The most recent moment a worktree saw work: the newest of its last commit
-// time and any uncommitted change (staged, modified, or untracked). This is
-// what "active in the last N hours" keys off — a branch with live unpushed
-// edits counts as active even if its last commit is old. Returns unix ms, or 0
-// when nothing can be determined.
 function worktreeActivityMs(path) {
   let last = 0;
   try {
@@ -292,7 +228,6 @@ function worktreeActivityMs(path) {
     }).toString();
     for (const line of out.split("\n")) {
       if (!line.trim()) continue;
-      // porcelain rows are "XY <path>" or, for renames, "XY old -> new".
       let p = line.slice(3).trim();
       const arrow = p.indexOf(" -> ");
       if (arrow >= 0) p = p.slice(arrow + 4);
@@ -306,8 +241,6 @@ function worktreeActivityMs(path) {
   return last;
 }
 
-// List git worktrees as { branch, path }. Used by the /standup orchestrator to
-// discover who's in the room. Skips detached / bare entries.
 function gitWorktrees() {
   let out;
   try {
@@ -332,11 +265,6 @@ function gitWorktrees() {
   return items;
 }
 
-// Open PRs via the gh CLI — the other kind of room candidate. A PR is a branch
-// living on the remote; including one means an agent fetches it read-only,
-// reports what it changes, and the consolidation plan folds it in alongside the
-// local worktrees. Returns null when gh is unavailable / unauthenticated / the
-// repo has no GitHub remote, so the orchestrator can degrade to worktrees-only.
 function ghPRs() {
   let out;
   try {
@@ -403,7 +331,6 @@ async function cmdWorktrees() {
       age: humanAge(activityMs),
     };
   });
-  // Scope to the window (commits OR uncommitted edits inside it), newest first.
   if (windowMs != null) {
     rows = rows.filter((w) => w.lastActivityMs && now - w.lastActivityMs <= windowMs);
   }
@@ -538,7 +465,6 @@ async function cmdWatch() {
     if (turns.length <= baseTurns) continue;
     const fresh = turns.slice(baseTurns);
     baseTurns = turns.length;
-    // ignore our own turns — keep listening for someone ELSE
     const others = fresh.filter((t) => t.agent !== agent);
     if (!others.length) continue;
     console.log(`NEW (${others.length}) after ${Math.round((Date.now() - start) / 1000)}s:\n`);
@@ -554,7 +480,6 @@ async function cmdRead() {
   const { body } = splitDoc(await read());
   let turns = parseTurns(body);
   if (opts.since) {
-    // turns after the named agent's last post
     let lastIdx = -1;
     turns.forEach((t, i) => {
       if (t.agent === opts.since) lastIdx = i;
@@ -571,7 +496,6 @@ async function cmdStatus() {
   const participants = yamlList(yaml, "participants");
   const status = yamlScalar(yaml, "status") || "open";
   const turns = parseTurns(body);
-  // latest AGREE per agent
   const agreeByAgent = new Map();
   for (const t of turns) {
     const m = t.text.match(/^AGREE:\s*(.+)$/m);

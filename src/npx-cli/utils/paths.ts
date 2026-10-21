@@ -65,7 +65,6 @@ export function readPluginVersion(): string {
       const pluginJson = JSON.parse(readFileSync(pluginJsonPath, 'utf-8'));
       if (pluginJson.version) return pluginJson.version;
     } catch {
-      // Fall through to package.json
     }
   }
 
@@ -75,18 +74,12 @@ export function readPluginVersion(): string {
       const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf-8'));
       if (packageJson.version) return packageJson.version;
     } catch {
-      // Unable to read
     }
   }
 
   return '0.0.0';
 }
 
-/**
- * Installed = the shared worker-script oracle finds a plugin root (cache,
- * marketplace, or dev checkout) — the same answer the worker spawner uses, so a
- * working cache-only install is never reported as missing (#3534).
- */
 export function isPluginInstalled(): boolean {
   return resolvePluginRoot() !== null;
 }

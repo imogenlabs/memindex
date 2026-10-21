@@ -1,27 +1,11 @@
-/**
- * Installer error taxonomy — the single source of truth for classifying every
- * failure the universal installer (`npx memindex install`) can hit, and the
- * remediation we surface for each.
- *
- * Design constraints:
- *  - Fail loud over silent. Unknown errors default to ABORT until classified.
- *  - Remediation strings interpolate the resolved data dir (multi-account safe),
- *    never a hard-coded ~/.memindex path.
- *  - There is NO `SILENT` severity.
- */
-
 export enum ErrorSeverity {
-  /** exit 1, do not continue. */
   ABORT = 'ABORT',
-  /** exit 1 only if all IDEs fail; otherwise partial summary, continue. */
   FAIL_LOUD_PER_IDE = 'FAIL_LOUD_PER_IDE',
-  /** print warning to end-of-install summary, continue (exit 0). */
   WARN_CONTINUE = 'WARN_CONTINUE',
 }
 
 export interface RemediationContext {
   platform: NodeJS.Platform;
-  /** Resolved data dir (honors MEMINDEX_DATA_DIR). */
   dataDir: string;
 }
 
@@ -56,11 +40,6 @@ const UV_REMEDIATION = (ctx: RemediationContext): string =>
     ? 'Install uv manually then re-run `npx memindex install`. Windows: `winget install astral-sh.uv` (or `powershell -c "irm https://astral.sh/uv/install.ps1 | iex"`).'
     : 'Install uv manually then re-run `npx memindex install`. macOS/Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `brew install uv`).';
 
-/**
- * The canonical category list. Ordered most-specific-first; `classifyError`
- * returns the first matching category. The trailing `unknown-install-error`
- * default is ABORT — an unclassified failure is a fail-loud failure.
- */
 export const ERROR_CATEGORIES: ErrorCategory[] = [
   {
     id: 'bun-missing-after-install',
@@ -97,9 +76,6 @@ export const ERROR_CATEGORIES: ErrorCategory[] = [
       'ERESOLVE peer-dependency conflict in marketplace deps that --legacy-peer-deps could not resolve. Get help at https://memindex.ai and include the conflicting peer ranges shown above.',
   },
   {
-    // npm 11.16+ refuses an `allow-scripts` value from the command line or the
-    // environment. npm-install-helper strips the one npx inherits from ~/.npmrc
-    // (#3697), so this names the fix if the value arrives some other way.
     id: 'npm-allow-scripts-policy',
     severity: ErrorSeverity.ABORT,
     match: (cause) => /\bEALLOWSCRIPTS\b/.test(causeMessage(cause)),
@@ -107,9 +83,6 @@ export const ERROR_CATEGORIES: ErrorCategory[] = [
       'npm refused an `allow-scripts` setting that reached it through the command line or environment (npm 11.16+ accepts it only from package.json or .npmrc). Unset NPM_CONFIG_ALLOW_SCRIPTS in your shell. If ~/.npmrc has an `allow-scripts=` line, older npx versions re-export it to the installer: upgrade npm (`npm install -g npm@latest`) or comment that line out, then re-run `npx memindex install`.',
   },
   {
-    // Only `repair` reports this as ABORT; `install` downgrades it to a warning
-    // (it runs before the provider step, and smart_search is not worth an
-    // aborted install), with its own remediation.
     id: 'tree-sitter-cli-cache-provisioning-failed',
     severity: ErrorSeverity.ABORT,
     match: (_cause, ctx) => ctx.component === 'tree-sitter-cli-cache',
@@ -175,9 +148,6 @@ export const ERROR_CATEGORIES: ErrorCategory[] = [
       'An install command did not finish in time. Check network connectivity. On a slow host, raise the budget with MEMINDEX_INSTALL_TIMEOUT_MS and re-run.',
   },
   {
-    // Non-interactive runs now default the provider (fresh config -> claude,
-    // otherwise the persisted one), so this fires only if a caller
-    // reintroduces the explicit abort. It still labels that path.
     id: 'provider-selection-non-interactive',
     severity: ErrorSeverity.ABORT,
     match: (_cause, ctx) => ctx.component === 'provider-selection',
@@ -200,15 +170,9 @@ export const ERROR_CATEGORIES: ErrorCategory[] = [
   },
 ];
 
-/**
- * Classify a raw error against the taxonomy. Always returns a category — the
- * fail-loud default (`unknown-install-error`, ABORT) is last in the list.
- */
 export function classifyError(cause: unknown, ctx: MatchContext): ErrorCategory {
   for (const category of ERROR_CATEGORIES) {
     if (category.match(cause, ctx)) return category;
   }
-  // Unreachable — the default category matches everything — but TypeScript and
-  // fail-loud hygiene both want an explicit fallback.
   return ERROR_CATEGORIES[ERROR_CATEGORIES.length - 1];
 }

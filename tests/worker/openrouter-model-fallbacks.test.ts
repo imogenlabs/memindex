@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -110,8 +108,6 @@ describe('buildOpenRouterRequestBody', () => {
   });
 
   it('sends models[] in priority order and NO model field when fallbacks exist', () => {
-    // OpenRouter's documented shape: the array replaces `model`, and entries
-    // are tried in order.
     const body = buildOpenRouterRequestBody({
       model: 'vendor/model-a',
       fallbackModels: ['vendor/model-b', 'vendor/model-c'],

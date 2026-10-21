@@ -1,6 +1,3 @@
-// POST /api/memory/ingest reads only Claude Code's projects directory: a
-// caller-supplied source anywhere else is refused with 400 before any file is
-// read, and a missing source is a 400, not a 500.
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { Server } from 'node:http';

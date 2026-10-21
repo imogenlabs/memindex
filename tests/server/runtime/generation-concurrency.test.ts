@@ -8,17 +8,6 @@ import {
 import type { RedisQueueConfig } from '../../../src/server/queue/redis-config.js';
 import { logger } from '../../../src/utils/logger.js';
 
-/**
- * Coverage for MEMINDEX_SERVER_GENERATION_CONCURRENCY.
- *
- * ServerJobQueue defaults to `concurrency: 1` and buildQueues passed no value, so
- * generation was serial regardless of deployment. That is fine until the estate
- * produces events faster than one worker retires them, at which point nothing
- * fails: jobs still complete, health checks still pass, and observations simply
- * arrive hours after the work they describe.
- *
- * Unset must keep the old behaviour, so the default path is asserted too.
- */
 describe('resolveServerGenerationConcurrency', () => {
   const KEY = 'MEMINDEX_SERVER_GENERATION_CONCURRENCY';
   let previous: string | undefined;
@@ -100,8 +89,6 @@ describe('resolveServerGenerationConcurrency', () => {
 
   it('applies the value to EACH lane, so N allows 2N provider calls in flight', () => {
     process.env[KEY] = '6';
-    // Building the manager constructs the queue wrappers only; nothing touches
-    // Redis until a lane is started.
     const config: RedisQueueConfig = {
       engine: 'bullmq',
       mode: 'external',

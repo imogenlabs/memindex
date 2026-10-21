@@ -86,8 +86,6 @@ describe('isQuotaLimitedObserverOutput', () => {
   });
 
   it('detects the Anthropic API credit-balance wording returned as assistant text', () => {
-    // #4632: on an API key with no credit, the SDK returns the billing notice
-    // as the whole assistant response instead of raising an error.
     expect(isQuotaLimitedObserverOutput('Credit balance is too low')).toBe(true);
     expect(
       isQuotaLimitedObserverOutput(
@@ -137,13 +135,9 @@ describe('isAuthFailureObserverOutput', () => {
   });
 
   it('detects the organization-disabled subscription notice (#4677)', () => {
-    // Returned as the whole assistant response when the account's org has
-    // disabled Claude subscription access for Claude Code.
     const notice =
       'Your organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead, or ask your admin to enable access';
     expect(isAuthFailureObserverOutput(notice)).toBe(true);
-    // Disjoint from the quota and transport detectors: transport defers to
-    // auth, and quota must not claim an account-policy refusal.
     expect(isQuotaLimitedObserverOutput(notice)).toBe(false);
     expect(isTransportFailureObserverOutput(notice)).toBe(false);
   });
@@ -154,7 +148,6 @@ describe('isAuthFailureObserverOutput', () => {
         'The admin explained that your organization has disabled Claude subscription access for Claude Code, so nothing was recorded.',
       ),
     ).toBe(false);
-    // Opens with the notice's words but runs on: an observation, not the CLI.
     expect(
       isAuthFailureObserverOutput(
         'Your organization has disabled Claude subscription access for Claude Code, so we updated the setup guide to use API keys.',
@@ -180,7 +173,6 @@ describe('isAuthFailureObserverOutput', () => {
 
 describe('isContextOverflowObserverOutput (#3800)', () => {
   it('recognises the exact wording reported in the field', () => {
-    // The reporter logged this verbatim, 2,264 times in one day.
     expect(isContextOverflowObserverOutput('Prompt is too long')).toBe(true);
   });
 
@@ -244,18 +236,11 @@ describe('previewOutput', () => {
 });
 
 describe('isAuthFailureObserverOutput recognises the CLI signed-out wording (#3606)', () => {
-  // Reported from a 25-session fleet: after a reboot logged the default
-  // ~/.claude profile out, every batch came back as this prose. None of the
-  // existing patterns mention it — they all key on the word "authentication" —
-  // so the response fell through to the prose branch, which calls
-  // confirmClaimedMessages. 857 batches were confirmed and dropped over three
-  // hours, and no observation was written.
   const SIGNED_OUT = [
     'Not logged in · Please run /login',
     'Not logged in',
     'Invalid API key · Please run /login',
     'Please run /login',
-    // The status line may stand alone, or introduce its remediation.
     'Not logged in.',
     'Not logged in: run /login',
     'Not logged in — Please run /login',
@@ -267,22 +252,14 @@ describe('isAuthFailureObserverOutput recognises the CLI signed-out wording (#36
     });
   }
 
-  // The same words in a completed observation must stay prose. Preserving a
-  // batch that already succeeded pauses the generator and retries it, so a
-  // false positive here is the mirror of the bug being fixed.
   const NARRATIVE = [
     'The observer noted the session was not logged in during the reboot window.',
     'Please run /login in the observed project instructions.',
     'The project authentication guide says to run /login before testing.',
     'Documented that "Not logged in" is the wording the CLI uses when signed out.',
-    // Reported on review: anchoring alone does not separate the CLI's status
-    // line from an observation that OPENS with the same words. Preserving one
-    // of these resets a batch that already succeeded and pauses the generator.
     'Not logged in during the reboot window; the observer recorded no new findings.',
     'Not logged in. The observer recorded no new findings for this batch.',
     'Not logged in sessions were reviewed and the retry path documented.',
-    // Reported on the second review round: a separator after the status is
-    // not enough either, so the status must be the WHOLE response.
     'Not logged in — the observer recorded nothing new.',
     'Not logged in: sessions were reviewed and the retry path documented.',
     'Not logged in · the reboot window is documented in the runbook.',
@@ -301,7 +278,6 @@ describe('isAuthFailureObserverOutput recognises the CLI signed-out wording (#36
 
 describe('isTransportFailureObserverOutput (#3752)', () => {
   it('classifies the CLI error the child returns instead of crashing', () => {
-    // Verbatim from the issue report.
     expect(isTransportFailureObserverOutput(
       'API Error: Connection refused - a firewall or proxy may be blocking it (ConnectionRefused)'
     )).toBe(true);
@@ -316,9 +292,6 @@ describe('isTransportFailureObserverOutput (#3752)', () => {
     expect(isTransportFailureObserverOutput('Request failed with 502')).toBe(true);
   });
 
-  // A false positive requeues the batch AND pauses the generator, so the
-  // detector has to stay off observer narrative that merely discusses network
-  // failure — exactly the kind of thing this project's own observations say.
   it('does not classify observer prose that merely talks about connectivity', () => {
     expect(isTransportFailureObserverOutput(
       'Traced the flake to a proxy that drops idle sockets; the retry now handles the connection reset.'
@@ -334,8 +307,6 @@ describe('isTransportFailureObserverOutput (#3752)', () => {
     )).toBe(false);
   });
 
-  // 401/403 must keep reaching the auth branch, which gives the user a /login
-  // remediation instead of retrying against a provider that will keep refusing.
   it('leaves authentication failures to the auth detector', () => {
     expect(isTransportFailureObserverOutput('API Error: 401 Unauthorized')).toBe(false);
     expect(isTransportFailureObserverOutput('Authentication failed. Please run /login to authenticate.')).toBe(false);
@@ -344,9 +315,6 @@ describe('isTransportFailureObserverOutput (#3752)', () => {
 
 
 describe('isTransportFailureObserverOutput rejects narrative (review on #3752)', () => {
-  // The three cases the reviewer reproduced. Each contains a transport term
-  // that an unanchored search matched, and each is an ordinary completed
-  // observation — confirming it is correct, requeueing it is a retry loop.
   const NARRATIVES = [
     'The observer noted that fetch failed during the previous deploy and the rollback restored service.',
     'The observer documented ECONNRESET on the idle pool and the fix that followed.',
@@ -375,11 +343,6 @@ describe('isTransportFailureObserverOutput rejects narrative (review on #3752)',
 });
 
 describe('isTransportFailureObserverOutput separates envelope from diagnosis (review on #3752)', () => {
-  // `API Error:` is what the CLI prefixes to everything it failed at. It fronts
-  // a dead socket and a rejected request the same way, and the two want
-  // opposite handling: the transport branch resets the claimed batch to pending
-  // and aborts the session for a later retry, which for a request the server
-  // understood and refused is a loop that never terminates.
   const PERSISTENT = [
     'API Error: 400 Bad Request',
     'API Error: invalid model',
@@ -395,8 +358,6 @@ describe('isTransportFailureObserverOutput separates envelope from diagnosis (re
     });
   }
 
-  // The same envelope, now naming a condition that means the request never got
-  // an answer. These must still requeue.
   const TRANSPORT = [
     'API Error: Connection refused - a firewall or proxy may be blocking it (ConnectionRefused)',
     'API Error: fetch failed',
@@ -414,8 +375,6 @@ describe('isTransportFailureObserverOutput separates envelope from diagnosis (re
     });
   }
 
-  // The nouns that ARE the condition need no separate diagnosis — but they do
-  // have to be reporting an error rather than naming one.
   it('keeps the self-describing envelopes free of a condition requirement', () => {
     expect(isTransportFailureObserverOutput('Fetch error: upstream closed')).toBe(true);
     expect(isTransportFailureObserverOutput('Network error')).toBe(true);
@@ -423,9 +382,6 @@ describe('isTransportFailureObserverOutput separates envelope from diagnosis (re
     expect(isTransportFailureObserverOutput('Connection error: peer reset the stream')).toBe(true);
   });
 
-  // Anchoring does not save the self-describing envelopes: this prose STARTS
-  // with the token. Reported on the first round of this branch, and the whole
-  // reason the report test exists.
   const ENVELOPE_PROSE = [
     'Connection error handling was reviewed; no changes were needed.',
     'Network error recovery is already covered by the retry wrapper.',
@@ -440,9 +396,6 @@ describe('isTransportFailureObserverOutput separates envelope from diagnosis (re
     });
   }
 
-  // Punctuation does not make an envelope a report — the narrative can be
-  // punctuated too. Reported on this branch after the rebase; the unpunctuated
-  // list above was the whole test, so a colon walked straight through it.
   const PUNCTUATED_ENVELOPE_PROSE = [
     'Network error: recovery is already covered by the retry wrapper',
     'Connection error: handling was reviewed, and no changes were needed',
@@ -456,9 +409,6 @@ describe('isTransportFailureObserverOutput separates envelope from diagnosis (re
     });
   }
 
-  // The API and bare-`Error:` families had the same hole, and a network
-  // condition did not close it: the generic noun the prose is *about* is the
-  // same noun the condition list is made of.
   const PUNCTUATED_ENVELOPE_PROSE_WITH_CONDITION = [
     'API Error: connection handling was reviewed',
     'HTTP error: the socket timeout has been raised to 30s',
@@ -472,9 +422,6 @@ describe('isTransportFailureObserverOutput separates envelope from diagnosis (re
     });
   }
 
-  // The 5xx path is independent of all of this, which is what makes the clause
-  // test affordable on the API family: a real server failure is still caught
-  // however its prose reads.
   it('still reports a 5xx behind an API envelope, clause or not', () => {
     expect(
       isTransportFailureObserverOutput('API Error: 503 Service Unavailable, the gateway is down')
@@ -482,9 +429,6 @@ describe('isTransportFailureObserverOutput separates envelope from diagnosis (re
     expect(isTransportFailureObserverOutput('Request error: 502')).toBe(true);
   });
 
-  // …and the clause test must not swallow a real failure that happens to be
-  // written as one. A concrete failure word re-admits it; a generic network
-  // noun deliberately does not, since that is what the prose above is made of.
   it('still reports a clause that names a concrete failure', () => {
     expect(
       isTransportFailureObserverOutput('Connection error: the connection was reset by peer')
@@ -497,15 +441,12 @@ describe('isTransportFailureObserverOutput separates envelope from diagnosis (re
     ).toBe(true);
   });
 
-  // A 4xx must not slip through on the strength of an unrelated number.
   it('does not treat a 4xx as retryable because a 5xx-shaped number appears later', () => {
     expect(isTransportFailureObserverOutput('API Error: 400 Bad Request')).toBe(false);
     expect(isTransportFailureObserverOutput('API Error: 429 Too Many Requests')).toBe(false);
   });
 });
 
-// #3460 (danemil): CLI stream cuts and deadlines that the anchored detector
-// missed. Each was classified prose, so its claimed batch was confirmed away.
 describe('isTransportFailureObserverOutput — CLI stream cuts and deadlines (#3460)', () => {
   const cliFailures = [
     'API Error: Connection closed mid-response. The response above may be incomplete.',
@@ -524,8 +465,6 @@ describe('isTransportFailureObserverOutput — CLI stream cuts and deadlines (#3
     });
   }
 
-  // The same words inside an observer's narrative must stay prose: a false
-  // positive requeues completed work and pauses the generator.
   const prose = [
     'The Read tool failed with ECONNRESET while fetching the config file.',
     'Connection closed mid-response handling was reviewed and is covered by the retry wrapper.',

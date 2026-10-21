@@ -1,10 +1,3 @@
-/**
- * `npx memindex doctor` — a minimal diagnostic that probes every layer an
- * operator would otherwise check by hand (#2548). Read-only: it never mutates
- * state. Exits 0 when all REQUIRED checks pass, 1 otherwise, so it is CI/script
- * friendly.
- */
-
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { styleText } from 'node:util';
@@ -24,11 +17,9 @@ export interface CheckResult {
   name: string;
   status: CheckStatus;
   detail: string;
-  /** When false, a 'fail' does not affect the overall exit code. */
   required: boolean;
 }
 
-/** The worker's `health.chroma` block from /api/admin/doctor. */
 interface ChromaCrashState {
   count: number;
   lastExit: {
@@ -38,12 +29,10 @@ interface ChromaCrashState {
   } | null;
   chromaMcpVersion: string;
   dependencyOverrides: string[];
-  /** uvx prewarm circuit breaker (#4108); absent from older workers. */
   prewarm?: {
     consecutiveFailures: number;
     state: 'ok' | 'paused' | 'stopped';
   };
-  /** A collection dropped as corrupt and rebuilt from SQLite (#3202); absent from older workers. */
   collectionDrop?: {
     collection: string;
     droppedAt: string;
@@ -96,20 +85,10 @@ function isChromaCrashState(value: unknown): value is ChromaCrashState {
         && (typeof state.collectionDrop.documentCount === 'number' || state.collectionDrop.documentCount === null)));
 }
 
-/**
- * The direct child is uvx, not python, so a crash in chroma-mcp (e.g. a
- * SIGSEGV in the engine) usually reaches the worker as uvx's exit code; a
- * signal only shows when uvx itself was killed.
- */
 function describeChromaExit(lastExit: NonNullable<ChromaCrashState['lastExit']>): string {
   return lastExit.signal ? `signal ${lastExit.signal}` : `exit code ${lastExit.code ?? 'unknown'}`;
 }
 
-/**
- * Warn rows from the worker's /api/admin/doctor `health.chroma` block. These
- * are optional: any failure yields no rows and never changes the worker's
- * own status.
- */
 export async function probeChromaDiagnostics(workerUrl: string): Promise<CheckResult[]> {
   try {
     const response = await fetch(`${workerUrl}/api/admin/doctor`, {
@@ -122,12 +101,10 @@ export async function probeChromaDiagnostics(workerUrl: string): Promise<CheckRe
     const chroma = diagnostics?.health?.chroma;
     return isChromaCrashState(chroma) ? chromaDiagnosticChecks(chroma) : [];
   } catch {
-    // Diagnostics are optional and must not change worker health status.
     return [];
   }
 }
 
-/** Warn rows for the worker's Chroma child exits and prewarm breaker, if any. */
 function chromaDiagnosticChecks(chroma: ChromaCrashState): CheckResult[] {
   const checks: CheckResult[] = [];
   if (chroma.count > 0 && chroma.lastExit) {
@@ -173,7 +150,6 @@ async function probeChromaCensus(): Promise<CheckResult> {
       registered = Object.values(raw.processes ?? {}).filter((p) => p.type === 'chroma').length;
     }
   } catch {
-    // unreadable registry: report from the process table alone
   }
   try {
     const rows = await readProcessTablePosix();
@@ -200,7 +176,6 @@ async function probeChromaCensus(): Promise<CheckResult> {
 
 const MISSING_DEPENDENCIES_SHOWN = 5;
 
-/** The "Plugin installed" row: root, version and dependency completeness. Exported for tests. */
 export function pluginRootCheck(resolution: PluginRootResolution | null): CheckResult {
   const name = 'Plugin installed';
   if (!resolution) {
@@ -221,7 +196,6 @@ export function pluginRootCheck(resolution: PluginRootResolution | null): CheckR
   };
 }
 
-/** The "tree-sitter CLI" row for the plugin root the worker runs from. Exported for tests. */
 export async function treeSitterCliCheck(pluginRoot: string): Promise<CheckResult> {
   const name = 'tree-sitter CLI';
   const binaryPath = treeSitterCliBinaryPath(pluginRoot);
@@ -235,7 +209,6 @@ export async function treeSitterCliCheck(pluginRoot: string): Promise<CheckResul
       };
 }
 
-/** The "Marketplace manifest" row. Exported for tests. */
 export function marketplaceManifestCheck(marketplaceDir: string): CheckResult {
   const manifestPath = join(marketplaceDir, '.claude-plugin', 'marketplace.json');
   return existsSync(manifestPath)
@@ -252,7 +225,6 @@ export async function runDoctorCommand(): Promise<void> {
   const checks: CheckResult[] = [];
   const dataDir = resolveDataDir();
 
-  // 1. Bun (required — hooks run on Bun).
   const bunVersion = probeVersion('bun');
   checks.push({
     name: 'Bun runtime',
@@ -261,7 +233,6 @@ export async function runDoctorCommand(): Promise<void> {
     required: true,
   });
 
-  // 2. uv (warn-only — only needed for vector search).
   const uvVersion = probeVersion('uv');
   checks.push({
     name: 'uv (vector search)',
@@ -270,23 +241,12 @@ export async function runDoctorCommand(): Promise<void> {
     required: false,
   });
 
-  // 3. Plugin installed: the root the worker spawns from (the shared
-  // resolveWorkerScript() oracle — cache, marketplace, or dev checkout), with
-  // its version and dependency completeness.
   const pluginRoot = resolvePluginRoot();
   const installed = pluginRoot !== null;
   checks.push(pluginRootCheck(pluginRoot));
 
-  // 3b. tree-sitter CLI at that root: smart_search and smart_outline shell out
-  // to it, and installs suppress the script that downloads it (#2910).
   if (pluginRoot) checks.push(await treeSitterCliCheck(pluginRoot.root));
 
-  // 4. Marketplace runtime root materialized. The .install-version marker is
-  // written only by the npx installer; installs via Claude Code's own plugin
-  // marketplace flow and dev `build-and-sync` never write one, so a missing
-  // marker with node_modules present is informational, not a failure (#3661).
-  // Required only when the marketplace copy is the root the worker spawns
-  // from; a cache install is healthy without it.
   const marketplaceDir = marketplaceDirectory();
   const marketplaceIsActiveRoot = pluginRoot?.root === join(marketplaceDir, 'plugin');
   const marketplaceNodeModules = join(marketplaceDir, 'node_modules');
@@ -315,13 +275,8 @@ export async function runDoctorCommand(): Promise<void> {
     required: marketplaceIsActiveRoot,
   });
 
-  // 4b. Marketplace manifest. Claude Code loads the plugin through the
-  // marketplace root's .claude-plugin/marketplace.json; installs made before it
-  // shipped (#3424) cache-miss until reinstalled.
   checks.push(marketplaceManifestCheck(marketplaceDir));
 
-  // 5. Worker health.
-  // The address the worker binds: settings.json, with env vars overriding it.
   const workerHost = getWorkerHost({ readOnly: true });
   const workerPort = String(getWorkerPort({ readOnly: true }));
   let workerStatus: CheckStatus = 'fail';
@@ -333,19 +288,15 @@ export async function runDoctorCommand(): Promise<void> {
     workerDetail = worker.detail;
     chromaChecks = await probeChromaDiagnostics(worker.workerUrl);
   } catch {
-    // leave as fail
   }
   checks.push({
     name: 'Worker daemon',
     status: workerStatus,
     detail: workerDetail,
-    required: false, // worker can be intentionally stopped; don't hard-fail
+    required: false,
   });
   checks.push(...chromaChecks);
 
-  // 6. Windows Git Bash reachability. All memindex hooks run via
-  // `"shell": "bash"`; on Windows, Claude Code resolves that through Git for
-  // Windows with no WSL fallback. No-op on macOS/Linux.
   if (IS_WINDOWS) {
     const gitBash = checkWindowsGitBash();
     checks.push({
@@ -356,7 +307,6 @@ export async function runDoctorCommand(): Promise<void> {
     });
   }
 
-  // 7. Last recorded install error (surface remediation if present).
   const lastErrorPath = join(dataDir, 'last-install-error.json');
   if (existsSync(lastErrorPath)) {
     let detail = `present at ${lastErrorPath}`;
@@ -366,7 +316,6 @@ export async function runDoctorCommand(): Promise<void> {
         detail = `${record.categoryId ?? 'error'}: ${record.remediation ?? detail}`;
       }
     } catch {
-      // keep generic detail
     }
     checks.push({
       name: 'Last install error',
@@ -379,9 +328,6 @@ export async function runDoctorCommand(): Promise<void> {
   const icon = (s: CheckStatus): string =>
     s === 'ok' ? styleText('green', '✓') : s === 'warn' ? styleText('yellow', '!') : styleText('red', '✗');
 
-  // Chroma process census (#3905): live chroma-mcp trees against supervisor registry rows.
-  // Anything other than one tree per row is the orphan leak. Read-only: the registry file is
-  // parsed directly rather than through ProcessRegistry, whose initialize() prunes and persists.
   checks.push(await probeChromaCensus());
 
   console.log(styleText('bold', '\nmemindex doctor\n'));

@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-// Shipped-content gate.
-//
-// Every file the npm package ships (as `npm pack` lists it, build output
-// included) and everything under plugin/ and the plugin copies that ship
-// outside npm (cowork, memindex-cursor, memindex-grok-bot, openclaw) reaches
-// users. None of it may carry the old project's author, his private contacts
-// and agents, or paths from his machines. This fails on any hit. CI runs it
-// after the build so dist/ and integrations/dsh/lib/ are there to read.
-//
-// Usage:
-//   node scripts/check-shipped-content.cjs
-//   node scripts/check-shipped-content.cjs --self-test
-//
-// --self-test plants each forbidden string in an in-memory file and proves the
-// gate fails on every one and passes a clean set. A gate that has never been
-// seen to fail cannot be told apart from one that cannot fail.
 
 const { spawnSync } = require('child_process');
 const fs = require('fs');
@@ -22,7 +6,6 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 
-// Plugin trees read from git: plugin/ in full, and the copies that ship outside npm.
 const EXTRA_SHIPPED = ['plugin', 'integrations/cowork', 'integrations/cursor', 'integrations/grok-bot', 'integrations/openclaw'];
 
 const FORBIDDEN = [
@@ -36,8 +19,6 @@ const FORBIDDEN = [
   [/~\/agent-data\b|\/workspace\/(?:plans|frustration-arc|timing-report-brief|weekly-cost-workflow)\b|HUMAN-GATES-PLAIN-ENGLISH/, "a path on the old author's machines"],
 ];
 
-// Apache-2.0 section 4(d): a redistribution carries the upstream NOTICE, which
-// names the original author. These files keep it on purpose.
 const ATTRIBUTION_FILE = /(^|\/)(NOTICE|LICENSE|THIRD-PARTY-LICENSE)(\.txt)?$|(^|\/)CLAUDE-MEM-(LICENSE|NOTICE)\.txt$/;
 
 function isText(buffer) {
@@ -48,7 +29,6 @@ function lineOf(text, index) {
   return text.slice(0, index).split('\n').length;
 }
 
-/** files: [{ path, buffer }] → [{ path, line, reason, match }] */
 function findHits(files) {
   const hits = [];
   for (const file of files) {
@@ -62,8 +42,6 @@ function findHits(files) {
   return hits;
 }
 
-// What npm ships, exactly as npm decides it ("files" plus .npmignore), including
-// build output such as dist/ and integrations/dsh/lib/ that git ignores. Run after the build.
 function npmPackedFiles() {
   const result = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
     cwd: ROOT,
@@ -74,7 +52,6 @@ function npmPackedFiles() {
   return JSON.parse(result.stdout)[0].files.map((f) => f.path);
 }
 
-// Plugin copies that ship outside npm, from git (tracked plus new, not ignored).
 function gitFiles(roots) {
   const result = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...roots], {
     cwd: ROOT,

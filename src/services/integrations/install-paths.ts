@@ -1,18 +1,3 @@
-/**
- * install-paths.ts — Rule B: installer-managed absolute-path bake helpers.
- *
- * See `CLAUDE.md` → "Spawn-Contract Resolution". Per-IDE config files that
- * memindex's own installers write (Cursor, Windsurf, Antigravity CLI, and
- * the MCP-only IDEs: Copilot CLI, Goose, Roo, Warp) MUST bake
- * absolute paths — those hosts perform NO `${CLAUDE_PLUGIN_ROOT}` shell
- * substitution on the `command`/`args` fields they exec. This module is the
- * single source of truth for resolving those absolute paths so each installer
- * does not re-implement (subtly divergent) probing logic.
- *
- * This is install-time resolution only. Runtime resolution (Rule C) lives in
- * `plugin/scripts/bun-runner.js` / `plugin/scripts/version-check.js` and is the
- * safety net behind both Rule A (host-managed shell templates) and Rule B.
- */
 import path from 'path';
 import { homedir } from 'os';
 import { existsSync } from 'fs';
@@ -28,15 +13,6 @@ function firstExisting(candidates: string[]): string | null {
   return null;
 }
 
-/**
- * Absolute path to the installed plugin root (the directory that contains
- * `scripts/`). Probes, in order: CLAUDE_PLUGIN_ROOT env, PLUGIN_ROOT env,
- * the Claude marketplace cache root, then the current working directory's
- * `plugin/` (repo/dev checkout) and the cwd itself.
- *
- * Returns null when no candidate contains `scripts/` — callers surface a
- * "could not find" install error.
- */
 export function getPluginRootAbsolutePath(): string | null {
   const candidates = [
     process.env.CLAUDE_PLUGIN_ROOT,
@@ -65,20 +41,14 @@ function resolvePluginScript(scriptName: string): string | null {
   return firstExisting(candidates);
 }
 
-/** Absolute path to the bundled MCP server (`mcp-server.cjs`), or null. */
 export function getMcpServerAbsolutePath(): string | null {
   return resolvePluginScript('mcp-server.cjs');
 }
 
-/** Absolute path to the bundled worker service (`worker-service.cjs`), or null. */
 export function getWorkerServiceAbsolutePath(): string | null {
   return resolvePluginScript('worker-service.cjs');
 }
 
-/**
- * Absolute path to a Bun runtime. Falls back to the bare `bun` name (resolved
- * via PATH at exec time) when no known install location exists.
- */
 export function getBunAbsolutePath(): string {
   const pathResolvedBun = process.platform === 'win32'
     ? lookupWindowsCommand('bun')
@@ -99,12 +69,6 @@ export function getBunAbsolutePath(): string {
   return firstExisting(candidates) ?? 'bun';
 }
 
-/**
- * Absolute path to the Node runtime launching this installer. MCP-only
- * integrations register `node <mcp-server.cjs>`; baking `process.execPath`
- * guarantees the same Node that ran the installer is the one that launches the
- * server.
- */
 export function getNodeAbsolutePath(): string {
   return process.execPath;
 }

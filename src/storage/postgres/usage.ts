@@ -1,10 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Usage metering store. Append-only per-team usage events, aggregated for
-// quotas (src/server/middleware/rate-limit.ts) and, later, billing. `kind` is
-// open-ended so the same table records request counts, generated observations,
-// and provider token spend without a schema change.
-
 import type { JsonObject, PostgresQueryable } from './utils.js';
 import { newId } from './utils.js';
 
@@ -34,7 +27,6 @@ export class PostgresUsageRepository {
     );
   }
 
-  /** Total quantity of one `kind` for a team since `since` — the quota read. */
   async total(input: { teamId: string; kind: UsageKind; since: Date }): Promise<number> {
     const res = await this.client.query<{ total: string }>(
       `SELECT COALESCE(SUM(quantity), 0)::bigint AS total
@@ -45,7 +37,6 @@ export class PostgresUsageRepository {
     return Number(res.rows[0]?.total ?? 0);
   }
 
-  /** Per-kind totals for a team since `since` — the /v1/usage read. */
   async summarize(input: { teamId: string; since: Date }): Promise<Record<string, number>> {
     const res = await this.client.query<{ kind: string; total: string }>(
       `SELECT kind, SUM(quantity)::bigint AS total

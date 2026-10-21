@@ -1,6 +1,3 @@
-// Gate P1-2: UserPromptSubmit tells the worker which checkout the session's
-// project key came from and how that key was derived, so the worker can record
-// both even for a session that never reports an observation.
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';

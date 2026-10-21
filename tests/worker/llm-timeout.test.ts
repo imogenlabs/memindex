@@ -7,8 +7,6 @@ import { DEADLINE_EXCEEDED_CODE, isClassified } from '../../src/services/worker/
 import { DEFAULT_LLM_TIMEOUT_MS, SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { FIELD_OPTIMIZE_TIMEOUT_MS } from '../../src/services/worker/field-optimizer.js';
 
-// Every resolve reads a settings file; point it at a scratch one so the tests
-// never see (or seed) the real ~/.memindex/settings.json.
 let settingsDir: string;
 let settingsPath: string;
 
@@ -26,23 +24,12 @@ function writeSettings(settings: Record<string, unknown>): void {
   writeFileSync(settingsPath, JSON.stringify(settings));
 }
 
-// #3794: the per-attempt deadline was hardcoded at 30s and unreachable from
-// configuration. On a local model that truncates work already computed — a
-// reported Ollama backend had a p99 of 29.8s against a 30s deadline — and the
-// only workaround was editing the installed bundle after every update.
 describe('resolveLlmTimeoutMs', () => {
-  // The cmem.ai gateway's normal tail runs past 30s (p90 40–72s, p99 ~100–140s),
-  // so a 30s deadline abandoned ~20% of served requests, which the gateway can
-  // still complete and bill. 180s clears the worst observed daily p99 and stays
-  // under the gateway's own 240s request timeout.
   it('defaults to 180s when nothing is configured', () => {
     expect(DEFAULT_LLM_TIMEOUT_MS).toBe(180_000);
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(180_000);
   });
 
-  // Every settings.json seeded since #4125 has the old default frozen on disk,
-  // and a persisted value wins over the default — without the migration the
-  // raise would never reach those installs.
   it('moves an install seeded with the old 30s default onto the new deadline', () => {
     writeSettings({ MEMINDEX_LLM_TIMEOUT_MS: '30000' });
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(DEFAULT_LLM_TIMEOUT_MS);
@@ -55,8 +42,6 @@ describe('resolveLlmTimeoutMs', () => {
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(15_000);
   });
 
-  // The key was env-only, so a value in settings.json — where every other
-  // MEMINDEX_* setting lives — had no effect at all.
   it('reads settings.json when the env var is unset', () => {
     writeSettings({ MEMINDEX_LLM_TIMEOUT_MS: '120000' });
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(120_000);
@@ -72,8 +57,6 @@ describe('resolveLlmTimeoutMs', () => {
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(DEFAULT_LLM_TIMEOUT_MS);
   });
 
-  // loadFromFile returns JSON values as-is, so a bare number used to reach
-  // .trim() and throw before the retry loop started.
   it('honors a numeric settings.json value like its string form', () => {
     writeSettings({ MEMINDEX_LLM_TIMEOUT_MS: 90000 });
     expect(resolveLlmTimeoutMs({}, settingsPath)).toBe(90_000);
@@ -86,7 +69,6 @@ describe('resolveLlmTimeoutMs', () => {
     }
   });
 
-  // String([90000]) is "90000", so an array used to pass the integer check.
   it('falls back on an array or an object value', () => {
     for (const value of [[90000], { ms: 90000 }]) {
       writeSettings({ MEMINDEX_LLM_TIMEOUT_MS: value });
@@ -101,32 +83,18 @@ describe('resolveLlmTimeoutMs', () => {
   });
 
   it('falls back to the default rather than trusting a value out of range', () => {
-    // A zero or a negative would disable the deadline; a huge one would park a
-    // worker for hours. Both keep the default, matching the other
-    // MEMINDEX_*_TIMEOUT_MS settings.
     for (const value of ['0', '-1', '499', '300001', 'abc', '', '90000ms']) {
       expect(resolveLlmTimeoutMs({ MEMINDEX_LLM_TIMEOUT_MS: value }, settingsPath)).toBe(DEFAULT_LLM_TIMEOUT_MS);
     }
   });
 });
 
-// #4134: the oversized-field condensation pass (field-optimizer.ts) raced a
-// bounded model call against a hardcoded 30s that no setting could change, so a
-// slow or proxied backend lost field detail with no supported override. This
-// resolver gives the field pass the same env-first, then settings.json rules as
-// the sibling per-attempt deadline.
 describe('resolveFieldOptimizeTimeoutMs', () => {
-  // The field pass is one request to the same backend as the observer request,
-  // and the heaviest one: the whole oversized field in, up to 12.8K characters
-  // back. At 30s it expired on the gateway's ordinary latency (p90 40–72s) and
-  // fell back to truncation while the abandoned request could still be billed.
   it('defaults to 180s, the same per-request deadline as the observer request', () => {
     expect(resolveFieldOptimizeTimeoutMs({}, settingsPath)).toBe(180_000);
     expect(FIELD_OPTIMIZE_TIMEOUT_MS).toBe(DEFAULT_LLM_TIMEOUT_MS);
   });
 
-  // The module's own fallback is a copy (field-optimizer.ts stays free of the
-  // settings module); this stops it drifting from the shipped default.
   it('falls back to the same value the settings default ships', () => {
     expect(String(FIELD_OPTIMIZE_TIMEOUT_MS)).toBe(
       SettingsDefaultsManager.getAllDefaults().MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS,
@@ -167,7 +135,6 @@ describe('resolveFieldOptimizeTimeoutMs', () => {
     }
   });
 
-  // The two deadlines are independent knobs: setting one must not move the other.
   it('resolves independently of MEMINDEX_LLM_TIMEOUT_MS', () => {
     writeSettings({ MEMINDEX_LLM_TIMEOUT_MS: '120000' });
     expect(resolveFieldOptimizeTimeoutMs({}, settingsPath)).toBe(180_000);
@@ -177,8 +144,6 @@ describe('resolveFieldOptimizeTimeoutMs', () => {
 
 describe('per-attempt deadline', () => {
   it('does not retry a request that blew the deadline', async () => {
-    // The abort surfaces with no HTTP status, so it classified as transient and
-    // was retried twice against a backend that is already saturated.
     let attempts = 0;
     const started = Date.now();
     await expect(
@@ -194,12 +159,9 @@ describe('per-attempt deadline', () => {
       ),
     ).rejects.toThrow(/per-attempt deadline/);
     expect(attempts).toBe(1);
-    // Three attempts plus backoff would take far longer than one deadline.
     expect(Date.now() - started).toBeLessThan(500);
   });
 
-  // Unclassified, the expiry left the provider's abortReason null and the
-  // session finalized, dropping its buffered observer work.
   it('classifies an expired deadline as transient', async () => {
     const error = await withRetry(
       signal => new Promise<string>((_resolve, reject) => {
@@ -213,9 +175,6 @@ describe('per-attempt deadline', () => {
     expect((error as Error).message).toMatch(/exceeded the 20ms per-attempt deadline/);
   });
 
-  // Since #4125 an expiry is a quiet pause, not an error. The code is what keeps
-  // an abandoned (possibly still billed) request countable apart from a network
-  // fault, and the action is the remedy the health warning shows.
   it('marks an expired deadline with its own code and remedy', async () => {
     const error = await withRetry(
       signal => new Promise<string>((_resolve, reject) => {
@@ -226,13 +185,9 @@ describe('per-attempt deadline', () => {
 
     expect(isClassified(error) && error.code).toBe(DEADLINE_EXCEEDED_CODE);
     expect(isClassified(error) && error.action).toContain('Raise MEMINDEX_LLM_TIMEOUT_MS');
-    // The remedy lives in the action alone, so the warning does not print it twice.
     expect((error as Error).message).not.toContain('Raise MEMINDEX_LLM_TIMEOUT_MS');
   });
 
-  // Whenever the env var is set it wins over settings.json (an unusable value
-  // falls back to the default, not to the file), so advice to edit settings.json
-  // would change nothing. Review on #4278.
   it('points the remedy at the environment when the env var overrides settings.json', async () => {
     const expire = () => withRetry(
       signal => new Promise<string>((_resolve, reject) => {
@@ -258,9 +213,6 @@ describe('per-attempt deadline', () => {
     }
   });
 
-  // Never pay twice (Phase 1): a network fault before any response is
-  // ambiguous, so it is no longer retried in place (this test used to expect a
-  // second attempt). Only a refusal before work is.
   it('does not retry an ambiguous network failure in place', async () => {
     let attempts = 0;
     await expect(withRetry(

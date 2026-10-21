@@ -207,7 +207,6 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
     expect(searchUserPrompts).toHaveBeenCalledWith('trading', expect.objectContaining({ orderBy: 'date_asc', limit: 5 }));
   });
 
-  // #4135: Chroma picks its candidates by relevance, so the newest match can sit outside them.
   it('returns and renders first the newest keyword match that is outside the Chroma candidates (date_desc)', async () => {
     const dayMs = 24 * 60 * 60 * 1000;
     const makeRow = (id: number, title: string, epoch: number) => ({
@@ -317,12 +316,6 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
   });
 
   it('hydrates Chroma observation matches in relevance order, not by date', async () => {
-    // Chroma returns up to 100 candidates already ranked by distance. Hydrating
-    // them with orderBy 'date_desc' discards that ranking and yields the N
-    // newest candidates instead of the N most relevant, so an older exact match
-    // loses to a newer vague one. 'relevance' preserves the caller-provided id
-    // order (tests/services/sqlite/get-observations-by-ids-relevance.test.ts).
-    // performChromaSemanticSearch already does this; these two paths did not.
     const olderExactMatch = 11;
     const newerVagueMatch = 22;
     const now = Date.now();
@@ -340,7 +333,6 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
       } as any,
       {
         queryChroma: mock(() => Promise.resolve({
-          // Chroma's own order: the exact match ranks first despite being older.
           ids: [olderExactMatch, newerVagueMatch],
           distances: [0.05, 0.4],
           metadatas: [
@@ -367,8 +359,6 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
       expect.objectContaining({ orderBy: 'relevance' })
     );
 
-    // timeline() picks a single anchor via searchChromaForTimeline; the anchor
-    // should be the top-ranked match, not merely the most recent one.
     const anchorHydrate = mock(() => []);
     await makeManager(anchorHydrate).timeline({ query: 'exact phrase' });
     expect(anchorHydrate).toHaveBeenCalledWith(
@@ -767,10 +757,6 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
     const searchObservations = mock(() => [observation]);
     const searchSessions = mock(() => []);
     const searchUserPrompts = mock(() => []);
-    // Chroma returns a non-empty candidate set (nearest-neighbor match on
-    // today's unrelated session content), but its created_at_epoch is
-    // "today" -- entirely outside the caller's requested historical
-    // dateRange, so it must be filtered out by the recency check.
     const queryChroma = mock(() => Promise.resolve({
       ids: [999],
       distances: [0.2],
@@ -814,8 +800,6 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
     }));
   });
 
-  // #3531 — SQLite reads compare project keys case-insensitively, but Chroma
-  // metadata filters are exact, so every stored spelling is passed to Chroma.
   it('hands Chroma every stored spelling of the project', async () => {
     const queryChroma = mock(() => Promise.resolve({ ids: [], distances: [], metadatas: [] }));
     const manager = new SearchManager(
@@ -846,9 +830,6 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
     });
   });
 
-  // Gate P2-5: a checkout's search covers every key it reads (its current key
-  // and the ones it wrote under before a re-key), in Chroma and in the SQLite
-  // hydration alike.
   it('searches every project of a checkout and hydrates with the same keys', async () => {
     const observation = { id: 7, title: 'from the folder key', created_at_epoch: Date.now() };
     const queryChroma = mock(() => Promise.resolve({
@@ -890,9 +871,6 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
     }));
   });
 
-  // #4248: /api/search/observations parses `projects` at the route (#4304) and
-  // its keyword fallback reads it, but the Chroma query and the hydration read
-  // only `project`, so a `projects`-scoped search returned every project.
   it('scopes /api/search/observations Chroma and hydration by `projects`', async () => {
     const observation = { id: 9, title: 'from api', created_at: new Date().toISOString(), created_at_epoch: Date.now() };
     const queryChroma = mock(() => Promise.resolve({
@@ -929,9 +907,6 @@ describe('SearchManager platform-scoped Chroma hydration', () => {
     }));
   });
 
-  // Gate P2-14: the keyword fallback after a Chroma error was the one search
-  // path without a catch, so a query that broke both surfaced as a failed
-  // request instead of an empty answer (the Chroma-less path already caught).
   it('answers instead of throwing when Chroma fails and the keyword fallback fails too', async () => {
     const manager = new SearchManager(
       {
@@ -1009,9 +984,6 @@ describe('SearchManager searchObservations date grouping', () => {
     const { FormattingService } = await import('../../src/services/worker/FormattingService.js');
     const { ModeManager } = await import('../../src/services/domain/ModeManager.js');
     ModeManager.getInstance().loadMode('code');
-    // The search backend ranks the August match first because it is more
-    // relevant, even though the April match is older. Day headers must not
-    // undo that ranking by sorting the August group after the April group.
     const august = makeObservation(1, 'August observation', '2026-08-22T12:00:00Z');
     const april = makeObservation(2, 'April observation', '2026-04-10T12:00:00Z');
 
@@ -1165,8 +1137,6 @@ describe('SearchManager per-category SQLite supplement (unified /api/search path
       db.close();
     });
 
-    // Plan-25's founding repro: Chroma's top-N for a CJK query is all prompts, so the
-    // observations bucket comes back empty although the substring path finds the row.
     it('fills observations from the CJK substring path when Chroma only returns a prompt', async () => {
       storeObservation('用户身份验证流程', 'discovery');
       const promptId = store.saveUserPrompt('supplement-content', 2, '检查用户身份验证', sdkSessionId);
@@ -1207,9 +1177,6 @@ describe('SearchManager per-category SQLite supplement (unified /api/search path
 });
 
 describe('SearchManager dates survive a host whose date formatter cannot initialize (#4126)', () => {
-  // Bun/JavaScriptCore on Windows with an unresolvable system time zone: every
-  // toLocale* call throws. #4126 guarded the shared helpers; these four dates
-  // in SearchManager still called toLocaleString() directly.
   const ts = '2025-01-04T21:34:56.000Z';
   const originalToLocaleString = Date.prototype.toLocaleString;
 

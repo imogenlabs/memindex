@@ -104,8 +104,6 @@ describe('GeminiProvider', () => {
       MEMINDEX_GEMINI_MODEL: 'gemini-flash-latest',
       MEMINDEX_GEMINI_RATE_LIMITING_ENABLED: rateLimitingEnabled,
       MEMINDEX_DATA_DIR: '/tmp/memindex-test',
-      // These tests drive the request shape and its failures through the
-      // generator's separate init request.
       MEMINDEX_OBSERVE_BARE_PROMPTS: 'true',
     }));
 
@@ -134,10 +132,10 @@ describe('GeminiProvider', () => {
 
     const mockSessionStore = {
       storeObservation: mockStoreObservation,
-      storeObservations: mockStoreObservations, // Required by ResponseProcessor.ts
+      storeObservations: mockStoreObservations,
       storeSummary: mockStoreSummary,
       markSessionCompleted: mockMarkSessionCompleted,
-      getSessionById: mock(() => ({ memory_session_id: 'mem-session-123' })), // Required by ResponseProcessor.ts for FK fix
+      getSessionById: mock(() => ({ memory_session_id: 'mem-session-123' })),
       ensureMemorySessionIdRegistered: mock(() => {}) 
     };
 
@@ -153,7 +151,7 @@ describe('GeminiProvider', () => {
 
     const mockPendingMessageStore = {
       markProcessed: mockMarkProcessed,
-      confirmProcessed: mock(() => {}),  // CLAIM-CONFIRM pattern: confirm after successful storage
+      confirmProcessed: mock(() => {}),
       cleanupProcessed: mockCleanupProcessed,
       resetStuckMessages: mockResetStuckMessages
     };
@@ -213,8 +211,6 @@ describe('GeminiProvider', () => {
     expect(url).toContain('key=test-api-key');
   });
 
-  // A generator start opens a new generation (#3479), so a multi-turn history
-  // only exists mid-generation. These drive query() with one directly.
   const GEMINI_QUERY_CONFIG = { apiKey: 'test-api-key', model: 'gemini-flash-latest', rateLimitingEnabled: false };
 
   it('should handle multi-turn conversation', async () => {
@@ -236,9 +232,6 @@ describe('GeminiProvider', () => {
   });
 
   it('sends an init prompt (not a continuation) when the session has no prompt anchor (#3653)', async () => {
-    // A transcript-ingested session with no user_prompts row resolves to
-    // prompt 0. Before the fix that was built as a continuation with an empty
-    // user prompt, which the model rejects as prose and the batch is dropped.
     const markerMode = {
       ...mockMode,
       prompts: {
@@ -260,7 +253,6 @@ describe('GeminiProvider', () => {
       conversationHistory: [],
     }));
 
-    // The generation's framing prompt goes out as systemInstruction (#3868).
     const body = JSON.parse((global.fetch as any).mock.calls[0][1].body);
     const framing = body.systemInstruction.parts[0].text as string;
     expect(framing).toContain('__INIT_MARKER__');
@@ -374,8 +366,6 @@ describe('GeminiProvider', () => {
       candidates: [{
         content: {
           parts: [
-            // Captured shape with `thinkingConfig.includeThoughts`: the chain of
-            // thought is parts[0] and is the only part marked `thought`.
             { text: 'The user wants an observation, so I should emit XML with a title.', thought: true },
             { text: observationXml },
           ],
@@ -387,8 +377,6 @@ describe('GeminiProvider', () => {
     await agent.startSession(session);
 
     expect(mockStoreObservations).toHaveBeenCalledTimes(1);
-    // Reading parts[0] here would hand the parser the reasoning instead, and
-    // no observation would be stored at all.
     const observations = mockStoreObservations.mock.calls[0][2];
     expect(observations).toHaveLength(1);
     expect(observations[0].title).toBe('Answer survived the reasoning part');
@@ -414,7 +402,6 @@ describe('GeminiProvider', () => {
     await agent.startSession(session);
 
     expect(mockStoreObservations).toHaveBeenCalledTimes(1);
-    // Taking only the first part would store a truncated block, or none.
     const observations = mockStoreObservations.mock.calls[0][2];
     expect(observations).toHaveLength(1);
     expect(observations[0].title).toBe('Split across parts');
@@ -443,8 +430,6 @@ describe('GeminiProvider', () => {
     let sends = 0;
     global.fetch = mock(() => {
       sends++;
-      // Only the observation query is held open; the init query has to complete
-      // for the message loop to reach it.
       if (sends === 1) {
         return Promise.resolve(new Response(JSON.stringify({
           candidates: [{ content: { parts: [{ text: 'Ready.' }] } }],
@@ -457,9 +442,6 @@ describe('GeminiProvider', () => {
     });
 
     const pending = agent.startSession(session);
-    // Wait for the request to actually be in flight rather than assuming it
-    // happens within a fixed number of microtasks — the provider awaits the
-    // session-start context before its first send.
     while (!resolveFetch) {
       await new Promise(r => setTimeout(r, 0));
     }
@@ -523,8 +505,6 @@ describe('GeminiProvider', () => {
 
     global.fetch = mock(() => Promise.resolve(new Response('Invalid argument RAW_PROVIDER_BODY', { status: 400 })));
 
-    // F4 classifyGeminiError surfaces 400 as a classified `unrecoverable` error
-    // with a stable category rather than forwarding the raw upstream body.
     try {
       await agent.startSession(session);
       throw new Error('expected Gemini bad request to throw');
@@ -624,7 +604,6 @@ describe('GeminiProvider', () => {
 
       expect(validModels.every(m => typeof m === 'string')).toBe(true);
       expect(validModels).toContain('gemini-3-flash-preview');
-      // Retired IDs that 404 for new API keys must not be selectable.
       expect(validModels).not.toContain('gemini-2.5-flash-lite');
       expect(validModels).not.toContain('gemini-2.5-flash');
       expect(validModels).not.toContain('gemini-2.0-flash');

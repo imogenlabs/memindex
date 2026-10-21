@@ -53,7 +53,6 @@ async function claimAgain(sm: SessionManager, sessionDbId: number): Promise<void
   await iterator.return?.();
 }
 
-/** What a restarted generator starts from: a live controller and no reason. */
 function restartGeneration(session: { abortController: AbortController; abortReason?: string | null }): void {
   session.abortController = new AbortController();
   session.abortReason = null;
@@ -97,8 +96,6 @@ describe('observer invalid-output handling (Phase 3 recovery)', () => {
       'TestAgent',
     );
 
-    // Not confirmed: the batch is back in the queue, and the generator stops
-    // so the retry runs in a fresh generation without this reply in it.
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(resetSpy).toHaveBeenCalledWith(1);
     expect(sm.getMessageBuffer().getPendingCount(1)).toBe(1);
@@ -125,7 +122,6 @@ describe('observer invalid-output handling (Phase 3 recovery)', () => {
     expect(resetSpy).toHaveBeenCalledTimes(1);
     expect(confirmSpy).not.toHaveBeenCalled();
 
-    // The retry generation claims the same batch and gets the same answer.
     restartGeneration(session);
     await claimAgain(sm, 2);
     const resetsBeforeSecondAnswer = resetSpy.mock.calls.length;
@@ -155,7 +151,6 @@ describe('observer invalid-output handling (Phase 3 recovery)', () => {
     await answer();
     expect(sm.getMessageBuffer().getPendingCount(12)).toBe(0);
 
-    // A different batch earns its own retry.
     restartGeneration(session);
     await sm.queueObservation(12, {
       tool_name: 'Read', tool_input: {}, tool_response: {}, prompt_number: 1, toolUseId: 'tu-12-next',
@@ -514,8 +509,6 @@ describe('a batch asked for again resumes at once, in a fresh generation (#3624)
 
     await startGeneratorWithProvider(session, 'claude', 'observation', null, {
       sessionManager: sm,
-      // What ResponseProcessor leaves behind for a rejected reply: the batch
-      // back in the queue, the generator stopped with the retry reason.
       sdkAgent: {
         startSession: async (current: ActiveSession) => {
           await sm.resetProcessingToPending(current.sessionDbId);
@@ -550,8 +543,6 @@ describe('a batch asked for again resumes at once, in a fresh generation (#3624)
 
     await startGeneratorWithProvider(session, 'claude', 'observation', null, {
       sessionManager: sm,
-      // What ResponseProcessor leaves behind after the third drifted reply in a
-      // row: the batch was stored and confirmed, the generation ended.
       sdkAgent: {
         startSession: async (current: ActiveSession) => {
           current.abortReason = 'drift:observer_schema';

@@ -1,11 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Key issuance + connect onboarding: POST /v1/keys mints a read-only key for the
-// team and GET /v1/connect returns the paste-ready MCP command. Postgres-gated.
-//
-// The important assertion: a key minted via POST /v1/keys actually authenticates
-// against the API (it lands in the same postgres api_keys store readAuth checks).
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { createHash } from 'node:crypto';

@@ -4,14 +4,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { healthWarningForContext } from '../../src/services/context/ContextBuilder.js';
 
-// The observer-health banner is written for the primary assistant and ends
-// with an instruction to it. The context builder appended it to EVERY build,
-// including the observer's own session-start briefing, so a model reading that
-// briefing obeyed "tell the user about this outage", replied in prose, and the
-// parser logged "non-XML prose response - ignoring queued batch" and called
-// confirmClaimedMessages() - dropping the batch permanently. Because nothing
-// parsed, lastSuccessAt never advanced and the banner stayed up, so the failure
-// kept itself going after the original cause cleared (#4221).
 const repoRoot = process.cwd();
 const BANNER = "can't save memories";
 
@@ -89,8 +81,6 @@ describe("observer session-start briefing and the health banner", () => {
   it("withholds the banner from the observer's own briefing", () => {
     writeFileSync(healthPath, JSON.stringify(unhealthyState()));
     const { primary, briefing } = runChild();
-    // Asserted in the same run: the observer is genuinely unhealthy here, so
-    // the empty briefing below is the opt-out working and not a healthy ledger.
     expect(primary).toContain(BANNER);
     expect(briefing).not.toContain(BANNER);
     expect(briefing).not.toContain('tell the user');
@@ -100,10 +90,6 @@ describe("observer session-start briefing and the health banner", () => {
   it('withholds the banner from the briefing the observer actually receives', () => {
     writeFileSync(healthPath, JSON.stringify(unhealthyState()));
     const { primary, production } = runChild();
-    // Driven through loadSessionStartContext, the real caller that briefs the
-    // observer generation. Deleting `includeHealthWarning: false` from
-    // recycle-conversation.ts brings the banner straight back and fails this
-    // test; asserting only on a direct builder call would not notice.
     expect(primary).toContain(BANNER);
     expect(production).not.toContain(BANNER);
     expect(production).not.toContain('tell the user');

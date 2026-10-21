@@ -76,9 +76,6 @@ describe('Claude Code PreCompact hook registration', () => {
   }
 });
 
-// Fresh hook processes keep other suites' process-global module mocks and
-// cached settings out. Only billing discovery and the HTTP nudge are replaced;
-// adapter, transcript privacy filtering and durable spool are real.
 async function summarizeScenario(scenario: string, text: string) {
   const { root, env } = fixture();
   const transcript = join(root, 'transcript.jsonl');

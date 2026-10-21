@@ -146,10 +146,6 @@ describe('supervisor shutdown cascade', () => {
     expect(Object.keys(persisted.processes)).toHaveLength(0);
   });
 
-  // Phase 5 (worker-restart plan): the dying worker's shutdown cascade runs
-  // AFTER the restart successor has written its own PID file. Blind deletion
-  // here clobbered the successor's file and made `worker status` report a
-  // healthy worker as not running.
   it('old-worker cleanup spares the successor\'s PID file (owner guard)', async () => {
     const tempDir = makeTempDir();
     tempDirs.push(tempDir);
@@ -158,7 +154,6 @@ describe('supervisor shutdown cascade', () => {
     const registryPath = path.join(tempDir, 'supervisor.json');
     const pidFilePath = path.join(tempDir, 'worker.pid');
 
-    // A successor (NOT this process) already owns the PID file.
     const successorContent = JSON.stringify({
       pid: 99999847,
       port: 38777,
@@ -179,8 +174,6 @@ describe('supervisor shutdown cascade', () => {
       pidFilePath
     });
 
-    // The successor's file must survive the old worker's dying breath, byte
-    // for byte.
     expect(existsSync(pidFilePath)).toBe(true);
     expect(readFileSync(pidFilePath, 'utf-8')).toBe(successorContent);
   });

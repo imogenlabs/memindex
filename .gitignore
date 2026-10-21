@@ -13,7 +13,6 @@ dist/
 .claude/settings.local.json
 .claude/agents/
 .claude/skills/*
-# Maintainer-only release skill: tracked here so it never ships in plugin/ (#4430).
 !.claude/skills/version-bump/
 .claude/plans/
 .claude/worktrees/
@@ -50,17 +49,13 @@ CLAUDE.local.md
 .scratch/
 docker/install-test/
 
-# Local session report artifacts (not part of distribution)
 reports/
 
-# Python bytecode (integrations/hermes/ provider and its tests)
 __pycache__/
 *.pyc
 
-# CI coverage files
 .coverage-ci/
 
-# Generated memory context must never enter the source repository.
 WARP.md
 **/.agent/rules/
 **/.windsurf/rules/

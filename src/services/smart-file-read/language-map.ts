@@ -1,6 +1,3 @@
-// File extension -> smart-file-read language. Dependency-free on purpose: the
-// PreToolUse file-context hook asks "would smart_outline parse this file?"
-// through it without pulling the tree-sitter parser into the worker bundle.
 export const LANG_MAP: Record<string, string> = {
   ".js": "javascript",
   ".mjs": "javascript",

@@ -1,11 +1,3 @@
-// #2842 / #2967: a session whose cwd is inside a git submodule resolved to the
-// submodule's own leaf name — a brand-new, empty project — so context injection
-// showed "This project has no memory yet" even though the superproject had a
-// full history. detectWorktree() only matched `.git/worktrees/<name>` gitdir
-// pointers; a submodule's `.git` file points at `.git/modules/<name>`, so it
-// fell through to the standalone-project branch.
-//
-// A submodule folds into its superproject the same way a worktree does.
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,9 +7,6 @@ import { realpathSync } from 'node:fs';
 
 import { getProjectContext } from '../../src/utils/project-name.js';
 
-// The fixtures shell out to git a few dozen times (about 12 for the shared one,
-// 28 for the nested one). Under load that outran the 5s default, so both get
-// the 30s the sibling worktree-adoption git fixtures use.
 const GIT_FIXTURE_TIMEOUT_MS = 30_000;
 
 let tempRoot: string;
@@ -100,9 +89,6 @@ describe('#2842 — submodule folds into the superproject', () => {
 
   it('reads the superproject history alongside the submodule key', () => {
     const ctx = getProjectContext(submodule);
-    // `peerless` is the key this submodule's rows were stored under before it
-    // folded into the superproject; it stays readable so the re-key never
-    // hides existing memory. Writes use the composite primary only.
     expect(ctx.allProjects).toEqual(['react', 'peerless', 'react/peerless']);
   });
 
@@ -120,10 +106,6 @@ describe('#2842 — submodule folds into the superproject', () => {
     expect(inSubdir).not.toBe('nested');
   });
 
-  // Two nested submodules can share a leaf repo name under one superproject.
-  // Keying on the superproject + leaf basename alone collapses them into one
-  // project, so each checkout's observations would overwrite and read back as
-  // the other's. The key has to carry the path that distinguishes them.
   it('keeps same-named nested submodules under distinct project keys', () => {
     const nested = buildNestedFixture();
 

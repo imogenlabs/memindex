@@ -1,4 +1,3 @@
-// Older AGENT_MEM_* and upstream CLAUDE_MEM_* variables keep working: MEMINDEX_* wins, then AGENT_MEM_*, then CLAUDE_MEM_*.
 for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { parseArgs } from 'node:util';
 import { readFile } from 'node:fs/promises';
@@ -51,7 +50,6 @@ function workerDataDir(env) {
   return configured;
 }
 
-// URL and authorization resolve the same installation, including settings redirects.
 export function defaultWorkerUrl(env = process.env) {
   const settings = readSettings(workerDataDir(env));
   const host = setting(env, 'WORKER_HOST') || setting(settings, 'WORKER_HOST') || '127.0.0.1';
@@ -189,8 +187,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const result = await run(process.argv.slice(2));
     if (typeof result === 'string') console.log(result);
-    // Screen text is wrapped in <private> so memindex's automatic capture
-    // strips it; only a note the user asks to save is stored.
     else if (process.argv[2] === 'search') console.log(`<private>\n${JSON.stringify(result, null, 2)}\n</private>`);
     else console.log(JSON.stringify(result, null, 2));
   } catch (error) {

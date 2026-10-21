@@ -5,17 +5,6 @@ import { SettingsRoutes } from '../../../../src/services/worker/http/routes/Sett
 import { paths } from '../../../../src/shared/paths.js';
 import { SettingsDefaultsManager } from '../../../../src/shared/SettingsDefaultsManager.js';
 
-/**
- * #2753 round 2 — a review finding noted that MEMINDEX_CLAUDE_CONFIG_DIR
- * was added to the POST /api/settings write-whitelist with zero test
- * coverage anywhere in the repo (`grep -rl "SettingsRoutes" tests/` returned
- * nothing before this file). This exercises the actual route handler so a
- * future silent removal of the whitelist entry — or a validation regression —
- * is caught, without touching the real ~/.memindex (paths.settings()
- * resolves under the per-run temp DATA_DIR that tests/preload.ts pins before
- * any module loads).
- */
-
 function createMockReqRes(body: any): {
   req: Partial<Request>;
   res: Partial<Response>;
@@ -53,7 +42,6 @@ describe('SettingsRoutes — MEMINDEX_CLAUDE_CONFIG_DIR write whitelist (#2753 r
 
   beforeEach(() => {
     priorSettingsContent = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf-8') : undefined;
-    // Validate rejection against an existing document; first-use reads may create defaults.
     if (priorSettingsContent === undefined) {
       writeFileSync(settingsPath, JSON.stringify(SettingsDefaultsManager.getAllDefaults()), 'utf-8');
     }
@@ -65,7 +53,6 @@ describe('SettingsRoutes — MEMINDEX_CLAUDE_CONFIG_DIR write whitelist (#2753 r
       try {
         rmSync(settingsPath, { force: true });
       } catch {
-        // best effort
       }
     } else {
       writeFileSync(settingsPath, priorSettingsContent, 'utf-8');

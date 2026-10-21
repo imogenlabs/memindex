@@ -17,8 +17,6 @@ const enabledConfig: TelemetryConfig = {
   decidedAt: '2026-06-09T00:00:00.000Z',
 };
 
-// MemIndex ships no analytics key; the layering tests below
-// assume one is configured, as it must be for telemetry to ever be on.
 const KEY = { MEMINDEX_TELEMETRY_KEY: 'phc_test_key_for_tests' };
 
 const disabledConfig: TelemetryConfig = {
@@ -221,7 +219,6 @@ describe('telemetry config persistence', () => {
     try {
       rmSync(tempDir, { recursive: true, force: true });
     } catch {
-      // Ignore cleanup errors
     }
   });
 
@@ -288,7 +285,6 @@ describe('telemetry config persistence', () => {
       const config = loadTelemetryConfig();
       expect(config?.installId).toBe(id);
       expect(config?.enabled).toBeUndefined();
-      // Creating the install id records no decision: the default (off) still applies.
       expect(explainTelemetryConsent({ ...KEY }, config)).toEqual({ enabled: false, source: 'default' });
     });
 

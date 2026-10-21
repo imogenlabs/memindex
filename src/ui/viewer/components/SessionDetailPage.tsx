@@ -7,12 +7,9 @@ import { categoryOf, countByCategory } from '../utils/category';
 import { sessionKey, type SessionRef } from '../utils/sessions';
 
 interface SessionDetailPageProps {
-  /** View tabs, rendered at the top of the scrolling column. */
   tabs: React.ReactNode;
   session: SessionRef;
-  /** The session's custom title when the catalog knows it. */
   title: string | null;
-  /** This session's rows, newest first (App owns loading and deletes). */
   items: FeedItem[];
   isLoading: boolean;
   hasMore: boolean;

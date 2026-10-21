@@ -98,7 +98,6 @@ describe('drainHookSpool', () => {
     expect(spies.sessionEnd).toHaveBeenCalledTimes(1);
     expect(spies.advisor).toHaveBeenCalledTimes(1);
 
-    // Observable effects of the real ingest functions, in spool order.
     expect(sessionManager.queueObservation).toHaveBeenCalledTimes(2);
     const sessionDbId = store.findSessionDbIdByContentSessionId('session-a', 'claude');
     expect(sessionDbId).not.toBeNull();
@@ -129,10 +128,6 @@ describe('drainHookSpool', () => {
 
   it('retires a session_end whose session never registered once it passes the grace window; summarize keeps waiting', async () => {
     const spool = new HookSpool(join(spoolDir, 'spool'));
-    // Both entries are past the unknown-session grace window: the drain asked
-    // the worker (up, DB queried) and the session never registered, so the
-    // end can never succeed. The summarize's keep is load-bearing — it also
-    // waits for an observation to create the session — so it is untouched.
     const staleEpochMs = Date.now() - HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS - 60_000;
     spool.enqueue('session_end', { contentSessionId: 'never-registered', platformSource: 'claude' }, staleEpochMs);
     spool.enqueue('summarize', { contentSessionId: 'never-registered', platformSource: 'claude', lastAssistantMessage: 'hello' }, staleEpochMs);
@@ -142,7 +137,6 @@ describe('drainHookSpool', () => {
     expect(readdirSync(spool.expiredDirectory)).toHaveLength(1);
     expect(sessionManager.requestSessionWrapup).not.toHaveBeenCalled();
 
-    // Inside the grace window the session_end still waits out the init race.
     const fresh = new HookSpool(join(spoolDir, 'spool-fresh'));
     fresh.enqueue('session_end', { contentSessionId: 'another-never-registered', platformSource: 'claude' });
     expect(await drainHookSpool(fresh)).toEqual({ drained: 0, retained: 1, quarantined: 0, expired: 0 });
@@ -161,7 +155,6 @@ describe('drainHookSpool', () => {
       toolInput: { command: 'ls' }, toolResponse: { stdout: 'x' }, cwd: '/repo', toolUseId: 'toolu_late_1',
     }, hookSawEventAtEpochMs);
 
-    // The worker was down; the user moved on two more prompts before it drained.
     store.saveUserPrompt('late-drain', 2, 'second prompt', sessionDbId);
     store.saveUserPrompt('late-drain', 3, 'third prompt', sessionDbId);
 
@@ -170,7 +163,6 @@ describe('drainHookSpool', () => {
     expect(sessionManager.queueObservation.mock.calls[0][1]).toMatchObject({ prompt_number: 1, toolUseId: 'toolu_late_1' });
     expect(sessionManager.queueObservation.mock.calls[0][2]).toBe(hookSawEventAtEpochMs);
 
-    // The HTTP route path (no enqueue time) still means "now".
     await ingestShared.ingestObservation({
       contentSessionId: 'late-drain', platformSource: 'claude', toolName: 'Bash',
       toolInput: { command: 'pwd' }, toolResponse: { stdout: '/' }, cwd: '/repo', toolUseId: 'toolu_live_1',
@@ -210,9 +202,6 @@ describe('drainHookSpool exactly-once hand-off across restarts', () => {
     store.createSDKSession('crash-session', 'project', 'prompt', undefined, 'claude');
     new HookSpool(spoolDirectory()).enqueue('observation', crashObservation);
 
-    // Worker 1: the real ingest enqueues and marks the hand-off, then the
-    // process "dies" inside the generator kick (the promise never settles),
-    // before the drain can unlink the file.
     ensureGeneratorRunning.mockImplementation(neverSettles);
     void drainHookSpool(new HookSpool(spoolDirectory()));
     await waitUntil(() => ensureGeneratorRunning.mock.calls.length === 1, 'generator kick reached');
@@ -220,7 +209,6 @@ describe('drainHookSpool exactly-once hand-off across restarts', () => {
     expect(store.isHookSpoolEntryConsumed(ENTRY_KEY)).toBe(true);
     expect(spoolFiles(new HookSpool(spoolDirectory()))).toEqual([`${ENTRY_KEY}.json`]);
 
-    // Worker 2 boots on the same database and spool directory.
     ensureGeneratorRunning.mockImplementation(async () => {});
     const result = await drainHookSpool(new HookSpool(spoolDirectory()));
     expect(result).toEqual({ drained: 1, retained: 0, quarantined: 0, expired: 0 });
@@ -233,15 +221,12 @@ describe('drainHookSpool exactly-once hand-off across restarts', () => {
     store.createSDKSession('crash-session', 'project', 'prompt', undefined, 'claude');
     new HookSpool(spoolDirectory()).enqueue('observation', crashObservation);
 
-    // Worker 1 dies while ingest is still resolving the session (before the
-    // enqueue, so before markHandedOff).
     const stuckIngest = spyOn(ingestShared, 'ingestObservation').mockImplementation(neverSettles);
     void drainHookSpool(new HookSpool(spoolDirectory()));
     await waitUntil(() => stuckIngest.mock.calls.length === 1, 'ingest entered');
     expect(store.isHookSpoolEntryConsumed(ENTRY_KEY)).toBe(false);
     stuckIngest.mockRestore();
 
-    // Worker 2 boots: the entry is ingested — exactly once.
     const result = await drainHookSpool(new HookSpool(spoolDirectory()));
     expect(result).toEqual({ drained: 1, retained: 0, quarantined: 0, expired: 0 });
     expect(sessionManager.queueObservation).toHaveBeenCalledTimes(1);

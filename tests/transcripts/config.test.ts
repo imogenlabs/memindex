@@ -116,9 +116,6 @@ describe('transcript watcher config', () => {
     ...overrides,
   });
 
-  // Wave 3 gate R4-5: capturing Codex subagents from their rollouts is observer
-  // spend that did not exist before #3655 (the native watch was removed
-  // outright), so it is opt-in.
   it('removes the native Codex watch by default, leaving other watches alone', () => {
     const result = scopeNativeHookBackedCodexWatches(codexWatchConfig(), watchSettings());
     expect(result.removed).toBe(1);
@@ -135,7 +132,6 @@ describe('transcript watcher config', () => {
     const codexWatch = result.config.watches.find(watch => watch.name === 'codex');
     expect(codexWatch?.subagentOnly).toBe(true);
     expect(codexWatch?.subagentSource).toEqual({ path: 'payload.source.subagent.thread_spawn' });
-    // A non-native custom watch is left untouched.
     expect(result.config.watches.find(watch => watch.name === 'custom')?.subagentOnly).toBeUndefined();
   });
 
@@ -174,8 +170,6 @@ describe('expandHomePath', () => {
   });
 
   it('expands the Windows ~\\ form only on win32', () => {
-    // expandHome treats `~\` as a home prefix on Windows only; on POSIX a
-    // backslash is a legal filename character and must stay literal.
     if (process.platform === 'win32') {
       expect(expandHomePath('~\\')).toBe(homedir());
       expect(expandHomePath('~\\.codex\\sessions')).toBe(join(homedir(), '.codex\\sessions'));
@@ -186,9 +180,6 @@ describe('expandHomePath', () => {
   });
 
   it('leaves ~user/ paths alone instead of reparenting them under this user home', () => {
-    // `~alice/transcripts` names alice's home, not a directory inside ours.
-    // Rewriting it to <home>/alice/transcripts pointed the watcher at a path
-    // that does not exist, and it ingested nothing without reporting an error.
     expect(expandHomePath('~alice/transcripts')).toBe('~alice/transcripts');
     expect(expandHomePath('~backup/rollout.jsonl')).toBe('~backup/rollout.jsonl');
   });

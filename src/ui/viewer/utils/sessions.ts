@@ -2,17 +2,11 @@ import type { SessionCatalogEntry, StreamEvent } from '../types';
 import { API_ENDPOINTS } from '../constants/api';
 import { viewerWriteHeaders } from './worker-auth';
 
-/**
- * A session is identified by (platform_source, content_session_id): the same
- * content session id can exist under two hosts, so both travel together
- * through routes, React keys, pagination, the catalog and deletes.
- */
 export interface SessionRef {
   platformSource: string;
   contentSessionId: string;
 }
 
-/** Stable key for maps and React keys. Platform sources never contain '/'. */
 export function sessionKey(ref: SessionRef): string {
   return `${ref.platformSource}/${ref.contentSessionId}`;
 }
@@ -25,14 +19,12 @@ export function catalogEntryRef(entry: SessionCatalogEntry): SessionRef {
   return { platformSource: entry.platform_source, contentSessionId: entry.content_session_id };
 }
 
-/** Any feed row: observations and prompts carry content_session_id, summaries carry session_id. */
 export interface SessionScopedRow {
   content_session_id?: string | null;
   session_id?: string | null;
   platform_source?: string | null;
 }
 
-/** The session a feed row belongs to, or null when the row does not say. */
 export function sessionRefOf(row: SessionScopedRow): SessionRef | null {
   const contentSessionId = row.content_session_id ?? row.session_id;
   if (!contentSessionId) return null;
@@ -54,7 +46,6 @@ export function sessionHash(ref: SessionRef): string {
   return `${SESSIONS_HASH}/${encodeURIComponent(ref.platformSource)}/${encodeURIComponent(ref.contentSessionId)}`;
 }
 
-/** `#/sessions` is the list, `#/sessions/<platform>/<id>` one session; anything else is the timeline. */
 export function parseViewRoute(hash: string): ViewRoute {
   if (hash === SESSIONS_HASH) return { view: 'sessions' };
   if (!hash.startsWith(`${SESSIONS_HASH}/`)) return { view: 'timeline' };
@@ -66,12 +57,10 @@ export function parseViewRoute(hash: string): ViewRoute {
       session: { platformSource: decodeURIComponent(parts[0]), contentSessionId: decodeURIComponent(parts[1]) },
     };
   } catch {
-    // A hand-edited hash with broken percent-encoding: fall back to the list.
     return { view: 'sessions' };
   }
 }
 
-/** User-facing reason for a refused session delete, by the worker's status code. */
 export function describeSessionDeleteFailure(status: number): string {
   if (status === 409) {
     return 'Not deleted: this session is still running.';
@@ -82,9 +71,6 @@ export function describeSessionDeleteFailure(status: number): string {
   return `Not deleted: the worker answered HTTP ${status}.`;
 }
 
-/**
- * Delete a session and everything captured in it through the worker. Rejects with a user-facing message.
- */
 export async function deleteSession(ref: SessionRef, fetchImpl: typeof fetch = fetch): Promise<void> {
   const url = `${API_ENDPOINTS.SESSIONS}/${encodeURIComponent(ref.platformSource)}/${encodeURIComponent(ref.contentSessionId)}`;
   const response = await fetchImpl(url, { method: 'DELETE', headers: viewerWriteHeaders() }).catch(() => {
@@ -95,7 +81,6 @@ export async function deleteSession(ref: SessionRef, fetchImpl: typeof fetch = f
   }
 }
 
-/** The session a `session_deleted` SSE event names, or null when the event is malformed. */
 export function sessionDeletedTarget(event: StreamEvent): SessionRef | null {
   if (event.type !== 'session_deleted') return null;
   if (typeof event.platformSource !== 'string' || !event.platformSource) return null;
@@ -103,26 +88,16 @@ export function sessionDeletedTarget(event: StreamEvent): SessionRef | null {
   return { platformSource: event.platformSource, contentSessionId: event.contentSessionId };
 }
 
-/**
- * Drop a deleted session's rows from a loaded page list. `removedCount` is how
- * far that list's next-page offset has to move back, or rows would be skipped.
- */
 export function removeSessionRows<T extends SessionScopedRow>(rows: T[], ref: SessionRef): { rows: T[]; removedCount: number } {
   const remaining = rows.filter(row => !sameSession(sessionRefOf(row), ref));
   return { rows: remaining, removedCount: rows.length - remaining.length };
 }
 
-/** Live catalog changes seen while a catalog page request was in flight. */
 export interface CatalogJournal {
-  /** Sessions first seen live (SSE) during the request. */
   added: SessionCatalogEntry[];
-  /** Sessions whose item count changed live during the request. */
   touched: Set<string>;
-  /** Sessions with a live item deletion during the request. */
   decreased: Set<string>;
-  /** Sessions deleted and then recreated while this page was in flight. */
   recreated: Set<string>;
-  /** sessionKey of every session deleted during the request. */
   removed: Set<string>;
 }
 
@@ -130,12 +105,6 @@ export function emptyCatalogJournal(): CatalogJournal {
   return { added: [], touched: new Set(), decreased: new Set(), recreated: new Set(), removed: new Set() };
 }
 
-/**
- * Fold a fetched catalog page into the list. `replace` (a refresh) starts from
- * the page and keeps sessions first seen live during the request; `append` (an
- * older page) extends the current list. Either way a session deleted during
- * the request stays gone and no session is listed twice.
- */
 export function mergeCatalogPage(
   current: SessionCatalogEntry[],
   page: SessionCatalogEntry[],
@@ -147,25 +116,15 @@ export function mergeCatalogPage(
   const preserveLiveCount = (entry: SessionCatalogEntry): SessionCatalogEntry => {
     const key = keyOf(entry);
     const live = journal.touched.has(key) ? currentByKey.get(key) : undefined;
-    // This page may describe the deleted incarnation, including its title.
-    // Keep the recreated row provisional until the hook confirms it.
     if (live && journal.recreated.has(key)) return live;
-    // A page may already include the live rows: use the larger count rather
-    // than adding a delta twice. Keep authoritative page metadata (titles).
-    // Counts have no revision: keep a deletion provisional until the hook
-    // confirms it with a request started after that deletion.
     return live && (journal.decreased.has(key) || live.item_count > entry.item_count)
       ? { ...entry, item_count: live.item_count }
       : entry;
   };
   let combined: SessionCatalogEntry[];
   if (mode === 'replace') {
-    // The page's row carries the real title and count; a live placeholder only
-    // survives for a session the page does not have yet.
     const pageKeys = new Set(page.map(keyOf));
     combined = [
-      // An introduced session outside a full page keeps its latest live
-      // entry. If the page includes it, its fresh server row wins below.
       ...journal.added.filter(entry => !pageKeys.has(keyOf(entry)))
         .map(entry => currentByKey.get(keyOf(entry)) ?? entry).map(preserveLiveCount),
       ...page.map(preserveLiveCount),

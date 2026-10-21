@@ -46,7 +46,6 @@ export function installDshTranscriptWatch(packageDir: string): void {
   const config = readWatchConfig();
   const schema = readJsonFileWithBom<TranscriptSchema>(join(packageDir, 'transcript-schema.json'));
   const sessions = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'sessions');
-  // An existing DSH watch is already authoritative; do not add a second writer.
   if (!config.watches.some(watch => watch.schema === 'dsh')) {
     if (config.watches.some(watch => watch.name === WATCH_NAME)) throw new Error('A different watch already uses the name dsh.');
     config.schemas ??= {};
@@ -60,7 +59,6 @@ export function uninstallDshTranscriptWatch(): void {
   if (!existsSync(dshWatchConfigPath())) return;
   const config = readWatchConfig();
   config.watches = config.watches.filter(watch => !(watch.name === WATCH_NAME && (watch as typeof watch & { managedBy?: string }).managedBy === 'memindex'));
-  // A schema may be used by a user-managed watch; it is harmless to keep it.
   writeJsonFileAtomic(dshWatchConfigPath(), config);
 }
 
@@ -96,10 +94,8 @@ export async function installDeepSeekHarness(profile = 'web'): Promise<number> {
     console.error('First-party DSH bundle is missing. Restore the package build and re-run install.');
     return 1;
   }
-  // Validate user configuration before running DSH or changing its profile.
   let previous: { profiles: string[] };
   try {
-    // Required package inputs must be readable before ownership or native profile changes.
     for (const file of ['LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt', 'package.json', 'lib/index.js']) readFileSync(join(packageDir, file));
     readJsonFileWithBom<TranscriptSchema>(join(packageDir, 'transcript-schema.json'));
     const config = readWatchConfig();
@@ -108,8 +104,6 @@ export async function installDeepSeekHarness(profile = 'web'): Promise<number> {
     }
     previous = readInstallState();
   } catch (error) { console.error(String(error)); return 1; }
-  // Persist ownership before external installation. If this directory cannot
-  // be written, no plugin is installed that a later uninstall cannot identify.
   try { writeJsonFileAtomic(markerPath(), { profiles: [...new Set([...previous.profiles, profile])] }); }
   catch (error) { console.error('Cannot record DSH installation: ' + String(error)); return 1; }
   if (await runDsh(profile, 'add', packageDir) !== 0) {

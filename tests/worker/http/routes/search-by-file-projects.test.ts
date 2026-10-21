@@ -1,9 +1,3 @@
-// GET /api/search/by-file passed `projects` straight from the query string.
-// With Chroma off, a comma-separated value reached SessionSearch as a string
-// and threw (scopedProjects called .map on it). With Chroma on, the hybrid
-// strategy's SQLite file lookup ignored `projects`, so every project's rows
-// matched. The route now parses `projects` into a list once, and both
-// strategies scope the file lookup by the same read keys.
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { Request, Response } from 'express';
 import { SearchRoutes } from '../../../../src/services/worker/http/routes/SearchRoutes.js';
@@ -38,11 +32,8 @@ function seedObservation(memorySessionId: string, project: string, title: string
 beforeEach(() => {
   store = new SessionStore(':memory:');
   search = new SessionSearch(store.db);
-  // The folder key the checkout wrote under before a slug renamed it.
   seedObservation('mem-folder', 'api', 'FOLDER_KEY_RECORD');
-  // The slug key it writes under now.
   seedObservation('mem-slug', 'acme/api', 'SLUG_KEY_RECORD');
-  // A project merged into `api`, and a worktree merged into that one.
   seedObservation('mem-merged', 'api-old', 'MERGED_PROJECT_RECORD', 'api');
   seedObservation('mem-worktree', 'api-old/wt', 'TWO_HOP_RECORD', 'api-old');
   seedObservation('mem-other', 'other', 'UNRELATED_RECORD');
@@ -52,16 +43,12 @@ afterEach(() => {
   store.close();
 });
 
-// Prints titles only, so the assertions read the rows the search returned
-// without depending on the active mode's type icons.
 const titleFormatter = {
   formatTableHeader: () => '',
   formatObservationIndex: (observation: { title: string }) => `OBS ${observation.title}`,
   formatSessionIndex: (summary: { request: string }) => `SESSION ${summary.request}`,
 };
 
-// Ranks every stored observation; the hybrid strategy keeps only the rows its
-// SQLite file lookup matched.
 function fakeChromaSync() {
   return {
     queryChroma: mock(async () => ({

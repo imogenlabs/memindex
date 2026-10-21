@@ -38,7 +38,6 @@ describe('SessionStore.storeObservations', () => {
     store.close();
   });
 
-  // observations/session_summaries reference sdk_sessions(memory_session_id) via enforced FK.
   function session(memorySessionId: string): string {
     const id = store.createSDKSession(`content-${memorySessionId}`, 'project', 'prompt');
     store.updateMemorySessionId(id, memorySessionId);
@@ -138,8 +137,6 @@ describe('SessionStore.storeObservations', () => {
     expect(first.insertedObservationIds).toEqual(first.observationIds);
 
     const second = store.storeObservations(mem, 'project', [duplicate], null, 2);
-    // The later turn returns the historical id for sync, but must report it as
-    // NOT newly inserted so a result-usage backfill leaves the original untouched.
     expect(second.observationIds).toEqual(first.observationIds);
     expect(second.insertedObservationIds).toEqual([]);
   });

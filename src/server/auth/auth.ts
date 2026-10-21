@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { Database } from 'bun:sqlite';
 import { betterAuth } from 'better-auth';
 import { apiKey } from '@better-auth/api-key';

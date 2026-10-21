@@ -1,14 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// The one place the worker runs git. A git that never answers (a dead network
-// mount, a lock, a stuck credential helper) must cost one request some time,
-// never the whole worker: a synchronous call froze health checks and sessions
-// killed and restarted the worker in a loop (upstream #4741).
-//
-// gitRun is asynchronous and is what the worker uses. gitRunSync is for the
-// short-lived hook processes that have nothing else to serve; its timeout is
-// capped at 5 s so even there nothing can wait longer.
-
 import { spawn, spawnSync } from 'child_process';
 import { logger } from './logger.js';
 
@@ -52,8 +41,6 @@ export function gitRun(
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true
     });
-    // Settle on the timer itself: a helper git started can keep the output
-    // pipes open after git dies, so 'close' may never come.
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGTERM');
@@ -86,7 +73,6 @@ export function gitRun(
   });
 }
 
-/** Blocking. Never call from the worker; the timeout is capped at 5 s. */
 export function gitRunSync(
   cwd: string,
   args: string[],

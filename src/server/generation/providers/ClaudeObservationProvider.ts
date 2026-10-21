@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { logger } from '../../../utils/logger.js';
 import {
   ServerClassifiedProviderError,
@@ -15,11 +13,6 @@ import { readCappedErrorBody } from '../../../shared/capped-error-body.js';
 
 const ANTHROPIC_DEFAULT_BASE_URL = 'https://api.anthropic.com';
 const ANTHROPIC_VERSION = '2023-06-01';
-// #2554 — the previous default `claude-3-5-sonnet-latest` is stale and 404s on
-// the current Anthropic Messages API. Align with the repo's canonical default
-// model (MEMINDEX_MODEL in src/ui/viewer/constants/settings.ts and the
-// installer's model list) so a server with no explicit MEMINDEX_SERVER_MODEL
-// generates against a valid model id instead of failing every job with a 404.
 export const DEFAULT_SERVER_CLAUDE_MODEL = 'claude-sonnet-5';
 const DEFAULT_MODEL = DEFAULT_SERVER_CLAUDE_MODEL;
 
@@ -28,9 +21,6 @@ export interface ClaudeObservationProviderOptions {
   model?: string;
   maxOutputTokens?: number;
   fetchImpl?: typeof fetch;
-  // Anthropic-API-compatible gateway base URL (no path suffix — `/v1/messages`
-  // is appended), for deployments that don't call api.anthropic.com directly.
-  // Defaults to the real Anthropic API.
   baseUrl?: string;
 }
 
@@ -68,9 +58,6 @@ export class ClaudeObservationProvider implements ServerGenerationProvider {
     signal?: AbortSignal,
   ): Promise<ServerGenerationResult> {
     const { prompt, skippedAll, noEvents } = buildServerGenerationPrompt(context);
-    // Nothing was loaded, so there is nothing to summarise and no question to
-    // ask a model. Answering it anyway bought `<skip_summary />` and recorded
-    // the result as an ordinary completion; the reason below names it instead.
     if (noEvents) {
       return {
         rawText: '<skip_summary reason="no_events_loaded" />',
@@ -79,8 +66,6 @@ export class ClaudeObservationProvider implements ServerGenerationProvider {
       };
     }
     if (skippedAll) {
-      // All events were scrubbed by privacy stripping. Don't bill the
-      // provider — return a synthetic skip response that parser accepts.
       return {
         rawText: '<skip_summary reason="all_events_private" />',
         providerLabel: this.providerLabel,
@@ -182,11 +167,6 @@ interface ClassifyInput {
   cause: unknown;
 }
 
-/**
- * Anthropic-specific HTTP error classification. Mirrors worker
- * `classifyClaudeError`, but extracted for server-beta and rebound to
- * Anthropic Messages REST semantics rather than SDK error classes.
- */
 export function classifyClaudeServerError(input: ClassifyInput): ServerClassifiedProviderError {
   const status = input.status;
   const body = input.bodyText ?? '';

@@ -4,8 +4,6 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
-// Worker readiness and child exit are the completion events; this only bounds a
-// hung boot on a busy runner, whose normal cold starts can exceed 30 seconds.
 const HANG_GUARD_MS = 90_000;
 
 const fixture = String.raw`

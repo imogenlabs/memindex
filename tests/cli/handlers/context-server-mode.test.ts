@@ -1,17 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Plan-24 step 4, test-matrix row "server | SessionStart hook": with
-// MEMINDEX_RUNTIME=server and the worker port held by an unrelated listener,
-// session-start context comes back from the shared server in under 5 s, and no
-// local worker is started or probed (#2991, #3227).
-//
-// Runs the real hook entry points (`worker-service.ts hook claude-code context`
-// and `worker-service.ts start`) in a subprocess against a fake /v1/context
-// server, so settings loading, runtime selection, the ServerClient and the
-// session-start renderer are all the production code paths. The unrelated
-// listener counts connections: any worker health probe or /api/context/inject
-// call would show up there.
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { createServer, type Server as NetServer, type Socket } from 'net';
@@ -98,7 +84,6 @@ function writeSettings(serverBaseUrl: string, overrides: Record<string, string> 
   }, null, 2));
 }
 
-// A server that accepts the /v1/context request and never answers it.
 function startHangingServer(): string {
   fakeServer = Bun.serve({
     hostname: '127.0.0.1',
@@ -116,8 +101,6 @@ function startHangingServer(): string {
   return `http://127.0.0.1:${fakeServer.port}`;
 }
 
-// The parent test process may carry the developer's MEMINDEX_* overrides;
-// settings for the hook come only from the temp settings.json.
 function hookEnv(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -158,8 +141,6 @@ function sessionStartInput(source = 'startup'): string {
   });
 }
 
-// plugin/hooks/codex-hooks.json: Codex kills a SessionStart hook after 20 s and
-// drops its output.
 const CODEX_SESSION_START_LIMIT_MS = 20_000;
 
 function parseHookOutput(stdout: string): {
@@ -181,8 +162,6 @@ beforeEach(async () => {
   contextRequests = [];
   fakeServer = null;
 
-  // Something other than a worker owns the worker port: it accepts
-  // connections and never answers, like the MCP server in plan-24's report.
   workerPortConnections = 0;
   openSockets = [];
   unrelatedListener = createServer(socket => {
@@ -229,20 +208,14 @@ describe('SessionStart in server runtime (plan-24 step 4)', () => {
 
     const output = parseHookOutput(result.stdout);
     const additionalContext = output.hookSpecificOutput?.additionalContext ?? '';
-    // Rendered through the local renderer and budget, not the route's raw
-    // pre-joined `context` string.
     expect(additionalContext).toContain(`# [${projectName}] recent context`);
     expect(additionalContext).toContain('Import no longer aborts on a bad row');
     expect(additionalContext).toContain('Stop one bad row from aborting the restore');
     expect(additionalContext).not.toContain('Fixed the import batch abort\n\nsummary body');
 
-    // The terminal copy links the viewer the server serves, not a local worker.
     expect(output.systemMessage ?? '').toContain(`View Observations Live @ ${serverBaseUrl}`);
     expect(output.systemMessage ?? '').not.toContain(`localhost:${workerPort}`);
 
-    // ONE recency read (no query key) per session start, scoped to this folder
-    // and platform and sent with the server API key. The model block and the
-    // colored terminal copy both render from its rows (#3227 read twice).
     expect(contextRequests.length).toBe(1);
     const [request] = contextRequests;
     expect(request.authorization).toBe('Bearer cmem_test_key');
@@ -250,7 +223,6 @@ describe('SessionStart in server runtime (plan-24 step 4)', () => {
     expect('query' in request.body).toBe(false);
     expect(request.body.folderProjects).toEqual([projectName]);
     expect(request.body.platformSource).toBe('claude');
-    // MEMINDEX_CONTEXT_MAIN_AGENT_ONLY defaults on: subagent rows stay out.
     expect(request.body.excludeSubagents).toBe(true);
   }, 30_000);
 
@@ -265,8 +237,6 @@ describe('SessionStart in server runtime (plan-24 step 4)', () => {
   }, 30_000);
 
   it('answers a Codex SessionStart inside Codex\'s 20 s hook limit when the server never responds', async () => {
-    // The client's default request timeout is 30 s; Codex would kill the hook
-    // at 20 s and discard its output, context and all.
     writeSettings(startHangingServer());
 
     const result = await runWorkerService(['hook', 'codex', 'context'], sessionStartInput());
@@ -275,13 +245,11 @@ describe('SessionStart in server runtime (plan-24 step 4)', () => {
     expect(result.elapsedMs).toBeLessThan(CODEX_SESSION_START_LIMIT_MS);
     expect(contextRequests.length).toBe(1);
     expect(workerPortConnections).toBe(0);
-    // Still the valid (empty) SessionStart payload Codex's validator accepts.
     const output = parseHookOutput(result.stdout);
     expect(output.hookSpecificOutput?.additionalContext ?? '').not.toContain('recent context');
   }, 45_000);
 
   it('returns an empty block quickly when the server cannot answer, with no stale local rows', async () => {
-    // Nothing listens here: the server is down.
     const downServer = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') });
     const downUrl = `http://127.0.0.1:${downServer.port}`;
     downServer.stop(true);

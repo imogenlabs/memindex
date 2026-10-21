@@ -7,10 +7,6 @@ import type { TranscriptSchema, WatchTarget } from '../../src/services/transcrip
 
 const sessionInitCalls: NormalizedHookInput[] = [];
 
-// Snapshot the real module BEFORE mock.module mutates the live namespace, then
-// re-register it in afterAll. bun's mock.module is process-global and
-// mock.restore() does NOT undo it, so this partial session-init stub would
-// otherwise leak into other test files in the same `bun test` run.
 import * as realSessionInit from '../../src/cli/handlers/session-init.js';
 const realSessionInitSnapshot = { ...realSessionInit };
 
@@ -194,10 +190,6 @@ describe('TranscriptWatcher startAtEnd', () => {
     const watcher = new TranscriptWatcher({ version: 1, watches: [] }, statePath);
     await watcher.start();
 
-    // A rollout created after startup. By the time the recursive root watcher
-    // reports it, session_meta and the opening turns are already on disk, so
-    // startAtEnd must not apply to it - jumping to EOF drops the head of the
-    // transcript, including the user prompt (#4211).
     writeFileSync(filePath, `${createUserMessage(sessionId, 'opening prompt')}\n`, 'utf8');
 
     await (watcher as any).addTailer(filePath, watch, schema, true);
@@ -230,8 +222,6 @@ describe('TranscriptWatcher startAtEnd', () => {
     const watcher = new TranscriptWatcher({ version: 1, watches: [] }, statePath);
     await watcher.start();
 
-    // A rename keeps the old mtime (and bumps ctime), which is what tells this
-    // file apart from a rollout created after startup.
     renameSync(archivedPath, movedPath);
     await (watcher as any).addTailer(movedPath, watch, schema, true);
     await waitForAsyncTail();
@@ -265,8 +255,6 @@ describe('TranscriptWatcher startAtEnd', () => {
     await waitForAsyncTail();
 
     const tailer = (watcher as any).tailers.get(filePath);
-    // Detach filesystem notifications, keeping the tailer open for explicit poke calls.
-    // close() is terminal and must not be used to pause an active reader.
     tailer.watcher?.close();
     tailer.watcher = null;
     appendFileSync(filePath, `${createUserMessage(sessionId, 'live prompt')}\n`, 'utf8');
@@ -348,8 +336,6 @@ describe('TranscriptWatcher startAtEnd', () => {
     await waitForAsyncTail();
 
     const tailer = (watcher as any).tailers.get(filePath);
-    // Detach filesystem notifications, keeping the tailer open for explicit poke calls.
-    // close() is terminal and must not be used to pause an active reader.
     tailer.watcher?.close();
     tailer.watcher = null;
     writeFileSync(filePath, `${createUserMessage(sessionId, 'after truncation')}\n`, 'utf8');

@@ -2,9 +2,6 @@ import type { PostgresPool } from '../../../src/storage/postgres/pool.js';
 
 type Row = Record<string, any>;
 
-// SQL is the boundary: the real repositories still validate scope, render rows,
-// and choose statements. This fixture models only their ordinary CRUD paths;
-// the Postgres integration suites remain responsible for database semantics.
 export class TeamServerPoolFixture {
   tables: Record<string, Row[]> = {};
   statements: string[] = [];

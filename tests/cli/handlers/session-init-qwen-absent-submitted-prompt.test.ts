@@ -17,17 +17,6 @@ import { SessionManager } from '../../../src/services/worker/SessionManager.js';
 import { SessionRoutes } from '../../../src/services/worker/http/routes/SessionRoutes.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 
-// #4224 taught session-init to read Qwen's `submitted_prompt` and to skip the
-// send when the host sends that field empty. One case is left: Qwen's docs say
-// continuation and ToolResult sends leave `submitted_prompt` out entirely, so
-// the field arrives absent and the handler falls back to `prompt` -- which is
-// also empty, and became a `[media prompt]` row per tool round.
-//
-// The absence cannot be read as "not a user turn" everywhere: Qwen and Claude
-// Code run the same `hook claude-code session-init` command, and on Claude Code
-// an empty prompt is a real image-only submission (#928). So the skip is scoped
-// to Qwen, recognised from QWEN_PROJECT_DIR in the hook environment or from a
-// `transcript_path` under `~/.qwen/`.
 describe('isQwenTranscriptPath', () => {
   it('recognises a Qwen transcript path', () => {
     expect(isQwenTranscriptPath('/home/dot/.qwen/tmp/abc123/chats/session.json')).toBe(true);
@@ -48,9 +37,6 @@ describe('isQwenTranscriptPath', () => {
   });
 });
 
-// Qwen keeps sessions and transcripts under QWEN_RUNTIME_DIR,
-// `advanced.runtimeOutputDir` or QWEN_HOME when one is set, so the path alone
-// misses them. Qwen sets QWEN_PROJECT_DIR for every command hook.
 const relocatedQwenTranscript = '/data/qwen-runtime/projects/p/chats/s.jsonl';
 
 describe('isQwenCodeHookEvent', () => {
@@ -64,8 +50,6 @@ describe('isQwenCodeHookEvent', () => {
   });
 
   it('is false without a transcript path, even with QWEN_PROJECT_DIR set', () => {
-    // The transcript watcher records prompts without a transcript path, from a
-    // worker that may have inherited QWEN_PROJECT_DIR from a Qwen hook.
     expect(isQwenCodeHookEvent(undefined, { QWEN_PROJECT_DIR: '/p' })).toBe(false);
     expect(isQwenCodeHookEvent('', { QWEN_PROJECT_DIR: '/p' })).toBe(false);
   });
@@ -77,8 +61,6 @@ describe('sessionInitHandler Qwen sends with no submitted_prompt field', () => {
 
   interface WorkerCall { apiPath: string; method: string; body: Record<string, unknown> }
 
-  // The hook environment is passed explicitly, so a QWEN_PROJECT_DIR in the
-  // environment running the tests never changes their outcome.
   function install(workerCalls: WorkerCall[], hookEnvironment: NodeJS.ProcessEnv = {}): void {
     setSessionInitDependenciesForTesting({
       shouldTrackProject: () => true,
@@ -101,10 +83,6 @@ describe('sessionInitHandler Qwen sends with no submitted_prompt field', () => {
     const workerCalls: WorkerCall[] = [];
     install(workerCalls);
 
-    // A Qwen ToolResult send: no `submitted_prompt` key, empty `prompt`. The
-    // session already exists from the turn that WAS submitted, so nothing is
-    // stored. This is the case #4224 could not reach, because it only handles
-    // the field being present and empty.
     const result = await sessionInitHandler.execute({
       sessionId: 'qwen-toolresult-send',
       cwd,
@@ -137,8 +115,6 @@ describe('sessionInitHandler Qwen sends with no submitted_prompt field', () => {
     const workerCalls: WorkerCall[] = [];
     install(workerCalls);
 
-    // The host-scoping must not swallow genuine user turns on Qwen: text in
-    // `prompt` with the field absent is the legacy shape and still stores.
     await sessionInitHandler.execute({
       sessionId: 'qwen-real-text-send',
       cwd,
@@ -155,9 +131,6 @@ describe('sessionInitHandler Qwen sends with no submitted_prompt field', () => {
     const workerCalls: WorkerCall[] = [];
     install(workerCalls);
 
-    // The #928 regression guard. Claude Code sends no `submitted_prompt` field
-    // at all, so without host-scoping this would regress into a dropped
-    // session: an empty prompt there is a real image-only submission.
     await sessionInitHandler.execute({
       sessionId: 'claude-image-only-submission',
       cwd,
@@ -174,8 +147,6 @@ describe('sessionInitHandler Qwen sends with no submitted_prompt field', () => {
     const workerCalls: WorkerCall[] = [];
     install(workerCalls);
 
-    // With no transcript path there is nothing to scope the skip to, so the
-    // pre-existing behaviour stands.
     await sessionInitHandler.execute({
       sessionId: 'unknown-host-empty-prompt',
       cwd,
@@ -222,7 +193,6 @@ describe('sessionInitHandler Qwen sends with no submitted_prompt field', () => {
     const workerCalls: WorkerCall[] = [];
     install(workerCalls, { QWEN_PROJECT_DIR: '/p' });
 
-    // The watcher's entry point, called without a transcript path.
     await recordSessionPrompt({
       sessionId: 'watcher-empty-turn',
       cwd,
@@ -235,11 +205,6 @@ describe('sessionInitHandler Qwen sends with no submitted_prompt field', () => {
   });
 });
 
-// End to end through the real adapter, session-init handler, session routes and
-// SQLite, adapted from the reproduction in #4402. It pins the case #4402's
-// review raised: a session whose FIRST send arrives without `submitted_prompt`
-// (Qwen only sets it at supported submission boundaries) is still created with
-// its prompt, and only the empty ToolResult send after it is skipped.
 describe('Qwen session prompts through the real session routes', () => {
   afterEach(() => {
     setSessionInitDependenciesForTesting();
@@ -299,7 +264,6 @@ describe('Qwen session prompts through the real session routes', () => {
         'SELECT prompt_number, prompt_text FROM user_prompts WHERE content_session_id = ? ORDER BY prompt_number',
       ).all(sessionId);
 
-      // Transcripts moved out of ~/.qwen, so only the hook environment says Qwen.
       const transcript_path = relocatedQwenTranscript;
       await submit({ session_id: 'qwen-session', prompt: 'please review the diff', transcript_path });
       await submit({ session_id: 'qwen-session', prompt: '', transcript_path });
@@ -312,8 +276,6 @@ describe('Qwen session prompts through the real session routes', () => {
         { prompt_number: 2, prompt_text: 'now fix it' },
       ]);
 
-      // Claude Code sets no QWEN_PROJECT_DIR, and an empty prompt there is a
-      // real image-only turn (#928).
       hookEnvironment = {};
       await submit({ session_id: 'claude-session', prompt: '', transcript_path: '/home/dot/.claude/projects/x/s.jsonl' });
       expect(promptsOf('claude-session')).toEqual([{ prompt_number: 1, prompt_text: '[media prompt]' }]);

@@ -62,19 +62,6 @@ import { replayPendingToolUses } from '../../ToolUseReplay.js';
 const MAX_USER_PROMPT_BYTES = 256 * 1024;
 
 export class SessionRoutes extends BaseRouteHandler {
-  // #2756 round 3: ensureGeneratorRunning is called from independent HTTP
-  // request handlers (observation ingest, /summarize, /init — see
-  // shared.ts:138 and this file's own callers below), so two calls for the
-  // SAME sessionDbId can genuinely run concurrently. Both branches of the
-  // method below have an async gap — an `await` between reading
-  // `session.generatorPromise`/`session.currentProvider` and the eventual
-  // `startGeneratorWithProvider` call that reassigns them — during which a
-  // second concurrent call sees stale state and starts its own generator,
-  // producing two live generators for one session. This map serializes
-  // ensureGeneratorRunning calls per sessionDbId (a promise-chained mutex) so
-  // only one call's body runs at a time; calls for different sessionDbIds
-  // remain fully concurrent. See ensureGeneratorRunningLocked for the actual
-  // logic this now gates.
   private ensureGeneratorLocks = new Map<number, Promise<void>>();
 
   constructor(
@@ -87,34 +74,18 @@ export class SessionRoutes extends BaseRouteHandler {
     private workerService: WorkerService,
     private completionHandler: SessionCompletionHandler,
     private codexAgent?: CodexProvider,
-    // After codexAgent, so every existing positional caller keeps its argument order.
     private openAICompatAgent?: OpenAICompatProvider,
   ) {
     super();
   }
 
-  /**
-   * A worker process self-heals the stale-Claude-spawn wedge at most once: the
-   * restart replaces this process, so concurrent sessions hitting the same wedge
-   * must not each burn a slot in the per-generation persistent budget.
-   */
   private claudeSelfHealTriggered = false;
 
-  /**
-   * When the Claude CLI is present on disk but this worker process can no longer
-   * spawn it (ENOENT after a CLI auto-update swapped the binary underneath a
-   * long-running process), an in-process re-probe can never recover — only a
-   * fresh process can. Self-restart the worker via the successor-handoff path,
-   * bounded by a cross-process-persistent budget so a genuinely broken install
-   * cannot thrash. Returns true when a restart was triggered.
-   */
   private maybeSelfHealStaleClaudeSpawn(error: unknown, source: string, sessionDbId: number): boolean {
     const cause = isClassified(error) ? (error as ClassifiedProviderError).cause : undefined;
     const unspawnable = isClaudeExecutableUnspawnable(error) || isClaudeExecutableUnspawnable(cause);
     if (!unspawnable) return false;
 
-    // Restart already scheduled by an earlier session in this process — the
-    // successor will re-resolve the CLI; do not record another attempt.
     if (this.claudeSelfHealTriggered) return true;
 
     if (!canAttemptClaudeCliSelfHeal()) {
@@ -139,18 +110,6 @@ export class SessionRoutes extends BaseRouteHandler {
     return true;
   }
 
-  /** Schedule retries through the normal provider gates and per-session mutex.
-   * The count is attempts scheduled, not generators admitted by those gates.
-   *
-   * The automatic sweep is paced by the provider's quota breaker (read-only):
-   * nothing is scheduled while the breaker withholds requests, since every
-   * attempt would only log a skip (#4127 counted 159 of those). Once the window
-   * elapses, one session per tick goes through to carry the recovery probe; the
-   * rest follow after that probe succeeds and clears the breaker. A breaker
-   * armed under another Claude account paces nothing: admission would drop it
-   * and admit, so holding this account's backlog behind it only delays it.
-   * The operator retry (`POST /api/processing`) is not paced.
-   */
   public resumePendingSessions(source: string, includeOperatorOnly: boolean = false): number {
     let sessionIds = this.sessionManager.getResumableSessionIds(includeOperatorOnly);
     if (!includeOperatorOnly && sessionIds.length > 0) {
@@ -170,13 +129,6 @@ export class SessionRoutes extends BaseRouteHandler {
     return sessionIds.length;
   }
 
-  /**
-   * Put tool uses a restart (or a deleted session) cut off from the observer
-   * back in the buffer: the ones whose durable disposition is still `pending`.
-   * Called once at startup. A provider cooldown needs no
-   * pacing here, because the replayed work is durable and the generator start
-   * is refused by the cooldown on its own. Returns the tool uses queued.
-   */
   public async replayPendingToolUses(source: string): Promise<number> {
     const store = this.dbManager.getSessionStore();
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -197,23 +149,12 @@ export class SessionRoutes extends BaseRouteHandler {
 
   public ensureGeneratorRunning(sessionDbId: number, source: string): Promise<void> {
     const priorTail = this.ensureGeneratorLocks.get(sessionDbId) ?? Promise.resolve();
-    // .catch(() => {}) on the PRIOR tail only: one call's rejection must
-    // never jam the queue for the next call on this session. `tail` itself
-    // is left un-caught here so its own rejection still propagates to ITS
-    // caller (the caller of ensureGeneratorRunning gets back `tail`).
     const tail: Promise<void> = priorTail
       .catch(() => {})
       .then(() => this.ensureGeneratorRunningLocked(sessionDbId, source));
 
     this.ensureGeneratorLocks.set(sessionDbId, tail);
 
-    // Drop the map entry once this call is the last one queued, so the map
-    // doesn't grow forever for sessions that stop calling in. Identity
-    // check against `tail` itself: if a later call has already replaced
-    // this entry with its own tail, leave that one in place. The `.catch`
-    // here is only to stop bun/node from reporting an unhandled rejection
-    // on this cleanup-only branch — it does not affect the `tail` promise
-    // returned below, which callers still see reject normally.
     tail.catch(() => {}).finally(() => {
       if (this.ensureGeneratorLocks.get(sessionDbId) === tail) {
         this.ensureGeneratorLocks.delete(sessionDbId);
@@ -227,29 +168,15 @@ export class SessionRoutes extends BaseRouteHandler {
     const session = this.sessionManager.getSession(sessionDbId);
     if (!session) return;
 
-    // Nothing is buffered, so a generator would only open with its INIT turn
-    // and idle out: one paid request per user prompt, including prompts that
-    // never use a tool (#3454). Gated BEFORE provider selection, so this path
-    // never takes a quota probe that it would then have to release. The first observation or summarize enqueues
-    // work and starts the generator, INIT turn included, through this same
-    // method. Resume sources (overflow-recycle, response-stall, rate-limit,
-    // provider-fallback, the periodic sweep) pass the same gate: with nothing
-    // buffered there is nothing to resume.
     if (this.sessionManager.getMessageBuffer().getPendingCount(sessionDbId) === 0) {
       logger.debug('SESSION', 'Skipping generator start with an empty queue', { sessionId: sessionDbId, source });
       return;
     }
 
-    // This path is about to send, so it uses the dispatch that logs fallback
-    // transitions.
     const selection = selectProviderForGenerator();
     const selectedProvider = selection.provider;
 
     if (!session.generatorPromise) {
-      // Overflow breaker (#3800). Recycling twice without producing a
-      // conversation that fits means a restart can only abort on the same
-      // budget check — one spawn and one abort per captured tool call. Withhold
-      // restarts for a cooldown, then let one through to re-probe.
       if (session.overflowPausedUntilMs && Date.now() < session.overflowPausedUntilMs) {
         logger.warn('SESSION', 'Skipping generator start while the observer overflow cooldown is active', {
           sessionId: sessionDbId,
@@ -259,9 +186,6 @@ export class SessionRoutes extends BaseRouteHandler {
         return;
       }
       if (session.overflowPausedUntilMs) {
-        // Cooldown elapsed: clear the gate and the recycle debt so the probe
-        // starts from a clean slate rather than tripping the exhausted branch
-        // on its first budget check.
         session.overflowPausedUntilMs = undefined;
         session.consecutiveContextOverflows = 0;
       }
@@ -282,11 +206,6 @@ export class SessionRoutes extends BaseRouteHandler {
 
           try {
             const resolvedPath = findClaudeExecutable('SDK');
-            // A spawn failure recorded the executable it could not launch (a
-            // .cmd/.bat shim passes discovery but not the SDK's spawn). While
-            // discovery still resolves that same, unchanged file, a start would
-            // fail the same way: keep skipping. A repair in place (reinstalling
-            // over the same path) changes the fingerprint and gets one start.
             if (claudeStatus.executablePath === resolvedPath
               && claudeStatus.executableFingerprint === executableFingerprint(resolvedPath)) {
               recordClaudeCliSetupRequired(claudeStatus.message, resolvedPath);
@@ -305,8 +224,6 @@ export class SessionRoutes extends BaseRouteHandler {
             });
           } catch (error) {
             if (this.maybeSelfHealStaleClaudeSpawn(error, source, sessionDbId)) {
-              // A worker restart was triggered (or already is pending); this
-              // start is skipped either way.
               return;
             }
             const err = error instanceof Error ? error : new Error(String(error));
@@ -323,10 +240,6 @@ export class SessionRoutes extends BaseRouteHandler {
           }
         }
 
-        // An unusable observer working directory has its own recheck (#4117):
-        // until the directory can be created, a start only repeats the slot
-        // wait, the keychain read and the same failure. Creating it is the
-        // whole probe.
         if (getDependencyStatus('observer_dir')) {
           try {
             ensureObserverSessionsDir();
@@ -351,19 +264,7 @@ export class SessionRoutes extends BaseRouteHandler {
       return;
     }
 
-    // #2756: a generator that never acquired its concurrency slot (still
-    // parked in waitForSlot) can wait indefinitely — it never idles-out,
-    // because the idle monitor only runs once the generator loop is
-    // consuming messages. Abort the parked wait and restart with the new
-    // provider immediately instead of leaving it stuck. A generator that HAS
-    // acquired its slot (mid-response) is left alone — falls through to the
-    // log-only "switch after it finishes" path below, unchanged.
     if (session.currentProvider && session.currentProvider !== selectedProvider && isSessionParkedForSlot(sessionDbId)) {
-      // Defensive re-guard: `session` is already narrowed non-null by the
-      // early return above, but this branch spans a 3-operand `&&` plus a
-      // trailing function call before any property access — re-asserting
-      // the guard here costs nothing and removes any dependency on TS
-      // control-flow narrowing surviving that shape across the awaits below.
       if (!session) return;
       logger.info('SESSION', 'Provider changed while generator parked waiting for a slot; aborting the wait to switch now', {
         sessionId: sessionDbId,
@@ -390,45 +291,23 @@ export class SessionRoutes extends BaseRouteHandler {
         selectedProvider,
         historyLength: session.conversationHistory.length
       });
-      // Let current generator finish naturally, next one will use new provider.
-      // The buffered queue carries over; the next generator opens a new
-      // generation seeded from this session's memory (#3800, #3479).
     }
   }
 
-  /**
-   * Claim the quota probe (if the breaker permits it) and start a generator
-   * for `selectedProvider`. Shared by the fresh-start path above and the
-   * #2756 parked-generator provider-switch path (which is itself a fresh
-   * start for the newly-selected provider, just triggered from the
-   * "already running" branch instead of "no generator yet").
-   */
   private async admitAndStartGenerator(
     session: NonNullable<ReturnType<typeof this.sessionManager.getSession>>,
     sessionDbId: number,
     selectedProvider: SelectableProvider,
     source: string,
-    /** The parked generator a provider switch is replacing, if any. */
     previousGenerator: Promise<void> | null = null,
-    /** The provider this run stands in for when dispatch took the quota fallback, else null. */
     fallbackFrom: SelectableProvider | null = null,
   ): Promise<void> {
     let quotaProbeClaimId: number | null = null;
     try {
-      // Must fully await the OLD generator's .catch().finally() chain (which
-      // runs handleGeneratorExit) before starting a new one: handleGeneratorExit
-      // nulls session.generatorPromise/currentProvider unconditionally with no
-      // identity check, so racing this would let the old generator's async
-      // cleanup stomp the freshly-started generator's state.
       if (previousGenerator) {
         await previousGenerator;
       }
 
-      // A missing Codex CLI or ChatGPT login (codex_cli) has its own recheck,
-      // like the Claude CLI's: until it is repaired, a start only fails the same
-      // way. Once the window elapses, the start is the probe: if setup is still
-      // broken its first request records the status again, and every request
-      // queued behind it is withheld (CodexProvider's beforeSend).
       if (selectedProvider === 'codex') {
         const codexStatus = getDependencyStatus('codex_cli');
         if (codexStatus && isDependencyStatusInCooldown(codexStatus, CODEX_CLI_SETUP_RECHECK_COOLDOWN_MS)) {
@@ -442,14 +321,6 @@ export class SessionRoutes extends BaseRouteHandler {
         if (codexStatus) clearDependencyStatus('codex_cli');
       }
 
-      // Quota breaker (#3634). Without this, an exhausted allowance produced one
-      // doomed request per captured tool call for the rest of the billing cycle:
-      // the generator exits on the refusal, and the next observation starts a
-      // fresh one that earns the same refusal. Withhold requests for a cooldown,
-      // then let exactly one through to re-probe.
-      // Claim the probe rather than merely reading the clock: every live session
-      // sees the window elapse at the same instant, so a bare check would let
-      // them all through together.
       const admission = tryAdmitQuotaProbe(selectedProvider);
       if (!admission.admitted) {
         const cooldown = getQuotaCooldown(selectedProvider);
@@ -460,9 +331,6 @@ export class SessionRoutes extends BaseRouteHandler {
           ...(cooldown?.cause ? { cause: cooldown.cause } : {}),
           ...(cooldown?.window ? { window: cooldown.window } : {}),
           probeInFlight: cooldown?.probeInFlightSinceMs !== null,
-          // Asked of the window for the same reason the breaker is: a throttle
-          // resolves in ninety seconds, and reporting the quota cooldown here
-          // would log a half-hour wait that nobody is actually serving.
           retryInMs: cooldown
             ? Math.max(0, resolveQuotaCooldownMs(cooldown.window) - (Date.now() - cooldown.armedAtMs))
             : 0,
@@ -472,9 +340,6 @@ export class SessionRoutes extends BaseRouteHandler {
       quotaProbeClaimId = admission.claimId;
 
       await this.applyTierRouting(session);
-      // Tier routing yields before the generator is installed. Deletion can
-      // remove the session in that gap; do not restart its aborted controller or
-      // retain the probe claim for an orphaned generator.
       if (this.sessionManager.getSession(sessionDbId) !== session
         || this.sessionManager.isSessionDeleting?.(sessionDbId)
         || session.abortReason === 'shutdown') {
@@ -483,15 +348,10 @@ export class SessionRoutes extends BaseRouteHandler {
       }
       this.applyQuotaFallbackModel(session, selectedProvider, fallbackFrom);
       session.fallbackFrom = fallbackFrom;
-      // The claim travels with the run that took it: only that run may release
-      // it, or an earlier generator's exit would clear a later session's probe.
       await this.startGeneratorWithProvider(
         session, selectedProvider, source, quotaProbeClaimId,
       );
     } catch (error) {
-      // The claim may not outlive a run that never started, or it wedges its
-      // probe shut until it goes stale. A generator that did start releases
-      // its own on exit; releasing again is a no-op, scoped to the claim id.
       releaseQuotaProbe(selectedProvider, quotaProbeClaimId);
       throw error;
     }
@@ -501,7 +361,6 @@ export class SessionRoutes extends BaseRouteHandler {
     session: ReturnType<typeof this.sessionManager.getSession>,
     provider: SelectableProvider,
     source: string,
-    /** The quota probe this run claimed, or null when it was admitted without one. */
     quotaProbeClaimId: number | null,
   ): Promise<void> {
     return startGeneratorWithProvider(session, provider, source, quotaProbeClaimId, {
@@ -519,27 +378,18 @@ export class SessionRoutes extends BaseRouteHandler {
   }
 
   setupRoutes(app: express.Application): void {
-    // Operator repair route: it starts generators and retries auth/transport
-    // pauses that the automatic sweep leaves alone, so it is localhost-only
-    // like the other admin routes.
     app.post(
       '/api/processing',
       requireLocalhost,
       validateBody(SessionRoutes.processingSchema),
       this.handleProcessing.bind(this)
     );
-    // Operator repair route: the automatic paths never resend a parked batch
-    // ("never pay twice" — the earlier send may already have been billed), so
-    // this one exists for an explicit operator decision to risk a second bill.
-    // Localhost-only like the other admin routes, and a foreign browser page is
-    // not that operator (see handleResendParked).
     app.post(
       '/api/sessions/resend-parked',
       requireLocalhost,
       validateBody(SessionRoutes.resendParkedSchema),
       this.handleResendParked.bind(this)
     );
-    // Read-only admission probe: older workers must not silently ignore nativePromptId.
     app.get('/api/sessions/native-prompt-capability', (_req: Request, res: Response) => {
       res.json({ nativePromptId: 1 });
     });
@@ -574,14 +424,6 @@ export class SessionRoutes extends BaseRouteHandler {
   });
 
   private handleResendParked = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
-    // The resend risks a second bill, so it takes an operator decision, and a
-    // loopback connection is not that decision: the global CORS policy admits
-    // any http://localhost:* page, whose script could unpark a batch and spend
-    // a fresh paid-send budget. requireLocalhost checks the socket peer, not
-    // the browser origin. Browser POSTs always send Origin, so reject the
-    // cross-port ones the way settings writes and project merges do;
-    // origin-less local clients (hooks, CLI, curl) keep the loopback-trust
-    // model.
     if (isForeignLoopbackBrowserWrite(req)) {
       res.status(403).json({ error: 'Parked-batch resends from a different localhost origin are not allowed' });
       return;
@@ -596,8 +438,6 @@ export class SessionRoutes extends BaseRouteHandler {
   });
 
   private handleProcessing = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
-    // Legacy callers request false to unstick processing. There is no global
-    // processing flag to reset: retry existing buffered sessions instead.
     const scheduledSessions = req.body.isProcessing ? 0 : this.resumePendingSessions('processing-api', true);
     const queueDepth = this.sessionManager.getTotalQueueDepth();
     res.json({
@@ -613,11 +453,9 @@ export class SessionRoutes extends BaseRouteHandler {
     contentSessionId: z.string().min(1),
     project: z.string().optional(),
     prompt: z.string().optional(),
-    // A host's real user-turn ID, scoped by platform + content session.
     nativePromptId: z.string().min(1).max(256).regex(/^[^\s\x00-\x1f\x7f]+$/).optional(),
     platformSource: z.string().optional(),
     customTitle: z.string().optional(),
-    // The checkout `project` was resolved from, and how (gate P1-2).
     cwd: z.string().optional(),
     projectKeySource: z.string().optional(),
   }).passthrough();
@@ -633,8 +471,6 @@ export class SessionRoutes extends BaseRouteHandler {
     platformSource: z.string().optional(),
     tool_use_id: z.string().optional(),
     toolUseId: z.string().optional(),
-    // Receipt join keys (frozen 2026-09-06). Pure pass-through onto tool_uses;
-    // MemIndex never derives them and stores no cost field of its own.
     or_generation_id: z.string().optional(),
     orGenerationId: z.string().optional(),
     or_session_id: z.string().optional(),
@@ -648,7 +484,6 @@ export class SessionRoutes extends BaseRouteHandler {
     platformSource: z.string().optional(),
     observedModel: z.string().min(1).max(200).optional(),
     observedBilling: z.string().min(1).max(40).optional(),
-    // The checkout, from hosts that cannot check exclusions themselves.
     cwd: z.string().optional(),
   }).passthrough();
 
@@ -735,7 +570,6 @@ export class SessionRoutes extends BaseRouteHandler {
     res.json({ status: outcome.status });
   });
 
-  /** The route's own collaborators, so the shared ingest behaves exactly as the inline handler did. */
   private ingestDeps(): IngestContext {
     return {
       sessionManager: this.sessionManager,
@@ -758,22 +592,14 @@ export class SessionRoutes extends BaseRouteHandler {
       return;
     }
 
-    // Codex's own helper threads (task titles, memory consolidation,
-    // suggestions) arrive like a user turn; Codex only (see the hook handler).
     if (rawPrompt && platformSource === 'codex' && isCodexInternalPrompt(rawPrompt)) {
       logger.debug('HTTP', 'session-init: skipping a Codex internal helper prompt before session creation', { contentSessionId });
       res.json({ skipped: true, reason: 'internal_system_prompt' });
       return;
     }
 
-    // A host that runs inside another process (the OpenCode plugin) sends only
-    // its checkout: key it here with the resolver observation ingest uses for
-    // the same host, so init and capture agree (#3803). A hook that resolved
-    // the key itself sends `project` and `projectKeySource`, and those win.
     const checkoutCwd = typeof req.body.cwd === 'string' ? req.body.cwd : '';
     const checkoutContext = !req.body.project && checkoutCwd.trim() ? await getProjectContextAsync(checkoutCwd) : null;
-    // Such a host cannot check the user's project exclusions either (the CLI
-    // hooks do, before they call): skip before any session row exists.
     if (checkoutContext) {
       const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
       if (isProjectExcluded(checkoutCwd, settings.MEMINDEX_EXCLUDED_PROJECTS)) {
@@ -823,10 +649,6 @@ export class SessionRoutes extends BaseRouteHandler {
 
     const sessionDbId = store.createSDKSession(contentSessionId, project, prompt, customTitle, platformSource);
 
-    // The checkout `project` was resolved from, and how it was derived, so a
-    // session that never reports an observation still leaves evidence for
-    // worktree adoption (gate P1-2). An unknown key source is not recorded as
-    // anything: the next observation's ingest records the checkout itself.
     if (checkoutCwd.trim() && isProjectKeySource(projectKeySource)) {
       store.setSessionCwd(sessionDbId, checkoutCwd, projectKeySource);
     }
@@ -867,8 +689,6 @@ export class SessionRoutes extends BaseRouteHandler {
 
     const nativePromptId = req.body.nativePromptId as string | undefined;
     const normalizedSdkPrompt = cleanedPrompt.startsWith('/') ? cleanedPrompt.substring(1) : cleanedPrompt;
-    // A native slash-only ask is still a real turn. Keep its cleaned text
-    // when SDK normalization would erase it; legacy normalization is unchanged.
     const sdkPrompt = nativePromptId ? normalizedSdkPrompt || cleanedPrompt : normalizedSdkPrompt;
     let nativeAnchor: { id: number; promptNumber: number; duplicate: boolean } | undefined;
     if (nativePromptId) {
@@ -883,17 +703,12 @@ export class SessionRoutes extends BaseRouteHandler {
       }
       promptNumber = nativeAnchor.promptNumber;
     }
-    // Legacy callers retain same-text retry protection. Native IDs distinguish
-    // intentional repeated prompts without delaying the user's next turn.
     const duplicatePrompt = nativeAnchor
       ? (nativeAnchor.duplicate ? { id: nativeAnchor.id, prompt_number: nativeAnchor.promptNumber } : undefined)
       : store.findRecentDuplicateUserPrompt(contentSessionId, cleanedPrompt, USER_PROMPT_DEDUPE_WINDOW_MS, sessionDbId);
 
     if (duplicatePrompt) {
       const activeSession = this.sessionManager.getSession(sessionDbId);
-      // The durable claim can survive an initialization failure. Repair only
-      // a stale live native turn; cold sessions remain lazy and older retries
-      // must never replace a newer prompt's context.
       if (nativeAnchor && activeSession && activeSession.lastPromptNumber < duplicatePrompt.prompt_number) {
         this.sessionManager.initializeSession(sessionDbId, sdkPrompt, duplicatePrompt.prompt_number, project);
       }
@@ -918,18 +733,6 @@ export class SessionRoutes extends BaseRouteHandler {
       return;
     }
 
-    // A prompt this route ACCEPTS on a row a previous end already completed
-    // means the session carried on, so put it back to active and let the next
-    // end stamp the real completion time (#4080).
-    //
-    // After the privacy and duplicate gates, not before them. Both of those
-    // return early without saving a prompt or starting a generator, so a
-    // reopen above them would clear the completion of a session nothing is
-    // going to finalize again — a retry of an already-saved prompt would leave
-    // the row 'active' for good, which is the bug in the other direction
-    // (#2373). Only this route reopens at all: the observation and summarize
-    // routes can carry trailing traffic from the turn that just ended, where
-    // 'completed' is the truth.
     let savedUserPromptId: number;
     if (nativeAnchor) {
       savedUserPromptId = nativeAnchor.id;
@@ -949,8 +752,6 @@ export class SessionRoutes extends BaseRouteHandler {
     if (platformSource !== 'cursor') {
       const session = this.sessionManager.initializeSession(sessionDbId, sdkPrompt, promptNumber, project);
 
-      // The row this request saved, by id. A newest-by-timestamp lookup can
-      // return a neighbouring turn saved in the same millisecond.
       const savedUserPrompt = store.getUserPromptById(savedUserPromptId);
 
       if (savedUserPrompt) {
@@ -996,7 +797,6 @@ export class SessionRoutes extends BaseRouteHandler {
 
       this.eventBroadcaster.broadcastSessionStarted(sessionDbId, session.project);
     } else {
-      // Cursor creates its observer lazily, but accepted prompts still update an existing session.
       if (this.sessionManager.getSession(sessionDbId)) {
         this.sessionManager.initializeSession(sessionDbId, sdkPrompt, promptNumber, project);
       }
@@ -1061,13 +861,6 @@ export class SessionRoutes extends BaseRouteHandler {
     }
   }
 
-  /**
-   * On a quota-fallback run, run Claude on MEMINDEX_QUOTA_FALLBACK_MODEL.
-   * Applied after tier routing so it wins for this run only; a deliberate
-   * Claude-primary run, or an empty setting, keeps whatever tier routing and
-   * MEMINDEX_MODEL chose. Only ClaudeProvider reads modelOverride, which is
-   * why the setting does nothing for any other fallback.
-   */
   private applyQuotaFallbackModel(
     session: NonNullable<ReturnType<typeof this.sessionManager.getSession>>,
     provider: SelectableProvider,

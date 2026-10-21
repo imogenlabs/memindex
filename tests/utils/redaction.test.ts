@@ -28,8 +28,6 @@ describe('redactSensitive built-in patterns', () => {
     ['github_pat',      'refresh: ghr_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789 tail',                    "<redacted type='github_pat'/>"],
     ['openai_key',      'Authorization: Bearer sk-ABCDEFGHIJ1234567890abcdef',                        "<redacted type='openai_key'/>"],
     ['anthropic_key',   'key=sk-ant-api03-abcdef1234567890ABCDEF',                                    "<redacted type='anthropic_key'/>"],
-    // Split string literals here and below so GitHub's secret-push-protection
-    // scanner doesn't flag these fake test fixtures as real secrets.
     ['slack_token',     'Slack: ' + 'xox' + 'b-1234567890-0987654321-abcdefghijklmnop',             "<redacted type='slack_token'/>"],
     ['jwt',             'auth: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.AbCdEf0123456789',               "<redacted type='jwt'/>"],
     ['stripe_key',      'Stripe ' + 'sk' + '_live_abcdefghijklmnopqrstuvwx',                         "<redacted type='stripe_key'/>"],
@@ -66,11 +64,11 @@ text after`;
 
   it('does NOT match near-miss strings', () => {
     const negatives = [
-      'sk-short',                                  // openai_key too short
-      'AKIA12345',                                 // aws_access_key too short
-      'ghp_short',                                 // github_pat too short
-      'eyJhbGciOiJIUzI1NiJ9 some text',            // jwt missing 2nd/3rd segment
-      '-----BEGIN PUBLIC KEY-----\nfoo\n-----END PUBLIC KEY-----',  // PEM but not PRIVATE
+      'sk-short',
+      'AKIA12345',
+      'ghp_short',
+      'eyJhbGciOiJIUzI1NiJ9 some text',
+      '-----BEGIN PUBLIC KEY-----\nfoo\n-----END PUBLIC KEY-----',
     ];
     for (const input of negatives) {
       const result = redactSensitive(input, cfg);
@@ -79,11 +77,6 @@ text after`;
   });
 });
 
-// Issue #4745: the vendor-shaped built-ins missed generic credentials such as
-// `password=…`, `*_TOKEN=…` / `*_SECRET=…` / `*_API_KEY=…` and
-// `Authorization: Bearer …`. The generic built-ins run AFTER every vendor
-// pattern, so a vendor-shaped value keeps its specific marker (pinned by the
-// `Authorization: Bearer sk-…` case above).
 describe('redactSensitive generic built-in patterns', () => {
   const cfg = { enabled: true };
 
@@ -93,8 +86,6 @@ describe('redactSensitive generic built-in patterns', () => {
     ['json style',            '{"password": "hunter22Example"}',            'hunter22Example'],
     ['quoted shell value',    "set DB_PASSWD='hunter22Example' here",       'hunter22Example'],
     ['uppercase key',         'DB_PASSWORD=Sup3rSecretValue',               'Sup3rSecretValue'],
-    // ingestObservation serializes the tool response BEFORE redaction, so JSON
-    // inside tool output reaches the matcher with backslash-escaped quotes.
     ['escaped json in a serialized tool response', JSON.stringify({ stdout: '{"password":"hunter22Example"}' }), 'hunter22Example'],
   ])('generic_password redacts a %s', (_style, input, secret) => {
     const result = redactSensitive(input, cfg);
@@ -123,12 +114,12 @@ describe('redactSensitive generic built-in patterns', () => {
 
   it('does NOT redact numeric, short or non-secret lookalikes', () => {
     const inputs = [
-      'password=12345678',        // purely numeric
-      'password=abc',             // under the 8-char minimum
-      'max_tokens=4096',          // `_TOKENS`, not `*_TOKEN`
-      'max_password_length=32',   // the key merely contains "password"
-      'Bearer 12345678',          // numeric, and not anchored to Authorization
-      'AUTH_TOKEN=short',         // under the minimum
+      'password=12345678',
+      'password=abc',
+      'max_tokens=4096',
+      'max_password_length=32',
+      'Bearer 12345678',
+      'AUTH_TOKEN=short',
     ];
     for (const input of inputs) {
       const result = redactSensitive(input, cfg);
@@ -201,7 +192,6 @@ describe('redactSensitive custom patterns', () => {
   });
 
   it('runs custom patterns BEFORE built-ins (custom wins on overlap)', () => {
-    // Custom pattern shadows the AKIA prefix
     const result = redactSensitive(
       'override AKIAIOSFODNN7EXAMPLE end',
       {
@@ -239,7 +229,7 @@ describe('redactSensitive custom patterns', () => {
       },
     );
     expect(result.redacted).toContain("<redacted type='aws_access_key'/>");
-    expect(result.redacted).toContain('foo'); // unredacted because pattern was skipped
+    expect(result.redacted).toContain('foo');
   });
 });
 

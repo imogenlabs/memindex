@@ -48,10 +48,8 @@ describe('transcript watch applies the worker\'s default-off Codex gate', () => 
     writeFileSync(configPath, JSON.stringify({
       version: 1,
       stateFile: join(tmpDir, 'state.json'),
-      // What older installers wrote: native hooks already capture these sessions.
       watches: [{ name: 'codex', path: '~/.codex/sessions/**/*.jsonl', schema: { name: 'codex', events: [] } }],
     }));
-    // Never tail the real ~/.codex, even if the gate were missing.
     const start = spyOn(TranscriptWatcher.prototype, 'start').mockImplementation(async () => {});
     const log = spyOn(console, 'log').mockImplementation(() => {});
     try {

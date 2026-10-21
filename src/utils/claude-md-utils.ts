@@ -96,8 +96,6 @@ export function writeClaudeMdToFolder(folderPath: string, newContent: string, ta
     existingContent = readFileSync(claudeMdPath, 'utf-8');
   }
 
-  // #2787: never write astral (surrogate-pair) code points into auto-loaded
-  // context — a Claude Code truncation can split a pair and brick the session.
   const finalContent = replaceTaggedContent(existingContent, toBmpSafe(newContent));
 
   writeFileSync(tempFile, finalContent);
@@ -247,10 +245,6 @@ export async function updateFolderClaudeMdFiles(
     logger.warn('FOLDER_INDEX', 'Failed to parse MEMINDEX_FOLDER_MD_EXCLUDE setting');
   }
 
-  // #2400 — deny-list of glob patterns where an empty/skeleton CLAUDE.md must
-  // NOT be injected. Unlike MEMINDEX_FOLDER_MD_EXCLUDE (which excludes the
-  // folder entirely), this only suppresses injection when the generated content
-  // is empty/skeleton; folders with real activity still get a CLAUDE.md.
   let skeletonDenylistPatterns: string[] = [];
   try {
     const parsed = JSON.parse(settings.MEMINDEX_FOLDER_MD_SKELETON_DENYLIST || '[]');
@@ -355,9 +349,6 @@ export async function updateFolderClaudeMdFiles(
     const isEmptyOrSkeleton = formatted.trim() === '' || hasNoActivity;
     const fileExists = existsSync(claudeMdPath);
 
-    // #2400 — when the generated content is empty/skeleton AND the folder
-    // matches the user's deny-list, never inject (skip even if the file exists,
-    // so we don't pollute non-content dirs with empty skeletons).
     if (isEmptyOrSkeleton && matchesAnyGlob(folderPath, skeletonDenylistPatterns)) {
       logger.debug('FOLDER_INDEX', 'Skipping skeleton CLAUDE.md in deny-listed folder', { folderPath, targetFilename });
       continue;

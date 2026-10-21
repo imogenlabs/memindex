@@ -8,13 +8,6 @@ import { recordObserverFailure, readObserverHealth } from '../../../src/shared/o
 import { recordQuotaExhausted, getQuotaCooldown, resetQuotaCooldownsForTesting } from '../../../src/shared/quota-cooldown.js';
 import { logger } from '../../../src/utils/logger.js';
 
-// Capture real exports before mock.module mutates the live namespace, then
-// re-register the snapshots in afterAll so these partial stubs do not leak
-// into later test files (bun's mock.module is process-global; mock.restore()
-// does NOT undo it). A leaked ModeManager stub (no class prototype, no
-// loadMode) breaks tests/server/server-boot.test.ts, server-runtime-smoke and
-// the tests/sdk parser suites; leaked worker-service/worker-utils stubs break
-// any later file that imports the real modules.
 import * as realWorkerServiceModule from '../../../src/services/worker-service.js';
 import * as realWorkerUtilsModule from '../../../src/shared/worker-utils.js';
 import * as realModeManagerModule from '../../../src/services/domain/ModeManager.js';
@@ -23,8 +16,6 @@ import * as realSettingsDefaultsModule from '../../../src/shared/SettingsDefault
 const realWorkerServiceSnapshot = { ...realWorkerServiceModule };
 const realWorkerUtilsSnapshot = { ...realWorkerUtilsModule };
 const realModeManagerSnapshot = { ...realModeManagerModule };
-// The 4-key SettingsDefaultsManager stub below would otherwise leak into every
-// later file that reads settings (e.g. ingestObservation's SKIP_TOOLS split).
 const realSettingsDefaultsSnapshot = { ...realSettingsDefaultsModule };
 
 afterAll(() => {
@@ -62,7 +53,6 @@ function mockSettingsFromFile(settingsPath?: string, applyEnvOverrides = true): 
   }
   settings.MEMINDEX_FOLDER_CLAUDEMD_ENABLED = mockFolderClaudeMdEnabled;
 
-  // A test's own settings win over whatever settings.json holds on this machine.
   return { ...settings, ...extraMockSettings };
 }
 
@@ -123,7 +113,6 @@ import type { SessionManager } from '../../../src/services/worker/SessionManager
 
 let loggerSpies: ReturnType<typeof spyOn>[] = [];
 let mockFolderClaudeMdEnabled = false;
-// Per-test settings on top of the stub defaults (reset in beforeEach).
 let extraMockSettings: Record<string, string> = {};
 let mockUpdateFolderClaudeMdFiles: ReturnType<typeof mock>;
 let claimedMessages: Array<{
@@ -176,8 +165,8 @@ describe('ResponseProcessor', () => {
     mockDbManager = {
       getSessionStore: () => ({
         storeObservations: mockStoreObservations,
-        ensureMemorySessionIdRegistered: mock(() => {}),  // FK fix (Issue #846)
-        getSessionById: mock(() => ({ memory_session_id: 'memory-session-456' })),  // FK fix (Issue #846)
+        ensureMemorySessionIdRegistered: mock(() => {}),
+        getSessionById: mock(() => ({ memory_session_id: 'memory-session-456' })),
       }),
       getChromaSync: () => ({
         syncObservation: mockChromaSyncObservation,
@@ -191,7 +180,7 @@ describe('ResponseProcessor', () => {
       },
       getPendingMessageStore: () => ({
         markProcessed: mock(() => {}),
-        confirmProcessed: mock(() => {}),  // CLAIM-CONFIRM pattern: confirm after successful storage
+        confirmProcessed: mock(() => {}),
         cleanupProcessed: mock(() => 0),
         resetStuckMessages: mock(() => 0),
       }),
@@ -214,7 +203,6 @@ describe('ResponseProcessor', () => {
   });
 
   afterEach(() => {
-    // Reset while the resolver still points into this test's owned directory.
     resetQuotaCooldownsForTesting();
     dataDirSpy.mockRestore();
     rmSync(ownedHealthDirectory, { recursive: true, force: true });
@@ -342,8 +330,6 @@ describe('ResponseProcessor', () => {
     });
 
     it('skips Chroma sync and the SSE broadcast for a Tier-0 dedup merge (#3038)', async () => {
-      // Item 1 reused an existing row: syncing its new content under id 3 would
-      // overwrite that row's vector and show text the row does not hold.
       mockStoreObservations.mockImplementation(() => ({
         observationIds: [7, 3],
         mergedIntoExisting: [false, true],
@@ -376,9 +362,6 @@ describe('ResponseProcessor', () => {
     });
 
     it('drops a title-less observation before storing, so memory sync and broadcasts get the right ids', async () => {
-      // Like the real store: one id per TITLED observation it is handed. Before
-      // the fix the untitled one was handed over too, and every later id shifted
-      // onto the wrong parsed observation.
       mockStoreObservations.mockImplementation((_memorySessionId: string, _project: string, observations: Array<{ title: string | null }>) => {
         const titled = observations.filter(observation => observation.title);
         return {
@@ -485,8 +468,6 @@ describe('ResponseProcessor', () => {
     });
 
     it('does not store an init reply or acknowledge queued work, even when it parses as an observation', async () => {
-      // Upstream's seam: with the feed paced to one unanswered prompt,
-      // lastGeneratorSource names the prompt this reply answers.
       const session = createMockSession({ lastGeneratorSource: 'init', claimedMessageIds: [7] });
       const text = '<observation><type>feature</type><title>Unproven deployment</title><narrative>The user asked to deploy.</narrative></observation>';
 
@@ -496,7 +477,6 @@ describe('ResponseProcessor', () => {
       expect(mockStoreObservations).not.toHaveBeenCalled();
       expect(mockSessionManager.confirmClaimedMessages).not.toHaveBeenCalled();
       expect(mockSessionManager.resetProcessingToPending).not.toHaveBeenCalled();
-      // The turn is kept so role alternation holds; only storage is refused.
       expect(session.conversationHistory).toEqual([{ role: 'assistant', content: text }]);
     });
 
@@ -776,10 +756,6 @@ describe('ResponseProcessor', () => {
       expect(mockStoreObservations).not.toHaveBeenCalled();
     });
 
-    // #3752: when the spawned CLI cannot reach the provider it returns its own
-    // error string rather than crashing, so the text lands in this same branch.
-    // Confirming it drops the claimed batch permanently — the reporter lost 882
-    // observations over six days that way.
     it('requeues the claimed batch when the response is the child transport failure', async () => {
       const confirmClaimedMessages = mock(() => Promise.resolve(0));
       const resetProcessingToPending = mock(() => Promise.resolve(0));
@@ -806,13 +782,10 @@ describe('ResponseProcessor', () => {
       );
 
       expect(resetProcessingToPending).toHaveBeenCalledWith(1);
-      // The whole point: the batch must NOT be confirmed away.
       expect(confirmClaimedMessages).not.toHaveBeenCalled();
       expect(mockStoreObservations).not.toHaveBeenCalled();
     });
 
-    // #3460: the CLI's own stream-cut message used to be classified prose, so
-    // the batch was confirmed and lost. It must take the preserve path.
     it('requeues the claimed batch when the CLI reports a connection closed mid-response', async () => {
       const confirmClaimedMessages = mock(() => Promise.resolve(0));
       const resetProcessingToPending = mock(() => Promise.resolve(0));
@@ -863,8 +836,6 @@ describe('ResponseProcessor', () => {
         'TestAgent'
       );
 
-      // handleGeneratorExit keys off the category before the colon; 'transport'
-      // is what keeps it from finalizing the session and undoing the requeue.
       expect(session.abortReason).toBe('transport:observer_text');
       expect(session.abortController.signal.aborted).toBe(true);
       expect(logger.error).toHaveBeenCalledWith(
@@ -901,9 +872,6 @@ describe('ResponseProcessor', () => {
       expect(resetProcessingToPending).not.toHaveBeenCalled();
     });
 
-    // The same guarantee one punctuation mark over: a completed observation
-    // that opens with an envelope AND a colon must still be confirmed, or the
-    // session pauses and retries work that already finished.
     it('still confirms a punctuated envelope narrative', async () => {
       const confirmClaimedMessages = mock(() => Promise.resolve(0));
       const resetProcessingToPending = mock(() => Promise.resolve(0));
@@ -963,10 +931,8 @@ describe('ResponseProcessor', () => {
         100, null, 'TestAgent'
       );
 
-      // The batch is preserved for a fresh generator, never confirmed away.
       expect(resetProcessingToPending).toHaveBeenCalledWith(1, { nothingReachedTheModel: true });
       expect(confirmClaimedMessages).not.toHaveBeenCalled();
-      // The outgrown conversation is dropped and a fresh one forced.
       expect(session.conversationHistory).toEqual([]);
       expect(session.forceInit).toBe(true);
       expect(session.abortReason).toBe('overflow:recycle');
@@ -991,9 +957,6 @@ describe('ResponseProcessor', () => {
 
     it('pauses the session once recycling has failed repeatedly, rather than retrying forever', async () => {
       const { resetProcessingToPending, confirmClaimedMessages } = overflowSessionManager();
-      // Two recycles already spent; a fresh generation carries only the framing
-      // prompt, the session-so-far block and one field-truncated observation, so
-      // still not fitting means something else is oversized.
       const session = createMockSession({ consecutiveContextOverflows: 2 });
 
       await processAgentResponse(
@@ -1003,7 +966,6 @@ describe('ResponseProcessor', () => {
 
       expect(session.abortReason).toBe('overflow:exhausted');
       expect(session.abortController.signal.aborted).toBe(true);
-      // Work is still preserved, and still not silently confirmed away.
       expect(resetProcessingToPending).toHaveBeenCalledWith(1, { nothingReachedTheModel: true });
       expect(confirmClaimedMessages).not.toHaveBeenCalled();
       expect(logger.error).toHaveBeenCalledWith(
@@ -1337,8 +1299,6 @@ describe('ResponseProcessor', () => {
 
   describe('handling empty / non-XML response', () => {
     it('confirms an explicit <skip_summary/> to an observation prompt and hands storage no rows', async () => {
-      // The file's default store stub answers with observation ids whatever it
-      // is given; a skip writes nothing, so answer as the real store would.
       mockStoreObservations.mockImplementation(() => ({
         observationIds: [],
         summaryId: null,
@@ -1365,8 +1325,6 @@ describe('ResponseProcessor', () => {
       );
 
       expect(confirmClaimedMessages).toHaveBeenCalledWith(1, 'skipped');
-      // With the memory session id known the skip still passes through the
-      // store, carrying nothing: no observations and a null summary.
       for (const [, , observations, summary] of mockStoreObservations.mock.calls) {
         expect(observations).toEqual([]);
         expect(summary).toBeNull();
@@ -1417,9 +1375,6 @@ describe('ResponseProcessor', () => {
       expect(session.earliestPendingTimestamp).toBeNull();
     });
 
-    // #3454: the idle WARN line names why the turn was empty (block kinds
-    // only), so "the model skipped" is distinguishable from "the turn had
-    // only thinking/tool_use blocks" in the field.
     it('names the empty-turn shape on the idle WARN line', async () => {
       mockSessionManager = {
         getMessageIterator: async function* () { yield* []; },
@@ -1592,7 +1547,7 @@ describe('ResponseProcessor', () => {
         resetProcessingToPending,
       } as unknown as SessionManager;
       const session = createMockSession({
-        memorySessionId: null, // Missing memory session ID
+        memorySessionId: null,
       });
       const responseText = `<observation>
         <type>discovery</type>
@@ -1617,9 +1572,6 @@ describe('ResponseProcessor', () => {
   });
 
   describe('signed-out CLI prose preserves the batch (#3606)', () => {
-    // End to end over the branch the matcher gates: the CLI's signed-out
-    // wording must reach the auth branch (reset to pending + abort) instead of
-    // the prose fallback, which confirms the claim and loses the work.
     it('resets the batch to pending instead of confirming it', async () => {
       const confirmClaimedMessages = mock(() => Promise.resolve(0));
       const resetProcessingToPending = mock(() => Promise.resolve(1));
@@ -1759,9 +1711,6 @@ describe('ResponseProcessor', () => {
     });
   });
 
-  // #3461: drifted XML (<kind>/<detail> for <type>/<title>) is salvaged into
-  // rows, but the drifted turn stayed in the conversation and the model kept
-  // copying it for the rest of the generation.
   describe('schema drift (#3461)', () => {
     const DRIFTED = '<observation><kind>bugfix</kind><detail>Fixed the retry loop</detail></observation>';
     const CLEAN = '<observation><type>discovery</type><title>Clean reply</title><narrative>ok</narrative></observation>';

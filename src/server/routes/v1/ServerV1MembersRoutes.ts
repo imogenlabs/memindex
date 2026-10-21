@@ -1,18 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Team members and keys.
-//
-//   GET    /v1/members              list the team's members           member.read
-//   POST   /v1/members/invites      invite someone, returns a token    member.manage
-//   PATCH  /v1/members/:userId      change a member's role             member.manage
-//   DELETE /v1/members/:userId      remove a member, revoke their keys member.manage
-//   GET    /v1/keys                 list the team's keys (no secrets)  key.read
-//   DELETE /v1/keys/:id             revoke one key                     key.revoke
-//   POST   /v1/invites/accept       redeem an invite token (no API key: the token is the credential)
-//
-// The team is always the one the caller's key belongs to; no route reads a
-// team id from the URL or body, so another team's ids simply are not found.
-
 import type { Application, Request, RequestHandler, Response } from 'express';
 import { z, type ZodTypeAny } from 'zod';
 import type { RouteHandler } from '../../../services/server/Server.js';
@@ -78,7 +63,7 @@ export class ServerV1MembersRoutes implements RouteHandler {
           role: result.invite.role,
           expiresAt: new Date(result.invite.expiresAtEpoch).toISOString(),
         },
-        token: result.token, // shown ONCE; the invitee redeems it at POST /v1/invites/accept
+        token: result.token,
       });
     }));
 
@@ -132,9 +117,6 @@ export class ServerV1MembersRoutes implements RouteHandler {
       res.status(200).json({ revoked: true, id: result.id });
     }));
 
-    // No API key: the invitee has none yet. The token is single use, expires,
-    // and only its hash is stored. Every failure answers the same, so a probe
-    // learns nothing about which tokens exist.
     app.post('/v1/invites/accept', this.withBody(AcceptSchema, async (req, res, body) => {
       const result = await this.members.acceptInvite(body.token, role => roleAllows(role, 'member.manage'));
       if (result.kind === 'invalid') {
@@ -149,7 +131,7 @@ export class ServerV1MembersRoutes implements RouteHandler {
       res.status(201).json({
         member: serializeMember(result.member),
         keyId: result.apiKeyId,
-        apiKey: result.apiKey, // shown ONCE; store it now
+        apiKey: result.apiKey,
         mcpUrl,
         connectCommand: mcpConnectCommand(mcpUrl, result.apiKey),
       });
@@ -165,7 +147,6 @@ export class ServerV1MembersRoutes implements RouteHandler {
     return {
       teamId: ctx.teamId,
       userId: ctx.userId,
-      // The local-dev loopback operator is the install's owner.
       role: ctx.role ?? 'owner',
       apiKeyId: ctx.apiKeyId,
       requestId: req.requestId ?? null,

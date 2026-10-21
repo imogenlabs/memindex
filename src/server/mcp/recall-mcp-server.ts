@@ -1,18 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Remote-recall MCP server factory.
-//
-// Builds a low-level MCP `Server` exposing the read tools (`search`, `context`,
-// `recent`) over an injected `RecallBackend`. The backend is the only seam to
-// storage, so this factory is pure and unit-testable without Postgres — the
-// route layer (ServerV1PostgresRoutes) supplies a backend already scoped to the
-// authenticated API key's team (and honoring any project scope).
-//
-// This is the same recall surface the stdio MCP server exposes via
-// ServerBetaClient (`/v1/search`, `/v1/context`), so a hosted MCP link and the
-// local CLI read identical data. The mutating tools are intentionally absent:
-// a pasted recall link is read-only.
-
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
   CallToolRequestSchema,
@@ -23,10 +8,6 @@ import {
 import { logger } from '../../utils/logger.js';
 
 export interface RecallBackend {
-  // Returns serialized observations (already shaped by serializeObservation),
-  // scoped to the caller's team. Throws if `projectId` is outside the key's scope.
-  // `search` and `context` query identically; they are separate methods so the
-  // route can audit each tool under its own mode (search vs context).
   search(args: { projectId: string; query: string; limit: number }): Promise<unknown[]>;
   context(args: { projectId: string; query: string; limit: number }): Promise<unknown[]>;
   recent(args: { projectId: string; limit: number }): Promise<unknown[]>;
@@ -96,8 +77,6 @@ function jsonResult(payload: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] };
 }
 
-// Dispatches a single tool call to the backend. Throws on unknown tools or
-// invalid arguments; `createRecallMcpServer` converts those into MCP errors.
 async function dispatchToolCall(
   backend: RecallBackend,
   name: string,
@@ -133,10 +112,6 @@ async function dispatchToolCall(
   throw new Error(`Unknown tool: ${name}`);
 }
 
-/**
- * Build a read-only recall MCP server bound to `backend`. The caller owns the
- * transport (stdio in the CLI, streamable-HTTP in Server Beta).
- */
 export function createRecallMcpServer(backend: RecallBackend, version: string): Server {
   const server = new Server(
     { name: 'memindex', version },

@@ -14,8 +14,7 @@ function captureWorkerSecret(): string | null {
   return secret;
 }
 
-// Capture before navigation replaces the fragment with a viewer route.
-try { captureWorkerSecret(); } catch { /* A write reports unavailable browser storage. */ }
+try { captureWorkerSecret(); } catch { }
 
 export function viewerWriteHeaders(existing?: HeadersInit): Headers {
   let secret: string | null = null;

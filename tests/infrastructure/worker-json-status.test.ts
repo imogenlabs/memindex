@@ -291,7 +291,6 @@ describe('worker-json-status', () => {
           const stderrParsed = JSON.parse(stderr);
           expect(stderrParsed).not.toHaveProperty('suppressOutput');
         } catch {
-          // stderr is not JSON, which is expected (logs, etc.)
         }
       }
     });

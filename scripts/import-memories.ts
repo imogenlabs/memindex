@@ -7,8 +7,6 @@ import { formatHostForUrl } from '../src/shared/worker-url.js';
 import { withWorkerAuth } from '../src/shared/worker-auth.js';
 
 const workerSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-// loadFromFile already applies env overrides and normalizes 'localhost' to
-// 127.0.0.1 (#2992); a raw process.env read here would bypass both.
 const WORKER_HOST = workerSettings.MEMINDEX_WORKER_HOST;
 const WORKER_PORT = process.env.MEMINDEX_WORKER_PORT || workerSettings.MEMINDEX_WORKER_PORT;
 const WORKER_URL = `http://${formatHostForUrl(WORKER_HOST)}:${WORKER_PORT}`;
@@ -74,8 +72,6 @@ async function importMemories(inputFile: string) {
   console.log(`   Observations: ${stats.observationsImported} imported, ${stats.observationsSkipped} skipped, ${stats.observationsRejected ?? 0} rejected`);
   console.log(`   Prompts:      ${stats.promptsImported} imported, ${stats.promptsSkipped} skipped, ${stats.promptsRejected ?? 0} rejected`);
 
-  // "Skipped" rows were already present. "Rejected" rows were not imported:
-  // they failed validation or the database refused them.
   const rejected: Record<string, Array<{ index: number; reason: string }>> = result.rejected ?? {};
   for (const [kind, rows] of Object.entries(rejected)) {
     for (const row of rows.slice(0, 5)) {

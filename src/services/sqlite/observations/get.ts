@@ -15,11 +15,6 @@ export function getObservationsByFilePath(
     ? Math.min(rawLimit as number, 100)
     : 15;
 
-  // #2691 — PreToolUse:Read and PostToolUse can disagree on the stored path
-  // form (absolute vs project-root-relative vs cwd-relative). Accept multiple
-  // candidate path forms and match observations whose files_read/files_modified
-  // contain ANY of them, so context injection keyed on path is consistent
-  // across the two events. De-duplicate to keep the IN() clause minimal.
   const candidatePaths = Array.from(
     new Set((Array.isArray(filePath) ? filePath : [filePath]).filter(p => typeof p === 'string' && p.length > 0))
   );
@@ -29,7 +24,6 @@ export function getObservationsByFilePath(
   }
 
   const pathPlaceholders = candidatePaths.map(() => '?').join(',');
-  // Params order mirrors the two json_each subqueries (files_read, then files_modified).
   const params: (string | number)[] = [...candidatePaths, ...candidatePaths];
 
   let projectClause = '';
@@ -47,9 +41,6 @@ export function getObservationsByFilePath(
 
   params.push(limit);
 
-  // An array can start with '[' or one of JSON's four whitespace characters.
-  // This inexpensive prefix filter skips other shapes before JSON parsing;
-  // validity and array-type checks still reject padded non-arrays below.
   const arrayJson = (column: string): string =>
     `CASE WHEN ${column} GLOB '[' || char(32, 9, 10, 13) || '[]*' THEN CASE WHEN json_valid(${column}) THEN CASE WHEN json_type(${column}) = 'array' THEN ${column} ELSE '[]' END ELSE '[]' END ELSE '[]' END`;
 

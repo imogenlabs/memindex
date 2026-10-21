@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { z } from 'zod';
 
 export const MemoryItemKindSchema = z.enum(['observation', 'summary', 'prompt', 'manual']);
@@ -43,7 +41,6 @@ export const CreateMemoryItemSchema = MemoryItemSchema.omit({
   metadata: true
 });
 
-/** PATCH fields have no creation defaults: omission means preserve the stored value. */
 export const UpdateMemoryItemSchema = MemoryItemSchema.pick({
   projectId: true,
   kind: true,

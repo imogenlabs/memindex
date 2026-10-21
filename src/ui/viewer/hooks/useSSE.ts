@@ -5,7 +5,6 @@ import { TIMING } from '../constants/timing';
 import { itemDeletedTarget } from '../utils/feed-deletion';
 import { removeSessionRows, sessionDeletedTarget, sessionRefOf, type SessionRef } from '../utils/sessions';
 
-/** A live row as the session catalog sees it. */
 export interface LiveSessionItem {
   session: SessionRef;
   project: string;
@@ -13,11 +12,8 @@ export interface LiveSessionItem {
 }
 
 export interface StreamHandlers {
-  /** Every `item_deleted` event (a row deleted in this tab or any other); the caller owns removal. */
   onItemDeleted: (itemType: FeedItemType, id: number) => void;
-  /** Every `session_deleted` event; the caller owns removal. */
   onSessionDeleted: (session: SessionRef) => void;
-  /** Every new live observation, summary or prompt, for the session catalog. */
   onLiveItem: (item: LiveSessionItem) => void;
 }
 

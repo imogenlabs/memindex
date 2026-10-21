@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { HOOK_ORIGINAL_CWD_ENV, restoreHookOriginalCwd } from '../../src/cli/hook-original-cwd.js';
 
-// #4628: bun-runner starts the hook child in tmpdir(); adapters without a
-// payload cwd fall back to process.cwd(), so the hook entry moves back first.
 describe('restoreHookOriginalCwd', () => {
   it('moves back to the launch directory and consumes the variable', () => {
     const env: NodeJS.ProcessEnv = { [HOOK_ORIGINAL_CWD_ENV]: '/work/project' };

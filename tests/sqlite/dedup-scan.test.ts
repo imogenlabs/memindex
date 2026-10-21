@@ -6,7 +6,7 @@ const CFG = { cosineThreshold: 0.8, idfVetoDf: 10, minSharedTokens: 2, maxScan: 
 
 describe('dedup-scan: backfill + sweep (#3038)', () => {
   let store: any;
-  beforeEach(() => { store = new SessionStore(':memory:'); }); // dedup OFF by default -> no maintenance
+  beforeEach(() => { store = new SessionStore(':memory:'); });
   afterEach(() => store.close());
 
   function seed(titles: string[], project = 'p') {
@@ -23,7 +23,6 @@ describe('dedup-scan: backfill + sweep (#3038)', () => {
 
   it('backfill (re)builds title_norm_key, token_df, and doc_count idempotently', () => {
     seed(['Build The Worker', 'Ship The Release', 'Audit The Logs']);
-    // simulate a legacy/pre-dedup DB: blank the key and clear the IDF model
     store.db.run("UPDATE observations SET title_norm_key = NULL");
     expect(dfCount()).toBe(0);
 
@@ -37,7 +36,6 @@ describe('dedup-scan: backfill + sweep (#3038)', () => {
     const row = store.db.prepare('SELECT title_norm_key FROM observations WHERE title = ?').get('Build The Worker') as any;
     expect(row.title_norm_key).toBe(buildKey);
 
-    // idempotent: re-run -> same df rows + doc_count (not doubled)
     const dfBefore = dfCount();
     backfillProjectDedup(store.db, 'p');
     expect(dfCount()).toBe(dfBefore);
@@ -60,7 +58,7 @@ describe('dedup-scan: backfill + sweep (#3038)', () => {
   it('sweep finds an existing reorder near-dup and persists a review-only candidate', () => {
     seed([
       'alpha bravo charlie', 'delta echo foxtrot', 'golf hotel india',
-      'build the worker service module', 'worker build the service module', // reorder near-dup
+      'build the worker service module', 'worker build the service module',
     ]);
     backfillProjectDedup(store.db, 'p');
     const n = sweepProjectCandidates(store.db, 'p', CFG);
@@ -78,10 +76,10 @@ describe('dedup-scan: backfill + sweep (#3038)', () => {
     backfillProjectDedup(store.db, 'p');
     const firstReturned = sweepProjectCandidates(store.db, 'p', CFG);
     const after1 = candCount();
-    expect(firstReturned).toBe(after1); // count == rows actually persisted
+    expect(firstReturned).toBe(after1);
     const secondReturned = sweepProjectCandidates(store.db, 'p', CFG);
-    expect(candCount()).toBe(after1);   // UNIQUE(observation_id,duplicate_of_id) guards the data
-    expect(secondReturned).toBe(0);     // and the RETURN count reflects 0 newly-persisted (not ignored dups)
+    expect(candCount()).toBe(after1);
+    expect(secondReturned).toBe(0);
   });
 
   it('listDedupCandidates returns candidates joined to both titles, project-scoped', () => {

@@ -12,21 +12,8 @@ import { getMcpServerAbsolutePath, getNodeAbsolutePath } from './install-paths.j
 const OPENCODE_PLUGIN_CONFIG_PATH = './plugins/memindex.js';
 const OPENCODE_MCP_SERVER_KEY = 'memindex';
 
-/**
- * Partial-install exit code: the plugin was registered but its MCP entry could
- * not be, because the server script did not resolve. Distinct from a hard
- * failure (1) so the caller can still finish context injection and let the CLI
- * report a partial install — with the warning in its captured output — instead
- * of printing a blanket success.
- */
 export const OPENCODE_MCP_REGISTRATION_INCOMPLETE = 2;
 
-/**
- * Partial-install exit code: everything is installed, but the memindex block
- * an older install left in the global AGENTS.md could not be removed, so
- * OpenCode still shows that stale memory in every project. The CLI reports it
- * as a warning with the remedy rather than a clean success.
- */
 export const OPENCODE_OLD_CONTEXT_BLOCK_LEFT = 3;
 
 type OpenCodeConfig = {
@@ -36,23 +23,12 @@ type OpenCodeConfig = {
   [key: string]: unknown;
 };
 
-/** OpenCode's plugin API: 1 for OpenCode 1.x, 2 for OpenCode 2.x. */
 export type OpenCodePluginApi = 1 | 2;
 
 type OpenCodeVersion = [major: number, minor: number, patch: number];
 
-/**
- * The oldest OpenCode that loads the plugin. Its default export is a
- * `{ id, server, setup }` definition object, and 1.3.4 is the first release
- * whose loader reads `server` from an object; older ones call every export
- * as a function and reject it.
- */
 const OPENCODE_MIN_SUPPORTED_VERSION: OpenCodeVersion = [1, 3, 4];
 
-/**
- * Reads `opencode --version` output: "1.18.35", "2.0.22", or
- * "opencode v2.0.23" (the form 2.0.23 prints, found live in #4519).
- */
 export function parseOpenCodeVersion(output: string): OpenCodeVersion | null {
   const match = output.match(/^\s*(?:opencode2?\s+)?v?(\d+)\.(\d+)\.(\d+)/im);
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
@@ -65,10 +41,6 @@ function compareOpenCodeVersions(left: OpenCodeVersion, right: OpenCodeVersion):
   return 0;
 }
 
-/**
- * The newest OpenCode on PATH, or null when none answers `--version`.
- * OpenCode 2 installs its CLI as both `opencode` and `opencode2`.
- */
 export function detectOpenCodeVersion(): OpenCodeVersion | null {
   let newest: OpenCodeVersion | null = null;
   for (const name of ['opencode', 'opencode2']) {
@@ -88,7 +60,6 @@ export function detectOpenCodeVersion(): OpenCodeVersion | null {
   return newest;
 }
 
-/** OpenCode 1 when no CLI answers: that is the config every install wrote before. */
 function openCodePluginApiFor(version: OpenCodeVersion | null): OpenCodePluginApi {
   return version && version[0] >= 2 ? 2 : 1;
 }
@@ -135,10 +106,6 @@ export function addOpenCodePluginReference(config: OpenCodeConfig): OpenCodeConf
   };
 }
 
-/**
- * Remove memindex's entry from `plugin` (OpenCode 1) and `plugins`
- * (OpenCode 2), keeping every other entry. A key the config lacks stays absent.
- */
 export function removeOpenCodePluginReference(config: OpenCodeConfig): OpenCodeConfig {
   const next: OpenCodeConfig = { ...config };
   for (const key of ['plugin', 'plugins'] as const) {
@@ -156,25 +123,10 @@ function getOpenCodeMcpEntry(config: OpenCodeConfig): Record<string, unknown> {
     : {};
 }
 
-/**
- * Register memindex's MCP server in opencode.json as a local MCP server that
- * launches `node <absolute-path-to-mcp-server.cjs>` — OpenCode does NOT do
- * `${CLAUDE_PLUGIN_ROOT}` substitution, so the path must be baked absolute
- * (Rule B in install-paths.ts). Other MCP servers are preserved untouched.
- * Returns the config unchanged (no mcp entry) when the server script cannot be
- * resolved, so a broken build never corrupts the user's opencode.json.
- */
 export function addOpenCodeMcpReference(config: OpenCodeConfig): OpenCodeConfig {
   return addOpenCodeMcpReferenceWithStatus(config).config;
 }
 
-/**
- * `addOpenCodeMcpReference` plus whether this run actually resolved its own
- * `mcp-server.cjs`. The caller must not infer that from the resulting config:
- * a pre-existing `mcp["memindex"]` entry — stale, or pointing at an unrelated
- * existing file — would masquerade as a successful registration. Surfacing the
- * resolution outcome is what lets the install report partial failure honestly.
- */
 function addOpenCodeMcpReferenceWithStatus(
   config: OpenCodeConfig,
 ): { config: OpenCodeConfig; mcpServerResolved: boolean } {
@@ -206,10 +158,6 @@ function addOpenCodeMcpReferenceWithStatus(
   };
 }
 
-/**
- * Remove only memindex's MCP entry from opencode.json, preserving every other
- * MCP server. The `mcp` block itself is dropped when it becomes empty.
- */
 export function removeOpenCodeMcpReference(config: OpenCodeConfig): OpenCodeConfig {
   const existingMcp = getOpenCodeMcpEntry(config);
   if (!(OPENCODE_MCP_SERVER_KEY in existingMcp)) {
@@ -224,12 +172,6 @@ export function removeOpenCodeMcpReference(config: OpenCodeConfig): OpenCodeConf
   return next;
 }
 
-/**
- * OpenCode 1 gets the `plugin` entry every install has written. OpenCode 2
- * loads `plugins/memindex.js` from its plugin directory by itself and drops
- * a configured plugin path that is a file, warning "configured plugin path
- * must be a directory" on every start, so for 2 the entry is removed instead.
- */
 export function registerOpenCodePluginInConfig(api: OpenCodePluginApi = 1): number {
   const configPath = getOpenCodeConfigPath();
   const defaultConfig: OpenCodeConfig = {
@@ -247,14 +189,6 @@ export function registerOpenCodePluginInConfig(api: OpenCodePluginApi = 1): numb
 
     writeFileSync(configPath, `${JSON.stringify(updatedConfig, null, 2)}\n`, 'utf-8');
 
-    // Warn conservatively whenever this run could not resolve its own MCP
-    // server script. The final config is deliberately NOT consulted: a retained
-    // entry cannot be trusted as memindex's server just because its command
-    // names an existing file, and a stale entry must not be silently reported
-    // as a successful registration. The warning goes to stderr (captured by the
-    // installer's console buffer) as well as the log file, and the partial
-    // result is returned to the caller — a log-file-only warning plus a success
-    // exit would let the user believe the integration is complete.
     if (!mcpServerResolved) {
       const message = 'MCP server script not found — memindex MCP server could not be registered';
       logger.warn('OPENCODE', message, { path: configPath });
@@ -392,16 +326,6 @@ export function uninstallOpenCodePlugin(): number {
   return hasErrors ? 1 : 0;
 }
 
-/**
- * Strip memindex's context block from OpenCode's global AGENTS.md
- * (`~/.config/opencode/AGENTS.md`). Older installs wrote memory there, read
- * from the `opencode` project key, which nothing has written since #3803.
- * OpenCode loads that file for every project, so one stale block showed up in
- * all of them. The plugin now injects each project's own context into the
- * system prompt instead. The user's own content in the file stays, and a file
- * holding nothing else is removed. Returns false when the file could not be
- * read or rewritten.
- */
 export function removeContextBlockFromAgentsMd(): boolean {
   const agentsMdPath = getOpenCodeAgentsMdPath();
   if (!existsSync(agentsMdPath)) return true;
@@ -488,8 +412,6 @@ export async function installOpenCodeIntegration(): Promise<number> {
     return pluginResult;
   }
 
-  // The plugin injects each project's memory itself; a block an older install
-  // left in the global AGENTS.md would show stale memory in every project.
   const oldContextBlockRemoved = removeContextBlockFromAgentsMd();
   if (!oldContextBlockRemoved) {
     logger.warn('OPENCODE', 'Could not remove the old memindex block from the global AGENTS.md during install', {

@@ -15,7 +15,6 @@ interface Job {
   cleanup: () => void;
 }
 
-/** FIFO admission; a client belongs exclusively to one request until cleanup finishes. */
 export class CodexAppServerPool {
   private readonly clients: Client[];
   private readonly idle: Client[];
@@ -35,7 +34,6 @@ export class CodexAppServerPool {
     return this.withClient((client, signal) => client.runTurn({ ...options, signal }), options.signal);
   }
 
-  /** Start an operation only after admission, keeping queued cancellation separate from execution deadlines. */
   withClient<T>(run: (client: TurnClient, signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
     if (this.closed) return Promise.reject(new Error('Codex app-server pool closed'));
     if (signal?.aborted) return Promise.reject(signal.reason);

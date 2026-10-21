@@ -3,12 +3,6 @@ import { ChromaMcpManager } from './ChromaMcpManager.js';
 import { ChromaSyncState, ProjectWatermarks } from './ChromaSyncState.js';
 import { parseStringListField } from './string-list-field.js';
 import { ParsedObservation, ParsedSummary } from '../../sdk/parser.js';
-// SDK: keep SessionStore + parseFileList off the SDK's import graph.
-// Both come from the SQLite layer (`bun:sqlite`). The SDK never calls the
-// SQLite-only methods of ChromaSync, so a TYPE-ONLY import is sufficient —
-// the value-level use (parseFileList(...)) is loaded lazily inside the
-// methods that need it. Do NOT add `bun:sqlite` to
-// the SDK bundle externals — fix the import chain.
 import type { SessionStore as SessionStoreType } from '../sqlite/SessionStore.js';
 import { logger } from '../../utils/logger.js';
 import { ChromaCorruptCollectionError, ChromaUnavailableError } from '../worker/search/errors.js';
@@ -20,10 +14,6 @@ import { streamRows } from '../sqlite/stream-rows.js';
 
 type SessionStore = SessionStoreType;
 
-// Lazy CJS require so tsup (used by the SDK build) does not follow
-// these SQLite-coupled modules into the SDK bundle. Worker/Bun runtime
-// reaches them at first call; the SDK never calls the methods that
-// trigger these loads, so they never load in SDK consumers.
 const lazyCreateRequire = (): ((id: string) => unknown) => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const mod = require('module') as typeof import('module');
@@ -39,42 +29,16 @@ function loadFilesHelper(): typeof SqliteFilesModule {
   return _filesHelper;
 }
 
-// Exported for SDK Phase 6: the SDK builds ChromaDocument values from
-// Postgres observations (UUID id, content string, metadata bag) and calls
-// the now-public addDocuments() to index them. Shape is unchanged.
 export interface ChromaDocument {
   id: string;
   document: string;
   metadata: Record<string, string | number>;
 }
 
-/**
- * Why a backfill run stopped before attempting every row: the worker began
- * shutting down (local Chroma then refuses every write), Chroma refused
- * writes for MAX_CONSECUTIVE_BATCH_FAILURES rows in a row, or the collection
- * was dropped as corrupt mid-run (#3202). In the first two cases the rows stay
- * pending or above the watermark and the next run resumes from them; after a
- * drop, every project is rebuilt from zero.
- */
 export type BackfillAbortReason = 'shutdown' | 'write_failures' | 'collection_dropped';
 
-/**
- * 'completed' when a project's backfill attempted every row and every write
- * landed; 'rows_pending' when it attempted every row but some writes failed
- * (those rows stay pending and the next run retries only them); else why it
- * stopped early.
- */
 export type BackfillOutcome = 'completed' | 'rows_pending' | BackfillAbortReason;
 
-/**
- * Outcome of one backfillKind() pass (#4069). `writtenDocs` counts documents
- * that actually landed in Chroma — not rows planned — and `emptyRows` counts
- * rows with nothing to index (no title and no body), which are drained instead
- * of being reported missing on every sweep. `writeFailures` is true when some
- * row's write failed even though the pass walked every row: unlike
- * `abortReason`, it does not stop the pipeline, so the remaining kinds still
- * run and the project reports 'rows_pending' instead of 'completed' (#4264).
- */
 export interface BackfillKindResult {
   writtenDocs: number;
   emptyRows: number;
@@ -133,46 +97,26 @@ interface StoredUserPrompt {
   platform_source: string;
 }
 
-/**
- * Whether the worker has begun shutting down: local Chroma then refuses every
- * mutation (see {@link ChromaMcpManager.acceptsMutations}).
- */
 function shutdownBegan(): boolean {
   return !ChromaMcpManager.getInstance().acceptsMutations();
 }
 
-/**
- * Title and subtitle as one searchable text, or '' when the row has neither.
- * 'Untitled' is only the metadata placeholder for a missing title.
- */
 function observationTitleText(obs: Pick<StoredObservation, 'title' | 'subtitle'>): string {
   const title = obs.title?.trim() === 'Untitled' ? '' : obs.title?.trim() ?? '';
   return [title, obs.subtitle?.trim() ?? ''].filter(part => part.length > 0).join('\n');
 }
 
-// The embedding functions the pinned chroma-mcp (0.2.6) knows. It resolves the
-// name before checking whether the collection exists, so any other value would
-// fail every chroma_create_collection call, and with it every write.
 const CHROMA_MCP_EMBEDDING_FUNCTIONS: ReadonlySet<string> = new Set([
   'default', 'openai', 'cohere', 'jina', 'voyageai', 'roboflow',
 ]);
 
-// Chroma's error for an HNSW segment that can no longer apply its write-ahead
-// log (#3202). Only this proves the collection itself is broken: an
-// embedding-runtime failure (onnxruntime INVALID_PROTOBUF, #2371), a protobuf
-// import error or one bad metadata value also come back as a tool error, and
-// dropping every project's vectors for those would be wrong.
 const CORRUPT_SEGMENT_ERROR_SIGNATURE = 'Failed to apply logs to the hnsw segment writer';
-// A stuck segment fails every write, a fluke does not: the signature has to
-// repeat on this many distinct batches, with no successful write in between.
 const CORRUPT_SEGMENT_CONFIRMING_BATCHES = 2;
 
-/** Raw-document exhaustion for consumers that widen a filtered candidate window. */
 export interface ChromaQueryProgress {
   exhausted?: boolean;
 }
 
-/** The last corrupt collection this process dropped, for health reporting. */
 export interface ChromaCollectionDrop {
   collection: string;
   droppedAt: string;
@@ -180,37 +124,11 @@ export interface ChromaCollectionDrop {
   error: string;
 }
 
-/**
- * Chroma brute-forces the metadata-matched candidate set instead of walking the
- * HNSW graph, so a `where` clause costs ~30-50us per MATCHED document while an
- * unfiltered query is flat regardless of n_results. Measured on a 347k-doc
- * collection: unfiltered 0.15-0.29s for n_results 100..2000, versus 6.10s for
- * `where {project: <60% of corpus>}`.
- *
- * So over-fetch unfiltered and filter here. Over-fetching is close to free;
- * pushing a non-selective filter into chroma is not.
- */
 const CHROMA_OVERFETCH_FACTOR = 20;
 const CHROMA_OVERFETCH_CAP = 2000;
 
 type MetadataPredicate = (metadata: Record<string, unknown>) => boolean;
 
-/**
- * Build a client-side equivalent of a chroma `where` clause, or null if the
- * clause uses anything we do not evaluate identically to chroma.
- *
- * Deliberately narrow: equality (a literal or `$eq`) or membership (`$in`) on
- * strings, numbers or booleans, combined with `$and` / `$or`. That covers every
- * clause the search paths build, including the dual-project scoping
- * `{ $or: [{ project }, { merged_into_project: project }] }` that scopes nearly
- * every project search, in every stored spelling of the project (an `$in` once
- * a project has more than one, #3531). Everything else returns null so the
- * query goes to chroma unchanged: other operators ($ne, $nin, ranges), and the
- * shapes chroma itself rejects (a clause with more than one key, an `$and` /
- * `$or` with fewer than two clauses, an `$in` that is empty or mixes types), so
- * an invalid filter still fails the way it did. A wrong client-side filter
- * would silently drop results, which is far worse than a slow query.
- */
 function buildClientSidePredicate(where: unknown): MetadataPredicate | null {
   if (!where || typeof where !== 'object' || Array.isArray(where)) return null;
 
@@ -239,7 +157,6 @@ function buildClientSidePredicate(where: unknown): MetadataPredicate | null {
     ) {
       return null;
     }
-    // A document without the key never matches, exactly as in chroma.
     return metadata => allowed.includes(metadata[key]);
   }
   const expected = isOperatorObject && Object.keys(value).length === 1 && '$eq' in value
@@ -248,7 +165,6 @@ function buildClientSidePredicate(where: unknown): MetadataPredicate | null {
   if (!isMetadataScalar(expected)) {
     return null;
   }
-  // A document without the key never matches, exactly as in chroma.
   return metadata => metadata[key] === expected;
 }
 
@@ -256,7 +172,6 @@ function isMetadataScalar(value: unknown): value is string | number | boolean {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 }
 
-/** Bound parameters per pending-row lookup, well under SQLite's limit. */
 const PENDING_LOOKUP_CHUNK = 500;
 
 function selectInChunks<T>(ids: number[], select: (chunk: number[]) => T[]): T[] {
@@ -271,55 +186,20 @@ export class ChromaSync {
   private project: string;
   private collectionName: string;
   private collectionEnsuredGeneration = -1;
-  /**
-   * Where-clauses observed to be selective, keyed by clause signature.
-   *
-   * The over-fetch fast path is a net loss for a selective filter: it pays the
-   * unfiltered fetch AND the filtered query it was trying to avoid. One miss is
-   * enough to learn that, after which we go straight to chroma -- which is cheap
-   * for exactly these filters. Bounded so it cannot grow without limit.
-   */
   private selectiveFilters = new Map<string, number>();
   private static readonly SELECTIVE_FILTER_MEMO_CAP = 256;
   private collectionCreation: Promise<void> | null = null;
   private readonly BATCH_SIZE = 100;
-  // How many rows in a row may fail to write before a backfill run gives up
-  // (#3928). Set per run in ensureBackfilled and read by runBackfillPipeline.
   private readonly MAX_CONSECUTIVE_BATCH_FAILURES = 3;
 
-  /**
-   * Bumped when a corrupt collection is dropped. It invalidates every
-   * instance's ensure-collection cache at once, so nothing writes into the
-   * deleted collection, and stops backfill runs that were writing into it.
-   */
   private static collectionGeneration = 0;
 
-  /**
-   * Registered at worker startup so a drop outside a backfill sweep (a live
-   * write tripping it) can start the rebuild right away.
-   */
   private static backfillStore: SessionStore | null = null;
 
-  /**
-   * First document id of each distinct batch that failed with the corrupt
-   * segment signature since the collection's last successful write.
-   */
   private static corruptSegmentBatches = new Map<string, Set<string>>();
 
-  /**
-   * Collections dropped once already in this process. If the rebuilt
-   * collection fails the same way, Chroma itself is broken: report it rather
-   * than drop and rebuild in a loop.
-   */
   private static droppedCollections = new Set<string>();
 
-  /**
-   * Drop attempts whose delete call rejected, per collection, in this process.
-   * A rejection can follow a delete that committed (a request deadline) or a
-   * delete that never reached chroma-mcp (no connection yet), so a few are
-   * retried. Each one restarts the backfill sweep; once the budget is spent the
-   * collection counts as dropped, so a delete that keeps failing cannot loop.
-   */
   private static failedDropAttempts = new Map<string, number>();
   private static readonly MAX_FAILED_DROP_ATTEMPTS = 3;
 
@@ -333,7 +213,6 @@ export class ChromaSync {
     this.collectionName = `cm__${sanitized || 'unknown'}`;
   }
 
-  /** Public: SDK reuses the per-tenant collection name for raw queries. */
   public getCollectionName(): string {
     return this.collectionName;
   }
@@ -342,12 +221,10 @@ export class ChromaSync {
     ChromaSync.backfillStore = store;
   }
 
-  /** The last corrupt collection this process dropped, or null. */
   static getLastCollectionDrop(): ChromaCollectionDrop | null {
     return ChromaSync.lastCollectionDrop;
   }
 
-  // Public: SDK requires Chroma at construction.
   public async ensureCollectionExists(): Promise<void> {
     if (this.collectionEnsuredGeneration === ChromaSync.collectionGeneration) {
       return;
@@ -382,7 +259,6 @@ export class ChromaSync {
       if (!message.includes('already exists')) {
         throw error;
       }
-      // Collection already exists - this is the expected path after first creation
     }
 
     this.collectionEnsuredGeneration = ChromaSync.collectionGeneration;
@@ -400,12 +276,6 @@ export class ChromaSync {
     return message.includes(CORRUPT_SEGMENT_ERROR_SIGNATURE);
   }
 
-  /**
-   * A batch failed with the corrupt segment signature. Once that has happened
-   * on CORRUPT_SEGMENT_CONFIRMING_BATCHES distinct batches, drop the
-   * collection and throw ChromaCorruptCollectionError. Until then return, so
-   * the batch counts as an ordinary failed write.
-   */
   private async handleCorruptSegmentFailure(batch: ChromaDocument[], error: unknown): Promise<void> {
     const cause = error instanceof Error ? error : new Error(String(error));
     const failedBatches = ChromaSync.corruptSegmentBatches.get(this.collectionName) ?? new Set<string>();
@@ -432,29 +302,6 @@ export class ChromaSync {
     );
   }
 
-  /**
-   * Drop a collection whose HNSW segment is stuck (#3202) and rebuild it from
-   * SQLite, the source of truth. Every write to such a segment fails the same
-   * way and makes chroma-mcp replay its write-ahead log in memory (about
-   * 20 GB within 4 minutes on the reporting host), so retrying never helps.
-   *
-   * The collection is shared by every project, so every project is flagged
-   * for a rebuild from zero (see ChromaSyncState.resetForRebuild). Bumping
-   * the generation stops backfill runs still writing into the old collection;
-   * a running sweep then starts over, otherwise a new sweep starts here. If
-   * the worker stops first, the persisted flags make the next start rebuild.
-   *
-   * The rebuild is booked before the delete is sent, and the generation moves
-   * whether or not the call resolves: chroma-mcp can commit the delete and
-   * still reject the call (a request deadline on a large collection). Booked
-   * afterwards, a rejection left the watermarks claiming every row the
-   * dropped collection took with it, and semantic search lost them silently.
-   * A rejected delete is retried on a later failing batch, since it may never
-   * have reached chroma-mcp, but only MAX_FAILED_DROP_ATTEMPTS times, so a
-   * delete that keeps failing cannot restart the backfill sweep forever.
-   * chroma-mcp serves requests one at a time, so the rebuild's writes only
-   * run after a slow delete has finished.
-   */
   private async dropCorruptCollection(cause: Error): Promise<void> {
     const chromaMcp = ChromaMcpManager.getInstance();
     let documentCount: number | null = null;
@@ -525,9 +372,6 @@ export class ChromaSync {
 
     const facts = parseStringListField(obs.facts, 'facts', obs.id);
     const concepts = parseStringListField(obs.concepts, 'concepts', obs.id);
-    // parseFileList is SQLite-shaped (`bun:sqlite` in the import chain) —
-    // resolve it through the deferred loader so this method stays out of
-    // the SDK bundle's import graph.
     const filesHelper = loadFilesHelper();
     const files_read = filesHelper.parseFileList(obs.files_read);
     const files_modified = filesHelper.parseFileList(obs.files_modified);
@@ -583,10 +427,6 @@ export class ChromaSync {
       });
     });
 
-    // An observation with no narrative, text or facts still has a title. It
-    // used to produce no document at all, so it was never searchable while the
-    // watermark moved past it (#4069: over a third of one host's gap). Index
-    // its title and subtitle as one document instead.
     if (documents.length === 0) {
       const titleText = observationTitleText(obs);
       if (titleText) {
@@ -668,34 +508,11 @@ export class ChromaSync {
     return documents;
   }
 
-  /**
-   * Write `documents` to Chroma in BATCH_SIZE-sized batches.
-   *
-   * Returns the number of documents that were successfully written (or
-   * confirmed via delete+add reconcile). Per-batch failures are logged and
-   * the loop continues, so callers must use the returned count to advance
-   * their watermark, otherwise an interrupted backfill can mark unsynced
-   * records as synced. The one exception is a confirmed corrupt HNSW segment
-   * (#3202): the collection is dropped for a rebuild and this throws
-   * ChromaCorruptCollectionError, because retrying such a write never helps.
-   *
-   * Visibility: promoted from `private` to `public` for SDK Phase 6.
-   * The SDK indexes Postgres observations into Chroma using this same
-   * storage-agnostic document layer — same retry/dedupe semantics, same
-   * BATCH_SIZE. SQLite-shaped `syncObservation` is NOT reusable for the
-   * Postgres UUID path.
-   */
   public async addDocuments(documents: ChromaDocument[]): Promise<number> {
     if (documents.length === 0) {
       return 0;
     }
 
-    // SQLite FTS5's trigram tokenizer accepts NUL-containing TEXT but builds
-    // an index that subsequently fails PRAGMA quick_check / integrity_check as
-    // "malformed inverted index". Codex transcripts can legitimately contain
-    // NUL bytes copied from terminal or binary output, so sanitize at the last
-    // common boundary before every Chroma add/update path. U+FFFD preserves a
-    // visible boundary without making unrelated text run together.
     let nulSanitizedDocuments = 0;
     const safeDocuments = documents.map(document => {
       if (!document.document.includes('\0')) return document;
@@ -751,27 +568,11 @@ export class ChromaSync {
           metadatas: cleanMetadatas
         });
         written += batch.length;
-        // A write that lands proves the segment is not stuck.
         ChromaSync.corruptSegmentBatches.delete(this.collectionName);
       } catch (error) {
         const errMsg = error instanceof Error ? error.message : String(error);
         if (errMsg.includes('already exist')) {
           try {
-            // Reconcile without delete+add. Document IDs are deterministic
-            // (e.g. obs_<sqlite_id>_narrative), so every resync, backfill,
-            // retry, or interruption collides on the same IDs. HNSW deletions
-            // are soft-deletes: a delete+add cycle leaves the old graph nodes
-            // in link_lists.bin while appending new ones, so the on-disk index
-            // grows without bound and can exhaust disk/RAM.
-            //
-            // chroma_add_documents rejects the WHOLE batch when any single ID
-            // already exists, so a mixed batch may contain both colliding IDs
-            // and genuinely-new IDs. chroma_update_documents silently ignores
-            // IDs that are not already present, so a blanket update would
-            // overwrite the duplicates but never insert the new docs — while
-            // still advancing the watermark past them (data loss). So split
-            // the batch: update the existing IDs in place, add only the new
-            // ones, and count each part only if it actually succeeds.
             const existing = await chromaMcp.callTool('chroma_get_documents', {
               collection_name: this.collectionName,
               ids: batch.map(d => d.id),
@@ -846,31 +647,19 @@ export class ChromaSync {
     return written;
   }
 
-  /** Remove only disappeared fragments; surviving deterministic IDs update in place. */
   private async removeObsoleteFragments(docType: string, sqliteId: number, documents: ChromaDocument[]): Promise<void> {
     await this.ensureCollectionExists();
     const manager = ChromaMcpManager.getInstance();
-    // Query by sqlite_id alone: chromadb 1.5.9 evaluates an $and member over
-    // every document matching it before the selective condition narrows
-    // anything, so a doc_type prefix scanned ~1.2M observation docs per lookup
-    // and blew the chroma-mcp 60s timeout on a cold page cache (#4682).
-    // doc_type still matters — observation and session_summary ids overlap —
-    // so it is filtered client-side below.
     const existing = await manager.callTool('chroma_get_documents', {
       collection_name: this.collectionName,
       where: { sqlite_id: sqliteId },
       include: ['metadatas'],
     });
-    // MCP transport success can still decode to null (empty/non-JSON content).
-    // Only a valid id list paired with same-length metadatas proves which
-    // fragments exist and which are this docType's; failures must leave the
-    // durable reconciliation flag set for the next backfill.
     const response = (existing && typeof existing === 'object' ? existing : {}) as { ids?: unknown; metadatas?: unknown };
     const ids = response.ids;
     const metadatas = response.metadatas;
     if (!Array.isArray(ids)
       || !ids.every(id => typeof id === 'string' && id.length > 0)
-      // An empty id list has nothing to delete, with or without metadatas.
       || (ids.length > 0 && (!Array.isArray(metadatas) || metadatas.length !== ids.length))) {
       throw new Error('Chroma fragment lookup did not return a valid document ID list with metadatas');
     }
@@ -897,8 +686,6 @@ export class ChromaSync {
       id: observationId,
       memory_session_id: memorySessionId,
       project: project,
-      // New local observations have neither; a replicated row passes its
-      // stored values so these documents match what backfill writes.
       merged_into_project: obs.merged_into_project ?? null,
       platform_source: platformSource ? normalizePlatformSource(platformSource) : normalizePlatformSource(undefined),
       text: obs.text ?? null,
@@ -922,11 +709,6 @@ export class ChromaSync {
       project
     });
 
-    // Only advance the watermark on a confirmed full write. addDocuments() now
-    // returns a written count and tolerates per-batch failures, so a transient
-    // Chroma error must NOT mark this observation as synced — otherwise the
-    // backfill pass on next boot will skip past it (CodeRabbit review on PR
-    // #2282).
     if (replaceExisting) ChromaSyncState.markFragmentReconciliation(project, 'observations', observationId);
     if (ChromaSyncState.needsFragmentReconciliation(project, 'observations', observationId)) {
       await this.removeObsoleteFragments('observation', observationId, documents);
@@ -937,9 +719,6 @@ export class ChromaSync {
       ChromaSyncState.clearPending(project, 'observations', [observationId]);
       ChromaSyncState.bump(project, 'observations', observationId);
     } else {
-      // Not bumping is not enough: the watermark is a high-water mark, so the
-      // next row that does write would skip past this one for good (#3917).
-      // Record it as pending so the backfill retries it, like backfillKind().
       ChromaSyncState.markPending(project, 'observations', [observationId]);
       logger.warn('CHROMA_SYNC', 'Observation watermark bump skipped — partial write, row marked pending', {
         observationId,
@@ -984,7 +763,6 @@ export class ChromaSync {
       project
     });
 
-    // Only bump on a confirmed full write — see syncObservation() for rationale.
     if (replaceExisting) ChromaSyncState.markFragmentReconciliation(project, 'summaries', summaryId);
     if (ChromaSyncState.needsFragmentReconciliation(project, 'summaries', summaryId)) {
       await this.removeObsoleteFragments('session_summary', summaryId, documents);
@@ -1032,7 +810,7 @@ export class ChromaSync {
   ): Promise<void> {
     const stored: StoredUserPrompt = {
       id: promptId,
-      content_session_id: '', // Not needed for Chroma sync
+      content_session_id: '',
       prompt_number: promptNumber,
       prompt_text: promptText,
       created_at_epoch: createdAtEpoch,
@@ -1048,7 +826,6 @@ export class ChromaSync {
       project
     });
 
-    // Only bump on a confirmed full write — see syncObservation() for rationale.
     const written = await this.addDocuments([document]);
     if (written === 1) {
       ChromaSyncState.clearPending(project, 'prompts', [promptId]);
@@ -1156,10 +933,6 @@ export class ChromaSync {
 
   async bootstrapWatermarksFromChroma(project: string, store: SessionStore): Promise<void> {
     const existing = await this.getExistingChromaIds(project);
-    // A row can span several Chroma documents. Seeing one fragment is not
-    // proof the others landed before a restart or a lost watermark file.
-    // Stream source rows so checking completeness does not materialize the
-    // whole project's text in memory.
     const completeRows = <T extends { id: number }>(
       sql: string,
       existingIds: Set<number>,
@@ -1218,13 +991,6 @@ export class ChromaSync {
     });
   }
 
-  /**
-   * Backfill one project's rows above its watermarks. Resolves 'completed' when
-   * every row's documents actually landed, 'rows_pending' when every row was
-   * attempted but some writes failed, otherwise why the run stopped early (a
-   * worker shutdown, repeated write failures, or a dropped collection). The
-   * next run resumes from the watermarks and pending rows.
-   */
   async ensureBackfilled(project: string, store: SessionStore): Promise<BackfillOutcome> {
     if (shutdownBegan()) {
       logger.info('CHROMA_SYNC', 'Backfill skipped: worker shutdown began', { project });
@@ -1235,8 +1001,6 @@ export class ChromaSync {
     try {
       await this.ensureCollectionExists();
     } catch (error) {
-      // stop() can begin while the create call is in flight; Chroma then
-      // refuses it. That is an interrupted run, not a failed one.
       if (shutdownBegan()) {
         logger.info('CHROMA_SYNC', 'Backfill stopped: worker shutdown began', { project });
         return 'shutdown';
@@ -1246,9 +1010,6 @@ export class ChromaSync {
 
     const rebuilding = ChromaSyncState.isRebuildPending(project);
     if (rebuilding) {
-      // This project's documents went with a dropped corrupt collection
-      // (#3202). Start from zero: live writes may have bumped its watermark
-      // since the drop, and that must not hide older rows from the rebuild.
       ChromaSyncState.resetForRebuild(project);
       logger.info('CHROMA_SYNC', 'Rebuilding project from SQLite after a corrupt collection was dropped', { project });
     }
@@ -1256,9 +1017,6 @@ export class ChromaSync {
 
     try {
       const outcome = await this.runBackfillPipeline(store, project, watermarks);
-      // A rebuild is done once every row was attempted. Rows that failed are
-      // pending, and finishRebuild keeps them; restarting the rebuild from
-      // zero would re-embed the whole project just to retry those rows.
       if (rebuilding && (outcome === 'completed' || outcome === 'rows_pending')) {
         ChromaSyncState.finishRebuild(project);
       }
@@ -1287,9 +1045,6 @@ export class ChromaSync {
       return prompts.abortReason;
     }
 
-    // An isolated write failure stops neither its own kind's run nor the kinds
-    // after it: the failed rows stay pending for the next sweep, and the
-    // project reports 'rows_pending' rather than claiming it finished (#4264).
     const writeFailures = observations.writeFailures || summaries.writeFailures || prompts.writeFailures;
 
     logger.info('CHROMA_SYNC',
@@ -1307,27 +1062,6 @@ export class ChromaSync {
     return writeFailures ? 'rows_pending' : 'completed';
   }
 
-  /**
-   * Shared batch/watermark loop for all three backfill kinds. Returns how
-   * many documents actually landed, how many rows were drained as empty,
-   * whether any row's write failed, and why the run stopped early, if it did
-   * (worker shutdown, the consecutive-failure guard, or a dropped collection).
-   * Isolated write failures do not stop the run: the kind reports them via
-   * `writeFailures` instead of `abortReason`, so the pipeline keeps going and
-   * the project is reported as 'rows_pending' rather than claimed complete
-   * while a document is missing.
-   *
-   * Watermark durability is row-atomic, not batch-atomic: one observation or
-   * summary can expand into several Chroma documents and span multiple
-   * BATCH_SIZE writes. We only clear pending state and bump the row watermark
-   * after every document for that row lands, otherwise a later batch failure or
-   * restart can strand the tail of a split row forever.
-   *
-   * Abort state is local to this call's return value, not an instance field:
-   * backfillAllProjects runs several projects concurrently on one ChromaSync
-   * instance, so a shared flag would let one project's abort spuriously stop
-   * another (#4069).
-   */
   private async backfillKind<T extends { id: number }>(
     rows: T[],
     formatDocs: (row: T) => ChromaDocument[],
@@ -1339,11 +1073,6 @@ export class ChromaSync {
       try {
         rowsWithDocs.push({ row, docs: formatDocs(row) });
       } catch (error) {
-        // A single unformattable row (e.g. a malformed JSON column) must not
-        // abort the whole backfill. Skip and log it so the rest of the run
-        // proceeds. Mark the id pending so a later higher-id row that advances
-        // the watermark does not strand it: the pending path re-fetches it on
-        // the next run, which self-heals once its format issue is resolved.
         ChromaSyncState.markPending(backfillProject, kind, [row.id]);
         logger.warn('CHROMA_SYNC', 'Skipped unformattable row during backfill', {
           project: backfillProject,
@@ -1358,8 +1087,6 @@ export class ChromaSync {
     let emptyRows = 0;
     let consecutiveFailures = 0;
     let hadWriteFailures = false;
-    // A corrupt collection dropped mid-run (#3202) took this run's writes with
-    // it; nothing may be bumped after that, since every project is rebuilt.
     const generation = ChromaSync.collectionGeneration;
     const collectionDropped = (): BackfillKindResult | null => {
       if (ChromaSync.collectionGeneration === generation) {
@@ -1393,10 +1120,6 @@ export class ChromaSync {
         }
       }
       if (docs.length === 0) {
-        // Nothing to index at all: no title and no body (a title-only
-        // observation still gets its title document). Drain the row so it
-        // stops being reported missing on every sweep; it is vacuously synced
-        // and counted in the completion log (#4069).
         ChromaSyncState.clearPending(backfillProject, kind, [row.id]);
         ChromaSyncState.bump(backfillProject, kind, row.id);
         emptyRows += 1;
@@ -1405,11 +1128,8 @@ export class ChromaSync {
 
       let rowComplete = true;
       for (let i = 0; i < docs.length; i += this.BATCH_SIZE) {
-        // Checked before every batch, not once per row: a row can span
-        // several batches, and shutdown can begin between any two of them.
         if (shutdownBegan()) {
           if (i > 0) {
-            // Part of this row landed; keep it pending like any partial write.
             ChromaSyncState.markPending(backfillProject, kind, [row.id]);
           }
           rowComplete = false;
@@ -1427,9 +1147,6 @@ export class ChromaSync {
         }
         processedDocs += batch.length;
         writtenDocs += writtenInBatch;
-        // Only advance the watermark for documents that actually landed in
-        // Chroma. addDocuments() logs and continues on per-batch failures, so a
-        // partial write must not mark unwritten docs as synced.
         if (writtenInBatch < batch.length) {
           ChromaSyncState.markPending(backfillProject, kind, [row.id]);
           logger.debug('CHROMA_SYNC', 'Recorded pending watermark gap for failed/partial row batch', {
@@ -1452,10 +1169,6 @@ export class ChromaSync {
       }
 
       if (!rowComplete) {
-        // Once the worker begins shutting down, local Chroma refuses every
-        // write (#4069), including one already in flight. Stop the run rather
-        // than walking the remaining rows through the same refusal; they stay
-        // above the watermark or pending and the next start resumes from them.
         if (shutdownBegan()) {
           logger.info('CHROMA_SYNC', 'Backfill stopped: worker shutdown began', {
             project: backfillProject,
@@ -1468,12 +1181,6 @@ export class ChromaSync {
 
         consecutiveFailures += 1;
         hadWriteFailures = true;
-        // A write that fails for several rows in a row is not a per-row
-        // problem, it is Chroma refusing writes. Walking every remaining row
-        // through the same failure logs one identical error per row (millions
-        // of lines on a large store, #3928) and never advances anything, so
-        // stop this run here. Nothing is lost: the rows keep their pending
-        // marks or stay above the watermark and the next backfill retries them.
         if (consecutiveFailures >= this.MAX_CONSECUTIVE_BATCH_FAILURES) {
           logger.error('CHROMA_SYNC', 'Backfill stopped after repeated batch failures', {
             project: backfillProject,
@@ -1495,20 +1202,9 @@ export class ChromaSync {
       ChromaSyncState.bump(backfillProject, kind, row.id);
     }
 
-    // A run that walked every row but lost some to isolated write failures is
-    // not a completed backfill: the failed rows stay pending for the next run,
-    // but a document is still missing now. Report that without aborting the
-    // pipeline, so the remaining kinds still run (#4264).
     return { writtenDocs, emptyRows, abortReason: null, writeFailures: hadWriteFailures };
   }
 
-  /**
-   * One-time recovery (#4069). Before title documents existed, an observation
-   * with no narrative, text or facts produced no document while the watermark
-   * still moved past it, so it is neither indexed nor pending. Mark every such
-   * row at or below the watermark pending, once per project, so this backfill
-   * indexes its title. Rows above the watermark are picked up anyway.
-   */
   private requeueTitleOnlyObservationsOnce(db: SessionStore, project: string, watermark: number): void {
     if (ChromaSyncState.isTitleOnlyRequeued(project)) {
       return;
@@ -1551,7 +1247,6 @@ export class ChromaSync {
     `).all(backfillProject, watermark) as StoredObservation[];
     let pendingRows: StoredObservation[] = [];
     if (pendingIds.length > 0) {
-      // In chunks: an import can leave more pending ids than SQLite binds in one statement.
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
           SELECT
             o.*,
@@ -1605,7 +1300,6 @@ export class ChromaSync {
     `).all(backfillProject, watermark) as StoredSummary[];
     let pendingRows: StoredSummary[] = [];
     if (pendingIds.length > 0) {
-      // In chunks: an import can leave more pending ids than SQLite binds in one statement.
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
           SELECT
             ss.*,
@@ -1661,7 +1355,6 @@ export class ChromaSync {
     `).all(backfillProject, watermark) as StoredUserPrompt[];
     let pendingRows: StoredUserPrompt[] = [];
     if (pendingIds.length > 0) {
-      // In chunks: an import can leave more pending ids than SQLite binds in one statement.
       pendingRows = selectInChunks(pendingIds, chunk => db.db.prepare(`
           SELECT
             up.*,
@@ -1725,8 +1418,6 @@ export class ChromaSync {
     };
 
     try {
-      // Fast path: keep a non-selective filter out of chroma by over-fetching
-      // unfiltered and applying the clause here (see CHROMA_OVERFETCH_FACTOR).
       const predicate = whereFilter && limit > 0 ? buildClientSidePredicate(whereFilter) : null;
       const filterKey = whereFilter ? JSON.stringify(whereFilter) : '';
       const knownSurvivors = this.selectiveFilters.get(filterKey);
@@ -1735,8 +1426,6 @@ export class ChromaSync {
           Math.max(limit * CHROMA_OVERFETCH_FACTOR, limit),
           CHROMA_OVERFETCH_CAP
         );
-        // Only ids, metadatas and distances are read below, so the (up to
-        // CHROMA_OVERFETCH_CAP) document texts are not worth shipping over MCP.
         const raw: any = await runQuery(overfetch, undefined, ['metadatas', 'distances']);
         const rawIds = raw?.ids?.[0] || [];
         const rawMetadatas = raw?.metadatas?.[0] || [];
@@ -1756,14 +1445,8 @@ export class ChromaSync {
           ids: [keptIds], metadatas: [keptMetadatas], distances: [keptDistances]
         });
 
-        // Enough survivors means the filter was not selective and the fast path
-        // is sound. Too few means it WAS selective -- the case SearchManager
-        // pushes into chroma so small projects are not crowded out of the top-N
-        // -- and chroma handles a selective filter cheaply. So fall through.
         if (filtered.ids.length >= limit) {
           this.selectiveFilters.delete(filterKey);
-          // A full unique-row window can still hide later rows, even when the
-          // over-fetch reached the end of the raw document list.
           if (progress) progress.exhausted = rawIds.length < overfetch && filtered.ids.length <= limit;
           return {
             ids: filtered.ids.slice(0, limit),
@@ -1783,8 +1466,8 @@ export class ChromaSync {
       const errorMessage = error instanceof Error ? error.message : String(error);
 
       const isConnectionError =
-        errorMessage.includes('ECONNREFUSED') || // [ANTI-PATTERN IGNORED]: ChromaMcpManager.callTool re-wraps transport failures as plain Errors, so the Node error code only survives in the message text; the full error object is logged below.
-        errorMessage.includes('ENOTFOUND') || // [ANTI-PATTERN IGNORED]: same MCP transport re-wrapping as above; no structured code field is available on the re-wrapped error.
+        errorMessage.includes('ECONNREFUSED') ||
+        errorMessage.includes('ENOTFOUND') ||
         errorMessage.includes('fetch failed') || 
         errorMessage.includes('subprocess closed') || 
         errorMessage.includes('timed out'); 
@@ -1800,8 +1483,6 @@ export class ChromaSync {
       throw error;
     }
 
-    // Use raw fragments, not deduplicated row IDs: one observation can occupy
-    // many document slots, so a short unique-ID list does not imply exhaustion.
     if (progress) progress.exhausted = (results?.ids?.[0]?.length ?? 0) < limit;
     return this.deduplicateQueryResults(results);
   }
@@ -1848,29 +1529,10 @@ export class ChromaSync {
     return { ids, distances, metadatas };
   }
 
-  /** Maximum number of concurrent project backfills to run at once. */
   private static readonly BACKFILL_CONCURRENCY_LIMIT = 3;
 
-  /** Guard flag to prevent overlapping backfill runs from fire-and-forget callers. */
   private static backfillInProgress = false;
 
-  /**
-   * Backfill every project that has indexable rows in SQLite (observations,
-   * summaries or session-joined prompts) but may be missing from Chroma.
-   * Uses a single shared ChromaSync('memindex') instance and Chroma connection.
-   * Per-project scoping is passed as a parameter to ensureBackfilled(), avoiding
-   * instance state mutation. All documents land in the cm__memindex collection
-   * with project scoped via metadata, matching how DatabaseManager and SearchManager operate.
-   * Designed to be called fire-and-forget on worker startup.
-   *
-   * Concurrency: processes at most BACKFILL_CONCURRENCY_LIMIT projects in parallel
-   * to bound CPU and memory pressure from concurrent Chroma embedding operations.
-   * A re-entrant guard prevents overlapping backfill runs from accumulating.
-   *
-   * Resolves true only when every project's backfill finished; false when a
-   * project failed or stopped early, when the sweep stopped for a worker
-   * shutdown, or when another sweep was already running.
-   */
   static async backfillAllProjects(store: SessionStore): Promise<boolean> {
     if (ChromaSync.backfillInProgress) {
       logger.info('CHROMA_SYNC', 'Backfill already in progress, skipping duplicate run');
@@ -1885,9 +1547,6 @@ export class ChromaSync {
         if (ChromaSync.collectionGeneration === generation) {
           return completed;
         }
-        // A corrupt collection was dropped during this sweep (#3202) and took
-        // its work with it, so start over and rebuild every project. Each
-        // collection is dropped at most once per process, so this is bounded.
         logger.info('CHROMA_SYNC', 'Collection dropped during the backfill sweep; rebuilding every project');
       }
     } finally {
@@ -1900,10 +1559,6 @@ export class ChromaSync {
     const completed: string[] = [];
     const incomplete: string[] = [];
 
-    // Enumerate the union of projects across all three indexed tables
-    // (#4069): a project with only summaries or session-joined prompts —
-    // or an empty-string project — never appeared in the old
-    // observations-only list, so its rows were never backfill candidates.
     const projects = store.db.prepare(`
       SELECT DISTINCT project FROM (
         SELECT project FROM observations WHERE project IS NOT NULL
@@ -1939,11 +1594,6 @@ export class ChromaSync {
       logger.info('CHROMA_SYNC', 'Bootstrap complete — incremental backfills will use watermarks');
     }
 
-    // Process projects in chunks of BACKFILL_CONCURRENCY_LIMIT to bound
-    // CPU/memory pressure from concurrent Chroma embedding operations.
-    // Each chunk runs its projects in parallel; we wait for the entire chunk
-    // before starting the next one. Simple and predictable — no semaphore
-    // overhead, no unbounded fan-out.
     const concurrency = ChromaSync.BACKFILL_CONCURRENCY_LIMIT;
     for (let i = 0; i < projects.length; i += concurrency) {
       if (shutdownBegan()) {
@@ -1972,10 +1622,7 @@ export class ChromaSync {
           } else {
             logger.error('CHROMA_SYNC', `Backfill failed for project: ${project}`, { error: String(error) });
           }
-          // Continue to next chunk — don't let one failure stop others
         } else if (result.value !== 'completed') {
-          // backfillKind already logged why it stopped; record the project
-          // so the sweep does not claim it finished (#4069).
           incomplete.push(project);
         } else {
           completed.push(project);
@@ -2012,22 +1659,12 @@ export class ChromaSync {
       for (let i = 0; i < sqliteIds.length; i += this.BATCH_SIZE) {
         const idBatch = sqliteIds.slice(i, i + this.BATCH_SIZE);
 
-        // Query by sqlite_id alone (#4682): chromadb 1.5.9 evaluates an $and
-        // member over every document matching it before the selective
-        // condition or the limit narrows anything, which cost ~33s per call on
-        // a cold page cache and timed out worktree adoption. doc_type still
-        // matters — observation and session_summary ids overlap — so it is
-        // filtered client-side here; without that a sibling type's document
-        // would get stamped with merged_into_project.
         const existing = await chromaMcp.callTool('chroma_get_documents', {
           collection_name: this.collectionName,
           where: { sqlite_id: { $in: idBatch } },
           include: ['metadatas']
         }) as { ids?: string[]; metadatas?: Array<Record<string, any> | null> };
 
-        // The client-side doc_type filter needs one metadata entry per id; a
-        // short or missing list would silently skip documents while callers
-        // count every requested row as patched, so fail fast instead.
         const allIds = existing?.ids ?? [];
         const allMetadatas = existing?.metadatas;
         if (allIds.length > 0 && (!Array.isArray(allMetadatas) || allMetadatas.length !== allIds.length)) {
@@ -2039,9 +1676,6 @@ export class ChromaSync {
         }
         if (keep.length === 0) continue;
 
-        // Adoption re-sends rows it already merged on every start, and synced
-        // documents already carry merged_into_project, so only write the ones
-        // whose value would change.
         const staleIds: string[] = [];
         const staleMetadatas: Array<Record<string, any>> = [];
         keep.forEach(k => {

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import {
   PostgresObservationGenerationJobEventsRepository,
   PostgresObservationGenerationJobRepository,
@@ -26,8 +24,6 @@ export interface ReindexObservationInput {
   apiKeyId?: string | null;
   actorId?: string | null;
   requestId?: string | null;
-  // Set when the caller's key is limited to one project; the observation must
-  // belong to it.
   allowedProjectId?: string | null;
 }
 
@@ -36,11 +32,6 @@ export type ReindexObservationResult =
   | { kind: 'forbidden' }
   | { kind: 'queued'; outbox: PostgresObservationGenerationJob; enqueueState: EnqueueOutcome };
 
-/**
- * Records an `observation_reindex` outbox row and publishes it on the reindex
- * lane. The observation is looked up by id AND team, so another team's id is
- * indistinguishable from a missing one.
- */
 export class ReindexObservationService {
   constructor(private readonly options: ReindexObservationServiceOptions) {}
 
@@ -59,9 +50,6 @@ export class ReindexObservationService {
     if (!observation) return { kind: 'not_found' };
 
     const outboxId = newId();
-    // Each request is its own job, so the job type carries the id: the
-    // idempotency key would otherwise collapse a second reindex of the same
-    // observation into the first, finished row.
     const jobType = `${REINDEX_JOB_TYPE}:${outboxId}`;
     const bullmqJobId = buildServerJobId({
       kind: 'reindex', team_id: input.teamId, project_id: projectId,

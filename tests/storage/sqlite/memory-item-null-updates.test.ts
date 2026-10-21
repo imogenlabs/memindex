@@ -79,8 +79,6 @@ describe('nullable memory item updates', () => {
     const project = new ProjectsRepository(db).create({ name: 'project' });
     const session = new ServerSessionsRepository(db).create({ projectId: project.id });
     const repo = new MemoryItemsRepository(db);
-    // The repository contract allows these rows, including records predating
-    // the public creation check. An unrelated edit does not clear content.
     const item = repo.create({ projectId: project.id, kind: 'manual', type: 'note' });
     let patchHandler: any;
     const app = { get() {}, post() {}, patch(path: string, ...handlers: any[]) { if (path === '/v1/memories/:id') patchHandler = handlers.at(-1); } };

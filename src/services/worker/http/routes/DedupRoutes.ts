@@ -10,24 +10,7 @@ import {
 
 const resolveCandidateSchema = z.object({ status: z.enum(DEDUP_CANDIDATE_VERDICTS) });
 
-/**
- * #3038 near-duplicate dedup surfaces:
- *  - GET  /api/dedup/candidates?project=&limit=&status=  — read-only list of Tier-1
- *    review-only near-dup candidates (joined to both observation titles).
- *  - POST /api/dedup/candidates/:id/resolve  {status: distinct|dismissed}  — record
- *    a reviewer's verdict; a rescan never resets it (UNIQUE pair + INSERT OR IGNORE).
- *  - POST /api/dedup/scan  — opt-in idempotent backfill of the IDF model +
- *    full-corpus candidate sweep across all projects.
- * All are thin wrappers over tested SessionStore methods.
- *
- * Trust model: like every other worker route, these are guarded only by the
- * worker's 127.0.0.1 binding + localhost CORS — any local process can reach
- * them. GET candidates exposes observation titles project-wide; no per-route
- * auth, consistent with DataRoutes/SearchRoutes/MemoryRoutes.
- */
 export class DedupRoutes extends BaseRouteHandler {
-  // Single-flight guard: the scan is an expensive full-corpus, event-loop-blocking
-  // operation; reject overlapping runs instead of compounding CPU/memory pressure.
   private static scanInProgress = false;
 
   constructor(private dbManager: DatabaseManager) {
@@ -70,8 +53,6 @@ export class DedupRoutes extends BaseRouteHandler {
   });
 
   private handleScan = this.wrapHandler(async (_req: Request, res: Response): Promise<void> => {
-    // Scan MUTATES observation rows (title_norm_key) — gate on the feature flag so a
-    // disabled install stays byte-identical to legacy behavior.
     if (!this.dbManager.getSessionStore().isDedupEnabled()) {
       res.status(409).json({ error: 'dedup_disabled', message: 'Set MEMINDEX_DEDUP_ENABLED=true before running a dedup scan.' });
       return;

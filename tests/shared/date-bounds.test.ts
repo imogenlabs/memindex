@@ -30,7 +30,6 @@ describe('resolveDateBound', () => {
   });
 });
 
-// The child process enforces a non-UTC timezone independently of the parent runner.
 describe('whitespace-padded date bounds', () => {
   it('normalizes both boundaries before parsing a date-only string', () => {
     const midnight = Date.parse('2025-01-01T00:00:00.000Z');

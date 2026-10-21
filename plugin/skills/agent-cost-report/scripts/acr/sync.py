@@ -8,8 +8,8 @@ import hashlib
 import os
 import shutil
 
-SKILL_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))     # plugin/skills/agent-cost-report
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(SKILL_DIR)))                      # the checkout holding plugin/
+SKILL_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(SKILL_DIR)))
 if os.path.basename(os.path.dirname(os.path.dirname(SKILL_DIR))) != "plugin":
     REPO_ROOT = os.path.dirname(REPO_ROOT)
 MIRRORS = ("integrations/cursor", "integrations/grok-bot", "integrations/cowork", "integrations/openclaw")
@@ -45,7 +45,7 @@ def sha256(path):
 def write_checksums(root=SKILL_DIR):
     """sha256sum-compatible CHECKSUMS.txt next to SKILL.md so drift shows in git diffs."""
     lines = [f"{sha256(os.path.join(root, rel))}  {rel}" for rel in shipped_files(root)]
-    with open(os.path.join(root, CHECKSUMS), "w", encoding="utf-8", newline="\n") as fh: fh.write("\n".join(lines) + "\n")   # LF on every OS
+    with open(os.path.join(root, CHECKSUMS), "w", encoding="utf-8", newline="\n") as fh: fh.write("\n".join(lines) + "\n")
     return lines
 
 

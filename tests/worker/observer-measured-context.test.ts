@@ -2,12 +2,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } fr
 import type { ActiveSession, ConversationMessage } from '../../src/services/worker-types.js';
 import type { ProviderQueryResult } from '../../src/services/worker/OpenAICompatibleProvider.js';
 
-// #2957: the generation budget reads the context the provider actually
-// measured, not only the character proxy. The proxy misses the system prompt
-// and tool schemas a provider adds. The Claude half of these checks lives in
-// claude-provider-response-pacing.test.ts, next to its fake SDK.
-
-// bun's mock.module is process-global and sticky; snapshot and restore it.
 const actualContextGenerator = { ...(await import('../../src/services/context-generator.js')) };
 mock.module('../../src/services/context-generator.js', () => ({
   ...actualContextGenerator,
@@ -65,7 +59,6 @@ function observation(i: number) {
   return { type: 'observation', tool_name: 'Read', tool_input: { file_path: `/repo/file-${i}.ts` }, tool_response: 'contents', prompt_number: 2 };
 }
 
-/** A buffer with claim semantics: a message stays pending until confirmed. */
 function makeQueue(session: ActiveSession, messages: unknown[]) {
   const pending = [...messages];
   let claimed = false;
@@ -90,7 +83,6 @@ function makeQueue(session: ActiveSession, messages: unknown[]) {
   };
 }
 
-/** Replies with the prompt-token readings it is given, one per request. */
 class MeasuringProvider extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
   protected readonly providerName = 'TestProvider';
   protected readonly syntheticIdPrefix = 'test';
@@ -135,7 +127,6 @@ beforeEach(() => {
     spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
       MEMINDEX_TIER_ROUTING_ENABLED: 'false',
-      // A known 200k window keeps the budget at the 400k-char default.
       MEMINDEX_OBSERVER_CONTEXT_WINDOW: '200000',
     })),
     spyOn(logger, 'debug').mockImplementation(() => {}),
@@ -190,8 +181,6 @@ describe('an HTTP provider feeds prompt_tokens into the budget', () => {
         MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS: maxChars,
       }));
       const session = makeSession();
-      // Cross the overridden generation budget without invoking the separate
-      // field-compression request (fields above 16k chars are optimized first).
       const queue = makeQueue(session, [
         { ...observation(0), tool_response: 'x'.repeat(12_000) }, observation(1),
       ]);
@@ -208,19 +197,16 @@ describe('an HTTP provider feeds prompt_tokens into the budget', () => {
   it('recycles before the next send once a reply reports a context past the budget', async () => {
     const session = makeSession();
     const queue = makeQueue(session, [observation(0), observation(1), observation(2)]);
-    // A first observation (the init prompt rides on it) whose request read 150k tokens.
     const provider = new MeasuringProvider(queue, [150_000]);
 
     await provider.startSession(session);
 
-    // The second observation was never sent: the generation retired first.
     expect(provider.requests).toBe(1);
     expect(session.abortReason).toBe('overflow:recycle');
     expect(queue.pending).toHaveLength(2);
   });
 
   it('ignores the init reading, so an oversized init cannot recycle every fresh generation', async () => {
-    // Only a separate init request has a reading of its own.
     spies[1].mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
       MEMINDEX_TIER_ROUTING_ENABLED: 'false',

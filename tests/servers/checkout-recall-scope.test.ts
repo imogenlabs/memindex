@@ -21,9 +21,6 @@ const root = resolve(import.meta.dir, '../..');
 describe('MCP recall after a checkout is renamed', () => {
   it('opens old search results with the current project through timeline and details', async () => {
     ModeManager.getInstance().loadMode('code');
-    // The child Git ceiling keeps the fixture's former folder name "api"
-    // independent of any enclosing repository.
-    // Retain fixtures: this task permits no deletes outside the worktree.
     const home = mkdtempSync(join(tmpdir(), 'memindex-recall-scope-'));
     const cwd = join(home, 'api');
     const data = join(home, 'data');
@@ -108,8 +105,6 @@ describe('MCP recall after a checkout is renamed', () => {
         expect(result.content[0].text).toContain('CURRENT_PROJECT_EVIDENCE');
         expect(result.content[0].text).not.toContain('UNRELATED_EVIDENCE');
       }
-      // Only the external vector transport is substituted; hydration and the
-      // timeline window still read SQLite. The query has no keyword match.
       const semantic = new SearchManager(new SessionSearch(store.db), store, {
         queryChroma: async () => ({ ids: [oldId], distances: [0], metadatas: [{ created_at_epoch: epoch }] }),
       } as any, new FormattingService(), new TimelineService());

@@ -1,19 +1,3 @@
-// Regression tests for #3609 slice A (plan-21 step 2): nothing recorded which
-// binary version last wrote the database, so an older binary could open a
-// newer schema and run its DDL over it. The #3609 timeline has the live case:
-// a 13.4.2 copy inside a Claude Desktop sandbox reopened a schema-49 DB, ran
-// its v7 rebuild, and dropped discovery_tokens, ON UPDATE CASCADE and the
-// three session_summaries FTS triggers — 15 days of silent summary loss.
-//
-// The stamp is the highest SessionStore migration version this binary knows
-// (LATEST_SCHEMA_VERSION), not the plugin semver (#4602 review): most
-// releases don't touch the schema, so a semver comparison turned harmless
-// downgrades — one bad patch rolled back, two hosts sharing ~/.memindex on
-// different bundled versions, the plan-16 stale-plugin-dir spawn — into full
-// outages. The refusal (#4602 review) fires only when the database's schema
-// is newer than the running binary's chain, before any DDL, with a typed
-// schema_newer_than_binary error. Same shape as assertChromaStoreCompatible
-// for the chroma data dir.
 import { describe, it, expect, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'fs';
@@ -47,7 +31,6 @@ afterEach(() => {
   }
 });
 
-/** A pre-v7 file DB: the observations FK lacks ON UPDATE CASCADE and the table lacks discovery_tokens. */
 function createLegacyDbFile(dir: string): string {
   const dbPath = path.join(dir, 'memindex-test.db');
   const db = new Database(dbPath);
@@ -167,8 +150,6 @@ describe('schema writer-version stamp', () => {
 
     const store = new SessionStore(dbPath);
 
-    // The chain ran: v21 rebuilt the observations FK with ON UPDATE CASCADE
-    // and ensureDiscoveryTokensColumn backfilled the column.
     const fkSql = store.db.prepare("SELECT sql FROM sqlite_master WHERE name = 'observations'").get() as { sql: string };
     expect(fkSql.sql).toContain('ON UPDATE CASCADE');
     expect(() => store.db.prepare('SELECT discovery_tokens FROM observations LIMIT 0').run()).not.toThrow();
@@ -180,15 +161,11 @@ describe('schema writer-version stamp', () => {
     const dir = makeTempDir();
     const dbPath = path.join(dir, 'memindex-test.db');
 
-    // "Newer plugin" writes the DB: the stamp names the schema, not the semver.
     const first = new SessionStore(dbPath);
     const stampAfterFirst = readSchemaWriterStamp(first.db);
     expect(stampAfterFirst).toBe(LATEST_SCHEMA_VERSION);
     first.close();
 
-    // The rollback case from #4602 review: an older bundled plugin whose chain
-    // ends at the same migration reopens the file — only schema versions are
-    // compared, so an equal stamp adopts regardless of either binary's semver.
     const second = new SessionStore(dbPath);
     expect(readSchemaWriterStamp(second.db)).toBe(stampAfterFirst);
     second.close();
@@ -227,7 +204,6 @@ describe('schema writer-version stamp', () => {
     const dir = makeTempDir();
     const dbPath = createLegacyDbFile(dir);
 
-    // Fail a late chain step after earlier steps have committed their DDL.
     const prototype = SessionStore.prototype as unknown as Record<string, () => void>;
     const original = prototype.ensureWorkStateTable;
     prototype.ensureWorkStateTable = function injectedMidChainFailure(): never {
@@ -239,9 +215,6 @@ describe('schema writer-version stamp', () => {
       prototype.ensureWorkStateTable = original;
     }
 
-    // The partial DDL is on disk and the stamp was written before the chain
-    // ran, so a binary whose chain stops below this one is refused over the
-    // partially-upgraded file.
     const probe = new Database(dbPath, { readonly: true });
     expect(readSchemaWriterStamp(probe)).toBe(LATEST_SCHEMA_VERSION);
     probe.close();
@@ -249,7 +222,6 @@ describe('schema writer-version stamp', () => {
     expect(() => assertSchemaWriterCompatible(older, LATEST_SCHEMA_VERSION - 1)).toThrow(SchemaNewerThanBinaryError);
     older.close();
 
-    // The same-chain version reopens and completes the idempotent chain.
     const retried = new SessionStore(dbPath);
     expect(readSchemaWriterStamp(retried.db)).toBe(LATEST_SCHEMA_VERSION);
     retried.close();
@@ -269,11 +241,8 @@ describe('schema writer-version stamp', () => {
     expect(() => openGuardedSqliteDatabase(dbPath)).toThrow(SchemaNewerThanBinaryError);
 
     expect(snapshotFile(dbPath)).toEqual(before);
-    // The refusal ran before journal_mode = WAL, so the file keeps DELETE mode.
     expect(journalMode(new Database(dbPath, { readonly: true }))).toBe('delete');
 
-    // The guard ordering does not affect the normal path: a compatible DB is
-    // still pragma-configured by the same helper.
     const adoptedPath = path.join(dir, 'memindex-adopted.db');
     new Database(adoptedPath).close();
     const adopted = openGuardedSqliteDatabase(adoptedPath);
@@ -286,13 +255,8 @@ describe('schema writer-version stamp', () => {
     const dbPath = path.join(dir, 'memindex-test.db');
     const store = new SessionStore(dbPath);
     expect(readSchemaWriterStamp(store.db)).toBe(LATEST_SCHEMA_VERSION);
-    // The migration chain builds no FTS objects; an older binary (or the
-    // 13.4.2 lax probe from #3609) leaves the DB without them.
     expect((store.db.prepare("SELECT name FROM sqlite_master WHERE name LIKE '%fts%'").all()).length).toBe(0);
 
-    // Reset the stamp to 0 first: an assertion against the value SessionStore
-    // already wrote proves nothing about SessionSearch's own write path, so
-    // only a fresh write from the FTS DDL can satisfy it (#4602 review).
     store.db.run('PRAGMA user_version = 0');
     expect(readSchemaWriterStamp(store.db)).toBe(0);
 
@@ -305,11 +269,6 @@ describe('schema writer-version stamp', () => {
   });
 
   describe('check-and-stamp is atomic across connections (#4602 review)', () => {
-    /**
-     * A connection that lets another worker stamp the file in the window
-     * after the constructor's first read-only check and before its first
-     * schema write: the pragma step sits exactly there in both constructors.
-     */
     class ConnectionRacedByNewerWorker extends Database {
       private raced = false;
       constructor(dbPath: string, private readonly newerWorkerStamp: number) {
@@ -336,7 +295,6 @@ describe('schema writer-version stamp', () => {
       raced.close();
 
       const after = snapshotFile(dbPath);
-      // The newer worker's stamp survives, and the legacy file was not migrated.
       expect(after.stamp).toBe(newerStamp);
       expect(after.tables).toEqual(['observations', 'schema_versions', 'sdk_sessions']);
     });
@@ -364,7 +322,6 @@ describe('schema writer-version stamp', () => {
       const older = new Database(dbPath);
       expect(() => assertSchemaWriterCompatible(older, olderVersion)).not.toThrow();
 
-      // The newer worker claims, stamps and migrates in between.
       new SessionStore(dbPath).close();
 
       expect(() => claimSchemaWriter(older, olderVersion)).toThrow(SchemaNewerThanBinaryError);

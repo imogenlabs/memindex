@@ -5,12 +5,6 @@ import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { buildShellCommand } from '../../src/build/hook-shell-template.js';
 
-// Upstream issue 4763: the Codex plugin cache has the hook
-// scripts but no node_modules, and the bundled worker needs zod. The resolver
-// takes the host-injected PLUGIN_ROOT as soon as the scripts exist, so Codex
-// hooks crash with "Cannot find module 'zod/v3'" while a complete copy sits in
-// the Claude cache. The resolver now requires node_modules/zod for a Codex root.
-
 const command = buildShellCommand({
   host: 'codex-cli',
   requireFile: 'bun-runner.js',

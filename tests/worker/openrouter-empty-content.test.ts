@@ -79,7 +79,6 @@ describe('OpenRouterProvider empty content', () => {
       );
 
       expect(session.conversationHistory).toEqual([{ role: 'assistant', content: '' }]);
-      // The reported split wins over the 70/30 estimate (#3508).
       expect(session.cumulativeInputTokens).toBe(12);
       expect(session.cumulativeOutputTokens).toBe(8);
       expect(errorSpy).not.toHaveBeenCalled();

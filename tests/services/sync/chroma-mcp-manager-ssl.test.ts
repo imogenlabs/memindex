@@ -5,11 +5,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { removeTree } from '../../../src/shared/safe-remove.js';
 
-const fixtureRoot = mkdtempSync(join(process.cwd(), '.amem-140-chroma-ssl-'));
+const fixtureRoot = mkdtempSync(join(process.cwd(), '.tmp-chroma-ssl-'));
 
-// Capture real exports before mock.module mutates the live namespace, then
-// re-register the snapshots in afterAll so these mocks do not leak into later
-// test files (bun's mock.module is process-global; mock.restore() does NOT undo it).
 import * as realSettingsDefaultsManager from '../../../src/shared/SettingsDefaultsManager.js';
 import * as realPaths from '../../../src/shared/paths.js';
 import * as realLogger from '../../../src/utils/logger.js';
@@ -129,9 +126,6 @@ afterAll(async () => {
   mock.module('../../../src/shared/paths.js', () => realPathsSnapshot);
   mock.module('../../../src/utils/logger.js', () => realLoggerSnapshot);
   mock.module('child_process', () => realChildProcess);
-  // The MCP SDK mocks must be re-registered too: leaking FakeClient (no
-  // listTools, canned callTool) breaks tests/server/mcp/recall-mcp-server.test.ts
-  // whenever the readdir-dependent file order runs it after this file.
   mock.module('@modelcontextprotocol/sdk/client/stdio.js', () => realSdkClientStdioSnapshot);
   mock.module('@modelcontextprotocol/sdk/client/index.js', () => realSdkClientIndexSnapshot);
   for (const [key, value] of Object.entries(savedSettingEnv)) {
@@ -227,8 +221,6 @@ describe('ChromaMcpManager SSL flag regression (#1286)', () => {
   });
 
   it('caps pydantic below 2.14 before --from in remote and local modes (#4593)', async () => {
-    // chroma-mcp 0.2.6 pins mcp 1.6.0, which imports a private pydantic
-    // symbol that pydantic 2.14.0 removed; without the cap the child dies on import.
     for (const [mode, clientType] of [['remote', 'http'], ['local', 'persistent']] as const) {
       await ChromaMcpManager.reset();
       capturedTransportOpts = null;
@@ -252,7 +244,6 @@ describe('ChromaMcpManager SSL flag regression (#1286)', () => {
       await mgr.callTool('chroma_list_collections', {});
       const defaultArgs = capturedTransportOpts!.args;
       if (flag === '--tenant' || flag === '--database') {
-        // chroma-mcp supplies these defaults when the optional flags are absent.
         expect(defaultArgs).not.toContain(flag);
       } else {
         expect(defaultArgs[defaultArgs.indexOf(flag) + 1]).toBe(defaultValue);

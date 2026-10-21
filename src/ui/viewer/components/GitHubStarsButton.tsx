@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 
 interface GitHubStarsButtonProps {
-  /** https://github.com/<owner>/<repo> */
   repoUrl: string;
   className?: string;
 }

@@ -17,45 +17,26 @@ import { defaultOldPluginDataDir, OLD_PLUGIN_DB_FILENAME } from './old-plugin-lo
 import { readOldPluginSnapshot, snapshotDatabaseFiles, snapshotOldPluginDatabase } from './old-plugin-source.js';
 import { MemoryRowImporter, type ImportRowKind } from './row-importer.js';
 
-/**
- * `memindex import`: copy memory kept elsewhere into MemIndex. Two sources:
- * the data folder of the memory plugin MemIndex grew from (its SQLite
- * database, `~/.claude-mem` by default) and a MemIndex export file
- * (export-file.ts). Rows keep their original dates and projects; a row
- * MemIndex already holds is left alone, so running it twice adds nothing.
- */
-
 export type ImportSourceKind = 'old-plugin' | 'export-file';
 
 export interface ImportKindCounts {
-  /** Rows the source holds. */
   found: number;
-  /** Rows copied in by this run (or that a dry run would copy). */
   imported: number;
-  /** Rows MemIndex already had. */
   alreadyPresent: number;
-  /** Rows that could not be copied; examples in rejectedExamples. */
   rejected: number;
 }
 
 export interface ExistingMemoryImportResult {
   source: string;
   sourceKind: ImportSourceKind;
-  /** The source's database version (old plugin) or export format version. */
   sourceVersion: number;
   dryRun: boolean;
   sessions: ImportKindCounts;
   prompts: ImportKindCounts;
   observations: ImportKindCounts;
   summaries: ImportKindCounts;
-  /**
-   * Stand-in sessions written (or, in a preview, to be written) for imported
-   * observations and summaries whose own session is missing from the source.
-   * Not counted in `sessions`, which counts the source's session rows only.
-   */
   stubSessionsAdded: number;
   rejectedExamples: Array<{ kind: ImportRowKind; reason: string }>;
-  /** The copy of MemIndex's database taken before the first write, if one was needed. */
   backupPath: string | null;
 }
 
@@ -81,7 +62,6 @@ function samePath(a: string, b: string): boolean {
   return real(a) === real(b);
 }
 
-/** Where to read from: an explicit --from, or the old plugin's default folder. */
 export function resolveImportSource(
   from: string | undefined,
   memindexDbPath: string,
@@ -123,11 +103,6 @@ function readSource(source: { kind: ImportSourceKind; file: string }): { payload
   }
 }
 
-/**
- * A consistent copy of MemIndex's database, taken with VACUUM INTO from a
- * read-only connection (the same way the v12.4.3 cleanup backs up), into
- * <data folder>/backups. Refuses the import if the copy fails.
- */
 export function backupMemoryDatabase(dbPath: string, now: Date = new Date()): string | null {
   if (!existsSync(dbPath)) return null;
   const backupsDir = path.join(path.dirname(dbPath), 'backups');
@@ -153,10 +128,6 @@ function importAllRows(importer: MemoryRowImporter, payload: ImportPayload): voi
   importer.importPrompts(payload.prompts);
 }
 
-/**
- * Write in batches, each in its own transaction, handing the event loop back
- * between them so a worker running the import keeps answering hooks.
- */
 async function importRowsInBatches(
   store: SessionStore,
   importer: MemoryRowImporter,
@@ -175,8 +146,6 @@ async function importRowsInBatches(
       const batch = rows.slice(offset, offset + batchSize);
       const before = { observations: importer.importedIds.observations.length, summaries: importer.importedIds.summaries.length, prompts: importer.importedIds.prompts.length };
       store.db.transaction(() => { importBatch(batch, offset); })();
-      // Reported per committed batch, so a worker that stops mid-import has
-      // already recorded what the rows written so far still need.
       onRowsWritten?.({
         observations: importer.importedIds.observations.slice(before.observations),
         summaries: importer.importedIds.summaries.slice(before.summaries),
@@ -191,23 +160,13 @@ function counts(found: number, imported: number, alreadyPresent: number, rejecte
   return { found, imported, alreadyPresent, rejected };
 }
 
-/**
- * Import into `store`, the database at `dbPath`. Run by whichever process is
- * MemIndex's writer: the worker when it is up, otherwise the CLI.
- *
- * A dry run does the whole import inside one transaction and rolls it back,
- * so its counts are exactly what a real run would do. A real run backs up
- * MemIndex's database first, then writes in batches.
- */
 export async function importExistingMemory(opts: {
   from?: string;
   dryRun?: boolean;
   store: SessionStore;
   dbPath: string;
-  /** Where the old plugin keeps its data when --from is not given (tests). */
   defaultSourceDir?: string;
   batchSize?: number;
-  /** Called after each batch a real import commits, with the ids of the rows that batch inserted. */
   onRowsWritten?: (ids: ImportedRowIds) => void;
 }): Promise<ExistingMemoryImportResult> {
   return writeImport(prepareImport(opts.from, opts.dbPath, opts.defaultSourceDir), opts);
@@ -219,7 +178,6 @@ export interface PreparedImport {
   sourceVersion: number;
 }
 
-/** Find, read and check the source. Touches nothing of MemIndex's; a refusal is raised here. */
 export function prepareImport(from: string | undefined, dbPath: string, defaultSourceDir?: string): PreparedImport {
   const source = resolveImportSource(from, dbPath, defaultSourceDir);
   return { source, ...readSource(source) };
@@ -235,7 +193,6 @@ async function writeImport(prepared: PreparedImport, opts: {
   dbPath: string;
   batchSize?: number;
   onRowsWritten?: (ids: ImportedRowIds) => void;
-  /** A backup the caller already took; when left out, one is taken here before the first write. */
   backupPath?: string | null;
 }): Promise<ExistingMemoryImportResult> {
   const dryRun = opts.dryRun ?? false;
@@ -294,11 +251,6 @@ export type ImportedRowIds = MemoryRowImporter['importedIds'];
 
 const ID_LOOKUP_CHUNK = 500;
 
-/**
- * The inserted ids grouped by the project the search-index backfill files
- * them under: an observation's or summary's own project, a prompt's session
- * project (a prompt with no session is never indexed, so it is left out).
- */
 function importedRowsByProject(store: SessionStore, ids: ImportedRowIds): Map<string, Partial<Record<keyof ImportedRowIds, number[]>>> {
   const byProject = new Map<string, Partial<Record<keyof ImportedRowIds, number[]>>>();
   const sql: Record<keyof ImportedRowIds, (placeholders: string) => string> = {
@@ -320,12 +272,6 @@ function importedRowsByProject(store: SessionStore, ids: ImportedRowIds): Map<st
   return byProject;
 }
 
-/**
- * Record imported rows as pending for the search-by-meaning index. Live capture
- * between batches (or after an offline import, before the next backfill) can
- * move a project's index watermark past the imported ids, and the backfill
- * skips rows below it; pending rows are indexed whatever the watermark says.
- */
 export function markImportedRowsForSearchIndex(store: SessionStore, ids: ImportedRowIds): void {
   for (const [project, kinds] of importedRowsByProject(store, ids)) {
     for (const kind of ['observations', 'summaries', 'prompts'] as const) {
@@ -343,18 +289,8 @@ export function importedAnything(result: ExistingMemoryImportResult): boolean {
   return result.sessions.imported + result.prompts.imported + result.observations.imported + result.summaries.imported > 0;
 }
 
-/** Reading and copying a large database plus the backup can take a while; the CLI waits for it. */
 const WORKER_IMPORT_TIMEOUT_MS = 60 * 60 * 1000;
 
-/**
- * `memindex import` from the CLI. With a worker up, the import runs inside it
- * (POST /api/memory/import-existing): it is the database's writer and the one
- * that can bring the search-by-meaning index up to date. This process runs the
- * import only when no worker is listening (a refused connection); a worker too
- * old to have the route is asked to be restarted instead. Any other failure, a
- * timeout included, is raised and never retried here, so one import never runs
- * twice at once.
- */
 export async function runExistingMemoryImportCommand(
   opts: { from?: string; dryRun?: boolean },
   requestWorker: typeof workerHttpRequest = workerHttpRequest,
@@ -387,8 +323,6 @@ export async function runExistingMemoryImportCommand(
   }
 
   if (response?.status === 404) {
-    // An older worker without the import route is still running. Importing
-    // beside it would leave the new rows unknown to its search index.
     throw new ImportSourceError(
       'MemIndex is running an older version that cannot import. Restart it with `npx memindex restart`, ' +
       'then run the import again. Nothing was imported.',
@@ -399,18 +333,15 @@ export async function runExistingMemoryImportCommand(
     const body = await response.text();
     if (!response.ok) {
       let message: string | undefined;
-      try { message = (JSON.parse(body) as { error?: string }).error; } catch { /* not JSON */ }
+      try { message = (JSON.parse(body) as { error?: string }).error; } catch { }
       if (response.status === 422 && message) throw new ImportSourceError(message);
       throw new Error(`MemIndex could not import (HTTP ${response.status}): ${message ?? body}`);
     }
     return { ...(JSON.parse(body) as ExistingMemoryImportResult), ranIn: 'worker' };
   }
 
-  // No worker: this process writes. The source is read and checked before
-  // MemIndex's database is opened, because opening it may upgrade its schema.
   const prepared = prepareImport(opts.from, dbPath);
   if (dryRun) {
-    // A preview never opens the real database for writing: it runs against a copy.
     const scratch = mkdtempSync(path.join(tmpdir(), 'memindex-import-preview-'));
     try {
       const previewPath = existsSync(dbPath)
@@ -434,7 +365,6 @@ export async function runExistingMemoryImportCommand(
       store,
       dbPath,
       backupPath,
-      // No worker is running, so this process is the only one writing the index state.
       onRowsWritten: searchIndexEnabled(dbPath) ? ids => markImportedRowsForSearchIndex(store, ids) : undefined,
     });
     return { ...result, ranIn: 'cli' };

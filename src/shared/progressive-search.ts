@@ -1,4 +1,3 @@
-/** Portable mem-search contract. Keep the worker copy byte-for-byte identical. */
 import { createHmac, randomBytes } from "node:crypto";
 
 export interface MemoryIndexRow {
@@ -28,7 +27,6 @@ export interface ProgressiveBackend {
   search(input: { query: string; project?: string; limit: number }): Promise<MemoryIndexRow[]>;
   timeline(input: { anchor: MemoryIndexRow; depthBefore: number; depthAfter: number }): Promise<MemoryIndexRow[]>;
   fetch(refs: MemoryIndexRow[]): Promise<MemoryDetail[]>;
-  /** Optional setup advice after a true empty result; confirm account emptiness in the adapter. */
   noResultsGuidance?(): Promise<string | null>;
 }
 interface SearchOptions {
@@ -58,7 +56,6 @@ export interface ProgressiveCursorStore {
   put(key: string, state: ProgressiveContinuationState): Promise<void>;
   get(key: string, scope: string): Promise<ProgressiveContinuationState | null>;
 }
-/** Worker-local state is bounded by entries, bytes and the search expiration. */
 export class MemoryProgressiveCursorStore implements ProgressiveCursorStore {
   private readonly entries = new Map<string, { state: ProgressiveContinuationState; bytes: number }>();
   private bytes = 0;
@@ -158,7 +155,6 @@ function queryOptions(input: ProgressiveSearchInput): SearchOptions {
     depthAfter: integer(input.depthAfter, 2, 3, "depthAfter", 0),
   };
 }
-/** Discard bodies/snippets and invalid identities before any disclosure or signing. */
 function indexRows(rows: MemoryIndexRow[], maximum: number): MemoryIndexRow[] {
   const ids = new Set<string>();
   const result: MemoryIndexRow[] = [];
@@ -239,8 +235,6 @@ export class ProgressiveSearch {
     return state;
   }
   private async result(mode: "guided" | "auto", step: 1 | 2 | 3, options: SearchOptions, index: MemoryIndexRow[], trace: SearchTrace[], state?: ProgressiveContinuationState, observations: MemoryDetail[] = [], reason: string | null = null, guidance: string | null = null): Promise<ProgressiveSearchResult> {
-    // The model gets a short opaque cursor. Scope, options and membership stay
-    // server-side; retained state must match every identity in the visible index.
     const continuation = state ? (this.options.newCursor?.() ?? `ms_${randomBytes(18).toString("base64url")}`) : null;
     if (continuation && !CURSOR_PATTERN.test(continuation)) throw new Error("Invalid internal search cursor.");
     while (state && utf8Length(JSON.stringify(state)) > STATE_BYTES) {
@@ -261,8 +255,6 @@ export class ProgressiveSearch {
       step, label: `mem-search step ${step} of 3`, query: options.query,
       project: options.project ?? null, complete: !state, reason, guidance, index, observations, continuation, next, trace,
     };
-    // Bound the internal data too. The selective text projection below is the
-    // only model-facing result, so protocol state never consumes model context.
     while (utf8Length(JSON.stringify(result)) > PROGRESSIVE_RESPONSE_BYTES) {
       if (state && index.length > 1) {
         index.pop();
@@ -279,8 +271,6 @@ export class ProgressiveSearch {
     return result;
   }
   private async noResultsGuidance(): Promise<string | null> {
-    // Advice is optional: unavailable account metadata must not turn a valid
-    // empty search into an error or a false setup claim.
     try {
       const guidance = await this.backend.noResultsGuidance?.();
       return typeof guidance === "string" && guidance.trim() ? shortText(guidance.trim(), 2048) : null;
@@ -290,11 +280,8 @@ export class ProgressiveSearch {
   }
   private async context(anchors: MemoryIndexRow[], options: SearchOptions): Promise<MemoryIndexRow[]> {
     const rows: MemoryIndexRow[] = [];
-    // Backend queries stay sequential to keep database load bounded.
     for (const anchor of anchors) {
       const neighbors = indexRows(await this.backend.timeline({ anchor, depthBefore: options.depthBefore, depthAfter: options.depthAfter }), 7);
-      // Context never crosses the selected anchor's project; adapters must also
-      // enforce their authenticated owner scope on every lookup.
       rows.push(...neighbors.filter(row => row.project === anchor.project));
     }
     return indexRows(rows, 35);
@@ -342,14 +329,11 @@ export class ProgressiveSearch {
       } : undefined, [], index.length ? null : "no_results", index.length ? null : await this.noResultsGuidance());
     }
     let anchors = ranked(index, options.query, options.maxDetails);
-    // One bounded query refinement; no hidden model call or unbounded retries.
     const refined = terms(options.query).join(" ");
     if (!anchors.length && refined && refined !== options.query) {
       const refinedIndex = indexRows(await this.backend.search({ ...options, query: refined }), options.limit);
       trace.push({ step: 1, operation: "search", count: refinedIndex.length, query: refined });
       anchors = ranked(refinedIndex, options.query, options.maxDetails);
-      // Semantic hits remain useful to the caller even when title matching or
-      // query refinement cannot select them automatically.
       index = indexRows(anchors.length ? [...refinedIndex, ...index] : [...index, ...refinedIndex], options.limit);
     }
     if (!anchors.length) return this.result(mode, 1, options, index, trace, index.length ? {
@@ -373,7 +357,6 @@ function readableText(value: unknown, bytes = 32 * 1024): string {
   if (typeof value !== "string") return "";
   return shortText(value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim(), bytes);
 }
-/** Select useful memory prose and report any content-budget omissions. */
 export function projectMemoryContent(payload: unknown): { text: string; truncated: boolean } {
   let truncated = false;
   const read = (value: unknown, bytes = 32 * 1024): string => {
@@ -383,8 +366,6 @@ export function projectMemoryContent(payload: unknown): { text: string; truncate
     if (text !== clean) truncated = true;
     return text;
   };
-  // Strings are note prose, including JSON source examples. Only the adapter's
-  // object payload is a stored record; guessing from string syntax loses notes.
   if (typeof payload === "string") return { text: read(payload), truncated };
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return { text: "", truncated: false };
   const data = payload as Record<string, unknown>;
@@ -476,8 +457,6 @@ export function progressiveSearchToolResult(result: ProgressiveSearchResult) {
   return { content };
 }
 export function progressiveSearchToolError(error: unknown) {
-  // Backend exceptions may contain credentials or SQL. Only contract errors are
-  // safe to disclose; adapters log backend errors through their own safe logger.
   const message = error instanceof ProgressiveSearchError ? error.message : "Memory retrieval failed. Retry the query.";
   const text = `Memory search could not continue.\n${message}\nNext: restart mem_search with a query and mode="guided"; follow index → context → selected details.`;
   return { content: [{ type: "text" as const, text }], isError: true as const };

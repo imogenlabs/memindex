@@ -27,9 +27,6 @@ function accentColor(truecolor: boolean, brightness: number = 1.0): string {
 let frames: string[] | null = null;
 function getFrames(): string[] {
   if (frames) return frames;
-  // Banner is decorative — if frame payload decoding fails for any reason
-  // (corrupted bundle, mismatched zlib, etc.) we must not break the CLI.
-  // Fail open by returning an empty frame list; playBanner() bails on empty.
   try {
     const raw = inflateRawSync(Buffer.from(BANNER.compressed, 'base64')).toString('utf8');
     frames = raw.split(FRAME_SEP).filter(Boolean);
@@ -41,17 +38,11 @@ function getFrames(): string[] {
   return frames;
 }
 
-/** One character of a parsed frame plus whether it sits inside an accent span. */
 export interface FrameCell {
   ch: string;
   accent: boolean;
 }
 
-/**
- * Parse a raw span-marked frame (`<x>…</x>` accent markers, `\n` row
- * separators) into per-character cells carrying an accent flag. Span state
- * carries across newlines, matching the original single-pass styling.
- */
 export function parseFrameCells(frame: string): FrameCell[][] {
   const rows: FrameCell[][] = [[]];
   let i = 0;
@@ -77,11 +68,6 @@ export function parseFrameCells(frame: string): FrameCell[][] {
   return rows;
 }
 
-/**
- * Nearest-neighbor downsample of a cell grid to at most targetCols × targetRows.
- * Sampling is even: output index j maps to source index floor(j * src / target).
- * Never upsamples — targets larger than the source return the source cells.
- */
 export function downsampleFrameCells(
   cells: FrameCell[][],
   targetCols: number,
@@ -106,17 +92,11 @@ export function downsampleFrameCells(
 }
 
 export interface FrameRenderOptions {
-  /** false → monochrome: plain glyphs, zero SGR sequences (NO_COLOR). */
   color: boolean;
   truecolor: boolean;
   brightness?: number;
 }
 
-/**
- * Render parsed cells to a printable string. With color, accent-flagged cells
- * switch to the accent color and the output ends with a reset; without color
- * the output is the bare glyphs with no escape sequences at all.
- */
 export function renderFrameCells(cells: FrameCell[][], opts: FrameRenderOptions): string {
   if (!opts.color) {
     return cells.map((row) => row.map((cell) => cell.ch).join('')).join('\n');
@@ -139,7 +119,6 @@ export function renderFrameCells(cells: FrameCell[][], opts: FrameRenderOptions)
   return out + RESET;
 }
 
-/** Pure core of adaptive banner scaling: parse → downsample → render. */
 export function scaleFrame(
   frame: string,
   targetCols: number,
@@ -164,11 +143,9 @@ const BUBBLE_HEIGHT = WORDMARK_BUBBLE.length;
 const BUBBLE_WIDTH = WORDMARK_BUBBLE[0].length;
 
 const TAGLINE_GAP = 1;
-/** Terminal row count below which the art is downsampled vertically. */
 const ROW_SCALE_THRESHOLD = BANNER.height + 4;
 const MIN_ART_ROWS = 8;
 
-/** Derive the render target from the current terminal size. */
 function targetArtSize(): { cols: number; rows: number } {
   const cols = Math.min(process.stdout.columns ?? BANNER.width, BANNER.width);
   const termRows = process.stdout.rows ?? ROW_SCALE_THRESHOLD;
@@ -182,7 +159,6 @@ function targetArtSize(): { cols: number; rows: number } {
 
 function writeBubbleRow(rowIdx: number, colsRevealed: number, width: number, color: boolean): string {
   const src = WORDMARK_BUBBLE[rowIdx];
-  // Center-crop the wordmark when the target width can't fit it.
   const bubbleWidth = Math.min(BUBBLE_WIDTH, width);
   const cropStart = Math.max(0, Math.floor((BUBBLE_WIDTH - bubbleWidth) / 2));
   const cropped = src.slice(cropStart, cropStart + bubbleWidth);

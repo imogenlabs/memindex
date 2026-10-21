@@ -1,42 +1,4 @@
-// Older AGENT_MEM_* and upstream CLAUDE_MEM_* variables keep working: MEMINDEX_* wins, then AGENT_MEM_*, then CLAUDE_MEM_*.
 for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
-/**
- * omp -> memindex observation bridge.
- *
- * Ports the memindex team's OpenClaw adapter (integrations/openclaw/src/index.ts, 1140 loc)
- * to the omp hook event bus, so omp sessions are written into the same memindex
- * store that Claude Code and Cursor already write to — one shared memory across
- * all three agents.
- *
- * Discovery: omp auto-discovers `.omp/hooks/pre/*.ts` (project <cwd>/.omp and user
- * ~/.omp/agent via getAgentDir()); the file loads as an extension module and
- * `pi.on(...)` binds to the runtime event bus (oh-my-pi CHANGELOG #2796). The
- * `tool` field derived from the filename is only the capability dedup key
- * `${type}:${tool}:${name}`, NOT a runtime emission scope — emitToolResult
- * (extensions/runner.ts) iterates handlers by event name with no tool filter, so
- * this file receives tool_result for every tool.
- *
- * Advisor-signoff contract notes:
- *  - context handler MAY return { messages }, but that REPLACES the conversation
- *    (chained replacement). We spread the original messages back in and append
- *    one system message — never return only injected text (would wipe the chat).
- *  - contentSessionId is regenerated on session_compact, session_switch and
- *    session_branch: one memindex session per omp session file (and a new one
- *    after each compaction), never per prompt — before_agent_start fires once
- *    per user prompt, so we never mint a new id there. A reload re-emits
- *    session_switch for the file already open, and that keeps the id.
- *  - every user prompt posts init (the worker de-duplicates a repeated prompt),
- *    as the Claude Code hooks do, each after the previous one so prompts are
- *    recorded in order. Observations wait for the latest prompt's init and are
- *    dropped when the worker did not record it. A tool result never inits on
- *    its own: a prompt-less init would pin the session to "[media prompt]".
- *  - All POSTs are fire-and-forget via detached chains; the handler returns
- *    synchronously and never blocks the tool dispatch (30s handler cap). Every
- *    request is bounded by a timeout, which counts as a breaker failure.
- *  - The project is never named here: every request carries the session's cwd
- *    and the worker resolves the project key from it, the same resolver the
- *    Claude Code hooks use (worktrees, markers, environments).
- */
 
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -44,26 +6,10 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
 
-// ---------------------------------------------------------------------------
-// Config
-// ---------------------------------------------------------------------------
-
-const MAX_LEN = 1000; // tool_response hard cap (OpenClaw)
-const CTX_CACHE_MS = 60_000; // /api/context/inject cache TTL (OpenClaw)
-// A hung worker must not hold OMP's handlers: the context handler is awaited
-// before every model call, so an unbounded fetch added up to OMP's 30 s handler
-// cap per call, and the breaker never saw a failure.
+const MAX_LEN = 1000;
+const CTX_CACHE_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 5_000;
 
-// ---------------------------------------------------------------------------
-// Worker endpoint
-// ---------------------------------------------------------------------------
-
-/**
- * memindex's settings.json, read the way memindex reads it: from
- * MEMINDEX_DATA_DIR (default ~/.memindex); its keys sit under `env` when
- * that block holds MEMINDEX_* keys, else at the root. Empty on any error.
- */
 function readMemIndexSettings(dataDir = resolveMemIndexDataDir()): Record<string, unknown> {
   try {
     const doc = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8").replace(/^﻿/, ""));
@@ -76,7 +22,6 @@ function readMemIndexSettings(dataDir = resolveMemIndexDataDir()): Record<string
   }
 }
 
-/** Env wins over settings.json, which wins over memindex's own default. */
 function setting(settings: Record<string, unknown>, key: string, fallback: string): string {
   const names = [key, key.replace(/^MEMINDEX_/, "AGENT_MEM_"), key.replace(/^MEMINDEX_/, "CLAUDE_MEM_")];
   const fromEnv = names.map(name => process.env[name]).find(Boolean);
@@ -102,18 +47,12 @@ function resolveWorkerBase(): string {
   return `http://${urlHost}:${port}`;
 }
 
-// Resolved once per omp session (session_start clears it), so a port change in
-// settings.json is picked up by the next session without a restart.
 let workerBase: string | undefined;
 
 function worker(): string {
   workerBase ??= resolveWorkerBase();
   return workerBase;
 }
-
-// ---------------------------------------------------------------------------
-// Circuit breaker (OpenClaw pattern) — 3 consecutive failures => 30s OPEN
-// ---------------------------------------------------------------------------
 
 let tripCount = 0;
 let openUntil = 0;
@@ -135,27 +74,17 @@ function onOk(): void {
   openUntil = 0;
 }
 
-// ---------------------------------------------------------------------------
-// Session state (process-stable contentSessionId)
-// ---------------------------------------------------------------------------
-
 interface OmpSession {
   id: string;
-  // The tail of the session's init chain: the latest prompt's init, which
-  // resolves true once the worker recorded that prompt. Observations and the
-  // summary wait on it so they land after the prompts they belong to.
   lastInit?: Promise<boolean>;
-  // All observations dispatched for this identity, including HTTP still in flight.
   observations?: Promise<void>;
-  // The worker recorded at least one prompt for this id (finalize needs one).
   anchored: boolean;
-  // The worker skipped this checkout as excluded: nothing more is sent.
   excluded: boolean;
 }
 
 let session: OmpSession | undefined;
 let ctxCache: { at: number; cwd: string; md: string } | null = null;
-let lastAssistant = ""; // captured on agent_end, sent at summarize
+let lastAssistant = "";
 
 function newSession(): OmpSession {
   session = { id: `omp-${process.pid}-${randomUUID()}`, anchored: false, excluded: false };
@@ -173,8 +102,6 @@ function textFromContent(content: unknown): string {
   return "";
 }
 
-// Find the last message of `role` and return its text. Handles string content or
-// [{type:"text",text}] chunks. Empty when the event carries no such message.
 function lastMessageText(messages: unknown[], role: string): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
@@ -185,7 +112,6 @@ function lastMessageText(messages: unknown[], role: string): string {
   return "";
 }
 
-/** One bounded worker request; a timeout or an HTTP error rejects. */
 async function request(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (["POST", "PUT", "PATCH", "DELETE"].includes((init.method || "GET").toUpperCase())) {
@@ -211,29 +137,18 @@ function post(path: string, body: unknown): Promise<void> {
   return postJson(path, body).then(() => onOk(), () => onFail());
 }
 
-/**
- * Record one user prompt for `target`. Every prompt posts init, so prompts 2+
- * are recorded too (the worker de-duplicates a repeated prompt). Each init
- * waits for the previous one, so overlapping prompts reach the worker in order
- * and finalize, which waits for the chain's tail, covers all of them. A failed
- * init is counted by the breaker, and a later prompt simply tries again.
- */
 function sendPrompt(target: OmpSession, cwd: string | undefined, prompt: string): void {
   const body: Record<string, unknown> = { contentSessionId: target.id, prompt, platformSource: "omp" };
   if (cwd) body.cwd = cwd;
   target.lastInit = (target.lastInit ?? Promise.resolve(true)).then(() => recordPrompt(target, body));
 }
 
-// Resolves true once the worker recorded the prompt. Success is counted only
-// after the reply is read: a body that stalls until the timeout is a failure,
-// not a recorded prompt.
 async function recordPrompt(target: OmpSession, body: Record<string, unknown>): Promise<boolean> {
   if (target.excluded || breakerOpen()) return false;
   try {
     const r = await postJson("/api/sessions/init", body);
     const reply = (await r.json()) as { reason?: unknown } | null;
     onOk();
-    // An excluded checkout is skipped before any session row exists.
     if (reply?.reason === "project_excluded") {
       target.excluded = true;
       return false;
@@ -246,10 +161,6 @@ async function recordPrompt(target: OmpSession, body: Record<string, unknown>): 
   }
 }
 
-// Finalize a session the worker recorded a prompt for. Wait for its latest
-// init and all dispatched observations, so the summary cannot overtake them; a session
-// with no recorded prompt (every init failed, or the checkout is excluded) is
-// left alone.
 function finalize(target: OmpSession | undefined, assistantMessage: string): void {
   if (!target) return;
   void Promise.all([target.lastInit ?? Promise.resolve(false), target.observations]).then(() => {
@@ -262,29 +173,16 @@ function finalize(target: OmpSession | undefined, assistantMessage: string): voi
   });
 }
 
-// ---------------------------------------------------------------------------
-// Hook factory
-// ---------------------------------------------------------------------------
-
 export default function memIndexBridge(pi: HookAPI): void {
-  // session_start: mint the per-session contentSessionId. Init is deferred to
-  // before_agent_start so we can capture the real user prompt (the worker records
-  // and privacy-filters on it).
   pi.on("session_start", async () => {
     workerBase = undefined;
     newSession();
   });
 
-  // /new, /resume and branches switch sessions without firing session_start
-  // again. Close the old prompt chain before rotating its bridge identity.
   const switchSession = async (
     event?: { previousSessionFile?: string | undefined },
     ctx?: { sessionManager?: { getSessionFile?(): string | undefined } },
   ) => {
-    // OMP's reload() re-emits session_switch for the file that is already open
-    // (switchSession(this.sessionFile)). That is the same OMP session: keep its
-    // id, context cache and pending summary. A switch with no previous file
-    // (e.g. a non-persisted /new) still rotates.
     const previousFile = event?.previousSessionFile;
     const currentFile = ctx?.sessionManager?.getSessionFile?.();
     if (
@@ -301,44 +199,24 @@ export default function memIndexBridge(pi: HookAPI): void {
   pi.on("session_switch", switchSession);
   pi.on("session_branch", switchSession);
 
-  // Compaction starts a new logical session in memindex too (matches Claude
-  // Code's SessionStart clear/compact path): finalize the session that is
-  // ending, then rotate the id. The next before_agent_start inits the new id
-  // with the post-compact prompt.
   pi.on("session_compact", async () => {
     finalize(session, lastAssistant);
     newSession();
-    // lastAssistant belongs to the logical session that just ended, so a
-    // compact followed directly by session_shutdown must not attribute the
-    // pre-compaction response to the replacement id.
     lastAssistant = "";
   });
 
-  // before_agent_start fires once per user prompt: record it, every time. The
-  // prompt is a direct `event.prompt` string (BeforeAgentStartEvent in both
-  // hooks/types.ts:281 and extensions/types.ts:705) — NOT in event.messages.
-  // Never mint a new id here.
   pi.on("before_agent_start", async (event, ctx) => {
     const prompt = typeof event?.prompt === "string" ? event.prompt : "";
     sendPrompt(session ?? newSession(), ctx?.cwd, prompt);
   });
 
-  // tool_result: the observation pipeline. Fire-and-forget; handler returns void
-  // immediately. Waits for the latest prompt's init, then POSTs the observation
-  // on a detached chain, unless the worker did not record that prompt or
-  // excluded the checkout. It never inits: a tool result before the first
-  // prompt would otherwise pin the session to "[media prompt]" (the worker
-  // creates the session row from the observation itself when no prompt came
-  // first).
   pi.on("tool_result", async (event, ctx) => {
     const toolName = String(event?.toolName ?? "");
-    if (!toolName || toolName.startsWith("memory_")) return; // avoid memindex recursion
+    if (!toolName || toolName.startsWith("memory_")) return;
 
     const target = session ?? newSession();
     if (target.excluded) return;
     const response = textFromContent(event?.content);
-    // isError rows are valuable — never skip them. tool_input is sent raw (the
-    // worker serializes it once); tool_response is capped to MAX_LEN.
     const body: Record<string, unknown> = {
       contentSessionId: target.id,
       tool_name: toolName,
@@ -355,15 +233,10 @@ export default function memIndexBridge(pi: HookAPI): void {
     target.observations = Promise.all([target.observations, observation]).then(() => {});
   });
 
-  // agent_end: remember the last assistant message so summarize has an anchor.
-  // (fires every prompt loop; just overwrites — cheap)
   pi.on("agent_end", async event => {
     if (Array.isArray(event?.messages)) lastAssistant = lastMessageText(event.messages, "assistant");
   });
 
-  // context: inject recent memory. MUST preserve the original conversation —
-  // returning { messages } replaces the chain, so we re-spread originals and
-  // append exactly one system message with the cached context markdown.
   pi.on("context", async (event, ctx) => {
     if (breakerOpen()) return;
     const cwd = ctx?.cwd;
@@ -375,26 +248,21 @@ export default function memIndexBridge(pi: HookAPI): void {
         const r = await request(`/api/context/inject?cwd=${encodeURIComponent(cwd)}&platformSource=omp`);
         const md = (await r.text()) ?? "";
         onOk();
-        // Only cache non-empty — an empty result means "no memory yet", caching it
-        // would delay newly-arriving memory by CTX_CACHE_MS.
         if (md.trim()) ctxCache = { at: now, cwd, md };
         else ctxCache = null;
       } catch {
         onFail();
-        return; // leave conversation untouched
+        return;
       }
     }
 
     const injected = (ctxCache?.md ?? "").trim();
-    if (!injected) return; // no memory available this session — do not mutate
+    if (!injected) return;
 
     const original = Array.isArray(event?.messages) ? event.messages : [];
     return { messages: [...original, { role: "system", content: injected }] };
   });
 
-  // session_shutdown: finalize the memindex session and drop in-memory state.
-  // finalize captures the session and assistant message before the reset
-  // below: its detached chain runs after this handler has cleared them.
   pi.on("session_shutdown", async () => {
     finalize(session, lastAssistant);
 

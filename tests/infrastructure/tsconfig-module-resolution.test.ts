@@ -6,10 +6,6 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '../..');
 
-// TypeScript 7.0 removes the legacy "node" (node10) moduleResolution strategy,
-// and TypeScript 6.x already fails with TS5107 unless ignoreDeprecations is set.
-// integrations/openclaw/install.sh builds the plugin with `npx tsc`, so a removed value there
-// breaks every fresh install (issue #3277).
 const REMOVED_MODULE_RESOLUTIONS = ['node', 'node10'];
 
 const TSCONFIG_PATHS = ['tsconfig.json', 'integrations/openclaw/tsconfig.json'];

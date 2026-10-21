@@ -47,7 +47,6 @@ describe('memory search guidance contract', () => {
       const home = mkdtempSync(join(tmpdir(), 'memindex-search-guidance-'));
       const data = join(home, 'data');
       mkdirSync(data);
-      // Keep the fixture for failure evidence; never remove anything outside this checkout.
       writeFileSync(join(data, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_AUTOSTART: 'false' }));
       const requests: Array<{ path: string; body: Record<string, unknown> }> = [];
       const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {

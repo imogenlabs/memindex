@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { Database } from 'bun:sqlite';
 
 export const SERVER_STORAGE_SCHEMA_VERSION = 33;

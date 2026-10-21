@@ -4,7 +4,6 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { DatabaseManager } from '../../src/services/worker/DatabaseManager.js';
 import { DB_PATH, USER_SETTINGS_PATH } from '../../src/shared/paths.js';
 
-// Old viewer documents wrapped their settings under `env` and also saved root copies.
 function writeOldViewerSettings(): void {
   writeFileSync(USER_SETTINGS_PATH, JSON.stringify({
     theme: 'dark',

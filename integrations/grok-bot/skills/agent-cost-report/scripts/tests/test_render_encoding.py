@@ -16,8 +16,6 @@ class NativeEncoding(unittest.TestCase):
     def test_html_output_is_utf8_with_legacy_process_encoding(self):
         fixture = Path(_paths.FIXTURES) / "report-empty.json"
         data = json.loads(fixture.read_text(encoding="utf-8"))
-        # A valid empty single-session report has no period date labels.
-        # This isolates file encoding from the separate Windows strftime defect.
         data["scope"]["kind"] = "session"
         data["window"]["start_pt"] = None
         data["generated_at_pt"] = "中文 report"
@@ -65,8 +63,6 @@ class DateFormatting(unittest.TestCase):
                 self.assertEqual(render.date_pill({"start_pt": start, "end_exclusive_pt": end}, scope), expected)
 
     def test_sources_use_no_platform_specific_strftime_flags(self):
-        # "%-d" (no zero padding) is a glibc/BSD extension: Windows strftime raises
-        # "ValueError: Invalid format string". Compose the day as f"{d:%b} {d.day}" instead.
         sources = [Path(_paths.ACR_PY), *sorted(Path(_paths.SCRIPTS, "acr").glob("*.py"))]
         hits = [f"{source.name}:{number}" for source in sources
                 for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1)

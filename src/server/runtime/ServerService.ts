@@ -1,5 +1,4 @@
 import '../../shared/env-compat.js';
-// SPDX-License-Identifier: Apache-2.0
 
 import type { Application } from 'express';
 import { spawn } from 'child_process';
@@ -30,16 +29,10 @@ import { ServerViewerRoutes } from './ServerViewerRoutes.js';
 import type { ServerServiceGraph, ServerQueueLaneMetric } from './types.js';
 import type { RunningExtension, ServerExtension, ServerExtensionContext } from '../extensions.js';
 
-// Phase 1d retains the persisted runtime literal `'server-beta'`. Renaming the
-// constant here keeps the TS identifier modern while preserving wire/storage
-// back-compat. Migrating the literal itself is a separate change.
 const SERVER_RUNTIME = 'server-beta';
 const DEFAULT_SERVER_HOST = '127.0.0.1';
 const DEFAULT_SERVER_PORT = 38877;
 
-// `server stop` waits at least this long for the daemon to exit. Must exceed
-// runShutdownCascade's own budget (5s SIGTERM grace + 1s SIGKILL grace) so a
-// slow-but-successful shutdown is not misreported as a failure.
 const SERVER_STOP_EXIT_TIMEOUT_MS = 15_000;
 
 export interface ServerServiceOptions {
@@ -47,9 +40,7 @@ export interface ServerServiceOptions {
   host?: string;
   port?: number;
   persistRuntimeState?: boolean;
-  /** Extra routes, tables and background work (docs/server.md). */
   extensions?: ServerExtension[];
-  /** What extensions read their settings from. Defaults to process.env. */
   env?: NodeJS.ProcessEnv;
 }
 
@@ -74,10 +65,6 @@ class ServerRuntimeInfoRoutes implements RouteHandler {
       res.json({ status: 'ok', runtime: SERVER_RUNTIME });
     });
 
-    // Phase 12 — `/v1/info` includes per-lane queue metrics so deploy probes
-    // can read waiting/active/completed/failed/delayed/stalled without
-    // hitting `/api/health`. Sampling is best-effort: a Redis blip surfaces
-    // the lane with `unavailable: true` rather than crashing the route.
     app.get('/v1/info', async (_req, res) => {
       const queueLanes = await collectQueueLaneMetrics(this.graph);
       res.json({
@@ -108,8 +95,6 @@ async function collectQueueLaneMetrics(
   try {
     return await manager.getLaneMetrics();
   } catch {
-    // /api/health and /v1/info MUST never throw on a queue blip — surface
-    // empty lanes so the rest of the payload still renders.
     return [];
   }
 }
@@ -151,8 +136,6 @@ export class ServerService {
 
     const server = new Server({
       preBodyParserRoutes: this.extensions.flatMap(e => e.preBodyParserRoutes?.(extensionContext) ?? []),
-      // #2572 — server runtime is reachable over the network in Docker, so it
-      // emits hardening headers (the worker, loopback-only, does not).
       securityHeaders: true,
       strictAdminGuard: true,
       getInitializationComplete: () => this.graph.postgres.bootstrap.initialized,
@@ -169,13 +152,6 @@ export class ServerService {
         authMethod: this.graph.authMode,
         lastInteraction: null,
       }),
-      // Phase 10 — surface BullMQ/Valkey health on /api/health so deploy
-      // probes (and the Docker E2E) can confirm the queue engine without
-      // peeking at /v1/info. The queue manager's getHealth() returns its
-      // boundary descriptor; we shape it into the worker-compatible
-      // ObservationQueueHealth schema the Server class expects.
-      // Phase 12 — also include per-lane counts (waiting/active/completed/
-      // failed/delayed/stalled) so deploy probes can monitor saturation.
       getQueueHealth: async () => {
         const health = this.graph.queueManager.getHealth();
         const details = (health.details ?? {}) as Record<string, unknown>;
@@ -214,7 +190,6 @@ export class ServerService {
       authMode: this.graph.authMode === 'disabled' ? 'api-key' : this.graph.authMode,
     });
     server.registerRoutes(v1Routes);
-    // Members, invites and keys.
     server.registerRoutes(new ServerV1MembersRoutes({
       pool: this.graph.postgres.pool,
       authMode: this.graph.authMode === 'disabled' ? 'api-key' : this.graph.authMode,
@@ -223,11 +198,6 @@ export class ServerService {
       server.registerRoutes(handler);
     }
 
-    // Phase 9 — legacy compatibility adapters. These translate the old
-    // `/api/sessions/observations` and `/api/sessions/summarize` worker
-    // routes to the canonical Server event/job model. They share the
-    // SAME shared services with /v1/* routes — never duplicate ingest or
-    // session-end logic. New clients should hit /v1/* directly.
     const compatAuthMode = this.graph.authMode === 'disabled' ? 'api-key' : this.graph.authMode;
     server.registerRoutes(new SessionsObservationsAdapter({
       pool: this.graph.postgres.pool,
@@ -240,11 +210,6 @@ export class ServerService {
       authMode: compatAuthMode,
     }));
 
-    // #2552 — mount the Viewer UI static handler so the viewer loads on the
-    // server runtime. Registered AFTER the /v1 and compat API routes so the
-    // viewer's own API calls resolve against those; express.static only
-    // matches existing files and the `/` GET only matches the root, so this
-    // never shadows an API route.
     server.registerRoutes(new ServerViewerRoutes());
 
     server.finalizeRoutes();
@@ -257,7 +222,6 @@ export class ServerService {
         if (running) this.runningExtensions.push(running);
       }
     } catch (error) {
-      // Take back what was started, so a failed start leaves nothing listening.
       await this.stopExtensions();
       await server.close().catch(() => {});
       this.server = null;
@@ -304,7 +268,6 @@ export class ServerService {
     }
   }
 
-  /** Stops every extension's background work; one that fails to stop does not keep the rest running. */
   private async stopExtensions(): Promise<void> {
     for (const running of this.runningExtensions.splice(0)) {
       try {
@@ -319,7 +282,6 @@ export class ServerService {
     return this.runtimeState();
   }
 
-  /** The routes the running server answers, straight from its router. */
   listRoutes(): ServerRouteEntry[] {
     return this.server?.listRoutes() ?? [];
   }
@@ -345,9 +307,6 @@ function resolveBoundPort(server: Server): number | null {
   return address && typeof address !== 'string' ? address.port : null;
 }
 
-// #2444 — `start` is foreground by default; `--daemon`/`-d` opts into the
-// detached background daemon. Exported so the CLI contract is unit-testable
-// without spawning a real service.
 export function startCommandWantsDaemon(startArgs: string[]): boolean {
   return startArgs.some(flag => flag === '--daemon' || flag === '-d');
 }
@@ -357,9 +316,6 @@ export async function runServerServiceCli(argv: string[] = process.argv.slice(2)
   const port = getServerPort();
   const host = process.env.MEMINDEX_SERVER_HOST ?? DEFAULT_SERVER_HOST;
 
-  // Phase 10: `memindex server worker [start|--daemon]` runs the BullMQ
-  // generation worker as a foregrounded process — no HTTP server, no route
-  // registration. In Compose this becomes a separately scaled service.
   if (command === 'worker') {
     const sub = (argv[1] ?? '--daemon').toLowerCase();
     if (sub === 'start' || sub === '--daemon' || sub === 'run') {
@@ -370,19 +326,11 @@ export async function runServerServiceCli(argv: string[] = process.argv.slice(2)
     process.exit(1);
   }
 
-  // `server api-key create|list|revoke|migrate-scopes` mirrors the
-  // worker-service tooling but writes to the Postgres `api_keys` table the
-  // server runtime actually reads from. The legacy worker-service CLI
-  // talks to SQLite and would be invisible to this stack.
   if (command === 'server' && argv[1]?.toLowerCase() === 'api-key') {
     await runServerApiKeyCli(argv.slice(2));
     return;
   }
 
-  // #2572 — `server keys` lists ACTIVE keys (never printing secrets) and
-  // `server jobs` lists/inspects queued generation jobs. Both read the
-  // Postgres backend the server runtime uses. `keys` is an alias for
-  // `api-key list --active`.
   if (command === 'server' && argv[1]?.toLowerCase() === 'keys') {
     await runServerApiKeyCli(['list', '--active', ...argv.slice(2)]);
     return;
@@ -400,10 +348,6 @@ export async function runServerServiceCli(argv: string[] = process.argv.slice(2)
         return;
       }
 
-      // #2444 — `start` runs in the FOREGROUND by default so the server is
-      // usable under systemd `Type=simple` (the supervisor owns the PID and
-      // restart policy). Detached daemonization is an explicit opt-in via
-      // `start --daemon`, preserving the old behavior for ad-hoc local use.
       const wantsDaemon = startCommandWantsDaemon(argv.slice(1));
       if (wantsDaemon) {
         const daemonPid = spawnServerDaemon(port);
@@ -415,9 +359,6 @@ export async function runServerServiceCli(argv: string[] = process.argv.slice(2)
         return;
       }
 
-      // Foreground path: run the service in THIS process and block until a
-      // shutdown signal. Identical wiring to the internal `--daemon` worker
-      // process, but attached to the controlling terminal / unit.
       await runServerForeground(port, host);
       return;
     }
@@ -430,14 +371,6 @@ export async function runServerServiceCli(argv: string[] = process.argv.slice(2)
         return;
       }
       if (process.platform === 'win32') {
-        // No graceful path exists here on Windows: process.kill(pid,'SIGTERM')
-        // is TerminateProcess, so runServerForeground's SIGTERM handler never
-        // runs either way. What the single-PID form additionally loses is the
-        // daemon's children — tree-kill so nothing survives holding the port.
-        //
-        // A failed tree-kill must NOT be reported as a clean stop: clearing
-        // the PID file while the server still holds its port is how the next
-        // `start` silently races a live daemon.
         try {
           await killProcessTree(existing.pid);
         } catch (error) {
@@ -451,13 +384,6 @@ export async function runServerServiceCli(argv: string[] = process.argv.slice(2)
         process.kill(existing.pid, 'SIGTERM');
       }
 
-      // Even a successful signal is not proof of exit; refuse to claim success
-      // if the process is still alive when the grace window closes.
-      //
-      // The deadline must EXCEED the cascade it is waiting on, or a slow but
-      // entirely successful shutdown reports failure. runShutdownCascade gives
-      // children 5s after SIGTERM plus 1s after SIGKILL, so a legitimate stop
-      // can take just over 6s — a 5s deadline here failed those every time.
       await waitForPidExit(existing.pid, SERVER_STOP_EXIT_TIMEOUT_MS);
       if (isPidAlive(existing.pid)) {
         console.error(`Server PID ${existing.pid} did not exit; leaving its PID file in place.`);
@@ -470,8 +396,6 @@ export async function runServerServiceCli(argv: string[] = process.argv.slice(2)
     }
 
     case 'restart': {
-      // restart implies a managed background daemon (there is no foreground
-      // process to hand control back to), so it re-spawns detached.
       await runServerServiceCli(['stop']);
       await runServerServiceCli(['start', '--daemon']);
       return;
@@ -493,8 +417,6 @@ export async function runServerServiceCli(argv: string[] = process.argv.slice(2)
     }
 
     case '--daemon': {
-      // Internal entrypoint executed by the detached child spawned via
-      // `start --daemon`. Runs the same foreground loop in the child process.
       await runServerForeground(port, host);
       return;
     }
@@ -513,9 +435,6 @@ export async function runServerServiceCli(argv: string[] = process.argv.slice(2)
   }
 }
 
-// #2444 — shared foreground run loop. Builds the service in THIS process,
-// installs signal handlers, and blocks until shutdown. Used both by `start`
-// (default, foreground) and by the internal `--daemon` child process.
 async function runServerForeground(port: number, host: string): Promise<void> {
   const existing = readServerPidFile();
   if (verifyPidFileOwnership(existing) || await isPortInUse(port, host)) {
@@ -532,20 +451,6 @@ async function runServerForeground(port: number, host: string): Promise<void> {
   await service.start();
 }
 
-// Phase 10 — Postgres-backed `server api-key create|list|revoke` CLI. The
-// legacy `worker-service.cjs server api-key` command talks to SQLite and
-// is invisible to the server runtime, which reads keys from Postgres. Use
-// this entrypoint inside Docker / Compose.
-// #2572 — wrong-runtime guard.
-//
-// The server operability commands (`api-key`, `keys`, `jobs`) only make
-// sense in the server runtime, whose canonical store is Postgres. If they
-// are invoked in a worker-only context — `MEMINDEX_RUNTIME` set to `worker`,
-// or no `MEMINDEX_SERVER_DATABASE_URL` configured — we fail fast with an
-// actionable message instead of crashing later with an opaque pool error.
-//
-// Phase 1d: dual-accept the persisted runtime literal (`'server'` is the new
-// canonical form; `'server-beta'` remains valid for existing installs).
 export function assertServerRuntimeForCli(
   commandLabel: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -577,8 +482,6 @@ export interface ServerApiKeyListRow {
   created_at: Date;
 }
 
-// The `server keys` / `api-key list` query. SECURITY: non-secret metadata only,
-// never key_hash or any raw key material.
 export async function listServerApiKeys(
   pool: PostgresPool | PostgresPoolClient,
   options: { active: boolean; teamId: string | null | undefined; limit: number; offset: number },
@@ -615,11 +518,6 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
     process.exit(1);
   }
 
-  // #2560 — `api-key migrate-scopes <id>` brings a key's scope set up to a
-  // working default (or an explicit --scope list). The pure helper
-  // migrateServerApiKeyScopes() backs the SQLite path; here we apply the same
-  // semantics against the Postgres `api_keys` table the server runtime
-  // reads from.
   if (sub === 'migrate-scopes') {
     await migrateServerPostgresApiKeyScopes(argv.slice(1));
     return;
@@ -637,13 +535,6 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
         .split(',')
         .map((scope: string) => scope.trim())
         .filter(Boolean);
-      // Resolve team/project. With --team, the key is for that team: limited
-      // to --project when given, otherwise team-wide (managing
-      // members and keys needs a team-wide key). Without --team, run the
-      // server bootstrap to get-or-create the local team+project and create a
-      // NEW key against those ids with the caller's requested scopes (the
-      // bootstrap key uses hook scopes, which is the wrong default for an
-      // arbitrary CLI-issued key); --team-wide leaves the project off it.
       let teamId = options.team ?? null;
       let projectId = options.team ? options.project ?? null : null;
       if (!teamId) {
@@ -654,10 +545,6 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
       }
       const rawKey = `mi_${randomBytes(24).toString('hex')}`;
       const keyHash = createHash('sha256').update(rawKey).digest('hex');
-      // A key belongs to a member. --actor names one (default: the
-      // operator CLI). An actor that is not yet a member joins with --role
-      // (default owner: this runs on the server itself, with database access);
-      // an existing member keeps the role they have.
       const actorId = options.actor ?? 'system:server-cli';
       const role = options.role ?? 'owner';
       if (!['owner', 'admin', 'member', 'viewer'].includes(role)) {
@@ -690,10 +577,6 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
     }
 
     if (sub === 'list') {
-      // Bound the result set to prevent unintentional cross-tenant key
-      // metadata disclosure when an admin runs `api-key list` on a shared
-      // host. Default page is 100; --team filters to a single tenant;
-      // --active filters to usable (non-revoked, non-expired) keys.
       const teamFilter = options.team ?? null;
       const limitArg = Number.parseInt(options.limit ?? '100', 10);
       const offsetArg = Number.parseInt(options.offset ?? '0', 10);
@@ -745,16 +628,9 @@ export async function runServerApiKeyCli(argv: string[]): Promise<void> {
     console.error('Usage: server-service server api-key create|list|revoke|migrate-scopes');
     process.exit(1);
   } finally {
-    // Pool is shared; do not close here. The process will exit and the
-    // pool tears down via the shared module's process exit hook.
   }
 }
 
-// #2560 — Postgres scope migration. Mirrors migrateServerApiKeyScopes() (the
-// SQLite helper) for the server Postgres `api_keys` table: re-issues a
-// key's scope set so an operator can bring legacy/empty-scope keys up to a
-// working default (or an explicit --scope list). Defaults to the same
-// read+write memory scopes the v1 routes require.
 const DEFAULT_SERVER_KEY_SCOPES = ['memories:read', 'memories:write'];
 
 export async function migrateServerPostgresApiKeyScopes(argv: string[]): Promise<void> {
@@ -785,9 +661,6 @@ export async function migrateServerPostgresApiKeyScopes(argv: string[]): Promise
   console.log(JSON.stringify({ id, scopes, status: 'scopes-migrated' }, null, 2));
 }
 
-// #2572 — `server jobs [list|inspect <id>]`: list or inspect queued generation
-// jobs from the Postgres `observation_generation_jobs` table the server
-// runtime and its BullMQ workers share.
 export async function runServerJobsCli(argv: string[]): Promise<void> {
   try {
     assertServerRuntimeForCli('jobs');
@@ -820,7 +693,6 @@ export async function runServerJobsCli(argv: string[]): Promise<void> {
     return;
   }
 
-  // list (default)
   const options = parseFlagArgs(sub === 'list' ? argv.slice(1) : argv);
   const status = options.status ?? null;
   const limitArg = Number.parseInt(options.limit ?? '50', 10);
@@ -900,19 +772,9 @@ function parseFlagArgs(argv: string[]): CliFlagValues {
   }).values as CliFlagValues;
 }
 
-// Phase 10 — generation-worker-only entrypoint. Starts BullMQ workers against
-// the same Postgres + Valkey/Redis the HTTP server service uses, but
-// never opens an HTTP listener. In Compose this is a separate, horizontally
-// scalable service. The HTTP server service should run with
-// MEMINDEX_GENERATION_DISABLED=true so generation only happens in this
-// process.
 export async function runServerGenerationWorker(): Promise<void> {
   const { validateServerEnv, createServerService } = await import('./create-server-service.js');
   validateServerEnv();
-  // Build the service WITHOUT starting HTTP. We reuse createServerService
-  // for pool + bootstrap + queue + generation worker wiring, but never call
-  // service.start(). Generation is enabled here even if env says
-  // MEMINDEX_GENERATION_DISABLED, because this IS the generation worker.
   delete process.env.MEMINDEX_GENERATION_DISABLED;
   const service = await createServerService();
   const state = service.getRuntimeState();
@@ -923,8 +785,6 @@ export async function runServerGenerationWorker(): Promise<void> {
   });
   console.log(JSON.stringify({ status: 'worker-running', runtime: SERVER_RUNTIME, pid: process.pid }));
 
-  // BullMQ workers run in the background; this keeps the process alive even
-  // when they hold no open handle, until a stop signal arrives.
   const release = holdProcessOpen();
   let stopping = false;
   const shutdown = async () => {
@@ -946,29 +806,17 @@ function getServerPort(): number {
   if (Number.isInteger(parsed) && parsed > 0) {
     return parsed;
   }
-  // UID-derived default for multi-account isolation: two users on the same
-  // host get distinct ports without explicit configuration. Containerized
-  // deployments always pass MEMINDEX_SERVER_PORT so this branch is local-only.
   return DEFAULT_SERVER_PORT + ((process.getuid?.() ?? 77) % 100);
 }
 
 function spawnServerDaemon(port: number): number | undefined {
   const scriptPath = typeof __filename !== 'undefined' ? __filename : fileURLToPath(import.meta.url);
-  // A cwd that does not exist makes spawn fail with ENOENT, and paths.ts resolves
-  // DATA_DIR without creating it — so create it rather than depend on some earlier
-  // caller having done so. Idempotent.
   mkdirSync(paths.dataDir(), { recursive: true });
   const child = spawn(process.execPath, [scriptPath, '--daemon'], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
-    // Never the caller's directory: a daemon holds its cwd open for its whole life, and
-    // on Windows that locks the folder against rename or move (#3706).
     cwd: paths.dataDir(),
-    // Strip host CLI bleed-through (CLAUDE_CODE_*, including EFFORT_LEVEL) and
-    // Anthropic credentials before handing env to the detached daemon. The
-    // daemon re-reads credentials from ~/.memindex/.env at SDK spawn time.
-    // See env-isolation discipline (#2357 / #2375).
     env: {
       ...sanitizeEnv(process.env),
       MEMINDEX_SERVER_PORT: String(port),
@@ -1047,8 +895,6 @@ async function waitForPidExit(pid: number, timeoutMs: number): Promise<void> {
 if (
   process.argv[1]?.endsWith('ServerService.ts') ||
   process.argv[1]?.endsWith('server-service.cjs') ||
-  // Keep the fallback so installs still booting from the
-  // pre-rename plugin cache (server-beta-service.cjs) continue to dispatch.
   process.argv[1]?.endsWith('ServerBetaService.ts') ||
   process.argv[1]?.endsWith('server-beta-service.cjs')
 ) {

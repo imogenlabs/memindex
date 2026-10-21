@@ -2,14 +2,8 @@ import type { WorkStateEntry, WorkStateFields, WorkStateValue } from '../../sqli
 import { describeDuration } from '../../../shared/observer-health.js';
 import { relativeTimePlaceholder } from '../../../shared/context-cache.js';
 
-/**
- * When "updated N ago" is measured from: an epoch, or 'placeholders' to leave
- * the durations as placeholders that `fillContextPlaceholders` measures at read
- * time (the cached SessionStart block, shared/context-cache.ts).
- */
 export type WorkStateClock = number | 'placeholders';
 
-/** Keeps the section small enough to leave most of the 10K hook budget to memory. */
 export const WORK_STATE_SECTION_CHARACTER_LIMIT = 3_000;
 
 const CLOSED_STATUSES = new Set(['done', 'dropped']);
@@ -24,14 +18,11 @@ const WORK_STATE_RULE = [
 ].join('\n');
 
 export interface FoldedWorkStateList {
-  /** Latest value of every key written without a `task`. */
   state: WorkStateFields;
   stateUpdatedAtEpoch: number | null;
-  /** Latest fields of each task, in first-seen order. */
   tasks: Map<string, { fields: WorkStateFields; updatedAtEpoch: number }>;
 }
 
-/** Replay one list's entries in order; the latest value of each key wins. */
 export function foldWorkStateList(entries: WorkStateEntry[]): FoldedWorkStateList {
   const folded: FoldedWorkStateList = { state: {}, stateUpdatedAtEpoch: null, tasks: new Map() };
   for (const entry of entries) {
@@ -54,7 +45,6 @@ function isClosed(status: WorkStateValue | undefined): boolean {
   return status !== undefined && status !== null && CLOSED_STATUSES.has(String(status).toLowerCase());
 }
 
-/** `key=value` pairs; null values are skipped because null clears a key. */
 function formatFields(fields: WorkStateFields, omittedKeys: string[]): string {
   return Object.entries(fields)
     .filter(([key, value]) => !omittedKeys.includes(key) && value !== null)
@@ -67,10 +57,6 @@ function updatedAgo(epoch: number, nowEpoch: WorkStateClock): string {
   return `updated ${duration} ago`;
 }
 
-/**
- * Lines for one list. A closed list hides its state line but still shows any
- * task left open in it; `includeClosed` shows everything.
- */
 export function renderWorkStateList(
   listName: string,
   folded: FoldedWorkStateList,
@@ -89,7 +75,6 @@ export function renderWorkStateList(
   const showState = stateFields !== '' && (includeClosed || !isClosed(folded.state.status));
   if (!showState && taskLines.length === 0) return [];
 
-  // A shown state line always has a state entry behind it; the fallback only satisfies the type.
   const stateUpdatedAtEpoch = folded.stateUpdatedAtEpoch ?? (nowEpoch === 'placeholders' ? 0 : nowEpoch);
   const header = showState
     ? `- ${listName}: ${stateFields}, ${updatedAgo(stateUpdatedAtEpoch, nowEpoch)}`
@@ -97,12 +82,10 @@ export function renderWorkStateList(
   return [header, ...taskLines];
 }
 
-/** Lines for every list in `entries`, the most recently written list first. */
 export function renderWorkStateLines(entries: WorkStateEntry[], nowEpoch: WorkStateClock, includeClosed: boolean = false): string[] {
   const entriesByList = new Map<string, WorkStateEntry[]>();
   const listProjectCounts = new Map<string, number>();
   for (const entry of entries) {
-    // Checkout aliases share one list; adopted source projects keep separate lists.
     const projectKey = (entry.scope_project ?? entry.project).replace(/[A-Z]/g, character => character.toLowerCase());
     const key = JSON.stringify([projectKey, entry.list_name]);
     let listEntries = entriesByList.get(key);
@@ -124,7 +107,6 @@ export function renderWorkStateLines(entries: WorkStateEntry[], nowEpoch: WorkSt
     });
 }
 
-/** The SessionStart section: the rule, then what is still open, cut to `characterLimit`. */
 export function buildWorkStateContextSection(
   entries: WorkStateEntry[],
   nowEpoch: WorkStateClock,
@@ -137,7 +119,6 @@ export function buildWorkStateContextSection(
   return fitWorkStateLines(`${WORK_STATE_RULE}\n\nStill open:`, openLines, characterLimit);
 }
 
-/** `heading`, then as many of `lines` as fit in `characterLimit`, then how many were left out. */
 export function fitWorkStateLines(heading: string, lines: string[], characterLimit: number): string {
   let text = heading;
   for (let index = 0; index < lines.length; index++) {

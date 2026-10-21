@@ -5,10 +5,6 @@ import { join } from 'path';
 
 import { probeChromaDiagnostics, treeSitterCliCheck } from '../../src/npx-cli/commands/doctor.js';
 
-// `npx memindex doctor` reads the worker's /api/admin/doctor `health.chroma`
-// block (#3362). These rows are optional: a missing, malformed or unreachable
-// payload must never produce a row or change the worker's own status.
-
 const WORKER_URL = 'http://127.0.0.1:38777';
 const OVERRIDES = ['onnxruntime>=1.20', 'protobuf<7', 'chromadb==1.5.9'];
 
@@ -59,8 +55,6 @@ describe('npx doctor Chroma diagnostics', () => {
   });
 
   it('reports a crash inside chroma-mcp as uvx\'s exit code', async () => {
-    // uvx is the direct child: a SIGSEGV in the Python engine arrives as uvx's
-    // exit code, with no signal on uvx itself.
     workerReportingChroma(chromaState({
       count: 3,
       lastExit: { timestamp: '2026-07-23T12:00:00.000Z', code: 139, signal: null },

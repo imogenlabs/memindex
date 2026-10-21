@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -9,19 +7,6 @@ import { promptProvider, validateNonInteractiveProvider, type InstallOptions } f
 import { createInstallSummary, InstallAbortError } from '../../src/npx-cli/install/error-reporter.js';
 import { RETIRED_HOSTED_NOTICE, retiredHostedSetupIsSelected } from '../../src/shared/retired-hosted-memory.js';
 
-// `npx memindex update` runs the install command with no options, and an
-// agent shell has no TTY (nor does bun test). These tests drive the provider
-// step that update runs, validateNonInteractiveProvider then promptProvider,
-// against a real settings.json.
-//
-// Wave 3 gate R4-1: openai-compatible (#3942) was missing from the keep-list,
-// so update defaulted it to claude, and the claude branch rewrote settings.json
-// with the account and gateway settings blanked.
-// R4-8: a rotation pool with the single key left empty (#3941, documented)
-// aborted the update.
-
-// A setup left behind by upstream's hosted memory service, which MemIndex does
-// not use: its domain as the endpoint and its account key in the OpenRouter slot.
 const ACCOUNT_SETTINGS = {
   MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
   MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
@@ -34,7 +19,6 @@ const ENV_KEYS = [
   'MEMINDEX_OPENROUTER_API_KEY', 'MEMINDEX_OPENROUTER_API_KEYS', 'MEMINDEX_OPENROUTER_BASE_URL',
 ];
 
-/** The provider step of `npx memindex update`. */
 async function runUpdateProviderStep(): Promise<{ provider: string; options: InstallOptions }> {
   const options: InstallOptions = {};
   validateNonInteractiveProvider(options, createInstallSummary());

@@ -10,14 +10,6 @@ import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManage
 import { handleGeneratorExit } from '../../src/services/worker/session/GeneratorExitHandler.js';
 import { replayPendingToolUses } from '../../src/services/worker/ToolUseReplay.js';
 
-/**
- * #4580: the message buffer is RAM only, so a restart during
- * a provider cooldown dropped what was queued. Every tool use now has a durable
- * disposition (pending / sent / parked / done) and the startup replay re-feeds
- * exactly the ones never sent. A "restart" here is a new SessionManager over the
- * same database: the buffer is gone, the rows are not.
- */
-
 const noTimers: TransportResumeClock = {
   setTimeout: () => 0 as unknown as ReturnType<typeof setTimeout>,
   clearTimeout: () => {},
@@ -39,7 +31,6 @@ function boot() {
   return { store, db, sessionDbId, manager: new SessionManager(db, noTimers) };
 }
 
-/** What ingestObservation does: the durable row first, then the buffer. */
 function ingest(store: SessionStore, manager: SessionManager, sessionDbId: number, toolUseId: string): void {
   store.upsertToolUse({
     toolUseId, contentSessionId: 'content-session-1', sessionDbId, project: 'proj', toolName: 'Read',
@@ -55,7 +46,6 @@ function dispositionOf(store: SessionStore, toolUseId: string): string | null {
   return row.disposition;
 }
 
-/** The restart: a fresh manager (empty buffer) over the same rows, then the startup replay. */
 async function restartAndReplay(
   store: SessionStore,
   db: never,
@@ -85,7 +75,6 @@ function sessionOf(manager: SessionManager, sessionDbId: number) {
 function queuedToolUseIds(manager: SessionManager, sessionDbId: number): string[] {
   const buffer = manager.getMessageBuffer();
   const ids: number[] = [];
-  // Ids are dense from 1 in a fresh buffer; ask for a generous range.
   for (let id = 1; id <= 20; id++) ids.push(id);
   return buffer.getMessagesByIds(sessionDbId, ids).map(message => message.toolUseId!).filter(Boolean);
 }
@@ -101,12 +90,10 @@ describe('a restart during a provider cooldown does not lose queued observations
     expect(queuedToolUseIds(restarted, sessionDbId)).toEqual(['t1', 't2', 't3']);
     expect(started).toEqual([[sessionDbId, 'tool-use-replay:startup']]);
 
-    // A second round into the same buffer queues nothing more: the buffer knows these tool uses.
     const again = await restartAndReplay(store, db, restarted);
     expect(again.result.replayedToolUses).toBe(0);
     expect(restarted.getMessageBuffer().getPendingCount(sessionDbId)).toBe(3);
 
-    // The observer works through them and confirms: another restart replays nothing.
     for (let i = 0; i < 3; i++) restarted.claimNextObservation(sessionDbId, () => true);
     expect(['t1', 't2', 't3'].map(id => dispositionOf(store, id))).toEqual(['sent', 'sent', 'sent']);
     await restarted.confirmClaimedMessages(sessionDbId);
@@ -123,7 +110,6 @@ describe('a restart during a provider cooldown does not lose queued observations
     const claimed = manager.claimNextObservation(sessionDbId, () => true)!;
     expect(dispositionOf(store, 't1')).toBe('sent');
 
-    // A provider that counts its sends made none (a quota refusal), then the generator released the claim.
     sessionOf(manager, sessionDbId).paidSendBudget = new PaidSendBudget(claimed._persistentId);
     await manager.resetProcessingToPending(sessionDbId);
     expect(dispositionOf(store, 't1')).toBe('pending');
@@ -166,7 +152,6 @@ describe('a restart during a provider cooldown does not lose queued observations
     }
     const { result, manager: restarted } = await restartAndReplay(store, db);
     expect(result).toEqual({ replayedSessions: 7, replayedToolUses: 7 });
-    // Each session has its own message, dated when the tool ran, not at the restart.
     ids.forEach((sessionDbId, i) => {
       const messages = restarted.getMessageBuffer().getMessagesByIds(sessionDbId, [1, 2, 3, 4, 5, 6, 7]);
       expect(messages).toHaveLength(1);
@@ -180,7 +165,6 @@ describe('a restart during a provider cooldown does not lose queued observations
     ingest(store, manager, sessionDbId, 'old1');
     ingest(store, manager, sessionDbId, 'old2');
 
-    // Restart; the hook spool drain ingests a fresh event for the session before the replay runs.
     const restarted = new SessionManager(db, noTimers);
     ingest(store, restarted, sessionDbId, 'fresh');
 
@@ -236,8 +220,6 @@ describe('a restart during a provider cooldown does not lose queued observations
     expect(dispositionOf(store, 't1')).toBe('pending');
     expect(manager.getClaimedMessages(sessionDbId)).toHaveLength(0);
 
-    // The iterator ends its pass the same way instead of yielding the message,
-    // and pauses the session so the exit keeps it and its buffer.
     const yielded: unknown[] = [];
     for await (const message of manager.getMessageIterator(sessionDbId)) yielded.push(message);
     expect(yielded).toHaveLength(0);
@@ -254,16 +236,14 @@ describe('a restart during a provider cooldown does not lose queued observations
     expect(manager.getMessageBuffer().getPendingCount(sessionDbId)).toBe(1);
     expect(resumed).toEqual([sessionDbId]);
 
-    // Once the write works again the same message is claimed and recorded as sent.
     failing = false;
-    manager.getSession(sessionDbId)!.abortController = new AbortController(); // the next generator's
+    manager.getSession(sessionDbId)!.abortController = new AbortController();
     expect(manager.claimNextObservation(sessionDbId, () => true)).not.toBeNull();
     expect(dispositionOf(store, 't1')).toBe('sent');
   });
 
   it('rows written before the disposition existed, and rows never queued, are not replayed', async () => {
     const { store, db, sessionDbId } = boot();
-    // An explicit memory write: ingest records the row and never observes it.
     store.upsertToolUse({ toolUseId: 'legacy', contentSessionId: 'content-session-1', sessionDbId, project: 'proj', toolName: 'save_memory' });
     expect(dispositionOf(store, 'legacy')).toBeNull();
     expect((await restartAndReplay(store, db)).result.replayedToolUses).toBe(0);
@@ -275,7 +255,7 @@ describe('a restart during a provider cooldown does not lose queued observations
     old.run(`INSERT INTO tool_uses (tool_use_id, content_session_id, project, tool_name, created_at, created_at_epoch)
              VALUES ('old', 'c', 'p', 'Read', 'x', 1)`);
     ensureToolUseDispositionColumns(old);
-    ensureToolUseDispositionColumns(old); // idempotent
+    ensureToolUseDispositionColumns(old);
     expect(old.prepare('SELECT disposition FROM tool_uses').get()).toEqual({ disposition: null });
     old.close();
   });
@@ -301,7 +281,6 @@ describe('recovery never re-sends work that was parked, sent or consumed', () =>
     expect(parkBatch(manager, sessionDbId, 2)).toHaveLength(2);
     expect(['t1', 't2'].map(id => dispositionOf(store, id))).toEqual(['parked', 'parked']);
 
-    // The old shape: neither row ever linked to an observation.
     expect(store.db.prepare('SELECT COUNT(*) AS n FROM tool_uses WHERE observation_id IS NULL').get()).toEqual({ n: 2 });
 
     const { result, manager: restarted } = await restartAndReplay(store, db);
@@ -326,9 +305,9 @@ describe('recovery never re-sends work that was parked, sent or consumed', () =>
     const claimed = manager.claimNextObservation(sessionDbId, () => true)!;
     const session = (manager as unknown as { sessions: Map<number, { paidSendBudget?: PaidSendBudget }> }).sessions.get(sessionDbId)!;
     session.paidSendBudget = new PaidSendBudget(claimed._persistentId);
-    session.paidSendBudget.recordPaidSend(); // an ambiguous failure: it may have been billed
+    session.paidSendBudget.recordPaidSend();
 
-    await manager.resetProcessingToPending(sessionDbId); // the generator died and released its claim
+    await manager.resetProcessingToPending(sessionDbId);
     expect(dispositionOf(store, 't1')).toBe('sent');
 
     expect((await restartAndReplay(store, db)).result.replayedToolUses).toBe(0);
@@ -338,10 +317,9 @@ describe('recovery never re-sends work that was parked, sent or consumed', () =>
     const { store, db, sessionDbId, manager } = boot();
     ingest(store, manager, sessionDbId, 't1');
     manager.claimNextObservation(sessionDbId, () => true);
-    await manager.confirmClaimedMessages(sessionDbId); // the observer stored nothing for it
+    await manager.confirmClaimedMessages(sessionDbId);
     expect(dispositionOf(store, 't1')).toBe('done');
 
-    // A hook retry or transcript re-scan upserts the same row again.
     store.upsertToolUse({ toolUseId: 't1', contentSessionId: 'content-session-1', sessionDbId, project: 'proj', toolName: 'Read', toolResponse: '"ok again"' });
     expect(dispositionOf(store, 't1')).toBe('done');
     expect(store.db.prepare('SELECT observation_id FROM tool_uses WHERE tool_use_id = ?').get('t1')).toEqual({ observation_id: null });

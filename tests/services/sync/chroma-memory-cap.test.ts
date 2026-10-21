@@ -18,7 +18,6 @@ describe('chroma-mcp memory cap', () => {
     expect(parseChromaMemoryLimitBytes(' 4096 ')).toBe(4096 * MB);
     expect(parseChromaMemoryLimitBytes('10')).toBe(MIN_CHROMA_MEMORY_LIMIT_MB * MB);
     expect(parseChromaMemoryLimitBytes('0')).toBeNull();
-    // settings.json may hold plain numbers.
     expect(parseChromaMemoryLimitBytes(0)).toBeNull();
     expect(parseChromaMemoryLimitBytes(4096)).toBe(4096 * MB);
     expect(parseChromaMemoryLimitBytes(1.5)).toBe(DEFAULT_CHROMA_MEMORY_LIMIT_MB * MB);
@@ -26,11 +25,11 @@ describe('chroma-mcp memory cap', () => {
 
   it('adds up the whole uvx -> uv -> python tree and nothing beside it', () => {
     const rows = [
-      { pid: 10, ppid: 1, bytes: 5 * MB },     // uvx
-      { pid: 11, ppid: 10, bytes: 20 * MB },   // uv
-      { pid: 12, ppid: 11, bytes: 900 * MB },  // python chroma-mcp
-      { pid: 13, ppid: 12, bytes: 75 * MB },   // a helper python started
-      { pid: 20, ppid: 1, bytes: 4000 * MB },  // someone else's process
+      { pid: 10, ppid: 1, bytes: 5 * MB },
+      { pid: 11, ppid: 10, bytes: 20 * MB },
+      { pid: 12, ppid: 11, bytes: 900 * MB },
+      { pid: 13, ppid: 12, bytes: 75 * MB },
+      { pid: 20, ppid: 1, bytes: 4000 * MB },
     ];
     expect(sumTreeMemory(rows, 10)).toBe(1000 * MB);
     expect(sumTreeMemory(rows, 99)).toBeNull();

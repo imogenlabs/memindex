@@ -39,7 +39,6 @@ describe('Server', () => {
       try {
         await server.close();
       } catch {
-        // Ignore errors on cleanup
       }
     }
     mock.restore();
@@ -115,8 +114,6 @@ describe('Server', () => {
 
       await expect(server2.listen(testPort, '127.0.0.1')).rejects.toThrow();
 
-      // #3380 — a failed bind must never leave a non-listening handle behind
-      // for graceful shutdown to trip on.
       expect(server2.getHttpServer()).toBeNull();
     });
   });
@@ -172,7 +169,6 @@ describe('Server', () => {
       try {
         await server2.close();
       } catch {
-        // Ignore cleanup errors
       }
     });
   });
@@ -419,7 +415,6 @@ describe('Server', () => {
       finishHeldRequest();
       expect(await response.text()).toBe('started;done');
       await until(() => server.getInFlightRequestCount() === 0);
-      // 'finish', then 'close', then the socket's 'close' may all follow: one decrement, never below 0.
       await new Promise(resolve => setTimeout(resolve, 50));
       expect(server.getInFlightRequestCount()).toBe(0);
       expect(server.getLastRequestAt()!).toBeGreaterThanOrEqual(startedAt!);
@@ -432,7 +427,7 @@ describe('Server', () => {
           app.get('/test/stream', (_req, res) => {
             res.setHeader('Content-Type', 'text/event-stream');
             res.flushHeaders();
-            res.write(': ping\n\n'); // never ends, like the viewer's /stream
+            res.write(': ping\n\n');
           });
         },
       });

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import type { ActiveSession } from '../../../../src/services/worker-types.js';
 import { OpenRouterProvider, classifyOpenRouterError } from '../../../../src/services/worker/OpenRouterProvider.js';
@@ -9,12 +7,6 @@ import { resetQuotaCooldownsForTesting } from '../../../../src/shared/quota-cool
 import { resetDependencyStatusesForTesting } from '../../../../src/shared/dependency-health.js';
 import { logger } from '../../../../src/utils/logger.js';
 import * as realProviderDispatch from '../../../../src/services/worker/provider-dispatch.js';
-
-// Wave 3 gate R4-13: #4115 names the code and host when a request gets no
-// response, and for an address on the local network adds the likely fix (on
-// macOS, the Local Network permission). A request that never completes pauses
-// the observer with its work kept, and that pause was logged only at DEBUG, so
-// at the default level the hint never reached the user.
 
 const providerDispatchSnapshot = { ...realProviderDispatch };
 mock.module('../../../../src/services/worker/provider-dispatch.js', () => ({
@@ -52,7 +44,6 @@ function makeSession(): ActiveSession {
   };
 }
 
-/** Runs one generator whose observation request never gets a response from `apiUrl`. */
 async function pauseOnUnreachable(apiUrl: string): Promise<void> {
   const session = makeSession();
   const sessionManager = new SessionManager({} as never, {

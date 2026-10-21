@@ -1,12 +1,3 @@
-/**
- * First-party Pi extension. Builds on the native event and three-layer recall
- * design in husniadil/pi-mem (MIT, copyright 2026 Husni Adil Makmur).
- * The original license is retained in integrations/pi/THIRD-PARTY-LICENSE.txt.
- *
- * Unlike the external extension's fire-and-forget subprocesses, a session's
- * capture queue records its prompt before its tools and summary. Identity
- * comes from Pi's session manager: session_start carries a reason, not an ID.
- */
 import { Type, type TSchema } from 'typebox';
 import { createHarnessWorkerClient } from '../harness-worker.js';
 
@@ -50,7 +41,6 @@ interface PiTool {
     details: Record<string, never>;
   }>;
 }
-/** The stable public SDK surface used here; no host runtime is bundled. */
 export interface PiExtensionAPI {
   on(event: string, handler: (event: PiEvent, context: PiContext) => unknown): void;
   registerTool(tool: PiTool): void;
@@ -69,7 +59,6 @@ interface Session {
   initialized: boolean;
 }
 
-/** Original text-only extraction from husniadil/pi-mem; image payloads stay out. */
 export function extractTextContent(content: unknown): string {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -109,7 +98,6 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
     } catch (error) { warn(ctx, error); }
   };
   pi.on('session_start', begin);
-  // Pi <=0.74 emitted these separately. Current Pi sends session_start for all three.
   pi.on('session_switch', begin);
   pi.on('session_fork', begin);
 
@@ -128,10 +116,6 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
   pi.on('before_agent_start', resetTurn);
   pi.on('session_tree', resetTurn);
 
-  // Pi 1.0.2/1.0.4 await user persistence before this request-time hook.
-  // sdk.ts transformContext -> ExtensionRunner.emitContext (full system phase):
-  // https://github.com/earendil-works/pi/blob/7c10bd4337495ee613f2224843ecdf349b80d1df/packages/coding-agent/src/core/sdk.ts#L418
-  // before_agent_start and user message_end are too early for a persisted ID.
   pi.on('context_with_system', async (event, ctx) => {
     const session = current;
     const messages = event.messages;
@@ -143,15 +127,12 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
     const base = messages[0].content;
     const user = [...messages].reverse().find(message => message.role === 'user');
     const prompt = extractTextContent(user?.content);
-    // Images never leave Pi; an image-only turn has no automatic text capture.
     const selectEntry = (): PiSessionEntry | undefined => {
       if (current !== session || ctx.sessionManager.getSessionId() !== session.id || ctx.cwd !== session.cwd
         || typeof ctx.sessionManager.getBranch !== 'function') return;
       const branch = ctx.sessionManager.getBranch();
       if (!Array.isArray(branch)) return;
       const entry = [...branch].reverse().find(item => item.type === 'message' && item.message?.role === 'user');
-      // Timestamp/text only validate correspondence with the real request.
-      // The identity always comes from the persisted active-branch entry.id.
       if (!entry || typeof entry.id !== 'string' || !/^[^\s\x00-\x1f\x7f]{1,256}$/.test(entry.id)
         || !user || typeof user.timestamp !== 'number' || !Number.isFinite(user.timestamp)
         || entry.message?.timestamp !== user.timestamp
@@ -176,8 +157,6 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
           session.lastAssistant = '';
         }
         if (session.initialized) return;
-        // A legacy worker ignores unknown init fields. Probe without creating
-        // a prompt/session so it cannot silently admit a text-based turn.
         const capability = await (await worker.request('/api/sessions/native-prompt-capability')).json() as {
           nativePromptId?: number;
         };
@@ -192,7 +171,6 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
         };
         if (selectEntry()?.id !== entry.id) return;
         if (result.skipped === true && result.reason !== 'duplicate') {
-          // The same worker privacy/project gates run before exposing memory.
           session.initialized = true;
           session.excluded = true;
           return;
@@ -201,7 +179,6 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
           throw new Error('The worker did not acknowledge the persisted Pi user-entry ID.');
         }
         session.initialized = true;
-        // Older branch retries must not attach tools to a newer worker turn.
         session.anchored = result.nativePromptCurrent === true;
         session.excluded = !session.anchored;
         session.needsSummary = session.anchored;
@@ -264,7 +241,7 @@ export default function memIndexPi(pi: PiExtensionAPI): void {
           try {
             const result = JSON.parse(raw) as { content?: Array<{ type: string; text?: string }> };
             if (Array.isArray(result.content)) text = extractTextContent(result.content);
-          } catch { /* Context and formatted indices may be plain text. */ }
+          } catch { }
           return { content: [{ type: 'text', text }], details: {} };
         } catch (error) {
           return { content: [{ type: 'text', text: 'Memory request failed: ' + String(error) }], details: {} };

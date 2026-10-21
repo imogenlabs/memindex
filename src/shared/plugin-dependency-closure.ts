@@ -2,20 +2,6 @@ import { existsSync, readFileSync, realpathSync } from 'fs';
 import { createRequire } from 'module';
 import path from 'path';
 
-/**
- * Completeness of a plugin root's declared dependency closure — the contract
- * `verifyCriticalModules` (src/npx-cli/install/setup-runtime.ts) asserts after
- * an install and plugin/scripts/version-check.js (`findMissingDependencies`)
- * applies at Setup. version-check.js is standalone JS run by the host's node,
- * so it cannot import this; keep the two in lockstep.
- *
- * Presence is checked by statting `<root>/node_modules/<dep>/package.json`,
- * never by require.resolve: Node's lookup walks every ancestor directory and
- * the global folders, so a copy above the plugin root would report a gutted
- * tree as complete (gh #3872 review). zod's subpaths are `exports`-map entries,
- * so those alone are resolved, anchored inside the tree and checked to land in
- * this root's own zod (gh #2730, #3755).
- */
 const ZOD_REQUIRED_SUBPATHS = ['zod/v3', 'zod/v4', 'zod/v4-mini'] as const;
 
 function realpathOrSelf(candidatePath: string): string {
@@ -31,11 +17,6 @@ function isInsideDir(candidatePath: string, dirPath: string): boolean {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-/**
- * The declared dependencies of `pluginRoot` that its own node_modules does not
- * provide; empty when the closure is complete. A root with no readable
- * package.json or no declared dependencies is complete by definition.
- */
 export function findMissingPluginDependencies(pluginRoot: string): string[] {
   let declared: string[];
   try {

@@ -2,8 +2,6 @@ import { describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
-// Exercise the production entry point in a child to isolate settings and mode
-// state from the process-global mocks in other context tests.
 const script = `
   import { mkdirSync, writeFileSync } from 'fs';
   import { join } from 'path';
@@ -93,8 +91,6 @@ describe('terminal preview shares the model selection (#4252)', () => {
     expect(visible).toEqual(records(model.text).slice(-visible.length));
     expect(visible).toContain('RECORD_049');
     expect(visible).not.toContain('RECORD_000');
-    // Header count still describes the model selection, and trailing context
-    // remains after the newest timeline entry.
     const noticeStart = preview.text.indexOf('\x1b[0m\n\n[Terminal preview truncated');
     expect(noticeStart).toBeGreaterThan(0);
     expect(fullPreview.text.startsWith(preview.text.slice(0, noticeStart))).toBe(true);
@@ -166,7 +162,6 @@ describe('terminal preview shares the model selection (#4252)', () => {
   }, 15_000);
 
   it('gives newest observations space before a long prior message', () => {
-    // Long enough to overflow the colored preview, short enough for the model's block.
     const { model, preview, fullPreview } = generate(10, { messageLength: 7_000, titleLength: 180 });
     expect(model.stats.observation_count).toBe(10);
     expect(model.text).toContain('PRIOR_MESSAGE');
@@ -184,15 +179,11 @@ describe('terminal preview shares the model selection (#4252)', () => {
   }, 15_000);
 
   it('drops a prior message too long for the delivery limit and keeps every observation', () => {
-    // Kept to the end, this reply left the model's block over 10,000 characters
-    // with one observation, and Claude Code delivered its preview stub (#3802).
     const { model, preview, fullPreview } = generate(10, { messageLength: 12_000, titleLength: 180 });
     expect(model.text.length).toBeLessThanOrEqual(10_000);
     expect(model.stats.observation_count).toBe(10);
     expect(records(model.text)).toHaveLength(10);
     expect(model.text).not.toContain('PRIOR_MESSAGE');
-    // The preview shows the model's selection, so the reply is gone there too;
-    // only the unfitted --full render still has it.
     expect(preview.text.length).toBeLessThanOrEqual(10_000);
     expect(preview.text).not.toContain('PRIOR_MESSAGE');
     expect(fullPreview.text).toContain('PRIOR_MESSAGE');

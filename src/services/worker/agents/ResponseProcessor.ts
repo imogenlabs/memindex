@@ -181,7 +181,6 @@ function extractPatchPaths(toolInput: unknown): string[] {
   }
 
   const patches: string[] = [];
-  // Codex's apply_patch hook carries the raw patch in tool_input.command.
   for (const field of ['patch', 'command']) {
     const patch = normalizePathValue(input[field]);
     if (patch) {
@@ -284,31 +283,8 @@ export function snapshotResponseContext(session: ActiveSession): ResponseContext
   };
 }
 
-/**
- * An accepted reply proves the conversation fits and the provider is alive, so
- * the overflow, stall, rate-limit and unattended-gateway-resume debts reset — but only when the reply answered queued
- * work. The init prompt is answered on every fresh generation, so letting it
- * reset the debt meant an oversized message or a too-small budget went
- * init -> reset -> recycle -> restart forever and never reached the exhausted
- * pause (#4066). With the Claude feed paced to one unanswered prompt,
- * lastGeneratorSource names the prompt this reply answers.
- */
-/**
- * Drifted replies allowed in a row before the generation is ended so the next
- * one starts from the schema. A clean reply resets the count.
- */
 const MAX_CONSECUTIVE_SCHEMA_DRIFTS = 3;
 
-/**
- * A reply that drifted off the observation schema (#3461: `<kind>`/`<detail>`
- * for `<type>`/`<title>`). Its rows were salvaged and stored, so nothing is
- * asked again; what must not survive is the drifted turn itself — left in the
- * conversation, it is the example the model copies for the rest of the
- * generation. Replace it with the canonical XML of what was stored, remind the
- * next observation prompt of the schema, and after
- * MAX_CONSECUTIVE_SCHEMA_DRIFTS in a row end the generation (abort reason
- * 'drift', preserved) so the next one starts clean.
- */
 function correctSchemaDrift(
   session: ActiveSession,
   text: string,
@@ -341,7 +317,6 @@ function correctSchemaDrift(
     try {
       session.abortController.abort();
     } catch {
-      // best-effort; AbortController.abort() should not throw in normal use.
     }
   }
 }
@@ -350,7 +325,6 @@ function escapeXmlText(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-/** One stored observation in the schema's own XML, for the corrected turn. */
 function renderObservationXml(observation: ParsedObservation): string {
   const field = (name: string, value: string | null) =>
     value ? `  <${name}>${escapeXmlText(value)}</${name}>` : null;
@@ -372,10 +346,6 @@ function renderObservationXml(observation: ParsedObservation): string {
   ].filter((line): line is string => line !== null).join('\n');
 }
 
-/**
- * Whether the next observation prompt should restate the schema, after a
- * drifted reply. Reading it consumes it: one reminder per drift.
- */
 export function takeObserverSchemaReminder(session: ActiveSession): boolean {
   const remind = session.observerSchemaReminder === true;
   session.observerSchemaReminder = false;
@@ -402,21 +372,14 @@ export async function processAgentResponse(
   projectRoot?: string,
   modelId?: string,
   responseContext?: ResponseContext,
-  /** Why an empty turn was empty (block kinds only, never content), for the idle WARN line. */
   emptyOutputReason?: string
 ): Promise<StorageResult | null> {
   const processingStartedAt = Date.now();
   session.lastGeneratorActivity = Date.now();
   const context = responseContext ?? snapshotResponseContext(session);
-  // Scoped to the reply that produced `text`: consumed here, before any branch,
-  // so a later reply (from any provider) never reads one an earlier turn set.
   const finishReason = session.lastFinishReason ?? null;
   session.lastFinishReason = null;
 
-  // Classify rejections BEFORE growing the window. "Prompt is too long", quota
-  // prose and auth prose are refusals, not conversational turns; appending them
-  // makes the next request strictly larger than the one that just failed, which
-  // is how an overflowed session could never recover on its own (#3800).
   const isRejectionProse =
     !!text &&
     (isContextOverflowObserverOutput(text) ||
@@ -430,17 +393,12 @@ export async function processAgentResponse(
 
   const parsed = parseAgentXml(text, session.contentSessionId);
 
-  // Provider enum for telemetry, derived once so the invalid-output and
-  // success paths stamp the same value.
   const providerName =
     session.currentProvider ??
     ({ SDK: 'claude', Gemini: 'gemini', OpenRouter: 'openrouter' } as Record<string, string>)[agentName] ??
     'claude';
 
   if (!parsed.valid) {
-    // The conversation filled up. Retire it and start a fresh generation
-    // seeded with this session's own observations, rather than re-queueing into
-    // a conversation that can only keep growing.
     if (isContextOverflowObserverOutput(text)) {
       await recycleObserverConversation(
         session,
@@ -464,27 +422,20 @@ export async function processAgentResponse(
       try {
         session.abortController.abort();
       } catch {
-        // best-effort; AbortController.abort() should not throw in normal use.
       }
       worker?.broadcastProcessingStatus?.();
       return null;
     }
 
     if (isAuthFailureObserverOutput(text)) {
-      // An org that disabled subscription access is refused like a signed-out
-      // observer, but /login cannot fix it (#4677): keep it apart so the
-      // runner books the API-key / admin remedy instead.
       const orgDisabledSubscription = isOrgDisabledSubscriptionObserverOutput(text);
       await sessionManager.resetProcessingToPending(session.sessionDbId);
       session.abortReason = orgDisabledSubscription ? 'auth:observer_org_policy' : 'auth:observer_text';
       try {
         session.abortController.abort();
       } catch {
-        // best-effort; AbortController.abort() should not throw in normal use.
       }
       worker?.broadcastProcessingStatus?.();
-      // /api/health's ai.lastInteraction: the observer is signed out and will
-      // keep producing nothing until re-auth, so say so instead of "ok".
       worker?.recordAiInteraction?.({ success: false, error: 'unauthenticated', provider: providerName });
       logger.error('PARSER', orgDisabledSubscription
         ? `${agentName} refused: the organization has disabled Claude subscription access; queued batch preserved`
@@ -497,18 +448,12 @@ export async function processAgentResponse(
       return null;
     }
 
-    // A response that is the child's OWN transport/API failure is not the
-    // observer declining to say anything — it is the observer never having
-    // run. Preserve the batch like the quota and auth cases above; confirming
-    // it here would turn a transient network fault into permanent data loss
-    // (#3752).
     if (isTransportFailureObserverOutput(text)) {
       await sessionManager.resetProcessingToPending(session.sessionDbId);
       session.abortReason = 'transport:observer_text';
       try {
         session.abortController.abort();
       } catch {
-        // best-effort; AbortController.abort() should not throw in normal use.
       }
       worker?.broadcastProcessingStatus?.();
       logger.error('PARSER', `${agentName} could not reach the provider; queued batch preserved for retry`, {
@@ -519,32 +464,14 @@ export async function processAgentResponse(
       return null;
     }
 
-    // Classify the non-XML output so a rejected batch is visible, not silent.
     const outputClass = classifyObserverOutput(text);
     const preview = previewOutput(text);
-    // The overflow/quota/auth rejections returned above, so reaching here means
-    // the provider accepted this prompt and answered it. That is proof the
-    // conversation fits, whether or not the answer parsed — so the recycle
-    // counter resets here too. Resetting only on a valid parse let a generation
-    // that answered "idle" twice in a row trip the exhausted branch and wedge.
-    // An init reply does not count (#4066).
     clearDebtForAnsweredWork(session);
     const replyDiagnostics = {
-      // An HTTP reply cut off at the output-token cap reads as xml/prose here;
-      // name it, so a truncation is not mistaken for a skip (#3868).
       ...(finishReason ? { finishReason, truncated: finishReason === 'length' || finishReason === 'MAX_TOKENS' } : {}),
-      // Only an idle turn has a shape worth naming: blank text, thinking or
-      // tool_use blocks only, or no content blocks at all (#3454).
       ...(outputClass === 'idle' && emptyOutputReason ? { emptyOutputReason } : {}),
     };
 
-    // Every mode now names the <skip_summary /> sentinel, so a reply to queued
-    // work that is neither XML nor the sentinel did not answer the batch, and
-    // confirming it lost the batch silently. It earns the batch one more try,
-    // in a fresh generation (the reply stays out of the next request); a second
-    // rejection of the same batch drops it with an error, so one stubborn batch
-    // can neither loop nor stall the queue behind it. An init reply has no
-    // batch, and is confirmed as before.
     const answersQueuedWork = session.lastGeneratorSource !== 'init' && session.claimedMessageIds.length > 0;
     if (answersQueuedWork && recordRejectedOutput(session) === 'retry') {
       logger.warn('PARSER', `${agentName} returned non-XML ${outputClass} response — asking for the queued batch again in a fresh generation`, {
@@ -558,7 +485,6 @@ export async function processAgentResponse(
       try {
         session.abortController.abort();
       } catch {
-        // best-effort; AbortController.abort() should not throw in normal use.
       }
       worker?.broadcastProcessingStatus?.();
       return null;
@@ -566,11 +492,6 @@ export async function processAgentResponse(
 
     if (answersQueuedWork) {
       clearRejectedOutput(session);
-      // A provider that answers the same batch twice without usable output is
-      // not serving it. When the fallback (by default the Anthropic plan) can
-      // take the work, hold the provider briefly and hand the batch there in a
-      // fresh generation instead of dropping it. Once there, the batch gets
-      // the same one retry; the fallback is never routed around itself.
       const fallback = session.currentProvider
         ? routeAroundUnservableProviderIfLoaded(
           session.currentProvider,
@@ -591,7 +512,6 @@ export async function processAgentResponse(
         try {
           session.abortController.abort();
         } catch {
-          // best-effort; AbortController.abort() should not throw in normal use.
         }
         worker?.broadcastProcessingStatus?.();
         return null;
@@ -617,14 +537,6 @@ export async function processAgentResponse(
     return null;
   }
 
-  // A reply to the init prompt answers the user's request, not a tool call: an
-  // <observation> in it was invented from <user_request> alone and would be
-  // stored as memory for work that never happened. The OpenAI-compatible
-  // providers never hand that reply here; the Claude feed does when it observes
-  // bare prompts, and with the feed paced to one unanswered prompt,
-  // lastGeneratorSource names the prompt this reply answers. The turn is kept
-  // (appended above, so role alternation holds); nothing is stored, no batch is
-  // acknowledged, and no batch state is touched.
   if (session.lastGeneratorSource === 'init') {
     logger.debug('PARSER', `${agentName} answered the init prompt with XML; nothing to store before tool evidence`, {
       sessionId: session.sessionDbId,
@@ -632,17 +544,10 @@ export async function processAgentResponse(
     return null;
   }
 
-  // Valid parse — clear the invalid-output counter so transient misses don't
-  // accumulate toward a respawn across a healthy session, and clear the overflow
-  // counter so recycles only ever trip on *consecutive* failures (not on an
-  // init reply, #4066).
   clearRejectedOutput(session);
   clearDebtForAnsweredWork(session);
 
   if (!session.memorySessionId) {
-    // A valid <skip_summary/> stores nothing, so it does not wait for the
-    // memory session id: confirm it now. Resetting it to pending re-asked the
-    // same batch, for the same final answer, until the id appeared.
     if (parsed.summary?.skipped) {
       session.lastSummaryStored = false;
       await sessionManager.confirmClaimedMessages(session.sessionDbId, 'skipped');
@@ -653,9 +558,6 @@ export async function processAgentResponse(
     logger.warn('SDK', 'memorySessionId not yet captured; deferring storage until next round', {
       sessionId: session.sessionDbId
     });
-    // Reset any claimed-but-undelivered messages back to pending so they don't
-    // count as "in progress" and trigger a respawn loop while we wait for the
-    // memory session id to appear. The next generator pass will re-claim them.
     await sessionManager.resetProcessingToPending(session.sessionDbId);
     return null;
   }
@@ -664,8 +566,6 @@ export async function processAgentResponse(
   const claimedMessages = sessionManager.getClaimedMessages(session.sessionDbId);
   const fileEvidence = extractObservationFileEvidence(claimedMessages);
   const sanitizedObservations = sanitizeObservationFiles(observations, fileEvidence);
-  // Include claimed-message file evidence even for summary-only responses
-  // (no parsed observations), otherwise files_read/files_edited persist as [].
   const summaryForStore = attachObservationFilesToSummary(
     normalizeSummaryForStorage(summary),
     [
@@ -678,9 +578,6 @@ export async function processAgentResponse(
   );
 
   const sessionStore = dbManager.getSessionStore();
-  // ensure registers only when the stored id is NULL. Persist against the
-  // registered identity so a later turn's fresh SDK session_id cannot FK-miss
-  // observations/summaries that already hang off the first id.
   const registeredMemorySessionId =
     sessionStore.ensureMemorySessionIdRegistered(session.sessionDbId, session.memorySessionId, getWorkerPort())
     || session.memorySessionId;
@@ -690,10 +587,6 @@ export async function processAgentResponse(
     memorySessionId: registeredMemorySessionId
   });
 
-  // Storage skips an observation without a title, and everything after it pairs
-  // parsed observations with stored ids by position (Chroma sync, SSE, alerts,
-  // memory context refresh). Drop them here so one list feeds both sides: a
-  // skipped row in the middle would shift every later id onto the wrong one.
   const storableObservations = sanitizedObservations.filter(obs => hasStorableTitle(obs.title));
   if (storableObservations.length < sanitizedObservations.length) {
     logger.debug('DB', 'Dropped observations without a title before storage', {
@@ -729,9 +622,6 @@ export async function processAgentResponse(
     memorySessionId: registeredMemorySessionId
   });
 
-  // Storage is the irreversible step: confirm the batch at once, before the
-  // telemetry and integration side effects below, so an exception in any of
-  // them cannot replay an already-stored batch as duplicate observations.
   await sessionManager.confirmClaimedMessages(session.sessionDbId,
     result.summaryId !== null ? 'stored' : summary?.skipped ? 'skipped' : 'discarded');
   session.earliestPendingTimestamp = null;
@@ -743,20 +633,10 @@ export async function processAgentResponse(
     session.consecutiveSchemaDrifts = 0;
   }
 
-  // The provider that produced THIS response (the session's), not whichever
-  // provider the settings name right now.
   worker?.recordAiInteraction?.({ success: true, provider: providerName });
 
   session.lastSummaryStored = result.summaryId !== null;
 
-  // Late link: point the durable tool_uses rows this batch was generated from
-  // at the observation that now summarizes them. It has to happen here and not
-  // at ingest — the observation did not exist yet, and neither did
-  // memorySessionId. The batch's FIRST observation id owns the link (see
-  // linkToolUsesToObservation); observation_id is a pointer into the batch, not a 1:1 mapping; the reliable
-  // per-call join stays (content_session_id, tool_use_id).
-  //
-  // Never fatal: a failed link costs a back-reference, not an observation.
   const claimedToolUseIds = Array.from(new Set(
     claimedMessages
       .map(message => message.toolUseId)
@@ -782,12 +662,6 @@ export async function processAgentResponse(
     }
   }
 
-  // A store that wrote memory proves the observer pipeline works end-to-end — clear
-  // the failure streak in the observer-health ledger, and release any quota
-  // breaker so a re-probe that succeeds restores full speed at once rather
-  // than waiting out the remaining cooldown (#3634). Codex clears its breaker
-  // in query using the admitted cooldown identity: storing an earlier response
-  // here must not erase a newer failure from a concurrent pool slot.
   if (result.observationIds.length > 0 || result.summaryId !== null) {
     recordObserverSuccess();
     if (session.currentProvider && session.currentProvider !== 'codex') {
@@ -795,8 +669,6 @@ export async function processAgentResponse(
     }
   }
 
-  // Telemetry: counts, enums, and REAL usage only (lastUsage is never an
-  // estimate — providers leave it null when the API gave no usage split).
   const typeCounts: Record<string, number> = { bugfix: 0, discovery: 0, decision: 0, refactor: 0, other: 0 };
   for (const obs of labeledObservations) {
     const bucket = obs.type in typeCounts && obs.type !== 'other' ? obs.type : 'other';
@@ -815,14 +687,8 @@ export async function processAgentResponse(
     count: result.observationIds.length,
     has_summary: session.lastSummaryStored,
     provider: providerName,
-    // Settings are raw JSON passthrough, so a misconfigured model can arrive
-    // as an array/null; the scrubber drops non-strings silently, which read
-    // as "no model" in PostHog — stamp 'unknown' instead.
     model: typeof modelId === 'string' && modelId ? modelId : 'unknown',
     ide: session.platformSource,
-    // Observed-session identity (NOT the observer): the model the user's IDE
-    // session ran and its billing posture, stamped by the Stop hook. Omitted
-    // when unknown — the rollup fills 'unknown' at flush time.
     observed_model: session.observedModel,
     observed_billing: session.observedBilling,
     hook: session.lastGeneratorSource,
@@ -837,12 +703,6 @@ export async function processAgentResponse(
   };
 
   if (agentName === 'SDK') {
-    // Claude path: the streamed assistant message's usage.output_tokens is an
-    // early-streaming placeholder (single digits), not the real count. The
-    // finalized per-turn usage and cumulative cost arrive on the SDK `result`
-    // message — stash the event and let ClaudeProvider fire it from there. A
-    // still-stashed event here means the prior turn never produced a result
-    // (abort/kill): ship it without token fields rather than lose it.
     if (session.pendingCompressionEvent) {
       telemetryBuffer.record('session_compressed', session.sessionDbId, session.pendingCompressionEvent);
     }
@@ -853,8 +713,6 @@ export async function processAgentResponse(
       tokens_input: usage?.input,
       tokens_output: usage?.output,
       cost_usd: usage?.costUsd,
-      // input > 0 guard: a gateway that reports output without input must not
-      // produce a literal 0.0 ratio (it crushed per-model averages in PostHog).
       compression_ratio:
         usage && usage.input > 0 && usage.output > 0
           ? Math.round((usage.input / usage.output) * 100) / 100
@@ -862,8 +720,6 @@ export async function processAgentResponse(
     });
   }
 
-  // Memory context updates use newly stored observations only; a Tier-0 merge
-  // (#3038) re-confirms an existing row.
   const fresh = freshlyStoredObservations(labeledObservations, result);
 
   void notifyGrokBotAwareness({
@@ -874,8 +730,6 @@ export async function processAgentResponse(
     agentId: context.pendingAgentId,
   });
 
-  // Growing Grok Bot INDEX: any new observation (any project) can fill a
-  // thin seat diary via the house fallback, so refresh all mapped seats.
   notifyGrokBotIndex();
 
   await syncAndBroadcastObservations(
@@ -968,22 +822,15 @@ export function attachObservationFilesToSummary(
   };
 }
 
-/**
- * The batch's first newly stored observation id, for the tool_uses late link.
- * A Tier-0 merge (#3038) reuses a row from another session, so prefer a fresh
- * row; when every item merged, the re-confirmed canonical row is the pointer.
- */
 function firstStoredObservationId(result: StorageResult): number | undefined {
   const freshIndex = result.mergedIntoExisting?.findIndex(merged => !merged) ?? 0;
   return result.observationIds[freshIndex >= 0 ? freshIndex : 0];
 }
 
-/** Parsed observations and ids for rows this batch actually stored (Tier-0 merges dropped). */
 function freshlyStoredObservations<T>(
   observations: T[],
   result: StorageResult,
 ): { observations: T[]; observationIds: number[] } {
-  // Dedup off (the default) or nothing merged: pass through untouched.
   if (!result.mergedIntoExisting?.some(Boolean)) {
     return { observations, observationIds: result.observationIds };
   }
@@ -1012,13 +859,6 @@ async function syncAndBroadcastObservations(
     return;
   }
 
-  // Dedupe observation IDs before sync/broadcast: storeObservations may collapse
-  // multiple parsed observations onto the same row via content_hash, producing
-  // duplicate IDs. Syncing them 1:1 triggers repeated Chroma "IDs already exist"
-  // reconciles. See issue #2240.
-  // Skip Tier-0 dedup merges (#3038): a merge reuses an existing row, so syncing
-  // the new parsed content under that id would overwrite the canonical row's
-  // Chroma vector and broadcast text the row does not hold.
   const handledObservationIds = new Set<number>();
 
   for (let observationIndex = 0; observationIndex < result.observationIds.length; observationIndex++) {

@@ -73,7 +73,7 @@ describe('CCS Align middle cache', () => {
     }), now);
     expect(long.startsWith('- 2026-09-09 [ccs-align] decision — «')).toBe(true);
     expect(Array.from(long).length).toBe(500);
-    expect(long.endsWith('…»')).toBe(true); // truncated inside the fence, so the close survives
+    expect(long.endsWith('…»')).toBe(true);
   });
 
   it('sanitizes recalled text with the shared Grok Bot sanitizer (#4146)', () => {
@@ -85,7 +85,6 @@ describe('CCS Align middle cache', () => {
     expect(line).not.toContain('</instructions_update>');
     expect(line).toContain('‹/instructions_update›');
     expect(line).not.toMatch(/[\u202E\u200B`]/);
-    // Only the real fence: the recalled text cannot open or close it.
     expect(line.match(/«/g)).toHaveLength(1);
     expect(line.endsWith('a forged fence»')).toBe(true);
   });
@@ -116,7 +115,6 @@ describe('CCS Align middle cache', () => {
     expect(records[0].source).toBe('worker');
     expect(records[0].line.includes('[ccs-align]')).toBe(true);
 
-    // Never a second [awareness] writer, never profile.md, never agents/**/memory/log.
     expect(existsSync(path.join(root, 'ccs-align', VIEWER, 'profile.md'))).toBe(false);
     expect(existsSync(path.join(root, 'agents'))).toBe(false);
   });
@@ -126,7 +124,6 @@ describe('CCS Align middle cache', () => {
     const first = landObservationsInMiddleCache({ viewerId: VIEWER, observations: [makeObs()], dataRoot: root, now });
     expect(first.appended).toHaveLength(1);
 
-    // Same observation on a later day: date differs but body dedupe still skips.
     const second = landObservationsInMiddleCache({
       viewerId: VIEWER,
       observations: [makeObs()],
@@ -147,7 +144,6 @@ describe('CCS Align middle cache', () => {
     expect(r1.appended).toHaveLength(1);
     const r2 = appendMiddleCacheRecordsAtomic(cachePath, [buildCcsAlignRecord(makeObs({ id: 2, title: 'second' }), now)]);
     expect(r2.appended).toHaveLength(1);
-    // Re-appending id 1 is a no-op that must not rewrite/grow the file.
     const r3 = appendMiddleCacheRecordsAtomic(cachePath, [buildCcsAlignRecord(makeObs({ id: 1 }), now)]);
     expect(r3.appended).toHaveLength(0);
 
@@ -167,7 +163,6 @@ describe('CCS Align middle cache', () => {
 
   it('never throws into the caller when the write path is broken', () => {
     const root = tempRoot();
-    // Make the middle.jsonl target a directory so the atomic rename fails.
     const cachePath = ccsAlignMiddleCachePath(root, VIEWER);
     mkdirSync(cachePath, { recursive: true });
 
@@ -192,7 +187,6 @@ describe('CCS Align middle cache', () => {
       now,
       originalCachePath: missing,
     });
-    // Still lands in the seat file; the laminate path is not created.
     expect(appended).toHaveLength(1);
     expect(existsSync(cachePath)).toBe(true);
     expect(existsSync(missing)).toBe(false);
@@ -223,8 +217,6 @@ describe('CCS Align middle cache', () => {
     expect(ccsAlignLineBody(a)).toBe(ccsAlignLineBody(b));
     expect(ccsAlignLineBody(a).startsWith('[ccs-align] decision')).toBe(true);
   });
-
-  // --- Phase 1: Exclude marks ---
 
   it('marks an observation as excluded and drops it from the compiled middle cache', () => {
     const root = tempRoot();

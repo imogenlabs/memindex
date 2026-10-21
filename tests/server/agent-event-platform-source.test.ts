@@ -1,7 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// #2560 — platform_source threading + idempotent Postgres migration.
-
 import { describe, expect, it } from 'bun:test';
 import { CreateAgentEventSchema, AgentEventSchema } from '../../src/core/schemas/agent-event.js';
 

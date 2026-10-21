@@ -9,7 +9,6 @@ import re
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
-# copied from parse_transcripts.py:9 (same at weekly_report.py:11)
 PT = ZoneInfo("America/Los_Angeles")
 
 DEFAULT_DAYS = 7
@@ -44,9 +43,9 @@ def now_pt():
 
 @dataclass(frozen=True)
 class Window:
-    start: dt.datetime        # aware PT midnight; transcripts test s <= t < e
-    end: dt.datetime          # aware PT midnight, exclusive
-    generated_at: dt.datetime  # aware, PT
+    start: dt.datetime
+    end: dt.datetime
+    generated_at: dt.datetime
 
     @property
     def start_pt(self):
@@ -70,8 +69,6 @@ class Window:
 
     @property
     def partial_last_day(self):
-        # Only an explicit --end later than today's PT date puts a not-yet-finished day in the window.
-        # The default window ends at the midnight that started today, so this is False by construction.
         return self.end.date() > self.generated_at.date()
 
     def block(self):

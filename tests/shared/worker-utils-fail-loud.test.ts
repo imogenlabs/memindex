@@ -3,9 +3,6 @@ import { existsSync, mkdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-// Eagerly evaluate paths.ts BEFORE any per-test env override: it freezes
-// DATA_DIR at first evaluation. The preload already pinned MEMINDEX_DATA_DIR
-// to a per-run temp dir, so importing here keeps that stable root.
 import { DATA_DIR } from '../../src/shared/paths.js';
 
 const STATE_DIR = join(DATA_DIR, 'state');
@@ -33,7 +30,6 @@ describe('recordWorkerUnreachable — per-process dedupe', () => {
     exitCalls = [];
     exitSpy = spyOn(process, 'exit').mockImplementation((code?: number) => {
       exitCalls.push(code);
-      // Prevent the test process from exiting.
       throw new Error(`process.exit(${code}) blocked`);
     });
   });
@@ -69,9 +65,6 @@ describe('recordWorkerUnreachable — per-process dedupe', () => {
   });
 
   it('does not count deduped calls past the threshold and never exits', async () => {
-    // Default threshold is 3; the third process crosses it. A worker outage
-    // never blocks the hook (no process.exit), and a repeated call inside the
-    // same process must not advance the counter.
     const workerUtils = await importWorkerUtilsFresh();
 
     for (let processNumber = 1; processNumber <= 3; processNumber++) {

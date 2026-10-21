@@ -26,8 +26,6 @@ const server=Bun.serve({hostname:host,port:0,async fetch(request){
 writeFileSync(join(process.env.MEMINDEX_DATA_DIR!,'settings.json'),JSON.stringify({...SettingsDefaultsManager.getAllDefaults(),MEMINDEX_WORKER_PORT:String(server.port),MEMINDEX_WORKER_HOST:scenario==='env-over-file'?'127.0.0.1':host,MEMINDEX_OBSERVE_BARE_PROMPTS:'false'}));
 try{
  const {default:definition}=await import(process.env.MEMINDEX_OPENCODE_MODULE || '../../../src/integrations/opencode-plugin/index.ts');
- // V1 hosts (1.3.4+) read `server`; V2 reads `id` + `setup`. This fixture
- // exercises the V1 hook contract.
  const hooks=await definition.server({client:{},project:{},directory:process.env.MEMINDEX_DATA_DIR!,worktree:process.env.MEMINDEX_DATA_DIR!,serverUrl:new URL('http://127.0.0.1'),$:null});
  await hooks['tool.execute.after']({tool:'ownedTool',sessionID:'owned-endpoint-session',callID:'owned-call',args:{owned:true}},{title:'owned',output:'owned output',metadata:{}});
  const output={system:[] as string[]};await hooks['experimental.chat.system.transform']({sessionID:'owned-endpoint-session'},output);

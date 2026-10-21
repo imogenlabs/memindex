@@ -6,48 +6,21 @@ export interface NormalizedHookInput {
   toolName?: string;
   toolInput?: unknown;
   toolResponse?: unknown;
-  /**
-   * Provider-assigned id for THIS tool call. Already honoured downstream (the
-   * pending_messages dedupe index and the durable `tool_uses` side index both
-   * key on it); adapters simply never forwarded it from the hook payload, so
-   * only the transcript-watch path populated it. Optional everywhere: a
-   * platform that omits it still ingests, it just cannot be de-duplicated.
-   */
   toolUseId?: string;
   transcriptPath?: string;
   lastAssistantMessage?: string;
   reason?: string;
   turnId?: string;
-  /** Codex only; the Claude Code adapter deliberately leaves it unset (see claude-code.ts). */
   stopHookActive?: boolean;
   permissionMode?: string;
   model?: string;
   sessionSource?: 'startup' | 'resume' | 'clear' | 'compact';
-  /** Raw hook event name from the payload (e.g. Kimi binds both Stop and PreCompact to the same internal event — handlers use this to tell them apart). */
   hookEventName?: string;
   filePath?: string;
   edits?: unknown[];
   agentId?: string;
-  /**
-   * Text the human actually submitted, when the host can tell.
-   *
-   * Qwen Code sends `submitted_prompt` and fires `UserPromptSubmit` for
-   * supported model invocations, which on the core/headless path also covers
-   * ToolResult and Hook sends. Those carry no user text, and the host's own
-   * guidance is that absence of the field means "unavailable" rather than
-   * "fall back to prompt". Three states, all meaningful:
-   *
-   *   - `undefined` - the host did not send the field; legacy handling stands
-   *   - `string`   - the host sent real user-submitted text
-   *   - `null`     - the host sent the field with no text: not a user turn
-   */
   submittedPrompt?: string | null;
   agentType?: string;    
-  /**
-   * Transcript import only: the spool time to file this event at, so a tool use
-   * or turn end replayed for an earlier turn is filed under that turn's prompt
-   * (ingest picks the prompt that was current at the spool time). Hooks omit it.
-   */
   spoolAtEpochMs?: number;
 }
 

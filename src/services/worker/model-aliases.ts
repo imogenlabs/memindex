@@ -1,16 +1,5 @@
 import type { SettingsDefaults } from '../../shared/SettingsDefaultsManager.js';
 
-/**
- * `$TIER` alias resolution (#2289).
- *
- * Lets users write a portable tier alias in MEMINDEX_MODEL (e.g.
- * `$TIER:fast`) that resolves to a provider-appropriate concrete model at
- * request time. Resolution happens at request time (not settings-load time)
- * so users can edit settings without restarting the worker.
- *
- * Pure function: does not mutate `settings`. Non-tier input passes through
- * unchanged (e.g. `claude-haiku-4-5-20251001`).
- */
 const TIER_PATTERN = /^\$TIER:(fast|smart|simple|summary)$/;
 
 export function resolveTierAlias(model: string, settings: SettingsDefaults): string {
@@ -25,8 +14,6 @@ export function resolveTierAlias(model: string, settings: SettingsDefaults): str
     case 'simple':
       return settings.MEMINDEX_TIER_SIMPLE_MODEL || 'haiku';
     case 'summary':
-      // Summary tier falls back to the configured default model when no
-      // explicit summary model is set (matches existing summary-routing).
       return settings.MEMINDEX_TIER_SUMMARY_MODEL || settings.MEMINDEX_MODEL;
     default:
       return model;

@@ -86,7 +86,7 @@ describe('HybridSearchStrategy', () => {
   beforeEach(() => {
     mockChromaSync = {
       queryChroma: mock(() => Promise.resolve({
-        ids: [2, 1, 3], // Chroma returns in semantic relevance order
+        ids: [2, 1, 3],
         distances: [0.1, 0.2, 0.3],
         metadatas: []
       }))
@@ -154,7 +154,7 @@ describe('HybridSearchStrategy', () => {
 
     it('should apply semantic ranking only to observations', async () => {
       mockChromaSync.queryChroma = mock(() => Promise.resolve({
-        ids: [2, 1], // Chroma ranking for observations
+        ids: [2, 1],
         distances: [0.1, 0.2],
         metadatas: []
       }));
@@ -188,7 +188,6 @@ describe('HybridSearchStrategy', () => {
     });
 
     it('falls back to the exact file matches when Chroma ranks none of them, with no platform filter', async () => {
-      // Chroma empty, stale or mid-backfill must not hide exact metadata matches.
       mockChromaSync.queryChroma = mock(() => Promise.resolve({
         ids: [],
         distances: [],
@@ -202,7 +201,6 @@ describe('HybridSearchStrategy', () => {
     });
 
     it('keeps exact file matches Chroma did not rank, after the ranked ones', async () => {
-      // Chroma only reorders the metadata matches; it never drops one.
       mockChromaSync.queryChroma = mock(() => Promise.resolve({
         ids: [2],
         distances: [0.1],
@@ -216,9 +214,6 @@ describe('HybridSearchStrategy', () => {
     });
 
     it('ranks with the project scoping SQLite matched by: every stored spelling, and merged projects', async () => {
-      // SQLite's file lookup compares project and merged_into_project
-      // case-insensitively (#3531, #3641); an exact { project } filter in
-      // Chroma left those rows out of the ranking.
       mockSessionStore.getProjectReadKeys = mock(() => ['my-project', 'My-Project']);
 
       await strategy.findByFile('/path/to/file.ts', { limit: 10, project: 'my-project' });
@@ -234,8 +229,6 @@ describe('HybridSearchStrategy', () => {
     });
 
     it('scopes the SQLite file lookup and the hydration by the same read keys as the ranking', async () => {
-      // The file lookup decides which rows match; without `projects` it
-      // returned every project's rows for a checkout reading several keys.
       mockSessionStore.getProjectReadKeys = mock(() => ['api', 'acme/api', 'api-old']);
 
       await strategy.findByFile('/path/to/file.ts', { limit: 10, projects: ['api', 'acme/api'] });

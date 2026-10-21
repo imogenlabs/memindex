@@ -9,7 +9,6 @@ import { withWorkerAuth } from '../shared/worker-auth.js';
 
 const TIMEOUT_MS = 5_000;
 
-/** Resolve the same per-user address as the worker, including persisted settings. */
 export function resolveHarnessWorkerUrl(): string {
   const dataDir = expandHome(process.env.MEMINDEX_DATA_DIR || process.env.AGENT_MEM_DATA_DIR || process.env.CLAUDE_MEM_DATA_DIR || join(homedir(), '.memindex'));
   let settings: Record<string, unknown> = {};
@@ -19,7 +18,6 @@ export function resolveHarnessWorkerUrl(): string {
     settings = nested && typeof nested === 'object' && !Array.isArray(nested)
       && Object.keys(nested).some(isMemindexKey) ? nested : document ?? {};
   } catch {
-    // Settings are optional; environment overrides and per-user defaults remain usable.
   }
   const stored = (key: string): string =>
     typeof settings[key] === 'string' && settings[key] ? String(settings[key]) : '';
@@ -33,7 +31,6 @@ export function resolveHarnessWorkerUrl(): string {
 
 let starting: Promise<void> | undefined;
 
-/** Only start code from the installed marketplace, never the current repository. */
 export function startHarnessWorker(): Promise<void> {
   if (starting) return starting;
   const root = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'plugins', 'marketplaces', 'memindex');
@@ -53,7 +50,6 @@ export function startHarnessWorker(): Promise<void> {
   return starting;
 }
 
-/** A bounded client shared by the native Pi extension and DSH plugin. */
 export function createHarnessWorkerClient() {
   let baseUrl = resolveHarnessWorkerUrl();
   return {
@@ -64,7 +60,6 @@ export function createHarnessWorkerClient() {
         if (response.ok) return;
         throw new Error('memindex health check returned ' + response.status);
       } catch (error) {
-        // An HTTP failure belongs to the running server. Only a transport failure starts a worker.
         if (!isConnectionRefusedError(error)) throw error;
         await startHarnessWorker();
       }

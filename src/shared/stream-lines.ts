@@ -1,16 +1,5 @@
 import type { ServerResponse } from 'http';
 
-/**
- * Write text lines to an HTTP response one at a time, waiting whenever the
- * client is slower than the reader, so an export of any size never sits in
- * memory whole. Returns false when the client went away before the end; the
- * caller then stops reading and releases what it holds.
- *
- * A departure is noticed on the response and on its socket: under Bun a
- * streaming client that disconnects can close only the socket (the same
- * reason SSEBroadcaster listens there). Every wait settles on either, so the
- * caller's cleanup always runs.
- */
 export async function writeLinesToResponse(
   res: ServerResponse,
   lines: Iterable<string> | AsyncIterable<string>,

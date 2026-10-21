@@ -27,7 +27,6 @@ describe('normalizeTitle', () => {
   });
 
   it('collapses punctuation-only and emoji-only titles to empty (precondition for the Tier-0 empty-guard)', () => {
-    // These are the inputs that make the empty-normal-form data-loss guard load-bearing.
     expect(normalizeTitle('!!!')).toBe('');
     expect(normalizeTitle('...')).toBe('');
     expect(normalizeTitle('🔵')).toBe('');
@@ -41,7 +40,6 @@ describe('tokenizeWs', () => {
   });
 
   it('PRESERVES compound identifiers as single tokens (veto correctness)', () => {
-    // If these split, idf("api") would be common and the IDF-veto would fail to fire.
     expect(tokenizeWs('Pinned versions in ffmpeg-7.1.conf')).toContain('ffmpeg-7.1.conf');
     expect(tokenizeWs('clippy violation in download.rs')).toContain('download.rs');
   });

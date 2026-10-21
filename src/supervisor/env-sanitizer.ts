@@ -1,8 +1,3 @@
-// Filters CLAUDE_CODE_* (and CLAUDECODE_*) unless explicitly preserved in
-// ENV_PRESERVE. This is layer 2 of defense for #2357 (CLAUDE_CODE_EFFORT_LEVEL
-// / CLAUDE_CODE_ALWAYS_ENABLE_EFFORT leaking into the SDK subprocess) — layer 1
-// is BLOCKED_ENV_VARS in EnvManager.ts. Do NOT add the EFFORT_* vars to
-// ENV_PRESERVE: preserving them would defeat the strip.
 export const ENV_PREFIXES = ['CLAUDECODE_', 'CLAUDE_CODE_'];
 export const ENV_EXACT_MATCHES = new Set([
   'CLAUDECODE',
@@ -28,16 +23,7 @@ export const ENV_PROXY_VARS = new Set([
 export const ENV_PRESERVE = new Set([
   'CLAUDE_CODE_OAUTH_TOKEN',
   'CLAUDE_CODE_GIT_BASH_PATH',
-  // The CLI documents CLAUDE_CODE_TMPDIR as the fix for a root-owned per-uid
-  // /tmp/claude-<uid> directory (#4161). Stripping it here sent the SDK child
-  // back to /tmp, so the child hit that directory and exited 1 on every spawn
-  // — the user's only documented escape did nothing.
   'CLAUDE_CODE_TMPDIR',
-  // memindex's own setting, not a CLI knob (the CLI never reads it): the
-  // path to the claude binary, documented as settable from the file OR the
-  // env. Every daemon spawn passes through sanitizeEnv, and the worker reads
-  // the env override (SettingsDefaultsManager.applyEnvOverrides), so
-  // stripping it silently dropped the env form.
   'CLAUDE_CODE_PATH',
   'CLAUDE_CODE_USE_BEDROCK',
   'CLAUDE_CODE_USE_VERTEX',

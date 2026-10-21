@@ -26,12 +26,6 @@ const USAGE =
   '  --dry-run:     zero-spend scan + count (do this first)\n' +
   '  --require-cwd: skip orphaned dirs whose cwd cannot be resolved';
 
-/**
- * Resolve the effective source dir from flags (default = the caller's repo
- * memory). The npx CLI runs this from the plugin root and passes the directory
- * the user ran it in as --cwd, as it does for adopt; process.cwd() is only the
- * fallback for a direct invocation. A relative --source is relative to it too.
- */
 function resolveSource(args: string[]): { source: string; all: boolean } {
   const all = hasFlag(args, '--all');
   if (all) return { source: claudeProjectsDir(), all: true };
@@ -46,7 +40,6 @@ export async function runMemoryCommand(subcommand: string | undefined, args: str
     case 'ingest': {
       const { source, all } = resolveSource(args);
 
-      // Dry-run is pure parse + count — no worker, no spend — so run it here.
       if (hasFlag(args, '--dry-run')) {
         try {
           console.log(formatMemoryDryRunReport(dryRunMemorySource(source, { all })));
@@ -57,8 +50,6 @@ export async function runMemoryCommand(subcommand: string | undefined, args: str
         }
       }
 
-      // Real ingest stores into the SQLite observation DB, which lives in the
-      // worker. Drive it over HTTP, as summaries reach it.
       const workerReady = await ensureWorkerRunning();
       if (!workerReady) {
         console.error('Worker is not running and could not be started. Cannot ingest.');
@@ -68,7 +59,7 @@ export async function runMemoryCommand(subcommand: string | undefined, args: str
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source, all, requireCwd: hasFlag(args, '--require-cwd') }),
-        timeoutMs: 0, // bulk import can be long; do not time out
+        timeoutMs: 0,
       });
       if (!response.ok) {
         console.error(`Memory ingest failed: HTTP ${response.status} ${await response.text()}`);
@@ -76,8 +67,6 @@ export async function runMemoryCommand(subcommand: string | undefined, args: str
       }
 
       const report = (await response.json()) as MemoryIngestReport;
-      // Every file but an already-imported one is listed, so a skipped note
-      // (a symlink, or one over the size cap) is named with its reason.
       for (const f of report.files) {
         if (f.status !== 'deduped') {
           console.log(`${f.project}/${f.file}: ${f.status}${f.reason ? ` (${f.reason})` : ''}` +

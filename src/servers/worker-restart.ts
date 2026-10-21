@@ -1,15 +1,3 @@
-/**
- * MCP tool calls reach the worker over HTTP, and the MCP server outlives any
- * one worker: an idle exit (MEMINDEX_IDLE_EXIT_SEC), a crash or
- * `memindex stop` leaves it talking to a closed port. When the worker
- * refuses the connection, start it once and send the request once more.
- *
- * Only a refused connection is retried. It means no worker received the
- * request, so the retry can never run it twice. Anything else (an HTTP error
- * status, a timeout, a reset) came from a worker that may have seen the
- * request, and passes through unchanged.
- */
-
 import { isConnectionRefusedError } from '../shared/connection-errors.js';
 
 export async function withWorkerRestartOnRefusedConnection<T>(

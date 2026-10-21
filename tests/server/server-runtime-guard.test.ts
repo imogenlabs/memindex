@@ -1,8 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// #2572 — wrong-runtime guard for the server operability CLI.
-// #2554 — stale DEFAULT_MODEL fix.
-
 import { describe, expect, it } from 'bun:test';
 import { assertServerRuntimeForCli } from '../../src/server/runtime/ServerService.js';
 import { DEFAULT_SERVER_CLAUDE_MODEL } from '../../src/server/generation/providers/ClaudeObservationProvider.js';

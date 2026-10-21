@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { randomUUID } from 'crypto';
 import { Database } from 'bun:sqlite';
 import { AgentEventSchema, CreateAgentEventSchema, type AgentEvent, type AgentEventSourceType, type CreateAgentEvent } from '../../core/schemas/agent-event.js';
@@ -57,9 +55,6 @@ export class AgentEventsRepository {
       event.serverSessionId ?? null,
       event.sourceType,
       event.eventType,
-      // Raw event bodies are stored as-is, so <private> removal and opt-in
-      // secret redaction (#2616) apply here, at the one write every ingest
-      // path goes through.
       JSON.stringify(redactJsonStrings(stripMemoryTagsFromJsonStrings(event.payload ?? {}))),
       event.contentSessionId ?? null,
       event.memorySessionId ?? null,

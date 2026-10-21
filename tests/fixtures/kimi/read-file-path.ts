@@ -12,7 +12,6 @@ import { ModeManager } from '../../../src/services/domain/ModeManager.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
 import type { DatabaseManager } from '../../../src/services/worker/DatabaseManager.js';
 const workerUtils = { ...(await import('../../../src/shared/worker-utils.js')) };
-// Current Kimi Read contract: MoonshotAI/kimi-code docs/en/reference/tools.md (path + read options).
 const kind = process.argv[2];
 const contextCase = kind.startsWith('context-');
 const writeControl = kind === 'write-control';
@@ -84,7 +83,6 @@ try {
       store.storeObservation(`other-memory-${kind}`, basename(cwd), { type: 'discovery', title: 'Wrong file decision', subtitle: null,
         facts: [], narrative: 'Other inspected file', concepts: [], files_read: [otherPath], files_modified: [] }, 1);
     }
-    // Keep transport owned while exercising the actual handler, SQLite lookup and dedupe gate.
     mock.module('../../../src/shared/worker-utils.js', () => ({ ...workerUtils,
       executeWithWorkerFallback: async (route: string) => (await realFetch(`http://127.0.0.1:${server.port}${route}`)).json(),
     }));

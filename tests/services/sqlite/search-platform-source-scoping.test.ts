@@ -3,9 +3,6 @@ import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
 import { ChromaSync } from '../../../src/services/sync/ChromaSync.js';
 
-// Read-side source-scoping (#2389): /api/search must honor platformSource so a
-// codex (or other-agent) search returns only codex-sourced rows and never
-// bleeds cross-platform / null-source memories.
 describe('search platform_source scoping', () => {
   let store: SessionStore;
   let search: SessionSearch;

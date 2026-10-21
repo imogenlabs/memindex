@@ -19,7 +19,6 @@ import {
 
 const parseYaml = (text: string) => (Bun as unknown as { YAML: { parse(text: string): any } }).YAML.parse(text);
 
-// A config shaped like the one Hermes writes, with the user's own comments.
 const HERMES_CONFIG = `# Hermes configuration
 model:
   default: some-model
@@ -50,7 +49,6 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'memindex-hermes-home-'));
   saved = { HERMES_HOME: process.env.HERMES_HOME, LOCALAPPDATA: process.env.LOCALAPPDATA, MEMINDEX_DEV_HOOK_SOURCE: process.env.MEMINDEX_DEV_HOOK_SOURCE };
   process.env.HERMES_HOME = home;
-  // The test runs from the repository root, where integrations/hermes/memindex/ is the source.
   process.env.MEMINDEX_DEV_HOOK_SOURCE = '1';
   logs = [spyOn(console, 'log').mockImplementation(() => {}), spyOn(console, 'error').mockImplementation(() => {})];
 });
@@ -112,7 +110,6 @@ describe('Hermes installer', () => {
     expect(existsSync(parsed.mcp_servers.memindex.args[0])).toBe(true);
     expect(parsed.mcp_servers.memindex.enabled).toBe(true);
     expect(parsed.plugins).toEqual({ enabled: ['herdr-agent-state'] });
-    // Every line the installer does not own is untouched, comments included.
     for (const line of HERMES_CONFIG.split('\n')) expect(config()).toContain(line);
 
     expect(uninstallHermesIntegration()).toBe(0);

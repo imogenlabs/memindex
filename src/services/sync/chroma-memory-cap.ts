@@ -5,35 +5,12 @@ import { logger } from '../../utils/logger.js';
 
 const execFileAsync = promisify(execFile);
 
-/**
- * Memory cap for the chroma-mcp process tree.
- *
- * chroma-mcp (uvx -> uv -> python) keeps its vector index in memory and has
- * been seen at 23-71 GB on long-running machines. Every CHECK interval the
- * worker adds up the resident memory of the whole tree; above the cap it
- * restarts chroma-mcp once no write is in flight. Searches that arrive during
- * the restart wait for the fresh process, and one already running when it is
- * stopped is retried on the fresh process.
- */
-
-/** Default cap. Leaves an 8 GB machine three quarters of its memory; a normal index stays well under it. */
 export const DEFAULT_CHROMA_MEMORY_LIMIT_MB = 2048;
-/** Below this the index cannot load at all, so a smaller setting is raised to it. */
 export const MIN_CHROMA_MEMORY_LIMIT_MB = 256;
 export const CHROMA_MEMORY_CHECK_INTERVAL_MS = 60_000;
-/**
- * At most one memory restart per window. An index that is simply bigger than
- * the cap would otherwise be restarted every check, and search would keep
- * going away; with the gap it restarts at most four times an hour and says so.
- */
 export const CHROMA_MEMORY_RECYCLE_MIN_GAP_MS = 15 * 60_000;
 
-/**
- * The cap in bytes from MEMINDEX_CHROMA_MEMORY_LIMIT_MB, or null when it is
- * switched off with 0. Anything that is not a whole number keeps the default.
- */
 export function parseChromaMemoryLimitBytes(raw: unknown): number | null {
-  // settings.json keeps JSON numbers as numbers, so `2048` and `"2048"` both arrive here.
   const trimmed = typeof raw === 'number' || typeof raw === 'string' ? String(raw).trim() : '';
   const megabytes = /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : DEFAULT_CHROMA_MEMORY_LIMIT_MB;
   if (megabytes === 0) return null;
@@ -117,7 +94,6 @@ async function readMemoryTableWindows(): Promise<MemoryRow[]> {
   return rows;
 }
 
-/** Resident memory of `rootPid` and every process below it, from one table. */
 export function sumTreeMemory(rows: MemoryRow[], rootPid: number): number | null {
   const root = rows.find(row => row.pid === rootPid);
   if (!root) return null;
@@ -140,10 +116,6 @@ export function sumTreeMemory(rows: MemoryRow[], rootPid: number): number | null
   return total;
 }
 
-/**
- * Resident memory (bytes) of a process and all its descendants, or null when
- * the process is gone or the process table cannot be read.
- */
 export async function readProcessTreeMemoryBytes(rootPid: number): Promise<number | null> {
   try {
     const rows = process.platform === 'linux'
@@ -162,10 +134,8 @@ export async function readProcessTreeMemoryBytes(rootPid: number): Promise<numbe
 
 export interface ChromaMemoryWatchdogOptions {
   limitBytes: number;
-  /** The chroma-mcp root PID to measure, or null when none is running. */
   getRootPid: () => number | null;
   readTreeBytes?: (rootPid: number) => Promise<number | null>;
-  /** Restart chroma-mcp. Resolves true when it did, false when it had to skip (a write in flight). */
   recycle: (treeBytes: number) => Promise<boolean>;
   intervalMs?: number;
   minGapMs?: number;
@@ -198,7 +168,6 @@ export class ChromaMemoryWatchdog {
     return this.recycles;
   }
 
-  /** One measurement. Overlapping calls share the check already running. */
   check(): Promise<ChromaMemoryCheck> {
     if (!this.checking) {
       this.checking = this.runCheck().finally(() => { this.checking = null; });

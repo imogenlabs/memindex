@@ -20,8 +20,6 @@ function makePrompt(text: string): UserPrompt {
   };
 }
 
-// 16 lines x 121 chars + 15 newlines = 1,951 chars — sized after the ~2k-char
-// automation prompt measured in #4757 (1,952 chars, 16 lines, 835px card).
 const LONG_TEXT = Array.from({ length: 16 }, (_, i) =>
   `Run orchestration loop step ${String(i + 1).padStart(2, '0')}: inspect the staged diff, reconcile it against pending queue entries, note results.`
     .slice(0, 121)
@@ -29,9 +27,6 @@ const LONG_TEXT = Array.from({ length: 16 }, (_, i) =>
 ).join('\n');
 const SHORT_TEXT = 'two short lines\nof plain prompt text';
 
-// #4757: a long prompt renders verbatim into an unbounded card that pushes the
-// rest of the Timeline off screen. Long prompts must ship with a line clamp
-// and a "Show more" disclosure; short prompts must stay untouched.
 describe('prompt card clamp (#4757)', () => {
   it('renders a long prompt clamped, with a collapsed Show more disclosure', () => {
     const html = renderToStaticMarkup(React.createElement(PromptCard, { prompt: makePrompt(LONG_TEXT) }));

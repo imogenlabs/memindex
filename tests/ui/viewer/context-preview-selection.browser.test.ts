@@ -12,8 +12,6 @@ if (process.env.CI && !chrome) {
   throw new Error('CI requires Chrome or Chromium for the context-preview browser regressions.');
 }
 
-// This regression needs real React effects, state updates, and HTTP ordering.
-// It runs in headless Chrome when installed; no mocked React dispatcher.
 for (const { oldStatus, emptySource, startupDelayMs = 0 } of [
   { oldStatus: 200, emptySource: false },
   { oldStatus: 500, emptySource: false },
@@ -108,10 +106,6 @@ for (const { oldStatus, emptySource, startupDelayMs = 0 } of [
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run', `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
     let timeout: ReturnType<typeof setTimeout>;
     try {
-      // Wait for the condition (the page asked for /ready), not for a guess at how
-      // fast Chrome starts: on a macOS CI runner a cold headless Chrome took over
-      // 30 s. Chrome dying ends the wait at once; the long limit only
-      // guards against a hang.
       await Promise.race([
         ready,
         child.exited.then(code => { throw new Error(`Headless Chrome exited (${code}) before the page became ready`); }),

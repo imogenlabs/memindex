@@ -94,7 +94,6 @@ describe('loadContextConfig', () => {
           { value: '', default: defaults.MEMINDEX_CONTEXT_SESSION_COUNT }],
       ]);
 
-      // Valid counts, zero and large values included, load as written without a warning.
       warnSpy.mockClear();
       loadSpy.mockReturnValue({ ...defaults, MEMINDEX_CONTEXT_OBSERVATIONS: '0', MEMINDEX_CONTEXT_SESSION_COUNT: '500' });
       const custom = loadContextConfig();

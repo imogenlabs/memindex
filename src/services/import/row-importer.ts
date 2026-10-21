@@ -2,12 +2,6 @@ import { z } from 'zod';
 import type { SessionStore } from '../sqlite/SessionStore.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 
-// Export files can carry columns that are stored
-// locally as JSON strings — facts, concepts, files_read/modified — as real
-// arrays. Re-stringify them at the boundary so every downstream consumer
-// (the SQLite binding layer and the ChromaDB `JSON.parse` path alike) sees the
-// canonical JSON-string shape rather than a raw array. Without this, the array
-// crashes bun:sqlite ("Binding expected string…") and silently drops from Chroma.
 export const OBSERVATION_JSON_FIELDS = ['facts', 'concepts', 'files_read', 'files_modified'] as const;
 export const SUMMARY_JSON_FIELDS = ['files_read', 'files_edited'] as const;
 
@@ -26,12 +20,6 @@ export const jsonStringifyFields = (fields: readonly string[]) =>
     return normalized ?? record;
   };
 
-// Per-row checks for an import: the columns each table requires (NOT NULL,
-// no default), with session ids as non-empty strings. A row that fails is
-// rejected with a named reason. Anything else the insert refuses (a foreign
-// key to a session that is not in the database, an unbindable value) is caught
-// per row. Either way one bad row from a legacy or hand-edited export is
-// reported instead of aborting the rest of the batch.
 const importedSessionIdText = z.string().trim().min(1, 'expected a non-empty string');
 const importedRequiredValue = z.custom<unknown>(
   (value) => value !== null && value !== undefined,
@@ -69,7 +57,6 @@ const importRowSchemas = {
 export type ImportRowKind = keyof typeof importRowSchemas;
 
 export interface ImportRowRejection {
-  /** Position of the row in the import's list for its kind. */
   index: number;
   reason: string;
 }
@@ -93,16 +80,6 @@ function describeImportRowIssues(error: z.ZodError): string {
 
 interface SessionContext { id: number; platformSource: string }
 
-/**
- * Writes exported memory rows into a SessionStore: sessions first, then the
- * summaries, observations and prompts that hang off them. Shared by
- * POST /api/import and `memindex import`.
- *
- * A row already present is "skipped" (the store's import methods match on the
- * row's identity, so a second import of the same rows adds nothing); a row that
- * fails validation or that the insert refuses is "rejected" with its reason.
- * The session maps live on the instance, so one import may be fed in batches.
- */
 export class MemoryRowImporter {
   readonly stats: ImportRowStats = {
     sessionsImported: 0,
@@ -122,7 +99,6 @@ export class MemoryRowImporter {
     prompts: [],
   };
 
-  /** Ids of the rows this importer inserted, by kind. */
   readonly importedIds: { observations: number[]; summaries: number[]; prompts: number[] } = {
     observations: [],
     summaries: [],
@@ -133,7 +109,6 @@ export class MemoryRowImporter {
   private readonly sessionContextByKey = new Map<string, SessionContext>();
   private readonly sessionContextsByContentId = new Map<string, SessionContext[]>();
 
-  /** Stand-in sessions written because an inserted row had no parent (see ImportPayload.stubSessions). */
   stubSessionsCreated = 0;
 
   private readonly stubParents = new Map<string, Record<string, unknown>>();
@@ -144,12 +119,6 @@ export class MemoryRowImporter {
     }
   }
 
-  /**
-   * Insert a child row; if the insert is refused for want of its session and a
-   * stand-in exists for that session, write the stand-in and try once more.
-   * A row MemIndex already holds is matched before any insert, so it never
-   * causes a stand-in to be written.
-   */
   private withStubParent<T extends { memory_session_id: string }>(
     row: T,
     insert: (row: T) => { imported: boolean; id: number },
@@ -160,8 +129,6 @@ export class MemoryRowImporter {
       const stub = this.stubParents.get(row.memory_session_id);
       if (!stub || !(error instanceof Error) || !error.message.includes('FOREIGN KEY constraint failed')) throw error;
       this.stubParents.delete(row.memory_session_id);
-      // The same identity handling as a session row: an existing session with
-      // this content id keeps its own memory id, and the row attaches to it.
       const session = this.store.importSdkSession(stub as any);
       const memorySessionId = this.store.ensureMemorySessionIdRegistered(session.id, row.memory_session_id);
       this.importedMemorySessionIds.set(row.memory_session_id, memorySessionId);
@@ -185,9 +152,6 @@ export class MemoryRowImporter {
     this.importEachRow('sessions', rows, offset, (session) => {
       const result = this.store.importSdkSession(session);
       if (typeof session.memory_session_id === 'string' && session.memory_session_id.trim() !== '') {
-        // An existing content session may already have a different observer id.
-        // Keep its registered identity and attach the imported children to it;
-        // register the exported id only when the local session has none yet.
         const memorySessionId = this.store.ensureMemorySessionIdRegistered(result.id, session.memory_session_id);
         this.importedMemorySessionIds.set(session.memory_session_id, memorySessionId);
       }
@@ -212,7 +176,6 @@ export class MemoryRowImporter {
     });
   }
 
-  /** Returns the observations this call inserted, with their new ids. */
   importObservations(rows: unknown, offset = 0): Array<{ id: number; obs: any }> {
     const imported: Array<{ id: number; obs: any }> = [];
     this.importEachRow('observations', rows, offset, (obs) => {

@@ -6,12 +6,6 @@ import {
   type GitBashProbe,
 } from '../../src/npx-cli/utils/windows-git-bash-preflight.js';
 
-// Windows #3605 (fail-loudly slice) — memindex hooks require bash, and on
-// Windows Claude Code resolves it via a closed chain (CLAUDE_CODE_GIT_BASH_PATH
-// -> standard Git for Windows paths -> `git` on PATH -> null, no WSL fallback).
-// This preflight replicates that chain to detect "no Git Bash reachable" ahead
-// of the first opaque hook throw.
-
 function probeThatMustNotBeCalled(): GitBashProbe {
   return {
     fileExists: () => {
@@ -82,11 +76,6 @@ describe('checkWindowsGitBash', () => {
     expect(result.resolvedPath).toBe('C:\\Program Files\\Git\\bin\\bash.exe');
   });
 
-  // #3661 tester report: Git for Windows at a non-standard root puts both
-  // mingw64\bin\git.exe and cmd\git.exe on PATH. When mingw64\bin sorts first,
-  // its ../../bin derivation points at mingw64\bin\bash.exe (does not exist);
-  // the cmd\git.exe hit derives the real <Git>\bin\bash.exe. Every candidate
-  // must be tried, not just the first.
   it('tries every `git` PATH hit when the first one does not yield a bash.exe', () => {
     const probe: GitBashProbe = {
       fileExists: (path) => path === 'D:\\JavaTool\\GIT\\bin\\bash.exe',

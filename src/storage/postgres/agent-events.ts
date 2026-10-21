@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { JsonObject, JsonValue, PostgresQueryable } from './utils.js';
 import {
   assertProjectOwnership,
@@ -41,8 +39,6 @@ export interface CreatePostgresAgentEventInput {
   sourceAdapter: string;
   sourceEventId?: string | null;
   eventType: string;
-  // #2560 — which platform produced the event (claude-code, opencode, ...).
-  // Persisted on agent_events for plan-09 scoping. Optional; null when unknown.
   platformSource?: string | null;
   payload?: JsonValue;
   metadata?: JsonObject;
@@ -99,9 +95,6 @@ export class PostgresAgentEventsRepository {
         idempotencyKey,
         input.eventType,
         platformSource,
-        // <private> sections are removed and opt-in secret redaction (#2616)
-        // applied to the raw event body, at the one write every ingest path
-        // goes through, so a client that did not strip still stores none.
         JSON.stringify(redactJsonStrings(stripMemoryTagsFromJsonStrings(input.payload ?? {}))),
         JSON.stringify(stripMemoryTagsFromJsonStrings(input.metadata ?? {})),
         new Date(input.occurredAt)
@@ -169,10 +162,6 @@ export function buildAgentEventIdempotencyKey(input: {
     ])}`;
   }
 
-  // Use contentSessionId (stable, client-provided) over serverSessionId, which is
-  // resolved lazily at ingest and can be NULL on a first delivery but non-NULL on a
-  // retry — that would drift the key and create duplicate events. Falls back to
-  // serverSessionId for events that don't carry a contentSessionId.
   return `agent_event:v1:${deterministicKey([
     input.teamId,
     input.projectId,

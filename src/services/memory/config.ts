@@ -11,7 +11,6 @@ export function expandMemoryPath(value: string): string {
   return value.startsWith('~/') ? path.join(homedir(), value.slice(2)) : path.resolve(value);
 }
 
-/** Watching is opt-in, including the target project; never guess ownership. */
 export function parseMemoryWatchRoots(value: string | undefined): MemoryWatchRoot[] {
   if (!value?.trim()) return [];
   const rows: unknown = JSON.parse(value);

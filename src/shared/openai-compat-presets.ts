@@ -1,50 +1,10 @@
-// SPDX-License-Identifier: Apache-2.0
-
-/**
- * Endpoint presets for the `openai-compatible` provider.
- *
- * WHY THIS IS NOT JUST MEMINDEX_OPENROUTER_BASE_URL. That setting already
- * turns the OpenRouter client into a generic OpenAI-compatible client, and it
- * is how people reach DeepSeek and LM Studio today. But it does so by riding
- * inside the OpenRouter provider, which carries two things that belong to
- * openrouter.ai specifically:
- *
- *   1. `HTTP-Referer` / `X-Title` attribution headers, which are sent to
- *      whatever host the base URL names. Pointing that at NVIDIA means
- *      memindex's OpenRouter leaderboard identity is announced to NVIDIA.
- *   2. `usage: { include: true }`, gated on the URL containing `openrouter.ai`
- *      — one special case that has to keep growing per endpoint.
- *
- * So a third-party endpoint gets its own provider id and its own settings,
- * built on the same `OpenAICompatibleProvider` scaffolding. Nothing about the
- * OpenRouter path changes, and `MEMINDEX_OPENROUTER_BASE_URL` keeps working
- * for anyone already using it.
- *
- * A preset is only a default base URL plus a default model — everything a
- * preset sets can be overridden by the matching setting. `custom` (or an empty
- * preset) means "I will supply the base URL myself", which is the escape hatch
- * for any endpoint not listed here.
- */
-
 export interface OpenAICompatPreset {
   id: string;
-  /** Shown in the installer and the settings UI. */
   label: string;
-  /** OpenAI-compatible base URL. Empty for `custom`. */
   baseUrl: string;
-  /**
-   * Model used when MEMINDEX_OPENAI_COMPAT_MODEL is unset. Empty when there
-   * is no sensible default (a local server serves whatever the user loaded).
-   */
   defaultModel: string;
-  /** False for local servers that accept any bearer token, or none. */
   requiresApiKey: boolean;
-  /** One line for the installer/docs. */
   hint: string;
-  /**
-   * Header that carries the observed session's hashed id on every request,
-   * for endpoints that route or cache per conversation.
-   */
   sessionHeader?: string;
 }
 
@@ -53,9 +13,6 @@ export const OPENAI_COMPAT_PRESETS: readonly OpenAICompatPreset[] = [
     id: 'nvidia-nim',
     label: 'NVIDIA NIM (build.nvidia.com)',
     baseUrl: 'https://integrate.api.nvidia.com/v1',
-    // A small, fast model: observation extraction is a high-volume structured
-    // task, not a reasoning benchmark. Override with any id from
-    // build.nvidia.com — the value is passed verbatim.
     defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
     requiresApiKey: true,
     hint: 'Free hosted inference across NVIDIA-served models. Key starts with nvapi- from build.nvidia.com.',
@@ -80,8 +37,6 @@ export const OPENAI_COMPAT_PRESETS: readonly OpenAICompatPreset[] = [
     id: 'opper',
     label: 'Opper (opper.ai)',
     baseUrl: 'https://api.opper.ai/v3/compat',
-    // A pooled model id: Opper picks the route per request. A small model for
-    // the same reason as NVIDIA's default, extraction is high volume.
     defaultModel: 'gpt-5.4-mini',
     requiresApiKey: true,
     hint: 'EU-hosted gateway. One Opper key for pooled model ids such as claude-haiku-4-5; a provider/model id pins one route.',
@@ -90,8 +45,6 @@ export const OPENAI_COMPAT_PRESETS: readonly OpenAICompatPreset[] = [
     id: 'atlascloud',
     label: 'Atlas Cloud (atlascloud.ai)',
     baseUrl: 'https://api.atlascloud.ai/v1',
-    // A cheap, fast model for the same reason as NVIDIA's default: extraction
-    // is high volume. Ids are vendor-prefixed and passed verbatim.
     defaultModel: 'deepseek-ai/deepseek-v4-flash',
     requiresApiKey: true,
     hint: 'One Atlas Cloud key for vendor-prefixed model ids such as deepseek-ai/deepseek-v4-flash or zai-org/glm-5.3.',
@@ -111,7 +64,6 @@ export const OPENAI_COMPAT_PRESETS: readonly OpenAICompatPreset[] = [
     defaultModel: 'kimi-k3',
     requiresApiKey: true,
     hint: 'OpenCode Go subscription key; model ids from opencode.ai/zen/go/v1/models.',
-    // Go answers 400 without it (#4581).
     sessionHeader: 'x-opencode-session',
   },
   {
@@ -198,12 +150,6 @@ export const OPENAI_COMPAT_PRESETS: readonly OpenAICompatPreset[] = [
 
 export const DEFAULT_OPENAI_COMPAT_PRESET_ID = 'custom';
 
-/**
- * Look up a preset by id. An unknown or empty id resolves to `custom` rather
- * than throwing: a typo in settings.json should degrade to "configure it by
- * hand", which then fails with a message naming the base URL, not to a crash
- * on a settings read that happens during status polling.
- */
 export function resolveOpenAICompatPreset(id: unknown): OpenAICompatPreset {
   const wanted = typeof id === 'string' ? id.trim().toLowerCase() : '';
   if (!wanted) return getPreset(DEFAULT_OPENAI_COMPAT_PRESET_ID);

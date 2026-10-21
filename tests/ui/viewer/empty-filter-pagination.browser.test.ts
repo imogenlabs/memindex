@@ -95,7 +95,6 @@ for (const mode of ['more', 'exhausted', 'loading'] as const) {
       { stdout: 'ignore', stderr: 'ignore' });
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Leaves room for a cold Chrome start on CI, which has taken 8-11 s.
       const report = await Promise.race([result, new Promise(resolve => {
         timeout = setTimeout(() => resolve({ failure: 'Browser timed out' }), 25000);
       })]);
@@ -110,10 +109,6 @@ for (const mode of ['more', 'exhausted', 'loading'] as const) {
 
 }
 
-// The empty feed renders its sentinel on mount, so the mount observer can deliver
-// its first notification after the initial page started loading (and failed),
-// but before React's effect cleanup disconnects it. That stale notification must
-// not load again: the failed page has to wait for Retry.
 (chrome ? it : it.skip)('ignores a late notification from a sentinel that is no longer rendered', async () => {
   const bundle = await build({
     write: false, bundle: true, platform: 'browser', format: 'iife',

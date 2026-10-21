@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, expect, it } from 'bun:test';
 import { SettingsRoutes } from '../../src/services/worker/http/routes/SettingsRoutes.js';
 import type { SettingsManager } from '../../src/services/worker/SettingsManager.js';

@@ -4,8 +4,6 @@ import path from 'node:path';
 
 const terminal = vi.hoisted(() => ({ output: '' }));
 
-// Skip the install/download tasks; exercise the real final instructions and
-// secret file without starting a worker or changing an installed plugin.
 vi.mock('@clack/prompts', async importOriginal => {
   const real = await importOriginal<typeof import('@clack/prompts')>();
   const { Writable } = await import('node:stream');

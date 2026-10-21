@@ -1,8 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// The generation worker exited every ~30 s because a never-resolving
-// promise does not keep a process alive. These tests run real child processes.
-
 import { describe, expect, it, spyOn } from 'bun:test';
 import { spawn } from 'child_process';
 import { readFileSync } from 'fs';
@@ -33,8 +28,6 @@ describe('holdProcessOpen', () => {
     }
   });
 
-  // The built worker is a CommonJS bundle: its wait sits inside an async
-  // function that is called, not awaited at the top level.
   it('a never-resolving promise alone lets the process exit (the old worker)', async () => {
     expect(await exitsWithin('async function main() { await new Promise(() => {}); } main();', 3000)).toBe(true);
   });

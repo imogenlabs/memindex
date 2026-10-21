@@ -105,7 +105,7 @@ class FakeMemIndex:
                     self.end_headers()
                     self.wfile.write(payload)
                 except (BrokenPipeError, ConnectionResetError):
-                    pass  # the client gave up first (the hung-worker test)
+                    pass
 
             do_GET = _handle
             do_POST = _handle
@@ -400,7 +400,6 @@ class FailSoftTest(unittest.TestCase):
         provider.on_session_end([])
         self.assertTrue(client.flush(5.0))
         self.assertLess(time.monotonic() - started, 5.0)
-        # Three failures open the breaker: the next call does not touch the network.
         self.assertTrue(client.transport.breaker.open())
         provider.shutdown()
 
@@ -432,7 +431,6 @@ class RegisterTest(unittest.TestCase):
         self.assertEqual([name for name, _ in registered["hooks"]], ["post_tool_call"])
         hook = registered["hooks"][0][1]
 
-        # Before initialize (Hermes's discovery probes call register too), the hook does nothing.
         hook(tool_name="terminal", args={}, result="r", session_id="s")
         provider = memindex.MemIndexMemoryProvider(client=client_module.MemIndexClient(
             client_module.Config(fake.base, data_directory=fake.data_directory)))
@@ -454,7 +452,6 @@ class RegisterTest(unittest.TestCase):
         memindex.register(types.SimpleNamespace(register_memory_provider=lambda p: None,
                                                 register_hook=lambda name, fn: hooks.append(fn)))
         hook = hooks[0]
-        # Each provider owns its client, as it does when Hermes creates it.
         first_client = client_module.MemIndexClient(client_module.Config(fake.base, data_directory=fake.data_directory))
         second_client = client_module.MemIndexClient(client_module.Config(fake.base, data_directory=fake.data_directory))
         first = memindex.MemIndexMemoryProvider(client=first_client)
@@ -476,8 +473,6 @@ class RegisterTest(unittest.TestCase):
         self.assertTrue(first_client.flush(5.0))
         tools = [(r["body"]["contentSessionId"], r["body"]["tool_response"])
                  for r in fake.requests if r["path"] == "/api/sessions/observations"]
-        # The two providers send on their own threads, so only the order
-        # within one provider is fixed.
         self.assertEqual(sorted(tools), sorted([("gateway-a", "from a"), ("gateway-b", "from b"),
                                                 ("gateway-a", "a again"), ("gateway-a2", "a2")]))
         first_order = [t for t in tools if t[0].startswith("gateway-a")]
@@ -607,7 +602,6 @@ class ServerModeTest(unittest.TestCase):
         start, prompt, tool, note, _, last, _ = (r["body"] for r in fake.requests)
         self.assertEqual(start["projectId"], "proj-1")
         self.assertEqual(start["metadata"]["prompt"], "deploy the app")
-        # Every prompt is its own event; it does not start a generation by itself.
         self.assertEqual(fake.requests[1]["path"], "/v1/events?generate=false")
         self.assertEqual(prompt["eventType"], "user_prompt")
         self.assertEqual(prompt["payload"]["prompt"], "deploy the app")
@@ -615,7 +609,6 @@ class ServerModeTest(unittest.TestCase):
         self.assertEqual(tool["payload"]["tool_name"], "terminal")
         self.assertEqual(tool["payload"]["tool_input"], {"command": "make deploy "})
         self.assertEqual(note["content"], "Deploys need VPN")
-        # The checkout's key labels hosted writes, so project-scoped reads find them.
         self.assertEqual(start["metadata"]["project"], "app")
         self.assertEqual(note["metadata"]["project"], "app")
         self.assertEqual(last["eventType"], "assistant_message")

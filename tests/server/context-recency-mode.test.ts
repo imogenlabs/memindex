@@ -1,10 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// POST /v1/context with `query` omitted returns the project's most recent
-// observations: the read a session-start block needs (plan-24 step 4). The
-// platform and folder filters must apply in that mode exactly as they do to a
-// relevance read. Postgres-gated; isolation via tests/sdk/pg-isolation.ts.
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { Server } from '../../src/services/server/Server.js';
@@ -39,8 +32,6 @@ describe('POST /v1/context recency mode (no query)', () => {
   let claudeSessionId: string;
   let spies: ReturnType<typeof spyOn>[] = [];
 
-  // Creates one observation and pins its created_at `minutesAgo` minutes in the
-  // past, so the expected recency order never depends on insert timing.
   async function observation(input: {
     content: string;
     minutesAgo: number;
@@ -62,10 +53,6 @@ describe('POST /v1/context recency mode (no query)', () => {
     return created.id;
   }
 
-  // An observation generated from one hook event, linked the way generation
-  // links it (observation_sources, source_type 'agent_event'). The event
-  // payload carries the hook's agentId/agentType, which is where the server
-  // records whether a subagent produced it.
   async function observationFromEvent(input: {
     content: string;
     minutesAgo: number;
@@ -217,7 +204,6 @@ describe('POST /v1/context recency mode (no query)', () => {
       'first observation about setup',
       'Older alpha session summary',
     ]);
-    // A category with no rows does not donate its allowance to the other kind.
     const noSummary = await context({ limit: 3, summaryLimit: 3, platformSource: 'cursor' });
     expect(noSummary.contents).toEqual([]);
     expect((await context({ limit: 2, summaryLimit: 0 })).contents).toHaveLength(2);
@@ -260,8 +246,6 @@ describe('POST /v1/context recency mode (no query)', () => {
   });
 
   it('matches folder labels case-insensitively, as the SQLite read path does (#3536)', async () => {
-    // Two checkouts of one repo whose directory names differ only in case
-    // (`PasteyPal` on one machine, `pasteypal` on another) must read one bucket.
     await observation({ content: 'written from the PasteyPal checkout', minutesAgo: 3, folderProject: 'PasteyPal' });
     await observation({ content: 'written from the pasteypal checkout', minutesAgo: 2, folderProject: 'pasteypal' });
 
@@ -277,9 +261,6 @@ describe('POST /v1/context recency mode (no query)', () => {
   });
 
   it('folds only ASCII case in folder labels, exactly like SQLite NOCASE', async () => {
-    // SQLite's NOCASE collation folds A-Z only, so `École` and `école` are two
-    // keys on the worker path. The server must not merge what the worker keeps
-    // apart.
     await observation({ content: 'written from the École checkout', minutesAgo: 3, folderProject: 'École' });
     expect((await context({ folderProjects: ['école'] })).contents).toEqual([]);
     expect((await context({ folderProjects: ['ÉCOLE'] })).contents).toEqual(['written from the École checkout']);
@@ -298,7 +279,6 @@ describe('POST /v1/context recency mode (no query)', () => {
       folderProject: 'delta',
       payload: { tool_name: 'Edit' },
     });
-    // Transcript-watch rows carry an agent id alone (a Grok Bot seat): main-agent work.
     await observationFromEvent({
       content: 'seat diary note',
       minutesAgo: 2,
@@ -318,7 +298,6 @@ describe('POST /v1/context recency mode (no query)', () => {
       'seat diary note',
       'main agent decision',
     ]);
-    // Opted out (MEMINDEX_CONTEXT_MAIN_AGENT_ONLY=false): everything comes back.
     expect((await context({ folderProjects: ['delta'], excludeSubagents: false })).contents).toHaveLength(4);
     expect((await context({ folderProjects: ['delta'] })).contents).toHaveLength(4);
   });
@@ -349,7 +328,6 @@ describe('POST /v1/context recency mode (no query)', () => {
   it('caps limit at 200 and rejects an empty query string', async () => {
     expect((await context({ limit: 200 })).status).toBe(200);
     expect((await context({ limit: 201 })).status).toBe(400);
-    // The key is omitted for recency; an empty string is a malformed query.
     expect((await context({ query: '' })).status).toBe(400);
   });
 

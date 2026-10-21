@@ -7,29 +7,6 @@ import { OBSERVATION_JSON_FIELDS, SUMMARY_JSON_FIELDS } from './row-importer.js'
 
 export { defaultExportFileName } from './export-file-name.js';
 
-/**
- * `memindex export`, the viewer's Export button and GET /api/export: write all
- * of the memory MemIndex keeps on this machine (or one project's) as a
- * MemIndex export file, the format `memindex import` reads (export-file.ts).
- *
- * The rows are the columns the import writes, so a file round-trips: imported
- * into an empty MemIndex it gives the same sessions, prompts, observations and
- * summaries, and imported again it adds nothing.
- *
- * What "all" means is what the viewer shows: every project except the
- * observer's own working sessions. One project means its sessions and prompts,
- * the observations and summaries filed under it or folded into it, and every
- * session those rows hang off, so nothing in the file points at a session the
- * file leaves out. Observations and summaries whose session row is gone (older
- * versions could leave them) get the same minimal session the import gives
- * them, keyed by their memory session id, so they import instead of being
- * refused.
- *
- * Everything is read in one read transaction on its own connection, so the
- * counts in the header and the rows that follow describe the same moment even
- * while MemIndex keeps writing.
- */
-
 export interface ExportCounts {
   sessions: number;
   prompts: number;
@@ -41,17 +18,13 @@ export interface ExportHeader {
   format: typeof EXPORT_FORMAT;
   version: typeof EXPORT_FORMAT_VERSION;
   exported_at: string;
-  /** The project exported, or null for all of them. */
   project: string | null;
-  /** How many rows of each kind follow, so a reader can tell a cut-off file from a whole one. */
   counts: ExportCounts;
 }
 
 export interface MemoryExport {
   header: ExportHeader;
-  /** The file's lines, header first, each without its newline. Read once. */
   lines(): Generator<string>;
-  /** Ends the read and closes the connection. Safe to call more than once. */
   close(): void;
 }
 
@@ -64,8 +37,6 @@ export class ExportSourceError extends Error {
 
 type Row = Record<string, unknown>;
 
-// Which observations and summaries are exported, as a condition on alias c.
-// The session condition is the same test on the session's own project.
 function childCondition(project: string | null): { sql: string; params: string[] } {
   return project === null
     ? { sql: 'c.project != ?', params: [OBSERVER_SESSIONS_PROJECT] }
@@ -81,13 +52,10 @@ function sessionCondition(project: string | null): { sql: string; params: string
 function queries(project: string | null) {
   const child = childCondition(project);
   const session = sessionCondition(project);
-  // A session is exported for itself, or because an exported row hangs off it.
   const sessionWhere = `${session.sql}
     OR s.memory_session_id IN (SELECT c.memory_session_id FROM observations c WHERE ${child.sql})
     OR s.memory_session_id IN (SELECT c.memory_session_id FROM session_summaries c WHERE ${child.sql})`;
   const sessionParams = [...session.params, ...child.params, ...child.params];
-  // A prompt goes with its session's project. One whose session is gone is
-  // still the user's, and belongs to "all".
   const promptWhere = project === null
     ? '(s.id IS NULL OR s.project != ?)'
     : 's.project = ? COLLATE NOCASE';
@@ -111,8 +79,6 @@ function queries(project: string | null) {
       count: `SELECT COUNT(*) AS n FROM sdk_sessions s WHERE ${sessionWhere}`,
       params: sessionParams,
     },
-    // SQLite takes the bare columns of a MIN() aggregate from the row holding
-    // the minimum, so each stub starts at its earliest row, under that row's project.
     orphans: {
       sql: `${orphans} ORDER BY memory_session_id`,
       count: `SELECT COUNT(*) AS n FROM (${orphans})`,
@@ -145,11 +111,6 @@ function queries(project: string | null) {
   };
 }
 
-/**
- * The JSON-text columns go out as arrays when that loses nothing (the text is
- * exactly what the array prints back to), and as the stored text otherwise, so
- * an import stores what was here byte for byte.
- */
 function readableJsonFields(fields: readonly string[]): (row: Row) => Row {
   return row => {
     const out = { ...row };
@@ -160,7 +121,6 @@ function readableJsonFields(fields: readonly string[]): (row: Row) => Row {
         const parsed = JSON.parse(value);
         if (Array.isArray(parsed) && JSON.stringify(parsed) === value) out[field] = parsed;
       } catch {
-        // Not JSON: keep the text.
       }
     }
     return out;
@@ -190,11 +150,6 @@ function line(kind: ExportRowKind, row: Row): string {
   return JSON.stringify({ kind, row });
 }
 
-/**
- * Open the export of the MemIndex database at `dbPath`. Nothing is written to
- * it: the connection is query-only, and a missing database is refused rather
- * than created.
- */
 export function openMemoryExport(
   dbPath: string,
   opts: { project?: string | null; now?: Date } = {},
@@ -211,7 +166,6 @@ export function openMemoryExport(
     try {
       if (db.inTransaction) db.run('ROLLBACK');
     } catch {
-      // A read that was stopped part-way; closing below ends it either way.
     } finally {
       db.close();
     }
@@ -265,7 +219,6 @@ export function openMemoryExport(
   }
 }
 
-/** "12 sessions, 40 prompts, 300 observations, 11 summaries". */
 export function describeExportCounts(counts: ExportCounts): string {
   const part = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   return [

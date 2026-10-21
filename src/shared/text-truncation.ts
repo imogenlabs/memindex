@@ -1,4 +1,3 @@
-/** Keep bounded UTF-16 head/tail excerpts without cutting a surrogate pair. */
 export function retainTextHeadTail(text: string, headChars: number, tailChars: number): { head: string; tail: string } {
   let headEnd = Math.min(text.length, Math.max(0, Math.floor(headChars)));
   let tailStart = Math.max(headEnd, text.length - Math.max(0, Math.floor(tailChars)));

@@ -24,24 +24,21 @@ def fetch(url=SOURCE_URL, timeout=60):
     The response is read as a stream into json.load; only the pricing fields are kept."""
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
-            # copied from fetch_prices.py:4: d = json.load(urllib.request.urlopen(URL))["data"]
             d = json.load(resp)["data"]
     except Exception as ex:
         raise PriceError(f"could not fetch {url}: {ex}") from ex
-    # copied from fetch_prices.py:5-7, plus cache_write_1h (pricing.input_cache_write_1h, live on some Anthropic models)
     f = lambda v: None if v in (None, "") else float(v) * 1e6
     out = {m["id"]: dict(input=f((m.get("pricing") or {}).get("prompt")), output=f((m.get("pricing") or {}).get("completion")),
            cache_read=f((m.get("pricing") or {}).get("input_cache_read")), cache_write=f((m.get("pricing") or {}).get("input_cache_write")),
            cache_write_1h=f((m.get("pricing") or {}).get("input_cache_write_1h"))) for m in d}
     del d
-    # copied from fetch_prices.py:9 (fetched / source / models shape)
     return dict(fetched=dt.datetime.now().astimezone().isoformat(), source=url, models=out)
 
 
 def load(path):
     """A saved prices.json (from `acr.py prices`), for offline runs and the Phase 8 comparison."""
     try:
-        with open(path, encoding="utf-8-sig") as fh:      # a saved or hand-edited table; tolerate an editor BOM
+        with open(path, encoding="utf-8-sig") as fh:
             p = json.load(fh)
     except OSError as ex:
         raise PriceError(f"could not read --prices file {path}: {ex}") from ex
@@ -69,20 +66,16 @@ def ensure(outdir, prices_file=None, url=SOURCE_URL):
     return write(p, outdir), p
 
 
-# copied from weekly_report.py:23-30; the PRICE-TABLE alias map (hard-coded path) is replaced by an optional dict
 def norm(model, aliases=None):
     m = (aliases or {}).get(model, model)
     if "/" not in m:
-        m = re.sub(r"-(\d{8})$", "", m)                       # drop date suffix
-        m = re.sub(r"(\d)-(\d)$", r"\1.\2", m)                # 5-1 -> 5.1, 4-5 -> 4.5
+        m = re.sub(r"-(\d{8})$", "", m)
+        m = re.sub(r"(\d)-(\d)$", r"\1.\2", m)
         pref = "anthropic/" if m.startswith("claude") else "openai/" if m.startswith("gpt") else "google/" if m.startswith("gemini") else ""
         m = pref + m
     return m
 
 
-# copied from weekly_report.py:31-42 (the PRICE-TABLE branch at :39-41 is dropped: hard-coded path).
-# One change (plan 1.5): 1h cache write = explicit cache_write_1h when listed, else 2 x input
-# (the old rule at weekly_report.py:95). price_source records which rule fired for each derived field.
 def rate(model, models, aliases=None):
     """Returns dict(key, input_usd_per_mtok, output_usd_per_mtok, cache_read, cache_write, cache_write_1h,
     source, price_source) in USD / 1M tokens, or None (unpriced)."""

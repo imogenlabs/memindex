@@ -40,15 +40,8 @@ const OBSERVATION_SELECT = `
       o.project
 `;
 
-// Each project key can match on `project` or `merged_into_project`. One
-// `(project IN … OR merged_into_project IN …) ORDER BY … LIMIT n` makes SQLite
-// fetch every matching row and sort them all. Instead take the newest `limit`
-// rows per (column, key) from the v63 (key COLLATE NOCASE, created_at_epoch DESC)
-// indexes, and keep the newest `limit` ids of the union.
 const PROJECT_KEY_COLUMNS = ['project', 'merged_into_project'] as const;
 
-// SQLite accepts at most 500 terms in a compound SELECT. Each key contributes
-// one term per project column, so bound batches before applying the global cap.
 const PROJECT_KEYS_PER_QUERY = 250;
 
 function newestUniqueRows<T extends { id: number; created_at_epoch: number }>(batches: T[][], limit: number): T[] {
@@ -80,10 +73,6 @@ export function queryObservationsMulti(
   config: ContextConfig,
   platformSource?: string
 ): LocalObservation[] {
-  // Opt-in ACT-R ranking (MEMINDEX_REINFORCE_ALPHA > 0): fetch a wider
-  // recency pool and let re-confirmed older observations climb into the
-  // window. With alpha = 0 the pool is exactly the configured count and the
-  // rows come back as queried, i.e. the N most recent.
   const alpha = config.reinforcementAlpha ?? 0;
   const pool = queryObservationsNewest(db, config, {
     limit: poolSize(config.totalObservationCount, alpha),
@@ -95,19 +84,6 @@ export function queryObservationsMulti(
   return rankByStrength(pool, config.totalObservationCount, alpha);
 }
 
-/**
- * Newest observations matching the active mode filters.
- *
- * Pass `projects` to stay on the SessionStart / `/api/context/inject` path
- * (strict project scope). Omit `projects` for a house-wide newest feed — used
- * only by the Grok Bot INDEX writer when a seat diary is thin. Do not add a
- * house-fallback query param to `/api/context/inject`.
- *
- * `includeManualSaves` also admits rows from `/api/memory/save` (session
- * `manual-<project>`), which are stored with no concepts and so never pass the
- * mode concept filter. The Grok Bot seat query sets it so seat self-saves land
- * in the live INDEX.
- */
 export function queryObservationsNewest(
   db: DatabaseOwner,
   config: ContextConfig,
@@ -117,7 +93,6 @@ export function queryObservationsNewest(
     projects?: string[];
     includeManualSaves?: boolean;
     excludeSubagents?: boolean;
-    /** Also select the reinforcement history (only needed while ranking is on). */
     withReinforcementDates?: boolean;
   }
 ): LocalObservation[] {
@@ -138,10 +113,6 @@ export function queryObservationsNewest(
     ? `substr(o.memory_session_id, 1, 7) = 'manual-' OR`
     : '';
 
-  // #3274: SessionStart injection opts in. The seat INDEX passes `projects`
-  // too, and must keep agent-tagged rows. A subagent row carries BOTH agent_id
-  // and agent_type: transcript-watch rows (Grok Bot seats) carry agent_id alone
-  // and must stay injected, or `session_start_context` returns nothing for them.
   const agentFilter = options.excludeSubagents ? `AND ${mainAgentRowSql('o')}` : '';
 
   const reinforcementColumn = options.withReinforcementDates ? ',\n      o.reinforcement_dates' : '';
@@ -271,10 +242,8 @@ export function querySummariesMulti(
   }
 }
 
-/** Claude Code cuts a longer encoded project directory name to this length and appends a hash. */
 const CLAUDE_PROJECT_DIR_NAME_MAX_LENGTH = 200;
 
-/** Claude Code's 32-bit string hash over UTF-16 code units, in base 36: the suffix of a cut name. */
 function claudeProjectDirNameHash(cwd: string): string {
   let hash = 0;
   for (let index = 0; index < cwd.length; index++) hash = ((hash << 5) - hash + cwd.charCodeAt(index)) | 0;
@@ -282,17 +251,6 @@ function claudeProjectDirNameHash(cwd: string): string {
 }
 
 export function cwdToDashed(cwd: string): string {
-  // Claude Code encodes a project's transcript directory by replacing EVERY
-  // non-alphanumeric character with a dash, one-for-one (e.g.
-  // `/Users/john.doe/my_project` -> `-Users-john-doe-my-project`, and a real
-  // macOS temp cwd `/var/folders/m8/w_4jf2z.../T` -> `-var-folders-m8-w-4jf2z...-T`).
-  // Replacing only `/` and `.` left other characters — underscores, spaces — in
-  // the dir name, so the built path never matched the on-disk directory and
-  // "Include last message" / memory-dir resolution silently no-opped for those
-  // cwds (follow-up to the dot-only #2401 fix).
-  // One dash per UTF-16 code unit: no `u` flag, so an emoji becomes two dashes,
-  // as in Claude Code. A name longer than 200 characters is cut to 200 and gets
-  // `-<hash of the raw cwd>` (Claude Code 2.1.289).
   const dashed = cwd.replace(/[^a-zA-Z0-9]/g, '-');
   if (dashed.length <= CLAUDE_PROJECT_DIR_NAME_MAX_LENGTH) return dashed;
   return `${dashed.slice(0, CLAUDE_PROJECT_DIR_NAME_MAX_LENGTH)}-${claudeProjectDirNameHash(cwd)}`;

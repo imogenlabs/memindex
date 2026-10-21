@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, it, expect } from 'bun:test';
 import {
   rankByStrength,
@@ -17,8 +15,6 @@ const dayStr = (daysAgo: number) => isoDay(new Date(epoch(daysAgo)));
 
 type Row = Rankable & { id: number };
 
-// A recency-ordered pool (newest first), as `ORDER BY created_at_epoch DESC` returns it.
-// `reinforced` lists days-ago of the history; the first entry is the seeded creation day.
 function pool(...specs: Array<{ age: number; reinforced?: number[] }>): Row[] {
   return specs
     .map((s, id) => ({
@@ -66,14 +62,12 @@ describe('rankByStrength with alpha > 0', () => {
   });
 
   it('lets reinforced history take a non-head slot from a cold row', () => {
-    // count 2 → head of 1 (the newest) + one ranked slot
     const p = pool({ age: 1 }, { age: 3 }, HEAVY(40));
     const out = rankByStrength(p, 2, 0.5, TODAY);
     expect(ids(out)).toEqual([0, 2]);
   });
 
   it('always keeps the newest rows, so a stale summary is never shown as current', () => {
-    // Every older row is heavily reinforced; the recency head must still survive.
     const p = pool({ age: 1 }, { age: 2 }, HEAVY(10), HEAVY(20), HEAVY(30), HEAVY(40), HEAVY(50), HEAVY(60), HEAVY(70), HEAVY(80));
     const count = 8;
     const out = rankByStrength(p, count, 0.5, TODAY);

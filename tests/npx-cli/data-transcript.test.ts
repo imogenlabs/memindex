@@ -4,8 +4,6 @@ import { join, relative } from 'path';
 import { createCliFixture } from './data-cli-fixture.js';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 
-// Runs the src/npx-cli/index.ts entry point against temporary user data.
-
 const SESSION = '11111111-2222-4333-8444-555555555555';
 const version = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 
@@ -45,8 +43,6 @@ function snapshot(directory: string): Record<string, string> {
     }).sort(([left], [right]) => left.localeCompare(right)));
 }
 
-// Only the HTTP worker boundary is substituted: the real CLI parses transcripts,
-// writes its import ledger and passes tool uses / summaries through the hook spool.
 function recordingWorker(data: string, failReads = false, extraRoute?: (request: Request) => Promise<Response>) {
   const prompts: Array<{ prompt_text: string; created_at_epoch: number }> = [];
   const events: Array<{ kind: string; payload: Record<string, unknown> }> = [];
@@ -310,7 +306,6 @@ describe('cli memory data safety', () => {
       cwd: fixture.cwd, env: { ...fixture.env, NODE_PATH: process.env.NODE_PATH ?? '' }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
     });
     const errors = new Response(child.stderr).text();
-    // The route emits its listening port; this timer only guards a failed boot.
     const guard = setTimeout(() => child.kill(), 30_000);
     try {
       let port: string | undefined;

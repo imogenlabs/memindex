@@ -10,7 +10,6 @@ import type { DatabaseManager } from '../../../src/services/worker/DatabaseManag
 import type { ActiveSession, SDKUserMessage } from '../../../src/services/worker-types.js';
 import type { FieldCompressor } from '../../../src/services/worker/field-optimizer.js';
 
-// Executed in a child with an owned MEMINDEX_DATA_DIR before modules load.
 const cleanup: Array<() => void | Promise<unknown>> = [];
 try {
   const provider = process.argv[2];

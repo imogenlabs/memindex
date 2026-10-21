@@ -51,12 +51,10 @@ describe('kimi-context-gate', () => {
     expect(entries.length).toBe(1);
     expect(entries[0].includes('..')).toBe(false);
     expect(entries[0].includes('/')).toBe(false);
-    // nothing written outside the gate dir
     expect(existsSync(join(dataDir, 'state', 'outside'))).toBe(false);
   });
 
   it('fails open when the data dir is unusable', () => {
-    // point DATA_DIR at a regular file: mkdir of the gate dir must fail
     const blocker = join(dataDir, 'blocked');
     writeFileSync(blocker, 'x');
     process.env.MEMINDEX_DATA_DIR = blocker;

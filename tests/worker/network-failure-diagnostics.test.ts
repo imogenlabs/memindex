@@ -1,16 +1,9 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, expect, it } from 'bun:test';
 import { classifyOpenRouterError } from '../../src/services/worker/OpenRouterProvider.js';
 import { classifyOpenAICompatError } from '../../src/services/worker/OpenAICompatProvider.js';
 import { classifyGeminiError } from '../../src/services/worker/GeminiProvider.js';
 import { paidSendOutcomeOf } from '../../src/services/worker/provider-errors.js';
 import { describeNetworkFailure } from '../../src/shared/network-failure.js';
-
-// #4092: a LAN endpoint failed instantly from the background worker while the
-// same request worked from a terminal, and the error named neither the
-// runtime's code nor the host. A request with no response now says both, and
-// a local-network host gets a hint about process network permissions.
 
 const bunRefused = () => Object.assign(new Error('Unable to connect. Is the computer able to access the url?'), { code: 'ConnectionRefused' });
 const nodeRefused = () => Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
@@ -52,9 +45,6 @@ describe('OpenRouter network errors name the code and host', () => {
   });
 });
 
-// #4604: a refused connection never left the machine, so it is pre-send and
-// must not spend the batch's paid-send budget. A reset can land after the
-// server took the request, so it stays ambiguous ("never pay twice").
 describe('a refused connection is pre-send, not a paid send', () => {
   it('openai-compatible: both runtimes\' refusal codes are refused_before_work', () => {
     expect(paidSendOutcomeOf(classifyOpenAICompatError({ cause: bunRefused() }))).toBe('refused_before_work');

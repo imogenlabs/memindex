@@ -1,21 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
-// Fail-fast guard for empty assistant responses on the server observer output
-// path. An empty rawText used to fall through parseAgentXml and surface as a
-// generic 'parse_error' ("parser rejected response"), and the generic Error
-// thrown afterwards burned all 3 BullMQ retry attempts on a job whose outbox
-// row was already terminally failed. These tests pin the new behavior:
-//
-//   - processGeneratedResponse / processSessionSummaryResponse detect empty
-//     rawText BEFORE parsing and return a distinct 'empty_response' outcome
-//     without touching the database.
-//   - the generator surfaces terminal outcomes as a bullmq UnrecoverableError
-//     subclass so BullMQ fails the job immediately instead of retry fan-out.
-//
-// These tests deliberately run without MEMINDEX_TEST_POSTGRES_URL: the
-// empty-response path must return before any pool usage, which the poisoned
-// pool below enforces for real.
-
 import { describe, expect, it } from 'bun:test';
 import { UnrecoverableError } from 'bullmq';
 import {
@@ -26,7 +8,6 @@ import {
 import { ServerGenerationTerminalOutcomeError } from '../../../src/server/generation/ProviderObservationGenerator.js';
 import type { PostgresObservationGenerationJob } from '../../../src/storage/postgres/generation-jobs.js';
 
-// Any pool method call means the guard leaked past the early return.
 const poisonedPool = new Proxy({}, {
   get(_target, prop) {
     throw new Error(`empty-response guard touched the database (pool.${String(prop)})`);
@@ -99,7 +80,6 @@ describe('empty assistant response fail-fast guard', () => {
     const error = new ServerGenerationTerminalOutcomeError('empty_response', 'generation empty response: provider returned empty content');
     expect(error).toBeInstanceOf(UnrecoverableError);
     expect(error.classification).toBe('empty_response');
-    // BullMQ identifies unrecoverable errors by name, so subclassing must not change it.
     expect(error.name).toBe('UnrecoverableError');
   });
 });

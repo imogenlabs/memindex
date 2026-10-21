@@ -26,10 +26,6 @@ export class SessionCompletionHandler {
 
     sessionStore.markSessionCompleted(sessionDbId);
 
-    // The in-RAM message buffer is dropped when the session is removed
-    // (SessionManager.removeSessionImmediate/deleteSession → buffer.dispose),
-    // so there is nothing durable to clear here.
-
     this.eventBroadcaster.broadcastSessionCompleted(sessionDbId);
 
     logger.info('SESSION', 'Session finalized', { sessionId: sessionDbId });

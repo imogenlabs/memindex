@@ -12,10 +12,6 @@ const CONFIRM_LABELS: Record<DeletableItemType, string> = {
   summary: 'session summary',
 };
 
-/**
- * Trash-icon button that deletes a feed item after a confirmation prompt. A
- * refused delete is shown inline next to the button instead of failing silently.
- */
 export function DeleteButton({ itemType, id, onDeleted }: DeleteButtonProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);

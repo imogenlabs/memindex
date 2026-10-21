@@ -1,11 +1,5 @@
 import { authenticatedViewerUrl } from '../../shared/worker-auth.js';
 import { workerRestartUrl } from '../../shared/observer-health.js';
-// IO discipline (see src/shared/hook-io.ts):
-// - hookSpecificOutput.additionalContext → MODEL_CONTEXT (model consumes; via stdout JSON)
-// - systemMessage                        → USER_HINT (user-visible; via stdout JSON systemMessage)
-// This handler is PURE: it returns a HookResult and MUST NOT call
-// process.stderr.write / process.stdout.write / console.* / process.exit.
-// logger.* calls are DIAGNOSTIC and route through hook-io's stderr path.
 import type { EventHandler, NormalizedHookInput, HookResult } from '../types.js';
 import {
   executeWithWorkerFallback,
@@ -35,15 +29,6 @@ import { serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
 import { contextCacheKeys, fillContextPlaceholders, readContextCache } from '../../shared/context-cache.js';
 import { endlessModePointer } from './endless-mode.js';
 
-// Plan-24 step 4 (#2991): in server runtime every write goes to the shared
-// server, so SessionStart reads from it too, straight from this hook process.
-// The rows go through the same renderer and 10,000-character budget as the
-// worker's /api/context/inject (#4112). No local worker is started or asked,
-// and a server that cannot answer yields an empty block (logged as
-// [server-fallback]), never stale local rows. One read serves both the model
-// block and the colored terminal copy, and it is bounded by what the host's
-// SessionStart limit leaves (Codex kills the hook at 20 s, the client's own
-// default is 30 s).
 async function renderSessionStartFromServer(
   runtime: ServerRuntimeContext,
   contextInput: ContextInput,
@@ -55,9 +40,6 @@ async function renderSessionStartFromServer(
     import('../../services/context/ContextBuilder.js'),
     import('../../services/domain/ModeManager.js'),
   ]);
-  // The worker loads the active mode at boot. This hook process has no worker,
-  // so it loads the same mode itself: the renderer reads its observation types,
-  // emojis and legend.
   ModeManager.getInstance().loadMode(modeId);
   const { model, terminal } = await generateServerSessionStartContext(runtime, contextInput, {
     withTerminalRender: withColoredTerminalRender,
@@ -75,10 +57,6 @@ export const contextHandler: EventHandler = {
 
     const cwd = input.cwd ?? process.cwd();
 
-    // Honor MEMINDEX_EXCLUDED_PROJECTS on the inject/read path too. The
-    // write path (ingestObservation) already skips excluded projects, but the
-    // SessionStart summary was injected regardless — so an excluded dir (e.g.
-    // "~") still got a context dump on every new session. Suppress it here.
     if (!shouldTrackProject(cwd)) {
       return emptyResult;
     }
@@ -86,10 +64,6 @@ export const contextHandler: EventHandler = {
     const settings = loadFromFileOnce();
     const memoryInstructions = settings.MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED === 'false' ? '' : MEMORY_PLUGIN_INSTRUCTIONS;
 
-    // Endless Mode: after a compaction (or a resume of a session
-    // that was compacted), point Claude at the session's full record instead
-    // of the timeline. Any failure returns null and the code below runs as
-    // it always has.
     const bottlePointer = await endlessModePointer(input, cwd, settings as unknown as Record<string, unknown>);
     if (bottlePointer !== null) {
       return {
@@ -100,9 +74,6 @@ export const contextHandler: EventHandler = {
       };
     }
 
-    // --continue, --resume and /resume restore the existing conversation.
-    // A fresh timeline would change its prompt prefix and invalidate the cache.
-    // Also guard direct calls from older hook registrations that include resume.
     if (input.platform === 'claude-code' && input.sessionSource === 'resume') {
       return emptyResult;
     }
@@ -111,9 +82,6 @@ export const contextHandler: EventHandler = {
     const port = getWorkerPort();
 
     emptyResult.hookSpecificOutput!.additionalContext = memoryInstructions;
-    // Codex already receives the timeline through additionalContext. Repeating
-    // it as systemMessage can push SessionStart stdout past Codex's hook-output
-    // limit, causing Codex to discard the entire payload (including context).
     const showTerminalOutput =
       settings.MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT === 'true'
       && input.platform !== 'codex';
@@ -122,21 +90,14 @@ export const contextHandler: EventHandler = {
     const normalizedPlatformSource = input.platform
       ? normalizePlatformSource(input.platform)
       : undefined;
-    // Let users share startup memory across harnesses without changing the
-    // source-scoped behavior of search and other context requests.
     const platformSourceParam = input.platform && settings.MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES !== 'true'
       ? `&platformSource=${encodeURIComponent(normalizedPlatformSource!)}`
       : '';
-    // "Include last message" picks the prior session's reply by excluding this
-    // one, so the worker gets the session id and SessionStart is answered live.
     const showLastMessage = settings.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE === 'true';
     const sessionParam = showLastMessage && input.sessionId ? `&sessionId=${encodeURIComponent(input.sessionId)}` : '';
     const apiPath = `/api/context/inject?projects=${encodeURIComponent(projectsParam)}${platformSourceParam}&cwd=${encodeURIComponent(cwd)}${sessionParam}`;
     const colorApiPath = input.platform === 'claude-code' ? `${apiPath}&colors=true` : apiPath;
 
-    // Server runtime reads the shared server (plan-24 step 4). When the server
-    // settings are incomplete, resolveRuntimeContext() falls back to the worker,
-    // exactly as the write hooks do, so reads and writes stay on one corpus.
     const runtime = resolveRuntimeContext();
     const serverRuntime = runtime.runtime === 'server' ? runtime : null;
     const serverRender = serverRuntime
@@ -154,11 +115,6 @@ export const contextHandler: EventHandler = {
         )
       : null;
 
-    // Precomputed SessionStart context (liveness plan, Phase 6): the worker
-    // keeps each variant it has served rendered on disk, keyed exactly like
-    // the URLs above. A hit needs no worker at all; a miss takes the live path.
-    // A cached block never carries the prior reply, so with "Include last
-    // message" on it is read only when the worker cannot answer.
     const cacheNowEpochMs = Date.now();
     const readCachedRender = (colors: boolean): string | null => {
       if (serverRuntime) return null;
@@ -171,14 +127,10 @@ export const contextHandler: EventHandler = {
       });
       return fillContextPlaceholders(cached.body, cacheNowEpochMs, cached.placeholderNonce);
     };
-    // PreCompact just queued a summary. Prefer the live record after compaction;
-    // the cache remains an outage fallback, as it is for the prior reply.
     const preferLiveContext = showLastMessage
       || (input.platform === 'claude-code' && input.sessionSource === 'compact');
     const cachedModelContext = preferLiveContext ? null : readCachedRender(false);
 
-    // ponytail: Codex's MCP normally starts the worker; this one bounded
-    // fallback covers cold sessions without the old startup process chain.
     const workerOptions = input.platform === 'codex'
       ? { workerStartupTimeoutMs: HOOK_TIMEOUTS.POST_SPAWN_WAIT, timeoutMs: 2_000 }
       : undefined;
@@ -194,8 +146,6 @@ export const contextHandler: EventHandler = {
       }
     }
     if (isWorkerFallback(contextResult)) {
-      // SessionStart context is synchronous, so a systemMessage here is shown
-      // to the user: the once-per-session worker-outage notice, if any.
       const outageNotice = await consumeWorkerOutageNotice(input.sessionId);
       return outageNotice ? { ...emptyResult, systemMessage: outageNotice } : emptyResult;
     }
@@ -210,30 +160,17 @@ export const contextHandler: EventHandler = {
       return emptyResult;
     }
 
-    // Issue #2215: surface stale OAuth token marker as a session-start hint.
-    // Marker is written by EnvManager.buildIsolatedEnvWithFreshOAuth() when
-    // a previous worker spawn detected an expired keychain entry.
-    // Other observer providers do not use Claude credentials. Keep the hint
-    // for a configured Claude route.
-    // Empty is the default fallback, the Anthropic plan (provider-dispatch's readQuotaFallbackProvider).
     const fallbackSetting = String(settings.MEMINDEX_QUOTA_FALLBACK_PROVIDER ?? '').trim();
     const usesClaudeCredentials = (settings.MEMINDEX_PROVIDER || 'claude') === 'claude'
       || fallbackSetting === 'claude' || fallbackSetting === '';
     const staleReason = usesClaudeCredentials ? readStaleMarker() : null;
     if (staleReason) {
-      // The observer authenticates with the Claude Code CLI credentials
-      // (keychain service "Claude Code-credentials", see oauth-token.ts), not
-      // Claude Desktop. Point the remedy at the CLI so the user runs the right
-      // login (#4150).
       const hint = `[memindex] Claude Code OAuth token is stale: ${staleReason}\nRun /login in Claude Code (or \`claude auth login\` in a terminal) to refresh it.`;
       additionalContext = additionalContext
         ? `${hint}\n\n${additionalContext}`
         : hint;
     }
 
-    // Settings left over from upstream's hosted memory service, which
-    // MemIndex does not use: say so once, with what to do instead. The marker
-    // is forgotten once the settings are clean, so a later relapse is told too.
     let retiredHostedNotice = '';
     if (retiredHostedSetupIsSelected(settings as unknown as Record<string, unknown>)) {
       if (!hasShownRetiredHostedNotice()) {
@@ -264,20 +201,13 @@ export const contextHandler: EventHandler = {
     const platform = input.platform;
     additionalContext = [additionalContext, memoryInstructions].filter(Boolean).join('\n\n');
 
-    // Antigravity CLI (like the former Gemini CLI) is hooks-based, not an
-    // MCP-context-fetch platform like Codex — colorApiPath never populates
-    // coloredTimeline for it (colors are claude-code-only above), so fall
-    // back to the plain additionalContext for terminal display.
     const displayContent = coloredTimeline || (platform === 'antigravity-cli' ? additionalContext : '');
 
-    // In server runtime the viewer is served by the server (#2552), not by a
-    // local worker, so the link points there.
     const viewerUrl = serverRuntime ? serverRuntime.serverBaseUrl : authenticatedViewerUrl(getViewerBaseUrl(port));
     const tunnelHint = serverRuntime ? '' : getViewerSshTunnelHint(port);
     const systemMessage = showTerminalOutput && displayContent
       ? `${serverRuntime ? displayContent : displayContent.replace(workerRestartUrl(), authenticatedViewerUrl(workerRestartUrl()))}\n\nView Observations Live @ ${viewerUrl}${tunnelHint ? `\n${tunnelHint}` : ''}`
       : undefined;
-    // The terminal copy already carries it when it echoes additionalContext.
     const userNotice = retiredHostedNotice && !systemMessage?.includes(retiredHostedNotice)
       ? retiredHostedNotice
       : '';

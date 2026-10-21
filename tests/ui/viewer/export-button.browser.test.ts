@@ -8,10 +8,6 @@ import { DataRoutes } from '../../../src/services/worker/http/routes/DataRoutes'
 import { readExportFile } from '../../../src/services/import/export-file';
 import { buildOldPluginDatabase, makeTempDir, removeTempDir } from '../../import/fixtures';
 
-// The viewer's Export button, clicked in a real browser against the
-// real GET /api/export route over a fixture database in a temp folder. The
-// file the browser saves is read back with the import's own reader.
-
 const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
   ?? (existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : null);
@@ -21,7 +17,6 @@ if (process.env.CI && !chrome) {
 }
 
 async function waitForExportFile(downloads: string, expected: Record<'sessions' | 'prompts' | 'observations' | 'summaries', number>) {
-  // Allow busy runners ten seconds, but finish only when all expected rows parse.
   const deadline = Date.now() + 10000;
   let lastError: unknown;
   while (Date.now() < deadline) {
@@ -50,7 +45,6 @@ for (const partial of ['', '{"format":"memindex-export","version":1}\n', '{"form
     const pending = waitForExportFile(root, { sessions: 0, prompts: 0, observations: 0, summaries: 1 });
     pending.then(() => { settled = true; }, () => { settled = true; });
     try {
-      // Deliberately pause longer than the old 500 ms stability window to reproduce the race.
       await Bun.sleep(750);
       expect(settled).toBe(false);
     } finally {
@@ -159,7 +153,6 @@ for (const project of ['', 'alpha'] as const) {
         ? 'Exported 1 session, 1 prompt, 1 observation, 1 summary'
         : 'Exported 3 sessions, 2 prompts, 3 observations, 1 summary');
 
-      // The file the browser saved, read back the way `memindex import` reads it.
       const { filename, payload, exportVersion } = await waitForExportFile(downloads, expected);
       expect(filename).toMatch(project ? /^memindex-export-alpha-/ : /^memindex-export-all-/);
       expect(exportVersion).toBe(1);

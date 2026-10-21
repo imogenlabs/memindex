@@ -1,15 +1,3 @@
-/**
- * Ghost-listener reclaim unit tests.
- *
- * The production reclaim (reclaimGhostListeningPort) only runs on Windows and
- * shells out to netstat / Get-CimInstance / taskkill, so its decision logic is
- * exercised on every CI platform through injected fakes; the pure parsers run
- * directly. The real end-to-end path — worker killed out-of-band, chroma
- * sidecar chain holding the inherited socket, launcher reclaims and starts —
- * is the Windows integration gate (tests/integration/worker-ghost-port-recovery
- * .test.ts, MEMINDEX_TEST_CHROMA=1 in the windows workflow).
- */
-
 import { describe, it, expect } from 'bun:test';
 import {
   parseNetstatListeningPids,
@@ -37,16 +25,15 @@ const SAMPLE_NETSTAT = [
 describe('parseNetstatListeningPids', () => {
   it('extracts every LISTENING owner for the exact port', () => {
     const owners = parseNetstatListeningPids(SAMPLE_NETSTAT, 38777);
-    // IPv4 + IPv6 listeners dedupe to one owner PID.
     expect(owners).toEqual([57824]);
   });
 
   it('ignores other ports, non-LISTENING states and UDP rows', () => {
     const owners = parseNetstatListeningPids(SAMPLE_NETSTAT, 38777);
-    expect(owners).not.toContain(1100); // different port
-    expect(owners).not.toContain(22040); // 38778
-    expect(owners).not.toContain(9999); // ESTABLISHED, not a listener
-    expect(owners).not.toContain(4); // 37001
+    expect(owners).not.toContain(1100);
+    expect(owners).not.toContain(22040);
+    expect(owners).not.toContain(9999);
+    expect(owners).not.toContain(4);
   });
 
   it('returns an empty list when nothing listens on the port', () => {
@@ -107,7 +94,6 @@ describe('chromaCmdlineMatchesDataDir', () => {
       '--data-dir C:/Users/test/other-install/chroma',
       DATA
     )).toBe(false);
-    // Prefix lookalike: .memindex-other must not match .memindex
     expect(chromaCmdlineMatchesDataDir(
       '--data-dir C:/Users/test/.memindex-other/chroma',
       DATA
@@ -117,10 +103,8 @@ describe('chromaCmdlineMatchesDataDir', () => {
   });
 });
 
-/** A dead owner: a PID that cannot exist on this machine (max 32-bit PID space). */
 const DEAD_OWNER = 4_000_000_000;
 const DEAD_OWNER_2 = 4_000_000_001;
-/** A live owner: this test runner itself. */
 const LIVE_OWNER = process.pid;
 
 interface RowInput {
@@ -142,11 +126,6 @@ function rows(inputs: RowInput[]): WindowsProcessRow[] {
 }
 
 
-/**
- * listOwners is invoked twice (probe + verify). A real ghost clears after the
- * kill, so the fake returns the live owner list first and `afterOwners` on
- * the verify call.
- */
 function ghostDeps(overrides: {
   owners?: number[] | null;
   table?: RowInput[] | null;
@@ -162,8 +141,6 @@ function ghostDeps(overrides: {
     killed,
     deps: {
       isWin32: () => true,
-      // No wedged worker in the ghost-listener scenarios: keep the reclaim on
-      // the dead-owner path and never touch the real PID file / port probe.
       readOwnedWorker: () => null,
       listOwners: async () => {
         probeCount += 1;
@@ -211,8 +188,6 @@ describe('reclaimGhostListeningPort decision branches', () => {
   });
 
   it('never kills when a live FOREIGN owner holds the port (not our PID file)', async () => {
-    // readOwnedWorker returns null (ghostDeps default), so a live owner our PID
-    // file does not claim keeps the owner-alive refusal.
     const { deps: testDeps, killed } = ghostDeps({ owners: [LIVE_OWNER] });
     const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'owner-alive', killedPids: [] });
@@ -227,10 +202,7 @@ describe('reclaimGhostListeningPort decision branches', () => {
         { pid: 3002, ppid: 3001, name: 'uv.exe', token: 't-uv' },
         { pid: 3003, ppid: 3002, name: 'python.exe', token: 't-py' },
         { pid: 3004, ppid: 3003, name: 'chroma-mcp.exe', token: 't-cm' },
-        // A bun/node descendant of the dead worker is NOT a sidecar — a
-        // recycled-PID edge case must not pull it into the kill.
         { pid: 3005, ppid: 3004, name: 'bun.exe', token: 't-bun' },
-        // Unrelated processes elsewhere in the table are untouched.
         { pid: 4001, ppid: 1, name: 'explorer.exe' },
       ],
     });
@@ -238,7 +210,6 @@ describe('reclaimGhostListeningPort decision branches', () => {
     expect(result.reclaimed).toBe(true);
     expect((result as { killedPids: number[] }).killedPids).toEqual([3004, 3003, 3002, 3001]);
     expect(killed.map(entry => entry.pid)).toEqual([3004, 3003, 3002, 3001]);
-    // Every kill carried the token from the SAME table read that discovered it.
     expect(killed.map(entry => entry.token)).toEqual(['t-cm', 't-py', 't-uv', 't-uvx']);
     expect(killed.map(entry => entry.pid)).not.toContain(3005);
     expect(killed.map(entry => entry.pid)).not.toContain(4001);
@@ -248,8 +219,6 @@ describe('reclaimGhostListeningPort decision branches', () => {
     const { deps: testDeps, killed } = ghostDeps({
       owners: [DEAD_OWNER],
       table: [
-        // PID-reuse worst case: the number now names a live process with
-        // children — but they are bun/node, so nothing may be killed.
         { pid: 5001, ppid: DEAD_OWNER, name: 'bun.exe', token: 't-bun' },
         { pid: 5002, ppid: 5001, name: 'node.exe', token: 't-node' },
       ],
@@ -262,30 +231,20 @@ describe('reclaimGhostListeningPort decision branches', () => {
   it('reclaims a broken chain via the data-dir fingerprint when the walk cannot reach it', async () => {
     const { deps: testDeps, killed } = ghostDeps({
       owners: [DEAD_OWNER],
-      // The worker's uvx/uv stdio layers exited on pipe EOF after the worker
-      // died, so the surviving chroma-mcp/python sidecar hangs off a DEAD
-      // intermediate pid — unreachable by walking down from the dead owner.
-      // Its --data-dir argument is what identifies it as ours.
       table: [
         { pid: 6201, ppid: DEAD_OWNER, name: 'uvx.exe', token: 't-uvx' },
-        // 6202 (uv) and 6203 (uvx of a SECOND generation) both died; the table
-        // keeps no rows for them, and 6301's ppid points at the dead 6202.
         { pid: 6301, ppid: 6202, name: 'chroma-mcp.exe', token: 't-cm',
           cmdline: '"chroma-mcp.exe" --client-type persistent --data-dir C:/Users/test/.memindex/chroma' },
         { pid: 6302, ppid: 6301, name: 'python.exe', token: 't-py',
           cmdline: '"python.exe" "chroma-mcp.exe" --client-type persistent --data-dir C:/Users/test/.memindex/chroma' },
-        // Another install's chroma on the same machine must NOT be touched.
         { pid: 6401, ppid: 1, name: 'chroma-mcp.exe', token: 't-other',
           cmdline: '"chroma-mcp.exe" --client-type persistent --data-dir C:/Users/other/.memindex/chroma' },
-        // A sidecar-named process with no data-dir argument is not evidence.
         { pid: 6402, ppid: 1, name: 'python.exe', token: 't-nodir', cmdline: 'python.exe -m http.server' },
       ],
       dataDir: 'C:/Users/test/.memindex',
     });
     const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result.reclaimed).toBe(true);
-    // 6201 (uvx) is reachable by the walk; 6301/6302 (chroma-mcp/python)
-    // only by the data-dir scan — all three are legitimate targets.
     expect((result as { killedPids: number[] }).killedPids).toEqual([6201, 6301, 6302]);
     expect(killed.map(entry => entry.pid)).toEqual([6201, 6301, 6302]);
     expect(killed.map(entry => entry.token)).toEqual(['t-uvx', 't-cm', 't-py']);
@@ -316,14 +275,14 @@ describe('reclaimGhostListeningPort decision branches', () => {
     const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result.reclaimed).toBe(false);
     expect((result as { reason: string }).reason).toBe('kill-failed');
-    expect(killed).toEqual([]); // failed on the first target (deepest leaf)
+    expect(killed).toEqual([]);
   });
 
   it('reports still-bound when the port survives the kill (holder is elsewhere)', async () => {
     const { deps: testDeps, killed } = ghostDeps({
       owners: [DEAD_OWNER],
       table: [{ pid: 3001, ppid: DEAD_OWNER, name: 'uvx.exe', token: 't-uvx' }],
-      afterOwners: [42], // something else still owns the port after the kill
+      afterOwners: [42],
     });
     const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result.reclaimed).toBe(false);
@@ -346,14 +305,6 @@ describe('reclaimGhostListeningPort decision branches', () => {
 });
 
 
-/**
- * Wedged-worker reclaim: our PID file names a LIVE worker that holds the port
- * but no longer answers /health (#4127). Unlike the ghost-listener path this is
- * not Windows-specific and the owner is alive, so it runs before the netstat /
- * sidecar logic and on every platform — and it kills only on evidence: past its
- * boot grace, silent on two spaced health probes, the LISTEN owner of the port,
- * the recorded start token, and a memindex worker command line.
- */
 const NOW_MS = Date.parse('2026-09-30T12:00:00.000Z');
 const WEDGED_WORKER_PID = 51000;
 const WEDGED_WORKER_TOKEN = 'Wed Sep 30 11:00:00 2026';
@@ -397,7 +348,6 @@ function wedgedDeps(overrides: WedgedOverrides = {}): {
         healthProbes += 1;
         return healthAnswers.shift() ?? false;
       },
-      // First call: who LISTENs before the kill; second call: after it.
       listOwners: async () => {
         listOwnersCalls += 1;
         if (listOwnersCalls === 1) {
@@ -409,7 +359,6 @@ function wedgedDeps(overrides: WedgedOverrides = {}): {
         startToken: WEDGED_WORKER_TOKEN,
         cmdline: '/Users/me/.bun/bin/bun /Users/me/.claude/plugins/memindex/scripts/worker-service.cjs --daemon',
       },
-      // The ghost path must never be reached when the wedged path applies.
       readTable: async () => {
         throw new Error('ghost path must not run when the wedged path applies');
       },
@@ -429,7 +378,6 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
     expect(killed).toEqual([
       { pid: WEDGED_WORKER_PID, signalMode: 'graceful', expectedStartToken: WEDGED_WORKER_TOKEN },
     ]);
-    // Two health re-probes, spaced apart, before any signal.
     expect(healthProbes()).toBe(2);
     expect(sleeps).toHaveLength(1);
   });
@@ -491,8 +439,6 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
   });
 
   it('leaves a foreign listener untouched: our worker is alive but does not own the port', async () => {
-    // The wedged path defers to the ghost-listener logic, which on POSIX has
-    // nothing to reclaim — the live foreign owner is never signalled.
     const { deps: testDeps, killed } = wedgedDeps({ isWin32: false, listenersBefore: [4242] });
     const result = await reclaimGhostListeningPort(38777, testDeps);
     expect(result).toEqual({ reclaimed: false, reason: 'not-supported', killedPids: [] });
@@ -501,8 +447,6 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
 
   it('on Windows, a live foreign listener still gets the owner-alive refusal', async () => {
     const { deps: testDeps, killed } = wedgedDeps({ isWin32: true, listenersBefore: [process.pid] });
-    // After the wedged path defers, the ghost path re-reads owners (still the
-    // live foreign pid) and needs the process table.
     testDeps.listOwners = async () => [process.pid];
     testDeps.readTable = async () => [];
     const result = await reclaimGhostListeningPort(38777, testDeps);
@@ -530,8 +474,6 @@ describe('reclaimWedgedOwnedWorker (via reclaimGhostListeningPort)', () => {
   });
 
   it('does not apply when our PID file claims a DIFFERENT port (falls through)', async () => {
-    // owned.port !== target: the wedged path declines, so POSIX resolves to
-    // not-supported instead of killing a worker bound to another port.
     const { deps: testDeps, killed, healthProbes } = wedgedDeps({
       isWin32: false,
       owned: { pid: WEDGED_WORKER_PID, port: 40000, startedAt: '2026-09-30T00:00:00.000Z' },
@@ -595,7 +537,6 @@ describe('reclaimGhostListeningPort under a hook deadline (UserPromptSubmit, 15 
   it('stops before the kill when the reads used up the budget a kill needs', async () => {
     const { deps: testDeps, killed } = wedgedDeps({ isWin32: false });
     let nowCalls = 0;
-    // The budget check and the age read see the start; by the kill, 4 s are left.
     const now = () => (++nowCalls <= 2 ? NOW_MS : NOW_MS + 16_000);
     const result = await reclaimGhostListeningPort(38777, { ...testDeps, now, deadlineAt: NOW_MS + 20_000 });
     expect(result).toEqual({ reclaimed: false, reason: 'out-of-budget', killedPids: [] });
@@ -603,8 +544,6 @@ describe('reclaimGhostListeningPort under a hook deadline (UserPromptSubmit, 15 
   });
 
   it('re-checks the budget before every sidecar kill, not once for the whole chain', async () => {
-    // Each taskkill may take its full 5 s timeout: four in a row would blow a
-    // hook deadline that only covered the first.
     const { deps: testDeps } = ghostDeps({
       owners: [DEAD_OWNER],
       table: [
@@ -619,11 +558,10 @@ describe('reclaimGhostListeningPort under a hook deadline (UserPromptSubmit, 15 
     const result = await reclaimGhostListeningPort(38777, {
       ...testDeps,
       now: () => clock,
-      // Enough to start (9.5 s), and for one kill; after it 5 s are left, under the 5.5 s a kill needs.
       deadlineAt: NOW_MS + 10_000,
       killTree: async (pid) => {
         killed.push(pid);
-        clock += 5_000; // a slow taskkill
+        clock += 5_000;
       },
     });
     expect(result).toEqual({ reclaimed: false, reason: 'out-of-budget', killedPids: [3004] });

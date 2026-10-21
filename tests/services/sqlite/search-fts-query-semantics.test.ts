@@ -78,9 +78,6 @@ describe('search FTS query semantics', () => {
     expect(results.map(result => result.request)).toEqual(['Trace orphaned plugin version mismatch during startup']);
   });
 
-  // unicode61 indexes nothing for a token with no letter or digit, so a lone "-" or "&"
-  // quoted as its own term is an empty phrase that matches no row — ANDed in, it would
-  // zero out a query the old exact-phrase search still answered.
   it('ignores standalone punctuation between terms', () => {
     expect(search.searchObservations('orphaned - plugin & version', { project: 'fts-project' }).map(r => r.title))
       .toEqual(['Plugin version cleanup']);
@@ -88,12 +85,8 @@ describe('search FTS query semantics', () => {
       .toEqual(['Trace orphaned plugin version mismatch during startup']);
   });
 
-  // No row holds every word of a pasted wall of text, so the substring
-  // fallback answers it. One LIKE group per word used to exceed SQLite's
-  // expression-depth limit of 1000 ("Expression tree is too large").
   it('answers a query of a thousand words without overflowing SQLite, with every filter applied', () => {
     const wallOfText = Array.from({ length: 1000 }, (_, index) => `word${index}`).join(' ');
-    // Every filter adds a WHERE term on top of the capped substring terms.
     expect(search.searchObservations(wallOfText, {
       project: 'fts-project',
       platformSource: 'claude',
@@ -106,8 +99,6 @@ describe('search FTS query semantics', () => {
   });
 
   it('requires every word of a long query, not just the first few', () => {
-    // Fragments of longer tokens, so FTS (whole tokens) finds nothing and the
-    // substring fallback decides.
     const fragments = Array.from({ length: 40 }, (_, index) => `frag${index}x`);
     seedObservation('obs-long', 'Long record', fragments.map(fragment => `pre${fragment}post`).join(' '));
 
@@ -122,10 +113,8 @@ describe('search FTS query semantics', () => {
       buildSubstringClause(query: string, columns: string[]): { clause: string; params: string[] };
     }).buildSubstringClause;
 
-    // A repeated term adds nothing to an AND.
     expect(buildSubstringClause('plugin plugin version plugin', ['o.title']).params)
       .toEqual(['%plugin%', '%version%']);
-    // Past the cap, the leading terms are kept.
     const termCount = SessionSearch.MAX_SUBSTRING_TERMS + 500;
     const capped = buildSubstringClause(Array.from({ length: termCount }, (_, index) => `w${index}`).join(' '), ['o.title']);
     expect(capped.params).toHaveLength(SessionSearch.MAX_SUBSTRING_TERMS);

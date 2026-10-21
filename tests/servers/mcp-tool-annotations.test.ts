@@ -5,10 +5,6 @@ import { join } from 'path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-// Plan mode runs an MCP tool without a prompt only when the tool declares
-// readOnlyHint, and treats a missing annotation as false (#3483). The File Read
-// Gate's deny sends Claude to smart_outline, smart_unfold and get_observations,
-// which therefore have to be callable in plan mode.
 const MCP_SERVER_PATH = join(import.meta.dir, '..', '..', 'plugin', 'scripts', 'mcp-server.cjs');
 
 const READ_ONLY_TOOL_NAMES = [
@@ -25,7 +21,6 @@ describe('mcp-search tool annotations (#3483)', () => {
 
   beforeAll(async () => {
     dataDirectory = mkdtempSync(join(tmpdir(), 'mcp-tool-annotations-'));
-    // The server must never launch a worker from a test.
     writeFileSync(join(dataDirectory, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_AUTOSTART: 'false' }));
     const environment = Object.fromEntries(
       Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),

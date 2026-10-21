@@ -9,7 +9,6 @@ afterAll(()=>rmSync(root,{recursive:true,force:true}));
 writeFileSync(join(root,'nested.cpp'),'namespace A { namespace B { void f() {} } }');
 test('counts every native nested namespace descendant in search totals',async()=>{
   const result=await searchCodebase(root,'',{maxResults:20});
-  // Namespaces are scopes: they count, but only their members are results.
   expect(result.matchingSymbols.map(s=>s.symbolName)).toEqual(['A.B.f']);
   expect(result.totalSymbolsFound).toBe(3);
 },120000);

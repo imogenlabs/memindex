@@ -1,3 +1,2 @@
-# Capture is handled by the transcript watcher; plugin defaults enable recall.
 - insert:
     - { id: memindex, name: '@memindex/dsh', config: {} }

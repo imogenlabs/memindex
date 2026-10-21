@@ -10,7 +10,7 @@ it('ignores the unused descriptor bit just like the real Zstandard decoder', () 
   try {
     const text = '{"type":"user","text":"Fixture transcript"}\n';
     const frame = zstdCompressSync(Buffer.from(text));
-    frame[4] |= 0x10; // RFC 8878 section 3.1.1.1.1.3: decoders shall not interpret bit 4.
+    frame[4] |= 0x10;
     expect(zstdDecompressSync(frame).toString()).toBe(text);
     const file = join(root, 'session.jsonl.zstd');
     writeFileSync(file, frame);

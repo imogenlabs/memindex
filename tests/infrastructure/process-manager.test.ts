@@ -5,14 +5,6 @@ import { homedir, tmpdir } from 'os';
 import path from 'path';
 import type { PidInfo } from '../../src/services/infrastructure/index.js';
 
-// ── Data-dir isolation (Phase 6, worker-restart plan) ──────────────────────
-// These tests write corrupt JSON and sentinel PIDs into the worker PID file,
-// so that file must NEVER be the real ~/.memindex/worker.pid. paths.ts
-// freezes DATA_DIR at first evaluation and ProcessManager freezes PID_FILE
-// from it at import time — and ESM hoists static imports above any env
-// assignment — so the env var is set FIRST and the code under test is loaded
-// with dynamic imports below. (`import type` above is erased at compile time
-// and loads nothing.)
 const TEST_DATA_DIR = mkdtempSync(path.join(tmpdir(), 'memindex-pm-test-'));
 const PREVIOUS_DATA_DIR = process.env.MEMINDEX_DATA_DIR;
 process.env.MEMINDEX_DATA_DIR = TEST_DATA_DIR;
@@ -38,11 +30,6 @@ const {
 } = await import('../../src/services/infrastructure/index.js');
 const { paths } = await import('../../src/shared/paths.js');
 
-// If an earlier test file in this bun process already evaluated paths.ts, the
-// module cache wins and DATA_DIR stays frozen on that earlier value — which is
-// the preload tripwire's per-run temp dir (tests/preload.ts), never the real
-// ~/.memindex. Derive the paths the assertions use from the SAME frozen
-// module the code under test uses, so test and code can never diverge.
 const DATA_DIR = paths.dataDir();
 const PID_FILE = paths.workerPid();
 
@@ -64,7 +51,6 @@ describe('ProcessManager', () => {
     } else {
       process.env.MEMINDEX_DATA_DIR = PREVIOUS_DATA_DIR;
     }
-    // If paths.ts froze on this directory, later files share its contents too.
     if (DATA_DIR !== TEST_DATA_DIR) {
       rmSync(TEST_DATA_DIR, { recursive: true, force: true });
     }
@@ -179,9 +165,6 @@ describe('ProcessManager', () => {
     });
   });
 
-  // Phase 5 (worker-restart plan): owner-or-dead guarded deletion. The CLI
-  // stop/restart cleanup and the dying worker's restart handoff must never
-  // delete a live successor's PID file.
   describe('removePidFileIfOwner', () => {
     it('deletes the file when the recorded pid matches the expected owner (even if alive)', () => {
       writePidFile({ pid: process.pid, port: 38777, startedAt: new Date().toISOString() });
@@ -200,8 +183,6 @@ describe('ProcessManager', () => {
     });
 
     it('spares the file when the recorded pid is a live, different process (restart successor)', () => {
-      // This test process stands in for the live successor; pid 1 (init,
-      // never this process) stands in for the worker the caller shut down.
       writePidFile({ pid: process.pid, port: 38777, startedAt: new Date().toISOString() });
 
       removePidFileIfOwner(1);
@@ -219,13 +200,6 @@ describe('ProcessManager', () => {
     });
 
     it('deletes a parseable file with no pid field (treated as dead owner)', () => {
-      // Valid JSON, but no `pid`: recorded.pid is undefined, so
-      // isProcessAlive() is false and the owner-or-dead guard falls through
-      // to removal. This intentionally diverges from the supervisor-side
-      // removeOwnedPidFile, which spares pid-less files — that guard only
-      // ever deletes its own file, while this helper may clean dead
-      // leftovers. The divergence is safe: a pid-less file can't belong to a
-      // live successor (writePidFile always records a pid).
       writeFileSync(PID_FILE, JSON.stringify({ port: 38777 }));
 
       removePidFileIfOwner(null);
@@ -312,8 +286,6 @@ describe('ProcessManager', () => {
     });
 
     it('should look up Bun on non-Windows when caller is Node (e.g. MCP server)', () => {
-      // path.join follows the host OS separator even when platform:'linux' is
-      // injected, so expect the host-joined form (Windows CI runs this too).
       const expected = path.join('/home/alice', '.bun', 'bin', 'bun');
       const resolved = resolveWorkerRuntimePath({
         platform: 'linux',
@@ -355,9 +327,6 @@ describe('ProcessManager', () => {
     });
 
     it('should reject a dangling PATH fallback that resolves to a missing binary', () => {
-      // Reproduces the reported crash source: `which bun` returns an npm/nvm
-      // shim that is on PATH but whose real binary never landed. The unguarded
-      // fallback returned it verbatim; the guard now rejects it.
       const resolved = resolveWorkerRuntimePath({
         platform: 'linux',
         execPath: '/usr/bin/node',
@@ -446,8 +415,6 @@ describe('ProcessManager', () => {
     });
 
     it('should resolve Bun from BUN_INSTALL on Windows when PATH is empty (#3224)', () => {
-      // path.join follows the host OS separator even when platform:'win32' is
-      // injected, so expect the host-joined form (Linux CI / T-Rex runs this too).
       const expected = path.join('D:\\custom\\bun-root', 'bin', 'bun.exe');
       const resolved = resolveWorkerRuntimePath({
         platform: 'win32',
@@ -462,8 +429,6 @@ describe('ProcessManager', () => {
     });
 
     it('should resolve Bun from BUN_INSTALL on Linux when PATH is empty (#3224)', () => {
-      // path.join follows the host OS separator even when platform:'linux' is
-      // injected, so expect the host-joined form (Windows CI runs this too).
       const expected = path.join('/opt/bun', 'bin', 'bun');
       const resolved = resolveWorkerRuntimePath({
         platform: 'linux',
@@ -530,22 +495,11 @@ describe('ProcessManager', () => {
     });
 
     it('win32 branch attempts a CIM lookup and degrades to null when powershell is unavailable', () => {
-      // On the non-Windows CI host powershell.exe does not exist, so the CIM
-      // lookup fails and the function returns null (the historic liveness-only
-      // fallback). The point of this test is to lock the contract: the win32
-      // path no longer unconditionally returns null at the source level — it
-      // attempts a real start-time token capture (closing the PID-reuse wedge
-      // on Windows, where /proc and `ps lstart` are unavailable) and only
-      // falls back to null when the lookup genuinely cannot run.
       const originalPlatform = process.platform;
-      // Use a PID unlikely to be cached by other tests so we exercise the
-      // lookup path rather than a memoized result.
       const probePid = 424242;
       Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
       try {
         const result = captureProcessStartToken(probePid);
-        // Either null (powershell missing / pid absent) or a string token if
-        // the host actually is Windows — both are valid, neither throws.
         expect(result === null || typeof result === 'string').toBe(true);
       } finally {
         Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
@@ -553,10 +507,6 @@ describe('ProcessManager', () => {
     });
 
     it('win32 branch caches the per-PID lookup within the TTL window', () => {
-      // Two back-to-back calls for the same PID must return an identical value
-      // and must not throw — the second call should be served from the 5s
-      // cache rather than re-shelling. We can only assert the observable
-      // contract (stable result) cross-platform.
       const originalPlatform = process.platform;
       const probePid = 525252;
       Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
@@ -617,7 +567,6 @@ describe('ProcessManager', () => {
         pid: process.pid,
         port: 38777,
         startedAt: new Date().toISOString()
-        // intentionally no startToken
       })).toBe(true);
     });
 
@@ -668,8 +617,6 @@ describe('ProcessManager', () => {
           worker.once('error', reject);
         });
         if (!worker.pid) throw new Error('Worker test process did not receive a PID');
-        // 'spawn' can fire before the child has exec'd, while /proc still shows
-        // the parent's command line; wait until it names the worker.
         const cmdline = `/proc/${worker.pid}/cmdline`;
         for (let i = 0; i < 100 && !readFileSync(cmdline, 'utf-8').includes('worker-service.cjs'); i++) {
           await new Promise(resolve => setTimeout(resolve, 20));
@@ -683,8 +630,6 @@ describe('ProcessManager', () => {
 
         expect(cleanStalePidFile({ removeStale: false })).toBe('alive');
       } finally {
-        // An exit that already happened never fires 'exit' again, so only wait
-        // for a child still running, and never longer than five seconds.
         if (worker.exitCode === null && worker.signalCode === null) {
           const exited = new Promise<void>(resolve => worker.once('exit', () => resolve()));
           worker.kill('SIGTERM');
@@ -790,7 +735,7 @@ describe('ProcessManager', () => {
       expect(typeof pid).toBe('number');
 
       if (pid !== undefined && pid > 0) {
-        try { process.kill(pid, 'SIGKILL'); } catch { /* already exited */ }
+        try { process.kill(pid, 'SIGKILL'); } catch { }
       }
     });
 
@@ -801,7 +746,7 @@ describe('ProcessManager', () => {
       expect(result).toBeDefined();
 
       if (result !== undefined && result > 0) {
-        try { process.kill(result, 'SIGKILL'); } catch { /* already exited */ }
+        try { process.kill(result, 'SIGKILL'); } catch { }
       }
     });
 
@@ -822,13 +767,6 @@ describe('ProcessManager', () => {
   });
 
   describe('buildWindowsDaemonStartCommand (#3195)', () => {
-    // Windows PowerShell 5.1 (powershell.exe, which spawnDaemon invokes via
-    // -EncodedCommand) builds the native command line for Start-Process by
-    // joining -ArgumentList elements with spaces WITHOUT quoting them. The
-    // single quotes in the PS source only delimit the PS string literal; they
-    // never reach the child. So the script path must carry its own embedded
-    // double quotes or a spaced %USERPROFILE% splits it into multiple argv
-    // entries and bun dies with "Module not found".
     it('embeds double quotes around a script path containing spaces', () => {
       const runtimePath = String.raw`C:\Users\Test User\.bun\bin\bun.exe`;
       const scriptPath = String.raw`C:\Users\Test User\.claude\plugins\marketplaces\memindex\plugin\scripts\worker-service.cjs`;
@@ -862,17 +800,7 @@ describe('ProcessManager', () => {
   });
 
   describe('probeWorkerBootFailure', () => {
-    // spawnDaemon detaches the worker with its stdio discarded, so a bundle
-    // that dies during module resolution — the shape a truncated `bun install`
-    // in the plugin cache takes — used to leave nothing behind but "worker
-    // exited". These run real subprocesses against the same runtime resolution
-    // the probe uses in production; a stub would only prove the stub.
     const PROBE_DIR = path.join(DATA_DIR, 'boot-probe');
-    // The production window is 5 s (WORKER_BOOT_PROBE_TIMEOUT_MS), which a cold
-    // Bun start on a busy CI runner can use up before the bundle runs, and a
-    // timed-out probe reports nothing. These tests are about what the
-    // probe reports once the bundle has run, so they give it a window it can
-    // only reach by hanging; bun's 30 s per-test guard still applies.
     const PROBE_TIMEOUT_MS = 25_000;
 
     const writeProbeScript = (name: string, body: string): string => {
@@ -936,7 +864,6 @@ describe('ProcessManager', () => {
       const etimedout = (): Error => Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' });
 
       it('retries a window that expired far too early to be real', () => {
-        // The measured shape of the bug: ETIMEDOUT after 25ms of a 5s window.
         expect(shouldRetryWorkerBootProbe(etimedout(), 25, 5000)).toBe(true);
       });
 
@@ -954,10 +881,6 @@ describe('ProcessManager', () => {
     });
   });
 
-  // A process holds an open handle on its working directory. On Windows that locks the
-  // directory against rename and move for as long as the process lives, and a daemon
-  // outlives the session that spawned it -- so a hook-spawned daemon inheriting the
-  // project folder left it permanently locked (#3706).
   describe('daemon working directory (#3706)', () => {
     it('pins the daemon to a directory the user is not working in', () => {
       const command = buildWindowsDaemonStartCommand(
@@ -984,10 +907,6 @@ describe('ProcessManager', () => {
       expect(daemonWorkingDirectory()).not.toBe(process.cwd());
     });
 
-    // Passing a cwd that does not exist is worse than passing none: spawn fails with
-    // ENOENT and Start-Process refuses outright, so this fix would turn a first run on
-    // a fresh install into a launch failure. paths.ts resolves DATA_DIR but never
-    // creates it — today some earlier caller happens to, which is not a guarantee.
     it('creates the directory it hands out, so a fresh install can spawn', () => {
       const sharedState = path.join(DATA_DIR, 'process-manager-shared-state');
       writeFileSync(sharedState, 'keep');
@@ -1006,9 +925,6 @@ describe('ProcessManager', () => {
       }
     });
 
-    // A daemon launched by hand (or by an older launcher) can inherit the
-    // user's project, a deleted directory, or an ACL-locked Store-app path;
-    // the daemon boot moves it into the data dir regardless of how it started.
     it('pins a running daemon into the data directory by default', () => {
       const moves: string[] = [];
       expect(pinDaemonWorkingDirectory(undefined, (dir) => { moves.push(dir); })).toBe(DATA_DIR);
@@ -1050,8 +966,6 @@ describe('ProcessManager', () => {
       const isDaemon = process.argv.includes('--daemon');
       expect(isDaemon).toBe(false);
 
-      // Verify the non-daemon path: SIGHUP should trigger shutdown (covered by registerSignalHandlers)
-      // This is a logic verification test — actual signal delivery is tested manually
     });
   });
 });

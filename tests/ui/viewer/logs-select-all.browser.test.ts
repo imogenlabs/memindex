@@ -74,8 +74,6 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
       timeout = setTimeout(() => resolve({ failure: 'Browser timed out' }), 25000);
     })]);
     const all = ['OWNED_INFO', 'OWNED_ERROR'];
-    // With one chip off the button reads "Select all", so clicking it must turn that chip back on
-    // rather than clearing the whole row.
     expect(received).toEqual({
       'Levels:': {
         partial: { active: 3, action: 'Select all' },

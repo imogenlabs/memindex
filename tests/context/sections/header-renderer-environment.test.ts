@@ -1,5 +1,3 @@
-// #2737 — a named environment spans several folders, so the SessionStart header
-// says so. The name only: the glob patterns would cost tokens on every session.
 import { afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { renderHeader } from '../../../src/services/context/sections/HeaderRenderer.js';
 import type { ContextConfig, TokenEconomics } from '../../../src/services/context/types.js';
@@ -16,7 +14,6 @@ const economics: TokenEconomics = {
   savingsPercent: 0,
 };
 
-// Economics off, so the header is just the title, mode and legend.
 const config = {
   showReadTokens: false,
   showWorkTokens: false,
@@ -24,7 +21,6 @@ const config = {
   showSavingsPercent: false,
 } as ContextConfig;
 
-// The header names the active mode.
 beforeAll(() => {
   ModeManager.getInstance().loadMode('code');
 });

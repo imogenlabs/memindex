@@ -9,9 +9,6 @@ import { DatabaseManager } from '../../DatabaseManager.js';
 import { SessionManager } from '../../SessionManager.js';
 import { BaseRouteHandler } from '../BaseRouteHandler.js';
 
-// Read on first request, not at import. Hook processes share this module but
-// never serve the viewer or Observation TV, so reading at import made every
-// hook spawn read both HTML files and log a boot line for nothing (#3665).
 function lazyUiHtml(fileName: string): () => Buffer | null {
   let cache: { bytes: Buffer | null } | undefined;
   return () => {
@@ -41,19 +38,6 @@ function lazyUiHtml(fileName: string): () => Buffer | null {
 const getViewerHtmlBytes = lazyUiHtml('viewer.html');
 const getTvHtmlBytes = lazyUiHtml('tv.html');
 
-/**
- * Self-contained (no external resources — the worker serves this on localhost
- * and a blocked CDN would leave a blank page).
- *
- * Success requires two things of the successor, because each without the other
- * reports a restart that has not happened:
- *
- * - A DIFFERENT pid on /health than the worker that served this page. The dying
- *   worker keeps answering through the whole graceful-shutdown window, far
- *   longer than the first poll, so "healthy" alone confirms the corpse.
- * - /api/readiness ok. A bound port is not a ready worker; the successor opens
- *   the database, bootstraps chroma and connects MCP after it starts listening.
- */
 const RESTART_PAGE_HTML = `<!doctype html>
 <html lang="en">
 <head>
@@ -203,9 +187,6 @@ export class ViewerRoutes extends BaseRouteHandler {
       status: 'ok',
       timestamp: Date.now(),
       activeSessions,
-      // Per-process identity, so a caller waiting out a restart can tell the
-      // successor from the worker it just asked to die. The dying worker keeps
-      // answering here for the whole graceful-shutdown window.
       pid: process.pid,
     });
   });
@@ -219,11 +200,6 @@ export class ViewerRoutes extends BaseRouteHandler {
     res.send(viewerHtmlBytes);
   });
 
-  /**
-   * Observation TV: the same /stream the viewer consumes, rendered as a
-   * full-screen fading title card. Static, dependency-free, and served from
-   * the same origin so the EventSource needs no CORS of its own.
-   */
   private handleTvUI = this.wrapHandler((req: Request, res: Response): void => {
     const tvHtmlBytes = getTvHtmlBytes();
     if (!tvHtmlBytes) {
@@ -233,21 +209,6 @@ export class ViewerRoutes extends BaseRouteHandler {
     res.send(tvHtmlBytes);
   });
 
-  /**
-   * The target of the restart link in the observer-outage warning
-   * (renderObserverHealthWarning). Serves an INERT page: the restart itself is
-   * the POST /api/admin/restart behind the button, never this GET.
-   *
-   * A GET that restarted the worker would fire from any page that could name
-   * the URL — `<img src="http://localhost:PORT/restart">` on a site the user
-   * happens to open is enough. Same reason the page does not POST on load: an
-   * <iframe> would run that script.
-   *
-   * Requiring a click is NOT on its own enough, though: an attacker who frames
-   * this page can still collect a real click through an overlay. So the route
-   * also refuses to be framed at all — frame-ancestors 'none' for modern
-   * browsers, X-Frame-Options for the rest.
-   */
   private handleRestartPage = this.wrapHandler((req: Request, res: Response): void => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');

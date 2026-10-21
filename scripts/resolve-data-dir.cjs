@@ -1,13 +1,4 @@
-// Older AGENT_MEM_* and upstream CLAUDE_MEM_* variables keep working: MEMINDEX_* wins, then AGENT_MEM_*, then CLAUDE_MEM_*.
 for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
-// The worker's data-directory rule (resolveDataDir in src/shared/paths.ts) for
-// standalone Node scripts such as worker-logs.cjs, which run without a build.
-//
-// This is a deliberate second copy. TypeScript modules must not import it:
-// bundling a CommonJS module into an ESM bundle makes esbuild emit a `require`
-// shim that throws "Dynamic require of fs is not supported" at load.
-// tests/scripts/resolve-data-dir-parity.test.ts runs both copies against every
-// settings shape the worker accepts, so they cannot drift apart.
 const { existsSync, readFileSync } = require('fs');
 const { homedir } = require('os');
 const { join } = require('path');
@@ -60,7 +51,6 @@ function resolveDataDir() {
       }
     }
   } catch {
-    // A missing or corrupt settings file retains the default data directory.
   }
   return defaultDataDir;
 }

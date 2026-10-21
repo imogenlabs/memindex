@@ -24,12 +24,6 @@ import { ResultFormatter } from './search/ResultFormatter.js';
 import { ChromaUnavailableError } from './search/errors.js';
 import { buildProjectWhereFilter, projectReadKeysFor } from './search/project-where-filter.js';
 
-/**
- * Telemetry envelope for search_performed (see ../telemetry/scrub.ts).
- * Populated by SearchManager.search() via a mutable sink param so response
- * shapes (json and text formats) stay untouched. Privacy: counts, booleans,
- * and closed enums only — never query text, results, or error messages.
- */
 export interface SearchTelemetryEnvelope {
   result_count?: number;
   search_strategy?: 'chroma' | 'fts' | 'hybrid' | 'filter_only';
@@ -46,12 +40,6 @@ export class SearchManager {
     private chromaSync: ChromaSync | null,
     private formatter: FormattingService,
     private timelineService: TimelineService,
-    /**
-     * Implicit window, in milliseconds, that date-less semantic searches
-     * apply (MEMINDEX_SEARCH_RECENCY_DAYS). Defaults to the shipped 90
-     * days; 0 disables the window so every semantic match stays eligible.
-     * An explicit `dateRange` on a request always wins over it.
-     */
     private searchRecencyWindowMs: number = SEARCH_CONSTANTS.RECENCY_WINDOW_MS
   ) {
     this.orchestrator = new SearchOrchestrator(
@@ -88,11 +76,6 @@ export class SearchManager {
       : await this.chromaSync.queryChroma(query, limit, whereFilter);
   }
 
-  /**
-   * Build a Chroma where-filter scoped to a single doc_type, applying the
-   * dual-project ($or: project + merged_into_project) scoping used by every
-   * single-type hybrid search path.
-   */
   private buildDocTypeWhereFilter(docType: string, readKeys: string[], platformSource?: string): Record<string, any> {
     const filters: Array<Record<string, any>> = [{ doc_type: docType }];
     if (readKeys.length > 0) {
@@ -104,13 +87,6 @@ export class SearchManager {
     return filters.length === 1 ? filters[0] : { $and: filters };
   }
 
-  /**
-   * Shared "Chroma semantic match -> date-window filter -> SQLite hydrate"
-   * pipeline for the single-doc-type hybrid searches. Explicit ranges replace the
-   * default 90-day window. Returns the hydrated rows
-   * (empty when Chroma yields nothing recent); callers own their own FTS
-   * fallback and formatting so per-caller behavior is preserved exactly.
-   */
   private async hybridSemanticHydrate<T extends { id: number }>(
     query: string,
     docType: string,
@@ -129,9 +105,6 @@ export class SearchManager {
       : this.searchRecencyWindowMs > 0 ? Date.now() - this.searchRecencyWindowMs : undefined;
     const endEpoch = dateRange?.end != null ? resolveDateBound(dateRange.end, 'end') : undefined;
     let candidateLimit: number = SEARCH_CONSTANTS.CHROMA_BATCH_SIZE;
-    // Five ranked windows (100..1600), at most ten Chroma transport calls.
-    // queryChroma caps raw fragment overfetch at 2000 documents per window;
-    // filtered retries add at most 3100, bounding requested raw docs at 13100.
     const maxCandidates = 1600;
     const visited = new Set<number>();
     const hydrated = new Map<number, T>();
@@ -145,8 +118,6 @@ export class SearchManager {
           && (startEpoch === undefined || meta.created_at_epoch >= startEpoch)
           && (endEpoch === undefined || meta.created_at_epoch <= endEpoch);
       });
-      // Repeated ranked prefixes reuse successful and rejected native lookups.
-      // Build results in the current Chroma order, including cached matches.
       const newIds = recentIds.filter(id => !visited.has(id));
       for (let offset = 0; offset < newIds.length; offset += 500) {
         const batch = newIds.slice(offset, offset + 500);
@@ -164,8 +135,6 @@ export class SearchManager {
         if (work) work.budgetReached = true;
         return rows;
       }
-      // Chroma has no offset. Widen only within the work budget; the caller
-      // tries its filtered keyword fallback if this prefix is insufficient.
       candidateLimit = Math.min(candidateLimit * 2, maxCandidates);
     }
   }
@@ -177,13 +146,6 @@ export class SearchManager {
     );
   }
 
-  /**
-   * Render a list of timeline items as grouped day -> file -> observation
-   * markdown tables (with session/prompt rows interleaved). Returns the body
-   * lines only; callers prepend their own title/window header. An item is the
-   * anchor when its id matches a numeric anchorId (observation) or an "S{id}"
-   * string anchorId (session).
-   */
   private renderTimeline(
     filteredItems: TimelineItem[],
     anchorId: number | string | null,
@@ -339,9 +301,6 @@ export class SearchManager {
       normalized.isFolder = false;
     }
 
-    // Source-scoping (#2389): normalize the platform_source filter so that a
-    // codex/cursor/etc. agent only sees its own memory. Accept both the
-    // camelCase API param and the snake_case column name for robustness.
     const rawPlatformSource = normalized.platformSource ?? normalized.platform_source;
     if (typeof rawPlatformSource === 'string' && rawPlatformSource.trim()) {
       normalized.platformSource = normalizePlatformSource(rawPlatformSource);
@@ -353,22 +312,6 @@ export class SearchManager {
     return normalized;
   }
 
-  /**
-   * Reconcile the overloaded `type` param with `obs_type`.
-   *
-   * `type` is used two ways: as a document-category selector
-   * ('observations' | 'sessions' | 'prompts'), and — per the MCP schema, which
-   * documents it as "filter by observation type" — as an observation-type
-   * filter. The real observation-type filter is `obs_type`, which reaches
-   * SQLite as a `type IN (...)` condition with no allowlist, so custom types
-   * work through it. But a custom `type` value matched no category, turned off
-   * every collection, and returned nothing.
-   *
-   * Resolution: if every `type` value is a known category, use it as the
-   * category selector (unchanged behavior). Otherwise treat it as an alias for
-   * `obs_type` (merged with any explicit obs_type), and scope the search to
-   * observations — the only category obs_type applies to.
-   */
   private resolveTypeFilters(type: any, obs_type: any): { category: any; effectiveObsType: any } {
     const CATEGORY_TYPES = ['observations', 'sessions', 'prompts'];
 
@@ -391,14 +334,6 @@ export class SearchManager {
     return { category: 'observations', effectiveObsType: mergedObsType };
   }
 
-  /**
-   * PATH 2 body for search(): Chroma semantic query -> date-window filter ->
-   * SQLite hydration. Categories left empty here (no Chroma match, or every hit
-   * dropped by the date window or a filter) are refilled by search() through
-   * SearchOrchestrator.supplementEmptyCategories. Extracted so search()'s try
-   * block stays narrow; any error here is handled by search()'s Chroma-failure
-   * fallback.
-   */
   private async performChromaSemanticSearch(
     query: string,
     whereFilter: Record<string, any> | undefined,
@@ -417,8 +352,6 @@ export class SearchManager {
     let sessions: SessionSummarySearchResult[] = [];
     let prompts: UserPromptSearchResult[] = [];
 
-    // Hydration applies `limit`, so a requested date order has to reach it; otherwise the wrong
-    // end of the candidates is kept (date_asc hydrated newest-first keeps the newest rows).
     const requestedDateOrder: 'date_desc' | 'date_asc' | undefined =
       options.orderBy === 'date_desc' || options.orderBy === 'date_asc' ? options.orderBy : undefined;
     const chromaResults = await this.queryChroma(query, SEARCH_CONSTANTS.CHROMA_BATCH_SIZE, whereFilter);
@@ -495,12 +428,6 @@ export class SearchManager {
     return { observations, sessions, prompts };
   }
 
-  /**
-   * Exact selection for a date-ordered search on the Chroma path (#4135). Chroma picks its
-   * top-N candidates by relevance, so re-sorting only those by date misses the newest (or
-   * oldest) matches outside them. Each requested category is unioned with its FTS5 keyword
-   * matches, which SQL selects by date, then deduped by id, sorted by date and cut to `limit`.
-   */
   private mergeKeywordMatchesByDate(
     query: string,
     dateOrder: 'date_desc' | 'date_asc',
@@ -538,9 +465,6 @@ export class SearchManager {
   async search(args: any, telemetryOut?: SearchTelemetryEnvelope): Promise<any> {
     const normalized = this.normalizeParams(args);
     const { query, type, obs_type, concepts, files, format, ...options } = normalized;
-    // Gate P2-5: every key the requested projects are stored under, so a
-    // checkout's search reaches what it wrote before a re-key. The SQLite paths
-    // receive the same list (scopedProjects prefers `projects` over `project`).
     const projectReadKeys = projectReadKeysFor(this.sessionStore, options.project, options.projects);
     if (projectReadKeys.length > 0) {
       options.projects = projectReadKeys;
@@ -554,14 +478,6 @@ export class SearchManager {
     let chromaSupplementStrategy: StrategySearchResult['strategy'] = 'chroma';
     let chromaFailureReason: { message: string; isConnectionError: boolean } | null = null;
 
-    // `type` historically doubles as a document-category selector
-    // ('observations' | 'sessions' | 'prompts'). But it is documented in the
-    // MCP schema as "filter by observation type", so callers routinely pass a
-    // custom observation type (e.g. 'bugfix') here. Left as-is, such a value
-    // matches none of the three categories, zeroes every collection boolean,
-    // and returns nothing. Reconcile the two meanings: when `type` is not one
-    // of the known categories, treat it as an alias for `obs_type` and scope
-    // the search to observations, so the documented behavior actually holds.
     const { category, effectiveObsType } = this.resolveTypeFilters(type, obs_type);
     assertSearchHasQueryOrFilter({
       query,
@@ -590,7 +506,6 @@ export class SearchManager {
         prompts = this.sessionSearch.searchUserPrompts(undefined, options);
       }
     }
-    // PATH 2: CHROMA SEMANTIC SEARCH (query text + Chroma available)
     else if (this.chromaSync) {
       let chromaSucceeded = false;
       logger.debug('SEARCH', 'Using ChromaDB semantic search', { typeFilter: category || 'all' });
@@ -613,8 +528,6 @@ export class SearchManager {
           ? whereFilters[0]
           : { $and: whereFilters };
 
-      // HTTP pagination values can be strings. Keep enough filtered rows to
-      // reach the page, and apply the offset only after supplementation/union.
       const offset = Number(options.offset || 0);
       const dateOrdered = options.orderBy === 'date_desc' || options.orderBy === 'date_asc';
       const limit = options.limit ? Number(options.limit) : (dateOrdered ? SEARCH_CONSTANTS.DEFAULT_LIMIT : undefined);
@@ -623,8 +536,6 @@ export class SearchManager {
       try {
         const chromaResults = await this.performChromaSemanticSearch(query, whereFilter, candidateOptions, { obs_type: effectiveObsType, concepts, files, searchObservations, searchSessions, searchPrompts });
         chromaSucceeded = true;
-        // Same fallback policy as the orchestrator pipeline: SQLite refills every requested
-        // category Chroma left empty, or answers alone when Chroma left them all empty.
         const supplemented = await this.orchestrator.supplementEmptyCategories(
           {
             ...candidateOptions,
@@ -649,8 +560,6 @@ export class SearchManager {
         logger.warn('SEARCH', 'ChromaDB semantic search failed, falling back to FTS5 keyword search', {}, errorObject);
         chromaFailed = true;
 
-        // As on the Chroma-less path below: a keyword search that fails too
-        // leaves an empty answer, not a failed request.
         try {
           if (searchObservations) {
             observations = this.sessionSearch.searchObservations(query, { ...options, type: effectiveObsType, concepts, files });
@@ -685,7 +594,6 @@ export class SearchManager {
         prompts = prompts.slice(offset, end);
       }
     }
-    // PATH 3: FTS5 KEYWORD SEARCH (Chroma not initialized)
     else if (query) {
       logger.debug('SEARCH', 'ChromaDB not initialized — falling back to FTS5 keyword search', {});
       try {
@@ -707,20 +615,13 @@ export class SearchManager {
 
     const totalResults = observations.length + sessions.length + prompts.length;
 
-    // Telemetry envelope (search_performed): derive the strategy from the
-    // three paths above. Enum/count values only — never the Chroma error
-    // message, query text, or result content.
     if (telemetryOut) {
       let searchStrategy: SearchTelemetryEnvelope['search_strategy'];
       let fallbackReason: SearchTelemetryEnvelope['fallback_reason'];
       if (!query) {
-        // PATH 1: filter-only SQLite (no query text; Chroma never consulted)
         searchStrategy = 'filter_only';
         fallbackReason = 'none';
       } else if (this.chromaSync) {
-        // PATH 2: Chroma semantic search. FTS5 answers alone on a Chroma error
-        // or when Chroma left every requested category empty; 'hybrid' means
-        // SQLite refilled only the categories Chroma left empty.
         if (chromaFailed) {
           searchStrategy = 'fts';
           fallbackReason = chromaFailureReason?.isConnectionError ? 'chroma_connection' : 'chroma_error';
@@ -735,7 +636,6 @@ export class SearchManager {
           fallbackReason = 'none';
         }
       } else {
-        // PATH 3: FTS5 keyword search (Chroma not initialized)
         searchStrategy = 'fts';
         fallbackReason = 'chroma_not_initialized';
       }
@@ -812,8 +712,6 @@ export class SearchManager {
     const resultsByDate = groupByDate(
       limitedResults,
       item => item.created_at,
-      // Date orders render their day groups in that order; relevance-ordered results keep the
-      // order in which each day's first (most relevant) result appears.
       { order: options.orderBy === 'date_desc' ? 'desc' : options.orderBy === 'date_asc' ? 'asc' : 'first-seen' }
     );
 
@@ -882,7 +780,6 @@ export class SearchManager {
     const normalized = this.normalizeParams(args);
     const { anchor, query, depth_before, depth_after, project, platformSource } = normalized;
     const projects = projectReadKeysFor(this.sessionStore, project, normalized.projects);
-    // HTTP query strings and MCP numbers must describe whole, bounded SQL LIMITs.
     const parseDepth = (value: unknown): number => value == null ? 10
       : typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')
         ? Number(value) : NaN;
@@ -961,7 +858,6 @@ export class SearchManager {
       logger.debug('SEARCH', 'Query mode: Using observation as timeline anchor', { observationId: topResult.id });
       timelineData = this.sessionStore.getTimelineAroundObservation(topResult.id, topResult.created_at_epoch, depthBefore, depthAfter, project, platformSource, projects);
     }
-    // MODE 2: Anchor-based timeline
     else if (anchorAsNumber !== null) {
       const obs = this.sessionStore.getObservationsByIds([anchorAsNumber], { project, projects, platformSource, limit: 1 })[0] ?? null;
       if (!obs) {
@@ -1074,8 +970,6 @@ export class SearchManager {
       logger.debug('SEARCH', 'Using hybrid semantic search (Chroma + SQLite)', {});
       try {
         const limit = options.limit || 20;
-        // `projects` comes parsed from the route (#4304); the keyword fallback
-        // below already reads it, so Chroma and the hydration must too (#4248).
         results = await this.hybridSemanticHydrate(query, 'observation', options.project, options.platformSource, (ids, readKeys) =>
           this.sessionStore.getObservationsByIds(ids, { ...options, orderBy: 'relevance', limit, projects: readKeys }),
           options.projects,
@@ -1093,8 +987,6 @@ export class SearchManager {
       try {
         const ftsResults = this.sessionSearch.searchObservations(query, options);
         if (ftsResults.length > 0) {
-          // At the work cap, keyword results fill the remaining slots without
-          // discarding valid semantic matches or repeating shared row IDs.
           const seen = new Set(results.map(row => row.id));
           results = [...results, ...ftsResults.filter(row => {
             if (seen.has(row.id)) return false;
@@ -1116,9 +1008,6 @@ export class SearchManager {
       };
     }
 
-    // Relevance-ordered results (FTS/Chroma): only add day headers, never
-    // reorder into chronological groups, or the most relevant match could
-    // print below a less relevant but more recent one.
     const resultsByDate = groupByDate(results, obs => obs.created_at, { order: 'first-seen' });
 
     const lines: string[] = [];

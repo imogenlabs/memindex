@@ -208,8 +208,6 @@ export async function collectDiagnostics(
   options: { includeLogs?: boolean } = {}
 ): Promise<SystemDiagnostics> {
   const homeDir = os.homedir();
-  // The worker's own data directory (MEMINDEX_DATA_DIR from the environment
-  // or settings), the same directory USER_SETTINGS_PATH points into.
   const dataDir = DATA_DIR;
   const pluginPath = path.join(
     homeDir,
@@ -250,8 +248,6 @@ export async function collectDiagnostics(
 
   const pidInfo = await readPidFile(dataDir);
   const workerSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
-  // loadFromFile already applies env overrides and normalizes 'localhost' to
-  // 127.0.0.1 (#2992); a raw process.env read here would bypass both.
   const workerHost = workerSettings.MEMINDEX_WORKER_HOST;
   const configuredWorkerPort = process.env.MEMINDEX_WORKER_PORT || workerSettings.MEMINDEX_WORKER_PORT;
   const workerPort = typeof pidInfo?.port === "number"

@@ -1,9 +1,3 @@
-/**
- * A settings save schedules a SessionStart context re-render (Greptile
- * PRRT_kwDOPng1J86osrIo). SearchRoutes caches a settings snapshot for 5s; the
- * re-render must not run from the snapshot taken before the save, or it writes
- * the old block into the context cache.
- */
 import express from 'express';
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'fs';
@@ -43,7 +37,6 @@ describe('settings save refreshes the context settings snapshot', () => {
     const searchRoutes = new SearchRoutes({ getSessionStore: () => sessionStore } as any);
     const keys = contextCacheKeys(['settings-snapshot-proj'], 'claude', false);
 
-    // Primes the snapshot: the welcome hint carries the viewer URL (worker port).
     const before = await searchRoutes.renderContextVariant(keys);
     expect(before.body).toContain(':38111');
 
@@ -65,7 +58,6 @@ describe('settings save refreshes the context settings snapshot', () => {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
 
-    // What ContextCacheService's scheduled re-render calls, well inside the 5s TTL.
     const after = await searchRoutes.renderContextVariant(keys);
     expect(after.body).toContain(':38222');
     expect(after.body).not.toContain(':38111');

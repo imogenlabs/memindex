@@ -13,7 +13,6 @@ describe('File Read Gate setting', () => {
 
   beforeEach(() => {
     previousSettings = existsSync(settingsPath) ? readFileSync(settingsPath, 'utf-8') : undefined;
-    // An exported override would make the POSTed value an environment echo, which the route drops.
     originalEnvValue = process.env.MEMINDEX_FILE_READ_GATE_ENABLED;
     delete process.env.MEMINDEX_FILE_READ_GATE_ENABLED;
     const app = {
@@ -48,7 +47,6 @@ describe('File Read Gate setting', () => {
     const status = mock(() => ({ json }));
     const req = { body: { MEMINDEX_FILE_READ_GATE_ENABLED: 'maybe' }, path: '/api/settings', params: {}, query: {} } as unknown as Request;
     const res = { json, status, headersSent: false } as unknown as Response;
-    // The route's own loadFromFile creates a missing settings.json; create it first so the snapshot holds whatever the route will read.
     SettingsDefaultsManager.loadFromFile(settingsPath);
     const before = readFileSync(settingsPath, 'utf-8');
 

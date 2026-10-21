@@ -1,10 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Upstream's hosted memory service is not part of MemIndex. The one
-// module that still knows what its leftovers look like must recognise them
-// exactly (and nothing that merely looks similar), and no other source file may
-// name the service's domain or start a request to it.
-
 import { describe, expect, it } from 'bun:test';
 import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';

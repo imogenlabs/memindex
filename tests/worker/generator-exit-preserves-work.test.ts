@@ -5,15 +5,6 @@ import type { ActiveSession } from '../../src/services/worker-types.js';
 import type { SessionManager } from '../../src/services/worker/SessionManager.js';
 import type { SessionCompletionHandler } from '../../src/services/worker/session/SessionCompletionHandler.js';
 
-/**
- * #3752, second half.
- *
- * Resetting the claimed batch back to pending only survives if the generator
- * exit that follows does NOT finalize the session — finalizeSession removes it
- * and the preservation is undone. `quota` and `auth` were already on that list;
- * `transport` had to join them, and nothing else in the codebase would have
- * caught its absence.
- */
 function buildSession(abortReason: string): ActiveSession {
   return {
     sessionDbId: 7,

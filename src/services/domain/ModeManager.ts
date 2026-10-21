@@ -18,9 +18,9 @@ export class ModeManager {
     
     const possiblePaths = [
       ...(process.env.MEMINDEX_MODES_DIR ? [process.env.MEMINDEX_MODES_DIR] : []),
-      join(paths.dataDir(), 'modes'),        // User-created modes (durable across plugin upgrades)
-      join(packageRoot, 'modes'),           // Production (plugin/modes)
-      join(packageRoot, '..', 'plugin', 'modes'), // Development (src/../plugin/modes)
+      join(paths.dataDir(), 'modes'),
+      join(packageRoot, 'modes'),
+      join(packageRoot, '..', 'plugin', 'modes'),
     ];
 
     this.modeDirs = [...new Set(possiblePaths)];

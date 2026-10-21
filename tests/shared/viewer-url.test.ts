@@ -29,8 +29,6 @@ describe('viewerBaseUrl', () => {
   });
 
   it('puts the observer-health restart link on the same base as the viewer', () => {
-    // Loopback first: hook settings are read once per process, so the cached
-    // copy must be taken while no public URL is configured.
     expect(workerRestartUrl()).toMatch(/^http:\/\/localhost:\d+\/restart$/);
 
     process.env.MEMINDEX_PUBLIC_URL = 'https://38700.host.alice.example/';

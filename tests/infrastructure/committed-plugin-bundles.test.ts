@@ -6,8 +6,6 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '../..');
 
-// Plugin installs run the files committed under plugin/, not a fresh build.
-// CI runs this before `npm run build`, which would overwrite a broken bundle (#4728).
 const committedPluginScripts = execFileSync(
   'git',
   ['ls-files', '--', 'plugin/scripts', 'plugin/sqlite', 'plugin/ui'],
@@ -24,7 +22,6 @@ describe('Committed plugin bundles', () => {
       { cwd: projectRoot, encoding: 'utf-8' },
     );
     expect(conflictMarkerSearch.stdout).toBe('');
-    // git grep exits 1 when nothing matches; anything else means the search failed.
     expect(conflictMarkerSearch.status).toBe(1);
   });
 

@@ -1,10 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Records one 'request' usage event per authenticated request, fire-and-forget
-// so metering never adds latency to (or fails) the request it is measuring.
-// Token/observation metering uses the same PostgresUsageRepository from the
-// generation worker; this middleware only covers request counts.
-
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { PostgresUsageRepository } from '../../storage/postgres/usage.js';

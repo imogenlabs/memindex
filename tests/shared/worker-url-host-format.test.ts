@@ -2,17 +2,11 @@ import { describe, it, expect } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative, sep } from 'path';
 
-// A MEMINDEX_WORKER_HOST of `::1` (or `::`) must be bracketed in a URL:
-// `http://::1:38777` does not parse, so fetch() throws before it connects.
-// formatHostForUrl (src/shared/worker-url.ts) does that; this guard keeps every
-// worker URL built from a host value going through it.
-
 const ROOT = join(import.meta.dir, '..', '..');
 
-// Interpolations that are already formatted, or are not a worker URL at all.
 const ALLOWED = new Set([
-  'src/npx-cli/commands/install.ts:workerUrlHost', // = formatHostForUrl(workerHost)
-  'src/services/worker/http/middleware.ts:rawHost', // the request's own Host header, in an error message
+  'src/npx-cli/commands/install.ts:workerUrlHost',
+  'src/services/worker/http/middleware.ts:rawHost',
 ]);
 
 function sourceFiles(dir: string): string[] {
@@ -39,7 +33,5 @@ describe('worker URLs bracket IPv6 hosts', () => {
       });
     }
     expect(offenders).toEqual([]);
-    // Reads every file under src/ and scripts/: a cold file cache on Windows
-    // took over 5 s, bun's default per-test timeout.
   }, 30_000);
 });

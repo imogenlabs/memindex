@@ -122,9 +122,7 @@ export interface CodexAppServerTurnOptions {
   prompt: string;
   timeoutMs: number;
   signal?: AbortSignal;
-  /** Recheck caller-owned admission after waiting in the serialized queue. */
   beforeSend?: () => void;
-  /** Publish admission failures before releasing the queue to the next caller. */
   onFailure?: (error: unknown) => void;
 }
 
@@ -194,7 +192,6 @@ function asString(value: unknown, label: string): string {
   return value;
 }
 
-/** Keeps the app-server TurnError text and structured code available for classification. */
 function codexTurnError(prefix: string, error: unknown): Error {
   const detail = isObject(error) && typeof error.message === 'string' && error.message.trim()
     ? `: ${error.message}`
@@ -211,37 +208,16 @@ function resolveNativeCodexHome(explicitHome?: string): string {
   return configured || join(process.env.HOME?.trim() || homedir(), '.codex');
 }
 
-/**
- * `code` on a failure the user fixes on this machine (log in with ChatGPT,
- * tighten the auth file), so it is classified as setup rather than guessed
- * from its wording.
- */
 export const CODEX_SETUP_REQUIRED_CODE = 'codex_setup_required';
 
 function codexSetupError(message: string): Error {
   return Object.assign(new Error(message), { code: CODEX_SETUP_REQUIRED_CODE });
 }
 
-/**
- * `code` on a turn that completed without any agent message. The turn ran and
- * was billed, so it is an output failure, never resent ("never pay twice"); it
- * is classified by code rather than by its diagnostic text.
- */
 export const CODEX_NO_AGENT_MESSAGE_CODE = 'codex_no_agent_message';
 
-/**
- * `code` on a completed turn whose structured output was malformed (not JSON,
- * or no string `content`). Like a missing agent message, the turn was billed:
- * an output failure, never resent.
- */
 export const CODEX_MALFORMED_OUTPUT_CODE = 'codex_malformed_structured_output';
 
-/**
- * `code` on a turn refused because Codex could not attest the observer's
- * isolation: it loaded instruction sources, or kept MCP servers, that the
- * observer cannot switch off. The Codex configuration on this machine decides
- * that, so every turn is refused the same way until it changes.
- */
 export const CODEX_ISOLATION_UNATTESTED_CODE = 'codex_isolation_unattested';
 
 function codexIsolationError(message: string): Error {
@@ -512,10 +488,6 @@ export class CodexAppServerClient {
       }
       const content = structured.content.trim();
       if (!content) {
-        // The model's answer, passed on as one: the observer's skip contract
-        // (ResponseProcessor) decides what an empty reply to queued work means.
-        // Retrying it here as a transport fault re-sent the whole history and
-        // kept the batch pending without bound. Counts only, never the text.
         logger.warn('SDK', 'Codex app-server returned empty structured content', {
           diagnostics: this.describeEmptyTurn(active),
         });
@@ -687,7 +659,6 @@ export class CodexAppServerClient {
       this.writeMessage({ method: 'initialized', params: {} });
       logger.debug('SDK', 'Started persistent Codex app-server', { pid: child.pid });
     } catch (error) {
-      // A rejected initialize RPC leaves a live but unusable child. Never cache it.
       await this.invalidate(error instanceof Error ? error : new Error(String(error)), expectedChild);
       throw error;
     }
@@ -837,7 +808,6 @@ export class CodexAppServerClient {
     }
 
     if (method === 'error') {
-      // Codex retries these itself; the turn's final notification decides the outcome.
       if (params.willRetry === true) return;
       active.protocolError = codexTurnError('Codex app-server reported an error', params.error);
       active.complete();
@@ -879,10 +849,10 @@ export class CodexAppServerClient {
     if (child) {
       if (child.pid) {
         termination = killProcessTree(child.pid).catch(() => {
-          try { child.kill('SIGKILL'); } catch { /* already closed */ }
+          try { child.kill('SIGKILL'); } catch { }
         });
       } else {
-        try { child.kill('SIGKILL'); } catch { /* already closed */ }
+        try { child.kill('SIGKILL'); } catch { }
       }
     }
 
@@ -897,7 +867,7 @@ export class CodexAppServerClient {
       this.activeTurn.complete();
     }
     if (this.privateRoot) {
-      try { removeTree(this.privateRoot, dirname(this.privateRoot)); } catch { /* best effort */ }
+      try { removeTree(this.privateRoot, dirname(this.privateRoot)); } catch { }
       this.privateRoot = null;
       this.workspace = null;
     }

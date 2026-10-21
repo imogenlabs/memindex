@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { Application } from 'express';
 import type { Database } from 'bun:sqlite';
 import type { RouteHandler } from '../../services/server/Server.js';

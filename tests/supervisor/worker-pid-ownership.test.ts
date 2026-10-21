@@ -6,13 +6,6 @@ import {
   type WorkerCommandLineProbe,
 } from '../../src/supervisor/process-registry.js';
 
-// #4270: a worker PID record without a start token (written by a worker older
-// than v12.3.8, or when the token capture failed) used to pass for whatever
-// live process inherited the PID, so every later worker start was refused.
-// On Linux it must now name worker-service.cjs. The probe stands in for /proc
-// so the Linux rule runs on every platform; each record names this live test
-// process, so the liveness half of the check always passes.
-
 function tokenlessRecordForThisProcess(): PidInfo {
   return { pid: process.pid, port: 38777, startedAt: new Date().toISOString() };
 }

@@ -24,9 +24,6 @@ describe('MEMINDEX_CONTEXT_OBSERVATION_TYPES / _CONCEPTS reach the injection que
     delete process.env[CONCEPTS_KEY];
   });
 
-  // Half one of the defect: loadFromFile only copies keys that exist in
-  // DEFAULTS, so a documented setting written to settings.json was dropped
-  // before any consumer could read it.
   describe('SettingsDefaultsManager.loadFromFile', () => {
     it('preserves the observation filter keys written to settings.json', () => {
       const dir = mkdtempSync(join(tmpdir(), 'memindex-settings-'));
@@ -48,8 +45,6 @@ describe('MEMINDEX_CONTEXT_OBSERVATION_TYPES / _CONCEPTS reach the injection que
     });
   });
 
-  // Half two: loadContextConfig built both sets from the mode file alone, so
-  // even a setting that survived the load never narrowed the injected context.
   describe('loadContextConfig', () => {
     it('honors a configured observation type list', () => {
       process.env[TYPES_KEY] = 'bugfix,decision,discovery';
@@ -79,8 +74,6 @@ describe('MEMINDEX_CONTEXT_OBSERVATION_TYPES / _CONCEPTS reach the injection que
       expect([...config.observationConcepts].sort()).toEqual([...modeConcepts].sort());
     });
 
-    // A MEMINDEX_MODE switch leaves the previous mode's ids in settings;
-    // matching none of them used to inject "0 obs" over a full database.
     it('falls back to the active mode lists when every configured id belongs to another mode', () => {
       process.env[TYPES_KEY] = 'case-holding,issue-pattern';
       process.env[CONCEPTS_KEY] = 'rule-statement,exam-trap';

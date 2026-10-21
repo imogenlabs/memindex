@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-// Busy CI runners need startup headroom; fixture exit remains the completion event.
 const FIXTURE_HANG_GUARD_MS = 45_000;
 
 for (const kind of ['next-prompt', 'older-observation', 'spooled-stop', 'legacy-queue', 'control', 'summary-stall', 'cursor-prompt']) {
@@ -12,7 +11,6 @@ for (const kind of ['next-prompt', 'older-observation', 'spooled-stop', 'legacy-
     let child: ReturnType<typeof Bun.spawn> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Module mocks and SDK process ownership stay in this owned child.
       child = Bun.spawn([process.execPath, 'tests/fixtures/worker/queued-summary-origin.ts', kind], {
         cwd: process.cwd(), env: { ...process.env, MEMINDEX_DATA_DIR: dataDir }, stdout: 'pipe', stderr: 'pipe',
       });

@@ -62,7 +62,6 @@ describe('SettingsRoutes settings document writes', () => {
       expect(written.env.MEMINDEX_MODEL).toBe('new-model');
       expect(written.env.KEEP_ME).toBe('yes');
       expect(written.MEMINDEX_MODEL).toBeUndefined();
-      // CLAUDE_CODE_PATH is file/env only (#4166): an HTTP write never lands.
       expect(written.env.CLAUDE_CODE_PATH).toBeUndefined();
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

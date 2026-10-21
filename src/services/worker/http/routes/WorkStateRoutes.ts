@@ -15,11 +15,8 @@ import {
   WORK_STATE_SECTION_CHARACTER_LIMIT,
 } from '../../../context/sections/WorkStateRenderer.js';
 
-/** One write is a few short fields; anything bigger would crowd the SessionStart section. */
 export const MAX_WORK_STATE_FIELDS_JSON_CHARS = 2_000;
 
-// z.record intentionally drops __proto__; here every field is a primitive,
-// so validate own entries and copy with spread to keep literal data keys safely.
 const workStateFieldsSchema = z.custom<WorkStateFields>(value =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     && Object.entries(value).every(([key, field]) => key.length > 0 && (
@@ -40,13 +37,6 @@ const workStateWriteSchema = z.object({
     ),
 });
 
-/**
- * Surface for `work_state_entries`, the agent's canonical to-do lists and
- * working state, called by the work_state_write / work_state_read MCP tools with
- * the session's cwd. A write lands under the checkout's primary project key; a
- * read covers every key the checkout reads (worktree parent included), the same
- * scope SessionStart shows. Both answer in plain text for the agent.
- */
 export class WorkStateRoutes extends BaseRouteHandler {
   constructor(private dbManager: DatabaseManager) {
     super();
@@ -72,8 +62,6 @@ export class WorkStateRoutes extends BaseRouteHandler {
     const store = this.dbManager.getSessionStore();
     store.appendWorkStateEntry({ project: checkout.primary, listName: list, fields });
     logger.debug('WORKER', 'Work state entry saved', { project: checkout.primary, list });
-    // Only what is still open, cut like the SessionStart section, so a long-kept
-    // list does not repeat its closed items on every write.
     const openLines = renderWorkStateLines(store.getWorkStateEntries(checkout.allProjects, list), Date.now());
     const saved = `Saved to "${list}" in ${checkout.primary}.`;
     res.send(openLines.length > 0

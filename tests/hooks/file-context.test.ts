@@ -7,10 +7,6 @@ import { join } from 'path';
 import { resolveDbPath } from '../../src/shared/paths.js';
 import type { NormalizedHookInput } from '../../src/cli/types.js';
 
-// Capture the REAL modules BEFORE mocking so afterAll can restore them.
-// bun's `mock.module` is process-global and sticky; `mock.restore()` does NOT
-// undo it, so we must explicitly re-register the real implementations to keep
-// the suite order-independent (otherwise these mocks leak into later files).
 import * as realSettingsDefaultsManager from '../../src/shared/SettingsDefaultsManager.js';
 import * as realHookSettings from '../../src/shared/hook-settings.js';
 import * as realWorkerUtils from '../../src/shared/worker-utils.js';
@@ -19,8 +15,6 @@ import * as realProjectFilter from '../../src/utils/project-filter.js';
 import * as realTreeSitterBinPath from '../../src/services/smart-file-read/tree-sitter-bin-path.js';
 import * as realWorkspacePath from '../../src/services/smart-file-read/workspace-path.js';
 
-// Snapshot the real exports into plain objects NOW, before mock.module mutates
-// the live ESM namespace bindings. These snapshots are re-registered in afterAll.
 const realSettingsSnapshot = { ...realSettingsDefaultsManager };
 const realHookSettingsSnapshot = { ...realHookSettings };
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
@@ -40,11 +34,7 @@ mock.module('../../src/shared/SettingsDefaultsManager.js', () => ({
   },
 }));
 
-// Keep the retired setting populated: it must never re-enable denial.
-// Spread the real module so other test files keep their exports.
 let fileReadGateSetting: string | undefined = 'true';
-// #4558 — runtime-selector reads MEMINDEX_RUNTIME and the server keys
-// through the same loadFromFileOnce; tests flip this to exercise server mode.
 let runtimeSettings: Record<string, string> = {};
 mock.module('../../src/shared/hook-settings.js', () => ({
   ...realHookSettingsSnapshot,
@@ -55,8 +45,6 @@ mock.module('../../src/shared/hook-settings.js', () => ({
   }),
 }));
 
-// Every worker call the handler makes is recorded, then run by the REAL
-// executeWithWorkerFallback, which the fetch spy in each test answers.
 const workerFallbackCalls: Array<{ url: string; method: string; body: unknown; options: unknown }> = [];
 
 mock.module('../../src/shared/worker-utils.js', () => ({
@@ -90,14 +78,12 @@ mock.module('../../src/utils/project-filter.js', () => ({
   isProjectExcluded: () => false,
 }));
 
-// Read must work regardless of whether the optional smart tools are installed.
 let treeSitterCliAvailable = true;
 mock.module('../../src/services/smart-file-read/tree-sitter-bin-path.js', () => ({
   ...realTreeSitterBinPathSnapshot,
   isTreeSitterCliAvailable: () => treeSitterCliAvailable,
 }));
 
-// The Read hook must no longer consult the smart tools' containment gate.
 const workspaceContainmentChecks: Array<{ filePath: string; workspaceCwd: string | undefined }> = [];
 mock.module('../../src/services/smart-file-read/workspace-path.js', () => ({
   ...realWorkspacePathSnapshot,
@@ -115,13 +101,9 @@ import { claimFileContextInjection } from '../../src/cli/handlers/file-context-d
 import { logger } from '../../src/utils/logger.js';
 
 const PADDING = 'x'.repeat(2_000);
-// Exercise files above the retired gate's size and chunk boundaries.
 const FILE_READ_GATE_DENY_MIN_BYTES = 32 * 1024;
 const LINE_COUNT_CHUNK_BYTES = 64 * 1024;
 
-// A code file smart_outline can outline, at least FILE_READ_GATE_DENY_MIN_BYTES,
-// with a known line count (trailing newline included) for the whole-file vs
-// targeted Read cases.
 const GATED_FILE_LINE_COUNT = 600;
 const GATED_FILE_CONTENT = Array.from(
   { length: GATED_FILE_LINE_COUNT },
@@ -169,9 +151,6 @@ beforeEach(() => {
   workerFallbackCalls.length = 0;
   workspaceContainmentChecks.length = 0;
 
-  // #3480 — the per-(session,file) injection gate persists in the SQLite DB
-  // under DATA_DIR. Point it at a fresh per-test dir so each test starts with an
-  // empty gate table and the real ~/.memindex is never touched.
   prevDataDir = process.env.MEMINDEX_DATA_DIR;
   process.env.MEMINDEX_DATA_DIR = join(tmpDir, 'data');
 
@@ -270,7 +249,6 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
     expect(result.hookSpecificOutput).toBeDefined();
     expect(result.hookSpecificOutput!.additionalContext).toContain('prior observations');
     expect((result.hookSpecificOutput as any).updatedInput).toBeUndefined();
-    // Context only: on a synchronous hook 'allow' would skip the permission prompt.
     expect(result.hookSpecificOutput!.permissionDecision).toBeUndefined();
   });
 
@@ -418,18 +396,14 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
 
     const parsed = new URL(capturedUrl);
     const pathParams = parsed.searchParams.getAll('path');
-    // Both candidate forms are sent so the worker can match however the path was
-    // stored at PostToolUse time (absolute vs cwd-relative).
     const absoluteForm = testFile.split(/[\\/]/).join('/');
     expect(pathParams).toContain(absoluteForm);
-    expect(pathParams).toContain('test.md'); // cwd-relative form
+    expect(pathParams).toContain('test.md');
     expect(pathParams.length).toBeGreaterThanOrEqual(2);
   });
 
   it('injects once per (session, file) — a second unchanged Read is deduped (#3480)', async () => {
     const future = Date.now() + 60_000;
-    // mockImplementation (not mockResolvedValue): each call needs a FRESH
-    // Response — a Response body can only be consumed once.
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(() =>
       Promise.resolve(makeObservationsResponse([{ id: 1, created_at_epoch: future }]))
     );
@@ -466,8 +440,6 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
     });
     expect(injected.hookSpecificOutput?.additionalContext).toContain('prior observations');
 
-    // The gate is a row in the main database keyed by (session, file) and
-    // carrying the observation epoch it was served at — see plan-20 #3608.
     const db = new Database(resolveDbPath(), { readonly: true });
     try {
       const row = db.query(`
@@ -485,8 +457,6 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
   });
 
   it('grants the injection claim to exactly one caller for the same (session, file, epoch) (#3608 step 4)', () => {
-    // Claiming IS recording: a check-then-write gate would hand both callers a
-    // green light and inject the same block twice.
     const epoch = Date.now() + 60_000;
     const claims = [
       claimFileContextInjection('sess-claim', testFile, epoch),
@@ -508,8 +478,6 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
       toolInput: { file_path: testFile },
     });
 
-    // A hook that finishes late carrying an OLDER epoch must neither inject nor
-    // downgrade the row — otherwise the next Read re-injects a stale timeline.
     fetchSpy.mockRestore();
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(() =>
       Promise.resolve(makeObservationsResponse([{ id: 1, created_at_epoch: older }]))
@@ -539,10 +507,6 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
       Promise.resolve(makeObservationsResponse([{ id: 1, created_at_epoch: future }]))
     );
 
-    // Data dir nested under a regular FILE: every mkdir/open against it fails
-    // with ENOTDIR, so the gate is unusable. A broken gate must never break a
-    // Read — it degrades to "always inject", never to an error or a swallowed
-    // injection.
     const blocker = join(tmpDir, 'not-a-directory');
     writeFileSync(blocker, '');
     process.env.MEMINDEX_DATA_DIR = join(blocker, 'data');
@@ -577,7 +541,6 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
     });
     expect(first.hookSpecificOutput?.additionalContext).toContain('prior observations');
 
-    // A newer observation lands → re-injection is expected, not deduped.
     fetchSpy.mockRestore();
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(() =>
       Promise.resolve(makeObservationsResponse([
@@ -641,8 +604,6 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
       Promise.resolve(makeObservationsResponse([{ id: 1, created_at_epoch: future }]))
     );
 
-    // "a.b" and "a:b" are DISTINCT sessions that both collapse to "a_b" under a
-    // naive char-replace scheme. The second session must still get its injection.
     await fileContextHandler.execute({
       sessionId: 'a.b',
       cwd: tmpDir,
@@ -667,8 +628,6 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
 
     const subDir = join(tmpDir, 'sub');
     mkdirSync(subDir);
-    // Raw string keeps the `..` segment (path.join would collapse it) so the
-    // alias and the canonical path name the SAME file via different spellings.
     const aliasPath = `${subDir}/../test.md`;
 
     const first = await fileContextHandler.execute({
@@ -754,7 +713,6 @@ describe('fileContextHandler — additive file history', () => {
   const GATED_OBSERVATION_ID = 4242;
 
   function answerWithFileHistory(createdAtEpoch = Date.now() + 60_000): void {
-    // mockImplementation: every call needs a FRESH Response (a body reads once).
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(() =>
       Promise.resolve(makeObservationsResponse([
         { id: GATED_OBSERVATION_ID, created_at_epoch: createdAtEpoch, title: 'Rate table refactor' },
@@ -846,9 +804,6 @@ describe('fileContextHandler — additive file history', () => {
   });
 
   it('does not deny a Read whose file stat fails with anything but ENOENT — the timeline is still context', async () => {
-    // A path through a regular file: stat fails with ENOTDIR, so the lookup
-    // goes on without its size and mtime checks. A memindex failure must
-    // never block a Read.
     const unstatablePath = join(gatedFile, 'nested.ts');
     let statErrorCode: string | undefined;
     try {
@@ -952,7 +907,6 @@ describe('fileContextHandler — additive file history', () => {
 
     expectContextNotDeny(result);
     expect(result.hookSpecificOutput!.additionalContext).toContain('Rate table refactor');
-    // The route a deny would name is closed: smart_outline / smart_unfold refuse this path.
     await expect(realWorkspacePathSnapshot.resolveWithinWorkspace(linkInProject, projectDir)).rejects.toThrow(/Access denied/);
   });
 
@@ -976,14 +930,12 @@ describe('fileContextHandler — additive file history', () => {
     const realFile = join(realProjectDir, 'rate-table.ts');
     writeFileSync(realFile, GATED_FILE_CONTENT);
     const linkedCwd = join(tmpDir, 'linked-project');
-    // 'junction' lets Windows link a directory without admin rights; POSIX ignores it.
     symlinkSync(realProjectDir, linkedCwd, 'junction');
     answerWithFileHistory();
 
     const throughLinkedCwd = await fileContextHandler.execute(
       claudeCodeRead({ file_path: join(linkedCwd, 'rate-table.ts') }, { cwd: linkedCwd, sessionId: 'sess-linked-cwd' })
     );
-    // Lexically outside the cwd, but realpath puts both in the same directory.
     const byRealPath = await fileContextHandler.execute(
       claudeCodeRead({ file_path: realFile }, { cwd: linkedCwd, sessionId: 'sess-linked-cwd-real-path' })
     );

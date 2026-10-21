@@ -16,7 +16,7 @@ let hits: Array<{ sqlite_id: number; doc_type: string; created_at_epoch: number 
 beforeEach(() => {
   saved = process.env.MEMINDEX_SEARCH_RECENCY_DAYS;
   delete process.env.MEMINDEX_SEARCH_RECENCY_DAYS;
-  dir = mkdtempSync(join(process.cwd(), '.amem140-recency-'));
+  dir = mkdtempSync(join(process.cwd(), '.tmp-recency-'));
   store = new SessionStore(join(dir, 'memory.db'));
   const session = store.createSDKSession('recency-content', 'recency-project', 'remember');
   store.ensureMemorySessionIdRegistered(session, 'recency-memory');

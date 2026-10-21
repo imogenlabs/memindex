@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import {
   OpenAICompatProvider,
@@ -8,8 +6,6 @@ import {
 } from '../../src/services/worker/OpenAICompatProvider.js';
 import { anonymousSessionId } from '../../src/services/worker/OpenAICompatibleProvider.js';
 import { resolveOpenAICompatPreset } from '../../src/shared/openai-compat-presets.js';
-
-// OpenCode Go and Zen as presets of the openai-compatible provider (#3623).
 
 const ENV_KEYS = [
   'MEMINDEX_OPENAI_COMPAT_PRESET',
@@ -86,7 +82,6 @@ describe('OpenCode presets', () => {
       };
     }
 
-    /** Run `labels.length` queries at once and return the headers each request went out with. */
     async function sentHeaders(config: unknown, ...labels: unknown[]): Promise<Record<string, string>[]> {
       const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
         choices: [{ message: { content: 'ok' } }],

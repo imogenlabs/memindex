@@ -22,7 +22,6 @@ for (const keepProbeConnectionOpen of [false, true]) {
           narrative: 'capability control', facts: [], concepts: [], files_read: [], files_modified: [],
         }, 1);
 
-        // This is the actual producer's intermediate state between CREATE and DROP.
         producer.db.run('CREATE VIRTUAL TABLE _fts5_probe USING fts5(test_column)');
         if (!keepProbeConnectionOpen) {
           producer.close();

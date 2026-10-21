@@ -8,7 +8,6 @@ export function createWorkerWriteAuth(secret: string, policy: WorkerOriginPolicy
   const trustedHosts = trustedWorkerHostnames(policy);
   const expected = Buffer.from(secret);
   return (req, res, next) => {
-    // Protect every unsafe method, including auth handlers and future routes.
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
     const host = req.headers.host;
     const origin = req.headers.origin;

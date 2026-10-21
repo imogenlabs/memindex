@@ -42,7 +42,6 @@ for (const missing of ['observations', 'session_summaries'] as const) {
       expect(search.searchObservations('distinct observation', { project: 'fts-recovery' })).toHaveLength(1);
       expect(search.searchSessions('distinct summary', { project: 'fts-recovery' })).toHaveLength(1);
       for (const table of ['observations', 'session_summaries']) {
-        // rank=1 also checks agreement between the external content and index.
         expect(() => db.run(`INSERT INTO ${table}_fts(${table}_fts, rank) VALUES('integrity-check', 1)`)).not.toThrow();
       }
 
@@ -66,7 +65,6 @@ describe('FTS initialization failure recovery', () => {
     )`);
     db.run("INSERT INTO observations(id, title) VALUES(1, 'recoverable finding')");
 
-    // Missing summary schema makes the second index backfill fail.
     new SessionSearch(db);
     expect(db.query("SELECT name FROM sqlite_master WHERE name = 'observations_fts'").get()).toBeNull();
     expect(db.query("SELECT name FROM sqlite_master WHERE name = 'observations_ai'").get()).toBeNull();
@@ -94,8 +92,6 @@ describe('concurrent missing-index discovery', () => {
     databases.push(second);
     let interleaved = false;
     const prepare = first.prepare.bind(first);
-    // Retain the real first connection's discovery snapshot, then allow a real
-    // second connection to finish setup before the first decides to backfill.
     (first as any).prepare = (sql: string, ...parameters: any[]) => {
       const statement = (prepare as any)(sql, ...parameters);
       if (!interleaved && sql.includes("name LIKE '%_fts'")) {

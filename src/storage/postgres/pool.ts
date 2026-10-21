@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import pg, { type Pool as PgPool, type PoolClient as PgPoolClient } from 'pg';
 import { parsePostgresConfig, type PostgresConfig } from './config.js';
 import { logger } from '../../utils/logger.js';

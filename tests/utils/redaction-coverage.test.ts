@@ -55,7 +55,7 @@ describe('an unreadable settings.json does not silently turn redaction off', () 
     expect(getRedactionConfig(path).customPatterns).toEqual(customPatterns);
 
     writeFileSync(path, '{ "MEMINDEX_LOG_LEVEL": ');
-    setSystemTime(new Date('2026-10-01T00:00:10.000Z')); // past the 5 s config cache
+    setSystemTime(new Date('2026-10-01T00:00:10.000Z'));
     const config = getRedactionConfig(path);
     expect(config.enabled).toBe(true);
     expect(config.customPatterns).toEqual(customPatterns);
@@ -78,7 +78,7 @@ describe('redactJsonStrings (server runtime event payloads)', () => {
       tool_input: { command: `curl -H "Authorization: Bearer ${MARKER}"` },
       tool_response: [`out ${MARKER}`, 3, null, true],
     });
-    expect(payload.tool_input.command).toContain(OPENAI_KEY); // the caller's object is not mutated
+    expect(payload.tool_input.command).toContain(OPENAI_KEY);
   });
 
   it('returns the payload itself while redaction is off', () => {
@@ -117,7 +117,6 @@ describe('tool summaries in logs are redacted while redaction is on', () => {
   it('the PostToolUse hook logs the Bash command without its secret', async () => {
     const infoSpy = spyOn(logger, 'info').mockImplementation(() => {});
     try {
-      // No cwd: the handler logs the tool line, then refuses the input.
       await expect(observationHandler.execute({
         sessionId: 'session-1',
         toolName: 'Bash',

@@ -3,11 +3,6 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'fs';
 import path, { join } from 'path';
 import { tmpdir } from 'os';
 
-// Snapshot the real modules BEFORE mock.module mutates the live namespace, then
-// re-register them in afterAll. bun's mock.module is process-global and
-// mock.restore() does NOT undo it, so a partial logger mock here would
-// otherwise leak into later test files (e.g. summarize-tag-stripping, which
-// needs logger.dataIn).
 import * as realLogger from '../../src/utils/logger.js';
 import * as realWorkerUtils from '../../src/shared/worker-utils.js';
 const realLoggerSnapshot = { ...realLogger };
@@ -67,7 +62,6 @@ afterEach(() => {
   try {
     rmSync(tempDir, { recursive: true, force: true });
   } catch {
-    // Ignore cleanup errors
   }
 });
 
@@ -115,9 +109,6 @@ describe('replaceTaggedContent', () => {
   });
 
   it('replaces only the block when a closing tag comes before it, and does not grow on refresh', () => {
-    // A closing tag taken for the end of the block copied the text between it
-    // and the block, and kept the old block, on every refresh of an
-    // auto-loaded CLAUDE.md or AGENTS.md.
     const before = 'Notes\n</memindex-context>\nKeep this line.\n';
     let content = `${before}<memindex-context>\nold\n</memindex-context>\n## After\n`;
 
@@ -410,7 +401,7 @@ describe('updateFolderClaudeMdFiles', () => {
     global.fetch = fetchMock;
 
     await updateFolderClaudeMdFiles(
-      ['src/utils/file.ts'],  // relative path
+      ['src/utils/file.ts'],
       'test-project',
       38777,
       '/home/user/my-project'  
@@ -438,7 +429,7 @@ describe('updateFolderClaudeMdFiles', () => {
     global.fetch = fetchMock;
 
     await updateFolderClaudeMdFiles(
-      [filePath],  // absolute path within tempDir
+      [filePath],
       'test-project',
       38777,
       tempDir  
@@ -466,10 +457,9 @@ describe('updateFolderClaudeMdFiles', () => {
     global.fetch = fetchMock;
 
     await updateFolderClaudeMdFiles(
-      [filePath],  // absolute path
+      [filePath],
       'test-project',
       38777
-      // No projectRoot - backward compatibility
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -559,9 +549,6 @@ describe('updateFolderClaudeMdFiles', () => {
   });
 
   it('should handle empty string paths gracefully with projectRoot', async () => {
-    // The empty strings are filtered out, leaving one valid folder that
-    // triggers exactly one fetch — which then reads the JSON body, so the
-    // mock must provide json() like a real ok Response.
     const fetchMock = mock(() => Promise.resolve({
       ok: true,
       json: () => Promise.resolve({ content: [{ text: '| #123 | 4:30 PM | 🔵 | Test | ~100 |' }] })
@@ -569,7 +556,7 @@ describe('updateFolderClaudeMdFiles', () => {
     global.fetch = fetchMock;
 
     await updateFolderClaudeMdFiles(
-      ['', 'src/file.ts', ''],  // includes empty strings
+      ['', 'src/file.ts', ''],
       'test-project',
       38777,
       '/home/user/project'
@@ -702,7 +689,6 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
       ['/home/user/valid/file.ts'],
       'test-project',
       38777
-      // No projectRoot provided
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -820,7 +806,7 @@ describe('issue #859 - skip folders with active CLAUDE.md', () => {
 
     await updateFolderClaudeMdFiles(
       [
-        '/project/src/utils/CLAUDE.md',  // Should skip /project/src/utils
+        '/project/src/utils/CLAUDE.md',
         '/project/src/services/api.ts'   
       ],
       'test-project',
@@ -1092,8 +1078,8 @@ describe('CLAUDE.local.md support', () => {
 
     await updateFolderClaudeMdFiles(
       [
-        '/project/src/a/CLAUDE.md',          // Skip folder a (regular)
-        '/project/src/b/CLAUDE.local.md',    // Skip folder b (local)
+        '/project/src/a/CLAUDE.md',
+        '/project/src/b/CLAUDE.local.md',
         '/project/src/c/file.ts'             
       ],
       'test-project',
@@ -1125,8 +1111,6 @@ describe('skeleton CLAUDE.md deny-list (#2400)', () => {
     }
   });
 
-  // API text with no parseable observation rows -> formatTimelineForClaudeMd
-  // returns '' (empty/skeleton).
   const emptySkeletonResponse = {
     content: [{ text: 'no observation rows here' }],
   };
@@ -1165,7 +1149,6 @@ describe('skeleton CLAUDE.md deny-list (#2400)', () => {
 
     await updateFolderClaudeMdFiles([filePath], 'test-project', 38777, tempDir);
 
-    // Deny-listed + empty/skeleton => injection suppressed, file untouched.
     expect(readFileSync(claudeMdPath, 'utf-8')).toBe(userContent);
   });
 
@@ -1206,8 +1189,6 @@ describe('skeleton CLAUDE.md deny-list (#2400)', () => {
 
     await updateFolderClaudeMdFiles([filePath], 'test-project', 38777, tempDir);
 
-    // With no deny-list, the existing file is still processed (the new guard is
-    // a no-op), so the tagged context section is appended to the existing file.
     const content = readFileSync(claudeMdPath, 'utf-8');
     expect(content).toContain('PRE-EXISTING');
     expect(content).toContain('<memindex-context>');

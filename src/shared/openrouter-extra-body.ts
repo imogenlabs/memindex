@@ -1,25 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
-/**
- * MEMINDEX_OPENROUTER_EXTRA_BODY: provider-specific request fields merged
- * into every OpenRouter-provider request, such as `{"reasoning":{"enabled":false}}`
- * or `{"thinking":{"type":"disabled"}}` for a reasoning model that otherwise
- * spends the output budget thinking and answers with nothing (#2995).
- *
- * Shared by the worker (OpenRouterProvider) and the server runtime
- * (OpenRouterObservationProvider), so the two apply the same rules:
- *  - it is a JSON object, or it is ignored with a warning — it is read during
- *    status polling, so a typo must never throw;
- *  - it never replaces the fields that carry the conversation, the model
- *    routing, streaming or the output cap (PROTECTED_EXTRA_BODY_KEYS).
- */
-
-/**
- * Fields the extra body can never set. `max_tokens` is the observer output cap
- * (MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS) that the #4003 retry reads back as
- * `max_completion_tokens`; `stream` / `stream_options` decide how the reply is
- * read and whether it carries usage.
- */
 export const PROTECTED_EXTRA_BODY_KEYS: readonly string[] = [
   'model',
   'models',
@@ -32,17 +10,10 @@ export const PROTECTED_EXTRA_BODY_KEYS: readonly string[] = [
 
 
 export interface ParsedExtraBody {
-  /** The usable fields, protected keys removed; undefined when unset or invalid. */
   extraBody?: Record<string, unknown>;
-  /** Why the setting was ignored or trimmed, for a one-time warning. */
   warning?: string;
 }
 
-/**
- * Parse the setting: an object written straight into settings.json, or a
- * string holding one (an environment variable is always a string). Never
- * throws.
- */
 export function parseOpenRouterExtraBody(raw: unknown): ParsedExtraBody {
   let parsed: unknown = raw;
   if (raw === undefined || raw === null) return {};
@@ -69,11 +40,6 @@ export function parseOpenRouterExtraBody(raw: unknown): ParsedExtraBody {
   };
 }
 
-/**
- * The request body with the extra fields merged over it: they may override
- * ordinary fields such as `temperature` or add vendor ones, but never a
- * protected field.
- */
 export function withOpenRouterExtraBody(
   body: Record<string, unknown>,
   extraBody: Record<string, unknown> | undefined,

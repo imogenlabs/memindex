@@ -6,9 +6,6 @@ import { formatExportReport, runMemoryExportCommand } from '../../src/services/i
 import { readExportFile } from '../../src/services/import/export-file.js';
 import { buildOldPluginDatabase, makeTempDir, removeTempDir } from './fixtures.js';
 
-// `memindex export`. Fixture databases and files in temp folders only;
-// the server is a fake fetch, so nothing reaches a real MemIndex.
-
 let root: string;
 let dbPath: string;
 const onThisMachine = { runtime: () => 'worker' as const };
@@ -26,7 +23,6 @@ function serverExport(lines: string[], status = 200): typeof fetch {
   return (async (_url: string | URL | Request, _init?: RequestInit) => {
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
-        // Split mid-line, the way a network delivers it.
         const bytes = new TextEncoder().encode(lines.join('\n') + '\n');
         for (let offset = 0; offset < bytes.length; offset += 7) controller.enqueue(bytes.slice(offset, offset + 7));
         controller.close();
@@ -47,7 +43,6 @@ describe('memindex export on this machine', () => {
     expect(result).toMatchObject({ out, project: null, from: 'this machine', counts: { sessions: 3, prompts: 2, observations: 3, summaries: 1 } });
     expect(readExportFile(out).payload.observations.length).toBe(3);
     expect(readdirSync(root).filter(name => name.endsWith('.partial'))).toEqual([]);
-    // Only its owner can read it: it holds every prompt and memory.
     expect(statSync(out).mode & 0o777).toBe(0o600);
     const report = formatExportReport(result).join('\n');
     expect(report).toContain('Observations: 3');

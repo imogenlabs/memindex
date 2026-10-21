@@ -2,7 +2,6 @@ import { expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-// Busy CI runners need startup headroom; fixture exit remains the completion event.
 const FIXTURE_HANG_GUARD_MS = 45_000;
 
 for (const event of ['post_mcp_tool_use', 'post_cascade_response', 'post_run_command']) {

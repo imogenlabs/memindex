@@ -147,7 +147,6 @@ end`;
     for (const [query, expected] of [['Counter#res', 'Counter#reset'], ['Counter.res', 'Counter.reset']]) {
       expect((await searchCodebase(dir, query)).matchingSymbols.map(symbol => symbol.symbolName)).toEqual([expected]);
     }
-    // Ordinary text searches still discover the reference comment.
     expect((await searchCodebase(dir, 'related APIs')).matchingSymbols.map(symbol => symbol.symbolName)).toContain('Other#unrelated');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 120000);

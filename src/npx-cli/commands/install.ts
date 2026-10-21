@@ -55,14 +55,8 @@ function getSetting<K extends keyof SettingsDefaults>(key: K): SettingsDefaults[
 
 const isInteractive = process.stdin.isTTY === true;
 
-/** How long `install` waits for the tree-sitter CLI download before warning and moving on. */
 const TREE_SITTER_INSTALL_BUDGET_MS = 2 * 60 * 1000;
 
-/**
- * Which package manager launched this CLI (npx / bunx / pnpm / yarn), parsed
- * from npm_config_user_agent ("npm/10.8.2 node/v22.14.0 darwin arm64 ...").
- * Bounded enum for telemetry — never raw user-agent content.
- */
 function detectInstallMethod(): string {
   const agent = process.env.npm_config_user_agent ?? '';
   const name = agent.split('/')[0]?.trim().toLowerCase();
@@ -71,11 +65,6 @@ function detectInstallMethod(): string {
   return 'unknown';
 }
 
-/**
- * Claude Code CLI version, best effort. Hook/plugin behavior differs across
- * Claude Code releases, so this is key for diagnosing installs whose worker
- * never starts. Missing binary or timeout → undefined (dropped by scrubber).
- */
 function readClaudeCodeVersionOutput(): string | undefined {
   const command = process.platform === 'win32'
     ? (lookupWindowsCommand('claude') ?? 'claude.cmd')
@@ -87,7 +76,6 @@ function readClaudeCodeVersionOutput(): string | undefined {
   const result = spawnSync(invocation.command, invocation.args, invocation.options);
   const output = (result.stdout ?? '').trim();
   if (!output) return undefined;
-  // "2.0.14 (Claude Code)" → "2.0.14"
   return output.split(/\s+/)[0].slice(0, 40) || undefined;
 }
 
@@ -117,13 +105,6 @@ async function runTasks(tasks: TaskDescriptor[]): Promise<void> {
   }
 }
 
-/**
- * Tick a task's spinner message with elapsed seconds. The multi-minute
- * dependency installs used to sit on one static message (and previously a
- * blocked event loop), which read as a stalled install. Returns a stop
- * function for a finally block. Non-interactive runs get the label once —
- * a per-second console.log line would spam CI logs.
- */
 function startHeartbeat(message: (msg: string) => void, label: string): () => void {
   message(label);
   if (!isInteractive) return () => {};
@@ -194,9 +175,6 @@ import { removeTree } from '../../shared/safe-remove.js';
 function registerMarketplace(): void {
   const knownMarketplaces = readJsonSafe<Record<string, any>>(knownMarketplacesPath(), {});
 
-  // The source repository is private, so Claude Code reads the copy this
-  // installer just wrote instead of pulling from GitHub. Updates arrive through
-  // `npx memindex@latest update`, which installs the newest npm release.
   knownMarketplaces['memindex'] = {
     source: {
       source: 'directory',
@@ -242,18 +220,6 @@ function enablePluginInClaudeSettings(): void {
   writeJsonFileAtomic(claudeSettingsPath(), settings);
 }
 
-/**
- * Disable Claude Code's built-in auto-memory by setting CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
- * in ~/.claude/settings.json `env` block. memindex provides its own persistent memory
- * via plugin hooks; the built-in MEMORY.md system creates shadow state outside the user's
- * control and competes with memindex for context window tokens.
- *
- * Per anthropics/claude-code#23544, the env var is the only supported toggle.
- *
- * Idempotent: only writes when not already set, preserves existing env vars and other
- * settings keys, and merges atomically. Returns true when a write happened (for the
- * caller to surface in the install summary).
- */
 export function disableClaudeAutoMemory(): boolean {
   const settings = readJsonSafe<Record<string, any>>(claudeSettingsPath(), {});
   const env = (settings.env && typeof settings.env === 'object') ? settings.env : {};
@@ -302,7 +268,6 @@ async function resolveClaudeAutoMemoryChoice(
     initialValue: 'leave-enabled',
   });
 
-  // @clack/prompts 1.8: isCancel narrows to unique CANCEL_SYMBOL, not generic symbol.
   if (p.isCancel(choice) || typeof choice === 'symbol') {
     p.cancel('Installation cancelled.');
     process.exit(0);
@@ -313,9 +278,6 @@ async function resolveClaudeAutoMemoryChoice(
 
 export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?: string): TaskDescriptor | null {
   const recordFailure = (label: string, output: string) => {
-    // Route every per-IDE failure through the central decision point. A single
-    // IDE failure is FAIL_LOUD_PER_IDE (partial install); the summary headline
-    // and exit code reflect it. The stderr is preserved verbatim in `details`.
     installerError(ErrorSeverity.FAIL_LOUD_PER_IDE, {
       component: label,
       ide: ideId,
@@ -421,10 +383,6 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
           message('Installing OpenCode plugin…');
           const { result, output } = await bufferConsole(() => installOpenCodeIntegration());
           if (result === OPENCODE_MCP_REGISTRATION_INCOMPLETE) {
-            // The plugin is installed; only the MCP entry is missing. That is a
-            // partial install, not a failed IDE: record a WARN_CONTINUE warning
-            // (exit 0) and keep the integration's captured output so its
-            // remediation reaches the user after the spinners.
             installerError(ErrorSeverity.WARN_CONTINUE, {
               component: 'opencode',
               phase: 'ide-install',
@@ -435,8 +393,6 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
             return `OpenCode: plugin installed; MCP registration incomplete ${styleText('yellow', '!')}`;
           }
           if (result === OPENCODE_OLD_CONTEXT_BLOCK_LEFT) {
-            // Installed, but the stale memory block an older install wrote into
-            // the global AGENTS.md is still there: a warning with the remedy.
             installerError(ErrorSeverity.WARN_CONTINUE, {
               component: 'opencode',
               phase: 'ide-install',
@@ -655,9 +611,6 @@ async function setupIDEs(selectedIDEs: string[], summary: InstallSummary, dshPro
     await runTasks(tasks);
   }
 
-  // FAIL_LOUD_PER_IDE failures were recorded on the summary; if EVERY selected
-  // IDE failed, escalate to an ABORT (all-ides-failed) — a fully failed install
-  // must not print "Installation Complete".
   if (selectedIDEs.length > 0 && summary.failedIDEs.length === selectedIDEs.length) {
     installerError(ErrorSeverity.ABORT, {
       component: 'all-ides',
@@ -708,14 +661,12 @@ function applyClaudeCodePathSetupIfNeeded(): void {
     try {
       existing = readFileSync(configFile, 'utf-8');
     } catch (error: unknown) {
-      // [ANTI-PATTERN IGNORED]: the failure is already surfaced to the user via the interactive-aware log.warn wrapper below (p.log.warn in a TTY, console.warn otherwise); a raw console call here would double-print.
       log.warn(`Could not read ${configFile}: ${error instanceof Error ? error.message : String(error)}`);
     }
   } else {
     try {
       mkdirSync(dirname(configFile), { recursive: true });
     } catch {
-      // Best-effort directory creation.
     }
   }
 
@@ -728,7 +679,6 @@ function applyClaudeCodePathSetupIfNeeded(): void {
       writeFileSync(configFile, existing + block, 'utf-8');
       log.success(`Added Claude Code to PATH in ${configFile}`);
     } catch (error: unknown) {
-      // [ANTI-PATTERN IGNORED]: the failure is already surfaced to the user via the interactive-aware log.warn wrapper below (p.log.warn in a TTY, console.warn otherwise), together with the manual remediation command.
       log.warn(`Could not update ${configFile}: ${error instanceof Error ? error.message : String(error)}`);
       log.info(`Run manually: echo '${exportLine}' >> ${configFile}`);
       return;
@@ -783,7 +733,6 @@ async function installClaudeCode(): Promise<boolean> {
         try {
           applyClaudeCodePathSetupIfNeeded();
         } catch (error: unknown) {
-          // [ANTI-PATTERN IGNORED]: the failure is already surfaced to the user via the interactive-aware log.warn wrapper below (p.log.warn in a TTY, console.warn otherwise); PATH setup is best-effort after a successful install.
           log.warn(`Could not auto-apply PATH setup: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
@@ -809,7 +758,6 @@ async function promptForIDESelection(): Promise<string[]> {
     };
   });
 
-  // Prefer the agents already installed; Claude Code is the fallback when none are detected.
   const preselected = initialIDESelection(detectedIDEs);
 
   const result = await p.multiselect({
@@ -876,15 +824,6 @@ function copyPluginToMarketplace(): void {
   writeTrimmedMarketplaceManifest(marketplaceDir);
 }
 
-/**
- * Keep only the marketplace entries whose local `source` shipped.
- *
- * The repo's root .claude-plugin/marketplace.json can list a plugin whose
- * folder the npm package does not ship. Copied verbatim, the manifest would
- * advertise a plugin whose source is missing from the marketplace directory,
- * so drop every entry whose relative source path does not exist there.
- * Non-path sources (a GitHub repo object) are kept as-is.
- */
 export function writeTrimmedMarketplaceManifest(marketplaceDir: string): void {
   const manifestPath = join(marketplaceDir, '.claude-plugin', 'marketplace.json');
   if (!existsSync(manifestPath)) return;
@@ -901,17 +840,6 @@ export function writeTrimmedMarketplaceManifest(marketplaceDir: string): void {
   writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, plugins: shipped }, null, 2)}\n`);
 }
 
-/**
- * Write a runtime-only package.json into the marketplace directory.
- *
- * The root package.json declares ~40 dev-only tree-sitter grammars whose peer
- * ranges conflict (@derekstride/tree-sitter-sql wants tree-sitter@^0.21.0 while
- * @tree-sitter-grammars/tree-sitter-lua wants tree-sitter@^0.22.4). Copying it
- * verbatim makes `npm install --omit=dev` still resolve those dev edges and
- * abort with ERESOLVE (#3636). A consumer install needs only the two live
- * runtime deps, so we strip devDependencies and trustedDependencies before npm
- * ever sees the graph.
- */
 export function writeTrimmedMarketplacePackageJson(packageRoot: string, marketplaceDir: string): void {
   const sourcePath = join(packageRoot, 'package.json');
   if (!existsSync(sourcePath)) return;
@@ -931,16 +859,6 @@ async function copyPluginToCache(version: string): Promise<void> {
   ensureDirectoryExists(cachePath);
   cpSync(sourcePluginDirectory, cachePath, { recursive: true, force: true });
 
-  // Prune superseded versions now that the new one has landed. Without this the
-  // cache grew one directory per release forever, and every retained directory
-  // stayed a runnable old-version worker source (#4105). The safe prune keeps
-  // the just-written version plus N-1 and protects any live worker's version —
-  // the repair path reaches here without stopping the worker, so a running
-  // older worker must never lose its source directory. It also keeps the
-  // newest version whose dependencies are complete: the one just copied has
-  // none until "Setting up runtime" installs them, and that step can fail.
-  // Pruning is housekeeping: it runs inside runTasks, before the provider
-  // step, so any failure (a corrupt installed_plugins.json, say) only warns.
   try {
     const pruned = await prunePluginCacheSafely({ additionalProtectedVersions: [version] });
     if (pruned.retainedForLiveWorker) {
@@ -963,20 +881,9 @@ function writeMarketplaceInstallMarkers(
   uvVersion: string,
 ): void {
   writeInstallMarker(marketplaceDir, version, bunVersion, uvVersion);
-  // Hooks execute from marketplace/plugin, and Codex caches only that nested
-  // directory. Keep the runtime marker beside the package.json the hook reads
-  // so SessionStart does not report a completed install as missing.
   writeInstallMarker(join(marketplaceDir, 'plugin'), version, bunVersion, uvVersion);
 }
 
-/**
- * Install marketplace dependencies, strict-first.
- *
- * Passing `--legacy-peer-deps` every time would hide any real peer conflict,
- * so we run strict first and only fall back to `--legacy-peer-deps` on a
- * confirmed ERESOLVE token, announced loudly. `--ignore-scripts` is the default
- * (v12.6.2 lesson: a transitive postinstall can hang the install).
- */
 async function runNpmInstallInMarketplace(summary: InstallSummary): Promise<void> {
   const marketplaceDir = marketplaceDirectory();
   const packageJsonPath = join(marketplaceDir, 'package.json');
@@ -997,8 +904,6 @@ async function runNpmInstallInMarketplace(summary: InstallSummary): Promise<void
   }
 
   if (!isEresolve(strictResult.stderr)) {
-    // A strict failure with no ERESOLVE is a real bug — never retry, ABORT.
-    // npm's own error code goes in the cause so the taxonomy can name the fix.
     const npmCode = npmErrorCode(strictResult.stderr);
     installerError(ErrorSeverity.ABORT, {
       component: 'marketplace-npm-install',
@@ -1008,7 +913,6 @@ async function runNpmInstallInMarketplace(summary: InstallSummary): Promise<void
     }, summary);
   }
 
-  // Confirmed ERESOLVE — log loudly, attempt one fallback with --legacy-peer-deps.
   log.warn('npm reported an ERESOLVE peer-dependency conflict in marketplace deps; retrying once with --legacy-peer-deps.');
   log.warn(extractEresolveBlock(strictResult.stderr));
 
@@ -1030,17 +934,6 @@ async function runNpmInstallInMarketplace(summary: InstallSummary): Promise<void
   }, summary);
 }
 
-/**
- * Merge installer settings into settings.json through the shared settings
- * document boundary. The whole document is kept (a Claude-Code-style `env`
- * wrapper and its root peers survive). An unreadable file is no longer reset
- * to `{}`: it is moved aside to `settings.json.corrupt-<epoch-ms>` (the user's
- * bytes are kept) and a fresh document is written, so a corrupt file can never
- * stop setup or drop a saved key. Returns false only when the
- * write itself fails; the worker and hooks refuse-and-report instead. The
- * boundary writes settings.json owner-only from the first byte (it can carry
- * provider API keys).
- */
 export function mergeSettings(
   updates: Record<string, string>,
   settingsPath: string = USER_SETTINGS_PATH,
@@ -1048,8 +941,6 @@ export function mergeSettings(
   const result = updateSettingsDocument(settingsPath, updates, {}, undefined, { quarantineCorrupt: true });
   if (result.status === 'refused') {
     const reason = result.error instanceof Error ? result.error.message : String(result.error);
-    // A quarantined file is moved back when the fresh write fails; quarantinedTo
-    // survives only if even that move failed, so say where the bytes are.
     log.error(result.quarantinedTo
       ? `Failed to write settings to ${settingsPath}: ${reason}. Its unreadable previous contents are in ${result.quarantinedTo}.`
       : `Failed to write settings to ${settingsPath}: ${reason}`);
@@ -1062,21 +953,12 @@ export function mergeSettings(
 }
 
 type ProviderId = 'claude' | 'codex' | 'gemini' | 'openrouter' | 'openai-compatible' | 'host';
-// Phase 1d: Persisted DB literals (`server_beta_schema_migrations`, job_type
-// enums, `server-beta-worker` lockedBy marker) are intentionally preserved in
-// the source code; runtime-selector dual-accepts both `'server'` and
-// `'server-beta'` settings values, but the installer writes the new canonical
-// form `'server'` going forward (settings keys: MEMINDEX_SERVER_{URL,
-// API_KEY,PROJECT_ID}).
 type RuntimeId = 'worker' | 'server';
 
-/** Read only persisted values: environment secrets must never be copied to disk. */
 function readPersistedInstallerSettings(): Record<string, unknown> {
   try {
     return readFlatSettings(USER_SETTINGS_PATH) ?? {};
   } catch {
-    // settings.json is optional and may be hand-edited; provider prompts retain
-    // their normal recovery paths when it cannot be read.
     return {};
   }
 }
@@ -1087,7 +969,6 @@ function readRawStoredAuthMethod(): 'subscription' | 'api-key' | 'gateway' | und
     if (value === 'subscription' || value === 'api-key' || value === 'gateway') return value;
     return undefined;
   } catch {
-    // [ANTI-PATTERN IGNORED]: settings.json is optional and may be absent or hand-edited into invalid JSON; falling back to env-based auth detection in resolveClaudeAuthMethod is the designed recovery.
     return undefined;
   }
 }
@@ -1111,10 +992,6 @@ function requireSupportedRuntime(selectedIDEs: string[], runtime: RuntimeId): vo
 }
 
 async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): Promise<RuntimeId> {
-  // #2543 — non-interactive runtime selection via `--runtime`. When the flag is
-  // present we never prompt and never fall back to the worker path: we resolve
-  // the requested runtime deterministically and, for the server runtime, plan +
-  // execute the server-specific setup (Docker stack, key gen, IDE MCP config).
   if (options.runtime !== undefined) {
     const requested = normalizeRuntimeFlag(options.runtime);
     if (requested === null) {
@@ -1144,7 +1021,6 @@ async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): P
     initialValue: 'worker',
   });
 
-  // @clack/prompts 1.8: isCancel narrows to unique CANCEL_SYMBOL, not generic symbol.
   if (p.isCancel(selected) || typeof selected === 'symbol') {
     p.cancel('Installation cancelled.');
     process.exit(0);
@@ -1161,11 +1037,6 @@ async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): P
   return selected;
 }
 
-// #2543 — set up the server runtime non-interactively. Docker stack bring-up
-// is config-only here (we log the command an operator must run / a CI
-// provisioner executes); key generation reuses the same bootstrap path as the
-// interactive flow (createServerApiKey via server-bootstrap), and the IDE MCP
-// config target is recorded in settings so hooks resolve the server runtime.
 async function setupServerRuntimeNonInteractive(options: InstallOptions): Promise<void> {
   const serverBaseUrl = (options.serverUrl ?? '').trim() || DEFAULT_SERVER_RUNTIME_BASE_URL;
 
@@ -1177,9 +1048,6 @@ async function setupServerRuntimeNonInteractive(options: InstallOptions): Promis
       + `(pg + redis/valkey). The server listens at ${serverBaseUrl}.`,
   );
 
-  // The server mounts its MCP endpoint at `<baseUrl>/mcp` over HTTP (vs. the
-  // worker's stdio transport); trailing slashes are trimmed so we never emit
-  // `http://host//mcp`.
   log.info(
     `IDE MCP config target for the server runtime: http ${serverBaseUrl.replace(/\/+$/, '')}/mcp`,
   );
@@ -1188,9 +1056,6 @@ async function setupServerRuntimeNonInteractive(options: InstallOptions): Promis
 }
 
 async function maybeBootstrapServerApiKey(): Promise<void> {
-  // Only attempt if Postgres is configured. Without DATABASE_URL we cannot
-  // reach the api_keys table — the operator must configure the server first
-  // and rerun `memindex server keys rotate`.
   if (!process.env.MEMINDEX_SERVER_DATABASE_URL) {
     log.warn(
       'Skipping local hook API key bootstrap: MEMINDEX_SERVER_DATABASE_URL is not set. '
@@ -1201,7 +1066,6 @@ async function maybeBootstrapServerApiKey(): Promise<void> {
   try {
     await bootstrapAndPersistServerApiKey();
   } catch (error: unknown) {
-    // [ANTI-PATTERN IGNORED]: the failure is already surfaced to the user via the interactive-aware log.warn wrapper below (p.log.warn in a TTY, console.warn otherwise), including the manual remediation command.
     log.warn(
       `Failed to bootstrap server API key: ${error instanceof Error ? error.message : String(error)}. `
         + 'Hooks will fall back to the worker until you run `npx memindex server keys rotate`.',
@@ -1225,15 +1089,12 @@ async function bootstrapAndPersistServerApiKey(): Promise<void> {
     );
     return;
   }
-  // The key exists server-side but no hook can use it: revoke it rather than
-  // leave an orphaned live credential, and say how to recover.
   await revokeServerApiKey(result.apiKeyId).catch((error: unknown) => {
     log.warn(`Could not revoke the unpersisted server API key: ${error instanceof Error ? error.message : String(error)}`);
   });
   log.warn('Server API key was provisioned but settings.json could not be updated. Repair or restore ~/.memindex/settings.json and rerun the installer.');
 }
 
-/** Exported for tests: the provider step of `install` and `update`. */
 export async function promptProvider(options: InstallOptions): Promise<ProviderId> {
   const initialProvider = (getSetting('MEMINDEX_PROVIDER') as ProviderId) || 'claude';
   const persistedSettings = readPersistedInstallerSettings();
@@ -1262,9 +1123,6 @@ export async function promptProvider(options: InstallOptions): Promise<ProviderI
     log.info('Configured memindex to use your logged-in Claude SDK account.');
   };
 
-  // A provider reused from settings on a non-interactive run is already fully
-  // configured. Preserve it on a non-TTY `npx memindex update` instead of
-  // running provider setup again.
   if (options.providerSource === 'persisted' && options.provider) {
     return options.provider;
   }
@@ -1283,7 +1141,6 @@ export async function promptProvider(options: InstallOptions): Promise<ProviderI
       options: buildProviderOptions(),
       initialValue: 'claude',
     });
-    // @clack/prompts 1.8: isCancel narrows to unique CANCEL_SYMBOL, not generic symbol.
     if (p.isCancel(providerResult)) {
       p.cancel('Installation cancelled.');
       process.exit(1);
@@ -1325,9 +1182,6 @@ export async function promptProvider(options: InstallOptions): Promise<ProviderI
   }
 
   if (selectedProvider === 'openai-compatible') {
-    // Only a persisted configuration carries this provider, and it returned
-    // above. The installer has no setup flow for it: the endpoint, model and
-    // key are set in ~/.memindex/settings.json.
     throw new Error('The openai-compatible provider is configured in ~/.memindex/settings.json, not by the installer.');
   }
 
@@ -1459,15 +1313,6 @@ async function promptClaudeModel(options: InstallOptions): Promise<void> {
   }
 }
 
-/**
- * Final step of the install flow: offer telemetry, off unless they say yes
- *. Skipped entirely when no MEMINDEX_TELEMETRY_KEY is set, because
- * MemIndex ships no analytics key and nothing could be sent. Asked ONCE — a telemetry.json with a recorded
- * enabled decision means the user already chose, and we never re-nag. An
- * installId-only config (written by the worker's ID bootstrap) does NOT count
- * as a decision. Respects DO_NOT_TRACK (skip entirely: they already answered),
- * CI, and non-TTY. See src/services/telemetry/scrub.ts for allowed properties.
- */
 async function promptTelemetryOptIn(): Promise<void> {
   if (!isInteractive) return;
   if (process.env.CI) return;
@@ -1498,36 +1343,15 @@ async function promptTelemetryOptIn(): Promise<void> {
 export interface InstallOptions {
   ide?: string;
   dshProfile?: string;
-  /**
-   * `openai-compatible` is never a flag value: it is only ever kept from
-   * settings.json by a non-interactive run (`providerSource: 'persisted'`).
-   */
   provider?: 'claude' | 'codex' | 'gemini' | 'openrouter' | 'openai-compatible' | 'host';
-  /**
-   * How `provider` was decided. `flag` for an explicit `--provider`, `default` when a fresh
-   * non-interactive run fell back to claude, `persisted` when a non-interactive
-   * run reused the provider already in settings, `prompt` for the interactive
-   * select. Reported on install_completed as `provider_source`.
-   */
   providerSource?: 'flag' | 'default' | 'persisted' | 'prompt';
   model?: string;
   noAutoStart?: boolean;
   disableAutoMemory?: boolean;
-  // #2543 — non-interactive runtime selection. `server` is the operator-facing
-  // alias for the canonical `server-beta` runtime id.
   runtime?: 'worker' | 'server' | 'server-beta';
-  // Base URL the server runtime (and the injected IDE MCP config) targets.
   serverUrl?: string;
 }
 
-/**
- * How the installer reacts when the worker port is not free. This runs before
- * the provider step, which the install must still reach, so it aborts only
- * when a live memindex worker demonstrably holds the port: the verified owner
- * of the PID file, the worker the stop targeted, is still alive. Its in-memory
- * configuration would outlive the overwrite. A port some other process holds,
- * or one taken again after that worker exited, only warns. Exported for tests.
- */
 export function workerShutdownFailure(
   blocker: ShutdownBlocker,
   port: number | string,
@@ -1549,16 +1373,12 @@ export function workerShutdownFailure(
     }
     case 'worker-still-running': {
       if (blocker.pid === null) {
-        // Identified only by its /api/health answers: never name that PID in
-        // a kill command (it may belong to a container, or be reused).
         return {
           severity: ErrorSeverity.ABORT,
           cause: 'The running memindex worker accepted the shutdown request but was still serving after 10 seconds.',
           remediation: 'Run `npx memindex stop`, verify it exits, then run `npx memindex install` again.',
         };
       }
-      // The PID was verified as ours (PID file plus start token) at the
-      // deadline, so naming it cannot point the user at an unrelated process.
       const killCommand = process.platform === 'win32' ? `taskkill /PID ${blocker.pid} /F` : `kill ${blocker.pid}`;
       return {
         severity: ErrorSeverity.ABORT,
@@ -1569,29 +1389,14 @@ export function workerShutdownFailure(
   }
 }
 
-/** Evidence sources for the installer's worker stop, injectable so tests never touch a real worker. */
 export interface WorkerStopDeps {
   stopWorker?: typeof shutdownWorkerAndWait;
-  /** The live, verified PID-file owner, or null. */
   readOwnedWorker?: () => PidInfo | null;
-  /** How long to wait for the spawn lock; defaults to the lock's staleness window. */
   spawnLockWaitMs?: number;
 }
 
-/**
- * How long the installer waits for the spawn lock: a launcher normally holds
- * it for seconds, and any lock not refreshed within the staleness window can
- * be broken, so waiting that long gets it from a stuck or crashed holder too.
- */
 const INSTALL_SPAWN_LOCK_WAIT_MS = SPAWN_LOCK_STALE_MS + 5_000;
 
-/**
- * Stop the running worker, then overwrite the plugin files, holding the spawn
- * lock from before the stop until the overwrite is done. Without it a hook or
- * the MCP server could lazily start a worker from half-copied files the moment
- * the old one exited; the stop then found the port taken again. Exported for
- * tests.
- */
 export async function overwriteWithWorkerStopped(
   port: number | string,
   summary: InstallSummary,
@@ -1604,9 +1409,6 @@ export async function overwriteWithWorkerStopped(
     releaseSpawnLock = await holdSpawnLock(deps.spawnLockWaitMs ?? INSTALL_SPAWN_LOCK_WAIT_MS);
   }
   if (!releaseSpawnLock) {
-    // Only a holder that keeps refreshing the lock (another install running
-    // now) gets here. Aborting is not an option here, so overwrite
-    // and say how to recover if a worker started from the half-copied files.
     installerError(ErrorSeverity.WARN_CONTINUE, {
       component: 'worker-shutdown',
       phase: 'pre-overwrite',
@@ -1622,7 +1424,6 @@ export async function overwriteWithWorkerStopped(
   }
 }
 
-/** The verified PID-file owner on `port`, or null; never throws. */
 function readOwnedWorkerOnPort(port: number | string, readOwnedWorker: () => PidInfo | null): PidInfo | null {
   try {
     const owner = readOwnedWorker();
@@ -1632,7 +1433,6 @@ function readOwnedWorkerOnPort(port: number | string, readOwnedWorker: () => Pid
   }
 }
 
-/** Exported for tests. */
 export async function requireWorkerStopped(
   port: number | string,
   phase: 'pre-overwrite' | 'provider-cutover',
@@ -1640,10 +1440,6 @@ export async function requireWorkerStopped(
   deps: WorkerStopDeps = {},
 ): Promise<void> {
   const stopWorker = deps.stopWorker ?? shutdownWorkerAndWait;
-  // MEMINDEX_WORKER_AUTOSTART=false: the worker is managed externally
-  // (#2828). memindex never stops, kills or recycles it, and its manager
-  // would restart it the moment it exited, so leave it running and say once
-  // how to load the new version.
   if (isWorkerAutostartDisabled({ MEMINDEX_WORKER_AUTOSTART: getSetting('MEMINDEX_WORKER_AUTOSTART') })) {
     if (phase === 'pre-overwrite') {
       installerError(ErrorSeverity.WARN_CONTINUE, {
@@ -1669,7 +1465,6 @@ export async function requireWorkerStopped(
       if (failure.severity === ErrorSeverity.ABORT) {
         spinner?.error('Running worker did not stop; refusing to overwrite its live configuration.');
       }
-      // ABORT throws; WARN_CONTINUE records the warning for the end-of-install summary.
       installerError(failure.severity, {
         component: 'worker-shutdown',
         phase,
@@ -1691,14 +1486,9 @@ export async function requireWorkerStopped(
     if (error instanceof InstallAbortError) throw error;
     const message = error instanceof Error ? error.message : String(error);
     if (spinner) spinner.error(`Worker shutdown failed: ${message}`);
-    // The stop itself failed, so decide from the ownership record alone: a
-    // live, verified worker on this port must not have its files overwritten;
-    // with none, nothing shows a memindex worker holds the port, and the
-    // install must still reach the provider step.
     const owner = readOwnedWorkerOnPort(port, deps.readOwnedWorker ?? readOwnedWorkerPidInfo);
     if (owner) {
       const failure = workerShutdownFailure({ kind: 'worker-still-running', pid: owner.pid }, port);
-      // ABORT: throws.
       installerError(failure.severity, { component: 'worker-shutdown', phase, cause: error, remediation: failure.remediation }, summary);
       return;
     }
@@ -1716,13 +1506,6 @@ function holdsKey(value: unknown): boolean {
   return typeof value === 'string' && value.trim() !== '';
 }
 
-/**
- * Whether a personal Gemini or OpenRouter setup holds a key the worker can use.
- * The worker reads the single key and the rotation pool (which may hold every
- * key, with the single key left empty) from settings.json, the environment and
- * ~/.memindex/.env, so each of those counts. Read for validation only: an
- * exported or .env key is never copied to disk.
- */
 function hasPersonalProviderKey(provider: 'gemini' | 'openrouter', persisted: Record<string, unknown>): boolean {
   const vendor = provider === 'gemini' ? 'GEMINI' : 'OPENROUTER';
   const credentials = loadMemIndexEnv() as Record<string, string | undefined>;
@@ -1733,7 +1516,6 @@ function hasPersonalProviderKey(provider: 'gemini' | 'openrouter', persisted: Re
   );
 }
 
-/** Exported for the non-interactive contract tests; not part of the CLI surface. */
 export function validateNonInteractiveProvider(
   options: InstallOptions,
   summary: InstallSummary,
@@ -1741,19 +1523,8 @@ export function validateNonInteractiveProvider(
   if (isInteractive) return;
 
   if (!options.provider) {
-    // No `--provider` on a non-TTY run. Aborting here taught agents to re-run
-    // with `--provider claude`, which reached the same place with more friction,
-    // so the missing flag now resolves instead of failing.
-    //
-    // A persisted provider wins: `npx memindex update` calls this path with no
-    // options, and defaulting an existing setup to claude would replace the
-    // selected provider. A persisted personal provider still needs a non-empty
-    // key, or the install would report success with an unusable provider.
-    // A setup pointing at the retired hosted service requires a new provider
-    // because the worker cannot use that service.
     const persisted = readPersistedInstallerSettings();
     const persistedProvider = persisted.MEMINDEX_PROVIDER;
-    // What the worker would actually use: an exported value wins over the file.
     const inEffect = (name: string) => process.env[name] ?? persisted[name];
     if (retiredHostedSetupIsSelected({
       MEMINDEX_PROVIDER: persistedProvider,
@@ -1771,9 +1542,6 @@ export function validateNonInteractiveProvider(
       persistedProvider === 'claude' || persistedProvider === 'codex' || persistedProvider === 'gemini'
       || persistedProvider === 'openrouter' || persistedProvider === 'openai-compatible'
     ) {
-      // Codex, like claude, authenticates through a local login rather than a
-      // saved key, and openai-compatible may point at a local server that takes
-      // no key at all, so there is nothing to validate before keeping them.
       if (persistedProvider === 'gemini' || persistedProvider === 'openrouter') {
         const persistedKeyName = persistedProvider === 'gemini'
           ? 'MEMINDEX_GEMINI_API_KEY'
@@ -1820,10 +1588,6 @@ export function validateNonInteractiveProvider(
   }
 }
 
-/**
- * Run `memindex import` with the plugin just installed, so the import goes
- * through the worker started a moment ago. Output goes straight to the screen.
- */
 function runImportFromInstaller(version: string): boolean {
   const bunPath = getBunPath();
   const marketplaceScriptPath = join(marketplaceDirectory(), 'plugin', 'scripts', 'worker-service.cjs');
@@ -1847,16 +1611,12 @@ export async function runInstallCommand(options: InstallOptions = {}): Promise<v
   } catch (error: unknown) {
     const err = error instanceof Error ? error : new Error(String(error));
     if (err instanceof InstallAbortError) {
-      // err.category.id is OUR taxonomy id (error-taxonomy.ts), never a message.
       await captureCliEvent('install_failed', {
         error_category: err.category.id,
         interactive: isInteractive,
         install_method: detectInstallMethod(),
         claude_code_version: detectClaudeCodeVersion(),
       }, { person: true });
-      // Flush whatever warnings accrued before the abort, then print the
-      // remediation headline and exit non-zero. ABORT must never reach the
-      // "Installation Complete" path.
       flushSummary(summary, (line) => (isInteractive ? p.log.message(line) : console.error(`  ${line}`)));
       const headline = `Installation Aborted: ${err.category.id}`;
       if (isInteractive) {
@@ -1875,8 +1635,6 @@ export async function runInstallCommand(options: InstallOptions = {}): Promise<v
 }
 
 async function runInstallCommandInner(options: InstallOptions, summary: InstallSummary): Promise<void> {
-  // Explicit host/runtime incompatibility must refuse before provider getters,
-  // runtime settings persistence, or server API-key bootstrap.
   if (options.ide && options.runtime !== undefined) {
     const requested = normalizeRuntimeFlag(options.runtime);
     if (requested !== null) requireSupportedRuntime([canonicalIntegrationId(options.ide)], requested);
@@ -1885,8 +1643,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const installStartedAt = Date.now();
   const version = readPluginVersion();
   validateNonInteractiveProvider(options, summary);
-  // Captured by the runtime-setup task below; reported on install_completed
-  // so funnel dropoff can be sliced by toolchain versions.
   let installedBunVersion: string | undefined;
   let installedUvVersion: string | undefined;
 
@@ -1920,11 +1676,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   }
   log.info(segments.join(` ${dot} `));
 
-  // All memindex hooks run via `"shell": "bash"`; on Windows, Claude Code
-  // resolves that through Git for Windows with no WSL fallback. Surfacing it
-  // here — rather than letting the first hook throw an unbranded error — is
-  // a warning, not a hard stop: the operator may install Git for Windows
-  // after this run and hooks will start working without a reinstall.
   if (IS_WINDOWS) {
     const gitBash = checkWindowsGitBash();
     if (!gitBash.ok) {
@@ -1966,10 +1717,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const selectedRuntime = await promptRuntime(options, selectedIDEs);
 
   let workerStartResult: WorkerStartResult = 'dead';
-  // Claude Code consumes the marketplace plugin system directly, so any selection
-  // (claude-code or otherwise) needs the marketplace + plugin registration steps.
-  // The only time we'd skip is a hypothetical no-IDE install, which the prompt above
-  // doesn't allow today.
   const needsMarketplace = selectedIDEs.length > 0;
 
   {
@@ -2023,11 +1770,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
             }
             writeInstallMarker(cacheDir, version, bunVersion, uvVersion);
           }
-          // Installs run with lifecycle scripts suppressed, so tree-sitter-cli's
-          // own download never ran (#2910). This runs before the provider
-          // step, so a failure only warns and a stalled download is cut off at
-          // TREE_SITTER_INSTALL_BUDGET_MS; `npx memindex repair` retries it
-          // with the full dependency timeout.
           const stopTreeSitterHeartbeat = startHeartbeat(message, 'Checking the tree-sitter CLI…');
           try {
             await provisionTreeSitterCli(cacheDir, ErrorSeverity.WARN_CONTINUE, summary, TREE_SITTER_INSTALL_BUDGET_MS);
@@ -2052,10 +1794,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
       tasks.push({
         title: 'Installing marketplace dependencies',
         task: async (message) => {
-          // runNpmInstallInMarketplace throws InstallAbortError on a real
-          // failure (non-ERESOLVE, or ERESOLVE that --legacy-peer-deps could
-          // not fix). We deliberately do NOT swallow it here — the top-level
-          // handler turns it into "Installation Aborted" + exit 1.
           const stopHeartbeat = startHeartbeat(message, 'Running npm install…');
           try {
             await runNpmInstallInMarketplace(summary);
@@ -2082,12 +1820,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   const failedIDEs = await setupIDEs(selectedIDEs, summary, options.dshProfile);
 
-  // Optionally disable Claude Code's built-in auto-memory (CLAUDE_CODE_DISABLE_AUTO_MEMORY=1)
-  // when the user explicitly opts in, either through the interactive prompt or
-  // via --disable-auto-memory. memindex's hook-based memory is the intended
-  // source of cross-session context, but we no longer mutate settings.json silently.
-  // Four-state so the summary can distinguish "wrote", "already set", "left enabled",
-  // and "failed". A boolean would conflate the error path with a deliberate no-op.
   let autoMemoryStatus: 'disabled' | 'already-disabled' | 'left-enabled' | 'failed' | null = null;
   const autoMemoryChoice = await resolveClaudeAutoMemoryChoice(selectedIDEs, options);
   if (autoMemoryChoice === 'disable') {
@@ -2100,10 +1832,8 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
         log.info('Claude Code: auto-memory already disabled, leaving settings.json untouched.');
       }
     } catch (error: unknown) {
-      // Don't fail the install over this — WARN_CONTINUE via the central handler.
       autoMemoryStatus = 'failed';
       const err = error instanceof Error ? error : new Error(String(error));
-      // [ANTI-PATTERN IGNORED]: recorded via installerError(WARN_CONTINUE) and flushed after the spinners; a direct console call would be clobbered by the clack UI.
       installerError(ErrorSeverity.WARN_CONTINUE, {
         component: 'auto-memory',
         phase: 'post-ide',
@@ -2120,10 +1850,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     await promptClaudeModel(options);
   }
 
-  // The server runtime is brought up via its own stack (Docker pg+redis +
-  // `memindex server start`), NOT the worker-service spawner. Skip the
-  // worker-only autostart entirely so the server runtime never invokes the
-  // worker path (#2543).
   const autoStartSkipped = !isInteractive || options.noAutoStart || selectedRuntime === 'server';
 
   await runTasks([
@@ -2142,12 +1868,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
         const marketplaceScriptPath = join(marketplaceDirectory(), 'plugin', 'scripts', 'worker-service.cjs');
         const cacheScriptPath = join(pluginCacheDirectory(version), 'scripts', 'worker-service.cjs');
         const scriptPath = existsSync(marketplaceScriptPath) ? marketplaceScriptPath : cacheScriptPath;
-        // selectedRuntime is narrowed to 'worker' here: the server case
-        // returned above and never reaches the worker-service spawner.
         message(`Spawning worker on port ${port}...`);
-        // Stop any worker that came up during install with the previous
-        // provider so the RAM queue cannot mix old/new settings. Runtime
-        // POST /api/settings still must not recycle a healthy worker.
         await requireWorkerStopped(port, 'provider-cutover', summary);
         workerStartResult = await ensureWorkerStarted(port, scriptPath);
         switch (workerStartResult) {
@@ -2162,10 +1883,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     },
   ]);
 
-  // "Installation Complete" only when no ABORT fired (we'd have thrown) AND no
-  // IDE failed. Any failed IDE => "Installation Partial". Reads summary.failedIDEs
-  // (which captures failures that happen AFTER bufferConsole returns), not a
-  // stale local count.
   const hasFailures = summary.failedIDEs.length > 0;
   const installStatus = hasFailures ? 'Installation Partial' : 'Installation Complete';
   const summaryLines = [
@@ -2193,8 +1910,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     summaryLines.forEach(l => console.log(`  ${l}`));
   }
 
-  // Flush all WARN_CONTINUE / FAIL_LOUD_PER_IDE warnings + remediation AFTER the
-  // spinners and summary note (a live print would be clobbered by clack).
   flushSummary(summary, (line) => (isInteractive ? p.log.message(line) : console.log(`  ${line}`)));
 
   const workerHost = getSetting('MEMINDEX_WORKER_HOST');
@@ -2203,10 +1918,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   let actualPort: number | string = workerPort;
   let workerReady = false;
-  // Don't poll the worker or imply it's "still starting" when autostart was
-  // intentionally skipped (--no-auto-start, or non-interactive default). The
-  // user knows they have to start it themselves; lying about a starting worker
-  // is misleading.
   if (!autoStartSkipped) {
     const healthSpinner = isInteractive ? p.spinner() : null;
     healthSpinner?.start(`Verifying worker on port ${workerPort}…`);
@@ -2222,7 +1933,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
             actualPort = body.port;
           }
         } catch {
-          // Health endpoint returned non-JSON — keep using the requested port.
         }
       }
       healthSpinner?.stop(
@@ -2268,13 +1978,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   const firstSuccessOpener = autoStartSkipped
     ? 'once the worker is running, open the viewer link below in a browser'
     : 'open the viewer link below in a browser';
-  // Last screen of the funnel: it should read as an invitation to start, not a
-  // manual. Everything here has to earn its line.
-  //
-  // Cut deliberately: the WELCOME_HINT_ENABLED env var (opting out of a hint
-  // they have not seen yet), the uninstall warning (uninstall trivia on the
-  // install screen), and the A/B "two paths" framing that dressed up "just
-  // start working" as a decision the user has to make.
   const hostingLines = hostingOfferLines(getSetting('MEMINDEX_HOSTING_OFFER'));
   const hostingOfferNote = hostingLines.length > 0 ? ['', ...hostingLines] : [];
   const nextSteps = [
@@ -2292,10 +1995,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
 
   if (isInteractive) {
     p.note(nextSteps.join('\n'), 'Next Steps');
-    // Notes hard-wrap long URLs, inserting characters into the authorization fragment.
     console.log(`\n  View memory: ${styleText('underline', workerBaseUrl)}\n`);
-    // Deliberately the last interaction of the flow: consent is asked after
-    // the product is installed and working, never as a gate in front of it.
     await promptTelemetryOptIn();
     if (failedIDEs.length > 0) {
       p.outro(styleText('yellow', 'memindex installed with some IDE setup failures.'));
@@ -2314,9 +2014,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     }
   }
 
-  // After promptTelemetryOptIn so a just-made consent choice is honored.
-  // ide/provider/runtime_mode/install_method are installer enums, the
-  // *_version values are tool version strings — never user data.
   await captureCliEvent('install_completed', {
     ide: selectedIDEs.join(','),
     provider: selectedProvider,
@@ -2357,9 +2054,6 @@ async function runRepairCommandInner(summary: InstallSummary): Promise<void> {
         message('Checking uv…');
         const uv = await ensureUv(summary);
         uvVersion = uv.version;
-        // Repair must regenerate the cache if it was wiped (e.g. user ran
-        // `rm -rf ~/.claude/plugins/cache`). Without this, bun install would
-        // fail immediately with no package.json to install against.
         if (!existsSync(join(cacheDir, 'package.json'))) {
           message('Cache missing — repopulating from npm package…');
           await copyPluginToCache(version);

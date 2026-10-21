@@ -3,7 +3,6 @@ import { mkdirSync, writeFileSync, readFileSync, symlinkSync, realpathSync } fro
 import { join } from 'node:path';
 import { mock } from 'bun:test';
 
-// Replace only the installer home lookup. Every written file belongs to this child.
 const dataDir = process.env.MEMINDEX_DATA_DIR!;
 const ownedHome = join(dataDir, 'home');
 let workspace = join(dataDir, 'workspace');
@@ -22,7 +21,6 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Resp
 process.env.MEMINDEX_WORKER_HOST = '127.0.0.1';
 process.env.MEMINDEX_WORKER_PORT = String(server.port);
 writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ MEMINDEX_OBSERVE_BARE_PROMPTS: 'false' }));
-// The installed absolute command loads the actual adapter and spooling handler.
 writeFileSync(join(pluginRoot, 'scripts', 'worker-service.cjs'), `
 (async () => {
   const { windsurfAdapter } = await import(${JSON.stringify(join(sourceRoot, 'src/cli/adapters/windsurf.ts'))});

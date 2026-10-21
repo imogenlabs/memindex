@@ -1,8 +1,3 @@
-// R5-1: POST /api/sessions/summarize summarizes only a session the worker
-// knows, and never one whose checkout the user excluded. Before, it created a
-// row for any contentSessionId and queued a paid observer call, so a host that
-// cannot check exclusions itself (OpenCode, the transcript watcher) leaked
-// every idle turn of an excluded checkout.
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -124,7 +119,6 @@ describe('POST /api/sessions/summarize scope (R5-1)', () => {
   it('checks the checkout the session was recorded in when the request has no cwd', async () => {
     const sessionDbId = store!.createSDKSession('transcript-excluded', 'secret-project', 'prompt', undefined, 'claude-code');
     store!.setSessionCwd(sessionDbId, checkout);
-    // Excluded after the session began, as when a user excludes a checkout mid-session.
     process.env.MEMINDEX_EXCLUDED_PROJECTS = path.basename(checkout);
 
     const reply = await postSummarize({

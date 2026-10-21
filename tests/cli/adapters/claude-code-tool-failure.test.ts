@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'bun:test';
 import { claudeCodeAdapter } from '../../../src/cli/adapters/claude-code.js';
 
-// Shape captured from Claude Code 2.1.287 for `ls ./does-not-exist`.
 const postToolUseFailurePayload = {
   session_id: 's1',
   cwd: '/tmp',

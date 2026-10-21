@@ -1,10 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Per-API-key request rate limiting + monthly usage quota for Server Beta.
-// Both are opt-in (the route layer only installs them when the operator sets a
-// limit) and both FAIL OPEN — a limiter/quota storage hiccup must never take the
-// API down. Rate limiting keys on the API key id; quota keys on the team.
-
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import type { PostgresPool } from '../../storage/postgres/pool.js';
 import { PostgresRateLimitRepository } from '../../storage/postgres/rate-limit.js';
@@ -20,7 +13,6 @@ function monthStartUtc(d: Date): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 }
 
-/** Counts the request against the fixed window and answers 429 / next(). */
 async function enforceRateLimit(
   repo: PostgresRateLimitRepository,
   opts: { windowSec: number; max: number },
@@ -33,8 +25,6 @@ async function enforceRateLimit(
   const result = await repo.hit({ subjectId: subject, windowStart: start, limit: opts.max });
   res.setHeader('X-RateLimit-Limit', String(opts.max));
   res.setHeader('X-RateLimit-Remaining', String(Math.max(0, opts.max - result.count)));
-  // Unix-seconds reset time — the conventional companion to Retry-After that
-  // most client libraries read to schedule automatic retries.
   res.setHeader('X-RateLimit-Reset', String(Math.ceil(resetMs / 1000)));
   if (!result.allowed) {
     const retryAfter = Math.max(1, Math.ceil((resetMs - Date.now()) / 1000));
@@ -47,12 +37,11 @@ async function enforceRateLimit(
   return next();
 }
 
-/** Fixed-window per-key limiter: `max` requests per `windowSec`. */
 export function requireRateLimit(pool: PostgresPool, opts: { windowSec: number; max: number }): RequestHandler {
   const repo = new PostgresRateLimitRepository(pool);
   return async (req: Request, res: Response, next: NextFunction) => {
     const subject = req.authContext?.apiKeyId;
-    if (!subject) return next(); // unauthenticated / local-dev bypass: nothing to limit
+    if (!subject) return next();
     try {
       return await enforceRateLimit(repo, opts, subject, res, next);
     } catch (error) {
@@ -64,7 +53,6 @@ export function requireRateLimit(pool: PostgresPool, opts: { windowSec: number; 
   };
 }
 
-/** Checks month-to-date usage against the cap and answers 402 / next(). */
 async function enforceMonthlyQuota(
   repo: PostgresUsageRepository,
   opts: { kind: string; cap: number },
@@ -84,7 +72,6 @@ async function enforceMonthlyQuota(
   return next();
 }
 
-/** Monthly per-team quota on a usage `kind` (e.g. 'request'). 402 when reached. */
 export function requireMonthlyQuota(pool: PostgresPool, opts: { kind: string; cap: number }): RequestHandler {
   const repo = new PostgresUsageRepository(pool);
   return async (req: Request, res: Response, next: NextFunction) => {

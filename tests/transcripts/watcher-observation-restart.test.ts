@@ -10,9 +10,6 @@ import * as watchState from '../../src/services/transcripts/state.js';
 import { TranscriptWatcher } from '../../src/services/transcripts/watcher.js';
 import type { TranscriptSchema } from '../../src/services/transcripts/types.js';
 
-// The real ingestObservation with the worker's dependencies stubbed (as in
-// tests/worker/hook-spool-drain.test.ts). While `accepting` is false the
-// session cannot be resolved, so ingest declines before accepting anything.
 let accepting = false;
 let store: SessionStore;
 const delivered: any[] = [];
@@ -49,7 +46,6 @@ const schema: TranscriptSchema = { name: 'retry', sessionIdPath: 'session', even
   { name: 'result', match: { path: 'type', equals: 'result' }, action: 'tool_result', fields: { toolId: 'id', toolResponse: 'output' } },
 ] };
 const line = (record: unknown) => JSON.stringify(record) + '\n';
-/** A watcher whose missing-transcript grace is short, so retirement tests do not wait a second. */
 const quickWatcher = (config: ConstructorParameters<typeof TranscriptWatcher>[0], statePath: string) => {
   const watcher = new TranscriptWatcher(config, statePath);
   (watcher as any).missingTranscriptGraceMs = 20;
@@ -127,7 +123,6 @@ for (const restart of [false, true]) it(`retires the saved tool calls of a trans
     const saved = JSON.parse(readFileSync(state, 'utf8'));
     expect(saved.pendingTools[file]).toBeUndefined();
     expect(readFileSync(state, 'utf8')).not.toContain('fake-secret');
-    // Only the tool calls are retired: the checkpoint stays, as for any file.
     expect(saved.offsets[file]).toBe(offset);
     expect(((second ?? first) as any).retirementCandidates.size).toBe(0);
   } finally { first.stop(); second?.stop(); rmSync(root, { recursive: true, force: true }); }
@@ -186,7 +181,6 @@ for (const restart of [false, true]) for (const sameId of [false, true]) it(`pre
   try {
     accepting = true;
     for (const file of [a, b]) { await (first as any).addTailer(file, watch, schema); await (first as any).tailers.get(file).readTask; }
-    // A later event must not copy B's pending tool into A's durable snapshot.
     appendFileSync(a, line({ session: 's', type: 'result', id: 'unmatched', output: 'ignored' }));
     await (first as any).tailers.get(a).readNewData();
     if (restart) first.stop();
@@ -299,7 +293,6 @@ it('does not borrow tools from a file the current watch configuration excludes, 
     await second.start(); await (second as any).tailers.get(b).readTask;
     expect(delivered).toHaveLength(0);
     await afterGrace();
-    // The retirement check ran, and kept them: not tailed is not gone (the watch may come back).
     expect((second as any).retirementCandidates.size).toBe(0);
     expect(JSON.parse(readFileSync(state, 'utf8')).pendingTools[a]['spool:s'].t.toolName).toBe('Read');
   } finally { first.stop(); second?.stop(); rmSync(root, { recursive: true, force: true }); }
@@ -356,7 +349,6 @@ it('rewinds a replacement that returns after disappearing before tailer attachme
 it("keeps only a file's newest 64 outstanding tool calls", async () => {
   const root = mkdtempSync(join(tmpdir(), 'cm-capped-tools-'));
   const file = join(root, 'session.jsonl'), state = join(root, 'checkpoint.json');
-  // Interrupted turns: tool calls whose results never come.
   writeFileSync(file, Array.from({ length: 70 }, (_, index) => line({ session: 's', type: 'use', id: `t${index}`, name: 'Read', input: { path: `f${index}` } })).join(''));
   const watch = { name: 'retry', path: file, workspace: '/repo', schema };
   const watcher = new TranscriptWatcher({ version: 1, watches: [watch] }, state);

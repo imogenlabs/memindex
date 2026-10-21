@@ -29,36 +29,19 @@ afterEach(() => {
   removeTree(workerDataDir, tmpdir());
 });
 
-/**
- * Regression guard for plan-08 (OpenCode event-contract correctness).
- *
- * The old plugin subscribed to bus event names that do not exist in OpenCode
- * (`session.created`, `message.updated`, `session.compacted`, `file.edited`,
- * `session.deleted` on a `(name, payload)` switch) and parsed `data.items`
- * instead of the worker's real `data.content` blocks — so it captured nothing
- * and search always returned "No results". These tests fail CI if either
- * contract regresses.
- */
-
-// The real OpenCode plugin hook names. Anything the plugin returns as a hook
-// key must be in this allowlist; a future typo (e.g. "session.created") fails.
 const REAL_OPENCODE_HOOK_NAMES = new Set<string>([
   "tool.execute.after",
   "chat.message",
   "event",
   "experimental.session.compacting",
-  // (input: { sessionID?, model }, output: { system: string[] }) in OpenCode's
-  // plugin Hooks type (packages/plugin/src/index.ts).
   "experimental.chat.system.transform",
   "tool.execute.before",
   "permission.ask",
   "auth",
   "config",
-  // `tool` is the custom-tool registration map, part of the plugin return shape.
   "tool",
 ]);
 
-// Bus event names the old code used that DO NOT exist in OpenCode's contract.
 const PHANTOM_BUS_EVENT_NAMES = [
   "session.created",
   "message.updated",
@@ -77,22 +60,6 @@ const pluginCtx = {
 
 describe("OpenCode plugin event contract", () => {
   it("shipped bundle exports only a default definition with id + server + setup", async () => {
-    // Regression guard for #4197, coordinated with #3803: opencode's loader
-    // imports the plugin file and treats EVERY named export as a plugin. If a
-    // named export (e.g. the contract constants) leaks into the bundle, the
-    // whole plugin fails to load with "Plugin export is not a function".
-    //
-    // This must exercise the GENERATED bundle (the file users receive), not
-    // the TypeScript entry: importing the entry cannot catch exports the
-    // bundler itself introduces or leaks. It builds with the options
-    // scripts/build-hooks.js uses (scripts/opencode-plugin-build-options.js),
-    // into a temp dir so the test stays self-contained.
-    //
-    // The default export is an OBJECT, not a function: OpenCode V2 validates
-    // the module with Schema.Struct({ id, effect }) / Schema.Struct({ id,
-    // setup }) and rejects a bare plugin factory with "Plugin must export a
-    // default definition with an id and an effect or setup function". V1
-    // (1.3.4+) reads `server`, V2 reads `id` + `setup`.
     const { buildSync } = await import("esbuild");
     const { OPENCODE_PLUGIN_BUILD_OPTIONS } = await import("../../scripts/opencode-plugin-build-options.js");
     const dir = mkdtempSync(join(tmpdir(), "memindex-opencode-bundle-"));
@@ -114,8 +81,6 @@ describe("OpenCode plugin event contract", () => {
   });
 
   it("rejects a bundle that leaks a non-function export (negative control)", async () => {
-    // Guards the guard: proves the assertion above can actually catch a
-    // leaked non-function export, so a future green run is meaningful.
     const { buildSync } = await import("esbuild");
     const dir = mkdtempSync(join(tmpdir(), "memindex-opencode-bundle-neg-"));
     const entry = join(dir, "entry.ts");
@@ -137,8 +102,6 @@ describe("OpenCode plugin event contract", () => {
         external: [],
       });
       const bundle = await import(pathToFileURL(outfile).href);
-      // Exact export list: proves the synthetic leak was actually emitted, so a
-      // green run of this control is meaningful (per review feedback).
       expect(Object.keys(bundle).sort()).toEqual(["LEAKED", "default"]);
       expect(Array.isArray((bundle as Record<string, unknown>).LEAKED)).toBe(true);
     } finally {
@@ -147,9 +110,6 @@ describe("OpenCode plugin event contract", () => {
   });
 
   it("reads the worker port from persisted settings without importing worker-utils", () => {
-    // The worker URL resolution lives in core.ts, the dependency-free module
-    // both the V1 and the V2 adapter share. Neither adapter may reach for
-    // worker-utils, which drags worker-only imports into the plugin bundle.
     for (const module of ["core.ts", "v1.ts", "v2.ts", "index.ts"]) {
       const source = readFileSync(`src/integrations/opencode-plugin/${module}`, "utf8");
       expect(source, `${module} must not import worker-utils`).not.toContain(
@@ -182,9 +142,6 @@ describe("OpenCode plugin event contract", () => {
     }) as typeof fetch;
 
     try {
-      // The worker URL is resolved when core.ts loads, so the cache-buster has
-      // to land on core.ts (a buster on the entry module would reuse the
-      // already-loaded core).
       const { createCore } = await import(
         `../../src/integrations/opencode-plugin/core.ts?opencode-settings-${Date.now()}`
       );
@@ -218,12 +175,10 @@ describe("OpenCode plugin event contract", () => {
       ).toBe(true);
     }
 
-    // The exported allowlist of hooks we bind to must itself be real.
     for (const hook of REGISTERED_OPENCODE_HOOKS) {
       expect(REAL_OPENCODE_HOOK_NAMES.has(hook)).toBe(true);
     }
 
-    // The capture-critical hooks must be present.
     expect(hookKeys).toContain("tool.execute.after");
     expect(hookKeys).toContain("chat.message");
     expect(hookKeys).toContain("experimental.session.compacting");
@@ -239,8 +194,6 @@ describe("OpenCode plugin event contract", () => {
   });
 
   it("only reacts to real bus event types", () => {
-    // session.idle / session.deleted are real OpenCode bus events; the phantom
-    // names must never appear in the reacted-to allowlist.
     expect(REAL_OPENCODE_EVENT_TYPES).toContain("session.idle");
     expect(REAL_OPENCODE_EVENT_TYPES).toContain("session.deleted");
     for (const phantom of PHANTOM_BUS_EVENT_NAMES) {
@@ -267,7 +220,6 @@ describe("OpenCode plugin event contract", () => {
           tool: "read",
           sessionID: "ses_input_only",
           callID: "c1",
-          // Matches the issue-author's captured OpenCode payload: args are on input.
           args: { path: "/a" },
         },
         { title: "Read", output: "file contents", metadata: {} },
@@ -319,7 +271,6 @@ describe("OpenCode plugin event contract", () => {
         ),
         "experimental.session.compacting": () => plugin["experimental.session.compacting"]({ sessionID: "ses_contract_compact" }),
         event: () => plugin.event({ event: { type: "session.idle", properties: { sessionID: "ses_contract_idle" } } }),
-        // Reads context (a GET); it writes nothing.
         "experimental.chat.system.transform": () => plugin["experimental.chat.system.transform"](
           { sessionID: "ses_contract_system" },
           { system: [] },
@@ -447,10 +398,6 @@ describe("OpenCode plugin event contract", () => {
   });
 
   it("reads tool arguments from the hook INPUT, not the output (#3678)", async () => {
-    // OpenCode passes tool arguments on the first hook argument; the output
-    // never carries them. The old `output.args || {}` read shipped an empty
-    // tool_input for every observation, and the compressor dismissed them
-    // all — the "loads but captures nothing" symptom of #3678.
     const posts: Array<{ url: string; body: unknown }> = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -478,14 +425,6 @@ describe("OpenCode plugin event contract", () => {
 });
 
 describe("OpenCode plugin entry-module export contract", () => {
-  // OpenCode's loader treats EVERY named export of the plugin entry module as a
-  // plugin: a non-default export fails the load. The data constants therefore
-  // live in contract.ts, and this test pins the entry module to a default-only
-  // export (#3330).
-  //
-  // That default export is a plugin DEFINITION object, not a factory: OpenCode
-  // V2 validates it with Schema.Struct({ id, effect }) / Schema.Struct({ id,
-  // setup }). V1 (1.3.4+) reads `server` and uses the hooks it returns.
   it("exports only a default plugin definition (id + server + setup)", () => {
     const exports = Object.entries(pluginEntry);
     expect(exports.length, "the entry module must have exports").toBeGreaterThan(0);
@@ -542,10 +481,6 @@ describe("OpenCode plugin attribution contract", () => {
       await plugin["experimental.session.compacting"]({ sessionID: "ses_src" });
       await plugin.event({ event: { type: "session.idle", properties: { sessionID: "ses_src" } } });
 
-      // observation(tool) + init(user prompt) + observation(assistant) +
-      // summarize(compacting) + summarize(idle). Only a real user prompt may
-      // post init; all other endpoints create their session row themselves
-      // (#3803).
       const workerPosts = posts.filter((p) => p.url.includes("/api/sessions/"));
       expect(workerPosts.length).toBe(5);
       for (const post of workerPosts) {
@@ -559,9 +494,6 @@ describe("OpenCode plugin attribution contract", () => {
   });
 
   it("sends the checkout for the worker to key, never project.name", async () => {
-    // project.name is "opencode" for every project. The worker keys the
-    // session from the checkout with the same resolver it applies to the
-    // plugin's observations (tests/worker/http/routes/session-routes-init-checkout.test.ts).
     captureFetch();
     try {
       const plugin = await MemIndexPlugin.server({
@@ -614,7 +546,6 @@ describe("OpenCode plugin attribution contract", () => {
 
 describe("OpenCode search client response-shape contract", () => {
   it("parses the worker's real data.content blocks and returns the rows", () => {
-    // This is exactly what SearchManager.searchObservations returns on a hit.
     const workerResponse = JSON.stringify({
       content: [
         {
@@ -633,9 +564,6 @@ describe("OpenCode search client response-shape contract", () => {
   });
 
   it("does NOT parse the old data.items shape (regression guard)", () => {
-    // The pre-fix worker contract was wrongly assumed to be { items: [...] }.
-    // A client that still reads data.items would render rows here; the real
-    // client reads data.content, so this is correctly reported as no results.
     const oldShape = JSON.stringify({
       items: [{ title: "should-not-render" }, { title: "also-not" }],
     });
@@ -781,12 +709,6 @@ describe("OpenCode plugin prompt and worktree contract (#3803)", () => {
 });
 
 describe("isConnectionRefusedError (worker-down warning suppression)", () => {
-  // The plugin stays quiet when the worker is simply not running. OpenCode
-  // hosts plugins under Bun, whose fetch rejects a refused connection with
-  // code 'ConnectionRefused' and no 'ECONNREFUSED' anywhere in the message;
-  // Node's undici puts ECONNREFUSED only on error.cause. A regression to
-  // message-only matching would spam a warning on every event while the
-  // worker is down.
   it("recognizes Bun's ConnectionRefused shape", () => {
     const bunRefusal = Object.assign(
       new Error("Unable to connect. Is the computer able to access the url?"),
@@ -828,8 +750,6 @@ describe("isConnectionRefusedError (worker-down warning suppression)", () => {
   });
 
   it("keeps the plugin bundle free of worker-only modules (dependency-free shared helper)", () => {
-    // core.ts is the module that posts to the worker; it must reach for the
-    // dependency-free helper rather than worker-utils.
     const pluginSource = readFileSync("src/integrations/opencode-plugin/core.ts", "utf8");
     expect(pluginSource).toContain('from "../../shared/connection-errors.js"');
     const helperSource = readFileSync("src/shared/connection-errors.ts", "utf8");
@@ -917,8 +837,6 @@ describe("OpenCode plugin lifecycle (#3208)", () => {
   });
 
   it("remembers a failed context fetch for a minute, then tries again (R5-7)", async () => {
-    // A hung or failing worker must cost one bounded request a minute, not the
-    // full request timeout on every system prompt OpenCode builds.
     const originalFetch = globalThis.fetch;
     const originalWarn = console.warn;
     const originalNow = Date.now;
@@ -959,9 +877,6 @@ describe("OpenCode plugin lifecycle (#3208)", () => {
   });
 
   it("keeps the cached memory across an idle summary and drops it on compaction", async () => {
-    // Only compaction rewrites the conversation, so only compaction needs a
-    // fresh memory fetch. An idle summary that dropped the cache would add a
-    // context request to every turn and bypass the failed-fetch cooldown.
     const originalFetch = globalThis.fetch;
     const requests: Request[] = [];
     captureRequests(requests, (url) =>
@@ -1014,7 +929,6 @@ describe("OpenCode plugin lifecycle (#3208)", () => {
 
       const summaries = requests.filter((request) => request.url.pathname === "/api/sessions/summarize");
       expect(summaries.map((request) => request.body?.last_assistant_message)).toEqual(["final reply", "final reply"]);
-      // The checkout rides along so the worker can skip an excluded one (R5-1).
       expect(summaries.map((request) => request.body?.cwd)).toEqual([pluginCtx.directory, pluginCtx.directory]);
       expect(listed).toEqual([
         { path: { id: "ses_reply" }, query: { directory: pluginCtx.directory } },

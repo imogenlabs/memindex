@@ -5,9 +5,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, w
 import os from 'node:os';
 import path from 'node:path';
 
-// Capture real exports before mock.module mutates the live namespace, then
-// re-register the snapshots in afterAll so these mocks do not leak into later
-// test files (bun's mock.module is process-global; mock.restore() does NOT undo it).
 import * as realSettingsDefaultsManager from '../../../src/shared/SettingsDefaultsManager.js';
 import * as realPaths from '../../../src/shared/paths.js';
 import * as realLogger from '../../../src/utils/logger.js';
@@ -43,15 +40,6 @@ function resetMockedChromaPaths(): void {
 }
 
 resetMockedChromaPaths();
-
-// Singleton enforcement regression coverage for issue #2313.
-//
-// Hypothesis under test: prior to the fix, ChromaMcpManager could leak its
-// chroma-mcp subprocess tree on every reconnect / transport error, accumulating
-// 20+ instances per session on Linux because the MCP SDK's transport.close()
-// only signals the direct child (uvx). The fix routes every "abandon current
-// transport" path through disposeCurrentSubprocess(), which tree-kills via
-// killProcessTree() before nulling the handles.
 
 let transportCount = 0;
 const transportInstances: Array<FakeTransport> = [];
@@ -97,8 +85,6 @@ class FakeChildProcess extends EventEmitter {
 class FakeTransport {
   onclose: (() => void) | null = null;
   closed = false;
-  // Mimic StdioClientTransport's internal `_process` field that the manager
-  // pokes into via `(this.transport as unknown as { _process })._process`.
   _process: FakeChildProcess;
 
   constructor(readonly opts: { command: string; args: string[] }) {
@@ -205,7 +191,6 @@ mock.module('../../../src/utils/logger.js', () => ({
   },
 }));
 
-// Track tree-kill invocations and the transport whose subprocess was killed.
 const killTreeCalls: number[] = [];
 const deadPids = new Set<number>();
 let execSyncCalls = 0;
@@ -232,20 +217,11 @@ mock.module('../../../src/supervisor/env-sanitizer.js', () => ({
   sanitizeEnv: (env: NodeJS.ProcessEnv) => env,
 }));
 
-// killProcessTree now lives in a shared module so every teardown path uses one
-// implementation. Route it through a swappable override: by default the real
-// implementation runs (observed through the child_process mock below), and an
-// individual test can substitute a stub it can hold open.
 let killProcessTreeOverride: ((pid: number) => Promise<void>) | null = null;
-/** Every killProcessTree call, so wiring of the identity token is assertable. */
 const killProcessTreeCalls: Array<{ pid: number; options?: { expectedStartToken?: string | null } }> = [];
 
-// #4608: the orphan sweep shells out to the real process table (ps / /proc /
-// CIM). Stub it exactly like kill-process-tree above — record the resolved
-// data dir so the wiring test can assert the sweep ran under the writer lock.
 const orphanSweepCalls: Array<{ dataDir: string | null }> = [];
 type OrphanSweepTestDeps = { dataDir?: () => string | null; stillOwnsStore?: () => boolean };
-/** A test can hold a sweep open (a slow process-table read) and release it by hand. */
 let orphanSweepOverride: ((deps: OrphanSweepTestDeps) => Promise<{ killedPids: number[] }>) | null = null;
 mock.module('../../../src/shared/port-reclaim.js', () => ({
   ...realPortReclaimSnapshot,
@@ -264,9 +240,6 @@ mock.module('../../../src/shared/kill-process-tree.js', () => ({
     })(),
 }));
 
-// Replace child_process.execFile so the static killProcessTree implementation
-// can be observed without actually shelling out. We feed pgrep an empty stdout
-// (no descendants) so the only signal target is the root pid.
 mock.module('child_process', () => {
   const original = require('node:child_process');
   return {
@@ -293,7 +266,6 @@ mock.module('child_process', () => {
       _opts: unknown,
       cb: (err: Error | null, stdout: { stdout: string; stderr: string }) => void
     ) => {
-      // Bun's promisify path will call this as if it were a Node-style callback.
       if (cmd === 'pgrep') {
         cb(null, { stdout: '', stderr: '' } as any);
       } else {
@@ -307,8 +279,6 @@ mock.module('child_process', () => {
   };
 });
 
-// Stub process.kill so the tree-kill path can record targets without crashing
-// the test runner if the synthetic PID happens to collide with a real one.
 const realProcessKill = process.kill.bind(process);
 const stubbedProcessKill = ((pid: number, signal?: string | number) => {
   if (signal === 0 && deadPids.has(pid)) {
@@ -363,9 +333,6 @@ afterAll(() => {
   mock.module('../../../src/shared/kill-process-tree.js', () => realKillProcessTreeSnapshot);
   mock.module('../../../src/shared/port-reclaim.js', () => realPortReclaimSnapshot);
   mock.module('child_process', () => realChildProcess);
-  // The MCP SDK mocks must be re-registered too: leaking FakeClient (no
-  // listTools, canned callTool) breaks tests/server/mcp/recall-mcp-server.test.ts
-  // whenever the readdir-dependent file order runs it after this file.
   mock.module('@modelcontextprotocol/sdk/client/stdio.js', () => realSdkClientStdioSnapshot);
   mock.module('@modelcontextprotocol/sdk/client/index.js', () => realSdkClientIndexSnapshot);
   for (const root of tempRoots.splice(0)) {
@@ -398,8 +365,6 @@ function resetState(): void {
   callToolImpl = async () => ({ content: [{ type: 'text', text: '{}' }] });
   mockedSettings = {};
   resetMockedChromaPaths();
-  // Point uv's build-scratch sweep at a private, empty cache dir so a failed
-  // prewarm never sweeps the real machine's ~/.cache/uv during tests (#4108).
   process.env.UV_CACHE_DIR = path.join(path.dirname(mockedChromaDir), 'uv-cache');
   ChromaMcpManager.setUvxAvailabilityProbeForTesting(() => true);
   resetDependencyStatusesForTesting();
@@ -464,8 +429,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
   it('serializes concurrent ensureConnected() calls into one spawn', async () => {
     const mgr = ChromaMcpManager.getInstance();
 
-    // Five parallel callers race ensureConnected via callTool — only one
-    // chroma-mcp subprocess (one transport) should be spawned.
     await Promise.all(
       Array.from({ length: 5 }, () =>
         mgr.callTool('chroma_list_collections', { limit: 1 })
@@ -489,11 +452,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
   });
 
   it('onclose cleanup carries the spawn-time identity token, not self-capture', async () => {
-    // onclose fires BECAUSE the child died, so killProcessTree's self-capture
-    // would read whatever now owns that PID and validate the replacement
-    // against itself. The token must therefore be captured while the child was
-    // alive and passed down. Asserting the wiring, because a real PID-reuse
-    // race cannot be driven here.
     const mgr = ChromaMcpManager.getInstance();
     await mgr.callTool('chroma_list_collections', { limit: 1 });
 
@@ -501,22 +459,15 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     killProcessTreeCalls.length = 0;
 
     transportInstances[0]!.onclose?.();
-    // Poll the observable side effect rather than awaiting an internal promise
-    // — that kept a test-only method off ChromaMcpManager's public surface.
-    // If the cleanup never runs, this times out and the test fails, which is
-    // the same assertion.
     await waitForCondition(() => killProcessTreeCalls.some(call => call.pid === closedPid));
 
     const cleanupCall = killProcessTreeCalls.find(call => call.pid === closedPid);
     expect(cleanupCall).toBeDefined();
-    // The key must be PRESENT — omitting it is what silently re-enables
-    // self-capture on a path where self-capture is guaranteed to be too late.
     expect(cleanupCall!.options).toBeDefined();
     expect(Object.prototype.hasOwnProperty.call(cleanupCall!.options!, 'expectedStartToken')).toBe(true);
   });
 
   it('never passes a foreign Python interpreter to the uvx child (#3552)', async () => {
-    // Pollute the ambient env exactly as an activated venv / conda shell would.
     const polluted = {
       VIRTUAL_ENV: '/home/u/.venvs/proj',
       PYTHONHOME: '/usr/lib/python3.9',
@@ -534,14 +485,12 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
       const mgr = ChromaMcpManager.getInstance();
       await mgr.callTool('chroma_list_collections', { limit: 1 });
 
-      // This is the env handed to the real uvx spawn, not a reconstruction.
       const spawnEnv = prewarmSpawnCalls[0]?.env;
       expect(spawnEnv).toBeDefined();
 
       for (const key of Object.keys(polluted)) {
         expect(spawnEnv?.[key]).toBeUndefined();
       }
-      // The strip must not have taken the rest of the env with it.
       expect(spawnEnv?.ANONYMIZED_TELEMETRY).toBe('false');
       expect(spawnEnv?.PATH ?? spawnEnv?.Path).toBeTruthy();
     } finally {
@@ -618,13 +567,11 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
 
     await expect(mgr.callTool('chroma_add_documents', { ids: ['slow'] })).rejects.toBeInstanceOf(ChromaUnavailableError);
 
-    // No dispose, no tree-kill, no reconnect, no retry of the same slow write.
     expect(attempts).toBe(1);
     expect(killProcessTreeCalls).toEqual([]);
     expect(transportInstances.length).toBe(1);
     expect(transportInstances[0].closed).toBe(false);
 
-    // The connection stays usable for the next call.
     callToolImpl = async () => ({ content: [{ type: 'text', text: '{}' }] });
     await mgr.callTool('chroma_list_collections', { limit: 1 });
     expect(transportInstances.length).toBe(1);
@@ -644,12 +591,9 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
 
     await expect(mgr.callTool('chroma_query_documents', { query_texts: ['hung'] })).rejects.toBeInstanceOf(ChromaUnavailableError);
 
-    // Reads are short, so the subprocess is hung: it is taken down...
     expect(transportInstances[0].closed).toBe(true);
-    // ...and the next read reconnects to a fresh one instead of waiting out the same deadline.
     await mgr.callTool('chroma_list_collections', { limit: 1 });
     expect(transportInstances.length).toBe(2);
-    // A restart we chose is not a crash.
     expect(mgr.getCrashState().count).toBe(0);
   });
 
@@ -671,7 +615,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     await waitForCondition(() => writeReleases.length === 1);
     await expect(mgr.callTool('chroma_query_documents', { query_texts: ['slow'] })).rejects.toBeInstanceOf(ChromaUnavailableError);
 
-    // Killing chroma-mcp mid-commit is what leaves a persistent index malformed.
     expect(transportInstances[0].closed).toBe(false);
     expect(killProcessTreeCalls).toEqual([]);
     writeReleases[0]();
@@ -691,13 +634,10 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
       throw new McpError(ErrorCode.RequestTimeout, 'Request timed out', { timeout: 60000 });
     };
 
-    // chroma-mcp serves one request at a time: a write past its deadline may
-    // still be committing, and a read queued behind it times out as well.
     await expect(mgr.callTool('chroma_add_documents', { ids: ['slow'] })).rejects.toBeInstanceOf(ChromaUnavailableError);
     await expect(mgr.callTool('chroma_query_documents', { query_texts: ['queued'] })).rejects.toBeInstanceOf(ChromaUnavailableError);
     expect(transportInstances[0].closed).toBe(false);
 
-    // Any answer from chroma-mcp means the write finished; a hung read then restarts it.
     answering = true;
     await mgr.callTool('chroma_list_collections', { limit: 1 });
     await expect(mgr.callTool('chroma_query_documents', { query_texts: ['hung'] })).rejects.toBeInstanceOf(ChromaUnavailableError);
@@ -720,7 +660,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
       throw new McpError(ErrorCode.RequestTimeout, 'Request timed out', { timeout: 60000 });
     };
 
-    // Remote writes skip the local mutation queue, so the guard cannot rely on it.
     const write = mgr.callTool('chroma_add_documents', { ids: ['remote-write'] });
     await waitForCondition(() => writeReleases.length === 1);
     await expect(mgr.callTool('chroma_query_documents', { query_texts: ['slow'] })).rejects.toBeInstanceOf(ChromaUnavailableError);
@@ -735,7 +674,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     await mgr.callTool('chroma_list_collections', { limit: 1 });
     const hung = transportInstances[0];
 
-    // The real SDK rejects every pending request when its transport closes.
     let rejectPendingRead: ((error: Error) => void) | null = null;
     let hungCloses = 0;
     const closeHung = hung.close.bind(hung);
@@ -765,14 +703,11 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     await waitForCondition(() => rejectPendingRead !== null);
     await expect(mgr.callTool('chroma_query_documents', { query_texts: ['hung'] })).rejects.toBeInstanceOf(ChromaUnavailableError);
 
-    // Bounded: without the restart nothing ever settles the cut-off read.
     const outcome = await Promise.race([
       cutOffRead.then(value => ({ value }), (error: Error) => ({ error: error.message })),
       new Promise(resolve => setTimeout(() => resolve({ timedOut: true }), 3_000)),
     ]);
     expect(outcome).toEqual({ value: { ids: ['retried'] } });
-    // One restart, one reconnect: the cut-off read joined the restart instead of
-    // disposing again, which could have taken down its replacement.
     expect(hungCloses).toBe(1);
     expect(transportInstances.length).toBe(2);
     expect(transportInstances[1].closed).toBe(false);
@@ -807,14 +742,10 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
   it('kills the prior subprocess tree before a reconnect spawn', async () => {
     const mgr = ChromaMcpManager.getInstance();
 
-    // First call: opens transport #1.
     await mgr.callTool('chroma_list_collections', { limit: 1 });
     expect(transportInstances.length).toBe(1);
     const firstPid = transportInstances[0]._process.pid;
 
-    // Second call: rig callTool to throw a transport error on the FIRST attempt
-    // so the manager runs its reconnect-and-retry path. The retry should
-    // dispose the prior subprocess tree (firstPid) before spawning a new one.
     let invocations = 0;
     callToolImpl = async () => {
       invocations += 1;
@@ -827,8 +758,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     await mgr.callTool('chroma_list_collections', { limit: 1 });
 
     expect(transportInstances.length).toBe(2);
-    // The first transport's pid must have been signaled by killProcessTree
-    // before the second transport spawned.
     expect(killTreeCalls).toContain(firstPid);
   });
 
@@ -838,16 +767,10 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     await mgr.callTool('chroma_list_collections', { limit: 1 });
     expect(transportInstances.length).toBe(1);
 
-    // The sweep runs AFTER the writer lock is acquired and BEFORE this
-    // worker's own sidecar spawns: the lock proves no live worker owns the
-    // store, so anything still holding the data dir is a dead generation's
-    // orphan. It must resolve the data dir actually in use, not a default.
     expect(orphanSweepCalls).toEqual([{ dataDir: mockedChromaDir }]);
   });
 
   it('a sweep overtaken by stop() and a reconnect leaves the new connection, its lock, and its sidecar alone', async () => {
-    // Each sweep is held open like a slow process-table read; the test
-    // releases them by hand to force the stop-then-reconnect interleaving.
     const sweepReleases: Array<() => void> = [];
     const sweepOwnsStore: Array<() => boolean> = [];
     orphanSweepOverride = async deps => {
@@ -871,21 +794,14 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     await waitForSweeps(2);
     const secondConnectionLock = readFileSync(chromaWriterLockPath(), 'utf-8');
 
-    // The old sweep returns after the new connection took the store.
     sweepReleases[0]();
     await expect(firstCall).rejects.toThrow('connection cancelled during shutdown');
 
-    // (a) The cancelled attempt's cleanup must not delete the lock the new
-    // attempt acquired, or another worker could start a second writer.
     expect(existsSync(chromaWriterLockPath())).toBe(true);
     expect(readFileSync(chromaWriterLockPath(), 'utf-8')).toBe(secondConnectionLock);
-    // (b) The old sweep no longer owns the store, so it can kill nothing; the
-    // new one does.
     expect(sweepOwnsStore[0]()).toBe(false);
     expect(sweepOwnsStore[1]()).toBe(true);
 
-    // The cancelled attempt must not clear the in-flight connection either:
-    // a read now joins the second attempt instead of starting a third.
     const thirdCall = mgr.callTool('chroma_list_collections', { limit: 1 });
     sweepReleases[1]();
     await secondCall;
@@ -930,12 +846,8 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
 
     await mgr.stop();
 
-    // After stop(), every internal handle should be cleared and the prior
-    // subprocess tree must have been signaled.
     expect(killTreeCalls).toContain(subprocessPid);
 
-    // A subsequent ensureConnected must spawn a fresh transport (not reuse
-    // a stale one).
     await mgr.callTool('chroma_list_collections', { limit: 1 });
     expect(transportInstances.length).toBe(2);
   });
@@ -1261,10 +1173,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
   });
 
   it('stops spawning uvx after a burst of consecutive prewarm failures (#4108)', async () => {
-    // A broken host fails the prewarm the same way every time; before the
-    // circuit breaker the only limiter was the reconnect backoff, so the loop
-    // ran roughly once a minute for the worker's whole lifetime. Clear the
-    // backoff each iteration so the breaker is the only thing that can stop it.
     prewarmSpawnBehavior = 'failure';
     const mgr = ChromaMcpManager.getInstance();
     const clearBackoff = () => {
@@ -1277,26 +1185,19 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
         .rejects.toBeInstanceOf(ChromaUnavailableError);
     }
 
-    // Five spawns fail, then the breaker opens and no further uvx is spawned.
     expect(prewarmSpawnCalls.length).toBe(5);
     expect(
       logEntries.some(entry => entry.message === 'chroma-mcp prewarm circuit breaker open, skipping spawn')
     ).toBe(true);
     expect(getDependencyStatus('uvx')).toMatchObject({ kind: 'vector_search_unavailable' });
-    // doctor reads the breaker from the crash state.
     expect(mgr.getCrashState().prewarm).toEqual({ consecutiveFailures: 5, state: 'paused' });
   });
 
   it('sweeps scratch leaked by earlier failures once a prewarm succeeds (#4108)', async () => {
-    // Once UV_LINK_MODE=copy lets installs finish, prewarm stops failing, so a
-    // sweep that ran only after a failure would never reclaim the backlog.
     const leaked = path.join(process.env.UV_CACHE_DIR!, 'builds-v0', '.tmpLEAKED');
     mkdirSync(leaked, { recursive: true });
     const dayAgo = new Date(Date.now() - 25 * 60 * 60_000);
     utimesSync(leaked, dayAgo, dayAgo);
-    // A drain started by an earlier test's failed prewarm can still be running
-    // against that test's cache dir; while it runs, a new sweep request is
-    // dropped. Let it finish so the sweep below is this test's own.
     await ChromaMcpManager.waitForUvBuildsScratchSweepForTesting();
 
     await ChromaMcpManager.getInstance().callTool('chroma_list_collections', { limit: 1 });
@@ -1322,7 +1223,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     expect(failureCount()).toBe(3);
     expect(prewarmSpawnCalls.length).toBe(3);
 
-    // A single success clears the count, so the next burst starts from zero.
     prewarmSpawnBehavior = 'success';
     clearBackoff();
     await mgr.callTool('chroma_list_collections', { limit: 1 });
@@ -1341,7 +1241,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     };
     const clearBackoff = () => { internals.lastConnectionFailureTimestamp = 0; };
 
-    // Open the breaker.
     for (let attempt = 0; attempt < 5; attempt += 1) {
       clearBackoff();
       await expect(mgr.callTool('chroma_list_collections', { limit: 1 }))
@@ -1349,13 +1248,11 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
     }
     expect(prewarmSpawnCalls.length).toBe(5);
 
-    // While still in cooldown, further calls are rejected without a spawn.
     clearBackoff();
     await expect(mgr.callTool('chroma_list_collections', { limit: 1 }))
       .rejects.toThrow('retrying in');
     expect(prewarmSpawnCalls.length).toBe(5);
 
-    // Simulate the cooldown having elapsed; the next call is a half-open probe.
     internals.prewarmBreakerOpenedAt = Date.now() - 11 * 60_000;
     prewarmSpawnBehavior = 'success';
     clearBackoff();
@@ -1376,8 +1273,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
       prewarmBreakerOpenedAt: number;
     };
 
-    // Force every cooldown to appear elapsed so each call becomes a half-open
-    // probe; the only thing that can stop the loop is the give-up cap (20).
     for (let attempt = 0; attempt < 23; attempt += 1) {
       internals.lastConnectionFailureTimestamp = 0;
       internals.prewarmBreakerOpenedAt = 0;
@@ -1385,7 +1280,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
         .rejects.toBeInstanceOf(ChromaUnavailableError);
     }
 
-    // Twenty spawns fail, then the breaker latches and no further uvx is spawned.
     expect(prewarmSpawnCalls.length).toBe(20);
     expect(
       logEntries.some(entry => entry.message === 'chroma-mcp prewarm circuit breaker latched, restart required')
@@ -1395,8 +1289,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
 
   it('classifies a mid-handshake transport death as ChromaUnavailableError without error-tracking noise', async () => {
     const mgr = ChromaMcpManager.getInstance();
-    // The MCP SDK throws a bare `Error: Not connected` when the subprocess dies
-    // between `initialize` and `notifications/initialized`.
     connectImpl = async () => {
       throw new Error('Not connected');
     };
@@ -1405,8 +1297,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
 
     expect(failure).toBeInstanceOf(ChromaUnavailableError);
     expect((failure as Error).message).toContain('Not connected');
-    // Logged at warn, not error, so the transient failure never reaches the
-    // error sink (captureException).
     expect(logEntries.some(entry => entry.level === 'error' && entry.message === 'Connection attempt failed')).toBe(false);
     expect(logEntries.some(entry => entry.level === 'warn' && entry.message === 'Connection attempt failed; Chroma unavailable')).toBe(true);
     expect(getDependencyStatus('chroma')).toMatchObject({
@@ -1512,9 +1402,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
   });
 
   it('replaces a null-token Chroma writer lock whose live PID now runs a different program', async () => {
-    // The lock was written without a start token (identity capture failed), and
-    // its PID now belongs to an unrelated program: PID reuse, common on Windows.
-    // Without the process-name check this wedged vector sync until manual cleanup.
     const reused = process.platform === 'win32'
       ? realChildProcess.spawn('cmd.exe', ['/c', 'ping -n 30 127.0.0.1 >NUL'], { stdio: 'ignore', windowsHide: true })
       : realChildProcess.spawn('sleep', ['30'], { stdio: 'ignore' });
@@ -1541,8 +1428,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
   });
 
   it('keeps a null-token Chroma writer lock whose live PID runs the writer runtime, regardless of timestamps', async () => {
-    // Same runtime as a writer -> cannot prove reuse -> keep the lock. A lock
-    // dated in the future (clock rollback) must not change that.
     mkdirSync(mockedChromaDir, { recursive: true });
     writeFileSync(chromaWriterLockPath(), JSON.stringify({
       pid: process.pid,
@@ -1558,8 +1443,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
   });
 
   it('keeps a legacy null-token lock (no processName) whose live PID runs another JS runtime', async () => {
-    // Older locks do not record the writer's runtime. A Node-owned lock checked
-    // from Bun (or the reverse) must not be mistaken for PID reuse.
     const other = realChildProcess.spawn('node', ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore', windowsHide: true });
     try {
       mkdirSync(mockedChromaDir, { recursive: true });
@@ -1648,8 +1531,6 @@ describe('ChromaMcpManager singleton enforcement (#2313)', () => {
 
 describe('ChromaMcpManager memory cap', () => {
   const MB = 1024 * 1024;
-  // The restart reads the process table and closes the transport over real
-  // timers, so poll on the clock rather than on microtask turns.
   async function waitUntil(predicate: () => boolean): Promise<void> {
     const deadline = Date.now() + 3_000;
     while (!predicate()) {
@@ -1685,11 +1566,9 @@ describe('ChromaMcpManager memory cap', () => {
     expect(await mgr.checkMemoryNow()).toBe('recycled');
     expect(transportInstances[0].closed).toBe(true);
     expect(mgr.getMemoryRecycleCount()).toBe(1);
-    // A restart we chose is not a crash.
     expect(mgr.getCrashState().count).toBe(0);
     expect(logEntries.some(entry => entry.level === 'warn' && entry.message.includes('over its 2048 MB cap; restarting it'))).toBe(true);
 
-    // Search keeps working: the next query runs on a fresh chroma-mcp.
     callToolImpl = async () => ({ content: [{ type: 'text', text: '{"ids":[["after-recycle"]]}' }] });
     await expect(mgr.callTool('chroma_query_documents', { query_texts: ['q'] })).resolves.toEqual({ ids: [['after-recycle']] });
     expect(transportInstances.length).toBe(2);
@@ -1724,7 +1603,6 @@ describe('ChromaMcpManager memory cap', () => {
     await mgr.callTool('chroma_list_collections', { limit: 1 });
     const first = transportInstances[0];
 
-    // Hold the old process's close open so the search lands mid-restart.
     let releaseClose: (() => void) | null = null;
     const closeFirst = first.close.bind(first);
     first.close = async () => {
@@ -1752,7 +1630,6 @@ describe('ChromaMcpManager memory cap', () => {
     await mgr.callTool('chroma_list_collections', { limit: 1 });
     const first = transportInstances[0];
 
-    // The real SDK rejects every pending request when its transport closes.
     let rejectPending: ((error: Error) => void) | null = null;
     const closeFirst = first.close.bind(first);
     first.close = async () => {
@@ -1828,8 +1705,6 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
   });
 
   it('[reproduction] Newer-epoch store record refuses the local writer', async () => {
-    // Seed a record stamped with epoch 2 (strictly above the shipped CHROMA_WRITER_EPOCH = 1).
-    // Record JSON: {"writerEpoch":2,"memIndexVersion":"13.99.0",...}
     writeChromaStoreRecord({ writerEpoch: 2, memIndexVersion: '13.99.0', chromadbVersion: '1.6.0' });
     const mgr = ChromaMcpManager.getInstance();
 
@@ -1842,13 +1717,10 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
     expect(chromaStatus).not.toBeNull();
     expect(chromaStatus?.dependency).toBe('chroma');
     expect(chromaStatus?.kind).toBe('vector_search_unavailable');
-    // Message must name both epochs and the recorded writer identity.
     expect(chromaStatus?.message ?? '').toContain('epoch 2');
     expect(chromaStatus?.message ?? '').toContain('epoch 1');
     expect(chromaStatus?.message ?? '').toContain('13.99.0');
-    // The engine that wrote the store is named too, so the refusal explains itself.
     expect(chromaStatus?.message ?? '').toContain('chromadb 1.6.0');
-    // Remediation is attached separately; not concatenated into the message.
     expect(chromaStatus?.message ?? '').not.toContain('Stop the other');
   });
 
@@ -1920,7 +1792,6 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
   });
 
   it('Store record at a non-file path fails open (POSIX only)', async () => {
-    // FIFOs don't exist on Windows; statSync().isFile() is the guard being tested.
     if (process.platform === 'win32') return;
     mkdirSync(mockedChromaDir, { recursive: true });
     realChildProcess.execSync(`mkfifo '${chromaStoreRecordPath()}'`);
@@ -1935,7 +1806,6 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
   });
 
   it('Record write failure logs and continues without aborting the connection', async () => {
-    // Block the temp-file path so writeFileSync throws EISDIR.
     mkdirSync(path.join(mockedChromaDir, '.memindex-chroma-store.json.tmp'), { recursive: true });
     const mgr = ChromaMcpManager.getInstance();
 
@@ -1958,7 +1828,6 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
   });
 
   it('A record from before the engine version was stamped fails open and gains it', async () => {
-    // Stamped by an earlier build of this guard: no chromadbVersion field.
     writeChromaStoreRecord({ writerEpoch: 1 });
     const seeded = JSON.parse(readFileSync(chromaStoreRecordPath(), 'utf-8'));
     expect(seeded.chromadbVersion).toBeUndefined();
@@ -2004,8 +1873,6 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
     const stalePid = 999_998_312;
     deadPids.add(stalePid);
     writeChromaWriterLock(stalePid, 'dead-worker-owner');
-    // Seed a record with an old updatedAt so we can confirm the record was
-    // refreshed after the reap, not just left at the seeded value.
     const staleUpdatedAt = new Date(Date.now() - 5000).toISOString();
     writeChromaStoreRecord({ writerEpoch: 1, updatedAt: staleUpdatedAt });
     const mgr = ChromaMcpManager.getInstance();
@@ -2018,7 +1885,6 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
     expect(transportInstances.length).toBe(1);
     const record = JSON.parse(readFileSync(chromaStoreRecordPath(), 'utf-8'));
     expect(record.writerEpoch).toBe(1);
-    // Confirm the record was actually written after the reap, not just left at the seed.
     expect(record.updatedAt > staleUpdatedAt).toBe(true);
   });
 
@@ -2045,7 +1911,6 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
     const record = JSON.parse(readFileSync(chromaStoreRecordPath(), 'utf-8'));
     expect(record.chromaMcpVersion).toBe('0.2.6');
     expect(record.depOverrides).toEqual(['onnxruntime>=1.20', 'protobuf<7', 'chromadb==1.5.9', 'pydantic<2.14']);
-    // The engine version is read from the launcher pin, never kept separately.
     expect(record.chromadbVersion).toBe('1.5.9');
     expect(record.depOverrides).toContain(`chromadb==${record.chromadbVersion}`);
     expect(record.clientType).toBe('persistent');
@@ -2054,8 +1919,6 @@ describe('ChromaMcpManager store record (refs #3012)', () => {
   });
 });
 
-// Restore the real process.kill once the test module finishes evaluating any
-// late-arriving microtasks.
 process.on('exit', () => {
   process.kill = realProcessKill;
 });

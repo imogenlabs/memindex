@@ -13,12 +13,6 @@ interface Candidate { hash: string; firstSeen: number; saved: boolean; signature
 const sameSnapshot = (left: BigIntStats, right: BigIntStats): boolean => left.dev === right.dev && left.ino === right.ino
   && left.size === right.size && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;
 
-/**
- * Polling catches new files, atomic renames and missing roots on every platform.
- * Only explicit roots are read; no global memory-folder discovery for ingestion.
- * Exact fingerprints are checked at the DB boundary, so no checkpoint file or
- * second source of truth is needed. Source files are never modified.
- */
 export class MemoryFileWatcher {
   private timer: ReturnType<typeof setInterval> | null = null;
   private candidates = new Map<string, Candidate>();
@@ -74,8 +68,6 @@ export class MemoryFileWatcher {
           prior.signature = signature;
           if (prior.saved || now - prior.firstSeen < this.debounceMs) continue;
           const fingerprint = createHash('sha256').update(`${root.project}\0${file}\0${hash}`).digest('hex');
-          // SessionStore's optional Tier-0 dedup keys on title, not narrative.
-          // Give each content revision a distinct title so edited notes survive.
           this.save({ text, title: `Memory file: ${path.relative(root.path, file)} (revision ${hash.slice(0, 16)})`, project: root.project,
             metadata: { source: 'memory-file', sourcePath: file, sourceFingerprint: fingerprint, contentHash: hash, ...(root.platformSource ? { platformSource: root.platformSource } : {}) } });
           prior.saved = true;
@@ -95,8 +87,6 @@ export class MemoryFileWatcher {
     const fd = openSync(canonicalFile, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
     try {
       const opened = fstatSync(fd, { bigint: true });
-      // O_NOFOLLOW only guards the leaf. A swapped parent can open an outside
-      // file and then be restored; bind this descriptor to the checked inode.
       if (!opened.isFile() || !sameSnapshot(candidate, opened)) throw new Error('Memory file changed while being opened');
       const verifyLocation = () => {
         const current = realpathSync(file);
@@ -105,8 +95,6 @@ export class MemoryFileWatcher {
         if (!located.isFile() || located.isSymbolicLink() || !sameSnapshot(opened, located)) throw new Error('Opened memory file no longer matches the watched path');
       };
       verifyLocation();
-      // Allocate at most the checked size plus one byte, so concurrent growth
-      // cannot turn the descriptor read into an unbounded allocation.
       const buffer = Buffer.alloc(Number(opened.size) + 1);
       let bytes = 0;
       while (bytes < buffer.length) {

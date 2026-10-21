@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { randomUUID } from 'crypto';
 import { Database } from 'bun:sqlite';
 import {
@@ -169,9 +167,6 @@ export class AuthRepository {
     return row ? mapApiKeyRow(row) : null;
   }
 
-  // Salted hashes are no longer deterministic per raw key, so verification
-  // narrows candidates by the (non-secret) key prefix before doing a slow,
-  // timing-safe scrypt comparison against each candidate hash.
   listActiveApiKeysByPrefix(prefix: string): ApiKey[] {
     const rows = this.db.prepare(`
       SELECT * FROM api_keys
@@ -181,8 +176,6 @@ export class AuthRepository {
     return rows.map(mapApiKeyRow);
   }
 
-  // #2541 — rewrite a key's stored hash (used to transparently upgrade a
-  // legacy unsalted SHA-256 key to the salted scrypt scheme on verify).
   updateApiKeyHash(id: string, keyHash: string, updatedAtEpoch = Date.now()): ApiKey | null {
     this.db.prepare(`
       UPDATE api_keys
@@ -192,7 +185,6 @@ export class AuthRepository {
     return this.getApiKeyById(id);
   }
 
-  // #2560 — re-issue the scope set on an existing key (scope-migration tool).
   updateApiKeyScopes(id: string, scopes: string[], updatedAtEpoch = Date.now()): ApiKey | null {
     this.db.prepare(`
       UPDATE api_keys

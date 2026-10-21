@@ -8,7 +8,7 @@ describe('dedup-store: token_df maintenance + IDF lookup (#3038)', () => {
   afterEach(() => store.close());
 
   it('bumps df per UNIQUE title token and increments project doc_count', () => {
-    bumpTokenDf(store.db, 'p', 'added rdlp-api crate crate'); // 'crate' twice -> counted once
+    bumpTokenDf(store.db, 'p', 'added rdlp-api crate crate');
     const df = (t: string) => (store.db.prepare('SELECT df FROM token_df WHERE project=? AND token=?').get('p', t) as any)?.df ?? 0;
     expect(df('added')).toBe(1);
     expect(df('rdlp-api')).toBe(1);
@@ -31,20 +31,20 @@ describe('dedup-store: token_df maintenance + IDF lookup (#3038)', () => {
   });
 
   it('buildProjectIdf weights a rare token above a common one', () => {
-    for (let i = 0; i < 20; i++) bumpTokenDf(store.db, 'p', `common token-${i}`); // 'common' in all 20
-    bumpTokenDf(store.db, 'p', 'common raretoken');                              // 'raretoken' in 1
+    for (let i = 0; i < 20; i++) bumpTokenDf(store.db, 'p', `common token-${i}`);
+    bumpTokenDf(store.db, 'p', 'common raretoken');
     const { idfFn, docCount } = buildProjectIdf(store.db, 'p');
     expect(docCount).toBe(21);
     expect(idfFn('raretoken')).toBeGreaterThan(idfFn('common'));
-    expect(idfFn('never-seen')).toBeGreaterThan(idfFn('raretoken')); // df=0 -> highest
+    expect(idfFn('never-seen')).toBeGreaterThan(idfFn('raretoken'));
   });
 
   it('computeTitleNormKey: equal for normalization-equivalent titles, distinct per project, null for empty', () => {
     expect(computeTitleNormKey('p', 'claude', 'On-Demand Checkpoint.')).toBe(computeTitleNormKey('p', 'claude', 'on demand checkpoint'));
-    expect(computeTitleNormKey('p1', 'claude', 'same title')).not.toBe(computeTitleNormKey('p2', 'claude', 'same title')); // project-scoped
-    expect(computeTitleNormKey('p', 'claude', 'same title')).not.toBe(computeTitleNormKey('p', 'codex', 'same title')); // platform-scoped
-    expect(computeTitleNormKey('p', null, 'same title')).toBe(computeTitleNormKey('p', 'claude', 'same title')); // unknown platform = default
-    expect(computeTitleNormKey('p', 'claude', 'same title', true)).not.toBe(computeTitleNormKey('p', 'claude', 'same title')); // agent-scoped (#3310)
+    expect(computeTitleNormKey('p1', 'claude', 'same title')).not.toBe(computeTitleNormKey('p2', 'claude', 'same title'));
+    expect(computeTitleNormKey('p', 'claude', 'same title')).not.toBe(computeTitleNormKey('p', 'codex', 'same title'));
+    expect(computeTitleNormKey('p', null, 'same title')).toBe(computeTitleNormKey('p', 'claude', 'same title'));
+    expect(computeTitleNormKey('p', 'claude', 'same title', true)).not.toBe(computeTitleNormKey('p', 'claude', 'same title'));
     expect(computeTitleNormKey('p', 'claude', 'Added X')).not.toBe(computeTitleNormKey('p', 'claude', 'Removed X'));
     for (const empty of [null, '', '   ', '!!!', '🔵']) expect(computeTitleNormKey('p', 'claude', empty)).toBeNull();
   });
@@ -64,9 +64,9 @@ describe('dedup-store: token_df maintenance + IDF lookup (#3038)', () => {
 
   it('isFuzzyReady gates on the cold-start minimum doc count', () => {
     for (let i = 0; i < 9; i++) bumpTokenDf(store.db, 'p', `doc ${i}`);
-    expect(isFuzzyReady(store.db, 'p', 10)).toBe(false); // 9 < 10
+    expect(isFuzzyReady(store.db, 'p', 10)).toBe(false);
     bumpTokenDf(store.db, 'p', 'doc 9');
-    expect(isFuzzyReady(store.db, 'p', 10)).toBe(true);  // 10 >= 10
-    expect(isFuzzyReady(store.db, 'brand-new', 10)).toBe(false); // unknown project -> 0
+    expect(isFuzzyReady(store.db, 'p', 10)).toBe(true);
+    expect(isFuzzyReady(store.db, 'brand-new', 10)).toBe(false);
   });
 });

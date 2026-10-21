@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -15,11 +13,6 @@ import {
   withOpenRouterExtraBody,
 } from '../../src/shared/openrouter-extra-body.js';
 import { logger } from '../../src/utils/logger.js';
-
-// MEMINDEX_OPENROUTER_EXTRA_BODY (#3040, #2995): provider-specific request
-// fields for a reasoning model that otherwise spends the output budget
-// thinking. It never replaces the fields that carry the conversation, routing,
-// streaming or the output cap.
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const MESSAGES = [{ role: 'user' as const, content: 'observe' }];
@@ -194,7 +187,6 @@ describe('resolveOpenRouterConfig reads MEMINDEX_OPENROUTER_EXTRA_BODY from sett
       });
       expect(resolveOpenRouterConfig(settingsPath).extraBody).toBeUndefined();
       expect(resolveOpenRouterConfig(settingsPath).extraBody).toBeUndefined();
-      // Warned once for this value, not on every read.
       expect(warn.mock.calls.filter(call => String(call[1]).includes('EXTRA_BODY')).length).toBe(1);
     } finally {
       warn.mockRestore();

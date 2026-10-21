@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -12,10 +10,6 @@ import {
 } from '../../src/services/worker/OpenRouterProvider.js';
 import { SettingsRoutes } from '../../src/services/worker/http/routes/SettingsRoutes.js';
 import { logger } from '../../src/utils/logger.js';
-
-// MEMINDEX_OPENROUTER_REASONING_EFFORT (#3001, #2995): a typed reasoning
-// control for openrouter.ai. Unset sends nothing; it never reaches a custom
-// gateway.
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const base = {

@@ -1,10 +1,6 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { OpenAICompatProvider, resolveOpenAICompatConfig } from '../../src/services/worker/OpenAICompatProvider.js';
 import { resolveOpenAICompatPreset } from '../../src/shared/openai-compat-presets.js';
-
-// iFlytek Spark (Astron MaaS) as a preset of the openai-compatible provider.
 
 const ENV_KEYS = [
   'MEMINDEX_OPENAI_COMPAT_PRESET',
@@ -99,7 +95,6 @@ describe('iFlytek preset', () => {
       preset: resolveOpenAICompatPreset('iflytek'),
       requiresApiKey: true,
     };
-    // Spark streams its reasoning first, in deltas of its own, then the answer.
     const events = [
       { choices: [{ delta: { role: 'assistant', reasoning_content: 'thinking ' } }] },
       { choices: [{ delta: { reasoning_content: 'it over' } }] },

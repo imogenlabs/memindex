@@ -2,9 +2,6 @@ import { beforeAll, describe, expect, it } from 'bun:test';
 import { ModeManager } from '../../src/services/domain/ModeManager.js';
 import { parseAgentXml } from '../../src/sdk/parser.js';
 
-// #3461: an observation written in tags outside the schema (<kind>/<detail>
-// instead of <type>/<title>) is still salvaged into a row, but the parser now
-// says so, so the worker can correct the turn instead of letting the model copy it.
 describe('parseAgentXml schema-drift flag (#3461)', () => {
   beforeAll(() => {
     ModeManager.getInstance().loadMode('code');

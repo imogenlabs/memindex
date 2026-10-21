@@ -5,9 +5,6 @@ import type { InstallOptions } from './commands/install.js';
 
 const args = process.argv.slice(2);
 const firstArg = args[0]?.toLowerCase() ?? '';
-// If the first token is a flag (e.g. `npx memindex --provider claude`),
-// treat the invocation as `install` with those flags. Help/version flags are
-// handled directly so they don't get swallowed by the install path.
 const HELP_OR_VERSION_FLAGS = new Set(['-h', '--help', '-v', '--version']);
 const command =
   firstArg.startsWith('-') && !HELP_OR_VERSION_FLAGS.has(firstArg)
@@ -104,7 +101,6 @@ function parseInstallOptions(argv: string[]): InstallOptions {
   return {
     ide,
     provider: provider as InstallOptions['provider'],
-    // install.ts only defaults the provider when the flag is unset.
     providerSource: provider ? 'flag' : undefined,
     model: flag('model'),
     noAutoStart: values['no-auto-start'] === true,
@@ -115,13 +111,11 @@ function parseInstallOptions(argv: string[]): InstallOptions {
   };
 }
 
-// Commands that change the install or the worker and would otherwise ignore -h/--help
 const HELP_AWARE_COMMANDS = new Set([
   '', 'install', 'update', 'upgrade', 'uninstall', 'remove', 'repair', 'prune', 'start', 'stop', 'restart', 'import', 'export',
 ]);
 
 async function main(): Promise<void> {
-  // `uninstall --help` must show help, not run the uninstall.
   if (HELP_AWARE_COMMANDS.has(command) && args.slice(1).some((arg) => arg === '--help' || arg === '-h')) {
     printHelp();
     return;

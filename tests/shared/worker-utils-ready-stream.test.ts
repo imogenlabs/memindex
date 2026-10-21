@@ -13,27 +13,17 @@ const realSupervisorSnapshot = { ...realSupervisor };
 const realProcessManagerSnapshot = { ...realProcessManager };
 const realHealthMonitorSnapshot = { ...realHealthMonitor };
 
-// Phase 4 (liveness over deadlines): the hook decides "ready / booting /
-// wedged" from ONE GET /api/ready read instead of polling /api/readiness and
-// guessing from uptime. failed ⇒ recycle, close without a terminal phase ⇒
-// recycle, silence (before or after headers) ⇒ recycle only once the same pid
-// stays silent ≥30 s across hooks, ready ⇒ go, progress under a spent budget ⇒
-// leave it alone, 404 ⇒ legacy probe.
-
 const VERSION = '13.4.0';
 const WEDGED_PID = 4343;
 
 type ReadyScenario =
   | { kind: 'phases'; phases: Array<{ phase: string; message?: string }>; then: 'end' | 'hang' | 'ping' }
   | { kind: 'status'; status: number }
-  /** Accepts the connection, never sends response headers (event loop blocked). */
   | { kind: 'no_headers' };
 
 const READY_SUCCESSOR: ReadyScenario = { kind: 'phases', phases: [{ phase: 'starting' }, { phase: 'ready' }], then: 'end' };
 
-/** What the worker currently on the port answers on /api/ready. */
 let wedgedWorkerScenario: ReadyScenario;
-/** What a spawned successor answers on /api/ready. */
 let successorScenario: ReadyScenario = READY_SUCCESSOR;
 let wedgedWorkerAlive = true;
 let successorUp = false;
@@ -76,14 +66,13 @@ const encoder = new TextEncoder();
 const phaseFrame = (phase: string, message?: string) =>
   `event: phase\ndata: ${JSON.stringify({ phase, ...(message ? { message } : {}), version: VERSION, pid: WEDGED_PID })}\n\n`;
 
-/** An SSE body that honours the request's abort signal, like a real socket. */
 function readyStreamResponse(scenario: Extract<ReadyScenario, { kind: 'phases' }>, signal: AbortSignal | null | undefined): Response {
   let pingTimer: ReturnType<typeof setInterval> | null = null;
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       const stop = (reason: unknown) => {
         if (pingTimer) clearInterval(pingTimer);
-        try { controller.error(reason); } catch { /* already closed */ }
+        try { controller.error(reason); } catch { }
       };
       signal?.addEventListener('abort', () => stop(signal.reason), { once: true });
       for (const { phase, message } of scenario.phases) controller.enqueue(encoder.encode(phaseFrame(phase, message)));
@@ -220,7 +209,6 @@ describe('worker readiness via GET /api/ready', () => {
       const startedAt = Date.now();
       expect(await workerUtils.ensureWorkerRunning()).toBe(false);
       const elapsedMs = Date.now() - startedAt;
-      // The 5 s idle window, not the 10 s readiness budget, decided.
       expect(elapsedMs).toBeGreaterThanOrEqual(4_500);
       expect(elapsedMs).toBeLessThan(9_000);
       expect(killCalls).toHaveLength(0);
@@ -287,12 +275,10 @@ describe('worker readiness via GET /api/ready', () => {
       successorScenario = wedgedWorkerScenario;
       const workerUtils = await loadWithOwnedPid();
 
-      // Hook 1: recycles the failing worker; the successor fails the same way.
       expect(await workerUtils.ensureWorkerRunning()).toBe(false);
       expect(killCalls).toHaveLength(1);
       expect(spawnCalls).toHaveLength(1);
 
-      // Hook 2: same bundle, same message ⇒ no kill, no spawn, one error.
       expect(await workerUtils.ensureWorkerRunning()).toBe(false);
       expect(killCalls).toHaveLength(1);
       expect(spawnCalls).toHaveLength(1);
@@ -300,7 +286,6 @@ describe('worker readiness via GET /api/ready', () => {
       expect(JSON.stringify(stormErrors()[0])).toContain('SQLITE_CORRUPT');
       expect(JSON.stringify(stormErrors()[0])).toContain('npx memindex doctor');
 
-      // Hook 3: still refused, but the error is not repeated.
       expect(await workerUtils.ensureWorkerRunning()).toBe(false);
       expect(killCalls).toHaveLength(1);
       expect(stormErrors()).toHaveLength(1);
@@ -324,7 +309,6 @@ describe('worker readiness via GET /api/ready', () => {
       const workerUtils = await loadWithOwnedPid();
 
       expect(await workerUtils.ensureWorkerRunning()).toBe(false);
-      // Reinstall: a new bundle on disk changes the build key.
       writeFileSync(process.env.MEMINDEX_WORKER_SCRIPT_PATH!, '// rebuilt worker bundle, different size\n');
       expect(await workerUtils.ensureWorkerRunning()).toBe(false);
       expect(killCalls).toHaveLength(2);

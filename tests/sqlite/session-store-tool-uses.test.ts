@@ -19,10 +19,6 @@ function hasTable(db: Database, name: string): boolean {
   return (db.query("SELECT name FROM sqlite_master WHERE type='table' AND name = ?").all(name) as unknown[]).length > 0;
 }
 
-/**
- * Seed a pre-v51 database: the constructor chain fills in everything else, but
- * neither `tool_uses` nor the v51 stamp exists yet.
- */
 function seedLegacyDb(db: Database): void {
   db.run(`
     CREATE TABLE IF NOT EXISTS schema_versions (
@@ -82,7 +78,6 @@ describe('SessionStore tool_uses (v51)', () => {
       const columns = toolUsesColumns(db);
       expect(columns).toContain('or_generation_id');
       expect(columns).toContain('or_session_id');
-      // Receipt freeze 2026-09-06: dollars live on OR stamps / the spend log.
       expect(columns).not.toContain('cost_usd');
       expect(columns.some(c => c.includes('cost'))).toBe(false);
       expect(columns.some(c => c.includes('micros'))).toBe(false);
@@ -112,7 +107,6 @@ describe('SessionStore tool_uses (v51)', () => {
       const first = new SessionStore(db);
       first.upsertToolUse(baseInput());
 
-      // Second SessionStore over the same handle re-runs the whole chain.
       const second = new SessionStore(db);
       store = second;
 
@@ -192,7 +186,7 @@ describe('SessionStore tool_uses (v51)', () => {
     });
 
     it('never splits a multi-byte character when truncating', () => {
-      const value = '€'.repeat(MAX_TOOL_PAYLOAD_BYTES); // 3 bytes each
+      const value = '€'.repeat(MAX_TOOL_PAYLOAD_BYTES);
       const truncated = truncatePayload(value);
       expect(truncated).toContain('[truncated:');
       expect(truncated.includes('�')).toBe(false);
@@ -294,7 +288,7 @@ describe('SessionStore tool_uses (v51)', () => {
     it('counts DISTINCT tool_use_id per tool for Receipt tallies', () => {
       store = new SessionStore(new Database(':memory:'));
       store.upsertToolUse(baseInput({ toolUseId: 'a', toolName: 'Read' }));
-      store.upsertToolUse(baseInput({ toolUseId: 'a', toolName: 'Read' })); // replay
+      store.upsertToolUse(baseInput({ toolUseId: 'a', toolName: 'Read' }));
       store.upsertToolUse(baseInput({ toolUseId: 'b', toolName: 'Read' }));
       store.upsertToolUse(baseInput({ toolUseId: 'c', toolName: 'Edit' }));
 

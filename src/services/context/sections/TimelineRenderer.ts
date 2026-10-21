@@ -87,19 +87,10 @@ export function renderAgentTimeline(
   return output;
 }
 
-/**
- * One complete row of the human (terminal) timeline.
- *
- * Row boundaries are kept as data: titles and narratives may contain newlines
- * or text that looks like an observation ID, so rendered lines cannot tell
- * where a complete entry begins or ends. The terminal preview truncates by
- * dropping whole, oldest entries (#4252).
- */
 export interface HumanTimelineEntry {
   day: string;
   file: string | null;
   lines: string[];
-  /** The same row with its time shown, for when it becomes the first visible observation. */
   linesWithTime?: string[];
   summary: boolean;
 }
@@ -144,11 +135,6 @@ export function buildHumanTimelineEntries(
   return entries;
 }
 
-/**
- * Render human entries, restoring the day and file headings and the first
- * observation's time for whichever entries are present, so a list that lost
- * its oldest entries still reads correctly.
- */
 export function renderHumanTimelineEntries(entries: HumanTimelineEntry[]): string[] {
   const lines: string[] = [];
   let day = '';

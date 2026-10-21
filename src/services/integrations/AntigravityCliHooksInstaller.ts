@@ -14,11 +14,6 @@ import { readJsonSafe } from '../../utils/json-utils.js';
 import { injectContextIntoMarkdownFile } from '../../utils/context-injection.js';
 import { ANTIGRAVITY_HOOK_TIMEOUT_MS } from '../../shared/host-hook-limits.js';
 
-// agy hook schema (builtin `agy-customizations/docs/hooks.md`): each top-level
-// key of hooks.json is a hook NAME, mapping to an object of event keys. Only
-// PreToolUse/PostToolUse use the grouped { matcher, hooks } shape; the remaining
-// events are flat arrays of handlers. Handlers carry type/command/timeout only
-// (no per-handler `name`; `timeout` is seconds).
 interface AntigravityHookHandler {
   type?: 'command';
   command: string;
@@ -43,9 +38,6 @@ interface AntigravityHooksConfig {
   [hookName: string]: AntigravityNamedHook;
 }
 
-// Legacy shape written by pre-#4196 installers: top-level keys are EVENT names,
-// every event is wrapped in a {matcher, hooks} group, and the hook is identified
-// by a handler-level `name`. Retained only so merge/uninstall can migrate it.
 interface LegacyAntigravityHookEntry {
   name?: string;
   type?: string;
@@ -63,64 +55,22 @@ interface AntigravitySettingsJson {
   [key: string]: unknown;
 }
 
-// Antigravity CLI (`agy`) shares Gemini CLI's `~/.gemini/` config tree for
-// context (GEMINI.md) and MCP, but — contrary to an earlier assumption — it
-// does NOT read lifecycle hooks from `settings.json`. Confirmed against
-// `agy` 1.2.1 (issue #4057): the CLI loads hook definitions from a dedicated
-// `hooks.json` and fires the `PreToolUse` / `PostToolUse` / `PreInvocation` /
-// `PostInvocation` / `Stop` events (the Gemini-CLI `BeforeTool` / `AfterTool`
-// / `BeforeAgent` / `SessionStart` names do not exist in the binary, so hooks
-// written under those keys never execute).
 const GEMINI_CONFIG_DIR = path.join(homedir(), '.gemini');
-// Legacy path — retained ONLY so uninstall can strip hooks written by prior
-// (pre-#4057) versions that mistakenly registered them here. New installs
-// never write hooks to settings.json.
 const GEMINI_SETTINGS_PATH = path.join(GEMINI_CONFIG_DIR, 'settings.json');
-// The hooks file `agy` actually loads (issue #4057). Lives alongside the
-// already-used `~/.gemini/config/mcp_config.json`.
 const GEMINI_HOOKS_CONFIG_PATH = path.join(GEMINI_CONFIG_DIR, 'config', 'hooks.json');
 const GEMINI_MD_PATH = path.join(GEMINI_CONFIG_DIR, 'GEMINI.md');
 
-// B0 found two real, genuinely ambiguous MCP config paths on a live machine —
-// one already populated (old path), one present but empty (newer path per
-// third-party docs). Dual-write to both until Phase C's hands-on gate
-// resolves which one `agy` actually reads.
 const ANTIGRAVITY_MCP_CONFIG_PATHS = [
   path.join(GEMINI_CONFIG_DIR, 'antigravity', 'mcp_config.json'),
   path.join(GEMINI_CONFIG_DIR, 'config', 'mcp_config.json'),
 ];
 
-// Plural "agents", home-relative — confirmed real and populated in B0 at
-// ~/.agents/rules/. The prior MCP-only ANTIGRAVITY_CONFIG used process.cwd()
-// instead, which a live install test (Phase C) proved wrong: it writes into
-// whatever directory the installer happens to run from rather than the
-// user's actual global rules directory.
 const RULES_CONTEXT_PATH = path.join(homedir(), '.agents', 'rules', 'memindex-context.md');
 
 const HOOK_NAME = 'memindex';
-// agy hook timeouts are in SECONDS ("Execution timeout in seconds. Defaults to
-// 30"). The pre-#4196 installer wrote 10000 here as if it were milliseconds,
-// which agy read as ~2.7 hours instead of 10 seconds. The limit itself lives in
-// host-hook-limits.ts, where the server-runtime SessionStart budget reads it.
 const HOOK_TIMEOUT_SECONDS = ANTIGRAVITY_HOOK_TIMEOUT_MS / 1000;
-// PreToolUse/PostToolUse are the only events that use the grouped
-// { matcher, hooks } shape; the rest are flat handler arrays (agy 1.2.13
-// builtin docs/hooks.md, "Supported Event Types").
 const ANTIGRAVITY_GROUPED_EVENTS = new Set<string>(['PreToolUse', 'PostToolUse']);
 
-// The 5 hook events `agy` 1.2.1 actually fires (issue #4057), mapped to
-// memindex's internal handlers:
-//   - PreInvocation  → context     (inject memory before the agent runs; the
-//                                    adapter emits `injectSteps` on this path)
-//   - PreToolUse     → observation (records tool intent; adapter emits
-//                                    `{"decision":"allow"}` so the call proceeds)
-//   - PostToolUse    → observation (records the tool result)
-//   - PostInvocation → observation (records the assistant response, pulled from
-//                                    the transcript's PLANNER_RESPONSE node)
-//   - Stop           → summarize   (session/turn end → summary)
-// The old Gemini-CLI names (SessionStart/BeforeAgent/AfterAgent/BeforeTool/
-// AfterTool/Notification/PreCompress) are NOT present in the agy binary and
-// were never executed.
 const ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT: Record<string, string> = {
   'PreInvocation': 'context',
   'PreToolUse': 'observation',
@@ -129,13 +79,6 @@ const ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT: Record<string, string> = {
   'Stop': 'summarize',
 };
 
-// `agy` splits a hook command string on spaces and does NOT strip quotes, so a
-// quoted path makes bun receive a literal `"C:/path/bun"` argument and fail
-// with "File not found" (verified on a live install — quoted paths broke every
-// hook with exit status 1). On Windows, a space inside the path can't be
-// quoted away either, so resolve the 8.3 short path to remove the space; if 8.3
-// generation is disabled we fall back to the raw path with a warning rather
-// than blocking the install.
 function toSpaceFreePath(filePath: string): string {
   if (!filePath.includes(' ')) return filePath;
   if (process.platform !== 'win32') {
@@ -175,9 +118,6 @@ function buildHookCommand(
     throw new Error(`Unknown Antigravity CLI event: ${antigravityEventName}`);
   }
 
-  // Emit bare, forward-slashed paths (see toSpaceFreePath): agy does not run the
-  // command through a shell, so quotes are taken literally and backslashes are
-  // fragile.
   const formattedBunPath = toSpaceFreePath(bunPath).replace(/\\/g, '/');
   const formattedWorkerPath = toSpaceFreePath(workerServicePath).replace(/\\/g, '/');
 
@@ -196,11 +136,6 @@ function createHookHandler(
   };
 }
 
-// Build the canonical agy hooks.json fragment for memindex. Top-level key is
-// the hook NAME (`memindex`); each event uses the shape agy expects — grouped
-// (matcher + hooks) for PreToolUse/PostToolUse, flat handler arrays for
-// PreInvocation/PostInvocation/Stop. Exported for the schema contract tests
-// (issue #4196).
 export function buildAntigravityHooksConfig(
   bunPath: string,
   workerServicePath: string,
@@ -240,11 +175,6 @@ function writeAntigravitySettings(settings: AntigravitySettingsJson): void {
   writeFileSync(GEMINI_SETTINGS_PATH, JSON.stringify(settings, null, 2) + '\n');
 }
 
-// Read the standalone `hooks.json` agy loads. Returns the whole file (named
-// hooks → event config). Empty/missing file → {}. Genuinely corrupt (non-empty,
-// unparseable) content throws so we never clobber a user's hand-edited hooks.
-// The on-disk value may still be the legacy event-keyed shape; callers migrate
-// or strip that via stripLegacyEventHooks().
 function readAntigravityHooksConfig(): AntigravityHooksConfig {
   if (!existsSync(GEMINI_HOOKS_CONFIG_PATH)) {
     return {};
@@ -271,10 +201,6 @@ function writeAntigravityHooksConfig(hooksConfig: AntigravityHooksConfig): void 
   writeFileSync(GEMINI_HOOKS_CONFIG_PATH, JSON.stringify(hooksConfig, null, 2) + '\n');
 }
 
-// Merge memindex's named hook into an existing hooks.json, preserving other
-// named hooks the user or other tools registered. For the `memindex` hook the
-// event dimensions we own are replaced (idempotent re-installs), while any
-// other event keys on that named hook are left intact.
 function mergeNamedHook(
   existing: AntigravityNamedHook | undefined,
   incoming: AntigravityNamedHook,
@@ -291,10 +217,6 @@ function mergeNamedHook(
   return merged as AntigravityNamedHook;
 }
 
-// Remove entries written by the pre-#4196 event-keyed layout (top-level keys are
-// event names, handlers carry `name: 'memindex'`). Returns the number of
-// handlers removed. The new layout never has arrays at the top level, so an
-// Array value is unambiguously legacy.
 export function stripLegacyEventHooks(config: AntigravityHooksConfig): number {
   const loose = config as unknown as Record<string, unknown>;
   let removed = 0;
@@ -327,9 +249,6 @@ export function mergeHooksIntoConfig(
 ): AntigravityHooksConfig {
   const config: AntigravityHooksConfig = { ...existingConfig };
 
-  // Migrate any legacy event-keyed memindex entries first so the old and new
-  // layouts never coexist after an upgrade. stripLegacyEventHooks replaces the
-  // affected top-level keys, so the caller's object is left untouched.
   stripLegacyEventHooks(config);
 
   for (const [hookName, incoming] of Object.entries(newHooks)) {
@@ -357,7 +276,6 @@ ${contextEndTag}`;
     return;
   }
 
-  // A block written under the earlier Agent Mem name is renamed in place, not duplicated.
   if (content.includes('<agent-mem-context>')) {
     mkdirSync(GEMINI_CONFIG_DIR, { recursive: true });
     writeFileSync(GEMINI_MD_PATH, content.replace(/<(\/?)agent-mem-context>/g, `<$1memindex-context>`));
@@ -371,13 +289,6 @@ ${contextEndTag}`;
   writeFileSync(GEMINI_MD_PATH, newContent);
 }
 
-// B0 found `~/.gemini/config/mcp_config.json` existing but genuinely empty (0
-// bytes) on a live machine — a fresh placeholder created alongside the CLI's
-// app-data dir, not corrupt data. readJsonSafe (reused by writeMcpJsonConfig)
-// intentionally throws on empty files to prevent data loss on real corruption
-// elsewhere — that contract must stay intact for every other caller. Here we
-// only pre-seed a *zero-byte* file with `{}` immediately before delegating to
-// the shared writer, so an empty placeholder doesn't get misread as corrupt.
 function seedEmptyMcpConfigFile(mcpConfigPath: string): void {
   if (existsSync(mcpConfigPath) && readFileSync(mcpConfigPath, 'utf-8').trim() === '') {
     writeFileSync(mcpConfigPath, '{}\n');
@@ -469,10 +380,6 @@ function writeAntigravityHooksAndSetupContext(mergedHooks: AntigravityHooksConfi
   }
 }
 
-// Same empty-file tolerance as seedEmptyMcpConfigFile above, for read paths
-// (status check + uninstall) that don't go through writeMcpJsonConfig. A
-// genuinely empty file has nothing to lose; readJsonSafe's "corrupt" guard
-// stays fully intact for real (non-empty) malformed content.
 function readMcpConfigTolerantly(mcpConfigPath: string): Record<string, any> {
   if (!existsSync(mcpConfigPath)) return {};
   if (readFileSync(mcpConfigPath, 'utf-8').trim() === '') return {};
@@ -510,8 +417,6 @@ export function uninstallAntigravityCliHooks(): number {
   try {
     removeAntigravityHooksFromHooksConfig();
 
-    // Legacy cleanup: strip hooks that pre-#4057 versions wrote into
-    // settings.json (agy never read them, but leave the user's file tidy).
     if (existsSync(GEMINI_SETTINGS_PATH)) {
       removeAntigravityHooksFromSettings();
     }
@@ -598,8 +503,6 @@ function removeAntigravityHooksFromSettings(): void {
   }
 }
 
-// Count the underlying handler objects in a named hook (used for the uninstall
-// summary so grouped and flat events are both counted).
 function countNamedHookHandlers(namedHook: AntigravityNamedHook): number {
   let count = 0;
 
@@ -620,9 +523,6 @@ function countNamedHookHandlers(namedHook: AntigravityNamedHook): number {
   return count;
 }
 
-// Remove every memindex trace from hooks.json — the named `memindex` hook
-// plus any legacy event-keyed entries — while preserving other hooks/handlers.
-// Exported for tests (issue #4196).
 export function removeMemIndexHooks(
   config: AntigravityHooksConfig,
 ): { config: AntigravityHooksConfig; removed: number } {
@@ -640,10 +540,6 @@ export function removeMemIndexHooks(
   return { config: result, removed };
 }
 
-// What `status` reports for a hooks.json: the events the named `memindex`
-// hook covers, and how many memindex handlers a pre-#4196 install left under
-// top-level event keys. Other tools' entries there are not counted, because
-// re-running install only migrates memindex's. Exported for tests (#4196).
 export function describeAntigravityHooks(
   config: AntigravityHooksConfig,
 ): { installedEvents: string[]; legacyHandlerCount: number } {
@@ -658,7 +554,6 @@ export function describeAntigravityHooks(
     }
   }
 
-  // stripLegacyEventHooks replaces top-level keys on the copy only.
   const legacyHandlerCount = stripLegacyEventHooks({ ...config });
   return { installedEvents, legacyHandlerCount };
 }
@@ -698,9 +593,6 @@ export function checkAntigravityCliHooksStatus(): number {
     }
   }
 
-  // A pre-#4196 install leaves memindex under top-level event keys, which agy
-  // ignores. Point at the migration whenever any are left, including next to a
-  // current install.
   if (legacyHandlerCount > 0) {
     console.log(`Legacy hooks: ${legacyHandlerCount} pre-#4196 event-keyed memindex hook(s) found. Re-run install to migrate them.\n`);
   }

@@ -76,11 +76,6 @@ export function runOneTimeV12_4_3Cleanup(
   }
 }
 
-/**
- * Count the observer-sessions rows and the user_prompts / observations /
- * session_summaries rows that cascade-delete with them. Shared by the
- * read-only dry-run scan and the live purge so both report identical figures.
- */
 function countObserverSessionRows(db: Database): { sessions: number; cascadeRows: number } {
   const sessions = (db.prepare(`SELECT COUNT(*) AS n FROM sdk_sessions WHERE project = ?`).get(OBSERVER_SESSIONS_PROJECT) as { n: number }).n;
   const cascadeRows =
@@ -135,17 +130,6 @@ function executeCleanup(dbPath: string, effectiveDataDir: string, markerPath: st
     const bsize = Number(fsStats.bsize);
     const bavail = Number(fsStats.bavail);
 
-    // Bun <= 1.3.14 on darwin-x64 returns a misaligned statfs struct
-    // (bsize = 0, fields shifted by one slot). Tracking issue:
-    //   https://github.com/oven-sh/bun/issues/31133
-    // Fix landed upstream in:
-    //   https://github.com/oven-sh/bun/pull/31139
-    // and will ship in the next Bun release after 1.3.14. Until then, any
-    // `bavail * bsize` math returns 0 and this gate would permanently skip
-    // the cleanup with a misleading `free=0` error. Treat non-credible
-    // readings (bsize <= 0, bavail < 0, NaN, or non-finite) as "skip the gate" rather
-    // than "disk is full" -- a real out-of-space condition will still
-    // surface from the subsequent VACUUM INTO / copyFileSync.
     if (!Number.isFinite(bsize) || !Number.isFinite(bavail) || bsize <= 0 || bavail < 0) {
       logger.warn(
         'SYSTEM',
@@ -243,7 +227,7 @@ function runObserverSessionsPurge(db: Database, counts: CleanupCounts): void {
   } catch (err: unknown) {
     const error = err instanceof Error ? err : new Error(String(err));
     logger.error('SYSTEM', 'v12.4.3: observer-sessions purge failed, rolling back', {}, error);
-    try { db.run('ROLLBACK'); } catch { /* already rolled back */ }
+    try { db.run('ROLLBACK'); } catch { }
     throw err;
   }
 }
@@ -269,7 +253,7 @@ function runStuckPendingPurge(db: Database, counts: CleanupCounts): void {
   } catch (err: unknown) {
     const error = err instanceof Error ? err : new Error(String(err));
     logger.error('SYSTEM', 'v12.4.3: stuck pending_messages purge failed, rolling back', {}, error);
-    try { db.run('ROLLBACK'); } catch { /* already rolled back */ }
+    try { db.run('ROLLBACK'); } catch { }
     throw err;
   }
 }

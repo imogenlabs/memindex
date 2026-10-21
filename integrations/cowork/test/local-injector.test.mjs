@@ -22,12 +22,7 @@ function runHook(event, input, env) {
   });
 }
 
-// The rule: an agent on a machine with a local memindex install never reads
-// cloud context, and an agent with no local install reads the cloud. The
-// install is an enabled plugin registered in installed_plugins.json with its
-// hook and worker files. The worker's health never decides it.
 const cases = [
-  // No local install: cloud context.
   { name: 'no local install or worker', worker: 'down', cloud: true },
   { name: 'healthy worker without a local install', worker: 'healthy', cloud: true },
   { name: 'enabled cached plugin with unavailable worker', enabled: true, cache: true, worker: 'down', cloud: true },
@@ -38,7 +33,6 @@ const cases = [
   { name: 'registered plugin disabled in settings with unavailable worker', enabled: false, cache: true, registered: true, worker: 'down', cloud: true },
   { name: 'registered plugin disabled in settings with healthy stale worker', enabled: false, cache: true, registered: true, worker: 'healthy', cloud: true },
   { name: 'registered plugin disabled in BOM-prefixed settings', enabled: false, bom: true, cache: true, registered: true, worker: 'healthy', cloud: true },
-  // A local install: no cloud context, whatever the worker's state.
   { name: 'enabled registered plugin with healthy worker', enabled: true, cache: true, registered: true, worker: 'healthy', cloud: false },
   { name: 'enabled registered plugin with unavailable worker (cold start)', enabled: true, cache: true, registered: true, worker: 'down', cloud: false },
   { name: 'enabled registered plugin with unhealthy worker', enabled: true, cache: true, registered: true, worker: 'unhealthy', cloud: false },
@@ -61,7 +55,6 @@ for (const scenario of cases) {
       writeFileSync(join(plugin, 'hooks/hooks.json'), '{}');
       writeFileSync(join(plugin, 'scripts/worker-service.cjs'), '// owned injector fixture');
     }
-    // An uninstall drops the registry entry, and Claude Code stamps the cache copy it no longer loads.
     if (scenario.orphaned) writeFileSync(join(plugin, '.orphaned_at'), String(Date.now()));
     if (scenario.registered) {
       writeFileSync(join(configDir, 'plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'memindex@memindex': [{ installPath: plugin }] } }));
@@ -101,11 +94,7 @@ for (const scenario of cases) {
         CMEM_API_BASE: `http://127.0.0.1:${cloudPort}`, CMEM_API_KEY: 'owned-fixture-key',
         CMEM_USER_ID: 'owned-fixture-user',
       };
-      // bun-runner.js parses settings without stripping a BOM, so it can't see
-      // that opt-out; the hook follows src/shared/plugin-state.ts, which can.
       if (scenario.registered && !scenario.bom) {
-        // Drive the real local launcher. Node is the explicit runtime boundary
-        // for this tiny owned script; no installed plugin or worker is started.
         const fixture = join(home, 'owned-injector.cjs');
         writeFileSync(fixture, 'process.stdout.write("owned injector launched")');
         const launched = await new Promise((resolve, reject) => {

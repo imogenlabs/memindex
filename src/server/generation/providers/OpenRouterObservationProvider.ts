@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { assistantText } from '../../../shared/assistant-text.js';
 import { resolveOpenRouterChatCompletionsUrl } from '../../../shared/openrouter-base-url.js';
 import { openRouterAttributionHeaders, OPENROUTER_APP_URL, OPENROUTER_APP_TITLE } from '../../../shared/openrouter-attribution.js';
@@ -22,46 +20,16 @@ import { readCappedErrorBody } from '../../../shared/capped-error-body.js';
 export interface OpenRouterObservationProviderOptions {
   apiKey: string;
   model?: string;
-  /**
-   * Optional OpenAI-compatible base URL (#2382/#2590/#2622/#2393). When set,
-   * requests POST to `<baseUrl>/chat/completions` (or verbatim if it already
-   * ends in `/chat/completions`). When unset, the default OpenRouter endpoint
-   * is used — behavior unchanged. Examples: https://api.deepseek.com (DeepSeek),
-   * http://localhost:1234/v1 (LM Studio), a custom gateway base.
-   */
   baseUrl?: string;
   maxOutputTokens?: number;
   siteUrl?: string;
   appName?: string;
-  /**
-   * MEMINDEX_OPENROUTER_EXTRA_BODY, parsed: provider-specific request fields
-   * merged into every request, under the worker's rules (protected fields
-   * stay).
-   */
   extraBody?: Record<string, unknown>;
   fetchImpl?: typeof fetch;
 }
 
-/**
- * The server runtime's own default note writer. Picked from six
- * OpenRouter models on 50 real events for the fewest made-up claims, then
- * checked against Claude Haiku 5.5 on the same events and Sonnet 5 on 12 of
- * them: with the grounded prompt it made up a claim in 10-13% of notes,
- * against 44-50% for Haiku and 83% for Sonnet, at about $0.49-0.53 per 1,000
- * notes.
- *
- * Deliberately not the worker's MEMINDEX_OPENROUTER_MODEL default: local
- * installs run the worker, which reads that setting, and stay as they are.
- * MEMINDEX_SERVER_MODEL still overrides this.
- */
 export const SERVER_OPENROUTER_DEFAULT_MODEL = 'openai/gpt-6-luna';
 
-/**
- * Request fields the default model is sent with. Low reasoning effort cut
- * luna's output by a quarter (630 to 473 tokens a note) and lowered, not
- * raised, its made-up-claim rate on the tuning events. An operator's
- * MEMINDEX_OPENROUTER_EXTRA_BODY is merged over it.
- */
 const SERVER_OPENROUTER_DEFAULT_MODEL_BODY: Record<string, unknown> = {
   reasoning: { effort: 'low' },
 };
@@ -90,9 +58,6 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
         cause: new Error('apiKey is required'),
       });
     }
-    // Upstream's retired hosted service is never called, and its keys are
-    // never sent anywhere. The runtime refuses both before it gets here; this
-    // keeps a direct construction just as safe.
     if (isRetiredHostedKey(options.apiKey) || isRetiredHostedUrl(options.baseUrl)) {
       throw new ServerClassifiedProviderError(RETIRED_HOSTED_NOTICE, {
         kind: 'auth_invalid',
@@ -100,9 +65,6 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
       });
     }
     this.apiKey = options.apiKey;
-    // Model is passed verbatim so arbitrary OpenAI-compatible ids work. #2393.
-    // Without one, use the server's own default (never the retired
-    // 'anthropic/claude-3.5-sonnet', which left OpenRouter's catalog).
     this.model = options.model ?? SERVER_OPENROUTER_DEFAULT_MODEL;
     this.apiUrl = resolveOpenRouterChatCompletionsUrl(options.baseUrl);
     this.maxOutputTokens = options.maxOutputTokens ?? 4096;
@@ -118,12 +80,7 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
     context: ServerGenerationContext,
     signal?: AbortSignal,
   ): Promise<ServerGenerationResult> {
-    // The grounded instructions are this provider's alone: it is the hosted
-    // path, and the Claude and Gemini providers keep the standard text.
     const { prompt, skippedAll, noEvents } = buildServerGenerationPrompt(context, { observationStyle: 'grounded' });
-    // Nothing was loaded, so there is nothing to summarise and no question to
-    // ask a model. Answering it anyway bought `<skip_summary />` and recorded
-    // the result as an ordinary completion; the reason below names it instead.
     if (noEvents) {
       return {
         rawText: '<skip_summary reason="no_events_loaded" />',
@@ -213,10 +170,6 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
       model: this.model,
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.3,
-      // Ask for one JSON body, as the worker does (#3668). A gateway that
-      // streams by default answers with text/event-stream, which
-      // response.json() cannot read, and `stream` is protected from the extra
-      // body.
       stream: false,
     }, this.extraBody), this.maxOutputTokens);
   }

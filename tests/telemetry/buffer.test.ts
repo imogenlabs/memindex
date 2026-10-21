@@ -6,19 +6,6 @@ import { postHogCaptureCalls } from '../preload';
 import { __resetTelemetryForTests } from '../../src/services/telemetry/telemetry';
 import { telemetryBuffer } from '../../src/services/telemetry/buffer';
 
-/**
- * TelemetryBuffer unit tests.
- *
- * posthog-node is mocked globally in tests/preload.ts (bunfig.toml preload).
- * We verify buffer behaviour by asserting on postHogCaptureCalls — the same
- * spy array the telemetry-client tests use. Consent is forced on via env vars
- * so captureEvent() passes the consent gate and forwards to the mock client.
- *
- * Phase 2: session_compressed is a PER-SESSION accumulator (keyed by
- * sessionDbId, flushed at session end via flushSession / drainAllSessions /
- * safetyFlush). context_injected stays a TIME-WINDOW rollup drained by flush().
- */
-
 let tempDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
@@ -34,7 +21,6 @@ beforeAll(() => {
   tempDir = mkdtempSync(join(tmpdir(), 'memindex-buffer-test-'));
   process.env.MEMINDEX_DATA_DIR = tempDir;
   process.env.MEMINDEX_TELEMETRY = '1';
-  // MemIndex has no built-in analytics key; sending needs one.
   process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests';
   delete process.env.MEMINDEX_TELEMETRY_DEBUG;
   delete process.env.DO_NOT_TRACK;
@@ -59,10 +45,6 @@ beforeEach(() => {
 afterEach(() => {
   telemetryBuffer.__resetForTests();
 });
-
-// ---------------------------------------------------------------------------
-// flushSession() — per-session session_compressed rollup (Phase 2)
-// ---------------------------------------------------------------------------
 
 describe('flushSession() — observer_turn_rollup', () => {
   it('emits exactly ONE rollup for N records of one session with correct sums and rollup_reason', () => {
@@ -91,14 +73,12 @@ describe('flushSession() — observer_turn_rollup', () => {
       tokens_output: 100,
       cost_usd: 0.005,
       duration_ms: 300,
-      // compression_ms deliberately omitted — must be skipped from avg
       model: 'claude-haiku-3-5',
     });
 
     const emitted = telemetryBuffer.flushSession(SID, 'session_end');
     expect(emitted).toBe(true);
 
-    // Exactly one rollup event for the whole session
     expect(postHogCaptureCalls.length).toBe(1);
     const call = postHogCaptureCalls[0] as { event: string; properties: Record<string, unknown> };
     expect(call.event).toBe('observer_turn_rollup');
@@ -108,9 +88,7 @@ describe('flushSession() — observer_turn_rollup', () => {
     expect(p.total_tokens_input).toBe(3500);
     expect(p.total_tokens_output).toBe(600);
     expect(p.total_cost_usd).toBeCloseTo(0.035, 6);
-    // avg_duration_ms: (800 + 1200 + 300) / 3 = 766.666...
     expect(p.avg_duration_ms).toBeCloseTo(2300 / 3, 4);
-    // avg_compression_ms: only 2 records had it → (400 + 600) / 2 = 500
     expect(p.avg_compression_ms).toBe(500);
     expect(p.outcomes_ok).toBe(2);
     expect(p.outcomes_error).toBe(1);
@@ -119,10 +97,8 @@ describe('flushSession() — observer_turn_rollup', () => {
     expect(p.top_model).toBe('claude-sonnet-4-5');
     expect(typeof p.window_start_ts).toBe('number');
     expect(p.window_start_ts).toBeGreaterThan(0);
-    // Phase 2 metadata
     expect(p.rollup_reason).toBe('session_end');
     expect(p.window_seq).toBe(0);
-    // sessionDbId must NEVER appear in emitted props (map key only)
     expect(p.sessionDbId).toBeUndefined();
   });
 
@@ -143,12 +119,9 @@ describe('flushSession() — observer_turn_rollup', () => {
     expect(postHogCaptureCalls.length).toBe(1);
     const p = (postHogCaptureCalls[0] as { properties: Record<string, unknown> }).properties;
 
-    // rollup `count` is TURNS (records.length); observations_created is the sum
-    // of per-turn observation counts — distinct concepts.
     expect(p.count).toBe(2);
     expect(p.observations_created).toBe(8);
     expect(p.total_cost_usd).toBeCloseTo(0.1, 6);
-    // cost-per-observation is now derivable from the rollup alone.
     expect((p.total_cost_usd as number) / (p.observations_created as number)).toBeCloseTo(0.0125, 6);
     expect(p.obs_type_bugfix).toBe(2);
     expect(p.obs_type_discovery).toBe(3);
@@ -176,9 +149,6 @@ describe('flushSession() — observer_turn_rollup', () => {
     expect(p.outcomes_aborted_deadline_exceeded).toBe(0);
   });
 
-  // The rollup drops per-turn abort_reason, so without its own counter a request
-  // abandoned at the LLM deadline (and possibly still billed upstream) is just
-  // another abort — which is how the 30s-deadline waste went unnoticed after #4125.
   it('counts deadline aborts as a subset of outcomes_aborted', () => {
     const SID = 8;
     telemetryBuffer.record('session_compressed', SID, { outcome: 'aborted', abort_reason: 'deadline_exceeded' });
@@ -211,7 +181,6 @@ describe('flushSession() — observer_turn_rollup', () => {
     telemetryBuffer.record('session_compressed', SID, { outcome: 'aborted', abort_reason: 'auth' });
     telemetryBuffer.flushSession(SID, 'session_end');
 
-    // Survives the scrubber too: the rollup reaches PostHog with the field.
     const p = (postHogCaptureCalls[0] as { properties: Record<string, unknown> }).properties;
     expect(p.outcomes_aborted).toBe(3);
     expect(p.top_abort_reason).toBe('auth');
@@ -251,7 +220,6 @@ describe('flushSession() — observer_turn_rollup', () => {
     expect(p.provider).toBe('claude');
     expect(p.observed_model).toBe('claude-fable-5-1');
     expect(p.observed_billing).toBe('max');
-    // hook varies per turn and is intentionally not carried on the rollup
     expect(p.hook).toBeUndefined();
   });
 
@@ -276,13 +244,11 @@ describe('flushSession() — observer_turn_rollup', () => {
       observed_model: 'claude-sonnet-4-5',
       observed_billing: 'pro',
     });
-    // Mid-session /model switch: the newest value wins.
     telemetryBuffer.record('session_compressed', SID, {
       outcome: 'ok',
       observed_model: 'claude-fable-5-1',
       observed_billing: 'max',
     });
-    // A trailing record with no / empty values must NOT reset what was seen.
     telemetryBuffer.record('session_compressed', SID, {
       outcome: 'aborted',
       observed_model: '',
@@ -304,7 +270,6 @@ describe('flushSession() — observer_turn_rollup', () => {
     telemetryBuffer.record('session_compressed', B, { outcome: 'error', tokens_input: 999 });
     telemetryBuffer.record('session_compressed', A, { outcome: 'ok', tokens_input: 20 });
 
-    // Two live buckets
     expect(telemetryBuffer.__activeSessionBucketCount()).toBe(2);
 
     telemetryBuffer.flushSession(A, 'session_end');
@@ -331,12 +296,9 @@ describe('flushSession() — observer_turn_rollup', () => {
     expect(telemetryBuffer.flushSession(SID, 'session_end')).toBe(true);
     expect(postHogCaptureCalls.length).toBe(1);
 
-    // Second flush — bucket already removed; emits nothing (guards the
-    // deleteSession/removeSessionImmediate double-teardown pair).
     expect(telemetryBuffer.flushSession(SID, 'session_end')).toBe(false);
     expect(postHogCaptureCalls.length).toBe(1);
 
-    // Flushing a never-seen session is also a no-op.
     expect(telemetryBuffer.flushSession(99999, 'session_end')).toBe(false);
     expect(postHogCaptureCalls.length).toBe(1);
   });
@@ -349,10 +311,6 @@ describe('flushSession() — observer_turn_rollup', () => {
     expect(postHogCaptureCalls.length).toBe(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// drainAllSessions() — worker_shutdown
-// ---------------------------------------------------------------------------
 
 describe('drainAllSessions() — worker_shutdown', () => {
   it('flushes ALL active session buckets with rollup_reason worker_shutdown', () => {
@@ -369,7 +327,6 @@ describe('drainAllSessions() — worker_shutdown', () => {
       expect(call.event).toBe('observer_turn_rollup');
       expect(call.properties.rollup_reason).toBe('worker_shutdown');
     }
-    // Map drained — memory released before client shutdown.
     expect(telemetryBuffer.__activeSessionBucketCount()).toBe(0);
   });
 
@@ -379,22 +336,15 @@ describe('drainAllSessions() — worker_shutdown', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// safetyFlush() — over-cap partial rollup with window_seq increment
-// ---------------------------------------------------------------------------
-
 describe('safetyFlush() — over-cap sessions', () => {
   it('emits a partial rollup for an over-count session, bumps window_seq, and re-arms the bucket', () => {
     const SID = 314;
-    // Exceed the hard record cap (SAFETY_MAX_RECORDS = 1000).
     for (let i = 0; i < 1000; i++) {
       telemetryBuffer.record('session_compressed', SID, { outcome: 'ok', tokens_input: 1 });
     }
 
     telemetryBuffer.safetyFlush();
 
-    // One partial rollup, reason safety_flush, window_seq still 0 (the seq of
-    // the window just emitted), count = 1000.
     expect(postHogCaptureCalls.length).toBe(1);
     const p = (postHogCaptureCalls[0] as { properties: Record<string, unknown> }).properties;
     expect(p.rollup_reason).toBe('safety_flush');
@@ -402,8 +352,6 @@ describe('safetyFlush() — over-cap sessions', () => {
     expect(p.count).toBe(1000);
     expect(p.total_tokens_input).toBe(1000);
 
-    // Bucket re-armed in place (NOT removed): map stays bounded, session keeps
-    // accumulating into window_seq 1.
     expect(telemetryBuffer.__activeSessionBucketCount()).toBe(1);
 
     telemetryBuffer.record('session_compressed', SID, { outcome: 'error' });
@@ -414,7 +362,6 @@ describe('safetyFlush() — over-cap sessions', () => {
     expect(p2.window_seq).toBe(1);
     expect(p2.rollup_reason).toBe('session_end');
     expect(p2.count).toBe(1);
-    // Now fully flushed.
     expect(telemetryBuffer.__activeSessionBucketCount()).toBe(0);
   });
 
@@ -426,15 +373,11 @@ describe('safetyFlush() — over-cap sessions', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Consent gate — nothing sent when consent is off
-// ---------------------------------------------------------------------------
-
 describe('consent off ⇒ nothing sent', () => {
   it('emits no events when DO_NOT_TRACK forces consent off', () => {
     const prev = process.env.DO_NOT_TRACK;
     process.env.DO_NOT_TRACK = '1';
-    __resetTelemetryForTests(); // clear cached consent
+    __resetTelemetryForTests();
     try {
       telemetryBuffer.record('session_compressed', 1, { outcome: 'ok' });
       telemetryBuffer.flushSession(1, 'session_end');
@@ -449,10 +392,6 @@ describe('consent off ⇒ nothing sent', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// flush() — context_injected TIME-WINDOW rollup (unchanged path)
-// ---------------------------------------------------------------------------
-
 describe('flush() — context_injected_rollup', () => {
   it('emits one rollup event with correct token sums and averages', () => {
     telemetryBuffer.record('context_injected', null, {
@@ -461,7 +400,7 @@ describe('flush() — context_injected_rollup', () => {
     telemetryBuffer.record('context_injected', null, {
       outcome: 'ok', tokens_injected: 1500, observation_count: 30, tokens_saved_vs_naive: 11000,
     });
-    telemetryBuffer.record('context_injected', null, { outcome: 'error' }); // no tokens/obs — skipped from sums
+    telemetryBuffer.record('context_injected', null, { outcome: 'error' });
 
     telemetryBuffer.flush();
 
@@ -473,7 +412,6 @@ describe('flush() — context_injected_rollup', () => {
     expect(p.count).toBe(3);
     expect(p.total_tokens).toBe(2000);
     expect(p.avg_tokens).toBe(1000);
-    // Injection-side observation accounting folded into the rollup.
     expect(p.total_observations_injected).toBe(42);
     expect(p.total_tokens_saved_vs_naive).toBe(15000);
     expect(p.outcomes_ok).toBe(2);
@@ -487,16 +425,11 @@ describe('flush() — context_injected_rollup', () => {
 
     telemetryBuffer.flush();
 
-    // Only the context_injected rollup — the session bucket survives flush().
     expect(postHogCaptureCalls.length).toBe(1);
     expect((postHogCaptureCalls[0] as { event: string }).event).toBe('context_injected_rollup');
     expect(telemetryBuffer.__activeSessionBucketCount()).toBe(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Empty buckets — no captureEvent call
-// ---------------------------------------------------------------------------
 
 describe('flush() — empty buckets', () => {
   it('emits no events when no records have been buffered', () => {
@@ -505,14 +438,10 @@ describe('flush() — empty buckets', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// start() / stop() interval wiring
-// ---------------------------------------------------------------------------
-
 describe('start() / stop() interval wiring', () => {
   it('is idempotent — calling start() twice does not create two intervals', async () => {
     telemetryBuffer.start(50);
-    telemetryBuffer.start(50); // second call must be a no-op
+    telemetryBuffer.start(50);
 
     telemetryBuffer.record('context_injected', null, { outcome: 'ok', tokens_injected: 1 });
 
@@ -520,7 +449,6 @@ describe('start() / stop() interval wiring', () => {
 
     telemetryBuffer.stop();
 
-    // The interval flushed the time-window record automatically — exactly once.
     expect(postHogCaptureCalls.length).toBe(1);
     expect((postHogCaptureCalls[0] as { event: string }).event).toBe('context_injected_rollup');
   });

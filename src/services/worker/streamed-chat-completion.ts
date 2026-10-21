@@ -1,29 +1,3 @@
-/**
- * The "secret stream" for OpenAI-shaped `/chat/completions` providers
- * (OpenRouter, openai-compatible): the request is sent with `stream: true`, so
- * the backend proves it is alive with every token and every `:` ping, and a
- * silence — not a guessed wall-clock deadline — is what ends a request. The
- * streamed deltas are assembled back into the non-streamed `chat.completion`
- * shape, so callers parse exactly what they parsed before.
- *
- * Outcomes ("never pay twice", retry.ts):
- *  - transport failure (network, idle timeout, stream ended early) before any
- *    output: ambiguous, flagged `failedBeforeOutput` so withRetry may resend it
- *    once against the batch's PaidSendBudget;
- *  - a connection that never opened (refused, unresolvable): the backend cannot
- *    have seen the request, so it is refused before work, retried in place and
- *    charged to nothing;
- *  - the same failure after output started, or an unreadable chunk: an output
- *    failure, never resent;
- *  - an `{error}` object inside the stream: classified exactly like a 200 that
- *    carried one before output started, an output failure after.
- *
- * A backend that ignores `stream: true` and answers with one JSON body is read
- * as before. A strict backend that refuses the streaming fields with a 400 (a
- * refusal before work, so free) is resent once without them, and that endpoint
- * is not asked to stream again for the life of the process.
- */
-
 import { iterateByteStream, readSseEvents } from '../../shared/sse-reader.js';
 import { fetchStreamWithIdleTimeout } from '../../shared/worker-utils.js';
 import { isMaxCompletionTokensCompatibilityError } from '../../shared/openrouter-token-compatibility.js';
@@ -31,17 +5,10 @@ import { ClassifiedProviderError, MAX_ERROR_BODY_BYTES } from './provider-errors
 import { MAX_LLM_TIMEOUT_MS } from './retry.js';
 import { logger } from '../../utils/logger.js';
 
-/** Silence after which a streamed LLM request is given up (no token, no ping). */
 export const DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS = 90_000;
 
 const MIN_LLM_STREAM_IDLE_TIMEOUT_MS = 1_000;
 
-/**
- * MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: how long a streamed request may stay
- * silent. A self-hosted backend that queues requests sends nothing while it
- * waits, so its operator needs a longer allowance than the default (#4737).
- * An unusable value keeps the default rather than failing every request.
- */
 export function resolveStreamIdleTimeoutMs(raw: string | undefined): number {
   const parsed = Number(raw?.trim());
   if (!Number.isInteger(parsed) || parsed < MIN_LLM_STREAM_IDLE_TIMEOUT_MS || parsed > MAX_LLM_TIMEOUT_MS) {
@@ -50,38 +17,25 @@ export function resolveStreamIdleTimeoutMs(raw: string | undefined): number {
   return parsed;
 }
 
-/** `code` on a streamed reply that broke off after output had started. */
 export const STREAM_INTERRUPTED_CODE = 'stream_interrupted';
 
-/** The streamed-request body fields: usage arrives on the final chunk. */
 export const STREAMED_REQUEST_FIELDS = { stream: true, stream_options: { include_usage: true } } as const;
 
-/**
- * Endpoints that refused `stream` / `stream_options` with a 400 during this
- * process. They are sent the plain non-streamed body from then on.
- */
 const endpointsThatRefuseStreaming = new Set<string>();
 
-/** Endpoints already warned about for a stream with no usage chunk; warned once each. */
 const endpointsWarnedForMissingStreamUsage = new Set<string>();
 
-/** A 400 body naming the streaming fields: the endpoint does not accept them. */
 const STREAMING_FIELD_REFUSAL_PATTERN = /\b(stream|stream_options|include_usage)\b/i;
 
 export function isStreamingFieldRefusal(status: number, bodyText: string): boolean {
   return status === 400 && STREAMING_FIELD_REFUSAL_PATTERN.test(bodyText);
 }
 
-/** Test hook: forget which endpoints refused streaming and which were warned about. */
 export function resetStreamingEndpointMemoryForTests(): void {
   endpointsThatRefuseStreaming.clear();
   endpointsWarnedForMissingStreamUsage.clear();
 }
 
-/**
- * Whether requests to this endpoint are streamed. An endpoint that refused the
- * streaming fields earlier in this process is not streamed.
- */
 export function streamsChatCompletion(apiUrl: string): boolean {
   return !endpointsThatRefuseStreaming.has(apiUrl);
 }
@@ -96,11 +50,6 @@ export interface StreamLiveness {
   absoluteCapMs: number;
 }
 
-/**
- * Liveness for one streamed request. A caller racing its own deadline (the
- * field pass) passes it as the absolute cap; otherwise the cap is the largest
- * value MEMINDEX_LLM_TIMEOUT_MS may take — a ceiling, not a guess.
- */
 export function resolveStreamLiveness(
   callerDeadlineMs: number | undefined,
   idleTimeoutMs: number = DEFAULT_LLM_STREAM_IDLE_TIMEOUT_MS,
@@ -118,23 +67,14 @@ export interface ChatCompletionClassifyInput {
 export interface ChatCompletionRequest {
   url: string;
   headers: Record<string, string>;
-  /** The request body without the output cap; `max_tokens` is added here. */
   body: Record<string, unknown>;
   maxOutputTokens: number;
   signal: AbortSignal;
-  /**
-   * Set: stream under these liveness rules (withRetry arms no deadline). Null:
-   * one JSON body under withRetry's per-attempt deadline. Decide it once per
-   * query, so every attempt of one withRetry loop is bounded the same way.
-   */
   liveness: StreamLiveness | null;
-  /** Names the provider in error messages. */
   label: string;
-  /** The provider's classifier, for HTTP errors, network errors and in-stream error objects. */
   classify: (input: ChatCompletionClassifyInput) => ClassifiedProviderError;
 }
 
-/** The non-streamed `chat.completion` shape a streamed reply is assembled into. */
 export interface AssembledChatCompletion {
   id?: string;
   model?: string;
@@ -148,7 +88,6 @@ export interface AssembledChatCompletion {
 export interface ChatCompletionExchange {
   status: number;
   headers: Headers;
-  /** The parsed JSON reply, or the stream assembled into the same shape. */
   body: Record<string, unknown>;
   streamed: boolean;
 }
@@ -181,7 +120,6 @@ function isEventStream(headers: Headers): boolean {
   return (headers.get('content-type') ?? '').toLowerCase().includes('text/event-stream');
 }
 
-/** The text of a content delta: a string, or OpenAI-style text blocks. */
 function deltaText(content: unknown): string {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -212,17 +150,11 @@ async function* responseChunks(response: Response): AsyncGenerator<Uint8Array> {
   yield* iterateByteStream(response.body);
 }
 
-/** Error codes that prove a fetch never reached the backend: Node/undici names, then Bun's. */
 const NEVER_DELIVERED_CODES = new Set([
   'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH',
   'ConnectionRefused', 'FailedToOpenSocket',
 ]);
 
-/**
- * True when a fetch failed before a connection opened (refused, unresolvable,
- * unreachable), looking through `cause` the way undici wraps it. A timeout or
- * a reset after connecting is not this: the backend may have queued the work.
- */
 export function requestNeverDelivered(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
@@ -233,12 +165,6 @@ export function requestNeverDelivered(error: unknown): boolean {
   return false;
 }
 
-/**
- * Send one request. A failure before any response is classified here. A
- * non-streamed send for a caller that owns the deadline (an endpoint that
- * refused streaming) gets no idle window — a JSON reply is silent until done —
- * only the absolute cap.
- */
 async function openExchange(
   request: ChatCompletionRequest,
   body: Record<string, unknown>,
@@ -257,14 +183,11 @@ async function openExchange(
         : { idleTimeoutMs: request.liveness.absoluteCapMs, absoluteCapMs: request.liveness.absoluteCapMs };
       return await fetchStreamWithIdleTimeout(request.url, init, liveness);
     }
-    // Called on globalThis, so a runtime whose fetch needs its receiver gets it.
     const response = await globalThis.fetch(request.url, init);
     return { status: response.status, ok: response.ok, headers: response.headers, chunks: responseChunks(response) };
   } catch (networkError: unknown) {
     const classified = request.classify({ cause: asError(networkError) });
     if (requestNeverDelivered(networkError) && !request.signal.aborted) {
-      // The connection never opened, so the backend cannot have seen the
-      // request: nothing is billed and nothing is charged to the batch (#4737).
       classified.paidSendOutcome = 'refused_before_work';
     } else if (streamThisSend && !request.signal.aborted) {
       classified.failedBeforeOutput = true;
@@ -273,7 +196,6 @@ async function openExchange(
   }
 }
 
-/** Read a non-streamed body: capped for an error, whole for a JSON reply. */
 async function readBodyText(chunks: AsyncIterable<Uint8Array>, maxBytes: number): Promise<string> {
   const decoder = new TextDecoder();
   let text = '';
@@ -288,20 +210,12 @@ async function readBodyText(chunks: AsyncIterable<Uint8Array>, maxBytes: number)
   return text + decoder.decode();
 }
 
-/**
- * POST a chat-completions request and return its reply in the non-streamed
- * shape. Resends once with `max_completion_tokens` when the endpoint refuses
- * `max_tokens` (#4003), exactly as fetchWithOpenRouterTokenCompatibility does
- * for a JSON request, and once without `stream` / `stream_options` when the
- * endpoint refuses those. Both refusals are 400s: refused before work, free.
- */
 export async function sendChatCompletion(request: ChatCompletionRequest): Promise<ChatCompletionExchange> {
   const { max_tokens: _ignoredCap, ...bodyWithoutCap } = request.body;
   const bodies = [
     { ...bodyWithoutCap, max_tokens: request.maxOutputTokens },
     { ...bodyWithoutCap, max_completion_tokens: request.maxOutputTokens },
   ];
-  // Re-read per send: another query may have learned the endpoint refuses streaming.
   let streamThisSend = request.liveness !== null && streamsChatCompletion(request.url);
 
   for (let bodyIndex = 0; bodyIndex < bodies.length; bodyIndex++) {
@@ -317,8 +231,6 @@ export async function sendChatCompletion(request: ChatCompletionRequest): Promis
     } catch (readError: unknown) {
       if (request.signal.aborted) throw readError;
       if (!opened.ok) throw request.classify({ status: opened.status, bodyText: '', headers: opened.headers, cause: asError(readError) });
-      // The response arrived, so the work ran and was billed; only reading its
-      // body failed. Never resent.
       throw outputFailure(`${request.label} response body could not be read: ${asError(readError).message}`, readError);
     }
 
@@ -352,7 +264,6 @@ export async function sendChatCompletion(request: ChatCompletionRequest): Promis
     }
     return { status: opened.status, headers: opened.headers, body: parsed as Record<string, unknown>, streamed: false };
   }
-  // Unreachable: the last body always returns or throws above.
   throw new Error(`${request.label} request produced no reply`);
 }
 
@@ -366,7 +277,6 @@ function rememberEndpointRefusesStreaming(request: ChatCompletionRequest, status
   });
 }
 
-/** Read the SSE reply to the end and assemble it into one chat.completion. */
 async function assembleStream(opened: OpenedExchange, request: ChatCompletionRequest): Promise<AssembledChatCompletion> {
   let content = '';
   let outputStarted = false;
@@ -417,8 +327,6 @@ async function assembleStream(opened: OpenedExchange, request: ChatCompletionReq
       const delta = choice.delta ?? undefined;
       const text = deltaText(delta?.content);
       content += text;
-      // Reasoning and tool-call deltas are billed output too: once any arrived,
-      // a resend would pay for them again.
       if (text || isNonEmpty(delta?.reasoning) || isNonEmpty(delta?.reasoning_content) || isNonEmpty(delta?.tool_calls)) {
         outputStarted = true;
       }
@@ -430,14 +338,10 @@ async function assembleStream(opened: OpenedExchange, request: ChatCompletionReq
     throw transportFailure(streamError, outputStarted, opened, request);
   }
 
-  // A server that closes without `[DONE]` but after a finish_reason finished
-  // its reply; one that closes before either broke off.
   if (!sawDone && finishReason === undefined) {
     throw transportFailure(new Error('stream ended before the reply finished'), outputStarted, opened, request);
   }
 
-  // Some OpenAI-compatible servers ignore stream_options.include_usage. The
-  // reply is still good; token counts and cost are just unknown (never estimated).
   if (!usage && !endpointsWarnedForMissingStreamUsage.has(request.url)) {
     endpointsWarnedForMissingStreamUsage.add(request.url);
     logger.warn('SDK', `${request.label} streamed reply carried no usage chunk; token counts and cost for this endpoint are not recorded`, {
@@ -457,11 +361,6 @@ async function assembleStream(opened: OpenedExchange, request: ChatCompletionReq
   };
 }
 
-/**
- * A stream that broke off (idle timeout, reset, early end). Before any output
- * it is classified like a network error and may be resent once; after output
- * started the work ran and was billed, so it is an output failure.
- */
 function transportFailure(
   cause: unknown,
   outputStarted: boolean,

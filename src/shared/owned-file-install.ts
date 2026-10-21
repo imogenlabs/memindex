@@ -6,7 +6,6 @@ import { removeTree } from './safe-remove.js';
 export interface OwnedFile { name: string; contents: Buffer; }
 
 export function readProjectAttribution(packageRoot: string): OwnedFile[] {
-  // Read both inputs before a caller creates or changes its destination.
   return ['LICENSE', 'NOTICE'].map(name => ({ name, contents: readFileSync(join(packageRoot, name)) }));
 }
 
@@ -18,7 +17,6 @@ function statIfPresent(path: string): ReturnType<typeof lstatSync> | undefined {
   }
 }
 
-/** Replace only an explicit owned set; retain the old files until every rename succeeds. */
 export function replaceOwnedFiles(destination: string, files: OwnedFile[]): void {
   const names = new Set<string>();
   const destinationStat = statIfPresent(destination);
@@ -79,7 +77,6 @@ export function replaceOwnedFiles(destination: string, files: OwnedFile[]): void
     throw failure;
   } finally {
     if (committed || rollbackComplete) {
-      // A cleanup refusal after commit does not turn an installed set into a reported failure.
       try { removeTree(stage, dirname(stage)); }
       catch (error) { logger.warn('SYSTEM', 'Could not remove installation staging directory ' + stage + ': ' + String(error)); }
     }

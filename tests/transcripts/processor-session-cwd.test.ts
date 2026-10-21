@@ -1,8 +1,3 @@
-// R5-3: a transcript turn whose session has no known working directory is
-// skipped, never keyed to the worker's own directory (process.cwd(), which is
-// ~/.memindex). Hosts that report the directory once, on the session's first
-// line (DeepSeek Harness), keep it across a watcher restart through the watch
-// state, and the summarize request carries it for the worker's exclusion check.
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -77,7 +72,6 @@ import { logger } from '../../src/utils/logger.js';
 import { TranscriptEventProcessor } from '../../src/services/transcripts/processor.js';
 import { TranscriptWatcher } from '../../src/services/transcripts/watcher.js';
 
-// DeepSeek Harness shape: the working directory is on the session's first line only.
 const schema: TranscriptSchema = {
   name: 'dsh-cwd-test',
   sessionIdPath: 'session',
@@ -238,7 +232,6 @@ describe('transcript turns need a known working directory (R5-3)', () => {
     first.stop();
     expect(JSON.parse(readFileSync(statePath, 'utf8')).cwds[filePath]).toBe(PROJECT_DIR);
 
-    // The restarted watcher resumes after the line that carried the directory.
     appendFileSync(filePath, `${JSON.stringify(userLine('s2', 'after the restart'))}\n`);
     const restarted = new TranscriptWatcher({ version: 1, watches: [] }, statePath);
     watchers.push(restarted);
@@ -254,7 +247,6 @@ describe('transcript turns need a known working directory (R5-3)', () => {
   for (const format of ['jsonl', 'jsonl.zstd'] as const) {
     it(`captures current and legacy DSH results under the header identity across restart (${format})`, async () => {
       const nativeSchema = JSON.parse(readFileSync(join(__dirname, '../../integrations/dsh/transcript-schema.json'), 'utf8')) as TranscriptSchema;
-      // Current DSH names the file v4, and headless sessions need not be UUIDs.
       const sessionId = 'session-42';
       const filePath = join(tmpRoot, `v4.${format}`);
       const statePath = join(tmpRoot, 'native-state.json');

@@ -4,24 +4,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { removeFromClaudeSettings } from '../src/npx-cli/commands/uninstall.js';
 
-/**
- * Tests for the uninstaller's cleanup of ~/.claude/settings.json.
- *
- * Closes thedotmack/claude-mem#2579: the installer writes
- * env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1" to suppress Claude Code's
- * built-in auto-memory while memindex is active. The uninstaller must
- * remove that key symmetrically so the host CLI's auto-memory is restored
- * to its default state after `memindex uninstall`.
- *
- * Runtime-only — mirrors install-disable-auto-memory.test.ts, using a
- * CLAUDE_CONFIG_DIR override so the user's real settings are never
- * touched. Earlier revisions also had three regex-based source-inspection
- * tests; greptile (PR #2630) flagged them as fragile (the lazy `\n\}`
- * anchor breaks silently on refactors with nested column-0 braces or an
- * indented function declaration), so they were dropped in favour of the
- * behavioural assertions below, which are strictly stronger.
- */
-
 describe('Uninstall: clear Claude Code auto-memory env var', () => {
   describe('removeFromClaudeSettings runtime behavior', () => {
     let tempDir: string;
@@ -45,11 +27,6 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
     });
 
     it('PR #2630: preserves a pre-existing CLAUDE_CODE_DISABLE_AUTO_MEMORY value that is not "1"', () => {
-      // The installer only ever writes the literal token "1" and no-ops if
-      // it already finds "1" present. So during uninstall we only strip the
-      // key when its value is exactly "1" — any other value (e.g. "0" to
-      // force auto-memory ON, or some unrelated truthy token the user set
-      // themselves) is user intent that must be preserved, not clobbered.
       writeFileSync(
         settingsPath,
         JSON.stringify({
@@ -60,7 +37,6 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
 
       removeFromClaudeSettings();
 
-      // No write should have occurred — user's value is untouched.
       const after = readFileSync(settingsPath, 'utf-8');
       expect(after).toBe(before);
       const settings = JSON.parse(after);
@@ -95,7 +71,6 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
 
       const settings = JSON.parse(readFileSync(settingsPath, 'utf-8'));
       expect(settings.env).toBeUndefined();
-      // Other top-level keys must survive
       expect(settings.theme).toBe('dark');
     });
 
@@ -145,7 +120,6 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
 
       removeFromClaudeSettings();
 
-      // File should be untouched (no write occurred).
       const after = readFileSync(settingsPath, 'utf-8');
       expect(after).toBe(before);
     });
@@ -165,7 +139,6 @@ describe('Uninstall: clear Claude Code auto-memory env var', () => {
 
       const settings = JSON.parse(readFileSync(settingsPath, 'utf-8'));
       expect(settings.theme).toBe('dark');
-      // Malformed env value is left alone — we only act on object-shaped envs.
       expect(settings.env).toBe('not-an-object');
     });
   });

@@ -16,7 +16,6 @@ for (const truncated of [false, true]) {
     let server: ReturnType<typeof Bun.serve> | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Load the real logger in its own process with paths isolated before any import.
       const emit = Bun.spawn([process.execPath, '--eval', `
         const { mkdirSync, writeFileSync } = await import('node:fs');
         mkdirSync(process.env.MEMINDEX_DATA_DIR, { recursive: true });

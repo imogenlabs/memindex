@@ -1,10 +1,3 @@
-/**
- * A session that ends mid-tool-call can leave a transcript whose assistant
- * turns are ALL tool_use blocks with no text. The Stop hook then had nothing
- * to summarize and silently skipped the session. extractLastMessageFromJsonl
- * now falls back to naming the most recent turn's tools, and only when no
- * assistant turn carries any text at all.
- */
 import { describe, it, expect } from 'bun:test';
 import { extractLastMessageFromJsonl } from '../../src/shared/transcript-parser.js';
 

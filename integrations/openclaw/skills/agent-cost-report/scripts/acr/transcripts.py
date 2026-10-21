@@ -15,10 +15,9 @@ import platform
 
 from .period import PT, session_block
 
-# copied from parse_transcripts.py:16 and :40 (glob patterns)
 CLAUDE_GLOB = os.path.join("~", ".claude", "projects", "**", "*.jsonl")
 CODEX_GLOB = os.path.join("~", ".codex", "sessions", "**", "*.jsonl")
-DEVICE = "local"  # the collector only ever sees the machine it runs on
+DEVICE = "local"
 
 
 def host_label():
@@ -26,7 +25,6 @@ def host_label():
     return platform.node()
 
 
-# copied from parse_transcripts.py:13-14
 def ts(x):
     return dt.datetime.fromisoformat(x.replace("Z", "+00:00"))
 
@@ -35,7 +33,7 @@ def _project_dir(f, pattern):
     """Project dir = path segment after `/.claude/projects/` (parse_transcripts.py:20).
     For a non-default glob root (tests) the first segment relative to the root is the same thing."""
     if "/.claude/projects/" in f:
-        return f.split("/.claude/projects/")[1].split("/")[0]  # copied from parse_transcripts.py:20
+        return f.split("/.claude/projects/")[1].split("/")[0]
     root = os.path.expanduser(pattern).split("**")[0]
     return os.path.relpath(f, root).split(os.sep)[0]
 
@@ -46,23 +44,21 @@ def collect_claude(s, e, session=None, pattern=CLAUDE_GLOB):
     s/e: aware datetimes (end exclusive), or None when `session` is given (no period filter,
     plan 1.2). Returns (rows, stats)."""
     seen = set(); rows = []; dropped = 0
-    # copied from parse_transcripts.py:16-17 (mtime prefilter); skipped when there is no window
     files = [f for f in glob.glob(os.path.expanduser(pattern), recursive=True)
              if s is None or dt.datetime.fromtimestamp(os.path.getmtime(f), PT) >= s]
     for f in files:
         proj = _project_dir(f, pattern)
         with open(f, encoding="utf-8", errors="ignore") as fh:
-            # copied from parse_transcripts.py:21-38, with the extensions marked (+)
             for line in fh:
                 if '"usage"' not in line: continue
-                if session is not None and session not in line: continue  # (+) cheap --session prefilter
+                if session is not None and session not in line: continue
                 try: d = json.loads(line)
                 except Exception: continue
                 m = d.get("message") or {}
                 u = m.get("usage")
                 if d.get("type") != "assistant" or not u or not d.get("timestamp"): continue
                 sid = d.get("sessionId") or d.get("session_id")
-                if session is not None and sid != session: continue  # (+) --session filter
+                if session is not None and sid != session: continue
                 t = ts(d["timestamp"])
                 if s is not None and not (s <= t < e): continue
                 key = (m.get("id"), d.get("requestId"))
@@ -71,8 +67,8 @@ def collect_claude(s, e, session=None, pattern=CLAUDE_GLOB):
                 cc = u.get("cache_creation") or {}
                 cache_write = u.get("cache_creation_input_tokens", 0) or 0
                 cache_write_1h = cc.get("ephemeral_1h_input_tokens", 0) or 0
-                cw5 = cc.get("ephemeral_5m_input_tokens")  # (+) direct when present
-                cache_write_5m = cw5 if cw5 is not None else cache_write - cache_write_1h  # (+) fallback, weekly_report.py:94
+                cw5 = cc.get("ephemeral_5m_input_tokens")
+                cache_write_5m = cw5 if cw5 is not None else cache_write - cache_write_1h
                 rows.append(dict(src="claude-code", file=f, dir=proj, cwd=d.get("cwd"), session=sid,
                     sidechain=bool(d.get("isSidechain")), model=m.get("model"), ts=t.astimezone(PT).isoformat(),
                     input=u.get("input_tokens", 0) or 0, output=u.get("output_tokens", 0) or 0,
@@ -90,7 +86,7 @@ def collect_codex(s, e, session=None, pattern=CODEX_GLOB):
     rows = []; files_seen = 0
     for f in glob.glob(os.path.expanduser(pattern), recursive=True):
         if s is not None and dt.datetime.fromtimestamp(os.path.getmtime(f), PT) < s: continue
-        if session is not None and os.path.basename(f) != session: continue  # (+) --session filter
+        if session is not None and os.path.basename(f) != session: continue
         files_seen += 1
         prev = dict(input_tokens=0, cached_input_tokens=0, output_tokens=0); model = None
         with open(f, encoding="utf-8", errors="ignore") as fh:
@@ -102,7 +98,7 @@ def collect_codex(s, e, session=None, pattern=CODEX_GLOB):
                 if p.get("type") == "token_count" and p.get("info"):
                     t = ts(d["timestamp"]); u = p["info"].get("total_token_usage") or {}
                     cur = {k: int(u.get(k, 0) or 0) for k in prev}
-                    delta = {k: max(cur[k] - prev[k], 0) for k in prev}; prev = cur       # cumulative counter: growth since the last event
+                    delta = {k: max(cur[k] - prev[k], 0) for k in prev}; prev = cur
                     if not any(delta.values()) or (s is not None and not (s <= t < e)): continue
                     rows.append(dict(src="codex", file=f, dir="codex", cwd=None, session=os.path.basename(f), sidechain=False, model=model,
                         ts=t.astimezone(PT).isoformat(), input=max(delta["input_tokens"] - delta["cached_input_tokens"], 0),

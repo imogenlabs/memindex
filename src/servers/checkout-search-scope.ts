@@ -1,13 +1,5 @@
 import type { ProjectContext } from '../utils/project-name.js';
 
-/**
- * Extend an MCP recall call for the checkout's own project key to every key that
- * checkout reads (gate P2-5). The model only sees the current key, in the
- * SessionStart header, so `project` alone missed the memory the checkout
- * stored before a git-remote slug, an environment or a marker re-keyed it.
- * Calls for any other project, explicit `projects` lists and unscoped
- * calls pass through unchanged.
- */
 export function withCheckoutProjects<T extends { project?: unknown; projects?: unknown }>(
   args: T,
   checkout: Pick<ProjectContext, 'primary' | 'allProjects'>

@@ -5,10 +5,6 @@ const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
 const realChromaMcpManagerSnapshot = { ...realChromaMcpManager };
 let storedDocuments: { ids: string[]; metadatas: Array<Record<string, unknown>> } | null = null;
 
-// Corpus with a sqlite_id shared across document types: observation and
-// session_summary ids overlap, and user_prompt reuses them too (#4682). The
-// fake evaluates the where clause it is given, so a doc_type pushed into it
-// would select differently than the client-side filter must.
 const CORPUS: Record<string, Record<string, unknown>> = {
   'obs_9_narrative': { sqlite_id: 9, doc_type: 'observation' },
   'summary_7_request': { sqlite_id: 7, doc_type: 'session_summary' },

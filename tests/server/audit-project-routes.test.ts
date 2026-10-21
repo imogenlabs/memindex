@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import express from 'express';
@@ -65,7 +63,7 @@ describe('GET /v1/audit and GET /v1/projects/:id', () => {
     const result = await get(`/v1/audit?projectId=${projectA.id}`);
     expect(result.status).toBe(200);
     expect(result.body.audit).toContainEqual(ownAudit);
-    expect(result.body.audit).toHaveLength(2); // The seed action and API-key creation.
+    expect(result.body.audit).toHaveLength(2);
     expect(result.body.audit.every((row: { projectId: string }) => row.projectId === projectA.id)).toBe(true);
   });
 

@@ -59,8 +59,6 @@ for (const succeeds of [true, false]) {
     let socket: WebSocket | undefined;
     let readyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Separate Chrome's cold start from the settings steps. Chrome writes
-      // DevToolsActivePort before it loads the page, so it exists by now.
       await Promise.race([ready, new Promise<never>((_, reject) => {
         readyTimer = setTimeout(() => reject(new Error('Owned browser did not become ready')), 30000);
       })]);
@@ -103,8 +101,6 @@ for (const succeeds of [true, false]) {
       };
       const settle = () => evaluate('new Promise(async resolve => { for(let i=0;i<4;i++) await new Promise(requestAnimationFrame); resolve(true); })');
       const renderDeadline = Date.now() + 10000;
-      // The section toggles sit in the fieldset, which stays disabled until
-      // the settings load; a click before then would be ignored.
       while (!await evaluate('!!document.querySelector(".section-header-btn:not(:disabled)")')) {
         if (Date.now() > renderDeadline) throw new Error('Settings did not load');
         await Bun.sleep(10);

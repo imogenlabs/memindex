@@ -18,7 +18,6 @@ describe('idf', () => {
   });
 
   it('a token present in every record has near-zero discriminating power', () => {
-    // df == N: log(1 + N/(N+0.5)) ≈ log(2) — low, and below a typical veto threshold.
     expect(idf(1000, 1000)).toBeLessThan(idf(10, 1000));
   });
 });
@@ -28,6 +27,6 @@ describe('buildIdfFn', () => {
     const df = new Map<string, number>([['the', 900], ['rdlp-api', 2]]);
     const fn = buildIdfFn((t) => df.get(t) ?? 0, 1000);
     expect(fn('rdlp-api')).toBeGreaterThan(fn('the'));
-    expect(fn('never-seen')).toBeGreaterThan(fn('rdlp-api')); // df=0 → highest
+    expect(fn('never-seen')).toBeGreaterThan(fn('rdlp-api'));
   });
 });

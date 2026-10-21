@@ -1,12 +1,3 @@
-// #2401 — "Include last message" silently no-ops when a cwd component contains
-// a ".". Claude Code encodes its per-project transcript directory by replacing
-// BOTH path separators AND dots with dashes (e.g. /Users/john.doe/proj ->
-// -Users-john-doe-proj). cwdToDashed used to replace only "/", leaving a literal
-// "." in the directory name, so the transcript file was never found.
-//
-// The transcript lookup for a dotted cwd runs against an isolated config dir in
-// include-last-message-underscore-path.test.ts.
-
 import { describe, it, expect } from 'bun:test';
 
 describe('cwdToDashed (#2401)', () => {

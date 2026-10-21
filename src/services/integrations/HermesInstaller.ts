@@ -16,34 +16,14 @@ import {
   type ProviderReceipt,
 } from './hermes-config-yaml.js';
 
-/**
- * Hermes Agent (Nous Research) installer.
- *
- * Hermes finds memory providers in `$HERMES_HOME/plugins/<name>/` (a folder
- * whose `__init__.py` registers a MemoryProvider) and runs the one named by
- * `memory.provider` in `$HERMES_HOME/config.yaml`; MCP servers are listed
- * under `mcp_servers`. This installer:
- *
- *  - copies the provider (integrations/hermes/memindex/) to `$HERMES_HOME/plugins/memindex/`,
- *  - sets `memory.provider: memindex`,
- *  - adds `mcp_servers.memindex` (MemIndex's search tools) unless an entry of
- *    that name is already there and is not ours.
- *
- * A receipt in the plugin folder records what config.yaml held before, so
- * uninstall puts back exactly that and removes only what install added.
- */
-
 export const HERMES_PLUGIN_NAME = 'memindex';
 const OWNED_FILES = ['__init__.py', 'client.py', 'plugin.yaml', 'README.md'];
 const RECEIPT_FILE = '.memindex-install.json';
 
 interface HermesReceipt {
   version: 1;
-  /** Present when install selected the provider. */
   provider?: ProviderReceipt;
-  /** Present when install added (and so owns) mcp_servers.memindex. */
   mcp?: McpReceipt;
-  /** Install wrote config.yaml where Hermes had none. */
   createdConfig?: boolean;
 }
 
@@ -63,9 +43,6 @@ function hermesConfigPath(): string {
   return path.join(hermesHome(), 'config.yaml');
 }
 
-/** The shipped provider. Only the marketplace copy is trusted by default; a
- *  checkout is used only behind the explicit dev opt-in, never process.cwd()
- *  alone (an untrusted repository would become a persistent Hermes plugin). */
 export function findHermesPluginSource(): string | null {
   const roots = [MARKETPLACE_ROOT];
   if (process.env.MEMINDEX_DEV_HOOK_SOURCE === '1') roots.push(process.cwd());
@@ -91,8 +68,6 @@ function readConfig(): string {
 
 function writeConfig(text: string): void {
   const target = hermesConfigPath();
-  // config.yaml can hold credentials: the replacement keeps the file's own
-  // permissions, and is never readable by others while it is being written.
   const mode = existsSync(target) ? statSync(target).mode & 0o777 : 0o600;
   const staging = `${target}.memindex-${process.pid}.tmp`;
   writeFileSync(staging, text, { encoding: 'utf-8', mode: 0o600 });
@@ -101,8 +76,6 @@ function writeConfig(text: string): void {
 }
 
 function mcpEntry(mcpServerPath: string) {
-  // Hermes starts MCP servers with a filtered environment, so a data dir
-  // chosen through the environment is passed on explicitly.
   const env = process.env.MEMINDEX_DATA_DIR ? { MEMINDEX_DATA_DIR: process.env.MEMINDEX_DATA_DIR } : undefined;
   return { command: getNodeAbsolutePath(), args: [mcpServerPath], ...(env ? { env } : {}) };
 }
@@ -119,8 +92,6 @@ export function installHermesIntegration(): number {
   const mcpServerPath = getMcpServerAbsolutePath();
 
   try {
-    // Work out every config change before anything is written, so a config
-    // this installer cannot edit leaves the user's Hermes exactly as it was.
     const previous = readReceipt();
     const configExisted = existsSync(hermesConfigPath());
     const original = readConfig();
@@ -188,7 +159,6 @@ export function uninstallHermesIntegration(): number {
       else if (text !== original) writeConfig(text);
     }
     for (const name of [...OWNED_FILES, RECEIPT_FILE]) rmSync(path.join(directory, name), { force: true });
-    // Python leaves compiled copies of the provider beside it.
     const cache = path.join(directory, '__pycache__');
     if (existsSync(cache)) {
       for (const name of readdirSync(cache)) {

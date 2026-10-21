@@ -1,17 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
-// Legacy compatibility — new clients should use POST /v1/sessions/:id/end directly.
-//
-// Translates the legacy `/api/sessions/summarize` request into a call to
-// EndSessionService. The legacy shape carries `contentSessionId` and an
-// optional `last_assistant_message`; we resolve the server_session by
-// (team, project, external_session_id=contentSessionId), then end it.
-//
-// Re-summarizing the same session collapses to the same outbox row because
-// the (team_id, project_id, source_type='session_summary', source_id)
-// UNIQUE constraint stays in force — exactly the same idempotency guarantee
-// as `/v1/sessions/:id/end`.
-
 import type { Application, Request, Response } from 'express';
 import { z } from 'zod';
 import type { RouteHandler } from '../../services/server/Server.js';
@@ -41,7 +27,6 @@ export class SessionsSummarizeAdapter implements RouteHandler {
   constructor(private readonly options: SessionsSummarizeAdapterOptions) {}
 
   setupRoutes(app: Application): void {
-    // Same permission table as the /v1 routes.
     const writeAuth = requirePostgresPermission(this.options.pool, 'memory.write', {
       authMode: this.options.authMode,
       allowLocalDevBypass: this.options.allowLocalDevBypass,
@@ -67,9 +52,6 @@ export class SessionsSummarizeAdapter implements RouteHandler {
         return;
       }
 
-      // Subagent contexts in legacy code emit summarize calls but the worker
-      // skipped them. We preserve the legacy semantics so existing clients
-      // see the same response shape.
       if (parsed.data.agentId) {
         res.json({ status: 'skipped', reason: 'subagent_context' });
         return;
@@ -138,6 +120,4 @@ export class SessionsSummarizeAdapter implements RouteHandler {
   }
 }
 
-// Side-effect import so PostgresServerSessionsRepository symbol is reachable
-// even when tree-shaking is aggressive in the main bundle.
 void PostgresServerSessionsRepository;

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, describe, expect, it } from 'bun:test';
 import { resolveServerMaxOutputTokens } from '../../../src/server/runtime/create-server-service.js';
 import { OpenRouterObservationProvider } from '../../../src/server/generation/providers/OpenRouterObservationProvider.js';
@@ -49,9 +47,6 @@ describe('OpenRouterObservationProvider max_tokens', () => {
         status: 'processing', idempotencyKey: 'k', bullmqJobId: null, attempts: 1,
         maxAttempts: 3, nextAttemptAtEpoch: null, lockedAtEpoch: null,
       },
-      // One real event: an empty input never reaches the provider (it answers
-      // <skip_summary reason="no_events_loaded" /> itself), so no request —
-      // and no max_tokens — would ever be sent.
       events: [{
         id: 'e', projectId: 'p', teamId: 't', serverSessionId: null, sourceAdapter: 'api',
         sourceEventId: null, idempotencyKey: 'ik-e', eventType: 'tool_use', platformSource: 'claude',

@@ -31,21 +31,12 @@ import { getOrCreateWorkerSecret } from '../../shared/worker-auth.js';
 import { createWorkerWriteAuth } from '../worker/http/worker-write-auth.js';
 import { TERMINAL_INIT_PHASES, type InitPhaseSource, type InitPhaseState } from './init-phase.js';
 
-/**
- * Keep-alive comment cadence on GET /api/ready. Clients treat 5 s of silence
- * as wedged (READY_STREAM_IDLE_TIMEOUT_MS in worker-utils.ts), so the ping
- * must be comfortably shorter than that: equal values would race.
- */
 const READY_STREAM_PING_INTERVAL_MS = 2000;
 
 const INSTRUCTIONS_BASE_DIR: string = path.resolve(__dirname, '../skills/mem-search');
 const INSTRUCTIONS_OPERATIONS_DIR: string = path.join(INSTRUCTIONS_BASE_DIR, 'operations');
 const INSTRUCTIONS_SKILL_PATH: string = path.join(INSTRUCTIONS_BASE_DIR, 'SKILL.md');
 
-// Read on first request, not at import. Hook processes import this module but
-// never serve /api/instructions, so caching at import made every hook spawn
-// read SKILL.md plus every operation file and log boot lines for nothing
-// (#3665).
 let skillMdCache: { text: string | null } | undefined;
 
 function getSkillMd(): string | null {
@@ -118,29 +109,14 @@ export interface AiStatus {
 }
 
 export interface ServerOptions {
-  /** Set only by the local worker. Hosted servers retain their own authentication. */
   localWorkerDataDir?: string;
   getInitializationComplete: () => boolean;
-  /**
-   * Boot progress for GET /api/ready (the worker's InitPhaseTracker). Absent
-   * (server runtime, tests) ⇒ the phase is derived from
-   * getInitializationComplete(): `ready` or `starting`, re-checked on each ping.
-   */
   initPhaseSource?: InitPhaseSource;
-  /** Test hook: /api/ready keep-alive cadence. Default 2000 ms. */
   readyStreamPingIntervalMs?: number;
   getMcpReady: () => boolean;
-  // reason feeds worker_stopped telemetry: 'restart' when the CLI restart
-  // path tags /api/admin/shutdown with ?reason=restart, 'stop' otherwise.
   onShutdown: (reason?: 'stop' | 'restart') => Promise<void>;
   onRestart: () => Promise<void>;
-  /**
-   * Worker only: true while this process is an updated worker in
-   * standby, waiting on a free port for POST /api/admin/promote. /api/health
-   * then carries `standby: true`.
-   */
   isStandby?: () => boolean;
-  /** Worker only: take over the worker port and finish booting. Rejects when it cannot. */
   onPromote?: () => Promise<void>;
   workerPath: string;
   runtime?: string;
@@ -149,41 +125,12 @@ export interface ServerOptions {
   getChromaCrashState?: () => ChromaCrashState | undefined;
   preBodyParserRoutes?: RouteHandler[];
   getQueueHealth?: () => ObservationQueueHealth | null | Promise<ObservationQueueHealth | null>;
-  // #2572 — when true, install a minimal set of hardening response headers
-  // (the same headers helmet's defaults emit) before any route runs. Opt-in so
-  // the in-plugin worker runtime is unchanged; the server runtime sets it.
   securityHeaders?: boolean;
-  /**
-   * Observation TV remote broadcast. When present, a guard runs BEFORE every
-   * other middleware and route: loopback requests are untouched, and non-loopback
-   * requests may reach only /tv, /tv.html, /stream and GET /api/observations, and
-   * only with the shared secret. Absent (the default, and the server runtime's
-   * choice — it has its own API-key auth) ⇒ nothing is mounted and behavior is
-   * unchanged.
-   */
   remoteReadOnly?: RemoteReadOnlyOptions;
-  /**
-   * Worker only: trusted browser origins and Host names (plan-23 step 4). When
-   * present, a DNS-rebinding Host check runs before CORS, and CORS also admits
-   * same-host and explicitly allowlisted origins. The server runtime leaves it
-   * unset: it authenticates with API keys and serves public DNS names.
-   */
   originPolicy?: WorkerOriginPolicy;
-  /**
-   * Hosted server: /api/admin/* also refuses a request that came through a
-   * proxy (forwarding headers, or a Host that is not loopback). Off for the
-   * local worker, whose CLI may be configured with another host name.
-   */
   strictAdminGuard?: boolean;
 }
 
-// #2572 — hand-rolled security headers.
-//
-// We deliberately do NOT add `helmet` as a dependency: it is not currently in
-// package.json, and the only headers we need for the server runtime are a small
-// static set that helmet itself emits by default. Hand-rolling them keeps the
-// dependency surface (and the esbuild bundle) unchanged while still closing the
-// hardening gap. If helmet is ever added for richer policy, this can delegate.
 export function applySecurityHeaders(res: Response): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -192,38 +139,18 @@ export function applySecurityHeaders(res: Response): void {
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   res.setHeader('Origin-Agent-Cluster', '?1');
-  // Helmet removes this fingerprinting header by default.
   res.removeHeader('X-Powered-By');
 }
 
 export interface ServerRouteEntry {
   method: string;
   path: string;
-  /**
-   * The permission action the route's guard checks, read from the
-   * live handler chain (a guard tagged with `.permission`). Null when the
-   * route has no such guard.
-   */
   permission: string | null;
 }
 
 export class Server {
   readonly app: Application;
   private server: http.Server | null = null;
-  /**
-   * The idle-exit monitor's client-activity signals: when a request last
-   * started or finished (epoch ms; null before the first), and how many
-   * requests are still open.
-   *
-   * Counted per request, deliberately NOT per socket. Under Bun the server's
-   * 'connection' event yields wrapper objects with undefined addresses that
-   * never emit 'close', so a socket tally reads as permanently busy on a Bun
-   * install (the runtime memindex ships on) while the OS shows no
-   * connections at all. A request settles on its response's 'finish' or
-   * 'close', or its socket's 'close', the event Bun emits when a streaming
-   * client disconnects (SSEBroadcaster.addClient relies on the same one).
-   * A count that never settles only keeps the worker up, which fails safe.
-   */
   private lastRequestAt: number | null = null;
   private inFlightRequests = 0;
   private readonly options: ServerOptions;
@@ -233,10 +160,6 @@ export class Server {
     this.options = options;
     this.app = express();
     this.app.disable('x-powered-by');
-    // Position zero is load-bearing: /api/auth/*splat (setupPreBodyParserRoutes),
-    // the express.static mount (setupMiddleware), /api/admin/* (setupCoreRoutes)
-    // and every route registered later all mount after this point. Anything
-    // mounted afterwards leaves earlier routes uncovered.
     if (options.localWorkerDataDir !== undefined) {
       this.app.use(createWorkerWriteAuth(getOrCreateWorkerSecret(options.localWorkerDataDir),
         options.originPolicy ?? { allowedOrigins: [], workerHost: 'localhost' }));
@@ -258,11 +181,6 @@ export class Server {
     return this.server;
   }
 
-  /**
-   * Every route the app answers, read from Express's own router rather than
-   * from a hand-kept list. One entry per method and path; a static-file mount
-   * has no path of its own and shows up as GET `<static files>`.
-   */
   listRoutes(): ServerRouteEntry[] {
     const stack = (this.app.router as { stack?: unknown[] } | undefined)?.stack ?? [];
     const routes: ServerRouteEntry[] = [];
@@ -275,8 +193,6 @@ export class Server {
         const permissions = (layer.route.stack ?? [])
           .map(item => (item.handle as { permission?: unknown } | undefined)?.permission)
           .filter((p): p is string => typeof p === 'string');
-        // More than one guard on a route would make "which rule applies" a
-        // question; report it so the census fails instead of guessing.
         const permission = permissions.length === 0 ? null : permissions.join('+');
         for (const method of Object.keys(layer.route.methods)) {
           routes.push({ method: method.toUpperCase(), path: layer.route.path, permission });
@@ -288,26 +204,14 @@ export class Server {
     return routes;
   }
 
-  /**
-   * When a request last started or finished (epoch ms), or null if none has.
-   *
-   * A request that stays open, such as a viewer tab on the SSE stream or a
-   * corpus prime, stamps this only when it starts and when it ends, so the
-   * idle-exit monitor reads it together with getInFlightRequestCount().
-   */
   getLastRequestAt(): number | null {
     return this.lastRequestAt;
   }
 
-  /** Requests that have started and not yet finished or closed. */
   getInFlightRequestCount(): number {
     return this.inFlightRequests;
   }
 
-  /**
-   * Count one request as in flight until its response finishes or its
-   * connection closes, whichever comes first, and stamp both ends.
-   */
   private trackRequestActivity(res: Response): void {
     this.lastRequestAt = Date.now();
     this.inFlightRequests++;
@@ -336,12 +240,7 @@ export class Server {
       };
       const onListening = () => {
         server.off('error', onError);
-        // #3380 — retain the handle only once it is actually listening. A
-        // failed bind (e.g. EADDRINUSE) must never leave a non-listening
-        // handle behind for graceful shutdown to trip on.
         this.server = server;
-        // #3300: stop Windows children from inheriting the listen socket so a
-        // crashed daemon's port frees instead of staying LISTENING under a dead PID.
         clearWindowsListenSocketInherit(server);
         logger.info('SYSTEM', 'HTTP server started', { host, port, pid: process.pid });
         resolve();
@@ -352,26 +251,17 @@ export class Server {
     });
   }
 
-  /** The port the server is listening on, or null before listen(). */
   boundPort(): number | null {
     const address = this.server?.address();
     return address && typeof address === 'object' ? address.port : null;
   }
 
-  /**
-   * Start listening on `port`, then stop accepting on the old one (standby
-   * promotion). A failed bind leaves the old listener serving. Requests
-   * already in flight on the old listener, such as the promote request itself,
-   * still get their answer.
-   */
   async relisten(port: number, host: string): Promise<void> {
     const previous = this.server;
     await this.listen(port, host);
     if (previous && previous !== this.server) {
       previous.close();
       previous.closeIdleConnections?.();
-      // A keep-alive connection from the launcher would otherwise keep the old
-      // port answering; give in-flight answers (the promote reply) time to go out.
       setTimeout(() => previous.closeAllConnections?.(), 1000).unref?.();
     }
   }
@@ -408,11 +298,6 @@ export class Server {
   }
 
   private setupMiddleware(): void {
-    // Idle-exit request tracking, ahead of the body parsers and every route
-    // registered from here on. The remote read-only guard, security headers,
-    // host/CORS guards and the /api/auth routes mount before it (position
-    // zero belongs to the read-only guard), so a request that only they
-    // answer is not counted; none of those stays open.
     this.app.use((_req: Request, res: Response, next: () => void) => {
       this.trackRequestActivity(res);
       next();
@@ -441,8 +326,6 @@ export class Server {
   private setupCors(): void {
     if (this.options.originPolicy) {
       this.app.use(createWorkerHostGuard(this.options.originPolicy));
-      // Every DELETE (memories, sessions, corpora, and any route added later),
-      // not a list of the ones someone remembered.
       this.app.use(createForeignPageDeleteGuard(this.options.originPolicy));
     }
     this.app.use(createCorsMiddleware(this.options.originPolicy));
@@ -452,12 +335,6 @@ export class Server {
     this.options.preBodyParserRoutes?.forEach(handler => handler.setupRoutes(this.app));
   }
 
-  /**
-   * GET /api/ready — SSE boot progress. Sends the current phase at once, then
-   * every transition, with a `: ping` comment between them, and ENDS the
-   * response after `ready` or `failed`. A client that reads silence or a close
-   * without a terminal phase must treat the worker as wedged, never as ready.
-   */
   private handleReadyStream(req: Request, res: Response): void {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -499,9 +376,6 @@ export class Server {
       }
     };
 
-    // Client disconnect: Node emits res 'close'; Bun's node:http does not
-    // (only the socket closes), so listen to both. req 'close' is avoided: on
-    // Node it can fire as soon as a GET body is consumed.
     res.on('close', cleanup);
     socket.on('close', cleanup);
     if (source) unsubscribe = source.subscribeInitPhase(send);
@@ -511,8 +385,6 @@ export class Server {
     pingTimer = setInterval(() => {
       if (finished) return;
       res.write(': ping\n\n');
-      // Without a transition source, the ping tick is the only time the
-      // derived phase can be re-read.
       if (!source) send(readPhase());
     }, this.options.readyStreamPingIntervalMs ?? READY_STREAM_PING_INTERVAL_MS);
   }
@@ -613,8 +485,6 @@ export class Server {
       }
     });
 
-    // The launcher has stopped the old worker; this standby takes
-    // over the worker port. Answered only after the bind succeeded or failed.
     this.app.post('/api/admin/promote', adminGuard, async (_req: Request, res: Response) => {
       if (!this.options.onPromote || !this.options.isStandby?.()) {
         res.status(409).json({ error: 'not_standby', message: 'This worker is not waiting to take over' });
@@ -629,9 +499,6 @@ export class Server {
     });
 
     this.app.post('/api/admin/shutdown', adminGuard, async (req: Request, res: Response) => {
-      // Closed-enum mapping for worker_stopped telemetry: only the exact
-      // 'restart' tag (set by the CLI restart path) upgrades the reason;
-      // anything else stays 'stop'.
       const shutdownReason: 'stop' | 'restart' = req.query.reason === 'restart' ? 'restart' : 'stop';
       const isWindowsManaged = process.platform === 'win32' &&
         process.env.MEMINDEX_MANAGED === 'true' &&
@@ -640,9 +507,6 @@ export class Server {
       if (isWindowsManaged) {
         res.json({ status: 'shutting_down' });
         logger.info('SYSTEM', 'Sending shutdown request to wrapper');
-        // No wrapper in this repo listens for this message (legacy external
-        // path), but forward the reason so a wrapper that does can preserve
-        // shutdown_reason fidelity instead of defaulting to 'stop'.
         process.send!({ type: 'shutdown', reason: shutdownReason });
       } else {
         flushResponseThen(res, { status: 'shutting_down' }, () => this.options.onShutdown(shutdownReason));

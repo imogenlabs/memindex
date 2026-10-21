@@ -17,9 +17,6 @@ function ftsBlockBytes(db: Database): number {
   return row.bytes;
 }
 
-// An observations table with an external-content FTS mirror, churned the way the pre-v53
-// unscoped update trigger did on every bookkeeping write, so the index accumulates
-// delete-marker segments — the #2793 bloat shape.
 function seedBloatedObservationsFts(db: Database): void {
   db.run('PRAGMA journal_mode = WAL');
   db.run('CREATE TABLE observations (id INTEGER PRIMARY KEY, title TEXT, sync_rev INTEGER DEFAULT 0)');
@@ -99,9 +96,8 @@ describe('FTS bloat reclaim', () => {
 
     expect(timer).not.toBeNull();
     expect(timer!.hasRef()).toBe(false);
-    // Nothing ran yet, so nothing may claim it did (gate P2-15).
     expect(existsSync(join(tempDir, RECLAIM_MARKER_FILENAME))).toBe(false);
-    clearTimeout(timer!); // the worker stopped inside the delay
+    clearTimeout(timer!);
 
     const nextStart = scheduleOneTimeFtsBloatReclaim(db, { dataDir: tempDir, startDelayMs: 60_000 });
     expect(nextStart).not.toBeNull();

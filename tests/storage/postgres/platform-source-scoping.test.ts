@@ -238,7 +238,6 @@ describe('server-beta Postgres platform source scoping', () => {
     });
 
     expect(client.calls[0].text).toContain('server_sessions.platform_source = $5');
-    // ASCII-only case folding on both sides, like SQLite's COLLATE NOCASE (#3536).
     expect(client.calls[0].text).toContain(`lower((observations.metadata->>'project') COLLATE "C") = ANY(`);
     expect(client.calls[0].text).toContain('SELECT lower(folder COLLATE "C") FROM unnest($6::text[]) AS folder');
     expect(client.calls[0].values).toEqual([

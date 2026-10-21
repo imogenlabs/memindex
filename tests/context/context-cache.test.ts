@@ -1,12 +1,3 @@
-/**
- * Precomputed SessionStart context (liveness plan, Phase 6).
- *
- * - fillContextPlaceholders is the one fill both the hook and the live route use,
- *   so a cached block filled at T is byte-identical to the live answer at T.
- * - Every write point invalidates and the block re-renders within the debounce.
- * - The hook serves a cached block without calling the worker, falls back to
- *   the live path on a miss or a stale (>24h) file, and never leaks placeholders.
- */
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
@@ -66,8 +57,6 @@ describe('fillContextPlaceholders', () => {
   });
 
   it('leaves placeholder look-alikes from memory text untouched', () => {
-    // An observation can quote anything, including a placeholder's shape; only
-    // placeholders carrying the rendering nonce are filled.
     const injected = `⟦CMEM_NOW_HEADER:000000000000⟧ ⟦CMEM_AGO:000000000000:0000000000001⟧ ⟦CMEM_AGO:99999999999999999999⟧`;
     expect(fillContextPlaceholders(injected, nowEpochMs)).toBe(injected);
     const userCopiedRealPlaceholder = `${CONTEXT_HEADER_TIME_PLACEHOLDER}`;
@@ -76,12 +65,10 @@ describe('fillContextPlaceholders', () => {
   });
 
   it('keeps fitted text within budget once filled', () => {
-    // A relative-time placeholder is never shorter than the duration it becomes.
     for (const ageMs of [0, 59_000, 3_600_000, 47 * 3_600_000, 400 * 86_400_000, nowEpochMs]) {
       expect(relativeTimePlaceholder(nowEpochMs - ageMs).length)
         .toBeGreaterThanOrEqual(describeDuration(ageMs).length);
     }
-    // The header reserve covers the real header time.
     expect(formatHeaderDateTime(new Date(nowEpochMs)).length).toBeLessThanOrEqual(HEADER_TIME_MAX_FILLED_CHARS);
   });
 });
@@ -121,16 +108,10 @@ describe('ContextCacheService invalidation', () => {
   let renders: string[];
   let renderCount: number;
   let tempDir: string;
-  /** When set, each re-render waits on it (an in-flight render a removal can overtake). */
   let renderGate: Promise<void> | null;
 
   const keys = contextCacheKeys([project], 'claude', false);
   const otherKeys = contextCacheKeys(['unrelated-proj'], 'claude', false);
-  /**
-   * Let the debounce timer fire, then wait for the renders it queued. A fixed
-   * sleep alone raced the sequential per-variant renders under a loaded full-suite
-   * run (CI saw only the first of two variants rendered).
-   */
   const waitPastDebounce = async () => {
     await new Promise(resolve => setTimeout(resolve, DEBOUNCE_MS * 4));
     await service.flushPendingRenders();
@@ -149,13 +130,11 @@ describe('ContextCacheService invalidation', () => {
         renders.push(variantKeys.projects.join(','));
         return { body: `render #${renderCount} at ${CONTEXT_HEADER_TIME_PLACEHOLDER}`, cacheable: true };
       },
-      // As projectReadKeys would: a project merged into this one, stored in other casing.
       expandProjectReadKeys: projects => projects.includes(project) ? [...projects, 'Merged-Into-Invalidate-Proj'] : projects,
     });
     service.start();
     service.recordLiveRender(keys, { body: 'live', cacheable: true }, Date.now());
     service.recordLiveRender(otherKeys, { body: 'other', cacheable: true }, Date.now());
-    // A started service re-renders every variant the index remembers; let that settle first.
     await service.flushPendingRenders();
     renders = [];
   });
@@ -296,7 +275,6 @@ describe('ContextCacheService invalidation', () => {
     };
     deleteHandler!({ params: { id: String(observationIds[0]) }, query: {} }, res);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
-    // Inside the debounce window: no re-render yet, and nothing stale to serve.
     expect(fileExistedWhenResponded).toBe(false);
     expect(existsSync(contextCacheFilePath(otherKeys))).toBe(false);
     await waitPastDebounce();
@@ -316,12 +294,10 @@ describe('ContextCacheService invalidation', () => {
     renderGate = new Promise<void>(resolve => { releaseGate = resolve; });
     emitContextInvalidation({ projects: [project] }, 'storeObservations');
     await new Promise(resolve => setTimeout(resolve, DEBOUNCE_MS * 4));
-    // The re-render is now waiting on the gate (it started before the delete).
     emitContextInvalidation('all', 'delete-observation', 'removal');
     expect(existsSync(contextCacheFilePath(keys))).toBe(false);
     renderGate = null;
     releaseGate();
-    // Let the in-flight render finish: it must not write its pre-delete body back.
     await new Promise(resolve => setImmediate(resolve));
     await new Promise(resolve => setImmediate(resolve));
     expect(existsSync(contextCacheFilePath(keys))).toBe(false);
@@ -341,7 +317,6 @@ describe('ContextCacheService invalidation', () => {
 
   it('observer-health writer (banner)', async () => {
     const healthPath = join(tempDir, 'observer-health.json');
-    // Below the threshold the banner stays hidden, so nothing re-renders.
     recordObserverFailure('claude', 'boom', healthPath);
     recordObserverFailure('claude', 'boom', healthPath);
     await waitPastDebounce();
@@ -368,7 +343,6 @@ describe('ContextCacheService invalidation', () => {
   });
 
   it('settings change', async () => {
-    // SettingsRoutes.handleUpdateSettings emits exactly this after persisting.
     await expectRerenderedOnlyFor(() => emitContextInvalidation('all', 'settings'), [project, 'unrelated-proj']);
   });
 
@@ -407,10 +381,6 @@ describe('ContextCacheService invalidation', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Hook: cache hit, miss, stale, colors (worker-utils mocked; nothing is spawned)
-// ---------------------------------------------------------------------------
-
 const HOOK_PROJECTS = ['cache-hook-parent', 'cache-hook-repo'];
 const workerCalls: string[] = [];
 let showTerminalOutput = false;
@@ -426,7 +396,6 @@ mock.module('../../src/shared/hook-settings.js', () => ({
     MEMINDEX_PROVIDER: 'codex',
     MEMINDEX_EXCLUDED_PROJECTS: '',
     MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: 'true',
-    // Endless Mode has its own tests (tests/endless/); here resume and compact take the cache path.
     MEMINDEX_ENDLESS_MODE_ENABLED: 'false',
   }),
 }));
@@ -545,8 +514,6 @@ describe('context hook reads the precomputed block', () => {
     writeContextCache(agentKeys, cachedBody, Date.now());
     writeContextCache(colorKeys, `COLORED ${CONTEXT_HEADER_TIME_PLACEHOLDER}`, Date.now());
     const result = await runHook('/tmp/cache-hook-repo/packages/app');
-    // The model's block does not depend on the directory. The colored one shows
-    // file headings relative to it, so that one is fetched for the new directory.
     expect(workerCalls).toEqual(['/api/context/inject?projects=cache-hook-parent%2Ccache-hook-repo&platformSource=claude&cwd=%2Ftmp%2Fcache-hook-repo%2Fpackages%2Fapp&colors=true']);
     expect(result.hookSpecificOutput?.additionalContext).toContain('- release: updated about 2 hours ago');
     expect(result.systemMessage).toStartWith('LIVE COLORED');
@@ -560,11 +527,6 @@ describe('context hook reads the precomputed block', () => {
     expect(result.systemMessage).toStartWith('LIVE COLORED');
   });
 });
-
-// ---------------------------------------------------------------------------
-// End to end in a child process (own data dir and database, real renderer):
-// live route == cached body + fill, byte for byte; hook from cache, no fetch.
-// ---------------------------------------------------------------------------
 
 const childScript = `
   const FIXED_NOW = 1_790_000_000_000;
@@ -667,30 +629,24 @@ describe('precomputed context end to end', () => {
       if (!line.startsWith('{')) throw new Error(`child failed:\n${stdout}\n${stderr}`);
       const result = JSON.parse(line);
 
-      // The live answer contains real content, and no placeholder ever leaves the worker.
       expect(result.liveAgent).toContain('FIRST_OBSERVATION');
       expect(result.liveAgent).toContain('updated about 2 hours ago');
       for (const text of [result.liveAgent, result.liveColors, result.hookContext, result.hookSystemMessage]) {
         expect(text).not.toContain(PLACEHOLDER_MARKER);
       }
-      // The cached bodies carry placeholders where (and only where) time is formatted.
-      // (The child has its own placeholder nonce, so match the shape.)
       expect(result.agentBody).toMatch(/⟦CMEM_NOW_HEADER:[0-9a-f]{12}⟧/);
       expect(result.agentBody).toMatch(/⟦CMEM_AGO:[0-9a-f]{12}:\d{13}⟧/);
       expect(result.colorBody).toMatch(/⟦CMEM_NOW_HEADER:[0-9a-f]{12}⟧/);
       expect(result.agentRenderedAt).toBe(1_790_000_000_000);
 
-      // Byte-identical: cached body + fill == live render, agent and colors variants.
       expect(result.filledAgent).toBe(result.liveAgent);
       expect(result.filledColors).toBe(result.liveColors);
 
-      // The hook answered from the cache without any request to the worker.
       expect(result.fetchCalls).toBe(0);
       expect(result.hookContext).toBe(`${result.liveAgent.trim()}\n\n${MEMORY_PLUGIN_INSTRUCTIONS}`);
       expect(result.liveAgent).not.toContain(MEMORY_PLUGIN_INSTRUCTIONS);
       expect(result.hookSystemMessage).toStartWith(result.liveColors.trim());
 
-      // A store write re-rendered the cached block.
       expect(result.agentAfterWrite).toContain('SECOND_OBSERVATION');
     } finally {
       rmSync(dataDir, { recursive: true, force: true });

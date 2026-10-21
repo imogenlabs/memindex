@@ -44,7 +44,6 @@ const observation = (id: number, promptNumber: number | null, title: string, nar
 describe('Endless Mode bottle: compact mid-turn', () => {
   it('keeps the unfinished turn\'s assistant text word for word and leaves tool traffic out', async () => {
     const dir = makeTempDir('render-midturn');
-    // The last line is half-written, as when Claude Code is still appending.
     const path = writeTranscript(join(dir, `${SESSION_ID}.jsonl`), midTurnCompactedSession(), '{"type":"assistant","message":{"content":[{"type":"text","text":"TORN');
     const transcript = await readTranscriptConversation(path);
 
@@ -60,7 +59,6 @@ describe('Endless Mode bottle: compact mid-turn', () => {
     expect(bottle.markdown).not.toContain('THINKING-NEVER-RENDERED');
     expect(bottle.markdown).not.toContain('COMPACT-SUMMARY-NEVER-RENDERED');
     expect(bottle.markdown).not.toContain('TORN');
-    // The unfinished turn is the last thing in the record.
     const lastUser = bottle.markdown.lastIndexOf('Now move the tokenizer');
     const lastReply = bottle.markdown.lastIndexOf('Moving the tokenizer now');
     expect(lastUser).toBeGreaterThan(-1);
@@ -101,7 +99,6 @@ describe('Endless Mode bottle: compact mid-turn', () => {
       line('a1', 'p1', assistantText('Added the login page.')),
       line('p2', 'a1', userPrompt('ABANDONED: switch everything to tabs')),
       line('a2', 'p2', assistantText('ABANDONED: switched to tabs.')),
-      // /rewind to after a1, then a different request:
       line('p3', 'a1', userPrompt('Now add a logout button')),
       line('a3', 'p3', assistantText('Added the logout button.')),
     ]);
@@ -304,7 +301,6 @@ describe('Endless Mode bottle: reconstructed (transcript gone)', () => {
 
   it('orders everything by prompt number and places loose observations by time', () => {
     const md = rendered().markdown;
-    // The first prompt also opens the file as the original request; compare the message itself.
     const at = (text: string) => md.lastIndexOf(text);
     expect(at('[#10]')).toBeLessThan(at('First: build the importer'));
     expect(at('First: build the importer')).toBeLessThan(at('[#11]'));

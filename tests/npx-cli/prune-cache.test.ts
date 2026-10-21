@@ -11,11 +11,6 @@ import {
   DEFAULT_CACHE_RETENTION,
 } from '../../src/npx-cli/utils/prune-cache.js';
 
-/**
- * A cache version directory as the installer leaves it: the plugin files with
- * a worker script and a package.json declaring one dependency. `complete`
- * installs that dependency; a fresh copy has none until "Setting up runtime".
- */
 function writeCacheVersion(root: string, version: string, complete: boolean): void {
   const versionDir = join(root, version);
   mkdirSync(join(versionDir, 'scripts'), { recursive: true });
@@ -71,8 +66,6 @@ describe('planCachePrune', () => {
   });
 
   it('does not let an orphaned newest directory consume a retention slot', () => {
-    // 13.26.0 is orphaned: the resolver ignores it, so it must not displace a
-    // usable rollback version. Keep the two newest usable ones and prune the orphan.
     const { keep, prune } = planCachePrune(
       ['13.26.0', '13.25.0', '13.24.0'],
       2,
@@ -117,7 +110,6 @@ describe('prunePluginCache', () => {
     for (const version of ['13.24.0', '13.25.0', '13.26.0']) {
       mkdirSync(join(root, version));
     }
-    // Claude Code stamps the superseded newest directory as orphaned.
     writeFileSync(join(root, '13.26.0', '.orphaned_at'), '');
 
     const result = prunePluginCache({ cacheRoot: root, keepCount: 2 });
@@ -140,9 +132,6 @@ describe('prunePluginCache — never deletes the install that can still start a 
   });
 
   it('keeps the only dependency-complete version while the newer copies still lack dependencies', () => {
-    // The installer prunes right after copying 13.26.0 and before "Setting up
-    // runtime" installs its dependencies; 13.25.0 is a failed earlier install.
-    // Keeping just the newest two deleted 13.24.0, the only copy that could run.
     root = mkdtempSync(join(tmpdir(), 'memindex-prune-working-'));
     writeCacheVersion(root, '13.26.0', false);
     writeCacheVersion(root, '13.25.0', false);
@@ -158,7 +147,6 @@ describe('prunePluginCache — never deletes the install that can still start a 
   it('keeps the version the worker resolver picks, even outside the newest two', () => {
     root = mkdtempSync(join(tmpdir(), 'memindex-prune-resolved-'));
     for (const version of ['13.20.0', '13.24.0', '13.25.0', '13.25.1']) writeCacheVersion(root, version, true);
-    // resolveWorkerScript() honors this override first: every launcher spawns it.
     process.env.MEMINDEX_WORKER_SCRIPT_PATH = join(root, '13.20.0', 'scripts', 'worker-service.cjs');
 
     const result = prunePluginCache({ cacheRoot: root, keepCount: 2 });
@@ -171,7 +159,6 @@ describe('prunePluginCache — never deletes the install that can still start a 
     root = mkdtempSync(join(tmpdir(), 'memindex-prune-outside-'));
     writeCacheVersion(root, '13.25.0', false);
     const outside = { scriptPath: join(tmpdir(), 'elsewhere', '13.20.0', 'scripts', 'worker-service.cjs'), version: '13.20.0' };
-    // No cache copy is complete, so the newest installed one stands in.
     expect(workingCacheVersions(root, outside)).toEqual(['13.25.0']);
   });
 });
@@ -193,7 +180,6 @@ describe('planPluginCachePrune', () => {
     const { keep, prune } = planPluginCachePrune(root, 2);
     expect(prune).toEqual(['13.26.0']);
     expect(keep).toEqual(['13.25.0', '13.24.0']);
-    // Preview only — nothing deleted.
     expect(existsSync(join(root, '13.26.0'))).toBe(true);
   });
 });
@@ -234,8 +220,6 @@ describe('readRegisteredCacheVersions', () => {
   });
 
   it('keeps a downgraded registered install that is older than the newest two', () => {
-    // Downgrade with the worker stopped: Claude Code loads 13.20.0, which is
-    // outside the newest-2 budget. Deleting it would break the registered install.
     const registryPath = writeRegistry(JSON.stringify({
       plugins: { 'memindex@memindex': [{ installPath: join(root, 'cache', '13.20.0') }] },
     }));

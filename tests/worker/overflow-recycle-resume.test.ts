@@ -37,7 +37,6 @@ function makeSession(): ActiveSession {
   };
 }
 
-/** Let the deferred resume timer (setTimeout 0) run. */
 function nextTick(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 5));
 }
@@ -76,33 +75,11 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
     resetDependencyStatusesForTesting();
   });
 
-  // #2756 round-3 review finding (important) — this file drives
-  // SessionRoutes.ensureGeneratorRunning() for real, which runs the real
-  // (unmocked) generator-exit handling; the "does not resume on a quota
-  // pause" test below legitimately arms the real, module-level
-  // quota-cooldown singleton as a side effect of that exit path, and (like
-  // every other test here) relies on the NEXT test's own `beforeEach`
-  // rather than cleaning up immediately — verified: adding
-  // guardSharedQuotaCooldownSingleton's per-test before/after assertion to
-  // this file (tried and reverted) false-positives on exactly that
-  // legitimate, by-design behavior. Without this `afterAll`, a leftover
-  // armed cooldown would still be sitting there for whichever OTHER file
-  // runs next in the same `bun test` process — this file shares that
-  // singleton with tests/worker/quota-cooldown.test.ts (which already
-  // carries this same afterAll) and
-  // tests/worker/http/routes/session-routes-provider-switch.test.ts (guarded
-  // via tests/shared/quota-cooldown-singleton-guard.ts). Matches the
-  // existing precedent in quota-cooldown.test.ts rather than a per-test
-  // guard, since only file-boundary cleanup is safe here.
   afterAll(() => {
     resetQuotaCooldownsForTesting();
   });
 
   it('starts a replacement generation without waiting for another captured tool call', async () => {
-    // The failure this guards: recycling resets the claimed batch to pending and
-    // aborts, but the documented restart path needs a LATER ingest. On the last
-    // observation of a session no later ingest arrives, so that work would sit
-    // in the pending buffer forever and never be recorded.
     const session = makeSession();
     let starts = 0;
 
@@ -112,7 +89,6 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
         session.abortReason = 'overflow:recycle';
         return;
       }
-      // The replacement generation stays alive.
       await new Promise<void>(() => {});
     });
 
@@ -136,7 +112,6 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
     await session.generatorPromise;
     await nextTick();
 
-    // Exactly one start: giving up must stay given up, or the pause is not a pause.
     expect(starts).toBe(1);
   });
 
@@ -156,10 +131,6 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
     expect(starts).toBe(1);
   });
 
-  // The guard aborts with 'quota:<window>:<kind>' (ClaudeProvider); the exit
-  // path books that kind and takes the guard's own words from the shared
-  // store, so the ledger and the cooldown never call a reserve pause a spent
-  // allowance.
   it('books a reserve-threshold abort as the guard pause it was, in the ledger and the cooldown', async () => {
     const session = makeSession();
     const savedSevenDay = globalRateLimitStore.get('seven_day');
@@ -184,14 +155,11 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
       expect(stats().finalizeCalls).toBe(0);
       expect(stats().removed).toBe(0);
     } finally {
-      // The store and the health ledger are process-wide: put both back.
       globalRateLimitStore.restoreForTesting('seven_day', savedSevenDay);
       observerHealth.recordObserverSuccess();
     }
   });
 
-  // The kind travels on the reason, so a snapshot that changed before the
-  // generator exited cannot reclassify the abort.
   it('keeps a provider refusal booked as exhausted after the snapshot changed', async () => {
     const session = makeSession();
     const savedSevenDay = globalRateLimitStore.get('seven_day');
@@ -214,7 +182,6 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
     }
   });
 
-  // Quota prose is the provider's own refusal, whichever provider wrote it.
   it('books quota prose from a non-Claude provider as a spent allowance, not ambiguous', () => {
     const pause = quotaPauseForExit('openrouter', 'quota:observer_text');
     expect(pause).toEqual({ kind: 'quota_exhausted', message: OBSERVER_TEXT_QUOTA_MESSAGE });
@@ -262,7 +229,6 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
     await session.generatorPromise;
     await nextTick();
 
-    // Finalizing would drop the batch the recycle just reset to pending.
     expect(stats().finalizeCalls).toBe(0);
     expect(stats().removed).toBe(0);
     expect(stats().active).toBe(session);
@@ -274,7 +240,6 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
 
     beforeEach(() => {
       requestedDelays = [];
-      // Run the 30s resume delay immediately, but record that it was asked for.
       globalThis.setTimeout = ((fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
         if (ms === RESPONSE_STALL_RESUME_DELAY_MS) {
           requestedDelays.push(ms);
@@ -314,8 +279,6 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
       expect(requestedDelays).toEqual([RESPONSE_STALL_RESUME_DELAY_MS]);
       expect(starts).toBe(2);
       expect(session.consecutiveResponseStalls).toBe(1);
-      // The stall parked the work as a response stall; the resumed generator
-      // then cleared the pause.
       expect(pausedWhenScheduled).toBe('response_stall');
       expect(session.pausedReason).toBeNull();
       expect(stats().finalizeCalls).toBe(0);
@@ -338,7 +301,6 @@ describe('observer resumes itself after recycling its conversation (#3800)', () 
       expect(requestedDelays).toEqual([]);
       expect(starts).toBe(1);
       expect(session.pausedReason).toBe('transport');
-      // Still preserved for the next hook event rather than finalized.
       expect(stats().finalizeCalls).toBe(0);
       expect(stats().active).toBe(session);
     });

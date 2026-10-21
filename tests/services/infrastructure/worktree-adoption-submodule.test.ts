@@ -1,8 +1,3 @@
-// #2842 + #2864 interaction: submodules get the same `parent/leaf` composite
-// key as worktrees, but they are NOT listed by `git worktree list`. The orphan
-// sweep treats any composite key with no live worktree as orphaned, so a live,
-// actively-used submodule must not be mistaken for a removed worktree and
-// folded into its superproject.
 import { afterAll, afterEach, describe, expect, it, mock } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
@@ -151,16 +146,9 @@ describe('live submodules are not orphans (#2842 + #2864)', () => {
     expect(mergedInto(fx.dbPath, fx.obsId)).toBeNull();
   }, 30_000);
 
-  // A submodule's --git-common-dir is `<super>/.git/modules/<name>`, not
-  // `<super>/.git`, so repo discovery has to walk back past `/.git/modules/`
-  // to reach the superproject root. Without that, a session that only ever ran
-  // inside a submodule contributes no discoverable repo and the superproject's
-  // own orphans are never swept.
   it('discovers the superproject from a submodule-only session cwd', async () => {
     const fx = buildFixture();
 
-    // An orphaned worktree of the SUPERPROJECT — only reachable if discovery
-    // resolves `react` from the submodule cwd recorded above.
     const goneWorktree = path.join(tempRoot!, 'gone-wt');
     git(fx.superproject, 'worktree', 'add', '-b', 'gone', goneWorktree);
     const store = new SessionStore(fx.dbPath);
@@ -171,7 +159,6 @@ describe('live submodules are not orphans (#2842 + #2864)', () => {
     git(fx.superproject, 'worktree', 'remove', '--force', goneWorktree);
     git(fx.superproject, 'worktree', 'prune');
 
-    // Only the submodule cwd is on record — no session ever ran in `react`.
     const check = new SessionStore(fx.dbPath);
     const cwds = (check.db.prepare(
       "SELECT DISTINCT cwd FROM sdk_sessions WHERE cwd IS NOT NULL AND cwd != ''"

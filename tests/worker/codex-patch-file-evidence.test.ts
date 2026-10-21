@@ -12,8 +12,6 @@ import { ModeManager } from '../../src/services/domain/ModeManager.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import type { DatabaseManager } from '../../src/services/worker/DatabaseManager.js';
 
-// Current Codex PostToolUse contract: https://learn.chatgpt.com/docs/hooks#posttooluse
-// Producer: openai/codex codex-rs/core/src/tools/handlers/apply_patch.rs post_tool_use_payload.
 const hookFixture = JSON.parse(readFileSync(new URL('../fixtures/codex/post-tool-use-apply-patch.json', import.meta.url), 'utf8'));
 
 describe('Codex hook patch file evidence', () => {
@@ -50,7 +48,7 @@ describe('Codex hook patch file evidence', () => {
           getChromaSync: () => null } as unknown as DatabaseManager;
         const manager = new SessionManager(db);
         let priorContext: IngestContext | null = null;
-        try { priorContext = requireIngestContext(); } catch { /* no prior fixture */ }
+        try { priorContext = requireIngestContext(); } catch { }
         cleanup.push(() => setIngestContext(priorContext as IngestContext));
         setIngestContext({ dbManager: db, sessionManager: manager,
           eventBroadcaster: { broadcastObservationQueued() {} } as any,

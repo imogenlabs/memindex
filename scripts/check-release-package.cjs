@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-// Release gate for the public npm package.
-//
-// The source repository is private; what strangers get is the `npm pack`
-// tarball. This reads that exact tarball (not the source tree, because `files`
-// and .npmignore decide what ships) and fails when it carries:
-//   - a file that must never ship (env files, keys, maintainer notes),
-//   - something shaped like a credential,
-//   - a path or host from the maintainer's own machines and network,
-//   - the old product names, except the legacy identifiers and license
-//     attributions listed in old-name-allowlist.cjs with the reason each stays.
-//
-// Usage:
-//   node scripts/check-release-package.cjs <memindex-x.y.z.tgz>
-//   node scripts/check-release-package.cjs --self-test
-//
-// --self-test packs small fixtures that each break one rule and proves the gate
-// fails on every one of them and passes a clean one. A gate that has never been
-// seen to fail cannot be told apart from one that cannot fail.
 
 const { spawnSync } = require('child_process');
 const fs = require('fs');
@@ -49,18 +31,14 @@ const SECRETS = [
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'private key block'],
 ];
 
-// Machines, accounts and network addresses that must not ship. Placeholder
-// users such as /Users/u in test fixtures are fine and are not listed.
 const PRIVATE_PATHS = [
   [/\/Users\/(?!(?:u|user|username|you|name|example|runner|shared)\b)[A-Za-z][\w.-]*\//, 'personal home directory'],
   [/\/Volumes\/Workspace\b/, 'workspace path'],
-  [/\b192\.168\.\d{1,3}\.\d{1,3}\b/, 'private LAN address'],
-  [/\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b/, 'tailnet address'],
+  [/\b192\.168\.\d{1,3}\.(?!0\b)\d{1,3}\b(?!\/)/, 'private LAN address'],
+  [/\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.(?!100\.(?:100|200)\b)\d{1,3}\.\d{1,3}\b/, 'tailnet address'],
   [/\.config\/(keen|forgejo|cloudflare)\b/, 'credential store path'],
 ];
 
-// The old names, the attribution files and the identifiers that stay for
-// existing installs are kept in one list, shared with the source-tree gate.
 const {
   OLD_NAMES,
   ATTRIBUTION_FILES,
@@ -152,7 +130,6 @@ function packFixture(dir, files) {
 }
 
 function selfTest() {
-  // Assembled at run time so this file does not trip a secret scanner itself.
   const fakeGithubToken = ['ghp', '_', 'A'.repeat(36)].join('');
   const cases = [
     { name: 'clean package', files: { 'README.md': 'MemIndex keeps memory.\n', 'NOTICE': 'Claude-Mem attribution\n', 'plugin/x.js': 'process.env.CLAUDE_MEM_DATA_DIR;\n' }, fails: false },
@@ -160,6 +137,9 @@ function selfTest() {
     { name: 'old name in user-facing text', files: { 'README.md': 'Formerly claude-mem.\n' }, fails: true },
     { name: 'legacy identifier in prose', files: { 'README.md': 'Set CLAUDE_MEM_DATA_DIR.\n' }, fails: true },
     { name: 'credential', files: { 'plugin/config.js': `const t = "${fakeGithubToken}";\n` }, fails: true },
+    { name: 'home network host', files: { 'dist/x.js': '"http://192.168.1.20:8080"\n' }, fails: true },
+    { name: 'tailnet host', files: { 'dist/x.js': '"http://100.72.5.9:8080"\n' }, fails: true },
+    { name: 'network range in library code', files: { 'dist/x.js': '["192.168.0.0/16","100.100.100.200"]\n' }, fails: false },
     { name: 'workspace path', files: { 'dist/x.js': '"/Volumes/Workspace/repos/agent-mem"\n' }, fails: true },
     { name: 'env file', files: { 'plugin/.env': 'X=1\n' }, fails: true },
     { name: 'install script', files: { 'package.json': JSON.stringify({ name: 'memindex', version: '0.0.0', scripts: { postinstall: 'node x.js' } }) }, fails: true },

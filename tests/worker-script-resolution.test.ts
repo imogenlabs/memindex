@@ -9,12 +9,6 @@ import {
 } from '../src/shared/worker-utils.js';
 import { buildCodexWindowsCommand, buildShellCommand } from '../src/build/hook-shell-template.js';
 
-// Regression tests for the 2026-07-22 restart storm: the worker-script
-// resolver ranked plugin cache dirs by directory mtime, so Claude Code
-// stamping the OLD version dir with .orphaned_at made it "newest" and every
-// restart respawned the stale worker under a newer plugin, forever. The
-// resolver must rank by version, never mtime, and must skip orphaned dirs.
-
 const tmpRoots: string[] = [];
 
 afterAll(() => {
@@ -73,7 +67,6 @@ describe('compareVersionsDescending', () => {
 describe('cacheWorkerScriptCandidates', () => {
   test('excludes .orphaned_at-stamped version dirs even when their mtime is newest', () => {
     const cacheRoot = makeCacheRoot();
-    // The storm layout: the orphan stamp made 13.11.0 the newest dir by mtime.
     makeVersionDir(cacheRoot, '13.11.0', { orphaned: true, mtimeSecondsAgo: 0 });
     makeVersionDir(cacheRoot, '13.12.0', { mtimeSecondsAgo: 600 });
 
@@ -99,7 +92,6 @@ describe('cacheWorkerScriptCandidates', () => {
 describe('selectWorkerScript', () => {
   test('picks the highest version regardless of directory mtime', () => {
     const cacheRoot = makeCacheRoot();
-    // No orphan stamps at all: even then, a newest-mtime old dir must lose.
     makeVersionDir(cacheRoot, '13.11.0', { mtimeSecondsAgo: 0 });
     const newestScript = makeVersionDir(cacheRoot, '13.12.0', { mtimeSecondsAgo: 600 });
 

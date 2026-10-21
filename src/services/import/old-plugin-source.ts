@@ -5,33 +5,10 @@ import { LATEST_SCHEMA_VERSION, SQLITE_BUSY_TIMEOUT_MS } from '../sqlite/connect
 import { normalizeStoredPromptText } from '../sqlite/prompt-storage.js';
 import { ImportSourceError, type ImportPayload } from './import-payload.js';
 
-/**
- * Reads the memory database of the plugin MemIndex grew from so
- * `memindex import` can copy it across.
- *
- * MemIndex shares that database's whole schema history, so every version the
- * SessionStore migration chain knows is readable here. The chain itself is not
- * run on the source: its early table rebuilds (v7, v9) assume the v17 column
- * names, so it cannot carry a pre-v17 database to the current shape in one go.
- * Instead each table is read by what its columns are actually called, using
- * the renames the chain records (v17: claude_session_id -> content_session_id,
- * sdk_session_id -> memory_session_id), with columns added after the source's
- * version read as empty.
- *
- * Versions: tables for sessions, observations and summaries arrived in schema
- * v4 (v1-v3 stored memory in a different shape and cannot be read); prompts
- * arrived in v10. The newest readable version is LATEST_SCHEMA_VERSION.
- *
- * The source is never opened by SQLite where it lives: its files are copied
- * into a scratch folder and only the copy is opened. Opening even read-only can
- * leave -wal/-shm files beside a database, and the source must stay untouched.
- */
-
 export const OLDEST_READABLE_SCHEMA_VERSION = 4;
 const CONCEPT_PREFIX_NORMALIZED_VERSION = 49;
 const SNAPSHOT_ATTEMPTS = 3;
 
-/** The SQLite companion files a database may have beside it. */
 const COMPANION_SUFFIXES = ['', '-wal', '-journal'] as const;
 
 function fileStamp(path: string): string {
@@ -43,22 +20,14 @@ function fileStamp(path: string): string {
   }
 }
 
-/**
- * Copy the database (and its WAL or rollback journal, which may hold its most
- * recent writes) into a folder under `scratchDir`. Retried when the files change while being
- * copied; a source that keeps changing is still in use and is refused.
- */
 export function snapshotOldPluginDatabase(dbFile: string, scratchDir: string): string {
   return snapshotDatabaseFiles(dbFile, scratchDir,
     'Your existing memory changed while it was being read, so something is still using it. ' +
     'Close the memory plugin you used before (and the apps running it), then run the import again.');
 }
 
-/** The copy behind snapshotOldPluginDatabase, for any SQLite database whose files must not be opened in place. */
 export function snapshotDatabaseFiles(dbFile: string, scratchDir: string, busyMessage: string): string {
   for (let attempt = 0; attempt < SNAPSHOT_ATTEMPTS; attempt++) {
-    // A fresh folder each attempt: a journal copied by a failed attempt must
-    // never sit beside a later copy, where SQLite would roll the copy back with it.
     const attemptDir = join(scratchDir, `attempt-${attempt}`);
     mkdirSync(attemptDir);
     const copy = join(attemptDir, 'source.db');
@@ -82,7 +51,6 @@ function tableColumns(db: Database, table: string): Columns {
   return new Set((db.query(`PRAGMA table_info(${quoteIdentifier(table)})`).all() as Array<{ name: string }>).map(col => col.name));
 }
 
-/** The first of `names` the table has, as a select expression, or NULL. */
 function column(columns: Columns, ...names: string[]): string {
   const found = names.find(name => columns.has(name));
   return found ? quoteIdentifier(found) : 'NULL';
@@ -118,7 +86,6 @@ function versionError(version: number | null, stamp: number): ImportSourceError 
   return null;
 }
 
-/** v49 dropped the "type:" prefix from concept tags; older rows still carry it. */
 function stripConceptPrefixes(concepts: unknown): unknown {
   if (typeof concepts !== 'string' || !concepts.includes(':')) return concepts;
   try {
@@ -140,11 +107,6 @@ function capPrompt(text: unknown): unknown {
 
 type Row = Record<string, unknown>;
 
-/**
- * Read every session, prompt, observation and summary from a snapshot made by
- * snapshotOldPluginDatabase, shaped as the store's import methods take them.
- * Refuses, with a plain message, a database whose version it cannot read.
- */
 export function readOldPluginSnapshot(snapshotPath: string): { payload: ImportPayload; schemaVersion: number } {
   const db = new Database(snapshotPath);
   try {
@@ -249,8 +211,6 @@ export function readOldPluginSnapshot(snapshotPath: string): { payload: ImportPa
     let prompts: Row[] = [];
     if (promptCols) {
       const promptContent = column(promptCols, 'content_session_id', 'claude_session_id');
-      // A prompt's platform comes from its session: by session_db_id once v34
-      // added it, by content id before (when every session was Claude's).
       const platform = sessionPlatform === 'NULL'
         ? "'claude'"
         : promptCols.has('session_db_id')
@@ -273,16 +233,6 @@ export function readOldPluginSnapshot(snapshotPath: string): { payload: ImportPa
   }
 }
 
-/**
- * Old databases hold observations and summaries whose session row is gone
- * (written while foreign keys were off, #3378). They are still the user's
- * memory, so each orphaned session id has a minimal completed session ready,
- * the same stub the migration chain creates before its rebuilds
- * (repairOrphanedSessionParents). These are not rows of the source: the
- * importer adds one only when a row it is inserting needs it (see
- * MemoryRowImporter), never for memory MemIndex already holds. Its content id
- * is the memory id, so a second import finds it again.
- */
 function stubSessionsForOrphans(sessions: Row[], children: Row[][]): Row[] {
   const known = new Set(sessions.map(session => session.memory_session_id).filter(id => typeof id === 'string'));
   const stubs = new Map<string, Row>();

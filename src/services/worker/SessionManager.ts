@@ -19,9 +19,6 @@ const defaultTransportResumeClock: TransportResumeClock = {
   clearTimeout: timer => clearTimeout(timer),
 };
 
-// The nominal interval stops at the largest supported request timeout.
-// Jitter remains after that cap so sessions that failed together do not
-// synchronize their probes during a shared provider outage.
 export const MAX_TRANSPORT_RESUME_BASE_DELAY_MS = MAX_LLM_TIMEOUT_MS;
 
 export function transportResumeDelayMs(consecutivePauses: number): number {
@@ -50,7 +47,6 @@ export class SessionManager {
   private activeTransportResume: ReadyTransportResume | null = null;
   private deletingSessions = new Set<number>();
   private transportResumeDispositionEpochs = new WeakMap<ActiveSession, number>();
-  /** Sessions that already used their one summarize rescue (#3419). */
   private readonly summarizeRescues = new Set<number>();
 
   constructor(
@@ -68,14 +64,6 @@ export class SessionManager {
     this.generatorStarter = starter;
   }
 
-  /**
-   * Write down what became of buffered tool uses, so a restart can tell work
-   * that was never sent (replay it) from work that was sent, parked or
-   * consumed (never replay it). Best effort by design: the in-memory buffer
-   * keeps working when the write fails, and a missed write only costs the
-   * restart-time recovery of that one tool use. Returns false when the write
-   * threw; the claim path refuses to send on that (see claimForSend).
-   */
   private recordDisposition(
     sessionDbId: number,
     messages: readonly PendingMessage[],
@@ -96,13 +84,6 @@ export class SessionManager {
     }
   }
 
-  /**
-   * Write `sent` for a message that was just claimed, before it can go out.
-   * If the row cannot be written, the claim is released and nothing is sent: a
-   * request whose durable row still says `pending` could be sent again by the
-   * next restart after it was billed. The message stays pending in the buffer
-   * and the resume sweep tries again.
-   */
   private claimForSend(sessionDbId: number, session: ActiveSession, message: PendingMessageWithId): boolean {
     if (this.recordDisposition(sessionDbId, [message], 'sent', [null, 'pending'])) return true;
     session.claimedMessageIds = session.claimedMessageIds.filter(id => id !== message._persistentId);
@@ -110,12 +91,6 @@ export class SessionManager {
     return false;
   }
 
-  /**
-   * Park the last-sent batch when its PaidSendBudget is spent: it is never
-   * resent, by any path, and stays visible in the buffer (getParkedMessages)
-   * until the session ends, while newer work keeps flowing. Returns the ids
-   * parked; none when the budget has a send left or the batch was stored.
-   */
   parkBatchOnSpentPaidSendBudget(session: ActiveSession): number[] {
     const budget = session.paidSendBudget;
     if (!budget || budget.hasRemainingPaidSend()) return [];
@@ -135,21 +110,11 @@ export class SessionManager {
     return parkedMessageIds;
   }
 
-  /**
-   * Operator-consented recovery for parked batches (#4737): hand a parked
-   * batch's messages back to the pending pool and start a generator. The
-   * automatic paths never unpark ("never pay twice" — the earlier send may
-   * already have been billed), so this one exists for when an operator decides
-   * the work is worth a possible second bill. Parking cleared the batch's
-   * PaidSendBudget, so the re-claimed head gets a fresh one by the usual
-   * keyed-by-head rule. Returns the ids returned to the pending pool.
-   */
   resendParkedBatch(sessionDbId: number): number[] {
     const session = this.sessions.get(sessionDbId);
     if (!session || this.deletingSessions.has(sessionDbId)) return [];
     const unparkedMessageIds = this.buffer.unpark(sessionDbId);
     if (unparkedMessageIds.length === 0) return [];
-    // The operator consented to the resend, so a restart before it goes out replays it.
     this.recordDisposition(sessionDbId, this.buffer.getMessagesByIds(sessionDbId, unparkedMessageIds), 'pending', ['parked']);
     logger.warn('SESSION', 'Parked batch returned to the queue by operator request; it will be sent with a fresh paid-send budget', {
       sessionId: sessionDbId,
@@ -160,12 +125,9 @@ export class SessionManager {
     return unparkedMessageIds;
   }
 
-  /** Resume preserved transport work without requiring another hook from the IDE. */
   scheduleTransportResume(sessionDbId: number): void {
     const session = this.sessions.get(sessionDbId);
     if (!session || this.deletingSessions.has(sessionDbId)) return;
-    // A resume resends the batch; one whose budget is spent is parked instead,
-    // and only work behind it, if any, is resumed.
     this.parkBatchOnSpentPaidSendBudget(session);
     if (this.buffer.getPendingCount(sessionDbId) === 0) return;
     if (!this.generatorStarter) {
@@ -202,15 +164,11 @@ export class SessionManager {
       && this.buffer.getPendingCount(ready.sessionDbId) > 0;
   }
 
-  /** Start one unattended probe at a time; ready sessions retain FIFO order. */
   private pumpTransportResumes(): void {
     if (this.activeTransportResume) return;
     while (this.transportResumeReady.length > 0) {
       const ready = this.transportResumeReady.shift()!;
       if (!this.canResumeTransport(ready)) continue;
-      // A hook already restarted this session. Do not occupy the automatic
-      // probe slot, but watch its completion. An explicit pause decision
-      // clears the state, so it cannot rearm after the generator settles.
       if (ready.session.generatorPromise) {
         this.rearmAfterRunningGenerator(ready, ready.session.generatorPromise);
         continue;
@@ -229,7 +187,6 @@ export class SessionManager {
           if (this.activeTransportResume !== ready) return;
           const generator = ready.session.generatorPromise;
           if (!generator) {
-            // Quota and overflow admission can decline without a generator exit.
             this.finishTransportResume(ready);
             return;
           }
@@ -250,9 +207,6 @@ export class SessionManager {
         this.rearmAfterRunningGenerator(ready, current);
         return;
       }
-      // A failed finalizer can leave its already-settled promise in the
-      // session. It no longer owns the generator slot, so clear that stale
-      // reference before scheduling the next attempt.
       if (current === running) ready.session.generatorPromise = null;
       try {
         this.scheduleTransportResume(ready.sessionDbId);
@@ -267,8 +221,6 @@ export class SessionManager {
   private finishTransportResume(ready: ReadyTransportResume): void {
     if (this.activeTransportResume !== ready) return;
     this.activeTransportResume = null;
-    // A declined start has no exit to schedule its next attempt. A completed
-    // generator may have scheduled a new state; the identity check excludes it.
     try {
       if (this.canResumeTransport(ready) && !ready.state.timer
         && !ready.session.generatorPromise) {
@@ -404,7 +356,7 @@ export class SessionManager {
     session = {
       sessionDbId,
       contentSessionId: dbSession.content_session_id,
-      memorySessionId: null,  // Always start fresh - SDK will capture new ID
+      memorySessionId: null,
       project: suppliedProject || dbSession.project,
       platformSource: dbSession.platform_source,
       observedModel: dbSession.observed_model ?? undefined,
@@ -418,13 +370,13 @@ export class SessionManager {
       cumulativeOutputTokens: 0,
       earliestPendingTimestamp: null,
       claimedMessageIds: [],
-      conversationHistory: [],  // Initialize empty - will be populated by agents
-      currentProvider: null,  // Will be set when generator starts
+      conversationHistory: [],
+      currentProvider: null,
       consecutiveRestarts: 0,
       consecutiveInvalidOutputs: 0,
       consecutiveContextOverflows: 0,
-      lastGeneratorActivity: Date.now(),  // Initialize for stale detection (Issue #1099)
-      pendingAgentId: null,   // Subagent identity carried from the most recent claimed message
+      lastGeneratorActivity: Date.now(),
+      pendingAgentId: null,
       pendingAgentType: null,
       pausedReason: null
     };
@@ -458,11 +410,6 @@ export class SessionManager {
     return this.deletingSessions.has(sessionDbId);
   }
 
-  /**
-   * Synchronous on purpose: when this returns the message is in the buffer,
-   * so ingest can record the hook-spool hand-off before any await (and before
-   * the generator kick) — see HookSpool.drain.
-   */
   queueObservation(sessionDbId: number, data: ObservationData, enqueuedAtEpochMs?: number): number {
     let session = this.sessions.get(sessionDbId);
     if (!session) {
@@ -497,7 +444,6 @@ export class SessionManager {
     return messageId;
   }
 
-  /** Synchronous on purpose — see queueObservation. */
   queueSummarize(
     sessionDbId: number,
     lastAssistantMessage?: string,
@@ -533,21 +479,9 @@ export class SessionManager {
     return this.buffer.clear(sessionDbId);
   }
 
-  /**
-   * Release the claimed batch. `nothingReachedTheModel` is for a caller that
-   * knows the batch was never billed: a recycle before the request went out, or
-   * a refusal for being too long. Without it the batch only goes back to
-   * `pending` durably when a provider that counts its sends made none.
-   */
   async resetProcessingToPending(sessionDbId: number, options: { nothingReachedTheModel?: boolean } = {}): Promise<number> {
     const session = this.sessions.get(sessionDbId);
     if (session) {
-      // A batch goes back to `pending` only when a provider that counts its
-      // sends (it created the batch's PaidSendBudget) made none: a quota or
-      // auth refusal, a rate limit. Everything else stays `sent`. The Claude
-      // feed hands prompts to its SDK without a budget, so a missing budget
-      // proves nothing about what reached the model, and a restart must not
-      // send a possibly billed batch again.
       const budget = session.paidSendBudget;
       const noPaidSendMade = options.nothingReachedTheModel === true
         || (budget !== undefined
@@ -580,8 +514,6 @@ export class SessionManager {
         state.timer = undefined;
         state.pauses = 0;
       }
-      // The generator can remain alive for its idle window after draining
-      // queued work. Free the shared probe slot as soon as it is done sending.
       if (this.buffer.getPendingCount(sessionDbId) === 0) this.clearTransportResume(sessionDbId);
     }
     return confirmed;
@@ -601,16 +533,11 @@ export class SessionManager {
     const priorTransportPauses = this.transportResumes.get(sessionDbId)?.pauses;
     const priorAbortCategory = (session.abortReason ?? '').split(':')[0];
     let dispositionEpoch: number | undefined;
-    // Fence delayed transport callbacks before the async teardown can yield.
     this.deletingSessions.add(sessionDbId);
     try {
       this.clearTransportResume(sessionDbId);
       dispositionEpoch = this.transportResumeDispositionEpochs.get(session);
 
-      // Phase 2: emit this session's single observer_turn_rollup at session end,
-      // while the session still exists. flushSession removes the bucket, so the
-      // matching call in removeSessionImmediate (or a re-entry here) is a safe
-      // no-op. Never throws — telemetry is fire-and-forget.
       telemetryBuffer.flushSession(sessionDbId, 'session_end');
 
       const sessionDuration = Date.now() - session.startTime;
@@ -670,9 +597,6 @@ export class SessionManager {
         project: session.project
       });
     } finally {
-      // A teardown failure leaves the session and its buffered work alive.
-      // Release the deletion fence and restore only a pre-existing transport
-      // pause; quota/auth pauses must continue to wait for their own trigger.
       const stillCurrent = this.sessions.get(sessionDbId) === session;
       const currentAbortCategory = (session.abortReason ?? '').split(':')[0];
       if (stillCurrent && session.abortReason === 'shutdown') session.abortReason = null;
@@ -683,8 +607,6 @@ export class SessionManager {
         && !['quota', 'auth', 'overflow', 'provider_switch'].includes(priorAbortCategory)
         && !['quota', 'auth', 'overflow', 'provider_switch'].includes(currentAbortCategory)
         && !this.transportResumes.has(sessionDbId) && this.buffer.getPendingCount(sessionDbId) > 0) {
-        // scheduleTransportResume increments pauses; retain the original
-        // backoff position rather than treating teardown as a new failure.
         this.transportResumes.set(sessionDbId, { pauses: Math.max(0, priorTransportPauses - 1) });
         try {
           this.scheduleTransportResume(sessionDbId);
@@ -701,9 +623,6 @@ export class SessionManager {
     const session = this.sessions.get(sessionDbId);
     if (!session) return;
 
-    // Phase 2: same session-end rollup as deleteSession. Whichever teardown
-    // path runs first flushes; flushSession removes the bucket so the second is
-    // a no-op (guards against the deleteSession/removeSessionImmediate pair).
     telemetryBuffer.flushSession(sessionDbId, 'session_end');
 
     if (session.respawnTimer) {
@@ -722,7 +641,6 @@ export class SessionManager {
     });
   }
 
-  /** Parked batches end with their session like the rest of the RAM buffer; say so rather than drop them silently. */
   private logParkedMessagesEndingWithSession(sessionDbId: number): void {
     const parkedMessages = this.buffer.getParkedMessages(sessionDbId);
     if (parkedMessages.length === 0) return;
@@ -759,25 +677,6 @@ export class SessionManager {
     return this.sessions.size;
   }
 
-  /**
-   * True when any in-memory session saw message/generator activity at or
-   * after the cutoff — the idle-exit monitor's session signal.
-   *
-   * Deliberately NOT a session count: a session that merely EXISTS is not
-   * activity. A standing memory seat registered at boot (Grok Bot awareness
-   * registers one), or a session idling between prompts, would hold
-   * `sessions.size` above zero for the life of the worker and make the
-   * worker permanently un-idleable. lastGeneratorActivity is stamped at
-   * session creation and refreshed as the generator drains messages, so this
-   * answers "did any session do work recently?" instead of "are any sessions
-   * registered?". Queued-but-unprocessed work is a separate signal
-   * (getTotalQueueDepth).
-   *
-   * A running generator is activity however old its last message: it may be
-   * waiting on an observer reply with nothing left in the buffer (the
-   * bare-prompt init turn). It cannot pin the worker awake for long, since a
-   * generator with no messages ends after IDLE_TIMEOUT_MS (3 min).
-   */
   hasSessionActivitySince(cutoffMs: number): boolean {
     for (const session of this.sessions.values()) {
       if (session.generatorPromise || session.lastGeneratorActivity >= cutoffMs) return true;
@@ -785,23 +684,6 @@ export class SessionManager {
     return false;
   }
 
-  /**
-   * Snapshot paused in-memory work without loading sessions or changing the buffer.
-   * The automatic sweep resumes only pauses that time heals, each paced or
-   * capped where it is armed. A rate-limit pause is retried like a quota pause:
-   * the breaker it armed paces it. The sweep leaves a session to a resume it
-   * scheduled for itself, too: a rate limit must not be retried before its
-   * Retry-After.
-   *
-   * It leaves out pauses that a retry on a timer cannot heal. Each one waits
-   * for the next captured event or an operator retry (`POST /api/processing`)
-   * until the per-reason resume scheduler gives it a bounded retry:
-   *  - a setup failure (`setup_required`), until the Claude CLI or the data
-   *    directory is repaired. The start gate rechecks it on the next event;
-   *  - an observer that spent its overflow recycles (`overflowPausedUntilMs`):
-   *    a message that fits no generation aborts again on every retry, which
-   *    the sweep repeated every cooldown, forever.
-   */
   getResumableSessionIds(includeOperatorOnly: boolean = false): number[] {
     const automaticallyRetryable = new Set([null, undefined, 'quota', 'rate_limit', 'overflow', 'provider_switch', 'response_stall']);
     return Array.from(this.sessions.values())
@@ -832,7 +714,6 @@ export class SessionManager {
       session = this.initializeSession(sessionDbId);
     }
 
-    // Re-yield anything a prior generator pass claimed but did not confirm.
     await this.resetProcessingToPending(sessionDbId);
 
     for await (const message of this.buffer.drain({
@@ -846,9 +727,6 @@ export class SessionManager {
       }
     })) {
       session.claimedMessageIds.push(message._persistentId);
-      // Fail closed: end this pass rather than send what could not be recorded
-      // as sent. The pause keeps the session and its buffer, and the transport
-      // resume tries again, instead of the exit finalizing a healthy session.
       if (!this.claimForSend(sessionDbId, session, message)) {
         session.abortReason = 'transport:disposition_write_failed';
         await this.resetProcessingToPending(sessionDbId);
@@ -867,7 +745,6 @@ export class SessionManager {
     }
   }
 
-  /** Extend the current request without advancing the asynchronous iterator. */
   claimNextObservation(sessionDbId: number, accepts: (message: PendingMessageWithId) => boolean): PendingMessageWithId | null {
     const session = this.sessions.get(sessionDbId);
     if (!session || session.abortController.signal.aborted) return null;
@@ -881,13 +758,10 @@ export class SessionManager {
     return message;
   }
 
-  /** Read-only access to the in-RAM buffer for diagnostics. */
-  /** Whether a summarize is buffered for this session, claimed or not. */
   hasPendingSummarize(sessionDbId: number): boolean {
     return this.buffer.peekTypes(sessionDbId).some(message => message.message_type === 'summarize');
   }
 
-  /** Take this session's one summarize rescue; false once it has been used. */
   claimSummarizeRescue(sessionDbId: number): boolean {
     if (this.summarizeRescues.has(sessionDbId)) return false;
     this.summarizeRescues.add(sessionDbId);

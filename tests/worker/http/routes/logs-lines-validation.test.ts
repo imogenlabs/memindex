@@ -15,7 +15,6 @@ let endpoint: string;
 beforeAll(async () => {
   const app = express();
   const routes = new LogsRoutes();
-  // Exercise the real route and HTTP query parser, pointing solely at our log.
   Object.assign(routes, { getLogFilePath: () => currentFile });
   routes.setupRoutes(app);
   server = await new Promise<Server>(resolve => {

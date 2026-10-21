@@ -9,8 +9,6 @@ import { GeminiProvider } from '../../../src/services/worker/GeminiProvider.js';
 import { ingestObservation, setIngestContext } from '../../../src/services/worker/http/shared.js';
 import { ModeManager } from '../../../src/services/domain/ModeManager.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
-// OpenClaw PluginHookAfterToolCallEvent carries toolName, params and result.
-// Values and workspace below are owned fixtures; no real host or account is contacted.
 const kind = process.argv[2];
 const cleanup: Array<() => void | Promise<unknown>> = [];
 let port = 0;
@@ -34,7 +32,6 @@ try {
  const db:any={getSessionStore:()=>store,getSessionById:(id:number)=>store.getSessionById(id),getChromaSync:()=>null};
  const manager = new SessionManager(db);setIngestContext({dbManager:db,sessionManager:manager,eventBroadcaster:{broadcastObservationQueued(){}} as any,ensureGeneratorRunning:async()=>{}});
  let captured:any;
- // Resolves once the worker has ingested the fire-and-forget POST, so the checks below wait for ingestion itself rather than a guessed delay.
  let markIngested=()=>{};const ingested=new Promise<void>(resolve=>{markIngested=resolve;});
  const realFetch=globalThis.fetch;
  const server = Bun.serve({hostname:'127.0.0.1',port:0,async fetch(req){

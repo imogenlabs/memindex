@@ -1,14 +1,3 @@
-/**
- * `npx memindex telemetry [status|enable|disable]` — manage anonymous usage
- * analytics. Telemetry is OFF unless turned on, and MemIndex ships
- * no analytics key: nothing is sent until MEMINDEX_TELEMETRY_KEY is set and
- * telemetry is enabled. Anonymous events only, identified by a random install
- * UUID. Turn it off anytime with `telemetry disable`, MEMINDEX_TELEMETRY=0,
- * or DO_NOT_TRACK=1.
- *
- * Full privacy documentation: https://memindex.ai
- */
-
 import * as p from '@clack/prompts';
 import { styleText } from 'node:util';
 import {
@@ -121,7 +110,6 @@ function printTelemetryUsage(): void {
 }
 
 function runTelemetryStatus(): void {
-  // Status is read-only: it must never create telemetry.json as a side effect.
   const config = loadTelemetryConfig();
   const { enabled, source } = explainTelemetryConsent(process.env, config);
 
@@ -185,7 +173,6 @@ async function runTelemetryEnable(): Promise<void> {
     return;
   }
 
-  // getOrCreateInstallId() persists a config if none exists; reuse its ID.
   const installId = getOrCreateInstallId();
   saveTelemetryConfig({
     enabled: true,

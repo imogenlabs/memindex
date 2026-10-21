@@ -31,13 +31,11 @@ export function applyMemoryHooks(ctx: Context, worker: WorkerClient, config: Hoo
         source: { kind: 'plugin:memindex' }, content: [{ text: briefing, type: 'text' }],
       }));
     } catch {
-      // Recall is supplementary; connection errors belong to explicit tool calls.
     }
   });
 
   if (config.ingest) {
     const selected = new Set(config.toolFilter.names);
-    // Capture after all policy decisions so blocked or replaced content cannot leak.
     ctx.on('tools/result', async (execution: ToolExecution, outcome: Readonly<ToolExecutionResult>) => {
       if (outcome.isError || !execution.agent || !selected.has(execution.name)) return;
       const text = outcome.content.flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n').trim();
@@ -45,7 +43,6 @@ export function applyMemoryHooks(ctx: Context, worker: WorkerClient, config: Hoo
       try {
         await worker.save({ project: projectFor(execution.agent), text: `[${execution.name}] ${text}` });
       } catch {
-        // An optional capture failure must not change the host tool outcome.
       }
     });
   }
@@ -54,7 +51,6 @@ export function applyMemoryHooks(ctx: Context, worker: WorkerClient, config: Hoo
     try {
       await worker.sessionSummarize({ ...scope, project: projectFor(agent), contentSessionId: agent.session.id });
     } catch {
-      // The host remains usable when its memory worker is unavailable.
     }
   });
 }

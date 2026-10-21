@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-// Old-name gate for the source tree.
-//
-// Fails when a file in the repository names the old product (claude-mem, cmem,
-// the old author's GitHub handle, the retired cmem.ai service) anywhere the one
-// allowlist, scripts/old-name-allowlist.cjs, does not give a reason for. New
-// text names MemIndex; an old name that has to stay goes into that file with
-// its reason.
-//
-// Usage:
-//   node scripts/check-old-names.cjs
-//   node scripts/check-old-names.cjs --self-test
-//
-// --self-test runs in-memory fixtures that each plant one old name and proves
-// the gate fails on every one and passes the allowed ones. A gate that has
-// never been seen to fail cannot be told apart from one that cannot fail.
 
 const { spawnSync } = require('child_process');
 const fs = require('fs');
@@ -50,7 +35,6 @@ function allowedToken(file, token) {
   return SOURCE_TOKENS.some(({ token: pattern, files }) => pattern.test(token) && (!files || files.test(file)));
 }
 
-/** files: [{ path, buffer }] → [{ path, line, token }] */
 function findHits(files) {
   const hits = [];
   for (const file of files) {

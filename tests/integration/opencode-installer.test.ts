@@ -21,9 +21,6 @@ import {
 import { getMcpServerAbsolutePath } from '../../src/services/integrations/install-paths.js';
 import { logger } from '../../src/utils/logger.js';
 
-// Checked-in host contract (plan-23 step 1): the OpenCode local-MCP entry
-// schema the installer must emit. `mcp.memindex` is validated against it
-// below so a drift from the host's real schema fails CI, not a user install.
 const OPENCODE_MCP_FIXTURE_PATH = join(import.meta.dir, '../../fixtures/hosts/opencode-mcp.json');
 const opencodeMcpFixture = JSON.parse(
   readFileSync(OPENCODE_MCP_FIXTURE_PATH, 'utf-8'),
@@ -188,10 +185,6 @@ describe('OpenCode installer config registration', () => {
   });
 });
 
-// R5-9: OpenCode loads ~/.config/opencode/AGENTS.md for every project, so a
-// memory block there is one stale block in all of them (it was read from the
-// `opencode` key, which nothing has written since #3803). The plugin injects
-// each project's own context into the system prompt instead.
 describe('OpenCode installer leaves the global AGENTS.md to the user', () => {
   let tempDir: string;
   let previousConfigDir: string | undefined;
@@ -238,7 +231,6 @@ describe('OpenCode installer leaves the global AGENTS.md to the user', () => {
   });
 
   it('reports an old block it could not remove instead of a clean success', async () => {
-    // A path that cannot be read as a file stands in for an unreadable AGENTS.md.
     mkdirSync(getOpenCodeAgentsMdPath());
 
     expect(await installOpenCodeIntegration()).toBe(OPENCODE_OLD_CONTEXT_BLOCK_LEFT);
@@ -300,21 +292,17 @@ describe('OpenCode MCP entry host contract (plan-23 step 1)', () => {
 
     const schema = opencodeMcpFixture.entry;
 
-    // Only host-accepted keys may be present.
     for (const key of Object.keys(entry!)) {
       expect(schema.allowed_keys).toContain(key);
     }
 
-    // Required keys must be present.
     for (const key of schema.required_keys) {
       expect(Object.keys(entry!)).toContain(key);
     }
 
-    // Transport is the fixture's canonical local-server value.
     expect(entry!.type).toBe(schema.type.memindex_value);
     expect(schema.type.accepted_values).toContain(entry!.type);
 
-    // command is an argv array with at least the node + script pair, both absolute.
     const command = entry!.command as string[];
     expect(Array.isArray(command)).toBe(true);
     expect(command.length).toBeGreaterThanOrEqual(schema.command.min_items);
@@ -323,10 +311,6 @@ describe('OpenCode MCP entry host contract (plan-23 step 1)', () => {
   });
 });
 
-// OpenCode 2 loads plugins/memindex.js from its plugin directory itself and
-// drops a configured plugin path that is a file, warning "configured plugin
-// path must be a directory" on every start (#4578). OpenCode 1 keeps the
-// `plugin` entry every install has written.
 describe('OpenCode installer per OpenCode version', () => {
   let tempDir: string;
   let previous: Record<string, string | undefined>;
@@ -359,7 +343,6 @@ describe('OpenCode installer per OpenCode version', () => {
   it('reads the version lines OpenCode prints', () => {
     expect(parseOpenCodeVersion('1.18.35\n')).toEqual([1, 18, 35]);
     expect(parseOpenCodeVersion('2.0.22\n')).toEqual([2, 0, 22]);
-    // 2.0.23 prefixes the version (seen on a live host in #4519).
     expect(parseOpenCodeVersion('opencode v2.0.23\n')).toEqual([2, 0, 23]);
     expect(parseOpenCodeVersion('An update is available\nopencode2 2.0.25\n')).toEqual([2, 0, 25]);
     expect(parseOpenCodeVersion('command not found')).toBeNull();
@@ -426,7 +409,6 @@ describe('OpenCode installer per OpenCode version', () => {
     fakeCli('opencode', 'opencode v2.0.23');
     expect(detectOpenCodeVersion()).toEqual([2, 0, 23]);
 
-    // OpenCode 2 installs `opencode2` beside it; the newer CLI decides.
     fakeCli('opencode', '1.18.35');
     fakeCli('opencode2', '2.0.22');
     expect(detectOpenCodeVersion()).toEqual([2, 0, 22]);

@@ -1,29 +1,14 @@
-/**
- * Line edits to Hermes's config.yaml for the two keys MemIndex owns there:
- * `memory.provider` and `mcp_servers.memindex`.
- *
- * Hermes writes its config as block-style YAML, and users keep comments in it,
- * so the file is edited line by line instead of being parsed and re-dumped:
- * every line MemIndex does not own is left byte for byte. A shape these edits
- * cannot follow (a flow mapping such as `memory: {provider: x}`) throws
- * HermesConfigShapeError and the file is not touched.
- */
-
 export class HermesConfigShapeError extends Error {}
 
 const TOP_LEVEL_KEY = /^([A-Za-z_][\w-]*):(.*)$/;
 
 interface Block {
-  /** Index of the `key:` line. */
   header: number;
-  /** One past the last line that belongs to the block. */
   end: number;
-  /** Indent of the block's children (2 when it has none yet). */
   childIndent: number;
 }
 
 function splitLines(text: string): { lines: string[]; eol: string; bom: string } {
-  // Windows editors save UTF-8 with a byte-order mark; it is not part of the first key.
   const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.slice(bom.length).split(/\r?\n/);
@@ -36,7 +21,6 @@ function joinLines(lines: string[], eol: string, bom: string): string {
 }
 
 function stripComment(value: string): string {
-  // A `#` starts a comment only at the start or after whitespace.
   const match = /(^|\s)#/.exec(value);
   return (match ? value.slice(0, match.index) : value).trim();
 }
@@ -50,17 +34,11 @@ function indentOf(line: string): number {
   return line.length - line.trimStart().length;
 }
 
-/** The block for a top-level key, or null when the key is absent. Throws on a
- *  value this editor cannot extend (anything but empty, `{}`, `null` or `~`). */
 function findBlock(lines: string[], key: string): Block | null {
-  // A file whose root keys are all indented is valid YAML, but the keys below would
-  // not be found and a second block would be appended beside them.
-  // A `---` document marker or a `%` directive in front of the keys is not a key.
   const firstContent = lines.find(line => isContent(line) && !/^(---(\s|$)|%)/.test(line));
   if (firstContent !== undefined && indentOf(firstContent) > 0) {
     throw new HermesConfigShapeError('the top level of config.yaml is indented; MemIndex edits only unindented root keys');
   }
-  // A quoted key is the same key to YAML; editing beside it would add a duplicate.
   if (lines.some(line => line.startsWith(`"${key}"`) || line.startsWith(`'${key}'`))) {
     throw new HermesConfigShapeError(`"${key}" is written as a quoted key; MemIndex edits only plain keys`);
   }
@@ -72,7 +50,6 @@ function findBlock(lines: string[], key: string): Block | null {
   }
   let end = header + 1;
   while (end < lines.length && !(isContent(lines[end]) && indentOf(lines[end]) === 0)) end++;
-  // Trailing blank lines and comments belong to whatever follows.
   while (end > header + 1 && !isContent(lines[end - 1])) end--;
   const firstChild = lines.slice(header + 1, end).find(isContent);
   if (firstChild?.startsWith('\t')) throw new HermesConfigShapeError(`"${key}:" is indented with tabs`);
@@ -89,7 +66,6 @@ function childLine(lines: string[], block: Block, child: string): number {
   return -1;
 }
 
-/** The end of a child entry: the next line at or above the child's indent. */
 function childEnd(lines: string[], block: Block, start: number): number {
   let end = start + 1;
   while (end < block.end && !(isContent(lines[end]) && indentOf(lines[end]) <= block.childIndent)) end++;
@@ -109,7 +85,6 @@ function hasChildren(lines: string[], block: Block): boolean {
   return lines.slice(block.header + 1, block.end).some(isContent);
 }
 
-/** Open a block for children, preserving its comment and any document-end marker. */
 function openBlock(lines: string[], key: string): Block {
   const existing = findBlock(lines, key);
   if (existing) {
@@ -127,11 +102,8 @@ function openBlock(lines: string[], key: string): Block {
   return { header: lines.length - 1, end: lines.length, childIndent: 2 };
 }
 
-/** What `memory:` looked like before MemIndex selected itself, so uninstall can put it back. */
 export interface ProviderReceipt {
-  /** The original `memory:` header line, or null when MemIndex added the block. */
   memoryHeader: string | null;
-  /** The original `provider:` line, or null when MemIndex added it. */
   providerLine: string | null;
 }
 
@@ -160,8 +132,6 @@ export function selectMemoryProvider(text: string, provider: string): { text: st
   return { text: joinLines(lines, eol, bom), receipt: { memoryHeader, providerLine } };
 }
 
-/** Undo selectMemoryProvider, but only while `provider` is still selected:
- *  a provider the user chose since is theirs. */
 export function restoreMemoryProvider(text: string, provider: string, receipt: ProviderReceipt): string {
   const { lines, eol, bom } = splitLines(text);
   const block = findBlock(lines, 'memory');
@@ -187,7 +157,6 @@ export interface McpServerEntry {
   env?: Record<string, string>;
 }
 
-/** The original `mcp_servers:` header, or null when MemIndex added the block. */
 export interface McpReceipt {
   mcpHeader: string | null;
 }
@@ -201,7 +170,6 @@ export function hasMcpServer(text: string, name: string): boolean {
 function entryLines(name: string, entry: McpServerEntry, indent: number): string[] {
   const pad = ' '.repeat(indent);
   const inner = ' '.repeat(indent + 2);
-  // JSON strings are valid YAML double-quoted scalars, whatever the path holds.
   const lines = [pad + name + ':', inner + 'command: ' + JSON.stringify(entry.command), inner + 'args:'];
   for (const arg of entry.args) lines.push(inner + '  - ' + JSON.stringify(arg));
   if (entry.env && Object.keys(entry.env).length > 0) {
@@ -212,8 +180,6 @@ function entryLines(name: string, entry: McpServerEntry, indent: number): string
   return lines;
 }
 
-/** Add `mcp_servers.<name>`, replacing an entry of that name (callers decide
- *  whether an existing entry is theirs to replace). */
 export function putMcpServer(text: string, name: string, entry: McpServerEntry): { text: string; receipt: McpReceipt } {
   const { lines, eol, bom } = splitLines(text);
   const before = findBlock(lines, 'mcp_servers');

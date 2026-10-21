@@ -2,9 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, spyOn, mock } fr
 import { homedir } from 'os';
 import { join } from 'path';
 
-// Capture real exports before mock.module mutates the live namespace, then
-// re-register the snapshots in afterAll so these mocks do not leak into later
-// test files (bun's mock.module is process-global; mock.restore() does NOT undo it).
 import * as realSettingsDefaultsManager from '../../../src/shared/SettingsDefaultsManager.js';
 import * as realHookSettings from '../../../src/shared/hook-settings.js';
 import * as realWorkerUtils from '../../../src/shared/worker-utils.js';
@@ -23,10 +20,6 @@ mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
   },
 }));
 
-// loadFromFileOnce() module-caches its result, so mocking SettingsDefaultsManager
-// alone is not enough — an earlier test may have already cached real settings.
-// Mock hook-settings directly so shouldTrackProject() always sees a string
-// MEMINDEX_EXCLUDED_PROJECTS regardless of global mock/cache state.
 mock.module('../../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => ({ MEMINDEX_EXCLUDED_PROJECTS: '' }),
 }));
@@ -95,7 +88,6 @@ describe('summarizeHandler — subagent short-circuit', () => {
       cwd: '/tmp',
       platform: 'claude-code',
       agentType: 'Explore',
-      // transcriptPath intentionally omitted
     });
 
     expect(result.continue).toBe(true);
@@ -128,7 +120,6 @@ describe('summarizeHandler — subagent short-circuit', () => {
       sessionId: 'session-main',
       cwd: '/tmp',
       platform: 'claude-code',
-      // transcriptPath intentionally omitted
     });
 
     expect(result.continue).toBe(true);

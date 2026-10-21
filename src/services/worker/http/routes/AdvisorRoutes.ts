@@ -21,13 +21,6 @@ const advisorCallsIngestSchema = z.object({
   })).min(1).max(50),
 }).passthrough();
 
-/**
- * Surface for `advisor_calls` — durable, verbatim records of Claude Code
- * `advisor` tool calls. The advisor is a server-side tool (server_tool_use)
- * that never fires PostToolUse, so rows arrive here via the Stop hook's
- * transcript scan (shared/advisor-transcript.ts) posting to /api/advisor-calls;
- * the UNIQUE tool_use_id makes replayed scans no-ops.
- */
 export class AdvisorRoutes extends BaseRouteHandler {
   constructor(private dbManager: DatabaseManager) {
     super();
@@ -41,8 +34,6 @@ export class AdvisorRoutes extends BaseRouteHandler {
 
   private handleGetAdvisorCalls = this.wrapHandler((req: Request, res: Response): void => {
     const offset = Math.max(parseInt(req.query.offset as string, 10) || 0, 0);
-    // Clamp to [1, 100]: negative limits would otherwise reach SQLite, where
-    // a negative LIMIT means "no limit".
     const limit = Math.min(Math.max(parseInt(req.query.limit as string, 10) || 20, 1), 100);
     const project = req.query.project as string | undefined;
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);

@@ -19,7 +19,6 @@ const marker = '  ... more symbols omitted; use smart_search to narrow the looku
 
 test('native large-file hints stay within 1 KiB and lead with names like the missed one', () => {
  const file = parseFile(source, 'Hints.ts');
- // The 101 roots alone overflow the budget, so ranking is what keeps the late root.
  const lateRoot = formatAvailableSymbols(file, 'finalEntry');
  expect(Buffer.byteLength(lateRoot)).toBeLessThanOrEqual(hintCapBytes);
  expect(lateRoot.split('\n')[0]).toBe('  - finalEntryPoint (function)');
@@ -46,7 +45,6 @@ test('real MCP failed lookups return a 1 KiB hint with the likely correction and
   writeFileSync(join(dir, 'Hints.ts'), source);
   await client.connect(transport);
   const missing = textOf(await client.callTool({ name: 'smart_unfold', arguments: { file_path: 'Hints.ts', symbol_name: 'Missing.method0' } }));
-  // The hint plus the one-line "not found" header.
   expect(Buffer.byteLength(missing)).toBeLessThan(hintCapBytes + 128);
   expect(missing).toContain('Available symbols:\n  - Owner0.method0 (method)\n  - Owner1.method0 (method)\n');
   const found = textOf(await client.callTool({ name: 'smart_unfold', arguments: { file_path: 'Hints.ts', symbol_name: 'Owner1.method0' } }));

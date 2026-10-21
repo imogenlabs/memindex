@@ -10,30 +10,10 @@ import {
   resetDependencyStatusesForTesting,
 } from '../../src/shared/dependency-health.js';
 import type { ActiveSession } from '../../src/services/worker-types.js';
-// Capture real exports before mock.module mutates the live namespace, then
-// re-register the snapshot in afterAll so this mock does not leak into later
-// test files (bun's mock.module is process-global; mock.restore() does NOT
-// undo it). Without the restore, whichever file runs after this one sees the
-// stub — tests/shared/find-claude-executable.test.ts exercises the real
-// implementation and fails when the readdir-dependent file order puts it
-// after this file (the CI-only findClaudeExecutable failures).
 import * as realFindClaudeExecutableModule from '../../src/shared/find-claude-executable.js';
 
 const realFindClaudeExecutableSnapshot = { ...realFindClaudeExecutableModule };
 
-// bun's mock.module is process-global and sticky — it is never auto-unregistered
-// and leaks into every test file that runs afterwards in the same process. So
-// this mock must be leak-proof in two ways:
-//   1. Spread the REAL module through the factory, overriding only
-//      findClaudeExecutable. Otherwise the module's other exports (_internals,
-//      resetClaudeExecutableCache, CAPABILITY_PROBE_ARGS) vanish for later files
-//      like find-claude-executable.test.ts, which drives all of them.
-//   2. Default the override to the real implementation and restore it in
-//      afterAll, so the per-test stubs below (one of which throws) don't leak
-//      out and break unrelated suites (recall-mcp-server, server-boot) that
-//      transitively resolve the CLI.
-// The real module is snapshotted into a plain object before mocking so the
-// captured references can't be live-swapped by the mock registration.
 const actualFindClaude = { ...(await import('../../src/shared/find-claude-executable.js')) };
 const realFindClaudeExecutable = actualFindClaude.findClaudeExecutable;
 
@@ -46,8 +26,6 @@ mock.module('../../src/shared/find-claude-executable.js', () => ({
 }));
 
 afterAll(() => {
-  // Point the leaked mock back at the real implementation for subsequent files,
-  // then re-register the untouched module snapshot.
   findClaudeExecutableImpl = realFindClaudeExecutable;
   mock.module('../../src/shared/find-claude-executable.js', () => realFindClaudeExecutableSnapshot);
 });
@@ -90,7 +68,6 @@ describe('Claude setup-required generator gate', () => {
 
   afterEach(() => {
     Date.now = realDateNow;
-    // A status left behind gates every later Claude start in this process.
     resetDependencyStatusesForTesting();
   });
 
@@ -189,8 +166,6 @@ describe('Claude setup-required generator gate', () => {
   });
 
   it('books an unusable observer directory as its own dependency and rechecks the directory, not the CLI', async () => {
-    // Booked as a Claude CLI problem, the CLI probe passed, the status cleared,
-    // and every recheck spawned a generator only to fail on the directory again.
     const session = makeSession();
     let starts = 0;
     let findAttempts = 0;
@@ -209,7 +184,7 @@ describe('Claude setup-required generator gate', () => {
       startSession: async () => {
         starts += 1;
         try {
-          ensureObserverSessionsDir(); // what building the SDK options does first
+          ensureObserverSessionsDir();
         } catch (error) {
           throw classifyClaudeError(error);
         }
@@ -229,7 +204,6 @@ describe('Claude setup-required generator gate', () => {
       { finalizeSession: async () => {} } as any,
     );
 
-    // The data directory holds a file where the observer directory should be.
     rmSync(OBSERVER_SESSIONS_DIR, { recursive: true, force: true });
     writeFileSync(OBSERVER_SESSIONS_DIR, 'not a directory');
     try {
@@ -244,14 +218,12 @@ describe('Claude setup-required generator gate', () => {
       });
       expect(getDependencyStatus('claude_cli')).toBeNull();
 
-      // Still unusable: the directory is rechecked and nothing is spawned.
       findAttempts = 0;
       await routes.ensureGeneratorRunning(session.sessionDbId, 'observation');
       expect(starts).toBe(1);
       expect(findAttempts).toBe(0);
       expect(session.generatorPromise).toBeNull();
 
-      // Repaired: the next start goes through and clears the status.
       rmSync(OBSERVER_SESSIONS_DIR, { force: true });
       await routes.ensureGeneratorRunning(session.sessionDbId, 'observation');
       expect(starts).toBe(2);

@@ -6,7 +6,6 @@ import { usePagination } from '../../../src/ui/viewer/hooks/usePagination.js';
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
-// React's real hook dispatcher supplies the callback and refs without a DOM.
 function pagination() {
   let result: ReturnType<typeof usePagination> | undefined;
   function Probe() {

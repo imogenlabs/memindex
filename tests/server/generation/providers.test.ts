@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'fs';
 import {
@@ -107,9 +105,6 @@ describe('shared error classification', () => {
     expect(err.kind).toBe('quota_exhausted');
   });
 
-  // Mirror of the worker classifier's OpenRouter marker list (Phase 2): the
-  // "Key limit exceeded" body arrives on a 403, "Rate limit exceeded" on a
-  // 429 stays a rate limit, and a bare 402 is quota with no body marker.
   it('classifyHttpProviderError maps a 403 "Key limit exceeded" body to quota_exhausted', () => {
     const err = classifyHttpProviderError({
       status: 403,
@@ -131,10 +126,6 @@ describe('shared error classification', () => {
   });
 
   it('classifyHttpProviderError no longer reads a 429 RESOURCE_EXHAUSTED body as a spent quota', () => {
-    // Gemini stamps that status string on *every* 429, so on the 429 path it
-    // says nothing about which allowance ran out. The 500 case above still
-    // resolves by marker — only the 429 path is excluded, exactly as the
-    // generic `limit exceeded` marker beside it already was.
     const err = classifyHttpProviderError({
       status: 429,
       bodyText: 'RESOURCE_EXHAUSTED',
@@ -169,8 +160,6 @@ describe('shared error classification', () => {
     expect((err.cause as Error).message).not.toContain(rawBody);
   });
 
-  // Never pay twice (Phase 1): the call was billed, only its output was lost;
-  // this used to be transient (BullMQ-retried) and is now never retried.
   it('classifyHttpProviderError treats a 2xx body-level litellm parse error as a non-retried output failure', () => {
     const err = classifyHttpProviderError({
       status: 200,
@@ -194,9 +183,6 @@ describe('shared error classification', () => {
 });
 
 describe('buildServerGenerationPrompt', () => {
-  // A session_summary job is a different task, and its persistence path only
-  // understands a <summary> block. Asking it for <observation> produced responses
-  // that the summary path discarded without a trace.
   it('asks for a <summary> block on session_summary jobs', () => {
     const result = buildServerGenerationPrompt(makeContext({ sourceType: 'session_summary' }));
     expect(result.prompt).toContain('<summary>...</summary>');
@@ -373,7 +359,6 @@ describe('GeminiObservationProvider', () => {
 
       expect(category).toBe(expectedCategory);
       expect(closedBadRequestCategories.has(category)).toBe(true);
-      // A refused key is a refused credential; the rest are bad requests.
       if (expectedCategory === 'api_key') {
         expect(err.kind).toBe('auth_invalid');
         expect(err.message).toBe('Gemini auth invalid (status 400)');
@@ -391,14 +376,6 @@ describe('GeminiObservationProvider', () => {
   const PER_MINUTE = 'GenerateContentInputTokensPerModelPerMinute-FreeTier';
   const PER_DAY = 'GenerateContentInputTokensPerModelPerDay-FreeTier';
 
-  /**
-   * A 429 body in the shape Gemini actually sends, captured from the live
-   * endpoint: every one carries `RESOURCE_EXHAUSTED`, the retry hint is in the
-   * body because Google sends no `Retry-After` header, and the window that ran
-   * out is named by the `quotaId`s. A spent period quota lists its per-minute
-   * window alongside the period one, which is why the per-minute violation
-   * cannot be the discriminator.
-   */
   function quotaFailureBody(quotaIds: string[], retryDelay = '11s'): string {
     return JSON.stringify({
       error: {
@@ -428,7 +405,6 @@ describe('GeminiObservationProvider', () => {
     });
 
     expect(err.kind).toBe('rate_limit');
-    // No Retry-After header on these, so the body is the only hint there is.
     expect(err.retryAfterMs).toBe(11000);
   });
 
@@ -459,7 +435,6 @@ describe('GeminiObservationProvider', () => {
         candidates: [{
           content: {
             parts: [
-              // Captured shape with `thinkingConfig.includeThoughts`.
               { text: 'The user wants an observation, so I should emit XML.', thought: true },
               { text: '<observation><type>x</type><title>Answer</title></observation>' },
             ],
@@ -663,11 +638,6 @@ describe('OpenRouterObservationProvider', () => {
     expect(calls).toBe(1);
   });
 
-  // Wave 3 gate R4-10: a gateway that streams unless told otherwise answers
-  // with text/event-stream, which response.json() cannot read, so every server
-  // job failed. The worker sends stream:false since #3668; the server now does
-  // too. `stream` is protected from MEMINDEX_OPENROUTER_EXTRA_BODY, so this was
-  // the only fix.
   it('asks every endpoint for one JSON body (stream:false)', async () => {
     const bodyFor = async (baseUrl?: string): Promise<Record<string, unknown>> => {
       let body: Record<string, unknown> = {};
@@ -714,7 +684,6 @@ describe('OpenRouterObservationProvider', () => {
     }
   });
 
-  // #2382/#2590/#2622/#2393 — configurable OpenAI-compatible base URL.
   it('POSTs to the default OpenRouter URL when baseUrl is unset', async () => {
     const capturing = new CapturingFetch(
       jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
@@ -765,9 +734,6 @@ describe('OpenRouterObservationProvider', () => {
     expect(body.model).toBe('deepseek-chat');
   });
 
-  // The server picks its own note writer. The worker's
-  // MEMINDEX_OPENROUTER_MODEL default is what local installs run, and it must
-  // not move with it.
   it('defaults to the server note writer, leaving the worker default alone', async () => {
     const capturing = new CapturingFetch(
       jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
@@ -808,7 +774,6 @@ describe('OpenRouterObservationProvider', () => {
     expect(body.reasoning).toEqual({ effort: 'low' });
     expect(body.provider).toEqual({ sort: 'price' });
 
-    // A Response body can be read once, so the second provider gets its own.
     const capturingOverride = new CapturingFetch(
       jsonResponse(200, { choices: [{ message: { content: 'ok' } }] }),
     );
@@ -887,7 +852,7 @@ describe('server prompt styles', () => {
       '  <files_modified></files_modified>',
       '</observation>',
     ].join('\n');
-    const parsed = parseAgentXml(answer, 'amem48');
+    const parsed = parseAgentXml(answer, 'project');
     expect(parsed.valid).toBe(true);
     expect(parsed.observations[0].facts).toHaveLength(2);
   });

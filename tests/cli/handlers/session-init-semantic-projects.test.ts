@@ -1,7 +1,3 @@
-// Gate P2-5: semantic injection searched only the session's current project
-// key, so a checkout re-keyed by a git-remote slug (or an environment, or a
-// marker) never surfaced the memory it wrote under its older keys. The hook now
-// sends every key the checkout reads.
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';

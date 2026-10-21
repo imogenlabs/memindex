@@ -27,7 +27,6 @@ function fixture(Implementation: Engine, overrides: Partial<ProgressiveBackend> 
   return { engine, backend, calls, cursorStore, states, newCursor, expire: () => { time += 15 * 60 * 1000 + 1; } };
 }
 
-/** Shared adversarial cases used by cloud and worker; no live memory or network. */
 export async function runProgressiveSearchCases(Implementation: Engine): Promise<{ count: number; guided: ProgressiveSearchResult[]; auto: ProgressiveSearchResult | undefined }> {
   let count = 0;
   const check = async (body: () => void | Promise<void>) => { await body(); count++; };

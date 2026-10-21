@@ -4,17 +4,11 @@ import { IdleExitMonitor } from '../../src/services/worker/idle-exit-monitor.js'
 import { SessionManager } from '../../src/services/worker/SessionManager.js';
 import { logger } from '../../src/utils/logger.js';
 
-// WorkerService.startIdleExitMonitor wires the monitor to the worker's real
-// signals. These tests run it on a bare prototype (no providers, database,
-// signal handlers or HTTP server) with a controlled clock and interval.
-
 afterEach(() => mock.restore());
 
 function fixture(options: { shutdownSettles?: boolean } = {}) {
   const worker = Object.create(WorkerService.prototype) as any;
   const signals = { inFlightRequests: 0, viewerClients: 0 };
-  // Unless a test opts in, the shutdown never settles, so the idle path's
-  // process.exit can never run after the mocks are restored.
   const shutdown = mock((_reason: string) => options.shutdownSettles
     ? Promise.resolve()
     : new Promise<void>(() => {}));
@@ -125,11 +119,11 @@ describe('WorkerService.startIdleExitMonitor', () => {
     h.worker.startIdleExitMonitor(settings());
     expect(h.worker.idleExitMonitor.isRunning()).toBe(true);
 
-    h.signals.viewerClients = 1; // a viewer tab on the event stream
+    h.signals.viewerClients = 1;
     h.advance(600_000);
     h.tick();
     h.signals.viewerClients = 0;
-    h.signals.inFlightRequests = 1; // a corpus prime that outlasts the window
+    h.signals.inFlightRequests = 1;
     h.advance(600_000);
     h.tick();
     expect(h.shutdown).not.toHaveBeenCalled();
@@ -156,7 +150,7 @@ describe('SessionManager.hasSessionActivitySince', () => {
     sessions.set(1, session);
 
     expect(manager.hasSessionActivitySince(5_000)).toBe(false);
-    session.generatorPromise = new Promise<void>(() => {}); // waiting on the provider, nothing buffered
+    session.generatorPromise = new Promise<void>(() => {});
     expect(manager.hasSessionActivitySince(5_000)).toBe(true);
     session.generatorPromise = null;
     session.lastGeneratorActivity = 5_000;

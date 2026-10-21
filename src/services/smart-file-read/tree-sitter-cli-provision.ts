@@ -1,10 +1,3 @@
-// Puts the tree-sitter CLI executable into a plugin root's own tree-sitter-cli
-// package. Every install path installs that package with lifecycle scripts off:
-// Claude Code's marketplace install, `bun install --ignore-scripts` and
-// `npm install --ignore-scripts` alike. So tree-sitter-cli's install.js, the
-// step that downloads the executable, never runs, and smart_search,
-// smart_outline and smart_unfold cannot parse anything (#2910). Dependency-free
-// like tree-sitter-bin-path.ts, so the npx installer and the worker share it.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, renameSync, statSync } from "node:fs";
@@ -19,7 +12,6 @@ function treeSitterCliPackageDir(pluginRoot: string): string {
   return join(pluginRoot, "node_modules", "tree-sitter-cli");
 }
 
-/** The tree-sitter executable inside `pluginRoot`'s own tree-sitter-cli package. */
 export function treeSitterCliBinaryPath(pluginRoot: string): string {
   return join(treeSitterCliPackageDir(pluginRoot), treeSitterBinaryName());
 }
@@ -37,7 +29,6 @@ async function answersTreeSitterVersion(executablePath: string): Promise<boolean
   });
 }
 
-/** True when the package-local tree-sitter CLI answers `--version`. */
 export async function isTreeSitterCliBinaryUsable(pluginRoot: string): Promise<boolean> {
   return await answersTreeSitterVersion(treeSitterCliBinaryPath(pluginRoot));
 }
@@ -68,19 +59,6 @@ function sha256OfFile(filePath: string): string {
   return createHash("sha256").update(readFileSync(filePath)).digest("hex");
 }
 
-/**
- * Run tree-sitter-cli's own install.js when the package-local CLI is not
- * usable. The script downloads the executable into its working directory, so
- * it runs in a staging directory inside the package. The executable must match
- * the SHA-256 pinned for the package's version and this platform before it is
- * run at all (a replaced release asset never executes), and is renamed into
- * place only once it then answers `--version`. The File Read Gate and the
- * parser only check that the file exists, so a download that fails, times out
- * or dies with its process must never leave a partial executable there.
- * Throws when no verified, working executable results.
- *
- * `pinnedSha256ForVersion` exists for tests; callers pass none.
- */
 export async function ensureTreeSitterCliBinary(
   pluginRoot: string,
   installTimeoutMs: number,
@@ -105,7 +83,6 @@ export async function ensureTreeSitterCliBinary(
     );
   }
 
-  // Inside the package, so the final rename stays on one filesystem.
   const stagingDir = mkdtempSync(join(cliDir, ".provision-"));
   try {
     const installOutput = await runInstallScript(installScript, stagingDir, installTimeoutMs);

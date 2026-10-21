@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Busy CI runners need startup headroom; fixture exit remains the completion event.
 const FIXTURE_HANG_GUARD_MS = 45_000;
 
 it('preserves changed native notes with title dedup enabled and still skips exact replays', async () => {
@@ -11,8 +10,6 @@ it('preserves changed native notes with title dedup enabled and still skips exac
   let child: ReturnType<typeof Bun.spawn> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    // paths.ts freezes CLAUDE_CONFIG_DIR at import: isolate the real HTTP/file
-    // ingestion chain in a child instead of touching the user's memory files.
     child = Bun.spawn([process.execPath, '--preload', './tests/preload.ts', 'tests/fixtures/worker/native-memory-revisions.ts'], {
       cwd: join(import.meta.dir, '../..'),
       env: {

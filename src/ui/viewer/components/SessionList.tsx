@@ -12,7 +12,6 @@ interface SessionListProps {
   loadError: string | null;
   onOpen: (session: SessionRef) => void;
   onDelete: (session: SessionRef) => Promise<void>;
-  /** Loads the next (older) page of sessions; the list asks when its end scrolls into view. */
   onLoadMore: () => void;
 }
 

@@ -2,25 +2,13 @@ import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { OLD_PLUGIN_DB_FILENAME } from '../../services/import/old-plugin-location.js';
 
-/**
- * At the end of an install, offer once to bring in the memory of the plugin
- * used before, when its data folder is on this machine. "Once" is
- * remembered in MemIndex's data folder whatever the answer, so a later install
- * or update does not ask again; `memindex import` stays available any time.
- * Every path comes in from the caller so tests never look at a real home folder.
- */
-
 export type ExistingMemoryOfferOutcome = 'not-found' | 'already-offered' | 'hinted' | 'accepted' | 'declined';
 
 export interface ExistingMemoryOfferOptions {
-  /** The old plugin's data folder, normally `~/.claude-mem` in the home folder. */
   oldDataDir: string;
-  /** MemIndex's data folder, where the "already offered" note is kept. */
   memindexDataDir: string;
   interactive: boolean;
-  /** Ask a yes/no question; anything but true counts as no. */
   confirm: (message: string) => Promise<unknown>;
-  /** Run `memindex import`; true when it finished. */
   runImport: () => boolean;
   say: (message: string) => void;
 }

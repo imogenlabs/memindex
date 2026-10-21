@@ -1,14 +1,5 @@
 #!/usr/bin/env node
 
-// Generates plugin/bun.lock as a build artifact from the GENERATED
-// plugin/package.json (written by scripts/build-hooks.js). Shipping this
-// lockfile lets the runtime installer (src/npx-cli/install/setup-runtime.ts)
-// run `bun install --frozen-lockfile --ignore-scripts` for a deterministic
-// dependency closure. See plan-10 (Build Artifact Hygiene, Approach A).
-//
-// MUST run AFTER build-hooks.js. Uses --ignore-scripts so generating the
-// lockfile never triggers tree-sitter postinstall builds.
-
 const { execSync } = require('child_process');
 const { existsSync } = require('fs');
 const path = require('path');
@@ -28,11 +19,6 @@ if (!existsSync(pluginManifest)) {
 
 const lockfile = path.join(pluginDir, 'bun.lock');
 
-// bun is the only tool that can regenerate the lockfile. On hosts that build
-// without bun on PATH (e.g. the Windows build CI job), regeneration is skipped:
-// the committed lockfile is already the deterministic closure, so a missing bun
-// is non-fatal AS LONG AS the lockfile is present. With neither, we cannot
-// produce the closure and must fail loud.
 function bunAvailable() {
   try {
     execSync('bun --version', { stdio: 'ignore' });
@@ -54,9 +40,6 @@ if (!bunAvailable()) {
 }
 
 try {
-  // CI never rewrites the lockfile: a plugin/package.json that no longer matches
-  // the committed plugin/bun.lock must fail here, not be quietly re-resolved
-  //. Locally it still regenerates, which is how the lockfile is updated.
   execSync(`bun install --ignore-scripts${process.env.CI ? ' --frozen-lockfile' : ''}`, {
     cwd: pluginDir,
     stdio: 'inherit',

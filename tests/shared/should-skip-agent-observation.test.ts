@@ -39,9 +39,6 @@ describe('shouldSkipAgentObservation', () => {
   });
 
   it('global toggle keeps transcript-watch rows that carry an agent id alone (Grok Bot seats)', () => {
-    // Transcript-watch ingestion stamps the seat id (or an agent-transcripts
-    // uuid) as agentId on MAIN-agent rows. Keying on agentId alone would drop
-    // all Grok Bot capture as soon as the toggle is on.
     const s = settings({ MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'true' });
     expect(shouldSkipAgentObservation('grok-seat-7', undefined, s)).toEqual({ skip: false });
   });
@@ -49,7 +46,6 @@ describe('shouldSkipAgentObservation', () => {
   it('global toggle does NOT skip the main session', () => {
     const s = settings({ MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'true' });
     expect(shouldSkipAgentObservation(undefined, undefined, s)).toEqual({ skip: false });
-    // agentType alone is a `claude --agent <type>` main thread.
     expect(shouldSkipAgentObservation(undefined, 'Explore', s)).toEqual({ skip: false });
   });
 

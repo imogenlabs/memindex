@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { parseAgentXml, type ParsedObservation, type ParsedSummary } from '../../sdk/parser.js';
 import { logger } from '../../utils/logger.js';
 import {
@@ -22,20 +20,6 @@ import {
 } from '../../storage/postgres/pool.js';
 import { stripTags } from '../../utils/tag-stripping.js';
 
-// processGeneratedResponse owns the full "we got XML from a provider →
-// persist + link + advance outbox" pipeline. Every side-effect runs inside
-// a single Postgres transaction so retries are idempotent:
-//
-//   - observations.generation_key (UNIQUE per team/project) collapses retry
-//     duplicates to a single row.
-//   - observation_sources (UNIQUE on observation_id, source_type, source_id)
-//     collapses duplicate source links.
-//   - observation_generation_jobs.transitionStatus is the lifecycle gate.
-//
-// The function NEVER touches worker SessionStore tables, NEVER assumes a
-// Claude Code transcript shape, and ALWAYS reloads the job before mutating.
-// BullMQ payload data is advisory; the outbox row is canonical.
-
 export type ProcessGeneratedResponseOutcome =
   | {
       kind: 'completed';
@@ -44,33 +28,19 @@ export type ProcessGeneratedResponseOutcome =
       privateContentDetected: boolean;
     }
   | { kind: 'parse_error'; jobId: string; reason: string }
-  // Distinct from parse_error: the provider returned no content at all
-  // (safety block, MAX_TOKENS truncation, gateway hiccup). Detected before
-  // parsing so the failure is attributed to the provider, not the parser,
-  // and the caller can fail fast instead of burning queue retries.
   | { kind: 'empty_response'; jobId: string; reason: string };
 
 export interface ProcessGeneratedResponseInput {
   pool: PostgresPool;
-  /**
-   * How many events the provider was actually handed. Recorded on the
-   * completion so an `observationCount: 0` always says WHY: nothing was
-   * loaded, or plenty was loaded and the model still declined.
-   */
   inputEventCount?: number;
   job: PostgresObservationGenerationJob;
   rawText: string;
   modelId?: string;
   providerLabel: string;
   workerId?: string;
-  // Phase 11 — identity context propagated from the BullMQ payload (and
-  // ultimately the API-key that ingested the source row). Persisted on
-  // observation_sources.metadata for traceability and re-emitted in the
-  // observation.created audit row.
   apiKeyId?: string | null;
   actorId?: string | null;
   sourceAdapter?: string | null;
-  // Provider tokens this job spent (from the generate() result), for cost metering.
   tokensUsed?: number;
 }
 
@@ -88,9 +58,6 @@ export async function processGeneratedResponse(
     return { kind: 'parse_error', jobId: job.id, reason: 'parser rejected response' };
   }
 
-  // Skip-summary or zero-observation responses are still a success — the
-  // provider explicitly decided there's nothing worth recording (e.g.
-  // privacy-stripped batch). Mark the job completed with no observations.
   const observationsToWrite = parsed.observations ?? [];
   const skipped = parsed.summary?.skipped === true;
   const privateContentDetected = skipped || observationsToWrite.length === 0;
@@ -113,10 +80,6 @@ export async function processGeneratedResponse(
     privateContentDetected,
   );
 
-  // Cost/usage metering — AFTER the transaction commits, so a metering insert
-  // failure can NEVER roll back the observation + job writes (Greptile #3078: a
-  // failed insert aborts the tx, and the catch can't un-abort it). Opt-in;
-  // best-effort (logged); awaited so callers observe usage consistently.
   if (outcome.kind === 'completed' && process.env.MEMINDEX_USAGE_METERING === '1') {
     try {
       await recordUsageMetering(input, outcome.observations.length);
@@ -139,12 +102,6 @@ export interface MarkGenerationFailedInput {
   workerId?: string;
 }
 
-/**
- * Move a generation job to a non-success terminal state. Used when the
- * provider returned an error or invalid XML. Retryable failures move the
- * job back to `queued` so reconciliation can re-enqueue; non-retryable
- * failures move to `failed`.
- */
 export async function markGenerationFailed(input: MarkGenerationFailedInput): Promise<void> {
   await withPostgresTransaction(input.pool, async (client) => {
     const jobsRepo = new PostgresObservationGenerationJobRepository(client);
@@ -187,15 +144,6 @@ export async function markGenerationFailed(input: MarkGenerationFailedInput): Pr
   });
 }
 
-/**
- * Persist a parsed session summary as an observations row with kind='summary'.
- *
- * Wraps the same outbox transition / source-link / audit pipeline as
- * processGeneratedResponse but emits a single 'summary'-kind observation
- * derived from the summary fields. Idempotency is enforced through the same
- * `observations.generation_key` UNIQUE index — re-running the summary job
- * after a restart will collapse to one row.
- */
 export async function processSessionSummaryResponse(
   input: ProcessGeneratedResponseInput,
 ): Promise<ProcessGeneratedResponseOutcome> {
@@ -217,20 +165,12 @@ export async function processSessionSummaryResponse(
   const summary = parsed.summary ?? null;
   const skipped = summary?.skipped === true;
 
-  // Defence in depth: a provider that answers with <observation> blocks instead of
-  // a <summary> block used to be dropped here silently — parsed.summary was null,
-  // the content was judged empty, the job completed and parsed.observations was
-  // never looked at. Fold those blocks into the summary body rather than
-  // discarding a response the model was billed for.
   const fallbackObservations = !summary && !skipped ? parsed.observations : [];
   const summaryContent = summary
     ? renderSummaryContent(summary)
     : fallbackObservations.map(o => renderObservationContent(o)).join('\n\n');
 
   const privateContentDetected = skipped || summaryContent.trim().length === 0;
-  // `privateContentDetected` cannot tell "the model declined" from "we rendered
-  // nothing", and the parser's own skip_reason was being thrown away, so every
-  // zero-observation completion looked identical. Keep the reason.
   const skipReason = skipped
     ? (summary?.skip_reason ?? 'model_skipped')
     : summaryContent.trim().length === 0
@@ -261,12 +201,6 @@ interface RenderedObservation {
   metadata: Record<string, unknown>;
 }
 
-// Shared persist transaction for both the per-event and session-summary
-// pipelines: reload + terminal-status check, persist each rendered
-// observation (+ source link + observation.created audit), then advance the
-// outbox (transitionStatus + lifecycle event + generation_job.completed
-// audit). Every side-effect runs inside a single Postgres transaction so
-// retries are idempotent.
 async function persistGeneratedObservations(
   input: ProcessGeneratedResponseInput,
   rendered: RenderedObservation[],
@@ -282,8 +216,6 @@ async function persistGeneratedObservations(
     const eventsLogRepo = new PostgresObservationGenerationJobEventsRepository(client);
     const auditRepo = new PostgresAuthRepository(client);
 
-    // Reload the job inside the transaction. If it was already completed
-    // by another worker, return its existing observations idempotently.
     const fresh = await jobsRepo.getByIdForScope({
       id: job.id,
       projectId: job.projectId,
@@ -305,10 +237,6 @@ async function persistGeneratedObservations(
       };
     }
 
-    // Folder label travels on the server_session: the worker derives it from
-    // the cwd basename and sends it on session-init. The store stays a single
-    // global project; copying the folder onto each observation's metadata lets
-    // context injection and search facet by folder without isolating memory.
     const sessionProject = await fetchSessionProject(client, fresh.serverSessionId, fresh.id);
 
     const persisted: PostgresObservation[] = [];
@@ -318,8 +246,6 @@ async function persistGeneratedObservations(
         continue;
       }
 
-      // Defense-in-depth: even if the parser slipped a private-tagged
-      // string through, scrub before persisting.
       const scrubbed = stripTags(content);
       if (!scrubbed.stripped || scrubbed.stripped.trim().length === 0) {
         continue;
@@ -359,19 +285,12 @@ async function persistGeneratedObservations(
         metadata: {
           provider: input.providerLabel,
           parsedObservationIndex: index,
-          // Phase 11 — denormalize identity context for traceability so an
-          // operator can answer "which api key produced this observation?"
-          // without joining back through generation_job → outbox → key.
           source_adapter: input.sourceAdapter ?? null,
           actor_id: input.actorId ?? null,
           api_key_id: input.apiKeyId ?? null,
         },
       });
 
-      // Phase 11 — audit each generated observation. Using the SAME
-      // generation_job_id reference so the audit chain (event_received →
-      // generation_job.queued → generation_job.processing → observation.
-      // created → observation.read) can be reconstructed.
       const observationAuditEntry = {
         teamId: fresh.teamId,
         projectId: fresh.projectId,
@@ -401,8 +320,6 @@ async function persistGeneratedObservations(
       }
     }
 
-    // Advance outbox status. Phase 1 transitionStatus enforces legal
-    // transitions and tenant scope inside its WHERE clause.
     await jobsRepo.transitionStatus({
       id: fresh.id,
       projectId: fresh.projectId,
@@ -428,9 +345,6 @@ async function persistGeneratedObservations(
       },
     });
 
-    // Audit log — best-effort; failure here would already be inside the
-    // transaction so any insert error rolls everything back. We accept
-    // that to keep the pipeline observable end-to-end.
     const jobCompletedAuditEntry = {
       teamId: fresh.teamId,
       projectId: fresh.projectId,
@@ -452,8 +366,6 @@ async function persistGeneratedObservations(
     try {
       await auditRepo.createAuditLog(jobCompletedAuditEntry);
     } catch (auditError) {
-      // The audit log table may not have a metadata column on older
-      // schemas; swallow rather than failing generation.
       logger.warn('SYSTEM', 'audit log insert failed during generation', {
         jobId: fresh.id,
         error: auditError instanceof Error ? auditError.message : String(auditError),
@@ -469,8 +381,6 @@ async function persistGeneratedObservations(
   });
 }
 
-// Post-commit usage metering writes (tokens + observation counts). Extracted
-// so the caller's try block stays narrow; any insert failure surfaces there.
 async function recordUsageMetering(
   input: ProcessGeneratedResponseInput,
   observationCount: number,
@@ -496,12 +406,6 @@ async function recordUsageMetering(
   }
 }
 
-/**
- * Read the folder/project label for a server session. Returns null when no
- * serverSessionId is provided (legacy jobs) or when the session row no longer
- * exists (e.g. deleted between enqueue and processing). Missing rows are
- * best-effort: the observation is still written with project: null.
- */
 async function fetchSessionProject(
   client: PostgresPoolClient,
   serverSessionId: string | null | undefined,
@@ -541,12 +445,6 @@ function renderObservationContent(observation: ParsedObservation): string {
   if (observation.facts && observation.facts.length > 0) {
     parts.push(observation.facts.map(f => `- ${f}`).join('\n'));
   }
-  // The parser treats concepts as content: an observation whose only populated
-  // field is <concepts> survives its empty-observation guard. This renderer did
-  // not, so that observation rendered to '' and was dropped by the empty-content
-  // skip in persistGeneratedObservations - accepted, discarded, job completed.
-  // Rendered last-resort only, so responses that carry prose keep the body they
-  // already have and no existing content changes shape.
   if (parts.length === 0 && observation.concepts && observation.concepts.length > 0) {
     parts.push(`Concepts: ${observation.concepts.join(', ')}`);
   }
@@ -554,7 +452,6 @@ function renderObservationContent(observation: ParsedObservation): string {
 }
 
 function retryDelayMs(attempts: number): number {
-  // Exponential backoff: 5s, 25s, 125s, capped at 10 minutes.
   const base = 5000 * Math.pow(5, Math.max(0, attempts));
   return Math.min(base, 10 * 60 * 1000);
 }

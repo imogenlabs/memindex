@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 export * from './agent-events.js';
 export * from './auth.js';
 export * from './memory-items.js';

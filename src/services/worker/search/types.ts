@@ -9,14 +9,6 @@ export const SEARCH_CONSTANTS = {
   CHROMA_BATCH_SIZE: 100
 } as const;
 
-/**
- * Parse MEMINDEX_SEARCH_RECENCY_DAYS into the implicit recency window, in
- * milliseconds, that date-less semantic searches apply (the 90-day default).
- * Absent or empty keeps the default; `0` disables the window so every
- * semantic match stays eligible; a positive integer sets the window in days.
- * A present but malformed value returns null — the caller warns and keeps
- * the default. An explicit `dateRange` on a request always wins over this.
- */
 export function parseSearchRecencyWindowMs(raw: string | undefined): number | null {
   if (raw === undefined || raw.trim() === '') return SEARCH_CONSTANTS.RECENCY_WINDOW_MS;
   if (raw.trim() === '0') return 0;
@@ -41,7 +33,6 @@ export function isCategoryRequested(
   return !searchType || searchType === 'all' || (Array.isArray(searchType) ? searchType.includes(category) : searchType === category);
 }
 
-/** Scope the candidate budget to the selected document categories. */
 export function buildCategoryWhereFilter(searchType: SearchSelection | undefined): Record<string, unknown> | undefined {
   if (!searchType || searchType === 'all') return undefined;
   const docTypes: Record<SearchCategory, ChromaDocType> = {
@@ -82,11 +73,6 @@ export interface ExtendedSearchOptions extends SearchOptions {
   concepts?: string | string[];
   files?: string | string[];
   format?: 'text' | 'json';
-  /**
-   * Skip the implicit 90-day window Chroma results get when no dateRange is given. Corpus
-   * builds set it: a corpus is defined by its stored filter, so a date-less corpus must not
-   * lose everything older than 90 days each time it is rebuilt.
-   */
   ignoreDefaultRecencyWindow?: boolean;
 }
 

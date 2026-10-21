@@ -12,12 +12,6 @@ import { RETIRED_HOSTED_NOTICE } from '../../../src/shared/retired-hosted-memory
 import { RETIRED_HOSTED_NOTICE_MARKER } from '../../../src/shared/retired-hosted-notice.js';
 import { contextCacheKeys, writeContextCache, removeContextCache } from '../../../src/shared/context-cache.js';
 
-/**
- * Snapshot the real namespaces EAGERLY, before the mock.module calls below.
- * `import * as x` yields a live namespace object that bun re-points when the
- * module is mocked, so spreading it later (inside afterAll) would copy the
- * stubs back in and leak them into every test file that runs after this one.
- */
 const realHookSettingsSnapshot = { ...realHookSettings };
 const realOauthTokenSnapshot = { ...realOauthToken };
 const realProjectNameSnapshot = { ...realProjectName };
@@ -45,7 +39,6 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
     MEMINDEX_OPENROUTER_API_KEY: openRouterApiKey,
     MEMINDEX_OPENROUTER_BASE_URL: openRouterBaseUrl,
     MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: memoryInstructions,
-    // Endless Mode has its own tests (tests/endless/); these pin the timeline path.
     MEMINDEX_ENDLESS_MODE_ENABLED: 'false',
   }),
 }));
@@ -86,7 +79,6 @@ beforeEach(() => {
   quotaFallbackProvider = '';
   openRouterApiKey = '';
   openRouterBaseUrl = '';
-  // tests/preload.ts points the data dir at a temp dir, never ~/.memindex.
   rmSync(join(paths.dataDir(), RETIRED_HOSTED_NOTICE_MARKER), { force: true });
   staleReason = null;
   memoryInstructions = 'false';

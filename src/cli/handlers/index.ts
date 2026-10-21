@@ -42,12 +42,6 @@ export const sessionInitContextHandler: EventHandler = {
 
     const semanticContext = sessionInitResult?.hookSpecificOutput?.additionalContext;
 
-    // Kimi fires this composite on EVERY UserPromptSubmit (SessionStart stdout
-    // is not appended by Kimi, so injection had to move here). Gate the
-    // timeline fetch to once per session; summarizeHandler clears the marker
-    // on kimi PreCompact so the first prompt after compaction re-injects.
-    // The composite is only wired for kimi, but guard on platform anyway so a
-    // future non-kimi wiring is not silently gated.
     if (input.platform === 'kimi' && input.sessionId && hasInjected(input.sessionId)) {
       logger.debug('HOOK', 'session-init-context: timeline already injected this session, skipping context fetch', {
         sessionId: input.sessionId,
@@ -67,8 +61,6 @@ export const sessionInitContextHandler: EventHandler = {
 
     const contextResult = await contextHandler.execute(input);
 
-    // Mark only when a non-empty timeline was actually emitted — a worker
-    // outage (empty fallback) must not burn the session's one-shot.
     const injectedTimeline = contextResult.hookSpecificOutput?.additionalContext;
     if (input.platform === 'kimi' && input.sessionId && typeof injectedTimeline === 'string' && injectedTimeline.length > 0) {
       markInjected(input.sessionId);

@@ -7,9 +7,8 @@ function inSourceTree(target: string): boolean {
     if (existsSync(path.join(current, 'src/services/worker-service.ts'))) {
       try {
         if (JSON.parse(readFileSync(path.join(current, 'package.json'), 'utf8')).name === 'memindex') return true;
-      } catch { /* Not a MemIndex source root. */ }
+      } catch { }
     }
-    // A nested checkout is a separate project, not part of an outer repository.
     if (existsSync(path.join(current, '.git'))) return false;
     const parent = path.dirname(current);
     if (parent === current) return false;
@@ -17,9 +16,7 @@ function inSourceTree(target: string): boolean {
   }
 }
 
-/** Keep generated session context out of MemIndex's own source checkouts. */
 export function isMemIndexSourcePath(target: string): boolean {
-  // Protect both a source path linking out and a source checkout reached via an alias.
   if (inSourceTree(target)) return true;
   let current = path.resolve(target);
   while (!existsSync(current) && path.dirname(current) !== current) current = path.dirname(current);

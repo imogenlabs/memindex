@@ -16,8 +16,6 @@ describe('observation metadata recovery', () => {
       expect(html).toContain('Still readable');
     });
   }
-  // #3423: facts and concepts stored outside the JSON-array contract are still
-  // content. The card must offer its facts view for them, not drop them.
   for (const stored of [
     { label: 'plain-text CJK', facts: '用户身份定位', concepts: '记忆检索' },
     { label: 'a JSON string scalar', facts: '"一个事实"', concepts: '"一个概念"' },

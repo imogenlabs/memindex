@@ -1,15 +1,3 @@
-// Phase 10 — Docker E2E driver for server-beta. Verifies the
-// runtime-relevant slice of the API actually shipped in the Postgres routes:
-//
-//   - GET  /healthz          — server is alive
-//   - GET  /api/readiness    — Postgres bootstrap completed
-//   - GET  /api/health       — BullMQ queue engine is bullmq + redis ok
-//   - POST /v1/sessions/start, /v1/sessions/:id/end
-//   - POST /v1/events?wait=true (returns generationJob descriptor)
-//   - GET  /v1/events/:id    — read-back via team scope
-//   - GET  /v1/jobs/:id      — generation job status
-//   - 401/403 paths for missing/invalid/revoked keys
-
 import net from 'node:net';
 
 const baseUrl = process.env.E2E_BASE_URL ?? 'http://memindex-server:38877';
@@ -141,8 +129,6 @@ async function phase1() {
   await assertInfoEndpoint();
   await assertRedisPing();
 
-  // Auth — missing key returns 401, invalid key returns 403. Auth runs
-  // before body validation, so the body content is irrelevant here.
   await expectStatus('/v1/sessions/start', 401, {
     method: 'POST',
     json: { projectId: projectIdFromEnv, contentSessionId: 'unauth' },
@@ -153,7 +139,6 @@ async function phase1() {
     json: { projectId: projectIdFromEnv, contentSessionId: 'invalid' },
   });
 
-  // Read-only key cannot write.
   if (readOnlyKey) {
     await expectStatus('/v1/sessions/start', 403, {
       method: 'POST',
@@ -162,8 +147,6 @@ async function phase1() {
     });
   }
 
-  // Open a session. projectId is required in the body and must match the
-  // project the api-key is scoped to (passed in via E2E_PROJECT_ID).
   assert(projectIdFromEnv, 'E2E_PROJECT_ID is required for phase1');
   const sessionRes = await requestJson('/v1/sessions/start', {
     apiKey,
@@ -179,9 +162,6 @@ async function phase1() {
   const projectId = session.projectId;
   assert(projectId, `session missing projectId: ${JSON.stringify(session)}`);
 
-  // POST /v1/events?wait=true — returns a generationJob descriptor on
-  // success. This is the Phase 10 contract: HTTP path returns the queued
-  // job, and the worker process generates the observation later.
   const createdEvent = await requestJson('/v1/events?wait=true', {
     apiKey,
     json: {
@@ -201,28 +181,20 @@ async function phase1() {
   );
   const event = createdEvent.body.event;
   assert(event?.id, `event response missing id: ${JSON.stringify(createdEvent.body)}`);
-  // wait=true MUST include a generationJob descriptor (queued or generated).
-  // Its absence indicates the queue path was bypassed.
   assert(
     createdEvent.body.generationJob !== undefined && createdEvent.body.generationJob !== null,
     `wait=true response missing generationJob: ${JSON.stringify(createdEvent.body)}`,
   );
 
-  // Read-back through the team-scoped GET /v1/events/:id route.
   const fetched = await requestJson(`/v1/events/${event.id}`, { apiKey });
   assert(fetched.response.ok, `event fetch failed: ${fetched.response.status} ${JSON.stringify(fetched.body)}`);
 
-  // Poll the generation job — it MUST exist in Postgres regardless of
-  // whether a provider is configured. Without a provider, status stays at
-  // `queued`; with one, it eventually becomes `generated`. Either way the
-  // job row is observable via GET /v1/jobs/:id.
   const jobId = createdEvent.body.generationJob.id;
   if (jobId) {
     const jobRes = await requestJson(`/v1/jobs/${jobId}`, { apiKey });
     assert(jobRes.response.ok, `job fetch failed: ${jobRes.response.status} ${JSON.stringify(jobRes.body)}`);
   }
 
-  // Close the session.
   const ended = await requestJson(`/v1/sessions/${session.id}/end`, {
     method: 'POST',
     apiKey,
@@ -240,9 +212,6 @@ async function phase2() {
   await assertInfoEndpoint();
   await assertRedisPing();
 
-  // Revoked key MUST fail on every authenticated route. The restart between
-  // phase1 and phase2 specifically asserts the revocation lives in Postgres,
-  // not an in-memory cache.
   if (revokedKey) {
     await expectStatus('/v1/sessions/start', 403, {
       method: 'POST',
@@ -251,8 +220,6 @@ async function phase2() {
     });
   }
 
-  // Full key still works after restart — durable session creation + event
-  // ingest path through Postgres.
   assert(projectIdFromEnv, 'E2E_PROJECT_ID is required for phase2');
   const sessionRes = await requestJson('/v1/sessions/start', {
     apiKey,

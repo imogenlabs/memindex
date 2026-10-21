@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Busy CI runners need startup headroom; fixture exit remains the completion event.
 const FIXTURE_HANG_GUARD_MS = 45_000;
 
 for (const mode of ['http', 'watcher']) {
@@ -12,7 +11,6 @@ for (const mode of ['http', 'watcher']) {
     let child: ReturnType<typeof Bun.spawn> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Keep the transport and integration mocks out of the main test process.
       child = Bun.spawn([process.execPath, 'tests/fixtures/worker/manual-memory-source-scoping.ts', mode], {
         cwd: join(import.meta.dir, '../..'),
         env: { ...process.env, MEMINDEX_DATA_DIR: dataDir, CLAUDE_CONFIG_DIR: join(dataDir, 'claude'),

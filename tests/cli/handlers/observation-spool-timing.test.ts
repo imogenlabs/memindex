@@ -6,21 +6,6 @@ import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { SPOOL_NUDGE_TIMEOUT_MS } from '../../../src/cli/spool-hook-event.js';
 
-// PostToolUse durably spools and returns before its worker nudge settles.
-// Assert that ordering directly: a wall-time bound also measures synchronous
-// filesystem flushes, which can exceed 200 ms on a busy runner without the
-// handler waiting for the worker at all.
-//
-// Each measurement runs in its own `bun` process, like a real hook. In a full
-// `bun test tests` run, other files' module mocks, `?fresh` worker-utils
-// imports and the process-wide settings memos (hook-settings, worker-utils port
-// cache) leaked into this file: the handler skipped spooling, or every nudge
-// went to the default port 38777 (a live worker on a dev machine) instead of
-// the black hole below. A child process has none of that state.
-// Whole hook up to process.exit: handler + hookCommand settling the nudge
-// (capped at SPOOL_NUDGE_TIMEOUT_MS). A loaded CI runner spends hundreds of ms on
-// process start-up alone, so the bounds below are generous: they catch a hook that
-// really blocks on a dead worker (seconds to forever), not a slow machine.
 const HOOK_SETTLE_SLACK_MS = 5000;
 
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..');
@@ -54,12 +39,10 @@ interface HookTiming {
   nudgePendingAtHandlerReturn: boolean;
   nudgeSettledBeforeExit: boolean;
   nudgeMs: number;
-  /** Handler plus settleHookSpoolNudges(), i.e. what hookCommand waits for before exit. */
   throughNudgeSettleMs: number;
   spooledToolUseIds: string[];
 }
 
-/** Run the observation hook once in a fresh process pointed at `workerPort`. */
 async function timeObservationHookInChild(workerPort: number): Promise<HookTiming> {
   const dataDir = mkdtempSync(join(tmpdir(), 'memindex-hook-spool-timing-'));
   tempDataDirs.push(dataDir);
@@ -154,7 +137,6 @@ describe('observation hook with the worker unavailable', () => {
 
     const wedged = await timeObservationHookInChild(await blackHolePort());
     expect(wedged.nudgeSettledBeforeExit).toBe(true);
-    // Proves the nudge really reached the wedged worker and waited out its timeout.
     expect(wedged.nudgeMs).toBeGreaterThanOrEqual(SPOOL_NUDGE_TIMEOUT_MS - 50);
     expect(wedged.throughNudgeSettleMs).toBeLessThan(SPOOL_NUDGE_TIMEOUT_MS + HOOK_SETTLE_SLACK_MS);
   });

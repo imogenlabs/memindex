@@ -20,10 +20,6 @@ const INSTALL_TIMEOUT_MS = (() => {
   return 5 * 60 * 1000;
 })();
 
-/**
- * Platform-specific manual-install instructions, surfaced as the PRIMARY ABORT
- * message when auto-install fails or the binary can't be found afterward.
- */
 export function platformBunRemediation(): string {
   return IS_WINDOWS
     ? 'Install Bun manually: `winget install Oven-sh.Bun` (or `powershell -c "irm bun.sh/install.ps1 | iex"`), then re-run `npx memindex install`.'
@@ -37,8 +33,6 @@ export function platformUvRemediation(): string {
 }
 
 function userHasOptedOutOfVectorSearch(): boolean {
-  // Read the settings file directly (the value is not in the typed defaults).
-  // Honors both a top-level key and an `env`-nested key.
   let raw: unknown;
   try {
     if (!existsSync(USER_SETTINGS_PATH)) return false;
@@ -54,14 +48,6 @@ function userHasOptedOutOfVectorSearch(): boolean {
   return value === true || value === 'true' || value === '1';
 }
 
-/**
- * Absolute paths bun's installer can write to, recomputed per call so an
- * installer that set `$BUN_INSTALL` earlier in this process is still found.
- * Honours `$BUN_INSTALL`, both `homedir()` and `%USERPROFILE%` (which differ on
- * redirected Windows profiles), `%LOCALAPPDATA%\bun`, and the platform defaults.
- * The previous `homedir()`-only list missed env-directed installs and aborted
- * with "executable not found" even when the binary was present.
- */
 export function bunCommonPaths(env: NodeJS.ProcessEnv = process.env): string[] {
   const binName = IS_WINDOWS ? 'bun.exe' : 'bun';
   const homeRoots = [homedir(), env.USERPROFILE].filter((v): v is string => Boolean(v));
@@ -80,7 +66,6 @@ export function bunCommonPaths(env: NodeJS.ProcessEnv = process.env): string[] {
   return [...new Set(candidates)];
 }
 
-/** Absolute paths uv's installer can write to (getUvxBinDirs already dedupes). */
 export function uvCommonPaths(env: NodeJS.ProcessEnv = process.env): string[] {
   const binName = IS_WINDOWS ? 'uv.exe' : 'uv';
   return getUvxBinDirs({ env }).map(dir => join(dir, binName));
@@ -117,7 +102,6 @@ function getToolPath(command: string, commonPaths: string[]): string | null {
       if (result.status === 0) return pathCommand;
     }
   } catch {
-    // Not in PATH
   }
 
   return commonPaths.find(existsSync) || null;
@@ -181,7 +165,6 @@ function describeExecError(error: unknown, includeStdoutWithStderr = false): str
   return String(error);
 }
 
-/** Run the platform-specific Bun installer, then confirm the binary is resolvable. */
 function runBunInstaller(): void {
   if (IS_WINDOWS) {
     execSync('powershell -c "irm bun.sh/install.ps1 | iex"', {
@@ -219,7 +202,6 @@ function installBun(): void {
   }
 }
 
-/** Run the platform-specific uv installer, then confirm the binary is resolvable. */
 function runUvInstaller(): void {
   if (IS_WINDOWS) {
     execSync('powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"', {
@@ -257,14 +239,6 @@ function installUv(): void {
   }
 }
 
-/**
- * Subpath imports the bundled worker requires transitively (via
- * @modelcontextprotocol/sdk / @anthropic-ai/claude-agent-sdk). A stale/partial
- * install can leave the `zod` directory present while these subpath exports fail
- * to resolve — surfacing later as a runtime `Cannot find module 'zod/v3'`. We
- * assert them at install time so a broken closure fails LOUD here. Version-agnostic:
- * we resolve subpaths, never a pinned version.
- */
 const ZOD_REQUIRED_SUBPATHS = ['zod/v3', 'zod/v4', 'zod/v4-mini'] as const;
 
 export function verifyCriticalModules(targetDir: string): void {
@@ -272,28 +246,15 @@ export function verifyCriticalModules(targetDir: string): void {
   const dependencies = Object.keys(pkg.dependencies || {});
 
   const nodeModulesPath = join(targetDir, 'node_modules');
-  // A require anchored inside the install tree so require.resolve honors the
-  // installed package.json `exports` map for subpath resolution.
   const requireFromTarget = createRequire(join(nodeModulesPath, 'noop.js'));
   const resolvePaths = [nodeModulesPath];
 
   const unresolvable: string[] = [];
 
-  // Each declared dependency must be installed, not merely a directory on disk.
   for (const dep of dependencies) {
     try {
       requireFromTarget.resolve(dep, { paths: resolvePaths });
     } catch {
-      // [ANTI-PATTERN IGNORED]: bare-name resolve failure is the probed signal here
-      // (expected for bin-only packages); genuinely missing deps are collected in
-      // `unresolvable` and surfaced as a loud install failure after the loop.
-      // Bare-name resolution can fail for a perfectly-installed package that has
-      // no importable entry point — e.g. bin-only packages like `tree-sitter-cli`
-      // (package.json has `bin` but no `main`/`module`/`exports`/`index.js`).
-      // Fall back to resolving its package.json to distinguish "installed but
-      // bin-only" from "genuinely missing": a truly absent package fails both.
-      // This preserves the original "is it installed" guarantee while still
-      // upgrading from directory-existence to real module resolution (#2730).
       try {
         requireFromTarget.resolve(`${dep}/package.json`, { paths: resolvePaths });
       } catch {
@@ -302,16 +263,11 @@ export function verifyCriticalModules(targetDir: string): void {
     }
   }
 
-  // zod ships its public API behind subpath exports the worker bundle requires.
-  // The package dir existing does NOT imply these subpaths resolve (#2730).
   if (dependencies.includes('zod')) {
     for (const subpath of ZOD_REQUIRED_SUBPATHS) {
       try {
         requireFromTarget.resolve(subpath, { paths: resolvePaths });
       } catch {
-        // [ANTI-PATTERN IGNORED]: subpath resolve failure is the condition being
-        // probed; it is collected in `unresolvable` and surfaced as a loud
-        // install failure below.
         unresolvable.push(subpath);
       }
     }
@@ -324,7 +280,6 @@ export function verifyCriticalModules(targetDir: string): void {
   }
 }
 
-/** Build an ephemeral summary so callers (e.g. repair) may omit it. */
 function summaryOrEphemeral(summary?: InstallSummary): InstallSummary {
   return summary ?? { warnings: [], failedIDEs: [] };
 }
@@ -332,14 +287,10 @@ function summaryOrEphemeral(summary?: InstallSummary): InstallSummary {
 export async function ensureBun(summary?: InstallSummary): Promise<{ bunPath: string; version: string }> {
   const sum = summaryOrEphemeral(summary);
   if (!isBunInstalled()) {
-    // installBun throws a platform-specific Error on failure; route it through
-    // the central decision point so it becomes a loud ABORT (bun is mandatory
-    // for hooks — there is no opt-out).
     try {
       installBun();
     } catch (error: unknown) {
       const err = error instanceof Error ? error : new Error(String(error));
-      // installerError(ABORT) reports the cause loudly and always throws.
       installerError(ErrorSeverity.ABORT, {
         component: 'bun-install',
         phase: 'setup-runtime',
@@ -360,12 +311,11 @@ export async function ensureBun(summary?: InstallSummary): Promise<{ bunPath: st
       cause: new Error('Bun executable not found after auto-install attempt'),
       remediation: platformBunRemediation(),
     }, sum);
-    throw new Error('unreachable'); // installerError(ABORT) always throws
+    throw new Error('unreachable');
   }
 
   let version = getBunVersion();
   if (!version) {
-    // A fresh binary sometimes needs a moment before --version responds.
     await new Promise((r) => setTimeout(r, 1000));
     version = getBunVersion();
   }
@@ -398,7 +348,6 @@ export async function ensureUv(
         }, sum);
         return { uvPath: '', version: 'unknown' };
       }
-      // installerError(ABORT) reports the cause loudly and always throws.
       installerError(ErrorSeverity.ABORT, {
         component: 'uv-install',
         phase: 'setup-runtime',
@@ -410,9 +359,6 @@ export async function ensureUv(
 
   let uvPath = getUvPath();
   if (!uvPath) {
-    // Re-probe the known uv bin dirs directly — PATH may not yet include
-    // ~/.local/bin in the current shell even though the install just wrote the
-    // binary there.
     uvPath = uvCommonPaths().find(existsSync) ?? null;
   }
   if (!uvPath) {
@@ -430,7 +376,7 @@ export async function ensureUv(
       cause: new Error('uv binary not found after auto-install attempt'),
       remediation: platformUvRemediation(),
     }, sum);
-    throw new Error('unreachable'); // installerError(ABORT) always throws
+    throw new Error('unreachable');
   }
 
   let version = getUvVersion();
@@ -454,14 +400,6 @@ export async function installPluginDependencies(targetDir: string, bunPath: stri
     throw new Error(`installPluginDependencies: no package.json at ${targetDir}`);
   }
 
-  // Per CHANGELOG v12.6.1 -> v12.6.2: tree-sitter-swift's nested
-  // tree-sitter-cli postinstall downloads a Rust binary and can hang the
-  // install. Bun honors trustedDependencies; npm does not. We additionally
-  // pass --ignore-scripts as belt-and-suspenders and bound it with a timeout.
-  // Async execFile (not execFileSync): a blocked event loop freezes the
-  // installer's clack spinner for the duration of the install, which reads as a
-  // stall. execFile (not exec) passes bunPath as argv[0] with no shell, so a
-  // resolved path with spaces or shell metacharacters is never parsed.
   const runBunInstall = (): Promise<void> =>
     new Promise<void>((resolve, reject) => {
       execFile(bunPath, ['install', '--frozen-lockfile', '--ignore-scripts'], {
@@ -470,7 +408,6 @@ export async function installPluginDependencies(targetDir: string, bunPath: stri
         maxBuffer: 16 * 1024 * 1024,
         ...(IS_WINDOWS ? { windowsHide: true } : {}),
       }, (error, stdout, stderr) =>
-        // execFile errors don't carry stdio; attach so describeExecError can report it.
         error ? reject(Object.assign(error, { stdout, stderr })) : resolve());
     });
 
@@ -484,12 +421,6 @@ export async function installPluginDependencies(targetDir: string, bunPath: stri
   verifyCriticalModules(targetDir);
 }
 
-/**
- * Provision the tree-sitter CLI in `targetDir` and report a failure at
- * `severity`. `install` passes WARN_CONTINUE: it runs before the provider
- * step, and smart_search is not worth an aborted install. `repair` passes
- * ABORT. Returns whether the CLI is usable.
- */
 export async function provisionTreeSitterCli(
   targetDir: string,
   severity: ErrorSeverity.ABORT | ErrorSeverity.WARN_CONTINUE,
@@ -533,7 +464,6 @@ export function readInstallMarker(targetDir: string): MarkerSchema | null {
       return marker as MarkerSchema;
     }
   } catch {
-    // Legacy installs wrote only the version string as plain text.
   }
 
   const legacyVersion = content.trim();

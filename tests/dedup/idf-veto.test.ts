@@ -5,16 +5,14 @@ import { tokenizeWs } from '../../src/services/dedup/normalize.js';
 
 const N = 1000;
 const DF = new Map<string, number>([
-  // common (low idf) — never discriminating
   ['added', 500], ['dependency', 300], ['to', 900], ['crate', 200], ['versions', 400],
   ['review', 400], ['approval', 150], ['for', 900], ['in', 900], ['pinned', 250],
-  ['code', 250], ['security', 180], // common words that happen to be discriminating IN CONTEXT
-  // rare (high idf) — discriminating identifiers
+  ['code', 250], ['security', 180],
   ['rdlp-api', 3], ['rdlp-plugin', 3], ['ffmpeg-7.1.conf', 1], ['ffmpeg-6.1.conf', 1],
   ['countycode', 4], ['municipalitynumber', 4],
 ]);
 const idfFn = buildIdfFn((t) => DF.get(t) ?? 0, N);
-const THETA = idf(10, N); // "token in <= ~10 records is discriminating"
+const THETA = idf(10, N);
 const veto = (a: string, b: string) => vetoFires(tokenizeWs(a), tokenizeWs(b), idfFn, THETA);
 
 describe('vetoFires', () => {
@@ -39,9 +37,6 @@ describe('vetoFires', () => {
   });
 
   it('KNOWN LIMITATION: does NOT fire when the discriminator is a COMMON token (code vs security)', () => {
-    // "code"/"security" are common (low idf) yet here they ARE the distinction.
-    // Lexical methods cannot catch this — it is precisely the residual that the
-    // Branch-2 LLM-adjudication tier is designed to handle. Documented, not a bug.
     expect(veto('Code review approval for archive', 'Security review approval for archive')).toBe(false);
   });
 });

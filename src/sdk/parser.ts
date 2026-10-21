@@ -2,11 +2,6 @@
 import { logger } from '../utils/logger.js';
 import { ModeManager } from '../services/domain/ModeManager.js';
 
-// TODO(#2233): migrate to Anthropic tool-use API for deterministic JSON output. This text-XML path is the bridge.
-// Only strip fences when the entire payload is a single fenced block. Stripping
-// the first opening + last closing fence anywhere in the string can corrupt
-// content that contains internal fenced examples or surrounding prose
-// (CodeRabbit review on PR #2282).
 function stripCodeFences(text: string): string {
   const match = text.match(/^\s*```(?:xml)?\s*\n([\s\S]*?)\n```\s*$/i);
   return match ? match[1] : text;
@@ -43,17 +38,10 @@ export type ParseResult =
       valid: true;
       observations: ParsedObservation[];
       summary: ParsedSummary | null;
-      /**
-       * Tags outside the observation schema found in blocks whose own fields
-       * were missing and whose content was salvaged — the model drifting off
-       * the schema (`<kind>`/`<detail>` for `<type>`/`<title>`, #3461). Sorted,
-       * lowercase; absent when there was no drift.
-       */
       schemaDrift?: string[];
     }
   | { valid: false };
 
-/** Every tag the observation schema defines, wrappers and elements alike. */
 const OBSERVATION_SCHEMA_TAGS = new Set([
   'type', 'title', 'subtitle', 'narrative', 'facts', 'fact', 'concepts', 'concept',
   'files_read', 'files_modified', 'file',
@@ -146,9 +134,6 @@ function parseObservationBlocks(
       logger.error('PARSER', `Observation missing type field, defaulting to the first declared type: "${fallbackType}"`, { correlationId });
     }
 
-    // #3379: concepts are matched exactly by the injection SQL, so a prefixed
-    // tag like "gotcha: WASM quirk" would never match. Truncate at the first
-    // ':' and trim, then drop empties and the observation type.
     const cleanedConcepts = concepts
       .map(c => {
         const colonIndex = c.indexOf(':');
@@ -235,10 +220,6 @@ function parseSummaryBlock(text: string, correlationId?: string | number): Parse
   };
 }
 
-// Some local observers echo the field label into the value, producing
-// `<title>[**title**: Example observation]</title>`. Only this complete,
-// unambiguous wrapper is unwrapped; partial forms and legitimately bracketed
-// titles are stored as-is (#3907).
 const LABEL_WRAPPED_TITLE = /^\[\*\*title\*\*:\s*([\s\S]+?)\s*\]$/;
 
 function unwrapLabelWrappedTitle(title: string | null): string | null {
@@ -249,8 +230,6 @@ function unwrapLabelWrappedTitle(title: string | null): string | null {
   return inner === '' ? title : inner;
 }
 
-// Decode only after extracting markup: an escaped tag is character data, not
-// another element. A single replacement pass keeps &amp;lt; as literal &lt;.
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 function decodeXmlReferences(value: string): string {
   return value.replace(/<!\[CDATA\[[\s\S]*?\]\]>|&(?:amp|lt|gt|quot|apos|#(?:x[0-9a-fA-F]+|[0-9]+));/g, reference => {
@@ -258,8 +237,6 @@ function decodeXmlReferences(value: string): string {
     const name = reference.slice(1, -1);
     if (!name.startsWith('#')) return XML_ENTITIES[name];
     const codePoint = name.startsWith('#x') ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-    // Only XML 1.0 legal characters are references; retain existing literal
-    // behavior for malformed/undeclared references in this text-XML bridge.
     if (codePoint === 9 || codePoint === 10 || codePoint === 13 ||
         (codePoint >= 0x20 && codePoint <= 0xD7FF) ||
         (codePoint >= 0xE000 && codePoint <= 0xFFFD) ||

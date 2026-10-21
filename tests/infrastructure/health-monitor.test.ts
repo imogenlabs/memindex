@@ -94,11 +94,7 @@ describe('HealthMonitor', () => {
       spy.mockRestore();
     });
 
-    // An inconclusive bind is never "free" (#3171): waitForPortFree, the
-    // restart handoff and the daemon duplicate gate must not start a worker
-    // onto a port whose state is unknown.
     it('should treat other socket errors as in use (indeterminate is never free)', async () => {
-      // EACCES / EADDRNOTAVAIL are 'unbindable', not unknown; see classifyPortOccupancy.
       const createServerMock = mock(() => ({
         once: mock((event: string, cb: Function) => {
           if (event === 'error') {
@@ -118,7 +114,6 @@ describe('HealthMonitor', () => {
       spy.mockRestore();
     });
 
-    // Bounded socket probe — tests from @dajiaohuang's #4262.
     it('should treat an inconclusive socket probe as occupied after its deadline', async () => {
       const closeMock = mock(() => {});
       const createServerMock = mock(() => ({
@@ -139,8 +134,6 @@ describe('HealthMonitor', () => {
     });
 
     it('should fall through to socket probe on Windows when health check fails and port is actually in use (zombie port)', async () => {
-      // Simulate a zombie process: the port is occupied but does not serve HTTP.
-      // fetch for /api/health throws, then net.createServer hits EADDRINUSE.
       const origPlatform = process.platform;
       try {
         Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
@@ -176,11 +169,6 @@ describe('HealthMonitor', () => {
       try {
         Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
 
-        // A ghost listener completes the TCP handshake and never answers, so a
-        // probe without its own abort budget never settles — and
-        // ensureWorkerStarted(), which runs this check BEFORE it can reach the
-        // ghost reclaim, hangs with it. The abort signal is the fix: capture
-        // it off the call, and model the abort as the rejection it produces.
         const inits: Array<RequestInit | undefined> = [];
         const fetchMock = mock((_url: string, init?: RequestInit) => {
           inits.push(init);
@@ -204,14 +192,9 @@ describe('HealthMonitor', () => {
 
         expect(inits.length).toBeGreaterThan(0);
         expect(inits[0]?.signal).toBeInstanceOf(AbortSignal);
-        // An aborted probe is inconclusive, never "free": the flow falls
-        // through to the socket probe, which reports the bound port as in use
-        // so the launcher can go on to reclaim the ghost.
         expect(result).toBe(true);
         expect(net.createServer).toHaveBeenCalled();
       } finally {
-        // Failure-safe: a failed assertion above must not leave the net mock
-        // installed for later tests in this file.
         restoreNet?.();
         Object.defineProperty(process, 'platform', { value: origPlatform, configurable: true });
       }
@@ -268,9 +251,6 @@ describe('HealthMonitor', () => {
       const cases = [
         { event: 'error' as const, value: { code: 'EADDRINUSE' }, expected: 'occupied' },
         { event: 'listening' as const, expected: 'free' },
-        // The system refuses the bind itself: no other process causes it and
-        // no wait clears it, so it is neither busy nor unknown (#3219 called
-        // it in use, and the daemon exited 0 as a duplicate).
         { event: 'error' as const, value: { code: 'EACCES' }, expected: 'unbindable' },
         { event: 'error' as const, value: { code: 'EADDRNOTAVAIL' }, expected: 'unbindable' },
         { event: 'error' as const, value: { code: 'EMFILE' }, expected: 'indeterminate' },
@@ -289,8 +269,6 @@ describe('HealthMonitor', () => {
       const spy = spyOn(net, 'createServer').mockImplementation(() => server as any);
       try {
         expect(await probePortBind(38777, 100)).toEqual({ occupancy: 'unbindable', bindErrorCode: 'EADDRNOTAVAIL' });
-        // Nothing holds the port: a worker that tries to listen fails with
-        // that errno, which the daemon reports as a boot failure.
         expect(await isPortInUse(38777, 100)).toBe(false);
       } finally {
         spy.mockRestore();
@@ -298,7 +276,6 @@ describe('HealthMonitor', () => {
     });
 
     it('binds a real address that is not this machine\'s as unbindable', async () => {
-      // TEST-NET-1 (RFC 5737) is never a local address: bind() fails with EADDRNOTAVAIL.
       process.env.MEMINDEX_WORKER_HOST = '192.0.2.1';
       expect(await probePortBind(37988, 1000)).toEqual({ occupancy: 'unbindable', bindErrorCode: 'EADDRNOTAVAIL' });
     });
@@ -382,16 +359,9 @@ describe('HealthMonitor', () => {
   });
 
   describe('httpShutdown', () => {
-    // A refused connection means "worker already stopped" — expected during
-    // stop/restart flows — and must log at debug, not error. Its shape is
-    // runtime-dependent: Bun sets code 'ConnectionRefused' with an
-    // "Unable to connect..." message; Node's undici throws TypeError
-    // 'fetch failed' with ECONNREFUSED only on error.cause.
     let errorSpy: ReturnType<typeof spyOn> | null = null;
     let debugSpy: ReturnType<typeof spyOn> | null = null;
 
-    // Restore in teardown so a failed assertion cannot leave the logger
-    // mocked for subsequent tests.
     afterEach(() => {
       errorSpy?.mockRestore();
       debugSpy?.mockRestore();
@@ -471,10 +441,6 @@ describe('HealthMonitor', () => {
       expect(elapsed).toBeLessThan(2500);
     });
 
-    // #3575 leftover after plan-15 already bounded each probe at 5s: a hung
-    // fetch must still honor the *caller* deadline, not sit out the full
-    // HEALTH_PROBE_TIMEOUT_MS. Without the remaining-ms cap, waitForHealth(100)
-    // would block ~5s inside AbortSignal.timeout.
     it('should abort a fetch that never responds within the overall timeout', async () => {
       global.fetch = mock((_input: RequestInfo | URL, init?: RequestInit) => new Promise((_resolve, reject) => {
         const signal = init?.signal;
@@ -544,9 +510,6 @@ describe('HealthMonitor', () => {
     });
 
     it('should normalize a localhost worker host to 127.0.0.1 when polling health', async () => {
-      // 'localhost' resolves IPv6-first on modern Windows while the worker
-      // binds a single family, so SettingsDefaultsManager pins it to the
-      // IPv4 loopback (#2992) — the poll URL must reflect that.
       process.env.MEMINDEX_WORKER_HOST = 'localhost';
       const fetchMock = mock(() => Promise.resolve({
         ok: true,
@@ -679,8 +642,6 @@ describe('HealthMonitor', () => {
       spy.mockRestore();
     });
 
-    // Tests from @dajiaohuang's #4262: the caller's deadline holds even when
-    // the bind probe never settles.
     it('should honor the caller deadline when a socket probe never settles', async () => {
       const closeMock = mock(() => {});
       const createServerMock = mock(() => ({
@@ -722,7 +683,6 @@ describe('HealthMonitor', () => {
 
         expect(result).toBe(false);
         expect(elapsed).toBeLessThan(1000);
-        // Host-agnostic: MEMINDEX_WORKER_HOST may be localhost or ::1 on the runner.
         expect(String(fetchMock.mock.calls[0][0])).toEndWith(':38777/api/health');
         expect(net.createServer).toHaveBeenCalled();
       } finally {

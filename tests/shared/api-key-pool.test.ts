@@ -18,10 +18,6 @@ import {
 import { withRetry } from '../../src/services/worker/retry.js';
 import { ClassifiedProviderError, rateLimitUntilNextKey } from '../../src/services/worker/provider-errors.js';
 
-/**
- * Preload (tests/preload.ts) pins MEMINDEX_DATA_DIR to a per-run temp dir, so
- * the cooldown file these tests write never touches a real ~/.memindex.
- */
 function classified(kind: string, retryAfterMs?: number): ClassifiedProviderError {
   return new ClassifiedProviderError(`test ${kind}`, {
     kind,
@@ -156,8 +152,6 @@ describe('orderPoolForAttempt', () => {
   });
 
   it('drops cooling keys entirely while any key is available', () => {
-    // Not "cooling keys last": a sweep that continues into them spends a doomed
-    // request on each AND re-cools every one it touches.
     const now = 1_000_000;
     markKeyCooldown('gemini', 'a', 'quota_exhausted', undefined, now);
     expect(orderPoolForAttempt('gemini', ['a', 'b', 'c'], now)).toEqual(['b', 'c']);
@@ -165,9 +159,9 @@ describe('orderPoolForAttempt', () => {
 
   it('when every key is cooling, probes ONLY the nearest to expiry rather than failing blind', () => {
     const now = 1_000_000;
-    markKeyCooldown('gemini', 'a', 'quota_exhausted', undefined, now); // 30m
-    markKeyCooldown('gemini', 'b', 'rate_limit', 2_000, now);          // 2s
-    markKeyCooldown('gemini', 'c', 'auth_invalid', undefined, now);    // 6h
+    markKeyCooldown('gemini', 'a', 'quota_exhausted', undefined, now);
+    markKeyCooldown('gemini', 'b', 'rate_limit', 2_000, now);
+    markKeyCooldown('gemini', 'c', 'auth_invalid', undefined, now);
     expect(orderPoolForAttempt('gemini', ['a', 'b', 'c'], now)).toEqual(['b']);
   });
 
@@ -176,12 +170,6 @@ describe('orderPoolForAttempt', () => {
   });
 });
 
-/**
- * A fully-cooling pool used to be swept end to end, so discovering it was spent
- * cost one request per key and — because each rotate-worthy failure re-cools
- * the key that earned it — pushed a pool seconds from recovery out to a fresh
- * 30-minute window.
- */
 describe('a spent pool does not push its own recovery further away', () => {
   beforeEach(() => {
     resetKeyPoolStateForTesting();
@@ -198,18 +186,11 @@ describe('a spent pool does not push its own recovery further away', () => {
     })).rejects.toThrow();
 
     expect(probed).toHaveLength(1);
-    // The untouched keys keep their short window and recover on schedule.
     expect(keyCooldownRemainingMs('gemini', 'k2')).toBeLessThanOrEqual(5_000);
     expect(keyCooldownRemainingMs('gemini', 'k3')).toBeLessThanOrEqual(5_000);
   });
 });
 
-/**
- * `rate_limit` is retryable against a single key — waiting out a per-minute
- * window is the best move when that key is all there is. With a pool it is the
- * wrong move: the inner retry honors `retryAfterMs` twice against the very key
- * the pool is trying to move off, spending the window rotation exists to avoid.
- */
 describe('retryPolicyForPool', () => {
   it('adds nothing for a pool of one, so single-key installs are unchanged', () => {
     expect(retryPolicyForPool(1)).toEqual({});
@@ -251,13 +232,6 @@ describe('retryPolicyForPool', () => {
     expect(attempts).toEqual(['solo', 'solo', 'solo']);
   });
 
-  /**
-   * The single-probe sweep for a fully-cooling pool and the no-in-place-retry
-   * rule have to hold at the same time. Reporting the sweep length as the pool
-   * size satisfies each rule alone and breaks their combination: the probe
-   * looks like a pool of one, so `rate_limit` becomes retryable again and the
-   * one key already known to be cooling gets hit three times.
-   */
   it('keeps rotate-worthy retry suppressed on the single probe of a fully-cooling pool', async () => {
     const keys = ['k1', 'k2', 'k3'];
     for (const key of keys) markKeyCooldown('gemini', key, 'rate_limit', 5_000);
@@ -288,10 +262,6 @@ describe('retryPolicyForPool', () => {
     expect(seen).toBe(3);
   });
 
-  // Never pay twice (Phase 1): a transient failure is ambiguous (the work may
-  // have been billed), so it is neither retried in place nor rotated — one send,
-  // then the session's transport pause decides. Before Phase 1 this retried in
-  // place three times against the same key.
   it('neither retries a transient failure in place nor spends the pool on it', async () => {
     const attempts: string[] = [];
     await expect(withKeyPool({ poolId: 'openrouter', keys: ['k1', 'k2'] },
@@ -305,13 +275,6 @@ describe('retryPolicyForPool', () => {
   });
 });
 
-/**
- * A hand-built config literal is a real caller, not a hypothetical: the field
- * compressor passes `{ apiKey, model, apiUrl }` straight through to `query()`.
- * Before this, `withKeyPool` read `.length` off an undefined pool and threw
- * before the request went out — which `optimizeField` catches, so field
- * compression silently stopped instead of failing loudly.
- */
 describe('resolvePoolKeys', () => {
   it('uses the resolved pool when there is one', () => {
     expect(resolvePoolKeys({ apiKey: 'a', apiKeys: ['a', 'b'] })).toEqual(['a', 'b']);
@@ -342,13 +305,10 @@ describe('withKeyPool', () => {
     ).rejects.toThrow('test quota_exhausted');
 
     expect(seen).toEqual(['only']);
-    // The single-key path must stay byte-identical to the pre-pool behaviour,
-    // which means it does not touch the cooldown file at all.
     expect(keyCooldownRemainingMs('gemini', 'only')).toBe(0);
   });
 
   it('runs the body once instead of throwing when the caller passed no pool at all', async () => {
-    // Regression: `keys.length` on undefined threw before the request was sent.
     let ran = 0;
     const result = await withKeyPool(
       { poolId: 'gemini', keys: undefined as unknown as string[] },
@@ -431,16 +391,12 @@ describe('withKeyPool', () => {
     expect(keyCooldownRemainingMs('gemini', 'b')).toBeGreaterThan(0);
   });
 
-  // Wave 3 gate R4-8: a quota error arms the provider breaker for 30 minutes.
-  // A pool whose other key frees in a minute is not spent, so it must not.
   it('reports a rate limit until the next key frees, not the last key\'s quota error', async () => {
     const pool = { poolId: 'gemini' as const, keys: ['a', 'b'], rateLimitUntilNextKey };
-    // Request 1: a is throttled for a minute, b serves.
     await withKeyPool(pool, async ({ key }) => {
       if (key === 'a') throw classified('rate_limit', 60_000);
       return 'ok';
     });
-    // Request 2: only b is offered, and its allowance is now spent.
     let thrown: unknown;
     try {
       await withKeyPool(pool, async () => {
@@ -455,7 +411,6 @@ describe('withKeyPool', () => {
     expect((thrown as ClassifiedProviderError).retryAfterMs).toBeGreaterThan(55_000);
     expect((thrown as ClassifiedProviderError).retryAfterMs).toBeLessThanOrEqual(60_000);
     expect((thrown as ClassifiedProviderError).message).toContain('test quota_exhausted');
-    // b still sits out its own quota window.
     expect(keyCooldownRemainingMs('gemini', 'b')).toBeGreaterThan(29 * 60_000);
   });
 
@@ -485,7 +440,6 @@ describe('withKeyPool', () => {
 
   it('clears a recovered key on success', async () => {
     markKeyCooldown('gemini', 'a', 'rate_limit', 1_000);
-    // Force 'a' to be tried by making it the only key in the pool for this call.
     const result = await withKeyPool({ poolId: 'gemini', keys: ['a', 'b'] }, async ({ key }) => key);
     expect(result).toBe('b');
 

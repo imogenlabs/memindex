@@ -42,7 +42,6 @@ test('session and Chroma errors both survive while later cleanup completes', asy
     expect(order).toEqual(['mcp', 'database', 'supervisor']);
     expect(failure).toBeInstanceOf(AggregateError);
     expect((failure as AggregateError).errors).toEqual([first, second]);
-    // Another test file may have removed the shared run folder; the logger only creates it at start-up.
     mkdirSync(paths.logsDir(), { recursive: true });
     logger.error('SYSTEM', 'Worker shutdown failed', {}, failure);
     const text = readdirSync(paths.logsDir()).filter(name => name.endsWith('.log')).map(name => readFileSync(join(paths.logsDir(), name), 'utf8')).join('\n');

@@ -3,7 +3,6 @@ import { isSessionResumeError } from '../../../src/services/worker/knowledge/Kno
 
 describe('KnowledgeAgent isSessionResumeError', () => {
   it('matches the SDK error for a session the CLI cannot resume', () => {
-    // Shape produced by the Agent SDK: exit error + stderr tail carrying the CLI line.
     const sdkError = new Error(
       'Claude Code process exited with code 1. stderr: No conversation found with session ID: 7f3c2a10-0000-4000-8000-000000000000'
     );

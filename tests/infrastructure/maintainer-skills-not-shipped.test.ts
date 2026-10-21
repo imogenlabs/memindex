@@ -4,12 +4,6 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, wri
 import { tmpdir } from 'os';
 import { isAbsolute, join, relative, resolve } from 'path';
 
-/**
- * The version-bump skill prepares repository releases for maintainer review.
- * It must stay out of everything that ships to users (#4430): the npm tarball
- * ("files" in package.json) and the marketplace plugin bundles.
- */
-
 const PROJECT_ROOT = join(import.meta.dir, '../..');
 const MAINTAINER_SKILL_DIR = join(PROJECT_ROOT, '.claude/skills/version-bump');
 
@@ -27,17 +21,12 @@ const MARKETPLACE_MANIFESTS = [
   '.cursor-plugin/marketplace.json',
 ];
 
-/** True when shipping `source` (a repo-relative path) would include the skill. */
 function containsMaintainerSkill(source: string): boolean {
   const target = resolve(PROJECT_ROOT, source);
   const rel = relative(target, MAINTAINER_SKILL_DIR);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
-/**
- * Paths npm would put in the tarball for the package in `cwd`. `files` entries
- * are globs, so ask npm itself rather than treating them as literal paths.
- */
 function npmPackedFiles(cwd: string): string[] {
   const result = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
     cwd,
@@ -52,7 +41,6 @@ function packsMaintainerSkill(paths: string[]): boolean {
   return paths.some((path) => path.startsWith('.claude/skills/version-bump/'));
 }
 
-/** Pack a throwaway package with the repo's .npmignore, the skill, and `files`. */
 function npmPackedFilesFor(files: string[]): string[] {
   const dir = mkdtempSync(join(tmpdir(), 'memindex-pack-'));
   try {
@@ -109,7 +97,7 @@ describe('maintainer-only skills are not shipped (#4430)', () => {
       const marketplace = JSON.parse(readFileSync(join(PROJECT_ROOT, manifest), 'utf-8'));
       for (const plugin of marketplace.plugins) {
         const source = typeof plugin.source === 'string' ? plugin.source : plugin.source?.path;
-        if (typeof source !== 'string') continue; // remote (github/url) sources
+        if (typeof source !== 'string') continue;
         checked++;
         expect({ manifest, source, shipsSkill: containsMaintainerSkill(source) }).toEqual({
           manifest,

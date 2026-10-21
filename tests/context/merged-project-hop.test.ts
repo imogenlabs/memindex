@@ -1,7 +1,3 @@
-// Gate P2-4: `project merge repo work` stamps repo's rows merged_into_project=
-// 'work', but rows that were already folded into `repo` (an adopted worktree,
-// say) stay merged into `repo`. SessionStart for `work` reads one hop of that
-// chain, so the merge brings the repository's adopted memory along.
 import { describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';

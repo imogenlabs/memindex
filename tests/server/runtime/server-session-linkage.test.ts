@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, expect, it } from 'bun:test';
 import { ServerV1PostgresRoutes } from '../../../src/server/routes/v1/ServerV1PostgresRoutes.js';
 import { DisabledServerQueueManager } from '../../../src/server/runtime/types.js';
@@ -121,8 +119,6 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
     ]);
   });
 
-  // /v1/memories path (#2634 gave /v1/events this affordance; memories lacked it,
-  // so every in-session memory write landed with server_session_id NULL).
   describe('resolveMemorySessionLink', () => {
     const routesWith = (pool: unknown) =>
       new ServerV1PostgresRoutes({
@@ -203,8 +199,6 @@ describe('ServerV1PostgresRoutes content session linkage', () => {
         platformSource: 'cursor',
       });
       expect(linked).toBe('scoped-session');
-      // without the scope the lookup returns whichever session started last, so a
-      // memory from one platform can be attached to another platform's session
       expect(calls[0]).toContain('cursor');
     });
 

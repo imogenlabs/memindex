@@ -10,7 +10,6 @@ describe('MEMINDEX_FILE_READ_GATE_ENABLED default', () => {
   let originalEnvValue: string | undefined;
 
   beforeEach(() => {
-    // Inside the per-run data dir tests/preload.ts pins, not the system temp dir.
     tempDir = join(paths.dataDir(), `file-read-gate-default-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(tempDir, { recursive: true });
     settingsPath = join(tempDir, 'settings.json');

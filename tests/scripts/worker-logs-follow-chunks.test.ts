@@ -11,8 +11,6 @@ for (const pollDelay of [0, 650]) it(`follows a burst with bounded native reads 
   mkdirSync(join(home,'.memindex','logs'),{recursive:true});
   writeFileSync(log,'before\n');
   const preload=join(home,'trace.cjs');
-  // Observe actual filesystem calls; every read still executes the native
-  // implementation against the owned log. No synthetic read result is used.
   writeFileSync(preload, `
     const fs=require('fs');const owned=new Set();
     const open=fs.openSync,read=fs.readSync,close=fs.closeSync,watch=fs.watchFile;
@@ -31,10 +29,6 @@ for (const pollDelay of [0, 650]) it(`follows a burst with bounded native reads 
     fs.readSync=function(fd,buffer,offset,length,position){if(owned.has(fd))process.stderr.write('READ_LENGTH:'+length+'\\n');return read.call(this,fd,buffer,offset,length,position);};
     fs.closeSync=function(fd){owned.delete(fd);return close.call(this,fd);};
   `);
-  // The consumer that gets paused must be a Node process. Bun reads a child's
-  // stdout eagerly whatever pause() says (measured on macOS), so pausing it here
-  // would never push back on the follower. The relay holds the follower's stdout
-  // stopped after its first chunk (the old line) until the resume file appears, then forwards everything unchanged.
   const resumeFile=join(home,'resume');
   const relay=join(home,'relay.cjs');
   writeFileSync(relay, `
@@ -56,10 +50,6 @@ for (const pollDelay of [0, 650]) it(`follows a burst with bounded native reads 
     if(Date.now()>end)throw Error('Owned follower did not produce expected output: '+trace);await Bun.sleep(10);}};
   try{
     await wait(()=>output==='before\n');
-    // watchFile takes its baseline stat some time after the follower prints its
-    // first read, and an append that lands before it is folded into the baseline
-    // (no event ever carries that size). Touch the file's mtime until a native
-    // poll reports it, so the burst below always lands after the baseline.
     let touch=0;
     await wait(()=>{const when=new Date(Date.now()+(++touch)*1000);utimesSync(log,when,when);return trace.includes('NATIVE_POLL_SIZE:'+Buffer.byteLength('before\n')+'\n');});
     const burst='€ captured\n'.repeat(200000);
@@ -67,13 +57,9 @@ for (const pollDelay of [0, 650]) it(`follows a burst with bounded native reads 
       const firstHalf=burst.slice(0,burst.length/2);
       appendFileSync(log,firstHalf);
       await wait(()=>trace.includes('NATIVE_POLL_SIZE:'+Buffer.byteLength('before\n'+firstHalf)+'\n'));
-      // Queue two real changes before the first delayed callback reaches the
-      // follower. The latter stale callback can arrive after the second burst.
       await Bun.sleep(500);
       appendFileSync(log,burst.slice(burst.length/2));
     }else appendFileSync(log,burst);
-    // Observe the native follow read before testing backpressure. Poll
-    // delivery can be delayed by host scheduling without a reader defect.
     await wait(()=>[...trace.matchAll(/READ_LENGTH:(\d+)/g)].length>1);
     await Bun.sleep(350);
     const pausedReadLengths=[...trace.matchAll(/READ_LENGTH:(\d+)/g)].map(match=>Number(match[1]));
@@ -85,8 +71,6 @@ for (const pollDelay of [0, 650]) it(`follows a burst with bounded native reads 
     appendFileSync(log,duringBackpressure);
     await wait(()=>[...trace.matchAll(/^POLL_SIZE:(\d+)$/gm)].some(match=>Number(match[1])>=secondBurstSize));
     await Bun.sleep(350);
-    // The second poll must stay behind the blocked write, not read ahead
-    // into another in-memory queue while the consumer remains paused.
     const laterPollSizes=[...trace.matchAll(/^POLL_SIZE:(\d+)$/gm)].map(match=>Number(match[1]));
     expect(laterPollSizes).toContain(secondBurstSize);
     const laterReadLengths=[...trace.matchAll(/READ_LENGTH:(\d+)/g)].map(match=>Number(match[1]));

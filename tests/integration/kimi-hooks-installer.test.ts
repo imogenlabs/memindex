@@ -60,9 +60,7 @@ describe('managed block merge', () => {
     const merged = upsertManagedBlock(user, block);
     const restored = removeManagedBlock(merged);
     expect(restored).not.toContain(KIMI_MARKER_BEGIN);
-    // Unrelated triple blank lines in user content must stay untouched.
     expect(restored).toContain('a = 1\n\n\n\nb = 2');
-    // The seam at the end should leave exactly one terminating newline.
     expect(restored).toMatch(/b = 2\n$/);
   });
 
@@ -84,8 +82,7 @@ describe('installKimiHooks', () => {
     expect(config).toContain('hook kimi session-init-context');
     expect(config).toContain('hook kimi observation');
     expect(config).toContain('hook kimi summarize');
-    expect(config).toContain('default_model'); // user content preserved
-    // second run: no duplicate block
+    expect(config).toContain('default_model');
     expect(installKimiHooks()).toBe(0);
     const again = readFileSync(path.join(home, 'config.toml'), 'utf-8');
     expect(again.split(KIMI_MARKER_BEGIN)).toHaveLength(2);
@@ -93,7 +90,7 @@ describe('installKimiHooks', () => {
 
   test('status reports installed state; uninstall removes the block', () => {
     const home = makeScratchHome();
-    expect(checkKimiHooksStatus()).toBe(1); // not installed
+    expect(checkKimiHooksStatus()).toBe(1);
     expect(installKimiHooks()).toBe(0);
     expect(checkKimiHooksStatus()).toBe(0);
     expect(uninstallKimiHooks()).toBe(0);
@@ -111,7 +108,6 @@ describe('configureKimiMcp', () => {
     expect(mcp.mcpServers.context7).toBeDefined();
     expect(mcp.mcpServers['mcp-search'].type).toBe('stdio');
     expect(mcp.mcpServers['mcp-search'].args[0]).toContain('mcp-server.cjs');
-    // idempotent
     expect(configureKimiMcp()).toBe(0);
   });
 
@@ -146,7 +142,6 @@ describe('buildKimiHooksBlock', () => {
       expect(t).toBeLessThanOrEqual(600);
     }
 
-    // SessionStart only starts the worker; context injection happens on UserPromptSubmit.
     const sessionStartMatch = block.match(/event = "SessionStart"[\s\S]*?event = "UserPromptSubmit"/);
     expect(sessionStartMatch).toBeDefined();
     expect(sessionStartMatch![0]).toContain(" start'");

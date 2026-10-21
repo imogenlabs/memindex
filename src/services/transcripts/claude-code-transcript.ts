@@ -1,15 +1,3 @@
-/**
- * Reads Claude Code session transcripts for `memindex transcript import`.
- *
- * Claude Code keeps one JSONL file per session under
- * `<config dir>/projects/<project dir>/<session id>.jsonl`, and one file per
- * subagent under `<session id>/subagents/agent-<id>.jsonl` with its type in
- * `agent-<id>.meta.json`. This turns a session's files into the events its
- * live hooks would have fired: a prompt for each turn a person typed
- * (UserPromptSubmit), a tool use for each tool result (PostToolUse or
- * PostToolUseFailure, subagents included), and the assistant text a turn
- * ended on (Stop).
- */
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import { basename, join } from 'path';
 import { createInterface } from 'readline';
@@ -17,7 +5,6 @@ import { createInterface } from 'readline';
 export interface TranscriptPromptEvent {
   kind: 'prompt';
   timestampMs: number | null;
-  /** The transcript line's own id: which turn this is, even when two prompts read the same. */
   uuid: string;
   text: string;
 }
@@ -28,7 +15,6 @@ export interface TranscriptToolEvent {
   toolUseId: string;
   toolName: string;
   toolInput: unknown;
-  /** The result as the PostToolUse hook carries it, or the failure as PostToolUseFailure does. */
   toolResponse?: unknown;
   failed: boolean;
   error?: string;
@@ -48,11 +34,8 @@ export type TranscriptEvent = TranscriptPromptEvent | TranscriptToolEvent | Tran
 
 export interface ClaudeCodeSession {
   sessionId: string;
-  /** The main transcript file. */
   transcriptPath: string;
-  /** The directory the session was started in: what Claude Code gives its hooks as CLAUDE_PROJECT_DIR. */
   projectDir: string | null;
-  /** In replay order: by time, the main file before a subagent on a tie, file order otherwise. */
   events: TranscriptEvent[];
 }
 
@@ -60,7 +43,6 @@ export interface SessionFiles {
   sessionId: string;
   transcriptPath: string;
   subagentPaths: string[];
-  /** Newest modification time of any of the session's files. */
   lastModifiedMs: number;
 }
 
@@ -91,11 +73,6 @@ function textOfContent(content: unknown): string {
 
 const LOCAL_COMMAND_PREFIXES = ['<command-name>', '<command-message>', '<local-command-stdout>', '<local-command-stderr>', '<local-command-caveat>'];
 
-/**
- * A line Claude Code fired UserPromptSubmit for: something a person sent.
- * Task notifications, peer messages, hook feedback, compaction summaries and
- * local command echoes are written as user lines too, but no hook fired for them.
- */
 export function promptTextOf(line: JsonRecord): string | null {
   if (line.type !== 'user' || line.isSidechain === true || line.isMeta === true || line.isCompactSummary === true) return null;
   const message = isRecord(line.message) ? line.message : null;
@@ -128,7 +105,6 @@ async function* jsonLines(path: string): AsyncGenerator<JsonRecord> {
       const parsed: unknown = JSON.parse(raw);
       if (isRecord(parsed)) yield parsed;
     } catch {
-      // A line Claude Code was still writing, or a damaged one: nothing to replay.
     }
   }
 }
@@ -138,14 +114,9 @@ interface FileParseResult {
   firstCwd: string | null;
 }
 
-/**
- * One transcript file's events in file order. Tool uses are paired with their
- * results by id; a call whose result never arrived fired no PostToolUse.
- */
 export interface ParseOptions {
   agentId?: string;
   agentType?: string;
-  /** Tool uses outside the import window are not kept: their results can be large. */
   keepToolAt?: (timestampMs: number | null) => boolean;
 }
 
@@ -230,7 +201,6 @@ function readAgentType(metaPath: string): string | undefined {
   }
 }
 
-/** A session's main file and its subagents' files, merged into replay order. */
 export async function readClaudeCodeSession(
   files: SessionFiles,
   keepToolAt?: (timestampMs: number | null) => boolean,
@@ -247,7 +217,6 @@ export async function readClaudeCodeSession(
     parsed.events.forEach((event, index) => tagged.push({ event, source: fileIndex + 1, index }));
   }
 
-  // Events without a time keep their place relative to the line before them.
   let lastTime = Number.NEGATIVE_INFINITY;
   const keyed = tagged.map(item => {
     if (item.event.timestampMs !== null) lastTime = item.event.timestampMs;
@@ -281,7 +250,6 @@ function listDir(path: string): string[] {
   }
 }
 
-/** The sessions in one Claude Code project folder (`projects/<project dir>`). */
 export function findSessionsInProjectDir(projectDir: string): SessionFiles[] {
   const sessions: SessionFiles[] = [];
   for (const name of listDir(projectDir).sort()) {
@@ -299,10 +267,6 @@ export function findSessionsInProjectDir(projectDir: string): SessionFiles[] {
   return sessions;
 }
 
-/**
- * Every session under `root`. `root` is either one project folder (it holds
- * session files itself) or the projects folder holding one per project.
- */
 export function findClaudeCodeSessions(root: string): SessionFiles[] {
   const direct = findSessionsInProjectDir(root);
   if (direct.length > 0) return direct;

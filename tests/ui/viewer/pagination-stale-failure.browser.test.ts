@@ -79,7 +79,6 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
     if (['/api/observations', '/api/summaries', '/api/prompts'].includes(url.pathname)) {
       if (url.searchParams.get('contentSessionId') === 'session-a' && url.pathname === '/api/observations') {
         await gate;
-        // Chromium rejects this redirect to a forbidden port as a real network error.
         return Response.redirect('http://127.0.0.1:1/owned-network-failure', 302);
       }
       if (url.searchParams.get('contentSessionId') !== 'session-b' || url.pathname !== '/api/observations') return Response.json({ items: [], hasMore: false });

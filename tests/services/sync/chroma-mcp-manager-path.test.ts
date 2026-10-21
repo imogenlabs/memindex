@@ -239,8 +239,6 @@ describe('ChromaMcpManager uv link mode on Windows (#4108)', () => {
   });
 
   it('preserves a lowercase uv_link_mode on win32 without adding a duplicate key', () => {
-    // Windows env names are case-insensitive, so a lowercase override must count
-    // as set; otherwise the child gets both keys and uvx ignores the user's.
     setPlatform('win32');
     setPath('C:\\Windows\\System32');
     process.env.uv_link_mode = 'symlink';
@@ -297,9 +295,9 @@ describe('ChromaMcpManager uv build scratch sweep (#4108)', () => {
   });
 
   it('removes abandoned .tmp scratch but keeps cached builds and any recent scratch', async () => {
-    makeScratch('.tmpABANDONED', DAY_PLUS_MS); // > 24h: no live build lasts a day
-    makeScratch('.tmpBUILDING', 10 * 60_000); // minutes old: could be a live build
-    makeScratch('wheels-v1', DAY_PLUS_MS); // real cached build, not scratch
+    makeScratch('.tmpABANDONED', DAY_PLUS_MS);
+    makeScratch('.tmpBUILDING', 10 * 60_000);
+    makeScratch('wheels-v1', DAY_PLUS_MS);
 
     expect(await sweepUvBuildsScratch({ UV_CACHE_DIR: cacheRoot })).toBe(1);
 

@@ -11,18 +11,6 @@ import {
 import { claudeCodeAdapter } from '../../src/cli/adapters/claude-code.js';
 import type { HookResult } from '../../src/cli/types.js';
 
-// Windows Terminal tab-accumulation rationale (per CLAUDE.md):
-// The exit-0-on-error policy is intentional — non-zero exits keep Windows
-// Terminal tabs open. exitGraceful() exits 0 and drops buffered stderr for the
-// transient worker-unavailable path. The fail-loud counter
-// (recordWorkerUnreachable) writes one emitDiagnostic() line per outage and
-// never exits: a worker outage must not block the user (plan-17 step 2).
-//
-// These tests assert the IO-discipline CONTRACT at the seam level rather than
-// spawning the built worker daemon, because worker-service auto-spawns a Bun
-// daemon for the `hook` subcommand (polluting the machine / flaky in CI — see
-// the plan's risk table). The seam-level assertions are deterministic.
-
 const REPO_ROOT = join(import.meta.dir, '..', '..');
 
 function captureRealStderr(): { chunks: string[]; restore: () => void } {
@@ -39,19 +27,13 @@ afterEach(() => resetHookIoState());
 
 describe('#2292 — fail-loud diagnostic is no longer swallowed', () => {
   it('emitDiagnostic surfaces the worker-unreachable message through the buffered window', () => {
-    // Simulate hookCommand: install the stderr buffer that previously swallowed
-    // EVERYTHING (the #2292 no-op). recordWorkerUnreachable calls
-    // emitDiagnostic, which must bypass the buffer and reach real stderr.
     const real = captureRealStderr();
     const buffer = installHookStderrBuffer();
     try {
-      // A swallowed write (what the old no-op did to library noise) stays buffered.
       process.stderr.write('library noise that should NOT surface on success\n');
-      // The fail-loud path (it returns: nothing here can exit the process):
       emitDiagnostic('memindex worker unreachable for 3 consecutive hooks.\n');
       const surfaced = real.chunks.join('');
       expect(surfaced).toContain('memindex worker unreachable for 3 consecutive hooks.');
-      // Library noise stays buffered; exitGraceful drops it on the way out.
       expect(surfaced).not.toContain('library noise');
     } finally {
       buffer.restore();
@@ -61,8 +43,6 @@ describe('#2292 — fail-loud diagnostic is no longer swallowed', () => {
 
   it('worker-utils recordWorkerUnreachable routes through emitDiagnostic (not emitBlockingError — source contract)', () => {
     const src = readFileSync(join(REPO_ROOT, 'src', 'shared', 'worker-utils.ts'), 'utf-8');
-    // Worker outages must NEVER block the harness. The fail-loud branch now uses
-    // emitDiagnostic (stderr-only, no exit) instead of emitBlockingError (exit 2).
     expect(src).toContain('emitDiagnostic(');
     expect(src).not.toContain('emitBlockingError(');
     expect(src).not.toMatch(/process\.stderr\.write\(\s*\n\s*`memindex worker unreachable/);
@@ -105,7 +85,6 @@ describe('worker-unavailable transient path stays quiet (exit 0)', () => {
 describe('Edit 4A — user-message banner relocated to systemMessage (not stderr)', () => {
   it('user-message handler source no longer writes the banner to stderr', () => {
     const src = readFileSync(join(REPO_ROOT, 'src', 'cli', 'handlers', 'user-message.ts'), 'utf-8');
-    // No actual call (the comment mentions the API name; assert the invocation form).
     expect(src).not.toContain('process.stderr.write(');
     expect(src).toContain('systemMessage: bannerText');
   });
@@ -133,7 +112,6 @@ describe('stream separation invariant', () => {
       });
       const parsed = JSON.parse(stdoutChunks[0]) as { hookSpecificOutput?: { additionalContext?: string } };
       expect(parsed.hookSpecificOutput?.additionalContext).toBe('MODEL-ONLY-PAYLOAD');
-      // The model-bound text must not leak to stderr.
       expect(real.chunks.join('')).not.toContain('MODEL-ONLY-PAYLOAD');
     } finally {
       process.stdout.write = originalWrite;

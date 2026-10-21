@@ -1,15 +1,3 @@
-// Hermes and Claude Code share one memory per project.
-//
-// A real MemIndex worker runs on a free port with a temporary data dir. The
-// Hermes provider is installed by the real installer into a temporary
-// HERMES_HOME, then one Hermes session is played through it (Python, loaded
-// the way Hermes loads a user plugin). Then a Claude Code-shaped search — the
-// MCP server, started from the exact mcp_servers entry the installer wrote
-// into Hermes's config — must find what the Hermes session recorded, and the
-// Hermes session must have been handed what a Claude Code session recorded.
-//
-// Nothing here touches the runner's home: HOME, the data dir and HERMES_HOME
-// all point into one temporary folder.
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -65,7 +53,6 @@ async function waitForReady(): Promise<void> {
       const response = await fetch(`${base}/api/readiness`, { signal: AbortSignal.timeout(2_000) });
       if (response.status === 200) return;
     } catch {
-      // not listening yet
     }
     await new Promise(resolve => setTimeout(resolve, 500));
   }
@@ -83,7 +70,6 @@ async function post(path: string, body: unknown): Promise<any> {
 }
 
 beforeAll(async () => {
-  // A runner without Python cannot check this; that is a failure, not a pass.
   if (!PYTHON) throw new Error('python3 (3.8+) is required for the Hermes end-to-end test');
   root = mkdtempSync(join(tmpdir(), 'memindex-hermes-e2e-'));
   const dataDir = join(root, 'memindex-data');
@@ -104,7 +90,6 @@ beforeAll(async () => {
 
   env = {};
   for (const [key, value] of Object.entries(process.env)) {
-    // The test-run guards (MEMINDEX_TEST_*) stay; every other MemIndex setting comes from this test.
     const memIndexSetting = (key.startsWith('MEMINDEX_') && !key.startsWith('MEMINDEX_TEST_')) || key.startsWith('AGENT_MEM_');
     if (value !== undefined && !memIndexSetting && key !== 'HERMES_HOME') env[key] = value;
   }
@@ -130,7 +115,6 @@ afterAll(async () => {
         method: 'POST', headers: { 'X-Memindex-Secret': workerSecret }, signal: AbortSignal.timeout(5_000),
       });
     } catch {
-      // fall through to the kill below
     }
     const exited = await new Promise<boolean>(resolve => {
       const timer = setTimeout(() => resolve(false), 15_000);
@@ -143,10 +127,8 @@ afterAll(async () => {
 
 describe('Hermes session memory, end to end against a real worker', () => {
   it('records a Hermes session that a Claude Code search finds, and hands Hermes what Claude Code recorded', async () => {
-    // The key Claude Code's hooks resolve for this checkout.
     const project = getProjectContext(checkout).primary;
 
-    // 1. A Claude Code session in the same checkout leaves a note.
     await post('/api/sessions/init', {
       contentSessionId: 'claude-code-e2e', project, platformSource: 'claude',
       prompt: 'Why do deploys of shop-api keep serving stale prices?',
@@ -158,7 +140,6 @@ describe('Hermes session memory, end to end against a real worker', () => {
     });
     expect(claudeNote.success).toBe(true);
 
-    // 2. Install the provider the way a user does, into a temporary HERMES_HOME.
     const saved = { HERMES_HOME: process.env.HERMES_HOME, MEMINDEX_DEV_HOOK_SOURCE: process.env.MEMINDEX_DEV_HOOK_SOURCE, MEMINDEX_DATA_DIR: process.env.MEMINDEX_DATA_DIR };
     const quiet = [spyOn(console, 'log').mockImplementation(() => {}), spyOn(console, 'error').mockImplementation(() => {})];
     process.env.HERMES_HOME = hermesHome;
@@ -177,7 +158,6 @@ describe('Hermes session memory, end to end against a real worker', () => {
     const hermesConfig = parseYaml(readFileSync(join(hermesHome, 'config.yaml'), 'utf-8'));
     expect(hermesConfig.memory.provider).toBe('memindex');
 
-    // 3. One Hermes session in that checkout.
     const sessionId = '20261016_101500_e2e';
     const driver = spawnSync(PYTHON!, [DRIVER, JSON.stringify({
       plugin_dir: join(hermesHome, 'plugins', 'memindex'),
@@ -190,16 +170,12 @@ describe('Hermes session memory, end to end against a real worker', () => {
     })], { cwd: REPO, env, encoding: 'utf-8', timeout: 60_000 });
     expect(driver.status, driver.stderr).toBe(0);
     const injected = JSON.parse(driver.stdout.trim().split('\n').pop()!);
-    // AC5, the other direction: Hermes is handed the note Claude Code recorded.
     expect(injected.notes).toContain('quokkaharbor');
     expect(injected.block).toContain('# MemIndex memory');
 
-    // 4. What the worker stored, under the project Claude Code uses.
     const toolUses = await (await fetch(`${base}/api/tool-uses?contentSessionId=${sessionId}&platformSource=hermes`)).json() as any;
     expect(toolUses.toolUses.map((row: any) => row.tool_name ?? row.toolName)).toContain('terminal');
 
-    // 5. AC2 + AC5: a Claude Code-shaped search through MemIndex's MCP server,
-    //    started from the entry the installer wrote into Hermes's config.
     const entry = hermesConfig.mcp_servers.memindex;
     expect(entry.env.MEMINDEX_DATA_DIR).toBe(env.MEMINDEX_DATA_DIR);
     const transport = new StdioClientTransport({
@@ -219,8 +195,6 @@ describe('Hermes session memory, end to end against a real worker', () => {
       const result = await client.callTool({ name: 'search', arguments: { query: 'zebracornflower', project } }) as CallToolResult;
       const text = result.content.filter(block => block.type === 'text').map(block => (block as { text: string }).text).join('\n');
       expect(result.isError).toBeFalsy();
-      // The Hermes prompt and the Hermes memory note, filed under Claude Code's key.
-      // Search rows show the first 57 characters of a prompt.
       expect(text).toContain('Wire the zebracornflower flag into the shop-api');
       expect(text).toContain('needs the zebracornflower flag');
     } finally {

@@ -24,12 +24,6 @@ import type { ActiveSession, ConversationMessage } from '../../src/services/work
 import { classifyCodexError } from '../../src/services/worker/CodexProvider.js';
 import { CODEX_MALFORMED_OUTPUT_CODE, CODEX_NO_AGENT_MESSAGE_CODE } from '../../src/services/worker/CodexAppServerClient.js';
 
-/**
- * "Never pay twice" (plan Phase 1, xAI SDK retry rules): one case per row of
- * the outcome table in retry.ts, each asserting the exact number of sends, and
- * the per-batch paid-send budget shared by withRetry and the transport resume.
- */
-
 const CONFIG = {
   apiKey: 'test-key',
   apiKeys: ['test-key'],
@@ -48,7 +42,6 @@ class TestOpenRouterProvider extends OpenRouterProvider {
 
 const provider = () => new TestOpenRouterProvider({} as never, {} as never);
 
-/** Scripted fetch: each call takes the next step; records every request's headers. */
 function scriptFetch(steps: Array<() => Response | Promise<Response>>) {
   const sentHeaders: Array<Record<string, string>> = [];
   const spy = spyOn(globalThis, 'fetch').mockImplementation((async (_input: unknown, init?: RequestInit) => {
@@ -100,8 +93,6 @@ describe('outcome table: what is retried in place', () => {
     }
   });
 
-  // Phase 3 carve-out: a streamed request that fails before any output may be
-  // resent once (retryBeforeOutput), and no more; see streamed-provider.test.ts.
   it('network error before any response: ambiguous, resent once before output, then not retried', async () => {
     const fetch = scriptFetch([() => { throw new TypeError('fetch failed'); }]);
     const error = await provider().runQuery().catch((caught: unknown) => caught);
@@ -156,9 +147,6 @@ describe('outcome table: what is retried in place', () => {
     expect(budget.spentPaidSends).toBe(1);
   });
 
-  // #4604: an endpoint that refuses connections never receives the request,
-  // so retries against it are pre-send and the batch keeps its whole budget —
-  // an outage pauses the session instead of parking its work for good.
   it('refused connection: retried in place, paid-send budget untouched', async () => {
     const budget = new PaidSendBudget(2);
     const refused = classifyOpenAICompatError({
@@ -258,20 +246,17 @@ describe('PaidSendBudget: one allowance per claimed batch, shared by withRetry a
     const { sessionManager, session, sessionDbId, messageId, timers } = makeSessionManager();
     const fetch = scriptFetch([() => new Response('upstream hiccup', { status: 503 })]);
 
-    // Generator 1 claims the batch and sends once: ambiguous.
     session.claimedMessageIds = [messageId];
     const firstBudget = paidSendBudgetForClaimedBatch(session)!;
     await provider().runQuery(firstBudget).catch(() => undefined);
     expect(fetch.sends()).toBe(1);
     expect(firstBudget.spentPaidSends).toBe(1);
 
-    // The exit pauses on transport: one send left, so a resume is scheduled.
     await sessionManager.resetProcessingToPending(sessionDbId);
     sessionManager.scheduleTransportResume(sessionDbId);
     expect(timers).toHaveLength(1);
     expect(sessionManager.getMessageBuffer().getParkedMessages(sessionDbId)).toHaveLength(0);
 
-    // The resumed generator claims the same head: same budget, same client id.
     session.claimedMessageIds = [messageId];
     const resumedBudget = paidSendBudgetForClaimedBatch(session)!;
     expect(resumedBudget).toBe(firstBudget);
@@ -279,28 +264,22 @@ describe('PaidSendBudget: one allowance per claimed batch, shared by withRetry a
     expect(fetch.sends()).toBe(2);
     expect(fetch.sentHeaders[1]['x-client-request-id']).toBe(fetch.sentHeaders[0]['x-client-request-id']);
 
-    // Spent: the transport resume parks the batch instead of scheduling a third send.
     await sessionManager.resetProcessingToPending(sessionDbId);
     sessionManager.scheduleTransportResume(sessionDbId);
     expect(timers).toHaveLength(1);
     expect(sessionManager.getMessageBuffer().getParkedMessages(sessionDbId)).toHaveLength(1);
     expect(sessionManager.getMessageBuffer().getPendingCount(sessionDbId)).toBe(0);
 
-    // And withRetry refuses outright if anything tries to send it again.
     const refusal = await provider().runQuery(firstBudget).catch((caught: unknown) => caught);
     expect(fetch.sends()).toBe(2);
     expect(isClassified(refusal) && refusal.code).toBe(PAID_SEND_BUDGET_EXHAUSTED_CODE);
   });
 
-  // #4604 end to end: an endpoint that refuses connections spends nothing,
-  // so the batch pauses unparked and goes out when the endpoint returns.
   it('a refused connection spends nothing: the batch pauses unparked and is sent when the endpoint returns', async () => {
     const { sessionManager, session, sessionDbId, messageId, timers } = makeSessionManager();
     const refused = () => { throw Object.assign(new Error('Unable to connect'), { code: 'ConnectionRefused' }); };
     const fetch = scriptFetch([refused, refused, refused, () => new Response(OK_BODY, { status: 200 })]);
 
-    // Generator 1 claims the batch during the outage: withRetry burns its
-    // in-place retries against the refusing endpoint, all of them pre-send.
     session.claimedMessageIds = [messageId];
     const firstBudget = paidSendBudgetForClaimedBatch(session)!;
     const error = await provider().runQuery(firstBudget).catch((caught: unknown) => caught);
@@ -308,16 +287,12 @@ describe('PaidSendBudget: one allowance per claimed batch, shared by withRetry a
     expect(fetch.sends()).toBe(3);
     expect(firstBudget.spentPaidSends).toBe(0);
 
-    // The exit pauses on transport with the whole budget left: a resume is
-    // scheduled, nothing is parked, and the message is pending again.
     await sessionManager.resetProcessingToPending(sessionDbId);
     sessionManager.scheduleTransportResume(sessionDbId);
     expect(timers).toHaveLength(1);
     expect(sessionManager.getMessageBuffer().getParkedMessages(sessionDbId)).toHaveLength(0);
     expect(sessionManager.getMessageBuffer().getPendingCount(sessionDbId)).toBe(1);
 
-    // The endpoint is back by the time the resume fires: the resumed
-    // generator reuses the same budget and the send succeeds.
     session.claimedMessageIds = [messageId];
     const resumedBudget = paidSendBudgetForClaimedBatch(session)!;
     expect(resumedBudget).toBe(firstBudget);
@@ -355,11 +330,6 @@ describe('an output failure consumes only its own batch; the work behind it is s
     error: { code: 200, message: 'Unable to get json response - Expecting value: line 45 column 1' },
   });
 
-  /**
-   * Scripted replies through the real base-class session loop. A thrown step is
-   * the exact error the OpenRouter classifier produces for litellm's 200
-   * "Unable to get json" envelope.
-   */
   class ScriptedObserverProvider extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
     protected readonly providerName = 'ScriptedObserver';
     protected readonly syntheticIdPrefix = 'scripted';
@@ -437,19 +407,14 @@ describe('an output failure consumes only its own batch; the work behind it is s
 
       const session = observerSession();
       const { manager } = stubSessionManager([observation('FailedBatchTool'), observation('NextBatchTool')]);
-      // No separate init reply: by default the user prompt rides on the first
-      // batch's request (MEMINDEX_OBSERVE_BARE_PROMPTS).
       const observer = new ScriptedObserverProvider(
         [outputFailure, 'NEXT_BATCH_REPLY'],
         manager,
         forwardEmptyMessageResponse,
       );
 
-      // Resolves: an unrecoverable error would have finalized the session
-      // (handleSessionError rethrows) and dropped everything buffered.
       await observer.startSession(session);
 
-      // The failed batch once + the batch behind it: nothing resent.
       expect(observer.sentHistories).toHaveLength(2);
       expect(observer.sentHistories.filter(prompt => prompt.includes('FailedBatchTool'))).toHaveLength(1);
       expect(observer.sentHistories[1]).toContain('NextBatchTool');

@@ -4,8 +4,6 @@ import { HOOK_EXIT_CODES } from '../../shared/hook-constants.js';
 import { logger } from '../../utils/logger.js';
 import { contextHandler } from './context.js';
 
-// Rollouts begin with session_meta, including potentially large base instructions.
-// Read only that record and cap the allocation regardless of conversation size.
 const MAX_METADATA_BYTES = 1024 * 1024;
 
 function inheritedHistory(transcriptPath: string | undefined): boolean {
@@ -33,16 +31,12 @@ function inheritedHistory(transcriptPath: string | undefined): boolean {
 
 export const subagentContextHandler: EventHandler = {
   async execute(input) {
-    // Parent attribution is present for fresh children too. Only forked_from_id
-    // establishes that the parent's conversation (and timeline) was inherited.
     if (inheritedHistory(input.transcriptPath)) {
       return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
     }
 
     const { hookSpecificOutput, ...result } = await contextHandler.execute(input);
     const additionalContext = hookSpecificOutput?.additionalContext;
-    // Codex stores even an empty context as a message. Preserve any user notice
-    // while omitting that empty message when no memory was rendered.
     return additionalContext
       ? { ...result, hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } }
       : result;

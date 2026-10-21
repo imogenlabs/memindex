@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import pg from 'pg';
 import {
@@ -34,11 +32,7 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
   let jobId: string;
 
   beforeEach(async () => {
-    // The generation path reads the active ModeManager mode; load it so this
-    // file runs standalone instead of relying on another test file's side effect.
     ModeManager.getInstance().loadMode('code');
-    // Each test gets its own schema and its own pool pinned to it, so no
-    // connection can carry an earlier test's (dropped) search_path.
     schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_phase5');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();
@@ -90,11 +84,6 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
     });
   }
 
-  // Regression: the summary path used to read only parsed.summary. A provider that
-  // answered with <observation> blocks (which is what the shared prompt asked for)
-  // produced summary=null, was judged empty, and the job completed having discarded
-  // a paid-for response. Measured on a production deployment: 4,898 summary jobs,
-  // zero observations persisted.
   it('persists a summary job answered with <observation> blocks instead of dropping it', async () => {
     const session = await storage.sessions.create({
       projectId,
@@ -143,7 +132,6 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
 
     expect(outcome.kind).toBe('completed');
     if (outcome.kind === 'completed') {
-      // the point of the fix: the response is kept, not silently discarded
       expect(outcome.observations.length).toBeGreaterThan(0);
       expect(outcome.observations[0]!.content).toContain('queue drained');
     }
@@ -156,10 +144,6 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
     expect(reloaded?.status).toBe('completed');
   });
 
-  // The parser's empty-observation guard accepts a block whose only populated
-  // field is <concepts>, but renderObservationContent ignored concepts, so the
-  // block rendered to '' and was skipped as empty content - the same
-  // accepted-then-discarded shape this PR is about, one layer down.
   it('persists a concepts-only response instead of completing the job empty', async () => {
     const session = await storage.sessions.create({
       projectId,
@@ -214,8 +198,6 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
     }
   });
 
-  // Same defect on the per-event path: concepts-only blocks were skipped by the
-  // empty-content guard and the job still completed.
   it('persists a concepts-only observation on the per-event path', async () => {
     await storage.observationGenerationJobs.transitionStatus({
       id: jobId,
@@ -256,7 +238,6 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
     const job = await reloadJob();
     expect(job).toBeTruthy();
 
-    // Lock first, like the real generator does.
     await storage.observationGenerationJobs.transitionStatus({
       id: jobId,
       projectId,
@@ -282,7 +263,6 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
     const reloaded = await reloadJob();
     expect(reloaded?.status).toBe('completed');
 
-    // observation_sources row exists
     const sources = await storage.observationSources.listByObservationForScope({
       observationId: outcome.kind === 'completed' ? outcome.observations[0]!.id : '',
       projectId,
@@ -400,12 +380,6 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
     });
     expect(first.kind).toBe('completed');
 
-    // Manually move job back to processing to simulate retry
-    // (in practice retry would create a new job invocation, but the
-    // idempotency guard is at the observation level via generation_key).
-    // The terminal-status check inside processGeneratedResponse will
-    // short-circuit the second call cleanly, demonstrating that retries
-    // do not re-write observations.
     const second = await processGeneratedResponse({
       pool: pool as unknown as Parameters<typeof processGeneratedResponse>[0]['pool'],
       job: fresh,
@@ -414,7 +388,6 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
     });
     expect(second.kind).toBe('completed');
 
-    // Verify only one observation exists
     const list = await storage.observations.listByProject({ projectId, teamId });
     expect(list).toHaveLength(1);
   });
@@ -465,8 +438,6 @@ describe('processGeneratedResponse + markGenerationFailed', () => {
     const list = await storage.observations.listByProject({ projectId, teamId });
     expect(list).toHaveLength(0);
 
-    // Job still in processing — caller (ProviderObservationGenerator) is
-    // responsible for transitioning to failed/retry.
     const reloaded = await reloadJob();
     expect(reloaded?.status).toBe('processing');
   });

@@ -1,26 +1,3 @@
-/**
- * Claude Code auto-memory ingest.
- *
- * Claude Code writes "auto memory" — markdown it distills for itself — to
- *   <CLAUDE_CONFIG_DIR>/projects/<encoded-cwd>/memory/MEMORY.md   (an index of links)
- *   <CLAUDE_CONFIG_DIR>/projects/<encoded-cwd>/memory/<topic>.md  (distilled prose)
- * where <encoded-cwd> is the repo's absolute path with every character outside
- * [a-zA-Z0-9] replaced by '-', and a name over 200 characters cut to 200 plus a
- * hash suffix (see `cwdToDashed`; CLAUDE_CONFIG_DIR defaults to ~/.claude).
- *
- * Unlike transcripts, memory is ALREADY distilled — each topic file is the same
- * KIND of artifact the observation generator produces. So memory-ingest does NOT
- * run the generation pipeline. It stores each file's prose DIRECTLY as an
- * observation (mechanical store-direct, zero model spend), reusing memindex's
- * existing `storeObservation` seam (content-hash dedup + Chroma sync).
- *
- * Reads stay inside Claude Code's projects directory: every source is resolved
- * (symlinks included) and must lie within it. A sibling transcript is read only
- * for its `cwd`, to key the project; transcript content is never ingested.
- *
- * This module is the DB-free half: enumerate + parse + count. The real store
- * path (`ingestMemorySource`) runs inside the worker where the SQLite store lives.
- */
 import {
   closeSync,
   constants as fsConstants,
@@ -42,39 +19,20 @@ import { getProjectContext } from '../../utils/project-name.js';
 
 const MD_EXT = '.md';
 const JSONL_EXT = '.jsonl';
-/** The link-only index Claude Code maintains; carries no knowledge of its own. */
 const INDEX_FILE = 'MEMORY.md';
 const MEMORY_SUBDIR = 'memory';
-/** Bytes of a sibling transcript to sniff for the project's real cwd. */
 const CWD_SNIFF_BYTES = 16_384;
-/**
- * Claude Code's memory notes are short distilled prose. Anything larger is not
- * a note (a log or a dump dropped into memory/) and is skipped rather than
- * stored and synced as one observation.
- */
 export const MAX_MEMORY_FILE_BYTES = 64 * 1024;
-/**
- * With O_NOFOLLOW, open() itself refuses a symlink (ELOOP), so a file swapped
- * for a symlink after its lstat check is still never followed. Windows has no
- * O_NOFOLLOW; there the lstat check is the guard.
- */
 const OPEN_NO_FOLLOW_FLAGS = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
 
-/** Claude Code's projects directory: the only tree memory ingest reads. */
 export function claudeProjectsDir(): string {
   return join(CLAUDE_CONFIG_DIR, 'projects');
 }
 
-/**
- * The `memory/` dir for a repo cwd, using Claude Code's path encoding (the same
- * `cwdToDashed` the prior-session transcript lookup uses). E.g.
- *   /home/u/code/mm/observability → -home-u-code-mm-observability/memory
- */
 export function memoryDirForCwd(cwd: string): string {
   return join(claudeProjectsDir(), cwdToDashed(cwd), MEMORY_SUBDIR);
 }
 
-/** A source the caller asked for that cannot be read: reported as a bad request. */
 export class MemorySourceError extends Error {
   constructor(message: string) {
     super(message);
@@ -91,10 +49,6 @@ function isWithin(child: string, parent: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }
 
-/**
- * Resolve `source` (with `~` and symlinks expanded) and require it to be a
- * directory inside `root`. Throws MemorySourceError otherwise.
- */
 function resolveSourceWithinRoot(source: string, root: string): { resolved: string; rootReal: string } {
   const expanded = expandHome(source);
   if (!existsSync(expanded)) {
@@ -116,27 +70,11 @@ function resolveSourceWithinRoot(source: string, root: string): { resolved: stri
   return { resolved, rootReal };
 }
 
-// ───────────────────────────── frontmatter ──────────────────────────────
-//
-// Topic files carry a small YAML frontmatter block, e.g.
-//   ---
-//   name: recent-work
-//   description: "What was done in the most recent session"
-//   metadata:
-//     node_type: memory
-//     type: project
-//     originSessionId: 74e59070-...
-//   ---
-// We hand-roll a parser for exactly this shape rather than add a YAML dep.
-
 export interface MemoryFrontmatter {
   name?: string;
   description?: string;
-  /** metadata.type — e.g. project | feedback | reference | user. */
   type?: string;
-  /** metadata.originSessionId — the session that produced this memory. */
   originSessionId?: string;
-  /** metadata.node_type — e.g. "memory". */
   nodeType?: string;
 }
 
@@ -148,20 +86,10 @@ function unquote(value: string): string {
   return v;
 }
 
-/**
- * Split leading `--- ... ---` frontmatter from the body. Returns parsed (known)
- * keys and the remaining markdown body. Files without frontmatter return `{}`
- * and the original text as body.
- */
 export function parseMemoryFrontmatter(raw: string): { frontmatter: MemoryFrontmatter; body: string } {
   const lines = raw.split('\n');
-  // The opener must be a complete `---` line at column 0 (a trailing \r is
-  // tolerated for CRLF files): a `----` horizontal rule or an indented `---`
-  // is note text, not frontmatter. The close scan below likewise requires
-  // an exact `---`.
   if (!/^---\r?$/.test(lines[0] ?? '')) return { frontmatter: {}, body: raw };
 
-  // First line is the opening '---'; find the closing one.
   let close = -1;
   for (let i = 1; i < lines.length; i++) {
     if (lines[i].trim() === '---') { close = i; break; }
@@ -185,7 +113,6 @@ export function parseMemoryFrontmatter(raw: string): { frontmatter: MemoryFrontm
       else if (key === 'description') fm.description = unquote(value);
       continue;
     }
-    // Indented: a child of `metadata:`.
     if (inMetadata) {
       if (key === 'type') fm.type = unquote(value);
       else if (key === 'originSessionId') fm.originSessionId = unquote(value);
@@ -197,7 +124,6 @@ export function parseMemoryFrontmatter(raw: string): { frontmatter: MemoryFrontm
   return { frontmatter: fm, body };
 }
 
-/** Derive a human title: frontmatter name → first H1 → first H2 → filename stem. */
 export function deriveTitle(fileName: string, frontmatter: MemoryFrontmatter, body: string): string {
   if (frontmatter.name && frontmatter.name.trim()) return frontmatter.name.trim();
   for (const line of body.split('\n')) {
@@ -211,48 +137,33 @@ export function deriveTitle(fileName: string, frontmatter: MemoryFrontmatter, bo
   return basename(fileName, MD_EXT);
 }
 
-// ───────────────────────────── enumeration ──────────────────────────────
-
 export interface MemoryFileRef {
   filePath: string;
   fileName: string;
-  /** True for the MEMORY.md link index — excluded from ingest. */
   isIndex: boolean;
   bytes: number;
-  /** File mtime in epoch ms — used to backdate the stored observation. */
   mtimeEpoch: number;
   title: string;
   frontmatter: MemoryFrontmatter;
-  /** Markdown body with the frontmatter block stripped — the stored narrative. */
   body: string;
 }
 
 export interface MemoryDirRef {
   memoryDir: string;
-  /** The `<encoded-cwd>` directory name (parent of memory/). */
   encodedName: string;
-  /** Resolved absolute repo cwd (from a sibling transcript), if found. */
   cwd?: string;
-  /** Project key — MUST match live capture's getProjectContext so recall merges. */
   project: string;
-  /** Non-index topic files (the ingestable knowledge). */
   files: MemoryFileRef[];
-  /** The MEMORY.md index, recorded for reporting but never ingested. */
   indexFile?: MemoryFileRef;
-  /** Files (or the whole dir) that could not be read; reported as failed, never abort the run. */
   unreadable: Array<{ fileName: string; reason: string }>;
-  /** Files deliberately not read: symlinks (never followed) and oversized files. */
   skipped: Array<{ fileName: string; reason: string }>;
 }
 
 export interface ScanOptions {
-  /** Treat `source` as the projects root and sweep every `<encoded>/memory/`. */
   all?: boolean;
-  /** The directory every source must stay inside. Defaults to claudeProjectsDir(). */
   root?: string;
 }
 
-/** Read the first JSONL line that carries a `cwd` from a sibling transcript. */
 function sniffCwd(projectDir: string): string | undefined {
   let names: string[];
   try {
@@ -264,7 +175,6 @@ function sniffCwd(projectDir: string): string | undefined {
     const filePath = join(projectDir, name);
     let fd: number | undefined;
     try {
-      // A symlinked transcript could point anywhere; only real files are sniffed.
       if (!lstatSync(filePath).isFile()) continue;
       fd = openSync(filePath, OPEN_NO_FOLLOW_FLAGS);
       const buf = Buffer.alloc(CWD_SNIFF_BYTES);
@@ -277,11 +187,9 @@ function sniffCwd(projectDir: string): string | undefined {
           const cwd = (JSON.parse(trimmed) as { cwd?: unknown }).cwd;
           if (typeof cwd === 'string' && cwd.trim()) return cwd;
         } catch {
-          // Partial last line from the fixed-size read, or a non-JSON line.
         }
       }
     } catch {
-      // Unreadable transcript — try the next sibling.
     } finally {
       if (fd !== undefined) closeSync(fd);
     }
@@ -289,19 +197,16 @@ function sniffCwd(projectDir: string): string | undefined {
   return undefined;
 }
 
-/** Best-effort project key when no sibling transcript reveals the cwd. */
 function fallbackProject(cwd: string | undefined, encodedName: string): string {
   if (cwd) {
     try {
       const primary = getProjectContext(cwd).primary;
       if (primary && primary.trim()) return primary;
     } catch {
-      // getProjectContext may probe git; fall through to the basename.
     }
     const leaf = basename(cwd);
     if (leaf) return leaf;
   }
-  // Last resort: the trailing segment of the encoded dir name.
   const segs = encodedName.replace(/^-+/, '').split('-').filter(Boolean);
   return segs.length ? segs[segs.length - 1] : encodedName;
 }
@@ -317,14 +222,8 @@ function readMemoryDir(memoryDir: string): MemoryDirRef {
   for (const name of readdirSync(memoryDir)) {
     if (!name.endsWith(MD_EXT)) continue;
     const filePath = join(memoryDir, name);
-    // One unreadable file is reported and skipped; it never aborts the run.
     let fd: number | undefined;
     try {
-      // Symlinks are never followed: a symlinked note (notes.md ->
-      // ~/.aws/credentials) would otherwise be read, stored and synced. lstat
-      // names the skip; the O_NOFOLLOW open refuses a note swapped for a
-      // symlink after this check, and the size and contents both come from
-      // the file that open returned.
       const linkStat = lstatSync(filePath);
       if (linkStat.isSymbolicLink()) {
         ref.skipped.push({ fileName: name, reason: 'symlink (not followed)' });
@@ -370,19 +269,6 @@ function hasMemorySubdir(dir: string): boolean {
   return existsSync(sub) && statSync(sub).isDirectory();
 }
 
-/**
- * Enumerate memory directories under `source`.
- *
- * `source` may be:
- *   - a `memory/` directory itself,
- *   - a `<encoded-cwd>` project directory that contains a `memory/` subdir,
- *   - (with `all: true`) the projects root, swept for every `<encoded>/memory/`.
- *
- * Every source must resolve inside `options.root` (Claude Code's projects dir
- * by default); a symlinked memory dir that leads outside it is skipped (sweep)
- * or refused (single target). Throws MemorySourceError for a source that is
- * missing, not a directory, outside the root, or unreadable.
- */
 export function scanMemorySource(source: string, options: ScanOptions = {}): MemoryDirRef[] {
   const { resolved, rootReal } = resolveSourceWithinRoot(source, options.root ?? claudeProjectsDir());
 
@@ -413,8 +299,6 @@ export function scanMemorySource(source: string, options: ScanOptions = {}): Mem
     return refs;
   }
 
-  // Single target: the memory/ dir itself, its parent project dir, or a
-  // directory of *.md with no memory/ subdir (treated as a memory dir).
   const memoryDir = basename(resolved) === MEMORY_SUBDIR || !hasMemorySubdir(resolved)
     ? resolved
     : join(resolved, MEMORY_SUBDIR);
@@ -428,8 +312,6 @@ export function scanMemorySource(source: string, options: ScanOptions = {}): Mem
   }
 }
 
-// ───────────────────────────── dry-run ──────────────────────────────
-
 export interface MemoryDirCounts {
   encodedName: string;
   project: string;
@@ -438,9 +320,7 @@ export interface MemoryDirCounts {
   files: number;
   indexSkipped: boolean;
   bytes: number;
-  /** Files that could not be read; a real ingest reports them as failed. */
   unreadable: number;
-  /** Symlinked or oversized files, never read. */
   skipped: number;
 }
 
@@ -450,7 +330,6 @@ export interface MemoryDryRunReport {
   dirs: MemoryDirCounts[];
   totals: {
     dirs: number;
-    /** One observation per non-index file (the store count — NO Haiku). */
     files: number;
     bytes: number;
     cwdUnresolved: number;
@@ -459,11 +338,6 @@ export interface MemoryDryRunReport {
   };
 }
 
-/**
- * Enumerate + parse every memory dir under `source` and report what a real
- * ingest WOULD store. No DB, no Haiku — memory is stored mechanically, so the
- * file count IS the observation count (modulo content-hash dedup at store time).
- */
 export function dryRunMemorySource(source: string, options: ScanOptions = {}): MemoryDryRunReport {
   const refs = scanMemorySource(source, options);
   const dirs: MemoryDirCounts[] = refs.map(ref => ({
@@ -493,7 +367,6 @@ export function dryRunMemorySource(source: string, options: ScanOptions = {}): M
   };
 }
 
-/** Render a dry-run report as human-readable CLI lines. */
 export function formatMemoryDryRunReport(report: MemoryDryRunReport): string {
   const lines: string[] = [];
   lines.push(`Memory dry-run (no Haiku, mechanical store) — source: ${report.source}`);
@@ -528,14 +401,6 @@ export function formatMemoryDryRunReport(report: MemoryDryRunReport): string {
   return lines.join('\n');
 }
 
-// ───────────────────────────── real ingest ──────────────────────────────
-//
-// The store path. Mechanical — NO Haiku. Each memory file becomes one
-// observation whose `narrative` IS the file body. Runs inside the worker (the
-// SQLite store lives there), driven by injected deps so it stays unit-testable
-// without a live worker.
-
-/** One observation to store, derived purely from a memory file (no model). */
 export interface MemoryObservationToStore {
   project: string;
   type: string;
@@ -543,25 +408,17 @@ export interface MemoryObservationToStore {
   subtitle: string;
   narrative: string;
   concepts: string[];
-  /** Persisted JSON provenance (SessionStore.storeObservation writes `metadata`). */
   metadata: Record<string, unknown>;
-  /** Backdate to the file's mtime so imported memory sorts chronologically. */
   createdAtEpoch: number;
   sourceFile: string;
   originSessionId?: string;
 }
 
 export interface MemoryIngestDeps {
-  /**
-   * Persist one observation mechanically (storeObservation + Chroma sync) and
-   * report whether it was newly inserted or collapsed onto an existing row by
-   * content_hash. Implemented by the worker route; faked in tests.
-   */
   storeMemoryObservation(obs: MemoryObservationToStore): Promise<{ id: number; deduped: boolean }>;
 }
 
 export interface MemoryIngestOptions extends ScanOptions {
-  /** Skip dirs whose cwd could not be resolved (avoids best-effort project keys). */
   requireCwd?: boolean;
 }
 
@@ -586,11 +443,6 @@ export interface MemoryIngestReport {
   files: MemoryFileIngestResult[];
 }
 
-/**
- * Map a memory file onto an observation. Pure (no I/O) → directly unit-testable.
- * Full provenance rides in `metadata` (persisted by SessionStore.storeObservation);
- * a couple of lightweight `concepts` tags make imported memory searchable.
- */
 export function buildMemoryObservation(ref: MemoryDirRef, file: MemoryFileRef): MemoryObservationToStore {
   const memoryType = file.frontmatter.type ?? 'topic';
   const concepts = ['memory-import', `memory-type:${memoryType}`];
@@ -622,12 +474,6 @@ export function buildMemoryObservation(ref: MemoryDirRef, file: MemoryFileRef): 
   };
 }
 
-/**
- * Store every memory file under `source` as an observation. Idempotent by
- * content_hash (re-runs dedupe). Orphaned memory (no sibling transcript to
- * resolve cwd) is ingested by default with a best-effort project key — that is
- * the whole point of memory-direct ingest; pass `requireCwd` to skip it instead.
- */
 export async function ingestMemorySource(
   source: string,
   options: MemoryIngestOptions,

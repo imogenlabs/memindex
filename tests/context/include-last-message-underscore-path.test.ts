@@ -1,14 +1,3 @@
-// Follow-up to #2401: Claude Code encodes its per-project transcript directory
-// by replacing EVERY non-alphanumeric character with a dash, not only "/" and
-// ".". A real macOS temp cwd is `/var/folders/m8/w_4jf2z.../T/...`, and Claude
-// Code stores its transcript under `-var-folders-m8-w-4jf2z...-T-...` (the "_"
-// becomes "-"). cwdToDashed replaced only "/" and ".", so it left the "_"
-// intact and the transcript directory it built never existed — "Include last
-// message" (and memory-dir resolution) silently no-opped for any cwd component
-// containing "_", a space, or other punctuation.
-//
-// Every expected name below is what Claude Code 2.1.289's own encoder returns.
-
 import { describe, it, expect } from 'bun:test';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -34,9 +23,7 @@ describe('cwdToDashed — non-alphanumeric components', () => {
 
   it('turns a space and each UTF-16 half of an emoji into its own dash', async () => {
     const { cwdToDashed } = await import('../../src/services/context/ObservationCompiler.js');
-    // Space, the emoji's two surrogate halves, then "/": four dashes in a row.
     expect(cwdToDashed('/Users/jane/my repo 🧠/x')).toBe('-Users-jane-my-repo----x');
-    // The shape of a Superset worktree checkout: `.../worktrees/memindex 🧠/<name>`.
     expect(cwdToDashed('/Users/jane/.superset/worktrees/memindex 🧠/pollen-direction')).toBe(
       '-Users-jane--superset-worktrees-memindex----pollen-direction',
     );
@@ -44,15 +31,12 @@ describe('cwdToDashed — non-alphanumeric components', () => {
 
   it('cuts a name longer than 200 characters to 200 plus a hash of the raw cwd', async () => {
     const { cwdToDashed } = await import('../../src/services/context/ObservationCompiler.js');
-    expect(cwdToDashed('/' + 'a'.repeat(199))).toBe('-' + 'a'.repeat(199)); // exactly 200: kept whole
+    expect(cwdToDashed('/' + 'a'.repeat(199))).toBe('-' + 'a'.repeat(199));
     expect(cwdToDashed('/' + 'a'.repeat(200))).toBe('-' + 'a'.repeat(199) + '-b6ymvl');
     expect(cwdToDashed('/srv/' + 'deep/'.repeat(50) + 'repo')).toBe('-srv-' + 'deep-'.repeat(39) + '-wv1om1');
   });
 });
 
-// The lookup runs in a child process with its own CLAUDE_CONFIG_DIR, so the
-// transcripts it writes (and the cleanup) never touch a real ~/.claude/projects.
-// Each transcript sits under the literal directory name Claude Code writes.
 const transcriptLookupFixture = String.raw`
   import { mkdirSync, writeFileSync } from 'node:fs';
   import { join } from 'node:path';

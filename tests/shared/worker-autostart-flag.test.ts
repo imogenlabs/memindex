@@ -13,12 +13,6 @@ import * as realSpawnGate from '../../src/shared/worker-spawn-gate.js';
 import { DATA_DIR } from '../../src/shared/paths.js';
 import { isWorkerAutostartDisabled } from '../../src/shared/worker-autostart.js';
 
-/**
- * MEMINDEX_WORKER_AUTOSTART=false: the worker is managed externally. Hooks
- * must still USE a running worker, must never launch, kill or recycle one, and
- * a down worker must not feed the fail-loud counter.
- */
-
 const realHookSettingsSnapshot = { ...realHookSettings };
 const realInfrastructureSnapshot = { ...realInfrastructure };
 const realHealthMonitorSnapshot = { ...realHealthMonitor };
@@ -30,7 +24,6 @@ const realSpawnGateSnapshot = { ...realSpawnGate };
 
 let settings: Record<string, unknown> = {};
 let workerUp = true;
-// false: /api/readiness answers 503 (a worker that is up but never ready).
 let workerReady = true;
 let versionMatch = { matches: true, pluginVersion: '13.4.1', workerVersion: '13.4.1' };
 const spawnCalls: string[] = [];
@@ -47,12 +40,7 @@ mock.module('../../src/services/infrastructure/index.js', () => ({
 }));
 mock.module('../../src/services/infrastructure/HealthMonitor.js', () => ({
   ...realHealthMonitorSnapshot,
-  // The infrastructure barrel re-exports HealthMonitor's bindings, so the
-  // barrel's version stub is repeated here; otherwise the real probe answers
-  // and a mismatch is never simulated.
   checkVersionMatch: () => Promise.resolve(versionMatch),
-  // The pre-spawn port gate (#3171): report the port free so the default path
-  // reaches the spawn.
   classifyPortOccupancy: () => Promise.resolve('free'),
 }));
 mock.module('../../src/supervisor/index.js', () => ({
@@ -206,7 +194,6 @@ describe('MEMINDEX_WORKER_AUTOSTART opt-out in the hook path', () => {
     const elapsedMs = Date.now() - startedAt;
 
     expect(alive).toBe(false);
-    // Unbudgeted, this path waits out the full hook readiness timeout (10 s).
     expect(elapsedMs).toBeLessThan(2_000);
     expect(killCalls).toHaveLength(0);
     expect(spawnCalls).toHaveLength(0);

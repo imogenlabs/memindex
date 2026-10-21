@@ -1,9 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Data deletion ("forget"): DELETE /v1/memories/:id and
-// DELETE /v1/projects/:projectId/memory. Postgres-gated. Asserts the purge is
-// scoped to the team (another team's project is untouched).
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { randomUUID } from 'crypto';
@@ -43,9 +37,6 @@ describe('data deletion (forget)', () => {
 
   beforeEach(async () => {
     spies = ['info', 'warn', 'error', 'debug'].map((m) => spyOn(logger, m as 'info').mockImplementation(() => {}));
-    // Create the schema first, then give the pool a connection-level search_path
-    // (via `options`) so EVERY connection lands in it — no on-connect race, which
-    // otherwise makes the auth query miss api_keys and 403.
     schemaName = `cm_del_${randomUUID().replaceAll('-', '_')}`;
     const admin = new pg.Client({ connectionString: testDatabaseUrl });
     await admin.connect();
@@ -67,7 +58,6 @@ describe('data deletion (forget)', () => {
     }
     await storage.agentEvents.create({ projectId: projectA, teamId, sourceAdapter: 'api', eventType: 'tool_use', payload: { t: 'ls' }, occurredAt: new Date() });
 
-    // A different team + project — must survive a team-A purge.
     const other = await storage.teams.create({ name: 'other' });
     const op = await storage.projects.create({ teamId: other.id, name: 'O' });
     otherTeamProject = op.id;
@@ -106,8 +96,6 @@ describe('data deletion (forget)', () => {
   });
 
   const url = (p: string) => `http://127.0.0.1:${port}${p}`;
-  // A function, not a constant: writeKey is only set in beforeEach, so a
-  // describe-level constant would capture `undefined`.
   const auth = () => ({ Authorization: `Bearer ${writeKey}` });
   const countObs = async (projectId: string) =>
     Number((await pool.query(`SELECT count(*)::int n FROM observations WHERE project_id=$1`, [projectId])).rows[0].n);
@@ -119,16 +107,14 @@ describe('data deletion (forget)', () => {
     expect(body.counts.observations).toBe(2);
     expect(body.counts.agentEvents).toBe(1);
     expect(await countObs(projectA)).toBe(0);
-    expect(await countObs(projectB)).toBe(2);         // sibling project untouched
-    expect(await countObs(otherTeamProject)).toBe(1); // other team untouched
+    expect(await countObs(projectB)).toBe(2);
+    expect(await countObs(otherTeamProject)).toBe(1);
   });
 
   it('a team-A key cannot purge another team\'s project (404, deletes nothing)', async () => {
-    // The project isn't owned by team A, so the route must 404 rather than report
-    // a successful purge of zero rows — otherwise an unauthorized purge looks "done".
     const r = await fetch(url(`/v1/projects/${otherTeamProject}/memory`), { method: 'DELETE', headers: auth() });
     expect(r.status).toBe(404);
-    expect(await countObs(otherTeamProject)).toBe(1); // still there
+    expect(await countObs(otherTeamProject)).toBe(1);
   });
 
   it('purging a nonexistent project 404s', async () => {

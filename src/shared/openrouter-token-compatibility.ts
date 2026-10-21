@@ -6,7 +6,6 @@ export function isMaxCompletionTokensCompatibilityError(status: number, bodyText
       error = parsed.error as Record<string, unknown>;
     }
   } catch {
-    // Fall through to the bounded text check for non-JSON 400 responses.
   }
 
   const message = typeof error?.message === 'string' ? error.message : bodyText;
@@ -43,8 +42,6 @@ export async function fetchWithOpenRouterTokenCompatibility(
   }
 
   if (!isMaxCompletionTokensCompatibilityError(response.status, bodyText)) {
-    // Inspect only the clone: reconstructing a Response discards fetch URL,
-    // redirect and response-type metadata even when no retry is needed.
     return response;
   }
 

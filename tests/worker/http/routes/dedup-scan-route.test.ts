@@ -21,7 +21,7 @@ const env = {
 beforeEach(async () => {
   previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
-  root = mkdtempSync(join(process.cwd(), '.amem140-dedup-route-'));
+  root = mkdtempSync(join(process.cwd(), '.tmp-dedup-route-'));
   store = new SessionStore(join(root, 'memory.db'));
   const session = store.createSDKSession('scan-content', 'scan-project', 'seed pre-dedup history');
   store.updateMemorySessionId(session, 'scan-memory');
@@ -32,7 +32,6 @@ beforeEach(async () => {
       facts: [], concepts: [], files_read: [], files_modified: [],
     }, 1, 0, timestamp++);
   }
-  // Legacy observations predate title keys; seed that persisted state explicitly.
   store.db.run('UPDATE observations SET title_norm_key = NULL');
   const app = express();
   new DedupRoutes({ getSessionStore: () => store } as any).setupRoutes(app);

@@ -3,9 +3,6 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writ
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-// Import-time TTY/settings constants and module mocks require a fresh process.
-// The ordinary full-suite test spawns this same file once; the child retains
-// every fixture case without leaking its mocks into sibling suites.
 if (process.env.MEMINDEX_INSTALLER_FIXTURE_CHILD !== import.meta.path) {
   describe('isolated installer fixture', () => {
     it('passes every case in a fresh Bun process', () => {
@@ -22,8 +19,6 @@ if (process.env.MEMINDEX_INSTALLER_FIXTURE_CHILD !== import.meta.path) {
     }, 50_000);
   });
 } else {
-// Run this file alone in a fresh Bun process, separate from the TTY suite.
-// install.ts caches isInteractive at import: set false before every public import.
 const fixture = mkdtempSync(join(tmpdir(), 'cmem-combined-install-non-tty-'));
 const keys = [
   'MEMINDEX_DATA_DIR', 'CLAUDE_CONFIG_DIR', 'MEMINDEX_ENV_FILE',
@@ -59,8 +54,6 @@ const personalSettings = {
   MEMINDEX_SERVER_PROJECT_ID: 'keep-server-project',
   MEMINDEX_WORKER_AUTOSTART: 'false',
 };
-// Provision valid personal credentials before imports; imports may seed/migrate
-// owned settings or write markers. Command assertions begin after those imports.
 writeFileSync(settingsPath, JSON.stringify({ theme: 'keep-peer', env: personalSettings }) + '\n', { mode: 0o600 });
 let bootstrapCalls = 0;
 let keyPersistenceCalls = 0;
@@ -69,7 +62,6 @@ let runtimeTaskCalls = 0;
 let integrationCalls = 0;
 let httpCalls = 0;
 const lines: string[] = [];
-// Keep source-vs-bundle version lookup from masking the provider getter path.
 const installPaths = { ...await import('../../src/npx-cli/utils/paths.js') };
 mock.module('../../src/npx-cli/utils/paths.js', () => ({ ...installPaths, readPluginVersion: () => '0.0.0-test' }));
 const prompts = { ...await import('@clack/prompts') };
@@ -126,7 +118,6 @@ beforeEach(() => {
   }, null, 2) + '\n');
   writeFileSync(settingsPath, original, { mode: 0o600 });
   chmodSync(settingsPath, 0o600);
-  // Reset after import effects and fixture setup. Observe only the public call.
   loadSettings.mockClear(); exit.mockClear(); http.mockClear();
   stderr.mockClear(); stdout.mockClear(); lines.length = 0;
   bootstrapCalls = 0; keyPersistenceCalls = 0; taskBoundaryCalls = 0;
@@ -155,10 +146,6 @@ describe('non-TTY public installer refusal before personal provider getters', ()
       for (const provider of ['openrouter', 'gemini'] as const) {
         it('refuses ' + ide + '/' + requestedRuntime + '/' + provider + ' before provider/settings loading', async () => {
           expect(process.stdin.isTTY).toBe(false);
-          // An explicit personal provider reaches the real private getSetting ->
-          // public loadFromFile path without the early host/runtime refusal.
-          // A valid persisted provider with no explicit choice returns earlier;
-          // claude/host bypass getters, so neither can prove this regression.
           await expect(runInstallCommand({
             ide, runtime: requestedRuntime, provider,
             serverUrl: 'https://never.example.invalid', noAutoStart: true,

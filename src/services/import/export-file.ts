@@ -2,24 +2,6 @@ import { readFileSync } from 'fs';
 import { ImportSourceError, type ImportPayload } from './import-payload.js';
 import { jsonStringifyFields, OBSERVATION_JSON_FIELDS, SUMMARY_JSON_FIELDS } from './row-importer.js';
 
-/**
- * The MemIndex export file: JSON Lines, UTF-8, one JSON object per line.
- *
- * Line 1 is the header:
- *   {"format":"memindex-export","version":1,"exported_at":"2026-10-16T12:00:00.000Z"}
- * Every later line is one row:
- *   {"kind":"session","row":{...}}
- * with kind one of session, prompt, observation, summary, and row holding the
- * columns of that table as `memindex import` writes them (the parameters of
- * the matching SessionStore import method). The header may carry more fields;
- * readers ignore them. Rows may come in any order. Blank lines are skipped.
- * facts, concepts, files_read, files_modified and files_edited may be JSON
- * arrays or JSON-encoded strings. Optional fields may be left out: a session
- * then counts as completed and from Claude, and the rest are empty.
- *
- * A reader refuses a file whose header is not this format, and a version newer
- * than the one it knows.
- */
 export const EXPORT_FORMAT = 'memindex-export';
 export const EXPORT_FORMAT_VERSION = 1;
 
@@ -35,8 +17,6 @@ export interface ExportHeader {
 const normalizeObservation = jsonStringifyFields(OBSERVATION_JSON_FIELDS);
 const normalizeSummary = jsonStringifyFields(SUMMARY_JSON_FIELDS);
 
-// What an optional field means when a row leaves it out. The store binds every
-// column it writes, so a missing one would otherwise reach SQLite as nothing.
 const SESSION_DEFAULTS = {
   memory_session_id: null, platform_source: 'claude', user_prompt: null, custom_title: null,
   completed_at: null, completed_at_epoch: null, status: 'completed',
@@ -53,7 +33,6 @@ const SUMMARY_DEFAULTS = {
   merged_into_project: null,
 };
 
-/** Fill fields the row leaves out (or sets to undefined); a field the row gives, null included, is kept. */
 function withDefaults(row: Record<string, unknown>, defaults: Record<string, unknown>): Record<string, unknown> {
   const filled = { ...row };
   for (const [key, value] of Object.entries(defaults)) {
@@ -91,7 +70,6 @@ function checkHeader(header: unknown): number {
   return version;
 }
 
-/** Read a whole export file. Any malformed line refuses the file: nothing is imported from half a file. */
 export function readExportFile(filePath: string): { payload: ImportPayload; exportVersion: number } {
   const text = readFileSync(filePath, 'utf8').replace(/^﻿/, '');
   const payload: ImportPayload = { sessions: [], prompts: [], observations: [], summaries: [] };

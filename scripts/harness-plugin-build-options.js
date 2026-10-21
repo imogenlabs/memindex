@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 const SOURCE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
-/** Shared by the release build and contract tests: installed modules need no node_modules. */
 export const PI_EXTENSION_BUILD_OPTIONS = {
   entryPoints: ['src/integrations/pi-extension/index.ts'],
   bundle: true, platform: 'node', target: 'node20', format: 'esm',
@@ -16,7 +15,6 @@ export const PI_EXTENSION_BUILD_OPTIONS = {
 };
 
 export function preparePiExtensionBuild(root = SOURCE_ROOT) {
-  // Snapshot every notice before the release build creates or changes output files.
   const attributionFiles = [
     ['LICENSE.txt', join(root, 'integrations', 'pi', 'THIRD-PARTY-LICENSE.txt')],
     ['CLAUDE-MEM-LICENSE.txt', join(root, 'LICENSE')],
@@ -39,7 +37,6 @@ export function preparePiExtensionBuild(root = SOURCE_ROOT) {
       || sha256(actualLicense) !== expected.licenseSha256 || !actualLicense.equals(expectedLicense)) {
     throw new Error('Resolved TypeBox does not match the pinned Pi attribution. Update the dependency pin and full notice together before building.');
   }
-  // esbuild consumes this exact resolved entry, rather than resolving a second TypeBox.
   return { options: { ...PI_EXTENSION_BUILD_OPTIONS, alias: { typebox: entry } }, attributionFiles };
 }
 

@@ -7,12 +7,6 @@ import {
 } from '../../../src/cli/handlers/session-init.js';
 import { normalizeSubmittedPrompt } from '../../../src/cli/adapters/claude-code.js';
 
-// Qwen Code fires UserPromptSubmit before every supported model invocation,
-// which on the core/headless path also covers ToolResult and Hook sends. Those
-// carry no user text, so the session-init hook stored the `[media prompt]`
-// placeholder for each one: 122 of 141 prompt rows fake in a single reported
-// session, roughly one per tool round. Qwen sends `submitted_prompt` precisely
-// to make the difference, and memindex never read it (#4215).
 describe('normalizeSubmittedPrompt', () => {
   it('reports absence when the host does not send the field', () => {
     expect(normalizeSubmittedPrompt({ prompt: 'hello' })).toBeUndefined();
@@ -70,7 +64,6 @@ describe('sessionInitHandler host-submitted prompt', () => {
 
     expect(result.continue).toBe(true);
     expect(result.suppressOutput).toBe(true);
-    // The placeholder is what flooded user_prompts; nothing is stored instead.
     expect(workerCalls).toEqual([]);
   });
 
@@ -78,11 +71,6 @@ describe('sessionInitHandler host-submitted prompt', () => {
     const workerCalls: WorkerCall[] = [];
     install(workerCalls);
 
-    // The two values must differ. With identical text this assertion still
-    // passes if the handler stores the event `prompt`, which leaves the
-    // precedence the fix introduces completely untested. Here the event
-    // carries a tool result (the shape that used to become a fake prompt row)
-    // while the host reports the text the human actually submitted.
     await sessionInitHandler.execute({
       sessionId: 'qwen-real-submission',
       cwd,
@@ -101,9 +89,6 @@ describe('sessionInitHandler host-submitted prompt', () => {
     const workerCalls: WorkerCall[] = [];
     install(workerCalls);
 
-    // An image-only submission on a host that does not distinguish (Claude
-    // Code) has no text, and that case is exactly what #928 added the
-    // placeholder for. It must not regress into a dropped session.
     await sessionInitHandler.execute({
       sessionId: 'image-only-submission',
       cwd,

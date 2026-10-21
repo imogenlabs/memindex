@@ -1,7 +1,3 @@
-// Gate P2-5: the model only sees a checkout's current project key (the
-// SessionStart header), so an MCP search for it used to miss the memory that
-// checkout wrote under its older keys. A search for the checkout's own key now
-// covers all of them; any other project is searched exactly as asked.
 import { describe, expect, it } from 'bun:test';
 import { withCheckoutProjects } from '../../src/servers/checkout-search-scope.js';
 

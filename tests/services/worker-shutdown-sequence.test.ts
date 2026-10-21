@@ -1,20 +1,13 @@
 import { describe, it, expect } from 'bun:test';
 import { runShutdownSequence, type ShutdownSequenceOptions, type WorkerShutdownReason } from '../../src/services/worker-shutdown.js';
 
-// runShutdownSequence lives in src/services/worker-shutdown.ts (not
-// worker-service.ts) precisely so this test can import it without triggering
-// worker-service.ts's top-level side effects (isMainModule bootstrap,
-// bun:sqlite, MCP SDK, telemetry) — same seam precedent as restart-verify.ts.
-// WorkerService.shutdown() delegates to this function with its real deps, so
-// these tests exercise the production guard/deadline/handoff logic directly.
-
 const PORT = 45678;
 const SCRIPT = '/marketplace/plugin/scripts/worker-service.cjs';
 
 interface Harness {
   options: ShutdownSequenceOptions;
   guard: { shuttingDown: boolean };
-  calls: string[]; // ordered event log
+  calls: string[];
   counters: {
     beforeGraceful: number;
     graceful: number;
@@ -95,7 +88,7 @@ describe('runShutdownSequence — re-entrancy guard', () => {
     const h = makeHarness({ reason: 'stop' });
 
     await runShutdownSequence(h.options);
-    await runShutdownSequence(h.options); // re-entrant call: must be a no-op
+    await runShutdownSequence(h.options);
 
     expect(h.counters.graceful).toBe(1);
     expect(h.counters.beforeGraceful).toBe(1);
@@ -105,7 +98,6 @@ describe('runShutdownSequence — re-entrancy guard', () => {
   it('blocks a concurrent second invocation (guard is set synchronously at entry)', async () => {
     const h = makeHarness({
       reason: 'stop',
-      // Graceful takes a tick so the second call overlaps the first.
       graceful: () => new Promise(resolve => setTimeout(resolve, 20)),
     });
 
@@ -123,10 +115,8 @@ describe('runShutdownSequence — pre-graceful bookkeeping guard', () => {
   it('proceeds to graceful shutdown and the restart handoff when beforeGracefulShutdown throws', async () => {
     const h = makeHarness({ reason: 'restart', beforeGracefulThrows: true });
 
-    await runShutdownSequence(h.options); // must not throw
+    await runShutdownSequence(h.options);
 
-    // Bookkeeping failure is logged and skipped; the sequence still drains
-    // gracefully and still hands off to the successor.
     expect(h.counters.beforeGraceful).toBe(1);
     expect(h.counters.graceful).toBe(1);
     expect(h.counters.waitForPortFree).toBe(1);
@@ -139,14 +129,13 @@ describe('runShutdownSequence — graceful-shutdown deadline', () => {
     const h = makeHarness({
       reason: 'restart',
       gracefulDeadlineMs: 50,
-      graceful: () => new Promise<void>(() => { /* hangs forever — unbounded session drain */ }),
+      graceful: () => new Promise<void>(() => { }),
     });
 
     const start = Date.now();
     await runShutdownSequence(h.options);
     const elapsed = Date.now() - start;
 
-    // Deadlined and continued into the restart handoff anyway.
     expect(elapsed).toBeLessThan(2000);
     expect(h.counters.waitForPortFree).toBe(1);
     expect(h.counters.spawnDaemon).toBe(1);
@@ -158,7 +147,7 @@ describe('runShutdownSequence — graceful-shutdown deadline', () => {
       graceful: () => Promise.reject(new Error('db close failed')),
     });
 
-    await runShutdownSequence(h.options); // must not throw
+    await runShutdownSequence(h.options);
 
     expect(h.counters.spawnDaemon).toBe(1);
   });
@@ -172,7 +161,6 @@ describe('runShutdownSequence — restart successor handoff', () => {
 
     expect(h.counters.spawnDaemon).toBe(1);
     expect(h.spawnArgs[0]).toEqual({ scriptPath: SCRIPT, port: PORT });
-    // Ordering: graceful → port-free confirmation → pid-file cleanup → spawn.
     const order = h.calls;
     expect(order.indexOf(`waitForPortFree:${PORT}`)).toBeGreaterThan(order.indexOf('graceful'));
     expect(order.indexOf('removePidFile')).toBeGreaterThan(order.indexOf(`waitForPortFree:${PORT}`));
@@ -212,7 +200,6 @@ describe('runShutdownSequence — restart successor handoff', () => {
 
     await runShutdownSequence(h.options);
 
-    // An idle exit is a graceful stop — the drain runs, no successor spawn.
     expect(h.counters.beforeGraceful).toBe(1);
     expect(h.counters.graceful).toBe(1);
     expect(h.counters.waitForPortFree).toBe(0);
@@ -223,7 +210,7 @@ describe('runShutdownSequence — restart successor handoff', () => {
   it('completes (logging loudly, not throwing) when spawnDaemon returns undefined', async () => {
     const h = makeHarness({ reason: 'restart', spawnResult: undefined });
 
-    await runShutdownSequence(h.options); // must not throw
+    await runShutdownSequence(h.options);
 
     expect(h.counters.spawnDaemon).toBe(1);
   });
@@ -231,7 +218,7 @@ describe('runShutdownSequence — restart successor handoff', () => {
   it('completes when spawnDaemon throws (supervisor refusing mid-cascade)', async () => {
     const h = makeHarness({ reason: 'restart', spawnThrows: true });
 
-    await runShutdownSequence(h.options); // must not throw
+    await runShutdownSequence(h.options);
 
     expect(h.counters.spawnDaemon).toBe(1);
   });

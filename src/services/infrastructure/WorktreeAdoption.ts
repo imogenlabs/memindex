@@ -11,7 +11,6 @@ import { openConfiguredSqliteDatabase } from '../sqlite/connection.js';
 
 const DEFAULT_DATA_DIR = paths.dataDir();
 
-/** Let pending I/O callbacks (HTTP requests) run before more synchronous work. */
 function yieldToEventLoop(): Promise<void> {
   return new Promise(resolve => setImmediate(resolve));
 }
@@ -21,7 +20,6 @@ export interface AdoptionResult {
   parentProject: string;
   scannedWorktrees: number;
   mergedBranches: string[];
-  /** Keys adopted because their checkout is gone, merged or not (#2864). */
   orphanedWorktrees: string[];
   adoptedObservations: number;
   adoptedSummaries: number;
@@ -31,12 +29,6 @@ export interface AdoptionResult {
   errors: Array<{ worktree: string; error: string }>;
 }
 
-/**
- * Render per-branch adoption errors as a string for logger CONTEXT values —
- * the logger interpolates context values with a template literal
- * (logger.ts `${k}=${v}`), so a raw object array renders as
- * '[object Object]' (#3378).
- */
 export function formatAdoptionErrors(errors: AdoptionResult['errors']): string {
   return errors.map(e => `${e.worktree}: ${e.error}`).join('; ');
 }
@@ -69,10 +61,6 @@ async function resolveMainRepoPath(cwd: string): Promise<string | null> {
   ]);
   if (!commonDir) return null;
 
-  // A submodule's --git-common-dir is `<super>/.git/modules/<name>`, which
-  // neither branch below matches — discovery used to return the gitdir itself.
-  // Anchor on the same marker detectWorktree uses, so discovery and key
-  // derivation agree (#2842).
   const modulesMarker = `${path.sep}.git${path.sep}modules${path.sep}`;
   const normalized = commonDir.split('/').join(path.sep);
   const modulesIndex = normalized.indexOf(modulesMarker);
@@ -113,30 +101,15 @@ async function listWorktrees(mainRepo: string): Promise<WorktreeEntry[]> {
   return entries;
 }
 
-/**
- * Composite keys with no live checkout. Their parent association can no longer
- * be recomputed from disk, so they are unreachable by every read path and are
- * adopted regardless of merge status — the alternative to adopting is not
- * "kept separate", it is "lost" (#2864).
- *
- * Range-matched rather than `LIKE 'parent/%'`: `_` is a LIKE wildcard and
- * common in repo names, so `my_app/%` would also match another repo's
- * `myXapp/...`.
- */
 async function listOrphanProjectKeys(
   db: import('bun:sqlite').Database,
   parentProject: string,
   liveWorktreeProjects: Set<string>,
-  /** False narrows to keys still awaiting adoption, for reporting. */
   includeAlreadyAdopted: boolean,
   writerEvidence: WriterEvidence
 ): Promise<string[]> {
   const prefix = `${parentProject}/`;
-  // '0' is the byte after '/', so [prefix, upperBound) is exactly the children.
   const upperBound = `${parentProject}0`;
-  // Mirrors selectObsForPatch: already-adopted rows stay eligible so a Chroma
-  // patch that failed after the SQL commit can retry. The update itself is a
-  // no-op for them, so re-runs do not double-count.
   const adoptedClause = includeAlreadyAdopted
     ? 'AND (merged_into_project IS NULL OR merged_into_project = ?)'
     : 'AND merged_into_project IS NULL';
@@ -156,8 +129,6 @@ async function listOrphanProjectKeys(
     .map(r => r.project)
     .filter(project => {
       if (liveWorktreeProjects.has(project)) return false;
-      // Nested submodules key on their path under the superproject, so a
-      // composite is not always one level deep (#2842).
       return project.length > prefix.length;
     });
   const orphans: string[] = [];
@@ -167,15 +138,10 @@ async function listOrphanProjectKeys(
   return orphans;
 }
 
-/** What this database can tell about who wrote a key (older schemas lack some of it). */
 interface WriterEvidence {
-  /** sdk_sessions.cwd (v53, #2864). */
   sessionCwd: boolean;
-  /** sdk_sessions.project_key_source (v59). */
   sessionKeySource: boolean;
-  /** Legacy origin_device_id on observations and session_summaries. */
   originDevice: boolean;
-  /** When this database began recording checkouts (v53 applied), epoch ms; null if it never has. */
   checkoutsRecordedSinceEpoch: number | null;
 }
 
@@ -198,30 +164,6 @@ function readWriterEvidence(
   };
 }
 
-/**
- * Whether the rows under a candidate key can have been written by a checkout of
- * this repository. The key's shape cannot tell on its own: with
- * MEMINDEX_PROJECT_NAME_SOURCE=git-remote a repository is named by its
- * `org/repo` slug (#2827), and an environment (#2737) by any name the user
- * picks; either can look exactly like `<parent>/<worktree>` under a repository
- * whose folder has the right name, and adopting it would fold another
- * repository's memory into this one.
- *
- * - Keys whose sessions recorded their checkout (sdk_sessions.cwd): every
- *   recorded checkout that still exists must still resolve into this
- *   repository (read its key); a live repo-named worktree resolves to the
- *   repository itself (#3641). A checkout that no longer exists proves a
- *   deleted worktree or submodule only when the key was derived from that
- *   folder (project_key_source 'path'): deleting the only clone of a
- *   slug-named repository says nothing about which repository the slug belongs
- *   to (gate P1-2). A checkout recorded before key sources were (NULL) comes
- *   from the folder-only naming that predates slugs and environments.
- * - Keys with nothing recorded: sessions record their checkout since v53, so
- *   only rows older than that are attributable, and those predate slug and
- *   environment naming. They must also be rows this device wrote: imported
- *   rows have an unknown checkout and stay where they are. Newer rows without
- *   a recorded checkout have an unknown writer and stay where they are.
- */
 async function wasWrittenUnderRepository(
   db: import('bun:sqlite').Database,
   candidateKey: string,
@@ -240,8 +182,6 @@ async function wasWrittenUnderRepository(
           if (key_source === null || key_source === 'path') continue;
           return false;
         }
-        // Checkouts of this repository (itself, its worktrees and submodules)
-        // read its folder-based key in every naming mode.
         if (!(await getProjectContextAsync(cwd)).allProjects.includes(parentProject)) return false;
       }
       return true;
@@ -267,12 +207,6 @@ async function wasWrittenUnderRepository(
   return attributableRow != null;
 }
 
-/**
- * Submodule checkouts, which share the composite key with worktrees but are not
- * reported by `git worktree list` — without them a live submodule looks exactly
- * like a deleted worktree to the orphan sweep. Existence-filtered, so a deleted
- * submodule is still adopted (#2842).
- */
 async function listSubmodulePaths(mainRepo: string): Promise<string[]> {
   const raw = await gitCapture(mainRepo, ['submodule', 'status', '--recursive']);
   if (!raw) return [];
@@ -280,7 +214,6 @@ async function listSubmodulePaths(mainRepo: string): Promise<string[]> {
   const paths: string[] = [];
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue;
-    // ` <sha> <path> (<describe>)`; paths may contain spaces.
     const match = line.match(/^[\s+\-U]*[0-9a-f]{7,40}\s+(.+?)(?:\s+\([^)]*\))?$/);
     if (!match) continue;
     const absolute = path.resolve(mainRepo, match[1]);
@@ -302,8 +235,6 @@ export async function hasProvenAncestry(mainRepo: string, worktreeHead: string, 
   for (const candidateOid of candidateOids) {
     const result = await gitRun(mainRepo, ['merge-base', '--is-ancestor', worktreeHead, candidateOid], GIT_TIMEOUT_MS);
     if (result.status === 0 && !result.error) return true;
-    // Status 1 is a known negative. Spawn failures and other statuses remain
-    // conservative by simply leaving this worktree unselected.
   }
   return false;
 }
@@ -319,11 +250,6 @@ export async function adoptMergedWorktrees(opts: {
   const startCwd = opts.repoPath ?? process.cwd();
 
   const mainRepo = await resolveMainRepoPath(startCwd);
-  // Worktree and submodule composites (`<repo>/<worktree>`) are folder-based
-  // keys, so the sweep works on the repository's folder-based key whatever
-  // names the repository now: with a git-remote slug (#2827), rows a worktree
-  // wrote before the switch are still folded when it merges or is deleted, into
-  // a key the repository keeps reading.
   const parentProject = mainRepo ? (await getPathModeProjectContextAsync(mainRepo)).primary : '';
   const currentProject = mainRepo ? (await getProjectContextAsync(mainRepo)).primary : '';
 
@@ -365,8 +291,6 @@ export async function adoptMergedWorktrees(opts: {
     for (const w of childWorktrees) {
       if (
         w.head !== null &&
-        // A branch at the current parent tip is a valid existing worktree;
-        // detached exact-tip checkouts are fresh inspection worktrees.
         (w.branch !== null || !candidateOids.has(w.head)) &&
         await hasProvenAncestry(mainRepo, w.head, candidateOids)
       ) {
@@ -443,9 +367,6 @@ export async function adoptMergedWorktrees(opts: {
       result.adoptedSummaries += sumChanges;
     };
 
-    // Every key a live checkout writes, folder-based and current (a slug can
-    // sit under the folder key's prefix: `acme/acme`), plus the repository's
-    // own current key: the sweep never adopts what a live checkout still writes.
     const liveCheckouts = [...childWorktrees.map(w => w.path), ...(await listSubmodulePaths(mainRepo))];
     const liveWorktreeProjects = new Set([currentProject]);
     for (const checkout of liveCheckouts) {
@@ -453,7 +374,6 @@ export async function adoptMergedWorktrees(opts: {
       liveWorktreeProjects.add((await getProjectContextAsync(checkout)).primary);
     }
 
-    // `--branch` is a targeted squash-merge escape hatch; no orphan sweep.
     const orphanProjects = opts.onlyBranch
       ? []
       : await listOrphanProjectKeys(db, parentProject, liveWorktreeProjects, true, writerEvidence);
@@ -469,9 +389,6 @@ export async function adoptMergedWorktrees(opts: {
       ...targetLabels,
       ...orphanProjects.map(project => ({ project, label: `${project} (worktree removed)` })),
     ]
-      // A worktree named after its repo writes to the repo key itself (#3641);
-      // "adopting" it would stamp the repo's own rows as merged into
-      // themselves and queue a remap op that re-pushes every one of them.
       .filter(target => target.project !== parentProject);
 
     const tx = db.transaction(() => {
@@ -496,7 +413,6 @@ export async function adoptMergedWorktrees(opts: {
       tx();
     } catch (err) {
       if (err instanceof DryRunRollback) {
-        // Rolled back as intended for dry-run — counts are still useful.
       } else if (err instanceof Error) {
         logger.error('SYSTEM', 'Worktree adoption transaction failed', {}, err);
         throw err;
@@ -573,9 +489,6 @@ export async function adoptMergedWorktreesForAllKnownRepos(opts: {
     return results;
   }
 
-  // The worker starts this sweep fire-and-forget at boot, and everything below
-  // (git spawns, SQLite) is synchronous: yield before starting and between
-  // repositories so the worker keeps serving requests meanwhile (gate P2-3).
   await yieldToEventLoop();
 
   let recordedCwds: string[] = [];
@@ -584,8 +497,6 @@ export async function adoptMergedWorktreesForAllKnownRepos(opts: {
     const { Database } = require('bun:sqlite') as typeof import('bun:sqlite');
     db = new Database(dbPath, { readonly: true });
 
-    // Discovery reads sdk_sessions.cwd; pending_messages stopped receiving
-    // writes in v13.10.0 and is UNIONed only for rows still on disk (#2864).
     const sessionCols = db
       .prepare('PRAGMA table_info(sdk_sessions)')
       .all() as Array<{ name: string }>;
@@ -614,8 +525,6 @@ export async function adoptMergedWorktreesForAllKnownRepos(opts: {
     db?.close();
   }
 
-  // A checkout that no longer exists cannot lead to a repository; asking git
-  // anyway cost a process spawn each (~5 s of blocked worker per 300).
   const uniqueParents = new Set<string>();
   for (const cwd of recordedCwds) {
     if (!existsSync(cwd)) continue;

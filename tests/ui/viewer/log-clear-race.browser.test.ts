@@ -12,8 +12,6 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
     ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : null);
 if (process.env.CI && !chrome) throw new Error('CI requires Chrome for log request-order tests');
 
-// The one-shot compiler exits before Chrome starts, keeping the browser
-// phase free of shared esbuild service handles.
 const esbuildBinary = createRequire(import.meta.url).resolve(
   `@esbuild/${process.platform}-${process.arch}/${process.platform === 'win32' ? 'esbuild.exe' : 'bin/esbuild'}`
 );
@@ -24,15 +22,12 @@ function compileFixture(source: string): string {
   });
 }
 
-// The page's 5 s abort timers must fire on time on a loaded runner.
 function spawnChrome(profile: string, url: string) {
   return Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run',
     `--user-data-dir=${profile}`, `${url}#worker-secret=${fixtureSecret}`], { stdout: 'ignore', stderr: 'ignore' });
 }
 
-// Chrome's cold start gets its own 30 s window. The page's own phases start
-// only once its script fetches /ready, so a slow start cannot eat into them.
 async function reportAfterReady(ready: Promise<void>, result: Promise<unknown>, resultWindowMs: number): Promise<unknown> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -230,7 +225,6 @@ for(const scenario of ['reconciled','read-hung'] as const) {
       return new Response('missing',{status:404});
     }});
     child=spawnChrome(join(owned,'browser'),server.url.href);
-    // The read-hung path waits out two 5 s aborts: the clear, then its reconciliation read.
     const received=await reportAfterReady(ready,result,30000);
     expect(received).toEqual({messages:scenario==='read-hung'?['OLD_BEFORE_CLEAR']:[],unknown:true,autoRefresh:false});expect(requests).toBe(2);
   }finally{

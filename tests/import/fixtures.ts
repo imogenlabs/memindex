@@ -6,22 +6,6 @@ import { join } from 'path';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
 
-/**
- * Old-plugin memory databases at the versions `memindex import` must read,
- * built in temp folders from the historical schema SQL. Nothing here touches a
- * real home folder.
- *
- * - v4:  the first schema with sessions/observations/summaries (upstream
- *        migration004, verbatim): claude_session_id / sdk_session_id names,
- *        observations.text NOT NULL, no prompts table, plus the v1-v3 tables.
- * - v10: v4 plus the changes of v5, v6, v8 and v9 and the original
- *        user_prompts table (keyed by claude_session_id). Old names still.
- * - v66: the current chain (a fresh SessionStore), the newest readable version.
- *
- * Every fixture holds the same memory: two sessions, two observations, one
- * observation whose session row is gone, one summary, and (v10+) two prompts.
- */
-
 export const T = {
   sessionA: { iso: '2025-11-02T10:00:00.000Z', epoch: Date.parse('2025-11-02T10:00:00.000Z') },
   sessionB: { iso: '2025-11-03T09:30:00.000Z', epoch: Date.parse('2025-11-03T09:30:00.000Z') },
@@ -33,7 +17,6 @@ export const T = {
   promptB: { iso: '2025-11-03T09:30:01.000Z', epoch: Date.parse('2025-11-03T09:30:01.000Z') },
 };
 
-/** A word only the first observation holds, for search-after-import. */
 export const SEARCH_WORD = 'zebrafish';
 
 export function makeTempDir(prefix: string): string {
@@ -102,10 +85,6 @@ const V4_DDL = `
   CREATE INDEX IF NOT EXISTS idx_session_summaries_created ON session_summaries(created_at_epoch DESC);
 `;
 
-// v5 worker_port, v6 prompt tracking, v8 hierarchical observation fields,
-// v9 the rebuild that made observations.text nullable (the table is still
-// empty here, so it is recreated in its v9 shape rather than copied), and
-// v10 the first user_prompts table (claude_session_id, no session_db_id).
 const V5_TO_V10_DDL = `
   ALTER TABLE sdk_sessions ADD COLUMN worker_port INTEGER;
   ALTER TABLE sdk_sessions ADD COLUMN prompt_counter INTEGER DEFAULT 0;
@@ -158,13 +137,10 @@ function range(from: number, to: number): number[] {
 
 export type FixtureVersion = 4 | 10 | 66;
 
-/** Build `<dir>/claude-mem.db` at the given version, holding the fixture memory. */
 export function buildOldPluginDatabase(dir: string, version: FixtureVersion): string {
   mkdirSync(dir, { recursive: true });
   const dbFile = join(dir, 'claude-mem.db');
   if (version === 66) {
-    // Build in memory: close() can defer a WAL checkpoint until prepared
-    // statements are collected. No writer may outlive a source fingerprint.
     const store = new SessionStore(':memory:');
     try {
       seedCurrentSchema(store.db);
@@ -199,7 +175,6 @@ function seedLegacySchema(db: Database, version: 4 | 10): void {
     const obs = db.prepare('INSERT INTO observations (sdk_session_id, project, text, type, created_at, created_at_epoch) VALUES (?, ?, ?, ?, ?, ?)');
     obs.run('memory-a', 'alpha', `The ${SEARCH_WORD} cache warms on boot`, 'discovery', T.obsA.iso, T.obsA.epoch);
     obs.run('memory-b', 'beta', 'Beta was slow because of N+1 queries', 'bugfix', T.obsB.iso, T.obsB.epoch);
-    // Written while foreign keys were off: its session row is gone.
     db.run('PRAGMA foreign_keys = OFF');
     obs.run('memory-gone', 'gamma', 'Chose SQLite over Postgres for local use', 'decision', T.orphan.iso, T.orphan.epoch);
   } else {
@@ -207,7 +182,6 @@ function seedLegacySchema(db: Database, version: 4 | 10): void {
       INSERT INTO observations (sdk_session_id, project, text, type, title, narrative, concepts, facts, prompt_number, created_at, created_at_epoch)
       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 1, ?, ?)
     `);
-    // v10 rows are older than v49, so their concept tags still carry the prefix.
     obs.run('memory-a', 'alpha', 'discovery', `The ${SEARCH_WORD} cache warms on boot`, 'It fills on first request.',
       JSON.stringify(['how-it-works: cache warmup', 'gotcha']), JSON.stringify(['Cache fills at boot']), T.obsA.iso, T.obsA.epoch);
     obs.run('memory-b', 'beta', 'bugfix', 'Beta was slow because of N+1 queries', null, JSON.stringify([]), JSON.stringify([]), T.obsB.iso, T.obsB.epoch);
@@ -240,7 +214,6 @@ function seedCurrentSchema(db: Database): void {
   db.run('PRAGMA foreign_keys = OFF');
   obs.run('memory-gone', 'gamma', 'decision', 'Chose SQLite over Postgres for local use', null, null, null, T.orphan.iso, T.orphan.epoch);
   db.run('PRAGMA foreign_keys = ON');
-  // beta was a worktree, later folded into its repository's project.
   db.run(`UPDATE observations SET merged_into_project = 'beta-root' WHERE memory_session_id = 'memory-b'`);
   db.prepare(`
     INSERT INTO session_summaries (memory_session_id, project, request, learned, created_at, created_at_epoch)
@@ -251,7 +224,6 @@ function seedCurrentSchema(db: Database): void {
   prompt.run(b, 'content-b', 'Why is beta slow?', T.promptB.iso, T.promptB.epoch);
 }
 
-/** Every file in `dir` with its bytes' hash: what "the source was never touched" is checked against. */
 export function fingerprintDir(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const name of readdirSync(dir).sort()) {
@@ -260,7 +232,6 @@ export function fingerprintDir(dir: string): Record<string, string> {
   return out;
 }
 
-/** A small MemIndex export file (format version 1) holding the same memory as the database fixtures. */
 export function writeExportFile(path: string, header: Record<string, unknown> = { format: 'memindex-export', version: 1, exported_at: '2026-10-16T12:00:00.000Z' }): string {
   const lines: unknown[] = [
     header,

@@ -68,8 +68,6 @@ afterEach(() => {
 
 describe('worker-unreachable fail-loud latch', () => {
   it('migrates an already-exceeded counter and escalates only once, without blocking', () => {
-    // Old state files do not have thresholdTripped. Simulate lowering the
-    // threshold from above 4 to 3 during the same worker outage.
     const dataDir = createStateDir({ consecutiveFailures: 4, lastFailureAt: 1 });
 
     const first = recordFailure(dataDir, 3);

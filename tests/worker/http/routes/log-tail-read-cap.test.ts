@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Busy CI runners need startup headroom; child exit remains the completion event.
 const FIXTURE_HANG_GUARD_MS = 45_000;
 
 const directories: string[] = [];

@@ -2,8 +2,6 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-// Standalone scripts cannot import src/shared/env-compat.ts, so each carries the same
-// one-line fallback loop. They must all agree: MEMINDEX_, then AGENT_MEM_, then CLAUDE_MEM_.
 const SHIMS = [
   'plugin/scripts/bun-runner.js',
   'plugin/scripts/statusline-counts.js',

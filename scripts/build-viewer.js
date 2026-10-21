@@ -40,7 +40,6 @@ async function buildViewer() {
       htmlTemplate
     );
 
-    // Observation TV is a standalone page with no bundle — copy it verbatim.
     fs.copyFileSync(
       path.join(rootDir, 'src/ui/tv.html'),
       path.join(rootDir, 'plugin/ui/tv.html')

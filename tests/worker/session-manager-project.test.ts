@@ -6,10 +6,6 @@ import type { ActiveSession } from '../../src/services/worker-types.js';
 import type { DatabaseManager } from '../../src/services/worker/DatabaseManager.js';
 import type { StorageResult, WorkerRef } from '../../src/services/worker/agents/types.js';
 
-// Snapshot the real worker-service exports and restore them in afterAll. Left as a
-// one-function stub, later files that import WorkerService, buildStatusOutput or
-// parseWorkerServiceCommand fail with "Export named ... not found" whenever the
-// runner's file order puts them after this one.
 import * as realWorkerServiceModule from '../../src/services/worker-service.js';
 
 const realWorkerServiceSnapshot = { ...realWorkerServiceModule };
@@ -19,9 +15,6 @@ mock.module('../../src/services/worker-service.js', () => ({
   updateCursorContextForProject: () => Promise.resolve(),
 }));
 
-// Snapshot worker-utils before the stub below replaces it, and restore it in
-// afterAll (see the ModeManager note): left in place, the getWorkerPort-only
-// stub hands 38777 to every later file that reads the worker port.
 import * as realWorkerUtilsModule from '../../src/shared/worker-utils.js';
 
 const realWorkerUtilsSnapshot = { ...realWorkerUtilsModule };
@@ -30,13 +23,6 @@ mock.module('../../src/shared/worker-utils.js', () => ({
   getWorkerPort: () => 38777,
 }));
 
-// Capture the real exports before mock.module mutates the live namespace, then
-// re-register the snapshot in afterAll. bun's mock.module is process-global and
-// mock.restore() does NOT undo it, so without this the partial ModeManager stub
-// below (no class prototype, no loadMode) leaks into later test files and
-// breaks tests/server/server-boot.test.ts and server-runtime-smoke whenever the
-// readdir-dependent file order runs them after this file. Same pattern as
-// tests/context/formatters/agent-formatter.test.ts.
 import * as realModeManagerModule from '../../src/services/domain/ModeManager.js';
 
 const realModeManagerSnapshot = { ...realModeManagerModule };

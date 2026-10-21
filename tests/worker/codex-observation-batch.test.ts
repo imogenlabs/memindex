@@ -136,7 +136,6 @@ describe('Codex observation batching', () => {
     const h = harness(2); const ids = [h.enqueue(), h.enqueue(), h.enqueue()];
     h.provider.query = async () => ({ content: 'Skipping' });
     await h.process(h.first());
-    // main's skip contract (#3624): one more try in a fresh generation, batch intact
     expect(h.session.abortReason).toBe('output_retry:prose');
     expect(h.buffer.getPendingCount(1)).toBe(3);
     expect(h.buffer.claimNextMatching(1, () => true)?._persistentId).toBe(ids[0]);
@@ -176,8 +175,6 @@ describe('Codex observation batching', () => {
 
   it('leaves an unexpected storage failure to the shared exit handling, not a transport pause', () => {
     const h = harness(); h.enqueue(); h.render(h.first());
-    // A deterministic failure resumed on the transport backoff would be re-sent
-    // without bound; like every provider's, it is not turned into a pause.
     expect(() => h.provider.handleSessionError(new Error('storage failed'), h.session)).toThrow('storage failed');
     expect(h.session.abortReason).toBeUndefined();
     expect(h.buffer.getPendingCount(1)).toBe(1);

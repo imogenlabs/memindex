@@ -1,21 +1,11 @@
 import { describe, it, expect } from 'bun:test';
 import { checkVersionMatch, getRunningWorkerVersion } from '../../src/services/infrastructure/index.js';
 
-// #3434 / plan-17 step 3: the UserPromptSubmit session-init budget only holds
-// if every hook-side probe inside it is bounded. The version probe reaches the
-// same `/api/health` route as the liveness check, so a worker that answers the
-// first request and then stalls used to hold session-init open indefinitely —
-// past the 15 s host hook cap — instead of returning the graceful fallback.
 const STALLED_PROBE_TIMEOUT_MS = 300;
-// Generous enough to survive CI scheduling jitter, far below the stall.
 const DEADLINE_CEILING_MS = 3000;
 const WORKER_VERSION = '13.12.0';
 const LOOPBACK_HOST = '127.0.0.1';
 
-/**
- * A worker that accepts the connection and never answers, mirroring the
- * bound-but-wedged listener in the plan-17 test matrix.
- */
 function serveStalledHealth(): { port: number; stop: () => void } {
   let release: () => void = () => {};
   const released = new Promise<void>(resolve => { release = resolve; });
@@ -45,8 +35,6 @@ describe('worker version probe deadline (3434)', () => {
       const elapsedMs = Date.now() - startedAt;
 
       expect(elapsedMs).toBeLessThan(DEADLINE_CEILING_MS);
-      // An unreadable version is not a mismatch: the caller must not recycle
-      // a worker it could not interrogate, it must fall through gracefully.
       expect(result.workerVersion).toBeNull();
       expect(result.matches).toBe(true);
     } finally {

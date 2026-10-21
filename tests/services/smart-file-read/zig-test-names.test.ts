@@ -47,8 +47,6 @@ test('retains identifier-named Zig tests across outline, search and unfold', asy
  } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 120000);
 
-// A doctest is named by the declaration it documents, so the two must keep
-// separate identities: unfolding `add` returns the function, not its test.
 test('keeps a Zig doctest apart from the declaration it documents', () => {
  const source = 'test add {\n    try expect(add(1, 2) == 3);\n}\npub fn add(a: i32, b: i32) i32 {\n    return a + b;\n}\n';
  const filename = 'math.zig';

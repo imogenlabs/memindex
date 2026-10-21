@@ -22,8 +22,6 @@ describe('memory ingest CLI', () => {
     return errors;
   }
 
-  // R5-5: the npx CLI runs this from the plugin root, so the caller's checkout
-  // arrives as --cwd. A checkout with no memory dir names the dir it looked in.
   const callerCheckout = join(tmpdir(), 'memindex-r55-checkout-without-memory');
 
   it("defaults to the memory dir of the caller's --cwd, not the process cwd (R5-5)", async () => {
@@ -52,9 +50,6 @@ describe('memory ingest CLI', () => {
     ]);
   });
 
-  // The projects directory is fixed when the module loads, so a populated
-  // checkout is dry-run in a child process pointed at a scratch config dir,
-  // started somewhere else: the notes can only be found through --cwd.
   it("dry-runs the notes in the caller's checkout (R5-5)", () => {
     const configDir = mkdtempSync(join(tmpdir(), 'memindex-r55-config-'));
     try {

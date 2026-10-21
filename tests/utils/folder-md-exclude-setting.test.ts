@@ -14,10 +14,8 @@ afterEach(() => {
 
 describe('MEMINDEX_FOLDER_MD_EXCLUDE reaches folder context writing', () => {
   it('writes folder context by default and preserves excluded folders and descendants under an override', async () => {
-    // Not under the checkout: CI's path repeats a folder name, which the writer refuses.
     const root = mkdtempSync(path.join(tmpdir(), 'memindex-folder-md-'));
     roots.push(root);
-    // The source guard treats a nested checkout as a separate user project.
     mkdirSync(path.join(root, '.git'));
     const excluded = path.join(root, 'private');
     const child = path.join(excluded, 'child');

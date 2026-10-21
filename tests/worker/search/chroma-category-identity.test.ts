@@ -30,8 +30,6 @@ describe('semantic search identities across SQLite tables', () => {
       (session_db_id, content_session_id, prompt_number, prompt_text, created_at, created_at_epoch)
       VALUES (?, ?, 1, ?, ?, ?) RETURNING id`).get(sessionId, 'host-session', 'Related opening task', new Date(epoch).toISOString(), epoch) as { id: number };
     expect(prompt.id).toBe(observation.id);
-    // Use production Chroma normalization: its numeric IDs are deliberately table-local,
-    // and its metadata remains aligned after deduplicating each document category.
     const chroma = Object.create(ChromaSync.prototype) as ChromaSync;
     const results = (chroma as any).deduplicateQueryResults({
       ids: [[`prompt_${prompt.id}`, `obs_${observation.id}_narrative`, `obs_${observation.id}_fact_0`]],

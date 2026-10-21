@@ -10,20 +10,7 @@ import {
 } from './memory-export.js';
 import { EXPORT_FORMAT } from './export-file.js';
 
-/**
- * `memindex export [--project <name>] [--out <file>]`.
- *
- * On a machine that keeps its memory itself, the database is read directly
- * (query-only, beside a running MemIndex). On a machine set up to keep its
- * memory on a MemIndex server, the server's GET /v1/export is saved instead.
- *
- * A file is written as <out>.partial and renamed only once every row is in,
- * so a cut-off export never sits where a whole one should. An existing file is
- * never overwritten. `--out -` writes the file to standard output.
- */
-
 export interface ExportCommandResult {
-  /** Where the file was written, or '-' for standard output. */
   out: string;
   project: string | null;
   counts: ExportCounts;
@@ -32,7 +19,6 @@ export interface ExportCommandResult {
 
 const KINDS = { session: 'sessions', prompt: 'prompts', observation: 'observations', summary: 'summaries' } as const;
 
-/** Writes lines to a file descriptor, or to standard output. */
 interface LineSink {
   write(line: string): Promise<void>;
 }
@@ -55,7 +41,6 @@ function stdoutSink(): LineSink {
   };
 }
 
-/** Write to `<out>.partial`, then move it into place. Refuses to replace an existing file. */
 async function writeAtomically(out: string, fill: (sink: LineSink) => Promise<void>): Promise<void> {
   if (existsSync(out)) {
     throw new ExportSourceError(`${out} already exists. Choose another name with --out; nothing was written.`);
@@ -63,7 +48,6 @@ async function writeAtomically(out: string, fill: (sink: LineSink) => Promise<vo
   const partial = `${out}.partial`;
   let fd: number;
   try {
-    // Owner-only: the file holds every prompt and memory.
     fd = openSync(partial, 'wx', 0o600);
   } catch (error) {
     throw new ExportSourceError(
@@ -102,7 +86,6 @@ async function exportLocal(dbPath: string, project: string | null, out: string):
   }
 }
 
-/** Save the server's export, checking every row the header promises arrived. */
 async function exportFromServer(
   project: string | null,
   out: string,
@@ -115,14 +98,12 @@ async function exportFromServer(
       'Run npx memindex install again, then export.',
     );
   }
-  // Appended to the configured address, as the hooks' client does, so a server
-  // behind a path prefix (https://host/memindex) is reached at its own /v1/export.
   const url = new URL(`${connection.serverBaseUrl.replace(/\/+$/, '')}/v1/export`);
   if (project) url.searchParams.set('project', project);
   const response = await fetchImpl(url, { headers: { Authorization: `Bearer ${connection.apiKey}` } });
   if (!response.ok || !response.body) {
     let message = '';
-    try { message = ((await response.json()) as { message?: string; error?: string }).message ?? ''; } catch { /* not JSON */ }
+    try { message = ((await response.json()) as { message?: string; error?: string }).message ?? ''; } catch { }
     throw new ExportSourceError(`The MemIndex server would not export (HTTP ${response.status})${message ? `: ${message}` : ''}.`);
   }
 

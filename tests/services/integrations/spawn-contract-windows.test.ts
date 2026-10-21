@@ -14,14 +14,6 @@ import {
 } from '../../../src/services/integrations/CodexCliInstaller.js';
 import { buildSpawnSyncInvocation } from '../../../src/shared/spawn.js';
 
-// Windows spawn-contract fixes:
-//   #2696 — ChromaDB MCP subprocess: spawn uvx.exe DIRECTLY, never `cmd.exe /c uvx`.
-//           cmd.exe parses the `>`/`<` in the dep-override specs (onnxruntime>=1.20,
-//           protobuf<7) as shell redirection — even pre-quoted, Node's cmd.exe
-//           arg-quoting re-mangles them — so cmd.exe dies with "The directory name
-//           is invalid" and semantic search silently degrades to keyword-only.
-//   #2695 — Codex CLI: spawnSync ENOENT for codex.cmd
-
 describe('Windows #2696 - chroma-mcp spawns uvx directly', () => {
   it('resolves a uvx.exe command on Windows — never cmd.exe', () => {
     const command = ChromaMcpManager.resolveUvxCommand('win32');
@@ -36,7 +28,6 @@ describe('Windows #2696 - chroma-mcp spawns uvx directly', () => {
 
   it('honours MEMINDEX_CHROMA_UVX_PATH when it points at a real binary', () => {
     const previous = process.env.MEMINDEX_CHROMA_UVX_PATH;
-    // process.execPath is guaranteed to exist and be a file (the bun/node binary).
     process.env.MEMINDEX_CHROMA_UVX_PATH = process.execPath;
     try {
       expect(ChromaMcpManager.resolveUvxCommand('win32')).toBe(process.execPath);
@@ -126,15 +117,6 @@ describe('Windows #2695 - codex spawn resolves the .cmd shim without a shell', (
   });
 
   it('codexSpawn resolves codex from PATH and runs it (a stub, never the real CLI)', () => {
-    // The contract under test is that codexSpawn resolves the command (through
-    // `where` to the .cmd shim on Windows, #2695) and returns a SpawnSyncReturns
-    // rather than throwing. A stub first on PATH keeps it off whatever codex the
-    // machine has: running the real `codex --version` timed out under load.
-    //
-    // Bun's spawnSync resolves a command, and builds the child's environment,
-    // from the environment the process started with, not from later edits to
-    // process.env, and codexSpawn passes no env. So the call runs in a child
-    // started with the stub first on PATH.
     const stubDir = mkdtempSync(join(tmpdir(), 'codex-stub-'));
     try {
       if (process.platform === 'win32') {

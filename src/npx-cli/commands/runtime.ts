@@ -10,11 +10,6 @@ import { isConnectionRefusedError } from '../../shared/connection-errors.js';
 import { expandHome } from '../../shared/expand-home.js';
 import { defaultExportFileName } from '../../services/import/export-file-name.js';
 
-/**
- * The plugin root the worker spawns from — the shared resolveWorkerScript()
- * oracle (cache, marketplace, or dev checkout) — or exit(1) when none exists.
- * A cache-only install the hooks run from is therefore not "not installed".
- */
 function pluginRootOrExit(): string {
   const resolved = resolvePluginRoot();
   if (!resolved) {
@@ -41,9 +36,6 @@ function workerServiceScriptPath(pluginRoot: string): string {
 }
 
 function serverServiceScriptPath(pluginRoot: string): string {
-  // Prefer the renamed `server-service.cjs`, but fall
-  // back to the legacy `server-beta-service.cjs` for installed plugin
-  // caches that pre-date the rename (forced reinstall not required).
   const scriptsDir = join(pluginRoot, 'scripts');
   const renamed = join(scriptsDir, 'server-service.cjs');
   if (existsSync(renamed)) {
@@ -56,12 +48,6 @@ function packagePluginScriptPath(scriptName: string): string {
   return join(npmPackageRootDirectory(), 'plugin', 'scripts', scriptName);
 }
 
-/**
- * Spawn a plugin .cjs script under Bun with inherited stdio, exiting this
- * process with the child's exit code. `args[0]` is the script path. Sanitizes
- * host CLI bleed-through and Anthropic credentials before launch; credentials
- * are re-read from ~/.memindex/.env at SDK spawn time (#2357 / #2375).
- */
 function spawnPlugin(bunPath: string, args: string[], cwd: string, startFailureLabel = 'Bun'): void {
   const child = spawnHidden(bunPath, args, {
     stdio: 'inherit',
@@ -123,9 +109,6 @@ export function runServerStatusCommand(): void {
   spawnBunServerCommand('status');
 }
 
-// Phase 10 — start the BullMQ generation worker (no HTTP). Use this in
-// Compose to scale generation horizontally while a single (or multiple)
-// HTTP-only server replicas serve writes/reads.
 export function runServerWorkerStartCommand(): void {
   spawnBunServerCommand('worker', ['start']);
 }
@@ -275,10 +258,6 @@ export function runTranscriptWatchCommand(): void {
   runTranscriptSubcommand('watch');
 }
 
-/**
- * Replays Claude Code transcripts into memory. A relative --project-dir is
- * made absolute here, because the plugin script runs from the plugin root.
- */
 export function runTranscriptImportCommand(extraArgs: string[] = []): void {
   const args = extraArgs.map((arg, index) =>
     extraArgs[index - 1] === '--project-dir' ? resolve(process.cwd(), arg) : arg);
@@ -299,19 +278,10 @@ function runTranscriptSubcommand(subcommand: string, extraArgs: string[] = []): 
   spawnPlugin(bunPath, [transcriptWatcherPath, subcommand, ...extraArgs], pluginRoot, 'transcript watcher');
 }
 
-// The worker script runs from the plugin root, so the directory the user ran
-// this in travels as --cwd, as it does for adopt. Another checkout is chosen
-// with --source, which resolves against this directory.
 export function runMemoryIngestCommand(extraArgs: string[] = []): void {
   spawnBunWorkerCommand('memory', ['ingest', '--cwd', process.cwd(), ...extraArgs]);
 }
 
-/**
- * `memindex import`. Runs this package's own worker script, which knows the
- * command even when an older plugin is still installed (an older script has
- * no `import` and would start a worker instead). The script runs from the
- * plugin root, so a relative --from is made absolute here first.
- */
 export function runImportCommand(extraArgs: string[] = []): void {
   const args = extraArgs.map((arg, index) => {
     if (extraArgs[index - 1] === '--from' && !arg.startsWith('--')) return resolve(process.cwd(), expandHome(arg));
@@ -327,12 +297,6 @@ export function runImportCommand(extraArgs: string[] = []): void {
   spawnPlugin(resolveBunOrExit(), [workerScript, 'import', ...args], dirname(dirname(workerScript)));
 }
 
-/**
- * `memindex export`. Like `import`, runs this package's own worker script. The
- * script runs from the plugin root, so the file is named here: a relative
- * --out is made absolute, and without --out the file goes in the folder the
- * command was run from.
- */
 export function runExportCommand(extraArgs: string[] = []): void {
   const absolute = (value: string) => (value === '-' ? value : resolve(process.cwd(), expandHome(value)));
   let hasOut = false;

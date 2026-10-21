@@ -7,12 +7,6 @@ import type { DatabaseManager } from '../../src/services/worker/DatabaseManager.
 import type { SessionManager } from '../../src/services/worker/SessionManager.js';
 import type { ActiveSession, ConversationMessage } from '../../src/services/worker-types.js';
 
-// A generator used to open with a request carrying only the user's prompt
-// (<user_request>) and the observer's instructions. With no tool call to
-// observe, the model nearly always answered <skip_summary reason="noise" />:
-// a full prefill per prompt for a nine-token reply. The prompt is context for
-// the next tool observation, so it now rides on that request instead.
-
 const PROMPT = 'fix the login redirect';
 
 const observationXml = `<observation>
@@ -71,7 +65,6 @@ function makeSession(overrides: Partial<ActiveSession> = {}): ActiveSession {
   };
 }
 
-/** Records every request in the shape it goes out on the wire. */
 class RecordingProvider extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
   protected readonly providerName = 'RecordingProvider';
   protected readonly syntheticIdPrefix = 'recording';
@@ -102,7 +95,6 @@ class RecordingProvider extends OpenAICompatibleProvider<{ apiKey: string; model
   }
 }
 
-/** The user-turn text of one recorded request. */
 function userText(request: Array<{ role: string; content: string }>): string {
   return request.filter(message => message.role === 'user').map(message => message.content).join('\n');
 }
@@ -127,7 +119,6 @@ describe('a bare user prompt does not cost an observer call', () => {
     previousSetting = process.env.MEMINDEX_OBSERVE_BARE_PROMPTS;
     delete process.env.MEMINDEX_OBSERVE_BARE_PROMPTS;
 
-    // The real mode, so the init prompt carries the real <user_request> block.
     const realMode = ModeManager.getInstance().loadMode('code');
     modeManagerSpy = spyOn(ModeManager, 'getInstance').mockImplementation(() => ({
       getActiveMode: () => realMode,
@@ -167,7 +158,6 @@ describe('a bare user prompt does not cost an observer call', () => {
     await provider.startSession(session);
 
     expect(provider.requests).toHaveLength(0);
-    // The prompt still opens the generation, ready for the next tool event.
     expect(session.conversationHistory).toHaveLength(1);
     expect(session.conversationHistory[0].content).toContain(`<user_request>${PROMPT}</user_request>`);
   });

@@ -5,14 +5,6 @@ import { createHash } from 'crypto';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-/**
- * integrations/openclaw/install.sh is what someone runs to put MemIndex on an OpenClaw
- * gateway. It must never fetch or name the original project, and while MemIndex
- * gets MemIndex only from its public release (the built `memindex` npm package),
- * checks the download against the published sha512 before it writes anything,
- * and stops without changing anything if the release source is ever emptied.
- */
-
 const PROJECT_ROOT = join(import.meta.dir, '../..');
 const INSTALL_SCRIPT = join(PROJECT_ROOT, 'integrations/openclaw/install.sh');
 const FORBIDDEN = [/thedotmack/i, /claude-mem\.git/i, /cmem\.ai/i];
@@ -53,15 +45,12 @@ describe.skipIf(process.platform === 'win32')('openclaw installer with no releas
       mkdirSync(home);
       mkdirSync(fakeBin);
 
-      // Every tool the installer could reach for records the call and fails,
-      // so a fetch, build or worker start before the gate shows up here.
       for (const tool of ['git', 'curl', 'wget', 'bun', 'node', 'npm', 'npx', 'uv', 'openclaw', 'jq', 'python3']) {
         const stub = join(fakeBin, tool);
         writeFileSync(stub, `#!/bin/sh\necho "${tool} $*" >> "${calls}"\nexit 1\n`);
         chmodSync(stub, 0o755);
       }
 
-      // Test the gate itself even after a release source is filled in.
       const script = join(work, 'install.sh');
       const source = readFileSync(INSTALL_SCRIPT, 'utf-8');
       const emptied = source.replace(/^readonly MEMINDEX_RELEASE_SOURCE=.*$/m, 'readonly MEMINDEX_RELEASE_SOURCE=""');
@@ -69,7 +58,6 @@ describe.skipIf(process.platform === 'win32')('openclaw installer with no releas
       writeFileSync(script, emptied);
 
       const bash = Bun.which('bash') ?? '/bin/bash';
-      // No flags and no terminal: the `curl | bash` path.
       const result = spawnSync(bash, [script], {
         cwd: work,
         env: { PATH: `${fakeBin}:/usr/bin:/bin`, HOME: home, TMPDIR: work, TERM: 'dumb' },
@@ -93,10 +81,6 @@ describe.skipIf(process.platform === 'win32')('openclaw installer with no releas
   });
 });
 
-/**
- * A throwaway registry on disk shaped like registry.npmjs.org: `<source>/latest`
- * is the version document and `<source>/-/memindex-<v>.tgz` the tarball.
- */
 function fakeRegistry(work: string, { tamper = false, layout = 'integrations/openclaw' } = {}): string {
   const version = '9.9.9';
   const pkg = join(work, 'pkgsrc', 'package');
@@ -161,8 +145,6 @@ describe.skipIf(process.platform === 'win32')('openclaw installer downloads the 
   it.each(['openclaw', 'integrations/openclaw'])('installs the plugin from the %s release layout', layout => {
     const work = mkdtempSync(join(tmpdir(), 'memindex-openclaw-install-'));
     try {
-      // Keep dependency installation and OpenClaw's CLI local to this fixture.
-      // The real installer must assemble and copy the right release files.
       const result = runInstallerSteps(work, fakeRegistry(work, { layout }), `
 BUN_PATH=/usr/bin/true
 run_openclaw() {

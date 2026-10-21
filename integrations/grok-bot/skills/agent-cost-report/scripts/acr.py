@@ -16,8 +16,6 @@ try:
     from acr import devices, measure, period, render, rollup, sample, sync, transcripts  # noqa: E402
     from acr import prices as prices_mod  # noqa: E402
 except ZoneInfoNotFoundError:
-    # The plain quoted line runs in cmd, Git Bash (Claude Code's Bash tool on Windows) and POSIX
-    # shells. PowerShell reads a leading quoted string as a value, so it needs the & call operator.
     install_command = f'"{sys.executable}" -m pip install tzdata'
     powershell_line = f"\nPowerShell: & {install_command}" if os.name == "nt" else ""
     sys.exit(
@@ -54,7 +52,7 @@ def cmd_collect(args):
         block = window.block()
     doc = transcripts.collect(window, session=args.session, window_block=block)
     if args.project:
-        doc["project_filter"] = args.project  # applied when rows are joined to sdk_sessions (rollup)
+        doc["project_filter"] = args.project
     os.makedirs(args.out, exist_ok=True)
     path = os.path.join(args.out, USAGE_FILE)
     with open(path, "w", encoding="utf-8") as fh:
@@ -65,7 +63,7 @@ def cmd_collect(args):
     span = f"session {args.session}" if args.session else f"{w['start_pt']} .. {w['end_exclusive_pt']} (exclusive) PT"
     print(f"collect: {span}; files_seen={c['files_seen']} rows={c['rows']} dedup_dropped={c['dedup_dropped']} "
           f"tokens={tokens} partial_last_day={w['partial_last_day']} -> {path}")
-    if args.export_device:                              # Phase 5: per-device export (ids, timestamps, tokens, models; no text)
+    if args.export_device:
         try:
             ep, doc = devices.export(args.export_device, doc, args.out, block, live_db=getattr(args, "db", None))
         except (OSError, ValueError) as ex:

@@ -9,8 +9,6 @@ const dataDir = process.env.MEMINDEX_DATA_DIR!;
 const project = 'manual-source-scoping';
 const documents = new Map<string, { text: string; metadata: Record<string, any> }>();
 
-// Substitute the MCP transport, keeping real ChromaSync formatting/filtering
-// and SearchManager SQLite hydration. Embeddings are not measured.
 function matches(where: Record<string, any> | undefined, metadata: Record<string, any>): boolean {
   if (!where) return true;
   return Object.entries(where).every(([key, value]) => {
@@ -92,7 +90,6 @@ try {
     watcher.scan(11);
     watcher.stop();
   } else {
-    // Exercise source normalization and the existing omitted-source default.
     for (const platformSource of [' Codex ', 'cursor', undefined]) {
       const response = await fetch(`${baseUrl}/api/memory/save`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -118,7 +115,6 @@ try {
     JOIN sdk_sessions s ON o.memory_session_id = s.memory_session_id ORDER BY o.id`).all() as
     Array<{ id: number; narrative: string; platform_source: string }>;
   assert.equal(rows.length, watcher ? 1 : 3);
-  // No keyword match can hide a missing semantic candidate through FTS fallback.
   assert.equal(search.searchObservations('deployment strategy', { project, platformSource: 'codex' }).length, 0);
   const indexedSources = rows.map(row => ({ id: row.id, sqlite: row.platform_source,
     chroma: [...documents.values()].filter(doc => doc.metadata.sqlite_id === row.id).map(doc => doc.metadata.platform_source),
@@ -141,7 +137,6 @@ try {
   await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   store.close();
 }
-// Reopen the actual SQLite file, rather than asserting only in-memory state.
 const reopened = new SessionStore(dbPath);
 const persisted = reopened.db.query(`SELECT count(*) AS n FROM observations o JOIN sdk_sessions s
   ON s.memory_session_id = o.memory_session_id WHERE s.platform_source = 'codex'`).get() as { n: number };

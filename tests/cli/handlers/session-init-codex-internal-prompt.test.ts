@@ -1,7 +1,3 @@
-// Codex and the Codex app run their own helper threads (task titles, memory
-// consolidation, suggestions) through the same UserPromptSubmit hook as a user
-// turn. Each became a memindex session and spent observer tokens. The skip
-// applies to Codex only: the same text from another host is a person's prompt.
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import type { Server } from 'node:http';
@@ -111,7 +107,6 @@ describe('POST /api/sessions/init: Codex internal helper prompts', () => {
   });
 
   it('creates the session when another host sends the same text', async () => {
-    // Cursor takes the init path that needs no live generator.
     const body = await init('cursor', TITLE_PROMPT);
     expect(body.skipped).toBe(false);
     expect(store.findSessionDbIdByContentSessionId('cursor-session', 'cursor')).toBe(body.sessionDbId as number);

@@ -1,5 +1,4 @@
 {
-  "$comment": "Checked-in OpenCode host contract (plan-23 step 1). Declares the shape of the mcp.<name> local-server entry that OpenCode's config.json accepts, so installer-generated entries can be validated against the host's actual schema rather than an inline assumption. See src/services/integrations/OpenCodeInstaller.ts (addOpenCodeMcpReference) and tests/integration/opencode-installer.test.ts.",
   "host": "opencode",
   "versions": ["1.16", "1.17", "1.18"],
   "schema_url": "https://opencode.ai/config.json",

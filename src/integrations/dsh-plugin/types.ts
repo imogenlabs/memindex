@@ -1,4 +1,3 @@
-// Public values exchanged by the DeepSeek adapter and the MemIndex worker.
 export class MemError extends Error {
   constructor(message: string, public readonly code: string, details?: ErrorOptions) {
     super(message, details)

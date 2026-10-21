@@ -31,15 +31,6 @@ function assertIsolatedObserverSessionsDir(): void {
   }
 }
 
-// Registered at true file top level (outside every describe below), NOT
-// nested inside describe('waitForSlot / parked waiters (#2756)', ...): bun
-// (like Jest/Mocha) runs afterEach hooks inner-scope-first, outer-scope-last
-// (LIFO), regardless of source order — so an outer-scope guard is
-// guaranteed to run its "after" check only once that describe's own local
-// `afterEach` cleanup (nested one level in) has already finished, no matter
-// where within the describe that local afterEach is declared. Its
-// beforeEach half runs outer-first (before any nested describe's own
-// beforeEach or test body), which is exactly what a "before" check needs.
 guardSharedProcessRegistrySingleton('process-registry.test.ts');
 
 function makeTempDir(): string {
@@ -136,8 +127,6 @@ describe('supervisor ProcessRegistry', () => {
       const tempDir = makeTempDir();
       tempDirs.push(tempDir);
       mkdirSync(tempDir, { recursive: true });
-      // A regular file where the registry's parent directory should be makes
-      // every write fail (ENOTDIR), standing in for an unwritable data dir.
       const blocker = path.join(tempDir, 'blocker');
       writeFileSync(blocker, 'not a directory');
       const registryPath = path.join(blocker, 'supervisor.json');
@@ -463,9 +452,6 @@ describe('supervisor ProcessRegistry', () => {
     });
 
     it('folds an empty SDK value into a single --flag= token instead of dropping the flag', () => {
-      // `tools: []` arrives as `--tools ''`. Dropping the pair would give the
-      // CLI its default tool set; `--tools=` keeps the empty value and survives
-      // cmd.exe, which drops empty arguments.
       expect(normalizeSpawnSdkArgs([
         '--tools',
         '',
@@ -508,7 +494,7 @@ describe('supervisor ProcessRegistry', () => {
         const output = await new Response(result!.process.stdout).text();
         expect(output.trim()).toBe(realpathSync(EXPECTED_SDK_CWD));
       } finally {
-        try { result!.process.kill('SIGKILL'); } catch { /* already exited */ }
+        try { result!.process.kill('SIGKILL'); } catch { }
         await new Promise<void>((resolve) => {
           if (result!.process.exitCode !== null) {
             resolve();
@@ -585,40 +571,13 @@ describe('supervisor ProcessRegistry', () => {
   });
 });
 
-/**
- * #2756 — these tests exercise waitForSlot/getParkedSlotWaiterCount/
- * isSessionParkedForSlot against the REAL module singleton (getProcessRegistry()),
- * because waitForSlot is hardcoded to that singleton rather than accepting an
- * injected registry. This is safe re: data isolation: tests/preload.ts pins
- * MEMINDEX_DATA_DIR to a fresh temp dir for the whole `bun test` run before
- * any module loads. It is NOT the only file touching this singleton's
- * in-memory state, though — tests/worker/http/routes/
- * session-routes-provider-switch.test.ts and tests/worker/http/routes/
- * data-routes-processing-status.test.ts both register real 'sdk'-typed
- * entries and drive real waitForSlot/slotWaiters against this exact same
- * process-global module, so a leak here can affect those files (and vice
- * versa) within the same `bun test` process — see
- * process-registry-singleton-guard.ts for the mechanism and the isolation
- * guard installed above (at file top level, on purpose — see its comment).
- * Every fake 'sdk' entry registered below is still unregistered in
- * afterEach on top of that guard.
- */
 describe('waitForSlot / parked waiters (#2756)', () => {
   const registry = getProcessRegistry();
   const registeredIds: string[] = [];
-  // waitForSlot resolves to a SlotReservation (#3287, upstream since this
-  // fork's base) rather than void — every reservation granted below is
-  // captured here and released in afterEach so the reservedSlots counter it
-  // holds doesn't leak into getActiveSdkCount() for a later test in this
-  // file, or for another file sharing this singleton in the same `bun test`
-  // process (the guard above only checks parked waiters and registry 'sdk'
-  // entries, not reservedSlots).
   const grantedReservations: SlotReservation[] = [];
 
   function registerFakeSdk(sessionId: string | number): string {
     const id = `sdk:test-${sessionId}:${Math.random().toString(36).slice(2)}`;
-    // pid=process.pid is always alive per isPidAlive, so pruneDeadEntries()
-    // never removes these out from under a test.
     registry.register(id, {
       pid: process.pid,
       type: 'sdk',
@@ -646,20 +605,12 @@ describe('waitForSlot / parked waiters (#2756)', () => {
     let currentMax = 2;
     const parkedPromise = waitForSlot(() => currentMax, undefined, 'sess-settings-raise');
 
-    // The Promise executor runs synchronously before any await, so the push
-    // onto slotWaiters is already visible here.
     expect(isSessionParkedForSlot('sess-settings-raise')).toBe(true);
     expect(getParkedSlotWaiterCount()).toBe(1);
 
-    // Raise the limit — this alone must NOT release the waiter (nothing has
-    // poked the queue yet); the (a) fix is that the NEXT recheck observes it.
     currentMax = 3;
     expect(isSessionParkedForSlot('sess-settings-raise')).toBe(true);
 
-    // Poke a recheck deterministically, without waiting the real 5s
-    // SLOT_RECHECK_INTERVAL_MS: register+unregister a throwaway 3rd 'sdk'
-    // entry. unregister() calls notifySlotAvailable() synchronously, and by
-    // then the throwaway is already removed, so the recheck sees count=2 < 3.
     const throwawayId = registerFakeSdk('throwaway');
     registry.unregister(throwawayId);
 
@@ -688,8 +639,6 @@ describe('waitForSlot / parked waiters (#2756)', () => {
     expect(isSessionParkedForSlot('sess-second')).toBe(true);
     expect(getParkedSlotWaiterCount()).toBe(2);
 
-    // Free exactly one slot: only the FRONT waiter (first) should resolve —
-    // the second waiter's own recheck hasn't been poked yet.
     registry.unregister(occupantA);
     await waiterFirst;
 
@@ -698,7 +647,6 @@ describe('waitForSlot / parked waiters (#2756)', () => {
     expect(isSessionParkedForSlot('sess-second')).toBe(true);
     expect(getParkedSlotWaiterCount()).toBe(1);
 
-    // Free the second slot: the remaining waiter (second) resolves.
     registry.unregister(occupantB);
     await waiterSecond;
 

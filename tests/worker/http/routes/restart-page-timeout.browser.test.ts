@@ -24,8 +24,6 @@ for (const stalled of ['post', 'health', 'health-body', 'readiness', 'no-success
     const result=new Promise(resolve=>{report=resolve});
     const sockets=new Set<Socket>();
     const app=express();
-    // The driver is appended to the real HTTP route's HTML. It does not replace
-    // fetch, timers, or the restart implementation.
     app.use((req,res,next)=>{
       if(req.path==='/restart') {
         const send=res.send.bind(res);
@@ -54,9 +52,6 @@ for (const stalled of ['post', 'health', 'health-body', 'readiness', 'no-success
       if(++readinessRequests===1 && stalled==='readiness')return;
       res.json({ready:true});
     });
-    // no-successor: the click handler fixes its 60 s deadline from the real
-    // clock before its first await. Running the page clock 56 s ahead right
-    // after the click brings that deadline about 4 s of real time away.
     app.get('/driver.js',(_req,res)=>res.type('application/javascript').send(`
       (async()=>{
         await fetch('/ready');
@@ -83,7 +78,6 @@ for (const stalled of ['post', 'health', 'health-body', 'readiness', 'no-success
         '--disable-background-timer-throttling','--disable-renderer-backgrounding',
         '--no-first-run',`--user-data-dir=${join(owned,'browser')}`,`http://127.0.0.1:${address.port}/restart#worker-secret=${fixtureSecret}`],
         {stdout:'ignore',stderr:'ignore'});
-      // Chrome's cold start gets its own wait; the page's phases start at /ready.
       await waitForBrowser(ready,child,'the restart page became ready');
       const received=await Promise.race([result,new Promise(resolve=>{timer=setTimeout(()=>resolve({failure:'Browser timed out'}),25000)})]);
       const observation=received as {status:string;disabled:boolean;elapsed:number};

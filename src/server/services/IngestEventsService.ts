@@ -1,15 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
-// Shared event-ingest path used by both `/v1/events` (canonical) and
-// `src/server/compat/SessionsObservationsAdapter.ts` (legacy translator).
-// Centralizes the transactional write (event row + outbox row + lifecycle
-// log) and the post-commit BullMQ enqueue so both call sites apply the
-// exact same outbox-then-publish guarantees.
-//
-// This module MUST NOT import from src/services/worker/* — the whole point
-// of Phase 9 is to give the compat adapters a translation surface that
-// reaches Server beta core directly, with no worker-layer detours.
-
 import type { CreatePostgresAgentEventInput, PostgresAgentEvent } from '../../storage/postgres/agent-events.js';
 import { PostgresAgentEventsRepository } from '../../storage/postgres/agent-events.js';
 import {
@@ -53,9 +41,6 @@ export type EnqueueOutcome = 'enqueued' | 'queued_only' | 'skipped';
 
 export interface IngestEventsServiceOptions {
   pool: PostgresPool;
-  // Lazy queue resolver so the service does not depend on the queue manager
-  // type and tests can swap in a fake. When this returns null, the outbox
-  // row stays `queued` and Phase 3 startup reconciliation will publish it.
   resolveEventQueue: () => EventQueueLike | null;
 }
 
@@ -72,14 +57,9 @@ export interface IngestEventResult {
 export interface IngestEventOptions {
   generate?: boolean;
   source?: string;
-  // Phase 11 — identity context that flows from the HTTP auth boundary into
-  // the BullMQ payload and audit log. None of these are auth gates: the
-  // worker reloads and re-validates from Postgres before any side effect.
   apiKeyId?: string | null;
   actorId?: string | null;
   sourceAdapter?: string | null;
-  // Phase 12 — opaque correlation id minted at the HTTP middleware so
-  // generator logs and audit rows can pivot back to the originating request.
   requestId?: string | null;
 }
 
@@ -103,10 +83,6 @@ export class IngestEventsService {
 
       const jobsRepo = new PostgresObservationGenerationJobRepository(client);
       const eventsLogRepo = new PostgresObservationGenerationJobEventsRepository(client);
-      // Pre-generate the outbox id so we can build the BullMQ payload (which
-      // references generation_job_id) and persist it on the row. Reconciliation
-      // and operator retry rely on this persisted payload to re-enqueue a
-      // payload that passes assertServerGenerationJobPayload at the worker.
       const outboxId = newId();
       const bullmqPayload = buildEventBullmqPayload({
         outboxId,

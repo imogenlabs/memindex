@@ -32,11 +32,6 @@ function countNewlines(buffer) {
   return count;
 }
 
-// Worker logs grow without bound, so this walks backwards in fixed chunks until
-// it has one more newline than it needs, rather than decoding the whole file to
-// keep its last few lines. Reading one newline past the target also guarantees
-// the chunk boundary is discarded with the partial line in front of it, so a
-// multi-byte character split across chunks can never reach the output.
 function readLastLines(fd, size, lineCount) {
   const chunks = [];
   let position = size;
@@ -92,17 +87,14 @@ if (follow) {
         try { appended = openSync(logPath, 'r'); }
         catch (error) { if (error.code === 'ENOENT') continue; throw error; }
         try {
-          // Stat the opened descriptor: rotation may happen after the poll.
           const current = fstatSync(appended);
           if (current.ino !== followedIdentity.ino || current.dev !== followedIdentity.dev || current.size < offset) offset = 0;
           followedIdentity = current;
           while (offset < current.size) {
             const buffer = Buffer.alloc(Math.min(CHUNK_SIZE, current.size - offset));
             const bytes = readSync(appended, buffer, 0, buffer.length, offset);
-            if (bytes === 0) break; // truncated while following; the next poll resets the offset
+            if (bytes === 0) break;
             offset += bytes;
-            // Await flushing each chunk so a slow consumer cannot queue the
-            // entire appended log in memory. Later polls request another pass.
             await new Promise((resolve, reject) => {
               process.stdout.write(buffer.subarray(0, bytes), error => error ? reject(error) : resolve());
             });
@@ -122,12 +114,6 @@ if (follow) {
     });
   };
 
-  // watchFile reacts to a change as soon as its stat poll sees one, but it takes
-  // its baseline stat asynchronously after this call. An append or a rotation to
-  // a same-size file landing between the initial read above and that baseline
-  // was folded into the baseline and never reported. The timer opens the path
-  // and compares the descriptor's identity and size with what was actually
-  // printed, so nothing can slip into that gap.
   const timer = setInterval(poll, POLL_INTERVAL_MS);
   watchFile(logPath, { interval: POLL_INTERVAL_MS }, (current) => {
     if (current.size === offset && current.ino === followedIdentity.ino && current.dev === followedIdentity.dev) return;

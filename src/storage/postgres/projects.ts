@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { JsonObject, PostgresQueryable } from './utils.js';
 import { newId, queryOne, toEpoch, toJsonObject } from './utils.js';
 

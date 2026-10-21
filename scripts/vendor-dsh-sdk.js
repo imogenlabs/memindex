@@ -1,8 +1,3 @@
-/** Regenerate the three SDK helpers without adding SDK peer graphs to installs.
- * Install the pinned packages in an isolated directory with npm --legacy-peer-deps,
- * then set DSH_SDK_NODE_MODULES to that directory's node_modules and run this file.
- * The normal release build consumes the checked-in helper; it performs no install.
- */
 import { build } from 'esbuild';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -24,8 +19,6 @@ await build({
       const metadataRead = 'createRequire(import.meta.url)("../package.json")';
       if (contents.split(metadataRead).length !== 2) throw new Error('DSH metadata-read contract changed; review the SDK update.');
       const { version } = JSON.parse(readFileSync(join(modules, '@deepseek-ai/dsh-llm/package.json'), 'utf8'));
-      // A dependency's dynamic relative manifest read would otherwise point at
-      // the installed plugin's manifest after bundling, changing SDK identity.
       contents = contents.replace(metadataRead, JSON.stringify({ version }));
       return { contents, loader: 'js' };
     });

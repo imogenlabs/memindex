@@ -30,18 +30,10 @@ import {
   renderObserverQuotaCooldownNotice,
 } from '../../src/shared/observer-health.js';
 
-// Upstream's retired hosted memory service, as an old install left it.
 const RETIRED_BASE = 'https://cmem.ai/api/inference/v1';
 const RETIRED_KEY = 'cm_pro_0123456789abcdef01234567';
 const PERSONAL_KEY = 'sk-or-test-key';
 
-/**
- * The dispatch predicates read settings via SettingsDefaultsManager, which
- * applies process.env overrides LAST — so pinning env vars (empty string
- * included) fully controls the outcome regardless of the temp data dir's
- * settings file. Preload (tests/preload.ts) already pins MEMINDEX_DATA_DIR
- * to a per-run temp dir, so no real ~/.memindex I/O happens here.
- */
 const ENV_KEYS = [
   'MEMINDEX_PROVIDER',
   'MEMINDEX_OPENROUTER_API_KEY',
@@ -169,7 +161,6 @@ describe('provider-dispatch', () => {
       }
     }
 
-    /** Only the quota-fallback transition lines, in the order they were logged. */
     function quotaFallbackLines(): string[] {
       return lines.filter(message => message.startsWith('Primary '));
     }
@@ -179,7 +170,6 @@ describe('provider-dispatch', () => {
     beforeEach(() => {
       resetQuotaCooldownsForTesting();
       resetQuotaFallbackStateForTesting();
-      // A Claude login exists, so Claude can take fallback work.
       previousClaudeReadiness = setClaudeFallbackReadinessForTesting(() => true);
       lines = [];
       spies = [
@@ -195,8 +185,6 @@ describe('provider-dispatch', () => {
       resetQuotaFallbackStateForTesting();
     });
 
-    // The breaker is process-global; a window left armed here would gate
-    // generator starts in every later file of the same bun process.
     afterAll(() => {
       resetQuotaCooldownsForTesting();
     });
@@ -325,14 +313,14 @@ describe('provider-dispatch', () => {
 
     it('logs each quota-fallback state change once, not per dispatch', () => {
       pinGeminiPrimary('claude');
-      selectProviderForGenerator(); // healthy: silent
+      selectProviderForGenerator();
       recordQuotaExhausted('gemini', 'Daily limit reached');
       selectProviderForGenerator();
-      selectProviderForGenerator(); // still on the fallback: silent
+      selectProviderForGenerator();
       recordQuotaExhausted('gemini', 'Daily limit reached', undefined, expired());
-      selectProviderForGenerator(); // window elapsed: probing
+      selectProviderForGenerator();
       clearQuotaCooldown('gemini');
-      selectProviderForGenerator(); // the probe succeeded and cleared the breaker
+      selectProviderForGenerator();
       expect(quotaFallbackLines()).toEqual([
         'Primary cannot serve right now; memory runs on the Anthropic plan (Claude) until it recovers',
         'Primary quota cooldown elapsed; probing primary',
@@ -371,14 +359,11 @@ describe('provider-dispatch', () => {
     });
 
     it('names the recovered primary once the fallback holds and the primary clears', () => {
-      // The mirror shows the longest pause. Once the fallback has armed its
-      // own and the primary's probe then succeeds, the held provider IS the
-      // fallback and capture is back on the primary: no "paused" notice.
       const healthFile = join(paths.dataDir(), OBSERVER_HEALTH_FILENAME);
       pinGeminiPrimary('claude');
       recordQuotaExhausted('gemini', 'Daily limit reached', undefined, Date.now() - 1000);
       recordQuotaExhausted('claude', 'Weekly limit reached');
-      expect(readObserverHealth(healthFile)!.quotaCooldown!.servingProvider).toBeUndefined(); // both held
+      expect(readObserverHealth(healthFile)!.quotaCooldown!.servingProvider).toBeUndefined();
       clearQuotaCooldown('gemini');
       const mirrored = readObserverHealth(healthFile)!.quotaCooldown!;
       expect(mirrored.provider).toBe('claude');

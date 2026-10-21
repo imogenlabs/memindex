@@ -1,20 +1,7 @@
 'use strict';
-// The one list of places the old product names may still appear.
-//
-// MemIndex started as a fork. Its old names (claude-mem, cmem, the old
-// author's GitHub handle and the retired cmem.ai service) must not reach a
-// user, except where changing them would break an install that already
-// exists or where the text is a record of the past. Every exception lives in
-// this file with the reason it stays. Two gates read it:
-//   - scripts/check-release-package.cjs, on the packed npm tarball, which
-//     allows only LEGACY_IDENTIFIERS and the attribution files;
-//   - scripts/check-old-names.cjs, on the source tree, which also skips the
-//     SOURCE_PATHS records below and the SOURCE_TOKENS the release never ships.
 
 const OLD_NAMES = /thedotmack|claude[-_]?mem(?!ory)|\bcmem\b/gi;
 
-// Legal attribution. Apache-2.0 section 4(d) requires a redistribution to carry
-// the upstream NOTICE text, so these files keep the original name on purpose.
 const ATTRIBUTION_FILES = [
   /^NOTICE$/,
   /^LICENSE$/,
@@ -25,16 +12,8 @@ const ATTRIBUTION_FILES = [
 
 const CODE_FILE = /\.(c?js|mjs|json|py|ts|sh)$/;
 
-// A license banner inside a bundle (`/*! ... Apache-2.0 ... */`) is the same
-// attribution, carried in the code file it covers.
 const ATTRIBUTION_LINE = /Apache-2\.0/;
 
-// Old-name identifiers that stay because changing them would break installs
-// that already exist. Each match is widened to its surrounding identifier and
-// must equal one of these exactly. `code: true` means the identifier is only
-// allowed in code, never in prose a person reads. `sourceFiles`, where given,
-// limits it to those files in the source tree (and the committed bundles built
-// from them), so a stray user-facing string elsewhere is still caught.
 const LEGACY_IDENTIFIERS = [
   { token: /^\$?(?:[A-Za-z_$][\w$]*\.)*CLAUDE_MEM(?:_[A-Z0-9_]*)?(?::-)?$/, code: true,
     reason: 'old environment and settings keys are still read for existing installs; MEMINDEX_* wins' },
@@ -62,9 +41,6 @@ const LEGACY_IDENTIFIERS = [
     reason: 'file names of the attribution files above' },
 ];
 
-// Source files the source-tree gate skips. None of them is in the npm package
-// or a plugin a user installs; each is a historical record, maintainer
-// instruction or test input.
 const SOURCE_PATHS = [
   { path: /^(CLAUDE|AGENTS)\.md$/,
     reason: "maintainer instructions for coding agents: they spell the old data folder and keys so agents never touch them; never shipped" },
@@ -74,7 +50,6 @@ const SOURCE_PATHS = [
     reason: 'tests feed the old names, folders and hosts in to prove existing installs keep working and the retired service is never called' },
 ];
 
-// Identifiers the source-tree gate allows that never ship in the npm package.
 const SOURCE_TOKENS = [
   { token: /^X-CMEM-[A-Za-z-]+:?$/, files: /^integrations\/cowork\//,
     reason: 'request headers the hosted endpoint spec (integrations/cowork/PRO-ENDPOINT-SPEC.md) defines; a server reading them would stop seeing them' },

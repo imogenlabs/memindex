@@ -1,9 +1,3 @@
-/**
- * Reading back a MemIndex export file in the viewer: count its rows and check
- * them against the counts its header promises, so a download that was cut
- * off is reported as one instead of being saved as if it were whole.
- */
-
 export interface ExportCounts {
   sessions: number;
   prompts: number;
@@ -38,7 +32,6 @@ export function countExportFile(text: string): { counts: ExportCounts; complete:
   return { counts, complete };
 }
 
-/** The file name from a Content-Disposition header, or the fallback. */
 export function exportFileName(contentDisposition: string | null, fallback: string): string {
   const match = contentDisposition?.match(/filename="([^"]+)"/);
   return match?.[1] ?? fallback;

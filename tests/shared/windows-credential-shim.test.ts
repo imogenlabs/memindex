@@ -4,19 +4,6 @@ import {
   WINDOWS_CRED_SHIM_ERROR_MARKER,
 } from '../../src/shared/oauth-token.js';
 
-/**
- * `Add-Type -Namespace N -Name X` generates the C# class `N.X`. C# rejects a class that
- * declares a member of its own name with CS0542, "member names cannot be the same as
- * their enclosing type". The shim was `-Name CredRead` declaring `public static extern
- * bool CredRead(...)`, so the type never compiled, `[MemIndex.CredRead]::CredRead(...)`
- * threw on every call, and both `-ErrorAction SilentlyContinue` and the script-level
- * `$ErrorActionPreference` swallowed it — the Windows keychain path was dead code that
- * reported itself as "no stored credential".
- *
- * These read the generated script rather than running PowerShell, so the rule holds on
- * the Linux CI runner too.
- */
-
 const script = buildWindowsCredentialScript('someone');
 
 function declaredTypeName(text: string): string {
@@ -51,8 +38,6 @@ describe('Windows credential shim', () => {
   });
 
   it('reports a shim failure instead of exiting silently', () => {
-    // Without this the script exits 0 with no output on a compile failure, which the
-    // caller cannot tell apart from a machine that simply has no credential stored.
     expect(script).toContain(WINDOWS_CRED_SHIM_ERROR_MARKER);
     expect(script).toMatch(/Add-Type[\s\S]*?-ErrorAction Stop/);
   });

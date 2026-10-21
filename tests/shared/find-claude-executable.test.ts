@@ -9,44 +9,25 @@ import {
 } from '../../src/shared/find-claude-executable.js';
 import { logger } from '../../src/utils/logger.js';
 
-/**
- * All probing goes through the _internals seam, so these tests swap its
- * members instead of module-mocking child_process (mock.module is
- * process-global and sticky in bun — see tests/preload.ts notes).
- */
-
 interface FakeCli {
   version: string;
   supportsDontAsk: boolean;
-  /** Fails to launch on every probe (corrupt install / desktop app) — the `broken` branch. */
   broken?: boolean;
-  /** Launches but exits non-zero on every probe — a `broken` result whose process still ran. */
   ranButFailed?: boolean;
-  /**
-   * Number of leading capability probes that time out before the binary
-   * responds — models a Windows cold start losing the 10 s race. Plain
-   * `--version` probes always answer (they warm the binary).
-   */
   capabilityTimeouts?: number;
 }
 
 const ORIGINALS = { ..._internals };
 
-/** Paths that exist in the fake filesystem and how each fake CLI behaves. */
 let fakeClis: Map<string, FakeCli>;
-/** Every execFileSync invocation, for probe-count assertions. */
 let probeCalls: Array<{ path: string; args: string[] }>;
-/** Capability-probe count per path, so `capabilityTimeouts` fires only the first N. */
 let capabilityProbeCounts: Map<string, number>;
-/** Symlink map for realpathSync; identity when absent. */
 let realPaths: Map<string, string>;
-/** stdout of `which -a claude`; null = which fails. */
 let whichOutput: string | null;
 
 function installFakes(options: {
   settingsPath?: string;
   platform?: NodeJS.Platform;
-  /** Keys are where.exe argv names (e.g. `claude.cmd`), values are stdout. */
   whereOutputs?: Record<string, string>;
 } = {}): void {
   _internals.platform = () => options.platform ?? 'darwin';
@@ -82,15 +63,11 @@ function installFakes(options: {
       throw error;
     }
     if (cli.broken) {
-      // Spawn/launch failure: the OS never started the process, so no exit
-      // status or signal is set (mirrors ENOENT/EACCES from execFileSync).
       const error = new Error('Command failed') as Error & { stderr: string };
       error.stderr = 'cannot execute binary file';
       throw error;
     }
     if (cli.ranButFailed) {
-      // The process ran and exited non-zero: `status` is set, so this is NOT a
-      // launch failure.
       const error = new Error('Command failed') as Error & { stderr: string; status: number };
       error.stderr = 'boom: exiting 17';
       error.status = 17;
@@ -100,8 +77,6 @@ function installFakes(options: {
       const seen = capabilityProbeCounts.get(path) ?? 0;
       if (seen < cli.capabilityTimeouts) {
         capabilityProbeCounts.set(path, seen + 1);
-        // A 10 s timeout kills the spawn with a signal and leaves stderr empty
-        // — no flag-rejection evidence, so it must stay retryable.
         const error = new Error(`spawnSync ${path} ETIMEDOUT`) as Error & { stderr: string; killed: boolean; signal: string };
         error.stderr = '';
         error.killed = true;
@@ -110,8 +85,6 @@ function installFakes(options: {
       }
     }
     if (isCapabilityProbe && !cli.supportsDontAsk) {
-      // A real flag rejection: the CLI parsed the flag, wrote a diagnostic to
-      // stderr, and exited non-zero.
       const error = new Error('Command failed') as Error & { stderr: string; status: number };
       error.stderr = "error: option '--permission-mode <mode>' argument 'dontAsk' is invalid. Allowed choices are acceptEdits, bypassPermissions, default, plan.";
       error.status = 1;
@@ -137,8 +110,6 @@ afterEach(() => {
 
 describe('findClaudeExecutable candidate selection', () => {
   it('prefers the newest capable CLI over a stale binary earlier in PATH', () => {
-    // The exact incident shape: abandoned npm-global 2.0.42 shadows the
-    // auto-updated 2.1.176 in PATH order.
     installFakes();
     whichOutput = '/opt/homebrew/bin/claude\n/home/tester/.local/bin/claude\n';
     fakeClis.set('/opt/homebrew/bin/claude', { version: '2.0.42', supportsDontAsk: false });
@@ -208,9 +179,6 @@ describe('findClaudeExecutable candidate selection', () => {
 });
 
 describe('findClaudeExecutable cold-start race', () => {
-  // The reported Windows failure: a current CLI whose first capability probe
-  // times out gets mislabeled "too old". The capability probe must be re-run
-  // on the warm binary, and only real flag rejection may classify it as old.
   it('selects a current CLI whose first capability probe times out on a cold start', () => {
     installFakes();
     whichOutput = '/home/tester/.local/bin/claude\n';
@@ -226,8 +194,6 @@ describe('findClaudeExecutable cold-start race', () => {
   it('does not throw "too old" when a timing-out capability probe leaves no flag-rejection proof', () => {
     installFakes();
     whichOutput = '/home/tester/.local/bin/claude\n';
-    // Every capability probe times out, but --version answers — no proof the
-    // CLI rejects the flag, so use it rather than throw the misleading error.
     fakeClis.set('/home/tester/.local/bin/claude', {
       version: '2.1.176',
       supportsDontAsk: true,
@@ -247,9 +213,6 @@ describe('findClaudeExecutable cold-start race', () => {
 });
 
 describe('findClaudeExecutable broken candidates', () => {
-  // A "broken" install fails BOTH the capability probe and plain --version
-  // (corrupt binary, dangling symlink, desktop app). Distinct from
-  // "incompatible", which still answers --version.
   const ORIGINAL_WARN = logger.warn;
   let warnings: string[];
 
@@ -289,14 +252,8 @@ describe('findClaudeExecutable broken candidates', () => {
   });
 
   it('falls through to not-found when the only candidate is broken and not present on disk', () => {
-    // A candidate that is broken AND missing from disk (e.g. a dangling PATH
-    // entry left by an uninstall) is the genuine not-found case — distinct
-    // from a present-but-unspawnable binary, which would surface as
-    // ClaudeExecutableUnspawnableError (covered in its own describe block).
     installFakes();
     whichOutput = '/broken/claude\n';
-    // Deliberately NOT added to fakeClis: existsSync returns false, so the
-    // broken probe is not collected as present-but-unspawnable.
 
     expect(() => findClaudeExecutable('SDK')).toThrow(/Claude executable not found/);
   });
@@ -305,11 +262,6 @@ describe('findClaudeExecutable broken candidates', () => {
     installFakes({ settingsPath: '/custom/claude' });
     fakeClis.set('/custom/claude', { version: '0.0.0', supportsDontAsk: false, broken: true });
 
-    // The file exists (existsSync passes) and the OS could not launch it (no
-    // exit status): the stale-worker signature, so it surfaces as the
-    // ClaudeExecutableUnspawnableError self-heal discriminator (type contract
-    // covered in its own describe block) while still carrying the
-    // launch-failure guidance (shebang / native-installer stub).
     let caught: unknown;
     try {
       findClaudeExecutable('SDK');
@@ -325,10 +277,6 @@ describe('findClaudeExecutable broken candidates', () => {
     installFakes({ settingsPath: '/custom/claude' });
     fakeClis.set('/custom/claude', { version: '0.0.0', supportsDontAsk: false, ranButFailed: true });
 
-    // The process started and exited non-zero, so the launch-failure guidance
-    // (shebang / native-installer stub) must NOT appear — and since the probe
-    // actually ran, this is NOT the stale-worker signature: a plain Error, no
-    // self-heal discriminator.
     let caught: unknown;
     try {
       findClaudeExecutable('SDK');
@@ -355,7 +303,6 @@ describe('findClaudeExecutable explicit CLAUDE_CODE_PATH', () => {
     fakeClis.set('/custom/claude', { version: '2.1.150', supportsDontAsk: true });
 
     expect(findClaudeExecutable('SDK')).toBe('/custom/claude');
-    // Discovery (`which`) must not run when the override resolves.
     expect(probeCalls.every((call) => call.path === '/custom/claude')).toBe(true);
   });
 
@@ -373,20 +320,14 @@ describe('findClaudeExecutable explicit CLAUDE_CODE_PATH', () => {
   });
 
   it('expands a leading ~ so a tilde path resolves instead of dying with ENOENT', () => {
-    // The reported failure: `~/.local/bin/claude` hits existsSync/posix_spawn
-    // verbatim and fails ENOENT. Home is /home/tester in the fakes.
     installFakes({ settingsPath: '~/.local/bin/claude' });
     fakeClis.set('/home/tester/.local/bin/claude', { version: '2.1.176', supportsDontAsk: true });
 
     expect(findClaudeExecutable('SDK')).toBe('/home/tester/.local/bin/claude');
-    // Every spawn must see the expanded path, never the literal tilde.
     expect(probeCalls.every((call) => call.path === '/home/tester/.local/bin/claude')).toBe(true);
   });
 
   it('labels a verbatim absolute path as un-expanded so a redacted ~ is not mistaken for a tilde setting', () => {
-    // Telemetry rewrites /home/tester -> ~ before an error is sent, so this
-    // absolute path arrives tildified. The "used verbatim" note tells the
-    // reader no tilde was expanded, so a ~ in the report is redaction.
     installFakes({ settingsPath: '/home/tester/.local/bin/claude' });
     fakeClis.set('/home/tester/.local/bin/claude', { version: '0.0.0', supportsDontAsk: false, broken: true });
 
@@ -423,7 +364,6 @@ describe('findClaudeExecutable caching', () => {
     fakeClis.set('/a/claude', { version: '2.0.42', supportsDontAsk: false });
     expect(() => findClaudeExecutable('SDK')).toThrow(/too old/);
 
-    // User updates the CLI in place; no cache reset, no worker restart.
     fakeClis.set('/a/claude', { version: '2.1.176', supportsDontAsk: true });
     expect(findClaudeExecutable('SDK')).toBe('/a/claude');
   });
@@ -457,10 +397,6 @@ describe('findClaudeExecutable on Windows', () => {
   });
 
   it('prefers the native .exe over a same-version .cmd shim (avoids the SDK EINVAL)', () => {
-    // The SDK spawns the resolved path directly on the standalone observer
-    // calls, and modern Node refuses to launch a .cmd shim without a shell.
-    // `where` lists the shim first here, so only the native-first tie-break
-    // keeps the SDK from receiving the shim.
     installFakes({
       platform: 'win32',
       whereOutputs: {
@@ -476,11 +412,6 @@ describe('findClaudeExecutable on Windows', () => {
 });
 
 describe('findClaudeExecutable code-page-garbled where output (#4694)', () => {
-  // where.exe writes the console's active code page (cp949 on ko-KR) while the
-  // lookup decodes its stdout as UTF-8, so a non-ASCII profile folder turns
-  // into U+FFFD and the reported path does not exist. The garbled line must
-  // never become a candidate, and the native-installer home location must stay
-  // reachable on Windows when where is unreliable.
   const GARBLED_CLAUDE = 'C:\\Users\\\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\\.local\\bin\\claude.exe';
 
   it('drops where hits that do not exist instead of probing them', () => {
@@ -523,11 +454,6 @@ describe('findClaudeExecutable code-page-garbled where output (#4694)', () => {
 });
 
 describe('findClaudeExecutable present-but-unspawnable detection', () => {
-  // The #3290 incident shape: a candidate that exists on disk but every probe
-  // fails (broken/ENOENT — a stale worker after the Claude Code native
-  // auto-updater swapped the binary). When no capable CLI is found, the
-  // resolver surfaces ClaudeExecutableUnspawnableError so SessionRoutes can
-  // self-heal restart instead of looping forever in setup_required cooldown.
   const ORIGINAL_WARN = logger.warn;
   let warnings: string[];
 
@@ -559,18 +485,13 @@ describe('findClaudeExecutable present-but-unspawnable detection', () => {
       expect(caught.candidates).toEqual([
         { path: '/stale/claude', detail: expect.any(String) },
       ]);
-      // The literal ENOENT token keeps classifyClaudeError on setup_required.
       expect(caught.message).toContain('ENOENT');
       expect(caught.message).toContain('/stale/claude');
     }
-    // Existing per-candidate warn still fires.
     expect(warnings.some((m) => m.includes('/stale/claude') && m.includes('failed --version check'))).toBe(true);
   });
 
   it('throws ClaudeExecutableUnspawnableError when the configured CLAUDE_CODE_PATH exists but cannot be spawned', () => {
-    // Same wedge, pinned install: CLAUDE_CODE_PATH points at a binary that is
-    // on disk but fails every probe. Without the discriminator the routes
-    // layer sees a generic setup failure and never self-heals.
     installFakes({ settingsPath: '/pinned/claude' });
     fakeClis.set('/pinned/claude', { version: '0.0.0', supportsDontAsk: false, broken: true });
 
@@ -592,8 +513,6 @@ describe('findClaudeExecutable present-but-unspawnable detection', () => {
 
   it('throws the generic not-found Error (NOT ClaudeExecutableUnspawnableError) when nothing exists on disk', () => {
     installFakes();
-    // PATH returns a candidate that does not exist on disk → broken probe,
-    // but it is NOT collected as present-but-unspawnable.
     whichOutput = '/missing/claude\n';
 
     let caught: unknown;
@@ -609,10 +528,6 @@ describe('findClaudeExecutable present-but-unspawnable detection', () => {
   });
 
   it('throws the generic not-found Error (NOT ClaudeExecutableUnspawnableError) when the only candidate ran but failed its version probe', () => {
-    // A wrong wrapper that launches fine and exits non-zero is an install
-    // problem a restart can never fix. Collecting it as present-but-unspawnable
-    // would burn the self-heal restart budget on every worker start before
-    // parking in setup_required, instead of surfacing the bad install now.
     installFakes();
     whichOutput = '/wrong/claude\n';
     fakeClis.set('/wrong/claude', { version: '0.0.0', supportsDontAsk: false, ranButFailed: true });
@@ -632,8 +547,6 @@ describe('findClaudeExecutable present-but-unspawnable detection', () => {
 
 describe('capability probe contract', () => {
   it('passes the exact flags hardened options force on every spawn', () => {
-    // buildHardenedSdkOptions sets permissionMode 'dontAsk' unconditionally;
-    // the probe must cover it or stale CLIs die at spawn instead of resolve.
     expect([...CAPABILITY_PROBE_ARGS]).toEqual(['--permission-mode', 'dontAsk', '--version']);
   });
 });

@@ -22,7 +22,6 @@ from .labels import active_minutes
 from .period import PT
 
 KEYS = ("gh pr merge", "npm publish", "gh release create", "git push")
-# a command is split into segments on ; & | and newlines (heredoc bodies dropped); the verb must start the segment
 SEGMENT_SPLIT = re.compile(r"[;&|\n]")
 MERGE_CMD = re.compile(r"^gh\s+pr\s+merge\b(?P<rest>.*)")
 PUBLISH_CMD = re.compile(r"^npm\s+publish\b")
@@ -42,7 +41,6 @@ LINKED_LABEL = "ESTIMATED · session-linked"
 ATTRIBUTION = "Claude-Session commit trailers (R4); each turn assigned to the first linked win merged after it"
 
 
-# ---------- transcripts ----------
 def classify_command(cmd):
     """The first merge/publish verb that starts a command segment (heredoc bodies and quoted prose never count)."""
     for seg in SEGMENT_SPLIT.split(cmd.split("<<")[0]):
@@ -108,7 +106,6 @@ def scan_transcripts(files, s_ms=None, e_ms=None):
                             cand["result"] = text[:2000]; yield cand
 
 
-# ---------- helpers ----------
 def parse_repo(url):
     m = REPO_URL.search(url or "")
     return f"{m.group(1)}/{m.group(2)}" if m else None
@@ -131,8 +128,7 @@ def gh_pr_view(number, repo):
     except Exception: return None
 
 
-# ---- read-only merged-PR source (GitHub) ----
-WINS_REPOS = ("imogenlabs/memindex",)      # default repos for the merged-PR list; override with `rollup --wins-repo`
+WINS_REPOS = ("imogenlabs/memindex",)
 GH_SOURCE = "github_merged_prs"
 GH_LIST_LIMIT = 200
 
@@ -154,7 +150,7 @@ def gh_merged_prs(repo, s_ms, e_ms, run=subprocess.run):
     cmd = ["gh", "pr", "list", "--repo", repo, "--state", "merged", "--limit", str(GH_LIST_LIMIT), "--json", "number,title,mergedAt,url",
            "--search", f"merged:{a.isoformat()}..{b.isoformat()}"]
     try:
-        r = run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)   # gh prints UTF-8 titles
+        r = run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=40)
     except FileNotFoundError: return [], "gh missing"
     except (subprocess.TimeoutExpired, OSError) as ex: return [], f"gh error ({type(ex).__name__})"
     if r.returncode != 0: return [], _gh_status(r.returncode, r.stderr)
@@ -200,7 +196,6 @@ def _pt_iso(ms):
     return dt.datetime.fromtimestamp(ms / 1000, PT).strftime("%Y-%m-%dT%H:%M%z")
 
 
-# ---------- candidates -> wins ----------
 def observation_candidates(ship_obs, project_repo):
     """ship_obs: dicts(id, title, ts_ms, project, memory_session_id, content_session_id)."""
     for o in ship_obs:
@@ -270,12 +265,12 @@ def build(files, s_ms, e_ms, ship_obs, sessions_by_cs, rows_by_cs, ratio, days, 
         for sid in c.get("sessions", []):
             if sid and sid not in w["sessions"]: w["sessions"].append(sid)
         if c["source"] not in w["sources"]: w["sources"].append(c["source"])
-        if c.get("gh_listed"):                       # the registry's own merge time, title and url win over transcript guesses
+        if c.get("gh_listed"):
             w["gh_listed"] = True; w["confirmed"] = True; w["ts_ms"] = c["ts_ms"]; w["url"] = w["url"] or c.get("url"); w["title"] = c.get("title") or w["title"]
         elif c["ts_ms"] and (w["ts_ms"] is None or c["ts_ms"] < w["ts_ms"]): w["ts_ms"] = c["ts_ms"]
     items = []
     for key, w in merged.items():
-        if w["kind"] == "pr" and use_gh and gh and w.get("repo") and w.get("number") and not (w["gh_listed"] and w["sources"] == [GH_SOURCE]):   # listed-only wins need no second call
+        if w["kind"] == "pr" and use_gh and gh and w.get("repo") and w.get("number") and not (w["gh_listed"] and w["sources"] == [GH_SOURCE]):
             info = gh(w["number"], w["repo"])
             if info is not None:
                 if not info.get("mergedAt"): dropped.append(dict(key=key, reason="gh pr view: not merged")); continue
@@ -284,7 +279,7 @@ def build(files, s_ms, e_ms, ship_obs, sessions_by_cs, rows_by_cs, ratio, days, 
                 for cm in info.get("commits") or []:
                     for sid in session_trailers("\n".join([cm.get("messageHeadline") or "", cm.get("messageBody") or ""])):
                         if sid not in w["linked_sessions"]: w["linked_sessions"].append(sid)
-            else:   # gh failed or returned nothing: keep the win on its own evidence, but say so
+            else:
                 gh_unconfirmed.append(dict(key=key, reason="gh pr view returned nothing (gh error, no access, or PR not found); kept unconfirmed"))
         if w["ts_ms"] is None: dropped.append(dict(key=key, reason="no timestamp")); continue
         if s_ms is not None and not (s_ms <= w["ts_ms"] < e_ms): dropped.append(dict(key=key, reason="outside window", ts_pt=_pt_iso(w["ts_ms"]))); continue
@@ -330,7 +325,7 @@ def attribute(items, sessions_by_cs, rows_by_cs, ratio):
         for w in ws: w["sessions_n"] += 1
         for r in rows_by_cs.get(sid, []):
             tgt = next((w for w in ws if w["ts_ms"] >= r["ts_ms"]), None)
-            if tgt is None: continue                                    # a turn after every linked win stays unattributed
+            if tgt is None: continue
             tgt["turns_n"] += 1; tgt["_stamps"].append(r["ts_ms"])
             if r.get("x1e6") is not None: tgt["_x1e6"] += r["x1e6"]
             for f in ("input", "output", "cache_write_5m", "cache_write_1h", "cache_read"): tgt["_tok"][f] += r[f]

@@ -5,9 +5,6 @@ const realChromaMcpManagerSnapshot = { ...realChromaMcpManager };
 
 const calls: Array<{ tool: string; args: any }> = [];
 let createCollectionImpl: () => Promise<unknown> = async () => ({});
-// Stateful stand-in for a Chroma collection so the reconcile path exercises
-// real Chroma semantics: add rejects the whole batch on any existing ID,
-// update ignores absent IDs, get reports which of the requested IDs exist.
 const stored = new Set<string>();
 
 mock.module('../../../src/services/sync/ChromaMcpManager.js', () => ({
@@ -20,7 +17,6 @@ mock.module('../../../src/services/sync/ChromaMcpManager.js', () => ({
           case 'chroma_create_collection':
             return createCollectionImpl();
           case 'chroma_add_documents': {
-            // Chroma rejects the entire batch if ANY id already exists.
             if (ids.some(id => stored.has(id))) {
               throw new Error(`IDs already exist in collection: ${ids.filter(id => stored.has(id)).join(', ')}`);
             }
@@ -28,10 +24,8 @@ mock.module('../../../src/services/sync/ChromaMcpManager.js', () => ({
             return {};
           }
           case 'chroma_get_documents':
-            // Report only the requested IDs that actually exist.
             return { ids: ids.filter(id => stored.has(id)) };
           case 'chroma_update_documents':
-            // Chroma silently ignores IDs that are not already present.
             return {};
           default:
             return {};
@@ -55,7 +49,6 @@ beforeEach(() => {
 
 function newSync(): ChromaSync {
   const sync = new ChromaSync('project');
-  // Mark the collection as created so ensureCollectionExists() is a no-op.
   (sync as any).collectionCreated = true;
   return sync;
 }
@@ -96,7 +89,6 @@ describe('ChromaSync duplicate-ID reconcile', () => {
     const sync = newSync();
     const docs = [{ id: 'obs_1_narrative', document: 'hello world', metadata: { sqlite_id: 1 } }];
 
-    // First write inserts, second collides and must reconcile in place.
     await sync.addDocuments(docs);
     calls.length = 0;
     const written = await sync.addDocuments(docs);
@@ -104,7 +96,6 @@ describe('ChromaSync duplicate-ID reconcile', () => {
     expect(written).toBe(1);
     const tools = calls.map(c => c.tool);
     expect(tools).toContain('chroma_update_documents');
-    // Soft-deleted HNSW nodes would otherwise accumulate in link_lists.bin.
     expect(tools).not.toContain('chroma_delete_documents');
 
     const update = calls.find(c => c.tool === 'chroma_update_documents');
@@ -114,7 +105,6 @@ describe('ChromaSync duplicate-ID reconcile', () => {
 
   it('splits a mixed batch: updates the existing ID and INSERTS the new one', async () => {
     const sync = newSync();
-    // Pre-seed one document so the next batch has one colliding + one new ID.
     await sync.addDocuments([{ id: 'obs_1_narrative', document: 'v1', metadata: { sqlite_id: 1 } }]);
     calls.length = 0;
 
@@ -123,14 +113,12 @@ describe('ChromaSync duplicate-ID reconcile', () => {
       { id: 'obs_2_narrative', document: 'brand new', metadata: { sqlite_id: 2 } },
     ]);
 
-    // Both docs must count — the new one is genuinely inserted, not dropped.
     expect(written).toBe(2);
     expect(stored.has('obs_2_narrative')).toBe(true);
 
     const update = calls.find(c => c.tool === 'chroma_update_documents');
     const add = calls.filter(c => c.tool === 'chroma_add_documents').at(-1);
     expect(update?.args.ids).toEqual(['obs_1_narrative']);
-    // The genuinely-new ID is added, not swallowed by the update.
     expect(add?.args.ids).toEqual(['obs_2_narrative']);
     expect(calls.map(c => c.tool)).not.toContain('chroma_delete_documents');
   });

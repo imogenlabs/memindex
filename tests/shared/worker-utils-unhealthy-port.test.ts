@@ -60,14 +60,11 @@ mock.module('../../src/supervisor/index.js', () => ({
   validateWorkerPidFile: () => 'missing',
   readOwnedWorkerPidInfo: () => ownedPidInfo,
 }));
-// Every lazy spawn goes through the one hidden-daemon helper (#3529).
 mock.module('../../src/services/infrastructure/ProcessManager.js', () => ({
   ...realProcessManagerSnapshot,
   spawnDetachedWorkerDaemon: (runtimePath: string, _scriptPath: string, env: NodeJS.ProcessEnv, _platform?: string, launchCapMs?: number) => {
     spawnCalls.push(runtimePath);
     spawnLaunchCaps.push(launchCapMs);
-    // A version change first launches the new worker as a standby,
-    // which announces its own port in the data folder.
     if (env?.MEMINDEX_WORKER_STANDBY === '1' && standbyAnswers) {
       writeFileSync(join(process.env.MEMINDEX_DATA_DIR!, 'worker-standby.json'), JSON.stringify({
         pid: STANDBY_PID, port: STANDBY_PORT, version: standbyVersion, startedAt: new Date().toISOString(),
@@ -76,8 +73,6 @@ mock.module('../../src/services/infrastructure/ProcessManager.js', () => ({
     return 4343;
   },
 }));
-// The gate's one reclaim attempt on an occupied port; the real one shells out
-// to netstat/lsof, so it is stubbed and asserted here.
 mock.module('../../src/shared/port-reclaim.js', () => ({
   ...realPortReclaimSnapshot,
   reclaimGhostListeningPort: (port: number, deps?: { deadlineAt?: number | null }) => {
@@ -207,8 +202,6 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
 
   it('does not suppress verified stale-worker recycling when the port wait consumes the deadline', async () => {
     versionMatch = { matches: false, pluginVersion: '13.15.2', workerVersion: '13.14.0' };
-    // The killed worker's port binds free again (the release check after the
-    // kill is a bind probe since #3416; the recycle path skips the pre-spawn gate).
     occupancy = 'free';
     delete process.env.MEMINDEX_WORKER_SCRIPT_PATH;
     const workerUtils = await importWorkerUtilsFresh();
@@ -262,7 +255,6 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
     expect(result).toBe(true);
     expect(versionCheckCalls).toBe(1);
     expect(killSpy).toHaveBeenCalledTimes(1);
-    // One launch: the standby, promoted onto the port once the old worker was gone.
     expect(spawnCalls).toHaveLength(1);
     expect(promoted).toBe(true);
     nowSpy.mockRestore();
@@ -325,8 +317,6 @@ describe('ensureWorkerRunning — unhealthy port guard', () => {
   });
 
   it('unbindable port (EACCES / EADDRNOTAVAIL): no spawn, no reclaim, and the error names the fix', async () => {
-    // #3219 called these 'indeterminate' ("could not be determined in time")
-    // and named no fix; spawning would only start a daemon that dies at listen().
     occupancy = 'unbindable';
     const workerUtils = await importWorkerUtilsFresh();
     const errorSpy = spyOn(logger, 'error');

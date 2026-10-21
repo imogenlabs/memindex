@@ -24,7 +24,6 @@ describe('SessionStore summaries', () => {
     store.close();
   });
 
-  // session_summaries references sdk_sessions(memory_session_id) via enforced FK.
   function session(memorySessionId: string): string {
     const id = store.createSDKSession(`content-${memorySessionId}`, 'project', 'prompt');
     store.updateMemorySessionId(id, memorySessionId);

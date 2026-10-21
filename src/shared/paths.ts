@@ -19,12 +19,6 @@ function getDirname(): string {
 
 const _dirname = getDirname();
 
-/**
- * Test-run tripwire. The test preload sets MEMINDEX_TEST_FORBIDDEN_DATA_DIR to the
- * developer's real data dir; resolving it then is a test about to write into
- * someone's live memory, so fail loudly instead. The variable is never set outside
- * the test preload, so this does nothing in production.
- */
 function assertNotForbiddenDataDir(dir: string): string {
   const forbidden = process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR;
   if (forbidden && dir === forbidden) {
@@ -57,18 +51,12 @@ function resolveDataDirUnchecked(): string {
       }
     }
   } catch {
-    // settings file missing or corrupt — fall through to default
   }
 
   return defaultDataDir;
 }
 
 export const DATA_DIR = resolveDataDir();
-// #2753 — the literal default config dir, independent of process.env state.
-// Lets callers (oauth-token.ts) compare an *effective* config dir against the
-// TRUE default rather than against CLAUDE_CONFIG_DIR (which already folds in
-// process.env). Purely additive: does not change CLAUDE_CONFIG_DIR's own
-// derivation or MARKETPLACE_ROOT below.
 export const DEFAULT_CLAUDE_CONFIG_DIR = join(homedir(), '.claude');
 export const CLAUDE_CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR || DEFAULT_CLAUDE_CONFIG_DIR;
 
@@ -78,11 +66,6 @@ export const LOGS_DIR = join(DATA_DIR, 'logs');
 export const USER_SETTINGS_PATH = join(DATA_DIR, 'settings.json');
 export const DB_FILENAME = 'memindex.db';
 
-/**
- * Database path resolved at CALL time. `DB_PATH` freezes `DATA_DIR` at import,
- * which is right for long-lived processes but wrong for anything that must
- * honor a `MEMINDEX_DATA_DIR` set after this module was loaded.
- */
 export function resolveDbPath(): string {
   return join(resolveDataDir(), DB_FILENAME);
 }
@@ -97,20 +80,10 @@ export function ensureDir(dirPath: string): void {
   mkdirSync(dirPath, { recursive: true });
 }
 
-/** mkdir failures that retrying can never fix: the data dir is a file, sits under one, or is not writable. */
 const PERMANENT_DIRECTORY_ERROR_CODES = new Set(['ENOTDIR', 'EEXIST', 'EACCES', 'EPERM', 'EROFS']);
 
 export const OBSERVER_WORKING_DIRECTORY_ERROR_PREFIX = 'Observer working directory could not be prepared';
 
-/**
- * Create the Observer/KnowledgeAgent working directory before an SDK spawn.
- *
- * A permanent mkdir failure is rethrown as a message that classifyClaudeError
- * maps to `setup_required`, so it is recorded once instead of retried on every
- * ingest. Anything else (EMFILE, ENFILE, EIO, ENOSPC …) is rethrown unchanged:
- * a passing file-system hiccup must not park Claude starts behind the setup
- * cooldown. `makeDirectory` is a test seam; production callers omit it.
- */
 export function ensureObserverSessionsDir(
   dir: string = OBSERVER_SESSIONS_DIR,
   makeDirectory: (dirPath: string) => void = ensureDir,
@@ -130,17 +103,6 @@ export function getPackageRoot(): string {
   return join(_dirname, '..');
 }
 
-/**
- * Expand a leading `~` / `~/` (or `~\` on Windows) to the user's home dir.
- *
- * User-typed config paths like `~/.local/bin/claude` are never expanded by the
- * shell when passed programmatically to existsSync/posix_spawn, so a literal
- * `~` reaches the syscall and fails with ENOENT. Every other home-relative path
- * in the codebase is built with join(homedir(), ...); this brings user-supplied
- * ones onto the same footing. Non-tilde paths are returned unchanged.
- *
- * `home` is injectable so callers behind a homedir() test seam stay testable.
- */
 export function expandTilde(
   filePath: string,
   home: string = homedir(),
@@ -152,9 +114,6 @@ export function expandTilde(
 export const paths = {
   dataDir: () => DATA_DIR,
   workerPid: () => join(DATA_DIR, 'worker.pid'),
-  // Phase 1b: identifier renamed to `server*`; the on-disk file basenames
-  // remain `.server-beta.*` so existing installations keep finding their
-  // pid/port/runtime state. Migrating the basenames is a separate change.
   serverPid: () => join(DATA_DIR, '.server-beta.pid'),
   serverPort: () => join(DATA_DIR, '.server-beta.port'),
   serverRuntime: () => join(DATA_DIR, '.server-beta.runtime.json'),

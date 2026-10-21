@@ -1,9 +1,6 @@
 import { describe, it, expect, mock } from 'bun:test';
 import { SearchManager } from '../../src/services/worker/SearchManager.js';
 
-// A date-only end bound means "through the end of that day" (resolveDateBound). The Chroma
-// path of unified search must read it the same way SQLite does, or a same-day range keeps
-// only the exact midnight millisecond and drops every Chroma hit from that day.
 describe('SearchManager Chroma date window', () => {
   const noonOnJan1 = Date.parse('2025-01-01T12:00:00.000Z');
   const observation = {

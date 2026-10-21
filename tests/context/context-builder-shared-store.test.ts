@@ -7,22 +7,6 @@ import { OBSERVER_HEALTH_FILENAME } from '../../src/shared/observer-health.js';
 
 import * as realRuntimeSelector from '../../src/services/hooks/runtime-selector.js';
 
-/**
- * In `server` runtime the session-start block must be built from the SHARED store.
- *
- * MEASURED 2026-09-17: the local corpus took 1 observation in 24h while the store
- * took 18,184. Nothing errored -- the client has shipped contextObservations() ->
- * POST /v1/context all along and nothing called it, so a session simply opened onto
- * a corpus frozen where server mode began.
- *
- * THE FIX REPLACES THE ROW SOURCE, NOT THE OUTPUT, and these tests pin that choice.
- * The first attempt injected the route's pre-joined `context` string straight into
- * the hook result: it bypassed fitContextToBudget and came back at 52,337 characters
- * against a CONTEXT_OUTPUT_LIMIT of 10,000, losing the header, the ids and the stats
- * -- 13,084 tokens where the local block spent 1,787. Returning ROWS keeps the
- * renderer, the budget fitter and the token counter exactly as they were.
- */
-
 const realSnapshot = { ...realRuntimeSelector };
 
 let contextCalls: Array<Record<string, unknown>> = [];
@@ -83,8 +67,6 @@ beforeAll(() => {
   ModeManager.getInstance().loadMode('code');
 });
 
-// The shared run folder is also written by worker tests that record observer failures; a
-// leftover outage notice would be rendered ahead of the empty answer these tests expect.
 beforeEach(() => {
   rmSync(join(paths.dataDir(), OBSERVER_HEALTH_FILENAME), { force: true });
 });
@@ -96,10 +78,6 @@ afterEach(() => {
   respond = async () => ({ observations: [] });
 });
 
-// bun re-points a mocked module for the WHOLE run, so leaving this stub in place
-// fails tests/hooks/runtime-selector.test.ts in any file that happens to run after
-// this one -- measured: 4 failures, none of them in this file. The namespace is
-// snapshotted eagerly above, before the mock, for the same reason.
 afterAll(() => {
   mock.module('../../src/services/hooks/runtime-selector.js', () => realSnapshot);
 });
@@ -119,8 +97,6 @@ describe('the shared store as a row source', () => {
 
   it('omits `query` ENTIRELY -- the key is what selects recency over relevance', async () => {
     await fetchServerContextRows(serverRuntime(), rowsRequest());
-    // Not `query: ''` -- the route rejects an empty string (min 1 char) and ranks
-    // by FTS when one is present. Absent is the only thing that means "newest".
     expect(Object.prototype.hasOwnProperty.call(contextCalls[0], 'query')).toBe(false);
   });
 
@@ -129,7 +105,6 @@ describe('the shared store as a row source', () => {
     expect(contextCalls[0].limit).toBe(31);
     expect(contextCalls[0].summaryLimit).toBe(11);
     await fetchServerContextRows(serverRuntime(), rowsRequest({ config: config(999999, 999999) }));
-    // The route REFUSES above 200: unclamped this does not degrade, it fails empty.
     expect(contextCalls[1].limit).toBe(200);
     expect(contextCalls[1].summaryLimit).toBeUndefined();
   });
@@ -181,16 +156,12 @@ describe('the shared store as a row source', () => {
 
 describe('the row shape the renderer is handed', () => {
   it('carries `kind` into `type`, not the literal "observation", and keeps the server id', () => {
-    // `type` drives the emoji and the type histogram. Defaulting it would render
-    // every memory as the same kind and quietly flatten the legend.
     const row = toLocalObservationShape({ id: 'a1', kind: 'bugfix', content: 'x', createdAtEpoch: 1 }, 'p', undefined);
     expect(row.type).toBe('bugfix');
     expect(row.id).toBe('a1');
   });
 
   it('stringifies the JSON columns, because the local schema stores strings', () => {
-    // The writer calls JSON.stringify on each of these. Handing the renderer raw
-    // arrays changes what the token counter measures and skews the savings stats.
     const row = toLocalObservationShape(
       { id: 'a', content: 'x', createdAtEpoch: 1, metadata: { facts: ['one', 'two'], concepts: ['c'] } },
       'p', undefined,
@@ -293,7 +264,6 @@ describe('session-start context from the shared store', () => {
     expect(contextCallOptions).toEqual([{ timeoutMs: 12_000 }]);
     expect(model).toContain('Observation 1');
     expect(terminal).toContain('Observation 1');
-    // The terminal copy is its own (colored) rendering of the same rows.
     expect(terminal).not.toBe(model);
   });
 

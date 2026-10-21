@@ -186,15 +186,7 @@ describe('readServerKeyRotationState: only the retry marker resumes a rotation',
   });
 });
 
-// The installer writes this key into ~/.memindex/settings.json and every hook
-// then authenticates with it against the server runtime's /v1 routes. Those
-// routes gate reads on `memories:read` and writes on `memories:write`
-// (ServerV1PostgresRoutes.ts), and hasRequiredScopes() requires exact scope
-// membership with no alias/expansion. A bootstrapped key whose scopes do not
-// include those two values 403s on every route — the server runtime is unusable
-// for hooked clients even though the installer just reported success.
 describe('HOOK_API_KEY_SCOPES satisfies the /v1 route scope requirements', () => {
-  // Mirrors hasRequiredScopes() in src/server/middleware/postgres-auth.ts.
   const hasRequiredScopes = (grantedScopes: string[], requiredScopes: string[]): boolean =>
     requiredScopes.length === 0
     || grantedScopes.includes('*')

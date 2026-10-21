@@ -36,11 +36,9 @@ describe('storeObservation dedup integration (#3038)', () => {
     const main = store.storeObservation(session('s2'), 'p', obs('fixed the flaky test.'), 1, 0, t + 1000);
     expect(main.id).not.toBe(sub.id);
     expect(main.mergedIntoExisting).toBe(false);
-    // What SessionStart reads with MEMINDEX_CONTEXT_MAIN_AGENT_ONLY=true.
     const mainAgentIds = (store.db.prepare(`SELECT id FROM observations o WHERE ${mainAgentRowSql('o')}`).all() as { id: number }[]).map(r => r.id);
     expect(mainAgentIds).toEqual([main.id]);
 
-    // Same scope still merges: another subagent, and a transcript-watch row (agent id alone = main agent).
     const sub2 = store.storeObservation(session('s3'), 'p', { ...obs('FIXED the flaky test!'), agent_id: 'agent-2', agent_type: 'Plan' }, 1, 0, t + 2000);
     expect(sub2.id).toBe(sub.id);
     const seat = store.storeObservation(session('s4'), 'p', { ...obs('Fixed the flaky test'), agent_id: 'seat-1' }, 1, 0, t + 3000);
@@ -67,15 +65,15 @@ describe('storeObservation dedup integration (#3038)', () => {
     expect(doc0).toBe(1);
     expect(df0).toBeGreaterThan(0);
 
-    store.storeObservation(session('s2'), 'p', obs('on demand checkpoint'), 1, 0, t + 1000); // Tier-0 merge
-    store.storeObservation('s1', 'p', obs('On-Demand Checkpoint.'), 1, 0, t);                  // content_hash retry
+    store.storeObservation(session('s2'), 'p', obs('on demand checkpoint'), 1, 0, t + 1000);
+    store.storeObservation('s1', 'p', obs('On-Demand Checkpoint.'), 1, 0, t);
 
     const doc1 = (store.db.prepare("SELECT doc_count FROM dedup_meta WHERE project='p'").get() as any).doc_count;
     const df1 = (store.db.prepare("SELECT COUNT(*) c FROM token_df WHERE project='p'").get() as any).c;
-    expect(doc1).toBe(doc0); // merge + retry add no documents
+    expect(doc1).toBe(doc0);
     expect(df1).toBe(df0);
     const occ = (store.db.prepare('SELECT occurrence_count FROM observations LIMIT 1').get() as any).occurrence_count;
-    expect(occ).toBe(2); // exactly one merge bump (the retry did NOT bump)
+    expect(occ).toBe(2);
   });
 
   it('Tier-0: does NOT collapse the same normalized title across DIFFERENT projects', () => {
@@ -104,8 +102,8 @@ describe('storeObservation dedup integration (#3038)', () => {
     store.storeObservation(mem, 'p', obs('alpha bravo charlie delta'), 1, 0, t++);
     store.storeObservation(mem, 'p', obs('echo foxtrot golf hotel'), 1, 0, t++);
     const r1 = store.storeObservation(mem, 'p', obs('build the worker service module'), 1, 0, t++);
-    const r2 = store.storeObservation(mem, 'p', obs('worker build the service module'), 1, 0, t++); // pure reorder
-    expect(r2.id).not.toBe(r1.id); // reorder is NOT Tier-0 exact
+    const r2 = store.storeObservation(mem, 'p', obs('worker build the service module'), 1, 0, t++);
+    expect(r2.id).not.toBe(r1.id);
     const cand = store.db.prepare(
       'SELECT method, status FROM observation_dedup_candidates WHERE observation_id = ? AND duplicate_of_id = ?'
     ).get(r2.id, r1.id) as any;
@@ -117,8 +115,8 @@ describe('storeObservation dedup integration (#3038)', () => {
     process.env.MEMINDEX_DEDUP_ENABLED = 'true';
     const mem = session('s1');
     const res = store.storeObservations(mem, 'p', [obs('Foo Bar!'), obs('foo bar'), obs('Distinct One')], null, 1, 0, Date.now());
-    expect(res.observationIds[0]).toBe(res.observationIds[1]); // the pair collapsed to one id
-    expect(rowCount()).toBe(2); // {foo bar} + {distinct one}
+    expect(res.observationIds[0]).toBe(res.observationIds[1]);
+    expect(rowCount()).toBe(2);
     const occ = (store.db.prepare('SELECT occurrence_count FROM observations WHERE id = ?').get(res.observationIds[0]) as any).occurrence_count;
     expect(occ).toBe(2);
   });
@@ -137,9 +135,8 @@ describe('storeObservation dedup integration (#3038)', () => {
     const mem = session('s1');
     let t = Date.now();
     const r1 = store.storeObservation(mem, 'p', obs('build the worker service module'), 1, 0, t++);
-    store.storeObservation(mem, 'p', obs('worker build the service module'), 1, 0, t++); // reorder, but cold-start
+    store.storeObservation(mem, 'p', obs('worker build the service module'), 1, 0, t++);
     expect(candCount()).toBe(0);
-    // Tier-0 exact still works even cold:
     const dup = store.storeObservation(mem, 'p', obs('Build The Worker Service Module'), 1, 0, t++);
     expect(dup.id).toBe(r1.id);
   });
@@ -152,7 +149,6 @@ describe('storeObservation dedup integration (#3038)', () => {
     expect(codex.id).not.toBe(claude.id);
     expect(codex.mergedIntoExisting).toBe(false);
     expect(rowCount()).toBe(2);
-    // ...but a second Codex session does merge into the Codex row.
     const codexAgain = store.storeObservation(session('s3', 'p', 'codex'), 'p', obs('On demand checkpoint!'), 1, 0, t + 2000);
     expect(codexAgain.id).toBe(codex.id);
     expect(codexAgain.mergedIntoExisting).toBe(true);
@@ -163,7 +159,6 @@ describe('storeObservation dedup integration (#3038)', () => {
     const t = Date.now();
     store.storeObservation(session('s1'), 'p', obs('Checkpoint written'), 1, 0, t);
     const res = store.storeObservations(session('s2'), 'p', [obs('New fact'), obs('checkpoint written'), obs('new fact!')], null, 1, 0, t + 1000);
-    // item 0 new, item 1 merges into the older row, item 2 merges into item 0 of this batch
     expect(res.mergedIntoExisting).toEqual([false, true, true]);
     expect(res.observationIds[2]).toBe(res.observationIds[0]);
   });

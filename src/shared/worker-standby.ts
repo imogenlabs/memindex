@@ -4,35 +4,12 @@ import { resolveDataDir } from './paths.js';
 import { writeJsonFileAtomic } from './atomic-json.js';
 import { logger } from '../utils/logger.js';
 
-/**
- * Start-before-stop on a worker version change.
- *
- * A hook that finds an older worker on the port starts the new bundle as a
- * STANDBY first: it binds a free port the OS picks, answers /api/health with
- * its version, and does nothing else. It opens no database, starts no Chroma,
- * writes no PID file and runs no supervisor sweep, so it can never write the
- * SQLite store the running worker owns. Only after the standby is healthy does
- * the hook stop the old worker; it then asks the standby to take over the
- * worker port (POST /api/admin/promote), and the standby runs the normal boot
- * from there. If the standby never becomes healthy, the old worker is left
- * running and the failure is logged.
- *
- * The standby announces itself in a small record in the data folder, so a
- * later hook can pick up a standby an earlier hook ran out of time for, and so
- * nothing has to guess its port or (on Windows, where the launcher gets no PID
- * back) its process id.
- */
-
-/** Set in the standby's environment by the launcher; removed by the standby at boot. */
 export const WORKER_STANDBY_ENV = 'MEMINDEX_WORKER_STANDBY';
 
-/** How long a standby waits to be promoted before it exits on its own. */
 export const STANDBY_SELF_EXIT_MS = 120_000;
 
-/** How long a launcher with no hook deadline waits for a new standby to answer. */
 export const STANDBY_HEALTH_WAIT_MS = 20_000;
 
-/** After a standby fails for a given bundle, hooks leave it alone this long. */
 export const STANDBY_FAILURE_BACKOFF_MS = 10 * 60_000;
 
 export interface WorkerStandbyRecord {
@@ -107,10 +84,6 @@ export function writeStandbyRecord(record: WorkerStandbyRecord): void {
   writeJsonFileAtomic(standbyRecordPath(), record);
 }
 
-/**
- * Remove the standby record. With `ownerPid`, only when the record still names
- * that process, so a standby leaving never removes a newer standby's record.
- */
 export function clearStandbyRecord(ownerPid?: number): void {
   if (ownerPid !== undefined) {
     const record = readStandbyRecord();
@@ -139,7 +112,6 @@ export function clearStandbyFailure(): void {
   removeFile(standbyFailurePath());
 }
 
-/** The failure to honour for this bundle, or null when a new attempt may run. */
 export function recentStandbyFailure(
   buildKey: string | null,
   nowMs: number = Date.now(),
@@ -152,12 +124,6 @@ export function recentStandbyFailure(
   return failure;
 }
 
-/**
- * A standby launch still waiting for its first answer. Hooks with a short
- * budget give up before a standby can answer; the next hook keeps waiting on
- * this launch instead of starting the bundle again, and once the full wait has
- * passed with no answer, records the failure.
- */
 export interface WorkerStandbyAttempt {
   buildKey: string;
   launchedAtMs: number;

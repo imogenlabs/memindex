@@ -1,19 +1,3 @@
-// IO discipline (see src/shared/hook-io.ts): PURE helpers for the SessionStart
-// handler. No stdout/stderr writes, no process.exit; logger.* only.
-/**
- * Endless Mode, the SessionStart half.
- *
- * After Claude Code compacts a session, the model keeps only a short summary.
- * The full record survives on disk (the transcript and MemIndex's database),
- * so SessionStart asks the worker to write the session's record (the
- * "bottle") and hands Claude a short pointer to it: read this file, continue
- * from where it ends. The pointer is small; the bottle comes in through a
- * Read, which the next compaction drops first, so records never pile up
- * across compactions.
- *
- * Any failure (worker down, nothing to render, a slow render) returns null and
- * SessionStart does exactly what it did before Endless Mode existed.
- */
 import type { NormalizedHookInput } from '../types.js';
 import { executeWithWorkerFallback, isWorkerFallback } from '../../shared/worker-utils.js';
 import { archiveBottle, isSafeBottleSessionId } from '../../shared/bottle-files.js';
@@ -23,7 +7,6 @@ import { logger } from '../../utils/logger.js';
 
 export const RENDER_BOTTLE_PATH = '/api/sessions/render-bottle';
 
-/** One budget for the worker check and the render; SessionStart's own limit is 60 s. */
 export const RENDER_BOTTLE_TIMEOUT_MS = 10_000;
 
 interface RenderedBottleResponse {
@@ -55,12 +38,8 @@ type PointerBottle = {
   currentTask?: string | null;
 };
 
-/** The short block SessionStart injects: where the record is and how to use it. */
 export function buildBottlePointer(bottle: PointerBottle): string {
   const size = bottle.lineCount ? `  (${bottle.lineCount} lines)` : '';
-  // A long record is read from its end: reading all of it could fill the
-  // context again and compact the session in a loop (the worker works out
-  // where the end part starts, by size).
   const howToRead = bottle.tailStartLine && bottle.tailStartLine > 1
     ? `- It is long. Read from line ${bottle.tailStartLine} to the end first (offset ${bottle.tailStartLine}), then earlier parts only when you need something from them; the original request is at the top.`
     : '- It is short enough to read in one go.';
@@ -97,17 +76,6 @@ export function buildBottlePointer(bottle: PointerBottle): string {
   return lines.join('\n');
 }
 
-/**
- * The pointer to inject for this SessionStart, or null to keep today's
- * behaviour. Runs only for Claude Code on the worker runtime: in server
- * runtime there is no local worker or database to render from.
- *
- * - compact: render and point.
- * - resume: render and point only when the session was compacted before.
- *   A never-compacted resume gets its whole conversation back from Claude
- *   Code, and SessionStart deliberately adds nothing then, to keep the
- *   prompt cache (see context.ts).
- */
 export async function endlessModePointer(
   input: NormalizedHookInput,
   cwd: string,
@@ -147,7 +115,6 @@ export async function endlessModePointer(
   }
 }
 
-/** `/clear` ends the old session on purpose: move its bottle to the archive. Never throws. */
 export function archiveBottleOnClear(sessionId: string | undefined): void {
   if (!sessionId) return;
   try {

@@ -86,8 +86,6 @@ const captureDayStart = Date.parse(new Date(captureTime).toISOString().slice(0, 
 const dateRange = { start: captureDayStart, end: captureDayStart + 24 * 60 * 60 * 1000 - 1 };
 const captureDayObservations = search.searchObservations(undefined, { dateRange, orderBy: 'date_asc' });
 const captureDaySummaries = search.searchSessions(undefined, { dateRange, orderBy: 'date_asc' });
-// An ordinary non-spooled caller has no original timestamp and must retain
-// the existing enqueue-time behavior. This passes even on the buggy baseline.
 const beforeLive = Date.now();
 await ingestObservation({ contentSessionId: 'spooled-time-1', platformSource: 'claude',
   cwd: projectDir, toolName: 'Read', toolInput: { file_path: 'live.ts' },

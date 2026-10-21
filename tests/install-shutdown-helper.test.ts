@@ -21,10 +21,6 @@ import { createInstallSummary, InstallAbortError } from '../src/npx-cli/install/
 import { ErrorSeverity } from '../src/npx-cli/install/error-taxonomy';
 import { acquireSpawnLock } from '../src/shared/worker-spawn-gate';
 
-// Every case injects the PID-file and port evidence, so no test touches a real
-// worker, PID file, or port (the old refused-port test raced other processes
-// for the released port).
-
 const PORT = 38777;
 const originalFetch = globalThis.fetch;
 
@@ -37,13 +33,9 @@ function ownedWorker(overrides: Partial<PidInfo> = {}): PidInfo {
 }
 
 interface FakeEvidence {
-  /** The PID file's verified owner; an array answers successive reads, the last one repeating. */
   owned?: PidInfo | null | (PidInfo | null)[];
-  /** Answers for successive liveness checks of the owned worker; the last one repeats. */
   alive?: boolean[];
-  /** Answers for successive port probes; the last one repeats. */
   port?: PortProbeResult[];
-  /** Pids the worker reports from /api/health on successive reads; the last one repeats. */
   healthPids?: (number | null)[];
 }
 
@@ -85,16 +77,11 @@ describe('installer worker shutdown — explicit refusal', () => {
   });
 
   it("treats Bun's ConnectionRefused shape as no running worker", async () => {
-    // Bun's fetch rejects a refused connect with code 'ConnectionRefused' and an
-    // "Unable to connect" message: no ECONNREFUSED anywhere on the error.
     fetchRejects(Object.assign(new Error('Unable to connect. Is the computer able to access the url?'), { code: 'ConnectionRefused' }));
     await expect(shutdownWorkerAndWait(PORT, 0, probes())).resolves.toEqual({ workerWasRunning: false, stopped: true });
   });
 
   it('accepts a slow refusal as a refusal, with no second probe that could time out (#4107)', async () => {
-    // WSL2 mirrored networking can take seconds to refuse a loopback connect.
-    // The old code re-probed /api/health with a 1s timeout, so a slow refusal
-    // timed out there and aborted the install on a machine with no worker.
     globalThis.fetch = (async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
       throw refused();
@@ -110,7 +97,6 @@ describe('installer worker shutdown — ambiguous HTTP result, decided by the PI
     fetchRejects(timedOut());
     const evidence = probes({ owned: null, port: ['no-answer'] });
     await expect(shutdownWorkerAndWait(PORT, 0, evidence)).resolves.toEqual({ workerWasRunning: false, stopped: true });
-    // One generous TCP attempt, not the old 1s probe.
     expect(evidence.probeTimeouts.every((timeoutMs) => timeoutMs >= 3000)).toBe(true);
   });
 
@@ -193,9 +179,6 @@ describe('installer worker shutdown — HTTP answers', () => {
 
 describe('installer worker shutdown — the port is taken again after the worker exits', () => {
   it('reports a rebind, not a stuck worker, when the owned worker exits and something rebinds the port', async () => {
-    // A hook's lazy spawn or a process manager bound the port between polls.
-    // The old code re-checked only the PID it read at the start, found the port
-    // open at the deadline, and aborted naming that dead PID.
     fetchResponds(200);
     await expect(
       shutdownWorkerAndWait(PORT, 600, probes({ owned: ownedWorker(), alive: [true, false], port: ['open'] })),
@@ -225,8 +208,6 @@ describe('installer worker shutdown — the port is taken again after the worker
   });
 
   it('with no PID file, a worker still answering as the same process did not stop: it is not a rebind', async () => {
-    // A worker that never wrote its PID file (a read-only data dir, a container)
-    // accepted the shutdown but still serves at the deadline.
     fetchResponds(200);
     await expect(shutdownWorkerAndWait(PORT, 0, probes({ owned: null, port: ['open'], healthPids: [7070] }))).resolves.toEqual({
       workerWasRunning: true,
@@ -374,8 +355,6 @@ describe('installer holds the spawn lock from the stop through the overwrite', (
   });
 
   it('keeps every launcher from spawning while the worker stops and the files are overwritten', async () => {
-    // acquireSpawnLock() is what a hook, the MCP server or `start` calls before
-    // a lazy spawn; false means it must skip the spawn.
     const launcherCouldSpawn: boolean[] = [];
     const stop = async (): Promise<ShutdownResult> => {
       launcherCouldSpawn.push(acquireSpawnLock());
@@ -401,7 +380,6 @@ describe('installer holds the spawn lock from the stop through the overwrite', (
   });
 
   it('when another process keeps the lock, still overwrites but warns how to recover', async () => {
-    // A live holder that keeps its lock fresh (another install running now).
     const holderPayload = JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() });
     writeFileSync(join(dataDir, 'spawn.lock'), holderPayload);
     const summary = createInstallSummary();

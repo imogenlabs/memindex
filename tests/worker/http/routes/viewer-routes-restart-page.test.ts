@@ -2,13 +2,6 @@ import { describe, it, expect, mock } from 'bun:test';
 import type { Request, Response } from 'express';
 import { ViewerRoutes } from '../../../../src/services/worker/http/routes/ViewerRoutes.js';
 
-/**
- * The restart page is the target of the link in the observer-outage warning.
- * Two properties keep a hostile page from bouncing someone's worker: the GET is
- * inert (the restart is a POST behind a real click, so an <img> cannot fire it),
- * and the route refuses to be framed (so an attacker cannot frame the page and
- * harvest that click through an overlay).
- */
 function captureHandler(route: string, routes?: ViewerRoutes): (req: Request, res: Response) => void {
   let captured: ((req: Request, res: Response) => void) | undefined;
   const mockApp: any = {
@@ -65,16 +58,12 @@ describe('GET /restart', () => {
     expect(html).toContain('npx memindex doctor');
   });
 
-  // A click requirement alone does not stop clickjacking: an attacker who can
-  // frame the page can collect a real click through an overlay.
   it('refuses to be framed, so an overlay cannot harvest the click', () => {
     const { headers } = renderRestartPage();
     expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
     expect(headers['x-frame-options']).toBe('DENY');
   });
 
-  // The dying worker answers /health for the whole graceful-shutdown window,
-  // so "healthy" alone reports success against the worker we just killed.
   it('waits for a different pid rather than any healthy response', () => {
     const { html } = renderRestartPage();
     expect(html).toContain(`const outgoingPid = ${process.pid};`);
@@ -86,8 +75,6 @@ describe('GET /restart', () => {
     expect(html).toContain("typeof body.pid === 'number'");
   });
 
-  // A bound port is not a ready worker: the successor opens the DB, bootstraps
-  // chroma and connects MCP after it starts listening.
   it('requires the successor to report readiness, not just a bound port', () => {
     const { html } = renderRestartPage();
     expect(html).toContain('/api/readiness');

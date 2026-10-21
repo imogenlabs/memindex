@@ -23,17 +23,12 @@ import {
 import { paths, DEFAULT_CLAUDE_CONFIG_DIR } from '../../src/shared/paths.js';
 import { resetDependencyStatusesForTesting } from '../../src/shared/dependency-health.js';
 
-// Quota is per Claude account, and MEMINDEX_CLAUDE_CONFIG_DIR can move the
-// observer to another account between spawns. A 'claude' breaker armed while
-// billing one profile must not pause capture for a different one.
 describe('quota cooldown breaker — per-account claude profile', () => {
   let currentProfile = 'work';
   const ledgerPath = () => join(paths.dataDir(), QUOTA_COOLDOWN_FILENAME);
 
   beforeEach(() => {
     resetQuotaCooldownsForTesting();
-    // The SessionRoutes cases pass the Claude setup gate first: a setup status
-    // another file left behind (dependency-preflight) would turn them away.
     resetDependencyStatusesForTesting();
     currentProfile = 'work';
     setClaudeProfileResolverForTesting(() => currentProfile);
@@ -85,7 +80,6 @@ describe('quota cooldown breaker — per-account claude profile', () => {
     const ledger = readFileSync(ledgerPath(), 'utf-8');
     expect(JSON.parse(ledger)[0].profile).toBe('work');
 
-    // Simulate a fresh process reading the ledger the previous one wrote.
     resetQuotaCooldownsForTesting();
     setClaudeProfileResolverForTesting(() => currentProfile);
     writeFileSync(ledgerPath(), ledger, 'utf-8');
@@ -106,7 +100,6 @@ describe('quota cooldown breaker — per-account claude profile', () => {
   });
 
   it('arms a late refusal under the account its generator was spawned on', () => {
-    // Spawned on 'work', refused after the user switched to 'personal'.
     currentProfile = 'personal';
     recordQuotaExhausted('claude', 'Weekly limit reached', 'seven_day', undefined, 'work');
 
@@ -114,10 +107,6 @@ describe('quota cooldown breaker — per-account claude profile', () => {
     expect(tryAdmitQuotaProbe('claude')).toEqual({ admitted: true, claimId: null });
   });
 
-  /**
-   * Run one Claude generator through the real SessionRoutes: it is spawned on
-   * 'work', the user switches to 'personal', then `finish` ends the run.
-   */
   async function runClaudeGeneratorSpawnedOnWork(finish: (session: ActiveSession) => Promise<void>): Promise<void> {
     const { SessionRoutes } = await import('../../src/services/worker/http/routes/SessionRoutes.js');
     const session = {
@@ -135,7 +124,6 @@ describe('quota cooldown breaker — per-account claude profile', () => {
     };
     const claude = {
       startSession: async () => {
-        // What ClaudeProvider records at spawn, before the account switch.
         session.observerProfile = 'work';
         currentProfile = 'personal';
         await finish(session);
@@ -186,8 +174,6 @@ describe('quota cooldown breaker — per-account claude profile', () => {
   });
 });
 
-// Two config dirs with the same basename are two accounts; the key must not
-// merge them, and must not write the path (and the username) anywhere.
 describe('credentialProfileKey', () => {
   const explicit = (configDir: string) => ({ configDir, explicitConfigDir: true });
 

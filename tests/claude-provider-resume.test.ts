@@ -15,7 +15,7 @@ describe('ClaudeProvider Resume Parameter Logic', () => {
     it('should NOT pass resume parameter when lastPromptNumber === 1 even if memorySessionId exists', () => {
       const session = {
         memorySessionId: 'stale-session-id-from-previous-run',
-        lastPromptNumber: 1, // INIT prompt
+        lastPromptNumber: 1,
       };
 
       const hasRealMemorySessionId = !!session.memorySessionId;
@@ -43,7 +43,7 @@ describe('ClaudeProvider Resume Parameter Logic', () => {
     it('should pass resume parameter when lastPromptNumber > 1 AND memorySessionId exists', () => {
       const session = {
         memorySessionId: 'valid-session-id',
-        lastPromptNumber: 2, // CONTINUATION prompt
+        lastPromptNumber: 2,
       };
 
       const hasRealMemorySessionId = !!session.memorySessionId;
@@ -56,7 +56,7 @@ describe('ClaudeProvider Resume Parameter Logic', () => {
     it('should pass resume parameter for higher prompt numbers', () => {
       const session = {
         memorySessionId: 'valid-session-id',
-        lastPromptNumber: 5, // 5th prompt in session
+        lastPromptNumber: 5,
       };
 
       const shouldResume = shouldPassResumeParameter(session);
@@ -109,8 +109,8 @@ describe('ClaudeProvider Resume Parameter Logic', () => {
     it('should NOT resume when worker restarts with stale memorySessionId', () => {
 
       const session = {
-        memorySessionId: '5439891b-7d4b-4ee3-8662-c000f66bc199', // Stale from previous session
-        lastPromptNumber: 1, // But this is a NEW session after restart
+        memorySessionId: '5439891b-7d4b-4ee3-8662-c000f66bc199',
+        lastPromptNumber: 1,
       };
 
       const shouldResume = shouldPassResumeParameter(session);
@@ -121,7 +121,7 @@ describe('ClaudeProvider Resume Parameter Logic', () => {
     it('should resume correctly for normal continuation (not after restart)', () => {
       const session = {
         memorySessionId: '5439891b-7d4b-4ee3-8662-c000f66bc199',
-        lastPromptNumber: 2, // Second prompt in SAME session
+        lastPromptNumber: 2,
       };
 
       const shouldResume = shouldPassResumeParameter(session);

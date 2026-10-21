@@ -1,11 +1,5 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, it, expect, beforeEach, afterEach, afterAll, mock } from 'bun:test';
 
-// Snapshot the real module BEFORE mock.module mutates the live namespace, then
-// re-register it in afterAll. bun's mock.module is process-global and
-// mock.restore() does NOT undo it, so this partial worker-utils stub would
-// otherwise leak into other test files in the same `bun test` run.
 import * as realWorkerUtils from '../../src/shared/worker-utils.js';
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 
@@ -36,7 +30,6 @@ let captured: CapturedRequest[] = [];
 const originalFetch = globalThis.fetch;
 
 function installFetch(handler: (req: CapturedRequest) => Response | Promise<Response>): void {
-  // Reset capture buffer for each test.
   captured = [];
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
     const headers: Record<string, string> = {};
@@ -207,9 +200,6 @@ describe('ServerClient', () => {
     expect(captured[0]?.url).toBe('http://localhost:9999/v1/sessions/s/end');
   });
 
-  // ----- Phase 8 — MCP-backing methods. These exercise the same /v1/* paths
-  // the REST core exposes, so MCP tools never have a private write path. -----
-
   it('addObservation sends POST /v1/memories with content', async () => {
     installFetch(async () => new Response(
       JSON.stringify({ memory: { id: 'o1', projectId: 'p1', teamId: 't1', serverSessionId: null, kind: 'manual', content: 'hello', metadata: {} } }),
@@ -224,17 +214,6 @@ describe('ServerClient', () => {
     });
     expect(captured[0]?.url).toBe('http://localhost:9999/v1/memories');
     expect(captured[0]?.method).toBe('POST');
-    // Write-path contract: `content` goes over the wire AS `content`, which is
-    // what ServerV1PostgresRoutes validates (`content: z.string().min(1)`) and
-    // what PostgresObservationRepository writes into `observations.content`.
-    //
-    // This assertion previously required `narrative`/`type` and explicitly
-    // required `content` to be ABSENT, citing #2684 and a column that "no column
-    // accepted". That is true of the SQLite `memory_items` route
-    // (ServerV1Routes, mounted by worker-service) — a server this client cannot
-    // reach, because ServerClient is only constructed on the `server` runtime.
-    // On a live `server` runtime the narrative payload returned 400
-    // ValidationError "path":["content"] for every MCP observation_add.
     const body = captured[0]?.body as Record<string, unknown>;
     expect(body.content).toBe('hello');
     expect(body.kind).toBe('manual');
@@ -303,15 +282,6 @@ describe('ServerClient', () => {
 
   it('payload builders omit absent fields', () => {
     const client = new ServerClient({ serverBaseUrl: 'http://x', apiKey: 'k' });
-    // `content` goes over the wire AS `content`. This assertion previously
-    // required `narrative` + `type`, which is CreateMemoryItemSchema — the
-    // contract of ServerV1Routes, the SQLite /v1/memories that worker-service
-    // mounts. This client is only ever built on the `server` runtime, so the
-    // route it actually reaches is ServerV1PostgresRoutes, which validates
-    // `content: z.string().min(1)`. The old payload returned 400
-    // ValidationError "path":["content"] on every MCP observation_add, and
-    // tests/server/runtime/server-mcp-routes.test.ts reproduces it 4-red
-    // against a real Postgres.
     expect(client.buildAddObservationPayload({ projectId: 'p', content: 'c' })).toEqual({
       projectId: 'p',
       kind: 'manual',

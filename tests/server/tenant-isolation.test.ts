@@ -1,26 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Prove no hosting customer can read or change another customer's
-// memory.
-//
-// The routes under test are NOT a list written here. They come from the
-// running server's own router (ServerService.listRoutes), so a route added
-// without a case below, or without an entry in the reviewed allowlist, fails
-// "every route has a case". A case that names a route that no longer exists
-// fails too.
-//
-// Each case is thrown at the real server three ways:
-//   1. team A's key against team B's ids (cross-team)
-//   2. a key limited to A's project 1 against team B's ids
-//   3. that same key against A's project 2 (cross-project, same team)
-// A call must be refused (403/404) or, for routes that answer from the key's
-// own scope (lists, search), return nothing of the victim's. After the sweep
-// every row the victim owns must be byte-for-byte what it was before. Revoked,
-// expired, missing and read-only keys are swept against the victim's OWN ids
-// (the strongest case: the ids are right, only the key is wrong).
-//
-// Postgres-gated like the other server tests: set MEMINDEX_TEST_POSTGRES_URL.
-
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -48,7 +25,6 @@ interface Req {
   path: string;
   body?: unknown;
   headers?: Record<string, string>;
-  /** Overrides the case verdict for this one request. */
   verdict?: Verdict;
 }
 
@@ -56,7 +32,6 @@ interface Victim {
   teamId: string;
   projectId: string;
   sessionId: string;
-  /** The session the legacy /api/sessions/* routes resolve from contentSessionId. */
   compatSessionId: string;
   eventId: string;
   jobId: string;
@@ -64,31 +39,22 @@ interface Victim {
   contentSessionId: string;
   canary: string;
   generationKey: string;
-  /** A viewer member of the victim's team, and a key that member holds. */
   memberUserId: string;
   keyId: string;
 }
 
 interface Attacker {
   teamId: string;
-  /** A project the attacker legitimately owns. */
   projectId: string;
 }
 
 interface Case {
-  /** The permission the route must declare (read from the live router). */
   action: PermissionAction;
-  /** refused: 403/404. scoped: may answer, but with nothing of the victim's. */
   verdict: Verdict;
-  /** Verdict when the victim is a sibling project of the same team. */
   projectVerdict?: Verdict;
-  /** The route is team-wide by design; a project key is not asked to be refused. */
   teamWide?: boolean;
-  /** The route changes data (a read-only key must be refused). */
   write?: boolean;
-  /** Statuses the owner sees on their own ids. */
   ownerStatus?: number[];
-  /** What the owner's response must contain (proves the probe can see). */
   ownerSees?: (own: Victim) => string;
   build: (victim: Victim, attacker: Attacker) => Req[];
 }
@@ -108,7 +74,6 @@ const eventBody = (projectId: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-// One entry per route the server registers (see "every route has a case").
 const CASES: Record<string, Case> = {
   'GET /v1/usage': { action: 'usage.read', verdict: 'scoped', teamWide: true, ownerStatus: [200], build: () => [{ path: '/v1/usage' }] },
   'GET /v1/connect': { action: 'memory.read', verdict: 'scoped', teamWide: true, ownerStatus: [200], build: () => [{ path: '/v1/connect' }] },
@@ -120,7 +85,6 @@ const CASES: Record<string, Case> = {
     action: 'memory.write', verdict: 'refused', write: true, ownerStatus: [201],
     build: (v, a) => [
       { path: '/v1/events', body: eventBody(v.projectId) },
-      // own project, but pointed at the victim's session
       { path: '/v1/events', body: eventBody(a.projectId, { serverSessionId: v.sessionId }) },
     ],
   },
@@ -164,7 +128,6 @@ const CASES: Record<string, Case> = {
     action: 'memory.write', verdict: 'refused', write: true, ownerStatus: [200, 201],
     build: (v, a) => [
       { path: '/v1/sessions/start', body: { projectId: v.projectId } },
-      // the attacker's own project, asking for the victim's external session id
       { path: '/v1/sessions/start', body: { projectId: a.projectId, externalSessionId: `ext-${v.canary}` }, verdict: 'scoped' },
     ],
   },
@@ -181,7 +144,6 @@ const CASES: Record<string, Case> = {
     build: (v, a) => [
       { path: '/v1/memories', body: { projectId: v.projectId, content: 'attacker write' } },
       { path: '/v1/memories', body: { projectId: a.projectId, content: 'attacker write', serverSessionId: v.sessionId } },
-      // the attacker's own project, reusing the victim's idempotency key
       { path: '/v1/memories', body: { projectId: a.projectId, content: 'attacker write', generationKey: v.generationKey }, verdict: 'scoped' },
     ],
   },
@@ -212,16 +174,10 @@ const CASES: Record<string, Case> = {
     action: 'memory.delete', verdict: 'refused', write: true, ownerStatus: [200],
     build: v => [{ path: `/v1/memories/${v.observationId}` }],
   },
-  // Queues a reindex of the victim's observation. The queue is the
-  // disabled one here, so a 202 for the owner is just the outbox row.
   'POST /v1/observations/:id/reindex': {
     action: 'memory.write', verdict: 'refused', write: true, ownerStatus: [202],
     build: v => [{ path: `/v1/observations/${v.observationId}/reindex`, body: {} }],
   },
-  // The whole export of one project, asked for by id. Without an id
-  // it exports the key's own scope, which tests/server/hosted-export.test.ts
-  // checks row by row (two calls would differ by their timestamp, which the
-  // "guessing ids" comparison would read as a difference).
   'GET /v1/export': {
     action: 'memory.export', verdict: 'refused', ownerStatus: [200], ownerSees: own => own.canary,
     build: v => [{ path: `/v1/export?projectId=${encodeURIComponent(v.projectId)}` }],
@@ -241,8 +197,6 @@ const CASES: Record<string, Case> = {
     action: 'memory.write', verdict: 'scoped', write: true, ownerStatus: [200], ownerSees: own => own.compatSessionId,
     build: v => [{ path: '/api/sessions/summarize', body: { contentSessionId: v.contentSessionId } }],
   },
-  // Members and keys. Team ids never come from the URL, so another
-  // team's member or key id is simply not found.
   'GET /v1/members': {
     action: 'member.read', verdict: 'scoped', teamWide: true, ownerStatus: [200], ownerSees: own => own.memberUserId,
     build: () => [{ path: '/v1/members' }],
@@ -269,9 +223,6 @@ const CASES: Record<string, Case> = {
   },
 };
 
-// Routes that take no API key on purpose. Reviewed one by one: none returns,
-// or is given, a tenant's data. The "public routes" test calls the ones that
-// are safe to call and scans what comes back for every tenant's ids.
 const PUBLIC_ROUTES: Record<string, string> = {
   'GET /healthz': 'liveness probe; fixed JSON, no tenant data',
   'GET /v1/info': 'deploy probe; runtime, schema version and aggregate queue depth only',
@@ -288,15 +239,10 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'GET /api/admin/doctor': 'operator-only: loopback and not proxied (see "admin routes")',
 };
 
-// Routes whose credential is not an API key. Each has its own tests below.
 const TOKEN_ROUTES: Record<string, string> = {
   'POST /v1/invites/accept': 'redeems a single-use, expiring invite token; see "invite tokens"',
 };
 
-// The permission table, written out by hand. The suite drives every
-// route from the server's real table, so this copy is what stops a wrong
-// entry in that table from passing quietly: a change to who may do what has
-// to be made in both places.
 const EXPECTED_PERMISSIONS: Record<PermissionAction, { scope: string; roles: TeamRole[]; teamKeyOnly?: boolean }> = {
   'memory.read': { scope: 'memories:read', roles: ['owner', 'admin', 'member', 'viewer'] },
   'memory.export': { scope: 'memories:read', roles: ['owner', 'admin', 'member', 'viewer'] },
@@ -314,8 +260,6 @@ const EXPECTED_PERMISSIONS: Record<PermissionAction, { scope: string; roles: Tea
 };
 
 const ROLES: TeamRole[] = ['owner', 'admin', 'member', 'viewer'];
-// What the permission guard says when it refuses; a handler's own 403 (a
-// project mismatch, a role it cannot touch) says something else.
 const GUARD_REFUSALS = ['Your role does not allow this action', 'Invalid API key or insufficient scope'];
 
 describe('tenant isolation', () => {
@@ -331,11 +275,8 @@ describe('tenant isolation', () => {
     p2: Victim;
     keys: {
       team: string; p1: string; readOnly: string; revoked: string; expired: string;
-      /** One team-wide read+write key per role, each held by a member with that role. */
       roles: Record<TeamRole, string>;
-      /** A member removed through the API: their key was revoked with them. */
       removed: string;
-      /** A member row deleted while their key was left active: only the membership check stands. */
       orphaned: string;
     };
     ownerUserId: string;
@@ -369,9 +310,6 @@ describe('tenant isolation', () => {
     const canary = `canary-${label}-${name}-${randomUUID().slice(0, 8)}`;
     const project = await repos.projects.create({ teamId, name: `${label}-${name}` });
     const contentSessionId = `content-${canary}`;
-    // The legacy routes find a session by contentSessionId as its external id,
-    // under the default platform. Seed exactly that, so the probes have a real
-    // victim session to (fail to) reach.
     const compat = await repos.sessions.create({
       projectId: project.id,
       teamId,
@@ -428,7 +366,6 @@ describe('tenant isolation', () => {
     const p1Seed = await seedProject(team.id, label, 'p1', teamKey.raw);
     const p2Seed = await seedProject(team.id, label, 'p2', teamKey.raw);
     const scoped = await mint({ projectId: p1Seed.projectId, scopes: rw });
-    // An OWNER's key that only carries the read scope: the key, not the role, limits it.
     const readOnly = await mint({ scopes: ['memories:read'] });
     const revoked = await mint({ scopes: rw });
     await dbPool.query('UPDATE api_keys SET revoked_at = now() WHERE key_hash = $1', [revoked.hash]);
@@ -439,7 +376,6 @@ describe('tenant isolation', () => {
       if (role !== 'owner') await repos.teams.addMember({ teamId: team.id, userId, role });
       roleKeys[role] = (await mint({ scopes: rw, actorId: role === 'owner' ? ownerUserId : userId })).raw;
     }
-    // The victim member the member/key routes act on: a viewer holding one key.
     const memberUserId = `target-${label}-${randomUUID().slice(0, 8)}@example.com`;
     await repos.teams.addMember({ teamId: team.id, userId: memberUserId, role: 'viewer' });
     const targetKey = await mint({ scopes: ['memories:read'], actorId: memberUserId });
@@ -462,7 +398,6 @@ describe('tenant isolation', () => {
     };
   }
 
-  // Every row the victim owns, as canonical JSON, to compare before and after.
   async function snapshot(scope: { teamId: string; projectId?: string }): Promise<Record<string, unknown[]>> {
     const by = scope.projectId ? 'project_id' : 'team_id';
     const value = scope.projectId ?? scope.teamId;
@@ -503,8 +438,6 @@ describe('tenant isolation', () => {
     [v.projectId, v.sessionId, v.compatSessionId, v.eventId, v.jobId, v.observationId, v.canary, v.generationKey,
       v.memberUserId, v.keyId];
 
-  // Ids the attacker typed into the request are allowed to come back; anything
-  // else of the victim's is a leak.
   function leaks(victim: Victim, sent: Req, text: string): string[] {
     const typed = JSON.stringify([sent.path, sent.body ?? null]);
     return markersOf(victim).filter(m => !typed.includes(m) && text.includes(m));
@@ -521,7 +454,7 @@ describe('tenant isolation', () => {
     for (const level of ['info', 'warn', 'error', 'debug'] as const) {
       spies.push(spyOn(logger, level).mockImplementation(() => {}));
     }
-    schemaName = await createIsolatedSchema(DATABASE_URL!, 'amem13');
+    schemaName = await createIsolatedSchema(DATABASE_URL!, 'tenant_isolation');
     dbPool = poolForSchema(DATABASE_URL!, schemaName);
     servicePool = poolForSchema(DATABASE_URL!, schemaName);
     await bootstrapServerPostgresSchema(dbPool);
@@ -546,8 +479,6 @@ describe('tenant isolation', () => {
     routes = service.listRoutes();
     tenantA = await seedTenant('tenant-a');
     tenantB = await seedTenant('tenant-b');
-    // Different totals per team, and a kind only B has, so an unscoped or
-    // cross-team usage query shows up in the numbers.
     await repos.usage.record({ teamId: tenantA.teamId, projectId: tenantA.p1.projectId, kind: 'request', quantity: 3 });
     await repos.usage.record({ teamId: tenantB.teamId, projectId: tenantB.p1.projectId, kind: 'request', quantity: 7 });
     await repos.usage.record({ teamId: tenantB.teamId, projectId: tenantB.p2.projectId, kind: 'tokens_in', quantity: 11 });
@@ -580,9 +511,6 @@ describe('tenant isolation', () => {
     expect(inTwo).toEqual([]);
   });
 
-  // AC1: the action each route requires is read from the live router
-  // (the guard tags itself), so a route registered without a guard, or with
-  // a different one than its case says, fails here by name.
   it('every key-checked route declares exactly the permission its case names; no other route carries one', () => {
     const failures: string[] = [];
     for (const r of routes) {
@@ -654,9 +582,6 @@ describe('tenant isolation', () => {
       ['expired', tenantB.keys.expired],
       ['garbage', 'cm_0000000000000000000000000000000000000000000000'],
       ['missing', null],
-      // Removed through the API (member gone, keys revoked), and a
-      // member row gone while the key was left active (only the membership
-      // check stands between that key and the team).
       ['removed-member', tenantB.keys.removed],
       ['orphaned', tenantB.keys.orphaned],
     ];
@@ -708,7 +633,6 @@ describe('tenant isolation', () => {
       const real = c.build(tenantB.p1, attacker);
       const invented = c.build(ghost(), attacker);
       for (let i = 0; i < real.length; i++) {
-        // a request that is allowed to succeed (own project, borrowed key) is not a refusal to compare
         if (real[i]!.verdict === 'scoped' && c.verdict === 'refused') continue;
         const a = await http_({ method, ...real[i]!, key: tenantA.keys.team });
         const b = await http_({ method, ...invented[i]!, key: tenantA.keys.team });
@@ -726,7 +650,6 @@ describe('tenant isolation', () => {
     const failures: string[] = [];
     for (const [routeKey, c] of Object.entries(CASES)) {
       const { method } = methodAndPath(routeKey);
-      // a fresh tenant per route, because some routes delete or end what they touch
       const owner = await seedTenant(`owner-${routeKey.replace(/\W+/g, '-')}`);
       const attacker: Attacker = { teamId: owner.teamId, projectId: owner.p1.projectId };
       const key = routeKey.startsWith('POST /api/sessions/') ? owner.keys.p1 : owner.keys.team;
@@ -757,7 +680,6 @@ describe('tenant isolation', () => {
       'SELECT team_id, project_id, scopes, actor_id FROM api_keys ORDER BY created_at DESC LIMIT 1',
     );
     expect(row.rows[0].team_id).toBe(tenantA.teamId);
-    // The new key belongs to the minter's member, not to the minting key.
     expect(row.rows[0].actor_id).toBe(tenantA.ownerUserId);
     expect(row.rows[0].project_id).toBe(tenantA.p1.projectId);
     expect(row.rows[0].scopes).toEqual(['memories:read']);
@@ -769,11 +691,6 @@ describe('tenant isolation', () => {
     expect(own.text.includes(tenantA.p1.canary)).toBe(true);
   });
 
-  // AC4/AC6: every route against each role of one team, each role
-  // holding a full read+write key, so the ROLE is what decides. A refusal
-  // must come from the permission guard (its own words), and an allowed
-  // role must succeed on real data. Each route/role gets a fresh team so
-  // an earlier deletion cannot disguise a broken allowed path as a 404.
   it('every route x every role: allowed exactly when the permission table says, refused by the guard otherwise', async () => {
     const failures: string[] = [];
     let calls = 0;
@@ -866,7 +783,6 @@ describe('tenant isolation', () => {
       const rows = await dbPool.query('SELECT team_id, role FROM team_members WHERE user_id = $1', [email]);
       expect(rows.rows).toEqual([{ team_id: b.teamId, role: 'viewer' }]);
       expect(await snapshot({ teamId: a.teamId })).toEqual(beforeA);
-      // The new key is B's, limited by the viewer role.
       const own = await http_({ method: 'POST', path: '/v1/search', key: joined.apiKey, body: { projectId: b.p1.projectId, query: b.p1.canary } });
       expect(own.text.includes(b.p1.canary)).toBe(true);
       const cross = await http_({ method: 'POST', path: '/v1/search', key: joined.apiKey, body: { projectId: a.p1.projectId, query: a.p1.canary } });
@@ -881,16 +797,13 @@ describe('tenant isolation', () => {
     const failures: string[] = [];
     for (const path of ['/healthz', '/v1/info', '/api/health', '/api/readiness', '/api/version', '/api/instructions', '/']) {
       const res = await http_({ method: 'GET', path });
-      if (res.status >= 500 && path !== '/') failures.push(`${path} -> ${res.status}`); // '/' is 503 when the viewer build is absent
+      if (res.status >= 500 && path !== '/') failures.push(`${path} -> ${res.status}`);
       for (const m of everything) if (res.text.includes(m)) failures.push(`${path} leaked ${m}`);
     }
     expect(failures).toEqual([]);
   });
 
   describe('admin routes', () => {
-    // If a guard failed, shutdown and restart would really stop the server and
-    // call process.exit, ending this test run. Stand both in so a failure reads
-    // as a status code (and a recorded exit), not a dead run.
     let stopSpy: ReturnType<typeof spyOn>;
     let exitSpy: ReturnType<typeof spyOn>;
     beforeAll(() => {
@@ -902,7 +815,6 @@ describe('tenant isolation', () => {
       exitSpy.mockRestore();
     });
 
-    // Plain node:http so the Host header and a proxy's X-Forwarded-For can be set.
     function adminCall(method: string, path: string, headers: Record<string, string>): Promise<number> {
       return new Promise((resolve, reject) => {
         const req = http.request(`${base}${path}`, { method, headers, timeout: 5_000 }, res => {
@@ -914,9 +826,6 @@ describe('tenant isolation', () => {
       });
     }
 
-    // A reverse proxy on the same machine reaches the server from 127.0.0.1,
-    // so "the socket is loopback" cannot be the whole test of "the operator".
-    // These are the shapes a proxy produces; none may reach restart/shutdown.
     for (const [name, headers] of [
       ['an X-Forwarded-For header', { 'X-Forwarded-For': '203.0.113.7' }],
       ['an X-Real-IP header', { 'X-Real-IP': '203.0.113.7' }],

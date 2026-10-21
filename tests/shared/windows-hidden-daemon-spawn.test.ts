@@ -10,12 +10,6 @@ import { buildSpawnSyncInvocation } from '../../src/shared/spawn.js';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-/**
- * #3521 — Windows console flash from detached / shell-string daemon spawns.
- * Contract: Windows daemon launch must go through Start-Process -WindowStyle
- * Hidden via powershell argv (never Node detached:true, never
- * execSync('powershell ...') shell string).
- */
 describe('Windows #3521 — hidden daemon spawn contract', () => {
   it('Start-Process script keeps -WindowStyle Hidden', () => {
     const command = buildWindowsDaemonStartCommand(
@@ -75,8 +69,6 @@ describe('Windows #3521 — hidden daemon spawn contract', () => {
   });
 
   it('cuts the Windows launch to what is left of a hook budget, never past its own bound', () => {
-    // A synchronous PowerShell Start-Process that ignored the hook budget could
-    // push UserPromptSubmit past Claude Code's 15 s timeout.
     expect(windowsDaemonLaunchTimeoutMs(2_500)).toBe(2_500);
     expect(windowsDaemonLaunchTimeoutMs(60_000)).toBe(WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS);
     expect(windowsDaemonLaunchTimeoutMs(0)).toBe(1);

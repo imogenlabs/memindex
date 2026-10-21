@@ -234,7 +234,6 @@ describe('PreCompact capture completion', () => {
     expect(spool.entries()).toEqual([]);
     buffer.dispose(sessionDbId);
     drainer = new HookSpoolDrainer(spool);
-    // Telemetry can change between hooks; the assistant turn is unchanged.
     const repeatedKey = basename(spool.enqueue('summarize', { ...summary, observedModel: 'claude-test' }), '.json');
     await drainer.requestDrain();
     expect(buffer.getPendingCount(sessionDbId)).toBe(0);

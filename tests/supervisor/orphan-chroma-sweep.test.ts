@@ -8,9 +8,6 @@ import {
 
 const SELF = 4242;
 
-// A realistic table: our own live pair, an orphaned pair reparented to launchd, a pair whose worker
-// died but whose PID has not yet been recycled, an unrelated PID-1 daemon, and a bystander that
-// merely mentions chroma in a path but is not a launch.
 const UVX = 'uvx --with chromadb==1.0.0 chroma-mcp --client-type persistent --data-dir /Users/x/.memindex/chroma';
 const UV = 'uv tool uvx --with chromadb==1.0.0 chroma-mcp --client-type persistent';
 const PY = '/Users/x/.cache/uv/archive/abc/bin/python3.13 /Users/x/.cache/uv/archive/abc/bin/chroma-mcp --client-type persistent';
@@ -18,18 +15,14 @@ const PY = '/Users/x/.cache/uv/archive/abc/bin/python3.13 /Users/x/.cache/uv/arc
 const TABLE: ProcessRow[] = [
   { pid: 1, ppid: 0, command: '/sbin/launchd' },
   { pid: SELF, ppid: 1, command: 'bun plugin/scripts/worker-service.cjs start' },
-  // ours
   { pid: 5001, ppid: SELF, command: UVX },
   { pid: 5002, ppid: 5001, command: UV },
   { pid: 5003, ppid: 5002, command: PY },
-  // orphan A: reparented to launchd
   { pid: 6001, ppid: 1, command: UVX },
   { pid: 6002, ppid: 6001, command: UV },
   { pid: 6003, ppid: 6002, command: PY },
-  // orphan B: parent worker is dead (pid 7000 absent from the table)
   { pid: 7001, ppid: 7000, command: UVX },
   { pid: 7002, ppid: 7001, command: PY },
-  // not ours to touch
   { pid: 8001, ppid: 1, command: '/usr/libexec/some-daemon' },
   { pid: 8002, ppid: 1, command: 'vim /Users/x/notes/chroma-mcp-incident.md' },
 ];
@@ -61,15 +54,13 @@ describe('findOrphanedChromaRoots', () => {
   it('flags roots whose parent is PID 1 or dead, and never our own children', () => {
     const { orphans } = findOrphanedChromaRoots(TABLE, { isAlive: alive, selfPid: SELF });
     const pids = orphans.map((r) => r.pid).sort();
-    expect(pids).toContain(6001);   // reparented to launchd
-    expect(pids).toContain(7001);   // parent 7000 is gone
-    expect(pids).not.toContain(5001); // ours
-    expect(pids).not.toContain(6002); // a child, not a root
+    expect(pids).toContain(6001);
+    expect(pids).toContain(7001);
+    expect(pids).not.toContain(5001);
+    expect(pids).not.toContain(6002);
   });
 
   it('a bystander whose command line merely mentions chroma-mcp is not a candidate', () => {
-    // `vim chroma-mcp-incident.md` under PID 1 must never be swept: the executable is not uvx, uv
-    // or python. The python grandchild, whose argv ends in `.../bin/chroma-mcp`, still matches.
     const { matched, orphans } = findOrphanedChromaRoots(TABLE, { isAlive: alive, selfPid: SELF });
     expect(matched.map((r) => r.pid)).not.toContain(8002);
     expect(orphans.map((r) => r.pid)).not.toContain(8002);
@@ -161,7 +152,6 @@ describe('sweepOrphanedChromaTrees', () => {
 
   it('reads the real process table on this platform without throwing', async () => {
     if (process.platform === 'win32') return;
-    // No kills: killTree is stubbed. This only proves the ps invocation and parser work here.
     const result = await sweepOrphanedChromaTrees({
       selfPid: process.pid,
       killTree: async () => {},

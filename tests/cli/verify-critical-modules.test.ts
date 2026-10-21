@@ -4,10 +4,6 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { verifyCriticalModules } from '../../src/npx-cli/install/setup-runtime';
 
-/**
- * Write a fake installed package into <targetDir>/node_modules/<name>.
- * `exports` is the package.json `exports` map; any referenced stub files are created.
- */
 function writeFakePackage(
   targetDir: string,
   name: string,
@@ -21,7 +17,6 @@ function writeFakePackage(
     JSON.stringify({ name, version: '0.0.0', type: 'module', exports: exportsMap }),
   );
 
-  // Materialize every stub file the exports map points at so resolution succeeds.
   for (const target of Object.values(exportsMap)) {
     const rel = target.replace(/^\.\//, '');
     const stubPath = join(pkgDir, ...rel.split('/'));
@@ -30,13 +25,6 @@ function writeFakePackage(
   }
 }
 
-/**
- * Write a fake bin-only installed package into <targetDir>/node_modules/<name>.
- * Mirrors `tree-sitter-cli`: package.json has ONLY a `bin` field — no
- * `main`/`module`/`exports` and no index.js — so its bare name is unresolvable
- * by Node's rules even though the package is genuinely installed. The bin stub
- * is materialized so the manifest is internally consistent.
- */
 function writeFakeBinOnlyPackage(targetDir: string, name: string, binName: string): void {
   const pkgDir = join(targetDir, 'node_modules', ...name.split('/'));
   mkdirSync(pkgDir, { recursive: true });
@@ -69,13 +57,11 @@ describe('verifyCriticalModules', () => {
     try {
       rmSync(tempDir, { recursive: true, force: true });
     } catch {
-      // Ignore cleanup errors
     }
   });
 
   it('throws naming zod/v3 when zod is missing the ./v3 subpath export', () => {
     writeRootPackage(tempDir, { zod: '^4.0.0' });
-    // zod is present and its root resolves, but ./v3 is absent from exports.
     writeFakePackage(tempDir, 'zod', {
       '.': './index.js',
       './v4': './v4/index.js',
@@ -98,8 +84,6 @@ describe('verifyCriticalModules', () => {
   });
 
   it('does NOT false-fail on a bin-only dependency (e.g. tree-sitter-cli)', () => {
-    // faux-cli is bin-only: bare-name resolution fails, but it IS installed.
-    // The package.json fallback must recognize it as present (#2730 regression).
     writeRootPackage(tempDir, { zod: '^4.0.0', 'faux-cli': '^1.0.0' });
     writeFakePackage(tempDir, 'zod', {
       '.': './index.js',

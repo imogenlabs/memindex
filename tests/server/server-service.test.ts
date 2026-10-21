@@ -55,10 +55,6 @@ describe('ServerService', () => {
     expect(body.boundaries.queueManager.status).toBe('disabled');
   });
 
-  // Phase 4 integration test: Postgres-backed v1 events route must enforce
-  // auth, write the event row, create the outbox row, and respond with both
-  // event and generationJob. Skipped when no test Postgres URL is set so the
-  // unit suite stays green on machines without Postgres available.
   if (TEST_DATABASE_URL) {
     it('writes events and outbox rows transactionally on POST /v1/events', async () => {
       loggerSpies.push(
@@ -72,7 +68,6 @@ describe('ServerService', () => {
         await bootstrapServerPostgresSchema(pool);
         const repos = createPostgresStorageRepositories(pool);
 
-        // Set up team / project / api key fixtures.
         const team = await repos.teams.create({ name: `phase4-${Date.now()}` });
         const project = await repos.projects.create({
           teamId: team.id,
@@ -119,10 +114,8 @@ describe('ServerService', () => {
         expect(body.generationJob).toBeDefined();
         expect(body.generationJob.sourceType).toBe('agent_event');
         expect(body.generationJob.sourceId).toBe(body.event.id);
-        // No active queue manager: enqueue must report queued_only.
         expect(body.generationJob.transport).toBe('queued_only');
       } finally {
-        // Once a ServerService holds the pool, its stop() (in afterEach) ends it.
         if (!service) await pool.end();
       }
     });
@@ -181,14 +174,12 @@ describe('ServerService', () => {
         expect(body.event).toBeDefined();
         expect(body.generationJob).toBeUndefined();
 
-        // Confirm no row in observation_generation_jobs for this event.
         const result = await pool.query(
           'SELECT count(*)::int AS count FROM observation_generation_jobs WHERE agent_event_id = $1',
           [body.event.id],
         );
         expect((result.rows[0] as { count: number }).count).toBe(0);
       } finally {
-        // Once a ServerService holds the pool, its stop() (in afterEach) ends it.
         if (!service) await pool.end();
       }
     });
@@ -257,7 +248,6 @@ describe('ServerService', () => {
         );
         expect((eventCount.rows[0] as { count: number }).count).toBe(0);
       } finally {
-        // Once a ServerService holds the pool, its stop() (in afterEach) ends it.
         if (!service) await pool.end();
       }
     });
@@ -266,11 +256,6 @@ describe('ServerService', () => {
   }
 });
 
-// `createStubGraph` keeps the existing in-process unit test alive without
-// requiring a live Postgres. The fake pool's `end()` is the only contract
-// touched by ServerService.stop(). The Phase 4 ServerV1PostgresRoutes
-// registered in start() do not call the pool until an HTTP request hits
-// them; the existing /api/health and /v1/info checks bypass v1 entirely.
 function createStubGraph(): ServerServiceGraph {
   return {
     runtime: 'server-beta',

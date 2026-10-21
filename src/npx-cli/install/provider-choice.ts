@@ -1,10 +1,3 @@
-/**
- * What the installer's provider screen offers. Every row is a free, self-hosted
- * way to run memory: your own Claude plan, or your own API key. Kept static so
- * the screen renders before the worker is running, and kept apart from
- * install.ts so a test can read the whole list without starting an install.
- */
-
 export const PROVIDER_PROMPT_MESSAGE = 'Select Provider:\n================';
 
 export type PromptProvider = 'claude' | 'gemini' | 'openrouter';

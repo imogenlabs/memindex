@@ -46,11 +46,6 @@ function makeSession(overrides: Partial<ActiveSession> = {}): ActiveSession {
   };
 }
 
-/**
- * Every query reports the real prompt/completion split that Gemini
- * (promptTokenCount/candidatesTokenCount) and OpenRouter
- * (prompt_tokens/completion_tokens) both return.
- */
 class RealUsageProvider extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
   protected readonly providerName = 'TestProvider';
   protected readonly syntheticIdPrefix = 'test';
@@ -84,7 +79,6 @@ class RealUsageProvider extends OpenAICompatibleProvider<{ apiKey: string; model
   }
 }
 
-/** The observation turn is billed but empty-bodied (Gemini path). */
 class EmptyObservationUsageProvider extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
   protected readonly providerName = 'TestProvider';
   protected readonly syntheticIdPrefix = 'test';
@@ -279,7 +273,6 @@ describe('OpenAICompatibleProvider observer cost visibility', () => {
 
     await provider.startSession(session);
 
-    // One observation query (the init prompt rides on it), 990 in / 10 out.
     expect(session.cumulativeInputTokens).toBe(990);
     expect(session.cumulativeOutputTokens).toBe(10);
 
@@ -323,7 +316,6 @@ describe('OpenAICompatibleProvider observer cost visibility', () => {
 
     await provider.startSession(session);
 
-    // The empty observation is still billed: 990/10.
     expect(session.cumulativeInputTokens).toBe(990);
     expect(session.cumulativeOutputTokens).toBe(10);
 

@@ -13,18 +13,8 @@ export interface ProjectWatermarks {
   summaries: number;
   prompts: number;
   pending?: PendingIdsByKind;
-  /** Rows whose remote revision must remove obsolete document fragments. */
   fragmentReconciliation?: PendingIdsByKind;
-  /**
-   * Set once this project's title-only observations, which older versions
-   * skipped while advancing the watermark, have been requeued (#4069).
-   */
   titleOnlyRequeued?: boolean;
-  /**
-   * Set when this project's documents went with a dropped corrupt collection
-   * (#3202). Its next backfill starts from zero and clears the flag only when
-   * it completes, so a restart mid-rebuild simply rebuilds again.
-   */
   rebuildPending?: boolean;
 }
 
@@ -98,8 +88,6 @@ function load(): Record<string, ProjectWatermarks> {
       throw new Error('checkpoint must be a project-watermark object');
     }
   } catch (error) {
-    // A truncated or corrupt state file must not abort the sync pipeline. Treat
-    // it as empty and rebuild from the SQLite watermarks on the next backfill.
     logger.warn('CHROMA_SYNC', 'Unreadable chroma-sync-state.json, treating as empty', {
       path
     }, error instanceof Error ? error : new Error(String(error)));
@@ -120,7 +108,6 @@ function persist(): void {
 }
 
 export const ChromaSyncState = {
-  /** Test hook: drop the in-memory watermark cache so the next read hits disk. */
   resetCacheForTests(): void {
     cache = null;
   },
@@ -151,7 +138,6 @@ export const ChromaSyncState = {
     persist();
   },
 
-  /** Flag every project with recorded progress for a rebuild from zero (#3202). */
   markAllForRebuild(): void {
     const all = load();
     for (const project of Object.keys(all)) {
@@ -164,11 +150,6 @@ export const ChromaSyncState = {
     return this.get(project).rebuildPending === true;
   },
 
-  /**
-   * Zero a flagged project's progress at the start of its rebuild. This drops
-   * whatever live writes bumped since the collection was dropped, so they
-   * cannot hide older rows; the flag stays until finishRebuild.
-   */
   resetForRebuild(project: string): void {
     const all = load();
     all[project] = { ...ZERO, rebuildPending: true };

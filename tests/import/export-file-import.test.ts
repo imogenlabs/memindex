@@ -47,7 +47,6 @@ describe('importing a MemIndex export file', () => {
       expect(first[kind]).toEqual({ found: 1, imported: 1, alreadyPresent: 0, rejected: 0 });
     }
     const observation = store.db.query('SELECT project, facts, concepts, created_at_epoch FROM observations').get();
-    // Arrays in the file are stored the way MemIndex stores them: JSON text.
     expect(observation).toEqual({ project: 'alpha', facts: '["Cache fills at boot"]', concepts: '["how-it-works"]', created_at_epoch: T.obsA.epoch });
     expect(new SessionSearch(store.db).searchObservations(SEARCH_WORD, {}).map(row => row.project)).toEqual(['alpha']);
 

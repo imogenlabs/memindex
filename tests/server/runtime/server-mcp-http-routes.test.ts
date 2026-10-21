@@ -1,16 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Integration test for the remote authenticated MCP endpoint (POST /v1/mcp).
-//
-// The unit test (tests/server/mcp/recall-mcp-server.test.ts) covers tool logic
-// over an in-memory transport. THIS test covers the part the unit test can't:
-// the real streamable-HTTP wiring through Express 5 + readAuth + Postgres. It
-// boots the actual server, inserts observations, then drives /v1/mcp with a
-// genuine MCP HTTP client carrying an `Authorization: Bearer cm_...` header —
-// the exact path a user's Claude Code takes.
-//
-// Postgres-gated, like server-mcp-routes.test.ts: requires MEMINDEX_TEST_POSTGRES_URL.
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { randomUUID } from 'crypto';
@@ -65,7 +52,6 @@ describe('POST /v1/mcp — remote authenticated MCP recall (streamable HTTP)', (
     teamId = team.id;
     projectId = project.id;
 
-    // The MCP endpoint is read-only, so a read-scoped key must be sufficient.
     const { raw, hash } = newApiKey();
     apiKeyRaw = raw;
     await storage.teams.ensureMember({ teamId: teamId, userId: 'test', role: 'owner' });
@@ -77,7 +63,6 @@ describe('POST /v1/mcp — remote authenticated MCP recall (streamable HTTP)', (
       scopes: ['memories:read'],
     });
 
-    // Seed memory directly (bypassing auth) so recall has something to find.
     await storage.observations.create({
       projectId, teamId, kind: 'manual',
       content: 'The login bug was a stale CSRF cookie on the callback.',

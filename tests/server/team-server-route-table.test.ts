@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import express from 'express';
@@ -42,10 +40,6 @@ const publicResponse: Expected = { status: 200, kind: 'public' };
 const absent = (message: string): Expected => ({ status: 404, body: { error: 'NotFound', message }, missing: true });
 const event = (v: Victim) => ({ projectId: v.projectId, sourceType: 'api', eventType: 'note', occurredAtEpoch: 1, payload: { note: 'attempted write' } });
 
-// One table for the union of server registrations. A project's data routes
-// refuse the sibling project's ids. Team administration is refused by role;
-// public and team-wide routes cannot address a project and are marked explicitly.
-// The two backends intentionally use 404 for some ids and 403 for project scope.
 const CASES: Record<string, BoundaryCase> = {
   'GET /healthz': { build: () => ({ path: '/healthz' }), sqlite: publicResponse, postgres: publicResponse },
   'GET /v1/info': { build: () => ({ path: '/v1/info' }), sqlite: publicResponse, postgres: publicResponse },
@@ -89,8 +83,6 @@ const CASES: Record<string, BoundaryCase> = {
   'DELETE /v1/projects/:projectId/memory': { build: v => ({ path: `/v1/projects/${v.projectId}/memory` }), postgres: roleDenied },
   'GET /v1/mcp': { build: () => ({ path: '/v1/mcp', headers: { Accept: 'text/event-stream' }, stream: true }), postgres: { status: 200, kind: 'transport' } },
   'POST /v1/mcp': { build: v => ({ path: '/v1/mcp', headers: { Accept: 'application/json, text/event-stream' }, body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'recent', arguments: { projectId: v.projectId } } } }), postgres: { status: 200, kind: 'mcp' } },
-  // Legacy contentSessionId is namespaced by the key's project. Reusing B's
-  // external id creates/ends A's separate session; it cannot address B's row.
   'POST /api/sessions/observations': { build: v => ({ path: '/api/sessions/observations', body: { contentSessionId: v.contentSessionId, tool_name: 'Read', tool_input: {} } }), postgres: scoped },
   'POST /api/sessions/summarize': { build: v => ({ path: '/api/sessions/summarize', body: { contentSessionId: v.contentSessionId } }), postgres: scoped },
 };
@@ -100,9 +92,6 @@ function registered(app: express.Express): string[] {
     layer.route ? (layer.route.path === '/api/auth/*splat' ? ['ALL /api/auth/*splat'] : Object.keys(layer.route.methods).map(method => `${method.toUpperCase()} ${layer.route!.path}`)) : []);
 }
 
-// Reuse the feature map's route-registration grammar only for inventory. This
-// catches routes in classes not mounted by either runtime, instead of silently
-// declaring an unmounted route tested. Assertions below call real HTTP handlers.
 function serverRegistrations(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
     const file = join(dir, entry.name);
@@ -174,7 +163,6 @@ describe('server route boundary table', () => {
       victim = { projectId: projectB.id, teamId: '', sessionId: session.id, eventId: storedEvent.id, memoryId: memory.id, jobId: '', canary, contentSessionId: '' };
       key = createServerApiKey(db, { name: 'A member', projectId: projectA.id }).rawKey;
       const app = express();
-      // Better Auth must receive its own unparsed request stream.
       new BetterAuthRoutes(() => db).setupRoutes(app);
       app.use(express.json());
       new ServerV1Routes({ getDatabase: () => db, authMode: 'api-key', allowLocalDevBypass: false }).setupRoutes(app);
@@ -238,7 +226,7 @@ describe('server route boundary table', () => {
       return JSON.stringify(rows);
     }
     beforeAll(async () => {
-      schema = await createIsolatedSchema(DATABASE_URL!, 'amem89_routes');
+      schema = await createIsolatedSchema(DATABASE_URL!, 'routes');
       pool = poolForSchema(DATABASE_URL!, schema);
       await bootstrapServerPostgresSchema(pool);
       const repos = createPostgresStorageRepositories(pool);
@@ -255,7 +243,6 @@ describe('server route boundary table', () => {
       const canary = `private-${randomUUID()}`;
       const contentSessionId = `external-${randomUUID()}`;
       const session = await repos.sessions.create({ teamId: team.id, projectId: projectB.id, externalSessionId: contentSessionId, platformSource: 'claude-code', metadata: { note: canary } });
-      // Use the production ingest service to leave a real event and real job.
       const { IngestEventsService } = await import('../../src/server/services/IngestEventsService.js');
       const result = await new IngestEventsService({ pool, resolveEventQueue: () => null }).ingestOne({ teamId: team.id, projectId: projectB.id, serverSessionId: session.id, sourceAdapter: 'api', eventType: 'note', occurredAt: new Date(), payload: { note: canary } });
       const ownEvent = await new IngestEventsService({ pool, resolveEventQueue: () => null }).ingestOne({ teamId: team.id, projectId: projectA.id, sourceAdapter: 'api', eventType: 'note', occurredAt: new Date(), payload: { note: 'A own job' } });

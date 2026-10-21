@@ -40,7 +40,6 @@ function mcpStartupCommandFrom(relativePath: string): string {
   return parsed.mcpServers['mcp-search'].args[1];
 }
 
-/** PATH export through the first `; _C=` marker in Claude hook commands. */
 function claudePathPreludeFrom(command: string): string {
   const marker = '; _C=';
   const end = command.indexOf(marker);
@@ -52,7 +51,6 @@ function posixPath(p: string): string {
   return p.replace(/\\/g, '/');
 }
 
-/** Map Windows %TEMP% paths to Git bash /tmp/... so shell-eval assertions match locally and on CI. */
 function normalizeShellPath(p: string): string {
   const posix = posixPath(p).replace(/\/+$/, '');
   const tempMapped = posix.match(
@@ -221,10 +219,6 @@ describe('Plugin Distribution - Codex Marketplace', () => {
   });
 
   it('re-injects Codex memory on every SessionStart source that starts a fresh context', () => {
-    // Codex emits startup, resume, clear and compact (SessionStartSource in
-    // codex-rs/hooks/src/events/session_start.rs). clear and compact both hand
-    // the model an empty context, so the injection hook has to run for them or
-    // the session continues with no memory.
     const codexHooks = readJson('plugin/hooks/codex-hooks.json');
     const matchers = codexHooks.hooks.SessionStart.map((entry: any) => entry.matcher);
 
@@ -353,9 +347,6 @@ describe('Plugin Distribution - hooks.json Integrity', () => {
 
 describe('Plugin Distribution - Startup Root Resolution', () => {
   it('MCP startup command resolves the plugin root cross-platform (#2792)', () => {
-    // The launcher is now a cross-platform `node -e` payload (no `sh`), so it
-    // runs on Windows without Git Bash. It must still resolve the plugin root
-    // with config-dir + env fallbacks and try cache roots before marketplaces.
     const command = mcpStartupCommandFrom('plugin/.mcp.json');
 
     expect(command).toContain('CLAUDE_CONFIG_DIR');
@@ -368,7 +359,6 @@ describe('Plugin Distribution - Startup Root Resolution', () => {
     expect(command).toMatch(/require\(p\.resolve\(R,'scripts',["']mcp-server\.cjs["']\)\)/);
     expect(command).not.toContain('child_process');
     expect(command).not.toContain('.spawn(');
-    // No bare absolute "/scripts/..." path leaks through.
     expect(command).not.toContain('"/scripts/mcp-server.cjs"');
     expect(command.indexOf('plugins/cache/memindex/memindex')).toBeLessThan(
       command.indexOf('plugins/marketplaces/memindex/plugin')
@@ -423,10 +413,6 @@ describe('Plugin Distribution - Startup Root Resolution', () => {
 });
 
 describe('Plugin Distribution - MCP launcher process (#4269)', () => {
-  // Runs the shipped plugin/.mcp.json entry against a fixture server that
-  // prints its own pid. Loaded in-process, the server's pid is the launcher's,
-  // so each MCP session costs one Node process rather than an idle launcher
-  // plus a child.
   const { command, args } = readJson('plugin/.mcp.json').mcpServers['mcp-search'];
 
   function launchMcpServer(pluginRootFor: ((sandbox: string) => string) | null) {
@@ -434,7 +420,6 @@ describe('Plugin Distribution - MCP launcher process (#4269)', () => {
     try {
       mkdirSync(path.join(sandbox, 'fixture', 'scripts'), { recursive: true });
       writeFileSync(path.join(sandbox, 'fixture', 'scripts', 'mcp-server.cjs'), 'process.stdout.write(String(process.pid));\n');
-      // An empty HOME and config dir, so no real install can satisfy a candidate.
       const home = path.join(sandbox, 'home');
       const configDir = path.join(sandbox, 'claude-config');
       mkdirSync(home);
@@ -581,18 +566,11 @@ describe('Plugin Distribution - Non-blocking bookkeeping hooks (#3206)', () => {
     const userPromptSubmit = parsed.hooks.UserPromptSubmit[0].hooks[0];
 
     expect(sessionStart).toHaveLength(2);
-    // `start` only prints a status envelope, and the context hook lazily
-    // spawns the worker itself, so session start need not wait for it.
     expect(workerStart.command).toContain(' start');
     expect(workerStart.async).toBe(true);
-    // `context` must stay synchronous: Claude Code hands an async hook's
-    // additionalContext / systemMessage to the model on the next turn and never
-    // shows the systemMessage to the user, which would hide the startup
-    // timeline, the viewer link and the trial notice.
     expect(context.command).toContain(' hook claude-code context');
     expect(context).not.toHaveProperty('async');
     expect(userPromptSubmit.command).toContain(' hook claude-code session-init');
-    // Keep prompt-row persistence ordered before downstream hooks consume it.
     expect(userPromptSubmit).not.toHaveProperty('async');
   });
 
@@ -609,15 +587,9 @@ describe('Plugin Distribution - Non-blocking bookkeeping hooks (#3206)', () => {
     }
     expect(matcher.test('save_memory')).toBe(false);
     expect(fileContext.command).toContain(' hook claude-code file-context');
-    // Claude Code ignores permissionDecision from an async hook, so an async
-    // file-context hook could never block a whole-file Read.
     expect(fileContext).not.toHaveProperty('async');
   });
 });
-
-// ---------------------------------------------------------------------------
-// Spawn-contract templating: hook and MCP command strings come from one generator
-// ---------------------------------------------------------------------------
 
 const ccTrailing = (...tail: string[]) => [
   'node', '"$_P/scripts/bun-runner.js"', '"$_P/scripts/worker-service.cjs"', ...tail,
@@ -650,12 +622,6 @@ const RULE_A_EXPECTATIONS: Record<string, Record<string, RuleAExpectation>> = {
       trailingCommand: ['node', '"$_P/scripts/version-check.js"'],
       notFoundMessage: 'memindex: version-check.js not found',
     }),
-    // `start` already prints its own single, valid status JSON
-    // (buildStatusOutput → {"continue":true,"status":"ready","suppressOutput":true}),
-    // so NO trailingJson echo is appended — a second echoed object would
-    // concatenate two JSON documents on stdout, which Claude Code cannot parse,
-    // causing it to ignore suppressOutput and render the raw JSON at the top of
-    // every session.
     'SessionStart.0.0': claudeHook(['start']),
     'SessionStart.1.0': claudeHook(['hook', 'claude-code', 'context']),
     'UserPromptSubmit.0.0': {
@@ -681,8 +647,6 @@ const RULE_A_EXPECTATIONS: Record<string, Record<string, RuleAExpectation>> = {
 };
 
 const MCP_EXPECTED = buildShellCommand({
-  // The mcp Node launcher derives its module target from requireFile; it ignores
-  // trailingCommand, so none is passed (see buildMcpNodeLauncher).
   host: 'mcp', requireFile: 'mcp-server.cjs',
   notFoundMessage: 'memindex: mcp server not found',
   mcpExtraCandidates: ['$PWD/plugin', '$PWD'],
@@ -724,10 +688,7 @@ describe('Spawn-Contract Templating - Rule A generator parity', () => {
   it('bounds the Claude Code UserPromptSubmit hook below the legacy 60 second stall (#3434)', () => {
     const parsed = readJson('plugin/hooks/hooks.json');
     expect(hookEntryByPath(parsed, SESSION_INIT_HOOK_PATH)?.timeout).toBe(SESSION_INIT_HOOK_TIMEOUT_SECONDS);
-    // The session-init budget must fit inside the host timeout with room for
-    // shell, node and bun startup.
     expect(HOOK_TIMEOUTS.SESSION_INIT_REQUEST_MAX).toBeLessThan(SESSION_INIT_HOOK_TIMEOUT_SECONDS * 1000);
-    // Codex keeps its bounded startup (15 s wait + 2 s request) under 20 s.
     const codex = readJson('plugin/hooks/codex-hooks.json');
     expect(hookEntryByPath(codex, SESSION_INIT_HOOK_PATH)?.timeout).toBeGreaterThan(
       (HOOK_TIMEOUTS.POST_SPAWN_WAIT + 2_000) / 1000,
@@ -738,15 +699,10 @@ describe('Spawn-Contract Templating - Rule A generator parity', () => {
     const parsed = readJson('plugin/hooks/hooks.json');
     const timeoutSeconds = hookEntryByPath(parsed, FILE_CONTEXT_HOOK_PATH)?.timeout;
     expect(timeoutSeconds).toBe(FILE_CONTEXT_HOOK_TIMEOUT_SECONDS);
-    // The handler's worker budget must fit inside the host timeout with room
-    // for shell, node and bun startup.
     expect(timeoutSeconds).toBeGreaterThan(FILE_CONTEXT_WORKER_BUDGET_MS / 1000 + 5);
   });
 
   it('never leaks a raw ${CLAUDE_PLUGIN_ROOT} into the resolved trailing command', () => {
-    // The placeholder may appear only inside the _E="${CLAUDE_PLUGIN_ROOT:-...}"
-    // expansion, never as a bare `${CLAUDE_PLUGIN_ROOT}` token that would reach
-    // the binary unsubstituted.
     const shCommands = Object.values(RULE_A_EXPECTATIONS).flatMap((c) =>
       Object.values(c).map((expectation) =>
         typeof expectation === 'string' ? expectation : expectation.command
@@ -756,8 +712,6 @@ describe('Spawn-Contract Templating - Rule A generator parity', () => {
       expect(command).not.toMatch(/\$\{CLAUDE_PLUGIN_ROOT\}(?!:-)/);
       expect(command).toContain('_E="${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}"');
     }
-    // The MCP node launcher reads env vars directly — it has no `${...}` shell
-    // tokens at all, so a raw placeholder can never reach the binary.
     expect(MCP_EXPECTED).not.toContain('${CLAUDE_PLUGIN_ROOT}');
     expect(MCP_EXPECTED).toContain('process.env.CLAUDE_PLUGIN_ROOT');
     expect(MCP_EXPECTED).toContain('process.env.PLUGIN_ROOT');
@@ -765,14 +719,7 @@ describe('Spawn-Contract Templating - Rule A generator parity', () => {
 });
 
 describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
-  // Actually shell-evaluate the generated commands across resolution sources:
-  // (a) CLAUDE_PLUGIN_ROOT injected, (b) cache fallback hit, (c) all miss.
-  // Replace the trailing exec with `echo "_P=$_P"` so we observe the resolved
-  // root without launching node.
   function instrument(command: string): string {
-    // Strip everything from the resolved-root guard onward, keep the resolution
-    // pipeline, then print _P. We cut at the cygpath clause / trailing command
-    // by replacing the not-found guard's exit with a print of _P.
     const cut = command.indexOf('[ -n "$_P" ]');
     const resolution = cut >= 0 ? command.slice(0, cut) : command;
     return `${resolution} echo "RESOLVED=$_P"`;
@@ -814,8 +761,6 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     for (const file of ['version-check.js', 'bun-runner.js', 'worker-service.cjs']) {
       writeFileSync(path.join(root, 'scripts', file), '');
     }
-    // Only the cache scan sorts with `sort -r`; the NVM PATH prelude sorts by
-    // -t. keys. This shim records `-r` calls and passes input through.
     writeFileSync(
       path.join(shimBin, 'sort'),
       '#!/bin/sh\n[ "$1" = "-r" ] && printf touched > "$CACHE_SCAN_MARKER"\ncat\n',
@@ -841,8 +786,6 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
         expect({ dottedPath, cacheScanned: existsSync(cacheScanMarker) }).toEqual({ dottedPath, cacheScanned: false });
       }
 
-      // Control: with an invalid CLAUDE_PLUGIN_ROOT the cache scan still runs,
-      // so the shim above would have caught a fast path that never engaged.
       rmSync(cacheScanMarker, { force: true });
       const [{ command: sessionStartCommand }] = claudeCommands().filter(
         ({ dottedPath }) => dottedPath === 'SessionStart.1.0',
@@ -871,8 +814,6 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
     try {
       for (const { command } of claudeCommands()) {
         const { stdout } = shellEval(instrument(command), { HOME: home });
-        // The version-sort producer yields a trailing slash; the hook trims it
-        // via _R="${_R%/}".
         expectResolvedPath(stdout, cacheRoot);
       }
     } finally {
@@ -891,9 +832,6 @@ describe('Spawn-Contract Templating - Rule A shell resolution matrix', () => {
       }
       return root;
     };
-    // The storm layout: the OLD version dir carries the .orphaned_at stamp and
-    // the newest mtime; the NEW version dir is older by mtime. The resolver
-    // must pick the new version anyway.
     const oldRoot = makeVersion('13.11.0');
     writeFileSync(path.join(oldRoot, '.orphaned_at'), String(Date.now()));
     const newRoot = makeVersion('13.12.0');

@@ -1,20 +1,3 @@
-// THE SHARED STORE AS A ROW SOURCE.
-//
-// In `server` runtime every WRITE goes to the shared store, while session start
-// READ the per-machine SQLite file. Both halves already shipped and were never
-// joined: the client has carried contextObservations() -> POST /v1/context all
-// along and nothing called it. MEASURED 2026-09-17: the local corpus took 1
-// observation in 24h against the store's 18,184.
-//
-// The FIRST attempt at this fix injected the route's pre-joined `context` string
-// straight into the hook's output, and that was wrong in a way worth recording: it
-// bypassed fitContextToBudget, so the block came back at 52,337 characters against
-// the CONTEXT_OUTPUT_LIMIT of 10,000 that #3802 exists to enforce -- and it lost
-// the header, the legend, the ids and the savings stats, 13,084 tokens where the
-// local block spent 1,787. Replacing the ROW SOURCE instead leaves the renderer,
-// the budget fitter, the token counter and the stats exactly as they were: the
-// only thing that changes is WHERE the rows came from.
-
 import { logger } from '../../utils/logger.js';
 import { SERVER_CONTEXT_MAX_LIMIT } from '../../shared/server-context-limits.js';
 import type { ServerRuntimeContext } from '../hooks/runtime-selector.js';
@@ -27,24 +10,6 @@ export interface ServerContextRows {
 
 type ServerRow = Record<string, unknown>;
 
-/**
- * Fetch the newest rows for session start from the server and split them into
- * the local observation and summary shapes.
- *
- * Returns null only when the server could not answer (transport or HTTP error).
- * A successful empty answer is authoritative: it returns empty lists, so the
- * caller renders the empty state instead of reaching for stale local rows.
- *
- * Server summaries are stored as observations with kind='summary', so one
- * recency read returns both, with separate observation and summary allowances
- * so newer rows of one kind cannot crowd out the other. Their combined count
- * is capped at the route's SERVER_CONTEXT_MAX_LIMIT.
- * That cap also bounds `full` mode, which asks for everything.
- *
- * `config.mainAgentOnly` (MEMINDEX_CONTEXT_MAIN_AGENT_ONLY) asks the server to
- * leave out rows generated from subagent events, as the SQLite read does.
- * `timeoutMs` bounds the request; a hook passes what its host's limit leaves.
- */
 export async function fetchServerContextRows(
   runtime: ServerRuntimeContext,
   request: {
@@ -69,12 +34,7 @@ export async function fetchServerContextRows(
   try {
     const result = await runtime.client.contextObservations({
       projectId: runtime.projectId,
-      // NO `query` KEY. With one the route ranks by FTS; with the key absent it
-      // returns the NEWEST, which is what a session-start block is. `query: ''`
-      // is not a third option -- the route's schema rejects it (min 1 char).
       limit,
-      // Only reserve exact category counts when both fit. Full mode and custom
-      // totals above the cap retain the existing capped mixed recency window.
       ...(wanted <= SERVER_CONTEXT_MAX_LIMIT
         ? { summaryLimit: config.sessionCount + SUMMARY_LOOKAHEAD }
         : {}),
@@ -102,8 +62,6 @@ export async function fetchServerContextRows(
   };
 }
 
-// A field from the top-level row, else from its metadata, else null. The route
-// serializes camelCase columns and generation writes snake_case metadata keys.
 function pick(row: ServerRow, ...keys: string[]): unknown {
   const metadata = (row.metadata ?? {}) as ServerRow;
   for (const key of keys) {
@@ -118,10 +76,6 @@ function asText(value: unknown): string | null {
   return value == null ? null : String(value);
 }
 
-// `facts`, `concepts`, `files_read` and `files_modified` are JSON *strings* in the
-// local schema (the writer calls JSON.stringify on each), so they are stringified
-// here too -- handing the renderer raw arrays would change what the token counter
-// measures and silently skew the savings stats.
 function asJsonText(value: unknown): string | null {
   if (value == null) return null;
   if (typeof value === 'string') return value;
@@ -136,11 +90,6 @@ function createdAtEpoch(row: ServerRow): number {
   return Number(pick(row, 'createdAtEpoch', 'created_at_epoch')) || Date.now();
 }
 
-// The row shape mirrors the local SELECT field for field. `kind` on the server
-// carries the real observation type (discovery, bugfix, change, feature,
-// decision, ...), which is what `type` must be for the emoji and the type
-// histogram -- NOT the literal "observation". The id is the server's own id, so
-// a reference in the rendered block names the row it came from.
 export function toLocalObservationShape(
   row: ServerRow,
   project: string,
@@ -169,8 +118,6 @@ export function toLocalObservationShape(
   };
 }
 
-// A server summary is a kind='summary' observation whose metadata carries the
-// summary fields (processSessionSummaryResponse).
 export function toLocalSummaryShape(
   row: ServerRow,
   project: string,

@@ -1,12 +1,3 @@
-/**
- * OpenCode V1 plugin adapter.
- *
- * V1 plugins are an async factory that RETURNS a hooks object, keyed by
- * OpenCode's hook names. Kept for OpenCode 1.3.4+, which loads the module's
- * default export and calls `server()`. V2 reads `id` + `setup()` instead (see
- * ./v2.ts); the entry module serves both.
- */
-
 import { z } from "zod";
 import { createCore, type MemIndexCore, type CoreContext } from "./core.js";
 import { type RealOpenCodeEventType } from "./contract.js";
@@ -27,10 +18,6 @@ export interface ToolExecuteAfterInput {
   tool: string;
   sessionID: string;
   callID: string;
-  // OpenCode passes the tool arguments here, on the hook's FIRST argument —
-  // the output object never carries them (#3678 diagnosis by kevinchiha;
-  // cross-checked against OpenCode 1.18's Hooks type, where the output is
-  // only { title, output, metadata }).
   args?: Record<string, unknown>;
 }
 
@@ -74,8 +61,6 @@ export function createV1Hooks(ctx: OpenCodePluginContextV1) {
   const core: MemIndexCore = createCore(ctx);
 
   return {
-    // Capture every tool execution as an observation. This is the primary
-    // capture path (#2419).
     "tool.execute.after": async (
       input: ToolExecuteAfterInput,
       output: ToolExecuteAfterOutput,
@@ -88,8 +73,6 @@ export function createV1Hooks(ctx: OpenCodePluginContextV1) {
       });
     },
 
-    // Capture each real user prompt with session init, and assistant messages
-    // as observations.
     "chat.message": async (
       _input: Record<string, unknown>,
       output: ChatMessageOutput,
@@ -109,10 +92,6 @@ export function createV1Hooks(ctx: OpenCodePluginContextV1) {
       await core.captureAssistantMessage(sessionID, textOfParts(output.parts));
     },
 
-    // Summarize when a session compacts. This is OpenCode's real compaction
-    // hook (the old `session.compacted` bus event never existed). Compaction
-    // also drops the cached memory, so the next system prompt carries fresh
-    // context; an idle summary keeps it.
     "experimental.session.compacting": async (
       input: SessionCompactingInput,
     ): Promise<void> => {
@@ -120,9 +99,6 @@ export function createV1Hooks(ctx: OpenCodePluginContextV1) {
       await core.captureSummary(input.sessionID);
     },
 
-    // Inject memory context into the system prompt OpenCode builds for each
-    // request: this project's own memory, current, rather than one global
-    // AGENTS.md block shared by every project.
     "experimental.chat.system.transform": async (
       input: { sessionID?: string },
       output: { system: string[] },
@@ -131,8 +107,6 @@ export function createV1Hooks(ctx: OpenCodePluginContextV1) {
       if (context?.trim()) output.system.push(context);
     },
 
-    // Generic bus events. Only `session.idle` and `session.deleted` are real
-    // and acted upon (see REAL_OPENCODE_EVENT_TYPES).
     event: async ({ event }: { event: BusEvent }): Promise<void> => {
       const eventType = event?.type as RealOpenCodeEventType | undefined;
       const sessionID = event?.properties?.sessionID || event?.properties?.info?.id;
@@ -140,10 +114,6 @@ export function createV1Hooks(ctx: OpenCodePluginContextV1) {
 
       switch (eventType) {
         case "session.idle": {
-          // Best-effort summarize once a session goes idle. The platform
-          // source must match the one session-init used, or the worker's
-          // source-scoped session lookup misses and summarizes into a fresh,
-          // mis-attributed session row (#3678).
           await core.captureSummary(sessionID);
           break;
         }
@@ -152,7 +122,6 @@ export function createV1Hooks(ctx: OpenCodePluginContextV1) {
           break;
         }
         default:
-          // Ignore all other bus events.
           break;
       }
     },

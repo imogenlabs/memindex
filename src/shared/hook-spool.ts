@@ -7,29 +7,6 @@ import { normalizePlatformSource } from './platform-source.js';
 import { logger } from '../utils/logger.js';
 import { removeTree } from './safe-remove.js';
 
-/**
- * Durable hand-off from short-lived write hooks to the worker.
- *
- * A write hook (PostToolUse observation, file edit, Stop summarize + advisor
- * calls, SessionEnd) writes ONE file per event here and exits; it never waits
- * for the worker. The worker drains the directory in order (boot, a nudge from
- * the hook, an fs.watch of the directory, and a slow safety sweep).
- *
- * Dedupe + ordering design (the simpler of the two correct options):
- * - The filename IS the deterministic key: `<kind>-<key>.json`, key =
- *   a hash of session + platform followed by `tool_use_id` when filename-safe, else
- *   sha256(kind, contentSessionId, canonical payload). A re-delivered event
- *   therefore overwrites its own file — no directory scan on the hook path,
- *   and no window where two hooks racing the same event create two files.
- * - Order lives in the body: `enqueuedAtEpochMs`, monotonic per process and
- *   preserved when an existing entry is overwritten. Readers sort by it (then
- *   by filename) — the drain reads every file anyway.
- *
- * One file per event, never a shared append-only file: concurrent hook
- * processes cannot interleave writes (Windows), and writeJsonFileAtomic makes
- * each file all-or-nothing.
- */
-
 export const HOOK_SPOOL_KINDS = ['observation', 'file_edit', 'summarize', 'session_end', 'advisor_calls'] as const;
 export type HookSpoolKind = typeof HOOK_SPOOL_KINDS[number];
 
@@ -49,7 +26,6 @@ export interface SpooledSummarizePayload {
   contentSessionId: string;
   platformSource: string;
   lastAssistantMessage: string;
-  /** Only part of the entry's identity; ingest does not read it. */
   turnId?: string;
   observedModel?: string;
   observedBilling?: string;
@@ -94,11 +70,6 @@ export type HookSpoolEntry = {
   }
 }[HookSpoolKind];
 
-/**
- * Durable record of the entries ingest irrevocably accepted (the worker's
- * hook_spool_consumed table). Makes the hand-off exactly-once across
- * restarts: see HookSpool.drain.
- */
 export interface HookSpoolConsumedMarkers {
   isConsumed(entryKey: string): boolean;
   markConsumed(entryKey: string, consumedAtEpochMs: number): void;
@@ -118,22 +89,8 @@ const FILENAME_SAFE_TOOL_USE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const CORRUPT_DIRNAME = 'corrupt';
 const EXPIRED_DIRNAME = 'expired';
 
-/**
- * A retained entry (session never became known, ingest keeps failing) older
- * than this stops being retried: it is moved to `expired/` with an error log,
- * never silently deleted.
- */
 export const HOOK_SPOOL_RETRY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * A `session_end` for a session the worker never registered can never succeed:
- * `unknown_session` is returned only when the worker is up and its DB has no
- * such session (a DB outage throws instead, retrying the whole pass), and a
- * session registers within moments of starting or never. This grace window
- * covers just the init race — an init and its end can land in the same
- * instant — past it the drain retires the entry to `expired/` instead of
- * holding it for the full retry window.
- */
 export const HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS = 5 * 60 * 1000;
 const LEGACY_SESSION_END_REPLAY_DIRNAME = 'session-end-replay';
 
@@ -145,7 +102,6 @@ export function resolveLegacySessionEndReplayDirectory(): string {
   return join(resolveDataDir(), 'state', LEGACY_SESSION_END_REPLAY_DIRNAME);
 }
 
-/** JSON with object keys sorted at every depth, so equal payloads hash equal. */
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
@@ -157,7 +113,6 @@ function canonicalJson(value: unknown): string {
 export function hookSpoolKeyFor<K extends HookSpoolKind>(kind: K, payload: HookSpoolPayloadByKind[K]): string {
   if (kind === 'summarize' && (payload as SpooledSummarizePayload).turnId) {
     const summary = payload as SpooledSummarizePayload;
-    // Telemetry is mutable; only the turn and its public text identify capture.
     return createHash('sha256').update(canonicalJson({
       contentSessionId: summary.contentSessionId,
       platformSource: normalizePlatformSource(summary.platformSource),
@@ -167,9 +122,6 @@ export function hookSpoolKeyFor<K extends HookSpoolKind>(kind: K, payload: HookS
   }
   const toolUseId = (payload as { toolUseId?: unknown }).toolUseId;
   if (typeof toolUseId === 'string' && FILENAME_SAFE_TOOL_USE_ID.test(toolUseId)) {
-    // Tool ids are opaque host values; some hosts number them within a
-    // session. Scope the durable filename (and consumed marker) like the
-    // worker dedup key, so a second session cannot overwrite the first.
     const sessionKey = createHash('sha256')
       .update(payload.contentSessionId)
       .update('\0')
@@ -190,7 +142,6 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
-/** Returns the entry, or a reason it is corrupt. */
 function parseHookSpoolEntry(raw: string): HookSpoolEntry | { corruptReason: string } {
   let parsed: unknown;
   try {
@@ -233,8 +184,6 @@ interface HookSpoolFile {
   filename: string;
 }
 
-// Monotonic per process: two enqueues in the same millisecond (advisor-call
-// chunks then the summarize, from one Stop hook) keep their call order.
 let lastEnqueuedAtEpochMs = 0;
 
 function monotonicNowEpochMs(): number {
@@ -253,11 +202,6 @@ export class HookSpool {
     return join(this.directory, EXPIRED_DIRNAME);
   }
 
-  /**
-   * Writes (or overwrites) this event's file. Returns the file path.
-   * `requestedAtEpochMs` is for carrying an existing timestamp over (legacy
-   * migration, tests); hooks omit it and get a per-process monotonic now.
-   */
   enqueue<K extends HookSpoolKind>(
     kind: K,
     payload: HookSpoolPayloadByKind[K],
@@ -273,13 +217,9 @@ export class HookSpool {
         if (!('corruptReason' in legacy) && legacy.kind === kind
           && legacy.payload.contentSessionId === normalizedPayload.contentSessionId
           && legacy.payload.platformSource === normalizedPayload.platformSource) {
-          // A pre-upgrade file may remain after handoff but before unlink.
-          // Keep its key until removal so its durable consumed marker still
-          // suppresses re-delivery; another scope must use the new key.
           entryPath = legacyPath;
         }
       } catch {
-        // No legacy entry: new enqueues use the session/platform namespace.
       }
     }
     const enqueuedAtEpochMs = this.existingEnqueuedAt(entryPath) ?? requestedAtEpochMs ?? monotonicNowEpochMs();
@@ -287,32 +227,10 @@ export class HookSpool {
     return entryPath;
   }
 
-  /** Readable entries in drain order. Corrupt files are quarantined as a side effect. */
   entries(): HookSpoolEntry[] {
     return this.readEntries().files.map(file => file.entry);
   }
 
-  /**
-   * Hands each entry to `accept` in order; an accepted entry is unlinked.
-   *
-   * With `consumedMarkers`, the hand-off is EXACTLY-ONCE AT THE HANDOFF POINT
-   * across restarts. `accept` receives a synchronous `markHandedOff()` that
-   * ingest calls the instant the entry is irrevocably accepted (enqueued into
-   * the SessionManager / recorded in the DB) and before it kicks any async,
-   * provider-bound work (ensureGeneratorRunning). markHandedOff writes the
-   * entry's consumed marker to the worker DB synchronously (bun:sqlite), so no
-   * provider call can precede it.
-   * - Crash before markHandedOff (ingest declined, threw, or died first): no
-   *   marker, the file is still there ⇒ the next drain ingests it. No loss.
-   * - Crash after markHandedOff, before the unlink: the next drain finds the
-   *   marker and removes the file without ingesting it again. No double paid
-   *   send.
-   * Once markHandedOff has run, the entry counts as accepted even if `accept`
-   * later throws or returns false — retrying it would send it twice. The
-   * marker is cleared once the file is gone, except for identified summary
-   * turns: those retain their handoff/completion markers for the retry window
-   * so a later PreCompact can reuse Stop's capture after its file has drained.
-   */
   async drain(
     accept: (entry: HookSpoolEntry, markHandedOff: () => void) => boolean | 'expired' | Promise<boolean | 'expired'>,
     consumedMarkers?: HookSpoolConsumedMarkers,
@@ -322,14 +240,8 @@ export class HookSpool {
     let retained = 0;
     let expired = 0;
 
-    // Identified summaries also keep markers after unlink for turn-level reuse.
     consumedMarkers?.pruneConsumedBefore(Date.now() - HOOK_SPOOL_RETRY_WINDOW_MS);
 
-    // A session's summary and its end wait behind an observation of that
-    // session ingest has not accepted yet, so they never overtake the work they
-    // close. Nothing else waits: observations are what create a session, so
-    // holding them behind a summary kept for an unknown session would keep the
-    // session from ever being created.
     const sessionsWithRetainedObservations = new Set<string>();
     for (const file of files) {
       const entryKey = file.filename.replace(/\.json$/, '');
@@ -362,9 +274,6 @@ export class HookSpool {
         try {
           consumedMarkers?.markConsumed(entryKey, Date.now());
         } catch (error) {
-          // Never throw into ingest: the entry IS enqueued and its generator
-          // kick must still run. Without the marker a crash before the unlink
-          // below would ingest it again — say so loudly.
           logger.error('HOOK', 'Could not record a hook spool hand-off marker; a crash before the file is removed would ingest it twice', {
             kind: file.entry.kind,
             contentSessionId: file.entry.payload.contentSessionId,
@@ -388,9 +297,6 @@ export class HookSpool {
       if (handedOff) accepted = true;
 
       if (accepted === 'expired') {
-        // Ingest's verdict: this entry can never succeed (it was not handed
-        // off — no marker was written). Retire it the way the retry window
-        // does, to expired/, never silently deleted.
         if (this.expireIfPastWindow(file, HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS, 'unknown-session grace window')) {
           expired++;
         } else {
@@ -400,7 +306,6 @@ export class HookSpool {
       }
 
       if (!accepted) {
-        // Never handed off (no marker was written): the next drain retries it.
         if (this.expireIfPastWindow(file, HOOK_SPOOL_RETRY_WINDOW_MS, 'retry window')) {
           expired++;
         } else {
@@ -414,7 +319,6 @@ export class HookSpool {
         if (!keepMarker) consumedMarkers?.clearConsumed(entryKey);
         drained++;
       } else {
-        // The marker stays: the next drain removes the file without re-ingesting it.
         retained++;
       }
     }
@@ -422,13 +326,11 @@ export class HookSpool {
     return { drained, retained, quarantined, expired };
   }
 
-  /** True when the file is gone (removed here, or by a concurrent drain). */
   private unlinkEntry(file: HookSpoolFile): boolean {
     try {
       unlinkSync(file.path);
       return true;
     } catch (error) {
-      // ENOENT: a concurrent drain (another worker process) already removed it.
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
       logger.warn('HOOK', 'Hook spool entry was ingested but could not be removed', {
         kind: file.entry.kind,
@@ -438,7 +340,6 @@ export class HookSpool {
     }
   }
 
-  /** Moves an entry older than `windowMs` to `expired/`, with an error log. */
   private expireIfPastWindow(file: HookSpoolFile, windowMs: number, windowDescription: string): boolean {
     const ageMs = Date.now() - file.entry.enqueuedAtEpochMs;
     if (ageMs <= windowMs) return false;
@@ -469,8 +370,6 @@ export class HookSpool {
       const existing = parseHookSpoolEntry(readFileSync(entryPath, 'utf-8'));
       return 'corruptReason' in existing ? null : existing.enqueuedAtEpochMs;
     } catch (error) {
-      // The drain may unlink it between existsSync and readFileSync; a fresh
-      // timestamp is then correct.
       logger.debug('HOOK', 'Could not read existing hook spool entry; writing a fresh one', { entryPath },
         error instanceof Error ? error : new Error(String(error)));
       return null;
@@ -517,8 +416,6 @@ export class HookSpool {
       try {
         raw = readFileSync(entryPath, 'utf-8');
       } catch (error) {
-        // ENOENT: drained by a concurrent pass after the listing. Anything
-        // else is retried on the next pass.
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
           logger.warn('HOOK', 'Could not read hook spool entry; will retry', { file: filename },
             error instanceof Error ? error : new Error(String(error)));
@@ -538,13 +435,6 @@ export class HookSpool {
   }
 }
 
-/**
- * One-time boot migration from the retired DeferredSessionEndQueue
- * (`state/session-end-replay/<sha256>.json` holding
- * `{contentSessionId, platformSource, requestedAtEpoch}`): each readable entry
- * becomes a `session_end` spool entry, malformed ones are quarantined into the
- * spool's corrupt directory, and the legacy directory is removed.
- */
 export function migrateLegacySessionEndReplay(
   spool: HookSpool,
   legacyDirectory: string = resolveLegacySessionEndReplayDirectory(),
@@ -579,8 +469,6 @@ export function migrateLegacySessionEndReplay(
     });
   }
 
-  // Everything meaningful was migrated or quarantined above; what remains is
-  // at most an interrupted atomic-write temp file.
   removeTree(legacyDirectory, dirname(legacyDirectory));
   if (migrated > 0) {
     logger.info('HOOK', 'Migrated legacy SessionEnd replay entries into the hook spool', { count: migrated });

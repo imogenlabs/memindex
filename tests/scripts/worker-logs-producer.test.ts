@@ -31,11 +31,9 @@ describe('daily log consumers use the real worker logger', () => {
     expect(result.status).toBe(0);
     const logs = join(home, '.memindex', 'logs');
     mkdirSync(logs, { recursive: true });
-    // Obsolete and previous-local-day files must not win over the producer.
     writeFileSync(join(logs, 'worker-2026-04-02.log'), 'obsolete filename\n');
     writeFileSync(join(logs, 'worker-2026-04-01.log'), 'obsolete local filename\n');
     writeFileSync(join(logs, 'memindex-2026-04-01.log'), 'previous UTC day\n');
-    // Under a custom data directory, even today's file in the default one is stale.
     if (dataDir) writeFileSync(join(logs, 'memindex-2026-04-02.log'), 'obsolete default directory\n');
   }
 

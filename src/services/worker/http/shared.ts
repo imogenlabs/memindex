@@ -26,10 +26,6 @@ export interface IngestContext {
 
 let ctx: IngestContext | null = null;
 
-// Kimi Code's bookkeeping tools (its todo list, background-task polling and
-// cron scheduling) carry no project knowledge. Several share a name with a
-// Claude Code tool, so they are skipped for Kimi sessions only, not through
-// the global MEMINDEX_SKIP_TOOLS default.
 const KIMI_BOOKKEEPING_TOOLS = new Set([
   'SetTodoList',
   'TodoList',
@@ -41,10 +37,6 @@ const KIMI_BOOKKEEPING_TOOLS = new Set([
   'CronDelete',
 ]);
 
-// Compile each MEMINDEX_SKIP_BASH_PATTERNS value once, not per observation:
-// ingestObservation runs on the hot path. A cached `null` marks a value that
-// failed to compile, so an invalid regex warns once instead of on every Bash
-// command until the setting is fixed.
 const bashPatternCache = new Map<string, RegExp | null>();
 
 function getBashSkipPattern(pattern: string): RegExp | null {
@@ -64,11 +56,6 @@ function getBashSkipPattern(pattern: string): RegExp | null {
   return compiled;
 }
 
-// The shell command MEMINDEX_SKIP_BASH_PATTERNS is matched against. Claude
-// Code sends `Bash` + `command` (Cursor and Windsurf adapters normalize to the
-// same shape); the Codex transcript watcher sends `exec_command` + `cmd`; on
-// Windows the primary shell arrives as `PowerShell` + `command` (issue #4745 —
-// without this branch the setting silently did nothing there).
 function shellCommandOf(toolName: string, toolInput: unknown): string {
   if (!toolInput || typeof toolInput !== 'object') return '';
   const input = toolInput as { command?: unknown; cmd?: unknown };
@@ -79,13 +66,6 @@ function shellCommandOf(toolName: string, toolInput: unknown): string {
   return typeof command === 'string' ? command : '';
 }
 
-/**
- * Whether today's exclusion settings keep an already captured tool use from
- * the observer: the project, tool, Bash pattern and subagent checks that
- * ingestObservation makes. The restart replay asks it, because the settings
- * may have changed since the row was captured. `tool_input` is the stored JSON
- * text.
- */
 export function isToolUseExcludedNow(
   row: { tool_name: string; tool_input: string | null; cwd: string | null; agent_id: string | null; agent_type: string | null },
   settings: SettingsDefaults,
@@ -125,14 +105,6 @@ export function requireIngestContext(): IngestContext {
   return ctx;
 }
 
-/**
- * Durable callers (the hook spool drain) pass `markHandedOff`: ingest calls it
- * synchronously the moment the request is irrevocably accepted — enqueued in
- * the SessionManager or recorded in the DB — and before any async
- * provider-bound work (ensureGeneratorRunning). Never called when ingest
- * declines, skips, or throws first, so the caller retries exactly those.
- * HTTP routes omit it.
- */
 export interface IngestHandoff {
   markHandedOff?: (messageId?: number) => void;
 }
@@ -152,19 +124,8 @@ export interface ObservationPayload {
   agentId?: string;
   agentType?: string;
   toolUseId?: string;
-  /**
-   * Receipt join keys (frozen 2026-09-06). Both nullable and both pass-through:
-   * MemIndex never derives them, it only echoes what a stamper supplied, so
-   * `tool_uses` can be joined to an OpenRouter spend line. No cost field here —
-   * dollars stay on the OR stamp / spend log.
-   */
   orGenerationId?: string;
   orSessionId?: string;
-  /**
-   * When the hook saw the event (hook spool entries only). A spooled event can
-   * be ingested long after it happened; its prompt number is the prompt that
-   * was current then, not at drain time. HTTP callers omit it (= now).
-   */
   enqueuedAtEpochMs?: number;
 }
 
@@ -177,7 +138,6 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
   const platformSource = normalizePlatformSource(payload.platformSource);
   const cwd = typeof payload.cwd === 'string' ? payload.cwd : '';
   const projectContext = cwd.trim() ? await getProjectContextAsync(cwd) : null;
-  // Keep the same project fallback as session init.
   const project = projectContext?.primary || 'unknown';
 
   const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -207,18 +167,12 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
   const skipBashPatterns = settings.MEMINDEX_SKIP_BASH_PATTERNS.trim();
   const command = skipBashPatterns ? shellCommandOf(payload.toolName, payload.toolInput) : '';
   if (command) {
-    // A bad user regex never throws here — getBashSkipPattern returns null, so the
-    // command is captured as if no pattern was set.
     const pattern = getBashSkipPattern(skipBashPatterns);
     if (pattern && pattern.test(command)) {
       return { ok: true, status: 'skipped', reason: 'bash_pattern_excluded' };
     }
   }
 
-  // #2736 — defense in depth: the hook handler already filters subagent
-  // observations before this HTTP call, but skip again here so any non-hook
-  // caller (direct API, future ingestion paths) is filtered before the
-  // queueObservation → provider request below.
   const agentSkip = shouldSkipAgentObservation(payload.agentId, payload.agentType, settings);
   if (agentSkip.skip) {
     return { ok: true, status: 'skipped', reason: agentSkip.reason };
@@ -231,8 +185,6 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     if (filePath && filePath.includes('session-memory')) {
       return { ok: true, status: 'skipped', reason: 'session_memory_meta' };
     }
-    // Endless Mode: Claude reading its own session record after a compaction.
-    // Observing it would send the whole session through the observer again.
     if (filePath && isInsideBottlesDir(filePath)) {
       return { ok: true, status: 'skipped', reason: 'endless_mode_bottle' };
     }
@@ -274,15 +226,6 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     ? stripMemoryTags(JSON.stringify(payload.toolResponse))
     : '{}';
 
-  // Dual-write: the durable `tool_uses` side index (v51) alongside — never
-  // instead of — the pending_messages → generator queue below. This is the one
-  // choke point both the PostToolUse hook route and the transcript-watch
-  // processor already funnel through, so the JSONL spine keeps its own path and
-  // no second capture surface exists to drift.
-  //
-  // Best-effort by construction: an observation must still be generated if the
-  // backup index write fails, so a throw here is logged and swallowed. Rows
-  // without a tool_use_id are skipped by upsertToolUse (nothing to de-dupe on).
   if (payload.toolUseId) {
     try {
       store.upsertToolUse({
@@ -311,8 +254,6 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
   }
 
   if (isExplicitMemoryWrite(payload.toolName)) {
-    // The explicit note is already stored. Its raw receipt above is useful,
-    // but observing the echo would duplicate it and buy another provider call.
     return { ok: true, status: 'skipped', reason: 'explicit_memory_write' };
   }
 
@@ -332,7 +273,6 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
     agentType: typeof payload.agentType === 'string' ? payload.agentType : undefined,
     toolUseId: typeof payload.toolUseId === 'string' ? payload.toolUseId : undefined,
   }, payload.enqueuedAtEpochMs);
-  // Enqueued: the hand-off point. Synchronously, before the generator kick.
   handoff.markHandedOff?.();
 
   await ensureGeneratorRunning?.(sessionDbId, 'observation');
@@ -342,11 +282,6 @@ export async function ingestObservation(payload: ObservationPayload, handoff: In
 }
 
 
-/**
- * Outcome of the session-scoped ingests (summarize, session end). `unknown_session`
- * is distinct from `skipped`: the session's init may simply not have landed yet,
- * so a durable caller (the hook spool drain) keeps the request and retries.
- */
 export type SessionIngestOutcome =
   | { status: 'accepted' }
   | { status: 'skipped'; reason: string }
@@ -354,15 +289,12 @@ export type SessionIngestOutcome =
 
 export interface SummarizePayload {
   contentSessionId: string;
-  /** Already normalized (normalizePlatformSource). */
   platformSource: string;
   lastAssistantMessage?: string;
   agentId?: string;
   observedModel?: string;
   observedBilling?: string;
-  /** The checkout, from hosts that cannot check exclusions themselves. */
   cwd?: string;
-  /** When the hook saw the Stop (hook spool entries only); see ObservationPayload. */
   enqueuedAtEpochMs?: number;
 }
 
@@ -380,18 +312,11 @@ export async function ingestSummarize(
 
   const store = dbManager.getSessionStore();
 
-  // Summarize only a session the worker knows. Creating a row here gave every
-  // idle turn of a session nothing else recorded (an excluded checkout, a
-  // skipped init) an empty-project row and a paid observer call (R5-1).
   const sessionDbId = store.findSessionDbIdByContentSessionId(contentSessionId, platformSource);
   if (sessionDbId === null) {
     return { status: 'unknown_session' };
   }
 
-  // An excluded checkout is never summarized, even one excluded after its
-  // session began (R5-1). A host that cannot check the user's exclusions
-  // itself sends its checkout; without one, the checkout the session was
-  // recorded in is checked.
   const requestCwd = typeof payload.cwd === 'string' ? payload.cwd.trim() : '';
   const checkoutCwd = requestCwd || store.getSessionCwd(sessionDbId);
   if (checkoutCwd) {
@@ -427,7 +352,6 @@ export async function ingestSummarize(
     ? stripMemoryTags(String(payload.lastAssistantMessage))
     : payload.lastAssistantMessage;
   const messageId = sessionManager.queueSummarize(sessionDbId, cleanedLastAssistantMessage, promptNumber, payload.enqueuedAtEpochMs);
-  // Enqueued: the hand-off point. Synchronously, before the generator kick.
   handoff.markHandedOff?.(messageId);
 
   await ensureGeneratorRunning?.(sessionDbId, 'summarize');
@@ -439,7 +363,6 @@ export async function ingestSummarize(
 
 export interface SessionEndPayload {
   contentSessionId: string;
-  /** Already normalized (normalizePlatformSource). */
   platformSource: string;
 }
 
@@ -454,14 +377,12 @@ export async function ingestSessionEnd(
     return { status: 'unknown_session' };
   }
 
-  // SessionEnd acknowledges capture; summaries use the normal summarize path.
   handoff.markHandedOff?.();
   return { status: 'accepted' };
 }
 
 export interface AdvisorCallsPayload {
   contentSessionId: string;
-  /** Already normalized (normalizePlatformSource). */
   platformSource: string;
   cwd?: string;
   transcriptPath?: string;
@@ -491,7 +412,6 @@ export async function ingestAdvisorCalls(
     return { status: 'skipped', reason: 'project_excluded' };
   }
 
-  // Keep the same project fallback as session init.
   const project = typeof cwd === 'string' && cwd.trim() ? (await getProjectContextAsync(cwd)).primary : 'unknown';
 
   const store = dbManager.getSessionStore();
@@ -501,8 +421,6 @@ export async function ingestAdvisorCalls(
   let duplicates = 0;
   let privateOnly = 0;
   for (const call of calls) {
-    // <private> content never reaches the database, the same rule as
-    // prompts and tool payloads. Advice that was entirely private is dropped.
     const advice = stripMemoryTags(call.advice).trim();
     if (!advice) {
       privateOnly++;
@@ -532,7 +450,6 @@ export async function ingestAdvisorCalls(
     }
   }
 
-  // Every call is recorded (synchronous bun:sqlite writes): the hand-off point.
   handoff.markHandedOff?.();
   logger.debug('WORKER', 'Advisor calls ingested', { contentSessionId, stored, duplicates, privateOnly });
   return { status: 'stored', stored, duplicates, privateOnly };

@@ -19,20 +19,6 @@ export interface ProjectMergeResult {
 
 class DryRunRollback extends Error {}
 
-/**
- * `memindex project merge <from> <into>` (plan-20 step 2): fold the memory
- * stored under project `from` into project `into`, e.g. the old per-folder keys
- * of directories a MEMINDEX_PROJECT_ENVIRONMENTS entry now groups.
- *
- * Nothing is rewritten. Rows keep their `project` and are stamped
- * `merged_into_project = into`, the alias every read path already honors, the
- * same way worktree adoption folds a worktree into its repository.
- * Chroma metadata is patched afterwards so semantic search follows; a failed
- * patch is retried by running the command again.
- *
- * Rows already merged somewhere else are left alone. Any SQL error rolls the
- * whole merge back and propagates.
- */
 export async function mergeProjectInto(opts: {
   from: string;
   into: string;
@@ -59,8 +45,6 @@ export async function mergeProjectInto(opts: {
     dryRun,
   };
 
-  // Resolved at call time, like resolveDbPath's other callers: the same
-  // database for the worker and the CLI, and one a test can point elsewhere.
   const dbPath = opts.dataDirectory ? path.join(opts.dataDirectory, 'memindex.db') : resolveDbPath();
   if (!existsSync(dbPath)) {
     throw new Error(`No memindex database at ${dbPath}`);
@@ -69,9 +53,6 @@ export async function mergeProjectInto(opts: {
   const chromaTargets: MergedIntoProjectTarget[] = [];
   const db = openConfiguredSqliteDatabase(dbPath);
   try {
-    // Already-merged rows stay eligible for the Chroma patch so a run whose
-    // patch failed after the SQL commit can be retried; the UPDATE itself only
-    // touches rows that are not merged anywhere yet.
     const patchable = (table: 'observations' | 'session_summaries') => db.prepare(
       `SELECT id FROM ${table}
         WHERE project = ? AND (merged_into_project IS NULL OR merged_into_project = ?)`
@@ -120,24 +101,13 @@ export async function mergeProjectInto(opts: {
   return result;
 }
 
-/** A large merge plus its Chroma patch can take a while; the CLI waits for it. */
 const WORKER_MERGE_TIMEOUT_MS = 10 * 60 * 1000;
 
-/**
- * `memindex project merge` from the CLI. The running worker holds the Chroma
- * writer lock, so a merge run in this process could update SQLite but never
- * Chroma: with a worker up, the merge runs inside it (POST /api/projects/merge).
- * This process runs it only when no worker answers (it is then the only
- * writer), or when the worker is an older one without that route. Any other
- * worker failure is raised rather than retried here, so a merge never runs
- * twice against two writers (gate P2-4).
- */
 export async function runProjectMergeCommand(
   opts: {
     from: string;
     into: string;
     dryRun?: boolean;
-    /** Data directory for the in-process fallback (tests). */
     dataDirectory?: string;
   },
   requestWorker: typeof workerHttpRequest = workerHttpRequest,

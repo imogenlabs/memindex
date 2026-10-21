@@ -1,16 +1,3 @@
-/**
- * Central installer error decision point. Every catch in installer paths routes
- * through `installerError(severity, ctx, summary)` instead of an ad-hoc
- * console.warn. The severity (from the taxonomy) decides what happens:
- *
- *   ABORT             -> write last-install-error.json, throw InstallAbortError
- *   FAIL_LOUD_PER_IDE -> record the failed IDE + a warning, continue
- *   WARN_CONTINUE     -> enqueue a warning to the summary, continue
- *
- * Warnings are NEVER printed live (a clack spinner would clobber them); they are
- * collected on the summary and flushed by `flushSummary` after the spinners.
- */
-
 import { mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import {
@@ -37,16 +24,11 @@ export class InstallAbortError extends Error {
 }
 
 export interface ErrorContext {
-  /** 'cursor', 'codex-cli', 'marketplace-npm-install', 'uv-install', etc. */
   component: string;
-  /** 'setup-runtime', 'ide-install', 'marketplace-deps', etc. */
   phase: string;
   cause: unknown;
-  /** Optional remediation override; defaults to the taxonomy's. */
   remediation?: string;
-  /** Raw stderr block to surface verbatim (e.g. an ERESOLVE conflict). */
   details?: string;
-  /** Override the IDE id recorded for FAIL_LOUD_PER_IDE (defaults to component). */
   ide?: string;
 }
 
@@ -71,10 +53,6 @@ function causeMessage(cause: unknown): string {
   return String(cause ?? '');
 }
 
-/**
- * Persist a structured record of the aborting failure for post-mortem. Best
- * effort: a failed write must never mask the original error.
- */
 function writeLastInstallError(
   category: ErrorCategory,
   ctx: ErrorContext,
@@ -95,15 +73,9 @@ function writeLastInstallError(
     mkdirSync(dataDir, { recursive: true });
     writeFileSync(join(dataDir, 'last-install-error.json'), JSON.stringify(payload, null, 2));
   } catch {
-    // Diagnostics are best-effort; never let them mask the real failure.
   }
 }
 
-/**
- * The single decision point. ABORT throws InstallAbortError (the top-level
- * handler prints + exits 1). Every other severity records to the summary and
- * returns.
- */
 export function installerError(
   severity: ErrorSeverity,
   ctx: ErrorContext,
@@ -144,11 +116,6 @@ export function installerError(
   }
 }
 
-/**
- * Print all collected WARN_CONTINUE / FAIL_LOUD warnings after the spinners
- * have stopped. ANSI is left to the caller's logger; here we keep it plain so
- * the same call works interactive and non-interactive.
- */
 export function flushSummary(
   summary: InstallSummary,
   emit: (line: string) => void,

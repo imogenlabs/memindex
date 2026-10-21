@@ -7,17 +7,6 @@ import {
   getDependencyStatus,
 } from '../../src/shared/dependency-health.js';
 
-/**
- * When the agent SDK spawns the resolved executable itself (the standalone
- * observer calls pass no cmd.exe wrapper), a missing binary (ENOENT) or a
- * Windows .cmd/.bat shim it cannot launch (EINVAL) is thrown from the query
- * loop. startSession must run that raw spawn error through classifyClaudeError
- * so a setup failure surfaces as `setup_required` instead of reaching
- * SessionRoutes unclassified and being retried on every later observation.
- *
- * bun's mock.module is process-global and sticky: snapshot each real module
- * and restore it in afterAll so these stubs never leak into later suites.
- */
 const actualAgentSdk = { ...(await import('@anthropic-ai/claude-agent-sdk')) };
 const actualFindClaude = { ...(await import('../../src/shared/find-claude-executable.js')) };
 const actualEnvManager = { ...(await import('../../src/shared/EnvManager.js')) };
@@ -86,7 +75,6 @@ function createSession(): ActiveSession {
     project: 'observer-project',
     platformSource: 'claude',
     userPrompt: 'run the project',
-    // modelOverride avoids reading a model from settings on disk.
     modelOverride: 'claude-sonnet-test',
     abortController: new AbortController(),
     generatorPromise: null,

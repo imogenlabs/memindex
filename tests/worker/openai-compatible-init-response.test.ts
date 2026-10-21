@@ -54,7 +54,6 @@ function makeSession(overrides: Partial<ActiveSession> = {}): ActiveSession {
   };
 }
 
-/** Answers every prompt — the init prompt included — with a valid observation. */
 class TestProvider extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
   protected readonly providerName = 'TestProvider';
   protected readonly syntheticIdPrefix = 'test';
@@ -83,7 +82,6 @@ class TestProvider extends OpenAICompatibleProvider<{ apiKey: string; model: str
   }
 }
 
-// The init prompt is a request of its own only with MEMINDEX_OBSERVE_BARE_PROMPTS=true.
 describe('OpenAICompatibleProvider init response', () => {
   let modeManagerSpy: ReturnType<typeof spyOn>;
   let storeObservations: ReturnType<typeof mock>;
@@ -137,11 +135,8 @@ describe('OpenAICompatibleProvider init response', () => {
 
     await provider.startSession(session);
 
-    // Both queries were answered with an observation, but only the reply to a
-    // real tool call is an observation of this session.
     expect(provider.queries).toBe(2);
     expect(storeObservations).toHaveBeenCalledTimes(1);
-    // The init reply still occupies its assistant turn, so roles alternate.
     expect(session.conversationHistory.map(message => message.role)).toEqual(['user', 'assistant', 'user', 'assistant']);
   });
 
@@ -180,8 +175,6 @@ describe('OpenAICompatibleProvider init response', () => {
 
     await provider.startSession(session);
 
-    // One reply per request: no in-provider retry and no transport pause. The
-    // queued batch goes back to pending for one more try in a fresh generation.
     expect(turns).toHaveBeenCalledTimes(2);
     expect(session.abortReason).toBe('output_retry:idle');
     expect(resetProcessingToPending).toHaveBeenCalled();

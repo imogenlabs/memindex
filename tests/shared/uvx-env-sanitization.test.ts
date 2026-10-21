@@ -4,11 +4,6 @@ import {
   stripForeignPythonEnv,
 } from '../../src/shared/uvx-env.js';
 
-// #3552 — an activated venv / conda shell must not leak its interpreter into
-// the uvx child, or chromadb imports the outer site-packages on top of uv's
-// and dies on a numpy ABI clash *silently* (the subprocess fails before the
-// MCP handshake, so semantic sync just stops).
-
 const POLLUTED_ENV = {
   PATH: '/usr/bin:/bin',
   VIRTUAL_ENV: '/home/u/.venvs/proj',
@@ -60,9 +55,6 @@ describe('stripForeignPythonEnv (#3552)', () => {
 });
 
 describe('stripForeignPythonEnv on Windows is case-insensitive (#3552)', () => {
-  // Windows env names are case-insensitive, so `PythonPath` IS `PYTHONPATH` to
-  // the OS and to CPython. An exact-uppercase delete would miss it entirely and
-  // the ABI clash fires anyway. Platform is injected so this runs off-Windows.
   const MIXED_CASE_ENV = {
     PATH: 'C:\\Windows\\System32',
     PythonPath: 'C:\\foreign-venv\\Lib\\site-packages',
@@ -82,8 +74,6 @@ describe('stripForeignPythonEnv on Windows is case-insensitive (#3552)', () => {
     for (const key of FOREIGN_PYTHON_ENV_VARS) {
       expect(remaining).not.toContain(key.toLowerCase());
     }
-    // Not a foreign-Python variable — `virtualenv` is a distinct name, not a
-    // case variant of VIRTUAL_ENV, so it must survive.
     expect(env.virtualenv).toBe('C:\\decoy');
     expect(env.PATH).toBe('C:\\Windows\\System32');
   });
@@ -114,7 +104,3 @@ describe('stripForeignPythonEnv on Windows is case-insensitive (#3552)', () => {
   });
 });
 
-// The env that actually reaches chroma-mcp is asserted end-to-end against the
-// real uvx spawn in tests/services/sync/chroma-mcp-manager-singleton.test.ts
-// ("never passes a foreign Python interpreter to the uvx child"). That is the
-// test that proves #3552 is fixed; the cases above pin the shared rule itself.
