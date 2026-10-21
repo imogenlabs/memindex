@@ -1,6 +1,6 @@
 # Qoder
 
-MemIndex includes a Qoder plugin, but a verified public installation path is not available here. Qoder is not a target in the main MemIndex installer.
+Public Qoder setup is coming. MemIndex includes Qoder plugin files, but a verified public installation path is not available here. Qoder is not a target in the main MemIndex installer.
 
 This documentation does not provide a Qoder installation command. The presence of plugin files does not establish a public package or marketplace listing.
 

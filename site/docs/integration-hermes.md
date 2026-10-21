@@ -1,6 +1,6 @@
 # Hermes Agent
 
-Hermes can save prompts, tool activity and its own memory notes in MemIndex. It receives recent project work at session start and matching notes as you ask new questions.
+Hermes can save prompts, tool activity and its own memory notes in MemIndex. It receives recent project work at session start and can receive matching notes as you ask new questions.
 
 ## Set up
 
@@ -12,15 +12,13 @@ npx memindex install --ide hermes
 
 The installer places the provider in `plugins/memindex/` inside your Hermes folder and selects it in that folder's `config.yaml`. The folder is `~/.hermes` on macOS and Linux and `%LOCALAPPDATA%\hermes` on Windows. `HERMES_HOME` changes it.
 
-It also adds MemIndex's search tools. An existing `mcp_servers.memindex` entry that you created is left alone.
+It also adds MemIndex's search tools when the installed search files are available. If setup reports missing search files, rerun the main installer to restore them. An existing `mcp_servers.memindex` entry that you created is left alone; check that it connects to the memory store you intend to use.
 
 Start a new Hermes session after setup.
 
 ## Use it
 
-Work normally. Hermes sends each prompt and tool result to MemIndex. Memory notes that Hermes adds or replaces are saved there too.
-
-Hermes's built-in memory files remain in use. MemIndex adds searchable project history alongside them.
+Work normally. Hermes sends prompts and tool results to MemIndex, subject to your privacy and project settings. Its memory tools and MemIndex searches are left out of tool recording. Memory notes that Hermes adds or replaces are saved separately.
 
 Ask Hermes to find a past decision:
 

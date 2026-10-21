@@ -42,6 +42,6 @@ Set `syncMemoryFile` to `false` to stop adding saved context to prompts. Despite
 
 Use `/memindex_status` to check the connection. Then do a small task with a tool call. Search for it after MemIndex processes the work.
 
-This integration connects to a MemIndex worker. If OpenClaw runs in a container, set its `workerHost` and `workerPort` so it can reach that worker.
+This integration connects to a MemIndex worker. If OpenClaw runs in a container, set its `workerHost` and `workerPort` so it can reach that worker. OpenClaw must also be able to read that worker's `worker-secret` file from its MemIndex data folder. Use `MEMINDEX_DATA_DIR` to select that folder when it is mounted at a different path in the container. Host and port settings alone do not authorize recording.
 
 See [Troubleshooting](troubleshooting.md) and [Privacy](privacy.md).
