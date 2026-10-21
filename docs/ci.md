@@ -1,25 +1,53 @@
-# CI
+# Continuous integration reference
 
-`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`.
-Jobs:
+| Field | Value |
+|---|---|
+| Document | ci.md |
+| Audience | Developer |
+| Topic type | Reference |
+| Applies to | MemIndex built from the source commit 5ba69b03 |
+| Verified against | 5ba69b03 |
+| Status | Current |
 
-- **typecheck · build · bundle-size**: compiles the project and checks bundle sizes.
-- **test suite (shard 1/4 to 4/4)**: the unit and integration tests, split four ways with `bun test --shard`.
-- **coverage floor gate**: see [coverage-gate.md](coverage-gate.md).
-- **tests on macOS**: the full suite again on a Mac runner.
-- **postgres-backed tests**: the server tests against a real Postgres.
-- **server-runtime e2e (docker · pg + valkey)**: runs the server in Docker with Postgres and Valkey.
-- **chroma round-trip · worker-recycle orphan gate**: checks that a Chroma round trip works and that recycling the worker leaves no orphan processes.
-- **clean-room dependency closure smoke**: checks that the package works with only the dependencies it declares.
-- **agent-cost-report skill (Python)**: tests for the Python skill.
+## 1. Purpose and scope
 
-## Shard floors
+This document lists the jobs that `.github/workflows/ci.yml` runs and the rule for the test-count floors. It does not describe the release workflow.
 
-Each test shard must run at least a minimum number of tests (`min_tests` in the
-workflow), so a run that stops early cannot pass. The floor sits about 5% under
-the count measured in CI. Adding or removing test files moves the shard
-boundaries, so measure all four shards and reset the floors together.
+## 2. Terms used in this document
 
-## Runners
+| Term | Meaning |
+|---|---|
+| Shard | One of four parts of the test suite. `bun test --shard` splits the test files. |
+| Floor | The lowest number of tests that a shard MUST run. |
 
-Pull requests from forks are kept off the self-hosted runners.
+The full definitions are in [glossary.md](glossary.md).
+
+## 3. Jobs
+
+The workflow runs on every pull request and on every push to `main`.
+
+| Job | What it checks |
+|---|---|
+| typecheck · build · bundle-size | The project compiles and the bundle sizes stay inside their limits. |
+| test suite (shard 1/4 to 4/4) | The unit and integration tests, split four ways. |
+| coverage floor gate | Coverage floors. See [coverage-gate.md](coverage-gate.md). |
+| tests on macOS | The full suite on a Mac runner. |
+| postgres-backed tests | The server tests against a real Postgres. |
+| server-runtime e2e (docker · pg + valkey) | The server runs in Docker with Postgres and Valkey. |
+| chroma round-trip · worker-recycle orphan gate | A Chroma round trip works. Recycling the worker leaves no orphan process. |
+| clean-room dependency closure smoke | The package works with only the dependencies that it declares. |
+| agent-cost-report skill (Python) | The tests of the Python skill. |
+
+## 4. Shard floors
+
+1. Each shard MUST run at least `min_tests` tests. The value is in the workflow file.
+2. A floor sits about 5% under the count that CI measured.
+3. A change that adds or removes test files moves the shard boundaries. Measure all four shards and reset the four floors together.
+
+## 5. Runners
+
+Pull requests from forks MUST NOT run on the self-hosted runners.
+
+## 6. Source
+
+`.github/workflows/ci.yml`.

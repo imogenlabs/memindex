@@ -1,0 +1,1810 @@
+# MemIndex command-line reference
+
+| Field | Value |
+|---|---|
+| Document | cli.md |
+| Audience | Operator, Developer, Administrator |
+| Topic type | Reference |
+| Applies to | MemIndex built from the source commit 5ba69b03 |
+| Verified against | 5ba69b03 |
+| Status | Current |
+
+## 1. Purpose and scope
+
+This document describes the 29 commands of the `memindex` program. It gives the syntax, parameters, behavior, output, errors, side effects and security facts of each command. It does not describe the worker HTTP routes, the settings keys, the hook payloads or the server routes. Read [worker-api.md](worker-api.md), [settings.md](settings.md), [hooks-and-integrations.md](hooks-and-integrations.md) and [server-api.md](server-api.md) for those.
+
+## 2. Terms used in this document
+
+| Term | Meaning |
+|---|---|
+| observation | One stored note about work an agent did in a session. |
+| session | One run of an agent in one project. |
+| project | The name MemIndex files observations under. It is derived from a folder or a git repository. |
+| worker | The local background process that stores observations and answers search on this computer. |
+| server | The shared MemIndex runtime that stores observations for a team in Postgres behind API keys. |
+| team | A group of people that share one server. Every API key belongs to a team. |
+| API key | A secret that starts with `mi_`. It authorizes a hook or a tool against a server. |
+| runtime | The storage mode of an install: `worker` (local) or `server` (shared). |
+| provider | The model service that writes observations from raw events. |
+| integration | The files that connect one editor or agent to MemIndex. |
+| hook | A command that an editor or agent runs on an event and that sends the event to MemIndex. |
+| plugin | The MemIndex package that Claude Code loads. The installer copies it to the plugin directory. |
+| data directory | The folder `~/.memindex`, or the folder set by `MEMINDEX_DATA_DIR`. |
+| vector index | The search index that finds observations by meaning. It is stored in the data directory. |
+| MCP | Model Context Protocol, the protocol editors use to call tools. |
+| Postgres | The database a server uses. |
+
+## 3. How the command runs
+
+### 3.1 Invocation
+
+Run a command without a prior install:
+
+```
+npx memindex <command> [options]
+```
+
+The package declares the binary `memindex`. After a global install, run `memindex <command>`. This document writes every command with the `npx memindex` prefix, as the program help does.
+
+### 3.2 Requirements
+
+1. The launcher runs on Node 20.12 or later.
+2. These commands run the worker script under Bun: `start`, `stop`, `restart`, `status`, `hook`, `adopt`, `project`, `cleanup`, `import`, `export`, `memory`, `transcript`, `server start`, `server stop`, `server restart`, `server status`, `server api-key`. They print "Bun not found." and exit 1 when Bun is missing.
+3. `npx memindex install` installs Bun.
+4. The commands `start`, `stop`, `restart`, `status`, `search`, `adopt`, `project`, `cleanup`, `transcript`, `memory`, `server` and `worker` MUST find an installed plugin. Without one they print "memindex is not installed." and exit 1.
+
+### 3.3 First-word rules
+
+1. With no argument, the program runs `install`.
+2. If the first word starts with `-` and is not `-h`, `--help`, `-v` or `--version`, the program runs `install` with the whole line as its options.
+3. `-h`, `--help` and `help` print the help text. `-v`, `--version` and `version` print the version.
+4. For `install`, `update`, `upgrade`, `uninstall`, `remove`, `repair`, `prune`, `start`, `stop`, `restart`, `import` and `export`, the words `-h` or `--help` anywhere after the command name print the help text. The command does not run.
+5. Command names are not case-sensitive.
+6. An unknown command prints `Unknown command: <name>` and exits 1.
+7. An error that no command handles prints `Fatal error: <message>` and exits 1.
+
+The program has no option that applies to every command.
+
+### 3.4 Data locations
+
+| Item | Location |
+|---|---|
+| Data directory | `~/.memindex` (set `MEMINDEX_DATA_DIR` to change it) |
+| Database | `memindex.db` in the data directory |
+| Settings | `settings.json` in the data directory |
+| Worker address | `127.0.0.1`, port `38700` plus (your user id modulo 100). `MEMINDEX_WORKER_HOST` and `MEMINDEX_WORKER_PORT` override it. |
+| Server base URL for the server runtime | `http://127.0.0.1:38877` |
+| Plugin directory | `plugins` under `~/.claude`, or under `CLAUDE_CONFIG_DIR` when that variable is set |
+
+### 3.5 Integration identifiers
+
+The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+
+These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code` to `t3code`; `pi-mono` to `pi`; `deepseek-harness` to `dsh`.
+
+## 4. Command index
+
+| Command | Synopsis | Entry |
+|---|---|---|
+| `install` | Install the plugin and set up integrations, provider and runtime. | 5.1 |
+| `update` | Reinstall from the newest release and keep saved settings. | 5.2 |
+| `repair` | Rebuild the runtime and the plugin dependencies. | 5.3 |
+| `uninstall` | Remove the plugin and every integration. Keep the data directory. | 5.4 |
+| `version` | Print the version. | 5.5 |
+| `help` | Print the command list. | 5.6 |
+| `start` | Start the worker. | 5.7 |
+| `stop` | Stop the worker. | 5.8 |
+| `restart` | Restart the worker and verify the new process. | 5.9 |
+| `status` | Show whether the worker runs. | 5.10 |
+| `doctor` | Check the install and the runtime. | 5.11 |
+| `prune` | Delete superseded plugin versions from the cache. | 5.12 |
+| `telemetry` | Show, enable or disable anonymous usage analytics. | 5.13 |
+| `server` | Run the server runtime and its operator tools. | 5.14 |
+| `worker` | Alias for `start`, `stop`, `restart` and `status`. | 5.15 |
+| `search` | Search observations from the terminal. | 5.16 |
+| `mcp` | Run the stdio MCP search server. | 5.17 |
+| `hook` | Run one hook event. | 5.18 |
+| `adopt` | Fold merged or removed git worktrees into the parent project. | 5.19 |
+| `project` | Fold one project into another (`project merge`). | 5.20 |
+| `cleanup` | Run the one-time observer-session cleanup. | 5.21 |
+| `import` | Copy memory from an earlier memory plugin or an export file. | 5.22 |
+| `export` | Save memory to a file that `import` reads. | 5.23 |
+| `transcript` | Watch or import session transcripts. | 5.24 |
+| `memory` | Store Claude Code memory notes as observations (`memory ingest`). | 5.25 |
+| `antigravity-cli` | Manage hooks and MCP search for the Antigravity CLI. | 5.26 |
+| `kimi` | Manage hooks and MCP search for Kimi Code. | 5.27 |
+| `t3` | Check or disable MemIndex in T3 Code. | 5.28 |
+| `pi` | Manage the Pi extension. | 5.29 |
+
+## 5. Command reference
+
+### 5.1 install
+
+**Name:** `install`
+
+**Synopsis:** Installs the plugin, registers it with Claude Code, installs the runtime, sets up integrations, saves the provider, and starts the worker.
+
+**Syntax:**
+
+```
+npx memindex [install] [--ide <id>] [--provider <name>] [--model <id>]
+              [--runtime worker|server] [--server-url <url>] [--dsh-profile <name>]
+              [--no-auto-start] [--disable-auto-memory]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--ide` | string | No | Chosen at a prompt on a terminal. `claude-code` when no terminal is attached. | MUST be an identifier from section 3.5. |
+| `--provider` | string | No | Chosen at a prompt on a terminal. Without a terminal: the provider saved in settings, or `claude` on a fresh install. | One of `claude`, `codex`, `gemini`, `openrouter`, `host`. |
+| `--model` | string | No | None. | With `claude`: one of `claude-haiku-4-5-20251001`, `claude-sonnet-5`, `claude-opus-4-8`. Any id is accepted when the Claude authentication method is `gateway`. With `codex`: saved as `MEMINDEX_CODEX_MODEL`; MUST NOT be empty. |
+| `--runtime` | string | No | `worker` | `worker` or `server`. |
+| `--server-url` | string | No | `http://127.0.0.1:38877` | A base URL. The MCP endpoint is the URL plus `/mcp`. |
+| `--dsh-profile` | string | No | `web` | Used only for the `dsh` integration. |
+| `--no-auto-start` | flag | No | Off | None. |
+| `--disable-auto-memory` | flag | No | Off | Sets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` in Claude Code settings. |
+
+The command ignores unknown options. `--provider host` sets up the host editor observer: `cursor`, or `grok-bot` when `--ide grok-bot` is set. The integrations `pi` and `dsh` MUST NOT be combined with `--runtime server`.
+
+**Behavior:**
+
+1. Check the flags. A bad `--provider`, `--runtime` or `--ide` value exits 1.
+2. On a terminal, show the banner. Ask "Overwrite existing installation?" when an install exists.
+3. Select integrations: the `--ide` value, a prompt on a terminal, or `claude-code` without a terminal.
+4. Select the runtime from `--runtime` or a prompt. Without a terminal and without `--runtime`, use `worker`.
+5. For `--runtime server`, save the runtime and the server URL. Print the `docker compose up -d postgres valkey memindex-server memindex-worker` command. The command does not run it. Provision a hook API key only when `MEMINDEX_SERVER_DATABASE_URL` is set.
+6. Stop a running worker so that it does not outlive the file overwrite. When another process holds the worker port, the command prints a warning and continues.
+7. Copy the plugin to the plugin directory and to the versioned cache. Register the marketplace and the plugin. Set `enabledPlugins["memindex@memindex"]` to `true` in Claude Code settings.
+8. Check Bun and uv and install them when missing. Install the plugin dependencies. Download the tree-sitter command-line tool. A failure of the download prints a warning only.
+9. Set up each selected integration. A failure of one integration does not stop the others.
+10. Apply the auto-memory choice (Claude Code only). Without a terminal and without `--disable-auto-memory`, leave Claude Code memory enabled.
+11. Save the provider. With `claude`, use the logged-in Claude account and clear the `ANTHROPIC_*` values in the file `.env` of the data directory. With `codex`, print "Run `codex login` before starting the worker." With `gemini` or `openrouter`, use the saved key or ask for it on a terminal.
+12. Without a terminal, `gemini` and `openrouter` MUST have a key saved in settings or exported as `MEMINDEX_GEMINI_API_KEY` or `MEMINDEX_OPENROUTER_API_KEY`. Otherwise the install aborts.
+13. Start the worker, unless `--no-auto-start` is set, no terminal is attached, or the runtime is `server`.
+14. On the worker runtime, offer to run `import` when an earlier memory plugin folder exists.
+15. On a terminal, ask whether to enable telemetry. Print the next steps and the viewer link.
+
+**Output:** Task lines per step and a summary block with `Version`, `Plugin dir` and `IDEs`. The status line is `Installation Complete` or `Installation Partial`. On abort: `Installation Aborted: <category>`, the remediation and the cause.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Unknown `--provider` | `Unknown --provider: <value>. Allowed: claude, codex, gemini, openrouter, host`. Exit 1. |
+| Unknown `--runtime` | `Unknown --runtime: <value>. Allowed: worker, server`. Exit 1. |
+| Unknown `--ide` | Lists the available identifiers. Exit 1. |
+| Unknown Claude model | Error that lists the three allowed model ids. |
+| Provider key missing, no terminal | Install aborts. Exit 1. |
+| An integration fails, no terminal | `Installation Partial`. Exit 1. |
+| An abort-level step fails | `Installation Aborted`. Exit 1. |
+| User cancels the overwrite prompt | `Installation cancelled.` Exit 0. |
+
+**Side effects:**
+
+| Path | Change |
+|---|---|
+| `plugins/marketplaces/memindex/` in the plugin directory | Plugin copy and dependencies. |
+| `plugins/cache/memindex/memindex/<version>/` | Versioned plugin copy, install marker, tree-sitter tool. |
+| `known_marketplaces.json`, `installed_plugins.json` in the plugin directory | Registration. |
+| `settings.json` in the Claude config directory | `enabledPlugins["memindex@memindex"]`. With `--disable-auto-memory`: `env.CLAUDE_CODE_DISABLE_AUTO_MEMORY`. |
+| `settings.json` in the data directory | Provider, model, runtime, server URL and server key. An unreadable file is moved aside and a new file starts. |
+| `.env` in the data directory | `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` set to empty (provider `claude`). |
+| `last-install-error.json` in the data directory | Written when a step fails. `doctor` reads it. |
+| Files of each integration | See [hooks-and-integrations.md](hooks-and-integrations.md). |
+
+The command also starts the worker process and downloads Bun, uv and the plugin dependencies.
+
+**Security:** The command writes provider keys to `settings.json` in the data directory. The server key is saved with file mode 0600. The command does not copy exported environment secrets to disk. Only the provider you choose receives observation content.
+
+**Example:**
+
+```
+npx memindex install --ide claude-code --provider claude --model claude-haiku-4-5-20251001
+```
+
+Result: `memindex installed successfully!`
+
+**Related:** 5.2, 5.3, 5.4, 5.7, 5.22.
+
+### 5.2 update
+
+**Name:** `update` (alias `upgrade`)
+
+**Synopsis:** Reinstalls from the newest release and keeps the saved provider.
+
+**Syntax:**
+
+```
+npx memindex@latest update
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. Run the `install` flow with no options.
+2. Without a terminal, keep the provider saved in settings. The command uses `claude` only when no provider is saved.
+
+You SHOULD use `@latest` so that `npx` fetches the newest release instead of a cached copy.
+
+**Output:** The same as `install`.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Saved provider is `gemini` or `openrouter` with no key, no terminal | Aborts. Exit 1. |
+| Any `install` error | The same as `install`. |
+
+**Side effects:** The same as `install`.
+
+**Security:** The same as `install`.
+
+**Example:**
+
+```
+npx memindex@latest update
+```
+
+**Related:** 5.1.
+
+### 5.3 repair
+
+**Name:** `repair`
+
+**Synopsis:** Rebuilds the runtime and the plugin dependencies without changing settings or integrations.
+
+**Syntax:**
+
+```
+npx memindex repair
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. Check Bun and uv. Install them when missing.
+2. Recreate the versioned plugin cache when `package.json` is missing there.
+3. Reinstall the plugin dependencies in the cache.
+4. Download the tree-sitter command-line tool. A failure here aborts the repair.
+5. Write the install marker.
+6. Copy the plugin to the marketplace directory again. Reinstall its dependencies. Write its install markers.
+
+**Output:** `memindex repair`, task lines, then `memindex repair complete.`
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| An abort-level step fails | `Repair Aborted: <category>`, the remediation and the cause. Exit 1. |
+
+**Side effects:** Rewrites the plugin cache and the marketplace directory. Downloads dependencies. Does not change `settings.json`.
+
+**Security:** None beyond the downloads.
+
+**Example:**
+
+```
+npx memindex repair
+```
+
+Result: `memindex repair complete.`
+
+**Related:** 5.1, 5.11.
+
+### 5.4 uninstall
+
+**Name:** `uninstall` (alias `remove`)
+
+**Synopsis:** Removes the plugin and every integration. Keeps the data directory.
+
+**Syntax:**
+
+```
+npx memindex uninstall
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. On a terminal, ask "Are you sure you want to uninstall memindex?" (default no). When nothing is installed and no terminal is attached, print "Nothing to do." and stop.
+2. Stop the worker. Wait 10 seconds at most. A worker that stays alive is named by process id, and the cleanup continues.
+3. When the saved runtime is `server`, print `docker compose down -v --remove-orphans` for the bundled stack. The command does not run it. Remove `MEMINDEX_RUNTIME`, `MEMINDEX_SERVER_URL`, `MEMINDEX_SERVER_API_KEY`, `MEMINDEX_SERVER_PROJECT_ID` and `MEMINDEX_SERVER_PREVIOUS_API_KEY_ID` from `settings.json` in the data directory.
+4. Remove the DeepSeek Harness plugin. When this fails, keep the marketplace directory and set exit code 1.
+5. Remove the marketplace directory, the plugin cache, the marketplace registration and the plugin registration.
+6. Remove `enabledPlugins["memindex@memindex"]` from Claude Code settings. Remove `env.CLAUDE_CODE_DISABLE_AUTO_MEMORY` when its value is `1`.
+7. Remove each line that starts with `alias memindex=` from `~/.bashrc`, `~/.zshrc` and the PowerShell profile `Documents/PowerShell/Microsoft.PowerShell_profile.ps1`.
+8. Remove copies of the package in the `npx` cache, the folders `mcp-logs-plugin-memindex-*` in `~/.cache/claude-cli-nodejs`, and `~/.claude/plugins/data/memindex-memindex`.
+9. Remove the integrations for T3 Code, Pi, Windsurf, OpenCode, OpenClaw, Codex CLI, Antigravity CLI, Kimi Code, OMP and Hermes Agent.
+
+**Output:** Task lines, one "removed" line per integration, a note that the data directory is kept, and `memindex has been uninstalled.`
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| DeepSeek Harness cleanup fails | Message names the failure. Exit 1. The other integrations are still removed. |
+| User declines the prompt | `Uninstall cancelled.` Exit 0. |
+
+**Side effects:** Deletes the files listed in Behavior. Stops the worker.
+
+**Security:** The command does not delete the data directory. It holds all observations. You MUST run `rm -rf ~/.memindex` yourself to delete them.
+
+**WARNING:** The command `rm -rf ~/.memindex` deletes all stored observations. The deletion is permanent.
+
+**Example:**
+
+```
+npx memindex uninstall
+```
+
+**Related:** 5.1.
+
+### 5.5 version
+
+**Name:** `version` (also `-v` and `--version`)
+
+**Synopsis:** Prints the plugin version.
+
+**Syntax:**
+
+```
+npx memindex version
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. Read `version` from `plugin/.claude-plugin/plugin.json`. When the file is absent or has no version, read `package.json`.
+2. Print it.
+
+**Output:** One line with the version, for example `13.37.0`.
+
+**Errors:** None.
+
+**Side effects:** None.
+
+**Security:** None.
+
+**Example:** `npx memindex version` prints `13.37.0`.
+
+**Related:** 5.6.
+
+### 5.6 help
+
+**Name:** `help` (also `-h` and `--help`)
+
+**Synopsis:** Prints the command list and the integration identifiers.
+
+**Syntax:**
+
+```
+npx memindex help
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. Print the help text with the version, the install commands, the runtime commands and the integration identifiers.
+
+**Output:** The help text. Exit 0.
+
+**Errors:** None.
+
+**Side effects:** None.
+
+**Security:** None.
+
+**Example:** `npx memindex --help` prints a header line `memindex v13.37.0 — persistent memory for AI coding assistants`, then the command groups.
+
+**Related:** 5.5.
+
+### 5.7 start
+
+**Name:** `start`
+
+**Synopsis:** Starts the worker.
+
+**Syntax:**
+
+```
+npx memindex start
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. Find the installed plugin and Bun. Exit 1 when either is missing.
+2. Run the worker script with the argument `start`.
+3. When the saved runtime is `server`, print `ready` and start nothing.
+4. When the plugin is disabled in Claude Code settings (`enabledPlugins["memindex@memindex"]` is `false`), start nothing and exit 0.
+5. Otherwise start the worker on the configured port and wait for it to answer.
+
+**Output:** One JSON line with the fields `continue`, `status` and `suppressOutput`. `status` is `ready` or `error`. A `message` field appears when the worker is still warming ("Worker started; still warming up") or fails ("Failed to start worker: <reason>").
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Plugin not installed | `memindex is not installed.` Exit 1. |
+| Bun not found | `Bun not found.` Exit 1. |
+| Worker script missing | `Worker script not found at: <path>`. Exit 1. |
+| Worker does not start | JSON line with `"status":"error"`. Exit 0. |
+
+The exit code is 0 when the worker script runs. You MUST read the `status` field.
+
+**Side effects:** Starts the worker process. Writes `worker.pid` and the log folder `logs` in the data directory. Creates the database on the first run.
+
+**Security:** The worker listens on `127.0.0.1` unless `MEMINDEX_WORKER_HOST` changes it. The command removes host-tool variables and Anthropic credentials from the environment it passes to the worker. The worker reads the credentials again from `.env` in the data directory when it makes a model call.
+
+**Example:**
+
+```
+npx memindex start
+```
+
+Result: `{"continue":true,"status":"ready","suppressOutput":true}`
+
+**Related:** 5.8, 5.9, 5.10, 5.15.
+
+### 5.8 stop
+
+**Name:** `stop`
+
+**Synopsis:** Stops the worker.
+
+**Syntax:**
+
+```
+npx memindex stop
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. Read the process id of the worker on the configured port.
+2. Ask the worker to shut down over HTTP.
+3. Wait for the port to free. The limit is 15 seconds (longer on Windows).
+4. Delete `worker.pid` when it belongs to the stopped process.
+
+**Output:** None on the terminal. The worker log records `Worker stopped successfully`.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Plugin or Bun missing | As in 5.7. Exit 1. |
+| Port still held after the wait | A warning in the worker log. Exit 0. |
+
+The exit code is 0 when no worker runs.
+
+**Side effects:** Ends the worker process. Deletes `worker.pid` when the process owned it.
+
+**Security:** None.
+
+**Example:** `npx memindex stop`
+
+**Related:** 5.7, 5.9.
+
+### 5.9 restart
+
+**Name:** `restart`
+
+**Synopsis:** Restarts the worker and verifies the new process.
+
+**Syntax:**
+
+```
+npx memindex restart
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. Read the old process id.
+2. Ask the worker to restart. The old worker starts its successor when it frees the port.
+3. If the successor does not appear, wait for the port to free and start a worker from the command.
+4. Check `/api/health` for 30 seconds. The new worker MUST have a different process id and the version of this package.
+
+**Output:** On success: `Worker restart verified (pid: <n>, version: <v>)`.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| New worker not verified in 30 seconds | `Worker restart verification failed (old pid: <n>, expected version: <v>, spawned script: <path>); <what was seen>`. Exit 1. |
+| Spawn fails | `Failed to spawn worker daemon during restart.` Exit 1. |
+
+**Side effects:** Ends and starts worker processes. Rewrites `worker.pid`.
+
+**Security:** None.
+
+**Example:** `npx memindex restart` prints `Worker restart verified (pid: 12345, version: 13.37.0)`.
+
+**Related:** 5.7, 5.8.
+
+### 5.10 status
+
+**Name:** `status`
+
+**Synopsis:** Shows whether the worker runs.
+
+**Syntax:**
+
+```
+npx memindex status
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. Request `/api/health` from the worker. The wait limit is 3 seconds.
+2. When the answer has a process id, print the facts.
+3. When the port is in use but health does not answer, print that the worker is wedged or booting.
+4. Otherwise print that the worker is not running.
+
+**Output:** `Worker is running`, then the lines `PID`, `Port`, `Version`, `Uptime` (seconds) and `Worker path`, then a dependency hint and queue counts when they apply. Other outputs: `Worker port <n> is in use but health is unreachable (worker may be wedged or still booting)` and `Worker is not running`.
+
+**Errors:** Plugin or Bun missing: exit 1 as in 5.7. Every worker state exits 0.
+
+**Side effects:** None.
+
+**Security:** None.
+
+**Example:**
+
+```
+npx memindex status
+```
+
+Result: `Worker is running`, `  PID: 12345`, `  Port: 38777`.
+
+**Related:** 5.7, 5.11.
+
+### 5.11 doctor
+
+**Name:** `doctor`
+
+**Synopsis:** Checks every layer of the install and the runtime. It changes nothing.
+
+**Syntax:**
+
+```
+npx memindex doctor
+```
+
+**Parameters:** None.
+
+**Behavior:** Run these checks in order. Print one line per check with `✓` (ok), `!` (warning) or `✗` (failure).
+
+| Check | Required | Failure or warning |
+|---|---|---|
+| Bun runtime | Yes | `bun` not found. |
+| uv (vector search) | No | `uv` not found. The vector index is off. |
+| Plugin installed | Yes | No plugin root, or missing dependencies. Run `repair`. |
+| tree-sitter CLI | No | Missing or unusable. `smart_search` and `smart_outline` are off. |
+| Marketplace runtime | Only when the marketplace copy is the active plugin root | Dependencies or install marker missing or stale. |
+| Marketplace manifest | No | `.claude-plugin/marketplace.json` missing. |
+| Worker daemon | No | No answer from `/api/health` within 3 seconds, or unhealthy. |
+| Chroma child exits, Chroma prewarm, Chroma collection | No | The worker reports vector-index crashes, a paused or stopped uv prewarm, or a rebuilt collection. |
+| Git Bash (Windows) | Yes, Windows only | Git for Windows bash not reachable. |
+| Last install error | No | `last-install-error.json` exists in the data directory. |
+| Chroma processes | No | Orphaned vector-index processes exist. Not checked on Windows. |
+
+**Output:** The check lines, then `All required checks passed.` or `<n> required check(s) failed — see remediation above.`
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| A required check fails | Exit 1. |
+| All required checks pass | Exit 0. A stopped worker never fails the run. |
+
+**Side effects:** None. The command only reads files and calls `/api/health` and `/api/admin/doctor`.
+
+**Security:** The command prints paths and versions. It prints no key.
+
+**Example:**
+
+```
+npx memindex doctor
+```
+
+**Related:** 5.3, 5.10.
+
+### 5.12 prune
+
+**Name:** `prune`
+
+**Synopsis:** Deletes superseded plugin versions from the cache.
+
+**Syntax:**
+
+```
+npx memindex prune [--dry-run] [--keep <n>]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--dry-run` | flag | No | Off | Print the plan. Delete nothing. |
+| `--keep` | integer | No | 2 | A whole number of 1 or more. |
+
+**Behavior:**
+
+1. Read the version folders in `plugins/cache/memindex/memindex/`.
+2. Keep the newest `n` usable versions.
+3. Also keep: the version a live worker reports, the version in `installed_plugins.json`, the version the worker resolver launches, and the newest version whose dependencies are complete.
+4. Do not count folders marked `.orphaned_at` toward `n`.
+5. When a worker runs and its version is unreadable, remove nothing.
+6. Delete the other versions. Report each version that the command fails to delete, with the reason.
+
+**Output:** `Cache root`, `Keeping`, `Protected`, `Keep`, `Would remove` (dry run) or `Kept` and `Removed`, then `Pruned <n> stale version(s).`
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Unknown argument | `Unknown argument: <arg>` and the usage line. Exit 1. Nothing is deleted. |
+| Bad `--keep` value | `Invalid --keep value: <value>. Use a whole positive integer.` Exit 1. |
+
+**Side effects:** Deletes version folders in the plugin cache.
+
+**Security:** None.
+
+**Example:**
+
+```
+npx memindex prune --dry-run
+```
+
+**Related:** 5.1, 5.11.
+
+### 5.13 telemetry
+
+**Name:** `telemetry`
+
+**Synopsis:** Shows, enables or disables anonymous usage analytics. Analytics are off by default.
+
+**Syntax:**
+
+```
+npx memindex telemetry [status|enable|disable]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| subcommand | string | No | `status` | `status`, `enable` or `disable`. |
+
+**Behavior:**
+
+1. `status`: print the state, the deciding setting, the install id and the config path. The command never creates the file.
+2. `enable`: require a terminal. Show every event name and field. Ask for confirmation. Save `enabled: true` and the install id.
+3. `disable`: save `enabled: false`. Keep the install id.
+
+Order of precedence for the state: `DO_NOT_TRACK`, then `MEMINDEX_TELEMETRY`, then the missing `MEMINDEX_TELEMETRY_KEY`, then the file, then the default (off). MemIndex ships no analytics key. No event leaves the computer unless you set `MEMINDEX_TELEMETRY_KEY` and enable telemetry.
+
+**Output:** `Telemetry: ENABLED` or `Telemetry: DISABLED`, `Decided by:`, `Install ID:`, `Config file:`, `Docs:`.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| `enable` without a terminal | `telemetry enable requires an interactive terminal (consent prompt).` Exit 1. |
+| Unknown subcommand | Usage text. Exit 1. |
+| `DO_NOT_TRACK` is set | Telemetry stays off after `enable`. The command prints a warning. |
+
+**Side effects:** `enable` and `disable` write `telemetry.json` in the data directory.
+
+**Security:** Events carry a random install id. The code states these items are never collected: prompts or conversation content, file paths, source code, project names, git remotes, search queries, error messages, IP addresses, hardware identifiers, environment values and email addresses.
+
+**Example:**
+
+```
+npx memindex telemetry disable
+```
+
+Result: `Telemetry disabled.`
+
+**Related:** 5.1.
+
+### 5.14 server
+
+**Name:** `server`
+
+**Synopsis:** Runs the server runtime and its operator tools.
+
+**Syntax:**
+
+```
+npx memindex server start|stop|restart|status
+npx memindex server api-key create|list|revoke ...
+npx memindex server keys rotate
+npx memindex server worker start
+npx memindex server jobs status|failed|retry|cancel ...
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| subcommand | string | Yes | None | One of `start`, `stop`, `restart`, `status`, `api-key`, `keys`, `worker`, `jobs`. |
+
+**Behavior:** Dispatch to the subcommand entries 5.14.1 to 5.14.5.
+
+**Output:** See each subcommand.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| No subcommand | Usage text. Exit 1. |
+| Unknown subcommand | `Unknown server command: <name>` and usage. Exit 1. |
+
+**Side effects:** See each subcommand.
+
+**Security:** The subcommands run on the host of the server. `keys`, `jobs` and `worker` use `MEMINDEX_SERVER_DATABASE_URL`.
+
+**Example:** `npx memindex server status`
+
+**Related:** [server.md](server.md), [server-api.md](server-api.md).
+
+#### 5.14.1 server start, stop, restart, status
+
+**Name:** `server start`, `server stop`, `server restart`, `server status`
+
+**Synopsis:** Control the server service process.
+
+**Syntax:**
+
+```
+npx memindex server start
+npx memindex server stop
+npx memindex server restart
+npx memindex server status
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. `start`: when a server already runs, print its status JSON. Otherwise run the server in the foreground and block until a signal arrives.
+2. `stop`: read the process id file, signal the process, and wait for it to exit.
+3. `restart`: run `stop`, then start the server detached.
+4. `status`: print the saved process facts.
+
+The command `npx memindex server start` does not pass `--daemon`. To run the server in the background, run `restart`, or run `start` under a service manager.
+
+**Output:**
+
+| Subcommand | Output |
+|---|---|
+| `start` (already running) | `{"status":"ready","runtime":...,"pid":...,"port":...}` |
+| `stop` | `Server stopped` or `Server is not running` |
+| `status` | `Server is running` with `PID`, `Port`, `Runtime`, `Started`, or `Server is not running` |
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Server script not found | `Server script not found at: <path>`. Exit 1. |
+| Process still alive after `stop` | `Server PID <n> did not exit; leaving its PID file in place.` Exit 1. |
+| Plugin not installed, Bun missing | As in 5.7. Exit 1. |
+
+**Side effects:** Starts or ends the server process. Writes or removes three hidden state files in the data directory. Their names begin with `.server-`.
+
+**Security:** None beyond section 5.14.
+
+**Example:** `npx memindex server status` prints `Server is not running`.
+
+**Related:** 5.14.
+
+#### 5.14.2 server api-key
+
+**Name:** `server api-key`
+
+**Synopsis:** Creates, lists and revokes API keys in the local database of this computer.
+
+**Syntax:**
+
+```
+npx memindex server api-key create [--name <text>] [--team <id>] [--project <id>] [--scope <a,b>]
+npx memindex server api-key list
+npx memindex server api-key revoke <id>
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `create`, `list`, `revoke` | string | Yes | None | Exactly one. |
+| `--name` | string | No | `server-api-key` | `create` only. |
+| `--team` | string | No | None | `create` only. |
+| `--project` | string | No | None | `create` only. |
+| `--scope`, `--scopes` | string | No | `memories:read,memories:write` | Comma-separated. `create` only. |
+| `<id>` | string | Yes (`revoke`) | None | An existing key id. |
+
+**Behavior:**
+
+1. Run the worker script with `server api-key`. It opens `memindex.db` in the data directory.
+2. `create`: make a key that starts with `mi_`, store its hash and prefix, write an audit entry, and print the key once.
+3. `list`: print every key without its secret.
+4. `revoke`: mark the key revoked.
+
+**Output:**
+
+- `create`: JSON with `id`, `key`, `name`, `teamId`, `projectId`, `scopes`.
+- `list`: a JSON array. Each item has `id`, `name`, `prefix`, `teamId`, `projectId`, `scopes`, `status`, `lastUsedAtEpoch`, `expiresAtEpoch`, `createdAtEpoch`.
+- `revoke`: JSON with `id` and `status`.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Unknown subcommand | `Unknown server api-key subcommand: <name>`. Exit 1. |
+| `revoke` without an id | `Usage: worker-service server api-key revoke <id>`. Exit 1. |
+| Key id not found | `API key not found: <id>`. Exit 1. |
+
+**Side effects:** Writes the table of API keys and the audit log in `memindex.db`.
+
+**Security:** The command shows the full key once, at creation. The database stores only a hash. `list` never prints a secret. Keys for a Postgres-backed server are not managed here. See [server-api.md](server-api.md).
+
+**WARNING:** You MUST copy the key from the `create` output. The command cannot show it again.
+
+**Example:**
+
+```
+npx memindex server api-key create --name ci --scope memories:read
+```
+
+**Related:** 5.14.3.
+
+#### 5.14.3 server keys rotate
+
+**Name:** `server keys rotate`
+
+**Synopsis:** Swaps the hook key saved in settings for a new key from the server database.
+
+**Syntax:**
+
+```
+npx memindex server keys rotate
+```
+
+**Parameters:** None. The environment variable `MEMINDEX_SERVER_DATABASE_URL` MUST be set.
+
+**Behavior:**
+
+1. Read the saved key state from `settings.json` in the data directory.
+2. When an earlier rotation saved the new key but did not revoke the old key, revoke the old key now and stop. The command does not create a third key.
+3. Otherwise find the id of the current key by its hash.
+4. Create a new key in Postgres.
+5. Save the new key and project id to `settings.json`, with the old key id as a retry marker.
+6. Revoke the old key.
+7. Remove the retry marker.
+
+**Output:** JSON with `rotated: true`, `apiKeyId`, `teamId`, `projectId` and `settingsPath`. After a resumed rotation: `rotated: true`, `retryResolved: true` and `settingsPath`.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| `MEMINDEX_SERVER_DATABASE_URL` not set | `Cannot rotate server API key: MEMINDEX_SERVER_DATABASE_URL is not set.` Exit 1. |
+| `settings.json` is not writable | The old key stays active. Exit 1. |
+| Revoking the old key fails | The new key is saved. A message tells you to retry. Exit 1. |
+| Retry marker without a current key | `Cannot resume rotation: the pending retry marker has no current credential.` Exit 1. |
+
+**Side effects:** Writes `settings.json`. Inserts and revokes rows in the `api_keys` table in Postgres.
+
+**Security:** The old key is revoked only after the new key is saved. The command prints no key.
+
+**Example:** `MEMINDEX_SERVER_DATABASE_URL=postgres://... npx memindex server keys rotate`
+
+**Related:** 5.14.2.
+
+#### 5.14.4 server worker start
+
+**Name:** `server worker start`
+
+**Synopsis:** Starts the generation worker without an HTTP listener.
+
+**Syntax:**
+
+```
+npx memindex server worker start
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. Run the server script with the arguments `worker start`.
+2. Start the queue workers against the same Postgres and queue as the server. Run in the foreground.
+
+Use this command to scale job processing in a container stack.
+
+**Output:** The worker log. The command prints no result line.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Subcommand other than `start` | `Unknown server worker subcommand: <name>`. Exit 1. |
+| Plugin, Bun or server script missing | As in 5.14.1. Exit 1. |
+
+**Side effects:** Reads and writes job rows in Postgres.
+
+**Security:** Uses `MEMINDEX_SERVER_DATABASE_URL`.
+
+**Example:** `npx memindex server worker start`
+
+**Related:** 5.14.5.
+
+#### 5.14.5 server jobs
+
+**Name:** `server jobs`
+
+**Synopsis:** Lists, retries and cancels observation generation jobs in Postgres.
+
+**Syntax:**
+
+```
+npx memindex server jobs status [--team <id>] [--project <id>]
+npx memindex server jobs failed [--limit <n>] [--team <id>] [--project <id>]
+npx memindex server jobs retry <id> [--team <id>] [--project <id>]
+npx memindex server jobs cancel <id> [--team <id>] [--project <id>]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| subcommand | string | Yes | None | `status`, `failed`, `retry`, `cancel`. |
+| `<id>` | string | Yes (`retry`, `cancel`) | None | A job id. |
+| `--team` | string | No | None | Filter by team id. |
+| `--project` | string | No | None | Filter by project id. |
+| `--limit` | integer | No | 20 | `failed` only. A value that is not a positive integer uses 20. |
+
+**Behavior:**
+
+1. `MEMINDEX_SERVER_DATABASE_URL` MUST be set.
+2. Without `--team` and `--project`, the environment variable `MEMINDEX_SERVER_ADMIN` MUST be `1`.
+3. `status`: count jobs by status in Postgres and in the queue, and report differences.
+4. `failed`: list the newest failed jobs.
+5. `retry`: put a failed or cancelled job back in the queue and add 1 to its retry count. A queued job is not changed. A job in progress is refused.
+6. `cancel`: mark a queued, in-progress or failed job cancelled and remove it from the queue. A cancelled job is not changed. A completed job is refused.
+7. `retry` and `cancel` write an entry to the audit log.
+
+**Output:** JSON. `status`: `scope`, `postgres`, `bullmq` (or `{"unavailable":true}`), `divergence`. `failed`: `scope`, `limit`, `count`, `failed` (each item: `id`, `sourceType`, `sourceId`, `teamId`, `projectId`, `attempts`, `failedAt`, `lastError`). `retry`: `id`, `action`, `outcome` (`requeued` or `noop_already_queued`), `retriedCount`. `cancel`: `id`, `action`, `outcome` (`cancelled` or `noop_already_cancelled`).
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| `MEMINDEX_SERVER_DATABASE_URL` not set | `MEMINDEX_SERVER_DATABASE_URL is required for server jobs commands.` Exit 1. |
+| No scope and no admin variable | `Refusing to run unscoped: pass --team <id> and/or --project <id>, or set MEMINDEX_SERVER_ADMIN=1.` Exit 1. |
+| Job not found | `Generation job not found: <id>`. Exit 1. |
+| `retry` of a job in progress | `Cannot retry an in-flight job. Cancel first or wait.` Exit 1. |
+| `cancel` of a completed job | `Cannot cancel a completed job.` Exit 1. |
+| Unknown subcommand | Usage text. Exit 1. |
+
+**Side effects:** Updates rows in `observation_generation_jobs` and appends rows to the job event table and the audit log in Postgres. Re-publishes or removes the job in the queue when the queue is reachable.
+
+**Security:** The command connects to Postgres directly and bypasses the HTTP API. The admin variable makes an unscoped run an explicit choice.
+
+**Example:**
+
+```
+MEMINDEX_SERVER_DATABASE_URL=postgres://... npx memindex server jobs failed --team team_123 --limit 5
+```
+
+**Related:** 5.14.4.
+
+### 5.15 worker
+
+**Name:** `worker`
+
+**Synopsis:** Alias for `start`, `stop`, `restart` and `status`.
+
+**Syntax:**
+
+```
+npx memindex worker start|stop|restart|status
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| subcommand | string | Yes | None | `start`, `stop`, `restart` or `status`. |
+
+**Behavior:**
+
+1. Run the command with the same name: 5.7, 5.8, 5.9 or 5.10.
+
+**Output:** The output of the matching command.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| No or unknown subcommand | `Unknown worker command: <name>` and `Usage: npx memindex worker start|stop|restart|status`. Exit 1. |
+
+**Side effects:** The same as the matching command.
+
+**Security:** None.
+
+**Example:** `npx memindex worker status`
+
+**Related:** 5.7, 5.8, 5.9, 5.10.
+
+### 5.16 search
+
+**Name:** `search`
+
+**Synopsis:** Searches observations from the terminal.
+
+**Syntax:**
+
+```
+npx memindex search <query>
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `<query>` | string (one or more words) | Yes | None | The command joins the words with single spaces. |
+
+**Behavior:**
+
+1. Find the installed plugin.
+2. Send `GET /api/search?query=<query>` to the worker.
+3. Print the JSON answer with two-space indentation.
+
+**Output:** The JSON response of the route. The fields are defined in [worker-api.md](worker-api.md).
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| No query | `Usage: npx memindex search <query>`. Exit 1. |
+| Worker not running | `Worker is not running.` and `Start it with: npx memindex start`. Exit 1. |
+| HTTP 404 | `Search endpoint not found. Is the worker running?` Exit 1. |
+| Other HTTP error | `Search failed: HTTP <status>`. Exit 1. |
+| Answer is not JSON | `Search failed: invalid JSON response (<reason>)`. Exit 1. |
+
+**Side effects:** One HTTP request to the worker. No file is written.
+
+**Security:** The command sends no credential header. It reads the worker address from settings. Use [mcp-tools.md](mcp-tools.md) or [worker-api.md](worker-api.md) for filters.
+
+**Example:**
+
+```
+npx memindex search "retry logic in the upload queue"
+```
+
+**Related:** 5.17.
+
+### 5.17 mcp
+
+**Name:** `mcp`
+
+**Synopsis:** Runs the stdio MCP search server.
+
+**Syntax:**
+
+```
+npx memindex mcp
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. Find `plugin/scripts/mcp-server.cjs` in the package.
+2. Run it with the current Node binary. Connect standard input and output to it.
+3. Exit with the exit code of the server.
+
+**Output:** MCP protocol messages on standard output. Tool names are in [mcp-tools.md](mcp-tools.md).
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Script missing | `MCP server script not found at: <path>`. Exit 1. |
+| Process fails to start | `Failed to start MCP server: <reason>`. Exit 1. |
+
+**Side effects:** Starts one child process.
+
+**Security:** The command removes host-tool variables and Anthropic credentials from the environment before it starts the child process.
+
+**Example:** An editor MCP configuration uses the command `npx` with the arguments `memindex mcp`.
+
+**Related:** 5.16.
+
+### 5.18 hook
+
+**Name:** `hook`
+
+**Synopsis:** Runs one hook event.
+
+**Syntax:**
+
+```
+npx memindex hook <platform> <event>
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `<platform>` | string | Yes | None | `claude-code` (or `claude`), `codex`, `cursor`, `kimi`, `windsurf`, `antigravity-cli` (or `antigravity`), `raw`. An unknown value is handled as `raw`. |
+| `<event>` | string | Yes | None | `context`, `session-init`, `session-init-context`, `observation`, `summarize`, `session-end`, `user-message`, `file-edit`, `file-context`, `subagent-context`. An unknown event does nothing and succeeds. |
+
+**Behavior:**
+
+1. Run the worker script of the package under Bun with `hook <platform> <event>`.
+2. Read one JSON payload from standard input.
+3. Convert the payload with the adapter of the platform.
+4. Run the handler of the event.
+5. Write the reply for the host to standard output.
+6. Exit with the exit code of the handler. The code is 0 on success.
+
+**Output:** The reply format of the platform. For the `context` event: the observations to inject.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| `<platform>` or `<event>` missing | `Usage: memindex hook <platform> <event>`. Exit 1. |
+| Bun or worker script missing | Message. Exit 1. |
+| Malformed JSON or missing transcript | The hook reports the problem to the host without blocking it. |
+| Worker unavailable | The hook reports it to the host without blocking it. |
+
+**Side effects:** Stores or spools events for the worker.
+
+**Security:** The command reads the payload from standard input only. See [hooks-and-integrations.md](hooks-and-integrations.md).
+
+**Example:**
+
+```
+echo '{"session_id":"s1","cwd":"/work/app","prompt":"fix the login bug"}' | npx memindex hook claude-code session-init
+```
+
+**Related:** [hooks-and-integrations.md](hooks-and-integrations.md).
+
+### 5.19 adopt
+
+**Name:** `adopt`
+
+**Synopsis:** Folds merged or removed git worktrees into the parent project.
+
+**Syntax:**
+
+```
+npx memindex adopt [--dry-run] [--branch <name>]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--dry-run` | flag | No | Off | Count only. Change nothing. |
+| `--branch` | string | No | None | A branch name. A missing value prints usage and exits 1. |
+
+**Behavior:**
+
+1. Pass the current folder to the worker script as `--cwd`.
+2. Find the main repository and its worktrees with git.
+3. Select each worktree whose head is an ancestor of the main line. With `--branch`, select only the worktree on that branch.
+4. Without `--branch`, also select worktree projects whose checkout no longer exists.
+5. Set `merged_into_project` on the observations and summaries of each selected project. Rows keep their original `project` value.
+6. Update the vector index. Retry failures at the next run.
+
+**Output:** `Worktree adoption (dry-run)` or `(applied)`, then the lines `Parent project`, `Repo`, `Worktrees scanned`, `Merged branches`, `Orphaned worktrees`, `Observations adopted`, `Summaries adopted`, `Chroma docs updated`, `Chroma sync failures` (when above 0) and one `!` line per error.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| `--branch` without a value | `Usage: adopt [--dry-run] [--branch <branch>] [--cwd <path>]`. Exit 1. |
+| Folder is not a git repository, or no database | Zero counts. Exit 0. |
+
+**Side effects:** Updates rows in `memindex.db`. Patches the vector index.
+
+**Security:** The command deletes nothing.
+
+**Example:** `npx memindex adopt --dry-run`
+
+**Related:** 5.20.
+
+### 5.20 project
+
+**Name:** `project` (subcommand `merge`)
+
+**Synopsis:** Folds the observations of one project into another project.
+
+**Syntax:**
+
+```
+npx memindex project merge <from> <into> [--dry-run]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `<from>` | string | Yes | None | MUST differ from `<into>`. |
+| `<into>` | string | Yes | None | MUST differ from `<from>`. |
+| `--dry-run` | flag | No | Off | Count only. |
+
+**Behavior:**
+
+1. When a worker runs, send `POST /api/projects/merge` to it. The wait limit is 10 minutes.
+2. When no worker answers, run the merge in the command process.
+3. Set `merged_into_project` to `<into>` on the observations and summaries of `<from>`. Skip rows already merged elsewhere.
+4. Update the vector index.
+5. Roll back the merge on a database error.
+
+**Output:** `Project merge (applied)` or `(dry-run, no changes made)`, then `From`, `Into`, `Observations merged`, `Summaries merged`, `Chroma docs updated` and `Chroma sync failures` (when above 0).
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| `merge` or a name missing | `Usage: project merge <from> <into> [--dry-run]`. Exit 1. |
+| `<from>` equals `<into>` | Error message. |
+| Worker refuses | `The worker refused the project merge (HTTP <status>): <body>`. The command does not run the merge a second time. |
+
+**Side effects:** Updates rows in `memindex.db`. Patches the vector index.
+
+**Security:** The command deletes nothing and rewrites no `project` value.
+
+**Example:** `npx memindex project merge old-folder-name my-app --dry-run`
+
+**Related:** 5.19.
+
+### 5.21 cleanup
+
+**Name:** `cleanup`
+
+**Synopsis:** Runs the one-time observer-session cleanup.
+
+**Syntax:**
+
+```
+npx memindex cleanup [--dry-run]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--dry-run` | flag | No | Off | Read-only scan. Works when the marker file exists. |
+
+**Behavior:**
+
+1. When the marker `.cleanup-v12.4.3-applied` exists in the data directory, a real run does nothing.
+2. When `MEMINDEX_SKIP_CLEANUP_V12_4_3` is `1`, a real run does nothing and writes no marker.
+3. Check for enough free disk space. Copy the database to `backups/memindex-pre-12.4.3-<timestamp>.db` in the data directory. Stop if the copy fails.
+4. Delete the observer sessions and their prompts, observations and summaries.
+5. Reset message-queue rows stuck in `processing`.
+6. Wipe the vector index files so that the index rebuilds.
+7. Write the marker file.
+
+**Output:** `v12.4.3 cleanup (applied)` or `(dry-run, no changes made)`, then `Observer sessions`, `Observer cascade rows` and `Stuck pending_messages`. Other lines: `Already applied (marker present) or skipped.` and `Scan failed — see worker log for details.`
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Not enough disk space for the backup | The cleanup does not run. The worker log records the reason. |
+| Backup fails | The cleanup stops. |
+
+The exit code is 0.
+
+**Side effects:** Deletes rows. Writes a backup and the marker. Deletes vector index files.
+
+**Security:** The backup holds a full copy of your observations.
+
+**CAUTION:** A real run deletes data. Run `--dry-run` first. To restore, copy the backup file over `memindex.db`.
+
+**Example:** `npx memindex cleanup --dry-run`
+
+**Related:** None.
+
+### 5.22 import
+
+**Name:** `import`
+
+**Synopsis:** Copies memory from an earlier memory plugin or from an export file into MemIndex.
+
+**Syntax:**
+
+```
+npx memindex import [--from <folder or file>] [--dry-run]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--from` | path | No | The default data folder of the earlier memory plugin, in your home directory | A folder with the plugin database, a SQLite file, or an export file. `~` and relative paths are expanded from the current folder. |
+| `--dry-run` | flag | No | Off | Counts only. |
+
+**Behavior:**
+
+1. Find the source. A folder resolves to the database file inside it. A file is detected as a SQLite database or an export file by its content.
+2. Refuse when the source is the MemIndex database itself.
+3. Refuse when this install uses the `server` runtime.
+4. When a worker runs, send `POST /api/memory/import-existing` to it. Otherwise write from the command process.
+5. Skip each row that MemIndex holds. Add a stand-in session for each row whose session is missing.
+6. Before the first write, save a copy of the database to `backups/memindex-before-import-<timestamp>.db` in the data directory. Stop if the copy fails.
+7. Write in batches of 500 rows. Keep original dates and projects.
+8. A dry run does the whole import in a transaction and rolls it back.
+
+**Output:** `Your existing memory`, `From:` (source and version), and for sessions, prompts, observations and summaries the counts `found`, `added` (`to add` in a dry run), `already here` and `could not be copied`. Then the first reasons for rejected rows, the backup path, and a line about search indexing.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Unknown option | `Usage: memindex import [--from <folder or file>] [--dry-run]`. Exit 1. |
+| No source found | Message with the path checked and the `--from` hint. Exit 1. |
+| Server runtime | `This machine keeps its memory on a MemIndex server... Nothing was imported.` Exit 1. |
+| Older worker without the route | `MemIndex is running an older version that cannot import. Restart it with npx memindex restart...` Exit 1. |
+| Backup fails | `Could not back up your MemIndex memory before importing, so nothing was imported`. Exit 1. |
+
+**Side effects:** Writes `memindex.db` and the backup. Rebuilds the full-text index. Marks imported rows for the vector index.
+
+**Security:** The backup file holds all observations. Protect it as you protect the database.
+
+**Example:**
+
+```
+npx memindex import --from ~/Downloads/memindex-export-all-2026-10-14.memindex.jsonl --dry-run
+```
+
+**Related:** 5.23.
+
+### 5.23 export
+
+**Name:** `export`
+
+**Synopsis:** Saves memory to a file that `import` reads.
+
+**Syntax:**
+
+```
+npx memindex export [--project <name>] [--out <file>]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--project` | string | No | All projects | A project name. |
+| `--out` | path | No | `memindex-export-<project or all>-<date>.memindex.jsonl` in the current folder | `-` writes the file to standard output. `~` and relative paths are expanded from the current folder. The file MUST NOT exist. |
+
+**Behavior:**
+
+1. Make the file name. The project part keeps letters, digits, `.`, `_` and `-`, and has at most 60 characters.
+2. On the `worker` runtime, read the database read-only.
+3. On the `server` runtime, request `GET /v1/export` from the server with the saved API key. Check that every row the header promises arrives.
+4. Write to `<out>.partial` with file mode 0600. Rename it when complete.
+5. Print the report.
+
+**Output:** One JSON object per line: a header with the counts, then rows of kind `session`, `prompt`, `observation` and `summary`. The report shows `Sessions`, `Prompts`, `Observations`, `Summaries` and `File`. With `--out -`, the report goes to standard error.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Unknown option | `Usage: memindex export [--project <name>] [--out <file>]`. Exit 1. |
+| Output file exists | `<out> already exists. Choose another name with --out; nothing was written.` Exit 1. |
+| Server address or key missing | Message that tells you to run `npx memindex install` again. Exit 1. |
+| Server refuses or the stream is cut | Message. Nothing is kept. Exit 1. |
+
+**Side effects:** Writes one file. The temporary `.partial` file is deleted on failure.
+
+**Security:** The file holds every prompt and observation. The file mode is 0600. The server request sends the API key as a bearer token.
+
+**WARNING:** The export file contains all selected prompts and observations. You MUST store it with the same care as the database.
+
+**Example:**
+
+```
+npx memindex export --project my-app --out ~/backups/my-app.memindex.jsonl
+```
+
+**Related:** 5.22.
+
+### 5.24 transcript
+
+**Name:** `transcript`
+
+**Synopsis:** Watches or imports session transcripts.
+
+**Syntax:**
+
+```
+npx memindex transcript watch
+npx memindex transcript import [--since <time>] [--until <time>] [--project-dir <folder>] [--dry-run]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| subcommand | string | Yes | None | `watch` or `import`. |
+
+**Behavior:** Dispatch to 5.24.1 or 5.24.2.
+
+**Output:** See each subcommand.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Other subcommand | `Unknown transcript subcommand: <name>` and usage. Exit 1. |
+
+**Side effects:** See each subcommand.
+
+**Security:** See each subcommand.
+
+**Example:** `npx memindex transcript watch`
+
+**Related:** 5.25.
+
+#### 5.24.1 transcript watch
+
+**Name:** `transcript watch`
+
+**Synopsis:** Follows transcript files and sends their events to memory.
+
+**Syntax:**
+
+```
+npx memindex transcript watch
+```
+
+**Parameters:** None.
+
+**Behavior:**
+
+1. Read `transcript-watch.json` in the data directory. When it is missing, create a sample file.
+2. Apply the Codex rule: native hooks capture top-level Codex sessions. Codex watches cover only subagent sessions when `MEMINDEX_CODEX_SUBAGENT_INGESTION` is `true`. Otherwise the command skips them.
+3. Start the watcher. It stores read positions in `transcript-watch-state.json` in the data directory, or in the `stateFile` named in the configuration.
+4. Send events through the hook spool. The worker drains the spool.
+5. Run until you press Ctrl+C.
+
+**Output:** `Created sample config: <path>`, scope messages for Codex watches, and `Transcript watcher running. Press Ctrl+C to stop.`
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| No active watch | `No active transcript watches in <path>; nothing to watch.` Exit 1. |
+| Invalid configuration | Error message. |
+
+**Side effects:** Writes the configuration sample, the state file and spool entries.
+
+**Security:** The command reads transcript files that you name in the configuration.
+
+**Example:** `npx memindex transcript watch`. The configuration format is shown in [transcript-watch.example.json](transcript-watch.example.json).
+
+**Related:** 5.24.2.
+
+#### 5.24.2 transcript import
+
+**Name:** `transcript import`
+
+**Synopsis:** Replays Claude Code transcripts into memory as if they had been captured live.
+
+**Syntax:**
+
+```
+npx memindex transcript import [--since <time>] [--until <time>] [--project-dir <folder>] [--dry-run]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--since` | date and time | No | None | A parseable date, for example `2026-10-14T10:54:00Z`. |
+| `--until` | date and time | No | None | A parseable date. MUST NOT be before `--since`. |
+| `--project-dir` | path | No | `projects` in the Claude config directory | One project folder, or the folder that holds all of them. A relative path is made absolute from the current folder. |
+| `--dry-run` | flag | No | Off | Count and preview. Send nothing. |
+
+**Behavior:**
+
+1. Find the transcript sessions and read them.
+2. Skip sessions in folders that your settings exclude.
+3. Read back from the worker the prompts and tool-use ids it already holds. Skip those events.
+4. Send each prompt to session init. Send each tool use and each turn end to the hook spool.
+5. Keep a ledger of sent turns and requested summaries beside the hook spool.
+6. Start the worker when needed (real run only). Pause when the worker backlog is above 40 items. Stop when the backlog does not move for 15 minutes.
+
+**Output:** `Importing Claude Code transcripts from <folder>` (or `Previewing`), then `Sent <n> prompts, <n> tool uses and <n> summaries from <n> sessions (<n> sessions read, <n> events already in MemIndex, <n> sessions in excluded folders...)`. A dry run prints `Would send`.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Unknown option | `Unknown option: <arg>` and usage. Exit 1. |
+| Bad date | `--since needs a date and time, for example 2026-10-14T10:54:00Z`. Exit 1. |
+| `--since` after `--until` | `--since is after --until`. Exit 1. |
+| The import stops early | `Stopped: <reason>. Run the same command again to carry on; nothing already sent is sent twice.` Exit 1. |
+
+**Side effects:** Writes spool entries and the ledger. The worker writes observations and summaries.
+
+**Security:** The command reads transcript files. It sends nothing outside this computer except through the configured provider.
+
+**Example:** `npx memindex transcript import --dry-run --since 2026-10-01T00:00:00Z`
+
+**Related:** 5.24.1.
+
+### 5.25 memory
+
+**Name:** `memory` (subcommand `ingest`)
+
+**Synopsis:** Stores the notes that Claude Code writes for itself as observations.
+
+**Syntax:**
+
+```
+npx memindex memory ingest [--source <dir> | --all] [--dry-run] [--require-cwd]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--source` | path | No | The memory folder of the repository in the current folder | Relative paths resolve from the current folder. MUST be inside the `projects` folder of the Claude config directory. |
+| `--all` | flag | No | Off | Reads every `projects/*/memory/` folder. |
+| `--dry-run` | flag | No | Off | Parse and count. Needs no worker. |
+| `--require-cwd` | flag | No | Off | Skip folders whose original working folder is unknown. |
+
+**Behavior:**
+
+1. Pass the current folder to the worker script as `--cwd`.
+2. Read the `.md` files of each memory folder. Skip `MEMORY.md`, files over 65536 bytes and symbolic links.
+3. In a dry run, print the counts and stop.
+4. Otherwise start the worker when needed and send `POST /api/memory/ingest` with no time limit.
+5. Store each note as one observation, filed under its project. Skip notes with the same content. The command makes no model call.
+
+**Output:** One line per file that is not already imported: `<project>/<file>: <status>` with the reason and `-> obs #<id>`. Then `MEMORY INGEST: <n> stored, <n> already-imported, <n> skipped, <n> failed, of <n> files across <n> dirs`.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Subcommand other than `ingest` | `Unknown memory subcommand: <name>` and usage. Exit 1. |
+| Worker cannot start | `Worker is not running and could not be started. Cannot ingest.` Exit 1. |
+| HTTP error | `Memory ingest failed: HTTP <status> <body>`. Exit 1. |
+| One or more files failed | Exit 1. |
+
+**Side effects:** Stores observations through the worker. The command does not change the note files.
+
+**Security:** The command reads only inside the `projects` folder of the Claude config directory. It resolves symbolic links and refuses paths that leave the folder.
+
+**Example:** `npx memindex memory ingest --dry-run`
+
+**Related:** 5.24.
+
+### 5.26 antigravity-cli
+
+**Name:** `antigravity-cli`
+
+**Synopsis:** Manages hooks and MCP search for the Antigravity CLI (`agy`).
+
+**Syntax:**
+
+```
+npx memindex antigravity-cli install|status|uninstall
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| subcommand | string | No | Prints help | `install`, `status` or `uninstall`. |
+
+**Behavior:**
+
+1. `install`: merge the hook named `memindex` into `~/.gemini/config/hooks.json` for five events: `PreInvocation` (inject context), `PreToolUse`, `PostToolUse` and `PostInvocation` (record observations), `Stop` (summarize). Register the search server in `~/.gemini/antigravity/mcp_config.json` and `~/.gemini/config/mcp_config.json`. Add a memory section to `~/.gemini/GEMINI.md`. Write `~/.agents/rules/memindex-context.md`. Keep other entries in these files.
+2. `status`: report the installed events, the `GEMINI.md` section and the MCP registrations.
+3. `uninstall`: remove the hook, the MCP entries and the added sections. Keep everything else.
+
+**Output:** Progress and result lines. `install` ends with `Installation complete!` and next steps.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Worker script not found (`install`) | `Could not find worker-service.cjs`. Exit 1. |
+| MCP server script not found (`install`) | Error. Exit 1. |
+| Other failure | `Installation failed: <reason>` or `Uninstallation failed: <reason>`. Exit 1. |
+| No subcommand or unknown | Help text. Exit 0. |
+
+`status` always exits 0.
+
+**Side effects:** Writes the files listed in Behavior. You MUST restart `agy` after `install` or `uninstall`.
+
+**Security:** The hook command contains the absolute paths of Bun and the worker script.
+
+**Example:** `npx memindex antigravity-cli status`
+
+**Related:** 5.27, 5.1.
+
+### 5.27 kimi
+
+**Name:** `kimi`
+
+**Synopsis:** Manages hooks and MCP search for Kimi Code.
+
+**Syntax:**
+
+```
+npx memindex kimi install|status|uninstall
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| subcommand | string | No | Prints usage | `install`, `status` or `uninstall`. |
+
+The data root is `KIMI_CODE_HOME`, or `~/.kimi-code` when the variable is not set.
+
+**Behavior:**
+
+1. `install`: back up `config.toml` once per day as `config.toml.bak-<date>`. Write a marked block with seven hooks into it: session start (`startup|resume`), prompt submit, tool use, tool failure, file read, stop, and pre-compact (`manual|auto`). Add the `mcp-search` server to `mcp.json` unless an entry with that name exists. A second run replaces the block.
+2. `status`: report whether the marked block exists.
+3. `uninstall`: remove the `mcp-search` entry when its arguments point at the MemIndex search server. Remove the marked block.
+
+**Output:** Lines such as `Installed Kimi hooks into <path>` and `Kimi hooks: installed (<path>)`.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Worker script or search server script missing | Message. Exit 1. |
+| `status` and the block is absent | `Kimi hooks: not installed`. Exit 1. |
+| No subcommand | `Usage: memindex kimi <install|uninstall|status>`. Exit 0. |
+| Unknown subcommand | Usage. Exit 1. |
+
+**Side effects:** Writes `config.toml`, a backup of it, and `mcp.json`.
+
+**Security:** The hook commands contain the absolute paths of Bun and the worker script.
+
+**Example:** `npx memindex kimi status`
+
+**Related:** 5.26, 5.1.
+
+### 5.28 t3
+
+**Name:** `t3` (also `t3code` and `t3-code`)
+
+**Synopsis:** Checks or disables MemIndex in the model providers of T3 Code.
+
+**Syntax:**
+
+```
+npx memindex t3code status|uninstall [--settings <path>]
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| subcommand | string | Yes | None | `status` or `uninstall`. |
+| `--settings` | path | No | `userdata/settings.json` in `T3CODE_HOME`, else in `~/.t3`. The variable `MEMINDEX_T3CODE_SETTINGS_PATH` also sets it. | The T3 Code settings file. |
+
+Install is not part of this command. Run `npx memindex install --ide t3code`.
+
+**Behavior:**
+
+1. Read the providers (Codex and Claude Code) from the T3 Code settings. Skip disabled providers (`status`).
+2. `status`: for each provider, check that the plugin is enabled and its files exist. Print one line per provider.
+3. `uninstall`: disable the MemIndex plugin in each provider home. Keep the plugin files, because the plain command-line tool uses the same home.
+
+**Output:** `T3 Code <id>: plugin enabled (<home>)` or `not installed or missing assets`. `uninstall` prints `MemIndex disabled in T3 Code provider homes. Restart T3 Code.`
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| `status` finds an incomplete provider | Exit 1. |
+| Settings missing (`uninstall`) | Exit 0. |
+| Other failure | `T3 Code status failed: <reason>` or `T3 Code removal failed: <reason>`. Exit 1. |
+| Other first argument | `Usage: npx memindex t3code status|uninstall [--settings <path>]`. Exit 1. |
+
+**Side effects:** `uninstall` writes the provider settings (`config.toml` for Codex, `settings.json` for Claude Code). `status` starts the provider command to list plugins (timeout 30 seconds).
+
+**Security:** The command reads the provider environment from T3 Code settings. It skips values marked sensitive or redacted.
+
+**Example:** `npx memindex t3code status`
+
+**Related:** 5.1.
+
+### 5.29 pi
+
+**Name:** `pi`
+
+**Synopsis:** Manages the native Pi extension.
+
+**Syntax:**
+
+```
+npx memindex pi install|status|uninstall
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| subcommand | string | Yes | None | `install`, `status` or `uninstall`. |
+
+The extension folder is `extensions/memindex` in `PI_CODING_AGENT_DIR`, or in `~/.pi/agent` when the variable is not set.
+
+**Behavior:**
+
+1. `install`: check the licence texts and the attribution of the bundle. Copy `index.js`, `package.json` and the licence files to the extension folder.
+2. `status`: check that `index.js` exists.
+3. `uninstall`: delete exactly the files that `install` writes. Delete the folder when it is empty.
+
+**Output:** `Pi extension files installed: <path>. Restart Pi to load the memory tools.` or `Pi extension files: installed at <path>` or `not installed`. `install` and `status` print a note: installation and status do not verify automatic capture. Capture depends on the Pi version.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| Bundle missing (`install`) | `Pi extension bundle is missing. Re-run npx memindex install after restoring the package build.` Exit 1. |
+| Attribution check fails | `Could not install Pi memory: <reason>`. Exit 1. |
+| `status` and not installed | Exit 1. |
+| No or unknown subcommand | `Usage: npx memindex pi install|status|uninstall`. Exit 1. |
+
+**Side effects:** Writes or deletes the extension files.
+
+**Security:** The command writes only inside the extension folder.
+
+**Example:** `npx memindex pi status`
+
+**Related:** 5.1.
+
+## 6. Source
+
+| Section | Repository paths |
+|---|---|
+| 3 | `src/npx-cli/index.ts`, `src/npx-cli/utils/paths.ts`, `src/shared/paths.ts`, `src/shared/SettingsDefaultsManager.ts`, `src/shared/integration-id.ts`, `src/npx-cli/commands/ide-detection.ts` |
+| 5.1 to 5.4 | `src/npx-cli/commands/install.ts`, `src/npx-cli/commands/uninstall.ts`, `src/npx-cli/commands/server-runtime-setup.ts` |
+| 5.5, 5.6 | `src/npx-cli/index.ts`, `src/npx-cli/utils/paths.ts` |
+| 5.7 to 5.10, 5.15 | `src/npx-cli/commands/runtime.ts`, `src/npx-cli/commands/server.ts`, `src/services/worker-service.ts` |
+| 5.11 | `src/npx-cli/commands/doctor.ts` |
+| 5.12 | `src/npx-cli/commands/prune.ts`, `src/npx-cli/utils/prune-cache.ts` |
+| 5.13 | `src/npx-cli/commands/telemetry.ts`, `src/services/telemetry/consent.ts` |
+| 5.14 | `src/npx-cli/commands/server.ts`, `src/npx-cli/commands/server-jobs.ts`, `src/server/runtime/ServerService.ts`, `src/server/auth/sqlite-api-key-service.ts` |
+| 5.16, 5.17 | `src/npx-cli/commands/runtime.ts` |
+| 5.18 | `src/cli/hook-command.ts`, `src/cli/handlers/index.ts`, `src/cli/adapters/index.ts` |
+| 5.19, 5.20, 5.21 | `src/services/infrastructure/WorktreeAdoption.ts`, `src/services/infrastructure/ProjectMerge.ts`, `src/services/infrastructure/CleanupV12_4_3.ts`, `src/services/worker-service.ts` |
+| 5.22, 5.23 | `src/services/import/memory-import.ts`, `src/services/import/export-command.ts`, `src/services/import/export-file-name.ts`, `src/services/import/import-report.ts` |
+| 5.24 | `src/services/transcripts/cli.ts`, `src/services/transcripts/claude-code-import.ts`, `src/services/transcripts/config.ts` |
+| 5.25 | `src/services/memory/cli.ts`, `src/services/memory/ingest.ts` |
+| 5.26 | `src/services/integrations/AntigravityCliHooksInstaller.ts` |
+| 5.27 | `src/services/integrations/KimiHooksInstaller.ts`, `src/shared/kimi-paths.ts` |
+| 5.28 | `src/services/integrations/T3CodeInstaller.ts` |
+| 5.29 | `src/services/integrations/PiInstaller.ts` |

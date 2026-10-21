@@ -1,46 +1,79 @@
 # How MemIndex works
 
-MemIndex gives a coding agent a memory that survives between sessions. Four
-parts do the work.
+| Field | Value |
+|---|---|
+| Document | how-it-works.md |
+| Audience | Operator, Developer, Evaluator |
+| Topic type | Concept |
+| Applies to | MemIndex built from the source commit 5ba69b03 |
+| Verified against | 5ba69b03 |
+| Status | Current |
 
-## Hooks
+## 1. Purpose and scope
 
-Each supported agent calls MemIndex at fixed moments. The Claude Code hook file
-(`plugin/hooks/hooks.json`) registers Setup, SessionStart, UserPromptSubmit,
-PreToolUse, PostToolUse, PostToolUseFailure, PreCompact, Stop and SessionEnd.
-Every hook command ends in a wrapper that prints a one-line warning and exits
-cleanly if it fails, so a broken hook never blocks the agent.
+This document explains the parts of MemIndex and how they work together. It is the first document to read. Each part has a reference document with exact syntax and values.
 
-## The worker
+## 2. Terms used in this document
 
-The worker is a local HTTP process the hooks talk to. By default it listens on
-`127.0.0.1` at port 38700 plus your user id modulo 100 (`MEMINDEX_WORKER_HOST`
-and `MEMINDEX_WORKER_PORT` change that). `GET /api/health` reports whether it is
-up. It starts on demand, writes what the hooks send into storage, and answers
-search and context requests.
+| Term | Meaning |
+|---|---|
+| Hook | A command that an agent runs at a fixed point in its work. |
+| Worker | The local HTTP process that stores and searches observations. |
+| Observation | One stored note about work that an agent did. |
+| Provider | The model service that writes observations. |
+| Runtime | The mode of an install: `worker` or `server`. |
 
-## Storage
+The full definitions are in [glossary.md](glossary.md).
 
-Everything lives under `~/.memindex` unless `MEMINDEX_DATA_DIR` points
-elsewhere: a SQLite database and `settings.json`. Search by meaning uses Chroma
-and is on unless `MEMINDEX_CHROMA_ENABLED` is `false`.
+## 3. Overview
 
-## Notes
+MemIndex gives a coding agent a memory that lasts between sessions. Five parts do the work: hooks, the worker, storage, the observer and the retrieval tools.
 
-After a tool call or a turn, a model writes a short note about what happened.
-`MEMINDEX_PROVIDER` picks which one does it; the default is `claude`. The code
-for the Claude, Codex, Gemini, OpenRouter and OpenAI-compatible providers is in
-`src/services/worker/`. A provider that fails or runs out of quota can fall back
-to another from that list.
+## 4. Hooks
 
-## Reading it back
+1. Each supported agent calls MemIndex at fixed points.
+2. The Claude Code hook file `plugin/hooks/hooks.json` registers Setup, SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PreCompact, Stop and SessionEnd.
+3. Every hook command ends in a wrapper. If the hook fails, the wrapper prints one warning line and exits with code 0. A broken hook MUST NOT block the agent.
 
-At session start the worker builds a context block from recent notes and the
-hook hands it to the agent. During a session the agent can search memory
-through the MCP server in `src/servers/mcp-server.ts`.
+Reference: [hooks-and-integrations.md](hooks-and-integrations.md).
 
-## Two runtimes
+## 5. The worker
 
-`MEMINDEX_RUNTIME` is `worker` by default: everything above, on your machine.
-Setting it to `server` sends the same events to the [server runtime](server.md)
-instead.
+1. The worker is a local HTTP process. The hooks send their data to it.
+2. By default it listens on `127.0.0.1` at port 38700 plus the user id modulo 100. `MEMINDEX_WORKER_HOST` and `MEMINDEX_WORKER_PORT` change this.
+3. `GET /api/health` shows whether the worker runs.
+4. The worker starts when a hook needs it. It stores the data from the hooks and answers search and context requests.
+
+Reference: [worker-api.md](worker-api.md), [local-worker-security.md](local-worker-security.md).
+
+## 6. Storage
+
+1. All data is in `~/.memindex`, unless `MEMINDEX_DATA_DIR` names another folder.
+2. The folder holds a SQLite database and `settings.json`.
+3. Search by meaning uses Chroma. It is on unless `MEMINDEX_CHROMA_ENABLED` is `false`.
+
+Reference: [memory-pipeline.md](memory-pipeline.md), [settings.md](settings.md).
+
+## 7. The observer
+
+1. After a tool call or a turn, a model writes a short observation about what happened.
+2. `MEMINDEX_PROVIDER` selects the provider. The default is `claude`.
+3. The providers are Claude, Codex, Gemini, OpenRouter and an OpenAI-compatible service. Their code is in `src/services/worker/`.
+4. If a provider fails or has no quota left, MemIndex MAY use another provider from the list.
+
+Reference: [memory-pipeline.md](memory-pipeline.md).
+
+## 8. Reading memory back
+
+1. At the start of a session the worker builds a context block from recent observations. The hook gives it to the agent.
+2. During a session the agent MAY search memory with the MCP tools of `src/servers/mcp-server.ts`.
+
+Reference: [mcp-tools.md](mcp-tools.md).
+
+## 9. Two runtimes
+
+`MEMINDEX_RUNTIME` is `worker` by default. Then everything runs on the computer of the user. If it is `server`, MemIndex sends the same events to the server runtime. See [server.md](server.md) and [server-api.md](server-api.md).
+
+## 10. Source
+
+`plugin/hooks/hooks.json`, `src/services/worker/`, `src/servers/mcp-server.ts`, `src/server/`.
