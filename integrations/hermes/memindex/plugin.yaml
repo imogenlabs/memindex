@@ -1,7 +1,7 @@
 name: memindex
 version: 1.0.0
 description: "MemIndex memory: Hermes shares one memory per project with your other coding agents."
-author: Michael Ashley
+author: Imogen Labs
 kind: exclusive
 requires_hermes: ">=0.21"
 hooks:

@@ -3,7 +3,7 @@
   "version": "0.1.3",
   "description": "MemIndex for Cowork: captures tool use via hooks, streams fragments to a server you configure, and injects observations back into new sessions and spawned agents.",
   "author": {
-    "name": "Michael Ashley"
+    "name": "Imogen Labs"
   },
   "homepage": "https://github.com/imogenlabs/memindex",
   "repository": "https://github.com/imogenlabs/memindex",

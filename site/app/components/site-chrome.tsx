@@ -144,8 +144,8 @@ export function SiteFooter() {
           <p>© 2026 MemIndex</p>
           <p>
             Built by{" "}
-            <a href="https://github.com/smashingtags" rel="noopener">
-              @smashingtags
+            <a href="https://github.com/imogenlabs" rel="noopener">
+              Imogen Labs
             </a>.
           </p>
         </div>

@@ -3,7 +3,7 @@
   "version": "13.37.0",
   "description": "Memory compression system for Claude Code - persist context across sessions",
   "author": {
-    "name": "Michael Ashley"
+    "name": "Imogen Labs"
   },
   "repository": "https://github.com/imogenlabs/memindex",
   "license": "Apache-2.0",
