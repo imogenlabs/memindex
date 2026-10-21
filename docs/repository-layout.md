@@ -15,8 +15,8 @@ attribution. Inherited code retains its license and notices.
 
 `package.json`, `scripts/build-hooks.js`, `scripts/sync-plugin-manifests.js` and
 `tests/infrastructure/plugin-distribution.test.ts` define and verify packaging.
-`docs/` holds architecture and operating guides, public documentation sources,
-reference material and pricing datasets. `docker/` holds container build inputs
+`docs/` holds architecture and operating guides, public documentation sources
+and reference material. `docker/` holds container build inputs
 and test overlays; the main stack remains `docker-compose.yml` in the root.
 The transcript watcher example and receipt-join guide live in `docs/`.
 
@@ -72,6 +72,6 @@ CI checks drift, and tests prove changed, missing and extra shared files fail.
 ## Verification and scope
 
 `tests/`, `vitest/` and `fixtures/` support automated checks.
-Local verification for this ticket is explicitly authorized in this worktree,
-with a disposable HOME, caches and temporary directories and an OS write/delete
-guard. It does not use installed plugin files or live memory data.
+Run tests and builds in CI or on an approved build host with disposable data;
+do not run tests, development builds or a development worker on the maintainer's
+Mac. Keep verification separate from installed plugins and live memory stores.

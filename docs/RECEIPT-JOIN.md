@@ -4,8 +4,6 @@
 **Status:** SHIPPED — schema v51 matches this contract; `tool_uses` exists in `~/.memindex/memindex.db`  
 **Authority split:** MemIndex `tool_uses` = identity / DISTINCT COUNT. OpenRouter stamps + spend log = **$**. Never put `cost_usd` / micros on `tool_uses` as authority.
 
-For observation-token expense reports that multiply tokens × published list price (no generation ids), use `docs/expense-pricing/`.
-
 ---
 
 ## Frozen join keys
