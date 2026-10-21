@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import path from 'path';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
@@ -8,12 +9,13 @@ import { updateFolderClaudeMdFiles } from '../../src/utils/claude-md-utils.js';
 
 const roots: string[] = [];
 afterEach(() => {
-  for (const root of roots.splice(0)) removeTree(root, process.cwd());
+  for (const root of roots.splice(0)) removeTree(root, tmpdir());
 });
 
 describe('MEMINDEX_FOLDER_MD_EXCLUDE reaches folder context writing', () => {
   it('writes folder context by default and preserves excluded folders and descendants under an override', async () => {
-    const root = mkdtempSync(path.join(process.cwd(), '.amem140-folder-'));
+    // Not under the checkout: CI's path repeats a folder name, which the writer refuses.
+    const root = mkdtempSync(path.join(tmpdir(), 'memindex-folder-md-'));
     roots.push(root);
     // The source guard treats a nested checkout as a separate user project.
     mkdirSync(path.join(root, '.git'));
