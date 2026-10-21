@@ -2,6 +2,9 @@
 
 How the checks on every pull request and on `main` are put together, and what to do when one goes red.
 
+Every job using a `self-hosted` runner must have the job-level guard `github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository`, combined with any existing condition using `&&`, so fork pull requests cannot run on our machines.
+The parsed-YAML regression in `tests/infrastructure/self-hosted-runner-guard.test.ts` checks every workflow; dependent jobs keep their existing success and skip behavior, and push and manual runs retain their other conditions.
+
 ## The test shards
 
 The main test suite is split into four parallel jobs, `test suite (shard N/4)`. Each runs its quarter of
