@@ -1,9 +1,9 @@
-# Coverage gate and feature map (AMEM-81)
+# Coverage gate and feature map
 
 CI measures how much of MemIndex the tests run, and fails a pull request that
 lowers it. It also lists every feature the product has and fails a pull request
-that adds one with no test. The design is copied from Eight.ly OS's coverage
-gate (EOS-396).
+that adds one with no test. Line coverage catches regressions in exercised code;
+the feature map catches newly exposed features that no test names.
 
 ## How it runs
 
@@ -56,9 +56,9 @@ changes do not fail. They stop coverage falling. They do not claim any number is
 good enough.
 
 - **The floors live in `scripts/coverage-check.cjs` (`FLOORS`) and nowhere else.**
-  This page does not list them on purpose: Eight.ly's copy of its floor table
-  once said 30% when the gate was at 77%, and anyone setting a floor from it would
-  have disarmed the gate.
+  This page does not duplicate them: a stale documentation table could lead a
+  contributor to lower an active floor accidentally. Read the script or the
+  current CI summary for the values.
 - **Floors only go up.** When an area climbs, raise its floor to 2-3 points under
   the new number. Never lower a floor to get a pull request green; write the test.
 - **A floor that can never fail is a defect.** The script refuses a floor of 0 or

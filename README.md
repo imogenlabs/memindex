@@ -6,7 +6,21 @@ Your agent forgets everything when a session ends. MemIndex remembers it. It wat
 
 It works with Claude Code and Codex.
 
-> **Status:** private. The rename is done: the plugin is `memindex`, memory lives in `~/.memindex`, and the worker listens on port 38777. There is no MemIndex install yet; install steps go here when it ships.
+## Install
+
+```sh
+npx memindex@latest
+```
+
+The installer lets you choose your agent and observation provider, installs the
+runtime dependencies, and starts the local worker. To select an agent directly,
+use `npx memindex@latest install --ide claude-code` or
+`npx memindex@latest install --ide codex-cli`. Restart your agent after installing.
+Use `npx memindex doctor` to check the installation and `npx memindex --help`
+for the other supported integrations and commands.
+
+Memory lives in `~/.memindex` by default. Open the viewer from the link MemIndex
+provides; the local port can vary by user or configuration.
 
 ## What it does
 
@@ -35,15 +49,19 @@ The key is stored with owner-only permissions. This protects the HTTP interface;
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 20.12 or newer
 - Bun (installed automatically if missing)
 - uv, for the vector store (installed automatically if missing)
 - Claude Code with plugin support, or Codex
 
 ## Development
 
+Run tests and builds in an isolated verification environment with disposable
+data, separate from installed plugins and live memory stores. From the
+repository root:
+
 ```sh
-npm install
+npm ci
 npm run typecheck
 npm run test:worker-auth
 npm run build
@@ -54,7 +72,8 @@ bun test tests
 
 Every tracked top-level folder and each package under `integrations/` is listed
 below. See [layout decisions and reference evidence](docs/repository-layout.md).
-The website is maintained separately in the private `imogenlabs/memindex-cloud` repository.
+Public documentation sources live in `docs/public/`; the product website is
+maintained separately from this source tree.
 
 - `.agents/` — Local plugin marketplace registration used by agent installers.
 - `.claude-plugin/` — Claude Code plugin and marketplace manifests.

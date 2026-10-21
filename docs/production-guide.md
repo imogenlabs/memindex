@@ -1,111 +1,91 @@
 # MemIndex Production Guide
 
-Practical guide based on 23 days of production usage with 3,400+ observations across two physical servers and 8 projects.
+Operate the local worker with its installed CLI and inspect its health before
+changing configuration. For the separate server runtime and container stack,
+see [the server guide](server.md) and [Docker setup](docker.md).
 
-## Recommended Settings
+## Settings and defaults
 
-| Setting | Default | Recommended | Why |
-|---------|---------|-------------|-----|
-| MEMINDEX_MAX_CONCURRENT_AGENTS | 2 | 3 | Better throughput without overload |
-| MEMINDEX_SEMANTIC_INJECT | false | true | Relevant context >> recent context |
-| MEMINDEX_SEMANTIC_INJECT_LIMIT | 5 | 5 | Sweet spot for token cost vs coverage |
-| MEMINDEX_TIER_ROUTING_ENABLED | true | true | ~52% cost savings, no quality loss |
+The defaults below come from `src/shared/SettingsDefaultsManager.ts`. Start with
+these values and tune against your own queue latency, provider limits and
+resource usage.
 
-## Health Monitoring
+| Setting | Default | Purpose |
+|---------|---------|---------|
+| `MEMINDEX_MAX_CONCURRENT_AGENTS` | `2` | Maximum concurrent Claude SDK agent subprocesses |
+| `MEMINDEX_SEMANTIC_INJECT` | `false` | Experimental injection of relevant past observations on each prompt |
+| `MEMINDEX_SEMANTIC_INJECT_LIMIT` | `5` | Maximum matches per semantic injection |
+| `MEMINDEX_TIER_ROUTING_ENABLED` | `true` | Route observations to models by complexity |
 
-### Key metrics to watch
+Semantic injection is opt-in. Increasing concurrency can increase provider load;
+measure the result rather than assuming it improves throughput. Tier routing
+does not imply a fixed cost saving.
 
-| Metric | Healthy | Warning | Action |
-|--------|---------|---------|--------|
-| pending_messages (pending) | 0-5 | >10 | Check worker logs, may need restart |
-| pending_messages (failed) | 0 | >0 growing | Circuit-breaker may be tripping |
-| sdk_sessions (active) | 0-3 | >5 stuck | Orphan sessions, worker restart |
-| WAL size | <10 MB | >20 MB | Run `PRAGMA wal_checkpoint(TRUNCATE)` |
-| Chroma size | Growing slowly | Sudden jump | Check for sync loops |
-| Errors/day in logs | 0-2 | >10 | Investigate log patterns |
+The default worker port is `38700 + (uid % 100)`, or `38777` when the platform
+does not expose a numeric user ID. `MEMINDEX_WORKER_PORT` overrides it. Memory
+lives in `~/.memindex` unless `MEMINDEX_DATA_DIR` selects another directory.
+See [configuration](public/configuration.mdx) for the settings file and overrides.
 
-### Quick health check
+## Health monitoring
 
-```bash
-# Check worker status
-curl -s http://127.0.0.1:37777/api/health | python3 -m json.tool
-
-# Check database stats
-sqlite3 ~/.memindex/memindex.db "
-  SELECT 'observations' as metric, COUNT(*) as value FROM observations
-  UNION ALL SELECT 'summaries', COUNT(*) FROM session_summaries
-  UNION ALL SELECT 'pending', COUNT(*) FROM pending_messages WHERE status='pending'
-  UNION ALL SELECT 'active_sessions', COUNT(*) FROM sdk_sessions WHERE status='active';
-"
+```sh
+npx memindex status
+npx memindex doctor
 ```
 
-## Multi-Machine Setup
+Use the worker's reported address for HTTP diagnostics. For example, if the
+configured port is `38701`:
 
-If running MemIndex on multiple machines, use `memindex-sync` to keep observations in sync:
+```sh
+curl --fail --silent --show-error http://127.0.0.1:38701/api/health
+```
 
-```bash
+Review worker logs from a source checkout with:
+
+```sh
+npm run worker:logs
+npm run worker:tail
+```
+
+Watch for a growing queue, repeated provider failures, sessions that remain
+active after work ends, and unexpected database or vector-store growth. Compare
+these with the workload and available disk space; there are no universal healthy
+row counts or storage-growth rates.
+
+A quota cooldown can intentionally pause generation while work remains queued.
+Check the reported reason before restarting: a restart does not replenish a
+provider allowance. For repeated errors, retain the relevant log messages and
+run `doctor` before changing queue data or database files.
+
+## Multi-machine transfer helper
+
+`scripts/memindex-sync` is a source-checkout helper, not an executable installed
+by the npm package. Run it from the checkout with `bash scripts/memindex-sync`,
+or install that file on your own command path:
+
+```sh
+mkdir -p "$HOME/.local/bin"
+install -m 755 scripts/memindex-sync "$HOME/.local/bin/memindex-sync"
+```
+
+With `$HOME/.local/bin` on `PATH`, its commands are:
+
+```sh
+memindex-sync status <remote-host>  # compare counts
 memindex-sync push <remote-host>    # local -> remote
 memindex-sync pull <remote-host>    # remote -> local
-memindex-sync sync <remote-host>    # bidirectional
-memindex-sync status <remote-host>  # compare counts
+memindex-sync sync <remote-host>    # push, then pull
 ```
 
-Deduplication is by `(created_at, title)` — safe to run repeatedly.
+The helper requires SSH access, Python 3 on both machines, and existing MemIndex
+databases. `MEMINDEX_DB` selects the local database and `MEMINDEX_REMOTE_DB`
+selects the remote database; both default to `~/.memindex/memindex.db` on their
+respective machines.
 
-## Growth Expectations
-
-Based on active daily development usage:
-
-| Metric | Per day | Per month | Notes |
-|--------|---------|-----------|-------|
-| Observations | ~120 | ~3,600 | Varies with coding activity |
-| Summaries | ~40 | ~1,200 | One per session |
-| SQLite | ~0.8 MB | ~24 MB | ~5 KB per observation |
-| Chroma | ~4 MB | ~120 MB | ~50 KB per observation (embeddings) |
-
-## Common Issues and Solutions
-
-### Summarize error loop
-
-**Symptom:** Repeated `[ERROR] Missing last_assistant_message` in logs.
-**Cause:** Transcript with no assistant messages triggers summary attempt that fails repeatedly.
-**Fix:** PR #1566 — skip summary when transcript is empty.
-
-### Chroma sync failures
-
-**Symptom:** `[ERROR] Batch add failed... IDs already exist`
-**Cause:** MCP timeout during add leaves partial writes; retry fails on existing IDs.
-**Fix:** PR #1566 — fallback to delete+add reconciliation.
-
-### Port conflict on startup
-
-**Symptom:** `Worker failed to start... Is port 37777 in use?`
-**Cause:** Two sessions starting simultaneously — HTTP check is non-atomic (TOCTOU race).
-**Fix:** PR #1566 — atomic socket bind on Unix.
-
-### Orphaned pending messages
-
-**Symptom:** `pending_messages` table growing with old entries for completed sessions.
-**Cause:** SIGTERM kills generator before queue is drained.
-**Fix:** PR #1567 — drain after deleteSession().
-
-### Context not relevant to current topic
-
-**Symptom:** Claude receives observations about CSS when you're asking about authentication.
-**Cause:** Default recency-based injection selects most recent, not most relevant.
-**Fix:** PR #1568 — semantic injection via Chroma on every prompt.
-
-## Log Analysis Tips
-
-```bash
-# Count errors by day
-grep '\[ERROR\]' ~/.memindex/logs/memindex-*.log | \
-  sed 's/\[20[0-9][0-9]-[0-9][0-9]-/\n&/g' | \
-  grep -oP '^\[20\d{2}-\d{2}-\d{2}' | sort | uniq -c
-
-# Find circuit-breaker trips
-grep 'circuit\|Circuit\|ABANDONED\|abandoned' ~/.memindex/logs/memindex-*.log
-
-# Check pending message health
-grep 'CLAIMED\|CONFIRMED\|FAILED\|ABANDONED' ~/.memindex/logs/memindex-$(date +%Y-%m-%d).log | tail -20
-```
+It transfers selected observation and session-summary columns. It checks
+existing observations by `(created_at, title)` and summaries by
+`(created_at, request)` before inserting, so matching destination rows are
+skipped. It does not copy every table, update existing rows or rebuild vector
+indexes, and it is not a full database backup. Back up both databases before a
+transfer. For a portable memory file, use the supported `npx memindex export`
+and `npx memindex import` commands instead.

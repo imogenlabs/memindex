@@ -1,9 +1,9 @@
 # Repository layout decisions
 
 The [repository map](../README.md#repository-map) explains every tracked root
-entry and every agent package under `integrations/`. The public product remembers
-what an agent did. The website is maintained separately in the private
-`imogenlabs/memindex-cloud` repository.
+entry and every agent package under `integrations/`. Public documentation sources
+live in `docs/public/`; the product website is maintained separately from this
+source tree.
 
 ## Runtime and distribution
 
@@ -31,8 +31,8 @@ installer remains under `integrations/openclaw/`.
 
 The inherited planning folders, email-corpus processor, legacy Cursor shell
 scripts, upstream issue and pull request records, specialist email/law/token modes,
-and root screenshots and lane report were parked byte for byte in the private
-archive `memindex-cloud/parked/memindex-public-2026-10-19/` before removal here.
+and root screenshots and lane report were archived byte for byte before removal
+from this source tree.
 The current Cursor installer and integration remain; the public Cursor guide
 explains their hook coverage and context refresh behavior in our own words.
 `CHANGELOG.md` begins with the first MemIndex release line.

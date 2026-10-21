@@ -1,8 +1,11 @@
 # RECEIPT-JOIN — tool_uses ↔ expense tallies
 
-**Stamp:** 2026-09-06 (PT), implementation landed 2026-09-07 · Tool SQLite ↔ Receipt  
-**Status:** SHIPPED — schema v51 matches this contract; `tool_uses` exists in `~/.memindex/memindex.db`  
-**Authority split:** MemIndex `tool_uses` = identity / DISTINCT COUNT. OpenRouter stamps + spend log = **$**. Never put `cost_usd` / micros on `tool_uses` as authority.
+This contract describes how an expense consumer such as Receipt can join
+MemIndex's recorded tool calls to an OpenRouter spend log.
+
+**Authority split:** MemIndex `tool_uses` supplies identity and usage counts.
+OpenRouter generation records and the spend log supply monetary amounts.
+Never treat `tool_uses` as the authority for `cost_usd` or micros.
 
 ---
 
@@ -26,7 +29,8 @@
 
 ## `content_session_id` ↔ `or_session_id` string format
 
-Receipt stamps OpenRouter via `buildOrStamp` (`/workspace/mem-invoice/src/or/stamp.ts`):
+Expense producers should use this convention for OpenRouter's `session_id`
+request field:
 
 ```text
 or_session_id  =  "job:" + runId     # ≤256 chars; body field session_id
@@ -51,7 +55,7 @@ runId = <memindex content_session_id>
 **Anti-patterns**
 - Stamping `session_id` with a bare UUID while expecting a direct equality to `content_session_id` (prefixes won’t match).
 - Stamping a different `runId` (expense-report id, random job id) without also writing that same string onto `tool_uses.or_session_id`.
-- Truncating either side — `buildOrStamp` throws on over-long ids; keep that.
+- Truncating either side — reject an over-long id instead of silently changing a join key.
 
 ### Examples
 
@@ -188,6 +192,9 @@ because it is correct regardless.
 
 ---
 
-## Contact
+## Changing the contract
 
-Tool SQLite owns MemIndex table + HTTP/`get_tool_uses`. Receipt owns spend log + tally. Ping Tool SQLite if join keys need a change after freeze.
+MemIndex defines the table, HTTP endpoints and `get_tool_uses` interface.
+Expense consumers define their spend logs and tallies. Propose changes to the
+join keys in a repository issue, including the migration and compatibility
+requirements for both producers and consumers.
