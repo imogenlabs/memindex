@@ -32,7 +32,6 @@ describe('buildObservationPrompt', () => {
     expect(prompt).toContain('Return either one or more <observation>...</observation> blocks, or <skip_summary reason="noise" />');
     expect(prompt).toContain('Concrete debugging findings from logs, queue state, database rows, session routing, or code-path inspection');
     expect(prompt).toContain('Never reply with an empty response, or with prose such as "Skipping", "No substantive tool executions"');
-    // The sentinel is the only no-op answer; anything else is re-asked once, then dropped.
     expect(prompt).toContain('Only <observation> blocks or the <skip_summary /> sentinel complete this tool use');
   });
 
@@ -94,10 +93,8 @@ describe('buildObservationPrompt oversized field truncation (#2468)', () => {
 
     expect(prompt).toContain('<elided');
     expect(prompt).toContain('reason="oversize"');
-    // head and tail of the raw value are preserved
     expect(prompt).toContain('HEAD_SENTINEL');
     expect(prompt).toContain('TAIL_SENTINEL');
-    // the oversized field is actually shrunk well below its raw 60k size
     expect(prompt.length).toBeLessThan(40_000);
   });
 
@@ -111,8 +108,6 @@ describe('buildObservationPrompt oversized field truncation (#2468)', () => {
       cwd: '/repo',
     });
 
-    // The prompt always carries a static "<elided chars=... />" instruction line,
-    // so assert on the actual truncation marker (reason="oversize") instead.
     expect(prompt).not.toContain('reason="oversize"');
   });
 });
@@ -139,9 +134,6 @@ describe('buildObservationPrompt image-payload stripping (#3730)', () => {
       cwd: '/repo',
     });
 
-    // Truncation alone did NOT solve this: it keeps the head and tail of an
-    // oversized field, so a screenshot used to survive as thousands of
-    // characters of base64 rather than as the caption beside it.
     expect(/A{200,}/.test(prompt)).toBe(false);
     expect(prompt).not.toContain('iVBORw0KGgo');
   });
@@ -156,8 +148,6 @@ describe('buildObservationPrompt image-payload stripping (#3730)', () => {
       cwd: '/repo',
     });
 
-    // Stripping must not degrade into skipping: the caption is the part the
-    // observer can actually narrate.
     expect(prompt).toContain('Took a screenshot of the viewport');
   });
 
@@ -185,8 +175,6 @@ describe('buildObservationPrompt image-payload stripping (#3730)', () => {
       cwd: '/repo',
     });
 
-    // The prompt is appended to session.conversationHistory and re-sent by
-    // every later observation in the session, so this saving compounds.
     expect(prompt.length).toBeLessThan(2_000);
   });
 
@@ -309,8 +297,6 @@ describe('buildObservationPrompt keeps url-backed image sources (#3730 review)',
 });
 
 describe('buildObservationPrompt strips the MCP image block shape', () => {
-  // An MCP tool result carries the bytes on the block itself:
-  // { type: 'image', data: '<base64>', mimeType } — no `source`, no `file`.
   const BASE64 = '/9j/4AAQSkZJRgABAQAAAQ' + 'A'.repeat(200_000);
 
   function mcpScreenshotOutcome() {
@@ -356,8 +342,6 @@ describe('buildObservationPrompt strips the MCP image block shape', () => {
 });
 
 describe('buildObservationPrompt elides an inlined data:image URL wherever it sits', () => {
-  // A browser tool can return a screenshot as a plain string field of an
-  // ordinary object — no content block around it.
   const BASE64 = '/9j/4AAQSkZJRgABAQAAAQ' + 'A'.repeat(200_000);
 
   function build(toolOutput: unknown) {
@@ -406,9 +390,6 @@ describe('buildObservationPrompt elides an inlined data:image URL wherever it si
 });
 
 describe('stripImagePayloadsFromField looks inside string values that are themselves JSON', () => {
-  // A tool result can reach the observer serialized twice, or carry its
-  // content blocks as JSON text inside a string field. The image is then not
-  // an object in the parsed field, and no shape matched it.
   const BASE64 = '/9j/4AAQSkZJRgABAQAAAQ' + 'A'.repeat(200_000);
   const result = {
     content: [
@@ -462,8 +443,6 @@ describe('stripImagePayloadsFromField looks inside string values that are themse
 });
 
 describe('stripImagePayloadsFromField is idempotent and bounded on the new shapes', () => {
-  // A field is stripped twice: before the condense pass and again at prompt
-  // build. The second pass must return what the first produced, unchanged.
   const BASE64 = '/9j/4AAQSkZJRgABAQAAAQ' + 'A'.repeat(200_000);
   const cases: Record<string, unknown> = {
     'MCP image block': { content: [{ type: 'image', data: BASE64, mimeType: 'image/png' }] },
@@ -506,7 +485,6 @@ describe('stripImagePayloadsFromField parses a nested JSON string only when it m
   const BASE64 = '/9j/4AAQSkZJRgABAQAAAQ' + 'A'.repeat(200_000);
 
   it('returns an image-free 300 KB JSON string untouched without parsing it', () => {
-    // An accessibility tree mentions images in prose; that is not a payload.
     const rows = Array.from({ length: 3_000 }, (_, i) => ({ id: i, text: `image Igor ${i}`, path: `/assets/${i}.png` }));
     const nested = JSON.stringify({ rows });
     expect(nested.length).toBeGreaterThan(150_000);

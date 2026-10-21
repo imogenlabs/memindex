@@ -1,7 +1,3 @@
-// Gate P1-2: sdk_sessions.project_key_source records how a session's project
-// key was derived (folder path, git-remote slug, environment), beside its
-// recorded checkout, so worktree adoption can tell a deleted worktree from a
-// deleted clone of a slug-named repository.
 import { describe, it, expect, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -53,8 +49,6 @@ describe('sdk_sessions.project_key_source migration (gate P1-2)', () => {
     expect(row).toEqual({ cwd: '/work/api', project_key_source: 'git-remote' });
   });
 
-  // v33 rebuilds sdk_sessions from a fixed column list; a column added before
-  // that rebuild would be dropped on a direct pre-v33 upgrade.
   it('survives the v33 sdk_sessions rebuild when upgrading a pre-v33 database', () => {
     const db = new Database(':memory:');
     try {

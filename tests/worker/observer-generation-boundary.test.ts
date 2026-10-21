@@ -2,16 +2,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } fr
 import type { ActiveSession, ConversationMessage } from '../../src/services/worker-types.js';
 import type { ProviderQueryResult } from '../../src/services/worker/OpenAICompatibleProvider.js';
 
-// #3479: a generator start never continues the previous conversation (an HTTP
-// provider re-sends whatever history it holds, and the Claude observer never
-// resumes), yet each start used to append its init prompt to the old history.
-// Across a quota, auth or transport retry loop that history grew without bound
-// (one field report: a 40 GB worker). Every start now opens a new generation,
-// so after any number of restarts the history holds exactly one generation.
-// The Claude half of this lives in claude-provider-response-pacing.test.ts,
-// which already drives the real ClaudeProvider against a fake SDK.
-
-// bun's mock.module is process-global and sticky; snapshot and restore it.
 const actualContextGenerator = { ...(await import('../../src/services/context-generator.js')) };
 mock.module('../../src/services/context-generator.js', () => ({
   ...actualContextGenerator,
@@ -64,7 +54,6 @@ function makeSession(): ActiveSession {
   };
 }
 
-/** Answers a separate init request, if any, then fails the way a paused provider does. */
 class FailingProvider extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
   protected readonly providerName = 'TestProvider';
   protected readonly syntheticIdPrefix = 'test';
@@ -116,10 +105,7 @@ function makeSessionManager() {
 }
 
 const EXPECTED_ROLES: Record<FailurePoint, string[]> = {
-  // The unanswered init prompt of the last attempt, and nothing before it.
   init: ['user'],
-  // The last attempt's init prompt plus its unanswered observation prompt,
-  // which carried it in one request.
   observation: ['user', 'user'],
 };
 
@@ -160,7 +146,6 @@ describe('every HTTP generator start opens a new generation (#3479)', () => {
 
   for (const [failureKind, failurePoint, exitCategory] of cases) {
     it(`${RESTARTS} ${exitCategory} restarts failing at ${failurePoint} leave exactly one generation`, async () => {
-      // Only a separate init request (MEMINDEX_OBSERVE_BARE_PROMPTS=true) can fail on its own.
       process.env.MEMINDEX_OBSERVE_BARE_PROMPTS = failurePoint === 'init' ? 'true' : 'false';
       const sessionManager = makeSessionManager();
       const finalizeSession = mock(() => Promise.resolve());
@@ -178,10 +163,8 @@ describe('every HTTP generator start opens a new generation (#3479)', () => {
         });
       }
 
-      // The session and its queue survived every pause...
       expect(finalizeSession).not.toHaveBeenCalled();
       expect(sessionManager.removeSessionImmediate).not.toHaveBeenCalled();
-      // ...and the history holds the last attempt only: one init prompt, not 1,000.
       expect(session.conversationHistory.map(message => message.role)).toEqual(EXPECTED_ROLES[failurePoint]);
       expect(session.conversationHistory.filter(message => message.content.includes('<user_request>'))).toHaveLength(1);
     }, 30_000);

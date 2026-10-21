@@ -5,16 +5,11 @@ import {
   type ProviderErrorClass,
 } from '../../src/services/worker/provider-errors.js';
 
-// These tests exercise the *type system* and *invariants of the class itself*.
-// Per-provider classification helpers (the actual mapping from raw SDK errors
-// to ClassifiedProviderError) come in a later task — here we feed stub inputs
-// representing what those helpers will eventually produce.
-
 describe('ClassifiedProviderError', () => {
   it('classifies a 429-with-no-Retry-After response as rate_limit with no retryAfterMs', () => {
     const stubRaw = {
       status: 429,
-      headers: {}, // no Retry-After header
+      headers: {},
       body: 'Too Many Requests',
     };
 
@@ -49,7 +44,6 @@ describe('ClassifiedProviderError', () => {
   });
 
   it('classifies an SDK-level OverloadedError as transient', () => {
-    // Stand-in for an SDK error class instance (e.g. Anthropic OverloadedError).
     class OverloadedError extends Error {
       constructor() {
         super('Overloaded');
@@ -87,10 +81,6 @@ describe('ClassifiedProviderError', () => {
   });
 
   it('round-trips a custom string kind through the open-union type system', () => {
-    // The (string & {}) branch in ProviderErrorClass means any string is
-    // assignable, but the named literals still autocomplete. Verify that a
-    // provider-specific kind survives unchanged through construction +
-    // the isClassified guard, and that it satisfies the type.
     const customKind: ProviderErrorClass = 'flue_specific';
 
     const err = new ClassifiedProviderError('flue-specific failure', {
@@ -101,7 +91,6 @@ describe('ClassifiedProviderError', () => {
     expect(isClassified(err)).toBe(true);
     expect(err.kind).toBe('flue_specific');
 
-    // Narrowing through isClassified preserves the kind field as ProviderErrorClass.
     if (isClassified(err)) {
       const k: ProviderErrorClass = err.kind;
       expect(k).toBe('flue_specific');

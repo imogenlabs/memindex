@@ -13,15 +13,9 @@ if (process.env.CI && !chrome) {
   throw new Error('CI requires Chrome or Chromium for the settings load-gate regressions.');
 }
 
-// Until GET /api/settings succeeds the form holds DEFAULT_SETTINGS. A save
-// then would post those defaults over settings.json: provider, worker port,
-// and blank API keys. Save has to wait for the load, and a failed load offers
-// Retry instead of a save.
 for (const scenario of ['held', 'failed'] as const) {
   (chrome ? it : it.skip)(`keeps Save from posting defaults while the settings load is ${scenario}`, async () => {
     const fixtureSecret = 'd'.repeat(64);
-    // The one-shot compiler exits before Chrome starts, keeping the browser
-    // phase free of shared esbuild service handles.
     const esbuildBinary = createRequire(import.meta.url).resolve(
       `@esbuild/${process.platform}-${process.arch}/${process.platform === 'win32' ? 'esbuild.exe' : 'bin/esbuild'}`
     );
@@ -123,7 +117,6 @@ for (const scenario of ['held', 'failed'] as const) {
       `--user-data-dir=${profile}`, `${server.url.href}#worker-secret=${fixtureSecret}`], { stdout: 'ignore', stderr: 'ignore' });
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Separate Chrome startup from the fixture's own load and save steps.
       await Promise.race([ready, new Promise<never>((_, reject) => {
         timeout = setTimeout(() => reject(new Error('Settings browser did not become ready')), 30000);
       })]);
@@ -131,8 +124,6 @@ for (const scenario of ['held', 'failed'] as const) {
       const reported = await Promise.race([result, new Promise(resolve => {
         timeout = setTimeout(() => resolve({ failure: 'Settings fixture timed out' }), 25000);
       })]);
-      // Before the load: the form and Save are disabled, and a Save click
-      // posts nothing (it would have posted the defaults).
       expect({ ...reported.blocked, postsBeforeLoad: posts.slice(0, postsWhenLoaded ?? posts.length) }).toEqual({
         saveDisabled: true, inputDisabled: true, observations: '50',
         status: scenario === 'held' ? 'Loading settings…' : 'Could not load settings: HTTP 500 Retry',
@@ -141,9 +132,6 @@ for (const scenario of ['held', 'failed'] as const) {
       expect(reported.failure).toBeUndefined();
       expect(reported.loaded).toEqual({ saveDisabled: false, inputDisabled: false, observations: '7', status: '' });
       expect(loads).toBe(scenario === 'failed' ? 2 : 1);
-      // The one POST comes after the load. Nothing was edited, so it carries
-      // nothing to write: neither the defaults nor an echo of the loaded values
-      // that could put back a change made elsewhere since (#4597).
       expect(postsWhenLoaded).toBe(0);
       expect(posts).toEqual([{}]);
     } finally {

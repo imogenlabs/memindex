@@ -1,9 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// `server keys` read api_keys.last_used_at, a column the schema never
-// created, so listing keys failed on every fresh database. The column now
-// exists and is stamped when a key authenticates. Postgres-gated.
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import pg from 'pg';
 import {

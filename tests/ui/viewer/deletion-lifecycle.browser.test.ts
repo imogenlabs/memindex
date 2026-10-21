@@ -145,14 +145,10 @@ for(const scenario of ['item','recreated-visible','recreated-session','late-dele
       child=Bun.spawn([chrome!,'--headless','--no-sandbox','--disable-gpu','--disable-background-networking',
         '--disable-background-timer-throttling','--disable-renderer-backgrounding',
         '--no-first-run',`--user-data-dir=${join(owned,'browser')}`,`${server.url.href}#worker-secret=${fixtureSecret}`],{stdout:'ignore',stderr:'ignore'});
-      // Chrome's cold start gets its own window; the page's phases start at /ready.
       await Promise.race([ready,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Viewer did not become ready')),30000)})]);
       clearTimeout(timer);
       const received=await Promise.race([result,new Promise(resolve=>{timer=setTimeout(()=>resolve({failure:'Browser page timed out'}),25000)})]);
       if(scenario==='catalog-recreated'){expect(received).toEqual({detailFresh:true});return;}
-      // item: the deleted row was never loaded, so this tab cannot attribute it
-      // to a session and the card count stays stale until the server names the
-      // owning session in item_deleted.
       expect(received).toEqual({count:['recreated-session','live-before-delete'].includes(scenario)?null:'1 memory',ghost:false,recreatedGhost:scenario!=='item'&&!['recreated-session','live-before-delete'].includes(scenario),control:true,next:true,offsets:[0,UI.PAGINATION_PAGE_SIZE-1]});
     }finally{
       release();releaseDelete();clearTimeout(timer);

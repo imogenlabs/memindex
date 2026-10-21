@@ -69,8 +69,6 @@ describe('smart search path matches', () => {
     expect(result.matchingSymbols).toEqual([]);
     expect(formatSearchResults(result, 'zzzzqqqq')).toContain('No matching symbols or files found.');
   }, 120000);
-  // "bng" is a subsequence of "billing", not a substring. Fuzzy path hits would
-  // flood common words ("store" fuzzily matches most paths in a large repo).
   test('a fuzzy-only path subsequence is not a path match', async () => {
     const result = await search('bng');
     expect(result.foldedFiles).toEqual([]);

@@ -32,33 +32,13 @@ afterEach(() => {
   removeTree(dataDir, tmpdir());
 });
 
-/**
- * OpenCode V2 plugin contract.
- *
- * V2 replaced the returned-hooks-object API with `Plugin.define`: the module's
- * default export is `{ id, setup }`, validated with `Schema.Struct`, and
- * `setup(ctx)` registers behavior imperatively. A V1 hooks object is rejected
- * with "Plugin must export a default definition with an id and an effect or
- * setup function", and the host does not translate one API into the other.
- *
- * These tests pin the V2 registration surface: every hook the V1 adapter binds
- * must have a V2 counterpart, so a capture path cannot silently regress to
- * nothing (the "loads but captures nothing" failure mode of #3678 / #2435).
- */
-
 interface RegisteredHook {
   domain: string;
   name: string;
 }
 
-/**
- * A stand-in for `ctx.event.subscribe()` shaped like the host's stream: each
- * subscription stays pending until an event arrives, finishes when its signal
- * aborts, and can be ended or failed to exercise the resubscribe path.
- */
 class FakeEventStream {
   subscriptions = 0;
-  /** Subscriptions that finished: ended, failed, or closed by their signal. */
   closed = 0;
   private pending:
     | { resolve: (result: IteratorResult<V2BusEvent>) => void; reject: (error: Error) => void }
@@ -101,7 +81,6 @@ class FakeEventStream {
     };
   };
 
-  /** Subscriptions still open. */
   get open(): number {
     return this.subscriptions - this.closed;
   }
@@ -175,7 +154,6 @@ function createV2Context(
     event: {
       subscribe: (options?: { signal?: AbortSignal }) => {
         hooks.push({ domain: "event", name: "subscribe" });
-        // Pending until cleanup aborts it; the bus is exercised by its own tests.
         return new FakeEventStream().subscribe(options);
       },
     },
@@ -187,15 +165,12 @@ function createV2Context(
 
 describe("OpenCode V2 plugin definition", () => {
   it("default-exports a definition object V2's Schema.Struct accepts", () => {
-    // `pluginEntry` IS the default export (imported with `default`).
     const definition = pluginEntry as unknown as Record<string, unknown>;
 
-    // Schema.Struct({ id: Schema.String, setup: ... }) — id must be a string.
     expect(typeof definition).toBe("object");
     expect(typeof definition.id).toBe("string");
     expect(definition.id).toBe("memindex");
     expect(typeof definition.setup).toBe("function");
-    // V1 (1.3.4+) reads this instead; V2 ignores it.
     expect(typeof definition.server).toBe("function");
   });
 });
@@ -214,28 +189,18 @@ describe("OpenCode V2 hook registration", () => {
   });
 
   it("covers every capture path the V1 adapter binds", async () => {
-    // Each V1 hook must have a V2 counterpart. A missing one means memindex
-    // silently stops capturing that kind of activity under V2.
     const { ctx, hooks } = createV2Context();
     await setupV2(ctx);
     const registered = new Set(hooks.map((h) => `${h.domain}.${h.name}`));
 
-    // tool.execute.after  -> tool.execute.after
     expect(registered.has("tool.execute.after")).toBe(true);
-    // chat.message (user) -> session.prompt
     expect(registered.has("session.prompt")).toBe(true);
-    // experimental.chat.system.transform -> session.context
     expect(registered.has("session.context")).toBe(true);
-    // experimental.session.compacting -> session.compaction
     expect(registered.has("session.compaction")).toBe(true);
-    // event -> event.subscribe
     expect(registered.has("event.subscribe")).toBe(true);
   });
 
   it("keeps the V1 contract allowlist and the V2 registry in agreement", () => {
-    // Same coverage, two notations: 5 V1 hook names vs 6 V2 registrations
-    // (the extra one is the custom-tool transform, which V1 expressed as the
-    // `tool` key on the returned object rather than a hook name).
     expect(REGISTERED_OPENCODE_HOOKS.length).toBe(5);
     expect(REGISTERED_OPENCODE_V2_HOOKS.length).toBe(6);
     expect(REAL_OPENCODE_EVENT_TYPES).toEqual(["session.idle", "session.deleted"]);
@@ -249,7 +214,6 @@ describe("OpenCode V2 hook registration", () => {
     const tool = tools[0];
     expect(tool.name).toBe("memindex_search");
     expect(typeof tool.description).toBe("string");
-    // JSON Schema object with a required `query`, matching the V1 zod arg.
     const input = tool.input as { type: string; properties: Record<string, unknown>; required: string[] };
     expect(input.type).toBe("object");
     expect(input.properties).toHaveProperty("query");
@@ -261,9 +225,6 @@ describe("OpenCode V2 hook registration", () => {
     const { ctx, disposeCount } = createV2Context();
     const cleanup = await setupV2(ctx);
 
-    // 4 hook registrations + 1 tool transform; the event stream is not a
-    // registration but is aborted by the same cleanup. Nothing is disposed
-    // until cleanup runs.
     expect(disposeCount()).toBe(0);
 
     await cleanup();
@@ -273,8 +234,6 @@ describe("OpenCode V2 hook registration", () => {
 
 describe("OpenCode V2 graceful degradation", () => {
   it("loads and cleans up on a context with no hook surfaces", async () => {
-    // The plugin API is still beta and the context is read defensively: a host
-    // that lacks a domain must degrade to a no-op, never to a failed load.
     const cleanup = await setupV2({ directory: "/tmp/x" });
     expect(typeof cleanup).toBe("function");
     await cleanup();
@@ -293,10 +252,6 @@ describe("OpenCode V2 graceful degradation", () => {
 });
 
 describe("OpenCode V2 checkout resolution", () => {
-  // V1 read `ctx.directory`; V2 nests it under `ctx.location`. Sending an
-  // undefined cwd makes the worker drop every write with "Missing cwd when
-  // ingesting observation" — the session row is still created, so it looks
-  // like it works while nothing is ever recorded.
   async function captureCheckout(
     context: Partial<OpenCodePluginContextV2>,
   ): Promise<string | undefined> {
@@ -308,8 +263,6 @@ describe("OpenCode V2 checkout resolution", () => {
     }) as typeof fetch;
     try {
       const cleanup = await setupV2(context);
-      // Replay a real prompt through the captured hook, so the worker write
-      // (and its `cwd`) actually happens.
       for (const callback of promptCallbacks) {
         await callback({ sessionID: "ses_checkout", prompt: { text: "checkout probe" } });
       }
@@ -355,10 +308,6 @@ describe("OpenCode V2 checkout resolution", () => {
 });
 
 describe("OpenCode V2 tool result extraction", () => {
-  // Observed on v2.0.22: `result` is an object
-  // `{ output: { exit, truncated, output }, content: [{ type: "text", text }] }`,
-  // where `output` is tool-specific (an object for shell). V1 handed over
-  // `output.output` as a plain string.
   it("prefers the text content blocks", () => {
     expect(
       extractResultText({
@@ -385,18 +334,12 @@ describe("OpenCode V2 tool result extraction", () => {
   });
 
   it("returns empty rather than the string 'undefined' for an unusable result", () => {
-    // The pre-fix fallback produced errorMessage(undefined) === "undefined",
-    // which the worker then stored as the tool response verbatim.
     expect(extractResultText(undefined)).toBe("");
     expect(extractResultText(null)).toBe("");
     expect(extractResultText({})).toBe("");
   });
 });
 
-/**
- * A V2 host that keeps every callback setupV2 registers, so tests can drive
- * them with the events OpenCode sends, and records every worker request.
- */
 interface WorkerRequest {
   method: string;
   path: string;
@@ -462,7 +405,6 @@ function recordWorkerRequests(reply: (url: URL) => Response | undefined = () => 
   };
 }
 
-// Envelopes as `@opencode/schema` 2.0.22 defines them: `{ type, data, location }`.
 function busEvent(
   type: string,
   sessionID: string,
@@ -497,7 +439,6 @@ describe("OpenCode V2 event bus", () => {
     const host = await start();
     await host.call("session.prompt", { sessionID: "ses_bus_turn", prompt: { text: "Read the parser" } });
     host.stream.send(busEvent("session.text.ended", "ses_bus_turn", { text: "Parser checked", ordinal: 0 }));
-    // OpenCode 2.0.23 sends session.execution.* with location: null (#4519).
     host.stream.send(busEvent("session.execution.succeeded", "ses_bus_turn", {}, null));
 
     await until(() => worker.to("/api/sessions/summarize").length === 1);
@@ -529,8 +470,6 @@ describe("OpenCode V2 event bus", () => {
     host.stream.send(busEvent("session.execution.succeeded", "ses_bus_unknown", {}, null));
     host.stream.send(busEvent("session.execution.succeeded", "ses_bus_mine", {}, null));
 
-    // Events are handled in order, so once the last one summarized the first
-    // two were already skipped.
     await until(() => worker.to("/api/sessions/summarize").length === 1);
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(worker.to("/api/sessions/summarize")).toHaveLength(1);
@@ -552,7 +491,6 @@ describe("OpenCode V2 event bus", () => {
     expect(summaries).toHaveLength(1);
     expect(summaries[0].body!.contentSessionId).toBe(keptInit.body!.contentSessionId);
 
-    // The session mapping is gone too: a new prompt starts a new content session.
     await host.call("session.prompt", { sessionID: "ses_bus_deleted", prompt: { text: "After delete" } });
     const after = worker.to("/api/sessions/init").at(-1)!.body!.contentSessionId;
     expect(after).not.toBe(before);
@@ -587,7 +525,6 @@ describe("OpenCode V2 event bus", () => {
     await cleanup();
     expect(host.stream.open).toBe(0);
 
-    // Nothing reads an event sent after cleanup, and nothing subscribes again.
     host.stream.send(busEvent("session.execution.succeeded", "ses_bus_cleanup", {}, null));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(host.stream.subscriptions).toBe(1);
@@ -634,8 +571,6 @@ describe("OpenCode V2 setup failure", () => {
       },
       session: {
         hook: (name: string) => {
-          // The first session registration (prompt) fails after the tool hook
-          // was already registered.
           if (name === "prompt") {
             if (failure === "throw") throw new Error("hook rejected");
             return Promise.reject(new Error("hook rejected"));
@@ -655,7 +590,6 @@ describe("OpenCode V2 setup failure", () => {
       await expect(setupV2(host.ctx)).rejects.toThrow("hook rejected");
       expect(host.registered()).toBe(1);
       expect(host.disposed()).toBe(1);
-      // Setup failed before it opened the event stream.
       expect(host.stream.subscriptions).toBe(0);
     });
   }
@@ -681,7 +615,6 @@ describe("OpenCode V2 callbacks drive the worker", () => {
     return host;
   }
 
-  // `execute.after` as @opencode/plugin 2.0.22 types it.
   function toolEvent(sessionID: string, outcome: Record<string, unknown>) {
     return {
       tool: "read",

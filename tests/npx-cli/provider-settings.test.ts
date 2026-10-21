@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, expect, it } from 'bun:test';
 import {
   buildAnthropicMaxLocalSettings,
@@ -9,8 +7,6 @@ import {
   resolveHostObserverPort,
 } from '../../src/npx-cli/provider-settings.js';
 
-// A setup left behind by upstream's hosted memory service: its domain as the
-// endpoint and its account key in the OpenRouter slot.
 const retiredSetup = {
   MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_configured',
   MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',

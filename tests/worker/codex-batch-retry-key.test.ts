@@ -4,11 +4,6 @@ import { SessionManager } from '../../src/services/worker/SessionManager.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import type { PendingMessage, PendingMessageWithId } from '../../src/services/worker-types.js';
 
-// R4-12: the skip contract gives a rejected batch one retry, keyed on the
-// batch. A Codex retry claims the observations queued behind the head since
-// the first try, so a batch that kept growing was retried once per growth
-// step instead of once.
-
 const originalLoad = SettingsDefaultsManager.loadFromFile;
 afterEach(() => { SettingsDefaultsManager.loadFromFile = originalLoad; });
 
@@ -32,12 +27,10 @@ function harness() {
   };
   const provider: any = new CodexProvider(db as any, manager);
   provider.conversationMaxChars = () => 1_000_000;
-  // Neither observation XML nor the skip sentinel: a rejected reply.
   provider.query = async () => ({ content: 'I looked at the file.' });
   const enqueue = (message: Partial<PendingMessage> = {}) => buffer.enqueue(1, {
     type: 'observation', tool_name: 'Read', tool_input: { path: 'file' }, tool_response: 'data', prompt_number: 1, ...message,
   });
-  // One generator attempt: reset like getMessageIterator, claim the head, process it.
   const attempt = async () => {
     session.abortController = new AbortController();
     session.abortReason = undefined;
@@ -56,8 +49,8 @@ describe('a growing Codex batch keeps its one retry', () => {
     h.enqueue();
     expect(await h.attempt()).toMatch(/^output_retry:/);
 
-    h.enqueue(); // queued behind the head before the retry; the retry folds it in
-    expect(await h.attempt()).toBeUndefined(); // dropped, not retried again
+    h.enqueue();
+    expect(await h.attempt()).toBeUndefined();
     expect(h.buffer.getPendingCount(1)).toBe(0);
   });
 });

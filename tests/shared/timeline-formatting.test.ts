@@ -1,10 +1,5 @@
 import { describe, it, expect, mock, afterEach, afterAll } from 'bun:test';
 
-// Snapshot the real logger BEFORE mock.module mutates the live namespace, then
-// re-register it in afterAll. bun's mock.module is process-global and
-// mock.restore() does NOT undo it, so a partial logger mock here would
-// otherwise leak into later test files (e.g. summarize-tag-stripping, which
-// needs logger.dataIn).
 import * as realLogger from '../../src/utils/logger.js';
 const realLoggerSnapshot = { ...realLogger };
 
@@ -202,7 +197,7 @@ describe('groupByDate', () => {
   it('should handle numeric timestamps as date input', () => {
     const items = [
       { id: 1, date: '2025-01-04T00:00:00Z' },
-      { id: 2, date: '2025-01-06T00:00:00Z' }, // 2 days later
+      { id: 2, date: '2025-01-06T00:00:00Z' },
     ];
 
     const result = groupByDate(items, (item) => item.date);
@@ -244,9 +239,6 @@ describe('groupByDate', () => {
 });
 
 describe('locale formatter fallbacks', () => {
-  // Reproduce the Bun/JavaScriptCore-on-Windows failure where the runtime cannot
-  // build a date formatter and every toLocale* call throws. Without the guard,
-  // this throw kills the whole session-start context injection.
   const ts = '2025-01-04T21:34:56.000Z';
   let original: {
     string: typeof Date.prototype.toLocaleString;

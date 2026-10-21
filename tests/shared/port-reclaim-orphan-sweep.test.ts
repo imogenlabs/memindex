@@ -1,18 +1,3 @@
-/**
- * Orphan chroma-mcp sidecar sweep unit tests (#4608).
- *
- * After a worker crash, out-of-band kill, or version upgrade, the previous
- * worker's chroma-mcp sidecar chain survives re-parented to init (PPID=1) and
- * keeps holding `--data-dir <DATA_DIR>/chroma`. The next worker's
- * ChromaMcpManager must kill those orphans before spawning its own sidecar,
- * or two writers share one store (the reporter's 16-day log: 110 failed
- * batch adds).
- *
- * Like the ghost-port suite, the sweep's decision logic is exercised on every
- * CI platform through injected fakes — the process table is faked, no real
- * processes are touched, and no chromadb/uvx is launched.
- */
-
 import { describe, it, expect } from 'bun:test';
 import {
   chromaCmdlineNamesExactDataDir,
@@ -52,11 +37,10 @@ function sweepDeps({ table, dataDir = DATA_DIR, ownUid = null, stillOwnsStore }:
   return { deps, killed };
 }
 
-/** The upgrade orphan from #4608: the python leaf holds the data dir, PPID=1. */
 const ORPHAN_LEAF: WindowsProcessRow = {
   pid: 4100,
   ppid: 1,
-  name: 'python3.13', // Linux comm: NOT on the sidecar-name whitelist
+  name: 'python3.13',
   startToken: 't-leaf',
   cmdline: `/home/u/.local/share/uv/tools/chroma-mcp/bin/python3.13 /home/u/.local/share/uv/tools/chroma-mcp/bin/chroma-mcp --client-type persistent --data-dir ${DATA_DIR}`,
 };
@@ -92,15 +76,10 @@ describe('reclaimOrphanChromaDataDirWriters', () => {
   it('never touches processes that are not chroma sidecars or do not hold OUR data dir', async () => {
     const { deps, killed } = sweepDeps({
       table: [
-        // A python process with no data-dir argument at all.
         { pid: 4200, ppid: 1, name: 'python3', startToken: 't-http', cmdline: 'python3 -m http.server 8000' },
-        // A chroma-mcp pointing at a DIFFERENT store (another install/user).
         { pid: 4300, ppid: 1, name: 'python3', startToken: 't-other', cmdline: 'python3 -m chroma_mcp --data-dir /home/v/.memindex/chroma' },
-        // Directory-prefix must not over-match: chroma-data is a sibling dir, not ours.
         { pid: 4350, ppid: 1, name: 'chroma-mcp', startToken: 't-prefix', cmdline: `chroma-mcp --data-dir ${DATA_DIR}-data` },
-        // The worker itself (bun) can carry the string in its own argv — never a target.
         { pid: process.pid, ppid: 400, name: 'bun', startToken: 't-self', cmdline: `bun run worker-service --x --data-dir ${DATA_DIR}` },
-        // Unrelated desktop processes.
         { pid: 4400, ppid: 1, name: 'Code Helper', startToken: null, cmdline: '/Applications/Code Helper' },
       ],
     });

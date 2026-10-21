@@ -38,27 +38,17 @@ interface CodexConfig {
   codexPath: string;
   reasoningEffort: string | null;
   signal?: AbortSignal;
-  /** The session this config serves, for per-session fault counting. */
   sessionDbId?: number;
 }
 
 type CodexErrorKind = ConstructorParameters<typeof ClassifiedProviderError>[1]['kind'];
 
-/**
- * Every reasoning effort a Codex release has accepted. The app-server passes
- * the value through untyped, so the settings boundary checks it; an older CLI
- * or a model that serves fewer refuses the rest, which is classified as setup.
- */
 export const CODEX_REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
 
 export function isCodexReasoningEffort(value: string): boolean {
   return (CODEX_REASONING_EFFORTS as readonly string[]).includes(value);
 }
 
-/**
- * A 4xx Codex answers the same way every time: the model, the effort, or the
- * shape of the request is wrong for this account or this CLI.
- */
 const CODEX_REFUSED_REQUEST = 'refused_request';
 
 const CODEX_ERROR_INFO_KINDS: Record<string, CodexErrorKind | typeof CODEX_REFUSED_REQUEST> = {
@@ -67,28 +57,14 @@ const CODEX_ERROR_INFO_KINDS: Record<string, CodexErrorKind | typeof CODEX_REFUS
   rateLimitExceeded: 'rate_limit',
   contextWindowExceeded: 'context_overflow',
   badRequest: CODEX_REFUSED_REQUEST,
-  // Refusals of this request's content: the next batch may well pass, so
-  // drop this one instead of holding every Codex request behind it.
   cyberPolicy: 'unrecoverable',
   misalignmentPolicyViolation: 'unrecoverable',
 };
 
-/**
- * Refused by the app-server or the CLI itself before any model saw the
- * request: a JSON-RPC rejection of its shape (-32600 invalid request, -32601
- * method not found, -32602 invalid params), or an older CLI rejecting our
- * flags.
- */
 const CODEX_PROTOCOL_REFUSAL = /RPC error -3260[0-2]\b|unexpected argument|unrecognized subcommand|unknown variant/i;
 
-/**
- * The app-server's own JSON-RPC faults (-32603 internal error, -32700 parse
- * error): nothing about the request or the account to act on, whatever the
- * text quotes, so they stay transient.
- */
 const CODEX_SERVER_FAULT = /RPC error -(?:32603|32700)\b/;
 
-/** Sessions whose run of app-server faults is tracked at once (oldest dropped). */
 const MAX_TRACKED_FAULT_SESSIONS = 256;
 
 const CODEX_REQUEST_REMEDY =
@@ -99,7 +75,6 @@ const CODEX_ISOLATION_REMEDY =
   'Codex loaded instructions or MCP servers that the memory observer cannot switch off. Remove them from '
   + 'your Codex configuration, update the Codex CLI, or choose another observer provider.';
 
-/** Maps the app-server's structured CodexErrorInfo, which is more stable than its display text. */
 function classifyCodexErrorInfo(info: unknown): CodexErrorKind | typeof CODEX_REFUSED_REQUEST | null {
   if (typeof info === 'string') return CODEX_ERROR_INFO_KINDS[info] ?? null;
   if (!info || typeof info !== 'object') return null;
@@ -108,7 +83,6 @@ function classifyCodexErrorInfo(info: unknown): CodexErrorKind | typeof CODEX_RE
   if (typeof status !== 'number') return null;
   if (status === 401 || status === 403) return 'auth_invalid';
   if (status === 429) return 'rate_limit';
-  // A request timeout is the one 4xx a retry can clear.
   if (status >= 400 && status < 500 && status !== 408) return CODEX_REFUSED_REQUEST;
   return null;
 }
@@ -120,9 +94,6 @@ export function classifyCodexError(cause: unknown): ClassifiedProviderError {
   let kind: CodexErrorKind = 'transient';
   let action: string | undefined;
   if (code === CODEX_NO_AGENT_MESSAGE_CODE || code === CODEX_MALFORMED_OUTPUT_CODE) {
-    // A completed, billed turn whose output was missing or malformed: an
-    // output failure, never resent. Decided by code, so its diagnostic counts
-    // are never read as an HTTP status.
     return new ClassifiedProviderError(`Codex: ${message.slice(0, 500)}`, {
       kind: 'unrecoverable', paidSendOutcome: 'output_failure', cause, code,
     });
@@ -132,12 +103,8 @@ export function classifyCodexError(cause: unknown): ClassifiedProviderError {
   } else if (structuredKind && structuredKind !== CODEX_REFUSED_REQUEST) {
     kind = structuredKind;
   } else if (CODEX_SERVER_FAULT.test(message)) {
-    // Whatever its text quotes (a usage limit, a login, a parser), a fault of
-    // the app-server neither arms the account breaker nor holds capture
-    // behind the setup gate.
     kind = 'transient';
   } else if (code === CODEX_SETUP_REQUIRED_CODE || code === 'ENOENT' || /executable not found|command not found|ENOENT/i.test(message)) {
-    // Fixed on this machine (install the CLI, `codex login`), never by retrying.
     kind = 'setup_required';
   } else if (/not logged in|codex login|unauthorized|authentication|ChatGPT auth|requires Codex CLI|\b40[13]\b/i.test(message)) {
     kind = 'auth_invalid';
@@ -148,19 +115,12 @@ export function classifyCodexError(cause: unknown): ClassifiedProviderError {
   } else if (/context (length|window)|prompt (is )?too long/i.test(message)) {
     kind = 'context_overflow';
   } else if (structuredKind === CODEX_REFUSED_REQUEST || CODEX_PROTOCOL_REFUSAL.test(message)) {
-    // Refused the same way until the settings or the CLI change: a setup
-    // failure, held behind the codex_cli gate and shown at SessionStart,
-    // never a transport blip resumed forever.
     kind = 'setup_required';
     action = CODEX_REQUEST_REMEDY;
   }
   return new ClassifiedProviderError(`Codex: ${message.slice(0, 500)}`, { kind, cause, ...(action ? { action } : {}) });
 }
 
-/**
- * The refusal an armed Codex breaker stands for, so a request it withholds
- * pauses its session exactly as the request that armed it did.
- */
 function cooldownRefusal(cooldown: QuotaCooldownState): ClassifiedProviderError {
   const kind: CodexErrorKind = cooldown.cause === 'auth'
     ? 'auth_invalid'
@@ -168,13 +128,6 @@ function cooldownRefusal(cooldown: QuotaCooldownState): ClassifiedProviderError 
   return new ClassifiedProviderError(cooldown.message, { kind, cause: null, code: CODEX_COOLDOWN_REFUSAL_CODE });
 }
 
-/**
- * Arm the shared breaker (or the codex_cli setup gate) before the app-server
- * releases its queue, so a request another session queued behind this one is
- * withheld instead of earning the same refusal. The session runner books the
- * failure again when it reaches it; re-arming within the same moment is a
- * no-op in effect.
- */
 function publishCodexFailure(error: ClassifiedProviderError): void {
   if (error.code === CODEX_COOLDOWN_REFUSAL_CODE) return;
   switch (error.kind) {
@@ -199,12 +152,10 @@ function publishCodexFailure(error: ClassifiedProviderError): void {
   }
 }
 
-/** Native subscription transport using the existing observer session lifecycle. */
 export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
   protected readonly providerName = 'Codex';
   protected readonly syntheticIdPrefix = 'codex';
   protected readonly forwardEmptyMessageResponse = true;
-  /** Per session: app-server faults since its last served request (see query). */
   private readonly serverFaultsBySession = new Map<number, number>();
   private readonly appServer = new CodexAppServerPool(boundedInteger(
     SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_CODEX_MAX_CONCURRENT_AGENTS, 2, 8,
@@ -221,7 +172,6 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
       throw new Error('MEMINDEX_CODEX_PATH contains unsafe shell characters');
     }
     return {
-      // The shared lifecycle expects a credential marker; auth stays in Codex CLI.
       apiKey: 'codex-subscription',
       model: settings.MEMINDEX_CODEX_MODEL.trim(),
       codexPath,
@@ -231,19 +181,10 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
 
   protected override readonly rejectAbortedObservation = true;
 
-  /** A Codex turn carries no output-token cap, so the condense budget stays the field cap's. */
   protected override fieldCompressionMaxOutputTokens(): number | undefined {
     return undefined;
   }
 
-  /**
-   * A Codex backlog would pay one round trip, and one full history replay on
-   * a fresh ephemeral thread, per observation. Claim the queued observations
-   * already at the FIFO head that share this one's prompt number, agent and
-   * cwd into the same turn, within a count and character budget, without
-   * waiting for more. The claimed ids ride on the session, so the normal
-   * confirm/reset acknowledges or preserves the whole batch.
-   */
   protected override observationTurnPrompt(session: ActiveSession, first: PendingMessageWithId, prompt: ObservationPromptParts): string {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
     const count = boundedInteger(settings.MEMINDEX_CODEX_OBSERVATION_BATCH_SIZE, 8, 32);
@@ -254,7 +195,6 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
       let addition = '';
       const next = this.sessionManager.claimNextObservation(session.sessionDbId, candidate => {
         if (!sameObservationContext(first, candidate)) return false;
-        // Do not add an oversized field that would need its own compression pass.
         if ([candidate.tool_input, candidate.tool_response].some(field =>
           (JSON.stringify(field, null, 2) ?? '').length > OBS_PROMPT_FIELD_MAX_CHARS)) return false;
         const rawChars = JSON.stringify([candidate.tool_input, candidate.tool_response]).length;
@@ -288,12 +228,6 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
     session.lastModelId = config.model || 'codex-default';
   }
 
-  /**
-   * One request on the persistent app-server. `signal` (a field condensation
-   * racing its own deadline) is honoured alongside the session's, and the
-   * per-attempt deadline is the observer's MEMINDEX_LLM_TIMEOUT_MS unless
-   * the caller passes its own (the field pass does).
-   */
   protected async query(
     history: ConversationMessage[],
     config: CodexConfig,
@@ -310,9 +244,6 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
       'Follow the latest user request: XML for observations/summaries, plain text for payload compression.',
       ...history.map(message => `${message.role.toUpperCase()}:\n${message.content}`),
     ].join('\n\n');
-    // Pool slots run concurrently: a success may only clear the breaker or
-    // setup status it was admitted under, never a newer failure another slot
-    // recorded meanwhile (each record installs a new object).
     const admittedQuota = getQuotaCooldown('codex');
     const admittedSetup = getDependencyStatus('codex_cli');
     let result: CodexAppServerTurnResult;
@@ -320,27 +251,15 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
       result = await this.runTurnWithRetry(prompt, config, timeoutMs, abortSignal, paidSendBudget);
     } catch (error) {
       this.noteServerFault(error, config.sessionDbId);
-      // A completed turn with no agent message, or with malformed structured
-      // output, surfaces as an output failure; the session turn passes it on
-      // as an empty reply (OpenAICompatibleProvider.queryObserverTurn).
       throw error;
     }
     if (config.sessionDbId !== undefined) this.serverFaultsBySession.delete(config.sessionDbId);
-    // A served request is the recovery probe succeeding.
     const quota = getQuotaCooldown('codex');
     if (quota && quota === admittedQuota) clearQuotaCooldown('codex');
     if (getDependencyStatus('codex_cli') === admittedSetup) clearDependencyStatus('codex_cli');
     return result;
   }
 
-  /**
-   * An app-server internal fault is transient: the session resumes on the
-   * transport backoff, which has no cap. From the second
-   * in a row for the same session, say at WARN what keeps failing and how many
-   * times, so a fault that never clears is not lost among routine retry lines.
-   * Counted per session: another session's served request does not hide one
-   * whose own requests keep failing.
-   */
   private noteServerFault(error: unknown, sessionDbId: number | undefined): void {
     if (sessionDbId === undefined) return;
     if (!isClassified(error) || error.kind !== 'transient' || !CODEX_SERVER_FAULT.test(error.message)) return;
@@ -375,9 +294,6 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
           timeoutMs,
           prompt,
           signal: attemptSignal,
-          // Rechecked after the wait for the serialized app-server: the request
-          // this one queued behind may have found setup broken or armed the
-          // breaker.
           beforeSend: () => {
             attemptSignal.throwIfAborted();
             const setup = getDependencyStatus('codex_cli');
@@ -398,8 +314,6 @@ export class CodexProvider extends OpenAICompatibleProvider<CodexConfig> {
         if (attemptSignal.aborted || isClassified(error)) throw error;
         throw classifyCodexError(error);
       }
-      // maxRetries bounds in-place retries of refusals only (a rate limit, an
-      // armed breaker); the paid-send budget bounds every resend of the batch.
     }, { label: 'Codex', maxRetries: 1, perAttemptTimeoutMs: timeoutMs, abortSignal: admittedSignal, paidSendBudget }), abortSignal);
   }
 }

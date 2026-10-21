@@ -43,7 +43,7 @@ export function ObservationCard({ observation, onDeleted }: ObservationCardProps
 
   return (
     <div className="card">
-      {/* Header with toggle buttons in top right */}
+      {}
       <div className="card-header">
         <div className="card-header-left">
           <span className={`card-type type-${observation.type}`}>
@@ -96,10 +96,10 @@ export function ObservationCard({ observation, onDeleted }: ObservationCardProps
         </div>
       </div>
 
-      {/* Title */}
+      {}
       <div className="card-title">{observation.title || 'Untitled'}</div>
 
-      {/* Content based on toggle state */}
+      {}
       <div className="view-mode-content">
         {!showFacts && !showNarrative && observation.subtitle && (
           <div className="card-subtitle">{observation.subtitle}</div>
@@ -118,7 +118,7 @@ export function ObservationCard({ observation, onDeleted }: ObservationCardProps
         )}
       </div>
 
-      {/* Metadata footer - id, date, and conditionally concepts/files when facts toggle is on */}
+      {}
       <div className="card-meta">
         <span className="meta-date">#{observation.id} • {date}</span>
         {showFacts && (concepts.length > 0 || filesRead.length > 0 || filesModified.length > 0) && (

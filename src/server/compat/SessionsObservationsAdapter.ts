@@ -1,22 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
-// Legacy compatibility — new clients should use POST /v1/events directly.
-//
-// Legacy worker payloads to `/api/sessions/observations` are translated into
-// the Server beta event/job model and delegated to IngestEventsService. The
-// adapter never touches worker code, never queues observations directly, and
-// never uses `src/services/worker/*` types.
-//
-// Translation rules:
-//   - `contentSessionId` (Claude Code session UUID) becomes the
-//     `external_session_id` of a Server beta `server_sessions` row, scoped to
-//     the API key's team and project. The session is create-or-found.
-//   - The tool-use shape (tool_name, tool_input, tool_response, tool_use_id)
-//     is mapped to an `agent_event` with sourceAdapter='claude-code-compat',
-//     eventType='tool_use', payload preserves the legacy fields verbatim.
-//   - The API key MUST be project-scoped. Cross-project compat calls return
-//     400; we never let compat traffic bypass project scope.
-
 import type { Application, Request, Response } from 'express';
 import { z } from 'zod';
 import type { RouteHandler } from '../../services/server/Server.js';
@@ -55,7 +36,6 @@ export class SessionsObservationsAdapter implements RouteHandler {
   constructor(private readonly options: SessionsObservationsAdapterOptions) {}
 
   setupRoutes(app: Application): void {
-    // Same permission table as the /v1 routes.
     const writeAuth = requirePostgresPermission(this.options.pool, 'memory.write', {
       authMode: this.options.authMode,
       allowLocalDevBypass: this.options.allowLocalDevBypass,
@@ -74,9 +54,6 @@ export class SessionsObservationsAdapter implements RouteHandler {
         return;
       }
       if (!projectId) {
-        // Compat mode requires a project-scoped key — the legacy payload does
-        // not carry a Server beta projectId, so without scope we cannot place
-        // the row in a tenant-scoped table.
         res.status(400).json({
           error: 'BadRequest',
           message: 'Legacy /api/sessions/observations requires a project-scoped API key',
@@ -96,8 +73,6 @@ export class SessionsObservationsAdapter implements RouteHandler {
     }));
   }
 
-  // Body of the legacy observations route — translates the legacy payload
-  // into a Server beta agent_event and delegates to IngestEventsService.
   private async ingestCompatObservation(
     req: Request,
     res: Response,
@@ -131,8 +106,6 @@ export class SessionsObservationsAdapter implements RouteHandler {
       sourceAdapter: COMPAT_SOURCE_ADAPTER,
       sourceEventId: toolUseId,
       eventType: COMPAT_EVENT_TYPE,
-      // #2560 — persist platform_source on the event row (not just inside
-      // payload) so plan-09 scoping/queries can filter by platform.
       platformSource,
       payload: {
         contentSessionId: data.contentSessionId,
@@ -155,7 +128,6 @@ export class SessionsObservationsAdapter implements RouteHandler {
       actorId: null,
       sourceAdapter: COMPAT_SOURCE_ADAPTER,
     });
-    // Legacy response shape — older clients only check `status`.
     res.json({
       status: 'queued',
       observationCount: 1,
@@ -174,17 +146,6 @@ export class SessionsObservationsAdapter implements RouteHandler {
   }
 }
 
-/**
- * Look up an existing server_session by platform-scoped
- * (project, team, externalSessionId) or create one if missing. Idempotent:
- * re-issuing for the same platform/content session returns the existing row.
- *
- * Concurrent compat callers can race here — both observe `existing===null`
- * and both call `repo.create`, where the second will hit one of two unique
- * constraints (`(project_id, idempotency_key)` covered by ON CONFLICT, or a
- * platform-scoped external_session_id index). Catch the unique-violation and
- * re-fetch so the caller never sees a 500.
- */
 export async function resolveServerSession(input: {
   pool: PostgresPool;
   teamId: string;
@@ -221,9 +182,6 @@ export async function resolveServerSession(input: {
     return { id: created.id, projectId: created.projectId, teamId: created.teamId };
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
-    // Postgres unique_violation. A concurrent compat call inserted the row
-    // for this platform-scoped external session before we could; re-fetch and
-    // return that row instead of bubbling a 500 to the legacy client.
     if ((err as Error & { code?: string }).code === '23505') {
       const racedRow = await repo.findByExternalIdForScope({
         externalSessionId: input.contentSessionId,

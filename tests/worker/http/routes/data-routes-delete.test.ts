@@ -82,7 +82,6 @@ describe('DataRoutes memory delete APIs', () => {
       expect(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()).toEqual({ n: 0 });
     }
 
-    // Open viewer tabs are told after each committed delete.
     expect(broadcasts).toEqual([
       { type: 'item_deleted', itemType: 'observation', id: 1 },
       { type: 'item_deleted', itemType: 'summary', id: 1 },

@@ -2,9 +2,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
 
-// Folder lookups back the folder CLAUDE.md files (#3116). Stored paths are
-// absolute when they come from a tool's input and project-relative when they
-// come from the observer's output, so an absolute folder must find both.
 describe('SessionSearch.findByFile for a folder', () => {
   const project = 'folder-project';
   const root = '/home/user/folder-project';

@@ -1,29 +1,14 @@
-/**
- * Scripted fetch for liveness tests. Every wait is abortable and cleans up its
- * own timer, so a test can assert "zero live timers" after the request settles.
- *
- * Bun 1.3 has no fake timers for setTimeout-driven code we can rely on here, so
- * tests use small real intervals (20–100 ms) plus `trackLiveTimers()`.
- */
-
 export type StreamBodyStep =
-  /** Emit bytes, optionally after a delay. */
   | { chunk: string | Uint8Array; delayMs?: number }
-  /** Emit `count` SSE comment pings (default ': ping\n\n'), one every `intervalMs`. */
   | { pings: number; intervalMs: number; text?: string }
-  /** Error the body (after headers), optionally after a delay. */
   | { fail: Error; delayMs?: number }
-  /** Go silent until aborted. */
   | { hang: true };
 
 export interface StreamFetchScript {
   status?: number;
   headers?: Record<string, string>;
-  /** Delay before headers arrive. */
   headersDelayMs?: number;
-  /** Never send headers; only an abort ends the request. */
   hangBeforeHeaders?: boolean;
-  /** Network error before any response (fetch rejects). */
   failBeforeHeaders?: Error;
   body?: StreamBodyStep[];
 }
@@ -51,7 +36,6 @@ function waitForAbort(signal: AbortSignal): Promise<never> {
   });
 }
 
-/** One script per call, in order; the last script repeats for extra calls. */
 export function createStreamFetchMock(...scripts: StreamFetchScript[]): StreamFetchMock {
   const calls: StreamFetchMock['calls'] = [];
 
@@ -60,7 +44,6 @@ export function createStreamFetchMock(...scripts: StreamFetchScript[]): StreamFe
     calls.push({ url, init });
     const script = scripts[Math.min(calls.length - 1, scripts.length - 1)];
 
-    // Internal controller: aborted by the caller's signal or by body cancel.
     const lifetime = new AbortController();
     const callerSignal = init?.signal;
     const forwardAbort = () => lifetime.abort(callerSignal?.reason);
@@ -99,7 +82,6 @@ export function createStreamFetchMock(...scripts: StreamFetchScript[]): StreamFe
           }
           controller.close();
         } catch (err) {
-          // No-op if the consumer already cancelled the stream.
           controller.error(err);
         } finally {
           detach();
@@ -117,15 +99,10 @@ export function createStreamFetchMock(...scripts: StreamFetchScript[]): StreamFe
 }
 
 export interface LiveTimerTracker {
-  /** Timers scheduled and neither fired nor cleared. */
   liveCount(): number;
   restore(): void;
 }
 
-/**
- * Source paths whose timers the liveness tests own: the idle-timeout fetch, the
- * SSE reader, the corpus SSE client, the worker providers, and this mock.
- */
 const OWNED_TIMER_SOURCE_PATHS = [
   '/src/shared/worker-utils.ts',
   '/src/shared/sse-reader.ts',
@@ -134,13 +111,6 @@ const OWNED_TIMER_SOURCE_PATHS = [
   '/tests/helpers/stream-fetch-mock.ts',
 ];
 
-/**
- * True when the synchronous part of the scheduling stack (below the patched
- * setTimeout wrapper, above the first microtask boundary) runs through owned
- * code. In a full `bun test tests` run, background work leaked by other test
- * files (Chroma subprocess cleanup, opencode retry loops) schedules timers while
- * these tests run; counting those made every "zero live timers" check fail.
- */
 function scheduledByOwnedSource(): boolean {
   const frames = (new Error().stack ?? '').split('\n').slice(3);
   const microtaskBoundary = frames.findIndex((frame) => frame.includes('processTicksAndRejections'));
@@ -148,11 +118,6 @@ function scheduledByOwnedSource(): boolean {
   return synchronousFrames.some((frame) => OWNED_TIMER_SOURCE_PATHS.some((path) => frame.includes(path)));
 }
 
-/**
- * Patches global setTimeout/clearTimeout/setInterval/clearInterval to count live
- * handles scheduled by owned code (see OWNED_TIMER_SOURCE_PATHS). Install before
- * the code under test runs; call restore() in afterEach.
- */
 export function trackLiveTimers(): LiveTimerTracker {
   const original = {
     setTimeout: globalThis.setTimeout,

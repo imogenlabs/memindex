@@ -40,28 +40,11 @@ import {
 import { isContextOverflowObserverOutput } from '../../sdk/output-classifier.js';
 import { namesPeriodRateLimit } from '../../shared/period-rate-limit.js';
 
-/**
- * OpenAI-compatible client configuration.
- *
- * The endpoint is resolved from MEMINDEX_OPENROUTER_BASE_URL (settings or env;
- * env var OPENROUTER_BASE_URL also honored). When unset, requests go to the
- * default OpenRouter URL — behavior unchanged. When set to an OpenAI-compatible
- * base (DeepSeek, LM Studio, a custom gateway, etc.), the provider POSTs to
- * `<base>/chat/completions`. The model is taken verbatim from
- * MEMINDEX_OPENROUTER_MODEL. See src/shared/openrouter-base-url.ts for the
- * resolution rules and per-provider config examples (#2382/#2590/#2622/#2393).
- */
-
 interface UpstreamErrorEnvelope {
   message?: unknown;
   metadata?: unknown;
 }
 
-/**
- * Whether a 403 is OpenRouter refusing a moderated model's flagged input
- * rather than the key: its envelope carries the flagged reasons or input in
- * `metadata`, or its message says the input was flagged.
- */
 function isModerationRefusal(envelope: UpstreamErrorEnvelope | null, lowerBody: string): boolean {
   const metadata = envelope?.metadata;
   if (
@@ -73,7 +56,6 @@ function isModerationRefusal(envelope: UpstreamErrorEnvelope | null, lowerBody: 
   return lowerBody.includes('requires moderation') || lowerBody.includes('input was flagged');
 }
 
-/** Best-effort parse of `{ error: {...} }` from an upstream body. */
 function parseUpstreamErrorEnvelope(bodyText: string): UpstreamErrorEnvelope | null {
   if (!bodyText) return null;
   try {
@@ -85,21 +67,10 @@ function parseUpstreamErrorEnvelope(bodyText: string): UpstreamErrorEnvelope | n
       }
     }
   } catch {
-    // Not JSON — legacy/plain-text body.
   }
   return null;
 }
 
-/**
- * OpenRouter's answers when the configured model id itself is gone: a retired
- * model (404 "This model has been deprecated. It is recommended to migrate to
- * …", #3659), an id that is not in the catalog (400 "… is not a valid model
- * ID"), or one with no serving endpoint left (404 "No endpoints found for
- * <id>."). Retrying never helps, and the generic "check the API key, spend
- * limit and base URL" remedy points at the wrong setting, so these get their
- * own code and remedy. Phrases only count on a 400/404 or an error envelope
- * inside a 200; any other 400/404 stays a plain bad request.
- */
 const MODEL_UNAVAILABLE_MARKERS = [
   'model has been deprecated',
   'not a valid model id',
@@ -111,12 +82,6 @@ const MODEL_UNAVAILABLE_ACTION =
 
 const OPENROUTER_MODEL_LIST_URL = 'https://openrouter.ai/models';
 
-/**
- * Machine-readable context-length refusals from OpenAI-compatible servers:
- * OpenAI's error code, and llama.cpp's error type and message. The prose forms
- * ("maximum context length", "prompt is too long", "reduce the length of the
- * messages") are the ones the observer-text classifier already recognizes.
- */
 const CONTEXT_OVERFLOW_MARKERS = [
   'context_length_exceeded',
   'exceed_context_size_error',
@@ -129,17 +94,12 @@ export function isContextOverflowBody(body: string): boolean {
 }
 
 
-/**
- * Classify an OpenRouter fetch failure into ClassifiedProviderError. Called
- * at the boundary right after `fetch()` returns or throws.
- */
 export function classifyOpenRouterError(input: {
   status?: number;
   bodyText?: string;
   headers?: Headers | { get(name: string): string | null };
   cause: unknown;
   requestId?: string;
-  /** The URL a request with no response was sent to, named in the network-error message. */
   requestUrl?: string;
 }): ClassifiedProviderError {
   const status = input.status;
@@ -149,9 +109,6 @@ export function classifyOpenRouterError(input: {
   const retryAfterMs = parseRetryAfterMs(headers?.get('retry-after') ?? null);
   const envelope = parseUpstreamErrorEnvelope(body);
 
-  // Keep the upstream body in the message (it usually contains the remedy,
-  // e.g. OpenRouter's "Key limit exceeded … Manage it using
-  // https://openrouter.ai/…") and carry the request id.
   const upstreamMessage = envelope && typeof envelope.message === 'string' && envelope.message
     ? envelope.message
     : body.substring(0, 300);
@@ -159,10 +116,6 @@ export function classifyOpenRouterError(input: {
   const describe = (cls: string): string =>
     `OpenRouter ${cls}${status !== undefined ? ` (status ${status})` : ''}${upstreamMessage ? `: ${upstreamMessage}` : ''}`;
 
-  // The request did not fit the model's context window, or the server refused
-  // its size outright (413). Retiring the conversation fixes both, so neither
-  // may finalize the session as a bad request (#3625). Checked before the quota
-  // markers: "context limit exceeded" is not a spend limit.
   if (status === 413 || (status === 400 && isContextOverflowBody(body))) {
     return new ClassifiedProviderError(
       describe('context overflow'),
@@ -170,16 +123,12 @@ export function classifyOpenRouterError(input: {
     );
   }
 
-  // Quota / insufficient credits — body marker takes precedence over status.
   if (
     lower.includes('quota exceeded') ||
     lower.includes('insufficient credits') ||
     lower.includes('insufficient_quota') ||
     lower.includes('key limit exceeded') ||
-    // "Rate limit exceeded" on a 429 is a rate limit, not quota — the generic
-    // marker only applies off the 429 path (the key-limit marker always wins).
     (lower.includes('limit exceeded') && status !== 429) ||
-    // A daily cap is a spent allowance (shared with the server runtime).
     (status === 429 && namesPeriodRateLimit(lower)) ||
     lower.includes('negative credit') ||
     status === 402
@@ -197,11 +146,6 @@ export function classifyOpenRouterError(input: {
     );
   }
 
-  // OpenRouter's moderation refusal names the INPUT, not the key: "<model>
-  // requires moderation on <provider>. Your input was flagged for …", with the
-  // flagged reasons in `metadata`. The next observation is a different input,
-  // so this is unrecoverable for this batch only — as auth_invalid it would
-  // pause all memory behind a cooldown under "credentials refused".
   if (status === 403 && isModerationRefusal(envelope, lower)) {
     return new ClassifiedProviderError(
       describe('moderation refusal'),
@@ -247,8 +191,6 @@ export function classifyOpenRouterError(input: {
     );
   }
 
-  // Network errors (no status) — treat as transient. The runtime's error code
-  // and the host say what failed where (#4092).
   if (status === undefined) {
     const network = describeNetworkFailure(input.cause, input.requestUrl);
     return new ClassifiedProviderError(
@@ -257,21 +199,12 @@ export function classifyOpenRouterError(input: {
         kind: 'transient',
         cause: input.cause,
         ...detail,
-        // A refused connection never sent the request, so it is pre-send and
-        // must not spend the paid-send budget (#4604).
         ...(isConnectionRefused(network) ? { paidSendOutcome: 'refused_before_work' as const } : {}),
         ...(network.localNetworkHint ? { action: network.localNetworkHint } : {}),
       },
     );
   }
 
-  // litellm (behind OpenRouter) can fail to parse the downstream model's
-  // response and surface it as a body-level error inside a 200 envelope, e.g.
-  // `{ error: { code: 200, message: "Unable to get json response - Expecting
-  // value: line 45 column 1" } }`. The model ran and the request was billed;
-  // only its output was lost. Resending pays for the same work again, so it is
-  // an output failure and never retried ("never pay twice"). Kept
-  // marker-scoped so it carries its own words in the log.
   if (lower.includes('unable to get json') || lower.includes('expecting value')) {
     return new ClassifiedProviderError(
       describe('upstream output failure'),
@@ -292,7 +225,6 @@ function openRouterRequestId(headers: Headers | undefined): string | undefined {
 }
 
 interface OpenRouterResponse {
-  /** The model that actually served the request — not the configured string. */
   model?: string;
   choices?: Array<{
     message?: {
@@ -308,10 +240,8 @@ interface OpenRouterResponse {
     prompt_tokens?: number;
     completion_tokens?: number;
     total_tokens?: number;
-    /** Credits charged by openrouter.ai (~USD). With BYOK this is only the fee. */
     cost?: number;
     cost_details?: {
-      /** What the upstream provider charged when using BYOK. */
       upstream_inference_cost?: number;
     };
   };
@@ -323,36 +253,19 @@ interface OpenRouterResponse {
 
 export interface OpenRouterConfig {
   apiKey: string;
-  /** The rotation pool: `apiKey` followed by MEMINDEX_OPENROUTER_API_KEYS. */
   apiKeys: string[];
-  /** First entry of the configured list; the one named in logs and sessions. */
   model: string;
-  /**
-   * The rest of the configured list, in priority order, sent as OpenRouter's
-   * native `models` fallback array. Empty for the ordinary single-model
-   * configuration, which is every install that has not opted in.
-   */
   fallbackModels: string[];
   apiUrl: string;
   siteUrl?: string;
   appName?: string;
-  /**
-   * MEMINDEX_OPENROUTER_EXTRA_BODY, parsed (src/shared/openrouter-extra-body.ts),
-   * with a valid MEMINDEX_OPENROUTER_TEMPERATURE merged over it.
-   */
   extraBody?: Record<string, unknown>;
-  /** MEMINDEX_OPENROUTER_REASONING_EFFORT; sent to openrouter.ai only. */
   reasoningEffort?: OpenRouterReasoningEffort;
 }
 
-/**
- * MEMINDEX_OPENROUTER_REASONING_EFFORT values (OpenRouter's documented
- * effort scale, the token-saving end of it). Unset sends nothing.
- */
 export const OPENROUTER_REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const;
 export type OpenRouterReasoningEffort = typeof OPENROUTER_REASONING_EFFORTS[number];
 
-/** The setting as an effort, or undefined when unset or not one of the values. */
 export function parseOpenRouterReasoningEffort(raw: unknown): OpenRouterReasoningEffort | undefined {
   const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
   return (OPENROUTER_REASONING_EFFORTS as readonly string[]).includes(value)
@@ -360,10 +273,6 @@ export function parseOpenRouterReasoningEffort(raw: unknown): OpenRouterReasonin
     : undefined;
 }
 
-/**
- * OpenRouter's `reasoning` field for an effort. `none` is sent as
- * `{ enabled: false }`.
- */
 function reasoningControl(effort: OpenRouterReasoningEffort): Record<string, unknown> {
   return effort === 'none' ? { enabled: false } : { effort };
 }
@@ -372,24 +281,8 @@ function hasProcessEnvOverride(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(process.env, key);
 }
 
-/**
- * Split MEMINDEX_OPENROUTER_MODEL into a primary model and its fallbacks.
- *
- * The setting has always accepted an array, and the array has always been
- * comma-joined into a single `model` string that OpenRouter rejects outright —
- * #3829 item 3. No model id contains a comma, so the joined form is never
- * anything a user wanted; a comma- or whitespace-separated STRING is the same
- * mistake typed a different way, and is split here too.
- *
- * The first entry becomes `model`, which keeps every single-model install
- * byte-identical, and the rest become OpenRouter's native `models` fallback
- * array. Blanks and repeats are dropped: a repeat would spend a fallback slot
- * re-trying the model that just failed.
- */
 export function normalizeOpenRouterModel(rawModel: unknown): { model: string; fallbackModels: string[] } {
   const parts = (Array.isArray(rawModel) ? rawModel : [rawModel])
-    // Strings only: a non-string scalar resolved to the default before this
-    // change, and no model id is a bare number.
     .filter((entry): entry is string => typeof entry === 'string')
     .flatMap(entry => entry.split(/[\s,]+/))
     .map(entry => entry.trim())
@@ -408,15 +301,6 @@ export function normalizeOpenRouterModel(rawModel: unknown): { model: string; fa
 declare const __DEFAULT_PACKAGE_VERSION__: string;
 const MEMINDEX_VERSION = typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
 
-/**
- * `session_id` and `trace` for a request that reaches OpenRouter, shaped for
- * OpenRouter Broadcast to PostHog: `session_id` → $ai_session_id,
- * `trace_id` → $ai_trace_id, `generation_name` → $ai_span_name, any other
- * trace key → metadata_<key>. The session id is also OpenRouter's
- * sticky-routing key, so a session stays on the provider that holds its prompt
- * cache. Hashed and random ids and fixed names only: never a path, a project
- * name or anything the user wrote.
- */
 function openRouterRequestLabels(label: ObserverRequestLabel): Record<string, unknown> {
   return {
     session_id: label.sessionId,
@@ -429,32 +313,14 @@ function openRouterRequestLabels(label: ObserverRequestLabel): Record<string, un
   };
 }
 
-/**
- * Build the chat-completions request body.
- *
- * Exported so the body shape is testable without a network round trip, which
- * matters here: in OpenRouter's documented fallback shape `models` REPLACES
- * `model` rather than accompanying it, and that is not a thing to get wrong
- * silently.
- *
- * `models` is only sent to openrouter.ai. A custom gateway reached through
- * MEMINDEX_OPENROUTER_BASE_URL speaks plain OpenAI, where an unknown body
- * field is a 400 — the same reason `usage` is already gated. Such a gateway
- * gets the first model, still strictly better than today's rejected
- * comma-joined string.
- */
 export function buildOpenRouterRequestBody(input: {
   model: string;
   fallbackModels: string[];
   messages: OpenAIMessage[];
   apiUrl: string;
-  /** MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS; the #4003 retry resends it as max_completion_tokens. */
   maxOutputTokens?: number;
-  /** MEMINDEX_OPENROUTER_EXTRA_BODY; merged last. */
   extraBody?: Record<string, unknown>;
-  /** MEMINDEX_OPENROUTER_REASONING_EFFORT; openrouter.ai only. */
   reasoningEffort?: OpenRouterReasoningEffort;
-  /** What the request is; sent as `session_id` and `trace` where the body reaches OpenRouter. */
   label?: ObserverRequestLabel;
 }): Record<string, unknown> {
   const isOpenRouter = isOpenRouterApiUrl(input.apiUrl);
@@ -465,41 +331,24 @@ export function buildOpenRouterRequestBody(input: {
       ? { models: [input.model, ...input.fallbackModels] }
       : { model: input.model }),
     messages: input.messages,
-    temperature: 0.3,  // Lower temperature for structured extraction
+    temperature: 0.3,
     max_tokens: input.maxOutputTokens ?? DEFAULT_OBSERVER_MAX_OUTPUT_TOKENS,
-    // Streamed, so liveness (tokens, `:` pings) rather than a guessed deadline
-    // decides when a request is dead; the reply is assembled back into one
-    // chat.completion (streamed-chat-completion.ts), usage from the final
-    // chunk.
     ...(streamsChatCompletion(input.apiUrl) ? STREAMED_REQUEST_FIELDS : {}),
-    // The reasoning-effort setting, for openrouter.ai only: a custom gateway's
-    // strict schema rejects the field.
     ...(typedReasoning && input.reasoningEffort
       ? { reasoning: reasoningControl(input.reasoningEffort) }
       : {}),
-    // Ask openrouter.ai for usage accounting (token counts + cost).
-    // Only sent to openrouter.ai — strict custom gateways may reject
-    // unknown body fields.
     ...(isOpenRouter ? { usage: { include: true } } : {}),
-    // Sticky routing and the Broadcast trace, for openrouter.ai only. A custom
-    // gateway gets neither: strict ones 400 on unknown body fields.
     ...(input.label && isOpenRouter ? openRouterRequestLabels(input.label) : {}),
   }, typedReasoning ? withoutReasoning(input.extraBody) : input.extraBody);
 }
 
-/**
- * The extra body without its `reasoning` field: the typed
- * MEMINDEX_OPENROUTER_REASONING_EFFORT setting decides reasoning when set.
- */
 function withoutReasoning(extraBody: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
   if (!extraBody || !('reasoning' in extraBody)) return extraBody;
   return Object.fromEntries(Object.entries(extraBody).filter(([key]) => key !== 'reasoning'));
 }
 
-/** The MEMINDEX_OPENROUTER_EXTRA_BODY value a warning was last logged for: once per value, not per status poll. */
 let lastWarnedExtraBody: string | null = null;
 
-/** The usable extra body, warning once about an unusable one. */
 function resolveExtraBody(raw: unknown): Record<string, unknown> | undefined {
   const { extraBody, warning } = parseOpenRouterExtraBody(raw);
   const rawText = typeof raw === 'string' ? raw : JSON.stringify(raw ?? '');
@@ -510,10 +359,6 @@ function resolveExtraBody(raw: unknown): Record<string, unknown> | undefined {
   return extraBody;
 }
 
-/**
- * Retired-service situations the notice was already logged for, so a status
- * poll logs each once per process rather than on every read.
- */
 const retiredNoticesLogged = new Set<string>();
 
 function warnRetiredHostedOnce(situation: string): void {
@@ -522,18 +367,10 @@ function warnRetiredHostedOnce(situation: string): void {
   logger.warn('SDK', RETIRED_HOSTED_NOTICE);
 }
 
-/** Lets a test watch the once-per-process notice again. */
 export function resetOpenRouterConfigWarningsForTests(): void {
   retiredNoticesLogged.clear();
 }
 
-/**
- * Resolve key, base URL and model from settings (environment overrides
- * included). A base URL on upstream's retired hosted service is refused: the
- * provider then reads as unconfigured, keeps the default endpoint so nothing
- * can ever be sent there, and the log says once what to do instead. A key that
- * service issued is never sent anywhere.
- */
 export function resolveOpenRouterConfig(
   settingsPath: string = USER_SETTINGS_PATH,
 ): OpenRouterConfig {
@@ -554,11 +391,9 @@ export function resolveOpenRouterConfig(
   const savedKey = typeof settings.MEMINDEX_OPENROUTER_API_KEY === 'string'
     ? settings.MEMINDEX_OPENROUTER_API_KEY.trim()
     : '';
-  // A key from the retired service is never used, and must not shadow a personal key kept in .env.
   if (isRetiredHostedKey(savedKey)) warnRetiredHostedOnce('key');
   const configuredKey = isRetiredHostedKey(savedKey) ? '' : savedKey;
   const primaryKey = configuredKey || getCredential('OPENROUTER_API_KEY') || '';
-  // A model only the retired service serves would 404 on any other endpoint.
   const { model, fallbackModels } = normalizeOpenRouterModel(
     isRetiredHostedModel(settings.MEMINDEX_OPENROUTER_MODEL) ? undefined : settings.MEMINDEX_OPENROUTER_MODEL,
   );
@@ -600,13 +435,10 @@ export function resolveOpenRouterConfig(
   };
 }
 
-/** The reasoning-effort value a warning was last logged for: once per value, not per status poll. */
 let lastWarnedReasoningEffort: string | null = null;
 
-/** Whether the effort-overrides-extra-body warning was logged (once per process). */
 let warnedReasoningOverlap = false;
 
-/** The configured effort, warning once about a value that is not one. Never throws. */
 function resolveReasoningEffort(raw: unknown): OpenRouterReasoningEffort | undefined {
   const effort = parseOpenRouterReasoningEffort(raw);
   const text = typeof raw === 'string' ? raw.trim() : '';
@@ -635,8 +467,6 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
   }
 
   protected prepareSessionExtras(session: ActiveSession, config: OpenRouterConfig): void {
-    // openrouter.ai responses carry real usage/cost; custom OpenAI-compatible
-    // gateways often fabricate or omit usage — let telemetry segment the two.
     session.endpointClass = isOpenRouterApiUrl(config.apiUrl) ? 'openrouter' : 'custom';
   }
 
@@ -648,11 +478,6 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     return Math.ceil(text.length / CHARS_PER_TOKEN_ESTIMATE);
   }
 
-  /**
-   * Real usage only, both sides or nothing: a gateway that reports just one of
-   * prompt/completion tokens must not produce a half-real event (a lone
-   * completion count used to surface as tokens_input=0 → compression_ratio 0.0).
-   */
   protected buildLastUsage(result: ProviderQueryResult): ActiveSession['lastUsage'] {
     if (typeof result.inputTokens !== 'number' || typeof result.outputTokens !== 'number') {
       return null;
@@ -672,10 +497,6 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     paidSendBudget?: PaidSendBudget,
     label?: ObserverRequestLabel,
   ): Promise<ProviderQueryResult> {
-    // Rotation wraps withRetry rather than living inside it: the inner retry
-    // still owns transient failures against one key, and this outer sweep moves
-    // on only for the kinds that mean the key itself is spent. A pool of one —
-    // every install that has not opted in — is a pass-through.
     return withKeyPool(
       { poolId: 'openrouter', keys: resolvePoolKeys(config), label: 'OpenRouter', rateLimitUntilNextKey },
       ({ key, poolSize }) => this.queryOpenRouterMultiTurn(
@@ -685,15 +506,10 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     );
   }
 
-  /**
-   * Silence after which a streamed request is given up. An instance field so a
-   * test can shorten it; there is no setting for it.
-   */
   protected streamIdleTimeoutMs: number = resolveStreamIdleTimeoutMs(
     SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS,
   );
 
-  /** POST the chat-completions request and read its (streamed) reply. */
   private requestChatCompletion(
     apiUrl: string,
     apiKey: string,
@@ -716,8 +532,6 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
         'Authorization': `Bearer ${apiKey}`,
         ...openRouterAttributionHeaders(siteUrl, appName),
         'Content-Type': 'application/json',
-        // Tracing only: names every send of one batch in our logs and the
-        // provider's. Never treated as server-side idempotency.
         'x-client-request-id': clientAttemptId,
       },
       body: buildOpenRouterRequestBody({ model, fallbackModels, messages, apiUrl, maxOutputTokens, extraBody, reasoningEffort, label }),
@@ -735,7 +549,6 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
   private async queryOpenRouterMultiTurn(
     history: ConversationMessage[],
     apiKey: string,
-    /** Size of the rotation pool this attempt belongs to; 1 means no rotation. */
     poolSize: number,
     model: string,
     fallbackModels: string[],
@@ -762,10 +575,8 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     });
 
     const clientAttemptId = paidSendBudget?.clientAttemptId ?? randomUUID();
-    // The id of the response actually returned, for the cut-off warning.
     let finalRequestId: string | undefined;
 
-    // Decided once, so every attempt is bounded the way withRetry was told.
     const streamed = streamsChatCompletion(apiUrl);
     const liveness = streamed ? resolveStreamLiveness(perAttemptTimeoutMs, this.streamIdleTimeoutMs) : null;
     const data = await withRetry<OpenRouterResponse>(async (attemptSignal) => {
@@ -778,7 +589,6 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
       const responseData = exchange.body as OpenRouterResponse;
 
       if (responseData.error) {
-        // Per OpenRouter spec, errors can come in 200 responses too.
         throw classifyOpenRouterError({
           status: exchange.status,
           bodyText: JSON.stringify(responseData),
@@ -791,21 +601,13 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
       return responseData;
     }, {
       label: `OpenRouter ${model}`, abortSignal: signal, perAttemptTimeoutMs, paidSendBudget, clientAttemptId,
-      // A streamed request is bounded by its idle timeout and absolute cap, and
-      // may be resent once if it fails before any output.
       ...(streamed ? { attemptDeadlineOwnedByCaller: true, retryBeforeOutput: true } : {}),
       ...(signal ? { maxRetries: 0 } : {}), ...retryPolicyForPool(poolSize),
     });
 
     const choice = data.choices?.[0];
     const message = choice?.message;
-    // OpenAI-compatible gateways may represent assistant text as content
-    // blocks. Never substitute reasoning or tool arguments for the answer.
     const content = assistantText(message?.content);
-    // `length`: generation stopped at the output-token limit. A block cut off
-    // mid-tag never closes, so the parser drops it: silently when earlier blocks
-    // parsed, taking the whole batch when none did. Logged before the plain-text
-    // and empty-reply exits so a reply cut off before any text is named too.
     const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined;
     if (finishReason === 'length') {
       logger.warn('SDK', 'OpenRouter reply was cut off at the output-token limit', {
@@ -832,9 +634,6 @@ export class OpenRouterProvider extends OpenAICompatibleProvider<OpenRouterConfi
     const tokensUsed = data.usage?.total_tokens;
     const realInputTokens = data.usage?.prompt_tokens;
     const realOutputTokens = data.usage?.completion_tokens;
-    // usage.cost is what openrouter.ai charged in credits (~USD); with BYOK the
-    // model spend is reported separately as upstream_inference_cost. Custom
-    // gateways usually omit both — costUsd stays undefined (never estimated).
     const orCost = typeof data.usage?.cost === 'number' ? data.usage.cost : undefined;
     const upstreamCost = typeof data.usage?.cost_details?.upstream_inference_cost === 'number'
       ? data.usage.cost_details.upstream_inference_cost

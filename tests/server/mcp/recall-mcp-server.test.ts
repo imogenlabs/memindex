@@ -1,12 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Unit tests for the remote-recall MCP server factory. The factory is pure
-// (storage is injected as a RecallBackend), so these run with no Postgres —
-// they drive a real MCP Client over an in-memory transport, exactly how a
-// hosted client would, and assert tool listing, arg forwarding/clamping,
-// context packing, and that backend failures surface as tool errors (not
-// transport throws).
-
 import { describe, it, expect } from 'bun:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';

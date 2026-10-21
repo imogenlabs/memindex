@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { Server } from '../../../src/services/server/Server.js';
@@ -13,10 +11,6 @@ import {
 import { DisabledServerQueueManager } from '../../../src/server/runtime/types.js';
 import { logger } from '../../../src/utils/logger.js';
 import { createIsolatedSchema, newApiKey, poolForSchema, quoteIdentifier } from '../../sdk/pg-isolation.js';
-
-// Phase 12 — integration tests for GET /v1/jobs (with admin payload guard),
-// POST /v1/jobs/:id/retry, POST /v1/jobs/:id/cancel. Postgres-gated; skipped
-// without MEMINDEX_TEST_POSTGRES_URL.
 
 const testDatabaseUrl = process.env.MEMINDEX_TEST_POSTGRES_URL;
 
@@ -180,7 +174,6 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
     expect(resp.status).toBe(200);
     const body = await resp.json() as { alreadyQueued: boolean };
     expect(body.alreadyQueued).toBe(true);
-    // Idempotent: a second call also reports already queued.
     const resp2 = await authedFetch(writeKey, `/v1/jobs/${jobId}/retry`, { method: 'POST' });
     expect(resp2.status).toBe(200);
     const body2 = await resp2.json() as { alreadyQueued: boolean };
@@ -188,7 +181,6 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
   });
 
   it('POST /v1/jobs/:id/retry on a failed job re-queues idempotently', async () => {
-    // Force the row into failed.
     await client.query(
       `UPDATE observation_generation_jobs SET status = 'failed', failed_at = now() WHERE id = $1`,
       [jobId],
@@ -204,12 +196,10 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
     expect(body.retriedCount).toBe(1);
     expect(body.generationJob.status).toBe('queued');
 
-    // Second retry on now-queued row is a no-op.
     const resp2 = await authedFetch(writeKey, `/v1/jobs/${jobId}/retry`, { method: 'POST' });
     const body2 = await resp2.json() as { alreadyQueued: boolean };
     expect(body2.alreadyQueued).toBe(true);
 
-    // Audit row written.
     const audit = await client.query(
       `SELECT * FROM audit_log WHERE action = 'generation_job.retried_by_operator' AND resource_id = $1`,
       [jobId],
@@ -224,7 +214,6 @@ describe('Phase 12 — GET /v1/jobs + retry/cancel routes', () => {
     expect(body.alreadyCancelled).toBe(false);
     expect(body.generationJob.status).toBe('cancelled');
 
-    // Idempotent.
     const resp2 = await authedFetch(writeKey, `/v1/jobs/${jobId}/cancel`, { method: 'POST' });
     const body2 = await resp2.json() as { alreadyCancelled: boolean };
     expect(body2.alreadyCancelled).toBe(true);

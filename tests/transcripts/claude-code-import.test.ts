@@ -41,7 +41,6 @@ function tempRoot(): string {
 
 const at = (minute: number) => `2026-10-14T11:${String(minute).padStart(2, '0')}:00.000Z`;
 
-/** A Claude Code project folder holding one session with two turns and one subagent. */
 function writeFixture(root: string): { projectsDir: string; projectDir: string; workDir: string } {
   const workDir = join(root, 'work', 'my-repo');
   mkdirSync(join(workDir, 'src'), { recursive: true });
@@ -56,7 +55,6 @@ function writeFixture(root: string): { projectsDir: string; projectDir: string; 
     { ...base, type: 'user', timestamp: at(0), origin: { kind: 'human' }, promptSource: 'typed', message: { role: 'user', content: 'Fix the parser' } },
     { ...base, type: 'assistant', timestamp: at(1), message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_read', name: 'Read', input: { file_path: `${workDir}/a.ts` } }] } },
     { ...base, type: 'user', timestamp: at(2), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_read', content: 'file body' }] }, toolUseResult: { type: 'text', file: { filePath: `${workDir}/a.ts` } } },
-    // A task notification and hook feedback are written as user lines, but no hook fired for them.
     { ...base, type: 'user', timestamp: at(3), origin: { kind: 'task-notification' }, promptSource: 'system', message: { role: 'user', content: '<task-notification>done</task-notification>' } },
     { ...base, type: 'user', timestamp: at(3), isMeta: true, message: { role: 'user', content: 'Stop hook feedback: blocked' } },
     { ...base, cwd: join(workDir, 'src'), type: 'assistant', timestamp: at(4), message: { id: 'm2', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_bash', name: 'Bash', input: { command: 'false' } }] } },
@@ -95,7 +93,6 @@ interface FakeWorker {
   ensureWorkerCalls: number;
 }
 
-/** Stands in for the worker: records what is sent and answers the read API from it. */
 function fakeWorker(overrides: Partial<TranscriptImportDeps> = {}): FakeWorker {
   const worker: FakeWorker = {
     prompts: [], toolUses: [], summaries: [], lines: [], stored: new Map(), ledgers: new Map(), sleeps: [],
@@ -114,7 +111,6 @@ function fakeWorker(overrides: Partial<TranscriptImportDeps> = {}): FakeWorker {
     async sendPrompt(input) {
       worker.prompts.push(input);
       worker.clock += 5;
-      // Like session init: an all-private prompt is accepted and never stored.
       if (isPromptSkippedByWorker(input.prompt ?? '')) return;
       recordFor(input.sessionId).prompts.push({ text: promptKey(input.prompt ?? ''), createdAtEpochMs: worker.clock });
     },
@@ -239,8 +235,6 @@ describe('transcript import replay', () => {
       untilMs: Date.parse(at(34)),
     }), worker.deps);
 
-    // The first prompt (11:00) is before the window, so neither it nor its summary is sent;
-    // the second prompt is inside, its summary (11:41) is after the window.
     expect(worker.prompts.map(input => input.prompt)).toEqual(['Now add tests']);
     expect(worker.toolUses.map(input => input.toolUseId)).toEqual(['toolu_read', 'toolu_bash', 'toolu_write']);
     expect(worker.summaries).toHaveLength(0);
@@ -312,7 +306,6 @@ describe('transcript import replay', () => {
 
     expect(worker.prompts.map(input => input.prompt)).toEqual(['Now add tests']);
     expect(worker.toolUses.map(input => input.toolUseId)).toEqual(['toolu_bash', 'toolu_write', 'toolu_task']);
-    // The turn captured live already has its summary.
     expect(worker.summaries.map(input => input.lastAssistantMessage)).toEqual(['Tests added.']);
     expect(result.alreadyRecorded).toBe(2);
   });
@@ -347,7 +340,6 @@ describe('transcript import replay', () => {
     const result = await runTranscriptImport(options(projectsDir), worker.deps);
     expect(worker.prompts).toHaveLength(0);
     expect(worker.toolUses.map(input => [input.toolUseId, input.spoolAtEpochMs])).toEqual([['toolu_bash', CLOCK - 59_999]]);
-    // Both turns were captured live, so their summaries were too.
     expect(worker.summaries).toHaveLength(0);
     expect(result.alreadyRecorded).toBe(5);
   });
@@ -357,7 +349,6 @@ describe('transcript import replay', () => {
     const { projectsDir } = writeFixture(root);
     const worker = fakeWorker();
     await runTranscriptImport(options(projectsDir), worker.deps);
-    // As if the first run stopped after recording the first prompt but before its summary.
     const ledger = worker.ledgers.get(SESSION)!;
     ledger.summaries = ledger.summaries.slice(1);
     worker.summaries.length = 0;
@@ -441,8 +432,6 @@ describe('transcript import replay', () => {
   it('lets the worker take a turn\'s queued events before the next prompt is saved', async () => {
     const root = tempRoot();
     const { projectsDir } = writeFixture(root);
-    // A worker that takes spool entries only while the import waits, and files
-    // each under the newest prompt saved when it takes it (the worst case).
     const pending: Array<{ id: string; sessionId: string }> = [];
     const filedUnder = new Map<string, number>();
     const worker = fakeWorker();
@@ -482,7 +471,6 @@ describe('transcript import replay', () => {
     const path = join(projectDir, `${SESSION}.jsonl`);
     writeFileSync(path, readFileSync(path, 'utf8').replace('Fix the parser', '<private>the deploy key</private>'));
     const worker = fakeWorker();
-    // The worker stores no tool-use rows under a private prompt either.
     const privateTools = new Set(['toolu_read', 'toolu_bash']);
     const recordTool = worker.deps.sendToolUse;
     worker.deps.sendToolUse = async input => {
@@ -491,7 +479,6 @@ describe('transcript import replay', () => {
     };
     await runTranscriptImport(options(projectsDir), worker.deps);
     expect(worker.prompts.map(input => input.prompt)).toEqual(['<private>the deploy key</private>', 'Now add tests']);
-    // Nothing run or said under the private prompt is sent.
     expect(worker.toolUses.map(input => input.toolUseId)).toEqual(['toolu_write', 'toolu_task']);
     expect(worker.summaries.map(input => input.lastAssistantMessage)).toEqual(['Tests added.']);
     const sent = [worker.prompts.length, worker.toolUses.length, worker.summaries.length];
@@ -515,7 +502,6 @@ describe('transcript import replay', () => {
     const lines = [...turn(0, 'yes', 'first'), ...turn(10, 'go on', 'second'), ...turn(20, 'yes', 'third')];
     writeFileSync(join(projectDir, `${SESSION}.jsonl`), lines.map(line => JSON.stringify(line)).join('\n') + '\n');
 
-    // Only the last "yes" was captured live, a second after it was typed.
     const worker = fakeWorker();
     worker.stored.set(SESSION, { prompts: [stored('yes', Date.parse(at(20)) + 1_000)], toolUseIds: new Set(), hasObservations: false });
     const result = await runTranscriptImport(options(projectDir), worker.deps);
@@ -565,7 +551,6 @@ describe('transcript import project', () => {
     const worker = fakeWorker();
     await runTranscriptImport(options(projectsDir), worker.deps);
 
-    // A later `cd src` and a subagent's own worktree do not move the project.
     const cwds = new Set([...worker.prompts, ...worker.toolUses, ...worker.summaries].map(input => input.cwd));
     expect([...cwds]).toEqual([workDir]);
     expect(getProjectContext([...cwds][0]).primary).toBe(getProjectContext(workDir).primary);

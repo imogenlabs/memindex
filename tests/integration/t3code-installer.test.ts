@@ -26,7 +26,6 @@ function fixture(settings: unknown) {
   return { directory, settingsPath };
 }
 
-/** Real subprocess fixture: the native plugin managers write their own registries. */
 function nativeCli(directory: string) {
   const command = join(directory, 'native cli');
   const log = join(directory, 'native-calls.jsonl');

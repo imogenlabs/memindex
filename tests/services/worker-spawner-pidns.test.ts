@@ -4,19 +4,6 @@ import * as realHealthMonitor from '../../src/services/infrastructure/HealthMoni
 import * as realProcessManager from '../../src/services/infrastructure/ProcessManager.js';
 import { paths } from '../../src/shared/paths.js';
 
-// I-4 (bwrap --unshare-pid): process.kill(hostPid, 0) throws ESRCH for a
-// perfectly healthy host worker once the caller is inside a PID namespace,
-// so validateWorkerPidFile reports 'stale' for a pid file that names a
-// process which is really alive — just not visible from here. A caller who
-// has already proven the worker healthy over HTTP must not delete that pid
-// file out from under the host worker.
-//
-// Unlike tests/services/worker-spawner.test.ts (which stubs the whole
-// ProcessManager module), these tests exercise the REAL cleanStalePidFile /
-// validateWorkerPidFile against a real pid file on disk, because the bug is
-// a real fs side effect (rmSync) that a fully-mocked cleanStalePidFile can't
-// reproduce. Only HealthMonitor (the network probe) is faked.
-
 const realHealthMonitorSnapshot = { ...realHealthMonitor };
 const realProcessManagerSnapshot = { ...realProcessManager };
 
@@ -27,10 +14,6 @@ const healthMonitor = {
   waitForReadiness: mock(async () => false),
 };
 
-// cleanStalePidFile/getPlatformTimeout/touchPidFile stay REAL (delegated to
-// the snapshot) — the bug under test is a real fs side effect on the real
-// validateWorkerPidFile. Only spawnDaemon is stubbed, so the "port genuinely
-// down" branch below never actually spawns a bun daemon.
 const spawnDaemonMock = mock(() => undefined as number | undefined);
 const processManager = {
   ...realProcessManagerSnapshot,
@@ -49,12 +32,6 @@ async function importWorkerSpawnerFresh() {
   return import(`../../src/services/worker-spawner.js?worker-spawner-pidns=${Date.now()}-${Math.random()}`);
 }
 
-// Non-existent (well out of the kernel's pid range) so a real (non-namespaced)
-// verifyPidFileOwnership also reports it dead — the same fixture the
-// pre-existing supervisor test at tests/supervisor/index.test.ts uses for
-// "returns 'stale' when PID file references a dead process". Under a real
-// pid namespace the *live* host pid would ALSO read back as ESRCH-dead here;
-// this fixture stands in for that without needing an actual namespace.
 const DEAD_PID = 2147483647;
 
 function writePidFile(port: number): void {

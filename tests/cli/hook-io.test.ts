@@ -9,13 +9,6 @@ import {
 } from '../../src/shared/hook-io.js';
 import type { PlatformAdapter, HookResult } from '../../src/cli/types.js';
 
-// Windows Terminal tab-accumulation rationale (per CLAUDE.md):
-// Hooks that fail with non-zero exit codes cause Windows Terminal to keep the
-// tab open in an error state, which accumulates over time. The exit-0-on-error
-// policy is intentional. exitGraceful() exits 0 + drops buffered stderr, and
-// no hook path exits 2 (plan-17 step 2).
-
-/** Capture real stderr by replacing the bound writer. Returns captured chunks. */
 function captureRealStderr(): { chunks: string[]; restore: () => void } {
   const chunks: string[] = [];
   const original = process.stderr.write.bind(process.stderr);
@@ -48,12 +41,11 @@ afterEach(() => {
 
 describe('installHookStderrBuffer', () => {
   it('buffers direct process.stderr.write so it does not reach real stderr until flushed', () => {
-    // capture the REAL stderr first, then install the buffer on top.
     const real = captureRealStderr();
     const buffer = installHookStderrBuffer();
     try {
       process.stderr.write('hello\n');
-      expect(real.chunks.join('')).toBe(''); // buffered, nothing surfaced yet
+      expect(real.chunks.join('')).toBe('');
       buffer.flush();
       expect(real.chunks.join('')).toBe('hello\n');
     } finally {
@@ -94,8 +86,8 @@ describe('emitDiagnostic', () => {
     const real = captureRealStderr();
     const buffer = installHookStderrBuffer();
     try {
-      process.stderr.write('buffered\n'); // captured
-      emitDiagnostic('diag\n');           // bypasses buffer → real stderr now
+      process.stderr.write('buffered\n');
+      emitDiagnostic('diag\n');
       expect(real.chunks.join('')).toBe('diag\n');
     } finally {
       buffer.restore();
@@ -201,7 +193,7 @@ describe('exitGraceful', () => {
     try {
       process.stderr.write('should-be-dropped\n');
       await exitGraceful({ skipExit: true });
-      buffer.flush(); // nothing left to flush
+      buffer.flush();
       expect(real.chunks.join('')).toBe('');
     } finally {
       buffer.restore();

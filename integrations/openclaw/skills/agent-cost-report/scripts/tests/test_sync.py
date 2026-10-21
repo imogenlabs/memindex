@@ -30,11 +30,11 @@ class Sync(unittest.TestCase):
 
     def test_drift_then_write(self):
         out = []
-        self.assertEqual(sync.run(dests=self.dests, src=self.src, out=out.append), 8)            # 4 files x 2 destinations missing
+        self.assertEqual(sync.run(dests=self.dests, src=self.src, out=out.append), 8)
         self.assertTrue(all(l.startswith("DRIFT") for l in out))
         out.clear(); self.assertEqual(sync.run(write=True, dests=self.dests, src=self.src, out=out.append), 0)
         self.assertTrue(all(l.startswith("ok") for l in out))
-        self.assertFalse(os.path.exists(os.path.join(self.dests[0], "README.md")))               # only shipped files are copied
+        self.assertFalse(os.path.exists(os.path.join(self.dests[0], "README.md")))
         self.assertFalse(os.path.exists(os.path.join(self.dests[0], "scripts", "__pycache__")))
         with open(os.path.join(self.dests[1], "scripts", "acr", "x.py"), "w") as fh: fh.write("x = 2\n")
         self.assertEqual(sync.run(dests=self.dests, src=self.src, out=out.append), 1)

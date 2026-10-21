@@ -9,15 +9,9 @@ type ExportState =
   | { status: 'error'; message: string };
 
 interface ExportButtonProps {
-  /** The project chosen in the header, or '' for all projects. */
   project: string;
 }
 
-/**
- * Downloads all of the memory on this machine (or the chosen project's) as a
- * MemIndex export file, which `memindex import` reads back anywhere, and says
- * how much it saved.
- */
 export function ExportButton({ project }: ExportButtonProps) {
   const [state, setState] = useState<ExportState>({ status: 'idle' });
   const scope = project ? `the ${project} project` : 'all projects';
@@ -29,9 +23,8 @@ export function ExportButton({ project }: ExportButtonProps) {
       const response = await fetch(url);
       if (!response.ok) {
         let message = '';
-        try { message = ((await response.json()) as { error?: string }).error ?? ''; } catch { /* not JSON */ }
+        try { message = ((await response.json()) as { error?: string }).error ?? ''; } catch { }
         if (!message && response.status === 404) {
-          // A MemIndex that keeps its memory on a server serves this page without the route.
           message = 'This page cannot export here. Run npx memindex export instead.';
         }
         throw new Error(message || `MemIndex could not export (HTTP ${response.status}).`);

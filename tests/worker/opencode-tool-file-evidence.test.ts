@@ -2,7 +2,6 @@ import { expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-// Busy CI runners need startup headroom; fixture exit remains the completion event.
 const FIXTURE_HANG_GUARD_MS = 45_000;
 for (const kind of ['read', 'write', 'edit', 'patch-update', 'patch-move', 'legacy-read', 'custom-control']) {
   it(`OpenCode file evidence preserves ${kind}`, async () => {

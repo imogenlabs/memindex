@@ -13,7 +13,7 @@ from acr import behavior, classify, costs, evidence, mistakes, patterns, period,
 PRICES = json.load(open(os.path.join(_paths.FIXTURES, "prices_sample.json")))
 W = period.resolve_window("2026-09-18", "2026-09-26")
 S_MS, E_MS = W.start_epoch_ms, W.end_epoch_ms
-BASE = S_MS + 2 * 86_400_000 + 10 * 3600_000     # Sep 20 10:00 PT
+BASE = S_MS + 2 * 86_400_000 + 10 * 3600_000
 
 
 def iso(ms):
@@ -97,7 +97,7 @@ class Tagger(Base):
         block, spend, _ = self.run_all(items=[self.item("a")])
         self.assertEqual(spend["mistakes_episodes_n"], 1)
         b = Tx("b", "cli"); b.user(BASE, "<system-reminder>x"); b.user(BASE + 5000, "[Cross-session idle notice] y"); b.assistant(BASE + 6000, "ok")
-        self.write(b); s = self.scan(); self.assertEqual(s["b"]["tag"], "agent_relayed")      # nothing but relays
+        self.write(b); s = self.scan(); self.assertEqual(s["b"]["tag"], "agent_relayed")
 
     def test_scrub_redacts_key_value_credentials(self):
         t = behavior.scrub("log in with password=hunter2 then Token: abc123 and api_key=\"q9\" ok", 300)
@@ -133,8 +133,8 @@ class Episodes(Base):
         ep = block["episodes"][0]
         self.assertEqual(ep["cost_status"], "measured_tokens")
         s = self.scan(); wasted, redo, _ = behavior.episode_windows(dict(session="a", first_ts=BASE, last_ts=BASE, messages=[{}]), s["a"], {"a": [dict(ts_ms=BASE - 8 * 3600_000, author="human")]})
-        self.assertEqual(len(wasted), 6)                                    # 6 turns inside the 6-hour cap, 2 outside
-        self.assertTrue(all(T["key"] in s["a"]["turns"] for T in wasted))   # never crosses into session b
+        self.assertEqual(len(wasted), 6)
+        self.assertTrue(all(T["key"] in s["a"]["turns"] for T in wasted))
         self.assertGreaterEqual(block["union_high_usd"], block["union_low_usd"])
 
     def test_unmeasured_episode_has_null_dollars(self):
@@ -160,7 +160,7 @@ class Detectors(Base):
         self.write(a); block, spend, _ = self.run_all(items=[self.item("a")])
         p3 = next(p for p in block["patterns"] if p["key"] == "P3_wrong_model")
         self.assertEqual(p3["count"], 1); self.assertEqual(p3["model_not_logged"], 1)
-        self.assertEqual(p3["delta_usd"], 0.0)                                   # gpt-5-codex is unpriced in the fixture: no delta, never a guess
+        self.assertEqual(p3["delta_usd"], 0.0)
         pr = costs.Pricer(dict(models={"anthropic/claude-fable-5.1": PRICES["models"]["anthropic/claude-fable-5.1"], "openai/gpt-5-codex": dict(input=20.0, output=100.0, cache_read=2.0, cache_write=25.0, cache_write_1h=40.0)}))
         s = self.scan(); behavior.price_turns(s, pr); f, _ = patterns.detect_p3(s["a"], "a", "anthropic/claude-fable-5.1", pr)
         row = behavior._usage_row(USAGE)
@@ -194,7 +194,7 @@ class Detectors(Base):
         self.write(a); s = self.scan(); f, denials, st = patterns.detect_s1(s["a"], "a")
         self.assertEqual((len(f), st["error_chains"], len(f[0]["recovery_keys"]), f[0]["wasted_extra"]), (1, 1, 1, []))
         block, spend, _ = self.run_all(items=[self.item("a")])
-        self.assertLess(block["union_low_usd"], block["union_high_usd"])   # the retry is redo (high only)
+        self.assertLess(block["union_low_usd"], block["union_high_usd"])
 
     def test_permission_denial_not_priced(self):
         a = Tx("a"); a.user(BASE, "run"); a.assistant(BASE + 1000, None, tools=[("t1", "Bash", dict(command="curl x"))])
@@ -231,7 +231,7 @@ class Detectors(Base):
 
 class Classifier(unittest.TestCase):
     def test_stops_at_cap(self):
-        rate = dict(input_usd_per_mtok=1000.0, output_usd_per_mtok=5000.0)   # absurd price so 3 calls cross the cap
+        rate = dict(input_usd_per_mtok=1000.0, output_usd_per_mtok=5000.0)
         calls = []
         def fake(model, prompt, key): calls.append(prompt); return dict(label="yes", pattern="P1", reason="r"), 1000, 100
         cands = [dict(id=str(i), kind="P1_invented_gates", text="x") for i in range(50)]
@@ -240,7 +240,7 @@ class Classifier(unittest.TestCase):
         with self.assertRaises(classify.ClassifierError): classify.run(cands, rate, key="", call=fake)
 
     def test_cap_is_a_hard_limit_not_rounded_to_cents(self):
-        rate = dict(input_usd_per_mtok=1.0, output_usd_per_mtok=10.0)      # a call of 1000 in / 100 out costs $0.002; the estimate is $0.0022
+        rate = dict(input_usd_per_mtok=1.0, output_usd_per_mtok=10.0)
         def fake(model, prompt, key): return dict(label="yes", pattern="P1", reason="r"), 1000, 100
         cands = [dict(id=str(i), kind="P1_invented_gates", text="x") for i in range(20)]
         labels, summary = classify.run(cands, rate, cap_usd=0.005, key="k", call=fake)
@@ -255,7 +255,7 @@ class OwnerIdentity(unittest.TestCase):
             self.assertFalse(patterns.sent_as_owner({"sender": "me@example.com.evil.test"}))
             self.assertFalse(patterns.sent_as_owner({"to": ["me@example.com"], "body": "reply to me@example.com"}))
             self.assertFalse(patterns.sent_as_owner("from: me@example.com"))
-        self.assertFalse(patterns.sent_as_owner({"from": "me@example.com"}))      # unset ACR_OWNER_EMAIL never matches
+        self.assertFalse(patterns.sent_as_owner({"from": "me@example.com"}))
 
 
 class ShippedRules(unittest.TestCase):

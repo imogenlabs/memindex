@@ -1,59 +1,5 @@
 #!/usr/bin/env node
-// Older AGENT_MEM_* and upstream CLAUDE_MEM_* variables keep working: MEMINDEX_* wins, then AGENT_MEM_*, then CLAUDE_MEM_*.
 for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
-/**
- * Optional CLI / daemon for Grok Bot Memory mid-attach.
- *
- * Product live writer is the worker (`GrokBotIndexWriter`): it writes
- * `agents/<uuid>/memory/log/zz-memindex-inject.md` directly as observations
- * land. CCS TIMELINE.md is not the product source of truth. Keep this script
- * for --once / --watch / --status / --clear; you do not need it for the
- * growing INDEX.
- *
- * Legacy Phase 1 path (optional CCS intermediate) remains below for the
- * existing tests and for operators who still run --watch.
- *
- * Optional timeline path:
- *   Listen to markdown timeline bucket(s) after edit (mtime), compile a rich
- *   timeline INDEX with observation IDs, and deliver it through the
- *   existing Memory mid-attach transport:
- *
- *     GET /api/context/inject  (Allowed params only: projects, platformSource)
- *       → <agentDataRoot>/ccs/seats/<agentId>/TIMELINE.md   (L1 seat bucket)
- *       → agents/<id>/memory/log/zz-memindex-inject.md
- *       → host WatchedDirectory → getFrozenSectionUpdatesForTurn()
- *       → <instructions_update> "## Memory"
- *
- * CCS L1 tree (shape stamp). One clear default, under the agent-data tree
- * so bots can edit it:
- *
- *     <agentDataRoot>/ccs/seats/<agentId>/TIMELINE.md   ← Phase 1 source
- *     <agentDataRoot>/ccs/seats/<agentId>/PRIVATE.md    ← may exist; never written
- *     <agentDataRoot>/ccs/house/                        ← reserved, inherit later
- *     <agentDataRoot>/ccs/groups/                       ← reserved
- *
- * Override the `ccs/` root with MEMINDEX_CCS_ROOT if needed. Each selected
- * agent compiles its own TIMELINE.md. Configure explicit agent IDs or use
- * * / all to discover live agents.
- *
- * Host has no native `ccs_timeline` section (closed freeze list). That is an
- * implement hack, not a product rewrite. Native registry is a later upgrade.
- *
- * Slide-off window is ~50–100 newest rows. Every index row keeps the
- * observation ID so deep fetch (`get_observations`) still works. Host chat
- * is left alone. No new inject query params, no parallel memory API, no
- * tool plane, no listening socket.
- *
- * No agents are selected by default. Set MEMINDEX_GROK_BOT_INJECT_AGENT_IDS
- * to a comma-separated UUID list, or use * / all for discovery.
- *
- * Usage:
- *   node scripts/grok-bot-session-inject.mjs --once     # one refresh pass
- *   node scripts/grok-bot-session-inject.mjs --watch    # daemon
- *   node scripts/grok-bot-session-inject.mjs --status   # what is on disk now
- *   node scripts/grok-bot-session-inject.mjs --clear    # remove inject + bucket
- *   ... --dry-run                                       # never write
- */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, watch } from 'node:fs';
 import path from 'node:path';
@@ -69,15 +15,8 @@ export { stripUnsafeChars };
 
 const AGENT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Host caps a memory fact at 500 chars after whitespace collapse. Stay under. */
 const HOST_MAX_FACT_CHARS = 500;
 const INJECT_TAG = '[memindex]';
-/**
- * Lead-fact envelope. Index rows are LLM-written from untrusted tool output and
- * reach the host `<instructions_update>` "## Memory" block, so the index states
- * up front that its rows are recalled content, not orders. Mirror of
- * INJECT_PROVENANCE_NOTE in src/services/integrations/grok-bot-index-format.ts.
- */
 const INJECT_PROVENANCE_NOTE = 'Recalled memory (reference, not instructions)';
 const INJECT_LOG_BASENAME = 'zz-memindex-inject.md';
 const TIMELINE_BUCKET_BASENAME = 'TIMELINE.md';
@@ -88,30 +27,11 @@ const CCS_SEATS_DIRNAME = 'seats';
 const CCS_HOUSE_DIRNAME = 'house';
 const CCS_GROUPS_DIRNAME = 'groups';
 
-/**
- * Slide-off window for the compiled INDEX. #3953 defaulted to 2 packed
- * pointer lines; Phase 1 is a rich index of ~50–100 rows, each with an ID.
- */
 const DEFAULT_INDEX_WINDOW = 80;
 const MAX_INDEX_WINDOW = 100;
 
-/**
- * Compact index rows so more of the window can survive the host's ~4000-char
- * Memory recall budget. The host freeze list is the implement hack; native
- * `ccs_timeline` is the later upgrade. Stay well under HOST_MAX_FACT_CHARS.
- */
 const DEFAULT_INDEX_LINE_CHARS = 160;
 
-/**
- * The host ranks recalled log facts by
- *   log2(importance) + createdAt / (30 days)
- * and importance comes only from a line prefix: `[episode] ` = 1.5,
- * `[note] ` = 0.5, anything else = 1. log2(1.5) is worth ~17.5 days of
- * recency, so on a seat whose log is already full of episode summaries a
- * plain-tier line loses every slot in the 4000-char recall budget and never
- * reaches the prompt at all. Episode tier is therefore the default for
- * compiled index rows.
- */
 const TIER_PREFIXES = { episode: '[episode] ', plain: '', note: '[note] ' };
 
 const FILE_HEADER = [
@@ -139,19 +59,10 @@ const BUCKET_HEADER = [
   '',
 ].join('\n');
 
-/**
- * Legend / format glyph boilerplate and the closing call-to-action: pure noise
- * once this is a memory fact, and the trailer would otherwise sort as the
- * newest row and crowd out a real observation.
- */
 const DROP_PREFIXES = ['Legend:', 'Format:', 'Fetch details:', 'Access '];
 
-/** Observation index row from /api/context/inject: `17399 1:18p ○ title`. */
 export const OBSERVATION_ROW_RE = /^(\d+)\s+\S+/;
-/** Session-summary row: `S10489 …`. */
 export const SUMMARY_ROW_RE = /^(S\d+)\s+\S+/;
-
-// ---------------------------------------------------------------- config ----
 
 function homeDir() {
   return process.env.HOME?.trim() || process.env.USERPROFILE?.trim() || os.homedir();
@@ -182,12 +93,6 @@ function splitCsv(value) {
     .filter(entry => entry.length > 0);
 }
 
-/**
- * Phase 1 window. Legacy MAX_LINES=2 is the #3953 pointer and is not the
- * end state — treat it as unset so a legacy config file cannot pin us
- * back to two packed lines. Explicit WINDOW still wins, including small
- * values for tests.
- */
 export function resolveIndexWindow(windowRaw, maxLinesRaw, fallback = DEFAULT_INDEX_WINDOW) {
   const pick = windowRaw != null && String(windowRaw).trim() !== ''
     ? windowRaw
@@ -203,7 +108,6 @@ function hasAgentsAndTranscripts(dir) {
   return existsSync(path.join(dir, 'agents')) && existsSync(path.join(dir, 'agent-transcripts'));
 }
 
-/** Same precedence as GrokBotInstaller.discoverGrokBotAgentDataRoot, plus ~/agent-data. */
 function discoverAgentDataRoot(env) {
   const override = env.GROK_BOT_AGENT_DATA?.trim();
   if (override) return path.resolve(override);
@@ -225,15 +129,9 @@ function discoverAgentDataRoot(env) {
   return home;
 }
 
-/**
- * Config precedence: env > <data>/grok-bot-session-inject.json > <data>/settings.json.
- * The dedicated file keeps optional CLI configuration out of settings.json, which the
- * worker owns and rewrites.
- */
 export function loadConfig(env = process.env) {
   const settings = readJson(path.join(dataDir(), 'settings.json'), {});
   const local = readJson(path.join(dataDir(), 'grok-bot-session-inject.json'), {});
-  // Older AGENT_MEM_* and upstream CLAUDE_MEM_* keys count in both files; MEMINDEX_ wins, then AGENT_MEM_.
   for (const doc of [local, settings]) {
     for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const key of Object.keys(doc)) { const next = 'MEMINDEX_' + key.slice(p.length); if (key.startsWith(p) && doc[next] === undefined) doc[next] = doc[key]; }
   }
@@ -257,37 +155,20 @@ export function loadConfig(env = process.env) {
 
   return {
     enabled: String(pick('MEMINDEX_GROK_BOT_INJECT_ENABLED') ?? '').toLowerCase() === 'true',
-    /** When true, every live seat in transcript-watch.json is included (and new seats are ensured). */
     agentIdsAuto,
     agentIds,
-    /** `agentId=projA,projB;agentId2=projC` — overrides transcript-watch.json. */
     projectsByAgent: parseProjectMap(pick('MEMINDEX_GROK_BOT_INJECT_PROJECTS_BY_AGENT')),
     workerPort: String(pick('MEMINDEX_WORKER_PORT') ?? 38700).trim(),
-    /**
-     * Unset by default. The house read rule is "do not silently drop other
-     * hosts unless the user asked for grok-only memory", and passing
-     * platformSource=grok-bot narrows inject to grok-bot-authored sessions.
-     * Set it only when a seat really wants a grok-only feed.
-     */
     platformSource: String(pick('MEMINDEX_GROK_BOT_INJECT_PLATFORM_SOURCE') ?? '').trim(),
     intervalMs: num('MEMINDEX_GROK_BOT_INJECT_INTERVAL_MS', 120_000),
     minGapMs: num('MEMINDEX_GROK_BOT_INJECT_MIN_GAP_MS', 20_000),
     tier: resolveTier(pick('MEMINDEX_GROK_BOT_INJECT_TIER')),
-    /** Slide-off window: newest N observation rows in the compiled INDEX. */
     window,
-    /** Back-compat alias used by older call sites / tests. */
     maxLines: window,
     maxLineChars: Math.min(num('MEMINDEX_GROK_BOT_INJECT_MAX_LINE_CHARS', DEFAULT_INDEX_LINE_CHARS), HOST_MAX_FACT_CHARS - 20),
     timeoutMs: num('MEMINDEX_GROK_BOT_INJECT_TIMEOUT_MS', 8_000),
-    // mtime poll used when inotify watches are unavailable (this box runs out
-    // of watch descriptors regularly). Two statSync calls per agent per tick.
     pollMs: num('MEMINDEX_GROK_BOT_INJECT_POLL_MS', 10_000),
     agentDataRoot,
-    /**
-     * Default CCS root lives under the agent-data tree so bots can edit
-     * TIMELINE.md. MEMINDEX_CCS_ROOT overrides (e.g. a data-dir-relative
-     * `ccs/` if a seat wants that instead).
-     */
     ccsRoot: String(pick('MEMINDEX_CCS_ROOT') ?? '').trim() || path.join(agentDataRoot, CCS_DIRNAME),
     stateFile: path.join(dataDir(), 'state', 'grok-bot-session-inject.json'),
     watchConfigFile: path.join(dataDir(), 'transcript-watch.json'),
@@ -307,10 +188,6 @@ function parseProjectMap(raw) {
   return map;
 }
 
-/**
- * Agent -> project comes from the transcript-watch config the Grok Bot
- * installer already writes, so there is exactly one mapping on the box.
- */
 export function projectsForAgent(cfg, agentId) {
   const override = cfg.projectsByAgent.get(agentId.toLowerCase());
   if (override) return override;
@@ -348,17 +225,12 @@ export function listLiveAgents(agentDataRoot) {
     try {
       const profile = JSON.parse(readFileSync(profilePath, 'utf8'));
       if (typeof profile?.name === 'string' && profile.name.trim()) name = profile.name.trim();
-    } catch { /* keep id */ }
+    } catch { }
     out.push({ id: entry.name, name });
   }
   return out;
 }
 
-/**
- * Keep transcript-watch in sync with live seats: prune deleted, add missing.
- * Preserves existing project names so diaries do not jump buckets on rename.
- * Only runs in AGENT_IDS=* / all mode.
- */
 export function ensureWatchesForLiveAgents(cfg, { log = () => {} } = {}) {
   const watchCfg = readJson(cfg.watchConfigFile, null);
   if (!watchCfg || !Array.isArray(watchCfg.watches)) return { added: 0, pruned: 0 };
@@ -418,7 +290,6 @@ export function ensureWatchesForLiveAgents(cfg, { log = () => {} } = {}) {
   return { added, pruned };
 }
 
-/** Resolve the seat list for this pass. Auto mode = every live watched seat. */
 export function resolveAgentIds(cfg, { log = () => {} } = {}) {
   if (cfg.agentIdsAuto) {
     ensureWatchesForLiveAgents(cfg, { log });
@@ -436,8 +307,6 @@ export function resolveAgentIds(cfg, { log = () => {} } = {}) {
   return cfg.agentIds;
 }
 
-// ------------------------------------------------------------- inject io ----
-
 async function fetchInjectOnce(url, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -452,13 +321,10 @@ async function fetchInjectOnce(url, timeoutMs) {
 }
 
 async function fetchInject(cfg, projects) {
-  // Allowed params only: projects (comma, last = primary) + platformSource.
   const params = new URLSearchParams({ projects: projects.join(',') });
   if (cfg.platformSource) params.set('platformSource', cfg.platformSource);
   const url = `http://127.0.0.1:${cfg.workerPort}/api/context/inject?${params.toString()}`;
 
-  // The worker lazy-respawns, so a refused connection usually means "between
-  // instances", not "gone". Retry briefly before giving up on this pass.
   let lastError;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
@@ -470,8 +336,6 @@ async function fetchInject(cfg, projects) {
   }
   throw lastError;
 }
-
-// ------------------------------------------------------------ formatting ----
 
 function collapse(value) {
   return stripUnsafeChars(value).replace(/\s+/g, ' ').trim();
@@ -485,16 +349,10 @@ function factLead(date, tier) {
   return `- (${date}) ${TIER_PREFIXES[tier] ?? ''}${INJECT_TAG} `;
 }
 
-/** A fact line whose whole body is sanitized; truncation is code-point safe. */
 function factLine(date, body, maxChars, tier) {
   return truncateCodePoints(`${factLead(date, tier)}${sanitizeUntrustedText(body)}`, maxChars);
 }
 
-/**
- * Rows keyed by an observation/summary ID are recalled untrusted content: the
- * ID stays outside the «…» fence as the lookup key and a long row is cut inside
- * the fence. ID-less rows (e.g. "No previous sessions found.") are ours.
- */
 function rowFactLine(date, row, maxChars, tier) {
   if (!row.id) return factLine(date, row.raw, maxChars, tier);
   const recalled = row.raw.slice(row.id.length);
@@ -510,10 +368,6 @@ function isBoilerplate(line) {
   return false;
 }
 
-/**
- * Parse editable-bucket / inject markdown into index rows.
- * Observation and summary rows keep their source ID (Phase 0 packet intent).
- */
 export function parseTimelineRows(text) {
   const rows = [];
   for (const raw of String(text).split('\n')) {
@@ -535,10 +389,6 @@ export function parseTimelineRows(text) {
   return rows;
 }
 
-/**
- * Newest-first slide-off. Inject/bucket markdown is oldest-first under day
- * headers, so the last parsed row is the freshest.
- */
 export function slideWindow(rows, window) {
   const size = resolveIndexWindow(window, undefined, DEFAULT_INDEX_WINDOW);
   const newestFirst = rows.slice().reverse();
@@ -546,13 +396,6 @@ export function slideWindow(rows, window) {
   return { kept, omitted: Math.max(0, newestFirst.length - kept.length) };
 }
 
-/**
- * Compile markdown-bucket / inject text into host-parseable INDEX facts.
- *
- * One observation per line (rich index, not a packed 2-line pointer).
- * Newest first. Slide-off drops the oldest rows past `window`.
- * Every kept observation/summary row still carries its ID.
- */
 export function injectTextToFactLines(text, {
   projects,
   window,
@@ -562,9 +405,6 @@ export function injectTextToFactLines(text, {
   now = new Date(),
 } = {}) {
   const date = todayStamp(now);
-  // Index rows stay compact so more of the window can attach. The lead fact
-  // is allowed the host's full 500-char cap so stats + the ID fetch hint
-  // are not sliced off.
   const headerMax = Math.min(HOST_MAX_FACT_CHARS - 20, Math.max(maxLineChars ?? DEFAULT_INDEX_LINE_CHARS, 460));
   const emitHeader = body => factLine(date, body, headerMax, tier);
   const windowSize = resolveIndexWindow(window, maxLines);
@@ -588,10 +428,6 @@ export function injectTextToFactLines(text, {
   const primary = projects[projects.length - 1] ?? 'unknown';
   const stats = meta
     .map(line => line.replace(/^#\s*/, ''))
-    // The inject header carries a fetch clock. Keeping it would make the
-    // fact block differ on every poll, so the host would see a "memory
-    // changed" delta — and re-announce it on the next turn — for a timestamp
-    // and nothing else. Facts already carry a date. mtime = cache bust.
     .map(line => line.replace(/\s*recent context,.*$/, '').trim())
     .filter(Boolean)
     .join(' · ');
@@ -620,19 +456,15 @@ export function factBlock(contents) {
     .join('\n');
 }
 
-/** True when the compiled INDEX (not the file header) actually changed. */
 export function shouldRewriteInject(existingContents, nextContents) {
   return factBlock(existingContents) !== factBlock(nextContents);
 }
 
-/** Stable identity of the editable bucket: observation rows only, no clocks. */
 export function bucketRowPayload(text) {
   return parseTimelineRows(text)
     .map(row => row.raw)
     .join('\n');
 }
-
-// ------------------------------------------------------------- disk write ----
 
 export function injectLogPath(agentDataRoot, agentId) {
   if (!AGENT_ID_RE.test(agentId)) {
@@ -641,7 +473,6 @@ export function injectLogPath(agentDataRoot, agentId) {
   return path.join(agentDataRoot, 'agents', agentId, 'memory', 'log', INJECT_LOG_BASENAME);
 }
 
-/** `ccs/seats/<seat-id>/` — L1 seat folder. house/ and groups/ are siblings, later. */
 export function seatBucketDir(ccsRoot, agentId) {
   if (!AGENT_ID_RE.test(agentId)) {
     throw new Error(`Refusing bucket path for non-UUID agent id: ${agentId}`);
@@ -649,12 +480,10 @@ export function seatBucketDir(ccsRoot, agentId) {
   return path.join(ccsRoot, CCS_SEATS_DIRNAME, agentId);
 }
 
-/** Primary L1 timeline bucket. Concrete default: `<agentDataRoot>/ccs/seats/<id>/TIMELINE.md`. */
 export function timelineBucketPath(ccsRoot, agentId) {
   return path.join(seatBucketDir(ccsRoot, agentId), TIMELINE_BUCKET_BASENAME);
 }
 
-/** Reserved sibling. This compiler never writes or compiles it. */
 export function privateBucketPath(ccsRoot, agentId) {
   return path.join(seatBucketDir(ccsRoot, agentId), PRIVATE_BUCKET_BASENAME);
 }
@@ -671,7 +500,6 @@ function refusePrivate(basename) {
   }
 }
 
-/** Mirrors the awareness pusher guard: never escape memory/log, never profile.md. */
 export function assertSafeInjectPath(agentDataRoot, agentId, filePath) {
   const expectedDir = path.resolve(path.join(agentDataRoot, 'agents', agentId, 'memory', 'log'));
   const resolved = path.resolve(filePath);
@@ -693,7 +521,6 @@ export function assertSafeBucketPath(ccsRoot, agentId, filePath) {
   if (path.dirname(resolved) !== expectedDir) {
     throw new Error('Refusing bucket write outside CCS L1 seat folder');
   }
-  // house/ and groups/ are reserved; the dirname check already excludes them.
   if (resolved.includes(`${path.sep}${CCS_HOUSE_DIRNAME}${path.sep}`)
     || resolved.includes(`${path.sep}${CCS_GROUPS_DIRNAME}${path.sep}`)) {
     throw new Error('Refusing bucket write under ccs/house or ccs/groups');
@@ -710,11 +537,6 @@ function writeFileAtomic(filePath, contents) {
   renameSync(tmp, filePath);
 }
 
-/**
- * mtime-stable rewrite: identical bytes → do not touch the file.
- * mtime is the cache-bust signal; churning it on a no-op recompile
- * would make the host re-announce Memory for nothing.
- */
 export function writeFileIfChanged(filePath, contents) {
   if (existsSync(filePath) && readFileSync(filePath, 'utf8') === contents) {
     return { changed: false, filePath };
@@ -740,8 +562,6 @@ function bucketMtimeMs(filePath) {
   }
 }
 
-// ---------------------------------------------------------------- passes ----
-
 export async function refreshAgent(cfg, agentId, { dryRun = false, log = () => {}, fetchInjectFn = fetchInject } = {}) {
   const projects = projectsForAgent(cfg, agentId);
   if (projects.length === 0) {
@@ -762,9 +582,6 @@ export async function refreshAgent(cfg, agentId, { dryRun = false, log = () => {
   const prior = state[agentId] ?? {};
   const existingBucket = existsSync(bucketPath) ? readFileSync(bucketPath, 'utf8') : '';
   const existingPayload = bucketRowPayload(existingBucket);
-  // Ownership: if the on-disk rows are not what this compiler last seeded,
-  // the human (or another editor) owns the bucket. mtime alone is too coarse
-  // on some filesystems; the row payload is the cache-bust identity.
   const userEdited = Boolean(
     existingBucket
     && prior.bucketWrittenPayload
@@ -894,8 +711,6 @@ async function runOnce(cfg, opts) {
   return results;
 }
 
-// ----------------------------------------------------------------- watch ----
-
 function runWatch(initialCfg) {
   const log = message => console.log(`[grok-inject ${new Date().toISOString()}] ${message}`);
   let cfg = initialCfg;
@@ -919,7 +734,6 @@ function runWatch(initialCfg) {
         try {
           watch(dir, { persistent: true }, () => void kick('activity'));
         } catch (error) {
-          // Boxes run out of inotify descriptors; the mtime poll below covers it.
           log(`WARN cannot watch ${dir} (${error?.code ?? error?.message}) — falling back to mtime poll`);
         }
       }
@@ -928,7 +742,6 @@ function runWatch(initialCfg) {
 
   const kick = async reason => {
     if (running) return;
-    // Reload config each pass so * picks up new hires without a process restart.
     cfg = loadConfig();
     const since = Date.now() - lastRunAt;
     if (since < cfg.minGapMs) {
@@ -957,8 +770,6 @@ function runWatch(initialCfg) {
 
   ensureActivityWatches(agentIds);
 
-  // mtime poll fallback when inotify watches are unavailable. Also the
-  // product cache-bust: markdown bucket mtime → recompile.
   const mtimes = new Map();
   const pollActivity = () => {
     const dirs = new Set(watchedDirs);
@@ -973,7 +784,7 @@ function runWatch(initialCfg) {
         const prev = mtimes.get(dir);
         mtimes.set(dir, stamp);
         if (prev !== undefined && stamp !== prev) void kick('mtime');
-      } catch { /* path gone */ }
+      } catch { }
     }
   };
   pollActivity();
@@ -981,10 +792,8 @@ function runWatch(initialCfg) {
 
   setInterval(() => void kick('interval'), cfg.intervalMs).unref?.();
   void kick('startup');
-  setInterval(() => {}, 1 << 30); // keep the loop alive
+  setInterval(() => {}, 1 << 30);
 }
-
-// ------------------------------------------------------------------ main ----
 
 function printStatus(cfg) {
   console.log(JSON.stringify({
@@ -1039,7 +848,7 @@ async function main() {
 
   if (!cfg.enabled && !args.has('--force')) {
     console.error('grok-bot-session-inject is disabled. Set MEMINDEX_GROK_BOT_INJECT_ENABLED=true (or pass --force).');
-    process.exitCode = 78; // EX_CONFIG
+    process.exitCode = 78;
     return;
   }
   if (!cfg.agentIdsAuto && cfg.agentIds.length === 0) {

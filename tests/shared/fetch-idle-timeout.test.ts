@@ -29,7 +29,6 @@ describe('fetchWithIdleTimeout', () => {
     return mock;
   }
 
-  /** Let pending abort/cancel callbacks settle before counting timers. */
   const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
   it('returns status, headers and the full body text', async () => {
@@ -44,7 +43,6 @@ describe('fetchWithIdleTimeout', () => {
   });
 
   it('pings keep a request alive well past the idle window', async () => {
-    // 10 pings × 30 ms = ~300 ms total, almost 4× the 80 ms idle window.
     useScript({ body: [{ pings: 10, intervalMs: 30 }, { chunk: 'event: done\ndata: ok\n\n' }] });
     let chunkCount = 0;
     const startedAt = Date.now();
@@ -72,7 +70,6 @@ describe('fetchWithIdleTimeout', () => {
     const error = await fetchWithIdleTimeout(URL_UNDER_TEST, {}, { idleTimeoutMs: IDLE_MS }).catch((err) => err);
     expect(error).toBeInstanceOf(Error);
     expect(error.message).toBe(`Request timed out after ${IDLE_MS}ms idle`);
-    // Existing callers classify timeouts with this regex — keep it matching.
     expect(/timed out|timeout/i.test(error.message)).toBe(true);
     await settle();
     expect(timers.liveCount()).toBe(0);
@@ -149,7 +146,6 @@ describe('fetchWithIdleTimeout', () => {
   it('cancel() releases an unread body and its timers', async () => {
     useScript({ body: [{ hang: true }] });
     const streamed = await fetchStreamWithIdleTimeout(URL_UNDER_TEST, {}, { idleTimeoutMs: IDLE_MS });
-    // The tracker is not vacuous: the idle timer is armed while the body is pending.
     expect(timers.liveCount()).toBeGreaterThan(0);
     await streamed.cancel();
     await settle();

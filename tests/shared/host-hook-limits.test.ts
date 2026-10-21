@@ -18,7 +18,6 @@ function setPlatform(platform: NodeJS.Platform): void {
 
 afterEach(() => setPlatform(originalPlatform));
 
-/** The `timeout` (seconds) of the SessionStart hook whose command runs `hookInvocation`. */
 function registeredSessionStartTimeoutSeconds(hooksFile: string, hookInvocation: string): number | undefined {
   const parsed = JSON.parse(readFileSync(join(REPO_ROOT, hooksFile), 'utf-8')) as {
     hooks: Record<string, Array<{ hooks: Array<{ command: string; timeout?: number }> }>>;
@@ -41,7 +40,6 @@ describe('SESSION_START_HOOK_LIMIT_MS', () => {
     expect(SESSION_START_HOOK_LIMIT_MS['antigravity-cli']).toBe(ANTIGRAVITY_HOOK_TIMEOUT_MS);
     expect(SESSION_START_HOOK_LIMIT_MS.antigravity).toBe(ANTIGRAVITY_HOOK_TIMEOUT_MS);
 
-    // agy reads `timeout` in seconds (#4196); the PreInvocation hook runs `context`.
     const agyHooks = buildAntigravityHooksConfig('/usr/local/bin/bun', '/opt/plugin/scripts/worker-service.cjs') as Record<string, any>;
     const contextHook = agyHooks['memindex'].PreInvocation[0];
     expect(contextHook.command).toEndWith('hook antigravity-cli context');

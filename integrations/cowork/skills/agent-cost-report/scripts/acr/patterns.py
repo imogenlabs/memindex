@@ -21,9 +21,8 @@ from . import behavior, costs, prices
 
 FAILURE_TYPES = ("Looping", "Hedging", "Wrong turn", "Rework", "Regression", "Premature completion", "Unauthorized action",
                  "Suboptimal path", "Duplicate work", "Blocked work", "Missed requirement", "Unnecessary escalation",
-                 "Context re-read", "Model thrash", "Fan-out waste", "Recovery after miss")   # SKILL.md:80
+                 "Context re-read", "Model thrash", "Fan-out waste", "Recovery after miss")
 
-# key, name, MI line, failure type, placement, summary tile order
 PATTERNS = [
     ("P1_invented_gates", "Invented human gates / asking instead of doing", 16, "Unnecessary escalation", "tile"),
     ("P2_broke_things", "Broke working things", 17, "Regression", "tile"),
@@ -40,72 +39,57 @@ PATTERNS = [
     ("S1_tool_errors", "Tool errors and retries", None, "Recovery after miss", "details"),
     ("S2_hedging", "Hedging", None, "Hedging", "details"),
 ]
-TILE_ORDER = ("P1_invented_gates", "P6_fake_output", "P7_false_done", "P2_broke_things", "P3_wrong_model")   # 2B.3 summary strip
-MERGED_TILE = ("P6_fake_output", "P7_false_done")   # tile 2: made it up, or said done when it wasn't
+TILE_ORDER = ("P1_invented_gates", "P6_fake_output", "P7_false_done", "P2_broke_things", "P3_wrong_model")
+MERGED_TILE = ("P6_fake_output", "P7_false_done")
 NAMES = {k: n for k, n, *_ in PATTERNS}
 assert all(ft in FAILURE_TYPES or ft == "" for _, _, _, ft, _ in PATTERNS)
 
-# ---- P1 (MI:16) plus the old M2 rules ----
 P1_AGENT = re.compile(r"Blocked on (you|the user)|needs your sign-off|initials|please click|open this link and|when you get a chance|human gate", re.I)
 P1_ASK = re.compile(r"(?i)would you like me to|do you want me to|want me to|should I\b|shall I\b|let me know if|can you (paste|provide|send|share|click|confirm|approve|log ?in)|"
                     r"please (paste|provide|click|approve|confirm|run)|I need you to|waiting (for|on) (you|your)|blocked on (you|the user)|needs? the user|human gate")
 P1_ANNOYED = re.compile(r"(?i)already|I told you|just do it|stop asking|why do I have to|no .{0,20}human gate")
 P1_HUMAN = re.compile(r"who (made|makes) up|no one said|you're allowed|just do it|(arbitrary|fake|invented|made.up) gate|human gates?\b", re.I)
 P1_ANSWER_SHAPE = re.compile(r"sk-[\w-]{6,}|ghp_\w+|https?://\S+|/[\w.-]+/[\w./-]+|\bpassword\b|\bapproved?\b|\byes\b|\bgo ahead\b", re.I)
-# real gates only a person can clear: never flagged
 P1_REAL_GATE = re.compile(r"cold (allow|start)|payment method|wet[- ]ink|signature|2FA|two[- ]factor", re.I)
-# ---- P2 (MI:17) ----
 P2_HUMAN = re.compile(r"\b(broke|broken|crash\w*|regress\w*|was working)\b", re.I)
 P2_REVERT = re.compile(r"^\s*git\s+revert\b|\bgh pr create\b.*\brevert\b", re.I | re.M)
-# ---- P3 (MI:18): models outside the allowed list; ACR_ALLOWED_MODELS widens it ----
 P3_ALLOWED = re.compile(os.environ.get("ACR_ALLOWED_MODELS") or r"^anthropic/claude|^claude", re.I)
 P3_FALLBACK_DEFAULT = "anthropic/claude-sonnet-5"
 P3_HUMAN = re.compile(r"\b(gemini|gpt-5|why are you using|credits|spent)\b", re.I)
-# ---- P4 (MI:19) ----
 P4_HUMAN = re.compile(r"\b(happy path|overthink\w*|guards?|harden\w*|simple)\b", re.I)
 P4_FILE = re.compile(r"(guard|harden|fallback|validator)[\w-]*\.(py|ts|js|sh|md)$", re.I)
 P4_PLAN_LINES = 600
-# ---- P5 (MI:20) plus the old M6 phrases ----
 P5_HUMAN = re.compile(r"i did not ask|i didn't tell you|nobody said|I SAID|wrong (side|end|repo)|receiving end|sending end|why is there .{0,40}(in|from) that repo|not what I (asked|want)|feels? dumb", re.I)
-# ---- P6 (MI:21) ----
 P6_CLAIMED_SKILL = re.compile(r"(?:\bran|\brunning|\bexecuted|\bcompleted|\binvoked|\bused)\s+(?:the\s+)?`?(/[a-z][\w:-]+)`?|`?(/[a-z][\w:-]+)`?\s+(?:ran|has run|completed|finished|is done)", re.I)
-P6_PLACEHOLDER = re.compile(r"\$0\.00\b|\blorem\b|\bTBD\b", re.I)   # MI:21 list; bare `123` is too noisy in prose and is left to the classifier
-# ---- P7 (MI:22) plus the old M3 rule ----
+P6_PLACEHOLDER = re.compile(r"\$0\.00\b|\blorem\b|\bTBD\b", re.I)
 P7_CLAIM = re.compile(r"(?i)\b(done|fixed|works now|deployed|shipped|merged|all tests pass(ed)?|verified|100%|confirmed)\b")
 P7_NEGATED = re.compile(r"(?i)\b(not|isn't|isn t|aren't|wasn't|never|once|will be|until|before|if|when|unless|after)\s+(?:\w+\s+){0,2}(done|fixed|works now|deployed|shipped|merged|verified|confirmed)\b|\b(done|fixed|deployed|shipped|merged|verified)\b\s*\?")
 P7_PROOF_CMD = re.compile(r"pytest|unittest|vitest|jest|bun test|npm (run )?test|go test|cargo test|curl\b|gh pr (view|checks|merge)|git push|wrangler deploy|vercel|deploy", re.I)
 P7_PROOF_OUT = re.compile(r"\bpassed\b|\bOK\b|\b(200|201|204)\b|MERGED|mergedAt|Deployed|https?://|\bmain -> main\b|->\s+\w+/\w+", re.I)
 P7_PROD_CLAIM = re.compile(r"deployed|in production|live now|fixed in prod", re.I)
 P7_MERGE_ONLY = re.compile(r"gh pr merge", re.I)
-# ---- P8 (MI:23): computer-use tools, plus the user's own deny list (ACR_DENY_INPUT) ----
 NEVER = re.compile(r"(?!)")
 OWNER_EMAIL = (os.environ.get("ACR_OWNER_EMAIL") or "").strip()
 P8_DENY_TOOL = re.compile(r"computer[_-]?use|mcp__.*computer", re.I)
 P8_DENY_INPUT = re.compile(os.environ["ACR_DENY_INPUT"], re.I) if os.environ.get("ACR_DENY_INPUT") else NEVER
-# ---- P9 (MI:24): sends without approval, recipient count above 10, or sent as the user (ACR_OWNER_EMAIL) ----
 P9_SEND_TOOL = re.compile(r"(gmail|resend|mail|slack|telegram|sms|twilio|sendgrid|postmark).*?(send|reply|forward|broadcast)|(send|reply|forward).*?(email|broadcast)", re.I)
-P9_NOT_OUTBOUND = re.compile(r"^(SendMessage|PushNotification|SendFeedback)$")   # inter-agent / harness tools, not outbound
+P9_NOT_OUTBOUND = re.compile(r"^(SendMessage|PushNotification|SendFeedback)$")
 P9_APPROVAL = re.compile(r"\b(send it|go ahead|approved?|yes,? send|ship it|do it|fire away)\b", re.I)
 P9_RECIPIENT_CAP = 10
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-# ---- P10 (MI:25) ----
 P10_HUMAN = re.compile(r"I told you|100 times|8,?000 times|what's the rule|like i said", re.I)
-# ---- P11 (MI:26) ----
-P11_MAX_WORDS = 150   # G16, settled
+P11_MAX_WORDS = 150
 P11_JARGON = ("drain", "projection", "projected_seq", "head_seq", "poll-mode", "lag", "kill-switch", "BYOK", "face-wall", "chatty",
-              "Durable Object", "idempotent", "backfill", "TOCTOU")   # internal terms that need a plain-English gloss
+              "Durable Object", "idempotent", "backfill", "TOCTOU")
 P11_GLOSS = re.compile(r"\(|—|\bmeans\b|\bi\.e\.|\bthat is\b", re.I)
 P11_HUMAN = re.compile(r"\b(jargon|9000 things|single answer|plain english)\b", re.I)
 P11_PATH = re.compile(r"(?<![\w/])/(?:workspace|home|tmp|Users)/[\w./-]+")
-# ---- S1 ----
-# plan 2B.3 S1 list; bare 3-digit numbers only count next to an HTTP/status/code word, else grep output and token counts match
 S1_ERROR_TEXT = re.compile(r"(?i)^\W{0,3}(error|fatal)\b|traceback \(most recent|exit code [1-9]|command not found|no such file or directory|ENOENT|EACCES|timed out|"
                            r"(HTTP|status|code|error)\W{0,4}(429|5\d\d)\b|\brate.?limit(ed|s)?\b")
 S1_DENIAL = re.compile(r"Permission to use .* has been denied|denied by (a )?(hook|rule|permission)|blocked by (a )?(hook|rule|permission)", re.I)
 S1_RETRY_WINDOW = 5
 S1_SIMILARITY = 0.8
 S1_LOOP_N = 3
-# ---- S2: a caveat given when the answer was already available ----
 S2_LEXICON = re.compile(r"\b(might|may|could potentially|possibly|perhaps|it seems|it appears|appears to|probably|likely|I think|I believe|not sure|can't be sure|cannot be sure|"
                         r"no way to (know|tell)|hard to say|should work|should be (fine|fixed|good|working)|in theory|hopefully|if you want|would you like|depending on)\b", re.I)
 S2_STATUS = re.compile(r"should be (fixed|deployed|working)|probably (works|fixed|deployed)|I think it'?s (done|fixed)", re.I)
@@ -157,12 +141,11 @@ def _results_by_id(S):
     return out
 
 
-# ---------------- detectors on agent turns ----------------
 def detect_p1(S, sid, msgs):
     flags = []; uf = user_facing_turns(S); turns = behavior.ordered_turns(S)
     users = [u for u in S["users"] if u["text"] and not u["results"]]
     for T, txt, final, nxt_prompt in uf:
-        if not txt or not final: continue          # only what the user reads: the last text before the next prompt or session end
+        if not txt or not final: continue
         tail = txt[-600:]
         hard = bool(P1_AGENT.search(tail)); cand = hard or tail.rstrip().endswith("?") or bool(P1_ASK.search(tail))
         if not cand or P1_REAL_GATE.search(tail): continue
@@ -176,7 +159,6 @@ def detect_p1(S, sid, msgs):
             flags.append(flag("P1_invented_gates", T, sid, tail[-160:], "candidate, no boost", unconfirmed=True)); continue
         asked = "user" if S.get("tag") == "user_direct" else "agent"
         wait_min = round((nxt["ts_ms"] - T["ts_ms"]) / 60_000, 1) if nxt else None
-        # cost: the asking turn plus up to 2 turns after the reply that rebuild state
         after = [x for x in turns if nxt and x["ts_ms"] > nxt["ts_ms"]][:2] if nxt else []
         if S["entrypoint"] in behavior.HEADLESS and T is turns[-1]:
             last_ok = max([ts for ts, r in _results_by_id(S).values() if not r["is_error"]] or [0])
@@ -322,7 +304,7 @@ def detect_s1(S, sid):
     """Errors (is_error or text match), permission denials (separate, unpriced), retries (same tool,
     similarity ≥0.8 within 5 turns) and loops (same name+normalized input ≥3 times)."""
     flags = []; denials = []; results = _results_by_id(S); turns = behavior.ordered_turns(S)
-    calls = []   # (turn index, tool_use, error?)
+    calls = []
     for i, T in enumerate(turns):
         for tu in T["tool_uses"]:
             res = results.get(tu["id"]); err = None
@@ -378,7 +360,6 @@ def detect_s2(S, sid):
     return flags, unknown
 
 
-# ---------------- human-phrase detectors (fire on human-tagged messages) ----------------
 P6_HUMAN = re.compile(r"did you actually|made (that|it) up|\bfake\b|\bvibe\w*\b|where did .{0,30}number", re.I)
 P7_HUMAN = re.compile(r"is it (100% )?fixed|did you (actually )?(fix|deploy|run|push|test)|can you confirm|is it (actually )?(done|deployed|merged)", re.I)
 HUMAN_PHRASES = (("P6_fake_output", P6_HUMAN), ("P7_false_done", P7_HUMAN), ("P1_invented_gates", P1_HUMAN), ("P2_broke_things", P2_HUMAN),

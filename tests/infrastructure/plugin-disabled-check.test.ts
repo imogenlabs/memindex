@@ -23,7 +23,6 @@ afterEach(() => {
   try {
     rmSync(tempDir, { recursive: true, force: true });
   } catch {
-    // Ignore cleanup errors
   }
 });
 

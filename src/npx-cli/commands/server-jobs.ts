@@ -1,21 +1,5 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { parseArgs as parseNodeArgs, styleText } from 'node:util';
 import { logger } from '../../utils/logger.js';
-
-// Phase 12 — `memindex server jobs <subcommand>` operator console for the
-// Postgres-backed observation generation queue. These commands talk DIRECTLY
-// to Postgres (and BullMQ when configured), bypassing the HTTP API. They MUST
-// run from a host that can reach the same database the server runtime
-// uses — set MEMINDEX_SERVER_DATABASE_URL in the shell.
-//
-// Anti-pattern guards:
-//   - Operating without --team/--project requires MEMINDEX_SERVER_ADMIN=1
-//     in the env (admin scope). This makes the elevation explicit.
-//   - retry/cancel write to audit_log so every operator action is logged.
-//   - retry is idempotent: a row already in queued status is a no-op.
-//   - cancel sets status to cancelled; the generator's lockOutbox guard
-//     ensures any in-flight delivery aborts before side effects.
 
 interface ParsedArgs {
   team: string | null;
@@ -104,8 +88,6 @@ function parseArgs(argv: string[]): ParsedArgs {
   };
 }
 
-// `--team`/`--project` may both be absent only when MEMINDEX_SERVER_ADMIN=1
-// is set in the env. Without admin we refuse and ask the operator to scope.
 function requireScope(args: ParsedArgs): { team: string | null; project: string | null } {
   if (!args.team && !args.project && process.env.MEMINDEX_SERVER_ADMIN !== '1') {
     console.error(styleText('red', 'Refusing to run unscoped: pass --team <id> and/or --project <id>, or set MEMINDEX_SERVER_ADMIN=1.'));
@@ -124,7 +106,6 @@ async function runJobsStatus(args: ParsedArgs): Promise<void> {
     if (scope.project) { params.push(scope.project); where.push(`project_id = $${params.length}`); }
     const whereClause = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
 
-    // Postgres outbox is canonical history.
     const pgResult = await pool.query(
       `SELECT status, COUNT(*)::int AS count FROM observation_generation_jobs ${whereClause} GROUP BY status`,
       params,
@@ -134,7 +115,6 @@ async function runJobsStatus(args: ParsedArgs): Promise<void> {
       pgCounts[row.status] = Number(row.count);
     }
 
-    // BullMQ counts (best effort — missing Redis just shows pg counts).
     let bullmqCounts: Record<string, { waiting: number; active: number; completed: number; failed: number; delayed: number; stalled: number }> | null = null;
     try {
       bullmqCounts = await (testSeams.collectBullmqCounts ?? collectBullmqCounts)();
@@ -208,8 +188,6 @@ async function runJobsRetry(args: ParsedArgs): Promise<void> {
   const scope = requireScope(args);
   const { pool, releasePool } = await openPool();
   try {
-    // Verify the row exists. Scope-first lookup so admin without --team is
-    // honored, but project/team filters narrow the lookup when present.
     const lookup = await loadJobScoped(pool, id, scope);
     if (!lookup) {
       console.error(styleText('red', `Generation job not found: ${id}`));
@@ -266,7 +244,6 @@ async function runJobsRetry(args: ParsedArgs): Promise<void> {
       process.exit(1);
     }
 
-    // Append lifecycle event row matching the audit chain shape.
     await pool.query(
       `INSERT INTO observation_generation_job_events (id, generation_job_id, event_type, status_after, attempt, details)
        VALUES (gen_random_uuid(), $1, 'queued', 'queued', $2, $3::jsonb)`,
@@ -279,7 +256,6 @@ async function runJobsRetry(args: ParsedArgs): Promise<void> {
       retriedCount: newRetriedCount,
     });
 
-    // Best-effort BullMQ re-publish using the deterministic id.
     if (row.bullmq_job_id) {
       try {
         await (testSeams.republishToBullmq ?? republishToBullmq)(row.source_type, row.bullmq_job_id, newPayload);
@@ -357,7 +333,6 @@ async function runJobsCancel(args: ParsedArgs): Promise<void> {
       currentStatus: row.status,
     });
 
-    // Best-effort BullMQ removal.
     if (row.bullmq_job_id) {
       try {
         await (testSeams.removeFromBullmq ?? removeFromBullmq)(row.source_type, row.bullmq_job_id);
@@ -446,9 +421,6 @@ function detectDivergence(
   bullmq: Record<string, { waiting: number; active: number; completed: number; failed: number; delayed: number; stalled: number }> | null,
 ): Record<string, unknown> {
   if (!bullmq) return { reason: 'bullmq_unavailable' };
-  // Sum across lanes for comparison. Postgres counts are per-status; BullMQ
-  // counts are per-state. We compare the obvious two: `failed` and `queued`
-  // (= waiting + delayed). Divergence is informational — Postgres is canonical.
   const bullmqWaiting = Object.values(bullmq).reduce((a, b) => a + b.waiting + b.delayed, 0);
   const bullmqFailed = Object.values(bullmq).reduce((a, b) => a + b.failed, 0);
   const pgQueued = pg.queued ?? 0;
@@ -463,10 +435,6 @@ function detectDivergence(
   return out;
 }
 
-// Phase 12 — test seam. Tests can override the pool factory + bullmq access
-// without resorting to module-level mocks (which leak across Bun test files).
-// Production callers leave these unset; only `tests/cli/server-jobs.test.ts`
-// touches them.
 export interface ServerJobsTestSeams {
   openPool?: () => Promise<{
     pool: PoolLike;
@@ -496,13 +464,10 @@ async function openPool(): Promise<{
   const pool = getSharedPostgresPool({ requireDatabaseUrl: true });
   return {
     pool: pool as never,
-    releasePool: async () => { /* shared pool tears down on process exit */ },
+    releasePool: async () => { },
   };
 }
 
-// BullMQ access. Direct construction avoids importing the runtime, keeping
-// the CLI fast to boot. Returns counts per known queue name; gracefully
-// returns null when Redis is unconfigured.
 async function collectBullmqCounts(): Promise<Record<string, { waiting: number; active: number; completed: number; failed: number; delayed: number; stalled: number }>> {
   const { getRedisQueueConfig } = await import('../../server/queue/redis-config.js');
   const { Queue } = await import('bullmq');
@@ -522,7 +487,7 @@ async function collectBullmqCounts(): Promise<Record<string, { waiting: number; 
         completed: Number(counts.completed ?? 0),
         failed: Number(counts.failed ?? 0),
         delayed: Number(counts.delayed ?? 0),
-        stalled: 0, // BullMQ rotates the stalled list; runtime tracks it via QueueEvents.
+        stalled: 0,
       };
     } finally {
       await queue.close();
@@ -540,7 +505,7 @@ async function republishToBullmq(sourceType: string, jobId: string, payload: Rec
   const lane = SERVER_JOB_QUEUE_NAMES[laneForSourceType(sourceType as never)];
   const queue = new Queue(lane, { connection: config.connection, prefix: config.prefix });
   try {
-    try { await queue.remove(jobId); } catch { /* terminal slot may be missing */ }
+    try { await queue.remove(jobId); } catch { }
     await queue.add(lane, payload as never, { jobId });
   } finally {
     await queue.close();

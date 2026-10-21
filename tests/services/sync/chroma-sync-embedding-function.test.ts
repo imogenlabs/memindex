@@ -1,7 +1,4 @@
 import { afterAll, beforeEach, describe, it, expect, mock } from 'bun:test';
-// Capture the current exports before mock.module mutates the live namespace, and
-// re-register them in afterAll so these mocks do not leak into later files
-// (bun's mock.module is process-global; mock.restore() does NOT undo it).
 import * as realChromaMcpManager from '../../../src/services/sync/ChromaMcpManager.js';
 import * as realSettingsDefaultsManager from '../../../src/shared/SettingsDefaultsManager.js';
 
@@ -24,8 +21,6 @@ mock.module('../../../src/services/sync/ChromaMcpManager.js', () => ({
   },
 }));
 
-// Settings are mocked (not driven through env overrides) because another test
-// file may leave its own SettingsDefaultsManager mock registered.
 mock.module('../../../src/shared/SettingsDefaultsManager.js', () => ({
   ...realSettingsSnapshot,
   SettingsDefaultsManager: Object.create(realSettingsSnapshot.SettingsDefaultsManager, {
@@ -64,8 +59,6 @@ describe('ChromaSync embedding function setting', () => {
   });
 
   it('rejects a name the pinned chroma-mcp does not know instead of failing every write', async () => {
-    // chroma-mcp 0.2.6 has no 'multilingual' function: sending it makes every
-    // chroma_create_collection call raise, even for an existing collection.
     settingsForTest = { MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'multilingual' };
 
     await expect(new ChromaSync('project').ensureCollectionExists()).rejects.toThrow(

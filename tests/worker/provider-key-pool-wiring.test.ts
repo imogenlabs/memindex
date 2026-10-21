@@ -130,12 +130,6 @@ describe('key pool wiring', () => {
   });
 });
 
-/**
- * The pool settings carry credentials exactly like the singular keys. If they
- * are not registered as secrets, the unauthenticated `GET /api/settings` masks
- * the primary key and returns every rotation key in cleartext — the leak class
- * #3680 / #3861 exist to close.
- */
 describe('pool settings are treated as credentials by the settings API', () => {
   const source = readFileSync(
     new URL('../../src/services/worker/http/routes/SettingsRoutes.ts', import.meta.url),

@@ -32,7 +32,6 @@ beforeEach(async () => {
       facts: [], concepts: [], files_read: [], files_modified: [],
     }, 1, 0, timestamp++);
   }
-  // Legacy observations predate title keys; seed that persisted state explicitly.
   store.db.run('UPDATE observations SET title_norm_key = NULL');
   const app = express();
   new DedupRoutes({ getSessionStore: () => store } as any).setupRoutes(app);

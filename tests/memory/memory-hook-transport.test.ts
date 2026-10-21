@@ -24,8 +24,6 @@ describe('memory PreToolUse transport and platform output', () => {
           MEMINDEX_RUNTIME:selection==='environment'?'worker':selection==='legacy server-beta'?'server-beta':'server',
           MEMINDEX_WORKER_PORT:String(server.port),MEMINDEX_WORKER_HOST:'127.0.0.1',MEMINDEX_WORKER_AUTOSTART:'true',
           MEMINDEX_MEMORY_WATCH_ROOTS:JSON.stringify([{path:notes,project:'personal'}]),
-          // Server credentials intentionally absent: selected server mode must
-          // never fall back into worker-only memory supplementation.
           MEMINDEX_SERVER_URL:'',MEMINDEX_SERVER_API_KEY:'',MEMINDEX_SERVER_PROJECT_ID:'',
         };
         writeFileSync(path.join(data,'settings.json'),JSON.stringify(selection==='nested settings'?{env:settings}:settings));
@@ -41,8 +39,6 @@ describe('memory PreToolUse transport and platform output', () => {
           child.stdin.write(JSON.stringify({session_id:'memory-server-runtime-test',cwd:project,hook_event_name:'PreToolUse',...input}));child.stdin.end();
           const [stdout,stderr,status]=await Promise.all([new Response(child.stdout).text(),new Response(child.stderr).text(),child.exited]);
           expect(status).toBe(0);
-          // The settings loader legitimately migrates a nested document on
-          // first use; no worker or server fallback warnings may appear.
           expect(stderr).toBe(selection==='nested settings'&&index===0
             ? `[SETTINGS] Migrated settings file from nested to flat schema: ${path.join(data,'settings.json')}\n` : '');
           const output=JSON.parse(stdout);

@@ -23,7 +23,6 @@ function indexRow(row: StoredRow, kind: MemoryIndexRow['kind']): MemoryIndexRow 
   };
 }
 
-/** The worker uses the same bounded progressive protocol as remote MCP. */
 export class ProgressiveMemorySearch {
   private readonly secret = randomBytes(32);
   private readonly cursorStore = new MemoryProgressiveCursorStore();
@@ -38,9 +37,6 @@ export class ProgressiveMemorySearch {
         const categories: Array<[MemoryIndexRow['kind'], StoredRow[]]> = [
           ['observation', result.observations], ['summary', result.sessions], ['prompt', result.prompts],
         ];
-        // The underlying search has a separate per-kind budget. Merge compact
-        // candidates by title evidence, then round-robin their per-kind ranks;
-        // a full observation page must never hide a stronger summary/prompt.
         return categories.flatMap(([kind, rows]) => rows.map((stored, position) => {
           const row = indexRow(stored, kind);
           const titleWords = new Set(row.title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
@@ -59,8 +55,6 @@ export class ProgressiveMemorySearch {
   }
 
   private timeline(anchor: MemoryIndexRow, before: number, after: number): MemoryIndexRow[] {
-    // Use the matched row's stored project. Search can span parent/re-keyed projects;
-    // repeating the requested checkout key here would silently lose the anchor.
     const epoch = anchor.createdAt;
     if (epoch === null) return [anchor];
     const numericId = Number(anchor.id.replace(/^[SP]/, ''));
@@ -98,7 +92,6 @@ export class ProgressiveMemorySearch {
     ]);
     return refs.flatMap(ref => {
       const row = found.get(ref.id);
-      // The token authorizes a row, not any future object reusing its ID.
       if (!row || row.project !== ref.project) return [];
       const projected = projectMemoryContent(row);
       return [{ ...ref, content: projected.text, truncated: projected.truncated }];

@@ -15,7 +15,6 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
   let server: ReturnType<typeof Bun.serve> | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    // Load the real logger in its own process with paths isolated before any import.
     const emit = Bun.spawn([process.execPath, '--eval', `
       const { logger } = await import(${JSON.stringify(resolve(import.meta.dir, '../../../src/utils/logger.ts'))});
       logger.info('SEARCH', 'OWNED_SEARCH');
@@ -90,7 +89,6 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
     const all = ['OWNED_SEARCH', 'OWNED_QUEUE', 'OWNED_INGEST', 'OWNED_WORKER', 'OWNED_ALIGNMENT'];
     expect(received).toEqual({
       initial: all, none: [], worker: ['OWNED_WORKER', 'OWNED_ALIGNMENT'],
-      // Components without a chip of their own sit under Other, and stay visible while another chip is off.
       other: ['OWNED_SEARCH', 'OWNED_QUEUE', 'OWNED_INGEST'],
       all, withoutHook: all, error: ['OWNED_INGEST'], alignment: ['OWNED_ALIGNMENT'],
     });

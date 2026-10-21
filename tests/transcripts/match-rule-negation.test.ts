@@ -2,9 +2,6 @@ import { describe, it, expect } from 'bun:test';
 import { matchesRule } from '../../src/services/transcripts/field-utils.js';
 import type { MatchRule, TranscriptSchema } from '../../src/services/transcripts/types.js';
 
-// Ingestion filtering (#2442): transcript MatchRule must support negation so
-// structurally-identical guardian/subagent sessions can be excluded instead of
-// polluting memory. Also covers the exists:false fix.
 describe('matchesRule negation operators', () => {
   const schema: TranscriptSchema = {
     name: 'test',
@@ -35,7 +32,6 @@ describe('matchesRule negation operators', () => {
   });
 
   it('combines a positive match with a negation in a single rule (AND semantics)', () => {
-    // Match tool_use events, but exclude guardian sessions.
     const rule: MatchRule = { path: 'type', equals: 'tool_use' };
     const ruleWithExclusion: MatchRule = { path: 'agentType', not_equals: 'guardian' };
     expect(matchesRule(realSession, rule, schema) && matchesRule(realSession, ruleWithExclusion, schema)).toBe(true);
@@ -44,9 +40,7 @@ describe('matchesRule negation operators', () => {
 
   it('fixes exists:false — field must be ABSENT to match', () => {
     const rule: MatchRule = { path: 'agentType', exists: false };
-    // agentType present → excluded
     expect(matchesRule(noiseSession, rule, schema)).toBe(false);
-    // agentType absent → matches
     expect(matchesRule({ type: 'tool_use' }, rule, schema)).toBe(true);
   });
 

@@ -4,12 +4,6 @@ import { join } from 'path';
 import { matchesRule, resolveFields } from '../../src/services/transcripts/field-utils.js';
 import type { MatchRule, TranscriptSchema, WatchTarget } from '../../src/services/transcripts/types.js';
 
-// Cross-field matching (#4211): every operator on a MatchRule was applied to the
-// single value its `path` selects, so a rule could not constrain one field by
-// another. Codex 0.155 emits the conversation as response items and injects a
-// role:user preamble ahead of the real prompt, so the correct rule is two
-// fields wide ("role == user" AND "text is not an injected block") and the
-// shipped codex schema could not express it at all.
 describe('matchesRule cross-field rules', () => {
   const schema: TranscriptSchema = { name: 'test', eventTypePath: 'type', events: [] };
 
@@ -139,7 +133,6 @@ describe('matchesRule prefix operators', () => {
   });
 
   it('separates the two cases that not_contains cannot', () => {
-    // The reason not_starts_with exists: a substring test rejects both.
     expect(matchesRule(mentionsMarker, { path: 'payload.content[0].text', not_contains: '<recommended_plugins>' }, schema)).toBe(false);
   });
 
@@ -150,7 +143,6 @@ describe('matchesRule prefix operators', () => {
   });
 
   it('fails closed on a malformed composite instead of ignoring it', () => {
-    // A config typo that turns a filter into a no-op must not widen ingestion.
     expect(matchesRule(mentionsMarker, { any: { path: 'payload.role', equals: 'assistant' } } as unknown as MatchRule, schema)).toBe(false);
     expect(matchesRule(mentionsMarker, { all: { path: 'payload.role', equals: 'user' } } as unknown as MatchRule, schema)).toBe(false);
   });
@@ -188,9 +180,6 @@ describe('shipped codex schema in transcript-watch.example.json', () => {
       prompt: 'Repeat this token back exactly once: ZORBAX-QQ-7731',
     });
 
-    // The injected preamble, the developer preamble, and the approval
-    // sub-agent's user_message must all be rejected: the first is the wrongly
-    // stored value from #4211, the others are not user turns at all.
     expect(matchesRule(responseItem('user', '<recommended_plugins>\nHere is a list of plugins'), rule, ctx.schema)).toBe(false);
     expect(matchesRule(responseItem('developer', '<skills_instructions> ...'), rule, ctx.schema)).toBe(false);
     expect(matchesRule(

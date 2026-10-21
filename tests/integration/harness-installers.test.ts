@@ -52,7 +52,6 @@ function runIsolatedPi(script: string, options: { missing?: string; beforeImport
     ['TYPEBOX-PROVENANCE.json', 'integrations/pi/TYPEBOX-PROVENANCE.json'],
   ];
   for (const [name, source] of attribution) writeFileSync(join(bundleDir, name), readFileSync(join(checkout, source)));
-  // This fixture tests file installation only; the bundle contract test builds the actual source.
   writeFileSync(join(bundleDir, 'index.js'), 'export default function fixtureExtension() {}');
   if (options.missing) rmSync(join(checkout, options.missing));
   const module = new URL('../../src/services/integrations/PiInstaller.ts', import.meta.url).href;
@@ -76,8 +75,6 @@ function runIsolatedPi(script: string, options: { missing?: string; beforeImport
 }
 
 function runIsolatedDsh(script: string, missing?: string): any {
-  // A fresh process resolves DATA_DIR before importing the installer. Neither
-  // test depends on a prior build or can touch the user's profile marker.
   const checkout = join(dir, 'checkout');
   const fixture = join(checkout, 'integrations', 'dsh');
   mkdirSync(join(fixture, 'lib'), { recursive: true });

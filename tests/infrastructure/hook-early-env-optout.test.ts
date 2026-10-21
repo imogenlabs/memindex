@@ -71,7 +71,6 @@ test('does not skip SessionStart context', () => {
   expect(probe('context', 'MEMINDEX_DISABLE_TOOL_HOOKS', false, '1').started).toBe(true);
 });
 
-// The older names keep working: MEMINDEX_X wins, then AGENT_MEM_X, then CLAUDE_MEM_X.
 for (const windows of [false, true]) {
   for (const older of [
     'AGENT_MEM_DISABLE_OBSERVATION',

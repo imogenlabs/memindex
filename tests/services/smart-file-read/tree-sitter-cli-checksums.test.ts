@@ -6,9 +6,6 @@ import {
   TREE_SITTER_EXECUTABLE_SHA256,
 } from '../../../src/services/smart-file-read/tree-sitter-cli-checksums.js';
 
-// Installs get the tree-sitter-cli version plugin/bun.lock pins, and provisioning
-// refuses an executable without a pinned digest. A lockfile bump without new
-// digests would leave every install without smart_outline and the gate dormant.
 describe('pinned tree-sitter executable digests', () => {
   const lockfile = readFileSync(join(import.meta.dir, '..', '..', '..', 'plugin', 'bun.lock'), 'utf-8');
   const lockedVersion = /"tree-sitter-cli": \["tree-sitter-cli@([^"]+)"/.exec(lockfile)?.[1];
@@ -23,8 +20,6 @@ describe('pinned tree-sitter executable digests', () => {
     for (const digest of Object.values(digests)) expect(digest).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  // An installer that ignores bun.lock (npm) resolves the manifest's spec, so a
-  // range would let it install a newer release that has no pinned digest.
   it('pins tree-sitter-cli to that exact version in the plugin manifest', () => {
     const manifest = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', '..', 'plugin', 'package.json'), 'utf-8'));
 

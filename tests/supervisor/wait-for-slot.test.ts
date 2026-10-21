@@ -6,36 +6,6 @@ import {
 } from '../../src/supervisor/process-registry.js';
 import { guardSharedProcessRegistrySingleton } from './process-registry-singleton-guard.js';
 
-/**
- * Concurrency contract of waitForSlot() (#3287).
- *
- * The production caller (ClaudeProvider.startSession) has a wide await gap
- * between the slot grant and the moment the spawned process becomes a
- * registry record (OAuth refresh + SDK spawn). A grant that does not reserve
- * anything lets every concurrent caller observe the same stale count and all
- * of them spawn (the reporter saw 9 SDK agents against a max of 2). These
- * tests drive waitForSlot the same way: grant first, register (or never
- * register) later.
- *
- * State hygiene: waitForSlot works against the module-level singleton
- * registry plus a module-level reservation count, so every test releases
- * everything it acquired (afterEach re-releases defensively; release is
- * idempotent).
- *
- * This file drives that same real, module-level process-registry singleton
- * as tests/supervisor/process-registry.test.ts,
- * tests/worker/http/routes/session-routes-provider-switch.test.ts, and
- * tests/worker/http/routes/data-routes-processing-status.test.ts (#2756) —
- * see process-registry-singleton-guard.ts for why a leak here needs to fail
- * loudly in THIS file rather than surface as a confusing, misattributed
- * failure in one of those three.
- */
-
-// Registered at true file top level, outside the describe below (whose own
-// afterEach, nested one level in, already runs its own cleanup): see
-// process-registry-singleton-guard.ts for why the relative nesting — not
-// just declaration order — is load-bearing under bun's LIFO afterEach
-// order.
 guardSharedProcessRegistrySingleton('wait-for-slot.test.ts');
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -80,12 +50,9 @@ describe('waitForSlot reservations (#3287)', () => {
       })
     );
 
-    // Nothing registers during this window, exactly like the OAuth-refresh
-    // gap in production. A non-reserving check admits all 5 here.
     await sleep(50);
     expect(admitted).toBe(maxConcurrent);
 
-    // Drain: each release wakes one queued caller, so every grant resolves.
     await Promise.all(grants.map(grant => grant.then(reservation => reservation.release())));
     expect(admitted).toBe(5);
   });
@@ -114,8 +81,6 @@ describe('waitForSlot reservations (#3287)', () => {
     first.release();
     first.release();
 
-    // The double release must free exactly one slot: a third caller gets it,
-    // and a fourth must queue behind the still-held second reservation.
     const third = await acquire(2);
     let fourthAdmitted = false;
     const fourth = acquire(2).then(reservation => {
@@ -134,8 +99,6 @@ describe('waitForSlot reservations (#3287)', () => {
   it('counts a registered process and its released reservation as one occupant', async () => {
     const reservation = await acquire(1);
 
-    // Mirror the spawn factory: the real registry record appears, then the
-    // reservation is released. Total occupancy must stay at one.
     registerFakeSdkProcess('sdk:3287:reservation-convert');
     reservation.release();
 
@@ -164,7 +127,6 @@ describe('waitForSlot reservations (#3287)', () => {
 
     first.release();
 
-    // The slot freed by the release must be grantable despite the abort.
     const again = await acquire(1);
     again.release();
   });

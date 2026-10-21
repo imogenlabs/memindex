@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { GenerateSessionSummaryJob } from '../jobs/types.js';
 import { buildServerJobId } from '../jobs/job-id.js';
 
@@ -8,13 +6,9 @@ export interface BuildSummaryJobInput {
   teamId: string;
   projectId: string;
   generationJobId: string;
-  // Phase 11 — identity context captured at HTTP ingest time so the BullMQ
-  // payload carries every audit field. apiKeyId may be null for local-dev
-  // enqueues and `actorId` follows the api key's `actor_id` column.
   apiKeyId?: string | null;
   actorId?: string | null;
   sourceAdapter?: string | null;
-  // Phase 12 — request correlation id flows into the summary lane too.
   requestId?: string | null;
 }
 

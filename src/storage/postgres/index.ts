@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { PostgresQueryable } from './utils.js';
 import { PostgresAgentEventsRepository } from './agent-events.js';
 import { PostgresAuthRepository } from './auth.js';

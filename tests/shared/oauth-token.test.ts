@@ -22,13 +22,6 @@ import { paths, CLAUDE_CONFIG_DIR, DEFAULT_CLAUDE_CONFIG_DIR } from '../../src/s
 import { buildIsolatedEnvWithFreshOAuth } from '../../src/shared/EnvManager.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 
-/**
- * The implementation uses promisify(execFile), which captures execFile at
- * module-load time. To intercept those calls in tests we replace the export
- * on `child_process` and restore it afterwards. We also redirect DATA_DIR
- * to a per-test temp dir for marker/sidecar tests.
- */
-
 const ORIGINAL_EXEC_FILE = childProcess.execFile;
 const ORIGINAL_PLATFORM = process.platform;
 const ORIGINAL_ENV_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN;
@@ -38,12 +31,6 @@ let dataDirSpy: ReturnType<typeof spyOn> | undefined;
 let settingsSpy: ReturnType<typeof spyOn> | undefined;
 let tempDir: string;
 
-/**
- * The credential profile dir every test resolves to: empty unless a test
- * writes a `.credentials.json` into it. readClaudeOAuthToken reads
- * `${configDir}/.credentials.json` (#4348), so without this every test that
- * reaches it would read the developer's real ~/.claude login.
- */
 function isolatedConfigDir(): string {
   return join(tempDir, 'claude-config');
 }
@@ -56,32 +43,9 @@ function restorePlatform(): void {
   Object.defineProperty(process, 'platform', { value: ORIGINAL_PLATFORM, configurable: true });
 }
 
-/**
- * Patch promisify(execFile) by replacing the underlying execFile with a stub
- * that calls back like the real Node API. Because oauth-token.ts already
- * captured the original at import time, we instead intercept the cached
- * promisified function via the module's internal binding by re-importing.
- *
- * Simpler approach: spy on childProcess.execFile and route calls to a fake
- * callback. Because promisify wraps execFile by reference at import time,
- * we can't intercept post-hoc. Instead we exercise the parsing logic
- * directly via parseKeychainPayload-equivalent paths: we inject results by
- * calling readClaudeOAuthToken() with platform spoofed AND the expected
- * `security`/`secret-tool` binary spy via mocking the `execFile` hostpath.
- *
- * Bun's spyOn lets us replace properties on the `child_process` module
- * object, but the promisified handle inside oauth-token.ts already holds a
- * reference. So we test the parsing layer by exercising decodeJwtExpMs
- * directly and rely on environment-fallback path for the integration shape.
- */
-
 beforeEach(() => {
-  // Redirect DATA_DIR to a temp directory for marker file tests.
   tempDir = fs.mkdtempSync(join(fs.realpathSync(require('os').tmpdir()), 'memindex-oauth-test-'));
   dataDirSpy = spyOn(paths, 'dataDir').mockImplementation(() => tempDir);
-  // paths.settings() is frozen at module load, so point it at a per-test
-  // settings file whose credential profile is isolatedConfigDir(). Tests that
-  // need another profile overwrite this same file (stubSettingsFile below).
   const settingsPath = join(tempDir, 'settings.json');
   fs.writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CLAUDE_CONFIG_DIR: isolatedConfigDir() }));
   settingsSpy = spyOn(paths, 'settings').mockImplementation(() => settingsPath);
@@ -102,11 +66,9 @@ afterEach(() => {
   } else {
     process.env.MEMINDEX_DATA_DIR = ORIGINAL_DATA_DIR;
   }
-  // Clean up temp dir
   try {
     fs.rmSync(tempDir, { recursive: true, force: true });
   } catch {
-    // best effort
   }
 });
 
@@ -118,7 +80,6 @@ describe('decodeJwtExpMs', () => {
   });
 
   it('extracts exp claim from a real JWT and converts seconds to ms', () => {
-    // header.payload.signature where payload is {"exp": 9999999999}
     const header = Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url');
     const payload = Buffer.from(JSON.stringify({ exp: 9999999999 })).toString('base64url');
     const signature = 'sig';
@@ -168,11 +129,8 @@ describe('marker file scheme', () => {
 });
 
 describe('readClaudeOAuthToken — env-fallback branch', () => {
-  // These tests exercise the env-fallback path which is reachable on every
-  // platform when the keychain returns absent. We force absent by spoofing
-  // the platform to an unsupported value.
   beforeEach(() => {
-    setPlatform('aix' as NodeJS.Platform); // unsupported -> always absent
+    setPlatform('aix' as NodeJS.Platform);
   });
 
   it('returns absent when no env token is set', async () => {
@@ -185,7 +143,6 @@ describe('readClaudeOAuthToken — env-fallback branch', () => {
   });
 
   it('returns present (env-fallback) when env token is set and not expired', async () => {
-    // Non-JWT bare token, no sidecar -> no expiresAt detectable -> not expired.
     process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-fallback';
     const result = await readClaudeOAuthToken();
     expect(result.kind).toBe('present');
@@ -196,7 +153,6 @@ describe('readClaudeOAuthToken — env-fallback branch', () => {
   });
 
   it('returns expired when env token JWT exp claim is in the past', async () => {
-    // Build a JWT with exp=1 (1970) — definitely expired.
     const header = Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url');
     const payload = Buffer.from(JSON.stringify({ exp: 1 })).toString('base64url');
     const expiredJwt = `${header}.${payload}.sig`;
@@ -205,15 +161,14 @@ describe('readClaudeOAuthToken — env-fallback branch', () => {
     expect(result.kind).toBe('expired');
     if (result.kind === 'expired') {
       expect(result.reason).toContain('expired');
-      expect(result.expiresAt).toBe(1000); // 1 sec * 1000
+      expect(result.expiresAt).toBe(1000);
     }
   });
 
   it('returns expired when sidecar metadata indicates env token is stale', async () => {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-bare';
-    // Write a sidecar with expiresAt in the past (well beyond grace window).
     const sidecarPath = join(tempDir, 'oauth-token-meta.json');
-    const stalePastMs = Date.now() - 60 * 60 * 1000; // 1 hour ago
+    const stalePastMs = Date.now() - 60 * 60 * 1000;
     fs.writeFileSync(sidecarPath, JSON.stringify({ expiresAt: stalePastMs }));
     const result = await readClaudeOAuthToken();
     expect(result.kind).toBe('expired');
@@ -225,7 +180,7 @@ describe('readClaudeOAuthToken — env-fallback branch', () => {
   it('returns present when sidecar expiresAt is in the future', async () => {
     process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-bare';
     const sidecarPath = join(tempDir, 'oauth-token-meta.json');
-    const futureMs = Date.now() + 60 * 60 * 1000; // 1 hour from now
+    const futureMs = Date.now() + 60 * 60 * 1000;
     fs.writeFileSync(sidecarPath, JSON.stringify({ expiresAt: futureMs }));
     const result = await readClaudeOAuthToken();
     expect(result.kind).toBe('present');
@@ -237,23 +192,13 @@ describe('readClaudeOAuthToken — env-fallback branch', () => {
 });
 
 describe('readClaudeOAuthToken — macOS keychain branch', () => {
-  // We can't easily intercept the cached promisified execFile from inside
-  // oauth-token.ts (it captured a reference at module load). Instead we
-  // verify the macOS branch dispatches by checking that on darwin without
-  // a real keychain entry, the fallback path is reached.
   it('on macOS, falls back to env when keychain access fails or returns nothing', async () => {
     if (process.platform !== 'darwin') {
-      // Skip on non-macOS — we only run this test where security CLI exists.
       return;
     }
-    // Use an env token; if the real keychain has a fresh entry, we get
-    // 'present' with source='keychain'. If no keychain entry, we fall back
-    // to env-fallback. Either way, kind='present' with a non-empty token
-    // (or 'expired' if the real keychain entry happens to be stale).
     process.env.CLAUDE_CODE_OAUTH_TOKEN = 'sk-ant-oat01-test-fallback';
     setPlatform('darwin');
     const result = await readClaudeOAuthToken();
-    // Whatever the keychain says, the result should be a valid kind.
     expect(['present', 'expired', 'absent']).toContain(result.kind);
     if (result.kind === 'present') {
       expect(result.token.length).toBeGreaterThan(0);
@@ -264,19 +209,17 @@ describe('readClaudeOAuthToken — macOS keychain branch', () => {
 
 describe('readClaudeOAuthToken — Linux branch', () => {
   it('on linux without secret-tool, returns absent gracefully', async () => {
-    if (process.platform !== 'linux') return; // skip on non-linux
+    if (process.platform !== 'linux') return;
     setPlatform('linux');
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     const result = await readClaudeOAuthToken();
-    // If secret-tool is not installed or has no entry, returns absent.
-    // If somehow present, we accept that too.
     expect(['present', 'expired', 'absent']).toContain(result.kind);
   });
 });
 
 describe('readClaudeOAuthToken — Windows branch', () => {
   it('on win32 without keychain entry, returns absent or env-fallback', async () => {
-    if (process.platform !== 'win32') return; // skip on non-windows
+    if (process.platform !== 'win32') return;
     setPlatform('win32');
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     const result = await readClaudeOAuthToken();
@@ -288,24 +231,16 @@ describe('readClaudeOAuthToken — Windows branch', () => {
   });
 });
 
-// CodeRabbit Minor (PR #2282 follow-up): when the OAuth token is absent, any
-// previously-written stale marker is no longer accurate (the token is gone,
-// not expired). buildIsolatedEnvWithFreshOAuth must clear it on the absent
-// branch the same way it does on present.
 describe('buildIsolatedEnvWithFreshOAuth — absent token clears stale marker', () => {
   beforeEach(() => {
-    setPlatform('aix' as NodeJS.Platform); // unsupported -> always absent
+    setPlatform('aix' as NodeJS.Platform);
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
   });
 
   it('clears a pre-existing stale marker when token is absent', async () => {
-    // Pre-existing marker from an earlier "expired" pass.
     writeStaleMarker('left over from previous run');
     expect(readStaleMarker()).toBe('left over from previous run');
 
-    // Force the absent path: ANTHROPIC_API_KEY must NOT be set in either the
-    // env file or the process env, otherwise the early-return branch fires
-    // before we ever reach the OAuth resolution.
     const origAnthropicKey = process.env.ANTHROPIC_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
     try {
@@ -320,14 +255,6 @@ describe('buildIsolatedEnvWithFreshOAuth — absent token clears stale marker', 
   });
 });
 
-/**
- * #2753 — resolveEffectiveClaudeConfigDir precedence: the
- * MEMINDEX_CLAUDE_CONFIG_DIR setting wins when non-empty; an empty,
- * whitespace-only, or absent setting falls through to paths.CLAUDE_CONFIG_DIR
- * (which already folds in process.env.CLAUDE_CONFIG_DIR vs. the default —
- * see the frozen-at-module-load note in tests/env-isolation.test.ts for why
- * that half of the fallback isn't re-tested dynamically here).
- */
 describe('resolveEffectiveClaudeConfigDir (#2753)', () => {
   it('returns the trimmed setting when it is non-empty', () => {
     expect(resolveEffectiveClaudeConfigDir('/custom/config/dir')).toBe('/custom/config/dir');
@@ -340,10 +267,6 @@ describe('resolveEffectiveClaudeConfigDir (#2753)', () => {
     expect(resolveEffectiveClaudeConfigDir(undefined)).toBe(CLAUDE_CONFIG_DIR);
   });
 
-  // Round 2 fix: a human-typed '~/...' setting value must expand to the same
-  // effective dir (and therefore the same keychain suffix) as its already-
-  // expanded absolute-path form — otherwise deriveMacKeychainServiceName
-  // hashes the literal tilde string and never matches the real keychain entry.
   it('expands a leading ~ to the same effective dir as the equivalent absolute path', () => {
     const absolute = join(homedir(), '.ccs', 'instances', 'epsilon');
     const tilde = '~/.ccs/instances/epsilon';
@@ -353,8 +276,6 @@ describe('resolveEffectiveClaudeConfigDir (#2753)', () => {
 
     expect(resolvedFromTilde).toBe(resolvedFromAbsolute);
     expect(resolvedFromTilde).toBe(absolute);
-    // And the downstream keychain suffix derivation must therefore agree too —
-    // this is the actual failure mode a missing expansion produces.
     expect(deriveMacKeychainServiceName(resolveClaudeCredentialProfile(tilde))).toBe(
       deriveMacKeychainServiceName(resolveClaudeCredentialProfile(absolute)),
     );
@@ -365,14 +286,6 @@ describe('resolveEffectiveClaudeConfigDir (#2753)', () => {
     expect(resolveEffectiveClaudeConfigDir('  ~/.ccs/instances/epsilon  ')).toBe(absolute);
   });
 
-  // Round 3 fix: a trailing separator must not survive into the effective
-  // dir — otherwise `~/.claude/` (a very plausible human/shell-completion
-  // typo for "my default profile") resolves to "<home>/.claude/", which
-  // fails deriveMacKeychainServiceName's bare `=== DEFAULT_CLAUDE_CONFIG_DIR`
-  // check and derives a WRONG suffixed service name for what the user meant
-  // as the default. Node's path.join (used by both expandTilde and
-  // DEFAULT_CLAUDE_CONFIG_DIR's own derivation) preserves a trailing
-  // separator rather than normalizing it away, so this is not hypothetical.
   it('strips a trailing separator so "~/.claude/" resolves to the bare default, not a suffixed dir', () => {
     const resolvedFromTildeSlash = resolveEffectiveClaudeConfigDir('~/.claude/');
     expect(resolvedFromTildeSlash).toBe(DEFAULT_CLAUDE_CONFIG_DIR);
@@ -398,12 +311,6 @@ describe('resolveEffectiveClaudeConfigDir (#2753)', () => {
   });
 });
 
-/**
- * #2753 — explicit config directories use a keychain service name suffixed
- * with the first eight hex characters of sha256(NFC configDirPath).
- * These synthetic absolute paths make the expected hashes independent of
- * the host's home directory. The default profile remains unsuffixed.
- */
 describe('deriveMacKeychainServiceName (#2753) — suffix-derivation table', () => {
   it('returns the bare "Claude Code-credentials" for the literal default config dir', () => {
     expect(deriveMacKeychainServiceName({ configDir: DEFAULT_CLAUDE_CONFIG_DIR, explicitConfigDir: false })).toBe('Claude Code-credentials');
@@ -424,8 +331,6 @@ describe('deriveMacKeychainServiceName (#2753) — suffix-derivation table', () 
     });
   }
 
-  // #4149 — Claude Code suffixes whenever CLAUDE_CONFIG_DIR is SET, even to
-  // the default path, so an explicit default export is a suffixed entry.
   it('suffixes the default dir when it is explicitly configured', () => {
     const expectedSuffix = createHash('sha256').update(DEFAULT_CLAUDE_CONFIG_DIR).digest('hex').slice(0, 8);
     expect(deriveMacKeychainServiceName({ configDir: DEFAULT_CLAUDE_CONFIG_DIR, explicitConfigDir: true })).toBe(
@@ -442,11 +347,6 @@ describe('deriveMacKeychainServiceName (#2753) — suffix-derivation table', () 
   });
 });
 
-/**
- * #4149 — the one predicate the SDK child env and the keychain read share.
- * Claude Code 2.1.285 treats a profile as the default iff CLAUDE_CONFIG_DIR is
- * unset (or empty); the value does not matter.
- */
 describe('resolveClaudeCredentialProfile (#4149)', () => {
   const originalProcessEnvConfigDir = process.env.CLAUDE_CONFIG_DIR;
 
@@ -492,16 +392,6 @@ describe('resolveClaudeCredentialProfile (#4149)', () => {
   });
 });
 
-/**
- * #2753 — readMacOsKeychain's injectable execImpl seam, exercised directly
- * (not through readClaudeOAuthToken/process.platform dispatch — see the
- * module-load comment on readMacOsKeychain for why the module-level
- * execFileAsync can't be intercepted post-hoc). Because execImpl is fully
- * injected here, this never shells out to the real `security` binary, so —
- * unlike the platform-dispatch tests elsewhere in this file — it does NOT
- * need a `if (process.platform !== 'darwin') return;` guard; it runs on any
- * host OS and never touches the real keychain.
- */
 describe('readMacOsKeychain with an injected execImpl (#2753)', () => {
   it('the default service name returns absent while a per-config-dir suffixed service name returns present ("default item empty, instance item valid")', async () => {
     const instanceServiceName = deriveMacKeychainServiceName({
@@ -519,8 +409,6 @@ describe('readMacOsKeychain with an injected execImpl (#2753)', () => {
       if (serviceName === instanceServiceName) {
         return Promise.resolve({ stdout: instancePayload, stderr: '' });
       }
-      // The default item is empty (no keychain entry) — `security` exits
-      // non-zero and execFile rejects, exactly like the real binary.
       return Promise.reject(new Error(
         'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.'
       ));
@@ -541,26 +429,6 @@ describe('readMacOsKeychain with an injected execImpl (#2753)', () => {
   });
 });
 
-/**
- * #2753 — the gap the tests above leave open: they only exercise
- * resolveEffectiveClaudeConfigDir / deriveMacKeychainServiceName /
- * readMacOsKeychain as standalone units. None of them assert what
- * readClaudeOAuthToken() ITSELF passes to readMacOsKeychain on the darwin
- * dispatch — so a future refactor or merge-conflict resolution could
- * silently drop the `deriveMacKeychainServiceName(effectiveConfigDir)` call
- * at that one call site (reverting to the pre-#2753 bug: always the bare
- * default keychain item, regardless of CLAUDE_CONFIG_DIR) and every existing
- * test would still pass. These tests close that gap by driving
- * readClaudeOAuthToken() end-to-end with an injected execImpl (the same seam
- * readMacOsKeychain already exposes, now threaded through
- * readClaudeOAuthToken too) plus a spied paths.settings() pointing at a
- * controlled temp settings.json, and asserting the actual `-s <name>`
- * argument the darwin branch hands to the exec call.
- *
- * Like the "injected execImpl" describe above, this never shells out to the
- * real `security` binary, so it spoofs platform to darwin unconditionally
- * and runs on any host OS.
- */
 describe('readClaudeOAuthToken (#2753) — darwin dispatch wires the derived service name through', () => {
   let settingsPathSpy: ReturnType<typeof spyOn> | undefined;
 
@@ -617,13 +485,6 @@ describe('readClaudeOAuthToken (#2753) — darwin dispatch wires the derived ser
 
   it('falls through to deriveMacKeychainServiceName(CLAUDE_CONFIG_DIR) when the setting is empty', async () => {
     stubSettingsFile('');
-    // NOT hardcoded to the bare 'Claude Code-credentials': CLAUDE_CONFIG_DIR
-    // is frozen at module load from process.env.CLAUDE_CONFIG_DIR (or the
-    // default), and this suite itself may be running under a non-default
-    // CCS-instance config dir (e.g. alpha). The expected value must track
-    // whatever this process's own CLAUDE_CONFIG_DIR actually is, the same
-    // way resolveEffectiveClaudeConfigDir's own
-    // fall-through tests do above.
     const expectedServiceName = deriveMacKeychainServiceName(resolveClaudeCredentialProfile(''));
 
     const futureExpiresAt = Date.now() + 60 * 60 * 1000;
@@ -674,13 +535,6 @@ describe('readClaudeOAuthToken (#2753) — darwin dispatch wires the derived ser
   });
 });
 
-/**
- * #4037 — Claude Code stores the OAuth blob under `-a claude-code-user`
- * when the Unix username fails `/^[a-zA-Z0-9._-]+$/` (MDM Macs named
- * after an email). readMacOsKeychain must query that same account, not
- * the raw `userInfo().username`. username is injected (same reason as
- * execImpl) so this never depends on the host OS account.
- */
 describe('sanitizeMacOsKeychainAccount (#4037)', () => {
   it('returns the raw username when it matches Claude Code\'s safe charset', () => {
     expect(sanitizeMacOsKeychainAccount('alex')).toBe('alex');
@@ -751,12 +605,6 @@ describe('readMacOsKeychain (#4037) — keychain -a account follows Claude Code 
   });
 });
 
-/**
- * #4348 — Linux: OAuth lookup only checked libsecret, but Claude Code stores
- * credentials at `${configDir}/.credentials.json` (configDir defaults to
- * ~/.claude). These tests cover the file reader itself; the source order is
- * covered through readClaudeOAuthToken further down.
- */
 describe('readClaudeCredentialsFile (#4348) — on-disk credentials file', () => {
   let credDir: string;
 
@@ -768,7 +616,6 @@ describe('readClaudeCredentialsFile (#4348) — on-disk credentials file', () =>
     try {
       fs.rmSync(credDir, { recursive: true, force: true });
     } catch {
-      // best effort
     }
   });
 
@@ -810,8 +657,6 @@ describe('readClaudeCredentialsFile (#4348) — on-disk credentials file', () =>
   });
 
   it('treats a JSON null or array payload as absent instead of throwing', () => {
-    // JSON.parse('null') succeeds, and `null.claudeAiOauth` used to throw past
-    // every fallback, the env token included.
     writeCredentials('null');
     expect(readClaudeCredentialsFile(credDir).kind).toBe('absent');
     writeCredentials('[]');
@@ -819,7 +664,7 @@ describe('readClaudeCredentialsFile (#4348) — on-disk credentials file', () =>
   });
 
   it('returns expired when the file token is past the grace window', () => {
-    const pastMs = Date.now() - 10 * 60 * 1000; // 10 minutes ago, past 60s grace
+    const pastMs = Date.now() - 10 * 60 * 1000;
     writeCredentials({ claudeAiOauth: { accessToken: '<redacted>', expiresAt: pastMs } });
     const result = readClaudeCredentialsFile(credDir);
     expect(result.kind).toBe('expired');
@@ -880,12 +725,6 @@ function writeCredentialsFile(content: string): void {
   fs.writeFileSync(join(isolatedConfigDir(), '.credentials.json'), content);
 }
 
-/**
- * #4348 (Linux) / #4246 (Windows): Claude Code keeps its live login in
- * `${configDir}/.credentials.json` everywhere but macOS, so that file is read
- * first there, and libsecret / Credential Manager only when it is absent. On
- * macOS the keychain stays first and the file is its fallback.
- */
 describe('readClaudeOAuthToken (#4348, #4246) — reads the store Claude Code writes first', () => {
   beforeEach(() => {
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
@@ -950,12 +789,6 @@ describe('readClaudeOAuthToken (#4348, #4246) — reads the store Claude Code wr
   });
 });
 
-/**
- * plan-19 (#3607) item 4: a usable CLAUDE_CODE_OAUTH_TOKEN always beats an
- * expired stored credential, so a headless box with an old login on disk or
- * in the keychain keeps working (#3121). With nothing usable, the stored
- * expiry is still reported, so the "run /login" marker fires.
- */
 describe('readClaudeOAuthToken (plan-19) — a usable env token beats an expired stored credential', () => {
   it('linux: expired credentials file + valid CLAUDE_CODE_OAUTH_TOKEN → the env token', async () => {
     setPlatform('linux');

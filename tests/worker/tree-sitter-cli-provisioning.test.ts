@@ -6,13 +6,9 @@ import { join } from 'path';
 import { provisionTreeSitterCliForPluginRoot } from '../../src/services/worker/tree-sitter-cli-provisioning.js';
 import { treeSitterCliBinaryPath } from '../../src/services/smart-file-read/tree-sitter-cli-provision.js';
 
-// Claude Code's marketplace install leaves node_modules/tree-sitter-cli with
-// its install.js but no executable (lifecycle scripts off), and the Setup hook
-// never fires on install or update. The worker provisions its own plugin root.
 describe('worker tree-sitter CLI provisioning', () => {
   const TREE_SITTER_BINARY_NAME = process.platform === 'win32' ? 'tree-sitter.exe' : 'tree-sitter';
   const REPO_TREE_SITTER_BINARY = join(import.meta.dir, '..', '..', 'node_modules', 'tree-sitter-cli', TREE_SITTER_BINARY_NAME);
-  // The fake download is the repo's own tree-sitter build, so pin its digest.
   const pinRepoBinary = () => createHash('sha256').update(readFileSync(REPO_TREE_SITTER_BINARY)).digest('hex');
   let pluginRoot: string;
 
@@ -24,7 +20,6 @@ describe('worker tree-sitter CLI provisioning', () => {
     rmSync(pluginRoot, { recursive: true, force: true });
   });
 
-  /** The package as Claude Code's marketplace install leaves it: install.js, no executable. */
   function writeMarketplaceCliPackage(installScript: string): string {
     const cliDir = join(pluginRoot, 'node_modules', 'tree-sitter-cli');
     mkdirSync(cliDir, { recursive: true });
@@ -33,7 +28,6 @@ describe('worker tree-sitter CLI provisioning', () => {
     return cliDir;
   }
 
-  // Like the real install.js: writes the executable into its working directory.
   const downloadingInstallScript = [
     `const fs = require('fs');`,
     `const target = require('path').join(process.cwd(), ${JSON.stringify(TREE_SITTER_BINARY_NAME)});`,

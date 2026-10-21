@@ -79,7 +79,6 @@ describe('writeTrimmedMarketplaceManifest', () => {
   beforeEach(() => {
     marketplaceDir = mkdtempSync(path.join(tmpdir(), 'cmem-manifest-trim-'));
     mkdirSync(path.join(marketplaceDir, '.claude-plugin'), { recursive: true });
-    // The npm package ships plugin/ but not integrations/cowork/.
     mkdirSync(path.join(marketplaceDir, 'plugin'), { recursive: true });
   });
 

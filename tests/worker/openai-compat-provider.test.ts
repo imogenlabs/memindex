@@ -20,11 +20,6 @@ import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManage
 import { logger } from '../../src/utils/logger.js';
 import type { ConversationMessage } from '../../src/services/worker-types.js';
 
-/**
- * As in provider-dispatch.test.ts: SettingsDefaultsManager applies process.env
- * LAST, so pinning env vars (empty string included) fully determines the
- * outcome regardless of the temp settings file preload created.
- */
 const ENV_KEYS = [
   'MEMINDEX_PROVIDER',
   'MEMINDEX_OPENAI_COMPAT_PRESET',
@@ -52,7 +47,6 @@ describe('openai-compatible presets', () => {
   });
 
   it('degrades an unknown or blank preset to custom instead of throwing', () => {
-    // A typo in settings.json is read during status polling; it must not crash.
     expect(resolveOpenAICompatPreset('nvidia-nimm').id).toBe('custom');
     expect(resolveOpenAICompatPreset('').id).toBe('custom');
     expect(resolveOpenAICompatPreset(undefined).id).toBe('custom');
@@ -229,8 +223,6 @@ describe('isOpenAICompatAvailable', () => {
   });
 
   it('dispatch falls through to claude when selected but half-configured', () => {
-    // The existing silent fall-through: a misconfigured provider must not fail
-    // every observation, it must let Claude take over.
     process.env.MEMINDEX_PROVIDER = 'openai-compatible';
     process.env.MEMINDEX_OPENAI_COMPAT_PRESET = 'nvidia-nim';
     process.env.MEMINDEX_OPENROUTER_API_KEY = '';
@@ -239,14 +231,6 @@ describe('isOpenAICompatAvailable', () => {
   });
 });
 
-/**
- * The settings API validates MEMINDEX_PROVIDER against a hardcoded list, and
- * the viewer POSTs the WHOLE settings object on every save (see
- * src/ui/viewer/hooks/useSettings.ts). A provider id missing from that list
- * therefore does not merely hide the option — it 400s every subsequent save
- * from the settings modal, including saves of unrelated fields. Adding a
- * provider id without adding it here is the regression these tests catch.
- */
 describe('settings API provider validation', () => {
   const validate = (provider: string): { valid: boolean; error?: string } =>
     (new SettingsRoutes({} as never) as unknown as {
@@ -329,12 +313,6 @@ describe('classifyOpenAICompatError', () => {
   });
 });
 
-/**
- * Wave 3 gate R4-2: Groq and OpenAI end a per-minute throttle with a link to
- * their billing page. The loose "billing" marker read those as a spent
- * allowance, which parks the key for 30 minutes and arms the provider breaker
- * over a limit that clears in seconds.
- */
 describe('a throttle that links to a billing page stays a rate limit', () => {
   const headers = (retryAfter: string) => ({ get: (name: string) => (name.toLowerCase() === 'retry-after' ? retryAfter : null) });
   const groqTpm = JSON.stringify({ error: {
@@ -370,12 +348,6 @@ describe('a throttle that links to a billing page stays a rate limit', () => {
   });
 });
 
-/**
- * Several OpenAI-compatible gateways report a throttle in a 200 body rather
- * than a 429 — the shape #3263 hit through OpenRouter. A status-only
- * classifier calls that `unrecoverable`, which neither retries nor rotates the
- * key, so the pool never moves off a key that is merely throttled.
- */
 describe('structured error envelopes outrank the transport status', () => {
   const classify = (body: unknown, status = 200) =>
     classifyOpenAICompatError({ status, bodyText: JSON.stringify(body), cause: new Error('x') });
@@ -405,13 +377,6 @@ describe('structured error envelopes outrank the transport status', () => {
   });
 });
 
-/**
- * A preset bundles two separate facts — where to send the request, and whether
- * that place wants a bearer token. MEMINDEX_OPENAI_COMPAT_BASE_URL replaces
- * the first, so keeping the second breaks in both directions: a keyless local
- * override gets refused for want of a key it does not need, and a hosted
- * override reports itself ready and then 401s on every observation.
- */
 describe('auth policy follows the endpoint actually configured', () => {
   let savedEnv: Record<string, string | undefined>;
 
@@ -459,16 +424,10 @@ describe('auth policy follows the endpoint actually configured', () => {
   });
 });
 
-/**
- * The superclass hands `query()` the field-compression deadline. Dropping it
- * means the request outlives the budget that cancelled it and keeps retrying
- * in the background — the same wiring `field-deadline-wire.test.ts` pins for
- * OpenRouter.
- */
 describe('field-deadline cancellation reaches the socket', () => {
   it('accepts the signal, aborts in flight, and starts no retries', async () => {
     let requests = 0;
-    const server = createServer((req) => { requests++; /* never answer */ void req; });
+    const server = createServer((req) => { requests++; void req; });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
     const { port } = server.address() as { port: number };
     try {
@@ -500,12 +459,6 @@ describe('field-deadline cancellation reaches the socket', () => {
   }, 5000);
 });
 
-/**
- * The quota scan matches loose body words, "billing" among them, and a 401/403
- * very often explains itself in billing terms. Reading that as a spent
- * allowance retires the key for 30 minutes and can arm the provider breaker,
- * when the actual fix is a new key — so status has to win for auth failures.
- */
 describe('auth failures are not mistaken for spent quota', () => {
   const kind = (status: number, body: string) =>
     classifyOpenAICompatError({ status, bodyText: body, cause: new Error('x') }).kind;
@@ -529,7 +482,6 @@ describe('auth failures are not mistaken for spent quota', () => {
   });
 });
 
-/** Same credential rule as the rotation pools: never returned in cleartext. */
 describe('openai-compatible credentials are registered as secrets', () => {
   it('redacts both the key and the pool on GET /api/settings', () => {
     const source = readFileSync(
@@ -545,12 +497,6 @@ describe('openai-compatible credentials are registered as secrets', () => {
   });
 });
 
-/**
- * Main's observer contract, which this provider shares with OpenRouter: the
- * system anchor and turn normalization (#3868, #3491), text-only answers
- * (#4017), and the configurable output cap (#3868) with the
- * max_completion_tokens retry (#4003).
- */
 describe('openai-compatible requests follow the shared observer contract', () => {
   const CONFIG = {
     apiKey: 'fixture-not-a-secret',
@@ -705,7 +651,6 @@ describe('openai-compatible requests follow the shared observer contract', () =>
   });
 });
 
-/** #3263's lesson, applied here: a 200 envelope carries the status that matters. */
 describe('200 error envelopes are classified by what they report', () => {
   const classify = (error: Record<string, unknown>) =>
     classifyOpenAICompatError({ status: 200, bodyText: JSON.stringify({ error }), cause: new Error('x') });
@@ -717,9 +662,6 @@ describe('200 error envelopes are classified by what they report', () => {
     expect(classify({ code: 401, message: 'bad key' }).kind).toBe('auth_invalid');
   });
 
-  // Never pay twice (Phase 1): the model ran and was billed; only its output
-  // was lost, so a resend would pay for the same work again. It used to be
-  // classified transient and retried.
   it('treats a litellm parse failure as an output failure, never retried', () => {
     const err = classify({ code: 200, message: 'Unable to get json response - Expecting value: line 45 column 1' });
     expect(err.kind).toBe('unrecoverable');
@@ -732,10 +674,6 @@ describe('200 error envelopes are classified by what they report', () => {
   });
 });
 
-/**
- * Upstream's retired hosted service: its account keys are never sent to any
- * endpoint, and its host is never called.
- */
 describe('openai-compatible and the retired hosted service', () => {
   const LOCK_ENV_KEYS = [...ENV_KEYS];
   let savedEnv: Record<string, string | undefined>;
@@ -787,4 +725,3 @@ describe('openai-compatible and the retired hosted service', () => {
   });
 });
 
-/** The wrap-up runs on the provider the session observed with (SessionRoutes). */

@@ -18,12 +18,6 @@ function defaultIsFile(filePath: string): boolean {
   }
 }
 
-/**
- * Directories the astral uv installer can place `uv`/`uvx` in, honouring the
- * env vars the installer itself consults: the first of `UV_INSTALL_DIR`,
- * `XDG_BIN_HOME`, `XDG_DATA_HOME/../bin`, then `$HOME/.local/bin`. Hard-coding
- * only `~/.local/bin` and `~/.cargo/bin` missed every env-directed install.
- */
 export function getUvxBinDirs(options: UvxBinDirOptions = {}): string[] {
   const env = options.env ?? process.env;
   const override = options.override ?? env.MEMINDEX_CHROMA_UVX_PATH;
@@ -43,8 +37,6 @@ export function getUvxBinDirs(options: UvxBinDirOptions = {}): string[] {
     xdgDataBin,
     path.join(home, '.local', 'bin'),
     path.join(home, '.cargo', 'bin'),
-    // Linux `/usr/local/bin` and `/usr/bin` are omitted on purpose — they are
-    // already on PATH, so the caller's PATH lookup covers system-package uv.
     ...(platform === 'darwin' ? ['/opt/homebrew/bin', '/usr/local/bin'] : []),
   ].filter((dir): dir is string => Boolean(dir));
 

@@ -1,17 +1,3 @@
-/**
- * Renders a session's bottle from what is on disk and writes it whole.
- *
- * The sources: the session's Claude Code transcript (when it still exists)
- * and what MemIndex stored for the session, reached through the session row
- * (`sdk_sessions`, keyed by Claude Code's session id, which compaction does
- * not change). Observations and summaries hang off the row's
- * memory_session_id, prompts off its id.
- *
- * The file is a cache, never a source of truth: it is rebuilt from scratch on
- * every render and replaced with an atomic rename, so a reader sees the old
- * record or the new one, and two renders at once just leave one equally valid
- * copy.
- */
 import { existsSync, mkdirSync, readdirSync } from 'fs';
 import { basename, join } from 'path';
 import type { SessionStore } from '../sqlite/SessionStore.js';
@@ -31,11 +17,9 @@ import {
 
 export interface RenderBottleRequest {
   contentSessionId: string;
-  /** From the hook. Must name `<contentSessionId>.jsonl`; the route checks. */
   transcriptPath?: string;
   platformSource?: string;
   cwd?: string;
-  /** Resume only: render only when Claude Code has compacted this session. */
   requireCompaction?: boolean;
 }
 
@@ -45,10 +29,6 @@ export type RenderBottleOutcome =
       bottlePath: string;
       mode: BottleMode;
       lineCount: number;
-      /**
-       * First line (1-based) of the part Claude should read first: the whole
-       * file (1) when it fits BOTTLE_FIRST_READ_CHARS, else the last lines that do.
-       */
       tailStartLine: number;
       currentTask: string | null;
     }
@@ -67,20 +47,8 @@ interface SessionRow {
   started_at_epoch: number | null;
 }
 
-/**
- * How much of the record Claude is asked to read straight after a compaction
- * (about 15,000 tokens). Reading a marathon session's whole record would fill
- * the context it just got back, compact again, and start the same read over;
- * older parts are read only when needed.
- */
 export const BOTTLE_FIRST_READ_CHARS = 60_000;
 
-/**
- * The first line of the longest tail of `lines` that fits `budget` characters
- * (1-based). The tail always reaches back to the last line with content, even
- * when that line alone is over budget, so the read never lands on just the
- * closing separator.
- */
 export function tailStartLine(lines: string[], budget: number = BOTTLE_FIRST_READ_CHARS): number {
   let lastContent = lines.length - 1;
   while (lastContent > 0 && (!lines[lastContent].trim() || lines[lastContent].trim() === '---')) lastContent--;
@@ -92,14 +60,8 @@ export function tailStartLine(lines: string[], budget: number = BOTTLE_FIRST_REA
   return 1;
 }
 
-/** Bottles hold the conversation word for word: readable by this user only. */
 const BOTTLE_FILE_MODE = 0o600;
 
-/**
- * The session's transcript: the path the hook gave when it exists, else
- * Claude Code's own layout, `projects/<dashed cwd>/<session>.jsonl`, else any
- * project folder holding that session's file.
- */
 export function findTranscript(request: RenderBottleRequest, claudeConfigDir: string = CLAUDE_CONFIG_DIR): string | null {
   const fileName = `${request.contentSessionId}.jsonl`;
   if (request.transcriptPath && basename(request.transcriptPath) === fileName && existsSync(request.transcriptPath)) {
@@ -198,10 +160,6 @@ export async function renderBottleForSession(
   if (transcriptPath) {
     transcript = await readTranscriptConversation(transcriptPath);
   }
-  // A resumed session that was never compacted is restored in full by Claude
-  // Code; pointing it at a record of what it already holds only costs tokens.
-  // A bottle already on disk is proof of an earlier compaction too, for when
-  // the transcript cannot be read.
   const bottlePath = bottlePathFor(request.contentSessionId, options.dataDir);
   if (request.requireCompaction && !transcript?.compacted && !existsSync(bottlePath)) {
     return { status: 'skipped', reason: 'not_compacted' };

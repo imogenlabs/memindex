@@ -6,8 +6,6 @@ import {
 } from '../../src/services/worker/streamed-chat-completion.js';
 import { MAX_LLM_TIMEOUT_MS } from '../../src/services/worker/retry.js';
 
-// #4737: a self-hosted backend that queues requests sends nothing while it
-// waits, so the fixed 90s silence limit gave up on requests that were fine.
 describe('MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS', () => {
   it('ships at the old 90s limit', () => {
     const shipped = SettingsDefaultsManager.getAllDefaults().MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS;

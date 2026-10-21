@@ -26,15 +26,12 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 
 PLATFORM_SOURCE = "hermes"
-# Match the worker: current name, previous name, then the upstream name.
 _PREFIXES = ("MEMINDEX_", "AGENT_MEM_", "CLAUDE_MEM_")
 MAX_TOOL_RESPONSE = 1000
 WRITE_TIMEOUT_S = 5.0
 READ_TIMEOUT_S = 3.0
 BREAKER_FAILURES = 3
 BREAKER_OPEN_S = 30.0
-# Sections that never become memory: <private> text, memory Hermes was handed
-# (<memory-context>), and agent-internal blocks. Matches the worker's own list.
 _TAGS = ("private", "memory-context", "memindex-context", "agent-mem-context", "system_instruction",
          "system-instruction", "persisted-output", "system-reminder")
 _TAG = re.compile(r"<(/?)(%s)\b[^>]*>" % "|".join(re.escape(t) for t in _TAGS), re.IGNORECASE)
@@ -212,7 +209,6 @@ class Config:
         self.project_id = project_id
         self.excluded_projects = excluded_projects
         self.data_directory = data_directory if data_directory is not None else data_dir()
-        # The worker drops these at ingest; the hosted path has to drop them here.
         self.skip_tools = {t.strip().lower() for t in skip_tools.split(",") if t.strip()}
 
     @property
@@ -236,8 +232,6 @@ class Config:
             return setting(settings, key, "", environ) or setting(
                 settings, key.replace("MEMINDEX_SERVER_", "MEMINDEX_SERVER_BETA_"), "", environ)
 
-        # Like the other integrations, a server selection missing any of its
-        # three settings falls back to the worker.
         return cls(worker_base, pick("MEMINDEX_SERVER_URL"), pick("MEMINDEX_SERVER_API_KEY"),
                    pick("MEMINDEX_SERVER_PROJECT_ID"), excluded,
                    setting(settings, "MEMINDEX_SKIP_TOOLS", "", environ), data_directory=data_dir(environ))
@@ -377,7 +371,6 @@ class MemIndexClient:
         self._thread = threading.Thread(target=self._run, name="memindex-sender", daemon=True)
         self._thread.start()
 
-    # -- sender thread ------------------------------------------------------
 
     def _run(self) -> None:
         while True:
@@ -395,7 +388,7 @@ class MemIndexClient:
         try:
             self._queue.put_nowait(job)
         except self._queue_full:
-            pass  # a worker that is that far behind loses the newest writes, never the turn
+            pass
 
     def flush(self, timeout: float = 4.0) -> bool:
         """Wait up to ``timeout`` seconds for queued writes. True when drained."""
@@ -414,8 +407,6 @@ class MemIndexClient:
             pass
 
     def _excluded(self, cwd: str) -> bool:
-        # Checked here as well as by the worker, so nothing from an excluded
-        # checkout leaves Hermes, whichever runtime is selected.
         return is_project_excluded(cwd, self.config.excluded_projects)
 
     def _session(self, session_id: str) -> Session:
@@ -424,7 +415,6 @@ class MemIndexClient:
             session = self._sessions[session_id] = Session(session_id)
         return session
 
-    # -- writes -------------------------------------------------------------
 
     def record_prompt(self, session_id: str, cwd: str, prompt: str) -> None:
         self._enqueue(lambda: self._record_prompt(self._session(session_id), cwd, prompt))
@@ -442,8 +432,6 @@ class MemIndexClient:
         self._enqueue(lambda: self._save_note(self._session(session_id), cwd, text, title, metadata))
 
     def _record_prompt(self, session: Session, cwd: str, prompt: str) -> None:
-        # Notes Hermes was handed come back inside the user message; they are
-        # not part of what the user asked.
         if session.excluded or self._excluded(cwd):
             session.excluded = True
             return
@@ -451,7 +439,6 @@ class MemIndexClient:
         session.prompts_sent += 1
         session.last_prompt_recorded = False
         if not prompt:
-            # A wholly private prompt is not recorded, and neither are its tools.
             return
         try:
             if self.config.server:
@@ -465,8 +452,6 @@ class MemIndexClient:
                 started = reply.get("session")
                 if isinstance(started, dict) and isinstance(started.get("id"), str):
                     session.server_session_id = started["id"]
-                # Starting a session is idempotent and keeps only the first
-                # prompt, so every prompt is also its own event.
                 self.transport.server("POST", "/v1/events?generate=false", {
                     "projectId": self.config.project_id,
                     "contentSessionId": session.id,
@@ -493,12 +478,8 @@ class MemIndexClient:
 
     def _record_tool(self, session: Session, cwd: str, tool_name: str, tool_input: Any,
                      tool_response: Any, tool_use_id: str) -> None:
-        # A tool call belongs to the prompt before it: when the worker did not
-        # record that prompt, the call is dropped rather than filed without one.
         if session.excluded or self._excluded(cwd) or (session.prompts_sent and not session.last_prompt_recorded):
             return
-        # Cut only after the tagged sections are gone: a cut through a section
-        # would leave its opening tag without the closing one.
         response = strip_tags(text_of(tool_response))[:MAX_TOOL_RESPONSE]
         tool_input = strip_tags(tool_input)
         try:
@@ -597,7 +578,6 @@ class MemIndexClient:
         except RequestFailed:
             pass
 
-    # -- reads --------------------------------------------------------------
 
     def recent_context(self, cwd: str) -> str:
         """Memory for the start of a session: the project's recent work, from

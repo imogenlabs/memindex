@@ -32,12 +32,10 @@ function seed(db: Database, toolUseId: string, ageDays: number, observationId: n
 function freshDb(): Database {
   const db = new Database(':memory:');
   createToolUsesSchema(db);
-  // The purge only trusts a link to an observation that still exists.
   db.run('CREATE TABLE observations (id INTEGER PRIMARY KEY)');
   return db;
 }
 
-/** Make every observation id the seeds link to exist, except the ones listed. */
 function createObservations(db: Database, ids: number[]): void {
   const insert = db.prepare('INSERT OR IGNORE INTO observations (id) VALUES (?)');
   for (const id of ids) insert.run(id);

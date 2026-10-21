@@ -26,8 +26,6 @@ for (const scenario of ['stale', 'fresh', 'placeholder', 'removed', 'overlap', '
     const firstReady = new Promise<void>(resolve=>{releaseFirst=resolve});
     let finish!: (result: any) => void;
     const result = new Promise<any>(resolve => { finish = resolve; });
-    // The one-shot compiler exits before Chrome starts, keeping the browser
-    // phase free of shared esbuild service handles.
     const esbuild = createRequire(import.meta.url).resolve(`@esbuild/${process.platform}-${process.arch}/${process.platform === 'win32' ? 'esbuild.exe' : 'bin/esbuild'}`);
     const bundle = execFileSync(esbuild, ['--bundle', '--loader=tsx', '--platform=browser', '--format=iife', '--define:process.env.NODE_ENV="production"', '--log-level=error'], {
       cwd: resolve(import.meta.dir, '../../..'), encoding: 'utf8', timeout: 20000, maxBuffer: 8 * 1024 * 1024, input: `
@@ -164,7 +162,6 @@ for (const scenario of ['stale', 'fresh', 'placeholder', 'removed', 'overlap', '
       '--no-first-run',`--user-data-dir=${profile}`,server.url.href],{stdout:'ignore',stderr:'ignore'});
     let timer:ReturnType<typeof setTimeout>|undefined;
     try{
-      // Separate Chrome's cold start from the fixture's request choreography.
       await waitForBrowser(browserReady,child,'the catalog page became ready');
       const actual:any=await Promise.race([result,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Browser result timed out')),25000);})]);
       if(outside){

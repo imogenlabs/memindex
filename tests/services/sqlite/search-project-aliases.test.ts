@@ -1,10 +1,3 @@
-// Gate P2-5: a checkout reads several project keys (its current key plus the
-// ones it wrote under before a git-remote slug, an environment or a marker
-// re-keyed it), but search took a single project, so memory stored under the
-// older keys was missing from search. Search now takes the whole list.
-//
-// Gate P2-16: the by-file search matched summaries on `project` only, ignoring
-// merged_into_project, so an adopted worktree's summaries were missing.
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
@@ -35,9 +28,7 @@ function seedObservation(memorySessionId: string, project: string, title: string
 beforeEach(() => {
   store = new SessionStore(':memory:');
   search = new SessionSearch(store.db);
-  // The folder key the checkout wrote under before a slug renamed it.
   seedObservation('mem-folder', 'api', 'FOLDER_KEY_RECORD');
-  // The slug key it writes under now.
   seedObservation('mem-slug', 'acme/api', 'SLUG_KEY_RECORD');
   seedObservation('mem-other', 'other', 'UNRELATED_RECORD');
 });

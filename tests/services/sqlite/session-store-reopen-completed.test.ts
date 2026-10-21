@@ -5,18 +5,6 @@ import type { SessionManager } from '../../../src/services/worker/SessionManager
 import type { SessionEventBroadcaster } from '../../../src/services/worker/events/SessionEventBroadcaster.js';
 import type { DatabaseManager } from '../../../src/services/worker/DatabaseManager.js';
 
-/**
- * Issue #4080.
- *
- * Once finalizeSession marks an sdk_sessions row 'completed', nothing put it
- * back. A session that carried on — a `claude --resume`, or one finalized
- * while it was still live — kept the FIRST end's completed_at for good, while
- * new prompts landed under the same row and every later end was skipped.
- *
- * Each cell that asserts the fix pairs with the control that shows what the
- * same sequence does without the reopen, so a green file means the sequence
- * was repaired rather than the harness seeing nothing.
- */
 type Row = { status: string; completed_at: string | null; completed_at_epoch: number | null };
 
 function readRow(store: SessionStore, id: number): Row {
@@ -41,7 +29,6 @@ describe('SessionStore.reopenCompletedSession (#4080)', () => {
     store.markSessionCompleted(id);
     const firstEnd = readRow(store, id).completed_at_epoch;
 
-    // The continued session's next prompt resolves to the SAME row.
     const again = store.createSDKSession('resumed', 'project', 'second prompt');
     expect(again).toBe(id);
 

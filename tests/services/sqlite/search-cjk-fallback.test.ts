@@ -2,10 +2,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
 
-// FTS5's unicode61 tokenizer has no delimiter to split CJK on, so an entire run of
-// ideographs folds into ONE token and no substring of it can ever match (#3801).
-// Queries in those scripts are answered by substring, the way searchUserPrompts
-// has always answered every query.
 describe('search in scripts FTS5 cannot segment', () => {
   let store: SessionStore;
   let search: SessionSearch;
@@ -84,15 +80,11 @@ describe('search in scripts FTS5 cannot segment', () => {
     expect(results.map(r => r.title)).toEqual(['ユーザー認証の設計']);
   });
 
-  // Korean spaces its words, so only the sub-word case breaks — but that case is every
-  // partial-word query. Against tokenize='unicode61', 설정 inside 설정을 returns 0 rows
-  // while the whole token 설정을 returns 1, which is the tokenizer folding the run.
   it('finds a Korean keyword inside a word, which the tokenizer folds', () => {
     const results = search.searchObservations('설정', { project: 'cjk-project' });
     expect(results.map(r => r.title)).toEqual(['프로젝트 설정을 변경했습니다']);
   });
 
-  // Bopomofo has no delimiters at all, the same as the ideographs.
   it('finds a Bopomofo keyword inside a longer run', () => {
     const results = search.searchObservations('ㄓㄨ', { project: 'cjk-project' });
     expect(results.map(r => r.title)).toEqual(['ㄓㄨㄛ ㄖㄣ ㄊㄢ']);
@@ -119,9 +111,6 @@ describe('search in scripts FTS5 cannot segment', () => {
     expect(search.searchObservations('用户_验证', { project: 'cjk-project' })).toEqual([]);
   });
 
-  // A mixed-script query is routed here by the presence of one ideograph, and the whole
-  // string was then matched as one literal substring — so the Latin and the CJK halves
-  // had to sit adjacent in the text to match at all. Term by term is the fix.
   it('finds a mixed-script query whose terms are not adjacent', () => {
     const results = search.searchObservations('memindex 队列', { project: 'cjk-project' });
     expect(results.map(r => r.title)).toEqual(['memindex-worker 队列积压排查']);
@@ -141,9 +130,6 @@ describe('search in scripts FTS5 cannot segment', () => {
     expect(results.map(r => r.title)).toEqual(['memindex-worker 队列积压排查']);
   });
 
-  // The tokenizer glues a Latin run to the ideographs touching it, so `payload优先使用LLM`
-  // is one token that no FTS term can reach. When FTS finds nothing at all, the query is
-  // answered by substring, term by term.
   it('finds a Latin word glued to the ideographs that follow it', () => {
     const results = search.searchObservations('payload', { project: 'cjk-project' });
     expect(results.map(r => r.title)).toEqual(['payload解析失败']);
@@ -187,8 +173,6 @@ describe('search in scripts FTS5 cannot segment', () => {
     expect(results.map(r => r.title)).toEqual(['data pipeline stalls']);
   });
 
-  // Thai, Lao, Myanmar and Khmer put no spaces between words either, so a run folds into one
-  // token. A query that equals a whole token somewhere must still find it inside longer runs.
   it('matches Thai and Khmer inside longer runs, not only where the query stands alone', () => {
     seedObservation('th-1', 'sea-project', 'ภาษาไทย', 'หัวข้อสั้น');
     seedObservation('th-2', 'sea-project', 'ภาษาไทยเป็นภาษาที่สวยงาม', 'บันทึกยาว');

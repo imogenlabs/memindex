@@ -37,12 +37,6 @@ export function shouldSuppressNativeCodexAgentsContext(watch: {
   return watch.context?.mode === 'agents' && isCanonicalCodexWatch && isNativeHookBackedCodexWatch(watch);
 }
 
-/**
- * Where Codex marks a subagent rollout: its first (session_meta) line carries
- * payload.source = {"subagent":{"thread_spawn":{"parent_thread_id":…}}}
- * (Codex 0.147+, #3651). Top-level sessions carry a plain string source
- * ("cli", "vscode") and are captured by the native hooks.
- */
 export const CODEX_SUBAGENT_SOURCE = { path: 'payload.source.subagent.thread_spawn' } as const;
 
 export type CodexWatchSettings = Pick<
@@ -50,19 +44,6 @@ export type CodexWatchSettings = Pick<
   'MEMINDEX_CODEX_TRANSCRIPT_INGESTION' | 'MEMINDEX_CODEX_SUBAGENT_INGESTION' | 'MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS'
 >;
 
-/**
- * Native Codex hooks capture top-level sessions, so the native-hook-backed
- * codex transcript watch is removed by default: nothing is captured twice.
- *
- * The hooks never fire for the subagent threads Codex spawns. Capturing those
- * from their rollouts is opt-in (MEMINDEX_CODEX_SUBAGENT_INGESTION): every
- * tool call of every subagent turn is an observer request, spend that did not
- * exist before #3655 and that lands on the gateway allowance or the user's own
- * plan. Opted in, the watch stays on, scoped to subagent rollouts only, unless
- * subagent observations are switched off altogether
- * (MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS, #2736). With the explicit
- * full-ingestion opt-in the watch is left untouched and ingests every session.
- */
 export function scopeNativeHookBackedCodexWatches(
   config: TranscriptWatchConfig,
   settings: CodexWatchSettings,
@@ -99,10 +80,6 @@ export function scopeNativeHookBackedCodexWatches(
 
 export function expandHomePath(inputPath: string): string {
   if (!inputPath) return inputPath;
-  // Shared expandTilde/expandHome leave `~user/...` alone (resolving another
-  // user's home is out of scope). The old inline version sliced one character
-  // off any leading tilde, so `~alice/transcripts` was rewritten to
-  // `<home>/alice/transcripts` and the watcher ingested nothing silently.
   return expandTilde(inputPath);
 }
 
@@ -111,7 +88,6 @@ type JsonObject = Record<string, unknown>;
 const isJsonObject = (value: unknown): value is JsonObject =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Every action the processor handles. Typed, so a new EventAction must be listed here too. */
 const EVENT_ACTIONS: Record<EventAction, true> = {
   session_init: true,
   session_context: true,
@@ -124,7 +100,6 @@ const EVENT_ACTIONS: Record<EventAction, true> = {
   session_end: true,
 };
 
-/** Throws "<location> <rule>"; the loader adds the file, so `transcript validate` says what to fix. */
 function check(condition: unknown, location: string, rule: string): asserts condition {
   if (!condition) throw new Error(`${location} ${rule}`);
 }
@@ -221,23 +196,14 @@ function checkWatch(value: unknown, location: string, schemas: JsonObject | unde
     return;
   }
   checkNonEmptyString(value.schema, `${location}.schema`);
-  // Own entries were checked already; this also rejects a name that resolves
-  // through the prototype instead (e.g. "constructor").
   const referenced = schemas?.[value.schema];
   if (referenced !== undefined) checkSchema(referenced, `schemas.${value.schema}`);
 }
 
-/**
- * Rejects a document the watcher cannot run, mirroring types.ts. Without it, a
- * non-array `watches` threw inside the watcher, and a non-string match or
- * field path threw on every entry, which the watcher logged and checkpointed
- * past, so those entries were lost without a trace.
- */
 function assertTranscriptWatchConfigShape(parsed: unknown): asserts parsed is TranscriptWatchConfig {
   check(isJsonObject(parsed), 'the top level', 'must be an object');
   check(parsed.version === 1, 'version', 'must be 1');
   const { stateFile, schemas, watches } = parsed;
-  // null means absent (the default state file), as it did before this check.
   check(stateFile === undefined || stateFile === null || typeof stateFile === 'string', 'stateFile', 'must be a string');
   if (schemas !== undefined) {
     check(isJsonObject(schemas), 'schemas', 'must be an object');

@@ -3,11 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-// Busy CI runners need startup headroom; fixture exit remains the completion event.
 const FIXTURE_HANG_GUARD_MS = 45_000;
 
-// The fixture binds the same Bun listener as this probe. IPv4 still runs on
-// hosts without IPv6 loopback support.
 const ipv6Available = (() => {
   try {
     const server = Bun.serve({ hostname: '::1', port: 0, fetch: () => new Response('owned probe') });

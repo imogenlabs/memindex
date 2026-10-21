@@ -1,6 +1,3 @@
-// #2864: sdk_sessions.cwd is added by a PRAGMA-guarded migration. The guard
-// makes it idempotent on its own, but the schema ledger is how this codebase
-// records that a change was applied, so the version has to land too.
 import { describe, it, expect, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -48,10 +45,6 @@ describe('sdk_sessions.cwd migration (#2864)', () => {
     expect(idx?.name).toBe('idx_sdk_sessions_cwd');
   });
 
-  // v33 rebuilds sdk_sessions from a fixed column list when the table still has
-  // the old global UNIQUE(content_session_id). A cwd column added before that
-  // rebuild is silently dropped, and every later ingest then fails on
-  // setSessionCwd — so the column has to survive a direct pre-v33 upgrade.
   it('survives the v33 sdk_sessions rebuild when upgrading a pre-v33 database', () => {
     const db = new Database(':memory:');
     try {

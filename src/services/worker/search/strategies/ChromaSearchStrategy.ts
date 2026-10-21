@@ -23,11 +23,6 @@ export class ChromaSearchStrategy {
   constructor(
     private chromaSync: ChromaSync,
     private sessionStore: SessionStore,
-    /**
-     * Implicit window, in milliseconds, that date-less searches apply to
-     * Chroma matches (MEMINDEX_SEARCH_RECENCY_DAYS). 0 disables it; an
-     * explicit `dateRange` on a request always wins over it.
-     */
     private defaultRecencyWindowMs: number = SEARCH_CONSTANTS.RECENCY_WINDOW_MS
   ) {}
 
@@ -64,8 +59,6 @@ export class ChromaSearchStrategy {
     const searchSessions = isCategoryRequested(searchType, 'sessions');
     const searchPrompts = isCategoryRequested(searchType, 'prompts');
 
-    // The keys SearchManager scopes a search by, so this path agrees with it:
-    // the requested projects, their stored spellings, and one merge hop.
     const readKeys = projectReadKeysFor(this.sessionStore, project, projects);
     const whereFilter = this.buildWhereFilter(searchType, readKeys, platformSource);
 
@@ -211,9 +204,6 @@ export class ChromaSearchStrategy {
       startEpoch = Date.now() - this.defaultRecencyWindowMs;
     }
 
-    // ChromaSync deduplicates by (document type, SQLite id) and returns
-    // aligned arrays. IDs are table-local: an observation and a prompt can
-    // both be id 1, so keying metadata by the numeric id loses one category.
     return chromaResults.ids
       .map((id, index) => ({ id, meta: chromaResults.metadatas[index] }))
       .filter(item => item.meta && item.meta.created_at_epoch != null

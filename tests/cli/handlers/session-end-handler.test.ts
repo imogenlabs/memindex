@@ -10,7 +10,6 @@ const workerCallLog: Array<{ path: string; method: string; body: unknown; option
 const nudgeLog: string[] = [];
 let useServerRuntime = false;
 
-// SessionEnd spools and exits: any awaited worker call is a regression.
 mock.module('../../../src/shared/worker-utils.js', () => ({
   ...realWorkerUtilsSnapshot,
   executeWithWorkerFallback: async (path: string, method: string, body: unknown, options: unknown) => {

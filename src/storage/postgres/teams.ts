@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { PostgresQueryable, JsonObject } from './utils.js';
 import { newId, queryOne, toEpoch, toJsonObject } from './utils.js';
 
@@ -78,11 +76,6 @@ export class PostgresTeamsRepository {
     return mapTeamMemberRow(row!);
   }
 
-  /**
-   * Make userId a member with `role` unless they already are one, in which
-   * case their role is left alone (never promotes or demotes). For the
-   * operator paths that mint keys for a system actor (CLI, hook bootstrap).
-   */
   async ensureMember(input: { teamId: string; userId: string; role: PostgresTeamRole }): Promise<void> {
     await this.client.query(
       `

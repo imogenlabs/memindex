@@ -11,24 +11,11 @@ import { sanitizeEnv } from '../src/supervisor/env-sanitizer.js';
 import * as oauthToken from '../src/shared/oauth-token.js';
 import { SettingsDefaultsManager } from '../src/shared/SettingsDefaultsManager.js';
 import { paths, CLAUDE_CONFIG_DIR, DEFAULT_CLAUDE_CONFIG_DIR, MARKETPLACE_ROOT } from '../src/shared/paths.js';
-// CJS interop: the check is a .cjs module exporting findViolations.
 import { createRequire } from 'module';
 const requireCjs = createRequire(import.meta.url);
 const { findViolations } = requireCjs('../scripts/check-spawn-env-discipline.cjs') as {
   findViolations: () => Array<{ file: string; line: number }>;
 };
-
-/**
- * Tests for issue #2375: ANTHROPIC_BASE_URL must not leak from the parent
- * shell into the spawned worker's isolatedEnv, AND the OAuth-skip predicate
- * must not inject the user's Anthropic OAuth token onto a custom gateway URL
- * (which would be a token leak to a third party).
- *
- * Redirect EnvManager to a per-suite temp file via MEMINDEX_ENV_FILE so
- * the user's real ~/.memindex/.env is never read or mutated even if a test
- * fails mid-flight. envFilePath() resolves the override on every call, so
- * this works regardless of the order other tests imported the module.
- */
 
 const TEST_DATA_DIR = fs.mkdtempSync(join(tmpdir(), 'memindex-env-isolation-'));
 const TEST_ENV_FILE = join(TEST_DATA_DIR, '.env');
@@ -102,10 +89,6 @@ describe('Issue #2375: ANTHROPIC_BASE_URL env-var isolation', () => {
   });
 
   it('leaked ANTHROPIC_BASE_URL is stripped from isolatedEnv', () => {
-    // No .env file exists. The parent shell sets a stray ANTHROPIC_BASE_URL —
-    // this MUST NOT propagate into the subprocess isolatedEnv, because doing
-    // so used to trigger the OAuth-skip path and leave the worker with no
-    // credentials at all.
     process.env.ANTHROPIC_BASE_URL = 'https://shouldnotleak.example';
 
     const result = buildIsolatedEnv();
@@ -114,8 +97,6 @@ describe('Issue #2375: ANTHROPIC_BASE_URL env-var isolation', () => {
   });
 
   it('~/.memindex/.env BASE_URL + AUTH_TOKEN reaches isolatedEnv', () => {
-    // User intentionally configured a gateway with a gateway-appropriate
-    // auth token. Both must be re-injected into isolatedEnv.
     fs.writeFileSync(
       TEST_ENV_FILE,
       'ANTHROPIC_BASE_URL=https://gateway.example\nANTHROPIC_AUTH_TOKEN=test-token\n',
@@ -129,18 +110,11 @@ describe('Issue #2375: ANTHROPIC_BASE_URL env-var isolation', () => {
   });
 
   it('leaked process.env BASE_URL never reaches the OAuth-skip predicate', async () => {
-    // The root cause of #2375: a BASE_URL exported by the parent shell used to
-    // survive into isolatedEnv and trigger the OAuth-skip path, leaving the
-    // subprocess with no credentials at all. With BASE_URL in BLOCKED_ENV_VARS,
-    // the leak is stripped before the predicate runs, so OAuth lookup still
-    // fires (the real credential path) rather than being short-circuited.
     process.env.ANTHROPIC_BASE_URL = 'https://leaked-from-shell.example';
 
     const oauthSpy = spyOn(oauthToken, 'readClaudeOAuthToken');
     try {
       const result = await buildIsolatedEnvWithFreshOAuth();
-      // The leaked BASE_URL must not be present (it was never re-injected from
-      // .env, which does not exist in this test).
       expect(result.ANTHROPIC_BASE_URL).toBeUndefined();
     } finally {
       oauthSpy.mockRestore();
@@ -148,19 +122,6 @@ describe('Issue #2375: ANTHROPIC_BASE_URL env-var isolation', () => {
   });
 
   it('bare .env BASE_URL alone does not trigger OAuth fetch', async () => {
-    // A user with a tokenless gateway (e.g. mTLS at the network boundary)
-    // configures BASE_URL only. The three-branch predicate must hit the
-    // BASE_URL-set branch BEFORE OAuth lookup, so CLAUDE_CODE_OAUTH_TOKEN
-    // must NOT appear in the result. This is the security-regression guard
-    // against a token leak to a third-party gateway.
-    //
-    // Note: EnvManager captures readClaudeOAuthToken via a named import at
-    // module load, so spyOn on the namespace export only weakly observes
-    // the call (the binding inside EnvManager is independent). The
-    // behavioral assertions (BASE_URL re-injected AND OAuth token NOT
-    // injected) are the load-bearing checks: in the no-OAuth-injection
-    // outcome, the only execution path that produces this combination is
-    // the new BASE_URL-first branch returning early.
     fs.writeFileSync(
       TEST_ENV_FILE,
       'ANTHROPIC_BASE_URL=https://gateway.example\n',
@@ -174,7 +135,6 @@ describe('Issue #2375: ANTHROPIC_BASE_URL env-var isolation', () => {
 
       expect(result.ANTHROPIC_BASE_URL).toBe('https://gateway.example');
       expect(result.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
-      // Best-effort sanity check; see note above.
       expect(oauthSpy).not.toHaveBeenCalled();
     } finally {
       oauthSpy.mockRestore();
@@ -182,14 +142,6 @@ describe('Issue #2375: ANTHROPIC_BASE_URL env-var isolation', () => {
   });
 });
 
-/**
- * Issue #2357 (defense-in-depth): CLAUDE_CODE_EFFORT_LEVEL /
- * CLAUDE_CODE_ALWAYS_ENABLE_EFFORT must never reach the SDK subprocess. The
- * SDK forwards CLAUDE_CODE_EFFORT_LEVEL as the `effort` Messages API parameter;
- * models that don't support it reject with a permanent HTTP 400. Two layers
- * strip it: BLOCKED_ENV_VARS (buildIsolatedEnv) and the CLAUDE_CODE_* prefix
- * filter (sanitizeEnv). These tests prove BOTH layers independently.
- */
 describe('Issue #2357: CLAUDE_CODE_EFFORT_* env-var isolation', () => {
   const ORIGINAL_EFFORT = process.env.CLAUDE_CODE_EFFORT_LEVEL;
   const ORIGINAL_ALWAYS = process.env.CLAUDE_CODE_ALWAYS_ENABLE_EFFORT;
@@ -223,17 +175,10 @@ describe('Issue #2357: CLAUDE_CODE_EFFORT_* env-var isolation', () => {
     const result = sanitizeEnv({ CLAUDE_CODE_EFFORT_LEVEL: 'MAX', PATH: '/usr/bin' });
 
     expect(result.CLAUDE_CODE_EFFORT_LEVEL).toBeUndefined();
-    // Unrelated vars survive.
     expect(result.PATH).toBe('/usr/bin');
   });
 });
 
-/**
- * Spawn-env discipline (plan 06 Phase 7): every env-bearing subprocess spawn in
- * src/ must sanitize process.env before handing it to the child. This test runs
- * the CI grep check inside the suite so a regression fails `bun test`, not just
- * a separate lint step.
- */
 describe('spawn-env discipline (CI guard)', () => {
   it('no spawn site hands raw process.env to a child without sanitizeEnv', () => {
     const violations = findViolations();
@@ -241,30 +186,6 @@ describe('spawn-env discipline (CI guard)', () => {
   });
 });
 
-/**
- * #2753 — buildIsolatedEnv() must stamp the EFFECTIVE CLAUDE_CONFIG_DIR onto
- * the isolated env it hands to the SDK subprocess (precedence: the
- * MEMINDEX_CLAUDE_CONFIG_DIR setting > process.env.CLAUDE_CONFIG_DIR >
- * default), while never touching the WORKER's own module-level
- * paths.CLAUDE_CONFIG_DIR / MARKETPLACE_ROOT constants.
- *
- * paths.ts's own CLAUDE_CONFIG_DIR is frozen at first module evaluation from
- * process.env.CLAUDE_CONFIG_DIR at THAT time (same convention as DATA_DIR
- * elsewhere in this codebase) — mutating process.env.CLAUDE_CONFIG_DIR at
- * test runtime has no effect on it, so these tests exercise the "setting"
- * side of the precedence (the only side that IS re-read live, via
- * SettingsDefaultsManager.loadFromFile on every call) against whatever the
- * frozen CLAUDE_CONFIG_DIR happens to resolve to in this process — the
- * "process.env > default" half of the fallback is covered separately at the
- * pure-function level in tests/shared/oauth-token.test.ts
- * (resolveEffectiveClaudeConfigDir), where it doesn't depend on module-load
- * timing.
- *
- * SettingsDefaultsManager.loadFromFile is a static method — spyOn mutates
- * the class object every importer (including EnvManager.ts) calls through,
- * so mocking it here is observed by buildIsolatedEnv() without touching the
- * real ~/.memindex/settings.json. Always restored in afterEach.
- */
 describe('#2753: buildIsolatedEnv resolves CLAUDE_CONFIG_DIR for the SDK subprocess only', () => {
   let loadFromFileSpy: ReturnType<typeof spyOn> | undefined;
 
@@ -310,16 +231,10 @@ describe('#2753: buildIsolatedEnv resolves CLAUDE_CONFIG_DIR for the SDK subproc
     stubConfigDirSetting('');
 
     withProcessEnvConfigDir(undefined, () => {
-      // Default profile: the variable must be ABSENT so Claude Code reads the
-      // bare 'Claude Code-credentials' keychain entry the worker injects under.
       expect(buildIsolatedEnv().CLAUDE_CONFIG_DIR).toBeUndefined();
     });
   });
 
-  // #4149 — Claude Code keys the keychain name on whether CLAUDE_CONFIG_DIR is
-  // SET. A user who explicitly exports CLAUDE_CONFIG_DIR=~/.claude logged in
-  // under the SUFFIXED entry, so their child must keep the variable (and the
-  // worker must read the suffixed entry — see oauth-token.test.ts).
   it('#4149: with the setting empty, an explicit CLAUDE_CONFIG_DIR export of the default dir is still stamped', () => {
     stubConfigDirSetting('');
 
@@ -339,15 +254,6 @@ describe('#2753: buildIsolatedEnv resolves CLAUDE_CONFIG_DIR for the SDK subproc
     });
   });
 
-  // #4149 — regression: a default-profile config dir (the resolved '~/.claude',
-  // whether typed as '~/.claude' or already expanded) must leave
-  // CLAUDE_CONFIG_DIR ABSENT on the SDK subprocess. Claude Code derives its
-  // macOS keychain service name from whether CLAUDE_CONFIG_DIR is SET, so any
-  // value here — even the default — sent the child to a suffixed
-  // 'Claude Code-credentials-<hash>' entry a normal login never creates, while
-  // the worker injects under the bare name (deriveMacKeychainServiceName). Once
-  // the access token expired the worker stopped injecting and capture silently
-  // stopped for default-profile macOS users.
   it('#4149: stamps NO CLAUDE_CONFIG_DIR on the SDK subprocess for a default-profile setting', () => {
     stubConfigDirSetting('~/.claude');
 
@@ -357,10 +263,6 @@ describe('#2753: buildIsolatedEnv resolves CLAUDE_CONFIG_DIR for the SDK subproc
   });
 
   it('#4149: a default-dir SETTING deletes a blanket-copied process.env.CLAUDE_CONFIG_DIR', () => {
-    // The setting names the profile: `~/.claude` in settings means "my normal
-    // profile", so even when the worker inherited CLAUDE_CONFIG_DIR in its own
-    // env (and the blanket process.env copy carries it), the child ends up
-    // with the variable UNSET.
     stubConfigDirSetting(DEFAULT_CLAUDE_CONFIG_DIR);
 
     withProcessEnvConfigDir(DEFAULT_CLAUDE_CONFIG_DIR, () => {
@@ -371,46 +273,26 @@ describe('#2753: buildIsolatedEnv resolves CLAUDE_CONFIG_DIR for the SDK subproc
   it('never touches the worker\'s own paths.CLAUDE_CONFIG_DIR / MARKETPLACE_ROOT module constants, nor the real process.env.CLAUDE_CONFIG_DIR', () => {
     const beforeConfigDir = CLAUDE_CONFIG_DIR;
     const beforeMarketplaceRoot = MARKETPLACE_ROOT;
-    // Captured before the call so a regression that ALSO promotes the
-    // resolved override onto the real process env (which would leak into
-    // every other paths.* consumer in this worker process, not just the
-    // isolated subprocess env) is actually caught — `CLAUDE_CONFIG_DIR` /
-    // `MARKETPLACE_ROOT` above are frozen module constants that TypeScript
-    // `const` semantics make impossible to mutate, so they can't detect that
-    // class of leak on their own.
     const beforeProcessEnvConfigDir = process.env.CLAUDE_CONFIG_DIR;
 
     stubConfigDirSetting('/tmp/subprocess-only-override');
     const result = buildIsolatedEnv();
 
-    // The subprocess env got the override...
     expect(result.CLAUDE_CONFIG_DIR).toBe('/tmp/subprocess-only-override');
-    // ...but the worker's own frozen module constants did not move at all...
     expect(CLAUDE_CONFIG_DIR).toBe(beforeConfigDir);
     expect(MARKETPLACE_ROOT).toBe(beforeMarketplaceRoot);
     expect(paths.supervisorRegistry()).toContain(paths.dataDir());
-    // ...and neither did the real process environment.
     expect(process.env.CLAUDE_CONFIG_DIR).toBe(beforeProcessEnvConfigDir);
   });
 
   it('buildIsolatedEnvWithFreshOAuth(false) inherits the same CLAUDE_CONFIG_DIR resolution as buildIsolatedEnv', async () => {
     stubConfigDirSetting('/tmp/from-setting-via-fresh-oauth');
 
-    // includeCredentials=false short-circuits before any OAuth/keychain
-    // lookup (see buildIsolatedEnvWithFreshOAuth's own early return) — this
-    // isolates the CLAUDE_CONFIG_DIR assertion from platform-dependent
-    // keychain behavior.
     const result = await buildIsolatedEnvWithFreshOAuth(false);
 
     expect(result.CLAUDE_CONFIG_DIR).toBe('/tmp/from-setting-via-fresh-oauth');
   });
 
-  // Round 3 fix: resolveEffectiveClaudeConfigDir strips a trailing separator,
-  // and buildIsolatedEnv resolves through it — so the SDK subprocess never
-  // sees a trailing-slash CLAUDE_CONFIG_DIR that would otherwise mismatch the
-  // worker's own no-trailing-slash value elsewhere (and, for the darwin
-  // keychain lookup, fail the default-vs-suffixed comparison in
-  // deriveMacKeychainServiceName).
   it('strips a trailing separator from a MEMINDEX_CLAUDE_CONFIG_DIR setting before stamping it onto the subprocess env', () => {
     stubConfigDirSetting('/tmp/from-setting-with-slash/');
 

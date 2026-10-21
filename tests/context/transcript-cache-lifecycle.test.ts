@@ -3,11 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// "Include last message" shows the prior session's final reply, chosen by
-// excluding the session that asks. A cached block is read by any session, so it
-// never carries a reply: with the setting on, the live answer has the reply and
-// the cached block (the hook's fallback while the worker is down) does not.
-// That has to hold for the cache's own re-renders too, not only live requests.
 const fixture = String.raw`
   import { mkdirSync, writeFileSync } from 'node:fs';
   import { join } from 'node:path';
@@ -88,10 +83,7 @@ describe('context with the prior reply', () => {
     const result = run();
     expect(result.offLive).not.toContain('REPLY_FROM_');
     expectOneCachedBlockWithoutReply(result.off);
-    // Turning it on re-renders the cached block, which still has no reply: it
-    // was rendered for no session, so any reply in it could be the reader's own.
     expectOneCachedBlockWithoutReply(result.onAfterRerender);
-    // Live sessions get the prior reply, never their own, and add no variants.
     expect(result.activeLive).toContain('REPLY_FROM_prior-host');
     expect(result.activeLive).not.toContain('REPLY_FROM_active-host');
     expectOneCachedBlockWithoutReply(result.onAfterSessions);

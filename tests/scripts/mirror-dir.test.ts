@@ -13,27 +13,6 @@ import {
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 
-/**
- * Tests for the mirror that replaced `rsync -av --delete` in
- * scripts/sync-marketplace.cjs.
- *
- * rsync does not exist on Windows and nothing in this repo installs it, so
- * Windows users could not run `npm run build-and-sync` at all. These tests pin
- * the rsync behaviours the sync depends on:
- *
- *   1. `--delete` removes destination files the source no longer has (without
- *      it you rebuild and silently keep testing stale code).
- *   2. `--delete` still *protects* excluded paths on the receiving side, so the
- *      marketplace's .git and node_modules survive every sync.
- *   3. `-a` metadata is reconciled even when the size+mtime quick check skips
- *      the content copy. A source that drops the executable bit without
- *      changing size or mtime must not leave an executable at the destination.
- *
- * They run on Linux, macOS and Windows CI - the mirror is pure fs/path, so
- * this is where the cross-platform claim is actually checked. Permission cases
- * are POSIX-gated: chmod only moves the read-only bit on Windows.
- */
-
 const POSIX_ONLY = process.platform === 'win32' ? it.skip : it;
 
 const { mirrorDirectory } = require('../../scripts/mirror-dir.cjs');
@@ -200,10 +179,6 @@ describe('mirrorDirectory', () => {
     expect(read(dest, 'thing')).toBe('now a file');
   });
 
-  // The quick check exists to skip copying *content*, not to skip reconciling
-  // *metadata*. chmod changes neither size nor mtime, so without an explicit
-  // reconcile the destination silently keeps the old mode - and the direction
-  // that bites is a revoked executable bit staying executable.
   POSIX_ONLY('reconciles permissions when only the mode changed', () => {
     write(source, 'tool.sh', 'run me');
     chmodSync(join(source, 'tool.sh'), 0o755);
@@ -342,10 +317,6 @@ describe('marketplace sync excludes', () => {
     expect(readFileSync(join(dest, 'dist/other-cache/cached.js'), 'utf8')).toBe('preserved ignored cache');
   });
 
-  // Overlapping roots make `--delete` destructive: a source nested inside the
-  // destination is absent from the destination's own listing, so the receiver
-  // cleanup would wipe the source before it is ever read. All three overlap
-  // shapes must be refused before any filesystem mutation.
   it('refuses a source nested inside the destination without touching it', () => {
     const nestedSource = join(dest, 'checkout');
     mkdirSync(nestedSource, { recursive: true });

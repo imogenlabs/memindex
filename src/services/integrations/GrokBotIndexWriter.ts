@@ -147,7 +147,6 @@ export function listLiveGrokBotAgents(agentDataRoot: string): Array<{ id: string
       const profile = JSON.parse(readFileSync(profilePath, 'utf8')) as { name?: unknown };
       if (typeof profile?.name === 'string' && profile.name.trim()) name = profile.name.trim();
     } catch {
-      // keep id
     }
     out.push({ id: entry.name, name });
   }
@@ -237,7 +236,6 @@ export function refreshSeatIndex(
 
   const platformSource = cfg.platformSource || undefined;
   const seatRows = queries.querySeat(seat.projects, cfg.window, platformSource);
-  // Seat rows claim the window first; skip the house query when they already fill it.
   const seatUnique = new Set(seatRows.map(row => row.id)).size;
   const houseRows = cfg.fallback === 'house' && seatUnique < resolveIndexWindow(cfg.window)
     ? queries.queryHouse(cfg.window, platformSource)
@@ -346,10 +344,6 @@ async function runDebouncedRefresh(): Promise<void> {
   }
 }
 
-/**
- * Settings that change what every seat INDEX renders even when no new
- * observation lands (so the observation-driven notify never fires).
- */
 export function indexSettingsFingerprint(cfg: GrokBotIndexConfig): string {
   const projects = [...cfg.projectsByAgent.entries()]
     .map(([id, list]) => `${id}=${list.join(',')}`)
@@ -361,10 +355,6 @@ export function indexSettingsFingerprint(cfg: GrokBotIndexConfig): string {
 let settingsWatchPath: string | null = null;
 let lastSettingsFingerprint: string | null = null;
 
-/**
- * Returns true (and schedules a refresh) when the INDEX-relevant settings
- * differ from the last check. Exported for tests.
- */
 export function checkGrokBotIndexSettings(settingsPath: string = USER_SETTINGS_PATH): boolean {
   try {
     const cfg = loadGrokBotIndexConfig(settingsPath);
@@ -381,11 +371,6 @@ export function checkGrokBotIndexSettings(settingsPath: string = USER_SETTINGS_P
   }
 }
 
-/**
- * Poll settings.json (cheap stat, covers hand edits and POST /api/settings)
- * so adding, changing or clearing the standing line or project map refreshes
- * idle seats without waiting for the next observation or a worker restart.
- */
 export function watchGrokBotIndexSettings(settingsPath: string = USER_SETTINGS_PATH, intervalMs = 5000): void {
   if (settingsWatchPath) return;
   settingsWatchPath = settingsPath;
@@ -395,7 +380,6 @@ export function watchGrokBotIndexSettings(settingsPath: string = USER_SETTINGS_P
   });
 }
 
-/** Test helper: drop in-flight debounce so unit tests do not leak timers. */
 export function resetGrokBotIndexWriterForTests(): void {
   if (settingsWatchPath) {
     unwatchFile(settingsWatchPath);
@@ -410,7 +394,6 @@ export function resetGrokBotIndexWriterForTests(): void {
   refreshQueued = false;
 }
 
-/** Used by installer printout / --status-style checks. */
 export function ensureIndexLogDir(agentDataRoot: string, agentId: string): string {
   const filePath = injectLogPath(agentDataRoot, agentId);
   assertSafeInjectPath(agentDataRoot, agentId, filePath);

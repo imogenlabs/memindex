@@ -10,13 +10,11 @@ const CONFIG = {
   apiUrl: 'https://openrouter.ai/api/v1/chat/completions',
 };
 
-// query() serves every turn type, so the message names none of them.
 const TRUNCATION_WARNING = 'OpenRouter reply was cut off at the output-token limit';
 
 const HISTORY: ConversationMessage[] = [{ role: 'user', content: 'observe this' }];
 const CAPPED_USAGE = { prompt_tokens: 900, completion_tokens: 4096, total_tokens: 4996 };
 
-/** Exposes the protected query() so the response-parsing path can be driven directly. */
 class TestOpenRouterProvider extends OpenRouterProvider {
   runQuery(history: ConversationMessage[], overrides: Record<string, unknown> = {}) {
     return this.query(history, { ...CONFIG, ...overrides } as never);
@@ -99,7 +97,6 @@ describe('OpenRouter output-token limit', () => {
 
     const result = await makeProvider().runQuery(HISTORY);
 
-    // The finish reason travels with the empty result, so the drop is named as a truncation.
     expect(result).toEqual({ content: '', finishReason: 'length' });
     expect(errorSpy).toHaveBeenCalledWith('SDK', 'Empty response from OpenRouter');
     expect(warnSpy).toHaveBeenCalledWith('SDK', TRUNCATION_WARNING, expect.objectContaining({ maxTokens: 4096 }));
@@ -110,8 +107,6 @@ describe('OpenRouter output-token limit', () => {
     let call = 0;
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async () => {
       call += 1;
-      // A 429 (refused before work) is the only failure still retried in place
-      // since Phase 1 ("never pay twice"); a 500 is ambiguous and no longer is.
       if (call === 1) {
         return new Response('slow down', { status: 429, headers: { 'x-request-id': 'req-failed-attempt', 'retry-after': '0' } });
       }
@@ -141,8 +136,6 @@ describe('OpenRouter output-token limit', () => {
 
     await makeProvider().runQuery(HISTORY);
 
-    // Unknown usage stays unknown: reporting 0 output tokens next to non-empty
-    // content reads as a provider bug that isn't there.
     const warning = warnSpy.mock.calls.find((call: unknown[]) => call[1] === TRUNCATION_WARNING);
     expect(warning).toBeDefined();
     expect((warning?.[2] as Record<string, unknown>).outputTokens).toBeUndefined();

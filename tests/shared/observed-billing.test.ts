@@ -4,7 +4,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { claudeJsonPath, detectObservedBilling } from '../../src/shared/observed-billing.js';
 
-// A realistic key shape; only its last 20 chars are ever compared.
 const API_KEY = 'sk-ant-api03-AAAAAAAAAAAAAAAAAAAA-BBBBBBBBBBBBBBBBBBBB';
 const API_KEY_SUFFIX = API_KEY.slice(-20);
 
@@ -100,7 +99,6 @@ describe('detectObservedBilling — subscription account', () => {
     writeClaudeJson({ oauthAccount: { organizationType: 'Weird Tier/With Spaces' } });
     expect(detectObservedBilling({}, claudeJsonFile)).toBe('subscription');
 
-    // Well-formed but not in the closed set — must not widen the enum.
     writeClaudeJson({ oauthAccount: { organizationType: 'claude_startup' } });
     expect(detectObservedBilling({}, claudeJsonFile)).toBe('subscription');
   });

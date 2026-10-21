@@ -1,15 +1,3 @@
-/**
- * Framework-agnostic core of the OpenCode integration.
- *
- * Everything that decides WHAT gets remembered lives here: worker requests,
- * the OpenCode-session -> content-session mapping, memory-context caching and
- * the search client. The host-specific adapters (`index.ts`) translate their
- * own hook shapes into calls on a `MemIndexCore`, so the v1 and the v2 plugin
- * contracts cannot drift apart.
- *
- * Dependency-free (no worker-only imports) so it stays bundle-safe.
- */
-
 import { join } from "node:path";
 import { SettingsDefaultsManager } from "../../shared/SettingsDefaultsManager.js";
 import { parseSearchResponse } from "./contract.js";
@@ -37,7 +25,6 @@ export interface OpenCodeMessageSnapshot {
   parts?: Array<{ type: string; text?: string; ignored?: boolean }>;
 }
 
-/** The bits of the host context memindex actually reads. */
 export interface CoreContext {
   directory: string;
   client?: OpenCodeClient;
@@ -55,12 +42,8 @@ function resolveWorkerBaseUrl(): string {
 const WORKER_BASE_URL = resolveWorkerBaseUrl();
 const MAX_TOOL_RESPONSE_LENGTH = 1000;
 
-// Identifies these POSTs as coming from OpenCode. Without it the worker
-// attributes OpenCode sessions to its default platform source ("claude"), so
-// viewer badges and source-scoped session lookups are wrong (#3678).
 const PLATFORM_SOURCE = "opencode";
 
-// Built-in OpenCode names differ from the shared file-evidence vocabulary.
 const CAPTURE_TOOL_NAMES = new Map([
   ["read", "Read"],
   ["write", "Write"],
@@ -69,15 +52,12 @@ const CAPTURE_TOOL_NAMES = new Map([
 
 const JSON_HEADERS: Record<string, string> = { "Content-Type": "application/json" };
 
-// Every worker request is bounded, so a hung worker can neither hold a hook
-// open nor pile up pending requests inside OpenCode's process (plan-23 step 2).
 const WORKER_REQUEST_TIMEOUT_MS = 5_000;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** One POST attempt. Resolves true when the worker refused the connection (not running yet). */
 async function postToWorker(fetchImpl: typeof fetch, path: string, payload: string): Promise<boolean> {
   try {
     const response = await fetchImpl(`${WORKER_BASE_URL}${path}`, withWorkerAuth({
@@ -102,11 +82,8 @@ async function workerPost(path: string, body: Record<string, unknown>): Promise<
     ...body,
     platformSource: normalizePlatformSource(PLATFORM_SOURCE),
   });
-  // Retries reuse the fetch of the first attempt.
   const fetchImpl = fetch;
   if (await postToWorker(fetchImpl, path, payload)) {
-    // The worker may still be starting (see worker-retry.ts): retry in the
-    // background so no hook waits on it.
     void retryWhileRefused(() => postToWorker(fetchImpl, path, payload));
   }
 }
@@ -134,19 +111,12 @@ const contentSessionIdsByOpenCodeSessionId = new Map<string, string>();
 
 const MAX_SESSION_MAP_ENTRIES = 1000;
 
-// Memory context per OpenCode session: fetched on the session's first system
-// prompt build and reused for its later turns, as Claude Code injects once per
-// session. Compaction clears it, so the next build carries fresh context.
 interface CachedMemoryContext {
   request: Promise<string | null>;
-  /** When the fetch came back with nothing; set only for a failed fetch. */
   failedAt?: number;
 }
 const contextByOpenCodeSessionId = new Map<string, CachedMemoryContext>();
 
-// A failed context fetch is remembered this long before the next build tries
-// again: OpenCode builds a system prompt for every request, and a hung worker
-// would otherwise add the full request timeout to each one (plan-17 contract).
 const FAILED_CONTEXT_RETRY_MS = 60_000;
 
 function getOrCreateContentSessionId(openCodeSessionId: string): string {
@@ -167,30 +137,10 @@ function getOrCreateContentSessionId(openCodeSessionId: string): string {
   return contentSessionIdsByOpenCodeSessionId.get(openCodeSessionId)!;
 }
 
-/**
- * Resolves the stable local ID for all OpenCode activity without contacting the
- * worker. Session init means "a user prompt happened", not "ensure a session
- * row exists": observations and summarize create their own rows. Posting init
- * without a prompt manufactures a "[media prompt]" at prompt #1 and attributes
- * a preceding tool observation to it (#3803).
- */
 function resolveContentSessionId(openCodeSessionId: string): string {
   return getOrCreateContentSessionId(openCodeSessionId);
 }
 
-/**
- * Records a real user prompt with the worker. Every user prompt posts init,
- * matching the Claude Code path; the worker de-duplicates identical prompts
- * within its time window (#3803).
- *
- * The body carries the checkout, not a project key. `ctx.project?.name` is not
- * the repository (it resolves to "opencode" for every project), and resolving
- * the key here would mean a second copy of the identity rules (markers,
- * environments, git-remote slugs, worktree and submodule composites) inside
- * OpenCode's process. The worker keys the session with the same shared
- * resolver it applies to this plugin's observations, so init and capture
- * always agree.
- */
 async function initializeSessionForUserPrompt(
   openCodeSessionId: string,
   cwd: string,
@@ -211,12 +161,6 @@ function truncate(text: string): string {
     : text;
 }
 
-/**
- * The text of the session's latest completed assistant reply, for summarize's
- * last_assistant_message. OpenCode fires chat.message for the user's message,
- * so the reply is read from OpenCode's own message list when the session idles
- * or compacts. Empty when the client offers no message list or it fails.
- */
 async function latestAssistantText(
   client: unknown,
   openCodeSessionId: string,
@@ -245,38 +189,18 @@ async function latestAssistantText(
 }
 
 export interface MemIndexCore {
-  /**
-   * Capture every tool execution as an observation. This is the primary
-   * capture path (#2419). `args` are the tool arguments; OpenCode passes them
-   * on the hook input, never on the output (#3678).
-   */
   captureTool(input: {
     tool: string;
     sessionID: string;
     args?: Record<string, unknown>;
     output: string;
   }): Promise<void>;
-  /** Capture a real user prompt with session init. */
   captureUserPrompt(sessionID: string, promptText: string): Promise<void>;
-  /** Capture an assistant message as an observation. */
   captureAssistantMessage(sessionID: string, messageText: string): Promise<void>;
-  /**
-   * Summarize the session (compaction and idle both funnel here). The cached
-   * memory context is kept: only compaction drops it, through
-   * `forgetMemoryContext`. `lastAssistantMessage` is the reply when the host
-   * reports it; otherwise it is read back from the client's message list.
-   */
   captureSummary(sessionID: string, options?: { lastAssistantMessage?: string }): Promise<void>;
-  /** Drop the cached memory context so the next system prompt fetches it again (compaction). */
   forgetMemoryContext(sessionID: string): void;
-  /** Forget everything about a session the user deleted. */
   forgetSession(sessionID: string): void;
-  /**
-   * Memory context for a session's system prompt, cached once per session and
-   * re-fetched after a failure window. Returns null/empty when there is none.
-   */
   memoryContext(sessionID: string): Promise<string | null>;
-  /** The `memindex_search` tool body. */
   search(query: string): Promise<string>;
 }
 
@@ -293,7 +217,6 @@ export function createCore(ctx: CoreContext): MemIndexCore {
       if (oldestKey === undefined) break;
       contextByOpenCodeSessionId.delete(oldestKey);
     }
-    // The worker resolves the project keys from the checkout, as it does for init.
     const entry: CachedMemoryContext = {
       request: workerGetText(
         `/api/context/inject?cwd=${encodeURIComponent(cwd)}&platformSource=${PLATFORM_SOURCE}`,
@@ -315,7 +238,6 @@ export function createCore(ctx: CoreContext): MemIndexCore {
       contentSessionId,
       last_assistant_message:
         options.lastAssistantMessage ?? await latestAssistantText(ctx.client, sessionID, ctx.directory),
-      // The worker skips an excluded checkout; the plugin cannot check it.
       cwd: ctx.directory,
       platform_source: PLATFORM_SOURCE,
     });
@@ -324,9 +246,6 @@ export function createCore(ctx: CoreContext): MemIndexCore {
   return {
     async captureTool({ tool, sessionID, args, output }) {
       const contentSessionId = resolveContentSessionId(sessionID);
-      // apply_patch carries its patch as `patchText`, and the worker's file
-      // evidence reads `patch`. Renamed rather than copied, so the observer
-      // is not sent the whole patch twice.
       let toolInput: Record<string, unknown> = args || {};
       if (tool === "apply_patch" && typeof toolInput.patchText === "string") {
         const { patchText, ...otherArgs } = toolInput;
@@ -335,9 +254,6 @@ export function createCore(ctx: CoreContext): MemIndexCore {
       await workerPost("/api/sessions/observations", {
         contentSessionId,
         tool_name: CAPTURE_TOOL_NAMES.get(tool) ?? tool,
-        // Reading output.args instead shipped an empty tool_input for every
-        // observation, and the compressor dismissed them all — the "loads but
-        // captures nothing" symptom of #3678.
         tool_input: toolInput,
         tool_response: truncate(output || ""),
         cwd: ctx.directory,

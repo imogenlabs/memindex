@@ -3,12 +3,6 @@ import { SessionRoutes } from '../../../../src/services/worker/http/routes/Sessi
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 import type { Request, Response } from 'express';
 
-/**
- * Issue #4080, the wiring half: the store can reopen a completed row, but only
- * the session-init route may do it. This drives the real handler and stops at
- * its duplicate-prompt early return, which is reached AFTER session resolution
- * and before anything that would need a live generator.
- */
 type Row = { status: string; completed_at_epoch: number | null };
 
 function readRow(store: SessionStore, id: number): Row {
@@ -56,9 +50,6 @@ describe('session-init reopens a continued session (#4080)', () => {
   }
 
   it('a new prompt on a completed row puts it back to active', async () => {
-    // platform_source 'cursor' so the handler stops after saving the prompt
-    // instead of starting a generator — the reopen has already happened by
-    // then, and a live SDK agent is not what this cell is about.
     const id = store.createSDKSession('resumed', 'proj', 'first', undefined, 'cursor');
     store.saveUserPrompt('resumed', 1, 'first', id);
     store.markSessionCompleted(id);
@@ -77,11 +68,6 @@ describe('session-init reopens a continued session (#4080)', () => {
   });
 
   it('a DUPLICATE prompt leaves the completed row alone', async () => {
-    // Greptile's finding on this PR: the reopen used to run before the
-    // duplicate gate, so a retry of an already-saved prompt cleared the
-    // completion and then returned early — saving no prompt and starting no
-    // work that would ever finalize the session again. The row stayed
-    // 'active' for good, which is #2373's bug in the other direction.
     const id = store.createSDKSession('resumed', 'proj', 'hello', undefined, 'cursor');
     store.saveUserPrompt('resumed', 1, 'hello', id);
     store.markSessionCompleted(id);

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, expect, it } from 'bun:test';
 import { buildServerJobId } from '../../../src/server/jobs/job-id.js';
 import {

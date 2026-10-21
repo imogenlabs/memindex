@@ -44,9 +44,6 @@ interface BeforePromptBuildResult {
   appendSystemContext?: string;
 }
 
-// OpenClaw's PluginHookAfterToolCallEvent. A failed call reports its message in
-// `error`. `params` is required upstream, but a host build that omits it must
-// not throw here.
 interface AfterToolCallEvent {
   toolName: string;
   params?: Record<string, unknown>;
@@ -265,7 +262,7 @@ function workerWriteHeaders(): Record<string, string> {
         && Object.keys(env).some(key => /^(MEMINDEX_|AGENT_MEM_|CLAUDE_MEM_)/.test(key));
       const settings = nested ? env : doc;
       configured = names.map(name => settings?.[name]).find(value => typeof value === "string" && value);
-    } catch { /* Optional settings; use the default data folder. */ }
+    } catch { }
   }
   configured ||= defaultDir;
   const dataDir = configured === "~" ? homedir()
@@ -780,11 +777,6 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
     return null;
   }
 
-  // Centralized session-init POST. session_start, after_compaction, and
-  // before_agent_start each call this; the 2s dedup guard
-  // (shouldSkipDuplicatePromptInit) collapses the redundant inits a single
-  // user-message flow produces into one prompt record, while still ensuring a
-  // session is initialized even on flows that never reach before_agent_start.
   async function initSessionOnce(ctx: EventContext, promptText: string, via: string): Promise<void> {
     const { contentSessionId } = rememberSessionContext(ctx);
     const projectName = getProjectName(ctx);
@@ -850,7 +842,6 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
         .join("\n");
     }
 
-    // Ahead of any partial result, so the cap never cuts off why the call failed.
     if (typeof event.error === "string" && event.error.length > 0) {
       toolResponseText = [`Error: ${event.error}`, toolResponseText].filter(Boolean).join("\n");
     }
@@ -860,8 +851,6 @@ export default function memIndexPlugin(api: OpenClawPluginApi): void {
       toolResponseText = toolResponseText.slice(0, MAX_TOOL_RESPONSE_LENGTH);
     }
 
-    // Fall back to the process cwd when the event carries no workspaceDir, so a
-    // missing ctx field never silently drops a captured observation.
     const workspaceDir = ctx.workspaceDir || process.cwd();
     if (!ctx.workspaceDir) {
       api.logger.info(`[memindex] after_tool_call missing workspaceDir; using process.cwd(): session=${canonicalKey} tool=${toolName}`);

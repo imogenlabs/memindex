@@ -16,7 +16,6 @@ import { ingestObservation } from '../worker/http/shared.js';
 const AGENT_ID_IN_PATH =
   /agent-transcripts[/\\]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[/\\]|$)/i;
 
-/** Prefer the explicit watch field; fall back to `agent-transcripts/<uuid>/` in the path. */
 export function resolveWatchAgentId(watch: WatchTarget): string | undefined {
   const explicit = typeof watch.agentId === 'string' ? watch.agentId.trim() : '';
   if (explicit && explicit !== '*') return explicit;
@@ -24,12 +23,6 @@ export function resolveWatchAgentId(watch: WatchTarget): string | undefined {
   return match?.[1];
 }
 
-/**
- * The worker did not record a transcript turn's user prompt. The watcher
- * checkpoints at the start of that turn's line (or zstd frame) and retries it
- * from there, so the turn is replayed rather than its observations being filed
- * under no prompt, and nothing before it is sent twice.
- */
 export class TranscriptAnchorError extends Error {
   constructor(sessionId: string, cause: unknown) {
     super(`session init failed for transcript session ${sessionId}: ${cause instanceof Error ? cause.message : String(cause)}`);
@@ -38,7 +31,6 @@ export class TranscriptAnchorError extends Error {
   }
 }
 
-/** An observation declined before the worker accepted it must retain its line. */
 export class TranscriptObservationError extends Error {
   constructor(sessionId: string, cause: unknown) {
     super(`observation not accepted for transcript session ${sessionId}: ${cause instanceof Error ? cause.message : String(cause)}`);
@@ -47,12 +39,6 @@ export class TranscriptObservationError extends Error {
   }
 }
 
-/**
- * An event could not be written to the durable hook spool the worker drains:
- * an observation or summary of the standalone watcher, or any watcher's file
- * edit. The line is retried from its own position, like a turn whose prompt
- * was not recorded.
- */
 export class TranscriptSpoolError extends Error {
   constructor(sessionId: string, cause: unknown) {
     super(`transcript event not persisted for session ${sessionId}: ${cause instanceof Error ? cause.message : String(cause)}`);
@@ -61,11 +47,6 @@ export class TranscriptSpoolError extends Error {
   }
 }
 
-/**
- * How observations and summaries reach the worker. The worker's own watcher
- * ingests in-process; the standalone `transcript watch` command has no ingest
- * context, so it writes them to the hook spool the worker drains.
- */
 export type TranscriptObservationTransport = 'in-process' | 'spool';
 
 interface PendingTool {
@@ -84,53 +65,28 @@ interface SessionState {
   isSubagent?: boolean;
 }
 
-/**
- * What the watcher keeps per transcript file across restarts: the working
- * directory its session last reported, and the tool calls still waiting for
- * their results. Some hosts write the directory once, on the session's first
- * line (DeepSeek Harness), so a watcher that resumes mid-file would otherwise
- * never learn it; and a result retried after a restart still needs its tool's
- * name and input. The processor reads both as a fallback and updates them.
- * The real host session identity is re-read from the header on resume.
- */
 export interface TranscriptFileContext {
-  /** False once the path holds another file than the one this context was saved from. */
   isCurrent?: () => boolean;
   cwd?: string;
-  /** Outstanding tool calls by session key, then tool id: the file's newest MAX_PENDING_TOOLS_PER_FILE. */
   pendingTools?: Record<string, Record<string, { toolName: string; toolInput?: unknown }>>;
-  /** Real host identity from the header, including non-UUID session IDs. */
   sessionId?: string;
 }
 
-/** How many subagent rollouts the processor remembers past their last turn. */
 const MAX_REMEMBERED_SUBAGENT_SESSIONS = 4096;
 
-/**
- * Outstanding tool calls a file keeps, the newest: calls whose result never
- * comes (an interrupted turn, a schema with no matching result event) would
- * otherwise pile up in the watch state, inputs and all.
- */
 const MAX_PENDING_TOOLS_PER_FILE = 64;
 
 export class TranscriptEventProcessor {
   constructor(private observationTransport: TranscriptObservationTransport = 'in-process') {}
 
   private sessions = new Map<string, SessionState>();
-  /** Ownership is in-memory only; durable snapshots below contain each file's tools. */
   private fileContexts = new Set<TranscriptFileContext>();
   private fileSessionKeys = new WeakMap<TranscriptFileContext, Set<string>>();
   registerFileContext(file: TranscriptFileContext): void { this.fileContexts.add(file); }
 
   private pendingToolOwners = new WeakMap<PendingTool, TranscriptFileContext>();
-  /**
-   * Session keys of confirmed subagent rollouts. Codex ends a session per
-   * turn but marks the rollout only on its first line, so the marker has to
-   * outlive the turn state session_end drops. Oldest forgotten first.
-   */
   private subagentSessionKeys = new Set<string>();
 
-  /** A replaced transcript lends neither its outstanding tools nor its directory to the new file. */
   resetFileContext(file: TranscriptFileContext): void {
     for (const key of this.sessionKeysOf(file)) {
       const session = this.sessions.get(key);
@@ -141,7 +97,6 @@ export class TranscriptEventProcessor {
     file.sessionId = undefined;
   }
 
-  /** A transcript that is gone: its outstanding tool calls are dropped, and it lends none to other files. */
   retireFileContext(file: TranscriptFileContext): void {
     for (const key of this.sessionKeysOf(file)) {
       const tools = this.sessions.get(key)?.pendingTools;
@@ -199,12 +154,6 @@ export class TranscriptEventProcessor {
     }
   }
 
-  /**
-   * Learn a rollout's session context (cwd, subagent marker) from its first
-   * line without ingesting anything. A tail that resumes past that line (a
-   * worker restart, or startAtEnd on a rollout already running) never reads
-   * it otherwise, and a subagent-only watch would drop the whole rollout.
-   */
   async primeSessionContext(
     entry: unknown,
     watch: WatchTarget,
@@ -249,7 +198,6 @@ export class TranscriptEventProcessor {
     return session.cwd;
   }
 
-  /** The project this event names without asking git: its own field, or the watch's. */
   private resolveProjectWithoutGit(
     entry: unknown,
     watch: WatchTarget,
@@ -264,13 +212,6 @@ export class TranscriptEventProcessor {
     return watch.project;
   }
 
-  /**
-   * The project key git gives the session's directory, asked BEFORE this event
-   * touches any session state: git runs without blocking, and waiting for it in
-   * the middle of the event would let another file's events run in between.
-   * Looks at what the session will hold (its directory, or the file's saved
-   * one) and returns undefined whenever the event names its project itself.
-   */
   private async lookUpProjectFromGit(
     entry: unknown,
     watch: WatchTarget,
@@ -316,8 +257,6 @@ export class TranscriptEventProcessor {
         if (!session.pendingTools.has(id)) session.pendingTools.set(id, tool);
       }
     }
-    // After a restart the watcher resumes mid-file, past the line that carried
-    // the session's working directory: start from the one saved for the file.
     if (!session.cwd && file?.cwd) session.cwd = file.cwd;
     const cwd = this.resolveCwd(entry, watch, schema, event, session);
     if (cwd) session.cwd = cwd;
@@ -325,9 +264,6 @@ export class TranscriptEventProcessor {
       ?? (session.cwd ? projectFromGit : session.project);
     if (project) session.project = project;
 
-    // Codex writes the subagent marker on the first (session_meta) line, as an
-    // object; learn it from whichever line carries it so later ingest events
-    // can be gated. Its presence is the test, not its contents.
     if (watch.subagentSource && !session.isSubagent) {
       const marker = getValueByPath(entry, watch.subagentSource.path);
       if (marker !== undefined && marker !== null) {
@@ -336,10 +272,6 @@ export class TranscriptEventProcessor {
       }
     }
 
-    // When native hooks own top-level sessions, ingest only confirmed subagent
-    // rollouts. session_context still runs so a later marker line can flip the
-    // session on; session_end still runs so the suppressed session is dropped
-    // from the map instead of lingering.
     if (
       watch.subagentOnly &&
       !session.isSubagent &&
@@ -352,7 +284,6 @@ export class TranscriptEventProcessor {
     const fields = resolveFields(event.fields, entry, { watch, schema, session: session as unknown as Record<string, unknown> });
 
     if (event.action === 'session_context') this.applySessionContext(session, fields);
-    // Whatever directory the session now has is the file's, for the next restart.
     if (file && session.cwd) file.cwd = session.cwd;
 
     try {
@@ -366,9 +297,6 @@ export class TranscriptEventProcessor {
           }
           break;
         case 'user_message': {
-          // A user turn is anchored like a hook-captured prompt. Kept only in
-          // memory, it left the session at prompt 0, so the observer got a
-          // continuation with no user request and the batch was dropped (#3653).
           const prompt = this.resolveMessageText(fields.message) ?? this.resolveMessageText(fields.prompt);
           if (prompt) await this.anchorUserPrompt(session, prompt);
           break;
@@ -399,12 +327,6 @@ export class TranscriptEventProcessor {
     }
   }
 
-  /**
-   * Records the session's outstanding tool calls that this file made in the
-   * file's durable snapshot (saved with the watch state), and keeps only the
-   * file's newest MAX_PENDING_TOOLS_PER_FILE: older ones are forgotten here
-   * and in the session.
-   */
   private snapshotPendingTools(file: TranscriptFileContext, session: SessionState, sessionKey: string, sessionEnded: boolean): void {
     const pending: Record<string, PendingTool> = sessionEnded ? {} : { ...file.pendingTools?.[sessionKey] };
     for (const [id, tool] of session.pendingTools ?? []) {
@@ -413,7 +335,6 @@ export class TranscriptEventProcessor {
     file.pendingTools = { ...file.pendingTools, [sessionKey]: pending };
     if (Object.keys(pending).length === 0) delete file.pendingTools[sessionKey];
 
-    // Oldest first: a snapshot keeps its keys in insertion order.
     const held = Object.entries(file.pendingTools).flatMap(([key, tools]) => Object.keys(tools).map(id => [key, id] as const));
     for (const [key, id] of held.slice(0, Math.max(0, held.length - MAX_PENDING_TOOLS_PER_FILE))) {
       const tools = file.pendingTools[key];
@@ -432,11 +353,6 @@ export class TranscriptEventProcessor {
     if (project) session.project = project;
   }
 
-  /**
-   * Normalize a message field to text. Transcripts that store messages as
-   * content-block arrays (e.g. DeepSeek Harness assistant messages with
-   * reasoning/text blocks) are joined by newline; strings pass through.
-   */
   private resolveMessageText(value: unknown): string | undefined {
     if (typeof value === 'string') return value;
     if (!Array.isArray(value)) return undefined;
@@ -454,13 +370,6 @@ export class TranscriptEventProcessor {
     await this.anchorUserPrompt(session, prompt);
   }
 
-  /**
-   * Record the turn's user prompt through the init path the hooks use, so the
-   * worker has a user_prompts row for it. A prompt the worker did not record
-   * (unreachable, a 429/5xx reply, no budget) throws TranscriptAnchorError:
-   * the watcher then checkpoints at this turn's line and retries it, instead
-   * of its observations being filed under no prompt.
-   */
   private async anchorUserPrompt(session: SessionState, prompt: string): Promise<void> {
     if (prompt) {
       session.lastUserMessage = prompt;
@@ -483,13 +392,6 @@ export class TranscriptEventProcessor {
     }
   }
 
-  /**
-   * A turn of a session whose working directory is not known yet is skipped.
-   * The worker's own directory is not a stand-in: it would key the prompt or
-   * observation to the worker's own data dir (`.memindex`) and check project
-   * exclusions against it. Once the session or its file reports a directory,
-   * its turns go through.
-   */
   private skipWithoutCwd(session: SessionState, what: string): void {
     logger.debug('TRANSCRIPT', `Skipping a ${what}: the session has no known working directory yet`, {
       sessionId: session.sessionId,
@@ -540,10 +442,6 @@ export class TranscriptEventProcessor {
       ? (toolId ? fileTools?.[toolId] : undefined) ?? (cached && this.pendingToolOwners.get(cached) === file ? cached : undefined)
       : cached;
     if (!pending && file && toolId) {
-      // A result can land in another file of the same session. Its tool call is
-      // borrowed only from a single holder that still is the file it was saved
-      // from: two holders of one id are not guessed between. The id is checked
-      // first, since isCurrent() stats the file.
       const candidates = Array.from(this.fileContexts).flatMap(context => {
         const tool = context.pendingTools?.[this.getSessionKey(watch, session.sessionId)]?.[toolId];
         return tool && context.isCurrent?.() !== false ? [{ context, tool }] : [];
@@ -610,8 +508,6 @@ export class TranscriptEventProcessor {
       const result = await ingestObservation(payload, { markHandedOff: () => { accepted = true; } });
       if (!result.ok) throw new Error(result.reason);
     } catch (error) {
-      // A generator kick can fail after queueObservation accepted the event.
-      // That event is already owned by the worker and must not be replayed.
       if (accepted) {
         logger.warn('TRANSCRIPT', 'Observation accepted before generator kick failed', {
           sessionId: session.sessionId,
@@ -639,8 +535,6 @@ export class TranscriptEventProcessor {
         platform: session.platformSource
       });
     } catch (error) {
-      // The inputs are checked above, so what throws is the spool write: the
-      // line is retried rather than its edit lost.
       throw new TranscriptSpoolError(session.sessionId, error);
     }
   }
@@ -682,8 +576,6 @@ export class TranscriptEventProcessor {
   }
 
   private async handleSessionEnd(session: SessionState, watch: WatchTarget): Promise<void> {
-    // A suppressed top-level session reaches here only to be cleaned up; its
-    // summary and context belong to the native hooks, not the transcript watch.
     if (!watch.subagentOnly || session.isSubagent) {
       await this.queueSummary(session);
       await this.updateContext(session, watch);
@@ -695,7 +587,6 @@ export class TranscriptEventProcessor {
 
   private async queueSummary(session: SessionState): Promise<void> {
     if (this.observationTransport === 'spool') {
-      // Spooled after the session's observations, which the drain hands over first.
       try {
         spoolHookEvent('summarize', {
           contentSessionId: session.sessionId,
@@ -716,7 +607,6 @@ export class TranscriptEventProcessor {
       contentSessionId: session.sessionId,
       last_assistant_message: lastAssistantMessage,
       platformSource: session.platformSource,
-      // Lets the worker skip a session in an excluded project; sent only when known.
       ...(session.cwd ? { cwd: session.cwd } : {}),
     });
 

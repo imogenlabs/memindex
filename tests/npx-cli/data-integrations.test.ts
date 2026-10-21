@@ -3,8 +3,6 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join } from 'node:path';
 import { createCliFixture } from './data-cli-fixture.js';
 
-// Execute src/npx-cli/index.ts in its distributed package layout.
-
 let fixture: ReturnType<typeof createCliFixture>;
 
 beforeEach(() => { fixture = createCliFixture(); });
@@ -18,7 +16,6 @@ function write(file: string, content: string | object): void {
 function read(file: string): string { return readFileSync(file, 'utf8'); }
 function json(file: string): any { return JSON.parse(read(file)); }
 
-// The installer only records these paths; it must never launch a worker.
 function pluginFixture(): Record<string, string> {
   const root = join(fixture.root, 'installed-plugin');
   write(join(root, 'scripts', 'worker-service.cjs'), 'throw new Error("installer launched worker");');

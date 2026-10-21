@@ -5,7 +5,6 @@ import { logger } from './logger.js';
 
 export interface WorktreeInfo {
   isWorktree: boolean;
-  /** Nests under a superproject like a worktree nests under its parent (#2842). */
   isSubmodule: boolean;
   worktreeName: string | null;
   parentRepoPath: string | null;
@@ -64,9 +63,6 @@ export function detectWorktree(cwd: string): WorktreeInfo {
     };
   }
 
-  // Submodules point at `<super>/.git/modules/<name>`, which the worktrees
-  // pattern never matched — they resolved to their own leaf name, a new empty
-  // project, so context injection reported "no memory yet" (#2842).
   const submoduleMatch = gitdirPath.match(/^(.+)[/\\]\.git[/\\]modules[/\\](.+)$/);
   if (submoduleMatch) {
     const parentRepoPath = submoduleMatch[1];

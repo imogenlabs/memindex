@@ -1,8 +1,3 @@
-/**
- * T3 Code delegates turns to native providers. Register their real plugins,
- * so hooks, project-scoped context and MCP search use the same capture path
- * as the CLI. No T3 database writes or duplicate transcript ingestion.
- */
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -30,7 +25,6 @@ export interface T3CodeProvider {
 export interface T3CodeOptions {
   settingsPath?: string;
   environment?: NodeJS.ProcessEnv;
-  /** Allows fixture CLIs in tests; production uses the native executable. */
   spawn?: (provider: T3CodeProvider, args: string[]) => SpawnSyncReturns<string>;
 }
 
@@ -65,7 +59,6 @@ function stringSetting(config: Document, key: string): string {
 }
 
 function managedCodexCommand(settingsPath: string): string {
-  // T3's CodexInstallation acquires tools/codex/<active version>/bin/codex.
   const root = join(dirname(dirname(settingsPath)), 'tools', 'codex');
   const active = readDocument(join(root, 'active.json'));
   if (typeof active.version !== 'string' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(active.version)) {
@@ -76,7 +69,6 @@ function managedCodexCommand(settingsPath: string): string {
   return command;
 }
 
-/** Explicit instances win over legacy providers, including disabled entries. */
 export function discoverT3CodeProviders(settingsPath: string, baseEnv: NodeJS.ProcessEnv = process.env, forRemoval = false): T3CodeProvider[] {
   const settings = readDocument(settingsPath);
   const instances = settings.providerInstances ?? {};
@@ -91,7 +83,6 @@ export function discoverT3CodeProviders(settingsPath: string, baseEnv: NodeJS.Pr
     if (!isRecord(legacy[driver])) throw new Error(`Invalid T3 Code ${driver} settings.`);
     entries.push([driver, { driver, config: legacy[driver] }]);
   }
-  // A newly initialized settings document may not yet persist provider defaults.
   if (entries.length === 0 && Object.keys(legacy).length === 0) entries.push(['codex', { driver: 'codex' }]);
 
   const providers: T3CodeProvider[] = [];
@@ -109,8 +100,6 @@ export function discoverT3CodeProviders(settingsPath: string, baseEnv: NodeJS.Pr
       if (!isRecord(variable) || typeof variable.name !== 'string' || typeof variable.value !== 'string') {
         throw new Error(`Invalid environment variable for T3 Code provider ${id}`);
       }
-      // Plugin installation needs no model credentials. T3 resolves redacted
-      // credentials from its own store when it actually launches the provider.
       if (variable.sensitive !== true && variable.valueRedacted !== true) environment[variable.name] = variable.value;
     }
     const managed = driver === 'codex' && config.setupMode === 'managed';
@@ -118,8 +107,6 @@ export function discoverT3CodeProviders(settingsPath: string, baseEnv: NodeJS.Pr
     const homeValue = stringSetting(config, 'homePath').trim()
       || (!managed ? environment[homeVariable]?.trim() : '')
       || join(homedir(), driver === 'codex' ? '.codex' : '.claude');
-    // Codex shadow homes share config.toml and plugins with this source home.
-    // Install into the source, never create a shadow config that blocks T3's links.
     const homePath = resolve(expandPath(homeValue));
     environment[homeVariable] = homePath;
     let command = expandPath(stringSetting(config, 'binaryPath').trim() || (driver === 'codex' ? 'codex' : 'claude'));
@@ -214,8 +201,6 @@ function pluginAssetsPresent(provider: T3CodeProvider, spawn: NonNullable<T3Code
     if (!Array.isArray(entries)) return false;
     const plugin = entries.find(value => isRecord(value) && value.id === CLAUDE_PLUGIN && value.scope === 'user');
     if (isRecord(plugin)) {
-      // Directory marketplaces load their live folder, even when the registry
-      // retains a historical cache path. Ask the CLI for the effective root.
       if (typeof plugin.readFromFolder === 'string') pluginPath = plugin.readFromFolder;
       else if (typeof plugin.installPath === 'string') pluginPath = plugin.installPath;
     }
@@ -234,7 +219,6 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
     }
     const providers = discoverT3CodeProviders(t3CodeSettingsPath(options), options.environment);
     if (providers.length === 0) throw new Error('No enabled Codex or Claude Code provider found in T3 Code settings.');
-    // Refuse incompatible launch flags before changing any provider home.
     providers.forEach(assertT3CodePluginLoading);
     const spawn = options.spawn ?? spawnProvider;
     const installed = new Set<string>();
@@ -250,20 +234,16 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
           const knownPath = join(provider.homePath, 'plugins', 'known_marketplaces.json');
           const known = existsSync(knownPath) ? readDocument(knownPath) : {};
           const marketplace = known['memindex'];
-          // The main installer already registers the default Claude home.
           if (!isRecord(marketplace)) {
             runProvider(provider, ['plugin', 'marketplace', 'add', root], spawn);
           } else if (marketplace.installLocation !== root
             && (!isRecord(marketplace.source) || (!['imogenlabs/memindex'].includes(String(marketplace.source.repo)) && marketplace.source.path !== root))) {
             throw new Error('The memindex marketplace points to another source. Repair its registration with the main MemIndex installer.');
           } else if (marketplace.installLocation !== root) {
-            // Keep other marketplace entries and installed plugins intact while
-            // redirecting this provider to the bundle validated above.
             known['memindex'] = { ...marketplace, source: { source: 'directory', path: root }, installLocation: root, lastUpdated: new Date().toISOString() };
             writeJsonFileAtomic(knownPath, known);
           }
           runProvider(provider, ['plugin', 'install', CLAUDE_PLUGIN, '--scope', 'user'], spawn);
-          // Claude returns a failure for `plugin enable` when already enabled.
           if (!pluginEnabled(provider)) runProvider(provider, ['plugin', 'enable', CLAUDE_PLUGIN, '--scope', 'user'], spawn);
         }
         installed.add(key);
@@ -282,7 +262,6 @@ export async function installT3Code(marketplaceRoot: string, options: T3CodeOpti
   }
 }
 
-/** Disable only MemIndex; native homes may also be shared with the CLI. */
 export function uninstallT3Code(options: T3CodeOptions = {}): number {
   const file = t3CodeSettingsPath(options);
   if (!existsSync(file)) return 0;

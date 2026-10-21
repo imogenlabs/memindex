@@ -360,7 +360,6 @@ describe('describeSaveFailure', () => {
     await saveSettings(edited as never, deps, edited as never);
 
     expect(bodies).toEqual([{ MEMINDEX_CONTEXT_OBSERVATIONS: '80' }, {}]);
-    // Local state still holds the whole form, so the next save diffs against it.
     expect(saved).toEqual(edited);
   });
 

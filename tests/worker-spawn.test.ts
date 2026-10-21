@@ -5,9 +5,6 @@ import { tmpdir } from 'os';
 import path from 'path';
 
 const TEST_PORT = 38877;
-// Phase 6 (worker-restart plan): a unique temp dir, NOT a fixed path in the
-// user's home directory — concurrent runs can't collide and nothing lands
-// near the real ~/.memindex.
 const TEST_DATA_DIR = mkdtempSync(path.join(tmpdir(), 'memindex-worker-spawn-'));
 const TEST_PID_FILE = path.join(TEST_DATA_DIR, 'worker.pid');
 const WORKER_SCRIPT = path.join(__dirname, '../plugin/scripts/worker-service.cjs');
@@ -53,8 +50,6 @@ describe('Worker Self-Spawn CLI', () => {
   });
 
   describe('status command', () => {
-    // The spawned CLI must be pointed at the isolated temp dir explicitly so
-    // it never reads (or stale-cleans) the real ~/.memindex/worker.pid.
     it('should report worker status in expected format', async () => {
       const output = runWorkerCommand('status', { MEMINDEX_DATA_DIR: TEST_DATA_DIR });
       expect(output.includes('running')).toBe(true);

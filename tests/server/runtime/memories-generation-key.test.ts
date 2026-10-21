@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import type pg from 'pg';
 import { Server } from '../../../src/services/server/Server.js';

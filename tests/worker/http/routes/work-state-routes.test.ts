@@ -1,7 +1,3 @@
-// POST /api/work-state/entries appends one entry under the checkout's primary
-// project key and answers with what is still open in the list; GET /api/work-state
-// reads every key the checkout reads. These are what the work_state_write and
-// work_state_read MCP tools call with the session's cwd.
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';

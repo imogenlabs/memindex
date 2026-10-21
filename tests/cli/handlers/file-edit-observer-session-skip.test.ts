@@ -27,8 +27,6 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => ({ MEMINDEX_EXCLUDED_PROJECTS: '' }),
 }));
 
-// FileEdit spools and exits: no awaited worker call on any path. The nudge is
-// recorded separately (fire-and-forget).
 const nudgeLog: string[] = [];
 mock.module('../../../src/shared/worker-utils.js', () => ({
   ...realWorkerUtilsSnapshot,

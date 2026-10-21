@@ -3,15 +3,6 @@ import { logger } from '../../../../src/utils/logger.js';
 import { handleGeneratorExit } from '../../../../src/services/worker/session/GeneratorExitHandler.js';
 import type { ActiveSession } from '../../../../src/services/worker-types.js';
 
-/**
- * #2756 — direct unit coverage of handleGeneratorExit's reason-branching.
- * getSdkProcessForSession (imported from the REAL process-registry.js, not
- * mocked) naturally returns undefined for these fake sessionDbIds — nothing
- * is ever registered under them in the shared singleton — so
- * ensureSdkProcessExit is skipped exactly like a generator that never
- * spawned a subprocess (the parked-in-waitForSlot case this exists for).
- */
-
 let loggerSpies: ReturnType<typeof spyOn>[] = [];
 
 beforeEach(() => {
@@ -37,7 +28,7 @@ function makeSession(sessionDbId: number): ActiveSession {
     platformSource: 'claude-code',
     userPrompt: 'test prompt',
     abortController: new AbortController(),
-    generatorPromise: Promise.resolve(), // pre-exit placeholder; handleGeneratorExit always nulls it
+    generatorPromise: Promise.resolve(),
     lastPromptNumber: 1,
     startTime: Date.now(),
     cumulativeInputTokens: 0,

@@ -51,7 +51,6 @@ import { withWorkerRestartOnRefusedConnection } from './worker-restart.js';
 import { progressiveSearchToolError } from '../shared/progressive-search.js';
 import { formatMcpPayload, formatWorkerMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
 
-/** This server's checkout (Claude Code starts it in the workspace), resolved once. */
 let workspaceCheckout: ProjectContext | null = null;
 function currentCheckout(): ProjectContext {
   workspaceCheckout ??= getProjectContext(process.cwd());
@@ -69,11 +68,6 @@ const mcpServerDir = (() => {
     return process.cwd();
   }
 })();
-// Prefer the canonical marketplace copy of the worker bundle (same
-// marketplace-first candidates as the hook launcher) over this server's own
-// directory: an MCP server still running out of a stale plugin cache dir
-// would otherwise auto-spawn a stale worker. The own-dir resolution stays as
-// the fallback for installs without a marketplace copy.
 const WORKER_SCRIPT_PATH = resolveWorkerScriptPath() ?? resolve(mcpServerDir, 'worker-service.cjs');
 
 function errorIfWorkerScriptMissing(): void {
@@ -91,7 +85,6 @@ interface WorkerCallOptions {
   query?: Record<string, any>;
   body?: Record<string, any>;
   text?: boolean;
-  /** Long corpus work: read the worker's SSE heartbeat stream instead of one JSON reply. */
   streamCorpusProgress?: boolean;
 }
 
@@ -112,8 +105,6 @@ async function callWorker(endpoint: string, opts: WorkerCallOptions = {}): Promi
   logger.debug('SYSTEM', '→ Worker API', undefined, { endpoint });
 
   try {
-    // The worker can exit while this server runs (idle exit, a crash,
-    // `memindex stop`); a refused connection starts it once and resends.
     return await withWorkerRestartOnRefusedConnection(
       () => requestWorker(endpoint, opts),
       startWorkerAfterRefusedConnection,
@@ -161,11 +152,6 @@ async function requestWorker(endpoint: string, opts: WorkerCallOptions): Promise
   return formatWorkerMcpResponse(workerResultPurpose(endpoint, Boolean(opts.body)), await response.json());
 }
 
-/**
- * Start the worker after it refused a tool call. Same rule as startup: with
- * MEMINDEX_RUNTIME=server the MCP server never starts it, and
- * ensureWorkerStarted itself honors MEMINDEX_WORKER_AUTOSTART=false.
- */
 async function startWorkerAfterRefusedConnection(): Promise<boolean> {
   if (selectRuntime() === 'server') return false;
   return ensureWorkerConnection();
@@ -181,19 +167,9 @@ async function verifyWorkerConnection(): Promise<boolean> {
   }
 }
 
-// Phase 8 — runtime selection for MCP tools.
-// In server mode, observation_* tools talk to the server `/v1`
-// endpoints via the SAME ServerClient hooks use. This guarantees we
-// share the REST core for writes and searches; we never duplicate the
-// event-insert + outbox + enqueue logic on the MCP side.
-//
-// We deliberately resolve the runtime per-call (cheap; reads cached
-// settings) so the user can flip MEMINDEX_RUNTIME without restarting
-// the MCP server.
 type ServerToolContext = ServerRuntimeContext;
 
 interface ServerUnavailable {
-  // Phase 1a (SDK rename): canonical runtime literal is `'server'`.
   runtime: 'server';
   available: false;
   reason: string;
@@ -207,9 +183,6 @@ type ServerResolution = ServerAvailable | ServerUnavailable;
 
 function resolveServerToolContext(): ServerResolution | null {
   const runtime: SelectedRuntime = selectRuntime();
-  // Phase 1a (SDK rename): canonical runtime literal is `'server'`.
-  // `selectRuntime()` accepts legacy `'server-beta'` settings and returns
-  // `'server'` for either.
   if (runtime !== 'server') {
     return null;
   }
@@ -361,8 +334,6 @@ const handleObservationSearch = wrapHandler('observation_search', async (args: O
 
 interface ObservationContextArgs {
   projectId?: string;
-  // Optional: omit for "recent" (recency-ordered) context instead of a
-  // relevance-ranked search (plan-24 step 4, #2991).
   query?: string;
   limit?: number;
   platformSource?: string | null;
@@ -478,11 +449,6 @@ async function ensureWorkerConnection(): Promise<boolean> {
   }
 }
 
-// Plan mode lets an MCP tool run without a prompt only when it declares
-// readOnlyHint (#3483). The File Read Gate sends Claude to smart_outline,
-// smart_unfold and get_observations, so those must work in plan mode too.
-// Tools that write (work_state_write, observation_add, the corpus builders and
-// query_corpus, which appends to the corpus session) keep prompting.
 function treeSitterUnavailableResult(toolName: string) {
   return {
     content: [{
@@ -600,19 +566,6 @@ Optional mem_search guided mode provides the same disclosure order with continua
     },
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => {
-      // In server-beta runtime the local worker /api/search reads the local SQLite via
-      // the Chroma-backed SearchOrchestrator. When the install runs server-beta (where
-      // generated observations live in Postgres, not local SQLite) and Chroma is not
-      // configured, observation text queries return empty — so `search` silently yields
-      // 0 observations even though the data is in PG.
-      //
-      // Route to the PG-backed /v1/search (same path as observation_search) ONLY when it
-      // can serve the request faithfully: server-beta is available, there is a text query,
-      // the result type is observations (or unspecified), and no filter /v1/search cannot
-      // honor is set. /v1/search is observations-only and takes only { projectId, query,
-      // limit } — so prompt/session-typed queries and platformSource/project/obs_type/date/
-      // offset/orderBy filters must keep the worker path (which applies them), otherwise we
-      // would silently drop the filter or mis-route the query.
       const sb = resolveServerToolContext();
       const hasText = typeof args?.query === 'string' && args.query.trim().length > 0;
       const typeIsObservations = args?.type === undefined || args?.type === 'observations';
@@ -754,7 +707,6 @@ Optional mem_search guided mode provides the same disclosure order with continua
     annotations: READ_ONLY_TOOL_ANNOTATIONS,
     handler: async (args: any) => handleSessionStartContext(args ?? {}),
   },
-  // Phase 8 — observation_* tools backed by server REST core.
   {
     name: 'observation_add',
     description: 'Insert a manual observation directly into server storage. Calls /v1/memories — does NOT enqueue generation. Server runtime only. Params: content (required), projectId (optional, falls back to settings), serverSessionId, kind, metadata.',
@@ -1074,7 +1026,7 @@ const server = new Server(
   },
   {
     capabilities: {
-      tools: {},  // Exposes tools capability (handled by ListToolsRequestSchema and CallToolRequestSchema)
+      tools: {},
     },
   }
 );
@@ -1225,12 +1177,6 @@ async function main() {
   startParentHeartbeat();
 
   setTimeout(async () => {
-    // Phase 8 — when MEMINDEX_RUNTIME=server (or legacy `server-beta`,
-    // normalized to `'server'` by selectRuntime), MCP must NOT auto-start
-    // the worker. observation_* tools talk to the server runtime directly;
-    // the legacy worker-backed tools (search/timeline/get_observations)
-    // will simply error with a helpful message until the user switches
-    // runtime.
     if (selectRuntime() === 'server') {
       logger.info('SYSTEM', 'MCP runtime=server — skipping worker auto-start', undefined, {});
       return;

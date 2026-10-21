@@ -10,18 +10,6 @@ function expandLeadingTilde(filePath: string): string {
   return filePath;
 }
 
-/**
- * Resolve a caller-supplied path and refuse anything that escapes the workspace.
- *
- * smart_unfold / smart_outline / smart_search used to `resolve()` the argument
- * with no containment check, so an MCP call could read ~/.ssh/id_rsa (and any
- * other file the OS user can read). path.resolve() is lexical only — it does
- * not follow symlinks — so both sides are realpath'd before the comparison.
- * Missing targets fall back to the lexical path so the caller still gets a
- * natural ENOENT, but only after the lexical path itself is known not to escape.
- *
- * Upstream issue 3861, from before the fork.
- */
 export async function resolveWithinWorkspace(
   filePath: string,
   workspaceCwd: string = process.cwd(),

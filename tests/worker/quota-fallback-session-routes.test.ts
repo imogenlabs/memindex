@@ -8,16 +8,6 @@ import { setClaudeFallbackReadinessForTesting } from '../../src/shared/claude-fa
 
 const { SessionRoutes } = await import('../../src/services/worker/http/routes/SessionRoutes.js');
 
-/**
- * Drives the real SessionRoutes generator lifecycle (dispatch, admission, the
- * exit handling, and the periodic resume sweep) with fake provider agents, the
- * same harness shape as overflow-recycle-resume.test.ts. Settings are pinned
- * with env vars, which SettingsDefaultsManager applies last.
- *
- * Quota-paused work has no resume of its own: the worker's periodic sweep
- * (SessionRoutes.resumePendingSessions, once a minute) paces itself on the
- * provider dispatch returns, so it restarts the work wherever it can run.
- */
 const ENV_KEYS = [
   'MEMINDEX_PROVIDER',
   'MEMINDEX_GEMINI_API_KEY',
@@ -59,12 +49,10 @@ function makeSession(): ActiveSession {
   };
 }
 
-/** Let deferred starts run. */
 function nextTick(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 5));
 }
 
-/** A generator that stays alive, as a real one does while it consumes work. */
 function hang(): Promise<void> {
   return new Promise<void>(() => {});
 }
@@ -83,8 +71,6 @@ function buildRoutes(session: ActiveSession, agents: FakeAgents) {
     removeSessionImmediate: () => {
       active = undefined;
     },
-    // The sweep's view of SessionManager: a paused session with buffered work
-    // and no generator (the real filter also skips pending timers).
     getResumableSessionIds: () => (
       active && !active.generatorPromise && ['quota', 'rate_limit'].includes(active.pausedReason ?? '')
         ? [active.sessionDbId]
@@ -114,18 +100,12 @@ describe('quota fallback in SessionRoutes', () => {
     Object.assign(process.env, { MEMINDEX_OPENROUTER_API_KEY: '', MEMINDEX_TIER_ROUTING_ENABLED: 'false' }, env);
   }
 
-  /** Run the periodic sweep, as the worker does once a minute, and let any start it schedules run. */
   async function sweep(routes: InstanceType<typeof SessionRoutes>): Promise<number> {
     const scheduled = routes.resumePendingSessions('periodic-resume');
     await nextTick();
     return scheduled;
   }
 
-  /**
-   * The sweep scheduled nothing. Start counts alone cannot show this: a resume
-   * dispatched to a held provider is refused by admission and starts nothing,
-   * so the skip line is what would give it away.
-   */
   async function expectNoResume(routes: InstanceType<typeof SessionRoutes>): Promise<void> {
     expect(await sweep(routes)).toBe(0);
     expect(infoLines.filter(line => line.startsWith('Generator auto-starting (periodic-resume'))).toEqual([]);
@@ -143,7 +123,6 @@ describe('quota fallback in SessionRoutes', () => {
     resetQuotaCooldownsForTesting();
     resetDependencyStatusesForTesting();
     resetQuotaFallbackStateForTesting();
-    // A Claude login exists, so Claude can take fallback work.
     previousClaudeReadiness = setClaudeFallbackReadinessForTesting(() => true);
     infoLines = [];
     warnLines = [];
@@ -166,7 +145,6 @@ describe('quota fallback in SessionRoutes', () => {
     resetQuotaFallbackStateForTesting();
   });
 
-  // The quota breaker is process-global; see overflow-recycle-resume.test.ts.
   afterAll(() => {
     resetQuotaCooldownsForTesting();
   });
@@ -273,8 +251,6 @@ describe('quota fallback in SessionRoutes', () => {
   });
 
   it("resumes a fallback run's own quota exit on the primary once the primary has recovered", async () => {
-    // A generator keeps running on the fallback after the primary recovers
-    // elsewhere; when it then hits its own quota, the primary can take the work.
     pin(GEMINI_WITH_CLAUDE_FALLBACK);
     recordQuotaExhausted('gemini', 'Daily limit reached');
     const session = makeSession();
@@ -284,7 +260,7 @@ describe('quota fallback in SessionRoutes', () => {
       gemini: async () => { geminiStarts += 1; await hang(); },
       claude: async (s) => {
         claudeStarts += 1;
-        clearQuotaCooldown('gemini'); // another session's gemini probe succeeded meanwhile
+        clearQuotaCooldown('gemini');
         s.abortReason = 'quota:seven_day';
       },
     });

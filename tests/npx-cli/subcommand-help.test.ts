@@ -6,8 +6,6 @@ import { removeTree } from '../../src/shared/safe-remove.js';
 
 const repoRoot = join(__dirname, '..', '..');
 
-// printHelp() reads the package version relative to dist/npx-cli/, so run a
-// bundle laid out like the published package instead of the TypeScript source.
 const packageRoot = mkdtempSync(join(repoRoot, '.tmp-help-pkg-'));
 const cliEntry = join(packageRoot, 'dist', 'npx-cli', 'index.js');
 
@@ -27,7 +25,6 @@ afterAll(() => {
 });
 
 function runCli(args: string[]) {
-  // Isolated HOME so a regression that runs the real command cannot touch a real install.
   const home = mkdtempSync(join(packageRoot, 'home-'));
   try {
     const result = spawnSync(process.execPath, [cliEntry, ...args], {
@@ -37,7 +34,6 @@ function runCli(args: string[]) {
       cwd: home,
       env: { ...process.env, HOME: home, USERPROFILE: home, MEMINDEX_DATA_DIR: join(home, '.memindex') },
     });
-    // Bun itself creates ~/.bun (and ~/Library on macOS) for its runtime cache; that is not CLI output.
     return { ...result, homeEntries: readdirSync(home).filter((entry) => entry !== '.bun' && entry !== 'Library') };
   } finally {
     removeTree(home, packageRoot);

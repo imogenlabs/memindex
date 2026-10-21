@@ -11,37 +11,18 @@ import { preparePiExtensionBuild, preflightDshAttribution, DSH_PLUGIN_BUILD_OPTI
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Map every __dirname/__filename in the bundled body to runtime-computed
-// globals, applied by esbuild BEFORE minification. Any absolute build-machine
-// path a dependency would otherwise inline becomes a reference to the banner
-// values below, so nothing needs to be rewritten after emit. This replaces the
-// old post-build regex rewrite (stripHardcodedDirname), which swept a 2.6 MB
-// minified bundle and could delete a top-level declaration — the worker then
-// died with an unhandled "ReferenceError: <name> is not defined". See
-// assertBundleIntegrity.
 const DIRNAME_DEFINE = {
   '__dirname': '__CM_DIRNAME__',
   '__filename': '__CM_FILENAME__',
 };
 
-// Declares the globals DIRNAME_DEFINE maps to. `define` never rewrites banner
-// text, so these lines still read Node's native __dirname/__filename (present
-// in every CJS module) and fall back to argv[1] when the bundle is the process
-// entrypoint under Bun.
 const DIRNAME_BANNER = [
   'var __CM_FILENAME__ = typeof __filename !== "undefined" ? __filename : require("node:path").resolve(process.argv[1] || "");',
   'var __CM_DIRNAME__ = typeof __dirname !== "undefined" ? __dirname : require("node:path").dirname(__CM_FILENAME__);',
 ];
 
-// Emit an external source map (names only, no inlined source text) next to each
-// bundle. Bun and Node symbolicate stack traces against the adjacent .map, so a
-// worker crash names the real symbol instead of a two-letter minified id.
 const SOURCEMAP_OPTS = { sourcemap: true, sourcesContent: false };
 
-// A bundle must parse and must not carry an absolute build path. esbuild emits a
-// closed, self-consistent module graph and we now ship it verbatim, so either
-// failure means a real regression — fail the build rather than ship a bundle
-// that throws at load or leaks the builder's filesystem layout.
 function assertBundleIntegrity(filePath) {
   const content = fs.readFileSync(filePath, 'utf-8');
   try {
@@ -49,12 +30,6 @@ function assertBundleIntegrity(filePath) {
   } catch (err) {
     throw new Error(`${filePath} does not parse after build (${err.message}). Refusing to ship a corrupt bundle.`);
   }
-  // esbuild's ESM __dirname inlining (the leak the old rewrite existed for)
-  // emits the absolute directory of a bundled module — always under the
-  // checkout's node_modules/ or src/. Match those exact prefixes, not any
-  // substring of the checkout path, so a legitimate runtime path that merely
-  // shares an ancestor of the build dir (e.g. Bun's /home/linuxbrew/.bun/bin/bun
-  // when building from /home) is never misread as a leak.
   const buildDir = process.cwd();
   const leaked = ['node_modules', 'src']
     .map((dir) => buildDir + path.sep + dir + path.sep)
@@ -91,24 +66,8 @@ const TRANSCRIPT_WATCHER = {
   source: 'src/services/transcripts/transcript-watcher-entry.ts'
 };
 
-/**
- * Rule A canonical-template manifest: maps each host-managed config file's
- * command string to the buildShellCommand() options that generate it. The
- * build asserts the hand-maintained files still match the generator output so
- * the defensive shell prelude can't drift between the three files (issues
- * #1215, #1533). See src/build/hook-shell-template.ts and CLAUDE.md →
- * "Spawn-Contract Resolution".
- */
-// Claude Code's UserPromptSubmit timeout (seconds). It must stay above the
-// session-init budget (HOOK_TIMEOUTS.SESSION_INIT_REQUEST, 10 s by default;
-// MEMINDEX_SESSION_INIT_TIMEOUT_MS allows up to 14 s) plus hook startup (#3434).
 const SESSION_INIT_HOOK_TIMEOUT_SECONDS = 15;
 
-// Claude Code's PreToolUse Read timeout (seconds). The hook is synchronous so
-// the File Read Gate can deny a whole-file Read, which makes every Read wait on
-// it: bounded well under the old 60 s, and above the 3 s worker budget
-// (FILE_CONTEXT_WORKER_BUDGET_MS in src/cli/handlers/file-context.ts) plus hook
-// startup.
 const FILE_CONTEXT_HOOK_TIMEOUT_SECONDS = 15;
 
 function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
@@ -138,12 +97,6 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
           trailingCommand: ['node', '"$_P/scripts/version-check.js"'],
           notFoundMessage: 'memindex: version-check.js not found',
         }),
-        // `start` already emits its own single, valid status JSON via
-        // buildStatusOutput ({"continue":true,"status":"ready","suppressOutput":true}).
-        // Appending a trailingJson echo would print a SECOND JSON object on
-        // stdout — two concatenated documents are invalid JSON, so Claude Code
-        // fails to parse them, ignores suppressOutput, and dumps the raw text at
-        // the top of every session. Let `start` speak for itself.
         'SessionStart.0.0': claudeHook(['start']),
         'SessionStart.1.0': claudeHook(['hook', 'claude-code', 'context']),
         'UserPromptSubmit.0.0': {
@@ -151,8 +104,6 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
           timeout: SESSION_INIT_HOOK_TIMEOUT_SECONDS,
         },
         'PostToolUse.0.0': claudeHook(['hook', 'claude-code', 'observation']),
-        // A tool call that fails (e.g. Bash exiting non-zero) is delivered here
-        // instead of PostToolUse, so without it memory never sees a failed attempt.
         'PostToolUseFailure.0.0': claudeHook(['hook', 'claude-code', 'observation']),
         'PreToolUse.0.0': {
           command: claudeHook(['hook', 'claude-code', 'file-context']),
@@ -177,8 +128,6 @@ function shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand) {
     'plugin/.mcp.json': {
       kind: 'mcp',
       command: buildShellCommand({
-        // The mcp Node launcher derives its module target from requireFile, so
-        // no trailingCommand is needed (it is ignored for this host).
         host: 'mcp', requireFile: 'mcp-server.cjs',
         notFoundMessage: 'memindex: mcp server not found',
         mcpExtraCandidates: ['$PWD/plugin', '$PWD'],
@@ -199,9 +148,6 @@ function hookEntryByPath(parsed, dottedPath) {
 async function verifyShellTemplateCanonical() {
   console.log('\n📋 Verifying Rule A shell templates match the canonical generator...');
 
-  // Compile src/build/hook-shell-template.ts in-memory and import it. The build
-  // runs under Node, which can't import .ts directly, so we bundle to ESM and
-  // load via a data: URL.
   const bundled = await build({
     entryPoints: ['src/build/hook-shell-template.ts'],
     bundle: true,
@@ -216,9 +162,6 @@ async function verifyShellTemplateCanonical() {
 
   const manifest = shellTemplateManifest(buildShellCommand, buildCodexWindowsCommand);
 
-  // The regeneration mode the mismatch errors point at: after an intentional
-  // generator change, rewrite the committed launcher strings from the same
-  // manifest the verifier checks, so the two can never drift.
   const writeMode = process.argv.includes('--write-shell-templates');
 
   for (const [filePath, spec] of Object.entries(manifest)) {
@@ -283,7 +226,6 @@ async function verifyShellTemplateCanonical() {
     }
   }
 
-  // Rule C safety net (bun-runner.js fixBrokenScriptPath) must stay documented.
   const bunRunner = fs.readFileSync('plugin/scripts/bun-runner.js', 'utf-8');
   if (!bunRunner.includes('function fixBrokenScriptPath')) {
     throw new Error(
@@ -291,9 +233,6 @@ async function verifyShellTemplateCanonical() {
     );
   }
 
-  // Parser-compat guard (issue #2791): bun-runner.js is invoked by hosts that
-  // may run a pre-ES2020 Node whose ESM loader throws on optional chaining.
-  // Strip comments, then forbid `?.` / `??` in executable code.
   const bunRunnerCode = bunRunner
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/(^|[^:])\/\/.*$/gm, '$1');
@@ -338,11 +277,6 @@ async function buildHooks() {
       type: 'module',
       dependencies: {
         'zod': '^4.4.3',
-        // Exact, not a range: the worker only installs a tree-sitter executable
-        // whose SHA-256 is pinned for this version
-        // (src/services/smart-file-read/tree-sitter-cli-checksums.ts), and an
-        // install that ignores bun.lock (npm) would resolve a range to a newer,
-        // unpinned release and leave smart_outline without an executable.
         'tree-sitter-cli': '0.26.9',
         'tree-sitter-c': '^0.24.1',
         'tree-sitter-cpp': '^0.23.4',
@@ -376,10 +310,6 @@ async function buildHooks() {
       trustedDependencies: [
         'tree-sitter-cli'
       ],
-      // npm 11.16+ runs dependency install scripts only for packages listed in
-      // `allowScripts` — npm's counterpart to bun's `trustedDependencies` above.
-      // Sourced from scripts/postinstall-allowlist.js so it can never drift from
-      // the CI guard.
       allowScripts: allowScriptsMap(),
       engines: {
         node: '>=20.12.0',
@@ -412,23 +342,15 @@ async function buildHooks() {
       outfile: `${hooksDir}/${WORKER_SERVICE.name}.cjs`,
       minify: true,
       ...SOURCEMAP_OPTS,
-      logLevel: 'error', // Suppress warnings (import.meta warning is benign)
+      logLevel: 'error',
       external: [
         'bun:sqlite',
-        // bun:ffi backs Windows listen-socket HANDLE_FLAG_INHERIT clearing (#3300).
         'bun:ffi',
         'zod',
         'cohere-ai',
         'ollama',
         '@chroma-core/default-embed',
         'onnxruntime-node',
-        // better-auth (~3.7MB) is only reachable through BetterAuthRoutes' request-time
-        // dynamic import('better-auth/node') / import('./auth.js'). esbuild otherwise
-        // inlines that dynamic-import target into the worker bundle, dragging in the full
-        // better-auth library (kysely, oauth, nanoid, …) even though the worker never
-        // exercises it (the dep isn't in the worker's runtime plugin/package.json deps,
-        // and the route handler already wraps the import in try/catch → graceful 500).
-        // Keeping it external strips the dead weight from worker-service.cjs. See #2584.
         'better-auth',
         'better-auth/node',
         'better-auth/plugins',
@@ -437,10 +359,6 @@ async function buildHooks() {
       define: {
         '__DEFAULT_PACKAGE_VERSION__': `"${version}"`,
         ...DIRNAME_DEFINE,
-        // Polyfill import.meta.url for ESM deps bundled into CJS output.
-        // @anthropic-ai/claude-agent-sdk's *.mjs files use createRequire(import.meta.url)
-        // and `new URL(rel, import.meta.url)`. We map import.meta.url to a file:// URL
-        // (not the raw __filename path) so URL construction preserves its semantics.
         'import.meta.url': '__IMPORT_META_URL__'
       },
       banner: {
@@ -458,9 +376,6 @@ async function buildHooks() {
     const workerStats = fs.statSync(`${hooksDir}/${WORKER_SERVICE.name}.cjs`);
     console.log(`✓ worker-service built (${(workerStats.size / 1024).toFixed(2)} KB)`);
 
-    // Advisory only — a sudden jump usually means a heavy server-only dependency
-    // (better-auth, kysely, a database driver) leaked into the worker bundle via a
-    // transitive import (#2584). Never blocks the build.
     const WORKER_SERVICE_MAX_BYTES = 2900 * 1024;
     if (workerStats.size > WORKER_SERVICE_MAX_BYTES) {
       console.warn(
@@ -469,11 +384,6 @@ async function buildHooks() {
       );
     }
 
-    // worker-service.cjs lazy-requires these via createRequire("../sqlite/…"),
-    // intentionally kept external from the worker bundle (#2584). They must ship
-    // as sibling files under plugin/sqlite/, or clean installs can throw
-    // "Cannot find module '../sqlite/SessionStore.js'" when Chroma vector sync
-    // reaches the SQLite helpers (#3107/#3126).
     console.log(`\n🔧 Building sqlite runtime modules...`);
     const SQLITE_MODULES = [
       { source: 'src/services/sqlite/SessionStore.ts', out: 'plugin/sqlite/SessionStore.js' },
@@ -532,7 +442,6 @@ async function buildHooks() {
       logLevel: 'error',
       external: [
         'bun:sqlite',
-        // bun:ffi backs Windows listen-socket HANDLE_FLAG_INHERIT clearing (#3300).
         'bun:ffi',
         'zod',
       ],
@@ -670,10 +579,6 @@ async function buildHooks() {
       minify: true,
       ...SOURCEMAP_OPTS,
       logLevel: 'error',
-      // Externalize zod for consistency with worker-service / server-beta-service —
-      // any zod usage in the processor.ts import chain should resolve at runtime
-      // against plugin/node_modules instead of being inlined (avoids duplicate-
-      // instance hazards and keeps the bundle slim).
       external: ['bun:sqlite', 'zod'],
       define: {
         '__DEFAULT_PACKAGE_VERSION__': `"${version}"`,
@@ -693,7 +598,6 @@ async function buildHooks() {
     const transcriptWatcherStats = fs.statSync(`${hooksDir}/${TRANSCRIPT_WATCHER.name}.cjs`);
     console.log(`✓ transcript-watcher built (${(transcriptWatcherStats.size / 1024).toFixed(2)} KB)`);
 
-    // Advisory only — the watcher is meant to be a thin file-tail loop.
     const TRANSCRIPT_WATCHER_MAX_BYTES = 200 * 1024;
     if (transcriptWatcherStats.size > TRANSCRIPT_WATCHER_MAX_BYTES) {
       console.warn(

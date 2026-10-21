@@ -10,8 +10,6 @@ const DEFAULT_WORKER_HOST = workerSettings.MEMINDEX_WORKER_HOST;
 const DEFAULT_WORKER_PORT = workerSettings.MEMINDEX_WORKER_PORT;
 
 function resolveWorkerHost(): string {
-  // loadFromFile already applies env overrides and normalizes 'localhost'
-  // to 127.0.0.1 (#2992); a raw process.env read here would bypass both.
   return DEFAULT_WORKER_HOST;
 }
 

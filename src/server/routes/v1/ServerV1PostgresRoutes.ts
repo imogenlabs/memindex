@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { Application, Request, RequestHandler, Response } from 'express';
 import { z, type ZodTypeAny } from 'zod';
 import type { RouteHandler } from '../../../services/server/Server.js';
@@ -53,8 +51,6 @@ declare const __DEFAULT_PACKAGE_VERSION__: string;
 const MCP_SERVER_VERSION =
   typeof __DEFAULT_PACKAGE_VERSION__ !== 'undefined' ? __DEFAULT_PACKAGE_VERSION__ : '0.0.0-dev';
 
-// The MCP link base: MEMINDEX_PUBLIC_URL in prod (behind a proxy/LB), else
-// derived from the request host so the connect command points at this server.
 export function mcpConnectUrl(req: Request): string {
   const base = (process.env.MEMINDEX_PUBLIC_URL ?? `${req.protocol}://${req.get('host') ?? 'localhost'}`)
     .replace(/\/+$/, '');
@@ -69,10 +65,6 @@ export interface ServerV1PostgresRoutesOptions {
   queueManager: ServerQueueManager;
   authMode?: string;
   allowLocalDevBypass?: boolean;
-  // Queue lookup is exposed as a function so tests can swap the queue manager.
-  // When the manager is the disabled adapter, enqueue is silently skipped and
-  // the outbox row stays in `queued` state for startup reconciliation to
-  // pick up — never claim observations were generated.
   getEventQueue?: () => ReturnType<ActiveServerQueueManager['getQueue']> | null;
   getSummaryQueue?: () => ReturnType<ActiveServerQueueManager['getQueue']> | null;
   getReindexQueue?: () => ReturnType<ActiveServerQueueManager['getQueue']> | null;
@@ -88,15 +80,11 @@ const EVENT_QUERY_SCHEMA = z.object({
   wait: z.union([z.literal('true'), z.literal('false')]).optional(),
 });
 
-// GET /v1/export: one hosted project and/or one folder label, both optional.
 const EXPORT_QUERY_SCHEMA = z.object({
   projectId: z.string().trim().min(1).max(200).optional(),
   project: z.string().trim().min(1).max(500).optional(),
 });
 
-// `?wait=true` polls the outbox row until it reaches a terminal status
-// (`completed` / `failed` / `cancelled`). Hard-capped so a stuck provider can
-// never block an HTTP worker indefinitely; callers always get a response.
 const WAIT_TIMEOUT_MS = 30_000;
 const WAIT_POLL_INTERVAL_MS = 100;
 const TERMINAL_JOB_STATUSES: readonly PostgresObservationGenerationJob['status'][] = [
@@ -134,10 +122,6 @@ async function waitForTerminalJob(
   return { job: current, timedOut: true };
 }
 
-// Paid-readiness guards, all opt-in via env so default behavior is unchanged
-// (empty arrays when unset). They run after the permission guard: rate limit →
-// quota → meter, so a request is counted only once it's admitted. Every route
-// file that authenticates uses this, so none can skip them.
 function buildRequestGuards(pool: PostgresPool): { guards: RequestHandler[]; writeGuards: RequestHandler[] } {
   const guards: RequestHandler[] = [];
   const ratePerMin = Number(process.env.MEMINDEX_RATE_LIMIT_PER_MIN ?? '0');
@@ -145,19 +129,12 @@ function buildRequestGuards(pool: PostgresPool): { guards: RequestHandler[]; wri
   const monthlyCap = Number(process.env.MEMINDEX_MONTHLY_REQUEST_CAP ?? '0');
   if (monthlyCap > 0) guards.push(requireMonthlyQuota(pool, { kind: 'request', cap: monthlyCap }));
   if (process.env.MEMINDEX_USAGE_METERING === '1') guards.push(meterRequests(pool));
-  // A monthly TOKEN cap gates writes only (ingestion drives generation = token
-  // spend); reads stay available so a team over budget can still recall.
   const writeGuards: RequestHandler[] = [...guards];
   const tokenCap = Number(process.env.MEMINDEX_MONTHLY_TOKEN_CAP ?? '0');
   if (tokenCap > 0) writeGuards.push(requireMonthlyQuota(pool, { kind: 'tokens', cap: tokenCap }));
   return { guards, writeGuards };
 }
 
-/**
- * The handler chain for a route that needs `action`. The permission
- * guard consults the one permission table; write-class actions also take the
- * write guards (the token cap).
- */
 export function permissionChain(options: {
   pool: PostgresPool;
   authMode?: string;
@@ -193,11 +170,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     });
   }
 
-  /**
-   * Expose the shared services so other route handlers (e.g. the legacy
-   * compat adapters in src/server/compat) can call the EXACT same code path
-   * — never duplicate ingest/end logic across routes.
-   */
   getIngestEventsService(): IngestEventsService {
     return this.ingestEvents;
   }
@@ -207,17 +179,9 @@ export class ServerV1PostgresRoutes implements RouteHandler {
   }
 
   setupRoutes(app: Application): void {
-    // Phase 12 — request_id middleware MUST run before auth so the audit log
-    // can carry a stable correlation id across "rejected at auth" and
-    // "ingested" code paths. requestIdMiddleware is idempotent (it honors
-    // an inbound X-Request-Id header) so registering it multiple times for
-    // overlapping route trees would still produce one canonical id per req.
     app.use('/v1', requestIdMiddleware());
-    // Every route names the action it needs; the permission table
-    // (src/server/auth/permissions.ts) decides who may.
     const can = permissionChain(this.options);
 
-    // GET /v1/usage — per-kind usage totals for the caller's team this month.
     app.get('/v1/usage', can('usage.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -226,12 +190,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       res.status(200).json({ since: monthStart.toISOString(), usage });
     }));
 
-    // POST /v1/keys — mint a READ-ONLY, optionally-expiring API key for the
-    // caller's team and return the ready-to-paste connect command. key.create
-    // is admin and up, with a write-scoped key (a read key cannot mint keys).
-    // The new key belongs to the caller's member, so it goes when they
-    // are removed and never does more than their role. The raw key is shown
-    // exactly once.
     app.post('/v1/keys', can('key.create'), this.handleCreate(
       z.object({
         label: z.string().max(120).optional(),
@@ -250,8 +208,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         const expiresAt = body.expiresInDays
           ? new Date(Date.now() + body.expiresInDays * 86_400_000)
           : null;
-        // In one transaction, so the membership check holds its lock until
-        // the key exists: a removal of this member waits, then revokes it.
         let key;
         try {
           key = await withPostgresTransaction(this.options.pool, client => new PostgresAuthRepository(client).createApiKey({
@@ -272,11 +228,11 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         await this.auditWrite(req, 'api_key.created', key.id, key.projectId, {
           scopes: key.scopes, expiresAt: expiresAt?.toISOString() ?? null, member: actorId,
         });
-        void body.label; // reserved for when api_keys grows a label column
+        void body.label;
         const mcpUrl = mcpConnectUrl(req);
         res.status(201).json({
           id: key.id,
-          apiKey: raw, // shown ONCE — store it now
+          apiKey: raw,
           scopes: ['memories:read'],
           expiresAt: expiresAt?.toISOString() ?? null,
           mcpUrl,
@@ -285,8 +241,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       },
     ));
 
-    // GET /v1/connect — the paste-ready MCP connect command (placeholder key, so
-    // a GET never mints). Use POST /v1/keys to get a real read-only key.
     app.get('/v1/connect', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -298,7 +252,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
     }));
 
-    // POST /v1/events — single event with optional async generation
     app.post('/v1/events', can('memory.write'), this.asyncHandler(async (req, res) => {
       const parsedQuery = EVENT_QUERY_SCHEMA.safeParse(req.query);
       if (!parsedQuery.success) {
@@ -376,7 +329,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
     }));
 
-    // POST /v1/events/batch — pre-validate, atomic insert, then enqueue
     app.post('/v1/events/batch', can('memory.write'), this.asyncHandler(async (req, res) => {
       const parsedQuery = EVENT_QUERY_SCHEMA.safeParse(req.query);
       if (!parsedQuery.success) {
@@ -414,11 +366,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         source: 'http_post_v1_events_batch',
         apiKeyId: req.authContext?.apiKeyId ?? null,
         actorId: await this.resolveActorId(req),
-        // Do not pick a single adapter for the whole batch. ingestBatch
-        // builds each event's BullMQ payload via buildEventBullmqPayload,
-        // which falls back to event.sourceAdapter when this opt is null —
-        // so a mixed batch (e.g. 'mcp' + 'api') keeps per-event metadata
-        // accurate in both the persisted outbox payload and the audit row.
         sourceAdapter: null,
         requestId: req.requestId ?? null,
       };
@@ -475,7 +422,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
     }));
 
-    // GET /v1/events/:id — scoped read
     app.get('/v1/events/:id', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -492,10 +438,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       res.json({ event: serializeEvent(fullEvent) });
     }));
 
-    // GET /v1/events/:id/observations — list observations linked to event via observation_sources.
-    // Scope is enforced by joining observations.team_id = $teamId and the
-    // event ownership check before any rows are returned. Cross-tenant
-    // requests are reported as 404 to avoid revealing existence.
     app.get('/v1/events/:id/observations', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -541,11 +483,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
     }));
 
-    // Phase 11 — team-scoped queue listing. The api key MUST be bound to this
-    // team OR a project owned by this team. We never let a project-scoped key
-    // read a sibling project's jobs even if it has team-level read scope, so
-    // we fall through to a project-only filter when projectId is set on the
-    // key. Cross-team requests return 404 to avoid leaking team existence.
     app.get('/v1/teams/:teamId/jobs', can('memory.read'), this.asyncHandler(async (req, res) => {
       const callerTeamId = this.requireTeamId(req, res);
       if (!callerTeamId) return;
@@ -555,7 +492,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         return;
       }
       if (targetTeamId !== callerTeamId) {
-        // Don't leak existence — return 404 not 403.
         res.status(404).json({ error: 'NotFound', message: 'Team not found' });
         return;
       }
@@ -594,10 +530,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
     }));
 
-    // Phase 11 — project-scoped queue listing. Project-scoped api keys MAY
-    // read this; team-scoped keys MAY read any project under their team.
-    // Cross-tenant requests are reported as 404, matching the rest of the
-    // routes so existence is never inferable from response status.
     app.get('/v1/projects/:projectId/jobs', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -606,8 +538,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         res.status(400).json({ error: 'ValidationError', message: 'projectId required' });
         return;
       }
-      // Verify the project actually belongs to this team. Cross-team
-      // requests must look identical to "no such project" responses.
       const projectResult = await this.options.pool.query<{ id: string }>(
         'SELECT id FROM projects WHERE id = $1 AND team_id = $2',
         [projectId, teamId],
@@ -616,8 +546,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         res.status(404).json({ error: 'NotFound', message: 'Project not found' });
         return;
       }
-      // Project-scoped key must match the requested project; team-scoped key
-      // (no projectId on the key) is allowed.
       const callerProjectId = req.authContext?.projectId ?? null;
       if (callerProjectId && callerProjectId !== projectId) {
         res.status(404).json({ error: 'NotFound', message: 'Project not found' });
@@ -658,12 +586,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
     }));
 
-    // Phase 12 — GET /v1/jobs (generic, scoped). Project-scoped key sees its
-    // project's jobs; team-scoped key sees the team's jobs. Filters: status,
-    // source_type, limit, offset, since (ISO timestamp on created_at). The
-    // BullMQ payload column is NEVER returned by default — even with admin
-    // scope, the caller MUST opt in via `?include=payload`. This anti-pattern
-    // guard prevents accidental exfil of sensitive event payloads.
     app.get('/v1/jobs', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -674,9 +596,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       const isAdmin = callerScopes.includes('*') || callerScopes.includes('admin')
         || callerScopes.includes('memories:admin');
       if (includePayload && !isAdmin) {
-        // Anti-pattern guard: refuse the include=payload elevation without
-        // admin scope. Returning 403 (not silently stripping) makes the
-        // attempted privilege escalation visible in the audit chain.
         res.status(403).json({
           error: 'Forbidden',
           message: '`include=payload` requires admin scope',
@@ -718,7 +637,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
     }));
 
-    // GET /v1/jobs/:id — generation job status, scoped to team/project
     app.get('/v1/jobs/:id', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -736,13 +654,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       res.json({ generationJob: serializeGenerationJobStatus(job) });
     }));
 
-    // Phase 12 — POST /v1/jobs/:id/retry. Idempotent operator action: if the
-    // job is already queued the call is a no-op (no second BullMQ job is
-    // enqueued). On failed/cancelled rows, transition back to queued, clear
-    // locked_at/locked_by/failed_at/cancelled_at/last_error, increment a
-    // retried_count metadata field for audit, and re-enqueue. The Phase 11
-    // outbox idempotency key (team_id, project_id, source_type, source_id,
-    // job_type) prevents observation duplication on the generator side.
     app.post('/v1/jobs/:id/retry', can('memory.write'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -757,11 +668,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
     }));
 
-    // Phase 12 — POST /v1/jobs/:id/cancel. Operator action: set status to
-    // cancelled, set cancelled_at, append a lifecycle event, attempt to
-    // remove the BullMQ job if still in flight. Future generator runs check
-    // the Postgres status FIRST (Phase 11 lockOutbox guard) so a cancelled
-    // job will never produce side effects even if BullMQ delivered it.
     app.post('/v1/jobs/:id/cancel', can('memory.write'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -775,10 +681,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
     }));
 
-    // POST /v1/sessions/start — create-or-find a server_session, idempotent
-    // on platform-scoped external session identity when platformSource is set.
-    // Body matches the worker
-    // /v1/sessions/start payload but stores into Postgres server_sessions.
     app.post('/v1/sessions/start', can('memory.write'), this.handleCreate(
       z.object({
         projectId: z.string().min(1),
@@ -822,11 +724,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           try {
             session = await repo.create(createInput);
           } catch (error) {
-            // Concurrent /v1/sessions/start with the same externalSessionId
-            // can race past the findByExternalIdForScope check; the second
-            // insert can hit a platform-scoped unique constraint. Refetch and
-            // return the row inserted by the winner so legacy clients never
-            // see a spurious 500.
             const pgCode = error instanceof Error
               ? (error as Error & { code?: string }).code
               : (error as { code?: string } | null)?.code;
@@ -852,7 +749,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       },
     ));
 
-    // GET /v1/sessions/:id — scoped read, 404 cross-tenant.
     app.get('/v1/sessions/:id', can('memory.read'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -869,11 +765,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       res.json({ session: serializeSession(session) });
     }));
 
-    // POST /v1/sessions/:id/end — set ended_at (idempotent), enqueue a
-    // session-summary generation job. Re-ending the same session is a no-op
-    // because the (team_id, project_id, source_type='session_summary',
-    // source_id) UNIQUE constraint on observation_generation_jobs prevents
-    // duplicate rows; the existing row is returned.
     app.post('/v1/sessions/:id/end', can('memory.write'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -926,26 +817,14 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       });
     }));
 
-    // POST /v1/memories — direct/manual observation insertion (compat alias).
-    // MUST NOT call generator and MUST NOT create outbox rows.
     app.post('/v1/memories', can('memory.write'), this.handleCreate(
       z.object({
         projectId: z.string().min(1),
         serverSessionId: z.string().min(1).nullable().optional(),
-        // Callers that write memories from inside a session know the agent's own
-        // session id, not the server_sessions row UUID. /v1/events already accepts
-        // contentSessionId and resolves it (#2634); without the same affordance here
-        // every such memory lands with server_session_id NULL and can never be
-        // grouped, scoped or compared by session.
         contentSessionId: z.string().min(1).nullable().optional(),
-        // Two sessions in the same team/project can share a contentSessionId across
-        // platforms; without the scope the lookup picks whichever started last, so a
-        // Cursor memory can land on a Codex session. /v1/events already scopes this.
         platformSource: z.string().min(1).nullable().optional(),
         kind: z.string().min(1).optional(),
         content: z.string().min(1),
-        // Idempotency key: a repeat returns the existing row instead of a
-        // duplicate. `generation:` is the server generator's own namespace.
         generationKey: z.string().min(1).max(200)
           .refine(key => !key.startsWith('generation:'), 'generationKey prefix "generation:" is reserved')
           .optional(),
@@ -960,8 +839,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           contentSessionId: body.contentSessionId ?? null,
           projectId: body.projectId,
           teamId,
-          // same normalization the ingest path applies, so an omitted field and an
-          // explicit null keep meaning different things
           ...this.sessionLookupPlatformScope(req.body),
         });
         const createInput = {
@@ -982,9 +859,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
             res.status(201).json({ memory: serializeObservation(observation) });
             return;
           }
-          // A repeated generationKey returns the existing row, keeping its
-          // original ID. This route only needs memories:write, so a key that
-          // can't read memories gets the id back, not another writer's content.
           await this.auditWrite(req, 'memory.write', observation.id, observation.projectId, {
             outcome: 'existing_generation_key',
           });
@@ -1002,10 +876,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       },
     ));
 
-    // Phase 8 — full-text search over generated observations using the GIN
-    // tsvector index. Results are ranked by ts_rank desc, then updated_at desc.
-    // The MCP `observation_search` tool calls this endpoint via HTTP so the
-    // single source of truth for the read path is the REST core.
     app.post('/v1/search', can('memory.read'), this.handleCreate(
       z.object({
         projectId: z.string().min(1),
@@ -1048,30 +918,14 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       },
     ));
 
-    // Phase 8 — context pack: same FTS path as `/v1/search`, but also returns
-    // a concatenated context string for direct prompt injection. The MCP
-    // `observation_context` tool calls this so MCP and any future REST
-    // consumer share the exact same context-packing rule.
     app.post('/v1/context', can('memory.read'), this.handleCreate(
       z.object({
         projectId: z.string().min(1),
-        // Optional: a context request with no query asks for the most RECENT
-        // observations, which is what a session-start block actually wants.
         query: z.string().min(1).optional(),
-        // A recency read needs more rows than a relevance lookup, so the cap is
-        // the MEMINDEX_CONTEXT_OBSERVATIONS range and the default depends on
-        // whether a query was given.
         limit: z.number().int().positive().max(SERVER_CONTEXT_MAX_LIMIT).optional(),
-        // Portion of the recency limit reserved for session summaries. Without
-        // it, MCP/relevance consumers keep the existing mixed result window.
         summaryLimit: z.number().int().nonnegative().max(SERVER_CONTEXT_MAX_LIMIT).optional(),
         platformSource: z.string().min(1).nullable().optional(),
-        // Folder labels (observations.metadata.project). When set, only rows
-        // generated for one of these folders are returned (ASCII
-        // case-insensitive, like the SQLite read path).
         folderProjects: z.array(z.string().min(1)).min(1).max(20).optional(),
-        // MEMINDEX_CONTEXT_MAIN_AGENT_ONLY: leave out rows generated from
-        // subagent hook events.
         excludeSubagents: z.boolean().optional(),
       }).refine(body => body.summaryLimit === undefined || (
         body.query === undefined
@@ -1087,8 +941,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         let results;
         try {
           const repo = new PostgresObservationRepository(this.options.pool);
-          // Both category reads use the same project/platform/folder/subagent
-          // scope as the ordinary mixed read, with filtering before LIMIT.
           const searchInput = {
             projectId: body.projectId,
             teamId,
@@ -1141,13 +993,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       },
     ));
 
-    // Remote authenticated MCP endpoint. The "secure MCP link" a user pastes
-    // into Claude Code (or any MCP client) to recall their cloud memory:
-    //   claude mcp add --transport http memindex <base>/v1/mcp \
-    //     --header "Authorization: Bearer mi_..."
-    // Same readAuth (memories:read) + team/project scoping + audit trail as
-    // /v1/search, so it reads identical data through identical guards. Stateless
-    // streamable-HTTP: one transport + server per request, bound to this key's team.
     const mcpHandler = this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -1162,7 +1007,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
         search: async ({ projectId, query, limit }) => {
           assertProjectAllowed(projectId);
           const rows = await repo.search({ projectId, teamId, query, limit });
-          // Audit the read, same as POST /v1/search — the MCP path is no exception.
           await this.auditWrite(req, 'observation.read', null, projectId, {
             mode: 'search', via: 'mcp', query, limit,
             resultCount: rows.length, observationIds: rows.map(o => o.id),
@@ -1197,17 +1041,9 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     });
-    // MCP streamable-HTTP only uses POST (JSON-RPC) and GET (SSE). Scope the
-    // route to those instead of app.all, so DELETE/PUT/PATCH/OPTIONS don't run
-    // auth + transport only to be rejected.
     app.post('/v1/mcp', can('memory.read'), mcpHandler);
     app.get('/v1/mcp', can('memory.read'), mcpHandler);
 
-    // DELETE /v1/memories/:id — forget a single observation (sources cascade).
-    // POST /v1/observations/:id/reindex — refresh one observation's search
-    // index entry on the server's reindex queue lane. 202: the work is queued;
-    // poll GET /v1/jobs/:id. The observation is resolved by id AND the key's
-    // team, and a project-scoped key is held to its own project.
     app.post('/v1/observations/:id/reindex', can('memory.write'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -1263,19 +1099,12 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       }
     }));
 
-    // DELETE /v1/projects/:projectId/memory — forget EVERYTHING captured for a
-    // project (observations, raw events, sessions, jobs). Keeps the project shell.
     app.delete('/v1/projects/:projectId/memory', can('project.purge'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
       const projectId = String(req.params.projectId);
       if (!this.ensureProjectAllowed(req, res, projectId)) return;
       try {
-        // ensureProjectAllowed only checks a key's *optional* project scope, so a
-        // team-scoped key could otherwise purge any projectId. Confirm the project
-        // belongs to this team before purging, and 404 if it doesn't — without this
-        // a cross-team or nonexistent projectId returns 200 with zero counts,
-        // misreporting an unauthorized purge as success.
         const project = await new PostgresProjectsRepository(this.options.pool).getByIdForTeam(projectId, teamId);
         if (!project) {
           res.status(404).json({ error: 'not_found' });
@@ -1292,12 +1121,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       }
     }));
 
-    // GET /v1/export — everything the caller's key may read, as a MemIndex
-    // export file (the format `memindex import` reads), streamed in pages.
-    // The team is always the key's; a project-limited key gets only its
-    // project. ?projectId= narrows to one hosted project, ?project= to one
-    // folder label. The header carries the row counts so a client can tell a
-    // cut-off download from a whole one.
     app.get('/v1/export', can('memory.export'), this.asyncHandler(async (req, res) => {
       const teamId = this.requireTeamId(req, res);
       if (!teamId) return;
@@ -1338,8 +1161,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       } finally {
         await exported.close();
       }
-      // Audited once the export's connection is back in the pool, so a small
-      // pool is never waiting on itself.
       try {
         await this.auditWrite(req, 'memory.exported', null, scope.projectId, {
           folder: scope.folder,
@@ -1353,10 +1174,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     }));
   }
 
-  // Phase 11 — resolve actor identity for audit. We look up the api_keys row
-  // by id and read its actor_id column. This MUST NOT be used for auth — it
-  // is purely a denormalization for audit trails. If the lookup fails for
-  // any reason we return null and let the audit row carry a missing actor.
   private async resolveActorId(req: Request): Promise<string | null> {
     const apiKeyId = req.authContext?.apiKeyId ?? null;
     if (!apiKeyId) return null;
@@ -1428,20 +1245,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
   }
 
 
-  /**
-   * Resolve the server_sessions row for a memory write.
-   *
-   * Callers writing from inside a session know the agent's own session id, not the
-   * server_sessions row UUID. /v1/events already accepts contentSessionId and resolves
-   * it (#2634); without the same affordance on the memory path every such write lands
-   * with server_session_id NULL and can never be grouped or scoped by session.
-   *
-   * Explicit serverSessionId always wins. The lookup is best-effort, mirroring the
-   * ingest path: a failure must not fail the write — store unlinked, as before.
-   * Unlike /v1/events there is no idempotency concern: observations key off `id`, and
-   * server_session_id is a plain FK (ON DELETE SET NULL), so linking later cannot
-   * drift a key.
-   */
   private async resolveMemorySessionLink(input: {
     serverSessionId: string | null;
     contentSessionId: string | null;
@@ -1531,11 +1334,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     return true;
   }
 
-  // Shared scoped-id lookup for the /:id routes. Resolves the row's project
-  // via a team-scoped probe (404 cross-tenant to avoid revealing existence),
-  // enforces the api key's project scope, then loads the full row. Routes
-  // that must not disclose sibling-project existence pass
-  // scopeMismatch: 'not-found' to answer 404 instead of 403.
   private async loadScopedById<T>(
     req: Request,
     res: Response,
@@ -1573,9 +1371,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     return loaded;
   }
 
-  // Scoped single-observation delete for DELETE /v1/memories/:id.
-  // Project-scoped key deletes within its project; a team-scoped key
-  // matches by id + team across the team's projects.
   private async deleteObservationForScope(
     id: string,
     teamId: string,
@@ -1615,10 +1410,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
   ): Promise<void> {
     const repo = new PostgresAuthRepository(this.options.pool);
     const actorId = await this.resolveActorId(req);
-    // Phase 12 — every audit row carries request_id when one was minted
-    // so dashboards and incident triage can pivot from a single HTTP
-    // request to every ingest/job/audit row it produced. Caller-supplied
-    // details win on key conflict so explicit overrides still work.
     const detailsWithRequestId: Record<string, unknown> = {
       ...(req.requestId ? { requestId: req.requestId } : {}),
       ...(details ?? {}),
@@ -1644,11 +1435,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     }
   }
 
-  // Phase 11 — paginated job listing for team/project queue endpoints.
-  // Phase 12 — extended with `sourceType`, `since`, and (optional) payload
-  // selection. Filtering is enforced in SQL (WHERE team_id [, project_id,
-  // status, source_type, created_at]). Application-layer filtering is never
-  // trusted alone for tenant scope.
   private async listJobsForScope(input: {
     teamId: string;
     projectId: string | null;
@@ -1698,17 +1484,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     return { jobs: result.rows, total };
   }
 
-  // Phase 12 — operator retry. Status handling:
-  //   - queued: no-op (idempotent; no double enqueue)
-  //   - processing: 409 — running worker MUST finish or fail naturally
-  //   - completed: 409 — observations index dedupes on (job_id, index,
-  //     content) but LLM output is non-deterministic, so a second run
-  //     would persist a parallel set of observations. Operator must
-  //     create a new generation request instead of retrying.
-  //   - failed/cancelled: reset to queued, clear locks, bump retried_count
-  //     in payload metadata for audit, then re-enqueue. The deterministic
-  //     BullMQ jobId means a duplicate transport publish collapses on the
-  //     queue side too.
   private async retryGenerationJob(
     req: Request,
     res: Response,
@@ -1719,7 +1494,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       res.status(400).json({ error: 'ValidationError', message: 'job id required' });
       return null;
     }
-    // Scope check first — same NotFound disclosure as the rest of the routes.
     const repo = new PostgresObservationGenerationJobRepository(this.options.pool);
     const current = await this.loadScopedById(req, res, {
       id,
@@ -1731,7 +1505,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     });
     if (!current) return null;
 
-    // Idempotent fast-path: already queued -> emit audit only, no DB writes.
     if (current.status === 'queued') {
       await this.auditWrite(req, 'generation_job.retried_by_operator', current.id, current.projectId, {
         outcome: 'noop_already_queued',
@@ -1742,9 +1515,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     }
 
     if (current.status === 'processing') {
-      // Refuse retry on in-flight jobs — the running worker MUST be allowed
-      // to finish or fail through its normal lifecycle. Operator can wait
-      // or cancel, then retry.
       res.status(409).json({
         error: 'Conflict',
         message: 'Generation job is currently processing; cancel or wait for completion before retrying',
@@ -1753,13 +1523,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     }
 
     if (current.status === 'completed') {
-      // Refuse retry on already-completed jobs. The deduplication index on
-      // observations (generation_key = job_id + index + content) does NOT
-      // protect against re-running the provider, because LLM output is
-      // non-deterministic and the second run almost always produces a
-      // different content string. Replaying would persist a parallel set
-      // of observations attributed to the same generation_job_id.
-      // cancelGenerationJob applies the same 409 guard for the same reason.
       res.status(409).json({
         error: 'Conflict',
         message: 'Generation job already completed; retrying would duplicate observations',
@@ -1767,18 +1530,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       return null;
     }
 
-    // Reset to queued, clear lock + lifecycle timestamps, increment
-    // retried_count for audit. attempts is intentionally preserved so the
-    // BullMQ attempt cap is not bypassed; if the job hit max_attempts the
-    // operator must lift the cap explicitly via a separate flow.
-    //
-    // current.payload is the canonical BullMQ payload persisted at outbox
-    // create time (kind/team_id/project_id/source_type/source_id/
-    // generation_job_id/api_key_id/actor_id/source_adapter/request_id).
-    // The retry adds operator metadata to the persisted row but enqueues
-    // ONLY the BullMQ payload — the worker calls
-    // assertServerGenerationJobPayload(job.data) on receipt and would reject
-    // the metadata-only object the previous implementation handed it.
     const retriedCount = extractRetriedCount(current.payload) + 1;
     const persistedBullmqPayload = (current.payload && typeof current.payload === 'object'
       ? current.payload
@@ -1789,9 +1540,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       last_retried_by_actor: req.authContext?.apiKeyId ?? null,
       last_retried_request_id: req.requestId ?? null,
     };
-    // The payload we re-publish to BullMQ on retry: refresh request_id (so
-    // the worker logs/audit attribute this run to the operator's request)
-    // but keep all canonical job context that the worker validates against.
     const retryBullmqPayload = {
       ...persistedBullmqPayload,
       request_id: req.requestId ?? (persistedBullmqPayload as { request_id?: unknown }).request_id ?? null,
@@ -1820,7 +1568,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       return null;
     }
 
-    // Append lifecycle event so the audit chain mirrors the lifecycle tracker.
     const eventsRepo = new PostgresObservationGenerationJobEventsRepository(this.options.pool);
     await eventsRepo.append({
       generationJobId: id,
@@ -1836,16 +1583,12 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       },
     });
 
-    // Re-enqueue to BullMQ. If the queue is unavailable we leave the row in
-    // queued state and reconciliation will publish it on next startup —
-    // never lie about "enqueued" when we couldn't publish.
     const queue = this.resolveEventQueueForRetry(updatedRow as { source_type: string });
     if (queue && updatedRow) {
       try {
         const bullmqJobId = (updatedRow as { bullmq_job_id: string | null }).bullmq_job_id;
         if (bullmqJobId) {
-          // Best effort remove first so a terminal-state slot doesn't block.
-          try { await queue.remove(bullmqJobId); } catch { /* terminal slot may be missing — ok */ }
+          try { await queue.remove(bullmqJobId); } catch { }
           await queue.add(bullmqJobId, retryBullmqPayload as never);
         }
       } catch (error) {
@@ -1873,11 +1616,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     return { job: refreshed, retriedCount, alreadyQueued: false };
   }
 
-  // Phase 12 — operator cancel. Idempotent: a job already in `cancelled`
-  // status is a no-op. Active processing rows are still cancelled but the
-  // running worker is allowed to finish; Phase 11's lockOutbox guard
-  // re-checks Postgres status before any side effect, so a cancelled job
-  // will not produce observations even if the BullMQ delivery raced.
   private async cancelGenerationJob(
     req: Request,
     res: Response,
@@ -1944,15 +1682,11 @@ export class ServerV1PostgresRoutes implements RouteHandler {
       },
     });
 
-    // Best-effort BullMQ removal so a delayed/waiting job stops occupying
-    // the slot. Active jobs cannot be removed; the lockOutbox status check
-    // (Phase 11) is the authoritative side-effect guard.
     const queue = this.resolveEventQueueForRetry(updatedRow as { source_type: string });
     if (queue) {
       const bullmqJobId = (updatedRow as { bullmq_job_id: string | null }).bullmq_job_id;
       if (bullmqJobId) {
         try { await queue.remove(bullmqJobId); } catch {
-          // Active jobs can't be removed; that's fine — Postgres status is canonical.
         }
       }
     }
@@ -1972,8 +1706,6 @@ export class ServerV1PostgresRoutes implements RouteHandler {
     return { job: refreshed, alreadyCancelled: false };
   }
 
-  // Phase 12 — pick the right queue lane for a given source_type so retries
-  // and cancels can publish to the same lane the original ingest used.
   private resolveEventQueueForRetry(row: { source_type: string }):
     { add: (jobId: string, payload: unknown, options?: unknown) => Promise<unknown>; remove: (jobId: string) => Promise<void> } | null {
     const lane = laneForSourceType(row.source_type as ObservationGenerationJobSourceType);
@@ -2023,8 +1755,6 @@ interface JobListRow {
   completed_at: Date | null;
   failed_at: Date | null;
   last_error: unknown;
-  // Phase 12 — payload is OPTIONAL because the SELECT may omit it, and
-  // serializers strip it unless the caller explicitly opted in.
   payload?: unknown;
 }
 
@@ -2102,20 +1832,12 @@ function serializeJobListEntry(
     failedAtEpoch: row.failed_at ? new Date(row.failed_at).getTime() : null,
     lastError: row.last_error && typeof row.last_error === 'object' ? row.last_error : null,
   };
-  // Phase 12 — payload is sensitive (it may carry full event payloads
-  // under `agent_events.payload`). Strip by default; only include when the
-  // caller explicitly opted in via `?include=payload`. The route handler
-  // gates that flag on admin scope BEFORE reaching here.
   if (options.includePayload && row.payload && typeof row.payload === 'object') {
     base.payload = row.payload;
   }
   return base;
 }
 
-// Phase 11 — every audit `action` carries a stable resource_type so dashboards
-// can group/filter consistently. We map the dotted action name to a canonical
-// resource_type keyword. Unknown actions fall back to the prefix (matches the
-// previous behavior for backward compatibility).
 function resolveAuditResourceType(action: string): string {
   const map: Record<string, string> = {
     'event.received': 'agent_event',
@@ -2159,9 +1881,6 @@ function preValidateBatch(
     };
   }
   if (!apiKeyProjectId) {
-    // No api-key project scope: every event must be in same team. Team
-    // ownership is enforced by repos via `assertProjectOwnership`, but here
-    // we only check the api-key cross-tenant bound.
     return null;
   }
   for (const event of events) {
@@ -2316,10 +2035,6 @@ function serializeGenerationJob(
   };
 }
 
-// `?wait=true` polls the outbox row until it reaches a terminal status
-// (or hits WAIT_TIMEOUT_MS). The serialized payload reports `status`,
-// `attempts`, and `lastError`-equivalents on the outbox row itself; the
-// caller queries the observations endpoints to fetch the actual content.
 function serializeJobStatusResponse(
   job: PostgresObservationGenerationJob,
   enqueueState: 'enqueued' | 'queued_only' | 'skipped',

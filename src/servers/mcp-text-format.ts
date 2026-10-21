@@ -49,7 +49,6 @@ function memoryDetails(payload: unknown): string {
         + (projected.truncated ? '\n[Detail shortened to fit the memory budget.]' : '');
     }).join('\n\n');
 }
-/** Raw I/O is disclosed only by the explicit get_tool_uses tool, with a bounded tree rather than a database dump. */
 function ioTree(value: unknown, depth = 0): string {
   const parsed = parseStored(value);
   if (parsed === null || parsed === undefined) return '(not recorded)';
@@ -71,7 +70,6 @@ function corpusSummary(value: unknown): string {
     + (corpus.description ? `\n${line(corpus.description, '', 300)}` : '');
 }
 
-/** Select model-visible information explicitly. Unknown backend fields are never dumped into the prompt. */
 export function formatMcpPayload(purpose: McpTextPurpose, payload: unknown): McpTextResult {
   const data = record(payload);
   let text: string;
@@ -146,7 +144,6 @@ export function formatMcpPayload(purpose: McpTextPurpose, payload: unknown): Mcp
   return mcpTextResult(text);
 }
 
-/** Existing Markdown endpoints stay readable; accidental JSON text is converted by its declared purpose. */
 export function formatWorkerMcpResponse(purpose: McpTextPurpose, payload: unknown): McpTextResult {
   const data = record(payload);
   if (Array.isArray(data.content)) {
@@ -162,7 +159,6 @@ export function formatWorkerMcpResponse(purpose: McpTextPurpose, payload: unknow
   return formatMcpPayload(purpose, payload);
 }
 
-/** Keep actionable HTTP advice, without copying error objects, filters or response metadata. */
 export function workerFailureText(message: string): string {
   const match = /^Worker API error \((\d+)\): ([\s\S]*)$/.exec(message);
   if (!match) return 'The worker could not complete this request. Retry after checking the worker connection.';

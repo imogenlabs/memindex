@@ -13,14 +13,8 @@ import { gitRun, isGitTimeout } from '../../utils/git-run.js';
 import { paths } from '../../shared/paths.js';
 import { HOOK_TIMEOUTS, getTimeout } from '../../shared/hook-constants.js';
 
-/** Bound Windows PowerShell Start-Process so a stalled shell cannot hold the spawn lock forever (#3529 Greptile P1). */
 export const WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS = getTimeout(HOOK_TIMEOUTS.POWERSHELL_COMMAND);
 
-/**
- * The Windows launch timeout: WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS, cut to
- * `launchCapMs` (what is left of a caller's hook deadline) when there is one,
- * so a slow PowerShell cannot push a hook past its host timeout.
- */
 export function windowsDaemonLaunchTimeoutMs(launchCapMs?: number): number {
   return launchCapMs === undefined
     ? WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS
@@ -111,11 +105,6 @@ export function resolveWorkerRuntimePath(options: RuntimeResolverOptions = {}): 
   return result;
 }
 
-/**
- * Bun's official installer honors BUN_INSTALL (default ~/.bun) and puts the
- * binary in $BUN_INSTALL/bin. Hook shells on Windows often lack that
- * directory on PATH (#3224).
- */
 function bunInstallBinCandidates(bunInstall: string | undefined, platform: NodeJS.Platform): string[] {
   const root = bunInstall?.trim();
   if (!root) return [];
@@ -148,7 +137,7 @@ function resolveWorkerRuntimePathUncached(options: RuntimeResolverOptions): stri
         env.USERPROFILE ? path.join(env.USERPROFILE, '.bun', 'bin', 'bun.exe') : undefined,
         env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'bun', 'bun.exe') : undefined,
         env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'bun', 'bin', 'bun.exe') : undefined,
-        env.npm_config_prefix ? path.join(env.npm_config_prefix, 'bun.exe') : undefined, // npm -g install path
+        env.npm_config_prefix ? path.join(env.npm_config_prefix, 'bun.exe') : undefined,
       ]
     : [
         env.BUN,
@@ -158,9 +147,9 @@ function resolveWorkerRuntimePathUncached(options: RuntimeResolverOptions): stri
         '/usr/local/bin/bun',
         '/opt/homebrew/bin/bun',
         '/home/linuxbrew/.linuxbrew/bin/bun',
-        '/usr/bin/bun', // Debian/Ubuntu apt install path
-        '/snap/bin/bun', // Ubuntu Snap install path
-        env.npm_config_prefix ? path.join(env.npm_config_prefix, 'bin', 'bun') : undefined, // npm -g install path
+        '/usr/bin/bun',
+        '/snap/bin/bun',
+        env.npm_config_prefix ? path.join(env.npm_config_prefix, 'bin', 'bun') : undefined,
       ];
 
   for (const candidate of candidatePaths) {
@@ -176,11 +165,6 @@ function resolveWorkerRuntimePathUncached(options: RuntimeResolverOptions): stri
     }
   }
 
-  // PATH fallback. `which bun` returns a path that is on PATH but may be a
-  // dangling npm/nvm shim — the `bun` package's bin symlink whose real binary
-  // never downloaded. Guard it the same way the explicit candidates are
-  // guarded, resolving symlinks so a shim pointing at a missing target is
-  // rejected instead of returned (a bad path here later crashes the spawn).
   const pathFallback = lookupInPath('bun', platform)?.trim();
   if (!pathFallback || !isBunExecutablePath(pathFallback)) {
     return null;
@@ -233,15 +217,6 @@ export function removePidFile(): void {
   }
 }
 
-/**
- * Owner-or-dead guarded PID-file removal (Phase 5, worker-restart plan).
- *
- * Deletes the PID file only when the recorded pid is `expectedOwnerPid` (the
- * worker the caller just shut down, or the caller itself) OR is no longer
- * alive — the shared guard in supervisor/shutdown.ts with `deleteIfDead` on,
- * so this helper may clean dead leftovers while the shutdown cascade only
- * ever deletes its own file.
- */
 export function removePidFileIfOwner(expectedOwnerPid: number | null): void {
   removeOwnedPidFile(PID_FILE, expectedOwnerPid, true);
 }
@@ -258,12 +233,6 @@ type CwdClassification =
   | { kind: 'worktree'; project: string }
   | { kind: 'skip' };
 
-/**
- * One git question for the remap. Null means git answered "no" (not a repo,
- * say). A git that never answers throws, so the remap stops without writing
- * its marker and runs again at the next start, instead of reading a hung git
- * as "this folder is not a repository" and skipping its sessions for good.
- */
 async function gitQuery(cwd: string, args: string[]): Promise<string | null> {
   const result = await gitRun(cwd, args);
   if (isGitTimeout(result)) throw new Error(`git did not answer for ${cwd}: ${args.join(' ')}`);
@@ -347,8 +316,6 @@ async function executeCwdRemap(dbPath: string, effectiveDataDir: string, markerP
     return;
   }
 
-  // Ask git first, before the backup: a git that never answers stops the remap
-  // here, and a start that retries must not leave a database copy each time.
   const byCwd = new Map<string, CwdClassification>();
   for (const { cwd } of cwdRows) byCwd.set(cwd, await classifyCwdForRemap(cwd));
 
@@ -411,42 +378,12 @@ async function executeCwdRemap(dbPath: string, effectiveDataDir: string, markerP
   }
 }
 
-/**
- * Where a detached daemon should stand, which is anywhere but the user's project.
- *
- * A process holds an open handle on its working directory. On Windows that makes the
- * directory unrenamable and unmovable for the daemon's whole lifetime, and the daemon
- * outlives the session that spawned it -- so a project folder became permanently locked
- * with "The process cannot access the file because it is being used by another process"
- * until the user found and killed bun.exe (#3706). POSIX allows the rename but still
- * pins the directory against unmount. On Linux an inherited cwd that is later deleted (a
- * removed git worktree) also makes every child spawn fail with ENOENT, the second
- * trigger of the #3290 wedge. memindex's own data directory always exists by the time
- * a daemon starts and is never a directory the user is reorganising.
- */
 export function daemonWorkingDirectory(): string {
   const dir = paths.dataDir();
-  // Created here rather than assumed: a cwd that does not exist makes spawn fail with
-  // ENOENT and Start-Process fail outright, so passing one turns a first run on a fresh
-  // install into a launch failure. paths.ts resolves DATA_DIR but does not create it --
-  // today something else happens to create it first, which is a coupling this must not
-  // depend on. mkdir -p is idempotent, so the usual case costs one stat.
   mkdirSync(dir, { recursive: true });
   return dir;
 }
 
-/**
- * Move the running daemon into daemonWorkingDirectory(), whatever cwd it was
- * launched with. The spawn sites already pass that cwd, but a manual
- * `bun worker-service.cjs --daemon` from any shell (or an older launcher) can
- * still hand the daemon the user's project, a deleted directory, or an
- * ACL-locked one such as a Store app under WindowsApps. From an ACL-locked cwd,
- * cross-spawn's post-spawn chdir back throws EPERM on every child spawn. Falls
- * back to the home directory, then the OS temp directory. Never throws: a
- * daemon that cannot move is no worse off than before.
- *
- * Returns the directory it moved to, or null when every candidate failed.
- */
 export function pinDaemonWorkingDirectory(
   candidates: ReadonlyArray<() => string> = [daemonWorkingDirectory, homedir, tmpdir],
   chdir: (directory: string) => void = (directory) => process.chdir(directory)
@@ -458,7 +395,6 @@ export function pinDaemonWorkingDirectory(
       chdir(directory);
       return directory;
     } catch {
-      // Try the next candidate.
     }
   }
   logger.warn('SYSTEM', 'Could not move the worker daemon into its data, home or temp directory; keeping the inherited cwd');
@@ -471,30 +407,12 @@ export function buildWindowsDaemonStartCommand(
   workingDirectory: string = daemonWorkingDirectory()
 ): string {
   const psSingleQuote = (value: string) => value.replace(/'/g, "''");
-  // Windows PowerShell 5.1 joins -ArgumentList elements with spaces WITHOUT
-  // quoting them when it builds the child's native command line, so a script
-  // path under a spaced %USERPROFILE% splits into multiple argv entries and
-  // bun exits instantly with "Module not found" (#3195). Embedding literal
-  // double quotes inside the single-quoted PS string keeps the path a single
-  // argument. -FilePath is safe as-is: it is a single-string parameter and
-  // never goes through that join.
   return `Start-Process -FilePath '${psSingleQuote(runtimePath)}' -ArgumentList @('"${psSingleQuote(scriptPath)}"','--daemon') -WorkingDirectory '${psSingleQuote(workingDirectory)}' -WindowStyle Hidden`;
 }
 
 export const WORKER_BOOT_PROBE_TIMEOUT_MS = 5000;
 const WORKER_BOOT_PROBE_MAX_LINES = 8;
 
-/**
- * Did the probe "time out" too early for that timeout to be real?
- *
- * Called from the worker-start failure path, the FIRST sync spawn comes back
- * ETIMEDOUT in ~25ms — the child SIGTERMed before it could print a byte — no
- * matter how generous the window is (measured identically at 8s and at 60s
- * under Bun 1.3.13 on Windows). A second, identical spawn immediately after
- * always answers in ~180ms, so the deadline is being resolved against something
- * stale that the first call refreshes. A genuine timeout burns the whole window
- * instead, which is what separates the two here.
- */
 export function shouldRetryWorkerBootProbe(
   error: Error | undefined,
   elapsedMs: number,
@@ -504,26 +422,6 @@ export function shouldRetryWorkerBootProbe(
   return elapsedMs < timeoutMs / 2;
 }
 
-/**
- * Re-run the worker bundle in the foreground to recover the stderr spawnDaemon
- * threw away.
- *
- * The daemon is detached with its stdio discarded (Start-Process -WindowStyle
- * Hidden on Windows, stdio:'ignore' elsewhere), so a bundle that dies during
- * module resolution — a truncated `bun install` in the plugin cache, a pruned
- * dependency — leaves the caller with nothing but "worker exited", and the
- * operator is left guessing between Bun, the bundle and the port. Running the
- * same bundle where we CAN read stderr puts the actual error back in the log.
- *
- * `status` is the probe command: it executes every top-level require in the
- * bundle — which is where these failures happen, long before argv is parsed —
- * then exits 0 on every branch without starting a server, so a healthy bundle
- * costs one silent subprocess. scripts/smoke-clean-room.cjs guards the same
- * class of failure at build time with the same trick.
- *
- * Failure-path only, and never throws: a probe that cannot run tells us nothing
- * about the bundle, so it stays quiet rather than blaming the wrong thing.
- */
 export function probeWorkerBootFailure(
   scriptPath: string,
   timeoutMs: number = getPlatformTimeout(WORKER_BOOT_PROBE_TIMEOUT_MS)
@@ -551,9 +449,6 @@ export function probeWorkerBootFailure(
   let attempt = runProbe();
   if (attempt === undefined) return undefined;
 
-  // One retry when the window expired too early to be real — see
-  // shouldRetryWorkerBootProbe. Without it the probe stays silent on exactly
-  // the platform this fix exists for.
   if (shouldRetryWorkerBootProbe(attempt.result.error, attempt.elapsedMs, timeoutMs)) {
     logger.debug('SYSTEM', 'Worker boot probe timed out before it could run — retrying once', {
       scriptPath,
@@ -565,9 +460,7 @@ export function probeWorkerBootFailure(
   }
 
   const { result } = attempt;
-  // Timed out for real, or never launched at all — inconclusive either way.
   if (result.error) return undefined;
-  // The bundle loaded and answered. Whatever killed the daemon, it was not this.
   if (result.status === 0) return undefined;
 
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim();
@@ -576,7 +469,6 @@ export function probeWorkerBootFailure(
   return output.split(/\r?\n/).slice(0, WORKER_BOOT_PROBE_MAX_LINES).join('\n');
 }
 
-/** Absolute powershell.exe when SystemRoot is set; otherwise PATH lookup. */
 export function resolveWindowsPowerShellPath(
   env: NodeJS.ProcessEnv = process.env
 ): string {
@@ -587,12 +479,6 @@ export function resolveWindowsPowerShellPath(
   return 'powershell.exe';
 }
 
-/**
- * Argv for launching a hidden worker daemon via Start-Process.
- * -WindowStyle Hidden on powershell.exe itself plus Start-Process
- * -WindowStyle Hidden inside the encoded script (#3521). Never use
- * Node `detached: true` for this on Windows — that allocates a console.
- */
 export function buildWindowsHiddenDaemonPowerShellArgs(
   runtimePath: string,
   scriptPath: string,
@@ -605,21 +491,6 @@ export function buildWindowsHiddenDaemonPowerShellArgs(
   return ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', encodedCommand];
 }
 
-/**
- * Spawn the worker as a background daemon without a visible console, with its
- * cwd pinned to memindex's data dir (daemonWorkingDirectory, #3706).
- *
- * Windows: Start-Process -WindowStyle Hidden via powershell argv (sync,
- * bounded by WINDOWS_HIDDEN_DAEMON_SPAWN_TIMEOUT_MS, or by `launchCapMs` when
- * the caller is spending a hook deadline). Returns 0 as a success sentinel
- * (Start-Process does not yield the child pid), so callers must treat only
- * `> 0` as a real pid.
- *
- * POSIX: setsid/detached spawnHidden; returns the child pid.
- *
- * Returns undefined when the launch itself failed. Used by spawnDaemon
- * (CLI/MCP) and both hook lazy-spawn paths in worker-utils.ts.
- */
 export function spawnDetachedWorkerDaemon(
   runtimePath: string,
   scriptPath: string,
@@ -632,9 +503,6 @@ export function spawnDetachedWorkerDaemon(
     const args = buildWindowsHiddenDaemonPowerShellArgs(runtimePath, scriptPath);
     const launchTimeoutMs = windowsDaemonLaunchTimeoutMs(launchCapMs);
     try {
-      // argv spawnSync — never `execSync('powershell ...')` shell string.
-      // A shell-string launch can allocate a console before windowsHide
-      // applies; argv + -WindowStyle Hidden keeps the flash off (#3521).
       const result = spawnSync(powershell, args, {
         stdio: 'ignore',
         windowsHide: true,
@@ -682,11 +550,6 @@ export function spawnDetachedWorkerDaemon(
     env
   });
 
-  // Node reports a bad runtime path (dangling shim, missing binary) as an
-  // asynchronous 'error' event, not a synchronous throw. Without this listener
-  // that ENOENT escapes as an uncaught exception in this long-lived process.
-  // Degrade to the Bun-not-found log; the caller sees the failure through the
-  // worker never binding its port.
   child.on('error', (error: Error) => {
     logger.error('SYSTEM', BUN_NOT_FOUND_MESSAGE, { runtimePath, execPath }, error);
   });
@@ -741,7 +604,6 @@ export function touchPidFile(): void {
     const now = new Date();
     utimesSync(PID_FILE, now, now);
   } catch {
-    // Best-effort — failure to touch doesn't affect correctness
   }
 }
 

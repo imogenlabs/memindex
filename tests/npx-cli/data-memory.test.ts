@@ -50,7 +50,6 @@ describe('npx-cli import and export user memory', () => {
     expect(again.stdout).toContain('Nothing new was added');
     expect(memory()).toEqual(saved);
     expect(fingerprintDir(source)).toEqual(before);
-    // Offline import backs up an existing destination even on a deduped run.
     for (const backup of backups) expect(existsSync(join(f.data, 'backups', backup))).toBe(true);
   }, 60_000);
 
@@ -194,7 +193,6 @@ describe('npx-cli cleanup user data', () => {
     expect(bad.stdout).toContain('Scan failed');
     expect(readFileSync(db, 'utf8')).toBe('not sqlite');
     expect(existsSync(marker())).toBe(false);
-    // Cleanup reports failures in the log and retains its existing exit-0 contract.
     expect((await f.run(['cleanup'])).code).toBe(0);
     expect(existsSync(marker())).toBe(false);
     expect(readFileSync(db, 'utf8')).toBe('not sqlite');

@@ -22,7 +22,7 @@ W = period.resolve_window("2026-09-18", "2026-09-21", now=NOW)
 S = W.start_epoch_ms
 H = 3600 * 1000
 REMOTE_UUID = "45b12c6b-d8b8-49ad-bb7f-ef49a85bab44"
-CS4 = dict(inp=100000, out=10000)          # big enough that the abandoned session's waste is not $0.00
+CS4 = dict(inp=100000, out=10000)
 
 
 def ms(day_offset, hours):
@@ -50,7 +50,7 @@ class Fixture(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="acr-rollup-"); self.dbp = os.path.join(self.tmp, "memindex.db")
         db = _db.make_db(self.dbp)
         _db.add_session(db, "cs1", "m1", "memindex", ms(0, 9), completed_ms=ms(0, 10), user_prompt="implement the rollup")
-        for _ in range(3): _db.add_obs(db, "m1", "memindex", "discovery", "read files", 5000, ms(0, 9.2))        # same per-turn value x3
+        for _ in range(3): _db.add_obs(db, "m1", "memindex", "discovery", "read files", 5000, ms(0, 9.2))
         self.ship_id = _db.add_obs(db, "m1", "memindex", "change", "PR #4125 merged to main", 7000, ms(0, 9.5))
         _db.add_summary(db, "m1", "memindex", "implement the rollup", "Rollup implemented and merged", ms(0, 9.9))
         _db.add_prompt(db, "cs1", 1, "implement the rollup", ms(0, 9))
@@ -69,7 +69,7 @@ class Fixture(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def build(self, rows=None, scope=None, prices=None, behavior=False):   # Phase 2 tests exercise the draft waste split; Phase 2B has its own tests
+    def build(self, rows=None, scope=None, prices=None, behavior=False):
         import sqlite3
         db = sqlite3.connect(self.dbp); db.row_factory = sqlite3.Row
         try:
@@ -111,7 +111,7 @@ class Rollup(Fixture):
         r, _, _ = self.build()
         self.assertEqual([d["day_pt"] for d in r["by_day"]], ["2026-09-18", "2026-09-19", "2026-09-20"])
         d3 = r["by_day"][2]
-        self.assertFalse(d3["no_agent_work"])            # the orphan transcript row is on day 3
+        self.assertFalse(d3["no_agent_work"])
         r2, _, _ = self.build(rows=self.rows[:3])
         self.assertTrue(r2["by_day"][2]["no_agent_work"]); self.assertEqual(r2["by_day"][2]["agent_estimated_usd"], 0)
         self.assertEqual(len(r2["timeline"]["wins_by_day"]), 3)
@@ -122,7 +122,7 @@ class Rollup(Fixture):
         self.assertEqual(li["m1"]["cost_basis"], "estimated_usage"); self.assertIsNone(li["m1"]["cost_extrapolated"])
         self.assertEqual(li["m2"]["cost_basis"], "extrapolated"); self.assertIsNone(li["m2"]["cost_estimated"])
         measured_usd = fable_usd() + fable_usd(cw5=2000, cw1h=1000, cr=50000) + fable_usd(**CS4)
-        ratio = measured_usd / (12000 + 1000)                       # USD per observer token over transcript sessions
+        ratio = measured_usd / (12000 + 1000)
         self.assertAlmostEqual(li["m2"]["cost_extrapolated"], round(20000 * ratio, 2), places=2)
         self.assertAlmostEqual(r["spend"]["extrapolated_unmeasured_usd"], round(20000 * ratio, 2), places=2)
         self.assertTrue(r["spend"]["extrapolation_basis"].startswith("EXTRAPOLATED (low confidence)"))
@@ -133,7 +133,7 @@ class Rollup(Fixture):
         self.assertTrue(all(li["label_source"] == "keyword" for li in r["line_items"]))
         self.assertEqual(r["labels"], dict(reviewed=0, total=5))
         self.assertTrue(all(en["label_source"] == "keyword" and en["draft_category"] for en in review["items"]))
-        rollup.aggregate(r)                                     # aggregation alone never promotes a label
+        rollup.aggregate(r)
         self.assertEqual(r["labels"]["reviewed"], 0)
         n = labels.apply_review(r["line_items"], dict(items=[dict(work_item_id="WI-1", category="Feature", failure_type="Rework", reviewed_by="user"),
                                                            dict(work_item_id="WI-2", category="Bug fix", reviewed_by="anthropic/claude-x")]), "2026-09-25 12:00 PT")
@@ -176,7 +176,7 @@ class Rollup(Fixture):
         self.assertEqual(li["m3"]["status"], "abandoned"); self.assertTrue(li["m3"]["trivial"]); self.assertEqual(li["m4"]["status"], "abandoned")
         self.assertEqual(li["m4"]["failure_signals"], ["Recovery after miss"]); self.assertEqual(li["m4"]["failure_type"], "Recovery after miss")
         t = r["totals"]
-        self.assertEqual((t["sessions"], t["real_work_sessions"], t["finished_outcomes"], t["ship_events"], t["projects"], t["repos"]), (4, 3, 2, 1, 4, 3)); self.assertEqual(t["transcript_only_sessions"], 1)   # the orphan transcript is its own line item, counted apart
+        self.assertEqual((t["sessions"], t["real_work_sessions"], t["finished_outcomes"], t["ship_events"], t["projects"], t["repos"]), (4, 3, 2, 1, 4, 3)); self.assertEqual(t["transcript_only_sessions"], 1)
         orphan = next(li for li in r["line_items"] if li["content_session_id"] == "orphan")
         self.assertEqual((orphan["status"], orphan["cost_basis"], orphan["has_transcript"], orphan["confidence"]), ("in_progress", "estimated_usage", True, "low"))
         self.assertEqual(li["m4"]["wasted_cost"], li["m4"]["attributed_usd"]); self.assertGreater(t["waste_rate"], 0)
@@ -185,18 +185,18 @@ class Rollup(Fixture):
         self.assertNotIn("Rework", [c["category"] for c in r["by_category"]])
 
     def test_session_scope_on_transcript_only_id_builds(self):
-        r, _, _ = self.build(scope=evidence.Scope("session", session="orphan"))       # no memindex session: n must still be bound
+        r, _, _ = self.build(scope=evidence.Scope("session", session="orphan"))
         self.assertEqual([li["work_item_id"] for li in r["line_items"]], ["WI-1"]); self.assertTrue(r["line_items"][0]["orphan"])
         self.assertEqual(r["unmatched_transcripts"]["count"], 1)
 
     def test_usage_rows_outside_window_are_not_priced(self):
-        r, _, _ = self.build(rows=self.rows + [row("cs1", ms(-1, 5), inp=999999), row("cs1", ms(3, 0), inp=999999)])   # a wider shared collect
+        r, _, _ = self.build(rows=self.rows + [row("cs1", ms(-1, 5), inp=999999), row("cs1", ms(3, 0), inp=999999)])
         self.assertEqual(r["window"]["usage_rows_outside_window"], 2)
         self.assertEqual(r["totals"]["tokens"]["input"], 1000 + 1000 + CS4["inp"] + 100)
         self.assertEqual(r["spend"]["agent_estimated_usd"], self.build()[0]["spend"]["agent_estimated_usd"])
 
     def test_no_ratio_marks_sessions_without_transcript_unmeasured(self):
-        r, _, _ = self.build(rows=[])                                                 # nothing measured on this box: no ratio
+        r, _, _ = self.build(rows=[])
         li = {x["session_ids"][0]: x for x in r["line_items"]}
         self.assertEqual((li["m2"]["cost_status"], li["m2"]["cost_extrapolated"], li["m2"]["attributed_usd"]), ("unmeasured", None, 0.0))
         self.assertIsNone(r["spend"]["extrapolated_unmeasured_usd"]); self.assertTrue(r["spend"]["extrapolation_basis"].startswith("n/a"))
@@ -206,7 +206,7 @@ class Rollup(Fixture):
 
     def test_project_scope_metadata_excludes_other_projects(self):
         r, _, _ = self.build(scope=evidence.Scope("project", S=W.start_epoch_ms, E=W.end_epoch_ms, project="memindex"))
-        self.assertEqual(r["observer"]["rows_in_scope"], dict(observations=5, summaries=2, prompts=1, tool_uses=1))   # m4's "other" project rows stay out
+        self.assertEqual(r["observer"]["rows_in_scope"], dict(observations=5, summaries=2, prompts=1, tool_uses=1))
         self.assertEqual(r["totals"]["devices"], 2)
 
     def test_review_recomputes_per_day_finished_outcomes(self):
@@ -217,7 +217,7 @@ class Rollup(Fixture):
         rollup.aggregate(r)
         self.assertEqual(r["totals"]["finished_outcomes"], 3); self.assertEqual(sum(d["finished_outcomes"] for d in r["by_day"]), 3)
         self.assertEqual(next(d for d in r["by_day"] if d["day_pt"] == li["m4"]["date_pt"])["finished_outcomes"], 2)
-        orphan = next(x for x in r["line_items"] if x.get("orphan"))     # a reviewed transcript-only item stays out of both the headline and the days
+        orphan = next(x for x in r["line_items"] if x.get("orphan"))
         labels.apply_review(r["line_items"], [dict(work_item_id=orphan["work_item_id"], category="Feature", reviewed_by="user", status="shipped")], "t")
         rollup.aggregate(r)
         self.assertEqual((r["totals"]["finished_outcomes"], sum(d["finished_outcomes"] for d in r["by_day"])), (3, 3))
@@ -227,7 +227,6 @@ class Rollup(Fixture):
         self.assertEqual({x["session_ids"][0] for x in r["line_items"]}, {"m1", "m2"}); self.assertEqual(r["unmatched_transcripts"]["count"], 0)
         r, _, _ = self.build(scope=evidence.Scope("session", session="cs1"))
         self.assertEqual(len(r["line_items"]), 1); self.assertEqual([d["day_pt"] for d in r["by_day"]], ["2026-09-18"])
-        # a shared period usage.json: only cs1's two rows are priced, not cs4's or the orphan's
         self.assertEqual(r["spend"]["agent_estimated_usd"], round(fable_usd() + fable_usd(cw5=2000, cw1h=1000, cr=50000), 2))
         self.assertEqual(r["totals"]["tokens"]["api_calls"], 2); self.assertEqual(r["unmatched_transcripts"]["count"], 0)
 

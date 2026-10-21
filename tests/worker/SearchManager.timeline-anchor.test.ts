@@ -1,12 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, mock } from 'bun:test';
 
-// Capture real exports before mock.module mutates the live namespace, then
-// re-register the snapshot in afterAll so the partial ModeManager stub (no
-// class prototype, no loadMode) does not leak into later test files (bun's
-// mock.module is process-global; mock.restore() does NOT undo it). A leaked
-// stub breaks tests/server/server-boot.test.ts, server-runtime-smoke and the
-// tests/sdk parser suites whenever the readdir-dependent file order runs them
-// after this file.
 import * as realModeManagerModule from '../../src/services/domain/ModeManager.js';
 
 const realModeManagerSnapshot = { ...realModeManagerModule };
@@ -117,7 +110,7 @@ describe('SearchManager.timeline() anchor dispatch', () => {
     manager = new SearchManager(
       search,
       store,
-      null, // ChromaSync intentionally null: anchor dispatch must not require it.
+      null,
       new FormattingService(),
       new TimelineService()
     );
@@ -132,7 +125,7 @@ describe('SearchManager.timeline() anchor dispatch', () => {
     const expectedIds = seeded.slice(21, 28).map((o) => o.id);
 
     const response = await manager.timeline({
-      anchor: middle.id, // pass as JS number
+      anchor: middle.id,
       depth_before: 3,
       depth_after: 3,
     });
@@ -149,7 +142,7 @@ describe('SearchManager.timeline() anchor dispatch', () => {
     const expectedIds = seeded.slice(21, 28).map((o) => o.id);
 
     const response = await manager.timeline({
-      anchor: String(middle.id), // pass as STRING — what HTTP layer always sends
+      anchor: String(middle.id),
       depth_before: 3,
       depth_after: 3,
     });
@@ -355,9 +348,6 @@ describe('SearchManager.timeline() anchor dispatch', () => {
   });
 });
 
-// storeObservations() stamps a turn's observations and its summary with one epoch, so an
-// epoch anchor (S<n> or an ISO timestamp) routinely ties several rows. Every row tied at the
-// anchor epoch is the anchor group; depth counts the rows strictly before and after it.
 describe('SearchManager.timeline() epoch anchors with tied rows', () => {
   const TIE_PROJECT = 'timeline-tie-e2e';
   const TIE_MEMORY_SESSION_ID = 'mem-session-timeline-tie';
@@ -384,7 +374,6 @@ describe('SearchManager.timeline() epoch anchors with tied rows', () => {
     idsByTitle.set(title, result.id);
   }
 
-  // Rendered items in order: observations as their title, the summary as "summary".
   function renderedItems(text: string): string[] {
     const titleById = new Map(Array.from(idsByTitle.entries()).map(([title, id]) => [id, title]));
     const items: string[] = [];
@@ -407,7 +396,6 @@ describe('SearchManager.timeline() epoch anchors with tied rows', () => {
     const sdkId = store.createSDKSession('content-timeline-tie', TIE_PROJECT, 'initial prompt');
     store.updateMemorySessionId(sdkId, TIE_MEMORY_SESSION_ID);
 
-    // before-1..before-4 sit 4..1 minutes before the tie; after-1..after-4 sit 1..4 minutes after.
     for (let i = 1; i <= 4; i++) storeTitledObservation(`before-${i}`, tieEpoch - (5 - i) * stepMs);
     storeTitledObservation('tie-a', tieEpoch);
     storeTitledObservation('tie-b', tieEpoch);

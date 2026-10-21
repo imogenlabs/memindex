@@ -6,8 +6,6 @@ import { WorkerService } from '../../src/services/worker-service.js';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { logger } from '../../src/utils/logger.js';
 
-// Background init awaits startTranscriptWatcher before Chroma backfill and the
-// MCP self-check. An invalid config must turn off transcript capture only.
 const root = mkdtempSync(join(tmpdir(), 'cm-worker-transcript-config-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -21,7 +19,6 @@ describe('WorkerService.startTranscriptWatcher with an invalid transcript config
     it(`resolves without a watcher for ${label}`, async () => {
       const configPath = join(root, fileName);
       writeFileSync(configPath, contents);
-      // Call the method without opening a database or starting a server.
       const worker = Object.create(WorkerService.prototype) as any;
       worker.transcriptWatcher = null;
       const loggedErrors = spyOn(logger, 'error').mockImplementation(() => {});

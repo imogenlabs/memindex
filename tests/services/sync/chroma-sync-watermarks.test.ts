@@ -9,7 +9,6 @@ const realChromaMcpManagerSnapshot = { ...realChromaMcpManager };
 let existingObservationIds = new Set<number>();
 let acceptingMutations = true;
 let createCollectionCalls = 0;
-// Runs inside chroma_create_collection, so a test can make the call fail in flight.
 let onCreateCollection: (() => void) | null = null;
 const addDocumentCalls: string[][] = [];
 const addDocumentPayloads: Array<{ ids: string[]; documents: string[]; metadatas: Array<Record<string, unknown>> }> = [];
@@ -134,7 +133,6 @@ function makeStoreFromRows(
       prepare(query: string) {
         return {
           all: (...params: Array<string | number>) => {
-            // The one-time title-only requeue: bodiless rows at or below the watermark.
             if (query.includes("COALESCE(narrative, '') = ''")) {
               const watermark = Number(params[1] ?? 0);
               return observationRows.filter(row => row.id <= watermark && !row.narrative && !row.text);
@@ -245,13 +243,11 @@ describe('ChromaSync watermark gap persistence', () => {
       files_modified: [],
     };
 
-    // Chroma is down while observation 5 is written.
     sync.addDocuments = async () => 0;
     await sync.syncObservation(5, 'mem-5', project, observation, 5, 1_700_000_000_005, 'claude');
     expect(ChromaSyncState.get(project).observations).toBe(4);
     expect(ChromaSyncState.getPending(project, 'observations')).toEqual([5]);
 
-    // Chroma is back for observation 6: the watermark moves past 5, but 5 stays reachable.
     sync.addDocuments = async (documents) => {
       addDocumentCalls.push(documents.map(document => document.id));
       return documents.length;
@@ -260,7 +256,6 @@ describe('ChromaSync watermark gap persistence', () => {
     expect(ChromaSyncState.get(project).observations).toBe(6);
     expect(ChromaSyncState.getPending(project, 'observations')).toEqual([5]);
 
-    // The next backfill picks the orphan up through the pending list.
     await sync.ensureBackfilled(project, makeStore(project, [1, 2, 3, 4, 5, 6]));
     expect(addDocumentCalls.flat()).toContain('obs_5_narrative');
     expect(ChromaSyncState.getPending(project, 'observations')).toEqual([]);
@@ -382,17 +377,15 @@ describe('ChromaSync watermark gap persistence', () => {
     let attempts = 0;
     sync.addDocuments = async () => {
       attempts += 1;
-      return 0; // Chroma refuses every write
+      return 0;
     };
 
     await sync.ensureBackfilled(project, makeStore(project, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
 
-    // Three failed rows, then the run stops; the other seven are never attempted.
     expect(attempts).toBe(3);
     expect(ChromaSyncState.get(project).observations).toBe(0);
     expect(ChromaSyncState.getPending(project, 'observations')).toEqual([1, 2, 3]);
 
-    // Once Chroma writes again the same call finishes the whole backlog.
     sync.addDocuments = async (documents) => {
       addDocumentCalls.push(documents.map(document => document.id));
       return documents.length;
@@ -412,8 +405,6 @@ describe('ChromaSync watermark gap persistence', () => {
     let attempts = 0;
     sync.addDocuments = async (documents) => {
       attempts += 1;
-      // The first row lands, then the worker begins shutting down mid-sweep:
-      // from here on local Chroma refuses every mutation.
       acceptingMutations = false;
       return attempts === 1 ? documents.length : 0;
     };
@@ -421,7 +412,6 @@ describe('ChromaSync watermark gap persistence', () => {
     try {
       const completed = await sync.ensureBackfilled(project, makeStore(project, [1, 2, 3, 4, 5]));
 
-      // No write is attempted once shutdown has begun.
       expect(attempts).toBe(1);
       expect(ChromaSyncState.get(project).observations).toBe(1);
       expect(ChromaSyncState.getPending(project, 'observations')).toEqual([]);
@@ -443,7 +433,6 @@ describe('ChromaSync watermark gap persistence', () => {
       return documents.length;
     };
 
-    // A narrative and 101 facts: 102 documents, so two batches of at most 100.
     const completed = await sync.ensureBackfilled(
       project,
       makeStoreFromRows(project, [makeObservationRow(1, project, 101)])
@@ -460,7 +449,6 @@ describe('ChromaSync watermark gap persistence', () => {
       addDocuments: (documents: Array<{ id: string }>) => Promise<number>;
     };
     sync.addDocuments = async () => {
-      // Shutdown begins while this write is in flight, so Chroma refuses it.
       acceptingMutations = false;
       return 0;
     };
@@ -483,7 +471,6 @@ describe('ChromaSync watermark gap persistence', () => {
 
   it('stops a backfill when shutdown refuses the collection creation in flight (#4069)', async () => {
     onCreateCollection = () => {
-      // stop() begins while the create call is queued, so Chroma refuses it.
       acceptingMutations = false;
       throw new Error('Local Chroma mutations are unavailable after shutdown begins');
     };
@@ -546,8 +533,6 @@ describe('ChromaSync watermark gap persistence', () => {
     try {
       const completed = await ChromaSync.backfillAllProjects(store);
 
-      // The first project's refused creation ends the bootstrap; the other
-      // projects never try to create the collection again.
       expect(createCollectionCalls).toBe(1);
       expect(errorSpy).not.toHaveBeenCalled();
       expect(completed).toBe(false);
@@ -591,7 +576,6 @@ describe('ChromaSync watermark gap persistence', () => {
     let attempts = 0;
     sync.addDocuments = async (documents) => {
       attempts += 1;
-      // Rows 1-2 fail, row 3 succeeds, rows 4-5 fail, row 6 succeeds: never three in a row.
       return attempts % 3 === 0 ? documents.length : 0;
     };
 
@@ -786,8 +770,6 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
   });
 
   it('requeues title-only rows an older version skipped below the watermark, once', async () => {
-    // An older version advanced the watermark to 3 while writing nothing for
-    // title-only row 2: it is neither indexed nor pending.
     ChromaSyncState.replace(project, { observations: 3, summaries: 0, prompts: 0, pending: {} });
     const rows = [makeObservationRow(1, project), titleOnlyRow(2), makeObservationRow(3, project)];
     const store = makeStoreFromRows(project, rows);
@@ -799,7 +781,6 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
     expect(ChromaSyncState.getPending(project, 'observations')).toEqual([]);
     expect(ChromaSyncState.isTitleOnlyRequeued(project)).toBe(true);
 
-    // The requeue runs once per project, not on every sweep.
     expect(await sync.ensureBackfilled(project, store)).toBe('completed');
     expect(addDocumentCalls).toEqual([['obs_2_title']]);
   });
@@ -809,10 +790,9 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
     const sync = new ChromaSync(project) as ChromaSync & {
       addDocuments: (documents: Array<{ id: string }>) => Promise<number>;
     };
-    sync.addDocuments = async () => 0; // Chroma refusing writes
+    sync.addDocuments = async () => 0;
 
     expect(await sync.ensureBackfilled(project, store)).toBe('write_failures');
-    // Nothing landed: the watermark must not advance past unwritten rows.
     expect(ChromaSyncState.get(project).observations).toBe(0);
     expect(ChromaSyncState.getPending(project, 'observations')).toEqual([1, 2, 3]);
   });
@@ -823,8 +803,6 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
       addDocuments: (documents: Array<{ id: string }>) => Promise<number>;
     };
     let calls = 0;
-    // Only the first row's batch fails; the rest land. The failed row stays
-    // pending for the next run, and the project must not be claimed complete.
     sync.addDocuments = async (documents) => {
       calls += 1;
       return calls === 1 ? 0 : documents.length;
@@ -848,8 +826,6 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
     let failFirstBatch = true;
     let calls = 0;
     const attemptedIds: string[] = [];
-    // Only the first batch (observation row 1) fails; every later batch lands,
-    // including the summary and prompt batches that follow it in the pipeline.
     sync.addDocuments = async (documents) => {
       calls += 1;
       attemptedIds.push(...documents.map(document => document.id));
@@ -862,14 +838,11 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
     expect(await sync.ensureBackfilled(project, store)).toBe('rows_pending');
     expect(ChromaSyncState.get(project).observations).toBe(3);
     expect(ChromaSyncState.getPending(project, 'observations')).toEqual([1]);
-    // The isolated observation failure must not stop the rest of the pipeline.
     expect(ChromaSyncState.get(project).summaries).toBe(2);
     expect(ChromaSyncState.get(project).prompts).toBe(2);
     expect(attemptedIds).toContain('summary_1_request');
     expect(attemptedIds).toContain('prompt_1');
 
-    // The next sweep retries the failed observation; with writes healthy the
-    // project then reports completed.
     failFirstBatch = false;
     expect(await sync.ensureBackfilled(project, store)).toBe('completed');
     expect(ChromaSyncState.get(project).observations).toBe(3);
@@ -877,8 +850,6 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
   });
 
   it('keeps one project\'s write failures from stopping another project running alongside it', async () => {
-    // Several projects share one ChromaSync instance during a sweep, so the
-    // abort must not live on the instance.
     const failing = `${project}-failing`;
     ChromaSyncState.replace(failing, { observations: 0, summaries: 0, prompts: 0, pending: {} });
     const sync = new ChromaSync('memindex') as ChromaSync & {
@@ -886,8 +857,6 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
     };
     sync.addDocuments = async (documents) => (documents[0]?.metadata.project === failing ? 0 : documents.length);
 
-    // The healthy project has more rows than the failing one needs to give up,
-    // so it is still running when the other project aborts.
     const [failed, completed] = await Promise.all([
       sync.ensureBackfilled(failing, makeStoreFromRows(failing, [1, 2, 3].map(id => makeObservationRow(id, failing)))),
       sync.ensureBackfilled(project, makeStoreFromRows(project, [1, 2, 3, 4, 5, 6].map(id => makeObservationRow(id, project)))),
@@ -902,7 +871,6 @@ describe('ChromaSync title-only rows and truthful backfill outcomes (#4069)', ()
 describe('ChromaSync backfill project enumeration (#4069)', () => {
   it('backfills projects that only have summaries, only prompts, or an empty project name', async () => {
     process.env.MEMINDEX_DATA_DIR = mkdtempSync(join(tmpdir(), 'memindex-enumeration-'));
-    // An existing state file skips the one-time bootstrap from Chroma.
     ChromaSyncState.replace('enumeration-seed', { observations: 0, summaries: 0, prompts: 0 });
     acceptingMutations = true;
 
@@ -923,12 +891,10 @@ describe('ChromaSync backfill project enumeration (#4069)', () => {
     try {
       session('content-obs', 'obs-only', 'mem-obs');
       store.storeObservation('mem-obs', 'obs-only', observation);
-      // The summary's project differs from its session's, so only session_summaries names it.
       session('content-sum', 'summary-session', 'mem-sum');
       store.storeSummary('mem-sum', 'summary-only', {
         request: 'r', investigated: 'i', learned: 'l', completed: 'c', next_steps: 'n', notes: null,
       });
-      // Only a session-joined prompt names this project.
       session('content-prompt', 'prompt-only', 'mem-prompt');
       store.saveUserPrompt('content-prompt', 1, 'a prompt');
       session('content-empty', 'empty-session', 'mem-empty');

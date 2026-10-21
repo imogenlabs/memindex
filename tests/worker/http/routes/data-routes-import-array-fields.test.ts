@@ -64,7 +64,6 @@ describe('DataRoutes import with array-valued fields (cloud shape)', () => {
     const json = mock(() => {});
     const status = mock(() => ({ json }));
 
-    // Import files may contain parsed arrays rather than JSON-string columns.
     const importOnce = () => handler({
       path: '/api/import',
       query: {},
@@ -109,7 +108,6 @@ describe('DataRoutes import with array-valued fields (cloud shape)', () => {
       headersSent: false,
     } as any);
 
-    // Must not throw the bun:sqlite "Binding expected string…" error.
     expect(importOnce).not.toThrow();
 
     expect(json).toHaveBeenCalledWith(expect.objectContaining({
@@ -131,7 +129,6 @@ describe('DataRoutes import with array-valued fields (cloud shape)', () => {
       files_modified: string;
     };
 
-    // Stored as canonical JSON strings so downstream JSON.parse consumers work.
     expect(JSON.parse(row.facts)).toEqual(['fact one', 'fact two']);
     expect(JSON.parse(row.concepts)).toEqual(['concept-a', 'concept-b']);
     expect(JSON.parse(row.files_read)).toEqual(['/src/a.ts', '/src/b.ts']);

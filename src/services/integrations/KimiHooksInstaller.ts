@@ -1,13 +1,3 @@
-/**
- * KimiHooksInstaller.ts — first-class Kimi Code CLI harness integration.
- *
- * Kimi hooks live in `[[hooks]]` tables inside $KIMI_CODE_HOME/config.toml
- * (TOML). Following the CodexCliInstaller precedent we merge text-level,
- * inside a marker-delimited managed block — no TOML library. The MCP server
- * registration goes into $KIMI_CODE_HOME/mcp.json (plain JSON merge).
- * Absolute paths are baked per Rule B (install-paths.ts): Kimi performs no
- * variable substitution on hook commands.
- */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { kimiCodeHome, kimiConfigPath, kimiMcpJsonPath } from '../../shared/kimi-paths.js';
 import {
@@ -20,7 +10,6 @@ import {
 export const KIMI_MARKER_BEGIN = '# >>> memindex kimi hooks (managed by memindex; do not edit) >>>';
 export const KIMI_MARKER_END = '# <<< memindex kimi hooks <<<';
 
-/** Seven rules: the Claude Code hook surface, plus PostToolUseFailure (a failed tool call is still an observation). */
 export function buildKimiHooksBlock(bunPath: string, workerPath: string): string {
   const run = (suffix: string) => `'"${bunPath}" "${workerPath}" ${suffix}'`;
   const rules = [
@@ -126,11 +115,6 @@ export function configureKimiMcp(): number {
   }
 }
 
-/**
- * Remove the `mcp-search` server from mcp.json, but only the entry memindex
- * wrote (its args point at our mcp-server.cjs): the name is generic, and
- * configureKimiMcp leaves a pre-existing entry of that name alone.
- */
 function removeKimiMcpServer(): void {
   const mcpPath = kimiMcpJsonPath();
   if (!existsSync(mcpPath)) return;

@@ -1,8 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, spyOn, mock } from 'bun:test';
 
-// Capture real exports before mock.module mutates the live namespace, then
-// re-register the snapshots in afterAll so these mocks do not leak into later
-// test files (bun's mock.module is process-global; mock.restore() does NOT undo it).
 import * as realHookSettings from '../../../src/shared/hook-settings.js';
 import * as realWorkerUtils from '../../../src/shared/worker-utils.js';
 import * as realRuntimeSelector from '../../../src/services/hooks/runtime-selector.js';
@@ -10,8 +7,6 @@ const realHookSettingsSnapshot = { ...realHookSettings };
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 const realRuntimeSelectorSnapshot = { ...realRuntimeSelector };
 
-// Mutable settings the handler sees via loadFromFileOnce() (used by both
-// shouldTrackProject and shouldSkipAgentObservation). Tests reset it per case.
 let mockSettings: Record<string, string> = {
   MEMINDEX_EXCLUDED_PROJECTS: '',
   MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'false',
@@ -22,7 +17,6 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => mockSettings,
 }));
 
-// PostToolUse spools and exits: any awaited worker call is a regression.
 const awaitedWorkerCallLog: Array<{ path: string; method: string; body: unknown }> = [];
 mock.module('../../../src/shared/worker-utils.js', () => ({
   ...realWorkerUtilsSnapshot,
@@ -37,9 +31,6 @@ mock.module('../../../src/shared/worker-utils.js', () => ({
   workerHttpRequest: () => Promise.resolve(new Response('{"status":"draining"}', { status: 202 })),
 }));
 
-// Mutable runtime context so individual cases can flip between the `worker` and
-// `server` runtimes. The skip check must run BEFORE this branch, so a
-// skipped subagent observation must reach neither dispatchToWorker nor recordEvent.
 const recordEventLog: Array<unknown> = [];
 let mockRuntime: Record<string, unknown> = { runtime: 'worker' };
 const serverRuntime = () => ({
@@ -62,7 +53,6 @@ import { logger } from '../../../src/utils/logger.js';
 import { codexAdapter } from '../../../src/cli/adapters/codex.js';
 import { spooledEntries, useTempHookSpoolDataDir } from '../../helpers/temp-hook-spool.js';
 
-/** Observations handed to the worker (via the hook spool). */
 function spooled() {
   expect(awaitedWorkerCallLog).toHaveLength(0);
   return spooledEntries('observation');
@@ -175,13 +165,13 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
     );
     expect(result.continue).toBe(true);
     expect(result.exitCode).toBe(0);
-    expect(spooled().length).toBe(0); // no HTTP round-trip, no provider call
+    expect(spooled().length).toBe(0);
   });
 
   it('does NOT skip the main session when the global toggle is on', async () => {
     mockSettings.MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS = 'true';
     const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
-    const result = await observationHandler.execute(baseInput()); // no agentId
+    const result = await observationHandler.execute(baseInput());
     expect(result.continue).toBe(true);
     expect(spooled().length).toBe(1);
   });
@@ -212,9 +202,6 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
     expect(spooled().length).toBe(1);
   });
 
-  // The skip check sits AHEAD of the runtime branch, so it must protect the
-  // server runtime too — not just the worker dispatch. These cases would
-  // fail if the check were ever moved down into the worker-only branch.
   it('skips before the server runtime branch — recordEvent is never called', async () => {
     mockRuntime = serverRuntime();
     mockSettings.MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS = 'true';
@@ -224,7 +211,7 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
     );
     expect(result.continue).toBe(true);
     expect(result.exitCode).toBe(0);
-    expect(recordEventLog.length).toBe(0); // never reached the provider via the server runtime
+    expect(recordEventLog.length).toBe(0);
     expect(spooled().length).toBe(0);
   });
 
@@ -232,7 +219,7 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
     mockRuntime = serverRuntime();
     mockSettings.MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS = 'true';
     const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
-    const result = await observationHandler.execute(baseInput()); // no agentId
+    const result = await observationHandler.execute(baseInput());
     expect(result.continue).toBe(true);
     expect(recordEventLog.length).toBe(1);
     expect(spooled().length).toBe(0);
@@ -242,7 +229,7 @@ describe('observationHandler — subagent observation filtering (#2736)', () => 
     mockRuntime = serverRuntime();
     mockSettings.MEMINDEX_SKIP_TOOLS = 'TodoWrite, bash';
     const { observationHandler } = await import('../../../src/cli/handlers/observation.js');
-    const result = await observationHandler.execute(baseInput()); // toolName 'Bash'
+    const result = await observationHandler.execute(baseInput());
     expect(result.continue).toBe(true);
     expect(recordEventLog.length).toBe(0);
     expect(spooled().length).toBe(0);

@@ -503,7 +503,7 @@ describe('checkGrokBotIndexSettings', () => {
       ...extra,
     }));
     write({});
-    expect(checkGrokBotIndexSettings(settingsPath)).toBe(false); // first read only records
+    expect(checkGrokBotIndexSettings(settingsPath)).toBe(false);
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(false);
     write({ MEMINDEX_GROK_BOT_INJECT_STANDING_LINE: 'Use the self-save skill.' });
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(true);
@@ -514,7 +514,7 @@ describe('checkGrokBotIndexSettings', () => {
     });
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(true);
     write({ MEMINDEX_GROK_BOT_INJECT_PROJECTS_BY_AGENT: `${AGENT_BETA}=Agent Beta` });
-    expect(checkGrokBotIndexSettings(settingsPath)).toBe(true); // cleared line
+    expect(checkGrokBotIndexSettings(settingsPath)).toBe(true);
   });
 });
 

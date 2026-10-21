@@ -39,9 +39,6 @@ for (const restart of [false, true]) {
   });
 }
 
-// Native zstd frames for a completed context plus an unfinished next record,
-// and a larger replacement containing one complete context record. Fixed
-// frames exercise the production decoder without requiring a compressor.
 const partialFrame = Buffer.from(
   '28b52ffd2019c900007b22637764223a222f6669727374227d0a7b22637764223a22',
   'hex'
@@ -82,7 +79,6 @@ for (const restart of [false, true]) {
       if (restart) before.stop();
       const replacement = join(root, 'replacement');
       writeFileSync(replacement, replacementFrame);
-      // A larger file prevents truncation detection from masking identity loss.
       expect(replacementFrame.length).toBeGreaterThan(partialFrame.length);
       renameSync(replacement, file);
       if (restart) {
@@ -104,7 +100,6 @@ for (const restart of [false, true]) {
 const contextLine = (n: number) => JSON.stringify({ cwd: `/line-${n}` }) + '\n';
 const contextSchema = { name: 'context', sessionIdPath: 'session', events: [{ name: 'context', action: 'session_context' as const, fields: { sessionId: { value: 's' }, cwd: 'cwd' } }] };
 const identityOf = (file: string) => `${statSync(file).dev}:${statSync(file).ino}`;
-/** The cwd of every line the watcher dispatches, in order. */
 const recordDispatches = (watcher: TranscriptWatcher): string[] => {
   const dispatched: string[] = [];
   spyOn((watcher as any).processor, 'processEntry').mockImplementation(async (entry: any) => { dispatched.push(entry.cwd); });
@@ -119,7 +114,6 @@ it('keeps the checkpoint across a restart when only the saved device/inode chang
   const before = new TranscriptWatcher(config, state); watchers.push(before); await before.start();
   await waitFor(() => loadWatchState(state).offsets[file] === statSync(file).size);
   before.stop();
-  // A reboot that renumbers the device (or a remount) changes the identity, not the bytes.
   const saved = JSON.parse(readFileSync(state, 'utf8'));
   writeFileSync(state, JSON.stringify({ ...saved, fileIdentities: { [file]: '1:1' } }));
   appendFileSync(file, contextLine(3));
@@ -143,7 +137,6 @@ for (const restart of [false, true]) {
     await waitFor(() => loadWatchState(state).offsets[file] === statSync(file).size);
     expect(dispatched).toEqual(['/line-1', '/line-2']);
     if (restart) before.stop();
-    // A sync tool (or a host) rewrites the transcript through a temp file: a new inode, the same prefix.
     const rewritten = join(root, 'session.jsonl.tmp');
     writeFileSync(rewritten, contextLine(1) + contextLine(2) + contextLine(3));
     renameSync(rewritten, file);
@@ -163,7 +156,6 @@ it("records the initial scan's file identities in one state write", async () => 
   const state = join(root, 'state.json');
   const files = ['a', 'b', 'c'].map(name => join(root, `${name}.jsonl`));
   for (const file of files) writeFileSync(file, contextLine(1));
-  // State saved before identities were tracked: every file checkpointed at its end.
   writeFileSync(state, JSON.stringify({ offsets: Object.fromEntries(files.map(file => [file, statSync(file).size])) }));
   const saves = spyOn(watchState, 'saveWatchState');
   try {
@@ -188,8 +180,6 @@ it('reads a file rewritten on the same inode with other bytes from byte zero aft
   const before = new TranscriptWatcher(config, state); watchers.push(before); await before.start();
   await waitFor(() => loadWatchState(state).offsets[file] === statSync(file).size);
   before.stop();
-  // Same device/inode, other and more bytes: what a transcript deleted and
-  // created again at its path gets when the filesystem reuses the inode (ext4).
   const inode = statSync(file).ino;
   writeFileSync(file, contextLine(7) + contextLine(8) + contextLine(9));
   expect(statSync(file).ino).toBe(inode);

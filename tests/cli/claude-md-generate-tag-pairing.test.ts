@@ -9,10 +9,6 @@ const source = (file: string) => pathToFileURL(join(repoRoot, 'src', file)).href
 const sandboxes: string[] = [];
 afterEach(() => { for (const root of sandboxes.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
-// `memindex generate` rewrites the managed block of each folder's CLAUDE.md.
-// A closing tag in the user's own text before the block was taken for the end
-// of the block, so every run copied the text between them again and kept the
-// old block.
 describe('memindex generate pairs the context tags of an existing CLAUDE.md', () => {
   it('replaces only the block when a closing tag comes before it, and stays the same across runs', () => {
     const root = mkdtempSync(join(tmpdir(), 'claude-md-tags-')); sandboxes.push(root);
@@ -49,7 +45,5 @@ describe('memindex generate pairs the context tags of an existing CLAUDE.md', ()
     expect(claudeMd.split('tag closes the memory block').length).toBe(2);
     expect(claudeMd).toContain('Fresh direct child');
     expect(claudeMd).not.toContain('stale memory');
-    // Spawns Bun and runs every migration on a fresh database: well past the
-    // 5s default on a slow runner.
   }, 30_000);
 });

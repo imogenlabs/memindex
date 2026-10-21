@@ -19,10 +19,8 @@ import {
 const CTX = { sessionDbId: 1, field: 'outcome', toolName: 'Read' };
 const MAX = 200;
 
-/** A payload comfortably over `MAX` once stringified. */
 const oversized = { body: 'x'.repeat(MAX * 3) };
 
-/** A complete reply: the model stopped on its own. */
 const ok = (text: string) => ({ text, truncated: false });
 
 describe('oversized observation fields are condensed, not cut (#3800)', () => {
@@ -41,8 +39,6 @@ describe('oversized observation fields are condensed, not cut (#3800)', () => {
     const out = await optimizeField(oversized, compress, CTX, MAX) as string;
 
     expect(out).toContain('the file defines 3 helpers and exits 0');
-    // Marked condensed rather than elided: it summarises everything, so the
-    // observer must not treat it as a fragment with a hole in it.
     expect(out).toContain('<condensed');
     expect(out).not.toContain('<elided');
     expect(out.length).toBeLessThanOrEqual(MAX);
@@ -73,9 +69,6 @@ describe('oversized observation fields are condensed, not cut (#3800)', () => {
   });
 
   it('gives up on a compressor that outlasts the supplied deadline, then truncation applies', async () => {
-    // A compressor slower than the deadline: the pass aborts and returns the
-    // original so the caller's truncation still runs (#4134). Resolving on a
-    // real backend that needs more than the deadline is exactly this case.
     const compress: FieldCompressor = (_t, _b, signal) =>
       new Promise(resolve => {
         signal.addEventListener('abort', () => resolve(null), { once: true });
@@ -92,8 +85,6 @@ describe('oversized observation fields are condensed, not cut (#3800)', () => {
   });
 
   it('resolves a lazy deadline only when a field is actually oversized', async () => {
-    // The providers pass resolveFieldOptimizeTimeoutMs (which reads settings.json
-    // from disk); it must stay unread on the common turn where everything fits.
     let resolved = 0;
     const timeout = () => { resolved++; return 10_000; };
     const compress: FieldCompressor = async () => ok('condensed');
@@ -156,7 +147,6 @@ describe('a condense reply cut at the output-token limit is not a condensed fiel
   it('falls back to truncation when the reply was cut off, even though it fits', async () => {
     const warn = spyOn(logger, 'warn').mockImplementation(() => {});
     try {
-      // Short enough to pass the size check: only the truncation flag can stop it.
       const compress: FieldCompressor = async () => ({ text: 'the first half of a summ', truncated: true });
       expect(await optimizeField(oversized, compress, CTX, MAX)).toBe(oversized);
 
@@ -186,10 +176,8 @@ describe('a condense reply cut at the output-token limit is not a condensed fiel
 
   it('never asks for more characters than max_tokens can carry', () => {
     const cap = Math.floor(3200 * CHARS_PER_TOKEN_ESTIMATE * FIELD_OPTIMIZE_OUTPUT_SAFETY);
-    // A 32k window: the field cap alone would ask for 10 485 chars.
     expect(fieldCompressionBudget(13_107, 3200)).toBe(cap);
     expect(cap).toBeLessThan(Math.floor(13_107 * 0.8));
-    // A roomy max_tokens leaves the field-cap budget alone.
     expect(fieldCompressionBudget(13_107, 1_000_000)).toBe(Math.floor(13_107 * 0.8));
   });
 
@@ -224,8 +212,6 @@ describe('a condense reply cut at the output-token limit is not a condensed fiel
 });
 
 describe('a field too large for the observer model\'s condense prompt skips the model call', () => {
-  // ~70k chars: over what a 32k-token window can take in one condense prompt,
-  // well within what a 1M-token window can.
   const huge = { body: 'x'.repeat(70_000) };
   const prose = (chars: number) => 'the quick brown fox jumps over the lazy dog '.repeat(Math.ceil(chars / 44)).slice(0, chars);
 
@@ -255,8 +241,6 @@ describe('a field too large for the observer model\'s condense prompt skips the 
   });
 
   it('judges a 1M-token window by tokens: dense 1.5M chars is not sent, prose 1.5M chars is', async () => {
-    // greptile's case: a dense payload under the 2M-char ceiling became a
-    // 1.02M-token request the model rejected.
     let calls = 0;
     const compress: FieldCompressor = async () => { calls++; return ok('condensed'); };
     const dense = { body: 'eyJhIjoxfQ'.repeat(150_000) };

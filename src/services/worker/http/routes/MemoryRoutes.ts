@@ -15,8 +15,6 @@ const saveMemorySchema = z.object({
   title: z.string().optional(),
   project: z.string().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
-  // A host that cannot run the project resolver itself (the Hermes provider)
-  // sends its checkout; the note is filed under that checkout's project.
   cwd: z.string().optional(),
 }).strict();
 

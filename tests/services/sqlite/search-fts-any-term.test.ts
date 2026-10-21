@@ -2,9 +2,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
 
-// buildFTSMatchQuery joins every query token with AND (#4130), which keeps keyword queries precise. A
-// natural-language question almost never has every one of its words in one row, so that form matches nothing.
-// When neither the AND form nor the substring fallback matches, the search widens to any term, ranked by bm25.
 describe('FTS5 any-term fallback for queries no row fully matches', () => {
   let store: SessionStore;
   let search: SessionSearch;
@@ -69,7 +66,6 @@ describe('FTS5 any-term fallback for queries no row fully matches', () => {
   });
 
   it('keeps a query the AND form answers precise: no widening to rows holding only some terms', () => {
-    // Three terms, so the query is eligible for widening; 'Retry backoff' holds only 'retry' and must not appear.
     const results = search.searchObservations('payment retry limit', { project: 'proj' });
     expect(results.map(r => r.title)).toEqual(['Payment retry limit raised']);
   });

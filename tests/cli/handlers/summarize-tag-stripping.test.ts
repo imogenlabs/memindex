@@ -2,9 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, spyOn, mock } fr
 import { homedir } from 'os';
 import { join } from 'path';
 
-// Capture real exports before mock.module mutates the live namespace, then
-// re-register the snapshots in afterAll so these mocks do not leak into later
-// test files (bun's mock.module is process-global; mock.restore() does NOT undo it).
 import * as realSettingsDefaultsManager from '../../../src/shared/SettingsDefaultsManager.js';
 import * as realHookSettings from '../../../src/shared/hook-settings.js';
 import * as realTranscriptParser from '../../../src/shared/transcript-parser.js';
@@ -30,8 +27,6 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
 }));
 
 let mockExtractedMessage: string = '';
-// Counts transcript reads: the Stop hook reads the transcript exactly once via
-// extractLastAssistantTurn (text + model together), never via extractLastMessage.
 let extractCallCount = 0;
 mock.module('../../../src/shared/transcript-parser.js', () => ({
   extractLastMessage: () => mockExtractedMessage,
@@ -42,8 +37,6 @@ mock.module('../../../src/shared/transcript-parser.js', () => ({
   extractLastAssistantModel: () => 'claude-test-model',
 }));
 
-// Awaited worker calls (must stay empty: Stop spools and exits) vs. the
-// fire-and-forget spool nudge.
 const awaitedWorkerCallLog: Array<{ path: string; method: string; body: any }> = [];
 const nudgeLog: string[] = [];
 mock.module('../../../src/shared/worker-utils.js', () => ({
@@ -134,9 +127,6 @@ describe('summarizeHandler — privacy tag stripping', () => {
   });
 
   it('summarizes a Claude Code turn that continued after another plugin blocked the stop', async () => {
-    // Claude Code sends stop_hook_active: true once ANY Stop hook blocked the
-    // stop. memindex's never does, so the turn Claude kept working on still
-    // needs its summary (and the advisor capture that runs before it).
     const { claudeCodeAdapter } = await import('../../../src/cli/adapters/claude-code.js');
     const { summarizeHandler } = await import('../../../src/cli/handlers/summarize.js');
     mockExtractedMessage = 'Finished the work the other plugin asked for';
@@ -259,10 +249,6 @@ describe('summarizeHandler — privacy tag stripping', () => {
   }
 });
 
-// Migrated from the now-deleted Gemini CLI host-integration compat test file
-// (Phase A removal) — these two checks are unrelated to that integration, they
-// just happened to live in the same file. Preserved here so the platformSource
-// plumbing in summarize.ts keeps regression coverage.
 describe('Summarize handler - platformSource in request body', () => {
   it('should include platformSource import in summarize.ts', async () => {
     const { readFileSync } = await import('fs');

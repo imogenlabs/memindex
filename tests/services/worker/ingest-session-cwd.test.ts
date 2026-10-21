@@ -1,8 +1,3 @@
-// #2864 / #2967: the adoption sweep needs to know which directories this
-// install actually works in. cwd arrives on every observation ingest but was
-// never persisted after the pending_messages queue was removed (61fe70a2,
-// v13.10.0), leaving the sweep with no repos to scan. Ingest now stamps it on
-// the session row.
 import { afterEach, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
@@ -85,8 +80,6 @@ describe('ingest persists session cwd (#2864)', () => {
     expect(row.cwd).toBe(tempRoot);
   });
 
-  // Gate P1-2: worktree adoption trusts a deleted checkout only for a
-  // folder-derived key, so the checkout is recorded with how its key was derived.
   it('records how the project key was derived with the checkout', async () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2864-ingest-'));
     const dataDirectory = path.join(tempRoot, 'data');

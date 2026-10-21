@@ -12,8 +12,6 @@ import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsMan
 import { getOrCreateWorkerSecret } from '../../../src/shared/worker-auth.js';
 assert.ok(process.env.MEMINDEX_DATA_DIR, 'Fixture requires a disposable MEMINDEX_DATA_DIR');
 getOrCreateWorkerSecret(process.env.MEMINDEX_DATA_DIR!);
-// Primary host schemas: anomalyco/opencode@907b3bc packages/opencode/src/tool/{read,write,edit,apply_patch}.ts
-// Hook input.args contract: packages/plugin/src/index.ts. Values here are owned fixtures.
 const kind = process.argv[2];
 const cleanup: Array<() => void | Promise<unknown>> = [];
 let port = 0;
@@ -50,8 +48,6 @@ try {
  }));
  const pluginPath = process.argv[3] ?? new URL('../../../src/integrations/opencode-plugin/index.js', import.meta.url).href;
  const {default:definition}=await import(pluginPath);
- // V1 hosts (1.3.4+) read `server`; V2 reads `id` + `setup`. This fixture
- // exercises the V1 hook contract.
  const hooks=await definition.server({client:{},project:{},directory:cwd,worktree:cwd,serverUrl:new URL('http://127.0.0.1'),$:null});
  await hooks['tool.execute.after']({tool,sessionID:'owned-session',callID:'owned-call',args},{title:'Owned tool',output:readFileSync(join(cwd,newRelative),'utf8'),metadata:{}});
  assert.ok(captured);
@@ -67,7 +63,6 @@ try {
  assert.equal(rows.length,1);assert.deepEqual(JSON.parse(rows[0].files_read),readExpected);assert.deepEqual(JSON.parse(rows[0].files_modified),writeExpected);
  assert.deepEqual(lookup.map(row=>row.id),kind==='custom-control'?[]:[rows[0].id]);
  const live=broadcasts.find(event=>event.type==='new_observation').observation;assert.deepEqual(JSON.parse(live.files_read),readExpected);assert.deepEqual(JSON.parse(live.files_modified),writeExpected);
- // apply_patch's patchText is renamed to the `patch` the worker reads, not copied, so the observer never gets it twice.
  const expectedInput = tool === 'apply_patch' ? { patch: (args as { patchText: string }).patchText } : args;
  assert.deepEqual(captured.tool_input, expectedInput);
  assert.equal(JSON.stringify(args),originalArgs);

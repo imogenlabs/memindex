@@ -1,26 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
-/**
- * The `openai-compatible` provider: any OpenAI-shaped `/chat/completions`
- * endpoint, configured on its own settings keys, with NVIDIA NIM and a handful
- * of other endpoints available as presets.
- *
- * See src/shared/openai-compat-presets.ts for why this is a provider of its own
- * rather than another special case inside the OpenRouter client. The short
- * version: OpenRouter's client sends openrouter.ai attribution headers and
- * openrouter.ai-only body fields, and none of that should follow a user to
- * NVIDIA.
- *
- * What this sends is deliberately plain — model, messages, temperature, the
- * output-token cap, and the standard OpenAI streaming fields (`stream`,
- * `stream_options.include_usage`), nothing else. Strict endpoints (vLLM in
- * particular) reject unknown body fields, so there is no vendor-specific
- * extra; one that refuses the streaming fields is sent the plain body instead
- * (streamed-chat-completion.ts). Token counts are used when the endpoint
- * reports them and are never estimated into the usage event, matching the rule OpenRouter's
- * `buildLastUsage` already enforces: real numbers on both sides or none.
- */
-
 import { getCredential } from '../../shared/EnvManager.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, paths } from '../../shared/paths.js';
@@ -75,37 +52,13 @@ interface ChatCompletionResponse {
 
 export interface OpenAICompatConfig {
   apiKey: string;
-  /** Rotation pool: `apiKey` followed by MEMINDEX_OPENAI_COMPAT_API_KEYS. */
   apiKeys: string[];
   model: string;
   apiUrl: string;
   preset: OpenAICompatPreset;
-  /**
-   * Whether this endpoint needs a key, resolved from the endpoint actually
-   * being called rather than from the preset's name.
-   *
-   * A preset carries two things that come apart the moment
-   * MEMINDEX_OPENAI_COMPAT_BASE_URL is set: where to send the request, and
-   * whether that place wants a bearer token. Keeping the preset's answer after
-   * its URL has been replaced breaks both directions — `nvidia-nim` pointed at
-   * a local server refuses to run without a key it does not need, and `ollama`
-   * pointed at a hosted gateway reports itself ready and then 401s on every
-   * observation.
-   */
   requiresApiKey: boolean;
 }
 
-/**
- * True for an endpoint on this machine or this network, where an
- * OpenAI-compatible server (Ollama, LM Studio, a bare vLLM) legitimately
- * accepts any bearer token or none.
- *
- * A remote endpoint is assumed to want a key. That is the safe default: being
- * told to set one is a clear, fixable message, whereas the alternative is a
- * provider that reports itself available and fails every observation with a
- * 401. A remote server that genuinely needs no auth still works — set
- * MEMINDEX_OPENAI_COMPAT_API_KEY to any non-empty value.
- */
 export function isLocalEndpointUrl(rawUrl: string): boolean {
   let host: string;
   try {
@@ -113,7 +66,6 @@ export function isLocalEndpointUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
-  // URL() keeps IPv6 hosts in brackets.
   const bare = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host;
   if (bare === 'localhost' || bare.endsWith('.localhost') || bare.endsWith('.local')) return true;
   if (bare === '::1' || bare === '0.0.0.0' || bare === '::') return true;
@@ -124,15 +76,6 @@ export function isLocalEndpointUrl(rawUrl: string): boolean {
   return false;
 }
 
-/**
- * Rate-limit markers from an OpenAI-shaped `error` envelope.
- *
- * The transport status cannot be trusted to carry this. Several compatible
- * gateways answer 200 OK with the failure in the body — the shape #3263 hit
- * through OpenRouter — so a status-only classifier calls a throttle
- * `unrecoverable`, which neither retries nor rotates the key. Read the
- * structured code/type as well, and let it decide regardless of status.
- */
 const RATE_LIMIT_ERROR_CODES = new Set([
   'rate_limited',
   'rate_limit',
@@ -143,12 +86,6 @@ const RATE_LIMIT_ERROR_CODES = new Set([
   'tokens_rate_limit_exceeded',
 ]);
 
-/**
- * litellm (behind many compatible gateways) reports a failure to parse the
- * downstream model's reply as an error envelope, often inside a 200 (#3263).
- * The model ran and was billed; only its output was lost, so resending pays
- * for the same work again. An output failure, never retried.
- */
 const UPSTREAM_OUTPUT_FAILURE_MARKERS = ['unable to get json', 'expecting value'];
 
 interface ErrorEnvelope {
@@ -157,7 +94,6 @@ interface ErrorEnvelope {
   message?: unknown;
 }
 
-/** The `error` object of a body that may not even be JSON. */
 function parseErrorEnvelope(bodyText: string): ErrorEnvelope | null {
   if (!bodyText.trimStart().startsWith('{')) return null;
   try {
@@ -168,7 +104,6 @@ function parseErrorEnvelope(bodyText: string): ErrorEnvelope | null {
   }
 }
 
-/** `error.code` / `error.type`, lower-cased, for the rate-limit marker check. */
 function structuredErrorMarkers(envelope: ErrorEnvelope | null): string[] {
   if (!envelope) return [];
   return [envelope.code, envelope.type]
@@ -176,11 +111,6 @@ function structuredErrorMarkers(envelope: ErrorEnvelope | null): string[] {
     .map(marker => String(marker).toLowerCase());
 }
 
-/**
- * The status to classify by. An error envelope inside a 2xx response often
- * carries the real HTTP status as a numeric `error.code` (a 429 or a 503
- * relayed by a gateway), and that is the one that says whether to retry.
- */
 function effectiveStatus(status: number | undefined, envelope: ErrorEnvelope | null): number | undefined {
   const code = envelope?.code;
   const numeric = typeof code === 'number' ? code : typeof code === 'string' && /^\d{3}$/.test(code) ? Number(code) : NaN;
@@ -190,27 +120,12 @@ function effectiveStatus(status: number | undefined, envelope: ErrorEnvelope | n
   return status;
 }
 
-/**
- * Classify a failure from an arbitrary OpenAI-compatible endpoint.
- *
- * Kept separate from `classifyOpenRouterError` because the inputs differ in
- * kind, not just in wording. OpenRouter sends a known error envelope; a
- * self-hosted vLLM or a vendor gateway sends whatever it sends. So this leans on status codes first — which are the one thing the
- * OpenAI shape actually standardizes — and consults the body only for the
- * quota-vs-rate-limit distinction that status alone cannot make.
- *
- * The distinction matters more here than elsewhere: `quota_exhausted` retires a
- * key for 30 minutes and arms the provider breaker, while `rate_limit` retires
- * it for a minute. Calling a per-minute throttle "exhausted" would idle a
- * perfectly good key for half an hour.
- */
 export function classifyOpenAICompatError(input: {
   status?: number;
   bodyText?: string;
   headers?: Headers | { get(name: string): string | null };
   cause: unknown;
   endpointLabel?: string;
-  /** The URL a request with no response was sent to, named in the network-error message. */
   requestUrl?: string;
 }): ClassifiedProviderError {
   const body = input.bodyText ?? '';
@@ -225,11 +140,6 @@ export function classifyOpenAICompatError(input: {
   const describe = (cls: string): string =>
     `${label} ${cls}${status !== undefined ? ` (status ${status})` : ''}${excerpt ? `: ${excerpt}` : ''}`;
 
-  // Authentication first. The quota scan below matches loose body words like
-  // "billing", and a 401/403 very often explains itself in billing terms ("key
-  // revoked, update your billing details"). Reading that as a spent allowance
-  // retires the key for 30 minutes and can arm the provider breaker, when the
-  // actual fix is a new key — so status wins here, before any body markers.
   if (status === 401 || status === 403) {
     return new ClassifiedProviderError(describe('auth error'), {
       kind: 'auth_invalid',
@@ -238,10 +148,6 @@ export function classifyOpenAICompatError(input: {
     });
   }
 
-  // The request did not fit the model's context window (vLLM, llama.cpp, the
-  // OpenAI shape), or the server refused its size outright (413). Retiring the
-  // conversation fixes both, so neither may finalize the session as a bad
-  // request (#3625). Local models have small windows, so this is common here.
   if (status === 413 || (status === 400 && isContextOverflowBody(body))) {
     return new ClassifiedProviderError(describe('context overflow'), {
       kind: 'context_overflow',
@@ -249,16 +155,8 @@ export function classifyOpenAICompatError(input: {
     });
   }
 
-  // A structured rate-limit marker outranks the transport status: an endpoint
-  // that reports the throttle in a 200 body must still retry and rotate.
   const rateLimitCoded = structuredErrorMarkers(envelope).some(marker => RATE_LIMIT_ERROR_CODES.has(marker));
 
-  // Quota / credit exhaustion. Body markers win over status, because a 429 is
-  // used for both a per-minute throttle and a spent allowance, and 402 is not
-  // universal. The markers below are the ones actually emitted by NVIDIA NIM,
-  // DeepSeek, Groq, Together and the OpenAI shape itself. "billing" alone is
-  // weaker: Groq and OpenAI end a per-minute throttle with a link to their
-  // billing page, so it never outranks a 429 or a rate-limit code.
   if (
     lower.includes('insufficient_quota')
     || lower.includes('insufficient quota')
@@ -269,9 +167,6 @@ export function classifyOpenAICompatError(input: {
     || lower.includes('out of credits')
     || lower.includes('credit limit')
     || (lower.includes('billing') && status !== 429 && !rateLimitCoded)
-    // A 429 naming a daily cap is spent until the day turns over; as a rate
-    // limit it would be re-probed every 90 seconds (shared with the worker's
-    // OpenRouter classifier and the server runtime).
     || (status === 429 && namesPeriodRateLimit(lower))
     || status === 402
   ) {
@@ -289,8 +184,6 @@ export function classifyOpenAICompatError(input: {
     });
   }
 
-  // 404 on a self-configured endpoint is very often a wrong base URL or a model
-  // id the endpoint does not serve, so say so instead of just "bad request".
   if (status === 404) {
     return new ClassifiedProviderError(describe('not found'), {
       kind: 'unrecoverable',
@@ -314,16 +207,11 @@ export function classifyOpenAICompatError(input: {
   }
 
   if (status === undefined) {
-    // No status means the request never completed. For a localhost preset this
-    // is nearly always "the server is not running", which is worth saying.
     const message = input.cause instanceof Error ? input.cause.message : String(input.cause);
     const network = describeNetworkFailure(input.cause, input.requestUrl);
     return new ClassifiedProviderError(`${label} network error: ${message}${networkFailureSuffix(network)}`, {
       kind: 'transient',
       cause: input.cause,
-      // A refused connection never sent the request, so it is pre-send: it
-      // must not spend the batch's paid-send budget (#4604). Resets and
-      // timeouts stay ambiguous — they can land after the server took it.
       ...(isConnectionRefused(network) ? { paidSendOutcome: 'refused_before_work' as const } : {}),
       ...(network.localNetworkHint ? { action: network.localNetworkHint } : {}),
     });
@@ -343,19 +231,10 @@ export function classifyOpenAICompatError(input: {
   });
 }
 
-/**
- * The reply without a leading `<think>…</think>` block. Reasoning models on an
- * OpenAI-compatible endpoint (MiniMax's M2 family, DeepSeek R1 or Qwen3 on
- * Ollama and vLLM) can put their thinking inline at the start of `content`.
- * It is not the answer: kept, it lands in the conversation and is re-sent with
- * every later request. Only a closed block at the very start is removed, so an
- * answer that merely mentions the tag is left alone.
- */
 export function stripLeadingThinkBlock(content: string): string {
   return content.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '');
 }
 
-/** Retired-service situations already warned about, so a status poll logs each once, not per read. */
 const retiredNoticesLogged = new Set<string>();
 
 function warnRetiredHostedOnce(situation: string): void {
@@ -364,24 +243,10 @@ function warnRetiredHostedOnce(situation: string): void {
   logger.warn('SDK', RETIRED_HOSTED_NOTICE);
 }
 
-/** Lets a test watch the once-per-process notice again. */
 export function resetOpenAICompatConfigWarningsForTests(): void {
   retiredNoticesLogged.clear();
 }
 
-/**
- * Resolve the endpoint tuple.
- *
- * Precedence, per field: the explicit setting, then the preset, then nothing.
- * The preset only ever fills a blank — so switching preset never silently
- * moves a user who pinned a base URL or a model, and the two settings remain
- * the source of truth for what is actually sent.
- *
- * A base URL on upstream's retired hosted service is refused: the endpoint is
- * left blank, so the provider reads as unconfigured and never calls it. A key
- * that service issued is never sent anywhere; a withheld key leaves the
- * endpoint keyless, which a hosted endpoint reports as unconfigured.
- */
 export function resolveOpenAICompatConfig(
   settingsPath: string = USER_SETTINGS_PATH,
 ): OpenAICompatConfig {
@@ -393,17 +258,11 @@ export function resolveOpenAICompatConfig(
   const refusedBaseUrl = isRetiredHostedUrl(requestedBaseUrl);
   if (refusedBaseUrl) warnRetiredHostedOnce(`url:${requestedBaseUrl}`);
   const baseUrl = refusedBaseUrl ? '' : requestedBaseUrl;
-  // Reuses the OpenRouter base-URL normalizer: same job (tolerate a trailing
-  // slash, tolerate a base that already names /chat/completions), and one copy
-  // of that rule is better than two.
   const apiUrl = baseUrl ? resolveOpenRouterChatCompletionsUrl(baseUrl) : '';
 
   const configuredModel = (settings.MEMINDEX_OPENAI_COMPAT_MODEL ?? '').trim();
   const model = configuredModel || preset.defaultModel;
 
-  // One credential name for every endpoint, on purpose: the .env whitelist in
-  // EnvManager is a security boundary (#2375), and a per-vendor name would mean
-  // widening it for each preset added.
   const primaryKey = (settings.MEMINDEX_OPENAI_COMPAT_API_KEY ?? '').trim()
     || getCredential('OPENAI_COMPAT_API_KEY')
     || '';
@@ -414,8 +273,6 @@ export function resolveOpenAICompatConfig(
   const apiKeys = refusedBaseUrl ? [] : keysForEndpoint(apiUrl, configuredKeys);
   if (!refusedBaseUrl && configuredKeys.some(isRetiredHostedKey)) warnRetiredHostedOnce('key');
 
-  // The preset's answer only stands while the preset's endpoint does. Once the
-  // base URL is overridden, ask the endpoint being called.
   const requiresApiKey = configuredBaseUrl
     ? !isLocalEndpointUrl(configuredBaseUrl)
     : preset.requiresApiKey;
@@ -433,8 +290,6 @@ export function resolveOpenAICompatConfig(
 export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatConfig> {
   protected readonly providerName = 'OpenAI-compatible';
   protected readonly syntheticIdPrefix = 'openai-compat';
-  // Match OpenRouter: forward the empty batch so the parser/recovery path sees
-  // it, rather than dropping it the way Gemini does.
   protected readonly forwardEmptyMessageResponse = true;
 
   constructor(dbManager: DatabaseManager, sessionManager: SessionManager) {
@@ -465,14 +320,11 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
     );
   }
 
-  /** Local servers (Ollama, LM Studio, bare vLLM) legitimately have no key. */
   protected requiresApiKey(config: OpenAICompatConfig): boolean {
     return config.requiresApiKey;
   }
 
   protected prepareSessionExtras(session: ActiveSession, _config: OpenAICompatConfig): void {
-    // Telemetry already segments openrouter.ai from 'custom'; every endpoint
-    // reached through this provider is by definition the latter.
     session.endpointClass = 'custom';
   }
 
@@ -480,7 +332,6 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
     return Math.ceil(text.length / CHARS_PER_TOKEN_ESTIMATE);
   }
 
-  /** Real usage only, both sides or nothing — see OpenRouterProvider. */
   protected buildLastUsage(result: ProviderQueryResult): ActiveSession['lastUsage'] {
     if (typeof result.inputTokens !== 'number' || typeof result.outputTokens !== 'number') {
       return null;
@@ -505,18 +356,10 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
     );
   }
 
-  /**
-   * Silence after which a streamed request is given up. An instance field so a
-   * test can shorten it; there is no setting for it.
-   */
   protected streamIdleTimeoutMs: number = resolveStreamIdleTimeoutMs(
     SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH).MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS,
   );
 
-  /**
-   * POST the request and read its (streamed) reply. A model that only takes
-   * max_completion_tokens gets the #4003 resend inside sendChatCompletion.
-   */
   private requestChatCompletion(
     config: OpenAICompatConfig,
     apiKey: string,
@@ -533,13 +376,8 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
       url: config.apiUrl,
       headers: {
         'Content-Type': 'application/json',
-        // Tracing only; never treated as server-side idempotency.
         'x-client-request-id': clientAttemptId,
-        // Local servers accept any token or none; sending an empty bearer to
-        // them is worse than sending no header at all.
         ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-        // Per request, from the observed session: one provider instance serves
-        // every session, so this can't be a field on it.
         ...(sessionHeader && sessionId ? { [sessionHeader]: sessionId } : {}),
       },
       body: {
@@ -559,13 +397,11 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
   private async queryChatCompletions(
     history: ConversationMessage[],
     apiKey: string,
-    /** Size of the rotation pool this attempt belongs to; 1 means no rotation. */
     poolSize: number,
     config: OpenAICompatConfig,
     signal?: AbortSignal,
     perAttemptTimeoutMs?: number,
     paidSendBudget?: PaidSendBudget,
-    /** anonymousSessionId() of the observed session, for preset.sessionHeader. */
     sessionId?: string,
   ): Promise<ProviderQueryResult> {
     const messages = this.conversationToOpenAIMessages(history);
@@ -579,15 +415,12 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
       maxOutputTokens,
     });
 
-    // Decided once, so every attempt is bounded the way withRetry was told.
     const streamed = streamsChatCompletion(config.apiUrl);
     const liveness = streamed ? resolveStreamLiveness(perAttemptTimeoutMs, this.streamIdleTimeoutMs) : null;
     const data = await withRetry<ChatCompletionResponse>(async (attemptSignal) => {
       const exchange = await this.requestChatCompletion(config, apiKey, messages, maxOutputTokens, clientAttemptId, attemptSignal, liveness, sessionId);
       const responseData = exchange.body as ChatCompletionResponse;
 
-      // Some gateways report failure in a 200 body (the case #3263 hit through
-      // OpenRouter). Treat it exactly like the equivalent HTTP status.
       if (responseData.error) {
         throw classifyOpenAICompatError({
           status: exchange.status,
@@ -605,16 +438,12 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
       perAttemptTimeoutMs,
       paidSendBudget,
       clientAttemptId,
-      // A streamed request is bounded by its idle timeout and absolute cap, and
-      // may be resent once if it fails before any output.
       ...(streamed ? { attemptDeadlineOwnedByCaller: true, retryBeforeOutput: true } : {}),
       ...(signal ? { maxRetries: 0 } : {}),
       ...retryPolicyForPool(poolSize),
     });
 
     const choice = data.choices?.[0];
-    // Text blocks only: reasoning and tool-call arguments are never the answer,
-    // and neither is a leading <think> block in the text itself.
     const content = stripLeadingThinkBlock(assistantText(choice?.message?.content));
     const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined;
     if (finishReason === 'length') {
@@ -657,12 +486,6 @@ export class OpenAICompatProvider extends OpenAICompatibleProvider<OpenAICompatC
   }
 }
 
-/**
- * Usable when there is an endpoint and a model, and a key unless the preset is
- * a local server that does not need one. Availability is deliberately strict:
- * dispatch falls through to Claude when it is false, and a half-configured
- * endpoint should fall through rather than fail every observation.
- */
 export function isOpenAICompatAvailable(settingsPath: string = paths.settings()): boolean {
   const config = resolveOpenAICompatConfig(settingsPath);
   if (!config.apiUrl || !config.model) return false;

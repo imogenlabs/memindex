@@ -49,14 +49,6 @@ function isPresent(value: unknown): boolean {
   return value !== undefined && value !== null && value !== '';
 }
 
-/**
- * Request-boundary check for search: a request needs query text or at least one row filter.
- * Each SessionSearch leg returns [] when none of the filters apply to it (so an obs_type-only
- * search is not rejected by the sessions and prompts legs), which means an empty request would
- * otherwise come back as a silent zero-result success instead of a 400.
- * A document category (`type: 'observations'`) selects what to search, not which rows, so it
- * does not count as a filter.
- */
 export function assertSearchHasQueryOrFilter(input: SearchRequestInput): void {
   const hasDateRange = !!input.dateRange && (isPresent(input.dateRange.start) || isPresent(input.dateRange.end));
   const hasFilter = hasDateRange
@@ -75,12 +67,6 @@ export class SearchOrchestrator {
     private sessionSearch: SessionSearch,
     private sessionStore: SessionStore,
     private chromaSync: ChromaSync | null,
-    /**
-     * Implicit window, in milliseconds, that date-less semantic searches
-     * apply (MEMINDEX_SEARCH_RECENCY_DAYS); 0 disables it. Forwarded to the
-     * Chroma strategy; corpus builds bypass it per request via
-     * `ignoreDefaultRecencyWindow`.
-     */
     private defaultRecencyWindowMs: number = SEARCH_CONSTANTS.RECENCY_WINDOW_MS
   ) {
     this.sqliteStrategy = new SQLiteSearchStrategy(sessionSearch);
@@ -108,8 +94,6 @@ export class SearchOrchestrator {
 
     if (this.chromaStrategy) {
       logger.debug('SEARCH', 'Orchestrator: Using Chroma semantic search', {});
-      // Supplement genuinely empty categories before paging; an exhausted
-      // semantic page must not switch to a different keyword result set.
       const offset = Number(options.offset ?? 0);
       const limit = Number(options.limit ?? SEARCH_CONSTANTS.DEFAULT_LIMIT);
       const candidateOptions = { ...options, offset: 0, limit: offset + limit };
@@ -134,24 +118,10 @@ export class SearchOrchestrator {
       };
     }
 
-    // No Chroma strategy: Chroma is turned off (MEMINDEX_CHROMA_ENABLED=false).
-    // Answer from SQLite/FTS5, as SearchManager.search() does without Chroma,
-    // instead of an empty result that reads as "no matches" (#4284). Knowledge
-    // corpus builds with a query filter reach this path.
     logger.debug('SEARCH', 'Orchestrator: Chroma not configured, falling back to SQLite', {});
     return await this.sqliteStrategy.search(options);
   }
 
-  /**
-   * The one Chroma-empty fallback policy, shared by this pipeline and SearchManager.search().
-   * Chroma answers with a single top-N query across every document type, so a requested
-   * category can come back empty even though SQLite would find rows: for a CJK query the
-   * prompts crowd out the observations, and a date window or an obs_type filter can drop
-   * every hit. When every requested category is empty, fall back to SQLite entirely;
-   * otherwise refill each empty category from SQLite and keep Chroma's results for the rest.
-   * No recency window is applied on the SQLite side: an exact keyword hit older than 90 days
-   * is the row this exists to surface, and the no-Chroma path applies none either.
-   */
   async supplementEmptyCategories(
     options: StrategySearchOptions,
     chromaResult: StrategySearchResult
@@ -200,8 +170,6 @@ export class SearchOrchestrator {
       return await this.hybridStrategy.findByFile(filePath, options);
     }
 
-    // The keys the hybrid strategy scopes its file lookup by, so turning
-    // Chroma off never changes which projects a file search reads.
     const readKeys = projectReadKeysFor(this.sessionStore, options.project, options.projects);
     const results = this.sqliteStrategy.findByFile(filePath, {
       ...options,

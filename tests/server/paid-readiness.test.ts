@@ -1,12 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Paid-readiness primitives: usage metering, per-key rate limiting, monthly
-// quota, and the GET /v1/usage endpoint. Postgres-gated (MEMINDEX_TEST_POSTGRES_URL).
-//
-// The repo + middleware logic is tested directly (deterministic). One full
-// server boot proves the array-middleware wiring (readAuth = [auth, ...guards])
-// actually serves GET /v1/usage end to end.
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { randomUUID } from 'crypto';
@@ -28,7 +19,6 @@ import { createIsolatedSchema, newApiKey, poolForSchema, quoteIdentifier } from 
 
 const testDatabaseUrl = process.env.MEMINDEX_TEST_POSTGRES_URL;
 
-// Minimal Express req/res/next doubles for middleware unit tests.
 function fakeCtx(authContext: Record<string, unknown>) {
   const headers: Record<string, string> = {};
   const out: { status?: number; body?: unknown; nexted: boolean } = { nexted: false };
@@ -61,7 +51,6 @@ describe('paid-readiness (usage metering, rate limit, quota)', () => {
     loggerSpies = ['info', 'warn', 'error', 'debug'].map((m) =>
       spyOn(logger, m as 'info').mockImplementation(() => {}),
     );
-    // Every pooled connection starts in this test's schema.
     schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_paid');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();
@@ -117,10 +106,10 @@ describe('paid-readiness (usage metering, rate limit, quota)', () => {
 
   it('rate limiter skips requests with no api key (local-dev)', async () => {
     const mw = requireRateLimit(pool as never, { windowSec: 60, max: 1 });
-    const c = fakeCtx({ teamId }); // no apiKeyId
+    const c = fakeCtx({ teamId });
     await mw(c.req, c.res, c.next);
     await mw(c.req, c.res, c.next);
-    expect(c.out.status).toBeUndefined(); // never limited
+    expect(c.out.status).toBeUndefined();
   });
 
   it('monthly quota 402s once usage reaches the cap', async () => {
@@ -147,8 +136,7 @@ describe('paid-readiness (usage metering, rate limit, quota)', () => {
     const mw = meterRequests(pool as never);
     const c = fakeCtx({ apiKeyId, teamId, projectId });
     mw(c.req, c.res, c.next);
-    expect(c.out.nexted).toBe(true); // never blocks
-    // The insert runs in the background; wait for it rather than guessing a delay.
+    expect(c.out.nexted).toBe(true);
     let n = 0;
     for (let i = 0; i < 100 && n === 0; i++) {
       const r = await pool.query(`SELECT count(*)::int AS n FROM usage_events WHERE team_id = $1 AND kind = 'request'`, [teamId]);

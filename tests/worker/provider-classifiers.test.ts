@@ -11,9 +11,6 @@ import {
 } from '../../src/services/worker/GeminiProvider.js';
 import { classifyOpenRouterError } from '../../src/services/worker/OpenRouterProvider.js';
 
-// Hard cases per F4 spec — provider-specific classifiers must map raw HTTP
-// shapes / SDK errors to ClassifiedProviderError with the right kind.
-
 describe('classifyGeminiError', () => {
   for (const [category, bodyText] of [
     ['role_sequence', 'Please ensure that multiturn requests alternate between user and model.'],
@@ -28,7 +25,7 @@ describe('classifyGeminiError', () => {
   }
 
   it('classifies 429 with no Retry-After as rate_limit with no retryAfterMs', () => {
-    const headers = new Headers(); // no Retry-After
+    const headers = new Headers();
     const cause = new Error('Gemini API error: 429 - quota');
     const err = classifyGeminiError({
       status: 429,
@@ -56,11 +53,6 @@ describe('classifyGeminiError', () => {
     expect(err.retryAfterMs).toBe(5000);
   });
 
-  // Gemini answers a momentary throttle and a spent allowance with the same
-  // status and the same `RESOURCE_EXHAUSTED` marker, so the two tests above
-  // pass only because their bodies are shapes this endpoint never returns.
-  // The window named in the QuotaFailure is the part that differs, and the two
-  // bodies below are captures from the live endpoint.
   const quotaFailure = (...quotaIds: string[]) => JSON.stringify({
     error: {
       code: 429,
@@ -86,13 +78,10 @@ describe('classifyGeminiError', () => {
       cause: new Error('rate limited'),
     });
     expect(err.kind).toBe('rate_limit');
-    // The retry hint lives in the body: Google sends no Retry-After here.
     expect(err.retryAfterMs).toBe(6000);
   });
 
   it('classifies a 429 naming a per-day window as quota_exhausted', () => {
-    // A spent day quota lists its per-minute window too; the period window is
-    // what makes it a spent allowance rather than a throttle.
     const err = classifyGeminiError({
       status: 429,
       bodyText: quotaFailure(
@@ -105,11 +94,6 @@ describe('classifyGeminiError', () => {
   });
 
   it('treats a 429 it cannot place as a throttle, not a spent allowance', () => {
-    // Defaulting the unplaceable case to `rate_limit` is deliberate, and the
-    // asymmetry is the whole point: a throttle misread as a spent allowance
-    // costs a half-hour outage that repeats on every expiry, while a spent
-    // allowance misread as a throttle costs a few probes the breaker's next
-    // refusal corrects.
     const err = classifyGeminiError({
       status: 429,
       bodyText: 'RESOURCE_EXHAUSTED',
@@ -244,7 +228,7 @@ describe('classifyGeminiError', () => {
 
 describe('classifyOpenRouterError', () => {
   it('classifies 429 with no Retry-After as rate_limit with no retryAfterMs', () => {
-    const headers = new Headers(); // no Retry-After
+    const headers = new Headers();
     const err = classifyOpenRouterError({
       status: 429,
       bodyText: 'rate limit exceeded',
@@ -267,9 +251,6 @@ describe('classifyOpenRouterError', () => {
     expect(err.retryAfterMs).toBe(10_000);
   });
 
-  // A 429 naming a daily limit lasts until the day turns over. As a rate limit
-  // it would hold only the short throttle window and probe every ninety
-  // seconds until then.
   it('classifies the free-models-per-day 429 as quota_exhausted', () => {
     const err = classifyOpenRouterError({
       status: 429,
@@ -320,9 +301,6 @@ describe('classifyOpenRouterError', () => {
     expect(err.kind).toBe('auth_invalid');
   });
 
-  // OpenRouter refuses a flagged INPUT with a 403. It says nothing about the
-  // key: the next observation goes through. As auth_invalid it would pause all
-  // memory for a cooldown under "credentials refused".
   it('classifies a moderation 403 (input flagged) as unrecoverable, not auth_invalid', () => {
     const err = classifyOpenRouterError({
       status: 403,
@@ -361,10 +339,6 @@ describe('classifyOpenRouterError', () => {
     expect(err.kind).toBe('transient');
   });
 
-  // Never pay twice (Phase 1): litellm's "Unable to get json response" means
-  // the model ran and was billed and only its output was lost. These used to be
-  // transient (retried); a resend pays for the same work again, so they are now
-  // output failures that are never retried.
   it('classifies a 200 body-level litellm parse error as an output failure (never retried)', () => {
     const err = classifyOpenRouterError({
       status: 200,
@@ -407,8 +381,6 @@ describe('classifyOpenRouterError', () => {
     expect(err.kind).toBe('unrecoverable');
   });
 
-  // --- Model unavailable (#3659): the configured model id itself is gone ---
-
   it.each([
     [404, 'This model has been deprecated. It is recommended to migrate to xiaomi/mimo-v2.5'],
     [400, 'xiaomi/mimo-v2-flash:free is not a valid model ID'],
@@ -447,8 +419,6 @@ describe('classifyOpenRouterError', () => {
     expect(unrelated.code).toBeUndefined();
     expect(unrelated.message).toContain('bad request');
 
-    // Free-model privacy settings, not a missing model: the upstream message
-    // already carries its own remedy link.
     const dataPolicy = classifyOpenRouterError({
       status: 404,
       bodyText: JSON.stringify({ error: { message: 'No endpoints found matching your data policy (Free model publication). Configure: https://openrouter.ai/settings/privacy', code: 404 } }),
@@ -467,8 +437,6 @@ describe('classifyOpenRouterError', () => {
     expect(upstream.kind).toBe('transient');
     expect(upstream.code).toBeUndefined();
   });
-
-  // --- An envelope's own `code` never picks the class: status and body do ---
 
   it('classifies a coded envelope by its status, carrying the upstream message', () => {
     const quota = classifyOpenRouterError({
@@ -509,8 +477,6 @@ describe('classifyOpenRouterError', () => {
     expect(err.code).toBeUndefined();
     expect(err.message).toBe('OpenRouter upstream error (status 500): boom');
   });
-
-  // --- Legacy (raw OpenRouter) bodies: keep the upstream message, carry the request id ---
 
   it('classifies legacy 403 "Key limit exceeded" as quota_exhausted and keeps the manage-key URL', () => {
     const upstream = 'Key limit exceeded (total limit). Manage it using https://openrouter.ai/workspaces/default/keys/94121a';
@@ -693,8 +659,6 @@ describe('classifyClaudeError', () => {
   });
 
   it('classifies a Windows .cmd shim EINVAL spawn error as setup_required', () => {
-    // Modern Node throws EINVAL when the SDK spawns a .cmd/.bat shim without a
-    // shell (e.g. a codex shim reached via CLAUDE_CODE_PATH).
     const spawnErr = Object.assign(new Error('spawn C:\\Users\\x\\codex.cmd EINVAL'), { code: 'EINVAL' });
     const err = classifyClaudeError(spawnErr);
     expect(err.kind).toBe('setup_required');

@@ -29,8 +29,6 @@ class WindowsChromePdf(unittest.TestCase):
         (self.out / "report.print.html").write_text("<!doctype html><html><body>Native agent report</body></html>", encoding="utf-8")
 
     def test_default_discovers_installed_chrome_and_produces_pdf(self):
-        # Exercise installed-file discovery even when the runner exposes a
-        # chrome PATH alias. Keep Windows system tools, but no browser folders.
         system_path = str(Path(os.environ["SystemRoot"]) / "System32")
         with patch.dict(os.environ, {"PATH": system_path}):
             self.assertIsNone(shutil.which("google-chrome"))

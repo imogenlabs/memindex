@@ -17,7 +17,6 @@ for (const scope of ['project', 'session']) {
       const esbuildBinary = createRequire(import.meta.url).resolve(
         `@esbuild/${process.platform}-${process.arch}/${process.platform === 'win32' ? 'esbuild.exe' : 'bin/esbuild'}`,
       );
-      // No shared esbuild service remains alive while the browser runs.
       const bundle = execFileSync(esbuildBinary, [
         '--bundle', '--loader=tsx', '--platform=browser', '--format=iife',
         '--define:process.env.NODE_ENV="production"', '--log-level=error',
@@ -134,9 +133,6 @@ for (const scope of ['project', 'session']) {
             : [{ ...common, prompt_text: prefix + 'PROMPT', prompt_number: 1 }];
           const data = { items, hasMore: selected === 'A' && !old && !next && url.pathname === '/api/observations' };
           if (old) {
-            // Flush uncached headers, holding the real JSON body while another
-            // visit requests this URL. Chromium may serialize pending cacheable
-            // requests if the first response has not delivered headers yet.
             return new Response(new ReadableStream({ async start(controller) {
               controller.enqueue(new TextEncoder().encode(' '));
               await oldGate;

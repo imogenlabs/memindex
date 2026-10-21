@@ -7,9 +7,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
-// #4606: behavioral check of MEMINDEX_WORK_STATE_ENABLED through the real stdio
-// transport. A stub worker records every request, so the test sees whether a
-// work_state_* call reached the worker, not only what the server answered.
 async function withServer(
   env: Record<string, string>,
   run: (client: Client, workStateHits: () => string[]) => Promise<void>,
@@ -25,8 +22,6 @@ async function withServer(
   await new Promise<void>(resolve => server.once('listening', resolve));
   const { port } = server.address() as { port: number };
   const dataDir = mkdtempSync(join(tmpdir(), 'memindex-work-state-'));
-  // A switch exported in the developer's shell must not leak into the child:
-  // each test sets the value it means to check.
   const inherited = { ...process.env };
   delete inherited.MEMINDEX_WORK_STATE_ENABLED;
   const transport = new StdioClientTransport({

@@ -1,9 +1,4 @@
 'use strict';
-// The CommonJS twin of src/shared/safe-remove.ts for scripts node runs directly
-//. Same rules; tests/shared/safe-remove.test.ts checks both refuse the
-// same paths. A recursive delete is allowed only strictly inside the folder the
-// caller names, and never on home, root, a memory data folder or a folder holding
-// one, judged on the spelled path and on the physical one.
 const { lstatSync, realpathSync, rmSync } = require('fs');
 const { rm } = require('fs/promises');
 const os = require('os');
@@ -28,8 +23,6 @@ function physicalFolder(folder) {
 
 const DATA_DIR_KEYS = ['MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR', 'CLAUDE_MEM_DATA_DIR'];
 
-// Every data folder a settings file names, flat or nested under `env`, under any
-// prefix. More than resolveDataDir() would pick is fine: this list only protects.
 function settingsDataDirs(home) {
   const found = [];
   for (const folder of ['.memindex', '.claude-mem', '.agent-mem']) {
@@ -39,7 +32,7 @@ function settingsDataDirs(home) {
         if (!doc || typeof doc !== 'object') continue;
         for (const key of DATA_DIR_KEYS) if (typeof doc[key] === 'string' && doc[key]) found.push(doc[key]);
       }
-    } catch { /* no or unreadable settings: nothing more to protect from it */ }
+    } catch { }
   }
   return found;
 }
@@ -53,8 +46,6 @@ function protectedPaths(extra) {
     if (process.env[name]) list.push(process.env[name]);
   }
   list.push(...settingsDataDirs(home).map(value => expandHome(value, home)));
-  // A protected folder that is itself a symlink is protected under its link name AND
-  // as the folder it really is.
   return [...new Set(list.flatMap(entry => [path.resolve(entry), physical(entry), physicalFolder(entry)]))];
 }
 

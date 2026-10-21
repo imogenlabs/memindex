@@ -106,8 +106,6 @@ describe('error-scrub: redactUrlQueryStrings', () => {
   });
 
   it('redacts Slack webhook path secrets (secret is the path, not the query)', () => {
-    // Join at runtime so the file does not contain a contiguous webhook URL
-    // (GitHub push protection treats the Slack example host+path as a secret).
     const webhook = ['https://hooks.slack.com', 'services', 'T00000000', 'B00000000', 'abcdefghijklmnopqrstuvwx'].join('/');
     const out = redactUrlQueryStrings(`notify ${webhook} failed`);
     expect(out).not.toContain('T00000000');
@@ -219,8 +217,6 @@ describe('error-scrub: scrubMessage caps length', () => {
   });
 
   it('redacts query tokens on multi-segment URLs (path heuristics must not run first)', () => {
-    // Reproducer: collapsing /v1/data?token=… to a basename used to destroy
-    // `://`, so URL query redaction never fired and short tokens leaked.
     const out = scrubMessage('GET https://api.example.com/v1/data?token=secret123&x=1 failed');
     expect(out).not.toContain('secret123');
     expect(out).not.toContain('token=');
@@ -247,7 +243,6 @@ describe('error-scrub: scrubStack', () => {
     const stack = ['Error: boom', ...frames].join('\n');
     const out = scrubStack(stack);
     const lineCount = out.split('\n').length;
-    // header + at most STACK_MAX_FRAMES frame lines
     expect(lineCount).toBeLessThanOrEqual(STACK_MAX_FRAMES + 1);
     expect(out.length).toBeLessThanOrEqual(STACK_MAX_CHARS);
     expect(out).not.toContain('/abs/path');
@@ -271,8 +266,6 @@ describe('error-scrub: extractErrorType', () => {
     expect(extractErrorType(null)).toBe('NullError');
     expect(extractErrorType(undefined)).toBe('UndefinedError');
     expect(extractErrorType(42)).toBe('numberError');
-    // A plain object's constructor name ('Object') is preferred over the
-    // generic fallback; a null-prototype object falls back to 'ObjectError'.
     expect(extractErrorType({})).toBe('Object');
     expect(extractErrorType(Object.create(null))).toBe('ObjectError');
   });
@@ -348,14 +341,10 @@ describe('error-scrub: redactText handles non-strings', () => {
 });
 
 describe('error-scrub: ReDoS / CPU-DoS bound (perf)', () => {
-  // These inputs drove the email/JWT/generic-token regexes O(n²) before the
-  // MAX_RAW_INPUT_CHARS cap + bounded quantifiers. Pre-fix, scrubbing a 200KB
-  // hostile string took seconds (measured 200KB → ~32s). Post-fix it must be
-  // well under 100ms because no regex ever sees more than ~8KB.
   const BUDGET_MS = 100;
 
   it('scrubs a 200KB email-local-part run (no @) well under 100ms', () => {
-    const hostile = 'a.b-c_d%e+f'.repeat(20000); // ~220KB of local-part chars, no '@'
+    const hostile = 'a.b-c_d%e+f'.repeat(20000);
     const t0 = performance.now();
     const out = scrubMessage(hostile);
     const elapsed = performance.now() - t0;
@@ -365,7 +354,7 @@ describe('error-scrub: ReDoS / CPU-DoS bound (perf)', () => {
   });
 
   it('scrubs a 100KB base64 blob well under 100ms', () => {
-    const blob = 'A1b2C3d4E5f6G7h8'.repeat(7000); // ~112KB base64url-ish, digit-laden
+    const blob = 'A1b2C3d4E5f6G7h8'.repeat(7000);
     const t0 = performance.now();
     const out = scrubMessage(blob);
     const elapsed = performance.now() - t0;

@@ -6,11 +6,6 @@ import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManage
 
 const OPENAI_KEY = 'sk-ABCDEFGHIJ1234567890abcdef';
 
-/**
- * Redaction lives inside stripTags, the one function every capture path goes
- * through (tool I/O, prompts and prompt storage, assistant messages,
- * server-beta events), so enabling it covers all of them at once.
- */
 describe('redaction at the tag-stripping choke point', () => {
   let loadSpy: ReturnType<typeof spyOn> | undefined;
 

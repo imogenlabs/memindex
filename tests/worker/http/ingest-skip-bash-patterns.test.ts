@@ -3,9 +3,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { ingestObservation, setIngestContext } from '../../../src/services/worker/http/shared.js';
 import { logger } from '../../../src/utils/logger.js';
 
-// The Bash-pattern skip is a pure early return in ingestObservation, before any
-// database access, so a stub context is enough. MEMINDEX_SKIP_BASH_PATTERNS is
-// applied through the env override in SettingsDefaultsManager.loadFromFile.
 describe('ingestObservation — MEMINDEX_SKIP_BASH_PATTERNS', () => {
   let prevPattern: string | undefined;
 
@@ -37,8 +34,6 @@ describe('ingestObservation — MEMINDEX_SKIP_BASH_PATTERNS', () => {
     expect(result).toEqual({ ok: true, status: 'skipped', reason: 'bash_pattern_excluded' });
   });
 
-  // A command that is not skipped falls through to the database path, which the
-  // stub context has no store for. The reject proves the Bash branch let it pass.
   it('does not skip a Bash command that fails to match', async () => {
     process.env.MEMINDEX_SKIP_BASH_PATTERNS = '^(ls|cat|pwd)\\b';
     await expect(bash('git commit -m "fix"')).rejects.toThrow();
@@ -55,8 +50,6 @@ describe('ingestObservation — MEMINDEX_SKIP_BASH_PATTERNS', () => {
     expect(result).toEqual({ ok: true, status: 'skipped', reason: 'bash_pattern_excluded' });
   });
 
-  // Windows users primary-shell through the PowerShell tool; the pattern must
-  // be tested against its command exactly as for Bash (issue #4745).
   it('skips a PowerShell command that matches the pattern', async () => {
     process.env.MEMINDEX_SKIP_BASH_PATTERNS = '^(ls|cat|pwd)\\b';
     const result = await ingestObservation({
@@ -104,7 +97,6 @@ describe('ingestObservation — MEMINDEX_SKIP_BASH_PATTERNS', () => {
   });
 
   it('warns once for a persistent invalid regex, not on every observation', async () => {
-    // A unique value so the module-level compile cache has not seen it yet.
     process.env.MEMINDEX_SKIP_BASH_PATTERNS = '(only-warn-once-' + process.pid;
     const warnings: string[] = [];
     const original = logger.warn;

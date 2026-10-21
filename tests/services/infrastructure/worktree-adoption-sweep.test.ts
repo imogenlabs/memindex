@@ -1,10 +1,3 @@
-// #2864 / #2967: the startup adoption sweep discovered parent repos by reading
-// distinct `cwd` values out of `pending_messages`. That table stopped being
-// written in 61fe70a2 ("remove retry/observation queue, replace with
-// SessionMessageBuffer", v13.10.0), so the sweep found zero repos on every
-// startup and adoption only ever ran when a user invoked `npx memindex adopt`
-// by hand. Sessions now persist their cwd on `sdk_sessions`, and the sweep
-// reads from there.
 import { afterEach, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -76,7 +69,6 @@ describe('adoption sweep repo discovery (#2864)', () => {
     ).get() as { n: number }).n;
     store.close();
 
-    // Guard the premise: the sweep must not be relying on the dead table.
     expect(pendingCount).toBe(0);
 
     const results = await adoptMergedWorktreesForAllKnownRepos({ dataDirectory, dryRun: true });
@@ -87,10 +79,6 @@ describe('adoption sweep repo discovery (#2864)', () => {
   }, 30_000);
 });
 
-// Gate P2-3 — the boot sweep runs inside the worker (fire-and-forget at startup),
-// so it must not hold the event loop: recorded checkouts that no longer exist are
-// skipped without spawning git, and the sweep yields before it starts and
-// between repositories, so the worker keeps serving requests while it runs.
 describe('adoption sweep keeps the event loop free (gate P2-3)', () => {
   function seedDeadCheckouts(store: SessionStore, root: string, count: number): void {
     for (let i = 0; i < count; i++) {
@@ -125,7 +113,6 @@ describe('adoption sweep keeps the event loop free (gate P2-3)', () => {
     expect(results.map(result => result.parentProject)).toEqual(['parent-repo']);
   }, 30_000);
 
-  // 300 dead checkouts cost ~5 s of blocked event loop when each spawned git.
   it('skips recorded checkouts that no longer exist without spawning git', async () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-gate-p23-'));
     const dataDirectory = path.join(tempRoot, 'data');

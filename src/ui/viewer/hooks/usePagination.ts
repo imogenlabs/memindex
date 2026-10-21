@@ -26,8 +26,6 @@ function usePaginationFor<TItem extends DataItem>(
   const selectionKey = `${currentFilter}|${currentSession ? sessionKey(currentSession) : ''}`;
   const offsetRef = useRef(0);
   const selectionRef = useRef({ key: selectionKey, version: 0 });
-  // Concurrent renders may be abandoned. Derive their prospective visit
-  // without retiring the committed visit's callbacks or pending requests.
   const selection = selectionRef.current.key === selectionKey
     ? selectionRef.current
     : { key: selectionKey, version: selectionRef.current.version + 1 };
@@ -65,14 +63,10 @@ function usePaginationFor<TItem extends DataItem>(
       params.append('project', currentFilter);
     }
     if (currentSession) {
-      // Both halves of the session identity: the same content session id can
-      // exist under two platforms.
       params.append('contentSessionId', currentSession.contentSessionId);
       params.append('platformSource', currentSession.platformSource);
     }
 
-    // Each visit owns its cursor and loading state. Returning to the same
-    // project or session must not revive requests from its previous visit.
     const isStale = () => selectionRef.current.version !== selectionVersion;
 
     try {
@@ -103,19 +97,14 @@ function usePaginationFor<TItem extends DataItem>(
 
       return data.items;
     } finally {
-      // The loading flag belongs to this request, even when fetch/JSON fails.
-      // Do not release loading for a different current selection.
       if (!isStale() && stateRef.current.isLoading) {
         stateRef.current = { ...stateRef.current, isLoading: false };
         setState(prev => ({ ...prev, isLoading: false }));
       }
     }
-    // selectionKey covers currentFilter and currentSession.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectionKey, selectionVersion, endpoint, dataType]);
 
-  // Rows from a loaded page were deleted: the server's list moved up by that
-  // many, so the next page starts that much earlier or it would skip rows.
   const noteRemoved = useCallback((count: number = 1) => {
     offsetRef.current = Math.max(0, offsetRef.current - count);
   }, []);

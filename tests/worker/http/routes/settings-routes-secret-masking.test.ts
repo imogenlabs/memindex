@@ -1,15 +1,8 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { Request, Response } from 'express';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { SettingsRoutes } from '../../../../src/services/worker/http/routes/SettingsRoutes.js';
 import { paths } from '../../../../src/shared/paths.js';
-
-// Wave 3 gate R4-8: GET /api/settings is unauthenticated. A key pool written
-// as a JSON array (api-key-pool accepts arrays) came back in cleartext. These
-// tests drive the real handlers: every secret shape is masked on GET, and a
-// viewer save that posts the GET body back unchanged keeps every stored value.
 
 function handlers() {
   const routes: Record<string, (req: Request, res: Response) => void> = {};

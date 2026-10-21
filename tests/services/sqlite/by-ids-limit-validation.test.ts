@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 
-// Unified /api/search hands these lookups the raw query-string `limit`, so it can
-// be any string. A positive integer, as a number or a numeric string, limits the
-// rows and is bound as a parameter. Anything else means no limit, as an absent
-// limit does, and never becomes part of the SQL text.
 type LookupName = 'getObservationsByIds' | 'getSessionSummariesByIds' | 'getUserPromptsByIds';
 type OrderBy = 'date_desc' | 'relevance';
 
@@ -15,7 +11,6 @@ let store: SessionStore;
 let seededIds: Record<LookupName, number[]>;
 
 function lookupIds(lookupName: LookupName, limit: unknown, orderBy: OrderBy): number[] {
-  // Typed as a number, but the HTTP path passes whatever the query string held.
   const options = { limit: limit as number, orderBy };
   const ids = seededIds[lookupName];
   const rows = lookupName === 'getObservationsByIds' ? store.getObservationsByIds(ids, options)
@@ -37,7 +32,6 @@ describe('SessionStore.*ByIds: limit is validated and bound', () => {
         type: 'test', title: `obs-${i}`, subtitle: null, facts: [], narrative: null,
         concepts: [], files_read: [], files_modified: [],
       }], null, i, 0, baseTs + i * 1000).observationIds[0]);
-      // one summary per session: summaries reference a registered memory session
       store.updateMemorySessionId(store.createSDKSession(`content-summary-${i}`, 'p', 'prompt'), `summary-session-${i}`);
       seededIds.getSessionSummariesByIds.push(store.importSessionSummary({
         memory_session_id: `summary-session-${i}`, project: 'p', request: `summary ${i}`,
@@ -79,7 +73,6 @@ describe('SessionStore.*ByIds: limit is validated and bound', () => {
       });
 
       it('treats empty, zero, negative, fractional and oversized limits as no limit', () => {
-        // '1e20' is an integer, but too large for SQLite to accept as a bound LIMIT.
         for (const limit of [undefined, '', 0, '0', -1, 1.5, '1e20']) {
           for (const orderBy of orderings) {
             expect(lookupIds(lookupName, limit, orderBy)).toHaveLength(3);

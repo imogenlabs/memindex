@@ -1,20 +1,3 @@
-/**
- * `npx memindex prune` — remove superseded plugin cache versions. Auto-update
- * keeps every version ever installed under the plugin cache, one runnable
- * old-version worker source per release, which wastes disk and lets a stale
- * worker act on the shared database (#4105). The installer prunes on every
- * install; this command exposes the same routine on demand, beside `doctor`.
- *
- * Keeps the newest two usable versions, whatever version a live worker
- * reports, the version installed_plugins.json registers, the version the
- * worker resolver would launch, and the newest version whose dependencies are
- * complete, so it never removes the directory a running worker was launched
- * from, the one Claude Code loads, or the only copy that can still start a
- * worker. When a worker is present but its version cannot be read, every
- * version is retained. `--dry-run` reports the plan without deleting. `--keep <n>`
- * overrides how many newest usable versions to retain.
- */
-
 import { styleText } from 'node:util';
 import { pluginCacheRootDirectory } from '../utils/paths.js';
 import {
@@ -31,12 +14,6 @@ interface PruneArgs {
   keepCount: number;
 }
 
-/**
- * Parse the argument list strictly: reject any unknown flag and require `--keep`
- * to be a whole positive integer. A permissive parser turned a typo like
- * `--dry-rnu` into a real deletion and let `--keep 2junk` through as 2 (#4105
- * review), so an unrecognized argument must abort before anything is removed.
- */
 function parseArgs(argv: string[]): PruneArgs {
   let dryRun = false;
   let keepCount = DEFAULT_CACHE_RETENTION;

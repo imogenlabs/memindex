@@ -118,8 +118,6 @@ describe('GET /api/onboarding/explainer', () => {
     const source = fs.readFileSync(resolve(import.meta.dir, '../../../../src/services/worker/onboarding-explainer.md'), 'utf8');
     const expectedPath = resolve(import.meta.dir, '../../../../src/services/worker/http/skills/how-it-works/onboarding-explainer.md');
     const read = fs.readFileSync;
-    // The bundled route resolves ../skills from plugin/scripts. Supply that asset
-    // at the source module's equivalent path while still returning the real document.
     const reader = spyOn(fs, 'readFileSync').mockImplementation(((file: any, ...args: any[]) =>
       String(file) === expectedPath ? source : (read as any)(file, ...args)) as any);
     spies.push(reader);

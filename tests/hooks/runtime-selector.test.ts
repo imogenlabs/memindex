@@ -1,10 +1,5 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, it, expect, mock, beforeEach, afterAll } from 'bun:test';
 
-// Snapshot real modules BEFORE mock.module mutates the live namespace, then
-// re-register in afterAll. bun's mock.module is process-global and survives
-// mock.restore(), so these would otherwise leak into later test files.
 import * as realHookSettings from '../../src/shared/hook-settings.js';
 import * as realLogger from '../../src/utils/logger.js';
 const realHookSettingsSnapshot = { ...realHookSettings };
@@ -111,13 +106,11 @@ describe('runtime-selector', () => {
   });
 
   it("resolveRuntimeContext returns 'server' context when legacy MEMINDEX_RUNTIME='server-beta' + legacy *_BETA_* keys are configured", () => {
-    // Simulates an existing installed settings.json from before the rename.
     mockSettings.MEMINDEX_RUNTIME = 'server-beta';
     mockSettings.MEMINDEX_SERVER_BETA_URL = 'http://legacy.example:9999';
     mockSettings.MEMINDEX_SERVER_BETA_API_KEY = 'legacy_key';
     mockSettings.MEMINDEX_SERVER_BETA_PROJECT_ID = 'legacy-project';
     const ctx = resolveRuntimeContext();
-    // Canonical runtime literal is `'server'` even for legacy input.
     expect(ctx.runtime).toBe('server');
     if (ctx.runtime === 'server') {
       expect(ctx.projectId).toBe('legacy-project');
@@ -141,7 +134,6 @@ describe('runtime-selector', () => {
   });
 
   it('buildServerContext falls back to legacy *_BETA_* keys when new keys are unset', () => {
-    // No MEMINDEX_SERVER_* keys set, but legacy ones are.
     mockSettings.MEMINDEX_SERVER_BETA_URL = 'http://legacy.example:9999';
     mockSettings.MEMINDEX_SERVER_BETA_API_KEY = 'legacy_key';
     mockSettings.MEMINDEX_SERVER_BETA_PROJECT_ID = 'legacy-project';
@@ -169,20 +161,10 @@ describe('runtime-selector', () => {
     expect(matched?.msg).toContain('reason=transport');
   });
 
-  // #2564 — switching MEMINDEX_RUNTIME flips which runtime hooks dispatch to
-  // WITHOUT a reinstall. The selector reads the setting on every call (via
-  // loadFromFileOnce), so flipping the setting and re-resolving must change the
-  // resolved runtime. This proves the no-reinstall switch end-to-end at the
-  // dispatch boundary the hooks use (resolveRuntimeContext).
-  // Phase 1d: the persisted literal `'server-beta'` is still accepted in
-  // settings, but the selector normalizes it to the canonical `'server'`.
   it('flips worker <-> server when the setting changes (no reinstall)', () => {
-    // Start on worker.
     mockSettings.MEMINDEX_RUNTIME = 'worker';
     expect(resolveRuntimeContext().runtime).toBe('worker');
 
-    // Flip to server-beta (fully configured) — hooks now resolve the server runtime.
-    // Persisted setting may still be `'server-beta'`; selector normalizes to `'server'`.
     mockSettings.MEMINDEX_RUNTIME = 'server-beta';
     mockSettings.MEMINDEX_SERVER_BETA_URL = 'http://localhost:9999';
     mockSettings.MEMINDEX_SERVER_BETA_API_KEY = 'cmem_flip';
@@ -193,7 +175,6 @@ describe('runtime-selector', () => {
       expect(flipped.serverBaseUrl).toBe('http://localhost:9999');
     }
 
-    // Flip back to worker — hooks resolve the worker runtime again.
     mockSettings.MEMINDEX_RUNTIME = 'worker';
     expect(resolveRuntimeContext().runtime).toBe('worker');
   });

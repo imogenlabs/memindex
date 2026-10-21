@@ -1,32 +1,15 @@
 import { describe, it, expect } from 'bun:test';
 import { IdleExitMonitor, MIN_IDLE_EXIT_MS, parseIdleExitMs } from '../../src/services/worker/idle-exit-monitor.js';
 
-// IdleExitMonitor lives in src/services/worker/idle-exit-monitor.ts (not
-// worker-service.ts) for the same reason as runShutdownSequence in
-// worker-shutdown.ts: worker-service.ts drags in the isMainModule bootstrap,
-// bun:sqlite, the MCP SDK and telemetry, which makes it unsafe to import from
-// `bun test`. WorkerService.startIdleExitMonitor() wires this class with its
-// real dependencies (SessionManager's recency/queue signals, the Server's
-// request stamp, lastAiInteraction), so these tests exercise the production
-// idle decision logic directly.
-//
-// Tests drive tick() explicitly with an injected clock (now) — no fake timers:
-// start() still arms a real (unref'd) interval, but at a 60 s cadence it never
-// fires inside a test, so every check below is deterministic.
-
 const IDLE_EXIT_MS = 600_000;
 
 interface Harness {
   monitor: IdleExitMonitor;
   state: {
-    /** Timestamp of the last session message/generator activity, or null if none. */
     lastSessionActivityAt: number | null;
     queueDepth: number;
-    /** Timestamp of the last request start or finish, or null if never. */
     lastRequestAt: number | null;
-    /** Requests still open (a viewer stream, a corpus prime). */
     inFlightRequests: number;
-    /** Viewer tabs connected to the event stream. */
     viewerClients: number;
     lastAiAt: number | null;
   };
@@ -52,8 +35,6 @@ function makeHarness(overrides: {
 
   const monitor = new IdleExitMonitor({
     idleExitMs: overrides.idleExitMs ?? IDLE_EXIT_MS,
-    // Mirrors SessionManager.hasSessionActivitySince: a session counts only
-    // when it saw activity at/after the cutoff — never merely by existing.
     hasSessionActivitySince: (cutoffMs) =>
       state.lastSessionActivityAt !== null && state.lastSessionActivityAt >= cutoffMs,
     getQueueDepth: overrides.getQueueDepth ?? (() => state.queueDepth),
@@ -63,7 +44,6 @@ function makeHarness(overrides: {
     getLastAiInteractionAt: () => state.lastAiAt,
     onIdle: (idleMs: number) => { idleCalls.push(idleMs); },
     now: () => nowMs,
-    // Armed but never fires within a test — checks are explicit tick() calls.
     tickIntervalMs: 60_000,
   });
 
@@ -95,7 +75,6 @@ describe('IdleExitMonitor — arming', () => {
     h.monitor.start();
     expect(h.monitor.isRunning()).toBe(true);
 
-    // Window not yet elapsed from the arm time.
     h.advance(IDLE_EXIT_MS - 1);
     h.monitor.tick();
     expect(h.idleCalls.length).toBe(0);
@@ -115,7 +94,6 @@ describe('IdleExitMonitor — idle decision', () => {
     h.monitor.tick();
     expect(h.idleCalls.length).toBe(1);
     expect(h.idleCalls[0]).toBe(IDLE_EXIT_MS);
-    // Disarmed by its own trigger: later ticks never re-fire.
     expect(h.monitor.isRunning()).toBe(false);
     h.monitor.tick();
     expect(h.idleCalls.length).toBe(1);
@@ -127,16 +105,15 @@ describe('IdleExitMonitor — idle decision', () => {
     h.monitor.start();
     h.advance(IDLE_EXIT_MS - 1_000);
     h.state.lastSessionActivityAt = h.now();
-    h.monitor.tick(); // refresh: lastActivityAt = now
+    h.monitor.tick();
 
-    // Session activity now older than the window.
     h.state.lastSessionActivityAt = h.now() - (IDLE_EXIT_MS - 1_000);
     h.advance(IDLE_EXIT_MS - 1_000);
-    h.monitor.tick(); // idle since refresh < window
+    h.monitor.tick();
     expect(h.idleCalls.length).toBe(0);
 
     h.advance(1_000);
-    h.monitor.tick(); // exactly the window since the refresh
+    h.monitor.tick();
     expect(h.idleCalls.length).toBe(1);
   });
 
@@ -144,8 +121,6 @@ describe('IdleExitMonitor — idle decision', () => {
     const h = makeHarness();
 
     h.monitor.start();
-    // A standing session (memory seat) that last did work well before the
-    // window: existence alone must not pin the worker awake.
     h.state.lastSessionActivityAt = h.now() - (IDLE_EXIT_MS * 10);
 
     h.advance(IDLE_EXIT_MS);
@@ -158,13 +133,10 @@ describe('IdleExitMonitor — idle decision', () => {
     const h = makeHarness();
 
     h.monitor.start();
-    // A plugin poller hitting the worker keeps it alive: the request
-    // timestamp observed at this tick resets the window.
     h.advance(IDLE_EXIT_MS - 1_000);
     h.state.lastRequestAt = h.now();
     h.monitor.tick();
 
-    // No new request since — the window runs from the one above.
     h.advance(IDLE_EXIT_MS - 1_000);
     h.monitor.tick();
     expect(h.idleCalls.length).toBe(0);
@@ -177,9 +149,8 @@ describe('IdleExitMonitor — idle decision', () => {
   it('starts the window at a request that landed after the previous tick', () => {
     const h = makeHarness();
 
-    h.monitor.start(); // lastActivityAt = T0
+    h.monitor.start();
     h.advance(300_000);
-    // A request lands between ticks (the worker's own boot probes do this).
     h.state.lastRequestAt = h.now();
     h.monitor.tick();
 
@@ -214,14 +185,12 @@ describe('IdleExitMonitor — idle decision', () => {
     const h = makeHarness();
 
     h.monitor.start();
-    // One request that started at arm time and is still running: its stamp is old.
     h.state.lastRequestAt = h.now();
     h.state.inFlightRequests = 1;
     h.advance(IDLE_EXIT_MS * 3);
     h.monitor.tick();
     expect(h.idleCalls.length).toBe(0);
 
-    // It finishes: the window runs from the last tick that saw it open.
     h.state.inFlightRequests = 0;
     h.advance(IDLE_EXIT_MS - 1_000);
     h.monitor.tick();
@@ -249,10 +218,8 @@ describe('IdleExitMonitor — idle decision', () => {
   it('treats a finished AI interaction newer than the last observed tick as activity', () => {
     const h = makeHarness();
 
-    h.monitor.start(); // lastActivityAt = T0
+    h.monitor.start();
     h.advance(300_000);
-    // A compression finished AFTER the last activity tick (e.g. it outlived
-    // the session): its timestamp becomes the activity baseline.
     h.state.lastAiAt = h.now();
     h.monitor.tick();
 
@@ -273,7 +240,6 @@ describe('IdleExitMonitor — idle decision', () => {
     h.monitor.start();
     h.advance(IDLE_EXIT_MS + 1);
 
-    // Must not throw and must not fire onIdle.
     h.monitor.tick();
     expect(h.idleCalls.length).toBe(0);
   });

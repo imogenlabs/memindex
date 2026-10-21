@@ -1,14 +1,3 @@
-/**
- * Per-project IDF model maintenance for near-duplicate dedup (#3038).
- *
- * `token_df` is the document-frequency table (one row per project+token), and
- * `dedup_meta.doc_count` is the per-project document count. Together they define
- * IDF. Maintained FORWARD on each real observation insert (NOT on a Tier-0 merge,
- * which adds no new document) and (re)built by the opt-in dedup-scan command.
- *
- * Kept as plain functions over a Database so they're unit-testable and keep the
- * already-large SessionStore lean.
- */
 import { createHash } from 'crypto';
 import type { Database } from 'bun:sqlite';
 import { normalizeTitle, tokenizeWs } from '../dedup/normalize.js';
@@ -18,15 +7,12 @@ import { logger } from '../../utils/logger.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { isSubagentEvent } from '../../shared/subagent-predicate.js';
 
-/** Values allowed by the `observation_dedup_candidates.status` CHECK constraint (v56). */
 export const DEDUP_CANDIDATE_STATUSES = ['pending', 'merged', 'distinct', 'dismissed'] as const;
 export type DedupCandidateStatus = typeof DEDUP_CANDIDATE_STATUSES[number];
 
-/** Verdicts a reviewer can record without rewriting observation rows. */
 export const DEDUP_CANDIDATE_VERDICTS = ['distinct', 'dismissed'] as const;
 export type DedupCandidateVerdict = typeof DEDUP_CANDIDATE_VERDICTS[number];
 
-/** Runtime dedup knobs resolved from settings. */
 export interface DedupRuntimeConfig {
   cosineThreshold: number;
   idfVetoDf: number;
@@ -35,21 +21,6 @@ export interface DedupRuntimeConfig {
   maxBackfillRows: number;
 }
 
-/**
- * Project-, platform- and agent-scoped exact-normalized-title key for O(1) Tier-0
- * lookup (#3038). Platform is part of the key because context is platform-scoped:
- * a Codex observation merged into a Claude row would disappear from Codex
- * context. The agent scope (subagent or main agent, by the shared #3310
- * predicate) is part of it for the same reason: SessionStart leaves subagent rows
- * out, so a main-agent observation merged into a subagent row would vanish.
- * SQLite cannot express `\p{L}`-aware normalization itself (ASCII-only lower(),
- * no regexp_replace, no bun:sqlite custom functions), so we precompute the key
- * in app code and store it in an indexed column — the same pattern as content_hash.
- *
- * Returns null when the title normalizes to empty (null/punctuation/emoji-only):
- * those must NOT collapse into each other (data-loss guard), and a NULL key never
- * matches via `title_norm_key = ?`.
- */
 export function computeTitleNormKey(
   project: string,
   platformSource: string | null | undefined,
@@ -63,7 +34,6 @@ export function computeTitleNormKey(
   return createHash('sha256').update(`${project}\x00${platform}\x00${agentScope}\x00${norm}`).digest('hex').slice(0, 32);
 }
 
-/** O(1) Tier-0 lookup: the existing canonical row for this (project, normalized-title), or null. */
 export function findTier0Canonical(
   db: Database,
   project: string,
@@ -76,7 +46,6 @@ export function findTier0Canonical(
   ).get(project, normKey) as { id: number; occurrence_count: number; created_at_epoch: number } | undefined) ?? null;
 }
 
-/** Record one new document: +1 df for each UNIQUE title token, +1 project doc_count. */
 export function bumpTokenDf(db: Database, project: string, title: string | null | undefined): void {
   const tokens = [...new Set(tokenizeWs(title))];
   const dfStmt = db.prepare(
@@ -90,29 +59,15 @@ export function bumpTokenDf(db: Database, project: string, title: string | null 
   ).run(project);
 }
 
-/**
- * The IDF cutoff above which a symmetric-difference token vetoes a near-dup
- * (see {@link vetoFires}). The documented contract of `idfVetoDf` is that a
- * token appearing in **<=** `idfVetoDf` records is discriminating. `vetoFires`
- * uses a strict `idf(t) > theta`, and `idf` is monotonically decreasing in df,
- * so the cutoff must be the idf of `idfVetoDf + 1` for df == idfVetoDf to still
- * fire (df <= idfVetoDf  <=>  df < idfVetoDf + 1  <=>  idf(df) > idf(idfVetoDf + 1)).
- */
 function vetoThetaFor(idfVetoDf: number, docCount: number): number {
   return idf(idfVetoDf + 1, docCount);
 }
 
-/** Project document count (0 if the project has no dedup_meta row yet). */
 export function getProjectDocCount(db: Database, project: string): number {
   const row = db.prepare('SELECT doc_count FROM dedup_meta WHERE project = ?').get(project) as { doc_count: number } | undefined;
   return row?.doc_count ?? 0;
 }
 
-/**
- * Build a project-scoped `token -> idf` function plus the corpus size, from token_df.
- * Loads the whole project DF table into a Map ONCE (not a per-token SQLite round-trip),
- * so a scan classifying thousands of pairs does one query, not thousands.
- */
 export function buildProjectIdf(db: Database, project: string): { idfFn: (t: string) => number; docCount: number } {
   const docCount = getProjectDocCount(db, project);
   const dfRows = db.prepare('SELECT token, df FROM token_df WHERE project = ?').all(project) as { token: string; df: number }[];
@@ -120,7 +75,6 @@ export function buildProjectIdf(db: Database, project: string): { idfFn: (t: str
   return { idfFn: buildIdfFn((token: string) => dfMap.get(token) ?? 0, docCount), docCount };
 }
 
-/** Shared prepared-statement factory for persisting a review-only candidate (DRY). */
 function candidateInsert(db: Database) {
   return db.prepare(
     'INSERT OR IGNORE INTO observation_dedup_candidates ' +
@@ -129,27 +83,16 @@ function candidateInsert(db: Database) {
   );
 }
 
-/** Cold-start gate: fuzzy Tier-1 is only trustworthy once the corpus is large enough. */
 export function isFuzzyReady(db: Database, project: string, minDocs: number): boolean {
   return getProjectDocCount(db, project) >= minDocs;
 }
 
-/**
- * Idempotent backfill = the canonical "rebuild" for a project's IDF model (#3038,
- * research Q-A/Q-C). Recomputes title_norm_key for every row (SQLite can't), then
- * DELETE+INSERT rebuilds token_df and resets dedup_meta — all in one transaction,
- * safe to re-run. This is how an EXISTING DB starts participating in dedup, and how
- * post-deletion DF drift is reclaimed. Returns the project doc count.
- */
 export function backfillProjectDedup(db: Database, project: string, maxRows: number = Number.POSITIVE_INFINITY): number {
   const total = (db.prepare('SELECT COUNT(*) c FROM observations WHERE project = ?').get(project) as { c: number }).c;
   if (total > maxRows) {
     logger.warn('DEDUP', `Skipping dedup backfill for project ${project}: ${total} rows exceeds cap ${maxRows} (MEMINDEX_DEDUP_MAX_BACKFILL_ROWS)`);
     return 0;
   }
-  // NOTE: dedup_meta.deleted_since_rebuild / last_rebuild_doc_count are reset here and are
-  // RESERVED for a future delete-hook-driven auto-rebuild; today the scan always does a full
-  // rebuild, so nothing increments deleted_since_rebuild (no runtime observation-delete path).
   const rows = db.prepare(
     'SELECT o.id, o.title, o.agent_id, o.agent_type, s.platform_source FROM observations o ' +
     'LEFT JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id WHERE o.project = ?'
@@ -179,12 +122,6 @@ export function backfillProjectDedup(db: Database, project: string, maxRows: num
   return rows.length;
 }
 
-/**
- * Full-corpus Tier-1 candidate sweep for an EXISTING project, via a bounded
- * inverted index (research Q-C — NOT O(N^2)): only tokens appearing in 2..maxPostingDf
- * rows form postings; pairs sharing >= minSharedTokens of them are classified.
- * Persists review-only candidates (INSERT OR IGNORE). Returns the count persisted.
- */
 export function sweepProjectCandidates(db: Database, project: string, cfg: DedupRuntimeConfig): number {
   const rows = db.prepare(
     'SELECT id, title FROM observations WHERE project = ? AND title IS NOT NULL ORDER BY id ASC'
@@ -203,7 +140,7 @@ export function sweepProjectCandidates(db: Database, project: string, cfg: Dedup
   const tokensPerRow = rows.map(r => new Set(tokenizeWs(r.title)));
   const df = new Map<string, number>();
   for (const set of tokensPerRow) for (const t of set) df.set(t, (df.get(t) ?? 0) + 1);
-  const maxPostingDf = Math.max(2, Math.ceil(Math.sqrt(rows.length)) * 4); // bound postings (skip ultra-common tokens)
+  const maxPostingDf = Math.max(2, Math.ceil(Math.sqrt(rows.length)) * 4);
   const postings = new Map<string, number[]>();
   tokensPerRow.forEach((set, i) => {
     for (const t of set) {
@@ -214,7 +151,7 @@ export function sweepProjectCandidates(db: Database, project: string, cfg: Dedup
       list.push(i);
     }
   });
-  const shared = new Map<string, number>(); // "i:j" (i<j) -> shared discriminating-token count
+  const shared = new Map<string, number>();
   for (const ids of postings.values()) {
     for (let x = 0; x < ids.length; x++) for (let y = x + 1; y < ids.length; y++) {
       const key = `${ids[x]}:${ids[y]}`;
@@ -230,15 +167,12 @@ export function sweepProjectCandidates(db: Database, project: string, cfg: Dedup
     const [i, j] = key.split(':').map(Number);
     const c = classifyPair(rows[i].title, rows[j].title, idfFn, thresholds);
     if (c.tier === 'candidate') {
-      // Count only rows actually persisted — INSERT OR IGNORE returns changes=0 on a
-      // UNIQUE conflict (already-flagged pair), so re-runs report 0, not a phantom count.
       count += ins.run(rows[j].id, rows[i].id, project, c.method, c.score, 'pending', nowIso, nowEpoch).changes;
     }
   }
   return count;
 }
 
-/** Run a full dedup-scan (backfill + sweep) over every project. Idempotent. */
 export function runDedupScan(db: Database, cfg: DedupRuntimeConfig): { project: string; docs: number; candidates: number }[] {
   const projects = (db.prepare('SELECT DISTINCT project FROM observations').all() as { project: string }[]).map(r => r.project);
   return projects.map(project => {
@@ -248,14 +182,6 @@ export function runDedupScan(db: Database, cfg: DedupRuntimeConfig): { project: 
   });
 }
 
-/**
- * Tier-1 (review-only) near-duplicate scan for a freshly-inserted observation.
- * Compares its title against up to `maxScan` recent same-project titles and
- * persists any 'candidate' verdicts into observation_dedup_candidates
- * (INSERT OR IGNORE — UNIQUE(observation_id,duplicate_of_id) dedups). NEVER
- * merges. The full-corpus sweep is the offline dedup-scan command. Returns the
- * number of candidates persisted.
- */
 export function recordTier1Candidates(
   db: Database,
   project: string,
@@ -284,7 +210,6 @@ export function recordTier1Candidates(
   for (const r of rows) {
     const c = classifyPair(title, r.title, idfFn, thresholds);
     if (c.tier === 'candidate') {
-      // Count only newly-persisted rows (INSERT OR IGNORE → changes=0 on a UNIQUE conflict).
       count += ins.run(newObsId, r.id, project, c.method, c.score, 'pending', nowIso, nowEpoch).changes;
     }
   }

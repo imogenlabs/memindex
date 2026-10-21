@@ -10,9 +10,7 @@ interface ContextSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   settings: Settings;
-  /** False until GET /api/settings succeeds; `settings` holds defaults until then. */
   isLoaded: boolean;
-  /** Why the initial GET failed, or null. */
   loadError: string | null;
   onRetryLoad: () => void;
   onSave: (settings: Settings) => void;
@@ -188,7 +186,7 @@ export function ContextSettingsModal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="context-settings-modal" onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
+        {}
         <div className="modal-header">
           <h2>Settings</h2>
           <div className="header-controls">
@@ -230,9 +228,9 @@ export function ContextSettingsModal({
           </div>
         </div>
 
-        {/* Body - 2 columns */}
+        {}
         <div className="modal-body">
-          {/* Left column - Terminal Preview */}
+          {}
           <div className="preview-column">
             <div className="preview-content">
               {error ? (
@@ -245,11 +243,10 @@ export function ContextSettingsModal({
             </div>
           </div>
 
-          {/* Right column - Settings Panel. Before the initial load the form
-              holds defaults; saving them would overwrite settings.json. */}
+          {}
           <fieldset className="settings-column" disabled={isSaving || !isLoaded}
             style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-            {/* Section 1: Loading */}
+            {}
             <CollapsibleSection
               title="Loading"
               description="How many observations to inject"
@@ -287,7 +284,7 @@ export function ContextSettingsModal({
               </FormField>
             </CollapsibleSection>
 
-            {/* Section 2: Display */}
+            {}
             <CollapsibleSection
               title="Display"
               description="What to show in context tables"
@@ -348,7 +345,7 @@ export function ContextSettingsModal({
               </div>
             </CollapsibleSection>
 
-            {/* Section 4: Advanced */}
+            {}
             <CollapsibleSection
               title="Advanced"
               description="AI provider and model selection"
@@ -684,7 +681,7 @@ export function ContextSettingsModal({
           </fieldset>
         </div>
 
-        {/* Footer with Save button */}
+        {}
         <div className="modal-footer">
           <div className="save-status">
             {loadError ? (

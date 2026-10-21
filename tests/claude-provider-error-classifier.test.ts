@@ -7,15 +7,6 @@ import {
 import { isClassified } from '../src/services/worker/provider-errors.js';
 import { logger } from '../src/utils/logger.js';
 
-/**
- * Tests for HTTP 400 classification in ClaudeProvider's classifyClaudeError.
- *
- * Regression coverage for #2357: ClaudeProvider previously had no explicit
- * HTTP 400 handling, so the default branch classified all 400s as `transient`
- * and the retry loop would hammer a permanent error indefinitely (e.g. when
- * CLAUDE_CODE_EFFORT_LEVEL leaks into the SDK subprocess and the model
- * rejects the `effort` parameter).
- */
 describe('classifyClaudeError — HTTP 400 handling (#2357)', () => {
   let warnSpy: ReturnType<typeof spyOn>;
 
@@ -40,7 +31,6 @@ describe('classifyClaudeError — HTTP 400 handling (#2357)', () => {
     expect(isClassified(classified)).toBe(true);
     expect(classified.kind).toBe('unrecoverable');
     expect(warnSpy).toHaveBeenCalledTimes(1);
-    // First positional arg of logger.warn is the component category.
     const [component, hintMessage] = warnSpy.mock.calls[0] as [string, string, ...unknown[]];
     expect(component).toBe('SDK');
     expect(hintMessage).toMatch(/effort/i);
@@ -122,13 +112,6 @@ describe('classifyClaudeError — sibling status codes (regression sanity)', () 
   });
 });
 
-/**
- * Regression coverage for #2656: when the Anthropic Agent SDK wraps a 400
- * `invalid_request_error` (e.g. "The provided model identifier is invalid")
- * the `.status` field can be lost in the wrapping. Without a message-based
- * fallback the error fell through to the default `transient` branch and the
- * worker retried indefinitely while `/health` kept reporting `ok`.
- */
 describe('classifyClaudeError — model identifier rejections without .status (#2656)', () => {
   let warnSpy: ReturnType<typeof spyOn>;
 
@@ -166,8 +149,6 @@ describe('classifyClaudeError — model identifier rejections without .status (#
   it('does not match unrelated messages containing the word "invalid"', () => {
     const sdkErr = new Error('Some unrelated invalid input from a tool');
     const classified = classifyClaudeError(sdkErr);
-    // Must NOT be unrecoverable just because the word "invalid" appears —
-    // matching is anchored on the canonical Anthropic phrases only.
     expect(classified.kind).toBe('transient');
   });
 
@@ -178,8 +159,6 @@ describe('classifyClaudeError — model identifier rejections without .status (#
     );
     const classified = classifyClaudeError(sdkErr);
     expect(classified.kind).toBe('unrecoverable');
-    // The pre-existing status=400 branch handles this case before the new
-    // fallback runs; no effort-hint should fire (no effort marker present).
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
@@ -193,12 +172,6 @@ describe('classifyClaudeError — model identifier rejections without .status (#
   });
 });
 
-/**
- * An observer working directory that cannot be created (the data dir is a file
- * or unwritable) is a setup problem: retrying cannot fix it. The CLI's own
- * `Path "..." does not exist` result is not: telemetry shows it once per install
- * and never again, so it stays transient.
- */
 describe('classifyClaudeError — observer working directory', () => {
   it('classifies the ensureObserverSessionsDir setup message as setup_required', () => {
     const err = new Error('Observer working directory could not be prepared: /home/u/data/observer-sessions (ENOTDIR): not a directory');

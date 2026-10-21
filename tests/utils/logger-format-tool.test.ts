@@ -325,9 +325,6 @@ describe('logger.formatTool()', () => {
   });
 });
 
-// safeStringify is the depth-guarded serializer the DEBUG log path uses instead
-// of a plain JSON.stringify, which overflows the stack on deeply nested or
-// self-referential payloads ("RangeError: Maximum call stack size exceeded").
 const safeStringify = (data: unknown, indent?: number): string =>
   (logger as any).safeStringify(data, indent);
 
@@ -338,8 +335,6 @@ describe('logger.safeStringify()', () => {
   });
 
   it('truncates a nested object past the depth cap instead of recursing into it', () => {
-    // Depth far beyond the serializer's cap: prune stops early, so it never
-    // walks the whole chain (which is how a plain JSON.stringify overflows).
     let deep: any = {};
     let cursor = deep;
     for (let i = 0; i < 50; i++) {
@@ -348,7 +343,7 @@ describe('logger.safeStringify()', () => {
     }
     let out = '';
     expect(() => { out = safeStringify(deep, 2); }).not.toThrow();
-    expect(out).toContain('[Object]'); // truncated past the depth cap
+    expect(out).toContain('[Object]');
   });
 
   it('truncates a nested array past the depth cap', () => {

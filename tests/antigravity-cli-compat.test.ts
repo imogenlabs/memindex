@@ -14,11 +14,6 @@ import {
 
 const INSTALLER_PATH = 'src/services/integrations/AntigravityCliHooksInstaller.ts';
 
-// These assertions lock in the REAL agy 1.2.1 hook contract (issue #4057).
-// The prior version of this file asserted the legacy Gemini-CLI event map
-// (BeforeTool/AfterTool/BeforeAgent/SessionStart) written into settings.json —
-// none of which agy actually fires — so it "passed" while recording zero
-// observations. Do not reintroduce those names.
 describe('AntigravityCliHooksInstaller - agy 1.2.1 event map', () => {
   const src = readFileSync(INSTALLER_PATH, 'utf-8');
 
@@ -64,8 +59,6 @@ describe('AntigravityCliHooksInstaller - hooks.json target (not settings.json)',
   });
 
   it('does not write hooks into settings.json on install', () => {
-    // settings.json is only referenced for LEGACY uninstall cleanup, never for
-    // writing hooks. Install must go through the hooks.json writer.
     expect(src).toContain('writeAntigravityHooksAndSetupContext(mergedHooks)');
     expect(src).toContain('writeAntigravityHooksConfig(mergedHooks)');
   });
@@ -89,12 +82,6 @@ describe('AntigravityCliHooksInstaller - hooks.json target (not settings.json)',
   });
 });
 
-// Issue #4196: the pre-fix installer wrote top-level EVENT keys, wrapped every
-// event in a {matcher, hooks} group, tagged each handler with name:'memindex',
-// and used timeout:10000. agy's builtin `agy-customizations/docs/hooks.md`
-// (verified against 1.2.13) requires top-level HOOK names, grouped shape only
-// for PreToolUse/PostToolUse, flat handler arrays for the rest, and timeout in
-// seconds. These tests assert the real JSON shape (not source strings).
 describe('AntigravityCliHooksInstaller - agy hooks.json schema (issue #4196)', () => {
   const BUN = '/usr/local/bin/bun';
   const WORKER = '/home/u/.claude/plugins/marketplaces/memindex/plugin/scripts/worker-service.cjs';
@@ -397,7 +384,6 @@ describe('platform-source - antigravity-cli support', () => {
     const tv = readFileSync(join(import.meta.dir, '../src/ui/tv.html'), 'utf-8');
     expect(viewer).toContain('.source-antigravity-cli {');
     expect(viewer).toContain('color: var(--color-source-antigravity-cli-text);');
-    // The badge colour is a theme token, so light and dark each define it.
     expect(viewer).toContain('--color-source-antigravity-cli-text: #0284c7;');
     expect(viewer).toContain('--color-source-antigravity-cli-text: #38bdf8;');
     expect(tv).toContain("'antigravity-cli': '#0284c7'");
@@ -469,8 +455,6 @@ describe('antigravityCliAdapter - formatOutput (strict protojson stdout)', () =>
       systemMessage: 'hi',
       hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: '' },
     }) as Record<string, unknown>;
-    // Whatever protojson shape it picks, it MUST NOT carry the Claude-style
-    // continue/systemMessage/hookSpecificOutput fields that break agy's parser.
     expect('continue' in out).toBe(false);
     expect('systemMessage' in out).toBe(false);
     expect('hookSpecificOutput' in out).toBe(false);

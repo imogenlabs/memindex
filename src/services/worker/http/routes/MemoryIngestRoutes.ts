@@ -13,14 +13,6 @@ import {
 import { computeObservationContentHash } from '../../../sqlite/observations/store.js';
 import { logger } from '../../../../utils/logger.js';
 
-/**
- * Auto-memory ingest route. Stores Claude Code memory files DIRECTLY as
- * observations — mechanical, no model call — through the same store seam as
- * POST /api/memory/save, looped over a directory tree. Runs inside the worker
- * because the SQLite store lives here; the CLI is a thin client that POSTs
- * (dry-run stays client-side). Sources outside Claude Code's projects directory
- * are refused with 400.
- */
 export class MemoryIngestRoutes extends BaseRouteHandler {
   constructor(private dbManager: DatabaseManager) {
     super();
@@ -30,7 +22,6 @@ export class MemoryIngestRoutes extends BaseRouteHandler {
     app.post('/api/memory/ingest', this.wrapHandler(this.handleIngest.bind(this)));
   }
 
-  /** Build the store deps: a mechanical store-direct per observation with dedup. */
   private buildDeps(): MemoryIngestDeps {
     const sessionStore = this.dbManager.getSessionStore();
     const chromaSync = this.dbManager.getChromaSync();
@@ -50,18 +41,12 @@ export class MemoryIngestRoutes extends BaseRouteHandler {
           metadata: JSON.stringify(obs.metadata),
         };
 
-        // Re-running an import must not touch rows it already stored: an exact
-        // content_hash match is reported as deduped without calling the store
-        // (whose Tier-0 merge would count it as a repeat).
         const contentHash = computeObservationContentHash(memorySessionId, observation.title, observation.narrative);
         const existing = sessionStore.db
           .prepare('SELECT id FROM observations WHERE memory_session_id = ? AND content_hash = ? LIMIT 1')
           .get(memorySessionId, contentHash) as { id: number } | undefined;
         if (existing) return { id: existing.id, deduped: true };
 
-        // Backdate to the file mtime. Native notes are already distilled:
-        // preserve changed prose under a stable title instead of treating it
-        // as a repeated generated finding. Exact content replays still skip above.
         const result = sessionStore.storeObservation(
           memorySessionId,
           obs.project,
@@ -73,8 +58,6 @@ export class MemoryIngestRoutes extends BaseRouteHandler {
           { skipTitleDedup: true }
         );
 
-        // A Tier-0 merge re-confirmed an existing row whose vector already
-        // matches its stored text; re-syncing would overwrite it (as /api/memory/save).
         if (chromaSync && !result.mergedIntoExisting) {
           chromaSync
             .syncObservation(result.id, memorySessionId, obs.project, observation, 0, result.createdAtEpoch)

@@ -28,9 +28,6 @@ export class HybridSearchStrategy {
     usedChroma: boolean;
   }> {
     const { limit = SEARCH_CONSTANTS.DEFAULT_LIMIT, offset, project, projects, platformSource, dateRange, orderBy, isFolder } = options;
-    // The keys SearchManager scopes by, resolved once: the SQLite lookup that
-    // decides which rows match the file, the Chroma ranking and the hydration
-    // all read the same projects.
     const readKeys = projectReadKeysFor(this.sessionStore, project, projects);
     const projectScope = readKeys.length > 0 ? { projects: readKeys } : {};
     const filterOptions = { limit, offset, ...projectScope, platformSource, dateRange, orderBy, isFolder };
@@ -59,7 +56,6 @@ export class HybridSearchStrategy {
     const chromaResults = await this.chromaSync.queryChroma(
       filePath,
       Math.min(metadataIds.length, SEARCH_CONSTANTS.CHROMA_BATCH_SIZE),
-      // Ranks only: the file matches came from SQLite, scoped by the same keys.
       this.buildObservationWhereFilter(options.readKeys, options.platformSource)
     );
 

@@ -32,8 +32,6 @@ const featureObservation = {
 describe('CorpusBuilder observation type filters', () => {
   it('passes types through the search layer before phase-two hydration', async () => {
     const searchObservations = mock((_query: string | undefined, options: { type?: string[] }) => {
-      // Model the default search page: without the observation-type filter the
-      // requested bugfix is beyond the page and is never available to hydrate.
       return options.type?.includes('bugfix') ? [bugfixObservation] : [featureObservation];
     });
     const searchOrchestrator = new SearchOrchestrator(
@@ -72,9 +70,6 @@ describe('CorpusBuilder observation type filters', () => {
   });
 });
 
-// A corpus is defined by its stored filter. Without dates, the implicit 90-day window that
-// interactive Chroma search applies would silently drop everything older than 90 days on each
-// rebuild, so an ageing corpus would trip the shrink guard and need force to refresh.
 describe('CorpusBuilder recency window', () => {
   it('keeps Chroma matches older than 90 days when the filter has no date range', async () => {
     const dayMs = 24 * 60 * 60 * 1000;
@@ -108,8 +103,6 @@ describe('CorpusBuilder recency window', () => {
   });
 });
 
-// With Chroma turned off (MEMINDEX_CHROMA_ENABLED=false) the orchestrator has no Chroma
-// strategy. A corpus with a query filter must come from SQLite/FTS5, not build empty (#4284).
 describe('CorpusBuilder without Chroma', () => {
   it('builds a query-filtered corpus from SQLite when Chroma is disabled', async () => {
     const searchObservations = mock(() => [bugfixObservation]);

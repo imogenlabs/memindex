@@ -1,10 +1,3 @@
-// Gate P2-4: the CLI's `project merge` runs inside the running worker, which
-// holds the Chroma writer lock (a merge run in a second process could update
-// SQLite but never Chroma). Only when no worker answers does the CLI process run
-// the merge itself; it is then the only writer.
-//
-// The worker request is passed in directly: many test files mock the shared
-// worker-utils module for the whole test process.
 import { afterAll, afterEach, describe, expect, it, mock } from 'bun:test';
 import type { Server } from 'node:http';
 import express from 'express';
@@ -42,7 +35,6 @@ afterAll(() => {
   mock.module('../../../src/services/sync/ChromaMcpManager.js', () => realChromaMcpManagerSnapshot);
 });
 
-/** A fake worker serving the merge route, and a request function aimed at it. */
 async function fakeWorker(handler: express.RequestHandler): Promise<WorkerRequest> {
   const app = express();
   app.use(express.json());

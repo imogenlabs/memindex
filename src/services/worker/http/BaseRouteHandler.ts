@@ -22,14 +22,6 @@ export abstract class BaseRouteHandler {
     };
   }
 
-  /**
-   * Coerce an Express route/query param to a single string.
-   *
-   * Express 5 types params and query values as `string | string[]` (repeated
-   * keys produce an array). This returns the first element of an array, the
-   * string as-is, or '' when the value is absent — giving callers a plain
-   * `string` to work with.
-   */
   protected toStringParam(value: string | string[] | undefined): string {
     if (Array.isArray(value)) {
       return value[0] ?? '';
@@ -47,24 +39,15 @@ export abstract class BaseRouteHandler {
     return value;
   }
 
-  /** Cap the array descent in {@link firstString}. Express only ever nests one
-   * level deep (repeated query keys → `string[]`); anything deeper is malformed
-   * or hostile input, so a small bound is safe. */
   private static readonly MAX_ARRAY_DEPTH = 8;
 
   protected static firstString(value: unknown): string | undefined {
-    // Walk to the first non-array leaf. `value` is untrusted request input
-    // (req.query / req.body), so a crafted deeply-nested array — or a
-    // self-referential one (`a[0] = a`) — must never recurse without bound:
-    // that overflows the stack (RangeError: Maximum call stack size exceeded)
-    // and takes down request handling. Descend iteratively up to a fixed cap
-    // and bail rather than follow it forever.
     let current = value;
     for (let depth = 0; depth < BaseRouteHandler.MAX_ARRAY_DEPTH && Array.isArray(current); depth++) {
       current = current[0];
     }
     if (Array.isArray(current)) {
-      return undefined; // still nested past the cap — treat as absent
+      return undefined;
     }
     return typeof current === 'string' && current.trim() ? current : undefined;
   }
@@ -99,14 +82,6 @@ export abstract class BaseRouteHandler {
 
   protected handleError(res: Response, error: Error, context?: string): void {
     const statusCode = this.errorStatusCode(error);
-    // Client errors (4xx AppErrors) are routine bad input, not server faults, so
-    // they log at WARN and are NOT routed to the error sink — surfacing a
-    // validation rejection like a bad corpus name as a captured $exception just
-    // pollutes error tracking with noise. Only true server faults (5xx, or any
-    // non-AppError, which maps to 500) go through logger.failure, whose Error
-    // payload routes through logger.error → the error sink → captureException
-    // (Phase 3): a REDACTED $exception to PostHog Error Tracking, consent-gated,
-    // kill-switch-gated, and rate-limited.
     const isClientError = statusCode >= 400 && statusCode < 500;
     if (isClientError) {
       logger.warn('WORKER', context || 'Request rejected', { statusCode }, error);
@@ -118,7 +93,6 @@ export abstract class BaseRouteHandler {
     }
   }
 
-  /** The HTTP status and JSON body handleError sends for `error`. */
   protected errorStatusCode(error: Error): number {
     return error instanceof AppError ? error.statusCode : 500;
   }

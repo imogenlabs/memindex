@@ -37,18 +37,7 @@ export function ensureDirectoryExists(directoryPath: string): void {
   }
 }
 
-/**
- * Write JSON to disk with crash-safe atomic-rename semantics.
- *
- * Sequence: resolve symlinks at the destination, write payload to a uniquely
- * named temp file in the same directory as the resolved target, loop writeSync
- * until the full payload is on disk, fsync the fd, close, rename over the
- * resolved target, then fsync the parent directory for crash durability. A
- * crash mid-write leaves either the old contents or the new contents, never a
- * truncated file.
- */
 export interface AtomicJsonWriteOptions {
-  /** Force the destination mode from the first byte written (for secrets). */
   mode?: number;
 }
 
@@ -60,10 +49,6 @@ export function writeJsonFileAtomic(
   writeFileAtomic(filepath, JSON.stringify(data, null, 2) + '\n', options);
 }
 
-/**
- * The same crash-safe write for any text: a reader sees the old file or the
- * new one, never a half-written one.
- */
 export function writeFileAtomic(
   filepath: string,
   text: string,
@@ -82,8 +67,6 @@ export function writeFileAtomic(
         resolved = realpathSync(resolved);
         break;
       } catch (realpathErr) {
-        // A missing final target can be created. Loops, permission errors and
-        // other resolution failures must never turn a link into a regular file.
         if ((realpathErr as NodeJS.ErrnoException).code !== 'ENOENT') throw realpathErr;
         const realpathError = realpathErr instanceof Error ? realpathErr : new Error(String(realpathErr));
         emitDiagnostic(`memindex: realpathSync failed for ${resolved}, resolving symlink manually: ${realpathError.message}\n`);
@@ -110,7 +93,6 @@ export function writeFileAtomic(
     try {
       mode = statSync(resolved).mode & 0o777;
     } catch {
-      // File does not exist yet; let openSync apply the process umask.
     }
   }
 
@@ -142,15 +124,15 @@ export function writeFileAtomic(
         emitDiagnostic(`memindex: directory fsync failed for ${dir}: ${dirSyncError.message}\n`);
       } finally {
         if (dirFd !== undefined) {
-          try { closeSync(dirFd); } catch { /* ignore */ }
+          try { closeSync(dirFd); } catch { }
         }
       }
     }
   } catch (err) {
     if (fd !== undefined) {
-      try { closeSync(fd); } catch { /* ignore close-after-error */ }
+      try { closeSync(fd); } catch { }
     }
-    try { unlinkSync(tmpPath); } catch { /* tempfile may not exist */ }
+    try { unlinkSync(tmpPath); } catch { }
     throw err;
   }
 }

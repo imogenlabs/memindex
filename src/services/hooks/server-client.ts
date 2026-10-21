@@ -1,16 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Phase 7 — Server HTTP client used by hook subcommands when the
-// installer/setting selects the server runtime. This client speaks
-// directly to the server runtime's `/v1/*` endpoints. It MUST NOT
-// import or transitively depend on the worker runtime: the whole point
-// of phase 7 is that hooks can reach the server even when no worker is
-// running.
-//
-// On any transport-class failure (timeout, ECONNREFUSED, 5xx, missing
-// API key, etc.) callers receive a typed `ServerClientError` so the
-// hook handler can decide whether to fall back to the worker path.
-
 import { fetchWithTimeout } from '../../shared/worker-utils.js';
 import { HOOK_TIMEOUTS, getTimeout } from '../../shared/hook-constants.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
@@ -46,8 +33,6 @@ export class ServerClientError extends Error {
       return true;
     }
     if (this.kind === 'http_error') {
-      // 5xx and 429 are transient; fall back. 4xx other than 429 is a real
-      // client bug — surface it via the worker path so it can be observed.
       if (this.status !== null && this.status >= 500) return true;
       if (this.status === 429) return true;
     }
@@ -96,8 +81,6 @@ export interface ServerRecordEventRequest {
   eventType: string;
   payload?: unknown;
   occurredAtEpoch: number;
-  // When false, the event is recorded but no generation job is enqueued.
-  // Maps to the REST endpoint's `?generate=false` query flag.
   generate?: boolean;
 }
 
@@ -131,14 +114,9 @@ export interface ServerEndSessionResponse {
   };
 }
 
-// Phase 8 — direct/manual observation insertion through `/v1/memories`.
-// This calls the same Postgres repository path as the REST core, so MCP
-// and REST never diverge on what counts as a valid observation insert.
 export interface ServerAddObservationRequest {
   projectId: string;
   serverSessionId?: string | null;
-  // Callers inside a session know the agent's own session id, not the
-  // server_sessions row UUID; the server resolves it (mirrors /v1/events).
   contentSessionId?: string | null;
   platformSource?: string | null;
   kind?: string;
@@ -159,7 +137,6 @@ export interface ServerAddObservationResponse {
   };
 }
 
-// Phase 8 — full-text search over generated observations.
 export interface ServerSearchObservationsRequest {
   projectId: string;
   query: string;
@@ -176,24 +153,13 @@ export interface ServerSearchObservationsResponse {
   }>;
 }
 
-// Phase 8 — context pack for prompt injection. Server returns both the
-// matched observations AND a pre-joined `context` string.
 export interface ServerContextObservationsRequest {
   projectId: string;
-  // OPTIONAL, and the whole session-start read depends on it being optional.
-  // With a query the route is FTS and answers by relevance; with the key ABSENT
-  // it answers by recency, which is what a session-start block is. An empty
-  // STRING is not the same thing -- the route's schema requires >=1 character
-  // and rejects `""` -- so the key must be omitted, never blanked.
   query?: string;
   limit?: number;
-  // In recency mode, reserve this portion of limit for session summaries.
   summaryLimit?: number;
   platformSource?: string | null;
-  // Folder labels (observations.metadata.project) to scope the read to. Omitted
-  // or empty means every folder in the server project.
   folderProjects?: string[];
-  // Leave out rows generated from subagent events (MEMINDEX_CONTEXT_MAIN_AGENT_ONLY).
   excludeSubagents?: boolean;
 }
 
@@ -207,7 +173,6 @@ export interface ServerContextObservationsResponse {
   context: string;
 }
 
-// Phase 8 — generation job status, scoped by api-key team/project.
 export interface ServerJobStatusResponse {
   generationJob: {
     id: string;
@@ -252,10 +217,6 @@ export class ServerClient {
     );
   }
 
-  // Phase 8 — direct observation insert (MCP `observation_add`). Calls
-  // `/v1/memories`, which is the canonical write path that MUST NOT enqueue
-  // a generation job. Anti-pattern guard for plan line 770: never duplicate
-  // generation logic in MCP tools.
   async addObservation(
     input: ServerAddObservationRequest,
   ): Promise<ServerAddObservationResponse> {
@@ -266,8 +227,6 @@ export class ServerClient {
     );
   }
 
-  // Phase 8 — MCP `observation_search`. Routes to the FTS-backed REST
-  // endpoint so search ranking and tenant scoping are owned by one place.
   async searchObservations(
     input: ServerSearchObservationsRequest,
   ): Promise<ServerSearchObservationsResponse> {
@@ -278,17 +237,10 @@ export class ServerClient {
     );
   }
 
-  // Phase 8 — MCP `observation_context` and the server-runtime session-start
-  // read. With a query this is the same FTS surface as search; without one the
-  // route returns the most recent rows. Either way it also returns a pre-joined
-  // context string.
   async contextObservations(
     input: ServerContextObservationsRequest,
     options: ServerRequestOptions = {},
   ): Promise<ServerContextObservationsResponse> {
-    // Built here rather than through buildSearchPayload(): that helper is the
-    // /v1/search contract, where a query is genuinely required, and widening it
-    // would let a search ship without one.
     const payload: Record<string, unknown> = { projectId: input.projectId };
     if (input.query !== undefined) payload.query = input.query;
     if (input.limit !== undefined) payload.limit = input.limit;
@@ -303,9 +255,6 @@ export class ServerClient {
     return this.request<ServerContextObservationsResponse>('POST', '/v1/context', payload, options);
   }
 
-  // Phase 8 — MCP `observation_generation_status`. Server returns the same
-  // payload as `/v1/jobs/:id` so MCP clients and REST clients see identical
-  // job status (including transport state).
   async getJobStatus(jobId: string): Promise<ServerJobStatusResponse> {
     if (!jobId) {
       throw new ServerClientError('invalid_response', 'jobId is required for getJobStatus');
@@ -319,22 +268,6 @@ export class ServerClient {
   buildAddObservationPayload(
     input: ServerAddObservationRequest,
   ): Record<string, unknown> {
-    // Write-path contract. This client is constructed ONLY on the `server`
-    // runtime (runtime-selector.ts `buildServerContext`), so the only
-    // /v1/memories it can ever reach is ServerV1PostgresRoutes, which validates
-    // `content: z.string().min(1)` and writes an `observations` row through
-    // PostgresObservationRepository.
-    //
-    // It previously mapped `content` onto `narrative` and added `type`, citing
-    // #2684 / CreateMemoryItemSchema / `memory_items`. That is the contract of
-    // the OTHER /v1/memories — ServerV1Routes, the SQLite route mounted by
-    // worker-service — which this client never talks to: the `worker` runtime
-    // returns before a ServerClient is built. `memory_items` does not exist in
-    // the server database at all.
-    //
-    // Observed on a live `server` runtime: every MCP `observation_add`
-    // returned 400 ValidationError "path":["content"], so the direct-write
-    // surface was unusable rather than merely untested.
     const content = input.content;
     const kind = input.kind ?? 'manual';
     const metadataTitle = typeof input.metadata?.title === 'string' ? input.metadata.title : undefined;
@@ -344,8 +277,6 @@ export class ServerClient {
       content,
       ...(metadataTitle ? { title: metadataTitle } : {}),
       ...(input.serverSessionId !== undefined ? { serverSessionId: input.serverSessionId } : {}),
-      // Forward the in-session identifiers so the server can resolve the
-      // server_sessions row itself; without these the memory lands unlinked.
       ...(input.contentSessionId !== undefined ? { contentSessionId: input.contentSessionId } : {}),
       ...(input.platformSource !== undefined ? { platformSource: input.platformSource } : {}),
       ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
@@ -371,7 +302,6 @@ export class ServerClient {
       ...(input.agentId !== undefined ? { agentId: input.agentId } : {}),
       ...(input.agentType !== undefined ? { agentType: input.agentType } : {}),
       ...(input.platformSource !== undefined ? { platformSource: normalizePlatformSourceField(input.platformSource) } : {}),
-      // The prompt rides in metadata; <private> sections never leave the hook.
       ...(input.metadata !== undefined ? { metadata: stripMemoryTagsFromJsonStrings(input.metadata) } : {}),
     };
   }
@@ -386,9 +316,6 @@ export class ServerClient {
       ...(input.contentSessionId !== undefined ? { contentSessionId: input.contentSessionId } : {}),
       ...(input.memorySessionId !== undefined ? { memorySessionId: input.memorySessionId } : {}),
       ...(input.platformSource !== undefined ? { platformSource: normalizePlatformSourceField(input.platformSource) } : {}),
-      // Every server-bound event (tool use, file edit, assistant message, MCP
-      // record_event) passes here: <private> sections never leave the hook,
-      // the same rule worker ingest applies before storing tool data.
       ...(input.payload !== undefined ? { payload: stripMemoryTagsFromJsonStrings(input.payload) } : {}),
     };
   }
@@ -452,8 +379,6 @@ export class ServerClient {
       throw transportFailure(error);
     }
     if (!text || text.length === 0) {
-      // Endpoints we call always return JSON; a body-less success is unusual
-      // but not fatal — return undefined-shaped object.
       return {} as T;
     }
     try {

@@ -3,12 +3,6 @@ import { readdirSync } from 'fs';
 import { join } from 'path';
 import { ModeManager } from '../../src/services/domain/ModeManager.js';
 
-// plan-18 step 2 (#3624): a skip is the <skip_summary /> sentinel, never
-// silence. The worker asks again for a queued batch whose reply is neither XML
-// nor the sentinel, so a mode that still told the observer to skip with an
-// empty reply would pay for every skip twice. Locales and the --chill variants
-// resolve through ModeManager's inheritance, so every mode file is checked as
-// the observer actually receives it.
 const MODES_DIR = join(import.meta.dir, '..', '..', 'plugin', 'modes');
 const modeIds = readdirSync(MODES_DIR)
   .filter(file => file.endsWith('.json'))

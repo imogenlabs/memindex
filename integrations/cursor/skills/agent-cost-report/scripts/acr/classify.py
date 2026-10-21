@@ -18,7 +18,7 @@ DEFAULT_MODEL = "anthropic/claude-haiku-4.5"
 CAP_USD = 2.00
 URL = "https://openrouter.ai/api/v1/chat/completions"
 CANDIDATE_CHARS = 1500
-EST_IN_TOKENS = 1600   # plan 2B.4 sizing
+EST_IN_TOKENS = 1600
 EST_OUT_TOKENS = 60
 QUESTIONS = {
     "frustration": "Is this human message a genuine complaint about the agent's work? Answer yes or no.",
@@ -72,7 +72,7 @@ def run(candidates, rate, model=DEFAULT_MODEL, cap_usd=CAP_USD, key=None, call=_
     labels = {}; spent = 0; in_tok = out_tok = 0; last = 0; stopped = False
     cap_x1e6 = int(round(cap_usd * 1e6)); per_x1e6 = int(EST_IN_TOKENS * rate["input_usd_per_mtok"] + EST_OUT_TOKENS * rate["output_usd_per_mtok"])
     for c in chosen:
-        if spent + max(per_x1e6, last) > cap_x1e6: stopped = True; break         # hard stop: never send a request the cap cannot pay for
+        if spent + max(per_x1e6, last) > cap_x1e6: stopped = True; break
         prompt = f"{QUESTIONS.get(c['kind'], QUESTIONS['P12_unclear'])}\n\nBEFORE: {behavior.scrub(c.get('before',''), 400)}\nFLAGGED: {behavior.scrub(c['text'], CANDIDATE_CHARS)}\nAFTER: {behavior.scrub(c.get('after',''), 400)}"
         out, i, o = call(model, prompt, key); in_tok += i; out_tok += o
         last = int(i * rate["input_usd_per_mtok"] + o * rate["output_usd_per_mtok"]); spent += last

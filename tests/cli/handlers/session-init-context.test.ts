@@ -17,7 +17,6 @@ describe('sessionInitContextHandler composite', () => {
 
   beforeAll(() => {
     process.env.MEMINDEX_WORKER_PORT = CLOSED_PORT;
-    // hermetic gate markers: never touch the real ~/.memindex state dir
     dataDir = mkdtempSync(join(tmpdir(), 'kimi-gate-composite-'));
     process.env.MEMINDEX_DATA_DIR = dataDir;
   });
@@ -33,10 +32,6 @@ describe('sessionInitContextHandler composite', () => {
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  // Both handlers are stubbed with what they return when the worker is down,
-  // so the test never touches a real port: worker-utils caches the port and
-  // worker liveness per process, so an earlier test file decides what a live
-  // call would reach (CI hit 127.0.0.1:38777, not CLOSED_PORT).
   it('resolves against an unreachable worker and returns hookSpecificOutput', async () => {
     const handler = getEventHandler('session-init-context');
     const input: NormalizedHookInput = {
@@ -44,12 +39,10 @@ describe('sessionInitContextHandler composite', () => {
       cwd: process.cwd(),
       platform: 'kimi',
     };
-    // executeWithWorkerFallback's result when the worker is not alive.
     const sessionInitSpy = spyOn(sessionInitHandler, 'execute').mockImplementation(async () => ({
       continue: true,
       suppressOutput: true,
     }));
-    // The context handler's empty SessionStart payload for an unreachable worker.
     const contextSpy = spyOn(contextHandler, 'execute').mockImplementation(async () => ({
       continue: true,
       suppressOutput: true,
@@ -60,7 +53,6 @@ describe('sessionInitContextHandler composite', () => {
       const result = await handler.execute(input);
 
       expect(result.hookSpecificOutput).toEqual({ hookEventName: 'SessionStart', additionalContext: '' });
-      // An empty timeline must not use up the session's one injection.
       expect(hasInjected('t')).toBe(false);
     } finally {
       sessionInitSpy.mockRestore();
@@ -88,8 +80,6 @@ describe('sessionInitContextHandler composite', () => {
   it('prepends session-init semantic additionalContext to context output', async () => {
     const handler = getEventHandler('session-init-context');
     const input: NormalizedHookInput = {
-      // distinct from the unreachable-worker test's session id: that test may
-      // reach a real worker and write the once-per-session gate marker
       sessionId: 't-merge',
       cwd: process.cwd(),
       platform: 'kimi',
@@ -180,9 +170,7 @@ describe('sessionInitContextHandler once-per-session gating (kimi)', () => {
     try {
       const result = await handler.execute(kimiInput('gate-repeat'));
       expect(contextSpy).not.toHaveBeenCalled();
-      // session-init still ran (prompt tracking continues every prompt)
       expect(sessionInitSpy).toHaveBeenCalledTimes(1);
-      // nothing appended to the model context
       expect(result.hookSpecificOutput?.additionalContext ?? '').toBe('');
     } finally {
       sessionInitSpy.mockRestore();

@@ -1,15 +1,8 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { Request, Response } from 'express';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { SettingsRoutes } from '../../../../src/services/worker/http/routes/SettingsRoutes.js';
 import { paths } from '../../../../src/shared/paths.js';
-
-// Wave 3 gate R4-13: the viewer posts every setting back, edited or not. A
-// value hand-edited into settings.json that the worker already ignores (it
-// falls back to the default) failed validation on every later save, so the
-// user could not change anything else from the viewer.
 
 function handlers() {
   const routes: Record<string, (req: Request, res: Response) => void> = {};
@@ -77,10 +70,6 @@ describe('a viewer save is judged on what it changes', () => {
   });
 });
 
-// GET shows environment overrides, so the viewer posts them back with every
-// save. Persisted, such a value outlives the variable: an invalid one set in
-// the environment kept failing requests after the variable was removed. A value
-// whose only source is the environment is neither checked nor written.
 describe('a viewer save never writes an environment override to settings.json', () => {
   const settingsPath = paths.settings();
   const ENV_KEYS = ['MEMINDEX_CODEX_REASONING_EFFORT', 'MEMINDEX_OPENROUTER_MODEL', 'MEMINDEX_OPENROUTER_API_KEY'];
@@ -105,7 +94,6 @@ describe('a viewer save never writes an environment override to settings.json', 
     }
   });
 
-  /** GET, then POST it back with one unrelated edit, as the viewer does. */
   function saveUnrelatedEdit() {
     const routes = handlers();
     const shown = call(routes['GET /api/settings']).payload;

@@ -1,5 +1,3 @@
-// A session keeps its memory identity across provider turns; deliberate changes cascade to its memories.
-
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
@@ -62,7 +60,6 @@ describe('a session keeps the identity it was given', () => {
     }
 
     expect(storedId(db)).toBe('msid-A');
-    // And the memory still hangs off the identity it was written under.
     const observed = (db.prepare('SELECT memory_session_id AS id FROM observations').get() as { id: string }).id;
     expect(observed).toBe('msid-A');
   });
@@ -74,7 +71,6 @@ describe('a session keeps the identity it was given', () => {
     store.updateMemorySessionId(1, 'msid-B');
 
     expect(storedId(db)).toBe('msid-B');
-    // ON UPDATE CASCADE carried the change into the memory too.
     const observed = (db.prepare('SELECT memory_session_id AS id FROM observations').get() as { id: string }).id;
     expect(observed).toBe('msid-B');
   });

@@ -21,7 +21,6 @@ function baseOptions(overrides: Partial<ServerOptions> = {}): ServerOptions {
   };
 }
 
-/** Reads raw lines and parsed events of GET /api/ready until the server ends it. */
 async function openReadyStream(port: number) {
   const controller = new AbortController();
   const response = await fetch(`http://127.0.0.1:${port}/api/ready`, { signal: controller.signal });
@@ -55,8 +54,6 @@ describe('GET /api/ready', () => {
 
   afterEach(async () => {
     loggerSpies.forEach(spy => spy.mockRestore());
-    // Same cleanup as server.test.ts: under Bun, close() after
-    // closeAllConnections() can report ERR_SERVER_NOT_RUNNING.
     if (server?.getHttpServer()) await server.close().catch(() => {});
   });
 
@@ -133,8 +130,6 @@ describe('GET /api/ready', () => {
     const tracker = new InitPhaseTracker();
     await start(baseOptions({ initPhaseSource: tracker }));
 
-    // node:http so the disconnect is a real socket close (Bun's fetch abort
-    // can leave the pooled connection open).
     const firstChunk = await new Promise<{ request: http.ClientRequest; text: string }>((resolve, reject) => {
       const request = http.get(`http://127.0.0.1:${port}/api/ready`, response => {
         response.once('data', chunk => resolve({ request, text: String(chunk) }));
@@ -146,7 +141,6 @@ describe('GET /api/ready', () => {
 
     firstChunk.request.destroy();
     await waitFor(() => tracker.listenerCount() === 0);
-    // A later transition must not write to the closed response.
     tracker.setInitPhase('ready');
   });
 

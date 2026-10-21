@@ -41,12 +41,9 @@ describe('server API key auth', () => {
     });
 
     expect(created.rawKey).toMatch(/^mi_[A-Za-z0-9_-]{43}$/);
-    // #2541 — stored hash is salted scrypt (non-deterministic per raw key),
-    // never the plaintext, and verifiable via the constant-time verifier.
     expect(created.record.keyHash).toStartWith('scrypt$');
     expect(created.record.keyHash).not.toContain(created.rawKey);
     expect(verifyRawKeyAgainstStoredHash(created.rawKey, created.record.keyHash)).toBe(true);
-    // Salt makes two hashes of the same input differ.
     expect(hashServerApiKey(created.rawKey)).not.toBe(hashServerApiKey(created.rawKey));
     expect(created.record.prefix).toBe(created.rawKey.slice(0, 10));
   });
@@ -58,7 +55,6 @@ describe('server API key auth', () => {
   });
 
   it('still verifies legacy unsalted SHA-256 keys (#2541 backward compat)', () => {
-    // Seed a key the OLD way: unsalted SHA-256 hash written directly.
     const rawKey = 'cmem_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG';
     const legacyHash = hashServerApiKeyLegacySha256(rawKey);
     const repo = new AuthRepository(db);
@@ -70,14 +66,11 @@ describe('server API key auth', () => {
     });
     expect(record.keyHash).toBe(legacyHash);
 
-    // Legacy key still authenticates.
     const verified = verifyServerApiKey(db, rawKey, ['memories:read']);
     expect(verified?.record.id).toBe(record.id);
 
-    // After verify, the stored hash is transparently upgraded to salted scrypt.
     const upgraded = new AuthRepository(db).getApiKeyById(record.id);
     expect(upgraded?.keyHash).toStartWith('scrypt$');
-    // And it still verifies under the new scheme.
     expect(verifyServerApiKey(db, rawKey, ['memories:read'])?.record.id).toBe(record.id);
   });
 
@@ -102,10 +95,8 @@ describe('server API key auth', () => {
   it('defaults new keys to read+write scopes matching the v1 routes (#2428)', () => {
     const created = createServerApiKey(db, { name: 'default-scope-key' });
     expect(created.record.scopes).toEqual([...DEFAULT_LOCAL_API_KEY_SCOPES]);
-    // A default key is authorized for both read and write routes.
     expect(verifyServerApiKey(db, created.rawKey, ['memories:read'])).not.toBeNull();
     expect(verifyServerApiKey(db, created.rawKey, ['memories:write'])).not.toBeNull();
-    // But NOT for a scope it was never granted.
     expect(verifyServerApiKey(db, created.rawKey, ['admin:all'])).toBeNull();
   });
 
@@ -118,12 +109,10 @@ describe('server API key auth', () => {
       prefix: rawKey.slice(0, 10),
       scopes: [],
     });
-    // Empty-scope key cannot access read routes.
     expect(verifyServerApiKey(db, rawKey, ['memories:read'])).toBeNull();
 
     const migrated = migrateServerApiKeyScopes(db, record.id);
     expect(migrated?.scopes).toEqual([...DEFAULT_LOCAL_API_KEY_SCOPES]);
-    // Now it works.
     expect(verifyServerApiKey(db, rawKey, ['memories:read'])).not.toBeNull();
     expect(verifyServerApiKey(db, rawKey, ['memories:write'])).not.toBeNull();
   });
@@ -316,10 +305,6 @@ describe('server API key auth', () => {
   });
 
   it('middleware accepts X-Api-Key header as fallback when Bearer is absent', () => {
-    // Clients using @better-auth/api-key defaults (e.g. the worker bundle
-    // shipped from the Windows-canary line) send raw API keys via X-Api-Key
-    // instead of "Authorization: Bearer ...". The middleware accepts either
-    // so the server-beta runtime works with both client shapes out of the box.
     const teamId = seedTeam(db, 'team-core');
     const project = new ProjectsRepository(db).create({ name: 'Project' });
     const created = createServerApiKey(db, {
@@ -358,8 +343,6 @@ describe('server API key auth', () => {
   });
 
   it('middleware prefers Bearer over X-Api-Key when both are present', () => {
-    // Defense-in-depth: if a client sends both, Bearer wins. Avoids surprises
-    // where an unrelated X-Api-Key sneaks in via a proxy or a stale env var.
     const teamId = seedTeam(db, 'team-core');
     const bearerKey = createServerApiKey(db, {
       name: 'Bearer key',

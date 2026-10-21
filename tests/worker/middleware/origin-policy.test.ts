@@ -12,11 +12,6 @@ import {
 } from '../../../src/services/worker/http/middleware.js';
 import { Server } from '../../../src/services/server/Server.js';
 
-// plan-23 step 4: same-host origins and an explicit allowlist for CORS, plus a
-// Host check against DNS rebinding. The request helper is from #3514: it uses
-// http.request so the Host header can be set to a name while still connecting
-// to loopback, which is exactly what a rebound browser request looks like.
-
 interface TestResponse {
   status: number;
   headers: http.IncomingHttpHeaders;
@@ -163,9 +158,6 @@ describe('worker CORS', () => {
   });
 });
 
-// A stray DELETE from any page CORS lets read (every http://localhost:* page)
-// would remove memories. Deletes are accepted only from the worker's own page, an allowlisted
-// origin, or a client that sends no Origin (hooks, the CLI, curl).
 describe('browser deletes', () => {
   async function workerAppWithDelete(policy: WorkerOriginPolicy, deleted: string[]): Promise<number> {
     const app = express();
@@ -290,8 +282,6 @@ describe('Server wiring', () => {
     return address.port;
   }
 
-  // Same shutdown tolerance as the other Server tests: under bun, close() after
-  // closeAllConnections() can report the server as already stopped.
   async function stop(instance: Server): Promise<void> {
     try {
       await instance.close();

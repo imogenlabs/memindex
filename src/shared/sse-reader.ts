@@ -1,17 +1,3 @@
-/**
- * Minimal Server-Sent Events reader over WHATWG byte streams (Bun + Node 18+,
- * no Node `stream` imports). Rules follow the xAI SDK parser:
- *   - CR, LF and CRLF all end a line (a CRLF split across chunks is one break).
- *   - Lines starting with ':' are comments: never yielded, but reported through
- *     `onActivity` so callers can treat server pings as liveness.
- *   - Fields: event / data / id. Multi-line data is joined with '\n'.
- *   - A blank line dispatches the event. A trailing event with no blank line
- *     before end-of-stream is incomplete and discarded.
- *   - One event may not exceed `maxEventBytes` (default 1 MiB) ⇒ SseEventTooLargeError.
- *   - With `terminalEventNames`, a stream that ends before one of those events
- *     arrived throws StreamEndedEarlyError instead of ending quietly.
- */
-
 const DEFAULT_SSE_MAX_EVENT_BYTES = 1024 * 1024;
 
 export interface SseEvent {
@@ -21,9 +7,7 @@ export interface SseEvent {
 }
 
 export interface ReadSseEventsOptions {
-  /** Called for every ':' comment line (server keep-alive pings). */
   onActivity?: () => void;
-  /** Event names that mark a complete stream. Unset ⇒ any clean end is fine. */
   terminalEventNames?: readonly string[];
   maxEventBytes?: number;
 }
@@ -46,10 +30,6 @@ const CR = 13;
 const LF = 10;
 const COLON = 58;
 
-/**
- * Yields a byte stream's chunks. On an early stop or a read error it cancels the
- * stream, and it always releases the reader lock, even when that cancel rejects.
- */
 export async function* iterateByteStream(
   source: ReadableStream<Uint8Array> | AsyncIterable<Uint8Array>
 ): AsyncGenerator<Uint8Array> {
@@ -66,7 +46,6 @@ export async function* iterateByteStream(
       yield value;
     }
   } finally {
-    // Consumer stopped early (break/throw): release the underlying request.
     try {
       if (!finished) await reader.cancel();
     } finally {
@@ -102,7 +81,6 @@ export async function* readSseEvents(
     if (eventBytes + extraBytes > maxEventBytes) throw new SseEventTooLargeError(maxEventBytes);
   };
 
-  /** Returns a dispatched event on a blank line, otherwise null. */
   const handleLine = (lineBytes: Uint8Array): SseEvent | null => {
     if (lineBytes.length === 0) {
       const hasEvent = eventName !== null || dataLines !== null;

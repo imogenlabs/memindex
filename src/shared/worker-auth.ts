@@ -31,7 +31,6 @@ export function getOrCreateWorkerSecret(dataDir = resolveDataDir()): string {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  // Publish only a complete file, without replacing a concurrent starter's secret.
   const temporary = join(dataDir, `.worker-secret-${randomBytes(16).toString('hex')}`);
   const fd = openSync(temporary, 'wx', 0o600);
   try {
@@ -54,19 +53,16 @@ export function getOrCreateWorkerSecret(dataDir = resolveDataDir()): string {
 export function withWorkerAuth(init: RequestInit, dataDir = resolveDataDir()): RequestInit {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes((init.method ?? 'GET').toUpperCase())) return init;
   const headers = new Headers(init.headers);
-  // First-start clients and the worker share the same atomically published secret.
   headers.set(WORKER_SECRET_HEADER, getOrCreateWorkerSecret(dataDir));
   return { ...init, headers, redirect: 'error' };
 }
 
-/** Only local launchers call this; open HTTP reads must never return the secret. */
 export function authenticatedViewerUrl(url: string, dataDir = resolveDataDir()): string {
   const parsed = new URL(url);
   const fragment = new URLSearchParams(parsed.hash.slice(1));
   try {
     fragment.set('worker-secret', readWorkerSecret(dataDir));
   } catch (error) {
-    // Before the first worker start, the viewer can still be opened for reading.
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return url;
     throw error;
   }

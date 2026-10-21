@@ -70,10 +70,10 @@ describe('TokenCalculator', () => {
 
     it('should combine all fields for total token estimate', () => {
       const obs = createTestObservation({
-        title: 'A'.repeat(20),        // 20 chars
-        subtitle: 'B'.repeat(20),     // 20 chars
-        narrative: 'C'.repeat(40),    // 40 chars
-        facts: '["test"]',            // 8 chars, but JSON.stringify adds quotes = 10 chars
+        title: 'A'.repeat(20),
+        subtitle: 'B'.repeat(20),
+        narrative: 'C'.repeat(40),
+        facts: '["test"]',
       });
       const tokens = calculateObservationTokens(obs);
       expect(tokens).toBe(23);
@@ -117,8 +117,8 @@ describe('TokenCalculator', () => {
 
     it('should sum read tokens from all observations', () => {
       const observations = [
-        createTestObservation({ title: 'A'.repeat(40) }), // ~11 tokens
-        createTestObservation({ title: 'B'.repeat(40) }), // ~11 tokens
+        createTestObservation({ title: 'A'.repeat(40) }),
+        createTestObservation({ title: 'B'.repeat(40) }),
       ];
       const economics = calculateTokenEconomics(observations);
 
@@ -150,7 +150,7 @@ describe('TokenCalculator', () => {
     it('should calculate savings as discovery minus read tokens', () => {
       const observations = [
         createTestObservation({
-          title: 'A'.repeat(40), // ~11 read tokens
+          title: 'A'.repeat(40),
           discovery_tokens: 500,
         }),
       ];
@@ -163,7 +163,7 @@ describe('TokenCalculator', () => {
     it('should calculate savings percent correctly', () => {
       const observations = [
         createTestObservation({
-          title: 'A'.repeat(396), // 396 + 2 = 398 / 4 = 99.5 -> 100 read tokens
+          title: 'A'.repeat(396),
           discovery_tokens: 1000,
         }),
       ];
@@ -188,7 +188,7 @@ describe('TokenCalculator', () => {
     it('should handle negative savings correctly', () => {
       const observations = [
         createTestObservation({
-          narrative: 'X'.repeat(400), // ~101 read tokens
+          narrative: 'X'.repeat(400),
           discovery_tokens: 50,
         }),
       ];
@@ -200,7 +200,7 @@ describe('TokenCalculator', () => {
     it('should round savings percent to nearest integer', () => {
       const observations = [
         createTestObservation({
-          title: 'A'.repeat(130), // 130 + 2 = 132 / 4 = 33 read tokens
+          title: 'A'.repeat(130),
           discovery_tokens: 100,
         }),
       ];

@@ -69,7 +69,7 @@ export function TerminalPreview({ content, isLoading = false, className = '' }: 
         boxShadow: '0 10px 40px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.3)'
       }}
     >
-      {/* Window chrome */}
+      {}
       <div
         style={{
           padding: '12px',
@@ -114,7 +114,7 @@ export function TerminalPreview({ content, isLoading = false, className = '' }: 
         </button>
       </div>
 
-      {/* Content area */}
+      {}
       {isLoading ? (
         <div
           style={{

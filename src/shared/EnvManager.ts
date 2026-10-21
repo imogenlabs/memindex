@@ -16,65 +16,33 @@ import {
   type OAuthTokenResult,
 } from './oauth-token.js';
 
-/** #2753 — the credential profile's label for logging (never the token itself): 'default' for the bare keychain entry, else the config dir's basename. */
 function resolveConfigDirProfileLabel(): string {
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
   const { configDir, explicitConfigDir } = resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR);
   return explicitConfigDir ? basename(configDir) : 'default';
 }
 
-/**
- * The account identity that quota state is keyed by (RateLimitStore entries,
- * the 'claude' quota-cooldown breaker). It follows the credential the SDK
- * child uses: 'default' for the bare keychain entry, else the config dir's
- * basename plus the 8-hex sha256 suffix Claude Code gives that profile's
- * keychain entry (see deriveMacKeychainServiceName). Two dirs that share a
- * basename stay apart, and no path (or username) reaches /api/health or
- * quota-cooldown.json.
- */
 export function credentialProfileKey(profile: ClaudeCredentialProfile): string {
   if (!profile.explicitConfigDir) return 'default';
   const suffix = createHash('sha256').update(profile.configDir.normalize('NFC')).digest('hex').slice(0, 8);
   return `${basename(profile.configDir)}#${suffix}`;
 }
 
-/** The quota key for the credential the next Claude spawn will use. */
 export function resolveConfigDirProfileKey(): string {
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
   return credentialProfileKey(resolveClaudeCredentialProfile(settings.MEMINDEX_CLAUDE_CONFIG_DIR));
 }
 
-// Resolved lazily so tests (and any rare runtime path-overrides) can target a
-// temp file via MEMINDEX_ENV_FILE without depending on module-load order.
-// Production callers see the canonical ~/.memindex/.env path through
-// paths.envFile() unchanged.
 export function envFilePath(): string {
   return process.env.MEMINDEX_ENV_FILE ?? paths.envFile();
 }
 
 const BLOCKED_ENV_VARS = [
-  'ANTHROPIC_API_KEY',       // Issue #733: Prevent auto-discovery from project .env files
-  'ANTHROPIC_AUTH_TOKEN',    // Same leak risk as ANTHROPIC_API_KEY; a token inherited from the
-                             // shell would otherwise short-circuit OAuth lookup at spawn time.
-                             // The fresh token from ~/.memindex/.env is re-injected below
-                             // when explicit gateway credentials are configured.
-  'ANTHROPIC_BASE_URL',      // Issue #2375: same leak class as AUTH_TOKEN. A leaked BASE_URL
-                             // alone (no token) was enough to trigger the OAuth-skip path,
-                             // sending the subprocess to a proxy with no credentials.
-                             // Re-injected from ~/.memindex/.env when configured.
-  'CLAUDECODE',              // Prevent "cannot be launched inside another Claude Code session" error
-  'CLAUDE_CODE_OAUTH_TOKEN', // Issue #2215: prevent stale parent-process token from leaking into
-                             // isolated env. The fresh token is read from the keychain at spawn
-                             // time by buildIsolatedEnvWithFreshOAuth().
-  // Issue #2357 (defense-in-depth): host CLI effort config, not part of the
-  // plugin's contract. The SDK subprocess reads CLAUDE_CODE_EFFORT_LEVEL and
-  // forwards it as the `effort` Messages API parameter; models that don't
-  // support effort (Haiku 4.5, Sonnet 4.5, older) reject with a permanent
-  // HTTP 400, which previously retried forever. env-sanitizer's CLAUDE_CODE_*
-  // prefix filter already strips these on spawn paths that chain sanitizeEnv,
-  // but BLOCKED_ENV_VARS is the canonical leak deny-list — naming them here
-  // guarantees buildIsolatedEnv() strips them even on a path that forgets to
-  // chain sanitizeEnv.
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'ANTHROPIC_BASE_URL',
+  'CLAUDECODE',
+  'CLAUDE_CODE_OAUTH_TOKEN',
   'CLAUDE_CODE_EFFORT_LEVEL',
   'CLAUDE_CODE_ALWAYS_ENABLE_EFFORT',
 ];
@@ -91,19 +59,6 @@ export interface MemIndexEnv {
   OPENAI_COMPAT_API_KEYS?: string;
 }
 
-/**
- * The only env keys ever copied out of ~/.memindex/.env. This is the
- * whitelist that load/save/buildIsolatedEnv enforce — only the keys listed
- * here cross the boundary. Do NOT replace the per-key copy loops with
- * Object.assign(result, parsed): that would let arbitrary keys (a leaked
- * CLAUDE_CODE_* or a typo'd ANTHROPIC_* variant) through (see #2375).
- *
- * The `*_API_KEYS` plural entries are the multi-key rotation pools
- * (src/shared/api-key-pool.ts). They are deliberately generic: a third-party
- * endpoint reached through the `openai-compatible` provider supplies its key as
- * OPENAI_COMPAT_API_KEY rather than as a per-vendor name, so adding an endpoint
- * never means widening this whitelist.
- */
 const CREDENTIAL_KEYS = [
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_BASE_URL',
@@ -116,11 +71,6 @@ const CREDENTIAL_KEYS = [
   'OPENAI_COMPAT_API_KEYS',
 ] as const;
 
-// Node's stdlib .env parser (util.parseEnv, Node ≥20.12 / stable in 24):
-// handles `#` comments, blank lines, KEY=VALUE, and quote-stripping. The
-// downstream CREDENTIAL_KEYS whitelist still filters the result — arbitrary
-// keys in the file never reach a MemIndexEnv. serializeEnvFile is kept custom
-// (header banner + selective quoting; no stdlib equivalent).
 function parseEnvFile(content: string): Record<string, string> {
   return parseEnv(content) as Record<string, string>;
 }
@@ -143,19 +93,6 @@ function serializeEnvFile(env: Record<string, string>): string {
   return lines.join('\n') + '\n';
 }
 
-/**
- * Single source of truth for non-OAuth Anthropic credentials (#2375).
- *
- * Contract: ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, and ANTHROPIC_AUTH_TOKEN
- * are populated ONLY from ~/.memindex/.env — never from the parent shell.
- * All three are in BLOCKED_ENV_VARS so process.env values cannot leak into
- * the SDK subprocess; they are re-injected here (and in buildIsolatedEnv)
- * exclusively from the file.
- *
- * The whitelist is enforced by the CREDENTIAL_KEYS copy loop below — only the
- * five named keys are ever copied out (see CREDENTIAL_KEYS for why this must
- * not become Object.assign(result, parsed)).
- */
 export function loadMemIndexEnv(): MemIndexEnv {
   const envFile = envFilePath();
   if (!existsSync(envFile)) {
@@ -198,7 +135,6 @@ export function saveMemIndexEnv(env: MemIndexEnv): void {
 
   const updated: Record<string, string> = { ...existing };
 
-  // undefined = leave the key untouched; falsy (e.g. '') = delete it.
   for (const key of CREDENTIAL_KEYS) {
     const value = env[key];
     if (value === undefined) continue;
@@ -230,61 +166,14 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
 
   isolatedEnv.MEMINDEX_INTERNAL = '1';
 
-  // #2753 / #4149 — set CLAUDE_CONFIG_DIR on the SDK SUBPROCESS from the SAME
-  // credential profile deriveMacKeychainServiceName (oauth-token.ts) uses to
-  // pick the keychain service name, so the child and the worker always agree:
-  //   - explicit profile: stamp the effective config dir (the
-  //     MEMINDEX_CLAUDE_CONFIG_DIR setting when set, else
-  //     process.env.CLAUDE_CONFIG_DIR), so both resolve the suffixed
-  //     'Claude Code-credentials-<hash>' keychain entry.
-  //   - default profile: leave CLAUDE_CONFIG_DIR UNSET on the child, deleting
-  //     any value the blanket process.env copy above carried in. Claude Code
-  //     chooses its macOS keychain service name from whether CLAUDE_CONFIG_DIR
-  //     is SET, not from its value, so stamping even the default '~/.claude'
-  //     made the child hunt for a suffixed entry a normal login never creates
-  //     while the worker injects under the bare name. Once the access token
-  //     expired the worker stopped injecting, the child could not reach the
-  //     refresh token, and capture silently stopped (#4149).
-  // This never touches the worker's own paths.CLAUDE_CONFIG_DIR /
-  // MARKETPLACE_ROOT, which stay derived solely from
-  // process.env.CLAUDE_CONFIG_DIR at module load.
   const configDirSettings = SettingsDefaultsManager.loadFromFile(paths.settings());
   const { configDir, explicitConfigDir } = resolveClaudeCredentialProfile(configDirSettings.MEMINDEX_CLAUDE_CONFIG_DIR);
   if (explicitConfigDir) {
     isolatedEnv.CLAUDE_CONFIG_DIR = configDir;
   } else {
     delete isolatedEnv.CLAUDE_CONFIG_DIR;
-    // #4689 — CLAUDE_CONFIG_DIR does double duty for the child: it picks the
-    // keychain identity AND locates the session-transcript store
-    // (${CLAUDE_CONFIG_DIR}/projects/<munged cwd>/). Under the default
-    // profile it is deleted above, so every internal SDK session (observer,
-    // knowledge corpus) persists into ~/.claude/projects, where importers
-    // like Codex pick the transcripts up as user chats. When the user sets a
-    // transcript-only dir, stamp it so transcripts land there instead —
-    // while the credential profile stays DEFAULT: readClaudeOAuthToken
-    // resolves MEMINDEX_CLAUDE_CONFIG_DIR independently below and injects
-    // CLAUDE_CODE_OAUTH_TOKEN at spawn time, so the child never needs the
-    // (nonexistent) login of the stamped dir. An explicit
-    // MEMINDEX_CLAUDE_CONFIG_DIR profile keeps its own stamp above — its
-    // credential identity and transcript store are one dir by design
-    // (#2753), and the transcript-only setting never overrides it.
-    //
-    // Trade-off (inherent, not a regression): a token-injected child cannot
-    // self-refresh — the refresh token lives in the profile's keychain
-    // entry, and a child whose CLAUDE_CONFIG_DIR points elsewhere cannot
-    // reach it (#4149's failure mode). Every worker spawn re-reads and
-    // re-injects a fresh token, and observer batches are short-lived, so
-    // capture keeps working across token rotations; if the stored login
-    // itself expires, the stale-login marker surfaces it as usual.
     const transcriptConfigDir = configDirSettings.MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR?.trim();
     if (transcriptConfigDir) {
-      // Same normalization the sister setting goes through
-      // (resolveEffectiveClaudeConfigDir): trim → tilde expansion →
-      // trailing-separator strip. A value from the settings file or the
-      // viewer never passes through a shell, so a docs-style
-      // '~/.memindex/observer-claude' would otherwise be stamped LITERAL
-      // and the child would create <worker cwd>/~/… — and resume would
-      // break as soon as the worker cwd changed.
       isolatedEnv.CLAUDE_CONFIG_DIR = resolveEffectiveClaudeConfigDir(transcriptConfigDir);
     }
   }
@@ -297,61 +186,24 @@ export function buildIsolatedEnv(includeCredentials: boolean = true): Record<str
       if (value) isolatedEnv[key] = value;
     }
 
-    // Note: CLAUDE_CODE_OAUTH_TOKEN is intentionally NOT copied from
-    // process.env here. OAuth tokens have refresh semantics that this
-    // sync path cannot model — copying a parent-process token captured
-    // at startup means injecting a stale token days later (issue #2215).
-    // Use buildIsolatedEnvWithFreshOAuth() for spawn-time injection.
   }
 
   return isolatedEnv;
 }
 
-/**
- * Async variant of buildIsolatedEnv() that reads the OAuth token from the
- * platform-native credential store at the moment of spawn. Use this at SDK
- * spawn-time so the worker subprocess always gets a fresh token.
- *
- * Behavior per OAuthTokenResult:
- *   - present: inject as CLAUDE_CODE_OAUTH_TOKEN env var, clear stale marker.
- *   - expired: do NOT inject. Log re-login message. Write stale marker so
- *     the session-start hook can surface the message to the user.
- *   - absent: proceed without the token. Worker may fall back to
- *     ANTHROPIC_API_KEY or other auth.
- *
- * Issue #2215: this replaces the old "copy CLAUDE_CODE_OAUTH_TOKEN from
- * process.env" path which silently injected stale tokens.
- */
 export async function buildIsolatedEnvWithFreshOAuth(
   includeCredentials: boolean = true,
 ): Promise<Record<string, string>> {
   const isolatedEnv = buildIsolatedEnv(includeCredentials);
 
-  // Defensive: ensure no parent-process OAuth token survives this path even
-  // if BLOCKED_ENV_VARS is bypassed. Issue #2215.
   delete isolatedEnv.CLAUDE_CODE_OAUTH_TOKEN;
 
   if (!includeCredentials) return isolatedEnv;
 
-  // Custom gateway: never inject OAuth (would leak the user's Anthropic OAuth
-  // token to a third-party gateway). The user must explicitly configure a
-  // gateway-appropriate token in ~/.memindex/.env if their gateway requires
-  // one. A bare BASE_URL with no token = tokenless gateway (e.g. mTLS at the
-  // network boundary).
-  //
-  // Post-#2375: ANTHROPIC_BASE_URL is in BLOCKED_ENV_VARS, so it can ONLY be
-  // present in isolatedEnv when the user intentionally configured it in
-  // ~/.memindex/.env (see loadMemIndexEnv re-injection above). A BASE_URL
-  // leaked from the parent shell no longer reaches this predicate — that was
-  // the root cause of #2375 (leaked BASE_URL → OAuth-skip → no credential at
-  // all). Keeping the BASE_URL branch here is therefore the *security*-correct
-  // behavior: it prevents the OAuth token from being sent to a user-configured
-  // third-party gateway. It is NOT the leak path it was before the deny-list.
   if (isolatedEnv.ANTHROPIC_BASE_URL) {
     clearStaleMarker();
     return isolatedEnv;
   }
-  // Direct API with explicit credentials: skip OAuth lookup.
   if (isolatedEnv.ANTHROPIC_API_KEY || isolatedEnv.ANTHROPIC_AUTH_TOKEN) {
     clearStaleMarker();
     return isolatedEnv;
@@ -389,11 +241,6 @@ export async function buildIsolatedEnvWithFreshOAuth(
       break;
     case 'absent':
       logger.debug('OAUTH', `No OAuth token available: ${result.reason}`);
-      // Token is absent — any prior stale-marker would have been written
-      // when the token was expired, but is no longer accurate now that the
-      // token is gone. Clear it so the session-start hook stops surfacing
-      // a stale "expired token, re-login" warning (CodeRabbit review on PR
-      // #2282).
       clearStaleMarker();
       break;
   }
@@ -423,12 +270,6 @@ export function getAuthMethodDescription(): string {
   if (hasAnthropicAuthToken()) {
     return 'Gateway auth token (from ~/.memindex/.env)';
   }
-  // Note: this is a quick sync hint for logging — the authoritative OAuth
-  // path is buildIsolatedEnvWithFreshOAuth() which reads the keychain at
-  // spawn time. process.env may or may not carry a token here.
-  // #2753: names the resolved profile (suffix/dir basename or 'default'),
-  // never the token itself — the profile is the whole point (which
-  // config-dir identity's keychain entry this worker will inject).
   const profile = resolveConfigDirProfileLabel();
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN) {
     return `Claude Code OAuth token (env, refreshed via keychain at spawn) profile=${profile}`;

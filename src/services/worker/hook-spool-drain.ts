@@ -6,20 +6,10 @@ import { ingestAdvisorCalls, ingestObservation, ingestSessionEnd, ingestSummariz
 
 const SAFETY_SWEEP_INTERVAL_MS = 30_000;
 
-/**
- * Hand one spool entry to the SAME ingest function its HTTP route uses.
- * true = done (accepted or deliberately skipped) → unlink; false = keep;
- * 'expired' = can never succeed → the drain moves it to expired/ (see
- * HookSpool.drain).
- * `markHandedOff` goes to ingest, which calls it synchronously at the exact
- * point the entry is irrevocably accepted (see HookSpool.drain).
- */
 async function ingestHookSpoolEntry(entry: HookSpoolEntry, markHandedOff: () => void): Promise<boolean | 'expired'> {
   switch (entry.kind) {
     case 'observation':
     case 'file_edit': {
-      // Attribute it to the prompt that was current when the hook saw it, not
-      // the one current now (the drain may run prompts later).
       const result = await ingestObservation({ ...entry.payload, enqueuedAtEpochMs: entry.enqueuedAtEpochMs }, { markHandedOff });
       if (!result.ok) {
         logger.warn('HOOK', 'Spooled observation was not ingested; keeping it for the next drain', {
@@ -33,8 +23,6 @@ async function ingestHookSpoolEntry(entry: HookSpoolEntry, markHandedOff: () => 
       return true;
     }
     case 'summarize': {
-      // unknown_session: init may not have landed yet (it raced the same
-      // outage) — keep the entry, exactly like the old SessionEnd replay.
       const context = requireIngestContext();
       const store = context.dbManager.getSessionStore();
       const completionKey = `confirmed:summarize-${hookSpoolKeyFor('summarize', entry.payload)}`;
@@ -44,9 +32,6 @@ async function ingestHookSpoolEntry(entry: HookSpoolEntry, markHandedOff: () => 
           markHandedOff();
           if (!entry.payload.turnId || messageId === undefined) return;
           const sessionDbId = store.findSessionDbIdByContentSessionId(entry.payload.contentSessionId, entry.payload.platformSource)!;
-          // Subscribe synchronously at handoff, before the provider can confirm,
-          // discard or dispose the buffer. Keep tracking parked captures so an
-          // operator-approved resend can still confirm storage.
           void context.sessionManager.getMessageBuffer().waitForSummaries(sessionDbId, undefined, messageId, true).then(stored => {
             if (stored) recordConfirmation();
           }).catch(error => logger.warn('HOOK', 'Could not record summary completion', { completionKey }, error));
@@ -59,13 +44,6 @@ async function ingestHookSpoolEntry(entry: HookSpoolEntry, markHandedOff: () => 
       return outcome.status !== 'unknown_session';
     }
     case 'session_end': {
-      // unknown_session here means the worker is up and its DB has no such
-      // session: a session registers within moments of starting or never, so
-      // past the grace window the end can never succeed and the entry only
-      // clogs the spool until the retry window expires it (issue #4629). The
-      // window itself just covers the init race. A DB outage throws instead
-      // of returning unknown_session, so this cannot retire an entry that an
-      // outage made undeliverable.
       const outcome = (await ingestSessionEnd(entry.payload, undefined, { markHandedOff })).status;
       if (outcome !== 'unknown_session') return true;
       return Date.now() - entry.enqueuedAtEpochMs > HOOK_SPOOL_SESSION_END_UNKNOWN_GRACE_MS ? 'expired' : false;
@@ -76,7 +54,6 @@ async function ingestHookSpoolEntry(entry: HookSpoolEntry, markHandedOff: () => 
   }
 }
 
-/** The worker DB's hook_spool_consumed table: makes the hand-off exactly-once across restarts. */
 export function hookSpoolConsumedMarkers(store: SessionStore): HookSpoolConsumedMarkers {
   return {
     isConsumed: entryKey => store.isHookSpoolEntryConsumed(entryKey),
@@ -94,12 +71,6 @@ export async function drainHookSpool(spool: HookSpool = new HookSpool()): Promis
   return result;
 }
 
-/**
- * Drives drainHookSpool: single-flight (a request during a drain schedules
- * exactly one more pass, never a concurrent one — FileTailer's requestRead
- * pattern), triggered by an fs.watch of the spool directory, the hook's nudge
- * route, and a slow safety sweep for anything a watch event missed.
- */
 export class HookSpoolDrainer {
   private drainTask: Promise<void> | null = null;
   private drainPending = false;
@@ -111,7 +82,6 @@ export class HookSpoolDrainer {
     private readonly drain: (spool: HookSpool) => Promise<unknown> = drainHookSpool,
   ) {}
 
-  /** Resolves when the drain that covers this request has finished. */
   requestDrain(): Promise<void> {
     if (this.drainTask) {
       this.drainPending = true;
@@ -120,8 +90,6 @@ export class HookSpoolDrainer {
 
     this.drainTask = this.drainUntilSettled().finally(() => {
       this.drainTask = null;
-      // A request that landed after the loop's last check but before this
-      // callback ran would otherwise wait for the next trigger.
       if (this.drainPending) void this.requestDrain();
     });
     return this.drainTask;

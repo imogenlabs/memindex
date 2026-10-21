@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { Processor } from 'bullmq';
 import { ServerJobQueue } from '../jobs/ServerJobQueue.js';
 import {
@@ -15,45 +13,10 @@ import type {
   ServerQueueManager,
 } from './types.js';
 
-// ActiveServerQueueManager owns one ServerJobQueue per generation kind.
-// It is wired in only when MEMINDEX_QUEUE_ENGINE=bullmq is set; otherwise
-// create-server-service.ts keeps the disabled adapter in place.
-//
-// This boundary intentionally does not start any Worker processors here.
-// Phase 4+ wires processors that consume the queues, calling
-// `start(kind, processor)` once provider generation is ready. Until then,
-// the queues exist as transports for `enqueueOutbox` to publish into.
-
 const QUEUE_KINDS: ServerGenerationJobKind[] = ['event', 'summary', 'reindex'];
 
-/** Per-lane upper bound for MEMINDEX_SERVER_GENERATION_CONCURRENCY. */
 export const MAX_SERVER_GENERATION_CONCURRENCY_PER_LANE = 64;
 
-/**
- * How many generation jobs each queue lane works in parallel.
- *
- * `ServerJobQueue` defaults to `concurrency: 1` and nothing has ever passed a
- * value, so generation is strictly serial however the deployment is configured —
- * the queue has carried the comment "per-kind concurrency tuning happens later"
- * since it was written, and this is that knob.
- *
- * Serial generation is invisible until the estate outruns it, and then it is
- * invisible in a second way: nothing fails. On one deployment the event lane
- * drained 9 observations/min against ~28/min arriving, so the backlog reached
- * 8,215 jobs in a single day and an observation was on average 5h02m old by the
- * time it existed. Every job completed. Every health check passed. The memory was
- * simply hours behind the work it described.
- *
- * The value applies PER LANE. There are three lanes, `event`, `summary` and `reindex`,
- * and each gets its own BullMQ worker with this concurrency. `event` and
- * `summary` call the provider, so N allows up to 2N provider calls in flight
- * from one generation process. Size it against the
- * provider's rate limit with that in mind. A value above
- * MAX_SERVER_GENERATION_CONCURRENCY_PER_LANE is clamped with a warning, so a typo
- * cannot open an unbounded number of provider calls.
- *
- * Unset keeps 1, so behaviour is unchanged unless a deployment opts in.
- */
 export function resolveServerGenerationConcurrency(): number | undefined {
   const raw = process.env.MEMINDEX_SERVER_GENERATION_CONCURRENCY;
   if (!raw) return undefined;
@@ -124,12 +87,6 @@ export class ActiveServerQueueManager implements ServerQueueManager {
     };
   }
 
-  /**
-   * Phase 12 — per-lane counts. Returns BullMQ getJobCounts plus the
-   * per-process stalled counter. If Redis is unreachable, the lane is
-   * reported with an `unavailable` flag rather than throwing so /api/health
-   * remains responsive even in partial-failure modes.
-   */
   async getLaneMetrics(): Promise<ServerQueueLaneMetric[]> {
     const out: ServerQueueLaneMetric[] = [];
     for (const kind of QUEUE_KINDS) {

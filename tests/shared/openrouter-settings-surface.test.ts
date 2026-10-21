@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'fs';
 import {
@@ -63,9 +61,6 @@ describe('openai-compatible settings surface', () => {
     expect(compat).toBeGreaterThan(observer);
   });
 
-  // Wave 3 gate R4-4: #4216 listed Codex second, above the observer. Before the
-  // sweep the select was Claude, Gemini, then the observer; the bring-your-own
-  // options added since come after it.
   it('lists Codex after OpenRouter too, keeping the pre-sweep order ahead of it', () => {
     const source = modalSource();
     const position = (value: string) => source.indexOf(`<option value="${value}">`);

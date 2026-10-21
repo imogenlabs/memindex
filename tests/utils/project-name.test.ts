@@ -32,8 +32,6 @@ describe('getProjectName', () => {
     });
 
     it('resolves ~/subpath to subpath', () => {
-      // Do not use ~/projects/... : on Windows that case-folds onto a real
-      // Projects directory and the #3194 marker walk will pick it up.
       expect(getProjectName('~/cm-3194-nosuch/my-app')).toBe('my-app');
     });
 
@@ -101,8 +99,6 @@ describe('getProjectName', () => {
       const { join } = await import('path');
       const { tmpdir } = await import('os');
 
-      // macOS /tmp symlinks to /private/tmp; realpath so `git --show-toplevel`
-      // (which returns the canonical path) matches our expectations.
       tmp = realpathSync(mkdtempSync(join(tmpdir(), 'cm-reporoot-')));
       repoRoot = join(tmp, 'my-real-repo');
       nestedDir = join(repoRoot, 'packages', 'deeply', 'nested');
@@ -124,8 +120,6 @@ describe('getProjectName', () => {
     });
 
     it('non-repo path falls back to basename(cwd)', () => {
-      // A path that does not exist (and therefore cannot be in a repo) must
-      // fall back to basename(cwd) rather than throwing or returning a root.
       expect(getProjectName('/no/such/dir/standalone-folder')).toBe('standalone-folder');
     });
   });
@@ -140,7 +134,6 @@ describe('getProjectName', () => {
       const { join } = await import('path');
       const { tmpdir } = await import('os');
 
-      // Isolate under a unique temp root so upward marker walks stay inside it.
       tmp = realpathSync(mkdtempSync(join(tmpdir(), 'cm-3194-')));
       markedParent = join(tmp, 'home-project');
       markedSub = join(markedParent, 'automation');
@@ -161,8 +154,6 @@ describe('getProjectName', () => {
     it('writes use the marker key; the pre-marker key stays readable as an alias', () => {
       const sub = getProjectContext(markedSub);
       expect(sub.primary).toBe('home-project');
-      // Sessions launched from `automation` before the marker existed were
-      // stored under `automation`; adding a marker must not hide them.
       expect(sub.allProjects).toEqual(['automation', 'home-project']);
       expect(sub.parent).toBeNull();
 
@@ -211,9 +202,6 @@ describe('getProjectName', () => {
       }
     });
 
-    // os.homedir() is fixed for the life of a Bun process, so the stop
-    // directories are exercised in a child with its own HOME / TMPDIR /
-    // CLAUDE_CONFIG_DIR.
     function resolveInChild(cwd: string, env: Record<string, string>): { name: string; allProjects: string[] } {
       const { join } = require('path') as typeof import('path');
       const modulePath = join(import.meta.dir, '../../src/utils/project-name.ts');
@@ -236,8 +224,6 @@ describe('getProjectName', () => {
       const fakeHome = join(tmp, 'fake-home');
       const notes = join(fakeHome, 'notes');
       mkdirSync(notes, { recursive: true });
-      // A ~/.memindex.json would otherwise fold every non-git directory under
-      // $HOME into one bucket named after the user.
       writeFileSync(join(fakeHome, '.memindex.json'), '{}\n');
       writeFileSync(join(fakeHome, '.memindex-project'), '');
 
@@ -405,9 +391,6 @@ describe('getProjectContext', () => {
     });
   });
 
-  // #3641 — Codex CLI puts worktrees at ~/.codex/worktrees/<id>/<repo>, so the
-  // worktree basename equals the repo name and the naive compound key doubles
-  // to <repo>/<repo>. That doubled key matches neither injection nor search.
   describe('#3641 — doubled worktree key collapses to the repo name', () => {
     let tmp: string;
     let doubledCheckout: string;
@@ -418,8 +401,6 @@ describe('getProjectContext', () => {
       const { tmpdir } = await import('os');
 
       tmp = mkdtempSync(join(tmpdir(), 'cm-wt-doubled-'));
-      // Mirror the Codex layout: the worktree checkout basename equals the
-      // parent repo basename (both 'q-companies-master').
       const mainRepo = join(tmp, 'q-companies-master');
       const worktreeGitDir = join(mainRepo, '.git', 'worktrees', 'q-companies-master');
       doubledCheckout = join(tmp, 'codex-6389', 'q-companies-master');
@@ -447,15 +428,10 @@ describe('getProjectContext', () => {
       expect(ctx.isWorktree).toBe(true);
       expect(ctx.primary).toBe('q-companies-master');
       expect(ctx.parent).toBe('q-companies-master');
-      // Rows written before the collapse are stored under the doubled key; it
-      // stays readable until the adoption sweep folds them into the repo.
       expect(ctx.allProjects).toEqual(['q-companies-master/q-companies-master', 'q-companies-master']);
     });
   });
 
-  // #3262 — detectWorktree must run at the git worktree root, not raw cwd.
-  // A session started in a subdirectory of a worktree must keep the same
-  // parent/worktree compound key as a session at the worktree root.
   describe('#3262 — worktree compound key from subdirectory', () => {
     let tmp: string;
     let worktreeCheckout: string;
@@ -494,7 +470,6 @@ describe('getProjectContext', () => {
           cwd: join(tmp, 'main-repo'),
         });
       } catch {
-        // Best-effort cleanup; rmSync below still removes the temp tree.
       }
       rmSync(tmp, { recursive: true, force: true });
     });
@@ -560,8 +535,6 @@ describe('parseOriginUrlToSlug — MEMINDEX_PROJECT_NAME_SOURCE=git-remote', () 
     expect(parseOriginUrlToSlug('code.example.com:acme/widgets')).toBe('acme/widgets');
   });
 
-  // Gate P2-16: Azure DevOps puts `_git` between the project and the
-  // repository; it names the URL scheme, not the repository.
   it('skips the _git segment of Azure DevOps URLs', () => {
     expect(parseOriginUrlToSlug('https://dev.azure.com/contoso/payments/_git/api')).toBe('payments/api');
     expect(parseOriginUrlToSlug('https://contoso@dev.azure.com/contoso/payments/_git/api')).toBe('payments/api');
@@ -629,7 +602,6 @@ describe('#2827 — git-remote project names', () => {
     initRepo(noRemoteRepo);
     run(noRemoteRepo, 'worktree', 'add', '-q', '-b', 'wt', noRemoteWorktree);
 
-    // org == repo (prettier/prettier), plus a Codex-style worktree named after it.
     sameNameRepo = join(tmp, 'prettier');
     sameNameCodexWorktree = join(tmp, 'codex', 'c1', 'prettier');
     initRepo(sameNameRepo);
@@ -651,7 +623,6 @@ describe('#2827 — git-remote project names', () => {
     expect(getProjectName(repo)).toBe('acme/widgets');
     const ctx = getProjectContext(repo);
     expect(ctx.primary).toBe('acme/widgets');
-    // Memory stored under the folder name before the switch stays reachable.
     expect(ctx.allProjects).toEqual(['widgets-checkout', 'acme/widgets']);
   });
 
@@ -663,8 +634,6 @@ describe('#2827 — git-remote project names', () => {
     expect(ctx.allProjects).toEqual(['widgets-checkout', 'widgets-checkout/widgets-feature', 'acme/widgets']);
   });
 
-  // Gate P1-2: worktree adoption only trusts a deleted checkout for a
-  // folder-derived key, so every context says how its key was derived.
   it('reports how each key was derived', () => {
     expect(getProjectContext(repo).keySource).toBe('git-remote');
     expect(getProjectContext(worktree).keySource).toBe('git-remote');
@@ -686,8 +655,6 @@ describe('#2827 — git-remote project names', () => {
     expect(ctx.allProjects).toEqual(['scratchpad', 'scratchpad/scratchpad-wt']);
   });
 
-  // #3641's collapse (`<repo>/<repo>` → `<repo>`) is a path-mode rule: a slug
-  // whose org and repository share a name is a real identity and stays whole.
   it('never collapses a slug whose org and repository share a name', () => {
     expect(getProjectName(sameNameRepo)).toBe('prettier/prettier');
     expect(getProjectContext(sameNameRepo).primary).toBe('prettier/prettier');

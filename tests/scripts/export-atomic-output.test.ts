@@ -7,8 +7,6 @@ const python = Bun.which('python3');
 const supported = process.platform !== 'win32' && !!python;
 if (process.env.CI && process.platform !== 'win32' && !python) throw new Error('The native file-limit export test requires Python3');
 
-// A process-local file-size limit exercises a real short write/EFBIG without
-// filling the host disk or replacing the filesystem implementation.
 const limitLauncher = `import os,resource,signal,sys
 resource.setrlimit(resource.RLIMIT_FSIZE,(512,512))
 signal.signal(signal.SIGXFSZ,signal.SIG_IGN)

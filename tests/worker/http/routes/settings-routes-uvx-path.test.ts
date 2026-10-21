@@ -20,8 +20,6 @@ function postSettings(body: Record<string, unknown>): { json: ReturnType<typeof 
   return { json };
 }
 
-// MEMINDEX_CHROMA_UVX_PATH names the uvx binary the worker spawns for
-// chroma-mcp (#4195), so like the other spawn paths it is file/env only.
 describe('SettingsRoutes — MEMINDEX_CHROMA_UVX_PATH is not HTTP-writable', () => {
   const settingsPath = paths.settings();
   let prior: string | undefined;

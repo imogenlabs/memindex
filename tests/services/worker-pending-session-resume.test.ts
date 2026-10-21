@@ -6,8 +6,6 @@ import * as telemetry from '../../src/services/telemetry/telemetry.js';
 afterEach(() => mock.restore());
 
 function fixture() {
-  // Exercise the lifecycle methods without constructing providers, opening a
-  // database, installing signal handlers, or starting an HTTP server.
   const worker = Object.create(WorkerService.prototype) as any;
   Object.assign(worker, {
     pendingSessionResumeTimer: null,
@@ -59,7 +57,7 @@ describe('WorkerService pending session resume timer', () => {
     await worker.shutdown('stop');
     expect(graceful).toHaveBeenCalledTimes(1);
     expect(clear).toHaveBeenCalledTimes(1);
-    tick(); // A callback already queued when shutdown began must be harmless.
+    tick();
     expect(routes.resumePendingSessions).not.toHaveBeenCalled();
     worker.stopPendingSessionResume();
     worker.startPendingSessionResume(routes);
@@ -68,9 +66,6 @@ describe('WorkerService pending session resume timer', () => {
   });
 
   it('a worker that was never a standby runs the full shutdown and never exits the process from it', async () => {
-    // An instance built without the constructor (this fixture) has no standby
-    // state at all. The standby shortcut in shutdown() once read that as "in
-    // standby" and called process.exit(0), which silently ended the test run.
     const { worker } = fixture();
     const exit = spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     spyOn(telemetry, 'shutdownTelemetry').mockResolvedValue(undefined);

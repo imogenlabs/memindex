@@ -59,9 +59,6 @@ describe('OpenRouterProvider token compatibility', () => {
     }
   });
 
-  // A non-streamed request (an endpoint that refused streaming) is the one this
-  // module calls fetch for; a streamed request goes through worker-utils'
-  // fetchStreamWithIdleTimeout.
   it('invokes the runtime fetch with globalThis as its receiver', async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = function (this: typeof globalThis, _input, init) {

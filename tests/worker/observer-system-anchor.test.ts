@@ -16,11 +16,6 @@ import { logger } from '../../src/utils/logger.js';
 import type { ModeConfig } from '../../src/services/domain/types.js';
 import type { ActiveSession, ConversationMessage } from '../../src/services/worker-types.js';
 
-// #3868: an observer generation's framing prompt (instructions + output schema)
-// goes out as the system message, with the user's request as the first user
-// turn; every HTTP request carries the configured output-token cap; and the
-// provider's finish reason reaches the drop log so a truncation is named.
-
 const CODE_MODE = JSON.parse(readFileSync(join(import.meta.dir, '../../plugin/modes/code.json'), 'utf8')) as ModeConfig;
 const INIT_PROMPT = buildInitPrompt('test-project', 'content-3868', 'fix the login redirect', CODE_MODE, '');
 const FRAMING: ConversationMessage = { role: 'user', content: INIT_PROMPT, framing: true };
@@ -70,7 +65,6 @@ describe('splitFramingPrompt', () => {
     expect(USER_REQUEST).toContain('<user_request>fix the login redirect</user_request>');
     expect(USER_REQUEST).toStartWith('<observed_from_primary_session>');
     expect(INSTRUCTIONS).not.toContain('<user_request>');
-    // The output schema stays with the instructions.
     expect(INSTRUCTIONS).toContain('<observation>');
   });
 
@@ -143,14 +137,9 @@ describe('OpenRouter requests anchor the framing prompt as the system message', 
   });
 });
 
-// A provider prompt cache (OpenRouter, for one) hits only on a
-// byte-identical prefix. Whatever differs between sessions (project, date,
-// prior context, the continuation greeting) must follow the fixed observer
-// instructions, or no two sessions share a cached start.
 describe('every observer system message opens with the same fixed instructions', () => {
   const provider = new TestOpenRouterProvider({} as never, {} as never);
 
-  /** The fixed pieces in prompt order; the observation schema's footer closes the block. */
   const FIXED_PIECES = [
     'system_identity', 'observer_role', 'spatial_awareness', 'recording_focus', 'skip_guidance',
     'output_format_header', 'type_guidance', 'field_guidance', 'concept_guidance', 'footer',
@@ -159,7 +148,6 @@ describe('every observer system message opens with the same fixed instructions',
   const BRIEFING_A = '# [acme-api] recent context, 2026-10-04 2:18pm PDT\nMode: Code Development (code)\n\n111 2:18p Fixed the auth redirect loop';
   const BRIEFING_B = '# [billing-web] recent context, 2026-10-05 9:02am PDT\nMode: Code Development (code)\n\n7 9:02a Traced the invoice rounding to toFixed(2)';
 
-  /** The messages a provider sends for a generation opened on `day`. */
   function requestOn(day: string, framingPrompt: () => string): OpenAIChatMessage[] {
     setSystemTime(new Date(`${day}T12:00:00Z`));
     try {
@@ -378,7 +366,6 @@ describe('the drop log names a truncated reply', () => {
       expect(warnSpy).toHaveBeenCalledWith('PARSER', RETRY, expect.objectContaining({ finishReason: 'length', truncated: true }));
       expect(session.lastFinishReason).toBeNull();
 
-      // The next reply, from any provider, does not inherit it.
       warnSpy.mockClear();
       session.abortController = new AbortController();
       session.claimedMessageIds = [2];

@@ -224,13 +224,6 @@ describe('npm install ERESOLVE detection', () => {
   });
 });
 
-/**
- * EALLOWSCRIPTS (#3697, #3835, #3774). npx on npm 11.16–12.1 exports a user's
- * `allow-scripts=` line from ~/.npmrc to the installer as
- * npm_config_allow_scripts; the installer's child `npm install` then counts it
- * as a command-line setting and aborts before reading any manifest. Verified
- * against npm 11.16.0, 11.17.0, 11.18.0 and 12.0.1.
- */
 describe('npm install EALLOWSCRIPTS', () => {
   it('drops an inherited allow-scripts setting from the child npm env, in every spelling', () => {
     const env = npmChildEnv({
@@ -251,7 +244,6 @@ describe('npm install EALLOWSCRIPTS', () => {
       upper: process.env.NPM_CONFIG_ALLOW_SCRIPTS,
     };
     try {
-      // A stand-in npm that reports what it inherited.
       writeFileSync(
         join(binDir, 'npm'),
         '#!/bin/sh\nprintf "%s|%s" "${npm_config_allow_scripts-unset}" "${NPM_CONFIG_ALLOW_SCRIPTS-unset}"\n',
@@ -293,15 +285,6 @@ describe('npm install EALLOWSCRIPTS', () => {
   });
 });
 
-/**
- * Cross-IDE failure-mode matrix. We exercise the taxonomy/decision logic that
- * drives each install outcome for every IDE without spawning real npm/bun (the
- * directive: test the decision logic + summary rendering, not the network).
- *
- * For each IDE × scenario we assert: the install STATUS (Complete vs Partial vs
- * Aborted), whether an InstallAbortError is thrown, exit semantics (would-exit-1),
- * and that remediation text is present where expected.
- */
 type Scenario = 'happy' | 'eresolve' | 'missing-uv' | 'missing-bun';
 
 interface Outcome {
@@ -310,16 +293,11 @@ interface Outcome {
   remediation?: string;
 }
 
-/**
- * Pure model of the installer's decision path for one IDE + one failure mode.
- * Mirrors how install.ts routes each scenario through installerError.
- */
 function simulateInstall(_ide: string, scenario: Scenario): Outcome {
   const summary = createInstallSummary();
   try {
     switch (scenario) {
       case 'happy':
-        // no errors -> Complete
         break;
       case 'eresolve':
         installerError(ErrorSeverity.ABORT, {
@@ -364,10 +342,6 @@ describe('cross-IDE failure matrix (11 IDEs x 4 scenarios)', () => {
   afterEach(() => {
     const dir = process.env.MEMINDEX_DATA_DIR;
     if (dir) rmSync(dir, { recursive: true, force: true });
-    // Restore (not delete): the preload tripwire (tests/preload.ts) pins a
-    // per-run default temp dir, and unconditionally deleting the env var
-    // would expose later test files to the real ~/.memindex fallback in
-    // call-time resolvers.
     if (prevMatrixDataDir === undefined) delete process.env.MEMINDEX_DATA_DIR;
     else process.env.MEMINDEX_DATA_DIR = prevMatrixDataDir;
   });
@@ -384,7 +358,6 @@ describe('cross-IDE failure matrix (11 IDEs x 4 scenarios)', () => {
           expect(outcome.status).toBe('Complete');
           expect(outcome.aborted).toBe(false);
         } else {
-          // Every failure mode must ABORT (exit 1) — never "Complete".
           expect(outcome.status).toBe('Aborted');
           expect(outcome.aborted).toBe(true);
           expect(outcome.remediation && outcome.remediation.length).toBeGreaterThan(0);

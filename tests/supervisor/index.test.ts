@@ -60,9 +60,6 @@ describe('validateWorkerPidFile', () => {
     const tempDir = makeTempDir();
     tempDirs.push(tempDir);
     const pidFilePath = path.join(tempDir, 'worker.pid');
-    // With its start token, as every worker since v12.3.8 writes it. A
-    // token-less record must also name worker-service.cjs on Linux (#4270),
-    // which the test runner's command line does not.
     writeFileSync(pidFilePath, JSON.stringify({
       pid: process.pid,
       port: 38777,

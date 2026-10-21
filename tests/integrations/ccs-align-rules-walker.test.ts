@@ -44,8 +44,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     return full;
   }
 
-  // --- Fixture: duplicated "House rule" → SHADOW_HOUSE in report ---
-
   it('detects SHADOW_HOUSE when a leaf file duplicates a house line', () => {
     const root = tempRoot();
     const housePath = writeFile(root, 'house/profile.txt', [
@@ -100,8 +98,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     expect(shadows[0].line).toContain('House rule');
   });
 
-  // --- Default settings leave leaf unchanged ---
-
   it('default settings (patchShadows=false) leave the leaf file unchanged', () => {
     const root = tempRoot();
     const housePath = writeFile(root, 'house/rules.md', 'Never delete observation history.');
@@ -124,8 +120,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     const afterContent = readFileSync(seatPath, 'utf8');
     expect(afterContent).toBe(seatContent);
   });
-
-  // --- With patch flag on, leaf loses only duplicates; house unchanged ---
 
   it('with patchShadows=true, leaf loses only duplicate lines and house is unchanged', () => {
     const root = tempRoot();
@@ -162,8 +156,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     expect(houseAfter).toBe(houseContent);
   });
 
-  // --- No write to standing / always.md / never.md ---
-
   it('never patches standing, always.md, or never.md even when patchShadows=true', () => {
     const root = tempRoot();
     const housePath = writeFile(root, 'house/rules.md', 'House shared rule.');
@@ -191,8 +183,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     expect(readFileSync(neverPath, 'utf8')).toBe(neverContent);
   });
 
-  // --- MISS on box with no agent-data tree ---
-
   it('on a box with no agent-data tree, report says MISS and exits 0', () => {
     const root = tempRoot();
     const config: RulesWalkerConfig = {
@@ -212,8 +202,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     const reportContent = readFileSync(result.reportPath, 'utf8');
     expect(reportContent).toContain('MISS');
   });
-
-  // --- CLOCK_HEADER detection ---
 
   it('detects CLOCK_HEADER in profile files', () => {
     expect(detectClockHeader('# Current time is 2026-09-09T18:00:00Z')).toBe(true);
@@ -245,8 +233,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     expect(clockHeaders.length).toBeGreaterThanOrEqual(1);
   });
 
-  // --- DENY_ALLOW detection ---
-
   it('detects DENY_ALLOW when same bucket has allow at one layer and deny at another', () => {
     const result = detectDenyAllow('allow reading obs bucket', [
       'deny reading obs bucket',
@@ -260,8 +246,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     const result = detectDenyAllow('some rule about foo', ['another rule about bar']);
     expect(result.isDenyAllow).toBe(false);
   });
-
-  // --- DRIFT detection ---
 
   it('detects DRIFT when leaf has old wording that partially matches house', () => {
     const result = detectDrift(
@@ -281,8 +265,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     );
     expect(result.isDrift).toBe(false);
   });
-
-  // --- Report generation ---
 
   it('generates a dated, append-only rules report', () => {
     const root = tempRoot();
@@ -304,7 +286,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     expect(content).toContain('SHADOW_HOUSE');
     expect(content).toContain('Prioritizer');
 
-    // Append a second section — the file should grow, not overwrite
     const later = new Date('2026-09-10T06:00:00.000Z');
     appendRulesReport(reportFile, formatReportSection(later, [], ['house-box paths'], 0));
     const content2 = readFileSync(reportFile, 'utf8');
@@ -312,8 +293,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     expect(content2).toContain('2026-09-10 06:00:00');
     expect(content2).toContain('MISS: house-box paths');
   });
-
-  // --- isSafePatchTarget ---
 
   it('refuses to patch standing.md, always.md, never.md, danger.md, and profile.md', () => {
     expect(isSafePatchTarget('/foo/standing.md')).toBe(false);
@@ -325,8 +304,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     expect(isSafePatchTarget('/foo/rules.md')).toBe(true);
     expect(isSafePatchTarget('/foo/config.md')).toBe(true);
   });
-
-  // --- applyShadowPatch ---
 
   it('removes only specified duplicate lines from a leaf file atomically', () => {
     const root = tempRoot();
@@ -353,8 +330,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     expect(readFileSync(filePath, 'utf8')).toBe(content);
   });
 
-  // --- readFileLines ---
-
   it('reads non-empty trimmed lines from a file', () => {
     const root = tempRoot();
     const filePath = writeFile(root, 'test.txt', 'Line 1\n\n  Line 2  \nLine 3\n');
@@ -365,8 +340,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
   it('returns empty array for missing files', () => {
     expect(readFileLines('/nonexistent/path')).toEqual([]);
   });
-
-  // --- gatherLayerEntries ---
 
   it('gathers files from a directory recursively and records misses', () => {
     const root = tempRoot();
@@ -386,8 +359,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     expect(misses[0]).toContain('house');
   });
 
-  // --- detectShadowHouse ---
-
   it('detects exact duplicate lines as SHADOW_HOUSE', () => {
     const houseLines = new Set(['Always be kind.', 'Never lie.']);
     expect(detectShadowHouse('Always be kind.', houseLines).isShadow).toBe(true);
@@ -399,8 +370,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     const result = detectShadowHouse('House rule: Never lie.', houseLines);
     expect(result.isShadow).toBe(true);
   });
-
-  // --- Full integration: walkRules end-to-end ---
 
   it('walkRules produces a complete report with all conflict types', () => {
     const root = tempRoot();
@@ -464,8 +433,6 @@ describe('CCS Align Phase 2 — rules walker', () => {
     expect(report).toContain('SHADOW_HOUSE');
     expect(report).toContain('Patches applied: 1');
   });
-
-  // --- Edge cases ---
 
   it('handles empty layer paths gracefully', () => {
     const root = tempRoot();

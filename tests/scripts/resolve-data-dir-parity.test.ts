@@ -5,14 +5,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 
-/**
- * scripts/resolve-data-dir.cjs is a CommonJS copy of resolveDataDir() from
- * src/shared/paths.ts, so standalone scripts like worker-logs.cjs read the
- * worker's own data directory without importing TypeScript. This resolves the
- * directory through both copies under the same HOME and environment, for every
- * settings shape the worker accepts, so the copy cannot drift from the source.
- */
-
 const SCRIPT_RESOLVER = join(import.meta.dir, '../../scripts/resolve-data-dir.cjs');
 const WORKER_PATHS = pathToFileURL(join(import.meta.dir, '../../src/shared/paths.ts')).href;
 
@@ -68,7 +60,6 @@ describe('scripts/resolve-data-dir.cjs matches resolveDataDir() in src/shared/pa
   });
 
   function resolveThrough(command: string, script: string, dataDirEnv: string | undefined): string {
-    // os.homedir() reads HOME on POSIX and USERPROFILE on Windows.
     const env: Record<string, string | undefined> = { ...process.env, HOME: home, USERPROFILE: home };
     delete env.MEMINDEX_DATA_DIR;
     if (dataDirEnv !== undefined) env.MEMINDEX_DATA_DIR = dataDirEnv;

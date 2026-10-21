@@ -29,13 +29,12 @@ beforeEach(() => {
   mkdirSync(join(root, 'memindex'));
   targetPath = join(root, 'memindex', 'memindex.db');
   store = new SessionStore(targetPath);
-  // The worker builds its search index at start; imported rows must reach it through the triggers.
   new SessionSearch(store.db);
 });
 
 afterEach(() => {
   store.close();
-  try { chmodSync(sourceDir, 0o755); } catch { /* not created */ }
+  try { chmodSync(sourceDir, 0o755); } catch { }
   removeTempDir(root);
 });
 
@@ -49,8 +48,6 @@ function rowCounts() {
 }
 
 const expectedFound: Record<FixtureVersion, { sessions: number; prompts: number; observations: number; summaries: number }> = {
-  // The source's own session rows only. The observation whose session row is
-  // gone gets a stand-in session, counted separately as stubSessionsAdded.
   4: { sessions: 2, prompts: 0, observations: 3, summaries: 1 },
   10: { sessions: 2, prompts: 2, observations: 3, summaries: 1 },
   66: { sessions: 2, prompts: 2, observations: 3, summaries: 1 },
@@ -90,14 +87,12 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database
       summaries: before.summaries + found.summaries,
     });
 
-    // Backed up before the first write: the copy holds what MemIndex had before the import.
     expect(first.backupPath).toBeTruthy();
     expect(readdirSync(join(root, 'memindex', 'backups'))).toHaveLength(1);
     const backup = new Database(first.backupPath!, { readonly: true });
     expect((backup.query('SELECT COUNT(*) AS n FROM observations').get() as { n: number }).n).toBe(before.observations);
     backup.close();
 
-    // Original dates and projects.
     const zebra = store.db.query(`SELECT * FROM observations WHERE COALESCE(title, text) LIKE ?`).get(`%${SEARCH_WORD}%`) as Record<string, unknown>;
     expect(zebra.project).toBe('alpha');
     expect(zebra.created_at).toBe(T.obsA.iso);
@@ -107,7 +102,6 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database
     const summary = store.db.query(`SELECT * FROM session_summaries WHERE memory_session_id = 'memory-a'`).get() as Record<string, unknown>;
     expect(summary).toMatchObject({ project: 'alpha', learned: 'Cache the tokens', created_at_epoch: T.summaryA.epoch });
 
-    // The orphaned observation keeps its project under a stub session.
     const orphan = store.db.query(`SELECT o.project, s.status, s.started_at_epoch FROM observations o JOIN sdk_sessions s ON s.memory_session_id = o.memory_session_id WHERE o.memory_session_id = 'memory-gone'`).get();
     expect(orphan).toEqual({ project: 'gamma', status: 'completed', started_at_epoch: T.orphan.epoch });
 
@@ -121,17 +115,14 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database
         { content_session_id: 'content-b', platform_source: version === 66 ? 'cursor' : 'claude', prompt_text: 'Why is beta slow?', created_at_epoch: T.promptB.epoch },
       ]);
     }
-    // A row folded into another project keeps that link (only v66's fixture has one).
     expect(store.db.query(`SELECT project, merged_into_project FROM observations WHERE project = 'beta'`).get())
       .toEqual({ project: 'beta', merged_into_project: version === 66 ? 'beta-root' : null });
     if (version === 10) {
-      // v49 dropped the "type:" prefix from concept tags; a pre-v49 source gets the same treatment.
       expect(JSON.parse(zebra.concepts as string)).toEqual(['how-it-works', 'gotcha']);
     }
 
     expect(store.db.query('PRAGMA foreign_key_check').all()).toEqual([]);
 
-    // Search finds imported memory straight away.
     const search = new SessionSearch(store.db);
     expect(search.searchObservations(SEARCH_WORD, {}).map(row => row.project)).toEqual(['alpha']);
 
@@ -148,23 +139,16 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database
     });
     expect(formatImportReport(second).join('\n')).toContain('Nothing new was added');
 
-    // The source was only ever read: same files, same bytes, nothing added beside it.
     expect(fingerprintDir(sourceDir)).toEqual(sourceBefore);
   });
 });
 
 describe('a MemIndex restored from the same old database', () => {
-  // A target restored from the old plugin's database holds every row,
-  // including orphaned observations, so importing the same database must
-  // count the source's session rows and add nothing: no stand-in sessions for
-  // orphans MemIndex already holds.
   it('finds every row already here and adds no sessions', async () => {
     store.close();
     buildOldPluginDatabase(sourceDir, 66);
-    // A fresh folder: nothing of the empty target's files may sit beside the restored copy.
     mkdirSync(join(root, 'restored'));
     targetPath = join(root, 'restored', 'memindex.db');
-    // The fixture's rows may still sit in its WAL, so the restore copies that too.
     for (const suffix of ['', '-wal']) {
       if (existsSync(join(sourceDir, `claude-mem.db${suffix}`))) copyFileSync(join(sourceDir, `claude-mem.db${suffix}`), `${targetPath}${suffix}`);
     }
@@ -189,8 +173,6 @@ describe('a MemIndex restored from the same old database', () => {
 describe('a stand-in session that MemIndex already has under another identity', () => {
   it('attaches the orphaned row to the existing session instead of refusing it', async () => {
     buildOldPluginDatabase(sourceDir, 66);
-    // The stand-in's content id is the orphan's memory id; MemIndex already has
-    // that content session, registered under its own memory id.
     const existing = store.createSDKSession('memory-gone', 'gamma', 'Earlier prompt');
     store.ensureMemorySessionIdRegistered(existing, 'local-gamma');
     const result = await run();
@@ -231,7 +213,6 @@ describe('the source stays untouched', () => {
         [T.obsB.iso, T.obsB.epoch + 1]);
       expect(fingerprintDir(writerDir)['claude-mem.db']).toBe(mainBefore);
       if (mode === 'detached') {
-        // A stopped plugin's files, with no connection left to prevent an accidental checkpoint.
         mkdirSync(sourceDir);
         for (const suffix of ['', '-wal', '-shm']) {
           copyFileSync(dbFile + suffix, join(sourceDir, 'claude-mem.db') + suffix);

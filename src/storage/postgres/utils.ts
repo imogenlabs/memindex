@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { createHash, randomUUID } from 'crypto';
 import type { QueryResult, QueryResultRow } from 'pg';
 

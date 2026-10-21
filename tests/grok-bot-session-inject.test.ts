@@ -27,17 +27,6 @@ import {
   stripUnsafeChars,
 } from '../scripts/grok-bot-session-inject.mjs';
 
-/**
- * The whole point of this shim is that the sand host parses what it writes.
- * The host's grammar (grok-bot-harness memory-file-format) is:
- *
- *   MEMORY_FACT_LINE = /^-\s+\((\d{4}-\d{2}-\d{2})\)\s+(.+?)\s*$/
- *   normalizeMemoryContent = clampLine(raw, 500)   // \s+ -> ' ', then slice
- *
- * GrokBotAwarenessPusher deliberately writes `- <date> [awareness] ...`, which
- * that regex does NOT match — awareness lines never reach the prompt. Inject
- * lines must match, so these tests pin the grammar.
- */
 const HOST_MEMORY_FACT_LINE = /^-\s+\((\d{4}-\d{2}-\d{2})\)\s+(.+?)\s*$/;
 const HOST_MAX_CONTENT_LENGTH = 500;
 
@@ -117,7 +106,7 @@ describe('injectTextToFactLines', () => {
 
   it('is a rich index: one observation per line, not a packed 2-line pointer', () => {
     const lines = injectTextToFactLines(sampleInject(20), options);
-    expect(lines.length).toBe(21); // header + 20 rows
+    expect(lines.length).toBe(21);
     const indexRows = lines.slice(1);
     expect(indexRows.some(line => line.includes(' | '))).toBe(false);
     expect(indexRows.filter(line => /170\d{2}/.test(line)).length).toBe(20);

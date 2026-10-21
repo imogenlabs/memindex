@@ -69,7 +69,6 @@ describe('MCP tool inputSchema declarations', () => {
     expect(section).toContain('colors:');
   });
 
-  // Phase 8 — observation_* tools backed by server-beta REST core.
   it('observation_add tool declares content as required', async () => {
     const src = await Bun.file(mcpServerPath).text();
     const section = src.slice(
@@ -107,9 +106,6 @@ describe('MCP tool inputSchema declarations', () => {
   });
 
   it('observation_context declares query as optional (recency mode when omitted) and exposes a limit cap', async () => {
-    // query became optional alongside SessionStart server-runtime support
-    // (plan-24 step 4, #2991): omitting it asks /v1/context for the most
-    // recent observations instead of a relevance-ranked search.
     const src = await Bun.file(mcpServerPath).text();
     const section = src.slice(
       src.indexOf("name: 'observation_context'"),
@@ -143,8 +139,6 @@ describe('MCP tool inputSchema declarations', () => {
 
   it('mcp-server skips worker auto-start when runtime=server (anti-pattern guard)', async () => {
     const src = await Bun.file(mcpServerPath).text();
-    // Phase 1a (cmem-sdk rename): canonical runtime literal is `'server'`.
-    // `selectRuntime()` normalizes the legacy `'server-beta'` to `'server'`.
     expect(src).toContain("selectRuntime() === 'server'");
     expect(src).toContain('skipping worker auto-start');
   });

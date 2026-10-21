@@ -1,6 +1,3 @@
-// #2737 — named environments: several directories that share one memory
-// bucket. A matching environment names the project outright; the keys those
-// directories were stored under before stay readable.
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
@@ -67,9 +64,6 @@ describe('#2737 — named environments', () => {
     }
   });
 
-  // Resolving a project name runs inside every hook, so it must never write
-  // files: with no settings.json yet, it reads the defaults instead of creating
-  // one (and announcing that on stderr).
   it('never creates settings.json while resolving a project name', () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'cm-2737-settings-'));
     try {

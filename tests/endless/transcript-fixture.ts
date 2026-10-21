@@ -1,7 +1,3 @@
-/**
- * Claude Code transcript lines for the Endless Mode tests, shaped like the
- * real JSONL Claude Code writes. Every file goes in a temp dir the test made.
- */
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -58,10 +54,6 @@ export function writeTranscript(path: string, lines: unknown[], tornTail?: strin
   return path;
 }
 
-/**
- * A session compacted in the middle of a turn: the last assistant entry has
- * text and a tool call that never got its result.
- */
 export function midTurnCompactedSession(): unknown[] {
   return [
     userPrompt('Refactor the parser into two modules'),

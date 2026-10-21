@@ -1,7 +1,3 @@
-// IO discipline (see src/shared/hook-io.ts): this handler is PURE. It returns a
-// HookResult and MUST NOT call process.stderr.write / process.stdout.write /
-// console.* / process.exit. logger.* calls are DIAGNOSTIC; thrown errors are
-// caught by hookCommand, logged, and answered with a no-op (never exit 2).
 import type { EventHandler, NormalizedHookInput, HookResult } from '../types.js';
 import { executeWithWorkerFallback, isWorkerFallback } from '../../shared/worker-utils.js';
 import { logger } from '../../utils/logger.js';
@@ -14,14 +10,12 @@ import { claimFileContextInjection } from './file-context-dedupe.js';
 import { memorySearchHandler } from './memory-search.js';
 import { resolveRuntimeContext } from '../../services/hooks/runtime-selector.js';
 
-/** Below this, reading the file costs about what its timeline would. */
 const FILE_CONTEXT_MIN_BYTES = 1_500;
 const FETCH_LOOKAHEAD_LIMIT = 40;
 const DISPLAY_LIMIT = 15;
 const MAX_FILE_CONTEXT_PATHS = 10;
 export const MAX_FILE_CONTEXT_CHARS = 8_000;
 
-// One deadline covers memory search and file history, including response bodies.
 export const FILE_CONTEXT_WORKER_BUDGET_MS = 3_000;
 
 const TYPE_ICONS: Record<string, string> = {
@@ -83,25 +77,17 @@ function deduplicateObservations(
 }
 
 interface FileObservationHistory {
-  /** The path as the tool input spelled it; the routing hints quote it back. */
   filePath: string;
-  /** Canonical absolute path used for timeline deduplication. */
   absolutePath: string;
   relativePath: string;
   newestObservationMs: number;
-  /** Deduped and ranked down to DISPLAY_LIMIT, then ordered oldest first for display. */
   displayedObservations: ObservationRow[];
 }
 
-/** Escapes a path for the quoted tool-call hints (backslashes, quotes, newlines). */
 function escapePathForHint(filePath: string): string {
   return filePath.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
 }
 
-/**
- * Day-grouped history: `### <day>`, then one
- * `<id> <time> <icon> <title>` line per observation. Expects oldest-first rows.
- */
 function formatObservationTimeline(observationsOldestFirst: ObservationRow[]): string[] {
   const lines: string[] = [];
   let currentDay: string | null = null;
@@ -162,8 +148,6 @@ function additionalFileContext(text: string): HookResult {
   let context = body.slice(0, MAX_FILE_CONTEXT_CHARS - suffix.length);
   if (/[\uD800-\uDBFF]$/.test(context)) context = context.slice(0, -1);
   context += suffix;
-  // Only supplementary context crosses this boundary. Never set a permission
-  // decision (even 'allow' bypasses prompts) or return replacement tool input.
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: context } };
 }
 
@@ -198,9 +182,6 @@ async function buildFileContext(input: NormalizedHookInput, signal: AbortSignal)
     return { continue: true, suppressOutput: true };
   }
 
-  // #4558 — the by-file lookup is a worker-only route, and calling it lazy-spawns
-  // a local worker (and creates its DB). In server runtime there is no local
-  // worker by design, so skip file context like summarize/session-end do.
   if (resolveRuntimeContext().runtime === 'server') {
     logger.debug('HOOK', 'Server runtime: skipping worker file-context lookup', { cwd: input.cwd });
     return { continue: true, suppressOutput: true };
@@ -222,8 +203,6 @@ async function buildFileContext(input: NormalizedHookInput, signal: AbortSignal)
     });
   });
 
-  // A timed-out lookup may settle after the Read has proceeded. Do not claim
-  // its timeline: the agent never received that discarded context.
   if (signal.aborted) return { continue: true, suppressOutput: true };
 
   const timelines: string[] = [];
@@ -234,14 +213,7 @@ async function buildFileContext(input: NormalizedHookInput, signal: AbortSignal)
     const remaining = MAX_FILE_CONTEXT_CHARS - contextLength - separatorLength;
     if (remaining <= 0) break;
     const timeline = formatFileContextTimeline(history);
-    // Only claim complete timelines. A sliced timeline may omit observation
-    // rows, so claiming it would suppress history the agent has never seen.
     if (timeline.length > remaining) continue;
-    // #3480 — skip re-injecting the same still-valid timeline for a file already
-    // surfaced this session; re-inject only once a newer observation has landed.
-    // Claimed last, after every other reason to bail out, so a suppressed
-    // injection never burns the claim — and claiming IS recording, so two
-    // concurrent Reads of this file cannot both inject.
     if (!claimFileContextInjection(input.sessionId, history.absolutePath, history.newestObservationMs)) {
       logger.debug('HOOK', 'File context already surfaced this session, skipping re-injection', {
         filePath: history.relativePath,
@@ -284,20 +256,9 @@ async function lookupFileObservationHistory(
 
   const context = getProjectContext(input.cwd);
   const cwd = input.cwd || process.cwd();
-  // path.resolve normalizes dot-segments (`a/../b` -> `b`) for BOTH absolute and
-  // relative inputs, so `/p/src/../src/f.ts` and `/p/src/f.ts` collapse to one
-  // canonical dedupe key instead of two. It ignores `cwd` when `filePath` is
-  // already absolute, so absolute inputs are still honored verbatim (minus the
-  // redundant `.`/`..` segments).
   const absolutePath = path.resolve(cwd, filePath);
   const relativePath = path.relative(cwd, absolutePath).split(path.sep).join("/");
 
-  // #2691 — PostToolUse stores whatever path form the observer recorded
-  // (absolute tool-input path, or project-root-relative per the prompt). The
-  // PreToolUse:Read query previously sent ONLY the cwd-relative form, so it
-  // never matched absolute-path storage. Send both candidate forms (forward-
-  // slashed, de-duped) as repeated `path` params so the key matches across
-  // both events regardless of how the path was stored.
   const candidateQueryPaths = Array.from(new Set([
     absolutePath.split(path.sep).join("/"),
     relativePath,
@@ -341,9 +302,6 @@ async function lookupFileObservationHistory(
     return null;
   }
 
-  // Never empty: the `observations.length === 0` guard above already returned,
-  // and deduplicateObservations only ever drops same-session duplicates and
-  // truncates to DISPLAY_LIMIT, so at least one row always survives.
   const displayedObservations = deduplicateObservations(data.observations, relativePath, DISPLAY_LIMIT)
     .sort((a, b) => a.created_at_epoch - b.created_at_epoch);
 

@@ -6,11 +6,6 @@ import { startGeneratorWithProvider } from '../../src/services/worker/session/Ge
 import type { DatabaseManager } from '../../src/services/worker/DatabaseManager.js';
 import type { ActiveSession } from '../../src/services/worker-types.js';
 
-// #3419 / plan-21 step 4: a summarize that lands while an idle generator is
-// stopping was disposed of with the buffer, because its own start request saw
-// the old generator still in place and the exit then finalized the session.
-// And an unclassified failure dropped a buffered summarize with no second try.
-
 function makeDbManager(): DatabaseManager {
   return {
     getSessionById: () => ({
@@ -55,8 +50,6 @@ describe('a summarize that lands during an idle teardown (#3419)', () => {
   it('hands the new work to a fresh generator instead of finalizing it away', async () => {
     const sm = new SessionManager(makeDbManager());
     const session = sm.initializeSession(1, 'do the thing', 1);
-    // The idle timeout fired on an empty queue; the turn's summarize arrived
-    // while the generator was still stopping.
     await sm.queueSummarize(1, 'all done');
     const { finalizeSession, resumeGenerator, deps } = exitDeps(sm);
 
@@ -91,8 +84,6 @@ describe('a summarize that lands during an idle teardown (#3419)', () => {
       sessionManager: sm,
       sdkAgent: {
         startSession: async (current: ActiveSession) => {
-          // The idle timeout aborts the run; the summarize lands before the
-          // exit handler runs.
           current.abortReason = 'idle';
           current.abortController.abort();
           await sm.queueSummarize(current.sessionDbId, 'all done');
@@ -119,7 +110,6 @@ describe('an unclassified failure with a summarize buffered (#3419)', () => {
     const sm = new SessionManager(makeDbManager());
     const session = sm.initializeSession(4, 'do the thing', 1);
     await sm.queueSummarize(4, 'all done');
-    // The failed generator had claimed it.
     const iterator = sm.getMessageIterator(4);
     expect((await iterator.next()).done).toBe(false);
     await iterator.return?.();
@@ -133,7 +123,6 @@ describe('an unclassified failure with a summarize buffered (#3419)', () => {
     expect(finalizeSession).not.toHaveBeenCalled();
     expect(sm.getMessageBuffer().getPendingCount(4)).toBe(1);
 
-    // The rescue pass fails the same way: no second rescue.
     await handleGeneratorExit(session, null, deps);
 
     expect(resumeGenerator).toHaveBeenCalledTimes(1);

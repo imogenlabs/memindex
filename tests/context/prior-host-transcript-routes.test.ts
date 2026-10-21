@@ -101,8 +101,6 @@ function run(kind: string, active = false, enabledBy: 'settings' | 'env' = 'sett
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-// The live answer carries a reply chosen for the asking session; the cached
-// block (the hook's fallback while the worker is down) never carries one.
 function expectCachedWithoutReply(result: any) {
   expect(result.variants).toBe(1);
   expect(result.files).toBe(1);
@@ -124,8 +122,6 @@ describe('prior host transcript in production context routes', () => {
     expect(result.other).toContain('The active host response.');
   });
   it('honors the setting when only the environment turns it on', () => {
-    // The worker route read the settings file alone, so the asking session
-    // was not excluded and its own reply came back under "Previously".
     const result = run('worker', true, 'env');
     expect(result.text).toContain('The prior host response.');
     expect(result.text).not.toContain('The active host response.');

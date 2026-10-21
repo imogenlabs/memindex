@@ -1,12 +1,3 @@
-// Regression tests for #3849: two DDL paths disagreed on the
-// session_summaries.memory_session_id FK. addOnUpdateCascadeToForeignKeys
-// (v21) is version-row gated and runs once; removeSessionSummariesUniqueConstraint
-// (v7) is introspection-gated and can fire later, recreating the table with
-// ON DELETE CASCADE only. Parent-key rewrites then throw FOREIGN KEY
-// constraint failed for any session that already has a summary. Those
-// rewrites go through updateMemorySessionId (ensure only fills a NULL id).
-// The same class of defect as #3890, on the FK clause rather than the
-// column list.
 import { describe, it, expect, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync, existsSync } from 'fs';
@@ -60,11 +51,6 @@ function createBaseTables(db: Database, observationsOnUpdate: 'CASCADE' | 'NO AC
   `).run(ISO, EPOCH);
 }
 
-/**
- * The terminal v21 → v7 order: UNIQUE constraint still present (so v7 will
- * rebuild) but version 21 is already stamped (so a version-row-gated v21
- * would refuse to repair whatever the rebuild leaves behind).
- */
 function seedDbWithUniqueConstraintAfterV21(dbPath: string): void {
   const db = new Database(dbPath);
   db.run('PRAGMA foreign_keys = OFF');
@@ -101,11 +87,6 @@ function seedDbWithUniqueConstraintAfterV21(dbPath: string): void {
   db.close();
 }
 
-/**
- * A database the old v7 rebuild already ran on after v21: no UNIQUE, version
- * 21 stamped, session_summaries FK is ON DELETE CASCADE only. Later columns
- * and values must survive the repair.
- */
 function seedDbThatAlreadyLostCascade(dbPath: string): void {
   const db = new Database(dbPath);
   db.run('PRAGMA foreign_keys = OFF');

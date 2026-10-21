@@ -1,26 +1,3 @@
-/**
- * `memindex transcript import`: replays Claude Code transcripts into MemIndex
- * through the path the live hooks take, so the worker writes observations and
- * summaries as if the sessions had been captured as they happened.
- *
- * Each event becomes the hook payload Claude Code would have sent, read by the
- * Claude Code adapter and handed to the hook's own handler: a prompt goes to
- * session init (an HTTP call the worker answers), a tool use and a turn's end
- * go to the durable hook spool the worker drains. Nothing here writes the
- * database.
- *
- * Re-running sends nothing twice. Before a session is replayed, its prompts
- * and tool uses are read back from the worker (GET /api/prompts and
- * GET /api/tool-uses): a prompt already recorded is not sent again, nor is a
- * tool use whose id is already stored. Which turns an import sent, and which of
- * those turns' summaries it requested, is kept in a small ledger beside the
- * hook spool, so an import that stopped part-way still owes the summaries it
- * had not requested, and a turn captured live is never summarized twice.
- *
- * A tool use or summary replayed for a turn whose prompt memory already holds
- * is spooled at that prompt's time, so ingest files it under that prompt and
- * not under whatever prompt is newest.
- */
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { claudeCodeAdapter } from '../../cli/adapters/claude-code.js';
@@ -56,58 +33,42 @@ export const CLAUDE_CODE_PLATFORM = 'claude-code';
 export interface TranscriptImportOptions {
   sinceMs: number | null;
   untilMs: number | null;
-  /** One project folder, or the projects folder itself. */
   projectDir: string;
   dryRun: boolean;
 }
 
 export interface RecordedPrompt {
   text: string;
-  /** When the worker saved it; ingest files a spooled event under the newest prompt saved at or before the spool time. */
   createdAtEpochMs: number;
 }
 
-/** What the worker already holds for a session. */
 export interface RecordedSession {
-  /** Oldest first. */
   prompts: RecordedPrompt[];
   toolUseIds: Set<string>;
-  /** The session has stored observations. */
   hasObservations: boolean;
 }
 
-/** What earlier imports did for a session, by transcript prompt line id. */
 export interface ImportLedger {
-  /** Turns whose prompt an import sent (written before the send). */
   prompts: string[];
-  /** Turns whose summary an import requested. */
   summaries: string[];
 }
 
 export interface TranscriptImportDeps {
-  /** Records the prompt (session init). Throws SessionPromptNotRecordedError when the worker did not. */
   sendPrompt(input: NormalizedHookInput): Promise<void>;
   sendToolUse(input: NormalizedHookInput): Promise<void>;
   sendSummary(input: NormalizedHookInput): Promise<void>;
-  /** Null when the worker cannot be asked. */
   readRecorded(sessionId: string): Promise<RecordedSession | null>;
   readLedger(sessionId: string): ImportLedger;
   saveLedger(sessionId: string, ledger: ImportLedger): void;
-  /** Hooks configured for the hosted server: this import reads back only from the local worker. */
   usesServerRuntime(): boolean;
   now(): number;
-  /** Spool entries of this session the worker has not taken yet. */
   pendingSpoolFor(sessionId: string): number;
-  /** Work the worker has not finished yet: its queue plus the spool. Null when unknown. */
   backlog(): Promise<number | null>;
-  /** Only for a real run: start the worker if it is not running. */
   ensureWorker(): Promise<boolean>;
   sleep(ms: number): Promise<void>;
   log(line: string): void;
-  /** Same project key the hooks and the worker derive from a directory. */
   projectOf(dir: string): string;
   shouldTrack(dir: string): boolean;
-  /** The worker would drop this tool use before storing it (settings, memory tools, subagents). */
   isDropped(event: TranscriptToolEvent): boolean;
 }
 
@@ -119,16 +80,12 @@ export interface TranscriptImportResult {
   toolUses: number;
   summaries: number;
   alreadyRecorded: number;
-  /** Prompts added after later turns memory already held: numbered after them, not before. */
   outOfOrder: number;
-  /** Set when the import stopped early; a re-run picks up where it stopped. */
   error?: string;
 }
 
-/** Wait for the worker once its backlog passes this, so a long import never floods it. */
 export const BACKLOG_HIGH_WATER = 40;
 const BACKLOG_POLL_MS = 3_000;
-/** Give up when the backlog has not moved for this long; a re-run resumes. */
 const BACKLOG_STALL_MS = 15 * 60_000;
 const PROMPT_RETRIES = 5;
 const PROMPT_RETRY_BASE_MS = 2_000;
@@ -179,7 +136,6 @@ function inWindow(timestampMs: number | null, options: TranscriptImportOptions):
   return true;
 }
 
-/** A prompt as the worker stores it (tags stripped, trimmed, capped), so the two compare equal. */
 export function promptKey(text: string): string {
   return normalizeStoredPromptText(stripMemoryTags(text.trim() ? text : MEDIA_PROMPT_PLACEHOLDER));
 }
@@ -193,16 +149,6 @@ export function isoOf(timestampMs: number | null): string {
   return timestampMs === null ? '(no time)' : new Date(timestampMs).toISOString();
 }
 
-/**
- * Pairs each transcript turn with the stored prompt it produced, so a prompt
- * typed twice is only skipped as often as it was stored.
- *
- * Turns an import sent pair first, newest stored rows to latest turns (imports
- * save after live capture), so an earlier same-text turn outside the window
- * cannot take the row an imported turn produced. A row captured live was saved
- * moments after its prompt was typed, so the rest pair by time: the closest
- * same-text row and turn first, falling back to order when a time is missing.
- */
 export function matchRecordedPrompts(
   prompts: Array<{ uuid: string; text: string; timestampMs: number | null }>,
   recorded: RecordedPrompt[],
@@ -242,7 +188,6 @@ export function matchRecordedPrompts(
   return matched;
 }
 
-/** The hook payload Claude Code sends, read by the Claude Code adapter, as hookCommand does. */
 function hookInput(raw: Record<string, unknown>): NormalizedHookInput {
   const input = claudeCodeAdapter.normalizeInput(raw);
   input.platform = CLAUDE_CODE_PLATFORM;
@@ -263,12 +208,6 @@ function toolHookPayload(sessionId: string, cwd: string, event: TranscriptToolEv
   };
 }
 
-/**
- * Claude Code gives every hook CLAUDE_PROJECT_DIR, the folder the session was
- * started in, and the adapter keys the project on it. A replay sets it to the
- * session's own folder for the length of the session, so the project comes out
- * the same as it did live — and never from the shell the import runs in.
- */
 async function withProjectDir<T>(projectDir: string, run: () => Promise<T>): Promise<T> {
   const previous = process.env.CLAUDE_PROJECT_DIR;
   process.env.CLAUDE_PROJECT_DIR = projectDir;
@@ -302,7 +241,6 @@ async function waitForBacklog(deps: TranscriptImportDeps): Promise<void> {
   }
 }
 
-/** Asks the worker for its backlog before a prompt and every PACE_EVERY other sends, across the whole run. */
 const PACE_EVERY = 20;
 
 interface Pacer {
@@ -323,12 +261,6 @@ function createPacer(deps: TranscriptImportDeps): Pacer {
 
 const SPOOL_POLL_MS = 500;
 
-/**
- * Waits until the worker has taken every spool entry of this session. Ingest
- * files a spooled tool use or turn end under the newest prompt saved at its
- * spool time, so a turn's entries are taken before the next prompt is saved
- * and none of them can land on the turn after.
- */
 async function waitForSessionSpool(deps: TranscriptImportDeps, sessionId: string): Promise<void> {
   let pending = deps.pendingSpoolFor(sessionId);
   let lastChangeAt = deps.now();
@@ -350,11 +282,6 @@ async function waitForSessionSpool(deps: TranscriptImportDeps, sessionId: string
   }
 }
 
-/**
- * A prompt the worker skips on purpose and never stores: an all-private
- * prompt, or a host protocol payload. The checks are the ones session init
- * makes, so an import that sent it once treats it as done.
- */
 export function isPromptSkippedByWorker(text: string): boolean {
   return isInternalProtocolPayload(text) || (text.trim() !== '' && stripMemoryTags(text).trim() === '');
 }
@@ -381,24 +308,14 @@ interface SessionCounts {
 
 interface Turn {
   uuid: string;
-  /** A summary is owed for this turn: an import recorded its prompt and has not yet requested one. */
   summaryOwed: boolean;
-  /** Its prompt memory already held, and what follows it: where its events are filed. */
   anchor: { atEpochMs: number; beforeEpochMs: number } | null;
-  /** Events filed under the anchor so far, to keep their order. */
   anchored: number;
-  /** Its prompt was captured live (not by an import). */
   capturedLive: boolean;
-  /** An earlier import sent its prompt and the worker skipped it on purpose. */
   skippedByWorker?: boolean;
   last: { messageId: string; text: string[]; timestampMs: number | null } | null;
 }
 
-/**
- * Ingest drops a prompt identical to one saved under ten seconds earlier as a
- * retry. Live, two such turns were seconds or minutes apart; a replay sends
- * them back to back, so it waits out the window.
- */
 const SAME_PROMPT_GAP_MS = USER_PROMPT_DEDUPE_WINDOW_MS + 1_000;
 
 async function replaySession(
@@ -418,23 +335,16 @@ async function replaySession(
     recorded.prompts,
     importedPrompts,
   );
-  // Where the turns memory captured live sit in the transcript: a missing turn
-  // before one of them can only be appended after it.
   const laterLiveTurns = session.events.flatMap((event, index) =>
     event.kind === 'prompt' && storedFor.has(event.uuid) && !importedPrompts.has(event.uuid) ? [index] : []);
-  // A session stored before tool uses were indexed has observations and no
-  // tool-use rows: its live turns' tool uses were captured but cannot be told
-  // apart, so those turns are left alone rather than observed a second time.
   const legacyCapture = recorded.hasObservations && recorded.prompts.length > 0 && recorded.toolUseIds.size === 0;
   const sessionId = session.sessionId;
-  // When each prompt text was last saved, from memory and from this run.
   const lastSentAt = new Map<string, number>();
   for (const prompt of recorded.prompts) {
     const key = promptKey(prompt.text);
     lastSentAt.set(key, Math.max(lastSentAt.get(key) ?? Number.NEGATIVE_INFINITY, prompt.createdAtEpochMs));
   }
   let turn: Turn | null = null;
-  // Events this run spooled since the last prompt it sent.
   let spooledSincePrompt = 0;
 
   const save = (): void => {
@@ -444,7 +354,6 @@ async function replaySession(
     deps.saveLedger(sessionId, ledger);
   };
 
-  /** The spool time for the next event of the current turn, or undefined for now. */
   const spoolAt = (): number | undefined => {
     const anchor = turn?.anchor;
     if (!anchor) return undefined;
@@ -466,11 +375,8 @@ async function replaySession(
         hook_event_name: 'Stop',
         last_assistant_message: message,
       });
-      // The Claude Code adapter reads the message from the transcript, which
-      // only knows the session's last turn; a replay hands each turn its own.
       input.lastAssistantMessage = message;
       input.spoolAtEpochMs = spoolAt();
-      // Two turns can end on the same words; the turn id keeps their spool entries apart.
       input.turnId = turn.uuid;
       await pace.check();
       await deps.sendSummary(input);
@@ -492,8 +398,6 @@ async function replaySession(
       turn = {
         uuid: event.uuid,
         summaryOwed: importedBefore && !requestedSummaries.has(event.uuid),
-        // Anchored even when it is the newest stored prompt: a prompt this run
-        // sends is saved after it, and must not collect this turn's events.
         anchor: stored ? { atEpochMs: stored.createdAtEpochMs, beforeEpochMs: later?.createdAtEpochMs ?? Number.POSITIVE_INFINITY } : null,
         anchored: 0,
         capturedLive: stored !== null && !importedBefore,
@@ -504,14 +408,11 @@ async function replaySession(
         continue;
       }
       if (importedBefore && isPromptSkippedByWorker(event.text)) {
-        // Sent by an earlier import and skipped by the worker on purpose, as it
-        // would be again; nothing of its turn is sent.
         turn.skippedByWorker = true;
         turn.summaryOwed = false;
         if (inWindow(event.timestampMs, options)) counts.alreadyRecorded++;
         continue;
       }
-      // Not in memory: either never sent, or an import stopped before the worker recorded it.
       turn.summaryOwed = false;
       if (!inWindow(event.timestampMs, options)) continue;
       if (options.dryRun) {
@@ -534,8 +435,6 @@ async function replaySession(
         lastSentAt.set(key, deps.now());
       }
       if (isPromptSkippedByWorker(event.text)) {
-        // An all-private prompt is stored nowhere, and neither is anything said
-        // or run under it: its tool uses and reply are not sent.
         turn.skippedByWorker = true;
         counts.prompts++;
         continue;
@@ -611,7 +510,6 @@ export async function runTranscriptImport(
     return result;
   }
 
-  // A session last written before --since holds nothing in the window.
   const sessions = findClaudeCodeSessions(options.projectDir)
     .filter(files => options.sinceMs === null || files.lastModifiedMs >= options.sinceMs);
   let warnedUnreadable = false;
@@ -736,7 +634,6 @@ function readLedgerFile(sessionId: string): ImportLedger {
   }
 }
 
-/** Read-only count of this session's spool files (never quarantines or moves anything). */
 function pendingSpoolEntries(sessionId: string): number {
   const directory = resolveHookSpoolDirectory();
   let count = 0;
@@ -746,7 +643,6 @@ function pendingSpoolEntries(sessionId: string): number {
       const entry = JSON.parse(readFileSync(join(directory, name), 'utf8')) as { payload?: { contentSessionId?: unknown } };
       if (entry.payload?.contentSessionId === sessionId) count++;
     } catch {
-      // Taken by the worker between the listing and the read, or half-written.
     }
   }
   return count;
@@ -770,7 +666,6 @@ async function workerBacklog(): Promise<number | null> {
   }
 }
 
-/** The live hook path. `log` is where progress goes: the terminal, for the CLI. */
 export function defaultTranscriptImportDeps(log: (line: string) => void = () => {}): TranscriptImportDeps {
   return {
     async sendPrompt(input) {

@@ -1,19 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// The schema step that introduces team roles, run against a database
-// shaped like the hosted one before it: keys whose actors were never members,
-// a key minted through POST /v1/keys (whose actor was the minting KEY's id),
-// revoked and expired keys, and a member row that already existed.
-//
-// What must hold:
-//   - every key that worked before still works, as an owner of its team;
-//   - a key minted by another key now belongs to that key's person;
-//   - dead keys promote nobody, and an existing member keeps their role;
-//   - the step runs ONCE: a key without a member added later is NOT promoted
-//     by the next start (that would undo a removal on every restart).
-//
-// Postgres-gated: set MEMINDEX_TEST_POSTGRES_URL.
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import pg from 'pg';
 import { bootstrapServerPostgresSchema, SERVER_POSTGRES_SCHEMA_VERSION } from '../../../src/storage/postgres/index.js';
@@ -38,7 +22,6 @@ describe('team roles migration', () => {
     schemaName = await createIsolatedSchema(DATABASE_URL!, 'team_roles_mig');
     pool = poolForSchema(DATABASE_URL!, schemaName);
     await bootstrapServerPostgresSchema(pool);
-    // Back to the shape of a database from before team roles.
     await pool.query('DROP TABLE team_invites');
     await pool.query('DELETE FROM server_beta_schema_migrations WHERE version = $1', [SERVER_POSTGRES_SCHEMA_VERSION]);
   });
@@ -49,7 +32,6 @@ describe('team roles migration', () => {
     spies.forEach(s => s.mockRestore());
   });
 
-  // Straight SQL, the way the old code wrote keys: no member required.
   async function legacyKey(input: {
     teamId: string | null; actorId: string; scopes?: string[]; revoked?: boolean; expired?: boolean;
   }): Promise<{ id: string; raw: string }> {
@@ -81,7 +63,6 @@ describe('team roles migration', () => {
     const teamA = await team('a');
     const teamB = await team('b');
     const cli = await legacyKey({ teamId: teamA, actorId: 'system:server-cli' });
-    // Minted through the old POST /v1/keys: actor = the minting key's id.
     const minted = await legacyKey({ teamId: teamA, actorId: cli.id, scopes: ['memories:read'] });
     const mintedTwice = await legacyKey({ teamId: teamA, actorId: minted.id, scopes: ['memories:read'] });
     await legacyKey({ teamId: teamA, actorId: 'gone-revoked', revoked: true });
@@ -91,7 +72,6 @@ describe('team roles migration', () => {
     const hook = await legacyKey({ teamId: teamB, actorId: 'system:local-hook-bootstrap' });
     const teamless = await legacyKey({ teamId: null, actorId: 'nobody' });
 
-    // Before the step, with the new rule, none of the orphans would work.
     expect(await verifyPostgresApiKey(pool, cli.raw, [])).toBeNull();
 
     await bootstrapServerPostgresSchema(pool);
@@ -108,14 +88,11 @@ describe('team roles migration', () => {
 
     expect(await verifyPostgresApiKey(pool, cli.raw, ['memories:write'])).toMatchObject({ teamId: teamA, role: 'owner', actorId: 'system:server-cli' });
     expect(await verifyPostgresApiKey(pool, minted.raw, ['memories:read'])).toMatchObject({ role: 'owner', actorId: 'system:server-cli' });
-    // A minted read key stays a read key: the role does not widen the key.
     expect(await verifyPostgresApiKey(pool, minted.raw, ['memories:write'])).toBeNull();
     expect(await verifyPostgresApiKey(pool, hook.raw, [])).toMatchObject({ teamId: teamB, role: 'owner' });
     expect(await verifyPostgresApiKey(pool, viewerKey.raw, [])).toMatchObject({ role: 'viewer' });
     expect(await verifyPostgresApiKey(pool, teamless.raw, [])).toBeNull();
 
-    // A later key whose actor is not a member (a removed person's key that was
-    // somehow left active) must not be promoted by the next start.
     const later = await legacyKey({ teamId: teamA, actorId: 'removed-later' });
     await bootstrapServerPostgresSchema(pool);
     await bootstrapServerPostgresSchema(pool);

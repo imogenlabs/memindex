@@ -5,7 +5,6 @@ import { removeTree } from '../../src/shared/safe-remove.js';
 
 const repo = resolve(import.meta.dir, '../..');
 
-// Match the distributed package layout: path resolution depends on dist/npx-cli.
 async function bundledCli(pkg: string): Promise<string> {
   const entry = join(pkg, 'dist/npx-cli/index.js');
   mkdirSync(dirname(entry), { recursive: true });
@@ -27,7 +26,6 @@ export function createCliFixture() {
   const cwd = join(root, 'project');
   let cli: Promise<string> | undefined;
   for (const dir of [home, data, cwd]) mkdirSync(dir);
-  // Explicit allowlist: never pass provider credentials or host configuration.
   const env: Record<string, string> = {
     PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ''}`,
     NODE_PATH: process.env.NODE_PATH ?? join(repo, 'node_modules'),
@@ -46,7 +44,6 @@ export function createCliFixture() {
       const child = Bun.spawn([process.execPath, await (cli ??= bundledCli(join(root, 'package'))), ...args], {
         cwd, env: { ...env, ...overrides }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
       });
-      // Hang guard only; completion is the child exiting. Slow CI gets a minute.
       const guard = setTimeout(() => child.kill(), 60_000);
       try {
         const [code, stdout, stderr] = await Promise.all([

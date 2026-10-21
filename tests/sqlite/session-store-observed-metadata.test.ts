@@ -10,11 +10,6 @@ function sdkSessionColumns(db: Database): string[] {
   return (db.query('PRAGMA table_info(sdk_sessions)').all() as TableColumnInfo[]).map(col => col.name);
 }
 
-/**
- * Seed a pre-v50 database: sdk_sessions without the observed_* columns and a
- * schema_versions table without the v50 stamp. The rest of the constructor
- * chain fills in what it needs.
- */
 function seedLegacySdkSessions(db: Database): void {
   db.run(`
     CREATE TABLE IF NOT EXISTS schema_versions (
@@ -181,8 +176,6 @@ describe('SessionStore observed session metadata', () => {
       store = new SessionStore(db);
       const versionsBefore = (db.prepare('SELECT COUNT(*) AS n FROM schema_versions').get() as { n: number }).n;
 
-      // Constructing a second store over the same connection replays the
-      // whole migration chain; the observed-columns step must be a no-op.
       const again = new SessionStore(db);
       const versionsAfter = (db.prepare('SELECT COUNT(*) AS n FROM schema_versions').get() as { n: number }).n;
 

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { ModeManager } from '../../../../services/domain/ModeManager.js';
 import type { ModeConfig, ObservationType } from '../../../../services/domain/types.js';
 import { stripTags } from '../../../../utils/tag-stripping.js';
@@ -8,11 +6,6 @@ import { logger } from '../../../../utils/logger.js';
 import type { PostgresAgentEvent } from '../../../../storage/postgres/agent-events.js';
 import type { ServerGenerationContext } from './types.js';
 
-// Fallback list mirrors the default observation types used by memindex
-// modes. The server-beta prompt does not strictly need a loaded mode file —
-// the parser accepts any of these as the <type> value — so when no mode is
-// loaded (tests, fresh installs) we synthesize a minimal type list rather
-// than throwing.
 const FALLBACK_OBSERVATION_TYPES: ReadonlyArray<Pick<ObservationType, 'id'>> = [
   { id: 'discovery' },
   { id: 'progress' },
@@ -20,43 +13,15 @@ const FALLBACK_OBSERVATION_TYPES: ReadonlyArray<Pick<ObservationType, 'id'>> = [
   { id: 'decision' },
 ];
 
-// Build a single-shot generation prompt from a list of AgentEvent records
-// plus project/session metadata. Output: a user prompt asking the provider
-// to return one or more <observation> XML blocks (or a self-closing
-// <skip_summary /> if the batch should be skipped). This is intentionally a single-turn request
-// — server-beta does NOT use the worker's multi-turn SDK conversation
-// model. parseAgentXml(...) accepts the response unchanged.
-//
-// Privacy: every event payload field passes through `stripTags` (which
-// removes <private>, <memindex-context>, <system-reminder>, etc.) before
-// being included in the prompt. Privacy enforcement here is belt-and-suspenders
-// — `processGeneratedResponse` also discards observations that are entirely
-// derived from privately-tagged inputs.
-
 export interface BuildServerPromptResult {
   readonly prompt: string;
   readonly hadPrivateContent: boolean;
   readonly skippedAll: boolean;
-  /** No events were loaded at all — distinct from "loaded, then scrubbed away". */
   readonly noEvents: boolean;
 }
 
 const MAX_PAYLOAD_CHARS = 16 * 1024;
 
-/**
- * Which instructions an event job gets.
- *
- * 'standard' is the original text and stays the default, so every caller that
- * does not ask (the Claude and Gemini providers, custom provider modules) is
- * unchanged. 'grounded' is the text tuned for the hosted note writer:
- * on 50 real events openai/gpt-6-luna wrote a made-up claim in 26% of notes
- * and missed 39% of the key items with 'standard', and 10% / 16% with
- * 'grounded'; on 40 held-out events, 31% / 16% against 13% / 7%. Each rule
- * answers a failure read in its notes: files listed as read that were only
- * named, actions reported as done from what was asked, judgements the event
- * never made, one-fact notes on events that print many items, and skipped
- * monitors. Session summaries are not affected.
- */
 export type ServerObservationPromptStyle = 'standard' | 'grounded';
 
 const STANDARD_OBSERVATION_INSTRUCTIONS: readonly string[] = [
@@ -120,25 +85,14 @@ export function buildServerGenerationPrompt(
   }
 
   const skippedAll = context.events.length > 0 && allEventsScrubbedToEmpty;
-  // An EMPTY input is not a privacy strip, and saying so in the prompt handed
-  // the model the exact pretext the instruction below names — it answered
-  // <skip_summary /> and the job completed with nothing. Kept separate so the
-  // caller can refuse the call instead of buying that answer.
   const noEvents = context.events.length === 0;
 
-  // Only the folder label helps the model; the project, team, session and job
-  // ids are opaque UUIDs it never needs, and nothing reads them back from the
-  // response (the job is identified by the BullMQ payload and the outbox row).
   const projectTag = context.project.projectName
     ? [`  <project_name>${escapeXml(context.project.projectName)}</project_name>`]
     : [];
 
   const observationOutputSchema = buildObservationOutputSchema(mode);
 
-  // Summary jobs are a different task from event jobs, and the persistence path
-  // for them (processGeneratedResponse -> parsed.summary) only understands a
-  // <summary> block. Asking for <observation> here yields a response the summary
-  // path silently discards, so branch the instruction on the job's source type.
   const isSessionSummary = context.job.sourceType === 'session_summary';
 
   const summaryInstruction = [
@@ -168,9 +122,6 @@ export function buildServerGenerationPrompt(
     observationOutputSchema,
   ];
 
-  // The instructions stay after the events. Placed first (so every request
-  // would share a cacheable prefix), DeepSeek V4.1 Flash wrote ~25% fewer
-  // observations on the same 40 events and skipped 12 of them instead of 2.
   const prompt = [
     '<server_beta_observation_request>',
     ...projectTag,
@@ -196,7 +147,6 @@ interface EventBlockResult {
 }
 
 function buildEventBlock(event: PostgresAgentEvent): EventBlockResult {
-  // Compact JSON: indentation is input the model doesn't need.
   const rawPayload =
     typeof event.payload === 'string' ? event.payload : JSON.stringify(event.payload ?? {});
 
@@ -224,21 +174,9 @@ function buildEventBlock(event: PostgresAgentEvent): EventBlockResult {
   };
 }
 
-/**
- * Bytes this event contributes to the prompt.
- *
- * Measured on the block the prompt actually carries, not estimated from the raw
- * row: the payload is pretty-printed, privacy-stripped, truncated, XML-escaped
- * and wrapped in metadata tags above, and a caller that budgets the input has to
- * agree with all of it. Deriving the number a second time is what let the two
- * drift apart in the first place.
- *
- * Returns 0 for an event whose block is dropped, so it costs no budget either.
- */
 export function eventBlockBytes(event: PostgresAgentEvent): number {
   const { body } = buildEventBlock(event);
   if (body.length === 0) return 0;
-  // + 1 for the '\n' that joins this block to the next one
   return Buffer.byteLength(body, 'utf8') + 1;
 }
 
@@ -270,11 +208,6 @@ function buildObservationOutputSchema(mode: ModeConfig | { observation_types: Re
   ].join('\n');
 }
 
-/**
- * Escaping for XML character data: only `&`, `<` and `>` need it. Quotes do
- * not, and turning every `"` of a JSON payload into `&quot;` cost ~14% of the
- * input tokens of a generation call.
- */
 function escapeXmlText(text: string): string {
   return text
     .replace(/&/g, '&amp;')

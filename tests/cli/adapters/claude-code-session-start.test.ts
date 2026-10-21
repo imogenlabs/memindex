@@ -43,9 +43,6 @@ function commandsForSource(source: string): string[] {
 }
 
 describe('Claude Code SessionStart hook matchers', () => {
-  // Resume runs the context hook so Endless Mode can point a session that was
-  // compacted before at its record. The handler still adds no timeline on
-  // resume (tests/cli/handlers/context-session-start.test.ts).
   for (const source of ['startup', 'resume', 'clear', 'compact']) {
     it(`runs the context hook and worker startup on ${source}`, () => {
       const commands = commandsForSource(source);

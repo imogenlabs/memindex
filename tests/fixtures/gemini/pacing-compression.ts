@@ -25,7 +25,7 @@ const server = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) 
   const text = body.contents?.[0]?.parts?.[0]?.text ?? '';
   if (text.startsWith('Condense the tool payload')) {
     compressionRequests++;
-    await Bun.sleep(1200); // A started request outlives its caller's 500ms deadline.
+    await Bun.sleep(1200);
     return Response.json({ candidates: [{ content: { parts: [{ text: 'owned condensed text' }] } }] });
   }
   observations.push(performance.now());

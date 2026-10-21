@@ -75,7 +75,7 @@ def add_usage_turns(sessions, usage_rows, src="codex"):
 UNTAGGED = "unavailable (prompts not tagged human vs bot)"
 
 
-ALTERNATES = ("P4_over_engineering", "P5_not_asked", "P8_wrong_tool", "P10_memory_loss")   # 2B.5 swap order when a tile fails the 70% gate
+ALTERNATES = ("P4_over_engineering", "P5_not_asked", "P8_wrong_tool", "P10_memory_loss")
 PRECISION_GATE = 0.70
 
 
@@ -102,7 +102,7 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
     that reads user messages runs, and those counts render UNTAGGED."""
     s_ms, e_ms = scope.S, scope.E
     sessions, scan_stats = behavior.scan(s_ms, e_ms, session=scope.session if scope.kind == "session" else None, **({"pattern": glob_pattern} if glob_pattern else {}))
-    if scope.kind == "project":                       # only the project's sessions (transcripts of other projects are out of scope)
+    if scope.kind == "project":
         sessions = {sid: S for sid, S in sessions.items() if sid in session_projects}
     for S in sessions.values(): behavior.tag_user_turns(S)
     add_usage_turns(sessions, usage_rows)
@@ -111,41 +111,38 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
         prompt_rows = behavior.load_prompt_rows(db, scope)
         if scope.kind == "project": prompt_rows = [r for r in prompt_rows if r["session"] in session_projects]
         msgs, author_tags = behavior.human_messages(sessions, prompt_rows)
-    else:                                             # R2 gate: bot/unknown turns never count; nothing reads user messages
+    else:
         prompt_rows = []; msgs = {}; author_tags = UNTAGGED
         for S in sessions.values():
             for u in S["users"]: u["author"] = "unknown" if u.get("author") != "tool" else "tool"
     tagger_ran = tagger
     dm = default_model(sessions, pricer)
 
-    # ---- detectors ----
     flags = []; denials = []; stats = collections.Counter()
     for sid, S in sessions.items():
         f, d, st = patterns.run_session(S, sid, msgs, dm, pricer); flags += f; denials += d
         for k, v in st.items(): stats[k] += v
     turn_by_key = {T["key"]: T for S in sessions.values() for T in S["turns"].values()}
     classifier_block = classify_pass(flags, sessions, pricer, classify) if classify and classify.get("enabled") else None
-    flagged = collections.defaultdict(set)     # pattern -> keys
+    flagged = collections.defaultdict(set)
     for f in flags:
         if f.get("unconfirmed"): continue
         if f["key"] is not None: flagged[f["pattern"]].add(f["key"])
         for k in f.get("extra_keys", []) + f.get("wasted_extra", []): flagged[f["pattern"]].add(k)
-    # hedges are text only unless they caused a follow-up (2B.3 S2); P11 reading time is minutes, not dollars
     flagged["S2_hedging"] = {f["key"] for f in flags if f["pattern"] == "S2_hedging" and f.get("priced")}
     flagged["P11_jargon"] = set()
-    flagged["P9_bad_outbound"] = set()          # incidents × recipients, never dollars
-    redo_keys = collections.defaultdict(set)    # pattern -> redo keys (high only)
+    flagged["P9_bad_outbound"] = set()
+    redo_keys = collections.defaultdict(set)
     for f in flags:
         for k in f.get("recovery_keys", []): redo_keys["S1_tool_errors"].add(k)
 
-    # ---- episodes (need human-tagged messages) ----
     episodes = []; ep_flag_keys = set(); ep_redo_keys = set(); project_fallback = set()
     for ep in behavior.find_episodes(msgs, phrase_hit=patterns.human_phrase_patterns):
         S = sessions.get(ep["session"])
         wasted, redo, last_agent = behavior.episode_windows(ep, S, msgs)
         wkeys = {T["key"] for T in wasted}
         pat = next((p for p in patterns.TILE_ORDER + tuple(k for k, *_ in patterns.PATTERNS) if flagged.get(p) and flagged[p] & wkeys), None)
-        if pat is None:                                   # human phrases over every message of the episode; ties break in P1..P12 order
+        if pat is None:
             hp = collections.Counter(p for m in ep["messages"] for p in patterns.human_phrase_patterns(m["text"]))
             order = [k for k, *_ in patterns.PATTERNS]
             pat = min(hp, key=lambda k: (-hp[k], order.index(k))) if hp else "P12_unclear"
@@ -172,14 +169,12 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
                              model=model, model_status="observed" if model else "assumed", source=ep["messages"][0]["source"],
                              device=ep["messages"][0].get("device", "local"), excerpt=behavior.scrub(ep["messages"][0]["text"]), wasted_keys=[list(k) for k in wkeys]))
 
-    # ---- failure-signal spans (2B.9) ----
     span_keys = collections.defaultdict(set)
     for sid, S in sessions.items():
         for ft, keys in behavior.failure_spans(S, msgs).items(): span_keys[ft] |= keys
     for f in flags:
         if f["pattern"] == "S1_tool_errors" and f.get("loop"): span_keys["Looping"].add(f["key"])
 
-    # ---- the union (low) and the upper bound (high) ----
     union = set().union(*flagged.values()) | ep_flag_keys | set().union(*span_keys.values()) if (flagged or span_keys) else set(ep_flag_keys)
     union = {k for k in union if k in turn_by_key}
     redo_all = (ep_redo_keys | set().union(*redo_keys.values()) if redo_keys else ep_redo_keys) - union
@@ -188,7 +183,6 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
     high_x1e6 = sum(turn_by_key[k]["x1e6"] or 0 for k in high_set)
     unmeasured_n = sum(1 for e in episodes if e["cost_status"] == "unmeasured")
 
-    # ---- per pattern ----
     by_ep = collections.Counter(e["pattern"] for e in episodes)
     ex_by_pat = collections.defaultdict(list)
     for f in flags:
@@ -221,7 +215,6 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
     tiles = [p for p in pats if p["placement"] == "tile"]
     assert len(tiles) <= 5 and len({("tile2" if p["key"] in patterns.MERGED_TILE else p["key"]) for p in tiles}) <= TILE_MAX
 
-    # ---- per session / line item (one union set) ----
     per_session = collections.defaultdict(lambda: dict(low=0, redo=0, counts=collections.Counter(), failures=set()))
     for k in union:
         T = turn_by_key[k]; sid = next(s for s, S in sessions.items() if k in S["turns"]); per_session[sid]["low"] += T["x1e6"] or 0
@@ -252,7 +245,6 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
         if ps and ps["failures"]:
             li["failure_signals"] = sorted(set(li["failure_signals"]) | ps["failures"]); li["failure_type"] = li["failure_type"] or li["failure_signals"][0]
 
-    # ---- timeline: mistakes by day (2B.9) ----
     days = _day_list(s_ms, e_ms) if scope.kind != "session" else sorted({behavior.day_pt(T["ts_ms"]) for T in turn_by_key.values()} | {e["day_pt"] for e in episodes})
     by_day = {d: dict(day_pt=d, usd=0, high_usd=0, unmeasured_n=0, user_minutes=0.0, turns_n=0, by_pattern=collections.Counter(), outbound_incidents=0, top_examples=[]) for d in days}
     key_pats = collections.defaultdict(set)
@@ -277,7 +269,6 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
     for d in by_day.values():
         d["usd"] = costs.usd(d["usd"]); d["high_usd"] = costs.usd(d["high_usd"]); d["user_minutes"] = round(d["user_minutes"], 1)
         d["by_pattern"] = {p: costs.usd(v) for p, v in d["by_pattern"].items()}
-    # stable mistake ids for flagged-turn clusters (consecutive flagged turns in one session)
     clusters = []
     for sid, S in sessions.items():
         run = []
@@ -288,14 +279,13 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
     mistake_ids = [dict(mistake_id=mistake_id(sid, r[0]["key"]), content_session_id=sid, ts_pt=behavior.pt_iso(r[0]["ts_ms"]), turns_n=len(r),
                         usd=costs.usd(sum(T["x1e6"] or 0 for T in r)), patterns=sorted(set().union(*[key_pats.get(T["key"], set()) for T in r]))) for sid, r in clusters]
 
-    # ---- rule effectiveness (2B.10) ----
     rule_rows = rules.effectiveness(episodes, msgs, s_ms, e_ms, rules_dir=rules_dir)
 
     outbound = dict(incidents=sum(1 for f in flags if f["pattern"] == "P9_bad_outbound"), recipients=sum(f.get("recipients") or 0 for f in flags if f["pattern"] == "P9_bad_outbound"), user_minutes=None)
     user_known = [e["user_minutes"] for e in episodes if e["user_minutes"] is not None]
     unmatched_x1e6 = sum(turn_by_key[k]["x1e6"] or 0 for k in union if next(s for s, S in sessions.items() if k in S["turns"]) not in session_projects)
     spend = dict(mistakes_estimated_usd=costs.usd(low_x1e6), mistakes_label="ESTIMATED", mistakes_basis=MISTAKES_BASIS, mistakes_turns_n=len(union),
-                 mistakes_unmatched_usd=costs.usd(unmatched_x1e6),   # waste inside transcripts that matched no memindex session (no line item)
+                 mistakes_unmatched_usd=costs.usd(unmatched_x1e6),
                  mistakes_episodes_n=len(episodes), mistakes_unmeasured_n=unmeasured_n, mistakes_user_minutes=round(sum(user_known), 1), mistakes_user_minutes_known_n=len(user_known),
                  mistakes_high_usd=costs.usd(high_x1e6), mistakes_high_label=UPPER_LABEL)
     block = dict(patterns=pats, outbound=outbound, episodes=[{k: v for k, v in e.items() if k != "wasted_keys"} for e in episodes],
@@ -310,7 +300,6 @@ def run(db, scope, window_block, pricer, session_projects, items, classify=None,
                  unconfirmed=dict(P1_candidates=[dict(content_session_id=f["session"], ts_pt=behavior.pt_iso(f["ts_ms"]), excerpt=f["excerpt"]) for f in flags if f.get("unconfirmed")][:50]),
                  default_model=dm, scan=scan_stats, mistake_clusters=mistake_ids, prompt_rows_n=len(prompt_rows),
                  not_in_mistakes_line="session-level keyword failure signals with no turn span stay in Details (2B.9)")
-    # raw material for behavior.json (Phase 8.5 spot-check); scrubbed excerpts only, no turn keys
     raw = dict(flags=[dict(pattern=f["pattern"], session=f["session"], ts_pt=behavior.pt_iso(f["ts_ms"]) if f.get("ts_ms") else None, excerpt=f["excerpt"], basis=f["basis"],
                            label_source=f["label_source"], unconfirmed=bool(f.get("unconfirmed"))) for f in flags],
                user_turns=[dict(session=sid, ts_pt=behavior.pt_iso(m["ts_ms"]), author=m["author"], source=m["source"], excerpt=behavior.scrub(m["text"])) for sid, ms in msgs.items() for m in ms],

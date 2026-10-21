@@ -6,7 +6,6 @@ import { SessionCardMenu } from './SessionCardMenu';
 interface SessionCardProps {
   session: SessionCatalogEntry;
   onOpen: () => void;
-  /** Deletes the session; rejects with a user-facing reason when the worker refuses. */
   onDelete: () => Promise<void>;
 }
 

@@ -5,10 +5,6 @@ import { join } from 'path';
 import { spawnSync } from 'child_process';
 import { buildShellCommand } from '../../src/build/hook-shell-template.js';
 
-// Issue #4121: the PATH prelude every Claude Code hook starts with forked ls,
-// sed, sort and tail to find the newest nvm node, even when nvm is not
-// installed. On Windows that is ~3.5s of process start-up per tool call.
-
 const command = buildShellCommand({
   host: 'claude-code',
   requireFile: 'bun-runner.js',

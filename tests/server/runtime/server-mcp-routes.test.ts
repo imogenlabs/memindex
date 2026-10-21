@@ -1,12 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Phase 8 — verifies the new /v1/memories, /v1/search, /v1/context, and
-// /v1/jobs/:id REST endpoints behave the way the MCP `observation_*` tools
-// expect, and verifies the ServerClient (which the MCP tools use) hits
-// those endpoints end-to-end.
-//
-// Postgres-gated: requires MEMINDEX_TEST_POSTGRES_URL.
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { Server } from '../../../src/services/server/Server.js';
@@ -83,7 +74,6 @@ describe('Phase 8 MCP-backing REST endpoints (/v1/memories, /v1/search, /v1/cont
       pool: pool as never,
       queueManager: new DisabledServerQueueManager('disabled in tests'),
       authMode: 'api-key',
-      // Capture-only queue stub so /v1/events succeeds without BullMQ.
       getEventQueue: () => ({
         async add() {},
         async getJob() { return null; },
@@ -137,7 +127,6 @@ describe('Phase 8 MCP-backing REST endpoints (/v1/memories, /v1/search, /v1/cont
     const obsCount = await pool.query(`SELECT count(*)::int AS n FROM observations`);
     expect(obsCount.rows[0]?.n).toBe(1);
 
-    // Anti-pattern guard: /v1/memories MUST NOT create a generation job.
     const after = await pool.query(`SELECT count(*)::int AS n FROM observation_generation_jobs`);
     expect(after.rows[0]?.n).toBe(before.rows[0]?.n);
   });
@@ -156,7 +145,6 @@ describe('Phase 8 MCP-backing REST endpoints (/v1/memories, /v1/search, /v1/cont
     const eventRows = await pool.query(`SELECT id, project_id FROM agent_events`);
     expect(eventRows.rows).toHaveLength(1);
 
-    // The outbox row should exist because ?generate defaults to true.
     const jobRows = await pool.query(
       `SELECT id, source_type, status FROM observation_generation_jobs WHERE source_type = 'agent_event'`,
     );
@@ -165,7 +153,6 @@ describe('Phase 8 MCP-backing REST endpoints (/v1/memories, /v1/search, /v1/cont
   });
 
   it('observation_search path: POST /v1/search returns FTS-ranked observations from PostgresObservationRepository', async () => {
-    // Seed two observations directly via REST so we exercise the same write path.
     const c = buildClient();
     await c.addObservation({ projectId, content: 'Refactored authentication middleware to use JWT verification', kind: 'manual' });
     await c.addObservation({ projectId, content: 'Fixed flaky test in payment processing', kind: 'manual' });
@@ -186,7 +173,6 @@ describe('Phase 8 MCP-backing REST endpoints (/v1/memories, /v1/search, /v1/cont
     const result = await c.contextObservations({ projectId, query: 'deployment', limit: 5 });
     expect(result.observations.length).toBeGreaterThanOrEqual(2);
     expect(result.context).toContain('deployment pipeline');
-    // Context joins observations with a blank line.
     expect(result.context.split('\n\n').length).toBeGreaterThanOrEqual(2);
   });
 
@@ -205,7 +191,6 @@ describe('Phase 8 MCP-backing REST endpoints (/v1/memories, /v1/search, /v1/cont
     expect(status.generationJob.id).toBe(jobId);
     expect(status.generationJob.status).toBe('queued');
 
-    // Compare with the raw HTTP response — same payload contract.
     const raw = await fetch(`http://127.0.0.1:${port}/v1/jobs/${encodeURIComponent(jobId!)}`, {
       headers: { Authorization: `Bearer ${apiKeyRaw}` },
     });
@@ -226,7 +211,6 @@ describe('Phase 8 MCP-backing REST endpoints (/v1/memories, /v1/search, /v1/cont
   });
 
   it('cross-tenant request to /v1/search is rejected', async () => {
-    // Create a foreign project under a different team.
     const otherTeam = await storage.teams.create({ name: 'foreign' });
     const otherProject = await storage.projects.create({ teamId: otherTeam.id, name: 'foreign-p' });
 
@@ -237,7 +221,6 @@ describe('Phase 8 MCP-backing REST endpoints (/v1/memories, /v1/search, /v1/cont
     } catch (error) {
       caught = error;
     }
-    // The api-key is scoped to `projectId`; foreign access yields 403.
     expect(String(caught)).toContain('403');
   });
 });

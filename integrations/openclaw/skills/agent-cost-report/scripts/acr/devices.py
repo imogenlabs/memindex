@@ -41,7 +41,7 @@ def export(label, usage_doc, outdir, window_block, live_db=None):
         except OSError: pass
     doc = dict(device=label, host_label=platform.node(), exported_at_pt=period.now_pt().strftime("%Y-%m-%d %H:%M PT"), window=window_block,
                rows=rows, sessions=sessions, contents="usage rows (ids, timestamps, token counts, model names) and the local session id map; no text",
-               behavior_export=None)   # per-session pattern counts / episode windows may be added later (plan 5.2, numbers only)
+               behavior_export=None)
     assert not any(k in r for r in rows for k in FORBIDDEN)
     path = os.path.join(outdir, f"device-usage-{label}.json")
     with open(path, "w", encoding="utf-8") as fh: json.dump(doc, fh)
@@ -63,13 +63,13 @@ def merge(rows, exports, sess, window_block):
     by_mem = {mid: v["content_session_id"] for mid, v in sess.items()}
     by_cs = {v["content_session_id"] for v in sess.values()}
     seen = {(r["session"], r["ts"], r["input"], r["output"], r["cache_read"]) for r in rows}
-    S, E = window_block.get("start_epoch_ms"), window_block.get("end_epoch_ms")           # None for a --session run (no period)
+    S, E = window_block.get("start_epoch_ms"), window_block.get("end_epoch_ms")
     out = []
     for d in exports:
         label = d["device"]; mem_by_cs = {v["content_session_id"]: mid for mid, v in d["sessions"].items()}
         joined = unmatched = dup = outside = 0
         for r in d["rows"]:
-            if S is not None and not (S <= _ts_ms(r["ts"]) < E): outside += 1; continue    # a wrong-period export never inflates the headline
+            if S is not None and not (S <= _ts_ms(r["ts"]) < E): outside += 1; continue
             cs = r["session"]; mid = mem_by_cs.get(cs)
             if mid in by_mem: cs2 = by_mem[mid]; joined += 1
             elif cs in by_cs: cs2 = cs; joined += 1

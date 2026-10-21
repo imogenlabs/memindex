@@ -6,17 +6,6 @@ import { OpenRouterProvider } from '../../../../src/services/worker/OpenRouterPr
 import { paths } from '../../../../src/shared/paths.js';
 import { logger } from '../../../../src/utils/logger.js';
 
-/**
- * An account key from upstream's retired hosted service must never be sent to
- * any host, and that service's host must never be called.
- *
- * The settings API (the viewer) writes MEMINDEX_OPENROUTER_BASE_URL straight
- * into settings.json, and the viewer posts the masked key back unchanged, so a
- * base-URL edit leaves the old key paired with the new host. These tests make
- * the edit through the real POST handler and then watch the wire of the real
- * provider's request path.
- */
-
 const RETIRED_BASE_URL = 'https://cmem.ai/api/inference/v1';
 const RETIRED_KEY = 'cm_pro_0123456789abcdef01234567';
 const PERSONAL_KEY = 'sk-or-v1-personal-test-key';
@@ -30,7 +19,6 @@ const ENV_KEYS = [
   'OPENROUTER_BASE_URL',
 ] as const;
 
-/** The mask GET /api/settings returns, which the viewer posts back as-is. */
 function viewerMask(value: string): string {
   return value.length <= 4 ? '*'.repeat(value.length) : `${'*'.repeat(value.length - 4)}${value.slice(-4)}`;
 }
@@ -121,8 +109,6 @@ describe('a retired hosted-service setup edited through the viewer', () => {
     ['a lookalike host', 'https://cmem.ai.attacker.example/api/inference/v1'],
     ['the default openrouter.ai endpoint', ''],
   ])('never sends the retired key to %s after a base-URL change', async (_label, newBaseUrl) => {
-    // Exactly what the viewer's Save does: the edited field plus the masked
-    // key echoed back from GET, which the API treats as "unchanged".
     postSettings({
       MEMINDEX_OPENROUTER_BASE_URL: newBaseUrl,
       MEMINDEX_OPENROUTER_API_KEY: viewerMask(RETIRED_KEY),

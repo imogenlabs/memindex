@@ -16,7 +16,6 @@ type CapturedRequest = {
 
 type Reply = { status?: number; body?: Record<string, unknown> };
 
-// Records every request; `replyFor` decides the response per path (default 200 {}).
 function installFetchCapture(
   requests: CapturedRequest[],
   replyFor: (path: string) => Reply = () => ({}),
@@ -34,19 +33,12 @@ function installFetchCapture(
   }) as typeof fetch;
 }
 
-// Flush every pending microtask. The compact/shutdown summaries are detached
-// chains (void pendingInit.then(...) -> fetch -> .then), so counting individual
-// `await Promise.resolve()` calls is fragile; this suite uses no wall-clock
-// sleeps.
 async function drainMicrotasks(): Promise<void> {
   for (let index = 0; index < 40; index += 1) {
     await Promise.resolve();
   }
 }
 
-// Same capture as installFetchCapture, except /api/sessions/init hangs until
-// releaseInit() is called (then answers `initReply`), so a test can observe
-// exactly what the hook sends while session init is still in flight.
 function installDeferredInitCapture(
   requests: CapturedRequest[],
   initReply: Record<string, unknown> = {},
@@ -69,8 +61,6 @@ function installDeferredInitCapture(
   return { releaseInit };
 }
 
-// Records each request as it is sent; each init reply is held until
-// releaseNextInit() answers the oldest one still waiting.
 function installHeldInitCapture(requests: CapturedRequest[]): { releaseNextInit: () => void } {
   const heldInits: Array<() => void> = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -86,8 +76,6 @@ function installHeldInitCapture(requests: CapturedRequest[]): { releaseNextInit:
   return { releaseNextInit: () => heldInits.shift()?.() };
 }
 
-// The breaker is module state: once its 30 s window has passed, one
-// successful request closes it again for the tests that follow.
 async function closeBreaker(handlers: Record<string, HookHandler>): Promise<void> {
   const afterTheBreakerWindow = Date.now() + 31_000;
   const nowSpy = spyOn(Date, 'now').mockReturnValue(afterTheBreakerWindow);
@@ -116,7 +104,6 @@ describe('OMP MemIndex hook', () => {
 
   beforeEach(() => {
     for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
-    // Each test reads settings.json from its own data dir.
     dataDir = mkdtempSync(join(tmpdir(), 'omp-hook-data-'));
     getOrCreateWorkerSecret(dataDir);
     process.env.MEMINDEX_DATA_DIR = dataDir;
@@ -257,7 +244,6 @@ describe('OMP MemIndex hook', () => {
     await handlers.session_start?.();
     await handlers.before_agent_start?.({ prompt: 'secret work' }, { cwd: '/tmp/omp-excluded' });
     await drainMicrotasks();
-    // Once the worker says the checkout is excluded, nothing more is sent.
     await handlers.tool_result?.({ toolName: 'read', content: 'secret file' }, { cwd: '/tmp/omp-excluded' });
     await handlers.before_agent_start?.({ prompt: 'more secret work' }, { cwd: '/tmp/omp-excluded' });
     await handlers.session_shutdown?.();
@@ -296,8 +282,6 @@ describe('OMP MemIndex hook', () => {
     await handlers.before_agent_start?.({ prompt: 'the real prompt' }, { cwd: '/tmp/omp-tool-first' });
     await drainMicrotasks();
 
-    // A prompt-less init would pin the session to "[media prompt]" and, being
-    // the only init, keep the real prompt from ever being recorded.
     expect(requests.map(request => request.path)).toEqual(['/api/sessions/observations', '/api/sessions/init']);
     expect(requests[1]?.body).toMatchObject({
       contentSessionId: requests[0]?.body.contentSessionId,
@@ -306,9 +290,6 @@ describe('OMP MemIndex hook', () => {
   });
 
   it('bounds every worker request with a timeout that counts as a breaker failure (R5-7)', async () => {
-    // Every request's timeout has already elapsed: fetch rejects with the
-    // signal's reason, as it does for a hung worker. A request with no signal
-    // could never be cut short.
     const timeouts: number[] = [];
     const timeoutSpy = spyOn(AbortSignal, 'timeout').mockImplementation((milliseconds: number) => {
       timeouts.push(milliseconds);
@@ -325,8 +306,6 @@ describe('OMP MemIndex hook', () => {
 
     try {
       await handlers.session_start?.();
-      // A tool result before any prompt posts at once; the prompt's init and
-      // the context fetch follow.
       await handlers.tool_result?.({ toolName: 'read', content: 'x' }, cwd);
       await drainMicrotasks();
       await handlers.before_agent_start?.({ prompt: 'p' }, cwd);
@@ -336,7 +315,6 @@ describe('OMP MemIndex hook', () => {
       expect(paths).toEqual(['/api/sessions/observations', '/api/sessions/init', '/api/context/inject']);
       expect(timeouts).toEqual([5_000, 5_000, 5_000]);
 
-      // Three timeouts opened the breaker: the next model call skips the worker.
       expect(await handlers.context?.(conversation, cwd)).toBeUndefined();
       expect(paths).toHaveLength(3);
     } finally {
@@ -356,7 +334,6 @@ describe('OMP MemIndex hook', () => {
     await handlers.tool_result?.({ toolName: 'read', content: 'x' }, cwd);
     await drainMicrotasks();
 
-    // Sent anyway, it would land under a prompt the worker never recorded.
     expect(requests.map(request => request.path)).toEqual(['/api/sessions/init']);
   });
 
@@ -388,8 +365,6 @@ describe('OMP MemIndex hook', () => {
     await handlers.session_shutdown?.();
     await drainMicrotasks();
 
-    // The second init waits for the first reply, so the worker can never
-    // record the prompts out of order.
     expect(requests.map(request => request.body.prompt)).toEqual(['first']);
 
     releaseNextInit();
@@ -409,8 +384,6 @@ describe('OMP MemIndex hook', () => {
     const paths: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       paths.push(new URL(String(input)).pathname);
-      // Headers arrive, then the body fails, as when the timeout aborts it
-      // mid-read.
       const stalledBody = new ReadableStream({
         start(controller) {
           controller.error(new DOMException('The operation timed out.', 'TimeoutError'));
@@ -430,8 +403,6 @@ describe('OMP MemIndex hook', () => {
       await handlers.session_shutdown?.();
       await drainMicrotasks();
 
-      // Three failed inits opened the breaker before the fourth, and a session
-      // with no recorded prompt is never summarized.
       expect(paths).toEqual(['/api/sessions/init', '/api/sessions/init', '/api/sessions/init']);
     } finally {
       await closeBreaker(handlers);
@@ -480,8 +451,6 @@ describe('OMP MemIndex hook', () => {
     await handlers.session_shutdown?.();
     await drainMicrotasks();
 
-    // Request order, not sort order: session ids are random, so only the order
-    // the inits were sent in says which session came before the compaction.
     const initSessions = requests
       .filter(request => request.path === '/api/sessions/init')
       .map(request => String(request.body.contentSessionId));
@@ -539,9 +508,6 @@ describe('OMP MemIndex hook', () => {
     await handlers.before_agent_start?.({ prompt: 'first' }, { cwd });
     await handlers.agent_end?.({ messages: [{ role: 'assistant', content: 'first answer' }] });
     await handlers.context?.({ messages: [] }, { cwd });
-    // OMP's reload() calls switchSession(this.sessionFile): session_switch fires
-    // with the open file as previousSessionFile, after the session manager
-    // already points at that same file.
     await handlers.session_switch?.(
       { reason: 'resume', previousSessionFile: '/owned/s.jsonl' },
       { cwd, sessionManager: { getSessionFile: () => '/owned/s.jsonl' } },
@@ -554,7 +520,6 @@ describe('OMP MemIndex hook', () => {
     expect(inits.map(request => request.body.prompt)).toEqual(['first', 'second']);
     expect(new Set(inits.map(request => request.body.contentSessionId)).size).toBe(1);
     expect(requests.filter(request => request.path === '/api/sessions/summarize')).toEqual([]);
-    // Same session, same cwd: the cached context is still valid.
     expect(requests.filter(request => request.path === '/api/context/inject')).toHaveLength(1);
   });
 
@@ -603,9 +568,6 @@ describe('OMP MemIndex hook', () => {
     await handlers.session_shutdown?.();
     await drainMicrotasks();
 
-    // Init is still in flight, so nothing may have been sent to the worker yet:
-    // a summarize arriving first makes the worker INSERT the sdk_sessions row
-    // with an empty user_prompt.
     expect(requests.map(request => request.path)).toEqual([]);
 
     releaseInit();
@@ -626,7 +588,7 @@ describe('OMP MemIndex hook', () => {
     const agentDir = mkdtempSync(join(tmpdir(), 'omp-agent-dir-'));
     const saved = { agent: process.env.PI_CODING_AGENT_DIR, dev: process.env.MEMINDEX_DEV_HOOK_SOURCE };
     process.env.PI_CODING_AGENT_DIR = agentDir;
-    process.env.MEMINDEX_DEV_HOOK_SOURCE = '1'; // resolve the hook from this checkout
+    process.env.MEMINDEX_DEV_HOOK_SOURCE = '1';
     try {
       const { installOmpHooks, uninstallOmpHooks } = await import('../src/services/integrations/OmpHooksInstaller.js');
       const destination = join(agentDir, 'hooks', 'pre', 'memindex.ts');

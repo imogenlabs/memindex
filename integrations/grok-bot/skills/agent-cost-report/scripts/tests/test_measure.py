@@ -70,21 +70,21 @@ class Bucket(unittest.TestCase):
         return period.resolve_window(start, end).block()
 
     def test_weekly_bucket_covers_window(self):
-        w = self.window("2026-09-22", "2026-09-24")                         # Tue-Wed PT, inside the UTC week of Mon 21 Sep
+        w = self.window("2026-09-22", "2026-09-24")
         b = measure.bucket_rule(self.measured(dt.datetime(2026, 9, 25, 12, 0, tzinfo=UTC)), w)
         self.assertEqual((b["bucket"], b["usd"], b["covers_window"]), ("usage_weekly", 42.25, True)); self.assertIn("week Mon 21 Sep", b["label"]); self.assertIsNone(b["note"])
 
     def test_window_not_finished_is_reference_only(self):
-        w = self.window("2026-09-22", "2026-09-27")                         # ends after "now"
+        w = self.window("2026-09-22", "2026-09-27")
         b = measure.bucket_rule(self.measured(dt.datetime(2026, 9, 25, 12, 0, tzinfo=UTC)), w)
         self.assertFalse(b["covers_window"]); self.assertIn("shown for reference", b["note"])
 
     def test_window_before_week_uses_month_or_reference(self):
-        w = self.window("2026-09-18", "2026-09-26")                         # starts before Mon 21 Sep UTC; month bucket (Sep 1) covers it once now >= end
+        w = self.window("2026-09-18", "2026-09-26")
         b = measure.bucket_rule(self.measured(dt.datetime(2026, 9, 27, 12, 0, tzinfo=UTC)), w)
         self.assertEqual((b["bucket"], b["usd"], b["covers_window"]), ("usage_monthly", 99.0, True))
-        self.assertEqual(b["label"], "OpenRouter measured, current UTC month Tue 1 Sep – now")   # unpadded day, no "%-d" (Windows rejects it)
-        w2 = self.window("2026-08-28", "2026-09-02")                        # crosses the month boundary: reference only
+        self.assertEqual(b["label"], "OpenRouter measured, current UTC month Tue 1 Sep – now")
+        w2 = self.window("2026-08-28", "2026-09-02")
         b2 = measure.bucket_rule(self.measured(dt.datetime(2026, 9, 27, 12, 0, tzinfo=UTC)), w2)
         self.assertFalse(b2["covers_window"])
 
@@ -94,12 +94,12 @@ class Bucket(unittest.TestCase):
         measure.apply(d, dict(status="unavailable")); self.assertEqual((d["spend"]["agent_measured_usd"], d["spend"]["measured_status"]), (None, "unavailable"))
         measure.apply(d, dict(status="error", http_status=500)); self.assertIsNone(d["spend"]["agent_measured_usd"]); self.assertIn("error", d["spend"]["measured_status"])
         h = render.page(d); self.assertIn("Measured provider spend: unavailable", h); self.assertNotIn("$0.00<span class=\"est meas\"", h)
-        fetched = dt.datetime(2026, 10, 2, 12, 0, tzinfo=UTC)               # month bucket Oct 1 does not cover a Sep window: reference only
+        fetched = dt.datetime(2026, 10, 2, 12, 0, tzinfo=UTC)
         measure.apply(d, self.measured(fetched), now=fetched)
         self.assertIsNone(d["spend"]["agent_measured_usd"]); self.assertIn("reference", d["spend"]["measured_status"])
         h = render.page(d); self.assertIn("shown for reference", h); self.assertIn("MEASURED", h)
         for li in d["line_items"]: self.assertEqual(li["cost_basis"] in ("estimated_usage", "extrapolated"), True)
-        fetched = dt.datetime(2026, 9, 27, 12, 0, tzinfo=UTC)               # Sep month bucket covers the Sep 18-25 window
+        fetched = dt.datetime(2026, 9, 27, 12, 0, tzinfo=UTC)
         measure.apply(d, self.measured(fetched), now=fetched)
         self.assertEqual((d["spend"]["agent_measured_usd"], d["spend"]["measured_status"]), (99.0, "ok (period bucket)"))
         h = render.page(d); self.assertGreaterEqual(h.count("MEASURED"), 1); self.assertIn("note-taker calls", h); self.assertIn("$99.00", h)

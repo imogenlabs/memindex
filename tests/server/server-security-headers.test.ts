@@ -1,9 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// #2572 — the server runtime must emit hardening response headers. The worker
-// (loopback-only) leaves them off. We assert the opt-in `securityHeaders`
-// option installs the headers on every response and is absent by default.
-
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { logger } from '../../src/utils/logger.js';
 import { Server, type ServerOptions } from '../../src/services/server/Server.js';
@@ -29,7 +23,7 @@ describe('Server security headers (#2572)', () => {
     spies.forEach(s => s.mockRestore());
     spies = [];
     if (server?.getHttpServer()) {
-      try { await server.close(); } catch { /* ignore */ }
+      try { await server.close(); } catch { }
     }
     server = null;
   });

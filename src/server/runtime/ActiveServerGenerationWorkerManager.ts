@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { Job } from 'bullmq';
 import { logger } from '../../utils/logger.js';
 import { PostgresAuthRepository } from '../../storage/postgres/auth.js';
@@ -15,25 +13,13 @@ import type {
   ServerGenerationWorkerManager,
 } from './types.js';
 
-// ActiveServerGenerationWorkerManager wires a BullMQ Worker (per the
-// 'event' queue) to a ProviderObservationGenerator. Concurrency defaults to
-// 1 per the plan (line 80–86) so retries observe a single inflight provider
-// call per server. autorun:false / explicit run() is enforced by
-// ServerJobQueue.start.
-//
-// This class is wired in only when both a queue manager AND a configured
-// provider are present. create-server-service keeps the disabled
-// adapter otherwise so the server can boot without provider credentials.
-
 const STALE_LOCK_MULTIPLIER = 3;
 
 export interface ActiveServerGenerationWorkerManagerOptions {
   pool: PostgresPool;
   queueManager: ActiveServerQueueManager;
-  // Absent when no model is configured: only the reindex lane runs then.
   provider?: ServerGenerationProvider | undefined;
   workerId?: string;
-  // Test seam: replace the generator with a stub.
   generatorFactory?: (
     pool: PostgresPool,
     provider: ServerGenerationProvider,
@@ -64,12 +50,6 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
           });
   }
 
-  /**
-   * Attach BullMQ Worker to the 'event' queue. Per BullMQ docs we use
-   *   new Worker(queueName, processor, { concurrency, autorun })
-   * via ServerJobQueue.start(...). Errors are surfaced through the queue
-   * wrapper's worker.on('error', ...) listener.
-   */
   start(): void {
     if (this.started) return;
     const generator = this.generator;
@@ -86,13 +66,7 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
       }
     };
     if (generator) this.options.queueManager.start('event', dispatcher);
-    // Phase 6: wire the summary lane alongside the event lane. Concurrency
-    // defaults to 1 per ServerJobQueue config (per the plan), and the same
-    // ProviderObservationGenerator dispatches on job.data.source_type via the
-    // outbox row reload inside lockOutbox+process.
     if (generator) this.options.queueManager.start('summary', dispatcher);
-    // The reindex lane never calls the provider, so it has its own processor
-    // and a slow provider on the other lanes cannot hold it up.
     const reindexer = new ReindexObservationProcessor({ pool: this.options.pool, workerId: this.workerId });
     this.options.queueManager.start('reindex', async (job: Job<ServerGenerationJobPayload>) => {
       try {
@@ -106,10 +80,6 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
       }
     });
 
-    // Phase 12 — audit stalled events directly. Phase 11's audit chain now
-    // covers the operator and provider lifecycle; stalled jobs come from
-    // BullMQ runtime not the HTTP boundary, so we wire them in here. Best-
-    // effort: a missing/unscoped audit MUST NOT crash the worker.
     for (const lane of ['event', 'summary', 'reindex'] as const) {
       try {
         const queue = this.options.queueManager.getQueue(lane);
@@ -129,14 +99,6 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
     this.started = true;
   }
 
-  // A row is stale once its lock is several BullMQ lock durations old: by
-  // then BullMQ has long since declared the job stalled, so no live worker
-  // still holds it. Sweep once at boot (the case a crash leaves behind) and
-  // then every lock duration.
-  //
-  // The threshold also never drops below one full provider call plus a lock
-  // duration, so a live but slow provider.generate() can't be reclaimed even
-  // if the lock duration is tuned down.
   private startStaleSweep(): void {
     const lockDurationMs = this.options.queueManager.getQueue('event').getLockDurationMs();
     const staleAfterMs = Math.max(
@@ -150,7 +112,6 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
   }
 
   private async sweepStaleJobs(staleAfterMs: number): Promise<void> {
-    // A slow sweep must not overlap the next tick.
     if (this.staleSweepInFlight || this.closed) return;
     this.staleSweepInFlight = true;
     try {
@@ -168,10 +129,6 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
     }
   }
 
-  // Phase 12 — write a `generation_job.stalled` audit row. We look up the
-  // outbox row by BullMQ jobId (== bullmq_job_id column) so team/project
-  // scope is correct on the audit row even when the original API key
-  // metadata is unavailable (BullMQ retries can outlive a session).
   private async auditStalledJob(bullmqJobId: string, lane: ServerGenerationJobKind): Promise<void> {
     try {
       await this.writeStalledJobAuditRow(bullmqJobId, lane);
@@ -183,8 +140,6 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
     }
   }
 
-  // Look up the outbox row by BullMQ jobId and, when found, write the
-  // `generation_job.stalled` audit row scoped to that row's team/project.
   private async writeStalledJobAuditRow(
     bullmqJobId: string,
     lane: ServerGenerationJobKind,
@@ -234,8 +189,5 @@ export class ActiveServerGenerationWorkerManager implements ServerGenerationWork
     if (this.closed) return;
     this.closed = true;
     if (this.staleSweepTimer) clearInterval(this.staleSweepTimer);
-    // The underlying Worker is owned by ServerJobQueue.close() (driven by
-    // the queue manager). We do not double-close here; the queue manager's
-    // close cascade handles it.
   }
 }

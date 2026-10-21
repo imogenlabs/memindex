@@ -1,10 +1,3 @@
-/**
- * Endless Mode at SessionStart, end to end: the real SessionStart handler, the
- * real render route on a real HTTP server, a real SQLite store and real files
- * in temp dirs. The only stand-in is how the hook finds the worker:
- * executeWithWorkerFallback forwards to the test server instead of
- * discovering (and possibly starting) a worker on this machine.
- */
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import express from 'express';
 import { once } from 'events';
@@ -29,7 +22,6 @@ import {
   writeTranscript,
 } from './transcript-fixture.js';
 
-// Snapshot the real namespaces before mocking (see context-session-start.test.ts).
 const realHookSettingsSnapshot = { ...realHookSettings };
 const realOauthTokenSnapshot = { ...realOauthToken };
 const realProjectNameSnapshot = { ...realProjectName };
@@ -83,7 +75,6 @@ mock.module('../../src/shared/worker-utils.js', () => ({
   getViewerBaseUrl: () => 'http://127.0.0.1:38777',
   getViewerSshTunnelHint: () => '',
   consumeWorkerOutageNotice: async () => null,
-  // Only the PreCompact regression forwards nudges, always to its own server.
   workerHttpRequest: async (url: string, options: { method?: string; body?: string } = {}) => {
     if (!forwardSpoolRequests) throw new Error('no worker in this test');
     return fetch(`${baseUrl}${url}`, {
@@ -103,7 +94,6 @@ let store: SessionStore;
 let server: Server;
 let app: express.Express;
 let transcriptPath: string;
-// Bottles live in the run's shared data dir, so every test gets its own session.
 let sid: string;
 
 beforeEach(async () => {
@@ -117,8 +107,6 @@ beforeEach(async () => {
   transcriptPath = join(claudeConfigDir, 'projects', '-work-app', `${sid}.jsonl`);
   app = express();
   app.use(express.json());
-  // Bottles go to the run's data dir (tests/preload.ts points it at a temp dir),
-  // the same place the SessionEnd hook archives from.
   new BottleRoutes({ getSessionStore: () => store } as any, { claudeConfigDir }).setupRoutes(app);
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -212,8 +200,6 @@ describe('Endless Mode end to end: compact → render → pointer', () => {
         queueSummarize: (id: number, text: string) => {
           expect(text).toBe('Preview works; continue with the import transaction.');
           const messageId = buffer.enqueue(id, { type: 'summarize', last_assistant_message: text });
-          // Hold only the provider. Real ingest, handoff, storage and buffer
-          // confirmation follow production order.
           generation = releaseGeneration.promise.then(() => {
             generated++;
             store.storeSummary(memorySessionId, 'app', {
@@ -248,7 +234,6 @@ describe('Endless Mode end to end: compact → render → pointer', () => {
       expect(await hook).toMatchObject({ continue: true, exitCode: 0 });
       expect(store.db.query('SELECT COUNT(*) AS n FROM session_summaries').get()).toEqual({ n: 1 });
 
-      // Stop and a later manual /compact must reuse the drained confirmation.
       await summarizeHandler.execute({
         ...claudeCodeAdapter.normalizeInput({ session_id: sid, cwd: '/work/app', transcript_path: transcriptPath, hook_event_name: 'Stop' }),
         platform: 'claude-code',
@@ -261,8 +246,6 @@ describe('Endless Mode end to end: compact → render → pointer', () => {
       });
       expect(generated).toBe(1);
 
-      // Prove the continuation comes from the saved summary even when the
-      // original transcript cannot supply the assistant's words anymore.
       renameSync(transcriptPath, `${transcriptPath}.captured`);
       const result = await sessionStart('compact');
       expect(result.hookSpecificOutput?.additionalContext).toContain('Current task: Continue with the import transaction');
@@ -346,7 +329,6 @@ describe('Endless Mode on /clear', () => {
     expect(existsSync(bottlePath)).toBe(true);
     calls.length = 0;
 
-    // /clear: Claude Code ends the old session (SessionEnd, reason "clear")...
     const { sessionEndHandler } = await import('../../src/cli/handlers/session-end.js');
     const ended = await sessionEndHandler.execute({ sessionId: sid, cwd: '/work/app', platform: 'claude-code', reason: 'clear' });
     expect(ended.exitCode ?? 0).toBe(0);
@@ -354,7 +336,6 @@ describe('Endless Mode on /clear', () => {
     const archived = readdirSync(join(bottlesDir(), 'archive')).filter(name => name.endsWith(`-${sid}.md`));
     expect(archived).toHaveLength(1);
 
-    // ...and starts a new one (SessionStart, source "clear"), which keeps today's timeline.
     const result = await sessionStart('clear', '99999999-2222-4333-8444-555555555555');
     expect(renderCalls()).toEqual([]);
     expect(result.hookSpecificOutput?.additionalContext).toBe(TIMELINE);
@@ -405,8 +386,6 @@ describe('Endless Mode pointer for a long record', () => {
     const tail = lines.slice(start - 1);
     expect(tail.join('\n').length).toBeLessThanOrEqual(BOTTLE_FIRST_READ_CHARS);
     expect(lines.slice(start - 2).join('\n').length + 1).toBeGreaterThan(BOTTLE_FIRST_READ_CHARS);
-    // A last message bigger than the budget is still where the read starts,
-    // not the closing separator after it.
     expect(tailStartLine(['short', 'y'.repeat(BOTTLE_FIRST_READ_CHARS * 2), '', '---', ''])).toBe(2);
   });
 });

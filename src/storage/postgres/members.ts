@@ -1,17 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Team membership — invites, joining, role changes, removal and key
-// revocation. Every change that matters runs in one transaction with the team
-// row locked first, so two admins acting at once cannot both pass the "is this
-// the last owner?" check, and the audit row commits with the change it records.
-//
-// Role rules live in src/server/auth/permissions.ts (who may call these at
-// all). The rules here are the ones that depend on the people involved:
-//   - you may only grant, change or remove roles up to your own
-//     (an admin cannot invite, promote to, demote or remove an owner);
-//   - the last owner of a team cannot be demoted or removed;
-//   - removing a member revokes every key they hold in that team.
-
 import { createHash, randomBytes } from 'crypto';
 import type { PostgresPool, PostgresPoolClient } from './pool.js';
 import { withPostgresTransaction } from './pool.js';
@@ -25,18 +11,12 @@ function rank(role: PostgresTeamRole): number {
   return ROLE_ORDER.indexOf(role);
 }
 
-/** Who is acting, as the auth guard resolved them. */
 export interface MemberActor {
   teamId: string;
   userId: string | null;
   role: PostgresTeamRole;
   apiKeyId: string | null;
   requestId?: string | null;
-  /**
-   * Whether a role may still perform the request's action. The guard checked
-   * it when the request arrived; each change re-reads the actor's role under
-   * the team lock and asks again, so a demotion that lands in between counts.
-   */
   allows: (role: PostgresTeamRole) => boolean;
 }
 
@@ -158,17 +138,9 @@ export class PostgresMembersRepository {
     });
   }
 
-  /**
-   * Redeem an invite token. The claim is one UPDATE that only matches an
-   * unused, unexpired token, so a token works once even under a race. The
-   * new member gets their first key; its scopes are read+write and their
-   * ROLE decides what it can do, so a later role change applies to it fully.
-   */
   async acceptInvite(token: string, inviterMayInvite: (role: PostgresTeamRole) => boolean): Promise<AcceptResult> {
     const tokenHash = hashSecret(token);
     return withPostgresTransaction(this.pool, async client => {
-      // Team lock first, like every other change here, so this cannot
-      // deadlock with a removal that spends this person's invites.
       const found = (await client.query<{ team_id: string }>(
         'SELECT team_id FROM team_invites WHERE token_hash = $1',
         [tokenHash]
@@ -184,9 +156,6 @@ export class PostgresMembersRepository {
         [tokenHash]
       )).rows[0];
       if (!claimed) return { kind: 'invalid' } as const;
-      // The invite carries its inviter's authority, so check it still holds:
-      // an inviter who was removed or demoted since cannot let anyone in.
-      // (Rolled back below, so the token is not spent by a refused claim.)
       if (!await inviterStillMay(client, claimed, inviterMayInvite)) throw new InviteNoLongerValid();
       const inserted = (await client.query<MemberRow>(
         `
@@ -198,12 +167,9 @@ export class PostgresMembersRepository {
         [claimed.team_id, claimed.email, claimed.role, JSON.stringify({ inviteId: claimed.id, invitedBy: claimed.invited_by })]
       )).rows[0];
       if (!inserted) {
-        // Someone with this address joined another way meanwhile. Undo the
-        // claim so the caller sees the real reason and the token is not burnt.
         throw new AlreadyMemberError();
       }
       const member = mapMember(inserted);
-      // Any other invite still open for this person is spent: they are in.
       await revokePendingInvites(client, member.teamId, member.userId);
       const apiKey = `mi_${randomBytes(24).toString('hex')}`;
       const auth = new PostgresAuthRepository(client);
@@ -273,8 +239,6 @@ export class PostgresMembersRepository {
         [actor.teamId, targetUserId]
       );
       const revokedKeyIds = revoked.rows.map(r => r.id).sort();
-      // An invite still open for them would let them straight back in, and
-      // one they sent would let in whoever they chose.
       const revokedInvites = await revokePendingInvites(client, actor.teamId, targetUserId);
       const revokedSentInvites = await revokeInvitesSentBy(client, actor.teamId, targetUserId);
       await audit(client, actor, 'member.removed', 'team_member', targetUserId, {
@@ -287,7 +251,6 @@ export class PostgresMembersRepository {
     });
   }
 
-  /** Revoke one key of the team. An admin cannot revoke an owner's key. */
   async revokeKey(actor: MemberActor, keyId: string): Promise<KeyRevokeResult> {
     return withPostgresTransaction(this.pool, async client => {
       await lockTeam(client, actor.teamId);
@@ -331,7 +294,6 @@ async function inviterStillMay(
   invite: InviteRow,
   inviterMayInvite: (role: PostgresTeamRole) => boolean
 ): Promise<boolean> {
-  // An invite made by the loopback operator (local-dev) has no member behind it.
   if (invite.invited_by === LOCAL_DEV_ACTOR) return true;
   const inviter = await lockMember(client, invite.team_id, invite.invited_by);
   return Boolean(inviter && inviterMayInvite(inviter.role) && rank(invite.role) <= rank(inviter.role));
@@ -349,10 +311,6 @@ async function revokeInvitesSentBy(client: PostgresPoolClient, teamId: string, i
   return result.rows.map(r => r.id);
 }
 
-// NO KEY UPDATE: membership changes in one team take turns, but a row that
-// merely references the team (a key, an audit row) can still be inserted
-// meanwhile. A plain FOR UPDATE would block those inserts' foreign-key check
-// and deadlock against POST /v1/keys, which holds the member row first.
 async function lockTeam(client: PostgresPoolClient, teamId: string): Promise<void> {
   await client.query('SELECT id FROM teams WHERE id = $1 FOR NO KEY UPDATE', [teamId]);
 }
@@ -369,11 +327,6 @@ async function revokePendingInvites(client: PostgresPoolClient, teamId: string, 
   return result.rows.map(r => r.id).sort();
 }
 
-/**
- * The actor's role as it stands now, under the team lock, or null when they
- * are no longer a member or their role no longer allows the action. The
- * local-dev operator (no user) keeps the role the guard gave it.
- */
 async function currentRole(client: PostgresPoolClient, actor: MemberActor): Promise<PostgresTeamRole | null> {
   if (!actor.userId) return actor.allows(actor.role) ? actor.role : null;
   const row = await lockMember(client, actor.teamId, actor.userId);

@@ -20,10 +20,7 @@ afterAll(() => {
 });
 
 const sessionInitCalls: Array<{ sessionId?: string; prompt?: string; platform?: string }> = [];
-// Set to make the next session-init call fail, as an unreachable worker does.
 let failNextSessionInit = false;
-// Keep failing until the test says otherwise. The watcher test needs this on macOS,
-// where a stray file-system event can make the tailer retry the turn early.
 let failSessionInitUntilReleased = false;
 
 const fakeSessionInit = async (input: { sessionId?: string; prompt?: string; platform?: string }) => {
@@ -55,8 +52,6 @@ mock.module('../../src/utils/project-name.js', () => ({
   getProjectContextAsync: async (cwd?: string) => fakeProjectContext(cwd),
 }));
 
-// A schema that maps the user turn to the `user_message` action — the shape
-// that produced no user_prompts row before #3653 was fixed.
 const schema: TranscriptSchema = {
   name: 'codex',
   events: [
@@ -145,7 +140,6 @@ describe('TranscriptWatcher with a failed anchor (#3653)', () => {
     watcher.stop();
 
     expect(sessionInitCalls).toHaveLength(0);
-    // Checkpointed AT the failed turn's line (the first line here), not past it.
     const offsets = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')).offsets : {};
     expect(offsets[filePath] ?? 0).toBe(0);
 

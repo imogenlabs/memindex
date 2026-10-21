@@ -59,7 +59,6 @@ try {
   assert.equal(first.stored, 1);
   const originalId = first.files[0].observationId!;
 
-  // Claude Code edits the prose under the same stable frontmatter name.
   note('database.md', 'Database configuration', 'The verified pool setting is maxconnections=24.');
   const changed = await ingest();
   assert.equal(changed.stored, 1, `a changed note is new content, not a title-only repeat: ${JSON.stringify(changed)}`);
@@ -72,7 +71,6 @@ try {
   assert.ok(search.searchObservations('maxconnections', { project }).some(row => row.id === revisedId), 'the new fact must be recallable through real FTS');
   assert.equal(store.getObservationsByIds([originalId])[0].narrative, 'The pool uses a legacy connection limit.\n');
 
-  // Distinct topic files can legitimately share a human title too.
   note('replica.md', 'Database configuration', 'Replication uses a dedicated readonlyendpoint.');
   const another = await ingest();
   assert.equal(another.stored, 1);
@@ -81,7 +79,6 @@ try {
   assert.notEqual(replicaId, revisedId);
   assert.ok(search.searchObservations('readonlyendpoint', { project }).some(row => row.id === replicaId));
 
-  // A replay must neither insert rows nor overwrite/index an earlier revision.
   const indexedBeforeReplay = indexed.length;
   const replay = await ingest();
   assert.equal(replay.stored, 0);
@@ -90,7 +87,6 @@ try {
   assert.deepEqual(indexed.map(row => row.id), [originalId, revisedId, replicaId]);
   for (const row of indexed) assert.equal(row.narrative, store.getObservationsByIds([row.id])[0].narrative);
 
-  // A dedup scan must not make the next source revision lossy again.
   store.runDedupScan();
   note('database.md', 'Database configuration', 'The measured pool setting is maxconnections=32.');
   const afterScan = await ingest();
@@ -98,7 +94,6 @@ try {
   assert.equal(afterScan.deduped, 1);
   assert.equal(search.searchObservations('maxconnections', { project }).length, 2);
 
-  // The optional title dedup contract for generated observations still holds.
   process.env.MEMINDEX_DEDUP_ENABLED = 'true';
   function generated(sessionId: string, title: string) {
     const id = store.createSDKSession(`content-${sessionId}`, 'generated-project', 'prompt');

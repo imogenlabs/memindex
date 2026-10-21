@@ -29,14 +29,6 @@ import type { DatabaseManager } from '../../src/services/worker/DatabaseManager.
 import type { SessionManager } from '../../src/services/worker/SessionManager.js';
 import type { SessionCompletionHandler } from '../../src/services/worker/session/SessionCompletionHandler.js';
 
-// R4-3 / R4-12: how the session runner books a Codex failure.
-//  - A setup failure (missing CLI or login, a model or effort Codex does not
-//    serve, a CLI too old for the protocol) only reached dependency health,
-//    which SessionStart never shows: memory stopped with no warning.
-//  - A request the armed breaker or setup gate withheld was booked again as a
-//    fresh failure, which re-armed the breaker (dropping the probe that would
-//    have cleared it) and counted one outage many times.
-
 const mockMode = {
   name: 'code',
   prompts: { init: 'init prompt', observation: 'obs prompt', summary: 'summary prompt' },
@@ -68,7 +60,6 @@ function makeSession(): ActiveSession {
   } as unknown as ActiveSession;
 }
 
-/** Stands in for CodexProvider: its first request fails with `toThrow`. */
 class FailingCodex extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
   protected readonly providerName = 'Codex';
   protected readonly syntheticIdPrefix = 'codex';
@@ -170,8 +161,6 @@ describe('a Codex setup failure reaches observer-health', () => {
     expect(health?.lastErrorProvider).toBe('codex');
     expect(health?.lastErrorKind).toBe('setup_required');
     expect(health?.lastErrorAction).toContain('MEMINDEX_CODEX_REASONING_EFFORT');
-    // Not a blip: the codex_cli gate allows one recheck per five minutes, so
-    // waiting for the failure threshold would hide the remedy for a quarter hour.
     expect(isObserverUnhealthy(health)).toBe(true);
     expect(getDependencyStatus('codex_cli')?.remediation).toContain('MEMINDEX_CODEX_REASONING_EFFORT');
     expect(session.pausedReason).toBe('setup_required');
@@ -212,8 +201,6 @@ describe('a request the armed gate withheld is not booked again', () => {
         kind, cause: null, code: CODEX_COOLDOWN_REFUSAL_CODE,
       }));
 
-      // Same breaker object: a re-arm installs a new one, which ends the
-      // in-flight probe and means its success can no longer clear it.
       expect(getQuotaCooldown('codex')).toBe(armed);
       expect(readLedgerText()).toBe(ledger);
       expect(finalizeSession).not.toHaveBeenCalled();

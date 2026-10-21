@@ -11,14 +11,6 @@ import type {
   PidInfo
 } from '../../src/services/infrastructure/index.js';
 
-// ── Data-dir isolation (Phase 6, worker-restart plan) ──────────────────────
-// performGracefulShutdown writes/deletes the worker PID file and runs the
-// supervisor shutdown cascade against paths.supervisorRegistry() — both of
-// which must resolve into a temp dir, never the real ~/.memindex. paths.ts
-// freezes DATA_DIR at first evaluation (env wins), and ESM hoists static
-// imports above any env assignment, so the env var is set FIRST and the code
-// under test is loaded with dynamic imports below. (`import type` above is
-// erased at compile time and loads nothing.)
 const TEST_DATA_DIR = mkdtempSync(path.join(tmpdir(), 'memindex-shutdown-test-'));
 const PREVIOUS_DATA_DIR = process.env.MEMINDEX_DATA_DIR;
 process.env.MEMINDEX_DATA_DIR = TEST_DATA_DIR;
@@ -32,10 +24,6 @@ const {
 const { paths } = await import('../../src/shared/paths.js');
 const { getSupervisor } = await import('../../src/supervisor/index.js');
 
-// If an earlier test file already evaluated paths.ts, the module cache wins
-// and DATA_DIR stays frozen on that earlier value — the preload tripwire's
-// per-run temp dir (tests/preload.ts), never the real ~/.memindex. Derive
-// the asserted paths from the SAME frozen module the code under test uses.
 const DATA_DIR = paths.dataDir();
 const PID_FILE = paths.workerPid();
 
@@ -70,9 +58,6 @@ describe('GracefulShutdown', () => {
       process.env.MEMINDEX_DATA_DIR = PREVIOUS_DATA_DIR;
     }
     if (DATA_DIR === TEST_DATA_DIR) {
-      // paths.ts froze on our per-file dir (this file evaluated it first):
-      // empty it but keep the directory alive so later-loaded modules in this
-      // process don't point at a deleted path.
       rmSync(TEST_DATA_DIR, { recursive: true, force: true });
       mkdirSync(TEST_DATA_DIR, { recursive: true });
     } else {
@@ -88,13 +73,6 @@ describe('GracefulShutdown', () => {
   });
 
   describe('performGracefulShutdown', () => {
-    // Timeout kept at 15s as headroom. performGracefulShutdown calls
-    // getSupervisor().stop() which runs runShutdownCascade against
-    // paths.supervisorRegistry() — since the Phase 6 data-dir isolation
-    // above, that registry resolves into a temp dir (empty), so the cascade
-    // no longer SIGTERMs the developer's real worker/chroma-mcp or waits on
-    // their exit. The historic 5s overrun came from the test exercising the
-    // REAL ~/.memindex/supervisor.json before isolation.
     it('should call shutdown steps in correct order', async () => {
       const callOrder: string[] = [];
 
@@ -166,8 +144,6 @@ describe('GracefulShutdown', () => {
         shutdownAll: mock(async () => {})
       };
 
-      // Phase 5 (worker-restart plan): the shutdown cascade deletes the PID
-      // file only when this process owns it (recorded pid === process.pid).
       writePidFile({ pid: process.pid, port: 38777, startedAt: new Date().toISOString() });
       expect(existsSync(PID_FILE)).toBe(true);
 
@@ -186,9 +162,6 @@ describe('GracefulShutdown', () => {
         shutdownAll: mock(async () => {})
       };
 
-      // A restart successor has already written its own PID file by the time
-      // the dying worker's cascade runs — the dying worker must not clobber
-      // it (Phase 5, worker-restart plan).
       writePidFile({ pid: 99999, port: 38777, startedAt: new Date().toISOString() });
       expect(existsSync(PID_FILE)).toBe(true);
 
@@ -211,7 +184,6 @@ describe('GracefulShutdown', () => {
       const config: GracefulShutdownConfig = {
         server: null,
         sessionManager: mockSessionManager
-        // mcpClient and dbManager are undefined
       };
 
       await expect(performGracefulShutdown(config)).resolves.toBeUndefined();
@@ -288,10 +260,6 @@ describe('GracefulShutdown', () => {
     });
 
     it('resolves on ERR_SERVER_NOT_RUNNING from server.close and still runs every remaining step (#3380)', async () => {
-      // Node's http.Server.close(cb) reports ERR_SERVER_NOT_RUNNING when the
-      // handle is not listening. An already-closed server is the desired end
-      // state — teardown (session drain, MCP close, chroma stop, db close,
-      // supervisor stop) must still run.
       const mockServer = {
         closeAllConnections: mock(() => {}),
         close: mock((cb: (err?: Error) => void) => {
@@ -312,8 +280,6 @@ describe('GracefulShutdown', () => {
         stop: mock(async () => {})
       };
 
-      // Same module instance performGracefulShutdown uses — the spy calls
-      // through to the real (no-op against the temp registry) cascade.
       const supervisorStopSpy = spyOn(getSupervisor(), 'stop');
 
       try {
@@ -360,8 +326,6 @@ describe('GracefulShutdown', () => {
 
       await expect(performGracefulShutdown(config)).rejects.toThrow('bad handle');
 
-      // Only ERR_SERVER_NOT_RUNNING is tolerated — anything else keeps the
-      // existing fail-fast propagation.
       expect(mockSessionManager.shutdownAll).not.toHaveBeenCalled();
       expect(mockDbManager.close).not.toHaveBeenCalled();
     });

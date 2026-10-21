@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import pg from 'pg';
 import {
@@ -12,11 +10,6 @@ import { reclaimStaleProcessingJobs } from '../../../src/server/generation/recla
 import { ActiveServerGenerationWorkerManager } from '../../../src/server/runtime/ActiveServerGenerationWorkerManager.js';
 import { logger } from '../../../src/utils/logger.js';
 import { quoteIdentifier } from '../../sdk/pg-isolation.js';
-
-// A worker that dies mid-job leaves its outbox row in `processing`. These
-// tests hold that state open (a backdated lock) and check the sweep returns
-// the row to the queue, or fails it once its attempts are spent. Postgres-
-// gated; skipped without MEMINDEX_TEST_POSTGRES_URL.
 
 const testDatabaseUrl = process.env.MEMINDEX_TEST_POSTGRES_URL;
 const STALE_AFTER_MS = 15 * 60 * 1000;

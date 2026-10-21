@@ -16,7 +16,6 @@ function entry(listName: string, fields: WorkStateFields, ageMs: number): WorkSt
   return { id: nextEntryId++, project: 'acme', list_name: listName, fields, created_at_epoch: NOW_EPOCH - ageMs };
 }
 
-// The release the notch fixture modelled: 13.25.2 blocked on the npm token, then 13.25.3.
 function releaseEntries(): WorkStateEntry[] {
   return [
     entry('release', { version: '13.25.2', status: 'blocked', blocked_on: 'npm token' }, 3 * DAY_MS),
@@ -107,7 +106,6 @@ describe('buildWorkStateContextSection', () => {
 
     expect(section).toStartWith("# Work state: your to-do lists and working state\nUse memindex's work_state_write tool to track all to-do lists and multi-step work.");
     expect(section).toContain('It is your canonical to-do list: use it instead of any built-in to-do tool.');
-    // A bare work_state_read shows only what is open, so the hint for closed items names the flag.
     expect(section).toContain('\n- Read every list, closed items included: work_state_read with includeClosed=true\n');
     expect(section).toContain('\n\nStill open:\n- release: version=13.25.3');
     expect(section).toEndWith('  - [todo] timeout-decision, updated about 3 days ago');

@@ -5,11 +5,6 @@ import { tmpdir } from 'os';
 import { summarizeHandler } from '../../../src/cli/handlers/summarize.js';
 import { hasInjected, markInjected } from '../../../src/shared/kimi-context-gate.js';
 
-// Marker clearing must happen before any transcript/worker work: PreCompact
-// means the next prompt re-injects even when there is nothing to summarize.
-// Inputs below intentionally omit cwd/transcriptPath so the handler exits at
-// its early guards — no worker traffic, no settings mocks needed.
-
 describe('summarizeHandler — kimi context-gate clearing', () => {
   let dataDir: string;
   const origEnv = process.env.MEMINDEX_DATA_DIR;

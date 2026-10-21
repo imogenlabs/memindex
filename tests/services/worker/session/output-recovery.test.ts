@@ -13,10 +13,6 @@ describe('recordRejectedOutput: one retry per batch', () => {
     expect(recordRejectedOutput(s)).toBe('drop');
   });
 
-  // R4-12: Codex folds queued observations that arrived meanwhile into the
-  // retry's turn, so the retried batch carries more ids than the rejected one.
-  // Keyed on every id, each growth earned a fresh retry (up to the batch size,
-  // each a full-history request). The head of the queue is what was retried.
   it('keeps the count when the retried batch grew behind the same head', () => {
     const s = session([7]);
     expect(recordRejectedOutput(s)).toBe('retry');

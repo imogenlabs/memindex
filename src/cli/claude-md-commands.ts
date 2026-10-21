@@ -37,8 +37,6 @@ interface ObservationRow {
   discovery_tokens: number | null;
 }
 
-// BMP-only markers (issue #2787): astral emoji can be split into a lone
-// surrogate by a Claude Code context truncation and brick the session.
 const TYPE_ICONS: Record<string, string> = {
   'bugfix': '●',
   'feature': '◆',
@@ -116,7 +114,6 @@ function walkDirectoriesWithIgnore(dir: string, folders: Set<string>, depth: num
       walkDirectoriesWithIgnore(fullPath, folders, depth + 1);
     }
   } catch {
-    // Ignore permission errors
   }
 }
 
@@ -148,8 +145,6 @@ function findObservationsByFolder(db: Database, relativeFolderPath: string, proj
 
   const normalizedFolderPath = relativeFolderPath.split(path.sep).join('/');
   const likePattern = `%"${JSON.stringify(normalizedFolderPath + '/').slice(1, -1)}%`;
-  // Page the folder's direct children themselves, not a guessed window of the
-  // broader candidates that nested files can fill.
   return pageMatchingRows<ObservationRow>(
     db.prepare(sql),
     [project, likePattern, likePattern],
@@ -483,12 +478,10 @@ export async function cleanClaudeMd(dryRun: boolean): Promise<number> {
               filesToProcess.push(fullPath);
             }
           } catch {
-            // Skip files we can't read
           }
         }
       }
     } catch {
-      // Ignore permission errors
     }
   }
 

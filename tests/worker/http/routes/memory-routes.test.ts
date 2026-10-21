@@ -2,10 +2,6 @@ import { describe, it, expect, mock, beforeEach, afterEach, afterAll, spyOn } fr
 import type { Request, Response } from 'express';
 import { logger } from '../../../../src/utils/logger.js';
 
-// Snapshot the real modules BEFORE mock.module mutates the live namespaces,
-// then re-register them in afterAll. bun's mock.module is process-global and
-// mock.restore() does NOT undo it, so these partial stubs would otherwise leak
-// into other test files in the same `bun test` run.
 import * as realPaths from '../../../../src/shared/paths.js';
 import * as realWorkerUtils from '../../../../src/shared/worker-utils.js';
 const realPathsSnapshot = { ...realPaths };
@@ -205,7 +201,6 @@ describe('MemoryRoutes — POST /api/memory/save (#2116)', () => {
     handler(req as Request, res as Response);
 
     expect(mockStoreObservation).toHaveBeenCalledTimes(1);
-    // A whitespace-only title must not reach storeObservation (it would throw); use the text.
     expect(storeObservationCalls[0][2].title).toBe('the memory body text');
   });
 

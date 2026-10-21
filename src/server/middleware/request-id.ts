@@ -1,17 +1,5 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { randomUUID } from 'crypto';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-
-// Phase 12 — request_id middleware. Mints a UUID per inbound request and
-// attaches it to req.requestId so route handlers, ingest services, and
-// generation jobs can correlate logs back to the original HTTP call. Honors
-// an inbound `X-Request-Id` header so an upstream load balancer / gateway
-// can supply the id, but rejects non-conformant values to keep audit rows
-// clean (UUID v4 OR a small whitelist of [a-zA-Z0-9-_] up to 64 chars).
-//
-// Anti-pattern guard: never trust the inbound id for auth — this is purely
-// an audit/log correlator. Auth still flows through requirePostgresPermission.
 
 const REQUEST_ID_HEADER = 'x-request-id';
 const REQUEST_ID_MAX_LENGTH = 64;

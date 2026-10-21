@@ -10,10 +10,6 @@ import { defaultExportFileName } from '../../src/services/import/export-file-nam
 import { OBSERVER_SESSIONS_PROJECT } from '../../src/shared/paths.js';
 import { buildOldPluginDatabase, makeTempDir, removeTempDir, T } from './fixtures.js';
 
-// An export of a MemIndex database, imported into an empty MemIndex,
-// gives back the same memory; imported again it adds nothing. Fixture
-// databases in temp folders only.
-
 const NOW = new Date('2026-10-16T12:00:00.000Z');
 const KINDS = ['sessions', 'prompts', 'observations', 'summaries'] as const;
 
@@ -22,9 +18,6 @@ let sourcePath: string;
 
 beforeEach(() => {
   root = makeTempDir('memindex-export-round-trip-');
-  // The current-schema fixture: two sessions (claude and cursor), two
-  // prompts, three observations (one whose session row is gone, one folded
-  // into another project) and a summary.
   sourcePath = buildOldPluginDatabase(join(root, 'source'), 66);
 });
 
@@ -67,7 +60,6 @@ describe('memindex export round-trips through memindex import', () => {
       version: 1,
       exported_at: NOW.toISOString(),
       project: null,
-      // The observation whose session is gone gets a minimal session of its own.
       counts: { sessions: 3, prompts: 2, observations: 3, summaries: 1 },
     });
     const { payload, exportVersion } = readExportFile(file);
@@ -76,7 +68,6 @@ describe('memindex export round-trips through memindex import', () => {
     expect(payload.prompts.length).toBe(2);
     expect(payload.observations.length).toBe(3);
     expect(payload.summaries.length).toBe(1);
-    // JSON-text columns go out as arrays when nothing is lost.
     const firstObservation = readFileSync(file, 'utf8').split('\n').find(line => line.includes('"kind":"observation"'))!;
     expect(JSON.parse(firstObservation).row.facts).toEqual(['Cache fills at boot']);
   });
@@ -92,7 +83,6 @@ describe('memindex export round-trips through memindex import', () => {
       }
       expect(tableCounts(target.dbPath)).toEqual(header.counts);
 
-      // Row for row: the target's export is the source's export.
       const again = join(root, 'again.memindex.jsonl');
       exportToFile(target.dbPath, again);
       expect(readFileSync(again, 'utf8')).toBe(readFileSync(file, 'utf8'));
@@ -109,9 +99,7 @@ describe('memindex export round-trips through memindex import', () => {
 
   for (const [project, expected] of [
     ['alpha', { sessions: 1, prompts: 1, observations: 1, summaries: 1 }],
-    // beta's observation was folded into beta-root: it comes with the session it hangs off.
     ['beta-root', { sessions: 1, prompts: 0, observations: 1, summaries: 0 }],
-    // gamma holds only the observation whose session is gone.
     ['gamma', { sessions: 1, prompts: 0, observations: 1, summaries: 0 }],
     ['ALPHA', { sessions: 1, prompts: 1, observations: 1, summaries: 1 }],
     ['nobody', { sessions: 0, prompts: 0, observations: 0, summaries: 0 }],

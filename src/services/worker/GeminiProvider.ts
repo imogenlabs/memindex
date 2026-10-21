@@ -25,17 +25,8 @@ import { readGeminiAnswerText, type GeminiPart } from '../../shared/gemini-answe
 import { OpenAICompatibleProvider, type ProviderQueryResult } from './OpenAICompatibleProvider.js';
 import { resolveContextWindowTokens, resolveObserverMaxOutputTokens } from './context-window.js';
 
-// v1beta is required: the current Gemini 3.x models and the Google-maintained
-// `-latest` aliases are only exposed under v1beta, and the retired v1-only 2.x
-// models 404 ("no longer available to new users") for freshly created API keys.
 const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 
-/**
- * Classify a Gemini fetch failure into ClassifiedProviderError. Called at
- * the boundary right after `fetch()` returns or throws. Provider-specific
- * because Gemini surfaces auth/quota/rate-limit signals via specific status
- * codes and body strings (e.g. "quota exceeded", "API key not valid").
- */
 export function classifyGeminiError(input: {
   status?: number;
   bodyText?: string;
@@ -51,35 +42,22 @@ export function classifyGeminiError(input: {
     ? input.cause
     : new Error(`Gemini HTTP error (status ${status}${input.requestId ? `, request ${input.requestId}` : ''})`);
 
-  // A 429 is decided BEFORE the body markers below, because every Gemini 429
-  // body carries `RESOURCE_EXHAUSTED` no matter what it is actually refusing.
-  // Testing the marker first made this branch unreachable, so this provider
-  // never produced `kind: 'rate_limit'` and never populated `retryAfterMs` —
-  // the two things `withRetry` and the quota breaker key on.
   if (status === 429) {
-    // Read from the body's structured details (gemini-error-details.ts): the
-    // QuotaFailure names the window, and RetryInfo carries the retry hint
-    // Google sends instead of a Retry-After header. A header still wins.
     const details = parseGeminiErrorDetails(body);
     const retryAfterMs = (headers ? parseRetryAfterMs(headers.get('retry-after')) : undefined)
       ?? details.retryDelayMs;
     if (details.periodQuotaExhausted) {
-      // A whole day/week/month is spent: the breaker's long cooldown is the
-      // right answer. Carry the hint anyway — it is the reset time.
       return new ClassifiedProviderError(
         `Gemini quota exhausted (status ${status})`,
         { kind: 'quota_exhausted', cause, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) },
       );
     }
-    // A window that clears on its own. Holding this for the quota cooldown
-    // turns a six-second throttle into a half-hour outage.
     return new ClassifiedProviderError(
       'Gemini rate limit (429)',
       { kind: 'rate_limit', cause, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) },
     );
   }
 
-  // Quota exceeded — by body marker — even on 500 (Gemini quirk).
   if (lower.includes('quota exceeded') || lower.includes('resource_exhausted')) {
     return new ClassifiedProviderError(
       `Gemini quota exhausted${status !== undefined ? ` (status ${status})` : ''}`,
@@ -87,9 +65,6 @@ export function classifyGeminiError(input: {
     );
   }
 
-  // Outside the regions Google serves (gemini-error-details.ts): pause the way
-  // a refused key does (buffered work kept, one cooldown) and say what to
-  // change. The key pool never rotates on this code.
   if (status !== undefined && isGeminiRegionRefusal(status, body)) {
     return new ClassifiedProviderError(
       geminiRegionRefusalMessage(status),
@@ -98,7 +73,6 @@ export function classifyGeminiError(input: {
   }
 
   if (status === 401 || status === 403) {
-    // API_KEY_INVALID, PERMISSION_DENIED, etc.
     if (lower.includes('api key not valid') || lower.includes('api_key_invalid') || lower.includes('api key expired')) {
       return new ClassifiedProviderError(
         `Gemini auth invalid (status ${status})`,
@@ -114,15 +88,11 @@ export function classifyGeminiError(input: {
   if (status === 400) {
     const category = categorizeGeminiBadRequest(body);
     if (category === 'api_key') {
-      // Google also reports invalid credentials as HTTP 400. The key pool
-      // must retire this key and try its next credential, as for 401/403.
       return new ClassifiedProviderError(
         'Gemini auth invalid (status 400)',
         { kind: 'auth_invalid', cause },
       );
     }
-    // A request too large for the window is fixed by retiring the
-    // conversation, not by the user (#3625).
     return new ClassifiedProviderError(
       `Gemini bad request: ${category}`,
       { kind: category === 'context_limit' ? 'context_overflow' : 'unrecoverable', cause },
@@ -136,7 +106,6 @@ export function classifyGeminiError(input: {
     );
   }
 
-  // Network errors (no status) — treat as transient.
   if (status === undefined) {
     const network = describeNetworkFailure(input.cause);
     return new ClassifiedProviderError(
@@ -144,8 +113,6 @@ export function classifyGeminiError(input: {
       {
         kind: 'transient',
         cause: input.cause,
-        // A refused connection never sent the request, so it is pre-send and
-        // must not spend the paid-send budget (#4604).
         ...(isConnectionRefused(network) ? { paidSendOutcome: 'refused_before_work' as const } : {}),
       },
     );
@@ -157,10 +124,6 @@ export function classifyGeminiError(input: {
   );
 }
 
-// Only models currently served to new API keys. The 2.x / 2.0 IDs were removed
-// because Google 404s them for freshly created keys, and bare `gemini-3-flash`
-// (no `-preview`) is not a real ID. `*-latest` are Google-maintained aliases
-// that track the current GA release, so they never go stale on new keys.
 export type GeminiModel =
   | 'gemini-flash-latest'
   | 'gemini-flash-lite-latest'
@@ -245,8 +208,6 @@ async function enforceRateLimitForModel(
 
   const rpm = GEMINI_RPM_LIMITS[model] || 5;
   const minimumDelayMs = Math.ceil(60000 / rpm) + 100;
-  // Only the front waiter computes a delay, using the previous actual
-  // admission. Late timers cannot release several expired reservations.
   const admission = rateLimitQueue.then(async () => {
     signal?.throwIfAborted();
     const waitTime = Math.max(0, lastRequestTime + minimumDelayMs - Date.now());
@@ -271,8 +232,6 @@ async function enforceRateLimitForModel(
     signal?.throwIfAborted();
     lastRequestTime = Date.now();
   });
-  // A cancelled compression pass never consumes an admission and must not
-  // reject the next healthy waiter's chain.
   rateLimitQueue = admission.catch(() => {});
   await admission;
 }
@@ -283,7 +242,6 @@ interface GeminiResponse {
     content?: {
       parts?: GeminiPart[];
     };
-    /** 'STOP', 'MAX_TOKENS', 'SAFETY', … */
     finishReason?: string;
   }>;
   usageMetadata?: {
@@ -300,17 +258,7 @@ interface GeminiContent {
 }
 
 interface GeminiConfig {
-  /**
-   * The pool's first key. Kept as its own field because everything that only
-   * needs to know "is Gemini usable" reads it, and because a single-key install
-   * must resolve exactly as it did before the pool existed.
-   */
   apiKey: string;
-  /**
-   * The full rotation pool: `apiKey` followed by MEMINDEX_GEMINI_API_KEYS.
-   * Length 1 for every install that has not opted in, which `withKeyPool`
-   * treats as a pass-through.
-   */
   apiKeys: string[];
   model: GeminiModel;
   rateLimitingEnabled: boolean;
@@ -342,8 +290,6 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
   }
 
   protected buildLastUsage(result: ProviderQueryResult): ActiveSession['lastUsage'] {
-    // Both sides or nothing: a backend reporting only one of the two counts
-    // must not produce a half-real event (input=0 → compression_ratio 0.0).
     return typeof result.inputTokens === 'number' && typeof result.outputTokens === 'number'
       ? { input: result.inputTokens, output: result.outputTokens }
       : null;
@@ -399,9 +345,6 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
     perAttemptTimeoutMs?: number,
     paidSendBudget?: PaidSendBudget,
   ): Promise<ProviderQueryResult> {
-    // Rotation wraps withRetry rather than living inside it: the inner retry
-    // still owns transient failures against one key, and this outer sweep moves
-    // on only for the kinds that mean the key itself is spent.
     return withKeyPool(
       { poolId: 'gemini', keys: resolvePoolKeys(config), label: 'Gemini', rateLimitUntilNextKey },
       ({ key, poolSize }) => this.queryGeminiMultiTurn(
@@ -422,15 +365,13 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        // Tracing only; never treated as server-side idempotency.
         'x-client-request-id': clientAttemptId,
       },
       body: JSON.stringify({
-        // The observer's instructions and schema, anchored (#3868).
         ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
         contents,
         generationConfig: {
-          temperature: 0.3,  // Lower temperature for structured extraction
+          temperature: 0.3,
           maxOutputTokens,
         },
       }),
@@ -441,7 +382,6 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
   private async queryGeminiMultiTurn(
     history: ConversationMessage[],
     apiKey: string,
-    /** Size of the rotation pool this attempt belongs to; 1 means no rotation. */
     poolSize: number,
     model: GeminiModel,
     rateLimitingEnabled: boolean,
@@ -449,8 +389,6 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
     perAttemptTimeoutMs?: number,
     paidSendBudget?: PaidSendBudget,
   ): Promise<ProviderQueryResult> {
-    // An observer generation's framing prompt goes out as systemInstruction,
-    // its user request as the first user turn (anchorFraming, #3868).
     const { system, turns } = this.anchorFraming(history);
     const contents = this.conversationToGeminiContents(turns);
     const totalChars = history.reduce((sum, m) => sum + m.content.length, 0);
@@ -467,7 +405,6 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
     await enforceRateLimitForModel(model, rateLimitingEnabled, signal);
 
     const clientAttemptId = paidSendBudget?.clientAttemptId ?? randomUUID();
-    // The id of the response actually returned, for the cut-off warning.
     let finalRequestId: string | undefined;
 
     const data = await withRetry<GeminiResponse>(async (attemptSignal) => {
@@ -475,7 +412,6 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
       try {
         response = await this.fetchGenerateContent(url, contents, system, maxOutputTokens, clientAttemptId, attemptSignal);
       } catch (networkError: unknown) {
-        // Network failures, aborts, DNS, etc.
         const err = networkError instanceof Error ? networkError : new Error(String(networkError));
         throw classifyGeminiError({
           cause: err,
@@ -499,8 +435,6 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
       try {
         return await response.json() as GeminiResponse;
       } catch (bodyError: unknown) {
-        // The response arrived, so the work ran and was billed; only reading
-        // its body failed. Never resent.
         throw new ClassifiedProviderError(
           `Gemini response body could not be read: ${bodyError instanceof Error ? bodyError.message : String(bodyError)}`,
           { kind: 'unrecoverable', paidSendOutcome: 'output_failure', cause: bodyError, ...(requestId ? { requestId } : {}) },
@@ -513,11 +447,7 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
 
     const candidate = data.candidates?.[0];
     const finishReason = typeof candidate?.finishReason === 'string' ? candidate.finishReason : undefined;
-    // The answer parts, joined — never a leading reasoning part (gemini-answer-text.ts).
     const text = readGeminiAnswerText(candidate?.content?.parts);
-    // MAX_TOKENS: the output-token cap cut the reply off. A block cut mid-tag
-    // never closes, so the parser drops it. Named before the empty-reply exit
-    // so a reply cut off before any text is named too (parity with OpenRouter).
     if (finishReason === 'MAX_TOKENS') {
       logger.warn('SDK', 'Gemini reply was cut off at the output-token limit', {
         model,
@@ -534,15 +464,11 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
     const inputTokens = data.usageMetadata?.promptTokenCount;
     const candidateTokens = data.usageMetadata?.candidatesTokenCount;
     const thoughtTokens = data.usageMetadata?.thoughtsTokenCount;
-    // Gemini reports reasoning separately from generated answer tokens. Both
-    // belong to output usage, including when the answer itself is empty.
     const outputTokens = candidateTokens === undefined && thoughtTokens === undefined
       ? undefined : (candidateTokens ?? 0) + (thoughtTokens ?? 0);
 
     if (!text) {
       logger.error('SDK', 'Empty response from Gemini');
-      // Empty answers can still carry billed usage (safety refusal, thinking
-      // only, or an output cap). The session accounts for every completed turn.
       return {
         content: '',
         tokensUsed,
@@ -575,8 +501,6 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
     const settings = SettingsDefaultsManager.loadFromFile(settingsPath);
 
     const apiKeys = resolveGeminiKeys(settings);
-    // With only the list configured, its first entry becomes the primary so
-    // availability checks and error messages keep working unchanged.
     const apiKey = apiKeys[0] ?? '';
 
     const defaultModel: GeminiModel = 'gemini-flash-latest';
@@ -606,11 +530,6 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
   }
 }
 
-/**
- * The Gemini keys that may be sent: the primary first, then the rotation list,
- * through the shared key filter: a key from upstream's retired hosted service,
- * pasted into either setting, is dropped rather than sent as ?key=.
- */
 function resolveGeminiKeys(settings: ReturnType<typeof SettingsDefaultsManager.loadFromFile>): string[] {
   const primaryKey = settings.MEMINDEX_GEMINI_API_KEY || getCredential('GEMINI_API_KEY') || '';
   return keysForEndpoint(GEMINI_API_URL, buildKeyPool(
@@ -621,8 +540,6 @@ function resolveGeminiKeys(settings: ReturnType<typeof SettingsDefaultsManager.l
 
 export function isGeminiAvailable(): boolean {
   const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-  // A pool-only install (no MEMINDEX_GEMINI_API_KEY, keys supplied as a list)
-  // is still available — dispatch must not silently fall through to Claude.
   return resolveGeminiKeys(settings).length > 0;
 }
 

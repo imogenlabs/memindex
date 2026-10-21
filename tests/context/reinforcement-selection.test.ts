@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, it, expect, afterEach } from 'bun:test';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { queryObservationsMulti, queryObservationsNewest } from '../../src/services/context/ObservationCompiler.js';
@@ -41,12 +39,6 @@ function observation(title: string) {
   };
 }
 
-/**
- * Ten observations, one per day (0..9 days old) plus a 40-day-old "durable
- * fact" that the write path saw re-confirmed on five later days (an exact
- * duplicate of the same session collapses onto the stored row and reinforces
- * it).
- */
 function seededStore(): SessionStore {
   const store = new SessionStore(':memory:');
   const sessionDbId = store.createSDKSession('content-reinforce', PROJECT, 'prompt');
@@ -87,7 +79,7 @@ describe('SessionStart observation selection with ACT-R reinforcement', () => {
     const selected = queryObservationsMulti(store, [PROJECT], config(0.5));
     const titles = selected.map(row => row.title);
     expect(titles).toContain('durable fact');
-    expect(titles[0]).toBe('day-0'); // the recency head always stays first
+    expect(titles[0]).toBe('day-0');
     expect(selected.length).toBe(4);
     for (let i = 1; i < selected.length; i++) {
       expect(selected[i - 1].created_at_epoch).toBeGreaterThanOrEqual(selected[i].created_at_epoch);

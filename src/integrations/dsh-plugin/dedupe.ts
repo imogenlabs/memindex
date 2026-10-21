@@ -22,7 +22,6 @@ export function dedupeObservations(records: ReadonlyArray<Observation>): Observa
 export function dedupeRenderedTable(markdown: string): string {
   const rows = new Set<string>()
   return markdown.split('\n').filter(row => {
-    // Only observation index rows have an id followed by time and content cells.
     if (!/^\|\s*#\d+\s*\|.*\|$/u.test(row)) return true
     const columns = row.slice(1, -1).split('|')
     if (columns.length < 5) return true

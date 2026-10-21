@@ -49,7 +49,6 @@ try {
   process.env.PATH = root + ';' + oldPath;
   process.env.MEMINDEX_INSTALL_TIMEOUT_MS = '1000';
   if (mode === 'kill-failure') {
-    // Only the utility failure is injected. npm/cmd.exe and the retained pipes are native.
     childProcess.execFile = (command, args, options, callback) => {
       if (command !== 'taskkill') return originalExecFile(command, args, options, callback);
       queueMicrotask(() => callback(Object.assign(new Error('owned taskkill unavailable fixture'), { code: 'ENOENT' })));

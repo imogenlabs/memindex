@@ -4,8 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MEMORY_PLUGIN_INSTRUCTIONS } from '../../src/shared/memory-instructions.js';
 
-// Real handler/worker HTTP/cache files. Autostart is disabled before imports;
-// the only listening endpoint is this child-owned loopback Express fixture.
 const fixture = String.raw`
   import express from 'express';
   import { mkdirSync, writeFileSync } from 'node:fs';

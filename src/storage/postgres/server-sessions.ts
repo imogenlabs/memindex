@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { JsonObject, PostgresQueryable } from './utils.js';
 import { assertProjectOwnership, deterministicKey, newId, queryOne, toDate, toEpoch, toJsonObject } from './utils.js';
 import type { PostgresAgentEvent } from './agent-events.js';
@@ -96,7 +94,6 @@ export class PostgresServerSessionsRepository {
         input.agentType ?? null,
         platformSource,
         input.generationStatus ?? 'idle',
-        // Session metadata can carry the opening prompt: no <private> sections stored.
         JSON.stringify(stripMemoryTagsFromJsonStrings(input.metadata ?? {}))
       ]
     );
@@ -156,9 +153,6 @@ export class PostgresServerSessionsRepository {
     return row ? mapServerSessionRow(row) : null;
   }
 
-  // Resolve only the server_session id for a content session. Used by the
-  // /v1/events ingest linkage path, which needs nothing but the id, so we select
-  // a single column to keep this hot-path query light.
   async findIdByContentSessionId(input: {
     contentSessionId: string;
     projectId: string;
@@ -187,11 +181,6 @@ export class PostgresServerSessionsRepository {
     return row ? row.id : null;
   }
 
-  /**
-   * End a server session by setting `ended_at = now()` if not already set.
-   * Idempotent: if `ended_at` is already populated, returns the row unchanged.
-   * Returns null if no row matches the (id, project_id, team_id) tuple.
-   */
   async endSession(input: {
     id: string;
     projectId: string;
@@ -275,20 +264,6 @@ export class PostgresServerSessionsRepository {
     return updated ? mapServerSessionRow(updated) : null;
   }
 
-  /**
-   * Every event of the session, in order — the input a SESSION SUMMARY needs.
-   * Tenant-scoped: rows are filtered by (project_id, team_id).
-   *
-   * Never only the events the per-event lane has not collapsed yet: that lane
-   * normally finishes first, so a summary fed those arrived at an empty list
-   * and the model was asked to summarise nothing (#4137).
-   *
-   * Bounded by count at BOTH ends, never only at the head: a session longer
-   * than 2 x `eventsPerEnd` returns its first and last `eventsPerEnd` events,
-   * so the summary always sees the opening (the goal) and the close (the
-   * outcome and what was left pending). The count bound only caps memory; the
-   * caller's byte budget (`capSummaryInput`) does the real sizing.
-   */
   async listSessionEvents(input: {
     serverSessionId: string;
     projectId: string;

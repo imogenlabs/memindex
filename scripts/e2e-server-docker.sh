@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-#
-# Phase 10 — server-beta Docker E2E.
-#
-# Brings up Postgres + Valkey + memindex-server (HTTP) + memindex-worker
-# (BullMQ generation) and verifies:
-#   - no legacy `worker-service.cjs` / WorkerService process anywhere
-#   - POST /v1/events?wait=true generates an observation through the queue
-#   - server restart mid-stream preserves jobs and observations
-#   - revoking an API key denies subsequent reads/writes (401/403)
-#
-# All assertions are fatal; the script exits non-zero on any failure.
 
 set -euo pipefail
 
@@ -17,19 +6,13 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_NAME="${COMPOSE_PROJECT_NAME:-memindex-server-e2e-$(date +%s)}"
 RUN_ID="${E2E_RUN_ID:-$(date +%s)-$RANDOM}"
 COMPOSE_FILES=(-f docker-compose.yml -f docker/docker-compose.e2e.yml)
-# Test-only credentials. docker-compose.yml requires these to be set; the
-# stack will refuse to start without them. The values here are scoped to the
-# ephemeral E2E project namespace and are torn down by the cleanup trap.
 export POSTGRES_USER="${POSTGRES_USER:-memindex_e2e}"
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-memindex_e2e}"
 export POSTGRES_DB="${POSTGRES_DB:-memindex_e2e}"
-# The e2e driver container runs as the checkout's owner (docker/docker-compose.e2e.yml).
 export E2E_UID="${E2E_UID:-$(id -u)}"
 export E2E_GID="${E2E_GID:-$(id -g)}"
 COMPOSE=(docker compose -p "$PROJECT_NAME" "${COMPOSE_FILES[@]}")
 SERVER_SCRIPT="/opt/memindex/scripts/server-service.cjs"
-# server-service.cjs has its own `server api-key create|list|revoke`
-# subtree backed by Postgres (NOT the SQLite worker-service tree).
 SERVER_HEALTH_URL="http://127.0.0.1:38877/healthz"
 
 cd "$ROOT_DIR"
@@ -45,9 +28,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# A run that was cancelled (the CI runner kills it) never reaches the trap, so its
-# containers keep port 38877 and the next run on that machine cannot start. Remove
-# what earlier e2e projects on this host left behind; only our own prefix is touched.
 remove_stale_e2e_projects() {
   local project ids
   for project in $(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u); do
@@ -97,8 +77,6 @@ create_key() {
 
 assert_no_worker_process() {
   echo "[e2e] verifying no legacy worker process is running"
-  # `docker compose ps` should not list a service named "worker" (legacy).
-  # The new generation worker is named `memindex-worker`; that's allowed.
   local services
   services="$("${COMPOSE[@]}" ps --services)"
   if echo "$services" | grep -E '(^|\s)worker($|\s)' | grep -v 'memindex-worker' >/dev/null; then
@@ -107,7 +85,6 @@ assert_no_worker_process() {
     return 1
   fi
 
-  # No process inside the server container should be running worker-service.cjs.
   if "${COMPOSE[@]}" exec -T memindex-server pgrep -af 'worker-service\.cjs' >/dev/null 2>&1; then
     echo "[e2e] FAIL — worker-service.cjs is running inside memindex-server" >&2
     "${COMPOSE[@]}" exec -T memindex-server pgrep -af 'worker-service\.cjs' >&2 || true
@@ -122,8 +99,6 @@ assert_no_worker_process() {
 
 assert_local_dev_rejected_in_docker() {
   echo "[e2e] verifying local-dev auth is rejected inside Docker"
-  # Run a throwaway server-beta container with MEMINDEX_AUTH_MODE=local-dev.
-  # validateServerBetaEnv() should refuse to start and exit non-zero.
   local rc=0
   "${COMPOSE[@]}" run --rm \
     --no-deps \

@@ -43,7 +43,6 @@ class Backup(unittest.TestCase):
         rows = db.execute("SELECT content_session_id, project FROM sdk_sessions ORDER BY 1").fetchall()
         db.close()
         self.assertEqual([tuple(r) for r in rows], [("s1", "p"), ("s2", "q")])
-        # a second run replaces the stale snapshot
         snap2 = snapshot.snapshot(out, live=self.live)
         self.assertEqual(snap, snap2)
 

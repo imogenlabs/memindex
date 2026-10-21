@@ -7,8 +7,6 @@ import {
   type FrameCell,
 } from '../../src/npx-cli/banner';
 
-// Synthetic 8x4 frame. Row 1 has an accent span over "kl"; row 3 has an
-// accent span over "yz01" that starts mid-row.
 const SYNTHETIC_FRAME = [
   'abcdefgh',
   'ij<x>kl</x>mnop',
@@ -39,23 +37,19 @@ describe('banner frame scaling', () => {
     it('picks evenly-sampled columns (nearest neighbor)', () => {
       const cells = parseFrameCells(SYNTHETIC_FRAME);
       const scaled = downsampleFrameCells(cells, 4, 4);
-      // 8 -> 4 columns: source indices floor(j * 8 / 4) = 0, 2, 4, 6
       expect(plain(scaled)).toEqual(['aceg', 'ikmo', 'qsuw', 'y024']);
     });
 
     it('picks evenly-sampled rows (nearest neighbor)', () => {
       const cells = parseFrameCells(SYNTHETIC_FRAME);
       const scaled = downsampleFrameCells(cells, 8, 2);
-      // 4 -> 2 rows: source indices floor(r * 4 / 2) = 0, 2
       expect(plain(scaled)).toEqual(['abcdefgh', 'qrstuvwx']);
     });
 
     it('preserves accent flags through downsampling', () => {
       const cells = parseFrameCells(SYNTHETIC_FRAME);
       const scaled = downsampleFrameCells(cells, 4, 4);
-      // Row 1 sampled cols 0,2,4,6 -> chars i,k,m,o; only 'k' (col 2) is accented.
       expect(scaled[1].map((c) => c.accent)).toEqual([false, true, false, false]);
-      // Row 3 sampled cols 0,2,4,6 -> y,0,2,4; 'y' and '0' are accented.
       expect(scaled[3].map((c) => c.accent)).toEqual([true, true, false, false]);
     });
 

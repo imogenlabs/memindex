@@ -20,31 +20,27 @@ import re
 from . import costs, prices, transcripts
 from .period import PT
 
-# ---- constants (plan 2B.1) ----
-GAP_MIN = 45                 # episode grouping gap (MI:8)
-WASTED_CAP_MS = 6 * 3600_000 # wasted window cap (MI:9)
-REDO_MS = 60 * 60_000        # redo window after the episode's last message (MI:9)
-USER_WAIT_CAP_MIN = 60       # user-minutes wait cap (MI:10)
+GAP_MIN = 45
+WASTED_CAP_MS = 6 * 3600_000
+REDO_MS = 60 * 60_000
+USER_WAIT_CAP_MIN = 60
 EXCERPT_CHARS = 160
-TEXT_KEEP = 6000             # chars of assistant text kept per turn (bounded memory)
-RESULT_KEEP = 2048           # first 2 KB of a tool result (S1 rule)
+TEXT_KEEP = 6000
+RESULT_KEEP = 2048
 INPUT_KEEP = 1500
 HEADLESS = ("sdk-cli", "sdk-ts")
 
-# Agent and harness markers (MI:7, plan 2B.1): a user turn that starts with one of these was written by
-# an agent, a relay or the harness, not typed by the person.
 BOT_MARKERS = re.compile(
     r"^\s*(<system-reminder>|<timestamp>|<cross-session-message|<command-|<local-command|"
     r"\[Request interrupted|MAKE-PLAN\b|make-plan ONLY|# make-plan|Branch: [\w/.-]+ \(this worktree|"
     r"\[Cross-session idle notice\]|\[Group chat:|\[Artifact comment|"
     r"You are\b|/do\b|/make-plan\b|/loop\b|/memindex:|/[a-z][\w-]*:[a-z][\w-]*\b|"
     r"(STEER|RESET|CORRECTION) from \w+|Resuming after|\[SYSTEM NOTIFICATION|<task-notification>|<pasted_content)"
-    r"|^.{0,200}\bthe user (asked|said|wants|approved)\b"              # third-person relays of the user are agent-written
-    r"|^(?=.{400,})[^\n]{0,300}\bYou are (a|an|the|in|one|running|working)\b", re.I | re.S)   # long briefs that address the agent
+    r"|^.{0,200}\bthe user (asked|said|wants|approved)\b"
+    r"|^(?=.{400,})[^\n]{0,300}\bYou are (a|an|the|in|one|running|working)\b", re.I | re.S)
 CORRECTION = re.compile(r"^\s*(STEER|RESET|CORRECTION) from \w+|\bSTEER\b.{0,10}\bfrom \w+\b|^\s*(RESET|CORRECTION):", re.I)
 FRUSTRATION_PHRASE = re.compile(r"\b(i told you|i said|why did you|who (said|made|told)|stop|never|again)\b", re.I)
 SECRET_RE = re.compile(r"(sk-or-[\w-]+|sk-[\w-]{8,}|Bearer\s+\S+|ghp_\w+|gho_\w+|xox[abp]-[\w-]+|AKIA\w{12,}|[A-Za-z0-9+/=_-]{32,})")
-# key=value / key: value credentials of any length (password=hunter2, token: abc, api_key="x"); the key stays, the value goes
 KV_SECRET_RE = re.compile(r"\b(pass(?:word|wd|phrase|code)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|auth|credentials?)\b(\s*[:=]\s*)[\"']?[^\s\"',;]+[\"']?", re.I)
 FENCE_RE = re.compile(r"```.*?```", re.S)
 QUOTE_RE = re.compile(r"^\s*>.*$", re.M)
@@ -159,20 +155,19 @@ def scan(s_ms, e_ms, session=None, pattern=transcripts.CLAUDE_GLOB):
                         elif b.get("type") == "text": texts.append(b.get("text") or "")
                     text = "\n".join(texts).strip()
                     if not results and not text: continue
-                    if d.get("isMeta") and not results: continue                  # harness meta lines are not prompts
+                    if d.get("isMeta") and not results: continue
                     S["users"].append(dict(ts_ms=t_ms, text=text[:TEXT_KEEP], results=results, sidechain=bool(d.get("isSidechain")),
                                           uuid=d.get("uuid"), turn_origin=d.get("turnOrigin")))
     return dict(sessions), dict(files_seen=len(files))
 
 
-# ---- human-or-bot tagging (R2) ----
 def session_tag(S):
     """user_direct (interactive cli, no agent-prompt markers) | agent_relayed | unknown (plan 2B.1)."""
     prompts = [u for u in S["users"] if u["text"] and not u["sidechain"] and not u["results"]]
     if S["entrypoint"] in HEADLESS: return "agent_relayed"
     marked = [bool(BOT_MARKERS.search(u["text"])) for u in prompts]
-    if marked and (marked[0] or all(marked)): return "agent_relayed"        # launched by an agent, or nothing but relays
-    if S["entrypoint"] == "cli" and prompts: return "user_direct"           # a marker later on tags that prompt alone (tag_user_turns)
+    if marked and (marked[0] or all(marked)): return "agent_relayed"
+    if S["entrypoint"] == "cli" and prompts: return "user_direct"
     return "unknown"
 
 
@@ -192,7 +187,6 @@ def tag_prompt_row(text):
     return "bot" if BOT_MARKERS.search(text or "") else "human"
 
 
-# ---- pricing turns ----
 def price_turns(sessions, pricer):
     for S in sessions.values():
         for T in S["turns"].values():
@@ -210,7 +204,6 @@ def turn_cost(turns):
     return sum(T["x1e6"] or 0 for T in turns)
 
 
-# ---- human messages: transcripts first, memindex user_prompts only for sessions without a box transcript ----
 def load_prompt_rows(db, scope):
     cols = "content_session_id, prompt_text, created_at_epoch, coalesce(origin_device_id,'local')"
     if scope.kind == "session":
@@ -237,7 +230,6 @@ def human_messages(sessions, prompt_rows):
     return msgs, dict(human=tags["human"], bot=tags["bot"], unknown=tags["unknown"])
 
 
-# ---- episodes (plan 2B.1, 2B.2) ----
 def episode_id(session, first_ts):
     return "EP-" + hashlib.sha1(f"{session}|{first_ts}".encode()).hexdigest()[:10]
 
@@ -289,7 +281,6 @@ def day_pt(ms):
     return dt.datetime.fromtimestamp(ms / 1000, PT).strftime("%Y-%m-%d")
 
 
-# ---- failure-signal turn spans (plan 2B.9) ----
 def failure_spans(S, msgs):
     """Rework / Wrong turn = turns from the user message before the corrected work up to the
     steer/reset/correction message; Recovery after miss = turns from the miss to the first successful

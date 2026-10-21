@@ -5,7 +5,6 @@ import { join } from 'path';
 
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { isWorkerFetchVerboseEnabled } from '../../src/shared/worker-utils.js';
-// Freeze paths.ts on the preload data dir before any per-test env override.
 import '../../src/shared/paths.js';
 
 describe('isWorkerFetchVerboseEnabled', () => {

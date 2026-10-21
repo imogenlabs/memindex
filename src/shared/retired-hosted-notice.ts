@@ -1,12 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
-/**
- * Remembers that SessionStart already told the user their settings point at
- * the retired hosted service (RETIRED_HOSTED_NOTICE), so it is said once, not
- * at the top of every session. A marker file in the data dir, the same idea as
- * oauth-stale.marker: present means the notice was shown.
- */
-
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { paths } from './paths.js';
@@ -25,14 +16,9 @@ export function markRetiredHostedNoticeShown(dataDir: string = paths.dataDir()):
   });
 }
 
-/**
- * Forget the notice once the settings are clean again, so a user who later
- * points memindex back at the retired service is told again.
- */
 export function clearRetiredHostedNoticeMarker(dataDir: string = paths.dataDir()): void {
   try {
     unlinkSync(join(dataDir, RETIRED_HOSTED_NOTICE_MARKER));
   } catch {
-    // No marker, nothing to forget.
   }
 }

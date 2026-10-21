@@ -1,22 +1,3 @@
-// Pin-down + regression tests for #3378 (second half): a legacy DB containing
-// orphaned FK children (observations / session_summaries rows whose
-// memory_session_id has no sdk_sessions parent — written historically while
-// foreign_keys was OFF) aborts the SessionStore constructor migration chain
-// with 'FOREIGN KEY constraint failed', so dbManager.initialize() rejects and
-// the worker never reports ready.
-//
-// Faulting mechanism these tests pin: the child-table rebuild copies that run
-// with foreign_keys = ON (applySqliteConnectionPragmas sets it per
-// connection and these two migrations, unlike v21/v33/v34, never disable it):
-//   - v7  removeSessionSummariesUniqueConstraint: INSERT INTO
-//     session_summaries_new SELECT ... FROM session_summaries
-//   - v9  makeObservationsTextNullable: INSERT INTO observations_new
-//     SELECT ... FROM observations
-// Each orphaned row makes the copy INSERT violate the freshly created FK.
-//
-// The fix repairs the PARENT side: minimal stub sdk_sessions rows are created
-// for orphaned memory_session_ids immediately before each rebuild copy.
-// Orphaned child rows are live user data served by context injection and must survive.
 import { describe, it, expect, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync, existsSync } from 'fs';
@@ -33,12 +14,6 @@ interface OrphanSeedOptions {
   orphanSummary?: boolean;
 }
 
-/**
- * Create a v4-era database file — the exact shape initializeSchema() creates
- * (schema_versions stamped at 4) — with one healthy parent+child pair and,
- * per options, orphaned child rows inserted under PRAGMA foreign_keys = OFF,
- * mimicking historical data written before/around enforcement.
- */
 function seedLegacyV4DbWithOrphans(dbPath: string, opts: OrphanSeedOptions = {}): void {
   const db = new Database(dbPath);
   db.run('PRAGMA foreign_keys = OFF');
@@ -97,7 +72,6 @@ function seedLegacyV4DbWithOrphans(dbPath: string, opts: OrphanSeedOptions = {})
   `);
   db.prepare('INSERT INTO schema_versions (version, applied_at) VALUES (?, ?)').run(4, ISO);
 
-  // Healthy pair: parent session + observation.
   db.prepare(`
     INSERT INTO sdk_sessions (content_session_id, memory_session_id, project, started_at, started_at_epoch, status)
     VALUES ('content-healthy', 'mem-healthy', 'proj-a', ?, ?, 'completed')
@@ -146,15 +120,11 @@ describe('SessionStore migration chain over a legacy DB with orphaned FK childre
     const dbPath = makeTempDbPath();
     seedLegacyV4DbWithOrphans(dbPath, { orphanObservation: true });
 
-    // Unfixed code: this constructor throws 'FOREIGN KEY constraint failed'
-    // from makeObservationsTextNullable's INSERT INTO observations_new SELECT.
     const store = new SessionStore(dbPath);
 
-    // Orphaned observation is live user data — it must survive the rebuild.
     expect(count(store.db, 'SELECT COUNT(*) AS n FROM observations')).toBe(2);
     expect(count(store.db, `SELECT COUNT(*) AS n FROM observations WHERE memory_session_id = 'mem-orphan-obs'`)).toBe(1);
 
-    // The missing side was the parent: a minimal stub session now exists.
     expect(count(store.db, `SELECT COUNT(*) AS n FROM sdk_sessions WHERE memory_session_id = 'mem-orphan-obs'`)).toBe(1);
     const stub = store.db.prepare(
       `SELECT content_session_id, project, status FROM sdk_sessions WHERE memory_session_id = 'mem-orphan-obs'`
@@ -163,7 +133,6 @@ describe('SessionStore migration chain over a legacy DB with orphaned FK childre
     expect(stub.project).toBe('proj-orphan');
     expect(stub.status).toBe('completed');
 
-    // Healthy rows untouched; the chain ran to completion (v9 recorded).
     expect(count(store.db, `SELECT COUNT(*) AS n FROM observations WHERE memory_session_id = 'mem-healthy'`)).toBe(1);
     expect(count(store.db, 'SELECT COUNT(*) AS n FROM schema_versions WHERE version = 9')).toBe(1);
 
@@ -174,9 +143,6 @@ describe('SessionStore migration chain over a legacy DB with orphaned FK childre
     const dbPath = makeTempDbPath();
     seedLegacyV4DbWithOrphans(dbPath, { orphanSummary: true });
 
-    // Unfixed code: this constructor throws 'FOREIGN KEY constraint failed'
-    // from removeSessionSummariesUniqueConstraint's INSERT INTO
-    // session_summaries_new SELECT.
     const store = new SessionStore(dbPath);
 
     expect(count(store.db, 'SELECT COUNT(*) AS n FROM session_summaries')).toBe(1);
@@ -194,14 +160,11 @@ describe('SessionStore migration chain over a legacy DB with orphaned FK childre
     const store = new SessionStore(dbPath);
     store.db.close();
 
-    // The next awaited boot step after dbManager.initialize(): the one-time
-    // v12.4.3 cleanup (DELETE FROM sdk_sessions with foreign_keys = ON).
     runOneTimeV12_4_3Cleanup(tempDir);
     expect(existsSync(path.join(tempDir, '.cleanup-v12.4.3-applied'))).toBe(true);
 
     const db = new Database(dbPath, { readonly: true });
     try {
-      // COUNT assertions on both tables: orphans survive, stub parents present.
       expect(count(db, 'SELECT COUNT(*) AS n FROM observations')).toBe(2);
       expect(count(db, 'SELECT COUNT(*) AS n FROM session_summaries')).toBe(1);
       expect(count(db, `SELECT COUNT(*) AS n FROM sdk_sessions WHERE memory_session_id IN ('mem-orphan-obs', 'mem-orphan-sum')`)).toBe(2);

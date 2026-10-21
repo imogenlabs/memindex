@@ -40,7 +40,6 @@ describe('Bash memory lookup uses the native search pattern', () => {
       const file = path.join(notes, 'feedback.md');
       writeFileSync(file, '-timeout preference\n');
       const args = [...fixture.flags, ...(fixture.positional ? [fixture.pattern] : []), file];
-      // Execute the real search binary before checking the hook's interpretation.
       const native = Bun.spawnSync([fixture.command, ...args], { stdout: 'pipe', stderr: 'pipe' });
       expect(native.exitCode).toBe(0);
       expect(native.stdout.toString()).toContain('-timeout preference');
@@ -104,7 +103,6 @@ describe('Bash memory lookup uses the native search pattern', () => {
         expect(result.isError).not.toBe(true);
         return result.content.map(item => item.text).join('\n');
       };
-      // The real single-query backend uses conjunction, so joining alternatives loses both records.
       const joined = await search('timeout retry');
       expect(joined).not.toContain('timeout deadline policy');
       expect(joined).not.toContain('retry backoff policy');
@@ -124,7 +122,6 @@ describe('Bash memory lookup uses the native search pattern', () => {
         const supplemental = await search(lookup!.query);
         expect(supplemental).toContain(expected);
         expect(lookup?.query).toBe(first);
-        // Preserve the existing first-pattern limit; this is not a union search feature.
         expect(supplemental).not.toContain(omitted);
         expect(supplemental).not.toContain('timeout retry policy');
       }

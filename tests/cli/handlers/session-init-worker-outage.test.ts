@@ -7,7 +7,6 @@ import type { SettingsDefaults } from '../../../src/shared/SettingsDefaultsManag
 
 const OUTAGE_NOTICE = 'memindex worker unreachable for 3 consecutive hooks — memory features are degraded, but your prompts are not blocked.';
 
-/** Worker down: every worker call falls back, and the notice store answers with `pendingNotice`. */
 function useUnreachableWorker(pendingNotice: string | null): Array<string | undefined> {
   const noticeRequests: Array<string | undefined> = [];
   setSessionInitDependenciesForTesting({

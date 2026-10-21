@@ -25,15 +25,13 @@ async function readSplitPrompt(prompt: string, split: number): Promise<unknown> 
       let stderr = '';
       let sent = false;
       let ended = false;
-      const deadline = setTimeout(() => { child.kill(); reject(new Error(`Child reader timed out; stderr so far: ${stderr}`)); }, 20_000); // hang guard
+      const deadline = setTimeout(() => { child.kill(); reject(new Error(`Child reader timed out; stderr so far: ${stderr}`)); }, 20_000);
       child.stdout.on('data', chunk => {
         output += chunk;
         if (!sent && output.includes('READY\n')) {
           sent = true;
           child.stdin.write(payload.subarray(0, offset));
         }
-        // Wait until the actual reader has received the first fragment. A
-        // time delay alone allows both writes to coalesce in a busy child.
         if (!ended && output.includes('FRAGMENT\n')) {
           ended = true;
           child.stdin.end(payload.subarray(offset));

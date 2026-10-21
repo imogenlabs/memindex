@@ -1,6 +1,3 @@
-// Gate P1-2: the session-init route records the checkout the hook resolved the
-// project from, with how that key was derived, so a session that never reports
-// an observation still leaves evidence for worktree adoption.
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import type { Server } from 'node:http';
@@ -18,8 +15,6 @@ let store: SessionStore | undefined;
 let port = 0;
 let loggerSpies: Array<ReturnType<typeof spyOn>> = [];
 
-// An entirely private prompt returns right after the session row and its
-// checkout are recorded, before the route needs a live generator.
 const PRIVATE_PROMPT = '<private>hello</private>';
 
 beforeEach(async () => {
@@ -100,8 +95,6 @@ describe('session-init records the checkout and how its key was derived (gate P1
     expect(recordedCheckout('init-checkout-1')).toEqual({ cwd: '/work/api', project_key_source: 'git-remote' });
   });
 
-  // An unknown source (say, a newer hook) must not be recorded as a folder key;
-  // the next observation's ingest records the checkout with a source it knows.
   it('records nothing for a key source it does not recognize', async () => {
     const response = await postInit({
       contentSessionId: 'init-checkout-2',
@@ -121,9 +114,6 @@ describe('session-init records the checkout and how its key was derived (gate P1
   });
 });
 
-// #3803: the OpenCode plugin runs inside OpenCode's process and sends only its
-// checkout. The route keys the session with the shared resolver, the one
-// observation ingest already applies to that host's tool events.
 describe('session-init keys a checkout-only host with the shared resolver (#3803)', () => {
   let fixtureRoot: string | undefined;
 
@@ -139,8 +129,6 @@ describe('session-init keys a checkout-only host with the shared resolver (#3803
   }
 
   it('keys a linked worktree as parent/leaf and records the checkout as path-derived', async () => {
-    // What `git worktree add` leaves on disk: a `.git` FILE pointing into the
-    // parent repository's .git/worktrees directory.
     fixtureRoot = mkdtempSync(path.join(tmpdir(), 'memindex-init-checkout-'));
     const parentRepo = path.join(fixtureRoot, 'parent-repo');
     mkdirSync(path.join(parentRepo, '.git', 'worktrees', 'leaf-worktree'), { recursive: true });
@@ -181,9 +169,6 @@ describe('session-init keys a checkout-only host with the shared resolver (#3803
     });
   });
 
-  // Such a host cannot check the user's exclusions before it calls (the CLI
-  // hooks do), so the route skips an excluded checkout before creating a row
-  // (#3556, the OMP hook).
   it('creates no session for a checkout the user excluded', async () => {
     fixtureRoot = mkdtempSync(path.join(tmpdir(), 'memindex-init-excluded-'));
     process.env.MEMINDEX_EXCLUDED_PROJECTS = path.basename(fixtureRoot);

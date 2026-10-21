@@ -1,14 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
-// Shared session-end + summary-job path used by both `/v1/sessions/:id/end`
-// (canonical) and `src/server/compat/SessionsSummarizeAdapter.ts` (legacy
-// translator). Both call sites must produce identical Postgres state and
-// queue effects: ended_at idempotency, exactly one outbox row per session
-// summary, deterministic BullMQ job id.
-//
-// This module MUST NOT import from src/services/worker/* — Phase 9 keeps
-// the compat shim coupled to Server beta core only.
-
 import {
   PostgresObservationGenerationJobEventsRepository,
   PostgresObservationGenerationJobRepository,
@@ -44,7 +33,6 @@ export interface EndSessionInput {
   projectId: string;
   teamId: string;
   source?: string;
-  // Phase 11 — identity context propagated into the BullMQ summary payload.
   apiKeyId?: string | null;
   actorId?: string | null;
   sourceAdapter?: string | null;
@@ -71,9 +59,6 @@ export class EndSessionService {
       }
       const jobsRepo = new PostgresObservationGenerationJobRepository(client);
       const eventsLogRepo = new PostgresObservationGenerationJobEventsRepository(client);
-      // Persist the BullMQ payload at create-time so reconciliation and
-      // operator retry can re-enqueue a payload that passes the worker's
-      // assertServerGenerationJobPayload validation.
       const outboxId = newId();
       const summaryPayload = buildSummaryJobPayload({
         serverSessionId: ended.id,

@@ -53,8 +53,6 @@ describe('claudeCodeAdapter.normalizeInput — subagent fields', () => {
   });
 
   it('rejects a whitespace-only cwd once the anchor resolves to nothing', () => {
-    // No CLAUDE_PROJECT_DIR, so resolveHookProjectPath() returns null for a
-    // blank cwd and the post-resolution isValidCwd guard rejects it.
     expect(() => claudeCodeAdapter.normalizeInput({ cwd: WHITESPACE_CWD })).toThrow(AdapterRejectedInput);
   });
 

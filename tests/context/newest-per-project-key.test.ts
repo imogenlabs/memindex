@@ -7,10 +7,6 @@ import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { queryObservationsMulti, querySummariesMulti } from '../../src/services/context/ObservationCompiler.js';
 import type { ContextConfig } from '../../src/services/context/types.js';
 
-// SessionStart reads the newest N rows per project key from the v63
-// (key COLLATE NOCASE, created_at_epoch DESC) indexes instead of fetching every
-// matching row and sorting them all.
-
 const config: ContextConfig = {
   totalObservationCount: 3,
   fullObservationCount: 0,
@@ -75,7 +71,6 @@ describe('SessionStart newest rows per project key (v63)', () => {
     expect(titles).toEqual(['here-newest', 'merged-new', 'app-mid']);
 
     const requests = querySummariesMulti(store, ['app', 'app/wt-here'], config).map(s => s.request);
-    // sessionCount 1 + SUMMARY_LOOKAHEAD rows, newest first, never another project's.
     expect(requests[0]).toBe('here-newest');
     expect(requests).not.toContain('other-newest');
     expect(new Set(requests).size).toBe(requests.length);
@@ -95,8 +90,6 @@ describe('SessionStart newest rows per project key (v63)', () => {
       store.db.run("UPDATE observations SET merged_into_project = 'app'");
       store.db.run("UPDATE session_summaries SET merged_into_project = 'app'");
       const adoptedKeys = store.getProjectReadKeys(['app']);
-      // Interleave timestamps across batches and repeat a matching key with
-      // different casing in the last batch: overlap must not consume the cap.
       const keys = [...adoptedKeys.filter((_, i) => i % 2 === 0), ...adoptedKeys.filter((_, i) => i % 2 === 1), 'APP'];
       const newest = Array.from({ length: 251 }, (_, index) => index).sort((a, b) => (b * 37) % 251 - (a * 37) % 251).map(index => `row-${index}`);
       expect(keys.length).toBeGreaterThan(250);
@@ -131,9 +124,6 @@ describe('SessionStart newest rows per project key (v63)', () => {
   });
 });
 
-// The user-facing failure: a checkout whose merged worktrees push its read keys
-// past 250 (two compound terms per key, SQLite allows 500) threw "too many terms
-// in compound SELECT" from SessionStart. Rendered in a child for its own data dir.
 const sessionStartFixture = String.raw`
   import { join } from 'node:path';
   import { SessionStore } from './src/services/sqlite/SessionStore.ts';

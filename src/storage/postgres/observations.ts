@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { JsonObject, JsonValue, PostgresQueryable } from './utils.js';
 import {
   assertProjectOwnership,
@@ -133,10 +131,6 @@ export class PostgresObservationRepository {
     return row ? mapObservationRow(row) : null;
   }
 
-  // Rewrites the row's own content onto itself so Postgres recomputes the
-  // generated `content_search` tsvector (and its GIN entry), for example after
-  // the text-search configuration changes. `updated_at` is left alone: it is a
-  // ranking tiebreak and a reindex must not reorder results.
   async reindexForScope(input: {
     id: string;
     projectId: string;
@@ -172,26 +166,6 @@ export class PostgresObservationRepository {
     return result.rows.map(mapObservationRow);
   }
 
-  // `query` is optional. Without one the FTS predicate and ranking drop out and
-  // rows come back newest first by creation time: the "what happened recently"
-  // read a session-start block needs (/v1/context). Ordered by `created_at`,
-  // not `updated_at`, so touching an old row does not move it to the top. With a
-  // query the ordering is unchanged (rank, then `updated_at`).
-  //
-  // The platform filter and the optional folder filter apply in both modes.
-  // `folderProjects` matches `metadata.project`, the folder label generation
-  // copies from the server session; rows without a label are excluded when it
-  // is set. Labels compare case-insensitively over ASCII only, exactly like the
-  // SQLite read path's COLLATE NOCASE (#3536): `lower()` under the "C"
-  // collation folds A-Z and nothing else, whatever the database locale, so
-  // checkouts named `PasteyPal` and `pasteypal` share one bucket on both
-  // runtimes while `École` and `école` stay apart on both.
-  //
-  // `excludeSubagents` (MEMINDEX_CONTEXT_MAIN_AGENT_ONLY) leaves out rows
-  // generated from a subagent's hook event: one whose payload carries BOTH an
-  // agentId and an agentType (src/shared/subagent-predicate.ts). An agent id
-  // alone is main-agent work (transcript-watch seats), and rows with no event
-  // source (summaries, direct memories) always stay.
   async search(input: {
     projectId: string;
     teamId: string;
@@ -200,7 +174,6 @@ export class PostgresObservationRepository {
     platformSource?: string | null;
     folderProjects?: string[] | null;
     excludeSubagents?: boolean;
-    /** Select summaries (true) or observations (false); omit for both. */
     summary?: boolean;
   }): Promise<PostgresObservation[]> {
     const platformSource = normalizePlatformSourceOrNull(input.platformSource);

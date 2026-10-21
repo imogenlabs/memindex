@@ -8,9 +8,6 @@ import { SearchManager } from '../../../src/services/worker/SearchManager.js';
 import { CorpusBuilder } from '../../../src/services/worker/knowledge/CorpusBuilder.js';
 import { AppError } from '../../../src/services/server/ErrorHandler.js';
 
-// Each SessionSearch leg returns [] when none of the filters apply to it, so a filter-only
-// search like obs_type-only no longer 400s on the sessions/prompts legs. The request as a
-// whole still needs a query or at least one filter: that check lives at the request boundary.
 describe('search request boundary', () => {
   let db: Database;
   let store: SessionStore;

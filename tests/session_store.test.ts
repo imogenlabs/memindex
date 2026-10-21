@@ -132,7 +132,7 @@ describe('SessionStore', () => {
     const pastTimestamp = 1600000000000; 
 
     const result = store.storeObservation(
-      memoryId, // Use memorySessionId for FK reference
+      memoryId,
       'test-project',
       obs,
       1,
@@ -154,12 +154,9 @@ describe('SessionStore', () => {
     const memoryId = 'memory-identity-1';
     const sdkId = store.createSDKSession(claudeId, 'test-project', 'initial prompt');
 
-    // Fresh session has NO identity yet: memory_session_id is NULL and an
-    // observation insert would violate the NOT NULL FK — nothing can be stored.
     const before = store.getSessionById(sdkId);
     expect(before?.memory_session_id).toBeNull();
 
-    // Identity registration is the gate that runs before storeObservations.
     store.ensureMemorySessionIdRegistered(sdkId, memoryId, 38742);
 
     const after = store.getSessionById(sdkId);
@@ -167,7 +164,6 @@ describe('SessionStore', () => {
     const portRow = store.db.prepare('SELECT worker_port FROM sdk_sessions WHERE id = ?').get(sdkId) as { worker_port: number | null };
     expect(portRow.worker_port).toBe(38742);
 
-    // Only AFTER identity is set can an observation be accepted into the table.
     const result = store.storeObservation(memoryId, 'test-project', {
       type: 'discovery',
       title: 'Identity gate',
@@ -201,7 +197,7 @@ describe('SessionStore', () => {
     const pastTimestamp = 1650000000000;
 
     const result = store.storeSummary(
-      memoryId, // Use memorySessionId for FK reference
+      memoryId,
       'test-project',
       summary,
       1,

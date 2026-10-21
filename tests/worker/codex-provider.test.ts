@@ -79,7 +79,6 @@ function session(): ActiveSession {
     consecutiveContextOverflows: 0, lastGeneratorActivity: Date.now() } as ActiveSession;
 }
 
-/** Ages a recorded codex_cli status past its recheck window. */
 function ageCodexSetupStatus(): void {
   const status = getDependencyStatus('codex_cli');
   if (status) status.recordedAtMs = Date.now() - CODEX_CLI_SETUP_RECHECK_COOLDOWN_MS - 1;
@@ -102,7 +101,6 @@ function harness(startSession: (s: ActiveSession) => Promise<void>) {
   return { s, routes, codex, other, reset, finalize, scheduleTransportResume };
 }
 
-/** A generator that fails the way the real provider does: through its handleSessionError. */
 function failingLikeCodex(error: ClassifiedProviderError) {
   const provider = new CodexProvider(null as any, null as any) as any;
   return async (s: ActiveSession) => provider.handleSessionError(error, s);
@@ -166,7 +164,6 @@ describe('Codex provider integration', () => {
       expect(getQuotaCooldown('codex')).toBe(newer);
       expect(tryAdmitQuotaProbe('codex').admitted).toBe(false);
 
-      // Once the window has elapsed, the recovery probe clears the pause and stores its reply.
       recordQuotaExhausted('codex', 'usage limit reached', undefined, Date.now() - QUOTA_EXHAUSTED_RECHECK_COOLDOWN_MS - 1);
       expectedAdmissions = 3;
       ready = new Promise<void>(resolve => { admitted = resolve; });
@@ -228,14 +225,11 @@ describe('Codex provider integration', () => {
       age();
       await provider.query([], config);
       expect(armed()).toBeNull();
-      // The first request's rejection lands after the probe: it was published
-      // once, when it happened, and is not published again.
       rejectOld(failure);
       expect(await old).toHaveProperty('kind', kind);
       expect(armed()).toBeNull();
       await provider.query([], config);
       expect(sends).toBe(3);
-      // A new failure arms a fresh window.
       for (const client of provider.appServer.clients) client.runTurn = async (options: any) => { options.onFailure(failure); throw failure; };
       await expect(provider.query([], config)).rejects.toMatchObject({ kind });
       expect(armed()).not.toBeNull();
@@ -243,11 +237,6 @@ describe('Codex provider integration', () => {
     });
   }
 
-  // Never pay twice (Phase 1): a transient Codex fault (connection closed) is
-  // ambiguous — the turn may have run — so it is no longer retried in place.
-  // It surfaces as the transient pause; the session's transport resume and the
-  // batch's paid-send budget decide about a resend. A refusal on the first send
-  // still publishes its breaker.
   it('does not resend after an ambiguous transient attempt', async () => {
     const provider = new CodexProvider(null as any, null as any) as any;
     let sends = 0;
@@ -268,10 +257,6 @@ describe('Codex provider integration', () => {
     expect(methods.filter(method => method === 'turn/start')).toHaveLength(1);
   });
 
-  // Never pay twice (Phase 1): a completed turn without an agent message was
-  // billed, so it is an output failure, never resent. The session turn passes
-  // it on as an empty reply (OpenAICompatibleProvider.queryObserverTurn, shared
-  // with the HTTP providers).
   it('raises a completed app-server turn without an agent message as an output failure, without a second turn', async () => {
     const provider = new CodexProvider(null as any, null as any) as any;
     const methods = stubCompletedAppServerTurns(provider, [null, 'Recovered memory']);
@@ -341,7 +326,6 @@ describe('Codex provider integration', () => {
       expect(getSelectedProvider()).toBe('codex');
       expect(selectProviderForGenerator().provider).toBe('codex');
       expect(h.s.generatorPromise).toBeNull();
-      // main's runner books each kind on the shared 'codex' breaker
       const cooldown = getQuotaCooldown('codex');
       if (kind === 'transient') {
         expect(cooldown).toBeNull();
@@ -363,7 +347,6 @@ describe('Codex provider integration', () => {
     await h.routes.ensureGeneratorRunning(h.s.sessionDbId, 'test');
     await h.s.generatorPromise;
     expect(h.codex).toHaveBeenCalledTimes(1);
-    // the failed probe re-armed the breaker, and no claim outlived the run
     expect(getQuotaCooldown('codex')?.probeClaimId).toBeNull();
     expect(tryAdmitQuotaProbe('codex').admitted).toBe(false);
   });
@@ -385,7 +368,6 @@ describe('Codex provider integration', () => {
     await h.routes.ensureGeneratorRunning(h.s.sessionDbId, 'probe');
     await h.s.generatorPromise;
     expect(h.codex).toHaveBeenCalledTimes(2);
-    // the failed probe started a fresh window
     await h.routes.ensureGeneratorRunning(h.s.sessionDbId, 'third');
     expect(h.codex).toHaveBeenCalledTimes(2);
     expect(h.finalize).not.toHaveBeenCalled();
@@ -397,7 +379,6 @@ describe('Codex provider integration', () => {
     let release!: () => void;
     const blocked = new Promise<void>(resolve => { release = resolve; });
     const starts = mock(async () => { await blocked; throw Object.assign(new Error('spawn codex ENOENT'), { code: 'ENOENT' }); });
-    // Keep the real pool, client queues and failure callback; only replace process startup.
     for (const client of provider.appServer.clients) client.ensureStarted = starts;
     const runs = Array.from({ length: 3 }, () => harness(async s => {
       const c = { ...config };
@@ -412,7 +393,6 @@ describe('Codex provider integration', () => {
       for (const h of runs) await h.routes.ensureGeneratorRunning(h.s.sessionDbId, 'queued');
       release();
       await Promise.all(runs.map(h => h.s.generatorPromise));
-      // Two pool slots were already starting; the request queued behind them is withheld.
       expect(starts).toHaveBeenCalledTimes(2);
       expect(getDependencyStatus('codex_cli')).not.toBeNull();
       expect(getQuotaCooldown('codex')).toBeNull();
@@ -469,7 +449,6 @@ describe('Codex provider integration', () => {
       release();
       await expect(result).rejects.toMatchObject({ kind });
       expect(sends).toBe(0);
-      // the withheld request repeats a known refusal; it does not re-arm the breaker
       expect(getQuotaCooldown('codex')?.armedAtMs).toBe(armedAt);
     });
   }

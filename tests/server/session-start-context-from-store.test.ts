@@ -1,11 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Session start in server runtime, end to end: the real ServerClient asks the
-// real Postgres /v1/context route for the newest rows of this folder, and the
-// block is rendered through the local renderer and budget fitter. Pins the
-// client/route contract (no query key, folderProjects, the 200 cap) that the
-// unit tests only mock. Postgres-gated; isolation via tests/sdk/pg-isolation.ts.
-
 import { afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { Server } from '../../src/services/server/Server.js';
@@ -155,9 +147,6 @@ describe('server-runtime session start reads the shared store', () => {
 
   for (const kind of ['discovery', 'summary']) {
     it(`keeps both context categories when recent ${kind} rows exceed the combined limit`, async () => {
-      // Default context asks for 50 observations and 10 summaries (+1 lookahead).
-      // One busy session, or many short sessions, can fill that entire recency
-      // window with a single kind. The other category still has available rows.
       await client.query('UPDATE observations SET created_at = now() - interval \'1 day\'');
       for (let index = 0; index < 65; index++) {
         await storage.observations.create({

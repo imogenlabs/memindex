@@ -25,12 +25,6 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/**
- * In-memory DB matching the runner.ts schema for every column the rollup
- * queries touch (install-stats test pattern, EXTENDED: discovery_tokens on
- * both observations and session_summaries, memory_session_id, type,
- * agent_type, status, platform_source, and the user_prompts table).
- */
 function makeDb(): Database {
   const db = new Database(':memory:');
   db.run(`
@@ -117,7 +111,6 @@ function historicalDays(events: ReturnType<typeof buildBackfillEvents>): string[
     .map(e => e.timestamp.toISOString().slice(0, 10));
 }
 
-/** Capture process.stderr.write output for the duration of fn. */
 async function withStderrCapture(fn: () => Promise<void>): Promise<string[]> {
   const lines: string[] = [];
   const original = process.stderr.write;
@@ -134,8 +127,6 @@ async function withStderrCapture(fn: () => Promise<void>): Promise<string[]> {
   return lines;
 }
 
-// Fixed "now" for the pure builders: 2026-06-12T23:00:00Z.
-// lastFullDay = utcDay(NOW - 60h) = utcDay(2026-06-10T11:00Z) = 2026-06-10.
 const NOW = Date.UTC(2026, 5, 12, 23, 0, 0);
 const LAST_FULL_DAY = '2026-06-10';
 
@@ -155,12 +146,9 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  // Fresh data dir per test so marker/telemetry.json state never leaks
-  // between tests — and never touches the real ~/.memindex.
   tempDir = mkdtempSync(join(tmpdir(), 'memindex-backfill-'));
   process.env.MEMINDEX_DATA_DIR = tempDir;
   process.env.MEMINDEX_TELEMETRY = '1';
-  // MemIndex has no built-in analytics key; sending needs one.
   process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests';
   delete process.env.MEMINDEX_TELEMETRY_DEBUG;
   delete process.env.MEMINDEX_TELEMETRY_HOST;
@@ -195,9 +183,7 @@ function readMarker(): Record<string, unknown> {
 describe('collectDailyRollups epoch normalization', () => {
   it('(a) lands mixed second/ms epochs on the correct UTC day, never 1970', () => {
     const db = makeDb();
-    // Legacy seconds-unit rows: 1755000000 s = 2025-08-12T12:00:00Z.
     insertObs(db, { epoch: 1_755_000_000 });
-    // Same day, written in milliseconds an hour later.
     insertObs(db, { epoch: 1_755_000_000_000 + HOUR_MS });
 
     const rollups = collectDailyRollups(db, LAST_FULL_DAY, '2024-01-01');
@@ -215,19 +201,12 @@ describe('day window (whole UTC days only)', () => {
   it('(b) excludes a 47h-old row, includes whole day buckets, drops floor/pre-install rows', () => {
     const db = makeDb();
     const memId = 's-1';
-    // installDay anchor: session 10 days back -> 2026-06-02.
     insertSession(db, { epoch: NOW - 10 * DAY_MS, memId });
-    // 47h-old session: 2026-06-11T00:00Z, day AFTER lastFullDay -> excluded.
     insertSession(db, { epoch: NOW - 47 * HOUR_MS, memId: 's-47h' });
-    // Two sessions on lastFullDay itself: one 70h old, one only 49h old —
-    // BOTH included because the whole UTC day 2026-06-10 is included
-    // (day-bucket rule, not a raw 60h row cutoff -> no partial day ships).
     insertSession(db, { epoch: NOW - 70 * HOUR_MS, memId: 's-70h' });
     insertSession(db, { epoch: NOW - 49 * HOUR_MS, memId: 's-49h' });
-    // Corrupt row below PROJECT_EPOCH_FLOOR -> ignored entirely.
     insertObs(db, { epoch: Date.UTC(2023, 5, 1) });
     expect(Date.UTC(2023, 5, 1)).toBeLessThan(PROJECT_EPOCH_FLOOR);
-    // Backdated artifact: observation before installDay -> no day produced.
     insertObs(db, { epoch: NOW - 23 * DAY_MS });
 
     const events = buildBackfillEvents(db, 'install-1', NOW);
@@ -258,7 +237,6 @@ describe('deterministicEventUuid', () => {
       'a81f9f9c-d3ab-5754-ace4-49ea8e890669'
     );
     expect(a).toMatch(UUID_RE);
-    // Distinct inputs produce distinct ids.
     expect(deterministicEventUuid('install-1', 'historical_activity', '2025-10-20')).not.toBe(a);
     expect(deterministicEventUuid('install-2', 'historical_activity', '2025-10-19')).not.toBe(a);
     expect(deterministicEventUuid('install-1', 'install_inferred', '2025-10-19')).not.toBe(a);
@@ -268,7 +246,7 @@ describe('deterministicEventUuid', () => {
 describe('buildBackfillEvents properties', () => {
   it('(d) every built property survives scrubProperties — no silent drops', () => {
     const db = makeDb();
-    const epoch = Date.UTC(2026, 0, 15, 10, 0, 0); // 2026-01-15
+    const epoch = Date.UTC(2026, 0, 15, 10, 0, 0);
     insertSession(db, { epoch, memId: 's-1', status: 'completed', platform: 'claude' });
     insertSession(db, { epoch: epoch + 1000, memId: 's-2', status: 'failed', platform: 'codex' });
     insertSession(db, { epoch: epoch + 2000, memId: 's-3', status: 'completed', platform: 'gemini' });
@@ -312,12 +290,8 @@ describe('buildBackfillEvents properties', () => {
     }
     expect(props.backfilled).toBe(true);
     expect(props.$process_person_profile).toBe(false);
-    // No buildBaseProperties on historical_activity — current version/os on
-    // historical days would poison version-over-time charts.
     expect(props.version).toBeUndefined();
     expect(props.os).toBeUndefined();
-    // Re-scrubbing the non-$ properties changes nothing: nothing the builder
-    // attached gets silently dropped by the whitelist.
     const { $process_person_profile: _directive, ...rest } = props;
     expect(scrubProperties(rest)).toEqual(rest as Record<string, string | number | boolean>);
 
@@ -326,7 +300,6 @@ describe('buildBackfillEvents properties', () => {
     const installProps = install!.properties as Record<string, unknown>;
     expect(installProps.first_active_date).toBe('2026-01-15');
     expect(installProps.backfilled).toBe(true);
-    // Base props ARE expected on the one person event ($set = current state).
     expect(typeof installProps.version).toBe('string');
     const { $set: _set, ...installRest } = installProps;
     expect(scrubProperties(installRest)).toEqual(
@@ -336,16 +309,13 @@ describe('buildBackfillEvents properties', () => {
 
   it('(e) empty DB produces zero events without throwing', () => {
     expect(buildBackfillEvents(makeDb(), 'install-1', NOW)).toEqual([]);
-    // Even a database with no tables at all.
     expect(buildBackfillEvents(new Database(':memory:'), 'install-1', NOW)).toEqual([]);
     expect(findFirstActivityEpochMs(new Database(':memory:'))).toBeNull();
   });
 
   it('(f) discovery_tokens sums session_summaries only — one turn counts once', () => {
     const db = makeDb();
-    const epoch = Date.UTC(2025, 2, 3, 9, 0, 0); // 2025-03-03
-    // One compression turn: the same 100-token cost is written to every
-    // observation row of the turn AND the turn's summary row.
+    const epoch = Date.UTC(2025, 2, 3, 9, 0, 0);
     insertObs(db, { epoch, memId: 's-1', tokens: 100 });
     insertObs(db, { epoch: epoch + 1000, memId: 's-1', tokens: 100 });
     insertObs(db, { epoch: epoch + 2000, memId: 's-1', tokens: 100 });
@@ -359,26 +329,23 @@ describe('buildBackfillEvents properties', () => {
 
   it('(f2) read_tokens uses ceil(len/4) and tokens_saved_vs_naive = discovery - read', () => {
     const db = makeDb();
-    const epoch = Date.UTC(2025, 2, 4, 9, 0, 0); // 2025-03-04
-    // read cost mirrors live calculateObservationTokens: ceil(chars / 4).
-    insertObs(db, { epoch, memId: 's-1', text: 'x'.repeat(400) }); // ceil(400/4)=100
-    insertObs(db, { epoch: epoch + 1000, memId: 's-1', text: 'y'.repeat(401) }); // ceil(401/4)=101
-    insertObs(db, { epoch: epoch + 2000, memId: 's-1', text: 'z'.repeat(7) }); // ceil(7/4)=2
+    const epoch = Date.UTC(2025, 2, 4, 9, 0, 0);
+    insertObs(db, { epoch, memId: 's-1', text: 'x'.repeat(400) });
+    insertObs(db, { epoch: epoch + 1000, memId: 's-1', text: 'y'.repeat(401) });
+    insertObs(db, { epoch: epoch + 2000, memId: 's-1', text: 'z'.repeat(7) });
     insertSummary(db, { epoch: epoch + 3000, memId: 's-1', tokens: 5000 });
 
     const rollups = collectDailyRollups(db, LAST_FULL_DAY, '2024-01-01');
     expect(rollups.length).toBe(1);
-    expect(rollups[0].counters.read_tokens).toBe(203); // 100 + 101 + 2
+    expect(rollups[0].counters.read_tokens).toBe(203);
     expect(rollups[0].counters.discovery_tokens).toBe(5000);
-    expect(rollups[0].counters.tokens_saved_vs_naive).toBe(4797); // 5000 - 203
+    expect(rollups[0].counters.tokens_saved_vs_naive).toBe(4797);
   });
 
   it('(f3) tokens_saved_vs_naive floors at 0 when a day has reads but no summary', () => {
     const db = makeDb();
-    const epoch = Date.UTC(2025, 2, 5, 9, 0, 0); // 2025-03-05
-    // Observations but no session_summaries row -> discovery_tokens absent.
-    // A naive (discovery - read) would go negative; the series must clamp to 0.
-    insertObs(db, { epoch, memId: 's-1', text: 'q'.repeat(4000) }); // 1000 read tokens
+    const epoch = Date.UTC(2025, 2, 5, 9, 0, 0);
+    insertObs(db, { epoch, memId: 's-1', text: 'q'.repeat(4000) });
 
     const rollups = collectDailyRollups(db, LAST_FULL_DAY, '2024-01-01');
     expect(rollups.length).toBe(1);
@@ -389,7 +356,7 @@ describe('buildBackfillEvents properties', () => {
 
   it('(g) one session with one observation: no double counting', () => {
     const db = makeDb();
-    const epoch = Date.UTC(2025, 3, 4, 14, 0, 0); // 2025-04-04
+    const epoch = Date.UTC(2025, 3, 4, 14, 0, 0);
     insertSession(db, { epoch, memId: 's-1', project: 'alpha' });
     insertObs(db, { epoch: epoch + 1000, memId: 's-1', project: 'alpha' });
 
@@ -402,9 +369,7 @@ describe('buildBackfillEvents properties', () => {
 
   it('(h) install_inferred uses the sessions MIN at noon UTC with first_active_date in $set', () => {
     const db = makeDb();
-    // Backdated artifact observation: 2025-08-12 (legacy seconds epoch).
     insertObs(db, { epoch: 1_755_000_000 });
-    // Trustworthy session start: 2025-10-19T08:00Z.
     insertSession(db, { epoch: Date.UTC(2025, 9, 19, 8, 0, 0), memId: 's-1' });
 
     const events = buildBackfillEvents(db, 'install-1', NOW);
@@ -415,7 +380,6 @@ describe('buildBackfillEvents properties', () => {
     const set = install[0].properties.$set as Record<string, unknown>;
     expect(set.first_active_date).toBe('2025-10-19');
     expect(install[0].uuid).toBe(deterministicEventUuid('install-1', 'install_inferred', 'install'));
-    // The backdated artifact day is clamped out of the rollups entirely.
     expect(historicalDays(events)).not.toContain('2025-08-12');
   });
 
@@ -461,10 +425,6 @@ describe('runHistoricalBackfill gates', () => {
   });
 
   it('(j) legacy marker without a version re-runs and rewrites at the current version', async () => {
-    // A version-1 marker (the #2912 rollup, no `version` field) must not pin an
-    // existing install to the old payload — the enriched economics rollup has
-    // to reach the already-backfilled base. Re-send is idempotent via the
-    // deterministic per-(installId, event, day) uuids.
     writeFileSync(
       markerPath(),
       JSON.stringify({ completedAt: 'x', throughDay: '2026-01-01', eventCount: 1, installId: 'i' })
@@ -545,7 +505,6 @@ describe('runHistoricalBackfill gates', () => {
     expect(options.maxQueueSize).toBe(5000);
     expect(options.disableGeoip).toBe(false);
 
-    // One active day + one install_inferred.
     expect(postHogCaptureCalls.length).toBe(2);
     for (const call of postHogCaptureCalls) {
       expect(typeof call.uuid).toBe('string');

@@ -19,7 +19,6 @@ it.skipIf(process.platform === 'win32')('terminates a timed-out installer that i
       if (current.status === 0 && current.stdout.includes(join(root, 'npm'))) process.kill(pid, 'SIGKILL');
     } catch {}
   };
-  // Independent cleanup guarantees the failing baseline never leaves an orphan.
   const watchdog = setTimeout(cleanup, 5000);
   try {
     writeFileSync(join(root, 'npm'), `#!${process.execPath}\nconst fs=require('fs'); process.on('SIGTERM',()=>{}); fs.writeFileSync(${JSON.stringify(pidFile)},String(process.pid)); setInterval(()=>{},100);\n`, { mode: 0o755 });

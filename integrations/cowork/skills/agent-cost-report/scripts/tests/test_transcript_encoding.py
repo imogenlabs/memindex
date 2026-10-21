@@ -16,8 +16,6 @@ import _paths
 
 class ExplicitEncoding(unittest.TestCase):
     def test_every_text_open_and_text_subprocess_names_an_encoding(self):
-        # Without encoding=, Python uses the locale codec: cp936 or cp1252 on Windows, which mangles or rejects
-        # the UTF-8 in transcripts, rule files, gh output, reviewed labels, the CSV and the spot-check sheet (#4250).
         missing = []
         for source in [Path(_paths.ACR_PY), *sorted(Path(_paths.SCRIPTS, "acr").glob("*.py"))]:
             for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
@@ -36,7 +34,7 @@ class ExplicitEncoding(unittest.TestCase):
         tmp = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, tmp, True)
         shutil.copy(os.path.join(_paths.FIXTURES, "report-7day.json"), os.path.join(tmp, "report.json"))
         reviewed = dict(reviewed_by="user", items=[dict(work_item_id="WI-1", category="Feature", title="Résumé — naïve ✓")])
-        with open(os.path.join(tmp, "reviewed.json"), "wb") as fh:          # what a Windows editor saves: UTF-8 with a BOM
+        with open(os.path.join(tmp, "reviewed.json"), "wb") as fh:
             fh.write(b"\xef\xbb\xbf" + json.dumps(reviewed, ensure_ascii=False).encode("utf-8"))
         rollup.run_review(argparse.Namespace(out=tmp, apply=os.path.join(tmp, "reviewed.json")))
         with open(os.path.join(tmp, "report.json"), encoding="utf-8") as fh: item = next(li for li in json.load(fh)["line_items"] if li["work_item_id"] == "WI-1")

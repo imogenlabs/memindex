@@ -57,8 +57,6 @@ function getMarketplaceExcludes(rootDir) {
 function mirrorMarketplace(rootDir, installedPath) {
   const exclude = getMarketplaceExcludes(rootDir);
   const stats = mirrorDirectory(rootDir, installedPath, { exclude });
-  // These release bundles are generated under ignored directories. Sync only
-  // their explicit subtrees, keeping the rest of dist and ignored data excluded.
   for (const relativePath of ['dist/pi-extension', 'integrations/dsh/lib']) {
     const source = path.join(rootDir, relativePath);
     if (!existsSync(source)) continue;

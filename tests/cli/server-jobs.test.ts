@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { logger } from '../../src/utils/logger.js';
 import {
@@ -7,10 +5,6 @@ import {
   __setServerJobsTestSeams,
   runServerJobsCommand,
 } from '../../src/npx-cli/commands/server-jobs.js';
-
-// Phase 12 — `memindex server jobs` operator console. Uses the
-// __setServerJobsTestSeams test seam (preferred over mock.module which leaks
-// across Bun test files). Each test wires its own pool + bullmq fakes.
 
 interface MockQueryCall { sql: string; params: unknown[] }
 interface MockPool {
@@ -165,7 +159,6 @@ describe('Phase 12 — server jobs CLI', () => {
     await runServerJobsCommand(['retry', 'gj_1', '--team', 'team-1']);
     const printed = consoleLogSpy.mock.calls.map(c => String(c[0])).join('\n');
     expect(printed).toMatch(/"outcome": "noop_already_queued"/);
-    // Idempotent: no UPDATE/republish.
     const updates = mockData.calls.filter(c => /^\s*UPDATE/m.test(c.sql));
     expect(updates.length).toBe(0);
     expect(republishCalled).toBe(false);
@@ -212,7 +205,6 @@ describe('Phase 12 — server jobs CLI', () => {
     expect(printed).toMatch(/"retriedCount": 2/);
     expect(republishCalled).toBe(true);
     expect(republishedPayload.retried_count).toBe(2);
-    // Lifecycle event row + audit row both inserted.
     const inserts = calls.filter(c => /INSERT INTO/i.test(c.sql));
     expect(inserts.length).toBeGreaterThanOrEqual(2);
   });

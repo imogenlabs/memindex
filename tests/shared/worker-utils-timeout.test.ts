@@ -5,16 +5,6 @@ import { join } from 'path';
 
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { HOOK_TIMEOUTS, defaultSessionInitRequestTimeoutMs, maxSessionInitRequestTimeoutMs } from '../../src/shared/hook-constants.js';
-// Eagerly evaluate src/shared/paths.ts BEFORE any per-test env override:
-// paths.ts freezes its DATA_DIR const at first evaluation, and without this
-// import the dynamic `import('../../src/shared/worker-utils.js')` calls
-// below can be the first to evaluate it — while the env var points at a
-// soon-deleted per-test temp dir — poisoning every later-loaded module in the
-// same bun process (e.g. ProcessManager's PID_FILE in combined runs). At this
-// point the env var is the per-RUN temp dir pinned by the preload tripwire
-// (tests/preload.ts), so paths.ts freezes on a stable, isolated dir that
-// outlives this file. worker-utils itself is unaffected: it resolves its
-// settings path at call time via SettingsDefaultsManager.get('MEMINDEX_DATA_DIR').
 import '../../src/shared/paths.js';
 
 describe('worker-utils API timeout resolution', () => {
@@ -98,7 +88,6 @@ describe('worker-utils API timeout resolution', () => {
     const requests: string[] = [];
     global.fetch = mock((url: string | URL | Request) => {
       requests.push(String(url));
-      // Phase 4: readiness is one GET /api/ready SSE read, not /api/readiness.
       if (String(url).endsWith('/api/ready')) {
         return Promise.resolve(new Response(
           'event: phase\ndata: {"phase":"ready","version":"test","pid":1}\n\n',
@@ -164,8 +153,6 @@ describe('worker-utils API timeout resolution', () => {
   });
 
   it('cuts a longer saved session-init budget to what fits under the cap on Windows', async () => {
-    // A settings.json seeded while 10 s was the default everywhere, or a user
-    // override: on Windows the hook's start-up and exit leave only 7 s.
     const settings = SettingsDefaultsManager.getAllDefaults();
     settings.MEMINDEX_DATA_DIR = tempDir;
     settings.MEMINDEX_SESSION_INIT_TIMEOUT_MS = '10000';
@@ -181,7 +168,6 @@ describe('worker-utils API timeout resolution', () => {
       Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
       workerUtils.clearPortCache();
     }
-    // Elsewhere the same saved value is kept.
     expect(workerUtils.getSessionInitRequestTimeoutMs()).toBe(10000);
   });
 

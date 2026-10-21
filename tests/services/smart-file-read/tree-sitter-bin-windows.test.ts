@@ -1,12 +1,6 @@
 import { describe, it, expect } from 'bun:test';
 import { resolveTreeSitterBinPath } from '../../../src/services/smart-file-read/parser.js';
 
-// Windows portability audit (#3644): tree-sitter-cli installs `tree-sitter.exe`
-// on Windows, not a bare `tree-sitter`. The old lookup joined the package dir
-// with the POSIX name only, so existsSync() always missed on win32 and the
-// resolver silently fell through to a bare `tree-sitter` on PATH — smart file
-// parsing / structural search then returned empty results with no error.
-
 describe('Windows #3644 - tree-sitter binary resolution', () => {
   it('resolves a tree-sitter.exe path on win32', () => {
     const binPath = resolveTreeSitterBinPath('win32');

@@ -1,16 +1,9 @@
 import { afterAll, describe, expect, it, mock } from 'bun:test';
 import * as realOpenCodeInstallerModule from '../../src/services/integrations/OpenCodeInstaller.js';
 
-// The OpenCode integration distinguishes a hard failure (1) from a partial
-// install (2: plugin + context written, MCP entry not). The CLI must not fold
-// the partial code into a blanket "plugin installation failed" — it has to be
-// recorded as a warning so the install still reports success with remediation.
 let installResult = 0;
 const { OPENCODE_MCP_REGISTRATION_INCOMPLETE } = realOpenCodeInstallerModule;
 
-// bun test runs every file in one process, and mock.restore() does not undo a
-// module mock: put the real installer back after this file, or every later
-// OpenCode installer test runs against the stub.
 const realOpenCodeInstallerSnapshot = { ...realOpenCodeInstallerModule };
 
 mock.module('../../src/services/integrations/OpenCodeInstaller.js', () => ({
@@ -18,8 +11,6 @@ mock.module('../../src/services/integrations/OpenCodeInstaller.js', () => ({
   installOpenCodeIntegration: async () => installResult,
 }));
 
-// Dynamic imports keep the module mock registered before install.ts (and its
-// lazy OpenCodeInstaller import) is evaluated.
 const { makeIDETask } = await import('../../src/npx-cli/commands/install.js');
 const { createInstallSummary } = await import('../../src/npx-cli/install/error-reporter.js');
 
@@ -36,8 +27,6 @@ describe('OpenCode CLI install task', () => {
     expect(descriptor).not.toBeNull();
     const line = await descriptor!.task(() => {});
 
-    // A partial install must not fail the IDE (which would exit non-zero and
-    // print "plugin installation failed").
     expect(summary.failedIDEs).toEqual([]);
     expect(summary.warnings).toHaveLength(1);
     expect(summary.warnings[0]?.component).toBe('opencode');

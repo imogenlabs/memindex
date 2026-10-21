@@ -22,7 +22,6 @@ describe('removeTree refuses what must never go', () => {
     expect(() => assertRemovable(home, join(home, '..'))).toThrow(RefusedRemoveError);
   });
 
-  // Never a real folder like ~/Documents here: on macOS reading it waits on a privacy prompt and hangs the run.
   it('refuses anything outside the folder the caller named, including the folder itself', () => {
     expect(() => assertRemovable(join(home, 'not-a-real-folder'), join(home, '.claude'))).toThrow(/not inside/);
     expect(() => assertRemovable(join(home, '.claude', 'x', '..', '..', 'not-a-real-folder'), join(home, '.claude'))).toThrow(/not inside/);
@@ -37,7 +36,6 @@ describe('removeTree refuses what must never go', () => {
   });
 
   it('protects a data folder named only in a settings file, in both helpers', () => {
-    // os.homedir() is read once at startup, so the fake home goes to a fresh child.
     const fakeHome = mkdtempSync(join(tmpdir(), 'home-'));
     const custom = join(mkdtempSync(join(tmpdir(), 'custom-')), 'my-memory');
     mkdirSync(join(fakeHome, '.memindex'), { recursive: true });
@@ -64,13 +62,7 @@ describe('removeTree refuses what must never go', () => {
   });
 });
 
-// Line numbers of every delete that might be recursive. Only an rm-family call
-// with no options, or a literal options object that does not mention `recursive`,
-// is provably non-recursive; options passed any other way (a variable, a spread)
-// count as recursive. Plus a shell `rm -r` handed to exec/spawn.
 function recursiveDeletes(rawSource: string): number[] {
-  // Comments are blanked (newlines kept, so line numbers hold): prose that
-  // mentions `rm -rf` is not a delete.
   const source = rawSource
     .replace(/\/\*[\s\S]*?\*\//g, block => block.replace(/[^\n]/g, ' '))
     .replace(/(^|[^:'"`\\])\/\/[^\n]*/gm, (_, lead: string) => lead);
@@ -89,18 +81,14 @@ function recursiveDeletes(rawSource: string): number[] {
     const provablyPlain = options === '' || (/^\{[^{}]*\}$/.test(options) && !/recursive|\.\.\./.test(options));
     if (!provablyPlain) hits.push(lineOf(match.index ?? 0));
   }
-  // An rm-family function under another name cannot be followed by this scan, so
-  // renaming or passing it around is itself an offence.
   const aliases = [
-    /\b(rmSync|rmdirSync|rm|rmdir)\s+as\s+\w+/g,                       // import { rmSync as x }
-    /\b(rmSync|rmdirSync|rm|rmdir)\s*:\s*[A-Za-z_$][\w$]*\s*[,}]/g,   // const { rmSync: x } =
-    /=\s*(?:[\w$]+\.)*(rmSync|rmdirSync|rm|rmdir)\s*(?:;|,|\)|$)/gm,   // const x = fs.rmSync
-    /\b(rmSync|rmdirSync|rm|rmdir)\s*\.\s*(bind|call|apply)\s*\(/g,  // rmSync.bind(...)
-    /[(,]\s*(?:[\w$]+\.)+(rmSync|rmdirSync|rm|rmdir)\s*(?=[),])/g,     // list.forEach(fs.rmSync)
+    /\b(rmSync|rmdirSync|rm|rmdir)\s+as\s+\w+/g,
+    /\b(rmSync|rmdirSync|rm|rmdir)\s*:\s*[A-Za-z_$][\w$]*\s*[,}]/g,
+    /=\s*(?:[\w$]+\.)*(rmSync|rmdirSync|rm|rmdir)\s*(?:;|,|\)|$)/gm,
+    /\b(rmSync|rmdirSync|rm|rmdir)\s*\.\s*(bind|call|apply)\s*\(/g,
+    /[(,]\s*(?:[\w$]+\.)+(rmSync|rmdirSync|rm|rmdir)\s*(?=[),])/g,
   ];
   for (const pattern of aliases) for (const match of source.matchAll(pattern)) hits.push(lineOf(match.index ?? 0));
-  // Any child-process API handed rm/rmdir/shred/trash as the command, or a shell
-  // string running `rm -...`, counts, whatever the arguments look like.
   for (const match of source.matchAll(/\b\w*(exec|spawn|fork|run)\w*\s*\(|\$`/gi)) {
     const window = source.slice(match.index ?? 0, (match.index ?? 0) + 400);
     if (/(['"`])(\/(usr\/)?bin\/)?(rm|rmdir|shred|trash)\1|['"`][^'"`\n]*\brm\s+-/.test(window)) hits.push(lineOf(match.index ?? 0));
@@ -167,7 +155,7 @@ describe('no recursive delete outside the guarded helpers', () => {
     expect(recursiveDeletes("const { rmSync, existsSync } = require('fs');")).toEqual([]);
     expect(recursiveDeletes("runTasks([x]); // the user ran `rm -rf ~/.cache`\n/* rmSync(a, { recursive: true }) */")).toEqual([]);
     expect(recursiveDeletes("Bun.spawnSync(['rm', '-rf', dir]);")).toEqual([1]);
-    expect(recursiveDeletes("spawn('git', ['rm', '--cached', file]);")).toEqual([1]); // conservative on purpose
+    expect(recursiveDeletes("spawn('git', ['rm', '--cached', file]);")).toEqual([1]);
     expect(recursiveDeletes('mkdirSync(dir, { recursive: true });')).toEqual([]);
     expect(recursiveDeletes('const opts = { recursive: true };\nrmSync(target, opts);')).toEqual([2]);
     expect(recursiveDeletes('rmSync(target, { ...base, force: true });')).toEqual([1]);

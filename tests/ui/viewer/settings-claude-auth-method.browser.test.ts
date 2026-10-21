@@ -56,8 +56,6 @@ if (process.env.CI && !chrome) {
     let socket: WebSocket | undefined;
     let readyTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Separate Chrome's cold start from the settings steps. Chrome writes
-      // DevToolsActivePort before it loads the page, so it exists by now.
       await Promise.race([ready, new Promise<never>((_, reject) => {
         readyTimer = setTimeout(() => reject(new Error('Owned browser did not become ready')), 30000);
       })]);
@@ -107,14 +105,12 @@ if (process.env.CI && !chrome) {
       await evaluate('[...document.querySelectorAll(".section-header-btn")].find(x=>x.textContent.includes("Advanced")).click()');
       await settle();
       const authSelects = '[...document.querySelectorAll(".form-field")].filter(x=>x.textContent.startsWith("Claude Auth Method")).map(x=>x.querySelector("select"))';
-      // The provider dropdowns' Claude options (other selects also carry a "claude" value, e.g. source filters).
       const claudeLabels = '[...document.querySelectorAll(\'option[value="claude"]\')].map(o=>o.textContent).filter(t=>t.startsWith("Claude ("))';
       while ((await evaluate(`${authSelects}.length`)) !== 2) {
         if (Date.now() > deadline) throw new Error('Auth method selects did not render');
         await Bun.sleep(10);
       }
       const loaded = { values: await evaluate(`${authSelects}.map(s=>s.value)`), labels: await evaluate(claudeLabels) };
-      // Change the FALLBACK select: both selects and both labels follow the one setting.
       await evaluate(`(() => { const s = ${authSelects}[1]; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'gateway'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
       await settle();
       const changed = { values: await evaluate(`${authSelects}.map(s=>s.value)`), labels: await evaluate(claudeLabels) };

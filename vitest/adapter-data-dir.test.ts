@@ -59,7 +59,6 @@ it.each(['~\\memory', '~/memory', '~'])('authenticates OMP capture with a home-r
   memIndexBridge({ on(name: string, handler: Function) { handlers.set(name, handler); } } as any);
   await handlers.get('session_start')!();
   await handlers.get('before_agent_start')!({ prompt: 'Remember this prompt' }, { cwd: 'C:\\project' });
-  // Context is awaited; its request lets the detached init chain finish first.
   await handlers.get('context')!({ messages: [] }, { cwd: 'C:\\project' });
   expect(requests.filter(r => r.url.endsWith('/api/sessions/init'))).toEqual([
     { url: expect.any(String), secret },

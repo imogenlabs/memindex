@@ -1,9 +1,5 @@
 import type { ExistingMemoryImportResult, ImportKindCounts } from './memory-import.js';
 
-/**
- * What `memindex import` prints. User-facing words say "your existing memory"
- * and "the memory plugin you used before"; they never name another product.
- */
 export function formatImportReport(result: ExistingMemoryImportResult & { ranIn?: 'worker' | 'cli' }): string[] {
   const { dryRun } = result;
   const line = (label: string, counts: ImportKindCounts): string => {

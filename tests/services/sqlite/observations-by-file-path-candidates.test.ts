@@ -1,11 +1,3 @@
-// #2691 — Path inconsistency between PreToolUse:Read and PostToolUse broke
-// context injection. PostToolUse stores whatever path form the observer
-// recorded (often the absolute tool-input path), while PreToolUse:Read queried
-// ONLY the cwd-relative form, so the exact-match lookup never matched.
-// getObservationsByFilePath now accepts multiple candidate path forms and
-// matches an observation whose files_read/files_modified contain ANY of them,
-// yielding a consistent key across both handlers.
-
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { getObservationsByFilePath } from '../../../src/services/sqlite/observations/get.js';
@@ -50,7 +42,6 @@ describe('getObservationsByFilePath — multi-candidate path matching (#2691)', 
     const relativePath = 'src/services/foo.ts';
     const id = seedObservationWithReadPath(absolutePath, 'abs');
 
-    // PreToolUse:Read sends both the absolute and the relative candidate forms.
     const matches = getObservationsByFilePath(store.db, [absolutePath, relativePath]);
     expect(matches.map(o => o.id)).toContain(id);
   });
@@ -69,11 +60,9 @@ describe('getObservationsByFilePath — multi-candidate path matching (#2691)', 
     const relativePath = 'src/services/baz.ts';
     const id = seedObservationWithReadPath(absolutePath, 'old');
 
-    // Old behavior (single relative path) — no match. Demonstrates the bug.
     const relativeOnly = getObservationsByFilePath(store.db, relativePath);
     expect(relativeOnly.map(o => o.id)).not.toContain(id);
 
-    // New behavior (both forms) — match.
     const both = getObservationsByFilePath(store.db, [absolutePath, relativePath]);
     expect(both.map(o => o.id)).toContain(id);
   });

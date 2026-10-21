@@ -1,7 +1,3 @@
-// R5-5: the npx CLI runs the worker script from the plugin root, so
-// `npx memindex memory ingest` must pass the directory the user ran it in,
-// as `adopt` does. Before, the default source was the plugin root's memory dir
-// and every run failed with "source not found".
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

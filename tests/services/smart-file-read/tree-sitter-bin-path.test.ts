@@ -5,19 +5,10 @@ import { resolveDataDir } from '../../../src/shared/paths.js';
 import { treeSitterBinaryName } from '../../../src/services/smart-file-read/tree-sitter-bin-name.js';
 import { isTreeSitterCliAvailable } from '../../../src/services/smart-file-read/tree-sitter-bin-path.js';
 
-// The File Read Gate denies a whole-file Read only where smart_outline can
-// parse. resolveTreeSitterBinPath answers an absolute path when
-// tree-sitter-cli's downloaded binary exists, and the bare binary name when it
-// does not (package missing, or installed without its binary), which the
-// parser then runs from PATH.
-//
-// tests/preload.ts pins MEMINDEX_DATA_DIR to a per-run temp dir; the fake
-// install and PATH directories live under it.
 mkdirSync(resolveDataDir(), { recursive: true });
 const scratchRoot = mkdtempSync(join(resolveDataDir(), 'tree-sitter-bin-path-'));
 const binaryName = treeSitterBinaryName();
 
-// A stand-in for the real CLI: answers --version and exits 0.
 function writeRunnableBinary(path: string): void {
   if (process.platform === 'win32') {
     copyFileSync(process.execPath, path);
@@ -64,10 +55,6 @@ describe('isTreeSitterCliAvailable', () => {
     expect(isTreeSitterCliAvailable(binaryName, [join(scratchRoot, 'no-such-dir'), pathBinDir].join(delimiter))).toBe(true);
   });
 
-  // Upstream issue 4758: a binary that is present but cannot run
-  // (glibc older than the one it was built for) still counts as available, so the
-  // File Read Gate sends Claude to smart_* tools that can only fail. The check
-  // now asks the binary to run.
   test('is false for an existing file that is not a runnable binary', () => {
     const packageDir = join(scratchRoot, 'node_modules', 'broken-tree-sitter-cli');
     mkdirSync(packageDir, { recursive: true });

@@ -6,20 +6,12 @@ import { resolvePluginRoot, type WorkerScriptSearchRoots } from '../../src/share
 import { findMissingPluginDependencies } from '../../src/shared/plugin-dependency-closure.js';
 import { marketplaceManifestCheck, pluginRootCheck } from '../../src/npx-cli/commands/doctor.js';
 
-/**
- * The CLI (`start`/`stop`/`status`/`doctor`) resolves the plugin root through
- * the same oracle the worker spawner uses — resolveWorkerScript() — so a
- * cache-only install the hooks run from is never "not installed" (#3534), and
- * doctor names the exact root the worker spawns from. Selection prefers roots
- * whose dependency closure is complete (plan-16 step 1c).
- */
 describe('resolvePluginRoot (shared worker-script oracle)', () => {
   let base: string;
   let roots: WorkerScriptSearchRoots;
   const savedOverride = process.env.MEMINDEX_WORKER_SCRIPT_PATH;
   const savedPluginRoot = process.env.CLAUDE_PLUGIN_ROOT;
 
-  /** A plugin root with a worker script; `deps` are declared, `installed` get node_modules entries. */
   function writePluginRoot(root: string, options: { deps?: string[]; installed?: string[] } = {}): string {
     mkdirSync(join(root, 'scripts'), { recursive: true });
     writeFileSync(join(root, 'scripts', 'worker-service.cjs'), '// fake worker\n');
@@ -86,8 +78,6 @@ describe('resolvePluginRoot (shared worker-script oracle)', () => {
   });
 
   it('prefers a complete older root over a newer one missing modules (#3604)', () => {
-    // A GitHub re-clone bumps the marketplace version, but its plugin/ has no
-    // node_modules: spawning from it dies on `Cannot find module`.
     writeMarketplace('13.30.0', { deps: ['better-sqlite-ish', 'yaml'], installed: [] });
     const complete = writePluginRoot(cacheVersionDir('13.29.0'), { deps: ['better-sqlite-ish', 'yaml'] });
     expect(resolvePluginRoot(roots)).toEqual({ root: complete, version: '13.29.0', missingDependencies: [] });
@@ -147,7 +137,6 @@ describe('findMissingPluginDependencies', () => {
   });
 
   it('requires the zod subpaths the worker imports, not just the zod directory', () => {
-    // Separate roots: bun caches a failed module lookup for the whole process.
     const broken = join(root, 'broken');
     const healthy = join(root, 'healthy');
     for (const pluginRoot of [broken, healthy]) {

@@ -149,8 +149,6 @@ function mergeAndWriteHooksJson(
   for (const eventName of WINDSURF_HOOK_EVENTS) {
     const command = buildHookCommand(bunPath, workerServicePath, eventName);
 
-    // Windsurf defaults to the active workspace. Hook payloads other than
-    // post_run_command omit cwd, so the adapter must inherit that directory.
     const hookEntry: WindsurfHookEntry = {
       command,
       show_output: false,

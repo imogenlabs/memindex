@@ -1,15 +1,9 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { instantiateServerGenerationProvider } from '../../../src/server/runtime/create-server-service.js';
 import { GeminiObservationProvider } from '../../../src/server/generation/providers/GeminiObservationProvider.js';
 import { OpenRouterObservationProvider } from '../../../src/server/generation/providers/OpenRouterObservationProvider.js';
 import { RETIRED_HOSTED_NOTICE } from '../../../src/shared/retired-hosted-memory.js';
 import { logger } from '../../../src/utils/logger.js';
-
-// The server runtime builds its providers straight from the environment. A key
-// from upstream's retired hosted service is never sent anywhere, and that
-// service's host is never called: either leaves the provider unconfigured.
 
 const CM_KEY = 'cm_pro_0123456789abcdef01234567';
 const RETIRED_BASE = 'https://cmem.ai/api/inference/v1';

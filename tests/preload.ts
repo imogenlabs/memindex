@@ -4,33 +4,6 @@ import { homedir, tmpdir } from 'os';
 import { promisify } from 'util';
 import { basename, dirname, join, resolve, sep } from 'path';
 
-/**
- * Data-dir isolation. No test may touch the real ~/.memindex.
- *
- * src/shared/paths.ts freezes DATA_DIR at first evaluation (env MEMINDEX_DATA_DIR
- * wins), and module-level consts like ProcessManager's PID_FILE inherit that
- * frozen value, so the env var must point at a safe directory BEFORE any module
- * loads. This preload runs first (bunfig.toml [test].preload), so it pins the
- * data dir to a fresh per-run temp dir. Tests that want tighter
- * isolation still override per-file; this only fills the default. The temp dir
- * is leaked on purpose: an afterAll here could rip it out from under frozen
- * module constants while later test files still run.
- *
- * Why children need help: Bun (1.3.x) does not hand runtime changes to
- * process.env on to a child started without an explicit `env`. A child spawned
- * as `Bun.spawn([bun, script])` would see the original shell environment, resolve
- * the real ~/.memindex and write its settings and logs there. The spawn wrappers
- * below make "no env given" mean "the env this run set up".
- *
- * Why it fails loudly, three ways: MEMINDEX_TEST_FORBIDDEN_DATA_DIR names the real
- * data dir and resolveDataDir() throws if it would return it (in this process or
- * any child); in-process writes into the real folder are blocked at the fs call and
- * named by their stack; and if the folder did not exist when the run began but does
- * when it ends, the run fails at the end.
- */
-// fs is reached through require, never a static import: an ESM namespace snapshots
-// its exports the first time anything imports it, and the guard below has to patch
-// them before that happens or later `import { mkdirSync } from 'fs'` would miss it.
 const requireBuiltin = createRequire(import.meta.url);
 const fsBuiltin = requireBuiltin('node:fs');
 const { existsSync, mkdtempSync, realpathSync } = fsBuiltin;
@@ -57,17 +30,12 @@ function inheritRunEnv(args: unknown[]): unknown[] {
   return next;
 }
 
-// Deletes from child processes. The fs guard below sees only this
-// process, so a test could still delete a real folder with `rm -rf` in a child.
-// Every rm/rmdir/unlink/trash/shred and `find -delete` handed to spawn, exec or a
-// shell is checked against the same rule before the child starts.
 const DELETE_COMMANDS = new Set(['rm', 'rmdir', 'unlink', 'trash', 'shred']);
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
 const UNPROVABLE = '\u0000targets read from stdin';
 function expandVars(word: string, env: Record<string, unknown>): string {
   return word
     .replace(/^~(?=$|\/)/, homedir())
-    // An unset variable stays spelled out, which makes the command uncheckable.
     .replace(/\$\{(\w+)\}|\$(\w+)/g, (match, a, b) => (env[a ?? b] === undefined ? match : String(env[a ?? b])));
 }
 const SHELL_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'for', 'in', 'do', 'done', 'while', 'until', 'case', 'esac', '{', '}', '(', ')', '!', '[[', ']]', 'time']);
@@ -77,9 +45,6 @@ function shellTokens(script: string): string[] {
   return [...script.matchAll(/'([^']*)'|"([^"]*)"|([^\s;&|(){}<>]+)/g)].map(m => m[1] ?? m[2] ?? m[3]);
 }
 
-// A shell program is not parsed, it is over-approximated: when it contains any
-// delete at all, EVERY path-like word anywhere in it must be safe to delete, and
-// anything whose targets cannot be known before it runs is refused outright.
 function shellDeleteTargets(script: string, env: Record<string, unknown>): string[] {
   if (!DELETE_WORD.test(script)) return [];
   if (/\$\(|`|<\(|\bxargs\b|\beval\b|\bsource\b|(^|[\s;&|])\.\s/.test(script)) return [UNPROVABLE];
@@ -101,14 +66,11 @@ function deleteTargets(argv: string[], env: Record<string, unknown>): string[] {
     if (rest.includes('-delete') || execsDelete) return roots.length > 0 ? roots : ['.'];
     return [];
   }
-  // xargs feeds targets from stdin, which cannot be checked before it runs; any
-  // delete command anywhere in its arguments is refused, options or not.
   if (name === 'xargs') return rest.some(arg => DELETE_COMMANDS.has(basename(arg))) ? [UNPROVABLE] : [];
   if (SHELLS.has(name)) {
     const at = rest.findIndex(arg => /^-\w*c\w*$/.test(arg));
     const script = at >= 0 ? rest[at + 1] : undefined;
     if (typeof script === 'string') return shellDeleteTargets(script, env);
-    // A shell reading a script file or stdin cannot be checked; refuse if it could delete.
     return rest.some(arg => DELETE_WORD.test(` ${arg}`)) ? [UNPROVABLE] : [];
   }
   if (['env', 'sudo', 'nohup', 'timeout', 'command', 'exec', 'nice', 'ionice', 'doas'].includes(name)) {
@@ -130,8 +92,6 @@ function refuseChildDelete(fn: string, args: unknown[]): void {
   const targets = usesShell ? shellDeleteTargets(described, env) : deleteTargets(argv.map(w => expandVars(w, env)), env);
   for (const word of targets) {
     if (word === UNPROVABLE) refuseDelete(`${fn}: ${described}`, 'targets that cannot be checked before it runs');
-    // A glob can match anything in the folder it expands in, existing or not yet
-    // spelled out (`rm -rf ~/.mem*`), so that folder itself must be a safe place.
     const globAt = word.search(/[*?[{]/);
     if (globAt >= 0) {
       const folder = resolve(cwd, dirname(word.slice(0, globAt) + 'x'));
@@ -151,9 +111,6 @@ for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execF
     refuseChildDelete(name, args);
     return original.apply(this, inheritRunEnv(args));
   };
-  // Keep everything else on the function (name, length, the util.promisify.custom
-  // hook that makes promisify(execFile) resolve { stdout, stderr }), then route the
-  // promisified form through the same env default.
   Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(original));
   const promisified = original[promisify.custom];
   if (typeof promisified === 'function') {
@@ -181,10 +138,6 @@ for (const name of ['spawn', 'spawnSync'] as const) {
   };
 }
 
-// Writes from this process. A test that reaches the real folder through some path
-// the env var does not cover (a hand-built `~/.memindex`, a mocked paths module)
-// is stopped at the write and named by its stack, instead of quietly polluting
-// someone's live memory.
 const realDataDirPrefix = realDataDir + sep;
 const writesRealDataDir = (target: unknown): boolean => {
   let path: string;
@@ -213,14 +166,7 @@ for (const [name, targetArgs] of Object.entries(guardedWriters)) {
   Object.defineProperties(fsBuiltin[name], Object.getOwnPropertyDescriptors(original));
 }
 
-// Deletes from this process. On 15 Oct 2026 a run that skipped this file
-// let process-manager.test.ts rmSync(DATA_DIR, { recursive: true }) and wiped a real
-// ~/.memindex. Blocking writes was not enough: a delete needs no write. So a test may
-// delete only inside a temp dir, or something this run itself created; anything else
-// throws, whatever folder it is. The rule does not depend on the data dir at all.
 const isInside = (path: string, root: string): boolean => path !== root && path.startsWith(root.endsWith(sep) ? root : root + sep);
-// Never deletable, whatever the temp settings say: a TMPDIR of $HOME must not turn
-// the live memory into scratch space.
 const neverDelete = [...new Set(
   [homedir(), realDataDir, join(homedir(), '.claude-mem'), join(homedir(), '.agent-mem'), sep]
     .flatMap(path => [resolve(path), realpathSyncOr(path)]),
@@ -246,11 +192,9 @@ const deleteIsAllowed = (target: unknown): boolean => {
   const raw = pathOf(target);
   if (raw === undefined) return true;
   const path = resolve(raw);
-  if (!existsNoFollow(path)) return true; // nothing there to lose
+  if (!existsNoFollow(path)) return true;
   return locationAllowed(path);
 };
-// Both the spelled path and the physical one (every ancestor resolved) must be
-// safe: a lexically harmless /tmp/link/.memindex can lead through a symlink home.
 function locationAllowed(path: string): boolean {
   const candidates = [path, join(realpathSyncOr(dirname(path)), basename(path))];
   if (candidates.some(candidate => holdsProtected(candidate) || neverDelete.some(guarded => isInside(candidate, guarded) && guarded !== homedir() && guarded !== sep))) return false;
@@ -264,15 +208,12 @@ const refuseDelete = (name: string, target: unknown): never => {
   blockedDeletes.push(new Error(message).stack ?? message);
   throw new Error(message);
 };
-/** For the guard's own test: its probes are made by a child, so the run does not know it made them. */
 export function markCreatedByRunForGuardTest(path: string): void {
   createdByRun.add(resolve(path));
 }
 const recordCreated = (target: unknown, existedBefore: boolean): void => {
   const raw = pathOf(target);
   if (raw === undefined || existedBefore) return;
-  // Record the path itself and its physical parent, never what a symlink points
-  // at: realpath on a new link would bless its whole target folder.
   const path = resolve(raw);
   createdByRun.add(path);
   createdByRun.add(join(realpathSyncOr(dirname(path)), basename(path)));
@@ -284,7 +225,6 @@ function guardDeletes(host: Record<string, unknown>, names: string[], returnsPro
     if (typeof original !== 'function') continue;
     const wrapped = function (this: unknown, ...args: unknown[]) {
       if (!deleteIsAllowed(args[0])) {
-        // The promise API reports failure as a rejection, never a synchronous throw.
         if (returnsPromises) {
           try { refuseDelete(name, args[0]); } catch (error) { return Promise.reject(error); }
         }
@@ -324,8 +264,6 @@ for (const host of new Set([fsBuiltin, fsBuiltin.promises, fsPromises])) {
   guardDeletes(host, deleteNames, host !== fsBuiltin);
 }
 
-// Bun's own delete surfaces: Bun.file(path).delete()/.unlink() and the
-// Bun.$ shell go around node:fs and child_process entirely.
 try {
   const probeFile = Bun.file(join(runRoot, '.bun-file-probe'));
   const fileProto = Object.getPrototypeOf(probeFile) as Record<string, unknown>;
@@ -339,7 +277,7 @@ try {
       return original.apply(this, args);
     };
   }
-} catch { /* this Bun has no file deletion API to guard */ }
+} catch { }
 try {
   const originalShell = Bun.$ as unknown as ((...args: unknown[]) => unknown) & Record<string, unknown>;
   const guardedShell = function (this: unknown, strings: TemplateStringsArray, ...values: unknown[]) {
@@ -349,12 +287,8 @@ try {
   };
   Object.defineProperties(guardedShell, Object.getOwnPropertyDescriptors(originalShell));
   (Bun as unknown as Record<string, unknown>).$ = guardedShell;
-} catch { /* Bun.$ not replaceable here */ }
+} catch { }
 
-// bun test does not fire process 'exit' handlers, but a hook registered here runs
-// once at the end of the run. A write error that code swallowed, or a folder made
-// by a child process, still fails the run here. A script started with `bun file.ts`
-// from the repo root loads this file too, where afterAll() refuses to register.
 function failTheRunIfRealDataDirTouched(): void {
   if (blockedDeletes.length > 0) {
     throw new Error(`${blockedDeletes.length} delete(s) of a real path were blocked. First:\n${blockedDeletes[0]}`);
@@ -372,36 +306,11 @@ function failTheRunIfRealDataDirTouched(): void {
 try {
   afterAll(failTheRunIfRealDataDirTouched);
 } catch {
-  // not inside bun test
 }
 
-/**
- * Global posthog-node mock, registered via bunfig.toml [test].preload BEFORE
- * any test file or src module loads. It must be global, not per-file:
- *
- *  1. telemetry.ts imports PostHog at module top level, and many src modules
- *     (ResponseProcessor, SessionRoutes, SearchRoutes, worker-service, ...)
- *     transitively import telemetry.ts. The whole suite runs in one bun
- *     process, so a per-file mock.module registers too late once any earlier
- *     test file has touched those modules — the cached telemetry module keeps
- *     the real PostHog binding.
- *  2. Telemetry tests turn consent on with a fake key, so without this mock a
- *     full-suite run would construct a REAL PostHog client and try to flush
- *     fabricated test events (flushAt: 20 / flushInterval: 10s vs a ~25s
- *     suite). Telemetry is off by default and no key ships.
- *
- * Tests assert against these recorded calls — see
- * tests/telemetry/telemetry-client.test.ts.
- */
 export type PostHogConstructorCall = { apiKey: string; options: Record<string, unknown> };
 export const postHogConstructorCalls: PostHogConstructorCall[] = [];
 export const postHogCaptureCalls: Array<Record<string, unknown>> = [];
-/**
- * Records captureException(error, distinctId, additionalProperties) calls so
- * Phase 3 error-capture tests can assert on the $exception payload (redacted
- * message/stack, $process_person_profile:false, occurrence_count) without a
- * real client. Mirrors postHogCaptureCalls. Reset per-file like the others.
- */
 export type PostHogExceptionCall = {
   error: unknown;
   distinctId?: string;
@@ -409,14 +318,6 @@ export type PostHogExceptionCall = {
 };
 export const postHogExceptionCalls: PostHogExceptionCall[] = [];
 
-/**
- * Behavior knob for the mock below. When `emitErrorOnShutdown` is set, the
- * next shutdown() call emits it through every handler registered via
- * on('error', ...) before resolving — simulating posthog-node's real
- * delivery-failure surface (shutdown() swallows fetch errors internally; the
- * public error emitter is the only failure signal). Tests that set it MUST
- * reset it to null afterwards.
- */
 export const postHogMockBehavior: { emitErrorOnShutdown: unknown | null } = {
   emitErrorOnShutdown: null,
 };
@@ -441,7 +342,6 @@ mock.module('posthog-node', () => ({
       (this.handlers[event] ??= []).push(handler);
       return () => {};
     }
-    /** Test-only trigger mirroring the real SDK's internal emitter. */
     emit(event: string, ...args: unknown[]): void {
       for (const handler of this.handlers[event] ?? []) handler(...args);
     }
@@ -454,28 +354,9 @@ mock.module('posthog-node', () => ({
   },
 }));
 
-/**
- * The provider fallback defaults to the Anthropic plan and is used only when a
- * Claude login or key exists (src/shared/claude-fallback-readiness.ts). That
- * check reads the developer's real ~/.claude.json and Claude credentials, so
- * pin it to "no Claude login" for every test: a suite must not pass or fail
- * depending on whether the machine running it is signed in to Claude. Tests
- * that exercise the Claude fallback opt in with setClaudeFallbackReadinessForTesting
- * (imported from the import-free override module so nothing else loads early).
- */
 const { setClaudeFallbackReadinessForTesting } = await import('../src/shared/claude-fallback-readiness-override.js');
 setClaudeFallbackReadinessForTesting(() => false);
 
-/**
- * No test may end the run. `process.exit()` inside the bun test
- * process stops the whole run with that exit code, so an exit(0) reached from a
- * test made CI green after 5,564 of ~9,000 tests, with five failures never run
- * (PR #51). Here it throws instead, which fails the test that reached it and
- * names the call. Tests that check exit handling still stub it with
- * spyOn(process, 'exit'), and restoring that spy brings back this guard.
- * Children the tests spawn are separate processes without this preload, so
- * their exits are untouched.
- */
 process.exit = ((code?: string | number | null): never => {
   throw new Error(
     `process.exit(${code ?? ''}) was called inside the bun test process. It would end the whole run early ` +

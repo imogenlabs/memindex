@@ -26,15 +26,6 @@ import type { WorkerRef } from '../../src/services/worker/agents/types.js';
 
 const { SessionRoutes } = await import('../../src/services/worker/http/routes/SessionRoutes.js');
 
-/**
- * The owner's directive: when the selected provider cannot serve, observer
- * work falls back to the Anthropic plan by default, on every install, and
- * goes back to the selected provider once it recovers.
- *
- * Settings are pinned with env vars (SettingsDefaultsManager applies them
- * last); "unset" reads the temp data dir's settings file, whose default is the
- * Anthropic plan as well.
- */
 const PERSONAL_KEY = 'sk-or-test-key';
 
 const ENV_KEYS = [
@@ -47,7 +38,6 @@ const ENV_KEYS = [
   'MEMINDEX_TIER_ROUTING_ENABLED',
 ] as const;
 
-/** Memory on openrouter with the user's own key, the fallback setting left as an install has it. */
 function pinOpenRouterPrimary(overrides: Record<string, string> = {}): void {
   Object.assign(process.env, {
     MEMINDEX_PROVIDER: 'openrouter',
@@ -72,7 +62,6 @@ function setUp(): void {
   resetQuotaCooldownsForTesting();
   resetDependencyStatusesForTesting();
   resetQuotaFallbackStateForTesting();
-  // A Claude login exists unless a test says otherwise.
   previousClaudeReadiness = setClaudeFallbackReadinessForTesting(() => true);
   infoLines = [];
   warnLines = [];
@@ -170,11 +159,6 @@ describe('default Anthropic-plan fallback: dispatch', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The generator lifecycle: a primary failure moves the buffered work to Claude
-// at once, with no further hook event.
-// ---------------------------------------------------------------------------
-
 function makeSession(): ActiveSession {
   return {
     sessionDbId: 91,
@@ -208,7 +192,6 @@ function nextTick(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 5));
 }
 
-/** A primary generator that pauses on `error`, as the OpenAI-compatible base does. */
 function pausingOn(error: ClassifiedProviderError, abortReason: string, starts: { n: number }) {
   return async (session: ActiveSession): Promise<void> => {
     starts.n += 1;
@@ -227,8 +210,6 @@ function buildRoutes(
     getSession: () => active,
     getMessageBuffer: () => ({ getPendingCount: () => 1, peekTypes: () => [] }),
     removeSessionImmediate: () => { active = undefined; },
-    // The sweep's view: a paused session with buffered work and no generator,
-    // filtered on the same automatically-retryable reasons SessionManager uses.
     getResumableSessionIds: () => (
       active && !active.generatorPromise
         && [null, undefined, 'quota', 'rate_limit', 'overflow', 'provider_switch', 'response_stall'].includes(active.pausedReason)
@@ -306,8 +287,6 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
         s.abortController.abort();
         throw upstreamDown();
       },
-      // Claude Code answers with its signed-out prose; ResponseProcessor
-      // turns that into this abort reason without throwing.
       claude: async (s) => { claudeStarts += 1; s.abortReason = 'auth:observer_text'; },
     });
 
@@ -319,8 +298,6 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
     expect(primaryStarts).toBe(1);
     expect(claudeStarts).toBe(1);
 
-    // Claude is held for its refused credential, so the next event does not
-    // start it again; the primary is still held, so nothing starts.
     expect(getQuotaCooldown('claude')?.cause).toBe('auth');
     expect(selectProviderForGenerator().provider).toBe('openrouter');
     await routes.ensureGeneratorRunning(session.sessionDbId, 'observation');
@@ -328,8 +305,6 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
     expect(claudeStarts).toBe(1);
     expect(primaryStarts).toBe(1);
 
-    // The session is not stranded as an auth pause: once the primary recovers,
-    // the periodic sweep hands the work back to it.
     expect(session.pausedReason).toBe('provider_switch');
     primaryDown = false;
     clearQuotaCooldown('openrouter');
@@ -353,10 +328,6 @@ describe('default Anthropic-plan fallback: generator lifecycle', () => {
     expect(run.claudeStarts()).toBe(0);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Repeated unusable replies: the batch goes to Claude instead of being dropped.
-// ---------------------------------------------------------------------------
 
 function makeDbManager(): DatabaseManager {
   return {

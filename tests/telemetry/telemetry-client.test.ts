@@ -5,18 +5,6 @@ import { join } from 'path';
 import { postHogConstructorCalls, postHogCaptureCalls } from '../preload';
 import { captureEvent, __resetTelemetryForTests } from '../../src/services/telemetry/telemetry';
 
-/**
- * Guards the PostHog client construction options. The posthog-node SDK stamps
- * $geoip_disable: true on every event unless disableGeoip: false is passed —
- * losing ingest-side coarse location for every worker event.
- *
- * posthog-node is mocked globally in tests/preload.ts (it cannot be mocked
- * per-file: telemetry.ts is imported transitively by many other test files in
- * the same process, so a local mock.module registers too late). The telemetry
- * module's process-wide state is reset below so construction is observed from
- * scratch regardless of suite order.
- */
-
 let tempDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
@@ -32,7 +20,6 @@ beforeAll(() => {
   tempDir = mkdtempSync(join(tmpdir(), 'memindex-telemetry-client-'));
   process.env.MEMINDEX_DATA_DIR = tempDir;
   process.env.MEMINDEX_TELEMETRY = '1';
-  // MemIndex has no built-in analytics key; sending needs one.
   process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests';
   delete process.env.MEMINDEX_TELEMETRY_DEBUG;
   delete process.env.DO_NOT_TRACK;
@@ -48,8 +35,6 @@ afterAll(() => {
     else process.env[key] = savedEnv[key];
   }
   rmSync(tempDir, { recursive: true, force: true });
-  // Drop the client/consent state built under this file's env so later test
-  // files start from the same blank slate this file demanded.
   __resetTelemetryForTests();
 });
 

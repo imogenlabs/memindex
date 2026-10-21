@@ -2,10 +2,6 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, spyOn, mock } from 'bun:test';
 import { logger } from '../../src/utils/logger.js';
 
-// Capture the real middleware module before mock.module mutates the live
-// namespace, then re-register the snapshot in afterAll. bun's mock.module is
-// process-global and mock.restore() does NOT undo it, so without this the stub
-// createMiddleware leaks into later files (e.g. CORS + v1-routes server tests).
 import * as realMiddleware from '../../src/services/worker/http/middleware.js';
 const realMiddlewareSnapshot = { ...realMiddleware };
 
@@ -72,7 +68,6 @@ describe('Worker API Endpoints Integration', () => {
       try {
         await server.close();
       } catch {
-        // Ignore cleanup errors
       }
     }
     mock.restore();
@@ -461,7 +456,6 @@ describe('Worker API Endpoints Integration', () => {
       try {
         await server2.close();
       } catch {
-        // Ignore cleanup errors
       }
     });
   });

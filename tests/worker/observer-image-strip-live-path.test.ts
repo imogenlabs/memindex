@@ -1,14 +1,3 @@
-// The image sanitizer (#3730) is shape-based, so it only works on parsed JSON.
-// On the real path it never got any: the ingest boundary stores a tool payload
-// as JSON *text*, so every provider hands the stripper a string, and a string
-// is returned untouched. The existing coverage builds the field itself, single
-// encoded, and therefore passes while production ships the whole image.
-//
-// These tests go through `ingestObservation` and then build the prompt the way
-// a provider does, so the encoding is the real one. Two things are pinned: the
-// bytes never reach the compressor model (the expensive half — #3606 measured
-// 225k-501k input tokens per condense of a video frame), and they never reach
-// the prompt.
 import { describe, test, expect } from 'bun:test';
 import { createServer } from 'node:http';
 
@@ -18,7 +7,6 @@ import { ingestObservation, setIngestContext } from '../../src/services/worker/h
 
 const BASE64 = 'iVBORw0KGgoAAAANSUhEUg' + 'A'.repeat(300_000);
 
-/** Post one observation through the HTTP ingest route and return what was queued. */
 async function ingest(toolName: string, toolInput: unknown, toolResponse: unknown) {
   let queued: any;
   setIngestContext({
@@ -45,7 +33,6 @@ async function ingest(toolName: string, toolInput: unknown, toolResponse: unknow
   }
 }
 
-/** Run a queued observation the rest of the way: condense pass, then prompt. */
 async function observe(queued: any) {
   const compressed: string[] = [];
   const optimized = await optimizeObservationFields(
@@ -66,8 +53,6 @@ async function observe(queued: any) {
 
 describe('observer image stripping on the real ingest path (#3606)', () => {
   test('a Read of an image file sends no base64 to the compressor or the prompt', async () => {
-    // Claude Code returns an image file in this shape: `file.base64`, not
-    // `source.data`, so the Anthropic branch of the stripper never matched it.
     const queued = await ingest('Read', { file_path: '/frames/0001.png' },
       { type: 'image', file: { base64: BASE64, media_type: 'image/png' } });
     const { prompt, compressed } = await observe(queued);
@@ -78,8 +63,6 @@ describe('observer image stripping on the real ingest path (#3606)', () => {
   });
 
   test('an Anthropic image block sends no base64 to the compressor or the prompt', async () => {
-    // This shape the stripper does know. It still shipped whole, because the
-    // ingest boundary had already turned the payload into a string.
     const queued = await ingest('mcp__claude-in-chrome__computer', { action: 'screenshot' },
       { content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: BASE64 } }] });
     const { prompt, compressed } = await observe(queued);
@@ -104,8 +87,6 @@ describe('observer image stripping on the real ingest path (#3606)', () => {
   });
 
   test('the observation still fits without being truncated', async () => {
-    // Stripping has to be what shrinks this, not the head/tail guard: an
-    // elided marker here would mean the image was still being measured.
     const queued = await ingest('Read', { file_path: '/frames/0001.png' },
       { type: 'image', file: { base64: BASE64 } });
     const { prompt } = await observe(queued);
@@ -115,7 +96,6 @@ describe('observer image stripping on the real ingest path (#3606)', () => {
   });
 
   test('oversized text still goes to the compressor — the condense pass is untouched', async () => {
-    // Over the field cap, under the fallback window's condense ceiling.
     const wall = 'error: cannot open file\n'.repeat(8_000);
     const queued = await ingest('Bash', { command: 'make' }, { stdout: wall });
     const { compressed } = await observe(queued);
@@ -134,10 +114,6 @@ describe('observer image stripping on the real ingest path (#3606)', () => {
   });
 
   test('a provider that runs no condense pass still strips', async () => {
-    // ClaudeProvider skips optimizeObservationFields when it has no field
-    // compressor, and hands the queued payload straight to the prompt. That
-    // is the double-encoded string, so the prompt build has to be able to
-    // strip it on its own.
     const queued = await ingest('Read', { file_path: '/frames/0001.png' },
       { type: 'image', file: { base64: BASE64 } });
     const prompt = buildObservationPrompt({
@@ -155,8 +131,6 @@ describe('observer image stripping on the real ingest path (#3606)', () => {
   });
 
   test('a payload with no image keeps the encoding it arrived with', async () => {
-    // Stripping must not quietly re-encode every observation in the product
-    // on its way past: only a field that actually had an image in it changes.
     const queued = await ingest('Bash', { command: 'git status' }, { stdout: 'nothing to commit' });
     const optimized = await optimizeObservationFields(
       { toolInput: queued.tool_input, toolOutput: queued.tool_response },
@@ -168,9 +142,6 @@ describe('observer image stripping on the real ingest path (#3606)', () => {
   });
 
   test('a browser-automation result sends no base64 to the compressor or the prompt', async () => {
-    // The shapes measured on a live install: an MCP image block with the bytes
-    // on the block itself, and a screenshot data URL in an ordinary object.
-    // The response arrives as JSON text, so the stored field is encoded twice.
     const response = JSON.stringify({
       content: [
         { type: 'text', text: 'Browser tab: 1, Title: "katalog"' },

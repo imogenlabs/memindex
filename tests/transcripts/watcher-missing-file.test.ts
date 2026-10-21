@@ -23,9 +23,6 @@ const schema: TranscriptSchema = {
   ],
 };
 
-// The loops below end on the watcher's own event (a capture, a root watch).
-// This is only the give-up point: fs.watch delivery stretched past the old 5 s
-// on a busy CI runner, and bun's 30 s per-test guard sits above it.
 const EVENT_WAIT_MS = 20_000;
 
 describe('TranscriptWatcher missing files', () => {
@@ -53,8 +50,6 @@ describe('TranscriptWatcher missing files', () => {
     const watch: WatchTarget = { name: 'codex', path: join(tmpRoot, '*.jsonl'), schema };
     const watcher = new TranscriptWatcher({ version: 1, watches: [watch] }, join(tmpRoot, 'state.json'));
 
-    // fs.watch throws ENOENT synchronously for a path that is already gone.
-    // The tailer must swallow that error instead of rejecting.
     await expect((watcher as any).addTailer(missingPath, watch, schema)).resolves.toBeUndefined();
     watcher.stop();
   });
@@ -108,7 +103,6 @@ describe('TranscriptWatcher missing files', () => {
 
   it('watches a missing prefix from its closest existing directory, non-recursively, until the prefix exists', async () => {
     const watchSpy = spyOn(fs, 'watch');
-    // Root watches pass `recursive`; a file tailer's own watch does not.
     const rootWatches = () => watchSpy.mock.calls
       .filter(([, options]) => typeof options === 'object' && options !== null && 'recursive' in options)
       .map(([path, options]) => [resolve(String(path)), (options as { recursive: boolean }).recursive]);
@@ -121,8 +115,6 @@ describe('TranscriptWatcher missing files', () => {
     const watcher = new TranscriptWatcher({ version: 1, watches: [watch] }, join(tmpRoot, 'state.json'));
     try {
       await watcher.start();
-      // A recursive watch here would cover every sibling tree (the home
-      // directory, for a tool that is not installed yet).
       expect(rootWatches()).toEqual([[tmpRoot, false]]);
 
       mkdirSync(join(tmpRoot, 'missing'));
@@ -132,7 +124,6 @@ describe('TranscriptWatcher missing files', () => {
       mkdirSync(prefix);
       await waitForRootWatches(3);
       expect(rootWatches()[2]).toEqual([prefix, true]);
-      // Each move closes the watch it replaces.
       expect((watcher as any).rootWatchers).toHaveLength(1);
     } finally { watcher.stop(); watchSpy.mockRestore(); }
   });

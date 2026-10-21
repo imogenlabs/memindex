@@ -16,12 +16,6 @@ afterEach(() => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-/**
- * #3080: the installer used to reset an unreadable settings.json to `{}` and
- * write it back, destroying the user's settings. It now moves the unreadable
- * file aside (bytes kept exactly) and writes a fresh document, so a corrupt
- * file never stops setup or drops a saved key.
- */
 function quarantinedFiles(): string[] {
   return readdirSync(tempDir).filter(name => name.startsWith('settings.json.corrupt-'));
 }

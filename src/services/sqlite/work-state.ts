@@ -1,25 +1,12 @@
 import { Database } from 'bun:sqlite';
 import { logger } from '../../utils/logger.js';
 
-/**
- * work_state_entries (v61): the agent's canonical to-do lists and working
- * state, written through the `work_state_write` MCP tool and shown at the start
- * of every session until closed.
- *
- * Append-only, one row per write. A list is replayed in id order and the latest
- * value of each key wins (WorkStateRenderer.foldWorkStateList), so a write only
- * names the keys it changes. Rows are keyed by the checkout's project, so lists
- * follow the project across sessions without living in the repo, where two
- * branches appending to the same file conflicted on merge.
- */
-
 export type WorkStateValue = string | number | boolean | null;
 export type WorkStateFields = Record<string, WorkStateValue>;
 
 export interface WorkStateEntry {
   id: number;
   project: string;
-  /** Logical checkout key shared by its configured, legacy and parent read aliases. */
   scope_project?: string;
   list_name: string;
   fields: WorkStateFields;
@@ -54,7 +41,6 @@ export function appendWorkStateEntry(
   return id;
 }
 
-/** Every entry stored under these project keys (and one list, when named), oldest first. */
 export function getWorkStateEntries(db: Database, projects: string[], listName?: string): WorkStateEntry[] {
   if (projects.length === 0) return [];
   const placeholders = projects.map(() => '?').join(', ');

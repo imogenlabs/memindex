@@ -82,8 +82,6 @@ describe('bun-runner.js findBun: DEP0190 regression guard (#1503)', () => {
 const windowsDescribe = process.platform === 'win32' ? describe : describe.skip;
 
 function findBunForWhereOutput(stdout: string) {
-  // Paths `where` reported count as existing: these cases exercise ordering and
-  // preference among real hits, not the code-page filter (#4694 covers that).
   const whereLines = stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   return createFindBun({
     IS_WINDOWS: true,
@@ -228,8 +226,6 @@ describe('bun-runner.js findBun: absolute bun.exe resolution (#3196)', () => {
   });
 
   it('never returns the bare name when every where path is nonexistent (#4694)', () => {
-    // All where hits garbled/stale AND no fallback installed: bun-runner must
-    // report Bun-not-found, not hand back a bare 'bun' (or a broken path).
     const result = runFindBun({
       status: 0,
       stdout: 'C:\\some dir with spaces\\bun.exe\r\n'
@@ -256,9 +252,6 @@ describe('bun-runner.js findBun: absolute bun.exe resolution (#3196)', () => {
 });
 
 describe('bun-runner.js findBun: code-page-garbled where output (#4694)', () => {
-  // where.exe writes the console's active code page (cp949 on ko-KR) while
-  // findBun decodes its stdout as UTF-8, so a non-ASCII profile folder turns
-  // into U+FFFD and the reported path does not exist.
   const GARBLED_BUN = 'C:\\Users\\\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD\\.bun\\bin\\bun.exe';
 
   it('does not return a nonexistent where hit; falls through to ~/.bun/bin/bun.exe', () => {
@@ -285,9 +278,6 @@ describe('bun-runner.js findBun: code-page-garbled where output (#4694)', () => 
       { status: 0, stdout: `${GARBLED_BUN}\r\nC:\\Second\\bun.cmd\r\n${goodExe}\r\n` },
       { existingPaths: [goodExe] }
     );
-    // The garbled first line must not anchor the first-directory preference:
-    // after filtering, the only survivors are the real exe (the nonexistent
-    // bun.cmd drops out), and the exe wins.
     expect(result).toBe(goodExe);
   });
 
@@ -298,11 +288,6 @@ describe('bun-runner.js findBun: code-page-garbled where output (#4694)', () => 
 });
 
 describe('bun-runner.js spawn: no cmd.exe for .exe targets (#3196)', () => {
-  // cmd.exe silently drops environment variables longer than ~8191 chars.
-  // The hooks prepend the login-shell PATH to the inherited PATH, which can
-  // double it past that limit — inside a `shell: true` spawn, cmd then sees
-  // an empty PATH and cannot resolve anything by name. A resolved .exe must
-  // therefore be spawned directly; only .cmd/.bat shims require the shell.
   it('gates the Windows shell spawn on a .cmd/.bat target', () => {
     expect(source).toMatch(
       /const needsCmdShell = IS_WINDOWS && \/\\\.\(cmd\|bat\)\$\/i\.test\(bunPath\)/
@@ -316,12 +301,7 @@ describe('bun-runner.js spawn: no cmd.exe for .exe targets (#3196)', () => {
     expect(source).not.toMatch(/if \(IS_WINDOWS\) \{\s*const quote/);
   });
 
-  // #4628: Bun reads tsconfig.json from its working directory and prints its
-  // warnings to stderr, which hosts show as hook errors. The child starts in a
-  // neutral directory and learns the launch directory from the environment.
   it('starts Bun outside the project, resolves a relative script, and passes the launch directory', () => {
-    // Like the real hooks: the script lives outside the project (the plugin
-    // dir), and only the launch directory has the warning-producing tsconfig.
     const root = mkdtempSync(join(tmpdir(), 'bun-runner-cwd-'));
     const projectDir = join(root, 'project');
     const scriptsDir = join(root, 'scripts');
@@ -333,8 +313,6 @@ describe('bun-runner.js spawn: no cmd.exe for .exe targets (#3196)', () => {
         join(scriptsDir, 'report-cwd.js'),
         'console.log(JSON.stringify({ cwd: process.cwd(), launch: process.env.MEMINDEX_HOOK_ORIGINAL_CWD }));\n',
       );
-      // Launched with node, as the hooks do: launching the runner itself with
-      // Bun from the project would read that tsconfig before the runner runs.
       const res = spawnSync('node', [BUN_RUNNER_PATH, join('..', 'scripts', 'report-cwd.js')], {
         cwd: projectDir,
         env: { ...process.env, CLAUDE_CONFIG_DIR: projectDir },

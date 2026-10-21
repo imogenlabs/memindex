@@ -1,14 +1,3 @@
-// #2864 / #2967: observations captured in a worktree keep the composite
-// `parent/leaf` project key. Adoption only ever folded them into the parent
-// when the worktree was still listed by `git worktree list` AND its branch was
-// merged. Delete the worktree after merging — routine cleanup — and the rows
-// were stranded: `merged_into_project` stayed NULL and no read path could reach
-// them, because the parent↔worktree association was only recomputable from the
-// live directory.
-//
-// A composite key whose worktree is gone is orphaned by definition, so adoption
-// folds it into the parent regardless of merge status. Leaving it unreachable
-// forever is strictly worse than adopting work from an abandoned branch.
 import { afterAll, afterEach, describe, expect, it, mock } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -56,7 +45,6 @@ function initRepo(repo: string): void {
   git(repo, 'commit', '-m', 'base');
 }
 
-// Rows default to a timestamp from before this database recorded checkouts.
 function seedObservation(
   store: SessionStore,
   memorySessionId: string,
@@ -119,7 +107,6 @@ describe('orphaned worktree adoption (#2864)', () => {
     mkdirSync(dataDirectory, { recursive: true });
     initRepo(mainRepo);
 
-    // A worktree that did real work, then was cleaned up after its branch merged.
     git(mainRepo, 'worktree', 'add', '-b', 'gone', worktree);
     const dbPath = path.join(dataDirectory, 'memindex.db');
     const store = new SessionStore(dbPath);
@@ -159,12 +146,6 @@ describe('orphaned worktree adoption (#2864)', () => {
     expect(result.orphanedWorktrees).toEqual(['parent-repo/reported-wt']);
   }, 30_000);
 
-  // The Chroma patch runs after the SQL commits and can fail on its own (the
-  // data dir allows a single writer, so a CLI run loses to the live worker).
-  // selectObsForPatch matches `merged_into_project IS NULL OR = parent`
-  // precisely so a later run can re-patch. Orphan detection has to admit
-  // already-adopted keys too, or the retry it promises never happens and the
-  // vector metadata stays stale forever.
   it('still collects Chroma targets for an already-adopted orphan', async () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'parent-repo');
@@ -189,12 +170,8 @@ describe('orphaned worktree adoption (#2864)', () => {
     expect(first.orphanedWorktrees).toEqual(['parent-repo/retry-wt']);
 
     const second = await adoptMergedWorktrees({ repoPath: mainRepo, dataDirectory });
-    // SQL is a no-op the second time — no double counting, no spurious revs.
     expect(second.adoptedObservations).toBe(0);
-    // ...but the row is still offered to Chroma so a failed patch can recover.
     expect(second.chromaUpdates).toBe(1);
-    // Reporting stays a changelog of what this run folded in, not a running
-    // tally of everything ever adopted.
     expect(second.orphanedWorktrees).toEqual([]);
   }, 30_000);
 
@@ -226,8 +203,6 @@ describe('orphaned worktree adoption (#2864)', () => {
     expect(mergedInto(dbPath, obsId)).toBe('parent-repo');
   }, 30_000);
 
-  // Nested submodules key on their path under the superproject
-  // (`outer/alpha/shared`), so a composite key is not always one level deep.
   it('adopts a deeper composite key whose checkout is gone', async () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'parent-repo');
@@ -281,8 +256,6 @@ describe('orphaned worktree adoption (#2864)', () => {
 
     const dbPath = path.join(dataDirectory, 'memindex.db');
     const store = new SessionStore(dbPath);
-    // `_` is a LIKE wildcard: an unescaped `my_app/%` pattern also matches
-    // `myXapp/...`, which belongs to a different repo entirely.
     seedSession(store, 'content-other', 'myXapp/some-wt', 'memory-other');
     const foreignObsId = seedObservation(store, 'memory-other', 'myXapp/some-wt');
     store.close();
@@ -317,10 +290,6 @@ describe('orphaned worktree adoption (#2864)', () => {
     expect(mergedInto(dbPath, obsId)).toBe('parent-repo');
   }, 30_000);
 
-  // #2827 — with MEMINDEX_PROJECT_NAME_SOURCE=git-remote, another repository's
-  // `org/repo` slug has exactly the shape of a composite key under a repository
-  // whose folder is named after the org. Its recorded checkout still exists and
-  // resolves to a different project, so the sweep must leave it alone.
   it('leaves another repository\'s git-remote slug alone when a repository here is named after its org', async () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2827-orphan-'));
     const orgNamedRepo = path.join(tempRoot, 'acme');
@@ -340,7 +309,6 @@ describe('orphaned worktree adoption (#2864)', () => {
       const apiObsId = seedObservation(store, 'memory-api', 'acme/api');
       store.close();
 
-      // `acme` has no origin, so it keeps its folder name even in git-remote mode.
       const result = await adoptMergedWorktrees({ repoPath: orgNamedRepo, dataDirectory });
 
       expect(result.parentProject).toBe('acme');
@@ -352,10 +320,6 @@ describe('orphaned worktree adoption (#2864)', () => {
     }
   }, 30_000);
 
-  // #2827 — worktree composites are folder-based keys. With git-remote naming
-  // on, a deleted worktree's rows from before the switch are still folded into
-  // the repository's folder-based key (which the repository keeps reading), and
-  // the rows the repository writes under its slug are left alone.
   it('folds a deleted worktree\'s folder-based rows into the repository in git-remote mode', async () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2827-orphan-'));
     const mainRepo = path.join(tempRoot, 'widgets');
@@ -392,8 +356,6 @@ describe('orphaned worktree adoption (#2864)', () => {
     }
   }, 30_000);
 
-  // #2827 — a repository whose slug sits under its own folder key (`acme/acme`
-  // in folder `acme`) keeps writing that key; the sweep must not stamp it.
   it('never adopts the key the repository itself writes under git-remote naming', async () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2827-orphan-'));
     const mainRepo = path.join(tempRoot, 'acme');
@@ -421,9 +383,6 @@ describe('orphaned worktree adoption (#2864)', () => {
     }
   }, 30_000);
 
-  // #2827 — rows synced from another device carry no local checkout. That device
-  // adopts its own orphans and the remap syncs here; adopting them locally could
-  // fold another device's slug-named repository into a same-named folder.
   it('leaves a key holding only rows synced from another device to that device', async () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2827-orphan-'));
     const mainRepo = path.join(tempRoot, 'acme');
@@ -438,7 +397,6 @@ describe('orphaned worktree adoption (#2864)', () => {
     store.db
       .prepare("UPDATE observations SET origin_device_id = 'other-device', origin_local_id = ? WHERE id = ?")
       .run(String(replicaObsId), replicaObsId);
-    // A legacy orphan this device wrote before checkouts were recorded is still adopted.
     seedSession(store, 'content-legacy', 'acme/old-wt', 'memory-legacy');
     const legacyObsId = seedObservation(store, 'memory-legacy', 'acme/old-wt');
     store.close();
@@ -450,11 +408,6 @@ describe('orphaned worktree adoption (#2864)', () => {
     expect(mergedInto(dbPath, legacyObsId)).toBe('acme');
   }, 30_000);
 
-  // #3641 — with the write path collapsing a repo-named worktree onto the repo,
-  // a LIVE Codex worktree no longer claims its old doubled key, so the sweep
-  // folds the rows it wrote before the collapse into the repo. Its merged
-  // branch must not be "adopted" onto the repo key itself: that would stamp the
-  // repo's own rows as merged into themselves and re-push every one of them.
   it('folds a live Codex worktree\'s pre-collapse rows into the repo without touching the repo\'s own rows', async () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'app');
@@ -480,10 +433,6 @@ describe('orphaned worktree adoption (#2864)', () => {
     expect(mergedInto(dbPath, repoObsId)).toBeNull();
   }, 30_000);
 
-  // #3641 — Codex puts worktrees at ~/.codex/worktrees/<id>/<repo>, so the
-  // worktree basename equals the repo name and the composite key doubles to
-  // `<repo>/<repo>`. Once that worktree is deleted the sweep must still fold the
-  // rows into the repo without changing their stored project.
   it('adopts a deleted Codex worktree keyed <repo>/<repo>', async () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-2864-orphan-'));
     const mainRepo = path.join(tempRoot, 'app');
@@ -513,16 +462,10 @@ describe('orphaned worktree adoption (#2864)', () => {
     const project = verify.db.prepare('SELECT project FROM observations WHERE id = ?').get(obsId) as { project: string };
     verify.close();
 
-    // Non-destructive: the stored key is untouched, only the alias is stamped.
     expect(project.project).toBe('app/app');
   }, 30_000);
 });
 
-// Gate P1-2 — a checkout that no longer exists proves a deleted worktree or
-// submodule only for a folder-derived key. A git-remote slug (#2827) or an
-// environment name (#2737) is not tied to one folder: deleting the only clone
-// of acme/api says nothing about whether acme/api belongs to a repository whose
-// folder happens to be named after the org.
 describe('adoption only trusts a gone checkout for folder-derived keys (gate P1-2)', () => {
   for (const keySource of ['git-remote', 'environment'] as const) {
     it(`leaves a deleted clone's ${keySource} key alone and stamps nothing`, async () => {
@@ -537,14 +480,12 @@ describe('adoption only trusts a gone checkout for folder-derived keys (gate P1-
 
       const dbPath = path.join(dataDirectory, 'memindex.db');
       const store = new SessionStore(dbPath);
-      // The folder repo `acme` has a session, so the boot sweep discovers it.
       seedSessionWithCheckout(store, 'content-acme', 'acme', 'memory-acme', orgNamedRepo, 'path');
       seedObservation(store, 'memory-acme', 'acme', Date.now());
       seedSessionWithCheckout(store, 'content-api', 'acme/api', 'memory-api', apiClone, keySource);
       const apiObsId = seedObservation(store, 'memory-api', 'acme/api', Date.now());
       store.close();
 
-      // The only clone of acme/api is deleted.
       rmSync(apiClone, { recursive: true, force: true });
 
       await adoptMergedWorktreesForAllKnownRepos({ dataDirectory });
@@ -577,10 +518,6 @@ describe('adoption only trusts a gone checkout for folder-derived keys (gate P1-
     expect(mergedInto(dbPath, worktreeObsId)).toBe('acme');
   }, 30_000);
 
-  // Sessions record their checkout since sdk_sessions.cwd (v53). Rows written
-  // after that with no recorded checkout at all (an import, a session that never
-  // reported one) have an unknown writer and are left alone; older rows can
-  // only carry folder-derived keys and are still folded.
   it('folds keys without a recorded checkout only when their rows predate checkout recording', async () => {
     tempRoot = mkdtempSync(path.join(tmpdir(), 'memindex-gate-p12-'));
     const mainRepo = path.join(tempRoot, 'acme');

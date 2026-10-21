@@ -14,18 +14,11 @@ export interface SubmitSettingsDependencies {
   setStatusTimeout?: (callback: () => void, delay: number) => void;
 }
 
-/**
- * POST the settings. With `loaded` (what this tab last read or saved), only
- * the keys that differ from it are sent, so a save from a tab opened earlier
- * doesn't put back values changed elsewhere since (#4597).
- */
 export async function submitSettings(
   newSettings: Settings,
   deps: SubmitSettingsDependencies,
   loaded?: Settings,
 ): Promise<void> {
-  // CLAUDE_CODE_PATH is file/env only (spawn binary). Never POST it, even
-  // when GET echoed it into local state.
   const { CLAUDE_CODE_PATH: _fileOnly, ...writableSettings } = newSettings;
   const posted = loaded
     ? Object.fromEntries(Object.entries(writableSettings).filter(
@@ -78,9 +71,6 @@ export async function saveSettings(
 
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
-  // `settings` holds DEFAULT_SETTINGS until the first GET succeeds. A save
-  // before then would post those defaults over settings.json (provider,
-  // worker port, blank API keys), so the modal keeps Save off until loaded.
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -109,7 +99,6 @@ export function useSettings() {
     return () => { active = false; };
   }, [loadAttempt]);
 
-  /** Re-run the initial GET after it failed. */
   const reload = useCallback(() => {
     setLoadError(null);
     setLoadAttempt(attempt => attempt + 1);

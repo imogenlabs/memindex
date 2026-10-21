@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Local development activation only. Default is a read-only plan. All changed
-// bytes are backed up before the first write; rollback refuses later edits.
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -29,7 +27,6 @@ if (restore) {
   const directory = path.resolve(restore);
   const manifest = json(path.join(directory, 'manifest.json'));
   if (manifest.kind !== 'memindex-progressive-local-activation-v1') fail('Unrecognized backup manifest');
-  // Check EVERY affected file before restoring any of them.
   for (const entry of manifest.files) {
     safeTarget(entry.target);
     const current = read(entry.target);
@@ -41,7 +38,6 @@ if (restore) {
     if (entry.backup) atomicWrite(entry.target, readFileSync(path.join(directory, entry.backup)), entry.mode);
     else if (existsSync(entry.target)) rmSync(entry.target);
   }
-  // Leave the dedicated note directory and any user notes in place.
   atomicWrite(path.join(directory, 'manifest.json'), Buffer.from(JSON.stringify({ ...manifest, restoredAt: new Date().toISOString() }, null, 2)));
   console.log(`Restored ${manifest.files.length} files. Restart the local worker when idle.`);
   process.exit(0);
@@ -99,8 +95,6 @@ for (const file of new Set(targets.map(target => target.instructions))) {
   addChange(file, Buffer.from(next));
 }
 
-// The explicit CLI override wins; otherwise use the worker's tested directory
-// resolver, including flat/nested settings redirects and home-relative paths.
 const explicitDataDir = option('--memory-data-dir');
 if (explicitDataDir) process.env.MEMINDEX_DATA_DIR = explicitDataDir;
 const settingsFile = path.join(resolveDataDir(), 'settings.json');
@@ -134,7 +128,6 @@ const manifest = { kind: 'memindex-progressive-local-activation-v1', version, cr
 atomicWrite(path.join(directory, 'manifest.json'), Buffer.from(JSON.stringify(manifest, null, 2)));
 mkdirSync(memoryRoot, { recursive: true });
 for (const change of changes) {
-  // Recheck immediately before the mutation; another agent may have edited it.
   const current = read(change.target);
   if ((current ? hash(current) : null) !== (change.original ? hash(change.original) : null)) fail(`File changed during activation: ${change.target}. Restore using ${directory}`);
   atomicWrite(change.target, change.bytes, change.mode);

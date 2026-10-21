@@ -4,36 +4,19 @@ on:
   pull_request:
   push:
     branches: [main]
-  # Start a run by hand (gh workflow run ci.yml --ref main), e.g. to
-  # check that main stays green several runs in a row.
   workflow_dispatch:
 
-# Cancel superseded PR runs only. Give every other run its own group so a
-# third main push cannot evict a pending run from GitHub's one-slot queue.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Every Linux job asks for visual-baselines. That label is available on
-# our self-hosted Linux runners with the required baseline assets.
-#
-# Keep jobs off runners sharing an overcommitted host, where memory
-# pressure caused shutdown signals mid-job. Every Linux job here uses labels
-# that select runners outside that pool: Docker-capable runners for builds
-# and runners with 32 GB each for the test shards.
 jobs:
-  # The test suite used to run here too, in one bun process: 15-18 min
-  # of a 17-25 min job, and ten runs in two days were killed at the 25 min
-  # limit on busy runners with nothing failing. The suite now runs in the
-  # sharded `test` job below; this job keeps the checks that need one tree.
-  # Measured before the split, its other steps took at most 10 min.
   build:
     name: typecheck · build · bundle-size
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 20
     steps:
-      # See "Give the workspace back" in server-runtime-e2e-docker.
       - name: Give the workspace back to the runner user
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
@@ -47,27 +30,16 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
-        # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Package-lock.json is committed, so every job installs exactly
-      # the versions it records (`npm ci` fails if the lockfile and package.json
-      # disagree). A bare `npm install` re-resolved ranges on every run, which
-      # renamed minified identifiers in the committed bundles.
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      # Plugin installations execute the committed bundles directly. Check
-      # them before rebuilding, which would hide a stale published worker or
-      # a bundle committed with merge-conflict markers (#4728).
       - name: Verify committed plugin bundles
         run: bun test tests/infrastructure/version-consistency.test.ts tests/infrastructure/committed-plugin-bundles.test.ts
 
-      # Old product names may stay only where scripts/old-name-allowlist.cjs
-      # says why. The self-test proves the gate fires on a planted name.
       - name: Old-name gate
         run: |
           node scripts/check-old-names.cjs --self-test
@@ -85,15 +57,9 @@ jobs:
       - name: Local worker write authorization
         run: npm run test:worker-auth
 
-      # `npm run build` runs scripts/build-hooks.js, which enforces the worker
-      # bundle-size guardrail (WORKER_SERVICE_MAX_BYTES, see #2584) and the MCP
-      # server budget. A bundle that grows past threshold fails here → fails CI.
       - name: Build (includes bundle-size guardrails)
         run: npm run build
 
-      # Plugins run the bundles committed under plugin/, so they must be
-      # exactly what this commit builds. A source change committed without
-      # rebuilding, or a dependency drifting, shows up here as a diff.
       - name: Committed plugin files match a fresh build
         run: |
           if [ -n "$(git status --porcelain -- plugin)" ]; then
@@ -104,27 +70,17 @@ jobs:
           fi
           echo "plugin/ matches a fresh build"
 
-      # Nothing that ships may carry the old project's author, his contacts and
-      # agents, or paths from his machines. It runs after the build so dist/,
-      # which npm ships, is read too. The self-test proves the gate fires.
       - name: Shipped content gate
         run: |
           node scripts/check-shipped-content.cjs --self-test
           node scripts/check-shipped-content.cjs
 
-      # openclaw's suite lives outside tests/ (integrations/openclaw/src/index.test.ts), so
-      # the sharded `test` job does not reach it — run it explicitly.
-      # With line coverage, read by the `coverage` job below.
       - name: Test (openclaw)
         run: bun test integrations/openclaw --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/openclaw
 
       - name: Install uv (Python coverage for the Hermes provider)
         uses: astral-sh/setup-uv@v7
 
-      # The Hermes provider is Python (standard library only). Its own
-      # unit tests run here; tests/integration/hermes-worker-e2e.test.ts (in the
-      # sharded `test` job) plays a Hermes session against a real worker.
-      # Run under coverage.py (uvx, nothing installed into the runner).
       - name: Test (Hermes provider, Python)
         env:
           PYTHONDONTWRITEBYTECODE: '1'
@@ -133,17 +89,12 @@ jobs:
           uvx --from coverage coverage run --data-file=.coverage-ci/python/data --source=integrations/hermes/memindex -m unittest discover -s tests/hermes -v
           uvx --from coverage coverage json --data-file=.coverage-ci/python/data -o .coverage-ci/python/coverage.json
 
-      # The coverage files go to the `coverage` job through the Actions
-      # cache, not artifact storage (the org's artifact allowance is full).
       - name: Hand coverage to the gate job
         uses: actions/cache/save@v5
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-build-${{ github.run_attempt }}
 
-      # Every route, CLI command, hook, MCP tool, installer and setting,
-      # read from the code, and whether a test names it. A new one with no test
-      # fails here; the allowlist of old untested ones may only shrink.
       - name: Feature map (a new feature needs a test)
         run: |
           base_args=()
@@ -161,17 +112,6 @@ jobs:
       - name: Feature map self-test (every rule must fire)
         run: node scripts/feature-map.cjs --self-test
 
-  # The bun suite (about 900 files, 17 min in one process on a busy
-  # runner) split four ways, so each shard runs about a quarter of it in
-  # parallel on its own runner. The limit holds the slowest shard measured with
-  # room to spare (CLAUDE.md, "CI"). Self-hosted runners only.
-  #
-  # The shards run on dedicated runners (32 GB each), not on smaller containers
-  # (4-5 GB each) sharing one overcommitted host. Each shard compiles the
-  # tree-sitter grammars its smart-file-read tests use (kotlin, swift and
-  # haskell have 18-24 MB parser.c files) once into its own data folder, and two
-  # or more shards doing that on the shared host at once ran it out of memory on
-  # 17 Oct: six OOM kills, every victim a tree-sitter process at 1.6-2.4 GB.
   test:
     name: test suite (shard ${{ matrix.shard }}/4)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -180,14 +120,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # min_tests: the fewest tests the shard may report, checked after the run
-        # Remeasured after the archived features were removed and the allowlisted
-        # features got tests (Bun 1.4.3, macOS): 2333, 2036, 1971, 2573 tests;
-        # limits and commands in docs/ci.md.
-        # Complete counts; red run and isolation limits in docs/ci.md.
-        # Floors are 5% under (rounded down).
-        # File additions/removals change shard boundaries: remeasure all four
-        # before adjusting a guard. A run cut short still fails. See docs/ci.md.
         include:
           - { shard: 1, min_tests: 2216 }
           - { shard: 2, min_tests: 1934 }
@@ -201,28 +133,17 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
-        # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Locked install; see the note in the build job.
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      # Some tests read the generated dist/ entries (the npm tarball test).
       - name: Build
         run: npm run build
 
-      # The in-process server-runtime smoke test (tests/server/server-runtime-smoke.test.ts,
-      # #2550) runs here with no Docker: it boots the server HTTP surface in
-      # process, loads a mode, creates a key, makes an authed request, and
-      # checks the viewer responds. This gives every PR real server-runtime
-      # coverage. The full pg+redis e2e is the docker-gated job below.
       - name: Install Chrome for the viewer browser tests
-        # GitHub's hosted runners ship Chrome and ours do not. Chrome for
-        # Testing is downloaded into this job's temp folder and put on PATH.
         run: |
           npx --yes @puppeteer/browsers@2 install chrome@stable --path "$RUNNER_TEMP/browsers" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt"
           CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt")
@@ -232,19 +153,9 @@ jobs:
           "$CHROME" --version
 
       - name: Test (shard ${{ matrix.shard }} of 4)
-        # 30 s per test is a hang guard; the self-hosted runners are slower than GitHub's.
-        # Bun's --shard gives each job a quarter of the test files, the same
-        # split on every run.
-        # `shell: bash` adds pipefail, so a failing bun still fails the step through tee.
         shell: bash
-        # Each shard writes line coverage; the `coverage` job unions them.
         run: bun test tests --shard=${{ matrix.shard }}/4 --timeout 30000 --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/shard-${{ matrix.shard }} 2>&1 | tee "$RUNNER_TEMP/bun-test.log"
 
-      # Bun exits 0 when a test calls process.exit(0), so a green exit
-      # code alone does not prove the shard ran. Require bun's own summary for
-      # this shard and at least min_tests tests. Tests that start a child
-      # `bun test` print their own one-file summary into the same log, so the
-      # largest count across 100+ files is the shard's.
       - name: Check the shard ran all its tests
         env:
           MIN_TESTS: ${{ matrix.min_tests }}
@@ -268,14 +179,10 @@ jobs:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-${{ matrix.shard }}-${{ github.run_attempt }}
 
-  # The coverage floor gate. Reads the lcov from the four shards and
-  # openclaw and the Python coverage from the build job; runs no tests itself.
-  # Floors live in scripts/coverage-check.cjs; docs/coverage-gate.md explains them.
   coverage:
     name: coverage floor gate
     needs: [build, test]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    # Light (reads files only), but avoids the overcommitted pool too.
     runs-on: [self-hosted, linux, x64, r730xd]
     timeout-minutes: 10
     steps:
@@ -290,12 +197,9 @@ jobs:
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-build-${{ github.run_attempt }}
-          # "Re-run failed jobs" bumps the attempt without re-running a job that
-          # passed, so fall back to that job's newest save in this run.
           restore-keys: coverage-${{ github.run_id }}-build-
           fail-on-cache-miss: true
 
-      # Each restore lands in .coverage-ci; the shards wrote distinct subfolders.
       - name: Collect coverage from shard 1
         uses: actions/cache/restore@v5
         with:
@@ -334,20 +238,15 @@ jobs:
             --lcov .coverage-ci/openclaw/lcov.info \
             --python .coverage-ci/python/coverage.json
 
-      # Feeds every floor a number under it and requires a named failure.
       - name: Coverage gate self-test (every floor must fire)
         run: node scripts/coverage-check.cjs --self-test
 
-  # The agent-cost-report skill is Python (standard library only) and ships in
-  # plugin/skills plus four copies. Its own unit tests run in their own small
-  # job so they never spend the build job's time budget.
   agent-cost-report:
     name: agent-cost-report skill (Python)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 10
     steps:
-      # See "Give the workspace back" in server-runtime-e2e-docker.
       - name: Give the workspace back to the runner user
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
@@ -360,15 +259,6 @@ jobs:
           python3 --version
           python3 -B -m unittest discover -s plugin/skills/agent-cost-report/scripts/tests -t plugin/skills/agent-cost-report/scripts/tests -v
 
-  # The whole suite on macOS, on every pull request. Our daily
-  # machine is a Mac and the Linux job cannot see its differences (BSD tools,
-  # kqueue, Bun's pipe handling, a developer's real login on disk). Kept lean:
-  # no typecheck or size guardrails (the Linux job owns those), just build + tests.
-  #
-  # CI runs on our own runners (GitHub-hosted minutes are not paid for).
-  # There is no self-hosted Mac runner yet, so this job runs only once one is
-  # registered and the repo variable MEMINDEX_MACOS_RUNNER is set to true. Until
-  # then it is skipped, never left queued.
   macos:
     name: tests on macOS
     if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.MEMINDEX_MACOS_RUNNER == 'true')
@@ -382,28 +272,21 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
-        # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Same locked install as the Linux job.
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      # The npm tarball test needs the generated dist/ entries.
       - name: Build
         run: npm run build
 
       - name: Install Chrome for the viewer browser tests
-        # GitHub's hosted runners ship Chrome and ours do not. Chrome for
-        # Testing is downloaded into this job's temp folder and put on PATH.
         run: |
           npx --yes @puppeteer/browsers@2 install chrome@stable --path "$RUNNER_TEMP/browsers" --format '{{path}}' > "$RUNNER_TEMP/chrome.txt"
           CHROME=$(tail -1 "$RUNNER_TEMP/chrome.txt")
           mkdir -p "$RUNNER_TEMP/chrome-bin"
-          # A symlink to the binary inside the .app cannot find its frameworks; a launcher can.
           printf '#!/bin/sh\nexec "%s" "$@"\n' "$CHROME" > "$RUNNER_TEMP/chrome-bin/google-chrome"
           chmod +x "$RUNNER_TEMP/chrome-bin/google-chrome"
           echo "$RUNNER_TEMP/chrome-bin" >> "$GITHUB_PATH"
@@ -418,15 +301,7 @@ jobs:
       - name: Test
         run: bun test tests --timeout 30000
 
-  # #3482 was first characterised as a Windows bug, but a bare SIGKILL on the
-  # stale worker orphans the identical uvx -> uv -> python chain on POSIX (the
-  # descendants re-parent to init instead of surviving a single-PID
-  # TerminateProcess). Running the gate here — not only on the Windows job —
-  # means the regression is proven on the runner every PR already uses.
   postgres-tests:
-    # These test files skip themselves without a database, and no
-    # other job gives them one, so until now they never ran in CI. Files are
-    # found by search, so a new Postgres test is picked up without editing this.
     name: postgres-backed tests
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
@@ -448,7 +323,6 @@ jobs:
     env:
       MEMINDEX_TEST_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/memindex_test
     steps:
-      # See "Give the workspace back" in server-runtime-e2e-docker.
       - name: Give the workspace back to the runner user
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
@@ -462,8 +336,6 @@ jobs:
           node-version: '20'
 
       - name: Install Bun
-        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
-        # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
@@ -471,8 +343,6 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      # The database is disposable, so stop every commit waiting on a
-      # disk flush that a busy neighbour on the runner can stretch to seconds.
       - name: Make the test database skip fsync
         run: node scripts/ci-postgres-disposable.cjs
 
@@ -482,8 +352,6 @@ jobs:
           echo "Postgres-backed test files: ${#files[@]}"
           printf '%s\n' "${files[@]}"
           if [ "${#files[@]}" -eq 0 ]; then echo "found no Postgres tests; the search is broken" >&2; exit 1; fi
-          # The 30 s hang guard every other suite has. Some of these files boot a
-          # whole worker in a child process, which takes several seconds on a busy runner.
           bun test --timeout 30000 "${files[@]}"
 
   chroma-recycle-gate:
@@ -494,11 +362,8 @@ jobs:
     env:
       MEMINDEX_TEST_CHROMA: '1'
       MEMINDEX_TEST_CHROMA_POLLUTED_ENV: '1'
-      # Production default is 120s; a cold uvx resolve + chromadb build blows
-      # through it. 600s is the accepted maximum (CHROMA_PREWARM_TIMEOUT_BOUNDS).
       MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: '600000'
     steps:
-      # See "Give the workspace back" in server-runtime-e2e-docker.
       - name: Give the workspace back to the runner user
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
@@ -512,8 +377,6 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
-        # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
@@ -526,52 +389,25 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      # resolveWorkerScript() falls back to <cwd>/plugin/scripts, so the
-      # recycle gate's version-mismatch probe needs a built worker present.
       - name: Build
         run: npm run build
 
-      # Same end-to-end tree-kill assertions the Windows job runs, so the two
-      # platforms are held to an identical contract rather than each being
-      # verified by whatever happens to run there.
       - name: Tree-kill end-to-end (Linux implementations)
         run: bun test tests/shared/kill-process-tree-cross-platform.test.ts --timeout 120000
 
-      # Same format-agreement guard as the Windows job, for the /proc (Linux)
-      # enumeration path: the table read and captureProcessStartToken must
-      # produce identical tokens, or every descendant is skipped as "reused"
-      # and the orphan bug returns silently.
       - name: Process-identity format agreement
         run: bun test tests/shared/kill-process-tree-identity.test.ts --timeout 120000
 
-      # MEMINDEX_DATA_DIR is set per-step, not on the job.
-      #
-      # `runner` is not a valid context in `jobs.<id>.env` (only github, needs,
-      # strategy, matrix, vars, secrets, inputs are), so a job-level
-      # ${{ runner.temp }} makes Actions reject the whole file with
-      # "Unrecognized named-value: 'runner'" — a startup_failure with zero jobs
-      # and no logs. Step-level env is where `runner` IS valid.
-      #
-      # It has to reach the process environment rather than be set from inside
-      # a test: src/shared/paths.ts resolves DATA_DIR into a module-level const
-      # at import time, so a later assignment is a silent no-op that would fall
-      # back to the real home directory.
-      #
-      # Bun's per-test default timeout is 5s; a cold Chroma build needs far
-      # more. Deliberately NOT retried — a retry would paper over exactly the
-      # orphan race these tests exist to catch.
       - name: Chroma lifecycle round-trip (+ hostile Python env)
         env:
           MEMINDEX_DATA_DIR: ${{ runner.temp }}/memindex-data
         run: bun test tests/integration/chroma-windows-lifecycle.test.ts --timeout 600000
 
-      - name: Worker-recycle orphan gate (#3482)
+      - name: Worker-recycle orphan gate
         env:
           MEMINDEX_DATA_DIR: ${{ runner.temp }}/memindex-data
         run: bun test tests/integration/worker-recycle-orphans.test.ts --timeout 600000
 
-      # Diagnostic only — never fails the job. Identity filtering happens
-      # inside the test; this is a human-readable postmortem when it goes red.
       - name: Surviving uv/python processes (diagnostic)
         if: always()
         run: pgrep -a -f 'uv|python' || true
@@ -582,7 +418,6 @@ jobs:
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 25
     steps:
-      # See "Give the workspace back" in server-runtime-e2e-docker.
       - name: Give the workspace back to the runner user
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
@@ -596,21 +431,13 @@ jobs:
           node-version: '20'
 
       - name: Install Bun (worker runtime + test runner)
-        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
-        # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Locked install; see the note in the build job.
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      # Run the frozen-lockfile drift check against the COMMITTED tree BEFORE
-      # `npm run build` regenerates plugin/package.json + plugin/bun.lock (via
-      # gen-plugin-lockfile.cjs). If a contributor changed plugin deps (through
-      # scripts/build-hooks.js) but committed a stale plugin/bun.lock, the
-      # committed pair is out of sync and --frozen-lockfile fails here.
       - name: Verify plugin lockfile is in sync (frozen-lockfile drift check)
         working-directory: plugin
         run: bun install --frozen-lockfile --ignore-scripts
@@ -618,9 +445,6 @@ jobs:
       - name: Build
         run: npm run build
 
-      # Clean-room install + import smoke test (plan-10): installs the packed
-      # tarball into a throwaway dir and verifies the dependency closure resolves
-      # and imports outside the dev tree.
       - name: Clean-room dependency closure smoke
         run: npm run smoke:clean-room
 
@@ -628,21 +452,8 @@ jobs:
     name: server-runtime e2e (docker · pg + valkey)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
-    # Measured 17 Oct at ~40 min on the slower runners, ~20 on fast runners;
-    # 45 min leaves headroom for the slow runners.
     timeout-minutes: 45
-    # Docker is available on the docker-build self-hosted runners. This job runs the
-    # full server-runtime e2e (#2550): real Postgres + Valkey, queue durability,
-    # restart recovery, and revoked-key denial. It does not gate PRs from the
-    # `build` job; a failure here surfaces a server-runtime regression before a
-    # user can file one (plan-07 test matrix).
     steps:
-      # A run cancelled mid-e2e (a newer push) never reaches the
-      # script's cleanup trap, and its containers outlive the job. Docker then
-      # recreated the bind-mounted ./docker/e2e as root once the next checkout
-      # had emptied the folder, and every later checkout on that runner failed
-      # with EACCES (observed on a self-hosted runner, 17 Oct).
-      # Every job that runs on the docker runners hands the folder back first.
       - name: Give the workspace back to the runner user
         run: |
           if [ -d "$GITHUB_WORKSPACE" ]; then
@@ -656,19 +467,14 @@ jobs:
           node-version: '20'
 
       - name: Install Bun
-        # Setup-bun unpacks with unzip, which the self-hosted runners lack;
-        # the bun npm package carries the binary itself.
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
-      # Locked install; see the note in the build job.
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
       - name: Provide the docker compose plugin if the runner lacks it
-        # Some self-hosted runners have Docker without the compose plugin.
-        # Download it for this job only (DOCKER_CONFIG points at the job's temp folder).
         run: |
           if docker compose version >/dev/null 2>&1; then exit 0; fi
           mkdir -p "$RUNNER_TEMP/docker/cli-plugins"
@@ -683,11 +489,8 @@ jobs:
       - name: Server-runtime Docker e2e
         run: npm run e2e:server:docker
 
-      # Runs on cancellation too, so no e2e container outlives the job.
       - name: Remove this runner's e2e containers
         if: always()
-        # By label, not `docker compose down`: compose would need the compose
-        # files' required variables, which only the e2e script sets.
         run: |
           for project in $(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep '^memindex-server-e2e-' || true); do
             echo "removing e2e project $project"
@@ -699,8 +502,6 @@ jobs:
             if [ -n "$ids" ]; then docker volume rm $ids; fi
           done
 
-      # And hand the workspace back (chown, never delete), so the next
-      # job's checkout on this runner can empty it.
       - name: Give the workspace back to the runner user (after the e2e)
         if: always()
         run: docker run --rm -v "$GITHUB_WORKSPACE:/w" alpine:3 chown -R "$(id -u):$(id -g)" /w

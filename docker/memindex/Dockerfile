@@ -1,4 +1,3 @@
-
 FROM node:20
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -42,9 +41,6 @@ COPY plugin/ /opt/memindex/
 RUN chown -R node:node /opt/memindex
 
 USER node
-# Install from the lockfile shipped in plugin/ (bun.lock), so the image
-# gets exactly the dependency versions the plugin was built and tested with.
-# The cache goes under /tmp because the node user cannot write to /usr/local/bun.
 RUN cd /opt/memindex \
  && BUN_INSTALL_CACHE_DIR=/tmp/bun-cache bun install --frozen-lockfile --production \
  && rm -rf /tmp/bun-cache
@@ -58,12 +54,6 @@ RUN chmod +x /usr/local/bin/memindex-entrypoint
 
 USER node
 WORKDIR /home/node
-
-# Phase 10 — server-beta runtime is the only foregrounded process. The legacy
-# worker binaries remain available for tooling but are NEVER spawned by the
-# entrypoint. Mode selection happens via MEMINDEX_CONTAINER_MODE
-# (server | worker | shell). `docker run ... bash` works because shell mode
-# falls through to "$@".
 
 ENTRYPOINT ["/usr/local/bin/memindex-entrypoint"]
 CMD []

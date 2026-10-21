@@ -5,7 +5,6 @@ import { codexAdapter } from '../../../src/cli/adapters/codex.js';
 import { contextHandler } from '../../../src/cli/handlers/context.js';
 import { getEventHandler } from '../../../src/cli/handlers/index.js';
 
-// Keep fixtures in the authorized worktree; no live Codex rollouts are opened.
 const fixtures = join(process.cwd(), '.scratch', 'codex-subagent', 'rollouts');
 mkdirSync(fixtures, { recursive: true });
 const parent = 'parent-thread';
@@ -33,8 +32,6 @@ async function start(transcriptPath?: string) {
 describe('Codex subagent startup memory', () => {
   let render: ReturnType<typeof spyOn>;
   beforeEach(() => {
-    // Timeline fetching has its own worker/server tests; exercise routing,
-    // rollout detection and the host output contract here without a live worker.
     render = spyOn(contextHandler, 'execute').mockResolvedValue({
       hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'Project memory timeline' },
     });

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { keysForEndpoint, RETIRED_HOSTED_NOTICE } from '../../src/shared/retired-hosted-memory.js';
 import { GeminiProvider, isGeminiAvailable } from '../../src/services/worker/GeminiProvider.js';
@@ -10,10 +8,6 @@ import {
 } from '../../src/services/worker/OpenAICompatProvider.js';
 import { resolveOpenRouterConfig } from '../../src/services/worker/OpenRouterProvider.js';
 import { logger } from '../../src/utils/logger.js';
-
-// Upstream's retired hosted service issued account keys that must never be sent
-// anywhere, and its host must never be called. Every provider's key pool goes
-// through the same filter, so the rule holds for each of them.
 
 const RETIRED_BASE = 'https://cmem.ai/api/inference/v1';
 const CM_A = 'cm_pro_0123456789abcdef01234567';

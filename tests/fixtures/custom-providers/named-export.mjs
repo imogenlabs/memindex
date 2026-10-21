@@ -1,6 +1,3 @@
-// Fixture: a custom provider module authored as a named `createProvider`
-// export — one of the three factory shapes loadCustomServerGenerationProvider
-// must recognize.
 export function createProvider(helpers) {
   return {
     providerLabel: 'claude',

@@ -80,8 +80,6 @@ describe('folder pages count direct children', () => {
     const page = search.findByFile('src', { project: 'project', isFolder: true, limit: 1 });
     expect(page.observations).toHaveLength(1);
     expect(page.sessions).toHaveLength(1);
-    // bun:sqlite keeps an iterate() cursor open after an early break until GC,
-    // and SQLite refuses DROP TABLE while any statement is still reading.
     expect(() => store.db.run('DROP TABLE release_probe')).not.toThrow();
   });
 });

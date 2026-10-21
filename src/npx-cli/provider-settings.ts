@@ -65,7 +65,6 @@ async function canBindLoopback(port: number): Promise<boolean> {
       try {
         server.close();
       } catch {
-        // already closed
       }
       resolve(available);
     };
@@ -87,10 +86,6 @@ async function fetchLoopback(path: string, port: number, init?: RequestInit): Pr
   }
 }
 
-/**
- * Probe a loopback port for an already-running OpenAI-compatible observer.
- * Does not start a shim. Occupied non-observer listeners are never treated as available.
- */
 export async function probeHostObserverPort(port: number): Promise<HostObserverPortStatus> {
   const headers = {
     Authorization: `Bearer ${HOST_OBSERVER_DUMMY_API_KEY}`,
@@ -115,7 +110,6 @@ export async function probeHostObserverPort(port: number): Promise<HostObserverP
   return (await canBindLoopback(port)) ? 'free' : 'occupied';
 }
 
-/** Synchronous install-time probe. Does not start a shim. */
 export function probeHostObserverPortSync(port: number): HostObserverPortStatus {
   const auth = `Authorization: Bearer ${HOST_OBSERVER_DUMMY_API_KEY}`;
   const models = spawnSync('curl', ['-sS', '-m', '1', '-H', auth, `http://127.0.0.1:${port}/v1/models`], {
@@ -219,10 +213,6 @@ export function buildHostObserverSettings(
   };
 }
 
-/**
- * Park a retired-service key out of the live OpenRouter slot when switching to
- * Anthropic Max. Preserve unrelated personal credentials for a later switch.
- */
 export function buildAnthropicMaxLocalSettings(
   settings: SettingsLike,
 ): Record<string, string> {
@@ -242,11 +232,6 @@ export function buildAnthropicMaxLocalSettings(
   };
 }
 
-/**
- * Switch to a personal OpenRouter key without ever combining that key with the
- * retired service's endpoint or model. A retired-service key sitting in the
- * live slot is parked first, so replacing it deletes nothing.
- */
 export function buildPersonalOpenRouterSettings(
   apiKey: string,
   settings: SettingsLike,
@@ -261,13 +246,6 @@ export function buildPersonalOpenRouterSettings(
   };
 }
 
-/**
- * Make `--provider openrouter` safe when an earlier install left a setup
- * pointing at the retired service. The flag cannot prompt for a personal key,
- * so the retired key is parked and its endpoint and model are cleared from the
- * live slot. A key supplied later through the environment then goes to
- * OpenRouter's normal endpoint.
- */
 export function buildNonInteractiveOpenRouterSettings(
   settings: SettingsLike,
   defaultOpenRouterModel: string,

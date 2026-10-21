@@ -4,7 +4,6 @@ import { classifyPair } from '../../src/services/dedup/nearDuplicate.js';
 import { buildIdfFn, idf } from '../../src/services/dedup/idf.js';
 import { tokenizeWs } from '../../src/services/dedup/normalize.js';
 
-// Build the IDF model from the fixture corpus, exactly as the store layer will.
 const N = golden.corpus.length;
 const df = new Map<string, number>();
 for (const title of golden.corpus) {
@@ -36,15 +35,12 @@ describe('classifyPair against the golden fixture', () => {
   }
 
   it('NEVER auto-merges (Tier-0 exact) a common-token discriminator pair', () => {
-    // The single most important data-loss guard: code/security must not be 'exact'.
     const r = classifyPair('Code review approval for xeve archive', 'Security review approval for xeve archive', idfFn, thresholds);
     expect(r.tier).not.toBe('exact');
   });
 });
 
 describe('classifyPair: >=2 shared-token pre-filter (sparse-vector noise guard, research Q-D)', () => {
-  // One shared RARE token can dominate cosine to ~1.0 even when the titles are otherwise
-  // disjoint — a short-title false positive. Require >=2 shared non-trivial tokens first.
   const DF2 = new Map<string, number>([
     ['apifoo', 1], ['common1', 800], ['common2', 800], ['common3', 800], ['common4', 800],
   ]);
@@ -67,9 +63,6 @@ describe('classifyPair: >=2 shared-token pre-filter (sparse-vector noise guard, 
 });
 
 describe('classifyPair: empty/symbolic titles must NOT false-merge (data-loss guard)', () => {
-  // normalizeTitle('') === normalizeTitle('🔵') === normalizeTitle('...') === '' —
-  // distinct observations whose titles normalize to empty must NEVER be Tier-0 'exact'.
-  // (This project uses emoji titles like 🔵/✅, so this is real, not theoretical.)
   const cases: [string | null | undefined, string | null | undefined][] = [
     ['...', '!!!'],
     [null, ''],

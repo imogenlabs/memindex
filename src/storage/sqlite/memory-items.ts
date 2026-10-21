@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { randomUUID } from 'crypto';
 import { Database } from 'bun:sqlite';
 import {
@@ -83,8 +81,6 @@ function mapMemorySourceRow(row: MemorySourceRow): MemorySource {
   });
 }
 
-// unicode61 indexes these unsegmented runs as a single token. A user term
-// inside a run needs a literal substring predicate, as in worker-local search.
 const UNSEGMENTED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Myanmar}\p{Script=Khmer}\p{Script=Bopomofo}]/u;
 export const MAX_MEMORY_SEARCH_TERMS = 64;
 
@@ -108,8 +104,6 @@ function buildSearchQuery(query: string): { words: string; symbols: Array<{ lite
   if (tokens.length > MAX_MEMORY_SEARCH_TERMS) {
     throw new RangeError(`Memory search supports at most ${MAX_MEMORY_SEARCH_TERMS} distinct terms`);
   }
-  // Keep each term's existing unicode61 alternatives. Script terms additionally
-  // allow literal substring matches, rather than replacing token matching.
   const alternatives = (token: string): string => {
     const forms = [...new Set([token, token.normalize('NFKC')].map(tokenQuery).filter(Boolean))];
     return forms.length > 1
@@ -305,8 +299,6 @@ export class MemoryItemsRepository {
     }
     for (const symbol of symbols) {
       const literalCondition = indexedFields.map(field => `instr(COALESCE(memory_items.${field}, ''), ?) > 0`).join(' OR ');
-      // MATCH stays in its own subquery: SQLite cannot always evaluate a
-      // virtual-table MATCH directly beneath an outer OR expression.
       conditions.push(`((${literalCondition}) OR ${ftsCondition})`);
       parameters.push(...indexedFields.map(() => symbol.literal), projectId, symbol.expanded);
     }

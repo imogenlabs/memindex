@@ -4,18 +4,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 
-/**
- * plan-17 step 2: a worker outage never blocks the user. The fail-loud counter
- * only ever produces a message, and the user sees it once per session through
- * a synchronous hook's systemMessage.
- *
- * Every case runs in a fresh bun process with its own MEMINDEX_DATA_DIR. An
- * in-process test would reuse the DATA_DIR that paths.ts resolved when an
- * earlier test file imported it, and would then read and delete the real
- * ~/.memindex failure state. Asserting the child's real exit code is also the
- * only way to prove nothing calls process.exit(2).
- */
-
 const REPO_ROOT = join(import.meta.dir, '..', '..');
 const WORKER_UTILS_URL = pathToFileURL(join(REPO_ROOT, 'src', 'shared', 'worker-utils.ts')).href;
 const sandboxDirs: string[] = [];
@@ -26,10 +14,6 @@ interface OutageScriptResult {
   output: any;
 }
 
-/**
- * Run `body` in a fresh bun process with worker-utils imported as `w`. The body
- * stores what it wants to assert in `out`, which comes back parsed as JSON.
- */
 function runOutageScript(body: string, threshold = 3): OutageScriptResult & { dataDir: string } {
   const dataDir = mkdtempSync(join(tmpdir(), 'memindex-worker-outage-'));
   sandboxDirs.push(dataDir);
@@ -46,7 +30,6 @@ function runOutageScript(body: string, threshold = 3): OutageScriptResult & { da
       MEMINDEX_DATA_DIR: dataDir,
       CLAUDE_CONFIG_DIR: dataDir,
       MEMINDEX_HOOK_FAIL_LOUD_THRESHOLD: String(threshold),
-      // The threshold trip sends hook_failed telemetry; keep it off the network.
       MEMINDEX_TELEMETRY: '0',
     },
   });
@@ -67,15 +50,12 @@ afterEach(() => {
 });
 
 describe('worker outage never blocks the hook', () => {
-  // Adapted from the fail-open tests in #3225 (remten341) and #3269.
   it('keeps counting past the threshold, exits 0, and writes one diagnostic per outage', () => {
     const result = runOutageScript(`
       out.counts = [];
       for (let i = 0; i < 5; i++) out.counts.push(await w.recordWorkerUnreachable());
     `);
 
-    // Before plan-17 the call that reached the threshold ran emitBlockingError,
-    // and the process exited 2 here, which blocked the user's prompt.
     expect(result.exitCode).toBe(0);
     expect(result.output.counts).toEqual([1, 2, 3, 4, 5]);
     expect(result.stderr.match(/memindex worker unreachable/g)?.length).toBe(1);
@@ -117,7 +97,6 @@ describe('consumeWorkerOutageNotice', () => {
     expect(result.output.repeat).toBeNull();
     expect(result.output.otherSession).toContain('memindex worker unreachable');
     expect(result.output.otherSessionRepeat).toBeNull();
-    // Two sessions taking turns must not re-show it to each other.
     expect(result.output.firstSessionAgain).toBeNull();
     expect(result.output.noSession).toBeNull();
   });

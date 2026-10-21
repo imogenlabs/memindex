@@ -25,9 +25,6 @@ export class TimelineService {
       return items.slice(startIndex, endIndex);
     }
 
-    // Session ("S<n>") and timestamp anchors are epoch anchors. storeObservations() stamps a
-    // turn's observations and its summary with one epoch, so every item tied at anchorEpoch is
-    // the anchor group; depth counts the items strictly before and after that group.
     const before = items.filter(item => item.epoch < anchorEpoch);
     const anchorGroup = items.filter(item => item.epoch === anchorEpoch);
     const after = items.filter(item => item.epoch > anchorEpoch);

@@ -21,18 +21,6 @@ const renderBottleSchema = z.object({
   requireCompaction: z.boolean().optional(),
 });
 
-/**
- * Endless Mode: POST /api/sessions/render-bottle writes the
- * session's record ("bottle") to `<data dir>/bottles/<session>.md`.
- *
- * `wait: true` renders before answering, with `{ status, bottlePath, mode,
- * lineCount, currentTask }`; SessionStart uses it because the file has to
- * exist before Claude is pointed at it. Without `wait` the render is queued
- * and the answer is `{ status: 'queued' }`.
- *
- * `transcript_path` has to name `<contentSessionId>.jsonl`, so the route can
- * only ever be pointed at a session transcript, never at another file.
- */
 export class BottleRoutes extends BaseRouteHandler {
   constructor(private dbManager: DatabaseManager, private options: RenderBottleOptions = {}) {
     super();

@@ -8,14 +8,13 @@ label_source "keyword"; only review --apply may change it to llm | human.
 import collections
 import re
 
-CATEGORIES = ("Feature", "Bug fix", "Incident", "Maintenance", "Investigation", "Experiment")   # SKILL.md:76
+CATEGORIES = ("Feature", "Bug fix", "Incident", "Maintenance", "Investigation", "Experiment")
 FAILURE_TYPES = ("Looping", "Hedging", "Wrong turn", "Rework", "Regression", "Premature completion", "Unauthorized action",
                  "Suboptimal path", "Duplicate work", "Blocked work", "Missed requirement", "Unnecessary escalation",
-                 "Context re-read", "Model thrash", "Fan-out waste", "Recovery after miss")                 # SKILL.md:80
-STATUSES = ("shipped", "completed", "in_progress", "abandoned", "blocked")                                    # SKILL.md:143
+                 "Context re-read", "Model thrash", "Fan-out waste", "Recovery after miss")
+STATUSES = ("shipped", "completed", "in_progress", "abandoned", "blocked")
 LABEL_SOURCES = ("keyword", "llm", "human")
 
-# copied from weekly_report.py:109-114
 CAT_RULES = [("Incident", r"emergency|bleed|outage|incident|brake|hotfix|crash-?loop"),
              ("Experiment", r"a/b|\bab\b|gaia-ab|experiment|benchmark|trial run|compare .* vs"),
              ("Investigation", r"make-plan|plan only|planning only|fact-?check|review|monitor|learn the codebase|learn-code|research|investigat|spec\b|product spec|status\b|dig\b|audit"),
@@ -23,11 +22,10 @@ CAT_RULES = [("Incident", r"emergency|bleed|outage|incident|brake|hotfix|crash-?
              ("Bug fix", r"\bfix|bug|broken|regression|timeout"),
              ("Feature", r"\bbuild|implement|feature|new skill|wowerpoint|deck|create|execute plans?/")]
 DEFAULT_CATEGORY = "Investigation"
-# copied from weekly_report.py:115-118 (failure signals come from the human/orchestrator prompts only)
 FAIL_RULES = [("Rework", r"\bsteer\b|reset from \w+|re-?plan|fix these gaps|verifier found|discard both|too granular|rewrite .* at product altitude|redo"),
               ("Recovery after miss", r"usage[- ]limit|resume the|relaunch|quota|dead token|401\b"),
               ("Wrong turn", r"not a real|misread|flawed|wrong (approach|path)|abandon|too scoped")]
-LOOP_PREFIX, LOOP_MIN = 80, 3                                                                    # weekly_report.py:126
+LOOP_PREFIX, LOOP_MIN = 80, 3
 assert all(c in CATEGORIES for c, _ in CAT_RULES) and all(f in FAILURE_TYPES for f, _ in FAIL_RULES)
 
 
@@ -78,7 +76,7 @@ class ReviewError(ValueError):
     pass
 
 
-HUMAN_REVIEWERS = ("user", "human")   # a person reviewing writes reviewed_by "user"; anything else is a model id
+HUMAN_REVIEWERS = ("user", "human")
 
 
 def apply_review(line_items, reviewed, reviewed_at_pt):
@@ -88,7 +86,7 @@ def apply_review(line_items, reviewed, reviewed_at_pt):
     Unreviewed entries are left as keyword drafts. failure_signals / failure_type left null keep the draft's
     signals; pass failure_signals: [] to clear them. Returns the number applied."""
     entries = reviewed.get("items", reviewed) if isinstance(reviewed, dict) else reviewed
-    default_by = reviewed.get("reviewed_by") if isinstance(reviewed, dict) else None   # file-level default
+    default_by = reviewed.get("reviewed_by") if isinstance(reviewed, dict) else None
     by_id = {li["work_item_id"]: li for li in line_items}; n = 0
     for en in entries:
         en = dict(en)
@@ -99,7 +97,7 @@ def apply_review(line_items, reviewed, reviewed_at_pt):
         if en["category"] not in CATEGORIES: raise ReviewError(f"{en['work_item_id']}: unknown category {en['category']!r}")
         fails = en.get("failure_signals")
         if fails is None and en.get("failure_type"): fails = [en["failure_type"]]
-        if fails is None: fails = list(li["failure_signals"])          # neither field set: the draft's signals stand (an explicit [] clears them)
+        if fails is None: fails = list(li["failure_signals"])
         for f in fails:
             if f not in FAILURE_TYPES: raise ReviewError(f"{en['work_item_id']}: unknown failure type {f!r} (SKILL.md:80 is the set)")
         src = en.get("label_source")

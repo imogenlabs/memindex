@@ -77,7 +77,6 @@ function commandExists(command: string): boolean {
     }
     return true;
   } catch {
-    // [ANTI-PATTERN IGNORED]: where/which exits non-zero whenever the probed command is absent from PATH; that is the expected negative probe result and commandExists reports it as false.
     return false;
   }
 }
@@ -181,14 +180,6 @@ export function resolveCodexSpawnInvocation(
   }, platform);
 }
 
-/**
- * Spawn the `codex` CLI.
- *
- * Issue #2695: on Windows `codex` is installed as `codex.cmd` (a PATH shim).
- * `child_process.spawnSync('codex', args)` without a shell does not consult
- * PATHEXT, so resolve the shim first. Native executables run directly; .cmd
- * and .bat shims use an explicit cmd.exe wrapper without the shell option.
- */
 export function codexSpawn(args: string[]): SpawnSyncReturns<string> {
   const invocation = resolveCodexSpawnInvocation(args);
   return spawnSync(invocation.command, invocation.args, invocation.options);
@@ -235,7 +226,6 @@ function registerCodexMarketplace(marketplaceRoot: string, run = runCodex): void
   run(['plugin', 'marketplace', 'add', marketplaceRoot]);
 }
 
-/** A header's trailing comment is not part of its name; quoted hashes are. */
 function stripTomlComment(line: string): string {
   let quote: '"' | "'" | null = null;
   for (let index = 0; index < line.length; index++) {
@@ -252,7 +242,6 @@ function stripTomlComment(line: string): string {
   return line;
 }
 
-/** Preserve line indices while excluding multiline string contents from table/key recognition. */
 function tomlStructuralLines(lines: string[]): string[] {
   let multiline: '"""' | "'''" | null = null;
   return lines.map((line) => {
@@ -263,7 +252,6 @@ function tomlStructuralLines(lines: string[]): string[] {
         if (multiline === '"""' && line[index] === '\\') {
           index++;
         } else if (line.startsWith(multiline, index)) {
-          // TOML permits one or two quote characters immediately before the closing delimiter.
           const character = multiline[0];
           let count = 3;
           while (count < 5 && line[index + count] === character) count++;
@@ -371,8 +359,6 @@ export function removeLegacyCodexMcpSearchConfig(content: string): string {
   const kept = blocks.filter((block) =>
     !isLegacyMcpSearchHeader(block.header) && !isLegacyMcpSearchChildHeader(block.header)
   );
-  // The stale memindex-owned server can have tool child tables; remove the
-  // whole subtree so Codex falls back to the plugin-managed MCP declaration.
   return kept.map((block) => block.text).join('\n').replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n');
 }
 
@@ -549,7 +535,6 @@ export async function installCodexCli(marketplaceRootOverride?: string): Promise
   }
 }
 
-/** Install into the shared home used by a T3 Code provider, without changing process.env. */
 export function installCodexPluginForHome(options: {
   marketplaceRoot: string;
   homePath: string;

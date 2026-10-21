@@ -7,10 +7,6 @@ import { fitContextForDelivery } from '../../src/services/context/ContextBuilder
 import type { Observation, SessionSummary } from '../../src/services/context/types.js';
 import type { ContextConfig } from '../../src/services/context/types.js';
 
-// #3802 — the SessionStart block was sized by item counts, so on an active
-// project it went past Claude Code's 10,000-character per-hook-output limit and
-// the model silently received a ~2KB stub instead of any context at all.
-
 function makeConfig(overrides: Partial<ContextConfig> = {}): ContextConfig {
   return {
     totalObservationCount: 50,
@@ -29,12 +25,6 @@ function makeConfig(overrides: Partial<ContextConfig> = {}): ContextConfig {
   } as ContextConfig;
 }
 
-/**
- * Stands in for buildContextOutput with the cost profile the issue measured:
- * a fixed header and footer, ~200 characters per observation title, ~1,200 more
- * for each full narrative, ~400 per session line, and a 3,000-character
- * last-session summary block.
- */
 function render(items: number[], config: ContextConfig): string {
   const header = 'H'.repeat(300);
   const titles = items.length * 200;
@@ -59,8 +49,6 @@ describe('context output budget (#3802)', () => {
   });
 
   it('fits a busy project that overflows on the plugin defaults', () => {
-    // 50 observations at the shipped defaults: ~10,000 of titles alone, plus
-    // full narratives, ten session lines and the summary block.
     const before = render(items(50), makeConfig());
     expect(before.length).toBeGreaterThan(CONTEXT_OUTPUT_LIMIT);
 
@@ -77,8 +65,6 @@ describe('context output budget (#3802)', () => {
   });
 
   it('gives up the last-session summary before it gives up observations', () => {
-    // 40 titles (8,000) + the 3,000-character summary block is over the limit;
-    // dropping the block alone brings it back to 8,500.
     const config = makeConfig({ fullObservationCount: 0, sessionCount: 0 });
     expect(render(items(40), config).length).toBeGreaterThan(CONTEXT_OUTPUT_LIMIT);
 
@@ -88,9 +74,6 @@ describe('context output budget (#3802)', () => {
   });
 
   it('gives up the prior reply after the last summary, before sessions or observations', () => {
-    // "Include last message" prints the prior session's whole final reply.
-    // Kept to the end, a 12,000-character reply leaves the block over the
-    // limit after every other reduction, and the hook delivers the stub.
     const withReply = (replyLength: number) => (items: number[], config: ContextConfig) =>
       render(items, config) + (config.showLastMessage ? 'R'.repeat(replyLength) : '');
     const config = makeConfig({ fullObservationCount: 0, sessionCount: 2, showLastMessage: true });
@@ -103,7 +86,6 @@ describe('context output budget (#3802)', () => {
     expect(long.config.sessionCount).toBe(2);
     expect(long.observationCount).toBe(20);
 
-    // The summary goes first: dropping it alone makes room for a short reply.
     const short = fitContextToBudget(items(20), config, withReply(3_000));
     expect(short.config.showLastSummary).toBe(false);
     expect(short.config.showLastMessage).toBe(true);
@@ -135,12 +117,6 @@ describe('context output budget (#3802)', () => {
   });
 });
 
-// ── what happens around the fitter ────────────────────────────────
-//
-// Both of these are about the block that is actually DELIVERED. The fitter
-// itself was already correct; the delivered block was not, because a warning
-// was appended after fitting and the stats were computed before it.
-
 function obs(i: number): Observation {
   return {
     id: i,
@@ -156,7 +132,6 @@ function summary(i: number): SessionSummary {
   return { id: i, memory_session_id: `session-${i}` } as unknown as SessionSummary;
 }
 
-/** Cost profile of the real renderer, ignoring the summaries it is handed. */
 function renderBlock(items: Observation[], config: ContextConfig): string {
   const titles = items.length * 200;
   const fulls = Math.min(config.fullObservationCount, items.length) * 1200;
@@ -168,11 +143,6 @@ function renderBlock(items: Observation[], config: ContextConfig): string {
 describe('what the fitted block delivers (#3811 review)', () => {
   const WARNING = 'W'.repeat(600);
 
-  // 47 observations render to 9,900 characters under this config, so the block
-  // fits on its own and needs no reduction -- and 9,900 + a 600-character
-  // warning does not. That is the whole discriminator: with the warning inside
-  // the measured block the fitter gives something up, and without it the block
-  // is delivered 500 characters over the limit and replaced by the stub.
   const NEAR_LIMIT = makeConfig({
     fullObservationCount: 0,
     sessionCount: 0,
@@ -180,8 +150,6 @@ describe('what the fitted block delivers (#3811 review)', () => {
   });
 
   it('counts the observer-health warning against the budget', () => {
-    // Without the warning this input fits at just under the limit, so a warning
-    // appended afterwards is the whole difference between delivered and stubbed.
     const delivered = fitContextForDelivery(
       Array.from({ length: 47 }, (_, i) => obs(i)),
       [],
@@ -217,7 +185,6 @@ describe('what the fitted block delivers (#3811 review)', () => {
     );
 
     expect(healthy.text).not.toContain('W');
-    // The warning costs budget, so the healthy block is allowed to carry more.
     expect(healthy.stats.observation_count).toBeGreaterThanOrEqual(
       withWarning.stats.observation_count,
     );
@@ -247,8 +214,6 @@ describe('what the fitted block delivers (#3811 review)', () => {
   });
 
   it('reports a session summary only when one survived the reduction', () => {
-    // The fitter drops `sessionCount` to 0 long before it starts dropping
-    // observations, so a run trimmed this hard delivers no summary at all.
     const delivered = fitContextForDelivery(
       Array.from({ length: 50 }, (_, i) => obs(i)),
       Array.from({ length: 10 }, (_, i) => summary(i)),

@@ -1,29 +1,3 @@
-/**
- * Keeps the precomputed SessionStart blocks fresh (liveness plan, Phase 6).
- *
- * A variant (project keys + platform source + colors) is learned the first time
- * the live route renders it, and remembered in an index file so a booting
- * worker re-renders every known variant. After that, any write that changes
- * what a variant shows (shared/context-invalidation.ts) re-renders it once the
- * writes settle for CONTEXT_CACHE_RENDER_DEBOUNCE_MS.
- *
- * A block that carries the observer health banner is not cached: the
- * banner's own durations and expiry are time-dependent, so its file is removed
- * and the hook takes the live path until the banner clears.
- *
- * No cached block carries the prior session's reply ("Include last message"):
- * that reply is chosen by excluding the session that asks, and any session may
- * read a cached block. With the setting on, the live route answers with the
- * reply and only warms the variant (warmVariant); the hook falls back on the
- * cached block, rendered without it, while the worker is down.
- *
- * A 'removal' invalidation (delete, merge or import)
- * removes the matched files synchronously, before the writer's emit returns,
- * so the hook never serves deleted memory while the re-render is pending. A
- * render that was already in flight when a removal landed is discarded (and
- * re-queued) instead of writing pre-removal content back.
- *
- */
 import { existsSync, readFileSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import {
@@ -40,20 +14,16 @@ import { onContextInvalidation, type ContextInvalidation } from '../../shared/co
 import { logger } from '../../utils/logger.js';
 
 export const CONTEXT_CACHE_RENDER_DEBOUNCE_MS = 2_000;
-/** Variants kept fresh at once; the oldest-learned one past this is dropped (and its file removed). */
 export const CONTEXT_CACHE_MAX_VARIANTS = 64;
 const CONTEXT_CACHE_INDEX_FILENAME = 'variants.json';
 
 export interface ContextVariantRender {
-  /** The block with its time placeholders, exactly as the live route fills and sends it. */
   body: string;
-  /** False when the block must stay live (health banner, or a reply chosen for the asking session). */
   cacheable: boolean;
 }
 
 export interface ContextCacheServiceOptions {
   renderVariant: (keys: ContextCacheKeys) => Promise<ContextVariantRender>;
-  /** Every stored key a read of `projects` matches (projectReadKeys). */
   expandProjectReadKeys: (projects: string[]) => string[];
   debounceMs?: number;
   maxVariants?: number;
@@ -63,7 +33,6 @@ export interface ContextCacheServiceOptions {
 interface KnownVariant {
   keys: ContextCacheKeys;
   learnedAtEpochMs: number;
-  /** Lower-cased projectReadKeys of keys.projects, refreshed on every render. */
   readKeys: Set<string>;
 }
 
@@ -79,7 +48,6 @@ export class ContextCacheService {
   private renderChain: Promise<void> = Promise.resolve();
   private unsubscribe: (() => void) | null = null;
   private stopped = false;
-  /** Bumped by every 'removal' invalidation; a render that saw it change mid-flight is not persisted. */
   private removalGeneration = 0;
   private readonly debounceMs: number;
   private readonly maxVariants: number;
@@ -91,7 +59,6 @@ export class ContextCacheService {
     this.now = options.now ?? Date.now;
   }
 
-  /** Load the known variants, drop orphaned files, listen for writes, and re-render everything once. */
   start(): void {
     for (const entry of this.readIndex().variants) {
       this.variants.set(contextCacheVariantId(entry.keys), {
@@ -102,7 +69,6 @@ export class ContextCacheService {
     }
     this.removeOrphanedFiles();
     this.unsubscribe = onContextInvalidation(invalidation => this.handleInvalidation(invalidation));
-    // The database may have changed while no worker was running.
     for (const variantId of this.variants.keys()) this.pendingVariantIds.add(variantId);
     if (this.pendingVariantIds.size > 0) this.scheduleRender();
     logger.info('CONTEXT_CACHE', 'Context cache started', { knownVariants: this.variants.size });
@@ -114,9 +80,6 @@ export class ContextCacheService {
     this.unsubscribe = null;
     if (this.renderTimer) clearTimeout(this.renderTimer);
     this.renderTimer = null;
-    // A pending variant's file predates a write (possibly a delete) it will now
-    // never re-render for; served until the next worker boots, it could show
-    // deleted memory. Remove it so the hook takes the live path instead.
     for (const variantId of new Set([...this.pendingVariantIds, ...this.activeVariantIds])) {
       const variant = this.variants.get(variantId);
       if (variant) this.removeFile(variant.keys);
@@ -124,15 +87,10 @@ export class ContextCacheService {
     this.pendingVariantIds.clear();
   }
 
-  /**
-   * The live route rendered `keys`: write (or remove) its file and learn the
-   * variant so later writes keep it fresh.
-   */
   recordLiveRender(
     keys: ContextCacheKeys,
     render: ContextVariantRender,
     renderedAtEpochMs: number,
-    /** removalGenerationNow() taken before the render began; omitted = no removal check. */
     removalGenerationAtRenderStart?: number,
   ): void {
     if (this.stopped) return;
@@ -145,19 +103,12 @@ export class ContextCacheService {
     }
     this.refreshReadKeys(variantId);
     if (removalGenerationAtRenderStart !== undefined && removalGenerationAtRenderStart !== this.removalGeneration) {
-      // A delete landed while this render ran: its body may show what is gone.
       this.requeueAfterRemoval(variantId);
       return;
     }
     this.persistRender(keys, render, renderedAtEpochMs);
   }
 
-  /**
-   * The live route answered `keys` with a block it must not persist (it carries
-   * the asking session's prior reply). Learn the variant anyway and, when no
-   * fresh file is on disk, render its cached block (which has no reply) through
-   * the render queue, so the hook has it to fall back on while the worker is down.
-   */
   warmVariant(keys: ContextCacheKeys): void {
     if (this.stopped) return;
     const variantId = contextCacheVariantId(keys);
@@ -169,12 +120,10 @@ export class ContextCacheService {
     this.scheduleRender();
   }
 
-  /** Pass to recordLiveRender to discard a render that a removal overtook. */
   removalGenerationNow(): number {
     return this.removalGeneration;
   }
 
-  /** Render everything pending now (tests, shutdown). */
   async flushPendingRenders(): Promise<void> {
     if (this.renderTimer) {
       clearTimeout(this.renderTimer);
@@ -195,7 +144,6 @@ export class ContextCacheService {
     for (const [variantId, variant] of this.variants) {
       if (invalidation.scope === 'all' || invalidation.scope.projects.some(project => variant.readKeys.has(project.toLowerCase()))) {
         this.pendingVariantIds.add(variantId);
-        // Synchronous: the writer's HTTP route responds only after this returns.
         if (removal) this.removeFile(variant.keys);
         matched++;
       }
@@ -211,10 +159,6 @@ export class ContextCacheService {
     this.scheduleRender();
   }
 
-  /**
-   * Coalesce: the first invalidation starts the timer and later ones join it,
-   * so a steady stream of writes still re-renders every debounce interval.
-   */
   private scheduleRender(): void {
     if (this.renderTimer) return;
     this.renderTimer = setTimeout(() => {
@@ -232,13 +176,10 @@ export class ContextCacheService {
     const variantIds = [...this.pendingVariantIds];
     this.pendingVariantIds.clear();
     for (const variantId of variantIds) {
-      // Each render is mostly synchronous SQLite work; yield to the event loop
-      // between variants so a boot (up to maxVariants renders) never starves HTTP.
       await new Promise<void>(resolve => setImmediate(resolve));
       const variant = this.variants.get(variantId);
       if (!variant) continue;
       if (this.stopped) {
-        // Shutting down (the database may already be closed): same as stop() for pending variants.
         this.removeFile(variant.keys);
         continue;
       }
@@ -248,9 +189,6 @@ export class ContextCacheService {
       try {
         this.refreshReadKeys(variantId);
         const render = await this.options.renderVariant(variant.keys);
-        // A queued render owns this exact registry entry. Teardown or eviction
-        // can remove it while the renderer awaits, and a later live request
-        // may already have learned a replacement with the same cache key.
         if (this.stopped || this.variants.get(variantId) !== variant) continue;
         if (removalGenerationAtStart !== this.removalGeneration) {
           this.requeueAfterRemoval(variantId);
@@ -258,7 +196,6 @@ export class ContextCacheService {
         }
         this.persistRender(variant.keys, render, renderedAtEpochMs);
       } catch (error) {
-        // The old file would now be wrong; remove it so the hook takes the live path.
         logger.error('CONTEXT_CACHE', 'Context re-render failed; removing the cached block', { variantId, keys: variant.keys },
           error instanceof Error ? error : new Error(String(error)));
         if (this.variants.get(variantId) === variant) this.removeFile(variant.keys);
@@ -314,7 +251,6 @@ export class ContextCacheService {
       const evicted = this.variants.get(oldestId)!;
       this.variants.delete(oldestId);
       this.pendingVariantIds.delete(oldestId);
-      // An unrefreshed file would be served stale; remove it with its index entry.
       this.removeFile(evicted.keys);
     }
   }
@@ -349,7 +285,6 @@ export class ContextCacheService {
           && (entry.keys.cwd === undefined || typeof entry.keys.cwd === 'string')),
       };
     } catch (error) {
-      // Variants are re-learned from the next live requests; orphaned files are removed in start().
       logger.warn('CONTEXT_CACHE', 'Context cache index unreadable; starting with no known variants', { indexPath },
         error instanceof Error ? error : new Error(String(error)));
       return { variants: [] };

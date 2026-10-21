@@ -5,32 +5,9 @@ import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js
 import { USER_SETTINGS_PATH, DATA_DIR } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
 
-// CCS Align — Phase 2: rules alignment (house → project → seat).
-//
-// A periodic walk over house, project, and seat layers to detect conflicts and
-// priority drift. Output is an append-only `rules-report.md`. Limited patch
-// agency on SHADOW_HOUSE only, gated by MEMINDEX_CCS_ALIGN_PATCH_SHADOWS.
-//
-// This is a CHECKLIST, not a parser. Fail closed; deny beats allow; write-once
-// at HOUSE; leaf copy shadows. The .cas compiler is NOT shipped here.
-//
-// Cascade rules:
-//   - Write once at HOUSE; seats inherit
-//   - A leaf copy SHADOWS the cascade (bug, not feature)
-//   - Deny beats allow
-//   - Siblings deny heavy buckets (obs, note, person) by default
-//
-// Hard constraints:
-//   - Never write profile.md, user-memory, or project memory
-//   - Never patch standing / Focus / always.md / never.md
-//   - Never "fix" deny/allow by flipping rules
-//   - Never copy house text into seats (that is the bug)
-//   - On a box with no agent-data tree: report MISS and exit 0
-
 const CCS_ALIGN_DIRNAME = 'ccs-align';
 const RULES_REPORT_FILENAME = 'rules-report.md';
 
-// Conflict class codes (v1 only — do not invent more)
 export type ConflictCode = 'SHADOW_HOUSE' | 'DENY_ALLOW' | 'DRIFT' | 'CLOCK_HEADER';
 
 export interface RulesConflict {
@@ -39,7 +16,6 @@ export interface RulesConflict {
   file: string;
   line: string;
   detail: string;
-  /** The matching house line, if applicable. */
   houseMatch?: string;
 }
 
@@ -47,7 +23,6 @@ export interface LayerEntry {
   layer: 'house' | 'project' | 'seat';
   file: string;
   lines: string[];
-  /** True if the file was found; false for a MISS. */
   found: boolean;
 }
 
@@ -63,15 +38,11 @@ export interface RulesWalkerConfig {
   dataRoot: string;
   viewerId: string;
   patchShadows: boolean;
-  /** House-layer paths to check (user-memory shared profile, etc.). */
   housePaths: string[];
-  /** Project-layer paths (.cmem-projects/<project>/, repo CLAUDE.md). */
   projectPaths: string[];
-  /** Seat-layer paths (agents/<uuid>/profile.md, agents/<uuid>/memory/). */
   seatPaths: string[];
 }
 
-// Forbidden patch targets: standing, Focus, always/never/danger files.
 const FORBIDDEN_PATCH_BASENAMES = new Set([
   'standing.md',
   'always.md',
@@ -121,10 +92,6 @@ export function rulesReportPath(dataRoot: string, viewerId: string): string {
   return path.join(dataRoot, CCS_ALIGN_DIRNAME, viewerId, RULES_REPORT_FILENAME);
 }
 
-/**
- * Read all non-empty trimmed lines from a file. Returns empty array if the
- * file does not exist or cannot be read.
- */
 export function readFileLines(filePath: string): string[] {
   try {
     if (!existsSync(filePath)) return [];
@@ -137,10 +104,6 @@ export function readFileLines(filePath: string): string[] {
   }
 }
 
-/**
- * Collect all readable files under a directory, recursively. Returns absolute
- * paths. Silently returns empty if the dir is missing.
- */
 function collectFiles(dirPath: string): string[] {
   const result: string[] = [];
   if (!existsSync(dirPath)) return result;
@@ -154,14 +117,10 @@ function collectFiles(dirPath: string): string[] {
         result.push(full);
       }
     }
-  } catch { /* unreadable dir */ }
+  } catch { }
   return result;
 }
 
-/**
- * Detect CLOCK_HEADER: a top-of-prompt clock or "current time is" line in a
- * profile. House rule says timestamps belong on facts, not as a header.
- */
 export function detectClockHeader(line: string): boolean {
   const lower = line.toLowerCase();
   const trimmed = line.trim();
@@ -173,10 +132,6 @@ export function detectClockHeader(line: string): boolean {
   );
 }
 
-/**
- * Detect whether a leaf line shadows a house line (SHADOW_HOUSE).
- * A match is: exact duplicate, or the leaf line starts with "House rule".
- */
 export function detectShadowHouse(
   leafLine: string,
   houseLines: Set<string>,
@@ -196,10 +151,6 @@ export function detectShadowHouse(
   return { isShadow: false };
 }
 
-/**
- * Detect DENY_ALLOW: same bucket allow at one layer, deny at another.
- * Looks for lines containing "allow" or "deny" that reference similar buckets.
- */
 export function detectDenyAllow(
   line: string,
   otherLayerLines: string[],
@@ -223,11 +174,6 @@ export function detectDenyAllow(
   return { isDenyAllow: false, detail: '' };
 }
 
-/**
- * Detect DRIFT: house text changed; leaf still has old wording. We detect this
- * by checking if a leaf line is "close but not exact" to a house line — shares
- * a significant prefix but differs.
- */
 export function detectDrift(
   leafLine: string,
   houseLines: string[],
@@ -237,7 +183,7 @@ export function detectDrift(
   if (trimmed.length < 10) return { isDrift: false };
   for (const houseLine of houseLines) {
     const hTrimmed = houseLine.trim();
-    if (hTrimmed === trimmed) continue; // exact match is SHADOW_HOUSE, not DRIFT
+    if (hTrimmed === trimmed) continue;
     if (hTrimmed.length < 10) continue;
 
     const shorter = Math.min(trimmed.length, hTrimmed.length);
@@ -253,10 +199,6 @@ export function detectDrift(
   return { isDrift: false };
 }
 
-/**
- * Check whether a file path is safe to patch (SHADOW_HOUSE removal only).
- * Never patch standing, Focus, always.md, never.md, danger.md, or profile.md.
- */
 export function isSafePatchTarget(filePath: string): boolean {
   const basename = path.basename(filePath);
   if (FORBIDDEN_PATCH_BASENAMES.has(basename)) return false;
@@ -267,11 +209,6 @@ export function isSafePatchTarget(filePath: string): boolean {
   return true;
 }
 
-/**
- * Apply SHADOW_HOUSE patch: remove duplicate lines from a leaf file.
- * Uses atomic temp+rename. Returns the number of lines removed.
- * Never patches standing / Focus / always / never files.
- */
 export function applyShadowPatch(
   leafFilePath: string,
   linesToRemove: Set<string>,
@@ -306,15 +243,12 @@ export function applyShadowPatch(
     writeFileSync(tmpPath, patched, 'utf8');
     renameSync(tmpPath, leafFilePath);
   } catch (error) {
-    try { unlinkSync(tmpPath); } catch { /* ignore cleanup */ }
+    try { unlinkSync(tmpPath); } catch { }
     throw error;
   }
   return removed;
 }
 
-/**
- * Format a dated section for the append-only rules report.
- */
 export function formatReportSection(
   now: Date,
   conflicts: RulesConflict[],
@@ -358,10 +292,6 @@ export function formatReportSection(
   return lines.join('\n');
 }
 
-/**
- * Write (append) a report section to the rules-report.md file.
- * Uses atomic temp+rename for the full file (append-only sections).
- */
 export function appendRulesReport(reportPath: string, section: string): void {
   const dir = path.dirname(reportPath);
   mkdirSync(dir, { recursive: true });
@@ -384,15 +314,11 @@ export function appendRulesReport(reportPath: string, section: string): void {
     writeFileSync(tmpPath, next, 'utf8');
     renameSync(tmpPath, reportPath);
   } catch (error) {
-    try { unlinkSync(tmpPath); } catch { /* ignore cleanup */ }
+    try { unlinkSync(tmpPath); } catch { }
     throw error;
   }
 }
 
-/**
- * Gather all files from layer paths, reading lines from each found file and
- * recording misses for absent paths.
- */
 export function gatherLayerEntries(
   layerPaths: string[],
   layer: 'house' | 'project' | 'seat',
@@ -437,34 +363,24 @@ export function gatherLayerEntries(
   return { entries, misses };
 }
 
-/**
- * Main rules walk: house → project → seat. Detects conflicts, writes report,
- * optionally applies SHADOW_HOUSE patches.
- *
- * On a box with no agent-data tree: report says "MISS: house-box paths" and
- * exits cleanly (returns with zero conflicts, non-zero misses).
- */
 export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): RulesWalkResult {
   const reportFile = rulesReportPath(config.dataRoot, config.viewerId);
   const conflicts: RulesConflict[] = [];
   const allMisses: string[] = [];
   let patchesApplied = 0;
 
-  // Gather layers
   const house = gatherLayerEntries(config.housePaths, 'house');
   const project = gatherLayerEntries(config.projectPaths, 'project');
   const seat = gatherLayerEntries(config.seatPaths, 'seat');
 
   allMisses.push(...house.misses, ...project.misses, ...seat.misses);
 
-  // If every layer path is missing, record a top-level miss
   if (house.entries.length === 0 && project.entries.length === 0 && seat.entries.length === 0) {
     if (config.housePaths.length > 0 || config.projectPaths.length > 0 || config.seatPaths.length > 0) {
       allMisses.push('house-box paths');
     }
   }
 
-  // Build the consolidated house line set for shadow/drift detection
   const houseLineSet = new Set<string>();
   const allHouseLines: string[] = [];
   for (const entry of house.entries) {
@@ -477,7 +393,6 @@ export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): Ru
     }
   }
 
-  // Build all house+project lines for deny/allow cross-layer comparison
   const houseProjectLines: string[] = [...allHouseLines];
   for (const entry of project.entries) {
     for (const line of entry.lines) {
@@ -488,10 +403,8 @@ export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): Ru
 
   const allLayers = [...house.entries, ...project.entries, ...seat.entries];
 
-  // Walk all entries, detecting conflicts
   for (const entry of allLayers) {
     for (const line of entry.lines) {
-      // CLOCK_HEADER: any layer
       if (detectClockHeader(line)) {
         conflicts.push({
           code: 'CLOCK_HEADER',
@@ -504,7 +417,6 @@ export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): Ru
     }
   }
 
-  // Seat-layer specific conflict detection (against house)
   const shadowPatchesByFile = new Map<string, Set<string>>();
 
   for (const entry of seat.entries) {
@@ -512,7 +424,6 @@ export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): Ru
       const trimmed = line.trim();
       if (trimmed.length === 0) continue;
 
-      // SHADOW_HOUSE: leaf line also at house (or starts with "House rule")
       const shadow = detectShadowHouse(trimmed, houseLineSet);
       if (shadow.isShadow) {
         conflicts.push({
@@ -532,7 +443,6 @@ export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): Ru
         shadowPatchesByFile.get(entry.file)!.add(trimmed);
       }
 
-      // DRIFT: leaf line is close-but-not-exact to a house line
       if (!shadow.isShadow) {
         const drift = detectDrift(trimmed, allHouseLines);
         if (drift.isDrift) {
@@ -548,7 +458,6 @@ export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): Ru
         }
       }
 
-      // DENY_ALLOW: check seat line against house+project lines
       const denyAllow = detectDenyAllow(trimmed, houseProjectLines);
       if (denyAllow.isDenyAllow) {
         conflicts.push({
@@ -562,7 +471,6 @@ export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): Ru
     }
   }
 
-  // Project-layer deny/allow (against house)
   for (const entry of project.entries) {
     for (const line of entry.lines) {
       const trimmed = line.trim();
@@ -581,10 +489,8 @@ export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): Ru
     }
   }
 
-  // Write the would-be diff into the report BEFORE applying any patches
   const section = formatReportSection(now, conflicts, allMisses, 0);
 
-  // Apply SHADOW_HOUSE patches only if gated on
   if (config.patchShadows && shadowPatchesByFile.size > 0) {
     for (const [filePath, linesToRemove] of shadowPatchesByFile) {
       try {
@@ -598,7 +504,6 @@ export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): Ru
       }
     }
 
-    // If patches were applied, re-format the section with the count
     if (patchesApplied > 0) {
       const patchedSection = formatReportSection(now, conflicts, allMisses, patchesApplied);
       try {
@@ -613,7 +518,6 @@ export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): Ru
     }
   }
 
-  // Write report (no patches or patches disabled)
   try {
     appendRulesReport(reportFile, section);
   } catch (error) {
@@ -625,11 +529,6 @@ export function walkRules(config: RulesWalkerConfig, now: Date = new Date()): Ru
   return { conflicts, layers: allLayers, misses: allMisses, reportPath: reportFile, patchesApplied };
 }
 
-/**
- * Discover house-box paths that may exist on the current machine.
- * Returns paths that should be checked — caller passes them as housePaths,
- * projectPaths, seatPaths.
- */
 export function discoverLayerPaths(opts: {
   dataRoot?: string;
   project?: string;
@@ -646,27 +545,22 @@ export function discoverLayerPaths(opts: {
   const projectPaths: string[] = [];
   const seatPaths: string[] = [];
 
-  // House: user-memory/ shared profile
   const userMemory = path.join(home, 'user-memory');
   housePaths.push(userMemory);
 
-  // House: also check home-based agent data
   const agentDataRoot = path.join(home, 'agent-data');
   if (existsSync(agentDataRoot)) {
     housePaths.push(agentDataRoot);
   }
 
-  // Project: .cmem-projects/<project>/
   if (opts.project) {
     const cmemProjects = path.join(dataRoot, '.cmem-projects', opts.project);
     projectPaths.push(cmemProjects);
   }
 
-  // Project: repo CLAUDE.md (workspace root)
   const workspaceClaude = path.join(process.cwd(), 'CLAUDE.md');
   projectPaths.push(workspaceClaude);
 
-  // Seat: agents/<uuid>/profile.md, agents/<uuid>/memory/
   const agentsDir = path.join(agentDataRoot);
   if (opts.agentIds && opts.agentIds.length > 0 && existsSync(agentsDir)) {
     for (const agentId of opts.agentIds) {
@@ -676,7 +570,6 @@ export function discoverLayerPaths(opts: {
       seatPaths.push(agentMemory);
     }
   } else {
-    // Discover agent dirs if they exist
     const agentsRoot = path.join(agentDataRoot, 'agents');
     if (existsSync(agentsRoot)) {
       try {
@@ -689,7 +582,7 @@ export function discoverLayerPaths(opts: {
             seatPaths.push(agentMemory);
           }
         }
-      } catch { /* unreadable agents dir */ }
+      } catch { }
     }
   }
 

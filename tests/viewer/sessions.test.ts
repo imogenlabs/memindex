@@ -152,7 +152,6 @@ describe('catalog pages merge with live changes made while they loaded', () => {
     const journal = emptyCatalogJournal();
     journal.removed.add(sessionKey({ platformSource: 'claude', contentSessionId: 'gone' }));
     const current = [entry('a'), entry('b')];
-    // The server list shifted while the page loaded, so it repeats 'b'.
     const page = [entry('b'), entry('gone'), entry('c'), entry('b', { platform_source: 'codex' })];
 
     expect(mergeCatalogPage(current, page, journal, 'append').map(e => `${e.platform_source}/${e.content_session_id}`))

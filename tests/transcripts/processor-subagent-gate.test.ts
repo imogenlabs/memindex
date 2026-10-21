@@ -21,7 +21,6 @@ afterAll(() => {
   mock.module('../../src/shared/worker-utils.js', () => realWorkerUtilsSnapshot);
 });
 
-// A subagent turn's session_end queues a summary; never reach a live worker from a test.
 mock.module('../../src/shared/worker-utils.js', () => ({
   ...realWorkerUtilsSnapshot,
   ensureWorkerRunning: async () => false,
@@ -95,8 +94,6 @@ const makeWatch = (overrides: Partial<WatchTarget>): WatchTarget => ({
   ...overrides,
 });
 
-// The first line of a real Codex 0.147 subagent rollout (#3651): source is an
-// object. A top-level session's source is a plain string.
 const SUBAGENT_SOURCE = {
   subagent: { thread_spawn: { parent_thread_id: '01a00b65-parent', depth: 1, agent_path: 'worker', agent_nickname: 'scout' } },
 };
@@ -184,13 +181,8 @@ describe('TranscriptEventProcessor subagent gating', () => {
     expect(observationSessionIds).toEqual(['s1']);
   });
 
-  // R4-12: Codex ends a session per turn (turn_completed, task_complete) but
-  // marks the rollout only on its first line. Forgetting the marker with the
-  // rest of the turn state dropped every later turn of the same subagent.
   it('keeps capturing a subagent rollout after its first turn ends', async () => {
     const watch = makeWatch({ subagentOnly: true, subagentSource });
-    // The watcher passes the rollout file's context, which keeps the session's
-    // working directory past session_end (a turn without one is skipped, R5-3).
     const file = {};
     await processor.processEntry(metaEntry(SUBAGENT_SOURCE), watch, schemaWithEnd, undefined, file);
     await processor.processEntry(userEntry, watch, schemaWithEnd, undefined, file);

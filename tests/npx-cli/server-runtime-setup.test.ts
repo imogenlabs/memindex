@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, it, expect } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -13,14 +11,12 @@ describe('server-runtime-setup — install planning (#2543)', () => {
     expect(normalizeRuntimeFlag('')).toBe('worker');
     expect(normalizeRuntimeFlag('worker')).toBe('worker');
     expect(normalizeRuntimeFlag('server')).toBe('server');
-    // Phase 1d: legacy literal accepted, normalized to canonical 'server'.
     expect(normalizeRuntimeFlag('server-beta')).toBe('server');
     expect(normalizeRuntimeFlag('SERVER')).toBe('server');
     expect(normalizeRuntimeFlag('bogus')).toBeNull();
   });
 });
 
-// #4131 — the help line must describe what `install --runtime server` does.
 describe('install --runtime server help text (#4131)', () => {
   const cli = readFileSync(join(repoRoot, 'src/npx-cli/index.ts'), 'utf-8');
   const install = readFileSync(join(repoRoot, 'src/npx-cli/commands/install.ts'), 'utf-8');

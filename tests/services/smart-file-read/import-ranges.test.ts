@@ -24,8 +24,6 @@ describe('smart outline import ranges', () => {
     expect(parseFile(source, 'imports.ts').imports).toEqual(['import { first, second } from "./library";']);
   }, 120000);
 
-  // Outlines go straight into an agent's context, so each entry stays one line
-  // of at most 200 characters, keeping the head and the module source at the end.
   test('caps a long import at 200 characters and keeps both ends', () => {
     const names = Array.from({ length: 40 }, (_, index) => `exportedName${index}`);
     const statement = `import {\n${names.map(name => `  ${name},`).join('\n')}\n} from "@example/library";`;

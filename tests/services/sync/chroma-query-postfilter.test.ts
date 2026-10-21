@@ -1,26 +1,4 @@
-/**
- * Adaptive post-filtering for ChromaSync.queryChroma().
- *
- * Chroma brute-forces the metadata-matched candidate set rather than using the
- * HNSW graph, so cost scales with how many documents the `where` clause matches
- * (~30-50us each). Measured on a 347k-doc collection:
- *
- *     unfiltered, n_results 100..2000   0.15 - 0.29s   (flat)
- *     where {project: rxinform-cli}     6.10s          (208k docs matched)
- *
- * Over-fetching unfiltered is therefore effectively free, and filtering client
- * side is ~20x faster whenever the filter is not very selective.
- *
- * The fallback matters as much as the fast path: SearchManager deliberately
- * pushes `project` into the where clause so large projects cannot crowd small
- * ones out of the top-N. So when the over-fetch does NOT yield enough matches --
- * exactly the "small project got crowded out" case -- we must fall back to the
- * real filtered query, which is cheap precisely because that filter is selective.
- */
 import { afterAll, describe, it, expect, beforeEach, mock } from 'bun:test';
-// Capture the current exports before mock.module mutates the live namespace, and
-// re-register them in afterAll so these mocks do not leak into later files
-// (bun's mock.module is process-global; mock.restore() does NOT undo it).
 import * as realChromaMcpManager from '../../../src/services/sync/ChromaMcpManager.js';
 import * as realLogger from '../../../src/utils/logger.js';
 
@@ -38,16 +16,12 @@ interface CorpusDoc {
   platform_source: string;
 }
 
-// Synthetic corpus: `big` dominates, `tiny` is a sliver -- the real shape.
-// `big-old` is a project that was merged into `big`, so only the dual-project
-// clause ({project} OR {merged_into_project}) reaches it.
 const CORPUS: CorpusDoc[] = [];
 for (let i = 0; i < 1000; i++) {
   const project = i % 50 === 0 ? 'tiny' : i % 7 === 0 ? 'big-old' : 'big';
   CORPUS.push({
     id: `obs_${i}_fact_0`,
     project,
-    // addDocuments strips empty metadata, so unmerged docs have no such key.
     ...(project === 'big-old' ? { merged_into_project: 'big' } : {}),
     doc_type: i % 10 === 9 ? 'session_summary' : 'observation',
     platform_source: i % 3 === 0 ? 'codex' : 'claude',
@@ -68,7 +42,6 @@ function matches(where: any, meta: any): boolean {
   });
 }
 
-// Stand-in for chroma: honours `where` and `include`, caps at n_results, preserves order.
 function fakeQuery(args: any) {
   const n = args.n_results ?? 10;
   const hits = CORPUS.filter(d => matches(args.where, d)).slice(0, n);
@@ -105,8 +78,6 @@ afterAll(() => {
 
 const queryCalls = () => calls.filter(c => c.tool === 'chroma_query_documents');
 
-// The project scoping SearchManager and ChromaSearchStrategy put on every
-// project search (SearchManager.buildDocTypeWhereFilter and search()).
 const dualProject = (project: string) => ({
   $or: [{ project }, { merged_into_project: project }],
 });
@@ -125,7 +96,6 @@ describe('ChromaSync.queryChroma adaptive post-filtering', () => {
     const qs = queryCalls();
     expect(qs.length).toBe(1);
     expect(qs[0].args.where).toBeUndefined();
-    // and it must over-fetch, or there is nothing to filter down from
     expect(qs[0].args.n_results).toBeGreaterThan(10);
   });
 
@@ -137,13 +107,12 @@ describe('ChromaSync.queryChroma adaptive post-filtering', () => {
   });
 
   it('falls back to a real filtered query when the over-fetch is too sparse', async () => {
-    // 'tiny' is 1-in-50, so an over-fetch cannot supply 100 of them.
     await sync.queryChroma('anything', 100, { project: 'tiny' });
 
     const qs = queryCalls();
     expect(qs.length).toBe(2);
-    expect(qs[0].args.where).toBeUndefined();          // tried the fast path
-    expect(qs[1].args.where).toEqual({ project: 'tiny' }); // then asked chroma properly
+    expect(qs[0].args.where).toBeUndefined();
+    expect(qs[1].args.where).toEqual({ project: 'tiny' });
   });
 
   it('applies every clause of an $and filter client-side', async () => {
@@ -167,7 +136,6 @@ describe('ChromaSync.queryChroma adaptive post-filtering', () => {
   });
 
   it('sends other operator filters straight to chroma rather than guessing', async () => {
-    // $ne / $nin are not shapes we evaluate client-side; correctness beats speed.
     for (const where of [{ project: { $ne: 'big' } }, { project: { $nin: ['big'] } }]) {
       calls = [];
       await sync.queryChroma('anything', 10, where);
@@ -217,7 +185,6 @@ describe('ChromaSync.queryChroma with the dual-project $or scoping', () => {
     expect(qs[0].args.where).toBeUndefined();
     expect(out.ids.length).toBe(100);
     expect(out.metadatas.every((m: any) => m.project === 'big' || m.merged_into_project === 'big')).toBe(true);
-    // Documents from the project that was merged into `big` come through too.
     expect(out.metadatas.some((m: any) => m.project === 'big-old')).toBe(true);
     expect(out.metadatas.some((m: any) => m.project === 'tiny')).toBe(false);
   });
@@ -249,7 +216,6 @@ describe('ChromaSync.queryChroma with the dual-project $or scoping', () => {
   });
 
   it('keeps the fast path for the case-variant project scoping every search path uses (#3531)', async () => {
-    // buildProjectWhereFilter hands chroma every stored spelling of the project.
     const spellings = { $in: ['big', 'BIG'] };
     const where = { $or: [{ project: spellings }, { merged_into_project: spellings }] };
     const out = await sync.queryChroma('anything', 20, where);
@@ -272,14 +238,11 @@ describe('ChromaSync.queryChroma with the dual-project $or scoping', () => {
   });
 
   it('sends shapes chroma itself rejects straight to chroma, so they fail as before', async () => {
-    // Several keys in one clause, and an $or with a single clause, are invalid
-    // chroma filters; evaluating them here would hide the error.
     const invalidFilters = [
       { project: 'big', doc_type: 'observation' },
       { $or: [{ project: 'big' }] },
       { $and: [] },
       { project: null },
-      // chroma wants a non-empty $in list of values that all share one type.
       { project: { $in: [] } },
       { project: { $in: ['big', 7] } },
       { project: { $in: 'big' } },
@@ -305,11 +268,9 @@ describe('ChromaSync.queryChroma selectivity memo', () => {
   });
 
   it('stops paying for the over-fetch once a filter is known to be selective', async () => {
-    // First call learns that 'tiny' cannot fill the limit: over-fetch + fallback.
     await sync.queryChroma('anything', 100, { project: 'tiny' });
     expect(queryCalls().length).toBe(2);
 
-    // Second identical call must skip the doomed over-fetch entirely.
     calls = [];
     await sync.queryChroma('anything', 100, { project: 'tiny' });
     const qs = queryCalls();
@@ -328,9 +289,9 @@ describe('ChromaSync.queryChroma selectivity memo', () => {
   });
 
   it('retries the fast path when a smaller limit could now be satisfied', async () => {
-    await sync.queryChroma('anything', 100, { project: 'tiny' });  // learns 20 survivors
+    await sync.queryChroma('anything', 100, { project: 'tiny' });
     calls = [];
-    await sync.queryChroma('anything', 5, { project: 'tiny' });    // 20 >= 5, worth trying
+    await sync.queryChroma('anything', 5, { project: 'tiny' });
 
     const qs = queryCalls();
     expect(qs[0].args.where).toBeUndefined();
@@ -340,7 +301,6 @@ describe('ChromaSync.queryChroma selectivity memo', () => {
     await sync.queryChroma('anything', 100, { project: 'tiny' });
     expect(memoOf(sync).get(JSON.stringify({ project: 'tiny' }))).toBe(20);
 
-    // Limit 1 over-fetches 20 documents, and the first one is `tiny`.
     calls = [];
     const out = await sync.queryChroma('anything', 1, { project: 'tiny' });
 
@@ -350,7 +310,6 @@ describe('ChromaSync.queryChroma selectivity memo', () => {
   });
 
   it('clears the memo when it reaches its cap instead of growing without bound', async () => {
-    // Each unknown project is selective (no survivors), so each one is memoized.
     for (let i = 0; i < 256; i++) {
       await sync.queryChroma('anything', 1, { project: `absent-${i}` });
     }

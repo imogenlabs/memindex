@@ -3,8 +3,6 @@ import type { Request, Response } from 'express';
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 import { AdvisorRoutes } from '../../../../src/services/worker/http/routes/AdvisorRoutes.js';
 
-// POST /api/advisor-calls, driven through the route's own validation
-// middleware and handler against an in-memory store.
 function capturePostChain(routes: AdvisorRoutes, targetPath: string): (req: Request, res: Response) => void {
   let middleware: ((req: Request, res: Response, next: () => void) => void) | undefined;
   let handler: ((req: Request, res: Response) => void) | undefined;
@@ -43,7 +41,6 @@ describe('POST /api/advisor-calls', () => {
     const json = mock((payload: unknown) => payload);
     const status = mock(() => ({ json }));
     handler({ path: '/api/advisor-calls', query: {}, body } as any, { json, status } as any);
-    // The handler resolves the project without blocking, so it answers a tick later.
     for (let waited = 0; json.mock.calls.length === 0 && waited < 2000; waited += 5) {
       await new Promise(resolve => setTimeout(resolve, 5));
     }

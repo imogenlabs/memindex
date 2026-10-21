@@ -50,7 +50,6 @@ export const GROK_BOT_SCHEMA: TranscriptSchema = {
   ],
 };
 
-/** Cowork-style project prefix, plus `box` (Grok Bot host home is /home/box). */
 const GENERIC_DIRS = new Set([
   '',
   '/',
@@ -94,11 +93,6 @@ export function wellKnownGrokBotAgentDataDirs(env: NodeJS.ProcessEnv = process.e
   return [...new Set(candidates.filter((dir) => dir && dir !== '/'))];
 }
 
-/**
- * Discover the Grok Bot agent-data root used by the no-argument installer.
- * GROK_BOT_AGENT_DATA wins, then well-known dirs that already contain both
- * `agents/` and `agent-transcripts/`, then cwd/agent-data, then cwd.
- */
 export function discoverGrokBotAgentDataRoot(
   env: NodeJS.ProcessEnv = process.env,
   cwd: string = process.cwd(),
@@ -190,8 +184,6 @@ function listGrokBotAgents(agentDataRoot: string): GrokBotAgent[] {
     const memoryDir = path.join(agentsDir, entry.name, 'memory');
     const hasProfile = existsSync(profilePath);
     const hasMemory = existsSync(memoryDir);
-    // Watch agents with a profile, and also pilot-style agents that already
-    // have a memory tree even if profile.json is missing.
     if (!hasProfile && !hasMemory) continue;
 
     let name = '';
@@ -208,7 +200,6 @@ function listGrokBotAgents(agentDataRoot: string): GrokBotAgent[] {
   return agents;
 }
 
-/** Fallback catch-all watch used when no agent profiles are present. */
 export function buildGrokBotWatch(workspaceRoot = process.cwd()): WatchTarget {
   const agentDataRoot = resolveGrokBotAgentDataRoot(workspaceRoot);
   const project = resolveGrokBotProject('');

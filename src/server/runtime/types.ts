@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { PostgresPool } from '../../storage/postgres/index.js';
 
 export type ServerRuntimeName = 'server-beta';
@@ -20,11 +18,6 @@ export interface ServerBoundaryHealth {
   details?: Record<string, unknown>;
 }
 
-// Phase 12 — per-lane queue metric snapshot. Returned by
-// ActiveServerQueueManager.getLaneMetrics so /api/health and /v1/info
-// can publish current waiting/active/completed/failed/delayed/stalled counts
-// for each generation lane. `unavailable` is set when Redis was unreachable
-// at sample time so /api/health still responds rather than 500'ing.
 export interface ServerQueueLaneMetric {
   kind: string;
   name: string;

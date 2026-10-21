@@ -1,17 +1,3 @@
-// Durable raw tool-use rows (schema v51).
-//
-// `pending_messages` is the GENERATION QUEUE: rows are claimed, fed to the
-// observer, then deleted. Nothing durable survives it, so raw tool I/O was
-// unrecoverable once an observation had been written. `tool_uses` is the
-// backup/side index for that same payload — written from the SAME ingest
-// choke point (`ingestObservation`), never a second capture path, so the
-// transcript-watch JSONL spine stays authoritative for transcripts and this
-// table stays a progressive-disclosure side index for tool bodies.
-//
-// Receipt freeze 2026-09-06: this table carries tool IDENTITY only. Dollars
-// live on OpenRouter call-time stamps / the Receipt spend log. `or_generation_id`
-// and `or_session_id` are nullable JOIN keys back to those lines — never a
-// `cost_usd` / micros column here.
 import { Database } from 'bun:sqlite';
 import { createHash } from 'crypto';
 import { logger } from '../../utils/logger.js';
@@ -19,34 +5,8 @@ import { DEFAULT_PLATFORM_SOURCE, normalizePlatformSource } from '../../shared/p
 import { isRecursiveMemoryTool } from '../../shared/memory-retrieval-tools.js';
 export { isRecursiveMemoryTool } from '../../shared/memory-retrieval-tools.js';
 
-/**
- * Soft cap per stored payload field. The Pro hook envelope already truncates
- * `tool_input` / `tool_response` to 16 KB each on the wire
- * (`integrations/cowork/PRO-ENDPOINT-SPEC.md`), but the local worker path does not, and a
- * single Read of a large file would otherwise pin megabytes into a table that
- * — unlike `pending_messages` — is never drained. 64 KB keeps the in-row shape
- * the plan asked for (no blob sidecar) while bounding growth.
- *
- * Truncated values get a `…[truncated: N bytes]` marker so a reader can tell a
- * clipped payload from one that legitimately ends there. A truncated value is
- * NOT valid JSON any more; `get_tool_uses` consumers must tolerate that.
- */
 export const MAX_TOOL_PAYLOAD_BYTES = 64 * 1024;
 
-/**
- * memindex's own read tools, which must never be backed up into this table.
- *
- * `get_tool_uses` RETURNS raw tool bodies. Recording its own PostToolUse would
- * store those bodies a second time, and disclosing them again would store them
- * a third — the table grows with every read instead of every tool call. The
- * other layers are gated for the same reason at a smaller scale.
- *
- * The same lightweight classifier gates hook/ingest observation generation:
- * retrieval must not create a new paid observation of its own previous output.
- * OpenClaw already drops `memory_*` before it ever reaches the worker
- * (`integrations/openclaw/src/index.ts:802`); the prefix is mirrored here so every other
- * adapter gets the same protection.
- */
 export interface ToolUseRow {
   id: number;
   tool_use_id: string;
@@ -66,24 +26,12 @@ export interface ToolUseRow {
   or_generation_id: string | null;
   or_session_id: string | null;
   content_hash: string | null;
-  /** Where this tool use is in the observer pipeline (v66); null for rows from before it existed. */
   disposition: ToolUseDisposition | null;
   disposition_at_epoch: number | null;
   created_at: string;
   created_at_epoch: number;
 }
 
-/**
- * What became of a tool use that was handed to the observer (v66):
- *  - `pending`: queued, never sent anywhere. A restart replays it.
- *  - `sent`: claimed for a send that may have been billed. A restart never
- *    replays it ("never pay twice").
- *  - `parked`: its batch spent the paid-send budget. Only an operator resend
- *    returns it to `pending`.
- *  - `done`: the observer answered and the batch was confirmed. Terminal, even
- *    when the answer stored no observation (so `observation_id IS NULL` does
- *    not mean "never attempted").
- */
 export type ToolUseDisposition = 'pending' | 'sent' | 'parked' | 'done';
 
 export interface UpsertToolUseInput {
@@ -120,11 +68,6 @@ export interface ToolUseQueryFilters {
   orderBy?: 'date_desc' | 'date_asc';
 }
 
-/**
- * UTF-8-safe byte truncation. Copied from the oversized-prompt guard in
- * `SessionRoutes.handleSessionInitByClaudeId` so both boundaries clip the same
- * way (never mid-codepoint).
- */
 export function truncatePayload(value: string, maxBytes: number = MAX_TOOL_PAYLOAD_BYTES): string {
   const byteLength = Buffer.byteLength(value, 'utf8');
   if (byteLength <= maxBytes) return value;
@@ -135,11 +78,6 @@ export function truncatePayload(value: string, maxBytes: number = MAX_TOOL_PAYLO
   return `${buf.subarray(0, end).toString('utf8')}…[truncated: ${byteLength} bytes]`;
 }
 
-/**
- * Stable identity of the ORIGINAL (pre-truncation) payload, so a hash still
- * distinguishes two different oversized tool bodies that clip to the same
- * prefix. Same 16-hex shape as `computeObservationContentHash`.
- */
 export function computeToolUseContentHash(
   toolName: string,
   toolInput: string | null | undefined,
@@ -151,13 +89,6 @@ export function computeToolUseContentHash(
     .slice(0, 16);
 }
 
-/**
- * v51 DDL. `CREATE TABLE IF NOT EXISTS` + `CREATE INDEX IF NOT EXISTS` only —
- * no FK on `session_db_id` / `observation_id` on purpose: a FK here would let a
- * single orphan row abort the whole constructor migration chain (#3378), and
- * `observation_id` is deliberately linked LATE (after generation), so it cannot
- * be required at insert time.
- */
 export function createToolUsesSchema(db: Database): void {
   db.run(`
     CREATE TABLE IF NOT EXISTS tool_uses (
@@ -196,11 +127,6 @@ export function createToolUsesSchema(db: Database): void {
   db.run('CREATE INDEX IF NOT EXISTS idx_tool_uses_or_generation_id ON tool_uses(or_generation_id)');
 }
 
-/**
- * v66: the durable processing disposition. Rows written before it stay NULL on
- * purpose and are never replayed: reading "no observation yet" as "never
- * attempted" is what let a first recovery re-send parked and consumed work.
- */
 export function ensureToolUseDispositionColumns(db: Database): void {
   const columns = new Set((db.query('PRAGMA table_info(tool_uses)').all() as Array<{ name: string }>).map(column => column.name));
   if (!columns.has('disposition')) db.run('ALTER TABLE tool_uses ADD COLUMN disposition TEXT');
@@ -208,12 +134,6 @@ export function ensureToolUseDispositionColumns(db: Database): void {
   db.run('CREATE INDEX IF NOT EXISTS idx_tool_uses_pending_replay ON tool_uses(disposition, session_db_id) WHERE disposition = \'pending\'');
 }
 
-/**
- * Move tool uses to a new disposition, only from the dispositions listed in
- * `from` (null stands for "no disposition yet"). `done` is terminal: nothing
- * moves a done row, so a hook retry or a transcript re-scan that re-upserts it
- * cannot make consumed work look unsent. Returns the rows changed.
- */
 export function setToolUseDisposition(
   db: Database,
   params: {
@@ -248,7 +168,6 @@ export interface PendingToolUseSession {
   pending_count: number;
 }
 
-/** Sessions with queued tool uses that were never sent, oldest first. */
 export function findSessionsWithPendingToolUses(db: Database, limit: number): PendingToolUseSession[] {
   return db.prepare(`
     SELECT session_db_id, content_session_id, COUNT(*) AS pending_count
@@ -260,7 +179,6 @@ export function findSessionsWithPendingToolUses(db: Database, limit: number): Pe
   `).all(Math.max(1, Math.floor(limit))) as PendingToolUseSession[];
 }
 
-/** One session's never-sent tool uses in capture order: the replay source. */
 export function getPendingToolUses(db: Database, contentSessionId: string): ToolUseRow[] {
   return db.prepare(`
     SELECT * FROM tool_uses
@@ -269,17 +187,6 @@ export function getPendingToolUses(db: Database, contentSessionId: string): Tool
   `).all(contentSessionId) as ToolUseRow[];
 }
 
-/**
- * Idempotent write. A replayed PostToolUse (hook retry, transcript re-scan)
- * carries the same `(content_session_id, tool_use_id)` and must not duplicate;
- * it refreshes the payload instead, because the replay may be the first one to
- * carry a `tool_response`. Fields the replay does not carry are preserved via
- * COALESCE — notably `observation_id`, which is linked later.
- *
- * Returns the row id, or null when the caller gave no `tool_use_id` (a tool
- * event with no stable identity cannot be de-duplicated, so it is skipped
- * rather than inserted as an unbounded duplicate).
- */
 export function upsertToolUse(db: Database, input: UpsertToolUseInput): number | null {
   if (!input.toolUseId || !input.contentSessionId || !input.toolName) return null;
   if (isRecursiveMemoryTool(input.toolName)) return null;
@@ -340,16 +247,6 @@ export function upsertToolUse(db: Database, input: UpsertToolUseInput): number |
   return row ? row.id : null;
 }
 
-/**
- * Late link, called once the observer has actually stored observations for the
- * batch these tool uses were claimed into. `observation_id` is only ever set
- * when it is still NULL: the first observation that consumed a tool use owns
- * the link, and a later batch that happens to re-claim the same id must not
- * steal it. `memory_session_id` is backfilled at the same time because it does
- * not exist yet at ingest.
- *
- * Returns the number of rows updated.
- */
 export function linkToolUsesToObservation(
   db: Database,
   params: {
@@ -393,13 +290,6 @@ function mapPlatformFilter(platformSource: string | undefined): { clause: string
   };
 }
 
-/**
- * Layer-4 fetch: full tool bodies for an explicitly filtered set of ids.
- *
- * Accepts BOTH numeric `tool_uses.id` (what `queryToolUses` / the search index
- * hand back) and string `tool_use_id` (what a transcript or an observation ref
- * carries), because callers legitimately hold either one.
- */
 export function getToolUsesByIds(
   db: Database,
   ids: Array<number | string>,
@@ -413,8 +303,6 @@ export function getToolUsesByIds(
       continue;
     }
     if (typeof id === 'string' && id.trim().length > 0) {
-      // A numeric-looking string is ambiguous; match it on BOTH columns rather
-      // than guessing, since tool_use_id values are opaque provider strings.
       const asNumber = Number(id);
       if (Number.isInteger(asNumber) && String(asNumber) === id.trim()) numericIds.push(asNumber);
       stringIds.push(id.trim());
@@ -460,11 +348,6 @@ export function getToolUsesByIds(
   `).all(...params) as ToolUseRow[];
 }
 
-/**
- * Index-shaped listing for Receipt tallies and for finding ids to hand to
- * `getToolUsesByIds`. Deliberately still returns full rows — callers that want
- * the cheap shape project it themselves — but it is always bounded by a limit.
- */
 export function queryToolUses(db: Database, filters: ToolUseQueryFilters = {}): ToolUseRow[] {
   const conditions: string[] = [];
   const params: Array<string | number> = [];
@@ -523,11 +406,6 @@ export function queryToolUses(db: Database, filters: ToolUseQueryFilters = {}): 
   `).all(...params) as ToolUseRow[];
 }
 
-/**
- * Receipt's headline number: usage COUNT by tool, never a dollar figure.
- * `COUNT(DISTINCT tool_use_id)` per the frozen join contract, so a row that got
- * upserted twice still counts once.
- */
 export function countToolUses(
   db: Database,
   filters: ToolUseQueryFilters = {}
@@ -567,7 +445,6 @@ export function countToolUses(
   `).all(...params) as Array<{ tool_name: string; uses: number }>;
 }
 
-/** Diagnostic helper used by the worker health/stat surfaces. */
 export function toolUsesTableExists(db: Database): boolean {
   const row = db
     .query("SELECT name FROM sqlite_master WHERE type='table' AND name='tool_uses'")
@@ -579,14 +456,6 @@ export function toolUsesTableExists(db: Database): boolean {
   return true;
 }
 
-/**
- * `MEMINDEX_TOOL_USES_RETENTION_DAYS` as a whole number of days. 0 means keep
- * forever, and so does anything that is not a plain non-negative integer: a
- * typo in a hand-edited settings.json must never turn into a purge, and must
- * never stop the worker from starting. settings.json is hand-editable JSON, so
- * the value may arrive as an unquoted number (`30`) as well as a string (`"30"`);
- * both mean 30 days. Any other type is ignored.
- */
 export function resolveToolUsesRetentionDays(raw: unknown): number {
   if (typeof raw === 'number') {
     return Number.isSafeInteger(raw) && raw > 0 ? raw : 0;
@@ -598,18 +467,6 @@ export function resolveToolUsesRetentionDays(raw: unknown): number {
   return Number.isSafeInteger(days) ? days : 0;
 }
 
-/**
- * Opt-in retention for the raw tool I/O index. Deletes rows older than
- * `retentionDays` that are linked to an observation that still exists, because
- * that observation carries the distilled result. `observation_id` is not a
- * foreign key, so deleting an observation leaves the link behind: a row whose
- * observation is gone is, like a row with no `observation_id` at all, the only
- * copy of that I/O and is never touched. `retentionDays` of 0 keeps
- * everything. Freed pages are reused by SQLite; returning disk space to the OS
- * is the job of VACUUM / auto_vacuum, not of this purge.
- *
- * Returns the number of rows removed.
- */
 export function purgeLinkedToolUses(db: Database, retentionDays: number, nowEpoch: number = Date.now()): number {
   if (!Number.isSafeInteger(retentionDays) || retentionDays <= 0) return 0;
   try {

@@ -24,9 +24,6 @@ it('preserves a commented sibling table while removing the legacy table', () => 
   expect(Bun.TOML.parse(removeLegacyCodexMcpSearchConfig(input))).toEqual({ mcp_servers: { other: { command: 'other-server' } } });
 });
 
-// TOML drops a newline that directly follows an opening multi-line string delimiter.
-// Older Bun releases (1.3.10 is one) keep it in the parsed string, so compare without
-// it; a parser that already drops it is unaffected.
 const firstNewlineTrimmed = (value: string) => value.replace(/^\r?\n/, '');
 
 for (const delimiter of ['"""', "'''"]) {

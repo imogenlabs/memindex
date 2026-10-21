@@ -8,16 +8,6 @@ import { ChromaMcpManager } from '../../../src/services/sync/ChromaMcpManager.js
 import { ChromaSyncState } from '../../../src/services/sync/ChromaSyncState.js';
 import { ChromaCorruptCollectionError, ChromaUnavailableError } from '../../../src/services/worker/search/errors.js';
 
-// Corrupt-collection coverage (#3202).
-//
-// A collection whose HNSW segment can no longer apply its write-ahead log
-// fails every chroma_add_documents call the same way, and each attempt makes
-// chroma-mcp replay the log in memory (about 20 GB within 4 minutes on the
-// reporting host). Once that signature repeats on two distinct batches the
-// collection is dropped and every project is rebuilt from SQLite. Any other
-// tool error (embedding runtime, protobuf, one bad metadata value) must never
-// drop every project's vectors.
-
 const CORRUPT_SEGMENT_ERROR = new Error(
   'chroma-mcp tool "chroma_add_documents" returned error: Error executing tool chroma_add_documents: ' +
   "Failed to add documents to collection 'cm__memindex': Error executing plan: " +
@@ -100,21 +90,17 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
     ChromaSyncState.replace('beta', { observations: 9, summaries: 0, prompts: 0 });
     const sync = new ChromaSync('memindex');
 
-    // First batch: an ordinary failed write, nothing dropped yet.
     expect(await sync.addDocuments([makeDoc('d1')])).toBe(0);
     expect(calls('chroma_delete_collection')).toBe(0);
 
-    // A second, distinct batch confirms it.
     await expect(sync.addDocuments([makeDoc('d2')])).rejects.toBeInstanceOf(ChromaCorruptCollectionError);
 
     expect(calls('chroma_delete_collection')).toBe(1);
-    // The size was captured before the drop, for the log and health reporting.
     const countIndex = toolCalls.findIndex(call => call.tool === 'chroma_get_collection_count');
     const deleteIndex = toolCalls.findIndex(call => call.tool === 'chroma_delete_collection');
     expect(countIndex).toBeGreaterThan(-1);
     expect(countIndex).toBeLessThan(deleteIndex);
     expect(ChromaSync.getLastCollectionDrop()).toMatchObject({ collection: 'cm__memindex', documentCount: 1234 });
-    // Every project is flagged for a rebuild from zero.
     expect(ChromaSyncState.isRebuildPending('alpha')).toBe(true);
     expect(ChromaSyncState.isRebuildPending('beta')).toBe(true);
   });
@@ -228,7 +214,6 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
 
     await sync.addDocuments([makeDoc('d1')]);
     await expect(sync.addDocuments([makeDoc('d2')])).rejects.toBeInstanceOf(ChromaCorruptCollectionError);
-    // The rebuilt collection fails the same way: Chroma itself is broken.
     expect(await sync.addDocuments([makeDoc('d3')])).toBe(0);
     expect(await sync.addDocuments([makeDoc('d4')])).toBe(0);
 
@@ -236,8 +221,6 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
   });
 
   it('rebuilds even when chroma-mcp commits the delete but the call rejects', async () => {
-    // A large collection can outlive the delete's request deadline: chroma-mcp
-    // drops it, the reply is lost, and the call rejects.
     let failAdds = true;
     installCallTool(async (tool) => {
       if (tool === 'chroma_add_documents' && failAdds) throw CORRUPT_SEGMENT_ERROR;
@@ -256,12 +239,9 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
     await writer.addDocuments([makeDoc('d1')]);
     await expect(writer.addDocuments([makeDoc('d2')])).rejects.toThrow('timed out');
 
-    // The watermarks no longer claim rows the dropped collection took with it.
     expect(ChromaSyncState.isRebuildPending('alpha')).toBe(true);
     expect(ChromaSyncState.isRebuildPending('beta')).toBe(true);
-    // The rebuild starts now, not at the next worker start.
     expect(backfillSweeps).toBe(1);
-    // No instance keeps writing into the collection it cached before the drop.
     const createsBefore = calls('chroma_create_collection');
     failAdds = false;
     expect(await sibling.addDocuments([makeDoc('d3')])).toBe(1);
@@ -282,7 +262,6 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
 
     await sync.addDocuments([makeDoc('d1')]);
     await expect(sync.addDocuments([makeDoc('d2')])).rejects.toThrow('backoff');
-    // The connection is back: the next batch the segment fails drops the collection.
     await expect(sync.addDocuments([makeDoc('d3')])).rejects.toBeInstanceOf(ChromaCorruptCollectionError);
 
     expect(calls('chroma_delete_collection')).toBe(2);
@@ -304,7 +283,6 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
     for (const id of ['d2', 'd3', 'd4']) {
       await expect(sync.addDocuments([makeDoc(id)])).rejects.toThrow('transport error');
     }
-    // Out of attempts: later batches are ordinary failed writes, and no more sweeps restart.
     expect(await sync.addDocuments([makeDoc('d5')])).toBe(0);
     expect(await sync.addDocuments([makeDoc('d6')])).toBe(0);
 
@@ -324,7 +302,6 @@ describe('ChromaSync corrupt-collection handling (#3202)', () => {
     await expect(sync.addDocuments([makeDoc('d2')])).rejects.toBeInstanceOf(ChromaCorruptCollectionError);
     expect(backfillSweeps).toBe(1);
 
-    // A second collection dropped while a sweep runs: the sweep restarts itself.
     statics.backfillInProgress = true;
     const other = new ChromaSync('other-tenant');
     await other.addDocuments([makeDoc('o1')]);
@@ -380,7 +357,6 @@ describe('ChromaSync rebuild after a dropped collection (#3202)', () => {
       if (tool === 'chroma_add_documents') written.push(...(args.ids as string[]));
       return {};
     });
-    // The drop flagged the project; a live write then bumped it to 5.
     ChromaSyncState.replace('proj', { observations: 3, summaries: 0, prompts: 0, rebuildPending: true });
     ChromaSyncState.bump('proj', 'observations', 5);
 
@@ -424,8 +400,6 @@ describe('ChromaSync rebuild after a dropped collection (#3202)', () => {
 
     const outcome = await sync.ensureBackfilled('proj', store);
 
-    // Restarting the rebuild from zero would re-embed the whole project on
-    // every start just to retry row 2; the pending mark already covers it.
     expect(ChromaSyncState.isRebuildPending('proj')).toBe(false);
     expect(ChromaSyncState.getPending('proj', 'observations')).toEqual([2]);
     expect(ChromaSyncState.get('proj').observations).toBe(5);
@@ -453,7 +427,6 @@ describe('ChromaSync rebuild after a dropped collection (#3202)', () => {
 
     expect(outcome).toBe('collection_dropped');
     expect(calls('chroma_delete_collection')).toBe(1);
-    // Row 1 landed before the drop, but the whole project is rebuilt anyway.
     expect(ChromaSyncState.isRebuildPending('proj')).toBe(true);
   });
 });

@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-// Install a MemIndex release the way a stranger gets it and prove it starts
-//. Everything happens under one throwaway HOME: the npm prefix, the
-// npm cache, the MemIndex data directory and the Claude config directory.
-//
-// Usage:
-//   node scripts/release-install-proof.cjs <tarball-or-package-spec> <expected-version>
-//
-//   <tarball-or-package-spec>  a packed .tgz (dry run) or `memindex@1.2.3`
-//                              (after a real publish, from the public registry)
-//
-// Steps: npm install -g into the temp prefix with install scripts off, run the
-// `memindex` command it put on PATH, install the plugin's runtime dependencies
-// the way `memindex install` does, boot the bundled worker on a free port and
-// wait for /api/readiness, then shut it down.
 
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
@@ -90,7 +76,6 @@ async function main() {
 
     const packageRoot = path.join(prefix, 'lib', 'node_modules', 'memindex');
     const pluginDir = path.join(packageRoot, 'plugin');
-    // The same dependency step `memindex install` runs in the plugin it copies.
     run('bun', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: pluginDir, env });
 
     const port = await freePort();
@@ -116,7 +101,6 @@ async function main() {
         const response = await fetch(`${base}/api/readiness`, { signal: AbortSignal.timeout(2_000) });
         if (response.status === 200) { ready = true; break; }
       } catch {
-        // not listening yet
       }
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
@@ -131,7 +115,6 @@ async function main() {
         signal: AbortSignal.timeout(5_000),
       });
     } catch {
-      // the kill below covers it
     }
     console.log(`Release install proof passed for ${spec}.`);
   } finally {

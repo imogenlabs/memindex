@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import pg from 'pg';
 import {
@@ -41,7 +39,6 @@ describe('PostgresServerSessionsRepository + Postgres', () => {
   let projectId: string;
 
   beforeEach(async () => {
-    // Each test gets its own schema and its own pool pinned to it.
     schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_phase6');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();
@@ -119,12 +116,9 @@ describe('PostgresServerSessionsRepository + Postgres', () => {
     expect(ended1?.endedAtEpoch).not.toBeNull();
     const firstEndedAt = ended1!.endedAtEpoch;
 
-    // Re-end: should preserve original ended_at because of COALESCE.
     const ended2 = await sessions.endSession({ id: session.id, projectId, teamId });
     expect(ended2?.endedAtEpoch).toBe(firstEndedAt);
 
-    // Now create a summary outbox row twice — UNIQUE on
-    // (team_id, project_id, source_type, source_id, job_type) collapses.
     const job1 = await storage.observationGenerationJobs.create({
       projectId,
       teamId,
@@ -153,7 +147,6 @@ describe('PostgresServerSessionsRepository + Postgres', () => {
       externalSessionId: 'other-1',
     });
 
-    // Trying to read other team's session under our scope returns null.
     const result = await sessions.getByIdForScope({
       id: otherSession.id,
       teamId,
@@ -204,8 +197,6 @@ describe('PostgresServerSessionsRepository + Postgres', () => {
       expect(outcome1.observations[0]!.kind).toBe('summary');
     }
 
-    // Idempotent: replaying does not produce new observations because the
-    // job is already in completed state.
     const outcome2 = await processSessionSummaryResponse({
       pool,
       job,

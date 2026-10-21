@@ -4,8 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-// The client is a declared local process fixture, not a Codex/model producer.
-// Imports happen in the private child HOME before any production settings load.
 function run(scenario: string) {
   const root = mkdtempSync(join(tmpdir(), 'memindex-codex-admission-'));
   const home = join(root, 'home'); mkdirSync(home);

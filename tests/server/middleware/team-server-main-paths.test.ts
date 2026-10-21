@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import type { Server } from 'http';
@@ -20,8 +18,6 @@ const authContext: AuthContext = {
   organizationId: null, role: 'member', scopes: ['memories:read'], mode: 'api-key',
 };
 
-// Stub only the database boundary: real repositories, auth guards and Express
-// handlers still decide whether to admit each request and what to return.
 function poolWith(query: (sql: string, values: unknown[]) => Promise<{ rows: unknown[] }>): PostgresPool {
   return { query } as unknown as PostgresPool;
 }
@@ -230,7 +226,6 @@ describe('team server middleware main paths', () => {
       throw new Error('stamp unavailable');
     });
     expect(await verifyPostgresApiKey(pool, 'key', [])).toMatchObject({ apiKeyId: 'key-a', role: 'member' });
-    // recordKeyUse deliberately schedules its write on the microtask queue.
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(debug).toHaveBeenCalledWith('HTTP', 'could not record API key use', { apiKeyId: 'key-a' }, expect.any(Error));
   });

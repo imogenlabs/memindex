@@ -56,7 +56,6 @@ export async function readJsonFromStdin(options: ReadJsonFromStdinOptions = {}):
         process.stdin.removeAllListeners('end');
         process.stdin.removeAllListeners('error');
       } catch {
-        // Ignore cleanup errors
       }
     };
 

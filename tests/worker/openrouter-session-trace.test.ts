@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -7,14 +5,6 @@ import type { ModeConfig } from '../../src/services/domain/types.js';
 import type { ObserverRequestLabel } from '../../src/services/worker/OpenAICompatibleProvider.js';
 import type { ActiveSession } from '../../src/services/worker-types.js';
 
-// Requests that reach OpenRouter carry `session_id` (one per observed session:
-// OpenRouter's sticky-routing key and PostHog's $ai_session_id) and a `trace`
-// whose `trace_id` is one per observer generation (PostHog's $ai_trace_id),
-// with the request kind as `generation_name` and the client version. Both go
-// to openrouter.ai only. No other endpoint gets either: strict
-// OpenAI-compatible servers reject unknown body fields. `user` is never sent.
-
-// bun's mock.module is process-global and sticky; snapshot and restore it.
 const actualContextGenerator = { ...(await import('../../src/services/context-generator.js')) };
 mock.module('../../src/services/context-generator.js', () => ({
   ...actualContextGenerator,
@@ -45,13 +35,11 @@ const base = {
   maxOutputTokens: 4096,
 };
 
-/** The whole trace: ids, fixed names and the client version, nothing from the session. */
 function expectedTrace(kind: ObserverRequestLabel['kind'], traceId?: string) {
   return {
     ...(traceId === undefined ? {} : { trace_id: traceId }),
     trace_name: 'memindex observer',
     generation_name: kind,
-    // Stamped by the build; '0.0.0-dev' when run from source.
     memindex_version: expect.stringMatching(/^\d+\.\d+\.\d+/),
   };
 }
@@ -78,7 +66,6 @@ beforeEach(() => {
     spyOn(SettingsDefaultsManager, 'loadFromFile').mockImplementation(() => ({
       ...SettingsDefaultsManager.getAllDefaults(),
       MEMINDEX_TIER_ROUTING_ENABLED: 'false',
-      // A known window: no catalog fetch, and a 400k-char generation budget.
       MEMINDEX_OBSERVER_CONTEXT_WINDOW: '200000',
     })),
     spyOn(logger, 'debug').mockImplementation(() => {}),
@@ -194,7 +181,6 @@ function observation(i: number, toolResponse = 'contents') {
   return { type: 'observation', tool_name: 'Read', tool_input: { file_path: `/repo/file-${i}.ts` }, tool_response: toolResponse, prompt_number: 2 };
 }
 
-/** A buffer with claim semantics: a message stays pending until confirmed. */
 function makeQueue(session: ActiveSession, messages: unknown[]) {
   const pending = [...messages];
   let claimed = false;
@@ -218,7 +204,6 @@ function makeQueue(session: ActiveSession, messages: unknown[]) {
   };
 }
 
-/** The real OpenRouter provider, pinned to one endpoint instead of reading settings for it. */
 class EndpointProvider extends OpenRouterProvider {
   constructor(sessionManager: unknown, private readonly endpoint: { apiUrl: string; apiKey: string }) {
     super({} as never, sessionManager as never);
@@ -245,13 +230,10 @@ describe('across a history reset', () => {
       const session = makeSession();
       const queue = makeQueue(session, [
         observation(0),
-        // Over the per-field cap, so it is condensed by a request of its own first.
         observation(1, 'tool output line\n'.repeat(2_500)),
         observation(2),
         { type: 'summarize', last_assistant_message: 'done' },
       ]);
-      // The third request (observation 1) reads a context past the generation
-      // budget, so the conversation is retired before observation 2 (#3800).
       const promptTokens = [100, 100, 150_000];
       const fetchSpy = spyOn(globalThis, 'fetch')
         .mockImplementation((async () => chatResponse(promptTokens.shift())) as unknown as typeof fetch);
@@ -261,7 +243,6 @@ describe('across a history reset', () => {
         expect(session.abortReason).toBe('overflow:recycle');
         const firstGeneration = session.observerGenerationId;
 
-        // What the next captured tool call does: start a fresh generation.
         session.abortController = new AbortController();
         session.abortReason = null;
         await provider.startSession(session);

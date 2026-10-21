@@ -1,25 +1,9 @@
-/**
- * Observer / KnowledgeAgent tool-attempt audit log.
- *
- * SECURITY-SENSITIVE. The Observer and KnowledgeAgent SDK sessions are
- * configured to forbid all tool use (see src/sdk/hardened-options.ts). This
- * module records every attempted tool invocation to an append-only NDJSON log
- * so that prompt-injection attempts (the model emitting a tool_use the SDK then
- * denies) leave an authoritative, persistent trail for post-incident review.
- *
- * DEPENDENCY-FREE BY DESIGN: this util intentionally does NOT import the
- * application logger. The logger writes through its own code path; if it ever
- * routed through the audit recorder we would risk infinite recursion. Mirrors
- * the best-effort appendFileSync pattern in src/utils/logger.ts (try/catch,
- * never throw, fall back to stderr).
- */
-
 import { appendFileSync, statSync, renameSync, existsSync } from 'fs';
 import { join } from 'path';
 import { DATA_DIR } from '../shared/paths.js';
 
 const AUDIT_LOG_PATH = join(DATA_DIR, 'observer-audit.log');
-const ROTATE_AT_BYTES = 50 * 1024 * 1024; // 50MB
+const ROTATE_AT_BYTES = 50 * 1024 * 1024;
 const KEEP_GENERATIONS = 3;
 const MAX_INPUT_BYTES = 4096;
 
@@ -34,7 +18,6 @@ export interface ObserverToolAttempt {
   error_message?: string;
 }
 
-/** Exposed for tests; never mutate at runtime. */
 export function getObserverAuditLogPath(): string {
   return AUDIT_LOG_PATH;
 }
@@ -51,7 +34,6 @@ function rotateIfNeeded(): void {
     }
     renameSync(AUDIT_LOG_PATH, `${AUDIT_LOG_PATH}.1`);
   } catch {
-    // best-effort rotation; never fail the recording call
   }
 }
 
@@ -62,10 +44,6 @@ function truncateInput(input: unknown, maxBytes = MAX_INPUT_BYTES): string {
     if (s.length <= maxBytes) return s;
     return s.slice(0, maxBytes) + '…[TRUNCATED]';
   } catch {
-    // [ANTI-PATTERN IGNORED]: JSON.stringify of arbitrary tool input is expected
-    // to fail on circular/unserializable values; the '[UNSERIALIZABLE]' placeholder
-    // below is the designed recovery, and this util is dependency-free by design
-    // (see header) so it must not route through the application logger.
     return '[UNSERIALIZABLE]';
   }
 }
@@ -86,11 +64,6 @@ function writeAuditEntry(attempt: ObserverToolAttempt): void {
   appendFileSync(AUDIT_LOG_PATH, JSON.stringify(entry) + '\n', 'utf8');
 }
 
-/**
- * Record a single attempted tool invocation. Best-effort: a failed write is
- * logged to stderr and swallowed so the SDK message loop is never broken by an
- * audit failure.
- */
 export function recordObserverToolAttempt(attempt: ObserverToolAttempt): void {
   try {
     writeAuditEntry(attempt);

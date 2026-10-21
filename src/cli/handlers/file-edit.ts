@@ -10,7 +10,6 @@ import { isServerClientError, type ServerRecordEventRequest } from '../../servic
 import { loadFromFileOnce } from '../../shared/hook-settings.js';
 import { isToolSkipped } from '../../shared/is-tool-skipped.js';
 
-/** The tool name a file edit is captured under, in both runtimes. */
 const FILE_EDIT_TOOL_NAME = 'write_file';
 
 export const fileEditHandler: EventHandler = {
@@ -38,13 +37,8 @@ export const fileEditHandler: EventHandler = {
     const toolInput = { filePath, edits };
     const toolResponse = { success: true };
 
-    // The file edit is a write: in server runtime it must reach the server, not
-    // a local hook spool no worker exists to drain (that silently dropped every
-    // edit). Mirror observation.ts — record the event, and fall back to the
-    // worker spool only when the failure is transient.
     const runtime = resolveRuntimeContext();
     if (runtime.runtime === 'server') {
-      // Worker ingest applies MEMINDEX_SKIP_TOOLS; server events bypass it.
       if (isToolSkipped(FILE_EDIT_TOOL_NAME, loadFromFileOnce().MEMINDEX_SKIP_TOOLS)) {
         logger.debug('HOOK', 'Server runtime: file edit excluded by MEMINDEX_SKIP_TOOLS', { filePath });
         return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
@@ -71,7 +65,6 @@ export const fileEditHandler: EventHandler = {
       } catch (error: unknown) {
         if (isServerClientError(error) && error.isFallbackEligible()) {
           logServerFallback(error.kind, { status: error.status, message: error.message, route: '/v1/events' });
-          // fall through to the worker spool
         } else {
           logger.error('HOOK', 'Server file edit failed (non-recoverable)', {
             error: error instanceof Error ? error.message : String(error),

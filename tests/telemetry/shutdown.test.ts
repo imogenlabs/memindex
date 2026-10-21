@@ -9,23 +9,6 @@ import {
 } from '../../src/services/telemetry/telemetry';
 import { telemetryBuffer } from '../../src/services/telemetry/buffer';
 
-/**
- * shutdownTelemetry() integration tests.
- *
- * The buffer-level tests in buffer.test.ts call drainAllSessions()/flush()
- * directly, so they never exercise the real graceful-shutdown ordering inside
- * shutdownTelemetry() — they cannot catch the class of bug where the shutdown
- * latch (isShutdown = true / client = null) is set BEFORE the drains run,
- * which makes captureEvent's `if (isShutdown || !hasConsent()) return` gate
- * silently discard every worker_shutdown rollup.
- *
- * These tests drive the public shutdownTelemetry() entry point end to end with
- * consent ON, against the global posthog-node mock (tests/preload.ts), and
- * assert the worker_shutdown rollups ACTUALLY reach postHogCaptureCalls. They
- * FAIL against the buggy "latch first, drain second" ordering and PASS once the
- * drain runs while telemetry is still live.
- */
-
 let tempDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
@@ -41,7 +24,6 @@ beforeAll(() => {
   tempDir = mkdtempSync(join(tmpdir(), 'memindex-shutdown-test-'));
   process.env.MEMINDEX_DATA_DIR = tempDir;
   process.env.MEMINDEX_TELEMETRY = '1';
-  // MemIndex has no built-in analytics key; sending needs one.
   process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests';
   delete process.env.MEMINDEX_TELEMETRY_DEBUG;
   delete process.env.DO_NOT_TRACK;
@@ -61,8 +43,6 @@ afterAll(() => {
 beforeEach(() => {
   postHogCaptureCalls.length = 0;
   telemetryBuffer.__resetForTests();
-  // Restore a live telemetry client + clear the shutdown latch so each test
-  // starts from a fully-live state (shutdownTelemetry sets isShutdown = true).
   __resetTelemetryForTests();
 });
 
@@ -73,7 +53,6 @@ afterEach(() => {
 
 describe('shutdownTelemetry() — drains live before latching shutdown', () => {
   it('emits worker_shutdown rollups for every live session bucket through the real client', async () => {
-    // Two live per-session accumulators captured before shutdown.
     telemetryBuffer.record('session_compressed', 1, {
       outcome: 'ok',
       tokens_input: 1000,
@@ -91,8 +70,6 @@ describe('shutdownTelemetry() — drains live before latching shutdown', () => {
 
     await shutdownTelemetry();
 
-    // The crux: both session rollups must have actually reached the client.
-    // Against the buggy ordering (isShutdown set first) this is 0.
     const shutdownRollups = postHogCaptureCalls.filter(
       c => (c as { event?: string }).event === 'observer_turn_rollup'
     );
@@ -101,7 +78,6 @@ describe('shutdownTelemetry() — drains live before latching shutdown', () => {
       const call = c as { properties: Record<string, unknown> };
       expect(call.properties.rollup_reason).toBe('worker_shutdown');
     }
-    // Buckets drained — memory released before client teardown.
     expect(telemetryBuffer.__activeSessionBucketCount()).toBe(0);
   });
 
@@ -115,8 +91,6 @@ describe('shutdownTelemetry() — drains live before latching shutdown', () => {
     await shutdownTelemetry();
 
     const events = postHogCaptureCalls.map(c => (c as { event?: string }).event);
-    // Both the worker_shutdown session rollup AND the context_injected rollup
-    // must survive shutdown.
     expect(events).toContain('observer_turn_rollup');
     expect(events).toContain('context_injected_rollup');
   });
@@ -127,8 +101,6 @@ describe('shutdownTelemetry() — drains live before latching shutdown', () => {
     const afterFirst = postHogCaptureCalls.length;
     expect(afterFirst).toBeGreaterThan(0);
 
-    // After shutdown the latch is set: a late record + drain must be dropped,
-    // never queued into a brand-new (never-flushed) client.
     telemetryBuffer.record('session_compressed', 8, { outcome: 'ok' });
     telemetryBuffer.drainAllSessions('worker_shutdown');
     expect(postHogCaptureCalls.length).toBe(afterFirst);

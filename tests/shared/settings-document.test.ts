@@ -19,10 +19,7 @@ describe('settings document boundary', () => {
   it('classifies flat, nested, mixed, and unrelated env documents', () => {
     expect(classifySettingsDocument({ MEMINDEX_MODEL: 'flat' })).toBe('flat');
     expect(classifySettingsDocument({ env: { MEMINDEX_MODEL: 'nested' } })).toBe('nested');
-    // An env block holding memindex's keys is where they live; root copies
-    // beside it are the old viewer's stale (masked) writes.
     expect(classifySettingsDocument({ MEMINDEX_MODEL: 'root', env: { MEMINDEX_MODEL: 'nested' } })).toBe('nested');
-    // An env block without memindex's keys is Claude Code's own.
     expect(classifySettingsDocument({ MEMINDEX_MODEL: 'root', env: { CLAUDE_CODE_MAX_OUTPUT_TOKENS: '8192' } })).toBe('flat');
     expect(classifySettingsDocument({ env: { CLAUDE_CODE_USE_BEDROCK: '1' } })).toBe('flat');
     expect(classifySettingsDocument({ env: { PATH: '/bin' }, hooks: [] })).toBe('flat');
@@ -110,7 +107,6 @@ describe('settings document boundary', () => {
 
   it('moves the quarantined bytes back when the fresh write fails, so readers still find the file', () => {
     const path = tempFile('{"MEMINDEX_MODEL":"old"');
-    // A BigInt cannot be serialized, so the replacement write throws after the quarantine.
     const result = updateSettingsDocument(path, {}, {}, target => { target.MEMINDEX_BAD = BigInt(1); }, { quarantineCorrupt: true });
 
     expect(result.status).toBe('refused');

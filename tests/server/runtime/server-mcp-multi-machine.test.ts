@@ -1,15 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Shared memory across machines, read through any MCP client.
-//
-// Two "machines" are two API keys on one team. Each writes through
-// POST /v1/memories and each reads the other's work through a real MCP client
-// (the SDK's streamable-HTTP client, the same transport Claude Code uses).
-// Also proves a revoked key stops working at once, including on an MCP
-// connection that is already open. Adds no routes.
-//
-// Postgres-gated: requires MEMINDEX_TEST_POSTGRES_URL.
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { randomUUID } from 'crypto';
@@ -107,7 +95,6 @@ describe('shared memory across machines (MCP over HTTP)', () => {
     mock.restore();
   });
 
-  // One "machine": its own key, its own write path, its own MCP connection.
   async function addMachine(): Promise<{ id: string; key: string }> {
     const { raw, hash } = newApiKey();
     await storage.teams.ensureMember({ teamId: teamId, userId: 'machine', role: 'owner' });
@@ -144,8 +131,6 @@ describe('shared memory across machines (MCP over HTTP)', () => {
     return (JSON.parse(text).observations as Array<{ content: string }>).map(o => o.content);
   }
 
-  // Polls the way a person would: ask again until the answer shows up or the
-  // minute is gone. Returns how long it took.
   async function waitToSee(mcp: Client, query: string, needle: string, withinMs: number): Promise<number> {
     const started = Date.now();
     for (;;) {
@@ -183,7 +168,6 @@ describe('shared memory across machines (MCP over HTTP)', () => {
     expect(desktopSawLaptop).toBeLessThan(60_000);
     expect(laptopSawDesktop).toBeLessThan(60_000);
 
-    // A third party on another team never sees either note.
     const strangerMcp = await connectMcp(otherTeamKey);
     const res = await strangerMcp.callTool({ name: 'search', arguments: { projectId, query: 'zebrafinch' } });
     const text = (res.content as Array<{ text?: string }>)[0]?.text ?? '';
@@ -203,7 +187,6 @@ describe('shared memory across machines (MCP over HTTP)', () => {
     const stillGood = await connectMcp(desktop.key);
     expect((await searchContents(open, 'giraffe')).length).toBe(1);
 
-    // The same statement `memindex server api-key revoke <id>` runs.
     const revoked = await pool.query(
       'UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL',
       [laptop.id],
@@ -221,7 +204,6 @@ describe('shared memory across machines (MCP over HTTP)', () => {
     });
     expect([401, 403]).toContain(write.status);
 
-    // Only that key died. The other machine carries on.
     expect((await searchContents(stillGood, 'giraffe')).length).toBe(1);
     await stillGood.close();
   });

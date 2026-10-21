@@ -1,16 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// The worker still ran git synchronously when it resolved a project
-// name (rev-parse, remote lookup) and during the startup remap. One git that
-// never answers froze every request, health checks included. These tests put a
-// git that hangs first on PATH, run the real worker code in a child process,
-// and require the worker to keep answering /api/health the whole time.
-//
-// Each case runs in a child process started with the fake git first on PATH:
-// Bun's spawnSync reads PATH at process start, so changing PATH inside the test
-// would let blocking code dodge the fake. The fake is a POSIX shell script, so
-// these tests do not run on Windows.
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
@@ -32,7 +19,6 @@ describe('worker with a git that never answers', () => {
     repo = join(dir, 'repo');
     mkdirSync(join(repo, '.git'), { recursive: true });
     mkdirSync(join(dir, 'data'));
-    // exec, so the shell is replaced by sleep and killing git kills the wait.
     const gitPath = join(dir, 'git');
     writeFileSync(gitPath, '#!/bin/sh\nexec sleep 120\n');
     chmodSync(gitPath, 0o755);
@@ -42,11 +28,6 @@ describe('worker with a git that never answers', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /**
-   * Runs `body` in a worker-like child process: a tiny HTTP server answers
-   * /api/health while `body` runs. Reports how long a health check took when
-   * asked right after the work started, and the worst event-loop stall.
-   */
   function runInWorker(setup: string, body: string): HangRun {
     const script = `
       import http from 'http';
@@ -101,12 +82,9 @@ describe('worker with a git that never answers', () => {
       return context.primary;
     `);
 
-    // The hung git was really waited on (and given up on at its 5 s limit)...
     expect(out.elapsed).toBeGreaterThanOrEqual(4500);
     expect(out.elapsed).toBeLessThan(9000);
-    // ...and the name falls back to the folder, as it does outside a repository.
     expect(out.result).toBe('repo');
-    // The health check was answered at once, and the loop never stalled.
     expect(out.healthMs).toBeLessThan(1000);
     expect(out.worstGap).toBeLessThan(500);
   }, 30_000);
@@ -133,15 +111,11 @@ describe('worker with a git that never answers', () => {
       return 'remap returned';
     `);
 
-    // The remap waited for git, gave up, and returned without throwing...
     expect(out.elapsed).toBeGreaterThanOrEqual(4500);
     expect(out.result).toBe('remap returned');
-    // ...while the worker kept answering.
     expect(out.healthMs).toBeLessThan(1000);
     expect(out.worstGap).toBeLessThan(500);
 
-    // A git that never answered is not "not a repository": the marker stays
-    // unwritten so the next start tries again, and no database copy is left.
     const files = spawnSync('ls', ['-A', data], { encoding: 'utf8' }).stdout.split('\n');
     expect(files).not.toContain('.cwd-remap-applied-v1');
     expect(files.some(name => name.includes('.bak-cwd-remap-'))).toBe(false);

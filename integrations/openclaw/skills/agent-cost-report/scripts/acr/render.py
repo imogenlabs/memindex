@@ -10,7 +10,6 @@ import re
 
 esc = html.escape
 
-# ---- palette: the six kinds of work (SKILL.md:76), waste, in-progress stripe; defined once (plan 3.3) ----
 KINDS = ("Feature", "Bug fix", "Incident", "Maintenance", "Investigation", "Experiment")
 COL = {"Feature": "#4FC3F7", "Bug fix": "#FFB14E", "Incident": "#FF8A80", "Maintenance": "#9CCC65", "Investigation": "#A78BFA", "Experiment": "#4DB6AC"}
 WASTE, RECOV, GRAY = "#FF6B6B", "#FFD166", "#8e8e93"
@@ -57,7 +56,6 @@ def cat_sums(items):
     return sums, active
 
 
-# ---- CSS: build_mockup.py:99-133 plus the additions this report needs; print CSS from timing-style plan:253-263 ----
 CSS = """
 *{box-sizing:border-box} body{margin:0;background:#e9e9ee;font:14px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif;color:#1d1d1f;padding:28px}
 .win{width:1384px;margin:0 auto;background:#fff;border-radius:14px;box-shadow:0 20px 60px #0000002a,0 0 0 1px #0000000f;overflow:hidden;display:grid;grid-template-columns:230px 1fr}
@@ -120,7 +118,6 @@ CSS = """
 """
 
 
-# ---- hero (plan 3.2) ----
 def hero(d):
     s, t = d["spend"], d["totals"]
     measured = s.get("agent_measured_usd")
@@ -154,7 +151,6 @@ def story(d):
     return lead + useful + tail
 
 
-# ---- Wins vs mistakes (plan 3.8) ----
 def wins_mistakes(d):
     s, w = d["spend"], d["wins"]; b = d.get("behavior") or {}
     m = s.get("mistakes_estimated_usd")
@@ -214,7 +210,6 @@ def timelines(d):
     return f'<svg viewBox="0 0 {W} {H}" width="100%" height="{H}" preserveAspectRatio="xMinYMid meet">{"".join(out)}</svg>'
 
 
-# ---- cost ribbon: build_mockup.py:23-45 generalised (mapping #8-12) ----
 def ribbon(d, cats):
     items = [li for li in d["line_items"] if not li.get("trivial") and li["attributed_usd"] > 0]
     total = sum(li["attributed_usd"] for li in items)
@@ -243,9 +238,8 @@ def ribbon(d, cats):
     return f'<div class="ribbonwrap">{svg}<div class="scale">{scale}</div><div class="ribbonnote">{"".join(keys)}</div></div>'
 
 
-# ---- sidebar: build_mockup.py:134-145 generalised (mapping #13-17) ----
 def sidebar(d, sums, cats):
-    t = d["totals"]; total = d["spend"].get("total_estimate_usd") or sum(li["attributed_usd"] for li in d["line_items"])   # the same figure as the hero
+    t = d["totals"]; total = d["spend"].get("total_estimate_usd") or sum(li["attributed_usd"] for li in d["line_items"])
     rows = [f'<div class="srow"><span class="dot" style="background:{GRAY}"></span><b>All work</b><span class="sv">{usd2(total)}</span></div>']
     for c, v in cats.items(): rows.append(f'<div class="srow"><span class="dot" style="background:{COL[c]}"></span>{esc(c)}<span class="sv">{usd2(v)}</span></div>')
     for c in KINDS:
@@ -261,7 +255,6 @@ def sidebar(d, sums, cats):
             f'<div class="sh">Kinds of work</div>{"".join(rows)}<div class="sh">Sessions</div>{sess}<div class="sh">Models</div>{mrows}<div class="sh">Other seats</div><div class="srow dim" title="{esc((d["spend"].get("grok_bot_usage") or {}).get("reason") or "")}">Grok Bot usage: unavailable</div></aside>')
 
 
-# ---- donut: build_mockup.py:47-56 (mapping #18-19) ----
 def donut(d, cats):
     total = sum(cats.values())
     if total <= 0: return '<div class="mnote">No priced work.</div>'
@@ -276,7 +269,6 @@ def donut(d, cats):
     return f'<div class="dn">{svg}<div>{rows}</div></div>'
 
 
-# ---- day columns: build_mockup.py:58-73, column count and viewBox from by_day (mapping #20) ----
 def day_chart(d, cats):
     days = d["by_day"]; n = max(len(days), 1); colw = 95 if n <= 3 else max(22, min(60, int(330 / n))); bw = int(colw * 0.62); W = 40 + n * colw; H = 150
     perday = {x["day_pt"]: {} for x in days}
@@ -300,7 +292,6 @@ def day_chart(d, cats):
     return f'<svg viewBox="0 0 {W} {H + 40}" width="100%" height="{H + 40}">{"".join(cols)}</svg>'
 
 
-# ---- useful ring: build_mockup.py:87-92, color bands (mapping #21-23) + behavior strip (plan 2B.5 / 3.3) ----
 def ring(d):
     t = d["totals"]; w = t.get("waste_rate"); prod = 1 - w if w is not None else None
     RR = 54; CC = 2 * math.pi * RR; pct = (prod or 0) * 100
@@ -332,7 +323,7 @@ def behavior_strip(d):
         ps = [pats[m] for m in members if m in pats and pats[m]["placement"] == "tile"]
         if not ps: continue
         count = sum(p["count"] for p in ps); low = sum(p["low_usd"] or 0 for p in ps); unm = sum(p["unmeasured_n"] for p in ps); mins = sum(p.get("user_minutes") or 0 for p in ps)
-        if count and not low and unm and not (key == "P3_wrong_model" and ps[0].get("delta_usd")): money = "unmeasured"   # never $0 for unmeasured (2B.11)
+        if count and not low and unm and not (key == "P3_wrong_model" and ps[0].get("delta_usd")): money = "unmeasured"
         elif key == "P3_wrong_model": money = f'≈{usd2(ps[0].get("delta_usd") or 0)} more than the default model {tag("est")}' if count else ""
         else: money = f'≈{usd2(low)} {tag("est")}' if count else ""
         body = (f'<span class="bn">{count}</span>{money}' if count else '<span class="bz">none found</span>')
@@ -341,7 +332,6 @@ def behavior_strip(d):
     return f'<div class="bstrip">{"".join(tiles[:4])}</div>'
 
 
-# ---- outcomes: build_mockup.py:75-85, rows fold as native <details> (mapping #24-26) ----
 def outcomes(d):
     items = [li for li in d["line_items"] if not li.get("trivial")]
     if not items: return '<div class="mnote">No work items.</div>'
@@ -371,7 +361,6 @@ def attention(d):
     return "<ol>" + "".join(f'<li><b>{esc(a["text"])}</b></li>' for a in att) + "</ol>"
 
 
-# ---- Details (plan 3.4, 3.8): everything folded; --print opens it ----
 def _table(headers, rows):
     return "<table><tr>" + "".join(f"<th>{h}</th>" for h in headers) + "</tr>" + "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows) + "</table>"
 
@@ -392,7 +381,6 @@ def _li_basis(li):
 def details(d, open_):
     s, t, b = d["spend"], d["totals"], d.get("behavior") or {}
     out = [f'<details id="details" {"open" if open_ else ""}><summary>Details &amp; evidence</summary>']
-    # wins (3.8) and mistakes by day, first so fragment links land near the top
     out.append("<h4>Wins</h4>")
     gs = (d["wins"].get("sources") or {}).get("github_merged_prs")
     if gs:
@@ -416,11 +404,10 @@ def details(d, open_):
         top = x.get("top_examples", []); shown = {e.get("episode_id") for e in top if e.get("episode_id") in eps}
         ex = "".join(f'<li>{esc(PAT_SHORT.get(e["pattern"], e["pattern"]))} · {esc(eps[e["episode_id"]]["cost_status"]) if e.get("episode_id") in eps else "top example"} · <span class="id">{esc(e["content_session_id"])}</span> · {esc(e["ts_pt"])}'
                      + (f' · <span class="ex">{esc(eps[e["episode_id"]]["excerpt"])}</span>' if e.get("episode_id") in eps else "") + "</li>" for e in top)
-        day_eps = [e for e in b.get("episodes", []) if e["day_pt"] == x["day_pt"] and e["episode_id"] not in shown]   # each episode once
+        day_eps = [e for e in b.get("episodes", []) if e["day_pt"] == x["day_pt"] and e["episode_id"] not in shown]
         ex += "".join(f'<li>{esc(PAT_SHORT.get(e["pattern"], e["pattern"]))} · {esc(e["cost_status"])} · <span class="id">{esc(e["session"])}</span> · {esc(e["ts_pt"])} · <span class="ex">{esc(e["excerpt"])}</span></li>' for e in day_eps)
         out.append(f'<div id="mistakes-{esc(x["day_pt"])}"><b>{esc(day_label(x["day_pt"]))}</b> · low {usd2(x["usd"])} · high {usd2(x["high_usd"])} · {x["turns_n"]} turns · {x["unmeasured_n"]} unmeasured episode(s) · {x["user_minutes"]:g} user-min · {x["outbound_incidents"]} outbound'
                    + (f'<br><span class="muted">{esc(pats)}</span>' if pats else "") + (f"<ul>{ex}</ul>" if ex else "") + "</div>")
-    # behavior pattern table (2B.5)
     if b:
         rows = [(esc(p["key"]), esc(p["name"]), p["count"], ("incidents × recipients: %s × %s" % (p.get("incidents", 0), p.get("recipients", 0))) if p["key"] == "P9_bad_outbound" else usd2(p["low_usd"] or 0),
                  "—" if p["high_usd"] is None else usd2(p["high_usd"]), f'{p.get("user_minutes") or 0:g}', p["unmeasured_n"], esc(p.get("detection", "H")), esc(p["failure_type"] or "—"), esc(p["placement"]), esc(p["count_basis"])) for p in b["patterns"]]
@@ -436,7 +423,6 @@ def details(d, open_):
         at = b.get("author_tags"); at_s = esc(str(at)) if isinstance(at, str) else f'human {at.get("human", 0)}, bot {at.get("bot", 0)}, unknown {at.get("unknown", 0)}'
         out.append(f'<div>Permission denials (blocked by a rule, not priced): {pd.get("count", 0)} · user turns tagged: {at_s} · label sources: {esc(str(dict(b.get("label_sources") or {})))} · '
                    f'classifier: {"ran, " + usd2(b["classifier"].get("spend_usd") or 0) + " (separate)" if b.get("classifier", {}).get("ran") else "off"} · coverage: {esc(str(b.get("coverage")))}</div>')
-    # money and pricing
     out.append("<h4>Spend</h4>" + _table(["field", "value"], [
         ("agent, estimated from measured tokens", f'{usd2(s["agent_estimated_usd"])} {tag("est")}'), ("agent, measured by provider", esc(str(s.get("agent_measured_usd") if s.get("agent_measured_usd") is not None else s.get("measured_status")))),
         ("extrapolated (sessions without transcripts)", (f'{usd2(s["extrapolated_unmeasured_usd"])} {tag("extra")}' if s.get("extrapolated_unmeasured_usd") is not None else "unavailable (no measured session to derive a ratio from)") + f' · {esc(s.get("extrapolation_basis") or "")}'),
@@ -469,7 +455,6 @@ def _side(x):
     return f'{x["episodes"]} / {x["human_prompts"]} / {x["per_100"] if x["per_100"] is not None else "not enough data"}'
 
 
-# ---- page ----
 def page(d, print_mode=False):
     items = [li for li in d["line_items"] if not li.get("trivial")]
     sums, cats = cat_sums(items)
@@ -487,7 +472,6 @@ def page(d, print_mode=False):
     return f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Agent Cost Report — {esc(date_pill(d["window"], d["scope"]))}</title><style>{CSS}</style></head><body>{body}</body></html>'
 
 
-# ---- entry points (plan 3.5) ----
 OTHER_MINUTES = {"active_minutes", "agent_minutes", "waiting_minutes"}
 
 
@@ -513,13 +497,13 @@ def render_file(inp, outdir, print_mode=False):
     os.makedirs(outdir, exist_ok=True)
     name = "report.print.html" if print_mode else "report.html"
     path = os.path.join(outdir, name)
-    html_bytes = page(d, print_mode).encode("utf-8")      # build before opening: a failed render must not truncate the last good report
+    html_bytes = page(d, print_mode).encode("utf-8")
     with open(path, "wb") as fh: fh.write(html_bytes)
     return path
 
 
-CHROME_TIMEOUT_S = 150       # the whole print, from Chrome's start
-CHROME_EXIT_GRACE_S = 5      # how long Chrome may keep running once the PDF is whole (Chrome on macOS never exits by itself)
+CHROME_TIMEOUT_S = 150
+CHROME_EXIT_GRACE_S = 5
 
 
 def _default_chrome():
@@ -555,11 +539,11 @@ def pdf(outdir, chrome="google-chrome"):
     exe = _default_chrome() if chrome == "google-chrome" else shutil.which(chrome)
     if not exe: return None, "PDF skipped, HTML is canonical (google-chrome not found)"
     out = os.path.join(outdir, "report.pdf")
-    profile = os.path.join(os.path.abspath(outdir), ".chrome-profile")   # a private profile; the box has no D-Bus session
-    printed = os.path.join(profile, "report.pdf")                       # moved to `out` only when whole, so a failed print keeps the last PDF
+    profile = os.path.join(os.path.abspath(outdir), ".chrome-profile")
+    printed = os.path.join(profile, "report.pdf")
     shutil.rmtree(profile, ignore_errors=True); os.makedirs(profile, exist_ok=True)
     cmd = [exe, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", f"--user-data-dir={profile}", "--timeout=60000",
-           f"--print-to-pdf={printed}", "--no-pdf-header-footer", Path(src).resolve().as_uri()]   # file:///C:/... on Windows; spaces and '#' escaped
+           f"--print-to-pdf={printed}", "--no-pdf-header-footer", Path(src).resolve().as_uri()]
     try:
         rc, err = _print_pdf(cmd, printed)
         if _pdf_complete(printed):

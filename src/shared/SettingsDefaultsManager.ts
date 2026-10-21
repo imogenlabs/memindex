@@ -8,34 +8,10 @@ import { isOpenRouterApiUrl } from './openrouter-base-url.js';
 import { withLegacySettingKeys } from './env-compat.js';
 import { settingsTarget, withoutStaleRootCopies } from './settings-document.js';
 
-// OpenRouter retires `:free` model ids on its own schedule, and the same seeding
-// (every default written on first load, persisted values winning over
-// DEFAULTS) freezes the shipped OpenRouter default on disk. When that id is
-// retired, every observer call 404s and nothing is remembered — the
-// xiaomi/mimo-v2-flash:free outage (#3659). Rewrite a retired shipped default
-// to the current one, but only for a tuple that talks to openrouter.ai (blank
-// or openrouter.ai base URL): a custom OpenAI-compatible endpoint serves its
-// own model ids, and any other value is a deliberate
-// choice. Add the next retired shipped default here.
 const RETIRED_OPENROUTER_DEFAULT_MODELS: ReadonlySet<string> = new Set([
   'xiaomi/mimo-v2-flash:free',
 ]);
 
-/**
- * Every SettingsDefaults key is declared `string`, because that is how every
- * writer seeds it and how every gate reads it: the Chroma gates test
- * `MEMINDEX_CHROMA_ENABLED !== 'false'`, not `!== false`. settings.json is
- * hand-editable JSON, though, so a user who writes `"MEMINDEX_CHROMA_ENABLED":
- * false` (unquoted) puts the JSON boolean there, which is `!== 'false'` and
- * leaves chroma running with nothing reporting that the setting was ignored
- * (#4630).
- *
- * Render a JSON boolean as the string the key declares so both spellings mean
- * the same thing to every consumer. Numbers are deliberately left alone: the
- * deadline migrations treat a hand-written number as the user choosing it, and
- * anything else is passed through untouched so this never rewrites a value it
- * does not understand.
- */
 function coercePersistedSettingValue(value: unknown): unknown {
   return typeof value === 'boolean' ? String(value) : value;
 }
@@ -51,59 +27,19 @@ function hasRetiredOpenRouterDefault(flatSettings: Record<string, any>): boolean
   return baseUrl === '' || isOpenRouterApiUrl(baseUrl);
 }
 
-/**
- * Per-attempt deadline for one observer LLM request, in ms (retry.ts), shared
- * by every non-streamed request (Gemini, Codex, and an OpenAI-compatible
- * endpoint that refuses streaming). Streamed OpenRouter and
- * OpenAI-compatible requests are bounded by liveness instead: a 90s idle
- * timeout and a 300s cap (streamed-chat-completion.ts).
- *
- * A deadline exists to catch a hung request, not to cut off a slow one. Hosted
- * models were measured at p90 40–72s and p99 ~100–140s by day, so the old 30s
- * abandoned ~20% of served requests — output discarded while the provider,
- * which does not stop upstream work when a client disconnects, can still
- * complete and bill it. 180s clears the worst observed daily p99 with margin
- * and matches the 3 minutes the Claude provider already waits before calling
- * an observer response stalled.
- */
 export const DEFAULT_LLM_TIMEOUT_MS = 180_000;
 
-/**
- * A per-request deadline whose shipped default was raised after installs had
- * seeded the old one. Every settings.json seeded while 30000 was the default
- * holds it on disk, and persisted values win over DEFAULTS, so a raise could
- * never reach those installs. The move rewrites the exact string the seeders
- * wrote; any other value, including a hand-written number, is a deliberate
- * choice and is left untouched.
- *
- * It runs once per settings file and key (see the marker below), so a "30000"
- * the user sets afterwards is kept. The first run
- * cannot tell a deliberately kept "30000" from the seeded one. The trade favors
- * the recoverable side: a deadline that is too long only delays noticing a hung
- * request, one that is too short discards work that may be paid for, and any
- * other value (or the env var) keeps a short one.
- */
 interface RaisedDeadlineDefault {
   key: 'MEMINDEX_LLM_TIMEOUT_MS' | 'MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS';
-  /** The exact string the seeders wrote while it was the default. */
   legacy: string;
-  /** Names this key's marker, so each move gets its own one chance. */
   markerTag: string;
 }
 
 const RAISED_DEADLINE_DEFAULTS: readonly RaisedDeadlineDefault[] = [
-  // Seeded from #4125 (13.25.2) until #4278.
   { key: 'MEMINDEX_LLM_TIMEOUT_MS', legacy: '30000', markerTag: 'llm-timeout-migrated-v1' },
-  // Seeded from #4136 until the field pass got the same deadline.
   { key: 'MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS', legacy: '30000', markerTag: 'field-optimize-timeout-migrated-v1' },
 ];
 
-// Present ⇔ this settings file has had its one chance at the move for that key.
-// It is the marker-file shape of ProcessManager's `.cwd-remap-applied-v1`, kept
-// next to the settings file and named after it. It is written once the file
-// holds a value the move leaves alone: after a saved rewrite, or when there was
-// nothing to move. It is never written after a failed rewrite, so a read-only
-// settings.json keeps getting the new default in memory.
 function raisedDefaultMarkerPath(settingsPath: string, raised: RaisedDeadlineDefault): string {
   return join(dirname(settingsPath), `.${basename(settingsPath)}.${raised.markerTag}`);
 }
@@ -115,15 +51,9 @@ function markRaisedDefaultDone(settingsPath: string, raised: RaisedDeadlineDefau
       mode: 0o600,
     });
   } catch {
-    // Nothing is lost: without the marker the next load checks again, and a
-    // file that no longer holds "30000" is left alone either way.
   }
 }
 
-// Moves whose rewrite already failed in this process, per key and settings
-// file. A read-only settings.json (a symlink into the Nix store) fails on every
-// load, and every observer request loads settings (retry.ts), so the failure is
-// said once.
 const raisedDefaultFailuresReported = new Set<string>();
 
 export interface SettingsDefaults {
@@ -139,12 +69,12 @@ export interface SettingsDefaults {
   MEMINDEX_PUBLIC_URL: string;
   MEMINDEX_API_TIMEOUT_MS: string;
   MEMINDEX_SESSION_INIT_TIMEOUT_MS: string;
-  MEMINDEX_IDLE_EXIT_SEC: string;  // Worker idle-exit window in seconds; '0' (default) = never idle-exit.
+  MEMINDEX_IDLE_EXIT_SEC: string;
   MEMINDEX_SKIP_TOOLS: string;
   MEMINDEX_SKIP_BASH_PATTERNS: string;
-  MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: string;  // #2736 — skip ALL subagent observations (agent id AND agent type present)
-  MEMINDEX_SKIP_AGENT_TYPES: string;            // #2736 — comma-separated subagent agent_type values to skip (e.g. workflow-subagent,Explore)
-  MEMINDEX_CAPTURE_ADVISOR_CALLS: string;       // #3165 — record Claude Code `advisor` tool calls (advice text) at Stop
+  MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: string;
+  MEMINDEX_SKIP_AGENT_TYPES: string;
+  MEMINDEX_CAPTURE_ADVISOR_CALLS: string;
   MEMINDEX_PROVIDER: string;
   MEMINDEX_CODEX_MODEL: string;
   MEMINDEX_CODEX_PATH: string;
@@ -171,10 +101,8 @@ export interface SettingsDefaults {
   MEMINDEX_OPENAI_COMPAT_API_KEYS: string;
   MEMINDEX_OPENAI_COMPAT_BASE_URL: string;
   MEMINDEX_OPENAI_COMPAT_MODEL: string;
-  // Quota fallback. Both empty (the default) = off: dispatch is unchanged.
   MEMINDEX_QUOTA_FALLBACK_PROVIDER: string;
   MEMINDEX_QUOTA_FALLBACK_MODEL: string;
-  // Quota guard: per-window utilization (0–1) at which a subscription observer stops (#4230).
   MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR: string;
   MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY: string;
   MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_OPUS: string;
@@ -184,9 +112,7 @@ export interface SettingsDefaults {
   MEMINDEX_LOG_LEVEL: string;
   MEMINDEX_PYTHON_VERSION: string;
   CLAUDE_CODE_PATH: string;
-  /** #2753 — override the effective CLAUDE_CONFIG_DIR for the keychain lookup + SDK subprocess env only. Empty = fall through to process.env.CLAUDE_CONFIG_DIR / default. Never touches the worker's own MARKETPLACE_ROOT/paths. */
   MEMINDEX_CLAUDE_CONFIG_DIR: string;
-  /** #4689 — transcript-only CLAUDE_CONFIG_DIR for the spawned SDK subprocess (keeps internal session transcripts out of ~/.claude/projects). Credentials stay on the default profile; only honored when MEMINDEX_CLAUDE_CONFIG_DIR is empty. Empty = transcripts follow the credential profile dir. */
   MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: string;
   MEMINDEX_MODE: string;
   MEMINDEX_CONTEXT_SHOW_READ_TOKENS: string;
@@ -215,9 +141,9 @@ export interface SettingsDefaults {
   MEMINDEX_CODEX_SUBAGENT_INGESTION: string;
   MEMINDEX_MAX_CONCURRENT_AGENTS: string;  
   MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS: string;
-  MEMINDEX_OBSERVER_CONTEXT_WINDOW: string;  // Observer model context window in tokens; '' = resolve automatically
-  MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS: string;  // Output-token cap on every HTTP observer request (OpenRouter, custom, gateway, Gemini)
-  MEMINDEX_OBSERVE_BARE_PROMPTS: string;  // 'true' sends a user prompt to the observer on its own; default 'false' carries it on the next tool event
+  MEMINDEX_OBSERVER_CONTEXT_WINDOW: string;
+  MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS: string;
+  MEMINDEX_OBSERVE_BARE_PROMPTS: string;
   MEMINDEX_HOOK_FAIL_LOUD_THRESHOLD: string;
   MEMINDEX_REDACT_ENABLED: string;
   MEMINDEX_REDACT_DISABLED_BUILTINS: string;
@@ -233,8 +159,8 @@ export interface SettingsDefaults {
   MEMINDEX_TIER_ROUTING_ENABLED: string;
   MEMINDEX_TIER_SIMPLE_MODEL: string;
   MEMINDEX_TIER_SUMMARY_MODEL: string;
-  MEMINDEX_TIER_FAST_MODEL: string;        // #2289 — resolved by $TIER:fast in MEMINDEX_MODEL
-  MEMINDEX_TIER_SMART_MODEL: string;       // #2289 — resolved by $TIER:smart in MEMINDEX_MODEL
+  MEMINDEX_TIER_FAST_MODEL: string;
+  MEMINDEX_TIER_SMART_MODEL: string;
   MEMINDEX_CHROMA_ENABLED: string;   
   MEMINDEX_CHROMA_MODE: string;      
   MEMINDEX_CHROMA_HOST: string;
@@ -246,20 +172,14 @@ export interface SettingsDefaults {
   MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: string;
   MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS: string;
   MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS: string;
-  MEMINDEX_CHROMA_MEMORY_LIMIT_MB: string;      // restart chroma-mcp above this much memory; 0 = no cap
-  MEMINDEX_CHROMA_EMBEDDING_FUNCTION: string;  // chroma-mcp embedding function for new collections
-  MEMINDEX_CHROMA_UVX_PATH: string;            // uvx binary (or its folder) to launch chroma-mcp with
-  MEMINDEX_SEARCH_RECENCY_DAYS: string;        // Implicit 90-day recency window on date-less semantic searches (#4770); 0 = no window
-  // 'true' shows the MemIndex hosting offer at the end of an install. Off until hosting is on sale.
+  MEMINDEX_CHROMA_MEMORY_LIMIT_MB: string;
+  MEMINDEX_CHROMA_EMBEDDING_FUNCTION: string;
+  MEMINDEX_CHROMA_UVX_PATH: string;
+  MEMINDEX_SEARCH_RECENCY_DAYS: string;
   MEMINDEX_HOSTING_OFFER: string;
   MEMINDEX_LLM_TIMEOUT_MS: string;
   MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: string;
   MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: string;
-  // Observation TV remote broadcast. EMPTY = OFF: the read-only guard is not
-  // mounted and the worker behaves exactly as before. Set (with a non-loopback
-  // MEMINDEX_WORKER_HOST) to expose ONLY /tv, /tv.html, /stream and
-  // GET /api/observations to holders of this secret. Mint with:
-  //   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
   MEMINDEX_TV_TOKEN: string;
   MEMINDEX_GROK_BOT_AWARENESS_ENABLED: string;
   MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: string;
@@ -275,9 +195,6 @@ export interface SettingsDefaults {
   MEMINDEX_GROK_BOT_INJECT_MAX_LINE_CHARS: string;
   MEMINDEX_GROK_BOT_INJECT_DEBOUNCE_MS: string;
   MEMINDEX_GROK_BOT_INJECT_STANDING_LINE: string;
-  // CCS Align maintains a viewer-owned cache under
-  // ~/.memindex/ccs-align/<viewerId>/; it pulls observations without writing
-  // to agent memory logs.
   MEMINDEX_CCS_ALIGN_ENABLED: string;
   MEMINDEX_CCS_ALIGN_VIEWER_IDS: string;
   MEMINDEX_CCS_ALIGN_TRIGGER_TYPES: string;
@@ -290,23 +207,20 @@ export interface SettingsDefaults {
   MEMINDEX_QUEUE_REDIS_PREFIX: string;
   MEMINDEX_AUTH_MODE: string;
   MEMINDEX_RUNTIME: string;
-  // Phase 1a (SDK rename): canonical server settings keys. Hooks read
-  // these first and fall back to the legacy `*_BETA_*` keys below.
   MEMINDEX_SERVER_URL: string;
   MEMINDEX_SERVER_API_KEY: string;
   MEMINDEX_SERVER_PROJECT_ID: string;
-  // Legacy keys retained for back-compat with existing settings.json files.
   MEMINDEX_SERVER_BETA_URL: string;
   MEMINDEX_SERVER_BETA_API_KEY: string;
   MEMINDEX_SERVER_BETA_PROJECT_ID: string;
-  MEMINDEX_DEDUP_ENABLED: string;                // #3038 — near-duplicate dedup (off by default; probabilistic)
-  MEMINDEX_DEDUP_COSINE_THRESHOLD: string;       // Tier-1 IDF-cosine threshold (0.80 = empirical short-title sweet spot)
-  MEMINDEX_DEDUP_IDF_VETO_DF: string;            // token in <= N project records is "discriminating" (vetoes a merge)
-  MEMINDEX_DEDUP_MIN_SHARED_TOKENS: string;      // require >= N shared tokens before computing cosine (sparse-vector guard)
-  MEMINDEX_DEDUP_MIN_PROJECT_DOCS: string;       // cold-start: skip fuzzy Tier-1 below N docs/project (IDF unreliable)
-  MEMINDEX_DEDUP_MAX_SCAN: string;               // cap Tier-1 candidate scan per insert (logged when hit)
-  MEMINDEX_DEDUP_MAX_BACKFILL_ROWS: string;      // dedup-scan safety valve: skip a project larger than this (avoids OOM)
-  MEMINDEX_TOOL_USES_RETENTION_DAYS: string;     // 0 = keep tool_uses forever; N = at worker start, drop rows older than N days that are linked to an observation
+  MEMINDEX_DEDUP_ENABLED: string;
+  MEMINDEX_DEDUP_COSINE_THRESHOLD: string;
+  MEMINDEX_DEDUP_IDF_VETO_DF: string;
+  MEMINDEX_DEDUP_MIN_SHARED_TOKENS: string;
+  MEMINDEX_DEDUP_MIN_PROJECT_DOCS: string;
+  MEMINDEX_DEDUP_MAX_SCAN: string;
+  MEMINDEX_DEDUP_MAX_BACKFILL_ROWS: string;
+  MEMINDEX_TOOL_USES_RETENTION_DAYS: string;
   MEMINDEX_WORKER_AUTOSTART: string;
   MEMINDEX_PROJECT_NAME_SOURCE: string;
 }
@@ -315,70 +229,51 @@ export class SettingsDefaultsManager {
   private static readonly DEFAULTS: SettingsDefaults = {
     MEMINDEX_MEMORY_SEARCH_HOOK_ENABLED: 'true',
     MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: 'true',
-    // Explicit JSON [{path, project, platformSource?}]. Empty means no files imported.
     MEMINDEX_MEMORY_WATCH_ROOTS: '',
     MEMINDEX_MODEL: 'claude-haiku-4-5-20251001',
     MEMINDEX_CONTEXT_OBSERVATIONS: '50',
     MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: 'false',
     MEMINDEX_WORKER_PORT: String(38700 + ((process.getuid?.() ?? 77) % 100)),
     MEMINDEX_WORKER_HOST: '127.0.0.1',
-    MEMINDEX_ALLOWED_ORIGINS: '',  // Comma-separated browser origins allowed to call the worker
-                                     // cross-origin besides http://localhost:* / http://127.0.0.1:*.
-                                     // Their host names also pass the DNS-rebinding Host check.
-    MEMINDEX_PUBLIC_URL: '',  // Browser-reachable base for the live-view URL when the
-                                // worker runs behind a port-forward (e.g.
-                                // https://38700.host.<user>.<domain>). Empty => localhost.
+    MEMINDEX_ALLOWED_ORIGINS: '',
+    MEMINDEX_PUBLIC_URL: '',
     MEMINDEX_API_TIMEOUT_MS: String(getTimeout(HOOK_TIMEOUTS.API_REQUEST)),
-    MEMINDEX_SESSION_INIT_TIMEOUT_MS: String(defaultSessionInitRequestTimeoutMs()),  // 10s; 7s on Windows, whose hook start-up the budget never sees
-    // Worker idle exit (opt-in; minimum 60): after this many seconds with no
-    // session activity, no queued work, no open or recent requests and no AI
-    // interaction, the worker shuts itself down through the graceful stop
-    // sequence (shutdown_reason 'idle'). The next hook that reads memory
-    // starts it again. Never armed with MEMINDEX_WORKER_AUTOSTART=false or
-    // while transcript watches run.
+    MEMINDEX_SESSION_INIT_TIMEOUT_MS: String(defaultSessionInitRequestTimeoutMs()),
     MEMINDEX_IDLE_EXIT_SEC: '0',
     MEMINDEX_SKIP_TOOLS: 'ListMcpResourcesTool,SlashCommand,Skill,TodoWrite,AskUserQuestion',
-    MEMINDEX_SKIP_BASH_PATTERNS: '',  // Regex matched against a shell command (Bash; PowerShell; Codex exec_command); when it matches, the observation is skipped. Empty = capture every command. Use alternation for several patterns, e.g. ^(ls|cat|pwd)\b
-    MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'false',  // #2736 — default off preserves current behavior; set 'true' to skip every subagent observation (recommended for heavy Dynamic Workflows users)
-    MEMINDEX_SKIP_AGENT_TYPES: '',                 // #2736 — default empty preserves current behavior; recommended value 'workflow-subagent' to drop Dynamic Workflows fan-out noise
-    MEMINDEX_CAPTURE_ADVISOR_CALLS: 'false',       // #3165 — opt-in: the Stop hook scans the transcript's tail for advisor calls and stores the advice locally (worker runtime only)
+    MEMINDEX_SKIP_BASH_PATTERNS: '',
+    MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'false',
+    MEMINDEX_SKIP_AGENT_TYPES: '',
+    MEMINDEX_CAPTURE_ADVISOR_CALLS: 'false',
     MEMINDEX_PROVIDER: 'claude',
-    MEMINDEX_CODEX_MODEL: '', // Empty uses the Codex default model.
+    MEMINDEX_CODEX_MODEL: '',
     MEMINDEX_CODEX_PATH: 'codex',
     MEMINDEX_CODEX_REASONING_EFFORT: 'low',
     MEMINDEX_CODEX_MAX_CONCURRENT_AGENTS: '2',
     MEMINDEX_CODEX_OBSERVATION_BATCH_SIZE: '8',
     MEMINDEX_CODEX_OBSERVATION_BATCH_MAX_CHARS: '32000',
-    MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription',  // Default to logged-in Claude SDK auth (not API key)
-    MEMINDEX_GEMINI_API_KEY: '',  // Empty by default, can be set via UI or env
-    MEMINDEX_GEMINI_API_KEYS: '',  // Optional extra keys (newline/comma separated). Rotates on rate_limit/quota_exhausted/auth_invalid — see src/shared/api-key-pool.ts.
-    MEMINDEX_GEMINI_MODEL: 'gemini-flash-latest',  // Google-maintained alias → current GA Flash model (stays valid for new API keys)
-    MEMINDEX_GEMINI_RATE_LIMITING_ENABLED: 'true',  // Rate limiting ON by default for free tier users
-    MEMINDEX_OPENROUTER_API_KEY: '',  // Empty by default, can be set via UI or env
-    MEMINDEX_OPENROUTER_API_KEYS: '',  // Optional extra keys (newline/comma separated). Rotates on rate_limit/quota_exhausted/auth_invalid — see src/shared/api-key-pool.ts.
-    // Default OpenRouter model (free tier). The same id is hard-coded in
-    // src/ui/viewer/constants/settings.ts (DEFAULT_SETTINGS) and three times in
-    // integrations/openclaw/install.sh (settings defaults, openrouter override, completion
-    // summary); tests/shared/settings-defaults-manager.test.ts keeps them equal.
-    // Changing it strands installs that were seeded with the old id: add that
-    // id to RETIRED_OPENROUTER_DEFAULT_MODELS.
+    MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription',
+    MEMINDEX_GEMINI_API_KEY: '',
+    MEMINDEX_GEMINI_API_KEYS: '',
+    MEMINDEX_GEMINI_MODEL: 'gemini-flash-latest',
+    MEMINDEX_GEMINI_RATE_LIMITING_ENABLED: 'true',
+    MEMINDEX_OPENROUTER_API_KEY: '',
+    MEMINDEX_OPENROUTER_API_KEYS: '',
     MEMINDEX_OPENROUTER_MODEL: 'cohere/north-mini-code:free',
-    MEMINDEX_OPENROUTER_BASE_URL: '',  // #2382/#2590/#2622/#2393 — optional OpenAI-compatible base URL (e.g. https://api.deepseek.com, http://localhost:1234/v1). Empty = default OpenRouter endpoint.
+    MEMINDEX_OPENROUTER_BASE_URL: '',
     MEMINDEX_OPENROUTER_TEMPERATURE: '',
-    MEMINDEX_OPENROUTER_SITE_URL: '',  // Optional: for OpenRouter analytics
-    MEMINDEX_OPENROUTER_APP_NAME: 'memindex',  // App name for OpenRouter analytics
-    // JSON object of provider-specific request fields, e.g. {"reasoning":{"enabled":false}}.
-    // Settings file or env only (never the HTTP settings API).
+    MEMINDEX_OPENROUTER_SITE_URL: '',
+    MEMINDEX_OPENROUTER_APP_NAME: 'memindex',
     MEMINDEX_OPENROUTER_EXTRA_BODY: '',
-    MEMINDEX_OPENROUTER_REASONING_EFFORT: '',  // none | minimal | low | medium | high. Empty sends nothing. openrouter.ai only.
-    MEMINDEX_OPENAI_COMPAT_PRESET: '',  // Named endpoint preset for the openai-compatible provider (nvidia-nim, deepseek, groq, together, vllm, ollama, lmstudio). Empty = 'custom', configure the base URL by hand.
-    MEMINDEX_OPENAI_COMPAT_API_KEY: '',  // Key for the openai-compatible provider. Never shares the OpenRouter key or its attribution headers.
-    MEMINDEX_OPENAI_COMPAT_API_KEYS: '',  // Optional extra keys (newline/comma separated) for the openai-compatible provider.
-    MEMINDEX_OPENAI_COMPAT_BASE_URL: '',  // OpenAI-compatible base URL, e.g. https://integrate.api.nvidia.com/v1. Overrides the preset's base URL when set.
-    MEMINDEX_OPENAI_COMPAT_MODEL: '',  // Model id passed verbatim. Empty = the preset's default model.
-    MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'claude',  // 'claude' (the Anthropic plan; '' means this too) | 'gemini' | 'openrouter' | 'openai-compatible' | 'off': where observer work goes while the selected provider cannot serve (spent allowance, rate limit or over capacity past its retries, outage, repeated unusable replies). Claude is used only when a Claude login or key exists
-    MEMINDEX_QUOTA_FALLBACK_MODEL: '',     // Claude model for a Claude fallback run; '' = MEMINDEX_MODEL and tier routing. Ignored for other fallbacks (only ClaudeProvider reads modelOverride)
-    MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR: '0.95',          // Quota guard (#4230): subscription observer stops at this utilization of the window. A provider rejection always stops it
+    MEMINDEX_OPENROUTER_REASONING_EFFORT: '',
+    MEMINDEX_OPENAI_COMPAT_PRESET: '',
+    MEMINDEX_OPENAI_COMPAT_API_KEY: '',
+    MEMINDEX_OPENAI_COMPAT_API_KEYS: '',
+    MEMINDEX_OPENAI_COMPAT_BASE_URL: '',
+    MEMINDEX_OPENAI_COMPAT_MODEL: '',
+    MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'claude',
+    MEMINDEX_QUOTA_FALLBACK_MODEL: '',
+    MEMINDEX_QUOTA_THRESHOLD_FIVE_HOUR: '0.95',
     MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY: '0.93',
     MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_OPUS: '0.93',
     MEMINDEX_QUOTA_THRESHOLD_SEVEN_DAY_SONNET: '0.92',
@@ -386,61 +281,58 @@ export class SettingsDefaultsManager {
     MEMINDEX_DATA_DIR: join(homedir(), '.memindex'),
     MEMINDEX_LOG_LEVEL: 'INFO',
     MEMINDEX_PYTHON_VERSION: '3.13',
-    CLAUDE_CODE_PATH: '', // Empty means auto-detect via 'which claude'
-    MEMINDEX_CLAUDE_CONFIG_DIR: '', // #2753 — override CLAUDE_CONFIG_DIR for the keychain lookup + SDK subprocess only; empty = fall through to process.env.CLAUDE_CONFIG_DIR/default
-    MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: '', // #4689 — transcript-only CLAUDE_CONFIG_DIR for the SDK subprocess (out of ~/.claude/projects); credentials stay on the default profile; only honored when MEMINDEX_CLAUDE_CONFIG_DIR is empty
-    MEMINDEX_MODE: 'code', // Default mode profile
+    CLAUDE_CODE_PATH: '',
+    MEMINDEX_CLAUDE_CONFIG_DIR: '',
+    MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR: '',
+    MEMINDEX_MODE: 'code',
     MEMINDEX_CONTEXT_SHOW_READ_TOKENS: 'false',
     MEMINDEX_CONTEXT_SHOW_WORK_TOKENS: 'false',
     MEMINDEX_CONTEXT_SHOW_SAVINGS_AMOUNT: 'false',
     MEMINDEX_CONTEXT_SHOW_SAVINGS_PERCENT: 'true',
-    MEMINDEX_CONTEXT_OBSERVATION_TYPES: '',  // Comma-separated observation types to inject. Empty = every type in the active mode
-    MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS: '',  // Comma-separated observation concepts to inject. Empty = every concept in the active mode
+    MEMINDEX_CONTEXT_OBSERVATION_TYPES: '',
+    MEMINDEX_CONTEXT_OBSERVATION_CONCEPTS: '',
     MEMINDEX_CONTEXT_FULL_COUNT: '0',
     MEMINDEX_CONTEXT_FULL_FIELD: 'narrative',
     MEMINDEX_CONTEXT_SESSION_COUNT: '10',
     MEMINDEX_CONTEXT_SHOW_LAST_SUMMARY: 'true',
     MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE: 'false',
     MEMINDEX_CONTEXT_MAIN_AGENT_ONLY: 'true',
-    MEMINDEX_REINFORCE_ALPHA: '0',  // ACT-R reinforcement weight for SessionStart ranking. 0 = off (the N most recent observations, unchanged); >0 lets re-confirmed older observations climb into the window
+    MEMINDEX_REINFORCE_ALPHA: '0',
     MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT: 'true',
     MEMINDEX_WELCOME_HINT_ENABLED: 'true',
-    MEMINDEX_WORK_STATE_ENABLED: 'true',  // 'false' = no work-state section at SessionStart and no work_state_* MCP tools, for hosts that track work their own way
-    MEMINDEX_FILE_READ_GATE_ENABLED: 'true',  // 'false' = never block a full-file Read; the file's observation timeline is still added as context
-    MEMINDEX_ENDLESS_MODE_ENABLED: 'true',  // 'false' = after a compaction Claude gets today's timeline instead of a pointer to the session record
+    MEMINDEX_WORK_STATE_ENABLED: 'true',
+    MEMINDEX_FILE_READ_GATE_ENABLED: 'true',
+    MEMINDEX_ENDLESS_MODE_ENABLED: 'true',
     MEMINDEX_FOLDER_CLAUDEMD_ENABLED: 'false',
-    MEMINDEX_FOLDER_USE_LOCAL_MD: 'false',  // When true, writes to CLAUDE.local.md instead of CLAUDE.md
+    MEMINDEX_FOLDER_USE_LOCAL_MD: 'false',
     MEMINDEX_TRANSCRIPTS_ENABLED: 'true',
     MEMINDEX_TRANSCRIPTS_CONFIG_PATH: join(homedir(), '.memindex', 'transcript-watch.json'),
     MEMINDEX_CODEX_TRANSCRIPT_INGESTION: 'false',
-    // Codex subagent rollouts through the transcript watch: each one's tool
-    // calls are new observer spend (the gateway allowance, or the user's own
-    // plan), so capture is opt-in (Wave 3 gate R4-5).
     MEMINDEX_CODEX_SUBAGENT_INGESTION: 'false',
-    MEMINDEX_MAX_CONCURRENT_AGENTS: '2',  // Max concurrent Claude SDK agent subprocesses
-    MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS: '400000',  // Retire an observer conversation past this size and start a fresh generation (#3800)
-    MEMINDEX_OBSERVER_CONTEXT_WINDOW: '',  // Observer model context window in tokens; '' = resolve it (OpenRouter catalogue, Gemini/Claude maps). Lowers the budget above to half the window (#3625)
-    MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS: '4096',  // max_tokens / max_completion_tokens / Gemini maxOutputTokens on every HTTP observer request (#3868)
-    MEMINDEX_OBSERVE_BARE_PROMPTS: 'false',  // 'true' restores one observer call per user prompt; 'false' carries the prompt on the next tool event's call
-    MEMINDEX_HOOK_FAIL_LOUD_THRESHOLD: '3',  // After N consecutive worker-unreachable hook invocations, show the worker-outage notice once per session (never blocks; plan-17)
-    MEMINDEX_REDACT_ENABLED: 'false',                   // Opt-in auto-redaction of common secret patterns (see docs/public/usage/auto-redaction.mdx)
-    MEMINDEX_REDACT_DISABLED_BUILTINS: '',              // CSV of built-in pattern names to disable, e.g. 'jwt,slack_token'
-    MEMINDEX_REDACT_CUSTOM_PATTERNS: '[]',              // JSON array of { name, regex } objects
-    MEMINDEX_REDACT_LOG_MATCHES: 'false',               // Log pattern,count per invocation (no payload)
-    MEMINDEX_EXCLUDED_PROJECTS: '',  // Comma-separated glob patterns for excluded project paths
-    MEMINDEX_PROJECT_ENVIRONMENTS: '[]',  // JSON array of {"name","patterns"}: directories matching an environment's globs share one project named after it
-    MEMINDEX_FOLDER_MD_EXCLUDE: '[]',  // JSON array of folder paths to exclude from CLAUDE.md generation
-    MEMINDEX_FOLDER_MD_SKELETON_DENYLIST: '[]',  // #2400 — JSON array of glob patterns; when a folder matches AND its generated CLAUDE.md would be empty/skeleton, skip injection (avoids polluting non-content dirs with empty skeletons). Default [] preserves existing behavior.
-    MEMINDEX_SEMANTIC_INJECT: 'false',             // Inject relevant past observations on every UserPromptSubmit (experimental, disabled by default)
-    MEMINDEX_SEMANTIC_INJECT_LIMIT: '5',           // Top-N most relevant observations to inject per prompt
-    MEMINDEX_SEMANTIC_INJECT_FORMAT: 'narrative',  // 'narrative' = title + full narrative per match; 'index' = id + title + subtitle, expanded via get_observations
-    MEMINDEX_TIER_ROUTING_ENABLED: 'true',         // Route observations to models by complexity
-    MEMINDEX_TIER_SIMPLE_MODEL: 'haiku', // Portable tier alias — works across Direct API, Bedrock, Vertex, Azure (see #1463)
-    MEMINDEX_TIER_SUMMARY_MODEL: '',                // Empty = use default model for summaries
-    MEMINDEX_TIER_FAST_MODEL: 'haiku',              // #2289 — $TIER:fast resolves here (portable alias)
-    MEMINDEX_TIER_SMART_MODEL: 'sonnet',            // #2289 — $TIER:smart resolves here (portable alias)
-    MEMINDEX_CHROMA_ENABLED: 'true',         // Set to 'false' to disable Chroma and use SQLite-only search
-    MEMINDEX_CHROMA_MODE: 'local',           // 'local' uses persistent chroma-mcp via uvx, 'remote' connects to existing server
+    MEMINDEX_MAX_CONCURRENT_AGENTS: '2',
+    MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS: '400000',
+    MEMINDEX_OBSERVER_CONTEXT_WINDOW: '',
+    MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS: '4096',
+    MEMINDEX_OBSERVE_BARE_PROMPTS: 'false',
+    MEMINDEX_HOOK_FAIL_LOUD_THRESHOLD: '3',
+    MEMINDEX_REDACT_ENABLED: 'false',
+    MEMINDEX_REDACT_DISABLED_BUILTINS: '',
+    MEMINDEX_REDACT_CUSTOM_PATTERNS: '[]',
+    MEMINDEX_REDACT_LOG_MATCHES: 'false',
+    MEMINDEX_EXCLUDED_PROJECTS: '',
+    MEMINDEX_PROJECT_ENVIRONMENTS: '[]',
+    MEMINDEX_FOLDER_MD_EXCLUDE: '[]',
+    MEMINDEX_FOLDER_MD_SKELETON_DENYLIST: '[]',
+    MEMINDEX_SEMANTIC_INJECT: 'false',
+    MEMINDEX_SEMANTIC_INJECT_LIMIT: '5',
+    MEMINDEX_SEMANTIC_INJECT_FORMAT: 'narrative',
+    MEMINDEX_TIER_ROUTING_ENABLED: 'true',
+    MEMINDEX_TIER_SIMPLE_MODEL: 'haiku',
+    MEMINDEX_TIER_SUMMARY_MODEL: '',
+    MEMINDEX_TIER_FAST_MODEL: 'haiku',
+    MEMINDEX_TIER_SMART_MODEL: 'sonnet',
+    MEMINDEX_CHROMA_ENABLED: 'true',
+    MEMINDEX_CHROMA_MODE: 'local',
     MEMINDEX_CHROMA_HOST: '127.0.0.1',
     MEMINDEX_CHROMA_PORT: '8000',
     MEMINDEX_CHROMA_SSL: 'false',
@@ -448,35 +340,21 @@ export class SettingsDefaultsManager {
     MEMINDEX_CHROMA_TENANT: 'default_tenant',
     MEMINDEX_CHROMA_DATABASE: 'default_database',
     MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: '120000',
-    MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS: '600000', // Chroma embedding/index writes can exceed the MCP SDK's 60s default
-    MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS: '5000', // Bound burst imports without changing normal live indexing
-    MEMINDEX_CHROMA_MEMORY_LIMIT_MB: '2048',  // Memory cap for the local chroma-mcp process tree; 0 turns it off
-    // Embedding function used when creating the Chroma collection. 'default' is
-    // the local all-MiniLM-L6-v2 (English-tuned). The pinned chroma-mcp also
-    // accepts 'openai', 'cohere', 'jina', 'voyageai' and 'roboflow'; those are
-    // API-backed, need the vendor's API key in the environment, and send your
-    // memory text to that vendor. Any other value is rejected. Applies to new
-    // collections only — changing it requires re-indexing.
+    MEMINDEX_CHROMA_MUTATION_TIMEOUT_MS: '600000',
+    MEMINDEX_CHROMA_MAX_PENDING_MUTATIONS: '5000',
+    MEMINDEX_CHROMA_MEMORY_LIMIT_MB: '2048',
     MEMINDEX_CHROMA_EMBEDDING_FUNCTION: 'default',
-    MEMINDEX_CHROMA_UVX_PATH: '',            // Empty = search uv's install folders, then PATH (#4195)
-    MEMINDEX_SEARCH_RECENCY_DAYS: '90',      // Date-less semantic search only ranks matches from the last N days (#4770). 0 = no window (every match eligible); an explicit dateStart/dateEnd always wins. Restart the worker after changing it
-    MEMINDEX_HOSTING_OFFER: 'true',  // The installer shows the one-line hosting offer unless this is turned off
-    MEMINDEX_LLM_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),  // Per-attempt deadline for non-streamed observer requests (retry.ts); streamed OpenRouter/OpenAI-compatible requests use a 90s idle timeout + 300s cap (streamed-chat-completion.ts)
-    MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: '90000',  // How long a streamed observer request may stay silent before it is given up (streamed-chat-completion.ts). Raise it for a self-hosted backend that queues requests; 1000 to 300000. Restart the worker after changing it
-    MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),  // Oversized-field condensation deadline (field-optimizer.ts); a request to the same backend, so the same deadline
-    // Observation TV remote broadcast. EMPTY = OFF: the read-only guard is not
-    // mounted and the worker behaves exactly as before. Set (with a non-loopback
-    // MEMINDEX_WORKER_HOST) to expose ONLY /tv, /tv.html, /stream and
-    // GET /api/observations to holders of this secret. Mint with:
-    //   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+    MEMINDEX_CHROMA_UVX_PATH: '',
+    MEMINDEX_SEARCH_RECENCY_DAYS: '90',
+    MEMINDEX_HOSTING_OFFER: 'true',
+    MEMINDEX_LLM_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),
+    MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: '90000',
+    MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),
     MEMINDEX_TV_TOKEN: '',
     MEMINDEX_GROK_BOT_AWARENESS_ENABLED: 'false',
-    // Off by default; opt-in by setting the enable flag and agent IDs.
     MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: '',
     MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'decision,bugfix,security_alert,sensitive',
     MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: '',
-    // Live Grok Bot Memory INDEX. Worker writes zz-memindex-inject.md as
-    // observations land. Default off; no-op when no Grok Bot seats exist.
     MEMINDEX_GROK_BOT_INJECT_ENABLED: 'false',
     MEMINDEX_GROK_BOT_INJECT_AGENT_IDS: '*',
     MEMINDEX_GROK_BOT_INJECT_TIER: 'episode',
@@ -489,9 +367,7 @@ export class SettingsDefaultsManager {
     MEMINDEX_GROK_BOT_INJECT_STANDING_LINE: '',
     MEMINDEX_CCS_ALIGN_ENABLED: 'false',
     MEMINDEX_CCS_ALIGN_VIEWER_IDS: 'ccs-align',
-    // Copy of the Grok needle list (D6). Same episodic needles, seat-owned cache.
     MEMINDEX_CCS_ALIGN_TRIGGER_TYPES: 'decision,bugfix,security_alert,sensitive',
-    // Phase 2 rules-shadow patch stays a Prioritizer flag, not a silent /do (D8).
     MEMINDEX_CCS_ALIGN_PATCH_SHADOWS: 'false',
     MEMINDEX_QUEUE_ENGINE: 'sqlite',
     MEMINDEX_REDIS_URL: '',
@@ -501,25 +377,22 @@ export class SettingsDefaultsManager {
     MEMINDEX_QUEUE_REDIS_PREFIX: `memindex_${process.env.MEMINDEX_WORKER_PORT ?? String(38700 + ((process.getuid?.() ?? 77) % 100))}`,
     MEMINDEX_AUTH_MODE: 'api-key',
     MEMINDEX_RUNTIME: 'worker',
-    // Phase 1a (SDK rename): canonical server settings keys. Hooks read
-    // these first; the legacy `*_BETA_*` defaults below remain so existing
-    // settings.json files still resolve correctly.
-    MEMINDEX_SERVER_URL: `http://127.0.0.1:${process.env.MEMINDEX_SERVER_PORT ?? String(38877 + ((process.getuid?.() ?? 77) % 100))}`,  // Default server runtime URL — UID-derived for multi-account isolation
-    MEMINDEX_SERVER_API_KEY: '',                          // Local hook API key, populated by installer when runtime=server
-    MEMINDEX_SERVER_PROJECT_ID: '',                       // Default Postgres project_id used by hooks when runtime=server
-    MEMINDEX_SERVER_BETA_URL: `http://127.0.0.1:${process.env.MEMINDEX_SERVER_PORT ?? String(38877 + ((process.getuid?.() ?? 77) % 100))}`,  // Legacy server-beta runtime URL — UID-derived for multi-account isolation
-    MEMINDEX_SERVER_BETA_API_KEY: '',                     // Legacy local hook API key (read as fallback when MEMINDEX_SERVER_API_KEY unset)
-    MEMINDEX_SERVER_BETA_PROJECT_ID: '',                  // Legacy Postgres project_id (read as fallback when MEMINDEX_SERVER_PROJECT_ID unset)
-    MEMINDEX_DEDUP_ENABLED: 'false',                      // #3038 — opt-in; Tier-0 exact auto-merge + Tier-1 review-only candidates
-    MEMINDEX_DEDUP_COSINE_THRESHOLD: '0.80',             // empirical near-dup sweet spot for short titles (F1≈0.95)
-    MEMINDEX_DEDUP_IDF_VETO_DF: '10',                   // token in <=10 project records vetoes the merge (Fellegi-Sunter blocking key)
-    MEMINDEX_DEDUP_MIN_SHARED_TOKENS: '2',             // >=2 shared tokens before cosine (kills sparse-vector noise)
-    MEMINDEX_DEDUP_MIN_PROJECT_DOCS: '10',            // cold-start gate: IDF unreliable below ~10 docs/project
-    MEMINDEX_DEDUP_MAX_SCAN: '2000',                  // per-insert candidate-scan cap (logged when exceeded)
-    MEMINDEX_DEDUP_MAX_BACKFILL_ROWS: '50000',        // dedup-scan skips a project with more rows than this (memory safety)
-    MEMINDEX_TOOL_USES_RETENTION_DAYS: '0',           // 0 = keep forever (default); N = purge linked tool_uses older than N days at worker start
-    MEMINDEX_WORKER_AUTOSTART: 'true',                    // 'false' = the worker is managed externally: hooks, the MCP server and `start` use a running worker but never launch, kill or recycle one.
-    MEMINDEX_PROJECT_NAME_SOURCE: 'path',                 // 'path' (default) = folder/git-root basename; 'git-remote' = stable org/repo slug from the git `origin` URL (survives directory renames). Opt-in; default preserves existing behavior.
+    MEMINDEX_SERVER_URL: `http://127.0.0.1:${process.env.MEMINDEX_SERVER_PORT ?? String(38877 + ((process.getuid?.() ?? 77) % 100))}`,
+    MEMINDEX_SERVER_API_KEY: '',
+    MEMINDEX_SERVER_PROJECT_ID: '',
+    MEMINDEX_SERVER_BETA_URL: `http://127.0.0.1:${process.env.MEMINDEX_SERVER_PORT ?? String(38877 + ((process.getuid?.() ?? 77) % 100))}`,
+    MEMINDEX_SERVER_BETA_API_KEY: '',
+    MEMINDEX_SERVER_BETA_PROJECT_ID: '',
+    MEMINDEX_DEDUP_ENABLED: 'false',
+    MEMINDEX_DEDUP_COSINE_THRESHOLD: '0.80',
+    MEMINDEX_DEDUP_IDF_VETO_DF: '10',
+    MEMINDEX_DEDUP_MIN_SHARED_TOKENS: '2',
+    MEMINDEX_DEDUP_MIN_PROJECT_DOCS: '10',
+    MEMINDEX_DEDUP_MAX_SCAN: '2000',
+    MEMINDEX_DEDUP_MAX_BACKFILL_ROWS: '50000',
+    MEMINDEX_TOOL_USES_RETENTION_DAYS: '0',
+    MEMINDEX_WORKER_AUTOSTART: 'true',
+    MEMINDEX_PROJECT_NAME_SOURCE: 'path',
   };
 
   static getAllDefaults(): SettingsDefaults {
@@ -534,10 +407,6 @@ export class SettingsDefaultsManager {
     return value;
   }
 
-  // 'localhost' resolves IPv6-first on modern Windows resolvers while
-  // server.listen(port, 'localhost') binds ::1 only, so the hook client and
-  // the worker can land on different loopback families (#2992). Pin the
-  // documented IPv4 loopback so every consumer of the setting agrees.
   private static normalizeWorkerHost(host: string): string {
     return host === 'localhost' ? '127.0.0.1' : host;
   }
@@ -574,11 +443,7 @@ export class SettingsDefaultsManager {
         if (!options.readOnly) {
           try {
             writeJsonFileAtomic(settingsPath, defaults, { mode: 0o600 });
-            // A fresh file already holds the raised deadlines: nothing to move.
             for (const raised of RAISED_DEADLINE_DEFAULTS) markRaisedDefaultDone(settingsPath, raised);
-            // stderr, never stdout: this fires on the first boot in a fresh data
-            // dir, and CLI commands like `start` promise machine-readable JSON
-            // on stdout to the hook framework.
             console.warn('[SETTINGS] Created settings file with defaults:', settingsPath);
           } catch (error: unknown) {
             console.warn('[SETTINGS] Failed to create settings file, using in-memory defaults:', settingsPath, error instanceof Error ? error.message : String(error));
@@ -590,29 +455,18 @@ export class SettingsDefaultsManager {
       const settingsData = readFileSync(settingsPath, 'utf-8');
       const settings = parseJsonWithBom<Record<string, any>>(settingsData);
 
-      // Where memindex's keys live: the same rule every settings writer uses
-      // (settings-document.ts), so a value written anywhere is read back here.
       const settingsRoot: Record<string, any> = settingsTarget(settings);
       const hasNestedEnv = settingsRoot !== settings;
-      // Settings files written under AGENT_MEM_* or upstream's CLAUDE_MEM_* keys
-      // fill in any MEMINDEX_* key the file does not set.
       let flatSettings: Record<string, any> = withLegacySettingKeys(settingsRoot);
-      // Stale root MEMINDEX_* copies beside a wrapped document are not the
-      // user's peers: they are never kept, and never block the flatten below.
       const writableRoot = withoutStaleRootCopies(settings);
       const hasPeerRootKeys = hasNestedEnv && Object.keys(writableRoot).some((key) => key !== 'env');
       if (hasNestedEnv) {
-        // A legacy file containing only `{ env: {...} }` can be flattened
-        // safely. If it also contains peer root keys (hooks, permissions,
-        // theme, etc.), retain the wrapper: flattening would destroy user data.
         if (!hasPeerRootKeys && !options.readOnly) {
           try {
             writeJsonFileAtomic(settingsPath, flatSettings, { mode: 0o600 });
-            // stderr, never stdout — same JSON-on-stdout contract as above.
             console.warn('[SETTINGS] Migrated settings file from nested to flat schema:', settingsPath);
           } catch (error: unknown) {
             console.warn('[SETTINGS] Failed to auto-migrate settings file:', settingsPath, error instanceof Error ? error.message : String(error));
-            // Continue with in-memory migration even if write fails
           }
         }
       }
@@ -631,14 +485,12 @@ export class SettingsDefaultsManager {
               hasPeerRootKeys ? { ...writableRoot, env: flatSettings } : flatSettings,
               { mode: 0o600 },
             );
-            // stderr, never stdout — same JSON-on-stdout contract as above.
             console.warn(
               `[SETTINGS] Migrated OpenRouter model off the retired default ${retiredModel} to ${this.DEFAULTS.MEMINDEX_OPENROUTER_MODEL}:`,
               settingsPath,
             );
           } catch (error: unknown) {
             console.warn('[SETTINGS] Failed to migrate the retired OpenRouter model:', settingsPath, error instanceof Error ? error.message : String(error));
-            // Continue with the in-memory migration even if the write fails
           }
         }
       }
@@ -662,14 +514,11 @@ export class SettingsDefaultsManager {
               { mode: 0o600 },
             );
             markRaisedDefaultDone(settingsPath, raised);
-            // stderr, never stdout — same JSON-on-stdout contract as above.
             console.warn(
               `[SETTINGS] Migrated ${raised.key} off the old ${raised.legacy}ms default to ${this.DEFAULTS[raised.key]}ms:`,
               settingsPath,
             );
           } catch (error: unknown) {
-            // Continue with the in-memory migration even if the write fails; with
-            // no marker, the next load tries the rewrite again.
             const reported = `${raised.key}\0${settingsPath}`;
             if (!raisedDefaultFailuresReported.has(reported)) {
               raisedDefaultFailuresReported.add(reported);

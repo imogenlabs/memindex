@@ -22,7 +22,6 @@ describe('self-hosted runner fork protection', () => {
 
       it(`${file}: ${id} rejects fork pull requests before scheduling a runner`, () => {
         const condition = job.if?.trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '');
-        // Existing conditions must be ANDed with the parenthesized guard.
         expect(condition === guard || (
           condition?.startsWith(`(${guard}) && (`) && condition.endsWith(')')
         )).toBe(true);

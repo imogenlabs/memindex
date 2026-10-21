@@ -31,11 +31,9 @@ def snapshot(outdir, live=None):
                                 f"(set MEMINDEX_DATA_DIR if it lives elsewhere)")
     os.makedirs(outdir, exist_ok=True)
     snap = os.path.join(outdir, SNAPSHOT_FILE)
-    for ext in ("", "-wal", "-shm", "-journal"):  # drop a stale snapshot from an earlier run
+    for ext in ("", "-wal", "-shm", "-journal"):
         if os.path.exists(snap + ext):
             os.remove(snap + ext)
-    # copied from weekly_report.py:17
-    # src = sqlite3.connect(f"file:{LIVE}?mode=ro", uri=True); dst = sqlite3.connect(SNAP); src.backup(dst); dst.close(); src.close()
     src = sqlite3.connect(f"file:{live}?mode=ro", uri=True)
     try:
         dst = sqlite3.connect(snap)

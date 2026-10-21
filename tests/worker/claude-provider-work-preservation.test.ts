@@ -2,22 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, mock, spyOn } fr
 import type { ActiveSession } from '../../src/services/worker-types.js';
 import * as observerHealth from '../../src/shared/observer-health.js';
 
-// Buffered work is preserved across SDK stream failure and recycle.
-//
-// These probes drive the real ClaudeProvider, SessionManager and
-// SessionMessageBuffer against a fake SDK that pulls the prompt stream eagerly
-// (the harness style of claude-provider-response-pacing.test.ts), and then run
-// the real GeneratorExitHandler on the reason the run left behind. Each probe
-// asserts an observable outcome — claims released, pending count intact,
-// abort reason in a preserved category, the session not finalized, no
-// generator left hanging — never the mechanism that implements it.
-//
-// Before releaseClaimedBatchForTransportExit, ClaudeProvider named no reason
-// and released no claim when the SDK stream ended or threw a transient fault,
-// so the exit reached GeneratorExitHandler as null and the buffer was
-// finalized away. A non-transient error and a throw from response processing
-// are left to the runner, which books them in observer health.
-
 const actualAgentSdk = { ...(await import('@anthropic-ai/claude-agent-sdk')) };
 const actualFindClaude = { ...(await import('../../src/shared/find-claude-executable.js')) };
 const actualEnvManager = { ...(await import('../../src/shared/EnvManager.js')) };
@@ -39,7 +23,6 @@ class FakeSdk {
     void this.pump(prompt);
   }
 
-  /** Pull the next prompt the moment the previous one has been taken, as the real SDK does. */
   private async pump(prompt: AsyncIterable<any>): Promise<void> {
     const iterator = prompt[Symbol.asyncIterator]();
     while (true) {
@@ -58,13 +41,11 @@ class FakeSdk {
     return this.inputDone;
   }
 
-  /** One complete turn: a text frame and the success result that closes it. */
   answer(text: string): void {
     this.textFrame(text);
     this.result();
   }
 
-  /** A text frame on its own: the turn is still open until a result arrives. */
   textFrame(text: string): void {
     this.push({ type: 'assistant', message: { content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 2 } } });
   }
@@ -73,23 +54,19 @@ class FakeSdk {
     this.push({ type: 'result', subtype: 'success', is_error: false, usage: { input_tokens: 10, output_tokens: 2 } });
   }
 
-  /** A turn that failed before emitting any text. */
   failTurn(): void {
     this.push({ type: 'result', subtype: 'error_during_execution', is_error: true });
   }
 
-  /** Any other SDK frame (system init, rate_limit_event). */
   frame(message: Record<string, unknown>): void {
     this.push(message);
   }
 
-  /** The output iterator throws: the child died, the socket closed. */
   fail(error: Error): void {
     this.failure = error;
     this.wakeStream?.();
   }
 
-  /** The output iterator ends cleanly. */
   end(): void {
     this.ended = true;
     this.wakeStream?.();
@@ -117,7 +94,6 @@ class FakeSdk {
     for (const waiter of waiters) waiter();
   }
 
-  /** Resolve once `predicate` holds, failing the probe instead of hanging bun. */
   async until(predicate: () => boolean, label: string, timeoutMs = 2_000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
     while (!predicate()) {
@@ -149,7 +125,6 @@ mock.module('../../src/shared/find-claude-executable.js', () => ({
 mock.module('../../src/shared/EnvManager.js', () => ({
   ...actualEnvManager,
   buildIsolatedEnvWithFreshOAuth: async () => ({ PATH: process.env.PATH ?? '' }),
-  // Not an API key: the subscription quota guard applies.
   getAuthMethodDescription: () => 'test-auth',
 }));
 
@@ -264,7 +239,6 @@ function createHarness(backlog: number) {
     sessionManager,
     provider,
     pending: () => buffer.getPendingCount(SESSION_ID),
-    /** The real post-exit decision on the reason the run left behind. */
     exit: async () => {
       await handleGeneratorExit(session, session.abortReason ?? null, {
         sessionManager,
@@ -289,7 +263,6 @@ async function sdkStarted(timeoutMs = 5_000): Promise<FakeSdk> {
   return currentSdk;
 }
 
-/** Give an unpaced feed every chance to run ahead before asserting it did not. */
 function settle(ms = 30): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -301,7 +274,6 @@ function withTimeout<T>(promise: Promise<T>, label: string, ms = 2_000): Promise
   ]);
 }
 
-/** Drive a generation through its init turn and the claim of the first observation. */
 async function claimFirstObservation(h: ReturnType<typeof createHarness>) {
   const run = h.provider.startSession(h.session);
   await sdkStarted();
@@ -322,14 +294,11 @@ beforeEach(() => {
   liveSessions = [];
   resetQuotaCooldownsForTesting();
   resetDependencyStatusesForTesting();
-  // A separate init turn makes "init failed" and "between turns" expressible.
   previousObserveBarePrompts = process.env.MEMINDEX_OBSERVE_BARE_PROMPTS;
   process.env.MEMINDEX_OBSERVE_BARE_PROMPTS = 'true';
 });
 
 afterEach(() => {
-  // Release any generator still parked (on the pacer, or in the drain) so
-  // nothing outlives the probe that left it there.
   for (const session of liveSessions) session.abortController.abort();
   if (previousObserveBarePrompts === undefined) delete process.env.MEMINDEX_OBSERVE_BARE_PROMPTS;
   else process.env.MEMINDEX_OBSERVE_BARE_PROMPTS = previousObserveBarePrompts;
@@ -344,7 +313,6 @@ describe('work preservation — a failed result frame', () => {
     sdk().failTurn();
     await sdk().until(() => sdk().prompts.length >= 3, 're-sent observation');
     expect(sdk().prompts[2]).toContain('step 0');
-    // The same message, claimed again, and still in the buffer.
     expect(h.session.claimedMessageIds).toEqual([claimedId]);
     expect(h.pending()).toBe(1);
 
@@ -427,14 +395,11 @@ describe('work preservation — the SDK stream ends or breaks', () => {
     const h = createHarness(1);
     liveSessions.push(h.session);
     const { run } = await claimFirstObservation(h);
-    // The skip sentinel acknowledges the batch; make that acknowledgement fail.
     h.sessionManager.confirmClaimedMessages = async () => { throw new Error('storage exploded'); };
 
     sdk().answer(SKIP_REPLY);
     await expect(withTimeout(run, 'startSession after processing throw')).rejects.toThrow('storage exploded');
 
-    // No reason named: the runner books it in observer health, as on main,
-    // instead of resending a batch storage keeps refusing.
     expect(h.session.abortReason ?? null).toBeNull();
     expect(h.session.consecutiveSdkStreamExits ?? 0).toBe(0);
   });
@@ -503,7 +468,7 @@ describe('work preservation — the SDK stream ends or breaks', () => {
     await sdk().until(() => sdk().prompts.length >= 1, 'init prompt');
     sdk().answer(SKIP_REPLY);
     await settle();
-    expect(sdk().inputFinished).toBe(false); // parked in the drain, waiting for work
+    expect(sdk().inputFinished).toBe(false);
 
     sdk().end();
     await withTimeout(run, 'startSession after between-turn EOF');
@@ -534,7 +499,6 @@ describe('work preservation — ordering and durable state', () => {
     liveSessions.push(h.session);
     const { run } = await claimFirstObservation(h);
 
-    // A text frame alone does not close the turn: no further message is claimed.
     sdk().textFrame(SKIP_REPLY);
     await settle();
     expect(sdk().prompts.length).toBe(2);
@@ -543,7 +507,6 @@ describe('work preservation — ordering and durable state', () => {
     sdk().result();
     await sdk().until(() => sdk().prompts.length >= 3, 'second observation');
     await settle();
-    // Exactly one more claim per answered turn, never a burst.
     expect(sdk().prompts.length).toBe(3);
     expect(sdk().prompts[2]).toContain('step 1');
     expect(h.session.claimedMessageIds.length).toBe(1);
@@ -570,7 +533,6 @@ describe('work preservation — ordering and durable state', () => {
       const outcome = await h.exit();
       expect(outcome).toEqual({ finalized: 0, sessionKept: true, pending: 1 });
 
-      // The next generation re-yields the message the guard interrupted.
       h.session.abortController = new AbortController();
       const next = h.sessionManager.getMessageIterator(SESSION_ID);
       const reclaimed = await withTimeout(next.next(), 'reclaim after quota guard');
@@ -627,13 +589,11 @@ describe('work preservation — ordering and durable state', () => {
       await sdkStarted();
       await sdk().until(() => sdk().prompts.length >= 1, 'init prompt');
 
-      // Before the SDK says anything: the carried id is reset in memory only.
       expect(session.memorySessionId).toBeNull();
       expect(store.getSessionById(sessionDbId)?.memory_session_id).toBe(oldMemorySessionId);
       expect(store.getObservationById(stored.observationIds[0])?.memory_session_id).toBe(oldMemorySessionId);
       expect(store.getSummaryForSession(oldMemorySessionId)?.request).toBe('Preserve durable memory');
 
-      // The fresh process announces its own id; the durable rows stay keyed.
       sdk().frame({ type: 'system', subtype: 'init', session_id: 'memory-after-recycle' });
       await settle();
       const registered = store.getSessionById(sessionDbId)?.memory_session_id;
@@ -686,7 +646,6 @@ describe('work preservation — a generator that throws, seen from the runner', 
     return { routes, session, sessionManager, finalizeCalls: () => finalizeCalls };
   }
 
-  /** The routes with the REAL ClaudeProvider as the Claude agent, over a real buffer. */
   async function buildRoutesWithRealProvider(sessionDbId: number) {
     const dbManager = {
       getSessionById: () => ({
@@ -732,7 +691,6 @@ describe('work preservation — a generator that throws, seen from the runner', 
   }
 
   it('an Invalid API key status line is booked as the refused credential it is, not paused as transport', async () => {
-    // Captured at booking time, before the runner's finally consumes abortReason.
     const booked: Array<{ args: unknown[]; abortReason: string | null; claimed: number[] }> = [];
     const { routes, session, sessionManager, finalizeCalls } = await buildRoutesWithRealProvider(6109);
     liveSessions.push(session);
@@ -748,7 +706,6 @@ describe('work preservation — a generator that throws, seen from the runner', 
       const claimedId = session.claimedMessageIds[0];
       expect(claimedId).toBeDefined();
 
-      // The CLI's own auth-failure status line, mid-batch.
       sdk().frame({
         type: 'assistant',
         error: 'authentication_failed',
@@ -757,14 +714,11 @@ describe('work preservation — a generator that throws, seen from the runner', 
       await withTimeout(session.generatorPromise ?? Promise.resolve(), 'generator chain after auth failure');
       await settle(5);
 
-      // Booked with the provider's words; the provider named no reason and
-      // released nothing — a bad key is not a transport fault to retry.
       expect(booked).toHaveLength(1);
       expect(booked[0].args[0]).toBe('claude');
       expect(String(booked[0].args[1])).toContain('Invalid API key');
       expect(booked[0].abortReason).toBeNull();
       expect(booked[0].claimed).toEqual([claimedId]);
-      // A booked failure is finalized, not re-queued.
       expect(finalizeCalls()).toBe(1);
       expect(sessionManager.getSession(session.sessionDbId)).toBeUndefined();
     } finally {

@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { getMigrations } from 'better-auth/db/migration';
@@ -30,7 +28,6 @@ describe('team server Better Auth setup', () => {
       database, plugins: [apiKey(), organization({ teams: { enabled: true } })],
     });
     await migrations.runMigrations();
-    // Use the previous configuration to create an already-issued key.
     const legacyAuth = betterAuth({ database, baseURL: 'https://auth.example.test', plugins: [apiKey()] });
     const context = await legacyAuth.$context;
     const user = await context.internalAdapter.createUser({
@@ -56,8 +53,6 @@ describe('team server Better Auth setup', () => {
     if (serverUrl === undefined) delete process.env.MEMINDEX_SERVER_URL;
     else process.env.MEMINDEX_SERVER_URL = serverUrl;
     database = new Database(':memory:');
-    // Better Auth checks the schema as soon as it is constructed. Prepare the
-    // disposable database first, including the plugin-owned tables.
     const migrations = await getMigrations({
       database,
       plugins: [apiKey(), organization({ teams: { enabled: true } })],
@@ -68,7 +63,6 @@ describe('team server Better Auth setup', () => {
 
     expect(auth.options.baseURL).toBe(baseURL);
     expect(auth.options.basePath).toBe('/api/auth');
-    // These APIs must be installed for team setup and key issuance to work.
     expect(auth.api.createOrganization).toBeFunction();
     expect(auth.api.createTeam).toBeFunction();
     expect(auth.api.createApiKey).toBeFunction();

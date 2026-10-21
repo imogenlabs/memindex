@@ -20,7 +20,6 @@ input.on('line', line => {
       uuid: '00000000-0000-4000-8000-000000000002', message: { id: 'owned-message', type: 'message', role: 'assistant',
         model: 'claude-haiku-4-5-20251001', content: [{ type: 'text', text }],
         stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 20 } } };
-    // A proxy behind ANTHROPIC_BASE_URL can leave the served model out of the frame.
     if (process.argv.includes('--omit-model')) delete assistant.message.model;
     emit(assistant);
     emit({ type: 'result', subtype: 'success', session_id: 'owned-sdk-memory', uuid: '00000000-0000-4000-8000-000000000003',

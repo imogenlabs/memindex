@@ -12,17 +12,6 @@ const TREE_SITTER_CLI_INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
 
 export type TreeSitterCliProvisioningOutcome = 'no-package' | 'already-usable' | 'provisioned';
 
-/**
- * Claude Code installs a marketplace plugin's node_modules with lifecycle
- * scripts off, and the Setup hook never fires on install or update, so no
- * install step downloads the tree-sitter CLI for marketplace users:
- * smart_search, smart_outline and smart_unfold cannot parse, and the File Read
- * Gate stays off. The worker is the one long-lived process every install
- * starts, so it provisions its own plugin root. A root without the
- * tree-sitter-cli package (a source checkout, a host copy without
- * node_modules) has nothing to provision. `pinnedSha256ForVersion` exists for
- * tests; callers pass none.
- */
 export async function provisionTreeSitterCliForPluginRoot(
   pluginRoot: string,
   pinnedSha256ForVersion: (version: string) => string | undefined = pinnedTreeSitterExecutableSha256,

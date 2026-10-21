@@ -1,14 +1,3 @@
-/**
- * Closed-set skill identity for skill_invoked telemetry.
- *
- * First-party ids are pinned to plugin/skills/<name>/. Sibling copies of the
- * same skill (cursor / cowork / grok-bot mem-search) collapse to that one
- * id. Third-party names never leave the machine — they become skill_id other
- * with skill_source third_party.
- *
- * Pure module: no I/O, never throws, never returns caller-supplied free text.
- */
-
 export const FIRST_PARTY_SKILL_IDS = [
   'agent-cost-report',
   'babysit',
@@ -49,16 +38,6 @@ const OTHER_SKILL: SkillClassification = {
   skill_source: 'third_party',
 };
 
-/**
- * Normalize a host-supplied skill token to a closed allowlist id.
- *
- * - Non-strings / empty → other + third_party
- * - Trim + lowercase
- * - Strip a leading `/` so slash tokens and Skill names share a path
- * - If the token contains `:`, keep the last segment (`memindex:mem-search`
- *   and `cowork:mem-search` both become `mem-search`)
- * - Never return the original string
- */
 export function classifySkillId(raw: unknown): SkillClassification {
   const token = normalizeSkillToken(raw);
   if (!token) return OTHER_SKILL;
@@ -68,22 +47,12 @@ export function classifySkillId(raw: unknown): SkillClassification {
   return OTHER_SKILL;
 }
 
-/**
- * Skill tool hosts put the skill name on `tool_input.skill`. Anything else
- * (including SlashCommand) is out of scope here — slash mapping is
- * `firstPartySkillFromSlashPrompt`.
- */
 export function skillNameFromToolInput(toolName: string, toolInput: unknown): unknown {
   if (toolName !== 'Skill') return undefined;
   if (!toolInput || typeof toolInput !== 'object') return undefined;
   return (toolInput as { skill?: unknown }).skill;
 }
 
-/**
- * Leading `/token` of a user prompt, only when it is a first-party skill.
- * Unknown `/foo` returns null so the session-init path emits nothing (and
- * never a third-party name). The rest of the prompt is ignored.
- */
 export function firstPartySkillFromSlashPrompt(prompt: unknown): FirstPartySkillId | null {
   if (typeof prompt !== 'string') return null;
   const trimmed = prompt.trimStart();

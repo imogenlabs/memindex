@@ -27,7 +27,6 @@ describe('MEMINDEX_WELCOME_HINT_ENABLED default', () => {
     try {
       rmSync(tempDir, { recursive: true, force: true });
     } catch {
-      // Ignore cleanup errors
     }
   });
 

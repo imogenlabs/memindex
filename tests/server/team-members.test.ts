@@ -1,12 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Member management through the real server. Invite, accept, list,
-// change role, remove; the last-owner rule; "you can only touch roles up to
-// your own"; a role change or removal applying to the very next request; and
-// an audit row, with who did it, for every one of those and for keys.
-//
-// Postgres-gated like the other server tests: set MEMINDEX_TEST_POSTGRES_URL.
-
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -65,7 +56,6 @@ describe('team members', () => {
     return { id: team.id, projectId: project.id, ownerKey: key.raw, ownerId };
   }
 
-  /** Invite and accept through the API; returns the new member's id and key. */
   async function join(team: Team, role: TeamRole, inviterKey = team.ownerKey): Promise<{ userId: string; key: string; keyId: string }> {
     const email = `m-${randomUUID().slice(0, 8)}@example.com`;
     const invited = await call('POST', '/v1/members/invites', inviterKey, { email, role });
@@ -133,7 +123,6 @@ describe('team members', () => {
     const expiresIn = Date.parse(invited.json.invite.expiresAt) - Date.now();
     expect(expiresIn).toBeGreaterThan(47 * 3600_000);
     expect(expiresIn).toBeLessThanOrEqual(48 * 3600_000);
-    // Only the hash is stored.
     const stored = await dbPool.query('SELECT token_hash FROM team_invites WHERE email = $1', [email]);
     expect(JSON.stringify(stored.rows)).not.toContain(invited.json.token);
 
@@ -190,7 +179,6 @@ describe('team members', () => {
     const team = await newTeam();
     const admin = await join(team, 'admin');
     const m = await join(team, 'member');
-    // A second key for the same member, minted through the API by an admin.
     const extra = newApiKey();
     await repos.auth.createApiKey({ keyHash: extra.hash, teamId: team.id, actorId: m.userId, scopes: ['memories:read'] });
     expect((await read(team, m.key)).status).toBe(200);
@@ -208,7 +196,6 @@ describe('team members', () => {
     const revokedAudit = await auditRows(team.id, 'api_key.revoked');
     expect(revokedAudit.map(a => a.resource_id).sort()).toEqual([...removed.json.revokedKeyIds].sort());
     expect(revokedAudit.every(a => a.actor_id === admin.userId)).toBe(true);
-    // Removing again finds nobody.
     expect((await call('DELETE', `/v1/members/${encodeURIComponent(m.userId)}`, admin.key)).status).toBe(404);
   });
 
@@ -220,11 +207,8 @@ describe('team members', () => {
     const third = await call('POST', '/v1/members/invites', team.ownerKey, { email, role: 'member' });
     expect([first.status, second.status, third.status]).toEqual([201, 201, 201]);
     expect((await call('POST', '/v1/invites/accept', null, { token: first.json.token })).status).toBe(201);
-    // Joining spent the other open invites.
     expect((await call('POST', '/v1/invites/accept', null, { token: second.json.token })).status).toBe(404);
-    // An invite made after joining is refused, so none can be open at removal...
     expect((await call('POST', '/v1/members/invites', team.ownerKey, { email, role: 'member' })).status).toBe(409);
-    // ...but if one were (written straight to the table), removal spends it.
     await dbPool.query(
       `INSERT INTO team_invites (id, team_id, token_hash, email, role, invited_by, expires_at)
        VALUES ($1, $2, $3, $4, 'member', 'test', now() + interval '1 day')`,
@@ -253,7 +237,6 @@ describe('team members', () => {
     expect((await call('PATCH', `/v1/members/${encodeURIComponent(demotedAdmin.userId)}`, team.ownerKey, { role: 'member' })).status).toBe(200);
     expect((await call('POST', '/v1/invites/accept', null, { token: fromRemoved })).status).toBe(404);
     expect((await call('POST', '/v1/invites/accept', null, { token: fromDemoted })).status).toBe(404);
-    // Refused without being spent: promoted back, the sender's invite works again.
     expect((await call('PATCH', `/v1/members/${encodeURIComponent(demotedAdmin.userId)}`, team.ownerKey, { role: 'admin' })).status).toBe(200);
     expect((await call('POST', '/v1/invites/accept', null, { token: fromDemotedAgain })).status).toBe(201);
     const admins = await dbPool.query(`SELECT count(*)::int AS n FROM team_members WHERE team_id = $1 AND role = 'admin'`, [team.id]);
@@ -279,8 +262,6 @@ describe('team members', () => {
       call('PATCH', `/v1/members/${encodeURIComponent(second.userId)}`, team.ownerKey, { role: 'member' }),
       call('PATCH', `/v1/members/${encodeURIComponent(team.ownerId)}`, second.key, { role: 'member' }),
     ]);
-    // One wins. The loser was either refused as the last owner, or refused by
-    // the guard because the winner had already demoted it.
     expect([a.status, b.status].filter(s => s === 200)).toHaveLength(1);
     const owners = await dbPool.query(`SELECT count(*)::int AS n FROM team_members WHERE team_id = $1 AND role = 'owner'`, [team.id]);
     expect(owners.rows[0].n).toBe(1);
@@ -298,7 +279,6 @@ describe('team members', () => {
     const ownerKeyId = (await dbPool.query('SELECT id FROM api_keys WHERE actor_id = $1', [team.ownerId])).rows[0].id;
     expect((await call('DELETE', `/v1/keys/${ownerKeyId}`, admin.key)).status).toBe(403);
     expect((await read(team, team.ownerKey)).status).toBe(200);
-    // Within their rank they can act.
     expect((await call('PATCH', `/v1/members/${encodeURIComponent(m.userId)}`, admin.key, { role: 'admin' })).status).toBe(200);
     expect((await call('POST', '/v1/members/invites', admin.key, { email: `ok-${randomUUID().slice(0, 6)}@example.com`, role: 'admin' })).status).toBe(201);
   });
@@ -319,7 +299,6 @@ describe('team members', () => {
 
     expect((await call('DELETE', `/v1/keys/${m.keyId}`, admin.key)).status).toBe(200);
     expect((await read(team, m.key)).status).toBe(403);
-    // The member stays; only that key is gone.
     expect((await call('GET', '/v1/members', admin.key)).json.members.map((x: { userId: string }) => x.userId)).toContain(m.userId);
     expect(await auditRows(team.id, 'api_key.revoked')).toEqual([
       expect.objectContaining({ actor_id: admin.userId, resource_id: m.keyId }),
@@ -368,7 +347,6 @@ describe('team members', () => {
     async function snapshot(teamId: string) {
       const rows = [];
       for (const table of ['team_members', 'team_invites', 'server_sessions', 'agent_events', 'observations', 'observation_generation_jobs', 'audit_log', 'api_keys']) {
-        // Authentication legitimately stamps last_used_at even on a bad request.
         rows.push((await dbPool.query(
           `SELECT to_jsonb(t) - 'last_used_at' AS row FROM ${table} t WHERE team_id = $1 ORDER BY (to_jsonb(t) - 'last_used_at')::text`, [teamId],
         )).rows);

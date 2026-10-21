@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import pg from 'pg';
 import {
@@ -45,8 +43,6 @@ describe('ProviderObservationGenerator', () => {
   let jobId: string;
 
   beforeEach(async () => {
-    // Each test gets its own schema and its own pool pinned to it, so no
-    // connection can carry an earlier test's (dropped) search_path.
     schemaName = await createIsolatedSchema(testDatabaseUrl, 'cm_phase5_gen');
     pool = poolForSchema(testDatabaseUrl, schemaName);
     client = await pool.connect();
@@ -136,8 +132,6 @@ describe('ProviderObservationGenerator', () => {
       provider,
     } as unknown as ConstructorParameters<typeof ProviderObservationGenerator>[0]);
 
-    // UnrecoverableError name is what makes BullMQ skip its remaining retry
-    // attempts instead of re-dispatching a job whose outbox row is terminal.
     const rejection = await generator.process(makeJob()).then(
       () => null,
       (error: unknown) => error as Error,
@@ -179,8 +173,6 @@ describe('ProviderObservationGenerator', () => {
       providerLabel: 'openrouter',
       generate(_context, signal) {
         receivedSignal = signal;
-        // Never resolves on its own; settles only when the signal aborts,
-        // mirroring fetch()/response.json() in the real providers.
         return new Promise((_resolve, reject) => {
           signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
         });

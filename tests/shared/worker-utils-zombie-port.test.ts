@@ -16,42 +16,13 @@ const realHealthMonitorSnapshot = { ...realHealthMonitor };
 const realPortReclaimSnapshot = { ...realPortReclaim };
 const realSupervisorSnapshot = { ...realSupervisor };
 const realSpawnSnapshot = { ...realSpawn };
-// emitDiagnostic is mocked to a collector below; restoring it in afterAll
-// keeps a silenced fail-loud path from leaking into other suites sharing this
-// process.
 const realHookIoSnapshot = { ...realHookIo };
 const realCliTelemetrySnapshot = { ...realCliTelemetry };
 
-// Two states share one signature — port occupied, no owned PID file — and
-// must NOT be conflated:
-//
-//   1. A warming worker. server.listen() runs BEFORE writePidFile(), so a
-//      worker that is mid-boot legitimately holds the port with no PID file.
-//      It becomes healthy shortly and must be waited for, not written off.
-//   2. An orphaned OS socket. Nothing behind the port will ever answer
-//      (Windows can leave a LISTEN socket owned by a dead PID). Every spawn
-//      is silently refused by the new daemon's duplicate-gate, so hooks loop
-//      forever on "worker unreachable".
-//
-// The only thing separating them is time, so the zombie diagnosis must live
-// AFTER the cold-boot wait, never before it.
-
 const spawnCalls: Array<{ command: string; args: string[] }> = [];
 let portOccupied = true;
-// Health responses to serve in order; the last entry repeats once exhausted.
-// `false` = connection refused, `true` = healthy worker.
 let healthSequence: boolean[] = [];
 
-// The pre-spawn check is the one place ensureWorkerRunning touches a real port:
-// a bind probe (classifyPortOccupancy), then a reclaim attempt when the probe
-// finds it held. Unmocked, the outcome depended on whatever held the port, and
-// the reclaim could aim at a live worker. Here the port is free, as on a clean
-// CI runner, and nothing is ever reclaimed.
-//
-// One set of probe mocks serves both entry points: infrastructure/index.js
-// re-exports HealthMonitor.js, and patching HealthMonitor.js re-links those
-// re-exports, so a mock missing from either one would fall back to the real
-// probe.
 const portProbes = {
   checkVersionMatch: () => Promise.resolve({ matches: true, pluginVersion: '13.16.0', workerVersion: '13.16.0' }),
   isPortInUse: () => Promise.resolve(portOccupied),
@@ -82,8 +53,6 @@ mock.module('../../src/shared/spawn.js', () => ({
   },
 }));
 
-// The fail-loud diagnostic goes through emitDiagnostic (stderr, never exits);
-// the user sees the same text via consumeWorkerOutageNotice's systemMessage.
 const failLoudDiagnostics: string[] = [];
 mock.module('../../src/shared/hook-io.js', () => ({
   emitDiagnostic: (line: string) => {
@@ -95,12 +64,6 @@ mock.module('../../src/services/telemetry/cli-telemetry.js', () => ({
   captureCliEvent: () => Promise.resolve(),
 }));
 
-/**
- * A port the OS just handed out and nothing holds, so no path in this test can
- * target the default worker port (38700 + uid % 100), which is the machine's
- * real worker whenever one runs. Nothing binds it for real: the port probes
- * above are mocked, so it is never raced either.
- */
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
@@ -146,13 +109,6 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
   beforeEach(async () => {
     tempDataDir = mkdtempSync(join(tmpdir(), 'memindex-zombie-port-'));
     process.env.MEMINDEX_DATA_DIR = tempDataDir;
-    // ensureWorkerRunning's pre-spawn probes share a 5 s bound that starts
-    // before it resolves the worker script. Unpinned, that resolution checks
-    // the dependency closure of every installed plugin copy on disk, and on a
-    // busy CI runner it once used the whole bound: the call returned before the
-    // cold-boot wait, so the orphaned-port diagnosis this suite checks never ran
-    //. A pinned script makes resolution one existsSync. spawnHidden
-    // is mocked above, so the file is never executed.
     const workerScript = join(tempDataDir, 'worker-service.cjs');
     writeFileSync(workerScript, '');
     process.env.MEMINDEX_WORKER_SCRIPT_PATH = workerScript;
@@ -195,15 +151,10 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
     mock.module('../../src/shared/port-reclaim.js', () => realPortReclaimSnapshot);
   });
 
-  // Regression guard for the warming-worker race: a worker that has bound the
-  // port but not yet written its PID file must be waited for and reported
-  // available, NOT short-circuited as an unrecoverable occupied port.
   it('waits for a warming worker that has bound the port but not yet written its PID file', async () => {
-    // Refused on the first probes (still booting), healthy afterwards.
     healthSequence = [false, false, true];
 
     const workerUtils = await importWorkerUtilsFresh();
-    // Every probe below targets the port this test was handed, never a live worker's.
     expect(workerUtils.getWorkerPort()).toBe(Number(process.env.MEMINDEX_WORKER_PORT));
     const result = await workerUtils.ensureWorkerRunning();
 
@@ -219,16 +170,12 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
     expect(result).toBe(false);
   }, 30000);
 
-  // The log file is not where a user looks when their prompts start getting
-  // blocked. Once the orphaned-port condition is diagnosed, the fail-loud
-  // message must name the port and the fix, not just a failure count.
   it('surfaces the port and its remediation on the fail-loud channel, not only in the log', async () => {
     healthSequence = [false];
 
     const workerUtils = await importWorkerUtilsFresh();
     expect(await workerUtils.ensureWorkerRunning()).toBe(false);
 
-    // Threshold is 3 consecutive failures before the fail-loud path fires.
     await workerUtils.recordWorkerUnreachable();
     await workerUtils.recordWorkerUnreachable();
     await workerUtils.recordWorkerUnreachable();
@@ -238,7 +185,6 @@ describe('ensureWorkerRunning — occupied port with no owned PID file', () => {
     expect(diagnostic).toContain(String(workerUtils.getWorkerPort()));
     expect(diagnostic).toContain('MEMINDEX_WORKER_PORT');
 
-    // The user-visible notice (a synchronous hook's systemMessage) names the fix too.
     const notice = await workerUtils.consumeWorkerOutageNotice('session-zombie-port');
     expect(notice).toContain(String(workerUtils.getWorkerPort()));
     expect(notice).toContain('MEMINDEX_WORKER_PORT');

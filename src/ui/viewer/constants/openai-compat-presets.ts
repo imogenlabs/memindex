@@ -1,17 +1,8 @@
-/**
- * The openai-compatible endpoint presets, as the settings modal lists them.
- *
- * The viewer bundle cannot import src/shared/openai-compat-presets.ts (the
- * viewer compiles on its own root), so this is a copy of the fields the form
- * needs. tests/shared/openrouter-settings-surface.test.ts keeps the two in
- * step: add a preset there and here together.
- */
 export interface OpenAICompatPresetOption {
   id: string;
   label: string;
   baseUrl: string;
   defaultModel: string;
-  /** Shown under the preset select when the preset needs a setting the defaults cannot cover. */
   note?: string;
 }
 
@@ -35,7 +26,6 @@ export const OPENAI_COMPAT_PRESET_OPTIONS: readonly OpenAICompatPresetOption[] =
   { id: 'custom', label: 'Custom OpenAI-compatible endpoint', baseUrl: '', defaultModel: '' },
 ];
 
-/** The preset a stored id selects: unknown or blank ids mean `custom`, as on the worker. */
 export function openAICompatPresetOption(id: string | undefined): OpenAICompatPresetOption {
   const wanted = (id ?? '').trim().toLowerCase() || 'custom';
   return OPENAI_COMPAT_PRESET_OPTIONS.find(preset => preset.id === wanted)

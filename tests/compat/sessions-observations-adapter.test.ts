@@ -1,12 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
-// Phase 9 — compat adapter tests. Two layers:
-//  1. Unit: validate the legacy → AgentEvent translation produced by the
-//     adapter when invoked through HTTP, using the same test harness as
-//     `tests/server/runtime/server-session-routes.test.ts`.
-//  2. Integration: end-to-end through compat → IngestEventsService → Postgres,
-//     checking outbox row + BullMQ enqueue captured by a fake queue.
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { Server } from '../../src/services/server/Server.js';
@@ -63,7 +54,6 @@ describe('Phase 9 compat adapters', () => {
     teamId = team.id;
     projectId = project.id;
 
-    // Team-scoped key (no project): /v1/events allowed; compat refused.
     const teamKey = newApiKey();
     apiKeyRaw = teamKey.raw;
     await storage.teams.ensureMember({ teamId: teamId, userId: 'test', role: 'owner' });
@@ -74,7 +64,6 @@ describe('Phase 9 compat adapters', () => {
       scopes: ['memories:read', 'memories:write'],
     });
 
-    // Project-scoped key (required by compat).
     const projKey = newApiKey();
     projectScopedApiKey = projKey.raw;
     await storage.teams.ensureMember({ teamId: teamId, userId: 'test', role: 'owner' });
@@ -173,7 +162,6 @@ describe('Phase 9 compat adapters', () => {
     });
     expect(response.status).toBe(200);
     const body = await response.json();
-    // Legacy clients only check `status`; new clients can read the rest.
     expect(body.status).toBe('queued');
     expect(body.observationCount).toBe(1);
     expect(typeof body.serverSessionId).toBe('string');
@@ -181,7 +169,6 @@ describe('Phase 9 compat adapters', () => {
     expect(body.transport).toBe('enqueued');
     expect(enqueuedEventJobs.length).toBe(1);
 
-    // Confirm the event row landed and references the new server_session.
     const eventRows = await client.query(
       `SELECT id, source_adapter, event_type, server_session_id, platform_source, payload
        FROM agent_events WHERE id = $1`,
@@ -207,7 +194,6 @@ describe('Phase 9 compat adapters', () => {
     );
     expect((sessionRows.rows[0] as { platform_source: string }).platform_source).toBe('claude');
 
-    // Outbox row was created.
     const outboxRows = await client.query(
       `SELECT id, source_type, source_id FROM observation_generation_jobs WHERE agent_event_id = $1`,
       [body.eventId],
@@ -257,7 +243,6 @@ describe('Phase 9 compat adapters', () => {
       [b1.serverSessionId],
     );
     expect((sessionRows.rows[0] as { platform_source: string }).platform_source).toBe('claude');
-    // Two events, two outbox rows.
     expect(enqueuedEventJobs.length).toBe(2);
   });
 
@@ -300,7 +285,6 @@ describe('Phase 9 compat adapters', () => {
   });
 
   it('POST /api/sessions/summarize ends server_session and enqueues summary job (legacy response shape)', async () => {
-    // Seed an observation first so a server_session exists for this contentSessionId.
     await authedFetch(projectScopedApiKey, '/api/sessions/observations', {
       method: 'POST',
       body: JSON.stringify({
@@ -326,7 +310,6 @@ describe('Phase 9 compat adapters', () => {
     expect(body.transport).toBe('enqueued');
     expect(enqueuedSummaryJobs.length).toBe(1);
 
-    // Confirm session ended + outbox row.
     const sessionRows = await client.query(
       `SELECT ended_at FROM server_sessions WHERE id = $1`,
       [body.serverSessionId],

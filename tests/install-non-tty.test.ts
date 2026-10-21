@@ -144,10 +144,7 @@ describe('Install Non-TTY Support', () => {
       expect(copyRegion).toContain("'.agents'");
       expect(copyRegion).toContain("'.codex-plugin'");
       expect(copyRegion).toContain("'.claude-plugin'");
-      // The manifest is trimmed to the plugin folders npm actually ships.
       expect(copyRegion).toContain('writeTrimmedMarketplaceManifest(marketplaceDir);');
-      // Root .mcp.json was dropped in #2411; the MCP manifest now ships
-      // exclusively as plugin/.mcp.json (bundled inside the 'plugin' entry).
       expect(copyRegion).toContain("'plugin'");
       expect(copyRegion).not.toContain("'.mcp.json'");
     });
@@ -157,8 +154,6 @@ describe('Install Non-TTY Support', () => {
         installSource.indexOf('const allowedTopLevelEntries = ['),
         installSource.indexOf('function copyPluginToCache'),
       );
-      // OmpHooksInstaller resolves <marketplace>/integrations/omp/hooks/memindex.ts; shipping
-      // integrations/omp/ in the npm package alone never puts it there.
       expect(copyRegion).toContain("'integrations'");
       const packageJson = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-8'));
       expect(packageJson.files).toContain('integrations/omp');
@@ -169,8 +164,6 @@ describe('Install Non-TTY Support', () => {
         installSource.indexOf('const allowedTopLevelEntries = ['),
         installSource.indexOf('function copyPluginToCache'),
       );
-      // HermesInstaller resolves <marketplace>/integrations/hermes/memindex/; shipping
-      // integrations/hermes/ in the npm package alone never puts it there.
       expect(copyRegion).toContain("'integrations'");
       const packageJson = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-8'));
       expect(packageJson.files).toContain('integrations/hermes');
@@ -194,8 +187,6 @@ describe('Install Non-TTY Support', () => {
         syncMarketplaceSource.indexOf('function getGitignoreExcludes'),
         syncMarketplaceSource.indexOf('const branch = getCurrentBranch'),
       );
-      // Root .mcp.json was dropped in #2411, so it is no longer a
-      // sync-managed override — the override mechanism itself remains.
       expect(gitignoreExcludeRegion).toContain('syncManagedFiles');
       expect(gitignoreExcludeRegion).toContain('syncManagedFiles.has(line)');
     });
@@ -272,10 +263,6 @@ describe('Install Non-TTY Support', () => {
     });
 
     it('captures Codex CLI output for install failure reporting', () => {
-      // codex is spawned through the centralized codexSpawn() helper (#2695:
-      // shell-resolved on Windows so codex.cmd is found). The helper region
-      // owns the spawnSync call; runCodex captures stdout/stderr (pipe, not
-      // inherit) for failure reporting.
       const codexSpawnRegion = codexInstallerSource.slice(
         codexInstallerSource.indexOf('export function codexSpawn'),
         codexInstallerSource.indexOf('function removeCodexAgentsMdContext'),
@@ -346,7 +333,6 @@ describe('Install Non-TTY Support', () => {
       expect(repairRegion).toContain('copyPluginToCache(version)');
       expect(repairRegion).toContain('writeInstallMarker(cacheDir, version, bunVersion, uvVersion)');
       const installCall = repairRegion.indexOf('await installPluginDependencies(cacheDir, bunPath)');
-      // `repair` exists to fix the runtime, so a failed tree-sitter download aborts it.
       const provisionCall = repairRegion.indexOf('await provisionTreeSitterCli(cacheDir, ErrorSeverity.ABORT, summary)');
       const markerWrite = repairRegion.indexOf('writeInstallMarker(cacheDir, version, bunVersion, uvVersion)');
       expect(installCall).toBeGreaterThanOrEqual(0);
@@ -416,9 +402,6 @@ describe('Install Non-TTY Support', () => {
 
   describe('runtime selection', () => {
     it('offers Server (beta) while keeping worker as the default runtime', () => {
-      // Phase 1d: installer writes the new canonical `'server'` runtime value.
-      // The legacy `'server-beta'` value is still accepted by
-      // runtime-selector.ts for existing installs, but new writes use 'server'.
       expect(installSource).toContain("value: 'server'");
       expect(installSource).toContain('Server (beta)');
       expect(installSource).toContain("initialValue: 'worker'");
@@ -426,8 +409,6 @@ describe('Install Non-TTY Support', () => {
     });
 
     it('never aborts setup over an unreadable settings.json: the installer writer quarantines it', () => {
-      // Nothing may stop the installer before the provider step; a corrupt
-      // file is moved aside and a fresh one written (#3080), never reset to {}.
       const mergeRegion = installSource.slice(
         installSource.indexOf('export function mergeSettings'),
         installSource.indexOf('type ProviderId'),
@@ -439,8 +420,6 @@ describe('Install Non-TTY Support', () => {
 
   describe('post-install Next Steps copy', () => {
     it('opens with a plain instruction, not a menu of paths', () => {
-      // The A/B framing dressed up "just start working" as a decision the user
-      // had to make on the last screen of the funnel.
       expect(installSource).toContain("styleText('bold', 'Start working.')");
       expect(installSource).not.toContain('Two paths from here:');
     });
@@ -460,9 +439,6 @@ describe('Install Non-TTY Support', () => {
     });
 
     it('keeps uninstall trivia and env-var opt-outs off the install screen', () => {
-      // Uninstall instructions do not belong on the screen that just finished
-      // installing, and opting out of the first-session hint is meaningless to
-      // someone who has not seen it yet.
       const nextStepsRegion = installSource.slice(
         installSource.indexOf('const nextSteps = '),
         installSource.indexOf("p.note(nextSteps.join"),

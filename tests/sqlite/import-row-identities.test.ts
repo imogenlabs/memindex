@@ -130,13 +130,10 @@ it('recognizes a replay after project and discovery_tokens change on the stored 
     const firstSummary = s.importSessionSummary(summary);
     const firstObservation = s.importObservation(row);
 
-    // Both columns change after a row exists, so an export taken earlier still
-    // carries the old values. A turn's real token cost is filled in later...
     s.updateDiscoveryTokens([firstObservation.id], firstSummary.id, 1234);
     expect(s.importSessionSummary(summary)).toEqual({ imported: false, id: firstSummary.id });
     expect(s.importObservation(row)).toEqual({ imported: false, id: firstObservation.id });
 
-    // ...and the cwd remap moves a session's rows to another project.
     for (const table of ['sdk_sessions', 'observations', 'session_summaries']) {
       s.db.prepare(`UPDATE ${table} SET project = ? WHERE memory_session_id = ?`).run('renamed', 'memory');
     }

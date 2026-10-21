@@ -40,7 +40,6 @@ function captureStatements(db: Database) {
   const prepare = db.prepare.bind(db);
   const spy = spyOn(db, 'prepare').mockImplementation(((...args) => {
     const statement = prepare(...args);
-    // Retain the native statements so GC cannot hide a missing finalize().
     statements.push(statement);
     return statement;
   }) as typeof db.prepare);

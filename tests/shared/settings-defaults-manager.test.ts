@@ -7,7 +7,6 @@ import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManage
 import { readFlatSettings } from '../../src/npx-cli/utils/settings.js';
 import { DEFAULT_SETTINGS as VIEWER_DEFAULT_SETTINGS } from '../../src/ui/viewer/constants/settings.js';
 
-/** Run `run` and collect every console.warn line it printed (the migration log channel). */
 function captureWarnings<T>(run: () => T): { value: T; warnings: string[] } {
   const warnings: string[] = [];
   const originalWarn = console.warn;
@@ -29,16 +28,6 @@ describe('SettingsDefaultsManager', () => {
     mkdirSync(tempDir, { recursive: true });
     settingsPath = join(tempDir, 'settings.json');
 
-    // loadFromFile applies env overrides on top of file/defaults, so ANY
-    // settings-default key present in process.env makes its result diverge
-    // from getAllDefaults(). On a dev machine this is not just the
-    // MEMINDEX_DATA_DIR pinned by the preload tripwire (tests/preload.ts) —
-    // a running memindex install also exports e.g. MEMINDEX_API_TIMEOUT_MS,
-    // which silently broke these tests on contributor boxes while passing in a
-    // clean CI env. These tests cover file > defaults behavior on an EXPLICIT
-    // settingsPath (no real data-dir I/O), so strip EVERY default key from the
-    // env for their duration and restore after — robust to whichever
-    // MEMINDEX_* vars the host happens to export.
     savedDefaultKeyEnv = {};
     for (const key of Object.keys(SettingsDefaultsManager.getAllDefaults())) {
       savedDefaultKeyEnv[key] = process.env[key];
@@ -54,7 +43,6 @@ describe('SettingsDefaultsManager', () => {
     try {
       rmSync(tempDir, { recursive: true, force: true });
     } catch {
-      // Ignore cleanup errors
     }
   });
 
@@ -157,7 +145,7 @@ describe('SettingsDefaultsManager', () => {
       it('should not modify existing file when loading', () => {
         const customSettings = {
           MEMINDEX_MODEL: 'do-not-change',
-          CUSTOM_KEY: 'should-persist', // Extra key not in defaults
+          CUSTOM_KEY: 'should-persist',
         };
         writeFileSync(settingsPath, JSON.stringify(customSettings, null, 2));
         const originalContent = readFileSync(settingsPath, 'utf-8');
@@ -180,9 +168,6 @@ describe('SettingsDefaultsManager', () => {
         expect(result.MEMINDEX_PROVIDER).toBe('gemini');
       });
 
-      // Every key is declared `string` and the gates compare against a string
-      // ('false'), so a hand-written JSON boolean in settings.json has to
-      // arrive as that same text (#4630).
       describe('JSON primitives in settings.json', () => {
         it('should read an unquoted boolean false as "false"', () => {
           writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CHROMA_ENABLED: false }));
@@ -333,8 +318,6 @@ describe('SettingsDefaultsManager', () => {
         expect(JSON.parse(readFileSync(settingsPath, 'utf-8'))).toEqual(wrapped);
       });
 
-      // The old viewer wrote memindex's keys at the ROOT of a wrapped document,
-      // secrets as `****` masks. Reading those copies handed providers a masked key.
       it('reads the real env values when an old viewer left masked root copies beside a wrapped document', () => {
         const wrapped = {
           theme: 'dark',
@@ -448,9 +431,6 @@ describe('SettingsDefaultsManager', () => {
       expect(wrapped ? persisted.env : persisted).toEqual(settings);
     });
 
-    // Every settings.json was seeded with xiaomi/mimo-v2-flash:free, which
-    // OpenRouter has since retired: each observer call 404s and nothing is
-    // remembered (#3659). Only the openrouter.ai tuple is rewritten.
     describe('retired OpenRouter default model migration', () => {
       const RETIRED = 'xiaomi/mimo-v2-flash:free';
       const CURRENT = SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL;
@@ -464,16 +444,12 @@ describe('SettingsDefaultsManager', () => {
         expect(CURRENT).not.toBe(RETIRED);
       });
 
-      // The retired id shipped in all three copies at once; a default changed in
-      // one place only would leave the viewer or openclaw installs on a dead id.
       it('keeps the viewer and openclaw installer copies of the default in sync', () => {
         expect(VIEWER_DEFAULT_SETTINGS.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
 
         const installer = readFileSync(new URL('../../integrations/openclaw/install.sh', import.meta.url), 'utf-8');
         const installerModels = [
-          // settings defaults and the openrouter provider override
           ...installer.matchAll(/MEMINDEX_OPENROUTER_MODEL(?::| =) '([^']+)'/g),
-          // completion summary
           ...installer.matchAll(/provider_display="OpenRouter \(([^)]+)\)"/g),
         ].map((match) => match[1]);
         expect(installerModels).toEqual([CURRENT, CURRENT, CURRENT]);
@@ -496,7 +472,6 @@ describe('SettingsDefaultsManager', () => {
         expect(first.value.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
         expect(parsed.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
-        // The rest of the tuple survives the rewrite.
         expect(parsed.MEMINDEX_OPENROUTER_API_KEY).toBe('sk-or-personal');
         expect(parsed.MEMINDEX_PROVIDER).toBe('openrouter');
         const [logLine, ...extra] = migrationWarnings(first.warnings);
@@ -579,13 +554,6 @@ describe('SettingsDefaultsManager', () => {
       });
     });
 
-    // Two per-request deadlines were raised from the same seeded 30000: the
-    // observer request (#4278) and the oversized-field condensation pass, both
-    // sent to the same backend. Every settings.json seeded while 30000 was the
-    // default holds it on disk, and a persisted value wins over DEFAULTS, so a
-    // raised default would never reach those installs. A hosted model's
-    // normal tail runs past 30s, and an abandoned request can still be billed
-    // upstream.
     describe.each([
       ['MEMINDEX_LLM_TIMEOUT_MS'],
       ['MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS'],
@@ -612,7 +580,6 @@ describe('SettingsDefaultsManager', () => {
         expect(first.value[KEY]).toBe(CURRENT);
         const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
         expect(parsed[KEY]).toBe(CURRENT);
-        // The rest of the file survives the rewrite.
         expect(parsed.MEMINDEX_PROVIDER).toBe('openrouter');
         const [logLine, ...extra] = migrationWarnings(first.warnings);
         expect(extra).toEqual([]);
@@ -628,7 +595,6 @@ describe('SettingsDefaultsManager', () => {
         ['a raised deadline', '120000'],
         ['a lowered deadline', '15000'],
         ['a deadline written as a JSON number', 90000],
-        // Every writer persists the string; a bare number is a hand edit.
         ['the legacy value hand-written as a JSON number', 30000],
       ])('leaves %s chosen by the user untouched', (_label, value) => {
         const raw = JSON.stringify({ [KEY]: value });
@@ -643,9 +609,6 @@ describe('SettingsDefaultsManager', () => {
         expect(migrationWarnings(warnings)).toEqual([]);
       });
 
-      // Like every other settings.json writer since #3498: the file holds API
-      // keys and sync tokens, so the rewrite leaves it owner-only even when an
-      // older build had left it readable.
       it('rewrites the file owner-only', () => {
         if (process.platform === 'win32') return;
         writeFileSync(settingsPath, JSON.stringify({ [KEY]: LEGACY }));
@@ -671,9 +634,6 @@ describe('SettingsDefaultsManager', () => {
         expect(parsed.hooks).toEqual({ SessionStart: [] });
       });
 
-      // The move runs once per settings file. Without a marker it ran on every
-      // load, so a 30000 the user chose later was silently moved back to the
-      // new default.
       it.each([
         ['after the seeded value was moved', JSON.stringify({ [KEY]: LEGACY })],
         ['on an install that never held the old default', JSON.stringify({ [KEY]: '120000' })],
@@ -690,9 +650,6 @@ describe('SettingsDefaultsManager', () => {
         expect(migrationWarnings(warnings)).toEqual([]);
       });
 
-      // settings.json can be a symlink into a read-only store (Nix home-manager).
-      // The move still applies in memory, but saving it fails on every load, and
-      // every observer request loads settings (retry.ts), so it is said once.
       it('warns once per process when the move cannot be saved, and still uses the new default', () => {
         if (process.platform === 'win32' || process.getuid?.() === 0) return;
         const storeDir = join(tempDir, 'read-only-store');
@@ -716,8 +673,6 @@ describe('SettingsDefaultsManager', () => {
       });
     });
 
-    // The seeders wrote both deadlines side by side, so one load moves both,
-    // each with its own log line, and leaves the rest of the file alone.
     it('moves both seeded deadlines in one load', () => {
       writeFileSync(settingsPath, JSON.stringify({
         MEMINDEX_PROVIDER: 'openrouter',
@@ -738,10 +693,6 @@ describe('SettingsDefaultsManager', () => {
       expect(warnings.filter((line) => line.includes('Migrated MEMINDEX_'))).toHaveLength(2);
     });
 
-    // An install set up against upstream's hosted memory service carries its
-    // MEMINDEX_PRO_* keys. MemIndex no longer declares them, but the file must
-    // still load, and loading must never rewrite or drop them: they are the
-    // user's bytes, and the installer may park a key there.
     describe('leftover keys from the retired hosted service', () => {
       const legacyKeys = {
         MEMINDEX_PRO_TRIAL_EMAIL: 'dev@example.com',
@@ -834,11 +785,6 @@ describe('SettingsDefaultsManager', () => {
   });
 
   describe('stdout discipline', () => {
-    // CLI commands like `start` promise machine-readable JSON on stdout to
-    // the hook framework; settings bootstrap runs inside them, so its
-    // informational notices must go to stderr. PR #2894 CI caught the
-    // creation notice corrupting the start command's JSON on first boot in
-    // a fresh data dir.
     it('should not write to stdout when creating the settings file', () => {
       const stdoutCalls: unknown[][] = [];
       const originalLog = console.log;
@@ -892,17 +838,10 @@ describe('SettingsDefaultsManager', () => {
       expect(Object.keys(defaults).some(key => /TELEGRAM|GROK_BOT_WEBHOOK/.test(key))).toBe(false);
     });
 
-    // #2753 — new key: empty by default (fall through to
-    // process.env.CLAUDE_CONFIG_DIR/default in oauth-token.ts's
-    // resolveEffectiveClaudeConfigDir), overridable via file or env like any
-    // other setting (the generic per-key loops in loadFromFile/
-    // applyEnvOverrides need no key-specific code).
     it('MEMINDEX_CLAUDE_CONFIG_DIR defaults to empty string', () => {
       expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_CLAUDE_CONFIG_DIR).toBe('');
     });
 
-    // #4607 — maintainer-personal Grok-bot/CCS integrations ship off by
-    // default with no hardcoded agent IDs, so they are opt-in.
     it('Grok-bot/CCS integrations default off with an empty awareness ID list', () => {
       const defaults = SettingsDefaultsManager.getAllDefaults();
       expect(defaults.MEMINDEX_GROK_BOT_AWARENESS_ENABLED).toBe('false');
@@ -1003,9 +942,6 @@ describe('SettingsDefaultsManager', () => {
       expect(result.MEMINDEX_WORKER_PORT).toBe('99999');
     });
 
-    // #2753 — MEMINDEX_CLAUDE_CONFIG_DIR is overridable via the file and
-    // via MEMINDEX_CLAUDE_CONFIG_DIR env, same as any other key (no
-    // key-specific code was added — the generic loops already handle it).
     it('MEMINDEX_CLAUDE_CONFIG_DIR: file value is honored, and env overrides the file', () => {
       const originalConfigDirEnv = process.env.MEMINDEX_CLAUDE_CONFIG_DIR;
       try {
@@ -1068,7 +1004,7 @@ describe('SettingsDefaultsManager', () => {
       const defaults = SettingsDefaultsManager.getAllDefaults();
 
       const fileSettings = {
-        MEMINDEX_WORKER_PORT: '22222', // Different from default 38777
+        MEMINDEX_WORKER_PORT: '22222',
       };
       writeFileSync(settingsPath, JSON.stringify(fileSettings));
 
@@ -1083,10 +1019,6 @@ describe('SettingsDefaultsManager', () => {
   });
 
   describe('MEMINDEX_WORKER_HOST localhost normalization (#2992)', () => {
-    // On modern Windows resolvers 'localhost' resolves IPv6-first while
-    // server.listen(port, 'localhost') binds ::1 only, so a 'localhost'
-    // host value can put the hook client and the worker on different
-    // loopback families. The manager pins it to the IPv4 loopback.
     let originalHostEnv: string | undefined;
 
     beforeEach(() => {
@@ -1151,8 +1083,6 @@ describe('SettingsDefaultsManager', () => {
   });
 
   describe('MEMINDEX_CHROMA_UVX_PATH (#4195)', () => {
-    // `pip install uv` puts uvx.exe in a Python Scripts folder that is not one
-    // of uv's own install dirs, so on Windows the setting is the way to pick it.
     const fileUvx = 'C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\Python\\Python313\\Scripts\\uvx.exe';
     const envUvx = 'D:\\Tools\\uv\\uvx.exe';
     let originalUvxEnv: string | undefined;

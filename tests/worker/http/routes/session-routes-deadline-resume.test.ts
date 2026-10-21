@@ -98,8 +98,6 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
 
   function makeHarness(deadlineFailures: number) {
     const session = makeSession();
-    // Only transport resumes use this clock. Provider deadlines and unrelated
-    // worker timers remain real, including during the full-suite replay.
     const transportClock = {
       setTimeout(callback: () => void, delayMs: number): ReturnType<typeof setTimeout> {
         const handle = { unref() {} } as ReturnType<typeof setTimeout>;
@@ -109,8 +107,6 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
       clearTimeout(_timer: ReturnType<typeof setTimeout>): void {},
     };
     const sessionManager = new SessionManager({} as any, transportClock);
-    // An earlier hook created this session. Keep the real manager and buffer;
-    // the database-backed creation path is unrelated to transport recovery.
     (sessionManager as unknown as { sessions: Map<number, ActiveSession> }).sessions.set(session.sessionDbId, session);
     const buffer = sessionManager.getMessageBuffer();
     const messageId = buffer.enqueue(session.sessionDbId, {
@@ -174,7 +170,6 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
       messageId,
       stats: () => ({ starts, processedId, confirmedCount, finalizeCalls }),
       async startInitial() {
-        // This is the final hook from an ended session; there are no later calls.
         await routes.ensureGeneratorRunning(session.sessionDbId, 'summarize');
         await session.generatorPromise;
       },
@@ -241,8 +236,6 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
       }).then(() => calls);
     }
 
-    // A deadline keeps its own code once withRetry labels it; the Claude CLI's
-    // transport failure arrives as text. Both strand buffered work without this.
     for (const reason of ['transport:transient', 'transport:deadline_exceeded', 'transport:observer_text']) {
       it(`schedules a resume for ${reason}`, async () => {
         expect(await exitWith(reason)).toEqual(['schedule']);
@@ -300,7 +293,6 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     expect(scheduled).toHaveLength(1);
 
     await failDeleteDuringSubprocessExit(harness.sessionManager, harness.session.sessionDbId, () => {
-      // A running generator can consume shutdown before subprocess cleanup rejects.
       harness.session.abortReason = null;
     });
 
@@ -311,7 +303,7 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     expect(scheduled).toHaveLength(2);
     expect(scheduled[1].delayMs).toBeGreaterThanOrEqual(resolveLlmTimeoutMs());
 
-    await harness.fireResume(0); // the canceled timer must be inert
+    await harness.fireResume(0);
     expect(harness.stats().starts).toBe(1);
     await harness.fireResume(1);
     expect(harness.stats().starts).toBe(2);
@@ -362,8 +354,6 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
       expect(scheduled).toHaveLength(1);
 
       await failDeleteDuringSubprocessExit(harness.sessionManager, harness.session.sessionDbId, async () => {
-        // GeneratorRunner consumes abortReason before handing this decision
-        // to GeneratorExitHandler, so a reason snapshot alone reads null.
         harness.session.abortReason = null;
         await handleGeneratorExit(harness.session, reason, {
           sessionManager: harness.sessionManager,
@@ -431,7 +421,7 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     let resumeCalls = 0;
     harness.sessionManager.setGeneratorStarter((id, source) => {
       resumeCalls += 1;
-      if (resumeCalls === 1) return; // e.g. a quota cooldown declined admission
+      if (resumeCalls === 1) return;
       return harness.routes.ensureGeneratorRunning(id, source);
     });
 
@@ -456,8 +446,6 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     await harness.startInitial();
 
     let finishHook!: () => void;
-    // The setup-required path clears generatorPromise without calling
-    // handleGeneratorExit. The original transport timer must not be lost.
     harness.session.generatorPromise = new Promise<void>(resolve => {
       finishHook = () => {
         harness.session.generatorPromise = null;
@@ -484,7 +472,7 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     await harness.startInitial();
 
     expect(scheduled).toHaveLength(1);
-    scheduled[0].run(); // queues the starter in a microtask
+    scheduled[0].run();
     harness.sessionManager.removeSessionImmediate(harness.session.sessionDbId);
     await new Promise<void>(resolve => realSetTimeout(resolve, 0));
 
@@ -511,7 +499,6 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
       if (teardown === 'removed') {
         harness.sessionManager.removeSessionImmediate(harness.session.sessionDbId);
       } else {
-        // deleteSession fences callbacks before its async teardown removes the map entry.
         (harness.sessionManager as unknown as { deletingSessions: Set<number> })
           .deletingSessions.add(harness.session.sessionDbId);
       }
@@ -565,7 +552,6 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     });
     for (const id of ids) sessionManager.scheduleTransportResume(id);
 
-    // The second timer becomes ready first; subsequent timers retain arrival order.
     scheduled[1].run();
     scheduled[0].run();
     scheduled[2].run();
@@ -577,7 +563,6 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     await new Promise<void>(resolve => realSetTimeout(resolve, 0));
     expect(starts).toEqual([4205, 4204]);
 
-    // A generator may stay alive in its idle window after draining work.
     const iterator = sessionManager.getMessageIterator(4204);
     await iterator.next();
     await sessionManager.confirmClaimedMessages(4204);
@@ -585,7 +570,6 @@ describe('deadline-paused observer resumes without a new hook (#4204)', () => {
     await new Promise<void>(resolve => realSetTimeout(resolve, 0));
     expect(starts).toEqual([4205, 4204, 4206]);
 
-    // Removal releases the slot even if its generator has not settled yet.
     sessionManager.removeSessionImmediate(4206);
     await new Promise<void>(resolve => realSetTimeout(resolve, 0));
     expect(starts).toEqual([4205, 4204, 4206, 4207]);

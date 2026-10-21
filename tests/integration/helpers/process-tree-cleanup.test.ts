@@ -37,7 +37,6 @@ describe('ghost fixture descendant cleanup', () => {
       ],
       (pid, token) => {
         checked.push(pid);
-        // pid 22 was reused; pid 23 could not be read this time.
         return pid === 21 && token === 'root-1';
       },
       pid => { killed.push(pid); }
@@ -52,8 +51,6 @@ describe('ghost fixture descendant cleanup', () => {
       { pid: 21, ppid: 20, name: 'chroma-mcp.exe', startToken: '200' },
       { pid: 22, ppid: 21, name: 'python.exe', startToken: '300' },
     ];
-    // A later token probe of pid 22 would see `python-replacement`. The
-    // snapshot must carry the token from the row that proved its ancestry.
     const takeSnapshot = snapshotDescendants as (...args: unknown[]) => ProcessIdentity[];
     const discovered = takeSnapshot(20, '100', rows);
     expect(discovered.find(entry => entry.pid === 22)?.startToken).toBe('300');
@@ -70,7 +67,6 @@ describe('ghost fixture descendant cleanup', () => {
   it('refuses to walk a recycled fixture root', () => {
     const rows = [
       { pid: 20, ppid: 1, name: 'unrelated.exe', startToken: '400' },
-      // This child predates the replacement root but retains its former PPID.
       { pid: 21, ppid: 20, name: 'python.exe', startToken: '200' },
     ];
     const takeSnapshot = snapshotDescendants as (...args: unknown[]) => ProcessIdentity[];
@@ -115,7 +111,6 @@ describe('ghost fixture descendant cleanup', () => {
     const rows = [
       { pid: 20, ppid: 1, name: 'fixture.exe', startToken: '100' },
       { pid: 21, ppid: 20, name: 'uv.exe', startToken: '500' },
-      // Later than the fixture, but earlier than the alleged intermediate.
       { pid: 22, ppid: 21, name: 'old-python.exe', startToken: '300' },
       { pid: 23, ppid: 22, name: 'old-python-child.exe', startToken: '400' },
     ];
@@ -203,7 +198,7 @@ describe('ghost fixture descendant cleanup', () => {
     killed.length = 0;
     expect(reapOwnedLiveTree(20, '100', pid => { killed.push(pid); }, pid =>
       pid !== 20 || ++rootChecks === 1, rows)).toHaveLength(2);
-    expect(killed).toEqual([22, 21]); // Root PID was reissued during cleanup.
+    expect(killed).toEqual([22, 21]);
   });
 
   it('retains a live null-token child for final verification without killing it', () => {

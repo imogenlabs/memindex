@@ -34,7 +34,6 @@ function fixture({ count = 8, ranking = Array.from({ length: count }, (_, index)
       (session_db_id, content_session_id, prompt_number, prompt_text, created_at, created_at_epoch)
       VALUES (?, ?, ?, ?, ?, ?)`).run(sessionId, 'content', n, `Authentication question ${n}`, new Date(timestamp).toISOString(), timestamp);
   }
-  // Only vector ranking is controlled; filtering, hydration, union and paging use real SQLite.
   const chroma = Object.create(ChromaSync.prototype) as ChromaSync;
   chroma.queryChroma = async () => ({
     ids: ranking.flatMap(id => [id, id, id]),
@@ -150,7 +149,6 @@ describe('semantic memory pagination', () => {
       for (const offset of [0, 20, 30]) {
         const result = await manager().search({ query: 'Authentication', project: 'auth-service', format: 'json', orderBy: 'relevance', offset });
         for (const requested of SEARCH_CATEGORIES) {
-          // Omitted-limit semantic results keep their existing candidate budget.
           const expected = requested === category ? ordered.slice(offset) : keyword[requested].map((row: { id: number }) => row.id).slice(offset, offset + 20);
           expect(result[requested].map((row: { id: number }) => row.id)).toEqual(expected);
         }

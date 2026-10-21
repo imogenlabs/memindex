@@ -3,9 +3,6 @@ import { Database } from 'bun:sqlite';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../../src/services/sqlite/SessionSearch.js';
 
-// Schema v54 (plan-21, #2793): FTS5 external-content indexes only grow when a row's indexed
-// text is written. total_changes() counts rows written by trigger programs too, so an update
-// that leaves the index alone changes exactly one row.
 function totalChanges(db: Database): number {
   return (db.query('SELECT total_changes() AS changes').get() as { changes: number }).changes;
 }
@@ -88,7 +85,6 @@ describe('FTS sync triggers (schema v54)', () => {
   });
 
   it('migrates a pre-v54 database: re-scopes the update triggers and drops user_prompts_fts', () => {
-    // Recreate the pre-v54 shape: unscoped update triggers plus the write-only prompt index.
     db.run('DROP TRIGGER observations_au');
     db.run(`
       CREATE TRIGGER observations_au AFTER UPDATE ON observations BEGIN

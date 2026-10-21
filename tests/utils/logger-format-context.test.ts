@@ -3,13 +3,6 @@ import { readFileSync } from 'fs';
 import { logger } from '../../src/utils/logger.js';
 import { paths } from '../../src/shared/paths.js';
 
-/**
- * Drives the real logger.info() and reads back the line it wrote to today's
- * log file under MEMINDEX_DATA_DIR (pinned to a safe temp dir by
- * tests/preload.ts), matching the convention used by other tests that
- * exercise process-wide singletons via their real file output rather than a
- * hand-copied replica of private formatting logic.
- */
 function lastLoggedLineFor(marker: string): string {
   const date = new Date().toISOString().split('T')[0];
   const logPath = `${paths.logsDir()}/memindex-${date}.log`;

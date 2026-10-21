@@ -6,9 +6,6 @@ import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 import { DataRoutes } from '../../../../src/services/worker/http/routes/DataRoutes.js';
 import { buildOldPluginDatabase, makeTempDir, removeTempDir } from '../../../import/fixtures.js';
 
-// GET /api/export, which the viewer's Export button downloads.
-// A fixture database in a temp folder, served by the real route.
-
 let root: string;
 let store: SessionStore;
 let server: Server;

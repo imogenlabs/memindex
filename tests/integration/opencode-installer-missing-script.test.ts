@@ -6,14 +6,8 @@ import { tmpdir } from 'os';
 import { logger } from '../../src/utils/logger.js';
 import * as realInstallPathsModule from '../../src/services/integrations/install-paths.js';
 
-// bun test runs every file in one process, and mock.restore() does not undo a
-// module mock: put the real module back after this file, or every later file
-// that resolves an install path sees the stub.
 const realInstallPathsSnapshot = { ...realInstallPathsModule };
 
-// Force the MCP server script to be unresolvable, so addOpenCodeMcpReference
-// returns the config without a memindex MCP entry — the condition that must
-// produce a user-visible warning and a partial-install result.
 mock.module('../../src/services/integrations/install-paths.js', () => ({
   ...realInstallPathsSnapshot,
   getMcpServerAbsolutePath: () => null,
@@ -51,9 +45,6 @@ describe('OpenCode installer missing-MCP-script warning', () => {
   });
 
   function expectUserVisibleWarning(): void {
-    // The structured logger writes to a file only; the installer UI buffers
-    // console output. The warning must reach that console channel or the user
-    // never sees it.
     expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
     expect(String(consoleWarnSpy.mock.calls[0]?.[0])).toContain('MCP server script not found');
 
@@ -76,14 +67,11 @@ describe('OpenCode installer missing-MCP-script warning', () => {
 
     const result = registerOpenCodePluginInConfig();
 
-    // A missing MCP server is a partial install, not a silent success.
     expect(result).toBe(OPENCODE_MCP_REGISTRATION_INCOMPLETE);
 
     const configPath = join(tempDir, 'opencode.json');
     const config = JSON.parse(readFileSync(configPath, 'utf-8'));
 
-    // The plugin is still registered, the unrelated MCP server is preserved,
-    // but no memindex MCP entry is written.
     expect(config.plugin).toEqual(['context-mode', './plugins/memindex.js']);
     expect(config.mcp).toEqual({ context7: { enabled: true } });
     expect('memindex' in config.mcp).toBe(false);
@@ -96,9 +84,6 @@ describe('OpenCode installer missing-MCP-script warning', () => {
       '../../src/services/integrations/OpenCodeInstaller.js'
     );
 
-    // The config already carries a memindex entry whose command points at a
-    // build that has since been removed. Resolution now fails, so the installer
-    // cannot refresh it — but it must not stay silent.
     writeFileSync(join(tempDir, 'opencode.json'), JSON.stringify({
       $schema: 'https://opencode.ai/config.json',
       plugin: ['./plugins/memindex.js'],
@@ -114,8 +99,6 @@ describe('OpenCode installer missing-MCP-script warning', () => {
 
     expect(result).toBe(OPENCODE_MCP_REGISTRATION_INCOMPLETE);
 
-    // The stale entry is left untouched (never corrupt user config), but the
-    // missing-script warning must fire because no usable entry remains.
     const config = JSON.parse(readFileSync(join(tempDir, 'opencode.json'), 'utf-8'));
     expect(config.mcp['memindex']).toEqual({
       type: 'local',
@@ -130,9 +113,6 @@ describe('OpenCode installer missing-MCP-script warning', () => {
       '../../src/services/integrations/OpenCodeInstaller.js'
     );
 
-    // The retained command points at an existing but unrelated JavaScript file.
-    // The installer cannot verify it is memindex's MCP server, so it must warn
-    // rather than accept the entry as proof of a working registration.
     const unrelatedScript = join(tempDir, 'unrelated.js');
     writeFileSync(unrelatedScript, 'console.log("not memindex");\n', 'utf-8');
 

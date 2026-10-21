@@ -3,9 +3,6 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-// Import-time TTY/settings constants and module mocks require a fresh process.
-// The ordinary full-suite test spawns this same file once; the child retains
-// every fixture case without leaking its mocks into sibling suites.
 if (process.env.MEMINDEX_INSTALLER_FIXTURE_CHILD !== import.meta.path) {
   describe('isolated installer fixture', () => {
     it('passes every case in a fresh Bun process', () => {
@@ -22,13 +19,9 @@ if (process.env.MEMINDEX_INSTALLER_FIXTURE_CHILD !== import.meta.path) {
     }, 50_000);
   });
 } else {
-// Run this file as its own Bun invocation. Real packaged PTY coverage is
-// separate: this suite drives the public command through controlled prompts.
 const fixture = mkdtempSync(join(tmpdir(), 'cmem-combined-install-boundary-'));
 const hostHome = join(fixture, 'host-home');
 mkdirSync(hostHome, { recursive: true });
-// Keep the real detector's command and directory checks; scope only its home root.
-// Snapshot exports before mocking so afterAll restores both module spellings.
 const realOs = { ...await import('node:os') };
 const scopedOs = { ...realOs, homedir: () => hostHome };
 const originalOsDefault = Object.getOwnPropertyDescriptor(realOs, 'default');
@@ -57,8 +50,6 @@ process.env.DSH_HOME = dshDir;
 process.env.PATH = bin + (process.platform === 'win32' ? ';' : ':') + (process.platform === 'win32' ? previous.PATH : '/usr/bin:/bin');
 process.env.MEMINDEX_SERVER_DATABASE_URL = 'postgresql://owned-test.invalid/never-contacted';
 
-// Bun's child_process default environment retains the startup PATH. Delegate
-// real command detection with this fixture's current environment instead.
 const childProcess = await import('node:child_process');
 const realExecFileSync = childProcess.execFileSync;
 const commandEnvironment = spyOn(childProcess, 'execFileSync').mockImplementation(
@@ -71,7 +62,6 @@ const prompts = await import('@clack/prompts');
 const banner = await import('../../src/npx-cli/banner.js');
 const spawnGate = await import('../../src/shared/worker-spawn-gate.js');
 const cliPaths = await import('../../src/npx-cli/utils/paths.js');
-// This suite imports source modules; package-path resolution belongs to the built CLI.
 const packageVersion = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', 'package.json'), 'utf8')).version;
 const readVersion = spyOn(cliPaths, 'readPluginVersion').mockReturnValue(packageVersion);
 let selectedHosts = ['pi', 'dsh'];

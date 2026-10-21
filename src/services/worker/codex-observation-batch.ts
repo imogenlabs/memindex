@@ -16,7 +16,6 @@ export function queuedObservationPrompt(message: PendingMessageWithId): string {
     cwd: message.cwd });
 }
 
-/** Keep structure and metadata; an exceptional oversized single item uses explicit elision. */
 export function boundObservationPrompt(parts: ObservationPromptParts, maxChars: number, metadata = ''): string {
   const prompt = metadata + renderObservationPrompt(parts);
   if (prompt.length <= maxChars) return prompt;
@@ -29,9 +28,6 @@ export function boundObservationPrompt(parts: ObservationPromptParts, maxChars: 
   const shrink = (budget: number) => metadata + renderObservationPrompt({ ...parts,
     parameters: shrinkField(parts.parameters, budget), outcome: shrinkField(parts.outcome, budget) });
   if (shrink(0).length > maxChars) {
-    // The wrapper alone (tool name, cwd, metadata) is over budget. That is the
-    // same on every retry, so send it with both fields elided rather than
-    // fail a turn that can never fit; the budget only bounds batching.
     logger.warn('SDK', 'Codex observation metadata exceeds the batch character limit; sending it with both fields elided', {
       boundedChars: shrink(0).length, maxChars,
     });
@@ -48,7 +44,6 @@ export function boundObservationPrompt(parts: ObservationPromptParts, maxChars: 
   return bounded;
 }
 
-/** Storage has one attribution context per response, so changes are batch barriers. */
 export function sameObservationContext(first: PendingMessageWithId, next: PendingMessageWithId): boolean {
   return next.type === 'observation' && first.prompt_number === next.prompt_number
     && first.agentId === next.agentId && first.agentType === next.agentType && first.cwd === next.cwd;

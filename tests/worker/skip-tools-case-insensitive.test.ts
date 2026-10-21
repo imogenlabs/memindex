@@ -5,9 +5,6 @@ import { setIngestContext, ingestObservation } from '../../src/services/worker/h
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { logger } from '../../src/utils/logger.js';
 
-// Adapters rename host tools to the shared vocabulary (OpenCode's `read`
-// arrives as `Read`), so MEMINDEX_SKIP_TOOLS has to match without regard to
-// case. Otherwise a user's lowercase entry silently stops applying.
 describe('MEMINDEX_SKIP_TOOLS matches tool names case-insensitively', () => {
   let store: SessionStore | undefined;
   let queued: Array<{ sessionDbId: number; data: unknown }>;
@@ -78,7 +75,6 @@ describe('MEMINDEX_SKIP_TOOLS matches tool names case-insensitively', () => {
   });
 
   it('matches a default entry against a host that names the tool in lowercase', async () => {
-    // The default list names TodoWrite; OpenCode's own todo tool is `todowrite`.
     skipToolsSetting = SettingsDefaultsManager.getAllDefaults().MEMINDEX_SKIP_TOOLS;
 
     expect(await ingestObservation(payload('todowrite'))).toEqual(skipped);

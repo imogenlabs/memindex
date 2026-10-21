@@ -69,10 +69,6 @@ interface CapturedOutput {
   marker: string;
 }
 
-// The paused-pipe parent runs as a Node process and reports back as JSON. Bun's
-// own child_process connects the extra stdio pipes lazily, so as the parent it
-// races a fast child: about one run in eight died with EPIPE on fd 3 or "Failed to
-// connect" on macOS before the code under test had done anything.
 const PARENT_SOURCE = `
   const { spawn } = require('child_process');
   const [executable, fixturePath, kind, closeReaderFlag] = process.argv.slice(2);

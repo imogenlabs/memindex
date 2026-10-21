@@ -262,9 +262,6 @@ describe('server REST API v1 routes', () => {
   });
 
   it('returns recent memories when /v1/context is given no query', async () => {
-    // A session-start block asks "what happened recently". Until this, /v1/context
-    // ran the same relevance search as /v1/search and REQUIRED a query, so it could
-    // not answer that at all -- it returned whatever matched, from any date.
     const projectResponse = await post('/v1/projects', { name: 'Recent Context Project' });
     expect(projectResponse.status).toBe(201);
     const { project } = await projectResponse.json();
@@ -279,10 +276,6 @@ describe('server REST API v1 routes', () => {
     expect(older.status).toBe(201);
     const olderId = (await older.json()).memory.id;
 
-    // created_at_epoch is server-assigned in milliseconds and the create schema
-    // omits it, so two writes in the same millisecond are genuinely tied and the
-    // ordering below would be arbitrary. Separate them in time rather than weaken
-    // the assertion — "newest first" is the behaviour under test.
     await new Promise(resolve => setTimeout(resolve, 5));
 
     const newer = await post('/v1/memories', {
@@ -302,10 +295,8 @@ describe('server REST API v1 routes', () => {
     const ids = body.memories.map((o: any) => o.id);
     expect(ids).toContain(olderId);
     expect(ids).toContain(newerId);
-    // Newest first — that is the whole point of the query-less mode.
     expect(ids.indexOf(newerId)).toBeLessThan(ids.indexOf(olderId));
 
-    // A query still selects by relevance, unchanged.
     const queried = await post('/v1/context', { projectId: project.id, query: 'second' });
     expect(queried.status).toBe(200);
     expect((await queried.json()).context).toContain('Written second.');
@@ -327,12 +318,9 @@ describe('server REST API v1 routes', () => {
     const { memory } = await memoryResponse.json();
     expect(memory.narrative).toBe('The sync trigger needs narrative populated to index the row.');
 
-    // The narrative column must be populated on the persisted row — the FTS
-    // trigger reads it, so an empty narrative means "frozen observations".
     const stored = db.prepare('SELECT narrative FROM memory_items WHERE id = ?').get(memory.id) as { narrative: string | null };
     expect(stored.narrative).toBe('The sync trigger needs narrative populated to index the row.');
 
-    // The FTS trigger must have fired and indexed the narrative so search finds it.
     const ftsRow = db.prepare('SELECT narrative FROM memory_items_fts WHERE memory_item_id = ?').get(memory.id) as { narrative: string | null } | undefined;
     expect(ftsRow?.narrative).toBe('The sync trigger needs narrative populated to index the row.');
 
@@ -347,7 +335,6 @@ describe('server REST API v1 routes', () => {
     expect(projectResponse.status).toBe(201);
     const { project } = await projectResponse.json();
 
-    // kind + type present (schema-valid) but every searchable text field empty.
     const memoryResponse = await post('/v1/memories', {
       projectId: project.id,
       kind: 'manual',
@@ -357,7 +344,6 @@ describe('server REST API v1 routes', () => {
     const body = await memoryResponse.json();
     expect(body.error).toBe('ValidationError');
 
-    // Critically: no empty row was persisted.
     const count = db.prepare('SELECT COUNT(*) AS count FROM memory_items WHERE project_id = ?').get(project.id) as { count: number };
     expect(count.count).toBe(0);
     const ftsCount = db.prepare('SELECT COUNT(*) AS count FROM memory_items_fts WHERE project_id = ?').get(project.id) as { count: number };
@@ -382,13 +368,9 @@ describe('server REST API v1 routes', () => {
   });
 
   it('authorizes a DEFAULT-scoped API key for the read and write routes it must access (#2428)', async () => {
-    // A key created with NO explicit scopes must work against the v1 routes
-    // (which require memories:read for reads and memories:write for writes).
-    // Previously the default was [] and every route 403'd.
     const key = createServerApiKey(db, { name: 'default-scoped' });
     const auth = { Authorization: `Bearer ${key.rawKey}`, 'Content-Type': 'application/json' };
 
-    // Write route (memories:write) — must be allowed.
     const writeResponse = await fetch(`http://127.0.0.1:${port}/v1/projects`, {
       method: 'POST',
       headers: auth,
@@ -396,7 +378,6 @@ describe('server REST API v1 routes', () => {
     });
     expect(writeResponse.status).toBe(201);
 
-    // Read route (memories:read) — must be allowed.
     const readResponse = await fetch(`http://127.0.0.1:${port}/v1/projects`, {
       headers: { Authorization: `Bearer ${key.rawKey}` },
     });

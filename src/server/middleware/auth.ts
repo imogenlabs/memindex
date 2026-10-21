@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { Database } from 'bun:sqlite';
 import type { TeamRole } from '../auth/permissions.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
@@ -19,7 +17,6 @@ export interface AuthContext {
   scopes: string[];
   apiKeyId: string | null;
   mode: 'api-key' | 'local-dev';
-  /** The key's member role (Postgres runtime). Absent on the SQLite path. */
   role?: TeamRole | null;
 }
 
@@ -43,9 +40,6 @@ export function requireServerAuth(
     const authMode = options.authMode ?? process.env.MEMINDEX_AUTH_MODE ?? 'api-key';
     const authorization = req.header('authorization') ?? '';
     const xApiKey = req.header('x-api-key')?.trim() ?? '';
-    // Bearer is canonical; raw X-Api-Key is a fallback so clients using
-    // @better-auth/api-key defaults (e.g. the worker bundle shipped from the
-    // Windows-canary line) authenticate without a per-client custom config.
     const rawKey = parseBearerToken(authorization) || xApiKey || null;
 
     const allowLocalDevBypass = options.allowLocalDevBypass ?? process.env.MEMINDEX_ALLOW_LOCAL_DEV_BYPASS === '1';

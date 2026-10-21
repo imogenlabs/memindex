@@ -90,7 +90,7 @@ describe('ChromaSearchStrategy', () => {
 
       expect(mockChromaSync.queryChroma).toHaveBeenCalledWith(
         'test query',
-        100, // CHROMA_BATCH_SIZE
+        100,
         undefined 
       );
     });
@@ -399,8 +399,8 @@ describe('ChromaSearchStrategy', () => {
       const recentEpoch = Date.now() - 1000 * 60 * 60 * 24; 
 
       mockChromaSync.queryChroma = mock(() => Promise.resolve({
-        ids: [100, 200],  // Deduplicated
-        distances: [0.3, 0.4, 0.5, 0.6],  // Original 4 distances
+        ids: [100, 200],
+        distances: [0.3, 0.4, 0.5, 0.6],
         metadatas: [
           { sqlite_id: 100, doc_type: 'observation', created_at_epoch: recentEpoch },
           { sqlite_id: 100, doc_type: 'observation', created_at_epoch: recentEpoch },
@@ -435,8 +435,8 @@ describe('ChromaSearchStrategy', () => {
       const recentEpoch = Date.now() - 1000 * 60 * 60 * 24;
 
       mockChromaSync.queryChroma = mock(() => Promise.resolve({
-        ids: [100],  // Only 1 ID after deduplication
-        distances: [0.3, 0.4, 0.5],  // 3 distances
+        ids: [100],
+        distances: [0.3, 0.4, 0.5],
         metadatas: [
           { sqlite_id: 100, doc_type: 'observation', created_at_epoch: recentEpoch },
           { sqlite_id: 100, doc_type: 'observation', created_at_epoch: recentEpoch },
@@ -460,9 +460,6 @@ describe('ChromaSearchStrategy', () => {
     });
   });
 
-  // The implicit window date-less searches apply (#4770). filterByRecency is
-  // a pure function over the aligned {ids, metadatas} arrays Chroma returns,
-  // so these cases run fully offline against constructed arrays.
   describe('default recency window (#4770)', () => {
     const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -536,8 +533,6 @@ describe('ChromaSearchStrategy', () => {
         ],
         { start: now - 300 * DAY_MS, end: now }
       );
-      // The 200-day-old hit fails the 30-day window but sits inside the
-      // requested range, so the range — not the window — decided.
       expect(kept).toEqual([1, 2]);
     });
 

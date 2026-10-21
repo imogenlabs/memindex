@@ -11,9 +11,7 @@ import type { ConversationMessage } from '../../src/services/worker-types.js';
 
 describe('window-aware generation budget (#3625)', () => {
   it('retires a narrow-window generation at half its window', () => {
-    // 16k tokens * 0.5 * 4 chars/token.
     expect(windowAwareConversationMaxChars(OBSERVER_CONVERSATION_MAX_CHARS, 16_384)).toBe(32_768);
-    // The 131,072 fallback for an unknown endpoint.
     expect(windowAwareConversationMaxChars(OBSERVER_CONVERSATION_MAX_CHARS, 131_072)).toBe(262_144);
   });
 
@@ -32,7 +30,7 @@ describe('window-aware generation budget (#3625)', () => {
   });
 
   it('recycles a 16k-window generation long before the fixed budget would', () => {
-    const history = windowOf(8, 5_000); // 40k chars: past half a 16k window, far under 400k
+    const history = windowOf(8, 5_000);
     expect(shouldRecycleConversation(history, windowAwareConversationMaxChars(OBSERVER_CONVERSATION_MAX_CHARS, 16_384))).toBe(true);
     expect(shouldRecycleConversation(history)).toBe(false);
   });
@@ -51,14 +49,12 @@ describe('observer generation budget (#3800)', () => {
   });
 
   it('recycles once the generation has spent its budget', () => {
-    const history = windowOf(50, 10_000); // 500k chars > 400k default
+    const history = windowOf(50, 10_000);
     expect(conversationChars(history)).toBeGreaterThan(OBSERVER_CONVERSATION_MAX_CHARS);
     expect(shouldRecycleConversation(history)).toBe(true);
   });
 
   it('checks the budget before a send, so the over-ceiling request is never paid for', () => {
-    // Exactly at the budget must already trigger: the next observation would
-    // push it past, and that request is the one that fails.
     const atBudget = [{ role: 'user' as const, content: 'x'.repeat(OBSERVER_CONVERSATION_MAX_CHARS) }];
     expect(shouldRecycleConversation(atBudget)).toBe(true);
   });
@@ -73,20 +69,16 @@ describe('observer generation budget (#3800)', () => {
   });
 
   it('bounds per-session cost regardless of session length', () => {
-    // The point of generations: a session 20x longer must not make any single
-    // request 20x bigger. Each generation is capped, so cost is linear in
-    // observations rather than quadratic.
     const long = windowOf(2_000, 10_000);
     let generationSize = 0;
     const generation: ConversationMessage[] = [];
     for (const message of long) {
       if (shouldRecycleConversation(generation)) {
-        generation.length = 0; // retire and start fresh
+        generation.length = 0;
       }
       generation.push(message);
       generationSize = Math.max(generationSize, conversationChars(generation));
     }
-    // No request ever exceeds one budget plus the message that tripped it.
     expect(generationSize).toBeLessThanOrEqual(OBSERVER_CONVERSATION_MAX_CHARS + 10_000);
   });
 });
@@ -114,8 +106,6 @@ describe('wrapPriorContext — continuity across generations (#3800)', () => {
   });
 
   it('passes the context builder output through verbatim rather than re-rendering it', () => {
-    // The whole point of the change: one renderer, the one the SessionStart
-    // hook already uses. This block must not reformat what it is given.
     const generated = '### Aug 19\n111056 2:18p discovery Tool search returns same results';
     expect(wrapPriorContext(generated)).toContain(generated);
   });

@@ -1,17 +1,3 @@
-/**
- * Regression tests for issue #2248: Cursor IDE sessions are never summarized.
- *
- * Validates the three fixes that make Cursor sessions actually get summarized
- * end-to-end (previously they were silently skipped):
- *   A. cursor adapter derives `transcriptPath` from `cwd + conversation_id`,
- *      since Cursor does not pass a transcript path on stdin.
- *   B. `extractLastMessageFromJsonl` accepts both `{type:"assistant"}` (Claude
- *      Code) and `{role:"assistant"}` (Cursor) per-line role markers.
- *   C. `extractLastMessageFromJsonl` keeps scanning back through assistant
- *      turns when the most recent one is a pure tool_use (no text content),
- *      instead of returning an empty string and causing the summary to be
- *      skipped.
- */
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'fs';
 import { join } from 'path';
@@ -20,10 +6,6 @@ import { extractLastMessage, extractLastMessageFromJsonl } from '../../src/share
 import { cursorAdapter, deriveCursorTranscriptPath } from '../../src/cli/adapters/cursor.js';
 
 const FIXTURE_PATH = join(__dirname, '..', 'fixtures', 'cursor-session.jsonl');
-
-// ---------------------------------------------------------------------------
-// Bug B + C: extractLastMessageFromJsonl on the cursor-session.jsonl fixture
-// ---------------------------------------------------------------------------
 
 describe('cursor-extraction: extractLastMessageFromJsonl on fixture', () => {
   const fixtureContent = readFileSync(FIXTURE_PATH, 'utf-8').trim();
@@ -40,10 +22,6 @@ describe('cursor-extraction: extractLastMessageFromJsonl on fixture', () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Bug B + C: extractLastMessage with extra inline cases
-// ---------------------------------------------------------------------------
 
 describe('cursor-extraction: extractLastMessage Cursor JSONL compatibility', () => {
   const tmpDir = join(tmpdir(), `cursor-extraction-test-${Date.now()}`);
@@ -95,10 +73,6 @@ describe('cursor-extraction: extractLastMessage Cursor JSONL compatibility', () 
     expect(extractLastMessage(transcriptPath, 'assistant')).toBe('claude code answer');
   });
 });
-
-// ---------------------------------------------------------------------------
-// Bug A: cursor adapter transcript path derivation
-// ---------------------------------------------------------------------------
 
 describe('cursor-extraction: cursorAdapter transcriptPath derivation', () => {
   const sessionId = `c0ffee${Date.now()}`;
@@ -152,17 +126,13 @@ describe('cursor-extraction: cursorAdapter transcriptPath derivation', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Greptile P1 (PR #2282): malformed JSONL lines must not crash the pipeline
-// ---------------------------------------------------------------------------
-
 describe('cursor-extraction: malformed JSONL tolerance', () => {
   it('skips truncated/malformed lines and returns the last valid match', () => {
     const validLine = JSON.stringify({
       role: 'assistant',
       message: { content: [{ type: 'text', text: 'recovered text' }] },
     });
-    const malformed = '{"role":"assistant","message":{"content":[{"type":"tex'; // truncated mid-write
+    const malformed = '{"role":"assistant","message":{"content":[{"type":"tex';
     const content = [validLine, malformed].join('\n');
 
     expect(() => extractLastMessageFromJsonl(content, 'assistant', false)).not.toThrow();
@@ -174,10 +144,6 @@ describe('cursor-extraction: malformed JSONL tolerance', () => {
     expect(extractLastMessageFromJsonl(content, 'assistant', false)).toBe('');
   });
 
-  // CodeRabbit Major + Greptile P1 (PR #2282 follow-up): a valid JSON line
-  // whose `message.content` is an unexpected type (null, number, plain
-  // object) used to throw. It must now be skipped — same tolerance class as
-  // truncated lines.
   it('skips a line whose message.content is null and falls back to a valid earlier line', () => {
     const valid = JSON.stringify({
       role: 'assistant',

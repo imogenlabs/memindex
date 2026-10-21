@@ -47,7 +47,6 @@ export interface SearchResult {
   tokenEstimate: number;
 }
 
-/** A file whose path contains every query part but none of whose symbols are shown. */
 export interface FileMatch {
   filePath: string;
   language: string;
@@ -159,9 +158,6 @@ export async function searchCodebase(
     const checkSymbols = (symbols: typeof parsed.symbols, parent?: string) => {
       for (const sym of symbols) {
         const qualifiedName = qualifySymbolName(sym.name, parent, parsed.language, sym.kind);
-        // A namespace is a scope, not a result. A project's root namespace
-        // repeats in every file, so scoring it would fill a capped search with
-        // folded files that merely declare it. Its members still qualify.
         if (sym.kind === "namespace") {
           checkSymbols(sym.children ?? [], qualifiedName);
           continue;
@@ -169,14 +165,9 @@ export async function searchCodebase(
         let score = 0;
         let reason = "";
 
-        // Score the symbol's own name, so a class or module query does not match
-        // every method under it. Qualified Ruby queries retain their owner and
-        // method separator, including a partial method name.
         const separator = qualifiedName.includes('#')
           ? qualifiedName.lastIndexOf('#') : qualifiedName.lastIndexOf('.');
         const ownerPrefix = qualifiedName.slice(0, separator + 1).toLowerCase();
-        // A partial Ruby method query must name its complete owner and method
-        // separator; a class-only query still must not pull in every method.
         const qualifiedRubyScore = parsed.language === 'ruby' && sym.kind === 'method'
           && separator >= 0 && queryLower.startsWith(ownerPrefix)
           && queryLower.length > ownerPrefix.length
@@ -194,9 +185,6 @@ export async function searchCodebase(
           reason = "name match";
         }
 
-        // Explicit Ruby ownership is a constraint, including when a comment
-        // or signature mentions a different owner. Unqualified text searches
-        // continue to search both fields.
         const eligibleForTextMatch = !rubyQualifiedQuery || ownNameScore > 0;
         if (eligibleForTextMatch && sym.signature.toLowerCase().includes(queryLower)) {
           score += 2;
@@ -238,8 +226,6 @@ export async function searchCodebase(
     }
   }
 
-  // Computed relevance first. Equal relevance falls back to the qualified
-  // identity, so `Beta.run` keeps Beta's method ahead of `Alpha.run`.
   const qualifiedRank = (symbol: SymbolMatch): number => matchScore(symbol.symbolName.toLowerCase(), queryParts);
   matchingSymbols.sort((a, b) => (symbolScores.get(b)! - symbolScores.get(a)!) || (qualifiedRank(b) - qualifiedRank(a)));
 
@@ -249,12 +235,6 @@ export async function searchCodebase(
 
   const tokenEstimate = trimmedFiles.reduce((sum, f) => sum + f.foldedTokenEstimate, 0);
 
-  // Path hits without a shown symbol are listed one line each, never folded,
-  // because results go straight into an agent's context: a common word like
-  // "store" or "worker" is a substring of hundreds of paths. Only literal
-  // substrings qualify; the fuzzy fallback stays for symbol names. Every
-  // literal hit scores the same on its full path, so rank by the file name:
-  // an exact name, then a name containing the query, then a directory hit.
   const matchingFiles: FileMatch[] = queryParts.length === 0 ? [] : [...parsedFiles.values()]
     .filter(file => {
       const pathLower = file.filePath.toLowerCase();
@@ -280,13 +260,6 @@ export async function searchCodebase(
   };
 }
 
-/**
- * Plain type queries score the leaf method name. A qualified query must match
- * the method part, so `Store.Reset` does not match `Store.Fetch`.
- * A trailing dot requests that receiver's methods only. Receiver
- * identity otherwise adds a bonus, which keeps `srv.Reset` (a call copied from
- * code) matching every `Reset`.
- */
 function scoreGoMethodName(name: string, query: string, parts: string[]): number {
   const leaf = name.slice(name.lastIndexOf(".") + 1);
   if (!query.includes(".")) return matchScore(leaf, parts);

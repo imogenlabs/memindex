@@ -1,6 +1,3 @@
-// The transcript watcher anchors each turn through recordSessionPrompt (#3653).
-// Unlike the fail-open hook handler, it must report a prompt the worker did not
-// record, or the watcher checkpoints past a turn that was never anchored (R5-2).
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
   recordSessionPrompt,
@@ -17,7 +14,6 @@ const turn = {
   prompt: 'a transcript turn that must be anchored',
 };
 
-/** The worker answers every init call with `reply`; `fallback` marks it as executeWithWorkerFallback's fallback. */
 function useWorkerReply(reply: unknown, fallback: boolean): void {
   setSessionInitDependenciesForTesting({
     loadFromFileOnce: () => ({ MEMINDEX_SEMANTIC_INJECT: 'false' }) as unknown as SettingsDefaults,

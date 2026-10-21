@@ -1,11 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { Request } from 'express';
-
-// Shared request-parsing helpers for the server auth middlewares. The SQLite
-// (auth.ts) and Postgres (postgres-auth.ts) middlewares both need to parse the
-// bearer token and decide whether a request is a trusted loopback request, so
-// these live here instead of being copy-pasted in each file.
 
 export function parseBearerToken(header: string): string | null {
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
@@ -42,8 +35,6 @@ export function parseHostWithoutPort(rawHost: string): string {
 }
 
 export function hasForwardedClientHeaders(req: Request): boolean {
-  // Read the raw header map (Node lower-cases the names) rather than req.header(),
-  // so the guard also works on requests that never passed through Express.
   const headers = req.headers ?? {};
   return Boolean(
     headers['forwarded']

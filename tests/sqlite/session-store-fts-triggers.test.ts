@@ -1,18 +1,3 @@
-// Regression tests for #3609 (slice B): SQLite drops a table's triggers along
-// with the table, so the v7 (UNIQUE-constraint) and v9 (text-nullable) rebuilds
-// silently destroyed the *_ai/_ad/_au FTS sync triggers while the external-
-// content index itself survived — and SessionSearch.ensureFTSTables only
-// checked for the _fts tables, so nothing ever converged a database that had
-// gone through a rebuild. MATCH searches then silently missed every write
-// after the rebuild, forever. Both loops are covered here: the rebuilds must
-// recreate the triggers when the index survived, and ensureFTSTables must
-// detect missing triggers and recreate them. In both places the surviving
-// index is converged ('rebuild') before the triggers are re-attached: rows
-// written during a triggerless window are absent from the index, and the
-// _ad/_au triggers serve an FTS 'delete' command for every old row's
-// UPDATE/DELETE — for a rowid the index does not hold, FTS5 answers
-// "database disk image is malformed" and the write fails, so a repair that
-// skips the rebuild would leave old memories unmodifiable.
 import { describe, it, expect, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync, existsSync } from 'fs';
@@ -38,9 +23,7 @@ const ALL_FTS_TRIGGERS = [
 ];
 
 interface BaseTableOptions {
-  /** v9 precondition: observations.text carries the old NOT NULL. */
   observationsTextNotNull?: boolean;
-  /** v7 precondition: session_summaries.memory_session_id is table-level UNIQUE. */
   summariesUnique?: boolean;
 }
 
@@ -200,7 +183,6 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
     db.run('PRAGMA foreign_keys = OFF');
     createBaseTables(db);
     createFtsTables(db);
-    // The post-rebuild drift: both index tables exist, no sync triggers at all.
     stampVersions(db, [4, 11, 21]);
     seedObservation(db, 'prehistoric mammoth census');
     seedSummary(db, 'prehistoric sabertooth ledger');
@@ -212,7 +194,6 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
 
     expect(existingFtsTriggers(store.db)).toEqual(ALL_FTS_TRIGGERS);
 
-    // Writes after the repair reach the index immediately.
     store.db.prepare(`
       INSERT INTO observations (memory_session_id, project, text, type, created_at, created_at_epoch)
       VALUES ('mem-healthy', 'proj-a', 'post-repair walrus survey', 'discovery', ?, ?)
@@ -225,10 +206,6 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
     expect(search.searchObservations('walrus')).toHaveLength(1);
     expect(search.searchSessions('quokka')).toHaveLength(1);
 
-    // Repair converges the drift: 'rebuild' re-derives the index from the
-    // content table, so the pre-existing rows are searchable again. MATCH is
-    // the probe that counts here — a bare scan of an external-content table is
-    // answered from the base table, the index is not.
     expect(ftsMatches(store.db, 'observations_fts', 'prehistoric')).toHaveLength(1);
     expect(ftsMatches(store.db, 'session_summaries_fts', 'prehistoric')).toHaveLength(1);
     expect(ftsMatches(store.db, 'observations_fts', 'walrus')).toHaveLength(1);
@@ -243,8 +220,6 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
     db.run('PRAGMA foreign_keys = OFF');
     createBaseTables(db);
     createFtsTables(db);
-    // The post-rebuild drift: both index tables exist, no sync triggers at all,
-    // and the rows below were written while nothing reached the index.
     stampVersions(db, [4, 11, 21]);
     seedObservation(db, 'prehistoric mammoth census');
     seedSummary(db, 'prehistoric sabertooth ledger');
@@ -256,10 +231,6 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
 
     expect(existingFtsTriggers(store.db)).toEqual(ALL_FTS_TRIGGERS);
 
-    // The P1 on #4634: re-attaching the _ad/_au triggers to a drifted index
-    // used to serve FTS 'delete' commands for rowids the index never held, so
-    // Bun SQLite threw "database disk image is malformed" and rejected every
-    // UPDATE/DELETE of an old memory. Repair must converge the index first.
     store.db.prepare(
       "UPDATE observations SET text = 'updated mammoth census' WHERE text LIKE 'prehistoric mammoth%'"
     ).run();
@@ -283,11 +254,8 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
     createBaseTables(db, { observationsTextNotNull: true });
     createFtsTables(db);
     createAllFtsTriggers(db);
-    // v9 must be unstamped so the NOT NULL text column actually rebuilds.
     stampVersions(db, [4, 7, 11, 21]);
     seedObservation(db, 'pre-rebuild ibex census');
-    // The historical state this PR repairs: a rebuild dropped the triggers and
-    // nothing recreated them, so this later write never reached the index.
     db.run('DROP TRIGGER observations_ai');
     db.run('DROP TRIGGER observations_ad');
     db.run('DROP TRIGGER observations_au');
@@ -298,8 +266,6 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
     const store = new SessionStore(dbPath);
 
     expect(existingFtsTriggers(store.db)).toEqual(ALL_FTS_TRIGGERS);
-    // The rebuild converges the drift instead of re-attaching triggers to a
-    // stale index: the triggerless-window row is searchable and writable again.
     expect(ftsMatches(store.db, 'observations_fts', 'mammoth')).toHaveLength(1);
     store.db.prepare(
       "UPDATE observations SET text = 'updated mammoth census' WHERE text LIKE 'triggerless mammoth%'"
@@ -322,8 +288,6 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
     db.run('PRAGMA foreign_keys = ON');
     db.close();
 
-    // SessionStore only: the triggers must be restored by the rebuild itself,
-    // not by SessionSearch's convergence pass.
     const store = new SessionStore(dbPath);
 
     expect(existingFtsTriggers(store.db)).toEqual(ALL_FTS_TRIGGERS);
@@ -333,9 +297,6 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
       VALUES ('mem-healthy', 'proj-a', 'post-rebuild pangolin dossier', ?, ?)
     `).run(ISO, EPOCH);
     expect(ftsMatches(store.db, 'session_summaries_fts', 'pangolin')).toHaveLength(1);
-    // The rebuild preserved rowids, so entries indexed before it (the seeded
-    // row was written while the old triggers were still attached) stay valid —
-    // the index carries across the rebuild continuously.
     expect(ftsMatches(store.db, 'session_summaries_fts', 'heron')).toHaveLength(1);
 
     store.close();
@@ -348,7 +309,6 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
     createBaseTables(db, { observationsTextNotNull: true });
     createFtsTables(db);
     createAllFtsTriggers(db);
-    // v9 must be unstamped so the NOT NULL text column actually rebuilds.
     stampVersions(db, [4, 7, 11, 21]);
     seedObservation(db, 'pre-rebuild ibex census');
     db.run('PRAGMA foreign_keys = ON');
@@ -363,7 +323,6 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
       VALUES ('mem-healthy', 'proj-a', 'post-rebuild caracal sighting', 'discovery', ?, ?)
     `).run(ISO, EPOCH);
     expect(ftsMatches(store.db, 'observations_fts', 'caracal')).toHaveLength(1);
-    // See the v7 case: index entries made before the rebuild stay valid.
     expect(ftsMatches(store.db, 'observations_fts', 'ibex')).toHaveLength(1);
 
     store.close();
@@ -403,8 +362,6 @@ describe('FTS sync triggers survive table rebuilds and converge when missing (#3
     db.run('PRAGMA foreign_keys = OFF');
     createBaseTables(db);
     createFtsTables(db);
-    // A pre-v54-shaped update trigger: no UPDATE OF column list. Created first,
-    // so the IF NOT EXISTS trigger SQL fills in the remaining five.
     db.run(`
       CREATE TRIGGER observations_au AFTER UPDATE ON observations BEGIN
         INSERT INTO observations_fts(observations_fts, rowid, title, subtitle, narrative, text, facts, concepts)

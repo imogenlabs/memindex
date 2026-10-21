@@ -17,7 +17,6 @@ beforeEach(async () => {
   root = mkdtempSync(join(process.cwd(), '.tmp-mcp-routes-'));
   mkdirSync(join(root, 'plugin'));
   writeFileSync(join(root, 'plugin', '.mcp.json'), config);
-  // The actual route renames package files; point only its package lookup at our fixture.
   packageRootSpy = spyOn(pathsModule, 'getPackageRoot').mockReturnValue(root);
   const app = express();
   app.use(express.json());

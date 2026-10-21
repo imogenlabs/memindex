@@ -10,17 +10,6 @@ import * as realProcessManager from '../../src/services/infrastructure/ProcessMa
 import * as realKillProcessTree from '../../src/shared/kill-process-tree.js';
 import { logger } from '../../src/utils/logger.js';
 
-// Windows orphaned-listener wedge (incident 2026-07-26, 13.12.1 -> 13.12.4).
-//
-// After the version-mismatch kill, Windows kept the worker port LISTENING
-// under the now-dead PID. That port REFUSES connections (every HTTP probe
-// fails) yet still cannot be BOUND (bind returns EADDRINUSE). The release
-// check used an HTTP connect, so it read "refused" as "released", lazy-spawned
-// a successor that could never listen, and repeated that on every hook.
-//
-// Required: "released" means BINDABLE. A port that stays unbindable after the
-// kill is an orphaned socket: never spawn onto it, and name the fix.
-
 const PLUGIN_VERSION = '13.12.4';
 const STALE_VERSION = '13.12.1';
 const STALE_PID = 28296;
@@ -28,9 +17,6 @@ const STALE_PID = 28296;
 const STANDBY_PID = 4343;
 const STANDBY_PORT = 47555;
 
-// Successor launches only. The new worker first starts as a
-// standby on its own port (counted in standbyLaunches) and reaches the worker
-// port only by promotion, after the old worker's port is bindable again.
 const spawnCalls: string[] = [];
 const standbyLaunches: string[] = [];
 let standbyUp = false;
@@ -41,7 +27,6 @@ let versionMatch = { matches: false, pluginVersion: PLUGIN_VERSION, workerVersio
 let ownedPidInfo: { pid: number; port: number; startedAt: string } | null = null;
 let staleWorkerAlive = true;
 let successorUp = false;
-// What a bind probe on the worker port reports after the kill.
 let portAfterKill: 'free' | 'occupied' = 'occupied';
 
 const realInfrastructureSnapshot = { ...realInfrastructure };
@@ -55,7 +40,6 @@ mock.module('../../src/services/infrastructure/index.js', () => ({
   checkVersionMatch: () => Promise.resolve(versionMatch),
   isPortInUse: () => Promise.resolve(true),
 }));
-// The barrel re-exports HealthMonitor's bindings, so its stubs repeat here.
 mock.module('../../src/services/infrastructure/HealthMonitor.js', () => ({
   ...realHealthMonitorSnapshot,
   checkVersionMatch: () => Promise.resolve(versionMatch),
@@ -85,8 +69,6 @@ mock.module('../../src/services/infrastructure/ProcessManager.js', () => ({
 }));
 mock.module('../../src/shared/kill-process-tree.js', () => ({
   ...realKillProcessTreeSnapshot,
-  // TerminateProcess: the worker dies; whether its socket comes back is the
-  // test's portAfterKill.
   killProcessTree: (pid: number) => {
     killCalls.push(pid);
     staleWorkerAlive = false;
@@ -143,8 +125,6 @@ describe('Windows orphaned-listener wedge after the version recycle (#3416)', ()
         }
         return okResponse({ pid: STANDBY_PID, standby: true, version: PLUGIN_VERSION });
       }
-      // The wedged port refuses connections once the stale worker is gone —
-      // exactly what was observed.
       if (!(staleWorkerAlive || successorUp)) {
         return Promise.reject(Object.assign(new Error('connect ECONNREFUSED 127.0.0.1'), { code: 'ECONNREFUSED' }));
       }
@@ -178,12 +158,8 @@ describe('Windows orphaned-listener wedge after the version recycle (#3416)', ()
     ownedPidInfo = { pid: STALE_PID, port: workerUtils.getWorkerPort(), startedAt: new Date().toISOString() };
     const errorSpy = spyOn(logger, 'error');
     try {
-      // Pre-fix, the first refused HTTP probe counted as "released" and the
-      // successor was spawned onto a port it could never bind.
       expect(await workerUtils.ensureWorkerRunning()).toBe(false);
       expect(killCalls).toEqual([STALE_PID]);
-      // The new worker was healthy before the kill, but it is never moved onto
-      // a port that cannot be bound, and no successor is launched onto it.
       expect(standbyLaunches).toHaveLength(1);
       expect(promoted).toBe(false);
       expect(spawnCalls).toHaveLength(0);
@@ -201,7 +177,6 @@ describe('Windows orphaned-listener wedge after the version recycle (#3416)', ()
 
     expect(await workerUtils.ensureWorkerRunning()).toBe(true);
     expect(killCalls).toEqual([STALE_PID]);
-    // The successor is the promoted standby: one launch, moved onto the port.
     expect(standbyLaunches).toHaveLength(1);
     expect(promoted).toBe(true);
     expect(spawnCalls).toHaveLength(0);

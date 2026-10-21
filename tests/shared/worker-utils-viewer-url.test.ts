@@ -4,8 +4,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
-// See worker-utils-timeout.test.ts: eagerly freeze paths.ts on the stable
-// per-run temp dir before any per-test env override poisons a later import.
 import '../../src/shared/paths.js';
 
 describe('getViewerBaseUrl', () => {

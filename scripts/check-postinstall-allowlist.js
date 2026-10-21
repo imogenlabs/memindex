@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-// Postinstall regression guard.
-//
-// Enforces: every DIRECT dependency declared in plugin/package.json that ships
-// an install / preinstall / postinstall script must be explicitly allowlisted.
-// A new dep with a network postinstall that is NOT allowlisted fails CI.
-//
-// Why: see CHANGELOG.md (v12.6.1 -> v12.6.2 incident). PR #2300 moved 21
-// tree-sitter grammars into dependencies; tree-sitter-swift's postinstall pulled
-// a nested tree-sitter-cli that downloaded a Rust binary and SIGINT'd, hanging
-// `npx memindex install`. npm does NOT honor trustedDependencies (Bun-only),
-// which is why the runtime install paths pass --ignore-scripts. This guard is
-// the CI-time complement: it makes adding a new postinstall-bearing dep a
-// deliberate, reviewed act instead of a silent landmine.
-//
-// Scope: plugin/package.json direct deps only. The repo's own dev node_modules
-// (tree-sitter grammars used for tests) legitimately carry install scripts and
-// are NOT the install surface the user fetches via npx — so they are out of
-// scope here.
 
 import { readFileSync, existsSync } from 'fs';
 import { join, dirname } from 'path';
@@ -26,12 +8,6 @@ import { POSTINSTALL_ALLOWLIST, allowScriptsMap } from './postinstall-allowlist.
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT_KEYS = ['preinstall', 'install', 'postinstall'];
 
-// The known, reviewed set of plugin deps that carry install scripts. These are
-// the tree-sitter grammar native-binding builders (suppressed at runtime by
-// --ignore-scripts) plus the tree-sitter-cli builder. The list itself lives in
-// scripts/postinstall-allowlist.js so the CI guard, the build, and the shipped
-// `allowScripts` declarations all read one source. Adding a NEW entry there must
-// be a deliberate, reviewed change.
 const ALLOWLIST = new Set(POSTINSTALL_ALLOWLIST);
 
 const pluginPkgPath = join(repoRoot, 'plugin', 'package.json');
@@ -48,8 +24,6 @@ const missing = [];
 for (const dep of deps) {
   const installed = join(repoRoot, 'node_modules', ...dep.split('/'), 'package.json');
   if (!existsSync(installed)) {
-    // Not resolvable in the dev tree — can't inspect. Note but don't fail
-    // (the dep may be plugin-only and not hoisted into the root dev tree).
     missing.push(dep);
     continue;
   }
@@ -82,10 +56,6 @@ if (offenders.length > 0) {
   process.exit(1);
 }
 
-// Drift guard: the shipped `allowScripts` declarations MUST equal the reviewed
-// allowlist (npm 11.16+ runs dependency install scripts only for packages listed
-// there). If someone edits the allowlist but not the manifests (or hand-edits a
-// manifest), they silently diverge — so fail loud here.
 const expectedMap = allowScriptsMap();
 const expectedKeys = Object.keys(expectedMap).sort();
 const driftErrors = [];

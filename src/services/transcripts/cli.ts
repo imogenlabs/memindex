@@ -18,11 +18,6 @@ function getArgValue(args: string[], name: string): string | null {
   return args[index + 1] ?? null;
 }
 
-/**
- * Only a missing config gets the sample. This checks the file itself, never
- * the error text: a validation message quotes the config's own keys and path,
- * so matching "not found" in it could overwrite a real config.
- */
 function writeSampleConfigIfMissing(configPath: string): void {
   if (existsSync(expandHomePath(configPath))) return;
   writeSampleConfig(configPath);
@@ -40,9 +35,6 @@ export async function runTranscriptCommand(subcommand: string | undefined, args:
     case 'watch': {
       const configPath = getArgValue(args, '--config') ?? DEFAULT_CONFIG_PATH;
       writeSampleConfigIfMissing(configPath);
-      // The worker's default-off Codex gate applies here too: native hooks
-      // capture top-level Codex sessions, and capturing subagent rollouts (an
-      // observer request per tool call) is opt-in.
       const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
       const { config, scoped, removed } = scopeNativeHookBackedCodexWatches(loadTranscriptWatchConfig(configPath), settings);
       if (scoped > 0) {
@@ -56,8 +48,6 @@ export async function runTranscriptCommand(subcommand: string | undefined, args:
         return 1;
       }
       const statePath = expandHomePath(config.stateFile ?? DEFAULT_STATE_PATH);
-      // No in-process worker here: observations and summaries go through the
-      // durable hook spool, which the worker drains.
       const watcher = new TranscriptWatcher(config, statePath, 'spool');
       await watcher.start();
       console.log('Transcript watcher running. Press Ctrl+C to stop.');
@@ -86,9 +76,7 @@ export async function runTranscriptCommand(subcommand: string | undefined, args:
   }
 }
 
-/** Entry point for `transcript import`; returns the process exit code. */
 async function runTranscriptImportCommand(args: string[]): Promise<number> {
-  // Loaded only here: it pulls in the hook handlers, which `watch` does not need.
   const {
     defaultTranscriptImportDeps,
     formatTranscriptImportResult,

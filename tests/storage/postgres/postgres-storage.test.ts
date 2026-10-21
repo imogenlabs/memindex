@@ -517,9 +517,6 @@ describe('server beta postgres observation storage', () => {
       payload: { generation_job_id: 'id-minted-for-the-first-insert' }
     });
 
-    // The second create collides on idempotency_key. ON CONFLICT keeps the
-    // existing row, so the id minted for this attempt is discarded -- but the
-    // caller still put it in the payload it is handing over.
     const second = await storage.observationGenerationJobs.create({
       projectId: project.id,
       teamId: project.teamId,
@@ -531,9 +528,6 @@ describe('server beta postgres observation storage', () => {
     });
 
     expect(second.id).toBe(first.id);
-    // The worker resolves the job through payload.generation_job_id. If the
-    // discarded id survived here, the row could never be locked and the job
-    // would be dropped silently while reporting success to the queue.
     expect((second.payload as { generation_job_id?: string }).generation_job_id).toBe(first.id);
   });
 

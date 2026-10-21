@@ -53,7 +53,6 @@ try {
   console.log(JSON.stringify({ kind, requestedModel, rows }));
   assert.equal(manager.getTotalQueueDepth(), 0);
   assert.equal(session.lastModelId, requestedModel);
-  // A frame without a model keeps the requested one rather than storing NULL.
   const servedModel = kind === 'absent' ? requestedModel : 'claude-haiku-4-5-20251001';
   assert.deepEqual(rows, [{ title: 'Owned SDK model attribution',
     ...(kind === 'summary' ? {} : { generated_by_model: servedModel }) }]);

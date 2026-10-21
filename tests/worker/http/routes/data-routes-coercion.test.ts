@@ -3,10 +3,6 @@ import { describe, it, expect, mock, beforeEach, afterEach, afterAll, spyOn } fr
 import type { Request, Response } from 'express';
 import { logger } from '../../../../src/utils/logger.js';
 
-// Snapshot the real modules BEFORE mock.module mutates the live namespaces,
-// then re-register them in afterAll. bun's mock.module is process-global and
-// mock.restore() does NOT undo it, so these partial stubs would otherwise leak
-// into other test files in the same `bun test` run.
 import * as realPaths from '../../../../src/shared/paths.js';
 import * as realWorkerUtils from '../../../../src/shared/worker-utils.js';
 const realPathsSnapshot = { ...realPaths };
@@ -89,11 +85,11 @@ describe('DataRoutes Type Coercion', () => {
     };
 
     routes = new DataRoutes(
-      {} as any, // paginationHelper
+      {} as any,
       mockDbManager as any,
-      {} as any, // sessionManager
-      {} as any, // sseBroadcaster
-      {} as any, // workerService
+      {} as any,
+      {} as any,
+      {} as any,
       Date.now()
     );
   });

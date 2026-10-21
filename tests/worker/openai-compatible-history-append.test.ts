@@ -40,11 +40,6 @@ function makeSession(overrides: Partial<ActiveSession> = {}): ActiveSession {
   } as ActiveSession;
 }
 
-/**
- * Replies are deliberately non-XML: the parser rejects them, which routes
- * processAgentResponse down its confirm-and-return path. That keeps the test on
- * the history bookkeeping under test instead of the storage path.
- */
 class TestProvider extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
   protected readonly providerName = 'TestProvider';
   protected readonly syntheticIdPrefix = 'test';
@@ -125,7 +120,6 @@ describe('OpenAICompatibleProvider conversation history', () => {
 
     await provider.startSession(session);
 
-    // The init prompt rides on the observation request: no reply of its own.
     expect(provider.queries).toBe(2);
     expect(session.conversationHistory.map(message => message.role))
       .toEqual(['user', 'user', 'assistant', 'user', 'assistant']);

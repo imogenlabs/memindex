@@ -12,12 +12,10 @@ import {
 } from '../../src/servers/corpus-worker-stream.js';
 import { createStreamFetchMock, trackLiveTimers, type LiveTimerTracker } from '../helpers/stream-fetch-mock.js';
 
-// Production is idle 30 s / cap 15 min with a 10 s worker heartbeat; scaled 1000x down here.
 const SCALED_TIMING = { idleTimeoutMs: 60, absoluteCapMs: 2_000 };
 const PING_INTERVAL_MS = 20;
 const SSE_HEADERS = { 'content-type': 'text/event-stream' };
 
-/** callWorker's success rendering for body requests (unchanged between JSON and SSE modes). */
 const renderToolText = (json: unknown) => JSON.stringify(json, null, 2);
 
 describe('postCorpusRequestOverSse (MCP callWorker corpus path)', () => {
@@ -62,7 +60,6 @@ describe('postCorpusRequestOverSse (MCP callWorker corpus path)', () => {
       headers: SSE_HEADERS,
       body: [
         { chunk: ': ping\n\n' },
-        // 15 pings x 20 ms = 300 ms, five times the 60 ms idle window.
         { pings: 15, intervalMs: PING_INTERVAL_MS },
         { chunk: `event: result\ndata: ${JSON.stringify(primeBody)}\n\n`, delayMs: PING_INTERVAL_MS },
       ],

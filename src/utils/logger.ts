@@ -64,15 +64,6 @@ interface LogContext {
   [key: string]: any;
 }
 
-/**
- * Optional error sink. The logger must NEVER import the telemetry client (that
- * would create an import cycle: telemetry → logger via instrument.ts → ...).
- * Instead worker/telemetry init injects a sink via logger.setErrorSink(); when
- * present, logger.error()/logger.failure() route their Error payload through it
- * (consent + rate-limit + kill-switch all enforced INSIDE the sink, i.e.
- * captureException). The sink is optional and swallow-all so logging keeps
- * working with telemetry disabled or uninstalled.
- */
 export type ErrorSink = (err: unknown, ctx?: Record<string, unknown>) => void;
 let errorSink: ErrorSink | null = null;
 
@@ -86,17 +77,11 @@ class Logger {
 
   constructor() {
     this.useColor = process.stdout.isTTY ?? false;
-    // Don't initialize log file in constructor - do it lazily to avoid circular dependency
   }
 
   private ensureLogFileInitialized(): void {
-    // The date is computed BEFORE the latch is consulted, so a long-lived process rolls onto a new
-    // log file at UTC midnight. Latching on the boolean alone freezes logFilePath at the day the
-    // process started, and the daemon then writes entries stamped with today's date into a file
-    // named for a previous day.
     const date = new Date().toISOString().split('T')[0];
     if (this.logFileInitialized && this.logFileDate === date) return;
-    // Failed setup must stay retryable, but report initialization failure only once per UTC day.
     const firstAttemptToday = this.logFileDate !== date;
     this.logFileInitialized = false;
     this.logFileDate = date;
@@ -137,23 +122,11 @@ class Logger {
     return this.level;
   }
 
-  /**
-   * Serialize a value to JSON without ever overflowing the stack.
-   *
-   * `JSON.stringify` recurses through the whole object graph, so a deeply
-   * nested or self-referential payload throws `RangeError: Maximum call stack
-   * size exceeded` — and logging must never crash its caller. This walks the
-   * value to a fixed depth (cheap, bounded stack), replacing anything deeper,
-   * any cycle, or any BigInt with a marker, then stringifies the pruned,
-   * guaranteed-finite result.
-   */
   private safeStringify(data: unknown, indent?: number, maxDepth = 6): string {
     const seen = new WeakSet<object>();
     const prune = (rawValue: unknown, depth: number): unknown => {
       if (typeof rawValue === 'bigint') return `${rawValue}n`;
       if (rawValue === null || typeof rawValue !== 'object') return rawValue;
-      // Date, URL, Buffer … define toJSON. Call it once, as JSON.stringify does,
-      // so they log as their JSON form rather than as an empty `{}`.
       const toJSON = (rawValue as { toJSON?: unknown }).toJSON;
       const value: unknown = typeof toJSON === 'function' ? toJSON.call(rawValue) : rawValue;
       if (typeof value === 'bigint') return `${value}n`;
@@ -170,7 +143,6 @@ class Logger {
           try {
             out[key] = prune((value as Record<string, unknown>)[key], depth + 1);
           } catch {
-            // A throwing getter must not sink the whole log line.
             out[key] = '[unreadable]';
           }
         }
@@ -222,12 +194,10 @@ class Logger {
       try {
         input = JSON.parse(toolInput);
       } catch {
-        // [ANTI-PATTERN IGNORED]: tool_input is often a plain non-JSON string, so parse failure is the expected signal here; recovery is falling back to the raw string, and logging would spam every formatted log line.
         input = toolInput;
       }
     }
 
-    // A JSON string can represent no arguments just like a direct null input.
     if (input === null) return toolName;
 
     if (toolName === 'Bash' && input.command) {
@@ -318,10 +288,6 @@ class Logger {
           ? `\n${data.message}\n${data.stack}`
           : ` ${data.message}`;
       } else if (this.getLevel() === LogLevel.DEBUG && typeof data === 'object') {
-        // Depth-guarded: a deeply nested or self-referential payload would make
-        // a plain JSON.stringify overflow the stack (RangeError), crashing the
-        // caller through the logger. safeStringify prunes to a finite depth and
-        // handles cycles/BigInt, so debug logging can never blow up here.
         dataStr = '\n' + this.safeStringify(data, 2);
       } else {
         dataStr = ' ' + this.formatData(data);
@@ -334,7 +300,6 @@ class Logger {
       if (Object.keys(rest).length > 0) {
         const pairs = Object.entries(rest).map(([k, v]) => {
           if (typeof v !== 'object' || v === null || v instanceof Error || v instanceof Date) return `${k}=${v}`;
-          // safeStringify never throws: cycles, BigInt and deep nesting render as markers.
           return `${k}=${Array.isArray(v) ? this.safeStringify(v) : this.formatData(v)}`;
         });
         contextStr = ` {${pairs.join(', ')}}`;
@@ -347,15 +312,10 @@ class Logger {
       try {
         appendFileSync(this.logFilePath, logLine + '\n', 'utf8');
       } catch (error: unknown) {
-        // [ANTI-PATTERN IGNORED]: this is the logger's own file-write failure path — calling the logger here would recurse into the same failing appendFileSync, so the error is surfaced via emitDiagnostic to real stderr instead.
-        // DIAGNOSTIC: route through hook-io so the message bypasses the Phase 2
-        // hook stderr buffer (#2292). Outside the hook context emitDiagnostic
-        // writes straight to real stderr, so non-hook callers are unaffected.
         const err = error instanceof Error ? error : new Error(String(error));
         emitDiagnostic(`[LOGGER] Failed to write to log file: ${err.message}\n${err.stack ?? ''}\n`);
       }
     } else {
-      // DIAGNOSTIC: see note above.
       emitDiagnostic(logLine + '\n');
     }
   }
@@ -372,11 +332,6 @@ class Logger {
     this.log(LogLevel.WARN, component, message, context, data);
   }
 
-  /**
-   * Installs (or clears, with null) the optional error sink. Called once by
-   * worker/telemetry init to bridge logged errors into captureException without
-   * the logger importing telemetry (no import cycle). Never throws.
-   */
   setErrorSink(sink: ErrorSink | null): void {
     errorSink = sink;
   }
@@ -386,25 +341,11 @@ class Logger {
     this.routeErrorToSink(message, context, data);
   }
 
-  /**
-   * Routes a logged Error through the optional error sink (captureException).
-   * Only fires when `data` is an actual Error so we never ship arbitrary log
-   * payloads as exceptions. Swallow-all: the sink failing (or being absent)
-   * must never break logging. `failure()` delegates to `error()`, so it is
-   * covered too — but it passes the same `data` object, so we de-dupe by only
-   * routing from the single `error()` entry point.
-   */
   private routeErrorToSink(message: string, context?: LogContext, data?: any): void {
     try {
       if (!errorSink || !(data instanceof Error)) return;
-      // Pass the message as context so the sink can fingerprint on it too; the
-      // sink (captureException) scrubs everything through error-scrub /
-      // scrubProperties, so an unsafe message here cannot leak — but `message`
-      // is not whitelisted, so it is dropped by scrubProperties anyway. We pass
-      // only the Error itself; context is intentionally minimal.
       errorSink(data);
     } catch {
-      // Telemetry/error-sink must never break logging.
     }
   }
 

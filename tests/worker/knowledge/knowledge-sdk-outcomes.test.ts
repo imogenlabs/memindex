@@ -55,7 +55,6 @@ interface Outcome {
   error?: string;
   memorySession: string | null;
   diskSession: string | null;
-  /** The `resume` session id of each SDK call, in order (null for a prime). */
   sdkCalls: Array<string | null>;
 }
 
@@ -77,7 +76,6 @@ describe('knowledge agent SDK outcomes', () => {
   it('persists only successful terminal outcomes and rejects partial failures', () => {
     for (const entry of outcomes) {
       if (entry.scenario === 'query-resume-not-found') continue;
-      // None of these failures is an expired session, so none may pay for a reprime.
       expect(entry.sdkCalls, entry.scenario).toHaveLength(1);
       if (entry.scenario.includes('success')) {
         expect(entry.error).toBeUndefined();
@@ -111,7 +109,6 @@ describe('knowledge agent SDK outcomes', () => {
     expect(entry.result).toEqual({ answer: 'Reprimed answer', session_id: 'reprimed-session' });
     expect(entry.memorySession).toBe('reprimed-session');
     expect(entry.diskSession).toBe('reprimed-session');
-    // The failed resume, the reprime, then the question again on the new session.
     expect(entry.sdkCalls).toEqual(['old-session', null, 'reprimed-session']);
   });
 });

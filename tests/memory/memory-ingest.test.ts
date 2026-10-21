@@ -109,12 +109,10 @@ describe('scanMemorySource', () => {
   let memDir: string;
 
   beforeEach(() => {
-    // Layout: <root>/<encoded>/{*.jsonl, memory/{MEMORY.md, recent-work.md, empty.md}}
     root = mkdtempSync(join(tmpdir(), 'memscan-'));
     const projectDir = join(root, '-home-u-code-mm-obs');
     memDir = join(projectDir, 'memory');
     mkdirSync(memDir, { recursive: true });
-    // Sibling transcript carrying cwd, so project resolves.
     writeFileSync(
       join(projectDir, 's.jsonl'),
       JSON.stringify({ type: 'user', cwd: '/home/u/code/mm/obs', message: { content: 'hi' } }) + '\n'
@@ -143,7 +141,6 @@ describe('scanMemorySource', () => {
 
   it('dry-run counts ingestable files and skips the index', () => {
     const report = dryRunMemorySource(memDir, { root });
-    // recent-work.md + empty.md are ingestable; MEMORY.md is not.
     expect(report.totals.files).toBe(2);
     expect(report.dirs[0].indexSkipped).toBe(true);
     expect(report.totals.cwdUnresolved).toBe(0);
@@ -189,12 +186,9 @@ describe('scanMemorySource', () => {
     }
   });
 
-  // Windows has no O_NOFOLLOW; there the lstat check alone is the guard.
   it.skipIf(process.platform === 'win32')('never follows a note swapped for a symlink after its check', () => {
     const outside = mkdtempSync(join(tmpdir(), 'memscan-swap-'));
-    // The scan reads the realpath of the source (macOS tmpdir is a symlink).
     const swapped = join(fs.realpathSync(memDir), 'notes.md');
-    // lstat still sees the plain note that was there a moment before the swap.
     const realLstatSync = fs.lstatSync;
     const lstatSpy = spyOn(fs, 'lstatSync').mockImplementation(((path: fs.PathLike) =>
       realLstatSync(path === swapped ? join(memDir, 'recent-work.md') : path)) as typeof fs.lstatSync);
@@ -307,9 +301,9 @@ describe('ingestMemorySource (fake deps)', () => {
         return { id: stored.length, deduped: false };
       },
     });
-    expect(report.found).toBe(2); // a.md + empty.md (MEMORY.md excluded at scan)
-    expect(report.stored).toBe(1); // a.md only
-    expect(report.skipped).toBe(1); // empty.md skipped (empty body)
+    expect(report.found).toBe(2);
+    expect(report.stored).toBe(1);
+    expect(report.skipped).toBe(1);
     expect(stored.map(o => o.title)).toEqual(['recent-work']);
   });
 
@@ -333,7 +327,7 @@ describe('ingestMemorySource (fake deps)', () => {
         return { id: stored.length, deduped: false };
       },
     });
-    expect(report.stored).toBe(2); // a.md + hrule.md (empty.md still skipped)
+    expect(report.stored).toBe(2);
     const obs = stored.find(o => o.title === 'Deployment notes');
     expect(obs?.narrative.startsWith('----\n# Deployment notes')).toBe(true);
     expect(obs?.narrative).toContain('Keep the rollback command.');
@@ -351,7 +345,7 @@ describe('ingestMemorySource (fake deps)', () => {
         return { id: stored.length, deduped: false };
       },
     });
-    expect(report.stored).toBe(2); // a.md + indented.md (empty.md still skipped)
+    expect(report.stored).toBe(2);
     const obs = stored.find(o => o.title === 'Deployment notes');
     expect(obs?.narrative.startsWith('    ---\n# Deployment notes')).toBe(true);
     expect(obs?.narrative).toContain('Keep the rollback command.');

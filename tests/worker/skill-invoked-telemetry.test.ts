@@ -32,7 +32,7 @@ describe('skill_invoked telemetry', () => {
   beforeEach(() => {
     for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
     process.env.MEMINDEX_TELEMETRY = '1';
-    process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key
+    process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests';
     delete process.env.MEMINDEX_TELEMETRY_DEBUG;
     delete process.env.DO_NOT_TRACK;
 
@@ -173,7 +173,7 @@ describe('skill_invoked from session-init slash prompts', () => {
   beforeEach(async () => {
     for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
     process.env.MEMINDEX_TELEMETRY = '1';
-    process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests'; // no built-in key
+    process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests';
     delete process.env.MEMINDEX_TELEMETRY_DEBUG;
     delete process.env.DO_NOT_TRACK;
 
@@ -293,9 +293,6 @@ describe('skill_invoked from session-init slash prompts', () => {
     expect(skillInvokedCalls()).toHaveLength(0);
   });
 
-  // #928: Claude Code sends the placeholder for an image-only turn. That turn
-  // keeps its prompt row and number for every host; the session's durable
-  // first prompt is repaired once real text arrives (#3803).
   it('numbers an image-only turn and repairs the session prompt on the first real one', async () => {
     const mediaResponse = await postInit({
       contentSessionId: 'image-first-session',

@@ -9,9 +9,6 @@ import {
   CONTEXT_TAG_CLOSE,
 } from '../src/utils/context-injection';
 
-// Every writer and cleaner of the managed block pairs its tags through this one
-// helper: the inject and folder CLAUDE.md writers, `memindex generate`, and
-// the Codex and OpenCode AGENTS.md cleanups.
 describe('findContextBlockRange', () => {
   const block = `${CONTEXT_TAG_OPEN}\nold\n${CONTEXT_TAG_CLOSE}`;
   const rangeOf = (content: string) => {
@@ -57,7 +54,6 @@ describe('Context Injection', () => {
     try {
       rmSync(tempDir, { recursive: true, force: true });
     } catch {
-      // Ignore cleanup errors
     }
   });
 

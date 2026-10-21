@@ -29,8 +29,6 @@ export function renderAgentLegend(fetchByIdSupported: boolean = true): string[] 
   const mode = ModeManager.getInstance().getActiveMode();
   const typeLegendItems = mode.observation_types.map(t => `${t.emoji}${t.id}`).join(' ');
 
-  // Server runtime: ids are UUIDs shown as 8-char display refs, and there is no
-  // by-id fetch, so point at the server's search tool instead.
   const fetchLine = fetchByIdSupported
     ? `Fetch details: get_observations([IDs]) | Search: mem-search skill`
     : `Fetch details: observation_search by title (short refs are display-only)`;

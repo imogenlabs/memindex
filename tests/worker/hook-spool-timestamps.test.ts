@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Busy CI runners need startup headroom; fixture exit remains the completion event.
 const FIXTURE_HANG_GUARD_MS = 45_000;
 
 it('retrieves delayed observations and a Stop summary on their capture day', async () => {
@@ -11,7 +10,6 @@ it('retrieves delayed observations and a Stop summary on their capture day', asy
   let child: ReturnType<typeof Bun.spawn> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    // Optional integration mocks stay in this child rather than leaking to the suite.
     child = Bun.spawn([process.execPath, 'tests/fixtures/worker/hook-spool-timestamps.ts'], {
       cwd: join(import.meta.dir, '../..'),
       env: { ...process.env, MEMINDEX_DATA_DIR: dataDir, CLAUDE_CONFIG_DIR: join(dataDir, 'claude') },

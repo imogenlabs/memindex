@@ -1,12 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll, mock } from 'bun:test';
 import type { ActiveSession } from '../../src/services/worker-types.js';
 
-// #3664: a gateway that synthesizes streaming for the Claude path reports
-// input_tokens: 0 on every assistant frame, so discovery_tokens collapsed to
-// output only and the session counters missed the input. The turn's result
-// message carries the real usage; it corrects both at the turn boundary.
-
-// bun's mock.module is process-global and sticky; snapshot and restore.
 const actualAgentSdk = { ...(await import('@anthropic-ai/claude-agent-sdk')) };
 const actualFindClaude = { ...(await import('../../src/shared/find-claude-executable.js')) };
 const actualEnvManager = { ...(await import('../../src/shared/EnvManager.js')) };
@@ -179,7 +173,6 @@ describe('ClaudeProvider discovery-token correction from the result usage (#3664
     await harness.provider.startSession(session);
 
     expect(harness.storeObservations).toHaveBeenCalledTimes(1);
-    // The frame-based value is output only: the input never arrived.
     expect((harness.storeObservations.mock.calls[0] as unknown[])[5]).toBe(1);
     expect(harness.updateDiscoveryTokens).toHaveBeenCalledTimes(1);
     expect(harness.updateDiscoveryTokens).toHaveBeenCalledWith([41], null, 900 + 100 + 40);
@@ -187,9 +180,6 @@ describe('ClaudeProvider discovery-token correction from the result usage (#3664
     expect(session.cumulativeCacheReadTokens).toBe(50);
   });
 
-  // A turn the gateway streams back as several assistant frames, each with
-  // zero input: every row the turn stored gets the turn's cost, and the
-  // missed input is counted once, not once per frame.
   it('corrects every row of a multi-frame zero-input turn and counts its input once', async () => {
     const session = createSession();
     const harness = createHarness(session);
@@ -242,8 +232,6 @@ describe('ClaudeProvider discovery-token correction from the result usage (#3664
     await harness.provider.startSession(session);
 
     expect(harness.storeObservations).toHaveBeenCalledTimes(2);
-    // The second turn's frame-based delta is its own placeholder output, not
-    // the first turn's corrected input.
     expect((harness.storeObservations.mock.calls[1] as unknown[])[5]).toBe(3);
     expect(harness.updateDiscoveryTokens).toHaveBeenCalledTimes(2);
     expect(harness.updateDiscoveryTokens.mock.calls[1]).toEqual([[41], null, 950 + 30]);

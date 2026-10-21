@@ -71,7 +71,6 @@ describe('expandHome', () => {
   });
 
   it('does not expand ~ not at position 0', () => {
-    // a tilde mid-path is a literal character, not a home reference
     expect(expandHome('foo/~bar')).toBe('foo/~bar');
   });
 
@@ -81,12 +80,8 @@ describe('expandHome', () => {
 });
 
 describe('resolveDataDir tilde expansion', () => {
-  // resolveDataDir consults process.env.MEMINDEX_DATA_DIR first, so we can
-  // exercise the expansion without touching the real settings.json on disk.
   const sentinel = '/__memindex_test_no_real_dir__';
   const origEnv = process.env.MEMINDEX_DATA_DIR;
-  // These cases resolve the home data dir on purpose, as pure path arithmetic that
-  // touches no files. The preload's tripwire against that is switched off for them.
   const origForbidden = process.env.MEMINDEX_TEST_FORBIDDEN_DATA_DIR;
 
   beforeEach(() => {
@@ -104,8 +99,6 @@ describe('resolveDataDir tilde expansion', () => {
     process.env.MEMINDEX_DATA_DIR = '~/.memindex';
     const resolved = resolveDataDir();
     expect(resolved).toBe(join(homedir(), '.memindex'));
-    // the regression: a non-absolute, ~-prefixed value used to slip through and
-    // become a cwd-relative path → a literal `~` directory on disk.
     expect(resolved.startsWith('~')).toBe(false);
     expect(join(resolved, 'logs')).toBe(join(homedir(), '.memindex', 'logs'));
   });
@@ -143,7 +136,6 @@ describe('ensureObserverSessionsDir', () => {
   it('turns a permanent mkdir failure (data dir is a file) into the setup message', () => {
     const asFile = join(makeTempBase(), 'data-is-a-file');
     writeFileSync(asFile, 'x');
-    // observer-sessions would sit under a file, so mkdir throws ENOTDIR.
     expect(() => ensureObserverSessionsDir(join(asFile, 'observer-sessions')))
       .toThrow(/^Observer working directory could not be prepared: .* \(ENOTDIR\)/);
   });

@@ -19,7 +19,6 @@ for (const compressed of [false, true]) it(`stops ${compressed ? 'zstd' : 'JSONL
   const path = join(root, compressed ? 'owned.jsonl.zstd' : 'owned.jsonl'); const statePath = join(root, compressed ? 'compressed-state.json' : 'state.json');
   const lines = ['{"owned":1}', '{"owned":2}', '{"owned":3}'];
   const bytes = Buffer.from(lines.join('\n')+'\n');
-  // Fixed zstd frame for the three owned lines; avoids requiring a new zlib API on supported Bun versions.
   writeFileSync(path, compressed ? Buffer.from('KLUv/SAkxQAAgHsib3duZWQiOjF9CjIzfQoCAMCIFyUJ', 'base64') : bytes);
   const schema = { name: 'owned', events: [] };
   const watch = { name: 'owned', path, schema };
@@ -35,7 +34,6 @@ for (const compressed of [false, true]) it(`stops ${compressed ? 'zstd' : 'JSONL
   try {
     await (watcher as any).addTailer(path, watch, schema);
     if (compressed && !isZstdSupported()) {
-      // Supported older Bun runtimes intentionally decline compressed transcripts.
       expect((watcher as any).tailers.size).toBe(0);
       return;
     }

@@ -81,7 +81,6 @@ describe('SettingsRoutes — CLAUDE_CODE_PATH is not HTTP-writable', () => {
       try {
         rmSync(settingsPath, { force: true });
       } catch {
-        // best effort
       }
     } else {
       writeFileSync(settingsPath, priorSettingsContent, 'utf-8');

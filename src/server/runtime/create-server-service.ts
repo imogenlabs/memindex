@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { existsSync, readFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { isAbsolute } from 'path';
@@ -38,28 +36,12 @@ export interface CreateServerServiceOptions {
   authMode?: ServerAuthMode;
   bootstrapSchema?: boolean;
   queueManager?: ServerQueueManager;
-  // Phase 5 seam: tests can inject a fake provider without env config.
   generationProvider?: ServerGenerationProvider;
   generationWorkerManager?: ServerGenerationWorkerManager;
-  // Phase 10: when true, skip building the generation worker. Used when the
-  // service is just an HTTP front-end and a separate `server worker` process
-  // consumes the BullMQ queues.
   generationDisabled?: boolean;
-  // Phase 10: skip env validation (tests). Production code paths always run
-  // validation so misconfiguration fails fast at startup.
   skipEnvValidation?: boolean;
 }
 
-// Phase 10 — env validation. Server in Docker requires explicit, complete
-// configuration. Missing pieces fail fast at startup rather than silently
-// degrading. Required env when running in Docker:
-//   - MEMINDEX_SERVER_DATABASE_URL  (Postgres)
-//   - MEMINDEX_QUEUE_ENGINE=bullmq  (no in-memory queue in Docker)
-//   - MEMINDEX_REDIS_URL            (BullMQ requires Redis/Valkey)
-//   - MEMINDEX_AUTH_MODE != local-dev (auth must be real in Docker)
-// `local-dev` bypass is only valid on a developer's loopback; in Docker the
-// container is reachable via service-to-service networking and exposed ports,
-// so the loopback assumption is invalid.
 export interface ServerEnvValidationOptions {
   env?: NodeJS.ProcessEnv;
   isDocker?: boolean;
@@ -76,11 +58,9 @@ export interface ServerEnvValidationResult {
 
 export function detectDockerEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.MEMINDEX_DOCKER === '1' || env.MEMINDEX_DOCKER === 'true') return true;
-  // /.dockerenv is the canonical Docker marker; existsSync is cheap.
   try {
     if (existsSync('/.dockerenv')) return true;
   } catch {
-    // ignore
   }
   return false;
 }
@@ -94,14 +74,10 @@ export function validateServerEnv(
 
   const runtime = (env.MEMINDEX_RUNTIME ?? '').trim();
   if (!runtime) {
-    // Warn but allow — defaulted to 'worker' upstream; we log a warning so
-    // operators know the server runtime is active here.
     if (isDocker) {
       logger.warn('SYSTEM', 'MEMINDEX_RUNTIME unset; server container assumes runtime=server');
     }
   } else if (runtime !== 'server' && runtime !== 'server-beta' && isDocker) {
-    // Accept both the canonical `server` and the
-    // legacy `server-beta` literal so existing operator configs keep working.
     errors.push(
       `MEMINDEX_RUNTIME=${runtime} is invalid in Docker; the server image only runs MEMINDEX_RUNTIME=server (or legacy MEMINDEX_RUNTIME=server-beta).`,
     );
@@ -155,9 +131,6 @@ export function validateServerEnv(
 
   return {
     isDocker,
-    // Phase 1a: report the canonical `'server'` value when unset; legacy
-    // `'server-beta'` is preserved verbatim when explicitly supplied so
-    // diagnostics reflect the operator's actual config.
     runtime: runtime || 'server',
     authMode,
     queueEngine: queueEngine || 'disabled',
@@ -166,19 +139,9 @@ export function validateServerEnv(
   };
 }
 
-// #2443 — the server runtime must load an observation mode before it can
-// process any generation job; without it every job fails with "No mode
-// loaded". We mirror the worker's pattern (src/services/worker-service.ts) and
-// fail fast at boot if no mode can be loaded, so a broken install surfaces at
-// startup rather than as silent per-job failures.
 export function loadServerMode(): void {
-  // ModeManager.loadMode('code') throws ('Critical: code.json mode file
-  // missing') if the bundled mode is absent — that propagates as a fatal boot
-  // error. We additionally assert a mode is active afterward.
   const modeManager = ModeManager.getInstance();
   modeManager.loadMode('code');
-  // getActiveMode() throws if nothing is loaded — this is the explicit
-  // validation that boot did not silently no-op.
   modeManager.getActiveMode();
   logger.info('SYSTEM', 'Server mode loaded', { mode: 'code' });
 }
@@ -189,8 +152,6 @@ export async function createServerService(
   if (!options.skipEnvValidation) {
     validateServerEnv();
   }
-  // Fail fast if no observation mode can be loaded (#2443). Must happen before
-  // the service starts accepting jobs.
   loadServerMode();
   const pool = options.pool ?? getSharedPostgresPool({ requireDatabaseUrl: true });
   const bootstrap = await initializePostgres(pool, options.bootstrapSchema ?? true);
@@ -205,9 +166,6 @@ export async function createServerService(
         )
       : await buildGenerationWorkerManager(pool, queueManager, options.generationProvider));
   const graph: ServerServiceGraph = {
-    // Persisted runtime literal — Phase 1d will migrate this value. The TS
-    // identifiers above are now `Server*`; the wire/storage value remains
-    // `'server-beta'` for back-compat.
     runtime: 'server-beta',
     postgres: {
       pool,
@@ -235,8 +193,6 @@ async function buildGenerationWorkerManager(
       'queue manager is disabled; set MEMINDEX_QUEUE_ENGINE=bullmq to enable provider generation.',
     );
   }
-  // No model configured is not "no worker": the reindex lane needs none, and
-  // the endpoint that feeds it is always on.
   const provider = injectedProvider ?? await buildServerGenerationProviderFromEnv() ?? undefined;
   if (!provider) {
     logger.warn('SYSTEM', 'no server generation provider configured; only the reindex lane will run. Set MEMINDEX_SERVER_PROVIDER and the matching API key to enable generation.');
@@ -255,21 +211,11 @@ async function buildServerGenerationProviderFromEnv(): Promise<ServerGenerationP
     return await instantiateServerGenerationProvider(provider);
   } catch (error) {
     const err = error instanceof Error ? error : new Error(String(error));
-    // Surface the construction failure so operators can see why generation is
-    // disabled instead of silently getting a null provider.
     logger.warn('SYSTEM', 'server: failed to construct generation provider from env; generation disabled', { provider }, err);
     return null;
   }
 }
 
-/**
- * Optional cap on generated tokens for the server generation providers (#3829).
- * All three providers already accept `maxOutputTokens`; nothing populated it, so
- * every request went out with the constructor default of 4096. On a model that
- * answers at length the reply is truncated mid-structure, the observation parser
- * rejects it, and the job settles as a non-retryable parse_error — the work is
- * lost silently. Unset keeps the 4096 default, so behavior is unchanged.
- */
 export function resolveServerMaxOutputTokens(): number | undefined {
   const raw = process.env.MEMINDEX_SERVER_MAX_OUTPUT_TOKENS;
   if (!raw) return undefined;
@@ -281,23 +227,6 @@ export function resolveServerMaxOutputTokens(): number | undefined {
   return parsed;
 }
 
-// Helpers handed to a MEMINDEX_CUSTOM_PROVIDER_MODULE factory (see
-// loadCustomServerGenerationProvider below) so a custom provider can reuse
-// this server's own Anthropic HTTP client, prompt construction, and error
-// classification instead of reimplementing them — all three are internal,
-// unexported implementation details of this codebase, not a published
-// library surface, so a custom provider module has no other way to reach
-// them. ServerClassifiedProviderError matters beyond convenience: the retry
-// pipeline (ProviderObservationGenerator) only treats an error as retryable
-// when it's `instanceof ServerClassifiedProviderError` with `kind`
-// `'rate_limit'`, or `'transient'` (ambiguous: resent only within
-// SERVER_MAX_PAID_SENDS_PER_JOB) — a plain Error, even with a `.kind`
-// property bolted on, is always treated as non-retryable.
-//
-// These helpers are internal code, not a published library, and they do change
-// (buildServerGenerationPrompt gained a summary variant and a byte budget in
-// #4029/#4030). `apiVersion` is bumped whenever a helper's contract changes, so
-// a module can refuse to run against helpers it was not written for.
 export const CUSTOM_PROVIDER_HELPERS_API_VERSION = 1;
 
 export interface CustomServerGenerationProviderHelpers {
@@ -305,7 +234,6 @@ export interface CustomServerGenerationProviderHelpers {
   buildServerGenerationPrompt: typeof buildServerGenerationPrompt;
   ClaudeObservationProvider: typeof ClaudeObservationProvider;
   ServerClassifiedProviderError: typeof ServerClassifiedProviderError;
-  /** MEMINDEX_SERVER_MAX_OUTPUT_TOKENS, resolved exactly as the built-in providers read it. */
   maxOutputTokens: number | undefined;
 }
 
@@ -313,29 +241,6 @@ type CustomServerGenerationProviderFactory = (
   helpers: CustomServerGenerationProviderHelpers,
 ) => ServerGenerationProvider;
 
-// MEMINDEX_SERVER_PROVIDER=custom + MEMINDEX_CUSTOM_PROVIDER_MODULE=<path>
-// dynamically loads an operator-supplied ServerGenerationProvider instead of
-// one of the built-in providers above — for deployments whose credential
-// model this codebase can't anticipate (e.g. a host application that stores
-// its own per-project API keys and wants generation jobs to use them,
-// instead of one static key for the whole process). The module is resolved
-// from the filesystem at startup, not bundled at build time, and must
-// export a `createProvider(helpers)` factory (as a named export, a default
-// export, or `default.createProvider` — CJS/ESM interop can produce any of
-// the three depending on how the module was authored).
-//
-// Trust model: the path comes ONLY from the server process's environment. Server
-// providers never read settings.json, and no HTTP route can set it, so loading a
-// module takes the same access as setting NODE_OPTIONS. Keep it that way: this
-// key must never be added to SettingsDefaultsManager, settings.json hydration or
-// the SettingsRoutes allowlist. The module runs with everything the server holds
-// (the database URL, every provider key, the Redis credentials), so the path
-// must be absolute, and the path and the file's sha256 are logged at startup so
-// an operator can see exactly what was loaded.
-//
-// Exported for tests: the wiring is otherwise only reachable through the
-// full createServerService() (Postgres + queue setup), which is expensive
-// to stand up just to exercise the module-loading logic itself.
 export async function loadCustomServerGenerationProvider(): Promise<ServerGenerationProvider | null> {
   const modulePath = (process.env.MEMINDEX_CUSTOM_PROVIDER_MODULE ?? '').trim();
   if (!modulePath) {
@@ -370,7 +275,6 @@ export async function loadCustomServerGenerationProvider(): Promise<ServerGenera
   });
 }
 
-/** Exported for tests. */
 export async function instantiateServerGenerationProvider(provider: string): Promise<ServerGenerationProvider | null> {
   if (provider === 'claude' || provider === 'anthropic') {
     const apiKey = process.env.ANTHROPIC_API_KEY ?? process.env.MEMINDEX_ANTHROPIC_API_KEY ?? '';
@@ -383,7 +287,6 @@ export async function instantiateServerGenerationProvider(provider: string): Pro
   }
   if (provider === 'gemini') {
     const configuredKey = process.env.GEMINI_API_KEY ?? process.env.MEMINDEX_GEMINI_API_KEY ?? '';
-    // A key from upstream's retired hosted service is never sent anywhere.
     const [apiKey] = keysForEndpoint(GEMINI_API_URL, configuredKey ? [configuredKey] : []);
     if (!apiKey) {
       if (configuredKey) logger.warn('SYSTEM', `server: ${RETIRED_HOSTED_NOTICE}`);
@@ -397,10 +300,7 @@ export async function instantiateServerGenerationProvider(provider: string): Pro
   }
   if (provider === 'openrouter') {
     const configuredKey = process.env.OPENROUTER_API_KEY ?? process.env.MEMINDEX_OPENROUTER_API_KEY ?? '';
-    // #2382/#2590/#2622/#2393 — optional OpenAI-compatible base URL.
     const baseUrl = process.env.MEMINDEX_OPENROUTER_BASE_URL ?? process.env.OPENROUTER_BASE_URL;
-    // Upstream's retired hosted service is never called and its keys are never
-    // sent anywhere: either leaves this provider unconfigured.
     if (isRetiredHostedUrl(baseUrl)) {
       logger.warn('SYSTEM', `server: ${RETIRED_HOSTED_NOTICE}`);
       return null;
@@ -426,12 +326,6 @@ export async function instantiateServerGenerationProvider(provider: string): Pro
   return null;
 }
 
-// Queue manager selection is fail-fast on misconfiguration. If the user
-// explicitly opts into BullMQ via MEMINDEX_QUEUE_ENGINE=bullmq we build
-// the active manager; any error there throws so the runtime does not
-// silently fall back to a disabled queue. Default behavior (sqlite engine
-// or no opt-in) keeps the disabled boundary so worker-era runtimes stay
-// compatible.
 function buildQueueManager(): ServerQueueManager {
   const config = getRedisQueueConfig();
   if (config.engine !== 'bullmq') {

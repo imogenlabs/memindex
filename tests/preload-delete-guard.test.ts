@@ -7,12 +7,6 @@ import { basename, dirname, join } from 'path';
 import { tmpdir } from 'os';
 import { blockedDeletes, markCreatedByRunForGuardTest } from './preload';
 
-/**
- * A test may delete only inside a temp dir or what the run itself made.
- * Fired against the broken case: each probe is a real path outside every temp root
- * that this process did not create (a child process makes it, so the preload never
- * sees it). If the guard were broken the probe, not anything real, is what goes.
- */
 const repoRoot = join(import.meta.dir, '..');
 const probes: string[] = [];
 
@@ -32,7 +26,7 @@ function expectRefused(path: string, call: () => unknown): void {
   expect(call).toThrow(/tried to delete a real path/);
   expect(fs.existsSync(path)).toBe(true);
   expect(blockedDeletes.length).toBe(before + 1);
-  blockedDeletes.splice(before, 1); // this refusal was the point; keep the run green
+  blockedDeletes.splice(before, 1);
 }
 
 function expectRefusedAnyway(call: () => unknown): void {
@@ -88,16 +82,13 @@ describe('tests cannot delete a real path', () => {
     expectRefused(dir, () => spawnSync('find', [dir, '-delete']));
     expectRefused(dir, () => Bun.spawnSync(['rm', '-rf', dir]));
     expectRefused(dir, () => spawnSync('env', ['FOO=1', 'rm', '-rf', dir]));
-    // Targets piped to xargs cannot be checked first, so a delete fed by xargs is refused.
     expectRefusedAnyway(() => execSync(`echo ${dir} | xargs rm -rf`));
     expectRefusedAnyway(() => execSync(`echo ${dir} | xargs -n 1 rm -rf`));
     expectRefusedAnyway(() => spawnSync('xargs', ['-n', '1', 'rm', '-rf'], { input: dir }));
-    // Shell control syntax is not parsed; any path in a program that deletes must be safe.
     expectRefused(dir, () => execSync(`if true; then rm -rf "${dir}"; fi`));
     expectRefused(dir, () => spawnSync('bash', ['-lc', `for d in ${dir}; do rm -rf "$d"; done`]));
     expectRefusedAnyway(() => execSync('rm -rf "$(cat /dev/null)"'));
     expectRefused(dir, () => spawnSync('find', [dir, '-type', 'd', '-exec', 'rm', '-rf', '{}', '+']));
-    // A glob whose spelled prefix does not exist still expands onto the real folder.
     expectRefused(dir, () => execSync(`rm -rf ${dir.slice(0, -3)}*`));
   });
 

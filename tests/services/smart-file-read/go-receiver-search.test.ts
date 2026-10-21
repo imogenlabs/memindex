@@ -72,7 +72,6 @@ test('matches a qualified method query on the method name, not on the receiver a
   const exact=await searchCodebase(leafRoot,'Store.Reset');
   expect(exact.matchingSymbols[0].symbolName).toBe('Store.Reset');
   expect(exact.matchingSymbols.map(s=>s.symbolName)).not.toContain('Store.Fetch');
-  // A call copied from code names a variable, not the receiver type.
   const copied=await searchCodebase(leafRoot,'srv.Reset');
   expect(copied.matchingSymbols.map(s=>s.symbolName).sort()).toEqual(['Other.Reset','Store.Reset']);
 },120000);

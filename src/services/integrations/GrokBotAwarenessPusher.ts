@@ -7,10 +7,9 @@ import { logger } from '../../utils/logger.js';
 import { discoverGrokBotAgentDataRoot } from './GrokBotInstaller.js';
 import { formatRecalledObservationLine } from './grok-bot-untrusted-text.mjs';
 
-// Synthetic example IDs; runtime routing uses the explicitly configured agent IDs.
 export const GROK_BOT_AWARENESS_PILOT_AGENT_IDS = [
-  '11111111-1111-4111-8111-111111111111', // Agent Alpha
-  '22222222-2222-4222-8222-222222222222', // Agent Beta
+  '11111111-1111-4111-8111-111111111111',
+  '22222222-2222-4222-8222-222222222222',
 ] as const;
 
 const AGENT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -69,12 +68,6 @@ export function observationMatchesAwarenessNeedle(
   return matchesType || matchesConcept;
 }
 
-/**
- * `- YYYY-MM-DD [awareness] <type> — «<title>: <subtitle>. <fact>»`. Title,
- * subtitle and fact are LLM-written from untrusted tool output and land in a
- * host Memory log, so they go through the shared untrusted-text sanitizer and
- * are fenced; a long detail is cut inside the fence.
- */
 export function formatAwarenessLine(obs: ParsedObservation, now: Date = new Date()): string {
   return formatRecalledObservationLine(AWARENESS_TAG, obs, now, MAX_LINE_CHARS);
 }
@@ -120,7 +113,7 @@ export function appendAwarenessLineAtomic(logPath: string, line: string): boolea
     writeFileSync(tmpPath, next, 'utf8');
     renameSync(tmpPath, logPath);
   } catch (error) {
-    try { unlinkSync(tmpPath); } catch { /* ignore cleanup */ }
+    try { unlinkSync(tmpPath); } catch { }
     throw error;
   }
   return true;

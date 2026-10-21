@@ -6,7 +6,6 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 const WORKER_SERVICE = join(import.meta.dir, '../../src/services/worker-service.ts');
-/** WORKER_BOOT_FAILED_EXIT_CODE in src/services/worker-service.ts. */
 const BOOT_FAILED_EXIT_CODE = 78;
 
 function readLogs(dataDir: string): string {
@@ -15,7 +14,6 @@ function readLogs(dataDir: string): string {
   return readdirSync(logsDir).map((name) => readFileSync(join(logsDir, name), 'utf-8')).join('\n');
 }
 
-/** The bind error this machine gives for `host:port`, or null when the bind succeeds. */
 function bindErrorCode(host: string, port: number): Promise<string | null> {
   return new Promise((resolve) => {
     const server = createServer();
@@ -26,12 +24,6 @@ function bindErrorCode(host: string, port: number): Promise<string | null> {
 
 describe('worker daemon on a host and port the system will not bind', () => {
   it('exits as a boot failure naming the errno, never as a duplicate (exit 0)', async () => {
-    // #3219 classified every bind error but EADDRINUSE as "port in use", so the
-    // daemon's duplicate gate exited 0 with "refusing to start duplicate" and
-    // the errno was never reported.
-    //
-    // Precondition: a host that allows non-local binds (ip_nonlocal_bind=1)
-    // would let a real daemon boot here, so stop before spawning one.
     expect(await bindErrorCode('192.0.2.1', 37988)).toBe('EADDRNOTAVAIL');
     const dataDir = mkdtempSync(join(tmpdir(), 'memindex-unbindable-'));
     try {
@@ -41,8 +33,6 @@ describe('worker daemon on a host and port the system will not bind', () => {
         env: {
           ...process.env,
           MEMINDEX_DATA_DIR: dataDir,
-          // TEST-NET-1 (RFC 5737) is never an address of this machine, so
-          // bind() fails with EADDRNOTAVAIL on every platform.
           MEMINDEX_WORKER_HOST: '192.0.2.1',
           MEMINDEX_WORKER_PORT: '37988',
           DO_NOT_TRACK: '1',

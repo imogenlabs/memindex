@@ -33,7 +33,6 @@ function fixture() {
   const agent = { startSession: mock(() => new Promise<void>(() => {})) };
   const routes = new SessionRoutes(manager, db as any, agent as any, agent as any, agent as any,
     {} as any, {} as any, {} as any);
-  // Tier selection is unrelated to retries; keep this suite independent of user settings.
   spyOn(routes as any, 'applyTierRouting').mockResolvedValue(undefined);
   return { manager, buffer, messageId, routes, db, mutate, agent };
 }
@@ -83,7 +82,6 @@ describe('paused in-memory session recovery', () => {
 
   it('only returns buffered active sessions without a generator, including unconfirmed claimed work', async () => {
     const { manager, buffer, messageId, db, mutate } = fixture();
-    // An orphaned buffer is not permission to load a DB session.
     buffer.enqueue(99, { type: 'summarize' });
     const iterator = manager.getMessageIterator(1);
     await iterator.next();
@@ -194,7 +192,7 @@ describe('paused in-memory session recovery', () => {
     await flushStarts();
     expect(manager.getResumableSessionIds()).toEqual([3]);
 
-    clearQuotaCooldown('openrouter'); // the probe generated successfully
+    clearQuotaCooldown('openrouter');
     expect(routes.resumePendingSessions('periodic-resume')).toBe(1);
     await flushStarts();
     expect(agent.startSession).toHaveBeenCalledTimes(2);
@@ -222,8 +220,6 @@ describe('paused in-memory session recovery', () => {
   });
 
   it('retries a rate-limit pause once the breaker it armed lets a probe through', async () => {
-    // A 429 without Retry-After (or past the resume cap) arms the breaker and
-    // leaves the session paused for 'rate_limit', the same shape as a quota pause.
     const { routes, manager, agent } = fixture();
     manager.getSession(1)!.pausedReason = 'rate_limit';
     const now = Date.now();
@@ -234,8 +230,6 @@ describe('paused in-memory session recovery', () => {
     await flushStarts();
     expect(agent.startSession).not.toHaveBeenCalled();
 
-    // A throttle's window is the short one: the probe goes through after ninety
-    // seconds, not after the half-hour quota cooldown.
     spyOn(Date, 'now').mockReturnValue(now + RATE_LIMIT_RECHECK_COOLDOWN_MS + 1);
     expect(routes.resumePendingSessions('periodic-resume')).toBe(1);
     await flushStarts();
@@ -245,8 +239,6 @@ describe('paused in-memory session recovery', () => {
   it('leaves a rate-limit pause to its own Retry-After resume while that is pending', async () => {
     const { routes, manager, agent } = fixture();
     agent.startSession.mockImplementationOnce(async (session: ActiveSession) => {
-      // What OpenAICompatibleProvider does with a rate limit that outlived its
-      // retries: pause, then rethrow with the provider's Retry-After.
       session.abortReason = 'rate_limit:rate_limit';
       session.abortController.abort();
       throw new ClassifiedProviderError('Too many observer requests', { kind: 'rate_limit', cause: null, retryAfterMs: 60_000 });
@@ -259,11 +251,9 @@ describe('paused in-memory session recovery', () => {
 
     try {
       expect(session.pausedReason).toBe('rate_limit');
-      // The periodic sweep must not start it before Retry-After has passed...
       expect(manager.getResumableSessionIds()).toEqual([]);
       expect(routes.resumePendingSessions('periodic-resume')).toBe(0);
       expect(agent.startSession).toHaveBeenCalledTimes(1);
-      // ...while an operator retry still may.
       expect(manager.getResumableSessionIds(true)).toEqual([1]);
     } finally {
       clearTimeout(session.scheduledResumeTimer);
@@ -345,14 +335,11 @@ describe('paused in-memory session recovery', () => {
     expect(session.generatorPromise).toBeDefined();
     expect(session.pausedReason).toBeNull();
 
-    // The run ends without a new pause reason: the automatic sweep may retry it.
     session.generatorPromise = null;
     expect(manager.getResumableSessionIds()).toEqual([1]);
   });
 
   it('leaves an observer that spent its overflow recycles to the next event, even after its cooldown', () => {
-    // A message that fits no generation aborts again on every retry: the
-    // sweep retried it every cooldown (~11 min), forever.
     const { manager } = fixture();
     const session = manager.getSession(1)!;
     session.pausedReason = 'overflow';
@@ -368,8 +355,6 @@ describe('paused in-memory session recovery', () => {
   });
 
   it('leaves a setup failure to the next event or an operator retry', async () => {
-    // Nothing on a timer repairs a missing Claude CLI or an unusable data
-    // directory; the start gate rechecks it when the next event arrives.
     const { routes, manager, agent } = fixture();
     manager.getSession(1)!.pausedReason = 'setup_required';
     expect(manager.getResumableSessionIds()).toEqual([]);

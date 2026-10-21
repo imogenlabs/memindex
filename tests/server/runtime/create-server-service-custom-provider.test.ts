@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
@@ -36,11 +34,6 @@ describe('loadCustomServerGenerationProvider', () => {
     const provider = await loadCustomServerGenerationProvider();
     expect(provider).not.toBeNull();
     const result = await provider!.generate(EMPTY_CONTEXT);
-    // Confirms the factory actually received live references to this
-    // server's own prompt builder, Anthropic provider class, and error
-    // classification, not stubs — a custom provider has no other way to
-    // reach any of them. The helpers are versioned, and carry the resolved
-    // output-token cap the built-in providers use.
     expect(result.rawText).toBe(
       `apiVersion:${CUSTOM_PROVIDER_HELPERS_API_VERSION} maxOutputTokens:8192 `
         + 'buildServerGenerationPrompt:function ClaudeObservationProvider:function ServerClassifiedProviderError:function',

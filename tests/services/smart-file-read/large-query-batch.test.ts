@@ -6,11 +6,6 @@ import { tmpdir } from 'node:os';
 import { parseFilesBatch, unfoldSymbol, _resetGrammarLibOptOut } from '../../../src/services/smart-file-read/parser.js';
 import { searchCodebase } from '../../../src/services/smart-file-read/search.js';
 
-// One TypeScript batch of 100 files × 100 exported functions prints about
-// 3 MiB of captures with the plain function and export patterns alone, past
-// the 1 MiB stdout buffer execFileSync allows by default. Overflowing it used
-// to drop every symbol in the batch and opt the language out of its compiled
-// grammar.
 test('a language batch with more than 1 MiB of captures keeps every symbol', async () => {
  const dir = mkdtempSync(join(tmpdir(), 'cm-large-query-batch-'));
  const functionNames = (fileIndex: number) => Array.from({ length: 100 }, (_, index) => `f_${fileIndex}_${index}`);

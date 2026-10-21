@@ -2,22 +2,11 @@ import { realpathSync } from 'fs';
 import { matchesAnyGlob } from './project-filter.js';
 import { logger } from './logger.js';
 
-/**
- * A named environment: several directories that share one memory bucket
- * (MEMINDEX_PROJECT_ENVIRONMENTS). Patterns use the same glob rules as
- * MEMINDEX_EXCLUDED_PROJECTS (`*`, `**`, `?`, leading `~`; a pattern also
- * matches a folder's name on its own), and `dir/**` covers `dir` itself.
- */
 export interface ProjectEnvironment {
   name: string;
   patterns: string[];
 }
 
-/**
- * Parse the setting. settings.json may hold it as a JSON string or as a native
- * JSON array, so both are accepted. Anything invalid is skipped with a warning,
- * so a typo falls back to the ordinary naming rules instead of breaking capture.
- */
 export function parseProjectEnvironments(raw: unknown): ProjectEnvironment[] {
   let value = raw;
   if (typeof value === 'string') {
@@ -61,11 +50,6 @@ function realpathOrSelf(dir: string): string {
   }
 }
 
-/**
- * The environment `dir` belongs to, or null. Both the path as given and its
- * realpath are tried, so a symlinked home or checkout matches patterns written
- * either way; the trailing-slash form lets `dir/**` match `dir` itself.
- */
 export function matchProjectEnvironment(dir: string, environments: ProjectEnvironment[]): string | null {
   if (environments.length === 0) return null;
   const candidates = [...new Set([dir, realpathOrSelf(dir)])]

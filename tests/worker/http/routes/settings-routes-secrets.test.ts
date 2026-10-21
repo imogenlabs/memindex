@@ -83,7 +83,6 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
       try {
         rmSync(settingsPath, { force: true });
       } catch {
-        // best effort
       }
     } else {
       writeFileSync(settingsPath, priorSettingsContent, 'utf-8');
@@ -97,7 +96,6 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
       MEMINDEX_CHROMA_API_KEY: 'chroma-secret-abcd',
       MEMINDEX_TV_TOKEN: 'tv-token-9999',
     };
-    // A key a retired hosted service left in the file: never echoed in clear.
     const legacyKey = 'retired-service-key-aaaa';
     const retiredSyncToken = 'sync-token-wxyz';
     const retiredNotifications = {

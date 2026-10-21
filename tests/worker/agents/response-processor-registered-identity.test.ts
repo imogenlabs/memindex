@@ -37,7 +37,6 @@ describe('response metadata uses the registered memory identity', () => {
         store.ensureMemorySessionIdRegistered(sid, 'first-memory');
         const session = manager.initializeSession(sid, undefined, 2);
         cleanup.push(() => { session.abortController.abort(); manager.removeSessionImmediate(sid); });
-        // Claude starts a fresh SDK process per turn; the database retains the first identity.
         session.memorySessionId = 'second-sdk-memory';
         expect(store.ensureMemorySessionIdRegistered(sid, session.memorySessionId)).toBe('first-memory');
         const receiptId = store.upsertToolUse({ toolUseId: 'second-tool', contentSessionId: session.contentSessionId,
@@ -108,8 +107,6 @@ describe('response metadata uses the registered memory identity', () => {
       }, 1);
       store.linkToolUsesToObservation({ contentSessionId: oldSession.contentSessionId,
         toolUseIds: ['pending-tool'], observationId: observation.id, memorySessionId: 'old-sdk-memory' });
-      // A fresh provider generation starts without the prior SDK's lifecycle id.
-      // Abort its loop before starting: only its actual registration path runs.
       oldSession.abortController.abort();
       const newSession = { ...oldSession, memorySessionId: null };
       const fetch = spyOn(globalThis, 'fetch').mockImplementation(() => {

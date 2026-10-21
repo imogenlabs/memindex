@@ -1,13 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// GET /v1/export, row by row. The route census and the role matrix
-// in tenant-isolation.test.ts cover who may call it; this suite checks what
-// each caller gets: their team's memory and nothing else, only their
-// project's for a project-limited key, mapped into the export format, and a
-// file that `memindex import` takes whole into an empty MemIndex.
-//
-// Postgres-gated like the other server tests: set MEMINDEX_TEST_POSTGRES_URL.
-
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
@@ -115,21 +105,17 @@ describe('GET /v1/export', () => {
       projectId: p1.id, teamId: teamA.id, serverSessionId: session.id, kind: 'summary',
       content: 'canary-sum summary text', metadata: { request: 'Speed up login', learned: 'Cache the tokens', files_read: ['src/login.ts'], project: 'folder-x' },
     });
-    // The same agent session id in another project: it must stay its own
-    // session, in every export, whatever its scope.
     const twin = await repos.sessions.create({
       projectId: p2.id, teamId: teamA.id, externalSessionId: 'content-s1', contentSessionId: 'content-s1',
       platformSource: 'cursor', metadata: {},
     });
     twinSessionId = twin.id;
-    // A memory saved with no session.
     await repos.observations.create({ projectId: p2.id, teamId: teamA.id, kind: 'manual', content: 'canary-o3 remembered by hand' });
 
     const teamB = await repos.teams.create({ name: 'export-b' });
     await repos.teams.addMember({ teamId: teamB.id, userId: 'owner-b', role: 'owner' });
     const bProject = await repos.projects.create({ teamId: teamB.id, name: 'b-p1' });
     await repos.observations.create({ projectId: bProject.id, teamId: teamB.id, kind: 'discovery', content: 'canary-b never leaves team b' });
-    // An observation a subagent's event produced: its provenance goes with it.
     const subagentEvent = await repos.agentEvents.create({
       projectId: bProject.id, teamId: teamB.id, sourceAdapter: 'api', sourceEventId: 'sub-event-1',
       eventType: 'tool_use', payload: { agentId: 'sub-1', agentType: 'Explore' }, occurredAt: new Date(),
@@ -159,7 +145,6 @@ describe('GET /v1/export', () => {
     expect(res.headers.get('content-type')).toContain('application/x-ndjson');
     const lines = parse(res.text);
     expect(lines[0]).toMatchObject({ format: 'memindex-export', version: 1, project: null });
-    // The unsessioned memory gets a minimal session of its own.
     expect(lines[0]!.counts).toEqual({ sessions: 3, prompts: 1, observations: 2, summaries: 1 });
     expect(tally(lines)).toEqual(lines[0]!.counts!);
     expect(res.text).not.toContain('canary-b');
@@ -177,7 +162,6 @@ describe('GET /v1/export', () => {
       facts: ['fills at boot'], concepts: ['how-it-works'], text: 'canary-o1 the cache warms on boot',
     });
     expect(row('summary')).toMatchObject({ memory_session_id: ids.session, request: 'Speed up login', learned: 'Cache the tokens',
-      // Saved text the parts do not already say is kept.
       notes: 'canary-sum summary text',
       files_read: ['src/login.ts'],
     });
@@ -196,7 +180,6 @@ describe('GET /v1/export', () => {
   it('narrows to one hosted project or one folder, and refuses a project the key may not read', async () => {
     const p2 = parse((await get(`/v1/export?projectId=${ids.p2}`, keys.team)).text);
     expect(p2[0]!.counts).toEqual({ sessions: 2, prompts: 0, observations: 1, summaries: 0 });
-    // The twin keeps the id it has in the whole team's export.
     expect(p2.find(line => line.kind === 'session' && line.row!.memory_session_id === twinSessionId)!.row!.content_session_id)
       .toBe(`content-s1:${twinSessionId}`);
 
@@ -222,7 +205,6 @@ describe('GET /v1/export', () => {
 
   it('records the export in the audit log', async () => {
     await get('/v1/export', keys.team);
-    // Written once the export's connection is released, just after the response ends.
     const deadline = Date.now() + 5000;
     let rows: Array<{ details: Record<string, unknown> }> = [];
     while (rows.length === 0 && Date.now() < deadline) {

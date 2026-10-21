@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { logger } from '../../../utils/logger.js';
 import {
   ServerClassifiedProviderError,
@@ -16,11 +14,7 @@ import type {
 } from './shared/types.js';
 import { readCappedErrorBody } from '../../../shared/capped-error-body.js';
 
-// v1beta is required: current Gemini 3.x models and the `-latest` aliases are
-// only served under v1beta, and the retired v1-only 2.x models 404 for new keys.
 export const GEMINI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
-// `gemini-flash-latest` is a Google-maintained alias for the current GA Flash
-// model, so it stays valid for new API keys instead of pinning a retired ID.
 const DEFAULT_MODEL = 'gemini-flash-latest';
 
 export interface GeminiObservationProviderOptions {
@@ -114,8 +108,6 @@ export function classifyGeminiServerError(input: ClassifyGeminiServerErrorInput)
   const status = input.status;
   const bodyText = input.bodyText ?? '';
 
-  // Outside the regions Google serves, the worker's refusal too
-  // (gemini-error-details.ts): not a malformed request, and no retry helps.
   if (status !== undefined && isGeminiRegionRefusal(status, bodyText)) {
     return new ServerClassifiedProviderError(geminiRegionRefusalMessage(status), {
       kind: 'auth_invalid',
@@ -125,8 +117,6 @@ export function classifyGeminiServerError(input: ClassifyGeminiServerErrorInput)
 
   if (status === 400 && !isQuotaBody(bodyText)) {
     const category = categorizeGeminiBadRequest(bodyText);
-    // Google also answers a refused key with HTTP 400. That is a refused
-    // credential, as on 401/403 and in the worker's classifyGeminiError.
     if (category === 'api_key') {
       return new ServerClassifiedProviderError('Gemini auth invalid (status 400)', {
         kind: 'auth_invalid',
@@ -139,12 +129,6 @@ export function classifyGeminiServerError(input: ClassifyGeminiServerErrorInput)
     });
   }
 
-  // A 429 is decided BEFORE the shared body markers, because every Gemini 429
-  // carries `RESOURCE_EXHAUSTED` whatever it is actually refusing. Letting the
-  // marker decide made a per-minute throttle indistinguishable from a spent
-  // allowance here, and dropped the retry hint on the floor with it.
-  // The window and the retry hint come from the body's structured details,
-  // read by the same parser as the worker (src/shared/gemini-error-details.ts).
   if (status === 429) {
     const details = parseGeminiErrorDetails(bodyText);
     const retryAfterMs =
@@ -192,9 +176,6 @@ export class GeminiObservationProvider implements ServerGenerationProvider {
     signal?: AbortSignal,
   ): Promise<ServerGenerationResult> {
     const { prompt, skippedAll, noEvents } = buildServerGenerationPrompt(context);
-    // Nothing was loaded, so there is nothing to summarise and no question to
-    // ask a model. Answering it anyway bought `<skip_summary />` and recorded
-    // the result as an ordinary completion; the reason below names it instead.
     if (noEvents) {
       return {
         rawText: '<skip_summary reason="no_events_loaded" />',
@@ -285,7 +266,6 @@ export class GeminiObservationProvider implements ServerGenerationProvider {
   }
 }
 
-// Re-export for tests/auditing parity with worker classifier surface.
 export { parseRetryAfterMs };
 
 async function safeReadBody(response: Response): Promise<string> {

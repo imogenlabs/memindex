@@ -1,12 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// The installer no longer sells upstream's hosted memory service. In
-// its place sits a MemIndex hosting offer that is OFF unless
-// MEMINDEX_HOSTING_OFFER is turned on, is one line that links to the pricing
-// page, and has no account step. These tests cover both
-// states and fail if an upstream hosted-service option, trial or sign-in comes
-// back.
-
 import { describe, expect, it } from 'bun:test';
 import { readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';

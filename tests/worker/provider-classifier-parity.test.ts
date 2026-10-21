@@ -1,19 +1,9 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, expect, it } from 'bun:test';
 import { classifyGeminiError } from '../../src/services/worker/GeminiProvider.js';
 import { classifyOpenRouterError } from '../../src/services/worker/OpenRouterProvider.js';
 import { classifyOpenAICompatError } from '../../src/services/worker/OpenAICompatProvider.js';
 import { classifyGeminiServerError } from '../../src/server/generation/providers/GeminiObservationProvider.js';
 import { classifyHttpProviderError } from '../../src/server/generation/providers/shared/error-classification.js';
-
-/**
- * The worker and the server runtime classify the same provider answers, each
- * with its own error model (src/server may not import from the worker). What
- * they decide must not drift: a per-day cap retried by one and parked by the
- * other spends requests for nothing, and a region refusal read as a refused
- * key by one rotates and parks every pooled key.
- */
 
 const openRouterBody = (message: string) => JSON.stringify({ error: { message, code: 429 } });
 const geminiQuota = (...quotaIds: string[]) => JSON.stringify({
@@ -41,8 +31,6 @@ describe('worker and server agree on provider refusals', () => {
       const bodyText = openRouterBody(message);
       expect(classifyOpenRouterError({ status: 429, bodyText, cause: new Error('429') }).kind).toBe(kind);
       expect(classifyHttpProviderError({ status: 429, bodyText, cause: new Error('429'), providerLabel: 'OpenRouter' }).kind).toBe(kind);
-      // The same answer through the openai-compatible provider (R4-9): as a
-      // rate limit, a daily cap was re-probed every 90 seconds until it reset.
       expect(classifyOpenAICompatError({ status: 429, bodyText, cause: new Error('429') }).kind).toBe(kind);
     });
   }

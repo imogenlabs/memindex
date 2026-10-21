@@ -1,8 +1,3 @@
-// #3531 — two checkouts whose directory names differ only in case
-// (`PasteyPal` vs `pasteypal`) used to fork memory into two buckets because
-// project keys were compared with BINARY collation. Reads now compare with
-// COLLATE NOCASE; stored keys are never rewritten, so nothing is re-keyed and
-// existing project keys stay intact.
 import { describe, expect, it } from 'bun:test';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { SessionSearch } from '../../src/services/sqlite/SessionSearch.js';
@@ -93,8 +88,6 @@ describe('case-insensitive project keys (#3531)', () => {
   it('search follows merged_into_project across case', () => {
     const store = new SessionStore(':memory:');
     try {
-      // A worktree row adopted into the repo under one spelling (#3641) is found
-      // by a search for another spelling of the repo.
       seed(store, 'content-wt', 'memory-wt', 'PasteyPal/feature-x', 'ADOPTED_WORKTREE');
       store.db
         .prepare('UPDATE observations SET merged_into_project = ? WHERE memory_session_id = ?')

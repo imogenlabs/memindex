@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { JsonObject, PostgresQueryable } from './utils.js';
 import { assertProjectOwnership, newId, queryOne, toDate, toEpoch, toJsonArray, toJsonObject } from './utils.js';
 
@@ -71,12 +69,6 @@ export class PostgresAuthRepository {
       await assertProjectOwnership(this.client, input.projectId, input.teamId);
     }
     if (input.teamId) {
-      // Every key belongs to a member, and the auth check refuses a
-      // key whose actor is not one. Fail here, where the mistake is made,
-      // rather than as an unexplained 403 on first use. Inside a transaction
-      // the member row stays locked until commit, so a removal running at the
-      // same time waits and then revokes this key too (or runs first, and this
-      // check finds no member).
       await assertTeamMember(this.client, input.teamId, input.actorId);
     }
     const id = input.id ?? newId();
@@ -140,7 +132,6 @@ export class PostgresAuthRepository {
     return mapAuditLogRow(row!);
   }
 
-  /** The team's keys, newest first. Never returns the hash. */
   async listApiKeysForTeam(teamId: string): Promise<Array<Omit<PostgresApiKey, 'keyHash'> & { lastUsedAtEpoch: number | null }>> {
     const result = await this.client.query<ApiKeyRow & { last_used_at: Date | null }>(
       'SELECT * FROM api_keys WHERE team_id = $1 ORDER BY created_at DESC, id',

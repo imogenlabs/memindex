@@ -4,29 +4,14 @@ import { logger } from '../../utils/logger.js';
 
 type ZstdDecompressSync = (data: Uint8Array) => Buffer;
 
-// zlib.zstdDecompressSync exists only on newer runtimes (Node 22.15+, recent
-// Bun). A named import would fail the whole transcript-watcher module at load
-// on an older one, so it is looked up at call time instead.
 function zstdDecompressor(): ZstdDecompressSync | undefined {
   const candidate = (zlib as unknown as { zstdDecompressSync?: unknown }).zstdDecompressSync;
   return typeof candidate === 'function' ? (candidate as ZstdDecompressSync) : undefined;
 }
 
-/** Whether this runtime can decode Zstandard frames at all. */
 export function isZstdSupported(): boolean {
   return zstdDecompressor() !== undefined;
 }
-
-/**
- * Zstandard frame utilities for concatenated-frame session containers.
- *
- * DeepSeek Harness (DSH) persists each session as a `.jsonl.zstd` file built
- * from a sequence of independently decodable Zstandard frames: every durable
- * write appends one complete, checksummed frame to the end of the file. Node's
- * one-shot `zstdDecompressSync` only decodes the first frame of such a
- * container, so the transcript watcher must locate frame boundaries itself and
- * decode each frame separately.
- */
 
 const ZSTD_MAGIC = 0xfd2fb528;
 
@@ -36,29 +21,12 @@ export interface ZstdFrameRange {
 }
 
 export interface ZstdScanResult {
-  /** Complete frames, in file order, with absolute byte offsets. */
   frames: ZstdFrameRange[];
-  /** Absolute offset of an incomplete trailing frame, or null when the scan met none. */
   tornStart: number | null;
 }
 
-/** Header reads go through a window this large, so payloads are skipped rather than read. */
 const HEADER_WINDOW_BYTES = 64 * 1024;
 
-/**
- * Locate complete Zstandard frames in [start, end) of a file without reading
- * their compressed payloads: only the frame and block headers are read,
- * through a small window. The layout follows the Zstandard frame
- * specification: magic(4) + frame-header-descriptor(1) + optional header
- * fields (window descriptor / frame content size / dictionary id) + one or
- * more blocks (3-byte header + payload, last block flagged) + optional 4-byte
- * checksum. EOF inside any structure is reported as a torn frame instead of an
- * error, so an interrupted durable write can be retried once the file grows.
- *
- * The scan stops once the frames found span `maxBytes` (it always returns at
- * least one complete frame when one exists), so a single call stays bounded
- * however large the file is; the caller continues from the last frame's end.
- */
 export function scanZstdFramesInFile(
   filePath: string,
   start: number,
@@ -69,7 +37,6 @@ export function scanZstdFramesInFile(
   try {
     let window = Buffer.alloc(0);
     let windowStart = 0;
-    // The requested bytes, or null when they run past `end` (a torn frame).
     const bytesAt = (position: number, length: number): Buffer | null => {
       if (position + length > end) return null;
       if (position < windowStart || position + length > windowStart + window.length) {
@@ -97,8 +64,6 @@ export function scanZstdFramesInFile(
       if (!descriptorByte) return { frames, tornStart: frameStart };
       const descriptor = descriptorByte.readUInt8(0);
       offset += 1;
-      // Bit 4 is unused and must be ignored by decoders (RFC 8878).
-      // Bit 3 is reserved and must still be rejected.
       if ((descriptor & 8) !== 0) {
         throw new Error(`reserved Zstandard frame-header bit at byte ${offset - 1}`);
       }
@@ -143,9 +108,6 @@ export function scanZstdFramesInFile(
   }
 }
 
-/**
- * Decompress one complete Zstandard frame without decoding an incomplete UTF-8 suffix.
- */
 export function decompressZstdFrameBytes(buffer: Buffer, frame: ZstdFrameRange): Buffer {
   try {
     const decompress = zstdDecompressor();
@@ -162,7 +124,6 @@ export function decompressZstdFrameBytes(buffer: Buffer, frame: ZstdFrameRange):
   }
 }
 
-/** Decode a standalone frame as text; streaming JSONL readers retain bytes until newline. */
 export function decompressZstdFrame(buffer: Buffer, frame: ZstdFrameRange): string {
   return decompressZstdFrameBytes(buffer, frame).toString('utf8');
 }

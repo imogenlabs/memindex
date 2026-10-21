@@ -1,7 +1,3 @@
-// Gate P2-4: `project merge` has to patch Chroma, and only the worker can (it
-// holds the Chroma writer lock; a second process is refused), so the merge runs
-// through a worker route. The merge re-keys memory and syncs to every device, so
-// browser pages on other localhost origins may not call it.
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { Server } from 'node:http';
 import express from 'express';

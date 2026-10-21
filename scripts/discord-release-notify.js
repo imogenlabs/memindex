@@ -59,7 +59,7 @@ async function postToDiscord(webhookUrl, version, notes) {
         title: `🚀 memindex ${version} released`,
         url: `https://www.npmjs.com/package/memindex/v/${String(version).replace(/^v/, '')}`,
         description: truncate(cleanedNotes, 2000),
-        color: 0x7c3aed, // Purple
+        color: 0x7c3aed,
         fields: [
           {
             name: '📦 Install',

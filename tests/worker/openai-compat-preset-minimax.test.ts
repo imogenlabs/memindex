@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import {
   OpenAICompatProvider,
@@ -7,9 +5,6 @@ import {
   stripLeadingThinkBlock,
 } from '../../src/services/worker/OpenAICompatProvider.js';
 import { resolveOpenAICompatPreset } from '../../src/shared/openai-compat-presets.js';
-
-// MiniMax as presets of the openai-compatible provider (#3376), and the
-// generic leading <think> strip that came with it.
 
 const ENV_KEYS = [
   'MEMINDEX_OPENAI_COMPAT_PRESET',
@@ -104,7 +99,6 @@ describe('stripLeadingThinkBlock', () => {
     expect(stripLeadingThinkBlock('<observation>x</observation>')).toBe('<observation>x</observation>');
     expect(stripLeadingThinkBlock('<observation>uses <think> tags</think></observation>'))
       .toBe('<observation>uses <think> tags</think></observation>');
-    // An unclosed block (a reply cut off mid-thought) is not guessed at.
     expect(stripLeadingThinkBlock('<think>still thinking')).toBe('<think>still thinking');
   });
 

@@ -1,9 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// The server extension point: an extension's table, routes (before and after
-// the body parser) and background work all take part in a real server, and a
-// module named in MEMINDEX_SERVER_EXTENSIONS is loaded.
-
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -173,7 +167,7 @@ describe.skipIf(!DATABASE_URL)('server extension in a running server', () => {
   });
 
   it('stops background work on stop', async () => {
-    await service.stop(); // also ends the service's own pool
+    await service.stop();
     expect(events).toContain('stop');
   });
 });

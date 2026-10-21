@@ -23,9 +23,6 @@ it('keeps a success-body timeout eligible for hook fallback', async () => {
 });
 
 it('keeps a disconnected success body eligible for hook fallback', async () => {
-  // A raw socket that promises 100 bytes, sends 11 and hangs up. Erroring a Bun
-  // ReadableStream instead is not a disconnect everywhere: on macOS Bun closes the
-  // chunked body cleanly, so the client sees truncated JSON, not a dropped link.
   const server = createServer(socket => {
     socket.on('error', () => {});
     socket.once('data', () => {

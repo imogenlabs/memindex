@@ -1,4 +1,3 @@
-/** Counts accept JSON numbers or decimal integer strings, without prefix parsing. */
 export function parseContextCountValue(raw: unknown): number | undefined {
   let value: number;
   if (typeof raw === 'number') {

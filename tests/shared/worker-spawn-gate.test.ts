@@ -4,23 +4,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSyn
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-// Eagerly evaluate src/shared/paths.ts BEFORE any per-test env override:
-// paths.ts freezes its DATA_DIR const at first evaluation, and without this
-// import the dynamic imports inside these tests can be the first to evaluate
-// it — while the env var points at a soon-deleted per-test temp dir — which
-// poisons every later-loaded module in the same bun process (e.g.
-// ProcessManager's PID_FILE in combined runs). At this point the env var is
-// the per-RUN temp dir pinned by the preload tripwire (tests/preload.ts), so
-// paths.ts freezes on a stable, isolated dir that outlives this file.
-// The module under test is unaffected: it resolves its lock path at call time
-// via resolveDataDir(), not via paths.ts's frozen const.
 import '../../src/shared/paths.js';
 
-// The spawn gate's lock path comes from resolveDataDir() (src/shared/paths.ts),
-// which consults MEMINDEX_DATA_DIR — so the env var MUST point at the temp
-// dir BEFORE the gate module is imported/exercised. The cache-busted dynamic
-// import follows the worker-utils test idiom
-// (tests/shared/worker-utils-version-recycle.test.ts).
 const ORIGINAL_DATA_DIR = process.env.MEMINDEX_DATA_DIR;
 
 async function importGateFresh() {
@@ -52,10 +37,8 @@ describe('worker-spawn-gate — cross-launcher spawn lockfile', () => {
     expect(acquireSpawnLock()).toBe(true);
     expect(existsSync(lockPath)).toBe(true);
 
-    // A fresh lock is honored: the loser must skip its spawn (and wait).
     expect(acquireSpawnLock()).toBe(false);
 
-    // The original lock survives the failed attempt.
     const lock = JSON.parse(readFileSync(lockPath, 'utf-8'));
     expect(lock.pid).toBe(process.pid);
   });
@@ -63,9 +46,6 @@ describe('worker-spawn-gate — cross-launcher spawn lockfile', () => {
   it('breaks a stale lock (mtime backdated >90s) and re-acquires', async () => {
     const { acquireSpawnLock } = await importGateFresh();
 
-    // A crashed launcher's leftover lock, last touched 91s ago. This also
-    // exercises the re-stat-before-unlink guard's happy path: nothing races
-    // us, so the second stat sees the same mtime and the break proceeds.
     writeFileSync(
       lockPath,
       JSON.stringify({ pid: 999_999_999, startedAt: new Date(Date.now() - 91_000).toISOString() })
@@ -75,7 +55,6 @@ describe('worker-spawn-gate — cross-launcher spawn lockfile', () => {
 
     expect(acquireSpawnLock()).toBe(true);
 
-    // The broken lock was replaced with OUR lock.
     const lock = JSON.parse(readFileSync(lockPath, 'utf-8'));
     expect(lock.pid).toBe(process.pid);
   });
@@ -83,11 +62,6 @@ describe('worker-spawn-gate — cross-launcher spawn lockfile', () => {
   it('honors a lock just inside the 90s staleness boundary', async () => {
     const { acquireSpawnLock } = await importGateFresh();
 
-    // The readiness deadline is 60s on Windows; staleness window is 90s.
-    // A lock still inside the boundary must remain fresh so a readiness poll
-    // cannot lose ownership. Use THIS process's pid so the holder is
-    // positively alive - a dead foreign pid is broken even inside the mtime
-    // window (#3300).
     const foreignPayload = JSON.stringify({
       pid: process.pid,
       startedAt: new Date(Date.now() - 89_000).toISOString(),
@@ -98,16 +72,12 @@ describe('worker-spawn-gate — cross-launcher spawn lockfile', () => {
 
     expect(acquireSpawnLock()).toBe(false);
 
-    // The holder's lock survives untouched.
     expect(readFileSync(lockPath, 'utf-8')).toBe(foreignPayload);
   });
 
   it('breaks a fresh-mtime lock whose holder PID is dead (#3300)', async () => {
     const { acquireSpawnLock } = await importGateFresh();
 
-    // Dead holder + fresh mtime: the old mtime-only breaker would wait out
-    // the cold-boot timeout (and forever if something keeps touching the
-    // file). PID liveness must reclaim it immediately.
     writeFileSync(
       lockPath,
       JSON.stringify({ pid: 999_999_999, startedAt: new Date().toISOString() })
@@ -124,9 +94,6 @@ describe('worker-spawn-gate — cross-launcher spawn lockfile', () => {
   it('does not unlink a same-mtimeMs replacement lock (ownership recheck)', async () => {
     const { acquireSpawnLock } = await importGateFresh();
 
-    // Contender A sees a dead lock, then contender B breaks and recreates
-    // spawn.lock with the SAME mtimeMs tick before A's recheck. An mtime-only
-    // recheck would treat B's fresh lock as still stale and mint two winners.
     const staleMtime = new Date(Date.now() - 1_000);
     writeFileSync(
       lockPath,
@@ -139,10 +106,6 @@ describe('worker-spawn-gate — cross-launcher spawn lockfile', () => {
       startedAt: new Date().toISOString(),
     });
 
-    // Capture the real statSync before spying so the mock can call through.
-    // Inject B's replacement on the SECOND lockPath stat (the recheck), after
-    // A has already captured the dead holder pid and judged it breakable.
-    // Forcing the same mtimeMs reproduces the T-Rex collision race.
     const realStatSync = fs.statSync.bind(fs);
     let lockStatCalls = 0;
     const wrapped = spyOn(fs, 'statSync').mockImplementation(((path, options) => {
@@ -219,12 +182,10 @@ describe('worker-spawn-gate — holdSpawnLock (a long hold, e.g. the installer o
 
     const release = await holdSpawnLock(0, 20);
     expect(release).not.toBeNull();
-    // Age the lock past the 90s breaker, as a long dependency install would.
     const longAgo = new Date(Date.now() - 5 * 60_000);
     utimesSync(lockPath, longAgo, longAgo);
     await new Promise((resolve) => setTimeout(resolve, 120));
 
-    // A hook's acquire must still see a live holder and skip its spawn.
     expect(acquireSpawnLock()).toBe(false);
     expect(JSON.parse(readFileSync(lockPath, 'utf-8')).pid).toBe(process.pid);
 

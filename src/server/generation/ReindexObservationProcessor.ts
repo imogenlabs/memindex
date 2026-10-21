@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import type { Job } from 'bullmq';
 import {
   PostgresObservationGenerationJobEventsRepository,
@@ -25,11 +23,6 @@ export interface ReindexOutcome {
   reindexed: number;
 }
 
-/**
- * Worker for the `reindex` lane. The BullMQ payload only says which outbox row
- * to run; team, project and observation come from that Postgres row, never from
- * the payload, so a tampered payload cannot reach another tenant's data.
- */
 export class ReindexObservationProcessor {
   constructor(private readonly options: ReindexObservationProcessorOptions) {}
 
@@ -43,8 +36,6 @@ export class ReindexObservationProcessor {
       projectId: payload.project_id,
       teamId: payload.team_id,
     });
-    // No row under the payload's own scope: stale, deleted, or aimed at someone
-    // else's job. Nothing to do and nothing to leak.
     if (!row || row.sourceType !== 'observation_reindex') {
       logger.info('SYSTEM', 'reindex job row not found in payload scope; nothing to do', {
         generationJobId: payload.generation_job_id,
@@ -64,8 +55,6 @@ export class ReindexObservationProcessor {
       return { jobId: row.id, status: 'skipped', reindexed: 0 };
     }
 
-    // Same rule as the generation lanes: a key revoked, deleted or expired
-    // while the job waited no longer authorises the work.
     if (payload.api_key_id && await this.isApiKeyRevoked(payload.api_key_id)) {
       await markGenerationFailed({
         pool, job: row, workerId,
@@ -108,8 +97,6 @@ export class ReindexObservationProcessor {
         });
       });
     } catch (error) {
-      // Put the row back so BullMQ's next attempt runs it instead of seeing
-      // "processing" and calling it done.
       await markGenerationFailed({
         pool, job: processing, workerId,
         reason: error instanceof Error ? error.message : String(error),

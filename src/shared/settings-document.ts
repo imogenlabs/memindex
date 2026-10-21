@@ -8,31 +8,14 @@ export type SettingsDocumentResult = {
   status: 'created' | 'updated' | 'unchanged' | 'refused';
   document?: SettingsDocument;
   error?: unknown;
-  /** Where an unreadable settings.json was moved (quarantineCorrupt only). */
   quarantinedTo?: string;
 };
 
 const isRecord = (value: unknown): value is SettingsDocument =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/**
- * settings.json carries secrets (API keys, sync tokens, bot tokens), so every
- * write creates it owner-only from the first byte.
- */
 const SETTINGS_FILE_MODE = 0o600;
 
-/**
- * Where memindex's keys live — the ONE rule every settings reader and writer
- * uses, including SettingsDefaultsManager.loadFromFile, so a write always lands
- * where the next read looks:
- *  - nested when the `env` block holds `MEMINDEX_*` keys: a Claude-Code-style
- *    wrapped document. `MEMINDEX_*` keys at its root are stale copies — the
- *    old viewer wrote the root of wrapped documents, secrets as `****` masks —
- *    so they are never read, and the next write drops them;
- *  - flat otherwise: memindex's keys at the root, and an `env` block beside
- *    them (with no `MEMINDEX_*` keys) is Claude Code's own.
- * A wrapped document keeps its wrapper and root peers.
- */
 export function classifySettingsDocument(document: SettingsDocument): 'flat' | 'nested' {
   const env = document.env;
   return isRecord(env) && Object.keys(env).some(isMemindexKey) ? 'nested' : 'flat';
@@ -42,24 +25,11 @@ export function settingsTarget(document: SettingsDocument): SettingsDocument {
   return classifySettingsDocument(document) === 'nested' ? document.env as SettingsDocument : document;
 }
 
-/**
- * The document as it is written back: in a nested document, the stale root
- * `MEMINDEX_*` (and older-prefix) copies are dropped, so a masked or blank copy can never be
- * read, merged, or mistaken for the real value again. A flat document is
- * returned as is.
- */
 export function withoutStaleRootCopies(document: SettingsDocument): SettingsDocument {
   if (classifySettingsDocument(document) !== 'nested') return document;
   return Object.fromEntries(Object.entries(document).filter(([key]) => !isMemindexKey(key)));
 }
 
-/**
- * A settings file written under an older name (AGENT_MEM_* or upstream's
- * CLAUDE_MEM_*) keeps those keys. Every write moves them under their MEMINDEX_
- * names (a MEMINDEX_ key that is already set wins, then AGENT_MEM_), so a later
- * clear or delete cannot leave a legacy copy behind to be read back through the
- * fallback.
- */
 function adoptLegacyKeys(target: SettingsDocument): void {
   for (const prefix of LEGACY_PREFIXES) {
     for (const key of Object.keys(target)) {
@@ -86,10 +56,6 @@ function loadDocument(path: string): { exists: boolean; document?: SettingsDocum
   }
 }
 
-/**
- * First unused `<path>.corrupt-<epoch-ms>[-n]` name, so a second quarantine in
- * the same millisecond never replaces an earlier backup.
- */
 function unusedQuarantinePath(path: string): string {
   const base = `${path}.corrupt-${Date.now()}`;
   let candidate = base;
@@ -97,15 +63,6 @@ function unusedQuarantinePath(path: string): string {
   return candidate;
 }
 
-/**
- * Apply `updates` (then `mutate`) to the settings target and write atomically.
- * An unreadable existing file is never overwritten: by default the write is
- * refused and reported. `quarantineCorrupt` (the installer only) instead moves
- * the unreadable file aside to `<path>.corrupt-<epoch-ms>`, keeping the user's
- * bytes, and writes a fresh document — so a corrupt file cannot stop setup. If
- * that fresh write fails, the bytes are moved back to `path`, so every reader
- * still finds the file where it was.
- */
 export function updateSettingsDocument(
   path: string,
   updates: SettingsDocument,
@@ -144,20 +101,12 @@ export function updateSettingsDocument(
   }
 }
 
-/**
- * Move a quarantined file back after the fresh write failed. Returns false
- * (the caller keeps reporting `quarantinedTo`) when something already took
- * `path` or the move itself fails.
- */
 function restoreQuarantined(quarantinedTo: string, path: string): boolean {
   if (existsSync(path)) return false;
   try {
     renameSync(quarantinedTo, path);
     return true;
   } catch {
-    // [ANTI-PATTERN IGNORED]: the write error is what the caller reports; a
-    // false return keeps quarantinedTo in the result so it can say where the
-    // user's bytes are.
     return false;
   }
 }

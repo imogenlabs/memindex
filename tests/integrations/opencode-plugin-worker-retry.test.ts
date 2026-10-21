@@ -21,10 +21,6 @@ afterEach(() => {
   removeTree(dataDir, tmpdir());
 });
 
-// #4091: OpenCode-only users have nothing that starts the worker before the
-// first hooks fire; the MCP server OpenCode launches (#3621) starts it. A
-// capture POST refused while it boots is retried in the background.
-
 const pluginCtx = {
   client: {},
   project: { name: "test-project", path: "/tmp/x" },

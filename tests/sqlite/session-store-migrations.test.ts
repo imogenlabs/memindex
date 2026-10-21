@@ -495,14 +495,6 @@ describe('SessionStore migrations', () => {
   });
 
   it('v41 unique origin index does not retrigger the v7 session_summaries rebuild (which would destroy sync metadata)', () => {
-    // Regression guard for the v7 predicate (removeSessionSummariesUniqueConstraint):
-    // it must only match table-level UNIQUE constraints (PRAGMA origin 'u'),
-    // never explicitly created unique indexes (origin 'c') like v41's
-    // ux_session_summaries_origin. With the old `origin !== 'pk'` predicate,
-    // every constructor run after v41 rebuilt session_summaries with the
-    // v7-era column list, silently NULLing synced_at / origin_device_id /
-    // origin_local_id and resetting sync_rev — this test fails loudly if
-    // anyone reverts the predicate.
     const db = new Database(':memory:');
     try {
       new SessionStore(db);
@@ -518,8 +510,6 @@ describe('SessionStore migrations', () => {
         VALUES ('mem-v7', 'proj-v7', 'req', ?, 1751234567890, 123456, 'device-a', '7', 2)
       `).run(new Date().toISOString());
 
-      // A second construction over the fully migrated DB must be a no-op for
-      // session_summaries.
       new SessionStore(db);
 
       const row = db.prepare(`
@@ -918,19 +908,15 @@ describe('SessionStore migrations', () => {
       insertObs.run('MIXED_CONCEPTS', '["how-it-works","gotcha: x"]', now, 1_700_000_000_000);
       insertObs.run('CLEAN_CONCEPTS', '["pattern"]', now, 1_700_000_001_000);
 
-      // The fresh DB is already at v49; rewind it so the constructor re-runs
-      // the backfill over the rows above (which mimic pre-v49 data).
       db.run('DELETE FROM schema_versions WHERE version = 49');
       const migrated = new SessionStore(db);
 
       const mixed = db.prepare("SELECT concepts FROM observations WHERE title = 'MIXED_CONCEPTS'").get() as { concepts: string };
       expect(mixed.concepts).toBe('["how-it-works","gotcha"]');
 
-      // Rows without a ':' are untouched byte-for-byte (WHERE clause skip).
       const clean = db.prepare("SELECT concepts FROM observations WHERE title = 'CLEAN_CONCEPTS'").get() as { concepts: string };
       expect(clean.concepts).toBe('["pattern"]');
 
-      // The healed row is now returned by the exact-match injection query.
       const config: ContextConfig = {
         totalObservationCount: 20,
         fullObservationCount: 3,
@@ -962,8 +948,6 @@ describe('SessionStore migrations', () => {
         INSERT INTO sdk_sessions (content_session_id, memory_session_id, project, started_at, started_at_epoch, status)
         VALUES ('content-v49-idem', 'mem-v49-idem', 'proj-v49-idem', ?, 1751234567000, 'active')
       `).run(new Date().toISOString());
-      // Inserted AFTER v49 was recorded — the version gate must make the
-      // second construction a no-op, so this row stays exactly as written.
       db.prepare(`
         INSERT INTO observations (memory_session_id, project, type, title, concepts, created_at, created_at_epoch)
         VALUES ('mem-v49-idem', 'proj-v49-idem', 'discovery', 'POST_V49_ROW', '["gotcha: x"]', ?, ?)
@@ -997,15 +981,9 @@ describe('SessionStore migrations', () => {
            synced_at, sync_rev, origin_device_id, origin_local_id)
         VALUES ('mem-v49-sync', 'proj-v49-sync', 'discovery', ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-      // Native rows retain their legacy metadata.
       insertObs.run('NATIVE_CHANGED', '["gotcha: x"]', now, 1_700_000_000_000, 123456, '3', null, null);
-      // Imported rows are normalized locally without changing their origin metadata.
       insertObs.run('REPLICA_CHANGED', '["gotcha: y"]', now, 1_700_000_001_000, 999, '5', 'device-r', '7');
-      // (d) colon-free native row: fully untouched, including sync fields.
       insertObs.run('NATIVE_CLEAN', '["pattern"]', now, 1_700_000_002_000, 777, '2', null, null);
-      // (a) non-JSON concepts text containing a colon: json_each would throw —
-      // the json_valid guard must skip it so the migration (and worker boot)
-      // completes, leaving the row byte-identical.
       insertObs.run('INVALID_JSON', 'gotcha: not json', now, 1_700_000_003_000, 555, '4', null, null);
 
       db.run('DELETE FROM schema_versions WHERE version = 49');

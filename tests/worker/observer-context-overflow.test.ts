@@ -2,11 +2,6 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } fr
 import type { ActiveSession, ConversationMessage } from '../../src/services/worker-types.js';
 import type { ProviderQueryResult } from '../../src/services/worker/OpenAICompatibleProvider.js';
 
-// #3625: the observer's budgets now scale with the model's context window, and
-// an HTTP context-length refusal recycles the generation the way Claude's
-// text-form "Prompt is too long" does, instead of finalizing the session.
-
-// bun's mock.module is process-global and sticky; snapshot and restore it.
 const actualContextGenerator = { ...(await import('../../src/services/context-generator.js')) };
 mock.module('../../src/services/context-generator.js', () => ({
   ...actualContextGenerator,
@@ -28,7 +23,6 @@ const { __resetContextWindowCacheForTests } = await import('../../src/services/w
 const { OBS_PROMPT_FIELD_MAX_CHARS } = await import('../../src/sdk/prompts.js');
 const { logger } = await import('../../src/utils/logger.js');
 
-// OpenAI's (and OpenRouter's, and vLLM's) answer to an over-window request.
 const OPENAI_CONTEXT_BODY = JSON.stringify({
   error: {
     message: "This model's maximum context length is 16385 tokens. However, your messages resulted in 20012 tokens. Please reduce the length of the messages.",
@@ -37,7 +31,6 @@ const OPENAI_CONTEXT_BODY = JSON.stringify({
   },
 });
 
-// llama.cpp's server, the 16k local model in the #3868 field report.
 const LLAMA_CPP_CONTEXT_BODY = JSON.stringify({
   error: {
     code: 400,
@@ -90,10 +83,6 @@ function observation(i: number, payloadChars: number) {
   };
 }
 
-/**
- * A buffer with claim semantics: a message stays pending until the response
- * path confirms it, and a reset hands the same message to the next generation.
- */
 function makeQueue(session: ActiveSession, messages: unknown[]) {
   const pending = [...messages];
   let claimed = false;
@@ -192,10 +181,6 @@ describe('context-length refusals classify as context_overflow', () => {
   });
 });
 
-// Wave 3 gate R4-2: the openai-compatible classifier (#3942) read every one of
-// these as a bad request, which finalized the session and dropped the batch.
-// Local models have 8-32k windows against a 131k default, so this is the
-// common refusal there.
 const VLLM_CONTEXT_BODY = JSON.stringify({
   object: 'error',
   message: "This model's maximum context length is 32768 tokens. However, you requested 40961 tokens (36865 in the messages, 4096 in the completion). Please reduce the length of the messages or completion.",
@@ -227,7 +212,6 @@ describe('openai-compatible context-length refusals classify as context_overflow
   });
 });
 
-/** Answers the init prompt, then refuses the observation as too long. */
 class RefusingProvider extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
   protected readonly providerName = 'TestProvider';
   protected readonly syntheticIdPrefix = 'test';
@@ -268,7 +252,6 @@ describe('an HTTP context-length refusal recycles the generation', () => {
       const queue = makeQueue(session, [observation(0, 500)]);
       const provider = new RefusingProvider(queue, refuseAt);
 
-      // Resolves: the refusal is handled here, not rethrown as a failure.
       await provider.startSession(session);
 
       expect(session.abortReason).toBe('overflow:recycle');
@@ -306,7 +289,6 @@ describe('an HTTP context-length refusal recycles the generation', () => {
 
       await provider.startSession(session);
 
-      // One refused observation request (the init prompt rode on it), no retries of it.
       expect(chatRequests).toBe(1);
       expect(session.abortReason).toBe('overflow:recycle');
       expect(queue.pending).toHaveLength(1);
@@ -353,7 +335,6 @@ describe('an openai-compatible context-length refusal recycles the generation', 
   });
 });
 
-/** Records every request; condenses an oversized field like a real model would. */
 class RecordingProvider extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
   protected readonly providerName = 'TestProvider';
   protected readonly syntheticIdPrefix = 'test';
@@ -395,8 +376,6 @@ describe('a 16k-window model (the #3868 field report)', () => {
   it('keeps every request inside the window: generations retire at half of it', async () => {
     contextWindowSetting = String(WINDOW_TOKENS);
     const session = makeSession();
-    // 6k-char payloads fit the 16k field cap (6,553 chars); 60 of them are
-    // ~360k chars, which a fixed 400k-char budget would send in one generation.
     const queue = makeQueue(session, Array.from({ length: 60 }, (_, i) => observation(i, 6_000)));
     const provider = new RecordingProvider({} as never, queue as never);
 
@@ -408,12 +387,9 @@ describe('a 16k-window model (the #3868 field report)', () => {
       await provider.startSession(session);
     }
 
-    // Every observation was answered, over several generations...
     expect(queue.pending).toHaveLength(0);
     expect(generations).toBeGreaterThan(1);
     expect(session.observerContextWindowTokens).toBe(WINDOW_TOKENS);
-    // ...and no request came close to the window: the largest is one budget
-    // (half the window) plus the prompt that crossed it.
     const largestRequestTokens = Math.max(...provider.requestChars) / CHARS_PER_TOKEN;
     expect(largestRequestTokens).toBeLessThan(WINDOW_TOKENS * 0.75);
   });

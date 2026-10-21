@@ -23,7 +23,6 @@ import {
 import type { ContextCacheService, ContextVariantRender } from '../../ContextCacheService.js';
 
 interface ContextInjectRender {
-  /** The block with its time placeholders. */
   body: string;
   stats: ContextInjectStats | null;
   cacheable: boolean;
@@ -44,9 +43,6 @@ import { progressiveSearchToolResult, progressiveSearchToolError, type Progressi
 
 const ONBOARDING_EXPLAINER_PATH: string = path.resolve(__dirname, '../skills/how-it-works/onboarding-explainer.md');
 
-// Read on first request, not at import. Hook processes share this module but
-// never serve the onboarding explainer, so caching at import made every hook
-// spawn read the file and log a boot line for nothing (#3665).
 let onboardingExplainerCache: { text: string | null } | undefined;
 
 function getOnboardingExplainer(): string | null {
@@ -71,14 +67,7 @@ function getOnboardingExplainer(): string | null {
   return text;
 }
 
-// TTL-cached settings reader. handleContextInject runs on every hook callback
-// (PostToolUse fires after every Read/Edit), so re-parsing settings.json from
-// disk on every request would mean a sync read per tool call. 5s is short
-// enough that toggling MEMINDEX_WELCOME_HINT_ENABLED is responsive in
-// practice and long enough to absorb hook bursts.
 const SETTINGS_CACHE_TTL_MS = 5000;
-
-/** Bound on the session-start pull when sync's Realtime channel is not live. */
 
 const WELCOME_HINT_TEMPLATE = `# memindex status
 
@@ -97,14 +86,11 @@ This message disappears once the first observation lands.
 const semanticContextSchema = z.object({
   q: z.string().optional(),
   project: z.string().optional(),
-  // Every key the checkout reads (gate P2-5); a list, or comma-separated.
   projects: z.union([z.array(z.string()), z.string()]).optional(),
   limit: z.union([z.string(), z.number()]).optional(),
   format: z.string().optional(),
   platformSource: z.string().optional(),
   platform_source: z.string().optional(),
-  // A host that cannot run the project resolver itself (the Hermes provider)
-  // sends its checkout instead of project keys.
   cwd: z.string().optional(),
 }).passthrough();
 
@@ -113,15 +99,10 @@ export class SearchRoutes extends BaseRouteHandler {
   private cachedSettings: ReturnType<typeof SettingsDefaultsManager.loadFromFile> | null = null;
   private cachedSettingsAt = 0;
   private cachedSettingsSaveCount = -1;
-  // Scope this cache to the route instance so separate server/test instances do
-  // not inherit each other's positive observation state through shared modules.
   private readonly projectsKnownNonEmpty = new Set<string>();
 
   constructor(
     private searchManager: SearchManager,
-    // Records each live SessionStart render so the hook can read it from disk
-    // next time (liveness plan, Phase 6). Null in tests and tools that only
-    // need the route.
     private contextCache: Pick<ContextCacheService, 'recordLiveRender' | 'removalGenerationNow' | 'warmVariant'> | null = null,
   ) {
     super();
@@ -129,24 +110,16 @@ export class SearchRoutes extends BaseRouteHandler {
 
   private getCachedSettings(): ReturnType<typeof SettingsDefaultsManager.loadFromFile> {
     const now = Date.now();
-    // A settings save (SettingsRoutes) invalidates the snapshot immediately.
     const saveCount = currentUserSettingsSaveCount();
     if (this.cachedSettings && now - this.cachedSettingsAt < SETTINGS_CACHE_TTL_MS && this.cachedSettingsSaveCount === saveCount) {
       return this.cachedSettings;
     }
-    // Keep env overrides out of the cache so toggles remain request-local and
-    // tests do not inherit a transient process.env value for the next 5 seconds.
     this.cachedSettings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH, false);
     this.cachedSettingsAt = now;
     this.cachedSettingsSaveCount = saveCount;
     return this.cachedSettings;
   }
 
-  /**
-   * "Include last message", env first like every setting (applyEnvOverrides):
-   * the hook and the renderer both read it that way, so a file-only read here
-   * missed an env-only setting and the asking session was not excluded.
-   */
   private showLastMessageEnabled(): boolean {
     return (process.env.MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE
       ?? this.getCachedSettings().MEMINDEX_CONTEXT_SHOW_LAST_MESSAGE) === 'true';
@@ -170,10 +143,6 @@ export class SearchRoutes extends BaseRouteHandler {
   }
 
   setupRoutes(app: express.Application): void {
-    // One telemetry site for every /api/search* endpoint (unified + dedicated
-    // variants), so search adoption is not undercounted. Properties are the
-    // endpoint name (OUR route segment, bounded to a known enum), outcome, and
-    // latency — never query text (see src/services/telemetry/scrub.ts).
     const KNOWN_SEARCH_ENDPOINTS = new Set([
       'unified', 'observations', 'by-file',
     ]);
@@ -182,10 +151,6 @@ export class SearchRoutes extends BaseRouteHandler {
       const segment = req.path === '/' ? 'unified' : req.path.slice(1).split('/')[0];
       const endpoint = KNOWN_SEARCH_ENDPOINTS.has(segment) ? segment : 'other';
       res.once('finish', () => {
-        // res.locals.searchTelemetry is the retrieval-quality envelope
-        // (result_count, search_strategy, chroma_available, fallback_reason)
-        // populated by SearchManager.search() and stashed by the handler —
-        // counts/booleans/enums only, never response-body introspection.
         captureEvent('search_performed', {
           endpoint,
           outcome: res.statusCode < 400 ? 'ok' : 'error',
@@ -195,9 +160,6 @@ export class SearchRoutes extends BaseRouteHandler {
       });
       next();
     });
-
-    // context_injected is captured inside handleContextInject so the event can
-    // carry the depth/economics stats computed during generation.
 
     app.get('/api/search', this.handleUnifiedSearch.bind(this));
     app.post('/api/mem-search', this.handleProgressiveSearch.bind(this));
@@ -216,10 +178,6 @@ export class SearchRoutes extends BaseRouteHandler {
   }
 
   private handleUnifiedSearch = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
-    // Mutable telemetry sink: SearchManager.search() fills it with the
-    // retrieval-quality envelope; the /api/search middleware spreads it into
-    // search_performed on response finish. Stashed before the await so the
-    // envelope survives even if response serialization fails afterwards.
     const searchTelemetry: SearchTelemetryEnvelope = {};
     res.locals.searchTelemetry = searchTelemetry;
     const result = await this.searchManager.search(this.searchArgsFromRequest(req), searchTelemetry);
@@ -355,12 +313,8 @@ export class SearchRoutes extends BaseRouteHandler {
   private handleContextInject = this.wrapHandler(async (req: Request, res: Response): Promise<void> => {
     let projectsParam = (req.query.projects as string) || (req.query.project as string);
     const hostCwd = typeof req.query.cwd === 'string' ? req.query.cwd : '';
-    // "Include last message" picks the prior session's reply by excluding the
-    // session that asks, so only then is its id used, and that answer stays live.
     const showLastMessage = this.showLastMessageEnabled();
     const hostSessionId = showLastMessage && typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
-    // An excluded checkout receives no context, whether the host names its
-    // projects itself (a DSH project override) or leaves them to the worker.
     if (hostCwd.trim()) {
       const excludedProjects = process.env.MEMINDEX_EXCLUDED_PROJECTS
         ?? this.getCachedSettings().MEMINDEX_EXCLUDED_PROJECTS;
@@ -370,8 +324,6 @@ export class SearchRoutes extends BaseRouteHandler {
         return;
       }
     }
-    // A host that cannot run the project resolver itself (the OMP hook) sends
-    // its cwd instead: read the keys the CLI context hook sends for that checkout.
     if (!projectsParam && hostCwd.trim()) {
       projectsParam = (await getProjectContextAsync(hostCwd)).allProjects.join(',');
     }
@@ -392,15 +344,12 @@ export class SearchRoutes extends BaseRouteHandler {
     }
 
     const injectStartedAt = Date.now();
-    // A delete that lands while this renders must not see its row written back to the cache.
     const removalGenerationAtRenderStart = this.contextCache?.removalGenerationNow();
     let rendered: ContextInjectRender;
     try {
       rendered = await this.renderContextInjectBody({ projects, platformSource, forHuman, full, cwd: hostCwd || undefined, sessionId: hostSessionId, includePriorMessage: showLastMessage });
     } catch (error) {
       const normalizedError = error instanceof Error ? error : new Error(String(error));
-      // context_injected is HOOK-level (no sessionDbId in scope) → null key,
-      // routed to the 5-minute time-window rollup, NOT the per-session path.
       telemetryBuffer.record('context_injected', null, {
         outcome: 'error',
         duration_ms: Date.now() - injectStartedAt,
@@ -409,12 +358,8 @@ export class SearchRoutes extends BaseRouteHandler {
       throw error;
     }
 
-    // Stats are counts/enums computed alongside rendering (ContextInjectStats);
-    // mode/provider snapshot the settings the injection ran under. Empty-state
-    // responses (stats === null) injected no memory and are not counted.
     if (rendered.stats) {
       const settingsSnapshot = this.getCachedSettings();
-      // Hook-level → null key, time-window rollup (see error branch above).
       telemetryBuffer.record('context_injected', null, {
         outcome: 'ok',
         duration_ms: Date.now() - injectStartedAt,
@@ -424,11 +369,6 @@ export class SearchRoutes extends BaseRouteHandler {
       });
     }
 
-    // Precomputed SessionStart context (liveness plan, Phase 6): this render is
-    // what the hook reads from disk next time, and the variant is kept fresh
-    // from here on. `full` is a one-off human request and is never cached. An
-    // answer with the prior reply is not persisted either, since the reply was
-    // chosen for this session: its variant is warmed instead, without a reply.
     const respondedAtEpochMs = Date.now();
     if (!full && this.contextCache) {
       const keys = contextCacheKeys(projects, platformSource, forHuman, hostCwd || undefined);
@@ -448,11 +388,6 @@ export class SearchRoutes extends BaseRouteHandler {
     res.send(fillContextPlaceholders(rendered.body, respondedAtEpochMs));
   });
 
-  /**
-   * Re-render one cached variant (ContextCacheService). Same body the live
-   * route sends with "Include last message" off, before its placeholders are
-   * filled: any session may read it, so it never carries a prior reply.
-   */
   async renderContextVariant(keys: ContextCacheKeys): Promise<ContextVariantRender> {
     const rendered = await this.renderContextInjectBody({
       projects: keys.projects,
@@ -465,32 +400,18 @@ export class SearchRoutes extends BaseRouteHandler {
     return { body: rendered.body, cacheable: rendered.cacheable };
   }
 
-  /**
-   * The SessionStart block for one request, with its wall-clock parts left as
-   * placeholders (shared/context-cache.ts): the live route fills them on send,
-   * the hook fills them when it reads the cached copy.
-   */
   private async renderContextInjectBody(request: {
     projects: string[];
     platformSource: string | undefined;
     forHuman: boolean;
     full: boolean;
     cwd?: string;
-    /** The asking host session, excluded when the prior reply is chosen. */
     sessionId?: string;
-    /** "Include last message" for this render; false for any block that may be cached. */
     includePriorMessage: boolean;
   }): Promise<ContextInjectRender> {
     const { projects, platformSource, forHuman, full } = request;
-    // Health banners change with time, and a prior reply is chosen for the
-    // session that asked: a block that may carry either is served live only.
     const cacheable = !request.includePriorMessage && observerHealthWarning(false) === '';
 
-    // The agent's open to-do lists and working state lead every answer this
-    // route gives a session, the welcome hint included; memory is fitted to
-    // what that leaves of the 10K delivery limit. The terminal preview is for
-    // the human and goes without it, and so does a session whose host turned
-    // work state off (MEMINDEX_WORK_STATE_ENABLED=false, #4606).
     const settings = this.getCachedSettings();
     const workStateEnabled = isWorkStateEnabled(
       process.env.MEMINDEX_WORK_STATE_ENABLED ?? settings.MEMINDEX_WORK_STATE_ENABLED,
@@ -501,33 +422,21 @@ export class SearchRoutes extends BaseRouteHandler {
     const withWorkState = (text: string): string =>
       workStateSection && text ? `${workStateSection}\n\n${text}` : workStateSection || text;
 
-    // Env always wins over cached settings (mirrors SettingsDefaultsManager
-    // applyEnvOverrides semantics). Reading process.env is free, so honoring it
-    // here keeps the welcome-hint toggle responsive without waiting out the
-    // settings cache TTL.
     const hintEnabledRaw = process.env.MEMINDEX_WELCOME_HINT_ENABLED ?? settings.MEMINDEX_WELCOME_HINT_ENABLED;
     const hintEnabled = String(hintEnabledRaw ?? '').toLowerCase() === 'true';
     if (hintEnabled && !full) {
       const sessionStore = this.searchManager.getSessionStore();
-      // Memoized: skips the COUNT(*) query once any project in the set has
-      // observations. Hot-path: PostToolUse fires after every Read/Edit.
       if (!this.projectsHaveObservations(sessionStore, projects, platformSource)) {
         const port = process.env.MEMINDEX_WORKER_PORT ?? settings.MEMINDEX_WORKER_PORT;
         const viewerUrl = getViewerBaseUrl(port);
         const hintBody = WELCOME_HINT_TEMPLATE
           .replace('{viewer_url}', viewerUrl);
-        // A project with zero observations is exactly where a failing observer
-        // hides: without this the health warning (applied inside
-        // generateContextWithStats) never reached the user this early-return serves.
         return { body: withWorkState(withObserverHealthWarning(hintBody, forHuman)), stats: null, cacheable };
       }
     }
 
     const { generateContextWithStats } = await import('../../../context-generator.js');
 
-    // Session-start sync freshness lives in handleContextInject (the live
-    // path); a cached re-render needs none: ContextCacheService only keeps
-    // files servable while Realtime delivers ops as they happen.
     const primaryProject = projects[projects.length - 1];
     const cwd = request.cwd ?? `/context/${primaryProject}`;
 
@@ -556,8 +465,6 @@ export class SearchRoutes extends BaseRouteHandler {
       return;
     }
 
-    // Keys come from the checkout only when the host named none, the same way
-    // /api/context/inject treats `cwd`. An excluded checkout gets nothing.
     const hostCwd = typeof req.body?.cwd === 'string' ? req.body.cwd.trim() : '';
     if (hostCwd) {
       const excludedProjects = process.env.MEMINDEX_EXCLUDED_PROJECTS
@@ -599,9 +506,6 @@ export class SearchRoutes extends BaseRouteHandler {
 
     const format = SearchRoutes.firstString(req.body?.format) ?? SearchRoutes.firstString(req.query.format);
     if (format === 'index') {
-      // Progressive disclosure: one line per match, expanded on demand. Costs a
-      // fraction of a narrative per match, but a match only becomes content if
-      // the model calls get_observations, which is why narrative is the default.
       const lines: string[] = ['## Relevant Past Work (semantic match)\n'];
       for (const obs of observations.slice(0, limit)) {
         const date = obs.created_at?.slice(0, 10) || '';
@@ -623,10 +527,6 @@ export class SearchRoutes extends BaseRouteHandler {
     res.json({ context: lines.join('\n'), count: observations.length });
   });
 
-  /**
-   * A search route's arguments: the query string, with the platform source
-   * (from the query or a header) and `projects` parsed into a list.
-   */
   private searchArgsFromRequest(req: Request): Record<string, any> {
     const searchArgs: Record<string, any> = { ...(req.query as Record<string, any>) };
     const platformSource = this.getOptionalPlatformSourceFromRequest(req);
@@ -642,12 +542,6 @@ export class SearchRoutes extends BaseRouteHandler {
     return searchArgs;
   }
 
-  /**
-   * The project keys a search's `projects` parameter names (gate P2-5): a
-   * list, or comma-separated, as a query string sends it (`projects=a,b`, or
-   * the key repeated). Parsed once, here, so every search strategy receives a
-   * list. Any other shape is rejected instead of searching every project.
-   */
   private static parseProjectsParam(value: unknown): string[] {
     if (value === undefined) {
       return [];

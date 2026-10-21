@@ -47,7 +47,7 @@ function buildHistory(exchanges: number): ConversationMessage[] {
 
 describe('pruneProcessedObservationPayloads', () => {
   it('stubs old observation payloads and keeps role, tool name, and timestamp', () => {
-    const history = buildHistory(10); // 21 messages, indices 1..12 outside keep window
+    const history = buildHistory(10);
     const pruned = pruneProcessedObservationPayloads(history);
 
     expect(pruned).toBeGreaterThan(0);
@@ -55,7 +55,7 @@ describe('pruneProcessedObservationPayloads', () => {
     expect(stub.role).toBe('user');
     expect(stub.content).toContain('pruned="true"');
     expect(stub.content).toContain('<what_happened>Read</what_happened>');
-    expect(stub.content).toContain('2023-11-14'); // from created_at_epoch
+    expect(stub.content).toContain('2023-11-14');
     expect(stub.content).not.toContain('yyyy');
     expect(stub.content.length).toBeLessThan(MIN_PRUNABLE_CHARS);
   });
@@ -65,15 +65,12 @@ describe('pruneProcessedObservationPayloads', () => {
     const before = history.map(m => m.content);
     pruneProcessedObservationPayloads(history);
 
-    // init prompt intact
     expect(history[0].content).toBe(before[0]);
-    // assistant messages intact everywhere
     for (let i = 0; i < history.length; i++) {
       if (history[i].role === 'assistant') {
         expect(history[i].content).toBe(before[i]);
       }
     }
-    // trailing window intact
     for (let i = history.length - KEEP_RECENT_MESSAGES; i < history.length; i++) {
       expect(history[i].content).toBe(before[i]);
     }
@@ -105,19 +102,17 @@ describe('pruneProcessedObservationPayloads', () => {
   });
 
   it('bounds total history size as exchanges grow', () => {
-    const history = buildHistory(40); // 81 messages, ~5k chars per payload
+    const history = buildHistory(40);
     const beforeChars = history.reduce((sum, m) => sum + m.content.length, 0);
     pruneProcessedObservationPayloads(history);
     const afterChars = history.reduce((sum, m) => sum + m.content.length, 0);
 
-    // Everything outside init + recent window collapses to stubs.
     expect(afterChars).toBeLessThan(beforeChars / 5);
-    // Chronology and count preserved: nothing is removed, only shrunk.
     expect(history.length).toBe(81);
   });
 
   it('does nothing on short histories that fit the recent window', () => {
-    const history = buildHistory(3); // 7 messages <= 1 + KEEP_RECENT_MESSAGES
+    const history = buildHistory(3);
     const pruned = pruneProcessedObservationPayloads(history);
     expect(pruned).toBe(0);
   });
@@ -128,7 +123,6 @@ describe('pruneProcessedObservationPayloads', () => {
       role: 'user',
       content: buildContinuationPrompt('keep going', 3, 'content-3151', CODE_MODE, 'Earlier: fixed the parser.'),
     };
-    // Far outside the recent window, where a payload this size is stubbed.
     history.splice(3, 0, continuation);
     const original = continuation.content;
     expect(original.length).toBeGreaterThan(MIN_PRUNABLE_CHARS);
@@ -138,7 +132,6 @@ describe('pruneProcessedObservationPayloads', () => {
     expect(pruned).toBeGreaterThan(0);
     expect(history[3].content).toBe(original);
     expect(history[3].content).toContain('<user_request>keep going</user_request>');
-    // The tool payload before it was still stubbed.
     expect(history[1].content).toContain('pruned="true"');
   });
 });
@@ -167,10 +160,6 @@ function makeSession(): ActiveSession {
   } as ActiveSession;
 }
 
-/**
- * Records independent snapshots of the serialized wire messages. Replies are non-XML, so
- * processAgentResponse confirms and returns without touching storage.
- */
 class RecordingProvider extends OpenAICompatibleProvider<{ apiKey: string; model: string }> {
   protected readonly providerName = 'TestProvider';
   protected readonly syntheticIdPrefix = 'test';
@@ -273,8 +262,6 @@ describe('observer requests across a long generation', () => {
 
     expect(provider.requests).toHaveLength(41);
     expect(session.abortReason ?? null).toBeNull();
-    // The old implementation rewrote the first payload at request five. A
-    // deep-copied wire body catches it even if the original arrays mutate.
     for (let i = 1; i < provider.requests.length; i++) {
       const previous = provider.requests[i - 1].messages;
       expect(provider.requests[i].messages.slice(0, previous.length)).toEqual(previous);
@@ -282,7 +269,6 @@ describe('observer requests across a long generation', () => {
     const summaryMessages = provider.requests.at(-1)!.messages;
     expect(summaryMessages[1].content).toContain('0:'.padEnd(PAYLOAD_CHARS, 'y'));
     expect(summaryMessages.some(message => message.content.includes('pruned="true"'))).toBe(false);
-    // Every reply sits in the history exactly once, in order.
     expect(session.conversationHistory.filter(message => message.role === 'assistant').map(message => message.content))
       .toEqual(Array.from({ length: 41 }, (_, i) => `REPLY_${i}`));
     expect(queue.pending).toHaveLength(0);

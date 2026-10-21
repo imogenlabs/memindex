@@ -75,10 +75,6 @@ describe('TranscriptWatcher backfill', () => {
     const watch: WatchTarget = { name: 'codex', path: join(tmpRoot, '*.jsonl'), schema };
     const watcher = new TranscriptWatcher({ version: 1, watches: [watch] }, statePath);
 
-    // Sample how many lines had been processed each time a co-scheduled
-    // macrotask got to run. A backfill that never yields drains its whole line
-    // loop in one uninterrupted microtask run, so the samples jump straight
-    // from 0 to the total; a yielding backfill lets a sample land in between.
     const samples: number[] = [];
     let sampling = true;
     const sample = () => {

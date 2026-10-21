@@ -16,8 +16,6 @@ if (process.env.CI && !chrome) {
   throw new Error('CI requires Chrome or Chromium for the native settings-save regression tests.');
 }
 
-// The stored counts differ from the defaults, so a clear the form ignored
-// cannot pass for a clear that fell back to the default.
 const COUNT_FIELDS = [
   { label: 'Observations', key: 'MEMINDEX_CONTEXT_OBSERVATIONS', stored: '75' },
   { label: 'Sessions', key: 'MEMINDEX_CONTEXT_SESSION_COUNT', stored: '20' },
@@ -52,7 +50,6 @@ const COUNT_FIELDS = [
   writeFileSync(settingsPath, JSON.stringify(Object.fromEntries(COUNT_FIELDS.map(({ key, stored }) => [key, stored]))));
   const originalSettingsPath = paths.settings;
   paths.settings = () => settingsPath;
-  // GET applies environment overrides; these counts must come from the file.
   const priorEnvironment = COUNT_FIELDS.map(({ key }) => [key, process.env[key]] as const);
   for (const { key } of COUNT_FIELDS) delete process.env[key];
   let markReady!: () => void;
@@ -67,7 +64,6 @@ const COUNT_FIELDS = [
     }
     next();
   });
-  // The real routes: the cleared value has to pass validation and reach the file.
   new SettingsRoutes({} as never).setupRoutes(app);
   app.get('/fixture.js', (_request, response) => response.type('application/javascript').send(bundle.outputFiles[0].text));
   app.get('/ready', (_request, response) => { markReady(); response.send('ready'); });
@@ -82,8 +78,6 @@ const COUNT_FIELDS = [
   let socket: WebSocket | undefined;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   try {
-    // Separate Chrome's cold start from the settings steps. Chrome writes
-    // DevToolsActivePort before it loads the page, so it exists by now.
     await Promise.race([ready, new Promise<never>((_, reject) => {
       readyTimer = setTimeout(() => reject(new Error('Owned browser did not become ready')), 30000);
     })]);
@@ -128,8 +122,6 @@ const COUNT_FIELDS = [
     const input = (label: string) => `[...document.querySelectorAll('.form-field')]
       .find(field => field.querySelector('.form-field-label')?.firstChild?.textContent === ${JSON.stringify(label)})?.querySelector('input')`;
     const shown = () => evaluate(`[${COUNT_FIELDS.map(({ label }) => input(label)).join(', ')}].map(field => field?.value ?? null)`);
-    // The fieldset stays disabled until GET /api/settings succeeds, and a
-    // disabled input ignores the keys. The stored counts show once it has.
     const loadDeadline = Date.now() + 20000;
     const stored = JSON.stringify(COUNT_FIELDS.map(({ stored }) => stored));
     while (!(await evaluate(`document.querySelector('fieldset.settings-column')?.disabled === false`)
@@ -139,8 +131,6 @@ const COUNT_FIELDS = [
     }
     for (const { label } of COUNT_FIELDS) {
       await evaluate(`${input(label)}.focus()`);
-      // DOM select() does not reliably select a number input's text, so use
-      // the browser's own editing command, as a user's select-all would.
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, commands: ['selectAll'] });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65 });
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });

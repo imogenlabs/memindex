@@ -64,7 +64,6 @@ describe('hookCommand tool-hook disable (#3106)', () => {
 
   it('exits success without reading stdin when MEMINDEX_DISABLE_TOOL_HOOKS=1', async () => {
     process.env.MEMINDEX_DISABLE_TOOL_HOOKS = '1';
-    // No stdin JSON is provided; a disabled early-return must not hang on readJsonFromStdin.
     const code = await hookCommand('claude-code', 'observation', { skipExit: true });
     expect(code).toBe(HOOK_EXIT_CODES.SUCCESS);
   });
@@ -159,11 +158,8 @@ describe('hookCommand catch-all never blocks (#3161, plan-17 step 2)', () => {
     else process.env.MEMINDEX_TELEMETRY = originalTelemetry;
   });
 
-  // Exit 2 used to answer these: UserPromptSubmit dropped the prompt,
-  // PreToolUse denied the tool, and Stop re-woke the agent in a loop.
   for (const event of ['context', 'session-init', 'observation', 'file-context', 'summarize', 'session-end']) {
     it(`answers an unexpected ${event} handler error with the no-op envelope and exit 0`, async () => {
-      // The catch-all awaits hook_failed telemetry; keep it off the network.
       process.env.MEMINDEX_TELEMETRY = '0';
       const executeSpy = spyOn(getEventHandler(event), 'execute').mockImplementation(async () => {
         throw new TypeError('unexpected handler bug');

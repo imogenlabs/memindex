@@ -6,9 +6,6 @@ import { OpenRouterProvider } from '../../src/services/worker/OpenRouterProvider
 test('field deadline cancels real OpenRouter fetch and prevents retries', async () => {
   let requests = 0;
   let disconnected = false;
-  // Bun.serve, not node:http: on macOS Bun's node:http server never reports a
-  // client disconnect inside the observation window, while the request's own
-  // abort signal fires on every platform the moment the socket closes.
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -16,17 +13,12 @@ test('field deadline cancels real OpenRouter fetch and prevents retries', async 
     fetch(req) {
       requests++;
       req.signal.addEventListener('abort', () => { disconnected = true; });
-      // Deliberately never send headers: cancellation must reach the socket.
       return new Promise<Response>(() => {});
     },
   });
   const address = { port: server.port };
   const nativeTimeout = globalThis.setTimeout;
   const priorLlmTimeout = process.env.MEMINDEX_LLM_TIMEOUT_MS;
-  // Keep the per-attempt deadline alive well past the field deadline so this test
-  // exercises field cancellation, not the attempt deadline or a timer tie. Pinned
-  // here rather than inferred from the default, which no longer equals the
-  // field budget.
   process.env.MEMINDEX_LLM_TIMEOUT_MS = '1000';
   globalThis.setTimeout = ((fn: any, ms: number, ...args: any[]) =>
     nativeTimeout(fn, ms === FIELD_OPTIMIZE_TIMEOUT_MS ? 100 : ms, ...args)) as typeof setTimeout;
@@ -54,9 +46,6 @@ test('field deadline cancels real OpenRouter fetch and prevents retries', async 
   }
 }, 5000);
 
-// #4134: MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS only helps if the OpenAI-compatible
-// request path uses it too. Scaled down: a 3s field deadline must outlast a 600ms
-// MEMINDEX_LLM_TIMEOUT_MS when the backend answers in 1.2s.
 test('a field deadline longer than MEMINDEX_LLM_TIMEOUT_MS governs the OpenRouter request (#4134)', async () => {
   const server = createServer((req, res) => {
     req.resume();
@@ -78,15 +67,10 @@ test('a field deadline longer than MEMINDEX_LLM_TIMEOUT_MS governs the OpenRoute
   const raw = JSON.stringify({ content: 'x'.repeat(20_000) });
   const context = { sessionDbId: 0, field: 'outcome' };
   try {
-    // Wired the way OpenAICompatibleProvider wires it: the deadline is forwarded.
     const condensed = await optimizeField(raw, (text, budget, signal, deadlineMs) =>
       (provider as any).compressField(text, budget, config, signal, deadlineMs), context, undefined, 3000);
     expect(String(condensed)).toContain('condensed by the model');
 
-    // Liveness over deadlines (Phase 3): a streamed request has no
-    // MEMINDEX_LLM_TIMEOUT_MS wall-clock deadline any more (an idle timeout
-    // and an absolute cap bound it instead), so even without the forwarded
-    // deadline the 600ms setting no longer cuts a 1.2s reply off.
     const withoutForwardedDeadline = await optimizeField(raw, (text, budget, signal) =>
       (provider as any).compressField(text, budget, config, signal), context, undefined, 3000);
     expect(String(withoutForwardedDeadline)).toContain('condensed by the model');

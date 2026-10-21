@@ -1,28 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-//
-// Phase 7 — Local API key bootstrap for the server runtime.
-//
-// When the operator selects `runtime: "server"` during install (or via
-// the `memindex server keys rotate` command), we provision a local hook
-// API key against the local Postgres so hooks can authenticate to /v1/*.
-//
-// Bootstrapping flow:
-//   1. Connect to Postgres (MEMINDEX_SERVER_DATABASE_URL).
-//   2. Find or create a "local-hook" team and project so the api_key has
-//      proper tenant scope.
-//   3. Generate a `mi_<random>` key, hash with SHA-256, insert into
-//      `api_keys` with the scopes the /v1 routes actually require:
-//      memories:read and memories:write.
-//   4. Persist the plaintext key to ~/.memindex/settings.json under
-//      `MEMINDEX_SERVER_API_KEY` (the new canonical key after the
-//      server-beta → server rename). Reads in `runtime-selector.ts`
-//      dual-accept the legacy `MEMINDEX_SERVER_BETA_*` keys, but writes
-//      from this bootstrapper use the new canonical names going forward.
-//      Then chmod that file to 0600 so only the owner can read it.
-//
-// The plaintext key is NEVER written into the generated bundle and never
-// logged.
-
 import { createHash, randomBytes } from 'crypto';
 import { logger } from '../../utils/logger.js';
 import { updateSettingsDocument } from '../../shared/settings-document.js';
@@ -36,12 +11,6 @@ const LOCAL_HOOK_TEAM_NAME = 'local-hook-team';
 const LOCAL_HOOK_PROJECT_NAME = 'local-hook-project';
 const LOCAL_HOOK_ACTOR_ID = 'system:local-hook-bootstrap';
 
-// The /v1 routes gate reads on `memories:read` and writes on `memories:write`
-// (see ServerV1PostgresRoutes.ts), and the auth middleware matches scopes by
-// exact membership with no alias or expansion. A bootstrapped hook key must
-// therefore carry both, or every request it authenticates is refused with
-// `403 Forbidden — Invalid API key or insufficient scope`. This mirrors
-// DEFAULT_LOCAL_API_KEY_SCOPES (the SQLite path's equivalent, #2428).
 export const HOOK_API_KEY_SCOPES: readonly string[] = Object.freeze([
   'memories:read',
   'memories:write',
@@ -56,7 +25,6 @@ export interface BootstrapResult {
 
 export interface BootstrapDependencies {
   pool?: PostgresPool;
-  // For tests: skip pool.end() because the caller owns lifecycle.
   closePool?: boolean;
 }
 
@@ -73,8 +41,6 @@ export async function bootstrapServerApiKey(
     const rawKey = createRawApiKey();
     const keyHash = hashApiKey(rawKey);
 
-    // A key belongs to a member. The local hook actor owns the team
-    // it creates (single-user install); an existing role is never changed.
     await new PostgresTeamsRepository(pool).ensureMember({ teamId, userId: LOCAL_HOOK_ACTOR_ID, role: 'owner' });
     const repo = new PostgresAuthRepository(pool);
     const created = await repo.createApiKey({
@@ -180,31 +146,20 @@ export function persistServerSettings(
     logger.warn('HOOK', 'Could not persist server settings; leaving existing credentials unchanged.', { settingsPath }, result.error instanceof Error ? result.error : undefined);
     return false;
   }
-  // The boundary writes settings.json owner-only from the first byte, so the
-  // API key hooks read on every invocation is never readable by other users.
   return true;
 }
 
 export interface ServerKeyRotationState {
-  /** Set only by an unfinished rotation (persistServerSettings' retry marker). */
   pendingRevocationKeyId: string | null;
   currentApiKey: string | null;
   currentProjectId: string | null;
 }
 
-/**
- * What `server keys rotate` finds in settings.json. Only an explicit
- * MEMINDEX_SERVER_PREVIOUS_API_KEY_ID means an earlier rotation saved its new
- * key but could not revoke the old one; that run finishes the revocation and
- * mints nothing. The current key's own id is never a pending revocation: an
- * ordinary rotation revokes it only after its replacement is saved.
- */
 export function readServerKeyRotationState(flat: Record<string, unknown> | null | undefined): ServerKeyRotationState {
   const nonEmpty = (value: unknown): string | null =>
     typeof value === 'string' && value.length > 0 ? value : null;
   return {
     pendingRevocationKeyId: nonEmpty(flat?.MEMINDEX_SERVER_PREVIOUS_API_KEY_ID),
-    // The canonical key first, then the pre-rename MEMINDEX_SERVER_BETA_* name.
     currentApiKey: nonEmpty(flat?.MEMINDEX_SERVER_API_KEY ?? flat?.MEMINDEX_SERVER_BETA_API_KEY),
     currentProjectId: nonEmpty(flat?.MEMINDEX_SERVER_PROJECT_ID ?? flat?.MEMINDEX_SERVER_BETA_PROJECT_ID),
   };

@@ -15,19 +15,11 @@ export function parseJsonArray(json: string | null): string[] {
   }
 }
 
-// Some runtimes (Bun/JavaScriptCore on Windows with an unresolvable system time
-// zone) throw `failed to initialize DateTimeFormat` from toLocale* calls. These
-// helpers run inside the session-start context build, so a throw there loses the
-// whole memory injection. Fall back to a fixed date/time instead of failing.
 function guardInvalid(date: Date, build: (date: Date) => string): string {
   if (Number.isNaN(date.getTime())) return 'Invalid Date';
   return build(date);
 }
 
-// The 12-hour clock the folder-timeline parser (claude-md-utils) reads back: it
-// matches only `H:MM AM/PM`, so a 24-hour fallback would drop the row's time and
-// leave it at the day header's midnight. Uses UTC because the local zone is the
-// thing that failed.
 function isoClock(date: Date): string {
   const hours = date.getUTCHours();
   const period = hours < 12 ? 'AM' : 'PM';
@@ -87,12 +79,6 @@ export function formatDate(dateInput: string | number): string {
   );
 }
 
-/**
- * The system locale's date and time, exactly as a bare toLocaleString() prints
- * it, for records that can be from any year (search results, session context).
- * Guarded like the helpers above: on a host whose formatter cannot initialize,
- * an ISO date and a UTC clock.
- */
 export function formatSystemLocaleDateTime(dateInput: string | number): string {
   const date = new Date(dateInput);
   return safeFormat(
@@ -150,13 +136,6 @@ export function estimateTokens(text: string | null): number {
 }
 
 export interface GroupByDateOptions {
-  /**
-   * Order of the day groups:
-   * - 'asc' (default): oldest day first.
-   * - 'desc': newest day first, for date_desc results.
-   * - 'first-seen': the order in which each day's first item appears in `items`, so a
-   *   relevance-ordered input stays relevance-ordered across day headers.
-   */
   order?: 'asc' | 'desc' | 'first-seen';
 }
 

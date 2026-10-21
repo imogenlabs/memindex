@@ -23,7 +23,6 @@ describe('getTimelineAroundTimestamp / getTimelineAroundObservation (epoch ancho
     try {
       require('fs').unlinkSync(testDbPath);
     } catch (e) {
-      // Ignore cleanup errors
     }
   });
 
@@ -56,9 +55,6 @@ describe('getTimelineAroundTimestamp / getTimelineAroundObservation (epoch ancho
   }
 
   it('returns exactly depthBefore/depthAfter real neighbors when a single row ties the anchor epoch', () => {
-    // 3 real observations, then a 4th sharing the anchor epoch (like a
-    // session summary written in the same batch as its last observation),
-    // then 3 more real observations after.
     const before = seedSpaced(3);
     const tieEpoch = baseEpoch + 3 * stepMs;
     const tied = store.storeObservation(
@@ -103,9 +99,6 @@ describe('getTimelineAroundTimestamp / getTimelineAroundObservation (epoch ancho
     const timeline = store.getTimelineAroundTimestamp(tieEpoch, 3, 3, PROJECT);
     const returnedIds = timeline.observations.map((o: any) => o.id).sort((a: number, b: number) => a - b);
 
-    // All 3 real "before" rows, the tied anchor row itself, and all 3 real
-    // "after" rows: 7 total, not 6 (the pre-fix bug consumed one before-side
-    // slot on the tied row and returned only 2 real predecessors).
     expect(returnedIds).toEqual([...before, tied.id, ...afterIds].sort((a, b) => a - b));
     expect(returnedIds.filter(id => before.includes(id)).length).toBe(3);
     expect(returnedIds.filter(id => afterIds.includes(id)).length).toBe(3);
@@ -115,8 +108,6 @@ describe('getTimelineAroundTimestamp / getTimelineAroundObservation (epoch ancho
     const before = seedSpaced(2);
     const tieEpoch = baseEpoch + 2 * stepMs;
 
-    // Three observations sharing one timestamp, e.g. a turn that produced
-    // multiple observations plus its session summary in one storeObservations() call.
     const tiedResult = store.storeObservations(
       MEMORY_SESSION_ID,
       PROJECT,
@@ -147,8 +138,6 @@ describe('getTimelineAroundTimestamp / getTimelineAroundObservation (epoch ancho
     const timeline = store.getTimelineAroundTimestamp(tieEpoch, 2, 2, PROJECT);
     const returnedIds = timeline.observations.map((o: any) => o.id);
 
-    // Both real "before" rows must be present even though 3 rows tie the
-    // anchor epoch (the pre-fix +1 compensation only accounted for one tie).
     expect(before.every(id => returnedIds.includes(id))).toBe(true);
     expect(tiedResult.observationIds.every(id => returnedIds.includes(id))).toBe(true);
     expect(afterIds.every(id => returnedIds.includes(id))).toBe(true);
@@ -176,14 +165,12 @@ describe('getTimelineAroundTimestamp / getTimelineAroundObservation (epoch ancho
   });
 
   it('does not over-count the after side by one when the anchor matches no real row', () => {
-    // Anchor exactly between two spaced observations: no tie at all.
     const ids = seedSpaced(6);
     const anchorEpoch = baseEpoch + 2 * stepMs + stepMs / 2;
 
     const timeline = store.getTimelineAroundTimestamp(anchorEpoch, 2, 2, PROJECT);
     const returnedIds = timeline.observations.map((o: any) => o.id).sort((a: number, b: number) => a - b);
 
-    // Exactly 2 before (ids[1], ids[2]) and 2 after (ids[3], ids[4]).
     expect(returnedIds).toEqual([ids[1], ids[2], ids[3], ids[4]]);
   });
 });

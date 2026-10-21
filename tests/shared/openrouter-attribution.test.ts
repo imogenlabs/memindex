@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, expect, it } from 'bun:test';
 import {
   OPENROUTER_APP_CATEGORIES,
@@ -8,8 +6,6 @@ import {
   openRouterAttributionHeaders,
 } from '../../src/shared/openrouter-attribution.js';
 
-// OpenRouter's recognized category slugs. Unrecognized values are dropped
-// silently, so a typo here would cost the app its categories with no error.
 const RECOGNIZED_CATEGORIES = new Set([
   'cli-agent', 'ide-extension', 'cloud-agent', 'programming-app', 'native-app-builder',
   'creative-writing', 'video-gen', 'image-gen', 'audio-gen',
@@ -18,10 +14,6 @@ const RECOGNIZED_CATEGORIES = new Set([
 ]);
 
 describe('OpenRouter app identity', () => {
-  // This is the one value that must never drift. OpenRouter keys the public
-  // leaderboard on the referer URL, so changing it mints a brand-new app and
-  // strands every token the existing entry (app id 2605040) has earned.
-  // Deliberately no rank here — the daily rank moves and would rot.
   it('pins the app URL that owns the ranking', () => {
     expect(OPENROUTER_APP_URL).toBe('https://memindex.ai');
   });

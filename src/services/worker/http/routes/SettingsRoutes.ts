@@ -27,27 +27,18 @@ const toggleMcpSchema = z.object({
 
 const updateSettingsSchema = z.object({}).passthrough();
 
-// GET /api/settings has no auth. Mask known secrets before they leave the
-// process. Explicit allowlist — a /API_KEY|_TOKEN|SECRET/i regex also matches
-// MEMINDEX_CONTEXT_SHOW_READ_TOKENS / SHOW_WORK_TOKENS (boolean display
-// prefs) and corrupts them on every GET (#3680 / #3861).
 const SECRET_SETTING_KEYS = new Set([
   'MEMINDEX_GEMINI_API_KEY',
-  // The rotation pools hold credentials exactly like the singular keys above.
-  // Leaving them out would mask the primary key and hand back every rotation
-  // key in cleartext from an unauthenticated GET.
   'MEMINDEX_GEMINI_API_KEYS',
   'MEMINDEX_OPENROUTER_API_KEY',
   'MEMINDEX_OPENROUTER_API_KEYS',
   'MEMINDEX_OPENAI_COMPAT_API_KEY',
   'MEMINDEX_OPENAI_COMPAT_API_KEYS',
   'MEMINDEX_CHROMA_API_KEY',
-  'MEMINDEX_CLOUD_SYNC_TOKEN', // Redact retired credentials still present in old settings documents.
+  'MEMINDEX_CLOUD_SYNC_TOKEN',
   'MEMINDEX_SERVER_API_KEY',
   'MEMINDEX_SERVER_BETA_API_KEY',
   'MEMINDEX_TV_TOKEN',
-  // A key from a retired hosted service, which the installer may park here.
-  // Nothing reads it, but a file that carries it still never echoes it.
   'MEMINDEX_PRO_MEMORY_KEY',
   'MEMINDEX_REDIS_URL',
 ]);
@@ -57,12 +48,6 @@ function maskSecretString(value: string): string {
   return `${'*'.repeat(value.length - 4)}${value.slice(-4)}`;
 }
 
-/**
- * A secret as GET may show it, in every shape settings.json can hold: a string
- * (a single key, or a comma/newline list, masked as a whole), an array (a key
- * pool written as JSON: each entry masked), or anything else (hidden whole).
- * Empty values stay as they are, so the viewer can tell "unset" apart.
- */
 function maskSecretValue(value: unknown): unknown {
   if (value === undefined || value === null || value === '') return value;
   if (typeof value === 'string') return maskSecretString(value);
@@ -70,17 +55,11 @@ function maskSecretValue(value: unknown): unknown {
   return '****';
 }
 
-// Viewer save posts the GET body back unchanged. Treat a secret as untouched
-// only when the submitted value equals the mask of the currently stored
-// secret — not "any string starting with *", which would silently drop a
-// legitimate replacement key that happens to begin with '*'. Arrays compare
-// entry by entry, so a pool written as JSON survives a save too.
 function isUnchangedMaskedSecret(incoming: unknown, stored: unknown): boolean {
   if (incoming === undefined || incoming === null || incoming === '') return false;
   return JSON.stringify(incoming) === JSON.stringify(maskSecretValue(stored));
 }
 
-/** The posted settings whose value differs from the one settings.json holds. */
 function settingsChangedBy(posted: Record<string, unknown>, onDisk: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(posted).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(onDisk[key])),
@@ -97,13 +76,6 @@ function redactSecretSettings<T extends object>(settings: T): T {
   return redacted as T;
 }
 
-/**
- * The posted settings minus those that only echo an environment override: the
- * variable is set, and the viewer sent back what GET showed for it (masked,
- * for a secret). The environment is that value's only source, so a save
- * neither checks nor writes it. Written, it would outlive the variable, and a
- * masked secret would replace the stored key.
- */
 function withoutEnvironmentEchoes(posted: Record<string, unknown>, settingsPath: string): Record<string, unknown> {
   const shown = redactSecretSettings(SettingsDefaultsManager.loadFromFile(settingsPath)) as unknown as Record<string, unknown>;
   return Object.fromEntries(
@@ -112,8 +84,6 @@ function withoutEnvironmentEchoes(posted: Record<string, unknown>, settingsPath:
   );
 }
 
-// Spawn-binary paths: file/env only. Even if a key is accidentally re-added to
-// the HTTP write list below, this set keeps it from being persisted via POST.
 const FILE_ONLY_SETTING_KEYS = new Set([
   'CLAUDE_CODE_PATH',
   'MEMINDEX_CODEX_PATH',
@@ -132,11 +102,6 @@ function splitHostHeader(hostHeader: string): { hostname: string; port: string }
   return { hostname: hostHeader.slice(0, colon), port: hostHeader.slice(colon + 1) };
 }
 
-/**
- * True when a browser Origin is present and is not the same loopback host:port
- * as this request. Used to reject settings writes from other localhost pages
- * without adding a new auth scheme. Exported for unit tests.
- */
 export function isForeignLoopbackBrowserWrite(req: Pick<Request, 'headers'>): boolean {
   const rawOrigin = req.headers?.origin;
   if (Array.isArray(rawOrigin)) return true;
@@ -192,9 +157,6 @@ export class SettingsRoutes extends BaseRouteHandler {
   });
 
   private handleUpdateSettings = this.wrapHandler((req: Request, res: Response): void => {
-    // Browser POSTs always send Origin. Reject cross-port loopback origins so
-    // another http://localhost:* page cannot write settings. Origin-less
-    // clients (hooks, CLI, curl) keep the existing loopback-trust model.
     if (isForeignLoopbackBrowserWrite(req)) {
       res.status(403).json({
         success: false,
@@ -205,12 +167,6 @@ export class SettingsRoutes extends BaseRouteHandler {
 
     const settingsPath = paths.settings();
 
-    // The viewer posts every setting back, edited or not, as GET showed it:
-    // with environment overrides applied. Those echoes are dropped first. The
-    // rest is judged against settings.json itself, so only what this save
-    // changes is checked: a value hand-edited into the file that the worker
-    // already ignores (it falls back to the default) would otherwise fail
-    // every later save of an unrelated field.
     const posted = withoutEnvironmentEchoes(req.body, settingsPath);
     const validation = this.validateSettings(
       settingsChangedBy(posted, SettingsDefaultsManager.loadFromFile(settingsPath, false) as unknown as Record<string, unknown>),
@@ -223,17 +179,6 @@ export class SettingsRoutes extends BaseRouteHandler {
       return;
     }
 
-    // Write whitelist. POST /api/settings has no authentication — the worker
-    // trusts loopback — so any page that can reach this origin could set one
-    // of these. Secrets stay off this list except the two provider keys the
-    // viewer Settings UI must save (Gemini / OpenRouter); those are masked on
-    // GET and an unchanged mask is skipped on POST. Observation TV / Chroma /
-    // Redis tokens remain file/env only.
-    //
-    // Executable spawn paths (CLAUDE_CODE_PATH, MEMINDEX_CODEX_PATH,
-    // MEMINDEX_CHROMA_UVX_PATH) are also
-    // file/env only: each value is a binary the worker spawns, so it must not be
-    // HTTP-writable.
     const settingKeys = [
       'MEMINDEX_MODEL',
       'MEMINDEX_CONTEXT_OBSERVATIONS',
@@ -254,8 +199,6 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_OPENROUTER_MODEL',
       'MEMINDEX_OPENROUTER_SITE_URL',
       'MEMINDEX_OPENROUTER_APP_NAME',
-      // The openai-compatible endpoint, as the viewer edits it. Its key stays
-      // file/env only (MEMINDEX_OPENAI_COMPAT_API_KEY / OPENAI_COMPAT_API_KEY).
       'MEMINDEX_OPENAI_COMPAT_PRESET',
       'MEMINDEX_OPENAI_COMPAT_BASE_URL',
       'MEMINDEX_OPENAI_COMPAT_MODEL',
@@ -286,24 +229,15 @@ export class SettingsRoutes extends BaseRouteHandler {
       'MEMINDEX_FOLDER_CLAUDEMD_ENABLED',
     ];
 
-    // Every rule runs inside the settings-document boundary's mutate callback,
-    // which sees the CURRENT on-disk settings (flat, or the env block of a
-    // wrapped document) and refuses — without writing — a corrupt file.
     const result = updateSettingsDocument(settingsPath, {}, SettingsDefaultsManager.getAllDefaults(), target => {
-      // A file written under AGENT_MEM_* or upstream's CLAUDE_MEM_* keys: bring them
-      // under their MEMINDEX_* names first so a posted mask is compared with the real secret.
       Object.assign(target, withLegacySettingKeys(target));
       for (const key of settingKeys) {
         if (FILE_ONLY_SETTING_KEYS.has(key)) continue;
         if (posted[key] === undefined) continue;
-        // The viewer posts GET's masked secret back unchanged: keep the stored value.
         if (SECRET_SETTING_KEYS.has(key) && isUnchangedMaskedSecret(posted[key], target[key])) continue;
         target[key] = posted[key];
       }
 
-      // Expand `~` on a CLAUDE_CODE_PATH that was already on disk (file/env).
-      // HTTP cannot set this key; the expand is only so a tilde written by the
-      // user in settings.json is resolved before posix_spawn sees it.
       if (typeof target.CLAUDE_CODE_PATH === 'string' && target.CLAUDE_CODE_PATH) {
         target.CLAUDE_CODE_PATH = expandTilde(target.CLAUDE_CODE_PATH);
       }
@@ -315,9 +249,7 @@ export class SettingsRoutes extends BaseRouteHandler {
     }
 
     clearPortCache();
-    // Drop cached settings snapshots first, so the re-render below reads this save.
     noteUserSettingsSaved();
-    // Context settings (counts, columns, welcome hint) shape the SessionStart block.
     emitContextInvalidation('all', 'settings');
 
     logger.info('WORKER', 'Settings updated');
@@ -343,9 +275,6 @@ export class SettingsRoutes extends BaseRouteHandler {
       }
     }
 
-    // An effort Codex does not know fails every Codex request, and the
-    // app-server takes any string. Like every rule here, it sees only the
-    // values this save changes (settingsChangedBy).
     const codexEffort = settings.MEMINDEX_CODEX_REASONING_EFFORT;
     if (typeof codexEffort === 'string' && codexEffort.trim() && !isCodexReasoningEffort(codexEffort.trim())) {
       return {
@@ -361,9 +290,7 @@ export class SettingsRoutes extends BaseRouteHandler {
       }
     }
 
-    // Empty is valid: it means the default, the Anthropic plan. 'off' turns it off.
     if (settings.MEMINDEX_QUOTA_FALLBACK_PROVIDER) {
-      // The names provider-dispatch's QUOTA_FALLBACK_PROVIDERS accepts, plus QUOTA_FALLBACK_OFF.
       const validFallbacks = ['claude', 'gemini', 'openrouter', 'openai-compatible', 'off'];
       if (!validFallbacks.includes(settings.MEMINDEX_QUOTA_FALLBACK_PROVIDER)) {
         return { valid: false, error: 'MEMINDEX_QUOTA_FALLBACK_PROVIDER must be "claude" (or empty, the default), "gemini", "openrouter", "openai-compatible", or "off"' };
@@ -391,8 +318,6 @@ export class SettingsRoutes extends BaseRouteHandler {
       }
     }
 
-    // Empty = resolve the window automatically. Otherwise whole tokens, at
-    // least the floor the resolver would clamp a smaller value up to.
     if (settings.MEMINDEX_OBSERVER_CONTEXT_WINDOW) {
       const raw = String(settings.MEMINDEX_OBSERVER_CONTEXT_WINDOW).trim();
       if (!/^\d+$/.test(raw) || Number(raw) < MIN_CONTEXT_WINDOW_TOKENS) {
@@ -400,8 +325,6 @@ export class SettingsRoutes extends BaseRouteHandler {
       }
     }
 
-    // A whole number of tokens inside the bounds the resolver accepts; anything
-    // else would silently fall back to the default at request time.
     if (settings.MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS !== undefined) {
       const raw = String(settings.MEMINDEX_OBSERVER_MAX_OUTPUT_TOKENS).trim();
       const { min, max } = OBSERVER_MAX_OUTPUT_TOKENS_BOUNDS;
@@ -424,9 +347,6 @@ export class SettingsRoutes extends BaseRouteHandler {
 
     if (settings.MEMINDEX_WORKER_HOST) {
       const host = settings.MEMINDEX_WORKER_HOST;
-      // Loopback, plus the documented bind-all addresses used by Observation TV
-      // and Docker. Arbitrary IPv4 used to be
-      // accepted and would expose the unauthenticated worker API on that NIC.
       const validHostPattern = /^(127\.0\.0\.1|0\.0\.0\.0|::1|::|localhost)$/;
       if (!validHostPattern.test(host)) {
         return { valid: false, error: 'MEMINDEX_WORKER_HOST must be a loopback address (127.0.0.1, ::1, localhost) or a bind-all address (0.0.0.0, ::) for Observation TV / Docker' };
@@ -447,24 +367,12 @@ export class SettingsRoutes extends BaseRouteHandler {
       }
     }
 
-    // #2753 — MEMINDEX_CLAUDE_CONFIG_DIR controls which keychain identity's
-    // OAuth token gets read (oauth-token.ts's deriveMacKeychainServiceName)
-    // and which CLAUDE_CONFIG_DIR gets stamped onto every spawned SDK
-    // subprocess (EnvManager.ts's buildIsolatedEnv), so — unlike most of this
-    // whitelist — a malformed value here has spawn/auth-identity consequences,
-    // not just a rejected form field. Empty string is valid (the documented
-    // "fall through to default" sentinel); a present value must be a
-    // non-empty-after-trim string so a type-confused payload (number, array,
-    // object) can't reach path.join/createHash downstream.
     if (settings.MEMINDEX_CLAUDE_CONFIG_DIR !== undefined && settings.MEMINDEX_CLAUDE_CONFIG_DIR !== '') {
       if (typeof settings.MEMINDEX_CLAUDE_CONFIG_DIR !== 'string' || !settings.MEMINDEX_CLAUDE_CONFIG_DIR.trim()) {
         return { valid: false, error: 'MEMINDEX_CLAUDE_CONFIG_DIR must be a non-empty path string, or "" to use the default' };
       }
     }
 
-    // #4689 — same shape guard as MEMINDEX_CLAUDE_CONFIG_DIR: the value is
-    // stamped verbatim onto the SDK subprocess env (EnvManager's
-    // buildIsolatedEnv), so a type-confused payload must not reach the child.
     if (
       settings.MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR !== undefined &&
       settings.MEMINDEX_OBSERVER_CLAUDE_CONFIG_DIR !== ''
@@ -533,9 +441,6 @@ export class SettingsRoutes extends BaseRouteHandler {
       }
     }
 
-    // No preset-id check: the viewer posts the whole settings object, so a
-    // hand-edited unknown preset would 400 every later save, and the worker
-    // already reads an unknown preset as `custom`.
     if (settings.MEMINDEX_OPENAI_COMPAT_BASE_URL && !isHttpUrl(settings.MEMINDEX_OPENAI_COMPAT_BASE_URL)) {
       return { valid: false, error: 'MEMINDEX_OPENAI_COMPAT_BASE_URL must be an HTTP(S) URL' };
     }

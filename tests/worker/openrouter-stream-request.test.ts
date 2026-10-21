@@ -1,11 +1,5 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { describe, expect, it } from 'bun:test';
 import { buildOpenRouterRequestBody } from '../../src/services/worker/OpenRouterProvider.js';
-
-// Liveness over deadlines (Phase 3): requests are streamed, so tokens and `:`
-// pings prove the backend is alive, and the reply is assembled back into one
-// chat.completion. Usage arrives on the final chunk only when asked for.
 
 const base = {
   model: 'vendor/model',

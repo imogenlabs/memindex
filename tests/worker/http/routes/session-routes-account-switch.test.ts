@@ -1,9 +1,3 @@
-// Every reader that decides whether requests wait must ask the same question:
-// does this cooldown withhold requests from the Claude account selected now?
-// Only admission asked it (#4272). After MEMINDEX_CLAUDE_CONFIG_DIR moved from
-// an exhausted account A to account B, the resume sweep (#4110) held B's
-// backlog behind A's breaker for up to 30 minutes, and SessionStart told B that
-// capture was paused. The first two cases are the Wave 1+2 gate reviewer's repro.
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { rmSync } from 'fs';
 import { join } from 'path';
@@ -54,8 +48,6 @@ describe('cooldown reads after a Claude account switch', () => {
   beforeEach(() => {
     for (const level of ['info', 'debug', 'warn', 'error'] as const) spyOn(logger, level).mockImplementation(() => {});
     resetQuotaCooldownsForTesting();
-    // A Claude start passes the setup gate first; another file's leftover
-    // setup status would turn these starts away for a reason under no test.
     resetDependencyStatusesForTesting();
     rmSync(healthPath(), { force: true });
     profile = 'A';
@@ -71,14 +63,14 @@ describe('cooldown reads after a Claude account switch', () => {
   });
 
   it('admission treats account B as unblocked (#4272)', () => {
-    recordQuotaExhausted('claude', 'Weekly limit reached', 'seven_day'); // armed under A
+    recordQuotaExhausted('claude', 'Weekly limit reached', 'seven_day');
     profile = 'B';
     expect(tryAdmitQuotaProbe('claude').admitted).toBe(true);
   });
 
   it("the periodic sweep resumes B's paused work at once, not behind A's breaker", async () => {
     const { routes, agent } = fixture();
-    recordQuotaExhausted('claude', 'Weekly limit reached', 'seven_day'); // armed under A
+    recordQuotaExhausted('claude', 'Weekly limit reached', 'seven_day');
     profile = 'B';
     const scheduled = routes.resumePendingSessions('periodic-resume');
     await flushStarts();
@@ -88,7 +80,7 @@ describe('cooldown reads after a Claude account switch', () => {
 
   it("does the same behind A's refused credential (#4276's auth cooldown)", async () => {
     const { routes, agent } = fixture();
-    recordAuthCooldown('claude', 'Invalid API key'); // armed under A
+    recordAuthCooldown('claude', 'Invalid API key');
     profile = 'B';
     expect(routes.resumePendingSessions('periodic-resume')).toBe(1);
     await flushStarts();
@@ -104,7 +96,7 @@ describe('cooldown reads after a Claude account switch', () => {
   });
 
   it('tells only the paused account at SessionStart that capture is paused', () => {
-    recordQuotaExhausted('claude', 'Weekly limit reached', 'seven_day'); // armed under A
+    recordQuotaExhausted('claude', 'Weekly limit reached', 'seven_day');
     expect(observerHealthWarning()).toContain(PAUSE_NOTICE);
 
     profile = 'B';

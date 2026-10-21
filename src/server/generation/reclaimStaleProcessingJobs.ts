@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { logger } from '../../utils/logger.js';
 import { laneForSourceType, type ServerGenerationJobKind } from '../jobs/types.js';
 import {
@@ -8,14 +6,6 @@ import {
   type PostgresObservationGenerationJob,
 } from '../../storage/postgres/generation-jobs.js';
 import type { PostgresQueryable } from '../../storage/postgres/utils.js';
-
-// A worker that dies between lockOutbox and its terminal transition leaves the
-// outbox row in `processing` for good: BullMQ's stalled redelivery reaches
-// lockOutbox, which skips a `processing` row, and POST /v1/jobs/:id/retry
-// refuses one with 409. This sweep is the reconcile those code paths assume.
-// A row whose lock is older than `staleAfterMs` goes back to `queued` and is
-// republished, or to `failed` once it has used every attempt, so a job that
-// kills its worker every time still ends.
 
 export interface ReclaimQueue {
   add(jobId: string, payload: never): Promise<unknown>;
@@ -38,8 +28,6 @@ export async function reclaimStaleProcessingJobs(
   options: ReclaimStaleProcessingJobsOptions,
 ): Promise<ReclaimResult> {
   const repo = new PostgresObservationGenerationJobRepository(options.pool);
-  // Selected and moved in one lock-checked statement, so two sweepers (or a
-  // worker re-locking the row meanwhile) can't both act on the same row.
   const reclaimed = await repo.reclaimStaleProcessing({
     staleAfterMs: options.staleAfterMs,
     limit: options.limit,
@@ -48,8 +36,6 @@ export async function reclaimStaleProcessingJobs(
   for (const { job, previousLockedBy, previousLockedAtEpoch } of reclaimed) {
     const lock = { lockedBy: previousLockedBy, lockedAtEpoch: previousLockedAtEpoch };
     let target: 'queued' | 'failed' = job.status === 'failed' ? 'failed' : 'queued';
-    // Publish first: an audit-row failure must never leave a queued row with
-    // no BullMQ job behind it.
     if (target === 'queued' && !(await republish(job, repo, options))) {
       target = 'failed';
     }
@@ -91,10 +77,6 @@ async function appendReclaimEvent(
   }
 }
 
-// Returns false when the job could not be put back on BullMQ. The row is then
-// moved queued -> failed, which the operator retry route accepts, instead of
-// sitting in `queued` with nothing to deliver it (later sweeps only look at
-// `processing`).
 async function republish(
   job: PostgresObservationGenerationJob,
   repo: PostgresObservationGenerationJobRepository,
@@ -106,9 +88,7 @@ async function republish(
     failure = !queue ? 'no queue for lane' : 'job has no bullmq_job_id';
   } else {
     try {
-      // The finished or failed BullMQ entry still holds this jobId; adding over
-      // it would be a no-op.
-      try { await queue.remove(job.bullmqJobId); } catch { /* already gone */ }
+      try { await queue.remove(job.bullmqJobId); } catch { }
       await queue.add(job.bullmqJobId, job.payload as never);
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);

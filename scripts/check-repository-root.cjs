@@ -31,7 +31,6 @@ if (require.main === module) {
     for (const planted of ['screenshot.png', 'unexplained/file.txt', 'LANE-REPORT.txt', 'WARP.md', '.agent/rules/memory.md', '.windsurf/rules/memory.md']) {
       if (!checkRoot([...clean, planted], readme).length) throw new Error(`Missed ${planted}`);
     }
-    // Even an explained screenshot is forbidden.
     if (!checkRoot(['screenshot.png'], '- `screenshot.png` — Image').some(error => error.startsWith('Root artifact:'))) throw new Error('Allowed an explained screenshot');
     console.log('Root guard self-test: clean fixture passes; screenshot, folder, lane report and context fixtures rejected');
   } else {

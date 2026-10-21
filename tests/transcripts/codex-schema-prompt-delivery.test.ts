@@ -7,10 +7,6 @@ import type { TranscriptSchema, WatchTarget } from '../../src/services/transcrip
 
 const sessionInitCalls: NormalizedHookInput[] = [];
 
-// Snapshot the real module BEFORE mock.module mutates the live namespace, then
-// re-register it in afterAll. bun's mock.module is process-global and
-// mock.restore() does NOT undo it, so this partial session-init stub would
-// otherwise leak into other test files in the same `bun test` run.
 import * as realSessionInit from '../../src/cli/handlers/session-init.js';
 const realSessionInitSnapshot = { ...realSessionInit };
 
@@ -42,11 +38,6 @@ const codexSchema = exampleConfig.schemas.codex;
 const responseItem = (role: string, text: string) =>
   JSON.stringify({ type: 'response_item', payload: { type: 'message', role, content: [{ text }] } });
 
-// Rule matching and field extraction are covered in match-rule-multi-field.test.ts.
-// This asserts the stronger claim #4211 actually makes: that the prompt which
-// reaches session-init (and therefore sdk_sessions.user_prompt) is the real user
-// prompt. Codex 0.155 injects a role:user preamble ahead of it, and the shipped
-// schema has to drop the preamble without dropping the user's own message.
 describe('shipped codex schema: prompt delivery to session-init', () => {
   let tmpRoot: string;
   let loggerSpies: Array<ReturnType<typeof spyOn>> = [];
@@ -91,8 +82,6 @@ describe('shipped codex schema: prompt delivery to session-init', () => {
     await (watcher as any).addTailer(filePath, watch, codexSchema);
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Wait for every record, including rollouts that intentionally dispatch
-      // no prompt. The timer only guards a stalled read on a busy runner.
       await Promise.race([
         (watcher as any).tailers.get(filePath)?.readTask,
         new Promise<never>((_, reject) => {
@@ -121,8 +110,6 @@ describe('shipped codex schema: prompt delivery to session-init', () => {
   });
 
   it('still delivers a user prompt that merely mentions the marker', async () => {
-    // Regression guard: rejecting the preamble by substring would silently drop
-    // this prompt, because it contains the marker without being one.
     const sessionId = '019e050e-7ae0-71b2-b19f-6cc428e57602';
     const ask = 'why does <recommended_plugins> show up before my message?';
 

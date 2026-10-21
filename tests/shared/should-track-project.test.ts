@@ -2,14 +2,9 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, mock } from 'bun
 import { CLAUDE_CONFIG_DIR, MARKETPLACE_ROOT, OBSERVER_SESSIONS_DIR } from '../../src/shared/paths.js';
 import { join, normalize } from 'path';
 
-// Snapshot the real module BEFORE mock.module mutates the live namespace, then
-// re-register it in afterAll. bun's mock.module is process-global and
-// mock.restore() does NOT undo it, so this partial hook-settings stub would
-// otherwise leak into other test files in the same `bun test` run.
 import * as realHookSettings from '../../src/shared/hook-settings.js';
 const realHookSettingsSnapshot = { ...realHookSettings };
 
-// Mock loadFromFileOnce to avoid real file I/O and settings-dependent results
 mock.module('../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => ({ MEMINDEX_EXCLUDED_PROJECTS: '' }),
 }));
@@ -18,7 +13,6 @@ afterAll(() => {
   mock.module('../../src/shared/hook-settings.js', () => realHookSettingsSnapshot);
 });
 
-// Import after mock so the module picks up the mocked dependency
 const { shouldTrackProject } = await import('../../src/shared/should-track-project.js');
 
 const PLUGINS_DIR_NAME = 'plugins';
@@ -46,7 +40,6 @@ describe('shouldTrackProject — path normalization', () => {
   });
 
   it('returns false when cwd matches OBSERVER_SESSIONS_DIR with forward slashes', () => {
-    // Hooks may pass forward-slash paths on Windows; normalize() handles this
     const forwardSlash = OBSERVER_SESSIONS_DIR.replace(/\\/g, '/');
     expect(shouldTrackProject(forwardSlash)).toBe(false);
   });

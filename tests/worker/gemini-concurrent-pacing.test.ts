@@ -3,11 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-// The fixture's own floor is two 4 s pacing gaps, plus an 8.6 s suspension in
-// the stalled scenario: about 17 s before Bun has even started. The old 18 s
-// bound left under a second for that start, and a busy CI runner overran it
-//. The test waits for the fixture to exit; this bound only catches a
-// fixture that hangs.
 const FIXTURE_HANG_GUARD_MS = 60_000;
 
 for (const scenario of ['normal', 'stalled']) {

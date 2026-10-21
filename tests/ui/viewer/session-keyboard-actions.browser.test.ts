@@ -32,8 +32,6 @@ for (const key of ['Enter', 'Space'] as const) {
     const profile = mkdtempSync(join(tmpdir(), 'memindex-session-keyboard-'));
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu',
       '--disable-background-networking', '--no-first-run', '--remote-debugging-port=0',
-      // A browser started outside a logged-in desktop (a CI service) treats its page as hidden
-      // and never answers key events; these keep it live.
       '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows',
       `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
     let socket: WebSocket | undefined;
@@ -74,8 +72,6 @@ for (const key of ['Enter', 'Space'] as const) {
         if (result.exceptionDetails) throw new Error(result.exceptionDetails.text);
         return result.result.value;
       };
-      // Timers, not requestAnimationFrame: headless Chrome on macOS never fires rAF for a
-      // page it considers hidden, so the old frame wait hung until the 30s test timeout.
       const settle = () => evaluate('new Promise(async resolve => { for(let i=0;i<4;i++) await new Promise(r => setTimeout(r, 16)); resolve(true); })');
       const press = async (value: 'Enter' | 'Space' | 'Escape') => {
         const code = value === 'Enter' ? 13 : value === 'Space' ? 32 : 27;
@@ -99,7 +95,6 @@ for (const key of ['Enter', 'Space'] as const) {
       await press(key);
       const buttonOpens = await evaluate('window.opens');
       const menuOpened = await evaluate('!!document.querySelector(".session-card-menu")');
-      // Keep the later native Delete regression observable even on the broken baseline.
       if (!menuOpened) { await evaluate('document.querySelector(".session-card-menu-trigger").click()'); await settle(); }
       await press('Escape');
       const escaped = await evaluate('!document.querySelector(".session-card-menu")');

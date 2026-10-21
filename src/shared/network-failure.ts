@@ -1,22 +1,9 @@
-// SPDX-License-Identifier: Apache-2.0
-
-/**
- * What a request that never got a response says about the connection, for the
- * message a user reads. #4092: a LAN endpoint (192.168.x) failed instantly
- * from the background worker while the same request worked from a terminal,
- * and the error named neither the code nor the host, so nothing in the report
- * could tell a refused port from a blocked process.
- */
 export interface NetworkFailureDetail {
-  /** The runtime's error code (Bun: `ConnectionRefused`; Node: `ECONNREFUSED` on `cause`). */
   code?: string;
-  /** host[:port] the request was sent to. */
   host?: string;
-  /** Set only for an address on the local network (not this machine). */
   localNetworkHint?: string;
 }
 
-/** 10/8, 172.16/12, 192.168/16, link-local 169.254/16, and mDNS `.local` names. */
 function isLocalNetworkHostname(hostname: string): boolean {
   const host = hostname.toLowerCase();
   if (host.endsWith('.local')) return true;
@@ -44,7 +31,6 @@ export function describeNetworkFailure(cause: unknown, requestUrl?: string): Net
       hostname = url.hostname;
     }
   } catch {
-    // Not a URL: the message says what the runtime said, without a host.
   }
   return {
     ...(code ? { code } : {}),
@@ -57,16 +43,10 @@ export function describeNetworkFailure(cause: unknown, requestUrl?: string): Net
   };
 }
 
-/**
- * True when the failure is a refused connection. The request never left this
- * machine, so nothing can have been billed for it — unlike a reset or a
- * timeout, which can land after the server took the request.
- */
 export function isConnectionRefused(detail: NetworkFailureDetail): boolean {
   return detail.code === 'ConnectionRefused' || detail.code === 'ECONNREFUSED';
 }
 
-/** " (ConnectionRefused, reaching 192.168.1.20:11434)" for a failure message, or ''. */
 export function networkFailureSuffix(detail: NetworkFailureDetail): string {
   const parts = [detail.code, detail.host ? `reaching ${detail.host}` : undefined].filter(Boolean);
   return parts.length > 0 ? ` (${parts.join(', ')})` : '';

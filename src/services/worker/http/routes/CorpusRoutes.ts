@@ -20,7 +20,6 @@ const stringArrayLike = z.preprocess((value) => {
       const parsed = JSON.parse(value);
       if (Array.isArray(parsed)) return parsed;
     } catch {
-      // not JSON, fall through to comma split
     }
     return value.split(',').map((part) => part.trim()).filter(Boolean);
   }
@@ -37,10 +36,6 @@ const positiveIntegerLike = z.preprocess((value) => {
 }, z.number().int().positive().optional());
 
 const buildCorpusSchema = z.object({
-  // Validate the raw name — do NOT .trim() first, or a padded name like
-  // " bad " would be silently normalized to "bad" and accepted instead of
-  // rejected. CORPUS_NAME_PATTERN already disallows whitespace, so surrounding
-  // spaces correctly fail here and return a 400.
   name: z.string().min(1).regex(CORPUS_NAME_PATTERN, CORPUS_NAME_ERROR),
   description: z.string().optional(),
   project: z.string().optional(),
@@ -51,10 +46,6 @@ const buildCorpusSchema = z.object({
   concepts: stringArrayLike,
   files: stringArrayLike,
   query: z.string().optional(),
-  // Accept both the snake_case names this route reads and the camelCase names
-  // the MCP tool sends. Without the camelCase aliases the dates passed by
-  // `build_corpus` slipped through `.passthrough()` unread, so the stored
-  // filter kept no date range at all.
   date_start: z.string().optional(),
   date_end: z.string().optional(),
   dateStart: z.string().optional(),
@@ -66,13 +57,11 @@ const queryCorpusSchema = z.object({
   question: z.string().trim().min(1),
 }).passthrough();
 
-/** One finished corpus request: the HTTP status and JSON body the JSON mode sends. */
 interface CorpusOutcome {
   status: number;
   body: Record<string, unknown>;
 }
 
-/** Comment-line heartbeat cadence for SSE mode (the MCP client's idle window is 30 s). */
 const DEFAULT_CORPUS_SSE_HEARTBEAT_INTERVAL_MS = 10_000;
 
 export interface CorpusRoutesOptions {
@@ -88,18 +77,6 @@ function writeSseEvent(res: Response, eventName: 'result' | 'error', data: Recor
   res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-/**
- * build / rebuild / prime / reprime / query can run for minutes (an Agent SDK
- * session over a whole corpus). With `Accept: text/event-stream` the route
- * answers at once with SSE: a `: ping` comment every heartbeat interval, then
- * exactly one terminal event — `result` (data = the JSON body the JSON mode
- * returns) or `error` (data = the JSON error body plus its HTTP `status`).
- * Without that header the route keeps its single JSON response.
- *
- * Either way, a client that disconnects before the work settles aborts it
- * (the AbortController reaches the Agent SDK `query()`), so nobody pays for an
- * answer nobody is waiting on.
- */
 export class CorpusRoutes extends BaseRouteHandler {
   private readonly sseHeartbeatIntervalMs: number;
 
@@ -140,10 +117,6 @@ export class CorpusRoutes extends BaseRouteHandler {
     return { status: 404, body: this.corpusNotFoundBody(name) };
   }
 
-  /**
-   * Run long corpus work under a client-disconnect abort, answering as SSE or
-   * JSON depending on the Accept header (see the class comment).
-   */
   private async runLongCorpusWork(
     req: Request,
     res: Response,
@@ -160,8 +133,6 @@ export class CorpusRoutes extends BaseRouteHandler {
       stopHeartbeat();
       abortController.abort(new Error(`Client disconnected before ${req.path} finished`));
     };
-    // Node fires res 'close' on a dropped client; Bun's node:http only fires the
-    // socket's 'close' (Phase 4 finding), so watch both.
     const clientSocket = req.socket;
     res.on('close', abortWhenClientDisconnects);
     clientSocket.on('close', abortWhenClientDisconnects);
@@ -205,11 +176,8 @@ export class CorpusRoutes extends BaseRouteHandler {
       return;
     }
 
-    // finally: the stream always closes, even if serialising the terminal event throws
-    // (that error still reaches wrapHandler and is logged there).
     try {
       if (failure) {
-        // Logs exactly as the JSON mode does; headers are already sent, so it writes nothing.
         this.handleError(res, failure);
         writeSseEvent(res, 'error', { ...this.errorResponseBody(failure), status: this.errorStatusCode(failure) });
       } else if (outcome!.status === 200) {
@@ -286,9 +254,6 @@ export class CorpusRoutes extends BaseRouteHandler {
     const force = req.body?.force === true;
     const previousCount = previousCorpus.stats.observation_count;
 
-    // Build without writing, decide, then write: a rebuild that would shrink the corpus
-    // never touches the stored file unless the caller confirms it with force, so a stale
-    // or wrong filter cannot silently destroy user-created state.
     const corpus = await this.corpusBuilder.build(name, previousCorpus.description, previousCorpus.filter, { writeFile: false });
     const newCount = corpus.stats.observation_count;
 
@@ -310,10 +275,6 @@ export class CorpusRoutes extends BaseRouteHandler {
     return { status: 200, body: metadata };
   }));
 
-  // A rebuild that keeps more than half of a non-trivial corpus is treated as a
-  // routine refresh; keeping half or less is a destructive shrink that must be
-  // confirmed. The floor keeps tiny corpora from tripping the guard on normal
-  // churn.
   private isDestructiveShrink(previousCount: number, newCount: number): boolean {
     return previousCount >= 4 && newCount <= previousCount / 2;
   }

@@ -48,7 +48,6 @@ describe('ChromaSync Vector Sync Integration', () => {
         fs.rmSync(testVectorDbDir, { recursive: true, force: true });
       }
     } catch {
-      // Ignore cleanup errors
     }
   });
 
@@ -188,8 +187,6 @@ describe('ChromaSync Vector Sync Integration', () => {
 
       expect(typeof sync.queryChroma).toBe('function');
 
-      // The method should return a promise
-      // (without calling it since no server is running)
     });
   });
 
@@ -214,9 +211,6 @@ describe('ChromaSync Vector Sync Integration', () => {
 
   describe('Error handling', () => {
     it('should handle connection failures gracefully', async () => {
-      // The connection is refused by a stub, not by a real chroma-mcp: with uvx on
-      // the PATH (any developer Mac) the real manager tries to download and start
-      // chroma, which takes longer than the test is allowed and proves nothing here.
       const { ChromaSync } = await import('../../src/services/sync/ChromaSync.js');
       const { ChromaMcpManager } = await import('../../src/services/sync/ChromaMcpManager.js');
       const callTool = spyOn(ChromaMcpManager.getInstance(), 'callTool')
@@ -244,7 +238,6 @@ describe('ChromaSync Vector Sync Integration', () => {
             1,
             Date.now()
           );
-          // If it didn't throw, the failure was absorbed.
         } catch (error) {
           expect(error).toBeDefined();
         }

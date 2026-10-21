@@ -23,7 +23,6 @@ beforeEach(() => {
   workerUtils.clearPortCache();
   cwd = process.cwd();
   process.chdir(f.cwd);
-  // Source modules live under src/, whereas the shipped CLI lives under dist/.
   spies.push(spyOn(paths, 'npmPackageRootDirectory').mockReturnValue(repo));
 });
 afterEach(() => {
@@ -36,8 +35,6 @@ afterEach(() => {
   f.dispose();
 });
 
-// Execute the source handler as well as the subprocess CLI tests. Bun does not
-// include child-process coverage in its parent lcov; the child here is still real.
 async function runtime(command: (args: string[]) => void, args: string[]) {
   const spawn = spawning.spawnHidden;
   let stdout = '', stderr = '';
@@ -48,7 +45,6 @@ async function runtime(command: (args: string[]) => void, args: string[]) {
     const child = spawn(executable, argv, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout!.on('data', chunk => { stdout += chunk; });
     child.stderr!.on('data', chunk => { stderr += chunk; });
-    // Hang guard only; wait for the actual close event even when it fires.
     const guard = setTimeout(() => child.kill(), 60_000);
     child.once('error', completed.reject);
     child.once('close', code => { clearTimeout(guard); completed.resolve(code ?? -1); });
@@ -120,7 +116,6 @@ describe('npx-cli search user memory', () => {
       expect(errors.join('\n')).toContain('invalid JSON');
       expect(errors.join('\n')).toContain('HTTP 500');
       expect(errors.join('\n')).toContain('Usage:');
-      // Verify dispatch too: a read never creates a memory database.
       body = '{"observations":[]}';
       const cli = await f.run(['search', 'nothing'], { MEMINDEX_WORKER_PORT: String(server.port) });
       expect(cli.code).toBe(0);

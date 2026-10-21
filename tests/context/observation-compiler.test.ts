@@ -130,8 +130,8 @@ describe('buildTimeline', () => {
       const summaries = [
         createTestSummaryTimelineItem({
           id: 1,
-          created_at_epoch: 3000, // Created later
-          displayEpoch: 1000,     // But displayed earlier
+          created_at_epoch: 3000,
+          displayEpoch: 1000,
         }),
       ];
 
@@ -317,9 +317,6 @@ describe('case-insensitive project retrieval (#3531)', () => {
   it('resolves rows stored under a mixed-case key when queried with a different case', () => {
     const store = new SessionStore(':memory:');
     try {
-      // Machine A wrote the bucket as `PasteyPal` (mixed case). Machine B, whose
-      // directory name differs only in case, now derives `pasteypal` and must
-      // still reach those rows.
       const sessionDbId = store.createSDKSession('content-3531', 'PasteyPal', 'prompt');
       store.ensureMemorySessionIdRegistered(sessionDbId, 'mem-3531');
       store.storeObservation(
@@ -382,17 +379,11 @@ describe('concept exact-match injection (#3379)', () => {
   };
 
   it('excludes a row whose stored concept carries a "keyword: description" prefix', () => {
-    // The injection query matches concepts exactly (`WHERE value IN (...)`).
-    // A row stored as "gotcha: x" must NOT match — this is the #3379 defect
-    // that the parser normalization and the v49 backfill remove at the write
-    // side; the query itself intentionally stays exact-match.
     const db = new Database(':memory:');
     try {
       const store = new SessionStore(db);
       const sessionDbId = store.createSDKSession('content-3379', 'concept-project', 'prompt');
       store.ensureMemorySessionIdRegistered(sessionDbId, 'mem-3379');
-      // Insert directly: the fresh store is already past v49, so this mimics
-      // a malformed row written before the migration existed.
       db.prepare(`
         INSERT INTO observations (memory_session_id, project, type, title, concepts, created_at, created_at_epoch)
         VALUES ('mem-3379', 'concept-project', 'discovery', 'MALFORMED_CONCEPT_OBS', '["gotcha: x"]', ?, ?)
@@ -533,7 +524,6 @@ describe('context compiler main-agent-only injection filtering', () => {
       agentType: null,
       createdAtEpoch: 1_700_000_000_000,
     });
-    // A Claude Code subagent: the hook sends both agent_id and agent_type.
     seedObs(store, {
       project,
       contentSessionId: 'sub-session',
@@ -549,9 +539,6 @@ describe('context compiler main-agent-only injection filtering', () => {
     const store = new SessionStore(':memory:');
     try {
       seedMix(store, 'agent-scope-project');
-      // Transcript-watch ingestion stamps agent_id alone on main-agent rows
-      // (a Grok Bot seat id). Filtering on agent_id alone would make
-      // session_start_context return nothing for those seats.
       seedObs(store, {
         project: 'agent-scope-project',
         contentSessionId: 'grok-seat-session',
@@ -561,7 +548,6 @@ describe('context compiler main-agent-only injection filtering', () => {
         agentType: null,
         createdAtEpoch: 1_700_000_002_000,
       });
-      // `claude --agent reviewer` runs a main thread that carries agent_type alone.
       seedObs(store, {
         project: 'agent-scope-project',
         contentSessionId: 'agent-main-session',
@@ -619,8 +605,6 @@ describe('context compiler main-agent-only injection filtering', () => {
       );
       expect(observations.map(obs => obs.title).sort()).toEqual(['MAIN_OBS', 'SUB_OBS']);
 
-      // Guard the "don't over-filter" constraint: the count query has no
-      // agent_id filter, so it still sees both main and subagent rows.
       expect(countObservationsByProjects(store, ['agent-scope-project'])).toBe(2);
     } finally {
       store.close();

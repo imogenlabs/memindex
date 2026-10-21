@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: Apache-2.0
-
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import pg from 'pg';
 import { Server } from '../../../src/services/server/Server.js';
@@ -29,9 +27,6 @@ describe('Phase 11 — team/project queue listing endpoints', () => {
   let server: Server;
   let port: number;
 
-  // Tenant scaffolding: two teams, two projects in team-A, one project in
-  // team-B. Three api keys: team-A team-scoped, team-A project-1-scoped,
-  // team-B team-scoped.
   let teamAId: string;
   let teamBId: string;
   let projectA1Id: string;
@@ -99,8 +94,6 @@ describe('Phase 11 — team/project queue listing endpoints', () => {
       scopes: ['memories:read'],
     });
 
-    // Seed two events in projectA1, one in projectA2, one in projectB1.
-    // Each event creates a generation_jobs row via storage.observationGenerationJobs.
     for (const projectId of [projectA1Id, projectA1Id, projectA2Id, projectB1Id]) {
       const teamForProject = projectId === projectB1Id ? teamBId : teamAId;
       const event = await storage.agentEvents.create({
@@ -169,7 +162,6 @@ describe('Phase 11 — team/project queue listing endpoints', () => {
     const resp = await authedFetch(teamAKey, `/v1/teams/${teamAId}/jobs`);
     expect(resp.status).toBe(200);
     const body = await resp.json();
-    // 2 jobs in projectA1 + 1 job in projectA2 = 3
     expect(body.total).toBe(3);
     expect(body.jobs.length).toBe(3);
     expect(body.jobs.every((j: any) => j.teamId === teamAId)).toBe(true);

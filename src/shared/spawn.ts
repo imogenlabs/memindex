@@ -1,4 +1,3 @@
-// F1 foundation: spawn wrapper that hides child windows on Windows by default. See src/shared/spawn.ts.test.ts for invariant.
 import {
   spawn,
   spawnSync,
@@ -16,10 +15,6 @@ export function spawnHidden(
   args?: readonly string[],
   options?: SpawnOptions
 ): ChildProcess {
-  // windowsHide MUST win over caller options. Node's `detached: true` on
-  // Windows still allocates a console for the child (#3521); callers that
-  // need a background daemon on win32 must use Start-Process -WindowStyle
-  // Hidden (see ProcessManager.spawnDetachedWorkerDaemon), not detached.
   return spawn(command, args ?? [], { ...options, windowsHide: true });
 }
 
@@ -40,12 +35,10 @@ export function quoteWindowsCmdArgument(value: string): string {
   return `"${value.replace(/"/g, '""')}"`;
 }
 
-/** True when `command` is a natively-spawnable Windows binary (.exe/.com), not a .cmd/.bat shim. */
 export function isWindowsNativeExecutable(command: string): boolean {
   return WINDOWS_NATIVE_EXTENSIONS.has(extname(command).toLowerCase());
 }
 
-/** Every PATH hit for `command`, in `where` order (PATH order). */
 export function lookupWindowsCommandCandidates(command: string): string[] {
   if (process.platform !== 'win32') return [];
   try {
@@ -59,14 +52,8 @@ export function lookupWindowsCommandCandidates(command: string): string[] {
       .split(/\r?\n/)
       .map(line => line.trim())
       .filter(Boolean)
-      // where.exe writes the console's active code page (cp949 on ko-KR) while
-      // the `encoding: 'utf-8'` above decodes the bytes as UTF-8, so a
-      // non-ASCII profile folder name arrives as U+FFFD and the path does not
-      // exist (#4694, #3865). Callers spawn these paths; a nonexistent one can
-      // only fail with ENOENT, so drop it here.
       .filter(line => existsSync(line));
   } catch {
-    // where exits non-zero when absent and can throw if PATH is malformed.
     return [];
   }
 }
@@ -139,7 +126,6 @@ export function buildSpawnSyncInvocation(
 ): SpawnSyncInvocation {
   const invocationOptions: SpawnSyncOptionsWithStringEncoding = {
     ...options,
-    // Force hide on Windows last so callers cannot override it off (#3521).
     ...(platform === 'win32' ? { windowsHide: true } : {}),
   };
 
@@ -147,11 +133,6 @@ export function buildSpawnSyncInvocation(
     const commandLine = [command, ...args].map(quoteWindowsCmdArgument).join(' ');
     return {
       command: process.env.ComSpec ?? 'cmd.exe',
-      // Wrap the per-arg-quoted command line in ONE outer quote pair: `cmd /s /c`
-      // strips the outermost quotes and leaves the inner per-arg quoting intact,
-      // so a shim path (or any arg) containing spaces survives. Pairs with
-      // windowsVerbatimArguments below, which stops Node re-escaping this payload
-      // (without it the leading `"` becomes `\"` and cmd.exe rejects the command).
       args: ['/d', '/s', '/c', `"${commandLine}"`],
       options: { ...invocationOptions, windowsVerbatimArguments: true },
     };

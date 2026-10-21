@@ -2,8 +2,6 @@ import { describe, it, expect, mock, beforeEach, afterEach, afterAll, spyOn } fr
 import type { Request, Response } from 'express';
 import { logger } from '../../../../src/utils/logger.js';
 
-// Same module-snapshot dance as data-routes-coercion.test.ts: bun's
-// mock.module is process-global and mock.restore() does not undo it.
 import * as realPaths from '../../../../src/shared/paths.js';
 import * as realWorkerUtils from '../../../../src/shared/worker-utils.js';
 const realPathsSnapshot = { ...realPaths };
@@ -204,7 +202,6 @@ describe('DataRoutes tool_uses (progressive disclosure layer 4)', () => {
       expect(row.observation_id).toBe(99);
       expect(row.tool_input_bytes).toBe(Buffer.byteLength(SAMPLE_ROW.tool_input, 'utf8'));
       expect(row.tool_response_bytes).toBe(Buffer.byteLength(SAMPLE_ROW.tool_response, 'utf8'));
-      // Receipt freeze: identity only, never dollars.
       expect(row).not.toHaveProperty('cost_usd');
     });
 

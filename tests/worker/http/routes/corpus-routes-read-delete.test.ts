@@ -26,7 +26,6 @@ beforeEach(async () => {
   }, 1, 0);
   const ids = store.db.query('SELECT id FROM observations').all() as { id: number }[];
   corpusStore = new CorpusStore();
-  // Isolate this real store's files from other route fixtures and the preload data dir.
   Object.defineProperty(corpusStore, 'corporaDir', { value: join(root, 'corpora') });
   mkdirSync(join(root, 'corpora'));
   const builder = new CorpusBuilder(store, {
@@ -85,7 +84,6 @@ describe('GET and DELETE /api/corpus/:name', () => {
       const response = await fetch(`${endpoint}/api/corpus/missing`, { method });
       expect(response.status).toBe(404);
       const body = await response.json() as { available: string[] };
-      // The folder listing comes back in whatever order the filesystem gives it.
       expect({ ...body, available: [...body.available].sort() }).toEqual({
         error: 'Corpus "missing" not found', fix: 'Check the corpus name or build a new one',
         available: ['decisions', 'retained'],

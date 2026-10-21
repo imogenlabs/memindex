@@ -14,8 +14,6 @@ import { OBS_PROMPT_FIELD_MAX_CHARS } from '../../src/sdk/prompts';
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const CUSTOM_URL = 'http://localhost:8080/v1/chat/completions';
 
-// Trimmed from a live `curl https://openrouter.ai/api/v1/models` (2026-08-08):
-// each entry carries a top-level numeric `context_length`.
 const CATALOGUE_BODY = JSON.stringify({
   data: [
     { id: 'inclusionai/ling-3.0-tiny:free', context_length: 262144 },
@@ -166,7 +164,6 @@ describe('resolveContextWindowTokens', () => {
     contextWindowSetting = 'not-a-number';
     expect(await resolveContextWindowTokens('openrouter', 'deepseek/deepseek-v4-flash', OPENROUTER_URL)).toBe(163840);
 
-    // A typo is not a 16-token window: only a complete integer counts.
     contextWindowSetting = '16k';
     expect(await resolveContextWindowTokens('openrouter', 'deepseek/deepseek-v4-flash', OPENROUTER_URL)).toBe(163840);
   });
@@ -174,8 +171,6 @@ describe('resolveContextWindowTokens', () => {
   it('clamps an unusably small settings override up to the minimum window', async () => {
     mockCatalogueFetch();
 
-    // Prompt scaffolding alone is ~1k tokens, so a 16-token window can never
-    // fit a request no matter how far payloads shrink (PR #3516 review).
     contextWindowSetting = '16';
     expect(await resolveContextWindowTokens('openrouter', 'deepseek/deepseek-v4-flash', OPENROUTER_URL)).toBe(MIN_CONTEXT_WINDOW_TOKENS);
 
@@ -280,7 +275,6 @@ describe('estimateCondenseTokens', () => {
 
   it('reads JSON-escaped multi-line prose as prose', () => {
     const escaped = JSON.stringify(JSON.stringify({ stdout: 'error: cannot open\nfile not found\n'.repeat(2_000) }));
-    // Only the `"{\"stdout\":\"error:` head is one dense run.
     expect(estimateCondenseTokens(escaped)).toBeLessThan(escaped.length / 4 * 1.01);
   });
 

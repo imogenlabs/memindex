@@ -13,11 +13,8 @@ if (process.env.CI && !chrome) {
   throw new Error('CI requires Chrome or Chromium for the pagination browser regressions.');
 }
 
-// Real App, React state/effects, HTTP and SSE; no mocked hook dispatcher.
 for (const scenario of ['partial', 'empty-timeline', 'empty-session']) {
   (chrome ? it : it.skip)(`recovers ${scenario} page failures without dropping successful rows`, async () => {
-    // The one-shot compiler exits before Chrome starts, keeping the browser
-    // phase free of shared esbuild service handles.
     const esbuildBinary = createRequire(import.meta.url).resolve(
       `@esbuild/${process.platform}-${process.arch}/${process.platform === 'win32' ? 'esbuild.exe' : 'bin/esbuild'}`
     );
@@ -109,7 +106,6 @@ for (const scenario of ['partial', 'empty-timeline', 'empty-session']) {
     const child = Bun.spawn([chrome!, '--headless', '--no-sandbox', '--disable-gpu', '--disable-background-networking', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--no-first-run', `--user-data-dir=${profile}`, server.url.href], { stdout: 'ignore', stderr: 'ignore' });
     let timeout: ReturnType<typeof setTimeout>;
     try {
-      // Separate Chrome startup from the two rendered-page settlement phases.
       await Promise.race([ready, new Promise<never>((_, reject) => {
         timeout = setTimeout(() => reject(new Error('Owned pagination browser did not become ready')), 30000);
       })]);

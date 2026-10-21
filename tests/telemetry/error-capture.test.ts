@@ -15,14 +15,6 @@ import {
 } from '../../src/services/telemetry/telemetry';
 import { logger } from '../../src/utils/logger';
 
-/**
- * Phase 3 error-capture tests: consent gate, kill-switch, fingerprint
- * rate-limiting (incl. before_send autocapture path), $process_person_profile,
- * and the logger error-sink hook. posthog-node is mocked globally in
- * tests/preload.ts; the mock records captureException calls in
- * postHogExceptionCalls (see preload.ts).
- */
-
 let tempDir: string;
 const savedEnv: Record<string, string | undefined> = {};
 const ENV_KEYS = [
@@ -39,7 +31,6 @@ beforeAll(() => {
   tempDir = mkdtempSync(join(tmpdir(), 'memindex-error-capture-'));
   process.env.MEMINDEX_DATA_DIR = tempDir;
   process.env.MEMINDEX_TELEMETRY = '1';
-  // MemIndex has no built-in analytics key; sending needs one.
   process.env.MEMINDEX_TELEMETRY_KEY = 'phc_test_key_for_tests';
   delete process.env.MEMINDEX_TELEMETRY_ERRORS;
   delete process.env.MEMINDEX_TELEMETRY_DEBUG;
@@ -57,8 +48,6 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  // Fresh state per test: clears client, consent cache, shutdown latch, and the
-  // error-rate-limit Map.
   __resetTelemetryForTests();
   postHogConstructorCalls.length = 0;
   postHogCaptureCalls.length = 0;
@@ -139,7 +128,6 @@ describe('captureException: fingerprint rate-limit', () => {
     for (let i = 0; i < 100; i++) {
       captureException(new Error(`User ${i} not found`));
     }
-    // messageTemplate collapses the varying id ⇒ one fingerprint ⇒ 1 send.
     expect(postHogExceptionCalls.length).toBe(1);
     expect(postHogExceptionCalls[0].additionalProperties!.occurrence_count).toBe(1);
   });
@@ -189,7 +177,6 @@ describe('before_send drops OS working-directory permission faults (chdir EPERM/
         $exception_type: 'Error',
         $exception_message:
           "EPERM: operation not permitted, chdir '~\\' -> 'Program Files\\WindowsApps\\OpenAI.Codex_...\\app'",
-        // Manual-path marker present: the drop must run ahead of the sentinel branch.
         __cm_rate_limited: true,
       },
     };
@@ -216,7 +203,6 @@ describe('before_send drops OS working-directory permission faults (chdir EPERM/
         $exception_message: 'EPERM: operation not permitted, open /var/log/app.log',
       },
     };
-    // No chdir syscall ⇒ a real error, must pass through (not null).
     expect(__errorBeforeSendForTests(ev)).not.toBeNull();
   });
 
@@ -228,16 +214,11 @@ describe('before_send drops OS working-directory permission faults (chdir EPERM/
         $exception_message: 'Cannot read property chdir of undefined',
       },
     };
-    // chdir present but no permission signal ⇒ pass through.
     expect(__errorBeforeSendForTests(ev)).not.toBeNull();
   });
 });
 
 describe('before_send FULLY REDACTS SDK-autocaptured $exception (one-way-door)', () => {
-  // posthog-node's addSourceContext reads the user's real source off disk and
-  // attaches raw context_line/pre_context/post_context + abs filename + the RAW
-  // unredacted message. before_send MUST strip all of it. This test FAILS
-  // against the pre-fix code (which returned autocaptured events unchanged).
   const mkAutocapturedEvent = () => ({
     event: '$exception',
     properties: {
@@ -271,26 +252,21 @@ describe('before_send FULLY REDACTS SDK-autocaptured $exception (one-way-door)',
     const list = out.properties.$exception_list as Array<Record<string, unknown>>;
     const entry = list[0];
 
-    // 1. Raw message scrubbed — no raw path, no token.
     const value = String(entry.value);
     expect(value).not.toContain('/Users/alex/secret/path');
     expect(value).not.toContain('sk-ABCdef1234567890ghij');
 
-    // 2. Raw source lines DELETED from every frame.
     const frame = (entry.stacktrace as { frames: Array<Record<string, unknown>> }).frames[0];
     expect('context_line' in frame).toBe(false);
     expect('pre_context' in frame).toBe(false);
     expect('post_context' in frame).toBe(false);
 
-    // 3. filename redacted to basename (no abs path, no /Users/alex).
     const filename = String(frame.filename);
     expect(filename).not.toContain('/Users/alex');
     expect(filename).toContain('secret.ts');
 
-    // 4. profile-less.
     expect(out.properties.$process_person_profile).toBe(false);
 
-    // function/lineno preserved (lower-risk, kept by design).
     expect(frame.function).toBe('doThing');
     expect(frame.lineno).toBe(5);
   });
@@ -298,7 +274,6 @@ describe('before_send FULLY REDACTS SDK-autocaptured $exception (one-way-door)',
   it('never ships raw source — context lines gone even for the second (dropped) occurrence', () => {
     const first = __errorBeforeSendForTests(mkAutocapturedEvent());
     expect(first).not.toBeNull();
-    // Same fingerprint within window ⇒ dropped (null).
     const second = __errorBeforeSendForTests(mkAutocapturedEvent());
     expect(second).toBeNull();
   });
@@ -306,38 +281,25 @@ describe('before_send FULLY REDACTS SDK-autocaptured $exception (one-way-door)',
 
 describe('before_send sentinel: manual captureException is NOT double-rate-limited (B1)', () => {
   it('passes a manual (sentinel-marked) event through with accumulated count, strips the marker', () => {
-    // Simulate the REAL two-pass flow: captureException rate-limits + redacts +
-    // stamps the sentinel (pass #1), then the SDK runs before_send on the SAME
-    // event (pass #2). The sentinel must short-circuit pass #2 so the limiter is
-    // NOT re-run and occurrence_count is NOT clobbered to 1.
     captureException(new Error('manual two-pass boom'));
     expect(postHogExceptionCalls.length).toBe(1);
 
     const additional = postHogExceptionCalls[0].additionalProperties as Record<string, unknown>;
-    // The sentinel actually landed on the additionalProperties (so it reaches
-    // before_send via event.properties in production).
     expect(additional.__cm_rate_limited).toBe(true);
     const accumulatedCount = additional.occurrence_count as number;
 
-    // Now drive the SDK's before_send pass on that same event's properties.
     const sdkEvent = {
       event: '$exception',
       properties: { ...additional },
     } as { event: string; properties: Record<string, unknown> };
     const out = __errorBeforeSendForTests(sdkEvent) as typeof sdkEvent;
 
-    // Passed through (not dropped) ...
     expect(out).not.toBeNull();
-    // ... occurrence_count is the manual path's accumulated count, NOT clobbered
-    // to a fresh pass-#2 value ...
     expect(out.properties.occurrence_count).toBe(accumulatedCount);
-    // ... and the private marker is stripped so it never ships to PostHog.
     expect('__cm_rate_limited' in out.properties).toBe(false);
   });
 
   it('a sentinel-marked event does NOT consume a second rate-limit slot', () => {
-    // Manual event #1 sends. A sentinel-marked before_send pass must not create
-    // a separate fingerprint entry, so a DISTINCT manual error still sends.
     captureException(new Error('distinct alpha'));
     const ev = {
       event: '$exception',

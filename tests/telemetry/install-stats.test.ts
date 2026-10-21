@@ -37,9 +37,9 @@ describe('collectInstallStats', () => {
     insertSession.run('beta', now - 1 * DAY_MS);
 
     const insertObs = db.prepare('INSERT INTO observations (project, created_at_epoch) VALUES (?, ?)');
-    insertObs.run('alpha', now - 40 * DAY_MS); // outside both windows
-    insertObs.run('alpha', now - 20 * DAY_MS); // 30d only
-    insertObs.run('beta', now - 2 * DAY_MS);   // 7d and 30d
+    insertObs.run('alpha', now - 40 * DAY_MS);
+    insertObs.run('alpha', now - 20 * DAY_MS);
+    insertObs.run('beta', now - 2 * DAY_MS);
 
     db.prepare('INSERT INTO session_summaries (project, created_at_epoch) VALUES (?, ?)').run('alpha', now);
 
@@ -53,22 +53,18 @@ describe('collectInstallStats', () => {
     expect(stats.obs_count_7d).toBe(1);
     expect(stats.obs_count_30d).toBe(2);
     expect(stats.days_since_last_obs).toBe(2);
-    // ':memory:' has no file to stat, so size is omitted rather than faked.
     expect(stats.db_size_mb).toBeUndefined();
   });
 
   it('normalizes legacy seconds-unit epochs before date math', () => {
     const db = makeDb();
     const now = Date.now();
-    // Legacy rows were written in epoch seconds; this one is 50 days old.
     const legacySeconds = Math.floor((now - 50 * DAY_MS) / 1000);
     db.prepare('INSERT INTO sdk_sessions (project, started_at_epoch) VALUES (?, ?)').run('alpha', legacySeconds);
     db.prepare('INSERT INTO observations (project, created_at_epoch) VALUES (?, ?)').run('alpha', Math.floor((now - 1 * DAY_MS) / 1000));
 
     const stats = collectInstallStats(db);
 
-    // Without normalization a seconds epoch reads as January 1970 and the
-    // age inflates to ~20,000 days.
     expect(stats.install_age_days).toBe(50);
     expect(stats.days_since_last_obs).toBe(1);
     expect(stats.obs_count_7d).toBe(1);

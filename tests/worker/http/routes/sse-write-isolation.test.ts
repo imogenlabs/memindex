@@ -5,8 +5,6 @@ import { EventEmitter } from 'node:events';
 import type { Response } from 'express';
 import { SSEBroadcaster } from '../../../../src/services/worker/SSEBroadcaster.js';
 
-// Controlled transport failures through the production broadcaster, without
-// process-global mock modules or network timing assumptions.
 class OwnedClient extends EventEmitter {
   readonly frames: string[] = [];
   failWrites = false;
@@ -79,9 +77,6 @@ describe('SSE transport failure isolation', () => {
       expect(new TextDecoder().decode((await reader.read()).value)).toContain('connected');
       let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
-        // Read until the stream ends or errors. The connected frame can reach the client in
-        // more than one chunk; under a loaded suite its tail ("\n\n") used to be taken for
-        // the close and the test failed with `false`.
         const closed = (async () => {
           for (;;) {
             try {

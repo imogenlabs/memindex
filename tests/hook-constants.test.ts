@@ -19,9 +19,6 @@ describe('session-init budget vs the UserPromptSubmit host timeout', () => {
   });
 
   it('leaves Windows its 4-5 s of hook start-up plus an exit margin under the cap', () => {
-    // The budget's clock starts inside the handler, after bash, node and the
-    // worker bundle load. On Windows that start-up takes 4-5 s, so the old
-    // 10 s default could end the hook past the 15 s cap.
     const windowsBudget = defaultSessionInitRequestTimeoutMs('win32');
     expect(windowsBudget + 5_000 + 2_000).toBeLessThanOrEqual(HOOK_TIMEOUTS.SESSION_INIT_HOOK_CAP);
     expect(windowsBudget).toBeGreaterThanOrEqual(5_000);

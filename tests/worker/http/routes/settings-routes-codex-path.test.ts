@@ -63,8 +63,6 @@ describe('SettingsRoutes — MEMINDEX_CODEX_PATH is not HTTP-writable', () => {
   }
 });
 
-// R4-3: an effort Codex does not know fails every Codex request, and Codex
-// itself no longer types the field, so the settings boundary checks it.
 describe('SettingsRoutes — MEMINDEX_CODEX_REASONING_EFFORT is one of Codex\'s efforts', () => {
   const settingsPath = paths.settings();
   let prior: string | undefined;
@@ -99,8 +97,6 @@ describe('SettingsRoutes — MEMINDEX_CODEX_REASONING_EFFORT is one of Codex\'s 
     });
   }
 
-  // The viewer posts the whole settings object back. A value already in
-  // settings.json must not turn every unrelated save into a 400.
   it('lets the viewer echo a hand-edited effort it cannot change', () => {
     writeFileSync(settingsPath, JSON.stringify({ MEMINDEX_CODEX_REASONING_EFFORT: 'hand-edited' }));
     const { json } = postSettings({ MEMINDEX_CODEX_REASONING_EFFORT: 'hand-edited', MEMINDEX_LOG_LEVEL: 'DEBUG' });

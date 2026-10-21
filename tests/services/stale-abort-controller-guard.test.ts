@@ -50,7 +50,7 @@ describe('Stale AbortController Guard (#1099)', () => {
 
     it('should reset activity timestamp when generator restarts', () => {
       const session = {
-        lastGeneratorActivity: Date.now() - 60_000, // 60 seconds ago (stale)
+        lastGeneratorActivity: Date.now() - 60_000,
         abortController: new AbortController(),
         generatorPromise: Promise.resolve() as Promise<void> | null,
       };

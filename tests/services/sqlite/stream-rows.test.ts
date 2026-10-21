@@ -10,7 +10,6 @@ const rows: Row[] = [
   { id: 5, direct: true },
 ];
 
-/** A statement as bun:sqlite before v1.1.31 exposes it: no iterate(), only all(). */
 function legacyStatement() {
   const calls = { finalize: 0, all: [] as unknown[][] };
   const statement = {

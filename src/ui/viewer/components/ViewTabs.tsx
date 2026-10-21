@@ -7,7 +7,6 @@ interface ViewTabsProps {
   onSelect: (tab: ViewTab) => void;
 }
 
-/** Switch between the chronological timeline and the per-session view. */
 export function ViewTabs({ active, onSelect }: ViewTabsProps) {
   return (
     <nav className="view-tabs" aria-label="View">

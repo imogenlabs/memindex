@@ -8,9 +8,7 @@ import { ScrollToTop } from './ScrollToTop';
 import { UI } from '../constants/ui';
 
 interface FeedProps {
-  /** Newest first; build with buildFeedItems. */
   items: FeedItem[];
-  /** Rendered at the top of the scrolling column (view tabs, session header). */
   header?: React.ReactNode;
   onLoadMore: () => void;
   onDeleted: (itemType: DeletableItemType, id: number) => void;
@@ -35,10 +33,6 @@ export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore,
     const observer = new IntersectionObserver(
       (entries) => {
         const first = entries[0];
-        // A notification can arrive after React removed this sentinel but before
-        // this effect's cleanup ran, e.g. once the first page of an empty feed
-        // started loading and failed. hasMore/isLoading/loadError are stale then,
-        // so only a sentinel that is still rendered may load.
         if (first.isIntersecting && first.target.isConnected && hasMore && !isLoading && !loadError) {
           onLoadMoreRef.current?.();
         }

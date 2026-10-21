@@ -26,9 +26,6 @@ import {
 import { captureCliEvent } from '../../services/telemetry/cli-telemetry.js';
 import { removeTree } from '../../shared/safe-remove.js';
 
-// #2568 — read the runtime the operator installed so uninstall can dispatch to
-// the matching teardown. The worker path is the default and is unchanged: only
-// when the recorded runtime is the server runtime do we run the extra teardown.
 function readSelectedRuntime(): InstallRuntimeId {
   try {
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -129,19 +126,6 @@ export function removeFromClaudeSettings(): void {
     dirty = true;
   }
 
-  // Symmetric counterpart to disableClaudeAutoMemory() in install.ts. The
-  // installer sets env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1" to suppress
-  // Claude Code's built-in auto-memory; on uninstall we restore the host
-  // CLI's default behavior by removing that key. The value-equality guard
-  // (=== '1') ensures we only strip the specific token the installer wrote
-  // — if a user had pre-set this key to something else (e.g. '0' to force
-  // auto-memory on), or to '1' themselves before installing memindex,
-  // their intent is preserved. The installer's own no-op-when-already-'1'
-  // path means the worst case is leaving behind a value memindex would
-  // have written anyway. Any other env entries the user added themselves
-  // (ANTHROPIC_AUTH_TOKEN, AWS_REGION, etc.) are preserved. If the env
-  // block becomes empty as a result, the block itself is dropped to keep
-  // settings.json tidy.
   if (settings.env && typeof settings.env === 'object' && !Array.isArray(settings.env)) {
     if (
       Object.prototype.hasOwnProperty.call(settings.env, 'CLAUDE_CODE_DISABLE_AUTO_MEMORY') &&
@@ -227,11 +211,6 @@ function removeStrayMemIndexPaths(): number {
   return removedCount;
 }
 
-/**
- * What uninstall says about the worker stop. Uninstall never blocks on it —
- * cleanup always continues — but a worker that is still running is named by
- * PID so the user can end it. Exported for tests.
- */
 export function uninstallShutdownNotice(result: ShutdownResult): { level: 'info' | 'warn'; message: string } | null {
   if (result.stopped) return result.workerWasRunning ? { level: 'info', message: 'Worker service stopped.' } : null;
   switch (result.blocker.kind) {
@@ -287,11 +266,6 @@ export async function runUninstallCommand(): Promise<void> {
     console.warn('[uninstall] Worker shutdown attempt failed:', error instanceof Error ? error.message : String(error));
   }
 
-  // #2568 — server-runtime teardown. Gated on the installed/selected runtime so
-  // the worker uninstall path is completely unchanged. The bundled Docker
-  // compose stack lives under the marketplace dir; if it's present we treat the
-  // stack as locally managed and instruct teardown (the actual `docker compose
-  // down -v` is an operator/CI side effect, not run from this Node process).
   const selectedRuntime = readSelectedRuntime();
   if (selectedRuntime === 'server') {
     if (existsSync(join(marketplaceDirectory(), 'docker-compose.yml'))) {
@@ -309,10 +283,6 @@ export async function runUninstallCommand(): Promise<void> {
     }
   }
 
-  // DSH may link the local package. Remove it while the marketplace package
-  // and its bundle manifest still exist; never leave a dangling host plugin.
-  // A failure here does not stop the unrelated cleanup below. It keeps the DSH
-  // record and the marketplace directory, so a re-run can finish the removal.
   let deepSeekHarnessCleanupFailed = false;
   try {
     const { uninstallDeepSeekHarness } = await import('../../services/integrations/DeepSeekHarnessInstaller.js');
@@ -449,8 +419,6 @@ export async function runUninstallCommand(): Promise<void> {
     'Note',
   );
 
-  // Capture BEFORE the data dir note becomes stale advice: consent and the
-  // install ID still live in ~/.memindex, which uninstall preserves.
   await captureCliEvent('uninstall_completed', {}, { person: true });
 
   p.outro(deepSeekHarnessCleanupFailed

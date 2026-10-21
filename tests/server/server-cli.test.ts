@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { startCommandWantsDaemon } from '../../src/server/runtime/ServerService.js';
 
-// #2444 — `start` must be FOREGROUND by default (usable under systemd
-// Type=simple) and detach only when `--daemon` is explicitly passed.
 describe('server CLI start mode (#2444)', () => {
   it('runs in the foreground by default (no flags)', () => {
     expect(startCommandWantsDaemon([])).toBe(false);

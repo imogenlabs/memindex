@@ -21,10 +21,6 @@ for (const consumer of ['hook', 'app']) {
       const ownedSource = mkdtempSync(join(import.meta.dir, '.commit-scope-'));
       let bundle: string;
       try {
-        // App synchronizes feedScope internally in a passive effect. To isolate
-        // render/commit ownership, this fixture-only copy supplies that one
-        // scope through a parent prop. Its refs, pagination, callbacks and UI
-        // remain production code; no product test API or hook mock is added.
         let app = readFileSync(join(root, 'src/ui/viewer/App.tsx'), 'utf8');
         const declaration = 'export function App() {';
         const stateDeclaration = 'const [feedScope, setFeedScope] = useState<FeedScope>(';

@@ -8,11 +8,6 @@ import type { CorpusFile, CorpusStats } from './types.js';
 
 const CORPORA_DIR = paths.corpora();
 
-/**
- * Characters permitted in a corpus name. Anything outside this set (spaces,
- * slashes, non-ASCII) is a client-side input mistake, not a server fault — so
- * validation throws a 400 `AppError`, not a bare 500-mapped `Error`.
- */
 export const CORPUS_NAME_PATTERN = /^[a-zA-Z0-9._-]+$/;
 export const CORPUS_NAME_ERROR =
   'Invalid corpus name: only alphanumeric characters, dots, hyphens, and underscores are allowed';

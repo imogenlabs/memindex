@@ -3,13 +3,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 
-// The Stop hook records the turn's advisor calls only when
-// MEMINDEX_CAPTURE_ADVISOR_CALLS is on, and only in worker runtime: in server
-// runtime it must not reach for a local worker (plan-24 step 4).
-
-// Capture real exports before mock.module mutates the live namespace, then
-// re-register the snapshots in afterAll so these mocks do not leak into later
-// test files (bun's mock.module is process-global; mock.restore() does NOT undo it).
 import * as realSettingsDefaultsManager from '../../../src/shared/SettingsDefaultsManager.js';
 import * as realHookSettings from '../../../src/shared/hook-settings.js';
 import * as realObservedBilling from '../../../src/shared/observed-billing.js';
@@ -44,7 +37,6 @@ mock.module('../../../src/shared/observed-billing.js', () => ({
   detectObservedBilling: () => undefined,
 }));
 
-// Awaited worker calls must stay empty: Stop spools and exits.
 const workerCalls: Array<{ path: string; body: any }> = [];
 mock.module('../../../src/shared/worker-utils.js', () => ({
   ...realWorkerUtilsSnapshot,

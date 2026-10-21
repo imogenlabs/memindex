@@ -56,7 +56,7 @@ class Rate(unittest.TestCase):
         self.assertIsNone(prices.rate("", self.models))
         self.assertIsNone(prices.rate(None, self.models))
         self.assertIsNone(prices.rate("unknown-model-9", self.models))
-        self.assertIsNone(prices.rate("gpt-5-codex", self.models))  # listed but input is null
+        self.assertIsNone(prices.rate("gpt-5-codex", self.models))
 
 
 class Files(unittest.TestCase):
@@ -77,7 +77,7 @@ class Files(unittest.TestCase):
 
     def test_offline_fetch_is_an_error_not_zero(self):
         with self.assertRaises(prices.PriceError):
-            prices.ensure(self.tmp, url="http://127.0.0.1:9/models")  # nothing listens here
+            prices.ensure(self.tmp, url="http://127.0.0.1:9/models")
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "prices.json")))
 
     def test_bad_prices_file(self):

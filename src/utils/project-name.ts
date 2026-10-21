@@ -12,14 +12,6 @@ import { matchProjectEnvironment, parseProjectEnvironments, type ProjectEnvironm
 const CLAUDE_PROJECT_DIR_ENV = 'CLAUDE_PROJECT_DIR';
 const UNKNOWN_PROJECT_NAME = 'unknown-project';
 
-/**
- * Resolve the anchor directory for a Claude Code hook payload: prefer
- * `CLAUDE_PROJECT_DIR` (the directory Claude Code declares for the session) over
- * the raw hook cwd, so SDK/subagent temp cwds never become the project identity
- * (#3437). Returns `null` when neither a declared project dir nor a usable cwd
- * exists. Scoped to the hook adapter boundary — callers that already hold an
- * authoritative cwd (worker, transcript, worktree) must not route through this.
- */
 export function resolveHookProjectPath(cwd: string | null | undefined): string | null {
   const claudeProjectDir = process.env[CLAUDE_PROJECT_DIR_ENV]?.trim();
   if (claudeProjectDir) {
@@ -31,29 +23,14 @@ export function resolveHookProjectPath(cwd: string | null | undefined): string |
   return cwd;
 }
 
-/**
- * Resolve the git repository ROOT for a directory, so a project's name is
- * stable across its subdirectories and worktrees (#2663). Returns the absolute
- * repo-root path, or null when `dir` is not inside a git repo (or git is
- * unavailable). `--show-toplevel` resolves to the working-tree root even when
- * invoked from a worktree or a nested subdirectory.
- */
 function findGitRepoRoot(dir: string): string | null {
   return repoRootFromGit(dir, gitRunSync(dir, ['rev-parse', '--show-toplevel']));
 }
 
-/**
- * The worker asks for the same directory on every tool call and transcript
- * line, and a git process per ask is slow without blocking, so answers are
- * kept briefly and concurrent asks share one git process. A folder that turns
- * into a repository is noticed within the lifetime of an entry. A git that
- * never answers is never kept: the next ask tries again.
- */
 const GIT_ROOT_CACHE_TTL_MS = 30_000;
 const GIT_ROOT_CACHE_MAX_ENTRIES = 500;
 const gitRootCache = new Map<string, { at: number; answer: Promise<{ root: string | null; kept: boolean }> }>();
 
-/** Same lookup without blocking: the worker uses this one. */
 async function findGitRepoRootAsync(dir: string): Promise<string | null> {
   const now = Date.now();
   const cached = gitRootCache.get(dir);
@@ -73,22 +50,12 @@ async function findGitRepoRootAsync(dir: string): Promise<string | null> {
 
 function repoRootFromGit(dir: string, result: GitCommandResult): string | null {
   if (result.status === 0 && result.stdout) return result.stdout;
-  // Not a git repo, git not installed, timed out, or dir does not exist — fall back further.
   logger.debug('PROJECT_NAME', 'git rev-parse failed, falling back to non-git root', { dir }, result.error);
   return null;
 }
 
-/**
- * Explicit memindex project-root markers (#3194, plan-20 step 1). Outside a
- * git repo, the nearest ancestor holding one names the project, so launches
- * from any of its subdirectories share one key. Only explicit memindex files
- * count: generic manifests (package.json, CLAUDE.md, ...) sit in home
- * directories and nested packages, and treating them as roots would silently
- * re-key memory users already have.
- */
 const PROJECT_ROOT_MARKERS = ['.memindex-project', '.memindex.json'] as const;
 
-/** Upper bound on the marker walk; real directory trees are far shallower. */
 const MAX_MARKER_WALK_DEPTH = 64;
 
 function realpathOrSelf(dir: string): string {
@@ -104,12 +71,6 @@ function isWithin(child: string, parent: string): boolean {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
-/**
- * Directories that never name a project. The walk stops before reaching one:
- * a marker in $HOME, TMPDIR or at the filesystem root would collapse every
- * non-git directory below it into a single bucket. Claude's config directory
- * (plugins and marketplaces live there) is excluded entirely.
- */
 function markerWalkStops(): string[] {
   return [homedir(), tmpdir(), CLAUDE_CONFIG_DIR].flatMap(dir => {
     const resolved = path.resolve(dir);
@@ -117,11 +78,6 @@ function markerWalkStops(): string[] {
   });
 }
 
-/**
- * Walk up from `dir` to the nearest ancestor holding a project-root marker.
- * Returns that directory, or null when the walk reaches a stop directory or the
- * filesystem root first.
- */
 function findMarkerProjectRoot(dir: string): string | null {
   const stops = markerWalkStops();
   let current = path.resolve(dir);
@@ -136,7 +92,7 @@ function findMarkerProjectRoot(dir: string): string | null {
     }
     const parent = path.dirname(current);
     if (parent === current) {
-      return null; // filesystem root
+      return null;
     }
     if (PROJECT_ROOT_MARKERS.some(marker => existsSync(path.join(current, marker)))) {
       return current;
@@ -146,7 +102,6 @@ function findMarkerProjectRoot(dir: string): string | null {
   return null;
 }
 
-/** The project name for the directory that names it (git toplevel, marker root, or cwd). */
 function projectNameFromSource(cwd: string, nameSource: string): string {
   const basename = path.basename(nameSource);
 
@@ -170,12 +125,6 @@ function projectNameFromSource(cwd: string, nameSource: string): string {
 
 const PROJECT_NAME_SOURCE_SETTING = 'MEMINDEX_PROJECT_NAME_SOURCE';
 
-/**
- * Identity settings, read live. Hooks are short-lived, but the worker resolves
- * projects for its whole lifetime, and a copy cached at startup would keep
- * writing under the old identity after the user switched modes. Re-parsed only
- * when settings.json changes, so the hot path pays one stat.
- */
 let identitySettingsCache: { mtimeMs: number; settings: SettingsDefaults } | null = null;
 
 function settingsFileMtimeMs(): number {
@@ -189,9 +138,6 @@ function settingsFileMtimeMs(): number {
 function readIdentitySettings(): SettingsDefaults {
   const mtimeMs = settingsFileMtimeMs();
   if (mtimeMs === -1) {
-    // No settings file yet: the defaults. Resolving a project name runs inside
-    // every hook and must never write files, and loadFromFile creates a missing
-    // settings.json (announcing it on stderr). Callers read env overrides first.
     return SettingsDefaultsManager.getAllDefaults();
   }
   if (identitySettingsCache && identitySettingsCache.mtimeMs === mtimeMs) {
@@ -210,11 +156,6 @@ function useGitRemoteProjectNames(): boolean {
 const PROJECT_ENVIRONMENTS_SETTING = 'MEMINDEX_PROJECT_ENVIRONMENTS';
 let environmentsCache: { raw: unknown; environments: ProjectEnvironment[] } | null = null;
 
-/**
- * Named environments (MEMINDEX_PROJECT_ENVIRONMENTS, env wins), read live
- * like the other identity settings and re-parsed only when the raw value
- * changes, so an invalid value warns once rather than on every resolution.
- */
 export function loadProjectEnvironments(): ProjectEnvironment[] {
   const raw = process.env[PROJECT_ENVIRONMENTS_SETTING] ?? readIdentitySettings().MEMINDEX_PROJECT_ENVIRONMENTS;
   if (!environmentsCache || environmentsCache.raw !== raw) {
@@ -223,15 +164,6 @@ export function loadProjectEnvironments(): ProjectEnvironment[] {
   return environmentsCache.environments;
 }
 
-/**
- * Pure parser: turn a git remote URL into an `org/repo` slug. Handles scp-style
- * (`git@host:org/repo.git`, `host:org/repo`) and URL forms
- * (`https://host[:port]/org/repo.git`, `ssh://git@host/org/repo`), with or
- * without a trailing slash or `.git`. Returns the last two path segments, a
- * single segment when that is all there is, or null for an empty URL, a bare
- * host, or a local remote (`file://`, an absolute or relative path): those name
- * a directory on this machine, not a repository identity. Exported for tests.
- */
 export function parseOriginUrlToSlug(url: string): string | null {
   const trimmed = (url ?? '').trim();
   if (!trimmed) return null;
@@ -243,15 +175,12 @@ export function parseOriginUrlToSlug(url: string): string | null {
     || /^[a-z]:[\\/]/i.test(trimmed);
   if (isLocal) return null;
 
-  // Trailing slashes first, then `.git`, so `repo.git/` loses both.
   const cleaned = trimmed.replace(/\/+$/, '').replace(/\.git$/i, '');
   const urlFormMatch = cleaned.match(/^[a-z][a-z0-9+.-]*:\/\/[^/]+\/(.+)$/i);
   const scpFormMatch = urlFormMatch ? null : cleaned.match(/^(?:[^/@\s]+@)?[^:/\s]+:(?!\/\/)(.+)$/);
   const pathPart = urlFormMatch?.[1] ?? scpFormMatch?.[1];
   if (!pathPart) return null;
 
-  // Azure DevOps puts `_git` between the project and the repository
-  // (`dev.azure.com/<org>/<project>/_git/<repo>`); it is not part of the name.
   const segments = pathPart.split('/').filter(segment => segment && segment !== '_git');
   if (segments.length >= 2) return segments.slice(-2).join('/');
   if (segments.length === 1) return segments[0];
@@ -264,13 +193,8 @@ function slugFromRemoteResult(repoRoot: string, result: GitCommandResult): strin
   return null;
 }
 
-/**
- * One `git remote get-url` per repository per process: this runs on the hook
- * and ingest hot path, and a repository's origin rarely changes.
- */
 const remoteSlugByRepoRoot = new Map<string, string | null>();
 
-/** The origin slug for `repoRoot` when git-remote naming is on and one can be derived, else null. */
 function gitRemoteProjectSlug(repoRoot: string): string | null {
   if (!useGitRemoteProjectNames()) return null;
   if (!remoteSlugByRepoRoot.has(repoRoot)) {
@@ -283,7 +207,6 @@ async function gitRemoteProjectSlugAsync(repoRoot: string): Promise<string | nul
   if (!useGitRemoteProjectNames()) return null;
   if (!remoteSlugByRepoRoot.has(repoRoot)) {
     const result = await gitRun(repoRoot, ['remote', 'get-url', 'origin']);
-    // A timeout says nothing about the remote: do not remember it as "none".
     if (isGitTimeout(result)) return null;
     remoteSlugByRepoRoot.set(repoRoot, slugFromRemoteResult(repoRoot, result));
   }
@@ -301,17 +224,11 @@ export function getProjectName(
 
   const expanded = expandHome(cwd, platform);
 
-  // #2737 — an environment the user configured is an explicit declaration of
-  // identity, so it wins over every derived name.
   const environment = matchProjectEnvironment(expanded, loadProjectEnvironments());
   if (environment) {
     return environment;
   }
 
-  // #2663 — inside a repo, the git root names the project so the name is stable
-  // across subdirectories and worktrees (or, opt-in, the origin slug: #2827).
-  // #3194 — outside one, the nearest memindex marker root does; otherwise the
-  // cwd basename.
   const repoRoot = findGitRepoRoot(expanded);
   const slug = repoRoot ? gitRemoteProjectSlug(repoRoot) : null;
   if (slug) {
@@ -321,12 +238,6 @@ export function getProjectName(
   return projectNameFromSource(cwd, nameSource);
 }
 
-/**
- * How a project key was derived: from the folder (git toplevel, worktree or
- * submodule composite, marker root, cwd), from the origin remote's slug
- * (#2827), or from a named environment (#2737). Only a folder-derived key is
- * tied to its checkout, so only its checkout's deletion says anything about it.
- */
 export type ProjectKeySource = 'path' | 'git-remote' | 'environment';
 
 const PROJECT_KEY_SOURCES: readonly ProjectKeySource[] = ['path', 'git-remote', 'environment'];
@@ -339,39 +250,17 @@ export interface ProjectContext {
   primary: string;
   parent: string | null;
   isWorktree: boolean;
-  /** Set when `primary` is a composite key for a submodule (#2842). */
   isSubmodule: boolean;
   allProjects: string[];
-  /** How `primary` was derived. */
   keySource: ProjectKeySource;
 }
 
-/**
- * Build the worktree compound project key from its parent and worktree names.
- *
- * #3641 — Codex CLI puts worktrees at `~/.codex/worktrees/<id>/<repo>`, so the
- * worktree basename equals the repo name and the naive `<parent>/<worktree>`
- * key doubles to `<repo>/<repo>`. That doubled key matches neither session-start
- * injection nor search, so every observation is orphaned. A worktree named after
- * its repo adds no distinguishing information, so collapse the key to the parent
- * name alone. This is the one shared resolver — both getProjectContext and
- * ProcessManager.classifyCwdForRemap call it so the write path and the migration
- * path agree.
- */
 export function buildWorktreeProjectKey(parentProjectName: string, worktreeName: string): string {
   return worktreeName === parentProjectName
     ? parentProjectName
     : `${parentProjectName}/${worktreeName}`;
 }
 
-/**
- * A submodule's key component is its path under the superproject, not its
- * basename: two nested submodules can share a leaf repo name
- * (`outer/alpha/shared` and `outer/beta/shared`), and keying on the basename
- * alone collapses them into one project whose observations overwrite each
- * other. Worktrees keep the basename — they usually live outside the parent
- * tree, where a relative path is meaningless.
- */
 function submoduleLeaf(info: WorktreeInfo, repoRoot: string): string | null {
   if (!info.isSubmodule || !info.parentRepoPath) return null;
   const relative = path.relative(info.parentRepoPath, repoRoot);
@@ -385,18 +274,11 @@ export function getProjectContext(
 ): ProjectContext {
   if (!cwd || cwd.trim() === '') return emptyCwdContext(cwd, platform);
   const expandedCwd = expandHome(cwd, platform);
-  // One git spawn per resolution: the toplevel both names the project and
-  // anchors worktree detection.
   const repoRoot = findGitRepoRoot(expandedCwd);
   const slug = repoRoot ? gitRemoteProjectSlug(repoRoot) : null;
   return buildProjectContext(cwd, expandedCwd, repoRoot, slug);
 }
 
-/**
- * getProjectContext for the worker. Same answer, but git runs asynchronously
- * with a timeout, so a git that hangs costs this one request some time and
- * never freezes the event loop (health checks included).
- */
 export async function getProjectContextAsync(
   cwd: string | null | undefined,
   platform: NodeJS.Platform = process.platform,
@@ -414,27 +296,14 @@ function emptyCwdContext(cwd: string | null | undefined, platform: NodeJS.Platfo
 }
 
 function buildProjectContext(cwd: string, expandedCwd: string, repoRoot: string | null, slug: string | null): ProjectContext {
-  // #3262 — detectWorktree stats `<dir>/.git`, which only exists at the
-  // worktree root, so a session started in a subdirectory must detect from the
-  // toplevel to get the parent/worktree compound key.
   const pathContext = getPathProjectContext(cwd, expandedCwd, repoRoot);
 
-  // #2827 — opt-in: the origin remote's `org/repo` slug names every checkout of
-  // the repository (worktrees share their remotes), survives renaming the folder
-  // and tells same-named repositories apart. The path-mode keys stay readable,
-  // so switching modes never hides memory stored before the switch. Only when a
-  // slug was actually derived: without one, path mode applies unchanged,
-  // worktree compositing included.
   const derivedContext = slug ? withPrimaryKey(pathContext, slug, 'git-remote') : pathContext;
 
-  // #2737 — a configured environment wins over every derived name, and the
-  // derived keys stay readable so memory stored before the environment existed
-  // is not hidden (`project merge` folds it in permanently).
   const environment = matchProjectEnvironment(expandedCwd, loadProjectEnvironments());
   return environment ? withPrimaryKey(derivedContext, environment, 'environment') : derivedContext;
 }
 
-/** Re-key a context to `primary`, keeping every key it already read as a read-only alias. */
 function withPrimaryKey(context: ProjectContext, primary: string, keySource: ProjectKeySource): ProjectContext {
   return {
     primary,
@@ -446,12 +315,6 @@ function withPrimaryKey(context: ProjectContext, primary: string, keySource: Pro
   };
 }
 
-/**
- * The folder-based identity (MEMINDEX_PROJECT_NAME_SOURCE=path), whatever
- * names the checkout now. Worktree and submodule composites only exist in this
- * mode, so worktree adoption works on these keys; every other mode keeps them
- * readable (#2827).
- */
 export function getPathModeProjectContext(
   cwd: string,
   platform: NodeJS.Platform = process.platform,
@@ -460,7 +323,6 @@ export function getPathModeProjectContext(
   return getPathProjectContext(cwd, expandedCwd, findGitRepoRoot(expandedCwd));
 }
 
-/** getPathModeProjectContext for the worker: git runs asynchronously. */
 export async function getPathModeProjectContextAsync(
   cwd: string,
   platform: NodeJS.Platform = process.platform,
@@ -469,7 +331,6 @@ export async function getPathModeProjectContextAsync(
   return getPathProjectContext(cwd, expandedCwd, await findGitRepoRootAsync(expandedCwd));
 }
 
-/** Path-mode identity: git toplevel (worktrees and submodules composite under their parent), marker root, or cwd. */
 function getPathProjectContext(cwd: string, expandedCwd: string, repoRoot: string | null): ProjectContext {
   const markerRoot = repoRoot ? null : findMarkerProjectRoot(expandedCwd);
   const cwdProjectName = projectNameFromSource(cwd, repoRoot ?? markerRoot ?? expandedCwd);
@@ -479,13 +340,6 @@ function getPathProjectContext(cwd: string, expandedCwd: string, repoRoot: strin
 
   if ((worktreeInfo.isWorktree || worktreeInfo.isSubmodule) && worktreeInfo.parentProjectName) {
     const parent = worktreeInfo.parentProjectName;
-    // Keys this checkout's rows may already be stored under, kept readable so a
-    // re-key never hides existing memory; writes use the primary only.
-    // - #2842: before submodules folded into their superproject, a submodule's
-    //   rows were stored under its own leaf name.
-    // - #3641: a worktree named after its repo now writes to the repo itself;
-    //   rows written before sit under the doubled `<repo>/<repo>` key until the
-    //   adoption sweep folds them into the repo (merged_into_project).
     let primary: string;
     let legacyKeys: string[];
     if (worktreeInfo.isSubmodule) {
@@ -505,10 +359,6 @@ function getPathProjectContext(cwd: string, expandedCwd: string, repoRoot: strin
     };
   }
 
-  // A marker re-keys launches from below its root. Keep the key those launches
-  // were stored under before the marker existed (the cwd basename) readable as
-  // an alias, so adding a marker never hides existing memory. Writes use
-  // `primary` only.
   if (markerRoot && path.resolve(markerRoot) !== path.resolve(expandedCwd)) {
     const legacyKey = projectNameFromSource(cwd, expandedCwd);
     if (legacyKey !== cwdProjectName && legacyKey !== UNKNOWN_PROJECT_NAME) {

@@ -37,7 +37,6 @@ function piOwnedInputs(source: string): OwnedFile[] {
     ['TYPEBOX-LICENSE.txt', join(root, 'integrations', 'pi', 'TYPEBOX-LICENSE.txt')],
     ['TYPEBOX-PROVENANCE.json', join(root, 'integrations', 'pi', 'TYPEBOX-PROVENANCE.json')],
   ].map(([name, path]) => ({ name, contents: readFileSync(path) }));
-  // The release build places the same preflighted texts beside the generated bundle.
   for (const file of attributions) {
     if (!readFileSync(join(dirname(source), file.name)).equals(file.contents)) throw new Error('Pi bundle attribution does not match its package source: ' + file.name);
   }
@@ -61,7 +60,6 @@ export function installPiExtension(): number {
     return 1;
   }
   try {
-    // Finish every source read and provenance check before destination mutation.
     replaceOwnedFiles(piExtensionDirectory(), piOwnedInputs(source));
     console.log('Pi extension files installed: ' + piExtensionPath() + '. Restart Pi to load the memory tools.');
     console.log(PI_CAPTURE_GUIDANCE);

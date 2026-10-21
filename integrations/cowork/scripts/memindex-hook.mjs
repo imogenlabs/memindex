@@ -1,24 +1,5 @@
 #!/usr/bin/env node
-// Older AGENT_MEM_* and upstream CLAUDE_MEM_* variables keep working: MEMINDEX_* wins, then AGENT_MEM_*, then CLAUDE_MEM_*.
 for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
-/**
- * memindex-cowork — thin HTTP hook shim for Cowork (Claude app cloud sessions).
- *
- * Local memindex runs a worker service on the user's machine. Cowork containers
- * are ephemeral, so this shim replaces the worker with HTTPS calls to the server you configure:
- *
- *   capture  →  POST {base}/api/hooks/ingest      (raw hook payloads; Pro worker/observer runs server-side)
- *   inject   →  GET  {base}/api/hooks/context     (compiled context block)
- *               fallback: POST {base}/api/mcp     (memory_search via JSON-RPC — works today)
- *
- * Design rule #1: NEVER break the session. Every hook path exits 0 no matter what.
- * Failed ingest posts are spooled to ~/.memindex (0600) and re-flushed on later hook fires.
- *
- * Usage: node memindex-hook.mjs <event>
- *   events: context | session-init | observation | agent-context |
- *           subagent-stop | summarize | session-end
- *   CLI:    search "query" [--limit N] | status
- */
 
 import { readFileSync, appendFileSync, writeFileSync, existsSync, renameSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -26,53 +7,42 @@ import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-// per-user, 0600 — never a shared world-readable temp dir (payloads may hold tool output)
 const SPOOL_DIR = join(homedir(), '.memindex');
 const SPOOL = join(SPOOL_DIR, 'cowork-spool.jsonl');
-const SPOOL_MAX = 200;           // max spooled events kept
-const FIELD_CAP = 16000;         // max chars per big payload field
-const PROMPT_CAP = 4000;         // max chars of user prompt / agent prompt sent
+const SPOOL_MAX = 200;
+const FIELD_CAP = 16000;
+const PROMPT_CAP = 4000;
 const HTTP_TIMEOUT_MS = { fast: 4000, normal: 8000, context: 12000 };
-
-// ---------- config ----------
 
 function loadConfig() {
   let file = {};
   try {
     file = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'config.json'), 'utf8'));
-  } catch { /* no config.json — other sources may still carry it */ }
-  // Explicit server settings may also live in the local settings document.
+  } catch { }
   let local = {};
   try {
     local = JSON.parse(readFileSync(join(process.env.HOME || '', '.memindex', 'settings.json'), 'utf8'));
-  } catch { /* not a memindex host — fine */ }
+  } catch { }
   const pick = (...vals) => vals.find(v => typeof v === 'string' && v.trim()) || '';
   const cfg = {
     apiBase: pick(process.env.CMEM_API_BASE, file.apiBase, local.apiBase).replace(/\/+$/, ''),
     apiKey: pick(process.env.CMEM_API_KEY, file.apiKey, local.apiKey, local.token),
     userId: pick(process.env.CMEM_USER_ID, file.userId, local.userId),
     inject: {
-      sessionStart: file.inject?.sessionStart !== false,   // default on
-      agents: file.inject?.agents !== false,               // default on
+      sessionStart: file.inject?.sessionStart !== false,
+      agents: file.inject?.agents !== false,
       maxChars: Number(file.inject?.maxChars) || 6000
     },
     capture: {
-      // tool names whose payloads are never sent (secrets-ish or pure noise)
       skipTools: Array.isArray(file.capture?.skipTools) ? file.capture.skipTools : [],
-      // memory MCP + this plugin's own calls are always skipped to avoid feedback loops
     }
   };
-  // No server named means nothing to send to: stay inert rather than guess a host.
   if (!cfg.apiBase) cfg.apiKey = '';
   return cfg;
 }
 
 const CFG = loadConfig();
 
-// ---------- project naming ----------
-// ALWAYS automatic — deliberately not a setting (memindex is bigger than this
-// plugin; a manual override here would fork naming and break things downstream).
-// Root Cowork sessions land on cmem_work_root; project folders get cmem_work_<folder>.
 const GENERIC_DIRS = new Set(['', '/', 'root', 'claude', 'user', 'home', 'work', 'workspace', 'tmp', 'uploads', 'outputs']);
 
 function resolveProject(cwd) {
@@ -80,8 +50,6 @@ function resolveProject(cwd) {
   const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
   return 'cmem_work_' + (GENERIC_DIRS.has(slug) ? 'root' : slug);
 }
-
-// ---------- small utils ----------
 
 function readStdin() {
   try {
@@ -97,40 +65,23 @@ function truncate(v, cap) {
   return s.slice(0, cap) + `\n…[memindex truncated ${s.length - cap} chars]`;
 }
 
-// ---------- secret redaction ----------
-// Observations are memory: keep the signal (paths, code, output) but strip
-// anything secret-shaped BEFORE the envelope exists, so neither the ingest
-// POST nor the retry spool ever holds raw credentials. All patterns are
-// single-pass linear regexes over capped input (FIELD_CAP/PROMPT_CAP).
 const REDACTED = '[memindex-redacted]';
 const SECRET_PATTERNS = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, // PEM key blocks
-  /\b(?:Bearer|Basic|Token)[ \t]+[A-Za-z0-9._~+/=-]{16,512}\b/gi,                // auth scheme credentials
-  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,            // JWTs
-  /\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}\b/g,                                         // OpenAI/Anthropic-style keys
-  /\b[sprk]k_(?:live|test)_[A-Za-z0-9]{10,}\b/g,                                 // Stripe-style keys
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,                                             // GitHub tokens
-  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,                                           // GitHub fine-grained PATs
-  /\bglpat-[A-Za-z0-9_-]{20,}\b/g,                                               // GitLab PATs
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,                                           // Slack tokens
-  /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[0-9A-Z]{16}\b/g,               // AWS access key ids
-  /\bAIza[0-9A-Za-z_-]{35}\b/g,                                                  // Google API keys
-  /\bnpm_[A-Za-z0-9]{36}\b/g                                                     // npm tokens
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /\b(?:Bearer|Basic|Token)[ \t]+[A-Za-z0-9._~+/=-]{16,512}\b/gi,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+  /\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}\b/g,
+  /\b[sprk]k_(?:live|test)_[A-Za-z0-9]{10,}\b/g,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
+  /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
+  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
+  /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA|ANVA|AIPA)[0-9A-Z]{16}\b/g,
+  /\bAIza[0-9A-Za-z_-]{35}\b/g,
+  /\bnpm_[A-Za-z0-9]{36}\b/g
 ];
-// `password: …` / `api_key=…` style assignments — keep the key, redact the
-// ENTIRE value through the line or record delimiter (quote, backtick, comma,
-// semicolon, ampersand, newline). No minimum length and spaces allowed inside
-// the value, so short passwords and passphrases with spaces never leak.
 const KEYVALUE_RE = /((?:api[_-]?key|apikey|access[_-]?key|secret[_-]?key|client[_-]?secret|secret|password|passwd|pwd|auth[_-]?token|token|credentials?|private[_-]?key)["']?[ \t]*[:=][ \t]*["']?)(?!\[memindex-redacted\])[^\n\r"'`,;&]+/gi;
-// Cookie/Set-Cookie header values are session credentials whatever the cookie
-// is named (sessionid=…) — redact the whole header value. Same treatment for
-// Authorization headers regardless of scheme (Bearer, Token, ApiKey, custom…)
 const COOKIE_RE = /\b((?:set-)?cookie|(?:proxy-)?authorization)(["']?\s*[:=]\s*["']?)(?!\[memindex-redacted\])[^\n\r"']{4,}/gi;
-// connection-string credentials: scheme://user:password@host → keep scheme+host,
-// redact the ENTIRE userinfo (postgres://, mysql://, redis://, amqp://, …).
-// Userinfo = everything up to the LAST '@' in the URI token, so passwords
-// containing literal '/', ':' or '@' are still fully covered. Only fires when
-// a password colon is present — bare user@ (ssh://git@github.com) is signal.
 const URI_RE = /\b([A-Za-z][A-Za-z0-9+.-]*:\/\/)([^\s"'`]+)/g;
 
 function redactUriCredentials(text) {
@@ -151,15 +102,8 @@ function redactSecrets(s) {
   return out.replace(KEYVALUE_RE, `$1${REDACTED}`);
 }
 
-// memindex's documented privacy convention: <private>…</private> regions are
-// never stored. Same tag list as the local plugin's src/utils/tag-stripping.ts
-// (context/system tags are dropped too so injected blocks don't echo back in).
 const STRIP_TAGS_RE = /<(private|memindex-context|system_instruction|system-instruction|persisted-output|system-reminder)\b[^>]*>[\s\S]*?<\/\1>/g;
 
-// strip privacy-tagged regions → truncate → redact secrets. Tag stripping runs
-// FIRST (on the full serialized value) so truncation can never cut off a
-// closing tag and leak a partial private region. Always emits a string for
-// non-null values so every pass sees the whole payload.
 function clean(v, cap) {
   if (v == null) return v;
   const s = (typeof v === 'string' ? v : JSON.stringify(v)).replace(STRIP_TAGS_RE, '');
@@ -191,8 +135,6 @@ async function http(method, url, body, timeoutMs, headers = {}) {
   }
 }
 
-// ---------- ingest + spool ----------
-
 function envelope(event, payload) {
   return {
     v: 1,
@@ -209,14 +151,11 @@ function spool(env) {
   try {
     mkdirSync(SPOOL_DIR, { recursive: true });
     appendFileSync(SPOOL, JSON.stringify(env) + '\n', { mode: 0o600 });
-  } catch { /* disk issues — drop silently */ }
+  } catch { }
 }
 
 async function flushSpool() {
   if (!existsSync(SPOOL)) return;
-  // claim FIRST, read AFTER: an event appended between a read and the rename
-  // would travel into the claim unread and be deleted with it on success.
-  // The atomic rename means later appenders write only to a fresh spool.
   const claim = SPOOL + '.' + process.pid;
   try { renameSync(SPOOL, claim); } catch { return; }
   let lines;
@@ -227,13 +166,8 @@ async function flushSpool() {
     return;
   }
   if (!lines.length) { try { rmSync(claim, { force: true }); } catch {} return; }
-  // oldest-first replay regardless of file order (a failed-flush merge can
-  // interleave); Array.prototype.sort is stable, so same-second events keep
-  // their file order
   const all = lines.map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean)
     .sort((a, b) => (a.ts || 0) - (b.ts || 0));
-  // bounded send: the oldest SPOOL_MAX go now; any remainder is re-spooled for
-  // the next flush instead of being silently dropped with the claim
   const batch = all.slice(0, SPOOL_MAX);
   const rest = all.slice(SPOOL_MAX);
   try {
@@ -242,20 +176,10 @@ async function flushSpool() {
     for (const env of rest) spool(env);
     try { rmSync(claim, { force: true }); } catch {}
   } catch {
-    // put it back for next time — MERGE, never rename-over: a concurrent hook
-    // may have created a replacement spool while our request was in flight,
-    // and renameSync(claim, SPOOL) would silently drop its events. Order
-    // matters too: the claimed events are OLDER, so drain any replacement
-    // spool onto the claim's tail (old→new) before restoring.
     try {
       const merge = claim + '.merge';
-      // rename is atomic: a concurrent appender either lands in the file
-      // before the move (content travels with it) or creates a fresh spool
       try { renameSync(SPOOL, merge); appendFileSync(claim, readFileSync(merge, 'utf8')); rmSync(merge, { force: true }); } catch {}
       try {
-        // restore without clobbering: wx fails if yet another hook recreated
-        // the spool meanwhile — then append the claim instead (the ts sort at
-        // flush time recovers chronological delivery)
         writeFileSync(SPOOL, readFileSync(claim, 'utf8'), { flag: 'wx', mode: 0o600 });
       } catch {
         appendFileSync(SPOOL, readFileSync(claim, 'utf8'), { mode: 0o600 });
@@ -269,17 +193,15 @@ async function flushSpool() {
 
 async function ingest(event, payload) {
   const env = envelope(event, payload);
-  if (!CFG.apiKey) return;                      // unpaired — inert by design
+  if (!CFG.apiKey) return;
   try {
     const res = await http('POST', `${CFG.apiBase}/api/hooks/ingest`, env, HTTP_TIMEOUT_MS.normal);
-    if (!res.ok && res.status !== 404) spool(env);   // 404 = endpoint not shipped yet; don't spool forever
+    if (!res.ok && res.status !== 404) spool(env);
     else if (res.ok) await flushSpool();
   } catch {
     spool(env);
   }
 }
-
-// ---------- retrieval (context endpoint, MCP fallback) ----------
 
 let mcpSessionId = null;
 
@@ -291,7 +213,6 @@ async function mcpRpc(methodName, params, id) {
     HTTP_TIMEOUT_MS.context, headers);
   const sid = res.headers?.get?.('mcp-session-id');
   if (sid) mcpSessionId = sid;
-  // parse plain JSON or SSE
   let data = null;
   const text = (res.text || '').trim();
   if (text.startsWith('{')) {
@@ -306,33 +227,22 @@ async function mcpRpc(methodName, params, id) {
 }
 
 function viewerPort() {
-  // the worker port lives in memindex's own config (env wins, as in memindex);
-  // the uid formula is only the documented default for installs that never set one
   const envPort = Number(process.env.MEMINDEX_WORKER_PORT);
   if (Number.isFinite(envPort) && envPort > 0) return envPort;
   try {
     const st = JSON.parse(readFileSync(join(process.env.HOME || '', '.memindex', 'settings.json'), 'utf8'));
     const p = Number(st.MEMINDEX_WORKER_PORT ?? st.workerPort ?? st.worker_port ?? st.port ?? (st.worker && st.worker.port));
     if (Number.isFinite(p) && p > 0) return p;
-  } catch { /* no local settings — use default formula */ }
+  } catch { }
   try { return 38700 + ((process.getuid?.() ?? 0) % 100); } catch { return 38700; }
 }
 
-// Local-first: an agent on a machine with a local memindex install never
-// reads remote context; the local hook injects from the local db. An agent
-// with no local install (a Cowork container or remote machine) reads the server.
-// The install is what Claude Code loads: an enabled plugin registered in
-// installed_plugins.json with its hook and worker files. Worker health doesn't
-// decide it, so a cold start or a worker on ::1 or a LAN address still counts.
-// A disabled plugin or an orphaned cache copy doesn't, so those sessions get
-// cloud context instead of no memory.
 function localMemIndexInstalled() {
   const configDir = process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME || '', '.claude');
   let settings = null;
   try {
     settings = JSON.parse(readFileSync(join(configDir, 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
-  } catch { /* missing or unreadable settings: the local launcher treats the plugin as enabled too */ }
-  // The same opt-out the local launcher honors (plugin/scripts/bun-runner.js).
+  } catch { }
   if (settings?.enabledPlugins?.['memindex@memindex'] === false) return false;
   try {
     const registryRaw = readFileSync(join(configDir, 'plugins', 'installed_plugins.json'), 'utf8');
@@ -345,12 +255,9 @@ function localMemIndexInstalled() {
       return existsSync(join(root, 'hooks', 'hooks.json'))
         && existsSync(join(root, 'scripts', 'worker-service.cjs'));
     });
-  } catch { return false; /* no readable registry: nothing is registered */ }
+  } catch { return false; }
 }
 
-// project-scoped wrapper: parses memory_search rows and keeps only this project's.
-// Unparseable/unscopable output is treated as no data — never inject another
-// project's context.
 async function scopedSearch(query, limit, project) {
   const raw = await mcpSearch(query, limit, project);
   if (!raw) return null;
@@ -363,7 +270,6 @@ async function scopedSearch(query, limit, project) {
 }
 
 async function mcpSearch(query, limit, project) {
-  // try a bare tools/call first (stateless servers accept it); init handshake on demand
   const args = project ? { query, limit, project } : { query, limit };
   let r = await mcpRpc('tools/call', { name: 'memory_search', arguments: args }, 2);
   if (!r.ok || r.data?.error) {
@@ -387,10 +293,7 @@ async function mcpSearch(query, limit, project) {
 async function fetchContext(scope, query, cwd) {
   const project = resolveProject(cwd);
   if (!CFG.apiKey) return null;
-  // the query leaves the machine (URL and fallback body): strip <private> regions
-  // and redact secrets first, as every capture path does, then apply the caps below
   query = clean(query, PROMPT_CAP);
-  // 1) purpose-built endpoint (see PRO-ENDPOINT-SPEC) — best quality, Pro compiles the block
   try {
     const url = `${CFG.apiBase}/api/hooks/context?project=${encodeURIComponent(project)}&scope=${scope}` +
       (query ? `&q=${encodeURIComponent(query.slice(0, 500))}` : '');
@@ -399,13 +302,12 @@ async function fetchContext(scope, query, cwd) {
       const j = JSON.parse(res.text);
       if (j?.context) return String(j.context);
     }
-  } catch { /* fall through */ }
-  // 2) fallback: live /api/mcp memory_search, scoped to this project
+  } catch { }
   try {
     const q = query?.slice(0, 300) || `recent work`;
     const text = await scopedSearch(q, 10, project);
     if (text && text.trim()) return text.trim();
-  } catch { /* give up quietly */ }
+  } catch { }
   return null;
 }
 
@@ -420,15 +322,11 @@ function contextBlock(text, cwd) {
   ].join('\n');
 }
 
-// ---------- event handlers ----------
-
 async function onSessionStart(input) {
-  // register the session (fire-and-forget) …
   ingest('session-start', {
     session_id: input.session_id, cwd: input.cwd,
     source: input.source || input.matcher || 'startup'
   }).catch(() => {});
-  // …and inject context
   if (!CFG.inject.sessionStart) return;
   if (!CFG.apiKey) return;
   if (localMemIndexInstalled()) return;
@@ -476,7 +374,7 @@ async function onAgentContext(input) {
   const ti = input.tool_input || {};
   const prompt = typeof ti.prompt === 'string' ? ti.prompt : null;
   if (!prompt) return;
-  if (prompt.includes('<memindex-context')) return;   // already injected upstream
+  if (prompt.includes('<memindex-context')) return;
   if (localMemIndexInstalled()) return;
   const text = await fetchContext('agent', prompt, input.cwd);
   if (!text) return;
@@ -504,12 +402,8 @@ async function onSummarize(input) {
 }
 
 async function onSessionEnd(input) {
-  // cwd matters: the envelope's project is resolved from it. Without it a
-  // spool replay or out-of-tree hook run would misfile the session summary.
   await ingest('session-end', { session_id: input.session_id, cwd: input.cwd, reason: input.reason });
 }
-
-// ---------- CLI (used by the mem-search skill) ----------
 
 async function cliSearch(args) {
   const limitIx = args.indexOf('--limit');
@@ -537,8 +431,6 @@ async function cliStatus() {
   console.log(existsSync(SPOOL) ? `spool    : pending events at ${SPOOL}` : 'spool    : empty');
 }
 
-// ---------- main ----------
-
 const event = process.argv[2] || '';
 const HANDLERS = {
   'context': onSessionStart,
@@ -555,9 +447,9 @@ const HANDLERS = {
     if (event === 'search') return await cliSearch(process.argv.slice(3));
     if (event === 'status') return await cliStatus();
     const handler = HANDLERS[event];
-    if (!handler) return;                 // unknown event — inert
+    if (!handler) return;
     const input = readStdin();
     await handler(input);
-  } catch { /* rule #1: never break the session */ }
+  } catch { }
   process.exit(0);
 })();

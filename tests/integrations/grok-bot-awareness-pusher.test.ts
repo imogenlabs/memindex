@@ -75,7 +75,6 @@ describe('Grok Bot awareness pusher', () => {
     }), now);
     expect(long.startsWith('- 2026-09-09 [awareness] decision — «')).toBe(true);
     expect(long.length).toBe(500);
-    // Cut inside the fence: the close always survives truncation.
     expect(long.endsWith('…»')).toBe(true);
   });
 

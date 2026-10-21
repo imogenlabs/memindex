@@ -12,8 +12,6 @@ import {
 } from '../../src/shared/observer-health.js';
 import type { ConversationMessage } from '../../src/services/worker-types.js';
 
-// Expose the protected query() so a model-unavailable reply can be driven
-// without the full session machinery.
 class TestOpenRouterProvider extends OpenRouterProvider {
   run(history: ConversationMessage[], config: { apiKey: string; model: string; fallbackModels: string[]; apiUrl: string }) {
     return (this as any).query(history, config);
@@ -22,7 +20,6 @@ class TestOpenRouterProvider extends OpenRouterProvider {
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const RETIRED_MODEL = 'xiaomi/mimo-v2-flash:free';
-// The exact reply the #3659 reporter's observer failed on, 184 times in a row.
 const RETIRED_MODEL_MESSAGE = 'This model has been deprecated. It is recommended to migrate to xiaomi/mimo-v2.5';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -69,8 +66,6 @@ describe('OpenRouter model unavailable (#3659)', () => {
     expect(error.message).toContain('It is recommended to migrate to xiaomi/mimo-v2.5');
     expect(error.action).toContain('MEMINDEX_OPENROUTER_MODEL');
     expect(error.url).toBe('https://openrouter.ai/models');
-    // One request, for the model the user configured: nothing is retried and
-    // no other model is silently substituted.
     expect(requestedModels).toEqual([RETIRED_MODEL]);
   });
 
@@ -108,7 +103,6 @@ describe('OpenRouter model unavailable (#3659)', () => {
       const error = await queryError(RETIRED_MODEL);
       const healthPath = join(dataDir, 'observer-health.json');
 
-      // SessionRoutes records every classified generator failure this way.
       for (let i = 0; i < OBSERVER_UNHEALTHY_FAILURE_THRESHOLD; i++) {
         recordObserverFailure('openrouter', {
           message: error.message,
@@ -125,8 +119,6 @@ describe('OpenRouter model unavailable (#3659)', () => {
       expect(warning).toContain('What to do: Set MEMINDEX_OPENROUTER_MODEL in ~/.memindex/settings.json');
       expect(warning).toContain('Link: https://openrouter.ai/models');
       expect(warning).not.toContain('spend limit');
-      // Every restarted generator asks for the same retired model, so the
-      // warning must not send the user to the restart link.
       expect(warning).toContain('Restarting will NOT help here');
       expect(warning).not.toContain('Click to restart');
       expect(warning).not.toContain('npx memindex restart');

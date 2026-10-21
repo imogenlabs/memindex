@@ -13,12 +13,11 @@ import re
 
 from .period import PT
 
-# copied from weekly_report.py:65
 SHIP_RE = re.compile(r"\b(merged|published|released|shipped|npm publish|tagged v?\d|publish complete|committed)\b", re.I)
-SHIP_TYPES = ("feature", "bugfix", "change")   # weekly_report.py:74
-COMPLETED_MIN_LEN = 20                         # weekly_report.py:79
-LOCAL = "local"                                # origin_device_id NULL = this device (SessionStore.ts:574-579)
-PROMPT_CHARS = 1000                            # prompt text is only used for keyword rules and the 80-char loop check
+SHIP_TYPES = ("feature", "bugfix", "change")
+COMPLETED_MIN_LEN = 20
+LOCAL = "local"
+PROMPT_CHARS = 1000
 
 SESSION_COLS = ("id", "content_session_id", "memory_session_id", "project", "platform_source", "user_prompt",
                 "started_at_epoch", "completed_at_epoch", "status", "custom_title", "observed_model", "observed_billing")
@@ -56,7 +55,7 @@ def load_sessions(db, scope):
     cols = ", ".join(SESSION_COLS)
     if scope.kind == "session":
         sql, args = f"select {cols} from sdk_sessions where content_session_id=?", (scope.session,)
-    elif scope.kind == "project":   # a project and its worktrees (`<repo>/<worktree>`, src/utils/project-name.ts:100-125)
+    elif scope.kind == "project":
         sql, args = (f"select {cols} from sdk_sessions where started_at_epoch>=? and started_at_epoch<? and (project=? or project like ?)",
                      (scope.S, scope.E, scope.project, scope.project + "/%"))
     else:
@@ -78,7 +77,6 @@ def _rows(db, table, cols, scope, id_col, ids):
 
 
 def new_evidence():
-    # shape copied from weekly_report.py:63-64, plus ids / completed text / ship (id, title) pairs
     return dict(obs=0, types=collections.Counter(), obs_tok=0, obs_tok_dedup=0, obs_cost_x1e6=0, models=set(), sums=0,
                 completed_sums=0, completed_text=None, prompts=[], stamps=[], ship_titles=[], ship_ids=[], text=[],
                 obs_ids=[], sum_ids=[], devices=set())
@@ -90,47 +88,45 @@ def load_evidence(db, scope, sess, observer_rate):
     observer_rate(model) -> input USD/MTok or None; the observer cost is accumulated in integer
     micro-dollars, deduped on (memory_session_id, created_at_epoch, discovery_tokens) (:70-73).
     Returns (ev, devices, counts) where devices = {device_id: label} in first-seen order."""
-    bycs = {v["content_session_id"]: k for k, v in sess.items()}                     # :47
+    bycs = {v["content_session_id"]: k for k, v in sess.items()}
     mids = list(sess) if scope.kind == "session" else None
     csids = [v["content_session_id"] for v in sess.values()] if scope.kind == "session" else None
     ev = collections.defaultdict(new_evidence)
-    first_seen = {}                                                                   # device_id -> first epoch
+    first_seen = {}
     seen_reply = set(); observer_unpriced = collections.Counter(); counts = collections.Counter()
 
     def in_scope(m):
-        return scope.kind != "project" or m in sess                                  # project runs: other projects' rows never enter the metadata
+        return scope.kind != "project" or m in sess
 
     def dev(m, device_id, t):
         d = device_id or LOCAL
         if d not in first_seen or t < first_seen[d]: first_seen[d] = t
         if m is not None: ev[m]["devices"].add(d)
 
-    # observer (note-taker) cost only: discovery_tokens are the observer model's own tokens, deduped below, never agent cost
-    for o in _rows(db, "observations", ("id", "memory_session_id", "project", "type", "title", "discovery_tokens",   # observer tokens
+    for o in _rows(db, "observations", ("id", "memory_session_id", "project", "type", "title", "discovery_tokens",
                                         "created_at_epoch", "generated_by_model", "origin_device_id"), scope, "memory_session_id", mids or ()):
         m = o["memory_session_id"]
         if not in_scope(m): continue
         counts["observations"] += 1; e = ev[m]
         e["obs"] += 1; e["types"][o["type"]] += 1; e["obs_ids"].append(o["id"])
-        e["obs_tok"] += o["discovery_tokens"] or 0; e["models"].add(o["generated_by_model"]); e["stamps"].append(o["created_at_epoch"])   # observer tokens
-        key = (m, o["created_at_epoch"], o["discovery_tokens"])                       # :70 observer dedup key
+        e["obs_tok"] += o["discovery_tokens"] or 0; e["models"].add(o["generated_by_model"]); e["stamps"].append(o["created_at_epoch"])
+        key = (m, o["created_at_epoch"], o["discovery_tokens"])
         if key not in seen_reply:
             seen_reply.add(key); tok = o["discovery_tokens"] or 0; e["obs_tok_dedup"] += tok
-            r = observer_rate(o["generated_by_model"])                                 # :72-73, priced at the input rate only
+            r = observer_rate(o["generated_by_model"])
             if r is None: observer_unpriced[o["generated_by_model"]] += tok
             else: e["obs_cost_x1e6"] += int(round(tok * r))
-        if o["type"] in SHIP_TYPES and SHIP_RE.search(o["title"] or ""):              # :74-75
+        if o["type"] in SHIP_TYPES and SHIP_RE.search(o["title"] or ""):
             e["ship_titles"].append(o["title"]); e["ship_ids"].append(o["id"])
         e["text"].append(o["title"] or "")
         dev(m, o["origin_device_id"], o["created_at_epoch"])
-    # observer tokens on summaries (note-taker), same dedup rule
-    for s_ in _rows(db, "session_summaries", ("id", "memory_session_id", "request", "completed", "discovery_tokens",   # observer tokens
+    for s_ in _rows(db, "session_summaries", ("id", "memory_session_id", "request", "completed", "discovery_tokens",
                                              "created_at_epoch", "origin_device_id"), scope, "memory_session_id", mids or ()):
         m = s_["memory_session_id"]
         if not in_scope(m): continue
         counts["summaries"] += 1; e = ev[m]
         e["sums"] += 1; e["sum_ids"].append(s_["id"]); e["stamps"].append(s_["created_at_epoch"])
-        if s_["completed"] and len(s_["completed"]) > COMPLETED_MIN_LEN:                # :79
+        if s_["completed"] and len(s_["completed"]) > COMPLETED_MIN_LEN:
             e["completed_sums"] += 1
             if e["completed_text"] is None: e["completed_text"] = s_["completed"]
         e["text"].append((s_["request"] or "") + " " + (s_["completed"] or ""))
@@ -147,7 +143,6 @@ def load_evidence(db, scope, sess, observer_rate):
         if not in_scope(m): continue
         counts["tool_uses"] += 1
         if m: ev[m]["stamps"].append(t["created_at_epoch"])
-    # device labels: local first, then remote-N in first-seen order (never the UUID)
     labels = {LOCAL: LOCAL}; n = 0
     for d, _ in sorted(first_seen.items(), key=lambda kv: kv[1]):
         if d != LOCAL: n += 1; labels[d] = f"remote-{n}"
@@ -161,5 +156,5 @@ def join_transcripts(rows, sess):
     by_session = collections.defaultdict(list)
     for r in rows: by_session[r["session"]].append(r)
     matched = {bycs[cs]: rs for cs, rs in by_session.items() if cs in bycs}
-    unmatched = {cs: rs for cs, rs in by_session.items() if cs not in bycs}           # :151-156
+    unmatched = {cs: rs for cs, rs in by_session.items() if cs not in bycs}
     return matched, unmatched

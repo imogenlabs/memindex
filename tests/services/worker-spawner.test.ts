@@ -9,15 +9,6 @@ import * as realWorkerSpawnGate from '../../src/shared/worker-spawn-gate.js';
 import * as realPortReclaim from '../../src/shared/port-reclaim.js';
 import * as realCliTelemetry from '../../src/services/telemetry/cli-telemetry.js';
 
-/**
- * The whole suite runs in one bun process and `mock.module` mutates the shared
- * module registry, so the stubs below leak into every test file that loads
- * after this one (tests/infrastructure/{health-monitor,process-manager}.test.ts
- * import the same modules via src/services/infrastructure/index.js and would
- * silently exercise these fakes). Snapshot the real namespaces before the mocks
- * are installed and put them back in afterAll — same pattern as
- * tests/shared/worker-utils-version-recycle.test.ts.
- */
 const realProcessManagerSnapshot = { ...realProcessManager };
 const realHealthMonitorSnapshot = { ...realHealthMonitor };
 const realWorkerSpawnGateSnapshot = { ...realWorkerSpawnGate };
@@ -45,11 +36,6 @@ const spawnGate = {
   releaseSpawnLock: mock(() => {}),
 };
 
-// port-reclaim must be stubbed like the rest of the module graph: its
-// production implementation shells out to netstat/Get-CimInstance/taskkill,
-// which would run for real inside the "port in use" branch of every test
-// below. The ghost-recovery behavior itself has dedicated unit coverage in
-// tests/shared/port-reclaim.test.ts and a Windows integration gate.
 const portReclaim = {
   reclaimGhostListeningPort: mock(async () => ({
     reclaimed: false,
@@ -63,8 +49,6 @@ mock.module('../../src/services/infrastructure/HealthMonitor.js', () => healthMo
 mock.module('../../src/shared/worker-spawn-gate.js', () => spawnGate);
 mock.module('../../src/shared/port-reclaim.js', () => portReclaim);
 
-// The boot-failure path (#3557) emits worker_start_failed; capture it instead
-// of sending it, and keep its durable markers in a throwaway data dir.
 const realCliTelemetrySnapshot = { ...realCliTelemetry };
 const cliTelemetry = {
   captureCliEvent: mock(async (_event: string, _props?: Record<string, unknown>) => {}),
@@ -134,8 +118,6 @@ function resetMocks(): void {
   spawnGate.acquireSpawnLock.mockReturnValue(true);
   spawnGate.releaseSpawnLock.mockReset();
   cliTelemetry.captureCliEvent.mockClear();
-  // The spawner reads MEMINDEX_DATA_DIR at call time, so point it at the
-  // throwaway tree for every test (another suite file may have changed it).
   process.env.MEMINDEX_DATA_DIR = TEST_DATA_DIR;
   rmSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'), { force: true });
 }
@@ -216,8 +198,6 @@ describe('ensureWorkerStarted startup readiness', () => {
     expect(healthMonitor.waitForHealth).toHaveBeenCalledWith(39004, 1000);
     expect(healthMonitor.waitForReadiness).toHaveBeenCalledWith(39004, HOOK_TIMEOUTS.READINESS_WAIT);
     expect(processManager.touchPidFile).not.toHaveBeenCalled();
-    // A worker we spawned that died after boot leaves a durable marker and a
-    // boot-failure event (#3557); no reproduced crash → the neutral category.
     expect(existsSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'))).toBe(true);
     expect(cliTelemetry.captureCliEvent).toHaveBeenCalledWith(
       'worker_start_failed',
@@ -241,8 +221,6 @@ describe('ensureWorkerStarted startup readiness', () => {
   });
 
   it('reports a port the system will not bind as a boot failure with its errno, without spawning', async () => {
-    // #3219 read EACCES / EADDRNOTAVAIL as "in use": this path waited for
-    // health, tried a reclaim, and returned dead with no marker and no event.
     resetMocks();
     healthMonitor.probePortBind.mockResolvedValue({ occupancy: 'unbindable', bindErrorCode: 'EACCES' });
 
@@ -279,8 +257,6 @@ describe('ensureWorkerStarted startup readiness', () => {
     expect(result).toBe('dead');
     expect(processManager.spawnDaemon).not.toHaveBeenCalled();
     expect(processManager.touchPidFile).not.toHaveBeenCalled();
-    // The spawn-lock holder owns the failure record; the loser must not
-    // double-write it.
     expect(cliTelemetry.captureCliEvent).not.toHaveBeenCalled();
     expect(existsSync(join(TEST_DATA_DIR, 'CAPTURE_BROKEN'))).toBe(false);
   });
@@ -309,8 +285,6 @@ describe('ensureWorkerStarted startup readiness', () => {
 
     const result = await ensureWorkerStarted(39008, import.meta.filename);
 
-    // The ghost is gone, so the launcher must NOT give up: it proceeds to the
-    // spawn path like a free port would.
     expect(result).toBe('ready');
     expect(portReclaim.reclaimGhostListeningPort).toHaveBeenCalledWith(39008);
     expect(processManager.spawnDaemon).toHaveBeenCalledTimes(1);
@@ -346,19 +320,15 @@ describe('ensureWorkerStarted startup readiness', () => {
 
   it('clears a live PID that never answers health and spawns when nothing holds the port (#3224)', async () => {
     resetMocks();
-    // A reused PID: the process is alive, but no worker answers and the port is free.
     processManager.cleanStalePidFile.mockReturnValue('alive');
     processManager.readPidFile.mockReturnValue({ pid: 4242, port: 39011, startedAt: '2026-09-30T00:00:00.000Z' });
     healthMonitor.waitForReadiness
-      .mockResolvedValueOnce(false) // waiting on the live PID
-      .mockResolvedValueOnce(true); // the freshly spawned worker
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
 
     const result = await ensureWorkerStarted(39011, import.meta.filename);
 
-    // Before #3224 this returned 'warming' forever and never spawned.
     expect(result).toBe('ready');
-    // Owner-checked: only the pid judged silent is cleared, so a PID file a
-    // restart successor wrote after the port check survives.
     expect(processManager.removePidFileIfOwner).toHaveBeenCalledTimes(1);
     expect(processManager.removePidFileIfOwner).toHaveBeenCalledWith(4242);
     expect(processManager.spawnDaemon).toHaveBeenCalledTimes(1);
@@ -366,7 +336,6 @@ describe('ensureWorkerStarted startup readiness', () => {
 
   it('keeps the PID file as reclaim evidence when a live-but-silent worker holds the port (#3224)', async () => {
     resetMocks();
-    // A wedged worker of ours: alive, holding the port, never answering health.
     processManager.cleanStalePidFile.mockReturnValue('alive');
     healthMonitor.isPortInUse.mockResolvedValue(true);
     healthMonitor.waitForReadiness
@@ -381,8 +350,6 @@ describe('ensureWorkerStarted startup readiness', () => {
 
     expect(result).toBe('ready');
     expect(portReclaim.reclaimGhostListeningPort).toHaveBeenCalledWith(39012);
-    // The reclaim proves ownership through the PID file, so it must still be
-    // there when the reclaim runs.
     expect(processManager.removePidFileIfOwner).not.toHaveBeenCalled();
     expect(processManager.spawnDaemon).toHaveBeenCalledTimes(1);
   });
@@ -413,13 +380,6 @@ describe('ensureWorkerStarted validation guards', () => {
   });
 });
 
-/**
- * plan-15 step 7 (#2996): the Windows spawn cooldown is keyed to evidence, not
- * time. Only a worker this launcher started that provably crashed on boot (or
- * a launch that failed outright) cools later launchers down; a port-bound
- * failure, a lost spawn lock or an unexplained exit leaves the next launcher
- * free to retry at once. The marker is Windows-only, so the platform is faked.
- */
 describe('Windows spawn cooldown keyed to a proven boot crash (plan-15 step 7)', () => {
   const originalPlatform = process.platform;
   const originalDataDir = process.env.MEMINDEX_DATA_DIR;
@@ -449,7 +409,6 @@ describe('Windows spawn cooldown keyed to a proven boot crash (plan-15 step 7)',
     expect(existsSync(marker())).toBe(true);
     expect(processManager.spawnDaemon).toHaveBeenCalledTimes(1);
 
-    // The next launcher inside the window stands down, and still says why.
     expect(await ensureWorkerStarted(39101, import.meta.filename)).toBe('dead');
     expect(processManager.spawnDaemon).toHaveBeenCalledTimes(1);
     expect(getLastWorkerBootFailure()).toBe('SyntaxError: bad bundle');
@@ -504,11 +463,6 @@ describe('Windows spawn cooldown keyed to a proven boot crash (plan-15 step 7)',
   });
 });
 
-/**
- * MEMINDEX_WORKER_AUTOSTART=false (#2828): the MCP server and `start` report
- * on an externally managed worker but never launch, reclaim or clean up after
- * one. Read from settings.json at call time, so each test writes its own.
- */
 describe('ensureWorkerStarted with MEMINDEX_WORKER_AUTOSTART=false', () => {
   const originalDataDir = process.env.MEMINDEX_DATA_DIR;
   let dataDir: string;
