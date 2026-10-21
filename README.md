@@ -58,9 +58,8 @@ The website is maintained separately in the private `imogenlabs/memindex-cloud` 
 
 - `.agents/` — Local plugin marketplace registration used by agent installers.
 - `.claude-plugin/` — Claude Code plugin and marketplace manifests.
-- `.claude/` — Maintainer commands, permissions and release skill.
+- `.claude/` — Maintainer commands and release skill.
 - `.codex-plugin/` — Codex plugin manifest pointing to shared hooks, skills and search tools.
-- `.codex/` — Maintainer workspace MCP configuration with machine-specific paths.
 - `.cursor-plugin/` — Marketplace entries for the separate Cursor and Grok Bot plugins.
 - `.github/` — CI, npm release and Windows workflows, plus workflow lint configuration.
 - `.grok-plugin/` — Grok Bot plugin manifest pointing to its skills and search configuration.
@@ -78,7 +77,7 @@ The website is maintained separately in the private `imogenlabs/memindex-cloud` 
 - `integrations/openclaw/` — OpenClaw memory integration, installers, skills and tests.
 - `integrations/pi/` — Pi extension license and provenance files required by its bundle and installer.
 - `plugin/` — Distributed hooks, built scripts, viewer, skills and observation modes.
-- `scripts/` — Build, release, safety checks, maintenance commands and data-generation tools.
+- `scripts/` — Build, release, safety checks and maintenance commands.
 - `src/` — Worker, server, command line, agent integrations and viewer source.
 - `tests/` — Automated regression tests, test helpers and isolated fixtures.
 - `vitest/` — Focused local-worker authorization and installer regression tests.
@@ -92,7 +91,7 @@ Root files are kept for these purposes:
 - `tsconfig.json`, `bunfig.toml` and `vitest.config.ts` — Compiler and test runner configuration.
 - `docker-compose.yml` — Local server container stack; test overlays live in `docker/`.
 - `.gitignore`, `.gitattributes`, `.dockerignore` and `.npmignore` — Source, container and package file boundaries.
-- `.npmrc` and `.markdownlint.json` — Package manager and Markdown lint settings.
+- `.npmrc` — Package manager settings.
 
 `.git/` is Git's local metadata and `node_modules/` holds installed dependencies;
 neither is tracked product source. Build output such as `dist/` is generated.
