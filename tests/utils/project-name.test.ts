@@ -527,23 +527,23 @@ describe('getProjectContext', () => {
 
 describe('parseOriginUrlToSlug — MEMINDEX_PROJECT_NAME_SOURCE=git-remote', () => {
   it('parses scp-style ssh URLs', () => {
-    expect(parseOriginUrlToSlug('git@github.com:thedotmack/claude-mem.git')).toBe('thedotmack/claude-mem');
+    expect(parseOriginUrlToSlug('git@github.com:acme/sample-project.git')).toBe('acme/sample-project');
   });
 
   it('parses https URLs', () => {
-    expect(parseOriginUrlToSlug('https://github.com/thedotmack/claude-mem.git')).toBe('thedotmack/claude-mem');
+    expect(parseOriginUrlToSlug('https://github.com/acme/sample-project.git')).toBe('acme/sample-project');
   });
 
   it('parses ssh:// URLs', () => {
-    expect(parseOriginUrlToSlug('ssh://git@github.com/thedotmack/claude-mem.git')).toBe('thedotmack/claude-mem');
+    expect(parseOriginUrlToSlug('ssh://git@github.com/acme/sample-project.git')).toBe('acme/sample-project');
   });
 
   it('tolerates a missing .git suffix', () => {
-    expect(parseOriginUrlToSlug('https://github.com/thedotmack/claude-mem')).toBe('thedotmack/claude-mem');
+    expect(parseOriginUrlToSlug('https://github.com/acme/sample-project')).toBe('acme/sample-project');
   });
 
   it('tolerates a trailing slash', () => {
-    expect(parseOriginUrlToSlug('https://github.com/thedotmack/claude-mem/')).toBe('thedotmack/claude-mem');
+    expect(parseOriginUrlToSlug('https://github.com/acme/sample-project/')).toBe('acme/sample-project');
   });
 
   it('strips the trailing slash before .git, so repo.git/ loses both', () => {

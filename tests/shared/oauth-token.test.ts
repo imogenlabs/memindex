@@ -345,8 +345,8 @@ describe('resolveEffectiveClaudeConfigDir (#2753)', () => {
   // expanded absolute-path form — otherwise deriveMacKeychainServiceName
   // hashes the literal tilde string and never matches the real keychain entry.
   it('expands a leading ~ to the same effective dir as the equivalent absolute path', () => {
-    const absolute = join(homedir(), '.ccs', 'instances', 'nyeq50');
-    const tilde = '~/.ccs/instances/nyeq50';
+    const absolute = join(homedir(), '.ccs', 'instances', 'epsilon');
+    const tilde = '~/.ccs/instances/epsilon';
 
     const resolvedFromTilde = resolveEffectiveClaudeConfigDir(tilde);
     const resolvedFromAbsolute = resolveEffectiveClaudeConfigDir(absolute);
@@ -361,8 +361,8 @@ describe('resolveEffectiveClaudeConfigDir (#2753)', () => {
   });
 
   it('expands a padded "~/..." setting value (trim then expand, not expand then trim)', () => {
-    const absolute = join(homedir(), '.ccs', 'instances', 'nyeq50');
-    expect(resolveEffectiveClaudeConfigDir('  ~/.ccs/instances/nyeq50  ')).toBe(absolute);
+    const absolute = join(homedir(), '.ccs', 'instances', 'epsilon');
+    expect(resolveEffectiveClaudeConfigDir('  ~/.ccs/instances/epsilon  ')).toBe(absolute);
   });
 
   // Round 3 fix: a trailing separator must not survive into the effective
@@ -387,7 +387,7 @@ describe('resolveEffectiveClaudeConfigDir (#2753)', () => {
   });
 
   it('strips a trailing separator so an instance dir with a trailing slash matches its no-slash suffix', () => {
-    const noSlash = '/Users/matthewdnye/.ccs/instances/iveg50';
+    const noSlash = '/Users/fixture/.ccs/instances/alpha';
     const withSlash = `${noSlash}/`;
     const resolvedNoSlash = resolveEffectiveClaudeConfigDir(noSlash);
     const resolvedWithSlash = resolveEffectiveClaudeConfigDir(withSlash);
@@ -399,30 +399,26 @@ describe('resolveEffectiveClaudeConfigDir (#2753)', () => {
 });
 
 /**
- * #2753 — deriveMacKeychainServiceName suffix-derivation table, empirically
- * verified 2026-09-06 on the Mac Studio (see the task background): Claude
- * Code stores per-config-dir credentials under
- * 'Claude Code-credentials-<sha256(configDirPath)[:8]>' for every config dir
- * other than the literal default (~/.claude), which stays unsuffixed. These
- * are pure sha256-of-a-literal-string computations — deterministic on any
- * machine regardless of its actual $HOME, so the hardcoded Studio paths
- * below are a legitimate portable fixture, not an environment dependency.
+ * #2753 — explicit config directories use a keychain service name suffixed
+ * with the first eight hex characters of sha256(NFC configDirPath).
+ * These synthetic absolute paths make the expected hashes independent of
+ * the host's home directory. The default profile remains unsuffixed.
  */
 describe('deriveMacKeychainServiceName (#2753) — suffix-derivation table', () => {
   it('returns the bare "Claude Code-credentials" for the literal default config dir', () => {
     expect(deriveMacKeychainServiceName({ configDir: DEFAULT_CLAUDE_CONFIG_DIR, explicitConfigDir: false })).toBe('Claude Code-credentials');
   });
 
-  const studioTable: Array<{ instance: string; configDir: string; suffix: string }> = [
-    { instance: 'iveg50', configDir: '/Users/matthewdnye/.ccs/instances/iveg50', suffix: 'faf0d083' },
-    { instance: 'nyem50', configDir: '/Users/matthewdnye/.ccs/instances/nyem50', suffix: '7034a92a' },
-    { instance: 'qcom50', configDir: '/Users/matthewdnye/.ccs/instances/qcom50', suffix: '8bb48066' },
-    { instance: 'flee50', configDir: '/Users/matthewdnye/.ccs/instances/flee50', suffix: '53f0e97f' },
-    { instance: 'nyeq50', configDir: '/Users/matthewdnye/.ccs/instances/nyeq50', suffix: 'e38871d4' },
-    { instance: 'repl00', configDir: '/Users/matthewdnye/.ccs/instances/repl00', suffix: '2e1325ac' },
+  const syntheticPathTable: Array<{ instance: string; configDir: string; suffix: string }> = [
+    { instance: 'alpha', configDir: '/Users/fixture/.ccs/instances/alpha', suffix: 'b5a8552a' },
+    { instance: 'beta', configDir: '/Users/fixture/.ccs/instances/beta', suffix: '3015b83d' },
+    { instance: 'gamma', configDir: '/Users/fixture/.ccs/instances/gamma', suffix: '7b7d706d' },
+    { instance: 'delta', configDir: '/Users/fixture/.ccs/instances/delta', suffix: '68589e81' },
+    { instance: 'epsilon', configDir: '/Users/fixture/.ccs/instances/epsilon', suffix: '3b97a396' },
+    { instance: 'zeta', configDir: '/Users/fixture/.ccs/instances/zeta', suffix: '0f9aecd2' },
   ];
 
-  for (const { instance, configDir, suffix } of studioTable) {
+  for (const { instance, configDir, suffix } of syntheticPathTable) {
     it(`suffixes ${instance} (${configDir}) as "Claude Code-credentials-${suffix}"`, () => {
       expect(deriveMacKeychainServiceName({ configDir, explicitConfigDir: true })).toBe(`Claude Code-credentials-${suffix}`);
     });
@@ -509,7 +505,7 @@ describe('resolveClaudeCredentialProfile (#4149)', () => {
 describe('readMacOsKeychain with an injected execImpl (#2753)', () => {
   it('the default service name returns absent while a per-config-dir suffixed service name returns present ("default item empty, instance item valid")', async () => {
     const instanceServiceName = deriveMacKeychainServiceName({
-      configDir: '/Users/matthewdnye/.ccs/instances/iveg50',
+      configDir: '/Users/fixture/.ccs/instances/alpha',
       explicitConfigDir: true,
     });
     const futureExpiresAt = Date.now() + 60 * 60 * 1000;
@@ -595,7 +591,7 @@ describe('readClaudeOAuthToken (#2753) — darwin dispatch wires the derived ser
   }
 
   it('passes deriveMacKeychainServiceName(effectiveConfigDir) through — not the bare default — when the setting is non-empty', async () => {
-    const instanceConfigDir = '/Users/matthewdnye/.ccs/instances/iveg50';
+    const instanceConfigDir = '/Users/fixture/.ccs/instances/alpha';
     stubSettingsFile(instanceConfigDir);
     const expectedServiceName = deriveMacKeychainServiceName(resolveClaudeCredentialProfile(instanceConfigDir));
     expect(expectedServiceName).not.toBe('Claude Code-credentials');
@@ -624,10 +620,9 @@ describe('readClaudeOAuthToken (#2753) — darwin dispatch wires the derived ser
     // NOT hardcoded to the bare 'Claude Code-credentials': CLAUDE_CONFIG_DIR
     // is frozen at module load from process.env.CLAUDE_CONFIG_DIR (or the
     // default), and this suite itself may be running under a non-default
-    // CCS-instance config dir (e.g. iveg50) — exactly the "fleet" scenario
-    // the critical finding warned a silent regression would hit hardest. The
-    // expected value must track whatever this process's own CLAUDE_CONFIG_DIR
-    // actually is, the same way resolveEffectiveClaudeConfigDir's own
+    // CCS-instance config dir (e.g. alpha). The expected value must track
+    // whatever this process's own CLAUDE_CONFIG_DIR actually is, the same
+    // way resolveEffectiveClaudeConfigDir's own
     // fall-through tests do above.
     const expectedServiceName = deriveMacKeychainServiceName(resolveClaudeCredentialProfile(''));
 

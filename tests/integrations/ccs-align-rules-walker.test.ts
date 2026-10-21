@@ -49,13 +49,13 @@ describe('CCS Align Phase 2 — rules walker', () => {
   it('detects SHADOW_HOUSE when a leaf file duplicates a house line', () => {
     const root = tempRoot();
     const housePath = writeFile(root, 'house/profile.txt', [
-      'Always address the human as Alex.',
+      'Record each decision with its context.',
       'Never delete observation history.',
       'Timestamps belong on facts, not headers.',
     ].join('\n'));
 
     const seatPath = writeFile(root, 'seat/agent-1/rules.md', [
-      'Always address the human as Alex.',
+      'Record each decision with its context.',
       'Some agent-specific rule here.',
       'Never delete observation history.',
     ].join('\n'));
@@ -72,7 +72,7 @@ describe('CCS Align Phase 2 — rules walker', () => {
     const result = walkRules(config, now);
     const shadows = result.conflicts.filter(c => c.code === 'SHADOW_HOUSE');
     expect(shadows.length).toBeGreaterThanOrEqual(2);
-    expect(shadows.some(c => c.line.includes('Always address the human as Alex.'))).toBe(true);
+    expect(shadows.some(c => c.line.includes('Record each decision with its context.'))).toBe(true);
     expect(shadows.some(c => c.line.includes('Never delete observation history.'))).toBe(true);
   });
 
@@ -129,11 +129,11 @@ describe('CCS Align Phase 2 — rules walker', () => {
 
   it('with patchShadows=true, leaf loses only duplicate lines and house is unchanged', () => {
     const root = tempRoot();
-    const houseContent = 'Always address the human as Alex.\nNever delete observation history.';
+    const houseContent = 'Record each decision with its context.\nNever delete observation history.';
     const housePath = writeFile(root, 'house/rules.md', houseContent);
 
     const seatContent = [
-      'Always address the human as Alex.',
+      'Record each decision with its context.',
       'Some agent-specific rule.',
       'Never delete observation history.',
       'Another agent rule.',
@@ -153,7 +153,7 @@ describe('CCS Align Phase 2 — rules walker', () => {
     expect(result.patchesApplied).toBe(2);
 
     const patchedContent = readFileSync(seatPath, 'utf8');
-    expect(patchedContent).not.toContain('Always address the human as Alex.');
+    expect(patchedContent).not.toContain('Record each decision with its context.');
     expect(patchedContent).not.toContain('Never delete observation history.');
     expect(patchedContent).toContain('Some agent-specific rule.');
     expect(patchedContent).toContain('Another agent rule.');
@@ -265,18 +265,18 @@ describe('CCS Align Phase 2 — rules walker', () => {
 
   it('detects DRIFT when leaf has old wording that partially matches house', () => {
     const result = detectDrift(
-      'Always address the human as Alexander.',
-      ['Always address the human as Alex.'],
+      'Record each decision with its rationale.',
+      ['Record each decision with its context.'],
       0.7,
     );
     expect(result.isDrift).toBe(true);
-    expect(result.matchedHouseLine).toBe('Always address the human as Alex.');
+    expect(result.matchedHouseLine).toBe('Record each decision with its context.');
   });
 
   it('does not flag DRIFT on exact matches (those are SHADOW_HOUSE)', () => {
     const result = detectDrift(
-      'Always address the human as Alex.',
-      ['Always address the human as Alex.'],
+      'Record each decision with its context.',
+      ['Record each decision with its context.'],
       0.7,
     );
     expect(result.isDrift).toBe(false);
@@ -292,8 +292,8 @@ describe('CCS Align Phase 2 — rules walker', () => {
         code: 'SHADOW_HOUSE',
         layer: 'seat',
         file: '/some/path/rules.md',
-        line: 'Always address the human as Alex.',
-        detail: 'Leaf duplicates house line: "Always address the human as Alex."',
+        line: 'Record each decision with its context.',
+        detail: 'Leaf duplicates house line: "Record each decision with its context."',
       },
     ];
 
@@ -405,12 +405,12 @@ describe('CCS Align Phase 2 — rules walker', () => {
   it('walkRules produces a complete report with all conflict types', () => {
     const root = tempRoot();
     const housePath = writeFile(root, 'house/shared.md', [
-      'Always address the human as Alex.',
+      'Record each decision with its context.',
       'allow reading profile bucket',
     ].join('\n'));
 
     const seatPath = writeFile(root, 'seat/agent/rules.md', [
-      'Always address the human as Alex.',
+      'Record each decision with its context.',
       'House rule: some old copy',
       '# Current time is 2026-01-01',
       'deny reading profile bucket',
