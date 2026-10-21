@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { build } from 'esbuild';
 import express from 'express';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore';
 import { DataRoutes } from '../../../src/services/worker/http/routes/DataRoutes';
@@ -18,6 +18,46 @@ const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
 
 if (process.env.CI && !chrome) {
   throw new Error('CI requires Chrome or Chromium for the viewer Export button test.');
+}
+
+async function waitForExportFile(downloads: string, expected: Record<'sessions' | 'prompts' | 'observations' | 'summaries', number>) {
+  // Allow busy runners ten seconds, but finish only when all expected rows parse.
+  const deadline = Date.now() + 10000;
+  let lastError: unknown;
+  while (Date.now() < deadline) {
+    const filename = readdirSync(downloads).find(name => name.endsWith('.memindex.jsonl'));
+    if (filename) {
+      try {
+        const result = readExportFile(join(downloads, filename));
+        const counts = Object.fromEntries(Object.entries(result.payload).map(([kind, rows]) => [kind, rows.length]));
+        if (Object.entries(expected).every(([kind, count]) => counts[kind] === count)) return { filename, ...result };
+        lastError = new Error(`Expected ${JSON.stringify(expected)}, received ${JSON.stringify(counts)}`);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    await Bun.sleep(100);
+  }
+  throw new Error('The browser export file did not contain all expected records within 10 s', { cause: lastError });
+}
+
+for (const partial of ['', '{"format":"memindex-export","version":1}\n', '{"format":"memindex-export","version":1}\n{"kind":"summary","row":']) {
+  it(`waits for a paused export containing ${partial ? partial.endsWith('\n') ? 'only the header' : 'partial JSON' : 'no bytes'}`, async () => {
+    const root = makeTempDir('memindex-export-paused-');
+    const file = join(root, 'paused.memindex.jsonl');
+    writeFileSync(file, partial);
+    let settled = false;
+    const pending = waitForExportFile(root, { sessions: 0, prompts: 0, observations: 0, summaries: 1 });
+    pending.then(() => { settled = true; }, () => { settled = true; });
+    try {
+      // Deliberately pause longer than the old 500 ms stability window to reproduce the race.
+      await Bun.sleep(750);
+      expect(settled).toBe(false);
+    } finally {
+      writeFileSync(file, '{"format":"memindex-export","version":1}\n{"kind":"summary","row":{}}\n');
+      await pending.finally(() => removeTempDir(root));
+    }
+  });
 }
 
 for (const project of ['', 'alpha'] as const) {
@@ -120,23 +160,8 @@ for (const project of ['', 'alpha'] as const) {
         : 'Exported 3 sessions, 2 prompts, 3 observations, 1 summary');
 
       // The file the browser saved, read back the way `memindex import` reads it.
-      // Chrome can create the final filename before writing its contents. Allow
-      // slow runners 10 s, and require a non-empty size stable for 500 ms.
-      const fileDeadline = Date.now() + 10000;
-      let saved: string[] = [];
-      let previousSize = 0;
-      let stableSince = Date.now();
-      while (true) {
-        if (Date.now() > fileDeadline) throw new Error('The browser export file did not become non-empty and stable');
-        saved = existsSync(downloads) ? readdirSync(downloads).filter(name => name.endsWith('.memindex.jsonl')) : [];
-        const size = saved.length > 0 ? statSync(join(downloads, saved[0]!)).size : 0;
-        if (size !== previousSize || size === 0) stableSince = Date.now();
-        if (size > 0 && Date.now() - stableSince >= 500) break;
-        previousSize = size;
-        await Bun.sleep(100);
-      }
-      expect(saved[0]).toMatch(project ? /^memindex-export-alpha-/ : /^memindex-export-all-/);
-      const { payload, exportVersion } = readExportFile(join(downloads, saved[0]!));
+      const { filename, payload, exportVersion } = await waitForExportFile(downloads, expected);
+      expect(filename).toMatch(project ? /^memindex-export-alpha-/ : /^memindex-export-all-/);
       expect(exportVersion).toBe(1);
       expect({
         sessions: payload.sessions.length,

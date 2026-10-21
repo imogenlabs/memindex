@@ -15,10 +15,10 @@ on:
   # check that main stays green several runs in a row.
   workflow_dispatch:
 
-# Cancel superseded PR runs only. Two quick merges to main used to cancel the
-# first main run, leaving that commit without a finished test run.
+# Cancel superseded PR runs only. Give every other run its own group so a
+# third main push cannot evict a pending run from GitHub's one-slot queue.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # AMEM-40: every Linux job asks for visual-baselines. That label sits on the six

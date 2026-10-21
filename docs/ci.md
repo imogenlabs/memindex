@@ -287,6 +287,10 @@ A runner that shows offline on GitHub while its container is RUNNING is almost a
 
 ## Re-runs and cancelled runs
 
-A newer push to the same branch cancels the older run on it. A `main` run showing `cancelled` right after another
-merge is that, not a failure. To judge whether `main` is stable, merge nothing and re-run the same run; three green
-attempts in a row is the bar used for AMEM-73.
+In CI and Site, a newer PR update cancels the older run for that PR. Pushes to `main` and manual runs each use
+their own concurrency group: later runs cannot cancel them, even while they are pending. GitHub keeps only one
+pending run per group, so disabling cancellation alone would still lose runs after three quick merges.
+
+The Export button browser test waits until the saved file parses as a MemIndex export and contains every expected
+session, prompt, observation and summary. An empty file, partial JSON or a valid prefix with missing rows keeps it
+waiting; unchanged file size does not prove completion. The ten-second deadline is a hang guard for busy runners.
