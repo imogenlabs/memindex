@@ -253,7 +253,7 @@ native Linux filesystem backed by an image on the external drive; the Mac shared
 ## Time limits
 
 Runners differ a lot in speed. Measured on 16-17 Oct 2026, the same job took 5-16 minutes on most runners and 23-41
-minutes on `eightly-ci-1/-2/-3`. A job's `timeout-minutes` has to fit the slowest runner that can take it, or a
+minutes on the slower runners. A job's `timeout-minutes` has to fit the slowest runner that can take it, or a
 healthy run is cancelled with no failing test.
 
 | Job | Limit |
@@ -280,7 +280,7 @@ such a fixture in memory and write it out with `serialize()` (see `tests/import/
 
 ## Runners that stop themselves
 
-Each `eightly-ci` runner container has a disk guard (`runner-disk-guard.timer`). When its disk is short it cleans up
+Our self-hosted Linux runner containers have a disk guard (`runner-disk-guard.timer`). When a container's disk is short it cleans up
 once, and if that is not enough it stops its listener so GitHub sends the job elsewhere. It starts again by itself
 when there is room. The reason is in `/opt/actions-runner/out-of-rotation` and in
 `journalctl -t runner-disk-guard`. The job-start hook uses the same limits: `DISK_LIMIT` (percent used) and

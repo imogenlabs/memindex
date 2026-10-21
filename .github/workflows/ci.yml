@@ -21,15 +21,13 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# AMEM-40: every Linux job asks for visual-baselines. That label sits on the six
-# eightly-ci boxes and the larger gitrunners; the small gitrunner7/9 boxes lack it.
+# AMEM-40: every Linux job asks for visual-baselines. That label is available on
+# our self-hosted Linux runners with the required baseline assets.
 #
-# AMEM-73: no job may land on the gitrunners. gitrunner1-6 are LXCs on testprox,
-# a 31 GB host whose VMs are configured for 46 GB; on 17 Oct it kept running out
-# of memory and the runners kept receiving shutdown signals mid-job. Every Linux
-# job here names a label only off-testprox runners carry: `t320` (eightly-ci-1..6
-# on the T320s) for the docker-build jobs, `r730xd` (r730xd-ci-1..4, 32 GB each)
-# for the test shards.
+# AMEM-73: keep jobs off runners sharing an overcommitted host, where memory
+# pressure caused shutdown signals mid-job. Every Linux job here uses labels
+# that select runners outside that pool: Docker-capable runners for builds
+# and runners with 32 GB each for the test shards.
 jobs:
   # AMEM-73: the test suite used to run here too, in one bun process: 15-18 min
   # of a 17-25 min job, and ten runs in two days were killed at the 25 min
@@ -175,11 +173,11 @@ jobs:
   # parallel on its own runner. The limit holds the slowest shard measured with
   # room to spare (CLAUDE.md, "CI"). Self-hosted runners only.
   #
-  # The shards run on the r730xd runners (32 GB each), not on the gitrunner
-  # LXCs (4-5 GB each, all on the one testprox host). Each shard compiles the
+  # The shards run on dedicated runners (32 GB each), not on smaller containers
+  # (4-5 GB each) sharing one overcommitted host. Each shard compiles the
   # tree-sitter grammars its smart-file-read tests use (kotlin, swift and
   # haskell have 18-24 MB parser.c files) once into its own data folder, and two
-  # or more shards doing that on testprox at once ran the host out of memory on
+  # or more shards doing that on the shared host at once ran it out of memory on
   # 17 Oct: six OOM kills, every victim a tree-sitter process at 1.6-2.4 GB.
   test:
     name: test suite (shard ${{ matrix.shard }}/4)
@@ -283,7 +281,7 @@ jobs:
     name: coverage floor gate
     needs: [build, test]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    # Light (reads files only), but kept off testprox like the heavy jobs (AMEM-73).
+    # Light (reads files only), but avoids the overcommitted pool too (AMEM-73).
     runs-on: [self-hosted, linux, x64, r730xd]
     timeout-minutes: 10
     steps:
@@ -636,7 +634,7 @@ jobs:
     name: server-runtime e2e (docker · pg + valkey)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
-    # AMEM-73: measured 17 Oct at ~40 min on eightly-ci-1/-2, ~20 on fast runners;
+    # AMEM-73: measured 17 Oct at ~40 min on the slower runners, ~20 on fast runners;
     # 45 min leaves headroom for the slow runners.
     timeout-minutes: 45
     # Docker is available on the docker-build self-hosted runners (AMEM-40). This job runs the
@@ -649,7 +647,7 @@ jobs:
       # script's cleanup trap, and its containers outlive the job. Docker then
       # recreated the bind-mounted ./docker/e2e as root once the next checkout
       # had emptied the folder, and every later checkout on that runner failed
-      # with EACCES (eightly-ci-2, 17 Oct).
+      # with EACCES (observed on a self-hosted runner, 17 Oct).
       # Every job that runs on the docker runners hands the folder back first.
       - name: Give the workspace back to the runner user
         run: |

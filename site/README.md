@@ -45,10 +45,9 @@ delivery records, and records the publication checks still owned by the launch.
 ## Documentation source
 
 The 29 Markdown pages in `docs/` include a Settings reference checked against
-the current defaults. The other pages originated in the reviewed draft at
-`/Volumes/Workspace/_tools/out/openwiki-trial/wiki-draft/`. That folder's
-`index.md`, `gaps.md` and `harvest.md` record the original review. Current code
-governs capability claims. Its five editorial records are not public pages.
+the current defaults. Edit the public pages in `docs/` and check capability
+claims against the current code. The original review's five editorial records
+are not public pages.
 Keep unsupported procedures out of public docs;
 Cowork and Qoder have availability notes, not setup recipes. Hosting links to
 the marketing pricing page instead of maintaining a second set of prices.
@@ -70,7 +69,7 @@ a pause control. The architecture shows local and server setups separately.
 Run from this folder. These commands do not start or contact a memory worker.
 
 ```sh
-npm ci --ignore-scripts --cache /Volumes/Workspace/_tools/out/npmcache
+npm ci --ignore-scripts
 npm run typecheck
 npm run build
 npm test
