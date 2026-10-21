@@ -21,6 +21,7 @@ concurrency:
 jobs:
   site:
     name: build · indexability gate · self-test
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320]
     timeout-minutes: 15
     defaults:
@@ -67,6 +68,7 @@ jobs:
   # (which covers site/app and site/scripts) runs here too.
   delete-scan:
     name: no unguarded recursive delete
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320]
     timeout-minutes: 15
     steps:
@@ -99,7 +101,7 @@ jobs:
       group: site-production-image
       cancel-in-progress: false
       queue: max
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.ref == 'refs/heads/main' && github.event_name != 'pull_request')
     runs-on: [self-hosted, linux, x64, t320, docker-build]
     timeout-minutes: 20
     permissions:

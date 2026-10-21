@@ -38,6 +38,7 @@ jobs:
   # Measured before the split, its other steps took at most 10 min.
   build:
     name: typecheck · build · bundle-size
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 20
     steps:
@@ -182,6 +183,7 @@ jobs:
   # 17 Oct: six OOM kills, every victim a tree-sitter process at 1.6-2.4 GB.
   test:
     name: test suite (shard ${{ matrix.shard }}/4)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, r730xd]
     timeout-minutes: 25
     strategy:
@@ -280,6 +282,7 @@ jobs:
   coverage:
     name: coverage floor gate
     needs: [build, test]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     # Light (reads files only), but kept off testprox like the heavy jobs (AMEM-73).
     runs-on: [self-hosted, linux, x64, r730xd]
     timeout-minutes: 10
@@ -348,6 +351,7 @@ jobs:
   # job so they never spend the build job's time budget.
   agent-cost-report:
     name: agent-cost-report skill (Python)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 10
     steps:
@@ -375,7 +379,7 @@ jobs:
   # then it is skipped, never left queued.
   macos:
     name: tests on macOS
-    if: vars.MEMINDEX_MACOS_RUNNER == 'true'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (vars.MEMINDEX_MACOS_RUNNER == 'true')
     runs-on: [self-hosted, macOS]
     timeout-minutes: 50
     steps:
@@ -432,6 +436,7 @@ jobs:
     # other job gives them one, so until now they never ran in CI. Files are
     # found by search, so a new Postgres test is picked up without editing this.
     name: postgres-backed tests
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 20
     services:
@@ -491,6 +496,7 @@ jobs:
 
   chroma-recycle-gate:
     name: chroma round-trip · worker-recycle orphan gate
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 25
     env:
@@ -580,6 +586,7 @@ jobs:
 
   clean-room-deps:
     name: clean-room dependency closure smoke
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     timeout-minutes: 25
     steps:
@@ -627,6 +634,7 @@ jobs:
 
   server-runtime-e2e-docker:
     name: server-runtime e2e (docker · pg + valkey)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320, docker-build, visual-baselines]
     # AMEM-73: measured 17 Oct at ~40 min on eightly-ci-1/-2, ~20 on fast runners;
     # 45 min leaves headroom for the slow runners.
