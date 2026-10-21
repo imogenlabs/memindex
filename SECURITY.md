@@ -1,207 +1,46 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-Only the latest released version of `memindex` receives security updates. Please upgrade to the latest version before reporting a vulnerability.
+Only the latest release of MemIndex receives security fixes. Update to the latest release before you report a problem.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| latest  | :white_check_mark: |
-| older   | :x:                |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Do not open a public issue, pull request or discussion for a security problem.
 
-If you discover a security vulnerability in memindex, please report it by:
+Report it in one of two ways:
 
-1. **DO NOT** create a public GitHub issue, pull request, or discussion
-2. Email **hello@memindex.ai** with details, OR use GitHub's "Report a vulnerability" button under the Security tab to open a private security advisory
-3. Include steps to reproduce, impact assessment, affected version(s), and suggested fixes if possible
+- Use **Report a vulnerability** on the Security tab of this repository. This opens a private advisory.
+- Email **hello@memindex.ai**.
 
-**Scope:** This policy covers the `memindex` plugin and its bundled components (hooks, worker service, SQLite/Chroma sync, viewer UI, search/planning skills). Issues in upstream dependencies should be reported to those projects directly, but feel free to flag them to us as well.
+Include the affected version, the steps to reproduce the problem, what an attacker gains and, if you have one, a suggested fix.
 
-We take security seriously, will acknowledge valid reports within 48 hours, and aim to ship a fix in the next release.
+We acknowledge a valid report within 48 hours. We fix confirmed problems in the next release.
 
-## Security Measures
+## Scope
 
-### Command Injection Prevention
+This policy covers the MemIndex plugin and the software it ships: the hooks, the local worker, the command line, the viewer, the MCP server and the optional server runtime.
 
-MemIndex executes system commands for git operations and process management. We have implemented comprehensive protections against command injection:
+A problem in a dependency belongs to that project. Tell us as well, so that we can update.
 
-#### Safe Command Execution
-- **Array-based Arguments:** All commands use array-based arguments to prevent shell interpretation
-- **No Shell Execution:** `shell: false` is explicitly set for all spawn operations involving user input
-- **Input Validation:** All user-controlled parameters are validated before use
+## Where your data lives
 
-#### Example Safe Pattern
-```typescript
-// ✅ SAFE: Array-based arguments with validation
-if (!isValidBranchName(userInput)) {
-  throw new Error('Invalid input');
-}
-spawnSync('git', ['checkout', userInput], { shell: false });
+MemIndex keeps its database, search index, logs and settings in `~/.memindex/` on your own computer.
 
-// ❌ UNSAFE: Never do this
-execSync(`git checkout ${userInput}`);
-```
+Observation text leaves the computer only through a provider or integration that you set up. The note-writing provider you choose receives the text of the work it summarizes. An embedding backend other than the built-in local one receives the text it indexes. Review `~/.memindex/settings.json` before you send sensitive work through a provider.
 
-### Input Validation
+Content inside `<private>` tags is not stored.
 
-All user-controlled inputs are validated using whitelists and strict patterns:
+## How the local worker is protected
 
-- **Branch Names:** Must match `/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/` and not contain `..`
-- **Port Numbers:** Must be numeric and within range 1024-65535
-- **File Paths:** All paths are joined using `path.join()` to prevent traversal
+- The worker listens on `127.0.0.1` by default.
+- Every request that changes data must come from a trusted origin and must carry the install secret in the `X-Memindex-Secret` header.
+- The install secret is 32 random bytes in the `worker-secret` file of the data folder. The worker refuses to read the file unless the current user owns it and no other user has permissions on it.
 
-### Process Management
+The full description is in [docs/local-worker-security.md](docs/local-worker-security.md).
 
-- **PID File Protection:** Process IDs are stored in user's data directory (`~/.memindex/`)
-- **Port Validation:** Worker port is validated before binding
-- **Health Checks:** Worker health is verified before processing requests
+## Rules for contributors
 
-### Privacy Controls
-
-MemIndex includes dual-tag system for content privacy:
-
-- `<private>content</private>` - User-level privacy (prevents storage)
-- `<memindex-context>content</memindex-context>` - System-level tag (prevents recursive storage)
-
-Tags are stripped at the hook layer before data reaches worker/database.
-
-## Security Audit History
-
-### 2025-12-16: Command Injection Vulnerability (Issue #354)
-- **Severity:** CRITICAL
-- **Status:** RESOLVED
-- **Affected Versions:** All versions prior to fix
-- **Fixed In:** Current version
-- **Vulnerabilities Found:** 3
-- **Vulnerabilities Fixed:** 3
-
-**Summary of Fixes:**
-1. Replaced string interpolation with array-based arguments in `BranchManager.ts`
-2. Added `isValidBranchName()` validation function
-3. Removed unnecessary shell usage in `bun-path.ts`
-4. Created comprehensive security test suite
-
-## Security Best Practices for Contributors
-
-### When Adding Command Execution
-
-1. **NEVER use shell with user input:**
-   ```typescript
-   // ❌ NEVER
-   execSync(`command ${userInput}`);
-   spawn('command', [...], { shell: true });
-
-   // ✅ ALWAYS
-   spawnSync('command', [userInput], { shell: false });
-   ```
-
-2. **ALWAYS validate user input:**
-   ```typescript
-   if (!isValidInput(userInput)) {
-     throw new Error('Invalid input');
-   }
-   ```
-
-3. **Use array-based arguments:**
-   ```typescript
-   // ❌ NEVER
-   execSync(`git ${command} ${arg}`);
-
-   // ✅ ALWAYS
-   spawnSync('git', [command, arg], { shell: false });
-   ```
-
-4. **Explicitly set shell: false:**
-   ```typescript
-   spawnSync('command', args, { shell: false });
-   ```
-
-### When Adding User Input
-
-1. **Whitelist validation** over blacklist
-2. **Strict regex patterns** for format validation
-3. **Type checking** for expected data types
-4. **Range validation** for numeric inputs
-5. **Length limits** for string inputs
-
-### Code Review Checklist
-
-Before submitting a PR with command execution or user input handling:
-
-- [ ] No `execSync` with string interpolation or template literals
-- [ ] No `shell: true` when user input is involved
-- [ ] All spawn/spawnSync calls use array arguments
-- [ ] Input validation is present for all user-controlled parameters
-- [ ] Security tests are added for new attack vectors
-- [ ] Code follows the safe patterns described above
-
-## Dependencies
-
-We regularly audit dependencies for vulnerabilities:
-
-- **npm audit:** Run before each release
-- **Dependabot:** Enabled for automatic security updates
-- **Manual Review:** Critical dependencies reviewed quarterly
-
-## Data Storage
-
-MemIndex stores data locally in `~/.memindex/`:
-
-- **Database:** SQLite3 at `~/.memindex/memindex.db`
-- **Vector Store:** Chroma at `~/.memindex/chroma/`
-- **Logs:** `~/.memindex/logs/`
-- **Settings:** `~/.memindex/settings.json`
-
-All memindex state files (database, vector store, logs, settings, supervisor and PID files) are written to the local user directory and are not uploaded by memindex itself. MemIndex does not collect telemetry.
-
-However, by design memindex invokes upstream model providers and optional integrations to do its work, so observation/transcript/prompt content can leave the machine through those channels:
-
-- **Claude Agent SDK** (default summarization/observation path): sends prompts and transcript context to Anthropic's API.
-- **Alternate providers** (`gemini`, `openrouter`): when configured, send the same context to those providers instead.
-- **`openai-compatible` provider**: when configured, sends the same context to whatever OpenAI-compatible endpoint `MEMINDEX_OPENAI_COMPAT_PRESET` / `MEMINDEX_OPENAI_COMPAT_BASE_URL` names — a third-party host (NVIDIA NIM, DeepSeek, Groq, Together) or a server on your own machine (Ollama, LM Studio, vLLM). Unlike the OpenRouter path it sends no attribution headers, and it never reuses the OpenRouter credential or the gateway credential of the retired hosted service.
-- **Chroma MCP / `chroma-mcp`**: when enabled, computes embeddings via the configured embedding backend, which may be a remote API depending on the user's chroma-mcp configuration.
-- **OAuth / keychain reads**: memindex reads the Claude Code OAuth token from the platform-native credential store at spawn time. The token is injected into worker subprocesses but is not transmitted by memindex.
-- **GitHub releases / npm registry**: version-check and self-update flows fetch metadata from public registries.
-
-Review your provider/Chroma configuration in `~/.memindex/settings.json` and `~/.memindex/.env` before sending sensitive content. Use `<private>...</private>` tags to keep specific content out of the local store.
-
-## Permissions
-
-MemIndex requires:
-
-- **File System:** Read/write to `~/.memindex/` and `~/.claude/plugins/`
-- **Network:** HTTP server on localhost (default port 38777)
-- **Process Management:** Spawn worker processes, manage PIDs
-
-No elevated privileges (root/administrator) are required.
-
-## Secure Defaults
-
-- **Worker Host:** Binds to `127.0.0.1` by default (localhost only)
-- **Worker Port:** User-configurable, validates range 1024-65535
-- **Log Level:** INFO by default (no sensitive data in logs)
-- **Privacy Tags:** Auto-strips private content before storage
-
-## Updates
-
-Security patches are released as soon as possible after discovery. Users should:
-
-1. Keep memindex updated to the latest version
-2. Monitor GitHub releases for security announcements
-3. Review [CHANGELOG.md](./CHANGELOG.md) for security-related changes
-
-## Questions?
-
-For security-related questions (non-vulnerabilities), please:
-
-1. Review code comments in security-critical files
-2. Open a GitHub Discussion (not an Issue) for general security questions
-3. For sensitive questions, email **hello@memindex.ai**
-
----
-
-**Last Updated:** 2026-09-09
-**Last Audit:** 2025-12-16 (Issue #354)
-**Next Scheduled Audit:** 2026-09-16
+- Start child processes with an argument array and `shell: false`. Never build a command line from user input.
+- Validate every value that comes from a user, a file or the network before you use it.
+- Add a test for each new way an attacker could reach the code.
