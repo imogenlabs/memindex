@@ -1,6 +1,10 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-20, inherited installer deploy removed)
+> ## ▶ START HERE — CURRENT STATE (2026-10-20, inherited GitHub automation removed)
+>
+> **GitHub automation (AMEM-122):** only the CI, Site, npm release and Windows workflows remain.
+> Upstream issue bots, issue templates and the generated Copilot context snapshot are removed.
+> Copilot installer support for context files in consumer projects is unchanged.
 >
 > **Installer deployment (AMEM-121):** the inherited Vercel workflow and root `install/`
 > assets are removed. Installation uses the published npm package; the OpenClaw installer
