@@ -182,16 +182,17 @@ jobs:
       matrix:
         # min_tests: the fewest tests the shard may report, checked after the run
         # (AMEM-73). Remeasured after AMEM-93 removals (Bun 1.4.3, macOS):
-        # 2253, 2210, 2232, 2192 tests; limits and commands in docs/ci.md.
+        # Remeasured after AMEM-140 added test files: 2333, 2036, 1971, 2573 tests;
+        # limits and commands in docs/ci.md.
         # Complete counts; red run and isolation limits in docs/ci.md.
         # Floors are 5% under (rounded down).
         # File additions/removals change shard boundaries: remeasure all four
         # before adjusting a guard. A run cut short still fails. See docs/ci.md.
         include:
-          - { shard: 1, min_tests: 2290 }
-          - { shard: 2, min_tests: 1995 }
-          - { shard: 3, min_tests: 1930 }
-          - { shard: 4, min_tests: 2530 }
+          - { shard: 1, min_tests: 2216 }
+          - { shard: 2, min_tests: 1934 }
+          - { shard: 3, min_tests: 1872 }
+          - { shard: 4, min_tests: 2444 }
     steps:
       - uses: actions/checkout@v6
 
