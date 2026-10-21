@@ -7,9 +7,10 @@ import { logger } from '../../utils/logger.js';
 import { discoverGrokBotAgentDataRoot } from './GrokBotInstaller.js';
 import { formatRecalledObservationLine } from './grok-bot-untrusted-text.mjs';
 
+// Synthetic example IDs; runtime routing uses the explicitly configured agent IDs.
 export const GROK_BOT_AWARENESS_PILOT_AGENT_IDS = [
-  '521e962d-2ec3-4488-bfbc-54d5209ce118', // LFG
-  '95601360-61f7-4fd9-bb3a-2c976b2b85c0', // Orifice
+  '11111111-1111-4111-8111-111111111111', // Agent Alpha
+  '22222222-2222-4222-8222-222222222222', // Agent Beta
 ] as const;
 
 const AGENT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

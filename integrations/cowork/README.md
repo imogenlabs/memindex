@@ -1,27 +1,27 @@
 # memindex-cowork
 
-> **Unlisted.** This plugin is not in any MemIndex marketplace and cannot be
-> installed from one. It only works against the retired hosted service and does
-> not talk to MemIndex yet. It goes back into the marketplace once it does.
+> **Legacy integration, unlisted.** This package retains the hook client and
+> mock-server tests designed for a retired hosted service. It is not in any
+> MemIndex marketplace. Its historical hook endpoint contract is not a statement
+> of support by the current MemIndex server.
 
 MemIndex for **Cowork** (native Claude app — mobile, web, desktop cloud sessions).
 
 Cowork sessions run in ephemeral cloud containers, so the local memindex
 worker/SQLite model can't persist there. This plugin replaces the worker with
 thin HTTPS shims: hooks capture tool use and stream raw fragments to the configured server,
-where **Pro runs the worker and observer server-side**; compiled observations
+where the legacy design runs the worker and observer server-side; compiled observations
 are injected back into every new session and every spawned agent.
 
-> **Note:** this plugin was written for the hosted service of the project MemIndex
-> grew from, which is retired. MemIndex
-> has no hosted server yet, so the plugin has no default one: until `apiBase` (or
-> `CMEM_API_BASE`) names a server, its hooks do nothing.
+> **Note:** this plugin has no default server: until `apiBase` (or
+> `CMEM_API_BASE`) names a compatible server, its hooks do nothing. Configuring
+> a URL alone does not establish that the server implements this legacy contract.
 
 ## What it does
 
 | Hook | Event sent / behavior |
 |---|---|
-| `SessionStart` | Registers the session, pulls a compiled context block from the server and injects it — skipped on a machine with a local memindex install (an enabled plugin registered in `installed_plugins.json` with its hook and worker files), whose hook injects from the local db. A disabled plugin or an orphaned cache copy doesn't count as an install |
+| `SessionStart` | Registers the session, pulls a compiled context block from a compatible server and injects it — skipped on a machine with a local memindex install (an enabled plugin registered in `installed_plugins.json` with its hook and worker files), whose hook injects from the local db. A disabled plugin or an orphaned cache copy doesn't count as an install |
 | `UserPromptSubmit` | `session-init` — registers the turn + prompt with the observer pipeline |
 | `PostToolUse` (all tools) | `observation` — streams the raw tool-use fragment (truncated) for server-side synthesis |
 | `PreToolUse` on `Task`/`Agent` | Fetches observations relevant to the agent's prompt and prepends them to it (skipped when memindex is installed locally, as for `SessionStart`) |
@@ -37,14 +37,15 @@ Plus a **mem-search** skill: progressive Index → Timeline search against
 - No API key configured → every hook is a silent no-op. Sessions never break.
 - Server unreachable → capture events spool to `~/.memindex/cowork-spool.jsonl` and
   flush on later hook fires (batched to `/api/hooks/ingest`).
-- `/api/hooks/*` endpoints not deployed yet → context injection falls back to
-  the live `/api/mcp` `memory_search`; ingest 404s are dropped, not spooled.
+- `/api/hooks/*` endpoints unavailable → context injection falls back to
+  `/api/mcp` `memory_search` if the configured server supports it; ingest 404s
+  are dropped, not spooled.
 - Every hook exits `0` unconditionally.
 
-## Setup (per user — nothing is hardcoded)
+## Legacy client configuration
 
-Say "set up memindex" in any Cowork session (the **mem-setup** skill) and
-paste the Connect values from your server. Credential sources, in order:
+For a server implementing the legacy contract, the **mem-setup** skill accepts
+connection values. Credential sources, in order:
 
 1. Env vars: `CMEM_API_BASE`, `CMEM_API_KEY`, optional `CMEM_USER_ID`
 2. `config.json` in this plugin (`apiBase`, `apiKey`, optional `userId`) — the
@@ -63,9 +64,11 @@ sessions land on `cmem_work_root`, sessions inside a project folder get
 
 ## Server side
 
-The ingest/context endpoints this plugin calls are specified in
-`PRO-ENDPOINT-SPEC.md` (drop-in spec for memindex-pro). Until they ship,
-retrieval works via the existing `/api/mcp`; capture is inert.
+The historical ingest/context design is retained in
+[PRO-ENDPOINT-SPEC.md](PRO-ENDPOINT-SPEC.md). The tests in `test/run-tests.mjs`
+use a local mock to exercise that contract and fallback behavior; passing them
+does not prove compatibility with a deployed service. Capture needs compatible
+ingest endpoints, and retrieval needs compatible context or MCP endpoints.
 
 ## Privacy notes
 

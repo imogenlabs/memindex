@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Test harness for memindex-cowork hooks. Mock hosted server + assertions.
+// Legacy Cowork hook contract: local mock server + assertions, not a live-service check.
 import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, rmSync, readFileSync, writeFileSync, statSync, mkdirSync, appendFileSync, mkdtempSync, cpSync } from 'node:fs';
@@ -29,7 +29,7 @@ const server = http.createServer((req, res) => {
     if (req.url.startsWith('/api/hooks/context')) {
       if (mode === 'no-hooks-endpoints') { res.writeHead(404); return res.end('{}'); }
       res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ context: '- [obs] Shipped Pro trial funnel v13.15.0\n- [obs] Parity gate 14 fail / 1 pass' }));
+      return res.end(JSON.stringify({ context: '- [obs] Added project settings\n- [obs] Settings validation passed' }));
     }
     if (req.url.startsWith('/api/mcp')) {
       const rpc = rec.body;
@@ -184,16 +184,16 @@ received = [];
 let out = (await run('context', { session_id: 's1', cwd: '/home/claude', source: 'startup' })).out;
 let j = JSON.parse(out);
 check('hookSpecificOutput.SessionStart', j.hookSpecificOutput?.hookEventName === 'SessionStart');
-check('context block wrapped', j.hookSpecificOutput?.additionalContext.includes('<memindex-context') && j.hookSpecificOutput.additionalContext.includes('Parity gate'));
+check('context block wrapped', j.hookSpecificOutput?.additionalContext.includes('<memindex-context') && j.hookSpecificOutput.additionalContext.includes('Settings validation passed'));
 check('session-start also ingested', received.some(r => r.url.startsWith('/api/hooks/ingest') && r.body?.event === 'session-start' || (r.body?.batch || []).some?.(e => e.event === 'session-start')));
 
 // ---- 5. agent-context updatedInput ----
 console.log('\n[5] PreToolUse agent inject');
 received = [];
-out = (await run('agent-context', { session_id: 's1', tool_name: 'Agent', tool_input: { description: 'fix bug', prompt: 'Fix the trial funnel installer bug' } })).out;
+out = (await run('agent-context', { session_id: 's1', tool_name: 'Agent', tool_input: { description: 'fix bug', prompt: 'Fix the project settings installer bug' } })).out;
 j = JSON.parse(out);
 check('updatedInput present', !!j.hookSpecificOutput?.updatedInput);
-check('prompt prepended + original kept', j.hookSpecificOutput?.updatedInput.prompt.startsWith('<memindex-context') && j.hookSpecificOutput.updatedInput.prompt.endsWith('Fix the trial funnel installer bug'));
+check('prompt prepended + original kept', j.hookSpecificOutput?.updatedInput.prompt.startsWith('<memindex-context') && j.hookSpecificOutput.updatedInput.prompt.endsWith('Fix the project settings installer bug'));
 check('other input fields preserved', j.hookSpecificOutput?.updatedInput.description === 'fix bug');
 out = (await run('agent-context', { session_id: 's1', tool_name: 'Agent', tool_input: { prompt: '<memindex-context>already</memindex-context> do it' } })).out;
 check('no double-injection', out.trim() === '');

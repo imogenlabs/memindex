@@ -33,7 +33,7 @@ import {
 } from '../../src/services/integrations/GrokBotIndexWriter.js';
 
 const PRIORITIZER = '11111111-2222-4333-8444-555555555555';
-const ORIFICE = '95601360-61f7-4fd9-bb3a-2c976b2b85c0';
+const AGENT_BETA = '22222222-2222-4222-8222-222222222222';
 const NOW = new Date('2026-09-16T12:00:00.000Z');
 
 const temps: string[] = [];
@@ -442,20 +442,20 @@ describe('refreshSeatIndex live write', () => {
 
   it('skips CCS as a required intermediate even when a TIMELINE.md already exists', () => {
     const root = tempRoot();
-    writeSeat(root, ORIFICE, 'Orifice');
-    const ccsPath = path.join(root, 'ccs', 'seats', ORIFICE, 'TIMELINE.md');
+    writeSeat(root, AGENT_BETA, 'Agent Beta');
+    const ccsPath = path.join(root, 'ccs', 'seats', AGENT_BETA, 'TIMELINE.md');
     mkdirSync(path.dirname(ccsPath), { recursive: true });
     writeFileSync(ccsPath, '# leftover CCS bucket\n');
 
     refreshSeatIndex(
-      makeCfg(root, { agentIdsAuto: false, agentIds: [ORIFICE] }),
-      { id: ORIFICE, name: 'Orifice', projects: ['cmem_work_orifice'] },
-      queries([obs(9, 'Direct write', 2_000, 'cmem_work_orifice')], []),
+      makeCfg(root, { agentIdsAuto: false, agentIds: [AGENT_BETA] }),
+      { id: AGENT_BETA, name: 'Agent Beta', projects: ['cmem_work_agent-beta'] },
+      queries([obs(9, 'Direct write', 2_000, 'cmem_work_agent-beta')], []),
       NOW,
     );
 
     expect(readFileSync(ccsPath, 'utf8')).toBe('# leftover CCS bucket\n');
-    expect(readFileSync(injectLogPath(root, ORIFICE), 'utf8')).toContain('Direct write');
+    expect(readFileSync(injectLogPath(root, AGENT_BETA), 'utf8')).toContain('Direct write');
   });
 
   it('does not write when inject is disabled', async () => {
@@ -510,10 +510,10 @@ describe('checkGrokBotIndexSettings', () => {
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(false);
     write({
       MEMINDEX_GROK_BOT_INJECT_STANDING_LINE: 'Use the self-save skill.',
-      MEMINDEX_GROK_BOT_INJECT_PROJECTS_BY_AGENT: `${ORIFICE}=Orifice`,
+      MEMINDEX_GROK_BOT_INJECT_PROJECTS_BY_AGENT: `${AGENT_BETA}=Agent Beta`,
     });
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(true);
-    write({ MEMINDEX_GROK_BOT_INJECT_PROJECTS_BY_AGENT: `${ORIFICE}=Orifice` });
+    write({ MEMINDEX_GROK_BOT_INJECT_PROJECTS_BY_AGENT: `${AGENT_BETA}=Agent Beta` });
     expect(checkGrokBotIndexSettings(settingsPath)).toBe(true); // cleared line
   });
 });

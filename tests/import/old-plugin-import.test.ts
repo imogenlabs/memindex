@@ -154,9 +154,8 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database
 });
 
 describe('a MemIndex restored from the same old database', () => {
-  // Michael's case (AMEM-69 real-install proof): MemIndex was restored from the
-  // old plugin's database, orphaned observations and all, so it holds every row
-  // already, including memory whose session row never existed. The import must
+  // A target restored from the old plugin's database holds every row,
+  // including orphaned observations, so importing the same database must
   // count the source's session rows and add nothing: no stand-in sessions for
   // orphans MemIndex already holds.
   it('finds every row already here and adds no sessions', async () => {

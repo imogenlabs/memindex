@@ -47,6 +47,14 @@ Rows that reference `server_sessions` must stay inside the same `project_id`.
 SQLite triggers reject cross-project `agent_events` and `memory_items` links so
 project-scoped reads cannot accidentally mix memories from another project.
 
-## Auth Placeholder
+## Authentication boundary
 
-`api_keys` is a local placeholder for future Better Auth integration. This phase stores hashes, prefixes, scopes, and status locally; it does not introduce a Better Auth runtime dependency or middleware wiring.
+`api_keys` stores MemIndex key hashes, prefixes, scopes and status. It is part
+of the storage contract used by MemIndex's API-key authentication middleware.
+
+Better Auth is also a current runtime dependency, together with
+`@better-auth/api-key`. `src/server/auth/auth.ts` configures its API-key and
+organization plugins, and `BetterAuthRoutes` registers `/api/auth/*` on the
+worker service. That route integration does not make the MemIndex `api_keys`
+table a Better Auth-managed table; their schemas and authentication paths must
+be considered separately.

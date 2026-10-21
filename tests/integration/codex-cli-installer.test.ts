@@ -95,7 +95,7 @@ describe('Codex CLI installer config repair', () => {
       '',
       '[mcp_servers.mcp-search]',
       'command = "node"',
-      'args = ["/Users/alexnewman/.codex/plugins/cache/memindex-local/memindex/12.7.5/scripts/mcp-server.cjs"]',
+      'args = ["/Users/fixture/.codex/plugins/cache/memindex-local/memindex/12.7.5/scripts/mcp-server.cjs"]',
       '',
       '[plugins."memindex@memindex-local"]',
       'enabled = true',

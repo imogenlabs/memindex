@@ -74,14 +74,14 @@ describe('SettingsRoutes — MEMINDEX_CLAUDE_CONFIG_DIR write whitelist (#2753 r
 
   it('round-trips a valid path value through POST /api/settings', () => {
     const { req, res, jsonSpy } = createMockReqRes({
-      MEMINDEX_CLAUDE_CONFIG_DIR: '/Users/matthewdnye/.ccs/instances/iveg50',
+      MEMINDEX_CLAUDE_CONFIG_DIR: '/Users/fixture/.ccs/instances/alpha',
     });
 
     handler(req as Request, res as Response);
 
     expect(jsonSpy).toHaveBeenCalledWith({ success: true, message: 'Settings updated successfully' });
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(persisted.MEMINDEX_CLAUDE_CONFIG_DIR).toBe('/Users/matthewdnye/.ccs/instances/iveg50');
+    expect(persisted.MEMINDEX_CLAUDE_CONFIG_DIR).toBe('/Users/fixture/.ccs/instances/alpha');
   });
 
   it('accepts an empty string (the documented "use the default" sentinel)', () => {

@@ -615,7 +615,7 @@ describe('path validation in updateFolderClaudeMdFiles', () => {
     global.fetch = fetchMock;
 
     await updateFolderClaudeMdFiles(
-      ['PR #610 on thedotmack/CLAUDE.md'],
+      ['PR #610 on acme/CLAUDE.md'],
       'test-project',
       38777,
       tempDir
