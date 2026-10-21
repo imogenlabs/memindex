@@ -55,7 +55,7 @@ def bucket_rule(measured, window_block, now=None):
     the PT report window (bucket_start_utc <= window_start_utc and now >= window_end_utc), and label it."""
     if not measured or measured.get("status") != "ok": return None
     fetched = dt.datetime.fromisoformat(measured["fetched_at_utc"]); now = now or fetched
-    if window_block.get("start_epoch_ms") is None or window_block.get("end_epoch_ms") is None:      # --session run: no period window
+    if window_block.get("start_epoch_ms") is None or window_block.get("end_epoch_ms") is None:
         week0 = _week_start(fetched)
         return dict(bucket="usage_weekly", bucket_start_utc=week0.isoformat(timespec="seconds"), usd=measured.get("usage_weekly"),
                     label=f"OpenRouter measured, current UTC week {week0:%a} {week0.day} {week0:%b} – now", covers_window=False, window_inside_bucket=False,

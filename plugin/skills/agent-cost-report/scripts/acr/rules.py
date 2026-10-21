@@ -15,7 +15,6 @@ from .period import PT
 N_DAYS = 7
 MIN_PROMPTS = 50
 HARD_HEADER = re.compile(r"^#+\s*(?P<name>.+?)\s*\(HARD\s*[—–-]*\s*(?:[^\W\d]\w*\s+)?(?P<date>\d{4}-\d{2}-\d{2})", re.M)
-# rule pattern names -> detector keys
 PATTERN_MAP = {"invented_gates_asking": "P1_invented_gates", "broke_things": "P2_broke_things", "wrong_model_or_spend": "P3_wrong_model",
                "over_engineering": "P4_over_engineering", "ignored_instructions": "P5_not_asked", "fake_output": "P6_fake_output",
                "skipped_steps_false_done": "P7_false_done", "wrong_tool_account_contact": "P8_wrong_tool", "bad_outbound": "P9_bad_outbound",
@@ -31,7 +30,7 @@ def scan_rule_files(rules_dir):
     out = []
     for f in sorted(glob.glob(os.path.join(rules_dir, "**", "*.md"), recursive=True)):
         try:
-            with open(f, encoding="utf-8-sig", errors="ignore") as fh: text = fh.read(200_000)   # a BOM would hide a HARD header on line 1
+            with open(f, encoding="utf-8-sig", errors="ignore") as fh: text = fh.read(200_000)
         except OSError: continue
         for m in HARD_HEADER.finditer(text):
             out.append(dict(rule_key=re.sub(r"\W+", "_", m.group("name").lower()).strip("_")[:60], name=m.group("name").strip(), landed_pt=m.group("date"), pattern=None, source=os.path.basename(f)))
@@ -55,7 +54,7 @@ def _ep_ms(e):
 def effectiveness(episodes, msgs, s_ms, e_ms, rules_dir=None, n_days=N_DAYS):
     """Rows for rules that landed inside the window or within N days before it."""
     rows = []; seen = set()
-    if s_ms is None or e_ms is None: return rows            # a single-session run has no window to score rules in
+    if s_ms is None or e_ms is None: return rows
     all_rules = seed_rules() + (scan_rule_files(rules_dir) if rules_dir else [])
     for r in all_rules:
         pat = PATTERN_MAP.get(r.get("pattern"), r.get("pattern"))
