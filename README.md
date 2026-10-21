@@ -61,7 +61,7 @@ below. See [layout decisions and reference evidence](docs/repository-layout.md).
 - `.codex-plugin/` — Codex plugin manifest pointing to shared hooks, skills and search tools.
 - `.codex/` — Maintainer workspace MCP configuration with machine-specific paths.
 - `.cursor-plugin/` — Marketplace entries for the separate Cursor and Grok Bot plugins.
-- `.github/` — CI, release and deployment workflows, issue templates and review instructions.
+- `.github/` — CI, Site, npm release and Windows workflows, plus workflow lint configuration.
 - `.grok-plugin/` — Grok Bot plugin manifest pointing to its skills and search configuration.
 - `.qoder-plugin/` — Qoder plugin manifest pointing to shared hooks, skills and search configuration.
 - `docker/` — Container build and startup scripts plus server end-to-end checks.
