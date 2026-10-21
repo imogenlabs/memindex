@@ -1,10 +1,10 @@
 {
   "name": "memindex",
   "owner": {
-    "name": "Michael Ashley"
+    "name": "Imogen Labs"
   },
   "metadata": {
-    "description": "MemIndex plugins by Michael Ashley"
+    "description": "MemIndex plugins by Imogen Labs"
   },
   "plugins": [
     {

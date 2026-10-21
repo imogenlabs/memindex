@@ -3,7 +3,7 @@
   "version": "13.37.0",
   "description": "Persistent memory for Cursor. Hooks ingest tool use; MCP searches past sessions. Works with a local worker or a remote MemIndex server you run, and a local host-login observer or remote inference.",
   "author": {
-    "name": "Michael Ashley"
+    "name": "Imogen Labs"
   },
   "homepage": "https://github.com/imogenlabs/memindex",
   "repository": "https://github.com/imogenlabs/memindex",

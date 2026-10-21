@@ -3,8 +3,8 @@
   "version": "13.37.0",
   "description": "Persistent memory and context compression for Qoder sessions.",
   "author": {
-    "name": "Michael Ashley",
-    "url": "https://github.com/smashingtags"
+    "name": "Imogen Labs",
+    "url": "https://github.com/imogenlabs"
   },
   "homepage": "https://github.com/imogenlabs/memindex#readme",
   "repository": "https://github.com/imogenlabs/memindex",
