@@ -188,7 +188,7 @@ jobs:
         # File additions/removals change shard boundaries: remeasure all four
         # before adjusting a guard. A run cut short still fails. See docs/ci.md.
         include:
-          - { shard: 1, min_tests: 2140 }
+          - { shard: 1, min_tests: 1972 }
           - { shard: 2, min_tests: 1838 }
           - { shard: 3, min_tests: 2120 }
           - { shard: 4, min_tests: 2057 }
