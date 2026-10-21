@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import { isAbsolute, join, relative, resolve } from 'path';
 
 /**
- * The version-bump skill drives the maintainer's npm token and `npm publish`.
+ * The version-bump skill prepares repository releases for maintainer review.
  * It must stay out of everything that ships to users (#4430): the npm tarball
  * ("files" in package.json) and the marketplace plugin bundles.
  */
@@ -137,7 +137,7 @@ describe('maintainer-only skills are not shipped (#4430)', () => {
     const required = [
       '## Scope — check this first',
       'git remote get-url origin',
-      'github.com/smashingtags/memindex',
+      'github.com/imogenlabs/memindex',
       "require('./package.json').name",
       'If either check fails, stop',
     ];
