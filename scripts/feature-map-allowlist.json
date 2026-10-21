@@ -1,9 +1,4 @@
 [
-  "setting MEMINDEX_MAX_CONCURRENT_AGENTS",
-  "setting MEMINDEX_OBSERVER_MAX_CONVERSATION_CHARS",
-  "setting MEMINDEX_OPENROUTER_APP_NAME",
-  "setting MEMINDEX_OPENROUTER_SITE_URL",
-  "setting MEMINDEX_SEARCH_RECENCY_DAYS",
   "worker-route DELETE /api/corpus/:name",
   "worker-route GET /api/chroma/status",
   "worker-route GET /api/corpus/:name",

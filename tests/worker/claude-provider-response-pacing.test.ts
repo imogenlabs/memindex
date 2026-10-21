@@ -111,6 +111,7 @@ class FakeSdk {
 }
 
 let currentSdk: FakeSdk | null = null;
+let useRealSlots = false;
 
 mock.module('@anthropic-ai/claude-agent-sdk', () => ({
   ...actualAgentSdk,
@@ -133,7 +134,8 @@ mock.module('../../src/shared/EnvManager.js', () => ({
 
 mock.module('../../src/supervisor/process-registry.js', () => ({
   ...actualProcessRegistry,
-  waitForSlot: async () => ({ release: () => {} }),
+  waitForSlot: async (max: number | (() => number), signal?: AbortSignal, sessionId?: number | string) =>
+    useRealSlots ? actualProcessRegistry.waitForSlot(max, signal, sessionId) : { release: () => {} },
   createSdkSpawnFactory: () => () => {
     throw new Error('spawn factory must not run in this test');
   },
@@ -281,6 +283,7 @@ let previousObserveBarePrompts: string | undefined;
 
 beforeEach(() => {
   currentSdk = null;
+  useRealSlots = false;
   liveSessions = [];
   // These tests pace the generator's separate init turn; the default, where
   // the init prompt rides on the first observation, has its own describe below.
@@ -296,6 +299,48 @@ afterEach(() => {
 });
 
 describe('Claude observer feed pacing without a separate init turn (the default)', () => {
+  it('MEMINDEX_MAX_CONCURRENT_AGENTS admits a second SDK by default and parks it with a limit of one', async () => {
+    const { SettingsDefaultsManager } = await import('../../src/shared/SettingsDefaultsManager.js');
+    expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_MAX_CONCURRENT_AGENTS).toBe('2');
+    const saved = process.env.MEMINDEX_MAX_CONCURRENT_AGENTS;
+    useRealSlots = true;
+    try {
+      for (const limit of [undefined, '1']) {
+        if (limit === undefined) delete process.env.MEMINDEX_MAX_CONCURRENT_AGENTS;
+        else process.env.MEMINDEX_MAX_CONCURRENT_AGENTS = limit;
+        currentSdk = null;
+        const held = await actualProcessRegistry.waitForSlot(2);
+        const h = createHarness(1);
+        liveSessions.push(h.session);
+        const run = h.provider.startSession(h.session);
+        try {
+          if (limit === '1') {
+            const deadline = Date.now() + 10_000;
+            while (!actualProcessRegistry.isSessionParkedForSlot(SESSION_ID)) {
+              if (Date.now() > deadline) throw new Error('session never parked for its configured slot limit');
+              await settle(5);
+            }
+            expect(currentSdk).toBeNull();
+            expect(h.pending()).toBe(1);
+            held.release();
+          }
+          await sdkStarted();
+          await sdk().until(() => sdk().prompts.length === 1, 'admitted SDK receives init');
+          expect(actualProcessRegistry.isSessionParkedForSlot(SESSION_ID)).toBe(false);
+        } finally {
+          held.release();
+          h.session.abortController.abort();
+          await withTimeout(run, 'slot-setting session shutdown', 10_000);
+        }
+        expect(actualProcessRegistry.getReservedSlotCount()).toBe(0);
+      }
+    } finally {
+      useRealSlots = false;
+      if (saved === undefined) delete process.env.MEMINDEX_MAX_CONCURRENT_AGENTS;
+      else process.env.MEMINDEX_MAX_CONCURRENT_AGENTS = saved;
+    }
+  });
+
   it('sends the init prompt with the first observation and still holds every claim until it is answered', async () => {
     process.env.MEMINDEX_OBSERVE_BARE_PROMPTS = 'false';
     const h = createHarness(200);
