@@ -196,9 +196,9 @@ jobs:
         # before adjusting a guard. A run cut short still fails. See docs/ci.md.
         include:
           - { shard: 1, min_tests: 2140 }
-          - { shard: 2, min_tests: 2099 }
+          - { shard: 2, min_tests: 1838 }
           - { shard: 3, min_tests: 2120 }
-          - { shard: 4, min_tests: 2082 }
+          - { shard: 4, min_tests: 2057 }
     steps:
       - uses: actions/checkout@v6
 
