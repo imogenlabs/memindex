@@ -1,6 +1,10 @@
 # MemIndex
 
-> ## ▶ START HERE — CURRENT STATE (2026-10-19, Codex subagent memory, search guidance and PreCompact)
+> ## ▶ START HERE — CURRENT STATE (2026-10-20, inherited installer deploy removed)
+>
+> **Installer deployment (AMEM-121):** the inherited Vercel workflow and root `install/`
+> assets are removed. Installation uses the published npm package; the OpenClaw installer
+> remains under `integrations/openclaw/`. No Vercel project or token is needed.
 >
 > **Repository removals (AMEM-93):** parked planning, legacy Cursor scripts, email processing,
 > specialist non-memory modes, notification delivery and root artifacts are removed.
