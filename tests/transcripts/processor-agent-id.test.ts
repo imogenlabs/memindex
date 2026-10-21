@@ -39,9 +39,9 @@ const schema: TranscriptSchema = {
 
 const makeWatch = (overrides: Partial<WatchTarget> = {}): WatchTarget => ({
   name: 'grok-bot',
-  path: join(tmpdir(), 'agent-transcripts', '521e962d-2ec3-4488-bfbc-54d5209ce118', '*.jsonl'),
+  path: join(tmpdir(), 'agent-transcripts', '11111111-1111-4111-8111-111111111111', '*.jsonl'),
   schema: 'grok-bot',
-  project: 'cmem_work_lfg',
+  project: 'cmem_work_agent-alpha',
   workspace: join(tmpdir(), 'workspace'),
   ...overrides,
 });
@@ -49,14 +49,14 @@ const makeWatch = (overrides: Partial<WatchTarget> = {}): WatchTarget => ({
 describe('resolveWatchAgentId', () => {
   it('prefers the explicit watch.agentId', () => {
     expect(resolveWatchAgentId(makeWatch({
-      agentId: '95601360-61f7-4fd9-bb3a-2c976b2b85c0',
-      path: join(tmpdir(), 'agent-transcripts', '521e962d-2ec3-4488-bfbc-54d5209ce118', '*.jsonl'),
-    }))).toBe('95601360-61f7-4fd9-bb3a-2c976b2b85c0');
+      agentId: '22222222-2222-4222-8222-222222222222',
+      path: join(tmpdir(), 'agent-transcripts', '11111111-1111-4111-8111-111111111111', '*.jsonl'),
+    }))).toBe('22222222-2222-4222-8222-222222222222');
   });
 
   it('falls back to the agent-transcripts UUID in the watch path', () => {
     expect(resolveWatchAgentId(makeWatch({ agentId: undefined }))).toBe(
-      '521e962d-2ec3-4488-bfbc-54d5209ce118',
+      '11111111-1111-4111-8111-111111111111',
     );
   });
 
@@ -81,7 +81,7 @@ describe('TranscriptEventProcessor agentId ingest', () => {
   });
 
   it('passes watch.agentId through to ingestObservation', async () => {
-    const agentId = '521e962d-2ec3-4488-bfbc-54d5209ce118';
+    const agentId = '11111111-1111-4111-8111-111111111111';
     await processor.processEntry({
       role: 'tool',
       message: {

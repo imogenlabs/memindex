@@ -13,9 +13,9 @@ for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(proce
  * Legacy Phase 1 path (optional CCS intermediate) remains below for the
  * existing tests and for operators who still run --watch.
  *
- * Authorized Phase 1 path (Alex YES 2026-09-10 ~1:18pm PT):
+ * Optional timeline path:
  *   Listen to markdown timeline bucket(s) after edit (mtime), compile a rich
- *   timeline INDEX (not the #3953 thin MAX_LINES=2 pointer), land via the
+ *   timeline INDEX with observation IDs, and deliver it through the
  *   existing Memory mid-attach transport:
  *
  *     GET /api/context/inject  (Allowed params only: projects, platformSource)
@@ -32,9 +32,9 @@ for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(proce
  *     <agentDataRoot>/ccs/house/                        ← reserved, inherit later
  *     <agentDataRoot>/ccs/groups/                       ← reserved
  *
- * Override the `ccs/` root with MEMINDEX_CCS_ROOT if needed. L1 pilot
- * compiles one seat TIMELINE.md only. Allowlist (Orifice / Grok Memory),
- * not house-wide * as the product.
+ * Override the `ccs/` root with MEMINDEX_CCS_ROOT if needed. Each selected
+ * agent compiles its own TIMELINE.md. Configure explicit agent IDs or use
+ * * / all to discover live agents.
  *
  * Host has no native `ccs_timeline` section (closed freeze list). That is an
  * implement hack, not a product rewrite. Native registry is a later upgrade.
@@ -44,8 +44,8 @@ for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(proce
  * is left alone. No new inject query params, no parallel memory API, no
  * tool plane, no listening socket.
  *
- * Default seat list is the explicit Orifice/pilot allowlist.
- * `MEMINDEX_GROK_BOT_INJECT_AGENT_IDS=*` (or `all`) is optional infra.
+ * No agents are selected by default. Set MEMINDEX_GROK_BOT_INJECT_AGENT_IDS
+ * to a comma-separated UUID list, or use * / all for discovery.
  *
  * Usage:
  *   node scripts/grok-bot-session-inject.mjs --once     # one refresh pass
@@ -109,8 +109,8 @@ const DEFAULT_INDEX_LINE_CHARS = 160;
  * `[note] ` = 0.5, anything else = 1. log2(1.5) is worth ~17.5 days of
  * recency, so on a seat whose log is already full of episode summaries a
  * plain-tier line loses every slot in the 4000-char recall budget and never
- * reaches the prompt at all. Orifice is exactly that seat. Episode tier is
- * therefore the default.
+ * reaches the prompt at all. Episode tier is therefore the default for
+ * compiled index rows.
  */
 const TIER_PREFIXES = { episode: '[episode] ', plain: '', note: '[note] ' };
 
@@ -184,7 +184,7 @@ function splitCsv(value) {
 
 /**
  * Phase 1 window. Legacy MAX_LINES=2 is the #3953 pointer and is not the
- * end state — treat it as unset so a leftover pilot json cannot pin us
+ * end state — treat it as unset so a legacy config file cannot pin us
  * back to two packed lines. Explicit WINDOW still wins, including small
  * values for tests.
  */
@@ -227,7 +227,7 @@ function discoverAgentDataRoot(env) {
 
 /**
  * Config precedence: env > <data>/grok-bot-session-inject.json > <data>/settings.json.
- * The dedicated file keeps pilot wiring out of the live settings.json the
+ * The dedicated file keeps optional CLI configuration out of settings.json, which the
  * worker owns and rewrites.
  */
 export function loadConfig(env = process.env) {
@@ -1043,7 +1043,7 @@ async function main() {
     return;
   }
   if (!cfg.agentIdsAuto && cfg.agentIds.length === 0) {
-    console.error('No allowlisted agents. Set MEMINDEX_GROK_BOT_INJECT_AGENT_IDS to a list (Orifice/pilot default) or *.');
+    console.error('No allowlisted agents. Set MEMINDEX_GROK_BOT_INJECT_AGENT_IDS to a comma-separated UUID list or *.');
     process.exitCode = 78;
     return;
   }

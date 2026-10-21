@@ -15,8 +15,8 @@ import {
   type GrokBotAwarenessPushConfig,
 } from '../../src/services/integrations/GrokBotAwarenessPusher.js';
 
-const LFG = GROK_BOT_AWARENESS_PILOT_AGENT_IDS[0];
-const ORIFICE = GROK_BOT_AWARENESS_PILOT_AGENT_IDS[1];
+const AGENT_ALPHA = GROK_BOT_AWARENESS_PILOT_AGENT_IDS[0];
+const AGENT_BETA = GROK_BOT_AWARENESS_PILOT_AGENT_IDS[1];
 const OTHER_AGENT = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 
 const now = new Date('2026-09-09T15:04:05.000Z');
@@ -27,7 +27,7 @@ function makeObs(overrides: Partial<ParsedObservation> = {}): ParsedObservation 
     title: 'Ship the awareness pusher',
     subtitle: 'Phase 1 only',
     facts: ['Write dated fact lines into the agent memory log'],
-    narrative: 'Pilot agents re-read disk mid-epoch.',
+    narrative: 'Configured agents re-read disk mid-epoch.',
     concepts: ['pattern'],
     files_read: [],
     files_modified: [],
@@ -38,7 +38,7 @@ function makeObs(overrides: Partial<ParsedObservation> = {}): ParsedObservation 
 function makeConfig(root: string, overrides: Partial<GrokBotAwarenessPushConfig> = {}): GrokBotAwarenessPushConfig {
   return {
     enabled: true,
-    agentIds: [LFG, ORIFICE],
+    agentIds: [AGENT_ALPHA, AGENT_BETA],
     triggerTypes: ['decision', 'bugfix', 'security_alert', 'sensitive'],
     triggerConcepts: [],
     agentDataRoot: root,
@@ -109,7 +109,7 @@ describe('Grok Bot awareness pusher', () => {
     const settingsPath = path.join(root, 'settings.json');
     const configured = {
       MEMINDEX_GROK_BOT_AWARENESS_ENABLED: 'true',
-      MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: LFG,
+      MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: AGENT_ALPHA,
       MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: ' decision ',
       MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: ' gotcha ',
     };
@@ -129,9 +129,9 @@ describe('Grok Bot awareness pusher', () => {
           makeObs({ type: 'discovery', title: 'A tagged finding', concepts: ['gotcha'] }),
         ],
         observationIds: [10, 11, 12],
-        project: 'cmem_work_lfg',
+        project: 'cmem_work_agent-alpha',
         memorySessionId: 'mem-1',
-        agentId: LFG,
+        agentId: AGENT_ALPHA,
       }, { ...config, now });
     } finally {
       for (const [key, value] of saved) {
@@ -140,24 +140,24 @@ describe('Grok Bot awareness pusher', () => {
       }
     }
 
-    const logPath = grokBotAwarenessLogPath(root, LFG, now);
+    const logPath = grokBotAwarenessLogPath(root, AGENT_ALPHA, now);
     const body = readFileSync(logPath, 'utf8');
     expect(body).toBe(
       '- 2026-09-09 [awareness] decision — «Ship the awareness pusher: Phase 1 only. Write dated fact lines into the agent memory log»\n' +
       '- 2026-09-09 [awareness] discovery — «A tagged finding: Phase 1 only. Write dated fact lines into the agent memory log»\n',
     );
-    expect(existsSync(path.join(root, 'agents', LFG, 'profile.md'))).toBe(false);
-    expect(existsSync(path.join(root, 'agents', LFG, 'memory', 'profile.md'))).toBe(false);
+    expect(existsSync(path.join(root, 'agents', AGENT_ALPHA, 'profile.md'))).toBe(false);
+    expect(existsSync(path.join(root, 'agents', AGENT_ALPHA, 'memory', 'profile.md'))).toBe(false);
   });
 
-  it('does not write when agent_id is missing, invalid, or outside the pilot allowlist', async () => {
+  it('does not write when agent_id is missing, invalid, or outside the configured allowlist', async () => {
     const root = tempRoot();
     const cases: Array<string | null | undefined> = [null, undefined, '', '*', 'not-a-uuid', OTHER_AGENT];
     for (const agentId of cases) {
       await notifyGrokBotAwareness({
         observations: [makeObs()],
         observationIds: [1],
-        project: 'cmem_work_lfg',
+        project: 'cmem_work_agent-alpha',
         memorySessionId: 'mem-1',
         agentId,
       }, makeConfig(root));
@@ -170,16 +170,16 @@ describe('Grok Bot awareness pusher', () => {
     await notifyGrokBotAwareness({
       observations: [makeObs()],
       observationIds: [1],
-      project: 'cmem_work_orifice',
+      project: 'cmem_work_agent-beta',
       memorySessionId: 'mem-1',
-      agentId: ORIFICE,
+      agentId: AGENT_BETA,
     }, makeConfig(root, { enabled: false }));
     await notifyGrokBotAwareness({
       observations: [makeObs()],
       observationIds: [1],
-      project: 'cmem_work_orifice',
+      project: 'cmem_work_agent-beta',
       memorySessionId: 'mem-1',
-      agentId: ORIFICE,
+      agentId: AGENT_BETA,
     }, makeConfig(root, { triggerTypes: [], triggerConcepts: [] }));
     expect(existsSync(path.join(root, 'agents'))).toBe(false);
   });
@@ -189,14 +189,14 @@ describe('Grok Bot awareness pusher', () => {
     const input = {
       observations: [makeObs()],
       observationIds: [1],
-      project: 'cmem_work_lfg',
+      project: 'cmem_work_agent-alpha',
       memorySessionId: 'mem-1',
-      agentId: LFG,
+      agentId: AGENT_ALPHA,
     };
     await notifyGrokBotAwareness(input, makeConfig(root));
     await notifyGrokBotAwareness(input, makeConfig(root, { now: new Date('2026-09-10T00:00:00.000Z') }));
 
-    const logPath = grokBotAwarenessLogPath(root, LFG, now);
+    const logPath = grokBotAwarenessLogPath(root, AGENT_ALPHA, now);
     const lines = readFileSync(logPath, 'utf8').trim().split('\n');
     expect(lines).toHaveLength(1);
     expect(awarenessLineBody(lines[0]).startsWith('[awareness] decision')).toBe(true);
@@ -204,7 +204,7 @@ describe('Grok Bot awareness pusher', () => {
 
   it('atomically appends onto an existing monthly log without rewriting earlier lines', () => {
     const root = tempRoot();
-    const logPath = grokBotAwarenessLogPath(root, LFG, now);
+    const logPath = grokBotAwarenessLogPath(root, AGENT_ALPHA, now);
     mkdirSync(path.dirname(logPath), { recursive: true });
     writeFileSync(logPath, '- 2026-09-01 [awareness] bugfix — prior fact\n', 'utf8');
 
@@ -218,16 +218,16 @@ describe('Grok Bot awareness pusher', () => {
 
   it('never throws into the caller when the write path is broken', async () => {
     const root = tempRoot();
-    const blocked = path.join(root, 'agents', LFG, 'memory', 'log');
+    const blocked = path.join(root, 'agents', AGENT_ALPHA, 'memory', 'log');
     mkdirSync(path.dirname(blocked), { recursive: true });
     writeFileSync(blocked, 'i-am-a-file-not-a-dir', 'utf8');
 
     await expect(notifyGrokBotAwareness({
       observations: [makeObs()],
       observationIds: [1],
-      project: 'cmem_work_lfg',
+      project: 'cmem_work_agent-alpha',
       memorySessionId: 'mem-1',
-      agentId: LFG,
+      agentId: AGENT_ALPHA,
     }, makeConfig(root))).resolves.toBeUndefined();
   });
 });

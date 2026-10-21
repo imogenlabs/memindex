@@ -275,9 +275,9 @@ export interface SettingsDefaults {
   MEMINDEX_GROK_BOT_INJECT_MAX_LINE_CHARS: string;
   MEMINDEX_GROK_BOT_INJECT_DEBOUNCE_MS: string;
   MEMINDEX_GROK_BOT_INJECT_STANDING_LINE: string;
-  // CCS Align (Worker Watch seat, Phase 0 breathing slice). Seat-owned middle
-  // cache under ~/.memindex/ccs-align/<viewerId>/; pull-only, never a second
-  // writer on LFG/Orifice logs.
+  // CCS Align maintains a viewer-owned cache under
+  // ~/.memindex/ccs-align/<viewerId>/; it pulls observations without writing
+  // to agent memory logs.
   MEMINDEX_CCS_ALIGN_ENABLED: string;
   MEMINDEX_CCS_ALIGN_VIEWER_IDS: string;
   MEMINDEX_CCS_ALIGN_TRIGGER_TYPES: string;
