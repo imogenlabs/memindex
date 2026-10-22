@@ -79,7 +79,7 @@ Notes:
 - A JSON boolean in the file is converted to the text `true` or `false`. A JSON number stays a number.
 - A `MEMINDEX_WORKER_HOST` value of `localhost` becomes `127.0.0.1`.
 - The settings file MAY be flat (keys at the root) or wrapped (the keys are inside an `env` object). In a wrapped file, `MEMINDEX_*` keys at the root are ignored and dropped on the next write. A flat file stays flat on write.
-- MemIndex also accepts two older name prefixes. A name with an older prefix fills a missing `MEMINDEX_` name, in both the environment and the file. The `MEMINDEX_` name wins. The source file `SettingsDefaultsManager.ts` lists the prefixes. A write stores the value under the `MEMINDEX_` name.
+- MemIndex also accepts one older name prefix. A name with the older prefix fills a missing `MEMINDEX_` name, in both the environment and the file. The `MEMINDEX_` name wins. The source file `env-compat.ts` lists the prefix. A write stores the value under the `MEMINDEX_` name.
 - Two deadline keys have a one-time migration. A stored `30000` in `MEMINDEX_LLM_TIMEOUT_MS` or `MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS` is rewritten to `180000`. MemIndex then creates a marker file next to the settings file (`.settings.json.llm-timeout-migrated-v1` or `.settings.json.field-optimize-timeout-migrated-v1`) so the rewrite runs once.
 - A stored `MEMINDEX_OPENROUTER_MODEL` of `xiaomi/mimo-v2-flash:free` is rewritten to the current default when `MEMINDEX_OPENROUTER_BASE_URL` is empty or points to openrouter.ai.
 
@@ -409,7 +409,7 @@ Presets (id, base URL, default model): `nvidia-nim` (`https://integrate.api.nvid
 **Behavior**:
 
 1. Redaction runs where MemIndex strips tags, so it covers every capture path.
-2. The built-in names are `aws_access_key`, `aws_secret_key`, `github_pat`, `openai_key`, `anthropic_key`, `slack_token`, `jwt`, `private_key_pem`, `stripe_key`, `google_api_key`, `memindex_key` (prefixes `mi_`, `cmem_`, `cm_`), `generic_password`, `generic_token` and `bearer_token`.
+2. The built-in names are `aws_access_key`, `aws_secret_key`, `github_pat`, `openai_key`, `anthropic_key`, `slack_token`, `jwt`, `private_key_pem`, `stripe_key`, `google_api_key`, `memindex_key` (prefix `mi_`), `generic_password`, `generic_token` and `bearer_token`.
 3. The replacement text is `<redacted type='NAME'/>`. A field longer than 1,048,576 characters becomes `<redacted type='oversize'/>`.
 4. MemIndex caches the configuration for 5 seconds.
 5. When the settings file is unreadable, redaction stays on if it was requested, unless the environment sets `MEMINDEX_REDACT_ENABLED` to `false`.

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 
 for (const mode of ['hang', 'success', 'error', 'kill-failure']) {
   it.skipIf(process.platform !== 'win32')(`native Windows npm timeout: ${mode}`, async () => {
-    const root = mkdtempSync(join(tmpdir(), 'cmem native Windows bundle '));
+    const root = mkdtempSync(join(tmpdir(), 'memindex native Windows bundle '));
     try {
       const build = await Bun.build({
         entrypoints: [join(import.meta.dir, '../src/npx-cli/install/npm-install-helper.ts')],

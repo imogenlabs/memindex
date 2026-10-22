@@ -229,7 +229,6 @@ describe('observer-health ledger', () => {
     expect(scrubbed).not.toContain('abc.def.ghi');
     expect(scrubbed).toContain('https://openrouter.ai/keys/2101b95e');
     expect(scrubErrorMessage('x'.repeat(10_000)).length).toBeLessThanOrEqual(600);
-    expect(scrubErrorMessage('Unrecognized key cm_pro_9f8e7d6c5b4a3210')).not.toContain('9f8e7d6c5b4a3210');
   });
 
   it('scrubs key/value, JSON, authorization, and query-string credential shapes', () => {
@@ -497,7 +496,7 @@ describe('a deadline banner', () => {
       lastErrorKind: 'transient',
       lastErrorCode: 'deadline_exceeded',
       lastErrorProvider: 'openrouter',
-      lastErrorMessage: 'OpenRouter cmem-observer exceeded the 180000ms per-attempt deadline.',
+      lastErrorMessage: 'OpenRouter deepseek-chat exceeded the 180000ms per-attempt deadline.',
       lastErrorAction: 'Raise MEMINDEX_LLM_TIMEOUT_MS in ~/.memindex/settings.json (up to 300000) if the backend is simply slow.',
       lastErrorAt: ERROR_AT,
       ...overrides,
@@ -693,12 +692,12 @@ describe('renderObserverHealthWarning', () => {
 
   it.each([
     'https://evil.example/keys',
-    'https://cmem.ai/dashboard',
+    'https://example.com/dashboard',
     'http://openrouter.ai/settings/credits',
     'https://user:pass@openrouter.ai/settings/credits',
     'https://openrouter.ai.evil.example/settings/credits',
     'https://github.com/someone-else/repo/issues',
-    'https://github.com/thedotmack/claude-mem/issues',
+    'https://github.com/example-org/example-repo/issues',
     `https://openrouter.ai/${'a'.repeat(400)}`,
   ])('drops the unapproved or oversized link %s', (url) => {
     expect(renderObserverHealthWarning(unhealthyState({ lastErrorUrl: url }))).not.toContain('Link:');

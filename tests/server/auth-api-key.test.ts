@@ -51,11 +51,11 @@ describe('server API key auth', () => {
   it('verifies a key created with the salted scheme', () => {
     const created = createServerApiKey(db, { name: 'k', scopes: ['memories:read'] });
     expect(verifyServerApiKey(db, created.rawKey, ['memories:read'])?.record.id).toBe(created.record.id);
-    expect(verifyServerApiKey(db, 'cmem_wrong-key', ['memories:read'])).toBeNull();
+    expect(verifyServerApiKey(db, 'mi_wrong-key', ['memories:read'])).toBeNull();
   });
 
   it('still verifies legacy unsalted SHA-256 keys (#2541 backward compat)', () => {
-    const rawKey = 'cmem_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG';
+    const rawKey = 'mi_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG';
     const legacyHash = hashServerApiKeyLegacySha256(rawKey);
     const repo = new AuthRepository(db);
     const record = repo.createApiKey({
@@ -75,7 +75,7 @@ describe('server API key auth', () => {
   });
 
   it.each([
-    'cmem_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG',
+    'mi_0123456789abcdefghijklmnopqrstuvwxyzABCDEFG',
     'cm_0123456789abcdef0123456789abcdef0123456789abcdef',
     '0123456789abcdefghijklmnopqrstuvwxyzABCDEFG',
   ])('still authenticates an existing salted key: %s', (rawKey) => {

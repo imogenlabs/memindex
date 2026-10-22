@@ -1,15 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from 'bun:test';
-import { existsSync, rmSync } from 'fs';
-import { join } from 'path';
 
 import * as realHookSettings from '../../../src/shared/hook-settings.js';
 import * as realOauthToken from '../../../src/shared/oauth-token.js';
 import * as realProjectName from '../../../src/utils/project-name.js';
 import * as realWorkerUtils from '../../../src/shared/worker-utils.js';
-import { paths } from '../../../src/shared/paths.js';
 import { SettingsDefaultsManager } from '../../../src/shared/SettingsDefaultsManager.js';
-import { RETIRED_HOSTED_NOTICE } from '../../../src/shared/retired-hosted-memory.js';
-import { RETIRED_HOSTED_NOTICE_MARKER } from '../../../src/shared/retired-hosted-notice.js';
 import { contextCacheKeys, writeContextCache, removeContextCache } from '../../../src/shared/context-cache.js';
 
 const realHookSettingsSnapshot = { ...realHookSettings };
@@ -23,8 +18,6 @@ let showTerminalOutput = false;
 let workerUnreachable = false;
 let provider = 'claude';
 let quotaFallbackProvider = '';
-let openRouterApiKey = '';
-let openRouterBaseUrl = '';
 let staleReason: string | null = null;
 let memoryInstructions: string | undefined = 'false';
 const outageNoticeRequests: Array<string | undefined> = [];
@@ -36,8 +29,6 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
     MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: String(includeAllSources),
     MEMINDEX_PROVIDER: provider,
     MEMINDEX_QUOTA_FALLBACK_PROVIDER: quotaFallbackProvider,
-    MEMINDEX_OPENROUTER_API_KEY: openRouterApiKey,
-    MEMINDEX_OPENROUTER_BASE_URL: openRouterBaseUrl,
     MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED: memoryInstructions,
     MEMINDEX_ENDLESS_MODE_ENABLED: 'false',
   }),
@@ -77,9 +68,6 @@ afterAll(() => {
 beforeEach(() => {
   provider = 'claude';
   quotaFallbackProvider = '';
-  openRouterApiKey = '';
-  openRouterBaseUrl = '';
-  rmSync(join(paths.dataDir(), RETIRED_HOSTED_NOTICE_MARKER), { force: true });
   staleReason = null;
   memoryInstructions = 'false';
 });
@@ -257,62 +245,13 @@ describe('contextHandler SessionStart path', () => {
     expect(result.hookSpecificOutput?.additionalContext).toContain('claude auth login');
   });
 
-  it('tells a user once that their settings point at the retired hosted service', async () => {
-    provider = 'openrouter';
-    openRouterBaseUrl = 'https://cmem.ai/api/inference/v1';
-    const { contextHandler } = await import('../../../src/cli/handlers/context.js');
-    const input = { sessionId: 'session-retired-hosted', cwd: '/tmp/repo', platform: 'codex' };
-
-    const first = await contextHandler.execute(input);
-    expect(first.hookSpecificOutput?.additionalContext).toContain(RETIRED_HOSTED_NOTICE);
-    expect(first.systemMessage).toContain(RETIRED_HOSTED_NOTICE);
-    expect(existsSync(join(paths.dataDir(), RETIRED_HOSTED_NOTICE_MARKER))).toBe(true);
-
-    const second = await contextHandler.execute(input);
-    expect(second.hookSpecificOutput?.additionalContext).not.toContain(RETIRED_HOSTED_NOTICE);
-    expect(second.systemMessage ?? '').not.toContain(RETIRED_HOSTED_NOTICE);
-  });
-
-  it('counts a retired-service key in the OpenRouter slot as a legacy setup too', async () => {
-    provider = 'openrouter';
-    openRouterApiKey = 'cm_pro_0123456789abcdef';
-    const { contextHandler } = await import('../../../src/cli/handlers/context.js');
-    const result = await contextHandler.execute({ sessionId: 's-key', cwd: '/tmp/repo', platform: 'codex' });
-    expect(result.hookSpecificOutput?.additionalContext).toContain(RETIRED_HOSTED_NOTICE);
-  });
-
-  it('says nothing to someone who moved to another provider and left the old values behind', async () => {
-    provider = 'gemini';
-    quotaFallbackProvider = '';
-    openRouterBaseUrl = 'https://cmem.ai/api/inference/v1';
-    openRouterApiKey = 'cm_pro_0123456789abcdef';
-    const { contextHandler } = await import('../../../src/cli/handlers/context.js');
-    const result = await contextHandler.execute({ sessionId: 's-moved-on', cwd: '/tmp/repo', platform: 'codex' });
-    expect(result.hookSpecificOutput?.additionalContext ?? '').not.toContain(RETIRED_HOSTED_NOTICE);
-    expect(result.systemMessage ?? '').not.toContain(RETIRED_HOSTED_NOTICE);
-    expect(existsSync(join(paths.dataDir(), RETIRED_HOSTED_NOTICE_MARKER))).toBe(false);
-  });
-
-  it('never shows the retired-service notice for a clean setup, and forgets it once clean', async () => {
-    const { markRetiredHostedNoticeShown } = await import('../../../src/shared/retired-hosted-notice.js');
-    markRetiredHostedNoticeShown();
-    provider = 'openrouter';
-    openRouterBaseUrl = 'https://openrouter.ai/api/v1';
-    openRouterApiKey = 'sk-or-v1-own-key';
-    const { contextHandler } = await import('../../../src/cli/handlers/context.js');
-    const result = await contextHandler.execute({ sessionId: 's-clean', cwd: '/tmp/repo', platform: 'codex' });
-    expect(result.hookSpecificOutput?.additionalContext).not.toContain(RETIRED_HOSTED_NOTICE);
-    expect(result.systemMessage ?? '').not.toContain(RETIRED_HOSTED_NOTICE);
-    expect(existsSync(join(paths.dataDir(), RETIRED_HOSTED_NOTICE_MARKER))).toBe(false);
-  });
-
   it('never advertises a trial or a hosted plan at session start', async () => {
     showTerminalOutput = true;
     try {
       const { contextHandler } = await import('../../../src/cli/handlers/context.js');
       const result = await contextHandler.execute({ sessionId: 's-promo', cwd: '/tmp/repo', platform: 'claude-code' });
       const shown = `${result.systemMessage ?? ''}\n${result.hookSpecificOutput?.additionalContext ?? ''}`;
-      expect(shown).not.toMatch(/trial|cmem\.ai|day[s]? left/i);
+      expect(shown).not.toMatch(/trial|day[s]? left/i);
     } finally {
       showTerminalOutput = false;
     }

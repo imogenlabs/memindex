@@ -35,7 +35,7 @@ async function holdExclusiveLock(dbPath: string): Promise<Bun.Subprocess> {
 
 describe('writer-stamp check waits for a concurrent opener', () => {
   it('waits out a held lock instead of failing with "database is locked"', async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'cmem-busy-'));
+    const dir = mkdtempSync(path.join(tmpdir(), 'memindex-busy-'));
     dirs.push(dir);
     const dbPath = path.join(dir, 'memindex.db');
     const seed = new Database(dbPath);

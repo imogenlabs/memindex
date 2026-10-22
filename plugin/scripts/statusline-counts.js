@@ -1,6 +1,5 @@
 #!/usr/bin/env bun
-// Older AGENT_MEM_* and upstream CLAUDE_MEM_* variables keep working: MEMINDEX_* wins, then AGENT_MEM_*, then CLAUDE_MEM_*.
-for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
+for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "fs";
 import { homedir } from "os";
@@ -16,7 +15,7 @@ try {
     if (existsSync(settingsPath)) {
       try {
         const settings = JSON.parse(readFileSync(settingsPath, "utf-8"));
-        const configured = settings.MEMINDEX_DATA_DIR || settings.CLAUDE_MEM_DATA_DIR;
+        const configured = settings.MEMINDEX_DATA_DIR;
         if (configured) dataDir = configured;
       } catch { /* use default */ }
     }

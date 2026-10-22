@@ -2,7 +2,6 @@ import { getCredential } from '../../shared/EnvManager.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH, paths } from '../../shared/paths.js';
 import { resolveOpenRouterChatCompletionsUrl } from '../../shared/openrouter-base-url.js';
-import { isRetiredHostedKey, isRetiredHostedUrl, keysForEndpoint, RETIRED_HOSTED_NOTICE } from '../../shared/retired-hosted-memory.js';
 import { describeNetworkFailure, isConnectionRefused, networkFailureSuffix } from '../../shared/network-failure.js';
 import { resolveOpenAICompatPreset, type OpenAICompatPreset } from '../../shared/openai-compat-presets.js';
 import { buildKeyPool, resolvePoolKeys, retryPolicyForPool, withKeyPool } from '../../shared/api-key-pool.js';
@@ -235,18 +234,6 @@ export function stripLeadingThinkBlock(content: string): string {
   return content.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '');
 }
 
-const retiredNoticesLogged = new Set<string>();
-
-function warnRetiredHostedOnce(situation: string): void {
-  if (retiredNoticesLogged.has(situation)) return;
-  retiredNoticesLogged.add(situation);
-  logger.warn('SDK', RETIRED_HOSTED_NOTICE);
-}
-
-export function resetOpenAICompatConfigWarningsForTests(): void {
-  retiredNoticesLogged.clear();
-}
-
 export function resolveOpenAICompatConfig(
   settingsPath: string = USER_SETTINGS_PATH,
 ): OpenAICompatConfig {
@@ -254,10 +241,7 @@ export function resolveOpenAICompatConfig(
   const preset = resolveOpenAICompatPreset(settings.MEMINDEX_OPENAI_COMPAT_PRESET);
 
   const configuredBaseUrl = (settings.MEMINDEX_OPENAI_COMPAT_BASE_URL ?? '').trim();
-  const requestedBaseUrl = configuredBaseUrl || preset.baseUrl;
-  const refusedBaseUrl = isRetiredHostedUrl(requestedBaseUrl);
-  if (refusedBaseUrl) warnRetiredHostedOnce(`url:${requestedBaseUrl}`);
-  const baseUrl = refusedBaseUrl ? '' : requestedBaseUrl;
+  const baseUrl = configuredBaseUrl || preset.baseUrl;
   const apiUrl = baseUrl ? resolveOpenRouterChatCompletionsUrl(baseUrl) : '';
 
   const configuredModel = (settings.MEMINDEX_OPENAI_COMPAT_MODEL ?? '').trim();
@@ -266,12 +250,10 @@ export function resolveOpenAICompatConfig(
   const primaryKey = (settings.MEMINDEX_OPENAI_COMPAT_API_KEY ?? '').trim()
     || getCredential('OPENAI_COMPAT_API_KEY')
     || '';
-  const configuredKeys = buildKeyPool(
+  const apiKeys = buildKeyPool(
     primaryKey,
     settings.MEMINDEX_OPENAI_COMPAT_API_KEYS || getCredential('OPENAI_COMPAT_API_KEYS') || '',
   );
-  const apiKeys = refusedBaseUrl ? [] : keysForEndpoint(apiUrl, configuredKeys);
-  if (!refusedBaseUrl && configuredKeys.some(isRetiredHostedKey)) warnRetiredHostedOnce('key');
 
   const requiresApiKey = configuredBaseUrl
     ? !isLocalEndpointUrl(configuredBaseUrl)

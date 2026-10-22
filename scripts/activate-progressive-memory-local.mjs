@@ -101,7 +101,7 @@ const settingsFile = path.join(resolveDataDir(), 'settings.json');
 const settings = existsSync(settingsFile) ? json(settingsFile) : {};
 const container = settingsTarget(settings);
 const memoryRoot = path.join(workspace, '.claude/memory');
-const configured = container.MEMINDEX_MEMORY_WATCH_ROOTS ?? container.AGENT_MEM_MEMORY_WATCH_ROOTS ?? container.CLAUDE_MEM_MEMORY_WATCH_ROOTS;
+const configured = container.MEMINDEX_MEMORY_WATCH_ROOTS ?? container.AGENT_MEM_MEMORY_WATCH_ROOTS;
 const roots = configured ? JSON.parse(configured) : [];
 if (!Array.isArray(roots)) fail('Existing memory watch roots are not an array');
 if (roots.some(root => root.path === memoryRoot && root.project !== project.trim())) fail('Dedicated folder is already assigned to another project');

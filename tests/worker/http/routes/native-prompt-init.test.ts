@@ -9,7 +9,7 @@ import { SessionManager } from '../../../../src/services/worker/SessionManager.j
 import { setIngestContext } from '../../../../src/services/worker/http/shared.js';
 
 async function createRealSessionFixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'cmem-native-http-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memindex-native-http-'));
   const store = new SessionStore(join(dir, 'sessions.sqlite'));
   const dbManager = {
     getSessionStore: () => store,

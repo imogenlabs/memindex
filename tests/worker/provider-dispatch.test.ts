@@ -19,8 +19,6 @@ import {
   resetQuotaCooldownsForTesting,
   tryAdmitQuotaProbe,
 } from '../../src/shared/quota-cooldown.js';
-import { RETIRED_HOSTED_NOTICE } from '../../src/shared/retired-hosted-memory.js';
-import { resetOpenRouterConfigWarningsForTests } from '../../src/services/worker/OpenRouterProvider.js';
 import { setClaudeFallbackReadinessForTesting } from '../../src/shared/claude-fallback-readiness.js';
 import { paths } from '../../src/shared/paths.js';
 import { logger } from '../../src/utils/logger.js';
@@ -30,8 +28,6 @@ import {
   renderObserverQuotaCooldownNotice,
 } from '../../src/shared/observer-health.js';
 
-const RETIRED_BASE = 'https://cmem.ai/api/inference/v1';
-const RETIRED_KEY = 'cm_pro_0123456789abcdef01234567';
 const PERSONAL_KEY = 'sk-or-test-key';
 
 const ENV_KEYS = [
@@ -89,60 +85,20 @@ describe('provider-dispatch', () => {
     });
   });
 
-  describe('a setup left on the retired hosted memory service', () => {
-    let warnings: string[];
-    let spies: Array<ReturnType<typeof spyOn>>;
-
+  describe('a personal openrouter key', () => {
     beforeEach(() => {
       resetQuotaCooldownsForTesting();
       resetQuotaFallbackStateForTesting();
-      resetOpenRouterConfigWarningsForTests();
-      warnings = [];
-      spies = [
-        spyOn(logger, 'warn').mockImplementation((_component: string, message: string) => { warnings.push(message); }),
-        spyOn(logger, 'info').mockImplementation(() => {}),
-        spyOn(globalThis, 'fetch').mockImplementation((() => {
-          throw new Error('dispatch must not send a request');
-        }) as unknown as typeof fetch),
-      ];
     });
 
     afterEach(() => {
-      spies.forEach(spy => spy.mockRestore());
       resetQuotaCooldownsForTesting();
       resetQuotaFallbackStateForTesting();
     });
 
-    it('is not selected, falls through to claude, sends nothing, and says why once', () => {
-      pinOpenRouterEnv({ MEMINDEX_OPENROUTER_BASE_URL: RETIRED_BASE, MEMINDEX_OPENROUTER_API_KEY: RETIRED_KEY });
-
-      expect(selectProviderForGenerator()).toEqual({ provider: 'claude' });
-      expect(getSelectedProvider()).toBe('claude');
-      expect(selectProviderForGenerator()).toEqual({ provider: 'claude' });
-
-      expect(globalThis.fetch).not.toHaveBeenCalled();
-      expect(warnings.filter(message => message === RETIRED_HOSTED_NOTICE)).toHaveLength(1);
-    });
-
-    it('is not used as the quota fallback either', () => {
-      pinOpenRouterEnv({
-        MEMINDEX_PROVIDER: 'gemini',
-        MEMINDEX_GEMINI_API_KEY: 'gemini-test-key',
-        MEMINDEX_OPENROUTER_BASE_URL: RETIRED_BASE,
-        MEMINDEX_OPENROUTER_API_KEY: RETIRED_KEY,
-        MEMINDEX_QUOTA_FALLBACK_PROVIDER: 'openrouter',
-      });
-      recordQuotaExhausted('gemini', 'Daily limit reached');
-
-      expect(quotaFallbackTarget('gemini')).toBeNull();
-      expect(selectProviderForGenerator()).toEqual({ provider: 'gemini' });
-      expect(globalThis.fetch).not.toHaveBeenCalled();
-    });
-
-    it('still selects a personal openrouter.ai key', () => {
+    it('is selected', () => {
       pinOpenRouterEnv();
       expect(selectProviderForGenerator()).toEqual({ provider: 'openrouter' });
-      expect(warnings).not.toContain(RETIRED_HOSTED_NOTICE);
     });
   });
 

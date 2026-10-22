@@ -5,7 +5,7 @@ import { join } from 'path';
 import { createRawApiKey, HOOK_API_KEY_SCOPES, persistServerSettings, readServerKeyRotationState } from '../src/services/hooks/server-bootstrap.js';
 import { DEFAULT_LOCAL_API_KEY_SCOPES } from '../src/server/auth/sqlite-api-key-service.js';
 
-const VALUES = { apiKey: 'cmem_testkey', projectId: 'proj-test' };
+const VALUES = { apiKey: 'mi_testkey', projectId: 'proj-test' };
 
 describe('server bootstrap API key format', () => {
   it('mints recognizable keys with the existing 32-byte base64url payload', () => {
@@ -76,7 +76,7 @@ describe('persistServerSettings: flat-record merge preservation', () => {
     persistServerSettings(settingsPath, VALUES);
 
     const written = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    expect(written.MEMINDEX_SERVER_API_KEY).toBe('cmem_testkey');
+    expect(written.MEMINDEX_SERVER_API_KEY).toBe('mi_testkey');
     expect(written.MEMINDEX_SERVER_PROJECT_ID).toBe('proj-test');
     expect(written.MEMINDEX_RUNTIME).toBe('server');
     expect(written.MEMINDEX_MODEL).toBe('claude-opus-4-5');
@@ -101,7 +101,7 @@ describe('persistServerSettings: nested-env merge preservation', () => {
     const written = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(written.theme).toBe('dark');
     expect(written.permissions).toEqual({ defaultMode: 'auto' });
-    expect(written.env.MEMINDEX_SERVER_API_KEY).toBe('cmem_testkey');
+    expect(written.env.MEMINDEX_SERVER_API_KEY).toBe('mi_testkey');
     expect(written.env.MEMINDEX_SERVER_PROJECT_ID).toBe('proj-test');
     expect(written.env.MEMINDEX_RUNTIME).toBe('server');
     expect(written.env.EXISTING_VAR).toBe('keep-me');
@@ -119,7 +119,7 @@ describe('persistServerSettings: nested-env merge preservation', () => {
     const written = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(written.CLAUDE_CODE_MAX_OUTPUT_CHARS).toBe('12000');
     expect(written.MEMINDEX_SERVER_API_KEY).toBeUndefined();
-    expect(written.env.MEMINDEX_SERVER_API_KEY).toBe('cmem_testkey');
+    expect(written.env.MEMINDEX_SERVER_API_KEY).toBe('mi_testkey');
     expect(written.env.MEMINDEX_SERVER_PROJECT_ID).toBe('proj-test');
   });
 });
@@ -134,7 +134,7 @@ describe('persistServerSettings: env-array routing boundary', () => {
     const written = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(written.env).toEqual(['sentinel']);
     expect(written.MEMINDEX_RUNTIME).toBe('server');
-    expect(written.MEMINDEX_SERVER_API_KEY).toBe('cmem_testkey');
+    expect(written.MEMINDEX_SERVER_API_KEY).toBe('mi_testkey');
     expect(written.MEMINDEX_SERVER_PROJECT_ID).toBe('proj-test');
   });
 });
@@ -147,7 +147,7 @@ describe('persistServerSettings: missing-file creation', () => {
 
     expect(result).toBe(true);
     const written = JSON.parse(readFileSync(deepPath, 'utf-8'));
-    expect(written.MEMINDEX_SERVER_API_KEY).toBe('cmem_testkey');
+    expect(written.MEMINDEX_SERVER_API_KEY).toBe('mi_testkey');
     expect(written.MEMINDEX_SERVER_PROJECT_ID).toBe('proj-test');
   });
 });
@@ -166,22 +166,22 @@ describe('readServerKeyRotationState: only the retry marker resumes a rotation',
   it('treats settings without a marker as an ordinary rotation, never a pending revocation of the current key', () => {
     persistServerSettings(settingsPath, VALUES);
     const state = readServerKeyRotationState(JSON.parse(readFileSync(settingsPath, 'utf-8')));
-    expect(state).toEqual({ pendingRevocationKeyId: null, currentApiKey: 'cmem_testkey', currentProjectId: 'proj-test' });
+    expect(state).toEqual({ pendingRevocationKeyId: null, currentApiKey: 'mi_testkey', currentProjectId: 'proj-test' });
   });
 
   it('resumes the pending revocation a failed rotation left behind', () => {
     persistServerSettings(settingsPath, { ...VALUES, previousApiKeyId: 'old-key-id' });
     const state = readServerKeyRotationState(JSON.parse(readFileSync(settingsPath, 'utf-8')));
     expect(state.pendingRevocationKeyId).toBe('old-key-id');
-    expect(state.currentApiKey).toBe('cmem_testkey');
+    expect(state.currentApiKey).toBe('mi_testkey');
   });
 
   it('reads pre-rename MEMINDEX_SERVER_BETA_* credentials and ignores empty values', () => {
     expect(readServerKeyRotationState({
-      MEMINDEX_SERVER_BETA_API_KEY: 'cmem_beta',
+      MEMINDEX_SERVER_BETA_API_KEY: 'mi_beta',
       MEMINDEX_SERVER_BETA_PROJECT_ID: 'proj-beta',
       MEMINDEX_SERVER_PREVIOUS_API_KEY_ID: '',
-    })).toEqual({ pendingRevocationKeyId: null, currentApiKey: 'cmem_beta', currentProjectId: 'proj-beta' });
+    })).toEqual({ pendingRevocationKeyId: null, currentApiKey: 'mi_beta', currentProjectId: 'proj-beta' });
     expect(readServerKeyRotationState(null)).toEqual({ pendingRevocationKeyId: null, currentApiKey: null, currentProjectId: null });
   });
 });

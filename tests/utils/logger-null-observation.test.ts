@@ -8,7 +8,7 @@ const sourceRoot = resolve(import.meta.dir, '../..');
 
 describe('JSON null observation capture', () => {
   it('durably spools parsed-null input alongside ordinary input controls', () => {
-    const fixture = mkdtempSync(join(tmpdir(), 'cmem-null-observation-'));
+    const fixture = mkdtempSync(join(tmpdir(), 'memindex-null-observation-'));
     const home = join(fixture, 'home');
     mkdirSync(home);
     const childPath = join(fixture, 'consumer.ts');

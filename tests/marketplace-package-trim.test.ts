@@ -14,7 +14,7 @@ describe('writeTrimmedMarketplacePackageJson', () => {
   let marketplaceDir: string;
 
   beforeEach(() => {
-    workDir = mkdtempSync(path.join(tmpdir(), 'cmem-trim-'));
+    workDir = mkdtempSync(path.join(tmpdir(), 'memindex-trim-'));
     packageRoot = path.join(workDir, 'pkg');
     marketplaceDir = path.join(workDir, 'marketplace');
     mkdirSync(packageRoot, { recursive: true });
@@ -77,7 +77,7 @@ describe('writeTrimmedMarketplaceManifest', () => {
   let marketplaceDir: string;
 
   beforeEach(() => {
-    marketplaceDir = mkdtempSync(path.join(tmpdir(), 'cmem-manifest-trim-'));
+    marketplaceDir = mkdtempSync(path.join(tmpdir(), 'memindex-manifest-trim-'));
     mkdirSync(path.join(marketplaceDir, '.claude-plugin'), { recursive: true });
     mkdirSync(path.join(marketplaceDir, 'plugin'), { recursive: true });
   });

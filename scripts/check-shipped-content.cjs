@@ -19,7 +19,7 @@ const FORBIDDEN = [
   [/~\/agent-data\b|\/workspace\/(?:plans|frustration-arc|timing-report-brief|weekly-cost-workflow)\b|HUMAN-GATES-PLAIN-ENGLISH/, "a path on the old author's machines"],
 ];
 
-const ATTRIBUTION_FILE = /(^|\/)(NOTICE|LICENSE|THIRD-PARTY-LICENSE)(\.txt)?$|(^|\/)CLAUDE-MEM-(LICENSE|NOTICE)\.txt$/;
+const ATTRIBUTION_FILE = /(^|\/)(NOTICE|LICENSE|THIRD-PARTY-LICENSE)(\.txt)?$|(^|\/)UPSTREAM-(LICENSE|NOTICE)\.txt$/;
 
 function isText(buffer) {
   return !buffer.subarray(0, 8192).includes(0);

@@ -21,7 +21,7 @@ Client reference implementation: `scripts/memindex-hook.mjs` in the
 Both endpoints reuse the existing `/api/mcp` bearer validation:
 `Authorization: Bearer <api key>`. Invalid/missing key → `401
 {"error":"invalid_token"}` (+ `WWW-Authenticate` per the OAuth work).
-Clients also send `X-CMEM-Platform: cowork` — store it as `platformSource`
+Clients also send `X-MEMINDEX-Platform: cowork` — store it as `platformSource`
 on everything created from the request.
 
 ---

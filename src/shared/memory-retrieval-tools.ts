@@ -10,7 +10,7 @@ function memIndexToolName(name: string): string | null {
   if (parts.length < 3) return null;
   const server = parts[1].toLowerCase();
   if (!server.includes('memindex') && !server.includes('agent-mem') && !server.includes('agent_mem')
-      && !server.includes('mcp-search') && !server.includes('mcp_search') && !server.includes('cmem')) return null;
+      && !server.includes('mcp-search') && !server.includes('mcp_search')) return null;
   return parts.slice(2).join('__');
 }
 

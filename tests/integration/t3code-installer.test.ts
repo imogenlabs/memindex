@@ -18,7 +18,7 @@ const repository = resolve(import.meta.dir, '../..');
 afterEach(() => { for (const directory of temporary.splice(0)) rmSync(directory, { recursive: true, force: true }); });
 
 function fixture(settings: unknown) {
-  const directory = mkdtempSync(join(tmpdir(), 'cmem-t3code-'));
+  const directory = mkdtempSync(join(tmpdir(), 'memindex-t3code-'));
   temporary.push(directory);
   const settingsPath = join(directory, 'userdata', 'settings.json');
   mkdirSync(dirname(settingsPath), { recursive: true });

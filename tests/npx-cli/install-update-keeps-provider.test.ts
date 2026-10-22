@@ -5,13 +5,6 @@ import { dirname, join } from 'path';
 import { USER_SETTINGS_PATH } from '../../src/shared/paths.js';
 import { promptProvider, validateNonInteractiveProvider, type InstallOptions } from '../../src/npx-cli/commands/install.js';
 import { createInstallSummary, InstallAbortError } from '../../src/npx-cli/install/error-reporter.js';
-import { RETIRED_HOSTED_NOTICE, retiredHostedSetupIsSelected } from '../../src/shared/retired-hosted-memory.js';
-
-const ACCOUNT_SETTINGS = {
-  MEMINDEX_OPENROUTER_BASE_URL: 'https://cmem.ai/api/inference/v1',
-  MEMINDEX_OPENROUTER_API_KEY: 'cm_pro_0123456789abcdef01234567',
-  MEMINDEX_OPENROUTER_MODEL: 'cmem-observer',
-};
 
 const ENV_KEYS = [
   'MEMINDEX_ENV_FILE',
@@ -59,9 +52,8 @@ describe('npx memindex update keeps the configured provider', () => {
     rmSync(envDir, { recursive: true, force: true });
   });
 
-  it('keeps openai-compatible and leaves account and gateway settings untouched', async () => {
+  it('keeps openai-compatible and leaves gateway settings untouched', async () => {
     const before = writeSettings({
-      ...ACCOUNT_SETTINGS,
       MEMINDEX_PROVIDER: 'openai-compatible',
       MEMINDEX_OPENAI_COMPAT_PRESET: 'nvidia-nim',
       MEMINDEX_OPENAI_COMPAT_API_KEY: 'nvapi-test',
@@ -87,35 +79,8 @@ describe('npx memindex update keeps the configured provider', () => {
     expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
   });
 
-  it('tells a setup that points at the retired hosted service what to pick, and changes nothing', async () => {
-    const before = writeSettings({ ...ACCOUNT_SETTINGS, MEMINDEX_PROVIDER: 'openrouter' });
-
-    const error = await runUpdateProviderStep().catch((caught: unknown) => caught);
-
-    expect(error).toBeInstanceOf(InstallAbortError);
-    expect((error as InstallAbortError).remediation).toBe(RETIRED_HOSTED_NOTICE);
-    expect((error as InstallAbortError).remediation).toContain('--provider claude');
-    expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
-  });
-
-  it('asks for a replacement for a saved retired provider without silently switching or erasing settings', async () => {
-    const before = writeSettings({ MEMINDEX_PROVIDER: 'cmem', MEMINDEX_PRO_MEMORY_KEY: 'cm_pro_saved' });
-
-    const error = await runUpdateProviderStep().catch((caught: unknown) => caught);
-
-    expect(error).toBeInstanceOf(InstallAbortError);
-    expect((error as InstallAbortError).remediation).toBe(RETIRED_HOSTED_NOTICE);
-    expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
-    expect(existsSync(process.env.MEMINDEX_ENV_FILE!)).toBe(false);
-  });
-
-  it('recognises the saved retired provider for the interactive migration notice even without credentials', () => {
-    expect(retiredHostedSetupIsSelected({ MEMINDEX_PROVIDER: 'cmem' })).toBe(true);
-    expect(retiredHostedSetupIsSelected({ MEMINDEX_PROVIDER: 'claude', MEMINDEX_PRO_MEMORY_KEY: 'cm_pro_saved' })).toBe(false);
-  });
-
   it('keeps codex, which signs in with its own login', async () => {
-    writeSettings({ ...ACCOUNT_SETTINGS, MEMINDEX_PROVIDER: 'codex' });
+    writeSettings({ MEMINDEX_PROVIDER: 'codex' });
     expect((await runUpdateProviderStep()).provider).toBe('codex');
   });
 
@@ -124,7 +89,7 @@ describe('npx memindex update keeps the configured provider', () => {
     ['openrouter', 'MEMINDEX_OPENROUTER_API_KEYS'],
   ] as const) {
     it(`keeps ${provider} whose keys are all in the rotation pool`, async () => {
-      const before = writeSettings({ ...ACCOUNT_SETTINGS, MEMINDEX_OPENROUTER_BASE_URL: '', MEMINDEX_OPENROUTER_API_KEY: '', MEMINDEX_PROVIDER: provider, [poolKey]: 'key-one\nkey-two' });
+      const before = writeSettings({ MEMINDEX_PROVIDER: provider, [poolKey]: 'key-one\nkey-two' });
 
       const { provider: kept } = await runUpdateProviderStep();
 
@@ -152,25 +117,5 @@ describe('npx memindex update keeps the configured provider', () => {
 
     await expect(runUpdateProviderStep()).rejects.toBeInstanceOf(InstallAbortError);
     expect(readFileSync(USER_SETTINGS_PATH, 'utf-8')).toBe(before);
-  });
-
-  it('does not let an exported key rescue a saved endpoint on the retired service', async () => {
-    writeSettings({
-      ...ACCOUNT_SETTINGS,
-      MEMINDEX_PROVIDER: 'openrouter',
-      MEMINDEX_OPENROUTER_API_KEY: '',
-      MEMINDEX_OPENROUTER_API_KEYS: 'sk-or-v1-personal',
-    });
-    process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-v1-exported';
-
-    await expect(runUpdateProviderStep()).rejects.toBeInstanceOf(InstallAbortError);
-  });
-
-  it('keeps openrouter once an exported base URL moves off the retired service', async () => {
-    writeSettings({ ...ACCOUNT_SETTINGS, MEMINDEX_PROVIDER: 'openrouter', MEMINDEX_OPENROUTER_API_KEY: '' });
-    process.env.MEMINDEX_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
-    process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-v1-exported';
-
-    expect((await runUpdateProviderStep()).provider).toBe('openrouter');
   });
 });

@@ -10,7 +10,7 @@ import { withWorkerAuth } from '../shared/worker-auth.js';
 const TIMEOUT_MS = 5_000;
 
 export function resolveHarnessWorkerUrl(): string {
-  const dataDir = expandHome(process.env.MEMINDEX_DATA_DIR || process.env.AGENT_MEM_DATA_DIR || process.env.CLAUDE_MEM_DATA_DIR || join(homedir(), '.memindex'));
+  const dataDir = expandHome(process.env.MEMINDEX_DATA_DIR || process.env.AGENT_MEM_DATA_DIR || join(homedir(), '.memindex'));
   let settings: Record<string, unknown> = {};
   try {
     const document = JSON.parse(readFileSync(join(dataDir, 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));

@@ -18,7 +18,7 @@ describe('clearServerRuntimeSettings', () => {
         theme: 'dark',
         permissions: { defaultMode: 'auto' },
         env: {
-          MEMINDEX_SERVER_API_KEY: 'cmem_old',
+          MEMINDEX_SERVER_API_KEY: 'mi_old',
           MEMINDEX_SERVER_PROJECT_ID: 'project-old',
           KEEP_ME: 'yes',
         },
@@ -41,7 +41,7 @@ describe('clearServerRuntimeSettings', () => {
   it('reports refusal and preserves bytes for an invalid document', () => {
     const dir = mkdtempSync(join(tmpdir(), 'memindex-uninstall-settings-'));
     const settingsPath = join(dir, 'settings.json');
-    const original = '{"MEMINDEX_SERVER_API_KEY":"cmem_old"';
+    const original = '{"MEMINDEX_SERVER_API_KEY":"mi_old"';
     try {
       writeFileSync(settingsPath, original);
 

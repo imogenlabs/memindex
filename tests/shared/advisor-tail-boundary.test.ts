@@ -5,7 +5,7 @@ import { join } from 'path';
 import { extractAdvisorCalls } from '../../src/shared/advisor-transcript.js';
 
 it('keeps a complete advisor call when the bounded tail starts exactly at its line', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cmem-advisor-boundary-'));
+  const dir = mkdtempSync(join(tmpdir(), 'memindex-advisor-boundary-'));
   try {
     const file = join(dir, 'transcript.jsonl');
     const prefix = JSON.stringify({ type: 'user', message: { content: 'earlier prompt' } }) + '\n';

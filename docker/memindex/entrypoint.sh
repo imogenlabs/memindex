@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-for prefix in AGENT_MEM_ CLAUDE_MEM_; do
+for prefix in AGENT_MEM_; do
   for legacy in $(compgen -e | grep "^${prefix}" || true); do
     current="MEMINDEX_${legacy#"$prefix"}"
     [[ -n "${!current+x}" ]] || export "$current=${!legacy}"

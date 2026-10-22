@@ -7,7 +7,8 @@ import { join } from 'path';
 
 const PROJECT_ROOT = join(import.meta.dir, '../..');
 const INSTALL_SCRIPT = join(PROJECT_ROOT, 'integrations/openclaw/install.sh');
-const FORBIDDEN = [/thedotmack/i, /claude-mem\.git/i, /cmem\.ai/i];
+const { OLD_NAMES } = require('../../scripts/old-name-allowlist.cjs') as { OLD_NAMES: RegExp };
+const FORBIDDEN = [new RegExp(OLD_NAMES.source, 'i')];
 
 const MARKETPLACE_MANIFESTS = [
   '.claude-plugin/marketplace.json',

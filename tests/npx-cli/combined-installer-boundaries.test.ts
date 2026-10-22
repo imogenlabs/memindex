@@ -19,7 +19,7 @@ if (process.env.MEMINDEX_INSTALLER_FIXTURE_CHILD !== import.meta.path) {
     }, 50_000);
   });
 } else {
-const fixture = mkdtempSync(join(tmpdir(), 'cmem-combined-install-boundary-'));
+const fixture = mkdtempSync(join(tmpdir(), 'memindex-combined-install-boundary-'));
 const hostHome = join(fixture, 'host-home');
 mkdirSync(hostHome, { recursive: true });
 const realOs = { ...await import('node:os') };

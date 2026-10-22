@@ -38,9 +38,9 @@ describe('BOM-prefixed transcript JSON documents', () => {
   });
   it('maps a Grok Bot seat to the project its BOM config names', () => {
     const agentId = '11111111-2222-4333-8444-555555555555';
-    const watchConfigFile = file({ watches: [{ name: 'grok-bot', agentId, project: 'cmem_work_custom' }] }, true);
+    const watchConfigFile = file({ watches: [{ name: 'grok-bot', agentId, project: 'memindex_work_custom' }] }, true);
     const cfg = loadGrokBotIndexConfig(file({}, false), { MEMINDEX_TRANSCRIPTS_CONFIG_PATH: watchConfigFile });
-    expect(projectsForAgent(cfg, agentId, 'Seat')).toEqual(['cmem_work_custom']);
+    expect(projectsForAgent(cfg, agentId, 'Seat')).toEqual(['memindex_work_custom']);
   });
   it('lets the Codex installer strip the legacy AGENTS.md context from a BOM config', () => {
     const legacyContext = { mode: 'agents', updateOn: ['session_start', 'session_end'] };

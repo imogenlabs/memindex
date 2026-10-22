@@ -702,8 +702,6 @@ The reply cost in US dollars is `usage.cost` plus `usage.cost_details.upstream_i
 
 A 402 response, a missing-credit message, a key limit or a per-day, per-week or per-month limit is `quota_exhausted`. A 403 with moderation metadata is `unrecoverable`. A deprecated or unknown model is `unrecoverable` with the code `model_unavailable` and a link to `https://openrouter.ai/models`.
 
-**NOTE:** A base URL, key or model that points at a hosted memory service that MemIndex does not use is refused. The provider then counts as having no key, and dispatch never selects it. The worker logs one notice.
-
 ### 5.8 OpenAI-compatible provider and presets
 
 This provider sends chat completion requests to a named preset or a custom URL. Its key settings are separate from the OpenRouter keys, and it sends no OpenRouter attribution headers.
@@ -1884,11 +1882,10 @@ The hook puts the model text in `hookSpecificOutput.additionalContext`. The part
 | Order | Part | Present when |
 |---|---|---|
 | 1 | Stale sign-in hint: `[memindex] Claude Code OAuth token is stale: <reason>` and the `/login` instruction | A stale-token marker exists and the provider or the quota fallback provider uses Claude credentials. |
-| 2 | Hosted-memory notice, prefixed `[memindex]` | The settings select a hosted memory setup that MemIndex does not use. The hook shows it once, then records a marker. |
-| 3 | Work state section (section 8.8) | Worker runtime, model copy only, and `MEMINDEX_WORK_STATE_ENABLED` is not `false`. |
-| 4 | Context block, or the welcome hint (section 8.9) | Always. The empty state replaces the block when the project has no observations and no session summaries. |
-| 5 | Observer health warning | The observer is failing, or a quota cooldown is active for the current account. |
-| 6 | Memory instructions, headed `# memindex memory use` | `MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED` is not `false`. |
+| 2 | Work state section (section 8.8) | Worker runtime, model copy only, and `MEMINDEX_WORK_STATE_ENABLED` is not `false`. |
+| 3 | Context block, or the welcome hint (section 8.9) | Always. The empty state replaces the block when the project has no observations and no session summaries. |
+| 4 | Observer health warning | The observer is failing, or a quota cooldown is active for the current account. |
+| 5 | Memory instructions, headed `# memindex memory use` | `MEMINDEX_MEMORY_INSTRUCTIONS_ENABLED` is not `false`. |
 
 The health warning sits below the block on purpose. The last text printed stays on screen and is closest to the first reply of the model.
 
@@ -2575,7 +2572,7 @@ The code applies custom patterns first. It then applies the built-in patterns in
 | `private_key_pem` | A full PEM block from `-----BEGIN ... PRIVATE KEY-----` to the matching `-----END ... PRIVATE KEY-----`. The optional key type is `RSA`, `DSA`, `EC`, `OPENSSH` or `PGP`. | `<redacted type='private_key_pem'/>` |
 | `stripe_key` | `sk_`, `pk_` or `rk_`, then `live_` or `test_`, then 24 or more letters or digits. | `<redacted type='stripe_key'/>` |
 | `google_api_key` | `AIza` followed by 35 letters, digits, `_` or `-`. | `<redacted type='google_api_key'/>` |
-| `memindex_key` | `mi_` or two older prefixes followed by 32 or more letters, digits, `_` or `-`; or `cm_pro_` followed by 8 or more of the same characters. | `<redacted type='memindex_key'/>` |
+| `memindex_key` | `mi_` followed by 32 or more letters, digits, `_` or `-`. | `<redacted type='memindex_key'/>` |
 | `generic_password` | The value after a word that ends in `password`, `passwd` or `pwd`, then `=` or `:`. Optional quotes and up to two backslashes are allowed around the separator. | `<redacted type='generic_password'/>` |
 | `generic_token` | The value after a word that ends in `_token`, `_secret` or `_api_key`, then `=` or `:`. The underscore is required. | `<redacted type='generic_token'/>` |
 | `bearer_token` | The value after `Authorization:` and `Bearer`. | `<redacted type='bearer_token'/>` |
@@ -2641,7 +2638,7 @@ When a prompt for the observer contains a marker, the code adds one fixed instru
 A `settings.json` that does not parse makes every reader use the defaults. The default is redaction off. The redaction code does not accept that result when the file shows that you asked for redaction.
 
 1. The code checks for the last configuration that loaded with redaction on.
-2. If none exists, it checks the broken file text for `"MEMINDEX_REDACT_ENABLED": "true"`. Two older spellings of the key also count.
+2. If none exists, it checks the broken file text for `"MEMINDEX_REDACT_ENABLED": "true"`. One older spelling of the key also counts.
 3. If either check succeeds, redaction stays on. It uses the last loaded configuration, or the built-in patterns only.
 4. The code logs one warning: `settings.json could not be read; secret redaction stays on until it is repaired`.
 
@@ -2651,7 +2648,7 @@ A `settings.json` that does not parse makes every reader use the defaults. The d
 
 `stripTags` removes every balanced block of these tags, with their content:
 
-`private`, `memindex-context`, two older spellings of the context tag, `system_instruction`, `system-instruction`, `persisted-output`, `system-reminder`.
+`private`, `memindex-context`, one older spelling of the context tag, `system_instruction`, `system-instruction`, `persisted-output`, `system-reminder`.
 
 | Rule | Behavior |
 |---|---|
@@ -2684,7 +2681,7 @@ Source: `src/services/worker/validation/PrivacyCheckValidator.ts`.
 | Viewer link | Local launchers put the secret in the URL fragment as `worker-secret`. No HTTP read returns the secret. | `src/shared/worker-auth.ts` |
 | Host check | A request whose Host is a DNS name you did not name is refused with 403. IP addresses, `localhost`, `*.localhost` and `host.docker.internal` pass. `MEMINDEX_ALLOWED_ORIGINS` adds names. | `src/services/worker/http/middleware.ts` |
 | Foreign-page delete guard | A `DELETE` from a browser page other than the viewer is refused with 403. | `src/services/worker/http/middleware.ts` |
-| Settings masking | `GET /api/settings` masks `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENAI_COMPAT_API_KEY`, `MEMINDEX_OPENAI_COMPAT_API_KEYS`, `MEMINDEX_CHROMA_API_KEY`, `MEMINDEX_CLOUD_SYNC_TOKEN`, `MEMINDEX_SERVER_API_KEY`, `MEMINDEX_SERVER_BETA_API_KEY`, `MEMINDEX_TV_TOKEN`, `MEMINDEX_PRO_MEMORY_KEY` and `MEMINDEX_REDIS_URL`. All characters except the last 4 become `*`. A value of 4 characters or fewer becomes all `*`. A posted value equal to the mask leaves the stored key unchanged. | `src/services/worker/http/routes/SettingsRoutes.ts` |
+| Settings masking | `GET /api/settings` masks `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENAI_COMPAT_API_KEY`, `MEMINDEX_OPENAI_COMPAT_API_KEYS`, `MEMINDEX_CHROMA_API_KEY`, `MEMINDEX_CLOUD_SYNC_TOKEN`, `MEMINDEX_SERVER_API_KEY`, `MEMINDEX_SERVER_BETA_API_KEY`, `MEMINDEX_TV_TOKEN` and `MEMINDEX_REDIS_URL`. All characters except the last 4 become `*`. A value of 4 characters or fewer becomes all `*`. A posted value equal to the mask leaves the stored key unchanged. | `src/services/worker/http/routes/SettingsRoutes.ts` |
 | Credentials file | Provider credentials live in `.env` in the data directory, file mode `0600`. Only these keys are read from it: `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `GEMINI_API_KEY`, `GEMINI_API_KEYS`, `OPENROUTER_API_KEY`, `OPENROUTER_API_KEYS`, `OPENAI_COMPAT_API_KEY`, `OPENAI_COMPAT_API_KEYS`. `MEMINDEX_ENV_FILE` moves the file. | `src/shared/EnvManager.ts` |
 | Observer process environment | The observer process does not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDECODE`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_EFFORT_LEVEL` or `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT` from the shell. Credentials come only from the `.env` file and, for the login token, from the system credential store at spawn time. | `src/shared/EnvManager.ts` |
 | Capped error bodies | A failed provider response body is read to at most 65,536 bytes. The rest is cancelled. | `src/shared/capped-error-body.ts` |
@@ -2979,7 +2976,7 @@ The worker dependency preflight does not check tree-sitter. It checks the provid
 | 10. Deduplication | `src/services/dedup/normalize.ts`, `src/services/dedup/idf.ts`, `src/services/dedup/idfVeto.ts`, `src/services/dedup/tfidfCosine.ts`, `src/services/dedup/nearDuplicate.ts`, `src/services/sqlite/dedup-store.ts`, `src/services/sqlite/SessionStore.ts`, `src/services/worker/http/routes/DedupRoutes.ts`, `src/shared/SettingsDefaultsManager.ts` |
 | 11. Reinforcement | `src/services/reinforcement/strength.ts`, `src/services/reinforcement/persist.ts`, `src/services/reinforcement/rank.ts`, `src/services/context/ContextConfigLoader.ts`, `src/services/context/ObservationCompiler.ts` |
 | 12. Endless Mode | `src/services/endless/`, `src/services/worker/http/routes/BottleRoutes.ts`, `src/shared/bottle-files.ts`, `src/cli/handlers/endless-mode.ts`, `src/cli/handlers/session-end.ts`, `src/services/worker/http/shared.ts` |
-| 13. Secret redaction | `src/utils/redaction.ts`, `src/utils/tag-stripping.ts`, `src/shared/retired-hosted-memory.ts`, `src/shared/SettingsDefaultsManager.ts`, `src/services/worker/validation/PrivacyCheckValidator.ts`, `src/services/worker/http/shared.ts`, `src/services/worker/http/routes/SessionRoutes.ts`, `src/services/worker/http/routes/SettingsRoutes.ts`, `src/services/sqlite/prompt-storage.ts`, `src/storage/sqlite/agent-events.ts`, `src/storage/postgres/agent-events.ts`, `src/storage/postgres/server-sessions.ts`, `src/storage/sqlite/server-sessions.ts`, `src/services/hooks/server-client.ts`, `src/server/generation/providers/shared/prompt-builder.ts`, `src/server/generation/processGeneratedResponse.ts`, `src/sdk/prompts.ts`, `src/cli/handlers/observation.ts`, `src/services/worker/SessionManager.ts`, `src/services/worker/http/middleware.ts`, `src/services/worker/http/worker-write-auth.ts`, `src/services/server/Server.ts`, `src/shared/worker-auth.ts`, `src/shared/EnvManager.ts`, `src/shared/capped-error-body.ts`, `src/services/telemetry/scrub.ts`, `src/services/telemetry/error-scrub.ts` |
+| 13. Secret redaction | `src/utils/redaction.ts`, `src/utils/tag-stripping.ts`, `src/shared/SettingsDefaultsManager.ts`, `src/services/worker/validation/PrivacyCheckValidator.ts`, `src/services/worker/http/shared.ts`, `src/services/worker/http/routes/SessionRoutes.ts`, `src/services/worker/http/routes/SettingsRoutes.ts`, `src/services/sqlite/prompt-storage.ts`, `src/storage/sqlite/agent-events.ts`, `src/storage/postgres/agent-events.ts`, `src/storage/postgres/server-sessions.ts`, `src/storage/sqlite/server-sessions.ts`, `src/services/hooks/server-client.ts`, `src/server/generation/providers/shared/prompt-builder.ts`, `src/server/generation/processGeneratedResponse.ts`, `src/sdk/prompts.ts`, `src/cli/handlers/observation.ts`, `src/services/worker/SessionManager.ts`, `src/services/worker/http/middleware.ts`, `src/services/worker/http/worker-write-auth.ts`, `src/services/server/Server.ts`, `src/shared/worker-auth.ts`, `src/shared/EnvManager.ts`, `src/shared/capped-error-body.ts`, `src/services/telemetry/scrub.ts`, `src/services/telemetry/error-scrub.ts` |
 | 14. File-read gate | `src/cli/handlers/file-context.ts`, `src/cli/handlers/file-context-dedupe.ts`, `src/cli/handlers/memory-search.ts`, `src/shared/hook-constants.ts`, `src/services/worker/http/routes/DataRoutes.ts`, `src/services/sqlite/observations/get.ts`, `plugin/hooks/hooks.json`, `plugin/hooks/codex-hooks.json`, `plugin/hooks/qoder-hooks.json` |
 | 15. Smart file read and tree-sitter parsing | `src/servers/mcp-server.ts`, `src/services/smart-file-read/parser.ts`, `src/services/smart-file-read/search.ts`, `src/services/smart-file-read/language-map.ts`, `src/services/smart-file-read/workspace-path.ts`, `src/services/smart-file-read/tree-sitter-bin-name.ts`, `src/services/smart-file-read/tree-sitter-bin-path.ts`, `src/services/smart-file-read/tree-sitter-cli-checksums.ts`, `src/services/smart-file-read/tree-sitter-cli-provision.ts`, `src/services/worker/tree-sitter-cli-provisioning.ts`, `src/services/worker/dependency-preflight.ts`, `src/services/worker-service.ts`, `src/npx-cli/install/setup-runtime.ts`, `src/npx-cli/commands/install.ts`, `src/npx-cli/commands/doctor.ts`, `plugin/package.json` |
 

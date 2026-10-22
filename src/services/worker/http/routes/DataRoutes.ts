@@ -111,7 +111,7 @@ const importSchema = z.object({
 }).passthrough();
 
 const existingMemoryImportSchema = z.object({
-  from: z.string().trim().min(1).optional(),
+  from: z.string().trim().min(1),
   dryRun: z.boolean().optional(),
 });
 

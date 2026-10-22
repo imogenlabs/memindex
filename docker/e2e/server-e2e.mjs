@@ -135,7 +135,7 @@ async function phase1() {
   });
   await expectStatus('/v1/sessions/start', 403, {
     method: 'POST',
-    apiKey: 'cmem_invalid_key_for_e2e',
+    apiKey: 'memindex_invalid_key_for_e2e',
     json: { projectId: projectIdFromEnv, contentSessionId: 'invalid' },
   });
 

@@ -20,12 +20,12 @@ describe('Grok Bot transcript integration', () => {
     expect(toolResult?.fields?.toolUseId).toBeDefined();
   });
 
-  it('maps agent profile names to cmem_work_ project slugs', () => {
-    expect(resolveGrokBotProject('Agent Gamma')).toBe('cmem_work_agent-gamma');
-    expect(resolveGrokBotProject('New Bot')).toBe('cmem_work_new-bot');
-    expect(resolveGrokBotProject('box')).toBe('cmem_work_root');
-    expect(resolveGrokBotProject('workspace')).toBe('cmem_work_root');
-    expect(resolveGrokBotProject('')).toBe('cmem_work_root');
+  it('maps agent profile names to memindex_work_ project slugs', () => {
+    expect(resolveGrokBotProject('Agent Gamma')).toBe('memindex_work_agent-gamma');
+    expect(resolveGrokBotProject('New Bot')).toBe('memindex_work_new-bot');
+    expect(resolveGrokBotProject('box')).toBe('memindex_work_root');
+    expect(resolveGrokBotProject('workspace')).toBe('memindex_work_root');
+    expect(resolveGrokBotProject('')).toBe('memindex_work_root');
   });
 
   it('builds the expected agent-transcripts watch path', () => {
@@ -33,8 +33,8 @@ describe('Grok Bot transcript integration', () => {
     expect(watch.name).toBe('grok-bot');
     expect(watch.path).toBe(path.join('/tmp/example-repo', 'agent-transcripts', '*', '*.jsonl'));
     expect(watch.schema).toBe('grok-bot');
-    expect(watch.project).toBe('cmem_work_root');
-    expect(watch.workspace).toBe(path.join('/tmp/example-repo', '.cmem-projects', 'cmem_work_root'));
+    expect(watch.project).toBe('memindex_work_root');
+    expect(watch.workspace).toBe(path.join('/tmp/example-repo', '.memindex-projects', 'memindex_work_root'));
     expect(watch.startAtEnd).toBe(true);
     expect(watch.agentId).toBeUndefined();
   });
@@ -52,14 +52,14 @@ describe('Grok Bot transcript integration', () => {
       expect(parsed.schemas['grok-bot'].name).toBe('grok-bot');
       expect(parsed.watches).toHaveLength(1);
       expect(parsed.watches[0].path).toBe(path.join(workspaceRoot, 'agent-transcripts', '*', '*.jsonl'));
-      expect(parsed.watches[0].project).toBe('cmem_work_root');
-      expect(parsed.watches[0].workspace).toBe(path.join(workspaceRoot, '.cmem-projects', 'cmem_work_root'));
+      expect(parsed.watches[0].project).toBe('memindex_work_root');
+      expect(parsed.watches[0].workspace).toBe(path.join(workspaceRoot, '.memindex-projects', 'memindex_work_root'));
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });
 
-  it('writes one watch per agent profile using cmem_work_ project names', () => {
+  it('writes one watch per agent profile using memindex_work_ project names', () => {
     const tempRoot = mkdtempSync(path.join(tmpdir(), 'grok-bot-agents-'));
     const configPath = path.join(tempRoot, 'transcript-watch.json');
     const workspaceRoot = path.join(tempRoot, 'agent-host');
@@ -91,19 +91,19 @@ describe('Grok Bot transcript integration', () => {
       const byProject = Object.fromEntries(
         grokWatches.map((watch: { project: string }) => [watch.project, watch]),
       );
-      expect(byProject['cmem_work_agent-gamma'].agentId).toBe(gammaId);
-      expect(byProject['cmem_work_agent-gamma'].path).toBe(
+      expect(byProject['memindex_work_agent-gamma'].agentId).toBe(gammaId);
+      expect(byProject['memindex_work_agent-gamma'].path).toBe(
         path.join(workspaceRoot, 'agent-transcripts', gammaId, '*.jsonl'),
       );
-      expect(byProject['cmem_work_agent-gamma'].workspace).toBe(
-        path.join(workspaceRoot, '.cmem-projects', 'cmem_work_agent-gamma'),
+      expect(byProject['memindex_work_agent-gamma'].workspace).toBe(
+        path.join(workspaceRoot, '.memindex-projects', 'memindex_work_agent-gamma'),
       );
-      expect(byProject['cmem_work_new-bot'].agentId).toBe(newBotId);
-      expect(byProject['cmem_work_new-bot'].path).toBe(
+      expect(byProject['memindex_work_new-bot'].agentId).toBe(newBotId);
+      expect(byProject['memindex_work_new-bot'].path).toBe(
         path.join(workspaceRoot, 'agent-transcripts', newBotId, '*.jsonl'),
       );
-      expect(byProject['cmem_work_new-bot'].workspace).toBe(
-        path.join(workspaceRoot, '.cmem-projects', 'cmem_work_new-bot'),
+      expect(byProject['memindex_work_new-bot'].workspace).toBe(
+        path.join(workspaceRoot, '.memindex-projects', 'memindex_work_new-bot'),
       );
 
       expect(grokWatches.some((watch: { path: string }) => watch.path.includes(`${path.sep}*${path.sep}`))).toBe(false);
@@ -144,7 +144,7 @@ describe('Grok Bot transcript integration', () => {
       expect(grokWatches).toHaveLength(1);
       expect(grokWatches[0].path).toBe(path.join(agentData, 'agent-transcripts', agentId, '*.jsonl'));
       expect(grokWatches[0].agentId).toBe(agentId);
-      expect(grokWatches[0].project).toBe('cmem_work_alpha');
+      expect(grokWatches[0].project).toBe('memindex_work_alpha');
       expect(grokWatches[0].path.includes(installCwd)).toBe(false);
     } finally {
       process.chdir(previousCwd);

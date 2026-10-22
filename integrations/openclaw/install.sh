@@ -1602,7 +1602,7 @@ print_completion_summary() {
 const fs = require('node:fs');
 const path = require('node:path');
 const home = require('node:os').homedir();
-const names = ['MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR', 'CLAUDE_MEM_DATA_DIR'];
+const names = ['MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR'];
 const firstConfigured = source => names.map(name => source?.[name]).find(value => value !== undefined);
 const defaultDir = path.join(home, '.memindex');
 let configured = firstConfigured(process.env);
@@ -1611,7 +1611,7 @@ if (!configured) {
     const doc = JSON.parse(fs.readFileSync(path.join(defaultDir, 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
     const env = doc?.env;
     const nested = env !== null && typeof env === 'object' && !Array.isArray(env)
-      && Object.keys(env).some(key => /^(MEMINDEX_|AGENT_MEM_|CLAUDE_MEM_)/.test(key));
+      && Object.keys(env).some(key => /^(MEMINDEX_|AGENT_MEM_)/.test(key));
     const value = firstConfigured(nested ? env : doc);
     if (typeof value === 'string' && value) configured = value;
   } catch { /* Optional settings; use the default data folder. */ }

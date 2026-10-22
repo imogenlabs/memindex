@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from 'node:path';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { OBSERVER_SESSIONS_PROJECT } from '../../src/shared/paths.js';
-import { buildOldPluginDatabase, fingerprintDir, writeExportFile } from '../import/fixtures.js';
+import { buildSourceDatabase, fingerprintDir, SOURCE_DB_FILENAME, writeExportFile } from '../import/fixtures.js';
 import { createCliFixture } from './data-cli-fixture.js';
 
 let f: ReturnType<typeof createCliFixture>;
@@ -21,11 +21,11 @@ function memory(file = join(f.data, 'memindex.db')) {
 }
 
 describe('npx-cli import and export user memory', () => {
-  it('previews, imports and repeats an old database without altering any source bytes', async () => {
-    const source = join(f.cwd, 'old-memory');
-    buildOldPluginDatabase(source, 66);
+  it('previews, imports and repeats a database file without altering any source bytes', async () => {
+    const source = join(f.cwd, 'source-memory');
+    buildSourceDatabase(source, 66);
     const before = fingerprintDir(source);
-    const preview = await f.run(['import', '--from', 'old-memory', '--dry-run']);
+    const preview = await f.run(['import', '--from', join('source-memory', SOURCE_DB_FILENAME), '--dry-run']);
     expect(preview.code).toBe(0);
     expect(preview.stdout).toContain('3 to add');
     expect(existsSync(join(f.data, 'memindex.db'))).toBe(false);
@@ -35,7 +35,7 @@ describe('npx-cli import and export user memory', () => {
     writeFileSync(join(f.data, 'memindex.db'), existing.db.serialize());
     existing.close();
 
-    const imported = await f.run(['import', '--from=old-memory']);
+    const imported = await f.run(['import', '--from=' + join('source-memory', SOURCE_DB_FILENAME)]);
     expect(imported.code).toBe(0);
     expect(imported.stdout).toContain('3 added');
     const saved = memory();
@@ -45,7 +45,7 @@ describe('npx-cli import and export user memory', () => {
     expect(backups.length).toBeGreaterThan(0);
     expect(rows(join(f.data, 'backups', backups[0]), 'SELECT * FROM observations')).toHaveLength(0);
 
-    const again = await f.run(['import', '--from', source]);
+    const again = await f.run(['import', '--from', join(source, SOURCE_DB_FILENAME)]);
     expect(again.code).toBe(0);
     expect(again.stdout).toContain('Nothing new was added');
     expect(memory()).toEqual(saved);
@@ -71,10 +71,10 @@ describe('npx-cli import and export user memory', () => {
   }, 60_000);
 
   it('round-trips a real export, scopes projects, writes stdout and protects existing output', async () => {
-    const source = join(f.cwd, 'old-memory');
-    buildOldPluginDatabase(source, 66);
+    const source = join(f.cwd, 'source-memory');
+    buildSourceDatabase(source, 66);
     const before = fingerprintDir(source);
-    expect((await f.run(['import', '--from', source])).code).toBe(0);
+    expect((await f.run(['import', '--from', join(source, SOURCE_DB_FILENAME)])).code).toBe(0);
     const saved = memory();
     const databaseBytes = readFileSync(join(f.data, 'memindex.db'));
     const out = join(f.cwd, 'all.jsonl');

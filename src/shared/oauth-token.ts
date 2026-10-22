@@ -114,7 +114,7 @@ export async function readMacOsKeychain(
   return parseKeychainPayload(raw);
 }
 
-export const WINDOWS_CRED_SHIM_ERROR_MARKER = '__CLAUDEMEM_CRED_SHIM_ERROR__';
+export const WINDOWS_CRED_SHIM_ERROR_MARKER = '__MEMINDEX_CRED_SHIM_ERROR__';
 
 export function buildWindowsCredentialScript(username: string): string {
   const psSafeUsername = username.replace(/'/g, "''");

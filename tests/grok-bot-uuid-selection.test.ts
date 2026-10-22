@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { loadGrokBotIndexConfig, resolveIndexSeats } from '../src/services/integrations/GrokBotIndexWriter.js';
 
 it('selects a live agent when the configured UUID has different casing', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cmem-agent-case-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-agent-case-'));
   const id = 'abcdefab-1234-4321-abcd-123456789abc';
   try {
     mkdirSync(join(root, 'agents', id), { recursive: true });

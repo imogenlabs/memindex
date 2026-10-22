@@ -51,7 +51,7 @@ async function main() {
 
     const env = {};
     for (const [key, value] of Object.entries(process.env)) {
-      const memIndexSetting = (key.startsWith('MEMINDEX_') && !key.startsWith('MEMINDEX_TEST_')) || key.startsWith('AGENT_MEM_') || key.startsWith('CLAUDE_MEM_');
+      const memIndexSetting = (key.startsWith('MEMINDEX_') && !key.startsWith('MEMINDEX_TEST_')) || key.startsWith('AGENT_MEM_');
       if (value !== undefined && !memIndexSetting && !key.toLowerCase().startsWith('npm_') && key !== 'NODE_AUTH_TOKEN') env[key] = value;
     }
     Object.assign(env, {

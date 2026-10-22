@@ -41,7 +41,7 @@ const makeWatch = (overrides: Partial<WatchTarget> = {}): WatchTarget => ({
   name: 'grok-bot',
   path: join(tmpdir(), 'agent-transcripts', '11111111-1111-4111-8111-111111111111', '*.jsonl'),
   schema: 'grok-bot',
-  project: 'cmem_work_agent-alpha',
+  project: 'memindex_work_agent-alpha',
   workspace: join(tmpdir(), 'workspace'),
   ...overrides,
 });

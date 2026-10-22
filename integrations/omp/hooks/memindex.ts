@@ -1,4 +1,4 @@
-for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
+for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -15,7 +15,7 @@ function readMemIndexSettings(dataDir = resolveMemIndexDataDir()): Record<string
     const doc = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8").replace(/^﻿/, ""));
     const env = doc?.env;
     const nested = env !== null && typeof env === "object" && !Array.isArray(env)
-      && Object.keys(env).some(key => key.startsWith("MEMINDEX_") || key.startsWith("AGENT_MEM_") || key.startsWith("CLAUDE_MEM_"));
+      && Object.keys(env).some(key => key.startsWith("MEMINDEX_") || key.startsWith("AGENT_MEM_"));
     return nested ? env : (doc ?? {});
   } catch {
     return {};
@@ -23,7 +23,7 @@ function readMemIndexSettings(dataDir = resolveMemIndexDataDir()): Record<string
 }
 
 function setting(settings: Record<string, unknown>, key: string, fallback: string): string {
-  const names = [key, key.replace(/^MEMINDEX_/, "AGENT_MEM_"), key.replace(/^MEMINDEX_/, "CLAUDE_MEM_")];
+  const names = [key, key.replace(/^MEMINDEX_/, "AGENT_MEM_")];
   const fromEnv = names.map(name => process.env[name]).find(Boolean);
   if (fromEnv) return fromEnv;
   const fromFile = names.map(name => settings[name]).find(Boolean);

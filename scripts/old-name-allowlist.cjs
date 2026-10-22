@@ -1,62 +1,22 @@
 'use strict';
 
-const OLD_NAMES = /thedotmack|claude[-_]?mem(?!ory)|\bcmem\b/gi;
+const OLD_NAMES = /thedotmack|claude[-_]?mem(?!ory)|claudemem|(?<![A-Za-z0-9])cmem(?![a-z])|alex ?newman|bleed00|dsh-claude/gi;
 
 const ATTRIBUTION_FILES = [
   /^NOTICE$/,
   /^LICENSE$/,
   /(^|\/)NOTICE$/,
   /(^|\/)(THIRD-PARTY-)?LICENSE(\.txt)?$/,
-  /^dist\/pi-extension\/CLAUDE-MEM-(LICENSE|NOTICE)\.txt$/,
+  /^dist\/pi-extension\/UPSTREAM-(LICENSE|NOTICE)\.txt$/,
 ];
 
-const CODE_FILE = /\.(c?js|mjs|json|py|ts|sh)$/;
+const CODE_FILE = /\.(c?js|mjs|json|py|ts|sh)(\.map)?$/;
 
 const ATTRIBUTION_LINE = /Apache-2\.0/;
 
-const LEGACY_IDENTIFIERS = [
-  { token: /^\$?(?:[A-Za-z_$][\w$]*\.)*CLAUDE_MEM(?:_[A-Z0-9_]*)?(?::-)?$/, code: true,
-    reason: 'old environment and settings keys are still read for existing installs; MEMINDEX_* wins' },
-  { token: /^\/?\.claude-mem$/, code: true,
-    reason: 'data folder of earlier installs, read by migration and `memindex import`' },
-  { token: /^claude-mem\.db$/, code: true,
-    reason: 'database file of earlier installs, read by migration and `memindex import`' },
-  { token: /^claude-mem-context$/, code: true,
-    reason: 'context tag written by earlier versions, stripped from transcripts' },
-  { token: /^\.cmem-projects\/?$/, code: false,
-    reason: 'per-project rules folder that existing users already have on disk' },
-  { token: /^cmem\.ai$/, code: true, sourceFiles: /^(src\/shared\/retired-hosted-memory\.ts|plugin\/scripts\/[^/]+\.cjs|plugin\/sqlite\/[^/]+\.js)$/,
-    reason: 'retired hosted service: recognised so it can be switched off, never called' },
-  { token: /^cmem-observer$/, code: true,
-    reason: 'observer id written into rows by earlier versions' },
-  { token: /^cmem:mem-search:v2$/, code: true,
-    reason: 'hash domain separator: changing it changes every stored document id' },
-  { token: /^cmem-doc-id-v1$/, code: true,
-    reason: 'hash domain separator: changing it changes every stored document id' },
-  { token: /^cmem$/, code: true, sourceFiles: /^(src\/shared\/(memory-retrieval-tools|retired-hosted-memory)\.ts|plugin\/scripts\/[^/]+\.cjs|plugin\/sqlite\/[^/]+\.js)$/,
-    reason: 'old MCP server name recognised as a memory tool, and retired provider value recognised so setup requires an explicit replacement' },
-  { token: /^__CLAUDEMEM_CRED_SHIM_ERROR__$/, code: true,
-    reason: 'internal marker printed by the Windows credential shim and parsed back' },
-  { token: /^CLAUDE-MEM-(LICENSE|NOTICE)\.txt\.?$/, code: true,
-    reason: 'file names of the attribution files above' },
-];
-
 const SOURCE_PATHS = [
-  { path: /^(CLAUDE|AGENTS)\.md$/,
-    reason: "maintainer instructions for coding agents: they spell the old data folder and keys so agents never touch them; never shipped" },
   { path: /^scripts\/(check-old-names|check-release-package|check-shipped-content|old-name-allowlist)\.cjs$/,
     reason: 'the gates and this list spell the names they look for, and their self-tests plant them' },
-  { path: /^tests\//,
-    reason: 'tests feed the old names, folders and hosts in to prove existing installs keep working and the retired service is never called' },
-];
-
-const SOURCE_TOKENS = [
-  { token: /^X-CMEM-[A-Za-z-]+:?$/, files: /^integrations\/cowork\//,
-    reason: 'request headers the hosted endpoint spec (integrations/cowork/PRO-ENDPOINT-SPEC.md) defines; a server reading them would stop seeing them' },
-  { token: /^CLAUDE_MEM_[A-Z0-9_]+:-/, files: /^docker-compose(\.[\w-]+)?\.yml$/,
-    reason: 'compose still reads the old variable names as a fallback, so existing .env files keep working' },
-  { token: /^CLAUDE-MEM-(LICENSE|NOTICE)\.txt$/, files: /^docs\//,
-    reason: 'names of the attribution files the Pi installer writes, as the docs describe them' },
 ];
 
 const TOKEN_CHAR = /[A-Za-z0-9_.:/@$-]/;
@@ -69,19 +29,11 @@ function surroundingToken(text, start, end) {
   return text.slice(a, b);
 }
 
-function isLegacy(file, token) {
-  const isCode = CODE_FILE.test(file);
-  return LEGACY_IDENTIFIERS.some(({ token: pattern, code }) => (!code || isCode) && pattern.test(token));
-}
-
 module.exports = {
   OLD_NAMES,
   ATTRIBUTION_FILES,
   ATTRIBUTION_LINE,
   CODE_FILE,
-  LEGACY_IDENTIFIERS,
   SOURCE_PATHS,
-  SOURCE_TOKENS,
   surroundingToken,
-  isLegacy,
 };

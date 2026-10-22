@@ -23,7 +23,6 @@ import {
   provisionTreeSitterCli,
   writeInstallMarker,
   isInstallCurrent,
-  getBunPath,
 } from '../install/setup-runtime.js';
 import { playBanner } from '../banner.js';
 import { normalizeRuntimeFlag } from './server-runtime-setup.js';
@@ -37,15 +36,10 @@ import {
 } from '../install/error-reporter.js';
 import { extractEresolveBlock, isEresolve, npmErrorCode, runNpmStrict } from '../install/npm-install-helper.js';
 import { PROVIDER_PROMPT_MESSAGE, buildProviderOptions, type PromptProvider } from '../install/provider-choice.js';
-import { hasRetiredHostedSettings, retiredHostedSetupIsSelected, RETIRED_HOSTED_NOTICE } from '../../shared/retired-hosted-memory.js';
 import { hostingOfferLines } from '../install/hosting-offer.js';
-import { offerExistingMemoryImport } from '../install/existing-memory-offer.js';
-import { defaultOldPluginDataDir } from '../../services/import/old-plugin-location.js';
-import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import {
   buildAnthropicMaxLocalSettings,
   buildHostObserverSettings,
-  buildNonInteractiveOpenRouterSettings,
   buildPersonalOpenRouterSettings,
 } from '../provider-settings.js';
 
@@ -1109,7 +1103,7 @@ export async function promptProvider(options: InstallOptions): Promise<ProviderI
   };
 
   const useSubscriptionAuth = () => {
-    const wrote = mergeSettings(buildAnthropicMaxLocalSettings(persistedSettings));
+    const wrote = mergeSettings(buildAnthropicMaxLocalSettings());
     if (!wrote) {
       p.cancel('Could not save the local Anthropic Max configuration.');
       process.exit(1);
@@ -1135,7 +1129,6 @@ export async function promptProvider(options: InstallOptions): Promise<ProviderI
       throw new Error('Non-interactive provider validation did not run.');
     }
     options.providerSource = 'prompt';
-    if (retiredHostedSetupIsSelected(persistedSettings)) log.warn(RETIRED_HOSTED_NOTICE);
     const providerResult = await p.select<PromptProvider>({
       message: PROVIDER_PROMPT_MESSAGE,
       options: buildProviderOptions(),
@@ -1191,12 +1184,7 @@ export async function promptProvider(options: InstallOptions): Promise<ProviderI
     : 'MEMINDEX_OPENROUTER_API_KEY';
 
   const existingKey = getSetting(keyEnvName as keyof SettingsDefaults) as string | undefined;
-  const existingKeyIsRetired = selectedProvider === 'openrouter'
-    && hasRetiredHostedSettings({
-      MEMINDEX_OPENROUTER_BASE_URL: getSetting('MEMINDEX_OPENROUTER_BASE_URL'),
-      MEMINDEX_OPENROUTER_API_KEY: existingKey,
-    });
-  if (existingKey && existingKey.trim().length > 0 && !existingKeyIsRetired) {
+  if (existingKey && existingKey.trim().length > 0) {
     const wrote = mergeSettings({ MEMINDEX_PROVIDER: selectedProvider });
     if (wrote) log.info(`Saved provider=${selectedProvider} to ~/.memindex/settings.json`);
     return selectedProvider;
@@ -1222,7 +1210,6 @@ export async function promptProvider(options: InstallOptions): Promise<ProviderI
   const updates = selectedProvider === 'openrouter'
     ? buildPersonalOpenRouterSettings(
       apiKey,
-      readPersistedInstallerSettings(),
       SettingsDefaultsManager.getAllDefaults().MEMINDEX_OPENROUTER_MODEL,
     )
     : {
@@ -1525,19 +1512,6 @@ export function validateNonInteractiveProvider(
   if (!options.provider) {
     const persisted = readPersistedInstallerSettings();
     const persistedProvider = persisted.MEMINDEX_PROVIDER;
-    const inEffect = (name: string) => process.env[name] ?? persisted[name];
-    if (retiredHostedSetupIsSelected({
-      MEMINDEX_PROVIDER: persistedProvider,
-      MEMINDEX_OPENROUTER_BASE_URL: inEffect('MEMINDEX_OPENROUTER_BASE_URL'),
-      MEMINDEX_OPENROUTER_API_KEY: inEffect('MEMINDEX_OPENROUTER_API_KEY'),
-    })) {
-      installerError(ErrorSeverity.ABORT, {
-        component: 'provider-credentials',
-        phase: 'non-interactive-validation',
-        cause: new Error('The saved provider points at a hosted memory service that MemIndex does not use.'),
-        remediation: RETIRED_HOSTED_NOTICE,
-      }, summary);
-    }
     if (
       persistedProvider === 'claude' || persistedProvider === 'codex' || persistedProvider === 'gemini'
       || persistedProvider === 'openrouter' || persistedProvider === 'openai-compatible'
@@ -1571,37 +1545,14 @@ export function validateNonInteractiveProvider(
     ? 'MEMINDEX_GEMINI_API_KEY'
     : 'MEMINDEX_OPENROUTER_API_KEY';
   const key = String(getSetting(keyName as keyof SettingsDefaults) ?? '').trim();
-  const keyIsRetired = options.provider === 'openrouter'
-    && hasRetiredHostedSettings({
-      MEMINDEX_OPENROUTER_BASE_URL: getSetting('MEMINDEX_OPENROUTER_BASE_URL'),
-      MEMINDEX_OPENROUTER_API_KEY: key,
-    });
-  if (!key || keyIsRetired) {
+  if (!key) {
     installerError(ErrorSeverity.ABORT, {
       component: 'provider-credentials',
       phase: 'non-interactive-validation',
       cause: new Error(`${options.provider} requires a preconfigured personal API key when stdin is not interactive.`),
-      remediation: keyIsRetired
-        ? RETIRED_HOSTED_NOTICE
-        : `Save ${keyName} first, or run the installer in an interactive terminal so it can ask securely.`,
+      remediation: `Save ${keyName} first, or run the installer in an interactive terminal so it can ask securely.`,
     }, summary);
   }
-}
-
-function runImportFromInstaller(version: string): boolean {
-  const bunPath = getBunPath();
-  const marketplaceScriptPath = join(marketplaceDirectory(), 'plugin', 'scripts', 'worker-service.cjs');
-  const scriptPath = existsSync(marketplaceScriptPath)
-    ? marketplaceScriptPath
-    : join(pluginCacheDirectory(version), 'scripts', 'worker-service.cjs');
-  if (!bunPath || !existsSync(scriptPath)) return false;
-  const result = spawnSync(bunPath, [scriptPath, 'import'], {
-    stdio: 'inherit',
-    cwd: dirname(dirname(scriptPath)),
-    env: sanitizeEnv(process.env),
-    windowsHide: true,
-  });
-  return result.status === 0;
 }
 
 export async function runInstallCommand(options: InstallOptions = {}): Promise<void> {
@@ -1943,20 +1894,6 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     } catch {
       healthSpinner?.stop(`Worker not yet responding on port ${workerPort} (still starting)`);
     }
-  }
-
-  if (selectedRuntime === 'worker') {
-    await offerExistingMemoryImport({
-      oldDataDir: defaultOldPluginDataDir(),
-      memindexDataDir: dirname(USER_SETTINGS_PATH),
-      interactive: isInteractive,
-      confirm: async (message) => {
-        const answer = await p.confirm({ message, initialValue: true });
-        return p.isCancel(answer) ? false : answer;
-      },
-      runImport: () => runImportFromInstaller(version),
-      say: (message) => log.info(message),
-    });
   }
 
   const finalWorkerState = workerStartResult as WorkerStartResult;

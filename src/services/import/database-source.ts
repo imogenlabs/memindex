@@ -20,10 +20,10 @@ function fileStamp(path: string): string {
   }
 }
 
-export function snapshotOldPluginDatabase(dbFile: string, scratchDir: string): string {
+export function snapshotImportDatabase(dbFile: string, scratchDir: string): string {
   return snapshotDatabaseFiles(dbFile, scratchDir,
-    'Your existing memory changed while it was being read, so something is still using it. ' +
-    'Close the memory plugin you used before (and the apps running it), then run the import again.');
+    'That database changed while it was being read, so something is still using it. ' +
+    'Close the apps using it, then run the import again.');
 }
 
 export function snapshotDatabaseFiles(dbFile: string, scratchDir: string, busyMessage: string): string {
@@ -107,7 +107,7 @@ function capPrompt(text: unknown): unknown {
 
 type Row = Record<string, unknown>;
 
-export function readOldPluginSnapshot(snapshotPath: string): { payload: ImportPayload; schemaVersion: number } {
+export function readDatabaseSnapshot(snapshotPath: string): { payload: ImportPayload; schemaVersion: number } {
   const db = new Database(snapshotPath);
   try {
     db.run(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS}`);

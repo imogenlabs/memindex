@@ -26,7 +26,7 @@ import urllib.request
 from typing import Any, Callable, Dict, List, Optional
 
 PLATFORM_SOURCE = "hermes"
-_PREFIXES = ("MEMINDEX_", "AGENT_MEM_", "CLAUDE_MEM_")
+_PREFIXES = ("MEMINDEX_", "AGENT_MEM_")
 MAX_TOOL_RESPONSE = 1000
 WRITE_TIMEOUT_S = 5.0
 READ_TIMEOUT_S = 3.0

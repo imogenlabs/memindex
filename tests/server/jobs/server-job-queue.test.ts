@@ -9,7 +9,7 @@ const fakeConfig: RedisQueueConfig = {
   url: 'redis://test/0',
   host: 'test',
   port: 6379,
-  prefix: 'cmem-test',
+  prefix: 'memindex-test',
   connection: { host: 'test', port: 6379, lazyConnect: true }
 };
 

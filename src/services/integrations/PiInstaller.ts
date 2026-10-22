@@ -10,7 +10,7 @@ const PI_CAPTURE_GUIDANCE =
   'Capture compatibility is source-reviewed for Pi 1.0.2 and 1.0.4; other or unknown versions need a compatibility check. ' +
   'Check your Pi version and update Pi if needed.';
 
-const PI_OWNED_FILES = ['index.js', 'package.json', 'LICENSE.txt', 'CLAUDE-MEM-LICENSE.txt', 'CLAUDE-MEM-NOTICE.txt', 'TYPEBOX-LICENSE.txt', 'TYPEBOX-PROVENANCE.json'];
+const PI_OWNED_FILES = ['index.js', 'package.json', 'LICENSE.txt', 'UPSTREAM-LICENSE.txt', 'UPSTREAM-NOTICE.txt', 'TYPEBOX-LICENSE.txt', 'TYPEBOX-PROVENANCE.json'];
 
 export function piExtensionDirectory(): string {
   return join(process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent'), 'extensions', 'memindex');
@@ -32,8 +32,8 @@ function piOwnedInputs(source: string): OwnedFile[] {
   const root = resolve(dirname(source), '..', '..');
   const attributions = [
     ['LICENSE.txt', join(root, 'integrations', 'pi', 'THIRD-PARTY-LICENSE.txt')],
-    ['CLAUDE-MEM-LICENSE.txt', join(root, 'LICENSE')],
-    ['CLAUDE-MEM-NOTICE.txt', join(root, 'NOTICE')],
+    ['UPSTREAM-LICENSE.txt', join(root, 'LICENSE')],
+    ['UPSTREAM-NOTICE.txt', join(root, 'NOTICE')],
     ['TYPEBOX-LICENSE.txt', join(root, 'integrations', 'pi', 'TYPEBOX-LICENSE.txt')],
     ['TYPEBOX-PROVENANCE.json', join(root, 'integrations', 'pi', 'TYPEBOX-PROVENANCE.json')],
   ].map(([name, path]) => ({ name, contents: readFileSync(path) }));

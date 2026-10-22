@@ -12,10 +12,10 @@ SNAPSHOT_FILE = "snapshot.db"
 
 
 def data_dir(env=None):
-    """Mirrors src/shared/paths.ts:20-66: $MEMINDEX_DATA_DIR (then $AGENT_MEM_DATA_DIR, $CLAUDE_MEM_DATA_DIR) if set, else ~/.memindex.
+    """Mirrors src/shared/paths.ts:20-66: $MEMINDEX_DATA_DIR (then $AGENT_MEM_DATA_DIR) if set, else ~/.memindex.
     settings.json is never consulted."""
     env = os.environ if env is None else env
-    d = env.get("MEMINDEX_DATA_DIR") or env.get("AGENT_MEM_DATA_DIR") or env.get("CLAUDE_MEM_DATA_DIR")
+    d = env.get("MEMINDEX_DATA_DIR") or env.get("AGENT_MEM_DATA_DIR")
     return os.path.expanduser(d) if d else os.path.expanduser(os.path.join("~", ".memindex"))
 
 

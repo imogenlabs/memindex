@@ -45,7 +45,6 @@ const {
   ATTRIBUTION_LINE,
   CODE_FILE,
   surroundingToken,
-  isLegacy,
 } = require('./old-name-allowlist.cjs');
 
 function walk(dir, base = dir, out = []) {
@@ -74,7 +73,6 @@ function checkTarball(tarball) {
     if (!fs.existsSync(root)) return [`${tarball} has no package/ directory`];
 
     const problems = [];
-    const oldNameCounts = new Map();
     for (const file of walk(root)) {
       for (const [pattern, what] of FORBIDDEN_FILES) {
         if (pattern.test(file)) problems.push(`${file}: ${what} must not ship`);
@@ -94,10 +92,7 @@ function checkTarball(tarball) {
         const lineStart = text.lastIndexOf('\n', match.index) + 1;
         const lineEnd = text.indexOf('\n', match.index);
         const line = text.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
-        if (isLegacy(file, token) || (CODE_FILE.test(file) && ATTRIBUTION_LINE.test(line) && /license/i.test(line))) {
-          oldNameCounts.set(token, (oldNameCounts.get(token) ?? 0) + 1);
-          continue;
-        }
+        if (CODE_FILE.test(file) && ATTRIBUTION_LINE.test(line) && /license/i.test(line)) continue;
         problems.push(`${file}:${lineOf(text, match.index)}: old product name in "${token.slice(0, 80)}"`);
       }
     }
@@ -109,8 +104,6 @@ function checkTarball(tarball) {
       if (manifest.scripts?.[script]) problems.push(`package.json runs a ${script} script on the user's machine`);
     }
 
-    const legacy = [...oldNameCounts.entries()].map(([token, count]) => `${token} x${count}`).join(', ');
-    if (legacy) console.log(`Legacy identifiers kept for existing installs: ${legacy}`);
     return problems;
   } finally {
     removeTree(work, os.tmpdir());
@@ -132,7 +125,11 @@ function packFixture(dir, files) {
 function selfTest() {
   const fakeGithubToken = ['ghp', '_', 'A'.repeat(36)].join('');
   const cases = [
-    { name: 'clean package', files: { 'README.md': 'MemIndex keeps memory.\n', 'NOTICE': 'Claude-Mem attribution\n', 'plugin/x.js': 'process.env.CLAUDE_MEM_DATA_DIR;\n' }, fails: false },
+    { name: 'clean package', files: { 'README.md': 'MemIndex keeps memory.\n', 'NOTICE': 'Claude-Mem attribution\n', 'plugin/x.js': 'process.env.MEMINDEX_DATA_DIR;\n' }, fails: false },
+    { name: 'old database name in the worker bundle', files: { 'plugin/scripts/worker-service.cjs': 'const DB="claude-mem.db",DIR=".claude-mem";\n' }, fails: true },
+    { name: 'old environment name in code', files: { 'plugin/x.js': 'process.env.CLAUDE_MEM_DATA_DIR;\n' }, fails: true },
+    { name: 'old project prefix in code', files: { 'plugin/x.js': 'const project = "cmem_work_root";\n' }, fails: true },
+    { name: 'old data folder in code', files: { 'plugin/x.js': 'join(home, ".claude-mem");\n' }, fails: true },
     { name: 'author handle in a skill', files: { 'plugin/skills/x/patterns.py': 'hello@thedotmack\n' }, fails: true },
     { name: 'old name in user-facing text', files: { 'README.md': 'Formerly claude-mem.\n' }, fails: true },
     { name: 'legacy identifier in prose', files: { 'README.md': 'Set CLAUDE_MEM_DATA_DIR.\n' }, fails: true },

@@ -1,4 +1,4 @@
-for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
+for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 import { parseArgs } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { constants, openSync, closeSync, fstatSync, readFileSync } from 'node:fs';
@@ -22,7 +22,7 @@ memindex's local worker (found from MEMINDEX_WORKER_PORT or settings.json
 when --worker-url is omitted). No automatic import or background sync.`;
 
 function setting(source, name) {
-  for (const prefix of ['MEMINDEX_', 'AGENT_MEM_', 'CLAUDE_MEM_']) {
+  for (const prefix of ['MEMINDEX_', 'AGENT_MEM_']) {
     if (source[prefix + name] !== undefined) return source[prefix + name];
   }
   return undefined;
@@ -34,7 +34,7 @@ function readSettings(dataDir) {
     if (!document || typeof document !== 'object' || Array.isArray(document)) return {};
     const nested = document.env;
     return nested && typeof nested === 'object' && !Array.isArray(nested)
-      && Object.keys(nested).some(key => /^(MEMINDEX|AGENT_MEM|CLAUDE_MEM)_/.test(key)) ? nested : document;
+      && Object.keys(nested).some(key => /^(MEMINDEX|AGENT_MEM)_/.test(key)) ? nested : document;
   } catch { return {}; }
 }
 

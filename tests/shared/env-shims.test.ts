@@ -14,7 +14,7 @@ const SHIMS = [
   'integrations/omp/hooks/memindex.ts',
 ];
 const ROOT = join(import.meta.dir, '../..');
-const LOOP = /^for \(const p of \['AGENT_MEM_', 'CLAUDE_MEM_'\]\) for \(const k of Object\.keys\(process\.env\)\).*$/m;
+const LOOP = /^for \(const p of \['AGENT_MEM_'\]\) for \(const k of Object\.keys\(process\.env\)\).*$/m;
 
 function applyShim(file: string, env: Record<string, string>): Record<string, string> {
   const line = readFileSync(join(ROOT, file), 'utf8').match(LOOP)?.[0];
@@ -26,11 +26,9 @@ function applyShim(file: string, env: Record<string, string>): Record<string, st
 
 describe('standalone env fallback loops', () => {
   for (const file of SHIMS) {
-    it(`${file}: MEMINDEX_ beats AGENT_MEM_ beats CLAUDE_MEM_`, () => {
-      const both = applyShim(file, { CLAUDE_MEM_WORKER_PORT: '1', AGENT_MEM_WORKER_PORT: '2' });
-      expect(both.MEMINDEX_WORKER_PORT).toBe('2');
-      expect(applyShim(file, { CLAUDE_MEM_WORKER_PORT: '1' }).MEMINDEX_WORKER_PORT).toBe('1');
-      expect(applyShim(file, { CLAUDE_MEM_WORKER_PORT: '1', AGENT_MEM_WORKER_PORT: '2', MEMINDEX_WORKER_PORT: '3' }).MEMINDEX_WORKER_PORT).toBe('3');
+    it(`${file}: MEMINDEX_ beats AGENT_MEM_`, () => {
+      expect(applyShim(file, { AGENT_MEM_WORKER_PORT: '2' }).MEMINDEX_WORKER_PORT).toBe('2');
+      expect(applyShim(file, { AGENT_MEM_WORKER_PORT: '2', MEMINDEX_WORKER_PORT: '3' }).MEMINDEX_WORKER_PORT).toBe('3');
     });
   }
 });

@@ -12,7 +12,7 @@ describe('memory PreToolUse transport and platform output', () => {
   for (const platform of ['claude-code', 'codex']) {
     for (const selection of ['environment', 'nested settings', 'legacy server-beta'] as const) {
       it(`leaves ${platform} native memory searches alone for ${selection} server selection`, async () => {
-        const root=mkdtempSync(path.join(tmpdir(),'cmem-memory-hook-server-')); roots.push(root);
+        const root=mkdtempSync(path.join(tmpdir(),'memindex-memory-hook-server-')); roots.push(root);
         const data=path.join(root,'data'),project=path.join(root,'project'),notes=path.join(root,'notes');
         for(const directory of [data,project,notes]) mkdirSync(directory);
         const requests:string[]=[];
@@ -57,7 +57,7 @@ describe('memory PreToolUse transport and platform output', () => {
       expect(matches).toHaveLength(1);
       const registered=matches[0].hooks.find((entry:{command:string})=>entry.command.includes(`hook ${platform} file-context`));
       expect(registered).toBeDefined();
-      const root=mkdtempSync(path.join(tmpdir(),'cmem-memory-hook-registration-')); roots.push(root);
+      const root=mkdtempSync(path.join(tmpdir(),'memindex-memory-hook-registration-')); roots.push(root);
       const data=path.join(root,'data'), project=path.join(root,'project'), notes=path.join(root,'notes with spaces');
       for(const directory of [data,project,notes]) mkdirSync(directory);
       writeFileSync(path.join(notes,'feedback.md'),'Prefer a 30 second timeout.');
@@ -91,7 +91,7 @@ describe('memory PreToolUse transport and platform output', () => {
     });
 
     it(`injects bounded automatic retrieval context for ${platform} without changing the native tool`, async () => {
-      const root = mkdtempSync(path.join(tmpdir(),'cmem-memory-hook-'));roots.push(root);
+      const root = mkdtempSync(path.join(tmpdir(),'memindex-memory-hook-'));roots.push(root);
       const data = path.join(root,'data'), project=path.join(root,'project'); mkdirSync(data);mkdirSync(project);
       const requests: Record<string, unknown>[] = [];
       server=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request){
@@ -129,7 +129,7 @@ describe('memory PreToolUse transport and platform output', () => {
     });
 
     it(`uses a configured folder's project for ${platform}, without matching a sibling prefix`, async () => {
-      const root = mkdtempSync(path.join(tmpdir(),'cmem-memory-hook-scope-')); roots.push(root);
+      const root = mkdtempSync(path.join(tmpdir(),'memindex-memory-hook-scope-')); roots.push(root);
       const data=path.join(root,'data'), project=path.join(root,'different-checkout'), notes=path.join(root,'personal-notes');
       for(const directory of [data,project,notes]) mkdirSync(directory);
       const requests: Record<string,unknown>[]=[];
@@ -163,7 +163,7 @@ describe('memory PreToolUse transport and platform output', () => {
     });
 
     it(`never serializes internal payloads or stale JSON replies into ${platform} model context`, async () => {
-      const root=mkdtempSync(path.join(tmpdir(),'cmem-memory-hook-format-')); roots.push(root);
+      const root=mkdtempSync(path.join(tmpdir(),'memindex-memory-hook-format-')); roots.push(root);
       const data=path.join(root,'data'), project=path.join(root,'project'); mkdirSync(data); mkdirSync(project);
       let payload:unknown;
       server=Bun.serve({hostname:'127.0.0.1',port:0,fetch(request){

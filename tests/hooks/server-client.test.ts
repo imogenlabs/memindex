@@ -79,7 +79,7 @@ describe('ServerClient', () => {
 
   it('startSession sends POST /v1/sessions/start with expected payload', async () => {
     installFetch(async () => new Response(JSON.stringify({ session: { id: 'sess-1', projectId: 'p1', teamId: 't1', externalSessionId: 'ext', contentSessionId: 'ext' } }), { status: 201, headers: { 'content-type': 'application/json' } }));
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999/', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999/', apiKey: 'mi_test' });
     const result = await client.startSession({
       projectId: 'p1',
       externalSessionId: 'ext',
@@ -89,7 +89,7 @@ describe('ServerClient', () => {
     expect(captured).toHaveLength(1);
     expect(captured[0]?.url).toBe('http://localhost:9999/v1/sessions/start');
     expect(captured[0]?.method).toBe('POST');
-    expect(captured[0]?.headers.authorization).toBe('Bearer cmem_test');
+    expect(captured[0]?.headers.authorization).toBe('Bearer mi_test');
     expect(captured[0]?.headers['content-type']).toBe('application/json');
     expect((captured[0]?.body as Record<string, unknown>).projectId).toBe('p1');
     expect((captured[0]?.body as Record<string, unknown>).externalSessionId).toBe('ext');
@@ -99,7 +99,7 @@ describe('ServerClient', () => {
 
   it('recordEvent sends POST /v1/events with payload', async () => {
     installFetch(async () => new Response(JSON.stringify({ event: { id: 'e1', projectId: 'p1', serverSessionId: null } }), { status: 201 }));
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'mi_test' });
     const result = await client.recordEvent({
       projectId: 'p1',
       contentSessionId: 'cs1',
@@ -119,7 +119,7 @@ describe('ServerClient', () => {
 
   it('endSession sends POST /v1/sessions/:id/end', async () => {
     installFetch(async () => new Response(JSON.stringify({ session: { id: 'sess-1' } }), { status: 200 }));
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'mi_test' });
     await client.endSession({ sessionId: 'sess-1' });
     expect(captured[0]?.url).toBe('http://localhost:9999/v1/sessions/sess-1/end');
     expect(captured[0]?.method).toBe('POST');
@@ -129,7 +129,7 @@ describe('ServerClient', () => {
     globalThis.fetch = (async () => {
       throw new Error('ECONNREFUSED');
     }) as typeof globalThis.fetch;
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'mi_test' });
     let caught: unknown;
     try {
       await client.recordEvent({ projectId: 'p1', sourceType: 'hook', eventType: 'tool_use', occurredAtEpoch: 1 });
@@ -145,7 +145,7 @@ describe('ServerClient', () => {
 
   it('classifies 5xx as fallback-eligible http_error', async () => {
     installFetch(async () => new Response('boom', { status: 502 }));
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'mi_test' });
     let caught: unknown;
     try {
       await client.recordEvent({ projectId: 'p1', sourceType: 'hook', eventType: 'tool_use', occurredAtEpoch: 1 });
@@ -162,7 +162,7 @@ describe('ServerClient', () => {
 
   it('classifies 4xx (not 429) as non-fallback http_error', async () => {
     installFetch(async () => new Response('bad', { status: 400 }));
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'mi_test' });
     let caught: unknown;
     try {
       await client.recordEvent({ projectId: 'p1', sourceType: 'hook', eventType: 'tool_use', occurredAtEpoch: 1 });
@@ -179,7 +179,7 @@ describe('ServerClient', () => {
 
   it('classifies 429 as fallback-eligible http_error', async () => {
     installFetch(async () => new Response('rate', { status: 429 }));
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'mi_test' });
     let caught: unknown;
     try {
       await client.recordEvent({ projectId: 'p1', sourceType: 'hook', eventType: 'tool_use', occurredAtEpoch: 1 });
@@ -195,7 +195,7 @@ describe('ServerClient', () => {
 
   it('strips trailing slash from baseUrl', async () => {
     installFetch(async () => new Response(JSON.stringify({ session: { id: 's' } }), { status: 200 }));
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999///', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999///', apiKey: 'mi_test' });
     await client.endSession({ sessionId: 's' });
     expect(captured[0]?.url).toBe('http://localhost:9999/v1/sessions/s/end');
   });
@@ -205,7 +205,7 @@ describe('ServerClient', () => {
       JSON.stringify({ memory: { id: 'o1', projectId: 'p1', teamId: 't1', serverSessionId: null, kind: 'manual', content: 'hello', metadata: {} } }),
       { status: 201 },
     ));
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'mi_test' });
     const result = await client.addObservation({
       projectId: 'p1',
       content: 'hello',
@@ -227,7 +227,7 @@ describe('ServerClient', () => {
       JSON.stringify({ observations: [{ id: 'o1', projectId: 'p1', content: 'matched' }] }),
       { status: 200 },
     ));
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'mi_test' });
     const result = await client.searchObservations({
       projectId: 'p1',
       query: 'login bug',
@@ -249,7 +249,7 @@ describe('ServerClient', () => {
       }),
       { status: 200 },
     ));
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'mi_test' });
     const result = await client.contextObservations({ projectId: 'p1', query: 'q', platformSource: 'Cursor' });
     expect(captured[0]?.url).toBe('http://localhost:9999/v1/context');
     expect((captured[0]?.body as Record<string, unknown>).platformSource).toBe('cursor');
@@ -262,7 +262,7 @@ describe('ServerClient', () => {
       JSON.stringify({ generationJob: { id: 'j1', status: 'queued' } }),
       { status: 200 },
     ));
-    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://localhost:9999', apiKey: 'mi_test' });
     const result = await client.getJobStatus('j1');
     expect(captured[0]?.url).toBe('http://localhost:9999/v1/jobs/j1');
     expect(captured[0]?.method).toBe('GET');
@@ -270,7 +270,7 @@ describe('ServerClient', () => {
   });
 
   it('getJobStatus rejects empty jobId', async () => {
-    const client = new ServerClient({ serverBaseUrl: 'http://x', apiKey: 'cmem_test' });
+    const client = new ServerClient({ serverBaseUrl: 'http://x', apiKey: 'mi_test' });
     let caught: unknown;
     try {
       await client.getJobStatus('');

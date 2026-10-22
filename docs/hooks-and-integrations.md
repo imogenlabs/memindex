@@ -118,7 +118,7 @@ When the threshold is reached, synchronous hooks (`context`, `session-init`) ret
 | `MEMINDEX_DISABLE_OBSERVATION=1` | Disables the `observation` hook only. |
 | `MEMINDEX_DISABLE_FILE_CONTEXT=1` | Disables the `file-context` hook only. |
 
-The Claude Code hook manifest also reads each variable with two older prefixes. See `settings.md`, section 1. A disabled hook still writes its no-op envelope.
+The Claude Code hook manifest also reads each variable with one older prefix. See `settings.md`, section 1. A disabled hook still writes its no-op envelope.
 
 ### 4.5 Runtime selection
 
@@ -1045,7 +1045,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 - **Parameters:** `GROK_BOT_AGENT_DATA` (environment variable, optional) sets the agent data root.
 - **Behavior:**
   1. The installer finds the agent data root. It uses `GROK_BOT_AGENT_DATA`, else the first of `~/.grok-bot`, `$XDG_DATA_HOME/grok-bot` (default `~/.local/share/grok-bot`), three `Application Support` folders on macOS and `/home/box` that holds both `agents` and `agent-transcripts`. Else it uses `<cwd>/agent-data` or the current folder.
-  2. It adds the schema `grok-bot` to the transcript watch config and one watch for each agent folder. Each watch has `path` `<root>/agent-transcripts/<agentId>/*.jsonl`, `startAtEnd: true` and a project named `cmem_work_<folder-slug>`. Agents named `sand-subagent-*` are skipped. With no agents, one watch covers `agent-transcripts/*.jsonl`.
+  2. It adds the schema `grok-bot` to the transcript watch config and one watch for each agent folder. Each watch has `path` `<root>/agent-transcripts/<agentId>/*.jsonl`, `startAtEnd: true` and a project named `memindex_work_<folder-slug>`. Agents named `sand-subagent-*` are skipped. With no agents, one watch covers `agent-transcripts/*.jsonl`.
   3. It creates one project folder for each project, in a hidden folder of `<root>` folders.
   4. With `--provider host`, the install sets the host observer provider for Grok Bot.
 - **Output:** "Grok Bot: transcript watch installed OK" and one "Watching: <path>" line for each watch.
@@ -1079,9 +1079,9 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `apiBase` (or `CMEM_API_BASE`) | string | Yes | empty | Without it every hook does nothing. |
-| `apiKey` (or `CMEM_API_KEY`) | string | Yes | empty | Sent as a bearer token. |
-| `userId` (or `CMEM_USER_ID`) | string | No | empty | Sent in the user-id request header of the package. |
+| `apiBase` (or `MEMINDEX_API_BASE`) | string | Yes | empty | Without it every hook does nothing. |
+| `apiKey` (or `MEMINDEX_API_KEY`) | string | Yes | empty | Sent as a bearer token. |
+| `userId` (or `MEMINDEX_USER_ID`) | string | No | empty | Sent in the user-id request header of the package. |
 | `inject.sessionStart` | boolean | No | `true` | Turns session-start injection on or off. |
 | `inject.agents` | boolean | No | `true` | Turns agent-prompt injection on or off. |
 | `inject.maxChars` | number | No | 6000 | Context length. |
@@ -1091,7 +1091,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 - **Behavior:**
   1. `SessionStart` (20 s) injects context. It does nothing on a computer where the MemIndex plugin is installed and enabled for Claude Code.
   2. `UserPromptSubmit` (8 s) sends `session-init`. `PostToolUse` (30 s, asynchronous) sends `observation`. `PreToolUse` on `Task|Agent` (15 s) adds relevant observations to the agent prompt. `SubagentStop` (30 s, asynchronous), `Stop` (30 s, asynchronous) and `SessionEnd` (5 s) send their events.
-  3. Each event goes to `POST <apiBase>/api/hooks/ingest` as an envelope `{v: 1, platform: "cowork", event, project, session_id, ts, payload}`. The project is `cmem_work_<folder-slug>`, or `cmem_work_root` for a generic folder.
+  3. Each event goes to `POST <apiBase>/api/hooks/ingest` as an envelope `{v: 1, platform: "cowork", event, project, session_id, ts, payload}`. The project is `memindex_work_<folder-slug>`, or `memindex_work_root` for a generic folder.
   4. If the server is unreachable, the hook appends the event to `~/.memindex/cowork-spool.jsonl` (file mode 0600). A later successful call sends the file in batches of 200 events, oldest first, and writes the rest back to the file. A reply 404 is dropped.
   5. Context also comes from `<apiBase>/api/mcp` with JSON-RPC.
   6. Each hook exits with code 0.
@@ -1373,7 +1373,7 @@ Postconditions: the transcript watch config holds one `grok-bot` watch for each 
 
 Preconditions: you have a server and an API key.
 
-1. Set `apiBase` and `apiKey` in `config.json` of the package, or set `CMEM_API_BASE` and `CMEM_API_KEY`.
+1. Set `apiBase` and `apiKey` in `config.json` of the package, or set `MEMINDEX_API_BASE` and `MEMINDEX_API_KEY`.
 2. Package the folder `integrations/cowork` as a Cowork plugin. The code does not specify the packaging command.
 3. Start a session. The hooks send events to `<apiBase>/api/hooks/ingest`.
 

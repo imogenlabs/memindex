@@ -11,14 +11,14 @@ export const PI_EXTENSION_BUILD_OPTIONS = {
   entryPoints: ['src/integrations/pi-extension/index.ts'],
   bundle: true, platform: 'node', target: 'node20', format: 'esm',
   minify: true, logLevel: 'error',
-  banner: { js: '/*! Pi memory design and text extraction: Copyright (c) 2026 Husni Adil Makmur. MIT: LICENSE.txt. Claude-Mem Apache-2.0: CLAUDE-MEM-LICENSE.txt and CLAUDE-MEM-NOTICE.txt. Bundled TypeBox MIT: TYPEBOX-LICENSE.txt and TYPEBOX-PROVENANCE.json. All files are beside this extension. */' },
+  banner: { js: '/*! Pi memory design and text extraction: Copyright (c) 2026 Husni Adil Makmur. MIT: LICENSE.txt. Upstream Apache-2.0: UPSTREAM-LICENSE.txt and UPSTREAM-NOTICE.txt. Bundled TypeBox MIT: TYPEBOX-LICENSE.txt and TYPEBOX-PROVENANCE.json. All files are beside this extension. */' },
 };
 
 export function preparePiExtensionBuild(root = SOURCE_ROOT) {
   const attributionFiles = [
     ['LICENSE.txt', join(root, 'integrations', 'pi', 'THIRD-PARTY-LICENSE.txt')],
-    ['CLAUDE-MEM-LICENSE.txt', join(root, 'LICENSE')],
-    ['CLAUDE-MEM-NOTICE.txt', join(root, 'NOTICE')],
+    ['UPSTREAM-LICENSE.txt', join(root, 'LICENSE')],
+    ['UPSTREAM-NOTICE.txt', join(root, 'NOTICE')],
     ['TYPEBOX-LICENSE.txt', join(root, 'integrations', 'pi', 'TYPEBOX-LICENSE.txt')],
     ['TYPEBOX-PROVENANCE.json', join(root, 'integrations', 'pi', 'TYPEBOX-PROVENANCE.json')],
   ].map(([name, path]) => ({ name, contents: readFileSync(path) }));

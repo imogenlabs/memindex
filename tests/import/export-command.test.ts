@@ -4,7 +4,7 @@ import { join } from 'path';
 import { ExportSourceError } from '../../src/services/import/memory-export.js';
 import { formatExportReport, runMemoryExportCommand } from '../../src/services/import/export-command.js';
 import { readExportFile } from '../../src/services/import/export-file.js';
-import { buildOldPluginDatabase, makeTempDir, removeTempDir } from './fixtures.js';
+import { buildSourceDatabase, makeTempDir, removeTempDir } from './fixtures.js';
 
 let root: string;
 let dbPath: string;
@@ -12,7 +12,7 @@ const onThisMachine = { runtime: () => 'worker' as const };
 
 beforeEach(() => {
   root = makeTempDir('memindex-export-command-');
-  dbPath = buildOldPluginDatabase(join(root, 'memindex'), 66);
+  dbPath = buildSourceDatabase(join(root, 'memindex'), 66);
 });
 
 afterEach(() => {

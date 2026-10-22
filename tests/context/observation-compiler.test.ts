@@ -416,9 +416,9 @@ describe('queryObservationsNewest house feed', () => {
   it('returns newest rows across projects when no project filter is passed', () => {
     const store = new SessionStore(':memory:');
     try {
-      const seat = store.createSDKSession('seat-content', 'cmem_work_thin', 'seat', undefined, 'grok-bot');
+      const seat = store.createSDKSession('seat-content', 'memindex_work_thin', 'seat', undefined, 'grok-bot');
       store.ensureMemorySessionIdRegistered(seat, 'seat-mem');
-      store.storeObservation('seat-mem', 'cmem_work_thin', {
+      store.storeObservation('seat-mem', 'memindex_work_thin', {
         type: 'discovery',
         title: 'SEAT_ONLY',
         subtitle: null,
@@ -444,7 +444,7 @@ describe('queryObservationsNewest house feed', () => {
 
       const scoped = queryObservationsNewest(store, config, {
         limit: 10,
-        projects: ['cmem_work_thin'],
+        projects: ['memindex_work_thin'],
       });
       expect(scoped.map(obs => obs.title)).toEqual(['SEAT_ONLY']);
 

@@ -251,7 +251,7 @@ function workerBaseUrl(port: number): string {
 }
 
 function workerWriteHeaders(): Record<string, string> {
-  const names = ["MEMINDEX_DATA_DIR", "AGENT_MEM_DATA_DIR", "CLAUDE_MEM_DATA_DIR"];
+  const names = ["MEMINDEX_DATA_DIR", "AGENT_MEM_DATA_DIR"];
   const defaultDir = join(homedir(), ".memindex");
   let configured = names.map(name => process.env[name]).find(Boolean);
   if (!configured) {
@@ -259,7 +259,7 @@ function workerWriteHeaders(): Record<string, string> {
       const doc = JSON.parse(readFileSync(join(defaultDir, "settings.json"), "utf8").replace(/^\uFEFF/, ""));
       const env = doc?.env;
       const nested = env !== null && typeof env === "object" && !Array.isArray(env)
-        && Object.keys(env).some(key => /^(MEMINDEX_|AGENT_MEM_|CLAUDE_MEM_)/.test(key));
+        && Object.keys(env).some(key => /^(MEMINDEX_|AGENT_MEM_)/.test(key));
       const settings = nested ? env : doc;
       configured = names.map(name => settings?.[name]).find(value => typeof value === "string" && value);
     } catch { }

@@ -168,7 +168,7 @@ for (const [name, targetArgs] of Object.entries(guardedWriters)) {
 
 const isInside = (path: string, root: string): boolean => path !== root && path.startsWith(root.endsWith(sep) ? root : root + sep);
 const neverDelete = [...new Set(
-  [homedir(), realDataDir, join(homedir(), '.claude-mem'), join(homedir(), '.agent-mem'), sep]
+  [homedir(), realDataDir, join(homedir(), '.agent-mem'), sep]
     .flatMap(path => [resolve(path), realpathSyncOr(path)]),
 )];
 const holdsProtected = (path: string): boolean => neverDelete.some(guarded => path === guarded || isInside(guarded, path));

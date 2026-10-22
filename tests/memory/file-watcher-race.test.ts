@@ -7,7 +7,7 @@ import type { SaveMemoryInput } from '../../src/services/memory/save-memory.js';
 
 describe('memory watcher opened-file containment', () => {
   it('rejects an outside descriptor opened through a raced parent directory and still captures safe revisions', () => {
-    const directory = fs.mkdtempSync(path.join(tmpdir(), 'cmem-watch-race-'));
+    const directory = fs.mkdtempSync(path.join(tmpdir(), 'memindex-watch-race-'));
     const root = path.join(directory, 'watched');
     const child = path.join(root, 'notes');
     const backup = path.join(root, '.safe-notes');
@@ -67,7 +67,7 @@ describe('memory watcher opened-file containment', () => {
   });
 
   it('bounds the descriptor read and skips a concurrently growing note, then captures a stable revision', () => {
-    const directory = fs.mkdtempSync(path.join(tmpdir(), 'cmem-watch-growth-'));
+    const directory = fs.mkdtempSync(path.join(tmpdir(), 'memindex-watch-growth-'));
     const file = path.join(directory, 'lesson.md');
     fs.writeFileSync(file, 'small');
     const saved: SaveMemoryInput[] = [];

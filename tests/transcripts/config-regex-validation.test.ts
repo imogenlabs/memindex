@@ -10,7 +10,7 @@ for (const [match, location] of [
   [{ all: [{ any: [{ path: 'type', regex: '(' }] }] }, 'schemas.local.events[0].match.all[0].any[0].regex'],
 ] as const) {
   it(`rejects unusable regex rules before starting a watch: ${JSON.stringify(match)}`, () => {
-    const root = mkdtempSync(join(tmpdir(), 'cmem-regex-config-'));
+    const root = mkdtempSync(join(tmpdir(), 'memindex-regex-config-'));
     try {
       const config = join(root, 'watch.json');
       writeFileSync(config, JSON.stringify({ version: 1, schemas: { local: { name: 'local', events: [
@@ -22,7 +22,7 @@ for (const [match, location] of [
 }
 
 it('loads and applies a valid regex unchanged', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cmem-regex-config-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-regex-config-'));
   try {
     const config = join(root, 'watch.json');
     writeFileSync(config, JSON.stringify({ version: 1, watches: [{ name: 'local', path: 'local.jsonl', schema: {
