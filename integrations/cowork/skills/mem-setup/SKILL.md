@@ -32,7 +32,7 @@ cannot configure this plugin.
 
 1. Locate the installed plugin root. Update its `config.json`: set `apiBase`,
    `apiKey` and, if required, `userId`. Preserve other settings unless the user
-   asks to change them. Project naming is automatic (`cmem_work_*`).
+   asks to change them. Project naming is automatic (`memindex_work_*`).
 2. Cowork containers are ephemeral: edits to the installed copy last only for
    this session. To make pairing permanent, repackage the plugin directory as
    `<plugin-name>.plugin` and send it to the user to re-install. Explain why.
@@ -48,5 +48,5 @@ cannot configure this plugin.
 
 ## Alternate source
 
-Environment variables override the plugin configuration: `CMEM_API_BASE`,
-`CMEM_API_KEY` and optional `CMEM_USER_ID`.
+Environment variables override the plugin configuration: `MEMINDEX_API_BASE`,
+`MEMINDEX_API_KEY` and optional `MEMINDEX_USER_ID`.

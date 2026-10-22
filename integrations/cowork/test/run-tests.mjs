@@ -17,7 +17,7 @@ const server = http.createServer((req, res) => {
   let body = '';
   req.on('data', c => body += c);
   req.on('end', () => {
-    const rec = { method: req.method, url: req.url, auth: req.headers.authorization, userId: req.headers['X-CMEM-User-Id'.toLowerCase()], body: body ? JSON.parse(body) : null };
+    const rec = { method: req.method, url: req.url, auth: req.headers.authorization, userId: req.headers['X-MEMINDEX-User-Id'.toLowerCase()], body: body ? JSON.parse(body) : null };
     received.push(rec);
     if (req.url.startsWith('/api/hooks/ingest')) {
       if (mode === 'no-hooks-endpoints') { res.writeHead(404); return res.end('{}'); }
@@ -34,7 +34,7 @@ const server = http.createServer((req, res) => {
       if (rpc?.method === 'tools/call') {
         res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'sess-1' });
         const rowsJson = JSON.stringify({ freshness: 'now', rows: [
-          { kind: 'observation', project: 'cmem_work_root', title: 'Root obs A', snippet: 'root detail' },
+          { kind: 'observation', project: 'memindex_work_root', title: 'Root obs A', snippet: 'root detail' },
           { kind: 'observation', project: 'memindex/other', title: 'Other obs', snippet: 'nope' }
         ]});
         return res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: rowsJson }] } }));
@@ -49,7 +49,7 @@ const server = http.createServer((req, res) => {
 function run(event, stdinObj, env = {}) {
   return new Promise((resolve, reject) => {
     const child = execFile(process.execPath, [HOOK, event], {
-      env: { ...process.env, HOME: TESTHOME, USERPROFILE: TESTHOME, CLAUDE_CONFIG_DIR: TESTHOME + '/.claude', MEMINDEX_DATA_DIR: TESTHOME + '/.memindex', CMEM_API_BASE: `http://127.0.0.1:${PORT}`, CMEM_API_KEY: 'test-key-1234', CMEM_USER_ID: 'test-user', MEMINDEX_WORKER_PORT: '1', ...env },
+      env: { ...process.env, HOME: TESTHOME, USERPROFILE: TESTHOME, CLAUDE_CONFIG_DIR: TESTHOME + '/.claude', MEMINDEX_DATA_DIR: TESTHOME + '/.memindex', MEMINDEX_API_BASE: `http://127.0.0.1:${PORT}`, MEMINDEX_API_KEY: 'test-key-1234', MEMINDEX_USER_ID: 'test-user', MEMINDEX_WORKER_PORT: '1', ...env },
       encoding: 'utf8', timeout: 45000
     }, (err, stdout) => err && err.code !== 0 && err.killed ? reject(err) : resolve({ out: stdout, code: err?.code || 0 }));
     child.stdin.end(typeof stdinObj === 'string' ? stdinObj : stdinObj ? JSON.stringify(stdinObj) : '');
@@ -130,7 +130,7 @@ rmSync(SPOOL, { force: true });
 await run('observation', {
   session_id: 's1', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_2g',
   tool_input: { command: 'curl -H "Authorization: Token tok-cred-9f8e7d6c5b4a"' }, tool_response: 'ok'
-}, { CMEM_API_BASE: 'http://127.0.0.1:1' });
+}, { MEMINDEX_API_BASE: 'http://127.0.0.1:1' });
 check('Token-scheme Authorization redacted in spool', existsSync(SPOOL) && !readFileSync(SPOOL, 'utf8').includes('tok-cred-9f8e7d6c5b4a'), readFileSync(SPOOL, 'utf8').slice(0, 200));
 rmSync(SPOOL, { force: true });
 received = [];
@@ -217,7 +217,7 @@ check('other-project rows filtered out', !j?.hookSpecificOutput?.additionalConte
 check('404 ingest not spooled', !existsSync(SPOOL));
 out = (await run('context', { session_id: 's1', cwd: '/home/claude/work/widget-app', source: 'startup' })).out;
 j = out.trim() ? JSON.parse(out) : null;
-check('empty project → taking-notes notice', j?.hookSpecificOutput?.additionalContext.includes('automatically taking notes') && j.hookSpecificOutput.additionalContext.includes('cmem_work_widget-app'));
+check('empty project → taking-notes notice', j?.hookSpecificOutput?.additionalContext.includes('automatically taking notes') && j.hookSpecificOutput.additionalContext.includes('memindex_work_widget-app'));
 check('notice has live viewer link', /http:\/\/localhost:\d+/.test(j?.hookSpecificOutput?.additionalContext || ''));
 mode = 'full';
 
@@ -233,7 +233,7 @@ writeFileSync(blankConfigPath, JSON.stringify(blankConfig));
 received = [];
 out = (await new Promise((resolve) => {
   const child = execFile(process.execPath, [join(blankPlugin, 'scripts/memindex-hook.mjs'), 'observation'], {
-    env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', CMEM_API_BASE: `http://127.0.0.1:${PORT}`, CMEM_API_KEY: '', CMEM_USER_ID: '' },
+    env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', MEMINDEX_API_BASE: `http://127.0.0.1:${PORT}`, MEMINDEX_API_KEY: '', MEMINDEX_USER_ID: '' },
     encoding: 'utf8', timeout: 45000
   }, (err, stdout) => resolve({ out: stdout }));
   child.stdin.end(JSON.stringify({ session_id: 's1', tool_name: 'Write', tool_use_id: 'tu_9' }));
@@ -248,12 +248,12 @@ writeFileSync(join(unpairedHome, '.memindex/settings.json'), JSON.stringify({
 }));
 const runConfiguredCopy = (env = {}) => new Promise((resolve) => {
   const child = execFile(process.execPath, [join(blankPlugin, 'scripts/memindex-hook.mjs'), 'observation'], {
-    env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', CMEM_API_BASE: '', CMEM_API_KEY: '', CMEM_USER_ID: '', ...env },
+    env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', MEMINDEX_API_BASE: '', MEMINDEX_API_KEY: '', MEMINDEX_USER_ID: '', ...env },
     encoding: 'utf8', timeout: 45000
   }, (err) => resolve(err?.code || 0));
   child.stdin.end(JSON.stringify({ session_id: 's1', tool_name: 'Write', tool_use_id: 'tu_9b' }));
 });
-check('retired pairing exits normally', await runConfiguredCopy({ CMEM_API_BASE: `http://127.0.0.1:${PORT}` }) === 0);
+check('retired pairing exits normally', await runConfiguredCopy({ MEMINDEX_API_BASE: `http://127.0.0.1:${PORT}` }) === 0);
 check('retired pairing ignored', received.length === 0);
 blankConfig.apiBase = `http://127.0.0.1:${PORT}`;
 blankConfig.apiKey = 'owned-explicit-api-key';
@@ -266,7 +266,7 @@ check('configured server user id preserved', configured?.userId === 'owned-expli
 
 console.log('\n[8] spool + flush');
 rmSync(SPOOL, { force: true });
-await run('observation', { session_id: 's2', tool_name: 'Bash', tool_use_id: 'tu_10', tool_input: { command: 'ls' } }, { CMEM_API_BASE: 'http://127.0.0.1:1' });
+await run('observation', { session_id: 's2', tool_name: 'Bash', tool_use_id: 'tu_10', tool_input: { command: 'ls' } }, { MEMINDEX_API_BASE: 'http://127.0.0.1:1' });
 check('failed POST spooled', existsSync(SPOOL) && readFileSync(SPOOL, 'utf8').includes('tu_10'));
 check('spool is user-only (0600)', existsSync(SPOOL) && (statSync(SPOOL).mode & 0o777) === 0o600, (statSync(SPOOL).mode & 0o777).toString(8));
 check('spool lives under $HOME/.memindex (per-user, not shared /tmp)', SPOOL === TESTHOME + '/.memindex/cowork-spool.jsonl' && existsSync(TESTHOME + '/.memindex'));
@@ -279,8 +279,8 @@ check('spool cleared', !existsSync(SPOOL) || readFileSync(SPOOL, 'utf8').trim() 
 console.log('\n[8b] spool replay order');
 rmSync(SPOOL, { force: true });
 mkdirSync(TESTHOME + '/.memindex', { recursive: true });
-appendFileSync(SPOOL, JSON.stringify({ v: 1, platform: 'cowork', event: 'observation', project: 'cmem_work_root', session_id: 's2', ts: 2000, payload: { tool_use_id: 'tu_newer' } }) + '\n');
-appendFileSync(SPOOL, JSON.stringify({ v: 1, platform: 'cowork', event: 'observation', project: 'cmem_work_root', session_id: 's2', ts: 1000, payload: { tool_use_id: 'tu_older' } }) + '\n');
+appendFileSync(SPOOL, JSON.stringify({ v: 1, platform: 'cowork', event: 'observation', project: 'memindex_work_root', session_id: 's2', ts: 2000, payload: { tool_use_id: 'tu_newer' } }) + '\n');
+appendFileSync(SPOOL, JSON.stringify({ v: 1, platform: 'cowork', event: 'observation', project: 'memindex_work_root', session_id: 's2', ts: 1000, payload: { tool_use_id: 'tu_older' } }) + '\n');
 received = [];
 await run('observation', { session_id: 's2', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_13', tool_input: { command: 'true' } });
 const orderedBatch = received.find(r => r.body?.batch)?.body.batch.map(e => e.payload.tool_use_id);
@@ -289,7 +289,7 @@ check('flush replays oldest-first (ts sort)', JSON.stringify(orderedBatch) === J
 console.log('\n[8c] spool overflow (SPOOL_MAX=200)');
 rmSync(SPOOL, { force: true });
 for (let i = 1; i <= 201; i++) {
-  appendFileSync(SPOOL, JSON.stringify({ v: 1, platform: 'cowork', event: 'observation', project: 'cmem_work_root', session_id: 's2', ts: 1000 + i, payload: { tool_use_id: 'e' + i } }) + '\n');
+  appendFileSync(SPOOL, JSON.stringify({ v: 1, platform: 'cowork', event: 'observation', project: 'memindex_work_root', session_id: 's2', ts: 1000 + i, payload: { tool_use_id: 'e' + i } }) + '\n');
 }
 received = [];
 await run('observation', { session_id: 's2', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_14', tool_input: { command: 'true' } });
@@ -319,12 +319,12 @@ await run('observation', { session_id: 's3', cwd: '/home/claude', tool_name: 'Ba
 await run('observation', { session_id: 's3', cwd: '/home/claude/work/Leads Dashboard!', tool_name: 'Bash', tool_use_id: 'tu_21' });
 await run('observation', { session_id: 's3', cwd: '/tmp', tool_name: 'Bash', tool_use_id: 'tu_22' });
 const projOf = id => received.find(r => r.body?.payload?.tool_use_id === id)?.body.project;
-check('root cwd → cmem_work_root', projOf('tu_20') === 'cmem_work_root', projOf('tu_20'));
-check('project folder → cmem_work_<slug>', projOf('tu_21') === 'cmem_work_leads-dashboard', projOf('tu_21'));
-check('generic dir (/tmp) → cmem_work_root', projOf('tu_22') === 'cmem_work_root', projOf('tu_22'));
+check('root cwd → memindex_work_root', projOf('tu_20') === 'memindex_work_root', projOf('tu_20'));
+check('project folder → memindex_work_<slug>', projOf('tu_21') === 'memindex_work_leads-dashboard', projOf('tu_21'));
+check('generic dir (/tmp) → memindex_work_root', projOf('tu_22') === 'memindex_work_root', projOf('tu_22'));
 received = [];
-await run('observation', { session_id: 's3', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_23' }, { CMEM_PROJECT: 'my-explicit' });
-check('project is NOT a setting — env override ignored', received[0]?.body.project === 'cmem_work_root', received[0]?.body.project);
+await run('observation', { session_id: 's3', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_23' }, { MEMINDEX_PROJECT: 'my-explicit' });
+check('project is NOT a setting — env override ignored', received[0]?.body.project === 'memindex_work_root', received[0]?.body.project);
 
 console.log('\n[9c] local-first context');
 const LOCAL_PLUGIN = TESTHOME + '/.claude/plugins/cache/memindex/memindex/13.30.0';

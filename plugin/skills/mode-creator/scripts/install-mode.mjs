@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
+for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 
 import {
   chmodSync,
@@ -97,7 +97,7 @@ function resolveDataDir() {
   if (!existsSync(defaultSettings)) return defaultDir;
   const parsed = readJson(defaultSettings, 'memindex settings');
   const flat = parsed.env && typeof parsed.env === 'object' ? parsed.env : parsed;
-  const configured = flat.MEMINDEX_DATA_DIR || flat.AGENT_MEM_DATA_DIR || flat.CLAUDE_MEM_DATA_DIR;
+  const configured = flat.MEMINDEX_DATA_DIR || flat.AGENT_MEM_DATA_DIR;
   return configured ? expandHome(configured) : defaultDir;
 }
 
@@ -226,7 +226,7 @@ let settingsBackup = null;
 if (existsSync(settingsPath)) {
   const parsed = readJson(settingsPath, 'memindex settings');
   settings = parsed.env && typeof parsed.env === 'object' ? parsed.env : parsed;
-  for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const key of Object.keys(settings)) { const next = 'MEMINDEX_' + key.slice(p.length); if (key.startsWith(p) && settings[next] === undefined) settings[next] = settings[key]; }
+  for (const p of ['AGENT_MEM_']) for (const key of Object.keys(settings)) { const next = 'MEMINDEX_' + key.slice(p.length); if (key.startsWith(p) && settings[next] === undefined) settings[next] = settings[key]; }
   settingsBackup = `${settingsPath}.backup-${backupStamp}`;
   copyFileSync(settingsPath, settingsBackup);
   chmodSync(settingsBackup, 0o600);

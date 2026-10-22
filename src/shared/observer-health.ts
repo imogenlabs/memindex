@@ -4,7 +4,6 @@ import { paths } from './paths.js';
 import { loadFromFileOnce } from './hook-settings.js';
 import { viewerBaseUrl } from './viewer-url.js';
 import { relayedLine, relayedLink } from './relayed-text.js';
-import { RETIRED_HOSTED_KEY_PATTERN } from './retired-hosted-memory.js';
 import { logger } from '../utils/logger.js';
 import { emitContextInvalidation } from './context-invalidation.js';
 
@@ -73,7 +72,6 @@ const CREDENTIAL_ASSIGNMENT_PATTERN =
 export function scrubErrorMessage(message: string): string {
   return message
     .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, 'sk-…')
-    .replace(RETIRED_HOSTED_KEY_PATTERN, 'retired-key-…')
     .replace(/\b(Bearer|Basic|Digest|Token)\s+[^\s"']+/gi, '$1 …')
     .replace(CREDENTIAL_ASSIGNMENT_PATTERN, (match, prefix: string, quote: string, value: string) =>
       /^\d+$/.test(value) ? match : `${prefix}${quote}…${quote}`)

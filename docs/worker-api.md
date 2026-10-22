@@ -2162,7 +2162,7 @@ A missing corpus returns 404 `{"error":"Corpus \"x\" not found","fix","available
 - **Behavior:**
   1. The worker creates `settings.json` with defaults if the file is missing.
   2. The worker masks secret values. All but the last 4 characters become `*`. A value of 4 characters or fewer becomes all `*`.
-- **Output:** The settings object. The masked keys are `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENAI_COMPAT_API_KEY`, `MEMINDEX_OPENAI_COMPAT_API_KEYS`, `MEMINDEX_CHROMA_API_KEY`, `MEMINDEX_CLOUD_SYNC_TOKEN`, `MEMINDEX_SERVER_API_KEY`, the second server API key setting, `MEMINDEX_TV_TOKEN`, `MEMINDEX_PRO_MEMORY_KEY` and `MEMINDEX_REDIS_URL`. An array value is masked entry by entry. A value of another type becomes `****`. An empty value stays empty.
+- **Output:** The settings object. The masked keys are `MEMINDEX_GEMINI_API_KEY`, `MEMINDEX_GEMINI_API_KEYS`, `MEMINDEX_OPENROUTER_API_KEY`, `MEMINDEX_OPENROUTER_API_KEYS`, `MEMINDEX_OPENAI_COMPAT_API_KEY`, `MEMINDEX_OPENAI_COMPAT_API_KEYS`, `MEMINDEX_CHROMA_API_KEY`, `MEMINDEX_CLOUD_SYNC_TOKEN`, `MEMINDEX_SERVER_API_KEY`, the second server API key setting, `MEMINDEX_TV_TOKEN` and `MEMINDEX_REDIS_URL`. An array value is masked entry by entry. A value of another type becomes `****`. An empty value stays empty.
 - **Errors:**
 
 | Condition | Result |

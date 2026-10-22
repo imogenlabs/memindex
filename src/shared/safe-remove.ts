@@ -22,11 +22,11 @@ function physicalFolder(path: string): string {
   try { return realpathSync(resolve(path)); } catch { return physical(path); }
 }
 
-const DATA_DIR_KEYS = ['MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR', 'CLAUDE_MEM_DATA_DIR'];
+const DATA_DIR_KEYS = ['MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR'];
 
 function settingsDataDirs(home: string): string[] {
   const found: string[] = [];
-  for (const folder of ['.memindex', '.claude-mem', '.agent-mem']) {
+  for (const folder of ['.memindex', '.agent-mem']) {
     try {
       const raw = JSON.parse(readFileSync(join(home, folder, 'settings.json'), 'utf8').replace(/^\uFEFF/, ''));
       for (const doc of [raw, raw?.env]) {
@@ -40,7 +40,7 @@ function settingsDataDirs(home: string): string[] {
 
 function protectedPaths(): string[] {
   const home = homedir();
-  const list = [sep, home, join(home, '.memindex'), join(home, '.claude-mem'), join(home, '.agent-mem')];
+  const list = [sep, home, join(home, '.memindex'), join(home, '.agent-mem')];
   try { list.push(paths.dataDir()); } catch { }
   for (const name of DATA_DIR_KEYS) {
     const value = process.env[name];

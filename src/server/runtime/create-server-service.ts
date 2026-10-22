@@ -12,11 +12,9 @@ import { ActiveServerQueueManager } from './ActiveServerQueueManager.js';
 import { ActiveServerGenerationWorkerManager } from './ActiveServerGenerationWorkerManager.js';
 import { ClaudeObservationProvider } from '../generation/providers/ClaudeObservationProvider.js';
 import { ServerClassifiedProviderError } from '../generation/providers/shared/error-classification.js';
-import { GEMINI_API_URL, GeminiObservationProvider } from '../generation/providers/GeminiObservationProvider.js';
+import { GeminiObservationProvider } from '../generation/providers/GeminiObservationProvider.js';
 import { OpenRouterObservationProvider } from '../generation/providers/OpenRouterObservationProvider.js';
 import { parseOpenRouterExtraBody } from '../../shared/openrouter-extra-body.js';
-import { isRetiredHostedUrl, keysForEndpoint, RETIRED_HOSTED_NOTICE } from '../../shared/retired-hosted-memory.js';
-import { resolveOpenRouterChatCompletionsUrl } from '../../shared/openrouter-base-url.js';
 import { buildServerGenerationPrompt } from '../generation/providers/shared/prompt-builder.js';
 import type { ServerGenerationProvider } from '../generation/providers/shared/types.js';
 import { ServerService } from './ServerService.js';
@@ -287,11 +285,8 @@ export async function instantiateServerGenerationProvider(provider: string): Pro
   }
   if (provider === 'gemini') {
     const configuredKey = process.env.GEMINI_API_KEY ?? process.env.MEMINDEX_GEMINI_API_KEY ?? '';
-    const [apiKey] = keysForEndpoint(GEMINI_API_URL, configuredKey ? [configuredKey] : []);
-    if (!apiKey) {
-      if (configuredKey) logger.warn('SYSTEM', `server: ${RETIRED_HOSTED_NOTICE}`);
-      return null;
-    }
+    const apiKey = configuredKey;
+    if (!apiKey) return null;
     const opts: { apiKey: string; model?: string; maxOutputTokens?: number } = { apiKey };
     if (process.env.MEMINDEX_SERVER_MODEL) opts.model = process.env.MEMINDEX_SERVER_MODEL;
     const maxOutputTokens = resolveServerMaxOutputTokens();
@@ -301,15 +296,8 @@ export async function instantiateServerGenerationProvider(provider: string): Pro
   if (provider === 'openrouter') {
     const configuredKey = process.env.OPENROUTER_API_KEY ?? process.env.MEMINDEX_OPENROUTER_API_KEY ?? '';
     const baseUrl = process.env.MEMINDEX_OPENROUTER_BASE_URL ?? process.env.OPENROUTER_BASE_URL;
-    if (isRetiredHostedUrl(baseUrl)) {
-      logger.warn('SYSTEM', `server: ${RETIRED_HOSTED_NOTICE}`);
-      return null;
-    }
-    const [apiKey] = keysForEndpoint(resolveOpenRouterChatCompletionsUrl(baseUrl), configuredKey ? [configuredKey] : []);
-    if (!apiKey) {
-      if (configuredKey) logger.warn('SYSTEM', `server: ${RETIRED_HOSTED_NOTICE}`);
-      return null;
-    }
+    const apiKey = configuredKey;
+    if (!apiKey) return null;
     const opts: { apiKey: string; model?: string; baseUrl?: string; maxOutputTokens?: number; extraBody?: Record<string, unknown> } = { apiKey };
     if (process.env.MEMINDEX_SERVER_MODEL) opts.model = process.env.MEMINDEX_SERVER_MODEL;
     if (baseUrl) opts.baseUrl = baseUrl;

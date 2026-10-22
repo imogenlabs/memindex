@@ -72,7 +72,7 @@ export function resolveGrokBotProject(name: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40);
-  return 'cmem_work_' + (GENERIC_DIRS.has(slug) ? 'root' : slug);
+  return 'memindex_work_' + (GENERIC_DIRS.has(slug) ? 'root' : slug);
 }
 
 function hasAgentsAndTranscripts(dir: string): boolean {
@@ -130,7 +130,7 @@ function resolveGrokBotAgentDataRoot(workspaceRoot: string): string {
 }
 
 function grokBotProjectWorkspace(agentDataRoot: string, project: string): string {
-  return path.join(agentDataRoot, '.cmem-projects', project);
+  return path.join(agentDataRoot, '.memindex-projects', project);
 }
 
 function ensureGrokBotProjectWorkspace(agentDataRoot: string, project: string): string {

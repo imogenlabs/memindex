@@ -1,6 +1,6 @@
 export const CURRENT_PREFIX = 'MEMINDEX_';
 const PREVIOUS_PREFIX = 'AGENT_MEM_';
-export const LEGACY_PREFIXES: readonly string[] = [PREVIOUS_PREFIX, 'CLAUDE_MEM_'];
+export const LEGACY_PREFIXES: readonly string[] = [PREVIOUS_PREFIX];
 
 export function isMemindexKey(key: string): boolean {
   return key.startsWith(CURRENT_PREFIX) || LEGACY_PREFIXES.some(prefix => key.startsWith(prefix));

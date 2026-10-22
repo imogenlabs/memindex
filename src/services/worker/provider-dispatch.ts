@@ -1,7 +1,6 @@
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { paths } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
-import { isRetiredHostedUrl } from '../../shared/retired-hosted-memory.js';
 import { isGeminiAvailable, isGeminiSelected } from './GeminiProvider.js';
 import { isOpenRouterAvailable, isOpenRouterSelected } from './OpenRouterProvider.js';
 import { isOpenAICompatAvailable, isOpenAICompatSelected } from './OpenAICompatProvider.js';
@@ -25,13 +24,6 @@ export interface ProviderSelection {
   fallbackFrom?: SelectableProvider | null;
 }
 
-function isOpenRouterUsable(): boolean {
-  if (!isOpenRouterAvailable()) return false;
-  const settings = SettingsDefaultsManager.loadFromFile(paths.settings());
-  const baseUrl = String(settings.MEMINDEX_OPENROUTER_BASE_URL ?? '').trim() || process.env.OPENROUTER_BASE_URL?.trim() || '';
-  return !isRetiredHostedUrl(baseUrl);
-}
-
 export const QUOTA_FALLBACK_PROVIDERS = ['claude', 'gemini', 'openrouter', 'openai-compatible'] as const;
 export type QuotaFallbackProvider = typeof QUOTA_FALLBACK_PROVIDERS[number];
 
@@ -49,7 +41,7 @@ function isFallbackAvailable(provider: QuotaFallbackProvider): boolean {
     case 'gemini': return isGeminiAvailable();
     case 'openai-compatible': return isOpenAICompatAvailable();
     case 'claude': return canClaudeServeAsFallback();
-    case 'openrouter': return isOpenRouterUsable();
+    case 'openrouter': return isOpenRouterAvailable();
   }
 }
 
@@ -161,7 +153,7 @@ export function resetQuotaFallbackStateForTesting(): void {
 
 export function getSelectedProvider(): SelectableProvider {
   if (isCodexSelected()) return applyQuotaFallback('codex').provider;
-  if (isOpenRouterSelected() && isOpenRouterUsable()) return applyQuotaFallback('openrouter').provider;
+  if (isOpenRouterSelected() && isOpenRouterAvailable()) return applyQuotaFallback('openrouter').provider;
   if (isGeminiSelected() && isGeminiAvailable()) return applyQuotaFallback('gemini').provider;
   if (isOpenAICompatSelected() && isOpenAICompatAvailable()) return applyQuotaFallback('openai-compatible').provider;
   return applyQuotaFallback('claude').provider;
@@ -179,7 +171,7 @@ setUnservableProviderRouter(routeAroundUnservableProvider);
 
 export function selectProviderForGenerator(): ProviderSelection {
   if (isCodexSelected()) return selectWithQuotaFallback('codex');
-  if (isOpenRouterSelected() && isOpenRouterUsable()) return selectWithQuotaFallback('openrouter');
+  if (isOpenRouterSelected() && isOpenRouterAvailable()) return selectWithQuotaFallback('openrouter');
   if (isGeminiSelected() && isGeminiAvailable()) return selectWithQuotaFallback('gemini');
   if (isOpenAICompatSelected() && isOpenAICompatAvailable()) return selectWithQuotaFallback('openai-compatible');
   return selectWithQuotaFallback('claude');

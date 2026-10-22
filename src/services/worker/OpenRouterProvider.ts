@@ -6,7 +6,6 @@ import { describeNetworkFailure, isConnectionRefused, networkFailureSuffix } fro
 import { parseOpenRouterExtraBody, withOpenRouterExtraBody } from '../../shared/openrouter-extra-body.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../../shared/paths.js';
-import { isRetiredHostedKey, isRetiredHostedModel, isRetiredHostedUrl, keysForEndpoint, RETIRED_HOSTED_NOTICE } from '../../shared/retired-hosted-memory.js';
 import { logger } from '../../utils/logger.js';
 import type { ActiveSession, ConversationMessage } from '../worker-types.js';
 import { DatabaseManager } from './DatabaseManager.js';
@@ -359,18 +358,6 @@ function resolveExtraBody(raw: unknown): Record<string, unknown> | undefined {
   return extraBody;
 }
 
-const retiredNoticesLogged = new Set<string>();
-
-function warnRetiredHostedOnce(situation: string): void {
-  if (retiredNoticesLogged.has(situation)) return;
-  retiredNoticesLogged.add(situation);
-  logger.warn('SDK', RETIRED_HOSTED_NOTICE);
-}
-
-export function resetOpenRouterConfigWarningsForTests(): void {
-  retiredNoticesLogged.clear();
-}
-
 export function resolveOpenRouterConfig(
   settingsPath: string = USER_SETTINGS_PATH,
 ): OpenRouterConfig {
@@ -382,20 +369,12 @@ export function resolveOpenRouterConfig(
   const siteUrl = settings.MEMINDEX_OPENROUTER_SITE_URL || '';
   const appName = settings.MEMINDEX_OPENROUTER_APP_NAME || OPENROUTER_APP_TITLE;
 
-  if (isRetiredHostedUrl(baseUrl)) {
-    warnRetiredHostedOnce(`url:${baseUrl}`);
-    const { model, fallbackModels } = normalizeOpenRouterModel(undefined);
-    return { apiKey: '', apiKeys: [], model, fallbackModels, apiUrl: resolveOpenRouterChatCompletionsUrl(''), siteUrl, appName };
-  }
-
   const savedKey = typeof settings.MEMINDEX_OPENROUTER_API_KEY === 'string'
     ? settings.MEMINDEX_OPENROUTER_API_KEY.trim()
     : '';
-  if (isRetiredHostedKey(savedKey)) warnRetiredHostedOnce('key');
-  const configuredKey = isRetiredHostedKey(savedKey) ? '' : savedKey;
-  const primaryKey = configuredKey || getCredential('OPENROUTER_API_KEY') || '';
+  const primaryKey = savedKey || getCredential('OPENROUTER_API_KEY') || '';
   const { model, fallbackModels } = normalizeOpenRouterModel(
-    isRetiredHostedModel(settings.MEMINDEX_OPENROUTER_MODEL) ? undefined : settings.MEMINDEX_OPENROUTER_MODEL,
+    settings.MEMINDEX_OPENROUTER_MODEL,
   );
   const apiUrl = resolveOpenRouterChatCompletionsUrl(baseUrl);
 
@@ -405,8 +384,7 @@ export function resolveOpenRouterConfig(
       ? process.env.MEMINDEX_OPENROUTER_API_KEYS?.trim() ?? ''
       : settings.MEMINDEX_OPENROUTER_API_KEYS || getCredential('OPENROUTER_API_KEYS') || '',
   );
-  const apiKeys = keysForEndpoint(apiUrl, configuredKeys);
-  if (configuredKeys.some(isRetiredHostedKey)) warnRetiredHostedOnce('key');
+  const apiKeys = configuredKeys;
 
   let extraBody = resolveExtraBody(settings.MEMINDEX_OPENROUTER_EXTRA_BODY);
   const rawTemperature: unknown = settings.MEMINDEX_OPENROUTER_TEMPERATURE;

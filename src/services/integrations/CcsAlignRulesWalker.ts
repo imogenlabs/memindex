@@ -554,8 +554,8 @@ export function discoverLayerPaths(opts: {
   }
 
   if (opts.project) {
-    const cmemProjects = path.join(dataRoot, '.cmem-projects', opts.project);
-    projectPaths.push(cmemProjects);
+    const memindexProjects = path.join(dataRoot, '.memindex-projects', opts.project);
+    projectPaths.push(memindexProjects);
   }
 
   const workspaceClaude = path.join(process.cwd(), 'CLAUDE.md');

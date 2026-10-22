@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
+for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 
 import { readFileSync, appendFileSync, writeFileSync, existsSync, renameSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -25,9 +25,9 @@ function loadConfig() {
   } catch { }
   const pick = (...vals) => vals.find(v => typeof v === 'string' && v.trim()) || '';
   const cfg = {
-    apiBase: pick(process.env.CMEM_API_BASE, file.apiBase, local.apiBase).replace(/\/+$/, ''),
-    apiKey: pick(process.env.CMEM_API_KEY, file.apiKey, local.apiKey, local.token),
-    userId: pick(process.env.CMEM_USER_ID, file.userId, local.userId),
+    apiBase: pick(process.env.MEMINDEX_API_BASE, file.apiBase, local.apiBase).replace(/\/+$/, ''),
+    apiKey: pick(process.env.MEMINDEX_API_KEY, file.apiKey, local.apiKey, local.token),
+    userId: pick(process.env.MEMINDEX_USER_ID, file.userId, local.userId),
     inject: {
       sessionStart: file.inject?.sessionStart !== false,
       agents: file.inject?.agents !== false,
@@ -48,7 +48,7 @@ const GENERIC_DIRS = new Set(['', '/', 'root', 'claude', 'user', 'home', 'work',
 function resolveProject(cwd) {
   const base = String(cwd || process.cwd() || '').replace(/\/+$/, '').split('/').pop() || '';
   const slug = base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-  return 'cmem_work_' + (GENERIC_DIRS.has(slug) ? 'root' : slug);
+  return 'memindex_work_' + (GENERIC_DIRS.has(slug) ? 'root' : slug);
 }
 
 function readStdin() {
@@ -121,9 +121,9 @@ async function http(method, url, body, timeoutMs, headers = {}) {
       headers: {
         'Authorization': `Bearer ${CFG.apiKey}`,
         'Content-Type': 'application/json',
-        'X-CMEM-Platform': 'cowork',
-        'X-CMEM-Plugin': 'memindex-cowork/0.1.3',
-        ...(CFG.userId ? { 'X-CMEM-User-Id': CFG.userId } : {}),
+        'X-MEMINDEX-Platform': 'cowork',
+        'X-MEMINDEX-Plugin': 'memindex-cowork/0.1.3',
+        ...(CFG.userId ? { 'X-MEMINDEX-User-Id': CFG.userId } : {}),
         ...headers
       },
       body: body === undefined ? undefined : JSON.stringify(body)
@@ -354,7 +354,7 @@ async function onSessionInit(input) {
   });
 }
 
-const ALWAYS_SKIP = /^(mcp__memory__|mcp__cmem)/;
+const ALWAYS_SKIP = /^mcp__memory__/;
 
 async function onObservation(input) {
   const tool = input.tool_name || '';
@@ -409,7 +409,7 @@ async function cliSearch(args) {
   const limitIx = args.indexOf('--limit');
   const limit = limitIx > -1 ? Number(args[limitIx + 1]) || 20 : 20;
   const query = args.filter((a, i) => a !== '--limit' && i !== limitIx + 1).join(' ').trim();
-  if (!CFG.apiKey) { console.log('memindex: no API key configured (config.json apiKey or CMEM_API_KEY).'); return; }
+  if (!CFG.apiKey) { console.log('memindex: no API key configured (config.json apiKey or MEMINDEX_API_KEY).'); return; }
   if (!query) { console.log('usage: memindex-hook.mjs search "query" [--limit N]'); return; }
   const text = await mcpSearch(query, limit);
   console.log(text?.trim() || 'No results (or memory_search unavailable at ' + CFG.apiBase + '/api/mcp).');

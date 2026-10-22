@@ -219,7 +219,7 @@ export class ProgressiveSearch {
     this.now = options.now ?? Date.now;
   }
   private cursorKey(cursor: string): string {
-    return createHmac("sha256", this.options.secret).update("cmem:mem-search:v2\0")
+    return createHmac("sha256", this.options.secret).update("memindex:mem-search:v2\0")
       .update(this.options.scope).update("\0").update(cursor).digest("hex");
   }
   private async decode(token: unknown): Promise<ProgressiveContinuationState> {

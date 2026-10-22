@@ -1,4 +1,4 @@
-for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
+for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 const { existsSync, readFileSync } = require('fs');
 const { homedir } = require('os');
 const { join } = require('path');
@@ -15,7 +15,7 @@ function expandHome(filePath, platform = process.platform, home = homedir()) {
 function classifySettingsDocument(document) {
   const env = document.env;
   return env !== null && typeof env === 'object' && !Array.isArray(env)
-    && Object.keys(env).some(key => key.startsWith('MEMINDEX_') || key.startsWith('AGENT_MEM_') || key.startsWith('CLAUDE_MEM_')) ? 'nested' : 'flat';
+    && Object.keys(env).some(key => key.startsWith('MEMINDEX_') || key.startsWith('AGENT_MEM_')) ? 'nested' : 'flat';
 }
 
 function settingsTarget(document) {
@@ -45,7 +45,7 @@ function resolveDataDir() {
       const raw = readJsonFileWithBom(settingsPath);
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return defaultDataDir;
       const settings = settingsTarget(raw);
-      const configured = settings.MEMINDEX_DATA_DIR || settings.AGENT_MEM_DATA_DIR || settings.CLAUDE_MEM_DATA_DIR;
+      const configured = settings.MEMINDEX_DATA_DIR || settings.AGENT_MEM_DATA_DIR;
       if (typeof configured === 'string' && configured) {
         return expandHome(configured);
       }

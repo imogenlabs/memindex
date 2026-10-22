@@ -6,7 +6,6 @@ const TAG_NAMES = [
   'private',
   'memindex-context',
   'agent-mem-context',
-  'claude-mem-context',
   'system_instruction',
   'system-instruction',
   'persisted-output',

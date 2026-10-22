@@ -703,7 +703,7 @@ Required variables, with no defaults: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POS
 | `MEMINDEX_SERVER_PROVIDER` | Worker | Default `claude`. |
 | `ANTHROPIC_API_KEY`, `MEMINDEX_ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Worker | Empty by default. The worker produces no observations without a key for its provider. |
 
-The compose and entrypoint files also accept two older variable-name prefixes and map them to the `MEMINDEX_` names. The entrypoint does this for every variable that has such a prefix, if the `MEMINDEX_` name is not set.
+The compose and entrypoint files also accept one older variable-name prefix and map it to the `MEMINDEX_` names. The entrypoint does this for every variable that has such a prefix, if the `MEMINDEX_` name is not set.
 
 Scale generation with `docker compose up -d --scale memindex-worker=N`. To keep secrets out of the environment, uncomment the credentials-file mount in the compose file. The mount point is `/run/secrets/memindex-credentials`, and the host path comes from `CREDENTIALS_FILE` (default `./.docker-credentials`).
 

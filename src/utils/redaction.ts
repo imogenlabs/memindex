@@ -3,7 +3,6 @@ import { logger } from './logger.js';
 import { SettingsDefaultsManager } from '../shared/SettingsDefaultsManager.js';
 import { USER_SETTINGS_PATH } from '../shared/paths.js';
 import { stripUtf8Bom } from '../shared/atomic-json.js';
-import { RETIRED_HOSTED_KEY_PATTERN } from '../shared/retired-hosted-memory.js';
 
 export interface RedactionPattern {
   name: string;
@@ -41,7 +40,7 @@ export const BUILTIN_REDACTION_PATTERNS: RedactionPattern[] = [
   { name: 'private_key_pem', regex: /-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----/g },
   { name: 'stripe_key',      regex: /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{24,}\b/g },
   { name: 'google_api_key',  regex: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  { name: 'memindex_key',  regex: new RegExp(`\\b(?:mi_|cmem_|cm_)[A-Za-z0-9_-]{32,}|${RETIRED_HOSTED_KEY_PATTERN.source}`, 'g') },
+  { name: 'memindex_key',  regex: new RegExp('\\bmi_[A-Za-z0-9_-]{32,}', 'g') },
   { name: 'generic_password', regex: genericBuiltinRegex(String.raw`(?<=\b\w*_?(?:password|passwd|pwd)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
   { name: 'generic_token',    regex: genericBuiltinRegex(String.raw`(?<=\b\w*_(?:token|secret|api_key)\\{0,2}["']?\s*[=:]\s*\\{0,2}["']?)`) },
   { name: 'bearer_token',     regex: genericBuiltinRegex(String.raw`(?<=\bAuthorization\s*:\s*Bearer\s*)`) },
@@ -147,7 +146,7 @@ let lastLoadedConfig: RedactionConfig | null = null;
 let warnedUnreadableSettings = false;
 
 const BUILTINS_ONLY: RedactionConfig = { enabled: true, disabledBuiltinPatterns: [], customPatterns: [], logMatches: false };
-const REDACTION_REQUESTED_IN_RAW = /"(?:MEMINDEX|AGENT_MEM|CLAUDE_MEM)_REDACT_ENABLED"\s*:\s*"true"/;
+const REDACTION_REQUESTED_IN_RAW = /"(?:MEMINDEX|AGENT_MEM)_REDACT_ENABLED"\s*:\s*"true"/;
 
 function readSettingsText(settingsPath: string): string | null {
   if (!existsSync(settingsPath)) return null;

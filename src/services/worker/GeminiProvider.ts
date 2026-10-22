@@ -12,7 +12,6 @@ import { randomUUID } from 'crypto';
 import { ClassifiedProviderError, rateLimitUntilNextKey, readCappedErrorBody } from './provider-errors.js';
 import type { PaidSendBudget } from './paid-send-budget.js';
 import { buildKeyPool, resolvePoolKeys, retryPolicyForPool, withKeyPool } from '../../shared/api-key-pool.js';
-import { keysForEndpoint } from '../../shared/retired-hosted-memory.js';
 import { withRetry, parseRetryAfterMs } from './retry.js';
 import {
   GEMINI_REGION_REFUSAL_ACTION,
@@ -532,10 +531,10 @@ export class GeminiProvider extends OpenAICompatibleProvider<GeminiConfig> {
 
 function resolveGeminiKeys(settings: ReturnType<typeof SettingsDefaultsManager.loadFromFile>): string[] {
   const primaryKey = settings.MEMINDEX_GEMINI_API_KEY || getCredential('GEMINI_API_KEY') || '';
-  return keysForEndpoint(GEMINI_API_URL, buildKeyPool(
+  return buildKeyPool(
     primaryKey,
     settings.MEMINDEX_GEMINI_API_KEYS || getCredential('GEMINI_API_KEYS') || '',
-  ));
+  );
 }
 
 export function isGeminiAvailable(): boolean {

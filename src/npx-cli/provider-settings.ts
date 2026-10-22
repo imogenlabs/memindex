@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import net from 'node:net';
 import type { SettingsDefaults } from '../shared/SettingsDefaultsManager.js';
-import { hasRetiredHostedSettings, parkRetiredHostedCredentials } from '../shared/retired-hosted-memory.js';
 
 export const HOST_OBSERVER_DEFAULT_PORT = '38777';
 export const HOST_OBSERVER_DUMMY_API_KEY = 'host-observer-local';
@@ -213,49 +212,20 @@ export function buildHostObserverSettings(
   };
 }
 
-export function buildAnthropicMaxLocalSettings(
-  settings: SettingsLike,
-): Record<string, string> {
-  const retired = hasRetiredHostedSettings(settings);
-
+export function buildAnthropicMaxLocalSettings(): Record<string, string> {
   return {
     MEMINDEX_PROVIDER: 'claude',
     MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription',
-    ...(retired
-      ? {
-          ...parkRetiredHostedCredentials(settings),
-          MEMINDEX_OPENROUTER_API_KEY: '',
-          MEMINDEX_OPENROUTER_BASE_URL: '',
-          MEMINDEX_OPENROUTER_MODEL: '',
-        }
-      : {}),
   };
 }
 
 export function buildPersonalOpenRouterSettings(
   apiKey: string,
-  settings: SettingsLike,
   defaultOpenRouterModel: string,
 ): Record<string, string> {
   return {
-    ...parkRetiredHostedCredentials(settings),
     MEMINDEX_PROVIDER: 'openrouter',
     MEMINDEX_OPENROUTER_API_KEY: apiKey.trim(),
-    MEMINDEX_OPENROUTER_BASE_URL: '',
-    MEMINDEX_OPENROUTER_MODEL: defaultOpenRouterModel,
-  };
-}
-
-export function buildNonInteractiveOpenRouterSettings(
-  settings: SettingsLike,
-  defaultOpenRouterModel: string,
-): Record<string, string> {
-  if (!hasRetiredHostedSettings(settings)) return { MEMINDEX_PROVIDER: 'openrouter' };
-
-  return {
-    ...parkRetiredHostedCredentials(settings),
-    MEMINDEX_PROVIDER: 'openrouter',
-    MEMINDEX_OPENROUTER_API_KEY: '',
     MEMINDEX_OPENROUTER_BASE_URL: '',
     MEMINDEX_OPENROUTER_MODEL: defaultOpenRouterModel,
   };

@@ -17,12 +17,6 @@ import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { readStaleMarker } from '../../shared/oauth-token.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { MEMORY_PLUGIN_INSTRUCTIONS } from '../../shared/memory-instructions.js';
-import { retiredHostedSetupIsSelected, RETIRED_HOSTED_NOTICE } from '../../shared/retired-hosted-memory.js';
-import {
-  clearRetiredHostedNoticeMarker,
-  hasShownRetiredHostedNotice,
-  markRetiredHostedNoticeShown,
-} from '../../shared/retired-hosted-notice.js';
 import { resolveRuntimeContext, type ServerRuntimeContext } from '../../services/hooks/runtime-selector.js';
 import type { ContextInput } from '../../services/context/types.js';
 import { serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
@@ -171,19 +165,6 @@ export const contextHandler: EventHandler = {
         : hint;
     }
 
-    let retiredHostedNotice = '';
-    if (retiredHostedSetupIsSelected(settings as unknown as Record<string, unknown>)) {
-      if (!hasShownRetiredHostedNotice()) {
-        retiredHostedNotice = `[memindex] ${RETIRED_HOSTED_NOTICE}`;
-        additionalContext = additionalContext
-          ? `${retiredHostedNotice}\n\n${additionalContext}`
-          : retiredHostedNotice;
-        markRetiredHostedNoticeShown();
-      }
-    } else {
-      clearRetiredHostedNoticeMarker();
-    }
-
     let coloredTimeline = '';
     if (showTerminalOutput) {
       const colors = input.platform === 'claude-code';
@@ -208,17 +189,14 @@ export const contextHandler: EventHandler = {
     const systemMessage = showTerminalOutput && displayContent
       ? `${serverRuntime ? displayContent : displayContent.replace(workerRestartUrl(), authenticatedViewerUrl(workerRestartUrl()))}\n\nView Observations Live @ ${viewerUrl}${tunnelHint ? `\n${tunnelHint}` : ''}`
       : undefined;
-    const userNotice = retiredHostedNotice && !systemMessage?.includes(retiredHostedNotice)
-      ? retiredHostedNotice
-      : '';
 
     return {
       hookSpecificOutput: {
         hookEventName: 'SessionStart',
         additionalContext
       },
-      systemMessage: workerOutageNotice || userNotice
-        ? [workerOutageNotice, userNotice, systemMessage].filter(Boolean).join('\n\n')
+      systemMessage: workerOutageNotice
+        ? [workerOutageNotice, systemMessage].filter(Boolean).join('\n\n')
         : systemMessage
     };
   }

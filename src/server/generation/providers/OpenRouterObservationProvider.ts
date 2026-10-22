@@ -3,7 +3,6 @@ import { resolveOpenRouterChatCompletionsUrl } from '../../../shared/openrouter-
 import { openRouterAttributionHeaders, OPENROUTER_APP_URL, OPENROUTER_APP_TITLE } from '../../../shared/openrouter-attribution.js';
 import { fetchWithOpenRouterTokenCompatibility } from '../../../shared/openrouter-token-compatibility.js';
 import { withOpenRouterExtraBody } from '../../../shared/openrouter-extra-body.js';
-import { isRetiredHostedKey, isRetiredHostedUrl, RETIRED_HOSTED_NOTICE } from '../../../shared/retired-hosted-memory.js';
 import { logger } from '../../../utils/logger.js';
 import {
   ServerClassifiedProviderError,
@@ -56,12 +55,6 @@ export class OpenRouterObservationProvider implements ServerGenerationProvider {
       throw new ServerClassifiedProviderError('OpenRouter API key not configured', {
         kind: 'auth_invalid',
         cause: new Error('apiKey is required'),
-      });
-    }
-    if (isRetiredHostedKey(options.apiKey) || isRetiredHostedUrl(options.baseUrl)) {
-      throw new ServerClassifiedProviderError(RETIRED_HOSTED_NOTICE, {
-        kind: 'auth_invalid',
-        cause: new Error('retired hosted memory service'),
       });
     }
     this.apiKey = options.apiKey;

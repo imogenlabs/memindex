@@ -13,7 +13,7 @@ export const CONTEXT_PLACEHOLDER_NONCE = randomBytes(6).toString('hex');
 const PLACEHOLDER_NONCE_PATTERN = /^[0-9a-f]{12}$/;
 
 function headerTimePlaceholderFor(nonce: string): string {
-  return `⟦CMEM_NOW_HEADER:${nonce}⟧`;
+  return `⟦MEMINDEX_NOW_HEADER:${nonce}⟧`;
 }
 
 export const CONTEXT_HEADER_TIME_PLACEHOLDER = headerTimePlaceholderFor(CONTEXT_PLACEHOLDER_NONCE);
@@ -27,7 +27,7 @@ const RELATIVE_TIME_EPOCH_DIGITS = 13;
 
 export function relativeTimePlaceholder(epochMs: number): string {
   const wholeEpochMs = Math.max(0, Math.trunc(epochMs));
-  return `⟦CMEM_AGO:${CONTEXT_PLACEHOLDER_NONCE}:${String(wholeEpochMs).padStart(RELATIVE_TIME_EPOCH_DIGITS, '0')}⟧`;
+  return `⟦MEMINDEX_AGO:${CONTEXT_PLACEHOLDER_NONCE}:${String(wholeEpochMs).padStart(RELATIVE_TIME_EPOCH_DIGITS, '0')}⟧`;
 }
 
 export function fillContextPlaceholders(
@@ -39,7 +39,7 @@ export function fillContextPlaceholders(
     throw new Error(`Invalid context placeholder nonce: ${JSON.stringify(placeholderNonce)}`);
   }
   const headerTime = formatHeaderDateTime(new Date(nowEpochMs));
-  const relativeTimePattern = new RegExp(`⟦CMEM_AGO:${placeholderNonce}:(\\d{${RELATIVE_TIME_EPOCH_DIGITS}})⟧`, 'g');
+  const relativeTimePattern = new RegExp(`⟦MEMINDEX_AGO:${placeholderNonce}:(\\d{${RELATIVE_TIME_EPOCH_DIGITS}})⟧`, 'g');
   return body
     .replaceAll(headerTimePlaceholderFor(placeholderNonce), () => headerTime)
     .replace(relativeTimePattern, (_match, epochDigits: string) =>

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
+for (const p of ['AGENT_MEM_']) for (const k of Object.keys(process.env)) { const n = 'MEMINDEX_' + k.slice(p.length); if (k.startsWith(p) && process.env[n] === undefined) process.env[n] = process.env[k]; }
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, watch } from 'node:fs';
 import path from 'node:path';
@@ -133,7 +133,7 @@ export function loadConfig(env = process.env) {
   const settings = readJson(path.join(dataDir(), 'settings.json'), {});
   const local = readJson(path.join(dataDir(), 'grok-bot-session-inject.json'), {});
   for (const doc of [local, settings]) {
-    for (const p of ['AGENT_MEM_', 'CLAUDE_MEM_']) for (const key of Object.keys(doc)) { const next = 'MEMINDEX_' + key.slice(p.length); if (key.startsWith(p) && doc[next] === undefined) doc[next] = doc[key]; }
+    for (const p of ['AGENT_MEM_']) for (const key of Object.keys(doc)) { const next = 'MEMINDEX_' + key.slice(p.length); if (key.startsWith(p) && doc[next] === undefined) doc[next] = doc[key]; }
   }
   const pick = key => env[key] ?? local[key] ?? settings[key];
   const num = (key, fallback) => {
@@ -210,7 +210,7 @@ export function slugGrokBotProject(name) {
     .replace(/^-+|-+$/g, '')
     .slice(0, 40);
   const generic = new Set(['', 'root', 'box', 'home', 'user', 'work', 'workspace', 'tmp', 'uploads', 'outputs', 'claude']);
-  return 'cmem_work_' + (generic.has(slug) ? 'root' : slug);
+  return 'memindex_work_' + (generic.has(slug) ? 'root' : slug);
 }
 
 export function listLiveAgents(agentDataRoot) {
@@ -264,7 +264,7 @@ export function ensureWatchesForLiveAgents(cfg, { log = () => {} } = {}) {
   for (const agent of live) {
     if (seen.has(agent.id)) continue;
     const project = slugGrokBotProject(agent.name);
-    const workspace = path.join(cfg.agentDataRoot, '.cmem-projects', project);
+    const workspace = path.join(cfg.agentDataRoot, '.memindex-projects', project);
     const transcriptDir = path.join(cfg.agentDataRoot, 'agent-transcripts', agent.id);
     mkdirSync(workspace, { recursive: true });
     mkdirSync(transcriptDir, { recursive: true });

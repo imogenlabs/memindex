@@ -91,8 +91,8 @@ for (const scenario of cases) {
       const env = {
         ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: configDir,
         MEMINDEX_DATA_DIR: join(home, '.memindex'), MEMINDEX_WORKER_PORT: String(workerPort),
-        CMEM_API_BASE: `http://127.0.0.1:${cloudPort}`, CMEM_API_KEY: 'owned-fixture-key',
-        CMEM_USER_ID: 'owned-fixture-user',
+        MEMINDEX_API_BASE: `http://127.0.0.1:${cloudPort}`, MEMINDEX_API_KEY: 'owned-fixture-key',
+        MEMINDEX_USER_ID: 'owned-fixture-user',
       };
       if (scenario.registered && !scenario.bom) {
         const fixture = join(home, 'owned-injector.cjs');
@@ -114,7 +114,7 @@ for (const scenario of cases) {
       assert.deepEqual(healthRequests, [], 'worker health must not decide local-first');
       if (scenario.cloud) {
         assert.deepEqual(cloudRequests.map(url => url.searchParams.get('scope')), ['session-start', 'agent']);
-        assert.ok(cloudRequests.every(url => url.searchParams.get('project') === 'cmem_work_owned-project'));
+        assert.ok(cloudRequests.every(url => url.searchParams.get('project') === 'memindex_work_owned-project'));
         assert.ok(JSON.parse(start).hookSpecificOutput.additionalContext.includes('owned prior memory'));
         const updated = JSON.parse(agent).hookSpecificOutput.updatedInput;
         assert.ok(updated.prompt.includes('owned prior memory'));

@@ -7,7 +7,7 @@ import { isMemIndexSourcePath } from './repository-context-guard.js';
 export const CONTEXT_TAG_OPEN = '<memindex-context>';
 export const CONTEXT_TAG_CLOSE = '</memindex-context>';
 
-const LEGACY_CONTEXT_TAGS = ['agent-mem-context', 'claude-mem-context'].map(name => ({
+const LEGACY_CONTEXT_TAGS = ['agent-mem-context'].map(name => ({
   open: `<${name}>`,
   close: `</${name}>`,
 }));
