@@ -80,7 +80,7 @@ The [MemIndex product docs](https://memindex.ai/docs) are maintained separately.
 - `.claude/` — Maintainer commands and release skill.
 - `.codex-plugin/` — Codex plugin manifest pointing to shared hooks, skills and search tools.
 - `.cursor-plugin/` — Marketplace entries for the separate Cursor and Grok Bot plugins.
-- `.github/` — CI, npm release and Windows workflows, plus workflow lint configuration.
+- `.github/` — CI, npm release and Windows workflows, issue forms, the pull request template, Dependabot and release-note settings.
 - `.grok-plugin/` — Grok Bot plugin manifest pointing to its skills and search configuration.
 - `.qoder-plugin/` — Qoder plugin manifest pointing to shared hooks, skills and search configuration.
 - `docker/` — Container build and startup scripts plus server end-to-end checks.
@@ -105,6 +105,8 @@ Root files are kept for these purposes:
 
 - `AGENTS.md` and `CLAUDE.md` — Contributor workflow and current project context.
 - `README.md`, `CHANGELOG.md` and `SECURITY.md` — Product overview, MemIndex release history and security reporting.
+- `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` and `SUPPORT.md` — How to contribute, the community rules and where to get help.
+- `.editorconfig` — Editor settings shared by every contributor.
 - `LICENSE` and `NOTICE` — License terms and required attribution.
 - `package.json` and `package-lock.json` — Package metadata, commands and pinned dependencies.
 - `tsconfig.json`, `bunfig.toml` and `vitest.config.ts` — Compiler and test runner configuration.
