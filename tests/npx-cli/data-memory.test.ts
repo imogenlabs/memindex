@@ -55,7 +55,7 @@ describe('npx-cli import and export user memory', () => {
 
   it('refuses missing, malformed and invalid-argument imports without changing memory', async () => {
     const source = writeExportFile(join(f.cwd, 'source.jsonl'));
-    expect((await f.run(['import', '--from', join(source, SOURCE_DB_FILENAME)])).code).toBe(0);
+    expect((await f.run(['import', '--from', source])).code).toBe(0);
     const saved = memory();
     const bad = join(f.cwd, 'bad.jsonl');
     writeFileSync(bad, '{broken\n');
