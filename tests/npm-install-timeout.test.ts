@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { runNpmStrict } from '../src/npx-cli/install/npm-install-helper.js';
 
 it.skipIf(process.platform === 'win32')('terminates a timed-out installer that ignores SIGTERM', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'cmem-npm-timeout-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-npm-timeout-'));
   const pidFile = join(root, 'child.pid');
   const oldPath = process.env.PATH;
   const oldTimeout = process.env.MEMINDEX_INSTALL_TIMEOUT_MS;
@@ -40,7 +40,7 @@ it.skipIf(process.platform === 'win32')('terminates a timed-out installer that i
 }, 7000);
 
 it.skipIf(process.platform === 'win32')('reports a timeout even if the child handles SIGTERM by exiting zero', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'cmem-npm-timeout-zero-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-npm-timeout-zero-'));
   const pidFile = join(root, 'child.pid');
   const oldPath = process.env.PATH;
   const oldTimeout = process.env.MEMINDEX_INSTALL_TIMEOUT_MS;

@@ -19,7 +19,7 @@ if (process.env.MEMINDEX_INSTALLER_FIXTURE_CHILD !== import.meta.path) {
     }, 50_000);
   });
 } else {
-const fixture = mkdtempSync(join(tmpdir(), 'cmem-combined-install-non-tty-'));
+const fixture = mkdtempSync(join(tmpdir(), 'memindex-combined-install-non-tty-'));
 const keys = [
   'MEMINDEX_DATA_DIR', 'CLAUDE_CONFIG_DIR', 'MEMINDEX_ENV_FILE',
   'PI_CODING_AGENT_DIR', 'DSH_HOME', 'PATH', 'MEMINDEX_SERVER_DATABASE_URL',

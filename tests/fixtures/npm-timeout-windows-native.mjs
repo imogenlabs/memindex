@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 assert.equal(process.platform, 'win32', 'this fixture requires actual Windows');
 const [helperPath, mode = 'hang'] = process.argv.slice(2);
 assert.ok(['hang', 'success', 'error', 'kill-failure'].includes(mode));
-const root = mkdtempSync(join(tmpdir(), 'cmem windows npm timeout '));
+const root = mkdtempSync(join(tmpdir(), 'memindex windows npm timeout '));
 const fixturePath = join(root, 'owned-npm-fixture.cjs');
 const pidFile = join(root, 'owned-npm.pid');
 const taskkillPath = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');

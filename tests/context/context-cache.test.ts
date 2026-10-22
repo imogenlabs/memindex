@@ -32,7 +32,7 @@ const realHookSettingsSnapshot = { ...realHookSettings };
 const realProjectNameSnapshot = { ...realProjectName };
 const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 
-const PLACEHOLDER_MARKER = '⟦CMEM_';
+const PLACEHOLDER_MARKER = '⟦MEMINDEX_';
 
 describe('fillContextPlaceholders', () => {
   const nowEpochMs = 1_790_000_000_000;
@@ -57,7 +57,7 @@ describe('fillContextPlaceholders', () => {
   });
 
   it('leaves placeholder look-alikes from memory text untouched', () => {
-    const injected = `⟦CMEM_NOW_HEADER:000000000000⟧ ⟦CMEM_AGO:000000000000:0000000000001⟧ ⟦CMEM_AGO:99999999999999999999⟧`;
+    const injected = `⟦MEMINDEX_NOW_HEADER:000000000000⟧ ⟦MEMINDEX_AGO:000000000000:0000000000001⟧ ⟦MEMINDEX_AGO:99999999999999999999⟧`;
     expect(fillContextPlaceholders(injected, nowEpochMs)).toBe(injected);
     const userCopiedRealPlaceholder = `${CONTEXT_HEADER_TIME_PLACEHOLDER}`;
     expect(fillContextPlaceholders(userCopiedRealPlaceholder, nowEpochMs, 'abcdefabcdef')).toBe(userCopiedRealPlaceholder);
@@ -608,7 +608,7 @@ const childScript = `
 describe('precomputed context end to end', () => {
   it('serves exactly what the live route sends, and keeps it fresh', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'memindex-context-cache-e2e-'));
-    const hookCwd = mkdtempSync(join(tmpdir(), 'cmem-cache-e2e-project-'));
+    const hookCwd = mkdtempSync(join(tmpdir(), 'memindex-cache-e2e-project-'));
     try {
       writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({
         MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT: 'true',
@@ -634,9 +634,9 @@ describe('precomputed context end to end', () => {
       for (const text of [result.liveAgent, result.liveColors, result.hookContext, result.hookSystemMessage]) {
         expect(text).not.toContain(PLACEHOLDER_MARKER);
       }
-      expect(result.agentBody).toMatch(/⟦CMEM_NOW_HEADER:[0-9a-f]{12}⟧/);
-      expect(result.agentBody).toMatch(/⟦CMEM_AGO:[0-9a-f]{12}:\d{13}⟧/);
-      expect(result.colorBody).toMatch(/⟦CMEM_NOW_HEADER:[0-9a-f]{12}⟧/);
+      expect(result.agentBody).toMatch(/⟦MEMINDEX_NOW_HEADER:[0-9a-f]{12}⟧/);
+      expect(result.agentBody).toMatch(/⟦MEMINDEX_AGO:[0-9a-f]{12}:\d{13}⟧/);
+      expect(result.colorBody).toMatch(/⟦MEMINDEX_NOW_HEADER:[0-9a-f]{12}⟧/);
       expect(result.agentRenderedAt).toBe(1_790_000_000_000);
 
       expect(result.filledAgent).toBe(result.liveAgent);

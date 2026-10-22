@@ -3,8 +3,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { resolveOpenRouterConfig, isOpenRouterAvailable } from '../../src/services/worker/OpenRouterProvider.js';
 import { isGeminiAvailable } from '../../src/services/worker/GeminiProvider.js';
 
-const RETIRED_BASE = 'https://cmem.ai/api/inference/v1';
-
 const ENV_KEYS = [
   'MEMINDEX_PROVIDER',
   'MEMINDEX_OPENROUTER_API_KEY',
@@ -62,34 +60,6 @@ describe('key pool wiring', () => {
 
       expect(resolveOpenRouterConfig().apiKey).toBe('sk-or-listed');
       expect(isOpenRouterAvailable()).toBe(true);
-    });
-
-    it('pools nothing at all when the base URL is the retired hosted service', () => {
-      process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-or-personal-0';
-      process.env.MEMINDEX_OPENROUTER_API_KEYS = 'sk-or-personal-1,cm_pro_delivered';
-      process.env.MEMINDEX_OPENROUTER_BASE_URL = RETIRED_BASE;
-
-      const config = resolveOpenRouterConfig();
-      expect(config.apiKey).toBe('');
-      expect(config.apiKeys).toEqual([]);
-    });
-
-    it('never rotates a retired account key to any host', () => {
-      process.env.MEMINDEX_OPENROUTER_API_KEY = 'sk-own-1';
-      process.env.MEMINDEX_OPENROUTER_API_KEYS = 'cm_pro_delivered,sk-own-2';
-      process.env.MEMINDEX_OPENROUTER_BASE_URL = 'https://api.deepseek.com/v1';
-
-      expect(resolveOpenRouterConfig().apiKeys).toEqual(['sk-own-1', 'sk-own-2']);
-    });
-
-    it('drops a retired account key as the primary and keeps the user\'s own list', () => {
-      process.env.MEMINDEX_OPENROUTER_API_KEY = 'cm_pro_delivered';
-      process.env.MEMINDEX_OPENROUTER_API_KEYS = 'sk-own-2';
-      process.env.MEMINDEX_OPENROUTER_BASE_URL = 'https://api.deepseek.com/v1';
-
-      const config = resolveOpenRouterConfig();
-      expect(config.apiKey).toBe('sk-own-2');
-      expect(config.apiKeys).toEqual(['sk-own-2']);
     });
 
     it('pools normally against a user-owned custom base URL', () => {

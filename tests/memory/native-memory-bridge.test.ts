@@ -12,7 +12,7 @@ import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 
 const directories: string[] = [];
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }); });
-const temp = () => { const directory = mkdtempSync(path.join(tmpdir(), 'cmem-memory-bridge-')); directories.push(directory); return directory; };
+const temp = () => { const directory = mkdtempSync(path.join(tmpdir(), 'memindex-memory-bridge-')); directories.push(directory); return directory; };
 const hook = (toolName: string, toolInput: unknown) => ({ sessionId: 'session', cwd: '/project', toolName, toolInput });
 
 describe('native memory lookup recognition', () => {

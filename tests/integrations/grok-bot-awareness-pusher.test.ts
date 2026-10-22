@@ -114,7 +114,7 @@ describe('Grok Bot awareness pusher', () => {
     };
     writeFileSync(settingsPath, JSON.stringify(configured));
     const keys = Object.keys(configured).flatMap(key =>
-      ['MEMINDEX_', 'AGENT_MEM_', 'CLAUDE_MEM_'].map(prefix => key.replace('MEMINDEX_', prefix)));
+      ['MEMINDEX_', 'AGENT_MEM_'].map(prefix => key.replace('MEMINDEX_', prefix)));
     const saved = keys.map(key => [key, process.env[key]] as const);
     try {
       keys.forEach(key => { delete process.env[key]; });
@@ -128,7 +128,7 @@ describe('Grok Bot awareness pusher', () => {
           makeObs({ type: 'discovery', title: 'A tagged finding', concepts: ['gotcha'] }),
         ],
         observationIds: [10, 11, 12],
-        project: 'cmem_work_agent-alpha',
+        project: 'memindex_work_agent-alpha',
         memorySessionId: 'mem-1',
         agentId: AGENT_ALPHA,
       }, { ...config, now });
@@ -156,7 +156,7 @@ describe('Grok Bot awareness pusher', () => {
       await notifyGrokBotAwareness({
         observations: [makeObs()],
         observationIds: [1],
-        project: 'cmem_work_agent-alpha',
+        project: 'memindex_work_agent-alpha',
         memorySessionId: 'mem-1',
         agentId,
       }, makeConfig(root));
@@ -169,14 +169,14 @@ describe('Grok Bot awareness pusher', () => {
     await notifyGrokBotAwareness({
       observations: [makeObs()],
       observationIds: [1],
-      project: 'cmem_work_agent-beta',
+      project: 'memindex_work_agent-beta',
       memorySessionId: 'mem-1',
       agentId: AGENT_BETA,
     }, makeConfig(root, { enabled: false }));
     await notifyGrokBotAwareness({
       observations: [makeObs()],
       observationIds: [1],
-      project: 'cmem_work_agent-beta',
+      project: 'memindex_work_agent-beta',
       memorySessionId: 'mem-1',
       agentId: AGENT_BETA,
     }, makeConfig(root, { triggerTypes: [], triggerConcepts: [] }));
@@ -188,7 +188,7 @@ describe('Grok Bot awareness pusher', () => {
     const input = {
       observations: [makeObs()],
       observationIds: [1],
-      project: 'cmem_work_agent-alpha',
+      project: 'memindex_work_agent-alpha',
       memorySessionId: 'mem-1',
       agentId: AGENT_ALPHA,
     };
@@ -224,7 +224,7 @@ describe('Grok Bot awareness pusher', () => {
     await expect(notifyGrokBotAwareness({
       observations: [makeObs()],
       observationIds: [1],
-      project: 'cmem_work_agent-alpha',
+      project: 'memindex_work_agent-alpha',
       memorySessionId: 'mem-1',
       agentId: AGENT_ALPHA,
     }, makeConfig(root))).resolves.toBeUndefined();

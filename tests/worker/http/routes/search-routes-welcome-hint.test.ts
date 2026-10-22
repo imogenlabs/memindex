@@ -132,7 +132,7 @@ describe('SearchRoutes Welcome Hint', () => {
     expect(body).toContain('Memory injection starts on your second session in a project.');
     expect(body).toContain('disappears once the first observation lands');
     expect(body).not.toContain('Welcome');
-    expect(body).not.toMatch(/trial|cmem\.ai|\{pro_trial_line\}/i);
+    expect(body).not.toMatch(/trial|\{pro_trial_line\}/i);
     expect(generateContextStub).not.toHaveBeenCalled();
   });
 

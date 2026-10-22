@@ -370,10 +370,10 @@ describe('decideRemoteAccess — the policy as a pure function', () => {
 });
 
 describe('generateTvToken', () => {
-  it('mints a 32-byte base64url secret with no cmem_ prefix', () => {
+  it('mints a 32-byte base64url secret with no mi_ prefix', () => {
     const token = generateTvToken();
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(token.startsWith('cmem_')).toBe(false);
+    expect(token.startsWith('mi_')).toBe(false);
     expect(generateTvToken()).not.toBe(token);
   });
 });

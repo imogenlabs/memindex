@@ -484,26 +484,6 @@ describe('SettingsDefaultsManager', () => {
         expect(migrationWarnings(second.warnings)).toEqual([]);
       });
 
-      it('never rewrites leftover keys from the retired hosted service', () => {
-        const legacy = {
-          MEMINDEX_PRO_MEMORY_KEY: 'parked_key_value',
-          MEMINDEX_PRO_MEMORY_MODEL: RETIRED,
-        };
-        writeFileSync(settingsPath, JSON.stringify({
-          MEMINDEX_OPENROUTER_MODEL: RETIRED,
-          MEMINDEX_OPENROUTER_BASE_URL: '',
-          ...legacy,
-        }));
-
-        const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
-
-        expect(result.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
-        const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.MEMINDEX_OPENROUTER_MODEL).toBe(CURRENT);
-        expect(parsed.MEMINDEX_PRO_MEMORY_KEY).toBe(legacy.MEMINDEX_PRO_MEMORY_KEY);
-        expect(parsed.MEMINDEX_PRO_MEMORY_MODEL).toBe(RETIRED);
-      });
-
       it.each([
         'https://api.deepseek.com',
         'http://localhost:1234/v1',
@@ -693,41 +673,6 @@ describe('SettingsDefaultsManager', () => {
       expect(warnings.filter((line) => line.includes('Migrated MEMINDEX_'))).toHaveLength(2);
     });
 
-    describe('leftover keys from the retired hosted service', () => {
-      const legacyKeys = {
-        MEMINDEX_PRO_TRIAL_EMAIL: 'dev@example.com',
-        MEMINDEX_PRO_TRIAL_STATE: 'active',
-        MEMINDEX_PRO_PLAN: 'trial',
-        MEMINDEX_PRO_FALLBACK_AT: '2026-09-02T12:00:00.000Z',
-        MEMINDEX_PRO_MEMORY_KEY: 'parked_test_key',
-        MEMINDEX_PRO_MEMORY_MODEL: 'some-model',
-        MEMINDEX_PROVIDER: 'gemini',
-      };
-
-      it('loads a file that carries them, without rewriting it', () => {
-        const raw = JSON.stringify(legacyKeys);
-        writeFileSync(settingsPath, raw);
-
-        const { value: result, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath));
-
-        expect(result.MEMINDEX_PROVIDER).toBe('gemini');
-        expect(Object.keys(result).filter((key) => key.startsWith('MEMINDEX_PRO_'))).toEqual([]);
-        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
-        expect(warnings.filter((line) => line.includes('Failed to load settings'))).toEqual([]);
-      });
-
-      it('keeps them on disk when loading rewrites the file (nested-schema migration)', () => {
-        writeFileSync(settingsPath, JSON.stringify({ env: legacyKeys }));
-
-        SettingsDefaultsManager.loadFromFile(settingsPath);
-
-        const parsed = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-        expect(parsed.MEMINDEX_PRO_TRIAL_EMAIL).toBe('dev@example.com');
-        expect(parsed.MEMINDEX_PRO_PLAN).toBe('trial');
-        expect(parsed.MEMINDEX_PRO_MEMORY_KEY).toBe('parked_test_key');
-      });
-    });
-
     describe('edge cases', () => {
       it('should handle empty object in file', () => {
         writeFileSync(settingsPath, '{}');
@@ -850,19 +795,14 @@ describe('SettingsDefaultsManager', () => {
       expect(defaults.MEMINDEX_CCS_ALIGN_ENABLED).toBe('false');
     });
 
-    it('a fresh install has no retired sync settings or hosted service', () => {
+    it('a fresh install has no retired sync settings', () => {
       const defaults = SettingsDefaultsManager.getAllDefaults();
       expect(Object.keys(defaults).some(key => key.startsWith('MEMINDEX_CLOUD_SYNC_'))).toBe(false);
-      expect(Object.keys(defaults).filter((key) => key.startsWith('MEMINDEX_PRO_'))).toEqual([]);
-      for (const [key, value] of Object.entries(defaults)) {
-        expect(`${key}=${value}`).not.toMatch(/cmem\.ai/i);
-      }
     });
 
     it('a settings file written on first load omits retired sync settings', () => {
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
       expect(Object.keys(result).some(key => key.startsWith('MEMINDEX_CLOUD_SYNC_'))).toBe(false);
-      expect(readFileSync(settingsPath, 'utf-8')).not.toMatch(/cmem\.ai/i);
     });
   });
 

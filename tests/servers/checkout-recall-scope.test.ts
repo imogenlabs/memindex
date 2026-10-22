@@ -59,7 +59,7 @@ describe('MCP recall after a checkout is renamed', () => {
     const server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const port = (server.address() as { port: number }).port;
-    const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && !/^(MEMINDEX_|AGENT_MEM_|CLAUDE_MEM_)/.test(key))) as Record<string, string>;
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && !/^(MEMINDEX_|AGENT_MEM_)/.test(key))) as Record<string, string>;
     Object.assign(env, {
       HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, 'claude'), CODEX_HOME: join(home, 'codex'),
       GIT_CEILING_DIRECTORIES: home,

@@ -22,7 +22,7 @@ const schema: TranscriptSchema = { name: 'utf8', sessionIdPath: 'session', event
 for (const restart of [false, true]) for (const text of ['修改项目', 'memory 🧠 intact']) {
   it.skipIf(!canExerciseZstd)(`keeps UTF-8 across a compressed frame seam, restart=${restart}, ${text}`, async () => {
     prompts.length = 0;
-    const root = mkdtempSync(join(tmpdir(), 'cmem-zstd-utf8-'));
+    const root = mkdtempSync(join(tmpdir(), 'memindex-zstd-utf8-'));
     const file = join(root, 'session.jsonl.zstd');
     const state = join(root, 'state.json');
     const record = Buffer.from(JSON.stringify({ session: 'fixture', cwd: '/fixture', text }) + '\n');

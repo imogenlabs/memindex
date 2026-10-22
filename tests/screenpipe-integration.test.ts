@@ -150,7 +150,7 @@ describe('packaged Screenpipe integration', () => {
     await writeFile(join(dir, '.memindex', 'settings.json'), JSON.stringify({ env: { MEMINDEX_DATA_DIR: '~/memory' } }));
     await writeFile(join(dir, 'memory', 'worker-secret'), workerSecret, { mode: 0o600 });
     const proc = Bun.spawn(['node', resolve('plugin/skills/screenpipe/screenpipe.mjs'), 'save', '--file', '-', '--project', 'demo', '--worker-url', url], {
-      env: { ...process.env, HOME: dir, MEMINDEX_DATA_DIR: '', AGENT_MEM_DATA_DIR: '', CLAUDE_MEM_DATA_DIR: '' },
+      env: { ...process.env, HOME: dir, MEMINDEX_DATA_DIR: '', AGENT_MEM_DATA_DIR: '' },
       stdin: new Blob(['Reviewed note']), stdout: 'pipe', stderr: 'pipe',
     });
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);

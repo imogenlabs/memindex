@@ -54,7 +54,7 @@ const cliTelemetry = {
   captureCliEvent: mock(async (_event: string, _props?: Record<string, unknown>) => {}),
 };
 mock.module('../../src/services/telemetry/cli-telemetry.js', () => cliTelemetry);
-const TEST_DATA_DIR = mkdtempSync(join(tmpdir(), 'cmem-spawner-'));
+const TEST_DATA_DIR = mkdtempSync(join(tmpdir(), 'memindex-spawner-'));
 const ORIGINAL_DATA_DIR = process.env.MEMINDEX_DATA_DIR;
 
 afterAll(() => {
@@ -390,7 +390,7 @@ describe('Windows spawn cooldown keyed to a proven boot crash (plan-15 step 7)',
     resetMocks();
     portReclaim.reclaimGhostListeningPort.mockReset();
     portReclaim.reclaimGhostListeningPort.mockResolvedValue({ reclaimed: false, reason: 'not-supported', killedPids: [] });
-    dataDir = mkdtempSync(join(tmpdir(), 'cmem-spawn-cooldown-'));
+    dataDir = mkdtempSync(join(tmpdir(), 'memindex-spawn-cooldown-'));
     process.env.MEMINDEX_DATA_DIR = dataDir;
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
   });
@@ -470,7 +470,7 @@ describe('ensureWorkerStarted with MEMINDEX_WORKER_AUTOSTART=false', () => {
   beforeEach(() => {
     resetMocks();
     portReclaim.reclaimGhostListeningPort.mockReset();
-    dataDir = mkdtempSync(join(tmpdir(), 'cmem-spawn-autostart-'));
+    dataDir = mkdtempSync(join(tmpdir(), 'memindex-spawn-autostart-'));
     process.env.MEMINDEX_DATA_DIR = dataDir;
     writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_AUTOSTART: 'false' }));
   });

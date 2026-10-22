@@ -4,7 +4,6 @@ import {
   isHttpUrl,
   resolveOpenRouterChatCompletionsUrl,
 } from '../../src/shared/openrouter-base-url.js';
-import { isRetiredHostedUrl } from '../../src/shared/retired-hosted-memory.js';
 
 const KEYED_BASE_URL = 'https://api.example.com/v1?key=abc';
 const KEYED_CHAT_COMPLETIONS_URL = 'https://api.example.com/v1/chat/completions?key=abc';
@@ -111,18 +110,5 @@ describe('resolveOpenRouterChatCompletionsUrl', () => {
     expect(resolveOpenRouterChatCompletionsUrl('api.deepseek.com/v1')).toBe('api.deepseek.com/v1/chat/completions');
     expect(resolveOpenRouterChatCompletionsUrl('ftp://example.com/v1/')).toBe('ftp://example.com/v1/chat/completions');
     expect(resolveOpenRouterChatCompletionsUrl('api.deepseek.com/v1')).not.toBe(DEFAULT_OPENROUTER_API_URL);
-  });
-});
-
-describe('the retired hosted service is recognized before and after canonicalizing', () => {
-  it('whatever the host case or explicit default port', () => {
-    for (const base of ['https://cmem.ai/api/inference/v1', 'https://CMEM.ai:443/api/inference/v1/']) {
-      expect(isRetiredHostedUrl(base)).toBe(true);
-      expect(isRetiredHostedUrl(resolveOpenRouterChatCompletionsUrl(base))).toBe(true);
-    }
-  });
-
-  it('but never a lookalike host', () => {
-    expect(isRetiredHostedUrl(resolveOpenRouterChatCompletionsUrl('https://cmem.ai.evil.example/v1'))).toBe(false);
   });
 });

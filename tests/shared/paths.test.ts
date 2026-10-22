@@ -122,7 +122,7 @@ describe('ensureObserverSessionsDir', () => {
   });
 
   function makeTempBase(): string {
-    const base = mkdtempSync(join(tmpdir(), 'cmem-obs-'));
+    const base = mkdtempSync(join(tmpdir(), 'memindex-obs-'));
     created.push(base);
     return base;
   }

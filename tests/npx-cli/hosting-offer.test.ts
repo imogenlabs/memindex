@@ -11,7 +11,7 @@ import {
 import { PROVIDER_PROMPT_MESSAGE, buildProviderOptions } from '../../src/npx-cli/install/provider-choice.js';
 
 const repoRoot = join(import.meta.dir, '..', '..');
-const upstreamService = /cmem|cm_pro|pro trial|free trial/i;
+const upstreamService = /pro trial|free trial/i;
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap(name => {

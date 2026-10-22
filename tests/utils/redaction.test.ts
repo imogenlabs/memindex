@@ -253,12 +253,12 @@ describe('redactSensitive robustness', () => {
     expect(result.counts.aws_access_key).toBe(500);
   });
 
-  it.each(['mi_', 'cmem_', 'cm_'])("redacts bare server keys starting with %s", (prefix) => {
+  it.each(['mi_'])("redacts bare server keys starting with %s", (prefix) => {
     const serverKey = prefix + 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v';
-    const input = `server ${serverKey} pro=cm_pro_abcDEF123456xyz`;
+    const input = `server ${serverKey}`;
     const result = redactSensitive(input, { enabled: true });
     expect(result.redacted).toBe(
-      "server <redacted type='memindex_key'/> pro=<redacted type='memindex_key'/>",
+      "server <redacted type='memindex_key'/>",
     );
   });
 

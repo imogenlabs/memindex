@@ -4,9 +4,9 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 const source = readFileSync('integrations/openclaw/install.sh', 'utf8').replace(/main "\$@"\s*$/, '');
-const names = ['MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR', 'CLAUDE_MEM_DATA_DIR'];
+const names = ['MEMINDEX_DATA_DIR', 'AGENT_MEM_DATA_DIR'];
 
-it.each(['environment', 'settings', 'nested legacy settings', 'previous environment', 'legacy environment', 'default'])(
+it.each(['environment', 'settings', 'nested settings', 'previous environment', 'default'])(
   'prints the worker secret from the resolved data directory: %s', variant => {
     const root = path.resolve('.scratch/auth-tests');
     mkdirSync(root, { recursive: true });
@@ -24,17 +24,13 @@ it.each(['environment', 'settings', 'nested legacy settings', 'previous environm
     if (variant === 'environment') {
       env.MEMINDEX_DATA_DIR = '~/custom memory';
       env.AGENT_MEM_DATA_DIR = defaultDir;
-      env.CLAUDE_MEM_DATA_DIR = defaultDir;
       writeFileSync(path.join(defaultDir, 'settings.json'), JSON.stringify({ MEMINDEX_DATA_DIR: defaultDir }));
     } else if (variant === 'previous environment') {
       env.AGENT_MEM_DATA_DIR = customDir;
-      env.CLAUDE_MEM_DATA_DIR = defaultDir;
-    } else if (variant === 'legacy environment') {
-      env.CLAUDE_MEM_DATA_DIR = customDir;
     } else if (variant !== 'default') {
       const settings = variant === 'settings'
         ? { MEMINDEX_DATA_DIR: '~/custom memory' }
-        : { env: { 'CLAUDE_MEM_DATA_DIR': '~/custom memory' } };
+        : { env: { MEMINDEX_DATA_DIR: '~/custom memory' } };
       writeFileSync(path.join(defaultDir, 'settings.json'), '\uFEFF' + JSON.stringify(settings));
     }
     const result = spawnSync('bash', ['-c', source + '\nAI_PROVIDER=claude; print_completion_summary'], {

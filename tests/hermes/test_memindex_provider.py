@@ -500,10 +500,8 @@ class SettingsTest(unittest.TestCase):
         stale_directory = os.path.join(home.name, "stale")
         port = str(fake.server.server_address[1])
         variants = [
-            {"CLAUDE_MEM_DATA_DIR": fake.data_directory},
-            {"AGENT_MEM_DATA_DIR": fake.data_directory, "CLAUDE_MEM_DATA_DIR": stale_directory},
-            {"MEMINDEX_DATA_DIR": fake.data_directory, "AGENT_MEM_DATA_DIR": stale_directory,
-             "CLAUDE_MEM_DATA_DIR": stale_directory},
+            {"AGENT_MEM_DATA_DIR": fake.data_directory},
+            {"MEMINDEX_DATA_DIR": fake.data_directory, "AGENT_MEM_DATA_DIR": stale_directory},
         ]
         with patch.dict(os.environ, {"HOME": home.name}):
             for index, env in enumerate(variants):
@@ -522,7 +520,7 @@ class SettingsTest(unittest.TestCase):
                     self.assertEqual(fake.requests[-1]["body"]["prompt"], "Capture this prompt")
 
     def test_legacy_prefixes_resolve_nested_settings(self):
-        directory = self.write_settings({"env": {"CLAUDE_MEM_WORKER_PORT": "39123"}})
+        directory = self.write_settings({"env": {"AGENT_MEM_WORKER_PORT": "39123"}})
         config = client_module.Config.resolve({"MEMINDEX_DATA_DIR": directory})
         self.assertEqual(config.worker_base, "http://127.0.0.1:39123")
 

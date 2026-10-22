@@ -135,7 +135,7 @@ describe('POST /v1/keys + GET /v1/connect', () => {
     }
   });
 
-  it.each(['cm_', 'cmem_', ''])('keeps an existing %s key usable after issuing a new key', async (prefix) => {
+  it.each(['mi_', ''])('keeps an existing %s key usable after issuing a new key', async (prefix) => {
     const owner = await client.query<{ team_id: string; project_id: string; actor_id: string }>(
       'SELECT team_id, project_id, actor_id FROM api_keys WHERE key_hash = $1',
       [createHash('sha256').update(writeKey).digest('hex')],

@@ -8,6 +8,7 @@ import { LATEST_SCHEMA_VERSION } from '../../src/services/sqlite/connection.js';
 import { importExistingMemory, type ExistingMemoryImportResult } from '../../src/services/import/memory-import.js';
 import { ImportSourceError } from '../../src/services/import/import-payload.js';
 import { formatImportReport } from '../../src/services/import/import-report.js';
+import { OLD_PLUGIN_DB_FILENAME } from '../../src/services/import/old-plugin-location.js';
 import {
   buildOldPluginDatabase,
   fingerprintDir,
@@ -150,7 +151,7 @@ describe('a MemIndex restored from the same old database', () => {
     mkdirSync(join(root, 'restored'));
     targetPath = join(root, 'restored', 'memindex.db');
     for (const suffix of ['', '-wal']) {
-      if (existsSync(join(sourceDir, `claude-mem.db${suffix}`))) copyFileSync(join(sourceDir, `claude-mem.db${suffix}`), `${targetPath}${suffix}`);
+      if (existsSync(join(sourceDir, `${OLD_PLUGIN_DB_FILENAME}${suffix}`))) copyFileSync(join(sourceDir, `${OLD_PLUGIN_DB_FILENAME}${suffix}`), `${targetPath}${suffix}`);
     }
     store = new SessionStore(targetPath);
     new SessionSearch(store.db);
@@ -208,19 +209,19 @@ describe('the source stays untouched', () => {
     live.run('PRAGMA journal_mode = WAL');
     live.run('PRAGMA wal_autocheckpoint = 0');
     try {
-      const mainBefore = fingerprintDir(writerDir)['claude-mem.db'];
+      const mainBefore = fingerprintDir(writerDir)[OLD_PLUGIN_DB_FILENAME];
       live.run(`INSERT INTO observations (memory_session_id, project, type, title, created_at, created_at_epoch) VALUES ('memory-a', 'alpha', 'discovery', 'Only in the WAL', ?, ?)`,
         [T.obsB.iso, T.obsB.epoch + 1]);
-      expect(fingerprintDir(writerDir)['claude-mem.db']).toBe(mainBefore);
+      expect(fingerprintDir(writerDir)[OLD_PLUGIN_DB_FILENAME]).toBe(mainBefore);
       if (mode === 'detached') {
         mkdirSync(sourceDir);
         for (const suffix of ['', '-wal', '-shm']) {
-          copyFileSync(dbFile + suffix, join(sourceDir, 'claude-mem.db') + suffix);
+          copyFileSync(dbFile + suffix, join(sourceDir, OLD_PLUGIN_DB_FILENAME) + suffix);
         }
         live.close();
       }
       const sourceBefore = fingerprintDir(sourceDir);
-      expect(Object.keys(sourceBefore).sort()).toEqual(['claude-mem.db', 'claude-mem.db-shm', 'claude-mem.db-wal']);
+      expect(Object.keys(sourceBefore).sort()).toEqual([OLD_PLUGIN_DB_FILENAME, `${OLD_PLUGIN_DB_FILENAME}-shm`, `${OLD_PLUGIN_DB_FILENAME}-wal`]);
       const before = rowCounts();
       for (const [dryRun, imported] of [[true, 4], [false, 4], [false, 0]] as const) {
         const result = await run({ dryRun });
@@ -249,7 +250,7 @@ describe('sources that are refused', () => {
 
   it('refuses a database newer than this MemIndex reads, naming the version, and writes nothing', async () => {
     buildOldPluginDatabase(sourceDir, 66);
-    const db = new Database(join(sourceDir, 'claude-mem.db'));
+    const db = new Database(join(sourceDir, OLD_PLUGIN_DB_FILENAME));
     db.prepare('INSERT INTO schema_versions (version, applied_at) VALUES (?, ?)').run(LATEST_SCHEMA_VERSION + 1, '2026-12-01T00:00:00.000Z');
     db.close();
     const before = rowCounts();
@@ -262,7 +263,7 @@ describe('sources that are refused', () => {
 
   it('refuses a database whose writer stamp is newer, even when its version rows are not', async () => {
     buildOldPluginDatabase(sourceDir, 66);
-    const db = new Database(join(sourceDir, 'claude-mem.db'));
+    const db = new Database(join(sourceDir, OLD_PLUGIN_DB_FILENAME));
     db.run(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION + 3}`);
     db.close();
     expect(await refusal()).toContain(`database version ${LATEST_SCHEMA_VERSION + 3}`);
@@ -270,7 +271,7 @@ describe('sources that are refused', () => {
 
   it('refuses the early format that stored memory differently', async () => {
     mkdirSync(sourceDir);
-    const db = new Database(join(sourceDir, 'claude-mem.db'));
+    const db = new Database(join(sourceDir, OLD_PLUGIN_DB_FILENAME));
     db.run('CREATE TABLE schema_versions (id INTEGER PRIMARY KEY, version INTEGER UNIQUE NOT NULL, applied_at TEXT NOT NULL)');
     db.run('CREATE TABLE memories (id INTEGER PRIMARY KEY, text TEXT NOT NULL)');
     db.prepare('INSERT INTO schema_versions (version, applied_at) VALUES (3, ?)').run('2025-09-01T00:00:00.000Z');
@@ -296,6 +297,6 @@ describe('sources that are refused', () => {
   it('never names another product in what the person reads', async () => {
     buildOldPluginDatabase(sourceDir, 66);
     const lines = formatImportReport(await run({ dryRun: true })).filter(line => !line.includes(sourceDir));
-    expect(lines.join('\n')).not.toMatch(/claude-mem/i);
+    expect(lines.join('\n')).not.toMatch(new RegExp(OLD_PLUGIN_DB_FILENAME.replace(/\.db$/, ''), 'i'));
   });
 });

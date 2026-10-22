@@ -6,7 +6,7 @@ import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 
 describe('native prompt receipts', () => {
   it('migrates an existing prompt table and survives an abrupt process exit after claiming a receipt', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'cmem-native-exit-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-native-exit-'));
     const db = join(dir, 'db.sqlite');
     let store = new SessionStore(db);
     try {
@@ -18,12 +18,12 @@ describe('native prompt receipts', () => {
       store.close();
       const module = new URL('../../src/services/sqlite/SessionStore.ts', import.meta.url).href;
       const code = `const { SessionStore } = await import(${JSON.stringify(module)});
-        const store = new SessionStore(process.env.CMEM_NATIVE_EXIT_DB);
+        const store = new SessionStore(process.env.MEMINDEX_NATIVE_EXIT_DB);
         const sid = store.createSDKSession('old-session', 'project', 'again', undefined, 'hermes');
         const receipt = store.saveNativeUserPrompt('old-session', sid, 'lost-response-turn', 'again');
         process.stdout.write(JSON.stringify(receipt)); process.exit(0);`;
       const child = Bun.spawnSync([process.execPath, '-e', code], {
-        env: { ...process.env, CMEM_NATIVE_EXIT_DB: db }, stdout: 'pipe', stderr: 'pipe',
+        env: { ...process.env, MEMINDEX_NATIVE_EXIT_DB: db }, stdout: 'pipe', stderr: 'pipe',
       });
       expect(child.exitCode).toBe(0);
       const receipt = JSON.parse(child.stdout.toString());
@@ -37,7 +37,7 @@ describe('native prompt receipts', () => {
   });
 
   it('keeps repeated real turns distinct and returns the same receipt after a lost response/restart', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'cmem-native-prompt-'));
+    const dir = mkdtempSync(join(tmpdir(), 'memindex-native-prompt-'));
     let store = new SessionStore(join(dir, 'db.sqlite'));
     try {
       const sid = store.createSDKSession('native-session', 'project', 'again', undefined, 'hermes');

@@ -58,7 +58,7 @@ describe('memory search guidance contract', () => {
         if (path.startsWith('/api/')) return Response.json({ status: 'ok', observations: [{ id: 42, title: 'WRONG_LOCAL_CORPUS' }] });
         return new Response('Unexpected route', { status: 404 });
       } });
-      const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && !/^(MEMINDEX_|AGENT_MEM_|CLAUDE_MEM_)/.test(key))) as Record<string, string>;
+      const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && !/^(MEMINDEX_|AGENT_MEM_)/.test(key))) as Record<string, string>;
       Object.assign(env, {
         HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: join(home, 'claude'), CODEX_HOME: join(home, 'codex'),
         MEMINDEX_DATA_DIR: data, MEMINDEX_RUNTIME: runtime, MEMINDEX_WORKER_AUTOSTART: 'false',

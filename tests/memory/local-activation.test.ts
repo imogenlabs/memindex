@@ -9,7 +9,7 @@ const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 const script = path.resolve(import.meta.dir, '../../scripts/activate-progressive-memory-local.mjs');
 function fixture() {
-  const root = mkdtempSync(path.join(tmpdir(), 'cmem-activation-')); roots.push(root);
+  const root = mkdtempSync(path.join(tmpdir(), 'memindex-activation-')); roots.push(root);
   const source = path.join(root, 'source/plugin'), claude = path.join(root, 'claude'), codex = path.join(root, 'codex'), data = path.join(root, 'memory'), workspace = path.join(root, 'workspace');
   const targets = [path.join(claude, 'plugins/marketplaces/memindex/plugin'), path.join(claude, 'plugins/cache/memindex/memindex/13.34.2'), path.join(codex, 'plugins/cache/memindex-local/memindex/13.34.2')];
   const write = (file: string, content: string) => { mkdirSync(path.dirname(file), {recursive: true}); writeFileSync(file, content); };

@@ -95,7 +95,7 @@ describe('runtime-selector', () => {
   it("resolveRuntimeContext returns 'server' context when canonical keys are configured", () => {
     mockSettings.MEMINDEX_RUNTIME = 'server';
     mockSettings.MEMINDEX_SERVER_URL = 'http://localhost:1234';
-    mockSettings.MEMINDEX_SERVER_API_KEY = 'cmem_xyz';
+    mockSettings.MEMINDEX_SERVER_API_KEY = 'mi_xyz';
     mockSettings.MEMINDEX_SERVER_PROJECT_ID = 'project-uuid';
     const ctx = resolveRuntimeContext();
     expect(ctx.runtime).toBe('server');
@@ -149,7 +149,7 @@ describe('runtime-selector', () => {
   it('buildServerContext returns null when project id missing on both new and legacy keys', () => {
     mockSettings.MEMINDEX_RUNTIME = 'server';
     mockSettings.MEMINDEX_SERVER_URL = 'http://localhost:1234';
-    mockSettings.MEMINDEX_SERVER_API_KEY = 'cmem_xyz';
+    mockSettings.MEMINDEX_SERVER_API_KEY = 'mi_xyz';
     expect(buildServerContext()).toBeNull();
     expect(warnLogs.some(l => l.msg.includes('missing_project_id'))).toBe(true);
   });
@@ -167,7 +167,7 @@ describe('runtime-selector', () => {
 
     mockSettings.MEMINDEX_RUNTIME = 'server-beta';
     mockSettings.MEMINDEX_SERVER_BETA_URL = 'http://localhost:9999';
-    mockSettings.MEMINDEX_SERVER_BETA_API_KEY = 'cmem_flip';
+    mockSettings.MEMINDEX_SERVER_BETA_API_KEY = 'mi_flip';
     mockSettings.MEMINDEX_SERVER_BETA_PROJECT_ID = 'proj-flip';
     const flipped = resolveRuntimeContext();
     expect(flipped.runtime).toBe('server');

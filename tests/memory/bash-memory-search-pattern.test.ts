@@ -33,7 +33,7 @@ describe('Bash memory lookup uses the native search pattern', () => {
 
   for (const fixture of cases) {
     it.skipIf(!Bun.which(fixture.command) || (Boolean(fixture.bsdOnly) && !Bun.spawnSync(['grep', '--version']).stdout.toString().includes('BSD grep')))(`${fixture.command} ${fixture.flags.join(' ')} preserves its pattern`, () => {
-      const root = mkdtempSync(path.join(tmpdir(), 'cmem-pattern-'));
+      const root = mkdtempSync(path.join(tmpdir(), 'memindex-pattern-'));
       directories.push(root);
       const notes = path.join(root, 'notes');
       mkdirSync(notes);
@@ -68,7 +68,7 @@ describe('Bash memory lookup uses the native search pattern', () => {
     const { SearchRoutes } = await import('../../src/services/worker/http/routes/SearchRoutes.js');
     const { ModeManager } = await import('../../src/services/domain/ModeManager.js');
     ModeManager.getInstance().loadMode('code');
-    const root = mkdtempSync(path.join(tmpdir(), 'cmem-pattern-retrieval-'));
+    const root = mkdtempSync(path.join(tmpdir(), 'memindex-pattern-retrieval-'));
     directories.push(root);
     const notes = path.join(root, 'notes'); mkdirSync(notes);
     const file = path.join(notes, 'feedback.md');

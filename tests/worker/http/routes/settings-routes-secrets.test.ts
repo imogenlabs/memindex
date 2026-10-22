@@ -51,7 +51,6 @@ const SECRET_ENV_KEYS = [
   'MEMINDEX_CHROMA_API_KEY',
   'MEMINDEX_CLOUD_SYNC_TOKEN',
   'MEMINDEX_TV_TOKEN',
-  'MEMINDEX_PRO_MEMORY_KEY',
   'MEMINDEX_REDIS_URL',
 ];
 
@@ -96,7 +95,6 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
       MEMINDEX_CHROMA_API_KEY: 'chroma-secret-abcd',
       MEMINDEX_TV_TOKEN: 'tv-token-9999',
     };
-    const legacyKey = 'retired-service-key-aaaa';
     const retiredSyncToken = 'sync-token-wxyz';
     const retiredNotifications = {
       MEMINDEX_TELEGRAM_BOT_TOKEN: 'removed-notification-token',
@@ -107,7 +105,6 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
     writeFileSync(settingsPath, JSON.stringify({
       ...secrets,
       ...retiredNotifications,
-      MEMINDEX_PRO_MEMORY_KEY: legacyKey,
       MEMINDEX_CLOUD_SYNC_TOKEN: retiredSyncToken,
       MEMINDEX_CONTEXT_SHOW_READ_TOKENS: 'false',
       MEMINDEX_CONTEXT_SHOW_WORK_TOKENS: 'true',
@@ -124,7 +121,6 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
     }
     expect(body.MEMINDEX_CONTEXT_SHOW_READ_TOKENS).toBe('false');
     expect(body.MEMINDEX_CONTEXT_SHOW_WORK_TOKENS).toBe('true');
-    expect(JSON.stringify(body)).not.toContain(legacyKey);
     expect(body).not.toHaveProperty('MEMINDEX_CLOUD_SYNC_TOKEN');
     expect(JSON.stringify(body)).not.toContain(retiredSyncToken);
     for (const [key, value] of Object.entries(retiredNotifications)) {

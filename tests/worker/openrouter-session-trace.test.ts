@@ -94,7 +94,6 @@ describe('session_id and trace in the OpenRouter request body', () => {
       'http://localhost:1234/v1/chat/completions',
       'https://gateway.example/v1/chat/completions',
       'https://openrouter.ai.example.com/api/v1/chat/completions',
-      'https://cmem.ai/api/inference/v1/chat/completions',
     ]) {
       const body = buildOpenRouterRequestBody({ ...base, apiUrl, label: OBSERVATION });
       expect(body).not.toHaveProperty('session_id');

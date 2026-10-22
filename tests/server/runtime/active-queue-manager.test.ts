@@ -13,7 +13,7 @@ const bullmqConfig: RedisQueueConfig = {
   url: null,
   host: '127.0.0.1',
   port: 6379,
-  prefix: 'cmem-test',
+  prefix: 'memindex-test',
   connection: { host: '127.0.0.1', port: 6379, lazyConnect: true },
 };
 

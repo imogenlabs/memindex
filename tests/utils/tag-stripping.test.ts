@@ -20,10 +20,8 @@ describe('Tag Stripping Utilities', () => {
   });
 
   describe('older context tags', () => {
-    it('still strips agent-mem-context and claude-mem-context blocks', () => {
-      for (const name of ['agent-mem-context', 'claude-mem-context']) {
-        expect(stripMemoryTags(`before <${name}>recalled</${name}> after`)).toBe('before  after');
-      }
+    it('still strips agent-mem-context blocks', () => {
+      expect(stripMemoryTags('before <agent-mem-context>recalled</agent-mem-context> after')).toBe('before  after');
     });
   });
 
@@ -94,8 +92,8 @@ describe('Tag Stripping Utilities', () => {
         expect(result).toBe('before  after');
       });
 
-      it('should strip nested <claude-mem-context> tags', () => {
-        const input = '<claude-mem-context>a<claude-mem-context>b</claude-mem-context>LEAK</claude-mem-context>';
+      it('should strip nested <memindex-context> tags', () => {
+        const input = '<memindex-context>a<memindex-context>b</memindex-context>LEAK</memindex-context>';
         const result = stripMemoryTags(input);
         expect(result).toBe('');
       });
@@ -107,7 +105,7 @@ describe('Tag Stripping Utilities', () => {
       });
 
       it('should strip a memory tag nested inside a different memory tag', () => {
-        const input = '<system-reminder>keep<claude-mem-context>drop</claude-mem-context>TAIL</system-reminder>';
+        const input = '<system-reminder>keep<memindex-context>drop</memindex-context>TAIL</system-reminder>';
         const result = stripMemoryTags(input);
         expect(result).toBe('');
       });
@@ -119,7 +117,7 @@ describe('Tag Stripping Utilities', () => {
       });
 
       it('should strip a mis-nested block rather than letting tag order preserve private content', () => {
-        const input = '<private>a<claude-mem-context>b</private>c</claude-mem-context>';
+        const input = '<private>a<memindex-context>b</private>c</memindex-context>';
         const result = stripMemoryTags(input);
         expect(result).not.toContain('<private>');
         expect(result).not.toContain('b');
@@ -154,17 +152,17 @@ describe('Tag Stripping Utilities', () => {
       });
 
       it('should strip a completed inner block when an outer opener is never terminated', () => {
-        const input = '<claude-mem-context prose <private>SECRET</private>';
+        const input = '<memindex-context prose <private>SECRET</private>';
         const result = stripMemoryTags(input);
         expect(result).not.toContain('SECRET');
-        expect(result).toBe('<claude-mem-context prose');
+        expect(result).toBe('<memindex-context prose');
       });
 
       it('should strip a private block nested inside an unfinished outer attribute', () => {
-        const input = '<claude-mem-context note="<private>SECRET</private>">';
+        const input = '<memindex-context note="<private>SECRET</private>">';
         const result = stripMemoryTags(input);
         expect(result).not.toContain('SECRET');
-        expect(result).toBe('<claude-mem-context note="">');
+        expect(result).toBe('<memindex-context note="">');
       });
 
       it('should strip a private block after an unquoted apostrophe in an attribute', () => {
@@ -188,10 +186,10 @@ describe('Tag Stripping Utilities', () => {
       });
 
       it('should strip a completed inner block even when the outer memory tag is unfinished', () => {
-        const input = '<claude-mem-context>prose<private>SECRET</private>';
+        const input = '<memindex-context>prose<private>SECRET</private>';
         const result = stripMemoryTags(input);
         expect(result).not.toContain('SECRET');
-        expect(result).toBe('<claude-mem-context>prose');
+        expect(result).toBe('<memindex-context>prose');
       });
     });
 

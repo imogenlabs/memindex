@@ -9,7 +9,7 @@ describe('installer telemetry keys survive the scrubber', () => {
       phase: 'login',
       provider_source: 'default',
       secret: 'x',
-      authorization_url: 'https://cmem.ai/login',
+      authorization_url: 'https://auth.example.com/login',
       user_code: 'ABCD-2345',
     })).toEqual({ phase: 'login', provider_source: 'default' });
   });

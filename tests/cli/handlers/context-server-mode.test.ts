@@ -76,7 +76,7 @@ function writeSettings(serverBaseUrl: string, overrides: Record<string, string> 
   writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({
     MEMINDEX_RUNTIME: 'server',
     MEMINDEX_SERVER_URL: serverBaseUrl,
-    MEMINDEX_SERVER_API_KEY: 'cmem_test_key',
+    MEMINDEX_SERVER_API_KEY: 'mi_test_key',
     MEMINDEX_SERVER_PROJECT_ID: 'server-project-1',
     MEMINDEX_WORKER_PORT: String(workerPort),
     MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT: 'true',
@@ -218,7 +218,7 @@ describe('SessionStart in server runtime (plan-24 step 4)', () => {
 
     expect(contextRequests.length).toBe(1);
     const [request] = contextRequests;
-    expect(request.authorization).toBe('Bearer cmem_test_key');
+    expect(request.authorization).toBe('Bearer mi_test_key');
     expect(request.body.projectId).toBe('server-project-1');
     expect('query' in request.body).toBe(false);
     expect(request.body.folderProjects).toEqual([projectName]);

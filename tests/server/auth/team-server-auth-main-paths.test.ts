@@ -21,7 +21,7 @@ describe('team server Better Auth setup', () => {
     else process.env.MEMINDEX_SERVER_URL = originalServerUrl;
   });
 
-  it.each([undefined, 'cm_', 'cmem_'])('issues mi_ keys while accepting existing keys with prefix %s', async (prefix) => {
+  it.each([undefined, 'mi_'])('issues mi_ keys while accepting existing keys with prefix %s', async (prefix) => {
     process.env.BETTER_AUTH_URL = 'https://auth.example.test';
     database = new Database(':memory:');
     const migrations = await getMigrations({

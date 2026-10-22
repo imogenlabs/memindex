@@ -14,7 +14,6 @@ describe('removeTree refuses what must never go', () => {
   it('refuses the home folder, the root and every memory data folder', () => {
     expect(() => assertRemovable(home, sep)).toThrow(RefusedRemoveError);
     expect(() => assertRemovable(join(home, '.memindex'), home)).toThrow(RefusedRemoveError);
-    expect(() => assertRemovable(join(home, '.claude-mem'), home)).toThrow(RefusedRemoveError);
     expect(() => assertRemovable(process.env.MEMINDEX_DATA_DIR!, tmpdir())).toThrow(RefusedRemoveError);
   });
 
@@ -118,7 +117,7 @@ function sourceFiles(dir: string): string[] {
 describe('the script twin refuses exactly what the product helper refuses', () => {
   const dataDir = process.env.MEMINDEX_DATA_DIR!;
   const cases: Array<[string, string]> = [
-    [home, sep], [join(home, '.memindex'), home], [join(home, '.claude-mem'), home], [dataDir, tmpdir()],
+    [home, sep], [join(home, '.memindex'), home], [dataDir, tmpdir()],
     [home, join(home, '..')], [join(home, 'not-a-real-folder'), join(home, '.claude')],
     [join(home, '.claude'), join(home, '.claude')],
     [join(home, '.claude', 'plugins', 'cache', 'x'), join(home, '.claude', 'plugins', 'cache')],

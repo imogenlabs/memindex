@@ -6,7 +6,7 @@ import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { scanZstdFramesInFile, decompressZstdFrame } from '../../src/services/transcripts/zstd-frames.js';
 
 it('ignores the unused descriptor bit just like the real Zstandard decoder', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cmem-zstd-unused-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-zstd-unused-'));
   try {
     const text = '{"type":"user","text":"Fixture transcript"}\n';
     const frame = zstdCompressSync(Buffer.from(text));
@@ -22,7 +22,7 @@ it('ignores the unused descriptor bit just like the real Zstandard decoder', () 
 });
 
 it('still rejects the reserved descriptor bit', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cmem-zstd-reserved-'));
+  const root = mkdtempSync(join(tmpdir(), 'memindex-zstd-reserved-'));
   try {
     const frame = zstdCompressSync(Buffer.from('fixture'));
     frame[4] |= 0x08;

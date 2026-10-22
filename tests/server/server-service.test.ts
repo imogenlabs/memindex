@@ -73,7 +73,7 @@ describe('ServerService', () => {
           teamId: team.id,
           name: `phase4-project-${Date.now()}`,
         });
-        const rawKey = `cmem_test_phase4_${Date.now()}`;
+        const rawKey = `mi_test_phase4_${Date.now()}`;
         const { createHash } = await import('crypto');
         const keyHash = createHash('sha256').update(rawKey).digest('hex');
         await repos.teams.ensureMember({ teamId: team.id, userId: 'test', role: 'owner' });
@@ -136,7 +136,7 @@ describe('ServerService', () => {
           teamId: team.id,
           name: `phase4-skip-project-${Date.now()}`,
         });
-        const rawKey = `cmem_test_phase4_skip_${Date.now()}`;
+        const rawKey = `mi_test_phase4_skip_${Date.now()}`;
         const { createHash } = await import('crypto');
         await repos.teams.ensureMember({ teamId: team.id, userId: 'test', role: 'owner' });
         await repos.auth.createApiKey({
@@ -198,7 +198,7 @@ describe('ServerService', () => {
         const team = await repos.teams.create({ name: `phase4-batch-${Date.now()}` });
         const projectA = await repos.projects.create({ teamId: team.id, name: `pa-${Date.now()}` });
         const projectB = await repos.projects.create({ teamId: team.id, name: `pb-${Date.now()}` });
-        const rawKey = `cmem_test_phase4_batch_${Date.now()}`;
+        const rawKey = `mi_test_phase4_batch_${Date.now()}`;
         const { createHash } = await import('crypto');
         await repos.teams.ensureMember({ teamId: team.id, userId: 'test', role: 'owner' });
         await repos.auth.createApiKey({

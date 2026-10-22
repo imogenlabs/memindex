@@ -7,6 +7,7 @@ import {
   type ExistingMemoryOfferOptions,
 } from '../../src/npx-cli/install/existing-memory-offer.js';
 import { makeTempDir, removeTempDir } from './fixtures.js';
+import { OLD_PLUGIN_DB_FILENAME } from '../../src/services/import/old-plugin-location.js';
 
 let root: string;
 let oldDataDir: string;
@@ -25,7 +26,7 @@ afterEach(() => {
 
 function withOldMemory(): void {
   mkdirSync(oldDataDir);
-  writeFileSync(join(oldDataDir, 'claude-mem.db'), 'not opened by the offer');
+  writeFileSync(join(oldDataDir, OLD_PLUGIN_DB_FILENAME), 'not opened by the offer');
 }
 
 function options(overrides: Partial<ExistingMemoryOfferOptions> = {}) {
@@ -93,6 +94,6 @@ describe('the installer offers to bring existing memory in, once', () => {
     const { opts, said } = options({ confirm: mock(async () => false) });
     await offerExistingMemoryImport(opts);
     const words = [(opts.confirm as any).mock.calls[0][0], ...said].join('\n');
-    expect(words).not.toMatch(/claude-mem/i);
+    expect(words).not.toMatch(new RegExp(OLD_PLUGIN_DB_FILENAME.replace(/\.db$/, ''), 'i'));
   });
 });

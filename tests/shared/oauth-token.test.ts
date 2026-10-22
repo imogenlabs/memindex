@@ -545,7 +545,7 @@ describe('sanitizeMacOsKeychainAccount (#4037)', () => {
 
   it('falls back to claude-code-user when the username contains @ or other illegal chars', () => {
     expect(sanitizeMacOsKeychainAccount('first.last@example.com')).toBe('claude-code-user');
-    expect(sanitizeMacOsKeychainAccount('alex newman')).toBe('claude-code-user');
+    expect(sanitizeMacOsKeychainAccount('first last')).toBe('claude-code-user');
     expect(sanitizeMacOsKeychainAccount('alex+mem')).toBe('claude-code-user');
     expect(sanitizeMacOsKeychainAccount('')).toBe('claude-code-user');
   });
