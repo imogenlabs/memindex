@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in MemIndex does not work as documented
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: Do not report security problems here. Use the Security tab of this repository.
+  - type: input
+    id: version
+    attributes:
+      label: MemIndex version
+      description: Run `memindex --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [macOS, Linux, Windows, Other]
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Coding agent and its version
+      description: For example Claude Code, Codex, Cursor.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ...\n2. ...\n3. ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Remove anything private first. Logs are in `~/.memindex/logs/`.
+      render: text
