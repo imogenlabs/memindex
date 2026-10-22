@@ -8,13 +8,13 @@ import { LATEST_SCHEMA_VERSION } from '../../src/services/sqlite/connection.js';
 import { importExistingMemory, type ExistingMemoryImportResult } from '../../src/services/import/memory-import.js';
 import { ImportSourceError } from '../../src/services/import/import-payload.js';
 import { formatImportReport } from '../../src/services/import/import-report.js';
-import { OLD_PLUGIN_DB_FILENAME } from '../../src/services/import/old-plugin-location.js';
 import {
-  buildOldPluginDatabase,
+  buildSourceDatabase,
   fingerprintDir,
   makeTempDir,
   removeTempDir,
   SEARCH_WORD,
+  SOURCE_DB_FILENAME,
   T,
   type FixtureVersion,
 } from './fixtures.js';
@@ -26,7 +26,7 @@ let store: SessionStore;
 
 beforeEach(() => {
   root = makeTempDir('memindex-import-test-');
-  sourceDir = join(root, 'old-plugin');
+  sourceDir = join(root, 'source');
   mkdirSync(join(root, 'memindex'));
   targetPath = join(root, 'memindex', 'memindex.db');
   store = new SessionStore(targetPath);
@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 function run(opts: { dryRun?: boolean; from?: string } = {}): Promise<ExistingMemoryImportResult> {
-  return importExistingMemory({ from: opts.from ?? sourceDir, dryRun: opts.dryRun, store, dbPath: targetPath, batchSize: 2 });
+  return importExistingMemory({ from: opts.from ?? join(sourceDir, SOURCE_DB_FILENAME), dryRun: opts.dryRun, store, dbPath: targetPath, batchSize: 2 });
 }
 
 function rowCounts() {
@@ -54,9 +54,9 @@ const expectedFound: Record<FixtureVersion, { sessions: number; prompts: number;
   66: { sessions: 2, prompts: 2, observations: 3, summaries: 1 },
 };
 
-describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database at schema v%d', (version) => {
+describe.each([4, 10, 66] as FixtureVersion[])('importing a database file at schema v%d', (version) => {
   beforeEach(() => {
-    buildOldPluginDatabase(sourceDir, version);
+    buildSourceDatabase(sourceDir, version);
   });
 
   it('previews with --dry-run, copies everything with dates and projects, and adds nothing the second time', async () => {
@@ -66,7 +66,7 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database
 
     const preview = await run({ dryRun: true });
     expect(preview.dryRun).toBe(true);
-    expect(preview.sourceKind).toBe('old-plugin');
+    expect(preview.sourceKind).toBe('database');
     expect(preview.sourceVersion).toBe(version);
     for (const kind of ['sessions', 'prompts', 'observations', 'summaries'] as const) {
       expect(preview[kind]).toEqual({ found: found[kind], imported: found[kind], alreadyPresent: 0, rejected: 0 });
@@ -144,14 +144,14 @@ describe.each([4, 10, 66] as FixtureVersion[])('importing an old-plugin database
   });
 });
 
-describe('a MemIndex restored from the same old database', () => {
+describe('a MemIndex restored from the same database', () => {
   it('finds every row already here and adds no sessions', async () => {
     store.close();
-    buildOldPluginDatabase(sourceDir, 66);
+    buildSourceDatabase(sourceDir, 66);
     mkdirSync(join(root, 'restored'));
     targetPath = join(root, 'restored', 'memindex.db');
     for (const suffix of ['', '-wal']) {
-      if (existsSync(join(sourceDir, `${OLD_PLUGIN_DB_FILENAME}${suffix}`))) copyFileSync(join(sourceDir, `${OLD_PLUGIN_DB_FILENAME}${suffix}`), `${targetPath}${suffix}`);
+      if (existsSync(join(sourceDir, `${SOURCE_DB_FILENAME}${suffix}`))) copyFileSync(join(sourceDir, `${SOURCE_DB_FILENAME}${suffix}`), `${targetPath}${suffix}`);
     }
     store = new SessionStore(targetPath);
     new SessionSearch(store.db);
@@ -173,7 +173,7 @@ describe('a MemIndex restored from the same old database', () => {
 
 describe('a stand-in session that MemIndex already has under another identity', () => {
   it('attaches the orphaned row to the existing session instead of refusing it', async () => {
-    buildOldPluginDatabase(sourceDir, 66);
+    buildSourceDatabase(sourceDir, 66);
     const existing = store.createSDKSession('memory-gone', 'gamma', 'Earlier prompt');
     store.ensureMemorySessionIdRegistered(existing, 'local-gamma');
     const result = await run();
@@ -186,14 +186,14 @@ describe('a stand-in session that MemIndex already has under another identity', 
 
 describe('the source stays untouched', () => {
   it('finishes building the source before fingerprinting, even across garbage collection', () => {
-    buildOldPluginDatabase(sourceDir, 66);
+    buildSourceDatabase(sourceDir, 66);
     const sourceBefore = fingerprintDir(sourceDir);
     Bun.gc(true);
     expect(fingerprintDir(sourceDir)).toEqual(sourceBefore);
   });
 
   it('imports from a folder that cannot be written to', async () => {
-    buildOldPluginDatabase(sourceDir, 66);
+    buildSourceDatabase(sourceDir, 66);
     const sourceBefore = fingerprintDir(sourceDir);
     chmodSync(sourceDir, 0o555);
     const result = await run();
@@ -204,24 +204,24 @@ describe('the source stays untouched', () => {
 
   it.each(['live', 'detached'])('never changes a %s WAL source during preview, import or repeat import', async (mode) => {
     const writerDir = mode === 'live' ? sourceDir : join(root, 'writer');
-    const dbFile = buildOldPluginDatabase(writerDir, 66);
+    const dbFile = buildSourceDatabase(writerDir, 66);
     const live = new Database(dbFile);
     live.run('PRAGMA journal_mode = WAL');
     live.run('PRAGMA wal_autocheckpoint = 0');
     try {
-      const mainBefore = fingerprintDir(writerDir)[OLD_PLUGIN_DB_FILENAME];
+      const mainBefore = fingerprintDir(writerDir)[SOURCE_DB_FILENAME];
       live.run(`INSERT INTO observations (memory_session_id, project, type, title, created_at, created_at_epoch) VALUES ('memory-a', 'alpha', 'discovery', 'Only in the WAL', ?, ?)`,
         [T.obsB.iso, T.obsB.epoch + 1]);
-      expect(fingerprintDir(writerDir)[OLD_PLUGIN_DB_FILENAME]).toBe(mainBefore);
+      expect(fingerprintDir(writerDir)[SOURCE_DB_FILENAME]).toBe(mainBefore);
       if (mode === 'detached') {
         mkdirSync(sourceDir);
         for (const suffix of ['', '-wal', '-shm']) {
-          copyFileSync(dbFile + suffix, join(sourceDir, OLD_PLUGIN_DB_FILENAME) + suffix);
+          copyFileSync(dbFile + suffix, join(sourceDir, SOURCE_DB_FILENAME) + suffix);
         }
         live.close();
       }
       const sourceBefore = fingerprintDir(sourceDir);
-      expect(Object.keys(sourceBefore).sort()).toEqual([OLD_PLUGIN_DB_FILENAME, `${OLD_PLUGIN_DB_FILENAME}-shm`, `${OLD_PLUGIN_DB_FILENAME}-wal`]);
+      expect(Object.keys(sourceBefore).sort()).toEqual([SOURCE_DB_FILENAME, `${SOURCE_DB_FILENAME}-shm`, `${SOURCE_DB_FILENAME}-wal`]);
       const before = rowCounts();
       for (const [dryRun, imported] of [[true, 4], [false, 4], [false, 0]] as const) {
         const result = await run({ dryRun });
@@ -238,9 +238,9 @@ describe('the source stays untouched', () => {
 });
 
 describe('sources that are refused', () => {
-  async function refusal(): Promise<string> {
+  async function refusal(from?: string): Promise<string> {
     try {
-      await run();
+      await run({ from });
     } catch (error) {
       expect(error).toBeInstanceOf(ImportSourceError);
       return (error as Error).message;
@@ -249,8 +249,8 @@ describe('sources that are refused', () => {
   }
 
   it('refuses a database newer than this MemIndex reads, naming the version, and writes nothing', async () => {
-    buildOldPluginDatabase(sourceDir, 66);
-    const db = new Database(join(sourceDir, OLD_PLUGIN_DB_FILENAME));
+    buildSourceDatabase(sourceDir, 66);
+    const db = new Database(join(sourceDir, SOURCE_DB_FILENAME));
     db.prepare('INSERT INTO schema_versions (version, applied_at) VALUES (?, ?)').run(LATEST_SCHEMA_VERSION + 1, '2026-12-01T00:00:00.000Z');
     db.close();
     const before = rowCounts();
@@ -262,8 +262,8 @@ describe('sources that are refused', () => {
   });
 
   it('refuses a database whose writer stamp is newer, even when its version rows are not', async () => {
-    buildOldPluginDatabase(sourceDir, 66);
-    const db = new Database(join(sourceDir, OLD_PLUGIN_DB_FILENAME));
+    buildSourceDatabase(sourceDir, 66);
+    const db = new Database(join(sourceDir, SOURCE_DB_FILENAME));
     db.run(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION + 3}`);
     db.close();
     expect(await refusal()).toContain(`database version ${LATEST_SCHEMA_VERSION + 3}`);
@@ -271,7 +271,7 @@ describe('sources that are refused', () => {
 
   it('refuses the early format that stored memory differently', async () => {
     mkdirSync(sourceDir);
-    const db = new Database(join(sourceDir, OLD_PLUGIN_DB_FILENAME));
+    const db = new Database(join(sourceDir, SOURCE_DB_FILENAME));
     db.run('CREATE TABLE schema_versions (id INTEGER PRIMARY KEY, version INTEGER UNIQUE NOT NULL, applied_at TEXT NOT NULL)');
     db.run('CREATE TABLE memories (id INTEGER PRIMARY KEY, text TEXT NOT NULL)');
     db.prepare('INSERT INTO schema_versions (version, applied_at) VALUES (3, ?)').run('2025-09-01T00:00:00.000Z');
@@ -281,9 +281,20 @@ describe('sources that are refused', () => {
     expect(message).toContain('early format');
   });
 
-  it('says so plainly when the folder holds no memory', async () => {
+  it('says so plainly when the path holds nothing', async () => {
     mkdirSync(sourceDir);
-    expect(await refusal()).toContain('No existing memory found');
+    expect(await refusal()).toContain('Nothing to import at');
+  });
+
+  it('asks for a file when given a folder', async () => {
+    mkdirSync(sourceDir);
+    expect(await refusal(sourceDir)).toContain('is a folder');
+  });
+
+  it('asks for a file when none is given', async () => {
+    const error = await importExistingMemory({ store, dbPath: targetPath }).catch(caught => caught);
+    expect(error).toBeInstanceOf(ImportSourceError);
+    expect(error.message).toContain('--from <file>');
   });
 
   it('refuses to import MemIndex into itself', async () => {
@@ -295,8 +306,8 @@ describe('sources that are refused', () => {
   });
 
   it('never names another product in what the person reads', async () => {
-    buildOldPluginDatabase(sourceDir, 66);
+    buildSourceDatabase(sourceDir, 66);
     const lines = formatImportReport(await run({ dryRun: true })).filter(line => !line.includes(sourceDir));
-    expect(lines.join('\n')).not.toMatch(new RegExp(OLD_PLUGIN_DB_FILENAME.replace(/\.db$/, ''), 'i'));
+    expect(lines.join('\n')).not.toMatch(new RegExp(SOURCE_DB_FILENAME.replace(/\.db$/, ''), 'i'));
   });
 });

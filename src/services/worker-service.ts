@@ -1577,7 +1577,7 @@ async function main() {
         });
         importArgs = { from: values.from, dryRun: values['dry-run'] === true };
       } catch {
-        console.error('Usage: memindex import [--from <folder or file>] [--dry-run]');
+        console.error('Usage: memindex import --from <file> [--dry-run]');
         process.exit(1);
       }
       const { runExistingMemoryImportCommand } = await import('./import/memory-import.js');

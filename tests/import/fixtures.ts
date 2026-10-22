@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { SessionStore } from '../../src/services/sqlite/SessionStore.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
-import { OLD_PLUGIN_DB_FILENAME } from '../../src/services/import/old-plugin-location.js';
+export const SOURCE_DB_FILENAME = 'source-memory.db';
 
 export const T = {
   sessionA: { iso: '2025-11-02T10:00:00.000Z', epoch: Date.parse('2025-11-02T10:00:00.000Z') },
@@ -138,9 +138,9 @@ function range(from: number, to: number): number[] {
 
 export type FixtureVersion = 4 | 10 | 66;
 
-export function buildOldPluginDatabase(dir: string, version: FixtureVersion): string {
+export function buildSourceDatabase(dir: string, version: FixtureVersion): string {
   mkdirSync(dir, { recursive: true });
-  const dbFile = join(dir, OLD_PLUGIN_DB_FILENAME);
+  const dbFile = join(dir, SOURCE_DB_FILENAME);
   if (version === 66) {
     const store = new SessionStore(':memory:');
     try {

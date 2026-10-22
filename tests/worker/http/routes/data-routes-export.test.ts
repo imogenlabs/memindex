@@ -4,7 +4,7 @@ import type { Server } from 'http';
 import { join } from 'path';
 import { SessionStore } from '../../../../src/services/sqlite/SessionStore.js';
 import { DataRoutes } from '../../../../src/services/worker/http/routes/DataRoutes.js';
-import { buildOldPluginDatabase, makeTempDir, removeTempDir } from '../../../import/fixtures.js';
+import { buildSourceDatabase, makeTempDir, removeTempDir } from '../../../import/fixtures.js';
 
 let root: string;
 let store: SessionStore;
@@ -13,7 +13,7 @@ let base: string;
 
 beforeEach(async () => {
   root = makeTempDir('memindex-export-route-');
-  store = new SessionStore(buildOldPluginDatabase(join(root, 'memindex'), 66));
+  store = new SessionStore(buildSourceDatabase(join(root, 'memindex'), 66));
   const routes = new DataRoutes(
     {} as any,
     { getSessionStore: () => store, getChromaSync: () => null } as any,

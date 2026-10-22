@@ -107,7 +107,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `adopt` | Fold merged or removed git worktrees into the parent project. | 5.19 |
 | `project` | Fold one project into another (`project merge`). | 5.20 |
 | `cleanup` | Run the one-time observer-session cleanup. | 5.21 |
-| `import` | Copy memory from an earlier memory plugin or an export file. | 5.22 |
+| `import` | Copy memory from a MemIndex export file or a SQLite memory database. | 5.22 |
 | `export` | Save memory to a file that `import` reads. | 5.23 |
 | `transcript` | Watch or import session transcripts. | 5.24 |
 | `memory` | Store Claude Code memory notes as observations (`memory ingest`). | 5.25 |
@@ -162,8 +162,7 @@ The command ignores unknown options. `--provider host` sets up the host editor o
 11. Save the provider. With `claude`, use the logged-in Claude account and clear the `ANTHROPIC_*` values in the file `.env` of the data directory. With `codex`, print "Run `codex login` before starting the worker." With `gemini` or `openrouter`, use the saved key or ask for it on a terminal.
 12. Without a terminal, `gemini` and `openrouter` MUST have a key saved in settings or exported as `MEMINDEX_GEMINI_API_KEY` or `MEMINDEX_OPENROUTER_API_KEY`. Otherwise the install aborts.
 13. Start the worker, unless `--no-auto-start` is set, no terminal is attached, or the runtime is `server`.
-14. On the worker runtime, offer to run `import` when an earlier memory plugin folder exists.
-15. On a terminal, ask whether to enable telemetry. Print the next steps and the viewer link.
+14. On a terminal, ask whether to enable telemetry. Print the next steps and the viewer link.
 
 **Output:** Task lines per step and a summary block with `Version`, `Plugin dir` and `IDEs`. The status line is `Installation Complete` or `Installation Partial`. On abort: `Installation Aborted: <category>`, the remediation and the cause.
 
@@ -1330,24 +1329,24 @@ The exit code is 0.
 
 **Name:** `import`
 
-**Synopsis:** Copies memory from an earlier memory plugin or from an export file into MemIndex.
+**Synopsis:** Copies memory from a MemIndex export file or from a SQLite memory database file into MemIndex.
 
 **Syntax:**
 
 ```
-npx memindex import [--from <folder or file>] [--dry-run]
+npx memindex import --from <file> [--dry-run]
 ```
 
 **Parameters:**
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `--from` | path | No | The default data folder of the earlier memory plugin, in your home directory | A folder with the plugin database, a SQLite file, or an export file. `~` and relative paths are expanded from the current folder. |
+| `--from` | path | Yes | None | A MemIndex export file or a SQLite database file. A folder is refused. `~` and relative paths are expanded from the current folder. |
 | `--dry-run` | flag | No | Off | Counts only. |
 
 **Behavior:**
 
-1. Find the source. A folder resolves to the database file inside it. A file is detected as a SQLite database or an export file by its content.
+1. Find the source. The file is detected as a SQLite database or an export file by its content. Nothing is looked up by default.
 2. Refuse when the source is the MemIndex database itself.
 3. Refuse when this install uses the `server` runtime.
 4. When a worker runs, send `POST /api/memory/import-existing` to it. Otherwise write from the command process.
@@ -1362,8 +1361,9 @@ npx memindex import [--from <folder or file>] [--dry-run]
 
 | Condition | Result |
 |---|---|
-| Unknown option | `Usage: memindex import [--from <folder or file>] [--dry-run]`. Exit 1. |
-| No source found | Message with the path checked and the `--from` hint. Exit 1. |
+| Unknown option | `Usage: memindex import --from <file> [--dry-run]`. Exit 1. |
+| No `--from` | `Say which file to import: memindex import --from <file>`. Exit 1. |
+| No file at the path, or a folder | Message with the path checked. Exit 1. |
 | Server runtime | `This machine keeps its memory on a MemIndex server... Nothing was imported.` Exit 1. |
 | Older worker without the route | `MemIndex is running an older version that cannot import. Restart it with npx memindex restart...` Exit 1. |
 | Backup fails | `Could not back up your MemIndex memory before importing, so nothing was imported`. Exit 1. |

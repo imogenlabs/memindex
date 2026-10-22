@@ -13,11 +13,10 @@ import { ChromaSyncState } from '../sync/ChromaSyncState.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
 import { readExportFile } from './export-file.js';
 import { ImportSourceError, type ImportPayload } from './import-payload.js';
-import { defaultOldPluginDataDir, OLD_PLUGIN_DB_FILENAME } from './old-plugin-location.js';
-import { readOldPluginSnapshot, snapshotDatabaseFiles, snapshotOldPluginDatabase } from './old-plugin-source.js';
+import { readDatabaseSnapshot, snapshotDatabaseFiles, snapshotImportDatabase } from './database-source.js';
 import { MemoryRowImporter, type ImportRowKind } from './row-importer.js';
 
-export type ImportSourceKind = 'old-plugin' | 'export-file';
+export type ImportSourceKind = 'database' | 'export-file';
 
 export interface ImportKindCounts {
   found: number;
@@ -65,24 +64,21 @@ function samePath(a: string, b: string): boolean {
 export function resolveImportSource(
   from: string | undefined,
   memindexDbPath: string,
-  defaultSourceDir: string = defaultOldPluginDataDir(),
 ): { kind: ImportSourceKind; file: string } {
-  const target = from ? path.resolve(from) : defaultSourceDir;
+  if (!from) {
+    throw new ImportSourceError('Say which file to import: memindex import --from <file>');
+  }
+  const target = path.resolve(from);
   if (!existsSync(target)) {
-    throw new ImportSourceError(from
-      ? `Nothing to import at ${target}.`
-      : `No existing memory found at ${target}. If yours is somewhere else, run: memindex import --from <folder or file>`);
+    throw new ImportSourceError(`Nothing to import at ${target}.`);
   }
-  let source: { kind: ImportSourceKind; file: string };
   if (statSync(target).isDirectory()) {
-    const dbFile = path.join(target, OLD_PLUGIN_DB_FILENAME);
-    if (!existsSync(dbFile)) {
-      throw new ImportSourceError(`No existing memory found in ${target} (looked for ${OLD_PLUGIN_DB_FILENAME}).`);
-    }
-    source = { kind: 'old-plugin', file: dbFile };
-  } else {
-    source = { kind: startsWithSqliteHeader(target) ? 'old-plugin' : 'export-file', file: target };
+    throw new ImportSourceError(`${target} is a folder. Point --from at a MemIndex export file or a SQLite database file.`);
   }
+  const source: { kind: ImportSourceKind; file: string } = {
+    kind: startsWithSqliteHeader(target) ? 'database' : 'export-file',
+    file: target,
+  };
   if (samePath(source.file, memindexDbPath)) {
     throw new ImportSourceError('That is MemIndex\'s own memory, so there is nothing to import from it.');
   }
@@ -96,7 +92,7 @@ function readSource(source: { kind: ImportSourceKind; file: string }): { payload
   }
   const scratch = mkdtempSync(path.join(tmpdir(), 'memindex-import-'));
   try {
-    const { payload, schemaVersion } = readOldPluginSnapshot(snapshotOldPluginDatabase(source.file, scratch));
+    const { payload, schemaVersion } = readDatabaseSnapshot(snapshotImportDatabase(source.file, scratch));
     return { payload, sourceVersion: schemaVersion };
   } finally {
     removeTree(scratch, tmpdir());
@@ -165,11 +161,10 @@ export async function importExistingMemory(opts: {
   dryRun?: boolean;
   store: SessionStore;
   dbPath: string;
-  defaultSourceDir?: string;
   batchSize?: number;
   onRowsWritten?: (ids: ImportedRowIds) => void;
 }): Promise<ExistingMemoryImportResult> {
-  return writeImport(prepareImport(opts.from, opts.dbPath, opts.defaultSourceDir), opts);
+  return writeImport(prepareImport(opts.from, opts.dbPath), opts);
 }
 
 export interface PreparedImport {
@@ -178,8 +173,8 @@ export interface PreparedImport {
   sourceVersion: number;
 }
 
-export function prepareImport(from: string | undefined, dbPath: string, defaultSourceDir?: string): PreparedImport {
-  const source = resolveImportSource(from, dbPath, defaultSourceDir);
+export function prepareImport(from: string | undefined, dbPath: string): PreparedImport {
+  const source = resolveImportSource(from, dbPath);
   return { source, ...readSource(source) };
 }
 
@@ -297,6 +292,9 @@ export async function runExistingMemoryImportCommand(
   dbPath: string = resolveDbPath(),
   runtime: () => 'worker' | 'server' = selectRuntime,
 ): Promise<ExistingMemoryImportResult & { ranIn: 'worker' | 'cli' }> {
+  if (!opts.from) {
+    throw new ImportSourceError('Say which file to import: memindex import --from <file>');
+  }
   if (runtime() === 'server') {
     throw new ImportSourceError(
       'This machine keeps its memory on a MemIndex server, and the import brings memory into MemIndex on this ' +

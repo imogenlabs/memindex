@@ -31,7 +31,7 @@ provides; the local port can vary by user or configuration.
 - **Keeps everything on your machine.** Memory lives in a local SQLite database, with a local vector store for searching by meaning.
 - **Shows you what it knows.** A local web viewer lists every session and observation.
 - **Your memory is yours to take.** The Export button in the viewer, or `npx memindex export`, downloads all of it (or one project's) as one file that any MemIndex brings back in with `npx memindex import`.
-- **Brings your memory with you.** Switching from another memory plugin? `npx memindex import` copies your existing memory in, with its original dates and projects, and the installer offers to do it when it finds one. Running it twice adds nothing twice.
+- **Brings your memory with you.** `npx memindex import --from <file>` copies a MemIndex export file or a SQLite memory database in, with its original dates and projects. Running it twice adds nothing twice.
 
 ## How it works
 

@@ -1512,13 +1512,13 @@ The body limit is 5 MB.
 ### 7.5 POST /api/memory/import-existing
 
 - **Name:** `POST /api/memory/import-existing`
-- **Synopsis:** Imports data from the other memory plugin's data folder or from an export file.
+- **Synopsis:** Imports data from a MemIndex export file or a SQLite memory database file.
 - **Syntax:** `POST /api/memory/import-existing`
 - **Parameters:**
 
 | Name | Type | Required | Default | Constraints |
 |------|------|----------|---------|-------------|
-| from | string | No | The other memory plugin's data folder | Path of a folder or export file. The default comes from `defaultOldPluginDataDir` in `src/services/import/old-plugin-location.ts`. |
+| from | string | Yes | None | Path of an export file or a SQLite database file. A folder is refused. |
 | dryRun | boolean | No | false | None |
 
 - **Behavior:**
@@ -1526,7 +1526,7 @@ The body limit is 5 MB.
   2. Unless `dryRun`, the worker takes a backup with `VACUUM INTO` at `<data folder>/backups/memindex-before-import-<timestamp>.db`.
   3. The worker imports sessions, prompts, observations and summaries. It adds stub sessions where needed.
   4. The worker retries the Chroma backfill up to 10 times, 60 seconds apart.
-- **Output:** `{"source","sourceKind":"old-plugin"|"export-file","sourceVersion","dryRun","sessions","prompts","observations","summaries","stubSessionsAdded","rejectedExamples","backupPath"}`. Each of the four counts is `{"found","imported","alreadyPresent","rejected"}`.
+- **Output:** `{"source","sourceKind":"database"|"export-file","sourceVersion","dryRun","sessions","prompts","observations","summaries","stubSessionsAdded","rejectedExamples","backupPath"}`. Each of the four counts is `{"found","imported","alreadyPresent","rejected"}`.
 - **Errors:**
 
 | Condition | Result |
@@ -1538,7 +1538,7 @@ The body limit is 5 MB.
 
 - **Side effects:** A backup file, database writes and Chroma writes.
 - **Security:** Loopback only. Write secret required.
-- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"dryRun":true}' $WORKER/api/memory/import-existing`.
+- **Example:** `curl -X POST -H "X-Memindex-Secret: $SECRET" -H "Content-Type: application/json" -d '{"from":"/path/to/memory.db","dryRun":true}' $WORKER/api/memory/import-existing`.
 - **Related:** 7.3.
 
 ### 7.6 POST /api/work-state/entries
@@ -2474,7 +2474,7 @@ This document was written from these repository paths.
 - Section 4: `src/services/server/Server.ts`, `src/services/worker/http/routes/ChromaRoutes.ts`, `src/services/worker/http/routes/LogsRoutes.ts`, `src/services/worker/http/routes/DataRoutes.ts`, `src/services/worker/http/routes/SessionRoutes.ts`, `src/shared/dependency-health.ts`.
 - Section 5: `src/services/worker/http/routes/SessionRoutes.ts`, `src/services/worker/http/routes/HookSpoolRoutes.ts`, `src/services/worker/http/routes/AdvisorRoutes.ts`, `src/services/worker/http/routes/BottleRoutes.ts`, `src/services/worker/http/shared.ts`, `src/shared/hook-spool.ts`, `src/shared/bottle-files.ts`, `src/services/endless/BottleService.ts`.
 - Section 6: `src/services/worker/http/routes/DataRoutes.ts`, `src/services/worker/http/routes/AdvisorRoutes.ts`, `src/services/worker/PaginationHelper.ts`, `src/services/sqlite/SessionStore.ts`, `src/services/sqlite/tool-uses.ts`, `src/services/infrastructure/ProjectMerge.ts`.
-- Section 7: `src/services/worker/http/routes/MemoryRoutes.ts`, `src/services/worker/http/routes/MemoryIngestRoutes.ts`, `src/services/worker/http/routes/DataRoutes.ts`, `src/services/worker/http/routes/WorkStateRoutes.ts`, `src/services/import/`, `src/services/import/old-plugin-location.ts`, `src/services/memory/`, `src/services/sqlite/work-state.ts`.
+- Section 7: `src/services/worker/http/routes/MemoryRoutes.ts`, `src/services/worker/http/routes/MemoryIngestRoutes.ts`, `src/services/worker/http/routes/DataRoutes.ts`, `src/services/worker/http/routes/WorkStateRoutes.ts`, `src/services/import/`, `src/services/memory/`, `src/services/sqlite/work-state.ts`.
 - Section 8: `src/services/worker/http/routes/SearchRoutes.ts`, `src/services/worker/SearchManager.ts`, `src/services/worker/ProgressiveMemorySearch.ts`, `src/services/worker/search/`, `src/shared/progressive-search.ts`.
 - Section 9: `src/services/worker/http/routes/CorpusRoutes.ts`, `src/services/worker/knowledge/`.
 - Section 10: `src/services/worker/http/routes/SettingsRoutes.ts`, `src/shared/SettingsDefaultsManager.ts`.

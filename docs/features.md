@@ -206,12 +206,12 @@ The scope "all" leaves out the observer sessions project. A single project also 
 
 ### 4.3 Import behavior
 
-`import` reads an export file or a memory database from an earlier memory plugin.
+`import` reads a MemIndex export file or a SQLite memory database file that you name with `--from`.
 
 | Item | Value |
 |---|---|
-| Default source | The default data folder of the earlier memory plugin, in the home directory of the user. |
-| Folder given | The command uses the database file inside the folder. |
+| Source | `--from <file>` is required. The command looks in no default place. |
+| Folder given | The command refuses it. |
 | File given | The command detects SQLite by its header. Otherwise it reads the file as an export file. |
 | Own database | The command refuses to import the MemIndex database into itself. |
 | Readable database versions | Version 4 up to the latest schema version. |
@@ -227,8 +227,6 @@ The scope "all" leaves out the observer sessions project. A single project also 
 The report shows rows found, added (or "to add" in a dry run), already here, and "could not be copied" with up to 5 examples. It also shows stub sessions. A HTTP 404 from the worker route means the worker is older than the command. Restart the worker.
 
 `POST /api/import` accepts a JSON body with the optional arrays `sessions`, `summaries`, `observations` and `prompts`. It uses the same row importer. It rebuilds the full-text index and syncs new observations to Chroma if Chroma is on.
-
-When `install` finds the existing-memory database, it offers to import it. It writes `<data folder>/state/existing-memory-import-offer.json` with `offeredAt` and `answer` (`hinted`, `declined` or `accepted`). It offers once.
 
 ### 4.4 Transcript watch
 
@@ -578,7 +576,7 @@ The install statistics are the count of observations, summaries, sessions and pr
 
 ### 7.4 First-run help
 
-`install` offers to import existing memory (section 4.3). The viewer shows the welcome card (section 3.7). `GET /api/onboarding/explainer` returns the explainer page. It returns HTTP 404 if the page file is missing. Failed installs write `last-install-error.json` to the data folder.
+The viewer shows the welcome card (section 3.7). `GET /api/onboarding/explainer` returns the explainer page. It returns HTTP 404 if the page file is missing. Failed installs write `last-install-error.json` to the data folder.
 
 ## 8. SDK and core
 
@@ -656,7 +654,6 @@ The default data folder is `~/.memindex`. The environment variable `MEMINDEX_DAT
 | `state/hook-spool/` | Events that the worker has not applied yet. | Delete only if losing those events is acceptable. |
 | `state/transcript-import/` | Replay ledgers. | Deleting causes a longer re-check on the next replay. |
 | `state/claude-cli-selfheal.json`, `state/context-cache/` | Recovery count and context cache. | Safe to delete while the worker is stopped. |
-| `state/existing-memory-import-offer.json` | Record of the import offer. | Delete to see the offer again. |
 | `transcript-watch-state.json` | Read offsets of the transcript watch. | Deleting causes files to be read again from the rules in section 4.5. |
 | `backfill.json` | Telemetry backfill marker. | Deleting allows the backfill to run again. |
 | `last-install-error.json` | Last install failure. | Safe to delete. |
@@ -771,9 +768,9 @@ Preconditions:
 - MemIndex runs in worker mode, not server runtime.
 - You have disk space for a copy of the MemIndex database.
 
-1. Run `npx memindex import --dry-run`. The command prints the rows it would add. It writes nothing.
-2. Add `--from <folder or file>` if the source is not the default data folder of the earlier memory plugin.
-3. Run `npx memindex import`. The command copies the database to `backups/` and writes the rows in batches of 500.
+1. Run `npx memindex import --from <file> --dry-run`. The command prints the rows it would add. It writes nothing.
+2. Check the counts.
+3. Run `npx memindex import --from <file>`. The command copies the database to `backups/` and writes the rows in batches of 500.
 4. Read the report. Check "could not be copied" is 0.
 5. Open the viewer. The Timeline shows the added items.
 
@@ -860,7 +857,7 @@ Postconditions:
 | Section | Repository paths |
 |---|---|
 | 3 | `src/ui/viewer/`, `src/ui/tv.html`, `src/ui/viewer-template.html`, `src/services/worker/http/routes/ViewerRoutes.ts`, `src/server/runtime/ServerViewerRoutes.ts`, `src/shared/worker-auth.ts` |
-| 4 | `src/services/import/`, `src/services/transcripts/`, `src/npx-cli/install/existing-memory-offer.ts`, `src/services/worker/http/routes/DataRoutes.ts`, `docs/transcript-watch.example.json` |
+| 4 | `src/services/import/`, `src/services/transcripts/`, `src/services/worker/http/routes/DataRoutes.ts`, `docs/transcript-watch.example.json` |
 | 5 | `src/supervisor/`, `src/services/worker-service.ts`, `src/services/worker-shutdown.ts`, `src/services/worker-spawner.ts`, `src/shared/worker-utils.ts`, `src/shared/worker-standby.ts`, `src/shared/worker-spawn-gate.ts`, `src/shared/hook-spool.ts`, `src/shared/hook-constants.ts`, `src/services/server/Server.ts` |
 | 6 | `src/services/telemetry/`, `src/npx-cli/commands/telemetry.ts` |
 | 7 | `src/npx-cli/commands/doctor.ts`, `src/services/worker/dependency-preflight.ts`, `src/shared/dependency-health.ts`, `src/services/worker/http/routes/SettingsRoutes.ts` |

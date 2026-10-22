@@ -10,7 +10,6 @@ const {
   CODE_FILE,
   SOURCE_PATHS,
   surroundingToken,
-  isLegacy,
 } = require('./old-name-allowlist.cjs');
 
 const ROOT = path.join(__dirname, '..');
@@ -34,7 +33,6 @@ function findHits(files) {
     const text = file.buffer.toString('utf8');
     for (const match of text.matchAll(OLD_NAMES)) {
       const token = surroundingToken(text, match.index, match.index + match[0].length);
-      if (isLegacy(file.path, token)) continue;
       const lineStart = text.lastIndexOf('\n', match.index) + 1;
       const lineEnd = text.indexOf('\n', match.index);
       const line = text.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
@@ -74,7 +72,6 @@ function selfTest() {
     file('README.md', 'MemIndex keeps memory for your coding agent.\n'),
     file('NOTICE', 'This product includes claude-mem by its original author.\n'),
     file('integrations/dsh/LICENSE', 'Copyright Bleed00\n'),
-    file('src/services/import/old-plugin-location.ts', "export const DB = 'claude-mem.db'; join(homedir(), '.claude-mem');\n"),
     file('config/service.toml', 'TOKEN_VERIFY_URL = ""\n'),
     file('plugin/ui/font.woff2', '\0\0claude-mem\0'),
   ];
@@ -97,6 +94,8 @@ function selfTest() {
     ['docs/credits.md', 'Written by Alex Newman.'],
     ['docs/credits.md', 'Thanks to alexnewman for the original.'],
     ['integrations/dsh/lib/index.js', 'Derived from Bleed00/dsh-claude-mem'],
+    ['src/services/import/source-location.ts', "export const DB = 'claude-mem.db'; join(homedir(), '.claude-mem');"],
+    ['plugin/scripts/worker-service.cjs', 'const DB="claude-mem.db",DIR=".claude-mem";'],
   ];
   let failures = 0;
   const allowedHits = findHits(allowed);
@@ -121,7 +120,7 @@ function main() {
   const hits = findHits(files);
   if (hits.length) {
     report(hits);
-    console.error(`\n${hits.length} old name(s) outside scripts/old-name-allowlist.cjs. Name MemIndex instead, or add the identifier there with the reason it has to stay.`);
+    console.error(`\n${hits.length} old name(s) outside scripts/old-name-allowlist.cjs. Name MemIndex instead.`);
     process.exit(1);
   }
   console.log(`old names: ${files.length} files clean outside the allowlist`);

@@ -8,7 +8,7 @@ import { readExportFile } from '../../src/services/import/export-file.js';
 import { ExportSourceError, openMemoryExport } from '../../src/services/import/memory-export.js';
 import { defaultExportFileName } from '../../src/services/import/export-file-name.js';
 import { OBSERVER_SESSIONS_PROJECT } from '../../src/shared/paths.js';
-import { buildOldPluginDatabase, makeTempDir, removeTempDir, T } from './fixtures.js';
+import { buildSourceDatabase, makeTempDir, removeTempDir, T } from './fixtures.js';
 
 const NOW = new Date('2026-10-16T12:00:00.000Z');
 const KINDS = ['sessions', 'prompts', 'observations', 'summaries'] as const;
@@ -18,7 +18,7 @@ let sourcePath: string;
 
 beforeEach(() => {
   root = makeTempDir('memindex-export-round-trip-');
-  sourcePath = buildOldPluginDatabase(join(root, 'source'), 66);
+  sourcePath = buildSourceDatabase(join(root, 'source'), 66);
 });
 
 afterEach(() => {

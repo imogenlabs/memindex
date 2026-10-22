@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { SessionStore } from '../../../src/services/sqlite/SessionStore';
 import { DataRoutes } from '../../../src/services/worker/http/routes/DataRoutes';
 import { readExportFile } from '../../../src/services/import/export-file';
-import { buildOldPluginDatabase, makeTempDir, removeTempDir } from '../../import/fixtures';
+import { buildSourceDatabase, makeTempDir, removeTempDir } from '../../import/fixtures';
 
 const chrome = Bun.which('google-chrome') ?? Bun.which('chromium')
   ?? (existsSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
@@ -72,7 +72,7 @@ for (const project of ['', 'alpha'] as const) {
     const profile = join(root, 'chrome');
     const downloads = join(root, 'downloads');
     mkdirSync(downloads);
-    const store = new SessionStore(buildOldPluginDatabase(join(root, 'memindex'), 66));
+    const store = new SessionStore(buildSourceDatabase(join(root, 'memindex'), 66));
     let markReady!: () => void;
     const ready = new Promise<void>(resolve => { markReady = resolve; });
     const app = express();

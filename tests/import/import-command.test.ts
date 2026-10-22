@@ -12,15 +12,17 @@ import { ChromaSyncState } from '../../src/services/sync/ChromaSyncState.js';
 import { runExistingMemoryImportCommand } from '../../src/services/import/memory-import.js';
 import { ImportSourceError } from '../../src/services/import/import-payload.js';
 import { withWorkerAuth } from '../../src/shared/worker-auth.js';
-import { buildOldPluginDatabase, fingerprintDir, makeTempDir, removeTempDir } from './fixtures.js';
+import { buildSourceDatabase, fingerprintDir, makeTempDir, removeTempDir, SOURCE_DB_FILENAME } from './fixtures.js';
 
 let root: string;
 let sourceDir: string;
+let sourceFile: string;
 
 beforeEach(() => {
   root = makeTempDir('memindex-import-command-test-');
-  sourceDir = join(root, 'old-plugin');
-  buildOldPluginDatabase(sourceDir, 66);
+  sourceDir = join(root, 'source');
+  sourceFile = join(sourceDir, SOURCE_DB_FILENAME);
+  buildSourceDatabase(sourceDir, 66);
   mkdirSync(join(root, 'memindex'));
 });
 
@@ -64,14 +66,14 @@ describe('POST /api/memory/import-existing (the worker runs the import)', () => 
   });
 
   it('imports and starts the search index catching up; a dry run does neither', async () => {
-    const preview = await post({ from: sourceDir, dryRun: true });
+    const preview = await post({ from: sourceFile, dryRun: true });
     expect(preview.status).toBe(200);
     expect(((await preview.json()) as any).observations.imported).toBe(3);
     expect(store.db.query('SELECT COUNT(*) AS n FROM observations').get()).toEqual({ n: 0 });
     expect(backfill).not.toHaveBeenCalled();
     expect(markPending).not.toHaveBeenCalled();
 
-    const response = await post({ from: sourceDir });
+    const response = await post({ from: sourceFile });
     expect(response.status).toBe(200);
     const result = (await response.json()) as any;
     expect(result.observations).toEqual({ found: 3, imported: 3, alreadyPresent: 0, rejected: 0 });
@@ -88,7 +90,7 @@ describe('POST /api/memory/import-existing (the worker runs the import)', () => 
     const zebraId = (store.db.query("SELECT id FROM observations WHERE project = 'alpha'").get() as { id: number }).id;
     expect(markPending.mock.calls).toContainEqual(['alpha', 'observations', [zebraId]]);
 
-    const again = (await (await post({ from: sourceDir })).json()) as any;
+    const again = (await (await post({ from: sourceFile })).json()) as any;
     expect(again.observations.imported).toBe(0);
     expect(backfill).toHaveBeenCalledTimes(1);
     expect(markPending).toHaveBeenCalledTimes(6);
@@ -112,7 +114,7 @@ describe('memindex import from the command line', () => {
         withWorkerAuth(init, dataDir);
         throw Object.assign(new Error('Unable to connect'), { code: 'ConnectionRefused' });
       };
-      const result = await runExistingMemoryImportCommand({ from: sourceDir, dryRun }, request, dbPath(), () => 'worker');
+      const result = await runExistingMemoryImportCommand({ from: sourceFile, dryRun }, request, dbPath(), () => 'worker');
       expect(result).toMatchObject({ ranIn: 'cli', dryRun });
       expect(result.observations.imported).toBe(3);
       expect(existsSync(dbPath())).toBe(!dryRun);
@@ -123,7 +125,7 @@ describe('memindex import from the command line', () => {
     const markPending = spyOn(ChromaSyncState, 'markPending').mockImplementation(() => {});
     try {
       const refused = mock(async () => { throw Object.assign(new Error('Unable to connect'), { code: 'ConnectionRefused' }); });
-      const result = await runExistingMemoryImportCommand({ from: sourceDir }, refused as any, dbPath());
+      const result = await runExistingMemoryImportCommand({ from: sourceFile }, refused as any, dbPath());
       expect(result.ranIn).toBe('cli');
       expect(result.observations.imported).toBe(3);
       expect(markPending.mock.calls.map(([project, kind]) => `${project}:${kind}`).sort()).toEqual([
@@ -139,7 +141,7 @@ describe('memindex import from the command line', () => {
     existing.close();
     const before = fingerprintDir(join(root, 'memindex'));
     const refused = mock(async () => { throw Object.assign(new Error('Unable to connect'), { code: 'ConnectionRefused' }); });
-    const result = await runExistingMemoryImportCommand({ from: sourceDir, dryRun: true }, refused as any, dbPath());
+    const result = await runExistingMemoryImportCommand({ from: sourceFile, dryRun: true }, refused as any, dbPath());
     expect(result).toMatchObject({ ranIn: 'cli', dryRun: true, backupPath: null });
     expect(result.observations).toEqual({ found: 3, imported: 3, alreadyPresent: 0, rejected: 0 });
     expect(fingerprintDir(join(root, 'memindex'))).toEqual(before);
@@ -154,7 +156,7 @@ describe('memindex import from the command line', () => {
 
   it('asks for a restart instead of importing beside a worker too old to have the route', async () => {
     const tooOld = mock(async () => new Response('Not found', { status: 404 }));
-    const error = await runExistingMemoryImportCommand({ from: sourceDir }, tooOld as any, dbPath()).catch(caught => caught);
+    const error = await runExistingMemoryImportCommand({ from: sourceFile }, tooOld as any, dbPath()).catch(caught => caught);
     expect(error).toBeInstanceOf(ImportSourceError);
     expect(error.message).toContain('npx memindex restart');
     const store = new SessionStore(dbPath());
@@ -167,7 +169,7 @@ describe('memindex import from the command line', () => {
 
   it('never runs a second import itself when the worker stops answering mid-way', async () => {
     const timedOut = mock(async () => { throw Object.assign(new Error('The operation timed out.'), { name: 'TimeoutError' }); });
-    await expect(runExistingMemoryImportCommand({ from: sourceDir }, timedOut as any, dbPath())).rejects.toThrow('may still be working');
+    await expect(runExistingMemoryImportCommand({ from: sourceFile }, timedOut as any, dbPath())).rejects.toThrow('may still be working');
     const store = new SessionStore(dbPath());
     try {
       expect(store.db.query('SELECT COUNT(*) AS n FROM observations').get()).toEqual({ n: 0 });
@@ -178,24 +180,24 @@ describe('memindex import from the command line', () => {
 
   it('refuses when this machine keeps its memory on a MemIndex server, before reading anything', async () => {
     const request = mock(async () => new Response('{}', { status: 200 }));
-    const error = await runExistingMemoryImportCommand({ from: sourceDir }, request as any, dbPath(), () => 'server').catch(caught => caught);
+    const error = await runExistingMemoryImportCommand({ from: sourceFile }, request as any, dbPath(), () => 'server').catch(caught => caught);
     expect(error).toBeInstanceOf(ImportSourceError);
     expect(error.message).toContain('MemIndex server');
     expect(request).not.toHaveBeenCalled();
   });
 
   it('passes the worker\'s plain refusal through unchanged', async () => {
-    const refusedSource = mock(async () => new Response(JSON.stringify({ error: 'No existing memory found at /x.' }), { status: 422 }));
-    const error = await runExistingMemoryImportCommand({}, refusedSource as any, dbPath()).catch(caught => caught);
+    const refusedSource = mock(async () => new Response(JSON.stringify({ error: 'Nothing to import at /x.' }), { status: 422 }));
+    const error = await runExistingMemoryImportCommand({ from: sourceFile }, refusedSource as any, dbPath()).catch(caught => caught);
     expect(error).toBeInstanceOf(ImportSourceError);
-    expect(error.message).toBe('No existing memory found at /x.');
+    expect(error.message).toBe('Nothing to import at /x.');
   });
 
   it('uses the worker\'s answer when the worker ran it', async () => {
     const ran = mock(async (..._args: unknown[]) => new Response(JSON.stringify({ observations: { found: 3, imported: 3, alreadyPresent: 0, rejected: 0 } }), { status: 200 }));
-    const result = await runExistingMemoryImportCommand({ from: sourceDir }, ran as any, dbPath());
+    const result = await runExistingMemoryImportCommand({ from: sourceFile }, ran as any, dbPath());
     expect(result.ranIn).toBe('worker');
     expect(ran.mock.calls[0][0] as string).toBe('/api/memory/import-existing');
-    expect(JSON.parse((ran.mock.calls[0] as any)[1].body)).toEqual({ from: sourceDir, dryRun: false });
+    expect(JSON.parse((ran.mock.calls[0] as any)[1].body)).toEqual({ from: sourceFile, dryRun: false });
   });
 });
