@@ -1,6 +1,6 @@
 services:
   server-e2e:
-    image: node:20-alpine
+    image: node:22-alpine
     user: "${E2E_UID:-1000}:${E2E_GID:-1000}"
     depends_on:
       memindex-server:
