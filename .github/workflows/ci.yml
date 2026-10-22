@@ -90,7 +90,7 @@ jobs:
           uvx --from coverage coverage json --data-file=.coverage-ci/python/data -o .coverage-ci/python/coverage.json
 
       - name: Hand coverage to the gate job
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-build-${{ github.run_attempt }}
@@ -174,7 +174,7 @@ jobs:
           fi
 
       - name: Hand coverage to the gate job
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-${{ matrix.shard }}-${{ github.run_attempt }}
@@ -193,7 +193,7 @@ jobs:
           node-version: '20'
 
       - name: Collect coverage from the build job
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-build-${{ github.run_attempt }}
@@ -201,28 +201,28 @@ jobs:
           fail-on-cache-miss: true
 
       - name: Collect coverage from shard 1
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-1-${{ github.run_attempt }}
           restore-keys: coverage-${{ github.run_id }}-shard-1-
           fail-on-cache-miss: true
       - name: Collect coverage from shard 2
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-2-${{ github.run_attempt }}
           restore-keys: coverage-${{ github.run_id }}-shard-2-
           fail-on-cache-miss: true
       - name: Collect coverage from shard 3
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-3-${{ github.run_attempt }}
           restore-keys: coverage-${{ github.run_id }}-shard-3-
           fail-on-cache-miss: true
       - name: Collect coverage from shard 4
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: .coverage-ci
           key: coverage-${{ github.run_id }}-shard-4-${{ github.run_attempt }}
