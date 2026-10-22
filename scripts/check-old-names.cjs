@@ -8,9 +8,7 @@ const {
   ATTRIBUTION_FILES,
   ATTRIBUTION_LINE,
   CODE_FILE,
-  LEGACY_IDENTIFIERS,
   SOURCE_PATHS,
-  SOURCE_TOKENS,
   surroundingToken,
   isLegacy,
 } = require('./old-name-allowlist.cjs');
@@ -29,12 +27,6 @@ function skippedPath(file) {
   return ATTRIBUTION_FILES.some((pattern) => pattern.test(file)) || SOURCE_PATHS.some(({ path: pattern }) => pattern.test(file));
 }
 
-function allowedToken(file, token) {
-  const legacy = LEGACY_IDENTIFIERS.some(({ token: pattern, sourceFiles }) => pattern.test(token) && (!sourceFiles || sourceFiles.test(file)));
-  if (legacy && isLegacy(file, token)) return true;
-  return SOURCE_TOKENS.some(({ token: pattern, files }) => pattern.test(token) && (!files || files.test(file)));
-}
-
 function findHits(files) {
   const hits = [];
   for (const file of files) {
@@ -42,7 +34,7 @@ function findHits(files) {
     const text = file.buffer.toString('utf8');
     for (const match of text.matchAll(OLD_NAMES)) {
       const token = surroundingToken(text, match.index, match.index + match[0].length);
-      if (allowedToken(file.path, token)) continue;
+      if (isLegacy(file.path, token)) continue;
       const lineStart = text.lastIndexOf('\n', match.index) + 1;
       const lineEnd = text.indexOf('\n', match.index);
       const line = text.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
@@ -80,11 +72,9 @@ function selfTest() {
   const file = (p, text) => ({ path: p, buffer: Buffer.from(text) });
   const allowed = [
     file('README.md', 'MemIndex keeps memory for your coding agent.\n'),
-    file('src/shared/paths.ts', "const legacy = process.env.CLAUDE_MEM_DATA_DIR ?? join(home, '.claude-mem');\n"),
-    file('src/shared/retired-hosted-memory.ts', "if (host === 'cmem.ai') return 'retired';\n"),
     file('NOTICE', 'This product includes claude-mem by its original author.\n'),
-    file('CLAUDE.md', 'Never touch the old ~/.claude-mem data folder.\n'),
-    file('tests/import.test.ts', "writeFileSync(join(home, '.claude-mem', 'claude-mem.db'), '');\n"),
+    file('integrations/dsh/LICENSE', 'Copyright Bleed00\n'),
+    file('src/services/import/old-plugin-location.ts', "export const DB = 'claude-mem.db'; join(homedir(), '.claude-mem');\n"),
     file('config/service.toml', 'TOKEN_VERIFY_URL = ""\n'),
     file('plugin/ui/font.woff2', '\0\0claude-mem\0'),
   ];
@@ -100,6 +90,13 @@ function selfTest() {
     ['src/shared/hosting.ts', "const HOST = 'cmem.ai';"],
     ['README.md', 'Point the service at https://sync.cmem.ai/v2'],
     ['plugin/skills/x/SKILL.md', 'Install claude-mem first.'],
+    ['src/shared/projects.ts', "return 'cmem_work_' + slug;"],
+    ['src/shared/paths.ts', "const legacy = join(home, '.claude-mem');"],
+    ['tests/import.test.ts', "writeFileSync(join(home, 'claude-mem.db'), '');"],
+    ['src/shared/shim.ts', "const MARK = '__CLAUDEMEM_CRED_SHIM_ERROR__';"],
+    ['docs/credits.md', 'Written by Alex Newman.'],
+    ['docs/credits.md', 'Thanks to alexnewman for the original.'],
+    ['integrations/dsh/lib/index.js', 'Derived from Bleed00/dsh-claude-mem'],
   ];
   let failures = 0;
   const allowedHits = findHits(allowed);

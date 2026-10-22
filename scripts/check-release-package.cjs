@@ -110,7 +110,7 @@ function checkTarball(tarball) {
     }
 
     const legacy = [...oldNameCounts.entries()].map(([token, count]) => `${token} x${count}`).join(', ');
-    if (legacy) console.log(`Legacy identifiers kept for existing installs: ${legacy}`);
+    if (legacy) console.log(`Importer identifiers kept: ${legacy}`);
     return problems;
   } finally {
     removeTree(work, os.tmpdir());
@@ -132,7 +132,11 @@ function packFixture(dir, files) {
 function selfTest() {
   const fakeGithubToken = ['ghp', '_', 'A'.repeat(36)].join('');
   const cases = [
-    { name: 'clean package', files: { 'README.md': 'MemIndex keeps memory.\n', 'NOTICE': 'Claude-Mem attribution\n', 'plugin/x.js': 'process.env.CLAUDE_MEM_DATA_DIR;\n' }, fails: false },
+    { name: 'clean package', files: { 'README.md': 'MemIndex keeps memory.\n', 'NOTICE': 'Claude-Mem attribution\n', 'plugin/x.js': 'process.env.MEMINDEX_DATA_DIR;\n' }, fails: false },
+    { name: 'importer names in the worker bundle', files: { 'plugin/scripts/worker-service.cjs': 'const DB="claude-mem.db",DIR=".claude-mem";\n' }, fails: false },
+    { name: 'old environment name in code', files: { 'plugin/x.js': 'process.env.CLAUDE_MEM_DATA_DIR;\n' }, fails: true },
+    { name: 'old project prefix in code', files: { 'plugin/x.js': 'const project = "cmem_work_root";\n' }, fails: true },
+    { name: 'old data folder outside the importer', files: { 'plugin/x.js': 'join(home, ".claude-mem");\n' }, fails: true },
     { name: 'author handle in a skill', files: { 'plugin/skills/x/patterns.py': 'hello@thedotmack\n' }, fails: true },
     { name: 'old name in user-facing text', files: { 'README.md': 'Formerly claude-mem.\n' }, fails: true },
     { name: 'legacy identifier in prose', files: { 'README.md': 'Set CLAUDE_MEM_DATA_DIR.\n' }, fails: true },
