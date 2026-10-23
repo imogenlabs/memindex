@@ -455,11 +455,16 @@ export class SessionManager {
       session = this.initializeSession(sessionDbId);
     }
 
+    const selectedPromptNumber = promptNumber ?? session.lastPromptNumber;
+    const userPrompt = selectedPromptNumber === session.lastPromptNumber
+      ? session.userPrompt
+      : this.dbManager.getSessionStore().getPromptTextByNumber(sessionDbId, selectedPromptNumber) ?? session.userPrompt;
+
     const message: PendingMessage = {
       type: 'summarize',
-      prompt_number: promptNumber ?? session.lastPromptNumber,
+      prompt_number: selectedPromptNumber,
       last_assistant_message: lastAssistantMessage,
-      user_prompt: session.userPrompt
+      user_prompt: userPrompt
     };
 
     const messageId = this.buffer.enqueue(sessionDbId, message, enqueuedAtEpochMs);

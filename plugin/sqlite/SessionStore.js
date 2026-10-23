@@ -971,7 +971,15 @@ ${N.stack??""}
         AND length(trim(prompt_text)) > 0
       ORDER BY prompt_number DESC, created_at_epoch DESC
       LIMIT 1
-    `).get(i)?.prompt_text??null}createSDKSession(e,t,s,r,i){let o=new Date,a=o.getTime(),E=i?A(i):S,d=ne(s),_=this.db.prepare(`
+    `).get(i)?.prompt_text??null}getPromptTextByNumber(e,t){return this.db.prepare(`
+      SELECT prompt_text
+      FROM user_prompts
+      WHERE session_db_id = ? AND prompt_number = ?
+        AND prompt_text IS NOT NULL
+        AND length(trim(prompt_text)) > 0
+      ORDER BY created_at_epoch DESC
+      LIMIT 1
+    `).get(e,t)?.prompt_text??null}createSDKSession(e,t,s,r,i){let o=new Date,a=o.getTime(),E=i?A(i):S,d=ne(s),_=this.db.prepare(`
       SELECT id, platform_source
       FROM sdk_sessions
       WHERE COALESCE(NULLIF(platform_source, ''), ?) = ?
