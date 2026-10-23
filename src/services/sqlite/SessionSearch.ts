@@ -836,8 +836,6 @@ export class SessionSearch {
       return this.db.prepare(sql).all(...params) as UserPromptSearchResult[];
     }
 
-    // A multi-word query matches prompts containing any of its words, best match first;
-    // a single word (or a query with no usable words) keeps the plain substring match.
     const words = [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 3))];
     const patterns = words.length > 1 ? words : [query];
     const likeOf = (term: string) => `%${term.replace(/[\\%_]/g, '\\$&')}%`;
@@ -852,7 +850,6 @@ export class SessionSearch {
     let rankSql = '';
     if (patterns.length > 1 && orderBy === 'relevance') {
       rankSql = patterns.map(() => "(up.prompt_text LIKE ? ESCAPE '\\')").join(' + ') + ' DESC, ';
-      // the rank placeholders come before LIMIT/OFFSET, after the WHERE ones
     }
     const orderClause = `ORDER BY ${rankSql}${dateOrder}`;
 
