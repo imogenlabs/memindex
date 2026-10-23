@@ -8,9 +8,9 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -79,9 +79,9 @@ jobs:
       MEMINDEX_TEST_CHROMA_POLLUTED_ENV: '1'
       MEMINDEX_CHROMA_PREWARM_TIMEOUT_MS: '600000'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
