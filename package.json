@@ -1,6 +1,6 @@
 {
   "name": "memindex",
-  "version": "13.37.0",
+  "version": "1.0.0",
   "description": "Memory compression system for Claude Code - persist context across sessions",
   "keywords": [
     "claude",
@@ -131,12 +131,12 @@
     "bullmq": "^5.76.6",
     "dompurify": "^3.4.9",
     "express": "^5.2.1",
-    "ioredis": "^5.10.1",
+    "ioredis": "^6.0.0",
     "pg": "^8.20.0",
-    "posthog-node": "^5.36.15",
+    "posthog-node": "^5.56.2",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
-    "shell-quote": "1.11.0",
+    "shell-quote": "1.12.0",
     "zod": "^4.4.3",
     "@derekstride/tree-sitter-sql": "^0.3.11",
     "@tree-sitter-grammars/tree-sitter-lua": "^0.4.1",
