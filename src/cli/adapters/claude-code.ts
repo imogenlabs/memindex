@@ -46,6 +46,7 @@ export const claudeCodeAdapter: PlatformAdapter = {
       toolResponse: r.tool_response ?? failedToolResponse(r),
       toolUseId: typeof r.tool_use_id === 'string' ? r.tool_use_id : undefined,
       transcriptPath: r.transcript_path,
+      lastAssistantMessage: pickStringField(r.last_assistant_message),
       reason: pickStringField(r.reason),
       agentId: pickAgentField(r.agent_id),
       agentType: pickAgentField(r.agent_type),

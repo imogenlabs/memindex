@@ -2614,6 +2614,19 @@ export class SessionStore {
     return result?.prompt_text ?? null;
   }
 
+  getPromptTextByNumber(sessionDbId: number, promptNumber: number): string | null {
+    const result = this.db.prepare(`
+      SELECT prompt_text
+      FROM user_prompts
+      WHERE session_db_id = ? AND prompt_number = ?
+        AND prompt_text IS NOT NULL
+        AND length(trim(prompt_text)) > 0
+      ORDER BY created_at_epoch DESC
+      LIMIT 1
+    `).get(sessionDbId, promptNumber) as { prompt_text: string } | undefined;
+    return result?.prompt_text ?? null;
+  }
+
   createSDKSession(
     contentSessionId: string,
     project: string,

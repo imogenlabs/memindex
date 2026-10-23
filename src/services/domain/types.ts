@@ -48,7 +48,8 @@ export interface ModePrompts {
   continuation_instruction: string;   
 
   summary_instruction: string;        
-  summary_context_label: string;      
+  summary_context_label: string;
+  summary_user_label?: string;      
   summary_format_instruction: string; 
   summary_footer: string;             
 }

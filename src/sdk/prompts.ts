@@ -328,6 +328,10 @@ export function buildSummaryPrompt(session: SDKSession, mode: ModeConfig): strin
     return '';
   })();
 
+  const userSaid = mode.prompts.summary_user_label && session.user_prompt?.trim()
+    ? `${mode.prompts.summary_user_label}\n${session.user_prompt}\n\n`
+    : '';
+
   return `--- ${SUMMARY_MODE_MARKER} ---
 ⚠️ CRITICAL TAG REQUIREMENT — READ CAREFULLY:
 • You MUST wrap your ENTIRE response in <summary>...</summary> tags.
@@ -337,7 +341,7 @@ export function buildSummaryPrompt(session: SDKSession, mode: ModeConfig): strin
 ${mode.prompts.header_summary_checkpoint}
 ${mode.prompts.summary_instruction}
 
-${mode.prompts.summary_context_label}
+${userSaid}${mode.prompts.summary_context_label}
 ${lastAssistantMessage}
 ${hasRedactionMarker(lastAssistantMessage) ? `\n${REDACTION_MARKER_HINT}\n` : ''}
 ${mode.prompts.summary_format_instruction}

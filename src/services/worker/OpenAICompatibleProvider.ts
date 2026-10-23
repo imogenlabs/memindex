@@ -408,7 +408,7 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
 
   private async processSummaryMessage(
     session: ActiveSession,
-    message: { last_assistant_message?: string; prompt_number?: number },
+    message: { last_assistant_message?: string; user_prompt?: string; prompt_number?: number },
     worker: WorkerRef | undefined,
     config: TConfig,
     mode: ModeConfig,
@@ -422,7 +422,7 @@ export abstract class OpenAICompatibleProvider<TConfig extends { apiKey: string;
       id: session.sessionDbId,
       memory_session_id: session.memorySessionId,
       project: session.project,
-      user_prompt: session.userPrompt,
+      user_prompt: message.user_prompt ?? session.userPrompt,
       last_assistant_message: message.last_assistant_message || ''
     }, mode);
     const responseContext = {

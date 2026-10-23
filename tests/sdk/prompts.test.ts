@@ -66,6 +66,25 @@ describe('buildObservationPrompt', () => {
     expect(prompt).toContain('do not infer the literal value or copy the marker itself into generated memory content.');
   });
 
+  it("sends the user's words to the note-writer only when the mode asks for it", () => {
+    const session = {
+      id: 1,
+      memory_session_id: 'memory-session-1',
+      project: '/repo',
+      user_prompt: 'Priya Shah now leads design. Never approve invoices over $5,000 without finance.',
+      last_assistant_message: 'Got it, noted.',
+    };
+
+    const code = buildSummaryPrompt(session, summaryMode);
+    expect(code).not.toContain('Priya Shah');
+
+    const personal = buildSummaryPrompt(session, {
+      prompts: { ...summaryMode.prompts, summary_user_label: 'WHAT THE USER SAID THIS TURN:' },
+    } as any);
+    expect(personal).toContain('WHAT THE USER SAID THIS TURN:\nPriya Shah now leads design.');
+    expect(personal.indexOf('Priya Shah')).toBeLessThan(personal.indexOf('Got it, noted.'));
+  });
+
   it('offers the skip sentinel, not silence, when there is nothing to summarize', () => {
     const prompt = buildSummaryPrompt({
       id: 1,
