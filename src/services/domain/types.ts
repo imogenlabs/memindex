@@ -48,7 +48,9 @@ export interface ModePrompts {
   continuation_instruction: string;   
 
   summary_instruction: string;        
-  summary_context_label: string;      
+  summary_context_label: string;
+  /** When set, the user's message for the turn is sent to the note-writer ahead of the assistant's reply. */
+  summary_user_label?: string;      
   summary_format_instruction: string; 
   summary_footer: string;             
 }

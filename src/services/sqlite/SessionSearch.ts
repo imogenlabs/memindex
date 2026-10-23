@@ -836,14 +836,25 @@ export class SessionSearch {
       return this.db.prepare(sql).all(...params) as UserPromptSearchResult[];
     }
 
-    const escapedQuery = query.replace(/[\\%_]/g, '\\$&');
-    baseConditions.push("up.prompt_text LIKE ? ESCAPE '\\'");
-    params.push(`%${escapedQuery}%`);
+    // A multi-word query matches prompts containing any of its words, best match first;
+    // a single word (or a query with no usable words) keeps the plain substring match.
+    const words = [...new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 3))];
+    const patterns = words.length > 1 ? words : [query];
+    const likeOf = (term: string) => `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+    const matchSql = patterns.map(() => "up.prompt_text LIKE ? ESCAPE '\\'").join(' OR ');
+    baseConditions.push(`(${matchSql})`);
+    params.push(...patterns.map(likeOf));
 
     const whereClause = `WHERE ${baseConditions.join(' AND ')}`;
-    const orderClause = orderBy === 'date_asc'
-      ? 'ORDER BY up.created_at_epoch ASC, up.id ASC'
-      : 'ORDER BY up.created_at_epoch DESC, up.id DESC';
+    const dateOrder = orderBy === 'date_asc'
+      ? 'up.created_at_epoch ASC, up.id ASC'
+      : 'up.created_at_epoch DESC, up.id DESC';
+    let rankSql = '';
+    if (patterns.length > 1 && orderBy === 'relevance') {
+      rankSql = patterns.map(() => "(up.prompt_text LIKE ? ESCAPE '\\')").join(' + ') + ' DESC, ';
+      // the rank placeholders come before LIMIT/OFFSET, after the WHERE ones
+    }
+    const orderClause = `ORDER BY ${rankSql}${dateOrder}`;
 
     const sql = `
       SELECT
@@ -858,6 +869,7 @@ export class SessionSearch {
       LIMIT ? OFFSET ?
     `;
 
+    if (rankSql) params.push(...patterns.map(likeOf));
     params.push(limit, offset);
     return this.db.prepare(sql).all(...params) as UserPromptSearchResult[];
   }
