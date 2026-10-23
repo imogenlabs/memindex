@@ -511,7 +511,7 @@ ${s}
         ${v}
         ${o==="date_asc"?"ORDER BY up.created_at_epoch ASC, up.id ASC":"ORDER BY up.created_at_epoch DESC, up.id DESC"}
         LIMIT ? OFFSET ?
-      `;return n.push(s,i),this.db.prepare(T).all(...n)}let u=[...new Set(e.split(/[^\p{L}\p{N}]+/u).filter(v=>v.length>=3))],d=u.length>1?u:[e],p=v=>`%${v.replace(/[\\%_]/g,"\\$&")}%`,f=d.map(()=>"up.prompt_text LIKE ? ESCAPE '\\'").join(" OR ");l.push(`(${f})`),n.push(...d.map(p));let h=`WHERE ${l.join(" AND ")}`,g=o==="date_asc"?"up.created_at_epoch ASC, up.id ASC":"up.created_at_epoch DESC, up.id DESC",y="";d.length>1&&o==="relevance"&&(y=d.map(()=>"(up.prompt_text LIKE ? ESCAPE '\\')").join(" + ")+" DESC, ");let E=`ORDER BY ${y}${g}`,b=`
+      `;return n.push(s,i),this.db.prepare(T).all(...n)}let u=/\s/.test(e.trim())?[...new Set(e.split(/[^\p{L}\p{N}]+/u).filter(v=>v.length>=3))].slice(0,50):[],d=u.length>1?u:[e],p=v=>`%${v.replace(/[\\%_]/g,"\\$&")}%`,f=d.map(()=>"up.prompt_text LIKE ? ESCAPE '\\'").join(" OR ");l.push(`(${f})`),n.push(...d.map(p));let h=`WHERE ${l.join(" AND ")}`,g=o==="date_asc"?"up.created_at_epoch ASC, up.id ASC":"up.created_at_epoch DESC, up.id DESC",y="";d.length>1&&o==="relevance"&&(y=d.map(()=>"(up.prompt_text LIKE ? ESCAPE '\\')").join(" + ")+" DESC, ");let E=`ORDER BY ${y}${g}`,b=`
       SELECT
         up.*,
         s.project,

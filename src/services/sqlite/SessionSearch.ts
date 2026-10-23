@@ -836,7 +836,9 @@ export class SessionSearch {
       return this.db.prepare(sql).all(...params) as UserPromptSearchResult[];
     }
 
-    const words = [...new Set(query.split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 3))];
+    const words = /\s/.test(query.trim())
+      ? [...new Set(query.split(/[^\p{L}\p{N}]+/u).filter(word => word.length >= 3))].slice(0, 50)
+      : [];
     const patterns = words.length > 1 ? words : [query];
     const likeOf = (term: string) => `%${term.replace(/[\\%_]/g, '\\$&')}%`;
     const matchSql = patterns.map(() => "up.prompt_text LIKE ? ESCAPE '\\'").join(' OR ');

@@ -290,7 +290,7 @@ ${N.stack??""}
         ${m}
         ${o==="date_asc"?"ORDER BY up.created_at_epoch ASC, up.id ASC":"ORDER BY up.created_at_epoch DESC, up.id DESC"}
         LIMIT ? OFFSET ?
-      `;return s.push(r,i),this.db.prepare(U).all(...s)}let _=[...new Set(e.split(/[^\p{L}\p{N}]+/u).filter(m=>m.length>=3))],u=_.length>1?_:[e],l=m=>`%${m.replace(/[\\%_]/g,"\\$&")}%`,p=u.map(()=>"up.prompt_text LIKE ? ESCAPE '\\'").join(" OR ");E.push(`(${p})`),s.push(...u.map(l));let N=`WHERE ${E.join(" AND ")}`,h=o==="date_asc"?"up.created_at_epoch ASC, up.id ASC":"up.created_at_epoch DESC, up.id DESC",g="";u.length>1&&o==="relevance"&&(g=u.map(()=>"(up.prompt_text LIKE ? ESCAPE '\\')").join(" + ")+" DESC, ");let R=`ORDER BY ${g}${h}`,O=`
+      `;return s.push(r,i),this.db.prepare(U).all(...s)}let _=/\s/.test(e.trim())?[...new Set(e.split(/[^\p{L}\p{N}]+/u).filter(m=>m.length>=3))].slice(0,50):[],u=_.length>1?_:[e],l=m=>`%${m.replace(/[\\%_]/g,"\\$&")}%`,p=u.map(()=>"up.prompt_text LIKE ? ESCAPE '\\'").join(" OR ");E.push(`(${p})`),s.push(...u.map(l));let N=`WHERE ${E.join(" AND ")}`,h=o==="date_asc"?"up.created_at_epoch ASC, up.id ASC":"up.created_at_epoch DESC, up.id DESC",g="";u.length>1&&o==="relevance"&&(g=u.map(()=>"(up.prompt_text LIKE ? ESCAPE '\\')").join(" + ")+" DESC, ");let R=`ORDER BY ${g}${h}`,O=`
       SELECT
         up.*,
         s.project,
