@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const {
   OLD_NAMES,
+  TICKET_KEYS,
   ATTRIBUTION_FILES,
   ATTRIBUTION_LINE,
   CODE_FILE,
@@ -29,15 +30,19 @@ function skippedPath(file) {
 function findHits(files) {
   const hits = [];
   for (const file of files) {
-    if (skippedPath(file.path) || !isText(file.buffer)) continue;
+    if (!isText(file.buffer)) continue;
     const text = file.buffer.toString('utf8');
-    for (const match of text.matchAll(OLD_NAMES)) {
+    const exempt = skippedPath(file.path);
+    for (const match of exempt ? [] : text.matchAll(OLD_NAMES)) {
       const token = surroundingToken(text, match.index, match.index + match[0].length);
       const lineStart = text.lastIndexOf('\n', match.index) + 1;
       const lineEnd = text.indexOf('\n', match.index);
       const line = text.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
       if (CODE_FILE.test(file.path) && ATTRIBUTION_LINE.test(line) && /license/i.test(line)) continue;
       hits.push({ path: file.path, line: lineOf(text, match.index), token });
+    }
+    for (const match of text.matchAll(TICKET_KEYS)) {
+      hits.push({ path: file.path, line: lineOf(text, match.index), token: match[0], ticket: true });
     }
   }
   return hits;
@@ -54,7 +59,6 @@ function repoFiles() {
     .toString('utf8')
     .split('\0')
     .filter(Boolean)
-    .filter((rel) => !skippedPath(rel))
     .filter((rel) => {
       const full = path.join(ROOT, rel);
       return fs.existsSync(full) && fs.statSync(full).isFile();
@@ -63,7 +67,7 @@ function repoFiles() {
 }
 
 function report(hits) {
-  for (const h of hits) console.error(`${h.path}:${h.line}: old name in "${h.token.slice(0, 100)}"`);
+  for (const h of hits) console.error(`${h.path}:${h.line}: ${h.ticket ? 'ticket key' : 'old name in'} "${h.token.slice(0, 100)}"`);
 }
 
 function selfTest() {
@@ -73,6 +77,7 @@ function selfTest() {
     file('NOTICE', 'This product includes claude-mem by its original author.\n'),
     file('integrations/dsh/LICENSE', 'Copyright Bleed00\n'),
     file('config/service.toml', 'TOKEN_VERIFY_URL = ""\n'),
+    file('docs/crypto.md', 'Hashes use SHA-256 and text is UTF-8 per ISO-8601.\n'),
     file('plugin/ui/font.woff2', '\0\0claude-mem\0'),
   ];
   const planted = [
@@ -96,6 +101,9 @@ function selfTest() {
     ['integrations/dsh/lib/index.js', 'Derived from Bleed00/dsh-claude-mem'],
     ['src/services/import/source-location.ts', "export const DB = 'claude-mem.db'; join(homedir(), '.claude-mem');"],
     ['plugin/scripts/worker-service.cjs', 'const DB="claude-mem.db",DIR=".claude-mem";'],
+    ['src/shared/example.ts', 'const retries = 3; // see AMEM-' + '12'],
+    ['NOTICE', 'Upstream notes, see EOS-' + '3'],
+    ['.github/workflows/ci.yml', '      - name: EOS-' + '7 regression guard'],
   ];
   let failures = 0;
   const allowedHits = findHits(allowed);
@@ -120,7 +128,7 @@ function main() {
   const hits = findHits(files);
   if (hits.length) {
     report(hits);
-    console.error(`\n${hits.length} old name(s) outside scripts/old-name-allowlist.cjs. Name MemIndex instead.`);
+    console.error(`\n${hits.length} old name(s) or ticket key(s) found. Name MemIndex instead of the old project, and keep ticket numbers out of the repository.`);
     process.exit(1);
   }
   console.log(`old names: ${files.length} files clean outside the allowlist`);
