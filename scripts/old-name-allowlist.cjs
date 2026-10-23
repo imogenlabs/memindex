@@ -2,6 +2,8 @@
 
 const OLD_NAMES = /thedotmack|claude[-_]?mem(?!ory)|claudemem|(?<![A-Za-z0-9])cmem(?![a-z])|alex ?newman|bleed00|dsh-claude/gi;
 
+const TICKET_KEYS = /(?<![A-Za-z0-9])(?:AMEM|EOS|INFRA|SITE|HLCE|HLMOB|MOB|EBS|EA|NOVAI|TMPL|KEEN|STICK|NH|AGTPL|MPAC|LMCBD|CCL)-\d+(?![A-Za-z0-9])/g;
+
 const ATTRIBUTION_FILES = [
   /^NOTICE$/,
   /^LICENSE$/,
@@ -31,6 +33,7 @@ function surroundingToken(text, start, end) {
 
 module.exports = {
   OLD_NAMES,
+  TICKET_KEYS,
   ATTRIBUTION_FILES,
   ATTRIBUTION_LINE,
   CODE_FILE,
