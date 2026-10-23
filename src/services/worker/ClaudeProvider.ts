@@ -853,7 +853,7 @@ export class ClaudeProvider {
           id: session.sessionDbId,
           memory_session_id: session.memorySessionId,
           project: session.project,
-          user_prompt: session.userPrompt,
+          user_prompt: message.user_prompt ?? session.userPrompt,
           last_assistant_message: message.last_assistant_message || ''
         }, mode);
         activeResponseContext.current = {

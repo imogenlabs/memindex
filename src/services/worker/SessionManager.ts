@@ -458,7 +458,8 @@ export class SessionManager {
     const message: PendingMessage = {
       type: 'summarize',
       prompt_number: promptNumber ?? session.lastPromptNumber,
-      last_assistant_message: lastAssistantMessage
+      last_assistant_message: lastAssistantMessage,
+      user_prompt: session.userPrompt
     };
 
     const messageId = this.buffer.enqueue(sessionDbId, message, enqueuedAtEpochMs);

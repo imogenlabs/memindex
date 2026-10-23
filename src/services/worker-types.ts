@@ -74,6 +74,7 @@ export interface PendingMessage {
   prompt_number?: number;
   cwd?: string;
   last_assistant_message?: string;
+  user_prompt?: string;
   agentId?: string;
   agentType?: string;
   toolUseId?: string;
