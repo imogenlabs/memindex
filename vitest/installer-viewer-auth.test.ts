@@ -22,7 +22,7 @@ vi.mock('@clack/prompts', async importOriginal => {
 vi.mock('../src/npx-cli/banner', () => ({ playBanner: async () => {} }));
 vi.mock('../src/npx-cli/utils/paths', async importOriginal => ({
   ...await importOriginal<typeof import('../src/npx-cli/utils/paths')>(),
-  readPluginVersion: () => '13.37.0',
+  readPluginVersion: () => '1.0.0',
 }));
 
 const priorTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');

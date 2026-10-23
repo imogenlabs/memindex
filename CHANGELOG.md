@@ -1,6 +1,6 @@
 # Changelog
 
-## [13.37.0] — First MemIndex release
+## [1.0.0] — First MemIndex release
 
 MemIndex remembers what an agent did, so later sessions can find its work,
 decisions and discoveries. This release line starts with MemIndex; the inherited

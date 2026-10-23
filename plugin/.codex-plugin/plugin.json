@@ -1,6 +1,6 @@
 {
   "name": "memindex",
-  "version": "13.37.0",
+  "version": "1.0.0",
   "description": "Memory compression system for Claude Code - persist context across sessions",
   "author": {
     "name": "Imogen Labs",

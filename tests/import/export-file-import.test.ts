@@ -122,7 +122,7 @@ describe('export files that are refused', () => {
 
   it('accepts a header with fields it does not know', () => {
     const file = join(root, 'extra.jsonl');
-    writeFileSync(file, JSON.stringify({ format: 'memindex-export', version: 1, app_version: '13.37.0', counts: {} }));
+    writeFileSync(file, JSON.stringify({ format: 'memindex-export', version: 1, app_version: '1.0.0', counts: {} }));
     expect(readExportFile(file).exportVersion).toBe(1);
   });
 });
