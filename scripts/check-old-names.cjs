@@ -30,9 +30,10 @@ function skippedPath(file) {
 function findHits(files) {
   const hits = [];
   for (const file of files) {
-    if (skippedPath(file.path) || !isText(file.buffer)) continue;
+    if (!isText(file.buffer)) continue;
     const text = file.buffer.toString('utf8');
-    for (const match of text.matchAll(OLD_NAMES)) {
+    const exempt = skippedPath(file.path);
+    for (const match of exempt ? [] : text.matchAll(OLD_NAMES)) {
       const token = surroundingToken(text, match.index, match.index + match[0].length);
       const lineStart = text.lastIndexOf('\n', match.index) + 1;
       const lineEnd = text.indexOf('\n', match.index);
@@ -58,7 +59,6 @@ function repoFiles() {
     .toString('utf8')
     .split('\0')
     .filter(Boolean)
-    .filter((rel) => !skippedPath(rel))
     .filter((rel) => {
       const full = path.join(ROOT, rel);
       return fs.existsSync(full) && fs.statSync(full).isFile();
@@ -102,6 +102,7 @@ function selfTest() {
     ['src/services/import/source-location.ts', "export const DB = 'claude-mem.db'; join(homedir(), '.claude-mem');"],
     ['plugin/scripts/worker-service.cjs', 'const DB="claude-mem.db",DIR=".claude-mem";'],
     ['src/shared/example.ts', 'const retries = 3; // see AMEM-' + '12'],
+    ['NOTICE', 'Upstream notes, see EOS-' + '3'],
     ['.github/workflows/ci.yml', '      - name: EOS-' + '7 regression guard'],
   ];
   let failures = 0;
