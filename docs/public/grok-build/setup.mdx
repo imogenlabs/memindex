@@ -1,0 +1,119 @@
+---
+title: "Grok Build Setup"
+description: "Remember and search your Grok Build work across sessions with MemIndex"
+---
+
+# Grok Build Setup
+
+MemIndex remembers the work you do in Grok Build and makes it searchable in later sessions. This guide is for xAI's terminal coding agent, the `grok` CLI.
+
+## Prerequisites
+
+- [Grok Build](https://docs.x.ai/build) installed and authenticated
+- Node.js 20.12 or newer
+- Access to an observation provider; the installer helps you configure it
+
+## Installation
+
+### Step 1: Install MemIndex
+
+```sh
+npx memindex install --ide grok
+```
+
+Choose an observation provider when prompted. MemIndex uses that provider to turn session activity into short, searchable notes.
+
+The installer writes MemIndex's hooks to `~/.grok/hooks/memindex.json` and registers the `mcp-search` MCP server in `~/.grok/config.toml`. It keeps your other hooks, servers and settings.
+
+Grok uses `~/.grok` by default. If you use `GROK_HOME`, keep it set to the same directory when installing, running Grok, checking status or uninstalling:
+
+```sh
+GROK_HOME=/path/to/grok-home npx memindex install --ide grok
+```
+
+### Step 2: Check the installation
+
+```sh
+npx memindex grok status
+npx memindex status
+```
+
+The first command checks the Grok integration. The second checks the MemIndex worker. Open the viewer using the link MemIndex prints.
+
+### Step 3: Start a new Grok session
+
+Restart Grok after installation. In Grok, use `/hooks-list` to check that MemIndex's hooks are loaded. MemIndex installs user hooks; Grok's `/hooks-trust` requirement applies to project hooks in `.grok/hooks/`.
+
+Use `/mcps` to check the `mcp-search` server. You can also check connectivity from a terminal:
+
+```sh
+grok mcp doctor mcp-search
+```
+
+When Grok connects to `mcp-search` at startup, MemIndex brings recent project memory into the new session automatically. Keep the server enabled for both startup context and search.
+
+Ask Grok to use MemIndex's search tools to find previous work on this project. A new installation has no history yet: run a session that reads or changes project files, let MemIndex process it, then start another session in the same project.
+
+## What gets captured
+
+MemIndex records your prompts, tool names, inputs and the result fields Grok supplies. Events are grouped by session and project directory. Grok sometimes reports only a tool's status rather than its full output.
+
+Summary hooks are installed, but a summary needs the host to supply its last assistant message. Grok may omit that message, so sessions can have observations without a summary.
+
+| Grok event | Purpose |
+|---|---|
+| `SessionStart` | Run the MemIndex startup hook |
+| `UserPromptSubmit` | Register the session and prompt |
+| `PostToolUse` | Capture the tool call and available result fields |
+| `PostToolUseFailure` | Capture a failed tool call when Grok emits this event |
+| `Stop` | Summarize when the host supplies its last assistant message |
+| `PreCompact` | Summarize before compaction when the host supplies its last assistant message |
+| `SessionEnd` | Finish the session |
+
+## Using Claude Code and Grok together
+
+You can install MemIndex for both agents. Grok can discover Claude Code plugins automatically. When Grok runs MemIndex's inherited Claude hooks, those hooks skip Grok events; the Grok hooks record them once. Claude Code continues to use its own hooks.
+
+Both agents use the same MemIndex memory store unless you set `MEMINDEX_DATA_DIR` to a different directory.
+
+## Troubleshooting
+
+### No observations appear
+
+1. Run `npx memindex grok status` and `npx memindex status`.
+2. Check `/hooks-list` in Grok. If you copied hooks into a project, review them and use `/hooks-trust` there.
+3. Confirm your observation provider is configured and available.
+4. Run a tool in the project and allow time for the worker to process it. Open the viewer to check the session.
+
+To refresh the Grok integration after MemIndex is installed:
+
+```sh
+npx memindex grok install
+```
+
+### Search tools are missing
+
+Run `grok mcp doctor mcp-search`. MemIndex registers its server under `[mcp_servers.mcp-search]` in Grok's `config.toml`.
+
+Check for a project `.grok/config.toml` that defines a different `mcp-search` server. Grok gives project configuration priority over user configuration. Restart Grok after correcting the configuration.
+
+### No project memory appears at startup
+
+Check that `mcp-search` is enabled and connected, then start a new Grok session in the project that has saved observations. Startup memory arrives through the MCP connection.
+
+### The worker is not running
+
+```sh
+npx memindex start
+npx memindex logs
+```
+
+## Uninstalling
+
+```sh
+npx memindex grok uninstall
+```
+
+This removes MemIndex's Grok hooks and MCP registration, preserving your other Grok configuration and saved memory. Restart Grok afterwards.
+
+See xAI's [hooks reference](https://docs.x.ai/build/features/hooks) and [MCP server reference](https://docs.x.ai/build/features/mcp-servers) for Grok's hook trust and server configuration.

@@ -73,6 +73,15 @@ export async function hookCommand(rawPlatform: string, event: string, options: H
   resetWorkerUnreachableState();
   setActiveHookType(event);
 
+  // Grok auto-discovers Claude plugins as well as its native hooks. Its runner
+  // stamps GROK_HOOK_EVENT on both invocations; only the native Grok adapter
+  // may record them. Skip before reading stdin or initializing a session so
+  // installing both integrations cannot create duplicate observations/prompts.
+  if (platform === 'claude-code' && process.env.GROK_HOOK_EVENT) {
+    await exitGraceful(options);
+    return HOOK_EXIT_CODES.SUCCESS;
+  }
+
   if (isToolHookDisabledByEnv(event)) {
     const adapter = getPlatformAdapter(platform);
     emitModelContext(adapter, buildNoOpResult(event));

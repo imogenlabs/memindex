@@ -4,7 +4,7 @@ Persistent memory for coding agents.
 
 Your agent forgets everything when a session ends. MemIndex remembers it. It watches what the agent does, writes short notes about the work, and brings the right ones back at the start of the next session. Decisions, fixes and dead ends carry over, so you stop explaining the same project twice.
 
-It works with Claude Code and Codex.
+It works with Claude Code, Codex and Grok Build.
 
 ## Install
 
@@ -18,6 +18,9 @@ use `npx memindex@latest install --ide claude-code` or
 `npx memindex@latest install --ide codex-cli`. Restart your agent after installing.
 Use `npx memindex doctor` to check the installation and `npx memindex --help`
 for the other supported integrations and commands.
+
+For xAI's `grok` CLI, use `npx memindex@latest install --ide grok`.
+See the [Grok Build setup guide](docs/public/grok-build/setup.mdx).
 
 Windows installs launch Claude Code hooks without a Bash window. To refresh an
 existing installation, run `npx memindex repair`, then restart Claude Code.
@@ -55,7 +58,7 @@ The key is stored with owner-only permissions. This protects the HTTP interface;
 - Node.js 20.12 or newer
 - Bun (installed automatically if missing)
 - uv, for the vector store (installed automatically if missing)
-- Claude Code with plugin support, or Codex
+- Claude Code with plugin support, Codex, or Grok Build
 
 ## Development
 

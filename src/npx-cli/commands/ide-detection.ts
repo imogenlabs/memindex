@@ -5,6 +5,7 @@ import { join } from 'path';
 import { IS_WINDOWS } from '../utils/paths.js';
 import { t3CodeSettingsPath } from '../../services/integrations/T3CodeInstaller.js';
 import { hermesHome } from '../../services/integrations/HermesInstaller.js';
+import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 
 export interface IDEInfo {
   id: string;
@@ -24,9 +25,10 @@ function isCommandInPath(command: string): boolean {
       execFileSync('where.exe', [command], {
         stdio: 'ignore',
         windowsHide: true,
+        env: sanitizeEnv(process.env),
       });
     } else {
-      execFileSync('which', [command], { stdio: 'ignore' });
+      execFileSync('which', [command], { stdio: 'ignore', env: sanitizeEnv(process.env) });
     }
     return true;
   } catch (error: unknown) {
@@ -99,6 +101,12 @@ export function detectInstalledIDEs(): IDEInfo[] {
       id: 'cursor',
       label: 'Cursor',
       detected: existsSync(join(home, '.cursor')),
+      hint: 'hooks + MCP integration',
+    },
+    {
+      id: 'grok',
+      label: 'Grok Build',
+      detected: existsSync(process.env.GROK_HOME || join(home, '.grok')) || isCommandInPath('grok'),
       hint: 'hooks + MCP integration',
     },
     {
