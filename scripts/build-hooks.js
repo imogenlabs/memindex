@@ -605,6 +605,19 @@ async function buildHooks() {
       );
     }
 
+    console.log('\n🔧 Building Windows hook launcher...');
+    await build({
+      entryPoints: ['src/build/windows-hook-launcher-entry.ts'],
+      bundle: true,
+      platform: 'node',
+      target: 'node18',
+      format: 'cjs',
+      outfile: `${hooksDir}/windows-hook-launcher.cjs`,
+      minify: true,
+      logLevel: 'error',
+    });
+    assertBundleIntegrity(`${hooksDir}/windows-hook-launcher.cjs`);
+
     console.log(`\n🔧 Building NPX CLI...`);
     const npxCliOutDir = 'dist/npx-cli';
     if (!fs.existsSync(npxCliOutDir)) {
@@ -744,6 +757,7 @@ async function buildHooks() {
       'plugin/hooks/qoder-hooks.json',
       'plugin/hooks/qoder-repo-hooks.json',
       'plugin/scripts/bun-runner.js',
+      'plugin/scripts/windows-hook-launcher.cjs',
       'plugin/sqlite/SessionStore.js',
       'plugin/sqlite/observations/files.js',
       'plugin/.claude-plugin/plugin.json',
