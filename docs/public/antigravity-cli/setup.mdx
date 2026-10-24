@@ -1,0 +1,43 @@
+---
+title: Antigravity CLI
+description: Install persistent memory for Antigravity CLI with agy.
+---
+
+Install MemIndex as an Antigravity CLI plugin to add memory search, automatic
+session capture, and memory skills. You need Node.js 20.12 or later and Bun
+1.1.31 or later on your PATH.
+
+## Install
+
+From a MemIndex source checkout or extracted npm package, install the bundled
+plugin directory:
+
+```sh
+agy plugin validate ./plugin
+agy plugin install ./plugin
+agy plugin list
+```
+
+Use the `plugin` directory, which contains the native Antigravity manifest.
+Installation registers hooks, the `mcp-search` server, and skills together.
+There is no `hooks.json` to edit by hand.
+
+Restart `agy`, then open `/hooks` and `/mcp` to inspect the installed hooks and
+memory tools. The first context hook prepares MemIndex's runtime dependencies.
+Google sign-in is required to start an Antigravity session.
+
+This installation uses agy's local-plugin support. It does not establish a
+listing in Google's curated marketplace.
+
+## Uninstall
+
+```sh
+agy plugin uninstall memindex
+agy plugin list
+```
+
+Uninstall removes the plugin registration and its staged files. MemIndex's
+stored memories remain in its data directory.
+
+For the native file layout and isolated validation procedure, see
+[the plugin schema reference](../../antigravity-plugin.md).

@@ -117,7 +117,7 @@ function selfTest() {
     }
   }
   const found = new Set(shippedFiles().map((f) => f.path));
-  for (const must of ['package.json', 'plugin/skills/mem-search/SKILL.md', 'integrations/cowork/hooks/hooks.json', 'integrations/cursor/skills/agent-cost-report/SKILL.md']) {
+  for (const must of ['package.json', 'plugin/plugin.json', 'plugin/hooks.json', 'plugin/mcp_config.json', 'plugin/skills/mem-search/SKILL.md', 'integrations/cowork/hooks/hooks.json', 'integrations/cursor/skills/agent-cost-report/SKILL.md']) {
     if (!found.has(must)) {
       console.error(`self-test: file discovery missed ${must}`);
       failures++;
