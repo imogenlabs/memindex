@@ -122,9 +122,3 @@ Root files are kept for these purposes:
 
 `.git/` is Git's local metadata and `node_modules/` holds installed dependencies;
 neither is tracked product source. Build output such as `dist/` is generated.
-
-## License
-
-Apache License 2.0. See [LICENSE](LICENSE).
-
-MemIndex includes code from another Apache 2.0 project. Its copyright notice is kept in [NOTICE](NOTICE), as the license requires.
