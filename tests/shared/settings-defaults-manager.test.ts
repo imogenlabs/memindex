@@ -696,6 +696,38 @@ describe('SettingsDefaultsManager', () => {
         expect((result as Record<string, unknown>).UNKNOWN_KEY).toBeUndefined();
       });
 
+      it('loads an old settings file that still holds the removed Grok Bot and CCS Align keys', () => {
+        const removed = {
+          MEMINDEX_GROK_BOT_AWARENESS_ENABLED: 'true',
+          MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: '11111111-2222-4333-8444-555555555555',
+          MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES: 'decision,bugfix',
+          MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS: '',
+          MEMINDEX_GROK_BOT_INJECT_ENABLED: true,
+          MEMINDEX_GROK_BOT_INJECT_AGENT_IDS: '*',
+          MEMINDEX_GROK_BOT_INJECT_TIER: 'episode',
+          MEMINDEX_GROK_BOT_INJECT_WINDOW: 80,
+          MEMINDEX_GROK_BOT_INJECT_FALLBACK: 'house',
+          MEMINDEX_GROK_BOT_INJECT_PLATFORM_SOURCE: '',
+          MEMINDEX_GROK_BOT_INJECT_PROJECTS_BY_AGENT: '',
+          MEMINDEX_GROK_BOT_INJECT_MAX_LINE_CHARS: '160',
+          MEMINDEX_GROK_BOT_INJECT_DEBOUNCE_MS: '1500',
+          MEMINDEX_GROK_BOT_INJECT_STANDING_LINE: '',
+          MEMINDEX_CCS_ALIGN_ENABLED: 'true',
+          MEMINDEX_CCS_ALIGN_VIEWER_IDS: 'ccs-align',
+          MEMINDEX_CCS_ALIGN_TRIGGER_TYPES: 'decision',
+          MEMINDEX_CCS_ALIGN_PATCH_SHADOWS: 'false',
+        };
+        const content = JSON.stringify({ ...removed, MEMINDEX_MODEL: 'kept-model', MEMINDEX_WORKER_PORT: '41234' }, null, 2);
+        writeFileSync(settingsPath, content);
+
+        const { value: result, warnings } = captureWarnings(() => SettingsDefaultsManager.loadFromFile(settingsPath, false));
+
+        expect(warnings).toEqual([]);
+        expect(result).toEqual({ ...SettingsDefaultsManager.getAllDefaults(), MEMINDEX_MODEL: 'kept-model', MEMINDEX_WORKER_PORT: '41234' });
+        for (const key of Object.keys(removed)) expect(result).not.toHaveProperty(key);
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(content);
+      });
+
       it('should handle file with BOM', () => {
         const bom = '\uFEFF';
         const settings = { MEMINDEX_MODEL: 'bom-model' };
@@ -780,19 +812,11 @@ describe('SettingsDefaultsManager', () => {
 
       expect(defaults.MEMINDEX_DATA_DIR).toBeDefined();
       expect(defaults.MEMINDEX_LOG_LEVEL).toBeDefined();
-      expect(Object.keys(defaults).some(key => /TELEGRAM|GROK_BOT_WEBHOOK/.test(key))).toBe(false);
+      expect(Object.keys(defaults).some(key => /TELEGRAM|GROK_BOT_|CCS_ALIGN_/.test(key))).toBe(false);
     });
 
     it('MEMINDEX_CLAUDE_CONFIG_DIR defaults to empty string', () => {
       expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_CLAUDE_CONFIG_DIR).toBe('');
-    });
-
-    it('Grok-bot/CCS integrations default off with an empty awareness ID list', () => {
-      const defaults = SettingsDefaultsManager.getAllDefaults();
-      expect(defaults.MEMINDEX_GROK_BOT_AWARENESS_ENABLED).toBe('false');
-      expect(defaults.MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS).toBe('');
-      expect(defaults.MEMINDEX_GROK_BOT_INJECT_ENABLED).toBe('false');
-      expect(defaults.MEMINDEX_CCS_ALIGN_ENABLED).toBe('false');
     });
 
     it('a fresh install has no retired sync settings', () => {

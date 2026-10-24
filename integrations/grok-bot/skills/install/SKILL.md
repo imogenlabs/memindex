@@ -21,7 +21,6 @@ Do **not** pass `--provider host` unless you want the loopback shim. With no `--
 - Transcript watcher per Grok Bot agent (`platformSource=grok-bot`)
 - Observer: your Anthropic plan (`--provider claude`), or `--provider gemini` / `--provider openrouter` with your own API key
 - MCP `session_start_context` at the start of a real task
-- Live INDEX into `agents/<uuid>/memory/log/zz-memindex-inject.md` (disable with `MEMINDEX_GROK_BOT_INJECT_ENABLED=false`)
 
 No xAI key. No Claude CLI.
 

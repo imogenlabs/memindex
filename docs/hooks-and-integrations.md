@@ -1065,12 +1065,6 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   - Capture: user messages, assistant text, tool use and tool results from the transcript files. Grok Bot has no hooks.
   - Plugin package `integrations/grok-bot` installs from the plugin store as `memindex-grok-bot`.
   - It holds `mcp.json` (servers `memindex-local` and `memindex-remote`) and the skills `install`, `host-observer`, `mem-search`, `agent-cost-report`.
-  - Optional index writer (`MEMINDEX_GROK_BOT_INJECT_ENABLED`, default `false`): writes `agents/<id>/memory/log/zz-memindex-inject.md`.
-  - Index writer settings: `MEMINDEX_GROK_BOT_INJECT_AGENT_IDS` (`*`), `_TIER` (`episode`), `_WINDOW` (80), `_FALLBACK` (`house`), `_PLATFORM_SOURCE` (empty), `_PROJECTS_BY_AGENT` (empty), `_MAX_LINE_CHARS` (160, maximum 480), `_DEBOUNCE_MS` (1500), `_STANDING_LINE` (empty).
-  - Optional awareness push (`MEMINDEX_GROK_BOT_AWARENESS_ENABLED`, default `false`): appends lines to `agents/<id>/memory/log/<YYYY-MM>.md`.
-  - It writes only for the agent IDs in `MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS`.
-  - Awareness defaults: `_TRIGGER_TYPES` is `decision,bugfix,security_alert,sensitive`. `_TRIGGER_CONCEPTS` is empty.
-  - Neither feature writes `profile.md`.
 - **Related:** 8.15.
 
 ### 7.16 Cowork

@@ -101,6 +101,9 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
       MEMINDEX_TELEGRAM_WRAPUP_ROUTES: '{"project":{"bot_token":"removed-route-token"}}',
       MEMINDEX_GROK_BOT_WEBHOOK_URL: 'https://removed.example/hook?token=old',
       MEMINDEX_GROK_BOT_WEBHOOK_SECRET: 'removed-webhook-token',
+      MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS: 'removed-awareness-seat',
+      MEMINDEX_GROK_BOT_INJECT_STANDING_LINE: 'removed-inject-line',
+      MEMINDEX_CCS_ALIGN_VIEWER_IDS: 'removed-ccs-viewer',
     };
     writeFileSync(settingsPath, JSON.stringify({
       ...secrets,

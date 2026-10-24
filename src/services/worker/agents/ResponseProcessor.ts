@@ -12,8 +12,6 @@ import {
   previewOutput,
 } from '../../../sdk/output-classifier.js';
 import { updateCursorContextForProject } from '../../integrations/CursorHooksInstaller.js';
-import { notifyGrokBotAwareness } from '../../integrations/GrokBotAwarenessPusher.js';
-import { notifyGrokBotIndex } from '../../integrations/GrokBotIndexWriter.js';
 import { updateFolderClaudeMdFiles } from '../../../utils/claude-md-utils.js';
 import { getWorkerPort } from '../../../shared/worker-utils.js';
 import { recordObserverFailure, recordObserverSuccess } from '../../../shared/observer-health.js';
@@ -720,18 +718,6 @@ export async function processAgentResponse(
     });
   }
 
-  const fresh = freshlyStoredObservations(labeledObservations, result);
-
-  void notifyGrokBotAwareness({
-    observations: fresh.observations,
-    observationIds: fresh.observationIds,
-    project: context.project,
-    memorySessionId: registeredMemorySessionId,
-    agentId: context.pendingAgentId,
-  });
-
-  notifyGrokBotIndex();
-
   await syncAndBroadcastObservations(
     labeledObservations,
     result,
@@ -825,23 +811,6 @@ export function attachObservationFilesToSummary(
 function firstStoredObservationId(result: StorageResult): number | undefined {
   const freshIndex = result.mergedIntoExisting?.findIndex(merged => !merged) ?? 0;
   return result.observationIds[freshIndex >= 0 ? freshIndex : 0];
-}
-
-function freshlyStoredObservations<T>(
-  observations: T[],
-  result: StorageResult,
-): { observations: T[]; observationIds: number[] } {
-  if (!result.mergedIntoExisting?.some(Boolean)) {
-    return { observations, observationIds: result.observationIds };
-  }
-  const freshObservations: T[] = [];
-  const freshIds: number[] = [];
-  result.observationIds.forEach((id, index) => {
-    if (result.mergedIntoExisting?.[index]) return;
-    freshObservations.push(observations[index]);
-    freshIds.push(id);
-  });
-  return { observations: freshObservations, observationIds: freshIds };
 }
 
 async function syncAndBroadcastObservations(

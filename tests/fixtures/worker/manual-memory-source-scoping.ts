@@ -40,7 +40,6 @@ mock.module(source('services/sync/ChromaMcpManager.ts'), () => ({
     },
   }) },
 }));
-mock.module(source('services/integrations/GrokBotIndexWriter.ts'), () => ({ notifyGrokBotIndex() {} }));
 
 const { SessionStore } = await import(source('services/sqlite/SessionStore.ts'));
 const { SessionSearch } = await import(source('services/sqlite/SessionSearch.ts'));

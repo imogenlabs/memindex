@@ -1,7 +1,6 @@
 import type { DatabaseManager } from '../worker/DatabaseManager.js';
 import '../sqlite/manual-session.js';
 import { logger } from '../../utils/logger.js';
-import { notifyGrokBotIndex } from '../integrations/GrokBotIndexWriter.js';
 
 export interface SaveMemoryInput {
   text: string;
@@ -40,7 +39,6 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   };
   const result = store.storeObservation(sessionId, project, observation, 0, 0);
   logger.info('HTTP', 'Manual observation saved', { id: result.id, project, title: observation.title });
-  notifyGrokBotIndex();
   if (!result.mergedIntoExisting) dbManager.getChromaSync()?.syncObservation(result.id, sessionId, project, observation, 0, result.createdAtEpoch, platformSource).catch(error => {
       logger.error('CHROMA', 'Manual memory sync failed', { id: result.id }, error as Error);
     });

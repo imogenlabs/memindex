@@ -5,7 +5,6 @@ import { join } from 'path';
 import { loadTranscriptWatchConfig } from '../../src/services/transcripts/config.js';
 import { loadWatchState } from '../../src/services/transcripts/state.js';
 import { installGrokBotIntegration } from '../../src/services/integrations/GrokBotInstaller.js';
-import { loadGrokBotIndexConfig, projectsForAgent } from '../../src/services/integrations/GrokBotIndexWriter.js';
 import { stripLegacyTranscriptWatchContexts } from '../../src/services/integrations/CodexCliInstaller.js';
 
 describe('BOM-prefixed transcript JSON documents', () => {
@@ -35,12 +34,6 @@ describe('BOM-prefixed transcript JSON documents', () => {
     expect(installGrokBotIntegration(configPath, workspaceRoot)).toBe(0);
     const written = JSON.parse(readFileSync(configPath, 'utf-8')) as { watches: Array<{ name: string }> };
     expect(written.watches.map(watch => watch.name)).toEqual(['cursor', 'grok-bot']);
-  });
-  it('maps a Grok Bot seat to the project its BOM config names', () => {
-    const agentId = '11111111-2222-4333-8444-555555555555';
-    const watchConfigFile = file({ watches: [{ name: 'grok-bot', agentId, project: 'memindex_work_custom' }] }, true);
-    const cfg = loadGrokBotIndexConfig(file({}, false), { MEMINDEX_TRANSCRIPTS_CONFIG_PATH: watchConfigFile });
-    expect(projectsForAgent(cfg, agentId, 'Seat')).toEqual(['memindex_work_custom']);
   });
   it('lets the Codex installer strip the legacy AGENTS.md context from a BOM config', () => {
     const legacyContext = { mode: 'agents', updateOn: ['session_start', 'session_end'] };
