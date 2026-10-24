@@ -590,6 +590,23 @@ describe('local memory snapshots', () => {
     expect(service.list()).toHaveLength(0);
   });
 
+  it('MEMINDEX_SNAPSHOT_ENABLED=false in settings turns automatic snapshots off', async () => {
+    openMemory(join(dataDir, 'memindex.db')).close();
+    writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ MEMINDEX_SNAPSHOT_ENABLED: 'false' }));
+    const previous = process.env.MEMINDEX_SNAPSHOT_ENABLED;
+    delete process.env.MEMINDEX_SNAPSHOT_ENABLED;
+    try {
+      service = new SnapshotService({ dataDir, intervalHours: 0.00001 });
+      service.start();
+      await Bun.sleep(80);
+      expect(service.list()).toHaveLength(0);
+    } finally {
+      await service.stop();
+      if (previous === undefined) delete process.env.MEMINDEX_SNAPSHOT_ENABLED;
+      else process.env.MEMINDEX_SNAPSHOT_ENABLED = previous;
+    }
+  });
+
   it.each([0, -1, NaN])('uses the default interval for invalid setting %s', async interval => {
     openMemory(join(dataDir, 'memindex.db')).close();
     writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ MEMINDEX_SNAPSHOT_INTERVAL_HOURS: String(interval) }));

@@ -12,6 +12,7 @@ import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { verifyWorkerPidFileOwnership, type PidInfo } from '../../supervisor/process-registry.js';
 import { CHROMA_RESTORE_MARKER } from '../sync/ChromaSyncState.js';
 import { logger } from '../../utils/logger.js';
+import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 import { LATEST_SCHEMA_VERSION, readSchemaWriterStamp } from '../sqlite/connection.js';
 
 const MAIN_TABLES = ['sdk_sessions', 'observations', 'session_summaries', 'user_prompts'] as const;
@@ -304,7 +305,7 @@ export class SnapshotService {
     const partial = join(this.directory, `.snapshot-${jobId}.partial`);
     return new Promise((resolve, reject) => {
       const child = spawnHidden(process.execPath, compiled ? ['snapshot'] : [worker, 'snapshot'], {
-        env: { ...process.env, MEMINDEX_DATA_DIR: this.dataDir, MEMINDEX_SNAPSHOT_KEEP: String(this.keep), MEMINDEX_SNAPSHOT_JOB_ID: jobId },
+        env: { ...sanitizeEnv(process.env), MEMINDEX_DATA_DIR: this.dataDir, MEMINDEX_SNAPSHOT_KEEP: String(this.keep), MEMINDEX_SNAPSHOT_JOB_ID: jobId },
         stdio: ['ignore', 'ignore', 'pipe'],
       });
       this.snapshotChild = child;
