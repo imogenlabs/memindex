@@ -4,7 +4,7 @@ Persistent memory for coding agents.
 
 Your agent forgets everything when a session ends. MemIndex remembers it. It watches what the agent does, writes short notes about the work, and brings the right ones back at the start of the next session. Decisions, fixes and dead ends carry over, so you stop explaining the same project twice.
 
-It works with Claude Code, Codex and Grok Build.
+It works with Claude Code, Codex, Grok Build and [Muse Code](docs/public/muse-code/setup.mdx).
 
 ## Install
 
@@ -58,7 +58,7 @@ The key is stored with owner-only permissions. This protects the HTTP interface;
 - Node.js 20.12 or newer
 - Bun (installed automatically if missing)
 - uv, for the vector store (installed automatically if missing)
-- Claude Code with plugin support, Codex, or Grok Build
+- Claude Code with plugin support, Codex, Grok Build, or Muse Code
 
 ## Development
 

@@ -116,6 +116,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `t3` | Check or disable MemIndex in T3 Code. | 5.28 |
 | `pi` | Manage the Pi extension. | 5.29 |
 | `grok` | Manage hooks and MCP search for Grok Build. | 5.30 |
+| `muse` | Manage hooks and MCP search for Muse Code. | 5.31 |
 
 ## 5. Command reference
 
@@ -318,7 +319,7 @@ npx memindex uninstall
 6. Remove `enabledPlugins["memindex@memindex"]` from Claude Code settings. Remove `env.CLAUDE_CODE_DISABLE_AUTO_MEMORY` when its value is `1`.
 7. Remove each line that starts with `alias memindex=` from `~/.bashrc`, `~/.zshrc` and the PowerShell profile `Documents/PowerShell/Microsoft.PowerShell_profile.ps1`.
 8. Remove copies of the package in the `npx` cache, the folders `mcp-logs-plugin-memindex-*` in `~/.cache/claude-cli-nodejs`, and `~/.claude/plugins/data/memindex-memindex`.
-9. Remove the integrations for T3 Code, Pi, Windsurf, OpenCode, OpenClaw, Codex CLI, Antigravity CLI, Kimi Code, OMP and Hermes Agent.
+9. Remove the integrations for T3 Code, Pi, Windsurf, OpenCode, OpenClaw, Codex CLI, Antigravity CLI, Kimi Code, Muse Code, OMP and Hermes Agent.
 
 **Output:** Task lines, one "removed" line per integration, a note that the data directory is kept, and `memindex has been uninstalled.`
 
@@ -1151,7 +1152,7 @@ npx memindex hook <platform> <event>
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `<platform>` | string | Yes | None | `claude-code` (or `claude`), `codex`, `cursor`, `kimi`, `grok`, `windsurf`, `antigravity-cli` (or `antigravity`), `raw`. An unknown value is handled as `raw`. |
+| `<platform>` | string | Yes | None | `claude-code` (or `claude`), `codex`, `cursor`, `kimi`, `grok`, `muse`, `windsurf`, `antigravity-cli` (or `antigravity`), `raw`. An unknown value is handled as `raw`. |
 | `<event>` | string | Yes | None | `context`, `session-init`, `session-init-context`, `observation`, `summarize`, `session-end`, `user-message`, `file-edit`, `file-context`, `subagent-context`. An unknown event does nothing and succeeds. |
 
 **Behavior:**
@@ -1819,6 +1820,36 @@ npx memindex grok install|status|uninstall
 
 **Related:** 5.1, 5.18, [Grok Build setup](public/grok-build/setup.mdx).
 
+### 5.31 muse
+
+**Name:** `muse`
+
+**Synopsis:** Manages hooks and MCP search for Muse Code.
+
+**Syntax:**
+
+```sh
+npx memindex muse install|status|uninstall
+```
+
+The settings file is `$XDG_CONFIG_HOME/muse/settings.json`, or `~/.config/muse/settings.json` when `XDG_CONFIG_HOME` is not set. Use the same environment for the installer and Muse.
+
+**Behavior:**
+
+1. `install`: merge five hooks into the settings: `SessionStart` for context, `UserPromptSubmit` for session initialization, `PostToolBatch` for tool capture, `Stop` for summary and `SessionEnd` for session completion. Register `mcp-search` under `mcp_servers` with the `stdio` transport. A new settings file includes `schema_version: 1`.
+2. `status`: check the managed hooks and MCP registration. Exit 1 if the installation is incomplete.
+3. `uninstall`: remove the exact hooks and MCP entry recorded in `.memindex-install.json`, then remove the receipt. Preserve unrelated settings and MemIndex data.
+
+**Output:** Installation, status or removal lines naming the Muse settings file.
+
+**Errors:** Missing runtime scripts, invalid settings, or a conflicting unowned MCP entry cause installation to fail with exit 1. An existing settings file must contain `schema_version: 1`. No or unknown subcommand prints usage and exits 1.
+
+**Side effects:** Writes the user settings file and `.memindex-install.json` beside it. Preserve this receipt so upgrades and uninstall can identify the exact entries MemIndex wrote. Uninstall removes the receipt after cleanup. Project-level `.muse/hooks.json` is unchanged. Restart Muse after a configuration change.
+
+**Security:** Hook commands use the installed runtime paths. `PostToolBatch` is split into one observation per tool call.
+
+**Related:** [Muse Code setup](public/muse-code/setup.mdx), [verified contract and live-session checks](muse-code-contract.md), 5.1.
+
 ## 6. Source
 
 | Section | Repository paths |
@@ -1842,3 +1873,4 @@ npx memindex grok install|status|uninstall
 | 5.28 | `src/services/integrations/T3CodeInstaller.ts` |
 | 5.29 | `src/services/integrations/PiInstaller.ts` |
 | 5.30 | `src/services/integrations/GrokHooksInstaller.ts`, `src/servers/mcp-server.ts` |
+| 5.31 | `src/services/integrations/MuseHooksInstaller.ts`, `src/shared/muse-paths.ts` |

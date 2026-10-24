@@ -390,6 +390,10 @@ export async function runUninstallCommand(): Promise<void> {
       const { uninstallKimiHooks } = await import('../../services/integrations/KimiHooksInstaller.js');
       return uninstallKimiHooks();
     }},
+    { label: 'Muse Code hooks + MCP', fn: async () => {
+      const { uninstallMuseHooks } = await import('../../services/integrations/MuseHooksInstaller.js');
+      return uninstallMuseHooks();
+    }},
     { label: 'Grok Build hooks + MCP', fn: async () => {
       const { uninstallGrokHooks } = await import('../../services/integrations/GrokHooksInstaller.js');
       return uninstallGrokHooks();

@@ -42,6 +42,7 @@ export interface HookResult {
 
 export interface PlatformAdapter {
   normalizeInput(raw: unknown): NormalizedHookInput;
+  normalizeInputs?(raw: unknown): NormalizedHookInput[];
   formatOutput(result: HookResult): unknown;
 }
 

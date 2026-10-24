@@ -14,6 +14,7 @@ const {
 } = require('./old-name-allowlist.cjs');
 
 const ROOT = path.join(__dirname, '..');
+const BUNDLE_FILE = /^plugin\/scripts\/.*\.cjs$/;
 
 function isText(buffer) {
   return !buffer.subarray(0, 8192).includes(0);
@@ -42,6 +43,9 @@ function findHits(files) {
       hits.push({ path: file.path, line: lineOf(text, match.index), token });
     }
     for (const match of text.matchAll(TICKET_KEYS)) {
+      // The minifier names variables like NH, so `end:xx-1` is arithmetic, not a ticket. In a built
+      // bundle a real key sits inside text, right after a quote or a space.
+      if (BUNDLE_FILE.test(file.path) && !/["'`\s]/.test(text[match.index - 1] ?? '')) continue;
       hits.push({ path: file.path, line: lineOf(text, match.index), token: match[0], ticket: true });
     }
   }
@@ -79,6 +83,7 @@ function selfTest() {
     file('config/service.toml', 'TOKEN_VERIFY_URL = ""\n'),
     file('docs/crypto.md', 'Hashes use SHA-256 and text is UTF-8 per ISO-8601.\n'),
     file('plugin/ui/font.woff2', '\0\0claude-mem\0'),
+    file('plugin/scripts/worker-service.cjs', 'createReadStream(p,{start:0,end:N' + 'H-1})'),
   ];
   const planted = [
     ['config/service.toml', 'TOKEN_VERIFY_URL = "https://cmem.ai/api/pro/sync/verify"'],
@@ -102,6 +107,7 @@ function selfTest() {
     ['src/services/import/source-location.ts', "export const DB = 'claude-mem.db'; join(homedir(), '.claude-mem');"],
     ['plugin/scripts/worker-service.cjs', 'const DB="claude-mem.db",DIR=".claude-mem";'],
     ['src/shared/example.ts', 'const retries = 3; // see AMEM-' + '12'],
+    ['plugin/scripts/worker-service.cjs', 'throw new Error("see AMEM-' + '12")'],
     ['NOTICE', 'Upstream notes, see EOS-' + '3'],
     ['.github/workflows/ci.yml', '      - name: EOS-' + '7 regression guard'],
   ];

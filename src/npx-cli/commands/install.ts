@@ -380,6 +380,23 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
       };
     }
 
+    case 'muse': {
+      return {
+        title: 'Muse Code: installing hooks + MCP',
+        task: async (message) => {
+          message('Loading Muse Code installer…');
+          const { installMuseHooks } = await import('../../services/integrations/MuseHooksInstaller.js');
+          message('Installing Muse Code hooks + MCP…');
+          const { result, output } = await bufferConsole(async () => installMuseHooks());
+          if (result !== 0) {
+            recordFailure('Muse Code: hooks + MCP installation failed', output);
+            return `Muse Code: hooks + MCP installation failed ${styleText('red', 'FAIL')}`;
+          }
+          return `Muse Code: hooks + MCP installed ${styleText('green', 'OK')}`;
+        },
+      };
+    }
+
     case 'opencode': {
       return {
         title: 'OpenCode: installing plugin',

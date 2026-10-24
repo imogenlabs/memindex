@@ -5,6 +5,7 @@ import { join } from 'path';
 import { IS_WINDOWS } from '../utils/paths.js';
 import { t3CodeSettingsPath } from '../../services/integrations/T3CodeInstaller.js';
 import { hermesHome } from '../../services/integrations/HermesInstaller.js';
+import { museSettingsPath } from '../../shared/muse-paths.js';
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 
 export interface IDEInfo {
@@ -95,6 +96,12 @@ export function detectInstalledIDEs(): IDEInfo[] {
       id: 'kimi',
       label: 'Kimi Code',
       detected: existsSync(join(home, '.kimi-code')) || isCommandInPath('kimi'),
+      hint: 'hooks + MCP integration',
+    },
+    {
+      id: 'muse',
+      label: 'Muse Code',
+      detected: existsSync(museSettingsPath()) || isCommandInPath('muse'),
       hint: 'hooks + MCP integration',
     },
     {
