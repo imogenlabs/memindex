@@ -36,20 +36,38 @@ interface NodeLocation {
   nodeExecutable: string;
 }
 
-export function resolveWindowsNode({ home, env, nodeExecutable }: NodeLocation): string {
-  const nvm = versionDirectories(join(home, '.nvm/versions/node'), true).map(dir => join(dir, 'bin/node.exe'));
-  const windowsNvm = env.NVM_HOME ? versionDirectories(env.NVM_HOME, true).map(dir => join(dir, 'node.exe')) : [];
+function firstFile(candidates: string[], fallback: string): string {
+  return candidates.find(candidate => {
+    try { return statSync(candidate).isFile(); } catch { return false; }
+  }) ?? fallback;
+}
+
+function nodeCandidates({ home, env }: NodeLocation) {
+  const versioned = [
+    ...versionDirectories(join(home, '.nvm/versions/node'), true).map(dir => join(dir, 'bin/node.exe')),
+    ...(env.NVM_HOME ? versionDirectories(env.NVM_HOME, true).map(dir => join(dir, 'node.exe')) : []),
+  ];
   const path = env.PATH ?? env.Path ?? '';
-  const candidates = [
-    ...nvm, ...windowsNvm,
+  const stable = [
     join(home, '.local/bin/node.exe'),
     ...(env.NVM_SYMLINK ? [join(env.NVM_SYMLINK, 'node.exe')] : []),
     ...path.split(';').filter(Boolean).map(dir => join(dir.replace(/^"|"$/g, ''), 'node.exe')),
     join(env.VOLTA_HOME || join(home, '.volta'), 'bin/node.exe'),
   ];
-  return candidates.find(candidate => {
-    try { return statSync(candidate).isFile(); } catch { return false; }
-  }) ?? nodeExecutable;
+  return { versioned, stable };
+}
+
+// Used by the launcher at run time: same order the bash hooks used (newest version first).
+export function resolveWindowsNode(location: NodeLocation): string {
+  const { versioned, stable } = nodeCandidates(location);
+  return firstFile([...versioned, ...stable], location.nodeExecutable);
+}
+
+// Saved into the hooks at install time: a version-specific folder disappears when the user
+// switches Node versions, so prefer the symlink, shim or PATH entry that survives.
+export function resolveStableWindowsNode(location: NodeLocation): string {
+  const { versioned, stable } = nodeCandidates(location);
+  return firstFile([...stable, ...versioned], location.nodeExecutable);
 }
 
 interface LauncherOptions extends NodeLocation {

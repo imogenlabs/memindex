@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { EventEmitter } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import { transformHooksForWindows } from '../../src/build/windows-hooks.js';
 import { configureWindowsHooks } from '../../src/npx-cli/install/windows-hooks.js';
-import { launchWindowsHook, resolveWindowsNode } from '../../src/build/windows-hook-launcher.js';
+import { launchWindowsHook, resolveStableWindowsNode, resolveWindowsNode } from '../../src/build/windows-hook-launcher.js';
 
 const sourcePath = join(import.meta.dir, '../../plugin/hooks/hooks.json');
 const original = readFileSync(sourcePath, 'utf8');
@@ -190,6 +190,21 @@ test('resolves native Node from nvm before local/PATH, with Volta and installer 
   expect(resolveWindowsNode({ home: other, env: { PATH: join(root, 'path') }, nodeExecutable: '/runtime/node' })).toBe(join(root, 'path/node.exe'));
 });
 
+test('the node path saved at install time prefers the nvm symlink over a version folder', () => {
+  const root = mkdtempSync(join(tmpdir(), 'windows-node-stable-'));
+  const native = (name: string) => {
+    const dir = join(root, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'node.exe'), '');
+    return join(dir, 'node.exe');
+  };
+  native('nvm/v22.10.0');
+  const link = native('nodejs');
+  const env = { NVM_HOME: join(root, 'nvm'), NVM_SYMLINK: join(root, 'nodejs') };
+  expect(resolveStableWindowsNode({ home: root, env, nodeExecutable: '/runtime/node' })).toBe(link);
+  expect(resolveWindowsNode({ home: root, env, nodeExecutable: '/runtime/node' })).toBe(join(root, 'nvm/v22.10.0/node.exe'));
+});
+
 test('built launcher preserves stdin, stdout, cwd and script arguments through an exec registration', () => {
   const root = mkdtempSync(join(tmpdir(), 'windows-hook-artifact-'));
   const pluginRoot = plugin(root, 'plugin root');
@@ -211,7 +226,8 @@ test('built launcher preserves stdin, stdout, cwd and script arguments through a
   expect(result.error).toBeUndefined();
   expect(result.status).toBe(0);
   expect(result.stderr).toBe('');
-  expect(JSON.parse(result.stdout)).toEqual({
+  expect(JSON.parse(result.stdout).cwd).toBe(realpathSync(root));
+  expect({ ...JSON.parse(result.stdout), cwd: root }).toEqual({
     args: [join(pluginRoot, 'scripts/worker-service.cjs'), 'hook', 'claude-code', 'summarize'],
     input: '{"session_id":"example"}', cwd: root,
   });
