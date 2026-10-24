@@ -10,6 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { formatHostForUrl, getWorkerPort, getWorkerHost, fetchWithTimeout, resolveWorkerScriptPath } from '../shared/worker-utils.js';
 import { getCurrentWorkerPid, verifyRestartedWorker } from './restart-verify.js';
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
+import { SnapshotService, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
 import { DATA_DIR, DB_PATH, USER_SETTINGS_PATH, ensureDir } from '../shared/paths.js';
 import {
   STANDBY_SELF_EXIT_MS,
@@ -238,6 +239,7 @@ export class WorkerService implements WorkerRef {
   private initializationCompleteFlag: boolean = false;
   readonly initPhaseTracker = new InitPhaseTracker();
   private isShuttingDown: boolean = false;
+  private snapshotService: SnapshotService | null = null;
   private bootWatchdog: ReturnType<typeof setTimeout> | null = null;
   private inStandby = false;
   private standbyExitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -536,6 +538,15 @@ export class WorkerService implements WorkerRef {
   }
 
   async start(): Promise<void> {
+    const release = acquireSnapshotLifecycleLock();
+    try {
+      await this.startWithSnapshotLock();
+    } finally {
+      release();
+    }
+  }
+
+  private async startWithSnapshotLock(): Promise<void> {
     const port = getWorkerPort();
     const host = getWorkerHost();
 
@@ -591,6 +602,7 @@ export class WorkerService implements WorkerRef {
 
   private async promoteStandby(): Promise<void> {
     if (this.inStandby !== true) throw new Error('not in standby');
+    const release = acquireSnapshotLifecycleLock();
     this.inStandby = false;
     if (this.standbyExitTimer) clearTimeout(this.standbyExitTimer);
     this.standbyExitTimer = null;
@@ -613,6 +625,8 @@ export class WorkerService implements WorkerRef {
       removePidFileIfOwner(process.pid);
       setTimeout(() => process.exit(WORKER_BOOT_FAILED_EXIT_CODE), 250);
       throw error;
+    } finally {
+      release();
     }
   }
 
@@ -698,6 +712,15 @@ export class WorkerService implements WorkerRef {
       logger.info('WORKER', 'Initializing database manager...');
       await this.dbManager.initialize();
       this.initPhaseTracker.setInitPhase('db_ready');
+
+      if (!this.isShuttingDown) {
+        try {
+          this.snapshotService = new SnapshotService();
+          this.snapshotService.start();
+        } catch (error) {
+          logger.warn('DB', 'Could not schedule memory snapshots', {}, error instanceof Error ? error : new Error(String(error)));
+        }
+      }
 
       this.startHookSpoolDrain();
 
@@ -983,6 +1006,8 @@ export class WorkerService implements WorkerRef {
       isShuttingDown: () => this.isShuttingDown,
       markShuttingDown: () => { this.isShuttingDown = true; },
       beforeGracefulShutdown: async () => {
+        await this.snapshotService?.stop();
+        this.snapshotService = null;
         this.stopPendingSessionResume();
         this.hookSpoolDrainer.stop();
         this.idleExitMonitor?.stop();
@@ -1263,7 +1288,8 @@ async function main() {
     process.exit(0);
   }
 
-  const port = getWorkerPort();
+  // Offline snapshots must not create worker settings just to dispatch a command.
+  const port = getWorkerPort({ readOnly: command === 'snapshot' });
 
   function exitWithStatus(status: 'ready' | 'error', message?: string): never {
     const output = buildStatusOutput(status, message, {
@@ -1628,6 +1654,29 @@ async function main() {
         } else {
           console.error(`The export stopped: ${error instanceof Error ? error.message : String(error)}`);
         }
+        process.exit(1);
+      }
+    }
+
+    case 'snapshot': {
+      try {
+        const snapshots = new SnapshotService();
+        if (commandArgs.length === 0) {
+          const result = snapshots.takeSnapshot();
+          console.log(`Snapshot saved: ${result.path}`);
+        } else if (commandArgs[0] === 'list' && commandArgs.length === 1) {
+          const files = snapshots.list();
+          console.log(files.length ? files.map(file => file.path).join('\n') : 'No local snapshots yet.');
+        } else if (commandArgs[0] === 'restore' && commandArgs.length === 2) {
+          const result = snapshots.restore(commandArgs[1]);
+          console.log(`Memory restored: ${result.path}`);
+          if (result.previousPath) console.log(`Previous database kept: ${result.previousPath}`);
+        } else {
+          throw new Error('Usage: memindex snapshot [list|restore <file-or-latest>]');
+        }
+        process.exit(0);
+      } catch (error) {
+        console.error(`Snapshot command stopped: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
       }
     }
