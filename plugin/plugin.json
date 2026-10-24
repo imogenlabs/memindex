@@ -1,0 +1,4 @@
+{
+  "name": "memindex",
+  "description": "Memory compression system for Claude Code - persist context across sessions"
+}

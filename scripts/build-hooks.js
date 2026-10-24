@@ -746,6 +746,9 @@ async function buildHooks() {
       'Stop',
     ]);
     const requiredDistributionFiles = [
+      'plugin/plugin.json',
+      'plugin/hooks.json',
+      'plugin/mcp_config.json',
       'plugin/skills/mem-search/SKILL.md',
       'plugin/skills/mode-creator/SKILL.md',
       'plugin/skills/mode-creator/scripts/install-mode.mjs',

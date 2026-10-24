@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "mcp-search": {
+      "command": "node",
+      "args": [
+        "-e",
+        "require(require(\"node:path\").join(require(\"node:path\").join(require(\"node:os\").homedir(),\".gemini\",\"config\",\"plugins\",\"memindex\"),\"scripts\",\"mcp-server.cjs\"))"
+      ]
+    }
+  }
+}

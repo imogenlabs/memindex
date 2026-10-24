@@ -97,6 +97,47 @@ function normalizeRepositoryUrl(repository) {
   return '';
 }
 
+function syncAntigravityPlugin(pkg) {
+  const pluginDir = path.join(rootDir, 'plugin');
+  writeJson(path.join(pluginDir, 'plugin.json'), {
+    name: pkg.name,
+    description: pkg.description,
+  });
+
+  // Native plugins do not expand ${extensionPath}. Resolve the installed root
+  // at launch, independently of the user's working directory.
+  const root = `require("node:path").join(require("node:os").homedir(),".gemini","config","plugins",${JSON.stringify(pkg.name)})`;
+  const mcp = `require(require("node:path").join(${root},"scripts","mcp-server.cjs"))`;
+  writeJson(path.join(pluginDir, 'mcp_config.json'), {
+    mcpServers: { 'mcp-search': { command: 'node', args: ['-e', mcp] } },
+  });
+
+  const events = {
+    PreInvocation: 'context',
+    PreToolUse: 'observation',
+    PostToolUse: 'observation',
+    PostInvocation: 'observation',
+    Stop: 'summarize',
+  };
+  const hooks = {};
+  for (const [event, internal] of Object.entries(events)) {
+    // agy 1.2.7 tokenizes on spaces. Keep the Node expression as one argument;
+    // shell quoting here would be passed literally to Node.
+    const env = '{...process.env,CLAUDE_PLUGIN_ROOT:r}';
+    const script = '((p,s,r)=>{' +
+      (internal === 'context'
+        ? `s(process.execPath,[p.join(r,"scripts","version-check.js")],{env:${env},stdio:["ignore","ignore","inherit"]});`
+        : '') +
+      `process.exit(s(process.execPath,[p.join(r,"scripts","bun-runner.js"),p.join(r,"scripts","worker-service.cjs"),"hook","antigravity-cli","${internal}"],{env:${env},stdio:"inherit"}).status??1);` +
+      `})(require("node:path"),require("node:child_process").spawnSync,${root})`;
+    const handler = { type: 'command', command: `node -e ${script}`, timeout: internal === 'context' ? 180 : 30 };
+    hooks[event] = event.endsWith('ToolUse')
+      ? [{ matcher: '*', hooks: [handler] }]
+      : [handler];
+  }
+  writeJson(path.join(pluginDir, 'hooks.json'), { [pkg.name]: hooks });
+}
+
 function main() {
   for (const filePath of [packageJsonPath, codexPluginPath, bundledCodexPluginPath, qoderPluginPath, bundledQoderPluginPath, claudePluginPath, bundledClaudePluginPath, ...cursorPluginPaths]) {
     if (!fs.existsSync(filePath)) {
@@ -121,6 +162,7 @@ function main() {
   writeJson(claudePluginPath, syncClaudePlugin(claudePlugin, pkg));
   writeJson(bundledClaudePluginPath, syncClaudePlugin(bundledClaudePlugin, pkg));
   cursorPluginPaths.forEach((filePath, index) => writeJson(filePath, syncCursorPlugin(cursorPlugins[index], pkg)));
+  syncAntigravityPlugin(pkg);
 
   console.log('✓ Synced plugin manifests from package.json');
 }

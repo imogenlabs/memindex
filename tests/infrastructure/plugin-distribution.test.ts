@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync, chmodSync } from 'fs';
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync, chmodSync, realpathSync } from 'fs';
 import { tmpdir } from 'os';
 import { spawnSync } from 'child_process';
 import path from 'path';
@@ -131,6 +131,9 @@ describe('Plugin Distribution - Skills', () => {
 
 describe('Plugin Distribution - Required Files', () => {
   const requiredFiles = [
+    'plugin/plugin.json',
+    'plugin/hooks.json',
+    'plugin/mcp_config.json',
     'plugin/hooks/hooks.json',
     'plugin/hooks/codex-hooks.json',
     'plugin/hooks/qoder-hooks.json',
@@ -161,6 +164,85 @@ describe('Plugin Distribution - Required Files', () => {
       expect(existsSync(fullPath)).toBe(true);
     });
   }
+});
+
+describe('Plugin Distribution - Antigravity CLI', () => {
+  it('exposes the native manifest and fixed discovery filenames', () => {
+    const manifest = readJson('plugin/plugin.json');
+    expect(manifest.name).toBe('memindex');
+    expect(manifest.description.length).toBeGreaterThan(0);
+    expect(Object.keys(manifest).sort()).toEqual(['description', 'name']);
+    expect(existsSync(path.join(projectRoot, 'plugin/skills/mem-search/SKILL.md'))).toBe(true);
+  });
+
+  it('routes native lifecycle hooks through the Antigravity adapter without SessionStart', () => {
+    const hooks = readJson('plugin/hooks.json');
+    expect(Object.keys(hooks)).toEqual(['memindex']);
+    expect(Object.keys(hooks.memindex).sort()).toEqual([
+      'PostInvocation', 'PostToolUse', 'PreInvocation', 'PreToolUse', 'Stop',
+    ]);
+    const routes: Record<string, string> = {
+      PreInvocation: 'context',
+      PreToolUse: 'observation',
+      PostToolUse: 'observation',
+      PostInvocation: 'observation',
+      Stop: 'summarize',
+    };
+    for (const [event, action] of Object.entries(routes)) {
+      const entries = hooks.memindex[event];
+      expect(entries).toHaveLength(1);
+      const entry = event.endsWith('ToolUse') ? entries[0].hooks[0] : entries[0];
+      if (event.endsWith('ToolUse')) expect(entries[0].matcher).toBe('*');
+      expect(entry.type).toBe('command');
+      expect(entry.timeout).toBe(event === 'PreInvocation' ? 180 : 30);
+      expect(entry.command).toContain('node -e');
+      // agy 1.2.7 splits hook commands on whitespace instead of using a shell.
+      const argv = entry.command.split(/\s+/);
+      expect(argv).toHaveLength(3);
+      expect(argv.slice(0, 2)).toEqual(['node', '-e']);
+      expect(() => new Function(argv[2])).not.toThrow();
+      expect(entry.command).toContain('homedir');
+      expect(entry.command).toContain('.gemini');
+      expect(entry.command).toContain('plugins');
+      expect(entry.command).toContain('memindex');
+      expect(entry.command).toContain('bun-runner.js');
+      expect(entry.command).toContain('worker-service.cjs');
+      expect(entry.command).toContain('antigravity-cli');
+      expect(entry.command).toContain(action);
+      expect(entry.command).not.toContain(projectRoot);
+      expect(entry.command).not.toContain('${extensionPath}');
+    }
+  });
+
+  it('discovers the MCP server at the portable native installation path', () => {
+    const mcp = readJson('plugin/mcp_config.json');
+    expect(Object.keys(mcp.mcpServers)).toEqual(['mcp-search']);
+    const server = mcp.mcpServers['mcp-search'];
+    expect(server.command).toBe('node');
+    expect(server.args[0]).toBe('-e');
+    expect(server.args[1]).toContain('homedir');
+    expect(server.args[1]).toContain('.gemini');
+    expect(server.args[1]).toContain('plugins');
+    expect(server.args[1]).toContain('memindex');
+    expect(server.args[1]).toContain('mcp-server.cjs');
+    expect(server.args[1]).not.toContain(projectRoot);
+    expect(server.args[1]).not.toContain('${extensionPath}');
+  });
+
+  it('launches the installed MCP entry even when HOME contains spaces', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'memindex agy mcp '));
+    const scripts = path.join(home, '.gemini', 'config', 'plugins', 'memindex', 'scripts');
+    mkdirSync(scripts, { recursive: true });
+    writeFileSync(path.join(scripts, 'mcp-server.cjs'), 'console.log("AGY_MCP_ENTRY=" + __dirname);\n');
+    const server = readJson('plugin/mcp_config.json').mcpServers['mcp-search'];
+    const result = spawnSync(server.command, server.args, {
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+      encoding: 'utf-8',
+    });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout.trim()).toBe(`AGY_MCP_ENTRY=${realpathSync(scripts)}`);
+  });
 });
 
 describe('Plugin Distribution - Qoder', () => {
@@ -488,6 +570,9 @@ describe('Plugin Distribution - package.json Files Field', () => {
     expect(filePaths.has('plugin/sqlite/observations/files.js')).toBe(true);
     expect(filePaths.has('.claude-plugin/marketplace.json')).toBe(true);
     expect(filePaths.has('.claude-plugin/plugin.json')).toBe(true);
+    expect(filePaths.has('plugin/plugin.json')).toBe(true);
+    expect(filePaths.has('plugin/hooks.json')).toBe(true);
+    expect(filePaths.has('plugin/mcp_config.json')).toBe(true);
   });
 });
 
