@@ -1,7 +1,7 @@
 {
   "name": "memindex-cowork",
   "version": "0.1.3",
-  "description": "MemIndex for Cowork: captures tool use via hooks, streams fragments to a server you configure, and injects observations back into new sessions and spawned agents.",
+  "description": "Persistent memory for Claude Cowork with MemIndex hosting.",
   "author": {
     "name": "Imogen Labs"
   },

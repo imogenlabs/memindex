@@ -28,7 +28,7 @@ The workflow runs on every pull request and on every push to `main`.
 
 | Job | What it checks |
 |---|---|
-| typecheck · build · bundle-size | The project compiles and the bundle sizes stay inside their limits. |
+| typecheck · build · bundle-size | The project compiles, bundles stay inside their limits, and the Cowork hosted API mock suites pass. |
 | test suite (shard 1/4 to 4/4) | The unit and integration tests, split four ways. |
 | coverage floor gate | Coverage floors. See [coverage-gate.md](coverage-gate.md). |
 | tests on macOS | The full suite on a Mac runner. |

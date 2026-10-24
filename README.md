@@ -93,7 +93,7 @@ The [MemIndex product docs](https://memindex.ai/docs) are maintained separately.
 - `docs/` — MemIndex operating guides, integration notes and implementation decisions.
 - `fixtures/` — OpenCode MCP configuration fixture consumed by installer tests.
 - `integrations/` — Agent integration packages and their manifests, installers, skills, tests and required notices.
-- `integrations/cowork/` — Unlisted Cowork hook and skill package; its README describes its endpoint limitations.
+- `integrations/cowork/` — Cowork hooks and skills for MemIndex hosting; see its README for API key and project setup.
 - `integrations/cursor/` — Cursor plugin package with hooks, skills and search configuration.
 - `integrations/dsh/` — DeepSeek Harness plugin packaging, transcript schema and required license notices.
 - `integrations/grok-bot/` — Grok Bot plugin package with skills and search configuration.

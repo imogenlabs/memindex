@@ -94,15 +94,25 @@ describe('writeTrimmedMarketplaceManifest', () => {
     return JSON.parse(readFileSync(manifestPath(), 'utf-8')).plugins.map((plugin: { name: string }) => plugin.name);
   }
 
-  it('lists only memindex when the real manifest is installed (cowork is unlisted)', () => {
+  it('keeps both plugins from the real manifest when their source directories ship', () => {
+    mkdirSync(path.join(marketplaceDir, 'integrations', 'cowork'), { recursive: true });
+    writeFileSync(manifestPath(), readFileSync(path.join(projectRoot, '.claude-plugin', 'marketplace.json'), 'utf-8'));
+
+    writeTrimmedMarketplaceManifest(marketplaceDir);
+
+    expect(pluginNames()).toEqual(['memindex', 'memindex-cowork']);
+    const manifest = JSON.parse(readFileSync(manifestPath(), 'utf-8'));
+    expect(manifest.name).toBe('memindex');
+    expect(manifest.plugins[0].source).toBe('./plugin');
+    expect(manifest.plugins[1].source).toBe('./integrations/cowork');
+  });
+
+  it('omits Cowork from an installed manifest when its source directory does not ship', () => {
     writeFileSync(manifestPath(), readFileSync(path.join(projectRoot, '.claude-plugin', 'marketplace.json'), 'utf-8'));
 
     writeTrimmedMarketplaceManifest(marketplaceDir);
 
     expect(pluginNames()).toEqual(['memindex']);
-    const manifest = JSON.parse(readFileSync(manifestPath(), 'utf-8'));
-    expect(manifest.name).toBe('memindex');
-    expect(manifest.plugins[0].source).toBe('./plugin');
   });
 
   it('keeps an entry once its source directory ships, and keeps non-path sources', () => {

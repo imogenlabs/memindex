@@ -2,10 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import safeRemove from '../../../scripts/safe-remove.cjs';
+const { removeTree } = safeRemove;
 
 const hook = fileURLToPath(new URL('../scripts/memindex-hook.mjs', import.meta.url));
 const launcher = fileURLToPath(new URL('../../../plugin/scripts/bun-runner.js', import.meta.url));
@@ -68,16 +70,32 @@ for (const scenario of cases) {
     }
     const cloudRequests = [];
     const healthRequests = [];
+    const contractErrors = [];
     const cloud = createServer((request, response) => {
-      request.resume();
-      if (request.url.startsWith('/api/hooks/context')) {
-        cloudRequests.push(new URL(request.url, 'http://owned.local'));
-        response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(JSON.stringify({ context: 'owned prior memory' }));
-      } else {
-        response.writeHead(202);
-        response.end('{}');
-      }
+      let raw = '';
+      request.on('data', data => raw += data);
+      request.on('end', () => {
+        let body;
+        try { body = JSON.parse(raw); } catch {
+          contractErrors.push('malformed request JSON');
+          response.writeHead(400); response.end('{}'); return;
+        }
+        const validCommon = request.method === 'POST' && request.headers.authorization === 'Bearer owned-fixture-key' && body?.projectId === 'owned-project-id';
+        if (request.url === '/v1/context' && validCommon && (body.query === undefined || typeof body.query === 'string' && body.query.length > 0)) {
+          cloudRequests.push({ method: request.method, auth: request.headers.authorization, body });
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ context: 'owned prior memory' }));
+        } else if (request.url === '/v1/events' && validCommon && body.sourceType === 'hook'
+          && body.eventType === 'session-start' && body.platformSource === 'cowork'
+          && body.contentSessionId === 'owned-session'
+          && Number.isInteger(body.occurredAtEpoch) && body.occurredAtEpoch >= 0 && body.payload && typeof body.payload === 'object') {
+          response.writeHead(202);
+          response.end('{}');
+        } else {
+          contractErrors.push(`${request.method} ${request.url}: ${raw}`);
+          response.writeHead(400); response.end('{}');
+        }
+      });
     });
     const worker = createServer((request, response) => {
       healthRequests.push(request.url);
@@ -92,7 +110,7 @@ for (const scenario of cases) {
         ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: configDir,
         MEMINDEX_DATA_DIR: join(home, '.memindex'), MEMINDEX_WORKER_PORT: String(workerPort),
         MEMINDEX_API_BASE: `http://127.0.0.1:${cloudPort}`, MEMINDEX_API_KEY: 'owned-fixture-key',
-        MEMINDEX_USER_ID: 'owned-fixture-user',
+        MEMINDEX_PROJECT_ID: 'owned-project-id',
       };
       if (scenario.registered && !scenario.bom) {
         const fixture = join(home, 'owned-injector.cjs');
@@ -110,11 +128,13 @@ for (const scenario of cases) {
       const agent = await runHook('agent-context', {
         ...input, tool_input: { prompt: 'owned agent task', subagent_type: 'general-purpose' },
       }, env);
+      assert.deepEqual(contractErrors, [], 'mock requests must match the hosted API contract');
       assert.equal(cloudRequests.length, scenario.cloud ? 2 : 0);
       assert.deepEqual(healthRequests, [], 'worker health must not decide local-first');
       if (scenario.cloud) {
-        assert.deepEqual(cloudRequests.map(url => url.searchParams.get('scope')), ['session-start', 'agent']);
-        assert.ok(cloudRequests.every(url => url.searchParams.get('project') === 'memindex_work_owned-project'));
+        assert.ok(cloudRequests.every(request => request.method === 'POST' && request.auth === 'Bearer owned-fixture-key'));
+        assert.deepEqual(cloudRequests.map(request => request.body.projectId), ['owned-project-id', 'owned-project-id']);
+        assert.equal(cloudRequests[1].body.query, 'owned agent task');
         assert.ok(JSON.parse(start).hookSpecificOutput.additionalContext.includes('owned prior memory'));
         const updated = JSON.parse(agent).hookSpecificOutput.updatedInput;
         assert.ok(updated.prompt.includes('owned prior memory'));
@@ -127,7 +147,7 @@ for (const scenario of cases) {
     } finally {
       await close(cloud);
       if (worker.listening) await close(worker);
-      rmSync(home, { recursive: true, force: true });
+      removeTree(home, tmpdir());
     }
   });
 }

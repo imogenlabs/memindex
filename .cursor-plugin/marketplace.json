@@ -4,7 +4,7 @@
     "name": "Imogen Labs"
   },
   "metadata": {
-    "description": "Persistent memory for Cursor and Grok Bot. Install either host, or both. Worker and observer can be local or remote."
+    "description": "Persistent memory for Cursor, Grok Bot, and Cowork. Worker and observer can be local or remote; Cowork uses MemIndex hosting."
   },
   "plugins": [
     {
@@ -16,6 +16,11 @@
       "name": "memindex-grok-bot",
       "source": "integrations/grok-bot",
       "description": "memindex for Grok Bot: MCP search, session-start skill, host-login observer. No Cursor hooks."
+    },
+    {
+      "name": "memindex-cowork",
+      "source": "integrations/cowork",
+      "description": "Persistent memory for Cowork with MemIndex hosting."
     }
   ]
 }

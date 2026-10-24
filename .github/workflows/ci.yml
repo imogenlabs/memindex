@@ -75,6 +75,11 @@ jobs:
           node scripts/check-shipped-content.cjs --self-test
           node scripts/check-shipped-content.cjs
 
+      - name: Test (Cowork hosted API mocks)
+        run: |
+          node integrations/cowork/test/run-tests.mjs
+          node --test integrations/cowork/test/local-injector.test.mjs
+
       - name: Test (openclaw)
         run: bun test integrations/openclaw --coverage --coverage-reporter=lcov --coverage-dir=.coverage-ci/openclaw
 

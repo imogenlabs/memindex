@@ -25,8 +25,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/memindex-hook.mjs" search "your query" --lim
 
 ## Progressive search method
 
-Follow memindex's Index → Timeline → Transcript discipline — cheap passes
-first, expensive detail only for confirmed hits:
+Start broad, then narrow to relevant observations:
 
 1. **Index pass** — run 1–3 broad keyword searches (project names, file names,
    error strings, feature names). Skim titles/summaries only.
@@ -46,13 +45,15 @@ If searches return nothing or error:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/memindex-hook.mjs" status
 ```
 
-Report the status output plainly: a MISSING api key means the plugin needs the
-user's server key added to its configuration; a 404 on `/api/hooks/context`
-just means the newer Pro endpoint isn't deployed — search still works via
-`/api/mcp`.
+Report status plainly. `MISSING` means an API key or hosted project ID must be
+configured with the **mem-setup** skill. `/v1/context` returning 401 or 403 means
+the key or project access needs checking; a failed connection does not establish
+that memory is empty.
 
 ## Notes
 
-- Some filters (date ranges, type) may be silently ignored by the cloud API
-  until MCP parity ships — prefer keyword narrowing over filter flags.
-- Never write secrets into search queries; queries are sent to the configured server.
+- Search uses `POST /v1/search` with the configured hosted project ID. It includes
+  memory from other agents in that project; no platform filter is applied.
+- The CLI supports a query and `--limit` (1–100). Narrow by keywords for detail;
+  it does not fetch full session transcripts or a separate timeline.
+- Never put secrets in search queries; queries go to the configured server.
