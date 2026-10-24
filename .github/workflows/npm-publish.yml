@@ -29,6 +29,8 @@ concurrency:
 
 jobs:
   release:
+    permissions:
+      contents: write
     name: build · gate · install proof · publish
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320]
@@ -106,12 +108,12 @@ jobs:
 
       - name: Hand the checked tarball to the publish job
         if: env.PUBLISH == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-tarball
-          path: ${{ steps.pack.outputs.tarball }}
-          retention-days: 1
-          if-no-files-found: error
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A draft release, never Actions artifact storage: that quota can be full and must not block a release.
+          gh release create "npm-handoff-${GITHUB_SHA}" --draft --title "npm handoff ${GITHUB_SHA}" --notes "Temporary handoff for the npm publish job; deleted after the release." --target "${GITHUB_SHA}"
+          gh release upload "npm-handoff-${GITHUB_SHA}" "${{ steps.pack.outputs.tarball }}"
 
   # Trusted publishing (GitHub OIDC) works only from a GitHub-hosted runner, so the publish step
   # is its own job. It is the only job that can mint an id-token, and it holds no npm secret.
@@ -122,7 +124,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
+      contents: write   # reads the draft handoff release; no npm secret exists
       id-token: write
     steps:
       - uses: actions/setup-node@v7
@@ -130,10 +132,10 @@ jobs:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-tarball
-          path: release
+      - name: Fetch the checked tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "npm-handoff-${GITHUB_SHA}" --repo "${GITHUB_REPOSITORY}" --dir release
 
       - name: The tarball is the one the release job checked
         run: |
@@ -152,6 +154,8 @@ jobs:
     needs: [release, publish]
     runs-on: [self-hosted, linux, x64, t320]
     timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -182,3 +186,15 @@ jobs:
 
       - name: Install the published release from the registry and start it
         run: node scripts/release-install-proof.cjs "memindex@${{ needs.release.outputs.version }}" "${{ needs.release.outputs.version }}"
+
+  cleanup:
+    name: drop the handoff release
+    needs: [release, publish, verify]
+    if: always() && needs.release.outputs.publish == 'true'
+    runs-on: [self-hosted, linux, x64, t320]
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "npm-handoff-${GITHUB_SHA}" --repo "${GITHUB_REPOSITORY}" --yes || true
