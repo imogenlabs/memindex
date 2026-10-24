@@ -170,6 +170,9 @@ describe('local memory snapshots', () => {
     openMemory(dbPath, 2).close();
     const snapshot = service.takeSnapshot();
     renameSync(dbPath, join(dataDir, 'original.db'));
+    for (const suffix of ['-wal', '-shm']) {
+      if (existsSync(dbPath + suffix)) renameSync(dbPath + suffix, join(dataDir, `original.db${suffix}`));
+    }
 
     const restored = service.restore(snapshot.path);
 
