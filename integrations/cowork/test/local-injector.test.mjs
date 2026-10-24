@@ -85,7 +85,7 @@ for (const scenario of cases) {
           cloudRequests.push({ method: request.method, auth: request.headers.authorization, body });
           response.writeHead(200, { 'content-type': 'application/json' });
           response.end(JSON.stringify({ context: 'owned prior memory' }));
-        } else if (request.url === '/v1/events' && validCommon && body.sourceType === 'hook'
+        } else if (new URL(request.url, 'http://mock').pathname === '/v1/events' && validCommon && body.sourceType === 'hook'
           && body.eventType === 'session-start' && body.platformSource === 'cowork'
           && body.contentSessionId === 'owned-session'
           && Number.isInteger(body.occurredAtEpoch) && body.occurredAtEpoch >= 0 && body.payload && typeof body.payload === 'object') {

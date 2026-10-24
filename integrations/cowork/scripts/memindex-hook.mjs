@@ -11,9 +11,10 @@ const SPOOL_DIR = join(homedir(), '.memindex');
 const SPOOL = join(SPOOL_DIR, 'cowork-spool.jsonl');
 const SPOOL_MAX = 200;
 const SPOOL_MAX_BYTES = 1024 * 1024;
-// Two capped fields plus the envelope must fit the hosted generator's 16 KiB event limit.
 const FIELD_CAP = 6000;
-const GENERATING_EVENTS = new Set(['observation', 'summarize']);
+// The hosted generator cuts the serialized event at 16 KiB; leave room for the envelope.
+const PAYLOAD_BUDGET = 14000;
+const GENERATING_EVENTS = new Set(['observation']);
 const PROMPT_CAP = 4000;
 const HTTP_TIMEOUT_MS = { fast: 3000, normal: 3000, context: 5000 };
 
@@ -295,14 +296,20 @@ const ALWAYS_SKIP = /^mcp__memory__/;
 async function onObservation(input) {
   const tool = input.tool_name || '';
   if (ALWAYS_SKIP.test(tool) || CFG.capture.skipTools.includes(tool)) return;
-  await ingest('observation', {
+  const payload = {
     session_id: input.session_id,
     cwd: input.cwd,
     tool_name: tool,
     tool_use_id: input.tool_use_id,
     tool_input: clean(input.tool_input, FIELD_CAP),
     tool_response: clean(input.tool_response ?? input.tool_result, FIELD_CAP)
-  });
+  };
+  // Quotes and backslashes grow when serialized, so shrink the two fields until the whole payload fits.
+  for (let cap = FIELD_CAP; JSON.stringify(payload).length > PAYLOAD_BUDGET && cap > 200; cap = Math.floor(cap / 2)) {
+    payload.tool_input = clean(payload.tool_input, cap);
+    payload.tool_response = clean(payload.tool_response, cap);
+  }
+  await ingest('observation', payload);
 }
 
 async function onAgentContext(input) {
