@@ -153,6 +153,7 @@ jobs:
   verify:
     name: registry serves what was checked
     needs: [release, publish]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, t320]
     timeout-minutes: 15
     permissions:
@@ -192,7 +193,7 @@ jobs:
     name: drop the handoff release
     needs: [release, publish, verify]
     # Only after a verified publish: a failed publish keeps the tarball so "Re-run failed jobs" can retry it.
-    if: needs.release.outputs.publish == 'true'
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.release.outputs.publish == 'true')
     runs-on: [self-hosted, linux, x64, t320]
     permissions:
       contents: write
