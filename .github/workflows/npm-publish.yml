@@ -35,6 +35,11 @@ jobs:
     timeout-minutes: 45
     env:
       PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    outputs:
+      publish: ${{ env.PUBLISH }}
+      version: ${{ steps.pack.outputs.version }}
+      integrity: ${{ steps.pack.outputs.integrity }}
+      tag: ${{ steps.pack.outputs.dist_tag }}
     steps:
       - uses: actions/checkout@v7
 
@@ -76,6 +81,8 @@ jobs:
           echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "integrity=$sha512" >> "$GITHUB_OUTPUT"
+          case "$version" in *-*) echo "dist_tag=next" >> "$GITHUB_OUTPUT" ;; *) echo "dist_tag=latest" >> "$GITHUB_OUTPUT" ;; esac
+          echo "file=$file" >> "$GITHUB_OUTPUT"
           {
             echo "### memindex ${version}"
             echo ""
@@ -97,24 +104,71 @@ jobs:
       - name: npm publish (dry run)
         run: npm publish "${{ steps.pack.outputs.tarball }}" --access public --dry-run --tag "$(case '${{ steps.pack.outputs.version }}' in *-*) echo next ;; *) echo latest ;; esac)"
 
-      - name: npm publish
+      - name: Hand the checked tarball to the publish job
         if: env.PUBLISH == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-tarball
+          path: ${{ steps.pack.outputs.tarball }}
+          retention-days: 1
+          if-no-files-found: error
+
+  # Trusted publishing (GitHub OIDC) works only from a GitHub-hosted runner, so the publish step
+  # is its own job. It is the only job that can mint an id-token, and it holds no npm secret.
+  publish:
+    name: publish (trusted publishing)
+    needs: release
+    if: needs.release.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-tarball
+          path: release
+
+      - name: The tarball is the one the release job checked
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::The NPM_TOKEN repository secret is not set. Add an npm granular access token with read and write access and Bypass 2FA as NPM_TOKEN, then re-run this job."
+          tarball="$(ls release/*.tgz)"
+          actual="sha512-$(node -e "process.stdout.write(require('crypto').createHash('sha512').update(require('fs').readFileSync(process.argv[1])).digest('base64'))" "$tarball")"
+          if [ "$actual" != '${{ needs.release.outputs.integrity }}' ]; then
+            echo "::error::The tarball does not match the checked release (${actual})"
             exit 1
           fi
-          version='${{ steps.pack.outputs.version }}'
-          case "$version" in *-*) tag=next ;; *) tag=latest ;; esac
-          npm publish "${{ steps.pack.outputs.tarball }}" --access public --tag "$tag"
+
+      - name: npm publish
+        run: npm publish release/*.tgz --access public --provenance --tag '${{ needs.release.outputs.tag }}'
+
+  verify:
+    name: registry serves what was checked
+    needs: [release, publish]
+    runs-on: [self-hosted, linux, x64, t320]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Install Bun (worker runtime for the install proof)
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
+          echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: The registry serves exactly what was checked
-        if: env.PUBLISH == 'true'
         run: |
-          version='${{ steps.pack.outputs.version }}'
-          expected='${{ steps.pack.outputs.integrity }}'
+          version='${{ needs.release.outputs.version }}'
+          expected='${{ needs.release.outputs.integrity }}'
           for attempt in $(seq 1 30); do
             published="$(npm view "memindex@${version}" dist.integrity 2>/dev/null || true)"
             if [ "$published" = "$expected" ]; then
@@ -127,5 +181,4 @@ jobs:
           exit 1
 
       - name: Install the published release from the registry and start it
-        if: env.PUBLISH == 'true'
-        run: node scripts/release-install-proof.cjs "memindex@${{ steps.pack.outputs.version }}" "${{ steps.pack.outputs.version }}"
+        run: node scripts/release-install-proof.cjs "memindex@${{ needs.release.outputs.version }}" "${{ needs.release.outputs.version }}"
