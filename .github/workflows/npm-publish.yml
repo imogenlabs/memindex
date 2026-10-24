@@ -45,7 +45,7 @@ jobs:
 
       - name: Install Bun (build, smoke test and worker runtime)
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@latest
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/bun" bun@$(sed -n 's/^BUN_VERSION=//p' .github/tool-versions.env)
           echo "$RUNNER_TEMP/bun/node_modules/.bin" >> "$GITHUB_PATH"
 
       - run: npm ci --ignore-scripts
