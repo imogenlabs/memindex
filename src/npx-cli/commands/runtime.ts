@@ -156,6 +156,14 @@ export function runCleanupCommand(extraArgs: string[] = []): void {
   spawnBunWorkerCommand('cleanup', extraArgs);
 }
 
+export function runSnapshotCommand(extraArgs: string[] = []): void {
+  const args = extraArgs.map((arg, index) =>
+    index === 1 && extraArgs[0] === 'restore' && arg !== 'latest'
+      ? resolve(process.cwd(), expandHome(arg))
+      : arg);
+  spawnBunWorkerCommand('snapshot', args);
+}
+
 export function runMcpCommand(): void {
   const mcpScript = packagePluginScriptPath('mcp-server.cjs');
   if (!existsSync(mcpScript)) {
