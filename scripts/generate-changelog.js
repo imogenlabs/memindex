@@ -24,7 +24,7 @@ function exec(command) {
 }
 
 function listReleases() {
-  const releasesJson = exec('gh release list --limit 1000 --json tagName,publishedAt,name');
+  const releasesJson = exec('gh release list --exclude-drafts --limit 1000 --json tagName,publishedAt,name');
   return JSON.parse(releasesJson);
 }
 

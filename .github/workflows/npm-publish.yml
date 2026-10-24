@@ -148,7 +148,7 @@ jobs:
           fi
 
       - name: npm publish
-        run: npm publish release/*.tgz --access public --provenance --tag '${{ needs.release.outputs.tag }}'
+        run: npm publish release/*.tgz --access public --tag '${{ needs.release.outputs.tag }}'
 
   verify:
     name: registry serves what was checked
