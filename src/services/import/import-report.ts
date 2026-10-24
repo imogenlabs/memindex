@@ -1,6 +1,6 @@
 import type { ExistingMemoryImportResult, ImportKindCounts } from './memory-import.js';
 
-export function formatImportReport(result: ExistingMemoryImportResult & { ranIn?: 'worker' | 'cli' }): string[] {
+export function formatImportReport(result: ExistingMemoryImportResult & { ranIn?: 'worker' | 'cli' | 'server' }): string[] {
   const { dryRun } = result;
   const line = (label: string, counts: ImportKindCounts): string => {
     const parts = [`${counts.found} found`, `${counts.imported} ${dryRun ? 'to add' : 'added'}`, `${counts.alreadyPresent} already here`];
@@ -46,6 +46,10 @@ export function formatImportReport(result: ExistingMemoryImportResult & { ranIn?
     return lines;
   }
   if (result.backupPath) lines.push(`Your MemIndex memory was backed up first, to ${result.backupPath}`);
+  if (result.ranIn === 'server') {
+    lines.push('Your memory is on the MemIndex server now. Search on the server finds these notes straight away.');
+    return lines;
+  }
   lines.push(result.ranIn === 'cli'
     ? 'Search picks it up when MemIndex next starts and indexes it.'
     : 'Search picks it up as it is indexed, in the background over the next few minutes.');

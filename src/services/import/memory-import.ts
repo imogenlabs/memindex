@@ -7,7 +7,9 @@ import { resolveDbPath } from '../../shared/paths.js';
 import { removeTree } from '../../shared/safe-remove.js';
 import { workerHttpRequest } from '../../shared/worker-utils.js';
 import { isConnectionRefusedError } from '../../shared/connection-errors.js';
-import { selectRuntime } from '../hooks/runtime-selector.js';
+import { selectRuntime, readServerConnectionSettings } from '../hooks/runtime-selector.js';
+import { ServerClient } from '../hooks/server-client.js';
+import { importPayloadToServer } from './server-import.js';
 import { SessionStore } from '../sqlite/SessionStore.js';
 import { ChromaSyncState } from '../sync/ChromaSyncState.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
@@ -286,22 +288,48 @@ export function importedAnything(result: ExistingMemoryImportResult): boolean {
 
 const WORKER_IMPORT_TIMEOUT_MS = 60 * 60 * 1000;
 
+async function importIntoServer(
+  from: string,
+  dbPath: string,
+  dryRun: boolean,
+): Promise<ExistingMemoryImportResult & { ranIn: 'server' }> {
+  const { serverBaseUrl, apiKey, projectId } = readServerConnectionSettings();
+  if (!serverBaseUrl || !apiKey || !projectId) {
+    throw new ImportSourceError(
+      'This machine is set to use a MemIndex server, but the server address, key or project is missing. Nothing was imported.',
+    );
+  }
+  const prepared = prepareImport(from, dbPath);
+  const sent = await importPayloadToServer(prepared.payload, new ServerClient({ serverBaseUrl, apiKey }), projectId, { dryRun });
+  return {
+    source: prepared.source.file,
+    sourceKind: prepared.source.kind,
+    sourceVersion: prepared.sourceVersion,
+    dryRun,
+    sessions: counts(0, 0, 0, 0),
+    prompts: sent.prompts,
+    observations: sent.observations,
+    summaries: sent.summaries,
+    stubSessionsAdded: 0,
+    rejectedExamples: sent.rejectedExamples,
+    backupPath: null,
+    ranIn: 'server',
+  };
+}
+
 export async function runExistingMemoryImportCommand(
   opts: { from?: string; dryRun?: boolean },
   requestWorker: typeof workerHttpRequest = workerHttpRequest,
   dbPath: string = resolveDbPath(),
   runtime: () => 'worker' | 'server' = selectRuntime,
-): Promise<ExistingMemoryImportResult & { ranIn: 'worker' | 'cli' }> {
+): Promise<ExistingMemoryImportResult & { ranIn: 'worker' | 'cli' | 'server' }> {
   if (!opts.from) {
     throw new ImportSourceError('Say which file to import: memindex import --from <file>');
   }
-  if (runtime() === 'server') {
-    throw new ImportSourceError(
-      'This machine keeps its memory on a MemIndex server, and the import brings memory into MemIndex on this ' +
-      'machine, so it would not reach your agents. Nothing was imported.',
-    );
-  }
   const dryRun = opts.dryRun ?? false;
+  if (runtime() === 'server') {
+    return importIntoServer(opts.from, dbPath, dryRun);
+  }
   let response: Response | null = null;
   try {
     response = await requestWorker('/api/memory/import-existing', {
