@@ -342,6 +342,22 @@ export function makeIDETask(ideId: string, summary: InstallSummary, dshProfile?:
       };
     }
 
+    case 'grok': {
+      return {
+        title: 'Grok Build: installing hooks + MCP',
+        task: async (message) => {
+          message('Installing Grok Build hooks + MCP…');
+          const { handleGrokCommand } = await import('../../services/integrations/GrokHooksInstaller.js');
+          const { result, output } = await bufferConsole(() => handleGrokCommand('install', []));
+          if (result !== 0) {
+            recordFailure('Grok Build: hooks + MCP installation failed', output);
+            return `Grok Build: hooks + MCP installation failed ${styleText('red', 'FAIL')}`;
+          }
+          return `Grok Build: hooks + MCP installed ${styleText('green', 'OK')}`;
+        },
+      };
+    }
+
     case 'kimi': {
       return {
         title: 'Kimi Code: installing hooks + MCP',
