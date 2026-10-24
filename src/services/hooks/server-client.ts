@@ -122,9 +122,12 @@ export interface ServerAddObservationRequest {
   kind?: string;
   content: string;
   metadata?: Record<string, unknown>;
+  generationKey?: string;
+  createdAtEpoch?: number;
 }
 
 export interface ServerAddObservationResponse {
+  existing?: boolean;
   memory: {
     id: string;
     projectId: string;
@@ -280,6 +283,8 @@ export class ServerClient {
       ...(input.contentSessionId !== undefined ? { contentSessionId: input.contentSessionId } : {}),
       ...(input.platformSource !== undefined ? { platformSource: input.platformSource } : {}),
       ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
+      ...(input.generationKey !== undefined ? { generationKey: input.generationKey } : {}),
+      ...(input.createdAtEpoch !== undefined ? { createdAtEpoch: input.createdAtEpoch } : {}),
     };
   }
 

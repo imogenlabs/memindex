@@ -1366,7 +1366,8 @@ npx memindex import --from <file> [--dry-run]
 | Unknown option | `Usage: memindex import --from <file> [--dry-run]`. Exit 1. |
 | No `--from` | `Say which file to import: memindex import --from <file>`. Exit 1. |
 | No file at the path, or a folder | Message with the path checked. Exit 1. |
-| Server runtime | `This machine keeps its memory on a MemIndex server... Nothing was imported.` Exit 1. |
+| Server runtime without a server address, key or project | `This machine is set to use a MemIndex server, but the server address, key or project is missing. Nothing was imported.` Exit 1. |
+| Server refuses the key | `The server refused the key (...). Nothing more was sent.` Exit 1. Run the import again; it skips what already arrived. |
 | Older worker without the route | `MemIndex is running an older version that cannot import. Restart it with npx memindex restart...` Exit 1. |
 | Backup fails | `Could not back up your MemIndex memory before importing, so nothing was imported`. Exit 1. |
 
