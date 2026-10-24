@@ -93,7 +93,7 @@ export function wellKnownGrokBotAgentDataDirs(env: NodeJS.ProcessEnv = process.e
   return [...new Set(candidates.filter((dir) => dir && dir !== '/'))];
 }
 
-export function discoverGrokBotAgentDataRoot(
+function discoverGrokBotAgentDataRoot(
   env: NodeJS.ProcessEnv = process.env,
   cwd: string = process.cwd(),
 ): string {

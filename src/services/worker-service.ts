@@ -108,7 +108,6 @@ import { handleMuseCommand } from './integrations/MuseHooksInstaller.js';
 import {
   handleAntigravityCliCommand
 } from './integrations/AntigravityCliHooksInstaller.js';
-import { notifyGrokBotIndex, watchGrokBotIndexSettings } from './integrations/GrokBotIndexWriter.js';
 
 import { DatabaseManager } from './worker/DatabaseManager.js';
 import { SessionManager } from './worker/SessionManager.js';
@@ -846,9 +845,6 @@ export class WorkerService implements WorkerRef {
       } catch (error) {
         logger.warn('HOOK', 'Memory folder bridge configuration unavailable', { error: error instanceof Error ? error.message : String(error) });
       }
-
-      notifyGrokBotIndex();
-      watchGrokBotIndexSettings();
 
       if (this.chromaMcpManager) {
         ChromaSync.registerBackfillStore(this.dbManager.getSessionStore());

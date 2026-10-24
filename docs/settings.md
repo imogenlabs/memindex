@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document lists all 166 MemIndex user settings. For each setting it gives the default, the accepted values and the effect. It also describes how MemIndex resolves a setting from the settings file and the environment. It does not describe the HTTP routes, the command line or the hooks in detail. See [worker-api.md](worker-api.md), [cli.md](cli.md), [server.md](server.md) and [hooks-and-integrations.md](hooks-and-integrations.md) for those.
+This document lists all 151 MemIndex user settings. For each setting it gives the default, the accepted values and the effect. It also describes how MemIndex resolves a setting from the settings file and the environment. It does not describe the HTTP routes, the command line or the hooks in detail. See [worker-api.md](worker-api.md), [cli.md](cli.md), [server.md](server.md) and [hooks-and-integrations.md](hooks-and-integrations.md) for those.
 
 ## 2. Terms used in this document
 
@@ -419,52 +419,9 @@ Presets (id, base URL, default model): `nvidia-nim` (`https://integrate.api.nvid
 
 ## 14. Telemetry settings
 
-The code defines no telemetry setting among the 166 keys. The file checked is `src/shared/SettingsDefaultsManager.ts`.
+The code defines no telemetry setting among the 151 keys. The file checked is `src/shared/SettingsDefaultsManager.ts`.
 
-## 15. Integration settings
-
-**Synopsis**: These keys connect MemIndex to the Grok Bot and CCS Align integrations.
-**Syntax**: `MEMINDEX_GROK_BOT_*` and `MEMINDEX_CCS_ALIGN_*`.
-
-### 15.1 Grok Bot awareness
-
-| Name | Type | Required | Default | Constraints |
-|---|---|---|---|---|
-| `MEMINDEX_GROK_BOT_AWARENESS_ENABLED` | boolean | No | `false` | Only `true` turns it on. |
-| `MEMINDEX_GROK_BOT_AWARENESS_AGENT_IDS` | list | No | empty | Comma-separated agent ids (UUID form). |
-| `MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_TYPES` | list | No | `decision,bugfix,security_alert,sensitive` | An observation of one of these types triggers a push. |
-| `MEMINDEX_GROK_BOT_AWARENESS_TRIGGER_CONCEPTS` | list | No | empty | An observation with one of these concepts triggers a push. With empty types and concepts nothing triggers. |
-
-The pusher writes a line that starts with `[awareness]`, at most 500 characters, into the data folder of each listed agent.
-
-### 15.2 Grok Bot inject
-
-| Name | Type | Required | Default | Constraints |
-|---|---|---|---|---|
-| `MEMINDEX_GROK_BOT_INJECT_ENABLED` | boolean | No | `false` | Only `true` turns it on. The worker writes `zz-memindex-inject.md` as observations arrive. |
-| `MEMINDEX_GROK_BOT_INJECT_AGENT_IDS` | list | No | `*` | Comma-separated agent ids, or `*` for all discovered agents. |
-| `MEMINDEX_GROK_BOT_INJECT_TIER` | string | No | `episode` | The detail tier of the index file. |
-| `MEMINDEX_GROK_BOT_INJECT_WINDOW` | number | No | `80` | Number of observations in the index. |
-| `MEMINDEX_GROK_BOT_INJECT_FALLBACK` | string | No | `house` | `house` or `off`. `house` fills an agent without its own observations from the shared set. |
-| `MEMINDEX_GROK_BOT_INJECT_PLATFORM_SOURCE` | string | No | empty | Limits observations to one platform source. |
-| `MEMINDEX_GROK_BOT_INJECT_PROJECTS_BY_AGENT` | string | No | empty | Maps agents to projects. The code does not specify the exact syntax in the files checked: `src/services/integrations/GrokBotIndexWriter.ts`. |
-| `MEMINDEX_GROK_BOT_INJECT_MAX_LINE_CHARS` | number | No | `160` | Characters per fact line. |
-| `MEMINDEX_GROK_BOT_INJECT_DEBOUNCE_MS` | number | No | `1500` | Milliseconds to wait before a rewrite. |
-| `MEMINDEX_GROK_BOT_INJECT_STANDING_LINE` | string | No | empty | A fixed line that MemIndex adds to the index file. |
-
-### 15.3 CCS Align
-
-| Name | Type | Required | Default | Constraints |
-|---|---|---|---|---|
-| `MEMINDEX_CCS_ALIGN_ENABLED` | boolean | No | `false` | Only `true` turns it on. |
-| `MEMINDEX_CCS_ALIGN_VIEWER_IDS` | list | No | `ccs-align` | Comma-separated viewer ids. The cache is `~/.memindex/ccs-align/<viewer id>/`. |
-| `MEMINDEX_CCS_ALIGN_TRIGGER_TYPES` | list | No | `decision,bugfix,security_alert,sensitive` | Observation types that the cache stores. |
-| `MEMINDEX_CCS_ALIGN_PATCH_SHADOWS` | boolean | No | `false` | The rules walker patches shadow entries only when this is `true`. The environment wins over the file. |
-
-**Side effects**: these keys write files in the agent folders and the CCS Align cache.
-**Related**: [hooks-and-integrations.md](hooks-and-integrations.md).
-
-## 16. Server runtime settings
+## 15. Server runtime settings
 
 **Synopsis**: These keys choose the runtime and connect the hooks to the server runtime.
 **Syntax**: the keys in the table.
@@ -483,7 +440,7 @@ The pusher writes a line that starts with `[awareness]`, at most 500 characters,
 The code reads the alias keys `MEMINDEX_SERVER_BETA_*` as identifiers. New installs write the canonical keys.
 **Related**: [server.md](server.md), [server-api.md](server-api.md).
 
-## 17. Queue and Redis settings
+## 16. Queue and Redis settings
 
 **Synopsis**: These keys choose the observation queue engine for the server runtime.
 **Syntax**: `MEMINDEX_QUEUE_ENGINE`, `MEMINDEX_REDIS_*`, `MEMINDEX_QUEUE_REDIS_PREFIX`.
@@ -501,7 +458,7 @@ These keys read the environment first, then the settings file, then the default.
 **Security**: `MEMINDEX_REDIS_URL` holds a password when the URL has one. `GET /api/settings` masks it.
 **Related**: [server.md](server.md).
 
-## 18. Source
+## 17. Source
 
 - `src/shared/SettingsDefaultsManager.ts`, `src/shared/env-compat.ts`, `src/shared/settings-document.ts`, `src/shared/paths.ts`, `src/shared/EnvManager.ts`
 - `src/services/worker/http/routes/SettingsRoutes.ts`, `src/services/worker/http/middleware.ts`

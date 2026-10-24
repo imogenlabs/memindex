@@ -7,8 +7,6 @@ const source = (path: string) => resolve(import.meta.dir, '../../../src', path);
 const dataDir = process.env.MEMINDEX_DATA_DIR!;
 const projectDir = join(dataDir, 'project');
 
-mock.module(source('services/integrations/GrokBotAwarenessPusher.ts'), () => ({ notifyGrokBotAwareness: () => Promise.resolve() }));
-mock.module(source('services/integrations/GrokBotIndexWriter.ts'), () => ({ notifyGrokBotIndex: () => {} }));
 mock.module(source('services/integrations/CursorHooksInstaller.ts'), () => ({ updateCursorContextForProject: () => Promise.resolve() }));
 
 const { SettingsDefaultsManager } = await import(source('shared/SettingsDefaultsManager.ts'));
