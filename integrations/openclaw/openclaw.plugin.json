@@ -3,7 +3,7 @@
   "name": "MemIndex (Persistent Memory)",
   "description": "OpenClaw plugin for MemIndex. Records observations from embedded runner sessions and streams them to messaging channels.",
   "kind": "memory",
-  "version": "1.0.0",
+  "version": "1.0.1-rc.1",
   "license": "Apache-2.0",
   "author": "memindex",
   "homepage": "https://memindex.ai",
