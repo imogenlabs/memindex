@@ -112,6 +112,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # A draft release, never Actions artifact storage: that quota can be full and must not block a release.
+          gh release delete "npm-handoff-${GITHUB_SHA}" --yes 2>/dev/null || true
           gh release create "npm-handoff-${GITHUB_SHA}" --draft --title "npm handoff ${GITHUB_SHA}" --notes "Temporary handoff for the npm publish job; deleted after the release." --target "${GITHUB_SHA}"
           gh release upload "npm-handoff-${GITHUB_SHA}" "${{ steps.pack.outputs.tarball }}"
 
@@ -190,7 +191,8 @@ jobs:
   cleanup:
     name: drop the handoff release
     needs: [release, publish, verify]
-    if: always() && needs.release.outputs.publish == 'true'
+    # Only after a verified publish: a failed publish keeps the tarball so "Re-run failed jobs" can retry it.
+    if: needs.release.outputs.publish == 'true'
     runs-on: [self-hosted, linux, x64, t320]
     permissions:
       contents: write
