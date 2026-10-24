@@ -1,7 +1,7 @@
 {
   "apiBase": "",
   "apiKey": "",
-  "userId": "",
+  "projectId": "",
   "inject": {
     "sessionStart": true,
     "agents": true,

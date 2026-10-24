@@ -72,7 +72,7 @@ describe('Version Consistency', () => {
     });
   }
 
-  it('should list both cursor marketplace plugin sources', () => {
+  it('should list the cursor marketplace plugin sources', () => {
     const marketplaceJsonPath = path.join(projectRoot, '.cursor-plugin', 'marketplace.json');
     expect(existsSync(marketplaceJsonPath)).toBe(true);
 
@@ -80,6 +80,7 @@ describe('Version Consistency', () => {
     expect(marketplaceJson.plugins.map((plugin: any) => plugin.name)).toEqual([
       'memindex-cursor',
       'memindex-grok-bot',
+      'memindex-cowork',
     ]);
   });
 

@@ -202,13 +202,30 @@ install_plugin`);
   });
 });
 
-describe('memindex-cowork is unlisted', () => {
+describe('memindex-cowork is MemIndex-only', () => {
   for (const relPath of MARKETPLACE_MANIFESTS) {
-    it(`${relPath} does not offer the cowork plugin`, () => {
+    it(`${relPath} offers the Cowork plugin from this repository`, () => {
       const manifest = JSON.parse(readFileSync(join(PROJECT_ROOT, relPath), 'utf-8'));
-      const entries = JSON.stringify(manifest.plugins ?? []);
-      expect(entries).not.toContain('memindex-cowork');
-      expect(entries).not.toMatch(/["/]cowork["/]/);
+      const entries = manifest.plugins.filter((plugin: { name: string }) => plugin.name === 'memindex-cowork');
+      expect(entries).toHaveLength(1);
+      const source = typeof entries[0].source === 'string' ? entries[0].source : entries[0].source.path;
+      expect(source.replace(/^\.\//, '')).toBe('integrations/cowork');
+      expect(existsSync(join(PROJECT_ROOT, source, '.claude-plugin', 'plugin.json'))).toBe(true);
+    });
+  }
+
+  const coworkRoot = join(PROJECT_ROOT, 'integrations/cowork');
+  const shippedFiles = readdirSync(coworkRoot, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => join(entry.parentPath ?? entry.path, entry.name))
+    .filter(file => !file.slice(coworkRoot.length + 1).split(/[\\/]/).some(part => part === 'test' || part === 'tests'))
+    .filter(file => /\.(?:mjs|json|md|py)$/i.test(file));
+
+  for (const file of shippedFiles) {
+    it(`${file.slice(PROJECT_ROOT.length + 1)} contains only MemIndex service references`, () => {
+      const text = readFileSync(file, 'utf-8');
+      expect(text).not.toMatch(/\/api\/hooks/i);
+      for (const pattern of FORBIDDEN) expect(text).not.toMatch(pattern);
     });
   }
 });

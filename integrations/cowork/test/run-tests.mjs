@@ -6,52 +6,83 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { fileURLToPath } from 'node:url';
+import safeRemove from '../../../scripts/safe-remove.cjs';
+const { removeTree } = safeRemove;
 const PLUGIN_DIR = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const HOOK = PLUGIN_DIR + '/scripts/memindex-hook.mjs';
 const TESTHOME = mkdtempSync(join(tmpdir(), 'owned-memindex-testhome-'));
 const SPOOL = TESTHOME + '/.memindex/cowork-spool.jsonl';
+const API_KEY = 'mi_owned_fixture_key_current_1234';
 let received = [];
 let mode = 'full';
 
+const sockets = new Set();
+const contractErrors = [];
+const nonempty = value => typeof value === 'string' && value.length > 0;
+const validEvent = value => value && !Array.isArray(value)
+  && nonempty(value.projectId) && value.sourceType === 'hook' && nonempty(value.eventType)
+  && value.platformSource === 'cowork'
+  && (value.contentSessionId === null || nonempty(value.contentSessionId))
+  && Number.isInteger(value.occurredAtEpoch) && value.occurredAtEpoch >= 0
+  && value.payload && typeof value.payload === 'object' && !Array.isArray(value.payload);
+function validRequest(request) {
+  if (request.method !== 'POST' || !/^Bearer .+/.test(request.auth || '')) return false;
+  if (request.url === '/v1/events') return validEvent(request.body);
+  if (request.url === '/v1/events/batch') return Array.isArray(request.body)
+    && request.body.length > 0 && request.body.length <= 500 && request.body.every(validEvent)
+    && request.body.every(event => event.projectId === request.body[0].projectId);
+  if (request.url === '/v1/context') return nonempty(request.body?.projectId)
+    && (request.body.query === undefined || nonempty(request.body.query));
+  if (request.url === '/v1/search') return nonempty(request.body?.projectId) && nonempty(request.body.query)
+    && Number.isInteger(request.body.limit) && request.body.limit >= 1 && request.body.limit <= 100;
+  return false;
+}
+
 const server = http.createServer((req, res) => {
+  req.setEncoding('utf8');
   let body = '';
   req.on('data', c => body += c);
   req.on('end', () => {
-    const rec = { method: req.method, url: req.url, auth: req.headers.authorization, userId: req.headers['X-MEMINDEX-User-Id'.toLowerCase()], body: body ? JSON.parse(body) : null };
+    let parsed;
+    try { parsed = body ? JSON.parse(body) : null; } catch {
+      contractErrors.push('malformed request JSON');
+      res.writeHead(400); return res.end('{}');
+    }
+    const reqUrl = new URL(req.url, 'http://mock');
+    const rec = { method: req.method, url: reqUrl.pathname, generate: reqUrl.searchParams.get('generate'), auth: req.headers.authorization, body: parsed, rawBytes: Buffer.byteLength(body, 'utf8') };
     received.push(rec);
-    if (req.url.startsWith('/api/hooks/ingest')) {
-      if (mode === 'no-hooks-endpoints') { res.writeHead(404); return res.end('{}'); }
+    if (!validRequest(rec)) {
+      contractErrors.push(`${req.method} ${req.url}: ${body}`);
+      res.writeHead(400); return res.end('{}');
+    }
+    if (mode === 'failed-batch' && rec.url === '/v1/events/batch') { res.writeHead(500); return res.end('{}'); }
+    if (mode === 'hang') return;
+    if (typeof mode === 'number') { res.writeHead(mode); return res.end('{}'); }
+    if (mode === 'malformed') { res.writeHead(200); return res.end('{invalid'); }
+    if (rec.url === '/v1/events' || rec.url === '/v1/events/batch') {
       res.writeHead(202, { 'content-type': 'application/json' });
       return res.end('{"accepted":1}');
     }
-    if (req.url.startsWith('/api/hooks/context')) {
-      if (mode === 'no-hooks-endpoints') { res.writeHead(404); return res.end('{}'); }
+    if (rec.url === '/v1/context') {
+      if (mode === 'no-context') { res.writeHead(404); return res.end('{}'); }
       res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ context: '- [obs] Added project settings\n- [obs] Settings validation passed' }));
+      return res.end(JSON.stringify({ context: mode === 'empty-context' ? '' : '- [obs] Added project settings\n- [obs] Settings validation passed' }));
     }
-    if (req.url.startsWith('/api/mcp')) {
-      const rpc = rec.body;
-      if (rpc?.method === 'tools/call') {
-        res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'sess-1' });
-        const rowsJson = JSON.stringify({ freshness: 'now', rows: [
-          { kind: 'observation', project: 'memindex_work_root', title: 'Root obs A', snippet: 'root detail' },
-          { kind: 'observation', project: 'memindex/other', title: 'Other obs', snippet: 'nope' }
-        ]});
-        return res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: rowsJson }] } }));
-      }
-      res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'sess-1' });
-      return res.end(JSON.stringify({ jsonrpc: '2.0', id: rpc?.id ?? null, result: {} }));
+    if (rec.url === '/v1/search') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ observations: [{ projectId: 'owned-project-id', content: 'owned search result' }, { projectId: 'other-project', content: 'other search result' }] }));
     }
     res.writeHead(404); res.end();
   });
 });
+server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
 
 function run(event, stdinObj, env = {}) {
   return new Promise((resolve, reject) => {
-    const child = execFile(process.execPath, [HOOK, event], {
-      env: { ...process.env, HOME: TESTHOME, USERPROFILE: TESTHOME, CLAUDE_CONFIG_DIR: TESTHOME + '/.claude', MEMINDEX_DATA_DIR: TESTHOME + '/.memindex', MEMINDEX_API_BASE: `http://127.0.0.1:${PORT}`, MEMINDEX_API_KEY: 'test-key-1234', MEMINDEX_USER_ID: 'test-user', MEMINDEX_WORKER_PORT: '1', ...env },
-      encoding: 'utf8', timeout: 45000
-    }, (err, stdout) => err && err.code !== 0 && err.killed ? reject(err) : resolve({ out: stdout, code: err?.code || 0 }));
+    const child = execFile(process.execPath, [HOOK, ...(Array.isArray(event) ? event : [event])], {
+      env: { ...process.env, HOME: TESTHOME, USERPROFILE: TESTHOME, CLAUDE_CONFIG_DIR: TESTHOME + '/.claude', MEMINDEX_DATA_DIR: TESTHOME + '/.memindex', MEMINDEX_API_BASE: `http://127.0.0.1:${PORT}`, MEMINDEX_API_KEY: API_KEY, MEMINDEX_PROJECT_ID: 'owned-project-id', MEMINDEX_WORKER_PORT: '1', ...env },
+      encoding: 'utf8', timeout: 15000
+    }, (err, stdout, stderr) => err ? reject(Object.assign(err, { stderr })) : resolve({ out: stdout, code: 0 }));
     child.stdin.end(typeof stdinObj === 'string' ? stdinObj : stdinObj ? JSON.stringify(stdinObj) : '');
   });
 }
@@ -63,21 +94,21 @@ function check(name, cond, extra) {
 }
 
 const PORT = await new Promise(r => server.listen(0, '127.0.0.1', () => r(server.address().port)));
-rmSync(TESTHOME, { recursive: true, force: true });
 
+try {
 console.log('\n[1] PostToolUse observation');
 received = [];
 await run('observation', { session_id: 's1', cwd: '/home/claude', tool_name: 'Write', tool_use_id: 'tu_1', tool_input: { file_path: '/x.md', content: 'hello' }, tool_response: 'ok' });
-const ing = received.find(r => r.url.startsWith('/api/hooks/ingest'));
-check('POSTs to /api/hooks/ingest', !!ing);
-check('bearer auth sent', ing?.auth === 'Bearer test-key-1234');
-check('envelope shape', ing?.body.v === 1 && ing.body.event === 'observation' && ing.body.platform === 'cowork' && ing.body.session_id === 's1');
+const ing = received.find(r => r.url.startsWith('/v1/events'));
+check('POSTs to /v1/events', !!ing);
+check('bearer auth sent', ing?.auth === `Bearer ${API_KEY}`);
+check('envelope shape', ing?.body.projectId === 'owned-project-id' && ing.body.sourceType === 'hook' && ing.body.eventType === 'observation' && ing.body.platformSource === 'cowork' && ing.body.contentSessionId === 's1' && Number.isInteger(ing.body.occurredAtEpoch) && Math.abs(Date.now() - ing.body.occurredAtEpoch) < 60000);
 check('fragment fields', ing?.body.payload.tool_name === 'Write' && ing.body.payload.tool_use_id === 'tu_1');
 
 console.log('\n[2] truncation');
 received = [];
 await run('observation', { session_id: 's1', tool_name: 'Read', tool_use_id: 'tu_2', tool_input: {}, tool_response: 'x'.repeat(100000) });
-const ing2 = received.find(r => r.url.startsWith('/api/hooks/ingest'));
+const ing2 = received.find(r => r.url.startsWith('/v1/events'));
 check('response truncated to ~16KB', typeof ing2?.body.payload.tool_response === 'string' && ing2.body.payload.tool_response.length < 17000 && ing2.body.payload.tool_response.includes('truncated'));
 
 console.log('\n[2b] secret redaction');
@@ -87,7 +118,7 @@ await run('observation', {
   tool_input: { command: 'curl -H "Authorization: Bearer sk-ant-api03-Zx9AbCdEfGh12345678" https://api.example.com' },
   tool_response: 'export API_KEY=abc123secretvalue\nghp_AbCdEfGhIjKlMnOpQrStUvWxYz123456\npassword: hunter2secret'
 });
-const ing2b = received.find(r => r.url.startsWith('/api/hooks/ingest'));
+const ing2b = received.find(r => r.url.startsWith('/v1/events'));
 const sentIn = String(ing2b?.body.payload.tool_input || '');
 const sentOut = String(ing2b?.body.payload.tool_response || '');
 check('sk-ant key redacted from tool_input', !sentIn.includes('sk-ant-api03') && sentIn.includes('[memindex-redacted]'), sentIn);
@@ -147,6 +178,19 @@ check('whitespace-bearing password redacted through line end', !out2h.includes('
 check('short query-string token redacted', !out2h.includes('abc12'), out2h);
 check('record delimiter preserved (&user=bob survives)', out2h.includes('&user=bob'), out2h);
 
+console.log('\n[2i] configured hosted API key is redacted');
+received = [];
+await run('observation', { session_id: 'key-session', tool_name: 'Bash', tool_use_id: 'key-redaction-event', tool_input: { command: `echo ${API_KEY}` }, tool_response: `copy ${API_KEY}` });
+await run('session-init', { session_id: 'key-session', prompt: `remember ${API_KEY}` });
+check('configured mi_ key stays in bearer authentication', received.length === 2 && received.every(r => r.auth === `Bearer ${API_KEY}`));
+check('configured mi_ key removed from sent prompt and tool fields', received.length === 2 && received.every(r => !JSON.stringify(r.body.payload).includes(API_KEY) && JSON.stringify(r.body.payload).includes('[memindex-redacted]')));
+rmSync(SPOOL, { force: true });
+await run('observation', { session_id: 'key-session', tool_name: 'Bash', tool_input: { command: `echo ${API_KEY}` }, tool_response: API_KEY }, { MEMINDEX_API_BASE: 'http://127.0.0.1:1' });
+await run('session-init', { session_id: 'key-session', prompt: API_KEY }, { MEMINDEX_API_BASE: 'http://127.0.0.1:1' });
+const redactedSpool = existsSync(SPOOL) ? readFileSync(SPOOL, 'utf8') : '';
+check('configured mi_ key removed from spooled prompt and tool fields', redactedSpool.split('\n').filter(Boolean).length === 2 && !redactedSpool.includes(API_KEY) && redactedSpool.includes('[memindex-redacted]'));
+rmSync(SPOOL, { force: true });
+
 console.log('\n[2c] private-tag stripping');
 received = [];
 await run('observation', {
@@ -156,7 +200,7 @@ await run('observation', {
 });
 await run('session-init', { session_id: 's1', prompt: 'plan the launch <private>budget is $40k</private> by friday' });
 const ing2c = received.find(r => r.body?.payload?.tool_use_id === 'tu_2c');
-const init2c = received.find(r => r.body?.event === 'session-init');
+const init2c = received.find(r => r.body?.eventType === 'session-init');
 const in2c = String(ing2c?.body.payload.tool_input || '');
 const out2c = String(ing2c?.body.payload.tool_response || '');
 check('private region gone from tool_input', !in2c.includes('123-45-6789') && !in2c.includes('<private>'), in2c);
@@ -167,15 +211,16 @@ check('surrounding signal kept', in2c.includes('before') && in2c.includes('after
 console.log('\n[3] skip guard');
 received = [];
 await run('observation', { session_id: 's1', tool_name: 'mcp__memory__memory_write', tool_use_id: 'tu_3' });
-check('memory tool calls not captured', !received.some(r => r.url.startsWith('/api/hooks/ingest')));
+check('memory tool calls not captured', !received.some(r => r.url.startsWith('/v1/events')));
 
 console.log('\n[4] SessionStart inject');
 received = [];
 let out = (await run('context', { session_id: 's1', cwd: '/home/claude', source: 'startup' })).out;
 let j = JSON.parse(out);
 check('hookSpecificOutput.SessionStart', j.hookSpecificOutput?.hookEventName === 'SessionStart');
+check('context POST has configured project id', received.some(r => r.url === '/v1/context' && r.method === 'POST' && r.body.projectId === 'owned-project-id'));
 check('context block wrapped', j.hookSpecificOutput?.additionalContext.includes('<memindex-context') && j.hookSpecificOutput.additionalContext.includes('Settings validation passed'));
-check('session-start also ingested', received.some(r => r.url.startsWith('/api/hooks/ingest') && r.body?.event === 'session-start' || (r.body?.batch || []).some?.(e => e.event === 'session-start')));
+check('session-start also ingested', received.some(r => r.url === '/v1/events' && r.body?.eventType === 'session-start'));
 
 console.log('\n[5] PreToolUse agent inject');
 received = [];
@@ -195,112 +240,206 @@ const privatePartsSent = requests => requests.filter(r => {
 });
 received = [];
 out = (await run('agent-context', { session_id: 's1', cwd: '/home/claude', tool_name: 'Agent', tool_input: { prompt: agentPromptWithPrivateParts } })).out;
-const contextQuery = new URL(received.find(r => r.url.startsWith('/api/hooks/context'))?.url || '/', 'http://x').searchParams.get('q') || '';
-check('context URL query has no private region or secret', privatePartsSent(received).length === 0, contextQuery);
-check('context URL query keeps the rest of the prompt', contextQuery.startsWith('Fix the login flow') && contextQuery.includes('[memindex-redacted]') && contextQuery.endsWith('today'), contextQuery);
+const contextQuery = received.find(r => r.url === '/v1/context')?.body.query || '';
+check('context POST query has no private region or secret', privatePartsSent(received).length === 0, contextQuery);
+check('context POST query keeps the rest of the prompt', contextQuery.startsWith('Fix the login flow') && contextQuery.includes('[memindex-redacted]') && contextQuery.endsWith('today'), contextQuery);
 check('agent still gets its full original prompt', !!out.trim() && JSON.parse(out).hookSpecificOutput?.updatedInput?.prompt.endsWith(agentPromptWithPrivateParts), out.slice(0, 120));
-mode = 'no-hooks-endpoints';
+mode = 'no-context';
 received = [];
-await run('agent-context', { session_id: 's1', cwd: '/home/claude', tool_name: 'Agent', tool_input: { prompt: agentPromptWithPrivateParts } });
-const fallbackQuery = String(received.find(r => r.body?.method === 'tools/call')?.body.params.arguments.query || '');
-check('memory_search fallback body has no private region or secret', privatePartsSent(received).length === 0, fallbackQuery);
-check('memory_search fallback keeps the rest of the prompt', fallbackQuery.startsWith('Fix the login flow') && fallbackQuery.includes('[memindex-redacted]'), fallbackQuery);
+out = (await run('agent-context', { session_id: 's1', cwd: '/home/claude', tool_name: 'Agent', tool_input: { prompt: agentPromptWithPrivateParts } })).out;
+check('failed context stays silent', out === '');
+check('context never sends private query data', privatePartsSent(received).length === 0);
+check('context calls only hosted routes', received.every(r => ['/v1/context', '/v1/events', '/v1/events/batch'].includes(r.url)));
+
+console.log('\n[6] absent or empty context');
+for (const contextMode of ['no-context', 'empty-context']) {
+  mode = contextMode;
+  received = [];
+  out = (await run('context', { session_id: 's1', cwd: '/home/claude', source: 'startup' })).out;
+  check(`${contextMode} emits no stdout`, out === '');
+  check(`${contextMode} has no alternate protocol fallback`, received.every(r => ['/v1/context', '/v1/events', '/v1/events/batch'].includes(r.url)));
+}
 mode = 'full';
 
-console.log('\n[6] MCP fallback (endpoints not deployed)');
-mode = 'no-hooks-endpoints';
-received = [];
-out = (await run('context', { session_id: 's1', cwd: '/home/claude', source: 'startup' })).out;
-j = out.trim() ? JSON.parse(out) : null;
-check('falls back to /api/mcp, scoped rows injected', j?.hookSpecificOutput?.additionalContext.includes('Root obs A'));
-check('other-project rows filtered out', !j?.hookSpecificOutput?.additionalContext.includes('Other obs'));
-check('404 ingest not spooled', !existsSync(SPOOL));
-out = (await run('context', { session_id: 's1', cwd: '/home/claude/work/widget-app', source: 'startup' })).out;
-j = out.trim() ? JSON.parse(out) : null;
-check('empty project → taking-notes notice', j?.hookSpecificOutput?.additionalContext.includes('automatically taking notes') && j.hookSpecificOutput.additionalContext.includes('memindex_work_widget-app'));
-check('notice has live viewer link', /http:\/\/localhost:\d+/.test(j?.hookSpecificOutput?.additionalContext || ''));
-mode = 'full';
-
-console.log('\n[7] unpaired = inert');
+console.log('\n[7] configuration and missing pairing');
 const blankPlugin = join(TESTHOME, 'plugin-blank');
 const unpairedHome = join(TESTHOME, 'unpaired');
 mkdirSync(unpairedHome, { recursive: true });
 cpSync(PLUGIN_DIR, blankPlugin, { recursive: true });
 const blankConfigPath = join(blankPlugin, 'config.json');
 const blankConfig = JSON.parse(readFileSync(blankConfigPath, 'utf8'));
-blankConfig.apiKey = ''; blankConfig.userId = '';
+blankConfig.apiKey = ''; blankConfig.projectId = '';
 writeFileSync(blankConfigPath, JSON.stringify(blankConfig));
-received = [];
-out = (await new Promise((resolve) => {
-  const child = execFile(process.execPath, [join(blankPlugin, 'scripts/memindex-hook.mjs'), 'observation'], {
-    env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', MEMINDEX_API_BASE: `http://127.0.0.1:${PORT}`, MEMINDEX_API_KEY: '', MEMINDEX_USER_ID: '' },
-    encoding: 'utf8', timeout: 45000
-  }, (err, stdout) => resolve({ out: stdout }));
-  child.stdin.end(JSON.stringify({ session_id: 's1', tool_name: 'Write', tool_use_id: 'tu_9' }));
-})).out;
-check('no requests without key', received.length === 0);
-check('no stdout', out.trim() === '');
-received = [];
-mkdirSync(join(unpairedHome, '.memindex'), { recursive: true });
-writeFileSync(join(unpairedHome, '.memindex/settings.json'), JSON.stringify({
-  MEMINDEX_CLOUD_SYNC_TOKEN: 'cm_test_fallback', MEMINDEX_CLOUD_SYNC_USER_ID: 'u-1',
-  MEMINDEX_CLOUD_SYNC_HUB_URL: `http://127.0.0.1:${PORT}`, MEMINDEX_WORKER_PORT: '38777',
-}));
-const runConfiguredCopy = (env = {}) => new Promise((resolve) => {
-  const child = execFile(process.execPath, [join(blankPlugin, 'scripts/memindex-hook.mjs'), 'observation'], {
-    env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', MEMINDEX_API_BASE: '', MEMINDEX_API_KEY: '', MEMINDEX_USER_ID: '', ...env },
-    encoding: 'utf8', timeout: 45000
-  }, (err) => resolve(err?.code || 0));
-  child.stdin.end(JSON.stringify({ session_id: 's1', tool_name: 'Write', tool_use_id: 'tu_9b' }));
+const runConfiguredCopy = (env = {}, event = 'observation', input = { session_id: 's1', tool_name: 'Write', tool_use_id: 'configured-fixture' }) => new Promise((resolve, reject) => {
+  const child = execFile(process.execPath, [join(blankPlugin, 'scripts/memindex-hook.mjs'), event], {
+    env: { ...process.env, HOME: unpairedHome, USERPROFILE: unpairedHome, CLAUDE_CONFIG_DIR: unpairedHome + '/.claude', MEMINDEX_DATA_DIR: unpairedHome + '/.memindex', MEMINDEX_WORKER_PORT: '1', MEMINDEX_API_BASE: `http://127.0.0.1:${PORT}`, MEMINDEX_API_KEY: '', MEMINDEX_PROJECT_ID: '', ...env },
+    encoding: 'utf8', timeout: 15000,
+  }, (err, stdout, stderr) => err ? reject(Object.assign(err, { stderr })) : resolve(stdout));
+  child.stdin.end(JSON.stringify(input));
 });
-check('retired pairing exits normally', await runConfiguredCopy({ MEMINDEX_API_BASE: `http://127.0.0.1:${PORT}` }) === 0);
-check('retired pairing ignored', received.length === 0);
+for (const env of [{}, { MEMINDEX_API_KEY: 'owned-key' }, { MEMINDEX_PROJECT_ID: 'owned-project-id' }]) {
+  received = [];
+  const output = await runConfiguredCopy(env);
+  const contextOutput = await runConfiguredCopy(env, 'context');
+  check(`incomplete pairing sends no requests (${Object.keys(env).join(',') || 'none'})`, received.length === 0);
+  check('incomplete pairing emits no stdout or spool', output === '' && contextOutput === '' && !existsSync(join(unpairedHome, '.memindex/cowork-spool.jsonl')));
+}
 blankConfig.apiBase = `http://127.0.0.1:${PORT}`;
 blankConfig.apiKey = 'owned-explicit-api-key';
-blankConfig.userId = 'owned-explicit-user';
+blankConfig.projectId = 'owned-explicit-project';
 writeFileSync(blankConfigPath, JSON.stringify(blankConfig));
-check('configured copy exits normally', await runConfiguredCopy() === 0);
-const configured = received.find(r => r.url.startsWith('/api/hooks/ingest'));
-check('explicit server API key used', configured?.auth === 'Bearer owned-explicit-api-key');
-check('configured server user id preserved', configured?.userId === 'owned-explicit-user');
+received = [];
+await runConfiguredCopy({ MEMINDEX_API_BASE: '' });
+const configured = received.find(r => r.url === '/v1/events');
+check('config.json API base and key used', configured?.auth === 'Bearer owned-explicit-api-key');
+check('config.json project id preserved', configured?.body.projectId === 'owned-explicit-project');
+received = [];
+await runConfiguredCopy({ MEMINDEX_API_KEY: 'owned-env-api-key', MEMINDEX_PROJECT_ID: 'owned-env-project' });
+check('environment overrides config.json key and project', received.some(r => r.auth === 'Bearer owned-env-api-key' && r.body.projectId === 'owned-env-project'));
+mkdirSync(join(unpairedHome, '.memindex'), { recursive: true });
+writeFileSync(join(unpairedHome, '.memindex/settings.json'), JSON.stringify({ apiBase: `http://127.0.0.1:${PORT}`, apiKey: 'owned-settings-api-key', projectId: 'owned-settings-project' }));
+received = [];
+await runConfiguredCopy({ MEMINDEX_API_BASE: '' });
+check('config.json pairing takes precedence over local settings', received.some(r => r.auth === 'Bearer owned-explicit-api-key' && r.body.projectId === 'owned-explicit-project'));
+blankConfig.apiBase = ''; blankConfig.apiKey = ''; blankConfig.projectId = '';
+writeFileSync(blankConfigPath, JSON.stringify(blankConfig));
+received = [];
+await runConfiguredCopy({ MEMINDEX_API_BASE: '' });
+check('settings.json supplies hosted pairing', received.some(r => r.auth === 'Bearer owned-settings-api-key' && r.body.projectId === 'owned-settings-project'));
+
+console.log('\n[7b] hosted CLI commands');
+received = [];
+const search = await run(['search', 'owned query', '--limit', '3']);
+const searchRequest = received.find(r => r.url === '/v1/search');
+check('search POST includes hosted project query and limit', searchRequest?.method === 'POST' && searchRequest.body.projectId === 'owned-project-id' && searchRequest.body.query === 'owned query' && searchRequest.body.limit === 3);
+check('search prints scoped observations', search.out.includes('owned search result') && !search.out.includes('other search result'));
+received = [];
+await run(['search', 'first', 'query', 'words']);
+check('search without --limit keeps every query word and uses default limit', received.some(r => r.url === '/v1/search' && r.body.query === 'first query words' && r.body.limit === 20));
+for (const [requested, expected] of [['1', 1], ['100', 100], ['101', 100], ['0', 20], ['-1', 20], ['1.5', 20], ['oops', 20]]) {
+  received = [];
+  await run(['search', 'owned query', '--limit', requested]);
+  check(`search --limit ${requested} produces valid limit ${expected}`, received.some(r => r.url === '/v1/search' && r.body.limit === expected));
+}
+received = [];
+const status = await run('status');
+check('status probes hosted context', received.some(r => r.url === '/v1/context' && r.method === 'POST' && r.body.projectId === 'owned-project-id'));
+check('status never prints API key', status.out.includes('configured') && !status.out.includes(API_KEY));
+rmSync(join(unpairedHome, '.memindex/settings.json'), { force: true });
+received = [];
+const defaultStatus = await runConfiguredCopy({ MEMINDEX_API_BASE: '' }, 'status');
+check('default API base is https://memindex.ai', defaultStatus.includes('https://memindex.ai') && received.length === 0);
+
+console.log('\n[7c] injection and capture settings');
+const pairedCopyEnv = { MEMINDEX_API_KEY: 'owned-key', MEMINDEX_PROJECT_ID: 'owned-project-id' };
+blankConfig.inject.sessionStart = false;
+writeFileSync(blankConfigPath, JSON.stringify(blankConfig));
+received = [];
+check('inject.sessionStart=false suppresses context output', await runConfiguredCopy(pairedCopyEnv, 'context') === '');
+check('inject.sessionStart=false keeps event capture and skips context read', received.some(r => r.url === '/v1/events') && !received.some(r => r.url === '/v1/context'));
+blankConfig.inject.sessionStart = true;
+blankConfig.inject.agents = false;
+writeFileSync(blankConfigPath, JSON.stringify(blankConfig));
+received = [];
+check('inject.agents=false suppresses agent injection', await runConfiguredCopy(pairedCopyEnv, 'agent-context', { session_id: 'configured-session', tool_input: { prompt: 'owned agent task' } }) === '' && received.length === 0);
+blankConfig.inject.agents = true;
+blankConfig.inject.maxChars = 24;
+writeFileSync(blankConfigPath, JSON.stringify(blankConfig));
+const cappedContext = JSON.parse(await runConfiguredCopy(pairedCopyEnv, 'context')).hookSpecificOutput.additionalContext;
+check('inject.maxChars caps fetched memory before wrapping', cappedContext.includes('- [obs] Added project settings'.slice(0, 24)) && cappedContext.includes('truncated') && !cappedContext.includes('Settings validation passed'));
+blankConfig.capture.skipTools = ['OwnedSkippedTool'];
+writeFileSync(blankConfigPath, JSON.stringify(blankConfig));
+received = [];
+check('capture.skipTools skips configured tools', await runConfiguredCopy(pairedCopyEnv, 'observation', { session_id: 'configured-session', tool_name: 'OwnedSkippedTool' }) === '' && received.length === 0);
+await runConfiguredCopy(pairedCopyEnv, 'observation', { session_id: 'configured-session', tool_name: 'Write', tool_use_id: 'unskipped-event' });
+check('capture.skipTools preserves capture of other tools', received.some(r => r.body?.payload?.tool_use_id === 'unskipped-event'));
 
 console.log('\n[8] spool + flush');
 rmSync(SPOOL, { force: true });
 await run('observation', { session_id: 's2', tool_name: 'Bash', tool_use_id: 'tu_10', tool_input: { command: 'ls' } }, { MEMINDEX_API_BASE: 'http://127.0.0.1:1' });
+check('lifecycle events skip hosted generation', received.filter(r => r.url === '/v1/events' && ['session-start','session-init','session-end','subagent-stop','summarize'].includes(r.body?.eventType)).every(r => r.generate === 'false'));
+check('tool observations are generated', received.filter(r => r.url === '/v1/events' && r.body?.eventType === 'observation').every(r => r.generate === null));
+check('tool fields stay under the hosted generator limit', received.filter(r => r.body?.eventType === 'observation').every(r => r.rawBytes < 16 * 1024));
 check('failed POST spooled', existsSync(SPOOL) && readFileSync(SPOOL, 'utf8').includes('tu_10'));
 check('spool is user-only (0600)', existsSync(SPOOL) && (statSync(SPOOL).mode & 0o777) === 0o600, (statSync(SPOOL).mode & 0o777).toString(8));
 check('spool lives under $HOME/.memindex (per-user, not shared /tmp)', SPOOL === TESTHOME + '/.memindex/cowork-spool.jsonl' && existsSync(TESTHOME + '/.memindex'));
 received = [];
 await run('observation', { session_id: 's2', tool_name: 'Bash', tool_use_id: 'tu_11', tool_input: { command: 'pwd' } });
-const gotBatch = received.some(r => r.body?.batch?.some(e => e.payload?.tool_use_id === 'tu_10'));
+const gotBatch = received.some(r => r.url === '/v1/events/batch' && Array.isArray(r.body) && r.body.some(e => e.payload?.tool_use_id === 'tu_10'));
 check('spool flushed as batch on next event', gotBatch);
 check('spool cleared', !existsSync(SPOOL) || readFileSync(SPOOL, 'utf8').trim() === '');
+
+console.log('\n[8a] failed batch retained and session-end bounded');
+await run('observation', { session_id: 'retry-session', tool_name: 'Write', tool_use_id: 'retry-batch-event' }, { MEMINDEX_API_BASE: 'http://127.0.0.1:1' });
+mode = 'failed-batch';
+received = [];
+await run('observation', { session_id: 'retry-session', tool_name: 'Write', tool_use_id: 'successful-current-event' });
+check('failed batch request attempted after successful event', received.some(r => r.url === '/v1/events/batch' && r.body.some(e => e.payload.tool_use_id === 'retry-batch-event')));
+check('failed batch preserves retry record', existsSync(SPOOL) && readFileSync(SPOOL, 'utf8').includes('retry-batch-event'));
+mode = 'full';
+received = [];
+await run('session-end', { session_id: 'retry-session', reason: 'exit' });
+check('session-end posts its event without draining pending spool', received.some(r => r.url === '/v1/events' && r.body.eventType === 'session-end') && !received.some(r => r.url === '/v1/events/batch'));
+check('session-end retains pending spool for next hook', existsSync(SPOOL) && readFileSync(SPOOL, 'utf8').includes('retry-batch-event'));
+received = [];
+await run('observation', { session_id: 'next-session', tool_name: 'Write', tool_use_id: 'next-hook-event' });
+check('next hook drains the deferred pending batch', received.some(r => r.url === '/v1/events/batch' && r.body.some(e => e.payload.tool_use_id === 'retry-batch-event')) && (!existsSync(SPOOL) || readFileSync(SPOOL, 'utf8').trim() === ''));
 
 console.log('\n[8b] spool replay order');
 rmSync(SPOOL, { force: true });
 mkdirSync(TESTHOME + '/.memindex', { recursive: true });
-appendFileSync(SPOOL, JSON.stringify({ v: 1, platform: 'cowork', event: 'observation', project: 'memindex_work_root', session_id: 's2', ts: 2000, payload: { tool_use_id: 'tu_newer' } }) + '\n');
-appendFileSync(SPOOL, JSON.stringify({ v: 1, platform: 'cowork', event: 'observation', project: 'memindex_work_root', session_id: 's2', ts: 1000, payload: { tool_use_id: 'tu_older' } }) + '\n');
+appendFileSync(SPOOL, JSON.stringify({ projectId: 'owned-project-id', sourceType: 'hook', platformSource: 'cowork', eventType: 'observation', contentSessionId: 's2', occurredAtEpoch: 2000, payload: { tool_use_id: 'tu_newer' } }) + '\n');
+appendFileSync(SPOOL, JSON.stringify({ projectId: 'owned-project-id', sourceType: 'hook', platformSource: 'cowork', eventType: 'observation', contentSessionId: 's2', occurredAtEpoch: 1000, payload: { tool_use_id: 'tu_older' } }) + '\n');
 received = [];
 await run('observation', { session_id: 's2', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_13', tool_input: { command: 'true' } });
-const orderedBatch = received.find(r => r.body?.batch)?.body.batch.map(e => e.payload.tool_use_id);
-check('flush replays oldest-first (ts sort)', JSON.stringify(orderedBatch) === JSON.stringify(['tu_older', 'tu_newer']), JSON.stringify(orderedBatch));
+const orderedBatch = received.find(r => r.url === '/v1/events/batch')?.body.map(e => e.payload.tool_use_id);
+check('flush replays oldest-first (occurredAtEpoch sort)', JSON.stringify(orderedBatch) === JSON.stringify(['tu_older', 'tu_newer']), JSON.stringify(orderedBatch));
 
 console.log('\n[8c] spool overflow (SPOOL_MAX=200)');
 rmSync(SPOOL, { force: true });
 for (let i = 1; i <= 201; i++) {
-  appendFileSync(SPOOL, JSON.stringify({ v: 1, platform: 'cowork', event: 'observation', project: 'memindex_work_root', session_id: 's2', ts: 1000 + i, payload: { tool_use_id: 'e' + i } }) + '\n');
+  appendFileSync(SPOOL, JSON.stringify({ projectId: 'owned-project-id', sourceType: 'hook', platformSource: 'cowork', eventType: 'observation', contentSessionId: 's2', occurredAtEpoch: 1000 + i, payload: { tool_use_id: 'e' + i } }) + '\n');
 }
 received = [];
 await run('observation', { session_id: 's2', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_14', tool_input: { command: 'true' } });
-const bigBatch = received.find(r => r.body?.batch)?.body.batch.map(e => e.payload.tool_use_id) || [];
+const bigBatch = received.find(r => r.url === '/v1/events/batch')?.body.map(e => e.payload.tool_use_id) || [];
 check('first flush sends oldest 200', bigBatch.length === 200 && bigBatch[0] === 'e1' && bigBatch[199] === 'e200', `len=${bigBatch.length} first=${bigBatch[0]} last=${bigBatch[199]}`);
 check('overflow remainder re-spooled, not dropped', existsSync(SPOOL) && readFileSync(SPOOL, 'utf8').includes('"e201"'));
 received = [];
 await run('observation', { session_id: 's2', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_15', tool_input: { command: 'true' } });
-const tailBatch = received.find(r => r.body?.batch)?.body.batch.map(e => e.payload.tool_use_id) || [];
+const tailBatch = received.find(r => r.url === '/v1/events/batch')?.body.map(e => e.payload.tool_use_id) || [];
 check('next flush delivers the remainder', tailBatch.includes('e201'), JSON.stringify(tailBatch));
 check('spool empty after full drain', !existsSync(SPOOL) || readFileSync(SPOOL, 'utf8').trim() === '');
+
+console.log('\n[8d] spool batches respect the UTF-8 byte budget');
+rmSync(SPOOL, { force: true });
+const byteBudget = 1024 * 1024;
+const multibyteField = '漢'.repeat(16000);
+const byteFixtureIds = Array.from({ length: 200 }, (_, i) => `bytes-${i}`);
+for (const [i, id] of byteFixtureIds.entries()) {
+  appendFileSync(SPOOL, JSON.stringify({
+    projectId: 'owned-project-id', sourceType: 'hook', platformSource: 'cowork', eventType: 'observation',
+    contentSessionId: 'byte-session', occurredAtEpoch: 2000 + i,
+    payload: { tool_name: 'Read', tool_use_id: id, tool_input: multibyteField, tool_response: multibyteField },
+  }) + '\n');
+}
+received = [];
+await run('observation', { session_id: 'byte-session', tool_name: 'Write', tool_use_id: 'byte-trigger-first' });
+const firstByteBatch = received.find(r => r.url === '/v1/events/batch');
+const firstByteIds = firstByteBatch?.body.map(e => e.payload.tool_use_id) || [];
+const pendingByteRecords = () => existsSync(SPOOL) ? readFileSync(SPOOL, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
+const pendingAfterFirst = pendingByteRecords();
+check('legal multibyte fields produce a batch below 1 MiB and below 200 events', firstByteBatch?.rawBytes > 0 && firstByteBatch.rawBytes <= byteBudget && firstByteIds.length > 0 && firstByteIds.length < 200);
+check('byte-limited first batch preserves every unsent record', pendingAfterFirst.length === 200 - firstByteIds.length && JSON.stringify([...firstByteIds, ...pendingAfterFirst.map(e => e.payload.tool_use_id)].sort()) === JSON.stringify([...byteFixtureIds].sort()));
+received = [];
+await run('observation', { session_id: 'byte-session', tool_name: 'Write', tool_use_id: 'byte-trigger-second' });
+const secondByteBatch = received.find(r => r.url === '/v1/events/batch');
+const secondByteIds = secondByteBatch?.body.map(e => e.payload.tool_use_id) || [];
+const pendingAfterSecond = pendingByteRecords();
+const accountedByteIds = [...firstByteIds, ...secondByteIds, ...pendingAfterSecond.map(e => e.payload.tool_use_id)];
+check('next hook makes byte-limited drain progress', secondByteBatch?.rawBytes > 0 && secondByteBatch.rawBytes <= byteBudget && secondByteIds.length > 0 && pendingAfterSecond.length < pendingAfterFirst.length);
+check('successive byte-limited batches neither drop nor duplicate records', accountedByteIds.length === 200 && new Set(accountedByteIds).size === 200 && JSON.stringify(accountedByteIds.sort()) === JSON.stringify([...byteFixtureIds].sort()));
+rmSync(SPOOL, { force: true });
 
 console.log('\n[9] lifecycle events');
 received = [];
@@ -308,23 +447,17 @@ await run('session-init', { session_id: 's1', prompt: 'hello world' });
 await run('subagent-stop', { session_id: 's1', agent_id: 'a1', agent_type: 'general-purpose', tool_use_id: 'tu_12' });
 await run('summarize', { session_id: 's1' });
 await run('session-end', { session_id: 's1', reason: 'exit' });
-const evs = received.filter(r => r.url.startsWith('/api/hooks/ingest')).map(r => r.body.event);
+const evs = received.filter(r => r.url.startsWith('/v1/events')).map(r => r.body.eventType);
 check('session-init/subagent-stop/summarize/session-end all sent', ['session-init', 'subagent-stop', 'summarize', 'session-end'].every(e => evs.includes(e)), JSON.stringify(evs));
-const initEv = received.find(r => r.body?.event === 'session-init');
+const initEv = received.find(r => r.body?.eventType === 'session-init');
 check('prompt included in session-init', initEv?.body.payload.prompt === 'hello world');
 
-console.log('\n[9b] project auto-naming');
+console.log('\n[9b] fixed hosted project scope');
 received = [];
-await run('observation', { session_id: 's3', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_20' });
-await run('observation', { session_id: 's3', cwd: '/home/claude/work/Leads Dashboard!', tool_name: 'Bash', tool_use_id: 'tu_21' });
-await run('observation', { session_id: 's3', cwd: '/tmp', tool_name: 'Bash', tool_use_id: 'tu_22' });
-const projOf = id => received.find(r => r.body?.payload?.tool_use_id === id)?.body.project;
-check('root cwd → memindex_work_root', projOf('tu_20') === 'memindex_work_root', projOf('tu_20'));
-check('project folder → memindex_work_<slug>', projOf('tu_21') === 'memindex_work_leads-dashboard', projOf('tu_21'));
-check('generic dir (/tmp) → memindex_work_root', projOf('tu_22') === 'memindex_work_root', projOf('tu_22'));
-received = [];
-await run('observation', { session_id: 's3', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_23' }, { MEMINDEX_PROJECT: 'my-explicit' });
-check('project is NOT a setting — env override ignored', received[0]?.body.project === 'memindex_work_root', received[0]?.body.project);
+for (const cwd of ['/home/claude', '/home/claude/work/owned-app', '/tmp']) {
+  await run('observation', { session_id: 's3', cwd, tool_name: 'Bash', tool_use_id: cwd });
+}
+check('every cwd uses the configured hosted project id', received.length === 3 && received.every(r => r.body.projectId === 'owned-project-id'));
 
 console.log('\n[9c] local-first context');
 const LOCAL_PLUGIN = TESTHOME + '/.claude/plugins/cache/memindex/memindex/13.30.0';
@@ -336,23 +469,53 @@ writeFileSync(TESTHOME + '/.claude/settings.json', JSON.stringify({ enabledPlugi
 writeFileSync(TESTHOME + '/.claude/plugins/installed_plugins.json', JSON.stringify({ version: 2, plugins: { 'memindex@memindex': [{ installPath: LOCAL_PLUGIN }] } }));
 received = [];
 const localStart = await run('context', { session_id: 's9', cwd: '/home/claude', source: 'startup' });
-check('no /api/hooks/context request when memindex is installed locally', !received.some(r => r.url.startsWith('/api/hooks/context')));
+check('no /v1/context request when memindex is installed locally', !received.some(r => r.url.startsWith('/v1/context')));
 check('no cloud context block injected', !localStart.out.includes('memindex-context'), localStart.out.slice(0, 120));
 received = [];
 await run('agent-context', { session_id: 's9', cwd: '/home/claude', tool_input: { prompt: 'find the auth bug' } });
-check('agent prompts skip the cloud read too', !received.some(r => r.url.startsWith('/api/hooks/context') || r.url.startsWith('/api/mcp')));
-rmSync(TESTHOME + '/.claude', { recursive: true, force: true });
+check('agent prompts skip the cloud read too', !received.some(r => r.url === '/v1/context'));
+removeTree(TESTHOME + '/.claude', TESTHOME);
 received = [];
 const cloudStart = await run('context', { session_id: 's10', cwd: '/home/claude', source: 'startup' });
-check('without a local install the cloud context is still read', received.some(r => r.url.startsWith('/api/hooks/context')) && cloudStart.out.includes('memindex-context'));
+check('without a local install the cloud context is still read', received.some(r => r.url.startsWith('/v1/context')) && cloudStart.out.includes('memindex-context'));
 
 console.log('\n[10] resilience');
+received = [];
 const r1 = await run('observation', '{{{not json');
 check('malformed stdin exits 0', r1.code === 0);
+check('missing session id becomes nullable contentSessionId', received.some(r => r.url === '/v1/events' && r.body.contentSessionId === null));
 const r2 = await run('unknown-event', '{}');
 check('unknown event exits 0', r2.code === 0);
 
-server.close();
-rmSync(TESTHOME, { recursive: true, force: true });
+console.log('\n[10b] server failures stay bounded and silent');
+for (const failureMode of [401, 403, 404, 429, 500, 'malformed', 'hang']) {
+  mode = failureMode;
+  rmSync(SPOOL, { force: true });
+  const started = Date.now();
+  const result = await run('context', { session_id: 'failure-session', cwd: '/owned/project' });
+  check(`${failureMode} exits normally and silently`, result.code === 0 && result.out === '');
+  check(`${failureMode} returns within hook timeout budget`, Date.now() - started < 15000);
+  if (typeof failureMode === 'number') check(`${failureMode} event retained for retry`, existsSync(SPOOL) && readFileSync(SPOOL, 'utf8').includes('failure-session'));
+  for (const socket of sockets) socket.destroy();
+}
+mode = 'full';
+rmSync(SPOOL, { force: true });
+
+console.log('\n[10c] spool cannot replay another project');
+appendFileSync(SPOOL, JSON.stringify({ projectId: 'other-project', sourceType: 'hook', eventType: 'observation', platformSource: 'cowork', contentSessionId: 'foreign-session', occurredAtEpoch: 1000, payload: { tool_use_id: 'foreign-event' } }) + '\n');
+received = [];
+await run('observation', { session_id: 'owned-session', tool_name: 'Write', tool_use_id: 'owned-event' });
+check('foreign-project spool entries never posted', !JSON.stringify(received).includes('foreign-event'));
+check('foreign-project spool record is retained', existsSync(SPOOL) && readFileSync(SPOOL, 'utf8').includes('foreign-event'));
+check('all mock requests satisfy the hosted API contract', contractErrors.length === 0, JSON.stringify(contractErrors));
+
+await run('observation', { session_id: 's1', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_escape', tool_input: { command: '"'.repeat(20000) }, tool_response: '\\'.repeat(20000) });
+check('quote- and backslash-heavy payload still fits the hosted limit', received.some(r => r.body?.payload?.tool_use_id === 'tu_escape') && received.filter(r => r.body?.payload?.tool_use_id === 'tu_escape').every(r => JSON.stringify(r.body.payload).length <= 14000));
+} finally {
+  for (const socket of sockets) socket.destroy();
+  await new Promise(resolve => server.close(resolve));
+  removeTree(TESTHOME, tmpdir());
+}
+
 console.log(`\n===== ${pass} passed, ${fail} failed =====`);
-process.exit(fail ? 1 : 0);
+process.exitCode = fail ? 1 : 0;
