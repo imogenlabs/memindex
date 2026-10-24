@@ -18,7 +18,17 @@ export class DatabaseManager {
   private releaseDatabaseLock: (() => void) | null = null;
 
   async initialize(): Promise<void> {
-    this.releaseDatabaseLock ??= acquireWorkerDatabaseLock();
+    // A worker that was just stopped may still be closing the database; wait for it
+    // without blocking this worker's event loop.
+    const deadline = Date.now() + 30_000;
+    while (!this.releaseDatabaseLock) {
+      try {
+        this.releaseDatabaseLock = acquireWorkerDatabaseLock();
+      } catch (error) {
+        if (Date.now() >= deadline) throw error;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    }
     this.db = openGuardedSqliteDatabase(DB_PATH);
 
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
