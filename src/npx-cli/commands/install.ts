@@ -37,6 +37,7 @@ import {
 import { extractEresolveBlock, isEresolve, npmErrorCode, runNpmStrict } from '../install/npm-install-helper.js';
 import { PROVIDER_PROMPT_MESSAGE, buildProviderOptions, type PromptProvider } from '../install/provider-choice.js';
 import { hostingOfferLines } from '../install/hosting-offer.js';
+import { configureWindowsHooks } from '../install/windows-hooks.js';
 import {
   buildAnthropicMaxLocalSettings,
   buildHostObserverSettings,
@@ -852,6 +853,7 @@ async function copyPluginToCache(version: string): Promise<void> {
   removeTree(cachePath, dirname(cachePath));
   ensureDirectoryExists(cachePath);
   cpSync(sourcePluginDirectory, cachePath, { recursive: true, force: true });
+  configureWindowsHooks(cachePath);
 
   try {
     const pruned = await prunePluginCacheSafely({ additionalProtectedVersions: [version] });
@@ -1995,12 +1997,19 @@ async function runRepairCommandInner(summary: InstallSummary): Promise<void> {
           message('Cache missing — repopulating from npm package…');
           await copyPluginToCache(version);
         }
+        if (process.platform === 'win32') {
+          // Existing caches need the new launcher too; repair usually skips copying them.
+          cpSync(join(npmPackagePluginDirectory(), 'scripts/windows-hook-launcher.cjs'),
+            join(cacheDir, 'scripts/windows-hook-launcher.cjs'));
+          configureWindowsHooks(cacheDir);
+        }
         message('Reinstalling plugin dependencies…');
         const { bunPath } = bun;
         await installPluginDependencies(cacheDir, bunPath);
         message('Provisioning the tree-sitter CLI…');
         await provisionTreeSitterCli(cacheDir, ErrorSeverity.ABORT, summary);
         writeInstallMarker(cacheDir, version, bunVersion, uvVersion);
+        if (process.platform === 'win32') registerPlugin(version);
         return `Runtime ready (Bun ${bunVersion}, uv ${uvVersion}) ${styleText('green', 'OK')}`;
       },
     },

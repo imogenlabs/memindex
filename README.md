@@ -19,6 +19,9 @@ use `npx memindex@latest install --ide claude-code` or
 Use `npx memindex doctor` to check the installation and `npx memindex --help`
 for the other supported integrations and commands.
 
+Windows installs launch Claude Code hooks without a Bash window. To refresh an
+existing installation, run `npx memindex repair`, then restart Claude Code.
+
 Memory lives in `~/.memindex` by default. Open the viewer from the link MemIndex
 provides; the local port can vary by user or configuration.
 
