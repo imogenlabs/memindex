@@ -155,6 +155,21 @@ describe('local memory snapshots', () => {
     expect(countRows(snapshot.path)).toBe(1);
   });
 
+  it('refuses a snapshot from a newer MemIndex without touching the live database', () => {
+    const dbPath = join(dataDir, 'memindex.db');
+    const db = openMemory(dbPath);
+    const snapshot = service.takeSnapshot();
+    appendRows(db, 2);
+    db.close();
+    const newer = new Database(snapshot.path);
+    newer.exec('PRAGMA user_version=9999');
+    newer.close();
+
+    expect(() => service.restore(snapshot.path)).toThrow(/newer MemIndex/);
+
+    expect(countRows(dbPath)).toBe(3);
+  });
+
   it('restores latest and preserves the replaced database including committed WAL rows', () => {
     const dbPath = join(dataDir, 'memindex.db');
     const db = openMemory(dbPath);

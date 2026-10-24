@@ -12,6 +12,7 @@ import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { verifyWorkerPidFileOwnership, type PidInfo } from '../../supervisor/process-registry.js';
 import { CHROMA_RESTORE_MARKER } from '../sync/ChromaSyncState.js';
 import { logger } from '../../utils/logger.js';
+import { LATEST_SCHEMA_VERSION, readSchemaWriterStamp } from '../sqlite/connection.js';
 
 const MAIN_TABLES = ['sdk_sessions', 'observations', 'session_summaries', 'user_prompts'] as const;
 const SNAPSHOT_NAME = /^memindex-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z)\.db$/;
@@ -50,6 +51,10 @@ function verifySnapshot(file: string, expected?: Record<string, number>): Record
     const integrity = db.query('PRAGMA integrity_check').all() as { integrity_check: string }[];
     if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok') {
       throw new Error(`Snapshot failed its integrity check: ${file}`);
+    }
+    const schema = readSchemaWriterStamp(db);
+    if (schema > LATEST_SCHEMA_VERSION) {
+      throw new Error(`Snapshot comes from a newer MemIndex (schema ${schema}); this version understands up to ${LATEST_SCHEMA_VERSION}`);
     }
     const counts = rowCounts(db);
     for (const table of MAIN_TABLES) {
