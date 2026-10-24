@@ -40,11 +40,7 @@ This document describes how MemIndex connects to coding agents. It covers the 10
 
 ## 3. Comparison of integrations
 
-<<<<<<< HEAD
-Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `muse`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
-=======
 Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
->>>>>>> origin/main
 
 | Integration | Install id | Capture | Recall | Installer file written |
 |---|---|---|---|---|
@@ -85,11 +81,7 @@ An agent runs a hook as an operating-system command. The command form is:
 node scripts/bun-runner.js scripts/worker-service.cjs hook <platform> <event>
 ```
 
-<<<<<<< HEAD
-The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `muse`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
-=======
-The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `grok`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
->>>>>>> origin/main
+The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `grok`, `muse`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
 
 ### 4.2 Pipeline
 
@@ -1231,21 +1223,6 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   - Recall: MCP search tools only.
 - **Related:** 8.21.
 
-<<<<<<< HEAD
-### 7.22 Muse Code
-
-- **Name:** `muse`
-- **Synopsis:** Installs Muse lifecycle hooks and MCP search.
-- **Syntax:** `npx memindex install --ide muse`; `npx memindex muse install|status|uninstall`.
-- **Parameters:** `XDG_CONFIG_HOME` selects the config parent directory. The default is `~/.config`.
-- **Behavior:** The installer merges five events into the `hooks` block of `muse/settings.json`: `SessionStart` (`context`), `UserPromptSubmit` (`session-init`), `PostToolBatch` (`observation`), `Stop` (`summarize`) and `SessionEnd` (`session-end`). It registers `mcp-search` under `mcp_servers` with the `stdio` transport. It preserves unrelated settings and adds `schema_version: 1` to a new settings document.
-- **Capture:** The adapter splits `tool_calls` from `PostToolBatch` into one observation per tool call.
-- **Recall:** The `SessionStart` hook returns `hookSpecificOutput.additionalContext`. MCP supplies `mem_search`, `timeline` and `get_observations`.
-- **Side effects:** Writes the user settings file and `.memindex-install.json` beside it. Keep this receipt so upgrades and uninstall recognize the exact entries MemIndex wrote. Uninstall removes those entries and the receipt, and keeps the memory data. The project file `.muse/hooks.json` is unchanged.
-- **Detection:** The `muse` executable is on `PATH`, or the Muse settings file exists.
-- **Verification:** Native configuration and hook output contracts were checked without authentication or a model call. The common session payload fields remain partly inferred; an authenticated capture, context and MCP session is still unverified.
-- **Related:** [Setup guide](public/muse-code/setup.mdx), [contract evidence](muse-code-contract.md), 8.22.
-=======
 ### 7.22 Grok Build
 
 - **Name:** `grok`
@@ -1261,7 +1238,20 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 - **Side effects:** Writes the Grok integration files. Does not launch Grok or grant hook trust.
 - **Example:** `npx memindex grok status`
 - **Related:** 6.8, 8.22, [Grok Build setup](public/grok-build/setup.mdx).
->>>>>>> origin/main
+
+### 7.23 Muse Code
+
+- **Name:** `muse`
+- **Synopsis:** Installs Muse lifecycle hooks and MCP search.
+- **Syntax:** `npx memindex install --ide muse`; `npx memindex muse install|status|uninstall`.
+- **Parameters:** `XDG_CONFIG_HOME` selects the config parent directory. The default is `~/.config`.
+- **Behavior:** The installer merges five events into the `hooks` block of `muse/settings.json`: `SessionStart` (`context`), `UserPromptSubmit` (`session-init`), `PostToolBatch` (`observation`), `Stop` (`summarize`) and `SessionEnd` (`session-end`). It registers `mcp-search` under `mcp_servers` with the `stdio` transport. It preserves unrelated settings and adds `schema_version: 1` to a new settings document.
+- **Capture:** The adapter splits `tool_calls` from `PostToolBatch` into one observation per tool call.
+- **Recall:** The `SessionStart` hook returns `hookSpecificOutput.additionalContext`. MCP supplies `mem_search`, `timeline` and `get_observations`.
+- **Side effects:** Writes the user settings file and `.memindex-install.json` beside it. Keep this receipt so upgrades and uninstall recognize the exact entries MemIndex wrote. Uninstall removes those entries and the receipt, and keeps the memory data. The project file `.muse/hooks.json` is unchanged.
+- **Detection:** The `muse` executable is on `PATH`, or the Muse settings file exists.
+- **Verification:** Native configuration and hook output contracts were checked without authentication or a model call. The common session payload fields remain partly inferred; an authenticated capture, context and MCP session is still unverified.
+- **Related:** [Setup guide](public/muse-code/setup.mdx), [contract evidence](muse-code-contract.md), 8.23.
 
 ## 8. Install procedures
 
@@ -1467,17 +1457,6 @@ Preconditions: `~/.config/goose` exists or `goose` is on the PATH (detection hin
 
 Postconditions: `~/.config/goose/config.yaml` holds the server `memindex`.
 
-<<<<<<< HEAD
-### 8.22 Install for Muse Code
-
-Preconditions: `muse` is on `PATH`, or its settings file exists (detection hint).
-
-1. Run `npx memindex install --ide muse` with the same `XDG_CONFIG_HOME` used by Muse.
-2. Run `npx memindex muse status` to check the hooks and MCP registration.
-3. Restart Muse and follow the [session verification steps](public/muse-code/setup.mdx#verify-a-muse-session).
-
-Postconditions: Muse's user settings hold the five managed hooks and the `mcp-search` server. Live capture and recall need the authenticated session check.
-=======
 ### 8.22 Install for Grok Build
 
 Preconditions: xAI's `grok` CLI is installed. Keep `GROK_HOME` set if you use a configuration directory other than `~/.grok`.
@@ -1488,7 +1467,16 @@ Preconditions: xAI's `grok` CLI is installed. Keep `GROK_HOME` set if you use a 
 4. Check the `mcp-search` server with `/mcps` or `grok mcp doctor mcp-search`.
 
 Postconditions: Grok has MemIndex hooks and MCP search tools. Completed tool calls are sent to MemIndex for processing. A new Grok session receives saved project context through the MCP startup response.
->>>>>>> origin/main
+
+### 8.23 Install for Muse Code
+
+Preconditions: `muse` is on `PATH`, or its settings file exists (detection hint).
+
+1. Run `npx memindex install --ide muse` with the same `XDG_CONFIG_HOME` used by Muse.
+2. Run `npx memindex muse status` to check the hooks and MCP registration.
+3. Restart Muse and follow the [session verification steps](public/muse-code/setup.mdx#verify-a-muse-session).
+
+Postconditions: Muse's user settings hold the five managed hooks and the `mcp-search` server. Live capture and recall need the authenticated session check.
 
 ## 9. Plugin skills reference
 

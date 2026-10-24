@@ -5,10 +5,7 @@ import { join } from 'path';
 import { IS_WINDOWS } from '../utils/paths.js';
 import { t3CodeSettingsPath } from '../../services/integrations/T3CodeInstaller.js';
 import { hermesHome } from '../../services/integrations/HermesInstaller.js';
-<<<<<<< HEAD
 import { museSettingsPath } from '../../shared/muse-paths.js';
-=======
->>>>>>> origin/main
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 
 export interface IDEInfo {
