@@ -22,6 +22,7 @@ import type { ContextInput } from '../../services/context/types.js';
 import { serverSessionStartBudgetMs } from '../../shared/host-hook-limits.js';
 import { contextCacheKeys, fillContextPlaceholders, readContextCache } from '../../shared/context-cache.js';
 import { endlessModePointer } from './endless-mode.js';
+import { hostingOfferLines } from '../../npx-cli/install/hosting-offer.js';
 
 async function renderSessionStartFromServer(
   runtime: ServerRuntimeContext,
@@ -186,9 +187,13 @@ export const contextHandler: EventHandler = {
 
     const viewerUrl = serverRuntime ? serverRuntime.serverBaseUrl : authenticatedViewerUrl(getViewerBaseUrl(port));
     const tunnelHint = serverRuntime ? '' : getViewerSshTunnelHint(port);
-    const systemMessage = showTerminalOutput && displayContent
+    const viewerMessage = showTerminalOutput && displayContent
       ? `${serverRuntime ? displayContent : displayContent.replace(workerRestartUrl(), authenticatedViewerUrl(workerRestartUrl()))}\n\nView Observations Live @ ${viewerUrl}${tunnelHint ? `\n${tunnelHint}` : ''}`
       : undefined;
+    const hostingOffer = showTerminalOutput && !serverRuntime
+      ? hostingOfferLines(settings.MEMINDEX_HOSTING_OFFER).join('\n')
+      : '';
+    const systemMessage = [viewerMessage, hostingOffer].filter(Boolean).join('\n\n') || undefined;
 
     return {
       hookSpecificOutput: {
