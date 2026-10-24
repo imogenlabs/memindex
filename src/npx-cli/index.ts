@@ -59,12 +59,13 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex transcript import [--since <time>] [--until <time>] [--project-dir <folder>] [--dry-run]')}   Replay Claude Code transcripts into memory (skips what is already stored)
   ${styleText('cyan', 'npx memindex antigravity-cli install|status|uninstall')}   Manage Antigravity CLI hooks + MCP config
   ${styleText('cyan', 'npx memindex kimi install|status|uninstall')}   Manage Kimi Code CLI hooks + MCP config
+  ${styleText('cyan', 'npx memindex muse install|status|uninstall')}   Manage Muse Code hooks + MCP config
   ${styleText('cyan', 'npx memindex t3code status|uninstall [--settings <path>]')}   Inspect or disable T3 Code provider plugins
   ${styleText('cyan', 'npx memindex pi install|status|uninstall')}   Manage the native Pi extension
 
 ${styleText('bold', 'IDE Identifiers')}:
   claude-code, cursor, grok-bot, opencode, openclaw, omp, hermes, pi, dsh,
-  windsurf, codex-cli, t3code (aliases: t3, t3-code), kimi, copilot-cli, antigravity, goose,
+  windsurf, codex-cli, t3code (aliases: t3, t3-code), kimi, muse, copilot-cli, antigravity, goose,
   roo-code, warp
 `);
 }
@@ -244,6 +245,15 @@ async function main(): Promise<void> {
     case 'kimi': {
       const { handleKimiCommand } = await import('../services/integrations/KimiHooksInstaller.js');
       const exitCode = await handleKimiCommand(args[1]?.toLowerCase(), args.slice(2));
+      if (typeof exitCode === 'number') {
+        process.exit(exitCode);
+      }
+      break;
+    }
+
+    case 'muse': {
+      const { handleMuseCommand } = await import('../services/integrations/MuseHooksInstaller.js');
+      const exitCode = await handleMuseCommand(args[1]?.toLowerCase(), args.slice(2));
       if (typeof exitCode === 'number') {
         process.exit(exitCode);
       }

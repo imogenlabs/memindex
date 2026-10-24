@@ -56,9 +56,12 @@ async function executeHookPipeline(
   options: HookCommandOptions
 ): Promise<number> {
   const rawInput = await readJsonFromStdin({ safetyTimeoutMs: options.stdinSafetyTimeoutMs });
-  const input = adapter.normalizeInput(rawInput);
-  input.platform = platform;
-  const result = await handler.execute(input);
+  const inputs = adapter.normalizeInputs?.(rawInput) ?? [adapter.normalizeInput(rawInput)];
+  let result: HookResult = { continue: true, suppressOutput: true };
+  for (const input of inputs) {
+    input.platform = platform;
+    result = await handler.execute(input);
+  }
 
   emitModelContext(adapter, result);
   const exitCode = result.exitCode ?? HOOK_EXIT_CODES.SUCCESS;

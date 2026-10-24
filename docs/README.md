@@ -26,6 +26,8 @@ This folder documents every feature of MemIndex. Each document follows the same 
 | [server-api.md](server-api.md) | Every HTTP route of the server. |
 | [mcp-tools.md](mcp-tools.md) | Every MCP tool. |
 | [hooks-and-integrations.md](hooks-and-integrations.md) | Every hook event, every integration and every install procedure. |
+| [Muse Code setup](public/muse-code/setup.mdx) | Install Muse hooks, session context and MCP search. |
+| [muse-code-contract.md](muse-code-contract.md) | Verified Muse configuration and hook contracts, plus remaining live-session checks. |
 | [memory-pipeline.md](memory-pipeline.md) | Capture, providers, storage, search, context, deduplication, redaction and file read. |
 | [features.md](features.md) | Viewer, import and export, lifecycle, telemetry, SDK and data folder. |
 | [local-worker-security.md](local-worker-security.md) | The checks that protect the local worker. |

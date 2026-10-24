@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document describes the 29 commands of the `memindex` program. It gives the syntax, parameters, behavior, output, errors, side effects and security facts of each command. It does not describe the worker HTTP routes, the settings keys, the hook payloads or the server routes. Read [worker-api.md](worker-api.md), [settings.md](settings.md), [hooks-and-integrations.md](hooks-and-integrations.md) and [server-api.md](server-api.md) for those.
+This document describes the 30 commands of the `memindex` program. It gives the syntax, parameters, behavior, output, errors, side effects and security facts of each command. It does not describe the worker HTTP routes, the settings keys, the hook payloads or the server routes. Read [worker-api.md](worker-api.md), [settings.md](settings.md), [hooks-and-integrations.md](hooks-and-integrations.md) and [server-api.md](server-api.md) for those.
 
 ## 2. Terms used in this document
 
@@ -78,7 +78,7 @@ The program has no option that applies to every command.
 
 ### 3.5 Integration identifiers
 
-The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `muse`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
 
 These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code` to `t3code`; `pi-mono` to `pi`; `deepseek-harness` to `dsh`.
 
@@ -115,6 +115,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `kimi` | Manage hooks and MCP search for Kimi Code. | 5.27 |
 | `t3` | Check or disable MemIndex in T3 Code. | 5.28 |
 | `pi` | Manage the Pi extension. | 5.29 |
+| `muse` | Manage hooks and MCP search for Muse Code. | 5.30 |
 
 ## 5. Command reference
 
@@ -317,7 +318,7 @@ npx memindex uninstall
 6. Remove `enabledPlugins["memindex@memindex"]` from Claude Code settings. Remove `env.CLAUDE_CODE_DISABLE_AUTO_MEMORY` when its value is `1`.
 7. Remove each line that starts with `alias memindex=` from `~/.bashrc`, `~/.zshrc` and the PowerShell profile `Documents/PowerShell/Microsoft.PowerShell_profile.ps1`.
 8. Remove copies of the package in the `npx` cache, the folders `mcp-logs-plugin-memindex-*` in `~/.cache/claude-cli-nodejs`, and `~/.claude/plugins/data/memindex-memindex`.
-9. Remove the integrations for T3 Code, Pi, Windsurf, OpenCode, OpenClaw, Codex CLI, Antigravity CLI, Kimi Code, OMP and Hermes Agent.
+9. Remove the integrations for T3 Code, Pi, Windsurf, OpenCode, OpenClaw, Codex CLI, Antigravity CLI, Kimi Code, Muse Code, OMP and Hermes Agent.
 
 **Output:** Task lines, one "removed" line per integration, a note that the data directory is kept, and `memindex has been uninstalled.`
 
@@ -1150,7 +1151,7 @@ npx memindex hook <platform> <event>
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `<platform>` | string | Yes | None | `claude-code` (or `claude`), `codex`, `cursor`, `kimi`, `windsurf`, `antigravity-cli` (or `antigravity`), `raw`. An unknown value is handled as `raw`. |
+| `<platform>` | string | Yes | None | `claude-code` (or `claude`), `codex`, `cursor`, `kimi`, `muse`, `windsurf`, `antigravity-cli` (or `antigravity`), `raw`. An unknown value is handled as `raw`. |
 | `<event>` | string | Yes | None | `context`, `session-init`, `session-init-context`, `observation`, `summarize`, `session-end`, `user-message`, `file-edit`, `file-context`, `subagent-context`. An unknown event does nothing and succeeds. |
 
 **Behavior:**
@@ -1786,6 +1787,36 @@ The extension folder is `extensions/memindex` in `PI_CODING_AGENT_DIR`, or in `~
 
 **Related:** 5.1.
 
+### 5.30 muse
+
+**Name:** `muse`
+
+**Synopsis:** Manages hooks and MCP search for Muse Code.
+
+**Syntax:**
+
+```sh
+npx memindex muse install|status|uninstall
+```
+
+The settings file is `$XDG_CONFIG_HOME/muse/settings.json`, or `~/.config/muse/settings.json` when `XDG_CONFIG_HOME` is not set. Use the same environment for the installer and Muse.
+
+**Behavior:**
+
+1. `install`: merge five hooks into the settings: `SessionStart` for context, `UserPromptSubmit` for session initialization, `PostToolBatch` for tool capture, `Stop` for summary and `SessionEnd` for session completion. Register `mcp-search` under `mcp_servers` with the `stdio` transport. A new settings file includes `schema_version: 1`.
+2. `status`: check the managed hooks and MCP registration. Exit 1 if the installation is incomplete.
+3. `uninstall`: remove the exact hooks and MCP entry recorded in `.memindex-install.json`, then remove the receipt. Preserve unrelated settings and MemIndex data.
+
+**Output:** Installation, status or removal lines naming the Muse settings file.
+
+**Errors:** Missing runtime scripts, invalid settings, or a conflicting unowned MCP entry cause installation to fail with exit 1. An existing settings file must contain `schema_version: 1`. No or unknown subcommand prints usage and exits 1.
+
+**Side effects:** Writes the user settings file and `.memindex-install.json` beside it. Preserve this receipt so upgrades and uninstall can identify the exact entries MemIndex wrote. Uninstall removes the receipt after cleanup. Project-level `.muse/hooks.json` is unchanged. Restart Muse after a configuration change.
+
+**Security:** Hook commands use the installed runtime paths. `PostToolBatch` is split into one observation per tool call.
+
+**Related:** [Muse Code setup](public/muse-code/setup.mdx), [verified contract and live-session checks](muse-code-contract.md), 5.1.
+
 ## 6. Source
 
 | Section | Repository paths |
@@ -1808,3 +1839,4 @@ The extension folder is `extensions/memindex` in `PI_CODING_AGENT_DIR`, or in `~
 | 5.27 | `src/services/integrations/KimiHooksInstaller.ts`, `src/shared/kimi-paths.ts` |
 | 5.28 | `src/services/integrations/T3CodeInstaller.ts` |
 | 5.29 | `src/services/integrations/PiInstaller.ts` |
+| 5.30 | `src/services/integrations/MuseHooksInstaller.ts`, `src/shared/muse-paths.ts` |

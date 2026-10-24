@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document describes how MemIndex connects to coding agents. It covers the 10 hook events, the hook spool, the 20 supported agent integrations, the plugin skills and the plugin modes. It gives install procedures for each integration. It does not describe the worker HTTP routes, the settings list or the MCP tools in full. See [worker-api.md](worker-api.md), [settings.md](settings.md) and [mcp-tools.md](mcp-tools.md).
+This document describes how MemIndex connects to coding agents. It covers the 10 hook events, the hook spool, the 21 supported agent integrations, the plugin skills and the plugin modes. It gives install procedures for each integration. It does not describe the worker HTTP routes, the settings list or the MCP tools in full. See [worker-api.md](worker-api.md), [settings.md](settings.md) and [mcp-tools.md](mcp-tools.md).
 
 ## 2. Terms used in this document
 
@@ -40,7 +40,7 @@ This document describes how MemIndex connects to coding agents. It covers the 10
 
 ## 3. Comparison of integrations
 
-Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `muse`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
 
 | Integration | Install id | Capture | Recall | Installer file written |
 |---|---|---|---|---|
@@ -49,6 +49,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | Cursor | `cursor` | Hooks (5 events) | `context` hook, optional rules file, MCP | `~/.cursor/hooks.json`, `~/.cursor/mcp.json` |
 | Windsurf | `windsurf` | Hooks (5 events) | Rules file snapshot | `~/.codeium/windsurf/hooks.json` |
 | Kimi | `kimi` | Hooks (7 rules) | Prompt-time context, MCP | `$KIMI_CODE_HOME/config.toml` |
+| Muse Code | `muse` | Hooks (5 events; live session unverified) | Session-start context, MCP | `$XDG_CONFIG_HOME/muse/settings.json` or `~/.config/muse/settings.json` |
 | Antigravity | `antigravity` | Hooks (5 events) | Live step injection, MCP | `~/.gemini/config/hooks.json` |
 | OpenCode | `opencode` | Plugin (tool, prompt, summary) | System prompt injection, search tool, MCP | `plugins/memindex.js`, `opencode.json` |
 | OpenClaw | `openclaw` | Plugin events | System context, slash commands | `~/.openclaw/extensions/memindex` |
@@ -79,15 +80,15 @@ An agent runs a hook as an operating-system command. The command form is:
 node scripts/bun-runner.js scripts/worker-service.cjs hook <platform> <event>
 ```
 
-The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
+The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `muse`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
 
 ### 4.2 Pipeline
 
 For each run, the hook command does these actions in order:
 
 1. It reads one JSON document from standard input.
-2. The adapter converts the document to the shared input form.
-3. The handler for `<event>` runs.
+2. The adapter converts the document to the shared input form. Muse's `PostToolBatch` produces one input for each tool call in the batch.
+3. The handler for `<event>` runs for each input.
 4. The command writes one JSON envelope to standard output. Kimi receives plain text instead.
 5. The command waits up to 250 ms for the spool nudge to finish.
 6. The command exits with code 0.
@@ -1220,13 +1221,27 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   - Recall: MCP search tools only.
 - **Related:** 8.21.
 
+### 7.22 Muse Code
+
+- **Name:** `muse`
+- **Synopsis:** Installs Muse lifecycle hooks and MCP search.
+- **Syntax:** `npx memindex install --ide muse`; `npx memindex muse install|status|uninstall`.
+- **Parameters:** `XDG_CONFIG_HOME` selects the config parent directory. The default is `~/.config`.
+- **Behavior:** The installer merges five events into the `hooks` block of `muse/settings.json`: `SessionStart` (`context`), `UserPromptSubmit` (`session-init`), `PostToolBatch` (`observation`), `Stop` (`summarize`) and `SessionEnd` (`session-end`). It registers `mcp-search` under `mcp_servers` with the `stdio` transport. It preserves unrelated settings and adds `schema_version: 1` to a new settings document.
+- **Capture:** The adapter splits `tool_calls` from `PostToolBatch` into one observation per tool call.
+- **Recall:** The `SessionStart` hook returns `hookSpecificOutput.additionalContext`. MCP supplies `mem_search`, `timeline` and `get_observations`.
+- **Side effects:** Writes the user settings file and `.memindex-install.json` beside it. Keep this receipt so upgrades and uninstall recognize the exact entries MemIndex wrote. Uninstall removes those entries and the receipt, and keeps the memory data. The project file `.muse/hooks.json` is unchanged.
+- **Detection:** The `muse` executable is on `PATH`, or the Muse settings file exists.
+- **Verification:** Native configuration and hook output contracts were checked without authentication or a model call. The common session payload fields remain partly inferred; an authenticated capture, context and MCP session is still unverified.
+- **Related:** [Setup guide](public/muse-code/setup.mdx), [contract evidence](muse-code-contract.md), 8.22.
+
 ## 8. Install procedures
 
 Each procedure is a Procedure section. All procedures need Node.js and a MemIndex release. The detection hint in each Preconditions list is the test that `npx memindex install` uses when you give no `--ide`.
 
 ### 8.1 Check the worker after any install
 
-Preconditions: you finished one install procedure from 8.2 to 8.21.
+Preconditions: you finished one install procedure from 8.2 to 8.22.
 
 1. Run `npx memindex doctor`. The command prints the state of the install.
 2. Run `curl http://127.0.0.1:<port>/api/health`. The port is `MEMINDEX_WORKER_PORT`. The worker answers with a success status.
@@ -1423,6 +1438,16 @@ Preconditions: `~/.config/goose` exists or `goose` is on the PATH (detection hin
 2. Restart Goose.
 
 Postconditions: `~/.config/goose/config.yaml` holds the server `memindex`.
+
+### 8.22 Install for Muse Code
+
+Preconditions: `muse` is on `PATH`, or its settings file exists (detection hint).
+
+1. Run `npx memindex install --ide muse` with the same `XDG_CONFIG_HOME` used by Muse.
+2. Run `npx memindex muse status` to check the hooks and MCP registration.
+3. Restart Muse and follow the [session verification steps](public/muse-code/setup.mdx#verify-a-muse-session).
+
+Postconditions: Muse's user settings hold the five managed hooks and the `mcp-search` server. Live capture and recall need the authenticated session check.
 
 ## 9. Plugin skills reference
 

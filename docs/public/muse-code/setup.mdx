@@ -1,0 +1,97 @@
+---
+title: "Muse Code Setup"
+description: "Add persistent memory and search to Muse Code with MemIndex"
+---
+
+# Muse Code Setup
+
+Carry your project history into a new Muse Code session. MemIndex captures tool activity, brings back relevant notes at session start, and gives Muse tools to search earlier work.
+
+## Prerequisites
+
+- [Muse Code](https://dev.meta.ai/docs/muse-code/extending) installed, with `muse` on your `PATH`.
+- Node.js 20.12 or newer.
+
+## Installation
+
+### 1. Install MemIndex
+
+```bash
+npx memindex install --ide muse
+```
+
+The installer sets up the local worker, adds Muse lifecycle hooks, and registers the `mcp-search` server. Existing Muse settings, other hooks, and other MCP servers are preserved.
+
+MemIndex writes user-level hooks and MCP configuration into Muse's settings file:
+
+- `$XDG_CONFIG_HOME/muse/settings.json` when `XDG_CONFIG_HOME` is set.
+- `~/.config/muse/settings.json` otherwise.
+
+The installer also writes `.memindex-install.json` beside `settings.json`. Keep this receipt: it records the exact entries MemIndex added so upgrades and uninstall can preserve other configuration.
+
+If you use a custom configuration directory, export `XDG_CONFIG_HOME` before both installation and launching Muse. Muse's project-level `.muse/hooks.json` is separate; the installer does not change it.
+
+### 2. Configure observation extraction
+
+Choose an observation provider during installation. To change it later, follow the [provider settings reference](../../settings.md). MemIndex uses this provider to turn tool activity into useful notes.
+
+### 3. Check the installation
+
+```bash
+npx memindex muse status
+npx memindex status
+```
+
+The first command checks the installed hooks and MCP entry. The second checks the local worker. Open the viewer using the link MemIndex provides.
+
+## Verify a Muse session
+
+Restart Muse after installation. If you have not authenticated Muse yet, complete its sign-in yourself before this check.
+
+1. Start `muse` in a project and open `/mcp`. Confirm that `mcp-search` is available.
+2. Ask Muse to use `mem_search` to find earlier work on the project. It can follow a result with `timeline`, then `get_observations` for the details.
+3. Ask Muse to inspect a project file using its tools, then end the turn. Allow the worker to process the captured activity and look for the resulting observations in the viewer.
+4. Start a new Muse session in the same project. Check that relevant prior notes appear in the session context. A project with no stored observations has no history to inject.
+
+Muse's settings format and context output parser have been checked without signing in or calling a Muse model. Capture, MCP search, and context delivery in an authenticated Muse session still need the check above. See the [verified and inferred contract details](../../muse-code-contract.md).
+
+## What gets captured
+
+| Muse event | MemIndex action |
+|---|---|
+| `SessionStart` | Supplies relevant project history as session context. |
+| `UserPromptSubmit` | Starts or updates the MemIndex session with the prompt. |
+| `PostToolBatch` | Splits the batch and records each tool call separately. |
+| `Stop` | Requests a session summary. |
+| `SessionEnd` | Records the end of the session. |
+
+The MCP server provides search independently of automatic capture. Muse stores it under `mcp_servers` in the same settings file, using the `stdio` transport.
+
+## Troubleshooting
+
+### Hooks or MCP tools are missing
+
+Run `npx memindex muse status`. Check that Muse and the installer use the same `XDG_CONFIG_HOME`, then refresh the installation and restart Muse:
+
+```bash
+npx memindex install --ide muse
+```
+
+### The worker is unavailable
+
+```bash
+npx memindex doctor
+npx memindex restart
+```
+
+### No observations or context appear
+
+Check the worker status and your [observation provider settings](../../settings.md). Confirm that the previous session ran tools and that the viewer contains observations for the same project. Then restart Muse and repeat the session check above.
+
+## Uninstalling
+
+```bash
+npx memindex muse uninstall
+```
+
+This removes the hooks and MCP registration recorded in the installation receipt, then removes the receipt. It preserves unrelated Muse configuration and your MemIndex data. Restart Muse to apply the change.
