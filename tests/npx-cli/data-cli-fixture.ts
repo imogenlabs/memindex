@@ -5,11 +5,25 @@ import { removeTree } from '../../src/shared/safe-remove.js';
 
 const repo = resolve(import.meta.dir, '../..');
 
-async function bundledCli(pkg: string): Promise<string> {
+async function bundledCli(pkg: string, sourceWorker: boolean): Promise<string> {
   const entry = join(pkg, 'dist/npx-cli/index.js');
   mkdirSync(dirname(entry), { recursive: true });
   writeFileSync(join(pkg, 'package.json'), '{"type":"module"}');
-  symlinkSync(join(repo, 'plugin'), join(pkg, 'plugin'), 'dir');
+  if (sourceWorker) {
+    // Test both sides of delegation at the same revision, even before the
+    // repository's committed plugin bundles have been regenerated.
+    const { build } = await import('esbuild');
+    await build({
+      entryPoints: [join(repo, 'src/services/worker-service.ts')],
+      outfile: join(pkg, 'plugin/scripts/worker-service.cjs'),
+      bundle: true, platform: 'node', format: 'cjs', packages: 'external',
+      define: { 'import.meta.url': '__FIXTURE_IMPORT_META_URL__' },
+      banner: { js: 'var __FIXTURE_IMPORT_META_URL__ = require("node:url").pathToFileURL(__filename).href;' },
+      logLevel: 'silent',
+    });
+  } else {
+    symlinkSync(join(repo, 'plugin'), join(pkg, 'plugin'), 'dir');
+  }
   const result = await Bun.build({
     entrypoints: [join(repo, 'src/npx-cli/index.ts')],
     target: 'bun', outdir: dirname(entry), naming: 'index.js', packages: 'external',
@@ -19,7 +33,7 @@ async function bundledCli(pkg: string): Promise<string> {
   return entry;
 }
 
-export function createCliFixture() {
+export function createCliFixture({ sourceWorker = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'memindex-data-cli-'));
   const home = join(root, 'home');
   const data = join(root, 'data');
@@ -32,7 +46,9 @@ export function createCliFixture() {
     HOME: home, USERPROFILE: home, TMPDIR: root,
     XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'),
     CLAUDE_CONFIG_DIR: join(home, '.claude'), MEMINDEX_DATA_DIR: data,
-    MEMINDEX_WORKER_SCRIPT_PATH: join(repo, 'plugin/scripts/worker-service.cjs'),
+    MEMINDEX_WORKER_SCRIPT_PATH: sourceWorker
+      ? join(root, 'package/plugin/scripts/worker-service.cjs')
+      : join(repo, 'plugin/scripts/worker-service.cjs'),
     MEMINDEX_WORKER_HOST: '127.0.0.1', MEMINDEX_WORKER_PORT: '1',
     MEMINDEX_WORKER_AUTOSTART: 'false',
     MEMINDEX_TELEMETRY: '0', DO_NOT_TRACK: '1',
@@ -41,7 +57,7 @@ export function createCliFixture() {
   return {
     root, home, data, cwd, env,
     async run(args: string[], overrides: Record<string, string> = {}) {
-      const child = Bun.spawn([process.execPath, await (cli ??= bundledCli(join(root, 'package'))), ...args], {
+      const child = Bun.spawn([process.execPath, await (cli ??= bundledCli(join(root, 'package'), sourceWorker)), ...args], {
         cwd, env: { ...env, ...overrides }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe',
       });
       const guard = setTimeout(() => child.kill(), 60_000);

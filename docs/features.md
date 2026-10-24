@@ -646,6 +646,7 @@ The default data folder is `~/.memindex`. The environment variable `MEMINDEX_DAT
 | `observer-sessions/` | Working folder of the observer. | Not user data. |
 | `observer-audit.log` | Denied observer tool calls. | Safe to delete. |
 | `backups/` | Pre-import database copies. | Keep until the import is verified. |
+| `snapshots/` | Automatic local database snapshots. | Keeps the newest seven by default. |
 | `worker-secret` | Write authorization secret. Mode 0600. The worker creates a new one if missing. | Do not copy to another machine. |
 | `worker.pid`, `spawn.lock`, `supervisor.json`, `.worker-clean-shutdown` | Process state. | Delete only while the worker is stopped. |
 | `worker-standby.json`, `worker-standby-attempt.json`, `worker-standby-failure.json` | Standby state. | Delete only while the worker is stopped. |
@@ -666,6 +667,14 @@ The default data folder is `~/.memindex`. The environment variable `MEMINDEX_DAT
 **CAUTION:** Do not delete `memindex.db`, its `-wal` file or its `-shm` file while the worker runs. The worker holds the files open.
 
 **WARNING:** `settings.json` and `.env` MAY hold provider API keys. Store backups of them with the same protection as the keys.
+
+### 9.3 Local database snapshots
+
+The worker saves a consistent database snapshot every 24 hours and keeps the newest seven in `<data folder>/snapshots/`. It also saves one at startup if the newest snapshot is older than the interval. Copying and checking automatic snapshots runs in a separate process so the worker can keep serving requests. SQLite checks each snapshot before it is kept, even while the worker is writing memories. The data folder follows `MEMINDEX_DATA_DIR` as described above.
+
+Run `npx memindex snapshot` to save one now, or `npx memindex snapshot list` to see the saved files. To restore, stop the worker with `npx memindex stop`, then run `npx memindex snapshot restore latest` or `npx memindex snapshot restore <file>`. Restore refuses while the worker runs and waits up to 15 seconds for its database to finish closing. It checks the snapshot and keeps the replaced database as `memindex.db.before-restore-<timestamp>` so you can recover it. Restore clears cached context and resets semantic search; startup rebuilds the search index from the restored memories. If the search service is unavailable, the reset remains pending until it can complete.
+
+Set `MEMINDEX_SNAPSHOT_ENABLED` to `false` to turn off automatic snapshots. `MEMINDEX_SNAPSHOT_INTERVAL_HOURS` sets the interval (default `24`), and `MEMINDEX_SNAPSHOT_KEEP` sets how many snapshots to keep (default `7`). Snapshots contain the local SQLite database only. Keep a separate backup of settings, credentials and other files using section 11.6, and copy backups to another device to protect against disk loss.
 
 ## 10. Docker
 

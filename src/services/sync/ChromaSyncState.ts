@@ -5,6 +5,7 @@ import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js
 import { logger } from '../../utils/logger.js';
 
 export type DocKind = 'observations' | 'summaries' | 'prompts';
+export const CHROMA_RESTORE_MARKER = '.chroma-restore-pending';
 
 type PendingIdsByKind = Partial<Record<DocKind, number[]>>;
 
@@ -108,6 +109,11 @@ function persist(): void {
 }
 
 export const ChromaSyncState = {
+  resetForRestore(): void {
+    cache = {};
+    persist();
+  },
+
   resetCacheForTests(): void {
     cache = null;
   },
