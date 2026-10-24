@@ -123,7 +123,7 @@ function syncAntigravityPlugin(pkg) {
   for (const [event, internal] of Object.entries(events)) {
     // agy 1.2.7 tokenizes on spaces. Keep the Node expression as one argument;
     // shell quoting here would be passed literally to Node.
-    const env = '{...process.env,CLAUDE_PLUGIN_ROOT:r}';
+    const env = '{...process.env,CLAUDE_PLUGIN_ROOT:r,MEMINDEX_WORKER_SCRIPT_PATH:p.join(r,"scripts","worker-service.cjs")}';
     const script = '((p,s,r)=>{' +
       (internal === 'context'
         ? `s(process.execPath,[p.join(r,"scripts","version-check.js")],{env:${env},stdio:["ignore","ignore","inherit"]});`

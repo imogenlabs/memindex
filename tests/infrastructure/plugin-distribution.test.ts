@@ -203,6 +203,8 @@ describe('Plugin Distribution - Antigravity CLI', () => {
       expect(() => new Function(argv[2])).not.toThrow();
       expect(entry.command).toContain('homedir');
       expect(entry.command).toContain('.gemini');
+      // Without this the hook cannot restart a stopped worker on an Antigravity-only install.
+      expect(entry.command).toContain('MEMINDEX_WORKER_SCRIPT_PATH');
       expect(entry.command).toContain('plugins');
       expect(entry.command).toContain('memindex');
       expect(entry.command).toContain('bun-runner.js');
