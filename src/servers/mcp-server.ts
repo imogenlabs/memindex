@@ -50,6 +50,7 @@ import { postCorpusRequestOverSse } from './corpus-worker-stream.js';
 import { withWorkerRestartOnRefusedConnection } from './worker-restart.js';
 import { progressiveSearchToolError } from '../shared/progressive-search.js';
 import { formatMcpPayload, formatWorkerMcpResponse, mcpTextResult, workerFailureText, serverFailureText, type McpTextPurpose } from './mcp-text-format.js';
+import { grokStartupInstructions } from './grok-startup-context.js';
 
 let workspaceCheckout: ProjectContext | null = null;
 function currentCheckout(): ProjectContext {
@@ -1019,64 +1020,54 @@ Optional mem_search guided mode provides the same disclosure order with continua
   }
 ];
 
-const server = new Server(
-  {
-    name: 'memindex',
-    version: packageVersion,
-  },
-  {
-    capabilities: {
-      tools: {},
-    },
-  }
-);
-
 function workStateEnabled(): boolean {
   return isWorkStateEnabled(loadFromFileOnce().MEMINDEX_WORK_STATE_ENABLED);
 }
 
-server.setRequestHandler(ListToolsRequestSchema, async () => {
-  const advertisedTools = withoutDisabledWorkStateTools(
-    getAdvertisedMcpToolsForRuntime(tools, selectRuntime()),
-    workStateEnabled(),
-  );
-  return {
-    tools: advertisedTools.map(tool => ({
-      name: tool.name,
-      description: tool.description,
-      inputSchema: tool.inputSchema,
-      annotations: tool.annotations
-    }))
-  };
-});
-
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const tool = tools.find(t => t.name === request.params.name);
-
-  if (!tool) {
-    throw new Error(`Unknown tool: ${request.params.name}`);
-  }
-
-  if ((WORK_STATE_TOOL_NAMES as readonly string[]).includes(tool.name) && !workStateEnabled()) {
+function registerToolHandlers(server: Server): void {
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const advertisedTools = withoutDisabledWorkStateTools(
+      getAdvertisedMcpToolsForRuntime(tools, selectRuntime()),
+      workStateEnabled(),
+    );
     return {
-      content: [{ type: 'text' as const, text: 'Work state is turned off (MEMINDEX_WORK_STATE_ENABLED=false).' }],
-      isError: true
+      tools: advertisedTools.map(tool => ({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: tool.annotations
+      }))
     };
-  }
+  });
 
-  try {
-    return await tool.handler(request.params.arguments || {});
-  } catch (error: unknown) {
-    logger.error('SYSTEM', 'Tool execution failed', { tool: request.params.name }, error instanceof Error ? error : new Error(String(error)));
-    return {
-      content: [{
-        type: 'text' as const,
-        text: `Tool execution failed: ${error instanceof Error ? error.message : String(error)}`
-      }],
-      isError: true
-    };
-  }
-});
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const tool = tools.find(t => t.name === request.params.name);
+
+    if (!tool) {
+      throw new Error(`Unknown tool: ${request.params.name}`);
+    }
+
+    if ((WORK_STATE_TOOL_NAMES as readonly string[]).includes(tool.name) && !workStateEnabled()) {
+      return {
+        content: [{ type: 'text' as const, text: 'Work state is turned off (MEMINDEX_WORK_STATE_ENABLED=false).' }],
+        isError: true
+      };
+    }
+
+    try {
+      return await tool.handler(request.params.arguments || {});
+    } catch (error: unknown) {
+      logger.error('SYSTEM', 'Tool execution failed', { tool: request.params.name }, error instanceof Error ? error : new Error(String(error)));
+      return {
+        content: [{
+          type: 'text' as const,
+          text: `Tool execution failed: ${error instanceof Error ? error.message : String(error)}`
+        }],
+        isError: true
+      };
+    }
+  });
+}
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -1167,6 +1158,12 @@ function checkMarketplaceMarker(): void {
 }
 
 async function main() {
+  const instructions = await grokStartupInstructions(process.argv.slice(2), process.cwd(), WORKER_SCRIPT_PATH);
+  const server = new Server(
+    { name: 'memindex', version: packageVersion },
+    { capabilities: { tools: {} }, ...(instructions ? { instructions } : {}) },
+  );
+  registerToolHandlers(server);
   const transport = new StdioServerTransport();
   attachStdioLifecycle();
   await server.connect(transport);

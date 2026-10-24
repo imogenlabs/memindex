@@ -5,7 +5,10 @@ import { join } from 'path';
 import { IS_WINDOWS } from '../utils/paths.js';
 import { t3CodeSettingsPath } from '../../services/integrations/T3CodeInstaller.js';
 import { hermesHome } from '../../services/integrations/HermesInstaller.js';
+<<<<<<< HEAD
 import { museSettingsPath } from '../../shared/muse-paths.js';
+=======
+>>>>>>> origin/main
 import { sanitizeEnv } from '../../supervisor/env-sanitizer.js';
 
 export interface IDEInfo {
@@ -108,6 +111,12 @@ export function detectInstalledIDEs(): IDEInfo[] {
       id: 'cursor',
       label: 'Cursor',
       detected: existsSync(join(home, '.cursor')),
+      hint: 'hooks + MCP integration',
+    },
+    {
+      id: 'grok',
+      label: 'Grok Build',
+      detected: existsSync(process.env.GROK_HOME || join(home, '.grok')) || isCommandInPath('grok'),
       hint: 'hooks + MCP integration',
     },
     {

@@ -78,7 +78,11 @@ The program has no option that applies to every command.
 
 ### 3.5 Integration identifiers
 
+<<<<<<< HEAD
 The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `muse`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+=======
+The option `install --ide` accepts these identifiers: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code`, `kimi`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+>>>>>>> origin/main
 
 These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code` to `t3code`; `pi-mono` to `pi`; `deepseek-harness` to `dsh`.
 
@@ -115,7 +119,11 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `kimi` | Manage hooks and MCP search for Kimi Code. | 5.27 |
 | `t3` | Check or disable MemIndex in T3 Code. | 5.28 |
 | `pi` | Manage the Pi extension. | 5.29 |
+<<<<<<< HEAD
 | `muse` | Manage hooks and MCP search for Muse Code. | 5.30 |
+=======
+| `grok` | Manage hooks and MCP search for Grok Build. | 5.30 |
+>>>>>>> origin/main
 
 ## 5. Command reference
 
@@ -1151,7 +1159,11 @@ npx memindex hook <platform> <event>
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
+<<<<<<< HEAD
 | `<platform>` | string | Yes | None | `claude-code` (or `claude`), `codex`, `cursor`, `kimi`, `muse`, `windsurf`, `antigravity-cli` (or `antigravity`), `raw`. An unknown value is handled as `raw`. |
+=======
+| `<platform>` | string | Yes | None | `claude-code` (or `claude`), `codex`, `cursor`, `kimi`, `grok`, `windsurf`, `antigravity-cli` (or `antigravity`), `raw`. An unknown value is handled as `raw`. |
+>>>>>>> origin/main
 | `<event>` | string | Yes | None | `context`, `session-init`, `session-init-context`, `observation`, `summarize`, `session-end`, `user-message`, `file-edit`, `file-context`, `subagent-context`. An unknown event does nothing and succeeds. |
 
 **Behavior:**
@@ -1787,6 +1799,7 @@ The extension folder is `extensions/memindex` in `PI_CODING_AGENT_DIR`, or in `~
 
 **Related:** 5.1.
 
+<<<<<<< HEAD
 ### 5.30 muse
 
 **Name:** `muse`
@@ -1816,6 +1829,39 @@ The settings file is `$XDG_CONFIG_HOME/muse/settings.json`, or `~/.config/muse/s
 **Security:** Hook commands use the installed runtime paths. `PostToolBatch` is split into one observation per tool call.
 
 **Related:** [Muse Code setup](public/muse-code/setup.mdx), [verified contract and live-session checks](muse-code-contract.md), 5.1.
+=======
+### 5.30 grok
+
+**Name:** `grok`
+
+**Synopsis:** Manages hooks and MCP search for xAI's Grok Build CLI.
+
+**Syntax:**
+
+```
+npx memindex grok install|status|uninstall
+```
+
+**Parameters:** The subcommand is `install`, `status` or `uninstall`. `GROK_HOME` sets the configuration directory; its default is `~/.grok`.
+
+**Behavior:**
+
+1. `install`: write MemIndex's lifecycle hooks to `hooks/memindex.json` under the Grok directory. Register the `mcp-search` server in `config.toml`, running `mcp-server.cjs --grok`. Keep unrelated hooks, TOML comments, settings and MCP servers.
+2. `status`: check the MemIndex hook and MCP registration.
+3. `uninstall`: remove MemIndex's hooks and MCP registration. Keep unrelated Grok configuration and stored memory.
+
+**Side effects:** Writes the managed Grok integration files. Restart Grok after installation or removal. The command does not run Grok or grant hook trust.
+
+**Startup context:** The MCP server renders project context using its working directory and returns it in the MCP initialize response's `instructions` field. Grok includes those instructions in its initial model request. Grok ignores passive `SessionStart` hook stdout; startup injection uses MCP.
+
+**Capture limits:** Tool results can contain status only. Summary hooks require an explicit `lastAssistantMessage`, which Grok may omit. Native Grok transcripts are not forwarded to the shared summary handler.
+
+**Security:** Grok events discovered through MemIndex's Claude Code plugin hooks are skipped so that the Grok hooks capture each event once.
+
+**Example:** `npx memindex grok status`
+
+**Related:** 5.1, 5.18, [Grok Build setup](public/grok-build/setup.mdx).
+>>>>>>> origin/main
 
 ## 6. Source
 
@@ -1839,4 +1885,8 @@ The settings file is `$XDG_CONFIG_HOME/muse/settings.json`, or `~/.config/muse/s
 | 5.27 | `src/services/integrations/KimiHooksInstaller.ts`, `src/shared/kimi-paths.ts` |
 | 5.28 | `src/services/integrations/T3CodeInstaller.ts` |
 | 5.29 | `src/services/integrations/PiInstaller.ts` |
+<<<<<<< HEAD
 | 5.30 | `src/services/integrations/MuseHooksInstaller.ts`, `src/shared/muse-paths.ts` |
+=======
+| 5.30 | `src/services/integrations/GrokHooksInstaller.ts`, `src/servers/mcp-server.ts` |
+>>>>>>> origin/main

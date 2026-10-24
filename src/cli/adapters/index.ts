@@ -4,7 +4,11 @@ import { claudeCodeAdapter } from './claude-code.js';
 import { codexAdapter } from './codex.js';
 import { cursorAdapter } from './cursor.js';
 import { kimiAdapter } from './kimi.js';
+<<<<<<< HEAD
 import { museAdapter } from './muse.js';
+=======
+import { grokAdapter } from './grok.js';
+>>>>>>> origin/main
 import { rawAdapter } from './raw.js';
 import { windsurfAdapter } from './windsurf.js';
 
@@ -15,7 +19,11 @@ export function getPlatformAdapter(platform: string): PlatformAdapter {
     case 'codex': return codexAdapter;
     case 'cursor': return cursorAdapter;
     case 'kimi': return kimiAdapter;
+<<<<<<< HEAD
     case 'muse': return museAdapter;
+=======
+    case 'grok': return grokAdapter;
+>>>>>>> origin/main
     case 'windsurf': return windsurfAdapter;
     case 'antigravity': case 'antigravity-cli': return antigravityCliAdapter;
     case 'raw': return rawAdapter;
@@ -23,4 +31,8 @@ export function getPlatformAdapter(platform: string): PlatformAdapter {
   }
 }
 
+<<<<<<< HEAD
 export { antigravityCliAdapter, claudeCodeAdapter, codexAdapter, cursorAdapter, kimiAdapter, museAdapter, rawAdapter, windsurfAdapter };
+=======
+export { antigravityCliAdapter, claudeCodeAdapter, codexAdapter, cursorAdapter, kimiAdapter, grokAdapter, rawAdapter, windsurfAdapter };
+>>>>>>> origin/main

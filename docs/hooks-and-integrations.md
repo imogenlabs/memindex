@@ -40,7 +40,11 @@ This document describes how MemIndex connects to coding agents. It covers the 10
 
 ## 3. Comparison of integrations
 
+<<<<<<< HEAD
 Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `muse`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+=======
+Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code`, `cursor`, `grok`, `grok-bot`, `opencode`, `openclaw`, `omp`, `hermes`, `pi`, `dsh`, `windsurf`, `codex-cli`, `t3code` (aliases `t3`, `t3-code`), `kimi`, `copilot-cli`, `antigravity`, `goose`, `roo-code`, `warp`.
+>>>>>>> origin/main
 
 | Integration | Install id | Capture | Recall | Installer file written |
 |---|---|---|---|---|
@@ -58,6 +62,7 @@ Install command form: `npx memindex install --ide <id>`. Valid ids: `claude-code
 | Pi | `pi` | Extension (capture unverified) | Search, timeline, fetch tools | `extensions/memindex` |
 | DeepSeek Harness | `dsh` | Transcript watch | Briefing, 5 tools | `dsh` plugin, transcript watch |
 | T3 Code | `t3code` | Through its Codex and Claude providers | Same as those agents | Provider home folders |
+| Grok Build | `grok` | Lifecycle hooks | MCP startup context and search | `$GROK_HOME/hooks/memindex.json`, `$GROK_HOME/config.toml` |
 | Grok Bot | `grok-bot` | Transcript watch | MCP, optional memory files | Transcript watch config |
 | Cowork | none | Hooks to a configured HTTP server | Injected context, search skill | None (package) |
 | Qoder | none | Hooks (5 events) | `context` hook, MCP | None (plugin manifest) |
@@ -80,7 +85,11 @@ An agent runs a hook as an operating-system command. The command form is:
 node scripts/bun-runner.js scripts/worker-service.cjs hook <platform> <event>
 ```
 
+<<<<<<< HEAD
 The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `muse`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
+=======
+The form `npx memindex hook <platform> <event>` is also accepted. The `<platform>` value selects an adapter. The adapter ids are `claude-code`, `codex`, `cursor`, `kimi`, `grok`, `windsurf`, `antigravity-cli` and `raw`. An unknown platform uses `raw`. These aliases map to one id: `claude` to `claude-code`, `t3` and `t3-code` to `t3code`, `pi-mono` to `pi`, `deepseek-harness` to `dsh`.
+>>>>>>> origin/main
 
 ### 4.2 Pipeline
 
@@ -564,6 +573,7 @@ All timeouts are 30 s.
 | `kimi` | `session_id` (required). `path` becomes `file_path`. Response is `tool_response`, then `tool_output`, then `error`. | Plain text |
 | `windsurf` | `trajectory_id` or `execution_id`. `cwd` from `tool_info.cwd`. | `{continue}` |
 | `antigravity-cli` | `conversationId`. The prompt comes from the transcript `USER_INPUT`, unwrapped from `<USER_REQUEST>`. Invocation events become the pseudo-tool `AntigravityProvider`. | `{decision: "allow"\|"deny"}`, `{injectSteps: [{ephemeralMessage}]}` for context (ANSI removed), otherwise `{}` |
+| `grok` | Native `sessionId` (also accepts `session_id`), with `GROK_SESSION_ID` as fallback; `cwd` identifies the project. Normalizes native camelCase and Claude-compatible snake_case tool fields. Native tool results may contain status only. | Passive hook output is ignored by Grok. Startup context is delivered through MCP initialize `instructions` (7.22). |
 | `raw` | camelCase or snake_case fields | The handler result unchanged |
 
 ## 7. Integration reference
@@ -1221,6 +1231,7 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
   - Recall: MCP search tools only.
 - **Related:** 8.21.
 
+<<<<<<< HEAD
 ### 7.22 Muse Code
 
 - **Name:** `muse`
@@ -1234,6 +1245,23 @@ Each entry describes one agent. Section 8 gives the install steps. Entry 7.1 des
 - **Detection:** The `muse` executable is on `PATH`, or the Muse settings file exists.
 - **Verification:** Native configuration and hook output contracts were checked without authentication or a model call. The common session payload fields remain partly inferred; an authenticated capture, context and MCP session is still unverified.
 - **Related:** [Setup guide](public/muse-code/setup.mdx), [contract evidence](muse-code-contract.md), 8.22.
+=======
+### 7.22 Grok Build
+
+- **Name:** `grok`
+- **Synopsis:** Connects xAI's terminal coding agent to MemIndex.
+- **Syntax:** `npx memindex install --ide grok` or `npx memindex grok install|status|uninstall`
+- **Parameters:** `GROK_HOME` sets the Grok configuration directory (default `~/.grok`).
+- **Behavior:**
+  1. Install lifecycle hooks for `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `PreCompact` and `SessionEnd`.
+  2. Register the `mcp-search` server under `[mcp_servers.mcp-search]` in `config.toml`, with arguments `[<mcp-server.cjs>, "--grok"]`. The server renders project context with the shared SessionStart context handler and the `grok` platform, using its working directory. It returns the context in MCP initialize `instructions`, which Grok includes in the initial model request. Passive `SessionStart` stdout does not inject context.
+  3. Preserve unrelated Grok hooks, TOML settings, comments and MCP servers. Uninstall removes only MemIndex's entries.
+  4. Skip inherited Claude Code hook calls carrying `GROK_HOOK_EVENT`. Grok's own MemIndex hooks record those events once, even when its Claude plugin discovery is active.
+- **Capture limits:** Native tool results can contain status only. `Stop` and `PreCompact` summaries require an explicit `lastAssistantMessage` supplied by the host; an absent message does not produce a summary. Native Grok transcripts use a different format and are not forwarded to the shared summary handler.
+- **Side effects:** Writes the Grok integration files. Does not launch Grok or grant hook trust.
+- **Example:** `npx memindex grok status`
+- **Related:** 6.8, 8.22, [Grok Build setup](public/grok-build/setup.mdx).
+>>>>>>> origin/main
 
 ## 8. Install procedures
 
@@ -1439,6 +1467,7 @@ Preconditions: `~/.config/goose` exists or `goose` is on the PATH (detection hin
 
 Postconditions: `~/.config/goose/config.yaml` holds the server `memindex`.
 
+<<<<<<< HEAD
 ### 8.22 Install for Muse Code
 
 Preconditions: `muse` is on `PATH`, or its settings file exists (detection hint).
@@ -1448,6 +1477,18 @@ Preconditions: `muse` is on `PATH`, or its settings file exists (detection hint)
 3. Restart Muse and follow the [session verification steps](public/muse-code/setup.mdx#verify-a-muse-session).
 
 Postconditions: Muse's user settings hold the five managed hooks and the `mcp-search` server. Live capture and recall need the authenticated session check.
+=======
+### 8.22 Install for Grok Build
+
+Preconditions: xAI's `grok` CLI is installed. Keep `GROK_HOME` set if you use a configuration directory other than `~/.grok`.
+
+1. Run `npx memindex install --ide grok`.
+2. Run `npx memindex grok status` and check the worker as described in 8.1.
+3. Restart Grok. Check `/hooks-list`. User hooks do not need project trust; hooks copied into a project need `/hooks-trust`.
+4. Check the `mcp-search` server with `/mcps` or `grok mcp doctor mcp-search`.
+
+Postconditions: Grok has MemIndex hooks and MCP search tools. Completed tool calls are sent to MemIndex for processing. A new Grok session receives saved project context through the MCP startup response.
+>>>>>>> origin/main
 
 ## 9. Plugin skills reference
 

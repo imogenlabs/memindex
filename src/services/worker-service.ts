@@ -103,7 +103,11 @@ import {
 import {
   handleKimiCommand
 } from './integrations/KimiHooksInstaller.js';
+<<<<<<< HEAD
 import { handleMuseCommand } from './integrations/MuseHooksInstaller.js';
+=======
+import { handleGrokCommand } from './integrations/GrokHooksInstaller.js';
+>>>>>>> origin/main
 import {
   handleAntigravityCliCommand
 } from './integrations/AntigravityCliHooksInstaller.js';
@@ -1481,6 +1485,11 @@ async function main() {
       break;
     }
 
+    case 'grok': {
+      process.exit(await handleGrokCommand(process.argv[3], process.argv.slice(4)));
+      break;
+    }
+
     case 'kimi': {
       const kimiSubcommand = process.argv[3];
       const kimiResult = await handleKimiCommand(kimiSubcommand, process.argv.slice(4));
@@ -1506,7 +1515,11 @@ async function main() {
       const event = process.argv[4];
       if (!platform || !event) {
         console.error('Usage: memindex hook <platform> <event>');
+<<<<<<< HEAD
         console.error('Platforms: claude-code, codex, cursor, antigravity-cli, muse, raw');
+=======
+        console.error('Platforms: claude-code, codex, cursor, grok, kimi, windsurf, antigravity-cli, raw');
+>>>>>>> origin/main
         console.error('Events: context, session-init, observation, summarize, user-message');
         process.exit(1);
       }
