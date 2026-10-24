@@ -1,8 +1,8 @@
 
 import path from 'path';
-import { homedir } from 'os';
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
-import { execSync } from 'child_process';
+import { homedir, tmpdir } from 'os';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'fs';
+import { execSync, execFileSync } from 'child_process';
 import { logger } from '../../utils/logger.js';
 import {
   getWorkerServiceAbsolutePath as findWorkerServicePath,
@@ -13,6 +13,7 @@ import { writeMcpJsonConfig, PLACEHOLDER_CONTEXT } from './McpIntegrations.js';
 import { readJsonSafe } from '../../utils/json-utils.js';
 import { injectContextIntoMarkdownFile } from '../../utils/context-injection.js';
 import { ANTIGRAVITY_HOOK_TIMEOUT_MS } from '../../shared/host-hook-limits.js';
+import { removeTree } from '../../shared/safe-remove.js';
 
 interface AntigravityHookHandler {
   type?: 'command';
@@ -27,6 +28,7 @@ interface AntigravityHookGroup {
 
 interface AntigravityNamedHook {
   enabled?: boolean;
+  SessionStart?: AntigravityHookHandler[];
   PreToolUse?: AntigravityHookGroup[];
   PostToolUse?: AntigravityHookGroup[];
   PreInvocation?: AntigravityHookHandler[];
@@ -73,11 +75,36 @@ const ANTIGRAVITY_GROUPED_EVENTS = new Set<string>(['PreToolUse', 'PostToolUse']
 
 const ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT: Record<string, string> = {
   'PreInvocation': 'context',
+  'SessionStart': 'context',
   'PreToolUse': 'observation',
   'PostToolUse': 'observation',
   'PostInvocation': 'observation',
   'Stop': 'summarize',
 };
+
+function supportsSessionStart(version: string | undefined): boolean {
+  // Confirmed in agy 1.2.7 (SessionStartHookResult.injectSteps); 1.2.1 lacks it.
+  // Keep the fallback for intermediate releases whose support is unconfirmed.
+  const match = version?.trim().match(/^v?(\d+)\.(\d+)\.(\d+)(?:\+[\w.-]+)?$/);
+  if (!match) return false;
+  const [, major, minor, patch] = match.map(Number);
+  return major > 1 || (major === 1 && (minor > 2 || (minor === 2 && patch >= 7)));
+}
+
+function detectAntigravityCliVersion(): string | undefined {
+  const probeHome = mkdtempSync(path.join(tmpdir(), 'memindex-agy-version-'));
+  try {
+    return execFileSync('agy', ['--version'], {
+      encoding: 'utf8', timeout: 3000, maxBuffer: 64 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true,
+      env: { ...process.env, HOME: probeHome, USERPROFILE: probeHome },
+    }).trim();
+  } catch {
+    return undefined;
+  } finally {
+    removeTree(probeHome, tmpdir());
+  }
+}
 
 function toSpaceFreePath(filePath: string): string {
   if (!filePath.includes(' ')) return filePath;
@@ -139,10 +166,13 @@ function createHookHandler(
 export function buildAntigravityHooksConfig(
   bunPath: string,
   workerServicePath: string,
+  agyVersion?: string,
 ): AntigravityHooksConfig {
   const namedHook: Record<string, unknown> = {};
+  const contextEvent = supportsSessionStart(agyVersion) ? 'SessionStart' : 'PreInvocation';
 
   for (const event of Object.keys(ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT)) {
+    if ((event === 'SessionStart' || event === 'PreInvocation') && event !== contextEvent) continue;
     const handler = createHookHandler(bunPath, workerServicePath, event);
     namedHook[event] = ANTIGRAVITY_GROUPED_EVENTS.has(event)
       ? [{ matcher: '*', hooks: [handler] }]
@@ -206,6 +236,9 @@ function mergeNamedHook(
   incoming: AntigravityNamedHook,
 ): AntigravityNamedHook {
   const merged: Record<string, unknown> = { ...(existing ?? {}) };
+
+  if (incoming.SessionStart) delete merged.PreInvocation;
+  else if (incoming.PreInvocation) delete merged.SessionStart;
 
   for (const event of Object.keys(ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT)) {
     const value = (incoming as Record<string, unknown>)[event];
@@ -330,7 +363,11 @@ export async function installAntigravityCliHooks(): Promise<number> {
   console.log(`  Worker service: ${workerServicePath}`);
 
   try {
-    const hooksConfig = buildAntigravityHooksConfig(bunPath, workerServicePath);
+    const agyVersion = detectAntigravityCliVersion();
+    const hooksConfig = buildAntigravityHooksConfig(bunPath, workerServicePath, agyVersion);
+    if (!supportsSessionStart(agyVersion)) {
+      console.log('  Context will be injected before each model call; update Antigravity CLI to inject once per session.');
+    }
 
     const existingHooks = readAntigravityHooksConfig();
     const mergedHooks = mergeHooksIntoConfig(existingHooks, hooksConfig);
@@ -372,7 +409,7 @@ function writeAntigravityHooksAndSetupContext(mergedHooks: AntigravityHooksConfi
   setupGeminiMdContextSection();
   console.log(`  Setup context injection in ${GEMINI_MD_PATH}`);
 
-  const eventNames = Object.keys(ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT);
+  const eventNames = describeAntigravityHooks(mergedHooks).installedEvents;
   console.log(`  Registered ${eventNames.length} hook events:`);
   for (const event of eventNames) {
     const internalEvent = ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT[event];
@@ -586,7 +623,7 @@ export function checkAntigravityCliHooksStatus(): number {
   } else {
     console.log(`Hooks config: ${GEMINI_HOOKS_CONFIG_PATH}`);
     console.log(`Mode: Unified CLI (bun worker-service.cjs hook antigravity-cli)`);
-    console.log(`Events: ${installedEvents.length} of ${Object.keys(ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT).length} mapped`);
+    console.log(`Events: ${installedEvents.length} installed`);
     for (const event of installedEvents) {
       const internalEvent = ANTIGRAVITY_EVENT_TO_INTERNAL_EVENT[event] ?? 'unknown';
       console.log(`  ${event} → ${internalEvent}`);

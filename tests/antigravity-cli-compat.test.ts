@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'fs';
+import { mkdtempSync, writeFileSync, mkdirSync } from 'fs';
+import { spawnSync } from 'child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { readFileSync } from 'fs';
@@ -39,7 +40,6 @@ describe('AntigravityCliHooksInstaller - agy 1.2.1 event map', () => {
     expect(src).not.toContain("'AfterTool'");
     expect(src).not.toContain("'BeforeAgent'");
     expect(src).not.toContain("'AfterAgent'");
-    expect(src).not.toContain("'SessionStart':");
     expect(src).not.toContain("'PreCompress'");
     expect(src).not.toContain("'Notification':");
   });
@@ -48,6 +48,114 @@ describe('AntigravityCliHooksInstaller - agy 1.2.1 event map', () => {
     expect(src).toContain('hook antigravity-cli');
     expect(src).not.toContain('hook gemini-cli');
   });
+});
+
+describe('AntigravityCliHooksInstaller - version-gated context injection', () => {
+  const BUN = '/usr/local/bin/bun';
+  const WORKER = '/plugin/worker-service.cjs';
+
+  for (const version of ['1.2.7', '1.2.10', '1.3.0', '2.0.0']) {
+    it(`injects context only at SessionStart on agy ${version}`, () => {
+      const hooks = buildAntigravityHooksConfig(BUN, WORKER, version).memindex;
+      expect(hooks.SessionStart).toEqual([
+        { type: 'command', command: `${BUN} ${WORKER} hook antigravity-cli context`, timeout: 30 },
+      ]);
+      expect(hooks.PreInvocation).toBeUndefined();
+      const fallback = buildAntigravityHooksConfig(BUN, WORKER, '1.2.1').memindex;
+      for (const event of ['PreToolUse', 'PostToolUse', 'PostInvocation', 'Stop'] as const) {
+        expect(hooks[event]).toEqual(fallback[event]);
+      }
+    });
+  }
+
+  for (const version of ['1.2.1', '1.2.6', '1.2.7-beta.1', 'unknown', undefined]) {
+    it(`keeps the PreInvocation fallback for unconfirmed support (${version})`, () => {
+      const hooks = buildAntigravityHooksConfig(BUN, WORKER, version).memindex;
+      expect(hooks.SessionStart).toBeUndefined();
+      expect(hooks.PreInvocation).toEqual([
+        { type: 'command', command: `${BUN} ${WORKER} hook antigravity-cli context`, timeout: 30 },
+      ]);
+    });
+  }
+
+  for (const version of ['1.2.7', '1.2.1']) {
+    it(`migrates only our stale context hook on agy ${version}`, () => {
+      const existing = {
+        memindex: { enabled: false, PreInvocation: [{ command: 'stale-context' }], customEvent: ['keep'] },
+        other: { PreInvocation: [{ command: 'other-context' }] },
+        PreInvocation: [{ hooks: [{ name: 'memindex', command: 'legacy' }, { name: 'other', command: 'keep' }] }],
+      } as unknown as Parameters<typeof mergeHooksIntoConfig>[0];
+      const incoming = buildAntigravityHooksConfig(BUN, WORKER, version);
+      const merged = mergeHooksIntoConfig(existing, incoming) as Record<string, any>;
+      expect(merged.memindex.PreInvocation).toEqual(incoming.memindex.PreInvocation);
+      expect(merged.memindex.SessionStart).toEqual(incoming.memindex.SessionStart);
+      expect(merged.memindex.enabled).toBe(false);
+      expect(merged.memindex.customEvent).toEqual(['keep']);
+      expect(merged.other).toEqual(existing.other);
+      expect(merged.PreInvocation).toEqual([{ hooks: [{ name: 'other', command: 'keep' }] }]);
+      expect(mergeHooksIntoConfig(merged, incoming)).toEqual(merged);
+      expect((existing.memindex as any).PreInvocation).toEqual([{ command: 'stale-context' }]);
+    });
+  }
+
+  it('normalizes the SessionStart payload and returns context as injectSteps', () => {
+    const input = antigravityCliAdapter.normalizeInput({
+      conversationId: 'new-session', workspacePaths: ['/workspace'],
+      transcriptPath: '/nonexistent/transcript.jsonl', modelName: 'gemini',
+      artifactDirectoryPath: '/artifacts',
+    });
+    expect(input.sessionId).toBe('new-session');
+    expect(input.cwd).toBe('/workspace');
+    expect(input.toolName).toBeUndefined();
+    expect(antigravityCliAdapter.formatOutput({
+      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'past context' },
+    })).toEqual({ injectSteps: [{ ephemeralMessage: 'past context' }] });
+  });
+});
+
+describe('AntigravityCliHooksInstaller - installed agy detection', () => {
+  for (const version of ['1.2.7', '1.2.1', 'unknown', 'unavailable']) {
+    it.skipIf(process.platform === 'win32')(`installs the correct context hook for ${version} using a disposable probe HOME`, () => {
+      const dir = mkdtempSync(join(tmpdir(), 'agy-install-'));
+      const home = join(dir, 'home');
+      const hooksDir = join(home, '.gemini', 'config');
+      mkdirSync(hooksDir, { recursive: true });
+      const hooksPath = join(hooksDir, 'hooks.json');
+      const other = { PreInvocation: [{ command: 'other-context' }] };
+      writeFileSync(hooksPath, JSON.stringify({
+        memindex: { PreInvocation: [{ command: 'stale-context' }] }, other,
+      }));
+      const report = join(dir, 'probe-home.txt');
+      writeFileSync(join(dir, 'agy'), `#!/bin/sh
+[ "$1" = '--version' ] || exit 2
+printf '%s' "$HOME" > "$AGY_PROBE_REPORT"
+[ "$AGY_FIXTURE_VERSION" != 'unavailable' ] || exit 1
+printf '%s\\n' "$AGY_FIXTURE_VERSION"
+`, { mode: 0o755 });
+      const result = spawnSync(process.execPath, ['--eval', `
+        const { installAntigravityCliHooks } = await import(${JSON.stringify(join(process.cwd(), INSTALLER_PATH))});
+        process.exit(await installAntigravityCliHooks());
+      `], {
+        encoding: 'utf8', timeout: 15000,
+        env: {
+          ...process.env, HOME: home, PATH: dir,
+          CLAUDE_PLUGIN_ROOT: join(process.cwd(), 'plugin'),
+          AGY_FIXTURE_VERSION: version, AGY_PROBE_REPORT: report,
+        },
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(0);
+      const installed = JSON.parse(readFileSync(hooksPath, 'utf8'));
+      const contextEvent = version === '1.2.7' ? 'SessionStart' : 'PreInvocation';
+      const absentEvent = version === '1.2.7' ? 'PreInvocation' : 'SessionStart';
+      expect(installed.memindex[contextEvent]).toHaveLength(1);
+      expect(installed.memindex[contextEvent][0].command).toEndWith('hook antigravity-cli context');
+      expect(installed.memindex[absentEvent]).toBeUndefined();
+      expect(installed.other).toEqual(other);
+      expect(readFileSync(report, 'utf8')).not.toBe(home);
+      expect(readFileSync(report, 'utf8')).toStartWith(tmpdir());
+    });
+  }
 });
 
 describe('AntigravityCliHooksInstaller - hooks.json target (not settings.json)', () => {
