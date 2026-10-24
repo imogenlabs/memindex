@@ -358,12 +358,13 @@ describe('Plugin Distribution - Codex Marketplace', () => {
 
 
 describe('Plugin Distribution - Cursor Marketplace', () => {
-  it('ships independent Cursor and Grok Bot marketplace entries', () => {
+  it('ships independent Cursor, Grok Bot and Cowork marketplace entries', () => {
     const marketplace = readJson('.cursor-plugin/marketplace.json');
     expect(marketplace.owner.name).toBe('Imogen Labs');
     expect(marketplace.plugins.map((plugin: any) => plugin.name)).toEqual([
       'memindex-cursor',
       'memindex-grok-bot',
+      'memindex-cowork',
     ]);
   });
 
