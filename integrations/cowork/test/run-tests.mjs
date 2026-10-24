@@ -509,13 +509,13 @@ check('foreign-project spool entries never posted', !JSON.stringify(received).in
 check('foreign-project spool record is retained', existsSync(SPOOL) && readFileSync(SPOOL, 'utf8').includes('foreign-event'));
 check('all mock requests satisfy the hosted API contract', contractErrors.length === 0, JSON.stringify(contractErrors));
 
+await run('observation', { session_id: 's1', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_escape', tool_input: { command: '"'.repeat(20000) }, tool_response: '\\'.repeat(20000) });
+check('quote- and backslash-heavy payload still fits the hosted limit', received.some(r => r.body?.payload?.tool_use_id === 'tu_escape') && received.filter(r => r.body?.payload?.tool_use_id === 'tu_escape').every(r => JSON.stringify(r.body.payload).length <= 14000));
 } finally {
   for (const socket of sockets) socket.destroy();
   await new Promise(resolve => server.close(resolve));
   removeTree(TESTHOME, tmpdir());
 }
-await run('observation', { session_id: 's1', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_escape', tool_input: { command: '"'.repeat(20000) }, tool_response: '\\'.repeat(20000) });
-check('quote- and backslash-heavy payload still fits the hosted limit', received.filter(r => r.body?.payload?.tool_use_id === 'tu_escape').every(r => JSON.stringify(r.body.payload).length <= 14000));
 
 console.log(`\n===== ${pass} passed, ${fail} failed =====`);
 process.exitCode = fail ? 1 : 0;
