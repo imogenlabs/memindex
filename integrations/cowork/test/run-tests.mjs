@@ -357,8 +357,6 @@ check('capture.skipTools preserves capture of other tools', received.some(r => r
 console.log('\n[8] spool + flush');
 rmSync(SPOOL, { force: true });
 await run('observation', { session_id: 's2', tool_name: 'Bash', tool_use_id: 'tu_10', tool_input: { command: 'ls' } }, { MEMINDEX_API_BASE: 'http://127.0.0.1:1' });
-await run('observation', { session_id: 's1', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_escape', tool_input: { command: '"'.repeat(20000) }, tool_response: '\\'.repeat(20000) });
-check('quote- and backslash-heavy payload still fits the hosted limit', received.filter(r => r.body?.payload?.tool_use_id === 'tu_escape').every(r => JSON.stringify(r.body.payload).length <= 14000));
 check('lifecycle events skip hosted generation', received.filter(r => r.url === '/v1/events' && ['session-start','session-init','session-end','subagent-stop','summarize'].includes(r.body?.eventType)).every(r => r.generate === 'false'));
 check('tool observations are generated', received.filter(r => r.url === '/v1/events' && r.body?.eventType === 'observation').every(r => r.generate === null));
 check('tool fields stay under the hosted generator limit', received.filter(r => r.body?.eventType === 'observation').every(r => r.rawBytes < 16 * 1024));
@@ -516,5 +514,8 @@ check('all mock requests satisfy the hosted API contract', contractErrors.length
   await new Promise(resolve => server.close(resolve));
   removeTree(TESTHOME, tmpdir());
 }
+await run('observation', { session_id: 's1', cwd: '/home/claude', tool_name: 'Bash', tool_use_id: 'tu_escape', tool_input: { command: '"'.repeat(20000) }, tool_response: '\\'.repeat(20000) });
+check('quote- and backslash-heavy payload still fits the hosted limit', received.filter(r => r.body?.payload?.tool_use_id === 'tu_escape').every(r => JSON.stringify(r.body.payload).length <= 14000));
+
 console.log(`\n===== ${pass} passed, ${fail} failed =====`);
 process.exitCode = fail ? 1 : 0;

@@ -170,9 +170,12 @@ async function flushSpool() {
   const all = lines.map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean)
     .sort((a, b) => (a.occurredAtEpoch || 0) - (b.occurredAtEpoch || 0));
   const eligible = all.filter(e => e.projectId === CFG.projectId);
+  // One request per replay: the hosted API takes generation as a query flag, so a batch is all-generating or none.
+  const generate = eligible.length ? GENERATING_EVENTS.has(eligible[0].eventType) : true;
   const batch = [];
   let batchBytes = 2; // JSON array brackets.
   for (const event of eligible) {
+    if (GENERATING_EVENTS.has(event.eventType) !== generate) continue;
     const bytes = Buffer.byteLength(JSON.stringify(event), 'utf8') + (batch.length ? 1 : 0);
     if (batch.length >= SPOOL_MAX || batchBytes + bytes > SPOOL_MAX_BYTES) break;
     batch.push(event);
@@ -181,10 +184,8 @@ async function flushSpool() {
   const sent = new Set(batch);
   const rest = all.filter(e => !sent.has(e));
   try {
-    for (const generate of [true, false]) {
-      const group = batch.filter(e => GENERATING_EVENTS.has(e.eventType) === generate);
-      if (!group.length) continue;
-      const res = await http('POST', eventsUrl('/v1/events/batch', generate), group, HTTP_TIMEOUT_MS.normal);
+    if (batch.length) {
+      const res = await http('POST', eventsUrl('/v1/events/batch', generate), batch, HTTP_TIMEOUT_MS.normal);
       if (!res.ok) throw new Error(String(res.status));
     }
     for (const env of rest) spool(env);
