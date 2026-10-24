@@ -282,8 +282,9 @@ export class ChromaSync {
             collection_name: this.collectionName,
           });
         } catch (error) {
+          if (error instanceof ChromaUnavailableError) throw error;
           const message = error instanceof Error ? error.message : String(error);
-          if (!/does not exist|doesn't exist|not found/i.test(message)) throw error;
+          if (!/collection .*(does not exist|doesn't exist|not found)|does not exist|doesn't exist/i.test(message)) throw error;
         }
         // An existing, empty checkpoint suppresses bootstrap from old IDs.
         // Keep the marker on any failure so the next attempt retries the reset.
