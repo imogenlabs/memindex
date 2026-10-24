@@ -51,6 +51,7 @@ describe('importPayloadToServer', () => {
     expect(bugfix.projectId).toBe('proj');
     expect(bugfix.content).toContain('Login fixed');
     expect(bugfix.content).toContain('cookie path is /');
+    expect(bugfix.createdAtEpoch).toBe(20);
   });
 
   it('counts notes the server already has, so a second run adds nothing twice', async () => {

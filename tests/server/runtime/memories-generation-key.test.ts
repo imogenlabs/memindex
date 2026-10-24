@@ -98,6 +98,22 @@ describe('POST /v1/memories generationKey', () => {
     expect((await post({ generationKey: 'generation:v1:x' })).status).toBe(400);
     expect(await rowCount()).toBe(0);
   });
+  it('stores the time a note was written when createdAtEpoch is given', async () => {
+    const written = Date.UTC(2026, 5, 24, 12, 0, 0);
+    const response = await post({ generationKey: 'import:time', createdAtEpoch: written });
+    expect(response.status).toBe(201);
+    const memory = (await response.json()).memory;
+    expect(memory.createdAtEpoch).toBe(written);
+    expect(memory.updatedAtEpoch).toBe(written);
+  });
+  it('uses the arrival time when createdAtEpoch is absent, and refuses impossible times', async () => {
+    const before = Date.now();
+    const plain = (await (await post({ generationKey: 'import:now' })).json()).memory;
+    expect(plain.createdAtEpoch).toBeGreaterThanOrEqual(before - 1000);
+    expect((await post({ generationKey: 'import:future', createdAtEpoch: Date.now() + 3 * 24 * 3600 * 1000 })).status).toBe(400);
+    expect((await post({ generationKey: 'import:ancient', createdAtEpoch: 1000 })).status).toBe(400);
+    expect((await post({ generationKey: 'import:float', createdAtEpoch: 1.5 })).status).toBe(400);
+  });
   it('inserts two observations with 201 when generationKey is absent', async () => {
     const first = await post();
     const second = await post();

@@ -123,6 +123,7 @@ export interface ServerAddObservationRequest {
   content: string;
   metadata?: Record<string, unknown>;
   generationKey?: string;
+  createdAtEpoch?: number;
 }
 
 export interface ServerAddObservationResponse {
@@ -283,6 +284,7 @@ export class ServerClient {
       ...(input.platformSource !== undefined ? { platformSource: input.platformSource } : {}),
       ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
       ...(input.generationKey !== undefined ? { generationKey: input.generationKey } : {}),
+      ...(input.createdAtEpoch !== undefined ? { createdAtEpoch: input.createdAtEpoch } : {}),
     };
   }
 

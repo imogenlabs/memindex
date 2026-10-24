@@ -25,6 +25,7 @@ interface ServerNote {
   content: string;
   metadata: Record<string, unknown>;
   generationKey: string;
+  createdAtEpoch?: number;
 }
 
 const CONCURRENCY = 4;
@@ -74,6 +75,7 @@ function observationNote(row: Row): ServerNote | null {
       importedFrom: 'local-memory',
     },
     generationKey: keyFor('observation', row, content),
+    createdAtEpoch: epochOf(row),
   };
 }
 
@@ -101,6 +103,7 @@ function summaryNote(row: Row): ServerNote | null {
       importedFrom: 'local-memory',
     },
     generationKey: keyFor('summary', row, content),
+    createdAtEpoch: epochOf(row),
   };
 }
 
@@ -116,7 +119,13 @@ function promptNote(row: Row): ServerNote | null {
       importedFrom: 'local-memory',
     },
     generationKey: keyFor('prompt', row, content),
+    createdAtEpoch: epochOf(row),
   };
+}
+
+function epochOf(row: Row): number | undefined {
+  const value = row.created_at_epoch;
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
 function emptyCounts(found: number): ServerImportCounts {
@@ -140,6 +149,7 @@ async function sendWithRetry(
         content: note.content,
         metadata: note.metadata,
         generationKey: note.generationKey,
+        createdAtEpoch: note.createdAtEpoch,
       });
       return { existing: response.existing === true };
     } catch (error) {
