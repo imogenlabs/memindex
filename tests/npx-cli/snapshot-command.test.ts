@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import { join, relative } from 'path';
 import { createCliFixture } from './data-cli-fixture.js';
+import { captureProcessStartToken } from '../../src/supervisor/process-registry.js';
 
 let fixture: ReturnType<typeof createCliFixture>;
 beforeEach(() => { fixture = createCliFixture({ sourceWorker: true }); });
@@ -46,7 +47,7 @@ describe('snapshot CLI', () => {
     const corrupt = join(fixture.cwd, 'corrupt.db');
     writeFileSync(corrupt, 'corrupt snapshot');
     const pid = join(fixture.data, 'worker.pid');
-    writeFileSync(pid, JSON.stringify({ pid: process.pid }));
+    writeFileSync(pid, JSON.stringify({ pid: process.pid, startToken: captureProcessStartToken(process.pid) }));
     const running = await fixture.run(['snapshot', 'restore', corrupt]);
     expect(running.code).toBe(1);
     expect(running.stderr).toMatch(/worker.*running|stop.*worker/i);

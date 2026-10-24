@@ -8,14 +8,17 @@ import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js
 import { USER_SETTINGS_PATH, DB_PATH } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
 import { purgeLinkedToolUses, resolveToolUsesRetentionDays } from '../sqlite/tool-uses.js';
+import { acquireWorkerDatabaseLock } from '../infrastructure/SnapshotService.js';
 
 export class DatabaseManager {
   private db: Database | null = null;
   private sessionStore: SessionStore | null = null;
   private sessionSearch: SessionSearch | null = null;
   private chromaSync: ChromaSync | null = null;
+  private releaseDatabaseLock: (() => void) | null = null;
 
   async initialize(): Promise<void> {
+    this.releaseDatabaseLock ??= acquireWorkerDatabaseLock();
     this.db = openGuardedSqliteDatabase(DB_PATH);
 
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
@@ -45,6 +48,8 @@ export class DatabaseManager {
       this.db.close();
       this.db = null;
     }
+    this.releaseDatabaseLock?.();
+    this.releaseDatabaseLock = null;
     logger.info('DB', 'Database closed');
   }
 

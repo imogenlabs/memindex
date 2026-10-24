@@ -1,10 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
 import { acquireSnapshotLifecycleLock, SnapshotService } from '../../src/services/infrastructure/SnapshotService.js';
 import { removeTree } from '../../src/shared/safe-remove.js';
+import { captureProcessStartToken } from '../../src/supervisor/process-registry.js';
+import { ChromaSync } from '../../src/services/sync/ChromaSync.js';
+import { ChromaSyncState } from '../../src/services/sync/ChromaSyncState.js';
+import { ChromaMcpManager } from '../../src/services/sync/ChromaMcpManager.js';
+import { logger } from '../../src/utils/logger.js';
 
 const TABLES = ['sdk_sessions', 'observations', 'session_summaries', 'user_prompts'];
 
@@ -35,6 +40,12 @@ function countRows(path: string): number {
   }
 }
 
+async function waitForSnapshots(service: SnapshotService, count = 1): Promise<void> {
+  const deadline = Date.now() + 10000;
+  while (service.list().length < count && Date.now() < deadline) await Bun.sleep(10);
+  expect(service.list().length).toBeGreaterThanOrEqual(count);
+}
+
 describe('local memory snapshots', () => {
   let dataDir: string;
   let service: SnapshotService;
@@ -44,8 +55,8 @@ describe('local memory snapshots', () => {
     service = new SnapshotService({ dataDir });
   });
 
-  afterEach(() => {
-    service.stop();
+  afterEach(async () => {
+    await service.stop();
     removeTree(dataDir, tmpdir());
   });
 
@@ -136,7 +147,7 @@ describe('local memory snapshots', () => {
     const snapshot = service.takeSnapshot();
     appendRows(db, 2);
     db.close();
-    writeFileSync(join(dataDir, 'worker.pid'), JSON.stringify({ pid: process.pid, port: 37777 }));
+    writeFileSync(join(dataDir, 'worker.pid'), JSON.stringify({ pid: process.pid, port: 37777, startToken: captureProcessStartToken(process.pid) }));
 
     expect(() => service.restore(snapshot.path)).toThrow(/worker.*running|stop.*worker/i);
 
@@ -164,6 +175,234 @@ describe('local memory snapshots', () => {
     expect(countRows(restored.previousPath!)).toBe(3);
     expect(service.list()).toHaveLength(1);
   });
+
+  it('waits for database teardown after shutdown has removed the worker PID file', async () => {
+    const managerPath = new URL('../../src/services/worker/DatabaseManager.ts', import.meta.url).href;
+    const shutdownPath = new URL('../../src/services/infrastructure/GracefulShutdown.ts', import.meta.url).href;
+    const ready = join(dataDir, 'ready');
+    const stop = join(dataDir, 'stop');
+    const pidRemoved = join(dataDir, 'pid-removed');
+    const closed = join(dataDir, 'database-closed');
+    writeFileSync(join(dataDir, 'settings.json'), '{}');
+    const child = Bun.spawn([process.execPath, '--eval', `
+      import { DatabaseManager } from ${JSON.stringify(managerPath)};
+      import { performGracefulShutdown } from ${JSON.stringify(shutdownPath)};
+      import { existsSync, writeFileSync, unlinkSync } from 'fs';
+      const manager = new DatabaseManager();
+      await manager.initialize();
+      writeFileSync(${JSON.stringify(join(dataDir, 'worker.pid'))}, JSON.stringify({ pid: process.pid }));
+      writeFileSync(${JSON.stringify(ready)}, 'ready');
+      const deadline = Date.now() + 10000;
+      while (!existsSync(${JSON.stringify(stop)}) && Date.now() < deadline) await Bun.sleep(5);
+      await performGracefulShutdown({
+        server: null,
+        sessionManager: { shutdownAll: async () => {
+          unlinkSync(${JSON.stringify(join(dataDir, 'worker.pid'))});
+          writeFileSync(${JSON.stringify(pidRemoved)}, 'removed');
+          await Bun.sleep(500);
+        } },
+        dbManager: { close: async () => {
+          await manager.close();
+          writeFileSync(${JSON.stringify(closed)}, 'closed');
+        } },
+      });
+    `], { env: { ...process.env, MEMINDEX_DATA_DIR: dataDir, MEMINDEX_CHROMA_ENABLED: 'false', MEMINDEX_TELEMETRY: '0' }, stdout: 'pipe', stderr: 'pipe' });
+    const deadline = Date.now() + 5000;
+    try {
+      while (!existsSync(ready) && Date.now() < deadline) await Bun.sleep(10);
+      expect(existsSync(ready)).toBe(true);
+      const snapshot = service.takeSnapshot();
+      writeFileSync(stop, 'stop');
+      while (!existsSync(pidRemoved) && Date.now() < deadline) await Bun.sleep(5);
+      expect(existsSync(pidRemoved)).toBe(true);
+      expect(existsSync(closed)).toBe(false);
+      service.restore(snapshot.path);
+      expect(existsSync(closed)).toBe(true);
+      expect(countRows(join(dataDir, 'memindex.db'))).toBe(0);
+    } finally {
+      writeFileSync(stop, 'stop');
+      expect({ code: await child.exited, stderr: await new Response(child.stderr).text() }).toEqual({ code: 0, stderr: '' });
+    }
+  }, 15000);
+
+  it('restores when a live PID has a different start token', () => {
+    openMemory(join(dataDir, 'memindex.db')).close();
+    const snapshot = service.takeSnapshot();
+    expect(captureProcessStartToken(process.pid)).not.toBeNull();
+    writeFileSync(join(dataDir, 'worker.pid'), JSON.stringify({ pid: process.pid, startToken: 'previous-process-start' }));
+
+    expect(countRows(service.restore(snapshot.path).path)).toBe(1);
+  });
+
+  it('clears persisted context renders only for a successful restore', () => {
+    openMemory(join(dataDir, 'memindex.db')).close();
+    const snapshot = service.takeSnapshot();
+    const cache = join(dataDir, 'state', 'context-cache');
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, 'project.json'), 'old memories');
+    writeFileSync(join(dataDir, 'state', 'other.json'), 'keep other state');
+
+    expect(() => service.restore(join(dataDir, 'missing.db'))).toThrow();
+    expect(existsSync(join(cache, 'project.json'))).toBe(true);
+    service.restore(snapshot.path);
+
+    expect(existsSync(cache)).toBe(false);
+    expect(readFileSync(join(dataDir, 'state', 'other.json'), 'utf8')).toBe('keep other state');
+  });
+
+  it('rebuilds stale Chroma documents and checkpoints before search can use the restored database', async () => {
+    openMemory(join(dataDir, 'memindex.db')).close();
+    const snapshot = service.takeSnapshot();
+    const checkpoint = join(dataDir, 'chroma-sync-state.json');
+    writeFileSync(checkpoint, JSON.stringify({ old: { observations: 999, summaries: 99, prompts: 9 } }));
+    service.restore(snapshot.path);
+    expect(JSON.parse(readFileSync(checkpoint, 'utf8'))).toEqual({});
+
+    const previous = process.env.MEMINDEX_DATA_DIR;
+    process.env.MEMINDEX_DATA_DIR = dataDir;
+    ChromaSyncState.resetCacheForTests();
+    const documents = new Map([['obs_1', 'wrong content'], ['obs_999', 'absent in restored database']]);
+    let unavailable = true;
+    const call = spyOn(ChromaMcpManager.getInstance(), 'callTool').mockImplementation(async (tool, args) => {
+      if (tool === 'chroma_delete_collection') {
+        if (unavailable) throw new Error('Chroma offline');
+        expect(args).toEqual({ collection_name: 'cm__memindex' });
+        documents.clear();
+      } else if (tool !== 'chroma_create_collection') throw new Error(`Unexpected Chroma tool: ${tool}`);
+      return {};
+    });
+    try {
+      const sync = new ChromaSync('memindex');
+      await expect(sync.ensureCollectionExists()).rejects.toThrow('Chroma offline');
+      expect(documents.size).toBe(2);
+      unavailable = false;
+      await sync.ensureCollectionExists();
+      expect(documents.size).toBe(0);
+      expect(ChromaSyncState.get('old')).toEqual({ observations: 0, summaries: 0, prompts: 0 });
+      documents.set('restored', 'restored content');
+      await new ChromaSync('memindex').ensureCollectionExists();
+      expect(documents.get('restored')).toBe('restored content');
+    } finally {
+      call.mockRestore();
+      if (previous === undefined) delete process.env.MEMINDEX_DATA_DIR;
+      else process.env.MEMINDEX_DATA_DIR = previous;
+      ChromaSyncState.resetCacheForTests();
+    }
+  });
+
+  it('keeps the event loop responsive while a scheduled snapshot waits for a writer', async () => {
+    const db = openMemory(join(dataDir, 'memindex.db'));
+    db.exec('BEGIN IMMEDIATE');
+    service = new SnapshotService({ dataDir, intervalHours: 24 });
+    const started = performance.now();
+    try {
+      service.start();
+      await Bun.sleep(30);
+      expect(performance.now() - started).toBeLessThan(500);
+    } finally {
+      db.exec('ROLLBACK');
+      db.close();
+      await waitForSnapshots(service);
+      await service.stop();
+    }
+    expect(service.list()).toHaveLength(1);
+    expect(countRows(service.list()[0].path)).toBe(1);
+  }, 10000);
+
+  it('allows serving writes during a scheduled copy and integrity scan', async () => {
+    const db = openMemory(join(dataDir, 'memindex.db'));
+    db.exec('INSERT INTO observations (text) VALUES (zeroblob(67108864)); PRAGMA busy_timeout=0');
+    service = new SnapshotService({ dataDir, intervalHours: 24 });
+    service.start();
+    try {
+      const directory = join(dataDir, 'snapshots');
+      const deadline = Date.now() + 5000;
+      let copying = false;
+      while (Date.now() < deadline) {
+        copying = existsSync(directory) && readdirSync(directory).some(file => file.endsWith('.partial') && statSync(join(directory, file)).size > 0);
+        if (copying) break;
+        await Bun.sleep(1);
+      }
+      expect(copying).toBe(true);
+      expect(() => db.exec("INSERT INTO observations (text) VALUES ('captured while copying')")).not.toThrow();
+      await waitForSnapshots(service);
+      const copy = new Database(service.list()[0].path, { readonly: true });
+      try {
+        expect(copy.query('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }]);
+      } finally { copy.close(); }
+    } finally {
+      await service.stop();
+      db.close();
+    }
+  }, 15000);
+
+  it('bounds shutdown by cancelling an owned snapshot child stuck on the database', async () => {
+    const db = openMemory(join(dataDir, 'memindex.db'));
+    db.exec('PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE');
+    service.start();
+    await Bun.sleep(100);
+    const stoppedAt = performance.now();
+    try {
+      await service.stop();
+      expect(performance.now() - stoppedAt).toBeLessThan(1500);
+      expect(service.list()).toHaveLength(0);
+    } finally {
+      db.exec('ROLLBACK');
+      db.close();
+    }
+  }, 10000);
+
+  it('removes the owned partial output after cancelling a copy already in progress', async () => {
+    const db = openMemory(join(dataDir, 'memindex.db'));
+    db.exec('INSERT INTO observations (text) VALUES (zeroblob(67108864))');
+    db.close();
+    service.start();
+    const directory = join(dataDir, 'snapshots');
+    const deadline = Date.now() + 5000;
+    let copying = false;
+    while (Date.now() < deadline) {
+      copying = existsSync(directory) && readdirSync(directory).some(file => file.endsWith('.partial') && statSync(join(directory, file)).size > 0);
+      if (copying) break;
+      await Bun.sleep(1);
+    }
+    expect(copying).toBe(true);
+    writeFileSync(join(directory, '.snapshot-unrelated.partial'), 'preserve another job');
+
+    await service.stop();
+
+    expect(readdirSync(directory).filter(file => file.endsWith('.partial'))).toEqual(['.snapshot-unrelated.partial']);
+  }, 10000);
+
+  it('schedules snapshots from a standalone executable using its command arguments', async () => {
+    openMemory(join(dataDir, 'memindex.db')).close();
+    const modulePath = new URL('../../src/services/infrastructure/SnapshotService.ts', import.meta.url).pathname;
+    const entry = join(dataDir, 'standalone.ts');
+    const binary = join(dataDir, process.platform === 'win32' ? 'snapshot-fixture.exe' : 'snapshot-fixture');
+    writeFileSync(entry, `
+      import { SnapshotService } from ${JSON.stringify(modulePath)};
+      const service = new SnapshotService({ intervalHours: 24 });
+      if (process.argv[2] === 'snapshot') service.takeSnapshot();
+      else if (process.argv.length > 2) throw new Error('Unexpected snapshot arguments: ' + JSON.stringify(process.argv));
+      else {
+        service.start();
+        const deadline = Date.now() + 3000;
+        while (service.list().length === 0 && Date.now() < deadline) await Bun.sleep(10);
+        await service.stop();
+        if (service.list().length !== 1) throw new Error('No standalone snapshot');
+      }
+    `);
+    const build = Bun.spawn([process.execPath, 'build', '--compile', entry, '--outfile', binary], {
+      env: { ...process.env, MEMINDEX_DATA_DIR: dataDir }, stdout: 'pipe', stderr: 'pipe',
+    });
+    const buildError = await new Response(build.stderr).text();
+    if (await build.exited !== 0) throw new Error(buildError);
+    const run = Bun.spawn([binary], {
+      env: { ...process.env, MEMINDEX_DATA_DIR: dataDir }, stdout: 'pipe', stderr: 'pipe',
+    });
+    expect({ code: await run.exited, stderr: await new Response(run.stderr).text() }).toEqual({ code: 0, stderr: '' });
+    expect(service.list()).toHaveLength(1);
+    expect(countRows(service.list()[0].path)).toBe(1);
+  }, 15000);
 
   it('restores an explicit snapshot into a data folder without a database', () => {
     const dbPath = join(dataDir, 'memindex.db');
@@ -313,15 +552,16 @@ describe('local memory snapshots', () => {
     openMemory(join(dataDir, 'memindex.db')).close();
     service = new SnapshotService({ dataDir, intervalHours: 1 });
     service.start();
+    await waitForSnapshots(service);
     expect(service.list()).toHaveLength(1);
-    service.stop();
+    await service.stop();
     service.start();
     expect(service.list()).toHaveLength(1);
-    service.stop();
+    await service.stop();
 
     service = new SnapshotService({ dataDir, intervalHours: 0.00001 });
     service.start();
-    service.stop();
+    await service.stop();
     const stoppedCount = service.list().length;
     await Bun.sleep(80);
     expect(service.list()).toHaveLength(stoppedCount);
@@ -343,11 +583,12 @@ describe('local memory snapshots', () => {
     try {
       service = new SnapshotService({ dataDir, enabled: true });
       service.start();
+      await waitForSnapshots(service);
       expect(service.list()).toHaveLength(1);
       await Bun.sleep(80);
       expect(service.list()).toHaveLength(1);
     } finally {
-      service.stop();
+      await service.stop();
       if (previous === undefined) delete process.env.MEMINDEX_SNAPSHOT_INTERVAL_HOURS;
       else process.env.MEMINDEX_SNAPSHOT_INTERVAL_HOURS = previous;
     }
@@ -381,9 +622,12 @@ describe('local memory snapshots', () => {
     writeFileSync(join(directory, oldest), 'keep old snapshot');
     writeFileSync(join(directory, newest), 'keep newer snapshot');
     service = new SnapshotService({ dataDir, enabled: true, keep: 1, intervalHours: 0.00001 });
+    const warning = spyOn(logger, 'warn');
     try {
       expect(() => service.start()).not.toThrow();
-      await Bun.sleep(80);
+      const failureDeadline = Date.now() + 5000;
+      while (!warning.mock.calls.some(args => String(args[1]).includes('Memory snapshot failed')) && Date.now() < failureDeadline) await Bun.sleep(10);
+      expect(warning.mock.calls.some(args => String(args[1]).includes('Memory snapshot failed'))).toBe(true);
       expect(readdirSync(directory).sort()).toEqual([oldest, newest]);
       expect(readFileSync(join(directory, oldest), 'utf8')).toBe('keep old snapshot');
       expect(readFileSync(join(directory, newest), 'utf8')).toBe('keep newer snapshot');
@@ -391,7 +635,7 @@ describe('local memory snapshots', () => {
       for (const table of TABLES.slice(1)) {
         db.exec(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY, text TEXT NOT NULL)`);
       }
-      const deadline = Date.now() + 1000;
+      const deadline = Date.now() + 5000;
       while (service.list().length !== 1 && Date.now() < deadline) await Bun.sleep(10);
 
       expect(service.list()).toHaveLength(1);
@@ -400,19 +644,20 @@ describe('local memory snapshots', () => {
       expect(basename(snapshot.path)).not.toBe(newest);
       expect(countRows(snapshot.path)).toBe(0);
     } finally {
-      service.stop();
+      await service.stop();
+      warning.mockRestore();
       db.close();
     }
-  });
+  }, 15000);
 
   it('takes another snapshot when the scheduled interval elapses', async () => {
     openMemory(join(dataDir, 'memindex.db')).close();
     service = new SnapshotService({ dataDir, intervalHours: 0.00001 });
     service.start();
+    await waitForSnapshots(service);
     const first = service.list()[0].path;
-    const deadline = Date.now() + 1000;
-    while (service.list().length < 2 && Date.now() < deadline) await Bun.sleep(10);
-    service.stop();
+    await waitForSnapshots(service, 2);
+    await service.stop();
 
     expect(service.list().length).toBeGreaterThanOrEqual(2);
     expect(service.list().map(snapshot => snapshot.path)).toContain(first);

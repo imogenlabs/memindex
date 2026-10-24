@@ -2,8 +2,15 @@ import { Database } from 'bun:sqlite';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'fs';
 import { join, resolve } from 'path';
 import { randomUUID } from 'crypto';
+import { fileURLToPath } from 'url';
+import type { ChildProcess } from 'child_process';
 import { resolveDataDir, DB_FILENAME } from '../../shared/paths.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
+import { spawnHidden } from '../../shared/spawn.js';
+import { removeTree } from '../../shared/safe-remove.js';
+import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
+import { verifyWorkerPidFileOwnership, type PidInfo } from '../../supervisor/process-registry.js';
+import { CHROMA_RESTORE_MARKER } from '../sync/ChromaSyncState.js';
 import { logger } from '../../utils/logger.js';
 
 const MAIN_TABLES = ['sdk_sessions', 'observations', 'session_summaries', 'user_prompts'] as const;
@@ -83,6 +90,20 @@ export function acquireSnapshotLifecycleLock(dataDir = resolveDataDir()): () => 
   return () => lock.close();
 }
 
+// Held by DatabaseManager until its last SQLite connection is closed. Unlike
+// worker.pid this survives HTTP shutdown and is released by the OS on a crash.
+export function acquireWorkerDatabaseLock(dataDir = resolveDataDir(), waitMs = 0): () => void {
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const lock = new Database(join(dataDir, '.worker-database-lifecycle.db'), { create: true });
+  try {
+    lock.exec(`PRAGMA busy_timeout=${waitMs}; BEGIN EXCLUSIVE`);
+  } catch {
+    lock.close();
+    throw new Error('The worker database is still open. Wait for worker shutdown to finish before restoring.');
+  }
+  return () => lock.close();
+}
+
 export class SnapshotService {
   private readonly dataDir: string;
   private readonly dbPath: string;
@@ -92,6 +113,8 @@ export class SnapshotService {
   private readonly keep: number;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
+  private scheduledWork: Promise<void> | null = null;
+  private snapshotChild: ChildProcess | null = null;
 
   constructor(options: SnapshotOptions = {}) {
     this.dataDir = resolve(options.dataDir ?? resolveDataDir());
@@ -125,16 +148,14 @@ export class SnapshotService {
 
   private saveSnapshot(): { path: string; counts: Record<string, number> } {
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });
-    const partial = join(this.directory, `.snapshot-${randomUUID()}.partial`);
-    const guard = new Database(this.dbPath, { readwrite: true, create: false });
+    const jobId = process.env.MEMINDEX_SNAPSHOT_JOB_ID;
+    const token = jobId && /^[0-9a-f-]{36}$/.test(jobId) ? jobId : randomUUID();
+    const partial = join(this.directory, `.snapshot-${token}.partial`);
     try {
-      // A separate connection reserves writes while VACUUM reads. VACUUM itself
-      // cannot run inside a transaction; both the counts and copy see this state.
-      guard.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE');
-      const counts = rowCounts(guard);
+      // VACUUM reads a consistent SQLite snapshot. Count the verified copy,
+      // without reserving writes and stalling the serving worker's connection.
       vacuumInto(this.dbPath, partial);
-      guard.exec('ROLLBACK');
-      verifySnapshot(partial, counts);
+      const counts = verifySnapshot(partial);
       let epoch = Date.now();
       while (existsSync(join(this.directory, `memindex-${timestamp(epoch)}.db`))) epoch++;
       const file = join(this.directory, `memindex-${timestamp(epoch)}.db`);
@@ -143,7 +164,6 @@ export class SnapshotService {
       logger.info('DB', 'Memory snapshot saved', { path: file, counts });
       return { path: file, counts };
     } finally {
-      guard.close();
       if (existsSync(partial)) unlinkSync(partial);
     }
   }
@@ -151,27 +171,29 @@ export class SnapshotService {
   private assertWorkerStopped(): void {
     const pidFile = join(this.dataDir, 'worker.pid');
     if (!existsSync(pidFile)) return;
-    let pid: number;
+    let info: PidInfo;
     try {
-      pid = JSON.parse(readFileSync(pidFile, 'utf8')).pid;
-      if (!Number.isInteger(pid) || pid <= 0) throw new Error('Invalid worker PID');
+      info = JSON.parse(readFileSync(pidFile, 'utf8'));
+      if (!Number.isInteger(info?.pid) || info.pid <= 0) throw new Error('Invalid worker PID');
     } catch {
       throw new Error('Cannot check whether the worker is running. Stop the worker before restoring.');
     }
-    try {
-      process.kill(pid, 0);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
-      throw new Error('Cannot check whether the worker is running. Stop the worker before restoring.');
+    if (verifyWorkerPidFileOwnership(info)) {
+      throw new Error('The worker is running. Stop the worker before restoring.');
     }
-    throw new Error('The worker is running. Stop the worker before restoring.');
   }
 
   restore(fileOrLatest: string): { path: string; previousPath: string | null } {
     const release = acquireSnapshotLifecycleLock(this.dataDir);
+    let releaseDatabase: (() => void) | undefined;
     try {
+      this.assertWorkerStopped();
+      // Only the offline restore command waits; serving and scheduled snapshots
+      // never wait synchronously for the worker's database lifetime lock.
+      releaseDatabase = acquireWorkerDatabaseLock(this.dataDir, 15000);
       return this.restoreSnapshot(fileOrLatest);
     } finally {
+      releaseDatabase?.();
       release();
     }
   }
@@ -191,6 +213,12 @@ export class SnapshotService {
       vacuumInto(source, partial);
       verifySnapshot(partial, counts);
       this.assertWorkerStopped();
+      // Invalidate before publication so a cleanup failure cannot leave a
+      // successfully replaced database paired with old cached memories.
+      writeJsonFileAtomic(join(this.dataDir, CHROMA_RESTORE_MARKER), { pending: true });
+      writeJsonFileAtomic(join(this.dataDir, 'chroma-sync-state.json'), {});
+      const contextCache = join(this.dataDir, 'state', 'context-cache');
+      if (existsSync(contextCache)) removeTree(contextCache, this.dataDir);
       let previousPath: string | null = null;
       const suffixes = ['', '-wal', '-shm', '-journal'];
       if (suffixes.some(suffix => existsSync(this.dbPath + suffix))) {
@@ -220,28 +248,75 @@ export class SnapshotService {
   start(): void {
     if (!this.enabled || !this.stopped) return;
     this.stopped = false;
-    this.runScheduled();
+    this.scheduledWork = this.runScheduled();
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    const child = this.snapshotChild;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill('SIGTERM');
+      killTimer = setTimeout(() => child.kill('SIGKILL'), 1000);
+      killTimer.unref?.();
+    }
+    try {
+      await this.scheduledWork;
+    } finally {
+      if (killTimer) clearTimeout(killTimer);
+    }
   }
 
-  private runScheduled(): void {
+  private async runScheduled(): Promise<void> {
     if (this.stopped) return;
     let delay = this.intervalMs;
     try {
       const newest = this.list()[0];
       const age = newest ? Date.now() - Date.parse(newest.timestamp) : Infinity;
-      if (age >= this.intervalMs) this.takeSnapshot();
+      if (age >= this.intervalMs) await this.takeSnapshotInChild();
       else delay = this.intervalMs - age;
     } catch (error) {
-      logger.warn('DB', 'Memory snapshot failed; the worker will keep running', {}, error instanceof Error ? error : new Error(String(error)));
+      if (!this.stopped) logger.warn('DB', 'Memory snapshot failed; the worker will keep running', {}, error instanceof Error ? error : new Error(String(error)));
     }
     if (this.stopped) return;
-    this.timer = setTimeout(() => this.runScheduled(), Math.min(delay, MAX_TIMER_MS));
+    this.timer = setTimeout(() => { this.scheduledWork = this.runScheduled(); }, Math.min(delay, MAX_TIMER_MS));
     this.timer.unref?.();
+  }
+
+  private takeSnapshotInChild(): Promise<void> {
+    // In source runs this module lives under infrastructure/. In the packaged
+    // worker it is bundled into the very entrypoint that handles snapshot CLI.
+    const script = fileURLToPath(import.meta.url);
+    const worker = script.endsWith('.ts')
+      ? fileURLToPath(new URL('../worker-service.ts', import.meta.url))
+      : script;
+    const compiled = /[\\/](?:\$bunfs|~BUN)[\\/]/.test(script);
+    // The parent owns this exact staging path, including when SQLite is killed
+    // before the child's finally block runs. Other jobs' files stay untouched.
+    const jobId = randomUUID();
+    const partial = join(this.directory, `.snapshot-${jobId}.partial`);
+    return new Promise((resolve, reject) => {
+      const child = spawnHidden(process.execPath, compiled ? ['snapshot'] : [worker, 'snapshot'], {
+        env: { ...process.env, MEMINDEX_DATA_DIR: this.dataDir, MEMINDEX_SNAPSHOT_KEEP: String(this.keep), MEMINDEX_SNAPSHOT_JOB_ID: jobId },
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      this.snapshotChild = child;
+      let stderr = '';
+      child.stderr?.on('data', chunk => { stderr = (stderr + String(chunk)).slice(-4096); });
+      child.once('error', reject);
+      child.once('close', code => {
+        if (this.snapshotChild === child) this.snapshotChild = null;
+        try {
+          if (existsSync(partial)) unlinkSync(partial);
+        } catch (error) {
+          reject(error);
+          return;
+        }
+        if (code === 0) resolve();
+        else reject(new Error(`Snapshot subprocess failed (${code}): ${stderr.trim()}`));
+      });
+    });
   }
 }

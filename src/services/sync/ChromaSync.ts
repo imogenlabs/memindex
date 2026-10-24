@@ -1,13 +1,15 @@
 
 import { ChromaMcpManager } from './ChromaMcpManager.js';
-import { ChromaSyncState, ProjectWatermarks } from './ChromaSyncState.js';
+import { CHROMA_RESTORE_MARKER, ChromaSyncState, ProjectWatermarks } from './ChromaSyncState.js';
+import { existsSync, unlinkSync } from 'fs';
+import { join } from 'path';
 import { parseStringListField } from './string-list-field.js';
 import { ParsedObservation, ParsedSummary } from '../../sdk/parser.js';
 import type { SessionStore as SessionStoreType } from '../sqlite/SessionStore.js';
 import { logger } from '../../utils/logger.js';
 import { ChromaCorruptCollectionError, ChromaUnavailableError } from '../worker/search/errors.js';
 import { SettingsDefaultsManager } from '../../shared/SettingsDefaultsManager.js';
-import { USER_SETTINGS_PATH, paths } from '../../shared/paths.js';
+import { USER_SETTINGS_PATH, paths, resolveDataDir } from '../../shared/paths.js';
 import { normalizePlatformSource } from '../../shared/platform-source.js';
 import type * as SqliteFilesModule from '../sqlite/observations/files.js';
 import { streamRows } from '../sqlite/stream-rows.js';
@@ -193,6 +195,7 @@ export class ChromaSync {
   private readonly MAX_CONSECUTIVE_BATCH_FAILURES = 3;
 
   private static collectionGeneration = 0;
+  private static restoreReset: Promise<void> | null = null;
 
   private static backfillStore: SessionStore | null = null;
 
@@ -240,6 +243,7 @@ export class ChromaSync {
 
   private async createCollection(): Promise<void> {
     const chromaMcp = ChromaMcpManager.getInstance();
+    await this.resetRestoredCollection();
     const settings = SettingsDefaultsManager.loadFromFile(USER_SETTINGS_PATH);
     const embeddingFunction =
       settings.MEMINDEX_CHROMA_EMBEDDING_FUNCTION || 'default';
@@ -266,6 +270,29 @@ export class ChromaSync {
     logger.debug('CHROMA_SYNC', 'Collection ready', {
       collection: this.collectionName
     });
+  }
+
+  private async resetRestoredCollection(): Promise<void> {
+    const marker = join(resolveDataDir(), CHROMA_RESTORE_MARKER);
+    if (!existsSync(marker)) return;
+    if (!ChromaSync.restoreReset) {
+      ChromaSync.restoreReset = (async () => {
+        try {
+          await ChromaMcpManager.getInstance().callTool('chroma_delete_collection', {
+            collection_name: this.collectionName,
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (!/does not exist|doesn't exist|not found/i.test(message)) throw error;
+        }
+        // An existing, empty checkpoint suppresses bootstrap from old IDs.
+        // Keep the marker on any failure so the next attempt retries the reset.
+        ChromaSyncState.resetForRestore();
+        unlinkSync(marker);
+        ChromaSync.collectionGeneration++;
+      })().finally(() => { ChromaSync.restoreReset = null; });
+    }
+    await ChromaSync.restoreReset;
   }
 
   private static isCorruptSegmentError(error: unknown): boolean {

@@ -1006,7 +1006,7 @@ export class WorkerService implements WorkerRef {
       isShuttingDown: () => this.isShuttingDown,
       markShuttingDown: () => { this.isShuttingDown = true; },
       beforeGracefulShutdown: async () => {
-        this.snapshotService?.stop();
+        await this.snapshotService?.stop();
         this.snapshotService = null;
         this.stopPendingSessionResume();
         this.hookSpoolDrainer.stop();
