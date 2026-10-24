@@ -11,7 +11,9 @@ const SPOOL_DIR = join(homedir(), '.memindex');
 const SPOOL = join(SPOOL_DIR, 'cowork-spool.jsonl');
 const SPOOL_MAX = 200;
 const SPOOL_MAX_BYTES = 1024 * 1024;
-const FIELD_CAP = 16000;
+// Two capped fields plus the envelope must fit the hosted generator's 16 KiB event limit.
+const FIELD_CAP = 6000;
+const GENERATING_EVENTS = new Set(['observation', 'summarize']);
 const PROMPT_CAP = 4000;
 const HTTP_TIMEOUT_MS = { fast: 3000, normal: 3000, context: 5000 };
 
@@ -129,6 +131,10 @@ async function http(method, url, body, timeoutMs, headers = {}) {
   }
 }
 
+function eventsUrl(path, generate) {
+  return `${CFG.apiBase}${path}${generate ? '' : '?generate=false'}`;
+}
+
 function envelope(eventType, payload) {
   return {
     projectId: CFG.projectId,
@@ -174,8 +180,10 @@ async function flushSpool() {
   const sent = new Set(batch);
   const rest = all.filter(e => !sent.has(e));
   try {
-    if (batch.length) {
-      const res = await http('POST', `${CFG.apiBase}/v1/events/batch`, batch, HTTP_TIMEOUT_MS.normal);
+    for (const generate of [true, false]) {
+      const group = batch.filter(e => GENERATING_EVENTS.has(e.eventType) === generate);
+      if (!group.length) continue;
+      const res = await http('POST', eventsUrl('/v1/events/batch', generate), group, HTTP_TIMEOUT_MS.normal);
       if (!res.ok) throw new Error(String(res.status));
     }
     for (const env of rest) spool(env);
@@ -200,7 +208,7 @@ async function ingest(event, payload, replay = true) {
   const env = envelope(event, payload);
   if (!configured()) return;
   try {
-    const res = await http('POST', `${CFG.apiBase}/v1/events`, env, HTTP_TIMEOUT_MS.normal);
+    const res = await http('POST', eventsUrl('/v1/events', GENERATING_EVENTS.has(event)), env, HTTP_TIMEOUT_MS.normal);
     if (!res.ok) spool(env);
     else if (replay) await flushSpool();
   } catch {

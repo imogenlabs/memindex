@@ -48,26 +48,27 @@ const server = http.createServer((req, res) => {
       contractErrors.push('malformed request JSON');
       res.writeHead(400); return res.end('{}');
     }
-    const rec = { method: req.method, url: req.url, auth: req.headers.authorization, body: parsed, rawBytes: Buffer.byteLength(body, 'utf8') };
+    const reqUrl = new URL(req.url, 'http://mock');
+    const rec = { method: req.method, url: reqUrl.pathname, generate: reqUrl.searchParams.get('generate'), auth: req.headers.authorization, body: parsed, rawBytes: Buffer.byteLength(body, 'utf8') };
     received.push(rec);
     if (!validRequest(rec)) {
       contractErrors.push(`${req.method} ${req.url}: ${body}`);
       res.writeHead(400); return res.end('{}');
     }
-    if (mode === 'failed-batch' && req.url === '/v1/events/batch') { res.writeHead(500); return res.end('{}'); }
+    if (mode === 'failed-batch' && rec.url === '/v1/events/batch') { res.writeHead(500); return res.end('{}'); }
     if (mode === 'hang') return;
     if (typeof mode === 'number') { res.writeHead(mode); return res.end('{}'); }
     if (mode === 'malformed') { res.writeHead(200); return res.end('{invalid'); }
-    if (req.url === '/v1/events' || req.url === '/v1/events/batch') {
+    if (rec.url === '/v1/events' || rec.url === '/v1/events/batch') {
       res.writeHead(202, { 'content-type': 'application/json' });
       return res.end('{"accepted":1}');
     }
-    if (req.url === '/v1/context') {
+    if (rec.url === '/v1/context') {
       if (mode === 'no-context') { res.writeHead(404); return res.end('{}'); }
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ context: mode === 'empty-context' ? '' : '- [obs] Added project settings\n- [obs] Settings validation passed' }));
     }
-    if (req.url === '/v1/search') {
+    if (rec.url === '/v1/search') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ observations: [{ projectId: 'owned-project-id', content: 'owned search result' }, { projectId: 'other-project', content: 'other search result' }] }));
     }
@@ -356,6 +357,9 @@ check('capture.skipTools preserves capture of other tools', received.some(r => r
 console.log('\n[8] spool + flush');
 rmSync(SPOOL, { force: true });
 await run('observation', { session_id: 's2', tool_name: 'Bash', tool_use_id: 'tu_10', tool_input: { command: 'ls' } }, { MEMINDEX_API_BASE: 'http://127.0.0.1:1' });
+check('lifecycle events skip hosted generation', received.filter(r => r.url === '/v1/events' && ['session-start','session-init','session-end','subagent-stop'].includes(r.body?.eventType)).every(r => r.generate === 'false'));
+check('tool observations are generated', received.filter(r => r.url === '/v1/events' && r.body?.eventType === 'observation').every(r => r.generate === null));
+check('tool fields stay under the hosted generator limit', received.filter(r => r.body?.eventType === 'observation').every(r => r.rawBytes < 16 * 1024));
 check('failed POST spooled', existsSync(SPOOL) && readFileSync(SPOOL, 'utf8').includes('tu_10'));
 check('spool is user-only (0600)', existsSync(SPOOL) && (statSync(SPOOL).mode & 0o777) === 0o600, (statSync(SPOOL).mode & 0o777).toString(8));
 check('spool lives under $HOME/.memindex (per-user, not shared /tmp)', SPOOL === TESTHOME + '/.memindex/cowork-spool.jsonl' && existsSync(TESTHOME + '/.memindex'));
