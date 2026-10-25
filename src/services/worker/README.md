@@ -5,8 +5,9 @@ background observation generation. It is built into `plugin/scripts/worker-servi
 and managed by Bun.
 
 The port comes from `MEMINDEX_WORKER_PORT`; if unset, the default is
-`38700 + (uid % 100)`. The host comes from `MEMINDEX_WORKER_HOST` and defaults
-to `127.0.0.1`.
+`38700 + (uid % 100)`, or a port from 40000 to 48999 derived from the data folder
+for a test run or a home under the temp folder. The host comes from
+`MEMINDEX_WORKER_HOST` and defaults to `127.0.0.1`.
 
 ## Request Flow
 

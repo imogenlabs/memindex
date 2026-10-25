@@ -407,7 +407,7 @@ The background steps run in this order:
 
 ### 5.7 Idle exit
 
-`MEMINDEX_IDLE_EXIT_SEC` sets the idle time in seconds. The default is `0`, which means never exit. Values from 1 to 59 are raised to 60. The check runs every 30 seconds. These events reset the clock: session activity, queued work, requests in flight, viewer SSE clients, the last request, and the last observer call. Idle exit stays off when `MEMINDEX_WORKER_AUTOSTART=false`, when a transcript watch is active, and when a memory-file watch is active. An invalid value is ignored and logged.
+`MEMINDEX_IDLE_EXIT_SEC` sets the idle time in seconds. The default is `0`, which means never exit. Values from 1 to 59 are raised to 60. The check runs every 30 seconds. These events reset the clock: session activity, queued work, requests in flight, viewer SSE clients, the last request, and the last observer call. Idle exit stays off when `MEMINDEX_WORKER_AUTOSTART=false`, when a transcript watch is active, and when a memory-file watch is active, except for a test or temporary home, whose new settings default to `60` and which exits even then. An invalid value is ignored and logged.
 
 ### 5.8 Stuck command recovery
 

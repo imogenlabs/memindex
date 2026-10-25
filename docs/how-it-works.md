@@ -41,8 +41,10 @@ Reference: [hooks-and-integrations.md](hooks-and-integrations.md).
 
 1. The worker is a local HTTP process. The hooks send their data to it.
 2. By default it listens on `127.0.0.1` at port 38700 plus the user id modulo 100. `MEMINDEX_WORKER_HOST` and `MEMINDEX_WORKER_PORT` change this.
-3. `GET /api/health` shows whether the worker runs.
-4. The worker starts when a hook needs it. It stores the data from the hooks and answers search and context requests.
+3. A test run, or a home or data folder under the temp folder, gets its own port (40000 to 48999, from the data folder path) and an idle exit of 60 seconds in the settings it creates, so it never takes the user's port and stops after the test.
+4. `GET /api/health` shows whether the worker runs and which data folder it writes to (`dataDir`).
+5. When the worker on the port writes to a different data folder, hooks do not send to it (events wait in the hook spool), `doctor` reports a foreign worker, and `restart` stops it by its pid and starts the user's worker.
+6. The worker starts when a hook needs it. It stores the data from the hooks and answers search and context requests.
 
 Reference: [worker-api.md](worker-api.md), [local-worker-security.md](local-worker-security.md).
 
