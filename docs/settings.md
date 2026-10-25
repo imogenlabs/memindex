@@ -159,7 +159,7 @@ The route rejects a changed value with an error in these cases:
 | `MEMINDEX_LOG_LEVEL` | string | No | `INFO` | `DEBUG`, `INFO`, `WARN`, `ERROR` or `SILENT`. An invalid value gives `INFO`. The loader reads it from the settings file (flat or wrapped). |
 | `MEMINDEX_PYTHON_VERSION` | string | No | `3.13` | Form `3.X` or `3.XX`. The environment wins. MemIndex passes it as `--python` to `uvx` when it starts the Chroma server. |
 | `MEMINDEX_MODE` | string | No | `code` | A mode id. The file `plugin/modes/<id>.json` MUST exist. The id form is `parent--override`, with one level of inheritance (for example `code--chill`). A missing file falls back to `code`. |
-| `MEMINDEX_HOSTING_OFFER` | boolean | No | `true` | The installer shows a one-line hosting offer. The values `1`, `true`, `yes` and `on` (any case) mean on. Any other value means off. |
+| `MEMINDEX_HOSTING_OFFER` | boolean | No | `true` | The installer and the start of each session show a one-line hosting offer. Users on the hosted service do not see it at session start. The values `1`, `true`, `yes` and `on` (any case) mean on. Any other value means off. |
 | `MEMINDEX_TOOL_USES_RETENTION_DAYS` | number | No | `0` | `0` keeps `tool_uses` rows forever. A positive integer deletes `tool_uses` rows older than that many days when the worker starts. Only rows linked to an existing observation are deleted. An invalid value keeps rows forever. |
 
 **Behavior of `MEMINDEX_MODE`**: the mode `code` has these observation types: `bugfix`, `feature`, `refactor`, `change`, `discovery`, `decision`, `security_alert`, `security_note`, `sensitive`. It has these concepts: `how-it-works`, `why-it-exists`, `what-changed`, `problem-solution`, `gotcha`, `pattern`, `trade-off`.

@@ -15,6 +15,7 @@ const realWorkerUtilsSnapshot = { ...realWorkerUtils };
 const calls: unknown[][] = [];
 let includeAllSources = false;
 let showTerminalOutput = false;
+let hostingOffer = 'true';
 let workerUnreachable = false;
 let provider = 'claude';
 let quotaFallbackProvider = '';
@@ -26,6 +27,7 @@ mock.module('../../../src/shared/hook-settings.js', () => ({
   loadFromFileOnce: () => ({
     ...SettingsDefaultsManager.getAllDefaults(),
     MEMINDEX_CONTEXT_SHOW_TERMINAL_OUTPUT: String(showTerminalOutput),
+    MEMINDEX_HOSTING_OFFER: hostingOffer,
     MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: String(includeAllSources),
     MEMINDEX_PROVIDER: provider,
     MEMINDEX_QUOTA_FALLBACK_PROVIDER: quotaFallbackProvider,
@@ -70,6 +72,7 @@ beforeEach(() => {
   quotaFallbackProvider = '';
   staleReason = null;
   memoryInstructions = 'false';
+  hostingOffer = 'true';
 });
 
 describe('contextHandler SessionStart path', () => {
@@ -245,16 +248,38 @@ describe('contextHandler SessionStart path', () => {
     expect(result.hookSpecificOutput?.additionalContext).toContain('claude auth login');
   });
 
-  it('never advertises a trial or a hosted plan at session start', async () => {
+  it('shows the MemIndex hosting offer at session start', async () => {
     showTerminalOutput = true;
     try {
       const { contextHandler } = await import('../../../src/cli/handlers/context.js');
-      const result = await contextHandler.execute({ sessionId: 's-promo', cwd: '/tmp/repo', platform: 'claude-code' });
-      const shown = `${result.systemMessage ?? ''}\n${result.hookSpecificOutput?.additionalContext ?? ''}`;
-      expect(shown).not.toMatch(/trial|day[s]? left/i);
+      const { HOSTING_OFFER_LINE } = await import('../../../src/npx-cli/install/hosting-offer.js');
+      const result = await contextHandler.execute({ sessionId: 's-offer', cwd: '/tmp/repo', platform: 'claude-code' });
+      expect(result.systemMessage).toContain(HOSTING_OFFER_LINE);
+      expect(HOSTING_OFFER_LINE).toContain('$30 a month');
+      expect(HOSTING_OFFER_LINE).toContain('https://memindex.ai/pricing');
+      expect(result.hookSpecificOutput?.additionalContext ?? '').not.toContain(HOSTING_OFFER_LINE);
     } finally {
       showTerminalOutput = false;
     }
+  });
+
+  it('shows no hosting offer when the offer setting is off', async () => {
+    showTerminalOutput = true;
+    hostingOffer = 'false';
+    try {
+      const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+      const result = await contextHandler.execute({ sessionId: 's-offer-off', cwd: '/tmp/repo', platform: 'claude-code' });
+      expect(result.systemMessage ?? '').not.toContain('memindex.ai/pricing');
+    } finally {
+      showTerminalOutput = false;
+    }
+  });
+
+  it('shows no hosting offer when terminal output is off', async () => {
+    showTerminalOutput = false;
+    const { contextHandler } = await import('../../../src/cli/handlers/context.js');
+    const result = await contextHandler.execute({ sessionId: 's-offer-quiet', cwd: '/tmp/repo', platform: 'claude-code' });
+    expect(result.systemMessage ?? '').not.toContain('memindex.ai/pricing');
   });
 
   it('injects Codex context with one bounded worker startup and request', async () => {

@@ -215,6 +215,7 @@ describe('SessionStart in server runtime (plan-24 step 4)', () => {
 
     expect(output.systemMessage ?? '').toContain(`View Observations Live @ ${serverBaseUrl}`);
     expect(output.systemMessage ?? '').not.toContain(`localhost:${workerPort}`);
+    expect(output.systemMessage ?? '').not.toContain('memindex.ai/pricing');
 
     expect(contextRequests.length).toBe(1);
     const [request] = contextRequests;
