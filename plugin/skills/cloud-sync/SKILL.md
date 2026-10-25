@@ -13,7 +13,9 @@ The installed worker can sync through the MemIndex hosting hub. There is one
 client, one durable operation log, and no separate sync daemon. The hub URL is
 `https://memindex.ai`, the sync token is your MemIndex hosting key, and the user
 id names your log on the hub. This skill checks status and explains which
-settings turn sync on.
+settings turn sync on. To turn it on, the user runs
+`npx memindex sync connect` in their own terminal (it reads the account key from
+their settings file, or takes `--key`).
 
 Sync is on only when all three of these are set in `~/.memindex/settings.json`:
 `MEMINDEX_CLOUD_SYNC_TOKEN`, `MEMINDEX_CLOUD_SYNC_USER_ID` and

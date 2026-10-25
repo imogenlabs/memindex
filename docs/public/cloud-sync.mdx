@@ -100,12 +100,26 @@ Cloud sync is active when **all three** of the token, the user id, and the hub
 URL are non-empty — there is no separate enable flag; blank any one of them to
 turn sync off.
 
-1. A **sync token and user id** for your hub. On MemIndex hosting, the token is your hosting key.
-2. A **sync hub URL** in `MEMINDEX_CLOUD_SYNC_HUB_URL`. On MemIndex hosting this is `https://memindex.ai`; the client adds the `/v1/sync/...` paths itself.
+On MemIndex hosting, one command does all of it. Put the account key from your
+welcome email in `~/.memindex/settings.json` as `MEMINDEX_SERVER_API_KEY`, then run:
 
-Write all three values into
-`~/.memindex/settings.json` (mode `0600`) and restart the worker. The
-`/cloud-sync` skill in Claude Code checks status and verifies the installed
+```bash
+npx memindex sync connect
+```
+
+It asks `https://memindex.ai` whose key this is, saves the sync token, your user
+id and the hub address, and restarts the worker. Run it on each machine.
+`npx memindex sync status` says whether sync is healthy and whether anything is
+waiting to upload; `npx memindex sync disconnect` turns it off on that machine.
+
+The key must be the account key (not a read-only or single-project key), and the
+account must still be active. The settings it writes are:
+
+1. `MEMINDEX_CLOUD_SYNC_TOKEN`: your account key.
+2. `MEMINDEX_CLOUD_SYNC_USER_ID`: your account's id on the hub.
+3. `MEMINDEX_CLOUD_SYNC_HUB_URL`: `https://memindex.ai`; the client adds the `/v1/sync/...` paths itself.
+
+The `/cloud-sync` skill in Claude Code checks status and verifies the installed
 client can reach the hub. Never paste the token into the chat, because anything
 pasted there lands in the session transcript.
 
