@@ -1,19 +1,19 @@
 ---
 name: cloud-sync
-description: Check or set up memindex cloud sync to a sync hub you run yourself. Use when the user says "set up cloud sync", "sync my memories", "cloud backup", "sync status", or wants their memory database synced between their own machines.
+description: Check or set up memindex cloud sync through MemIndex hosting. Use when the user says "set up cloud sync", "sync my memories", "cloud backup", "sync status", or wants their memory database synced between their own machines.
 allowed-tools:
   - Bash
   - Read
   - AskUserQuestion
 ---
 
-# Cloud Sync (a hub you run yourself)
+# Cloud Sync (MemIndex hosting)
 
-The installed worker can sync through SyncHub. There is one client, one durable
-operation log, and no separate sync daemon. MemIndex does not run a hub for you:
-sync only works against a hub you deploy yourself (the two-lane hub in
-`workers/sync-hub` of the MemIndex repository). This skill checks status and
-explains which settings turn sync on.
+The installed worker can sync through the MemIndex hosting hub. There is one
+client, one durable operation log, and no separate sync daemon. The hub URL is
+`https://memindex.ai`, the sync token is your MemIndex hosting key, and the user
+id names your log on the hub. This skill checks status and explains which
+settings turn sync on.
 
 Sync is on only when all three of these are set in `~/.memindex/settings.json`:
 `MEMINDEX_CLOUD_SYNC_TOKEN`, `MEMINDEX_CLOUD_SYNC_USER_ID` and
@@ -36,7 +36,7 @@ curl -s "http://127.0.0.1:${PORT}/api/sync/status"
 ```
 
 - `configured: true` and `hub.reachable: true` → the worker completed an
-  authenticated `GET /v1/sync/status` against SyncHub. Report `deviceId`,
+  authenticated `GET /v1/sync/status` against the hub. Report `deviceId`,
   pending counts, `lastFlushAt`, `lastError`, and the Hub head/checkpoint;
   stop unless the user asked to replace the connection.
 - `configured: true` and `hub.reachable: false` → report `hub.error` and say

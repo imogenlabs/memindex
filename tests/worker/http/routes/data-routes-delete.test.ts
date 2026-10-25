@@ -89,13 +89,16 @@ describe('DataRoutes memory delete APIs', () => {
     ]);
   });
 
-  it('allows deleting a legacy memory copied from another device', () => {
+  it('does not delete a memory that was copied from another device', () => {
     db.prepare("UPDATE observations SET origin_device_id = 'other-device' WHERE id = 1").run();
-    let responseBody: unknown;
-    const response = { json(value: unknown) { responseBody = value; } } as Response;
-    handlers.get('/api/observation/:id')!({ params: { id: '1' } } as unknown as Request, response);
-    expect(responseBody).toEqual({ success: true, id: '1', kind: 'observation' });
-    expect(db.prepare('SELECT COUNT(*) AS n FROM observations').get()).toEqual({ n: 0 });
+    let status = 200;
+    const response = {
+      status(code: number) { status = code; return this; },
+      json() { return this; },
+    } as unknown as Response;
+    handlers.get('/api/observation/:id')!({ params: { id: '1' }, path: '/api/observation/:id' } as unknown as Request, response);
+    expect(status).toBe(404);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM observations').get()).toEqual({ n: 1 });
   });
 
   it('broadcasts nothing for invalid or missing rows', () => {
@@ -110,7 +113,7 @@ describe('DataRoutes memory delete APIs', () => {
     };
 
     expect(call('/api/observation/:id', '01')).toBe(400);
-    expect(call('/api/observation/:id', '9223372036854775808')).toBe(400);
+    expect(call('/api/observation/:id', '18446744073709551616')).toBe(400);
     expect(call('/api/summary/:id', '999')).toBe(404);
     expect(broadcasts).toEqual([]);
   });

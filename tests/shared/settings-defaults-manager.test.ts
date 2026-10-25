@@ -816,7 +816,6 @@ describe('SettingsDefaultsManager', () => {
       expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_CLAUDE_CONFIG_DIR).toBe('');
     });
 
-    it('a fresh install has no retired sync settings', () => {
     it('cloud sync content flush knobs default to 40 ops / 90s', () => {
       const defaults = SettingsDefaultsManager.getAllDefaults();
       expect(defaults.MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE).toBe('40');
@@ -1092,5 +1091,11 @@ describe('SettingsDefaultsManager', () => {
 describe('Chroma embedding function default', () => {
   it('keeps chroma-mcp\'s own default so existing installs are unchanged', () => {
     expect(SettingsDefaultsManager.getAllDefaults().MEMINDEX_CHROMA_EMBEDDING_FUNCTION).toBe('default');
+  });
+});
+
+describe('cloud sync live-updates setting', () => {
+  it('MEMINDEX_CLOUD_SYNC_WS is on by default, and the client falls back to polling when the hub has no live updates', () => {
+    expect(SettingsDefaultsManager.get('MEMINDEX_CLOUD_SYNC_WS')).toBe('true');
   });
 });

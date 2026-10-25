@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach, afterAll } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, afterAll, spyOn } from 'bun:test';
 import { spawn } from 'child_process';
-import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, statSync, realpathSync } from 'fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync, rmSync, statSync } from 'fs';
 import { homedir, tmpdir } from 'os';
 import path from 'path';
 import type { PidInfo } from '../../src/services/infrastructure/index.js';
@@ -51,10 +51,7 @@ describe('ProcessManager', () => {
     } else {
       process.env.MEMINDEX_DATA_DIR = PREVIOUS_DATA_DIR;
     }
-    if (DATA_DIR === TEST_DATA_DIR) {
-      rmSync(TEST_DATA_DIR, { recursive: true, force: true });
-      mkdirSync(TEST_DATA_DIR, { recursive: true });
-    } else {
+    if (DATA_DIR !== TEST_DATA_DIR) {
       rmSync(TEST_DATA_DIR, { recursive: true, force: true });
     }
   });
@@ -911,19 +908,21 @@ describe('ProcessManager', () => {
     });
 
     it('creates the directory it hands out, so a fresh install can spawn', () => {
-      // this line once ran with DATA_DIR frozen on a real ~/.memindex and
-      // deleted it. Remove the folder only when it is provably a temp dir.
-      const tempRoots = [tmpdir(), realpathSync(tmpdir())];
-      const isTemp = tempRoots.some(root => DATA_DIR.startsWith(root + path.sep));
-      expect(isTemp).toBe(true);
-      if (!isTemp) return;
-      rmSync(DATA_DIR, { recursive: true, force: true });
-      expect(existsSync(DATA_DIR)).toBe(false);
-
-      const dir = daemonWorkingDirectory();
-
-      expect(existsSync(dir)).toBe(true);
-      expect(statSync(dir).isDirectory()).toBe(true);
+      const sharedState = path.join(DATA_DIR, 'process-manager-shared-state');
+      writeFileSync(sharedState, 'keep');
+      const freshDir = path.join(TEST_DATA_DIR, 'fresh-daemon');
+      expect(existsSync(freshDir)).toBe(false);
+      const dataDirSpy = spyOn(paths, 'dataDir').mockReturnValue(freshDir);
+      try {
+        const dir = daemonWorkingDirectory();
+        expect(dir).toBe(freshDir);
+        expect(existsSync(dir)).toBe(true);
+        expect(statSync(dir).isDirectory()).toBe(true);
+        expect(readFileSync(sharedState, 'utf8')).toBe('keep');
+      } finally {
+        dataDirSpy.mockRestore();
+        rmSync(sharedState, { force: true });
+      }
     });
 
     it('pins a running daemon into the data directory by default', () => {
