@@ -4,8 +4,11 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
+import { defaultWorkerPort } from '../../src/shared/worker-isolation.js';
 import { readFlatSettings } from '../../src/npx-cli/utils/settings.js';
 import { DEFAULT_SETTINGS as VIEWER_DEFAULT_SETTINGS } from '../../src/ui/viewer/constants/settings.js';
+
+const DEFAULT_PORT = defaultWorkerPort();
 
 function captureWarnings<T>(run: () => T): { value: T; warnings: string[] } {
   const warnings: string[] = [];
@@ -838,14 +841,14 @@ describe('SettingsDefaultsManager', () => {
   describe('get', () => {
     it('should return default value for key', () => {
       expect(SettingsDefaultsManager.get('MEMINDEX_MODEL')).toBe('claude-haiku-4-5-20251001');
-      const expectedPort = String(38700 + ((process.getuid?.() ?? 77) % 100));
+      const expectedPort = String(DEFAULT_PORT);
       expect(SettingsDefaultsManager.get('MEMINDEX_WORKER_PORT')).toBe(expectedPort);
     });
   });
 
   describe('getInt', () => {
     it('should return integer value for numeric string', () => {
-      const expectedPort = 38700 + ((process.getuid?.() ?? 77) % 100);
+      const expectedPort = DEFAULT_PORT;
       expect(SettingsDefaultsManager.getInt('MEMINDEX_WORKER_PORT')).toBe(expectedPort);
       expect(SettingsDefaultsManager.getInt('MEMINDEX_CONTEXT_OBSERVATIONS')).toBe(50);
     });
@@ -981,7 +984,7 @@ describe('SettingsDefaultsManager', () => {
 
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
 
-      const expectedDefault = String(38700 + ((process.getuid?.() ?? 77) % 100));
+      const expectedDefault = String(DEFAULT_PORT);
       expect(defaults.MEMINDEX_WORKER_PORT).toBe(expectedDefault); 
       expect(result.MEMINDEX_WORKER_PORT).toBe('33333'); 
     });

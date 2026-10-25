@@ -43,6 +43,7 @@ import { runHistoricalBackfill } from './telemetry/backfill.js';
 import { runWorkerDependencyPreflight } from './worker/dependency-preflight.js';
 import { provisionTreeSitterCliForPluginRoot } from './worker/tree-sitter-cli-provisioning.js';
 import { IdleExitMonitor, MIN_IDLE_EXIT_MS, parseIdleExitMs } from './worker/idle-exit-monitor.js';
+import { isIsolatedHome } from '../shared/worker-isolation.js';
 import { isWorkerAutostartDisabled } from '../shared/worker-autostart.js';
 
 export { isPluginDisabledInClaudeSettings } from '../shared/plugin-state.js';
@@ -382,19 +383,21 @@ export class WorkerService implements WorkerRef {
       return;
     }
     if (configuredIdleExitMs === 0) return;
-    if (isWorkerAutostartDisabled(settings)) {
+    // A test or temporary home must not outlive its test, whatever it watches.
+    const isolated = isIsolatedHome();
+    if (!isolated && isWorkerAutostartDisabled(settings)) {
       logger.warn('SYSTEM', 'Idle exit stays off: MEMINDEX_WORKER_AUTOSTART=false, so nothing would start the worker again', {
         value: settings.MEMINDEX_IDLE_EXIT_SEC,
       });
       return;
     }
-    if (this.transcriptWatcher !== null) {
+    if (!isolated && this.transcriptWatcher !== null) {
       logger.warn('SYSTEM', 'Idle exit stays off: transcript watches are active, and only a running worker captures them', {
         value: settings.MEMINDEX_IDLE_EXIT_SEC,
       });
       return;
     }
-    if (this.memoryFileWatcher != null) {
+    if (!isolated && this.memoryFileWatcher != null) {
       logger.warn('SYSTEM', 'Idle exit stays off: memory-file watches are active, and only a running worker captures them', {
         value: settings.MEMINDEX_IDLE_EXIT_SEC,
       });

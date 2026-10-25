@@ -7,6 +7,7 @@ import { parseJsonWithBom, writeJsonFileAtomic } from './atomic-json.js';
 import { isOpenRouterApiUrl } from './openrouter-base-url.js';
 import { withLegacySettingKeys } from './env-compat.js';
 import { settingsTarget, withoutStaleRootCopies } from './settings-document.js';
+import { ISOLATED_IDLE_EXIT_SEC, defaultWorkerPort, isIsolatedHome } from './worker-isolation.js';
 
 const RETIRED_OPENROUTER_DEFAULT_MODELS: ReadonlySet<string> = new Set([
   'xiaomi/mimo-v2-flash:free',
@@ -222,13 +223,13 @@ export class SettingsDefaultsManager {
     MEMINDEX_MODEL: 'claude-haiku-4-5-20251001',
     MEMINDEX_CONTEXT_OBSERVATIONS: '50',
     MEMINDEX_SESSION_START_INCLUDE_ALL_SOURCES: 'false',
-    MEMINDEX_WORKER_PORT: String(38700 + ((process.getuid?.() ?? 77) % 100)),
+    MEMINDEX_WORKER_PORT: String(defaultWorkerPort()),
     MEMINDEX_WORKER_HOST: '127.0.0.1',
     MEMINDEX_ALLOWED_ORIGINS: '',
     MEMINDEX_PUBLIC_URL: '',
     MEMINDEX_API_TIMEOUT_MS: String(getTimeout(HOOK_TIMEOUTS.API_REQUEST)),
     MEMINDEX_SESSION_INIT_TIMEOUT_MS: String(defaultSessionInitRequestTimeoutMs()),
-    MEMINDEX_IDLE_EXIT_SEC: '0',
+    MEMINDEX_IDLE_EXIT_SEC: isIsolatedHome() ? ISOLATED_IDLE_EXIT_SEC : '0',
     MEMINDEX_SKIP_TOOLS: 'ListMcpResourcesTool,SlashCommand,Skill,TodoWrite,AskUserQuestion',
     MEMINDEX_SKIP_BASH_PATTERNS: '',
     MEMINDEX_SKIP_SUBAGENT_OBSERVATIONS: 'false',
