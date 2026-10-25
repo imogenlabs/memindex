@@ -401,9 +401,9 @@ describe('Install Non-TTY Support', () => {
   });
 
   describe('runtime selection', () => {
-    it('offers Server (beta) while keeping worker as the default runtime', () => {
+    it('offers MemIndex hosting while keeping worker as the default runtime', () => {
       expect(installSource).toContain("value: 'server'");
-      expect(installSource).toContain('Server (beta)');
+      expect(installSource).toContain('MemIndex hosting');
       expect(installSource).toContain("initialValue: 'worker'");
       expect(installSource).toContain('MEMINDEX_RUNTIME');
     });
