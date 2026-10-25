@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
-import { tmpdir, userInfo } from 'os';
+import { homedir, tmpdir, userInfo } from 'os';
 import { join } from 'path';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
 import { clearPortCache, getWorkerPort } from '../../src/shared/worker-utils.js';
@@ -33,6 +33,31 @@ describe('worker isolation for test and temporary homes', () => {
   it('leaves the account home and its ~/.memindex alone', () => {
     expect(isIsolatedHome({}, userInfo().homedir)).toBe(false);
     expect(defaultWorkerPort({}, userInfo().homedir)).toBe(userWorkerPort());
+  });
+
+  it('does not treat a real home as a test home just because HOME differs from the account', () => {
+    const elsewhere = join(homedir(), 'not-a-temp-home');
+    expect(isIsolatedHome({}, elsewhere)).toBe(false);
+    expect(defaultWorkerPort({}, elsewhere)).toBe(userWorkerPort());
+  });
+
+  it('never counts the home folder as a temp root, even with TMPDIR pointing at it', () => {
+    const savedTmp = process.env.TMPDIR;
+    process.env.TMPDIR = homedir();
+    try {
+      expect(isIsolatedHome({}, homedir())).toBe(false);
+    } finally {
+      if (savedTmp === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = savedTmp;
+    }
+  });
+
+  it('follows the data folder that ~/.memindex/settings.json points to', () => {
+    const home = join(root, 'home');
+    const pointed = join(root, 'pointed-data');
+    mkdirSync(join(home, '.memindex'), { recursive: true });
+    writeFileSync(join(home, '.memindex', 'settings.json'), JSON.stringify({ MEMINDEX_DATA_DIR: pointed }));
+    expect(defaultWorkerPort({}, home)).toBe(isolatedWorkerPort(pointed));
   });
 
   it('gives a temporary home its own port, never the user one, and the same port every time', () => {

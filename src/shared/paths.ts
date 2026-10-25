@@ -1,12 +1,10 @@
 import { join, dirname, basename, sep } from 'path';
 import { homedir } from 'os';
-import { existsSync, mkdirSync, readFileSync } from 'fs';
+import { mkdirSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { SettingsDefaultsManager } from './SettingsDefaultsManager.js';
-import { readJsonFileWithBom } from './atomic-json.js';
-import { withLegacySettingKeys } from './env-compat.js';
-import { settingsTarget } from './settings-document.js';
 import { expandHome } from './expand-home.js';
+import { resolveDataDirFrom } from './data-dir.js';
 
 export { expandHome } from './expand-home.js';
 
@@ -31,29 +29,7 @@ function assertNotForbiddenDataDir(dir: string): string {
 }
 
 export function resolveDataDir(): string {
-  return assertNotForbiddenDataDir(resolveDataDirUnchecked());
-}
-
-function resolveDataDirUnchecked(): string {
-  if (process.env.MEMINDEX_DATA_DIR) {
-    return expandHome(process.env.MEMINDEX_DATA_DIR);
-  }
-
-  const defaultDataDir = join(homedir(), '.memindex');
-  const settingsPath = join(defaultDataDir, 'settings.json');
-  try {
-    if (existsSync(settingsPath)) {
-      const raw = readJsonFileWithBom<unknown>(settingsPath);
-      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return defaultDataDir;
-      const settings = withLegacySettingKeys(settingsTarget(raw as Record<string, unknown>));
-      if (typeof settings.MEMINDEX_DATA_DIR === 'string' && settings.MEMINDEX_DATA_DIR) {
-        return expandHome(settings.MEMINDEX_DATA_DIR);
-      }
-    }
-  } catch {
-  }
-
-  return defaultDataDir;
+  return assertNotForbiddenDataDir(resolveDataDirFrom());
 }
 
 export const DATA_DIR = resolveDataDir();
