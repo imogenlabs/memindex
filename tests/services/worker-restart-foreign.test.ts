@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { spawn, type ChildProcess } from 'child_process';
 import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
+import { homedir, tmpdir } from 'os';
 import { join } from 'path';
-import { stopForeignWorker } from '../../src/services/restart-verify.js';
+import { stopForeignWorker, stopStaleUnlabelledWorker } from '../../src/services/restart-verify.js';
 
 let root: string;
 let child: ChildProcess | null = null;
 
-// Stands in for a stray test worker: answers /api/health on a free port with its own folder.
-async function startWorkerLookalike(dataDir: string): Promise<{ port: number; pid: number }> {
+// Stands in for a stray worker: answers /api/health on a free port, naming its folder if it has one.
+async function startWorkerLookalike(dataDir: string | undefined, version = '0.0.1-old'): Promise<{ port: number; pid: number }> {
   const script = `
     const server = require('http').createServer((req, res) => {
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ status: 'ok', pid: process.pid, version: '0.0.1-old', dataDir: ${JSON.stringify(dataDir)} }));
+      res.end(JSON.stringify({ status: 'ok', pid: process.pid, version: ${JSON.stringify(version)}, dataDir: ${JSON.stringify(dataDir ?? null)} ?? undefined }));
     });
     server.listen(0, '127.0.0.1', () => console.log(server.address().port));
   `;
@@ -47,6 +47,32 @@ describe('restart replaces a worker that writes to another data folder', () => {
     await exited;
   });
 
+  it('kills only the process it read from health, checked by its start token', async () => {
+    const { port, pid } = await startWorkerLookalike(join(root, 'grok-live', '.memindex'));
+    const seen: Array<{ pid: number; token: string | null }> = [];
+
+    await stopForeignWorker(port, join(root, '.memindex'), {
+      killTree: async (target, token) => { seen.push({ pid: target, token }); child!.kill('SIGKILL'); },
+      portFreeTimeoutMs: 5000,
+    });
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.pid).toBe(pid);
+    expect(typeof seen[0]!.token).toBe('string');
+  });
+
+  it('leaves a worker on a real folder running and says why', async () => {
+    const customDir = join(homedir(), 'custom-memindex');
+    const { port, pid } = await startWorkerLookalike(customDir);
+    let killed = false;
+
+    const result = await stopForeignWorker(port, join(root, '.memindex'), { killTree: async () => { killed = true; } });
+
+    expect(result).toEqual({ foreign: true, pid, dataDir: customDir, stopped: false, reason: 'not-temporary' });
+    expect(killed).toBe(false);
+    expect(child!.exitCode).toBeNull();
+  });
+
   it('leaves a worker on our own folder to the normal handoff', async () => {
     const ownDir = join(root, '.memindex');
     const { port } = await startWorkerLookalike(ownDir);
@@ -68,5 +94,30 @@ describe('restart replaces a worker that writes to another data folder', () => {
     });
 
     expect(result).toMatchObject({ foreign: true, stopped: false });
+  });
+});
+
+describe('restart replaces an older worker that cannot say where it writes', () => {
+  it('stops one of another version that reports no data folder', async () => {
+    const { port, pid } = await startWorkerLookalike(undefined, '0.0.1-old');
+    const exited = new Promise(resolve => child!.once('exit', resolve));
+
+    const result = await stopStaleUnlabelledWorker(port, '9.9.9', { portFreeTimeoutMs: 5000 });
+
+    expect(result).toEqual({ stale: true, pid, version: '0.0.1-old', stopped: true });
+    await exited;
+  });
+
+  it('leaves one of our own version, or one that names its folder, alone', async () => {
+    let killed = false;
+    const deps = { killTree: async () => { killed = true; } };
+
+    const same = await startWorkerLookalike(undefined, '9.9.9');
+    expect(await stopStaleUnlabelledWorker(same.port, '9.9.9', deps)).toEqual({ stale: false });
+    child!.kill('SIGKILL');
+
+    const labelled = await startWorkerLookalike(join(root, '.memindex'), '0.0.1-old');
+    expect(await stopStaleUnlabelledWorker(labelled.port, '9.9.9', deps)).toEqual({ stale: false });
+    expect(killed).toBe(false);
   });
 });
