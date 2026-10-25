@@ -147,8 +147,7 @@ const sessionInit = {
     const project = projectContext.primary;
     const platformSource = normalizePlatformSource(input.platform);
     const settings = dependencies.loadFromFileOnce();
-    const semanticInject =
-      String(settings.MEMINDEX_SEMANTIC_INJECT).toLowerCase() === 'true';
+    const semanticInject = isSemanticInjectOn(settings);
 
     const runtime = dependencies.resolveRuntimeContext();
     const sessionInitStartedAt = Date.now();
@@ -192,6 +191,15 @@ const sessionInit = {
           return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
         }
       }
+    }
+
+    if (isReadOnlyRecall(dependencies.readHookEnvironment())) {
+      const recalled = semanticInject
+        ? await readWorkerSemanticContext(settings, prompt, project, projectContext.allProjects, platformSource, sessionInitStartedAt, sessionInitTimeoutMs)
+        : '';
+      return recalled
+        ? { continue: true, suppressOutput: true, hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: recalled } }
+        : { continue: true, suppressOutput: true };
     }
 
     logger.debug('HOOK', 'session-init: Calling /api/sessions/init', { contentSessionId: sessionId, project });
@@ -252,30 +260,9 @@ const sessionInit = {
       return { continue: true, suppressOutput: true };
     }
 
-    let additionalContext = '';
-
-    if (semanticInject && prompt && prompt.length >= 20 && prompt !== '[media prompt]') {
-      const limit = settings.MEMINDEX_SEMANTIC_INJECT_LIMIT || '5';
-      const semanticTimeoutMs = remainingSessionInitTimeoutMs(sessionInitStartedAt, sessionInitTimeoutMs);
-      if (semanticTimeoutMs < SESSION_INIT_MIN_REMAINING_TIMEOUT_MS) {
-        logger.warn('HOOK', 'session-init: skipping semantic injection because the prompt budget is spent', {
-          contentSessionId: sessionId,
-          project,
-          remainingMs: semanticTimeoutMs,
-        });
-      } else {
-        const semanticResult = await dependencies.executeWithWorkerFallback<SemanticContextResponse>(
-          '/api/context/semantic',
-          'POST',
-          { q: prompt, project, projects: projectContext.allProjects, limit, format: settings.MEMINDEX_SEMANTIC_INJECT_FORMAT, platformSource },
-          workerSessionInitOptions(platformSource, semanticTimeoutMs),
-        );
-        if (!dependencies.isWorkerFallback(semanticResult) && semanticResult?.context) {
-          logger.debug('HOOK', `Semantic injection: ${semanticResult.count} observations for prompt`, { sessionId: sessionDbId, count: semanticResult.count });
-          additionalContext = semanticResult.context;
-        }
-      }
-    }
+    const additionalContext = semanticInject
+      ? await readWorkerSemanticContext(settings, prompt, project, projectContext.allProjects, platformSource, sessionInitStartedAt, sessionInitTimeoutMs)
+      : '';
 
     logger.info('HOOK', `INIT_COMPLETE | sessionDbId=${sessionDbId} | promptNumber=${promptNumber} | project=${project}`, {
       sessionId: sessionDbId
@@ -362,6 +349,43 @@ async function readServerSemanticContext(
     });
     return '';
   }
+}
+
+function isSemanticInjectOn(settings: { MEMINDEX_SEMANTIC_INJECT?: string; MEMINDEX_MODE?: string }): boolean {
+  const value = String(settings.MEMINDEX_SEMANTIC_INJECT).toLowerCase();
+  if (value === 'auto') return String(settings.MEMINDEX_MODE).toLowerCase() === 'personal';
+  return value === 'true';
+}
+
+function isReadOnlyRecall(env: NodeJS.ProcessEnv): boolean {
+  const value = String(env.MEMINDEX_READ_ONLY ?? '').toLowerCase();
+  return value === '1' || value === 'true';
+}
+
+async function readWorkerSemanticContext(
+  settings: { MEMINDEX_SEMANTIC_INJECT_LIMIT?: string; MEMINDEX_SEMANTIC_INJECT_FORMAT?: string },
+  prompt: string,
+  project: string,
+  allProjects: string[],
+  platformSource: string,
+  startedAt: number,
+  budgetMs: number,
+): Promise<string> {
+  if (!prompt || prompt.length < 20 || prompt === '[media prompt]') return '';
+  const timeoutMs = remainingSessionInitTimeoutMs(startedAt, budgetMs);
+  if (timeoutMs < SESSION_INIT_MIN_REMAINING_TIMEOUT_MS) {
+    logger.warn('HOOK', 'session-init: skipping semantic injection because the prompt budget is spent', { project, remainingMs: timeoutMs });
+    return '';
+  }
+  const result = await dependencies.executeWithWorkerFallback<SemanticContextResponse>(
+    '/api/context/semantic',
+    'POST',
+    { q: prompt, project, projects: allProjects, limit: settings.MEMINDEX_SEMANTIC_INJECT_LIMIT || '5', format: settings.MEMINDEX_SEMANTIC_INJECT_FORMAT, platformSource },
+    workerSessionInitOptions(platformSource, timeoutMs),
+  );
+  if (dependencies.isWorkerFallback(result) || !result?.context) return '';
+  logger.debug('HOOK', `Semantic injection: ${result.count} matches for prompt`, { project, count: result.count });
+  return result.context;
 }
 
 function parseSemanticInjectLimit(value: string | number): number {

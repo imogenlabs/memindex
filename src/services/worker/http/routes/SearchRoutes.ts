@@ -485,11 +485,14 @@ export class SearchRoutes extends BaseRouteHandler {
       }
     }
 
+    const format = SearchRoutes.firstString(req.body?.format) ?? SearchRoutes.firstString(req.query.format);
+    const indexOnly = format === 'index';
+
     let result: any;
     try {
       result = await this.searchManager.search({
         query,
-        type: 'observations',
+        type: indexOnly ? 'observations' : ['observations', 'sessions', 'prompts'],
         project,
         ...(projects.length > 0 ? { projects } : {}),
         limit: String(limit),
@@ -504,13 +507,14 @@ export class SearchRoutes extends BaseRouteHandler {
     }
 
     const observations = result?.observations || [];
-    if (!observations.length) {
+    const sessions = indexOnly ? [] : (result?.sessions || []);
+    const prompts = indexOnly ? [] : (result?.prompts || []);
+    if (!observations.length && !sessions.length && !prompts.length) {
       res.json({ context: '', count: 0 });
       return;
     }
 
-    const format = SearchRoutes.firstString(req.body?.format) ?? SearchRoutes.firstString(req.query.format);
-    if (format === 'index') {
+    if (indexOnly) {
       const lines: string[] = ['## Relevant Past Work (semantic match)\n'];
       for (const obs of observations.slice(0, limit)) {
         const date = obs.created_at?.slice(0, 10) || '';
@@ -521,16 +525,54 @@ export class SearchRoutes extends BaseRouteHandler {
       return;
     }
 
+    const entries = SearchRoutes.interleaveRecall(observations, sessions, prompts, limit);
     const lines: string[] = ['## Relevant Past Work (semantic match)\n'];
-    for (const obs of observations.slice(0, limit)) {
-      const date = obs.created_at?.slice(0, 10) || '';
-      lines.push(`### ${obs.title || 'Observation'} (${date})`);
-      if (obs.narrative) lines.push(obs.narrative);
-      lines.push('');
+    let used = 0;
+    let kept = 0;
+    for (const entry of entries) {
+      if (used + entry.length > SearchRoutes.RECALL_MAX_CHARS && kept > 0) break;
+      lines.push(entry, '');
+      used += entry.length;
+      kept += 1;
     }
 
-    res.json({ context: lines.join('\n'), count: observations.length });
+    res.json({ context: lines.join('\n'), count: kept });
   });
+
+  private static readonly RECALL_MAX_CHARS = 4000;
+  private static readonly RECALL_ITEM_MAX_CHARS = 700;
+
+  private static interleaveRecall(observations: any[], sessions: any[], prompts: any[], limit: number): string[] {
+    const cap = (text: string): string => text.length > SearchRoutes.RECALL_ITEM_MAX_CHARS
+      ? `${text.slice(0, SearchRoutes.RECALL_ITEM_MAX_CHARS)}...`
+      : text;
+    const day = (row: any): string => row.created_at?.slice(0, 10) || '';
+    const fromObservation = (obs: any): string =>
+      [`### ${obs.title || 'Observation'} (${day(obs)})`, obs.narrative].filter(Boolean).join('\n');
+    const fromSession = (row: any): string => {
+      const fields: Array<[string, unknown]> = [
+        ['Asked', row.request], ['Learned', row.learned], ['Done', row.completed], ['Next', row.next_steps], ['Notes', row.notes],
+      ];
+      const body = fields.filter(([, v]) => typeof v === 'string' && v.trim()).map(([k, v]) => `${k}: ${String(v).trim()}`);
+      return body.length ? [`### Remembered (${day(row)})`, ...body].join('\n') : '';
+    };
+    const fromPrompt = (row: any): string =>
+      typeof row.prompt_text === 'string' && row.prompt_text.trim() ? `### You said (${day(row)})\n${row.prompt_text.trim()}` : '';
+
+    const lists = [
+      observations.map(fromObservation),
+      sessions.map(fromSession),
+      prompts.map(fromPrompt),
+    ];
+    const merged: string[] = [];
+    for (let i = 0; merged.length < limit && lists.some(list => i < list.length); i += 1) {
+      for (const list of lists) {
+        const entry = list[i];
+        if (entry && merged.length < limit) merged.push(cap(entry));
+      }
+    }
+    return merged;
+  }
 
   private searchArgsFromRequest(req: Request): Record<string, any> {
     const searchArgs: Record<string, any> = { ...(req.query as Record<string, any>) };
