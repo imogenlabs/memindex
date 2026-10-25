@@ -725,7 +725,15 @@ export class SyncClient {
   private settleRealtimeCatchUp(
     liveGenerationAtStart: number | null, succeeded: boolean, reachedHead: boolean, hitPageCap: boolean,
   ): void {
-    if (this.stopped || !this.socketLive || this.caughtUpSinceLive || !succeeded) return;
+    if (this.stopped || !succeeded) return;
+    if (!this.socketLive) {
+      // A cycle that stopped at the page cap still has history to load. Without a live
+      // channel nothing else would wake the loop before its next tick, so a new machine
+      // would take minutes per 20,000 notes. Keep going.
+      if (hitPageCap && !reachedHead) this.scheduleFollowUpPull();
+      return;
+    }
+    if (this.caughtUpSinceLive) return;
     const announcedHeadAhead = this.isAnnouncedHeadAheadOfCursor();
     const startedUnderThisJoin = liveGenerationAtStart === this.liveGeneration;
     if (reachedHead && startedUnderThisJoin && !announcedHeadAhead) {

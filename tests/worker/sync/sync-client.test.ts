@@ -151,6 +151,20 @@ describe('SyncClient', () => {
     expect(apply.getCursor()).toBe('5');
   });
 
+  it('keeps loading history after the page cap even with no live channel and a slow poll tier', async () => {
+    const ops: HubOp[] = [];
+    for (let i = 1; i <= 9; i++) ops.push(hubOp(i, String(20 + i)));
+    const { state, impl } = makeHub({ epoch: '1', ops });
+    const client = makeClient(impl, { pageLimit: 2, maxPagesPerCycle: 2, activePollMs: 60_000, idlePollMs: 60_000 });
+
+    await client.pullOnce({ timeoutMs: 5_000 });
+    for (let waited = 0; waited < 2_000 && count('observations') < 9; waited += 20) await sleep(20);
+
+    expect(count('observations')).toBe(9);
+    expect(apply.getCursor()).toBe('9');
+    expect(state.requests.map(r => r.since)).toEqual([0, 2, 4, 6, 8]);
+  });
+
   it('handles an epoch reset by re-pulling from 0 in the same cycle', async () => {
     const { state, impl } = makeHub({ epoch: '1', ops: [hubOp(1, '11')] });
     const client = makeClient(impl);
