@@ -741,12 +741,19 @@ export class CloudSync {
       }
       this.poisonQuarantinesThisFlush = 0;
       this.dropStaleOriginDeviceIdSnapshots();
+      let lateMutationsRechecked = false;
       do {
         this.flushAgainRequested = false;
         await this.drainContentOutbox();
         await this.drainMutations();
         for (const kind of KINDS) {
           await this.drainKind(kind);
+        }
+        // A mutation queued while a long drain ran (a project adoption at startup, say) may
+        // not have nudged us. Look once more so it does not wait for the next write.
+        if (!this.flushAgainRequested && !lateMutationsRechecked && this.countPendingMutations() > 0) {
+          lateMutationsRechecked = true;
+          this.flushAgainRequested = true;
         }
       } while (this.flushAgainRequested && !this.stopped);
       if (this.stopped) return; // shutdown mid-flush — skip success bookkeeping

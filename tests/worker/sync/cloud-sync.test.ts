@@ -1185,6 +1185,21 @@ describe('CloudSync', () => {
       expect(pendingCount('observations')).toBe(0);
     });
 
+    it('sends a mutation queued while a long drain is running, without waiting for another write', async () => {
+      for (let i = 0; i < 90; i++) seedObservation({ title: `obs ${i}` });
+
+      const { impl, calls } = makeFetchMock(call => {
+        if (call === 2) store.createSDKSession('sess-late', 'proj-x', 'prompt', 'Late Title', 'claude');
+        return undefined;
+      });
+      await makeCloudSync(impl).flush();
+
+      const sent = calls.flatMap(c => c.parsed.ops).filter((o: any) => o.kind === 'mutation');
+      expect(sent.map((o: any) => o.body.fields.custom_title)).toEqual(['Late Title']);
+      expect(outboxRows().length).toBe(0);
+      expect(pendingCount('observations')).toBe(0);
+    });
+
     it('reuses the enqueue-time op UUID across push retries (stable origin_id)', async () => {
       store.createSDKSession('sess-title', 'proj-x', 'prompt', 'Title', 'claude');
       const queuedUuid = outboxRows()[0].op_uuid;
