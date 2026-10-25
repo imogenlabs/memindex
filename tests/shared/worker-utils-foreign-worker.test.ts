@@ -7,6 +7,7 @@ import {
   clearPortCache,
   executeWithWorkerFallback,
   isWorkerFallback,
+  resetWorkerUnreachableState,
 } from '../../src/shared/worker-utils.js';
 
 const originalFetch = global.fetch;
@@ -40,6 +41,7 @@ async function initSession() {
 beforeEach(async () => {
   requested = [];
   clearPortCache();
+  resetWorkerUnreachableState();
   await __resetWorkerFailureCounterForTesting();
 });
 
