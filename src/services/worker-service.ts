@@ -8,7 +8,7 @@ import type { Database } from 'bun:sqlite';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { formatHostForUrl, getWorkerPort, getWorkerHost, fetchWithTimeout, resolveWorkerScriptPath } from '../shared/worker-utils.js';
-import { getCurrentWorkerPid, verifyRestartedWorker } from './restart-verify.js';
+import { getCurrentWorkerPid, stopForeignWorker, verifyRestartedWorker } from './restart-verify.js';
 import { runShutdownSequence, type WorkerShutdownReason } from './worker-shutdown.js';
 import { SnapshotService, acquireSnapshotLifecycleLock } from './infrastructure/SnapshotService.js';
 import { DATA_DIR, DB_PATH, USER_SETTINGS_PATH, ensureDir } from '../shared/paths.js';
@@ -1368,8 +1368,16 @@ async function main() {
 
     case 'restart': {
       logger.info('SYSTEM', 'Restarting worker');
-      const oldPid = await getCurrentWorkerPid(port, 2000);
-      const shutdownAccepted = await httpShutdown(port, 'restart');
+      const foreign = await stopForeignWorker(port, DATA_DIR, { portFreeTimeoutMs: getPlatformTimeout(15000) });
+      if (foreign.foreign) {
+        if (!foreign.stopped) {
+          console.error(`A worker for another data folder (${foreign.dataDir}, pid ${foreign.pid ?? 'unknown'}) holds port ${port} and could not be stopped.`);
+          process.exit(1);
+        }
+        console.log(`Stopped a foreign worker (pid ${foreign.pid}) that was writing to ${foreign.dataDir}`);
+      }
+      const oldPid = foreign.foreign ? foreign.pid : await getCurrentWorkerPid(port, 2000);
+      const shutdownAccepted = foreign.foreign ? false : await httpShutdown(port, 'restart');
 
       let handoffDetail = '';
       let handoffSawLiveWorker = false;

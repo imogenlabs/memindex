@@ -1,9 +1,13 @@
 import { formatHostForUrl, getWorkerHost, fetchWithTimeout } from '../shared/worker-utils.js';
+import { killProcessTree } from '../shared/kill-process-tree.js';
+import { matchWorkerDataDir } from '../shared/worker-isolation.js';
+import { waitForPortFree } from './infrastructure/HealthMonitor.js';
 import { logger } from '../utils/logger.js';
 
 interface HealthSnapshot {
   pid?: unknown;
   version?: unknown;
+  dataDir?: unknown;
 }
 
 export interface RestartVerifyOptions {
@@ -86,4 +90,47 @@ export async function verifyRestartedWorker(
   }
 
   return { ok: false, lastObserved, lastPollSawHealth };
+}
+
+export type ForeignWorkerResult =
+  | { foreign: false }
+  | { foreign: true; pid: number | null; dataDir: string; stopped: boolean };
+
+export interface ForeignWorkerDeps {
+  fetchHealth?: (port: number, timeoutMs: number) => Promise<HealthSnapshot>;
+  killTree?: (pid: number) => Promise<void>;
+  waitForPortFree?: (port: number, timeoutMs: number) => Promise<boolean>;
+  portFreeTimeoutMs?: number;
+}
+
+// A worker that writes to another data folder (a test's temporary home, say) is not ours to
+// hand off to: its shutdown route checks its own secret, so it can only be stopped by pid.
+export async function stopForeignWorker(
+  port: number,
+  expectedDataDir: string,
+  deps: ForeignWorkerDeps = {},
+): Promise<ForeignWorkerResult> {
+  let health: HealthSnapshot;
+  try {
+    health = await (deps.fetchHealth ?? fetchHealthSnapshot)(port, 2000);
+  } catch {
+    return { foreign: false };
+  }
+  if (matchWorkerDataDir(health.dataDir, expectedDataDir) !== 'foreign') return { foreign: false };
+
+  const dataDir = String(health.dataDir);
+  const pid = typeof health.pid === 'number' && Number.isInteger(health.pid) && health.pid > 0 && health.pid !== process.pid
+    ? health.pid
+    : null;
+  if (pid === null) return { foreign: true, pid: null, dataDir, stopped: false };
+
+  logger.warn('SYSTEM', 'A worker for another data folder holds the port; stopping it', { port, pid, dataDir, expectedDataDir });
+  try {
+    await (deps.killTree ?? ((target: number) => killProcessTree(target, { signalMode: 'graceful' })))(pid);
+  } catch (error) {
+    logger.error('SYSTEM', 'Could not stop the foreign worker', { port, pid }, error instanceof Error ? error : new Error(String(error)));
+    return { foreign: true, pid, dataDir, stopped: false };
+  }
+  const stopped = await (deps.waitForPortFree ?? waitForPortFree)(port, deps.portFreeTimeoutMs ?? 15000);
+  return { foreign: true, pid, dataDir, stopped };
 }

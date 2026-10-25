@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { probeChromaDiagnostics, treeSitterCliCheck } from '../../src/npx-cli/commands/doctor.js';
+import { probeChromaDiagnostics, probeWorkerHealth, treeSitterCliCheck } from '../../src/npx-cli/commands/doctor.js';
 
 const WORKER_URL = 'http://127.0.0.1:38777';
 const OVERRIDES = ['onnxruntime>=1.20', 'protobuf<7', 'chromadb==1.5.9'];
@@ -147,5 +147,43 @@ describe.skipIf(process.platform === 'win32')('npx doctor tree-sitter CLI row', 
     const row = await treeSitterCliCheck(root);
     expect(row).toMatchObject({ status: 'warn', required: false });
     expect(row.detail).toContain('npx memindex repair');
+  });
+});
+
+describe('npx doctor worker data folder', () => {
+  let root: string;
+  let healthSpy: ReturnType<typeof spyOn>;
+
+  function workerReportingHealth(body: Record<string, unknown>): void {
+    healthSpy.mockImplementation(async () => new Response(JSON.stringify({ status: 'ok', ...body }), { status: 200 }));
+  }
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'doctor-data-dir-'));
+    healthSpy = spyOn(globalThis, 'fetch');
+  });
+
+  afterEach(() => {
+    healthSpy.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('reports a worker on the port that writes somewhere else as foreign, and fails', async () => {
+    workerReportingHealth({ dataDir: join(root, 'grok-live', '.memindex'), pid: 4242, version: '1.0.0' });
+
+    const worker = await probeWorkerHealth('127.0.0.1', '38777', join(root, '.memindex'));
+
+    expect(worker).toMatchObject({ status: 'fail', foreign: true });
+    expect(worker.detail).toContain('foreign worker');
+    expect(worker.detail).toContain(join(root, 'grok-live', '.memindex'));
+    expect(worker.detail).toContain('npx memindex restart');
+  });
+
+  it('calls a worker on the same folder, or one too old to say, healthy', async () => {
+    workerReportingHealth({ dataDir: join(root, '.memindex') });
+    expect(await probeWorkerHealth('127.0.0.1', '38777', join(root, '.memindex'))).toMatchObject({ status: 'ok', foreign: false });
+
+    workerReportingHealth({});
+    expect(await probeWorkerHealth('127.0.0.1', '38777', join(root, '.memindex'))).toMatchObject({ status: 'ok', foreign: false });
   });
 });
