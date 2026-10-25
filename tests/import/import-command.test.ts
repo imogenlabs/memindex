@@ -178,11 +178,11 @@ describe('memindex import from the command line', () => {
     }
   });
 
-  it('refuses when this machine keeps its memory on a MemIndex server, before reading anything', async () => {
+  it('on a server machine without a server key, says what is missing and sends nothing to the worker', async () => {
     const request = mock(async () => new Response('{}', { status: 200 }));
     const error = await runExistingMemoryImportCommand({ from: sourceFile }, request as any, dbPath(), () => 'server').catch(caught => caught);
     expect(error).toBeInstanceOf(ImportSourceError);
-    expect(error.message).toContain('MemIndex server');
+    expect(error.message).toContain('server address, key or project is missing');
     expect(request).not.toHaveBeenCalled();
   });
 

@@ -534,6 +534,7 @@ Local worker: `projectId` (required), `contentSessionId`, `memorySessionId`, `pl
 | `kind` | string | No | `manual` | At least 1 character. |
 | `generationKey` | string | No | none | 1 to 200 characters. MUST NOT start with `generation:`. |
 | `metadata` | object | No | `{}` | Any JSON object. |
+| `createdAtEpoch` | integer | No | now | Milliseconds since 1970 when the note was written. At least 1 Jan 2000, at most one day ahead. Sets `createdAtEpoch` and `updatedAtEpoch` of the stored note. |
 
 Local worker: `projectId`, `kind` (`observation`, `summary`, `prompt` or `manual`) and `type` are required. Optional: `serverSessionId`, `legacyObservationId`, `title`, `subtitle`, `text`, `narrative`, `facts`, `concepts`, `filesRead`, `filesModified`, `metadata`. At least one of `title`, `subtitle`, `text`, `narrative`, `facts` or `concepts` MUST hold non-blank text.
 

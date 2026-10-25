@@ -45,6 +45,9 @@ import {
   SERVER_CONTEXT_RECENT_DEFAULT_LIMIT,
 } from '../../../shared/server-context-limits.js';
 
+const MEMORY_EARLIEST_EPOCH_MS = Date.UTC(2000, 0, 1);
+const MEMORY_FUTURE_SLACK_MS = 24 * 60 * 60 * 1000;
+
 const SOURCE_ADAPTER_DEFAULT = 'api';
 
 declare const __DEFAULT_PACKAGE_VERSION__: string;
@@ -829,6 +832,10 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           .refine(key => !key.startsWith('generation:'), 'generationKey prefix "generation:" is reserved')
           .optional(),
         metadata: z.record(z.string(), z.unknown()).optional(),
+        createdAtEpoch: z.number().int()
+          .min(MEMORY_EARLIEST_EPOCH_MS, 'createdAtEpoch is before 2000')
+          .refine(epoch => epoch <= Date.now() + MEMORY_FUTURE_SLACK_MS, 'createdAtEpoch is in the future')
+          .optional(),
       }),
       async (req, res, body) => {
         const teamId = this.requireTeamId(req, res);
@@ -850,6 +857,7 @@ export class ServerV1PostgresRoutes implements RouteHandler {
           kind: body.kind ?? 'manual',
           content: body.content,
           metadata: body.metadata ?? {},
+          createdAt: body.createdAtEpoch === undefined ? null : new Date(body.createdAtEpoch),
         };
         try {
           const repo = new PostgresObservationRepository(this.options.pool);
