@@ -216,6 +216,11 @@ export function buildAnthropicMaxLocalSettings(): Record<string, string> {
   return {
     MEMINDEX_PROVIDER: 'claude',
     MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription',
+    MEMINDEX_CLOUD_SYNC_TOKEN: '',
+    MEMINDEX_CLOUD_SYNC_USER_ID: '',
+    MEMINDEX_CLOUD_SYNC_HUB_URL: '',
+    MEMINDEX_CLOUD_SYNC_DEVICE_ID: '',
+    MEMINDEX_CLOUD_SYNC_DEVICE_NAME: '',
   };
 }
 

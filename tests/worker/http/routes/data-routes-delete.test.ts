@@ -41,7 +41,7 @@ describe('DataRoutes memory delete APIs', () => {
     broadcasts = [];
     const routes = new DataRoutes(
       {} as any,
-      { getSessionStore: () => store } as any,
+      { getSessionStore: () => store, getCloudSync: () => null } as any,
       {} as any,
       { broadcast: (event: Record<string, unknown>) => { broadcasts.push(event); } } as any,
       {} as any,

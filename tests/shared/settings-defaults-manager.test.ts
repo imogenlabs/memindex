@@ -337,6 +337,9 @@ describe('SettingsDefaultsManager', () => {
         const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
 
         expect(result.MEMINDEX_OPENROUTER_API_KEY).toBe('sk-or-v1-real');
+        expect(result.MEMINDEX_CLOUD_SYNC_TOKEN).toBe('sync-token');
+        expect(result.MEMINDEX_CLOUD_SYNC_USER_ID).toBe('user-1');
+        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('https://sync.example');
       });
 
       it('flattens an old viewer\'s wrapped document with no real peers, keeping the env values and dropping the stale copies', () => {
@@ -411,24 +414,18 @@ describe('SettingsDefaultsManager', () => {
       });
     });
 
-    it.each([false, true])('ignores retired cloud settings in flat or wrapped files (wrapped=%s)', (wrapped) => {
-      const retired = {
-        MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://retired.example.test',
-        MEMINDEX_CLOUD_SYNC_TOKEN: 'retired-token',
-        MEMINDEX_CLOUD_SYNC_USER_ID: 'retired-user',
-        MEMINDEX_CLOUD_SYNC_DEVICE_ID: 'retired-device',
-        MEMINDEX_CLOUD_SYNC_DEVICE_NAME: 'old-machine',
-        MEMINDEX_CLOUD_SYNC_WS: 'true',
-        MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE: 'invalid',
-        MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS: 'invalid',
-      };
-      const settings = { ...retired, MEMINDEX_MODEL: 'kept-model' };
-      writeFileSync(settingsPath, JSON.stringify(wrapped ? { theme: 'dark', env: settings } : settings));
-      const result = SettingsDefaultsManager.loadFromFile(settingsPath, false);
-      expect(result.MEMINDEX_MODEL).toBe('kept-model');
-      expect(Object.keys(result).some(key => key.startsWith('MEMINDEX_CLOUD_SYNC_'))).toBe(false);
-      const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-      expect(wrapped ? persisted.env : persisted).toEqual(settings);
+    describe('cloud sync hub URL', () => {
+      it.each([
+        'https://sync.example.test',
+        'https://sync-hub.black-pond-afbb.workers.dev',
+      ])('leaves the stored hub URL %s as written', (hubUrl) => {
+        const raw = JSON.stringify({ MEMINDEX_CLOUD_SYNC_HUB_URL: hubUrl, MEMINDEX_CLOUD_SYNC_TOKEN: 'tok' });
+        writeFileSync(settingsPath, raw);
+
+        const result = SettingsDefaultsManager.loadFromFile(settingsPath);
+        expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe(hubUrl);
+        expect(readFileSync(settingsPath, 'utf-8')).toBe(raw);
+      });
     });
 
     describe('retired OpenRouter default model migration', () => {
@@ -820,13 +817,22 @@ describe('SettingsDefaultsManager', () => {
     });
 
     it('a fresh install has no retired sync settings', () => {
+    it('cloud sync content flush knobs default to 40 ops / 90s', () => {
       const defaults = SettingsDefaultsManager.getAllDefaults();
-      expect(Object.keys(defaults).some(key => key.startsWith('MEMINDEX_CLOUD_SYNC_'))).toBe(false);
+      expect(defaults.MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE).toBe('40');
+      expect(defaults.MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS).toBe('90000');
     });
 
-    it('a settings file written on first load omits retired sync settings', () => {
+    it('a fresh install has cloud sync off and nothing pointing at a hosted service', () => {
+      const defaults = SettingsDefaultsManager.getAllDefaults();
+      expect(defaults.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('');
+      expect(defaults.MEMINDEX_CLOUD_SYNC_TOKEN).toBe('');
+      expect(defaults.MEMINDEX_CLOUD_SYNC_USER_ID).toBe('');
+    });
+
+    it('a settings file written on first load has cloud sync off too', () => {
       const result = SettingsDefaultsManager.loadFromFile(settingsPath);
-      expect(Object.keys(result).some(key => key.startsWith('MEMINDEX_CLOUD_SYNC_'))).toBe(false);
+      expect(result.MEMINDEX_CLOUD_SYNC_HUB_URL).toBe('');
     });
   });
 

@@ -104,6 +104,8 @@ export class SearchRoutes extends BaseRouteHandler {
   constructor(
     private searchManager: SearchManager,
     private contextCache: Pick<ContextCacheService, 'recordLiveRender' | 'removalGenerationNow' | 'warmVariant'> | null = null,
+    // Cloud sync's pull loop (null when sync is off). Structural so tests can stub it.
+    private syncClient: { pullOnce(options?: { timeoutMs?: number }): Promise<void>; isSocketLive(): boolean } | null = null,
   ) {
     super();
   }
@@ -344,6 +346,9 @@ export class SearchRoutes extends BaseRouteHandler {
     }
 
     const injectStartedAt = Date.now();
+    if (this.syncClient && !this.syncClient.isSocketLive()) {
+      void this.syncClient.pullOnce();
+    }
     const removalGenerationAtRenderStart = this.contextCache?.removalGenerationNow();
     let rendered: ContextInjectRender;
     try {

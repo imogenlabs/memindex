@@ -1,7 +1,7 @@
 
 import { readFileSync, existsSync, writeFileSync } from 'fs';
 import { basename, dirname, join } from 'path';
-import { homedir } from 'os';
+import { homedir, hostname } from 'os';
 import { HOOK_TIMEOUTS, defaultSessionInitRequestTimeoutMs, getTimeout } from './hook-constants.js';
 import { parseJsonWithBom, writeJsonFileAtomic } from './atomic-json.js';
 import { isOpenRouterApiUrl } from './openrouter-base-url.js';
@@ -180,6 +180,16 @@ export interface SettingsDefaults {
   MEMINDEX_CHROMA_UVX_PATH: string;
   MEMINDEX_SEARCH_RECENCY_DAYS: string;
   MEMINDEX_HOSTING_OFFER: string;
+  MEMINDEX_CLOUD_SYNC_TOKEN: string;
+  MEMINDEX_CLOUD_SYNC_USER_ID: string;
+  MEMINDEX_CLOUD_SYNC_HUB_URL: string;
+  MEMINDEX_CLOUD_SYNC_DEVICE_ID: string;
+  MEMINDEX_CLOUD_SYNC_DEVICE_NAME: string;
+  MEMINDEX_CLOUD_SYNC_WS: string;    // live updates via Supabase Realtime — 'false' disables live updates (HTTP polling only)
+  // Content flush knobs. 200-op pages + 30s timeout hit hub projection_busy
+  // (#3618). Defaults: 40 ops / 90s (hub projection lease).
+  MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE: string;
+  MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS: string;
   MEMINDEX_LLM_TIMEOUT_MS: string;
   MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: string;
   MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: string;
@@ -335,6 +345,14 @@ export class SettingsDefaultsManager {
     MEMINDEX_CHROMA_UVX_PATH: '',
     MEMINDEX_SEARCH_RECENCY_DAYS: '90',
     MEMINDEX_HOSTING_OFFER: 'true',
+    MEMINDEX_CLOUD_SYNC_TOKEN: '',
+    MEMINDEX_CLOUD_SYNC_USER_ID: '',
+    MEMINDEX_CLOUD_SYNC_HUB_URL: '',
+    MEMINDEX_CLOUD_SYNC_DEVICE_ID: '',
+    MEMINDEX_CLOUD_SYNC_DEVICE_NAME: hostname(),
+    MEMINDEX_CLOUD_SYNC_WS: 'true',
+    MEMINDEX_CLOUD_SYNC_CONTENT_BATCH_SIZE: '40',
+    MEMINDEX_CLOUD_SYNC_REQUEST_TIMEOUT_MS: '90000',
     MEMINDEX_LLM_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),
     MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: '90000',
     MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),

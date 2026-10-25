@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { DatabaseManager } from '../../src/services/worker/DatabaseManager.js';
@@ -8,9 +8,9 @@ function writeOldViewerSettings(): void {
   writeFileSync(USER_SETTINGS_PATH, JSON.stringify({
     theme: 'dark',
     MEMINDEX_OPENROUTER_API_KEY: '****',
-    MEMINDEX_CLOUD_SYNC_TOKEN: 'legacy-root-token',
-    MEMINDEX_CLOUD_SYNC_USER_ID: 'legacy-root-user',
-    MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://legacy-root.invalid',
+    MEMINDEX_CLOUD_SYNC_TOKEN: '',
+    MEMINDEX_CLOUD_SYNC_USER_ID: '',
+    MEMINDEX_CLOUD_SYNC_HUB_URL: '',
     MEMINDEX_CHROMA_ENABLED: 'false',
     env: {
       MEMINDEX_OPENROUTER_API_KEY: 'sk-or-v1-real',
@@ -27,7 +27,7 @@ function removeDatabaseFiles(): void {
   for (const suffix of ['', '-wal', '-shm']) rmSync(`${DB_PATH}${suffix}`, { force: true });
 }
 
-describe('DatabaseManager startup settings compatibility', () => {
+describe('DatabaseManager reads cloud sync from the settings memindex actually uses', () => {
   let savedSettings: string | null = null;
   let manager: DatabaseManager | null = null;
 
@@ -44,28 +44,26 @@ describe('DatabaseManager startup settings compatibility', () => {
     else writeFileSync(USER_SETTINGS_PATH, savedSettings, 'utf-8');
   });
 
-  it('ignores retired Cloud Sync keys while starting and storing captured memory', async () => {
+  it('keeps sync on, and the queued outbox, when an old viewer left masked root copies', async () => {
     writeOldViewerSettings();
-    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () => {
-      throw new Error('retired sync must never contact a hub');
-    });
-    try {
-      manager = new DatabaseManager();
-      await manager.initialize();
-      const store = manager.getSessionStore();
-      const sessionId = store.createSDKSession('legacy-settings-capture', 'test-project', 'prompt');
-      store.ensureMemorySessionIdRegistered(sessionId, 'legacy-settings-memory');
-      store.storeObservation('legacy-settings-memory', 'test-project', {
-        type: 'discovery', title: 'Capture still works', subtitle: null,
-        facts: [], narrative: 'Stored after startup with retired keys.', concepts: [],
-        files_read: [], files_modified: [],
-      }, 1);
-      expect(store.db.prepare('SELECT title FROM observations').all()).toEqual([{ title: 'Capture still works' }]);
-      expect(manager.getSessionSearch()).toBeDefined();
-      expect(fetchSpy).not.toHaveBeenCalled();
-    } finally {
-      fetchSpy.mockRestore();
-    }
+    manager = new DatabaseManager();
+    await manager.initialize();
+    await manager.close();
+
+    // An op queued while sync ran, not yet acknowledged by the hub.
+    const db = new Database(DB_PATH);
+    db.prepare('INSERT INTO sync_outbox (op_uuid, body, created_at_epoch) VALUES (?, ?, ?)')
+      .run('op-queued-while-syncing', JSON.stringify({ op: 'tombstone' }), Date.now());
+    db.close();
+
+    manager = new DatabaseManager();
+    await manager.initialize();
+
+    expect(manager.getCloudSync()).not.toBeNull();
+    const reopened = new Database(DB_PATH, { readonly: true });
+    const { n } = reopened.prepare('SELECT COUNT(*) AS n FROM sync_outbox').get() as { n: number };
+    reopened.close();
+    expect(n).toBe(1);
   });
   it('purges linked tool_uses past MEMINDEX_TOOL_USES_RETENTION_DAYS at start, and keeps unlinked ones', async () => {
     writeFileSync(USER_SETTINGS_PATH, JSON.stringify({ MEMINDEX_TOOL_USES_RETENTION_DAYS: '30' }), 'utf-8');

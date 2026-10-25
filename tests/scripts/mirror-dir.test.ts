@@ -115,7 +115,7 @@ describe('mirrorDirectory', () => {
   });
 
   it('anchors patterns that start with a slash to the mirror root', () => {
-    write(source, 'workers/example/index.ts', 'worker');
+    write(source, 'workers/sync-hub/index.ts', 'hub');
     write(source, 'plugin/workers/keep.ts', 'keep');
 
     mirrorDirectory(source, dest, { exclude: ['/workers'] });

@@ -14,7 +14,7 @@ const dataDir=process.env.MEMINDEX_DATA_DIR!;
 const cwd=join(dataDir,'owned-project');mkdirSync(cwd,{recursive:true});
 writeFileSync(join(dataDir,'worker-secret'),'a'.repeat(64),{mode:0o600,flag:'wx'});
 const store=new SessionStore(':memory:');
-const db:any={getSessionStore:()=>store,getSessionById:(id:number)=>store.getSessionById(id),getChromaSync:()=>null};
+const db:any={getSessionStore:()=>store,getSessionById:(id:number)=>store.getSessionById(id),getChromaSync:()=>null,getCloudSync:()=>null};
 const manager=new SessionManager(db);
 const broadcaster=new Proxy({},{get:()=>()=>{}}) as any;
 const route=new SessionRoutes(manager,db,{} as any,{} as any,{} as any,broadcaster,{} as any,{} as any) as any;

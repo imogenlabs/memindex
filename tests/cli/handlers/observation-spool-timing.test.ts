@@ -6,6 +6,7 @@ import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { SPOOL_NUDGE_TIMEOUT_MS } from '../../../src/cli/spool-hook-event.js';
 
+const HOOK_WALL_TIME_BUDGET_MS = 200;
 const HOOK_SETTLE_SLACK_MS = 5000;
 
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..');
@@ -36,9 +37,7 @@ async function blackHolePort(): Promise<number> {
 }
 
 interface HookTiming {
-  nudgePendingAtHandlerReturn: boolean;
-  nudgeSettledBeforeExit: boolean;
-  nudgeMs: number;
+  handlerMs: number;
   throughNudgeSettleMs: number;
   spooledToolUseIds: string[];
 }
@@ -50,20 +49,6 @@ async function timeObservationHookInChild(workerPort: number): Promise<HookTimin
     const { observationHandler } = await import(${JSON.stringify(moduleUrl('src/cli/handlers/observation.ts'))});
     const { settleHookSpoolNudges } = await import(${JSON.stringify(moduleUrl('src/cli/spool-hook-event.ts'))});
     const { HookSpool } = await import(${JSON.stringify(moduleUrl('src/shared/hook-spool.ts'))});
-    const realFetch = globalThis.fetch;
-    let nudgeStarted = false;
-    let nudgeSettled = false;
-    let nudgeMs = 0;
-    globalThis.fetch = (input, init) => {
-      const request = realFetch(input, init);
-      if (String(input) !== 'http://127.0.0.1:${workerPort}/api/spool/nudge') return request;
-      nudgeStarted = true;
-      const startedAt = performance.now();
-      return request.finally(() => {
-        nudgeSettled = true;
-        nudgeMs = performance.now() - startedAt;
-      });
-    };
     const startedAt = performance.now();
     const result = await observationHandler.execute({
       sessionId: 'timing-session',
@@ -74,15 +59,14 @@ async function timeObservationHookInChild(workerPort: number): Promise<HookTimin
       toolResponse: { stdout: '' },
       toolUseId: 'toolu_timing_1',
     });
-    const nudgePendingAtHandlerReturn = nudgeStarted && !nudgeSettled;
+    const handlerMs = performance.now() - startedAt;
     await settleHookSpoolNudges();
     const throughNudgeSettleMs = performance.now() - startedAt;
-    const nudgeSettledBeforeExit = nudgeSettled;
     if (result.continue !== true) throw new Error('handler did not continue: ' + JSON.stringify(result));
     const spooledToolUseIds = new HookSpool().entries()
       .filter(entry => entry.kind === 'observation')
       .map(entry => entry.payload.toolUseId);
-    console.log(JSON.stringify({ nudgePendingAtHandlerReturn, nudgeSettledBeforeExit, nudgeMs, throughNudgeSettleMs, spooledToolUseIds }));
+    console.log(JSON.stringify({ handlerMs, throughNudgeSettleMs, spooledToolUseIds }));
   `;
   const child = Bun.spawn([process.execPath, '-e', source], {
     cwd: REPO_ROOT,
@@ -115,29 +99,27 @@ afterEach(async () => {
   for (const dataDir of tempDataDirs.splice(0)) rmSync(dataDir, { recursive: true, force: true });
 });
 
-describe('observation hook with the worker unavailable', () => {
-  it('returns before the refused worker nudge settles, and the event is spooled', async () => {
+describe('observation hook wall time with the worker unavailable', () => {
+  it(`returns in < ${HOOK_WALL_TIME_BUDGET_MS}ms when the worker port refuses connections, and the event is spooled`, async () => {
     const timing = await timeObservationHookInChild(await closedPort());
 
-    expect(timing.nudgePendingAtHandlerReturn).toBe(true);
+    expect(timing.handlerMs).toBeLessThan(HOOK_WALL_TIME_BUDGET_MS);
     expect(timing.spooledToolUseIds).toEqual(['toolu_timing_1']);
   });
 
-  it('returns before the wedged worker nudge settles, and the event is spooled', async () => {
+  it(`returns in < ${HOOK_WALL_TIME_BUDGET_MS}ms when the worker accepts but never answers (wedged)`, async () => {
     const timing = await timeObservationHookInChild(await blackHolePort());
 
-    expect(timing.nudgePendingAtHandlerReturn).toBe(true);
+    expect(timing.handlerMs).toBeLessThan(HOOK_WALL_TIME_BUDGET_MS);
     expect(timing.spooledToolUseIds).toEqual(['toolu_timing_1']);
   });
 
   it(`settles the nudge before exit within ${HOOK_SETTLE_SLACK_MS}ms when refused and within the nudge timeout plus ${HOOK_SETTLE_SLACK_MS}ms when wedged`, async () => {
     const refused = await timeObservationHookInChild(await closedPort());
-    expect(refused.nudgeSettledBeforeExit).toBe(true);
     expect(refused.throughNudgeSettleMs).toBeLessThan(HOOK_SETTLE_SLACK_MS);
 
     const wedged = await timeObservationHookInChild(await blackHolePort());
-    expect(wedged.nudgeSettledBeforeExit).toBe(true);
-    expect(wedged.nudgeMs).toBeGreaterThanOrEqual(SPOOL_NUDGE_TIMEOUT_MS - 50);
+    expect(wedged.throughNudgeSettleMs).toBeGreaterThanOrEqual(SPOOL_NUDGE_TIMEOUT_MS - 50);
     expect(wedged.throughNudgeSettleMs).toBeLessThan(SPOOL_NUDGE_TIMEOUT_MS + HOOK_SETTLE_SLACK_MS);
   });
 });

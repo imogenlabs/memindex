@@ -5,6 +5,10 @@ import { dirname, join } from 'path';
 import { USER_SETTINGS_PATH } from '../../src/shared/paths.js';
 import { promptProvider, validateNonInteractiveProvider, type InstallOptions } from '../../src/npx-cli/commands/install.js';
 import { createInstallSummary, InstallAbortError } from '../../src/npx-cli/install/error-reporter.js';
+  MEMINDEX_CLOUD_SYNC_TOKEN: 'sync-token',
+  MEMINDEX_CLOUD_SYNC_USER_ID: 'user-1',
+  MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://hub.example.test',
+  MEMINDEX_CLOUD_SYNC_DEVICE_ID: 'device-1',
 
 const ENV_KEYS = [
   'MEMINDEX_ENV_FILE',
@@ -53,6 +57,7 @@ describe('npx memindex update keeps the configured provider', () => {
   });
 
   it('keeps openai-compatible and leaves gateway settings untouched', async () => {
+  it('keeps openai-compatible and leaves the account, gateway and sync settings untouched', async () => {
     const before = writeSettings({
       MEMINDEX_PROVIDER: 'openai-compatible',
       MEMINDEX_OPENAI_COMPAT_PRESET: 'nvidia-nim',

@@ -27,6 +27,8 @@ export interface ContextCacheServiceOptions {
   expandProjectReadKeys: (projects: string[]) => string[];
   debounceMs?: number;
   maxVariants?: number;
+  /** False keeps the files unservable until setServable(true). Default true. */
+  initiallyServable?: boolean;
   now?: () => number;
 }
 
@@ -49,6 +51,7 @@ export class ContextCacheService {
   private unsubscribe: (() => void) | null = null;
   private stopped = false;
   private removalGeneration = 0;
+  private servable: boolean;
   private readonly debounceMs: number;
   private readonly maxVariants: number;
   private readonly now: () => number;
@@ -57,6 +60,7 @@ export class ContextCacheService {
     this.debounceMs = options.debounceMs ?? CONTEXT_CACHE_RENDER_DEBOUNCE_MS;
     this.maxVariants = options.maxVariants ?? CONTEXT_CACHE_MAX_VARIANTS;
     this.now = options.now ?? Date.now;
+    this.servable = options.initiallyServable ?? true;
   }
 
   start(): void {
@@ -68,6 +72,8 @@ export class ContextCacheService {
       });
     }
     this.removeOrphanedFiles();
+    // Sync on but Realtime not joined yet: a previous worker's files may predate remote ops.
+    if (!this.servable) for (const variant of this.variants.values()) this.removeFile(variant.keys);
     this.unsubscribe = onContextInvalidation(invalidation => this.handleInvalidation(invalidation));
     for (const variantId of this.variants.keys()) this.pendingVariantIds.add(variantId);
     if (this.pendingVariantIds.size > 0) this.scheduleRender();
@@ -131,6 +137,26 @@ export class ContextCacheService {
       this.enqueuePendingRender();
     }
     await this.renderChain;
+  }
+
+  /**
+   * Cloud sync's Realtime channel joined and caught up (true — SyncClient's
+   * onRealtimeCaughtUpChange(true)), or dropped or fell behind an announced
+   * head (false). Dropping removes every cached file now; catching up
+   * re-renders every known variant.
+   */
+  setServable(servable: boolean): void {
+    if (this.servable === servable) return;
+    this.servable = servable;
+    logger.info('CONTEXT_CACHE', servable
+      ? 'Sync live updates joined; serving precomputed SessionStart context again'
+      : 'Sync live updates down; SessionStart takes the live path (pulls first) until they rejoin', { knownVariants: this.variants.size });
+    if (!servable) {
+      for (const variant of this.variants.values()) this.removeFile(variant.keys);
+      return;
+    }
+    for (const variantId of this.variants.keys()) this.pendingVariantIds.add(variantId);
+    if (this.pendingVariantIds.size > 0) this.scheduleRender();
   }
 
   knownVariantCount(): number {
@@ -206,7 +232,7 @@ export class ContextCacheService {
   }
 
   private persistRender(keys: ContextCacheKeys, render: ContextVariantRender, renderedAtEpochMs: number): void {
-    if (!render.cacheable) {
+    if (!render.cacheable || !this.servable) {
       this.removeFile(keys);
       return;
     }

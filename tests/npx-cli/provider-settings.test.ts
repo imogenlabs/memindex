@@ -32,9 +32,24 @@ describe('installer provider settings', () => {
   describe('buildAnthropicMaxLocalSettings', () => {
     it('selects the Claude subscription without touching OpenRouter settings', () => {
       expect(buildAnthropicMaxLocalSettings()).toEqual({
+    it('turns off old cloud sync and parks a retired-service key instead of deleting it', () => {
+      expect(buildAnthropicMaxLocalSettings({
+        ...retiredSetup,
+        MEMINDEX_CLOUD_SYNC_TOKEN: 'sync-secret',
+        MEMINDEX_CLOUD_SYNC_USER_ID: 'user-id',
+        MEMINDEX_CLOUD_SYNC_HUB_URL: 'https://hub.example.invalid',
+        MEMINDEX_CLOUD_SYNC_DEVICE_ID: 'device-id',
+        MEMINDEX_CLOUD_SYNC_DEVICE_NAME: 'old-device',
+      })).toEqual({
         MEMINDEX_PROVIDER: 'claude',
         MEMINDEX_CLAUDE_AUTH_METHOD: 'subscription',
+        MEMINDEX_CLOUD_SYNC_TOKEN: '',
+        MEMINDEX_CLOUD_SYNC_USER_ID: '',
+        MEMINDEX_CLOUD_SYNC_HUB_URL: '',
+        MEMINDEX_CLOUD_SYNC_DEVICE_ID: '',
+        MEMINDEX_CLOUD_SYNC_DEVICE_NAME: '',
       });
+      expect(updates.MEMINDEX_CLOUD_SYNC_TOKEN).toBe('');
     });
   });
 

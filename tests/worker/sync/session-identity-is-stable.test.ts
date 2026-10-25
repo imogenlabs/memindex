@@ -5,6 +5,10 @@ import { SessionStore } from '../../../src/services/sqlite/SessionStore.js';
 const ISO = '2026-09-11T00:00:00.000Z';
 const EPOCH = 1757548800000;
 
+function outboxCount(db: Database): number {
+  return (db.prepare('SELECT COUNT(*) AS n FROM sync_outbox').get() as { n: number }).n;
+}
+
 function storedId(db: Database): string | null {
   return (db.prepare('SELECT memory_session_id AS id FROM sdk_sessions WHERE id = 1').get() as { id: string | null }).id;
 }
@@ -37,49 +41,62 @@ describe('a session keeps the identity it was given', () => {
 
   afterEach(() => db.close());
 
-  it('registers an id that is missing', () => {
+  it('registers an id that is missing, and repairs each prompt once', () => {
     store.ensureMemorySessionIdRegistered(1, 'msid-A');
 
     expect(storedId(db)).toBe('msid-A');
+    expect(outboxCount(db)).toBe(4); // the one-time repair: one op per prompt
   });
 
   it('re-registering the same id is free', () => {
     store.ensureMemorySessionIdRegistered(1, 'msid-A');
+    const afterFirst = outboxCount(db);
 
     for (let i = 0; i < 10; i++) store.ensureMemorySessionIdRegistered(1, 'msid-A');
 
-    expect(storedId(db)).toBe('msid-A');
+    expect(outboxCount(db)).toBe(afterFirst);
   });
 
   it('refuses to re-register a session that already has an identity', () => {
+    // The regression. Ten turns, ten SDK session ids, the shape ClaudeProvider
+    // produces. Before this change each one rewrote the session's identity and
+    // re-enqueued all four prompts: 40 ops instead of 4.
     store.ensureMemorySessionIdRegistered(1, 'msid-A');
     addObservation(db, 'msid-A');
+    const afterFirst = outboxCount(db);
 
     for (let turn = 0; turn < 10; turn++) {
       store.ensureMemorySessionIdRegistered(1, `msid-turn-${turn}`);
     }
 
+    expect(outboxCount(db)).toBe(afterFirst);
     expect(storedId(db)).toBe('msid-A');
     const observed = (db.prepare('SELECT memory_session_id AS id FROM observations').get() as { id: string }).id;
     expect(observed).toBe('msid-A');
   });
 
-  it('a deliberate identity change cascades to observations', () => {
+  it('a deliberate change is still available, and shows what it costs', () => {
+    // `updateMemorySessionId` is the route for a genuine re-identification, and
+    // this pins the price so anything that starts calling it per turn has a
+    // number to be measured against instead of a 393 MB table nobody looks at.
     store.ensureMemorySessionIdRegistered(1, 'msid-A');
     addObservation(db, 'msid-A');
+    const afterFirst = outboxCount(db);
 
     store.updateMemorySessionId(1, 'msid-B');
 
     expect(storedId(db)).toBe('msid-B');
+    expect(outboxCount(db)).toBe(afterFirst);
     const observed = (db.prepare('SELECT memory_session_id AS id FROM observations').get() as { id: string }).id;
     expect(observed).toBe('msid-B');
   });
 
-  it('a session with no prompts still registers', () => {
+  it('a session with no prompts registers without emitting anything', () => {
     db.prepare('DELETE FROM user_prompts').run();
 
     store.ensureMemorySessionIdRegistered(1, 'msid-A');
 
     expect(storedId(db)).toBe('msid-A');
+    expect(outboxCount(db)).toBe(0);
   });
 });

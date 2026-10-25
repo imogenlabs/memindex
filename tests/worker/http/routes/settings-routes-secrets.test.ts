@@ -88,14 +88,14 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
     }
   });
 
-  it('GET /api/settings masks active secrets, omits retired settings and leaves display prefs intact', () => {
+  it('GET /api/settings masks provider and sync secrets and leaves display prefs intact', () => {
     const secrets = {
       MEMINDEX_GEMINI_API_KEY: 'gemini-secret-1234',
       MEMINDEX_OPENROUTER_API_KEY: 'or-secret-5678',
       MEMINDEX_CHROMA_API_KEY: 'chroma-secret-abcd',
+      MEMINDEX_CLOUD_SYNC_TOKEN: 'sync-token-wxyz',
       MEMINDEX_TV_TOKEN: 'tv-token-9999',
     };
-    const retiredSyncToken = 'sync-token-wxyz';
     const retiredNotifications = {
       MEMINDEX_TELEGRAM_BOT_TOKEN: 'removed-notification-token',
       MEMINDEX_TELEGRAM_WRAPUP_ROUTES: '{"project":{"bot_token":"removed-route-token"}}',
@@ -108,7 +108,6 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
     writeFileSync(settingsPath, JSON.stringify({
       ...secrets,
       ...retiredNotifications,
-      MEMINDEX_CLOUD_SYNC_TOKEN: retiredSyncToken,
       MEMINDEX_CONTEXT_SHOW_READ_TOKENS: 'false',
       MEMINDEX_CONTEXT_SHOW_WORK_TOKENS: 'true',
     }));
@@ -124,8 +123,6 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
     }
     expect(body.MEMINDEX_CONTEXT_SHOW_READ_TOKENS).toBe('false');
     expect(body.MEMINDEX_CONTEXT_SHOW_WORK_TOKENS).toBe('true');
-    expect(body).not.toHaveProperty('MEMINDEX_CLOUD_SYNC_TOKEN');
-    expect(JSON.stringify(body)).not.toContain(retiredSyncToken);
     for (const [key, value] of Object.entries(retiredNotifications)) {
       expect(body).not.toHaveProperty(key);
       expect(JSON.stringify(body)).not.toContain(value);
@@ -133,7 +130,6 @@ describe('SettingsRoutes — credential redaction and host bind (#3861)', () => 
 
     const persisted = JSON.parse(readFileSync(settingsPath, 'utf-8'));
     expect(persisted.MEMINDEX_GEMINI_API_KEY).toBe('gemini-secret-1234');
-    expect(persisted.MEMINDEX_CLOUD_SYNC_TOKEN).toBe(retiredSyncToken);
   });
 
   it('POST of an unmodified GET body keeps the real Gemini key on disk', () => {

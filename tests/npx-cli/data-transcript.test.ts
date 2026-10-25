@@ -245,9 +245,12 @@ describe('cli project data safety', () => {
       expect(applied.stdout).toContain('(applied)');
       const merged = projectRows(fixture.data);
       expect(merged.sessions).toEqual(original.sessions);
+      const nextRevision = ([...original.observations, ...original.summaries]
+        .filter(row => row.project === 'frontend')
+        .reduce((maximum, row) => BigInt(String(row.sync_rev)) > maximum ? BigInt(String(row.sync_rev)) : maximum, 0n) + 1n).toString();
       for (const table of ['observations', 'summaries'] as const) {
         expect(merged[table]).toEqual(original[table].map(row => row.project === 'frontend'
-          ? { ...row, merged_into_project: 'work' }
+          ? { ...row, merged_into_project: 'work', sync_rev: nextRevision, synced_at: row.origin_device_id === null ? null : row.synced_at }
           : row));
       }
       for (const from of ['frontend', 'missing-project']) {
@@ -299,7 +302,7 @@ describe('cli memory data safety', () => {
       'const app = express(); app.use(express.json());',
       `app.get('/api/health', (_req, res) => res.json({version: ${JSON.stringify(version)}}));`,
       `app.get('/api/ready', (_req, res) => res.type('text/event-stream').end('event: phase\\ndata: {"phase":"ready"}\\n\\n'));`,
-      'new MemoryIngestRoutes({ getSessionStore: () => store, getChromaSync: () => null }).setupRoutes(app);',
+      'new MemoryIngestRoutes({ getSessionStore: () => store, getChromaSync: () => null, getCloudSync: () => null }).setupRoutes(app);',
       `const server = app.listen(0, '127.0.0.1', () => console.log('PORT=' + server.address().port));`,
     ].join('\n'));
     const child = Bun.spawn([process.execPath, script], {
