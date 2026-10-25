@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { realpathSync } from 'fs';
 import { homedir, tmpdir } from 'os';
-import { resolve, sep } from 'path';
+import { basename, dirname, join, resolve, sep } from 'path';
 import { resolveDataDirFrom } from './data-dir.js';
 
 const ISOLATED_PORT_BASE = 40000;
@@ -10,11 +10,21 @@ const POSIX_TEMP_ROOTS = ['/tmp', '/private/tmp', '/var/folders', '/private/var/
 
 export const ISOLATED_IDLE_EXIT_SEC = '60';
 
+// Resolves symlinks through the nearest folder that exists, so a data folder that is not
+// created yet still compares equal to its real location (macOS /var is /private/var).
 function normalizePath(path: string): string {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return resolve(path);
+  const absolute = resolve(path);
+  const missing: string[] = [];
+  let current = absolute;
+  for (;;) {
+    try {
+      return join(realpathSync.native(current), ...missing.reverse());
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return absolute;
+      missing.push(basename(current));
+      current = parent;
+    }
   }
 }
 
