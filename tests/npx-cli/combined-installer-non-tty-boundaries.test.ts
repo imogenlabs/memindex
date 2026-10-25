@@ -58,8 +58,6 @@ const personalSettings = {
   MEMINDEX_WORKER_AUTOSTART: 'false',
 };
 writeFileSync(settingsPath, JSON.stringify({ theme: 'keep-peer', env: personalSettings }) + '\n', { mode: 0o600 });
-let bootstrapCalls = 0;
-let keyPersistenceCalls = 0;
 let taskBoundaryCalls = 0;
 let runtimeTaskCalls = 0;
 let integrationCalls = 0;
@@ -85,14 +83,6 @@ mock.module('../../src/npx-cli/install/setup-runtime.js', () => ({
   getBunPath: () => null,
   ensureBun: async () => { runtimeTaskCalls++; throw new Error('Unexpected runtime setup'); },
   ensureUv: async () => { runtimeTaskCalls++; throw new Error('Unexpected runtime setup'); },
-}));
-mock.module('../../src/services/hooks/server-bootstrap.js', () => ({
-  bootstrapServerApiKey: async () => {
-    bootstrapCalls++;
-    return { rawKey: 'owned-test-key', projectId: 'owned-test-project', apiKeyId: 'owned-test-id' };
-  },
-  revokeServerApiKey: async () => { throw new Error('Unexpected server-key revocation'); },
-  persistServerSettings: () => { keyPersistenceCalls++; return true; },
 }));
 mock.module('../../src/services/integrations/PiInstaller.js', () => ({
   installPiExtension: () => { integrationCalls++; throw new Error('Unexpected Pi install'); },
@@ -123,7 +113,7 @@ beforeEach(() => {
   chmodSync(settingsPath, 0o600);
   loadSettings.mockClear(); exit.mockClear(); http.mockClear();
   stderr.mockClear(); stdout.mockClear(); lines.length = 0;
-  bootstrapCalls = 0; keyPersistenceCalls = 0; taskBoundaryCalls = 0;
+  taskBoundaryCalls = 0;
   runtimeTaskCalls = 0; integrationCalls = 0; httpCalls = 0;
 });
 afterAll(() => {
@@ -158,7 +148,7 @@ describe('non-TTY public installer refusal before personal provider getters', ()
           expect(loadSettings).not.toHaveBeenCalled();
           expect(readFileSync(settingsPath)).toEqual(original);
           expect(statSync(settingsPath).mode & 0o7777).toBe(0o600);
-          expect(bootstrapCalls).toBe(0); expect(keyPersistenceCalls).toBe(0);
+          
           expect(taskBoundaryCalls).toBe(0); expect(runtimeTaskCalls).toBe(0);
           expect(integrationCalls).toBe(0); expect(httpCalls).toBe(0);
           expect(http).not.toHaveBeenCalled();

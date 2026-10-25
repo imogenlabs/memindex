@@ -24,7 +24,6 @@ import { flushResponseThen } from './flushResponseThen.js';
 import { getUptimeSeconds } from '../../shared/uptime.js';
 import { snapshotDependencyHealth, type DependencyHealthSnapshot } from '../../shared/dependency-health.js';
 import { globalRateLimitStore } from '../worker/RateLimitStore.js';
-import type { ObservationQueueHealth } from '../../server/queue/queue-health-types.js';
 import type { ChromaCrashState } from '../sync/ChromaMcpManager.js';
 import { clearWindowsListenSocketInherit } from '../../shared/windows-listen-socket.js';
 import { getOrCreateWorkerSecret } from '../../shared/worker-auth.js';
@@ -124,7 +123,6 @@ export interface ServerOptions {
   getDependencyHealth?: () => DependencyHealthSnapshot;
   getChromaCrashState?: () => ChromaCrashState | undefined;
   preBodyParserRoutes?: RouteHandler[];
-  getQueueHealth?: () => ObservationQueueHealth | null | Promise<ObservationQueueHealth | null>;
   securityHeaders?: boolean;
   remoteReadOnly?: RemoteReadOnlyOptions;
   originPolicy?: WorkerOriginPolicy;
@@ -394,15 +392,11 @@ export class Server {
       ? [requireLocalhost, requireDirectLoopback]
       : [requireLocalhost];
     this.app.get('/api/health', async (_req: Request, res: Response) => {
-      const queueHealth = this.options.getQueueHealth
-        ? await this.options.getQueueHealth()
-        : null;
-      const queueDegraded = queueHealth?.engine === 'bullmq' && queueHealth.redis.status === 'error';
       const dependencyHealth = this.options.getDependencyHealth
         ? this.options.getDependencyHealth()
         : snapshotDependencyHealth();
-      res.status(queueDegraded ? 503 : 200).json({
-        status: queueDegraded ? 'degraded' : 'ok',
+      res.status(200).json({
+        status: 'ok',
         ...(this.options.runtime ? { runtime: this.options.runtime } : {}),
         version: BUILT_IN_VERSION,
         workerPath: this.options.workerPath,
@@ -417,7 +411,6 @@ export class Server {
         ai: this.options.getAiStatus(),
         dependencies: dependencyHealth,
         rateLimits: globalRateLimitStore.getMostRecentByWindow(),
-        ...(queueHealth ? { queue: queueHealth } : {}),
       });
     });
 

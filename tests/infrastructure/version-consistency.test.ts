@@ -84,7 +84,7 @@ describe('Version Consistency', () => {
     ]);
   });
 
-  for (const bundle of ['worker-service.cjs', 'mcp-server.cjs', 'server-service.cjs', 'transcript-watcher.cjs']) {
+  for (const bundle of ['worker-service.cjs', 'mcp-server.cjs', 'transcript-watcher.cjs']) {
     it(`should have the release version injected into built ${bundle}`, () => {
       const bundlePath = path.join(projectRoot, 'plugin/scripts', bundle);
       expect(existsSync(bundlePath)).toBe(true);

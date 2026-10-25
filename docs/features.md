@@ -1,17 +1,17 @@
-# MemIndex Features: Viewer, Data Transfer, Lifecycle, Telemetry, Diagnostics, SDK, Data Folder, Docker
+# MemIndex Features: Viewer, Data Transfer, Lifecycle, Telemetry, Diagnostics, SDK, Data Folder
 
 | Field | Value |
 |---|---|
 | Document | features.md |
 | Audience | Operator, Developer, Administrator |
-| Topic type | Concept (sections 3 to 10), Procedure (section 11) |
+| Topic type | Concept (sections 3 to 9), Procedure (section 10) |
 | Applies to | MemIndex built from the source commit given below |
 | Verified against | `5ba69b03` |
 | Status | Current |
 
 ## 1. Purpose and scope
 
-This document describes the parts of MemIndex that a person uses or operates and that other files do not cover. It covers the web viewer, export, import, transcript replay and watch, the worker lifecycle, telemetry, diagnostics, the internal observer modules, the data folder, and the Docker files. Command syntax is in [cli.md](cli.md). Setting defaults are in [settings.md](settings.md). Worker routes are in [worker-api.md](worker-api.md). The server runtime is in [server.md](server.md).
+This document describes the parts of MemIndex that a person uses or operates and that other files do not cover. It covers the web viewer, export, import, transcript replay and watch, the worker lifecycle, telemetry, diagnostics, the internal observer modules, the data folder, and the Docker files. Command syntax is in [cli.md](cli.md). Setting defaults are in [settings.md](settings.md). Worker routes are in [worker-api.md](worker-api.md).
 
 ## 2. Terms used in this document
 
@@ -30,7 +30,7 @@ This document describes the parts of MemIndex that a person uses or operates and
 | observer | The model session that writes observations from captured events. |
 | data folder | The folder that holds all MemIndex files. The default is `~/.memindex`. |
 | export file | A JSON Lines file that `export` writes and `import` reads. |
-| server runtime | The Postgres-backed runtime that serves teams with API keys. |
+| server runtime | The mode in which hooks and commands talk to a MemIndex server (MemIndex hosting) instead of the local worker. |
 | Server-Sent Events (SSE) | A one-way HTTP stream from the worker to a browser. |
 | Chroma | The vector store that gives semantic search. |
 
@@ -38,7 +38,7 @@ This document describes the parts of MemIndex that a person uses or operates and
 
 ### 3.1 Serving and access
 
-The worker serves the viewer at `/` from `ui/viewer.html`. The server runtime serves the same page at `/`. It returns HTTP 503 with `ViewerUnavailable` if the file is missing. The worker also serves `GET /health`, `GET /stream`, `GET /tv` and `GET /restart`.
+The worker serves the viewer at `/` from `ui/viewer.html`. The worker also serves `GET /health`, `GET /stream`, `GET /tv` and `GET /restart`.
 
 The viewer is a single-page application. It uses hash routes. `#/sessions` shows the session list. `#/sessions/<platform>/<id>` shows one session.
 
@@ -612,18 +612,17 @@ The prompt builders put the mode instructions first and the per-session text aft
 
 ### 8.3 Core schemas in `src/core/schemas`
 
-These Zod schemas define the records of the server runtime. Each file has a base schema, a create schema and inferred types. Times are integer epoch values.
+These Zod schemas define the records that hooks exchange with a MemIndex server. Each file has a base schema, a create schema and inferred types. Times are integer epoch values.
 
 | File | Schemas and fields |
 |---|---|
 | `project.ts` | `ProjectSchema`: `id`, `name`, `slug`, `rootPath`, `metadata`, `createdAtEpoch`, `updatedAtEpoch`. |
-| `team.ts` | `TeamSchema`: `id`, `name`, `slug`, `metadata`, times. `TeamMemberSchema`: `id`, `teamId`, `userId`, `metadata`. `TeamRoleSchema`: `owner`, `admin`, `member`, `viewer`. |
 | `session.ts` | `ServerSessionSchema`: `id`, `projectId`, `contentSessionId`, `memorySessionId`, `platformSource` (default `claude`), `title`, `metadata`, `startedAtEpoch`, `completedAtEpoch`, `updatedAtEpoch`. Status: `active`, `completed`, `failed`. |
 | `memory-item.ts` | `MemoryItemSchema`: `id`, `projectId`, `serverSessionId`, `type`, `title`, `subtitle`, `text`, `narrative`, `facts`, `concepts`, `filesRead`, `filesModified`, `metadata`, times. Kinds: `observation`, `summary`, `prompt`, `manual`. Source types: `observation`, `session_summary`, `user_prompt`, `manual`, `import`. Also an update schema and `MemorySourceSchema`. |
 | `agent-event.ts` | `AgentEventSchema`: `id`, `projectId`, `serverSessionId`, `eventType`, `platformSource`, `payload`, `contentSessionId`, `memorySessionId`, `occurredAtEpoch`, `createdAtEpoch`. Source types: `hook`, `worker`, `provider`, `server`, `api`. |
 | `auth.ts` | `ApiKeySchema`: `id`, `teamId`, `projectId`, `name`, `keyHash`, `prefix`, `scopes`, `lastUsedAtEpoch`, `expiresAtEpoch`, `metadata`, times. Status: `active`, `revoked`. `AuditLogSchema`: `id`, `teamId`, `projectId`, `actorId`, `action`, `targetType`, `targetId`, `metadata`, `createdAtEpoch`. Actor types: `user`, `api_key`, `system`. |
 
-The API key schema stores a hash (`keyHash`), never the key. See [server-api.md](server-api.md) for the routes that use these records.
+The API key schema stores a hash (`keyHash`), never the key.
 
 ## 9. Data folder
 
@@ -661,7 +660,6 @@ The default data folder is `~/.memindex`. The environment variable `MEMINDEX_DAT
 | `observer-health.json`, `quota-cooldown.json`, `api-key-cooldown.json`, `oauth-stale.marker`, `oauth-token-meta.json` | Provider health and cooldown state. | The code does not specify the effect of deleting them in `shared/paths.ts`. Delete only while the worker is stopped. |
 | `chroma-sync-state.json`, `bottles/`, `modes/`, `tree-sitter-libs/` | Search sync state, bottle files, mode overrides, parser libraries. | The code does not specify the effect of deleting them in `shared/paths.ts`. |
 | `cursor-projects.json`, `windsurf-projects.json`, `integrations/dsh.json` | Registries that the integration installers write. | Back up. |
-| `.server-beta.pid`, `.server-beta.port`, `.server-beta.runtime.json` | State of the server runtime on this machine. | Delete only while the server is stopped. |
 | `combined_certs.pem` | Certificate bundle. | The code does not specify the effect of deleting it in `shared/paths.ts`. |
 
 **CAUTION:** Do not delete `memindex.db`, its `-wal` file or its `-shm` file while the worker runs. The worker holds the files open.
@@ -674,87 +672,11 @@ The worker saves a consistent database snapshot every 24 hours and keeps the new
 
 Run `npx memindex snapshot` to save one now, or `npx memindex snapshot list` to see the saved files. To restore, stop the worker with `npx memindex stop`, then run `npx memindex snapshot restore latest` or `npx memindex snapshot restore <file>`. Restore refuses while the worker runs and waits up to 15 seconds for its database to finish closing. It checks the snapshot and keeps the replaced database as `memindex.db.before-restore-<timestamp>` so you can recover it. Restore clears cached context and resets semantic search; startup rebuilds the search index from the restored memories. If the search service is unavailable, the reset remains pending until it can complete.
 
-Set `MEMINDEX_SNAPSHOT_ENABLED` to `false` to turn off automatic snapshots. `MEMINDEX_SNAPSHOT_INTERVAL_HOURS` sets the interval (default `24`), and `MEMINDEX_SNAPSHOT_KEEP` sets how many snapshots to keep (default `7`). Snapshots contain the local SQLite database only. Keep a separate backup of settings, credentials and other files using section 11.6, and copy backups to another device to protect against disk loss.
+Set `MEMINDEX_SNAPSHOT_ENABLED` to `false` to turn off automatic snapshots. `MEMINDEX_SNAPSHOT_INTERVAL_HOURS` sets the interval (default `24`), and `MEMINDEX_SNAPSHOT_KEEP` sets how many snapshots to keep (default `7`). Snapshots contain the local SQLite database only. Keep a separate backup of settings, credentials and other files using section 10.6, and copy backups to another device to protect against disk loss.
 
-## 10. Docker
+## 10. Procedures
 
-### 10.1 Compose stack (`docker-compose.yml`)
-
-The root compose file starts the server runtime with four services. It sets `MEMINDEX_RUNTIME=server-beta` on the MemIndex services.
-
-| Service | Image or build | Role |
-|---|---|---|
-| `postgres` | `postgres:17-alpine` | Main storage. Volume `postgres-data`. Health check `pg_isready` every 5 seconds. |
-| `valkey` | `valkey/valkey:8-alpine` | Job queue. Starts with `--appendonly yes --appendfsync everysec --maxmemory-policy noeviction`. Volume `valkey-data`. |
-| `memindex-server` | Built from `docker/memindex/Dockerfile` | HTTP server. Port 38877. It does not generate observations. |
-| `memindex-worker` | Same image | Generation worker for the queue. No published port. |
-
-All services use `restart: unless-stopped`. The three volumes are `memindex-data` (mounted at `/data/memindex`), `postgres-data` and `valkey-data`. The MemIndex services wait for healthy `postgres` and `valkey`. The worker also waits for a healthy server. The server health check calls `http://127.0.0.1:38877/healthz` every 10 seconds.
-
-Required variables, with no defaults: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`. The stack refuses to start without them. Provide them in the environment or in a `.env` file.
-
-| Variable | Service | Value in the file |
-|---|---|---|
-| `MEMINDEX_CONTAINER_MODE` | Both | `server` or `worker`. |
-| `MEMINDEX_HOST`, `MEMINDEX_SERVER_HOST` | Server | `0.0.0.0`. |
-| `MEMINDEX_SERVER_PORT`, `MEMINDEX_WORKER_PORT` | Server | `38877`. |
-| `MEMINDEX_DATA_DIR` | Both | `/data/memindex`. |
-| `MEMINDEX_QUEUE_ENGINE` | Both | `bullmq`. |
-| `MEMINDEX_REDIS_URL` | Both | Default `redis://valkey:6379`. Set it to use an outside Redis. |
-| `MEMINDEX_REDIS_MODE` | Both | `docker`. |
-| `MEMINDEX_SERVER_DATABASE_URL` | Both | `postgres://<user>:<password>@postgres:5432/<db>`, built from the three required variables. |
-| `MEMINDEX_AUTH_MODE` | Both | `api-key`. The server refuses `local-dev` inside Docker. |
-| `MEMINDEX_CHROMA_ENABLED` | Both | `false`. |
-| `MEMINDEX_GENERATION_DISABLED` | Server | `true`. |
-| `MEMINDEX_SERVER_PROVIDER` | Worker | Default `claude`. |
-| `ANTHROPIC_API_KEY`, `MEMINDEX_ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Worker | Empty by default. The worker produces no observations without a key for its provider. |
-
-The compose and entrypoint files also accept one older variable-name prefix and map it to the `MEMINDEX_` names. The entrypoint does this for every variable that has such a prefix, if the `MEMINDEX_` name is not set.
-
-Scale generation with `docker compose up -d --scale memindex-worker=N`. To keep secrets out of the environment, uncomment the credentials-file mount in the compose file. The mount point is `/run/secrets/memindex-credentials`, and the host path comes from `CREDENTIALS_FILE` (default `./.docker-credentials`).
-
-**WARNING:** Do not deploy the compose file unmodified on a network that is reachable from the public internet. Do not deploy it on a network where an attacker has lateral access between hosts.
-
-### 10.2 Image (`docker/memindex/Dockerfile`)
-
-| Step | Value |
-|---|---|
-| Base | `node:20`. |
-| System packages | `git`, `curl`, `ca-certificates`, `unzip`, `jq`, `less`, `procps`, `uuid-runtime`, `sqlite3`. |
-| Bun | Build argument `BUN_VERSION`, default `1.3.12`. Installed at `/usr/local/bun`. |
-| uv | Build argument `UV_VERSION`, default `0.11.7`. Installed in `/usr/local/bin`. |
-| Claude Code | Build argument `CLAUDE_CODE_VERSION`, default `latest`. Installed with npm for the user `node`. |
-| Plugin | The `plugin/` folder is copied to `/opt/memindex`. Dependencies install with `bun install --frozen-lockfile --production`. |
-| Folders | `/home/node/.claude`, `/home/node/.memindex`, `/data/memindex`, owned by `node`. |
-| Entrypoint | `/usr/local/bin/memindex-entrypoint`. The image runs as user `node` in `/home/node`. |
-
-The entrypoint always sets `MEMINDEX_DOCKER=1` and defaults `MEMINDEX_RUNTIME` to `server-beta`. It selects the process with `MEMINDEX_CONTAINER_MODE`:
-
-| Mode | Command |
-|---|---|
-| `server` (default) | `bun /opt/memindex/scripts/server-service.cjs --daemon` |
-| `worker` | `bun /opt/memindex/scripts/server-service.cjs worker start`. It unsets `MEMINDEX_GENERATION_DISABLED`. |
-| `shell` or `tooling` | Runs the arguments, or `bash` if none. |
-| Other value | Prints an error and exits with code 1. |
-
-If `MEMINDEX_CREDENTIALS_FILE` is set, the entrypoint copies the file to `~/.claude/.credentials.json` with mode 600. It exits with code 1 if the file is missing.
-
-### 10.3 Helper scripts
-
-| Script | Behavior |
-|---|---|
-| `docker/memindex/build.sh` | Runs `npm run build`, then `docker build -f docker/memindex/Dockerfile -t $TAG .`. `TAG` defaults to `memindex:basic`. |
-| `docker/memindex/run.sh` | Runs `docker run --rm` with the image `$TAG` and passes its arguments to the entrypoint. It mounts `HOST_MEM_DIR` (default `<repository>/.docker-memindex-data`) at `/home/node/.memindex`. It passes `ANTHROPIC_API_KEY` if set. Otherwise it reads the macOS keychain item `Claude Code-credentials` or `~/.claude/.credentials.json` into a temporary file and mounts it read-only. It exits with code 1 if it finds no credentials. |
-
-### 10.4 End-to-end overlay (`docker/docker-compose.e2e.yml`)
-
-The overlay adds the one-shot service `server-e2e` (`node:20-alpine`). It runs `docker/e2e/server-e2e.mjs` after `memindex-server`, `valkey` and `postgres` are healthy. The user is `E2E_UID:E2E_GID` (default 1000:1000). `scripts/e2e-server-docker.sh` drives it.
-
-The script needs `E2E_API_KEY`. It accepts `E2E_READ_ONLY_API_KEY`, `E2E_REVOKED_API_KEY`, `E2E_RUN_ID`, `E2E_PROJECT_ID`, `E2E_PHASE` and `E2E_BASE_URL` (default `http://memindex-server:38877`). It checks `GET /healthz`, `GET /api/readiness`, `GET /api/health`, `POST /v1/sessions/start`, `POST /v1/sessions/:id/end`, `POST /v1/events?wait=true`, `GET /v1/events/:id`, `GET /v1/jobs/:id`, and the 401 and 403 responses for missing, invalid and revoked keys.
-
-## 11. Procedures
-
-### 11.1 Export memory to a file
+### 10.1 Export memory to a file
 
 Preconditions:
 - MemIndex is installed.
@@ -770,7 +692,7 @@ Postconditions:
 - The export file exists with mode 0600.
 - No `.partial` file remains.
 
-### 11.2 Import existing memory
+### 10.2 Import existing memory
 
 Preconditions:
 - The source database is readable.
@@ -787,7 +709,7 @@ Postconditions:
 - The database holds the new rows.
 - `<data folder>/backups/memindex-before-import-<time>.db` exists.
 
-### 11.3 Import an export file
+### 10.3 Import an export file
 
 Preconditions:
 - The file is a valid export file of format version 1.
@@ -800,7 +722,7 @@ Postconditions:
 - The new rows appear in the Timeline.
 - A second run adds 0 rows.
 
-### 11.4 Replay Claude Code transcripts
+### 10.4 Replay Claude Code transcripts
 
 Preconditions:
 - Claude Code transcripts exist in `<CLAUDE_CONFIG_DIR>/projects` or in the folder you give.
@@ -815,7 +737,7 @@ Postconditions:
 - Prompts, tool uses and summaries are in the hook spool or the database.
 - The ledger folder `state/transcript-import/` holds one file for each session.
 
-### 11.5 Watch transcripts of another agent
+### 10.5 Watch transcripts of another agent
 
 Preconditions:
 - The agent writes JSON Lines transcripts.
@@ -830,7 +752,7 @@ Preconditions:
 Postconditions:
 - `transcript-watch-state.json` holds the read offsets.
 
-### 11.6 Back up the data folder
+### 10.6 Back up the data folder
 
 Preconditions:
 - The backup location is writable.
@@ -844,10 +766,10 @@ Preconditions:
 Postconditions:
 - The backup holds a consistent copy of the database files.
 
-### 11.7 Restore the data folder
+### 10.7 Restore the data folder
 
 Preconditions:
-- A backup from section 11.6 exists.
+- A backup from section 10.6 exists.
 - The worker is stopped.
 
 1. Run `npx memindex stop`. The port is free.
@@ -859,17 +781,16 @@ Preconditions:
 
 Postconditions:
 - The viewer shows the restored data.
-- To restore from an export file instead, follow section 11.3.
+- To restore from an export file instead, follow section 10.3.
 
-## 12. Source
+## 11. Source
 
 | Section | Repository paths |
 |---|---|
-| 3 | `src/ui/viewer/`, `src/ui/tv.html`, `src/ui/viewer-template.html`, `src/services/worker/http/routes/ViewerRoutes.ts`, `src/server/runtime/ServerViewerRoutes.ts`, `src/shared/worker-auth.ts` |
+| 3 | `src/ui/viewer/`, `src/ui/tv.html`, `src/ui/viewer-template.html`, `src/services/worker/http/routes/ViewerRoutes.ts`, `src/shared/worker-auth.ts` |
 | 4 | `src/services/import/`, `src/services/transcripts/`, `src/services/worker/http/routes/DataRoutes.ts`, `docs/transcript-watch.example.json` |
 | 5 | `src/supervisor/`, `src/services/worker-service.ts`, `src/services/worker-shutdown.ts`, `src/services/worker-spawner.ts`, `src/shared/worker-utils.ts`, `src/shared/worker-standby.ts`, `src/shared/worker-spawn-gate.ts`, `src/shared/hook-spool.ts`, `src/shared/hook-constants.ts`, `src/services/server/Server.ts` |
 | 6 | `src/services/telemetry/`, `src/npx-cli/commands/telemetry.ts` |
 | 7 | `src/npx-cli/commands/doctor.ts`, `src/services/worker/dependency-preflight.ts`, `src/shared/dependency-health.ts`, `src/services/worker/http/routes/SettingsRoutes.ts` |
 | 8 | `src/sdk/`, `src/core/schemas/`, `package.json` |
 | 9 | `src/shared/paths.ts` and the modules that name the files in section 9.2 |
-| 10 | `docker-compose.yml`, `docker/memindex/`, `docker/docker-compose.e2e.yml`, `docker/e2e/server-e2e.mjs`, `scripts/e2e-server-docker.sh` |

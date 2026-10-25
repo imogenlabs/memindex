@@ -1,11 +1,5 @@
 import { styleText } from 'node:util';
-import { readFlatSettings } from '../utils/settings.js';
 import {
-  runServerRestartCommand,
-  runServerStartCommand,
-  runServerStatusCommand,
-  runServerStopCommand,
-  runServerWorkerStartCommand,
   runRestartCommand,
   runServerApiKeyCommand,
   runStartCommand,
@@ -14,8 +8,7 @@ import {
 } from './runtime.js';
 
 function printServerUsage(): void {
-  console.error(`Usage: ${styleText('bold', 'npx memindex server <command>')}`);
-  console.error('Commands: start, stop, restart, status, api-key create|list|revoke, keys rotate, worker start, jobs status|failed|retry|cancel');
+  console.error(`Usage: ${styleText('bold', 'npx memindex server api-key create|list|revoke')}`);
 }
 
 function runWorkerLifecycleCommand(command: string): boolean {
@@ -37,36 +30,8 @@ function runWorkerLifecycleCommand(command: string): boolean {
   }
 }
 
-function runServerLifecycleCommand(command: string): boolean {
-  switch (command) {
-    case 'start':
-      runServerStartCommand();
-      return true;
-    case 'stop':
-      runServerStopCommand();
-      return true;
-    case 'restart':
-      runServerRestartCommand();
-      return true;
-    case 'status':
-      runServerStatusCommand();
-      return true;
-    default:
-      return false;
-  }
-}
-
 export async function runServerCommand(argv: string[] = []): Promise<void> {
   const subCommand = argv[0]?.toLowerCase();
-
-  if (!subCommand) {
-    printServerUsage();
-    process.exit(1);
-  }
-
-  if (runServerLifecycleCommand(subCommand)) {
-    return;
-  }
 
   if (subCommand === 'api-key') {
     const apiKeyCommand = argv[1]?.toLowerCase();
@@ -79,156 +44,11 @@ export async function runServerCommand(argv: string[] = []): Promise<void> {
     process.exit(1);
   }
 
-  if (subCommand === 'worker') {
-    const workerCommand = argv[1]?.toLowerCase();
-    if (workerCommand === 'start') {
-      runServerWorkerStartCommand();
-      return;
-    }
-    console.error(styleText('red', `Unknown server worker subcommand: ${workerCommand ?? '(none)'}`));
-    console.error('Usage: npx memindex server worker start');
-    process.exit(1);
+  if (subCommand) {
+    console.error(styleText('red', `Unknown server command: ${subCommand}`));
   }
-
-  if (subCommand === 'keys') {
-    const keysCommand = argv[1]?.toLowerCase();
-    if (keysCommand === 'rotate') {
-      await runServerKeysRotateCommand();
-      return;
-    }
-    console.error(styleText('red', `Unknown server keys subcommand: ${keysCommand ?? '(none)'}`));
-    console.error('Usage: npx memindex server keys rotate');
-    process.exit(1);
-  }
-
-  if (subCommand === 'jobs') {
-    const { runServerJobsCommand } = await import('./server-jobs.js');
-    await runServerJobsCommand(argv.slice(1));
-    return;
-  }
-
-  console.error(styleText('red', `Unknown server command: ${subCommand}`));
   printServerUsage();
   process.exit(1);
-}
-
-async function runServerKeysRotateCommand(): Promise<void> {
-  if (!process.env.MEMINDEX_SERVER_DATABASE_URL) {
-    console.error(styleText('red', 'Cannot rotate server API key: MEMINDEX_SERVER_DATABASE_URL is not set.'));
-    console.error('Configure Postgres first, then re-run this command.');
-    process.exit(1);
-  }
-  const { rotateServerApiKey, revokeServerApiKey, persistServerSettings, readServerKeyRotationState } = await import(
-    '../../services/hooks/server-bootstrap.js'
-  );
-  const { USER_SETTINGS_PATH: settingsPath } = await import('../../shared/paths.js');
-
-  let state = readServerKeyRotationState(null);
-  try {
-    state = readServerKeyRotationState(readFlatSettings(settingsPath));
-  } catch {
-  }
-  const { pendingRevocationKeyId, currentApiKey, currentProjectId } = state;
-
-  if (pendingRevocationKeyId) {
-    if (!currentApiKey || !currentProjectId) {
-      console.error(styleText('red', 'Cannot resume rotation: the pending retry marker has no current credential.'));
-      console.error('Repair or restore settings.json before rotating again.');
-      process.exit(1);
-    }
-    try {
-      await revokeServerApiKey(pendingRevocationKeyId);
-    } catch {
-      console.error(styleText('red', 'Cannot finish the pending rotation: the previous API key could not be revoked.'));
-      console.error('The current API key remains active and is still recorded in settings.json. Retry after confirming Postgres is available.');
-      process.exit(1);
-    }
-    if (!persistServerSettings(settingsPath, { apiKey: currentApiKey, projectId: currentProjectId })) {
-      console.error(styleText('red', 'The previous API key was revoked, but the retry marker could not be removed from settings.json.'));
-      console.error('Repair settings.json before rotating again.');
-      process.exit(1);
-    }
-    console.log(JSON.stringify({
-      rotated: true,
-      retryResolved: true,
-      settingsPath,
-    }, null, 2));
-    return;
-  }
-
-  let previousApiKeyId: string | null = null;
-  if (currentApiKey) {
-    try {
-      previousApiKeyId = await lookupApiKeyIdByPlaintext(currentApiKey);
-    } catch {
-    }
-  }
-
-  let result: Awaited<ReturnType<typeof rotateServerApiKey>>;
-  let settingsPersisted = false;
-  try {
-    result = await rotateServerApiKey({
-      previousApiKeyId,
-      beforeRevoke: next => {
-        if (!persistServerSettings(settingsPath, {
-          apiKey: next.rawKey,
-          projectId: next.projectId,
-          previousApiKeyId,
-        })) {
-          throw new Error('settings.json could not be updated');
-        }
-        settingsPersisted = true;
-      },
-    });
-  } catch {
-    if (settingsPersisted) {
-      console.error(styleText('red', 'A new API key was saved, but revoking the previous key failed.'));
-      console.error('Retry the rotation after confirming Postgres is available.');
-    } else {
-      console.error(styleText('red', 'Cannot rotate: settings.json was not updated, so the existing API key remains active.'));
-      console.error('Repair or restore the file, then re-run this command.');
-    }
-    process.exit(1);
-  }
-  let cleanupPersisted = false;
-  try {
-    cleanupPersisted = persistServerSettings(settingsPath, {
-      apiKey: result.rawKey,
-      projectId: result.projectId,
-    });
-  } catch {
-    cleanupPersisted = false;
-  }
-  if (!cleanupPersisted) {
-    console.error(styleText('red', 'The new API key is active, but its cleanup marker could not be removed from settings.json.'));
-    console.error('Repair settings.json and retry; the existing pending marker will be resolved without minting another key.');
-    process.exit(1);
-  }
-  console.log(JSON.stringify({
-    rotated: true,
-    apiKeyId: result.apiKeyId,
-    teamId: result.teamId,
-    projectId: result.projectId,
-    settingsPath,
-  }, null, 2));
-}
-
-async function lookupApiKeyIdByPlaintext(rawKey: string): Promise<string | null> {
-  const { createPostgresPool } = await import('../../storage/postgres/pool.js');
-  const { parsePostgresConfig } = await import('../../storage/postgres/config.js');
-  const { hashApiKey } = await import('../../services/hooks/server-bootstrap.js');
-  const config = parsePostgresConfig({ requireDatabaseUrl: true });
-  if (!config) return null;
-  const pool = createPostgresPool(config);
-  try {
-    const result = await pool.query<{ id: string }>(
-      'SELECT id FROM api_keys WHERE key_hash = $1 LIMIT 1',
-      [hashApiKey(rawKey)],
-    );
-    return result.rows[0]?.id ?? null;
-  } finally {
-    await pool.end().catch(() => undefined);
-  }
 }
 
 export function runWorkerAliasCommand(argv: string[] = []): void {

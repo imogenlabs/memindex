@@ -69,7 +69,6 @@ let runtimeChoice: 'worker' | 'server' = 'server';
 let hostOffers = 0;
 let initialHosts: string[] = [];
 let taskBatches = 0;
-let bootstrapCalls = 0;
 let httpCalls = 0;
 let piCalls = 0;
 let piResult = 0;
@@ -94,14 +93,6 @@ mock.module('@clack/prompts', () => ({
 }));
 mock.module('../../src/npx-cli/banner.js', () => ({ ...banner, playBanner: async () => {} }));
 mock.module('../../src/shared/worker-spawn-gate.js', () => ({ ...spawnGate, holdSpawnLock: async () => () => {} }));
-mock.module('../../src/services/hooks/server-bootstrap.js', () => ({
-  bootstrapServerApiKey: async () => {
-    bootstrapCalls++;
-    return { rawKey: 'owned-test-key', projectId: 'owned-test-project', apiKeyId: 'owned-test-id' };
-  },
-  revokeServerApiKey: async () => { throw new Error('Unexpected server-key revocation'); },
-  persistServerSettings: () => true,
-}));
 mock.module('../../src/services/integrations/PiInstaller.js', () => ({
   installPiExtension: () => { piCalls++; return piResult; },
 }));
@@ -126,7 +117,7 @@ beforeEach(() => {
   for (const root of [piDir, dshDir]) { rmSync(root, { recursive: true, force: true }); mkdirSync(root, { recursive: true }); }
   rmSync(join(bin, 'claude'), { force: true });
   selectedHosts = ['pi', 'dsh']; runtimeChoice = 'server';
-  hostOffers = 0; taskBatches = 0; bootstrapCalls = 0; httpCalls = 0;
+  hostOffers = 0; taskBatches = 0; httpCalls = 0;
   piCalls = 0; piResult = 0; dshResult = 0; profiles = []; initialHosts = [];
   lines.length = 0; loadSettings.mockClear(); exit.mockClear();
   original = Buffer.from(JSON.stringify({
@@ -166,7 +157,6 @@ afterAll(() => {
 function expectUnchangedServerBoundary(): void {
   expect(readFileSync(settingsPath)).toEqual(original);
   expect(statSync(settingsPath).mode & 0o7777).toBe(0o600);
-  expect(bootstrapCalls).toBe(0);
   expect(httpCalls).toBe(0);
   expect(taskBatches).toBe(0);
   expect(piCalls).toBe(0);
@@ -200,7 +190,7 @@ describe('combined public installer runtime boundary', () => {
     expect(saved.env.MEMINDEX_PROVIDER).toBe('openrouter');
     expect(saved.env.MEMINDEX_OPENROUTER_API_KEY).toBe('owned-personal-provider-key');
     expect(saved.env.MEMINDEX_SERVER_API_KEY).toBe('keep-server-key');
-    expect(bootstrapCalls).toBe(0); expect(httpCalls).toBe(0); expect(taskBatches).toBe(1);
+    expect(httpCalls).toBe(0); expect(taskBatches).toBe(1);
   });
   it('retains server setup for a supported host', async () => {
     await expect(runInstallCommand({ ide: 'opencode', runtime: 'server-beta', provider: 'claude', serverUrl: 'http://127.0.0.1:38879' }))
@@ -209,7 +199,7 @@ describe('combined public installer runtime boundary', () => {
     expect(saved.env.MEMINDEX_RUNTIME).toBe('server');
     expect(saved.env.MEMINDEX_SERVER_URL).toBe('http://127.0.0.1:38879');
     expect(saved.env.MEMINDEX_PROVIDER).toBe('openrouter');
-    expect(bootstrapCalls).toBe(1); expect(httpCalls).toBe(0);
+    expect(httpCalls).toBe(0);
   });
 });
 describe.skipIf(process.platform === 'win32')('real Pi+DSH detection and public selection', () => {

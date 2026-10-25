@@ -23,21 +23,13 @@ describe('npx CLI server namespace', () => {
     expect(serverSource).toContain('runStatusCommand()');
   });
 
-  it('routes server lifecycle commands and falls through to a nonzero failure for unknown commands', () => {
-    expect(serverSource).toContain('runServerLifecycleCommand(subCommand)');
-    expect(serverSource).toContain('runServerStartCommand()');
-    expect(serverSource).toContain('runServerStopCommand()');
-    expect(serverSource).toContain('runServerRestartCommand()');
-    expect(serverSource).toContain('runServerStatusCommand()');
-    expect(serverSource).toContain("process.exit(1)");
+  it('offers only local API key management under the server namespace, and fails nonzero for anything else', () => {
     expect(serverSource).toContain('runServerApiKeyCommand(argv.slice(1))');
-    expect(serverSource).not.toContain('runServerLogsCommand');
-    expect(serverSource).not.toContain("'logs'");
-    expect(serverSource).not.toContain("'doctor'");
-    expect(serverSource).not.toContain("'migrate'");
+    expect(serverSource).toContain("process.exit(1)");
+    for (const gone of ['runServerStartCommand', 'runServerStopCommand', 'runServerRestartCommand', 'runServerStatusCommand', 'runServerWorkerStartCommand', "'jobs'", "'keys'", "'logs'", "'doctor'", "'migrate'"]) {
+      expect(serverSource).not.toContain(gone);
+    }
   });
-
-
 
   it('advertises Codex, grok-bot, and host observer installs in help text', () => {
     expect(indexSource).toContain('claude|codex|gemini|openrouter|host');
@@ -53,15 +45,12 @@ describe('npx CLI server namespace', () => {
 
   it('normalizes direct worker-service server invocations', () => {
     expect(workerServiceSource).toContain("rawCommand === 'server'");
-    expect(workerServiceSource).toContain('lifecycleCommands.has(maybeSubCommand)');
-    expect(workerServiceSource).toContain('command: `server-${maybeSubCommand}`');
-    expect(workerServiceSource).toContain("case 'server-start'");
-    expect(workerServiceSource).toContain('runServerServiceCli(command.slice');
-    expect(workerServiceSource).toContain('serverCommands.has(maybeSubCommand)');
     expect(workerServiceSource).toContain("case 'server-api-key'");
     expect(workerServiceSource).toContain('runServerApiKeyCli(commandArgs)');
     expect(workerServiceSource).toContain("case 'server-help'");
     expect(workerServiceSource).toContain("case 'worker-help'");
+    expect(workerServiceSource).not.toContain('runServerServiceCli');
+    expect(workerServiceSource).not.toContain("case 'server-start'");
     expect(workerServiceSource).not.toContain('command: maybeSubCommand ??');
   });
 });

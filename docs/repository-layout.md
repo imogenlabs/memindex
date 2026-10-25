@@ -20,7 +20,7 @@ This document lists the folders of `src/` and the top-level packages. The [repos
 | `cli/`, `npx-cli/` | The `memindex` command and the installer. See [cli.md](cli.md). |
 | `services/worker/` | The local worker, its HTTP routes and the providers. See [worker-api.md](worker-api.md). |
 | `services/sqlite/`, `storage/` | The database layer. |
-| `server/` | The server runtime. See [server.md](server.md). |
+| `server/` | The local REST API's sign-in, request guards and routes. |
 | `servers/` | The MCP server and related stdio servers. See [mcp-tools.md](mcp-tools.md). |
 | `hooks/`, `services/hooks/` | The code that the agent hooks run. See [hooks-and-integrations.md](hooks-and-integrations.md). |
 | `integrations/`, `services/integrations/` | The installers and adapters for each agent. |

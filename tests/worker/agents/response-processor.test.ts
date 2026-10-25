@@ -28,7 +28,6 @@ afterAll(() => {
 function mockSettingsDefaults(): Record<string, string> {
   return {
     MEMINDEX_FOLDER_CLAUDEMD_ENABLED: mockFolderClaudeMdEnabled,
-    MEMINDEX_QUEUE_ENGINE: 'sqlite',
     MEMINDEX_WELCOME_HINT_ENABLED: 'true',
     MEMINDEX_WORKER_PORT: '38777',
     ...extraMockSettings,

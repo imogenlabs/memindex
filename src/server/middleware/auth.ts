@@ -1,5 +1,4 @@
 import type { Database } from 'bun:sqlite';
-import type { TeamRole } from '../auth/permissions.js';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { verifyServerApiKey } from '../auth/sqlite-api-key-service.js';
 import {
@@ -17,7 +16,7 @@ export interface AuthContext {
   scopes: string[];
   apiKeyId: string | null;
   mode: 'api-key' | 'local-dev';
-  role?: TeamRole | null;
+  role?: string | null;
 }
 
 declare module 'express-serve-static-core' {

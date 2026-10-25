@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document describes the checks that protect the local worker from web pages and other processes on the same computer. It does not describe the server runtime. See [server.md](server.md).
+This document describes the checks that protect the local worker from web pages and other processes on the same computer. It does not describe MemIndex hosting.
 
 ## 2. Terms used in this document
 

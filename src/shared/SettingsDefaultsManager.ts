@@ -194,12 +194,6 @@ export interface SettingsDefaults {
   MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: string;
   MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: string;
   MEMINDEX_TV_TOKEN: string;
-  MEMINDEX_QUEUE_ENGINE: string;
-  MEMINDEX_REDIS_URL: string;
-  MEMINDEX_REDIS_HOST: string;
-  MEMINDEX_REDIS_PORT: string;
-  MEMINDEX_REDIS_MODE: string;
-  MEMINDEX_QUEUE_REDIS_PREFIX: string;
   MEMINDEX_AUTH_MODE: string;
   MEMINDEX_RUNTIME: string;
   MEMINDEX_SERVER_URL: string;
@@ -357,12 +351,6 @@ export class SettingsDefaultsManager {
     MEMINDEX_LLM_STREAM_IDLE_TIMEOUT_MS: '90000',
     MEMINDEX_FIELD_OPTIMIZE_TIMEOUT_MS: String(DEFAULT_LLM_TIMEOUT_MS),
     MEMINDEX_TV_TOKEN: '',
-    MEMINDEX_QUEUE_ENGINE: 'sqlite',
-    MEMINDEX_REDIS_URL: '',
-    MEMINDEX_REDIS_HOST: '127.0.0.1',
-    MEMINDEX_REDIS_PORT: '6379',
-    MEMINDEX_REDIS_MODE: 'external',
-    MEMINDEX_QUEUE_REDIS_PREFIX: `memindex_${process.env.MEMINDEX_WORKER_PORT ?? String(38700 + ((process.getuid?.() ?? 77) % 100))}`,
     MEMINDEX_AUTH_MODE: 'api-key',
     MEMINDEX_RUNTIME: 'worker',
     MEMINDEX_SERVER_URL: `http://127.0.0.1:${process.env.MEMINDEX_SERVER_PORT ?? String(38877 + ((process.getuid?.() ?? 77) % 100))}`,

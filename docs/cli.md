@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document describes the 30 commands of the `memindex` program. It gives the syntax, parameters, behavior, output, errors, side effects and security facts of each command. It does not describe the worker HTTP routes, the settings keys, the hook payloads or the server routes. Read [worker-api.md](worker-api.md), [settings.md](settings.md), [hooks-and-integrations.md](hooks-and-integrations.md) and [server-api.md](server-api.md) for those.
+This document describes the 30 commands of the `memindex` program. It gives the syntax, parameters, behavior, output, errors, side effects and security facts of each command. It does not describe the worker HTTP routes, the settings keys, the hook payloads or the server routes. Read [worker-api.md](worker-api.md), [settings.md](settings.md), and [hooks-and-integrations.md](hooks-and-integrations.md) for those.
 
 ## 2. Terms used in this document
 
@@ -21,8 +21,7 @@ This document describes the 30 commands of the `memindex` program. It gives the 
 | session | One run of an agent in one project. |
 | project | The name MemIndex files observations under. It is derived from a folder or a git repository. |
 | worker | The local background process that stores observations and answers search on this computer. |
-| server | The shared MemIndex runtime that stores observations for a team in Postgres behind API keys. |
-| team | A group of people that share one server. Every API key belongs to a team. |
+| server | MemIndex hosting: the shared copy of your memory that your machines connect to with an account key. |
 | API key | A secret that starts with `mi_`. It authorizes a hook or a tool against a server. |
 | runtime | The storage mode of an install: `worker` (local) or `server` (shared). |
 | provider | The model service that writes observations from raw events. |
@@ -32,7 +31,6 @@ This document describes the 30 commands of the `memindex` program. It gives the 
 | data directory | The folder `~/.memindex`, or the folder set by `MEMINDEX_DATA_DIR`. |
 | vector index | The search index that finds observations by meaning. It is stored in the data directory. |
 | MCP | Model Context Protocol, the protocol editors use to call tools. |
-| Postgres | The database a server uses. |
 
 ## 3. How the command runs
 
@@ -99,7 +97,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `doctor` | Check the install and the runtime. | 5.11 |
 | `prune` | Delete superseded plugin versions from the cache. | 5.12 |
 | `telemetry` | Show, enable or disable anonymous usage analytics. | 5.13 |
-| `server` | Run the server runtime and its operator tools. | 5.14 |
+| `server` | Manage the API keys of the local worker's REST API. | 5.14 |
 | `worker` | Alias for `start`, `stop`, `restart` and `status`. | 5.15 |
 | `search` | Search observations from the terminal. | 5.16 |
 | `mcp` | Run the stdio MCP search server. | 5.17 |
@@ -156,7 +154,7 @@ The command ignores unknown options. `--provider host` sets up the host editor o
 2. On a terminal, show the banner. Ask "Overwrite existing installation?" when an install exists.
 3. Select integrations: the `--ide` value, a prompt on a terminal, or `claude-code` without a terminal.
 4. Select the runtime from `--runtime` or a prompt. Without a terminal and without `--runtime`, use `worker`.
-5. For `--runtime server`, save the runtime and the server URL. Print the `docker compose up -d postgres valkey memindex-server memindex-worker` command. The command does not run it. Provision a hook API key only when `MEMINDEX_SERVER_DATABASE_URL` is set.
+5. For `--runtime server`, save the runtime and the server URL (default `https://memindex.ai`). Print where to put the account key and project id from the hosting welcome email.
 6. Stop a running worker so that it does not outlive the file overwrite. When another process holds the worker port, the command prints a warning and continues.
 7. Copy the plugin to the plugin directory and to the versioned cache. Register the marketplace and the plugin. Set `enabledPlugins["memindex@memindex"]` to `true` in Claude Code settings.
 8. Check Bun and uv and install them when missing. Install the plugin dependencies. Download the tree-sitter command-line tool. A failure of the download prints a warning only.
@@ -314,7 +312,7 @@ npx memindex uninstall
 
 1. On a terminal, ask "Are you sure you want to uninstall memindex?" (default no). When nothing is installed and no terminal is attached, print "Nothing to do." and stop.
 2. Stop the worker. Wait 10 seconds at most. A worker that stays alive is named by process id, and the cleanup continues.
-3. When the saved runtime is `server`, print `docker compose down -v --remove-orphans` for the bundled stack. The command does not run it. Remove `MEMINDEX_RUNTIME`, `MEMINDEX_SERVER_URL`, `MEMINDEX_SERVER_API_KEY`, `MEMINDEX_SERVER_PROJECT_ID` and `MEMINDEX_SERVER_PREVIOUS_API_KEY_ID` from `settings.json` in the data directory.
+3. When the saved runtime is `server`, remove `MEMINDEX_RUNTIME`, `MEMINDEX_SERVER_URL`, `MEMINDEX_SERVER_API_KEY`, `MEMINDEX_SERVER_PROJECT_ID` and `MEMINDEX_SERVER_PREVIOUS_API_KEY_ID` from `settings.json` in the data directory.
 4. Remove the DeepSeek Harness plugin. When this fails, keep the marketplace directory and set exit code 1.
 5. Remove the marketplace directory, the plugin cache, the marketplace registration and the plugin registration.
 6. Remove `enabledPlugins["memindex@memindex"]` from Claude Code settings. Remove `env.CLAUDE_CODE_DISABLE_AUTO_MEMORY` when its value is `1`.
@@ -726,27 +724,23 @@ Result: `Telemetry disabled.`
 
 **Name:** `server`
 
-**Synopsis:** Runs the server runtime and its operator tools.
+**Synopsis:** Manages the API keys of the local worker's REST API.
 
 **Syntax:**
 
 ```
-npx memindex server start|stop|restart|status
 npx memindex server api-key create|list|revoke ...
-npx memindex server keys rotate
-npx memindex server worker start
-npx memindex server jobs status|failed|retry|cancel ...
 ```
 
 **Parameters:**
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| subcommand | string | Yes | None | One of `start`, `stop`, `restart`, `status`, `api-key`, `keys`, `worker`, `jobs`. |
+| subcommand | string | Yes | None | `api-key`. |
 
-**Behavior:** Dispatch to the subcommand entries 5.14.1 to 5.14.5.
+**Behavior:** Dispatch to `api-key`, described below.
 
-**Output:** See each subcommand.
+**Output:** See the subcommand.
 
 **Errors:**
 
@@ -755,65 +749,15 @@ npx memindex server jobs status|failed|retry|cancel ...
 | No subcommand | Usage text. Exit 1. |
 | Unknown subcommand | `Unknown server command: <name>` and usage. Exit 1. |
 
-**Side effects:** See each subcommand.
+**Side effects:** See the subcommand.
 
-**Security:** The subcommands run on the host of the server. `keys`, `jobs` and `worker` use `MEMINDEX_SERVER_DATABASE_URL`.
+**Security:** The subcommand runs on this computer and opens its local database.
 
-**Example:** `npx memindex server status`
+**Example:** `npx memindex server api-key list`
 
-**Related:** [server.md](server.md), [server-api.md](server-api.md).
+**Related:** None.
 
-#### 5.14.1 server start, stop, restart, status
-
-**Name:** `server start`, `server stop`, `server restart`, `server status`
-
-**Synopsis:** Control the server service process.
-
-**Syntax:**
-
-```
-npx memindex server start
-npx memindex server stop
-npx memindex server restart
-npx memindex server status
-```
-
-**Parameters:** None.
-
-**Behavior:**
-
-1. `start`: when a server already runs, print its status JSON. Otherwise run the server in the foreground and block until a signal arrives.
-2. `stop`: read the process id file, signal the process, and wait for it to exit.
-3. `restart`: run `stop`, then start the server detached.
-4. `status`: print the saved process facts.
-
-The command `npx memindex server start` does not pass `--daemon`. To run the server in the background, run `restart`, or run `start` under a service manager.
-
-**Output:**
-
-| Subcommand | Output |
-|---|---|
-| `start` (already running) | `{"status":"ready","runtime":...,"pid":...,"port":...}` |
-| `stop` | `Server stopped` or `Server is not running` |
-| `status` | `Server is running` with `PID`, `Port`, `Runtime`, `Started`, or `Server is not running` |
-
-**Errors:**
-
-| Condition | Result |
-|---|---|
-| Server script not found | `Server script not found at: <path>`. Exit 1. |
-| Process still alive after `stop` | `Server PID <n> did not exit; leaving its PID file in place.` Exit 1. |
-| Plugin not installed, Bun missing | As in 5.7. Exit 1. |
-
-**Side effects:** Starts or ends the server process. Writes or removes three hidden state files in the data directory. Their names begin with `.server-`.
-
-**Security:** None beyond section 5.14.
-
-**Example:** `npx memindex server status` prints `Server is not running`.
-
-**Related:** 5.14.
-
-#### 5.14.2 server api-key
+**Subcommand:** `server api-key`
 
 **Name:** `server api-key`
 
@@ -861,7 +805,7 @@ npx memindex server api-key revoke <id>
 
 **Side effects:** Writes the table of API keys and the audit log in `memindex.db`.
 
-**Security:** The command shows the full key once, at creation. The database stores only a hash. `list` never prints a secret. Keys for a Postgres-backed server are not managed here. See [server-api.md](server-api.md).
+**Security:** The command shows the full key once, at creation. The database stores only a hash. `list` never prints a secret. Keys for MemIndex hosting are not managed here; they come with your hosting account.
 
 **WARNING:** You MUST copy the key from the `create` output. The command cannot show it again.
 
@@ -871,148 +815,6 @@ npx memindex server api-key revoke <id>
 npx memindex server api-key create --name ci --scope memories:read
 ```
 
-**Related:** 5.14.3.
-
-#### 5.14.3 server keys rotate
-
-**Name:** `server keys rotate`
-
-**Synopsis:** Swaps the hook key saved in settings for a new key from the server database.
-
-**Syntax:**
-
-```
-npx memindex server keys rotate
-```
-
-**Parameters:** None. The environment variable `MEMINDEX_SERVER_DATABASE_URL` MUST be set.
-
-**Behavior:**
-
-1. Read the saved key state from `settings.json` in the data directory.
-2. When an earlier rotation saved the new key but did not revoke the old key, revoke the old key now and stop. The command does not create a third key.
-3. Otherwise find the id of the current key by its hash.
-4. Create a new key in Postgres.
-5. Save the new key and project id to `settings.json`, with the old key id as a retry marker.
-6. Revoke the old key.
-7. Remove the retry marker.
-
-**Output:** JSON with `rotated: true`, `apiKeyId`, `teamId`, `projectId` and `settingsPath`. After a resumed rotation: `rotated: true`, `retryResolved: true` and `settingsPath`.
-
-**Errors:**
-
-| Condition | Result |
-|---|---|
-| `MEMINDEX_SERVER_DATABASE_URL` not set | `Cannot rotate server API key: MEMINDEX_SERVER_DATABASE_URL is not set.` Exit 1. |
-| `settings.json` is not writable | The old key stays active. Exit 1. |
-| Revoking the old key fails | The new key is saved. A message tells you to retry. Exit 1. |
-| Retry marker without a current key | `Cannot resume rotation: the pending retry marker has no current credential.` Exit 1. |
-
-**Side effects:** Writes `settings.json`. Inserts and revokes rows in the `api_keys` table in Postgres.
-
-**Security:** The old key is revoked only after the new key is saved. The command prints no key.
-
-**Example:** `MEMINDEX_SERVER_DATABASE_URL=postgres://... npx memindex server keys rotate`
-
-**Related:** 5.14.2.
-
-#### 5.14.4 server worker start
-
-**Name:** `server worker start`
-
-**Synopsis:** Starts the generation worker without an HTTP listener.
-
-**Syntax:**
-
-```
-npx memindex server worker start
-```
-
-**Parameters:** None.
-
-**Behavior:**
-
-1. Run the server script with the arguments `worker start`.
-2. Start the queue workers against the same Postgres and queue as the server. Run in the foreground.
-
-Use this command to scale job processing in a container stack.
-
-**Output:** The worker log. The command prints no result line.
-
-**Errors:**
-
-| Condition | Result |
-|---|---|
-| Subcommand other than `start` | `Unknown server worker subcommand: <name>`. Exit 1. |
-| Plugin, Bun or server script missing | As in 5.14.1. Exit 1. |
-
-**Side effects:** Reads and writes job rows in Postgres.
-
-**Security:** Uses `MEMINDEX_SERVER_DATABASE_URL`.
-
-**Example:** `npx memindex server worker start`
-
-**Related:** 5.14.5.
-
-#### 5.14.5 server jobs
-
-**Name:** `server jobs`
-
-**Synopsis:** Lists, retries and cancels observation generation jobs in Postgres.
-
-**Syntax:**
-
-```
-npx memindex server jobs status [--team <id>] [--project <id>]
-npx memindex server jobs failed [--limit <n>] [--team <id>] [--project <id>]
-npx memindex server jobs retry <id> [--team <id>] [--project <id>]
-npx memindex server jobs cancel <id> [--team <id>] [--project <id>]
-```
-
-**Parameters:**
-
-| Name | Type | Required | Default | Constraints |
-|---|---|---|---|---|
-| subcommand | string | Yes | None | `status`, `failed`, `retry`, `cancel`. |
-| `<id>` | string | Yes (`retry`, `cancel`) | None | A job id. |
-| `--team` | string | No | None | Filter by team id. |
-| `--project` | string | No | None | Filter by project id. |
-| `--limit` | integer | No | 20 | `failed` only. A value that is not a positive integer uses 20. |
-
-**Behavior:**
-
-1. `MEMINDEX_SERVER_DATABASE_URL` MUST be set.
-2. Without `--team` and `--project`, the environment variable `MEMINDEX_SERVER_ADMIN` MUST be `1`.
-3. `status`: count jobs by status in Postgres and in the queue, and report differences.
-4. `failed`: list the newest failed jobs.
-5. `retry`: put a failed or cancelled job back in the queue and add 1 to its retry count. A queued job is not changed. A job in progress is refused.
-6. `cancel`: mark a queued, in-progress or failed job cancelled and remove it from the queue. A cancelled job is not changed. A completed job is refused.
-7. `retry` and `cancel` write an entry to the audit log.
-
-**Output:** JSON. `status`: `scope`, `postgres`, `bullmq` (or `{"unavailable":true}`), `divergence`. `failed`: `scope`, `limit`, `count`, `failed` (each item: `id`, `sourceType`, `sourceId`, `teamId`, `projectId`, `attempts`, `failedAt`, `lastError`). `retry`: `id`, `action`, `outcome` (`requeued` or `noop_already_queued`), `retriedCount`. `cancel`: `id`, `action`, `outcome` (`cancelled` or `noop_already_cancelled`).
-
-**Errors:**
-
-| Condition | Result |
-|---|---|
-| `MEMINDEX_SERVER_DATABASE_URL` not set | `MEMINDEX_SERVER_DATABASE_URL is required for server jobs commands.` Exit 1. |
-| No scope and no admin variable | `Refusing to run unscoped: pass --team <id> and/or --project <id>, or set MEMINDEX_SERVER_ADMIN=1.` Exit 1. |
-| Job not found | `Generation job not found: <id>`. Exit 1. |
-| `retry` of a job in progress | `Cannot retry an in-flight job. Cancel first or wait.` Exit 1. |
-| `cancel` of a completed job | `Cannot cancel a completed job.` Exit 1. |
-| Unknown subcommand | Usage text. Exit 1. |
-
-**Side effects:** Updates rows in `observation_generation_jobs` and appends rows to the job event table and the audit log in Postgres. Re-publishes or removes the job in the queue when the queue is reachable.
-
-**Security:** The command connects to Postgres directly and bypasses the HTTP API. The admin variable makes an unscoped run an explicit choice.
-
-**Example:**
-
-```
-MEMINDEX_SERVER_DATABASE_URL=postgres://... npx memindex server jobs failed --team team_123 --limit 5
-```
-
-**Related:** 5.14.4.
 
 ### 5.15 worker
 
@@ -1909,7 +1711,7 @@ npx memindex sync disconnect
 | 5.11 | `src/npx-cli/commands/doctor.ts` |
 | 5.12 | `src/npx-cli/commands/prune.ts`, `src/npx-cli/utils/prune-cache.ts` |
 | 5.13 | `src/npx-cli/commands/telemetry.ts`, `src/services/telemetry/consent.ts` |
-| 5.14 | `src/npx-cli/commands/server.ts`, `src/npx-cli/commands/server-jobs.ts`, `src/server/runtime/ServerService.ts`, `src/server/auth/sqlite-api-key-service.ts` |
+| 5.14 | `src/npx-cli/commands/server.ts`, `src/server/auth/sqlite-api-key-service.ts` |
 | 5.16, 5.17 | `src/npx-cli/commands/runtime.ts` |
 | 5.18 | `src/cli/hook-command.ts`, `src/cli/handlers/index.ts`, `src/cli/adapters/index.ts` |
 | 5.19, 5.20, 5.21 | `src/services/infrastructure/WorktreeAdoption.ts`, `src/services/infrastructure/ProjectMerge.ts`, `src/services/infrastructure/CleanupV12_4_3.ts`, `src/services/worker-service.ts` |

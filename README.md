@@ -89,7 +89,6 @@ The [MemIndex product docs](https://memindex.ai/docs) are maintained separately.
 - `.github/` — CI, npm release and Windows workflows, issue forms, the pull request template, Dependabot and release-note settings.
 - `.grok-plugin/` — Grok Bot plugin manifest pointing to its skills and search configuration.
 - `.qoder-plugin/` — Qoder plugin manifest pointing to shared hooks, skills and search configuration.
-- `docker/` — Container build and startup scripts plus server end-to-end checks.
 - `docs/` — MemIndex operating guides, integration notes and implementation decisions.
 - `fixtures/` — OpenCode MCP configuration fixture consumed by installer tests.
 - `integrations/` — Agent integration packages and their manifests, installers, skills, tests and required notices.
@@ -116,8 +115,7 @@ Root files are kept for these purposes:
 - `LICENSE` and `NOTICE` — License terms and required attribution.
 - `package.json` and `package-lock.json` — Package metadata, commands and pinned dependencies.
 - `tsconfig.json`, `bunfig.toml` and `vitest.config.ts` — Compiler and test runner configuration.
-- `docker-compose.yml` — Local server container stack; test overlays live in `docker/`.
-- `.gitignore`, `.gitattributes`, `.dockerignore` and `.npmignore` — Source, container and package file boundaries.
+- `.gitignore`, `.gitattributes` and `.npmignore` — Source and package file boundaries.
 - `.npmrc` — Package manager settings.
 
 `.git/` is Git's local metadata and `node_modules/` holds installed dependencies;

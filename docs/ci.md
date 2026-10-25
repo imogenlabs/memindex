@@ -32,8 +32,6 @@ The workflow runs on every pull request and on every push to `main`.
 | test suite (shard 1/4 to 4/4) | The unit and integration tests, split four ways. |
 | coverage floor gate | Coverage floors. See [coverage-gate.md](coverage-gate.md). |
 | tests on macOS | The full suite on a Mac runner. |
-| postgres-backed tests | The server tests against a real Postgres. |
-| server-runtime e2e (docker · pg + valkey) | The server runs in Docker with Postgres and Valkey. |
 | chroma round-trip · worker-recycle orphan gate | A Chroma round trip works. Recycling the worker leaves no orphan process. |
 | clean-room dependency closure smoke | The package works with only the dependencies that it declares. |
 | agent-cost-report skill (Python) | The tests of the Python skill. |
