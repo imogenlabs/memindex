@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { Database } from 'bun:sqlite';
 import * as paths from '../../src/npx-cli/utils/paths.js';
 import * as spawning from '../../src/shared/spawn.js';
+import * as workerUtils from '../../src/shared/worker-utils.js';
 import {
   runCleanupCommand, runExportCommand, runImportCommand, runSearchCommand,
 } from '../../src/npx-cli/commands/runtime.js';
@@ -19,6 +20,7 @@ beforeEach(() => {
   f = createCliFixture();
   restore = Object.fromEntries(Object.keys(f.env).map(key => [key, process.env[key]]));
   Object.assign(process.env, f.env);
+  workerUtils.clearPortCache();
   cwd = process.cwd();
   process.chdir(f.cwd);
   spies.push(spyOn(paths, 'npmPackageRootDirectory').mockReturnValue(repo));
@@ -29,6 +31,7 @@ afterEach(() => {
   for (const [key, value] of Object.entries(restore)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
+  workerUtils.clearPortCache();
   f.dispose();
 });
 
@@ -79,6 +82,7 @@ describe('npx-cli source handlers with real data commands', () => {
 
 describe('npx-cli search user memory', () => {
   it('encodes queries and returns matches, empty results and failures without writing data', async () => {
+    expect(workerUtils.getWorkerPort()).toBe(Number(f.env.MEMINDEX_WORKER_PORT));
     let status = 200;
     let body = JSON.stringify({ observations: [{ id: 7, title: 'a saved memory' }] });
     const requests: string[] = [];
@@ -87,6 +91,8 @@ describe('npx-cli search user memory', () => {
       return new Response(body, { status });
     } });
     process.env.MEMINDEX_WORKER_PORT = String(server.port);
+    workerUtils.clearPortCache();
+    expect(workerUtils.getWorkerPort()).toBe(server.port);
     const output: string[] = [];
     const errors: string[] = [];
     spies.push(spyOn(console, 'log').mockImplementation(value => { output.push(String(value)); }));
