@@ -45,6 +45,7 @@ const {
   ATTRIBUTION_LINE,
   CODE_FILE,
   surroundingToken,
+  WIRE_TOKENS,
 } = require('./old-name-allowlist.cjs');
 
 function walk(dir, base = dir, out = []) {
@@ -89,6 +90,7 @@ function checkTarball(tarball) {
       if (ATTRIBUTION_FILES.some((pattern) => pattern.test(file))) continue;
       for (const match of text.matchAll(OLD_NAMES)) {
         const token = surroundingToken(text, match.index, match.index + match[0].length);
+        if (WIRE_TOKENS.has(token)) continue;
         const lineStart = text.lastIndexOf('\n', match.index) + 1;
         const lineEnd = text.indexOf('\n', match.index);
         const line = text.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);

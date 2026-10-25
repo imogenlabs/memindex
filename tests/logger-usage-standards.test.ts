@@ -53,6 +53,7 @@ const EXCLUDED_PATTERNS = [
   /worker\/TimelineService\.ts$/,
   /sqlite\/project-read-keys\.ts$/,
   /servers\/checkout-search-scope\.ts$/,
+  /sync\/prompt-text-clamp\.ts$/,
   /worker\/paid-send-budget\.ts$/,
   /servers\/corpus-worker-stream\.ts$/,
   /servers\/worker-restart\.ts$/,

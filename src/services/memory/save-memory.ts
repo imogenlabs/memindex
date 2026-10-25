@@ -39,6 +39,7 @@ function persistMemory(dbManager: DatabaseManager, defaultProject: string, input
   };
   const result = store.storeObservation(sessionId, project, observation, 0, 0);
   logger.info('HTTP', 'Manual observation saved', { id: result.id, project, title: observation.title });
+  dbManager.getCloudSync()?.notify();
   if (!result.mergedIntoExisting) dbManager.getChromaSync()?.syncObservation(result.id, sessionId, project, observation, 0, result.createdAtEpoch, platformSource).catch(error => {
       logger.error('CHROMA', 'Manual memory sync failed', { id: result.id }, error as Error);
     });

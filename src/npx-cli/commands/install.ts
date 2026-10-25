@@ -1832,6 +1832,11 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
   }
 
   const selectedProvider = await promptProvider(options);
+  const cloudSyncConfigured = [
+    getSetting('MEMINDEX_CLOUD_SYNC_TOKEN'),
+    getSetting('MEMINDEX_CLOUD_SYNC_USER_ID'),
+    getSetting('MEMINDEX_CLOUD_SYNC_HUB_URL'),
+  ].every((value) => typeof value === 'string' && value.trim().length > 0);
   if (selectedProvider === 'claude') {
     await promptClaudeModel(options);
   }
@@ -1876,6 +1881,7 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     `Plugin dir:  ${styleText('cyan', marketplaceDir)}`,
     `IDEs:        ${styleText('cyan', selectedIDEs.join(', '))}`,
   ];
+  summaryLines.push(`Cloud sync:  ${styleText('cyan', cloudSyncConfigured ? 'ON' : 'OFF (local)')}`);
   if (autoMemoryStatus === 'disabled') {
     summaryLines.push(`Auto-memory: ${styleText('cyan', 'disabled')} (CLAUDE_CODE_DISABLE_AUTO_MEMORY=1)`);
   } else if (autoMemoryStatus === 'already-disabled') {
@@ -1929,6 +1935,28 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     } catch {
       healthSpinner?.stop(`Worker not yet responding on port ${workerPort} (still starting)`);
     }
+
+    // Cloud-sync settings were present when the worker booted, so
+    // one cheap read of /api/sync/status confirms sync is really configured.
+    // Purely informational and fail-soft — a warming worker legitimately
+    // can't answer yet, and the state is always visible via the cloud-sync skill.
+    if (cloudSyncConfigured && workerReady) {
+      try {
+        const syncResponse = await fetch(`http://${workerUrlHost}:${actualPort}/api/sync/status`, {
+          signal: AbortSignal.timeout(3000),
+        });
+        if (syncResponse.ok) {
+          const sync = await syncResponse.json() as { configured?: boolean };
+          if (sync && sync.configured === false) {
+            log.warn('Cloud sync: worker has not picked up the sync settings yet — it will on its next restart.');
+          } else {
+            log.success('Cloud sync: configured — the worker is reporting sync status.');
+          }
+        }
+      } catch {
+        // [ANTI-PATTERN IGNORED]: this read-through is purely informational; a worker still warming up legitimately can't answer, and sync state stays visible via the cloud-sync skill.
+      }
+    }
   }
 
   const finalWorkerState = workerStartResult as WorkerStartResult;
@@ -1959,7 +1987,9 @@ async function runInstallCommandInner(options: InstallOptions, summary: InstallS
     `To watch them live, ${firstSuccessOpener}.`,
     ``,
     `Memory injection starts on your second session in a project.`,
-    `Your memory stays in ${styleText('cyan', '~/.memindex')} on this machine. Only the AI provider you chose sees your observations, to compress them (telemetry is separate, and off unless you say yes: npx memindex telemetry).`,
+    cloudSyncConfigured
+      ? 'Memory syncs to the sync hub you configured.'
+      : `Your memory stays in ${styleText('cyan', '~/.memindex')} on this machine. Only the AI provider you chose sees your observations, to compress them (telemetry is separate, and off unless you say yes: npx memindex telemetry).`,
     ...hostingOfferNote,
     ``,
     `${styleText('dim', `Optional: ${'/learn-codebase'} ingests a whole repo up front (~5 min)   ·   How it works: /how-it-works`)}`,

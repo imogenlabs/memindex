@@ -107,6 +107,7 @@ These aliases map to an identifier: `claude` to `claude-code`; `t3` and `t3-code
 | `adopt` | Fold merged or removed git worktrees into the parent project. | 5.19 |
 | `project` | Fold one project into another (`project merge`). | 5.20 |
 | `cleanup` | Run the one-time observer-session cleanup. | 5.21 |
+| `sync` | Keep your memory the same on every machine through MemIndex hosting. | 5.32 |
 | `import` | Copy memory from a MemIndex export file or a SQLite memory database. | 5.22 |
 | `export` | Save memory to a file that `import` reads. | 5.23 |
 | `transcript` | Watch or import session transcripts. | 5.24 |
@@ -1850,6 +1851,52 @@ The settings file is `$XDG_CONFIG_HOME/muse/settings.json`, or `~/.config/muse/s
 **Security:** Hook commands use the installed runtime paths. `PostToolBatch` is split into one observation per tool call.
 
 **Related:** [Muse Code setup](public/muse-code/setup.mdx), [verified contract and live-session checks](muse-code-contract.md), 5.1.
+
+### 5.32 sync
+
+**Name:** `sync`
+
+**Synopsis:** Turns Cloud Sync on, shows its state, or turns it off on this machine.
+
+**Syntax:**
+
+```
+npx memindex sync connect [--key <key>] [--server-url <url>]
+npx memindex sync status
+npx memindex sync disconnect
+```
+
+**Parameters:**
+
+| Name | Type | Required | Default | Constraints |
+|---|---|---|---|---|
+| `--key` | string | No | `MEMINDEX_SERVER_API_KEY` from the settings file | The account key from the welcome email. Not a read-only or single-project key. |
+| `--server-url` | string | No | `MEMINDEX_SERVER_URL` from the settings file, else `https://memindex.ai` | A MemIndex hosting address. |
+
+**Behavior:**
+
+1. `connect` asks the server whose key this is (`GET /v1/account/sync`), writes the key, the user id and the server address into the settings file, and restarts the worker. Sync starts when the worker starts.
+2. `status` asks the local worker and prints whether sync is on, whether the hub answered, and how many items wait to upload.
+3. `disconnect` blanks the three sync settings and restarts the worker. This machine keeps its own copy of the memory.
+
+**Output:** Plain sentences.
+
+**Errors:**
+
+| Condition | Result |
+|---|---|
+| No key found | Says where to put it. Exit 1. |
+| The server refuses the key (not an account key, or the account has ended) | Says so in words. Sync stays off. Exit 1. |
+| The server cannot be reached | Names the address and the reason. Exit 1. |
+| The worker is not running (`status`) | Says to start it. Exit 1. |
+
+**Side effects:** `connect` and `disconnect` write `~/.memindex/settings.json` (mode 0600) and restart the worker.
+
+**Security:** The key is stored in the settings file only. Pass `--key` only on a machine you trust, since a shell may keep it in its history; putting the key in the settings file first avoids that.
+
+**Example:** `npx memindex sync connect`
+
+**Related:** `docs/public/cloud-sync.mdx`.
 
 ## 6. Source
 

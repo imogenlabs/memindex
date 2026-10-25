@@ -28,6 +28,7 @@ beforeEach(() => {
     getSessionStore: () => store,
     getSessionById: (id: number) => store.getSessionById(id),
     getChromaSync: () => null,
+    getCloudSync: () => null,
   };
   manager = new SessionManager(dbManager);
   buffer = manager.getMessageBuffer();

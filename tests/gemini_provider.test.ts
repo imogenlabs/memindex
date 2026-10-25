@@ -147,6 +147,7 @@ describe('GeminiProvider', () => {
     mockDbManager = {
       getSessionStore: () => mockSessionStore,
       getChromaSync: () => mockChromaSync,
+      getCloudSync: () => null
     } as unknown as DatabaseManager;
 
     const mockPendingMessageStore = {

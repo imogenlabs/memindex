@@ -11,7 +11,7 @@ const configuredHost = scenario === 'ipv6-bracketed-control' ? '[::1]' : host;
 mkdirSync(process.env.MEMINDEX_DATA_DIR!, { recursive: true });
 writeFileSync(join(process.env.MEMINDEX_DATA_DIR!, 'worker-secret'), 'a'.repeat(64), { mode: 0o600, flag: 'wx' });
 const store = new SessionStore(':memory:');
-const db: any = { getSessionStore: () => store, getSessionById: (id: number) => store.getSessionById(id), getChromaSync: () => null };
+const db: any = { getSessionStore: () => store, getSessionById: (id: number) => store.getSessionById(id), getChromaSync: () => null, getCloudSync: () => null };
 const manager = new SessionManager(db);
 const broadcaster = new Proxy({}, { get: () => () => {} });
 const routes = new SessionRoutes(manager, db, {} as any, {} as any, {} as any, broadcaster as any, {} as any, {} as any) as any;

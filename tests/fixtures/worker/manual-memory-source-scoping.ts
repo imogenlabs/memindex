@@ -66,7 +66,7 @@ sync.syncObservation = (...args: Parameters<typeof realSync>) => {
 };
 const dbManager = {
   getConnection: () => store.db, getSessionStore: () => store,
-  getChromaSync: () => sync,
+  getCloudSync: () => null, getChromaSync: () => sync,
 };
 const app = express();
 app.use(express.json());

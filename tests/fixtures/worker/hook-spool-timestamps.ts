@@ -29,7 +29,8 @@ const store = new SessionStore(':memory:');
 const db = {
   getSessionStore: () => store,
   getSessionById: (id: number) => store.getSessionById(id),
-  getChromaSync: () => null, };
+  getChromaSync: () => null, getCloudSync: () => null,
+};
 const manager = new SessionManager(db as any);
 setIngestContext({ sessionManager: manager, dbManager: db as any,
   eventBroadcaster: { broadcastObservationQueued() {}, broadcastSummarizeQueued() {} } as any,
