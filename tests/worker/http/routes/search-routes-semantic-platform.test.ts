@@ -117,7 +117,7 @@ describe('/api/context/semantic platform scoping', () => {
 
       expect(search).toHaveBeenCalledWith(expect.objectContaining({
         query: LONG_QUERY,
-        type: 'observations',
+        type: ['observations', 'sessions', 'prompts'],
         project: 'semantic-platform-project',
         platformSource: 'cursor',
         format: 'json',

@@ -102,4 +102,34 @@ describe('/api/context/semantic format', () => {
     expect(context).toContain('get_observations');
     expect(context).not.toContain('NARRATIVE_BODY');
   });
+
+  it('recalls summaries and prompts, not only observations', async () => {
+    const routes = new SearchRoutes({
+      search: mock(async () => ({
+        observations: [],
+        sessions: [{ created_at: '2026-10-05T00:00:00.000Z', request: 'Weekend plans', learned: 'Morgan wants a low-key engagement, no speeches' }],
+        prompts: [{ created_at: '2026-10-06T00:00:00.000Z', prompt_text: 'Remember: Friday means no vendor calls' }],
+      })),
+    } as any);
+    const handler = captureSemanticHandler(routes);
+    const response = makeResponse();
+    handler(makeRequest({ body: { q: LONG_QUERY } }), response.res);
+    await flushAsyncHandlers();
+    const out = (response.json as any).mock.calls[0][0] as { context: string; count: number };
+    expect(out.count).toBe(2);
+    expect(out.context).toContain('Learned: Morgan wants a low-key engagement, no speeches');
+    expect(out.context).toContain('Remember: Friday means no vendor calls');
+  });
+
+  it('keeps recall under the character cap', async () => {
+    const long = 'x'.repeat(5000);
+    const rows = Array.from({ length: 10 }, (_, i) => ({ id: i, title: `T${i}`, narrative: long, created_at: '2026-10-04T00:00:00.000Z' }));
+    const routes = new SearchRoutes({ search: mock(async () => ({ observations: rows })) } as any);
+    const handler = captureSemanticHandler(routes);
+    const response = makeResponse();
+    handler(makeRequest({ body: { q: LONG_QUERY, limit: 10 } }), response.res);
+    await flushAsyncHandlers();
+    const out = (response.json as any).mock.calls[0][0] as { context: string };
+    expect(out.context.length).toBeLessThan(4600);
+  });
 });
