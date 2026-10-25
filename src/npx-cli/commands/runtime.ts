@@ -35,15 +35,6 @@ function workerServiceScriptPath(pluginRoot: string): string {
   return join(pluginRoot, 'scripts', 'worker-service.cjs');
 }
 
-function serverServiceScriptPath(pluginRoot: string): string {
-  const scriptsDir = join(pluginRoot, 'scripts');
-  const renamed = join(scriptsDir, 'server-service.cjs');
-  if (existsSync(renamed)) {
-    return renamed;
-  }
-  return join(scriptsDir, 'server-beta-service.cjs');
-}
-
 function packagePluginScriptPath(scriptName: string): string {
   return join(npmPackageRootDirectory(), 'plugin', 'scripts', scriptName);
 }
@@ -77,40 +68,6 @@ function spawnBunWorkerCommand(command: string, extraArgs: string[] = []): void 
   }
 
   spawnPlugin(bunPath, [workerScript, command, ...extraArgs], pluginRoot);
-}
-
-function spawnBunServerCommand(command: string, extraArgs: string[] = []): void {
-  const pluginRoot = pluginRootOrExit();
-  const bunPath = resolveBunOrExit();
-  const serverScript = serverServiceScriptPath(pluginRoot);
-
-  if (!existsSync(serverScript)) {
-    console.error(styleText('red', `Server script not found at: ${serverScript}`));
-    console.error('The installation may be corrupted. Try: npx memindex install');
-    process.exit(1);
-  }
-
-  spawnPlugin(bunPath, [serverScript, command, ...extraArgs], pluginRoot);
-}
-
-export function runServerStartCommand(): void {
-  spawnBunServerCommand('start');
-}
-
-export function runServerStopCommand(): void {
-  spawnBunServerCommand('stop');
-}
-
-export function runServerRestartCommand(): void {
-  spawnBunServerCommand('restart');
-}
-
-export function runServerStatusCommand(): void {
-  spawnBunServerCommand('status');
-}
-
-export function runServerWorkerStartCommand(): void {
-  spawnBunServerCommand('worker', ['start']);
 }
 
 export function runStartCommand(): void {

@@ -1,6 +1,0 @@
-node_modules/
-.git/
-logs/
-.docker-memindex-data/
-.venv
-.venv-*

@@ -19,7 +19,7 @@ We acknowledge a valid report within 48 hours. We fix confirmed problems in the 
 
 ## Scope
 
-This policy covers the MemIndex plugin and the software it ships: the hooks, the local worker, the command line, the viewer, the MCP server and the optional server runtime.
+This policy covers the MemIndex plugin and the software it ships: the hooks, the local worker, the command line, the viewer, the MCP server and the client side of MemIndex hosting.
 
 A problem in a dependency belongs to that project. Tell us as well, so that we can update.
 

@@ -1011,7 +1011,7 @@ function resolveClaudeAuthMethod(): 'subscription' | 'api-key' | 'gateway' {
   return 'subscription';
 }
 
-const DEFAULT_SERVER_RUNTIME_BASE_URL = 'http://127.0.0.1:38877';
+const DEFAULT_SERVER_RUNTIME_BASE_URL = 'https://memindex.ai';
 
 function requireSupportedRuntime(selectedIDEs: string[], runtime: RuntimeId): void {
   if (runtime === 'server' && selectedIDEs.some(id => id === 'pi' || id === 'dsh')) {
@@ -1045,7 +1045,7 @@ async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): P
     message: 'Which runtime should memindex start after install?',
     options: [
       { value: 'worker', label: 'Worker', hint: 'stable compatibility path' },
-      { value: 'server', label: 'Server (beta)', hint: 'REST V1, API keys, team-ready storage' },
+      { value: 'server', label: 'MemIndex hosting', hint: 'your memory on every machine; needs an account key' },
     ],
     initialValue: 'worker',
   });
@@ -1056,13 +1056,11 @@ async function promptRuntime(options: InstallOptions, selectedIDEs: string[]): P
   }
 
   requireSupportedRuntime(selectedIDEs, selected);
-  mergeSettings({
-    MEMINDEX_RUNTIME: selected,
-  });
-
   if (selected === 'server') {
-    await maybeBootstrapServerApiKey();
+    await setupServerRuntimeNonInteractive(options);
+    return 'server';
   }
+  mergeSettings({ MEMINDEX_RUNTIME: selected });
   return selected;
 }
 
@@ -1071,57 +1069,15 @@ async function setupServerRuntimeNonInteractive(options: InstallOptions): Promis
 
   mergeSettings({ MEMINDEX_RUNTIME: 'server', MEMINDEX_SERVER_URL: serverBaseUrl });
 
+  log.info(`MemIndex hosting selected. Your memory is kept at ${serverBaseUrl}.`);
   log.info(
-    'Server runtime selected. Bring up the bundled stack with '
-      + '`docker compose up -d postgres valkey memindex-server memindex-worker` '
-      + `(pg + redis/valkey). The server listens at ${serverBaseUrl}.`,
+    'Add the account key and project id from your welcome email to ~/.memindex/settings.json '
+      + 'as MEMINDEX_SERVER_API_KEY and MEMINDEX_SERVER_PROJECT_ID. '
+      + 'To keep a local copy in step on each machine, run: npx memindex sync connect',
   );
-
   log.info(
-    `IDE MCP config target for the server runtime: http ${serverBaseUrl.replace(/\/+$/, '')}/mcp`,
+    `IDE MCP config target for hosting: http ${serverBaseUrl.replace(/\/+$/, '')}/v1/mcp`,
   );
-
-  await maybeBootstrapServerApiKey();
-}
-
-async function maybeBootstrapServerApiKey(): Promise<void> {
-  if (!process.env.MEMINDEX_SERVER_DATABASE_URL) {
-    log.warn(
-      'Skipping local hook API key bootstrap: MEMINDEX_SERVER_DATABASE_URL is not set. '
-        + 'Run `npx memindex server keys rotate` after configuring Postgres to provision a key.',
-    );
-    return;
-  }
-  try {
-    await bootstrapAndPersistServerApiKey();
-  } catch (error: unknown) {
-    log.warn(
-      `Failed to bootstrap server API key: ${error instanceof Error ? error.message : String(error)}. `
-        + 'Hooks will fall back to the worker until you run `npx memindex server keys rotate`.',
-    );
-  }
-}
-
-async function bootstrapAndPersistServerApiKey(): Promise<void> {
-  const { bootstrapServerApiKey, revokeServerApiKey, persistServerSettings } = await import(
-    '../../services/hooks/server-bootstrap.js'
-  );
-  const result = await bootstrapServerApiKey();
-  const persisted = persistServerSettings(USER_SETTINGS_PATH, {
-    apiKey: result.rawKey,
-    projectId: result.projectId,
-  });
-  if (persisted) {
-    log.info(
-      `Provisioned local hook API key (project=${result.projectId.slice(0, 8)}…). `
-        + 'Settings saved with mode 0600.',
-    );
-    return;
-  }
-  await revokeServerApiKey(result.apiKeyId).catch((error: unknown) => {
-    log.warn(`Could not revoke the unpersisted server API key: ${error instanceof Error ? error.message : String(error)}`);
-  });
-  log.warn('Server API key was provisioned but settings.json could not be updated. Repair or restore ~/.memindex/settings.json and rerun the installer.');
 }
 
 export async function promptProvider(options: InstallOptions): Promise<ProviderId> {

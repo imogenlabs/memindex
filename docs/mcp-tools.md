@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document describes the 27 Model Context Protocol (MCP) tools of MemIndex. It states which tools each MCP server offers, when each tool is visible, and how each tool behaves. It also describes how the local MCP server finds the worker and how the hosted endpoint differs. It does not describe the worker HTTP routes in full (see [worker-api.md](worker-api.md)), the server routes (see [server-api.md](server-api.md)) or the settings file (see [settings.md](settings.md)).
+This document describes the 27 Model Context Protocol (MCP) tools of MemIndex. It states which tools each MCP server offers, when each tool is visible, and how each tool behaves. It also describes how the local MCP server finds the worker and how the hosted endpoint differs. It does not describe the worker HTTP routes in full (see [worker-api.md](worker-api.md)), the hosted server routes or the settings file (see [settings.md](settings.md)).
 
 ## 2. Terms used in this document
 
@@ -28,7 +28,7 @@ This document describes the 27 Model Context Protocol (MCP) tools of MemIndex. I
 | Platform source | The name of the agent that produced a record, for example `claude`, `codex` or `cursor`. |
 | Worker | The local HTTP process that stores and searches observations. See [how-it-works.md](how-it-works.md). |
 | Runtime | The value of `MEMINDEX_RUNTIME`: `worker` (default) or `server`. |
-| Server | A MemIndex server that stores observations for a team. See [server.md](server.md). |
+| Server | MemIndex hosting, which stores your observations for all your machines. |
 | API key | A secret that a client sends to a server in the header `Authorization: Bearer <key>`. |
 | Index | A list of record ids and titles, without the body of the records. |
 | Anchor | The record around which a timeline or a context step is built. |
@@ -1221,5 +1221,4 @@ Topic type: Reference.
 | 10.2 | `src/services/worker/http/routes/MemoryRoutes.ts`, `src/services/memory/save-memory.ts`, `src/services/worker/http/routes/WorkStateRoutes.ts`, `src/services/context/sections/WorkStateRenderer.ts` |
 | 10.3 | `src/services/smart-file-read/search.ts`, `src/services/smart-file-read/parser.ts`, `src/services/smart-file-read/workspace-path.ts` |
 | 10.4 | `src/services/worker/http/routes/CorpusRoutes.ts`, `src/services/worker/knowledge/CorpusStore.ts`, `src/services/worker/knowledge/CorpusBuilder.ts`, `src/services/worker/knowledge/KnowledgeAgent.ts` |
-| 10.5 | `src/services/hooks/server-client.ts`, `src/server/routes/v1/ServerV1PostgresRoutes.ts`, `src/shared/server-context-limits.ts` |
-| 3.2, 11 | `src/server/mcp/recall-mcp-server.ts`, `src/server/routes/v1/ServerV1PostgresRoutes.ts` |
+| 10.5 | `src/services/hooks/server-client.ts`, `src/shared/server-context-limits.ts` |

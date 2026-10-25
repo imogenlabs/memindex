@@ -17,28 +17,8 @@ const fixture = String.raw`
   if (process.env.TRANSCRIPT_ACTIVE === 'true') writeFileSync(join(dir, 'current-host.jsonl'), JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'The active host response.' }] } }) + '\n');
   const app = express(); app.use(express.json());
   let cleanup = async () => {};
-  let cache, store, runtime;
-  if (process.env.TRANSCRIPT_ROUTE_KIND === 'server') {
-    const pg = (await import('pg')).default;
-    const { bootstrapServerPostgresSchema, createPostgresStorageRepositories } = await import('./src/storage/postgres/index.ts');
-    const { ServerV1PostgresRoutes } = await import('./src/server/routes/v1/ServerV1PostgresRoutes.ts');
-    const { createHash } = await import('node:crypto');
-    const schema = 'transcript_' + crypto.randomUUID().replaceAll('-', '_');
-    const admin = new pg.Pool({ connectionString: process.env.MEMINDEX_TEST_POSTGRES_URL });
-    await admin.query('CREATE SCHEMA ' + schema);
-    const pool = new pg.Pool({ connectionString: process.env.MEMINDEX_TEST_POSTGRES_URL, options: '-c search_path=' + schema });
-    cleanup = async () => { await pool.end(); await admin.query('DROP SCHEMA ' + schema + ' CASCADE'); await admin.end(); };
-    await bootstrapServerPostgresSchema(pool);
-    const repos = createPostgresStorageRepositories(pool);
-    const team = await repos.teams.create({ name: 'Owned transcript team' });
-    const project = await repos.projects.create({ teamId: team.id, name: 'Owned transcript project' });
-    const session = await repos.sessions.create({ teamId: team.id, projectId: project.id, externalSessionId: 'prior-host', contentSessionId: 'prior-host', platformSource: 'claude' });
-    await repos.observations.create({ teamId: team.id, projectId: project.id, serverSessionId: session.id, kind: 'discovery', content: 'An observed fact', metadata: { title: 'Observed fact', project: 'project' } });
-    await repos.teams.ensureMember({ teamId: team.id, userId: 'owned-fixture-actor', role: 'owner' });
-    await repos.auth.createApiKey({ keyHash: createHash('sha256').update('owned-fixture-key').digest('hex'), teamId: team.id, projectId: project.id, actorId: 'owned-fixture-actor', name: 'Owned fixture key', scopes: ['memories:read'] });
-    new ServerV1PostgresRoutes({ pool, queueManager: {}, authMode: 'api-key' }).setupRoutes(app);
-    runtime = { projectId: project.id, serverSessionId: session.id };
-  } else {
+  let cache, store;
+  {
     const { SessionStore } = await import('./src/services/sqlite/SessionStore.ts');
     const { SearchRoutes } = await import('./src/services/worker/http/routes/SearchRoutes.ts');
     const { ContextCacheService } = await import('./src/services/worker/ContextCacheService.ts');
@@ -61,14 +41,7 @@ const fixture = String.raw`
   await new Promise(resolve => server.once('listening', resolve));
   const baseUrl = 'http://127.0.0.1:' + server.address().port;
   try {
-    if (runtime) {
-      const { ServerClient } = await import('./src/services/hooks/server-client.ts');
-      const { generateServerContextWithStats } = await import('./src/services/context/ContextBuilder.ts');
-      const client = new ServerClient({ serverBaseUrl: baseUrl, apiKey: 'owned-fixture-key' });
-      const rows = await client.contextObservations({ projectId: runtime.projectId, folderProjects: ['project'] });
-      const result = await generateServerContextWithStats({ runtime: 'server', projectId: runtime.projectId, serverBaseUrl: baseUrl, client }, { projects: ['project'], cwd, session_id: 'current-host' });
-      console.log(JSON.stringify({ text: result.text, host: rows.observations[0].contentSessionId, distinct: runtime.serverSessionId !== 'prior-host' }));
-    } else {
+    {
       const text = await (await fetch(baseUrl + '/api/context/inject?' + new URLSearchParams({ projects: 'project', cwd, sessionId: 'current-host' }))).text();
       const { emitContextInvalidation } = await import('./src/shared/context-invalidation.ts');
       const { contextCacheKeys, listContextCacheFiles, readContextCache } = await import('./src/shared/context-cache.ts');
@@ -126,11 +99,5 @@ describe('prior host transcript in production context routes', () => {
     expect(result.text).toContain('The prior host response.');
     expect(result.text).not.toContain('The active host response.');
     expectCachedWithoutReply(result);
-  });
-  (process.env.MEMINDEX_TEST_POSTGRES_URL ? it : it.skip)('carries the host identity through real Postgres, HTTP, and the server renderer', () => {
-    const result = run('server');
-    expect(result.distinct).toBe(true);
-    expect(result.host).toBe('prior-host');
-    expect(result.text).toContain('The prior host response.');
   });
 });

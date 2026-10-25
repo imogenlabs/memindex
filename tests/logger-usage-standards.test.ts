@@ -33,7 +33,6 @@ const EXCLUDED_PATTERNS = [
   /npx-cli\/commands\//,
   /npx-cli\/install\//,
   /npx-cli\/banner\.ts$/,
-  /server\/runtime\/ServerService\.ts$/,
   /integrations\/McpIntegrations\.ts$/,
   /errors\.ts$/,
   /worker\/provider-errors\.ts$/,

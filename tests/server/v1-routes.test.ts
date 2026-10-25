@@ -153,6 +153,12 @@ describe('server REST API v1 routes', () => {
     expect(limited.map((row: { id: string }) => row.id)).toEqual([ids[0]]);
   });
 
+  it('answers /healthz without a key', async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/healthz`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: 'ok' });
+  });
+
   it('requires each symbol alternative in mixed raw and expanded documents', async () => {
     const { project } = await (await post('/v1/projects', { name: 'Multiple symbol constraints' })).json();
     const ids: string[] = [];

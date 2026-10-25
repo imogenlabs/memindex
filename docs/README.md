@@ -23,8 +23,6 @@ This folder documents every feature of MemIndex. Each document follows the same 
 | [antigravity-plugin.md](antigravity-plugin.md) | Native Antigravity plugin schema, installation and validation. |
 | [settings.md](settings.md) | Every setting key, its default and its effect. |
 | [worker-api.md](worker-api.md) | Every HTTP route of the local worker. |
-| [server.md](server.md) | The server runtime: concepts, keys, roles and procedures. |
-| [server-api.md](server-api.md) | Every HTTP route of the server. |
 | [mcp-tools.md](mcp-tools.md) | Every MCP tool. |
 | [hooks-and-integrations.md](hooks-and-integrations.md) | Every hook event, every integration and every install procedure. |
 | [Muse Code setup](public/muse-code/setup.mdx) | Install Muse hooks, session context and MCP search. |

@@ -26,8 +26,8 @@ ${styleText('bold', 'Install Commands')} (no Bun required):
   ${styleText('cyan', 'npx memindex install --model <id>')}   Set Claude or Codex model (when provider=claude|codex)
   ${styleText('cyan', 'npx memindex install --no-auto-start')}   Skip worker auto-start at the end
   ${styleText('cyan', 'npx memindex install --disable-auto-memory')}   Explicitly disable Claude Code native auto-memory
-  ${styleText('cyan', 'npx memindex install --runtime worker|server')}   Select runtime non-interactively (server prints the docker compose command for pg+redis without running it, and provisions a hook API key only when MEMINDEX_SERVER_DATABASE_URL is set; otherwise set MEMINDEX_SERVER_DATABASE_URL before running npx memindex server keys rotate once Postgres is up)
-  ${styleText('cyan', 'npx memindex install --runtime server --server-url <url>')}   Point the server runtime at a specific base URL
+  ${styleText('cyan', 'npx memindex install --runtime worker|server')}   Select runtime non-interactively (server = MemIndex hosting)
+  ${styleText('cyan', 'npx memindex install --runtime server --server-url <url>')}   Point the hosting runtime at a specific base URL
   ${styleText('cyan', 'npx memindex repair')}                Repair runtime (re-runs Bun/uv setup and bun install in plugin cache)
   ${styleText('cyan', 'npx memindex prune [--dry-run] [--keep <n>]')}   Remove superseded plugin cache versions (keeps newest 2 + live worker + registered install)
   ${styleText('cyan', 'npx memindex@latest update')}        Update to the latest release
@@ -41,11 +41,7 @@ ${styleText('bold', 'Runtime Commands')} (requires Bun, delegates to installed p
   ${styleText('cyan', 'npx memindex status')}               Show worker status
   ${styleText('cyan', 'npx memindex doctor')}               Diagnose install/runtime health (bun, uv, worker)
   ${styleText('cyan', 'npx memindex telemetry status|enable|disable')}   Manage anonymous telemetry (off unless turned on with your own key)
-  ${styleText('cyan', 'npx memindex server start')}         Start server service
-  ${styleText('cyan', 'npx memindex server stop')}          Stop server service
-  ${styleText('cyan', 'npx memindex server restart')}       Restart server service
-  ${styleText('cyan', 'npx memindex server status')}        Show server status
-  ${styleText('cyan', 'npx memindex server api-key create|list|revoke')}   Manage API keys
+  ${styleText('cyan', 'npx memindex server api-key create|list|revoke')}   Manage local REST API keys
   ${styleText('cyan', 'npx memindex worker start|stop|restart|status')}    Worker compatibility aliases
   ${styleText('cyan', 'npx memindex search <query>')}       Search observations
   ${styleText('cyan', 'npx memindex mcp')}                    Start the stdio MCP server

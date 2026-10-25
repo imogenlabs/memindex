@@ -291,29 +291,17 @@ describe('Server', () => {
       expect(typeof body.pid).toBe('number');
     });
 
-    it('should return degraded health when BullMQ Redis health is errored', async () => {
-      server = new Server({
-        ...mockOptions,
-        getQueueHealth: () => ({
-          engine: 'bullmq',
-          redis: {
-            status: 'error',
-            mode: 'external',
-            host: '127.0.0.1',
-            port: 6379,
-            prefix: 'test_prefix',
-            error: 'connection refused',
-          },
-        }),
-      });
+    it('answers /api/instructions with 400 for an unknown topic or operation', async () => {
+      server = new Server(mockOptions);
       const testPort = await listenOnEphemeralPort(server);
 
-      const response = await fetch(`http://127.0.0.1:${testPort}/api/health`);
-      const body = await response.json();
+      const topic = await fetch(`http://127.0.0.1:${testPort}/api/instructions?topic=not-a-topic`);
+      expect(topic.status).toBe(400);
+      expect((await topic.json()).error).toBe('Invalid topic');
 
-      expect(response.status).toBe(503);
-      expect(body.status).toBe('degraded');
-      expect(body.queue.redis.status).toBe('error');
+      const operation = await fetch(`http://127.0.0.1:${testPort}/api/instructions?operation=not-an-operation`);
+      expect(operation.status).toBe(400);
+      expect((await operation.json()).error).toBe('Invalid operation');
     });
   });
 

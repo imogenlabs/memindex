@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document describes how MemIndex makes a memory and reads it back. It covers capture, the model providers, storage, search, context injection, folder context files, deduplication, reinforcement, Endless Mode, secret redaction, the file-read hook and smart file read. It names the setting that controls each behavior, with its default and the place where data is stored. It does not list every command, worker route or MCP tool. See [cli.md](cli.md), [worker-api.md](worker-api.md), [mcp-tools.md](mcp-tools.md) and [settings.md](settings.md). It does not cover the server runtime. See [server.md](server.md).
+This document describes how MemIndex makes a memory and reads it back. It covers capture, the model providers, storage, search, context injection, folder context files, deduplication, reinforcement, Endless Mode, secret redaction, the file-read hook and smart file read. It names the setting that controls each behavior, with its default and the place where data is stored. It does not list every command, worker route or MCP tool. See [cli.md](cli.md), [worker-api.md](worker-api.md), [mcp-tools.md](mcp-tools.md) and [settings.md](settings.md). It does not cover how MemIndex hosting stores memory.
 
 ## 2. Terms used in this document
 
@@ -2085,7 +2085,7 @@ Observation concepts of the `code` mode: `how-it-works`, `why-it-exists`, `what-
 
 In server runtime, the hook reads rows with one `POST /v1/context` request, without a query, so the server returns the newest rows. It asks for the observation count plus the session count plus 1, with a cap of 200 rows. It sends the project keys as a folder filter and the main-agent setting. The rows go through the same renderer and budget as the worker path. The block shows 8-character id prefixes, which are for display only.
 
-The request has the time that the host SessionStart limit leaves. When the server does not answer, the hook injects no rows and logs `[server-fallback]`. It never uses local rows instead. See [server-api.md](server-api.md).
+The request has the time that the host SessionStart limit leaves. When the server does not answer, the hook injects no rows and logs `[server-fallback]`. It never uses local rows instead.
 
 ### 8.13 Terminal output
 
@@ -2618,12 +2618,10 @@ Redaction runs inside `stripTags` in `src/utils/tag-stripping.ts`. Every capture
 | Worker advisor-call ingest | `advice` and `lastUserMessage` | Before storage | `src/services/worker/http/shared.ts` |
 | Session start | Prompt | Before the prompt is stored | `src/services/worker/http/routes/SessionRoutes.ts`, `src/services/sqlite/prompt-storage.ts` |
 | Transcript import | Imported prompt text | Before storage | `src/services/transcripts/claude-code-import.ts` |
-| Server runtime event storage (SQLite and Postgres) | Event `payload`, every string at any depth | At the one write all ingest paths use | `src/storage/sqlite/agent-events.ts`, `src/storage/postgres/agent-events.ts` |
-| Server runtime observer prompt | Each event payload | Before the prompt goes to the provider | `src/server/generation/providers/shared/prompt-builder.ts` |
-| Server runtime generated observations | Each generated observation | Before the observation is stored | `src/server/generation/processGeneratedResponse.ts` |
+| Server runtime event storage (SQLite) | Event `payload`, every string at any depth | At the one write all ingest paths use | `src/storage/sqlite/agent-events.ts` |
 | Logs | Tool name and input summary | Before the log line is written | `src/cli/handlers/observation.ts`, `src/services/worker/SessionManager.ts`, `src/services/worker/http/middleware.ts` |
 
-**CAUTION:** Server runtime session and event `metadata` gets tag removal only. Redaction does not run on `metadata`. Sources: `src/storage/postgres/agent-events.ts`, `src/storage/postgres/server-sessions.ts`, `src/storage/sqlite/server-sessions.ts`.
+**CAUTION:** Server runtime session and event `metadata` gets tag removal only. Redaction does not run on `metadata`. Source: `src/storage/sqlite/server-sessions.ts`.
 
 In server runtime, the hook client removes memory tags from `payload` and `metadata` before it sends them (`src/services/hooks/server-client.ts`). It redacts only the strings that hold a memory tag. The server applies full redaction to `payload` when it stores the event.
 
@@ -2631,7 +2629,7 @@ The server observer prompt truncates each event payload at 16,384 characters aft
 
 ### 13.7 Marker hint for the observer
 
-When a prompt for the observer contains a marker, the code adds one fixed instruction to that prompt. The instruction tells the observer to treat the marker as a placeholder and not to copy it into notes. The code adds the hint to observation prompts, session summary prompts and server runtime observation prompts. A prompt without a marker gets no hint. Sources: `src/sdk/prompts.ts`, `src/server/generation/providers/shared/prompt-builder.ts`.
+When a prompt for the observer contains a marker, the code adds one fixed instruction to that prompt. The instruction tells the observer to treat the marker as a placeholder and not to copy it into notes. The code adds the hint to observation prompts and session summary prompts. A prompt without a marker gets no hint. Source: `src/sdk/prompts.ts`.
 
 ### 13.8 Behavior when settings.json does not parse
 
@@ -2976,7 +2974,7 @@ The worker dependency preflight does not check tree-sitter. It checks the provid
 | 10. Deduplication | `src/services/dedup/normalize.ts`, `src/services/dedup/idf.ts`, `src/services/dedup/idfVeto.ts`, `src/services/dedup/tfidfCosine.ts`, `src/services/dedup/nearDuplicate.ts`, `src/services/sqlite/dedup-store.ts`, `src/services/sqlite/SessionStore.ts`, `src/services/worker/http/routes/DedupRoutes.ts`, `src/shared/SettingsDefaultsManager.ts` |
 | 11. Reinforcement | `src/services/reinforcement/strength.ts`, `src/services/reinforcement/persist.ts`, `src/services/reinforcement/rank.ts`, `src/services/context/ContextConfigLoader.ts`, `src/services/context/ObservationCompiler.ts` |
 | 12. Endless Mode | `src/services/endless/`, `src/services/worker/http/routes/BottleRoutes.ts`, `src/shared/bottle-files.ts`, `src/cli/handlers/endless-mode.ts`, `src/cli/handlers/session-end.ts`, `src/services/worker/http/shared.ts` |
-| 13. Secret redaction | `src/utils/redaction.ts`, `src/utils/tag-stripping.ts`, `src/shared/SettingsDefaultsManager.ts`, `src/services/worker/validation/PrivacyCheckValidator.ts`, `src/services/worker/http/shared.ts`, `src/services/worker/http/routes/SessionRoutes.ts`, `src/services/worker/http/routes/SettingsRoutes.ts`, `src/services/sqlite/prompt-storage.ts`, `src/storage/sqlite/agent-events.ts`, `src/storage/postgres/agent-events.ts`, `src/storage/postgres/server-sessions.ts`, `src/storage/sqlite/server-sessions.ts`, `src/services/hooks/server-client.ts`, `src/server/generation/providers/shared/prompt-builder.ts`, `src/server/generation/processGeneratedResponse.ts`, `src/sdk/prompts.ts`, `src/cli/handlers/observation.ts`, `src/services/worker/SessionManager.ts`, `src/services/worker/http/middleware.ts`, `src/services/worker/http/worker-write-auth.ts`, `src/services/server/Server.ts`, `src/shared/worker-auth.ts`, `src/shared/EnvManager.ts`, `src/shared/capped-error-body.ts`, `src/services/telemetry/scrub.ts`, `src/services/telemetry/error-scrub.ts` |
+| 13. Secret redaction | `src/utils/redaction.ts`, `src/utils/tag-stripping.ts`, `src/shared/SettingsDefaultsManager.ts`, `src/services/worker/validation/PrivacyCheckValidator.ts`, `src/services/worker/http/shared.ts`, `src/services/worker/http/routes/SessionRoutes.ts`, `src/services/worker/http/routes/SettingsRoutes.ts`, `src/services/sqlite/prompt-storage.ts`, `src/storage/sqlite/agent-events.ts`, `src/storage/sqlite/server-sessions.ts`, `src/services/hooks/server-client.ts`, `src/sdk/prompts.ts`, `src/cli/handlers/observation.ts`, `src/services/worker/SessionManager.ts`, `src/services/worker/http/middleware.ts`, `src/services/worker/http/worker-write-auth.ts`, `src/services/server/Server.ts`, `src/shared/worker-auth.ts`, `src/shared/EnvManager.ts`, `src/shared/capped-error-body.ts`, `src/services/telemetry/scrub.ts`, `src/services/telemetry/error-scrub.ts` |
 | 14. File-read gate | `src/cli/handlers/file-context.ts`, `src/cli/handlers/file-context-dedupe.ts`, `src/cli/handlers/memory-search.ts`, `src/shared/hook-constants.ts`, `src/services/worker/http/routes/DataRoutes.ts`, `src/services/sqlite/observations/get.ts`, `plugin/hooks/hooks.json`, `plugin/hooks/codex-hooks.json`, `plugin/hooks/qoder-hooks.json` |
 | 15. Smart file read and tree-sitter parsing | `src/servers/mcp-server.ts`, `src/services/smart-file-read/parser.ts`, `src/services/smart-file-read/search.ts`, `src/services/smart-file-read/language-map.ts`, `src/services/smart-file-read/workspace-path.ts`, `src/services/smart-file-read/tree-sitter-bin-name.ts`, `src/services/smart-file-read/tree-sitter-bin-path.ts`, `src/services/smart-file-read/tree-sitter-cli-checksums.ts`, `src/services/smart-file-read/tree-sitter-cli-provision.ts`, `src/services/worker/tree-sitter-cli-provisioning.ts`, `src/services/worker/dependency-preflight.ts`, `src/services/worker-service.ts`, `src/npx-cli/install/setup-runtime.ts`, `src/npx-cli/commands/install.ts`, `src/npx-cli/commands/doctor.ts`, `plugin/package.json` |
 

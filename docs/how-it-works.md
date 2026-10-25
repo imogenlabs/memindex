@@ -72,7 +72,7 @@ Reference: [mcp-tools.md](mcp-tools.md).
 
 ## 9. Two runtimes
 
-`MEMINDEX_RUNTIME` is `worker` by default. Then everything runs on the computer of the user. If it is `server`, MemIndex sends the same events to the server runtime. See [server.md](server.md) and [server-api.md](server-api.md).
+`MEMINDEX_RUNTIME` is `worker` by default. Then everything runs on the computer of the user. If it is `server`, MemIndex sends the same events to MemIndex hosting.
 
 ## 10. Source
 

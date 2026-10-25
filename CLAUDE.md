@@ -2,8 +2,8 @@
 
 MemIndex gives coding agents persistent memory across sessions. It records
 session activity, stores searchable observations, and supplies relevant context
-to later sessions. The local worker serves the API and memory viewer; a separate
-server runtime supports hosted deployments.
+to later sessions. The local worker serves the API and memory viewer; MemIndex
+hosting keeps one memory across machines.
 
 ## Repository layout
 
@@ -15,7 +15,6 @@ server runtime supports hosted deployments.
 - `tests/`, `vitest/`, and `fixtures/`: automated checks and fixtures.
 - `scripts/`: build, packaging, and repository checks.
 - `docs/`: architecture and development references.
-- `docker/` and `docker-compose.yml`: container configuration.
 
 ## Build and test
 

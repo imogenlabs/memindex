@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document lists the 83 HTTP routes of the MemIndex local worker. Each route has one reference entry. Section 3 describes the rules that apply to all routes: address, authentication, guards and error shapes. The routes under `/api/auth/` and `/v1/` that the worker also mounts are outside this document. See [server-api.md](server-api.md) for them.
+This document lists the 83 HTTP routes of the MemIndex local worker. Each route has one reference entry. Section 3 describes the rules that apply to all routes: address, authentication, guards and error shapes. The routes under `/api/auth/` and `/v1/` that the worker also mounts are outside this document.
 
 ## 2. Terms used in this document
 

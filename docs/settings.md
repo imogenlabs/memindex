@@ -11,7 +11,7 @@
 
 ## 1. Purpose and scope
 
-This document lists all 151 MemIndex user settings. For each setting it gives the default, the accepted values and the effect. It also describes how MemIndex resolves a setting from the settings file and the environment. It does not describe the HTTP routes, the command line or the hooks in detail. See [worker-api.md](worker-api.md), [cli.md](cli.md), [server.md](server.md) and [hooks-and-integrations.md](hooks-and-integrations.md) for those.
+This document lists all 145 MemIndex user settings. For each setting it gives the default, the accepted values and the effect. It also describes how MemIndex resolves a setting from the settings file and the environment. It does not describe the HTTP routes, the command line or the hooks in detail. See [worker-api.md](worker-api.md), [cli.md](cli.md) and [hooks-and-integrations.md](hooks-and-integrations.md) for those.
 
 ## 2. Terms used in this document
 
@@ -419,46 +419,27 @@ Presets (id, base URL, default model): `nvidia-nim` (`https://integrate.api.nvid
 
 ## 14. Telemetry settings
 
-The code defines no telemetry setting among the 151 keys. The file checked is `src/shared/SettingsDefaultsManager.ts`.
+The code defines no telemetry setting among the 145 keys. The file checked is `src/shared/SettingsDefaultsManager.ts`.
 
-## 15. Server runtime settings
+## 15. MemIndex hosting settings
 
-**Synopsis**: These keys choose the runtime and connect the hooks to the server runtime.
+**Synopsis**: These keys choose the runtime and connect the hooks to MemIndex hosting.
 **Syntax**: the keys in the table.
 
 | Name | Type | Required | Default | Constraints |
 |---|---|---|---|---|
-| `MEMINDEX_RUNTIME` | string | No | `worker` | `server` selects the server runtime. Any other value selects the worker. The value `server-beta` is also read as `server`. In a container the value MUST be `server` or unset. |
-| `MEMINDEX_AUTH_MODE` | string | No | `api-key` | `api-key`, `local-dev` or `disabled`. Another value gives `api-key`. A container refuses `local-dev`. |
-| `MEMINDEX_SERVER_URL` | URL | No | `http://127.0.0.1:` plus `MEMINDEX_SERVER_PORT`, or `38877` plus the user id modulo 100 | Address the hooks use for the server. |
-| `MEMINDEX_SERVER_API_KEY` | secret | No | empty | The hook API key. The installer fills it when the runtime is `server`. |
+| `MEMINDEX_RUNTIME` | string | No | `worker` | `server` selects MemIndex hosting: the hooks talk to the server named by `MEMINDEX_SERVER_URL`. Any other value selects the local worker. The value `server-beta` is also read as `server`. |
+| `MEMINDEX_AUTH_MODE` | string | No | `api-key` | `api-key`, `local-dev` or `disabled`. Another value gives `api-key`. |
+| `MEMINDEX_SERVER_URL` | URL | No | `http://127.0.0.1:` plus `MEMINDEX_SERVER_PORT`, or `38877` plus the user id modulo 100 | Address the hooks use for the server. Hosting uses `https://memindex.ai`. |
+| `MEMINDEX_SERVER_API_KEY` | secret | No | empty | The account key from the hosting welcome email. You add it to the settings file. |
 | `MEMINDEX_SERVER_PROJECT_ID` | string | No | empty | Default project id for the hooks. |
 | `MEMINDEX_SERVER_BETA_URL` | URL | No | same as `MEMINDEX_SERVER_URL` | Alias key. The hooks use it when `MEMINDEX_SERVER_URL` is empty. |
 | `MEMINDEX_SERVER_BETA_API_KEY` | secret | No | empty | Alias key. Used when `MEMINDEX_SERVER_API_KEY` is empty. |
 | `MEMINDEX_SERVER_BETA_PROJECT_ID` | string | No | empty | Alias key. Used when `MEMINDEX_SERVER_PROJECT_ID` is empty. |
 
 The code reads the alias keys `MEMINDEX_SERVER_BETA_*` as identifiers. New installs write the canonical keys.
-**Related**: [server.md](server.md), [server-api.md](server-api.md).
 
-## 16. Queue and Redis settings
-
-**Synopsis**: These keys choose the observation queue engine for the server runtime.
-**Syntax**: `MEMINDEX_QUEUE_ENGINE`, `MEMINDEX_REDIS_*`, `MEMINDEX_QUEUE_REDIS_PREFIX`.
-
-| Name | Type | Required | Default | Constraints |
-|---|---|---|---|---|
-| `MEMINDEX_QUEUE_ENGINE` | string | No | `sqlite` | `sqlite` or `bullmq`. Another value raises an error. A container requires `bullmq`. |
-| `MEMINDEX_REDIS_URL` | secret | No | empty | A Redis URL. When set, it takes the place of host and port. A container with `bullmq` requires it. |
-| `MEMINDEX_REDIS_HOST` | string | No | `127.0.0.1` | Used when the URL is empty. |
-| `MEMINDEX_REDIS_PORT` | number | No | `6379` | A TCP port. Another value raises an error. |
-| `MEMINDEX_REDIS_MODE` | string | No | `external` | `external`, `managed` or `docker`. Another value raises an error. |
-| `MEMINDEX_QUEUE_REDIS_PREFIX` | string | No | `memindex_` plus the worker port | Key prefix. MemIndex changes each character outside `a-z`, `A-Z`, `0-9`, `_` and `-` with `_`. An empty value gives `memindex`. |
-
-These keys read the environment first, then the settings file, then the default.
-**Security**: `MEMINDEX_REDIS_URL` holds a password when the URL has one. `GET /api/settings` masks it.
-**Related**: [server.md](server.md).
-
-## 17. Source
+## 16. Source
 
 - `src/shared/SettingsDefaultsManager.ts`, `src/shared/env-compat.ts`, `src/shared/settings-document.ts`, `src/shared/paths.ts`, `src/shared/EnvManager.ts`
 - `src/services/worker/http/routes/SettingsRoutes.ts`, `src/services/worker/http/middleware.ts`
@@ -467,5 +448,5 @@ These keys read the environment first, then the settings file, then the default.
 - `src/services/context/`, `src/cli/handlers/`
 - `src/services/sqlite/` (deduplication, tool uses), `src/utils/` (redaction, project names, folder context files)
 - `src/services/sync/` (Chroma), `src/services/memory/`, `src/services/transcripts/`
-- `src/services/integrations/`, `src/server/queue/redis-config.ts`, `src/server/runtime/create-server-service.ts`, `src/services/hooks/runtime-selector.ts`
+- `src/services/integrations/`, `src/services/hooks/runtime-selector.ts`
 - `src/services/domain/ModeManager.ts`, `plugin/modes/code.json`, `src/npx-cli/install/hosting-offer.ts`
