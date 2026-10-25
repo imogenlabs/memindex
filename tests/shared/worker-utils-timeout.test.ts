@@ -83,7 +83,7 @@ describe('worker-utils API timeout resolution', () => {
     );
   });
 
-  it('checks readiness once before a bounded worker request', async () => {
+  it('checks readiness and the worker data folder once before a bounded worker request', async () => {
     writeSettings('45000');
     const requests: string[] = [];
     global.fetch = mock((url: string | URL | Request) => {
@@ -109,6 +109,7 @@ describe('worker-utils API timeout resolution', () => {
     expect(result).toEqual({ ok: true });
     expect(requests).toEqual([
       expect.stringMatching(/\/api\/ready$/),
+      expect.stringMatching(/\/api\/health$/),
       expect.stringContaining('/api/test'),
     ]);
   });

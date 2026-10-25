@@ -11,6 +11,7 @@ import { loadFromFileOnce } from "./hook-settings.js";
 import { isWorkerAutostartDisabled } from "./worker-autostart.js";
 import { viewerBaseUrl, viewerSshTunnelHint } from "./viewer-url.js";
 import { formatHostForUrl } from "./worker-url.js";
+import { matchWorkerDataDir } from "./worker-isolation.js";
 import { readOwnedWorkerPidInfo } from "../supervisor/index.js";
 import { isPidAlive } from "../supervisor/process-registry.js";
 import { emitDiagnostic } from "./hook-io.js";
@@ -413,6 +414,7 @@ export function getSessionInitRequestTimeoutMs(): number {
 }
 
 export function clearPortCache(): void {
+  foreignWorkerDataDir = undefined;
   cachedPort = null;
   cachedHost = null;
   cachedSettings = null;
@@ -1516,6 +1518,31 @@ async function preSpawnPortIsFree(deadline: number, hookDeadlineAt: number | nul
 }
 
 let aliveCache: boolean | null = null;
+let foreignWorkerDataDir: string | null | undefined;
+
+// The data folder of a worker on our port that writes somewhere else (a test's temporary
+// home, say), or null when it is ours or too old to say.
+async function readForeignWorkerDataDir(timeoutMs: number): Promise<string | null> {
+  if (foreignWorkerDataDir !== undefined) return foreignWorkerDataDir;
+  try {
+    const response = await workerHttpRequest('/api/health', { timeoutMs });
+    const body = await response.json() as { dataDir?: unknown };
+    foreignWorkerDataDir = matchWorkerDataDir(body.dataDir, resolveDataDir()) === 'foreign' ? String(body.dataDir) : null;
+  } catch (error: unknown) {
+    logger.debug('SYSTEM', 'Could not read the worker data folder; treating the worker as ours', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+  if (foreignWorkerDataDir !== null) {
+    logger.warn('SYSTEM', 'The worker on this port writes to another data folder; hooks keep their events until it is replaced (npx memindex restart)', {
+      workerDataDir: foreignWorkerDataDir,
+      dataDir: resolveDataDir(),
+      port: getWorkerPort(),
+    });
+  }
+  return foreignWorkerDataDir;
+}
 
 export async function ensureWorkerAliveOnce(timeoutMs?: number): Promise<boolean> {
   if (aliveCache !== null) return aliveCache;
@@ -1936,6 +1963,13 @@ export async function executeWithWorkerFallback<T = unknown>(
       await recordWorkerUnreachable();
     }
     return { continue: true, reason: 'worker_unreachable', [WORKER_FALLBACK_BRAND]: true };
+  }
+
+  const identityTimeoutMs = options.timeoutMs === undefined
+    ? HEALTH_CHECK_TIMEOUT_MS
+    : Math.max(1, Math.min(HEALTH_CHECK_TIMEOUT_MS, options.timeoutMs - (Date.now() - startedAt)));
+  if (await readForeignWorkerDataDir(identityTimeoutMs) !== null) {
+    return { continue: true, reason: 'worker_foreign_data_dir', [WORKER_FALLBACK_BRAND]: true };
   }
 
   const init: { method: string; headers?: Record<string, string>; body?: string; timeoutMs?: number } = { method };
