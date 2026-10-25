@@ -11,6 +11,7 @@ const {
   CODE_FILE,
   SOURCE_PATHS,
   surroundingToken,
+  WIRE_TOKENS,
 } = require('./old-name-allowlist.cjs');
 
 const ROOT = path.join(__dirname, '..');
@@ -36,6 +37,7 @@ function findHits(files) {
     const exempt = skippedPath(file.path);
     for (const match of exempt ? [] : text.matchAll(OLD_NAMES)) {
       const token = surroundingToken(text, match.index, match.index + match[0].length);
+      if (WIRE_TOKENS.has(token)) continue;
       const lineStart = text.lastIndexOf('\n', match.index) + 1;
       const lineEnd = text.indexOf('\n', match.index);
       const line = text.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);

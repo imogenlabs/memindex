@@ -17,7 +17,7 @@ const CODE_FILE = /\.(c?js|mjs|json|py|ts|sh)(\.map)?$/;
 const ATTRIBUTION_LINE = /Apache-2\.0/;
 
 const SOURCE_PATHS = [
-  { path: /^(src\/services\/sync\/CanonicalContent\.ts|tests\/worker\/sync\/canonical-content\.test\.ts|fixtures\/tpuf-content-v2\.json|plugin\/scripts\/worker-service\.cjs(\.map)?)$/,
+  { path: /^(src\/services\/sync\/CanonicalContent\.ts|tests\/worker\/sync\/canonical-content\.test\.ts|fixtures\/tpuf-content-v2\.json)$/,
     reason: 'a synced note\'s id is derived from a fixed string that every device and the hub already use; changing it would give every note a new id' },
   { path: /^scripts\/(check-old-names|check-release-package|check-shipped-content|old-name-allowlist)\.cjs$/,
     reason: 'the gates and this list spell the names they look for, and their self-tests plant them' },
@@ -33,8 +33,13 @@ function surroundingToken(text, start, end) {
   return text.slice(a, b);
 }
 
+// Fixed strings every device and the hub already agree on; changing one would
+// give every synced note a new id.
+const WIRE_TOKENS = new Set(['cmem-doc-id-v1']);
+
 module.exports = {
   OLD_NAMES,
+  WIRE_TOKENS,
   TICKET_KEYS,
   ATTRIBUTION_FILES,
   ATTRIBUTION_LINE,
