@@ -202,7 +202,7 @@ describe('fileContextHandler — #2094 (no Read mutation)', () => {
   });
 
   it('still injects file context for the main session', async () => {
-    fetchSpy = spyOn(globalThis, 'fetch').mockResolvedValue(
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () =>
       makeObservationsResponse([{ id: 1, created_at_epoch: Date.now() + 60_000 }])
     );
 
