@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
+import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 
 import { probeChromaDiagnostics, probeWorkerHealth, treeSitterCliCheck } from '../../src/npx-cli/commands/doctor.js';
@@ -177,6 +177,18 @@ describe('npx doctor worker data folder', () => {
     expect(worker.detail).toContain('foreign worker');
     expect(worker.detail).toContain(join(root, 'grok-live', '.memindex'));
     expect(worker.detail).toContain('npx memindex restart');
+    expect(worker.detail).toContain('observations wait in the hook spool and prompts and context are not delivered');
+  });
+
+  it('does not promise restart will replace a worker on a real folder', async () => {
+    const customDir = join(homedir(), 'custom-memindex');
+    workerReportingHealth({ dataDir: customDir, pid: 4242 });
+
+    const worker = await probeWorkerHealth('127.0.0.1', '38777', join(root, '.memindex'));
+
+    expect(worker).toMatchObject({ status: 'fail', foreign: true });
+    expect(worker.detail).toContain(`set MEMINDEX_DATA_DIR=${customDir}`);
+    expect(worker.detail).toContain('stop pid 4242');
   });
 
   it('calls a worker on the same folder, or one too old to say, healthy', async () => {

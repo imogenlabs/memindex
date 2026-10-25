@@ -6,7 +6,7 @@ import { formatHostForUrl, getWorkerHost, getWorkerPort, resolvePluginRoot, type
 import { getBunVersion, getUvVersion, isInstallCurrent } from '../install/setup-runtime.js';
 import { isTreeSitterCliBinaryUsable, treeSitterCliBinaryPath } from '../../services/smart-file-read/tree-sitter-cli-provision.js';
 import { resolveDataDir } from '../../shared/paths.js';
-import { matchWorkerDataDir } from '../../shared/worker-isolation.js';
+import { isTemporaryDataDir, matchWorkerDataDir } from '../../shared/worker-isolation.js';
 import { paths } from '../../shared/paths.js';
 import { findOrphanedChromaRoots, readProcessTablePosix } from '../../supervisor/orphan-chroma-sweep.js';
 import { isPidAlive } from '../../supervisor/process-registry.js';
@@ -67,10 +67,15 @@ export async function probeWorkerHealth(workerHost: string, workerPort: string, 
   }
   const body = await res.json().catch(() => null) as { dataDir?: unknown; pid?: unknown; version?: unknown } | null;
   if (matchWorkerDataDir(body?.dataDir, expectedDataDir) === 'foreign') {
+    const dataDir = String(body?.dataDir);
+    const pid = String(body?.pid ?? 'unknown');
+    const remedy = isTemporaryDataDir(dataDir)
+      ? 'run `npx memindex restart` to replace it'
+      : `if that is your data folder, set MEMINDEX_DATA_DIR=${dataDir} here; otherwise stop pid ${pid}, then run \`npx memindex restart\``;
     return {
       status: 'fail',
-      detail: `foreign worker at ${workerUrl} (pid ${String(body?.pid ?? 'unknown')}, version ${String(body?.version ?? 'unknown')}) `
-        + `writes to ${String(body?.dataDir)}, not ${expectedDataDir}; hooks are holding events until it is gone — run \`npx memindex restart\` to replace it`,
+      detail: `foreign worker at ${workerUrl} (pid ${pid}, version ${String(body?.version ?? 'unknown')}) writes to ${dataDir}, not ${expectedDataDir}. `
+        + `As with an unreachable worker, observations wait in the hook spool and prompts and context are not delivered; ${remedy}`,
       workerUrl,
       foreign: true,
     };

@@ -1534,10 +1534,10 @@ async function readForeignWorkerDataDir(timeoutMs: number): Promise<string | nul
     logger.debug('SYSTEM', 'Could not read the worker data folder; treating the worker as ours', {
       error: error instanceof Error ? error.message : String(error),
     });
-    return null;
+    foreignWorkerDataDir = null;
   }
   if (foreignWorkerDataDir !== null) {
-    logger.warn('SYSTEM', 'The worker on this port writes to another data folder; hooks keep their events until it is replaced (npx memindex restart)', {
+    logger.warn('SYSTEM', 'The worker on this port writes to another data folder; observations wait in the hook spool and prompts and context are not delivered until it is gone', {
       workerDataDir: foreignWorkerDataDir,
       dataDir: resolveDataDir(),
       port: getWorkerPort(),
@@ -1971,6 +1971,7 @@ export async function executeWithWorkerFallback<T = unknown>(
     ? HEALTH_CHECK_TIMEOUT_MS
     : Math.max(1, Math.min(HEALTH_CHECK_TIMEOUT_MS, options.timeoutMs - (Date.now() - startedAt)));
   if (await readForeignWorkerDataDir(identityTimeoutMs) !== null) {
+    await recordWorkerUnreachable();
     return { continue: true, reason: 'worker_foreign_data_dir', [WORKER_FALLBACK_BRAND]: true };
   }
 
