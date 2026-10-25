@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir, userInfo } from 'os';
 import { join } from 'path';
 import { SettingsDefaultsManager } from '../../src/shared/SettingsDefaultsManager.js';
+import { clearPortCache, getWorkerPort } from '../../src/shared/worker-utils.js';
 import {
   ISOLATED_IDLE_EXIT_SEC,
   defaultWorkerPort,
@@ -52,6 +53,36 @@ describe('worker isolation for test and temporary homes', () => {
     expect(settings.MEMINDEX_IDLE_EXIT_SEC).toBe(ISOLATED_IDLE_EXIT_SEC);
     const persisted = SettingsDefaultsManager.loadFromFile(settingsPath, false);
     expect(persisted.MEMINDEX_WORKER_PORT).toBe(settings.MEMINDEX_WORKER_PORT);
+  });
+});
+
+describe('getWorkerPort in a test home', () => {
+  const saved = { dataDir: process.env.MEMINDEX_DATA_DIR, port: process.env.MEMINDEX_WORKER_PORT };
+
+  afterEach(() => {
+    process.env.MEMINDEX_DATA_DIR = saved.dataDir;
+    if (saved.port === undefined) delete process.env.MEMINDEX_WORKER_PORT;
+    else process.env.MEMINDEX_WORKER_PORT = saved.port;
+    clearPortCache();
+  });
+
+  it('refuses the user port even when copied settings or the environment name it', () => {
+    process.env.MEMINDEX_DATA_DIR = root;
+    delete process.env.MEMINDEX_WORKER_PORT;
+    writeFileSync(join(root, 'settings.json'), JSON.stringify({ MEMINDEX_WORKER_PORT: String(userWorkerPort()) }));
+    clearPortCache();
+    expect(getWorkerPort()).toBe(isolatedWorkerPort(root));
+
+    process.env.MEMINDEX_WORKER_PORT = String(userWorkerPort());
+    clearPortCache();
+    expect(getWorkerPort()).toBe(isolatedWorkerPort(root));
+  });
+
+  it('keeps any other port a test asks for', () => {
+    process.env.MEMINDEX_DATA_DIR = root;
+    process.env.MEMINDEX_WORKER_PORT = '45123';
+    clearPortCache();
+    expect(getWorkerPort()).toBe(45123);
   });
 });
 

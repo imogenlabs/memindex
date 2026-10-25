@@ -11,7 +11,7 @@ import { loadFromFileOnce } from "./hook-settings.js";
 import { isWorkerAutostartDisabled } from "./worker-autostart.js";
 import { viewerBaseUrl, viewerSshTunnelHint } from "./viewer-url.js";
 import { formatHostForUrl } from "./worker-url.js";
-import { matchWorkerDataDir } from "./worker-isolation.js";
+import { isIsolatedHome, isolatedWorkerPort, matchWorkerDataDir, userWorkerPort } from "./worker-isolation.js";
 import { readOwnedWorkerPidInfo } from "../supervisor/index.js";
 import { isPidAlive } from "../supervisor/process-registry.js";
 import { emitDiagnostic } from "./hook-io.js";
@@ -361,7 +361,9 @@ export function getWorkerPort(options: { readOnly?: boolean } = {}): number {
     return cachedPort;
   }
 
-  const port = parseInt(getWorkerSettings(options).MEMINDEX_WORKER_PORT, 10);
+  const configured = parseInt(getWorkerSettings(options).MEMINDEX_WORKER_PORT, 10);
+  // Settings copied from a real install (or an older build) can still name the user's port.
+  const port = configured === userWorkerPort() && isIsolatedHome() ? isolatedWorkerPort(resolveDataDir()) : configured;
   if (!options.readOnly) cachedPort = port;
   return port;
 }
