@@ -286,6 +286,6 @@ describe('server outage notice', () => {
     await drainServerOutbox(client, dir);
 
     holdForServer({ op: 'event', request: event(2) }, dir);
-    expect(consumeServerOutageNotice('s1', dir)).toContain('1 capture ');
+    expect(consumeServerOutageNotice('s1', dir)).toContain('1 capture from this computer is saved');
   });
 });

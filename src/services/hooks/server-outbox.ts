@@ -325,8 +325,8 @@ function clearServerOutage(directory: string): void {
 }
 
 export function buildServerOutageNotice(held: number): string {
-  const captures = held === 1 ? '1 capture' : `${held} captures`;
-  return `MemIndex can't reach your hosted memory server. ${captures} from this computer are saved and will be sent automatically when it's back. Recall from hosted memory is paused until then.`;
+  const captures = held === 1 ? '1 capture from this computer is' : `${held} captures from this computer are`;
+  return `MemIndex can't reach your hosted memory server. ${captures} saved and will be sent automatically when it's back. Recall from hosted memory is paused until then.`;
 }
 
 /** The outage notice, once per session, while anything is held. */
