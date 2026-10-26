@@ -210,7 +210,8 @@ describe('save_memory', () => {
     const { text, isError } = await call('save_memory', { text: 'Use short-lived tokens.', title: 'Token lifetime', project: PROJECT });
     expect(isError).toBe(false);
     expect(text).toMatch(/^Saved memory #\d+: Token lifetime\. Project: tool-fixture\.$/);
-    expect(store.getObservationById(Number(/#(\d+):/.exec(text)![1]))?.narrative).toBe('Use short-lived tokens.');
+    const row = store.getObservationById(Number(/#(\d+):/.exec(text)![1])) as { narrative?: string } | null;
+    expect(row?.narrative).toBe('Use short-lived tokens.');
   });
   it('refuses an empty note', async () => {
     const { text, isError } = await call('save_memory', { text: '' });
