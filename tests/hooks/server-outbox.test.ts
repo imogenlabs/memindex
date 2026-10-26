@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, renameSync } from 'fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, renameSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { ServerClient } from '../../src/services/hooks/server-client.js';
@@ -195,6 +195,8 @@ describe('review findings', () => {
       const otherProject = serverOutboxFor({ serverBaseUrl: 'https://memindex.ai/', projectId: 'proj-2' });
       expect(new Set([a, otherServer, otherProject]).size).toBe(3);
       expect(serverOutboxFor({ serverBaseUrl: 'https://MemIndex.ai/', projectId: 'proj-1' })).toBe(a);
+      expect(serverOutboxFor({ serverBaseUrl: 'https://example.com/Primary', projectId: 'proj-1' }))
+        .not.toBe(serverOutboxFor({ serverBaseUrl: 'https://example.com/primary', projectId: 'proj-1' }));
 
       holdForServer({ op: 'event', request: event(1) }, a);
       const result = await drainServerOutbox(client, otherServer);
@@ -228,6 +230,17 @@ describe('review findings', () => {
     expect((await first).delivered).toBe(1);
     expect(second.delivered).toBe(0);
     expect(server.received.filter(r => r.path === '/v1/events')).toHaveLength(1);
+  });
+});
+
+describe('privacy', () => {
+  it('never writes private text to disk while a capture is held', () => {
+    const path = holdForServer({ op: 'session_start', request: { projectId: 'proj-1', contentSessionId: 's', metadata: { project: 'w', prompt: 'deploy with <private>hunter2</private> now' } } }, dir);
+    holdForServer({ op: 'event', request: { ...event(1), payload: { tool_name: 'Bash', tool_input: { command: 'echo <private>token-123</private>' } } } }, dir);
+    const written = readdirSync(dir).filter(n => n.endsWith('.json')).map(n => readFileSync(join(dir, n), 'utf-8')).join('\n');
+    expect(written).not.toContain('hunter2');
+    expect(written).not.toContain('token-123');
+    expect(readFileSync(path, 'utf-8')).toContain('deploy with');
   });
 });
 

@@ -4,6 +4,7 @@ import { join } from 'path';
 import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { resolveDataDir } from '../../shared/paths.js';
 import { logger } from '../../utils/logger.js';
+import { stripMemoryTagsFromJsonStrings } from '../../utils/tag-stripping.js';
 import {
   isServerClientError,
   type ServerClient,
@@ -56,9 +57,20 @@ const MAX_NOTIFIED_SESSION_IDS = 50;
 export const SERVER_OUTBOX_DRAIN_MAX_ENTRIES = 20;
 export const SERVER_OUTBOX_DRAIN_BUDGET_MS = 1_500;
 
+function normalizeServerUrl(serverBaseUrl: string): string {
+  const trimmed = serverBaseUrl.trim().replace(/\/+$/, '');
+  try {
+    // Scheme and host are case-insensitive; the path is not, so it is kept as written.
+    const url = new URL(trimmed);
+    return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+  } catch {
+    return trimmed;
+  }
+}
+
 export function serverOutboxFor(destination: ServerDestination): string {
   const key = createHash('sha256')
-    .update(destination.serverBaseUrl.trim().replace(/\/+$/, '').toLowerCase())
+    .update(normalizeServerUrl(destination.serverBaseUrl))
     .update('\0')
     .update(destination.projectId)
     .digest('hex')
@@ -89,9 +101,11 @@ function entryFilename(heldAtEpochMs: number, entry: ServerOutboxEntry): string 
 
 export function holdForServer(entry: ServerOutboxEntry, directory: string): string {
   mkdirSync(directory, { recursive: true });
+  // Private text never reaches disk: the same stripping the client applies before sending.
+  const cleaned = stripMemoryTagsFromJsonStrings(entry);
   const heldAtEpochMs = nextHeldAtEpochMs();
-  const path = join(directory, entryFilename(heldAtEpochMs, entry));
-  const stored: StoredEntry = { version: 1, heldAtEpochMs, entry };
+  const path = join(directory, entryFilename(heldAtEpochMs, cleaned));
+  const stored: StoredEntry = { version: 1, heldAtEpochMs, entry: cleaned };
   writeJsonFileAtomic(path, stored);
   logger.warn('HOOK', 'Hosted server unreachable; capture held on this computer until it is back', { op: entry.op, path });
   return path;
