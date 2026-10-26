@@ -62,8 +62,9 @@ function recordAdvisorCalls(
 async function summarizeViaServer(
   runtime: ServerRuntimeContext,
   request: ServerSummaryRequest,
+  onProgress: (progress: ServerSummaryRequest) => void,
 ): Promise<HookResult> {
-  await sendSummaryToServer(runtime.client, request);
+  await sendSummaryToServer(runtime.client, request, undefined, onProgress);
   logger.debug('HOOK', 'Summary request queued via server');
   await drainServerOutbox(runtime.client, serverOutboxFor(runtime));
   return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
@@ -171,12 +172,14 @@ export const summarizeHandler: EventHandler = {
         lastAssistantMessage,
         occurredAtEpoch: Date.now(),
       };
+      let progress = request;
       try {
-        return await summarizeViaServer(runtime, request);
+        return await summarizeViaServer(runtime, request, done => { progress = done; });
       } catch (error: unknown) {
         if (shouldHoldForServer(error)) {
           logServerFallback(error.kind, { status: error.status, message: error.message, route: '/v1/sessions/end', held: true });
-          holdForServer({ op: 'summarize', request }, serverOutboxFor(runtime));
+          // Hold what is left to do, so a replay does not repeat steps the server already took.
+          holdForServer({ op: 'summarize', request: progress }, serverOutboxFor(runtime));
           return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
         }
         if (isServerClientError(error) && error.isFallbackEligible()) {
