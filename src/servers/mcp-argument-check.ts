@@ -3,6 +3,8 @@
 // instead of reaching the worker and coming back as an empty result.
 // Only the top-level properties a tool declares are checked.
 
+import { logger } from '../utils/logger.js';
+
 interface PropertySchema {
   type?: string | string[];
   enum?: unknown[];
@@ -70,7 +72,10 @@ export function findArgumentProblem(inputSchema: unknown, args: Record<string, u
     const value = args[name];
     if (value === undefined || value === null) continue;
     const problem = problemWith(name, value, property);
-    if (problem) return problem;
+    if (problem) {
+      logger.debug('SYSTEM', 'Tool argument refused before it was sent', { argument: name });
+      return problem;
+    }
   }
   return null;
 }
