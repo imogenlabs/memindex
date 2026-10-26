@@ -8,6 +8,7 @@ import {
   countHeldForServer,
   drainServerOutbox,
   holdForServer,
+  serverOutboxFor,
   shouldHoldForServer,
 } from '../../src/services/hooks/server-outbox.js';
 import { ServerClientError } from '../../src/services/hooks/server-client.js';
@@ -23,6 +24,7 @@ interface Received {
 class FakeHostedServer {
   received: Received[] = [];
   status = 201;
+  delayMs = 0;
   private server: ReturnType<typeof Bun.serve> | null = null;
   port = 0;
 
@@ -33,6 +35,7 @@ class FakeHostedServer {
         const url = new URL(req.url);
         const body = req.method === 'POST' ? await req.json().catch(() => null) : null;
         this.received.push({ method: req.method, path: url.pathname, body });
+        if (this.delayMs) await Bun.sleep(this.delayMs);
         if (this.status !== 201) return Response.json({ error: 'x' }, { status: this.status });
         if (url.pathname === '/v1/sessions/start') return Response.json({ session: { id: 'srv-1', projectId: 'p', teamId: 't', externalSessionId: null, contentSessionId: null } }, { status: 201 });
         if (url.pathname.endsWith('/end')) return Response.json({ session: { id: 'srv-1' } }, { status: 200 });
@@ -97,18 +100,18 @@ describe('server outbox', () => {
     expect(countHeldForServer(dir)).toBe(3);
 
     // Still down: nothing is lost and nothing is sent.
-    const stillDown = await drainServerOutbox(client, { directory: dir });
+    const stillDown = await drainServerOutbox(client, dir);
     expect(stillDown).toEqual({ delivered: 0, remaining: 3, rejected: 0 });
 
     server.start();
-    const result = await drainServerOutbox(client, { directory: dir });
+    const result = await drainServerOutbox(client, dir);
     expect(result).toEqual({ delivered: 3, remaining: 0, rejected: 0 });
     const sent = server.received.filter(r => r.path === '/v1/events');
     expect(sent.map(r => r.body.payload.tool_input.command)).toEqual(['echo 1', 'echo 2', 'echo 3']);
     // The resent request is the original, so the server's own de-duplication key matches it.
     expect(sent[0].body.occurredAtEpoch).toBe(event(1).occurredAtEpoch);
 
-    const again = await drainServerOutbox(client, { directory: dir });
+    const again = await drainServerOutbox(client, dir);
     expect(again.delivered).toBe(0);
     expect(server.received.filter(r => r.path === '/v1/events')).toHaveLength(3);
   });
@@ -117,7 +120,7 @@ describe('server outbox', () => {
     holdForServer({ op: 'session_start', request: { projectId: 'proj-1', externalSessionId: 'session-a', contentSessionId: 'session-a', platformSource: 'claude-code', metadata: { project: 'w', prompt: 'fix the login' } } }, dir);
     holdForServer({ op: 'summarize', request: { projectId: 'proj-1', contentSessionId: 'session-a', platformSource: 'claude-code', lastAssistantMessage: 'Done.', occurredAtEpoch: 1_700_000_000_500 } }, dir);
 
-    const result = await drainServerOutbox(client, { directory: dir });
+    const result = await drainServerOutbox(client, dir);
     expect(result.delivered).toBe(2);
     expect(server.received.map(r => r.path)).toEqual([
       '/v1/sessions/start',
@@ -133,7 +136,7 @@ describe('server outbox', () => {
   it('stops at the first sign the server is still failing and keeps the rest', async () => {
     for (const n of [1, 2, 3]) holdForServer({ op: 'event', request: event(n) }, dir);
     server.status = 503;
-    const result = await drainServerOutbox(client, { directory: dir });
+    const result = await drainServerOutbox(client, dir);
     expect(result).toEqual({ delivered: 0, remaining: 3, rejected: 0 });
     expect(server.received).toHaveLength(1);
   });
@@ -142,18 +145,18 @@ describe('server outbox', () => {
     holdForServer({ op: 'event', request: event(1) }, dir);
     holdForServer({ op: 'event', request: event(2) }, dir);
     server.status = 400;
-    const first = await drainServerOutbox(client, { directory: dir, maxEntries: 1 });
+    const first = await drainServerOutbox(client, dir, { maxEntries: 1 });
     expect(first).toEqual({ delivered: 0, remaining: 1, rejected: 1 });
     expect(readdirSync(join(dir, 'rejected'))).toHaveLength(1);
 
     server.status = 201;
-    const second = await drainServerOutbox(client, { directory: dir });
+    const second = await drainServerOutbox(client, dir);
     expect(second).toEqual({ delivered: 1, remaining: 0, rejected: 0 });
   });
 
   it('sends no more than the per-hook cap so a long outage cannot stall one hook', async () => {
     for (let n = 0; n < 5; n++) holdForServer({ op: 'event', request: event(n) }, dir);
-    const result = await drainServerOutbox(client, { directory: dir, maxEntries: 2 });
+    const result = await drainServerOutbox(client, dir, { maxEntries: 2 });
     expect(result).toEqual({ delivered: 2, remaining: 3, rejected: 0 });
   });
 
@@ -163,12 +166,12 @@ describe('server outbox', () => {
     renameSync(path, claimed);
     expect(countHeldForServer(dir)).toBe(0);
 
-    const fresh = await drainServerOutbox(client, { directory: dir });
+    const fresh = await drainServerOutbox(client, dir);
     expect(fresh.delivered).toBe(0);
 
     const old = new Date(Date.now() - 10 * 60 * 1000);
     utimesSync(claimed, old, old);
-    const result = await drainServerOutbox(client, { directory: dir });
+    const result = await drainServerOutbox(client, dir);
     expect(result.delivered).toBe(1);
     expect(existsSync(claimed)).toBe(false);
   });
@@ -179,6 +182,52 @@ describe('server outbox', () => {
     expect(shouldHoldForServer(new ServerClientError('transport', 'refused'))).toBe(true);
     expect(shouldHoldForServer(new ServerClientError('timeout', 'slow'))).toBe(true);
     expect(shouldHoldForServer(new ServerClientError('http_error', 'busy', { status: 429 }))).toBe(true);
+  });
+});
+
+describe('review findings', () => {
+  it('keeps captures for each server and project apart, so none is sent to a server it was not meant for', async () => {
+    const saved = process.env.MEMINDEX_DATA_DIR;
+    process.env.MEMINDEX_DATA_DIR = dir;
+    try {
+      const a = serverOutboxFor({ serverBaseUrl: 'https://memindex.ai', projectId: 'proj-1' });
+      const otherServer = serverOutboxFor({ serverBaseUrl: 'https://elsewhere.example', projectId: 'proj-1' });
+      const otherProject = serverOutboxFor({ serverBaseUrl: 'https://memindex.ai/', projectId: 'proj-2' });
+      expect(new Set([a, otherServer, otherProject]).size).toBe(3);
+      expect(serverOutboxFor({ serverBaseUrl: 'https://MemIndex.ai/', projectId: 'proj-1' })).toBe(a);
+
+      holdForServer({ op: 'event', request: event(1) }, a);
+      const result = await drainServerOutbox(client, otherServer);
+      expect(result.delivered).toBe(0);
+      expect(server.received).toHaveLength(0);
+      expect(countHeldForServer(a)).toBe(1);
+    } finally {
+      if (saved === undefined) delete process.env.MEMINDEX_DATA_DIR;
+      else process.env.MEMINDEX_DATA_DIR = saved;
+    }
+  });
+
+  it('gives each replay only what is left of the budget, so a stalled server cannot hold the hook', async () => {
+    holdForServer({ op: 'summarize', request: { projectId: 'proj-1', contentSessionId: 's', platformSource: 'claude-code', lastAssistantMessage: 'x', occurredAtEpoch: 1 } }, dir);
+    server.delayMs = 5_000;
+    const patientClient = new ServerClient({ serverBaseUrl: server.url, apiKey: 'test-key', timeoutMs: 30_000 });
+    const started = Date.now();
+    const result = await drainServerOutbox(patientClient, dir, { budgetMs: 300 });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(result).toEqual({ delivered: 0, remaining: 1, rejected: 0 });
+  });
+
+  it('does not let a second hook take back a capture that is being sent, however old the capture is', async () => {
+    const path = holdForServer({ op: 'event', request: event(1) }, dir);
+    const old = new Date(Date.now() - 10 * 60 * 1000);
+    utimesSync(path, old, old);
+    server.delayMs = 300;
+    const first = drainServerOutbox(client, dir, { budgetMs: 2_000 });
+    await Bun.sleep(100);
+    const second = await drainServerOutbox(client, dir, { budgetMs: 2_000 });
+    expect((await first).delivered).toBe(1);
+    expect(second.delivered).toBe(0);
+    expect(server.received.filter(r => r.path === '/v1/events')).toHaveLength(1);
   });
 });
 
@@ -198,7 +247,7 @@ describe('server outage notice', () => {
   it('starts over after everything held has been delivered', async () => {
     holdForServer({ op: 'event', request: event(1) }, dir);
     expect(consumeServerOutageNotice('s1', dir)).not.toBeNull();
-    await drainServerOutbox(client, { directory: dir });
+    await drainServerOutbox(client, dir);
 
     holdForServer({ op: 'event', request: event(2) }, dir);
     expect(consumeServerOutageNotice('s1', dir)).toContain('1 capture ');

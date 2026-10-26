@@ -23,6 +23,7 @@ import { isServerClientError, type ServerStartSessionRequest } from '../../servi
 import {
   consumeServerOutageNotice as defaultConsumeServerOutageNotice,
   holdForServer as defaultHoldForServer,
+  serverOutboxFor,
   shouldHoldForServer,
 } from '../../services/hooks/server-outbox.js';
 
@@ -189,8 +190,9 @@ const sessionInit = {
             route: '/v1/sessions/start',
             held: true,
           });
-          dependencies.holdForServer({ op: 'session_start', request: startRequest });
-          const outageNotice = dependencies.consumeServerOutageNotice(sessionId);
+          const outbox = serverOutboxFor(runtime);
+          dependencies.holdForServer({ op: 'session_start', request: startRequest }, outbox);
+          const outageNotice = dependencies.consumeServerOutageNotice(sessionId, outbox);
           return {
             continue: true,
             suppressOutput: true,

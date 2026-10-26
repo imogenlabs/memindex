@@ -7,7 +7,7 @@ import { normalizePlatformSource } from '../../shared/platform-source.js';
 import { shouldTrackProject } from '../../shared/should-track-project.js';
 import { resolveRuntimeContext, logServerFallback } from '../../services/hooks/runtime-selector.js';
 import { isServerClientError, type ServerRecordEventRequest } from '../../services/hooks/server-client.js';
-import { drainServerOutbox, holdForServer, shouldHoldForServer } from '../../services/hooks/server-outbox.js';
+import { drainServerOutbox, holdForServer, serverOutboxFor, shouldHoldForServer } from '../../services/hooks/server-outbox.js';
 import { loadFromFileOnce } from '../../shared/hook-settings.js';
 import { isToolSkipped } from '../../shared/is-tool-skipped.js';
 
@@ -62,12 +62,12 @@ export const fileEditHandler: EventHandler = {
       try {
         await runtime.client.recordEvent(event);
         logger.debug('HOOK', 'File edit sent successfully via server', { filePath });
-        await drainServerOutbox(runtime.client);
+        await drainServerOutbox(runtime.client, serverOutboxFor(runtime));
         return { continue: true, suppressOutput: true };
       } catch (error: unknown) {
         if (shouldHoldForServer(error)) {
           logServerFallback(error.kind, { status: error.status, message: error.message, route: '/v1/events', held: true });
-          holdForServer({ op: 'event', request: event });
+          holdForServer({ op: 'event', request: event }, serverOutboxFor(runtime));
           return { continue: true, suppressOutput: true };
         }
         if (isServerClientError(error) && error.isFallbackEligible()) {

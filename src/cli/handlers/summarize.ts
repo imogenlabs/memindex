@@ -18,6 +18,7 @@ import {
   drainServerOutbox,
   holdForServer,
   sendSummaryToServer,
+  serverOutboxFor,
   shouldHoldForServer,
   type ServerSummaryRequest,
 } from '../../services/hooks/server-outbox.js';
@@ -64,7 +65,7 @@ async function summarizeViaServer(
 ): Promise<HookResult> {
   await sendSummaryToServer(runtime.client, request);
   logger.debug('HOOK', 'Summary request queued via server');
-  await drainServerOutbox(runtime.client);
+  await drainServerOutbox(runtime.client, serverOutboxFor(runtime));
   return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
 }
 
@@ -175,7 +176,7 @@ export const summarizeHandler: EventHandler = {
       } catch (error: unknown) {
         if (shouldHoldForServer(error)) {
           logServerFallback(error.kind, { status: error.status, message: error.message, route: '/v1/sessions/end', held: true });
-          holdForServer({ op: 'summarize', request });
+          holdForServer({ op: 'summarize', request }, serverOutboxFor(runtime));
           return { continue: true, suppressOutput: true, exitCode: HOOK_EXIT_CODES.SUCCESS };
         }
         if (isServerClientError(error) && error.isFallbackEligible()) {

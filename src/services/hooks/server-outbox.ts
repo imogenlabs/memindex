@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync } from 'fs';
 import { join } from 'path';
 import { writeJsonFileAtomic } from '../../shared/atomic-json.js';
 import { resolveDataDir } from '../../shared/paths.js';
@@ -9,12 +9,20 @@ import {
   type ServerClient,
   type ServerClientError,
   type ServerRecordEventRequest,
+  type ServerRequestOptions,
   type ServerStartSessionRequest,
 } from './server-client.js';
 
 // Captures made in server mode while the hosted server cannot be reached are
 // held here and sent by the next hook that reaches it. The server keys every
 // event on its session, type, time and payload, so sending one twice is safe.
+// Each server and project has its own folder, so a capture is only ever sent
+// to the server it was meant for.
+
+export interface ServerDestination {
+  serverBaseUrl: string;
+  projectId: string;
+}
 
 export interface ServerSummaryRequest {
   projectId: string;
@@ -48,8 +56,14 @@ const MAX_NOTIFIED_SESSION_IDS = 50;
 export const SERVER_OUTBOX_DRAIN_MAX_ENTRIES = 20;
 export const SERVER_OUTBOX_DRAIN_BUDGET_MS = 1_500;
 
-export function resolveServerOutboxDirectory(): string {
-  return join(resolveDataDir(), 'state', 'server-outbox');
+export function serverOutboxFor(destination: ServerDestination): string {
+  const key = createHash('sha256')
+    .update(destination.serverBaseUrl.trim().replace(/\/+$/, '').toLowerCase())
+    .update('\0')
+    .update(destination.projectId)
+    .digest('hex')
+    .slice(0, 16);
+  return join(resolveDataDir(), 'state', 'server-outbox', key);
 }
 
 function resolveOutageStatePath(directory: string): string {
@@ -73,7 +87,7 @@ function entryFilename(heldAtEpochMs: number, entry: ServerOutboxEntry): string 
   return `${String(heldAtEpochMs).padStart(15, '0')}-${entry.op}-${digest}.json`;
 }
 
-export function holdForServer(entry: ServerOutboxEntry, directory: string = resolveServerOutboxDirectory()): string {
+export function holdForServer(entry: ServerOutboxEntry, directory: string): string {
   mkdirSync(directory, { recursive: true });
   const heldAtEpochMs = nextHeldAtEpochMs();
   const path = join(directory, entryFilename(heldAtEpochMs, entry));
@@ -90,7 +104,7 @@ function listHeld(directory: string): string[] {
     .sort();
 }
 
-export function countHeldForServer(directory: string = resolveServerOutboxDirectory()): number {
+export function countHeldForServer(directory: string): number {
   try {
     return listHeld(directory).length;
   } catch {
@@ -111,13 +125,17 @@ function releaseStaleClaims(directory: string): void {
   }
 }
 
-export async function sendSummaryToServer(client: ServerClient, request: ServerSummaryRequest): Promise<void> {
+export async function sendSummaryToServer(
+  client: ServerClient,
+  request: ServerSummaryRequest,
+  requestOptions: () => ServerRequestOptions = () => ({}),
+): Promise<void> {
   const started = await client.startSession({
     projectId: request.projectId,
     externalSessionId: request.contentSessionId,
     contentSessionId: request.contentSessionId,
     platformSource: request.platformSource,
-  });
+  }, requestOptions());
   const serverSessionId = started.session.id;
   await client.recordEvent({
     projectId: request.projectId,
@@ -131,17 +149,20 @@ export async function sendSummaryToServer(client: ServerClient, request: ServerS
       last_assistant_message: request.lastAssistantMessage,
       platformSource: request.platformSource,
     },
-  });
-  await client.endSession({ sessionId: serverSessionId });
+  }, requestOptions());
+  await client.endSession({ sessionId: serverSessionId }, requestOptions());
 }
 
-async function send(client: ServerClient, entry: ServerOutboxEntry): Promise<void> {
+async function send(client: ServerClient, entry: ServerOutboxEntry, deadline: number): Promise<void> {
+  // Every request gets only what is left of the drain budget, so one stalled
+  // replay cannot hold the hook for the client's full timeout.
+  const remaining = (): ServerRequestOptions => ({ timeoutMs: Math.max(1, deadline - Date.now()) });
   if (entry.op === 'event') {
-    await client.recordEvent(entry.request);
+    await client.recordEvent(entry.request, remaining());
   } else if (entry.op === 'session_start') {
-    await client.startSession(entry.request);
+    await client.startSession(entry.request, remaining());
   } else {
-    await sendSummaryToServer(client, entry.request);
+    await sendSummaryToServer(client, entry.request, remaining);
   }
 }
 
@@ -161,9 +182,9 @@ function moveToRejected(directory: string, claimed: string, name: string): void 
  */
 export async function drainServerOutbox(
   client: ServerClient,
-  options: { directory?: string; maxEntries?: number; budgetMs?: number } = {},
+  directory: string,
+  options: { maxEntries?: number; budgetMs?: number } = {},
 ): Promise<ServerOutboxDrainResult> {
-  const directory = options.directory ?? resolveServerOutboxDirectory();
   const maxEntries = options.maxEntries ?? SERVER_OUTBOX_DRAIN_MAX_ENTRIES;
   const deadline = Date.now() + (options.budgetMs ?? SERVER_OUTBOX_DRAIN_BUDGET_MS);
   const result: ServerOutboxDrainResult = { delivered: 0, remaining: 0, rejected: 0 };
@@ -182,6 +203,13 @@ export async function drainServerOutbox(
       } catch {
         continue; // another hook took it
       }
+      try {
+        // The claim's age is what marks it stale, not the capture's.
+        const now = new Date();
+        utimesSync(claimed, now, now);
+      } catch {
+        // A claim that keeps its old time is released early, at worst sent twice; the server keeps one.
+      }
       attempted++;
 
       let stored: StoredEntry;
@@ -197,7 +225,7 @@ export async function drainServerOutbox(
       }
 
       try {
-        await send(client, stored.entry);
+        await send(client, stored.entry, deadline);
         unlinkSync(claimed);
         result.delivered++;
       } catch (error) {
@@ -256,7 +284,7 @@ export function buildServerOutageNotice(held: number): string {
 /** The outage notice, once per session, while anything is held. */
 export function consumeServerOutageNotice(
   sessionId: string | undefined,
-  directory: string = resolveServerOutboxDirectory(),
+  directory: string,
 ): string | null {
   if (!sessionId) return null;
   const held = countHeldForServer(directory);
